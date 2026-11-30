@@ -3,42 +3,16 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Saving, Loading, and Pretrained Weights
+# 保存、加载与预训练权重
 :label:`sec_read_write`
 
-A trained neural network is surprisingly fragile: it exists only in the memory
-of the process that trained it. The moment that process terminates (whether
-because your script finished, hit an error, tripped over a server's power cord,
-or ran on a preemptible cloud instance), every learned weight vanishes unless
-saved to disk. For the toy models of earlier chapters, losing progress costs
-minutes. At modern scale, it can erase weeks of compute, and hardware failures
-are not rare exceptions: they are routine. Over a 54-day window of pre-training
-Llama 3 405B on up to 16,384 GPUs, Meta recorded 419 unexpected interruptions,
-roughly one every three hours :cite:`Grattafiori.Dubey.Jauhri.ea.2024`. Without
-reliable checkpointing and resumption, a run of that scale could never complete.
+一个训练好的神经网络出奇地脆弱：它只存在于训练它的那个进程的内存里。那个进程终止的一刻（无论因为脚本跑完、出错、撞上服务器的电源线，还是跑在可抢占的云实例上），每个学到的权重都会消失，除非已保存到磁盘。对前几章的玩具模型，丢失进度只损失几分钟；在现代规模下，它可能抹掉数周的算力，而硬件故障并非罕见的意外，而是日常。在用至多 16,384 块 GPU 预训练 Llama 3 405B 的 54 天窗口里，Meta 记录了 419 次意外中断，大约每三小时一次 :cite:`Grattafiori.Dubey.Jauhri.ea.2024`。没有可靠的检查点与恢复，这种规模的训练根本无法完成。
 
-Saving weights serves a second, equally ubiquitous purpose: sharing trained
-models so others can run inference or fine-tune them without training from
-scratch (:numref:`sec_fine_tuning`). Both workflows raise the same practical
-questions: what exactly belongs on disk, which file formats are safe to load,
-and how should we verify that weights match our architecture?
+保存权重还有第二个同样普遍的用途：分享训练好的模型，让他人无需从头训练即可做推理或微调（:numref:`sec_fine_tuning`）。两种工作流引出同样的实际问题：到底什么该存到磁盘、哪些文件格式加载起来是安全的、以及如何验证权重与我们的架构匹配？
 
-The answer to *what* to save follows directly from :numref:`sec_parameters`. A
-model consists of code plus state: the code defines the architecture and forward
-pass, while the *state* is the collection of named tensors (parameters and
-buffers alike) produced by training. We serialize only the state, mapping names
-to tensors, and reconstruct the model by instantiating the architecture in code
-and loading those tensors back in. Resuming an interrupted training run demands
-still more: besides model weights, we must save optimizer state (such as Adam's
-running moments), random-number generator states, the step counter, and the
-architecture configuration, making a training checkpoint several times larger
-than an inference weight file.
+*存什么*的答案直接来自 :numref:`sec_parameters`。模型由代码加状态组成：代码定义架构与前向传播，而*状态*是训练产生的命名张量（参数与缓冲 alike）的集合。我们只序列化状态——名字到张量的映射——并在代码中实例化架构、把这些张量装回去来重建模型。恢复中断的训练还需要更多：除模型权重外，必须保存优化器状态（如 Adam 的滚动动量）、随机数生成器状态、步计数器与架构配置，使训练检查点比推理权重文件大好几倍。
 
-In this hands-on section, we first inspect and serialize model state, then
-contrast unsafe pickle files with the safe `safetensors` format, build an atomic
-training checkpoint capable of bit-for-bit resumption, and finish by loading
-pretrained ResNet-50 weights into a modified architecture while verifying
-missing and unexpected keys.
+在这一动手实践的章节里，我们先检视并序列化模型状态，然后把不安全的 pickle 文件与安全的 `safetensors` 格式对比，构建一个能逐位恢复的原子训练检查点，最后把预训练的 ResNet-50 权重载入修改后的架构、同时核查缺失与意外键。
 
 ```{.python .input #saving-loading-saving-loading-and-pretrained-weights}
 %%tab mxnet
@@ -104,24 +78,20 @@ from flax import traverse_util
 from safetensors.flax import load_file, save_file
 ```
 
-## Model State
+## 模型状态
 
-Because a model contains dozens or hundreds of tensors, saving it requires
-storing a mapping from names to tensors. Each framework generates this mapping
-automatically by traversing the module tree (:numref:`sec_model_construction`),
-keying every tensor by its path from the root. Below we inspect the state of a
-simple single-hidden-layer MLP with 256 hidden units.
+模型包含几十到几百个张量，保存它需要存储一个从名字到张量的映射。每个框架都通过遍历模块树（:numref:`sec_model_construction`）自动生成这一映射，把每个张量按其相对根的路径作为键。下面检视一个简单的单隐藏层（256 单元）MLP 的状态。
 
 :begin_tab:`mxnet, pytorch`
-`collect_params()` and `state_dict()` map dotted paths (`hidden.weight`, `output.bias`) to parameters and buffers:
+`collect_params()` 与 `state_dict()` 把点分路径（`hidden.weight`、`output.bias`）映射到参数与缓冲：
 :end_tab:
 
 :begin_tab:`tensorflow`
-`net.weights` lists variables carrying their layer-tree `path` (`mlp/hidden/kernel`), using explicit `name=` arguments to keep paths deterministic:
+`net.weights` 列出携带其层树 `path` 的变量（`mlp/hidden/kernel`），用显式的 `name=` 参数保持路径确定：
 :end_tab:
 
 :begin_tab:`jax`
-`nnx.state` returns a nested state tree keyed by module attribute paths (`hidden.kernel`, `output.bias`):
+`nnx.state` 返回以模块属性路径为键的嵌套状态树（`hidden.kernel`、`output.bias`）：
 :end_tab:
 ```{.python .input #saving-loading-state-not-code-2}
 %%tab mxnet
@@ -192,29 +162,15 @@ params = nnx.state(net, nnx.Param)
 [(path, tuple(value.shape)) for path, value in params.flat_state()]
 ```
 
-Notice that this state dictionary records names, shapes, and numerical values, and
-nothing else. It contains no trace of the `MLP` class, its forward logic, or its
-activation function. Restoring the model therefore requires Python code that
-recreates the exact matching names and shapes: even renaming an attribute from
-`output` to `head` breaks the mapping despite computing the identical function.
-We show how to catch and diagnose such mismatches later in this section.
+注意，这个状态字典记录的只有名字、形状与数值，再无其他。其中找不到 `MLP` 类、它的前向逻辑或激活函数的任何痕迹。因此恢复模型需要用 Python 代码重建完全匹配的名字与形状：即便计算的是同一函数，仅把属性从 `output` 改名为 `head` 就会破坏映射。本节稍后展示如何捕获并诊断这类不匹配。
 
-## Pickle and safetensors
+## Pickle 与 safetensors
 
-When checkpoint files never leave your own disk, almost any serialization format
-suffices. The moment you download pretrained weights from a public hub or accept
-a checkpoint from someone else, however, a security question arises:
-can loading that file execute arbitrary code on your machine? Unfortunately,
-with Python's default serialization format, the answer is yes.
+当检查点文件从不离开你自己的磁盘时，几乎任何序列化格式都够用。然而一旦你从公共仓库下载预训练权重、或接受别人给的检查点，安全问题就出现了：加载那个文件会在你的机器上执行任意代码吗？不幸的是，用 Python 的默认序列化格式，答案是会。
 
-### Code Execution on Load
+### 加载即执行代码
 
-Python's built-in `pickle` module does not store passive data: it stores a
-bytecode program that reconstructs Python objects, and unpickling *executes*
-that program, allowing it to call any importable function. Any class can
-customize what pickle executes via `__reduce__`, returning a callable and its
-arguments. Our `Tripwire` example below benignly invokes `print`; a malicious
-checkpoint could just as easily invoke `os.system`.
+Python 内置的 `pickle` 模块不存储被动数据：它存储一段重建 Python 对象的字节码程序，而反序列化会*执行*该程序，允许它调用任何可导入的函数。任何类都可以经 `__reduce__` 定制 pickle 执行什么——返回一个可调用对象及其参数。下面的 `Tripwire` 例子无害地调用 `print`；恶意检查点也可以同样轻松地调用 `os.system`。
 
 ```{.python .input #saving-loading-code-execution-on-load-1}
 class Tripwire:
@@ -223,11 +179,11 @@ class Tripwire:
 ```
 
 :begin_tab:`mxnet, tensorflow, jax`
-NumPy uses `pickle` whenever it saves non-primitive Python objects; loading with `allow_pickle=True` executes the payload immediately:
+NumPy 在保存非原始的 Python 对象时使用 `pickle`；以 `allow_pickle=True` 加载会立即执行载荷：
 :end_tab:
 
 :begin_tab:`pytorch`
-`torch.save` writes a pickle archive; loading with `weights_only=False` (the default prior to PyTorch 2.6) executes the payload immediately:
+`torch.save` 写出 pickle 归档；以 `weights_only=False` 加载（PyTorch 2.6 之前的默认值）会立即执行载荷：
 :end_tab:
 ```{.python .input #saving-loading-safetensors-the-interchange-format-1}
 %%tab mxnet, tensorflow, jax
@@ -241,14 +197,14 @@ torch.save(Tripwire(), 'tripwire.pt')
 _ = torch.load('tripwire.pt', weights_only=False)  # the payload runs here
 ```
 
-By default, the loaders reject arbitrary Python objects:
+默认情况下，加载器拒绝任意 Python 对象：
 
 :begin_tab:`mxnet, tensorflow, jax`
-`np.load` refuses pickles unless `allow_pickle=True`.
+除非 `allow_pickle=True`，`np.load` 拒绝 pickle。
 :end_tab:
 
 :begin_tab:`pytorch`
-`torch.load` defaults to `weights_only=True` since PyTorch 2.6.
+自 PyTorch 2.6 起，`torch.load` 默认 `weights_only=True`。
 :end_tab:
 
 ```{.python .input #saving-loading-safetensors-the-interchange-format-2}
@@ -267,40 +223,24 @@ except Exception as e:
     print(type(e).__name__, str(e).split('.')[0])
 ```
 
-Restricted unpicklers only protect you insofar as their allowlists have no
-bugs, and historical vulnerabilities have bypassed even hardened restricted loaders.
-A file format that simply *cannot* encode
-executable instructions eliminates the entire attack surface by design.
+受限反序列化器的保护程度取决于其白名单没有 bug，而历史上的漏洞甚至绕过硬化的受限加载器。一个根本*无法*编码可执行指令的文件格式，从设计上就消除了整个攻击面。
 
 :begin_tab:`pytorch`
-PyTorch's `weights_only` mode is such a restricted loader.
+PyTorch 的 `weights_only` 模式就是这样一个受限加载器。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow's own checkpoint and Keras `.weights.h5` files contain no pickle.
-A whole-model `.keras` archive can carry code, the function of a `Lambda`
-layer, which Keras refuses to run unless we pass `safe_mode=False`.
+TensorFlow 自有的检查点与 Keras 的 `.weights.h5` 文件不含 pickle。整模型的 `.keras` 归档可以携带代码——`Lambda` 层的函数——除非我们传 `safe_mode=False`，否则 Keras 拒绝运行它。
 :end_tab:
 
-### The safetensors Format
+### safetensors 格式
 
-The *safetensors* format stores strictly raw tensor data and metadata—never
-code. Its binary layout has just three contiguous segments
-(:numref:`fig_bg_safetensors_layout`): an 8-byte little-endian integer giving
-the header length, a UTF-8 JSON header mapping each tensor name to its dtype,
-shape, and byte offsets, and the raw tensor buffers packed back to back. Loading
-executes zero code; the reader merely validates the JSON header and checks that
-every byte range stays within the file. As an added systems bonus, knowing exact
-byte offsets upfront enables memory-mapping (`mmap`) and random access to
-individual tensors without reading the entire file. Framework-agnostic and fast,
-safetensors has become the standard weight distribution format on the Hugging
-Face Hub.
+*safetensors* 格式只存储原始张量数据与元数据——绝不存储代码。其二进制布局只有三个连续段（:numref:`fig_bg_safetensors_layout`）：一个给出头部长度的 8 字节小端整数、一个把每个张量名映射到其 dtype、形状与字节偏移的 UTF-8 JSON 头、以及背靠背打包的原始张量缓冲。加载执行零代码；读取器只验证 JSON 头、并检查每个字节区间都落在文件之内。作为额外的系统红利，预知精确的字节偏移使得内存映射（`mmap`）与对单个张量的随机访问成为可能，无需读取整个文件。框架无关且快速，safetensors 已成为 Hugging Face Hub 上标准的权重分发格式。
 
-![The safetensors file of the MLP below as one strip of bytes: an 8-byte length, the JSON header with each tensor's dtype, shape, and byte range, and the raw bytes of the four tensors back to back, in the order of their names. The offsets under the data are the ranges that the header records.](../img/bg-safetensors-layout.svg)
+![下方 MLP 的 safetensors 文件作为一条字节带：8 字节长度、记录每个张量的 dtype、形状与字节范围的 JSON 头，以及背靠背、按名字顺序排列的四个张量的原始字节。数据下方的偏移即头部记录的范围。](../img/bg-safetensors-layout.svg)
 :label:`fig_bg_safetensors_layout`
 
-We save our MLP's state to `mlp.safetensors`, load it into a fresh clone, and
-verify that both instances produce identical outputs.
+我们把 MLP 的状态保存到 `mlp.safetensors`，加载进一个新克隆，并验证两个实例产生相同的输出。
 
 ```{.python .input #saving-loading-safetensors-the-interchange-format-3}
 %%tab mxnet
@@ -349,9 +289,7 @@ nnx.update(clone, clone_params)
 bool(jnp.array_equal(clone(X), Y))
 ```
 
-The round trip is bit-for-bit exact. Even better, because the header is plain
-JSON at a fixed offset, we can inspect the file's contents using nothing beyond
-Python's standard library:
+这个往返是逐位精确的。更好的是，由于头部是固定偏移处的纯 JSON，我们只用 Python 标准库就能检视文件内容：
 
 ```{.python .input #saving-loading-safetensors-the-interchange-format-4}
 with open('mlp.safetensors', 'rb') as f:
@@ -374,15 +312,9 @@ are perfectly fine. Whenever weights cross a trust boundary—published to users
 or downloaded from the web—use a code-free format like safetensors paired with a
 cryptographic checksum so recipients can verify integrity.
 
-## Training Checkpoints
+## 训练检查点
 
-A bare weights file suffices for inference, but *not* for resuming training. The
-reason is stateful optimization. Most modern deep learning runs use *Adam*
-(:numref:`sec_adam`), which tracks two per-parameter running averages
-(:numref:`sec_parameters`): $\mathbf{m}$ for the gradient $\mathbf{g}$ and
-$\mathbf{v}$ for its elementwise square $\mathbf{g} \odot \mathbf{g}$, updating
-each parameter opposite its smoothed gradient scaled down where recent gradients
-have been large:
+裸的权重文件够推理用，但*不够*恢复训练。原因是有状态的优化。大多数现代深度学习运行使用 *Adam*（:numref:`sec_adam`），它跟踪两个逐参数的滚动平均（:numref:`sec_parameters`）：$\mathbf{m}$ 跟踪梯度 $\mathbf{g}$，$\mathbf{v}$ 跟踪其逐元素平方 $\mathbf{g} \odot \mathbf{g}$，沿平滑后的梯度（在近期梯度较大处按比例缩小）反方向更新每个参数：
 
 $$
 \mathbf{w} \leftarrow \mathbf{w} - \eta\,
@@ -390,43 +322,21 @@ $$
 $$
 :eqlabel:`eq_saving_adam`
 
-Here $\eta$ is the learning rate, $\epsilon$ is a small constant (typically
-$10^{-8}$), division and square root act elementwise, and the hats indicate
-bias-correction factors compensating for zero initialization (derived in
-:numref:`sec_adam`). Crucially, $\mathbf{m}$ and $\mathbf{v}$ encode the
-optimization history: discard them, and Adam behaves as if training had just
-started from scratch.
+其中 $\eta$ 是学习率，$\epsilon$ 是小常数（通常 $10^{-8}$），除法与平方根逐元素作用，帽子符号表示补偿零初始化的偏差修正因子（:numref:`sec_adam` 中推导）。关键在于，$\mathbf{m}$ 与 $\mathbf{v}$ 编码了优化的历史：丢掉它们，Adam 的行为就像训练才刚刚开始。
 
-A truly resumable training checkpoint therefore packs five distinct components
-(:numref:`fig_bg_checkpoint_contents`): (1) model state (parameters and
-buffers), (2) optimizer state ($\mathbf{m}$ and $\mathbf{v}$), (3) random-number
-generator states so minibatch shuffling and dropout continue seamlessly, (4) the
-step counter governing Adam's bias correction and any learning-rate schedule,
-and (5) the model configuration needed to rebuild the architecture. Gradients
-are omitted because the next step recomputes them immediately. That leaves 12 of
-the 16 bytes per parameter held during fp32 Adam training
-(:numref:`sec_parameters`), namely weights plus two moments, so a resumable
-checkpoint for an 8-billion-parameter model weighs in at 96 GB: three times its
-32 GB fp32 weights and six times its 16 GB bf16 inference file
-(:numref:`sec_numerics`).
+真正可恢复的训练检查点因此要打包五个独立组件（:numref:`fig_bg_checkpoint_contents`）：(1) 模型状态（参数与缓冲），(2) 优化器状态（$\mathbf{m}$ 与 $\mathbf{v}$），(3) 随机数生成器状态，使小批量洗牌与 dropout 无缝继续，(4) 控制 Adam 偏差修正与任何学习率调度的步计数器，(5) 重建架构所需的模型配置。梯度被省略，因为下一步会立即重算。这留下 fp32 Adam 训练期间每参数 16 字节中的 12 字节（:numref:`sec_parameters`），即权重加两个动量，因此 80 亿参数模型的可恢复检查点重达 96 GB：是其 32 GB fp32 权重的三倍、16 GB bf16 推理文件的六倍（:numref:`sec_numerics`）。
 
-![A checkpoint file's five compartments, each paired by an arrow with what it restores on resume: model state with the weights, optimizer state with Adam's two running averages, RNG state with the data order and dropout, step with the position in the schedule, and config with the architecture.](../img/bg-checkpoint-contents.svg)
+![检查点文件的五个隔间，每个用箭头与恢复时对应的内容配对：模型状态对应权重，优化器状态对应 Adam 的两个滚动平均，RNG 状态对应数据顺序与 dropout，step 对应调度中的位置，config 对应架构。](../img/bg-checkpoint-contents.svg)
 :label:`fig_bg_checkpoint_contents`
 
-Checkpointing must also be *crash-safe*: overwriting an existing checkpoint in
-place risks losing both old and new versions if the job dies mid-write. Instead,
-we write to a temporary file and atomically rename it over the destination once
-finished, guaranteeing that any reader sees either the complete previous
-checkpoint or the complete new one. The rename protects against a crash of the
-process. Surviving a power loss also takes an `os.fsync` on the file and on its
-directory, which the exercises work out.
+检查点还必须*崩溃安全*：原地覆写既有检查点，一旦任务在写入中途死掉，就有新旧两版全丢的风险。正确做法是写入临时文件，完成后用原子重命名盖到目的地，保证任何读者看到的要么是完整的旧检查点、要么是完整的新检查点。重命名保护的是进程崩溃。要挺过断电还需对文件与其目录各做一次 `os.fsync`，练习中会展开。
 
 :begin_tab:`mxnet`
-We write `.params` (model), `.states` (Trainer pickle—load only from trusted disk), and `.json` (step, config, and NumPy RNG state) to `.tmp` files before atomically replacing each with `os.replace`. Each file is replaced atomically, but the set of three is not: a crash between two renames pairs new parameters with old optimizer state. The exercises build a manifest that closes this gap.
+我们把 `.params`（模型）、`.states`（Trainer pickle——只从可信磁盘加载）与 `.json`（步数、配置与 NumPy RNG 状态）写到 `.tmp` 文件，再用 `os.replace` 逐个原子替换。每个文件的替换是原子的，但三件套不是：两次重命名之间崩溃会让新参数配旧优化器状态。练习构建一个关闭此缺口的清单。
 :end_tab:
 
 :begin_tab:`pytorch`
-We pack model state, optimizer state, step, `asdict(cfg)`, and CPU/CUDA/`torch.Generator` RNG states into a pure-tensor/primitive dict compatible with `weights_only=True`, saving via a `.tmp` file and `os.replace`:
+我们把模型状态、优化器状态、步数、`asdict(cfg)` 与 CPU/CUDA/`torch.Generator` 的 RNG 状态打包成一个与 `weights_only=True` 兼容的纯张量/原始类型字典，经 `.tmp` 文件与 `os.replace` 保存：
 :end_tab:
 ```{.python .input #saving-loading-checkpointing-a-training-run-1}
 %%tab mxnet
@@ -488,13 +398,7 @@ def load_checkpoint(path, model, optimizer=None, rng=None):  #@save
     return ckpt
 ```
 
-To test checkpoint resumption, we train a small 64-hidden-unit MLP regressor
-with Adam ($\eta = 0.05$) on 256 noisy linear examples in 20 dimensions, drawing
-minibatches of 64 examples using a dedicated random generator seeded at 0 so
-that minibatch ordering becomes part of the checkpointed state. As in
-:numref:`sec_model_construction`, a `Config` dataclass captures all
-architectural and training hyperparameters so they travel directly inside the
-checkpoint.
+为测试检查点恢复，我们用 Adam（$\eta = 0.05$）在 20 维的 256 个噪声线性样本上训练一个 64 隐藏单元的小 MLP 回归器，并用一个以 0 播种、专用的随机生成器抽取 64 例的小批量，使小批量次序成为被检查点保存的状态的一部分。与 :numref:`sec_model_construction` 一样，`Config` 数据类捕获全部架构与训练超参数，使其直接随检查点旅行。
 
 ```{.python .input #saving-loading-training-checkpoints-1}
 @dataclass
@@ -506,18 +410,14 @@ class Config:
     lr: float = 0.05
 ```
 
-We train for 200 steps, write a checkpoint, and immediately continue the same
-run for 5 more steps to create our uninterrupted 205-step ground truth. Each
-call to `train` records the minibatch loss before each update step.
+我们训练 200 步、写一个检查点，然后立即继续同一运行再走 5 步，构成不间断的 205 步基准。每次调用 `train` 在每个更新步之前记录小批量损失。
 
 :begin_tab:`tensorflow`
-`tf.train.Checkpoint` bundles the model, optimizer, step variable, and `tf.random.Generator` into numbered checkpoint files (`run-tf-1`, ...), paired with a `.cfg.json` config file. TensorFlow runs these operations on a GPU when one is visible, and on a GPU
-it does not add up the terms of the gradient of a bias in a fixed order;
-two runs can then differ in the last bits, so `train` runs on the CPU:
+`tf.train.Checkpoint` 把模型、优化器、步变量与 `tf.random.Generator` 打包成带编号的检查点文件（`run-tf-1`…），配一个 `.cfg.json` 配置文件。TensorFlow 在可见 GPU 时于 GPU 上运行这些运算，而在 GPU 上它不会以固定顺序累加偏置梯度各项，两次运行可能在末位上不同，因此 `train` 在 CPU 上运行：
 :end_tab:
 
 :begin_tab:`jax`
-We pack the model state tree, optimizer state tree, PRNG key array, step, and config dict into one dictionary and save it atomically via Orbax (`ocp.StandardCheckpointer`):
+我们把模型状态树、优化器状态树、PRNG 键数组、步数与配置字典打包进一个字典，经 Orbax（`ocp.StandardCheckpointer`）原子保存：
 :end_tab:
 
 ```{.python .input #saving-loading-checkpointing-a-training-run-2}
@@ -687,10 +587,10 @@ ckptr.wait_until_finished()
 key, uninterrupted = train(net, opt, key, 5)
 ```
 
-Now we simulate restarting in a fresh process: `resume` rebuilds the model and optimizer from the saved config, optionally restores the optimizer and RNG states alongside the weights, and runs the remaining steps up to `num_steps`, while `max_diff` reports the largest elementwise weight discrepancy between two models:
+现在模拟在一个新进程中重启：`resume` 从保存的配置重建模型与优化器，可选地连同权重一起恢复优化器与 RNG 状态，并跑完至 `num_steps` 的剩余步数；`max_diff` 报告两个模型间最大的逐元素权重差异：
 
 :begin_tab:`tensorflow`
-Because Keras's `Adam` creates its moment variables lazily on the first update, `resume` calls `opt.build(model.trainable_variables)` before restoring into the optimizer.
+由于 Keras 的 `Adam` 在首次更新时才惰性创建其动量变量，`resume` 在向优化器恢复之前先调用 `opt.build(model.trainable_variables)`。
 :end_tab:
 ```{.python .input #saving-loading-checkpointing-a-training-run-3}
 %%tab mxnet
@@ -774,7 +674,7 @@ def max_diff(a, b):
                zip(jax.tree.leaves(nnx.state(a)), jax.tree.leaves(nnx.state(b))))
 ```
 
-We compare restoring the full checkpoint against omitting only the random generator (`restore_rng=False`, as if a script simply re-seeded from `0`) and measure the maximum weight discrepancy against the uninterrupted 205-step `net`:
+我们把恢复完整检查点与只省略随机生成器（`restore_rng=False`，仿佛脚本只是从 `0` 重新播种）作对比，并对不间断的 205 步 `net` 度量最大权重差异：
 
 ```{.python .input #saving-loading-checkpointing-a-training-run-5}
 for name, kwargs in (('full checkpoint', {}),
@@ -783,15 +683,9 @@ for name, kwargs in (('full checkpoint', {}),
     print(f'{name:22s} max |difference| {max_diff(resumed, net):.3g}')
 ```
 
-Restoring the full checkpoint reproduces the uninterrupted weights with zero
-error (bit for bit). Omitting the RNG state causes the resumed loop to replay the
-very first minibatches instead of drawing the next ones, introducing weight
-differences of roughly 0.004 to 0.02 (note that bit-for-bit equality also
-assumes deterministic operations, which we examine in :numref:`sec_repro`).
+恢复完整检查点以零误差（逐位）复现了不间断的权重。省略 RNG 状态会让恢复的循环重放最初的小批量而非抽取后续的，引入约 0.004 到 0.02 的权重差异（注意，逐位相等还假设运算确定性，:numref:`sec_repro` 将考察这一点）。
 
-Dropping the *optimizer* state is far more destructive. Below we resume with the
-saved weights and RNG state intact, but with a freshly constructed Adam
-optimizer, and compare the five post-resume minibatch losses side by side:
+丢掉*优化器*状态的破坏性大得多。下面我们在保存的权重与 RNG 状态完好、但 Adam 优化器全新构建的情况下恢复，并排比较恢复后的五个小批量损失：
 
 ```{.python .input #saving-loading-checkpointing-a-training-run-4}
 _, full = resume(path, 205)
@@ -800,37 +694,13 @@ print('saved optimizer:', [round(l, 4) for l in full])
 print('fresh optimizer:', [round(l, 4) for l in fresh])
 ```
 
-With the saved optimizer state, training picks up smoothly with losses hovering
-near 0.01 or below. With a fresh Adam optimizer, a *single* step blows the loss
-up roughly a thousandfold, and even four steps later it remains over a hundred
-times higher than before.
+带保存的优化器状态，训练平滑接续，损失徘徊在 0.01 或更低。换成全新的 Adam 优化器，*一步*就把损失吹大约一千倍，四步之后仍高出百倍以上。
 
-Why does one step of a fresh Adam wreck a nearly converged model? Equation
-:eqref:`eq_saving_adam` tells the whole story. Starting from
-$\mathbf{m} = \mathbf{0}$ and $\mathbf{v} = \mathbf{0}$, Adam's bias correction
-on step 1 divides out the exact initialization factor, leaving
-$\hat{\mathbf{m}} = \mathbf{g}$ and
-$\hat{\mathbf{v}} = \mathbf{g} \odot \mathbf{g}$. Every parameter with any
-nonzero gradient therefore steps by
-$\eta\, |g_i| / (|g_i| + \epsilon) \approx \eta = 0.05$: the full learning rate,
-no matter how tiny its gradient. By contrast, the saved $\mathbf{v}$ remembers
-the much larger squared gradients from earlier in training, keeping
-$\sqrt{\hat{\mathbf{v}}}$ large relative to the tiny late-stage gradients so
-updates remain gentle. The closer a model is to convergence, the more violent
-an uninitialized Adam restart becomes. Weights alone are never enough to resume
-training.
+为什么全新 Adam 的一步会摧毁一个几乎收敛的模型？:eqref:`eq_saving_adam` 把整件事讲清了。从 $\mathbf{m} = \mathbf{0}$ 与 $\mathbf{v} = \mathbf{0}$ 出发，Adam 在第 1 步的偏差修正恰好除尽初始化因子，留下 $\hat{\mathbf{m}} = \mathbf{g}$ 与 $\hat{\mathbf{v}} = \mathbf{g} \odot \mathbf{g}$。于是任何梯度非零的参数都走出 $\eta\, |g_i| / (|g_i| + \epsilon) \approx \eta = 0.05$：整整一个学习率，不管它的梯度多小。相比之下，保存的 $\mathbf{v}$ 记得训练早期大得多的平方梯度，使 $\sqrt{\hat{\mathbf{v}}}$ 相对微小的后期梯度仍然很大，更新保持温和。模型越接近收敛，未初始化的 Adam 重启就越猛烈。只有权重永远不足以恢复训练。
 
-## Pretrained Weights
+## 预训练权重
 
-We now turn to the second major use of saved state: initializing from weights
-trained by someone else. A backbone trained on ImageNet (1.2 million images
-across 1,000 categories) learns rich visual representations that transfer cleanly
-to new tasks. Adapting it to a 10-class problem is simple: load every layer
-except the final classifier *head*, and swap in a fresh 10-output linear layer.
-Below we demonstrate this with ResNet-50 (~25 million parameters, or 23.5
-million excluding its 1,000-class head). We will study convolutional networks in
-:numref:`chap_cnn` and :numref:`chap_modern_cnn`; for weight loading, ResNet-50
-is simply a state dictionary of a few hundred named tensors.
+现在转向保存状态的第二个主要用途：用别人训练好的权重做初始化。在 ImageNet（1,000 类、120 万图像）上训练的骨干网络学到了能干净迁移到新任务的丰富视觉表示。把它适配到 10 类问题很简单：加载除最终分类器*头*外的每一层，并换上一个全新的 10 输出线性层。下面以 ResNet-50（约 2500 万参数，去掉 1,000 类的头后为 2350 万）演示。我们将在 :numref:`chap_cnn` 与 :numref:`chap_modern_cnn` 中研究卷积网络；就权重加载而言，ResNet-50 不过是一份几百个命名张量的状态字典。
 
 ```{.python .input #saving-loading-loading-weights-you-did-not-train-1}
 %%tab mxnet
@@ -863,22 +733,14 @@ net.fc = nnx.Linear(2048, 10, rngs=nnx.Rngs(d2l.get_key()))  # new head
 net.fc.kernel.shape
 ```
 
-External weight files rarely match a custom target model one-to-one, and
-silently ignoring mismatches is a notorious source of bugs. To see how a careful
-loader audits partial transfers, we strip two groups of tensors from our
-pretrained ResNet-50 state: the classification head (which we *intend* to
-replace) and the entire final stage of the backbone (simulating a corrupted or
-mismatched checkpoint). Loading the remaining tensors into a fresh 10-class
-ResNet-50 lets us inspect two diagnostic sets: *missing* keys (model parameters
-absent from the file, left randomly initialized) and *unexpected* keys (file
-entries unused by the model).
+外部权重文件很少与自定义目标模型一一对应，而静默忽略不匹配是出名的 bug 来源。为看清细心的加载器如何审计部分迁移，我们从预训练 ResNet-50 的状态里剥离两组张量：分类头（我们*有意*替换的）与骨干的整个最后阶段（模拟损坏或不匹配的检查点）。把剩余张量加载进新建的 10 类 ResNet-50，可以检视两个诊断集合：*缺失*键（文件中没有的模型参数，保持随机初始化）与*意外*键（模型用不上的文件条目）。
 
 :begin_tab:`pytorch`
-`load_state_dict(..., strict=False)` loads matching keys and returns `(missing_keys, unexpected_keys)` directly:
+`load_state_dict(..., strict=False)` 加载匹配的键，并直接返回 `(missing_keys, unexpected_keys)`：
 :end_tab:
 
 :begin_tab:`mxnet, tensorflow, jax`
-We compute the missing and unexpected keys as set differences between the model's parameter paths and the checkpoint's keys:
+我们把缺失与意外键计算为模型参数路径与检查点键之间的集合差：
 :end_tab:
 ```{.python .input #saving-loading-loading-weights-you-did-not-train-2}
 %%tab mxnet
@@ -943,146 +805,64 @@ print('missing by block:', dict(Counter(
 print('unexpected:', sorted(set(damaged) - set(fresh)))
 ```
 
-Missing keys for the new 10-class head's weight and bias are expected, since
-that head starts from random initialization. The missing keys from the final
-backbone stage are a red flag: had we loaded blindly with partial matching, a
-huge chunk of our "pretrained" ResNet-50 would silently remain random noise.
-Here the unexpected set is empty; a nonempty unexpected set typically signals a
-renamed module whose weights were never loaded. In production code, always
-assert explicitly that the missing and unexpected sets match *only* the layers
-you intended to replace or drop, raising an error on anything else.
+新的 10 类头的权重与偏置出现在缺失键里是预期内的，因为那个头从随机初始化起步。来自骨干最后阶段的缺失键则是危险信号：若我们盲目地做部分匹配加载，这个“预训练” ResNet-50 的一大块会静默保持随机噪声。此处意外集合为空；非空的意外集合通常意味着某个模块被改名、其权重从未被加载。生产代码中，务必显式断言缺失与意外集合*只*包含你打算替换或丢弃的层，对其他任何东西抛出错误。
 
-Once verified, transfer learning typically begins by *freezing* the pretrained
-backbone (:numref:`subsec_freezing`) so initial updates train only the new head,
-before selectively unfreezing deeper layers (:numref:`sec_fine_tuning`).
+验证之后，迁移学习通常先*冻结*预训练骨干（:numref:`subsec_freezing`），使最初的更新只训练新头，再选择性地解冻更深的层（:numref:`sec_fine_tuning`）。
 
-Everything in this chapter so far has lived in host CPU memory. In
-:numref:`sec_use_gpu`, we move both state and computation onto GPUs.
+本章到目前为止的一切都住在主机 CPU 内存里。:numref:`sec_use_gpu` 中，我们把状态与计算一起搬到 GPU 上。
 
-## Summary
+## 小结
 
-Persisting a model saves its *state* (a dictionary mapping module-tree paths to
-parameter and buffer tensors), while the architecture itself lives in code.
-Because Python's `pickle` executes arbitrary code on load, weights shared across
-trust boundaries should use a code-free format such as `safetensors` (an 8-byte
-length prefix, a JSON header, and packed tensor bytes). Crash-safe training
-checkpoints write atomically via temporary files and capture five components:
-model state, optimizer state, RNG state, step counter, and config. Restoring all
-five resumes training bit for bit; dropping RNG state drifts the data stream,
-and dropping Adam's moments causes the first resumed step to move every
-parameter by the full learning rate, spiking the loss by orders of magnitude.
-When loading pretrained weights into a modified architecture, always audit the
-missing and unexpected key sets against your expectations rather than ignoring
-mismatches silently.
+持久化一个模型保存的是它的*状态*（一个把模块树路径映射到参数与缓冲张量的字典），而架构本身活在代码里。由于 Python 的 `pickle` 会在加载时执行任意代码，跨信任边界分享的权重应使用 `safetensors` 这类无代码格式（8 字节长度前缀、JSON 头、打包的张量字节）。崩溃安全的训练检查点经临时文件原子写入，并捕获五个组件：模型状态、优化器状态、RNG 状态、步计数器与配置。恢复全部五者可逐位续训；丢掉 RNG 状态会让数据流漂移，丢掉 Adam 的动量则让恢复后的第一步以完整学习率移动每个参数、损失飙升几个数量级。向修改后的架构加载预训练权重时，始终对照预期审计缺失与意外键集合，而不是静默忽略不匹配。
 
-## Exercises
+## 练习
 
-1. [code] **Safetensors header.** The header length of the MLP's
-   safetensors file is the 8-byte little-endian integer at the start of the
-   file (:numref:`fig_bg_safetensors_layout`).
-    1. Predict, then measure, how that length changes when the hidden width
-       is doubled and when a third layer is added. Explain which parts of
-       the header depend on tensor sizes at all.
-    1. Read the hidden layer's bias from the file using only the header and
-       file seeks, without the safetensors library. Decode the bytes with
-       the dtype and shape that the header records, and check that the
-       result equals the tensor that `load_file` returns.
-    1. Explain why a pickle-based checkpoint cannot offer the same
-       single-tensor read without deserializing the whole object graph.
+1. [code] **safetensors 头部。** MLP 的 safetensors 文件的头部长度是文件开头的 8 字节小端整数（:numref:`fig_bg_safetensors_layout`）。
+    1. 预测并实测：隐藏宽度翻倍、以及增加第三层时，该长度如何变化。解释头部的哪些部分才依赖张量大小。
+    1. 只用头部与文件 seek、不用 safetensors 库，从文件读出隐藏层的偏置。以头部记录的 dtype 与形状解码字节，并验证结果等于 `load_file` 返回的张量。
+    1. 解释为什么基于 pickle 的检查点不反序列化整个对象图就无法提供同样的单张量读取。
 
 :begin_tab:`mxnet`
-2. [code] **Partial loading.** Define `MLP2`, a copy of `MLP` that inserts
-   a second hidden layer `hidden2` of width 256 before the output layer and
-   renames the attribute `output` to `head`.
-    1. Load `mlp.safetensors` into `MLP2` with
-       `load_dict(..., allow_missing=True, ignore_extra=True)`. Compute the
-       missing and unexpected key sets, and explain each entry.
-    1. Rename the file's keys to the names that `MLP2` uses before loading.
-       Confirm that only `hidden2` keeps its fresh initialization, and make
-       the load raise on any unexpected key and on any missing key outside
-       `hidden2`.
+2. [code] **部分加载。** 定义 `MLP2`：`MLP` 的副本，在输出层前插入宽 256 的第二个隐藏层 `hidden2`，并把属性 `output` 改名为 `head`。
+    1. 以 `load_dict(..., allow_missing=True, ignore_extra=True)` 把 `mlp.safetensors` 载入 `MLP2`。计算缺失与意外键集合，并解释每一项。
+    1. 加载前把文件中的键改名为 `MLP2` 所用的名字。确认只有 `hidden2` 保持全新初始化，并让加载在出现任何意外键、以及 `hidden2` 之外的任何缺失键时报错。
 
-    *Adapted from Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html), "Warmstarting Model Using Parameters from a Different Model".*
+    *改编自 Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html)，“Warmstarting Model Using Parameters from a Different Model”。*
 :end_tab:
 
 :begin_tab:`pytorch`
-2. [code] **Partial loading.** Define `MLP2`, a copy of `MLP` that inserts
-   a second hidden layer `hidden2` of width 256 before the output layer and
-   renames the attribute `output` to `head`.
-    1. Load `mlp.safetensors` into `MLP2` with
-       `load_state_dict(..., strict=False)`. Read the returned report and
-       explain each missing and each unexpected key.
-    1. Rename the file's keys to the names that `MLP2` uses before loading.
-       Confirm that only `hidden2` keeps its fresh initialization, and make
-       the load raise on any unexpected key and on any missing key outside
-       `hidden2`.
+2. [code] **部分加载。** 定义 `MLP2`：`MLP` 的副本，在输出层前插入宽 256 的第二个隐藏层 `hidden2`，并把属性 `output` 改名为 `head`。
+    1. 以 `load_state_dict(..., strict=False)` 把 `mlp.safetensors` 载入 `MLP2`。阅读返回的报告，解释每个缺失键与意外键。
+    1. 加载前把文件中的键改名为 `MLP2` 所用的名字。确认只有 `hidden2` 保持全新初始化，并让加载在出现任何意外键、以及 `hidden2` 之外的任何缺失键时报错。
 
-    *Adapted from Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html), "Warmstarting Model Using Parameters from a Different Model".*
+    *改编自 Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html)，“Warmstarting Model Using Parameters from a Different Model”。*
 :end_tab:
 
 :begin_tab:`tensorflow`
-2. [code] **Partial loading.** Define `MLP2`, a copy of `MLP` that inserts
-   a second hidden layer named `hidden2` of width 256 before the output
-   layer and names the output layer `head` instead of `output`.
-    1. Load `mlp.safetensors` into `MLP2` by assigning each variable whose
-       `path` appears in the file. List the variables that keep their fresh
-       initialization and the file entries that find no variable, and
-       explain each.
-    1. Rename the file's keys to the paths that `MLP2` uses before
-       assigning. Confirm that only `hidden2` keeps its fresh
-       initialization, and make the load raise on any unexpected key and on
-       any missing path outside `hidden2`.
+2. [code] **部分加载。** 定义 `MLP2`：`MLP` 的副本，在输出层前插入宽 256、名为 `hidden2` 的第二个隐藏层，并把输出层命名为 `head` 而非 `output`。
+    1. 通过给每个 `path` 出现在文件中的变量赋值，把 `mlp.safetensors` 载入 `MLP2`。列出保持全新初始化的变量与找不到变量的文件条目，并逐一解释。
+    1. 赋值前把文件中的键改名为 `MLP2` 所用的路径。确认只有 `hidden2` 保持全新初始化，并让加载在出现任何意外键、以及 `hidden2` 之外的任何缺失路径时报错。
 
-    *Adapted from Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html), "Warmstarting Model Using Parameters from a Different Model".*
+    *改编自 Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html)，“Warmstarting Model Using Parameters from a Different Model”。*
 :end_tab:
 
 :begin_tab:`jax`
-2. [code] **Partial loading.** Define `MLP2`, a copy of `MLP` that inserts
-   a second hidden layer `hidden2` of width 256 before the output layer and
-   renames the attribute `output` to `head`.
-    1. Load `mlp.safetensors` into `MLP2` with a key-set merge like the one
-       that loads the damaged ResNet-50 state. Report the missing and
-       unexpected key sets, and explain each entry.
-    1. Rename the file's keys to the names that `MLP2` uses before the
-       merge. Confirm that only `hidden2` keeps its fresh initialization,
-       and make the merge raise on any unexpected key and on any missing
-       key outside `hidden2`.
+2. [code] **部分加载。** 定义 `MLP2`：`MLP` 的副本，在输出层前插入宽 256 的第二个隐藏层 `hidden2`，并把属性 `output` 改名为 `head`。
+    1. 用类似加载损坏 ResNet-50 状态的键集合合并，把 `mlp.safetensors` 载入 `MLP2`。报告缺失与意外键集合，并解释每一项。
+    1. 合并前把文件中的键改名为 `MLP2` 所用的名字。确认只有 `hidden2` 保持全新初始化，并让合并在出现任何意外键、以及 `hidden2` 之外的任何缺失键时报错。
 
-    *Adapted from Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html), "Warmstarting Model Using Parameters from a Different Model".*
+    *改编自 Matthew Inkawhich, [Saving and Loading Models](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html)，“Warmstarting Model Using Parameters from a Different Model”。*
 :end_tab:
 
-3. [code] **Dtype round trip.** ● A `float16` number stores 5 exponent bits
-   and 10 mantissa bits, against 8 and 23 in `float32`
-   (:numref:`sec_numerics`). Cast the parameters of an `MLP` to `float16`,
-   save them, and load them back into a `float32` `MLP`.
-    1. Predict the largest relative error of a restored parameter from the
-       mantissa width. Measure the maximum absolute difference and, over
-       the nonzero parameters, the maximum relative difference between the
-       restored and the original values. Explain any parameter whose
-       relative error exceeds the prediction.
-    1. Compare the outputs of the original and the restored `MLP` on `X`,
-       and decide whether the round trip is acceptable for inference.
-    1. Adam keeps a running average of squared gradients.
-       Compute what `float16` stores for the square of a gradient entry of
-       $10^{-4}$, and explain why a resumable checkpoint keeps the
-       optimizer state in `float32`.
-4. [extended] **Crash-safe manifest.** ●
-    1. Build a utility that writes model state, optimizer state, and a JSON
-       metadata file under a fresh step-numbered prefix, then publishes the
-       three by renaming into place one manifest that records each file's
-       name, size, and checksum.
-    1. Simulate two failures: a crash after the three files are written but
-       before the manifest rename, and the truncation of one file of a
-       published checkpoint. Show that reloading resumes from the previous
-       complete checkpoint in the first case and rejects the corrupt
-       checkpoint in the second.
-    1. A rename is atomic, so a reader sees either the old manifest or the
-       new one. POSIX does not require the data of the renamed files to
-       reach the disk before the rename does. `os.fsync` forces the
-       buffered writes of a file, or of a directory's entries, to disk.
-       State where the utility must call `os.fsync` so that a power loss
-       leaves either the previous checkpoint or the new one intact, and
-       explain each call.
+3. [code] **Dtype 往返。** ● `float16` 存 5 个指数位与 10 个尾数位，而 `float32` 为 8 与 23（:numref:`sec_numerics`）。把一个 `MLP` 的参数转成 `float16`、保存，再载回一个 `float32` 的 `MLP`。
+    1. 从尾数宽度预测被恢复参数的最大相对误差。测量恢复值与原值之间的最大绝对差，以及在非零参数上的最大相对差。解释任何相对误差超过预测的参数。
+    1. 在 `X` 上比较原 `MLP` 与恢复后 `MLP` 的输出，判断该往返用于推理是否可接受。
+    1. Adam 保存平方梯度的滚动平均。计算 `float16` 会为 $10^{-4}$ 的梯度条目的平方存下什么，并解释为什么可恢复的检查点要以 `float32` 保存优化器状态。
+
+4. [extended] **崩溃安全的清单。** ●
+    1. 构建一个工具：在全新的、按步数编号的前缀下写模型状态、优化器状态与一个 JSON 元数据文件，然后通过把一份记录每个文件名字、大小与校验和的清单重命名到位来发布三者。
+    1. 模拟两种故障：三个文件写完之后、清单重命名之前崩溃；以及已发布检查点的一个文件被截断。展示重载在第一种情况下从上一个完整检查点恢复、在第二种情况下拒绝损坏的检查点。
+    1. 重命名是原子的，因此读者看到的要么是旧清单要么是新清单。POSIX 并不要求被重命名文件的数据在重命名之前到达磁盘。`os.fsync` 把一个文件、或一个目录条目的缓冲写入强制落盘。指出该工具必须在何处调用 `os.fsync` 才能让断电后旧检查点或新检查点二者完好，并解释每次调用。
 
 [Discussions](https://d2l.discourse.group/t/36757)
 
@@ -1092,18 +872,18 @@ mismatches silently.
 ::: {.cover}
 [Dive into Deep Learning · §5.6]{.kicker}
 
-File I/O, Checkpoints, and Serialization<br>**state dictionaries · pickle RCE vs. safetensors · 5-part atomic checkpoints · pretrained key auditing**
+文件 I/O、检查点与序列化<br>**状态字典 · pickle RCE vs. safetensors · 5 部分原子检查点 · 预训练键审计**
 :::
 :::
 
-::: {.slide title="Why Checkpointing and Safe Files Are Mission-Critical"}
-[Fault Tolerance & Security]{.kicker}
+::: {.slide title="为什么检查点与安全文件事关重大"}
+[容错与安全]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Hardware failures are routine:** During 54 days of pre-training Llama 3 405B on $16{,}384$ GPUs, Meta recorded **419 unexpected interruptions** (~1 crash every 3 hours).
-- **Resuming requires more than weights:** Restarting Adam from saved weights alone causes the very first update step to blow up the loss by $>100\times$.
-- **Arbitrary code execution on load:** Downloading a third-party `pickle` checkpoint can execute malicious shell commands the moment `load` is called.
+- **硬件故障是日常：** 在 $16{,}384$ 块 GPU 上预训练 Llama 3 405B 的 54 天里，Meta 记录了 **419 次意外中断**（约每 3 小时崩溃一次）。
+- **恢复需要的不只是权重：** 只凭保存的权重重启 Adam，第一次更新步就会把损失吹大 $>100\times$。
+- **加载即执行任意代码：** 下载第三方 `pickle` 检查点，调用 `load` 的一刻就可能执行恶意 shell 命令。
 :::
 
 ::: {.col .fig .big}
@@ -1112,12 +892,12 @@ File I/O, Checkpoints, and Serialization<br>**state dictionaries · pickle RCE v
 :::
 :::
 
-::: {.slide title="We Serialize the State Tree, Never the Python Class Code"}
-[State vs. Architecture]{.kicker}
+::: {.slide title="我们序列化状态树，从不序列化 Python 类代码"}
+[状态 vs. 架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- The state dictionary stores only `(path, shape, dtype, raw_bytes)`, with no trace of the `MLP` class:
+- 状态字典只存 `(path, shape, dtype, raw_bytes)`，找不到 `MLP` 类的任何痕迹：
 
 @saving-loading-state-not-code-2
 :::
@@ -1128,12 +908,12 @@ File I/O, Checkpoints, and Serialization<br>**state dictionaries · pickle RCE v
 :::
 :::
 
-::: {.slide title="Security Hazard: Python Pickle Executes Code on Load"}
-[Why Pickle Is Unsafe for Sharing]{.kicker}
+::: {.slide title="安全隐患：Python pickle 加载即执行代码"}
+[为什么 pickle 不适合分享]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Python's `pickle` format is a stack-based virtual machine that executes arbitrary callables returned by `__reduce__`:
+- Python 的 `pickle` 格式是一台基于栈的虚拟机，执行 `__reduce__` 返回的任意可调用对象：
 
 @saving-loading-code-execution-on-load-1
 
@@ -1146,12 +926,12 @@ File I/O, Checkpoints, and Serialization<br>**state dictionaries · pickle RCE v
 :::
 :::
 
-::: {.slide title="Hardened Loaders Refuse Arbitrary Objects by Default"}
-[Allowlist Unpicklers]{.kicker}
+::: {.slide title="硬化的加载器默认拒绝任意对象"}
+[白名单式反序列化器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Hardened loaders refuse arbitrary pickled objects, while `safetensors` eliminates the opcode parser attack surface completely:
+- 硬化的加载器拒绝任意 pickle 对象，而 `safetensors` 从根本上消除了操作码解析器的攻击面：
 
 @saving-loading-safetensors-the-interchange-format-2
 :::
@@ -1162,24 +942,24 @@ File I/O, Checkpoints, and Serialization<br>**state dictionaries · pickle RCE v
 :::
 :::
 
-::: {.slide title="The safetensors Format: Zero Code, Zero-Copy mmap"}
-[Safe Weight Interchange]{.kicker}
+::: {.slide title="safetensors 格式：零代码、零拷贝 mmap"}
+[安全的权重交换]{.kicker}
 
-A `safetensors` file holds passive metadata and raw tensor bytes in three flat segments:
+`safetensors` 文件在三个扁平段中保存被动元数据与原始张量字节：
 
 ![](../img/bg-safetensors-layout.svg){.nostretch width=85%}
 
-1. **8-byte unsigned little-endian integer (`<Q`):** Exact byte length $n$ of the JSON header.
-2. **UTF-8 JSON header ($n$ bytes):** Maps each tensor's path name to its `dtype`, `shape`, and `[begin, end]` byte offsets relative to the data segment.
-3. **Packed raw tensor bytes:** Contiguous array buffers aligned back to back, enabling instant **zero-copy memory mapping (`mmap`)** and single-tensor random access without reading the whole file.
+1. **8 字节无符号小端整数（`<Q`）：** JSON 头的精确字节长度 $n$。
+2. **UTF-8 JSON 头（$n$ 字节）：** 把每个张量的路径名映射到其 `dtype`、`shape` 与相对数据段的 `[begin, end]` 字节偏移。
+3. **打包的原始张量字节：** 背靠背对齐的连续数组缓冲，支持瞬时**零拷贝内存映射（`mmap`）**与单张量随机访问，无需读取整个文件。
 :::
 
-::: {.slide title="Saving and Auditing a safetensors File Byte by Byte"}
-[safetensors Round-Trip & Header Inspection]{.kicker}
+::: {.slide title="逐字节保存并审计 safetensors 文件"}
+[safetensors 往返与头部检视]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- We save our MLP to `mlp.safetensors`, verify bit-for-bit restoration, and parse its header using standard `struct` and `json`.
+- 我们把 MLP 保存到 `mlp.safetensors`、验证逐位恢复，并用标准 `struct` 与 `json` 解析其头部。
 :::
 
 ::: {.col .fig}
@@ -1188,27 +968,27 @@ A `safetensors` file holds passive metadata and raw tensor bytes in three flat s
 :::
 :::
 
-::: {.slide title="Saving and Restoring a safetensors File"}
-[safetensors Round-Trip & Header Inspection]{.kicker}
+::: {.slide title="保存与恢复 safetensors 文件"}
+[safetensors 往返与头部检视]{.kicker}
 
 @-saving-loading-safetensors-the-interchange-format-3
 :::
 
-::: {.slide title="Parsing the safetensors Header by Hand"}
-[safetensors Round-Trip & Header Inspection]{.kicker}
+::: {.slide title="手工解析 safetensors 头部"}
+[safetensors 往返与头部检视]{.kicker}
 
 @saving-loading-safetensors-the-interchange-format-4
 :::
 
-::: {.slide title="Why Resuming Training Requires Optimizer State"}
-[Stateful Optimization with Adam]{.kicker}
+::: {.slide title="为什么恢复训练需要优化器状态"}
+[有状态的 Adam 优化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{\mathbf{v}}} + \epsilon}$$
 
-- **Why a fresh Adam spikes the loss:** Discarding $\mathbf{m}$ and $\mathbf{v}$ on resume ($\mathbf{m}_0 = \mathbf{v}_0 = \mathbf{0}$) forces step-1 bias correction to set $\hat{\mathbf{m}}_1 = \mathbf{g}$ and $\hat{\mathbf{v}}_1 = \mathbf{g} \odot \mathbf{g}$.
-- **Full-step shock:** Every parameter steps by $\Delta w_i = -\eta \, \frac{g_i}{|g_i| + \epsilon} \approx \pm \eta$, jumping out of the converged basin.
+- **全新 Adam 为何让损失飙升：** 恢复时丢掉 $\mathbf{m}$ 与 $\mathbf{v}$（$\mathbf{m}_0 = \mathbf{v}_0 = \mathbf{0}$）迫使第 1 步的偏差修正给出 $\hat{\mathbf{m}}_1 = \mathbf{g}$ 与 $\hat{\mathbf{v}}_1 = \mathbf{g} \odot \mathbf{g}$。
+- **整步冲击：** 每个参数走出 $\Delta w_i = -\eta \, \frac{g_i}{|g_i| + \epsilon} \approx \pm \eta$，跃出收敛盆地。
 :::
 
 ::: {.col .fig}
@@ -1217,13 +997,13 @@ $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{
 :::
 :::
 
-::: {.slide title="The Five Compartments of a Resumable Training Checkpoint"}
-[Complete Checkpoint Anatomy]{.kicker}
+::: {.slide title="可恢复训练检查点的五个隔间"}
+[完整的检查点解剖]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Five required states:** Model state (parameters + buffers), optimizer state ($\mathbf{m}, \mathbf{v}$), PRNG states (CPU, GPU, data loader), step counter $t$, and architecture config.
-- **Crash-safe atomic writes:** Always write to a temporary file (`path + '.tmp'`) and call `os.replace(tmp, path)` so a crash mid-write never corrupts the previous checkpoint.
+- **五个必需的状态：** 模型状态（参数 + 缓冲）、优化器状态（$\mathbf{m}, \mathbf{v}$）、PRNG 状态（CPU、GPU、数据加载器）、步计数器 $t$ 与架构配置。
+- **崩溃安全的原子写入：** 始终写入临时文件（`path + '.tmp'`）并调用 `os.replace(tmp, path)`，使写入中途的崩溃绝不损坏上一个检查点。
 :::
 
 ::: {.col .fig .big}
@@ -1232,13 +1012,13 @@ $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{
 :::
 :::
 
-::: {.slide title="Sizing an 8B-Parameter Checkpoint: 96 GB on Disk"}
-[Checkpoint Storage Arithmetic]{.kicker}
+::: {.slide title="估算 8B 参数检查点：磁盘上的 96 GB"}
+[检查点存储算术]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Inference file (`16 GB` in `bf16`):** Stores only the $2\text{ B/param}$ model weights $\mathbf{w}$.
-- **Resumable training checkpoint (`96 GB` in `fp32`):** Stores weights $\mathbf{w}$ (`32 GB`) $+$ Adam $\mathbf{m}$ (`32 GB`) $+$ Adam $\mathbf{v}$ (`32 GB`) $= 12\text{ B/param}$ ($6\times$ larger than inference; gradients $\mathbf{g}$ are not saved to disk).
+- **推理文件（`bf16` 下 `16 GB`）：** 只存 $2\text{ B/参数}$ 的模型权重 $\mathbf{w}$。
+- **可恢复训练检查点（`fp32` 下 `96 GB`）：** 存权重 $\mathbf{w}$（`32 GB`）$+$ Adam $\mathbf{m}$（`32 GB`）$+$ Adam $\mathbf{v}$（`32 GB`）$= 12\text{ B/参数}$（为推理的 $6\times$；梯度 $\mathbf{g}$ 不落盘）。
 :::
 
 ::: {.col .fig .big}
@@ -1247,12 +1027,12 @@ $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{
 :::
 :::
 
-::: {.slide title="Implementing Atomic Save and Load Helpers" only="pytorch,mxnet"}
-[Crash-Safe Checkpointing in Code]{.kicker}
+::: {.slide title="实现原子的保存与加载辅助函数" only="pytorch,mxnet"}
+[代码中的崩溃安全检查点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Our `save_checkpoint` helper bundles all five compartments and commits them atomically via `os.replace`.
+- 我们的 `save_checkpoint` 辅助函数打包全部五个隔间，并经 `os.replace` 原子提交。
 :::
 
 ::: {.col .fig}
@@ -1261,18 +1041,18 @@ $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{
 :::
 :::
 
-::: {.slide title="Atomic Save and Load Helpers in Code" only="pytorch,mxnet"}
-[Crash-Safe Checkpointing in Code]{.kicker}
+::: {.slide title="代码中的原子保存与加载辅助函数" only="pytorch,mxnet"}
+[代码中的崩溃安全检查点]{.kicker}
 
 @-saving-loading-checkpointing-a-training-run-1
 :::
 
-::: {.slide title="Testing Bit-for-Bit Resumption After 200 Steps"}
-[Experimental Verification]{.kicker}
+::: {.slide title="200 步之后测试逐位恢复"}
+[实验验证]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Restoring all five compartments reproduces steps 201–205 down to the last bit (`0.0` difference), whereas omitting RNG state replays early minibatches:
+- 恢复全部五个隔间逐位复现第 201–205 步（差异 `0.0`），而省略 RNG 状态会重放早期小批量：
 
 @saving-loading-checkpointing-a-training-run-5
 :::
@@ -1283,12 +1063,12 @@ $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{
 :::
 :::
 
-::: {.slide title="Dropping Optimizer State Wrecks Near-Converged Models"}
-[The Fresh-Adam Loss Spike]{.kicker}
+::: {.slide title="丢掉优化器状态摧毁接近收敛的模型"}
+[全新 Adam 的损失飙升]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Resuming from step 200 with saved weights and RNG state—but a **freshly initialized Adam optimizer**—makes the loss jump by roughly three orders of magnitude right after its first update:
+- 从第 200 步恢复，权重与 RNG 状态俱在——但 Adam 优化器**全新初始化**——损失在第一次更新后跳升约三个数量级：
 
 @saving-loading-checkpointing-a-training-run-4
 :::
@@ -1299,20 +1079,20 @@ $$\mathbf{w} \leftarrow \mathbf{w} - \eta \, \frac{\hat{\mathbf{m}}}{\sqrt{\hat{
 :::
 :::
 
-::: {.slide title="Loading Pretrained Backbone Weights Under a New Head"}
-[Transfer Learning Setup]{.kicker}
+::: {.slide title="在新头之下加载预训练骨干权重"}
+[迁移学习设置]{.kicker}
 
-When adapting an ImageNet-pretrained ResNet-50 ($\sim 25\text{M}$ parameters, $1{,}000$ classes) to a 10-class dataset, we keep the pretrained backbone and replace the final linear head (`2048 -> 10`):
+把 ImageNet 预训练的 ResNet-50（约 $25\text{M}$ 参数、$1{,}000$ 类）适配到 10 类数据集时，我们保留预训练骨干、替换最终的线性头（`2048 -> 10`）：
 
 @saving-loading-loading-weights-you-did-not-train-1
 :::
 
-::: {.slide title="Auditing Missing and Unexpected Keys on Partial Loads"}
-[Catching Silent Checkpoint Mismatches]{.kicker}
+::: {.slide title="部分加载时审计缺失与意外键"}
+[抓住静默的检查点不匹配]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- When loading external weights into a modified architecture non-strictly, always inspect the missing and unexpected keys.
+- 把外部权重非严格地加载进修改后的架构时，始终检查缺失与意外键。
 :::
 
 ::: {.col .fig}
@@ -1321,38 +1101,38 @@ When adapting an ImageNet-pretrained ResNet-50 ($\sim 25\text{M}$ parameters, $1
 :::
 :::
 
-::: {.slide title="Reading the Key Audit of a Partial Load"}
-[Catching Silent Checkpoint Mismatches]{.kicker}
+::: {.slide title="解读部分加载的键审计"}
+[抓住静默的检查点不匹配]{.kicker}
 
 @saving-loading-loading-weights-you-did-not-train-2
 :::
 
-::: {.slide title="Concept Check: Serialization & Checkpoint Resumption"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：序列化与检查点恢复"}
+[概念自查]{.kicker}
 
-Work out these three checkpointing questions:
+算出这三道检查点问题：
 
-1. Suppose an MLP ($20 \to 256 \to 10$, `float32`) saved to `mlp.safetensors` has a JSON header of $n = 296$ bytes (the exact length depends on the tensor names the framework writes). What is the exact total file size in bytes?
-2. Our $20 \to 64 \to 1$ regressor has $20 \times 64 + 64 + 64 \times 1 + 1 = 1{,}409$ parameters. If we resume at $\eta = 0.05$ with a fresh Adam optimizer ($\mathbf{m}=\mathbf{v}=\mathbf{0}$) and every gradient entry is nonzero, what is the Euclidean norm $\|\Delta \mathbf{w}\|_2$ of the very first parameter update?
-3. You rename `self.fc` to `self.classifier` in ResNet-50 and load an original pretrained checkpoint with `strict=False`. What appears in `missing_keys` and `unexpected_keys`?
+1. 假设保存到 `mlp.safetensors` 的 MLP（$20 \to 256 \to 10$，`float32`）的 JSON 头为 $n = 296$ 字节（精确长度取决于框架写入的张量名）。文件的精确总字节数是多少？
+2. 我们的 $20 \to 64 \to 1$ 回归器有 $20 \times 64 + 64 + 64 \times 1 + 1 = 1{,}409$ 个参数。若以全新 Adam（$\mathbf{m}=\mathbf{v}=\mathbf{0}$）在 $\eta = 0.05$ 下恢复，且每个梯度条目都非零，第一次参数更新的欧几里得范数 $\|\Delta \mathbf{w}\|_2$ 是多少？
+3. 你把 ResNet-50 的 `self.fc` 改名为 `self.classifier`，并以 `strict=False` 加载原始预训练检查点。`missing_keys` 与 `unexpected_keys` 中各有什么？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$8 + 296 + 4 \times 7{,}946 = 32{,}088$ bytes:** 8-byte length prefix $+$ 296-byte JSON header $+$ $31{,}784$ bytes for the $7{,}946$ `float32` parameters.
-2. **$\|\Delta \mathbf{w}\|_2 \approx 0.05 \sqrt{1{,}409} \approx 1.88$:** Every coordinate steps by $\pm \eta = \pm 0.05$ regardless of how small $\|\mathbf{g}\|_2$ is.
-3. **`missing_keys` lists `classifier.weight, classifier.bias` (left random); `unexpected_keys` lists `fc.weight, fc.bias` (ignored from file).**
+1. **$8 + 296 + 4 \times 7{,}946 = 32{,}088$ 字节：** 8 字节长度前缀 $+$ 296 字节 JSON 头 $+$ $7{,}946$ 个 `float32` 参数的 $31{,}784$ 字节。
+2. **$\|\Delta \mathbf{w}\|_2 \approx 0.05 \sqrt{1{,}409} \approx 1.88$：** 每个坐标走出 $\pm \eta = \pm 0.05$，不管 $\|\mathbf{g}\|_2$ 多小。
+3. **`missing_keys` 列出 `classifier.weight, classifier.bias`（保持随机）；`unexpected_keys` 列出 `fc.weight, fc.bias`（文件中被忽略）。**
 :::
 :::
 
-::: {.slide title="Summary: Saving, Loading, and Pretrained Weights"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：保存、加载与预训练权重"}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **State dicts & `safetensors`:** Save tensor data keyed by tree path; use `safetensors` (8-byte length + JSON + raw bytes) for zero-RCE, zero-copy `mmap` sharing.
-- **5-part atomic checkpoints:** Save model state, optimizer $\mathbf{m}, \mathbf{v}$, PRNG states, step $t$, and config ($12\text{ B/param} = 96\text{ GB}$ for 8B) via `.tmp` + `os.replace`.
-- **Pretrained key auditing:** Assert `missing_keys` and `unexpected_keys` match *only* intentionally replaced layers.
+- **状态字典与 `safetensors`：** 按树路径为键保存张量数据；跨信任边界用 `safetensors`（8 字节长度 + JSON + 原始字节）实现零 RCE、零拷贝 `mmap` 的分享。
+- **5 部分原子检查点：** 经 `.tmp` + `os.replace` 保存模型状态、优化器 $\mathbf{m}, \mathbf{v}$、PRNG 状态、步数 $t$ 与配置（8B 模型为 $12\text{ B/参数} = 96\text{ GB}$）。
+- **预训练键审计：** 断言 `missing_keys` 与 `unexpected_keys` *只*包含有意替换的层。
 :::
 
 ::: {.col .fig .big}

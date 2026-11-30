@@ -1,77 +1,42 @@
-# Computation
+# 计算
 :label:`chap_computation`
 
-Up to now we have relied on frameworks to manage model construction, parameters,
-initialization, and device execution behind the scenes. Moving from textbook
-prototypes to production-scale systems requires opening that black box. Training
-an 8-billion-parameter language model in 32-bit floating point with Adam
-demands 128 GB of parameter, gradient, and optimizer state before storing a
-single activation, and runs across thousands of GPUs where hardware failures
-interrupt training every few hours. At that scale, understanding how frameworks
-represent, initialize, compute with, and persist models is essential.
+到目前为止，我们都依赖框架在幕后管理模型构建、参数、初始化与设备执行。从教科书原型迈向生产级系统，需要打开这个黑箱。用 Adam 在 32 位浮点下训练一个 80 亿参数的语言模型，在存储任何激活之前就要占用 128 GB 的参数、梯度与优化器状态，并且要在数千块 GPU 上运行——那里硬件故障每隔几小时就会中断训练。在这种规模上，理解框架如何表示、初始化、计算与持久化模型是必不可少的。
 
-Everything in this chapter builds on one central data structure: a neural
-network is a *tree of modules* whose leaves hold its *state* (trainable
-parameters and fixed buffers alike), each addressed by its path from the root.
-The first half of the chapter develops that structural abstraction and shows how
-framework operations traverse it. We begin with module hierarchies, container
-registration, residual skip connections, lazy shape inference, and config-driven
-builders (:numref:`sec_model_construction`), then open the state tree to separate
-trainable parameters from non-trainable buffers, derive the 16-byte-per-parameter
-memory floor of fp32 Adam training, count parameters without allocating storage,
-and share or freeze weights (:numref:`sec_parameters`). Next, we move from
-per-layer variance rules to whole-tree and residual initialization, showing why
-unscaled residual branches amplify activation variance as $(1 + g^2)^N$ and how
-$1/\sqrt{N}$ or zero output-projection scaling stabilizes deep stacks
-(:numref:`sec_init_param`), before extending the framework with stateless layers,
-parameterized layers (`RMSNorm`), fixed-buffer layers (`RandomFeatures`), and
-custom backward rules via the straight-through estimator
-(:numref:`sec_custom_layer`).
+本章的一切都建立在一个中心数据结构之上：神经网络是一棵*模块树*（tree of modules），其叶子持有它的*状态*（state，包括可训练参数与固定缓冲），每个都由它从根出发的路径寻址。本章前半部分发展这一结构抽象，并展示框架操作如何遍历它。我们从模块层级、容器注册、残差跳连、惰性形状推断与配置驱动的构建器开始（:numref:`sec_model_construction`），然后打开状态树，把可训练参数与不可训练缓冲分开，推导 fp32 Adam 训练每参数 16 字节的内存下限，在不分配存储的情况下计数参数，并共享或冻结权重（:numref:`sec_parameters`）。接着，我们从逐层的方差规则走向整树与残差初始化，说明未缩放的残差分支为何把激活方差放大为 $(1 + g^2)^N$，以及 $1/\sqrt{N}$ 或零输出投影缩放如何稳定深层堆叠（:numref:`sec_init_param`）；随后扩展框架，加入无状态层、参数化层（`RMSNorm`）、固定缓冲层（`RandomFeatures`），以及经直通估计器（straight-through estimator）实现的自定义反向规则（:numref:`sec_custom_layer`）。
 
-The second half turns from model structure to numerical representation,
-persistence, hardware execution, and diagnostics. We compare fp32, fp16, and
-bf16, explaining why 16-bit weights round away small updates and how
-mixed-precision training pairs fp32 master weights with 16-bit compute and fp16
-loss scaling (:numref:`sec_numerics`). We then contrast unsafe `pickle` archives
-with code-free `safetensors` files, construct atomic five-part training
-checkpoints that resume bit for bit, and audit missing or unexpected keys when
-loading pretrained backbones (:numref:`sec_read_write`). Finally, we place
-tensors and models on GPUs, time asynchronous command queues accurately, dissect
-GPU memory alongside $O(\sqrt{K})$ activation checkpointing
-(:numref:`sec_use_gpu`), and combine pseudorandom seed control and GPU
-determinism with non-invasive forward and backward hooks (:numref:`sec_repro`).
+后半部分从模型结构转向数值表示、持久化、硬件执行与诊断。我们比较 fp32、fp16 与 bf16，解释为什么 16 位权重会悄悄舍掉小的更新，以及混合精度训练如何让 fp32 主权重搭配 16 位计算与 fp16 损失缩放（:numref:`sec_numerics`）。然后我们把不安全的 `pickle` 归档与无代码执行的 `safetensors` 文件对比，构造可逐位恢复的原子化五段式训练检查点，并在加载预训练骨干时审计缺失或多余的键（:numref:`sec_read_write`）。最后，我们把张量与模型放上 GPU，精确计时异步命令队列，结合 $O(\sqrt{K})$ 激活检查点剖析 GPU 内存（:numref:`sec_use_gpu`），并把伪随机种子控制与 GPU 确定性同非侵入式的前向、反向钩子结合起来（:numref:`sec_repro`）。
 
-## Resources and Further Reading {.unnumbered}
+## 资源与延伸阅读 {.unnumbered}
 
-The resources below accompany the sections of this chapter; each names the
-section it goes with. All are freely accessible online except where noted.
+下列资源配合本章各节使用；每条都注明所属章节。除非另有说明，全部可在线免费获取。
 
-**Books**
+**图书**
 
-- [Deep Learning with PyTorch (Stevens, Antiga & Viehmann)](https://web.archive.org/web/20211012030609/https://pytorch.org/assets/deep-learning/Deep-Learning-with-PyTorch.pdf): free PDF from the PyTorch team (archived copy); Part 1 covers tensors, storage, autograd, and `nn.Module` at the same level as :numref:`sec_model_construction` and :numref:`sec_parameters`.
-- [Machine Learning Systems (Vijay Janapa Reddi)](https://mlsysbook.ai/): free online; the systems view around this chapter, covering frameworks, data pipelines, training infrastructure, and efficient deployment (:numref:`sec_use_gpu`, :numref:`sec_repro`).
+- [Deep Learning with PyTorch (Stevens, Antiga & Viehmann)](https://web.archive.org/web/20211012030609/https://pytorch.org/assets/deep-learning/Deep-Learning-with-PyTorch.pdf)：PyTorch 团队的免费 PDF（存档副本）；第 1 部分以与 :numref:`sec_model_construction` 和 :numref:`sec_parameters` 相同的深度覆盖张量、存储、自动微分与 `nn.Module`。
+- [Machine Learning Systems (Vijay Janapa Reddi)](https://mlsysbook.ai/)：免费在线；本章周围的系统视角，覆盖框架、数据流水线、训练基础设施与高效部署（:numref:`sec_use_gpu`、:numref:`sec_repro`）。
 
-**Courses and video lectures**
+**课程与视频讲座**
 
-- [CMU 10-414/714: Deep Learning Systems (Chen & Kolter)](https://dlsyscourse.org/): free lectures and assignments in which students build "needle", a miniature framework with autograd, modules, initialization, and GPU support (:numref:`sec_model_construction`, :numref:`sec_init_param`, :numref:`sec_use_gpu`).
-- [Neural Networks: Zero to Hero (Andrej Karpathy)](https://karpathy.ai/zero-to-hero.html): free video series building autograd, modules, and training loops from scratch in plain Python (:numref:`sec_model_construction`, :numref:`sec_custom_layer`).
-- [fast.ai Part 2: Deep Learning Foundations (Howard et al.)](https://course.fast.ai/Lessons/part2.html): free course rebuilding a training framework from tensor operations upward, including modules, initialization, and mixed precision (:numref:`sec_model_construction`, :numref:`sec_init_param`, :numref:`sec_numerics`).
+- [CMU 10-414/714: Deep Learning Systems (Chen & Kolter)](https://dlsyscourse.org/)：免费讲座与作业，学生构建"needle"——一个带自动微分、模块、初始化与 GPU 支持的微型框架（:numref:`sec_model_construction`、:numref:`sec_init_param`、:numref:`sec_use_gpu`）。
+- [Neural Networks: Zero to Hero (Andrej Karpathy)](https://karpathy.ai/zero-to-hero.html)：免费视频系列，用纯 Python 从零构建自动微分、模块与训练循环（:numref:`sec_model_construction`、:numref:`sec_custom_layer`）。
+- [fast.ai Part 2: Deep Learning Foundations (Howard 等)](https://course.fast.ai/Lessons/part2.html)：免费课程，从张量运算向上重建一个训练框架，包括模块、初始化与混合精度（:numref:`sec_model_construction`、:numref:`sec_init_param`、:numref:`sec_numerics`）。
 
-**Tutorials, notes, and interactive**
+**教程、笔记与交互材料**
 
-- [PyTorch internals (Edward Yang)](http://blog.ezyang.com/2019/05/pytorch-internals/): a guided tour of tensors, strides, dispatch, and autograd inside PyTorch, one level below :numref:`sec_model_construction`.
-- [JAX: The Sharp Bits](https://docs.jax.dev/en/latest/notebooks/Common_Gotchas_in_JAX.html): pure functions, explicit PRNG keys, and JIT constraints, distilling the functional design behind JAX as a list of practical gotchas (:numref:`sec_parameters`, :numref:`sec_repro`).
-- [Train With Mixed Precision (NVIDIA)](https://docs.nvidia.com/deeplearning/performance/mixed-precision-training/index.html): the vendor guide to fp16/bf16 arithmetic and loss scaling that :numref:`sec_numerics` distills.
-- [What Every Computer Scientist Should Know About Floating-Point Arithmetic (David Goldberg)](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html): the standard reference beneath every rounding and overflow issue in :numref:`sec_numerics`.
-- [Making Deep Learning Go Brrrr From First Principles (Horace He)](https://horace.io/brrr_intro.html): a first-principles account of compute, memory bandwidth, and framework overhead (:numref:`sec_use_gpu`).
-- [safetensors (Hugging Face)](https://huggingface.co/docs/safetensors/index): the file format for sharing weights without executing code on load, and why it replaced pickle-based checkpoints (:numref:`sec_read_write`).
-- [Reproducibility (PyTorch notes)](https://pytorch.org/docs/stable/notes/randomness.html): determinism flags, their performance costs, and their limits, complementing :numref:`sec_repro`.
+- [PyTorch internals (Edward Yang)](http://blog.ezyang.com/2019/05/pytorch-internals/)：PyTorch 内部张量、步长、分发与自动微分的导览，比 :numref:`sec_model_construction` 低一个层级。
+- [JAX: The Sharp Bits](https://docs.jax.dev/en/latest/notebooks/Common_Gotchas_in_JAX.html)：纯函数、显式 PRNG 键与 JIT 约束，把 JAX 背后的函数式设计提炼为一份实用的坑点清单（:numref:`sec_parameters`、:numref:`sec_repro`）。
+- [Train With Mixed Precision (NVIDIA)](https://docs.nvidia.com/deeplearning/performance/mixed-precision-training/index.html)：fp16/bf16 算术与损失缩放的厂商指南，:numref:`sec_numerics` 的提炼对象。
+- [What Every Computer Scientist Should Know About Floating-Point Arithmetic (David Goldberg)](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html)：:numref:`sec_numerics` 中每个舍入与溢出问题背后的标准参考。
+- [Making Deep Learning Go Brrrr From First Principles (Horace He)](https://horace.io/brrr_intro.html)：从第一性原理看算力、内存带宽与框架开销（:numref:`sec_use_gpu`）。
+- [safetensors (Hugging Face)](https://huggingface.co/docs/safetensors/index)：不执行加载代码即可共享权重的文件格式，以及它为何取代基于 pickle 的检查点（:numref:`sec_read_write`）。
+- [Reproducibility (PyTorch notes)](https://pytorch.org/docs/stable/notes/randomness.html)：确定性标志、其性能代价与局限，配合 :numref:`sec_repro`。
 
-**Foundational papers**
+**奠基论文**
 
-- [Automatic Differentiation in Machine Learning: a Survey (Baydin, Pearlmutter, Radul & Siskind, 2018, *JMLR*)](https://jmlr.org/papers/v18/17-468.html): the definitive survey of forward- and reverse-mode autodiff, the algorithm behind every custom gradient in :numref:`sec_custom_layer`.
-- [Mixed Precision Training (Micikevicius et al., 2018)](https://arxiv.org/abs/1710.03740): the origin of the fp16 + master-weights + loss-scaling recipe in :numref:`sec_numerics`.
-- [PyTorch: An Imperative Style, High-Performance Deep Learning Library (Paszke et al., 2019)](https://arxiv.org/abs/1912.01703): the design rationale (eager execution, autograd, caching allocator) for the imperative style of :numref:`sec_model_construction` and :numref:`sec_use_gpu`.
+- [Automatic Differentiation in Machine Learning: a Survey (Baydin, Pearlmutter, Radul & Siskind, 2018, *JMLR*)](https://jmlr.org/papers/v18/17-468.html)：前向与反向模式自动微分的权威综述，:numref:`sec_custom_layer` 中每个自定义梯度背后的算法。
+- [Mixed Precision Training (Micikevicius 等, 2018)](https://arxiv.org/abs/1710.03740)：:numref:`sec_numerics` 中 fp16 + 主权重 + 损失缩放配方的出处。
+- [PyTorch: An Imperative Style, High-Performance Deep Learning Library (Paszke 等, 2019)](https://arxiv.org/abs/1912.01703)：:numref:`sec_model_construction` 与 :numref:`sec_use_gpu` 的命令式风格（急切执行、自动微分、缓存分配器）的设计理据。
 
 <!-- slides -->
 
@@ -79,18 +44,18 @@ section it goes with. All are freely accessible online except where noted.
 ::: {.cover}
 [Dive into Deep Learning · §5]{.kicker}
 
-Deep Learning Computation: From Prototype Code to Production Systems<br>**module trees · parameter state · initialization · custom layers · numerics · checkpoints · GPUs · reproducibility**
+深度学习计算：从原型代码到生产系统<br>**模块树 · 参数状态 · 初始化 · 自定义层 · 数值表示 · 检查点 · GPU · 可复现性**
 :::
 :::
 
-::: {.slide title="Scaling From a 4-Array MLP to an 8B Foundation Model"}
-[The Systems Challenge]{.kicker}
+::: {.slide title="从 4 数组的 MLP 到 80 亿参数的基础模型"}
+[系统挑战]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Memory capacity (`128 GB` floor):** Storing 8B weights takes `16 GB` in `bfloat16`, yet training with Adam in `float32` requires `128 GB` of parameters, gradients, and optimizer moments before computing a single activation.
-- **Numerical stability & precision:** Unscaled residual branches blow up activation variance by $2^{32}$ across 32 blocks, while 16-bit weights silently round away small updates.
-- **Fault tolerance, security & async GPUs:** Atomic checkpoints (`96 GB`), `safetensors` vs. `pickle` RCE, synced GPU timers, and non-invasive layer hooks.
+- **内存容量（`128 GB` 下限）：** 存储 80 亿个权重在 `bfloat16` 下占 `16 GB`，而用 `float32` 配 Adam 训练，在计算任何激活之前就需要 `128 GB` 的参数、梯度与优化器动量。
+- **数值稳定性与精度：** 未缩放的残差分支在 32 个块间把激活方差放大 $2^{32}$ 倍，而 16 位权重会悄悄舍掉小的更新。
+- **容错、安全与异步 GPU：** 原子化检查点（`96 GB`）、`safetensors` vs. `pickle` 远程代码执行、同步的 GPU 计时器、非侵入式的层钩子。
 :::
 
 ::: {.col .fig .big}
@@ -99,14 +64,14 @@ Deep Learning Computation: From Prototype Code to Production Systems<br>**module
 :::
 :::
 
-::: {.slide title="The Unifying Abstraction: A Model Is a Tree of Modules"}
-[Core Mental Model]{.kicker}
+::: {.slide title="统一抽象：模型是模块树"}
+[核心心智模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Structured path addressing:** Every parameter and non-trainable buffer is uniquely addressed by its path from the root module (e.g., block 1, layer 0, weight).
-- **Unified tree traversals:** Optimizer setup, initialization, `safetensors` serialization, dtype casting, GPU placement, and hooks all walk registered children recursively.
-- **The silent registration invariant:** Any layer or tensor stored in a plain Python attribute or list outside the module registry is invisible to optimizers, checkpoints, and GPUs.
+- **结构化的路径寻址：** 每个参数与不可训练缓冲都由它从根模块出发的路径唯一寻址（如第 1 块、第 0 层、权重）。
+- **统一的树遍历：** 优化器设置、初始化、`safetensors` 序列化、dtype 转换、GPU 放置与钩子，全部递归遍历已注册的子模块。
+- **沉默的注册不变量：** 存放在模块注册表之外的普通 Python 属性或列表中的任何层或张量，对优化器、检查点与 GPU 都不可见。
 :::
 
 ::: {.col .fig .big}
@@ -115,13 +80,13 @@ Deep Learning Computation: From Prototype Code to Production Systems<br>**module
 :::
 :::
 
-::: {.slide title="Chapter §{num:chap_computation} Roadmap: Architecture, State, and Execution"}
-[Architectural & Systems Roadmap]{.kicker}
+::: {.slide title="章 §{num:chap_computation} 路线图：架构、状态与执行"}
+[架构与系统路线图]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Model structure & state (§§{sec_model_construction}–§{num:sec_custom_layer}):** Module trees and `__setattr__` registration, the $16\text{ B/param}$ `fp32` Adam floor, weight tying, $(1+g^2)^N$ residual variance scaling ($g = 1/\sqrt{N}$), `RMSNorm`, fixed buffers, and the Straight-Through Estimator.
-- **Precision, I/O & hardware (§§{sec_numerics}–§{num:sec_repro}):** `fp32` master weights with `bf16`/`fp16` compute, zero-copy `safetensors` and 5-part atomic checkpoints, asynchronous GPU queues, $O(\sqrt{K})$ activation checkpointing, PRNG seeding, and forward/backward hooks.
+- **模型结构与状态（§§{sec_model_construction}–§{num:sec_custom_layer}）：** 模块树与 `__setattr__` 注册、$16\text{ B/参数}$ 的 `fp32` Adam 下限、权重共享、$(1+g^2)^N$ 残差方差缩放（$g = 1/\sqrt{N}$）、`RMSNorm`、固定缓冲与直通估计器。
+- **精度、I/O 与硬件（§§{sec_numerics}–§{num:sec_repro}）：** `fp32` 主权重搭配 `bf16`/`fp16` 计算、零拷贝的 `safetensors` 与 5 段式原子检查点、异步 GPU 队列、$O(\sqrt{K})$ 激活检查点、PRNG 播种与前向/反向钩子。
 :::
 
 ::: {.col .fig .big}
@@ -130,14 +95,14 @@ Deep Learning Computation: From Prototype Code to Production Systems<br>**module
 :::
 :::
 
-::: {.slide title="Concrete Running Benchmarks Across the Chapter"}
-[Quantitative Anchors]{.kicker}
+::: {.slide title="贯穿全章的具体基准"}
+[定量锚点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Parameter & memory scaling (§§{sec_model_construction}–§{num:sec_parameters}, §{sec_numerics}):** Toy 4-block Residual MLP ($729{,}866$ params) vs. Llama 3 8B ($291$ tensors, `16 GB` `bf16` inference, `128 GB` `fp32` Adam training floor).
-- **Signal stability & I/O (§{sec_init_param}, §{sec_read_write}):** $g = 1/\sqrt{N}$ caps 32-block std growth at $\sqrt{e} \approx 1.65\times$ (vs. $65{,}536\times$ unscaled); 5-part `96 GB` checkpoints resume bit for bit.
-- **Activation memory (§{sec_use_gpu}):** Segmenting $K = 16$ blocks by $s = \sqrt{K} = 4$ cuts peak step RAM from $1.1\text{ GiB} \to 0.45\text{ GiB}$.
+- **参数与内存缩放（§§{sec_model_construction}–§{num:sec_parameters}、§{sec_numerics}）：** 玩具级 4 块残差 MLP（$729{,}866$ 参数）vs. Llama 3 8B（$291$ 个张量、`bf16` 推理 `16 GB`、`fp32` Adam 训练下限 `128 GB`）。
+- **信号稳定性与 I/O（§{sec_init_param}、§{sec_read_write}）：** $g = 1/\sqrt{N}$ 把 32 块的标准差增长封在 $\sqrt{e} \approx 1.65\times$（未缩放则为 $65{,}536\times$）；5 段式 `96 GB` 检查点逐位恢复。
+- **激活内存（§{sec_use_gpu}）：** 把 $K = 16$ 个块按 $s = \sqrt{K} = 4$ 分段，把每步峰值内存从 $1.1\text{ GiB}$ 降到 $0.45\text{ GiB}$。
 :::
 
 ::: {.col .fig .big}
@@ -146,12 +111,12 @@ Deep Learning Computation: From Prototype Code to Production Systems<br>**module
 :::
 :::
 
-::: {.slide title="How to Navigate This Chapter"}
-[Study & Engineering Guide]{.kicker}
+::: {.slide title="如何使用本章"}
+[学习与工程指南]{.kicker}
 
-Each section combines runnable multi-framework code with systems diagnostics that prevent silent training failures:
+每一节都把可运行的多框架代码与防止静默训练失败的系统诊断结合起来：
 
-- **Core path for all readers:** Read **§{sec_model_construction}–§{sec_init_param}** to master module registration, parameter/buffer accounting, and residual variance scaling, then **§{sec_numerics}–§{sec_use_gpu}** for mixed precision, safe checkpointing, and GPU memory management.
-- **Framework-specific idioms:** Pay close attention to how your framework handles list containers, lazy shapes, PRNG state, and graph compilation.
-- **Diagnostic habits to adopt immediately:** Count parameter and activation bytes before launching a job, verify initial activation standard deviations with a single forward pass, and audit missing/unexpected keys whenever loading external weights.
+- **所有读者的核心路径：** 读 **§{sec_model_construction}–§{sec_init_param}** 掌握模块注册、参数/缓冲核算与残差方差缩放，再读 **§{sec_numerics}–§{sec_use_gpu}** 学习混合精度、安全检查点与 GPU 内存管理。
+- **框架特定的惯用法：** 密切关注你的框架如何处理列表容器、惰性形状、PRNG 状态与图编译。
+- **即刻应养成的诊断习惯：** 启动任务前先数清参数与激活的字节数；用一次前向传播验证初始激活的标准差；加载外部权重时审计缺失/多余的键。
 :::

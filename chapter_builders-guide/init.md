@@ -3,39 +3,16 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Initialization
+# 初始化
 :label:`sec_init_param`
 
-Every neural network we have trained so far started from random weights, usually
-drawn by the framework's default initializer. Yet :numref:`sec_numerical_stability`
-showed just how unforgiving that starting point can be: if each layer slightly
-amplifies or attenuates activations, a deep stack compounds the factor
-exponentially, stalling training before it even begins.
+到目前为止，我们训练的每个神经网络都从随机权重出发，通常由框架的默认初始化器抽取。然而 :numref:`sec_numerical_stability` 表明这个起点可以多么不容情面：若每层轻微放大或衰减激活，深层堆叠会把该因子指数级复合，训练还没开始就已停滞。
 
-That section also derived the remedy for a single layer: draw weights with
-standard deviation $g/\sqrt{n_\textrm{in}}$, where $n_\textrm{in}$ is the
-layer's input width and the *gain* $g$ compensates for the activation function
-that follows: $g = \sqrt{2}$ before a ReLU (He initialization,
-:numref:`subsec_he_init`) and $g = 1$ for a linear output. Under that rule, each
-layer preserves the mean square of its input.
+那一节也推导了单层的补救：以标准差 $g/\sqrt{n_\textrm{in}}$ 抽取权重，其中 $n_\textrm{in}$ 是层的输入宽度，*增益*（gain）$g$ 补偿紧随其后的激活函数：ReLU 之前取 $g = \sqrt{2}$（He 初始化，:numref:`subsec_he_init`），线性输出取 $g = 1$。在该法则下，每层保持其输入的均方。
 
-You might expect that applying this rule to every layer settles initialization
-once and for all. Surprisingly, it does not. In a residual network, activations
-still explode with depth even when every individual layer obeys He
-initialization. Each residual block adds the output of its body $f$
-(:numref:`sec_model_construction`) to its input. If the body preserves the input
-mean square and produces an output uncorrelated with the input, their sum has
-*double* the mean square. Across 32 residual blocks, the activation standard
-deviation balloons by $2^{16} \approx 65{,}000$ before a single gradient step is
-taken.
+你或许以为把这条规则施加到每一层就一劳永逸地解决了初始化。出人意料，并非如此。在残差网络中，即便每一层都遵守 He 初始化，激活仍会随深度爆炸。每个残差块把其主体 $f$ 的输出（:numref:`sec_model_construction`）加到输入上。若主体保持输入均方、且产生与输入不相关的输出，则两者之和的均方*翻倍*。跨 32 个残差块，还没走一步梯度，激活标准差就已膨胀 $2^{16} \approx 65{,}000$ 倍。
 
-Sound initialization therefore depends on the *architecture's wiring*, not just
-individual layer types, and we need clean mechanisms for applying custom rules
-across a module tree. The first half of this section covers the mechanics: applying initializers
-across an entire module tree, bounding extreme draws with truncated normals,
-writing custom initializers, and editing weights in place. Slow down for the second half, where
-we analyze variance growth across residual blocks and fix it by scaling down or
-zeroing each block's output projection.
+因此，健全的初始化取决于*架构的接线方式*，而不只是单个层的类型；我们需要干净的机制把自定义规则施加到整棵模块树上。本节前半部分讲机制：在整个模块树上施加初始化器、用截断正态约束极端抽样、编写自定义初始化器、以及就地编辑权重。后半部分请放慢速度：我们分析残差块之间的方差增长，并通过缩小或清零每个块的输出投影来修复它。
 
 ```{.python .input #init-initialization}
 %%tab mxnet
@@ -77,30 +54,24 @@ from d2l import jax as d2l
 ```
 
 
-## Applying Initializers
+## 施加初始化器
 
-As we saw in :numref:`sec_numerical_stability`, default linear-layer
-initializers do not apply He initialization (:numref:`subsec_he_init`). To
-apply He initialization (or the depth-dependent residual scaling we derive
-shortly) across an entire model, we walk the module tree
-(:numref:`sec_model_construction`). Below we compare default versus He
-initialization on a 10-layer ReLU stack of width 256 (without biases) fed 1,024
-standard-normal inputs.
+如 :numref:`sec_numerical_stability` 所见，默认的线性层初始化器并不做 He 初始化（:numref:`subsec_he_init`）。要把 He 初始化（或我们稍后推导的随深度变化的残差缩放）施加到整个模型上，需要遍历模块树（:numref:`sec_model_construction`）。下面在宽 256 的 10 层 ReLU 堆叠（无偏置）上、喂入 1,024 个标准正态输入，比较默认初始化与 He 初始化。
 
 :begin_tab:`mxnet`
-Gluon's default draws from $U(-0.07, 0.07)$. `net.initialize(init.MSRAPrelu(factor_type='in', slope=0), force_reinit=True)` applies He initialization ($g = \sqrt{2}$) across the block tree, overwriting existing weights:
+Gluon 默认从 $U(-0.07, 0.07)$ 抽取。`net.initialize(init.MSRAPrelu(factor_type='in', slope=0), force_reinit=True)` 在整棵块树上施加 He 初始化（$g = \sqrt{2}$），覆盖既有权重：
 :end_tab:
 
 :begin_tab:`pytorch`
-PyTorch's default draws from $U(-1/\sqrt{n_\textrm{in}}, 1/\sqrt{n_\textrm{in}})$ (one-sixth of He's variance). `net.apply(init_he)` invokes `init_he` on every submodule, using the in-place `nn.init.kaiming_normal_` (trailing underscore) so existing `nn.Parameter` references remain intact:
+PyTorch 默认从 $U(-1/\sqrt{n_\textrm{in}}, 1/\sqrt{n_\textrm{in}})$ 抽取（He 方差的六分之一）。`net.apply(init_he)` 对每个子模块调用 `init_he`，使用就地的 `nn.init.kaiming_normal_`（尾随下划线），使既有的 `nn.Parameter` 引用保持不变：
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras defaults to Glorot uniform. To reinitialize an existing Keras model, we loop over `model.layers` and `assign` a fresh draw in place—instantiating a new `initializer_class()` per layer because an unseeded Keras initializer instance replays the same numbers if reused:
+Keras 默认 Glorot 均匀。要重新初始化既有的 Keras 模型，我们遍历 `model.layers` 并就地 `assign` 一次新抽取——每层实例化一个新的 `initializer_class()`，因为未播种的 Keras 初始化器实例被复用时会重放同样的数：
 :end_tab:
 
 :begin_tab:`jax`
-NNX defaults to LeCun normal (half of He's variance). We walk `nnx.iter_modules(model)`, split a fresh random key per `nnx.Linear` layer, and update `layer.kernel[...]` in place with `nnx.initializers.he_normal()`:
+NNX 默认 LeCun 正态（He 方差的一半）。我们遍历 `nnx.iter_modules(model)`，为每个 `nnx.Linear` 层切分一个新随机键，并用 `nnx.initializers.he_normal()` 就地更新 `layer.kernel[...]`：
 :end_tab:
 ```{.python .input #init-applying-initializers-1}
 %%tab mxnet
@@ -170,46 +141,31 @@ reinit(net, d2l.get_key(), nnx.initializers.he_normal())
 print(f'He:      mean square of the output {(net(X) ** 2).mean():.2g}')
 ```
 
-Under the default initializer, the output mean square collapses by orders of
-magnitude because every layer multiplies variance by a factor strictly less than
-one. Switching to He initialization brings the output mean square right back to
-within roughly a factor of two of 1 (the input mean square), with the remaining spread
-coming simply from random finite-width fluctuations compounding across ten
-layers.
+在默认初始化器下，输出均方坍缩了几个数量级，因为每层都把方差乘上一个严格小于 1 的因子。换用 He 初始化后，输出均方回到约 1（输入均方）的两倍以内，余下的散布只是随机的有限宽度涨落跨十层的复合。
 
 :begin_tab:`pytorch`
-This pattern is the whole interface. Later chapters package it as helper
-functions, such as `init_cnn` for convolutional networks, but each is a
-function like `init_he` handed to `apply`.
+这一模式就是全部接口。后续章节把它包装成辅助函数，如卷积网络的 `init_cnn`，但每一个都只是交给 `apply` 的一个 `init_he` 式函数。
 :end_tab:
 
-### Truncated Normals
+### 截断正态
 :label:`subsec_truncated_normals`
 
-A standard Gaussian gets the variance right, but its tails extend to infinity.
-For a tiny layer that rarely matters; across the $10^8$ weights of a large
-model, however, dozens of entries are virtually guaranteed to land beyond five
-standard deviations. To avoid extreme initial outliers, modern language and
-vision models such as BERT and the Vision Transformer draw from a *truncated
-normal* that rejects and redraws samples outside a fixed multiple of $\sigma$
-:cite:`Devlin.Chang.Lee.ea.2018,Dosovitskiy.Beyer.Kolesnikov.ea.2021`. Clipping
-the tails also trims the variance slightly, which some framework implementations
-compensate for by rescaling and others leave as is.
+标准高斯把方差做对了，但尾部延伸到无穷。对微型层这无关紧要；可在大模型 $10^8$ 个权重中，几乎必然有几十个条目落在五个标准差之外。为避免极端的初始离群值，BERT 与 Vision Transformer 等现代语言与视觉模型从*截断正态*（truncated normal）中抽取：拒绝并重抽 $\sigma$ 的固定倍数之外的样本 :cite:`Devlin.Chang.Lee.ea.2018,Dosovitskiy.Beyer.Kolesnikov.ea.2021`。裁剪尾部也会略微削减方差，有的框架实现靠重缩放补偿，有的则保持原样。
 
 :begin_tab:`mxnet`
-Because `mxnet.init` has no built-in truncated normal, we redraw any entries outside $\pm 2\sigma$ in a loop:
+由于 `mxnet.init` 没有内置的截断正态，我们在循环中重抽 $\pm 2\sigma$ 之外的条目：
 :end_tab:
 
 :begin_tab:`pytorch`
-`nn.init.trunc_normal_` takes *absolute* cutoffs `a` and `b` (defaulting to $\pm 2$), so truncating at $\pm 2\sigma$ for `std=0.02` requires passing `a=-0.04, b=0.04`:
+`nn.init.trunc_normal_` 接收*绝对*截断点 `a` 与 `b`（默认 $\pm 2$），因此在 `std=0.02` 下于 $\pm 2\sigma$ 截断需要传 `a=-0.04, b=0.04`：
 :end_tab:
 
 :begin_tab:`tensorflow`
-`tf.keras.initializers.TruncatedNormal` truncates at $\pm 2\sigma$ without rescaling (whereas `HeNormal` truncates and rescales to hit target variance):
+`tf.keras.initializers.TruncatedNormal` 在 $\pm 2\sigma$ 截断但不重缩放（而 `HeNormal` 截断并重缩放以达到目标方差）：
 :end_tab:
 
 :begin_tab:`jax`
-`nnx.initializers.truncated_normal` takes cutoffs in multiples of $\sigma$ (`lower=-2.0, upper=2.0` by default):
+`nnx.initializers.truncated_normal` 以 $\sigma$ 的倍数接收截断点（默认 `lower=-2.0, upper=2.0`）：
 :end_tab:
 ```{.python .input #init-truncated-normals}
 %%tab mxnet
@@ -254,67 +210,46 @@ w = nnx.initializers.truncated_normal(stddev=0.02)(d2l.get_key(), (1000, 1000))
 print(f'truncated: std {w.std():.4f}, max weight {jnp.abs(w).max():.4f}')
 ```
 
-Out of one million standard normal draws with $\sigma = 0.02$, extreme weights
-approach $5\sigma = 0.1$, whereas the truncated normal guarantees
-$|w| \leq 0.04$. Clipping the tails lowers the empirical standard deviation from
-$0.02$ to roughly $0.0176$. Fixed-$\sigma$ recipes like BERT simply accept that
-slight reduction, while variance-preserving schemes rescale after truncation to
-hit the exact target variance.
+在 $\sigma = 0.02$ 的一百万次标准正态抽样中，极端权重接近 $5\sigma = 0.1$；而截断正态保证 $|w| \leq 0.04$。裁剪尾部把经验标准差从 $0.02$ 降到约 $0.0176$。BERT 这类固定 $\sigma$ 的配方干脆接受这一轻微降低，而保方差的方案在截断后重缩放以精确命中目标方差。
 
-## Custom Initializers and Direct Edits
+## 自定义初始化器与直接编辑
 
-Whenever built-in initializers do not match what a paper or architecture calls
-for, we can write our own initializer or edit parameter tensors directly. Both
-build on each framework's initializer interface:
+每当内置初始化器与论文或架构的要求不匹配时，我们可以自己写初始化器，或直接编辑参数张量。两者都建立在各框架的初始化器接口上：
 
 :begin_tab:`mxnet`
-In Gluon, an initializer is a subclass of `init.Initializer` whose
-`_init_weight` method fills the array it is handed, in place.
+在 Gluon 中，初始化器是 `init.Initializer` 的子类，其 `_init_weight` 方法就地填充交给它的数组。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch, an initializer is a function that overwrites a parameter in place.
+在 PyTorch 中，初始化器是一个就地覆写参数的函数。
 :end_tab:
 
 :begin_tab:`tensorflow`
-In Keras, an initializer is an object that maps `(shape, dtype)` to a tensor:
-subclass `tf.keras.initializers.Initializer` and implement `__call__`. Layers
-then accept an instance through their initializer arguments.
+在 Keras 中，初始化器是把 `(shape, dtype)` 映射到张量的对象：子类化 `tf.keras.initializers.Initializer` 并实现 `__call__`。层随后经其初始化器参数接收一个实例。
 :end_tab:
 
 :begin_tab:`jax`
-In NNX, an initializer is any function with the signature `(key, shape, dtype)
--> array`.
+在 NNX 中，初始化器是任何签名为 `(key, shape, dtype) -> array` 的函数。
 :end_tab:
 
-### A Rule with a Gain of Our Choice
+### 自选增益的规则
 
-We now implement the gain-parameterized normal rule from the introduction: draw
-weights with standard deviation $g/\sqrt{n_\textrm{in}}$ for any chosen gain
-$g$. He initialization corresponds to $g = \sqrt{2}$, and our residual-network
-experiments below will also test $g = 1$, $g = 1/\sqrt{N}$ (for $N$ blocks), and
-$g = 0$ on each block's output projection. Writing one reusable initializer
-handles all four cases cleanly.
+现在实现引言中带增益参数化的正态规则：以标准差 $g/\sqrt{n_\textrm{in}}$ 抽取权重，$g$ 任选。He 初始化对应 $g = \sqrt{2}$，下文的残差网络实验还将测试 $g = 1$、$g = 1/\sqrt{N}$（$N$ 为块数）以及每个块输出投影上的 $g = 0$。写一个可复用的初始化器即可干净地覆盖全部四种情形。
 
 :begin_tab:`mxnet`
-The subclass stores the gain. A Gluon weight has shape
-$(n_\textrm{out}, n_\textrm{in})$:
+子类存储增益。Gluon 的权重形状为 $(n_\textrm{out}, n_\textrm{in})$：
 :end_tab:
 
 :begin_tab:`pytorch`
-The function follows the convention of `torch.nn.init`: it overwrites the
-tensor it is given, and its name ends in an underscore. A PyTorch weight has
-shape $(n_\textrm{out}, n_\textrm{in})$:
+该函数遵循 `torch.nn.init` 的约定：覆写传入的张量，名字以 underscore 结尾。PyTorch 的权重形状为 $(n_\textrm{out}, n_\textrm{in})$：
 :end_tab:
 
 :begin_tab:`tensorflow`
-The subclass stores the gain. A Keras kernel has shape
-$(n_\textrm{in}, n_\textrm{out})$:
+子类存储增益。Keras 的核形状为 $(n_\textrm{in}, n_\textrm{out})$：
 :end_tab:
 
 :begin_tab:`jax`
-A function of the gain returns the initializer. An NNX kernel has shape
-$(n_\textrm{in}, n_\textrm{out})$:
+一个以增益为参数的函数返回该初始化器。NNX 的核形状为 $(n_\textrm{in}, n_\textrm{out})$：
 :end_tab:
 
 ```{.python .input #init-custom-initializers-1}
@@ -355,28 +290,24 @@ def scaled_normal(gain):
     return init
 ```
 
-### Direct Edits
+### 直接编辑
 
-Occasionally we want to modify parameter values directly, either right after
-initialization or after loading weights. Because ReLU is positively homogeneous,
-halving the final layer's weights in our ten-layer stack halves every output
-activation and should therefore reduce the output mean square by a factor of
-four.
+偶尔我们想直接修改参数值，比如初始化之后或加载权重之后。由于 ReLU 是正齐次的，把十层堆叠中最后一层的权重减半，会把每个输出激活减半，因此应把输出均方缩小为四分之一。
 
 :begin_tab:`mxnet`
-`weight.data()[:] *= 0.5` edits the underlying array in place outside `autograd.record()`.
+`weight.data()[:] *= 0.5` 在 `autograd.record()` 之外就地编辑底层数组。
 :end_tab:
 
 :begin_tab:`pytorch`
-Wrap in-place edits on leaf `nn.Parameter` tensors in `with torch.no_grad():` so autograd does not reject them.
+把对叶子 `nn.Parameter` 张量的就地编辑包在 `with torch.no_grad():` 里，以免 autograd 拒绝。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`w.assign(0.5 * w)` updates the `tf.Variable` in place outside any `GradientTape`.
+`w.assign(0.5 * w)` 在任何 `GradientTape` 之外就地更新 `tf.Variable`。
 :end_tab:
 
 :begin_tab:`jax`
-`kernel[...] *= 0.5` mutates the array inside the tracked `nnx.Param` variable.
+`kernel[...] *= 0.5` 修改被跟踪的 `nnx.Param` 变量内部的数组。
 :end_tab:
 ```{.python .input #init-custom-initializers-2}
 %%tab mxnet
@@ -408,100 +339,44 @@ net.layers[-2].kernel[...] *= 0.5
 print(f'{before:.2g} before, {(net(X) ** 2).mean():.2g} after')
 ```
 
-Sure enough, the output mean square drops to exactly one-quarter of its prior
-value.
+不出所料，输出均方恰好降到先前值的四分之一。
 
-## Initialization of Residual Networks
+## 残差网络的初始化
 
-### Variance Growth across Blocks
+### 跨块的方差增长
 
-Earlier we claimed that a deep residual stack explodes at initialization even
-when every individual layer follows He's rule. To prove it, note that a residual block
-computes $\mathbf{x}_{k+1} = \mathbf{x}_k + f_k(\mathbf{x}_k)$. Take the
-two-layer body from :numref:`sec_model_construction`, expanded fourfold in the
-middle as in many modern residual blocks and transformers: a linear layer from
-width $d$ to $4d$, a ReLU, and a linear *output projection* from $4d$ back to
-$d$. All biases start at zero. The first layer uses He initialization
-($g = \sqrt{2}$) because a ReLU follows it, while the output projection uses
-standard deviation $g/\sqrt{4d}$ for a gain $g$ that we leave free ($g = 1$
-being the standard linear-layer rule from :numref:`sec_numerical_stability`).
+前文断言：即便每一层都遵守 He 法则，深层残差堆叠在初始化时也会爆炸。为证明它，注意残差块计算 $\mathbf{x}_{k+1} = \mathbf{x}_k + f_k(\mathbf{x}_k)$。取 :numref:`sec_model_construction` 的两层主体，并像许多现代残差块与 transformer 那样把中间扩为四倍：一层从宽 $d$ 到 $4d$ 的线性层、一个 ReLU、以及一层从 $4d$ 回到 $d$ 的线性*输出投影*。所有偏置从零开始。第一层用 He 初始化（$g = \sqrt{2}$），因为其后是 ReLU；输出投影用标准差 $g/\sqrt{4d}$，增益 $g$ 保持自由（$g = 1$ 即 :numref:`sec_numerical_stability` 的标准线性层法则）。
 
-![The mean square of the signal at each point of one residual block. The He layer doubles $m_k$, the ReLU halves it again, and the output projection multiplies it by $g^2$. The identity path carries $m_k$ around the body, and the two mean squares add at the sum.](../img/bg-res-variance.svg)
+![一个残差块各点上信号的均方。He 层把 $m_k$ 翻倍，ReLU 再把它减半，输出投影把它乘以 $g^2$。恒等路径把 $m_k$ 绕过主体，两个均方在求和处相加。](../img/bg-res-variance.svg)
 :label:`fig_bg_res-variance`
 
-Let $m_k$ denote the mean square of the entries of $\mathbf{x}_k$;
-:numref:`fig_bg_res-variance` follows it through the block. Passing
-through the first linear layer doubles $m_k$, and the ReLU halves it back to
-$m_k$ (:numref:`subsec_he_init`). The output projection then scales the mean
-square by $4d \cdot g^2/(4d) = g^2$, so the body output $f_k(\mathbf{x}_k)$ has
-mean square $g^2 m_k$. Now comes the crucial step: because the output
-projection's weights are zero-mean and independent of $\mathbf{x}_k$, the body
-output $f_k(\mathbf{x}_k)$ is uncorrelated with the skip signal $\mathbf{x}_k$.
-Their mean squares therefore add:
+记 $m_k$ 为 $\mathbf{x}_k$ 各条目的均方；:numref:`fig_bg_res-variance` 跟踪它穿过整个块。经过第一个线性层把 $m_k$ 翻倍，ReLU 再把它减回 $m_k$（:numref:`subsec_he_init`）。输出投影随后把均方缩放 $4d \cdot g^2/(4d) = g^2$，故主体输出 $f_k(\mathbf{x}_k)$ 的均方为 $g^2 m_k$。关键的来了：由于输出投影的权重零均值且与 $\mathbf{x}_k$ 独立，主体输出 $f_k(\mathbf{x}_k)$ 与跳连信号 $\mathbf{x}_k$ 不相关。两者的均方因此相加：
 
 $$m_{k+1} = m_k + g^2 m_k = (1 + g^2)\, m_k.$$
 
-Every block inflates the activation mean square by $1 + g^2 > 1$ whenever
-$g \neq 0$. At $g = 1$, each block doubles the variance, so across $N$ blocks
-the activation standard deviation grows by $2^{N/2}$: $2\times$ after 2 blocks,
-$16\times$ after 8 blocks, and $65{,}536\times$ after 32 blocks. Every single
-layer respected the single-layer variance rule, yet the network as a whole
-blew up because that local rule is blind to the skip connection adding the input
-back at every block.
+只要 $g \neq 0$，每个块都把激活均方放大 $1 + g^2 > 1$ 倍。取 $g = 1$，每块把方差翻倍，跨 $N$ 个块激活标准差增长 $2^{N/2}$ 倍：2 块后 $2\times$，8 块后 $16\times$，32 块后 $65{,}536\times$。每一层都遵守了单层方差法则，网络整体却爆炸了——因为那条局部法则对每个块把输入重新加回来的跳连视而不见。
 
-### Scaling Down the Output Projection
+### 缩小输出投影
 
-Across $N$ blocks, the per-block factor compounds to $(1 + g^2)^N$. Keeping
-activations well scaled at arbitrary depth therefore requires shrinking $g$ as
-$N$ grows. Choosing $g^2 = 1/N$, scaling every body's output projection by
-$1/\sqrt{N}$, bounds the compounding cleanly:
+跨 $N$ 个块，逐块因子复合成 $(1 + g^2)^N$。要让激活在任意深度保持良好缩放，必须随 $N$ 增大而收缩 $g$。取 $g^2 = 1/N$，把每个主体的输出投影缩放 $1/\sqrt{N}$，复合被干净地封住：
 
 $$m_N = \left(1 + \frac{1}{N}\right)^N m_0 \leq e\, m_0,$$
 
-because $(1 + 1/N)^N$ increases monotonically to $e$. The activation standard
-deviation now grows by at most $\sqrt{e} \approx 1.65$ regardless of depth
-($1.5$ after 2 blocks, $1.60$ after 8, and $1.64$ after 32). The same
-$1/\sqrt{N}$ scaling is widely used in practice: GPT-2
-:cite:`Radford.Wu.Child.ea.2019`, for example, shrinks the initial standard
-deviation of the output projection of every residual *branch* by $1/\sqrt{N}$,
-where $N$ is the total number of residual branches in the network. Its blocks
-normalize their inputs, so the growth is additive rather than multiplicative
-(see the exercises), and the same scaling keeps the sum bounded. Fixup
-:cite:`Zhang.Dauphin.Ma.2019` derives a depth-dependent scaling of this kind
-for residual networks that have no normalization layers at all.
+因为 $(1 + 1/N)^N$ 单调递增到 $e$。激活标准差的增长至多 $\sqrt{e} \approx 1.65$ 倍，与深度无关（2 块后 $1.5$，8 块后 $1.60$，32 块后 $1.64$）。同样的 $1/\sqrt{N}$ 缩放在实践中广泛使用：例如 GPT-2 :cite:`Radford.Wu.Child.ea.2019` 把每条残差*分支*输出投影的初始标准差缩小 $1/\sqrt{N}$，$N$ 是网络中残差分支的总数。它的块对输入做归一化，增长是加性而非乘性的（见练习），同一缩放仍把和封住。Fixup :cite:`Zhang.Dauphin.Ma.2019` 为完全没有归一化层的残差网络推导了这类随深度变化的缩放。
 
-### Zero Output Projections
+### 零输出投影
 
-What if we push this idea to its limit and set $g = 0$? At first glance, zero
-initialization sounds dangerous: zeroing *every* weight traps all hidden units
-in identical symmetry forever (:numref:`sec_numerical_stability`). Zeroing *only*
-the output projection of each residual body is completely different. At step
-zero, every body outputs zero, so every block acts as an exact identity map and
-the entire network starts out cleanly behaved while depth engages gradually
-during training. Symmetry never freezes learning because the body's first layer
-retains its random weights: on the first backward pass, the output projection
-receives a nonzero gradient (since its ReLU inputs are nonzero), moving away
-from zero immediately, and from the second step onward gradients flow freely
-into the first layer as well. :numref:`fig_bg_zero-out-proj` lays out the three
-stages and contrasts them with the all-zeros trap.
+若把这一思路推到极限、取 $g = 0$ 呢？乍看之下，零初始化很危险：把*所有*权重清零会让全部隐藏单元永远困在相同的对称性里（:numref:`sec_numerical_stability`）。只清零每个残差主体的输出投影则完全不同。在第 0 步，每个主体输出零，于是每个块恰为恒等映射，整个网络起步时行为干净，而深度在训练中逐渐被激活。对称性从不会冻死学习，因为主体的第一层保留了随机权重：第一次反向传播时，输出投影收到非零梯度（其 ReLU 输入非零），立即离开零点；从第二步起，梯度也自由流入第一层。:numref:`fig_bg_zero-out-proj` 展示这三个阶段，并与全零的陷阱对比。
 
-![Zeroing only the output projection $W_{\mathrm{out}}$ of a residual body. In the first forward pass the body outputs $f = 0$, so the block is the identity, but the hidden activations $\mathbf{h}$ are nonzero. The first backward pass therefore gives $W_{\mathrm{out}}$ the nonzero gradient $\boldsymbol{\delta}\mathbf{h}^\top$, where $\boldsymbol{\delta}$ is the gradient arriving at the body output, while $W_{\mathrm{in}}$ receives none. From the next step on both layers train. Bottom row: with both layers zeroed, $\mathbf{h} = 0$ and neither layer ever receives a gradient.](../img/bg-zero-out-proj.svg)
+![只清零残差主体的输出投影 $W_{\mathrm{out}}$。首次前向传播中主体输出 $f = 0$，块即恒等，但隐藏激活 $\mathbf{h}$ 非零。因此第一次反向传播给 $W_{\mathrm{out}}$ 非零梯度 $\boldsymbol{\delta}\mathbf{h}^\top$（$\boldsymbol{\delta}$ 是到达主体输出的梯度），而 $W_{\mathrm{in}}$ 收不到。从下一步起两层都开始训练。底行：两层都清零时 $\mathbf{h} = 0$，任何一层都收不到梯度。](../img/bg-zero-out-proj.svg)
 :label:`fig_bg_zero-out-proj`
 
-Zero-initialized branches have a clear lineage.
-:citet:`Goyal.Dollar.Girshick.ea.2017` zeroed the final scale factor of each
-residual block to train ResNets with large minibatches. Fixup combines zero
-output projections with its depth-dependent scaling. Later work replaces the
-zero matrix with a single learnable scalar per branch that starts at zero
-:cite:`De.Smith.2020,Bachlechner.Majumder.Mao.ea.2021`.
+零初始化的分支有清晰的传承。:citet:`Goyal.Dollar.Girshick.ea.2017` 把每个残差块最后的缩放因子清零，以大 mini批训练 ResNet。Fixup 把零输出投影与其随深度的缩放结合。后续工作把零矩阵换成分支上单个从零开始的可学习标量 :cite:`De.Smith.2020,Bachlechner.Majumder.Mao.ea.2021`。
 
-### Measuring Variance across Depth
+### 测量跨深度的方差
 :label:`subsec_variance_across_depth`
 
-We now test all three predictions empirically. `WideResidualBlock` implements our
-$d \to 4d \to d$ residual block using our custom gain-scaled normal initializer, with gain
-$\sqrt{2}$ on the expansion layer and a configurable `out_gain` on the output
-projection:
+现在对全部三个预测做实证检验。`WideResidualBlock` 用我们自定义的增益缩放正态初始化器实现 $d \to 4d \to d$ 残差块：扩展层取增益 $\sqrt{2}$，输出投影取可配置的 `out_gain`：
 
 ```{.python .input #init-watching-the-variance-compound-1}
 %%tab mxnet
@@ -565,9 +440,7 @@ class WideResidualBlock(nnx.Module):
         return X + self.body(X)
 ```
 
-Next, `std_across_depth` builds a stack of `num_blocks` blocks of width 64,
-feeds in 256 $\mathcal{N}(0, 1)$ inputs, and tracks the activation standard
-deviation at the input and after every block:
+接着，`std_across_depth` 构建一个 `num_blocks` 个宽 64 块的堆叠，喂入 256 个 $\mathcal{N}(0, 1)$ 输入，并跟踪输入处与每个块之后的激活标准差：
 
 ```{.python .input #init-watching-the-variance-compound-2}
 %%tab mxnet
@@ -624,9 +497,7 @@ def std_across_depth(num_blocks, out_gain):
     return stds
 ```
 
-We compare all three gain schedules: unscaled ($g = 1$), scaled
-($g = 1/\sqrt{N}$), and zero ($g = 0$), printing final standard deviations for
-$N = 2, 8, 32$ and plotting the full depth profile at $N = 32$:
+比较三种增益调度：未缩放（$g = 1$）、缩放（$g = 1/\sqrt{N}$）与零（$g = 0$），打印 $N = 2, 8, 32$ 的最终标准差，并画出 $N = 32$ 的完整深度剖面：
 
 ```{.python .input #init-watching-the-variance-compound-3}
 gains = {'unscaled': lambda n: 1.0, 'scaled': lambda n: n ** -0.5,
@@ -640,120 +511,40 @@ d2l.plot(list(range(33)), profiles[32], 'blocks', 'std of activations',
          legend=list(gains), yscale='log', figsize=(4.5, 3))
 ```
 
-The empirical curves confirm our analysis. The unscaled stack grows by roughly
-$\sqrt{2}$ per block (a straight line on the log scale), reaching anywhere
-from about 20,000 to 200,000 after 32 blocks (most individual runs sit slightly
-below the theoretical $\sqrt{\mathbb{E}[m_{32}]} = 65{,}536$ because multiplying
-random positive factors produces a right-skewed distribution whose median falls
-below the square root of its mean). With initial activations already in the tens
-of thousands, there is little point even attempting to train the unscaled stack.
-By contrast, the $1/\sqrt{N}$-scaled stack stays comfortably between 1.4 and 1.9
-at every depth, matching our 1.5–1.65 prediction, while zeroing the output
-projections holds the standard deviation flat at 1 across all 32 blocks.
+实证曲线证实了我们的分析。未缩放的堆叠每块大约增长 $\sqrt{2}$ 倍（对数尺度上是条直线），32 个块后达到约两万到二十万之间的某个值（多数单次运行略低于理论的 $\sqrt{\mathbb{E}[m_{32}]} = 65{,}536$，因为连乘随机正因子产生右偏分布，其中位数低于其均值的平方根）。初始激活已达数万量级，再去尝试训练未缩放的堆叠几乎没有意义。相比之下，$1/\sqrt{N}$ 缩放的堆叠在每一深度都安然处于 1.4 到 1.9 之间，与我们的 1.5–1.65 预测吻合；而把输出投影清零则让标准差在全部 32 个块上平躺在 1。
 
-Running a quick forward-pass diagnostic like this catches broken initializations
-immediately before wasting GPU time on training. Notice, though, that it cannot
-tell you whether $1/\sqrt{N}$ scaling or zero initialization will optimize
-faster once training begins: both preserve signal scale at step zero, differing
-only in whether the residual branches start active or wake up over the first few
-updates.
+像这样跑一个快速的前向诊断，能在浪费 GPU 时间训练之前立即抓住坏掉的初始化。不过注意，它无法告诉你训练开始之后 $1/\sqrt{N}$ 缩放与零初始化哪个优化得更快：两者都在第 0 步保持信号尺度，区别只在于残差分支是一开始就活跃，还是在前几次更新中苏醒。
 
-Finally, remember that initialization controls only step zero. As gradient steps
-update the weights, nothing in initialization alone guarantees that activations
-stay well scaled, which is where normalization layers (:numref:`sec_batch_norm`)
-step in.
+最后记住，初始化只控制第 0 步。随着梯度步更新权重，仅靠初始化并不能保证激活保持良好缩放——这正是归一化层（:numref:`sec_batch_norm`）登场的时刻。
 
-## Summary
+## 小结
 
-Framework default initializers do not use He initialization, so deep networks
-without normalization layers require explicit initialization (applied via
-constructor arguments, tree-wide callbacks, or direct in-place edits), and
-truncated normals prevent rare extreme outliers in large models. Crucially,
-per-layer variance rules (:numref:`sec_numerical_stability`) are not enough for
-residual architectures: adding each block's body back to its input multiplies
-the activation mean square by $1 + g^2$, causing $g = 1$ to blow up by
-$\sqrt{2}$ per block. Scaling each block's output projection by $1/\sqrt{N}$
-caps activation growth at $\sqrt{e}$ for any depth $N$, while zeroing the output
-projection starts every block as the identity without trapping the network in
-symmetry.
+框架默认初始化器不使用 He 初始化，因此没有归一化层的深网络需要显式初始化（经构造参数、整树回调或直接就地编辑施加），而截断正态防止大模型中罕见的极端离群值。关键的是，逐层方差规则（:numref:`sec_numerical_stability`)对残差架构并不够：把每个块的主体加回其输入会把激活均方乘 $1 + g^2$，使 $g = 1$ 每块爆炸 $\sqrt{2}$ 倍。把每个块的输出投影缩放 $1/\sqrt{N}$，对任意深度 $N$ 都把激活增长封在 $\sqrt{e}$；而清零输出投影让每个块从恒等映射起步，且不把网络困进对称性。
 
-## Exercises
+## 练习
 
-1. **Truncated normal.** For a normal distribution truncated at
-   $\pm 2\sigma$: what fraction of draws does the cut discard, and by how
-   much does it shrink the standard deviation? Neither quantity has an
-   elementary closed form; express both in terms of the standard normal
-   density and distribution function and evaluate them using tabulated
-   values. Verify the standard deviation against the printed output of the
-   demonstration in :numref:`subsec_truncated_normals`, and the discarded
-   fraction by counting the entries of its plain normal draw that lie
-   beyond $\pm 2\sigma$.
+1. **截断正态。** 对在 $\pm 2\sigma$ 截断的正态分布：截断丢弃了多大比例的抽样？它把标准差缩小多少？两个量都没有初等闭式；用标准正态密度与分布函数表达它们，并借助表值求值。对照 :numref:`subsec_truncated_normals` 演示的打印输出验证标准差，并统计其普通正态抽取中落在 $\pm 2\sigma$ 之外的条目数来验证丢弃比例。
 
-2. [code] **Normalized inputs.** Many residual networks normalize the
-   input of each body: the body reads $\mathbf{x}_k / r_k$, where $r_k$
-   is the root mean square of the entries of $\mathbf{x}_k$ for each
-   example, instead of $\mathbf{x}_k$.
-    1. Show that the body output then has mean square $g^2$, whatever the
-       scale of $\mathbf{x}_k$, and that with $m_0 = 1$ the mean square
-       after $N$ blocks is $1 + N g^2$. How does the growth with depth
-       compare with the unnormalized blocks of this section?
-    1. Which gain keeps the mean square at the end of the stack equal to 2
-       for every $N$? Compare it with the scaling of GPT-2.
-    1. Add the normalization to `WideResidualBlock`, measure the standard
-       deviation across depth for $g = 1$ and $g = 1/\sqrt{N}$ at $N = 32$,
-       and compare with your predictions and with the
-       measured plot in :numref:`subsec_variance_across_depth`.
+2. [code] **归一化的输入。** 许多残差网络对每个主体的输入做归一化：主体读取 $\mathbf{x}_k / r_k$ 而非 $\mathbf{x}_k$，其中 $r_k$ 是每个样本 $\mathbf{x}_k$ 各条目的均方根。
+    1. 证明此时主体输出的均方为 $g^2$，无论 $\mathbf{x}_k$ 的尺度如何；且取 $m_0 = 1$ 时 $N$ 个块后的均方为 $1 + N g^2$。与未归一化的块相比，随深度的增长如何？
+    1. 哪个增益使堆叠末端的均方对每个 $N$ 都等于 2？与 GPT-2 的缩放比较。
+    1. 给 `WideResidualBlock` 加上归一化，测 $N = 32$ 时 $g = 1$ 与 $g = 1/\sqrt{N}$ 跨深度的标准差，并与你的预测及 :numref:`subsec_variance_across_depth` 的实测图比较。
 
-3. [code] **Kaiming initialization.** Implement the Kaiming (He)
-   initializers of :numref:`subsec_he_init`, uniform and normal, with an
-   explicit `nonlinearity` argument that switches the gain between `'relu'`
-   and `'linear'`.
-    1. Check both on the weight of a layer with 512 inputs and 256
-       outputs by mean, standard deviation, and range: the normal
-       initializer against the scaled normal initializer of this
-       section, and the uniform initializer against its
-       predicted bound and standard deviation. Explain any difference in
-       range.
-    1. Apply your normal initializer to the stack of
-       :numref:`subsec_variance_across_depth` with the `'relu'` gain on
-       both layers of every block. Predict the factor by which each block
-       multiplies the mean square, and check it against a measured curve
-       added to the plot of :numref:`subsec_variance_across_depth`.
+3. [code] **Kaiming 初始化。** 实现 :numref:`subsec_he_init` 的 Kaiming（He）初始化器（均匀与正态），带显式的 `nonlinearity` 参数在 `'relu'` 与 `'linear'` 之间切换增益。
+    1. 在 512 输入、256 输出的层的权重上，用均值、标准差与范围检查两者：正态初始化器对照本节的缩放正态初始化器，均匀初始化器对照其预测界与标准差。解释范围内任何差异。
+    1. 把你的正态初始化器施加到 :numref:`subsec_variance_across_depth` 的堆叠上，每个块的两层都用 `'relu'` 增益。预测每个块把均方乘多少倍，并把实测曲线加进 :numref:`subsec_variance_across_depth` 的图中对照。
 
-    *Adapted from CMU 10-714, [Homework 2](https://github.com/dlsyscourse/hw2)
-    and [Homework 4](https://github.com/dlsyscourse/hw4).*
+    *改编自 CMU 10-714，[Homework 2](https://github.com/dlsyscourse/hw2)
+    与 [Homework 4](https://github.com/dlsyscourse/hw4)。*
 
-4. [code] **Gradients across depth.** ● The backward pass through a block
-   multiplies the gradient by the transposed Jacobian of
-   $\mathbf{x} \mapsto \mathbf{x} + f(\mathbf{x})$.
-    1. Repeat the argument of this section for the backward pass. Show that
-       the body multiplies the mean square of the gradient by $g^2$,
-       although the backward pass sums over the outputs of each layer
-       rather than its inputs, so that each block again multiplies it by
-       $1 + g^2$.
-    1. Verify the prediction for the three choices of gain at $N = 32$:
-       compute the gradient of the sum of the outputs of the stack with
-       respect to its input, and compare its mean square with that of the
-       gradient at the output.
+4. [code] **跨深度的梯度。** ● 穿过一个块的反向传播把梯度乘以 $\mathbf{x} \mapsto \mathbf{x} + f(\mathbf{x})$ 转置后的雅可比。
+    1. 对反向传播重复本节的论证。证明主体把梯度的均方乘 $g^2$——尽管反向传播对各层的输出而非输入求和——于是每个块再把它乘 $1 + g^2$。
+    1. 在 $N = 32$ 时对三种增益选择验证该预测：计算堆叠输出之和对输入的梯度，并把其均方与输出处梯度的均方比较。
 
-5. [code] **Data-driven calibration.** ● Initialize the stack of
-   :numref:`subsec_variance_across_depth` with the unscaled choice of
-   gain, then calibrate it block by block on one minibatch of
-   unit-variance inputs.
-   For each block in turn, run the minibatch forward to that block,
-   measure the standard deviation of its body output
-   $f_k(\mathbf{x}_k)$, and rescale the block's output projection so that
-   this standard deviation becomes $1/\sqrt{N}$. This adapts the
-   layer-sequential unit-variance initialization of
-   :citet:`Mishkin.Matas.2016` to a residual stack.
-    1. Explain why the blocks must be calibrated in order rather than all
-       at once from a single forward pass.
-    1. Explain why the calibration targets the body output rather than
-       the block output $\mathbf{x}_k + f_k(\mathbf{x}_k)$.
-    1. Predict the standard deviation at the end of the calibrated stack.
-       Plot the calibrated depth-versus-standard-deviation curve next to
-       that of the scaled choice of gain, and explain the difference.
-
+5. [code] **数据驱动的校准。** ● 用未缩放的增益初始化 :numref:`subsec_variance_across_depth` 的堆叠，然后在单位方差输入的一个小批量上逐块校准。依次对每个块：把小批量前向传播到该块，测量其主体输出 $f_k(\mathbf{x}_k)$ 的标准差，并重缩放该块的输出投影，使该标准差变为 $1/\sqrt{N}$。这把 :citet:`Mishkin.Matas.2016` 的逐层单位方差初始化适配到残差堆叠上。
+    1. 解释为什么各块必须按顺序校准，而不能用一次前向传播同时完成。
+    1. 解释为什么校准瞄准主体输出而非块输出 $\mathbf{x}_k + f_k(\mathbf{x}_k)$。
+    1. 预测校准后堆叠末端的标准差。把校准后的深度—标准差曲线与缩放增益的曲线并排画出，并解释差异。
 
 [Discussions](https://d2l.discourse.group/t/36754)
 
@@ -763,18 +554,18 @@ symmetry.
 ::: {.cover}
 [Dive into Deep Learning · §5.3]{.kicker}
 
-Parameter Initialization<br>**framework defaults · tree-wide initializers · truncated normals · residual variance $(1 + g^2)^N$ · $1/\sqrt{N}$ & zero scaling**
+参数初始化<br>**框架默认 · 整树初始化器 · 截断正态 · 残差方差 $(1 + g^2)^N$ · $1/\sqrt{N}$ 与零缩放**
 :::
 :::
 
-::: {.slide title="Why Per-Layer He Init Still Explodes in ResNets"}
-[The Residual Initialization Paradox]{.kicker}
+::: {.slide title="为什么逐层 He 初始化在 ResNet 中仍会爆炸"}
+[残差初始化悖论]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Additive skip connections:** Every residual block computes $\mathbf{x}_{k+1} = \mathbf{x}_k + f_k(\mathbf{x}_k)$.
-- **Uncorrelated variances add:** When both $\mathbf{x}_k$ and $f_k(\mathbf{x}_k)$ have unit mean square and are uncorrelated, their sum has **double** the mean square ($2\times$ variance per block).
-- **Exponential blow-up with depth:** Across $N = 32$ residual blocks, activation standard deviation compounds by $2^{32/2} = 2^{16} = 65{,}536\times$ at step $0$.
+- **加性的跳连：** 每个残差块计算 $\mathbf{x}_{k+1} = \mathbf{x}_k + f_k(\mathbf{x}_k)$。
+- **不相关的方差相加：** 当 $\mathbf{x}_k$ 与 $f_k(\mathbf{x}_k)$ 都有单位均方且不相关时，其和的均方**翻倍**（每块 $2\times$ 方差）。
+- **随深度指数爆炸：** 跨 $N = 32$ 个残差块，第 $0$ 步激活标准差复合 $2^{32/2} = 2^{16} = 65{,}536\times$。
 :::
 
 ::: {.col .fig .big}
@@ -783,13 +574,13 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Default Initializers Do Not Use He Initialization" only="pytorch"}
-[Why Defaults Collapse Deep ReLU Stacks]{.kicker}
+::: {.slide title="默认初始化器不使用 He 初始化" only="pytorch"}
+[默认值为何压垮深层 ReLU 堆叠]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Default variance multiplier per ReLU layer ($\frac{1}{2}n_{\text{in}}\sigma^2$):** `nn.Linear` draws $U(\pm 1/\sqrt{n_{\text{in}}})$, so $\sigma^2 = \frac{1}{3n_{\text{in}}}$ and each layer multiplies the mean square by $\frac{1}{6}$ ($6^{-10} \approx 1.7 \times 10^{-8}$ after 10 layers).
-- **He initialization** ($\sigma^2 = 2/n_{\text{in}}$) keeps the multiplier at exactly $1$.
+- **每个 ReLU 层的默认方差乘子（$\frac{1}{2}n_{\text{in}}\sigma^2$）：** `nn.Linear` 抽 $U(\pm 1/\sqrt{n_{\text{in}}})$，故 $\sigma^2 = \frac{1}{3n_{\text{in}}}$，每层把均方乘 $\frac{1}{6}$（10 层后 $6^{-10} \approx 1.7 \times 10^{-8}$）。
+- **He 初始化**（$\sigma^2 = 2/n_{\text{in}}$）把乘子恰好保持在 $1$。
 :::
 
 ::: {.col .fig .big}
@@ -798,13 +589,13 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Default Initializers Do Not Use He Initialization" only="tensorflow"}
-[Why Defaults Collapse Deep ReLU Stacks]{.kicker}
+::: {.slide title="默认初始化器不使用 He 初始化" only="tensorflow"}
+[默认值为何压垮深层 ReLU 堆叠]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Default variance multiplier per ReLU layer ($\frac{1}{2}n_{\text{in}}\sigma^2$):** `Dense` uses Glorot uniform; at $n_{\text{in}} = n_{\text{out}}$ this gives $\sigma^2 = \frac{1}{n_{\text{in}}}$ and a multiplier of $\frac{1}{2}$ ($2^{-10} \approx 9.8 \times 10^{-4}$ after 10 layers).
-- **He initialization** ($\sigma^2 = 2/n_{\text{in}}$) keeps the multiplier at exactly $1$.
+- **每个 ReLU 层的默认方差乘子（$\frac{1}{2}n_{\text{in}}\sigma^2$）：** `Dense` 用 Glorot 均匀；$n_{\text{in}} = n_{\text{out}}$ 时 $\sigma^2 = \frac{1}{n_{\text{in}}}$，乘子 $\frac{1}{2}$（10 层后 $2^{-10} \approx 9.8 \times 10^{-4}$）。
+- **He 初始化**（$\sigma^2 = 2/n_{\text{in}}$）把乘子恰好保持在 $1$。
 :::
 
 ::: {.col .fig .big}
@@ -813,13 +604,13 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Default Initializers Do Not Use He Initialization" only="jax"}
-[Why Defaults Collapse Deep ReLU Stacks]{.kicker}
+::: {.slide title="默认初始化器不使用 He 初始化" only="jax"}
+[默认值为何压垮深层 ReLU 堆叠]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Default variance multiplier per ReLU layer ($\frac{1}{2}n_{\text{in}}\sigma^2$):** `nnx.Linear` uses LeCun normal, $\sigma^2 = \frac{1}{n_{\text{in}}}$, so each layer multiplies the mean square by $\frac{1}{2}$ ($2^{-10} \approx 9.8 \times 10^{-4}$ after 10 layers).
-- **He initialization** ($\sigma^2 = 2/n_{\text{in}}$) keeps the multiplier at exactly $1$.
+- **每个 ReLU 层的默认方差乘子（$\frac{1}{2}n_{\text{in}}\sigma^2$）：** `nnx.Linear` 用 LeCun 正态，$\sigma^2 = \frac{1}{n_{\text{in}}}$，每层把均方乘 $\frac{1}{2}$（10 层后 $2^{-10} \approx 9.8 \times 10^{-4}$）。
+- **He 初始化**（$\sigma^2 = 2/n_{\text{in}}$）把乘子恰好保持在 $1$。
 :::
 
 ::: {.col .fig .big}
@@ -828,13 +619,13 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Default Initializers Do Not Use He Initialization" only="mxnet"}
-[Why Defaults Collapse Deep ReLU Stacks]{.kicker}
+::: {.slide title="默认初始化器不使用 He 初始化" only="mxnet"}
+[默认值为何压垮深层 ReLU 堆叠]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Default variance multiplier per ReLU layer ($\frac{1}{2}n_{\text{in}}\sigma^2$):** `nn.Dense` draws $U(-0.07, 0.07)$, a multiplier of $0.21$ at width $256$ ($\approx 1.6 \times 10^{-7}$ after 10 layers).
-- **He initialization** ($\sigma^2 = 2/n_{\text{in}}$) keeps the multiplier at exactly $1$.
+- **每个 ReLU 层的默认方差乘子（$\frac{1}{2}n_{\text{in}}\sigma^2$）：** `nn.Dense` 抽 $U(-0.07, 0.07)$，宽 256 处乘子 $0.21$（10 层后约 $1.6 \times 10^{-7}$）。
+- **He 初始化**（$\sigma^2 = 2/n_{\text{in}}$）把乘子恰好保持在 $1$。
 :::
 
 ::: {.col .fig .big}
@@ -843,12 +634,12 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Applying He Initialization Across a 10-Layer Module Tree"}
-[Tree-Wide Initialization]{.kicker}
+::: {.slide title="在 10 层模块树上施加 He 初始化"}
+[整树初始化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Walking the module tree to apply He initialization ($\sigma = \sqrt{2 / n_{\text{in}}}$) restores the output mean square of a 10-layer ReLU stack to order one.
+- 遍历模块树施加 He 初始化（$\sigma = \sqrt{2 / n_{\text{in}}}$），把 10 层 ReLU 堆叠的输出均方恢复到 1 的量级。
 :::
 
 ::: {.col .fig}
@@ -857,18 +648,18 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Walking the Tree to Apply He Initialization"}
-[Tree-Wide Initialization]{.kicker}
+::: {.slide title="遍历树以施加 He 初始化"}
+[整树初始化]{.kicker}
 
 @init-applying-initializers-1
 :::
 
-::: {.slide title="Truncated Normals Eliminate Extreme Initial Outliers"}
-[Bounding Tail Draws at Scale]{.kicker}
+::: {.slide title="截断正态消除极端的初始离群值"}
+[大规模下约束尾部抽样]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Across $10^8$ weights, a Gaussian yields dozens of $>5\sigma$ outliers. BERT and ViT use a **truncated normal** that redraws samples outside $\pm 2\sigma$ (std $\approx 0.88\times$):
+- 跨 $10^8$ 个权重，高斯会产生几十个 $>5\sigma$ 的离群值。BERT 与 ViT 使用**截断正态**：重抽 $\pm 2\sigma$ 之外的样本（std 约 $0.88\times$）：
 
 @init-truncated-normals
 :::
@@ -879,12 +670,12 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Writing a Gain-Parameterized Custom Initializer" only="pytorch,mxnet"}
-[Custom Initializer Interface]{.kicker}
+::: {.slide title="编写增益参数化的自定义初始化器" only="pytorch,mxnet"}
+[自定义初始化器接口]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- We implement a reusable normal initializer with standard deviation $\sigma = g / \sqrt{n_{\text{in}}}$ (weights are stored as `(n_out, n_in)`):
+- 我们实现一个可复用的正态初始化器，标准差 $\sigma = g / \sqrt{n_{\text{in}}}$（权重存为 `(n_out, n_in)`）：
 
 @init-custom-initializers-1
 :::
@@ -895,12 +686,12 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Writing a Gain-Parameterized Custom Initializer" only="tensorflow,jax"}
-[Custom Initializer Interface]{.kicker}
+::: {.slide title="编写增益参数化的自定义初始化器" only="tensorflow,jax"}
+[自定义初始化器接口]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- We implement a reusable normal initializer with standard deviation $\sigma = g / \sqrt{n_{\text{in}}}$ (kernels are stored as `(n_in, n_out)`):
+- 我们实现一个可复用的正态初始化器，标准差 $\sigma = g / \sqrt{n_{\text{in}}}$（核存为 `(n_in, n_out)`）：
 
 @init-custom-initializers-1
 :::
@@ -911,24 +702,24 @@ Parameter Initialization<br>**framework defaults · tree-wide initializers · tr
 :::
 :::
 
-::: {.slide title="Editing Parameter Tensors Directly in Place"}
-[Direct Weight Manipulation]{.kicker}
+::: {.slide title="就地直接编辑参数张量"}
+[直接的权重操作]{.kicker}
 
-We can also rescale or edit parameter tensors directly in place. Because ReLU is positively homogeneous, halving the final layer's weights quarters the output mean square:
+我们还可以直接就地重缩放或编辑参数张量。由于 ReLU 是正齐次的，把最后一层的权重减半会把输出均方变为四分之一：
 
 @init-custom-initializers-2
 :::
 
-::: {.slide title="Deriving Variance Growth Across a Residual Block"}
-[Residual Block Variance Analysis]{.kicker}
+::: {.slide title="推导残差块内外的方差增长"}
+[残差块方差分析]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$m_{k+1} = m_k + g^2 m_k = (1 + g^2)\, m_k$$
 
-1. **Expansion + ReLU preserves input scale:** The $d \to 4d$ He layer ($\text{Var} = 2/d$) doubles mean square to $2m_k$, and ReLU halves it back to $m_k$.
-2. **Output projection scales by $g^2$:** The $4d \to d$ projection ($\text{Var} = g^2/(4d)$) yields body mean square $g^2 m_k$.
-3. **Uncorrelated skip and body add:** $\mathbb{E}[\mathbf{x}_k^\top f_k(\mathbf{x}_k)] = 0 \implies m_N = (1 + g^2)^N m_0$.
+1. **扩展 + ReLU 保持输入尺度：** $d \to 4d$ 的 He 层（$\text{Var} = 2/d$）把均方翻倍为 $2m_k$，ReLU 再把它减回 $m_k$。
+2. **输出投影缩放 $g^2$：** $4d \to d$ 的投影（$\text{Var} = g^2/(4d)$）给出主体均方 $g^2 m_k$。
+3. **不相关的跳连与主体相加：** $\mathbb{E}[\mathbf{x}_k^\top f_k(\mathbf{x}_k)] = 0 \implies m_N = (1 + g^2)^N m_0$。
 :::
 
 ::: {.col .fig}
@@ -937,14 +728,14 @@ $$m_{k+1} = m_k + g^2 m_k = (1 + g^2)\, m_k$$
 :::
 :::
 
-::: {.slide title="Three Gain Schedules for Depth-N Residual Stacks"}
-[Controlling Compounding Across Depth]{.kicker}
+::: {.slide title="深度为 N 的残差堆叠的三种增益调度"}
+[控制跨深度的复合]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unscaled ($g = 1$):** Doubles variance per block ($m_N = 2^N m_0$), blowing up activation std by $2^{16} = 65{,}536\times$ at $N = 32$.
-- **Depth-scaled ($g = 1/\sqrt{N}$, GPT-2):** Multiplies variance by $1 + 1/N$ per block, bounding $m_N \le e\,m_0$ ($\text{std} \le \sqrt{e} \approx 1.65\times$).
-- **Zero-initialized ($g = 0$, Fixup):** Starts every residual block as an exact identity map ($m_N = m_0$, $\text{std} = 1.00\times$).
+- **未缩放（$g = 1$）：** 每块方差翻倍（$m_N = 2^N m_0$），$N = 32$ 时激活 std 爆炸 $2^{16} = 65{,}536\times$。
+- **随深度缩放（$g = 1/\sqrt{N}$，GPT-2）：** 每块把方差乘 $1 + 1/N$，封住 $m_N \le e\,m_0$（$\text{std} \le \sqrt{e} \approx 1.65\times$）。
+- **零初始化（$g = 0$，Fixup）：** 每个残差块从精确的恒等映射起步（$m_N = m_0$，$\text{std} = 1.00\times$）。
 :::
 
 ::: {.col .fig .big}
@@ -953,15 +744,15 @@ $$m_{k+1} = m_k + g^2 m_k = (1 + g^2)\, m_k$$
 :::
 :::
 
-::: {.slide title="Why Scaling by 1/√N Caps Growth at √e for Any Depth"}
-[The GPT-2 Residual Scaling Rule]{.kicker}
+::: {.slide title="为什么 1/√N 缩放对任意深度都把增长封在 √e"}
+[GPT-2 残差缩放法则]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$m_N = \left(1 + \frac{1}{N}\right)^N m_0 \le e \, m_0 \approx 2.718 \, m_0$$
 
-- **Depth-independent bound:** Since $(1 + 1/N)^N \nearrow e$, the activation standard deviation never exceeds $\sqrt{e} \approx 1.65\times$ the input scale—whether the model has 8, 32, or 1,000 blocks.
-- **Used in practice:** GPT-2 shrinks the initial standard deviation of every residual branch's output projection by $1/\sqrt{N}$.
+- **与深度无关的界：** 由于 $(1 + 1/N)^N \nearrow e$，激活标准差永不超过输入尺度的 $\sqrt{e} \approx 1.65\times$——无论模型有 8、32 还是 1,000 个块。
+- **实践中的使用：** GPT-2 把每条残差分支输出投影的初始标准差缩小 $1/\sqrt{N}$。
 :::
 
 ::: {.col .fig}
@@ -970,14 +761,14 @@ $$m_N = \left(1 + \frac{1}{N}\right)^N m_0 \le e \, m_0 \approx 2.718 \, m_0$$
 :::
 :::
 
-::: {.slide title="Why Zeroing Output Projections Avoids the Symmetry Trap"}
-[Zero Output Projections (g = 0)]{.kicker}
+::: {.slide title="为什么清零输出投影能避开对称性陷阱"}
+[零输出投影（g = 0）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Step 0 (Identity network):** Zeroing *only* the output projection ($\mathbf{W}_{\text{out}} = \mathbf{0}$) sets $f_k(\mathbf{x}_k) = \mathbf{0}$ so $\mathbf{x}_{k+1} = \mathbf{x}_k$ with unit variance.
-- **Step 1 backward pass (Breaking zero):** Because the expansion layer ($d \to 4d$) has random He weights, its post-ReLU activations $\mathbf{h}_k$ are nonzero and distinct.
-- **Immediate wake-up:** $\nabla_{\mathbf{W}_{\text{out}}} L = (\nabla_{\mathbf{x}_{k+1}} L)\mathbf{h}_k^\top \neq \mathbf{0}$ updates $\mathbf{W}_{\text{out}}$ on step 1 so gradients flow into the body from step 2 onward.
+- **第 0 步（恒等网络）：** 只清零输出投影（$\mathbf{W}_{\text{out}} = \mathbf{0}$）使 $f_k(\mathbf{x}_k) = \mathbf{0}$，故 $\mathbf{x}_{k+1} = \mathbf{x}_k$，方差保持单位。
+- **第 1 步反向传播（打破零）：** 由于扩展层（$d \to 4d$）持有随机的 He 权重，其 ReLU 后激活 $\mathbf{h}_k$ 非零且互不相同。
+- **立即苏醒：** $\nabla_{\mathbf{W}_{\text{out}}} L = (\nabla_{\mathbf{x}_{k+1}} L)\mathbf{h}_k^\top \neq \mathbf{0}$ 在第 1 步更新 $\mathbf{W}_{\text{out}}$，从第 2 步起梯度自由流入主体。
 :::
 
 ::: {.col .fig .big}
@@ -986,58 +777,58 @@ $$m_N = \left(1 + \frac{1}{N}\right)^N m_0 \le e \, m_0 \approx 2.718 \, m_0$$
 :::
 :::
 
-::: {.slide title="WideResidualBlock With Configurable Output Gain"}
-[Experimental Setup]{.kicker}
+::: {.slide title="带可配置输出增益的 WideResidualBlock"}
+[实验设置]{.kicker}
 
-We test all three schedules on a $d \to 4d \to d$ residual block (`WideResidualBlock`, width $d = 64$) using He initialization ($g = \sqrt{2}$) on the expansion layer and `out_gain` on the output projection:
+我们在 $d \to 4d \to d$ 的残差块（`WideResidualBlock`，宽 $d = 64$）上检验全部三种调度：扩展层用 He 初始化（$g = \sqrt{2}$），输出投影用 `out_gain`：
 
 @init-watching-the-variance-compound-1
 :::
 
-::: {.slide title="Measuring Activation Standard Deviation Across Depth"}
-[Forward-Pass Diagnostic]{.kicker}
+::: {.slide title="测量跨深度的激活标准差"}
+[前向传播诊断]{.kicker}
 
-`std_across_depth` stacks `num_blocks` blocks of width $d = 64$, feeds in a minibatch of 256 $\mathcal{N}(0, 1)$ vectors, and records the empirical standard deviation after every block:
+`std_across_depth` 堆叠 `num_blocks` 个宽 $d = 64$ 的块，喂入 256 个 $\mathcal{N}(0, 1)$ 向量的小批量，并记录每个块之后的经验标准差：
 
 @init-watching-the-variance-compound-2
 :::
 
-::: {.slide title="Empirical Verification Across 32 Residual Blocks"}
-[Theory Meets Measurement]{.kicker}
+::: {.slide title="跨 32 个残差块的实证验证"}
+[理论与实践相遇]{.kicker}
 
-Measuring $g = 1$, $1/\sqrt{N}$ and $0$ over $N \in \{2, 8, 32\}$ blocks confirms $(1+g^2)^N$:
+在 $N \in \{2, 8, 32\}$ 个块上测量 $g = 1$、$1/\sqrt{N}$ 与 $0$，确认 $(1+g^2)^N$：
 
 @!init-watching-the-variance-compound-3
 
-- **Always run a step-0 forward check:** one unit-variance batch through a new architecture catches variance explosion in milliseconds.
+- **始终跑一个第 0 步前向检查：** 让一个单位方差的批次穿过新架构，几毫秒内即可抓住方差爆炸。
 :::
 
-::: {.slide title="Concept Check: Initialization & Residual Scaling"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：初始化与残差缩放"}
+[概念自查]{.kicker}
 
-Work out the variance multipliers for these three initialization scenarios:
+算出以下三种初始化场景的方差乘子：
 
-1. A 10-layer ReLU MLP ($256 \to 256$, no biases) uses a $\mathcal{U}(-1/\sqrt{n_{\text{in}}}, 1/\sqrt{n_{\text{in}}})$ initializer. By what factor does each layer multiply the activation mean square, and what happens after 10 layers?
-2. An initializer draws from $\mathcal{N}(0, \sigma^2)$, truncates at $\pm 2\sigma$ (which shrinks std by $0.88$), and rescales so the final std is $\sigma = 0.02$. What is the maximum possible magnitude $|w|$ after rescaling?
-3. What is the largest output-projection gain $g$ that keeps the mean square after $N = 100$ residual blocks within $3\times$ the input mean square?
+1. 一个 10 层 ReLU MLP（$256 \to 256$，无偏置）使用 $\mathcal{U}(-1/\sqrt{n_{\text{in}}}, 1/\sqrt{n_{\text{in}}})$ 初始化器。每层把激活均方乘多少？10 层后怎样？
+2. 某初始化器从 $\mathcal{N}(0, \sigma^2)$ 抽取、在 $\pm 2\sigma$ 截断（std 缩为 $0.88$）、再重缩放使最终 std 为 $\sigma = 0.02$。重缩放后 $|w|$ 的最大可能值是多少？
+3. 要让 $N = 100$ 个残差块后的均方保持在输入均方的 $3\times$ 以内，输出投影增益 $g$ 最大是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$\frac{1}{6}$ per layer ($6^{-10} \approx 1.7 \times 10^{-8}$ after 10 layers):** $\text{Var}(w) = \frac{1}{3 n_{\text{in}}}$ scales variance by $\frac{1}{3}$, and ReLU halves it to $\frac{1}{6}$.
-2. **$|w|_{\max} = \frac{2\sigma}{0.88} \approx 2.27\sigma = 0.0455$:** Rescaling divides the $\pm 0.04$ cutoff by $0.88$.
-3. **$g \le \sqrt{3^{1/100} - 1} \approx \sqrt{\ln(3)/100} \approx 0.105$** (close to $1/\sqrt{100} = 0.10$, which gives $1.01^{100} \approx 2.70$).
+1. **每层 $\frac{1}{6}$（10 层后 $6^{-10} \approx 1.7 \times 10^{-8}$）：** $\text{Var}(w) = \frac{1}{3 n_{\text{in}}}$ 把方差缩为 $\frac{1}{3}$，ReLU 再减半为 $\frac{1}{6}$。
+2. **$|w|_{\max} = \frac{2\sigma}{0.88} \approx 2.27\sigma = 0.0455$：** 重缩放把 $\pm 0.04$ 的截断点除以 $0.88$。
+3. **$g \le \sqrt{3^{1/100} - 1} \approx \sqrt{\ln(3)/100} \approx 0.105$**（接近 $1/\sqrt{100} = 0.10$，后者给出 $1.01^{100} \approx 2.70$）。
 :::
 :::
 
-::: {.slide title="Summary: Parameter Initialization"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：参数初始化"}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Single-layer & tree-wide init:** $\sigma = g/\sqrt{n_{\text{in}}}$ ($g = \sqrt{2}$ for ReLU) applied across the module tree prevents deep signal decay; truncated normals clip $>2\sigma$ outliers.
-- **Residual variance compounding:** $m_{k+1} = (1 + g^2)m_k \implies m_N = (1 + g^2)^N m_0$ explodes as $2^N$ when $g = 1$.
-- **Residual branch scaling:** Setting output-projection gain to $g = 1/\sqrt{N}$ caps std growth at $\sqrt{e} \approx 1.65\times$, while $g = 0$ starts as an exact identity map.
+- **单层与整树初始化：** 在模块树上施加 $\sigma = g/\sqrt{n_{\text{in}}}$（ReLU 取 $g = \sqrt{2}$）防止深层信号衰减；截断正态裁掉 $>2\sigma$ 的离群值。
+- **残差方差复合：** $m_{k+1} = (1 + g^2)m_k \implies m_N = (1 + g^2)^N m_0$，$g = 1$ 时以 $2^N$ 爆炸。
+- **残差分支缩放：** 把输出投影增益设为 $g = 1/\sqrt{N}$ 把 std 增长封在 $\sqrt{e} \approx 1.65\times$；$g = 0$ 则从精确的恒等映射起步。
 :::
 
 ::: {.col .fig .big}

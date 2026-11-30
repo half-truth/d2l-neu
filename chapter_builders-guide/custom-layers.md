@@ -3,39 +3,14 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Custom Layers and Functions
+# 自定义层与函数
 :label:`sec_custom_layer`
 
-A deep learning framework's built-in library covers the standard layers everyone
-needed yesterday: linear projections, activation functions, dropout. Research
-moves faster than release cycles, however, and a newly proposed layer can take
-years to appear in official libraries. *RMSNorm*, a normalization layer that
-rescales each activation vector to unit root-mean-square magnitude, is a case in
-point: published in 2019 :cite:`Zhang.Sennrich.2019`, it took years to reach
-the standard layer libraries. Until then, every codebase that wanted
-RMSNorm either implemented it by hand or imported a third-party version. To
-behave like a first-class built-in layer, any custom layer we write must plug
-seamlessly into the framework: its parameters must reach the optimizer, its
-state must serialize into checkpoints and migrate onto GPUs, and it must slot
-into sequential and custom containers alongside built-in layers.
+深度学习框架的内置库覆盖的是大家昨天就需要的主流层：线性投影、激活函数、dropout。然而研究比发布周期更快，一个新提出的层可能要过好几年才进入官方库。*RMSNorm* 就是一个例子——一种把每个激活向量重缩放到单位均方根量级的归一化层：它发表于 2019 年 :cite:`Zhang.Sennrich.2019`，却花了多年才进入标准层库。在那之前，每个想要 RMSNorm 的代码库要么手工实现，要么引入第三方版本。要表现得像一等公民的内建层，我们写的任何自定义层都必须无缝接入框架：其参数必须到达优化器，其状态必须序列化进检查点并迁移到 GPU 上，它必须能插进顺序容器与自定义容器、与内建层并肩。
 
-Sometimes the obstacle is not the forward operation at all, but its derivative.
-To squeeze an 8-billion-parameter model (:numref:`sec_model_construction`) into
-tight memory, practitioners often quantize weights down to 4-bit integers,
-cutting storage to just 4 GB (a quarter of 16-bit floating point). Quantizing a
-finished model needs no gradients. *Training* with quantized weights in the
-forward pass does, and there the rounding is in the way: it has derivative zero
-almost everywhere, so any weight quantized inside the forward pass receives zero
-gradient and stops learning.
+有时障碍根本不在前向运算，而在它的导数。为把 80 亿参数的模型（:numref:`sec_model_construction`）塞进紧张的内存，实践者常把权重量化到 4 位整数，把存储砍到 4 GB（16 位浮点的四分之一）。量化一个已完成的模型不需要梯度；而*训练*时在前向传播中使用量化权重就需要梯度了——这时舍入成了拦路虎：它几乎处处导数为零，于是任何在前向传播中被量化的权重都收到零梯度、停止学习。
 
-In this section, we build both kinds of extensions. Because every framework
-operation (optimization, checkpointing, and device movement) walks registered
-state in the module tree (:numref:`sec_model_construction`), subclassing the
-base module and registering our tensors is all it takes for a custom layer to
-participate automatically. We progress through four concrete examples: a
-stateless layer, `RMSNorm` with a learned parameter, a random-features layer
-holding fixed non-trainable buffers, and a custom backward pass (the
-*straight-through estimator*) that lets gradients flow through rounding.
+本节构建这两类扩展。由于框架的每个操作（优化、检查点、设备迁移）都遍历模块树中已注册的状态（:numref:`sec_model_construction`），只要子类化基类模块并注册我们的张量，自定义层就能自动参与其中。我们依次做四个具体例子：一个无状态层、带可学习参数的 `RMSNorm`、一个持有固定不可训练缓冲的随机特征层，以及一个让梯度穿过舍入的自定义反向传播（*直通估计器*）。
 
 ```{.python .input #custom-layers-custom-layers-and-functions}
 %%tab mxnet
@@ -88,11 +63,9 @@ from flax import serialization
 from jax.test_util import check_grads
 ```
 
-## Layers without Parameters
+## 无参数的层
 
-We start with the simplest possible custom layer: one that holds no state at
-all. `CenteredLayer` subtracts the global mean from its input tensor. To build it,
-we subclass the framework's base module and implement only the forward pass.
+我们从最简单的自定义层开始：完全不持有状态的层。`CenteredLayer` 从输入张量中减去全局均值。构建它只需子类化框架的基类模块并实现前向传播。
 
 ```{.python .input #custom-layers-layers-without-parameters-1}
 %%tab mxnet
@@ -131,8 +104,7 @@ class CenteredLayer(nnx.Module):
         return X - X.mean()
 ```
 
-The vector `[1, 2, 3, 4, 5]` has mean 3, so `CenteredLayer` shifts it to run
-from $-2$ to $2$:
+向量 `[1, 2, 3, 4, 5]` 的均值为 3，因此 `CenteredLayer` 把它平移到 $-2$ 到 $2$：
 
 ```{.python .input #custom-layers-layers-without-parameters-2}
 %%tab mxnet
@@ -158,20 +130,14 @@ layer = CenteredLayer()
 layer(jnp.array([1.0, 2, 3, 4, 5]))
 ```
 
-Because `CenteredLayer` shares the exact same module interface as built-in
-layers, we can drop it directly into a sequential container after a linear layer
-to center its outputs. The resulting mean should vanish; in floating-point
-arithmetic, seeing a tiny residual around $10^{-8}$ or smaller is ordinary
-rounding error rather than a bug.
+由于 `CenteredLayer` 与内建层共享完全相同的模块接口，我们可以把它直接放进顺序容器、接在线性层之后来居中其输出。所得均值应消失；在浮点算术里，看到 $10^{-8}$ 或更小的微小残差属于正常的舍入误差，而非 bug。
 
 :begin_tab:`mxnet`
-The `Dense` layer next to ours has parameters, so the container needs
-`initialize()` before its first call.
+与我们相邻的 `Dense` 层有参数，因此容器在首次调用前需要 `initialize()`。
 :end_tab:
 
 :begin_tab:`jax`
-NNX creates the `Linear` parameters in its constructor, so we give both
-widths there.
+NNX 在构造器中创建 `Linear` 的参数，因此我们在那里给出两个宽度。
 :end_tab:
 
 ```{.python .input #custom-layers-layers-without-parameters-3}
@@ -205,72 +171,41 @@ Y = net(jax.random.uniform(d2l.get_key(), (4, 8)))
 Y.mean()
 ```
 
-## Layers with Parameters
+## 带参数的层
 
-In :numref:`sec_numerical_stability`, we saw how activation scales can drift
-across depth depending on layer weights. A *normalization layer* removes that
-sensitivity by rescaling each activation vector to a controlled magnitude and
-giving the network a learned scale parameter to adjust it instead. We explore
-this family in depth starting in :numref:`sec_batch_norm`; here, we implement
-its cleanest member, *RMSNorm*.
+:numref:`sec_numerical_stability` 中我们看到，激活的尺度会随深度漂移，取决于各层的权重。*归一化层*消除这种敏感性：把每个激活向量重缩放到受控的量级，并把调节它的工作交给网络学习的一个尺度参数。从 :numref:`sec_batch_norm` 开始我们深入这一家族；这里实现其中最干净的成员——*RMSNorm*。
 
 ### RMSNorm
 
-Given an input vector $\mathbf{x} \in \mathbb{R}^d$ with root mean square
-$\sqrt{\frac{1}{d}\sum_{i=1}^d x_i^2}$, RMSNorm divides $\mathbf{x}$ by its
-RMS and scales the result elementwise by a learned *gain* vector
-$\mathbf{g} \in \mathbb{R}^d$:
+给定根均方为 $\sqrt{\frac{1}{d}\sum_{i=1}^d x_i^2}$ 的输入向量 $\mathbf{x} \in \mathbb{R}^d$，RMSNorm 把 $\mathbf{x}$ 除以其 RMS，并逐元素地乘上一个可学习的*增益*（gain）向量 $\mathbf{g} \in \mathbb{R}^d$：
 
 $$
 \textrm{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d} x_i^2 + \epsilon}} \odot \mathbf{g}.
 $$
 
-A small constant $\epsilon$ (such as $10^{-6}$) guards against division by
-zero. With $\mathbf{g}$ initialized to $\mathbf{1}$, the output always has root
-mean square close to 1 regardless of the input's scale. For example, for
-$\mathbf{x} = (3, 4)$, the mean square is $(9 + 16)/2 = 12.5$ and the RMS is
-$3.536$, yielding $(0.849, 1.131)$, and rescaling the input to $(300, 400)$
-produces the exact same output. Geometrically (:numref:`fig_bg_rmsnorm`),
-RMSNorm preserves the direction of $\mathbf{x}$ while projecting it onto the
-sphere of radius $\sqrt{d}$, after which $\mathbf{g}$ stretches each coordinate
-axis.
+一个小的常数 $\epsilon$（如 $10^{-6}$）防止除以零。$\mathbf{g}$ 初始化为 $\mathbf{1}$ 时，无论输入尺度如何，输出的均方根总接近 1。例如对 $\mathbf{x} = (3, 4)$，均方为 $(9 + 16)/2 = 12.5$，RMS 为 $3.536$，输出 $(0.849, 1.131)$；把输入重缩放到 $(300, 400)$ 得到完全相同的输出。几何上（:numref:`fig_bg_rmsnorm`），RMSNorm 保持 $\mathbf{x}$ 的方向、把它投影到半径 $\sqrt{d}$ 的球面上，此后 $\mathbf{g}$ 沿各坐标轴拉伸。
 
-![RMSNorm in two dimensions. Left: with gain 1, every input (blue) moves along its ray from the origin onto the circle of radius $\sqrt{2}$ (orange); two inputs on the same ray, at lengths 0.6 and 2.9, land on the same point. Right: the gain $\mathbf{g} = (1.5, 0.5)$ stretches the circle into an ellipse with semi-axes $1.5\sqrt{2}$ and $0.5\sqrt{2}$.](../img/bg-rmsnorm.svg)
+![二维中的 RMSNorm。左：增益为 1 时，每个输入（蓝）沿其从原点出发的射线移到半径 $\sqrt{2}$ 的圆（橙）上；同一射线上长度为 0.6 与 2.9 的两个输入落在同一点。右：增益 $\mathbf{g} = (1.5, 0.5)$ 把圆拉伸成半轴为 $1.5\sqrt{2}$ 与 $0.5\sqrt{2}$ 的椭圆。](../img/bg-rmsnorm.svg)
 :label:`fig_bg_rmsnorm`
 
-RMSNorm streamlines *layer normalization* :cite:`Ba.Kiros.Hinton.2016`, which
-additionally subtracts each example's mean (like a per-row `CenteredLayer`) and
-adds a learned bias after rescaling. Zhang and Sennrich showed that dropping
-mean-centering rarely hurts performance while cutting computation, which is why
-many modern language models, including Llama 3 8B
-:cite:`Grattafiori.Dubey.Jauhri.ea.2024` (:numref:`sec_model_construction`), adopt
-RMSNorm throughout.
+RMSNorm 是*层归一化*（layer normalization）:cite:`Ba.Kiros.Hinton.2016` 的精简版——后者还会减去每个样本的均值（类似逐行的 `CenteredLayer`）并在重缩放后加一个可学习的偏置。Zhang 与 Sennrich 证明：去掉均值中心化很少损害性能，却能削减计算；这正是包括 Llama 3 8B :cite:`Grattafiori.Dubey.Jauhri.ea.2024`（:numref:`sec_model_construction`）在内的众多现代语言模型全程采用 RMSNorm 的原因。
 
-Because $\mathbf{g}$ must be trained, the layer registers it as a parameter
-(:numref:`sec_parameters`); the rest of the implementation mirrors the formula
-directly.
+由于 $\mathbf{g}$ 必须被训练，该层把它注册为参数（:numref:`sec_parameters`）；实现的其余部分直接照公式来。
 
 :begin_tab:`mxnet`
-In Gluon, assigning a `gluon.Parameter` to an attribute registers it. The
-parameter is declared with a name, a shape, and an initializer; its array
-is created when `initialize()` runs, and the forward pass fetches the copy
-on the input's device with `data(X.device)`.
+在 Gluon 中，把 `gluon.Parameter` 赋给属性即完成注册。参数以名字、形状与初始化器声明；其数组在 `initialize()` 运行时创建，前向传播用 `data(X.device)` 取输入所在设备上的副本。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch, assigning a tensor wrapped in `nn.Parameter` to an attribute
-registers it.
+在 PyTorch 中，把包在 `nn.Parameter` 里的张量赋给属性即完成注册。
 :end_tab:
 
 :begin_tab:`tensorflow`
-In Keras, `add_weight` creates and registers a variable. We call it in the
-method `build`, which runs on the first call once the input shape is known,
-so our layer need not be told its width.
+在 Keras 中，`add_weight` 创建并注册一个变量。我们在 `build` 方法中调用它——该方法在输入形状已知后的首次调用时运行，因此我们的层不必被告知自己的宽度。
 :end_tab:
 
 :begin_tab:`jax`
-In NNX, assigning an array wrapped in `nnx.Param` to an attribute makes it
-a parameter of the module.
+在 NNX 中，把包在 `nnx.Param` 里的数组赋给属性即成为模块的参数。
 :end_tab:
 
 ```{.python .input #custom-layers-layers-with-parameters-rmsnorm-1}
@@ -328,8 +263,7 @@ class RMSNorm(nnx.Module):
         return self.gain * X / rms
 ```
 
-We test `RMSNorm` on $(3, 4)$ and on the 100-fold rescaled vector
-$(300, 400)$; both rows should map to $(0.849, 1.131)$:
+我们在 $(3, 4)$ 与重缩放 100 倍的向量 $(300, 400)$ 上测试 `RMSNorm`；两行都应映射到 $(0.849, 1.131)$：
 
 ```{.python .input #custom-layers-layers-with-parameters-rmsnorm-2}
 %%tab mxnet
@@ -356,17 +290,9 @@ norm = RMSNorm(2)
 norm(jnp.array([[3.0, 4.0], [300.0, 400.0]]))
 ```
 
-### Registration
+### 注册
 
-Why wrap RMSNorm inside a module subclass rather than calling a plain function
-with a standalone gain tensor? Because module registration automatically grants
-our custom layer all four capabilities of built-in layers: parameter discovery
-by optimizers, composability inside containers, checkpoint serialization, and
-device migration (:numref:`sec_model_construction`, :numref:`sec_parameters`).
-We verify this end to end by sandwiching `RMSNorm` between two linear layers,
-taking one gradient step so the gain moves off ones, and copying the full state
-into a freshly initialized clone, after which both models should produce
-identical outputs (:numref:`sec_read_write` extends this to disk checkpoints).
+为什么要把 RMSNorm 包进模块子类，而不是用一个独立的增益张量调用普通函数？因为模块注册自动赋予我们的自定义层内建层的全部四种能力：优化器的参数发现、容器内的可组合性、检查点序列化与设备迁移（:numref:`sec_model_construction`、:numref:`sec_parameters`）。我们端到端地验证：把 `RMSNorm` 夹在两个线性层之间，走一步梯度让增益离开全 1，再把完整状态复制进一个新建的克隆，此后两个模型应产生完全相同的输出（:numref:`sec_read_write` 把这一点扩展到磁盘检查点）。
 
 ```{.python .input #custom-layers-the-composability-guarantee-3}
 %%tab mxnet
@@ -435,31 +361,26 @@ nnx.update(clone, state)
 net.layers[1].gain[...], bool(jnp.array_equal(net(X), clone(X)))
 ```
 
-Sure enough, the gain updates away from ones and the clone matches the trained
-model bit for bit, with zero boilerplate inside `RMSNorm` beyond registering
-`self.gain`.
+不出所料，增益更新离开了全 1，克隆与训练后的模型逐位一致——而 `RMSNorm` 内部除注册 `self.gain` 外没有任何样板代码。
 
-### Comparison with Framework Implementations
+### 与框架实现的比较
 
-Passing the integration checks proves our layer plugs into the framework
-properly, not that its math is bug-free. Whenever a library offers a native
-equivalent, testing our custom implementation against it with non-trivial
-weights provides an immediate numerical sanity check.
+通过集成检查证明的是我们的层正确接入了框架，而不是它的数学没有 bug。只要某个库提供了原生的等价物，就用非平凡的权重对我们的自定义实现与它做对比测试，这能立即提供数值上的健全性检查。
 
 :begin_tab:`mxnet`
-Gluon provides `nn.LayerNorm` but no built-in RMSNorm, so our custom `RMSNorm` is the implementation to use.
+Gluon 提供 `nn.LayerNorm` 但没有内置 RMSNorm，因此我们的自定义 `RMSNorm` 就是要用的实现。
 :end_tab:
 
 :begin_tab:`pytorch`
-We set a non-trivial gain (`linspace(0.5, 1.5, 8)`) on both our custom `RMSNorm` and the native `nn.RMSNorm` and verify that their outputs match:
+我们给自定义的 `RMSNorm` 与原生的 `nn.RMSNorm` 都设一个非平凡增益（`linspace(0.5, 1.5, 8)`），验证两者输出一致：
 :end_tab:
 
 :begin_tab:`tensorflow`
-We set a non-trivial gain (`linspace(0.5, 1.5, 8)`) on both our custom `RMSNorm` and the native `tf.keras.layers.RMSNormalization` and verify that their outputs match:
+我们给自定义的 `RMSNorm` 与原生的 `tf.keras.layers.RMSNormalization` 都设一个非平凡增益（`linspace(0.5, 1.5, 8)`），验证两者输出一致：
 :end_tab:
 
 :begin_tab:`jax`
-We set a non-trivial gain (`linspace(0.5, 1.5, 8)`) on both our custom `RMSNorm` and the native `nnx.RMSNorm` and verify that their outputs match:
+我们给自定义的 `RMSNorm` 与原生的 `nnx.RMSNorm` 都设一个非平凡增益（`linspace(0.5, 1.5, 8)`），验证两者输出一致：
 :end_tab:
 ```{.python .input #custom-layers-checking-against-the-built-in}
 %%tab pytorch
@@ -493,31 +414,17 @@ native.scale[...] = gain
 bool(jnp.allclose(ours(X), native(X)))
 ```
 
-Whenever a built-in library layer matches your specification, prefer it in
-production for maintenance and fused-kernel speed; write custom layers for
-novel operations or modifications the library lacks.
+只要某个内建库层符合你的规格，生产中优先用它——为了可维护性与融合内核的速度；库没有的新运算或修改，才写自定义层。
 
-## Layers with Fixed State
+## 带固定状态的层
 
-Some layers depend on arrays that are neither learned by gradient descent nor
-recomputed from scratch on every call: they are generated once at construction
-and must remain fixed for the lifetime of the model. A classic example is a
-*random features* layer :cite:`Rahimi.Recht.2007`, which projects a minibatch
-$\mathbf{X}$ through a fixed standard-normal matrix
-$\mathbf{W} \in \mathbb{R}^{d \times D}$, shifts by random phases
-$\mathbf{b} \in \mathbb{R}^D$ drawn uniformly from $[0, 2\pi]$, and applies
-cosine elementwise:
+有些层依赖的数组既不由梯度下降学习、也不在每次调用时从头重算：它们在构造时生成一次，且必须在整个模型生命周期内保持固定。经典例子是*随机特征*层 :cite:`Rahimi.Recht.2007`：把小批量 $\mathbf{X}$ 投影过一个固定的标准正态矩阵 $\mathbf{W} \in \mathbb{R}^{d \times D}$，加上从 $[0, 2\pi]$ 均匀抽取的随机相位 $\mathbf{b} \in \mathbb{R}^D$，再逐元素施加余弦：
 
 $$\mathbf{Z} = \sqrt{2/D}\, \cos(\mathbf{X}\mathbf{W} + \mathbf{b}).$$
 
-Each row of $\mathbf{Z}$ provides $D$ fixed nonlinear features—remarkably, even
-without ever updating $\mathbf{W}$ or $\mathbf{b}$, a single trainable linear
-layer placed on top can approximate rich nonlinear functions.
+$\mathbf{Z}$ 的每一行提供 $D$ 个固定的非线性特征——了不起的是，即便从不更新 $\mathbf{W}$ 与 $\mathbf{b}$，在其上放一个可训练的线性层就能逼近丰富的非线性函数。
 
-Just like the running statistics in `Standardizer` (:numref:`subsec_params_buffers`),
-$\mathbf{W}$ and $\mathbf{b}$ must stay fixed during optimization yet travel
-with the model in checkpoints and across devices. We therefore register them as
-buffers:
+与 `Standardizer` 的滚动统计量（:numref:`subsec_params_buffers`）一样，$\mathbf{W}$ 与 $\mathbf{b}$ 在优化期间必须保持固定，却要随模型出现在检查点中、跨设备迁移。因此我们把它们注册为缓冲：
 ```{.python .input #custom-layers-precomputed-state-buffers-1}
 %%tab mxnet
 class RandomFeatures(nn.Block):
@@ -575,11 +482,7 @@ class RandomFeatures(nnx.Module):
         return jnp.sqrt(2 / self.b.shape[0]) * jnp.cos(X @ self.W + self.b)
 ```
 
-We now put `RandomFeatures` to work by fitting $y = \sin(3x)$ across 100 evenly
-spaced points in $[-2, 2]$ using 500 random features feeding a single linear
-layer trained with Adam. Because $\mathbf{W}$ and $\mathbf{b}$ are registered as
-buffers rather than parameters, handing the whole model to the optimizer updates
-only the linear head:
+现在让 `RandomFeatures` 干活：在 $[-2, 2]$ 上 100 个均匀分布的点上拟合 $y = \sin(3x)$，用 500 个随机特征喂给一个由 Adam 训练的线性层。由于 $\mathbf{W}$ 与 $\mathbf{b}$ 注册为缓冲而非参数，把整个模型交给优化器只会更新线性头：
 
 ```{.python .input #custom-layers-layers-with-fixed-state-1}
 %%tab mxnet
@@ -665,14 +568,9 @@ d2l.plot(x, [y, net(X)[:, 0]], 'x', 'y',
          legend=['sin(3x)', 'fit'], figsize=(4.5, 2.5))
 ```
 
-The learned combination tracks $\sin(3x)$ closely, driving the mean squared
-error below 0.01 (compared with 0.5 for a constant zero baseline).
+学到的组合紧贴 $\sin(3x)$，把均方误差压到 0.01 以下（常数零基线为 0.5）。
 
-Now watch what happens if a checkpoint saves only the trained linear head: a
-freshly instantiated model draws a completely different $\mathbf{W}$ and
-$\mathbf{b}$, feeding the linear layer features it has never seen. Below we
-compare restoring just the linear head against restoring the full state,
-buffers included:
+现在看如果检查点只保存训练过的线性头会发生什么：新实例化的模型抽取完全不同的 $\mathbf{W}$ 与 $\mathbf{b}$，喂给线性层的将是它从未见过的特征。下面比较只恢复线性头与恢复完整状态（含缓冲）两种做法：
 
 ```{.python .input #custom-layers-precomputed-state-buffers-2}
 %%tab mxnet
@@ -722,22 +620,13 @@ nnx.update(fresh, nnx.state(net))
 print(f'full state:        mean squared error {mse(fresh, X, y):.2g}')
 ```
 
-Loading only the linear weights causes the MSE to explode by more than two
-orders of magnitude (no better than predicting zero), whereas restoring the full
-state including the buffers recovers the trained fit exactly.
+只加载线性权重会让 MSE 爆炸两个数量级以上（不比预测零好），而恢复包括缓冲在内的完整状态则精确还原训练好的拟合。
 
-This exact same buffer mechanism stores non-trainable tables and running
-statistics across later chapters, such as the running mean and variance of batch
-normalization (:numref:`sec_batch_norm`).
+后面各章中，同一个缓冲机制存储不可训练的表与滚动统计量，例如批归一化的滚动均值与方差（:numref:`sec_batch_norm`）。
 
-## Functions with Custom Gradients
+## 带自定义梯度的函数
 
-Up to now we have written forward passes and trusted automatic differentiation
-to supply the backward pass. Autograd differentiates every operation faithfully,
-which is occasionally the very thing that gets in our way. Return to the 4-bit
-quantization example from the opening: rounding weights to integers in the
-forward pass is piecewise constant, so its true derivative is zero almost
-everywhere—leaving every weight behind a rounding step with zero gradient:
+到目前为止我们只写前向传播，把反向传播交给自动微分。autograd 忠实地对每个运算求导，而这偶尔恰恰是碍事的地方。回到开头的 4 位量化例子：前向传播中把权重舍入成整数是分段常数，其真实导数几乎处处为零——于是每个舍入背后的权重都拿到零梯度：
 
 ```{.python .input #custom-layers-custom-gradients-1}
 %%tab mxnet
@@ -771,43 +660,28 @@ jax.grad(lambda w: jnp.round(w).sum())(w)
 ```
 
 :begin_tab:`tensorflow`
-TensorFlow declares rounding non-differentiable, so without the argument
-`unconnected_gradients` the tape returns `None`; the argument asks for the
-zeros that calculus gives.
+TensorFlow 声明舍入不可微，因此没有 `unconnected_gradients` 这个参数时 tape 返回 `None`；该参数要的是微积分给出的零。
 :end_tab:
 
-Mathematically, a zero gradient is exact; practically, it halts learning dead in
-its tracks. The *straight-through estimator* (STE)
-:cite:`Bengio.Leonard.Courville.2013` sidesteps this by decoupling the two
-directions: the forward pass still rounds to integers, while the backward pass
-pretends rounding were the identity function and passes the upstream gradient
-through unchanged (derivative 1). Although deliberately *not* the true
-derivative, it works well in practice because the staircase $\textrm{round}(x)$
-never deviates by more than $1/2$ from the identity (:numref:`fig_bg_ste`).
-Since autograd cannot invent a surrogate derivative that differs from the
-forward function, we supply the backward rule explicitly.
+数学上，零梯度是精确的；实践中，它让学习当场死亡。*直通估计器*（straight-through estimator，STE）:cite:`Bengio.Leonard.Courville.2013` 把两个方向解耦来绕开这一点：前向传播仍舍入到整数，而反向传播假装舍入是恒等函数，把上游梯度原样传过（导数 1）。它虽刻意*不是*真导数，实践中却效果良好，因为阶梯状的 $\textrm{round}(x)$ 与恒等的偏差从不超过 $1/2$（:numref:`fig_bg_ste`）。由于 autograd 无法自己发明一个与前向函数不同的替代导数，我们显式给出反向规则。
 
-![The straight-through estimator. Forward: the staircase round(x) stays close to the identity (dashed). Backward: the true derivative of rounding is zero almost everywhere; the estimator uses the derivative of the identity, 1, instead.](../img/bg-ste.svg)
+![直通估计器。前向：阶梯状的 round(x) 贴近恒等（虚线）。反向：舍入的真实导数几乎处处为零；估计器改用恒等的导数 1。](../img/bg-ste.svg)
 :label:`fig_bg_ste`
 
 :begin_tab:`mxnet`
-In Gluon the tool is a subclass of `autograd.Function` with the two
-directions as methods:
+在 Gluon 中，工具是 `autograd.Function` 的子类，两个方向各为一个方法：
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch the tool is a subclass of `torch.autograd.Function` with the two
-directions as static methods:
+在 PyTorch 中，工具是 `torch.autograd.Function` 的子类，两个方向各为一个静态方法：
 :end_tab:
 
 :begin_tab:`tensorflow`
-In TensorFlow the tool is the decorator `@tf.custom_gradient`: the
-decorated function returns its output together with its backward rule:
+在 TensorFlow 中，工具是装饰器 `@tf.custom_gradient`：被装饰的函数返回其输出连同其反向规则：
 :end_tab:
 
 :begin_tab:`jax`
-In JAX the tool is `jax.custom_vjp`, which attaches a hand-written backward
-rule, a vector-Jacobian product, to an ordinary function:
+在 JAX 中，工具是 `jax.custom_vjp`：它把一个手写的反向规则——向量—雅可比积——挂到普通函数上：
 :end_tab:
 
 ```{.python .input #custom-layers-custom-gradients-2}
@@ -861,23 +735,21 @@ round_ste.defvjp(round_ste_fwd, round_ste_bwd)
 ```
 
 :begin_tab:`mxnet`
-Instantiate a fresh `RoundSTE()` on every call (a `Function` instance is single-use); if `backward` needs forward tensors, save them with `self.save_for_backward`.
+每次调用实例化一个新的 `RoundSTE()`（`Function` 实例是一次性的）；若 `backward` 需要前向张量，用 `self.save_for_backward` 保存。
 :end_tab:
 
 :begin_tab:`pytorch`
-Always invoke `RoundSTE.apply(X)` (calling `forward` directly bypasses autograd registration); if `backward` needs forward tensors, save them via `ctx.save_for_backward`.
+始终以 `RoundSTE.apply(X)` 调用（直接调用 `forward` 会绕过 autograd 的注册）；若 `backward` 需要前向张量，经 `ctx.save_for_backward` 保存。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`@tf.custom_gradient` returns `(output, grad_fn)`, where the inner `grad(upstream)` closure can capture any forward tensors from its enclosing scope.
+`@tf.custom_gradient` 返回 `(output, grad_fn)`，内层的 `grad(upstream)` 闭包可以从其外层作用域捕获任意前向张量。
 :end_tab:
 
 :begin_tab:`jax`
-`round_ste_fwd` returns `(output, residuals)` (`None` when no forward values are needed), and `round_ste_bwd(residuals, grad_output)` returns a one-element tuple `(grad_output,)` matching the input arguments.
+`round_ste_fwd` 返回 `(output, residuals)`（无需前向值时为 `None`），`round_ste_bwd(residuals, grad_output)` 返回与输入参数个数匹配的单元素元组 `(grad_output,)`。
 :end_tab:
-We verify our custom backward rule by multiplying the rounded weights by
-$(1, 2, 3)$ and summing: the straight-through estimator should deliver
-$(1, 2, 3)$ directly as the gradient with respect to $\mathbf{w}$:
+我们验证自定义的反向规则：把舍入后的权重乘 $(1, 2, 3)$ 后求和——直通估计器应把 $(1, 2, 3)$ 直接作为对 $\mathbf{w}$ 的梯度给出：
 
 ```{.python .input #custom-layers-custom-gradients-3}
 %%tab mxnet
@@ -907,15 +779,7 @@ tape.gradient(y, w)
 jax.grad(lambda w: (round_ste(w) * jnp.array([1.0, 2.0, 3.0])).sum())(w)
 ```
 
-The gradient passes straight back to $\mathbf{w}$ as if rounding were the
-identity, while the forward pass still operates on integer-rounded weights. Can
-gradient descent actually learn through this surrogate? Below we fit an eight-weight
-linear model whose weights are rounded to integers during the forward pass on
-synthetic data generated by weights drawn uniformly from $[-7, 7]$ (the
-symmetric part of the 4-bit signed range $[-8, 7]$). Starting from $\mathbf{w} = \mathbf{0}$, we compare plain
-rounding against the straight-through estimator, alongside the initial loss and
-the loss of the rounded true weights, a reference point (rounding each weight
-separately is not the best integer fit):
+梯度直接传回 $\mathbf{w}$，仿佛舍入就是恒等；而前向传播仍在整数舍入的权重上运算。梯度下降真能穿过这个替身学到东西吗？下面我们在合成数据上拟合一个八权重的线性模型，其权重在每次前向传播中被舍入为整数；真权重从 $[-7, 7]$（4 位有符号区间 $[-8, 7]$ 的对称部分）均匀抽取。从 $\mathbf{w} = \mathbf{0}$ 出发，我们对比普通舍入与直通估计器，并列出初始损失与舍入后的真权重的损失（参考点；逐权重独立舍入并非最优的整数拟合）：
 
 ```{.python .input #custom-layers-custom-gradients-5}
 %%tab mxnet
@@ -1001,43 +865,26 @@ print(f'start {(y ** 2).mean():.3g}, '
       f'rounded target {((X @ jnp.round(w_true) - y) ** 2).mean():.3g}')
 ```
 
-With plain rounding, every gradient is zero and the loss never budges from its
-starting value. With the straight-through estimator, the loss plunges from tens
-or hundreds down to 1 or 2, within a small factor of the loss of the rounded
-ground-truth weights. A deliberately approximate surrogate gradient successfully
-trains a quantized model.
+普通舍入下，每个梯度都是零，损失在起点纹丝不动。直通估计器下，损失从几十上百骤降到 1 或 2，与舍入后真权重的损失只差一个小倍数。一个刻意近似的替代梯度成功训练了量化模型。
 
-The identity is just one possible surrogate. A full 4-bit quantizer also clamps
-its inputs to $[-8, 7]$, so practical implementations often pass gradients only
-inside the representable range and zero them out in the saturated exterior (see
-the exercises). Choosing the right surrogate is a modeling decision tailored to
-the operation it approximates.
+恒等只是替代函数的一种。完整的 4 位量化器还会把输入截断到 $[-8, 7]$，因此实用的实现常只在可表示范围内传递梯度、在饱和的外部清零（见练习）。选择合适的替代函数是与其所近似的运算相匹配的建模决策。
 
-When the surrogate *is* the identity, there is an elegant one-line trick that
-avoids writing a custom autograd function altogether, and it is what you will most
-often encounter in production code. Using a *stop-gradient* operator (which acts
-as the identity in the forward pass and has zero derivative in the backward
-pass), writing $X + \textrm{stop}(\textrm{round}(X) - X)$ evaluates to
-$\textrm{round}(X)$ forward while differentiating solely through the leading
-$X$ backward. We still need the full custom-backward mechanism for non-identity
-surrogates like clipped quantizers, but for plain straight-through rounding,
-both definitions match identically in values and gradients:
+当替代函数*就是*恒等时，有一个优雅的一行技巧，完全免去编写自定义 autograd 函数——这也是你在生产代码中最常见的写法。利用*停止梯度*（stop-gradient）算子（前向表现为恒等、反向导数为零），写 $X + \textrm{stop}(\textrm{round}(X) - X)$ 前向求值为 $\textrm{round}(X)$，反向则只经开头的 $X$ 求导。对截断量化器这类非恒等的替代函数，我们仍需要完整的自定义反向机制；但对普通的直通舍入，两种定义在值与梯度上完全一致：
 
 :begin_tab:`mxnet`
-In MXNet the stop-gradient operation is `npx.stop_gradient`.
+MXNet 的停止梯度运算是 `npx.stop_gradient`。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch the stop-gradient operation is the method `detach()`, which
-returns a tensor with the same values that autograd treats as a constant.
+PyTorch 的停止梯度运算是方法 `detach()`：它返回一个值相同的张量，autograd 视之为常数。
 :end_tab:
 
 :begin_tab:`tensorflow`
-In TensorFlow the stop-gradient operation is `tf.stop_gradient`.
+TensorFlow 的停止梯度运算是 `tf.stop_gradient`。
 :end_tab:
 
 :begin_tab:`jax`
-In JAX the stop-gradient operation is `jax.lax.stop_gradient`.
+JAX 的停止梯度运算是 `jax.lax.stop_gradient`。
 :end_tab:
 
 ```{.python .input #custom-layers-custom-gradients-4}
@@ -1100,11 +947,7 @@ def loss(f, w):
                    jax.grad(loss, 1)(round_ste2, w))))
 ```
 
-A backward rule written by hand can be wrong, and nothing in the forward pass
-will show it. The standard test is a *gradient check*: perturb each input by a
-small amount, measure how much the output changes, and compare this
-finite-difference slope with the gradient that the rule returns. Below we check a
-smooth built-in function and our straight-through rule:
+手写的反向规则可能是错的，而前向传播里什么迹象都没有。标准检验是*梯度检查*（gradient check）：对每个输入做小扰动，测量输出的变化量，把这一有限差分斜率与规则返回的梯度比较。下面检查一个光滑的内建函数与我们的直通规则：
 
 ```{.python .input #custom-layers-functions-with-custom-gradients-1}
 %%tab mxnet
@@ -1158,162 +1001,81 @@ slope of one. A gradient check therefore tells us whether a rule is the
 derivative of its forward pass, not whether the rule is useful. Run it on every
 rule that is meant to be exact, such as the clamp in the exercises.
 
-Keep in mind that a custom gradient overrides the derivative of an expression
-built from existing tensor primitives; writing custom GPU kernels from scratch
-is a separate systems discipline outside our scope, though
-:numref:`chap_performance` covers how to maximize speed using the primitives
-frameworks already supply.
+内建函数通过，直通估计器失败。这一失败是设计使然：前向传播是阶梯，在有限差分能量到的地方斜率都是零，而我们的反向规则报告的斜率是 1。因此梯度检查告诉我们的是：一条规则是不是其前向传播的导数，而不是这条规则有没有用。对每条本意精确的规则都要跑它，例如练习中的截断函数。
 
-One vital question remains about layers like `RMSNorm`: is their floating-point
-arithmetic actually safe? Squaring activations and summing them can easily
-overflow in 16-bit formats. In :numref:`sec_numerics`, we examine numerical
-formats and mixed-precision training directly.
+请记住，自定义梯度覆写的是由既有张量原语构成的表达式的导数；从零编写自定义 GPU 内核是另一门系统学科，超出我们的范围，不过 :numref:`chap_performance` 会讲如何用框架已提供的原语把速度拉满。
 
-## Summary
+关于 `RMSNorm` 这类层还有一个至关重要的问题：它们的浮点算术真的安全吗？把激活平方再求和，在 16 位格式下很容易溢出。:numref:`sec_numerics` 中我们直接考察数值格式与混合精度训练。
 
-A custom layer is simply a subclass of the framework's base module implementing
-a forward pass; registering its tensors handles optimization, containers,
-checkpointing, and device placement automatically. Learned weights are
-registered as parameters (as with the gain of `RMSNorm`), while fixed
-non-trainable tensors (such as the random projections in `RandomFeatures`) are
-registered as buffers so checkpoints preserve them without exposing them to the
-optimizer. When an operation's true derivative is uninformative—such as
-rounding—a custom backward rule like the straight-through estimator (or its
-stop-gradient shortcut) lets training proceed. Whenever a built-in library layer
-matches your specification, prefer it for maintenance and fused-kernel speed.
+## 小结
 
-## Exercises
+自定义层就是实现了前向传播的框架基类模块子类；注册其张量即可自动获得优化、容器、检查点与设备放置。可学习的权重注册为参数（如 `RMSNorm` 的增益），而固定的不可训练张量（如 `RandomFeatures` 的随机投影）注册为缓冲，使检查点保存它们而不让优化器碰它们。当运算的真实导数没有信息量（如舍入）时，自定义反向规则（如直通估计器，或其停止梯度捷径）让训练得以推进。只要内建库层符合你的规格，为了可维护性与融合内核速度，优先用它。
 
-1. [code] **Scale invariance of RMSNorm.** ● Set $\epsilon = 0$.
-    1. Show that $\textrm{RMSNorm}(c\mathbf{x}) = \textrm{RMSNorm}(\mathbf{x})$
-       for every $c > 0$.
-    1. Differentiate both sides with respect to $c$ at $c = 1$ and conclude
-       that the Jacobian $\mathbf{J}$ of RMSNorm at $\mathbf{x}$ satisfies
-       $\mathbf{J}\mathbf{x} = \mathbf{0}$.
-    1. Conclude that the gradient of any loss with respect to the input
-       $\mathbf{x}$ of RMSNorm is orthogonal to $\mathbf{x}$, and check
-       this with automatic differentiation for a random $\mathbf{x}$ and a
-       random linear loss. What does a small gradient step do to the
-       length of $\mathbf{x}$?
+## 练习
+
+1. [code] **RMSNorm 的尺度不变性。** ● 设 $\epsilon = 0$。
+    1. 证明对每个 $c > 0$ 有 $\textrm{RMSNorm}(c\mathbf{x}) = \textrm{RMSNorm}(\mathbf{x})$。
+    1. 在 $c = 1$ 处对两边关于 $c$ 求导，得出 RMSNorm 在 $\mathbf{x}$ 处的雅可比 $\mathbf{J}$ 满足 $\mathbf{J}\mathbf{x} = \mathbf{0}$。
+    1. 得出结论：任何损失对 RMSNorm 输入 $\mathbf{x}$ 的梯度都与 $\mathbf{x}$ 正交，并用自动微分对随机的 $\mathbf{x}$ 与随机的线性损失检验之。一个小的梯度步会对 $\mathbf{x}$ 的长度做什么？
 
 :begin_tab:`mxnet`
-2. [code] **RMSNorm bias.** Add an optional learned bias $\mathbf{b}$ to
-   `RMSNorm` (a shift applied after the gain, restoring part of what layer
-   normalization had), and verify that the file written by
-   `save_parameters` for a model containing it grows by the expected entry.
-   Then place the layer directly before a linear layer with weight
-   $\mathbf{W}$ and bias $\mathbf{c}$, and show that $\mathbf{b}$ can be
-   folded into $\mathbf{c}$ without changing the outputs. What is the
-   folded bias?
+2. [code] **RMSNorm 偏置。** 给 `RMSNorm` 加一个可选的可学习偏置 $\mathbf{b}$（增益之后施加的平移，找回层归一化的一部分），并验证包含它的模型的 `save_parameters` 所写文件按预期增长一项。然后把它直接放在权重 $\mathbf{W}$、偏置 $\mathbf{c}$ 的线性层之前，证明 $\mathbf{b}$ 可以折叠进 $\mathbf{c}$ 而不改变输出。折叠后的偏置是什么？
 :end_tab:
 
 :begin_tab:`pytorch`
-2. [code] **RMSNorm bias.** Add an optional learned bias $\mathbf{b}$ to
-   `RMSNorm` (a shift applied after the gain, restoring part of what layer
-   normalization had), and verify that the state dict of a model containing
-   it grows by the expected entry. Then place the layer directly before a
-   linear layer with weight $\mathbf{W}$ and bias $\mathbf{c}$, and show
-   that $\mathbf{b}$ can be folded into $\mathbf{c}$ without changing the
-   outputs. What is the folded bias?
+2. [code] **RMSNorm 偏置。** 给 `RMSNorm` 加一个可选的可学习偏置 $\mathbf{b}$（增益之后施加的平移，找回层归一化的一部分），并验证包含它的模型的 state dict 按预期增长一项。然后把它直接放在权重 $\mathbf{W}$、偏置 $\mathbf{c}$ 的线性层之前，证明 $\mathbf{b}$ 可以折叠进 $\mathbf{c}$ 而不改变输出。折叠后的偏置是什么？
 :end_tab:
 
 :begin_tab:`tensorflow`
-2. [code] **RMSNorm bias.** Add an optional learned bias $\mathbf{b}$ to
-   `RMSNorm` (a shift applied after the gain, restoring part of what layer
-   normalization had), and verify that `get_weights` on a model containing
-   it grows by the expected entry. Then place the layer directly before a
-   linear layer with weight $\mathbf{W}$ and bias $\mathbf{c}$, and show
-   that $\mathbf{b}$ can be folded into $\mathbf{c}$ without changing the
-   outputs. What is the folded bias?
+2. [code] **RMSNorm 偏置。** 给 `RMSNorm` 加一个可选的可学习偏置 $\mathbf{b}$（增益之后施加的平移，找回层归一化的一部分），并验证包含它的模型的 `get_weights` 按预期增长一项。然后把它直接放在权重 $\mathbf{W}$、偏置 $\mathbf{c}$ 的线性层之前，证明 $\mathbf{b}$ 可以折叠进 $\mathbf{c}$ 而不改变输出。折叠后的偏置是什么？
 :end_tab:
 
 :begin_tab:`jax`
-2. [code] **RMSNorm bias.** Add an optional learned bias $\mathbf{b}$ to
-   `RMSNorm` (a shift applied after the gain, restoring part of what layer
-   normalization had), and verify that the parameter state of a model
-   containing it grows by the expected entry. Then place the layer directly
-   before a linear layer with weight $\mathbf{W}$ and bias $\mathbf{c}$,
-   and show that $\mathbf{b}$ can be folded into $\mathbf{c}$ without
-   changing the outputs. What is the folded bias?
+2. [code] **RMSNorm 偏置。** 给 `RMSNorm` 加一个可选的可学习偏置 $\mathbf{b}$（增益之后施加的平移，找回层归一化的一部分），并验证包含它的模型的参数状态按预期增长一项。然后把它直接放在权重 $\mathbf{W}$、偏置 $\mathbf{c}$ 的线性层之前，证明 $\mathbf{b}$ 可以折叠进 $\mathbf{c}$ 而不改变输出。折叠后的偏置是什么？
 :end_tab:
 
-3. [code] **Random features approximate a kernel.** Let $\mathbf{w}$ have
-   independent standard normal entries and $b$ be uniform on $[0, 2\pi]$.
-    1. Using
-       $\cos\alpha\cos\beta = \frac{1}{2}(\cos(\alpha - \beta) + \cos(\alpha + \beta))$
-       and $\mathbb{E}[\cos(\mathbf{w}^\top\mathbf{u})] = \exp(-\|\mathbf{u}\|^2/2)$,
-       show that the features $\mathbf{z}(\mathbf{x})$ of `RandomFeatures`
-       satisfy
-       $\mathbb{E}[\mathbf{z}(\mathbf{x})^\top \mathbf{z}(\mathbf{x}')] = \exp(-\|\mathbf{x} - \mathbf{x}'\|^2/2)$
-       for every number $D$ of features.
-    1. Check this numerically for two inputs at distance 1, with $D = 10$,
-       100, 1,000, and 10,000, averaging the error over several layers for
-       each $D$. How does the error shrink as $D$ grows?
-    1. Repeat the fit of $\sin(3x)$ from this section with $D = 5$ and
-       $D = 50$ features, and with a linear model on $x$ alone in place of
-       the random features. What error does each reach, and why?
+3. [code] **随机特征逼近核。** 设 $\mathbf{w}$ 具有独立的标准正态条目，$b$ 均匀分布于 $[0, 2\pi]$。
+    1. 利用 $\cos\alpha\cos\beta = \frac{1}{2}(\cos(\alpha - \beta) + \cos(\alpha + \beta))$ 与 $\mathbb{E}[\cos(\mathbf{w}^\top\mathbf{u})] = \exp(-\|\mathbf{u}\|^2/2)$，证明 `RandomFeatures` 的特征 $\mathbf{z}(\mathbf{x})$ 对每个特征数 $D$ 都满足 $\mathbb{E}[\mathbf{z}(\mathbf{x})^\top \mathbf{z}(\mathbf{x}')] = \exp(-\|\mathbf{x} - \mathbf{x}'\|^2/2)$。
+    1. 对相距 1 的两个输入、$D = 10$、100、1,000 与 10,000 数值检验，每个 $D$ 在若干层上平均误差。$D$ 增大时误差如何收缩？
+    1. 用 $D = 5$ 与 $D = 50$ 个特征重复本节的 $\sin(3x)$ 拟合，并单独用 $x$ 上的线性模型替代随机特征。各自到达什么误差，为什么？
 
-    *Adapted from :cite:`Rahimi.Recht.2007`.*
+    *改编自 :cite:`Rahimi.Recht.2007`。*
 
 :begin_tab:`mxnet`
-4. [code] **A clamp with a custom gradient.** Implement an
-   `autograd.Function` whose forward is `mnp.clip(X, lo, hi)` and whose
-   backward passes the gradient only where the input lay strictly inside the
-   clamp range; `forward` must save `X` with `save_for_backward`. Compare
-   its gradients with those of the native `mnp.clip` for inputs inside,
-   outside, and exactly on the boundary. Which convention does the native
-   operation use at the boundary?
+4. [code] **带自定义梯度的截断。** 实现一个 `autograd.Function`：前向为 `mnp.clip(X, lo, hi)`，反向只在输入严格位于截断范围内时传递梯度；`forward` 必须用 `save_for_backward` 保存 `X`。对在范围内、范围外与恰在边界上的输入，把它的梯度与原生 `mnp.clip` 比较。原生运算在边界处采用哪种约定？
 
-    *Adapted from the PyTorch tutorial
+    *改编自 PyTorch 教程
     [Learning PyTorch with Examples](https://docs.pytorch.org/tutorials/beginner/pytorch_with_examples.html)
-    and the JAX notebook
-    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html).*
+    与 JAX 笔记本
+    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html)。*
 :end_tab:
 
 :begin_tab:`pytorch`
-4. [code] **A clamp with a custom gradient.** Implement an
-   `autograd.Function` whose forward is `X.clamp(lo, hi)` and whose backward
-   passes the gradient only where the input lay strictly inside the clamp
-   range. Compare its gradients with those of the native `torch.clamp` for
-   inputs inside, outside, and exactly on the boundary. Which convention
-   does the native operation use at the boundary?
+4. [code] **带自定义梯度的截断。** 实现一个 `autograd.Function`：前向为 `X.clamp(lo, hi)`，反向只在输入严格位于截断范围内时传递梯度。对在范围内、范围外与恰在边界上的输入，把它的梯度与原生 `torch.clamp` 比较。原生运算在边界处采用哪种约定？
 
-    *Adapted from the PyTorch tutorial
+    *改编自 PyTorch 教程
     [Learning PyTorch with Examples](https://docs.pytorch.org/tutorials/beginner/pytorch_with_examples.html)
-    and the JAX notebook
-    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html).*
+    与 JAX 笔记本
+    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html)。*
 :end_tab:
 
 :begin_tab:`tensorflow`
-4. [code] **A clamp with a custom gradient.** Implement a
-   `@tf.custom_gradient` function whose forward is `tf.clip_by_value(X, lo,
-   hi)` and whose backward passes the gradient only where the input lay
-   strictly inside the clamp range; the gradient closure must capture `X`.
-   Compare its gradients with those of the native `tf.clip_by_value` for
-   inputs inside, outside, and exactly on the boundary. Which convention
-   does the native operation use at the boundary?
+4. [code] **带自定义梯度的截断。** 实现一个 `@tf.custom_gradient` 函数：前向为 `tf.clip_by_value(X, lo, hi)`，反向只在输入严格位于截断范围内时传递梯度；梯度闭包必须捕获 `X`。对在范围内、范围外与恰在边界上的输入，把它的梯度与原生 `tf.clip_by_value` 比较。原生运算在边界处采用哪种约定？
 
-    *Adapted from the PyTorch tutorial
+    *改编自 PyTorch 教程
     [Learning PyTorch with Examples](https://docs.pytorch.org/tutorials/beginner/pytorch_with_examples.html)
-    and the JAX notebook
-    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html).*
+    与 JAX 笔记本
+    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html)。*
 :end_tab:
 
 :begin_tab:`jax`
-4. [code] **A clamp with a custom gradient.** Implement a `custom_vjp`
-   function whose forward is `jnp.clip(X, lo, hi)` and whose backward passes
-   the gradient only where the input lay strictly inside the clamp range;
-   the forward rule must save `X` as a residual. Compare its gradients with
-   those of the native `jnp.clip` for inputs inside, outside, and exactly on
-   the boundary. Which convention does the native operation use at the
-   boundary?
+4. [code] **带自定义梯度的截断。** 实现一个 `custom_vjp` 函数：前向为 `jnp.clip(X, lo, hi)`，反向只在输入严格位于截断范围内时传递梯度；前向规则必须把 `X` 存为残差。对在范围内、范围外与恰在边界上的输入，把它的梯度与原生 `jnp.clip` 比较。原生运算在边界处采用哪种约定？
 
-    *Adapted from the PyTorch tutorial
+    *改编自 PyTorch 教程
     [Learning PyTorch with Examples](https://docs.pytorch.org/tutorials/beginner/pytorch_with_examples.html)
-    and the JAX notebook
-    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html).*
+    与 JAX 笔记本
+    [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html)。*
 :end_tab:
-
 
 [Discussions](https://d2l.discourse.group/t/36755)
 
@@ -1323,18 +1085,18 @@ matches your specification, prefer it for maintenance and fused-kernel speed.
 ::: {.cover}
 [Dive into Deep Learning · §5.4]{.kicker}
 
-Custom Layers and Functions<br>**stateless modules · RMSNorm · fixed-buffer RandomFeatures · custom backward & Straight-Through Estimator**
+自定义层与函数<br>**无状态模块 · RMSNorm · 固定缓冲的 RandomFeatures · 自定义反向与直通估计器**
 :::
 :::
 
-::: {.slide title="Why Every Practitioner Must Extend the Library"}
-[Beyond Built-In Primitives]{.kicker}
+::: {.slide title="为什么每个实践者都必须扩展库"}
+[超越内建原语]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Lag between research and libraries:** *RMSNorm* was published in 2019 and used across Llama and Gopher, yet reached some major libraries only years later.
-- **First-class composability:** Custom layers must expose learnable weights to optimizers, serialize buffers into checkpoints, and move across devices automatically.
-- **Non-differentiable forward ops:** 4-bit weight quantization $\text{round}(w)$ has zero derivative almost everywhere, requiring a custom surrogate backward pass.
+- **研究与库之间的时差：** *RMSNorm* 发表于 2019 年、被 Llama 与 Gopher 广泛使用，却到多年后才进入一些主流库。
+- **一等公民的可组合性：** 自定义层必须把可学习权重暴露给优化器、把缓冲序列化进检查点、并自动跨设备迁移。
+- **不可微的前向运算：** 4 位权重量化 $\text{round}(w)$ 几乎处处导数为零，需要自定义的替代反向传播。
 :::
 
 ::: {.col .fig .big}
@@ -1343,12 +1105,12 @@ Custom Layers and Functions<br>**stateless modules · RMSNorm · fixed-buffer Ra
 :::
 :::
 
-::: {.slide title="Stateless Custom Layers: Subclassing the Base Module"}
-[Layers Without Parameters]{.kicker}
+::: {.slide title="无状态自定义层：子类化基类模块"}
+[无参数的层]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A layer with no persistent state (`CenteredLayer`) only needs to subclass the base module and define its forward pass:
+- 不持有持久状态的层（`CenteredLayer`）只需子类化基类模块并定义其前向传播：
 
 @custom-layers-layers-without-parameters-1
 
@@ -1361,12 +1123,12 @@ Custom Layers and Functions<br>**stateless modules · RMSNorm · fixed-buffer Ra
 :::
 :::
 
-::: {.slide title="Stateless Layers Compose Inside Sequential Containers"}
-[Container Integration]{.kicker}
+::: {.slide title="无状态层在 Sequential 容器中组合"}
+[容器集成]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Because `CenteredLayer` inherits the module interface, it slots directly into sequential pipelines (`|output.mean()| ≲ 10⁻⁸`):
+- 由于 `CenteredLayer` 继承了模块接口，它直接插进顺序流水线（`|output.mean()| ≲ 10⁻⁸`）：
 
 @custom-layers-layers-without-parameters-3
 :::
@@ -1377,15 +1139,15 @@ Custom Layers and Functions<br>**stateless modules · RMSNorm · fixed-buffer Ra
 :::
 :::
 
-::: {.slide title="RMSNorm: Root-Mean-Square Layer Normalization"}
-[Parameterized Custom Layers]{.kicker}
+::: {.slide title="RMSNorm：均方根层归一化"}
+[参数化的自定义层]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d} x_i^2 + \epsilon}} \odot \mathbf{g}$$
 
-- **Scale invariance:** Maps both $(3, 4)$ and $(300, 400)$ to $(0.849, 1.131)$ when $\mathbf{g} = \mathbf{1}$.
-- **Streamlined LayerNorm:** Omits mean-centering and bias shifting across all 65 normalization sites in Llama 3 8B.
+- **尺度不变性：** $\mathbf{g} = \mathbf{1}$ 时把 $(3, 4)$ 与 $(300, 400)$ 都映射到 $(0.849, 1.131)$。
+- **精简的 LayerNorm：** 在 Llama 3 8B 的全部 65 个归一化位点上省去均值中心化与偏置平移。
 :::
 
 ::: {.col .fig}
@@ -1394,16 +1156,16 @@ $$\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d
 :::
 :::
 
-::: {.slide title="Geometric View of RMSNorm in Two Dimensions"}
-[Direction Preservation & Axis Scaling]{.kicker}
+::: {.slide title="二维中 RMSNorm 的几何视角"}
+[方向保持与轴向缩放]{.kicker}
 
 ![](../img/bg-rmsnorm.svg){.nostretch width=80%}
 
-- **Projection onto a sphere:** Dividing by $\text{RMS}(\mathbf{x}) = \|\mathbf{x}\|_2 / \sqrt{d}$ projects every ray from the origin onto the sphere of radius $\sqrt{d}$ (left), after which $\mathbf{g}$ stretches the sphere into an axis-aligned ellipsoid (right).
+- **投影到球面：** 除以 $\text{RMS}(\mathbf{x}) = \|\mathbf{x}\|_2 / \sqrt{d}$ 把每条从原点出发的射线投影到半径 $\sqrt{d}$ 的球面上（左），此后 $\mathbf{g}$ 把球面拉伸成轴对齐的椭球（右）。
 :::
 
-::: {.slide title="Implementing RMSNorm by Registering the Gain Parameter"}
-[RMSNorm in Code]{.kicker}
+::: {.slide title="注册增益参数实现 RMSNorm"}
+[代码中的 RMSNorm]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1418,8 +1180,8 @@ $$\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d
 :::
 :::
 
-::: {.slide title="Registration Guarantees End-to-End Composability"}
-[Verifying Optimization & Serialization]{.kicker}
+::: {.slide title="注册保证端到端的可组合性"}
+[验证优化与序列化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1427,19 +1189,19 @@ $$\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d
 :::
 
 ::: {.col .narrow}
-- One SGD step moves `gain` off ones; a clone loaded from the saved state reproduces the outputs bit for bit:
+- 一步 SGD 让 `gain` 离开全 1；从保存的状态载入的克隆逐位复现输出：
 
 @!custom-layers-the-composability-guarantee-3
 :::
 :::
 :::
 
-::: {.slide title="Verifying a Custom Layer Against a Native Implementation" except="mxnet"}
-[Numerical Sanity Check]{.kicker}
+::: {.slide title="对照原生实现验证自定义层" except="mxnet"}
+[数值健全性检查]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Test custom layers against the framework's native version using non-trivial weights (`linspace(0.5, 1.5, 8)`):
+- 用非平凡权重（`linspace(0.5, 1.5, 8)`）把自定义层与框架的原生版本对照测试：
 
 @custom-layers-checking-against-the-built-in
 :::
@@ -1450,15 +1212,15 @@ $$\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d
 :::
 :::
 
-::: {.slide title="Testing Custom Layers When No Native Equivalent Exists" only="mxnet"}
-[Numerical Sanity Check]{.kicker}
+::: {.slide title="无原生等价物时测试自定义层" only="mxnet"}
+[数值健全性检查]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Three verification checks for any novel layer:**
-  1. **Analytical hand-check:** Verify scale invariance on $(3, 4)$ and $(300, 400) \mapsto (0.849, 1.131)$ with unit gain.
-  2. **Gradient flow:** Confirm that 1 optimizer step updates every registered parameter away from initialization.
-  3. **Serialization round-trip:** Save and reload into a fresh clone and verify exact output equality.
+- **任何新层的三重验证：**
+  1. **解析手检：** 单位增益下验证 $(3, 4)$ 与 $(300, 400) \mapsto (0.849, 1.131)$ 的尺度不变性。
+  2. **梯度流动：** 确认一步优化器把每个已注册参数更新得离开初始值。
+  3. **序列化往返：** 保存后重载进新克隆，验证输出完全相等。
 :::
 
 ::: {.col .fig .big}
@@ -1467,15 +1229,15 @@ $$\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d
 :::
 :::
 
-::: {.slide title="Layers With Fixed State: Random Fourier Features"}
-[Non-Trainable Buffers in Custom Layers]{.kicker}
+::: {.slide title="带固定状态的层：随机傅里叶特征"}
+[自定义层中的不可训练缓冲]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{Z} = \sqrt{\frac{2}{D}}\, \cos(\mathbf{X}\mathbf{W} + \mathbf{b})$$
 
-- **Kernel approximation (Rahimi & Recht, 2007):** Fixed $\mathbf{W} \sim \mathcal{N}(0, 1)$ and $\mathbf{b} \sim \mathcal{U}(0, 2\pi)$ approximate the Gaussian RBF kernel so a linear head can fit nonlinear targets.
-- **Why $\mathbf{W}, \mathbf{b}$ must be buffers:** The optimizer must never alter them, yet checkpoints must save them.
+- **核的逼近（Rahimi & Recht, 2007）：** 固定的 $\mathbf{W} \sim \mathcal{N}(0, 1)$ 与 $\mathbf{b} \sim \mathcal{U}(0, 2\pi)$ 逼近高斯 RBF 核，使线性头能拟合非线性目标。
+- **为什么 $\mathbf{W}, \mathbf{b}$ 必须是缓冲：** 优化器绝不能改动它们，检查点却必须保存它们。
 :::
 
 ::: {.col .fig}
@@ -1484,28 +1246,28 @@ $$\mathbf{Z} = \sqrt{\frac{2}{D}}\, \cos(\mathbf{X}\mathbf{W} + \mathbf{b})$$
 :::
 :::
 
-::: {.slide title="Implementing RandomFeatures With Registered Buffers"}
-[Buffers in Code]{.kicker}
+::: {.slide title="用已注册的缓冲实现 RandomFeatures"}
+[代码中的缓冲]{.kicker}
 
-We register `W` and `b` as non-trainable buffers:
+我们把 `W` 与 `b` 注册为不可训练的缓冲：
 
 @custom-layers-precomputed-state-buffers-1
 :::
 
-::: {.slide title="Fitting sin(3x) With 500 Fixed Random Features"}
-[Linear Regression on Nonlinear Features]{.kicker}
+::: {.slide title="用 500 个固定随机特征拟合 sin(3x)"}
+[非线性特征上的线性回归]{.kicker}
 
-Stacking a single trainable linear layer (`500 -> 1`) on top of `RandomFeatures(1, 500)` fits $y = \sin(3x)$ to an MSE below $0.01$ while Adam leaves the random projection buffers untouched:
+在 `RandomFeatures(1, 500)` 之上叠一个可训练的线性层（`500 -> 1`）即可拟合 $y = \sin(3x)$ 至低于 $0.01$ 的 MSE，而 Adam 不动随机投影缓冲：
 
 @!custom-layers-layers-with-fixed-state-1
 :::
 
-::: {.slide title="Pitfall: Saving Only the Linear Head Destroys the Fit"}
-[Why Buffers Must Be Checkpointed]{.kicker}
+::: {.slide title="陷阱：只保存线性头会毁掉拟合"}
+[缓冲为何必须进检查点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Reloading only the linear head into a fresh `RandomFeatures` layer (with different random $\mathbf{W}', \mathbf{b}'$) is more than $100\times$ worse, whereas loading the full state restores the trained fit:
+- 只把线性头重载进一个新实例化的 `RandomFeatures`（其 $\mathbf{W}', \mathbf{b}'$ 不同）比完整状态差 $100\times$ 以上，而加载完整状态则恢复训练好的拟合：
 
 @custom-layers-precomputed-state-buffers-2
 :::
@@ -1516,12 +1278,12 @@ Stacking a single trainable linear layer (`500 -> 1`) on top of `RandomFeatures(
 :::
 :::
 
-::: {.slide title="When True Derivatives Fail: Quantization and Rounding"}
-[The Zero-Gradient Obstacle]{.kicker}
+::: {.slide title="当真实导数失效：量化与舍入"}
+[零梯度障碍]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Because $\text{round}(w)$ is a step function, its true derivative is zero everywhere except at half-integers, freezing weights behind rounding:
+- 由于 $\text{round}(w)$ 是阶梯函数，其真实导数除半整数处外处处为零，舍入背后的权重全部冻结：
 
 @custom-layers-custom-gradients-1
 :::
@@ -1532,15 +1294,15 @@ Stacking a single trainable linear layer (`500 -> 1`) on top of `RandomFeatures(
 :::
 :::
 
-::: {.slide title="The Straight-Through Estimator (STE)"}
-[Surrogate Backward Passes]{.kicker}
+::: {.slide title="直通估计器（STE）"}
+[替代的反向传播]{.kicker}
 
-The **Straight-Through Estimator** (Bengio et al., 2013) decouples the forward and backward passes:
+**直通估计器**（Bengio 等, 2013）把前向与反向解耦：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Forward pass (discrete):** Evaluates the exact quantized staircase $y = \text{round}(x)$.
-- **Backward pass (identity surrogate):** Replaces the zero derivative with the derivative of the identity map ($\frac{\partial y}{\partial x} \gets 1$), passing upstream gradients through unchanged:
+- **前向传播（离散）：** 求值精确的量化阶梯 $y = \text{round}(x)$。
+- **反向传播（恒等替身）：** 用恒等映射的导数替换零导数（$\frac{\partial y}{\partial x} \gets 1$），把上游梯度原样传过：
   $$\nabla_{\mathbf{x}} L \gets \nabla_{\mathbf{y}} L$$
 :::
 
@@ -1550,32 +1312,32 @@ The **Straight-Through Estimator** (Bengio et al., 2013) decouples the forward a
 :::
 :::
 
-::: {.slide title="Defining a Custom Backward Function"}
-[Custom Autograd Primitives]{.kicker}
+::: {.slide title="定义自定义的反向函数"}
+[自定义 autograd 原语]{.kicker}
 
-When the backward rule differs from the derivative of the forward pass, we define both directions explicitly:
+当反向规则有别于前向传播的导数时，我们显式定义两个方向：
 
 @custom-layers-custom-gradients-2
 
 @custom-layers-custom-gradients-3
 :::
 
-::: {.slide title="Training Quantized Weights With the STE"}
-[Quantization-Aware Optimization]{.kicker}
+::: {.slide title="用 STE 训练量化的权重"}
+[量化感知的优化]{.kicker}
 
-Fitting an 8-weight linear model whose weights are rounded to integers on every forward pass (`w_true` uniform on $[-7, 7]$) shows that STE drives the loss down to near the loss of the rounded true weights while plain rounding stays stuck at step 0:
+拟合一个 8 权重的线性模型（每次前向传播把权重舍入为整数，`w_true` 均匀于 $[-7, 7]$）表明：STE 把损失压到接近舍入后真权重的损失，而普通舍入卡死在第 0 步：
 
 @!custom-layers-custom-gradients-5
 
-- **The stop-gradient one-liner:** For an identity surrogate, writing `X + stop_gradient(round(X) - X)` evaluates to `round(X)` forward and differentiates through `X` backward without a custom class.
+- **停止梯度的一行写法：** 对恒等替身，`X + stop_gradient(round(X) - X)` 前向求值为 `round(X)`、反向只经 `X` 求导，无需自定义类。
 :::
 
-::: {.slide title="The Stop-Gradient Shortcut for Identity Surrogates"}
-[One-Line STE Implementation]{.kicker}
+::: {.slide title="恒等替身的停止梯度捷径"}
+[一行的 STE 实现]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- We verify that `X + stop_gradient(round(X) - X)` matches our custom `RoundSTE` function in both forward outputs and backward gradients:
+- 我们验证 `X + stop_gradient(round(X) - X)` 在前向输出与反向梯度上都与自定义的 `RoundSTE` 函数一致：
 
 @custom-layers-custom-gradients-4
 :::
@@ -1586,32 +1348,32 @@ Fitting an 8-weight linear model whose weights are rounded to integers on every 
 :::
 :::
 
-::: {.slide title="Concept Check: Custom Layers & Surrogate Gradients"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：自定义层与替代梯度"}
+[概念自查]{.kicker}
 
-Answer these three design questions:
+回答这三个设计问题：
 
-1. In Llama 3 8B (32 blocks, hidden width $d = 4096$), each block has two `RMSNorm` layers plus one final `RMSNorm` before the output head. How many total parameters belong to `RMSNorm` gains, and what fraction of the 8B model do they represent?
-2. If you store the random matrix `W` as a plain attribute on `RandomFeatures` instead of registering it as a buffer, what two failures occur when you save a checkpoint and move the model to a GPU?
-3. Under straight-through rounding `round_ste`, what is the gradient of $L(\mathbf{w}) = \sum_i (\text{round\_ste}(w_i))^2$ at $\mathbf{w} = (0.9, 1.4, 2.6)$?
+1. 在 Llama 3 8B（32 个块、隐藏宽度 $d = 4096$）中，每块有两个 `RMSNorm` 层，输出头前还有一个最终 `RMSNorm`。`RMSNorm` 增益共多少参数？占 8B 模型的比例是多少？
+2. 若把随机矩阵 `W` 存成 `RandomFeatures` 的普通属性而非注册为缓冲，保存检查点并把模型搬到 GPU 时会发生哪两种故障？
+3. 在直通舍入 `round_ste` 下，$L(\mathbf{w}) = \sum_i (\text{round\_ste}(w_i))^2$ 在 $\mathbf{w} = (0.9, 1.4, 2.6)$ 处的梯度是什么？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$65 \times 4096 = 266{,}240$ parameters ($\approx 0.0033\%$ of 8B):** Tiny in memory footprint, yet critical for stabilizing every residual branch.
-2. **Checkpoint corruption & GPU crash:** `W` is omitted from the saved state (reloaded models draw a mismatched basis) and stays on the CPU when the model moves to the GPU.
-3. **$\nabla_{\mathbf{w}} L = 2\,\text{round}(\mathbf{w}) = (2, 2, 6)$:** The outer square uses the forward rounded values $(1, 1, 3)$, while STE replaces $\text{round}'(w_i) = 0$ with $1$.
+1. **$65 \times 4096 = 266{,}240$ 个参数（约占 8B 的 $0.0033\%$）：** 内存占用极小，却对稳定每条残差分支至关重要。
+2. **检查点损坏与 GPU 崩溃：** `W` 被排除在保存的状态之外（重载的模型抽到不匹配的基）且在模型搬到 GPU 时留在 CPU 上。
+3. **$\nabla_{\mathbf{w}} L = 2\,\text{round}(\mathbf{w}) = (2, 2, 6)$：** 外层平方用的是前向舍入值 $(1, 1, 3)$，而 STE 把 $\text{round}'(w_i) = 0$ 换成 $1$。
 :::
 :::
 
-::: {.slide title="Summary: Custom Layers and Functions"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：自定义层与函数"}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Stateless & parameterized layers:** Subclass `Module` (`CenteredLayer`) and register learnable weights as `Parameter` (`RMSNorm`).
-- **Fixed-state buffers:** Register non-trainable tensors as buffers (`RandomFeatures`) so they save in checkpoints and move to GPUs.
-- **Surrogate gradients:** Implement custom VJPs (`RoundSTE`) or the one-liner `X + stop_gradient(f(X) - X)` to train through discrete operations.
+- **无状态与参数化层：** 子类化 `Module`（`CenteredLayer`），把可学习权重注册为 `Parameter`（`RMSNorm`）。
+- **固定状态的缓冲：** 把不可训练张量注册为缓冲（`RandomFeatures`），使其存进检查点并搬到 GPU。
+- **替代梯度：** 实现自定义 VJP（`RoundSTE`）或一行写法 `X + stop_gradient(f(X) - X)`，训练即可穿过离散运算。
 :::
 
 ::: {.col .fig .big}

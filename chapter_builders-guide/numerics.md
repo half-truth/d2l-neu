@@ -3,35 +3,14 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Numerical Formats
+# 数值格式
 :label:`sec_numerics`
 
-Every tensor in our models so far has used 32-bit floating point (fp32), without
-questioning whether neural networks actually need that many bits. Cutting the
-bit width in half pays off immediately in both memory and throughput: the
-8-billion-parameter model running through this chapter takes 32 GB for its
-weights in 32-bit precision but only 16 GB in 16-bit, and modern GPUs execute
-16-bit matrix multiplications at least twice as fast as 32-bit ones. Can we
-train in 16 bits and still recover the same model?
+到目前为止，我们模型中的每个张量都用 32 位浮点（fp32），从未质疑神经网络是否真的需要这么多位。把位宽砍半，内存与吞吐立即受益：贯穿本章的 80 亿参数模型，其权重 32 位精度要 32 GB，16 位只要 16 GB，而且现代 GPU 执行 16 位矩阵乘法至少比 32 位快一倍。我们能否用 16 位训练，还复原出同样的模型？
 
-Not naively. Sixteen-bit formats are noticeably coarser, opening the door to two
-silent failure modes that raise no runtime error. In fp16, $300^2$ already
-overflows to `inf`, flooding training with `inf` and NaN values. In bf16, adding
-$0.001$ to a weight of $1$ rounds right back to $1$, silently stalling learning
-even while gradients look healthy.
+天真地做不行。16 位格式明显更粗糙，打开了两种静默失效模式的门，它们不报任何运行时错误。fp16 里 $300^2$ 已经溢出为 `inf`，让训练被 `inf` 与 NaN 值淹没。bf16 里给权重 1 加 $0.001$ 又舍回 1，学习在梯度看似健康的情况下静默停滞。
 
-This section shows how to train reliably in 16 bits while avoiding both traps.
-Every tensor carries a *dtype* (its numerical format), and every format trades off
-*dynamic range* (how large or small representable numbers can be) against
-*precision* (how finely adjacent numbers are spaced). *Mixed-precision training*
-keeps an fp32 master copy of the weights so tiny gradient updates accumulate
-faithfully, while executing expensive matrix multiplications and storing
-activations in 16 bits, paired with *loss scaling* when using fp16 so small
-gradients do not underflow to zero. Whereas :numref:`sec_parameters` counted
-bytes per parameter, here we control bytes per number. The second subsection
-(dtype promotion and model casting) is practical reference material you can skim
-quickly. All examples run on CPU or GPU; actual 16-bit speedups require GPU
-matrix units, which we measure in :numref:`sec_use_gpu`.
+本节展示如何可靠地用 16 位训练、同时避开这两个陷阱。每个张量携带一个 *dtype*（其数值格式），每种格式在*动态范围*（可表示的数能多大或多小）与*精度*（相邻数分得多细）之间权衡。*混合精度训练*保留权重的 fp32 主副本，让微小的梯度更新忠实地累积，同时把昂贵的矩阵乘法与激活存储放到 16 位，并用 fp16 时配合*损失缩放*，防止小梯度下溢为零。:numref:`sec_parameters` 数的是每参数的字节，这里我们控制的是每数字节的字节数。第二个小节（dtype 提升与模型转换）是可快速浏览的实用参考材料。所有例子在 CPU 或 GPU 上运行；真正的 16 位加速需要 GPU 矩阵单元，我们在 :numref:`sec_use_gpu` 中测量。
 
 ```{.python .input #numerics-numerics-dtypes-and-mixed-precision}
 %%tab mxnet
@@ -83,13 +62,11 @@ import ml_dtypes
 import random
 ```
 
-## Floating-Point Formats
+## 浮点格式
 
-### Range and Precision
+### 范围与精度
 
-Simply squaring 300 in both 16-bit formats reveals the two distinct ways low
-precision can bite (300 is hardly exotic inside a neural network, where an
-unnormalized logit or intermediate variance sum can easily reach that size):
+在两种 16 位格式里对 300 平方，就能看到低精度咬人的两种不同方式（在神经网络内部 300 并不稀奇——未归一化的 logits 或中间的方差和很容易达到这个量级）：
 
 ```{.python .input #numerics-the-dtype-zoo-1}
 %%tab mxnet
@@ -116,56 +93,29 @@ x.astype(jnp.float16)**2, x.astype(jnp.bfloat16)**2
 ```
 
 :begin_tab:`mxnet`
-MXNet supports bf16 only in part and cannot train bf16 weights, so here we
-work in fp16 and square 300 in fp16 alone. In bf16 the result would be 90112.
+MXNet 只部分支持 bf16、无法训练 bf16 权重，因此这里我们在 fp16 下工作、只对 300 在 fp16 中平方。在 bf16 中结果将是 90112。
 :end_tab:
 
-In fp16 (*half precision*), $300^2$ overflows straight to `inf` because its
-largest finite value is just 65504. In bf16 (*brain floating point*), the result
-stays finite (90112 instead of 90000), yet already incurs rounding error in the
-third significant digit. Both formats fit in 16 bits; they simply partition
-those bits differently. Any normal floating-point number stores a sign bit $s$,
-an exponent $e$, and a $t$-bit mantissa encoding a fraction $f \in [0, 1)$,
-representing
+在 fp16（*半精度*）中，$300^2$ 直接溢出为 `inf`，因为其最大有限值只有 65504。在 bf16（*bfloat16*，脑浮点）中，结果保持有限（90112 而非 90000），却已在第三位有效数字上产生舍入误差。两种格式都装进 16 位，只是对位的划分不同。任何规格化浮点数存储一个符号位 $s$、一个指数 $e$、以及一个 $t$ 位尾数（编码区间 $[0, 1)$ 内的小数 $f$），表示为
 
 $$x = (-1)^s \cdot 2^{e} \cdot (1 + f).$$
 
-Exponent bits govern dynamic range (the largest and smallest magnitudes $|x|$ the
-format can represent), while mantissa bits govern relative precision: adjacent
-numbers between $1$ and $2$ sit $2^{-t}$ apart, and between $2^e$ and $2^{e+1}$
-they sit $2^{e-t}$ apart, maintaining uniform relative spacing across scales.
-The three formats we work with allocate their bits as follows:
+指数位决定动态范围（该格式能表示的最大与最小量级 $|x|$），尾数位决定相对精度：$1$ 与 $2$ 之间的相邻数相距 $2^{-t}$，$2^e$ 与 $2^{e+1}$ 之间相距 $2^{e-t}$，在各尺度上保持一致的相对间隔。我们使用的三种格式分配位的方式如下：
 
-| format | sign | exponent | mantissa |
+| 格式 | 符号 | 指数 | 尾数 |
 |:-------|-----:|---------:|---------:|
 | fp32   | 1    | 8        | 23       |
 | bf16   | 1    | 8        | 7        |
 | fp16   | 1    | 5        | 10       |
 
-Notice the trade-off immediately. bf16 preserves all 8 exponent bits of fp32
-while trimming the mantissa down to 7 bits, delivering fp32's full dynamic range
-at coarser resolution. fp16 does the opposite, retaining 10 mantissa bits but
-only 5 exponent bits: finer local steps, far narrower range. We can check both
-outputs above by hand: with 5 exponent bits, $e$ spans $[-14, 15]$, capping fp16
-at $2^{15}(2 - 2^{-10}) = 65504$. With 7 mantissa bits, bf16 values between
-$2^{16}$ and $2^{17}$ are spaced by $2^9 = 512$, so 90000 falls between
-$175 \cdot 512 = 89600$ and $176 \cdot 512 = 90112$ and rounds to the closer
-value, 90112.
+权衡一目了然。bf16 保留 fp32 的全部 8 个指数位、把尾数削到 7 位，以更粗的分辨率交付 fp32 的完整动态范围。fp16 反其道而行：保留 10 个尾数位、只留 5 个指数位——局部步长更细，范围却窄得多。上面的两个输出都可以手工复核：5 个指数位使 $e$ 覆盖 $[-14, 15]$，把 fp16 封顶在 $2^{15}(2 - 2^{-10}) = 65504$。7 个尾数位使 bf16 在 $2^{16}$ 与 $2^{17}$ 之间的取值间隔为 $2^9 = 512$，于是 90000 落在 $175 \cdot 512 = 89600$ 与 $176 \cdot 512 = 90112$ 之间，舍到更近的 90112。
 
-:numref:`fig_bg_float-formats` visualizes these bit budgets side by side (see
-:numref:`sec_mdl-numerical-stability-conditioning` for a deeper treatment of
-IEEE floating-point arithmetic).
+:numref:`fig_bg_float-formats` 并排可视化了这些位预算（IEEE 浮点算术的更深入论述见 :numref:`sec_mdl-numerical-stability-conditioning`）。
 
-![Bit layouts of the formats in the table, aligned at the sign bit, so that a longer bar means more bits: bf16 keeps the 8-bit exponent of fp32, and fp16 and bf16 split the same 16 bits in opposite ways.](../img/bg-float-formats.svg)
+![表中各格式的位布局，按符号位对齐，条越长位越多：bf16 保留 fp32 的 8 位指数，而 fp16 与 bf16 以相反方式划分同样的 16 位。](../img/bg-float-formats.svg)
 :label:`fig_bg_float-formats`
 
-We can query each format's exact numerical limits via `finfo`, focusing on three
-fields: `max` (largest finite value), `tiny` (smallest positive *normal* value),
-and `eps` (the gap $2^{-t}$ just above 1). Below `tiny`, where the exponent
-hits its floor, the format degrades gracefully through evenly spaced *subnormal*
-numbers down to zero: in fp16 these are multiples of $2^{-24}$, so a value near
-$3 \times 10^{-5}$ still preserves 9 significant bits, whereas one near
-$10^{-7}$ retains only a single bit.
+我们可以用 `finfo` 查询每种格式的精确数值极限，聚焦三个字段：`max`（最大有限值）、`tiny`（最小的正*规格数*）、`eps`（紧邻 1 上方的间隔 $2^{-t}$）。低于 `tiny` 处指数触底，格式经等距的*次正规*数优雅退化到零：fp16 中它们是 $2^{-24}$ 的倍数，因此 $3 \times 10^{-5}$ 附近的值仍保留 9 个有效位，而 $10^{-7}$ 附近的值只剩 1 位。
 
 ```{.python .input #numerics-the-dtype-zoo-2}
 %%tab mxnet
@@ -200,35 +150,18 @@ for dtype in (jnp.float32, jnp.bfloat16, jnp.float16):
 ```
 
 :begin_tab:`mxnet`
-`mnp.finfo` calls the smallest normal value `smallest_normal` rather than
-`tiny`. For bf16, which the cell leaves out, the three numbers are `max`
-$3.39 \times 10^{38}$, `tiny` $1.18 \times 10^{-38}$, and `eps`
-$2^{-7} \approx 0.0078$.
+`mnp.finfo` 把最小规格数称为 `smallest_normal` 而非 `tiny`。单元格未列出的 bf16，三个数分别是 `max` $3.39 \times 10^{38}$、`tiny` $1.18 \times 10^{-38}$、`eps` $2^{-7} \approx 0.0078$。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow has no `finfo` of its own for bf16. The numbers come from
-`ml_dtypes`, the small package that defines the bf16 type TensorFlow uses.
+TensorFlow 自己没有 bf16 的 `finfo`。这些数来自 `ml_dtypes`——定义 TensorFlow 所用 bf16 类型的小包。
 :end_tab:
 
-Because bf16 shares fp32's 8-bit exponent, it matches fp32's `tiny` and nearly
-matches its `max`, while its `eps` of $0.0078$ gives two to three decimal digits
-of precision. fp16 resolves three to four decimal digits, but overflows above
-65504, slips into subnormals below $6.1 \times 10^{-5}$, and cannot represent
-any positive value below $2^{-24} \approx 6.0 \times 10^{-8}$. Which shortage
-hurts deep learning more? Activations and gradients routinely span many orders
-of magnitude; running out of range catastrophically turns numbers into `inf` or
-zero, whereas slightly coarser precision merely introduces mild rounding noise.
-That is why bf16 has become the default 16-bit training format on modern
-hardware, leaving fp16 primarily for older GPUs and inference.
+由于 bf16 与 fp32 共享 8 位指数，它的 `tiny` 与 fp32 相同、`max` 接近 fp32，而其 $0.0078$ 的 `eps` 给出两到三位十进制精度。fp16 能分辨三到四位十进制数字，但超过 65504 就溢出、低于 $6.1 \times 10^{-5}$ 落入次正规、且无法表示任何低于 $2^{-24} \approx 6.0 \times 10^{-8}$ 的正值。哪种短缺对深度学习伤害更大？激活与梯度的量级动辄横跨多个数量级；范围耗尽会把数字灾难性地变成 `inf` 或零，而稍粗的精度只引入轻微的舍入噪声。这就是 bf16 成为现代硬件上默认 16 位训练格式、fp16 主要留给旧 GPU 与推理的原因。
 
-### Rounding of Small Updates
+### 小更新的舍入
 
-Where bf16's coarse spacing *does* hurt is during parameter updates. A single
-gradient descent step shifts a weight by $\eta g$, often $10^{-3}$ or less of
-the weight's magnitude. Under round-to-nearest, any step smaller than half the
-local spacing vanishes completely. Below we add $10^{-3}$ and $10^{-4}$ to a weight
-of $1$ in each format:
+bf16 的粗糙间隔*确实*伤害的是参数更新。一步梯度下降把权重移动 $\eta g$，往往只占权重量级的 $10^{-3}$ 或更少。在就近舍入下，任何小于局部间隔一半的步都会完全消失。下面在每个格式中给权重 1 加 $10^{-3}$ 与 $10^{-4}$：
 
 ```{.python .input #numerics-rounding-of-small-updates}
 %%tab mxnet
@@ -263,27 +196,19 @@ for dtype in (jnp.float32, jnp.bfloat16, jnp.float16):
 ```
 
 :begin_tab:`mxnet`
-For bf16, which the cell leaves out, both sums come out as `1.0000000`.
+单元格未列出的 bf16，两个和都等于 `1.0000000`。
 :end_tab:
 
-In fp32, both increments register cleanly. In bf16, whose spacing near 1 is
-$2^{-7} \approx 0.0078$, both round right back to 1, leaving the weight
-completely frozen. In fp16 (spacing $2^{-10} \approx 0.00098$), the $10^{-3}$
-step survives (rounded to one grid step) while $10^{-4}$ disappears.
-:numref:`fig_bg_update-swamping` draws both grids to one scale: an update
-registers only if it carries the weight more than half a grid spacing away.
-Storing weights directly in 16 bits can therefore stall optimization even when
-every gradient is accurate, which is why training keeps master weights in fp32.
+fp32 中两个增量都干净地生效。bf16（1 附近的间隔为 $2^{-7} \approx 0.0078$）中两个都舍回 1，权重完全冻结。fp16（间隔 $2^{-10} \approx 0.00098$）中 $10^{-3}$ 的步存活（舍到一个格点），$10^{-4}$ 消失。:numref:`fig_bg_update-swamping` 把两张网格画到同一尺度：只有把权重带离超过半个格距的更新才会生效。因此直接用 16 位存储权重，即便每个梯度都准确，也会让优化停滞——这正是训练要把主权重保持在 fp32 的原因。
 
-![The bf16 grid (top) and the fp16 grid (bottom) near a weight of 1, drawn to one scale. A shaded interval holds the values that round back to 1; it reaches half a grid spacing to each side, and the spacing below 1 is half the spacing above it. In bf16 the update $1 + 10^{-3}$ lies inside the interval and is lost. In fp16 it lies outside and rounds to the next grid point, $1 + 2^{-10}$.](../img/bg-update-swamping.svg)
+![权重 1 附近的 bf16 网格（上）与 fp16 网格（下），画到同一尺度。阴影区间是舍回 1 的取值：向两侧各延伸半个格距，且 1 下方的间隔是 1 上方的一半。bf16 中更新 $1 + 10^{-3}$ 落在区间内而丢失；fp16 中它落在区间外、舍到下一个格点 $1 + 2^{-10}$。](../img/bg-update-swamping.svg)
 :label:`fig_bg_update-swamping`
 
-## Dtype Promotion and Model Casting
+## Dtype 提升与模型转换
 
-### Promotion
+### 提升
 
-What dtype results when an expression combines mismatched operands? We test
-adding an fp16 tensor to an fp32 tensor, a Python float, and an integer tensor:
+表达式混合不匹配的操作数时会得到什么 dtype？我们测试 fp16 张量分别加 fp32 张量、Python 浮点数与整数张量：
 
 ```{.python .input #numerics-dtype-rules-promotion-parameters-and-casts-1}
 %%tab mxnet
@@ -319,19 +244,16 @@ x32 = jnp.ones(3, dtype=jnp.float32)
 ```
 
 :begin_tab:`mxnet, pytorch, jax`
-Combining two float tensors promotes to the wider format (and fp16 + bf16 promotes to fp32), so a single stray fp32 tensor silently promotes an entire downstream 16-bit computation to fp32. Python float literals and integer tensors do not promote float tensors.
+混合两个浮点张量会提升到更宽的格式（fp16 + bf16 提升为 fp32），因此一个走漏的 fp32 张量会把整段下游的 16 位计算静默提升为 fp32。Python 浮点字面量与整数张量不会提升浮点张量。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow never promotes across tensor dtypes: combining fp16 and fp32 raises an `InvalidArgumentError` unless explicitly converted with `tf.cast`.
+TensorFlow 从不跨张量 dtype 提升：混合 fp16 与 fp32 会抛出 `InvalidArgumentError`，除非用 `tf.cast` 显式转换。
 :end_tab:
-### Casting a Model
 
-Since parameters are just tensors, we can cast an entire model to 16 bits.
-Throughout this section we use our Fashion-MNIST MLP from
-:numref:`sec_mlp-implementation`: 784 inputs, a 256-unit ReLU hidden layer, and
-10 outputs, with $\mathcal{N}(0, 0.01^2)$ weights and zero biases (203,530
-parameters occupying 814,120 bytes in fp32).
+### 转换整个模型
+
+参数不过是张量，我们可以把整个模型转换到 16 位。本节通篇使用 :numref:`sec_mlp-implementation` 的 Fashion-MNIST MLP：784 输入、256 单元 ReLU 隐藏层、10 输出，权重 $\mathcal{N}(0, 0.01^2)$、偏置为零（203,530 个参数，fp32 下占 814,120 字节）。
 
 ```{.python .input #numerics-dtype-rules-promotion-parameters-and-casts-2}
 %%tab mxnet
@@ -406,19 +328,19 @@ param_bytes(net)
 ```
 
 :begin_tab:`mxnet`
-`net.cast('float16')` casts all parameters in the block tree; inputs must be cast to match.
+`net.cast('float16')` 转换块树中的全部参数；输入须一并转换以匹配。
 :end_tab:
 
 :begin_tab:`pytorch`
-`net.to(dtype)` (or `net.bfloat16()`) casts all parameters and buffers; layers reject inputs whose dtype does not match their weights.
+`net.to(dtype)`（或 `net.bfloat16()`）转换全部参数与缓冲；层会拒绝 dtype 与其权重不匹配的输入。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Passing `dtype='bfloat16'` at construction sets both `variable_dtype` and `compute_dtype` on each Keras layer, automatically casting inputs on call.
+构造时传 `dtype='bfloat16'` 会同时设置每个 Keras 层的 `variable_dtype` 与 `compute_dtype`，并在调用时自动转换输入。
 :end_tab:
 
 :begin_tab:`jax`
-Flax NNX layers separate storage (`param_dtype`, default fp32) from compute (`dtype`). Mapping `.astype(jnp.bfloat16)` over `nnx.Param` casts stored weights.
+Flax NNX 层把存储（`param_dtype`，默认 fp32）与计算（`dtype`）分开。对 `nnx.Param` 映射 `.astype(jnp.bfloat16)` 即转换存储的权重。
 :end_tab:
 ```{.python .input #numerics-dtype-rules-promotion-parameters-and-casts-3}
 %%tab mxnet
@@ -458,44 +380,33 @@ print(net16(X).dtype, param_bytes(net16))
 print(net16(X.astype(jnp.bfloat16)).dtype)
 ```
 
-Casting halves parameter memory immediately, though frameworks differ in whether
-a 16-bit model casts an fp32 input automatically or rejects the dtype mismatch.
+转换立即把参数内存砍半，不过各框架对 16 位模型是自动转换 fp32 输入还是拒绝 dtype 不匹配有所不同。
 
-For *inference*, casting a trained model to 16 bits immediately halves its
-weight footprint (subject to verifying that task accuracy holds up). For
-*training*, however, pure 16-bit weights run straight into the small-update
-rounding trap we just saw, as we confirm empirically below.
+对*推理*而言，把训练好的模型转换到 16 位立即使权重足迹减半（前提是验证任务准确率保持得住）。而对*训练*而言，纯 16 位权重会径直撞上我们刚看到的小更新舍入陷阱，下文将实证确认这一点。
 
-## Mixed-Precision Training
+## 混合精度训练
 
-### Master Weights and 16-Bit Compute
+### 主权重与 16 位计算
 
-We appear to face a dilemma: reliable weight updates demand 32-bit storage, yet
-hardware speedups live in 16-bit arithmetic. *Mixed-precision training*
-:cite:`Micikevicius.Narang.Alben.ea.2018` resolves this tension by decoupling
-parameter storage from computation. We keep fp32 *master weights* so every small
-update accumulates cleanly, cast them to 16 bits for the compute-heavy matrix
-multiplications and activations of the forward and backward passes, and keep
-sensitive reductions such as the loss in fp32. :numref:`fig_bg_amp-loop`
-summarizes a single training step.
+我们似乎陷入两难：可靠的权重更新要求 32 位存储，而硬件加速却在 16 位算术里。*混合精度训练* :cite:`Micikevicius.Narang.Alben.ea.2018` 把参数存储与计算解耦来化解这一矛盾：保留 fp32 的*主权重*（master weights），让每个小更新干净地累积；把它们转到 16 位去做前向与反向传播中计算密集的矩阵乘法与激活；并让损失等敏感的归约留在 fp32。:numref:`fig_bg_amp-loop` 总结了一个训练步。
 
-![One step of mixed-precision training: the fp32 master weights are cast to bf16 for the forward pass, which produces bf16 activations; the loss is computed in fp32; the backward pass produces gradients, and the optimizer applies them to the fp32 master weights. With fp16, the loss is also scaled up before the backward pass and the gradients are scaled back down before the update.](../img/bg-amp-loop.svg)
+![混合精度训练的一步：fp32 主权重转换成 bf16 做前向传播，产生 bf16 激活；损失以 fp32 计算；反向传播产生梯度，优化器把它们施加到 fp32 主权重上。使用 fp16 时，损失在反向传播前还要放大，梯度在更新前再缩回。](../img/bg-amp-loop.svg)
 :label:`fig_bg_amp-loop`
 
 :begin_tab:`mxnet`
-We cast the network to fp16 (`net.cast('float16')`) and pass `multi_precision=True` to the optimizer so it maintains fp32 master weights internally.
+我们把网络转到 fp16（`net.cast('float16')`），并给优化器传 `multi_precision=True`，使其在内部维护 fp32 主权重。
 :end_tab:
 
 :begin_tab:`pytorch`
-`torch.autocast` leaves parameters in fp32 and automatically casts eligible ops (matrix multiplies, convolutions) to 16 bits while keeping reductions and losses in fp32.
+`torch.autocast` 让参数留在 fp32，自动把合适的运算（矩阵乘法、卷积）转到 16 位，同时把归约与损失保持在 fp32。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Constructing a model under the `'mixed_bfloat16'` global policy gives every layer fp32 `variable_dtype` and bf16 `compute_dtype`.
+在 `'mixed_bfloat16'` 全局策略下构造模型，给每层 fp32 的 `variable_dtype` 与 bf16 的 `compute_dtype`。
 :end_tab:
 
 :begin_tab:`jax`
-Constructing NNX layers with `dtype=jnp.bfloat16` (leaving `param_dtype` at its fp32 default) stores fp32 master weights and computes forward passes in bf16.
+以 `dtype=jnp.bfloat16` 构造 NNX 层（`param_dtype` 保持 fp32 默认），以 fp32 存储主权重、以 bf16 计算前向传播。
 :end_tab:
 ```{.python .input #numerics-mixed-precision-training-1}
 %%tab mxnet
@@ -535,21 +446,11 @@ net = mlp(nnx.Rngs(d2l.get_key()), dtype=jnp.bfloat16)
 net(X).dtype, jax.tree.leaves(nnx.state(net, nnx.Param))[0].dtype
 ```
 
-### Training in fp32 and in 16 Bits
+### 以 fp32 与 16 位训练
 
-How much does 16-bit arithmetic affect optimization, and what goes wrong when we
-drop the fp32 master copy? Below we train our MLP three times with plain SGD on
-Fashion-MNIST minibatches of 256 images: full fp32, pure bf16 weights (with no
-fp32 master copy), and mixed precision. All three runs start from identical
-random weights and consume the exact same minibatches in the same order.
+16 位算术对优化的影响有多大？丢掉 fp32 主副本又会出什么问题？下面我们用普通 SGD 在 256 张图的 Fashion-MNIST 小批量上训练 MLP 三次：全 fp32、纯 bf16 权重（无 fp32 主副本）、以及混合精度。三次运行从完全相同的随机权重出发，按同样顺序消费完全相同的小批量。
 
-Notice the learning rate: we set $\eta = 0.01$ (one-tenth the rate used in
-:numref:`sec_mlp-implementation`) and run for 1000 steps (about four epochs). Our
-rounding analysis explains why $\eta$ matters so dramatically: an update
-$\eta g$ disappears whenever it falls below half the local bf16 grid spacing, so
-a smaller learning rate loses more updates. A small rate is no artificial
-setting. Every real training run reaches one once its learning rate has decayed.
-Just before training, we will measure how much is lost at each of the two rates.
+注意学习率：我们取 $\eta = 0.01$（:numref:`sec_mlp-implementation` 所用的十分之一）并跑 1000 步（约四个 epoch）。我们的舍入分析解释了为什么 $\eta$ 影响如此剧烈：更新 $\eta g$ 一旦低于局部 bf16 格距的一半就会消失，所以学习率越小丢掉的更新越多。小学习率并非人为设定——每次真实训练在其学习率衰减后都会到达这一区域。训练开始前，我们先测量两种学习率下各丢失多少。
 
 ```{.python .input #numerics-mixed-precision-training-2}
 %%tab mxnet
@@ -591,7 +492,7 @@ val_batch = (jnp.asarray(val_images[:1024, :, :, None], jnp.float32) / 255,
              jnp.asarray(val_labels[:1024], jnp.int32))
 ```
 
-With the training minibatches and a 1,024-image validation slice preloaded in memory, `train` runs $1{,}000$ SGD steps at $\eta = 0.01$ and returns the per-step losses alongside final validation accuracy:
+训练小批量与 1,024 张图的验证切片预载进内存后，`train` 以 $\eta = 0.01$ 跑 $1{,}000$ 步 SGD，返回逐步损失与最终验证准确率：
 
 ```{.python .input #numerics-mixed-precision-training-3}
 %%tab mxnet
@@ -684,19 +585,13 @@ def train(net, num_steps=1000):
     return [float(l) for l in losses], accuracy
 ```
 
-One implementation detail in `train` is a good systems habit independent of
-precision: we keep per-step loss tensors on-device during the loop and convert
-them to Python floats once at the end, avoiding a CPU–GPU synchronization stall
-on every single step (:numref:`sec_use_gpu`).
+`train` 里有一个与精度无关的好习惯：整个循环期间把每步损失张量留在设备上，最后一次性转成 Python 浮点数，避免每步都发生 CPU–GPU 同步停顿（:numref:`sec_use_gpu`）。
 
 :begin_tab:`mxnet`
-Because MXNet cannot train bf16 weights directly, `bf16_round` rounds fp32 weights to bf16's 7-bit mantissa after each step, while the mixed-precision run uses fp16 with `multi_precision=True`.
+由于 MXNet 无法直接训练 bf16 权重，`bf16_round` 在每步之后把 fp32 权重舍到 bf16 的 7 位尾数，而混合精度运行用 fp16 加 `multi_precision=True`。
 :end_tab:
 
-Before training, we check the rounding argument on the first minibatch. Of
-the nonzero first-layer updates $\eta g$ at initialization, what fraction would
-bf16 storage round away at $\eta = 0.01$ and at $\eta = 0.1$, and what share of
-the total update magnitude do the lost updates carry?
+训练之前，先在第一个小批量上验证舍入论证。初始化时非零的第一层更新 $\eta g$ 中，bf16 存储在 $\eta = 0.01$ 与 $\eta = 0.1$ 下各会舍掉多大比例？丢失的更新又占全部更新量级的多少？
 
 ```{.python .input #numerics-training-in-fp32-and-in-16-bits-1}
 %%tab mxnet
@@ -769,13 +664,7 @@ for lr in (0.01, 0.1):
           f'{mass:.0%} of the update mass')
 ```
 
-At $\eta = 0.01$ about nine in ten updates are rounded away, and they carry
-about four-fifths of the total update magnitude (the "mass" in the printout):
-most of the gradient step never reaches the weights. At $\eta = 0.1$ about half
-of the updates are still lost, but they are the small ones and carry only about
-15% of the magnitude. Most of the step then lands, and the failure stays
-hidden until the learning rate decays. Now we train all three variants at
-$\eta = 0.01$.
+$\eta = 0.01$ 时约十分之九的更新被舍掉，它们携带约五分之四的总更新量级（打印输出中的“量级”）：大部分梯度步根本到不了权重。$\eta = 0.1$ 时仍有约一半更新丢失，但丢的是小的那些，只占约 15% 的量级——大部分步都能落地，失效要等学习率衰减后才会显形。现在以 $\eta = 0.01$ 训练全部三个变体。
 
 ```{.python .input #numerics-mixed-precision-training-4}
 %%tab mxnet
@@ -843,42 +732,18 @@ d2l.plot(list(range(1, 1001)), [loss32, loss_bf16, loss_mixed], 'step',
          'loss', legend=['fp32', 'bf16 weights', 'mixed precision'])
 ```
 
-The fp32 and mixed-precision loss curves sit virtually on top of each other,
-with validation accuracies matching within about one percentage point. Pure bf16
-weights, by contrast, lag behind within the first hundred steps: after 1000
-steps, its loss has only reached about 1.15 versus 0.85, and validation accuracy trails at
-about 64% versus 68%. Just as our scalar experiment predicted, storing weights
-directly in bf16 rounds away most first-layer updates, whereas mixed precision
-applies them cleanly to fp32 master weights. None of the three runs is trained
-to convergence; what matters is the apples-to-apples comparison on identical data
-and step counts.
+fp32 与混合精度的损失曲线几乎完全重叠，验证准确率相差约一个百分点以内。相比之下，纯 bf16 权重在头一百步内就落后：1000 步后其损失只降到约 1.15（对方为 0.85），验证准确率约 64%（对方约 68%）。正如标量实验所预测的，直接把权重存成 bf16 会舍掉大部分第一层更新，而混合精度把它们干净地施加到 fp32 主权重上。三次运行都没训练到收敛；重要的是在相同数据与步数上的同台对比。
 
-Notice two important caveats about what mixed precision does and does not buy
-us. First, we do not see a wall-clock speedup on a tiny CPU MLP; 16-bit speedups
-come from dedicated GPU tensor cores working on large matrix multiplications,
-which we benchmark in :numref:`subsec_async_dispatch`. Second, mixed precision
-does *not* shrink the static per-parameter memory floor from
-:numref:`sec_parameters`, because master weights and optimizer moments remain in
-fp32. That 16 GB footprint from the opening applies to an 8B model cast for
-*inference*; during *training*, mixed precision saves activation memory (halving
-stored 16-bit activations) and matrix-multiplication time.
+关于混合精度能买到什么、买不到什么，注意两个要点。第一，在微小的 CPU MLP 上我们看不到挂钟时间加速；16 位加速来自专用 GPU 张量核心对大矩阵乘法的处理，我们在 :numref:`subsec_async_dispatch` 基准测试。第二，混合精度*不会*缩小 :numref:`sec_parameters` 的静态每参数内存下限，因为主权重与优化器动量仍是 fp32。开头那个 16 GB 的足迹适用于为*推理*而转换的 8B 模型；*训练*时混合精度节省的是激活内存（16 位激活减半）与矩阵乘法时间。
 
 :begin_tab:`mxnet`
-In MXNet, the mixed-precision run above computed in fp16 rather than bf16 and
-trained without loss scaling. The next subsection measures what fp16 does to the
-gradients of this network and explains when scaling is needed.
+在 MXNet 中，上面的混合精度运行以 fp16 而非 bf16 计算，且未用损失缩放。下一小节测量 fp16 对该网络梯度的影响，并解释何时需要缩放。
 :end_tab:
 
-### Loss Scaling for fp16
+### fp16 的损失缩放
 :label:`subsec_loss_scaling`
 
-With bf16, master weights complete the recipe. With fp16, however, its narrow
-exponent range creates a second hazard at the bottom end: small gradients
-*underflow*. Magnitudes below $2^{-14} \approx 6.1 \times 10^{-5}$ drop into
-subnormals and shed significant bits, and anything below half the smallest
-subnormal ($\approx 3 \times 10^{-8}$) rounds straight to zero. A gradient of
-$10^{-8}$ vanishes in fp16, yet multiplying it by $2^{16}$ lifts it safely into
-normal range:
+对 bf16，主权重补全了整个配方。对 fp16，其狭窄的指数范围在低端制造了第二个危险：小梯度*下溢*。低于 $2^{-14} \approx 6.1 \times 10^{-5}$ 的量级落入次正规并丢失有效位，低于最小次正规一半（约 $3 \times 10^{-8}$）的值直接舍为零。$10^{-8}$ 的梯度在 fp16 中消失，而乘以 $2^{16}$ 就把它安全地抬回规格范围：
 
 ```{.python .input #numerics-loss-scaling-for-fp16-1}
 %%tab mxnet
@@ -904,10 +769,7 @@ g = jnp.array(1e-8)
 g.astype(jnp.float16), (g * 2**16).astype(jnp.float16)
 ```
 
-How common are tiny gradients in practice? Below we compute first-layer fp32
-gradients for our MLP on the first minibatch and measure what fraction of
-nonzero entries fall into fp16's subnormal or zero regimes, both unscaled and
-scaled by $2^{16}$:
+微小的梯度在实践中有多常见？下面我们在第一个小批量上计算 MLP 的第一层 fp32 梯度，测量非零条目落入 fp16 次正规或零区的比例——分别在未缩放与乘 $2^{16}$ 缩放下：
 
 ```{.python .input #numerics-loss-scaling-for-fp16-3}
 %%tab mxnet
@@ -969,50 +831,29 @@ for scale in (1, 2**16):
           f'{float(((g * scale).astype(jnp.float16) == 0).mean()):.2%} zero')
 ```
 
-Roughly a third of the nonzero first-layer gradients land in fp16's subnormal
-range, and about two in a thousand underflow all the way to zero. On this small
-MLP the impact is mild because only the tiniest entries vanish; in fact, it is
-hard to construct a toy model where fp16 fails outright and loss scaling saves
-it. Severe underflow hits large, deep models where losses average over many
-tokens or pixels and gradients attenuate across dozens of layers:
-:citet:`Micikevicius.Narang.Alben.ea.2018` found that while several ImageNet
-classifiers trained fine in unscaled fp16, an object detector diverged and a
-large recurrent language model matched fp32 accuracy only once loss scaling was
-enabled.
+约三分之一的非零第一层梯度落在 fp16 的次正规区，约千分之二一路下溢为零。在这个小 MLP 上影响温和，因为消失的只是最微小的条目；事实上，很难造出一个 fp16 彻底失败、而损失缩放又能挽救的玩具模型。严重的下溢袭击的是大型深模型：损失对许多词元或像素取平均、梯度跨几十层逐级衰减。:citet:`Micikevicius.Narang.Alben.ea.2018` 发现，虽然几个 ImageNet 分类器在未缩放的 fp16 下训练得很好，一个目标检测器发散了，一个大型循环语言模型只有在启用损失缩放后才达到 fp32 的准确率。
 
-Multiplying the gradients by $2^{16}$ eliminates every subnormal entry while
-staying comfortably below fp16's overflow ceiling of 65504. That is the essence
-of *loss scaling*: before the backward pass, multiply the scalar loss by a
-large constant $S$. By linearity of differentiation, every intermediate gradient
-shifts up by $S$ during backpropagation. Before stepping the optimizer, divide
-the gradients back down by $S$ in fp32, where tiny values are represented
-faithfully, leaving the mathematical parameter update completely unchanged while
-keeping intermediate fp16 gradients out of the underflow zone.
+把梯度乘以 $2^{16}$ 消除了每个次正规条目，同时仍远低于 fp16 的 65504 溢出上限。这正是*损失缩放*的本质：反向传播之前，把标量损失乘以一个大常数 $S$；由求导的线性性，反向传播期间每个中间梯度都上移 $S$ 倍；在优化器走步之前，再在 fp32 中把梯度除回 $S$——微小值在 fp32 中被忠实地表示。数学上的参数更新完全不变，而中间的 fp16 梯度避开了下溢区。
 
-Choosing $S$ statically is brittle: too small and gradients underflow, too large
-and big gradients overflow to `inf`. *Dynamic loss scaling* automates the choice:
-start with a large $S$, inspect the gradients on every step, and whenever an
-`inf` or NaN appears, skip the optimizer update and halve $S$; after a streak of
-clean steps, double $S$ to stay close to the top of fp16's range.
-:numref:`fig_bg_loss-scaling` shows one step of this loop.
+静态地选 $S$ 很脆弱：太小则梯度下溢，太大则大梯度溢出为 `inf`。*动态损失缩放*自动完成选择：从大 $S$ 出发，每步检查梯度，一旦出现 `inf` 或 NaN 就跳过优化器更新并把 $S$ 减半；连续多步干净之后，把 $S$ 翻倍以贴近 fp16 范围的上沿。:numref:`fig_bg_loss-scaling` 展示该循环的一步。
 
-![One step of dynamic loss scaling. The loss is multiplied by $S$, the backward pass runs in fp16, and the gradients are divided by $S$ in fp32. If all of them are finite, the optimizer takes its step, and $S$ doubles after a streak of such steps. If any is `inf` or NaN, the step is skipped and $S$ is halved.](../img/bg-loss-scaling.svg)
+![动态损失缩放的一步。损失乘以 $S$，反向传播以 fp16 运行，梯度在 fp32 中除以 $S$。若全部有限，优化器走步，并在连续多步干净后把 $S$ 翻倍。若任一为 `inf` 或 NaN，跳过该步并把 $S$ 减半。](../img/bg-loss-scaling.svg)
 :label:`fig_bg_loss-scaling`
 
 :begin_tab:`mxnet`
-Gluon's `Trainer` provides no automatic loss scaler; if training in fp16, multiply the loss by $S$ before backward and divide gradients by $S$ before the optimizer update.
+Gluon 的 `Trainer` 不提供自动损失缩放器；若以 fp16 训练，需在反向传播前把损失乘 $S$、在优化器更新前把梯度除以 $S$。
 :end_tab:
 
 :begin_tab:`jax`
-Optax provides no automatic loss scaler (JAX primarily targets TPUs and modern GPUs with native bf16); if training in fp16, multiply the loss by $S$ before backward and divide gradients by $S$ before the optimizer update.
+Optax 不提供自动损失缩放器（JAX 主要面向 TPU 与原生支持 bf16 的现代 GPU）；若以 fp16 训练，需在反向传播前把损失乘 $S$、在优化器更新前把梯度除以 $S$。
 :end_tab:
 
 :begin_tab:`pytorch`
-`torch.amp.GradScaler` automates dynamic loss scaling with fp16 `autocast`:
+`torch.amp.GradScaler` 与 fp16 `autocast` 配合，自动完成动态损失缩放：
 :end_tab:
 
 :begin_tab:`tensorflow`
-`tf.keras.mixed_precision.LossScaleOptimizer` wraps an optimizer to scale the loss and unscale/check gradients under `'mixed_float16'`:
+`tf.keras.mixed_precision.LossScaleOptimizer` 包装一个优化器，在 `'mixed_float16'` 下缩放损失、检查并还原梯度：
 :end_tab:
 ```{.python .input #numerics-loss-scaling-for-fp16-2}
 %%tab pytorch
@@ -1048,45 +889,32 @@ print(f'loss {float(loss):.3f}, '
       f'loss scale {float(optimizer.dynamic_scale):.0f}')
 ```
 
-Consequently, on modern hardware with native bf16 support (recent GPUs, TPUs,
-and server CPUs), bf16 mixed precision without loss scaling is the standard
-recipe; fp16 with dynamic loss scaling remains essential on older GPUs.
+因此，在原生支持 bf16 的现代硬件（新式 GPU、TPU 与服务器 CPU）上，无需损失缩放的 bf16 混合精度是标准配方；带动态损失缩放的 fp16 在旧 GPU 上依然不可或缺。
 
-One final hardware feature accelerates fp32 models without changing any tensor
-dtypes at all. Starting with NVIDIA's Ampere architecture, fp32 matrix
-multiplications can run on tensor cores in *tf32* mode: inputs are truncated to
-fp16's 10-bit mantissa while keeping fp32's 8-bit exponent, and inner products
-accumulate in full fp32, delivering substantial speedups while matching strict
-fp32 to three or four significant digits.
+最后一个硬件特性可以在完全不改变任何张量 dtype 的情况下加速 fp32 模型。自 NVIDIA Ampere 架构起，fp32 矩阵乘法可以在张量核心上以 *tf32* 模式运行：输入截断到 fp16 的 10 位尾数、同时保留 fp32 的 8 位指数，内积以完整 fp32 累积，在把严格 fp32 匹配到三到四位有效数字的同时带来可观加速。
 
 :begin_tab:`mxnet`
-MXNet enables tf32 on supported GPUs by default (controlled via `NVIDIA_TF32_OVERRIDE=0`).
+MXNet 在支持的 GPU 上默认启用 tf32（可用 `NVIDIA_TF32_OVERRIDE=0` 控制）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow enables tf32 on supported GPUs by default (controlled via `tf.config.experimental.enable_tensor_float_32_execution(False)`).
+TensorFlow 在支持的 GPU 上默认启用 tf32（可用 `tf.config.experimental.enable_tensor_float_32_execution(False)` 控制）。
 :end_tab:
 
 :begin_tab:`jax`
-JAX enables tf32 on supported GPUs by default (controlled via `jax.default_matmul_precision('float32')`).
+JAX 在支持的 GPU 上默认启用 tf32（可用 `jax.default_matmul_precision('float32')` 控制）。
 :end_tab:
 
 :begin_tab:`pytorch`
-PyTorch defaults to strict fp32 matmuls; `torch.set_float32_matmul_precision('high')` (:numref:`sec_use_gpu`) enables tf32.
+PyTorch 默认严格 fp32 矩阵乘法；`torch.set_float32_matmul_precision('high')`（:numref:`sec_use_gpu`）启用 tf32。
 :end_tab:
-## Numerical Failure Modes
+## 数值失效模式
 
-Three concrete hazards explain the vast majority of numerical bugs in 16-bit
-code: an upstream overflow that surfaces downstream as NaN, an unshifted
-exponential that blows up before the final logarithm can shrink it, and a long
-reduction that stops growing once individual terms fall below the accumulator's
-rounding threshold.
+三种具体的危险解释了 16 位代码中绝大多数数值 bug：上游溢出在下游以 NaN 显形、未平移的指数在最终的对数来得及收缩之前爆炸、以及长归约在各项低于累加器的舍入阈值后停止增长。
 
-### From Overflow to NaN
+### 从溢出到 NaN
 
-A NaN loss is rarely the root cause: it is usually the aftermath of an earlier
-overflow to `inf`, because indeterminate arithmetic like `inf - inf` or
-`inf / inf` produces NaN:
+NaN 损失很少是根因：它通常是早前溢出为 `inf` 的余波，因为 `inf - inf`、`inf / inf` 这类不确定算术会产生 NaN：
 
 ```{.python .input #numerics-when-numerics-bite-1}
 %%tab mxnet
@@ -1112,23 +940,19 @@ s = jnp.array(60000., dtype=jnp.float16) * 2  # Overflows
 s, s - s
 ```
 
-That initial overflow may occur layers upstream before NaN ever reaches the
-loss, and once a single parameter update carries a NaN, every subsequent step is
-poisoned. Whenever a loss turns NaN, check value ranges first (is any operation
-running in fp16 near its 65504 ceiling?) before blaming the learning rate or
-architecture.
+这一初始溢出可能发生在离损失还有好几层的上游，而一旦某个参数更新带入 NaN，之后的每一步都被毒化。损失变成 NaN 时，先检查数值范围（是否有运算在 fp16 的 65504 上限附近运行？），再归咎于学习率或架构。
 
 :begin_tab:`tensorflow`
-To halt immediately at the first op producing `inf` or NaN during debugging, enable `tf.debugging.enable_check_numerics()`.
+调试时想在第一个产生 `inf` 或 NaN 的运算处立即中断，启用 `tf.debugging.enable_check_numerics()`。
 :end_tab:
 
 :begin_tab:`jax`
-To halt immediately at the first op producing `inf` or NaN during debugging, enable `jax.config.update('jax_debug_nans', True)`.
+调试时想在第一个产生 `inf` 或 NaN 的运算处立即中断，启用 `jax.config.update('jax_debug_nans', True)`。
 :end_tab:
+
 ### Log-Sum-Exp
 
-Softmax cross-entropy requires computing $\log \sum_i \exp(x_i)$. Evaluating
-that expression literally overflows in fp16 even when the final answer is small:
+softmax 交叉熵需要计算 $\log \sum_i \exp(x_i)$。即使最终答案很小，fp16 中按字面求值该表达式也会溢出：
 
 ```{.python .input #numerics-when-numerics-bite-2}
 %%tab mxnet
@@ -1155,25 +979,15 @@ x = jnp.array([12.0, 11.0, 10.0], dtype=jnp.float16)
 jnp.log(jnp.exp(x).sum()), jax.scipy.special.logsumexp(x)
 ```
 
-Although the true answer is a modest 12.4, the intermediate term
-$e^{12} \approx 163{,}000$ easily blows past fp16's 65504 limit. The fix is the
-exact shift we introduced in :numref:`subsec_softmax-implementation-revisited`:
-subtract the maximum entry $m = \max_i x_i$ before exponentiating and add $m$
-back afterward,
+真实答案不过 12.4，但中间量 $e^{12} \approx 163{,}000$ 轻易冲破 fp16 的 65504 上限。修法正是 :numref:`subsec_softmax-implementation-revisited` 引入的平移：先减去最大条目 $m = \max_i x_i$ 再求指数，之后再把它加回来，
 
 $$\log \sum_i \exp(x_i) = m + \log \sum_i \exp(x_i - m).$$
 
-Every exponent on the right is nonpositive, making overflow impossible, and the
-largest term is exactly $e^0 = 1$, preventing underflow to $\log 0$. In
-practice you rarely need to code this shift yourself: built-in log-softmax and
-cross-entropy routines apply it automatically.
+右边的每个指数都非正，溢出不可能发生，最大的项恰为 $e^0 = 1$，防止下溢成 $\log 0$。实践中你几乎不必自己写这个平移：内建的 log-softmax 与交叉熵例程都自动应用它。
 
-### Accumulation in fp32
+### fp32 累积
 
-Long sums accumulated in 16 bits stall silently: once the running total grows
-large enough, each small summand falls below half the local grid spacing and
-rounds to zero. Below we add $2^{-10}$ (represented *exactly* in fp16) 4096 times
-into an fp16 accumulator versus an fp32 accumulator:
+用 16 位累积的长和会静默停滞：一旦累计值变大，每个小的加数都低于局部格距的一半、舍为零。下面把 $2^{-10}$（fp16 中*精确*可表示）向 fp16 累加器与 fp32 累加器各加 4096 次：
 
 ```{.python .input #numerics-when-numerics-bite-3}
 total16, total32 = np.float16(0), np.float32(0)
@@ -1184,53 +998,24 @@ for _ in range(4096):
 total16, total32
 ```
 
-The exact total is 4, which the fp32 accumulator hits on the nose. The fp16
-accumulator freezes at 2 after 2048 steps: between 2 and 4, adjacent fp16
-values lie $2^{-9}$ apart, so $2 + 2^{-10}$ lands right on the midpoint and
-round-to-nearest-even snaps it back to 2 forever. Batch averages, epoch loss
-totals, and variance calculations in normalization layers all share this hazard,
-which is why mixed-precision policies keep reductions and normalizations in
-fp32, and why any custom reduction over 16-bit tensors should accumulate in fp32.
+精确总和是 4，fp32 累加器分毫不差地命中。fp16 累加器在 2048 步后冻结在 2：在 2 与 4 之间，相邻 fp16 值相距 $2^{-9}$，于是 $2 + 2^{-10}$ 恰落在中点，就近舍到偶永远把它拍回 2。批均值、epoch 损失总和、归一化层中的方差计算都共有这一危险——这正是混合精度策略把归约与归一化保持在 fp32 的原因，也是任何对 16 位张量的自定义归约都应以 fp32 累积的原因。
 
-All three failure modes trace back to the same root: an intermediate quantity
-outstripping the range or precision of a 16-bit format even when the final
-answer fits comfortably. Remember also that mixed precision and tf32 alter the
-lowest bits of arithmetic by design, so they will never match pure fp32 bit for
-bit. When runs *can* be made bit-for-bit repeatable, and how to achieve it, is
-the focus of :numref:`sec_repro`.
+三种失效模式都回溯到同一个根：某个中间量超出了 16 位格式的范围或精度，即便最终答案绰绰有余。还要记住，混合精度与 tf32 按设计改变算术的最低位，因此它们永远不会与纯 fp32 逐位一致。运行何时*能够*逐位可复现、以及如何做到，是 :numref:`sec_repro` 的焦点。
 
-## Summary
+## 小结
 
-Floating-point formats trade dynamic range (exponent bits) against precision
-(mantissa bits): fp16 gives finer local steps but a narrow range (overflowing
-past 65504 and underflowing tiny gradients), whereas bf16 keeps fp32's full
-8-bit exponent at just two to three decimal digits of precision. Storing weights
-directly in 16 bits rounds away small gradient updates and stalls training, so
-mixed-precision training keeps fp32 master weights while running matrix
-multiplications and storing activations in 16 bits, matching fp32 accuracy on our
-Fashion-MNIST MLP where pure bf16 weights fall behind. With fp16, dynamic loss
-scaling lifts gradients out of the subnormal/underflow zone during
-backpropagation; bf16 avoids this step altogether. Finally, guard low-precision
-code against overflow-induced NaNs by using shifted log-sum-exp operations and
-fp32 accumulators for long reductions and normalizations.
+浮点格式在动态范围（指数位）与精度（尾数位）之间权衡：fp16 局部步长更细但范围窄（超过 65504 溢出、微小梯度下溢），bf16 保留 fp32 完整的 8 位指数而只有两到三位十进制精度。直接以 16 位存储权重会舍掉小的梯度更新、令训练停滞，因此混合精度训练保留 fp32 主权重、以 16 位做矩阵乘法与存储激活——在我们的 Fashion-MNIST MLP 上达到 fp32 的准确率，而纯 bf16 权重落后。用 fp16 时，动态损失缩放在反向传播期间把梯度抬出次正规/下溢区；bf16 则完全免去这一步。最后，用带平移的 log-sum-exp 运算与 fp32 累加器守卫长归约与归一化，防范低精度代码中溢出引发的 NaN。
 
-## Exercises
+## 练习
 
-1. **Mixed-precision memory.** Training with Adam in fp32 stores 16 bytes per
-   parameter (:numref:`sec_parameters`). Suppose that `train` used Adam
-   instead of SGD.
-    1. In which dtype does the mixed-precision recipe of your framework store
-       the weights, the gradients, and Adam's running averages between
-       steps? Does mixed precision reduce the bytes per parameter?
-    1. Count as stored activations the input of each linear layer and the
-       logits. For the MLP of `train`, convert the per-example count to
-       bytes in fp32 and in the 16-bit format `train` uses. At which batch
-       size does the activation saving equal the persistent training state
-       of this MLP?
+1. **混合精度的内存。** 以 fp32 用 Adam 训练时每参数存储 16 字节（:numref:`sec_parameters`）。假设 `train` 用 Adam 而非 SGD。
+    1. 你框架的混合精度配方在步与步之间以什么 dtype 存储权重、梯度与 Adam 的滚动平均？混合精度会减少每参数的字节数吗？
+    1. 把每个线性层的输入与 logits 计作存储的激活。对 `train` 的 MLP，把逐样本的数量换算成 fp32 与 `train` 所用 16 位格式下的字节数。批量多大时激活的节省等于该 MLP 的持久训练状态？
 
-2. **Loss scaling on overflow.** Under dynamic loss
-   scaling (:numref:`subsec_loss_scaling`), a step whose unscaled gradients contain
-   an `inf` or NaN is skipped and the scale is halved. After $N$
+2. **溢出时的损失缩放。** 在动态损失缩放（:numref:`subsec_loss_scaling`）下，未缩放梯度含 `inf` 或 NaN 的一步会被跳过、缩放因子减半；连续 $N$ 步干净后翻倍。
+    1. 被跳过的一步必须让 Adam 的滚动平均原封不动。解释：若该步改用非有限梯度更新它们会出什么问题；若把非有限条目换成零再更新又会出什么问题。
+    1. 解释为什么缩放因子在一串干净步之后必须重新增长，而不是只收缩。
+    1. 假设缩放因子超过某个固定阈值时每步都溢出、低于它则无一步溢出。缩放因子稳定后，被跳过的步占多大比例（$N$ 的函数）？若放弃固定阈值的假设，更大的 $N$ 代价是什么？ is halved. After $N$
    consecutive clean steps, the scale is doubled.
     1. A skipped step must leave Adam's running averages untouched. Explain
        what would go wrong if the step instead updated them with the
@@ -1244,59 +1029,28 @@ fp32 accumulators for long reductions and normalizations.
        Without the assumption of a fixed threshold, what does a larger $N$
        cost?
 
-3. [code] **Normalization in fp16.** Mixed-precision recipes run
-   normalization layers in fp32. To see why, consider RMSNorm with its
-   gain set to one (:numref:`sec_custom_layer` implements it as a
-   module). It rescales an input row $\mathbf{x}$ of width $d$ by its root
-   mean square,
+3. [code] **fp16 中的归一化。** 混合精度配方让归一化层以 fp32 运行。为看清原因，考虑增益设为 1 的 RMSNorm（:numref:`sec_custom_layer` 以模块实现了它）。它把宽 $d$ 的输入行 $\mathbf{x}$ 按其均方根重缩放，
 
    $$\frac{\mathbf{x}}{\sqrt{\frac{1}{d} \sum_{i=1}^{d} x_i^2 + \epsilon}},$$
 
-   where the small constant $\epsilon$ guards against division by zero.
-   Compute it entirely in fp16 for a batch of 64 rows of width $d = 1024$
-   whose entries have a standard deviation of about 100.
-    1. Which intermediate quantity is the first to become `inf`, and what
-       does the layer return for the affected rows?
-    1. Take the squares as exact. At what input standard deviation does
-       their mean exceed the fp16 maximum, and at what standard deviation
-       does their sum over the $d$ entries exceed it?
+   其中小常数 $\epsilon$ 防止除以零。对一批 64 行、宽 $d = 1024$、条目标准差约 100 的输入，完全在 fp16 中计算它。
+    1. 哪个中间量最先变成 `inf`？该层对受影响的行返回什么？
+    1. 把平方视为精确值。输入标准差多大时，平方的均值超过 fp16 的最大值？标准差多大时，平方在 $d$ 个条目上的和超过它？
 
 :begin_tab:`mxnet`
-4. **The e4m3fn format.** ● The fp8 format `float8_e4m3fn` has one sign
-   bit, 4 exponent bits with bias 7, and 3 mantissa bits. Derive its
-   `tiny` and `eps` and compare them with those of fp16 and bf16. Explain
-   the name `e4m3fn`. A format with the same bit layout that followed the
-   IEEE convention would reserve the all-ones exponent for `inf` and NaN.
-   Compute that format's largest finite value, and explain how
-   `float8_e4m3fn` reaches a largest finite value of 448 instead.
+4. **e4m3fn 格式。** ● fp8 格式 `float8_e4m3fn` 有 1 个符号位、4 个指数位（偏置 7）与 3 个尾数位。推导它的 `tiny` 与 `eps`，并与 fp16、bf16 比较。解释名字 `e4m3fn`。同样位布局但遵循 IEEE 约定的格式会把全 1 指数保留给 `inf` 与 NaN。计算那种格式的最大有限值，并解释 `float8_e4m3fn` 如何把最大有限值做到 448。
 :end_tab:
 
 :begin_tab:`pytorch`
-4. [code] **The e4m3fn format.** ● Print `torch.finfo(torch.float8_e4m3fn)`
-   and compare its `max`, `tiny` and `eps` with those of fp16 and bf16.
-   Explain the name `e4m3fn`. A format with a 4-bit exponent and a 3-bit
-   mantissa that followed the IEEE convention would reserve the all-ones
-   exponent for `inf` and NaN. Compute that format's largest finite value,
-   and explain how `e4m3fn` reaches a `max` of 448 instead.
+4. [code] **e4m3fn 格式。** ● 打印 `torch.finfo(torch.float8_e4m3fn)`，把它的 `max`、`tiny` 与 `eps` 与 fp16、bf16 比较。解释名字 `e4m3fn`。同样位布局但遵循 IEEE 约定的格式会把全 1 指数保留给 `inf` 与 NaN。计算那种格式的最大有限值，并解释 `e4m3fn` 如何把 `max` 做到 448。
 :end_tab:
 
 :begin_tab:`tensorflow`
-4. [code] **The e4m3fn format.** ● Print
-   `ml_dtypes.finfo(ml_dtypes.float8_e4m3fn)` and compare its `max`,
-   `tiny` and `eps` with those of fp16 and bf16. Explain the name
-   `e4m3fn`. A format with a 4-bit exponent and a 3-bit mantissa that
-   followed the IEEE convention would reserve the all-ones exponent for
-   `inf` and NaN. Compute that format's largest finite value, and explain
-   how `e4m3fn` reaches a `max` of 448 instead.
+4. [code] **e4m3fn 格式。** ● 打印 `ml_dtypes.finfo(ml_dtypes.float8_e4m3fn)`，把它的 `max`、`tiny` 与 `eps` 与 fp16、bf16 比较。解释名字 `e4m3fn`。同样位布局但遵循 IEEE 约定的格式会把全 1 指数保留给 `inf` 与 NaN。计算那种格式的最大有限值，并解释 `e4m3fn` 如何把 `max` 做到 448。
 :end_tab:
 
 :begin_tab:`jax`
-4. [code] **The e4m3fn format.** ● Print `jnp.finfo(jnp.float8_e4m3fn)` and
-   compare its `max`, `tiny` and `eps` with those of fp16 and bf16.
-   Explain the name `e4m3fn`. A format with a 4-bit exponent and a 3-bit
-   mantissa that followed the IEEE convention would reserve the all-ones
-   exponent for `inf` and NaN. Compute that format's largest finite value,
-   and explain how `e4m3fn` reaches a `max` of 448 instead.
+4. [code] **e4m3fn 格式。** ● 打印 `jnp.finfo(jnp.float8_e4m3fn)`，把它的 `max`、`tiny` 与 `eps` 与 fp16、bf16 比较。解释名字 `e4m3fn`。同样位布局但遵循 IEEE 约定的格式会把全 1 指数保留给 `inf` 与 NaN。计算那种格式的最大有限值，并解释 `e4m3fn` 如何把 `max` 做到 448。
 :end_tab:
 
 
@@ -1308,19 +1062,19 @@ fp32 accumulators for long reductions and normalizations.
 ::: {.cover}
 [Dive into Deep Learning · §5.5]{.kicker}
 
-Numerical Precision and Mixed-Precision Training<br>**fp32 vs. bf16 vs. fp16 · update rounding · fp32 master weights · dynamic loss scaling · numerical hazards**
+数值精度与混合精度训练<br>**fp32 vs. bf16 vs. fp16 · 更新舍入 · fp32 主权重 · 动态损失缩放 · 数值危险**
 :::
 :::
 
-::: {.slide title="16-Bit Formats Halve Memory but Bring Two Hazards"}
-[The Low-Precision Trade-Off]{.kicker}
+::: {.slide title="16 位格式砍半内存，却带来两个危险"}
+[低精度的权衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @numerics-the-dtype-zoo-1
 
-- **Range overflow in `fp16`:** Squaring $300.0$ overflows to `inf` ($\max = 65{,}504$).
-- **Precision rounding in `bf16`:** `bf16` keeps $300^2$ finite ($90{,}112$), yet $1.0 + 10^{-3}$ rounds back to $1.0$, freezing direct 16-bit weight updates.
+- **`fp16` 的范围溢出：** $300.0$ 平方溢出为 `inf`（$\max = 65{,}504$）。
+- **`bf16` 的精度舍入：** `bf16` 让 $300^2$ 保持有限（$90{,}112$），但 $1.0 + 10^{-3}$ 又舍回 $1.0$，直接的 16 位权重更新被冻结。
 :::
 
 ::: {.col .fig}
@@ -1329,15 +1083,15 @@ Numerical Precision and Mixed-Precision Training<br>**fp32 vs. bf16 vs. fp16 · 
 :::
 :::
 
-::: {.slide title="Anatomy of a Floating-Point Number: Range vs. Precision"}
-[Exponent vs. Mantissa Bits]{.kicker}
+::: {.slide title="浮点数的解剖：范围 vs. 精度"}
+[指数位 vs. 尾数位]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$x = (-1)^s \cdot 2^e \cdot (1 + f)$$
 
-- **Exponent bits govern dynamic range:** 8 exponent bits give `fp32` and `bf16` the same $\sim 10^{\pm 38}$ range, whereas 5 exponent bits cap `fp16` at $65{,}504$.
-- **Mantissa bits ($t$) govern relative precision:** Within any octave $[2^e, 2^{e+1})$, adjacent numbers sit $2^{e-t}$ apart ($\text{eps} = 2^{-t}$).
+- **指数位决定动态范围：** 8 个指数位让 `fp32` 与 `bf16` 同享约 $10^{\pm 38}$ 的范围，而 5 个指数位把 `fp16` 封在 $65{,}504$。
+- **尾数位（$t$）决定相对精度：** 在任何八度 $[2^e, 2^{e+1})$ 内，相邻数相距 $2^{e-t}$（$\text{eps} = 2^{-t}$）。
 :::
 
 ::: {.col .fig}
@@ -1346,33 +1100,33 @@ $$x = (-1)^s \cdot 2^e \cdot (1 + f)$$
 :::
 :::
 
-::: {.slide title="Bit Layouts of fp32, bf16, and fp16 Compared"}
-[Opposite 16-Bit Partitions]{.kicker}
+::: {.slide title="fp32、bf16 与 fp16 的位布局对比"}
+[相反的 16 位划分]{.kicker}
 
 ![](../img/bg-float-formats.svg){.nostretch width=84%}
 
-- **`bf16` truncates `fp32`:** Preserving all 8 exponent bits gives `bf16` the exact dynamic range of `fp32`, making overflow and underflow nearly as rare as in 32-bit training.
-- **`fp16` prioritizes mantissa over range:** Its 10 mantissa bits resolve $8\times$ finer steps than `bf16`, but its 5-bit exponent overflows above $65{,}504$ and drops into subnormals below $6.1 \times 10^{-5}$.
+- **`bf16` 截断 `fp32`：** 保留全部 8 个指数位，给 `bf16` 与 `fp32` 完全一致的动态范围，溢出与下溢几乎和 32 位训练一样罕见。
+- **`fp16` 重尾数轻范围：** 10 个尾数位比 `bf16` 细 $8\times$，但 5 位指数在 $65{,}504$ 之上溢出、在 $6.1 \times 10^{-5}$ 之下落入次正规。
 :::
 
-::: {.slide title="Querying Machine Limits with finfo"}
-[Exact Format Boundaries]{.kicker}
+::: {.slide title="用 finfo 查询机器极限"}
+[精确的格式边界]{.kicker}
 
-We can inspect `max` (largest finite value), `tiny` (smallest positive normal number), and `eps` ($2^{-t}$ gap at $1.0$) directly in code:
+可以直接在代码里检视 `max`（最大有限值）、`tiny`（最小的正规格数）与 `eps`（$1.0$ 处的 $2^{-t}$ 间隔）：
 
 @numerics-the-dtype-zoo-2
 
-- **Why range beats precision in deep learning:** Activations and gradients span many orders of magnitude across layers; running out of range turns values into `inf` or $0$, whereas a coarser mantissa merely adds mild quantization noise.
+- **为什么深度学习中范围胜过精度：** 激活与梯度跨层横跨多个数量级；范围耗尽把值变成 `inf` 或 $0$，而更粗的尾数只增加轻微的量化噪声。
 :::
 
-::: {.slide title="Why 16-Bit Weights Stall Training: Small-Update Rounding"}
-[The Parameter Update Swamping Trap]{.kicker}
+::: {.slide title="为什么 16 位权重令训练停滞：小更新舍入"}
+[参数更新被淹没的陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @numerics-rounding-of-small-updates
 
-- **Master weights rule:** Near $w = 1.0$, `bf16` spacing is $2^{-7} \approx 0.0078$ above 1 (half that below), so any increment below $0.0039$ (decrement below $0.0020$) snaps back to $1.0$ unless accumulated in `fp32`.
+- **主权重法则：** 在 $w = 1.0$ 附近，`bf16` 在 1 上方的间隔是 $2^{-7} \approx 0.0078$（下方减半），任何低于 $0.0039$ 的增量（低于 $0.0020$ 的减量）都会弹回 $1.0$，除非在 `fp32` 中累积。
 :::
 
 ::: {.col .fig}
@@ -1381,12 +1135,12 @@ We can inspect `max` (largest finite value), `tiny` (smallest positive normal nu
 :::
 :::
 
-::: {.slide title="Dtype Promotion Rules for Mixed Operands" except="tensorflow"}
-[Mixed-Operand Arithmetic]{.kicker}
+::: {.slide title="混合操作数的 Dtype 提升规则" except="tensorflow"}
+[混合操作数算术]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Combining different float widths promotes to the wider format (`fp16 + fp32 -> fp32`, `fp16 + bf16 -> fp32`), so a single stray `fp32` buffer contaminates a 16-bit pass:
+- 混合不同的浮点宽度会提升到更宽的格式（`fp16 + fp32 -> fp32`、`fp16 + bf16 -> fp32`），一个走漏的 `fp32` 缓冲就污染整段 16 位计算：
 
 @numerics-dtype-rules-promotion-parameters-and-casts-1
 :::
@@ -1397,12 +1151,12 @@ We can inspect `max` (largest finite value), `tiny` (smallest positive normal nu
 :::
 :::
 
-::: {.slide title="Explicit Dtype Checking in TensorFlow" only="tensorflow"}
-[Mixed-Operand Arithmetic]{.kicker}
+::: {.slide title="TensorFlow 中的显式 dtype 检查" only="tensorflow"}
+[混合操作数算术]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- TensorFlow refuses implicit cross-dtype promotion (`InvalidArgumentError`), requiring explicit `tf.cast`:
+- TensorFlow 拒绝隐式的跨 dtype 提升（`InvalidArgumentError`），要求显式 `tf.cast`：
 
 @numerics-dtype-rules-promotion-parameters-and-casts-1
 :::
@@ -1413,12 +1167,12 @@ We can inspect `max` (largest finite value), `tiny` (smallest positive normal nu
 :::
 :::
 
-::: {.slide title="Casting a Model to 16 Bits Halves Inference Memory"}
-[Whole-Model Dtype Casting]{.kicker}
+::: {.slide title="把模型转换到 16 位使推理内存减半"}
+[整模型 dtype 转换]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Walking the state tree to cast parameters to 16 bits cuts weight memory in half (`814,120 B -> 407,060 B`).
+- 遍历状态树把参数转到 16 位，权重内存减半（`814,120 B -> 407,060 B`）。
 :::
 
 ::: {.col .fig}
@@ -1427,8 +1181,8 @@ We can inspect `max` (largest finite value), `tiny` (smallest positive normal nu
 :::
 :::
 
-::: {.slide title="Casting Every Parameter to 16 Bits"}
-[Whole-Model Dtype Casting]{.kicker}
+::: {.slide title="把每个参数转换到 16 位"}
+[整模型 dtype 转换]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1441,43 +1195,43 @@ We can inspect `max` (largest finite value), `tiny` (smallest positive normal nu
 :::
 :::
 
-::: {.slide title="Mixed Precision: fp32 Master Weights + 16-Bit Compute"}
-[The AMP Training Loop]{.kicker}
+::: {.slide title="混合精度：fp32 主权重 + 16 位计算"}
+[AMP 训练循环]{.kicker}
 
-**Mixed-precision training** (Micikevicius et al., 2018) decouples compute precision from storage precision:
+**混合精度训练**（Micikevicius 等, 2018）把计算精度与存储精度解耦：
 
 ![](../img/bg-amp-loop.svg){.nostretch width=82%}
 
-1. **Cast for compute:** Cast `fp32` master weights to `bf16` (or `fp16`) for forward and backward matrix multiplications and activation storage.
-2. **Reduce in `fp32`:** Compute loss functions, softmaxes, and layer normalizations in `fp32`.
-3. **Update in `fp32`:** Apply gradients (and Adam's `fp32` moments $\mathbf{m}, \mathbf{v}$) directly to the `fp32` master weights.
+1. **为计算而转换：** 把 `fp32` 主权重转成 `bf16`（或 `fp16`）用于前向与反向的矩阵乘法及激活存储。
+2. **以 `fp32` 归约：** 损失函数、softmax 与层归一化都在 `fp32` 中计算。
+3. **以 `fp32` 更新：** 梯度（及 Adam 的 `fp32` 动量 $\mathbf{m}, \mathbf{v}$）直接施加到 `fp32` 主权重上。
 :::
 
-::: {.slide title="Enabling Mixed Precision in Four Lines of Code"}
-[Framework Autocast & Policies]{.kicker}
+::: {.slide title="四行代码启用混合精度"}
+[框架的 autocast 与策略]{.kicker}
 
-A precision policy or context manager keeps weights in `fp32` while outputting 16-bit activations:
+精度策略或上下文管理器让权重保持在 `fp32`、同时输出 16 位激活：
 
 @numerics-mixed-precision-training-1
 :::
 
-::: {.slide title="Pure bf16 Weights Stall; Mixed Precision Matches fp32"}
-[Fashion-MNIST Training Comparison]{.kicker}
+::: {.slide title="纯 bf16 权重停滞；混合精度追平 fp32"}
+[Fashion-MNIST 训练对比]{.kicker}
 
-Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ across three precision modes shows why `fp32` master weights are non-negotiable:
+以 $\eta = 0.01$ 对相同的 Fashion-MNIST MLP 训练 $1{,}000$ 步 SGD、横跨三种精度模式，说明为什么 `fp32` 主权重不容妥协：
 
 @!numerics-mixed-precision-training-4
 
-- **90% of `bf16` updates vanish:** With pure `bf16` weights, roughly $90\%$ of first-layer updates fall below half the local `bf16` spacing, leaving the loss at $\sim 1.15$ after $1{,}000$ steps while mixed precision tracks `fp32` ($\sim 0.85$) virtually on top of each other.
+- **90% 的 `bf16` 更新消失：** 纯 `bf16` 权重下，约 $90\%$ 的第一层更新低于局部 `bf16` 间隔的一半，$1{,}000$ 步后损失停在约 $1.15$，而混合精度与 `fp32`（约 $0.85$）几乎完全重叠。
 :::
 
-::: {.slide title="Why Mixed Precision Keeps the 128 GB Static Floor"}
-[Training vs. Inference Memory]{.kicker}
+::: {.slide title="为什么混合精度保住 128 GB 的静态下限"}
+[训练 vs. 推理内存]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Static training floor stays `128 GB`:** Mixed precision must retain `fp32` master weights (`32 GB`), `fp32` gradients (`32 GB`) and `fp32` Adam moments $\mathbf{m}, \mathbf{v}$ (`64 GB`); the 16-bit values of the forward pass are cast from them.
-- **Where mixed precision wins:** It halves dynamic **forward activation memory** and doubles Tensor Core matrix-multiply throughput.
+- **静态训练下限仍是 `128 GB`：** 混合精度必须保留 `fp32` 主权重（`32 GB`）、`fp32` 梯度（`32 GB`）与 `fp32` Adam 动量 $\mathbf{m}, \mathbf{v}$（`64 GB`）；前向传播的 16 位值由它们转换而来。
+- **混合精度的赢面：** 动态的**前向激活内存**减半，张量核心矩阵乘吞吐翻倍。
 :::
 
 ::: {.col .fig .big}
@@ -1486,21 +1240,21 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 :::
 :::
 
-::: {.slide title="Measuring Gradient Underflow in fp16"}
-[Why fp16 Needs Loss Scaling]{.kicker}
+::: {.slide title="测量 fp16 中的梯度下溢"}
+[fp16 为何需要损失缩放]{.kicker}
 
 @-numerics-loss-scaling-for-fp16-3
 :::
 
-::: {.slide title="Gradient Underflow in fp16 and Dynamic Loss Scaling"}
-[Why fp16 Needs Loss Scaling]{.kicker}
+::: {.slide title="fp16 的梯度下溢与动态损失缩放"}
+[fp16 为何需要损失缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @!numerics-loss-scaling-for-fp16-3
 
-- **One-third of gradients drop into subnormals:** Unscaled (`scale 1`), roughly a third of nonzero first-layer gradients fall below $2^{-14}$ and $\sim 0.1\text{--}0.2\%$ round to zero.
-- **Loss scaling ($S = 2^{16}$):** Multiplying the loss by $S$ before backpropagation lifts all of them safely into normal `fp16` range.
+- **三分之一的梯度落入次正规：** 未缩放（`scale 1`）时，约三分之一的非零第一层梯度低于 $2^{-14}$，约 $0.1\text{--}0.2\%$ 舍为零。
+- **损失缩放（$S = 2^{16}$）：** 反向传播前把损失乘 $S$，把它们全部安全地抬回 `fp16` 规格范围。
 :::
 
 ::: {.col .fig}
@@ -1509,8 +1263,8 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 :::
 :::
 
-::: {.slide title="Automatic Dynamic Loss Scaling in Practice" only="pytorch,tensorflow"}
-[GradScaler & LossScaleOptimizer]{.kicker}
+::: {.slide title="实践中的自动动态损失缩放" only="pytorch,tensorflow"}
+[GradScaler 与 LossScaleOptimizer]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1518,21 +1272,21 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 :::
 
 ::: {.col .narrow}
-- **Dynamic loss scaling** starts with a large scale factor $S$, skips the optimizer step and halves $S$ whenever an `inf`/`NaN` gradient appears, and doubles $S$ after a clean streak:
+- **动态损失缩放**从大的缩放因子 $S$ 出发，一旦出现 `inf`/`NaN` 梯度就跳过优化器步并把 $S$ 减半，一串干净步之后把 $S$ 翻倍：
 
 @!numerics-loss-scaling-for-fp16-2
 :::
 :::
 :::
 
-::: {.slide title="When to Use bf16 vs. fp16 vs. TF32"}
-[Hardware Precision Selection Guide]{.kicker}
+::: {.slide title="何时用 bf16 vs. fp16 vs. TF32"}
+[硬件精度选择指南]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **`bfloat16` mixed precision (Ampere/Hopper/TPU default):** `fp32` master weights + `bf16` compute with **no loss scaling needed**.
-- **`float16` mixed precision + `GradScaler` (Volta/Turing GPUs):** Prevents 5-bit exponent gradient underflow.
-- **TensorFloat-32 (`TF32`) math mode:** Operates on `fp32` tensors while rounding internal matmul inputs to 10 mantissa bits.
+- **`bfloat16` 混合精度（Ampere/Hopper/TPU 默认）：** `fp32` 主权重 + `bf16` 计算，**无需损失缩放**。
+- **`float16` 混合精度 + `GradScaler`（Volta/Turing GPU）：** 防止 5 位指数的梯度下溢。
+- **TensorFloat-32（`TF32`）数学模式：** 对 `fp32` 张量运算，同时把内部 matmul 输入舍到 10 位尾数。
 :::
 
 ::: {.col .fig .big}
@@ -1541,8 +1295,8 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 :::
 :::
 
-::: {.slide title="Numerical Hazards: Overflow to NaN and Log-Sum-Exp"}
-[Guarding 16-Bit Range]{.kicker}
+::: {.slide title="数值危险：溢出成 NaN 与 Log-Sum-Exp"}
+[守卫 16 位范围]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1550,7 +1304,7 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 
 @numerics-when-numerics-bite-2
 
-- **Shifted Log-Sum-Exp:** Subtracting $m = \max_i x_i$ before exponentiating prevents $e^{12} \approx 163{,}000 > 65{,}504$ from overflowing to `inf` and `NaN`.
+- **平移的 Log-Sum-Exp：** 求指数前减去 $m = \max_i x_i$，防止 $e^{12} \approx 163{,}000 > 65{,}504$ 溢出为 `inf` 与 `NaN`。
 :::
 
 ::: {.col .fig}
@@ -1559,14 +1313,14 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 :::
 :::
 
-::: {.slide title="Numerical Hazard: Running Sums Stall in 16 Bits"}
-[Accumulating Reductions in fp32]{.kicker}
+::: {.slide title="数值危险：累加和在 16 位中停滞"}
+[以 fp32 累积归约]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @numerics-when-numerics-bite-3
 
-- Between $2$ and $4$, adjacent `fp16` numbers sit $2^{-9}$ apart, so $2 + 2^{-10}$ rounds back to $2.0$ forever; always accumulate sums and normalizations in `fp32`.
+- 在 $2$ 与 $4$ 之间，相邻 `fp16` 数相距 $2^{-9}$，$2 + 2^{-10}$ 永远舍回 $2.0$；求和与归一化始终以 `fp32` 累积。
 :::
 
 ::: {.col .fig}
@@ -1575,32 +1329,32 @@ Training identical Fashion-MNIST MLPs for $1{,}000$ SGD steps at $\eta = 0.01$ a
 :::
 :::
 
-::: {.slide title="Concept Check: Floating-Point Formats & Mixed Precision"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：浮点格式与混合精度"}
+[概念自查]{.kicker}
 
-Work out these three numerical precision questions by hand:
+手工算出这三道数值精度问题：
 
-1. In `bfloat16` (7 mantissa bits), what is the grid spacing between adjacent representable numbers in the interval $[512, 1024)$, and what does `bf16(1000.0) + bf16(1.0)` evaluate to?
-2. A gradient entry has magnitude $g = 2 \times 10^{-6}$. In unscaled `fp16` (`tiny` $= 6.1 \times 10^{-5}$, min subnormal $= 6.0 \times 10^{-8}$), is $g$ normal, subnormal, or zero? What happens when scaled by $S = 2^{16}$?
-3. When dynamic loss scaling encounters an `inf` gradient on step $t$, why must it skip updating Adam's moments $\mathbf{m}$ and $\mathbf{v}$ rather than zeroing out the `inf` entry?
+1. 在 `bfloat16`（7 位尾数）中，区间 $[512, 1024)$ 内相邻可表示数的间隔是多少？`bf16(1000.0) + bf16(1.0)` 求值为什么？
+2. 某梯度条目的量级为 $g = 2 \times 10^{-6}$。在未缩放的 `fp16`（`tiny` $= 6.1 \times 10^{-5}$、最小次正规 $= 6.0 \times 10^{-8}$）中，$g$ 是规格数、次正规还是零？乘以 $S = 2^{16}$ 后呢？
+3. 动态损失缩放在第 $t$ 步遇到 `inf` 梯度时，为什么必须跳过对 Adam 动量 $\mathbf{m}$ 与 $\mathbf{v}$ 的更新，而不是把 `inf` 条目清零？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **Spacing is $2^{9 - 7} = 4.0$, so $1000.0 + 1.0 = 1000.0$:** Since $512 = 2^9$, adjacent `bf16` values sit $4$ apart; an increment of $1$ is less than half a grid step ($2.0$) and vanishes.
-2. **Subnormal unscaled ($\sim 5$ bits of precision left); normal when scaled:** $S \cdot g = 65{,}536 \times 2 \times 10^{-6} \approx 0.131$, restoring full 10-bit `fp16` precision.
-3. **Updating $\mathbf{m}, \mathbf{v}$ with `inf` permanently poisons Adam with `NaN`s**, while replacing `inf` with $0$ corrupts the running moment history for the largest-gradient parameters.
+1. **间隔为 $2^{9 - 7} = 4.0$，故 $1000.0 + 1.0 = 1000.0$：** $512 = 2^9$，相邻 `bf16` 值相距 $4$；增量 $1$ 小于半个格步（$2.0$），消失。
+2. **未缩放为次正规（约剩 5 位精度）；缩放后为规格数：** $S \cdot g = 65{,}536 \times 2 \times 10^{-6} \approx 0.131$，恢复完整的 10 位 `fp16` 精度。
+3. **用 `inf` 更新 $\mathbf{m}, \mathbf{v}$ 会把 Adam 永久毒化成 `NaN`**，而把 `inf` 换成 $0$ 会损坏最大梯度参数的滚动动量历史。
 :::
 :::
 
-::: {.slide title="Summary: Numerical Formats and Mixed Precision"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：数值格式与混合精度"}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Format trade-offs:** `fp32` ($1+8+23$) holds master weights, Adam moments, and reductions; `bf16` ($1+8+7$) matches `fp32` range without loss scaling; `fp16` ($1+5+10$) requires dynamic loss scaling $S \cdot L$.
-- **Mixed precision (AMP):** Casts `fp32` master weights to 16 bits for matmuls and activations, matching `fp32` convergence while halving activation memory.
-- **Stable reductions:** Use shifted `logsumexp` and `fp32` accumulators to prevent overflow and running-sum stagnation.
+- **格式权衡：** `fp32`（$1+8+23$）存放主权重、Adam 动量与归约；`bf16`（$1+8+7$）与 `fp32` 同范围、免损失缩放；`fp16`（$1+5+10$）需要动态损失缩放 $S \cdot L$。
+- **混合精度（AMP）：** 把 `fp32` 主权重转成 16 位做 matmul 与激活，在激活内存减半的同时保持 `fp32` 的收敛。
+- **稳定的归约：** 用平移的 `logsumexp` 与 `fp32` 累加器，防止溢出与累加和停滞。
 :::
 
 ::: {.col .fig .big}

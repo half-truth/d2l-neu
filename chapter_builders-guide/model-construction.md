@@ -3,38 +3,16 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Modules and Model Construction
+# 模块与模型构建
 :label:`sec_model_construction`
 
-The multilayer perceptron in :numref:`sec_mlp-implementation` had just four
-parameter arrays, small enough to manage by hand. Real-world architectures are
-far more intricate. A modern residual network for computer vision stacks dozens
-or hundreds of layers, and a language model such as Llama 3 8B
-:cite:`Grattafiori.Dubey.Jauhri.ea.2024`, holding 8 billion parameters across 32
-identical transformer blocks, spreads its weights over 291 separate arrays. Every
-single one of those arrays must reach the optimizer, be written into
-checkpoints, and move onto the GPU. Worse, omitting an array raises no syntax
-error: it simply sits silently untrained or unsaved.
+:numref:`sec_mlp-implementation` 中的多层感知机只有四个参数数组，小到可以手工管理。真实世界的架构要复杂得多。一个现代的计算机视觉残差网络堆叠几十上百层，而像 Llama 3 8B 这样的语言模型 :cite:`Grattafiori.Dubey.Jauhri.ea.2024` 在 32 个相同的 transformer 块中容纳 80 亿参数，把权重摊在 291 个独立的数组上。每一个数组都必须到达优化器、被写进检查点、并搬到 GPU 上。更糟的是，漏掉一个数组不会引发任何语法错误：它只是沉默地停留在未训练或未保存的状态。
 
-Deep learning frameworks solve this bookkeeping problem with a single recursive
-abstraction: the *module*. A module can represent an individual layer, a group
-of layers, or an entire model. It owns parameters, owns child modules, and
-defines a forward computation mapping inputs to outputs. Because modules nest
-inside other modules, any architecture forms a tree of modules
-(:numref:`fig_blocks`). Every framework discovers all parameters by traversing
-this tree, provided each child is properly *registered* with its parent.
+深度学习框架用一个递归抽象解决这一簿记问题：*模块*（module）。一个模块可以表示单个层、一组层或整个模型。它拥有参数、拥有子模块，并定义一个从输入映射到输出的前向计算。由于模块可以嵌套在其他模块内，任何架构都构成一棵模块树（:numref:`fig_blocks`）。只要每个子模块都被正确地*注册*（register）到其父模块，每个框架都会通过遍历这棵树发现所有参数。
 
-This section is hands-on, and readers who have already built custom modules can
-skim the basics. Do not skip how registration works and how it fails silently,
-however, because that bug is notoriously easy to hit. We also show how to write
-custom forward computations (such as residual connections), how lazy
-initialization infers shapes on the fly, and how to separate architectural
-hyperparameters into a compact configuration object. Later sections reuse the
-same tree traversal for counting parameters (:numref:`sec_parameters`),
-initializing weights (:numref:`sec_init_param`), saving checkpoints
-(:numref:`sec_read_write`), and placing models on GPUs (:numref:`sec_use_gpu`).
+本节是动手实践，已经构建过自定义模块的读者可以略读基础部分。但不要跳过注册的工作原理以及它如何静默失败——那种 bug 出了名地容易踩到。我们还将展示如何编写自定义前向计算（如残差连接）、惰性初始化如何即时推断形状，以及如何把架构超参数分离进一个紧凑的配置对象。后续小节复用同一棵树的遍历来计数参数（:numref:`sec_parameters`）、初始化权重（:numref:`sec_init_param`）、保存检查点（:numref:`sec_read_write`）与把模型放上 GPU（:numref:`sec_use_gpu`）。
 
-![The module tree of the residual MLP that we build at the end of this section. Each edge carries the name under which the parent registered the child, and the path of names from the root to a parameter is the name of that parameter, here `1.body.0.weight`. Blocks 2 to 4 repeat block 1.](../img/bg-module-names.svg)
+![本节末尾将构建的残差 MLP 的模块树。每条边携带父模块注册子模块时所用的名字，从根到某参数的路径即该参数的名字，此处为 `1.body.0.weight`。块 2 到 4 与块 1 相同。](../img/bg-module-names.svg)
 :label:`fig_blocks`
 
 ```{.python .input #model-construction-modules-and-model-construction}
@@ -77,31 +55,26 @@ from d2l import jax as d2l
 from dataclasses import dataclass
 ```
 
-## The Module Abstraction
+## 模块抽象
 
-### Sequential Containers and the Registry
+### Sequential 容器与注册表
 
-Every model we have written since :numref:`sec_oo-design` has been a module:
-`d2l.Module` subclasses each framework's base module class. The fastest way to
-assemble a pipeline of layers is a *sequential container*, which chains its
-children together one after another. Below we construct an MLP with one hidden
-layer of 256 ReLU units and 10 outputs, matching :numref:`sec_mlp-implementation`, and
-pass in a minibatch of two examples with 20 features each.
+自 :numref:`sec_oo-design` 以来我们写的每个模型都是模块：`d2l.Module` 子类化各框架的基类模块。组装层流水线最快的方式是*顺序容器*（sequential container），它把子模块按先后链在一起。下面构建一个带 256 个 ReLU 单元隐藏层、10 个输出的 MLP，与 :numref:`sec_mlp-implementation` 一致，并传入每例 20 个特征、含两个样本的小批量。
 
 :begin_tab:`mxnet`
-In Gluon the base class is `nn.Block`, `nn.Sequential` adds layers via `add`, and `initialize()` prepares parameters before the first call (:numref:`sec_lazy_init`).
+在 Gluon 中基类是 `nn.Block`，`nn.Sequential` 经 `add` 添加层，`initialize()` 在首次调用前准备参数（:numref:`sec_lazy_init`）。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch the base class is `nn.Module` and `nn.Sequential` chains layers passed as arguments.
+在 PyTorch 中基类是 `nn.Module`，`nn.Sequential` 把作为参数传入的层链在一起。
 :end_tab:
 
 :begin_tab:`tensorflow`
-In Keras the base class is `tf.keras.layers.Layer` (with training methods on `tf.keras.Model`) and `tf.keras.Sequential` chains a list of layers.
+在 Keras 中基类是 `tf.keras.layers.Layer`（训练方法在 `tf.keras.Model` 上），`tf.keras.Sequential` 把层的列表链在一起。
 :end_tab:
 
 :begin_tab:`jax`
-In Flax NNX the base class is `nnx.Module`, `nnx.Sequential` chains its arguments, and layers allocate parameters at construction using `rngs`.
+在 Flax NNX 中基类是 `nnx.Module`，`nnx.Sequential` 链起其参数，层在构造时用 `rngs` 分配参数。
 :end_tab:
 ```{.python .input #model-construction-the-module-abstraction-1}
 %%tab mxnet
@@ -141,24 +114,22 @@ X = jax.random.uniform(d2l.get_key(), (2, 20))
 net(X).shape
 ```
 
-Under the hood, the container stores its children in an ordered *registry*
-mapping names to child modules, and its forward pass iterates through that table
-in insertion order.
+在幕后，容器把子模块存进一个有序的*注册表*（registry），把名字映射到子模块，其前向传播按插入顺序遍历这张表。
 
 :begin_tab:`mxnet`
-Printing the block displays its children keyed by index (`0`, `1`).
+打印该块会显示以索引（`0`、`1`）为键的子模块。
 :end_tab:
 
 :begin_tab:`pytorch`
-`named_children` yields `(name, module)` pairs (`'0'`, `'1'`, `'2'`).
+`named_children` 产出 `(名字, 模块)` 对（`'0'`、`'1'`、`'2'`）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras stores children in `net.layers` with auto-generated names.
+Keras 把子模块存进 `net.layers`，并自动生成名字。
 :end_tab:
 
 :begin_tab:`jax`
-`nnx.state(net, nnx.Param)` lists every parameter by its path through `layers`.
+`nnx.state(net, nnx.Param)` 按 `layers` 中的路径列出每个参数。
 :end_tab:
 ```{.python .input #model-construction-the-module-abstraction-2}
 %%tab mxnet
@@ -181,37 +152,29 @@ net.layers
  for path, value in nnx.state(net, nnx.Param).flat_state()]
 ```
 
-Every tree traversal over the model begins at this registry. Gathering
-parameters for the optimizer, serializing weights to disk, and moving tensors to
-a GPU all recurse through registered children down to every leaf parameter. As
-far as those operations are concerned, an unregistered layer might as well not
-exist.
+对模型的每次树遍历都从这张注册表出发。为优化器收集参数、把权重序列化到磁盘、把张量搬到 GPU，全都递归穿过已注册的子模块，直达每个叶子参数。对这些操作而言，一个未注册的层形同不存在。
 
-### Subclasses of the Module Class
+### 模块类的子类
 
-A sequential container handles linear chains neatly, but many architectures
-branch, merge, or reuse components. For anything beyond a straight chain, we
-subclass the framework's base module and implement two methods: a constructor
-that creates child modules and a forward method that specifies how data flows
-through them.
+顺序容器能干净地处理线性链，但许多架构会分支、合并或复用组件。对超出直链的一切，我们子类化框架的基类模块并实现两个方法：创建子模块的构造器，以及指定数据如何流经它们的前向方法。
 
 :begin_tab:`mxnet`
-In Gluon the forward method is `forward`.
+在 Gluon 中前向方法是 `forward`。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch the forward method is `forward`.
+在 PyTorch 中前向方法是 `forward`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-In Keras the forward method is `call`.
+在 Keras 中前向方法是 `call`。
 :end_tab:
 
 :begin_tab:`jax`
-In Flax NNX the forward method is `__call__`.
+在 Flax NNX 中前向方法是 `__call__`。
 :end_tab:
 
-Here is the same MLP once more:
+还是同一个 MLP：
 
 ```{.python .input #model-construction-the-module-abstraction-3}
 %%tab mxnet
@@ -260,14 +223,14 @@ class MLP(nnx.Module):
         return self.out(nnx.relu(self.hidden(X)))
 ```
 
-Instantiating `MLP` and invoking `net(X)` dispatches to our custom forward method and maps the $2 \times 20$ input batch `X` to an output tensor of shape `(2, 10)`:
+实例化 `MLP` 并调用 `net(X)` 会分派到我们自定义的前向方法，把 $2 \times 20$ 的输入批 `X` 映射成形状 `(2, 10)` 的输出张量：
 
 :begin_tab:`mxnet`
-In MXNet, `net.initialize()` creates the parameters first.
+在 MXNet 中，先调用 `net.initialize()` 创建参数。
 :end_tab:
 
 :begin_tab:`jax`
-In JAX, the constructor takes an explicit `nnx.Rngs`.
+在 JAX 中，构造器需要一个显式的 `nnx.Rngs`。
 :end_tab:
 
 ```{.python .input #model-construction-the-module-abstraction-4}
@@ -295,34 +258,24 @@ net = MLP(nnx.Rngs(d2l.get_key()))
 net(X).shape
 ```
 
-Two mechanisms do the heavy lifting behind the scenes. First, assigning
-`self.hidden = ...` is not plain Python attribute storage: the base module
-intercepts assignment via `__setattr__`, notices that the value is a module, and
-registers it under the attribute name (`hidden` and `out`). That automatic
-registration is all it takes for both layers' parameters to reach the optimizer.
-Second, we never have to write a backward method: automatic differentiation
-(:numref:`sec_autograd`) derives the gradients directly from the operations
-performed during the forward pass.
+幕后有两个机制在承担重活。第一，`self.hidden = ...` 并非普通的 Python 属性存储：基类模块经 `__setattr__` 拦截赋值，发现值是一个模块，就以属性名（`hidden` 与 `out`）注册它。正是这一自动注册，让两个层的参数得以到达优化器。第二，我们从不需写 backward 方法：自动微分（:numref:`sec_autograd`）直接从前向传播执行的运算推导梯度。
 
-Always invoke a module as `net(X)`.
+始终以 `net(X)` 的方式调用模块。
 
 :begin_tab:`mxnet, pytorch`
-Calling `forward` directly skips the hooks that `__call__` runs (:numref:`sec_repro`).
+直接调用 `forward` 会跳过 `__call__` 运行的钩子（:numref:`sec_repro`）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Calling `call` directly skips `__call__`, which builds deferred variables on the first call (:numref:`sec_lazy_init`).
+直接调用 `call` 会跳过 `__call__`，后者在首次调用时构建延迟变量（:numref:`sec_lazy_init`）。
 :end_tab:
 
-## Module Containers
+## 模块容器
 :label:`subsec_model-construction-sequential`
 
-### Writing a Container
+### 编写一个容器
 
-A sequential container has just two responsibilities: register each child module
-as it is added, and pass the input through them in order. Implementing a minimal
-version ourselves clarifies exactly how registration works—and where it can go
-wrong.
+顺序容器只有两个职责：添加每个子模块时注册它，并按顺序把输入传递给它们。自己实现一个最小版本，能弄清注册究竟如何工作——以及会在哪里出错。
 
 ```{.python .input #model-construction-sequential-and-friends-containers-1}
 %%tab mxnet
@@ -381,21 +334,21 @@ class MySequential(nnx.Module):
 ```
 
 :begin_tab:`mxnet`
-`register_child` adds a block to the registry (which stores weak references, so `self._layers` keeps the blocks alive).
+`register_child` 把块加入注册表（其中存弱引用，所以 `self._layers` 让块保持存活）。
 :end_tab:
 
 :begin_tab:`pytorch`
-`add_module` registers each child by string index, and `children()` iterates over the registry in insertion order.
+`add_module` 以字符串索引注册每个子模块，`children()` 按插入顺序遍历注册表。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras's `__setattr__` automatically scans inside Python lists, tuples, and dicts, tracking every layer in `self.modules`.
+Keras 的 `__setattr__` 自动扫描 Python 列表、元组与字典内部，跟踪 `self.modules` 中的每个层。
 :end_tab:
 
 :begin_tab:`jax`
-`nnx.List` wraps a sequence of modules as a graph-tracked container under `modules`.
+`nnx.List` 把模块序列包装成 `modules` 之下受图跟踪的容器。
 :end_tab:
-Our custom `MySequential` behaves just like the built-in container:
+我们自定义的 `MySequential` 行为与内置容器完全一致：
 
 ```{.python .input #model-construction-sequential-and-friends-containers-2}
 %%tab mxnet
@@ -427,22 +380,16 @@ net = MySequential(nnx.Linear(20, 256, rngs=rngs), nnx.relu,
 net(X).shape
 ```
 
-### Layers in a Plain List
+### 普通列表里的层
 
-What happens if we store layers in an ordinary Python `list`, as anyone
-unfamiliar with module registration naturally would? The forward pass can still
-loop over the list, but a plain `list` is not a module. Does the framework still
-discover the layers inside it?
+如果不熟悉模块注册的人那样，把层存进普通的 Python `list` 会发生什么？前向传播仍能遍历这个列表，但普通 `list` 不是模块。框架还会发现其中的层吗？
 
 :begin_tab:`mxnet`
-The block below keeps its layers in a plain list. `net.initialize()` walks
-the registry and cannot reach them, so we initialize each layer by hand to
-get a forward pass at all:
+下面的块把层保存在普通列表里。`net.initialize()` 遍历注册表，够不到它们，因此我们只能手动初始化每一层，前向传播才跑得起来：
 :end_tab:
 
 :begin_tab:`tensorflow`
-In Keras the plain list is the ordinary way to hold a stack of layers,
-because the attribute scan looks inside lists:
+在 Keras 中，普通列表正是持有层堆叠的常规方式，因为属性扫描会深入列表内部：
 :end_tab:
 
 ```{.python .input #model-construction-sequential-and-friends-containers-3}
@@ -514,19 +461,19 @@ except ValueError as e:
 ```
 
 :begin_tab:`mxnet`
-The forward pass succeeds, yet `collect_params()` is empty. While a completely empty parameter dict makes `Trainer` fail immediately, a *partly* registered model (where outer layers are attributes and inner layers sit in a plain list) fails silently during training. We take one SGD step on such a model and check which weights move:
+前向传播成功，可 `collect_params()` 是空的。完全空的参数字典会让 `Trainer` 立刻失败，而*部分*注册的模型（外层是属性、内层藏在普通列表里）则在训练中静默失败。我们在这样的模型上走一步 SGD，检查哪些权重动了：
 :end_tab:
 
 :begin_tab:`pytorch`
-The forward pass succeeds, yet `net.parameters()` is empty because `__setattr__` treats a plain Python `list` as an ordinary attribute rather than a module container. Worse than a completely empty model (which `torch.optim.SGD` rejects) is a *partly* registered model whose outer layers are attributes and inner layers sit in a plain list. We take one SGD step and check which weights move:
+前向传播成功，可 `net.parameters()` 是空的，因为 `__setattr__` 把普通 Python `list` 当作普通属性而非模块容器。比完全空的模型（`torch.optim.SGD` 会拒绝它）更糟的是*部分*注册的模型：外层是属性、内层藏在普通列表里。我们走一步 SGD，检查哪些权重动了：
 :end_tab:
 
 :begin_tab:`tensorflow`
-Because Keras scans inside Python lists assigned to attributes, all 7,946 parameters ($20 \cdot 256 + 256 + 256 \cdot 10 + 10$) are tracked automatically. Instead, the structural bug Keras forbids is attaching a new layer *after* the model has already been built:
+由于 Keras 会扫描赋给属性的 Python 列表内部，全部 $7{,}946$ 个参数（$20 \cdot 256 + 256 + 256 \cdot 10 + 10$）都被自动跟踪。相反，Keras 禁止的结构性错误是模型*已经构建之后*再附加新层：
 :end_tab:
 
 :begin_tab:`jax`
-NNX immediately raises a `ValueError` at construction when a plain Python list holds modules, naming `nnx.List` as the fix so a partly registered model can never be constructed silently:
+当普通 Python 列表持有模块时，NNX 在构造处立即抛出 `ValueError`，并点名 `nnx.List` 是修法，因此部分注册的模型根本无法被静默构造出来：
 :end_tab:
 ```{.python .input #model-construction-layers-in-a-plain-list-1}
 %%tab mxnet
@@ -564,7 +511,7 @@ class PartlyRegisteredMLP(nn.Module):
 ```
 
 :begin_tab:`mxnet, pytorch`
-To see which layers actually move during training, we snapshot all four weight matrices of `PartlyRegisteredMLP` in `before`, run a single backward pass on `net(X).sum()` followed by one SGD step, and compare each layer's weights against `before`:
+要看训练中哪些层真正在动，把 `PartlyRegisteredMLP` 的全部四个权重矩阵快照进 `before`，对 `net(X).sum()` 做一次反向传播加一步 SGD，再把每层的权重与 `before` 比较：
 :end_tab:
 
 ```{.python .input #model-construction-layers-in-a-plain-list-2}
@@ -593,11 +540,11 @@ optimizer.step()
 ```
 
 :begin_tab:`mxnet`
-Only the outer weights updated. Backpropagation flowed through `self.blocks` to reach `self.first`, but `Trainer` never received the list's parameters (though `collect_params()` does print a warning). Registering each child via `register_child` fixes the bug:
+只有外层的权重更新了。反向传播穿过 `self.blocks` 到达了 `self.first`，但 `Trainer` 从未收到列表里的参数（尽管 `collect_params()` 会打印警告）。用 `register_child` 注册每个子模块即可修复该 bug：
 :end_tab:
 
 :begin_tab:`pytorch`
-Only the outer weights updated, without a single warning or error. Backpropagation flowed through `self.blocks` to reach `self.first`, but the optimizer never saw the middle layers. Wrapping the list in `nn.ModuleList` (or `nn.ModuleDict` for dictionaries) registers every child properly:
+只有外层的权重更新了，而且没有一个警告或错误。反向传播穿过 `self.blocks` 到达了 `self.first`，但优化器从未见到中间各层。把列表包进 `nn.ModuleList`（字典用 `nn.ModuleDict`）即可正确注册每个子模块：
 :end_tab:
 ```{.python .input #model-construction-sequential-and-friends-containers-4}
 %%tab mxnet
@@ -643,42 +590,31 @@ net(X).shape, sum(x.size for _, x in state.flat_state())
 ```
 
 :begin_tab:`mxnet`
-All 7,946 parameters are now registered. In Gluon, register children via attribute assignment, `nn.Sequential`, or `register_child`.
+现在全部 $7{,}946$ 个参数都已注册。在 Gluon 中，经属性赋值、`nn.Sequential` 或 `register_child` 注册子模块。
 :end_tab:
 
 :begin_tab:`pytorch`
-All 7,946 parameters are now registered. Use `nn.Sequential` for straight chains, and `nn.ModuleList` or `nn.ModuleDict` whenever your `forward` method loops or indexes over children manually.
+现在全部 $7{,}946$ 个参数都已注册。直链用 `nn.Sequential`；只要 `forward` 方法手动循环或索引子模块，就用 `nn.ModuleList` 或 `nn.ModuleDict`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras requires all layers to be attached in `__init__` or `build`; any layer reachable from an attribute (including inside lists or dicts) is tracked automatically.
+Keras 要求所有层在 `__init__` 或 `build` 中挂载；从属性可达的任何层（包括列表或字典内部的）都会被自动跟踪。
 :end_tab:
 
 :begin_tab:`jax`
-With `nnx.List` (or `nnx.Dict` for mappings), all 7,946 parameters are registered cleanly.
+用 `nnx.List`（映射用 `nnx.Dict`），全部 $7{,}946$ 个参数干净地完成注册。
 :end_tab:
-## Forward Computation
+## 前向计算
 
-Because a module's forward method is just Python, it can invoke arbitrary tensor
-operations, loops, conditionals, and skip paths. We use this flexibility to
-implement a residual connection, and then see what constraints arise when a
-framework compiles the training step.
+由于模块的前向方法就是普通的 Python 代码，它可以调用任意的张量运算、循环、条件与跳转路径。我们用这种灵活性实现一个残差连接，然后看看框架编译训练步时会带来哪些约束。
 
-### Residual Connections
+### 残差连接
 
-The simplest widely used architecture that is not a straight chain is a
-*residual connection*, which adds a block's input directly to its output
-:cite:`He.Zhang.Ren.ea.2016*1`. Writing $f$ for the block's *body* (here two
-fully connected layers with a ReLU between them), the block computes
+最简单的、广泛使用的非直链架构是*残差连接*（residual connection），它把块的输入直接加到输出上 :cite:`He.Zhang.Ren.ea.2016*1`。记 $f$ 为块的*主体*（body，这里是两层全连接层中间夹一个 ReLU），块计算
 
 $$\mathbf{y} = \mathbf{x} + f(\mathbf{x}).$$
 
-Whenever $f(\mathbf{x}) = \mathbf{0}$, the block reduces to the identity map,
-allowing signals to pass cleanly through deep stacks while each block learns
-only a refinement $f(\mathbf{x})$ rather than rebuilding the representation from
-scratch. The ResNet architectures of :numref:`sec_resnet` rely on this pattern.
-No framework needs a special built-in layer for residual connections: in a
-custom module, it is simply one line, `X + self.body(X)`:
+只要 $f(\mathbf{x}) = \mathbf{0}$，块就退化为恒等映射，让信号干净地穿过深层堆叠，而每个块只学一个精修量 $f(\mathbf{x})$，而非从零重建表示。:numref:`sec_resnet` 的 ResNet 架构依赖的正是这一模式。任何框架都不需要为残差连接内置特殊层：在自定义模块里，它就是一行 `X + self.body(X)`：
 
 ```{.python .input #model-construction-forward-is-just-python-1}
 %%tab mxnet
@@ -732,17 +668,13 @@ class ResidualBlock(nnx.Module):
         return X + self.body(X)
 ```
 
-![A residual block. The input splits into the body, Linear, ReLU, Linear, and an identity path, and the two rejoin by addition.](../img/bg-residual-block.svg)
+![一个残差块。输入分成两路：主体 Linear、ReLU、Linear 与恒等路径，两路经相加汇合。](../img/bg-residual-block.svg)
 :label:`fig_bg_residual-block`
 
-:numref:`fig_bg_residual-block` depicts the wiring. Adding $\mathbf{x}$ and
-$f(\mathbf{x})$ requires their shapes to match, so a residual block takes a
-single hidden width `num_hiddens`.
+:numref:`fig_bg_residual-block` 画出了接线方式。把 $\mathbf{x}$ 与 $f(\mathbf{x})$ 相加要求两者形状一致，因此残差块只取单一的隐藏宽度 `num_hiddens`。
 
 :begin_tab:`tensorflow`
-Keras infers input widths when the layer is built, so the constraint falls
-on the caller: an input with other than `num_hiddens` columns makes the
-addition fail.
+Keras 在层被构建时才推断输入宽度，因此约束落在调用者身上：列数不是 `num_hiddens` 的输入会让相加失败。
 :end_tab:
 
 ```{.python .input #model-construction-forward-is-just-python-2}
@@ -771,31 +703,22 @@ X24 = jax.random.normal(d2l.get_key(), (2, 24))
 block(X24).shape
 ```
 
-A forward method can also depend on values that are neither inputs nor trainable
-parameters. A scalar constant can live as an ordinary Python attribute, whereas
-a tensor tracked from data (such as running input statistics) must be saved in
-checkpoints and moved across devices alongside the model without being updated
-by the optimizer. We cover how to register such non-trainable *buffers* in
-:numref:`subsec_params_buffers`.
+前向方法还可以依赖既非输入也非可训练参数的值。标量常数可以作为普通的 Python 属性存放；而从数据跟踪而来的张量（如输入的滚动统计量）则必须存入检查点、随模型跨设备迁移，但不被优化器更新。:numref:`subsec_params_buffers` 讲述如何注册这类不可训练的*缓冲*（buffer）。
 
-### Eager and Compiled Execution
+### 急切执行与编译执行
 
-So far our forward passes have executed like regular Python, running one
-operation at a time. To eliminate Python overhead and fuse operations, however,
-frameworks can trace a computation once and replay the compiled graph on future
-calls. That speedup comes with a trade-off: compiled execution restricts
-data-dependent Python control flow inside the forward pass.
+到目前为止，我们的前向传播像普通 Python 一样逐条执行运算。为了消除 Python 开销并融合运算，框架可以只对计算做一次追踪，之后的调用重放编译好的图。这种加速是有代价的：编译执行限制了前向传播中依赖数据的 Python 控制流。
 
 :begin_tab:`mxnet, pytorch`
-Both Gluon `Block` and PyTorch `nn.Module` run *eagerly* by default, executing Python statement by statement, so data-dependent control flow works just like NumPy (we cover graph compilation in :numref:`chap_performance`).
+Gluon 的 `Block` 与 PyTorch 的 `nn.Module` 默认都是*急切*（eager）执行，逐条运行 Python 语句，因此依赖数据的控制流用起来与 NumPy 相同（图编译在 :numref:`chap_performance` 中讲）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Direct calls run eagerly, but `d2l.Trainer` compiles training steps with `tf.function` by tracing `call` once on symbolic tensors without concrete values. Because Keras does not apply AutoGraph inside `Layer.call`, a Python `while` loop conditioned on tensor values fails during tracing:
+直接调用是急切执行的，但 `d2l.Trainer` 用 `tf.function` 编译训练步：在无具体值的符号张量上对 `call` 追踪一次。由于 Keras 不在 `Layer.call` 内应用 AutoGraph，以张量值为条件的 Python `while` 循环会在追踪时失败：
 :end_tab:
 
 :begin_tab:`jax`
-Direct calls run eagerly, but `d2l.Trainer` compiles training steps with `nnx.jit` by tracing `__call__` once on abstract *tracers* that carry shapes and dtypes but no values. Branching on a tracer in a Python `while` loop raises an error:
+直接调用是急切执行的，但 `d2l.Trainer` 用 `nnx.jit` 编译训练步：在只携带形状与 dtype、不携带值的抽象*追踪器*（tracer）上对 `__call__` 追踪一次。在 Python `while` 循环里对追踪器做分支会报错：
 :end_tab:
 ```{.python .input #model-construction-forward-is-just-python-4}
 %%tab tensorflow
@@ -839,30 +762,29 @@ except jax.errors.TracerBoolConversionError as e:
 ```
 
 :begin_tab:`tensorflow, jax`
-Eager execution runs the data-dependent loop, whereas tracing rejects converting a symbolic tensor or tracer into a Python `bool` (requiring `tf.while_loop` or `jax.lax.while_loop`). Loops over static model structure, such as iterating over `self.modules`, unroll cleanly at trace time.
+急切执行能运行依赖数据的循环，而追踪会拒绝把符号张量或追踪器转成 Python `bool`（需要 `tf.while_loop` 或 `jax.lax.while_loop`）。对静态模型结构的循环，比如遍历 `self.modules`，则在追踪时干净地展开。
 :end_tab:
-## Lazy Initialization
+## 惰性初始化
 :label:`sec_lazy_init`
 
-### Shapes from Data
+### 来自数据的形状
 
-Many layer libraries let a layer specify only its output dimension at
-construction and infer its input width from the first minibatch.
+许多层的库允许层在构造时只指定输出维度，而从第一个小批量推断输入宽度。
 
 :begin_tab:`mxnet`
-Before the first forward pass, `nn.Dense(256)` creates parameter placeholders with unknown input dimension `-1`:
+首次前向传播之前，`nn.Dense(256)` 创建输入维度未知的参数占位符 `-1`：
 :end_tab:
 
 :begin_tab:`pytorch`
-Before the first forward pass, `nn.LazyLinear(256)` holds an `UninitializedParameter` without a shape:
+首次前向传播之前，`nn.LazyLinear(256)` 持有一个尚无形状的 `UninitializedParameter`：
 :end_tab:
 
 :begin_tab:`tensorflow`
-Before the first call, `Dense(256)` has not allocated any variables at all:
+首次调用之前，`Dense(256)` 根本没有分配任何变量：
 :end_tab:
 
 :begin_tab:`jax`
-NNX layers require explicit input and output widths and allocate their parameters immediately in `__init__`.
+NNX 的层要求显式的输入与输出宽度，并在 `__init__` 中立即分配参数。
 :end_tab:
 ```{.python .input #model-construction-lazy-initialization-shapes-from-data-1}
 %%tab mxnet
@@ -886,7 +808,7 @@ net.weights
 ```
 
 :begin_tab:`mxnet, pytorch, tensorflow`
-Passing the first minibatch `X` through the network cascades shapes from layer to layer and materializes every weight tensor:
+把第一个小批量 `X` 送进网络，形状便逐层级联，物化每个权重张量：
 :end_tab:
 ```{.python .input #model-construction-lazy-initialization-shapes-from-data-2}
 %%tab mxnet
@@ -916,30 +838,24 @@ net = nnx.Sequential(nnx.Linear(20, 256, rngs=rngs), nnx.relu,
  for path, value in nnx.state(net, nnx.Param).flat_state()]
 ```
 
-### Initialization after a Dry Run
+### 试运行之后再初始化
 
-Lazy layers free us from manually propagating input dimensions from layer to
-layer, which quickly becomes error-prone in deep models. The trade-off is that
-parameters do not exist until data flows through the network: before that first
-pass, we cannot inspect parameter counts or run shape-dependent initializers
-such as Xavier initialization (:numref:`subsec_xavier`). A lazy model therefore needs its initializer either recorded up front or
-applied after a *dry run* (a single forward pass on a dummy minibatch whose
-output is discarded) that materializes every shape.
+惰性层免去了从层到层手动传递输入维度的功夫——这在深模型中很快就会出错。代价是：参数在数据流过网络之前并不存在；在那第一次传播之前，我们无法检查参数数量，也无法运行依赖形状的初始化器（如 Xavier 初始化，:numref:`subsec_xavier`）。因此惰性模型需要把初始化器提前记录，或在一次*试运行*（dry run，对哑小批量做一次前向传播、丢弃其输出，从而物化全部形状）之后再施加。
 
 :begin_tab:`mxnet`
-`net.initialize(init.Xavier())` records the initializer upfront and applies it automatically on the first forward pass.
+`net.initialize(init.Xavier())` 提前记录初始化器，并在首次前向传播时自动应用。
 :end_tab:
 
 :begin_tab:`pytorch`
-`d2l.Module.apply_init` runs one forward pass without tracking gradients to materialize lazy shapes, then applies an initializer callback across the module tree via `self.apply`:
+`d2l.Module.apply_init` 先做一次不跟踪梯度的前向传播以物化惰性形状，再经 `self.apply` 把初始化器回调施加到整棵模块树上：
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras layers take `kernel_initializer` at construction and apply it when `build` runs (either on the first data call or via `net.build((None, 20))`).
+Keras 的层在构造时接收 `kernel_initializer`，并在 `build` 运行时应用（或在首次数据调用时，或经 `net.build((None, 20))`）。
 :end_tab:
 
 :begin_tab:`jax`
-`nnx.Linear` takes `kernel_init` and draws weights immediately in the constructor.
+`nnx.Linear` 接收 `kernel_init`，并在构造器中立即抽取权重。
 :end_tab:
 ```{.python .input #model-construction-lazy-initialization-shapes-from-data-3}
 %%tab pytorch
@@ -953,9 +869,7 @@ def apply_init(self, inputs, init=None):
 ```
 
 :begin_tab:`pytorch`
-`nn.Module.apply(fn)` calls `fn` on every module of the tree, children
-before their parents: one more task that is a walk over the tree. Here is
-`apply_init` with Xavier's uniform initializer:
+`nn.Module.apply(fn)` 对树上的每个模块调用 `fn`，子模块先于父模块：这是又一例"遍历树"的任务。下面是搭配 Xavier 均匀初始化器的 `apply_init`：
 :end_tab:
 
 ```{.python .input #model-construction-lazy-initialization-shapes-from-data-4}
@@ -1012,30 +926,15 @@ model = TinyMLP(nnx.Rngs(d2l.get_key()))
  for path, value in nnx.state(model, nnx.Param).flat_state()]
 ```
 
-When should we use lazy layers versus explicit dimensions? For rapid prototyping
-on unfamiliar datasets, lazy layers are handy. For production models whose
-parameters we want to count, initialize programmatically, or instantiate from a
-configuration file without dummy data, declaring explicit input and output
-widths is cleaner, and that is the convention we adopt for the rest of this
-chapter.
+什么时候该用惰性层、什么时候用显式维度？在不熟悉的数据集上快速原型时，惰性层很方便。对生产模型——我们要计数参数、以编程方式初始化、或在不依赖哑数据的情况下从配置文件实例化——声明显式的输入与输出宽度更清爽；这也是本章其余部分采用的约定。
 
-## Models from a Config
+## 从配置构建模型
 
-### Configs and Builders
+### 配置与构建器
 
-Can we reconstruct a trained model from its saved weight tensors alone? Not
-entirely. A trained model consists of both numerical arrays and the code that
-interprets them. Every width and depth we wrote earlier was hardcoded directly
-into constructor calls; a weights file reflects those choices only indirectly
-(tensor shapes reveal layer widths, but nothing in the arrays reveals a
-parameter-free choice such as ReLU vs. tanh).
+仅凭保存的权重张量，能否还原一个训练好的模型？不能完全还原。训练好的模型既包括数值数组，也包括解释这些数组的代码。前文写下的每个宽度和深度都硬编码在构造器调用里；权重文件只能间接反映这些选择（张量形状能揭示层的宽度，但数组无法揭示无参数的选择，如 ReLU vs. tanh）。
 
-Architectural hyperparameters that vary across experiments therefore belong in a
-dedicated *configuration* object (*config*) that can be logged alongside metrics
-and saved next to checkpoints, while the topology itself (what each block
-computes and how blocks wire together) lives in code. Below, a Python `dataclass`
-captures four architectural fields, and a `build` factory function turns any
-config into a complete module tree:
+因此，随实验而变的架构超参数应放进专门的*配置*（configuration，*config*）对象，它可以与指标一起记录、与检查点一起保存；而拓扑本身（每个块计算什么、块之间如何接线）留在代码中。下面用一个 Python `dataclass` 捕捉四个架构字段，一个 `build` 工厂函数把任意配置变成完整的模块树：
 
 ```{.python .input #model-construction-building-from-a-config-1}
 %%tab mxnet
@@ -1105,13 +1004,7 @@ def build(cfg: MLPConfig, rngs=None) -> nnx.Module:
         nnx.Linear(cfg.num_hiddens, cfg.num_outputs, rngs=rngs))
 ```
 
-A single config completely specifies an instance of the architecture: an input
-projection from `num_inputs` to `num_hiddens`, `num_blocks` residual blocks, and
-an output head. Notice that `blocks` starts as a temporary Python list, which is
-completely safe here because unpacking it into the sequential container
-registers every block immediately. Because every layer specifies both its input
-and output widths, we can inspect and count parameters right away without a dry
-run.
+一份配置完全确定了该架构的一个实例：从 `num_inputs` 到 `num_hiddens` 的输入投影、`num_blocks` 个残差块、以及一个输出头。注意 `blocks` 起初是一个临时的 Python 列表，这里完全安全，因为把它解包进顺序容器的那一刻，每个块就都被注册了。由于每个层都同时指定输入与输出宽度，我们可以立即检查并计数参数，无需试运行。
 
 ```{.python .input #model-construction-building-from-a-config-2}
 %%tab mxnet
@@ -1164,17 +1057,13 @@ net(jax.random.uniform(d2l.get_key(), (2, 784))).shape
 
 ### Counting Parameters
 
-A config also lets us calculate a model's exact parameter count on paper before
-allocating any memory. The input projection has $784 \cdot 256 + 256 = 200{,}960$
-parameters, each residual block contains two dense layers totaling
-$2 \cdot (256 \cdot 256 + 256) = 131{,}584$ parameters, and the output layer
-adds $256 \cdot 10 + 10 = 2{,}570$, giving
+### 参数计数
+
+配置还让我们在分配任何内存之前，就在纸面上算出模型精确的参数量。输入投影有 $784 \cdot 256 + 256 = 200{,}960$ 个参数，每个残差块含两个稠密层共 $2 \cdot (256 \cdot 256 + 256) = 131{,}584$ 个参数，输出层再加 $256 \cdot 10 + 10 = 2{,}570$，总计
 
 $$200{,}960 + 4 \cdot 131{,}584 + 2{,}570 = 729{,}866$$
 
-parameters in all—dominated by the residual blocks. Scaling the model up now
-takes changing two config fields rather than editing model code, and walking the
-parameter tree verifies our calculation:
+个参数——大头是残差块。此后放大模型只需改两个配置字段，而不必编辑模型代码；遍历参数树即可验证计算：
 
 ```{.python .input #model-construction-building-from-a-config-4}
 %%tab mxnet
@@ -1209,151 +1098,64 @@ for cfg in (MLPConfig(), MLPConfig(num_hiddens=512, num_blocks=8)):
           f'{n:,} parameters')
 ```
 
-Doubling the hidden width quadruples the parameter count inside each block, and
-doubling the number of blocks doubles that total, so the larger config contains
-more than six times as many parameters. Real-world foundation models follow the
-exact same pattern: our 8B language model is specified by a compact config
-(e.g., 32 blocks, hidden width 4,096) paired with builder code that materializes
-the module tree.
+隐藏宽度翻倍使每个块内的参数量变为四倍，块数翻倍使总量再翻倍，因此更大的配置含有六倍以上的参数。真实世界的基础模型遵循完全相同的模式：我们的 8B 语言模型由一份紧凑的配置（如 32 个块、隐藏宽度 4,096）加上物化模块树的构建器代码来定义。
 
-Keep in mind that a config stores hyperparameters, not implementation code.
-Restoring a model from a checkpoint requires all three pieces: the weights, the
-config, and the matching `build` function and block definitions. In
-:numref:`sec_read_write`, we save the weights and config together, while version
-control takes care of the code.
+请记住，配置存储的是超参数，而非实现代码。从检查点恢复模型需要三样东西齐全：权重、配置，以及配套的 `build` 函数与块定义。:numref:`sec_read_write` 中，我们把权重与配置保存在一起，代码则交给版本控制。
 
-So far we have only located and counted parameters without inspecting what lives
-inside them. In :numref:`sec_parameters`, we open up the tensors a model owns,
-account for how much memory training consumes, and see how to share or freeze
-weights.
+到目前为止，我们只是定位并计数了参数，没有查看它们的内部。:numref:`sec_parameters` 中，我们将打开模型拥有的张量，核算训练消耗的内存，并了解如何共享或冻结权重。
 
-## Summary
+## 小结
 
-Three core ideas anchor model construction. First, every neural network is a
-tree of modules, with each parameter uniquely addressed by its path from the
-root. Second, optimizers, checkpoints, and device transfers all operate by
-walking registered children, so hiding layers inside an unregistered container
-silently excludes them from training and saving. Third, factoring variable
-dimensions into a lightweight config paired with a `build` function makes
-architectures easy to log, scale, and reproduce. On top of these fundamentals,
-custom forward methods give us full Python flexibility (subject to tracing
-constraints under compiled execution), while lazy layers offer convenience for
-quick experiments at the cost of deferring shape creation until a dry run.
+模型构建锚定在三个核心思想上。第一，每个神经网络都是一棵模块树，每个参数由其从根出发的路径唯一寻址。第二，优化器、检查点与设备迁移都通过遍历已注册的子模块运作，因此把层藏进未注册的容器会静默地把它们排除在训练与保存之外。第三，把可变的维度分解进一份轻量配置并搭配 `build` 函数，使架构易于记录、缩放与复现。在这些基础之上，自定义前向方法给予我们完整的 Python 灵活性（受编译执行下的追踪约束限制），而惰性层以推迟到试运行才创建形状为代价，换来快速实验的便利。
 
-## Exercises
+## 练习
 
 :begin_tab:`mxnet`
-1. [code] **Unregistered modules.** The plain list in `PlainListMLP` keeps
-   its layers out of `collect_params()`, `initialize()`, and
-   `save_parameters`, and `collect_params()` warns about it. Predict, then
-   verify, what two further operations do to the model.
-    1. Pass a batch through a fresh `PlainListMLP`, call
-       `net.cast('float64')`, check the dtype of
-       `net.layers[0].weight.data()`, and pass a `float64` batch through
-       the model.
-    1. The method `load_parameters` is the inverse of `save_parameters`: it
-       reads a saved parameter file into a model. Run one forward pass
-       through a `RegisteredListMLP`, save it with `save_parameters`, and
-       load the file into a fresh `PlainListMLP` with `load_parameters`.
-    1. Which of these failures are silent and which raise an error? Explain
-       both from the same missing registration.
+1. [code] **未注册的模块。** `PlainListMLP` 的普通列表把它的层挡在 `collect_params()`、`initialize()` 与 `save_parameters` 之外，`collect_params()` 对此会发出警告。预测并验证以下两个操作对模型的影响。
+    1. 把一个批次送进新建的 `PlainListMLP`，调用 `net.cast('float64')`，检查 `net.layers[0].weight.data()` 的 dtype，再把一个 `float64` 批次送进模型。
+    1. `load_parameters` 方法是 `save_parameters` 的逆操作：它把保存的参数文件读进模型。对 `RegisteredListMLP` 跑一次前向传播，用 `save_parameters` 保存，再把文件经 `load_parameters` 载入一个新建的 `PlainListMLP`。
+    1. 哪些失败是静默的、哪些会报错？从同一个缺失的注册解释两者。
 :end_tab:
 
 :begin_tab:`pytorch`
-1. [code] **Unregistered modules.** The plain list in `PlainListMLP` keeps
-   its layers out of `net.parameters()`, `net.to(device)`, and
-   `net.state_dict()`. Predict, then verify, what three further operations
-   do to the model.
-    1. Call `net.apply(init_xavier)` and check whether the weight of
-       `net.layers[0]` changes.
-    1. Add `nn.Dropout(0.5)` after the `nn.ReLU()` in the list, call
-       `net.eval()`, and pass the same input through the model twice.
-    1. The method `load_state_dict` is the inverse of `state_dict`: it
-       copies a dictionary of saved tensors into a model. Call
-       `net.load_state_dict(ModuleListMLP().state_dict())`.
-    1. Which of these failures are silent and which raise an error? Explain
-       all three from the same missing registration.
+1. [code] **未注册的模块。** `PlainListMLP` 的普通列表把它的层挡在 `net.parameters()`、`net.to(device)` 与 `net.state_dict()` 之外。预测并验证以下三个操作对模型的影响。
+    1. 调用 `net.apply(init_xavier)`，检查 `net.layers[0]` 的权重是否变化。
+    1. 在列表中 `nn.ReLU()` 之后加入 `nn.Dropout(0.5)`，调用 `net.eval()`，把同一输入送进模型两次。
+    1. `load_state_dict` 方法是 `state_dict` 的逆操作：它把保存的张量字典复制进模型。调用 `net.load_state_dict(ModuleListMLP().state_dict())`。
+    1. 哪些失败是静默的、哪些会报错？从同一个缺失的注册解释全部三者。
 :end_tab:
 
 :begin_tab:`tensorflow`
-1. [code] **Unregistered modules.** Keras tracks a layer that the
-   constructor assigns to an attribute, but not a `Dense` layer created
-   *inside* `call`. Such a model runs without complaint. Write one, check
-   `len(net.trainable_variables)` after calling it, explain what an
-   optimizer would train, and explain what happens to the layer's weights
-   between two calls.
+1. [code] **未注册的模块。** Keras 跟踪构造器赋给属性的层，但不跟踪在 `call` *内部*创建的 `Dense` 层。这样的模型照常运行。写一个这样的模型，调用后检查 `len(net.trainable_variables)`，解释优化器会训练什么，并解释两次调用之间该层的权重如何变化。
 :end_tab:
 
 :begin_tab:`jax`
-1. [code] **Unregistered containers.** NNX rejects a plain Python list that
-   holds modules and names `nnx.List` and `nnx.data` as repairs.
-    1. Rewrite `ListMLP` twice: once with its two layers in an `nnx.Dict`
-       keyed `'hidden'` and `'out'`, and once with the plain list wrapped
-       in `nnx.data`. Verify that all 7,946 parameters appear in
-       `nnx.state(net, nnx.Param)` in both versions.
-    1. Compare the parameter paths of the two versions with those of
-       `ListMLP`. A checkpoint stores the state as a mapping from paths to
-       arrays. Which of the two rewrites could restore a checkpoint saved
-       from `ListMLP`, and why?
+1. [code] **未注册的容器。** NNX 拒绝持有模块的普通 Python 列表，并点名 `nnx.List` 与 `nnx.data` 是修法。
+    1. 重写 `ListMLP` 两次：一次把两个层放进以 `'hidden'` 与 `'out'` 为键的 `nnx.Dict`，一次把普通列表包进 `nnx.data`。验证两个版本的全部 $7{,}946$ 个参数都出现在 `nnx.state(net, nnx.Param)` 中。
+    1. 把两个版本的参数路径与 `ListMLP` 的比较。检查点把状态存为路径到数组的映射。哪一种重写能恢复从 `ListMLP` 保存的检查点，为什么？
 :end_tab:
 
-2. **Widening a residual block.** `ResidualBlock` requires its input and
-   output widths to agree. Suppose a block maps width $d$ to a larger width
-   $d'$, so its body ends in a $d'$-wide layer and the skip path must also
-   produce width $d'$. Give one way to build that skip path with
-   parameters and one without. For each, count the extra parameters and
-   state which output coordinates still receive the identity path.
+2. **加宽残差块。** `ResidualBlock` 要求输入与输出宽度一致。假设一个块把宽度 $d$ 映到更大的宽度 $d'$，其主体以一个宽 $d'$ 的层结尾，跳连路径也必须产生宽度 $d'$。给出带参数与不带参数的两种跳连路径构建方式。对每一种，数出额外参数量，并说明哪些输出坐标仍接收恒等路径。
 
-3. [code] **A module from scratch.** ● In plain Python and NumPy, without any
-   framework base class, write a `Parameter` class that wraps an array and
-   a minimal `Module` class whose `__setattr__` registers every assigned
-   `Parameter` or `Module`. Give `Module` a `parameters()` method that
-   recurses into the registered children. Write a `Linear` subclass of
-   `Module` that holds a weight and a bias, build a two-layer MLP from two
-   instances of it, and verify that `parameters()` returns all four arrays.
-   Then store the two layers in a plain list, check what `parameters()`
-   returns, and extend `Module` so that the list version finds all four
-   arrays as well.
+3. [code] **从零实现一个模块。** ● 在纯 Python 与 NumPy 中、不用任何框架基类，写一个包装数组的 `Parameter` 类，以及一个最小的 `Module` 类——其 `__setattr__` 注册每个被赋值的 `Parameter` 或 `Module`。给 `Module` 一个递归进入已注册子模块的 `parameters()` 方法。写一个持有权重与偏置的 `Linear` 子类，用它的两个实例构建一个两层 MLP，验证 `parameters()` 返回全部四个数组。然后把两层存进普通列表，检查 `parameters()` 返回什么，并扩展 `Module` 使列表版本也能找到全部四个数组。
 
-    *Adapted from CMU 10-714,
-    [Homework 2](https://github.com/dlsyscourse/hw2), Question 2.*
+    *改编自 CMU 10-714，
+    [Homework 2](https://github.com/dlsyscourse/hw2)，问题 2。*
 
 :begin_tab:`mxnet`
-4. [code] **Lazy input width.** Build an `nn.Sequential` holding
-   `nn.Dense(256, activation='relu')` and `nn.Dense(10)`, call
-   `initialize()`, and pass a batch with 20 features through it, then a
-   batch with 30 features. Explain the outcome from what the first forward
-   pass did to each layer. Then describe a model that accepts inputs of
-   either width while sharing every layer after the first.
+4. [code] **惰性的输入宽度。** 构建一个装有 `nn.Dense(256, activation='relu')` 与 `nn.Dense(10)` 的 `nn.Sequential`，调用 `initialize()`，把 20 个特征的批次送进去，再送一个 30 个特征的批次。从首次前向传播对每层做了什么来解释结果。然后描述一个接受两种宽度输入、同时共享第一层之后所有层的模型。
 :end_tab:
 
 :begin_tab:`pytorch`
-4. [code] **Lazy input width.** Build
-   `net = nn.Sequential(nn.LazyLinear(256), nn.ReLU(), nn.LazyLinear(10))`
-   and pass a batch with 20 features through it, then a batch with 30
-   features. Explain the outcome from what the first forward pass did to
-   each layer. Then describe a model that accepts inputs of either width
-   while sharing every layer after the first.
+4. [code] **惰性的输入宽度。** 构建 `net = nn.Sequential(nn.LazyLinear(256), nn.ReLU(), nn.LazyLinear(10))`，把 20 个特征的批次送进去，再送一个 30 个特征的批次。从首次前向传播对每层做了什么来解释结果。然后描述一个接受两种宽度输入、同时共享第一层之后所有层的模型。
 :end_tab:
 
 :begin_tab:`tensorflow`
-4. [code] **Lazy input width.** Build a `tf.keras.Sequential` holding
-   `tf.keras.layers.Dense(256, activation='relu')` and
-   `tf.keras.layers.Dense(10)`, and pass a batch with 20 features through
-   it, then a batch with 30 features. Explain the outcome from what the
-   first forward pass did to each layer. Then describe a model that accepts
-   inputs of either width while sharing every layer after the first.
+4. [code] **惰性的输入宽度。** 构建一个装有 `tf.keras.layers.Dense(256, activation='relu')` 与 `tf.keras.layers.Dense(10)` 的 `tf.keras.Sequential`，把 20 个特征的批次送进去，再送一个 30 个特征的批次。从首次前向传播对每层做了什么来解释结果。然后描述一个接受两种宽度输入、同时共享第一层之后所有层的模型。
 :end_tab:
 
 :begin_tab:`jax`
-4. [code] **Shared children.** Reusing one child module at several sites
-   turns the module tree of :numref:`fig_blocks` into a graph. Build a
-   small network that uses the same child at two sites. Predict, then
-   verify: does the shared child's parameter set appear once or twice in
-   `nnx.state(net, nnx.Param)`? The function `nnx.split(net)` separates a
-   module into a static graph definition and its state, and `nnx.merge`
-   rebuilds a module from the two. After such a round trip, are the two
-   sites still one object, checked with `is`?
+4. [code] **共享的子模块。** 在多个位置复用同一个子模块，会把 :numref:`fig_blocks` 的模块树变成图。构建一个在两个位置使用同一个子模块的小网络。预测并验证：共享子模块的参数集在 `nnx.state(net, nnx.Param)` 中出现一次还是两次？`nnx.split(net)` 把模块分成静态图定义与其状态，`nnx.merge` 从两者重建模块。经过这样一次往返后，两个位置还是同一个对象吗（用 `is` 检查）？
 :end_tab:
 
 [Discussions](https://d2l.discourse.group/t/36752)
@@ -1364,18 +1166,18 @@ quick experiments at the cost of deferring shape creation until a dry run.
 ::: {.cover}
 [Dive into Deep Learning · §5.1]{.kicker}
 
-Modules and Model Construction<br>**module trees · child registration · containers · residual blocks · lazy shapes · configs**
+模块与模型构建<br>**模块树 · 子模块注册 · 容器 · 残差块 · 惰性形状 · 配置**
 :::
 :::
 
-::: {.slide title="Why Models Need a Recursive Bookkeeping Abstraction"}
-[Motivation & Scale]{.kicker}
+::: {.slide title="为什么模型需要一个递归的簿记抽象"}
+[动机与规模]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Hundreds of distributed weight tensors:** Llama 3 8B stacks 32 transformer blocks of 9 parameter arrays each plus 3 outer arrays, totaling $32 \times 9 + 3 = 291$ distinct tensors.
-- **All-or-nothing lifecycle:** Every tensor must be discovered by the optimizer, serialized into checkpoints, initialized, and transferred to GPU memory.
-- **Silent failure hazard:** Omitting a weight array from the module registry raises no error during a CPU forward pass—those weights simply stay frozen at initialization.
+- **数以百计的分布式权重张量：** Llama 3 8B 堆叠 32 个 transformer 块（每块 9 个参数数组）外加 3 个外层数组，共 $32 \times 9 + 3 = 291$ 个独立张量。
+- **要么全有要么全无的生命周期：** 每个张量都必须被优化器发现、被序列化进检查点、被初始化，并被转移到 GPU 内存。
+- **静默失败的隐患：** 从模块注册表中漏掉一个权重数组，在 CPU 前向传播中不会报任何错——那些权重只是冻结在初始值上。
 :::
 
 ::: {.col .fig .big}
@@ -1384,13 +1186,13 @@ Modules and Model Construction<br>**module trees · child registration · contai
 :::
 :::
 
-::: {.slide title="A Model Is a Tree of Modules Addressed by Path"}
-[The Module Tree]{.kicker}
+::: {.slide title="模型是一棵按路径寻址的模块树"}
+[模块树]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Modules all the way down:** Every layer, composite block, and complete network is a **module** that owns parameters, registers child modules, and defines a forward pass.
-- **Hierarchical paths:** Each edge carries the attribute or index name under which the parent registered the child, so every leaf parameter is uniquely named by its path from the root (e.g., block 1, layer 0, weight).
+- **层层皆是模块：** 每个层、复合块与完整网络都是一个**模块**：拥有参数、注册子模块、定义前向传播。
+- **层级路径：** 每条边携带父模块注册子模块时的属性名或索引名，因此每个叶子参数都由它从根出发的路径唯一命名（如第 1 块、第 0 层、权重）。
 :::
 
 ::: {.col .fig}
@@ -1399,18 +1201,18 @@ Modules and Model Construction<br>**module trees · child registration · contai
 :::
 :::
 
-::: {.slide title="Sequential Containers Chain Registered Children"}
-[The Module Abstraction]{.kicker}
+::: {.slide title="Sequential 容器链接已注册的子模块"}
+[模块抽象]{.kicker}
 
-When layers form a straight pipeline, a sequential container registers each child by integer index and passes activations through them in insertion order:
+当层构成一条直流水线时，顺序容器以整数索引注册每个子模块，并按插入顺序把激活传递下去：
 
 @model-construction-the-module-abstraction-1
 
 @!model-construction-the-module-abstraction-2
 :::
 
-::: {.slide title="Custom Module Subclasses Register Attributes"}
-[Subclassing the Base Module]{.kicker}
+::: {.slide title="自定义模块子类经属性赋值完成注册"}
+[子类化基类模块]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1418,7 +1220,7 @@ When layers form a straight pipeline, a sequential container registers each chil
 
 @model-construction-the-module-abstraction-4
 
-- **Automatic registration via `__setattr__`:** Assigning `self.hidden = ...` inserts the child into the module's child registry; always call `net(X)` to run hooks and builders.
+- **经 `__setattr__` 的自动注册：** 赋值 `self.hidden = ...` 会把子模块插入模块的子模块注册表；始终用 `net(X)` 调用，以运行钩子与构建器。
 :::
 
 ::: {.col .fig}
@@ -1427,13 +1229,13 @@ When layers form a straight pipeline, a sequential container registers each chil
 :::
 :::
 
-::: {.slide title="Every Whole-Model Operation Walks the Module Registry"}
-[Why Registration Matters]{.kicker}
+::: {.slide title="每个整体模型操作都遍历模块注册表"}
+[注册为何重要]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Five recursive tree walks:** Optimizer setup, checkpointing, device transfer, initialization, and mode/hook toggling all walk registered children.
-- **Consequence of an unregistered layer:** Its weights never update, are omitted from checkpoints, stay behind when the model moves to the GPU, and keep training-mode Dropout/BatchNorm during evaluation.
+- **五次递归的树遍历：** 优化器设置、检查点、设备迁移、初始化与模式/钩子切换，全都遍历已注册的子模块。
+- **未注册层的后果：** 其权重永不更新、被排除在检查点之外、模型搬到 GPU 时被落下、评估时仍处于训练模式的 Dropout/BatchNorm。
 :::
 
 ::: {.col .fig .big}
@@ -1442,12 +1244,12 @@ When layers form a straight pipeline, a sequential container registers each chil
 :::
 :::
 
-::: {.slide title="Inside a Sequential Container: Registration + Loop" except="mxnet"}
-[Building a Container]{.kicker}
+::: {.slide title="顺序容器内部：注册 + 循环" except="mxnet"}
+[构建容器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A sequential container only registers children in `__init__` and loops over them in `forward`:
+- 顺序容器只在 `__init__` 中注册子模块，并在 `forward` 中循环遍历它们：
 
 @-model-construction-sequential-and-friends-containers-1
 
@@ -1460,12 +1262,12 @@ When layers form a straight pipeline, a sequential container registers each chil
 :::
 :::
 
-::: {.slide title="Inside a Sequential Container: Registration + Loop" only="mxnet"}
-[Building a Container]{.kicker}
+::: {.slide title="顺序容器内部：注册 + 循环" only="mxnet"}
+[构建容器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A sequential container only registers children in `add` and loops over them in `forward`.
+- 顺序容器只在 `add` 中注册子模块，并在 `forward` 中循环遍历它们。
 :::
 
 ::: {.col .fig}
@@ -1474,20 +1276,20 @@ When layers form a straight pipeline, a sequential container registers each chil
 :::
 :::
 
-::: {.slide title="A Sequential Container in Code" only="mxnet"}
-[Building a Container]{.kicker}
+::: {.slide title="代码中的顺序容器" only="mxnet"}
+[构建容器]{.kicker}
 
 @-model-construction-sequential-and-friends-containers-1
 
 @model-construction-sequential-and-friends-containers-2
 :::
 
-::: {.slide title="Pitfall: Plain Python Lists Hide Layers from PyTorch" only="pytorch"}
-[The Plain-List Trap]{.kicker}
+::: {.slide title="陷阱：普通 Python 列表对 PyTorch 隐藏层" only="pytorch"}
+[普通列表的陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Storing layers inside an ordinary Python `list` (`self.layers = [...]`) allows `forward` to run, but `net.parameters()` is empty (`0` parameters instead of `7,946`):
+- 把层存进普通的 Python `list`（`self.layers = [...]`）后 `forward` 照常运行，但 `net.parameters()` 是空的（`0` 个参数而非 `7,946` 个）：
 
 @model-construction-sequential-and-friends-containers-3
 :::
@@ -1498,12 +1300,12 @@ When layers form a straight pipeline, a sequential container registers each chil
 :::
 :::
 
-::: {.slide title="Pitfall: Plain Python Lists Hide Layers from Gluon" only="mxnet"}
-[The Plain-List Trap]{.kicker}
+::: {.slide title="陷阱：普通 Python 列表对 Gluon 隐藏层" only="mxnet"}
+[普通列表的陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Layers in a plain Python `list` are hidden from `net.initialize()` and `net.collect_params()` (`0` parameters, not `7,946`):
+- 普通 Python `list` 中的层对 `net.initialize()` 与 `net.collect_params()` 不可见（`0` 个参数而非 `7,946` 个）：
 
 @model-construction-sequential-and-friends-containers-3
 :::
@@ -1514,24 +1316,24 @@ When layers form a straight pipeline, a sequential container registers each chil
 :::
 :::
 
-::: {.slide title="A Partly Registered Model Silently Freezes Inner Layers" only="pytorch,mxnet"}
-[The Silent Training Bug]{.kicker}
+::: {.slide title="部分注册的模型静默冻结内层" only="pytorch,mxnet"}
+[静默的训练 bug]{.kicker}
 
-Outer layers as attributes, middle layers in a plain list: the optimizer accepts the model silently.
+外层是属性、中间层在普通列表里：优化器静默地接受了这个模型。
 
 @-model-construction-layers-in-a-plain-list-1
 
 @!model-construction-layers-in-a-plain-list-2
 
-- **Gradients flow, weights stay frozen:** `self.first` updates (`True`), but the optimizer never received `self.blocks`, so their weights never change (`False, False`).
+- **梯度在流、权重冻结：** `self.first` 更新了（`True`），但优化器从未收到 `self.blocks`，它们的权重从不改变（`False, False`）。
 :::
 
-::: {.slide title="Keras Scans Python Lists Assigned to Attributes" only="tensorflow"}
-[Container Registration in Keras]{.kicker}
+::: {.slide title="Keras 会扫描赋给属性的 Python 列表" only="tensorflow"}
+[Keras 中的容器注册]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Keras's `__setattr__` automatically inspects Python lists, tuples, and dicts assigned to model attributes, tracking all $7{,}946$ parameters:
+- Keras 的 `__setattr__` 自动检视赋给模型属性的 Python 列表、元组与字典，跟踪全部 $7{,}946$ 个参数：
 
 @model-construction-sequential-and-friends-containers-3
 :::
@@ -1542,12 +1344,12 @@ Outer layers as attributes, middle layers in a plain list: the optimizer accepts
 :::
 :::
 
-::: {.slide title="Flax NNX Rejects Plain Lists of Modules at Construction" only="jax"}
-[Container Registration in NNX]{.kicker}
+::: {.slide title="Flax NNX 在构造时拒绝持有模块的普通列表" only="jax"}
+[NNX 中的容器注册]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Flax NNX scans attributes during `__init__` and raises an immediate `ValueError` if a plain Python list contains an `nnx.Module`:
+- Flax NNX 在 `__init__` 期间扫描属性，若普通 Python 列表含 `nnx.Module` 则立即抛出 `ValueError`：
 
 @model-construction-sequential-and-friends-containers-3
 :::
@@ -1558,12 +1360,12 @@ Outer layers as attributes, middle layers in a plain list: the optimizer accepts
 :::
 :::
 
-::: {.slide title="Fixing List Registration with Module Containers" only="pytorch"}
-[Registered Collection Containers]{.kicker}
+::: {.slide title="用模块容器修复列表注册" only="pytorch"}
+[已注册的集合容器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Wrap dynamic collections of layers in `nn.ModuleList` (or `nn.ModuleDict`) so all $7{,}946$ parameters register in the module tree:
+- 把动态的层集合包进 `nn.ModuleList`（或 `nn.ModuleDict`），全部 $7{,}946$ 个参数即可注册进模块树：
 
 @model-construction-sequential-and-friends-containers-4
 :::
@@ -1574,12 +1376,12 @@ Outer layers as attributes, middle layers in a plain list: the optimizer accepts
 :::
 :::
 
-::: {.slide title="Fixing List Registration with register_child" only="mxnet"}
-[Registered Collection Containers]{.kicker}
+::: {.slide title="用 register_child 修复列表注册" only="mxnet"}
+[已注册的集合容器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Register each block in a Python list via `self.register_child(layer)` so all $7{,}946$ parameters appear in `net.collect_params()`:
+- 经 `self.register_child(layer)` 注册 Python 列表中的每个块，全部 $7{,}946$ 个参数即出现在 `net.collect_params()` 中：
 
 @model-construction-sequential-and-friends-containers-4
 :::
@@ -1590,12 +1392,12 @@ Outer layers as attributes, middle layers in a plain list: the optimizer accepts
 :::
 :::
 
-::: {.slide title="Keras Forbids Attaching Layers After Build" only="tensorflow"}
-[Structural Integrity in Keras]{.kicker}
+::: {.slide title="Keras 禁止在构建之后附加层" only="tensorflow"}
+[Keras 的结构完整性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Keras locks the module tree once variables are built—attaching a new layer later raises an immediate `ValueError`:
+- 变量一旦构建，Keras 便锁定模块树——之后再附加新层会立即抛出 `ValueError`：
 
 @model-construction-sequential-and-friends-containers-4
 :::
@@ -1606,12 +1408,12 @@ Outer layers as attributes, middle layers in a plain list: the optimizer accepts
 :::
 :::
 
-::: {.slide title="Fixing List Registration with nnx.List" only="jax"}
-[Registered Collection Containers]{.kicker}
+::: {.slide title="用 nnx.List 修复列表注册" only="jax"}
+[已注册的集合容器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Wrapping the sequence of layers in `nnx.List` (or `nnx.Dict`) registers every child module into `nnx.state(net, nnx.Param)`:
+- 把层序列包进 `nnx.List`（或 `nnx.Dict`），把每个子模块注册进 `nnx.state(net, nnx.Param)`：
 
 @model-construction-sequential-and-friends-containers-4
 :::
@@ -1622,17 +1424,17 @@ Outer layers as attributes, middle layers in a plain list: the optimizer accepts
 :::
 :::
 
-::: {.slide title="Custom Forward Passes: The Residual Connection"}
-[Non-Sequential Wiring]{.kicker}
+::: {.slide title="自定义前向传播：残差连接"}
+[非顺序的接线]{.kicker}
 
-A module's forward method can express arbitrary branching and skip paths, such as a **residual block** that adds its input directly to a two-layer transformation $f(\mathbf{x})$:
+模块的前向方法可以表达任意的分支与跳转路径，例如把输入直接加到两层变换 $f(\mathbf{x})$ 上的**残差块**：
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{y} = \mathbf{x} + f(\mathbf{x})$$
 
-- **Identity baseline:** When $f(\mathbf{x}) = \mathbf{0}$, the block acts as the identity map $\mathbf{y} = \mathbf{x}$, letting deep stacks learn incremental refinements.
-- **Shape invariant:** Elementwise addition requires $\mathbf{x}$ and $f(\mathbf{x})$ to share the exact same feature width `num_hiddens`.
+- **恒等基线：** 当 $f(\mathbf{x}) = \mathbf{0}$ 时，块表现为恒等映射 $\mathbf{y} = \mathbf{x}$，让深层堆叠学习增量式的精修。
+- **形状不变量：** 逐元素相加要求 $\mathbf{x}$ 与 $f(\mathbf{x})$ 具有完全相同的特征宽度 `num_hiddens`。
 :::
 
 ::: {.col .fig}
@@ -1641,22 +1443,22 @@ $$\mathbf{y} = \mathbf{x} + f(\mathbf{x})$$
 :::
 :::
 
-::: {.slide title="Implementing a Reusable ResidualBlock Module"}
-[Forward Is Just Python]{.kicker}
+::: {.slide title="实现可复用的 ResidualBlock 模块"}
+[前向传播只是 Python]{.kicker}
 
-No special framework primitive is needed for a skip connection—the forward method simply returns `X + self.body(X)`:
+跳连不需要任何特殊的框架原语——前向方法只需返回 `X + self.body(X)`：
 
 @model-construction-forward-is-just-python-1
 
 @model-construction-forward-is-just-python-2
 :::
 
-::: {.slide title="Eager vs. Compiled Execution: Tracing Constraints" only="tensorflow,jax"}
-[Graph Compilation Limits]{.kicker}
+::: {.slide title="急切 vs. 编译执行：追踪约束" only="tensorflow,jax"}
+[图编译的局限]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- `d2l.Trainer` compiles training steps by tracing `forward` once on symbolic tensors:
+- `d2l.Trainer` 通过在符号张量上对 `forward` 追踪一次来编译训练步：
 
 @model-construction-forward-is-just-python-4
 :::
@@ -1667,13 +1469,13 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Eager Execution vs. Graph Tracing" only="pytorch,mxnet"}
-[Forward Execution Modes]{.kicker}
+::: {.slide title="急切执行 vs. 图追踪" only="pytorch,mxnet"}
+[前向执行模式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Eager execution (default):** Runs line-by-line on concrete values so data-dependent `if`/`while` loops and `print` debugging work directly.
-- **Compiled graph tracing:** Static loops over registered modules (`for block in self.blocks:`) unroll cleanly, whereas data-dependent branches require symbolic control flow.
+- **急切执行（默认）：** 在具体值上逐行运行，依赖数据的 `if`/`while` 循环与 `print` 调试直接可用。
+- **编译图追踪：** 对已注册模块的静态循环（`for block in self.blocks:`）干净展开，而依赖数据的分支需要符号控制流。
 :::
 
 ::: {.col .fig .big}
@@ -1682,12 +1484,12 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Lazy Layers Infer Input Shapes on the First Batch" except="jax"}
-[Deferred Shape Inference]{.kicker}
+::: {.slide title="惰性层在第一个批次上推断输入形状" except="jax"}
+[推迟的形状推断]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Lazy layers specify only their output width at construction and materialize weight matrices on the first forward pass:
+- 惰性层在构造时只指定输出宽度，并在首次前向传播时物化权重矩阵：
 
 @model-construction-lazy-initialization-shapes-from-data-1
 
@@ -1700,12 +1502,12 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Flax NNX Allocates Explicit Shapes at Construction" only="jax"}
-[Eager Parameter Allocation]{.kicker}
+::: {.slide title="Flax NNX 在构造时分配显式形状" only="jax"}
+[急切的参数分配]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Flax NNX layers require both input and output widths (`nnx.Linear(20, 256, rngs=rngs)`) and allocate weights immediately in `__init__`:
+- Flax NNX 的层要求输入与输出宽度（`nnx.Linear(20, 256, rngs=rngs)`），并在 `__init__` 中立即分配权重：
 
 @model-construction-lazy-initialization-shapes-from-data-2
 :::
@@ -1716,12 +1518,12 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Initializing Lazy Models After a Dry Run" except="jax"}
-[Materializing Shapes Before Training]{.kicker}
+::: {.slide title="试运行之后初始化惰性模型" except="jax"}
+[训练前物化形状]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Because variance-scaling initializers depend on $n_{\text{in}}$ and $n_{\text{out}}$, lazy layers must run a dummy forward pass (**dry run**) before custom initialization:
+- 由于方差缩放初始化器依赖 $n_{\text{in}}$ 与 $n_{\text{out}}$，惰性层必须先做一次哑前向传播（**试运行**）再施加自定义初始化：
 
 @model-construction-lazy-initialization-shapes-from-data-4
 :::
@@ -1732,12 +1534,12 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Separating Architecture Configs from Builder Code"}
-[Dataclass Configurations]{.kicker}
+::: {.slide title="把架构配置与构建器代码分离"}
+[dataclass 配置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Production code factors hyperparameters into a serializable `@dataclass` paired with a `build` function.
+- 生产代码把超参数分解进可序列化的 `@dataclass`，并搭配一个 `build` 函数。
 :::
 
 ::: {.col .fig}
@@ -1746,8 +1548,8 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Building a Model from a Config"}
-[Dataclass Configurations]{.kicker}
+::: {.slide title="从配置构建模型"}
+[dataclass 配置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1760,45 +1562,45 @@ No special framework primitive is needed for a skip connection—the forward met
 :::
 :::
 
-::: {.slide title="Exact Parameter Accounting From the Config"}
-[Analytical vs. Tree-Walk Counts]{.kicker}
+::: {.slide title="从配置精确核算参数"}
+[解析计数 vs. 树遍历计数]{.kicker}
 
-With explicit widths in `MLPConfig(num_inputs=784, num_hiddens=256, num_blocks=4, num_outputs=10)`, we can compute the exact parameter count on paper and verify it across the module tree:
+在 `MLPConfig(num_inputs=784, num_hiddens=256, num_blocks=4, num_outputs=10)` 的显式宽度下，可以在纸面上算出精确的参数量，并在模块树上验证：
 
-| Module Component | Shape Formula ($W + b$) | Parameter Count |
+| 模块组件 | 形状公式（$W + b$） | 参数量 |
 |:---|:---|---:|
-| **Input projection (`0`)** | $784 \times 256 + 256$ | $200{,}960$ |
-| **4 Residual blocks (`1..4`)** | $4 \times 2 \times (256 \times 256 + 256)$ | $526{,}336$ |
-| **Output head (`5`)** | $256 \times 10 + 10$ | $2{,}570$ |
-| **Total network** | **10 Linear layers (20 parameter tensors)** | **$729{,}866$** |
+| **输入投影（`0`）** | $784 \times 256 + 256$ | $200{,}960$ |
+| **4 个残差块（`1..4`）** | $4 \times 2 \times (256 \times 256 + 256)$ | $526{,}336$ |
+| **输出头（`5`）** | $256 \times 10 + 10$ | $2{,}570$ |
+| **整网合计** | **10 个线性层（20 个参数张量）** | **$729{,}866$** |
 
 @!model-construction-building-from-a-config-4
 :::
 
-::: {.slide title="Concept Check: Module Trees & Parameter Scaling"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：模块树与参数缩放"}
+[概念自查]{.kicker}
 
-Work out both questions from the `MLPConfig` architecture ($d_{\text{in}}=784$, $K$ residual blocks of width $d$, $d_{\text{out}}=10$):
+就 `MLPConfig` 架构（$d_{\text{in}}=784$、$K$ 个宽 $d$ 的残差块、$d_{\text{out}}=10$）回答两问：
 
-1. Suppose a programmer stores the 4 residual blocks (`d = 256`) in a plain Python `list` (in a framework that does not scan lists) while assigning the input and output layers to `self.first` and `self.last`. How many parameters does the optimizer receive, and what happens on a GPU?
-2. Why does doubling both `num_hiddens` ($256 \to 512$) and `num_blocks` ($4 \to 8$) increase the total parameter count by more than $6\times$ ($729{,}866 \to 4{,}609{,}546$)?
+1. 设程序员把 4 个残差块（$d = 256$）存进普通 Python `list`（在不扫描列表的框架中），同时把输入与输出层赋给 `self.first` 与 `self.last`。优化器收到多少参数？在 GPU 上会发生什么？
+2. 为什么把 `num_hiddens`（$256 \to 512$）与 `num_blocks`（$4 \to 8$）同时翻倍，总参数量的增幅超过 $6\times$（$729{,}866 \to 4{,}609{,}546$）？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **Only $200{,}960 + 2{,}570 = 203{,}530$ parameters** reach the optimizer; the $526{,}336$ block parameters remain frozen. Calling `.to(gpu)` moves only the outer layers, crashing the first forward pass on a CPU/GPU device mismatch.
-2. Each residual block's weights scale **quadratically** with width ($2 d^2$) and linearly with depth ($K$), multiplying block parameters by $2^2 \times 2 = 8\times$ ($526{,}336 \to 4{,}202{,}496$).
+1. **只有 $200{,}960 + 2{,}570 = 203{,}530$ 个参数**到达优化器；$526{,}336$ 个块参数保持冻结。调用 `.to(gpu)` 只搬动外层，首次前向传播会因 CPU/GPU 设备不匹配而崩溃。
+2. 每个残差块的权重随宽度**二次**增长（$2 d^2$）、随深度线性增长（$K$），块参数相乘 $2^2 \times 2 = 8\times$（$526{,}336 \to 4{,}202{,}496$）。
 :::
 :::
 
-::: {.slide title="Summary: Modules and Model Construction"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：模块与模型构建"}
+[要点]{.kicker}
 
-| Concept | Mechanism / Rule | Practical Systems Implication |
+| 概念 | 机制 / 规则 | 实际的系统含义 |
 |:---|:---|:---|
-| **Module tree** | Recursive hierarchy of layers/blocks; leaves hold parameters | Every parameter is uniquely addressed by its dotted root-to-leaf path |
-| **Registration** | `__setattr__` and registered module containers | Unregistered plain lists hide layers from optimizers, checkpoints, and GPUs |
-| **Custom `forward`** | Arbitrary Python tensor code (e.g., $\mathbf{x} + f(\mathbf{x})$); call via `net(X)` | Compiled steps forbid branching on tensor values |
-| **Lazy layers** | Infer $n_{\text{in}}$ on the first minibatch; initialize after a dry run | Handy for quick prototypes; explicit widths are preferred for production |
-| **Config + builder** | Serializable `@dataclass` hyperparameters + `build(cfg)` factory | Reconstructing a model requires weights + config + builder code |
+| **模块树** | 层/块的递归层级；叶子持有参数 | 每个参数由其点分的根到叶路径唯一寻址 |
+| **注册** | `__setattr__` 与已注册的模块容器 | 未注册的普通列表对优化器、检查点与 GPU 隐藏层 |
+| **自定义 `forward`** | 任意的 Python 张量代码（如 $\mathbf{x} + f(\mathbf{x})$）；以 `net(X)` 调用 | 编译后的训练步禁止对张量值做分支 |
+| **惰性层** | 在第一个小批量上推断 $n_{\text{in}}$；试运行后初始化 | 快速原型很方便；生产环境首选显式宽度 |
+| **配置 + 构建器** | 可序列化的 `@dataclass` 超参数 + `build(cfg)` 工厂 | 重建模型需要权重 + 配置 + 构建器代码三者齐全 |
 :::
