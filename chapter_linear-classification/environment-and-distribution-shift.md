@@ -3,12 +3,12 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Environment and Distribution Shift
+# 环境与分布偏移
 :label:`sec_environment-and-distribution-shift`
 
-Every guarantee in :numref:`chap_classification_generalization` rested on one quiet assumption: that deployment data are drawn from the exact same distribution as our training and test sets. In the real world, that assumption breaks constantly. Scanners and cameras get upgraded, seasonal flu waves alter disease prevalence overnight, regional slang evolves, and worse yet, deploying a model can *itself* cause the population to change its behavior. Suppose a bank discovers in historical records that loan applicants wearing Oxfords repay more often than applicants in sneakers, and deploys a classifier that approves Oxfords and rejects sneakers; within weeks, every applicant shows up in Oxfords while the underlying default rate never budges—a textbook example of *Goodhart's law* (when a statistical correlate becomes a decision target, it ceases to be a valid correlate).
+:numref:`chap_classification_generalization` 中的每一条保证都建立在同一个安静的假设上：部署数据与我们的训练、测试集抽自完全相同的分布。真实世界里，这个假设不断被打破。扫描仪与相机升级换代，季节性流感一夜之间改变疾病患病率，地方俚语在演化；更糟的是，部署模型*本身*就可能促使总体改变行为。假设一家银行从历史记录里发现穿牛津鞋的贷款申请人比穿运动鞋的更常按时还款，于是部署一个"批准牛津鞋、拒绝运动鞋"的分类器；几周之内，每个申请人都穿上了牛津鞋，而潜在的违约率纹丝不动——这是*古德哈特定律*（Goodhart's law）的教科书式例子（当一项统计相关成为决策目标时，它就不再是一个有效的相关）。
 
-In this section, we study how to detect and correct distribution shift between a *source distribution* $p_S(\mathbf{x}, y)$ (where we have labeled training data) and a *target distribution* $p_T(\mathbf{x}, y)$ (where we observe only unlabeled deployment inputs $\mathbf{x}$). We organize the three canonical types of passive shift by which factor of the joint distribution remains invariant, derive and implement *importance-weighted covariate shift correction* and *confusion-matrix label shift correction*, and close with concept shift and feedback loops.
+本节研究如何在*源分布*（source distribution）$p_S(\mathbf{x}, y)$（我们有带标签的训练数据）与*目标分布*（target distribution）$p_T(\mathbf{x}, y)$（只观测到无标签的部署输入 $\mathbf{x}$）之间检测并修正分布偏移。我们按联合分布中保持不变的那个因子组织三种经典的被动偏移类型，推导并实现*重要性加权的协变量偏移修正*与*基于混淆矩阵的标签偏移修正*，最后以概念偏移与反馈回路收尾。
 
 ```{.python .input #environment-and-distribution-shift-a-two-dimensional-example-1}
 %%tab pytorch
@@ -49,46 +49,46 @@ from d2l import mxnet as d2l
 npx.set_np()
 ```
 
-## Types of Distribution Shift
+## 分布偏移的类型
 
-Without *some* structural assumption connecting $p_S(\mathbf{x}, y)$ and $p_T(\mathbf{x}, y)$, adapting to an unlabeled target domain is mathematically impossible: if $p_T(\mathbf{x}) = p_S(\mathbf{x})$ stays identical while the labels of cats and dogs secretly swap overnight ($p_T(y = \textrm{cat} \mid \mathbf{x}) = p_S(y = \textrm{dog} \mid \mathbf{x})$), no algorithm looking only at unlabeled target images can ever detect the swap.
+若没有*某种*连接 $p_S(\mathbf{x}, y)$ 与 $p_T(\mathbf{x}, y)$ 的结构假设，适应无标签的目标域在数学上是不可能的：若 $p_T(\mathbf{x}) = p_S(\mathbf{x})$ 保持不变，而猫和狗的标签一夜之间悄悄对调（$p_T(y = \textrm{cat} \mid \mathbf{x}) = p_S(y = \textrm{dog} \mid \mathbf{x})$），任何只看无标签目标图像的算法都永远无法检测到这次对调。
 
-Every joint distribution factors in two ways:
+每个联合分布都有两种分解方式：
 
 $$p(\mathbf{x}, y) = p(\mathbf{x})\, p(y \mid \mathbf{x}) = p(y)\, p(\mathbf{x} \mid y).$$
 
-Holding one conditional factor invariant while the marginal drifts defines the three classic regimes of distribution shift (:numref:`fig_mdl-clf-shift-types`):
+固定一个条件因子不变而让边缘漂移，即定义了分布偏移的三种经典形态（:numref:`fig_mdl-clf-shift-types`）：
 
-| Shift regime | What changes | What stays fixed | Natural causal setting |
+| 偏移形态 | 变化的是什么 | 不变的是什么 | 天然的因果场景 |
 |:--|:--|:--|:--|
-| **Covariate shift** | $p(\mathbf{x})$ | $p(y \mid \mathbf{x})$ | features $\mathbf{x}$ cause label $y$ |
-| **Label shift** | $p(y)$ | $p(\mathbf{x} \mid y)$ | label $y$ causes features $\mathbf{x}$ |
-| **Concept shift** | $p(y \mid \mathbf{x})$ | often $p(\mathbf{x})$ | label definition drifts over time or space |
+| **协变量偏移** | $p(\mathbf{x})$ | $p(y \mid \mathbf{x})$ | 特征 $\mathbf{x}$ 导致标签 $y$ |
+| **标签偏移** | $p(y)$ | $p(\mathbf{x} \mid y)$ | 标签 $y$ 导致特征 $\mathbf{x}$ |
+| **概念偏移** | $p(y \mid \mathbf{x})$ | 常有 $p(\mathbf{x})$ | 标签定义随时间或空间漂移 |
 
-![Three regimes of distribution shift for a 1D input $x$ and two classes (top: source $p_S$; bottom: target $p_T$; dotted line: optimal decision boundary). Covariate shift moves $p(x)$ while leaving $p(y \mid x)$ and the true boundary fixed; label shift changes the class priors $p(y)$ while keeping $p(x \mid y)$ fixed (shifting the Bayes boundary toward the rarer class); concept shift alters $p(y \mid x)$ directly.](../img/mdl-clf-shift-types.svg)
+![一维输入 $x$、两个类别时分布偏移的三种形态（上：源 $p_S$；下：目标 $p_T$；虚线：最优决策边界）。协变量偏移移动 $p(x)$ 而保持 $p(y \mid x)$ 与真实边界不动；标签偏移改变类先验 $p(y)$ 而保持 $p(x \mid y)$ 不变（把贝叶斯边界推向更稀少的类）；概念偏移直接改变 $p(y \mid x)$。](../img/mdl-clf-shift-types.svg)
 :label:`fig_mdl-clf-shift-types`
 
-### Covariate Shift, Label Shift, and Concept Shift
+### 协变量偏移、标签偏移与概念偏移
 
-1. **Covariate shift ($p(y \mid \mathbf{x})$ invariant):** Natural whenever $\mathbf{x}$ causes $y$. Suppose we train a cat-versus-dog classifier on real photographs (:numref:`fig_cat-dog-train`) and deploy it on cartoons (:numref:`fig_cat-dog-test`). A cartoon cat is still a cat ($p(y \mid \mathbf{x})$ is unchanged), but the marginal input distribution $p(\mathbf{x})$ has shifted into a new region of pixel space. Even though the true Bayes boundary has not moved, a misspecified or capacity-limited model fitted to source photos will focus its accuracy where $p_S(\mathbf{x})$ is dense and can fail badly where $p_T(\mathbf{x})$ lives.
-2. **Label shift ($p(\mathbf{x} \mid y)$ invariant):** Natural whenever $y$ causes $\mathbf{x}$: for instance, diseases cause symptoms, so during a flu epidemic the prevalence $p(y)$ of influenza surges while the symptom distribution $p(\mathbf{x} \mid y)$ of a flu patient stays unchanged. By Bayes' theorem, $p(y \mid \mathbf{x}) \propto p(\mathbf{x} \mid y)\,p(y)$, so a shift in class priors shifts the optimal decision boundary. Correcting label shift requires estimating only $q$ class-prior ratios rather than a high-dimensional density ratio over $\mathbf{x}$.
-3. **Concept shift ($p(y \mid \mathbf{x})$ changes):** The meaning of the label itself changes across geography or time, whether in regional names for soft drinks across U.S. counties (:numref:`fig_popvssoda`), evolving diagnostic criteria, or seasonal shopping intent.
+1. **协变量偏移（$p(y \mid \mathbf{x})$ 不变）：** 只要 $\mathbf{x}$ 导致 $y$，便是自然情形。假设我们在真实照片上训练猫狗分类器（:numref:`fig_cat-dog-train`），却部署到卡通图上（:numref:`fig_cat-dog-test`）。卡通猫仍然是猫（$p(y \mid \mathbf{x})$ 不变），但边缘输入分布 $p(\mathbf{x})$ 已漂移到像素空间的新区域。即便真实的贝叶斯边界没有移动，拟合到源照片上的误设或容量受限的模型会把准确率集中在 $p_S(\mathbf{x})$ 密集之处，并在 $p_T(\mathbf{x})$ 所在之处惨败。
+2. **标签偏移（$p(\mathbf{x} \mid y)$ 不变）：** 只要 $y$ 导致 $\mathbf{x}$，便是自然情形：例如疾病导致症状，于是流感流行期间 $p(y)$ 的患病率激增，而流感病人的症状分布 $p(\mathbf{x} \mid y)$ 保持不变。由贝叶斯定理，$p(y \mid \mathbf{x}) \propto p(\mathbf{x} \mid y)\,p(y)$，故类先验的偏移会移动最优决策边界。修正标签偏移只需估计 $q$ 个类先验比值，而非 $\mathbf{x}$ 上的高维密度比值。
+3. **概念偏移（$p(y \mid \mathbf{x})$ 改变）：** 标签本身的含义随地域或时间改变，无论是美国各县对软饮料的叫法之别（:numref:`fig_popvssoda`）、不断演化的诊断标准，还是季节性的购物意向。
 
-![Source training images for cat vs. dog classification: photographs (illustrations: Lafeez Hossain / 500px / Getty Images; ilkermetinkursova / iStock / Getty Images Plus; GlobalP / iStock / Getty Images Plus; Musthafa Aboobakuru / 500px / Getty Images).](../img/cat-dog-train.png)
+![猫狗分类的源训练图像：照片（图：Lafeez Hossain / 500px / Getty Images; ilkermetinkursova / iStock / Getty Images Plus; GlobalP / iStock / Getty Images Plus; Musthafa Aboobakuru / 500px / Getty Images）。](../img/cat-dog-train.png)
 :label:`fig_cat-dog-train`
 
-![Target deployment images for cat vs. dog classification: cartoons (illustrations: SIBAS_minich / iStock / Getty Images Plus; Ghrzuzudu / iStock / Getty Images Plus; id-work / DigitalVision Vectors / Getty Images; Yime / iStock / Getty Images Plus).](../img/cat-dog-test.png)
+![猫狗分类的目标部署图像：卡通图（图：SIBAS_minich / iStock / Getty Images Plus; Ghrzuzudu / iStock / Getty Images Plus; id-work / DigitalVision Vectors / Getty Images; Yime / iStock / Getty Images Plus）。](../img/cat-dog-test.png)
 :label:`fig_cat-dog-test`
 
-![Geographic concept shift: the most common word for a sweetened carbonated beverage ("pop", "soda", or "coke") across U.S. counties (CC-BY: Alan McConchie, PopVsSoda.com).](../img/popvssoda.png)
+![地理性的概念偏移：美国各县"甜味碳酸饮料"最常见的叫法（"pop"、"soda" 或 "coke"）（CC-BY: Alan McConchie, PopVsSoda.com）。](../img/popvssoda.png)
 :label:`fig_popvssoda`
 
-## Covariate Shift Correction
+## 协变量偏移修正
 :label:`subsec_covariate-shift-correction`
 
-### Importance Weights
+### 重要性权重
 
-At deployment we want to minimize the *target risk* $R_T[f] = \mathbb{E}_{(\mathbf{x}, y) \sim p_T}[l(f(\mathbf{x}), y)]$. Under covariate shift ($p_T(y \mid \mathbf{x}) = p_S(y \mid \mathbf{x}) = p(y \mid \mathbf{x})$), whenever the source support covers the target ($p_S(\mathbf{x}) > 0$ wherever $p_T(\mathbf{x}) > 0$), multiplying and dividing by $p_S(\mathbf{x})$ rewrites the target risk as an expectation over the *source* distribution :cite:`Shimodaira.2000`:
+部署时我们想最小化*目标风险*（target risk）$R_T[f] = \mathbb{E}_{(\mathbf{x}, y) \sim p_T}[l(f(\mathbf{x}), y)]$。在协变量偏移下（$p_T(y \mid \mathbf{x}) = p_S(y \mid \mathbf{x}) = p(y \mid \mathbf{x})$），只要源的支撑覆盖目标（凡 $p_T(\mathbf{x}) > 0$ 处皆有 $p_S(\mathbf{x}) > 0$），对 $p_S(\mathbf{x})$ 乘除便可把目标风险改写成*源*分布上的期望 :cite:`Shimodaira.2000`：
 
 $$
 \begin{aligned}
@@ -99,7 +99,7 @@ R_T[f] &= \sum_{y} \int l(f(\mathbf{x}), y)\, p(y \mid \mathbf{x})\, p_T(\mathbf
 $$
 :eqlabel:`eq_covariate-shift-identity`
 
-where $\beta(\mathbf{x}) = p_T(\mathbf{x}) / p_S(\mathbf{x})$ is the *importance weight* of input $\mathbf{x}$. Approximating :eqref:`eq_covariate-shift-identity` on our $n$ labeled source examples gives *weighted empirical risk minimization*:
+其中 $\beta(\mathbf{x}) = p_T(\mathbf{x}) / p_S(\mathbf{x})$ 是输入 $\mathbf{x}$ 的*重要性权重*（importance weight）。在我们的 $n$ 个带标签源样本上近似 :eqref:`eq_covariate-shift-identity`，得*加权经验风险最小化*：
 
 $$
 \begin{aligned}
@@ -109,14 +109,14 @@ $$
 $$
 :eqlabel:`eq_weighted-empirical-risk-min`
 
-Notice why *support overlap* ($p_S(\mathbf{x}) > 0$ wherever $p_T(\mathbf{x}) > 0$) is non-negotiable: if a medical startup collects diseased blood samples from elderly patients and healthy control samples exclusively from 20-year-old university students, no reweighting can ever manufacture healthy elderly controls where $p_S(\mathbf{x}) = 0$. Even when support overlaps, extreme right-tail ratios (:numref:`fig_mdl-clf-density-ratio`) can cause a handful of points to dominate the sum, collapsing the *effective sample size* $n_{\textrm{eff}} = (\sum_i \beta_i)^2 / \sum_i \beta_i^2$; clipping weights at a cap $\min(\beta_i, c)$ trades a sliver of bias for a much larger $n_{\textrm{eff}}$.
+注意为什么*支撑重叠*（凡 $p_T(\mathbf{x}) > 0$ 处皆有 $p_S(\mathbf{x}) > 0$）是不可妥协的：如果一家医疗创业公司从老年病人那里收集患病血样、却只从 20 岁的大学生那里收集健康对照样本，那么任何重加权都无法在 $p_S(\mathbf{x}) = 0$ 处凭空造出健康的老年对照。即便支撑重叠，极端的右尾比值（:numref:`fig_mdl-clf-density-ratio`）也会让少数几个点主导整个求和，使*有效样本量*（effective sample size）$n_{\textrm{eff}} = (\sum_i \beta_i)^2 / \sum_i \beta_i^2$ 崩塌；把权重在 $\min(\beta_i, c)$ 处截断，用一小条偏倚换一个 $n_{\textrm{eff}}$ 的大幅提升。
 
-![Source density $p_S = \mathcal{N}(0, 1)$, shifted target density $p_T = \mathcal{N}(2, 1)$ (top), and the resulting importance weight $\beta(x_1) = p_T(x_1)/p_S(x_1) = e^{2x_1 - 2}$ on a log scale with clipping threshold $c = 5$ (bottom).](../img/mdl-clf-density-ratio.svg)
+![源密度 $p_S = \mathcal{N}(0, 1)$、偏移后的目标密度 $p_T = \mathcal{N}(2, 1)$（上），以及由此得到的重要性权重 $\beta(x_1) = p_T(x_1)/p_S(x_1) = e^{2x_1 - 2}$（对数尺度，截断阈值 $c = 5$）（下）。](../img/mdl-clf-density-ratio.svg)
 :label:`fig_mdl-clf-density-ratio`
 
-### Estimating Weights with a Domain Classifier
+### 用域分类器估计权重
 
-How can we estimate $\beta(\mathbf{x}) = p_T(\mathbf{x}) / p_S(\mathbf{x})$ without estimating high-dimensional densities $p_S$ and $p_T$ separately? Pool the $n$ source inputs (assigned domain label $z = 0$) with $m$ unlabeled target inputs (assigned domain label $z = 1$) and train a binary logistic regression *domain classifier* $P(z = 1 \mid \mathbf{x}) = \sigma(h(\mathbf{x}))$ with logit $h(\mathbf{x})$. By Bayes' theorem,
+不分别估计高维密度 $p_S$ 与 $p_T$，如何估计 $\beta(\mathbf{x}) = p_T(\mathbf{x}) / p_S(\mathbf{x})$？把 $n$ 个源输入（赋域标签 $z = 0$）与 $m$ 个无标签目标输入（赋域标签 $z = 1$）合并起来，训练一个二元逻辑回归*域分类器*（domain classifier）$P(z = 1 \mid \mathbf{x}) = \sigma(h(\mathbf{x}))$，其 logit 为 $h(\mathbf{x})$。由贝叶斯定理，
 
 $$
 \begin{aligned}
@@ -125,13 +125,13 @@ $$
 \end{aligned}
 $$
 
-Dropping the constant factor $n/m$ (which scales the objective without moving its minimizer), we simply weight each source example by $\beta_i = \exp(h(\mathbf{x}^{(i)}))$ (or $\min(\exp(h(\mathbf{x}^{(i)})), c)$).
+丢掉常数因子 $n/m$（它只缩放目标而不移动最小化子），直接给每个源样本赋权 $\beta_i = \exp(h(\mathbf{x}^{(i)}))$（或 $\min(\exp(h(\mathbf{x}^{(i)})), c)$）即可。
 
-The domain classifier has a second use: it tells us whether there is any shift to correct. If $p_T(\mathbf{x}) = p_S(\mathbf{x})$, nothing separates source inputs from target inputs, and on pooled inputs that it was not trained on the domain classifier stays at chance ($1/2$ when $n = m$). An accuracy clearly above chance is therefore evidence that the inputs have shifted. This check is known as a *classifier two-sample test* :cite:`Lopez-Paz.Oquab.2017`. Label shift has an even cheaper check: run the deployed classifier on the unlabeled target inputs and compare how often it predicts each class with the same frequencies on source validation data. A deployed system should watch both numbers, since a shift has to be noticed before it can be corrected.
+域分类器还有第二个用途：它告诉我们是否存在需要修正的偏移。若 $p_T(\mathbf{x}) = p_S(\mathbf{x})$，没有任何东西能把源输入与目标输入分开，在它没训练过的合并输入上域分类器只能停在随机水平（$n = m$ 时为 $1/2$）。因此明显高于随机的准确率就是输入已发生偏移的证据。这一检查被称为*分类器二样本检验*（classifier two-sample test）:cite:`Lopez-Paz.Oquab.2017`。标签偏移还有更便宜的检查：把部署的分类器跑在无标签的目标输入上，比较它对每个类别的预测频率与源验证数据上的频率是否一致。部署的系统应同时盯着这两个数，因为偏移必须先被察觉才能被修正。
 
-### A Two-Dimensional Example
+### 一个二维示例
 
-Let us watch domain-classifier reweighting rescue a linear classifier on a 2D problem where $p_S = \mathcal{N}(\mathbf{0}, \mathbf{I}_2)$, $p_T = \mathcal{N}((2, 0)^\top, \mathbf{I}_2)$, and the true label is $y = \mathbf{1}(x_2 > \frac{1}{2}x_1^2 - 1)$. Because the true parabolic boundary curves upward, the best linear boundary near $(0, 0)$ is nearly horizontal and fails miserably near $(2, 0)$. We generate $n = 1{,}000$ source and $1{,}000$ target points, fit the logistic domain classifier $h(\mathbf{x})$ to estimate $\beta_i = \exp(h(\mathbf{x}^{(i)}))$, and compare unweighted, importance-weighted, and clipped ($c = 5$) logistic regression:
+来看域分类器重加权如何在二维问题上拯救线性分类器：$p_S = \mathcal{N}(\mathbf{0}, \mathbf{I}_2)$、$p_T = \mathcal{N}((2, 0)^\top, \mathbf{I}_2)$，真实标签为 $y = \mathbf{1}(x_2 > \frac{1}{2}x_1^2 - 1)$。由于真实的抛物线边界向上弯曲，$(0, 0)$ 附近最好的线性边界几乎水平，在 $(2, 0)$ 附近则惨败。生成 $n = 1{,}000$ 个源点与 $1{,}000$ 个目标点，拟合逻辑域分类器 $h(\mathbf{x})$ 估计 $\beta_i = \exp(h(\mathbf{x}^{(i)}))$，再比较无加权、重要性加权与截断（$c = 5$）的逻辑回归：
 
 ```{.python .input #environment-and-distribution-shift-covariate-shift-correction-1}
 rng = np.random.default_rng()
@@ -142,11 +142,7 @@ label = lambda X: (X[:, 1] > 0.5 * X[:, 0]**2 - 1).astype(float)
 y_src, y_tgt = label(X_src), label(X_tgt)   # one labeling rule for both
 ```
 
-Our sole learning primitive is weighted logistic regression trained by
-gradient descent. By :numref:`subsec_softmax_and_derivatives`, the
-cross-entropy gradient with respect to the logit is the residual
-$\sigma(\mathbf{w}^\top \mathbf{x} + b) - y$, so weighting example $i$ by
-$\beta_i$ simply multiplies its residual by $\beta_i$.
+我们唯一的学习原语是经梯度下降训练的加权逻辑回归。由 :numref:`subsec_softmax_and_derivatives`，交叉熵对 logit 的梯度是残差 $\sigma(\mathbf{w}^\top \mathbf{x} + b) - y$，所以给样本 $i$ 赋权 $\beta_i$ 只是把它的残差乘以 $\beta_i$。
 
 ```{.python .input #environment-and-distribution-shift-a-two-dimensional-example-2}
 def fit_logreg(X, y, weights=None, lr=0.1, steps=2000):
@@ -160,7 +156,7 @@ def fit_logreg(X, y, weights=None, lr=0.1, steps=2000):
     return w, b
 ```
 
-First, we pool `X_src` (domain label $z = 0$) and `X_tgt` ($z = 1$) to train our domain classifier `(w_h, b_h)` via `fit_logreg`, compare the learned logit $h(\mathbf{x})$ against the analytical Gaussian log-ratio $2x_1 - 2$, and inspect the resulting source importance weights `beta` and their effective sample size `ess`. The last lines draw fresh source and target inputs and measure how often the domain classifier tells them apart:
+首先，合并 `X_src`（域标签 $z = 0$）与 `X_tgt`（$z = 1$），经 `fit_logreg` 训练域分类器 `(w_h, b_h)`；把学到的 logit $h(\mathbf{x})$ 与解析的高斯对数比 $2x_1 - 2$ 比较；检查得到的源重要性权重 `beta` 与其有效样本量 `ess`。最后几行抽取新的源与目标输入，测量域分类器区分它们的频率：
 
 ```{.python .input #environment-and-distribution-shift-covariate-shift-correction-2}
 z = np.concatenate([np.zeros(n), np.ones(n)])      # domain label: 1 = target
@@ -177,9 +173,9 @@ print(f'domain classifier accuracy on held-out inputs: '
       f'{((X_out @ w_h + b_h > 0) == (z == 1)).mean():.2f} (chance: 0.50)')
 ```
 
-On fresh inputs the domain classifier separates source from target with an accuracy of about $0.84$, against $0.50$ by chance, so this shift is easy to detect. No classifier can do better here: the two Gaussians differ only in the mean of $x_1$, the best rule is $x_1 > 1$, and it is right with probability $\Phi(1) \approx 0.84$, where $\Phi$ is the standard normal distribution function.
+在新输入上，域分类器以约 $0.84$ 的准确率把源与目标分开，随机水平为 $0.50$，说明这个偏移容易检测。没有分类器能做得更好：两个高斯只在 $x_1$ 的均值上不同，最好的规则是 $x_1 > 1$，其正确概率为 $\Phi(1) \approx 0.84$，$\Phi$ 是标准正态分布函数。
 
-Next, we train `fit_logreg` on the labeled source data `(X_src, y_src)` under three weighting schemes (`'unweighted'`, raw importance weights `'weighted'`, and clipped weights `'clipped'` at $5$) and evaluate each classifier's accuracy on `X_tgt` and `X_src`:
+接下来，在带标签的源数据 `(X_src, y_src)` 上按三种加权方案（`'unweighted'`、原始重要性权重 `'weighted'`、以及 $5$ 处截断的 `'clipped'`）训练 `fit_logreg`，并在 `X_tgt` 与 `X_src` 上评估各分类器的准确率：
 
 ```{.python .input #environment-and-distribution-shift-covariate-shift-correction-3}
 acc = lambda wb, X, y: ((X @ wb[0] + wb[1] > 0) == (y == 1)).mean()
@@ -192,7 +188,7 @@ print(f'always predicting the most common target class: '
       f'{max(y_tgt.mean(), 1 - y_tgt.mean()):.3f}')
 ```
 
-To visualize why reweighting helps so dramatically, we plot the target and source point clouds (scaling each source marker's area by `beta`) together with the true parabolic curve $x_2 = \frac{1}{2}x_1^2 - 1$ and the `'unweighted'` and `'weighted'` linear decision boundaries:
+为可视化重加权为何如此戏剧性地有效，我们把目标与源点云画在一起（每个源标记的面积按 `beta` 缩放），并叠加真实的抛物线 $x_2 = \frac{1}{2}x_1^2 - 1$ 与 `'unweighted'`、`'weighted'` 两条线性决策边界：
 
 ```{.python .input #environment-and-distribution-shift-a-two-dimensional-example-3}
 x1 = np.linspace(-2.5, 4.5, 50)
@@ -209,18 +205,18 @@ d2l.plt.legend();
 ```
 
 
-Look at the result: on the shifted target cloud, unweighted training scores only $\sim 50\%$–$60\%$ (worse than always guessing the majority class at $\sim 70\%$), whereas importance reweighting tilts the linear decision boundary along the right arm of the parabola and boosts target accuracy to $\sim 95\%$ using *zero* target labels.
+看结果：在偏移后的目标点云上，无加权训练只得约 $50\%$–$60\%$（比总猜多数类的约 $70\%$ 还差），而重要性重加权让线性决策边界沿抛物线的右臂倾斜，在*零*目标标签下把目标准确率抬到约 $95\%$。
 
-It would be wrong to conclude that we should always reweight under covariate shift. Reweighting helped here because a line cannot follow a parabola: the model is misspecified and has to choose where to be accurate. A model flexible enough to fit $p(y \mid \mathbf{x})$ wherever the source has data gains nothing, since the weighted and the unweighted objective then share the same minimizer :cite:`Shimodaira.2000`. Deep networks are close to this regime. Once they are trained to a low training loss, the effect of importance weights fades :cite:`Byrd.Lipton.2019`, and on the WILDS collection of real-world shifts, methods designed for distribution shift rarely beat plain empirical risk minimization :cite:`Koh.Sagawa.Marklund.ea.2021`. In practice, covariate shift is handled mostly by training on broader data and by fine-tuning on a few labeled target examples.
+由此得出"协变量偏移下总该重加权"的结论是错误的。重加权在这里有效，是因为直线无法追随抛物线：模型是误设的，不得不选择在哪里保持准确。一个灵活到能在源有数据的任何地方拟合 $p(y \mid \mathbf{x})$ 的模型则一无所获，因为加权与无加权的目标此时共享同一个最小化子 :cite:`Shimodaira.2000`。深度网络接近这种状态：一旦训练到低训练损失，重要性权重的作用便消退 :cite:`Byrd.Lipton.2019`；而且在真实偏移的 WILDS 集合上，为分布偏移设计的方法很少胜过朴素的经验风险最小化 :cite:`Koh.Sagawa.Marklund.ea.2021`。实践中，协变量偏移主要靠在更广的数据上训练、以及在少量带标签的目标样本上微调来处理。
 
-## Label Shift Correction
+## 标签偏移修正
 :label:`subsec_label-shift-correction`
 
-Under label shift ($p_T(\mathbf{x} \mid y) = p_S(\mathbf{x} \mid y)$ while class proportions $p_T(y) \neq p_S(y)$ shift), the exact same importance-weighting identity weights each source example of class $y$ by the class-prior ratio $\beta(y) = p_T(y) / p_S(y)$. Since $p_S(y)$ is known from the training labels, the only challenge is estimating the target class proportions $\mathbf{p}_T \in \mathbb{R}^q$ from *unlabeled* target data.
+在标签偏移下（$p_T(\mathbf{x} \mid y) = p_S(\mathbf{x} \mid y)$ 而类别比例 $p_T(y) \neq p_S(y)$ 发生偏移），完全相同的重要性加权恒等式把类别 $y$ 的每个源样本按类先验比值 $\beta(y) = p_T(y) / p_S(y)$ 加权。由于 $p_S(y)$ 可由训练标签得知，唯一的挑战是从*无标签*的目标数据估计目标类别比例 $\mathbf{p}_T \in \mathbb{R}^q$。
 
-### Estimating Target Proportions via the Confusion Matrix
+### 经混淆矩阵估计目标比例
 
-Let $\mathbf{C} \in \mathbb{R}^{q \times q}$ be our source classifier's column-normalized confusion matrix from :numref:`sec_softmax_scratch`, with entries $C_{ij} = P_S(\hat{c} = i \mid y = j)$ estimated on labeled source validation data. Because $\hat{c}$ is a function of $\mathbf{x}$ alone and $p(\mathbf{x} \mid y)$ is invariant under label shift, $P_T(\hat{c} = i \mid y = j) = C_{ij}$ holds on the target domain as well. By the law of total probability, the vector $\boldsymbol{\mu} \in \mathbb{R}^q$ of predicted class frequencies on the unlabeled target inputs satisfies :cite:`Saerens.Latinne.Decaestecker.2002,Lipton.Wang.Smola.2018`
+设 $\mathbf{C} \in \mathbb{R}^{q \times q}$ 为源分类器在 :numref:`sec_softmax_scratch` 中的按列归一化混淆矩阵，其元素 $C_{ij} = P_S(\hat{c} = i \mid y = j)$ 在带标签的源验证数据上估计。由于 $\hat{c}$ 只是 $\mathbf{x}$ 的函数，而 $p(\mathbf{x} \mid y)$ 在标签偏移下不变，$P_T(\hat{c} = i \mid y = j) = C_{ij}$ 在目标域上同样成立。由全概率公式，无标签目标输入上预测类别频率的向量 $\boldsymbol{\mu} \in \mathbb{R}^q$ 满足 :cite:`Saerens.Latinne.Decaestecker.2002,Lipton.Wang.Smola.2018`
 
 $$
 \begin{aligned}
@@ -230,9 +226,9 @@ $$
 $$
 :eqlabel:`eq_label-shift-system`
 
-Whenever $\mathbf{C}$ is invertible (which is guaranteed if the classifier gets more than half of each class right, $C_{jj} > 1/2$; see Exercise :exref:`ex_environment-and-distribution-shift-label-shift-system`), solving the $q \times q$ linear system $\hat{\mathbf{p}}_T = \mathbf{C}^{-1}\boldsymbol{\mu}$ recovers the unknown target class proportions without a single target label. Furthermore, if the source classifier's probabilities approximate the source posterior $p_S(y \mid \mathbf{x})$ (a stronger requirement than the top-class calibration of :numref:`sec_classification`), Bayes' rule adapts its predictions to the target domain immediately, without retraining, by adding the log-prior shift $\log(\hat{p}_T(y) / p_S(y))$ to each class's logit.
+只要 $\mathbf{C}$ 可逆（若分类器对每个类别的正确率过半，即 $C_{jj} > 1/2$，则必有可逆；见练习 :exref:`ex_environment-and-distribution-shift-label-shift-system`），解 $q \times q$ 线性方程组 $\hat{\mathbf{p}}_T = \mathbf{C}^{-1}\boldsymbol{\mu}$ 即可在不用一个目标标签的情况下恢复未知的目标类别比例。更进一步，若源分类器的概率近似源后验 $p_S(y \mid \mathbf{x})$（比 :numref:`sec_classification` 的最高类校准更强的要求），贝叶斯法则无需重训练即可把其预测立即适配到目标域：给每个类别的 logit 加上对数先验偏移 $\log(\hat{p}_T(y) / p_S(y))$。
 
-Let us test confusion-matrix inversion and Bayes logit adjustment on Fashion-MNIST. We first train `d2l.SoftmaxRegression` on the balanced training split and collect its validation logits `O`, labels `y`, and predicted classes `pred = O.argmax(axis=1)`:
+让我们在 Fashion-MNIST 上测试混淆矩阵求逆与贝叶斯 logit 调整。先在均衡的训练切分上训练 `d2l.SoftmaxRegression`，收集其验证 logits `O`、标签 `y` 与预测类别 `pred = O.argmax(axis=1)`：
 
 ```{.python .input #environment-and-distribution-shift-label-shift-on-fashion-mnist}
 data = d2l.FashionMNIST(batch_size=256)
@@ -248,7 +244,7 @@ O, y = np.concatenate(O), np.concatenate(y)
 pred = O.argmax(axis=1)
 ```
 
-Next, we randomly partition the $10{,}000$ validation examples into a $5{,}000$-image source validation set `src` (used to estimate the column-normalized $10 \times 10$ confusion matrix `C`) and a target pool `pool` from which we draw a skewed target set `tgt` where $50\%$ of all garments are shirts ($400$ shirts and $45$ of each other class), then solve `p_hat = np.linalg.solve(C, mu)` from the unlabeled target prediction frequencies `mu`:
+接下来，把 $10{,}000$ 个验证样本随机分成 $5{,}000$ 张图像的源验证集 `src`（用于估计按列归一化的 $10 \times 10$ 混淆矩阵 `C`）与目标池 `pool`；从后者抽取倾斜的目标集 `tgt`，其中 $50\%$ 的服装是衬衫（$400$ 件衬衫、其余各类各 $45$ 件），然后从无标签的目标预测频率 `mu` 解 `p_hat = np.linalg.solve(C, mu)`：
 
 ```{.python .input #environment-and-distribution-shift-label-shift-on-fashion-mnist-2}
 perm = rng.permutation(len(y))
@@ -268,7 +264,7 @@ for j, name in enumerate(data.text_labels(range(10))):
           f'estimated {p_hat[j]:.3f}')
 ```
 
-Finally, we adapt the classifier's predictions to the estimated target distribution by adding the log-prior shift `log_w = np.log(np.maximum(p_hat, 1e-6) / 0.1)` to the target logits `O[tgt]` and comparing target accuracy before and after adjustment:
+最后，通过把对数先验偏移 `log_w = np.log(np.maximum(p_hat, 1e-6) / 0.1)` 加到目标 logits `O[tgt]` 上，让分类器的预测适配估计出的目标分布，并比较调整前后的目标准确率：
 
 ```{.python .input #environment-and-distribution-shift-label-shift-on-fashion-mnist-3}
 log_w = np.log(np.maximum(p_hat, 1e-6) / 0.1)  # log p_T(y) - log p_S(y)
@@ -278,107 +274,52 @@ print(f'target accuracy: {accuracy(O[tgt]):.3f} as trained, '
 ```
 
 
-Even though the raw classifier predicts "shirt" on only $\sim 20\%$–$40\%$ of the target images (spilling the rest into look-alike tops), $\mathbf{C}^{-1}\boldsymbol{\mu}$ unscrambles that confusion to recover a shirt proportion near the true $0.50$ (typically within a few hundredths, occasionally off by almost a tenth), and adding $\log(\hat{\mathbf{p}}_T / 0.1)$ to the logits lifts target accuracy by roughly 5 to 15 percentage points with zero target labels and zero gradient steps.
+尽管原始分类器只对约 $20\%$–$40\%$ 的目标图像预测"衬衫"（把其余泼进了相似的上装），$\mathbf{C}^{-1}\boldsymbol{\mu}$ 解开了这场混乱，恢复出接近真实值 $0.50$ 的衬衫比例（通常误差百分之几，偶尔差近十分之一）；往 logits 上加 $\log(\hat{\mathbf{p}}_T / 0.1)$ 在零目标标签、零梯度步的情况下把目标准确率抬升约 5 到 15 个百分点。
 
-## Concept Shift and Feedback
+## 概念偏移与反馈
 
-When *concept shift* alters $p(y \mid \mathbf{x})$ itself, historical labels are outdated and no importance reweighting of old data can teach the new labeling rule; continuous monitoring on a trickle of freshly labeled examples and periodic fine-tuning or retraining are essential.
+当*概念偏移*改变 $p(y \mid \mathbf{x})$ 本身时，历史标签已经过时，对旧数据做任何重要性重加权都教不会新的标注规则；在少量新标注样本的细流上持续监视，并周期性微调或重训练，是必不可少的。
 
-Even more care is needed when a model's predictions trigger *actions that reshape future training data* (*performative prediction* and *feedback loops*). In predictive policing (:numref:`fig_mdl-clf-feedback-loop`), dispatching extra patrols to neighborhoods with high predicted crime causes more incidents to be recorded there; feeding those biased arrest records back into the next training round reinforces the forecast in a runaway loop. Breaking or auditing such loops requires randomized exploration or independent data collection, crossing from passive supervised learning into *reinforcement learning* (:numref:`chap_reinforcement_learning`).
+当模型的预测触发*重塑未来训练数据的行动*时（*执行性预测*（performative prediction）与*反馈回路*），需要更加小心。在预测式警务中（:numref:`fig_mdl-clf-feedback-loop`），向预测犯罪率高的社区加派巡逻，导致那里记录到更多事件；把这些有偏的逮捕记录喂回下一轮训练，又在失控的回路中强化了预测。打破或审计这类回路需要随机化探索或独立的数据采集，从被动监督学习跨入*强化学习*（:numref:`chap_reinforcement_learning`）。
 
-![A runaway feedback loop in predictive policing: model predictions steer patrol allocation, patrol presence determines where incidents are observed, and logged incidents become the next training dataset.](../img/mdl-clf-feedback-loop.svg)
+![预测式警务中失控的反馈回路：模型预测指导巡逻分配，巡逻的存在决定事件在哪里被观测到，记录的事件又成为下一份训练数据集。](../img/mdl-clf-feedback-loop.svg)
 :label:`fig_mdl-clf-feedback-loop`
 
-## Summary
+## 小结
 
-Adapting to an unlabeled deployment environment is impossible without a structural invariance connecting source $p_S(\mathbf{x}, y)$ and target $p_T(\mathbf{x}, y)$, factored either as covariate shift ($p(y \mid \mathbf{x})$ fixed while $p(\mathbf{x})$ drifts), label shift ($p(\mathbf{x} \mid y)$ fixed while $p(y)$ drifts), or concept shift ($p(y \mid \mathbf{x})$ drifts). Under covariate shift with overlapping support, weighting source losses by $\beta(\mathbf{x}) = p_T(\mathbf{x})/p_S(\mathbf{x}) \propto \exp(h(\mathbf{x}))$—estimated by a logistic domain classifier separating source from unlabeled target inputs—aligns misspecified models with the target risk. Under label shift, inverting the source confusion matrix via $\hat{\mathbf{p}}_T = \mathbf{C}^{-1}\boldsymbol{\mu}$ recovers target class proportions from unlabeled target predictions and adapts calibrated logits directly by adding $\log(\hat{\mathbf{p}}_T/\mathbf{p}_S)$. When concept shift or decision-driven feedback loops alter the environment itself, passive reweighting is not enough: deployed systems need fresh target labels and independent exploration.
+适应一个无标签的部署环境，若没有连接源 $p_S(\mathbf{x}, y)$ 与目标 $p_T(\mathbf{x}, y)$ 的结构不变性是不可能的；这些不变性可分解为协变量偏移（$p(y \mid \mathbf{x})$ 不动而 $p(\mathbf{x})$ 漂移）、标签偏移（$p(\mathbf{x} \mid y)$ 不动而 $p(y)$ 漂移）或概念偏移（$p(y \mid \mathbf{x})$ 漂移）。在支撑重叠的协变量偏移下，用 $\beta(\mathbf{x}) = p_T(\mathbf{x})/p_S(\mathbf{x}) \propto \exp(h(\mathbf{x}))$（由区分源与无标签目标输入的逻辑域分类器估计）为源损失加权，可使误设的模型对齐目标风险。在标签偏移下，经 $\hat{\mathbf{p}}_T = \mathbf{C}^{-1}\boldsymbol{\mu}$ 求逆源混淆矩阵，可从无标签的目标预测恢复目标类别比例，并直接给校准的 logits 加 $\log(\hat{\mathbf{p}}_T/\mathbf{p}_S)$ 完成适配。当概念偏移或决策驱动的反馈回路改变环境本身时，被动的重加权不再足够：部署的系统需要新鲜的目标标签与独立的探索。
 
-## Exercises
+## 练习
 
-1. **Missing support.** Suppose that $p_S(\mathbf{x}) = 0$ on a region
-   $\mathcal{A}$ of inputs that has probability $\pi > 0$ under the target,
-   and that $p_S(\mathbf{x}) > 0$ everywhere else. Define
-   $\beta(\mathbf{x}) = p_T(\mathbf{x})/p_S(\mathbf{x})$ outside
-   $\mathcal{A}$.
-    1. Show that the weighted source risk
-       $\mathbb{E}_{(\mathbf{x}, y) \sim p_S}[\beta(\mathbf{x})\, l(f(\mathbf{x}), y)]$
-       equals the target risk with the contribution of $\mathcal{A}$
-       removed. Write the missing term as $\pi$ times a conditional
-       expectation.
-    1. Explain why no choice of weights on source examples can recover the
-       missing term. Construct two models that agree outside
-       $\mathcal{A}$ and have the same weighted source risk but different
-       target risks.
+1. **缺失的支撑。** 设 $p_S(\mathbf{x}) = 0$ 在输入的某个区域 $\mathcal{A}$ 上，而该区域在目标下的概率 $\pi > 0$；$\mathcal{A}$ 之外处处 $p_S(\mathbf{x}) > 0$。在 $\mathcal{A}$ 之外定义 $\beta(\mathbf{x}) = p_T(\mathbf{x})/p_S(\mathbf{x})$。
+    1. 证明加权的源风险 $\mathbb{E}_{(\mathbf{x}, y) \sim p_S}[\beta(\mathbf{x})\, l(f(\mathbf{x}), y)]$ 等于去掉 $\mathcal{A}$ 贡献之后的目标风险。把缺失的项写成 $\pi$ 乘以一个条件期望。
+    1. 解释为什么对源样本的任何赋权都无法恢复缺失的项。构造两个在 $\mathcal{A}$ 之外一致、加权源风险相同而目标风险不同的模型。
 
-1. [code] **When reweighting fails.** The code of
-   :numref:`subsec_covariate-shift-correction` (`fit_logreg`, `X_src`,
-   `X_tgt`, `label`) places the target mean at $(2, 0)$. Sweep the target
-   mean over $(s, 0)$ for $s \in \{0, 0.5, 1, 2, 3, 4, 6\}$, keeping
-   $n = 1000$ and the labeling rule fixed.
-    1. For each $s$, report the accuracy of the domain classifier $h$ on
-       held-out pooled data, and interpret its growth with $s$ in terms of
-       how detectable the shift is.
-    1. For each $s$, record the target accuracy of the unweighted,
-       weighted, and clipped ($c = 5$) models, and of always predicting the
-       most common target class. Explain why target accuracy alone cannot
-       show whether reweighting worked at large $s$.
+1. [code] **重加权何时失效。** :numref:`subsec_covariate-shift-correction` 的代码（`fit_logreg`、`X_src`、`X_tgt`、`label`）把目标均值放在 $(2, 0)$。把目标均值沿 $(s, 0)$ 扫过 $s \in \{0, 0.5, 1, 2, 3, 4, 6\}$，保持 $n = 1000$ 与标注规则不变。
+    1. 对每个 $s$，报告域分类器 $h$ 在留出的合并数据上的准确率，并用偏移的可检测性解释它随 $s$ 的增长。
+    1. 对每个 $s$，记录无加权、加权、截断（$c = 5$）模型的目标准确率，以及永远预测最常见目标类的准确率。解释为什么在大的 $s$ 处，仅凭目标准确率无法判断重加权是否奏效。
    :exlabel:`ex_environment-and-distribution-shift-when-reweighting-fails`
 
-1. **The label shift system.** Let $\mathbf{C}$ be the column-normalized
-   confusion matrix of :eqref:`eq_label-shift-system`.
-    1. Show that $\mathbf{C}$ is invertible whenever $C_{jj} > \frac{1}{2}$
-       for every class $j$. Hint: suppose that $\mathbf{v}^\top \mathbf{C} = \mathbf{0}$
-       for some $\mathbf{v} \neq \mathbf{0}$, look at the column $j$ for
-       which $|v_j|$ is largest, and use that the column sums to 1.
-    1. Give an example of a classifier for which $\mathbf{C}$ is singular,
-       and describe what $\boldsymbol{\mu}$ can still reveal about
-       $\mathbf{p}_T$ in that case.
-    1. For two classes, show that an error $\delta$ in the fraction
-       $\mu_1$ of positive predictions changes the estimated fraction of
-       positives by $\delta/(C_{11} - C_{10})$. Using the standard error
-       $\sqrt{\mu_1 (1 - \mu_1)/m}$ of a fraction estimated from $m$ target
-       inputs, find how many target inputs the screening example needs for
-       a standard error of 0.01 in the estimated fraction of sick patients.
-       Repeat for a weaker test with $C_{11} = 0.6$ and $C_{10} = 0.4$ on
-       the same population.
+1. **标签偏移方程组。** 设 $\mathbf{C}$ 为 :eqref:`eq_label-shift-system` 的按列归一化混淆矩阵。
+    1. 证明只要每个类别 $j$ 满足 $C_{jj} > \frac{1}{2}$，$\mathbf{C}$ 就可逆。提示：设某 $\mathbf{v} \neq \mathbf{0}$ 使 $\mathbf{v}^\top \mathbf{C} = \mathbf{0}$，看 $|v_j|$ 最大的那一列，并利用该列和为 1。
+    1. 举一个使 $\mathbf{C}$ 奇异的分类器的例子，并描述此时 $\boldsymbol{\mu}$ 仍能揭示 $\mathbf{p}_T$ 的哪些信息。
+    1. 对两个类别，证明预测为阳性的比例 $\mu_1$ 上的误差 $\delta$ 会把估计的阳性比例改变 $\delta/(C_{11} - C_{10})$。用从 $m$ 个目标输入估计比例的标准误差 $\sqrt{\mu_1 (1 - \mu_1)/m}$，求筛查例子为使估计的病患比例标准误差达 0.01 需要多少个目标输入。对同一总体上 $C_{11} = 0.6$、$C_{10} = 0.4$ 的较弱测试重复计算。
    :exlabel:`ex_environment-and-distribution-shift-label-shift-system`
 
 
-1. [code] **Learned versus true weights.** ● Reuse the sweep of exercise
-   :exref:`ex_environment-and-distribution-shift-when-reweighting-fails`
-   over target means $(s, 0)$.
-    1. Derive the true log-ratio $\log(p_T(\mathbf{x})/p_S(\mathbf{x}))$ as
-       a function of $s$, and compare it with the learned $h$ at each $s$.
-       Explain how the domain classifier can reach high accuracy at large
-       $s$ while $h$ is far from the true log-ratio.
-    1. Show that under the source the true weights satisfy
-       $\mathbb{E}[\beta(\mathbf{x})] = 1$ and $\mathbb{E}[\beta(\mathbf{x})^2] = e^{s^2}$, so
-       that for large $n$ their effective sample size is about
-       $n e^{-s^2}$. Evaluate this for $n = 1000$ and $s = 1, 2, 3$.
-    1. For each $s$, compute the effective sample size of the true weights
-       and of the learned weights on the actual source sample. Explain why
-       at $s = 2$ the sample value is usually much larger than
-       $1000\, e^{-4} \approx 18$, and what this means for judging the
-       reliability of a reweighted fit from the sample alone. Does clipping
-       at $c = 5$ repair the shortage?
+1. [code] **学到的权重与真实权重。** ● 复用练习 :exref:`ex_environment-and-distribution-shift-when-reweighting-fails` 对目标均值 $(s, 0)$ 的扫描。
+    1. 推导真实对数比 $\log(p_T(\mathbf{x})/p_S(\mathbf{x}))$ 关于 $s$ 的表达式，并在每个 $s$ 处与学到的 $h$ 比较。解释为什么域分类器在大的 $s$ 处能达到高准确率，而 $h$ 远离真实对数比。
+    1. 证明在源分布下真实权重满足 $\mathbb{E}[\beta(\mathbf{x})] = 1$ 与 $\mathbb{E}[\beta(\mathbf{x})^2] = e^{s^2}$，从而 $n$ 大时其有效样本量约为 $n e^{-s^2}$。对 $n = 1000$ 与 $s = 1, 2, 3$ 求值。
+    1. 对每个 $s$，在真实源样本上计算真实权重与学到的权重的有效样本量。解释为什么在 $s = 2$ 时样本值通常远大于 $1000\, e^{-4} \approx 18$，以及这对"仅凭样本判断重加权拟合的可靠性"意味着什么。$c = 5$ 的截断能修复短缺吗？
    :exlabel:`ex_environment-and-distribution-shift-learned-true-weights`
 
-1. **Shift assumptions from unlabeled data.** ● In a binary source domain,
-   $p_S(y = 1) = p_S(y = 0) = \frac{1}{2}$, and the scalar input satisfies
-   $x \mid y = 1 \sim \mathcal{N}(1, 1)$ and
-   $x \mid y = 0 \sim \mathcal{N}(-1, 1)$. Hence
-   $p_S(y = 1 \mid x) = 1/(1 + \exp(-2x))$. Unlabeled target inputs follow
-   the mixture
+1. **从无标签数据看偏移假设。** ● 在一个二元源域中，$p_S(y = 1) = p_S(y = 0) = \frac{1}{2}$，标量输入满足 $x \mid y = 1 \sim \mathcal{N}(1, 1)$ 与 $x \mid y = 0 \sim \mathcal{N}(-1, 1)$。于是 $p_S(y = 1 \mid x) = 1/(1 + \exp(-2x))$。无标签的目标输入服从混合分布
 
    $$p_T(x) = 0.8\, \mathcal{N}(x; 1, 1) + 0.2\, \mathcal{N}(x; -1, 1).$$
 
-    1. Assume label shift. Give $p_T(y = 1)$ and the threshold on $x$ of
-       the Bayes-optimal target classifier.
-    1. Assume instead covariate shift with the same $p_T(x)$. Compute
-       $p_T(y = 1)$ numerically and give the Bayes-optimal threshold.
-    1. Use your results to explain why no statistic of the unlabeled
-       target sample can decide which of the two corrections of this
-       section applies.
+    1. 假设标签偏移。给出 $p_T(y = 1)$ 与贝叶斯最优目标分类器在 $x$ 上的阈值。
+    1. 改为假设具有同一 $p_T(x)$ 的协变量偏移。数值计算 $p_T(y = 1)$ 并给出贝叶斯最优阈值。
+    1. 用你的结果解释：为什么对无标签目标样本的任何统计量都无法判定本节的两种修正中哪一种适用。
 
 
 [Discussions](https://d2l.discourse.group/t/105)
@@ -389,14 +330,14 @@ Adapting to an unlabeled deployment environment is impossible without a structur
 ::: {.cover}
 [Dive into Deep Learning · §3.6]{.kicker}
 
-Environment & Distribution Shift: Covariate, Label & Concept Shift<br>**joint factorizations · covariate shift · density-ratio importance weighting · domain classifier · label-shift inversion · feedback loops**
+环境与分布偏移：协变量、标签与概念偏移<br>**联合分解 · 协变量偏移 · 密度比重要性加权 · 域分类器 · 标签偏移求逆 · 反馈回路**
 :::
 :::
 
-::: {.slide title="When High Test Accuracy Collapses in Deployment"}
-[The Deployment Gap]{.kicker}
+::: {.slide title="当高测试准确率在部署中崩坏"}
+[部署鸿沟]{.kicker}
 
-Every statistical guarantee in §{chap_classification_generalization} assumed that deployment data come from the exact same distribution $p_S(\mathbf{x}, y)$ as our training and test splits. In practice, deployment distributions $p_T(\mathbf{x}, y)$ drift constantly:
+§{chap_classification_generalization} 的每条统计保证都假设部署数据与我们的训练、测试切分来自完全相同的分布 $p_S(\mathbf{x}, y)$。实践中，部署分布 $p_T(\mathbf{x}, y)$ 不断漂移：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -408,18 +349,18 @@ Every statistical guarantee in §{chap_classification_generalization} assumed th
 :::
 :::
 
-- **Passive & active shifts:** Cameras and hospital scanners are upgraded (photos $\to$ cartoons), seasonal epidemics alter disease prevalence overnight, and deployed decision rules trigger strategic human adaptation (*Goodhart's law*: approving loans for Oxford shoes causes applicants to switch shoes without lowering default risk).
+- **被动与主动偏移：** 相机与医院扫描仪升级（照片 $\to$ 卡通），季节性流行病一夜改变患病率，部署的决策规则还会触发策略性的人类适应（*古德哈特定律*：给牛津鞋放贷导致申请人换鞋，而违约风险并未下降）。
 :::
 
-::: {.slide title="Why Unlabeled Adaptation Needs Invariance Assumptions"}
-[Impossibility of Assumption-Free Transfer]{.kicker}
+::: {.slide title="为什么无标签的适应需要不变性假设"}
+[无假设迁移的不可能性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-At deployment, we observe labeled **source** examples $\{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n \sim p_S(\mathbf{x}, y)$ and **unlabeled target** inputs $\{\tilde{\mathbf{x}}^{(j)}\}_{j=1}^m \sim p_T(\mathbf{x})$:
+部署时，我们观测到带标签的**源**样本 $\{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n \sim p_S(\mathbf{x}, y)$ 与**无标签目标**输入 $\{\tilde{\mathbf{x}}^{(j)}\}_{j=1}^m \sim p_T(\mathbf{x})$：
 
-- **Adversarial label-flip counterexample:** Suppose $p_T(\mathbf{x}) = p_S(\mathbf{x})$, while conditional labels secretly swap overnight ($p_T(y = \text{cat} \mid \mathbf{x}) = p_S(y = \text{dog} \mid \mathbf{x})$).
-- **Unidentifiability from unlabeled inputs:** Because $p_T(\mathbf{x}) = p_S(\mathbf{x})$, no test on unlabeled target inputs can ever detect the swap ($100\%$ source accuracy $\to 0\%$ target accuracy).
+- **对抗性标签对调的反例：** 设 $p_T(\mathbf{x}) = p_S(\mathbf{x})$，而条件标签一夜之间悄悄对调（$p_T(y = \text{cat} \mid \mathbf{x}) = p_S(y = \text{dog} \mid \mathbf{x})$）。
+- **无标签输入下不可辨识：** 因为 $p_T(\mathbf{x}) = p_S(\mathbf{x})$，对无标签目标输入的任何检验都永远无法检测到这次对调（$100\%$ 源准确率 $\to 0\%$ 目标准确率）。
 :::
 
 ::: {.col .fig .big}
@@ -428,18 +369,18 @@ At deployment, we observe labeled **source** examples $\{(\mathbf{x}^{(i)}, y^{(
 :::
 :::
 
-::: {.slide title="Two Factorizations Define Three Shift Regimes"}
-[Taxonomy of Distribution Shift]{.kicker}
+::: {.slide title="两种分解定义三种偏移形态"}
+[分布偏移的分类学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Every joint distribution $p(\mathbf{x}, y)$ factors in two causal directions:
+每个联合分布 $p(\mathbf{x}, y)$ 都有两种因果方向的分解：
 
 $$p(\mathbf{x}, y) = p(\mathbf{x})\,p(y \mid \mathbf{x}) = p(y)\,p(\mathbf{x} \mid y)$$
 
-- **Covariate shift ($\mathbf{x} \to y$):** $p(\mathbf{x})$ drifts while $p(y \mid \mathbf{x})$ stays invariant (e.g., photos $\to$ cartoons).
-- **Label shift ($y \to \mathbf{x}$):** $p(y)$ drifts while $p(\mathbf{x} \mid y)$ stays invariant (e.g., winter flu surge).
-- **Concept shift:** The conditional rule $p(y \mid \mathbf{x})$ itself drifts across geography or time ("soda" vs. "pop").
+- **协变量偏移（$\mathbf{x} \to y$）：** $p(\mathbf{x})$ 漂移而 $p(y \mid \mathbf{x})$ 不变（如照片 $\to$ 卡通）。
+- **标签偏移（$y \to \mathbf{x}$）：** $p(y)$ 漂移而 $p(\mathbf{x} \mid y)$ 不变（如冬季流感激增）。
+- **概念偏移：** 条件规则 $p(y \mid \mathbf{x})$ 本身随地域或时间漂移（"soda" vs. "pop"）。
 :::
 
 ::: {.col .fig}
@@ -448,24 +389,24 @@ $$p(\mathbf{x}, y) = p(\mathbf{x})\,p(y \mid \mathbf{x}) = p(y)\,p(\mathbf{x} \m
 :::
 :::
 
-::: {.slide title="Comparing the Three Shift Regimes Geometrically"}
-[1D Input Densities and Optimal Bayes Boundaries]{.kicker}
+::: {.slide title="几何地比较三种偏移形态"}
+[一维输入密度与最优贝叶斯边界]{.kicker}
 
-Source (top) vs. target (bottom) joint densities $p(x, y)$; the dotted line is the Bayes-optimal boundary:
+源（上）对目标（下）的联合密度 $p(x, y)$；虚线是贝叶斯最优边界：
 
 ![](../img/mdl-clf-shift-types.svg){.nostretch width=50% fig-align="center"}
 
-- **Covariate shift (left):** $p(x)$ shifts right while $p(y \mid x)$ and the Bayes boundary stay fixed—yet a misspecified model fitted where $p_S(x)$ is dense can fail where $p_T(x)$ lives.
-- **Label shift (middle) & concept shift (right):** Changing $p(y)$ moves the boundary toward the rarer class via $p(y \mid x) \propto p(x \mid y)p(y)$; concept shift alters $p(y \mid x)$ directly.
+- **协变量偏移（左）：** $p(x)$ 右移而 $p(y \mid x)$ 与贝叶斯边界不动——然而在 $p_S(x)$ 密集处拟合的误设模型，可能在 $p_T(x)$ 所在之处失败。
+- **标签偏移（中）与概念偏移（右）：** 改变 $p(y)$ 经 $p(y \mid x) \propto p(x \mid y)p(y)$ 把边界推向更稀少的类；概念偏移直接改变 $p(y \mid x)$。
 :::
 
-::: {.slide title="Covariate vs. Label Shift in Detail"}
-[Why Misspecified Models Need Reweighting]{.kicker}
+::: {.slide title="细看协变量 vs. 标签偏移"}
+[为何误设的模型需要重加权]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Covariate shift ($p(y \mid \mathbf{x})$ fixed):** If $\mathcal{F}$ contained the true $p(y \mid \mathbf{x})$, fitting on infinite source data would be optimal everywhere. A limited model (a line for a curved boundary) instead sacrifices accuracy where $p_S(\mathbf{x})$ is small.
-- **Label shift ($p(\mathbf{x} \mid y)$ fixed):** Adaptation needs only **$q$ class proportions** $p_T(y)$, not a density ratio over $\mathbb{R}^d$.
+- **协变量偏移（$p(y \mid \mathbf{x})$ 不动）：** 若 $\mathcal{F}$ 包含真实的 $p(y \mid \mathbf{x})$，在无穷源数据上拟合便处处最优。受限的模型（用直线追曲线边界）则牺牲 $p_S(\mathbf{x})$ 小处的准确率。
+- **标签偏移（$p(\mathbf{x} \mid y)$ 不动）：** 适配只需 **$q$ 个类别比例** $p_T(y)$，而非 $\mathbb{R}^d$ 上的密度比。
 :::
 
 ::: {.col .fig}
@@ -474,13 +415,13 @@ Source (top) vs. target (bottom) joint densities $p(x, y)$; the dotted line is t
 :::
 :::
 
-::: {.slide title="Concept Shift: When the Labeling Rule Moves"}
-[Geographic and Temporal Drift]{.kicker}
+::: {.slide title="概念偏移：标注规则移动之时"}
+[地理与时间的漂移]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Shifting label semantics:** In concept shift, the conditional distribution $p(y \mid \mathbf{x})$ itself changes—identical product features or beverage descriptions map to `"pop"` in the Midwest, `"soda"` in the Northeast, and `"coke"` in the South.
-- **Why unlabeled inputs cannot fix concept shift:** When $p(y \mid \mathbf{x})$ drifts without changing $p(\mathbf{x})$, historical labels are outdated; adaptation requires collecting a trickle of fresh target labels and fine-tuning or retraining continuously.
+- **标签语义漂移：** 概念偏移中，条件分布 $p(y \mid \mathbf{x})$ 本身改变——相同的产品特征或饮料描述，在五大湖区标 `"pop"`、东北部标 `"soda"`、南部标 `"coke"`。
+- **为什么无标签输入治不了概念偏移：** 当 $p(y \mid \mathbf{x})$ 漂移而 $p(\mathbf{x})$ 不变时，历史标签已经过时；适配需要采集少量新鲜的目标标签，并持续微调或重训练。
 :::
 
 ::: {.col .fig}
@@ -489,16 +430,16 @@ Source (top) vs. target (bottom) joint densities $p(x, y)$; the dotted line is t
 :::
 :::
 
-::: {.slide title="Importance Weighting Under Covariate Shift"}
-[Aligning Source Training with Target Risk]{.kicker}
+::: {.slide title="协变量偏移下的重要性加权"}
+[让源训练对齐目标风险]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Under covariate shift ($p_T(y \mid \mathbf{x}) = p_S(y \mid \mathbf{x}) = p(y \mid \mathbf{x})$) with support overlap ($p_S(\mathbf{x}) > 0$ wherever $p_T(\mathbf{x}) > 0$), target risk rewrites as a weighted expectation over $p_S$ (Shimodaira, 2000):
+在支撑重叠（凡 $p_T(\mathbf{x}) > 0$ 处皆有 $p_S(\mathbf{x}) > 0$）的协变量偏移（$p_T(y \mid \mathbf{x}) = p_S(y \mid \mathbf{x}) = p(y \mid \mathbf{x})$）下，目标风险可改写为 $p_S$ 上的加权期望（Shimodaira, 2000）：
 
 $$R_T[f] = \mathbb{E}_{(\mathbf{x}, y)\sim p_S}\!\Big[\beta(\mathbf{x})\,l(f(\mathbf{x}), y)\Big], \qquad \beta(\mathbf{x}) = \frac{p_T(\mathbf{x})}{p_S(\mathbf{x})}$$
 
-- **Weighted ERM:** On $n$ labeled source examples, minimize $\frac{1}{n}\sum_{i=1}^n \beta_i\,l(f(\mathbf{x}^{(i)}), y^{(i)})$.
+- **加权 ERM：** 在 $n$ 个带标签的源样本上最小化 $\frac{1}{n}\sum_{i=1}^n \beta_i\,l(f(\mathbf{x}^{(i)}), y^{(i)})$。
 :::
 
 ::: {.col .fig}
@@ -507,17 +448,17 @@ $$R_T[f] = \mathbb{E}_{(\mathbf{x}, y)\sim p_S}\!\Big[\beta(\mathbf{x})\,l(f(\ma
 :::
 :::
 
-::: {.slide title="Support Overlap, Right-Tail Explosion & Weight Clipping"}
-[Variance and Effective Sample Size]{.kicker}
+::: {.slide title="支撑重叠、右尾爆炸与权重截断"}
+[方差与有效样本量]{.kicker}
 
-Importance weighting faces two fundamental statistical hazards:
+重要性加权面临两个根本的统计隐患：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Missing support ($p_S(\mathbf{x}) = 0$ where $p_T(\mathbf{x}) > 0$):** If source controls include only 20-year-olds while target patients are 70-year-olds, $\beta(\mathbf{x})$ is undefined and no reweighting of 20-year-olds can manufacture 70-year-old data.
-- **Weight explosion & effective sample size ($n_{\text{eff}}$):** For $p_S = \mathcal{N}(0,1)$ and $p_T = \mathcal{N}(2,1)$, $\beta(x_1) = e^{2x_1 - 2}$ reaches $55$ at $x_1 = 3$, collapsing:
+- **支撑缺失（$p_T(\mathbf{x}) > 0$ 处 $p_S(\mathbf{x}) = 0$）：** 若源对照组只有 20 岁人、目标病人是 70 岁人，$\beta(\mathbf{x})$ 无定义，任何对 20 岁人的重加权都造不出 70 岁的数据。
+- **权重爆炸与有效样本量（$n_{\text{eff}}$）：** 对 $p_S = \mathcal{N}(0,1)$、$p_T = \mathcal{N}(2,1)$，$\beta(x_1) = e^{2x_1 - 2}$ 在 $x_1 = 3$ 处达 $55$，使下式崩塌：
   $$n_{\mathrm{eff}} = \frac{\big(\sum_{i=1}^n \beta_i\big)^2}{\sum_{i=1}^n \beta_i^2} \ll n$$
-- **Weight clipping:** Capping $\tilde{\beta}_i = \min(\beta_i, c)$ (e.g., $c = 5$) trades a small bias for a large reduction in variance.
+- **权重截断：** 封顶 $\tilde{\beta}_i = \min(\beta_i, c)$（如 $c = 5$），用小偏倚换方差的大幅下降。
 :::
 
 ::: {.col .fig}
@@ -526,16 +467,16 @@ Importance weighting faces two fundamental statistical hazards:
 :::
 :::
 
-::: {.slide title="Estimating Density Ratios via a Domain Classifier"}
-[Avoiding High-Dimensional Density Estimation]{.kicker}
+::: {.slide title="经域分类器估计密度比"}
+[避免高维密度估计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Instead of estimating $p_S(\mathbf{x})$ and $p_T(\mathbf{x})$ separately in $\mathbb{R}^d$, pool $n$ source inputs ($z = 0$) with $m$ unlabeled target inputs ($z = 1$) and train a logistic **domain classifier** $P(z = 1 \mid \mathbf{x}) = \sigma(h(\mathbf{x}))$:
+不在 $\mathbb{R}^d$ 中分别估计 $p_S(\mathbf{x})$ 与 $p_T(\mathbf{x})$，而是把 $n$ 个源输入（$z = 0$）与 $m$ 个无标签目标输入（$z = 1$）合并，训练逻辑**域分类器** $P(z = 1 \mid \mathbf{x}) = \sigma(h(\mathbf{x}))$：
 
 $$\frac{P(z = 1 \mid \mathbf{x})}{P(z = 0 \mid \mathbf{x})} = \frac{m}{n}\,\frac{p_T(\mathbf{x})}{p_S(\mathbf{x})} = \exp\!\big(h(\mathbf{x})\big)$$
 
-- **Direct density-ratio formula:** $\beta(\mathbf{x}) = \frac{n}{m}\exp(h(\mathbf{x})) \propto \exp(h(\mathbf{x}))$, requiring **zero target labels**.
+- **直接的密度比公式：** $\beta(\mathbf{x}) = \frac{n}{m}\exp(h(\mathbf{x})) \propto \exp(h(\mathbf{x}))$，需要**零目标标签**。
 :::
 
 ::: {.col .fig}
@@ -544,31 +485,31 @@ $$\frac{P(z = 1 \mid \mathbf{x})}{P(z = 0 \mid \mathbf{x})} = \frac{m}{n}\,\frac
 :::
 :::
 
-::: {.slide title="2D Covariate Shift Benchmark: Setup"}
-[Parabolic True Boundary Under a Shifted Gaussian]{.kicker}
+::: {.slide title="二维协变量偏移基准：设置"}
+[偏移高斯下的抛物线真实边界]{.kicker}
 
-Let $p_S = \mathcal{N}(\mathbf{0}, \mathbf{I}_2)$, $p_T = \mathcal{N}((2, 0)^\top, \mathbf{I}_2)$, and true invariant rule $y = \mathbf{1}(x_2 > \frac{1}{2}x_1^2 - 1)$:
+设 $p_S = \mathcal{N}(\mathbf{0}, \mathbf{I}_2)$、$p_T = \mathcal{N}((2, 0)^\top, \mathbf{I}_2)$、真实的不变规则 $y = \mathbf{1}(x_2 > \frac{1}{2}x_1^2 - 1)$：
 
 @-environment-and-distribution-shift-covariate-shift-correction-1
 :::
 
-::: {.slide title="Training the Domain Classifier & Importance Weights"}
-[Parabolic True Boundary Under a Shifted Gaussian]{.kicker}
+::: {.slide title="训练域分类器与重要性权重"}
+[偏移高斯下的抛物线真实边界]{.kicker}
 
-Pooling `X_src` ($z = 0$) and `X_tgt` ($z = 1$) estimates the log density ratio $h(\mathbf{x})$, the source weights $\beta_i = \exp(h(\mathbf{x}^{(i)}))$, and their effective sample size:
+合并 `X_src`（$z = 0$）与 `X_tgt`（$z = 1$），估计对数密度比 $h(\mathbf{x})$、源权重 $\beta_i = \exp(h(\mathbf{x}^{(i)}))$ 及其有效样本量：
 
 @-environment-and-distribution-shift-covariate-shift-correction-2
 :::
 
-::: {.slide title="The Domain Classifier Recovers the Log-Ratio"}
-[Parabolic True Boundary Under a Shifted Gaussian]{.kicker}
+::: {.slide title="域分类器恢复对数比"}
+[偏移高斯下的抛物线真实边界]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @!environment-and-distribution-shift-covariate-shift-correction-2
 
-- **Log-ratio & clipping:** Learned $h(\mathbf{x}) \approx 2x_1 - 2$ matches $\log(p_T/p_S)$, while clipping $\beta_i \le 5$ lifts $n_{\mathrm{eff}}$ to $\sim 200$.
-- **Shift detected:** Held-out domain accuracy $\approx 0.84$ matches the Bayes ceiling $\Phi(1) \approx 0.84$ (vs. $0.50$ chance).
+- **对数比与截断：** 学到的 $h(\mathbf{x}) \approx 2x_1 - 2$ 与 $\log(p_T/p_S)$ 吻合；$\beta_i \le 5$ 的截断把 $n_{\mathrm{eff}}$ 抬到约 $200$。
+- **偏移被检测：** 留出数据上的域准确率 $\approx 0.84$ 与贝叶斯天花板 $\Phi(1) \approx 0.84$ 一致（随机水平 $0.50$）。
 :::
 
 ::: {.col .fig}
@@ -577,12 +518,12 @@ Pooling `X_src` ($z = 0$) and `X_tgt` ($z = 1$) estimates the log density ratio 
 :::
 :::
 
-::: {.slide title="Importance-Weighted Logistic Regression"}
-[Unweighted vs. Importance-Weighted vs. Clipped ERM]{.kicker}
+::: {.slide title="重要性加权的逻辑回归"}
+[无加权 vs. 重要性加权 vs. 截断 ERM]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Weighting each source example's gradient residual by $\beta_i = \exp(h(\mathbf{x}^{(i)}))$ inside `fit_logreg`:
+在 `fit_logreg` 内部把每个源样本的梯度残差按 $\beta_i = \exp(h(\mathbf{x}^{(i)}))$ 加权：
 
 @-environment-and-distribution-shift-a-two-dimensional-example-2
 :::
@@ -593,23 +534,23 @@ Weighting each source example's gradient residual by $\beta_i = \exp(h(\mathbf{x
 :::
 :::
 
-::: {.slide title="Weighted Logistic Regression Lifts Target Accuracy"}
-[Unweighted vs. Importance-Weighted vs. Clipped ERM]{.kicker}
+::: {.slide title="加权逻辑回归抬升目标准确率"}
+[无加权 vs. 重要性加权 vs. 截断 ERM]{.kicker}
 
-Reweighting lifts target accuracy from $\sim 50\%$–$60\%$ to $\sim 95\%$ without a single target label:
+重加权把目标准确率从约 $50\%$–$60\%$ 抬到约 $95\%$，而不动用一个目标标签：
 
 @environment-and-distribution-shift-covariate-shift-correction-3
 :::
 
-::: {.slide title="How Importance Weights Tilt the Linear Decision Boundary"}
-[Geometric Effect of Covariate Shift Correction]{.kicker}
+::: {.slide title="重要性权重如何倾斜线性决策边界"}
+[协变量偏移修正的几何效果]{.kicker}
 
-Plotting the source cloud (circle area $\propto \beta_i$), the shifted target cloud (orange), and the fitted linear boundaries explains the accuracy jump of $35$ to $45$ points:
+画出源点云（圆面积 $\propto \beta_i$）、偏移的目标点云（橙）与拟合出的线性边界，即可解释 $35$ 到 $45$ 个百分点的准确率跳升：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unweighted linear boundary (green):** Fits the bottom of the parabola near $(0, 0)$ with a nearly horizontal line ($x_2 \approx -0.6$), misclassifying almost half the target cloud around $(2, 0)$.
-- **Importance-weighted boundary (red):** Downweights points near $x_1 \le 0$ and emphasizes source points in the right tail ($x_1 > 1$), tilting the line to hug the right arm of the parabola where the target data live.
+- **无加权的线性边界（绿）：** 在 $(0, 0)$ 附近以近乎水平的线（$x_2 \approx -0.6$）拟合抛物线底部，把 $(2, 0)$ 附近的目标点云近半数分错。
+- **重要性加权的边界（红）：** 降低 $x_1 \le 0$ 附近的点权、强调右尾（$x_1 > 1$）的源点，使直线贴住目标数据所在的抛物线右臂。
 :::
 
 ::: {.col .fig}
@@ -618,15 +559,15 @@ Plotting the source cloud (circle area $\propto \beta_i$), the shifted target cl
 :::
 :::
 
-::: {.slide title="Label Shift Correction via the Confusion Matrix"}
-[Black-Box Shift Estimation (BBSE / Saerens et al.)]{.kicker}
+::: {.slide title="经混淆矩阵修正标签偏移"}
+[黑箱偏移估计（BBSE / Saerens 等）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Under **label shift** ($p_T(\mathbf{x} \mid y) = p_S(\mathbf{x} \mid y)$, $p_T(y) \neq p_S(y)$), how do we estimate unknown target priors $\mathbf{p}_T \in \mathbb{R}^q$ from **unlabeled** target inputs?
+在**标签偏移**下（$p_T(\mathbf{x} \mid y) = p_S(\mathbf{x} \mid y)$，$p_T(y) \neq p_S(y)$），如何从**无标签**的目标输入估计未知的目标先验 $\mathbf{p}_T \in \mathbb{R}^q$？
 
-- **Invariance of column-normalized confusion matrix $\mathbf{C}$:** Because $p(\mathbf{x} \mid y)$ is invariant, $C_{ij} = P(\hat{c}(\mathbf{x}) = i \mid y = j)$ is identical on source and target.
-- **Law of total probability on target predictions $\boldsymbol{\mu}$:**
+- **按列归一化混淆矩阵 $\mathbf{C}$ 的不变性：** 由于 $p(\mathbf{x} \mid y)$ 不变，$C_{ij} = P(\hat{c}(\mathbf{x}) = i \mid y = j)$ 在源与目标上相同。
+- **目标预测 $\boldsymbol{\mu}$ 上的全概率公式：**
   $$\mu_i = P_T(\hat{c}(\mathbf{x}) = i) = \sum_{j=1}^q C_{ij}\,p_T(y = j) \iff \mathbf{C}\,\mathbf{p}_T = \boldsymbol{\mu}$$
 :::
 
@@ -636,16 +577,16 @@ Under **label shift** ($p_T(\mathbf{x} \mid y) = p_S(\mathbf{x} \mid y)$, $p_T(y
 :::
 :::
 
-::: {.slide title="Inverting C to Recover Target Class Proportions"}
-[Worked Clinical Example & Invertibility Condition]{.kicker}
+::: {.slide title="求逆 C 以恢复目标类别比例"}
+[演算的临床例子与可逆条件]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Whenever $\mathbf{C}$ is invertible (guaranteed if per-class recall $C_{jj} > 1/2$), solving $\hat{\mathbf{p}}_T = \mathbf{C}^{-1}\boldsymbol{\mu}$ recovers target class priors with zero target labels:
+只要 $\mathbf{C}$ 可逆（每类查全率 $C_{jj} > 1/2$ 即保证），解 $\hat{\mathbf{p}}_T = \mathbf{C}^{-1}\boldsymbol{\mu}$ 便在零目标标签下恢复目标类先验：
 
-- **Worked clinical example ($90\%$ sensitivity, $5\%$ FPR):** When a winter clinic sees $\mu_2 = 13.5\%$ positive flags:
+- **演算的临床例子（$90\%$ 灵敏度、$5\%$ 假阳性率）：** 当冬季诊室看到 $\mu_2 = 13.5\%$ 的阳性警报：
   $$0.05(1 - p) + 0.90p = 0.135 \implies 0.85p = 0.085 \implies p = 0.10$$
-  unscrambling $10\%$ true flu prevalence from the $4.5\%$ false alarms and $1\%$ missed cases.
+  从 $4.5\%$ 的误报与 $1\%$ 的漏检中解开 $10\%$ 的真实流感患病率。
 :::
 
 ::: {.col .fig}
@@ -654,23 +595,23 @@ Whenever $\mathbf{C}$ is invertible (guaranteed if per-class recall $C_{jj} > 1/
 :::
 :::
 
-::: {.slide title="Unscrambling Label Shift on Fashion-MNIST"}
-[50% Shirt Surge & Instant Bayes Logit Adjustment]{.kicker}
+::: {.slide title="在 Fashion-MNIST 上解开标签偏移"}
+[50% 衬衫激增与即时的贝叶斯 logit 调整]{.kicker}
 
-Estimating $\mathbf{C}$ on $5{,}000$ balanced validation images and testing on an unlabeled target set where **shirts surge from $10\%$ to $50\%$**:
+在 $5{,}000$ 张均衡验证图像上估计 $\mathbf{C}$，并在**衬衫从 $10\%$ 激增到 $50\%$** 的无标签目标集上测试：
 
 @!environment-and-distribution-shift-label-shift-on-fashion-mnist-2
 
 @environment-and-distribution-shift-label-shift-on-fashion-mnist-3
 :::
 
-::: {.slide title="Instant Bayes Logit Adjustment"}
-[50% Shirt Surge & Instant Bayes Logit Adjustment]{.kicker}
+::: {.slide title="即时的贝叶斯 logit 调整"}
+[50% 衬衫激增与即时的贝叶斯 logit 调整]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Instant Bayes logit adjustment:** Adding $\log\frac{\hat{p}_T(y)}{p_S(y)}$ to each class logit lifts target accuracy by $\sim 5\text{--}15$ points in zero gradient steps.
-- **No retraining:** The source weights stay fixed; only the class priors move.
+- **即时的贝叶斯 logit 调整：** 给每个类别的 logit 加 $\log\frac{\hat{p}_T(y)}{p_S(y)}$，在零梯度步中抬升目标准确率约 $5\text{--}15$ 个百分点。
+- **无需重训练：** 源权重不动，移动的只有类别先验。
 :::
 
 ::: {.col .fig}
@@ -679,15 +620,15 @@ Estimating $\mathbf{C}$ on $5{,}000$ balanced validation images and testing on a
 :::
 :::
 
-::: {.slide title="Concept Shift and Performative Feedback Loops"}
-[When the Model Reshapes Its Own Environment]{.kicker}
+::: {.slide title="概念偏移与执行性反馈回路"}
+[当模型重塑自己的环境]{.kicker}
 
-In deployed socio-technical systems, predictions do not merely observe the world—they trigger **actions** that alter future data distributions (*performative prediction*):
+在部署的社会—技术系统中，预测不只是观测世界——它们触发改变未来数据分布的**行动**（*执行性预测*（performative prediction））：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Runaway feedback loop in predictive policing:** High predicted crime in neighborhood $A$ dispatches extra patrols to $A$; increased patrol presence records more minor offenses in $A$ while leaving neighborhood $B$ unpatrolled; retraining on logged arrests reinforces the initial bias.
-- **Breaking feedback loops:** Passive importance reweighting cannot fix data censored by the model's own decisions; auditing requires randomized exploration (bandits / RL) or independent outcome measurement.
+- **预测式警务中失控的反馈回路：** 社区 $A$ 的预测犯罪高，便向 $A$ 加派巡逻；巡逻增多使 $A$ 记录到更多轻微犯罪，而社区 $B$ 无人巡逻；在记录的逮捕上重训练，又强化了初始的偏见。
+- **打破反馈回路：** 被动的的重要性重加权治不了被模型自己的决策审查过的数据；审计需要随机化探索（老虎机 / RL）或独立的结局测量。
 :::
 
 ::: {.col .fig}
@@ -696,27 +637,27 @@ In deployed socio-technical systems, predictions do not merely observe the world
 :::
 :::
 
-::: {.slide title="Concept Check: Diagnosing & Fixing Distribution Shift"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：诊断并修复分布偏移"}
+[概念自查]{.kicker}
 
-Test your diagnostic and mathematical understanding of distribution shift:
+检验你对分布偏移的诊断与数学理解：
 
-1. **Classifying shifts:** Identify whether each scenario is *covariate shift*, *label shift*, or *concept shift*: *(a)* upgrading a highway toll camera to higher contrast; *(b)* a summer heatwave tripling the share of sandal orders in an online store; *(c)* a psychiatry manual revising the diagnostic criteria for a condition.
-2. **Importance weight ratio:** In our 2D Gaussian example where $\beta(\mathbf{x}) = \exp(2x_1 - 2)$, how many times more weight does a source point at $(3, 0)$ carry compared to a source point at $(1, 0)$, and what is the theoretical large-$n$ effective sample size $n_{\text{eff}} / n = 1 / \mathbb{E}_S[\beta^2]$ for shift distance $s = 2$ ($\mathbb{E}_S[\beta^2] = e^{s^2}$)?
-3. **Unidentifiability without causal knowledge (Exercise 5):** If unlabeled target inputs $x$ shift toward positive values, can any statistical test on the unlabeled target inputs tell you whether *covariate shift* or *label shift* occurred?
+1. **为偏移分类：** 判断每种场景是*协变量偏移*、*标签偏移*还是*概念偏移*：*(a)* 把高速公路收费摄像头升级到更高对比度；*(b)* 夏季热浪使网店凉鞋订单翻三倍；*(c)* 一部精神病学手册修订某疾病的诊断标准。
+2. **重要性权重之比：** 在 $\beta(\mathbf{x}) = \exp(2x_1 - 2)$ 的二维高斯例子里，$(3, 0)$ 处的源点的权重是 $(1, 0)$ 处源点的多少倍？偏移距离 $s = 2$（$\mathbb{E}_S[\beta^2] = e^{s^2}$）时理论上的大 $n$ 有效样本量 $n_{\text{eff}} / n = 1 / \mathbb{E}_S[\beta^2]$ 是多少？
+3. **无因果知识时的不可辨识（练习 5）：** 若无标签的目标输入 $x$ 向正值偏移，对无标签目标输入的任何统计检验能告诉你发生的是*协变量偏移*还是*标签偏移*吗？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:** **(1)** *(a)* Covariate shift ($p(\mathbf{x})$ changes, vehicle identity $p(y\mid\mathbf{x})$ stays fixed); *(b)* Label shift ($p(y)$ changes, product photo $p(\mathbf{x}\mid y)$ stays fixed); *(c)* Concept shift ($p(y\mid\mathbf{x})$ changes). **(2)** $\beta(3,0) = e^4 \approx 54.6$ vs. $\beta(1,0) = e^0 = 1$ ($54.6\times$ more weight); theoretically $n_{\mathrm{eff}} \approx n e^{-s^2} = 1000 e^{-4} \approx 18.3$ effective examples. **(3)** No: the exact same target marginal $p_T(x)$ can arise either from $p_T(x)$ shifting with $p(y\mid x)$ fixed (where the optimal threshold stays fixed) or from $p_T(y=1)$ rising with $p(x\mid y)$ fixed (where the optimal threshold moves). Choosing the right correction requires causal domain knowledge.
+**答案：** **(1)** *(a)* 协变量偏移（$p(\mathbf{x})$ 变，车辆身份 $p(y\mid\mathbf{x})$ 不变）；*(b)* 标签偏移（$p(y)$ 变，商品照片 $p(\mathbf{x}\mid y)$ 不变）；*(c)* 概念偏移（$p(y\mid\mathbf{x})$ 变）。**(2)** $\beta(3,0) = e^4 \approx 54.6$ 对 $\beta(1,0) = e^0 = 1$（重 $54.6\times$）；理论上 $n_{\mathrm{eff}} \approx n e^{-s^2} = 1000 e^{-4} \approx 18.3$ 个有效样本。**(3)** 不能：完全相同的目标边缘 $p_T(x)$ 既可能来自 $p_T(x)$ 偏移而 $p(y\mid x)$ 不动（最优阈值不动），也可能来自 $p_T(y=1)$ 上升而 $p(x\mid y)$ 不动（最优阈值移动）。选对修正需要因果领域的知识。
 :::
 :::
 
-::: {.slide title="Summary: Distribution Shift Regimes and Corrections"}
-[Section Summary]{.kicker}
+::: {.slide title="小结：分布偏移的形态与修正"}
+[本节小结]{.kicker}
 
-| Shift Regime | Invariant Factor | Correction Algorithm | Key Requirement & Pitfall |
+| 偏移形态 | 不变因子 | 修正算法 | 关键前提与陷阱 |
 |:--|:--|:--|:--|
-| **Covariate shift** | $p(y \mid \mathbf{x})$ fixed ($p(\mathbf{x})$ shifts) | Weighted ERM with $\beta(\mathbf{x}) = \frac{p_T(\mathbf{x})}{p_S(\mathbf{x})} \propto \exp(h(\mathbf{x}))$ from logistic domain classifier | Requires support overlap ($p_S > 0$ where $p_T > 0$); clip $\min(\beta_i, c)$ to preserve $n_{\mathrm{eff}}$ |
-| **Label shift** | $p(\mathbf{x} \mid y)$ fixed ($p(y)$ shifts) | Solve $\mathbf{C}\,\hat{\mathbf{p}}_T = \boldsymbol{\mu}$ for target priors; reweight by $\hat{p}_T(y)/p_S(y)$ or shift logits by $+\log\frac{\hat{p}_T(y)}{p_S(y)}$ | Requires invertible source confusion matrix $\mathbf{C}$ (guaranteed if per-class recall $C_{jj} > 1/2$) |
-| **Concept shift** | Neither ($p(y \mid \mathbf{x})$ drifts) | Continuous monitoring on freshly labeled target data + periodic fine-tuning / retraining | Unlabeled target inputs cannot detect concept shift when $p(\mathbf{x})$ is unchanged |
-| **Feedback loops** | Performative: model actions alter $p_T(\mathbf{x}, y)$ | Collect independent holdout data not filtered by model decisions; use randomized exploration | Retraining on model-censored logs creates self-confirming runaway loops |
+| **协变量偏移** | $p(y \mid \mathbf{x})$ 不动（$p(\mathbf{x})$ 偏移） | 加权 ERM，$\beta(\mathbf{x}) = \frac{p_T(\mathbf{x})}{p_S(\mathbf{x})} \propto \exp(h(\mathbf{x}))$，由逻辑域分类器估计 | 需支撑重叠（$p_S > 0$ 于 $p_T > 0$ 处）；用 $\min(\beta_i, c)$ 截断以保住 $n_{\mathrm{eff}}$ |
+| **标签偏移** | $p(\mathbf{x} \mid y)$ 不动（$p(y)$ 偏移） | 解 $\mathbf{C}\,\hat{\mathbf{p}}_T = \boldsymbol{\mu}$ 得目标先验；按 $\hat{p}_T(y)/p_S(y)$ 加权或给 logits 加 $+\log\frac{\hat{p}_T(y)}{p_S(y)}$ | 需源混淆矩阵 $\mathbf{C}$ 可逆（每类查全率 $C_{jj} > 1/2$ 即保证） |
+| **概念偏移** | 皆非（$p(y \mid \mathbf{x})$ 漂移） | 在新标注的目标数据上持续监视 + 周期性微调 / 重训练 | $p(\mathbf{x})$ 不变时，无标签目标输入无法检测概念偏移 |
+| **反馈回路** | 执行性：模型行为改变 $p_T(\mathbf{x}, y)$ | 采集不被模型决策过滤的独立留出数据；使用随机化探索 | 在被模型审查的记录上重训练会造成自我证实的失控回路 |
 :::

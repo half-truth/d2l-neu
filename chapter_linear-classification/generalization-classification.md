@@ -3,15 +3,15 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Generalization in Classification
+# 分类中的泛化
 :label:`chap_classification_generalization`
 
-Our Fashion-MNIST classifier achieved roughly $83\%$ accuracy on $10{,}000$ validation images. How far can we trust that number as a guarantee of performance on future garments? Two fundamental obstacles stand in the way:
+我们的 Fashion-MNIST 分类器在 $10{,}000$ 张验证图像上达到约 $83\%$ 的准确率。这个数字作为对未来服装表现的保证能信几分？横在面前的是两个根本障碍：
 
-1. **Finite-sample uncertainty and test-set reuse:** Even a fresh test set of $n = 10{,}000$ images is only a finite random sample, and worse still, in real development we consult the same evaluation split repeatedly as we compare models and tune hyperparameters.
-2. **Memorization vs. learning:** In high dimensions where every training image is distinct, a lookup-table memorizer achieves $100\%$ training accuracy while guessing randomly on every new image. Why does a low training error for a *linear* classifier certify low population error when a memorizer's zero training error certifies nothing?
+1. **有限样本的不确定性与测试集复用：** 就算是全新的 $n = 10{,}000$ 张测试集，也只是有限的随机样本；更糟的是，真实开发中我们会在比较模型、调超参数时反复查询同一个评估切分。
+2. **记忆 vs. 学习：** 在每个训练图像都互不相同的高维空间里，一个查表记忆器能拿到 $100\%$ 的训练准确率，却对每张新图像胡乱猜测。为什么*线性*分类器的低训练误差能证明低的总体误差，而记忆器的零训练误差什么也证明不了？
 
-Where :numref:`sec_generalization_basics` introduced overfitting and validation splits qualitatively for regression, this section makes generalization quantitative for classification: we derive exact and asymptotic confidence intervals for a test set of size $n$, quantify how selection bias and adaptive overfitting inflate scores under test-set reuse, and introduce the *Vapnik--Chervonenkis (VC) dimension* and *uniform convergence* from statistical learning theory.
+:numref:`sec_generalization_basics` 定性地为回归介绍了过拟合与验证切分；本节把分类的泛化定量化：我们为大小为 $n$ 的测试集推导精确与渐近的置信区间，量化测试集复用下选择偏差与自适应过拟合对分数的抬升，并引入统计学习理论中的 *Vapnik--Chervonenkis（VC）维*与*一致收敛*。
 
 ```{.python .input #generalization-classification-the-test-set-1}
 %%tab pytorch
@@ -52,33 +52,33 @@ from d2l import mxnet as d2l
 npx.set_np()
 ```
 
-## The Test Set
+## 测试集
 
-### Empirical and Population Error
+### 经验误差与总体误差
 
-Fix a single classifier $f$ *before* drawing an independent test set $\mathcal{D} = \{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n$ i.i.d. from the population distribution $P(X, Y)$. Its *empirical error* on $\mathcal{D}$ and its true *population error* are
+在从总体分布 $P(X, Y)$ 独立同分布抽取独立测试集 $\mathcal{D} = \{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n$ *之前*，先固定单个分类器 $f$。它在 $\mathcal{D}$ 上的*经验误差*与真实的*总体误差*分别为
 
 $$\epsilon_\mathcal{D}(f) = \frac{1}{n}\sum_{i=1}^n \mathbf{1}\left(f(\mathbf{x}^{(i)}) \neq y^{(i)}\right), \qquad \epsilon(f) = P\left(f(X) \neq Y\right).$$
 
-Because $f$ was fixed in advance, each error indicator $\mathbf{1}(f(\mathbf{x}^{(i)}) \neq y^{(i)})$ is an independent $\mathrm{Bernoulli}(\epsilon(f))$ coin flip with mean $\epsilon(f)$ and variance $\epsilon(f)(1 - \epsilon(f)) \leq 1/4$. Therefore, the test error $\epsilon_{\mathcal{D}}(f)$ is an unbiased estimator ($\mathbb{E}[\epsilon_{\mathcal{D}}(f)] = \epsilon(f)$) with standard error
+由于 $f$ 事先固定，每个误差指示 $\mathbf{1}(f(\mathbf{x}^{(i)}) \neq y^{(i)})$ 都是独立抛掷的 $\mathrm{Bernoulli}(\epsilon(f))$ 硬币，均值 $\epsilon(f)$、方差 $\epsilon(f)(1 - \epsilon(f)) \leq 1/4$。因此测试误差 $\epsilon_{\mathcal{D}}(f)$ 是无偏估计（$\mathbb{E}[\epsilon_{\mathcal{D}}(f)] = \epsilon(f)$），标准误差为
 
 $$\mathrm{SE}\big(\epsilon_{\mathcal{D}}(f)\big) = \sqrt{\frac{\epsilon(f)(1 - \epsilon(f))}{n}} \leq \frac{0.5}{\sqrt{n}}.$$
 
-For our Fashion-MNIST classifier ($\epsilon(f) \approx 0.17$) on $n = 10{,}000$ test images, the standard error is $\sqrt{0.17 \times 0.83 / 10{,}000} \approx 0.0038$ ($0.38$ percentage points). Notice the $1/\sqrt{n}$ scaling law: halving our measurement uncertainty requires *four times* as many test examples.
+对我们的 Fashion-MNIST 分类器（$\epsilon(f) \approx 0.17$）在 $n = 10{,}000$ 张测试图像上，标准误差为 $\sqrt{0.17 \times 0.83 / 10{,}000} \approx 0.0038$（$0.38$ 个百分点）。注意 $1/\sqrt{n}$ 的伸缩律：把测量不确定度减半需要*四倍*的测试样本。
 
-### Confidence Intervals and Hoeffding's Inequality
+### 置信区间与 Hoeffding 不等式
 
-To convert the standard error into a $95\%$ confidence interval $\epsilon_{\mathcal{D}}(f) \pm r$, we have two tools:
+把标准误差换算成 $95\%$ 置信区间 $\epsilon_{\mathcal{D}}(f) \pm r$，我们有两件工具：
 
-1. **Asymptotic normal interval (Central Limit Theorem):** For large $n$, $\epsilon_{\mathcal{D}}(f)$ is approximately normal, falling within $1.96$ standard errors of $\epsilon(f)$ with probability $\approx 0.95$:
+1. **渐近正态区间（中心极限定理）：** 对大的 $n$，$\epsilon_{\mathcal{D}}(f)$ 近似正态，以约 $0.95$ 的概率落在 $\epsilon(f)$ 的 $1.96$ 个标准误差之内：
    $$P\left(|\epsilon_\mathcal{D}(f) - \epsilon(f)| \leq 1.96\sqrt{\frac{\epsilon(f)(1 - \epsilon(f))}{n}}\right) \approx 0.95.$$
-   At $\epsilon \approx 0.17$ and $n = 10{,}000$, the $95\%$ normal radius is $1.96 \times 0.0038 \approx 0.007$ ($\pm 0.7$ percentage points); in the worst case ($\epsilon = 1/2$), guaranteeing a $95\%$ radius $\leq 0.01$ takes $n \geq (1.96 \times 0.5 / 0.01)^2 = 9{,}604$ examples. This is a useful way to read the $10{,}000$-example test sets of MNIST, Fashion-MNIST, and CIFAR-10: they pin accuracy to about one point.
-2. **Finite-sample Hoeffding interval:** Because the normal approximation can undercover badly when $\epsilon(f)$ is very close to $0$ (where a small test set may observe zero mistakes and collapse the plug-in normal radius to $0$), *Hoeffding's inequality* :cite:`Hoeffding.1963` uses only the fact that each error lies in $[0, 1]$ to give an exact bound valid for every $n$ and every distribution (:numref:`sec_mdl-concentration-generalization`):
+   在 $\epsilon \approx 0.17$、$n = 10{,}000$ 处，$95\%$ 的正态半径是 $1.96 \times 0.0038 \approx 0.007$（$\pm 0.7$ 个百分点）；最坏情形（$\epsilon = 1/2$）下，保证 $95\%$ 半径 $\leq 0.01$ 需要 $n \geq (1.96 \times 0.5 / 0.01)^2 = 9{,}604$ 个样本。这是读 MNIST、Fashion-MNIST 与 CIFAR-10 的 $10{,}000$ 样本测试集的一种有用方式：它们把准确率钉在约一个百分点。
+2. **有限样本的 Hoeffding 区间：** 当 $\epsilon(f)$ 非常接近 $0$ 时，正态近似可能严重覆盖不足（小测试集可能观测到零次错误，把代入的正态半径坍缩为 $0$），因此 *Hoeffding 不等式* :cite:`Hoeffding.1963` 只用"每个误差都在 $[0, 1]$ 内"这一事实，给出对每个 $n$、每个分布都有效的精确界（:numref:`sec_mdl-concentration-generalization`）：
    $$
    P\left(|\epsilon_\mathcal{D}(f) - \epsilon(f)| \geq t\right) \leq 2\exp\left(-2nt^2\right).
    $$
    :eqlabel:`eq_generalization-classification-hoeffding`
-   Setting the right-hand side to $\delta = 0.05$ yields the $95\%$ Hoeffding radius $r = \sqrt{\log(2/\delta)/(2n)}$ (requiring $n \geq \log(40)/(2 \times 0.01^2) \approx 18{,}445$ examples for $r \leq 0.01$, roughly twice the normal prescription: both assume the worst-case variance $1/4$, but Hoeffding's exponential tail bound holds for every $n$ and is looser than the exact normal quantile).
+   令右边等于 $\delta = 0.05$，得 $95\%$ 的 Hoeffding 半径 $r = \sqrt{\log(2/\delta)/(2n)}$（要求 $r \leq 0.01$ 需 $n \geq \log(40)/(2 \times 0.01^2) \approx 18{,}445$ 个样本，约为正态处方量的两倍：两者都假设最坏情形方差 $1/4$，但 Hoeffding 的指数尾界对每个 $n$ 都成立，且比精确的正态分位数更松）。
 
 Let us simulate $10{,}000$ independent test sets across sizes $n \in [100, 10{,}000]$ for two classifiers (one with $\epsilon = 0.17$ and one with $\epsilon = 0.01$) and plot the empirical coverage of both $95\%$ intervals:
 
@@ -102,20 +102,20 @@ d2l.plot(ns, curves + [[0.95] * len(ns)], 'test set size n', 'coverage',
 ```
 
 
-At $\epsilon = 0.17$, the plug-in normal interval stays close to $95\%$ coverage at every $n$; at $\epsilon = 0.01$ and small $n$, the normal interval drops to $\sim 63\%$ coverage whenever zero-error test sets occur, whereas Hoeffding's conservative interval exceeds $95\%$ coverage everywhere.
+在 $\epsilon = 0.17$ 处，代入的正态区间在所有 $n$ 上都接近 $95\%$ 的覆盖率；在 $\epsilon = 0.01$ 且 $n$ 小时，一旦出现零错误的测试集，正态区间就跌到约 $63\%$ 的覆盖率，而 Hoeffding 的保守区间处处都超过 $95\%$。
 
-## Test Set Reuse
+## 测试集复用
 
-### Selection Among Many Classifiers
+### 从多个分类器中选择
 
-What happens when we evaluate $k$ fixed candidate classifiers $f_1, \ldots, f_k$ on the *same* test set $\mathcal{D}$ and report the winner? Even if all $k$ candidates were fixed before $\mathcal{D}$ was drawn, picking the best score cherry-picks whichever candidate got luckiest on $\mathcal{D}$. Applying the *union bound* (the probability that at least one of $k$ bad events occurs is at most the sum of their individual probabilities) to :eqref:`eq_generalization-classification-hoeffding` gives
+在*同一个*测试集 $\mathcal{D}$ 上评估 $k$ 个固定的候选分类器 $f_1, \ldots, f_k$ 并报告赢家，会发生什么？即便所有 $k$ 个候选都在抽取 $\mathcal{D}$ 之前固定，挑出最好的分数也是在"挑樱桃"——专挑在 $\mathcal{D}$ 上最走运的那个候选。把*并界*（union bound，$k$ 个坏事件至少发生一个的概率至多为各自概率之和）应用到 :eqref:`eq_generalization-classification-hoeffding`，得
 
 $$
 P\left(\max_{j=1,\ldots,k} |\epsilon_\mathcal{D}(f_j) - \epsilon(f_j)| \geq t\right) \leq 2k\exp\left(-2nt^2\right).
 $$
 :eqlabel:`eq_generalization-classification-union`
 
-Setting the right-hand side to $\delta$ shows that simultaneous $1 - \delta$ accuracy across all $k$ models widens the confidence radius to $\sqrt{\log(2k/\delta)/(2n)}$. Notice the benign $\sqrt{\log k}$ growth: comparing $k = 1{,}000$ fixed models increases the radius by only a logarithmic factor, yet on $n = 1{,}000$ coin-flip test labels scored by $k = 10{,}000$ purely random coin-flipping guessers (every single one having true accuracy $0.50$), the luckiest guesser's test accuracy climbs steadily along $0.5 + \sqrt{\log(k)/(2n)}$ to $\sim 0.56$:
+令右边等于 $\delta$ 可见：要同时保证全部 $k$ 个模型 $1 - \delta$ 的准确率，置信半径要放大到 $\sqrt{\log(2k/\delta)/(2n)}$。注意良性的对数 $\sqrt{\log k}$ 增长：比较 $k = 1{,}000$ 个固定模型只把半径放大一个对数因子；但若在 $n = 1{,}000$ 个掷硬币式的测试标签上给 $k = 10{,}000$ 个纯随机掷币的猜测者打分（每一个的真实准确率都是 $0.50$），最幸运的猜测者的测试准确率会沿 $0.5 + \sqrt{\log(k)/(2n)}$ 稳步爬到约 $0.56$：
 
 ```{.python .input #generalization-classification-test-set-reuse-1}
 n, k = 1000, 10000
@@ -131,9 +131,9 @@ d2l.plot(ks, [np.maximum.accumulate(accuracy),
 ```
 
 
-### Adaptive Overfitting
+### 自适应过拟合
 
-Selection bias grows far more dangerous when new candidates are chosen *adaptively* based on previous test scores :cite:`Dwork.Feldman.Hardt.ea.2015`. Once test feedback guides model design, the classifiers are no longer independent of $\mathcal{D}$ and the union bound :eqref:`eq_generalization-classification-union` breaks down completely. Following :citet:`Blum.Hardt.2015`, watch what happens if we take just the first $1{,}000$ random coin-flipping guessers above, select only those that happened to score above $0.50$ on the test set, and take their majority vote on each test example:
+当新的候选是*自适应地*依据先前的测试分数来挑选时，选择偏差的危险性大得多 :cite:`Dwork.Feldman.Hardt.ea.2015`。一旦测试反馈开始指导模型设计，分类器就不再独立于 $\mathcal{D}$，并界 :eqref:`eq_generalization-classification-union` 完全失效。跟随 :citet:`Blum.Hardt.2015`，看看这样的情形：取上例中前 $1{,}000$ 个随机掷币的猜测者，只保留恰好在测试集上得分超过 $0.50$ 的那些，再让它们对每个测试样本做多数投票：
 
 ```{.python .input #generalization-classification-adaptive-overfitting}
 kept = guesses[:1000][accuracy[:1000] > 0.5]  # guessers that scored above 0.5
@@ -143,130 +143,77 @@ print(f'majority vote: {(vote == labels).mean():.3f}, '
 ```
 
 
-Without ever seeing an individual test label, using only $1{,}000$ scalar accuracy queries, the majority vote of pure coin flippers jumps to $\sim 70\%$ test accuracy while still having $50\%$ population accuracy on any new data. (In fact, $O(n)$ queries can reconstruct every test label; see Exercise :exref:`ex_generalization-classification-leaking-test-set`.) This is why hyperparameter tuning and architecture exploration belong on a validation split (Exercise :exref:`ex_generalization-classification-validation-split`), leaving the test set for one-shot final evaluation.
+在从未见过任何单个测试标签的情况下，只用了 $1{,}000$ 次标量准确率查询，纯掷币者的多数投票就把测试准确率跳到约 $70\%$，而它在任何新数据上的总体准确率仍是 $50\%$。（事实上，$O(n)$ 次查询就能重建每一个测试标签；见练习 :exref:`ex_generalization-classification-leaking-test-set`。）这正是为什么超参数调优与架构探索属于验证切分（练习 :exref:`ex_generalization-classification-validation-split`），而把测试集留给一次性最终评估。
 
-How much damage has a decade of reuse done to the standard benchmarks? When :citet:`Recht.Roelofs.Schmidt.ea.2019` collected fresh test sets for CIFAR-10 and ImageNet, accuracies fell by $3$ to $15$ points, yet the ranking of the models barely changed. The worst case above is possible, but ordinary model development had overfit these test sets far less than the theory permits. The drop itself is better explained by a small change in the data distribution, which is the subject of :numref:`sec_environment-and-distribution-shift`.
+十年的复用给标准基准造成了多大损害？当 :citet:`Recht.Roelofs.Schmidt.ea.2019` 为 CIFAR-10 与 ImageNet 收集全新测试集时，准确率下降了 $3$ 到 $15$ 个百分点，但模型的排名几乎未变。上面最坏的情形是可能的，但通常的模型开发对这些测试集的过拟合远小于理论允许的量。下降本身更宜归因于数据分布的一个小变化——那是 :numref:`sec_environment-and-distribution-shift` 的主题。
 
-## Statistical Learning Theory
+## 统计学习理论
 
-### Uniform Convergence
+### 一致收敛
 
-How can we guarantee *a priori* that a classifier $f_{\mathcal{S}}$ selected from a hypothesis class $\mathcal{F}$ by minimizing training error $\epsilon_{\mathcal{S}}(f)$ on a training set $\mathcal{S}$ of size $n$ will generalize to the population? Since the learner picks $f_{\mathcal{S}} \in \mathcal{F}$ after inspecting $\mathcal{S}$, we need the training error to stay close to the population error *simultaneously for every $f \in \mathcal{F}$* (*uniform convergence*). If $\mathcal{F}$ is finite ($|\mathcal{F}| < \infty$), applying the union bound :eqref:`eq_generalization-classification-union` across all $k = |\mathcal{F}|$ hypotheses on $\mathcal{S}$ yields, with probability at least $1 - \delta$,
+如何*先验地*保证：从假设类 $\mathcal{F}$ 中、通过最小化大小为 $n$ 的训练集 $\mathcal{S}$ 上的训练误差 $\epsilon_{\mathcal{S}}(f)$ 选出的分类器 $f_{\mathcal{S}}$，能泛化到总体？由于学习器是在检视 $\mathcal{S}$ *之后*挑选 $f_{\mathcal{S}} \in \mathcal{F}$ 的，我们需要训练误差对*每一个 $f \in \mathcal{F}$ 同时*都接近总体误差（*一致收敛*（uniform convergence））。若 $\mathcal{F}$ 有限（$|\mathcal{F}| < \infty$），把并界 :eqref:`eq_generalization-classification-union` 应用到 $\mathcal{S}$ 上全部 $k = |\mathcal{F}|$ 个假设，即得以至少 $1 - \delta$ 的概率：
 
 $$
 |\epsilon_\mathcal{S}(f) - \epsilon(f)| \leq \sqrt{\frac{\log(2|\mathcal{F}|/\delta)}{2n}} \quad \textrm{for every } f \in \mathcal{F}.
 $$
 :eqlabel:`eq_generalization-classification-finite`
 
-### The VC Dimension and the VC Bound
+### VC 维与 VC 界
 
-For continuous parameter families like linear halfspaces $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top\mathbf{x} + b)$ on $\mathbb{R}^d$, $|\mathcal{F}| = \infty$, making :eqref:`eq_generalization-classification-finite` vacuous. Yet :citet:`Vapnik.Chervonenkis.1971` observed that on any finite set of $n$ points, two classifiers that produce the exact same binary $\pm 1$ labeling are indistinguishable on $\mathcal{S}$. We say that $\mathcal{F}$ *shatters* a set of $m$ points if functions in $\mathcal{F}$ can realize all $2^m$ possible binary labelings of those $m$ points. The *Vapnik--Chervonenkis (VC) dimension* $v = \mathrm{VC}(\mathcal{F})$ is the size of the largest set of points that $\mathcal{F}$ can shatter:
+对 $\mathbb{R}^d$ 上的线性半空间 $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top\mathbf{x} + b)$ 这类连续参数族，$|\mathcal{F}| = \infty$，:eqref:`eq_generalization-classification-finite` 变得空洞。然而 :citet:`Vapnik.Chervonenkis.1971` 观察到：在任意 $n$ 个点的有限集合上，产生完全相同的 $\pm 1$ 二元标注的两个分类器在 $\mathcal{S}$ 上无法区分。若 $\mathcal{F}$ 中的函数能实现 $m$ 个点的全部 $2^m$ 种二元标注，就称 $\mathcal{F}$*打散*（shatter）这组点。*Vapnik--Chervonenkis（VC）维* $v = \mathrm{VC}(\mathcal{F})$ 是 $\mathcal{F}$ 能打散的最大点集大小：
 
-- **Lines in the plane ($\mathbb{R}^2$) have VC dimension $3$ (:numref:`fig_mdl-clf-shattering`):** Any three non-collinear points can be shattered in all $2^3 = 8$ ways by a straight line, whereas no four points in $\mathbb{R}^2$ can ever be shattered (splitting opposite corners of a convex quadrilateral requires crossing diagonals, and a halfplane containing the three vertices of a triangle automatically contains any point inside it).
-- **Linear halfspaces in $\mathbb{R}^d$ have VC dimension $d + 1$ (Exercise :exref:`ex_generalization-classification-linear-vc`):** They shatter the origin and the $d$ standard basis vectors, and by Radon's theorem no $d + 2$ points in $\mathbb{R}^d$ can be shattered.
-- **Unconstrained lookup-table memorizers have $v = \infty$:** They shatter every finite set of distinct points.
+- **平面（$\mathbb{R}^2$）上的直线 VC 维为 $3$（:numref:`fig_mdl-clf-shattering`）：** 任意三个不共线的点都能被直线以全部 $2^3 = 8$ 种方式打散；而 $\mathbb{R}^2$ 中没有任何四个点能被打散（分开凸四边形对角的两个点需要交叉的对角线，而包含三角形三个顶点的半平面必然包含其内部的任何点）。
+- **$\mathbb{R}^d$ 中的线性半空间 VC 维为 $d + 1$（练习 :exref:`ex_generalization-classification-linear-vc`）：** 它们能打散原点与 $d$ 个标准基向量；而由 Radon 定理，$\mathbb{R}^d$ 中没有 $d + 2$ 个点能被打散。
+- **无约束的查表记忆器 $v = \infty$：** 它们能打散任何互异点的有限集合。
 
-![Lines in $\mathbb{R}^2$ shatter three non-collinear points (left, all $2^3 = 8$ labelings) but cannot shatter any four points (middle and right).](../img/mdl-clf-shattering.svg)
+![$\mathbb{R}^2$ 中的直线能打散三个不共线的点（左，全部 $2^3 = 8$ 种标注），却无法打散任何四个点（中、右）。](../img/mdl-clf-shattering.svg)
 :label:`fig_mdl-clf-shattering`
 
-By *Sauer's lemma*, once $n \geq v$, the number of distinct labelings that a class of VC dimension $v$ can induce on $n$ points grows only polynomially—at most $(en/v)^v$ rather than $2^n$. Running a symmetrized union bound over those labelings (:numref:`sec_mdl-generalization-bounds`) yields the *VC bound*: for an absolute constant $c$, with probability at least $1 - \delta$ over the training draw $\mathcal{S}$,
+由 *Sauer 引理*，一旦 $n \geq v$，VC 维为 $v$ 的类在 $n$ 个点上能诱导的不同标注数只按多项式增长——至多 $(en/v)^v$ 而非 $2^n$。对这些标注跑一个对称化的并界（:numref:`sec_mdl-generalization-bounds`），即得 *VC 界*：对某个绝对常数 $c$，在训练抽样 $\mathcal{S}$ 上以至少 $1 - \delta$ 的概率，
 
 $$
 \epsilon(f) \leq \epsilon_\mathcal{S}(f) + c\sqrt{\frac{v + \log(1/\delta)}{n}} \quad \textrm{for every } f \in \mathcal{F}.
 $$
 :eqlabel:`eq_generalization-classification-vc`
 
-This theorem answers our conceptual puzzle: because linear classifiers in $\mathbb{R}^d$ have finite VC dimension $v = d + 1$, driving training error low when $n \gg d$ guarantees low population error for *any* distribution $P$, whereas an infinite-VC memorizer enjoys no bound at all. At the same time, because worst-case uniform convergence bounds must hold even for adversarial distributions, :eqref:`eq_generalization-classification-vc` is numerically loose on natural images (for a single one-vs-rest halfspace $\sqrt{785 / 60{,}000} \approx 0.11$ before the constant $c$, and the capacity of all ten classes together is larger still, versus our empirical $0.01$ train--test gap on Fashion-MNIST) and becomes vacuous ($v \geq n$) for overparameterized deep neural networks capable of memorizing random labels :cite:`zhang2021understanding`. We return to that puzzle in :numref:`sec_generalization_deep` while relying on held-out test sets for sharp empirical measurement.
+这一定理回答了我们的概念谜题：因为 $\mathbb{R}^d$ 中的线性分类器有有限的 VC 维 $v = d + 1$，当 $n \gg d$ 时压低训练误差即保证对*任何*分布 $P$ 的低总体误差；而无限 VC 维的记忆器什么界都享受不到。同时，由于最坏情形的一致收敛界必须对对抗性分布也成立，:eqref:`eq_generalization-classification-vc` 在自然图像上数值上很松（单个一对多半空间在常数 $c$ 之前就有 $\sqrt{785 / 60{,}000} \approx 0.11$，十个类的总容量更大，而我们在 Fashion-MNIST 上的经验训练—测试差距是 $0.01$），并且对能记忆随机标签的过参数化深度神经网络变得空洞（$v \geq n$）:cite:`zhang2021understanding`。我们将在 :numref:`sec_generalization_deep` 重访这个谜题，同时依靠留出的测试集做锐利的经验测量。
 
-## Summary
+## 小结
 
-On an untouched test set of $n$ examples, a fixed classifier's empirical error $\epsilon_{\mathcal{D}}(f)$ has standard error $\sqrt{\epsilon(1-\epsilon)/n} \leq 0.5/\sqrt{n}$, so pinning accuracy to within one percentage point at $95\%$ confidence requires roughly $10{,}000$ test examples under the normal approximation or $18{,}500$ under Hoeffding's finite-sample bound. Reusing the same test set to select among $k$ fixed models widens that uncertainty slowly as $\sqrt{\log(2k/\delta)/(2n)}$, whereas adaptive design guided by past test scores can overfit a test set in far fewer queries. To bound generalization from training error alone, statistical learning theory measures hypothesis-class capacity by the VC dimension $v$—the largest set of points the class can shatter ($v = d + 1$ for linear halfspaces in $\mathbb{R}^d$)—yielding a uniform $O(\sqrt{v/n})$ bound that explains why linear models cannot memorize large datasets while remaining vacuous for overparameterized deep networks.
+在未触碰过的 $n$ 样本测试集上，固定分类器的经验误差 $\epsilon_{\mathcal{D}}(f)$ 的标准误差为 $\sqrt{\epsilon(1-\epsilon)/n} \leq 0.5/\sqrt{n}$；要以 $95\%$ 置信度把准确率钉在一个百分点内，正态近似约需 $10{,}000$ 个测试样本，Hoeffding 有限样本界则约需 $18{,}500$ 个。复用同一测试集在 $k$ 个固定模型中选择，会使不确定度以 $\sqrt{\log(2k/\delta)/(2n)}$ 缓慢放大；而由过去测试分数引导的自适应设计，用少得多的查询就能过拟合测试集。为了仅凭训练误差界定泛化，统计学习理论用 VC 维 $v$——类能打散的最大点集大小（$\mathbb{R}^d$ 中线性半空间为 $v = d + 1$）——度量假设类容量，给出 $O(\sqrt{v/n})$ 的一致界；它解释了线性模型为何无法记忆大数据集，但对过参数化的深度网络则是空洞的。
 
-## Exercises
+## 练习
 
-1. **Two models, one test set.** A paper reports that model A reaches
-   91.2% and model B 91.6% on a test set of 10,000 images.
-    1. Compute the standard error of each accuracy and the 95% radius of
-       the normal approximation. Is the difference of 0.4 points
-       meaningful if the two models were evaluated on two independent test
-       sets of this size?
-    1. Both models were in fact evaluated on the same 10,000 images.
-       Explain why the question is now about the images on which the two
-       models disagree, and describe how you would decide it if the paper
-       reported, for every test image, which models got it right.
-    1. How large a test set would make a 0.4-point difference between two
-       independently evaluated models lie outside the radius?
+1. **两个模型，一个测试集。** 一篇论文报告：在一个 10,000 张图像的测试集上，模型 A 达到 91.2%，模型 B 达到 91.6%。
+    1. 计算各自准确率的标准误差与正态近似的 95% 半径。若两个模型是在两个这样规模的独立测试集上评估的，0.4 个百分点的差别有意义吗？
+    1. 实际上两个模型是在同一批 10,000 张图像上评估的。解释为什么此时问题变成"两个模型意见相左的那些图像"，并说明如果论文对每张测试图像都报告了各模型是否答对，你会如何判定。
+    1. 多大的测试集才能让两个独立评估的模型之间 0.4 个百分点的差别落在半径之外？
 
 
-1. **No errors on the test set.** A classifier makes no error on a test
-   set of $n$ examples.
-    1. State the interval that the normal approximation, with
-       $\epsilon_\mathcal{D}(f)$ in place of $\epsilon(f)$, reports, and
-       the Hoeffding interval.
-    1. Show that a classifier with population error $\epsilon$ makes no
-       error on $n$ independent test examples with probability
-       $(1 - \epsilon)^n \leq e^{-n\epsilon}$. Conclude that if
-       $\epsilon \geq 3/n$, a test set without errors occurs with
-       probability below 0.05 (the "rule of three").
-    1. Compare $3/n$ with the Hoeffding radius for $n = 100$ and
-       $n = 10{,}000$, and explain the difference.
+1. **测试集上零错误。** 某分类器在一个 $n$ 个样本的测试集上没有犯任何错误。
+    1. 写出正态近似（把 $\epsilon_\mathcal{D}(f)$ 代入 $\epsilon(f)$）报告的区间，以及 Hoeffding 区间。
+    1. 证明总体误差为 $\epsilon$ 的分类器在 $n$ 个独立测试样本上零错误的概率为 $(1 - \epsilon)^n \leq e^{-n\epsilon}$。从而得出：若 $\epsilon \geq 3/n$，零错误的测试集出现的概率低于 0.05（"三倍法则"）。
+    1. 比较 $3/n$ 与 Hoeffding 半径在 $n = 100$ 与 $n = 10{,}000$ 时的值，并解释差别。
 
-1. **Leaking a test set.** Somebody else holds a test set $\mathcal{D}$ of
-   $n$ examples with binary labels and releases only the inputs. You may
-   submit any model $f$, with no restriction on the model class, and you
-   receive only its test error $\epsilon_\mathcal{D}(f)$.
-    1. Give a strategy that recovers every test label, and hence a model
-       with test error $0$ whatever its population error, and count the
-       submissions it uses.
-    1. Each answer $\epsilon_\mathcal{D}(f)$ takes one of $n+1$ values.
-       Use this to lower-bound the number of submissions that any
-       strategy needs to distinguish all $2^n$ labelings.
+1. **泄漏测试集。** 别人持有一个带二元标签、含 $n$ 个样本的测试集 $\mathcal{D}$，只公布输入。你可以提交任意模型 $f$（对模型类没有限制），并只会收到它的测试误差 $\epsilon_\mathcal{D}(f)$。
+    1. 给出一种能恢复每个测试标签的策略（从而得到一个测试误差为 0、无论其总体误差如何的模型），并数出它用了多少次提交。
+    1. 每个回答 $\epsilon_\mathcal{D}(f)$ 取 $n+1$ 个值之一。利用这一点，为"区分全部 $2^n$ 种标注所需的提交次数"给出下界。
    :exlabel:`ex_generalization-classification-leaking-test-set`
 
-1. [code] **A validation split for Fashion-MNIST.** The chapter selected
-   models on the 10,000 test images. Hold out 10,000 of the 60,000 training
-   images as a validation split instead, and train softmax regression on
-   the remaining 50,000.
-    1. Choose the learning rate from $\{0.01, 0.03, 0.1, 0.3, 1\}$ by its
-       accuracy on the validation split.
-    1. Evaluate the selected model once on the test images, and compare its
-       test accuracy with its validation accuracy. Is the difference within
-       the radius of the 95% interval for 10,000 examples?
-    1. Explain why the test accuracy, measured once after the choice, is an
-       unbiased estimate for the selected model, while the best validation
-       accuracy is not.
+1. [code] **为 Fashion-MNIST 留一个验证切分。** 本章是在 10,000 张测试图像上选择模型的。改为从 60,000 张训练图像中留出 10,000 张作为验证切分，在其余 50,000 张上训练 softmax 回归。
+    1. 以验证切分上的准确率为准，从 $\{0.01, 0.03, 0.1, 0.3, 1\}$ 中选学习率。
+    1. 把选出的模型在测试图像上评估一次，比较其测试准确率与验证准确率。差别是否落在 10,000 样本的 95% 区间半径之内？
+    1. 解释为什么"选定之后测一次"的测试准确率是所选模型的无偏估计，而最好的验证准确率不是。
    :exlabel:`ex_generalization-classification-validation-split`
 
-1. **VC dimension of linear classifiers.** ● Consider the linear classifiers
-   $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top \mathbf{x} + b)$ on
-   $\mathbb{R}^d$.
-    1. Show that they shatter the $d+1$ points
-       $\mathbf{0}, \mathbf{e}_1, \ldots, \mathbf{e}_d$. Given arbitrary
-       labels $y_0, y_1, \ldots, y_d \in \{\pm 1\}$, construct $b$ and
-       $\mathbf{w}$ that produce them. Hint: $f(\mathbf{0})$ depends on $b$
-       alone, so choose $b$ first.
-    1. Let $\mathbf{x}_1, \ldots, \mathbf{x}_{d+2} \in \mathbb{R}^d$. Show
-       that the $d + 2$ vectors $[\mathbf{x}_i, 1] \in \mathbb{R}^{d+1}$,
-       each $\mathbf{x}_i$ with a 1 appended, are linearly dependent, so that
-       $\sum_i a_i [\mathbf{x}_i, 1] = \mathbf{0}$ for some $a_i$ that are
-       not all zero. Let $I$ be the indices with
-       $a_i > 0$ and $J$ those with $a_i < 0$. Show that neither is empty and
-       that no linear classifier labels the points in $I$ with $+1$ and those
-       in $J$ with $-1$. Hint: evaluate
-       $\sum_i a_i (\mathbf{w}^\top \mathbf{x}_i + b)$ in two ways.
-    1. Conclude that the VC dimension is $d + 1$, and show that the convex
-       hulls of $\{\mathbf{x}_i : i \in I\}$ and
-       $\{\mathbf{x}_j : j \in J\}$ intersect.
+1. **线性分类器的 VC 维。** ● 考虑 $\mathbb{R}^d$ 上的线性分类器 $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top \mathbf{x} + b)$。
+    1. 证明它们能打散 $d+1$ 个点 $\mathbf{0}, \mathbf{e}_1, \ldots, \mathbf{e}_d$。给定任意标签 $y_0, y_1, \ldots, y_d \in \{\pm 1\}$，构造能产生它们的 $b$ 与 $\mathbf{w}$。提示：$f(\mathbf{0})$ 只取决于 $b$，所以先选 $b$。
+    1. 设 $\mathbf{x}_1, \ldots, \mathbf{x}_{d+2} \in \mathbb{R}^d$。证明 $d + 2$ 个向量 $[\mathbf{x}_i, 1] \in \mathbb{R}^{d+1}$（每个 $\mathbf{x}_i$ 后面补一个 1）线性相关，即存在不全为零的 $a_i$ 使 $\sum_i a_i [\mathbf{x}_i, 1] = \mathbf{0}$。设 $I$ 为 $a_i > 0$ 的下标、$J$ 为 $a_i < 0$ 的下标。证明两者都不空，且没有线性分类器能把 $I$ 中的点标为 $+1$、$J$ 中的点标为 $-1$。提示：用两种方式计算 $\sum_i a_i (\mathbf{w}^\top \mathbf{x}_i + b)$。
+    1. 得出 VC 维为 $d + 1$ 的结论，并证明 $\{\mathbf{x}_i : i \in I\}$ 与 $\{\mathbf{x}_j : j \in J\}$ 的凸包相交。
    :exlabel:`ex_generalization-classification-linear-vc`
 
 
-1. **VC dimension of polynomials.** What is the VC dimension of the class
-   of classifiers $f(x) = \operatorname{sign}(p(x))$ with $p$ a polynomial
-   of degree at most five in $x \in \mathbb{R}$? What is it for
-   $\mathbf{x} \in \mathbb{R}^d$? Hint: such a classifier is a linear
-   classifier on the monomials of $\mathbf{x}$. Then say what the VC
-   bound predicts for the training error of a degree-five polynomial
-   classifier on Fashion-MNIST, and why nobody trains one.
+1. **多项式的 VC 维。** 分类器类 $f(x) = \operatorname{sign}(p(x))$（$p$ 是 $x \in \mathbb{R}$ 上次数至多为五的多项式）的 VC 维是多少？对 $\mathbf{x} \in \mathbb{R}^d$ 呢？提示：这样的分类器是 $\mathbf{x}$ 的各单项式上的线性分类器。然后说明 VC 界对五次多项式分类器在 Fashion-MNIST 上的训练误差会给出什么预测，以及为什么没人真去训练一个。
 
 [Discussions](https://d2l.discourse.group/t/6829)
 
@@ -276,19 +223,19 @@ On an untouched test set of $n$ examples, a fixed classifier's empirical error $
 ::: {.cover}
 [Dive into Deep Learning · §3.5]{.kicker}
 
-Generalization in Classification: Error Bars, Test Reuse & VC Theory<br>**empirical vs. population error · CLT & Hoeffding intervals · union bound · adaptive overfitting · shattering & VC dimension**
+分类中的泛化：误差棒、测试复用与 VC 理论<br>**经验误差 vs. 总体误差 · CLT 与 Hoeffding 区间 · 并界 · 自适应过拟合 · 打散与 VC 维**
 :::
 :::
 
-::: {.slide title="Two Obstacles Between Measured and True Accuracy"}
-[Why Generalization Needs Quantitative Theory]{.kicker}
+::: {.slide title="横在测量准确率与真实准确率之间的两个障碍"}
+[泛化为何需要定量理论]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Our Fashion-MNIST classifier scored $\sim 83\%$ on $10{,}000$ validation images and $\sim 84\%$ on $60{,}000$ training images. How far can we trust either number on future garments?
+我们的 Fashion-MNIST 分类器在 $10{,}000$ 张验证图像上得约 $83\%$、在 $60{,}000$ 张训练图像上得约 $84\%$。这两个数字对未来的服装能信几分？
 
-- **Finite-sample uncertainty & test reuse:** Even an untouched test set of $n = 10{,}000$ images has statistical error bars—and querying that split repeatedly to select models erodes those guarantees.
-- **Memorization vs. learning:** A lookup-table memorizer achieves $100\%$ training accuracy ($0\%$ error) while guessing randomly on new images. Why does low training error certify a *linear* model when a memorizer's zero error certifies nothing?
+- **有限样本不确定性与测试复用：** 即便是未触碰的 $n = 10{,}000$ 测试集也有统计误差棒——而反复查询该切分来选模型会侵蚀这些保证。
+- **记忆 vs. 学习：** 查表记忆器拿到 $100\%$ 训练准确率（$0\%$ 误差）却对新图像随机猜测。为什么记忆器的零误差什么也证明不了，低训练误差却能证成*线性*模型？
 :::
 
 ::: {.col .fig .big}
@@ -297,18 +244,18 @@ Our Fashion-MNIST classifier scored $\sim 83\%$ on $10{,}000$ validation images 
 :::
 :::
 
-::: {.slide title="Empirical vs. Population Error of a Fixed Classifier"}
-[Test Error as a Binomial Average]{.kicker}
+::: {.slide title="固定分类器的经验误差 vs. 总体误差"}
+[作为二项平均的测试误差]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Fix a single classifier $f$ **before** drawing an i.i.d. test set $\mathcal{D} = \{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n \sim P(X, Y)$:
+在抽取 i.i.d. 测试集 $\mathcal{D} = \{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n \sim P(X, Y)$ **之前**固定单个分类器 $f$：
 
 $$\epsilon_{\mathcal{D}}(f) = \frac{1}{n}\sum_{i=1}^n \mathbf{1}\!\left(f(\mathbf{x}^{(i)}) \neq y^{(i)}\right), \qquad \epsilon(f) = P\!\left(f(X) \neq Y\right)$$
 
-- **Unbiased Bernoulli average:** Each indicator is an independent $\mathrm{Bernoulli}(\epsilon(f))$ trial with $\mathbb{E}[\epsilon_{\mathcal{D}}(f)] = \epsilon(f)$ and standard error:
+- **无偏的 Bernoulli 平均：** 每个指示变量都是独立的 $\mathrm{Bernoulli}(\epsilon(f))$ 试验，$\mathbb{E}[\epsilon_{\mathcal{D}}(f)] = \epsilon(f)$，标准误差：
   $$\mathrm{SE}\big(\epsilon_{\mathcal{D}}(f)\big) = \sqrt{\frac{\epsilon(f)(1 - \epsilon(f))}{n}} \le \frac{0.5}{\sqrt{n}}$$
-- **Benchmark ($\epsilon \approx 0.17, n = 10\text{k}$):** $\mathrm{SE} \approx 0.38\%$; halving it requires $4\times$ more test data.
+- **基准（$\epsilon \approx 0.17, n = 10\text{k}$）：** $\mathrm{SE} \approx 0.38\%$；减半它需要 $4\times$ 的测试数据。
 :::
 
 ::: {.col .fig}
@@ -317,17 +264,17 @@ $$\epsilon_{\mathcal{D}}(f) = \frac{1}{n}\sum_{i=1}^n \mathbf{1}\!\left(f(\mathb
 :::
 :::
 
-::: {.slide title="Asymptotic 95% Intervals via the Central Limit Theorem"}
-[What n = 10,000 Test Examples Measure]{.kicker}
+::: {.slide title="经中心极限定理的渐近 95% 区间"}
+[n = 10,000 个测试样本能测出什么]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-By the Central Limit Theorem, $\epsilon_{\mathcal{D}}(f)$ lies within $1.96$ standard errors of $\epsilon(f)$ with probability $\approx 0.95$:
+由中心极限定理，$\epsilon_{\mathcal{D}}(f)$ 以约 $0.95$ 的概率落在 $\epsilon(f)$ 的 $1.96$ 个标准误差内：
 
 $$P\!\left(\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \le 1.96\sqrt{\frac{\epsilon(f)(1 - \epsilon(f))}{n}}\right) \approx 0.95$$
 
-- **Fashion-MNIST radius ($\epsilon = 0.17, n = 10\text{k}$):** $r_{\text{normal}} = 1.96 \times 0.0038 \approx \pm 0.7\%$.
-- **Reading $n = 10{,}000$:** A worst-case ($\epsilon = 1/2$) radius $\le \pm 1\%$ requires $n \ge (1.96 \times 0.5 / 0.01)^2 = 9{,}604$ test images, so the $10{,}000$-image test sets of MNIST, Fashion-MNIST, and CIFAR-10 pin accuracy to about one point.
+- **Fashion-MNIST 半径（$\epsilon = 0.17, n = 10\text{k}$）：** $r_{\text{normal}} = 1.96 \times 0.0038 \approx \pm 0.7\%$。
+- **读 $n = 10{,}000$：** 最坏情形（$\epsilon = 1/2$）下要半径 $\le \pm 1\%$ 需 $n \ge (1.96 \times 0.5 / 0.01)^2 = 9{,}604$ 张测试图像，所以 MNIST、Fashion-MNIST 与 CIFAR-10 的 $10{,}000$ 张测试集把准确率钉在约一个百分点。
 :::
 
 ::: {.col .fig}
@@ -336,18 +283,18 @@ $$P\!\left(\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \le 1.96\sqrt{\frac
 :::
 :::
 
-::: {.slide title="Finite-Sample Guarantees via Hoeffding's Inequality"}
-[Distribution-Free Concentration]{.kicker}
+::: {.slide title="经 Hoeffding 不等式的有限样本保证"}
+[免分布的集中性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When $\epsilon_{\mathcal{D}}(f) = 0$ on a small test set, the plug-in normal radius collapses to $0$. **Hoeffding's inequality** gives an exact finite-sample bound for every $n$ and $\epsilon(f) \in [0, 1]$:
+当小测试集上 $\epsilon_{\mathcal{D}}(f) = 0$ 时，代入的正态半径坍缩为 $0$。**Hoeffding 不等式**给出对每个 $n$、每个 $\epsilon(f) \in [0, 1]$ 都成立的精确有限样本界：
 
 $$P\!\left(\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \ge t\right) \le 2\exp\!\left(-2nt^2\right)$$
 
-- **Exact $(1 - \delta)$ confidence radius:**
+- **精确的 $(1 - \delta)$ 置信半径：**
   $$r_{\text{Hoeffding}} = \sqrt{\frac{\log(2/\delta)}{2n}}$$
-- **Cost of a finite-sample guarantee:** At $95\%$ confidence ($\delta = 0.05$) and $r \le 0.01$, Hoeffding requires $n \ge 18{,}445$ ($\approx 2\times$ the normal sample size $9{,}604$; both assume variance $1/4$, but the exponential tail bound is looser than the normal quantile).
+- **有限样本保证的代价：** $95\%$ 置信（$\delta = 0.05$）且 $r \le 0.01$ 时，Hoeffding 需要 $n \ge 18{,}445$（约为正态样本量 $9{,}604$ 的 $2\times$；两者都假设方差 $1/4$，但指数尾界比正态分位数更松）。
 :::
 
 ::: {.col .fig}
@@ -356,16 +303,16 @@ $$P\!\left(\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \ge t\right) \le 2\
 :::
 :::
 
-::: {.slide title="Empirical Coverage: Normal vs. Hoeffding Intervals"}
-[Monte Carlo Simulation Across Test-Set Sizes]{.kicker}
+::: {.slide title="实测覆盖率：正态 vs. Hoeffding 区间"}
+[跨测试集规模的蒙特卡洛模拟]{.kicker}
 
-Simulating $10{,}000$ independent test sets at each size $n \in [100, 10{,}000]$ for $\epsilon = 0.17$ and $\epsilon = 0.01$ compares actual $95\%$ interval coverage:
+对 $\epsilon = 0.17$ 与 $\epsilon = 0.01$，在每个规模 $n \in [100, 10{,}000]$ 上模拟 $10{,}000$ 个独立测试集，比较 $95\%$ 区间的实际覆盖率：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Moderate error ($\epsilon = 0.17$, blue):** The plug-in normal interval (solid) stays close to $95\%$ coverage at every $n$, while Hoeffding (dashed) is conservative (coverage above $99.9\%$).
-- **Near-zero error ($\epsilon = 0.01$, orange):** For $n \le 200$, $\sim 13\%\text{--}37\%$ of test sets observe zero mistakes ($\epsilon_{\mathcal{D}} = 0$), causing the plug-in normal interval to undercover down to $\sim 63\%$.
-- **Hoeffding holds everywhere:** Always stays above the $0.95$ dotted line.
+- **中等误差（$\epsilon = 0.17$，蓝）：** 代入的正态区间（实线）在所有 $n$ 上接近 $95\%$ 覆盖率，而 Hoeffding（虚线）保守（覆盖率高于 $99.9\%$）。
+- **近零误差（$\epsilon = 0.01$，橙）：** $n \le 200$ 时，约 $13\%\text{--}37\%$ 的测试集观测到零次错误（$\epsilon_{\mathcal{D}} = 0$），使代入的正态区间覆盖不足、低至约 $63\%$。
+- **Hoeffding 处处成立：** 始终保持在 $0.95$ 虚线之上。
 :::
 
 ::: {.col .fig}
@@ -374,20 +321,20 @@ Simulating $10{,}000$ independent test sets at each size $n \in [100, 10{,}000]$
 :::
 :::
 
-::: {.slide title="Comparing k Fixed Classifiers: The Union Bound"}
-[Selection Bias on a Shared Test Set]{.kicker}
+::: {.slide title="比较 k 个固定分类器：并界"}
+[共享测试集上的选择偏差]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Evaluating $k$ fixed models $f_1, \ldots, f_k$ on the *same* test set $\mathcal{D}$ multiplies the failure probability by at most $k$ (Boole's **union bound**):
+在*同一个*测试集 $\mathcal{D}$ 上评估 $k$ 个固定模型 $f_1, \ldots, f_k$，失败概率至多乘以 $k$（Boole **并界**）：
 
 $$P\!\left(\max_{1 \le j \le k} \big|\epsilon_{\mathcal{D}}(f_j) - \epsilon(f_j)\big| \ge t\right) \le 2k\exp\!\left(-2nt^2\right)$$
 
-Setting the right-hand side to $\delta$ yields the simultaneous confidence radius:
+令右边等于 $\delta$，得同时的置信半径：
 
 $$r(k, n, \delta) = \sqrt{\frac{\log(2k/\delta)}{2n}}$$
 
-- **Benign $\sqrt{\log k}$ growth:** At $n = 10{,}000, \delta = 0.05$, the radius grows gently from $1.36\%$ ($k = 1$) to $2.30\%$ ($k = 10^3$) and $2.96\%$ ($k = 10^6$).
+- **良性的 $\sqrt{\log k}$ 增长：** $n = 10{,}000, \delta = 0.05$ 时，半径从 $1.36\%$（$k = 1$）平缓地长到 $2.30\%$（$k = 10^3$）与 $2.96\%$（$k = 10^6$）。
 :::
 
 ::: {.col .fig}
@@ -396,15 +343,15 @@ $$r(k, n, \delta) = \sqrt{\frac{\log(2k/\delta)}{2n}}$$
 :::
 :::
 
-::: {.slide title="How Selection Bias Inflates the Best of k Coin Flippers"}
-[Cherry-Picking the Luckiest Model]{.kicker}
+::: {.slide title="选择偏差如何抬升 k 个掷币者中的最优者"}
+[专挑最走运的模型]{.kicker}
 
-Even when all $k$ models are fixed before inspecting $\mathcal{D}$, reporting $\max_{1 \le j \le k} \text{acc}_{\mathcal{D}}(f_j)$ cherry-picks the luckiest draw:
+即便全部 $k$ 个模型都在检视 $\mathcal{D}$ 之前固定，报告 $\max_{1 \le j \le k} \text{acc}_{\mathcal{D}}(f_j)$ 也是在挑最走运的抽样：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Experiment ($n = 1{,}000$ labels, $k = 10{,}000$ random guessers):** Every single classifier flips an independent fair coin (true population accuracy $= 0.50$).
-- **Logarithmic inflation:** The best test score among the first $k$ random guessers climbs steadily along $0.5 + \sqrt{\frac{\log k}{2n}}$, reaching **$\approx 0.56$** at $k = 10{,}000$ with zero actual signal learned.
+- **实验（$n = 1{,}000$ 个标签，$k = 10{,}000$ 个随机猜测者）：** 每个分类器独立掷一枚公平硬币（真实总体准确率 $= 0.50$）。
+- **对数式抬升：** 前 $k$ 个随机猜测者中最好的测试分数沿 $0.5 + \sqrt{\frac{\log k}{2n}}$ 稳步爬升，$k = 10{,}000$ 时达 **$\approx 0.56$**，而实际没学到任何信号。
 :::
 
 ::: {.col .fig}
@@ -413,17 +360,17 @@ Even when all $k$ models are fixed before inspecting $\mathcal{D}$, reporting $\
 :::
 :::
 
-::: {.slide title="Adaptive Overfitting Breaks the Union Bound"}
-[When Past Test Scores Guide New Models]{.kicker}
+::: {.slide title="自适应过拟合打破并界"}
+[当过去的测试分数指导新模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When engineers use test-set feedback to design the next model (*adaptive reuse*), overfitting breaks the $\sqrt{\log k}$ bound:
+当工程师用测试集反馈设计下一个模型（*自适应复用*）时，过拟合会打破 $\sqrt{\log k}$ 界：
 
 @generalization-classification-adaptive-overfitting
 
-- **From $50\%$ to $\sim 70\%$ in $1{,}000$ queries:** Majority-voting the coin-flippers that scored $> 0.50$ on the test set reaches **$\sim 70\%$ test accuracy** while remaining at $50\%$ on fresh data.
-- **Three-way split discipline:** Train on `train`, select on `val`, and touch `test` **once**.
+- **$1{,}000$ 次查询从 $50\%$ 到约 $70\%$：** 对测试集上得分 $> 0.50$ 的掷币者做多数投票，达**约 $70\%$ 测试准确率**，而在新数据上仍是 $50\%$。
+- **三路切分纪律：** 在 `train` 上训练、`val` 上选择，`test` 只**碰一次**。
 :::
 
 ::: {.col .fig}
@@ -432,16 +379,16 @@ When engineers use test-set feedback to design the next model (*adaptive reuse*)
 :::
 :::
 
-::: {.slide title="Uniform Convergence Over a Hypothesis Class"}
-[Statistical Learning Theory]{.kicker}
+::: {.slide title="假设类上的一致收敛"}
+[统计学习理论]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Because the trained model $f_{\mathcal{S}} \in \mathcal{F}$ depends on the training set $\mathcal{S}$, certifying $\epsilon(f_{\mathcal{S}})$ requires bounding the worst-case gap across *all* $f \in \mathcal{F}$ simultaneously (**uniform convergence**):
+因为训练出的模型 $f_{\mathcal{S}} \in \mathcal{F}$ 依赖训练集 $\mathcal{S}$，要证成 $\epsilon(f_{\mathcal{S}})$，需同时约束*全部* $f \in \mathcal{F}$ 的最坏差距（**一致收敛**）：
 
 $$\sup_{f \in \mathcal{F}} \big|\epsilon_{\mathcal{S}}(f) - \epsilon(f)\big|$$
 
-- **Finite hypothesis classes ($|\mathcal{F}| < \infty$):** By the union bound over $k = |\mathcal{F}|$, with probability $\ge 1 - \delta$ for all $f \in \mathcal{F}$:
+- **有限假设类（$|\mathcal{F}| < \infty$）：** 经 $k = |\mathcal{F}|$ 的并界，以 $\ge 1 - \delta$ 的概率对所有 $f \in \mathcal{F}$：
   $$\epsilon(f) \le \epsilon_{\mathcal{S}}(f) + \sqrt{\frac{\log(2|\mathcal{F}|/\delta)}{2n}}$$
 :::
 
@@ -451,15 +398,15 @@ $$\sup_{f \in \mathcal{F}} \big|\epsilon_{\mathcal{S}}(f) - \epsilon(f)\big|$$
 :::
 :::
 
-::: {.slide title="From Infinite Function Classes to Finite Labelings"}
-[Why Memorizers Fail and Linear Models Generalize]{.kicker}
+::: {.slide title="从无限函数类到有限标注"}
+[为何记忆器失败而线性模型泛化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-What if $|\mathcal{F}| = \infty$, such as continuous linear halfspaces $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top\mathbf{x} + b)$ on $\mathbb{R}^d$?
+若 $|\mathcal{F}| = \infty$ 呢？比如 $\mathbb{R}^d$ 上的连续线性半空间 $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top\mathbf{x} + b)$？
 
-- **Finite dichotomies on $n$ points:** On any $n$ points $\mathbf{x}^{(1)}, \ldots, \mathbf{x}^{(n)}$, there are at most $2^n$ binary $\pm 1$ labelings (Vapnik & Chervonenkis, 1971).
-- **Shattering & VC dimension:** $\mathcal{F}$ **shatters** $m$ points if it realizes all $2^m$ binary labelings on them; the **VC dimension** $v = \mathrm{VC}(\mathcal{F})$ is the largest $m$ that $\mathcal{F}$ can shatter ($v = \infty$ for unrestricted memorizers).
+- **$n$ 个点上的有限二分：** 在任意 $n$ 个点 $\mathbf{x}^{(1)}, \ldots, \mathbf{x}^{(n)}$ 上，二元 $\pm 1$ 标注至多 $2^n$ 种（Vapnik & Chervonenkis, 1971）。
+- **打散与 VC 维：** 若 $\mathcal{F}$ 能实现 $m$ 个点上的全部 $2^m$ 种二元标注，就称它**打散**这组点；**VC 维** $v = \mathrm{VC}(\mathcal{F})$ 是 $\mathcal{F}$ 能打散的最大 $m$（无约束记忆器 $v = \infty$）。
 :::
 
 ::: {.col .fig .big}
@@ -468,29 +415,29 @@ What if $|\mathcal{F}| = \infty$, such as continuous linear halfspaces $f(\mathb
 :::
 :::
 
-::: {.slide title="Shattering in the Plane: Lines Have VC Dimension 3"}
-[Geometric Intuition for VC Dimension]{.kicker}
+::: {.slide title="平面中的打散：直线 VC 维为 3"}
+[VC 维的几何直觉]{.kicker}
 
-Consider oriented linear halfplanes $f(\mathbf{x}) = \operatorname{sign}(w_1 x_1 + w_2 x_2 + b)$ in $\mathbb{R}^2$:
+考虑 $\mathbb{R}^2$ 中的定向线性半平面 $f(\mathbf{x}) = \operatorname{sign}(w_1 x_1 + w_2 x_2 + b)$：
 
 ![](../img/mdl-clf-shattering.svg){.nostretch width=78% fig-align="center"}
 
-- **$\mathrm{VC} \ge 3$ (left):** Any $3$ non-collinear points in $\mathbb{R}^2$ can be partitioned in all $2^3 = 8$ ways by a straight line.
-- **$\mathrm{VC} < 4$ (middle & right):** *No* set of $4$ points in $\mathbb{R}^2$ can be shattered. If the $4$ points form a convex quadrilateral (middle), a straight line cannot separate opposite diagonal corners (`+` vs. `-`); if one point lies inside the triangle of the other three (right), any halfplane containing the three vertices contains the interior point. Thus $\mathrm{VC} = 3$.
+- **$\mathrm{VC} \ge 3$（左）：** $\mathbb{R}^2$ 中任意 $3$ 个不共线的点都能被直线以全部 $2^3 = 8$ 种方式划分。
+- **$\mathrm{VC} < 4$（中、右）：** $\mathbb{R}^2$ 中*没有* $4$ 个点能被打散。若 $4$ 个点构成凸四边形（中），直线无法分开对角的顶点（`+` 对 `-`）；若一点在其余三点的三角形内（右），包含三个顶点的半平面必然包含内部点。故 $\mathrm{VC} = 3$。
 :::
 
-::: {.slide title="VC Dimension of Linear Classifiers in d Dimensions"}
-[Capacity Without Counting Parameters Blindly]{.kicker}
+::: {.slide title="d 维空间中线性分类器的 VC 维"}
+[容量：不要盲目数参数]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-In $\mathbb{R}^d$, linear halfspaces $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top\mathbf{x} + b)$ have exact VC dimension:
+在 $\mathbb{R}^d$ 中，线性半空间 $f(\mathbf{x}) = \operatorname{sign}(\mathbf{w}^\top\mathbf{x} + b)$ 有精确的 VC 维：
 
 $$\mathrm{VC}\big(\text{linear halfspaces in }\mathbb{R}^d\big) = d + 1$$
 
-- **Lower bound ($v \ge d + 1$):** The origin $\mathbf{0}$ and the $d$ standard basis vectors $\mathbf{e}_1, \ldots, \mathbf{e}_d$ are shattered independently.
-- **Upper bound ($v \le d + 1$, Radon's theorem):** Any $d + 2$ lifted points $[\mathbf{x}_i, 1] \in \mathbb{R}^{d+1}$ are linearly dependent, splitting into two subsets whose intersecting convex hulls cannot be separated by any hyperplane.
-- **VC $\neq$ parameter count:** $f_\omega(x) = \operatorname{sign}(\sin(\omega x))$ has $1$ parameter but $v = \infty$.
+- **下界（$v \ge d + 1$）：** 原点 $\mathbf{0}$ 与 $d$ 个标准基向量 $\mathbf{e}_1, \ldots, \mathbf{e}_d$ 能被独立打散。
+- **上界（$v \le d + 1$，Radon 定理）：** 任意 $d + 2$ 个升维点 $[\mathbf{x}_i, 1] \in \mathbb{R}^{d+1}$ 线性相关，分成两个子集，其相交的凸包无法被任何超平面分离。
+- **VC $\neq$ 参数量：** $f_\omega(x) = \operatorname{sign}(\sin(\omega x))$ 只有 $1$ 个参数，但 $v = \infty$。
 :::
 
 ::: {.col .fig}
@@ -499,15 +446,15 @@ $$\mathrm{VC}\big(\text{linear halfspaces in }\mathbb{R}^d\big) = d + 1$$
 :::
 :::
 
-::: {.slide title="Sauer's Lemma and the VC Generalization Bound"}
-[Polynomial Growth of Dichotomies]{.kicker}
+::: {.slide title="Sauer 引理与 VC 泛化界"}
+[二分的多项式增长]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Why does finite VC dimension $v < \infty$ guarantee uniform convergence?
+为什么有限的 VC 维 $v < \infty$ 能保证一致收敛？
 
-- **Sauer–Shelah lemma:** For $n \ge v$, the number of distinct binary labelings $\mathcal{F}$ can induce on *any* $n$ points is bounded by $\sum_{i=0}^v \binom{n}{i} \le (en/v)^v = O(n^v)$ instead of $2^n$.
-- **VC generalization bound:** With probability $\ge 1 - \delta$, simultaneously for **every** $f \in \mathcal{F}$:
+- **Sauer–Shelah 引理：** 对 $n \ge v$，$\mathcal{F}$ 在*任意* $n$ 个点上能诱导的不同二元标注数以 $\sum_{i=0}^v \binom{n}{i} \le (en/v)^v = O(n^v)$ 为界，而非 $2^n$。
+- **VC 泛化界：** 以 $\ge 1 - \delta$ 的概率，对**每个** $f \in \mathcal{F}$ 同时成立：
   $$\epsilon(f) \;\le\; \epsilon_{\mathcal{S}}(f) + c\sqrt{\frac{v + \log(1/\delta)}{n}}$$
 :::
 
@@ -517,15 +464,15 @@ Why does finite VC dimension $v < \infty$ guarantee uniform convergence?
 :::
 :::
 
-::: {.slide title="Strengths and Limits of VC Theory in Deep Learning"}
-[Distribution-Free Loose Bounds vs. Held-Out Evaluation]{.kicker}
+::: {.slide title="VC 理论在深度学习中的强项与局限"}
+[免分布的松界 vs. 留出评估]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-What does the VC bound tell us about Fashion-MNIST—and about deep networks?
+VC 界对 Fashion-MNIST——以及对深度网络——说了什么？
 
-- **Why linear models cannot memorize ($n \gg d$):** For one halfspace with $d = 784, v = 785, n = 60{,}000$, $\sqrt{v/n} \approx 0.114$ bounds the gap under *any* distribution, up to the constant $c$ (observed gap is even tighter, $\sim 0.01$).
-- **Vacuousness for deep nets:** Overparameterized nets can fit random labels on $n$ points ($v \ge n, \sqrt{v/n} \ge 1$), so sharp certificates in deep learning come **post-training** from an untouched held-out test set ($\pm 0.7\%$ at $n = 10{,}000$).
+- **为何线性模型无法记忆（$n \gg d$）：** 对单个半空间，$d = 784, v = 785, n = 60{,}000$，$\sqrt{v/n} \approx 0.114$ 在常数 $c$ 之内约束*任何*分布下的差距（实测差距更紧，约 $0.01$）。
+- **对深度网络的空洞：** 过参数化的网络能在 $n$ 个点上拟合随机标签（$v \ge n, \sqrt{v/n} \ge 1$），所以深度学习里锐利的证书要**训练之后**靠未触碰的留出测试集给出（$n = 10{,}000$ 时 $\pm 0.7\%$）。
 :::
 
 ::: {.col .fig .big}
@@ -534,29 +481,29 @@ What does the VC bound tell us about Fashion-MNIST—and about deep networks?
 :::
 :::
 
-::: {.slide title="Concept Check: Sample Sizing, Zero Errors & VC Theory"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：样本量、零错误与 VC 理论"}
+[概念自查]{.kicker}
 
-Test your command of test-set statistics and VC theory on three problems:
+用三个问题检验你对测试集统计与 VC 理论的掌握：
 
-1. **Quartering the confidence radius:** How many test examples $n$ are required to guarantee a $95\%$ confidence radius of at most $\pm 0.5$ percentage points ($t = 0.005$) in the worst case ($\epsilon = 1/2$) under the normal approximation versus Hoeffding's inequality?
-2. **The "Rule of Three" for zero test errors (Exercise 2):** If a classifier makes **$0$ errors** on a test set of $n = 100$ examples, why is the plug-in normal interval $0 \pm 0$ misleading, and for what population error $\epsilon$ does $(1 - \epsilon)^n \le e^{-n\epsilon} \le 0.05$ hold?
-3. **Quadratic decision boundaries:** What is the VC dimension of quadratic classifiers $f(\mathbf{x}) = \operatorname{sign}(w_0 + w_1 x_1 + w_2 x_2 + w_3 x_1^2 + w_4 x_1 x_2 + w_5 x_2^2)$ in the plane $\mathbb{R}^2$?
+1. **置信半径减半：** 最坏情形（$\epsilon = 1/2$）下，要保证 $95\%$ 置信半径至多 $\pm 0.5$ 个百分点（$t = 0.005$），正态近似与 Hoeffding 不等式各需多少测试样本 $n$？
+2. **零测试错误的"三倍法则"（练习 2）：** 若分类器在 $n = 100$ 的测试集上**零错误**，为什么代入的正态区间 $0 \pm 0$ 有误导性？总体误差 $\epsilon$ 满足什么条件时 $(1 - \epsilon)^n \le e^{-n\epsilon} \le 0.05$ 成立？
+3. **二次决策边界：** 平面 $\mathbb{R}^2$ 上二次分类器 $f(\mathbf{x}) = \operatorname{sign}(w_0 + w_1 x_1 + w_2 x_2 + w_3 x_1^2 + w_4 x_1 x_2 + w_5 x_2^2)$ 的 VC 维是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:** **(1)** Halving the radius from $0.01$ to $0.005$ multiplies $n$ by $4$: normal needs $(1.96 \times 0.5 / 0.005)^2 = 38{,}416$ examples; Hoeffding needs $\log(40)/(2 \times 0.005^2) \approx 73{,}778$. **(2)** At $0$ observed errors, the plug-in variance vanishes; solving $e^{-n\epsilon} \le 0.05$ $\iff$ $\epsilon \ge \frac{\log 20}{n} \approx \frac{3}{n}$ gives the **$[0,\; 3/n]$ rule of three** ($[0, 3\%]$ at $n = 100$, which is tighter than Hoeffding's $O(1/\sqrt{n})$ bound $\approx 13.6\%$). **(3)** It is a linear halfspace in the $5$-dimensional lifted feature map $\phi(x_1, x_2) = (x_1, x_2, x_1^2, x_1 x_2, x_2^2)$ plus bias $w_0$, so $\mathrm{VC} = 5 + 1 = 6$.
+**答案：** **(1)** 半径从 $0.01$ 减到 $0.005$ 使 $n$ 乘 $4$：正态需 $(1.96 \times 0.5 / 0.005)^2 = 38{,}416$ 个样本；Hoeffding 需 $\log(40)/(2 \times 0.005^2) \approx 73{,}778$。**(2)** 观测到 $0$ 个错误时，代入的方差为零；解 $e^{-n\epsilon} \le 0.05$ $\iff$ $\epsilon \ge \frac{\log 20}{n} \approx \frac{3}{n}$，得**$[0,\; 3/n]$ 三倍法则**（$n = 100$ 时为 $[0, 3\%]$，比 Hoeffding 的 $O(1/\sqrt{n})$ 界约 $13.6\%$ 更紧）。**(3)** 它是 $5$ 维升维特征映射 $\phi(x_1, x_2) = (x_1, x_2, x_1^2, x_1 x_2, x_2^2)$ 加偏置 $w_0$ 上的线性半空间，故 $\mathrm{VC} = 5 + 1 = 6$。
 :::
 :::
 
-::: {.slide title="Summary: Generalization Guarantees in Classification"}
-[Section Summary]{.kicker}
+::: {.slide title="小结：分类中的泛化保证"}
+[本节小结]{.kicker}
 
-| Regime / Setting | Error Bound / Radius ($95\%$ Confidence, $\delta = 0.05$) | Scaling Law & Practical Lesson |
+| 情形 / 设定 | 误差界 / 半径（$95\%$ 置信，$\delta = 0.05$） | 伸缩律与实践教训 |
 |:--|:--|:--|
-| **Single fixed model (Normal CLT)** | $\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \le 1.96\sqrt{\epsilon(1-\epsilon)/n} \le 0.98/\sqrt{n}$ | $\pm 0.7\%$ on Fashion-MNIST ($n = 10\text{k}$); $n \ge 9{,}604$ for worst-case $\pm 1\%$ |
-| **Single fixed model (Hoeffding)** | $\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \le \sqrt{\log(2/\delta)/(2n)}$ | Exact for all $n, \epsilon \in [0, 1]$; $n \ge 18{,}445$ for $\pm 1\%$ ($\approx 2\times$ normal $n$) |
-| **Best of $k$ fixed models (Union)** | $\max_{1\le j\le k}\big|\epsilon_{\mathcal{D}}(f_j) - \epsilon(f_j)\big| \le \sqrt{\log(2k/\delta)/(2n)}$ | Grows slowly as $\sqrt{\log k}$; best of $10\text{k}$ fair-coin guessers reaches $\approx 0.56$ |
-| **Adaptive test-set reuse** | Breaks union bound (can overfit in $O(n)$ queries) | Majority vote of $1\text{k}$ filtered guessers hits $\sim 0.70$; tune on validation split only |
-| **Finite hypothesis class $\mathcal{F}$** | $\sup_{f\in\mathcal{F}}\big|\epsilon_{\mathcal{S}}(f) - \epsilon(f)\big| \le \sqrt{\log(2|\mathcal{F}|/\delta)/(2n)}$ | Uniform convergence across all $f \in \mathcal{F}$, including trained $f_{\mathcal{S}}$ |
-| **VC dimension $v = \mathrm{VC}(\mathcal{F})$** | $\epsilon(f) \le \epsilon_{\mathcal{S}}(f) + c\sqrt{(v + \log(1/\delta))/n}$ | $v = d + 1$ for linear classifiers in $\mathbb{R}^d$; $v = \infty$ for memorizers; vacuous for deep nets |
+| **单个固定模型（正态 CLT）** | $\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \le 1.96\sqrt{\epsilon(1-\epsilon)/n} \le 0.98/\sqrt{n}$ | Fashion-MNIST 上 $\pm 0.7\%$（$n = 10\text{k}$）；最坏 $\pm 1\%$ 需 $n \ge 9{,}604$ |
+| **单个固定模型（Hoeffding）** | $\big|\epsilon_{\mathcal{D}}(f) - \epsilon(f)\big| \le \sqrt{\log(2/\delta)/(2n)}$ | 对所有 $n, \epsilon \in [0, 1]$ 精确；$\pm 1\%$ 需 $n \ge 18{,}445$（约为正态 $n$ 的 $2\times$） |
+| **$k$ 个固定模型之最优（并界）** | $\max_{1\le j\le k}\big|\epsilon_{\mathcal{D}}(f_j) - \epsilon(f_j)\big| \le \sqrt{\log(2k/\delta)/(2n)}$ | 按 $\sqrt{\log k}$ 缓慢增长；$10\text{k}$ 个公平掷币猜测者之最优达 $\approx 0.56$ |
+| **自适应测试集复用** | 打破并界（$O(n)$ 次查询即可过拟合） | $1\text{k}$ 个过滤后猜测者的多数投票达 $\sim 0.70$；只在验证切分上调参 |
+| **有限假设类 $\mathcal{F}$** | $\sup_{f\in\mathcal{F}}\big|\epsilon_{\mathcal{S}}(f) - \epsilon(f)\big| \le \sqrt{\log(2|\mathcal{F}|/\delta)/(2n)}$ | 跨全部 $f \in \mathcal{F}$ 一致收敛，含训练出的 $f_{\mathcal{S}}$ |
+| **VC 维 $v = \mathrm{VC}(\mathcal{F})$** | $\epsilon(f) \le \epsilon_{\mathcal{S}}(f) + c\sqrt{(v + \log(1/\delta))/n}$ | $\mathbb{R}^d$ 中线性分类器 $v = d + 1$；记忆器 $v = \infty$；对深度网络空洞 |
 :::

@@ -3,12 +3,12 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Image Classification Data
+# 图像分类数据
 :label:`sec_fashion_mnist`
 
-To train and test softmax regression, we need an image classification benchmark that is rich enough to separate weak models from strong ones yet compact enough to train in seconds inside an interactive notebook. Classic [MNIST](https://en.wikipedia.org/wiki/MNIST_database) handwritten digits :cite:`LeCun.Bottou.Bengio.ea.1998` ($70{,}000$ grayscale $28 \times 28$ images across 10 digit classes) was a landmark benchmark in the 1990s, but today even trivial models clear $97\%$ accuracy and convolutional networks exceed $99\%$, leaving almost no headroom to see architectural improvements work. At the opposite extreme, ImageNet :cite:`Deng.Dong.Socher.ea.2009` ($1.2$ million color photos across $1{,}000$ categories) requires hours of GPU compute per run.
+要训练和测试 softmax 回归，我们需要一个图像分类基准：它足够丰富，能区分弱模型与强模型；又足够紧凑，能在交互式笔记本里几秒钟内训练完。经典的 [MNIST](https://en.wikipedia.org/wiki/MNIST_database) 手写数字 :cite:`LeCun.Bottou.Bengio.ea.1998`（$70{,}000$ 张 $28 \times 28$ 灰度图，10 个数字类）是 1990 年代的里程碑基准，但今天连平凡的模型都能超过 $97\%$ 的准确率，卷积网络更超过 $99\%$，几乎没有观察架构改进效果的余量。另一个极端是 ImageNet :cite:`Deng.Dong.Socher.ea.2009`（$1.2$ 百万张彩色照片、$1{,}000$ 个类别），每次运行要数小时的 GPU 算力。
 
-*Fashion-MNIST* :cite:`Xiao.Rasul.Vollgraf.2017` hits the sweet spot: it keeps MNIST's footprint ($60{,}000$ training and $10{,}000$ test grayscale images of size $28 \times 28$ across $10$ balanced classes) while replacing digits with articles of clothing (T-shirt, trouser, pullover, dress, coat, sandal, shirt, sneaker, bag, and ankle boot). On Fashion-MNIST, linear softmax regression reaches roughly $83\%$ accuracy while convolutional networks climb past $90\%$. In this section, we build the `FashionMNIST(d2l.DataModule)` class that feeds our image classifiers across the next several chapters.
+*Fashion-MNIST* :cite:`Xiao.Rasul.Vollgraf.2017` 恰好落在甜点上：它保留 MNIST 的体量（$60{,}000$ 训练、$10{,}000$ 测试张 $28 \times 28$ 灰度图，$10$ 个均衡类别），把数字换成服装（T 恤、长裤、套头衫、连衣裙、外套、凉鞋、衬衫、运动鞋、包和短靴）。在 Fashion-MNIST 上，线性 softmax 回归约达 $83\%$ 准确率，卷积网络则超过 $90\%$。本节我们构建 `FashionMNIST(d2l.DataModule)` 类，为接下来几章的图像分类器供给数据。
 
 ```{.python .input #image-classification-dataset-the-image-classification-dataset}
 %%tab mxnet
@@ -78,20 +78,20 @@ import time
 d2l.use_svg_display()
 ```
 
-## Loading the Dataset
+## 加载数据集
 
-Fashion-MNIST contains $6{,}000$ training images and $1{,}000$ test images for each of its $10$ garment categories ($60{,}000$ and $10{,}000$ in total), stored as 8-bit unsigned integers in $[0, 255]$ ($0$ = dark background). Following our object-oriented design (:numref:`sec_oo-design`), `FashionMNIST` subclasses `d2l.DataModule` and accepts `batch_size` and an optional spatial `resize` tuple (defaulting to $(28, 28)$):
+Fashion-MNIST 的 $10$ 个服装类别各有 $6{,}000$ 张训练图像和 $1{,}000$ 张测试图像（合计 $60{,}000$ 与 $10{,}000$ 张），以 $[0, 255]$ 中的 8 位无符号整数存储（$0$ 为深色背景）。按照面向对象设计（:numref:`sec_oo-design`），`FashionMNIST` 继承 `d2l.DataModule`，接受 `batch_size` 和可选的空间 `resize` 元组（默认 $(28, 28)$）：
 
 :begin_tab:`pytorch`
-`torchvision.datasets.FashionMNIST` downloads the dataset and keeps all images of a split in one `uint8` tensor. The data loader that we define below reads this tensor and converts whole minibatches at a time. The `transforms.Compose` pipeline resizes one image and scales its pixel intensities to a float32 tensor in $[0, 1]$. It applies whenever we index the dataset directly, as in `data.train[i]`, or pass `data.train` to a loader of our own.
+`torchvision.datasets.FashionMNIST` 下载该数据集，把一个切分的全部图像保存在一个 `uint8` 张量里。我们在下文定义的数据加载器读取这个张量，一次转换整个小批量。`transforms.Compose` 流水线缩放单张图像并把像素强度归一到 $[0, 1]$ 的 float32 张量；每当我们直接索引数据集（如 `data.train[i]`）或把 `data.train` 传给自己的加载器时都会应用。
 :end_tab:
 
 :begin_tab:`mxnet`
-Because Gluon's built-in Fashion-MNIST helper uses a nonstandard train/test split, `FashionMNIST.read` downloads and parses the official gzipped IDX byte files directly (skipping the 16-byte image header and 8-byte label header), and `to_dataset` scales the pixels to float32 in $[0, 1]$.
+Gluon 内置的 Fashion-MNIST 帮助类使用非标准的训练/测试切分，因此 `FashionMNIST.read` 直接下载并解析官方的 gzip IDX 字节文件（跳过 16 字节的图像头和 8 字节的标签头），`to_dataset` 把像素缩放到 $[0, 1]$ 的 float32。
 :end_tab:
 
 :begin_tab:`tensorflow, jax`
-`tf.keras.datasets.fashion_mnist.load_data()` returns the official training and test splits as `(images, labels)` NumPy arrays.
+`tf.keras.datasets.fashion_mnist.load_data()` 以 `(images, labels)` 的 NumPy 数组返回官方的训练与测试切分。
 :end_tab:
 
 ```{.python .input #image-classification-dataset-loading-the-dataset-1}
@@ -150,7 +150,7 @@ class FashionMNIST(d2l.DataModule):  #@save
         self.train, self.val = tf.keras.datasets.fashion_mnist.load_data()
 ```
 
-Let us instantiate the dataset and verify the size of each split.
+让我们实例化数据集，并核对每个切分的大小。
 
 ```{.python .input #image-classification-dataset-loading-the-dataset-2}
 %%tab mxnet, pytorch
@@ -165,7 +165,7 @@ len(data.train[0]), len(data.val[0])
 ```
 
 
-Because Fashion-MNIST ships with only two splits, we use the $10{,}000$-image test split as our validation set during training (we analyze the statistical effect of repeated test-set evaluation in :numref:`chap_classification_generalization`). Let us also attach `text_labels` to translate integer class indices $0, \ldots, 9$ into human-readable garment names:
+由于 Fashion-MNIST 只附带两个切分，训练期间我们把 $10{,}000$ 张图像的测试切分当作验证集使用（:numref:`chap_classification_generalization` 会分析反复在测试集上评估的统计效应）。再给类挂上 `text_labels`，把整数类别下标 $0, \ldots, 9$ 翻译成可读的服装名称：
 
 ```{.python .input #image-classification-dataset-loading-the-dataset-4}
 @d2l.add_to_class(FashionMNIST)  #@save
@@ -176,24 +176,24 @@ def text_labels(self, indices):
     return [labels[int(i)] for i in indices]
 ```
 
-## Reading Minibatches
+## 读取小批量
 
-In deep learning frameworks, each image in a minibatch of size $n$ with $c$ channels ($c = 1$ for grayscale, $c = 3$ for RGB color), height $h$, and width $w$ is stored either in *channel-first* layout $(n, c, h, w)$ or *channel-last* layout $(n, h, w, c)$, depending on the framework.
+在深度学习框架中，大小为 $n$、通道数为 $c$（灰度 $c = 1$，RGB 彩色 $c = 3$）、高 $h$、宽 $w$ 的小批量中，每张图像既可按*通道在前*（channel-first）布局 $(n, c, h, w)$ 存储，也可按*通道在后*（channel-last）布局 $(n, h, w, c)$ 存储，取决于框架。
 
 :begin_tab:`mxnet`
-MXNet stores images in channel-first layout $(n, c, h, w)$.
+MXNet 以通道在前布局 $(n, c, h, w)$ 存储图像。
 :end_tab:
 
 :begin_tab:`pytorch`
-PyTorch stores images in channel-first layout $(n, c, h, w)$.
+PyTorch 以通道在前布局 $(n, c, h, w)$ 存储图像。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow stores images in channel-last layout $(n, h, w, c)$.
+TensorFlow 以通道在后布局 $(n, h, w, c)$ 存储图像。
 :end_tab:
 
 :begin_tab:`jax`
-JAX stores images in channel-last layout $(n, h, w, c)$. We wrap `tf.data.Dataset` in a lightweight `TensorFlowDataLoader` helper that exposes `.as_numpy_iterator()` and `__len__` so each epoch yields NumPy minibatches directly:
+JAX 以通道在后布局 $(n, h, w, c)$ 存储图像。我们把 `tf.data.Dataset` 包在一个轻量的 `TensorFlowDataLoader` 帮助类里，暴露 `.as_numpy_iterator()` 与 `__len__`，让每个 epoch 直接产出 NumPy 小批量：
 :end_tab:
 
 ```{.python .input #image-classification-dataset-reading-minibatches-1}
@@ -210,14 +210,14 @@ class TensorFlowDataLoader:  #@save
         return len(self.dataset)
 ```
 
-Now we attach `get_dataloader(self, train)` to `FashionMNIST`, wrapping the framework's native data loader so it reshuffles the training split on every epoch and retains the final partial minibatch ($60{,}000 = 937 \times 64 + 32$) so every image is visited once per epoch:
+现在把 `get_dataloader(self, train)` 挂到 `FashionMNIST` 上：包装框架原生的数据加载器，使其每个 epoch 重新洗牌训练切分，并保留末尾不完整的小批量（$60{,}000 = 937 \times 64 + 32$），让每张图像每个 epoch 恰好被访问一次：
 
 :begin_tab:`mxnet`
-A `batchify` helper resizes each minibatch as the loader reads it.
+`batchify` 帮助函数在加载器读取时调整每个小批量的尺寸。
 :end_tab:
 
 :begin_tab:`pytorch`
-A `batchify` helper scales each minibatch to float32 in $[0, 1]$ and resizes it as the loader reads it. One operation on a whole minibatch is much cheaper than a separate operation for each image, which is why the loader does not go through the per-image transform.
+`batchify` 帮助函数在加载器读取时把每个小批量缩放到 $[0, 1]$ 的 float32 并调整尺寸。对整个小批量做一次操作远比对每张图像各做一次便宜，这正是加载器不走逐图像变换的原因。
 :end_tab:
 
 ```{.python .input #image-classification-dataset-reading-a-minibatch-1}
@@ -284,7 +284,7 @@ def get_dataloader(self, train):
 ```
 
 
-Let us fetch one minibatch `(X, y)` from `train_dataloader()` and inspect both the single-image layout and the full minibatch tensor shapes and dtypes:
+让我们从 `train_dataloader()` 取一个小批量 `(X, y)`，检查单张图像的布局以及整个小批量张量的形状与 dtype：
 
 ```{.python .input #image-classification-dataset-loading-the-dataset-3}
 %%tab mxnet, pytorch
@@ -298,9 +298,10 @@ X, y = next(iter(data.train_dataloader()))
 X[0].shape  # Channel-last: (height, width, channels)
 ```
 
-Stacking examples into a minibatch prepends a leading batch axis to the
-images, while the labels arrive as a one-dimensional vector with one entry
-per image.
+把样本堆成小批量，会为图像加上一个前导的批轴，而标签则作为一维向量到达，每张图像一个元素。
+
+
+每个小批量 $64 \times 28 \times 28 \times 4 \approx 200\textrm{ KB}$（全部 $60{,}000$ 张 float32 训练图像约 $190\textrm{ MB}$），整个数据集轻松装进内存。尽管如此，单独为数据加载器做基准——不带模型，给 `train_dataloader()` 的一整轮计时——是极为重要的习惯，因为训练 epoch 再快也快不过它的数据流水线。
 
 ```{.python .input #image-classification-dataset-reading-a-minibatch-2}
 print(X.shape, X.dtype, y.shape, y.dtype)
@@ -317,9 +318,9 @@ f'{time.time() - tic:.2f} sec'
 ```
 
 
-## Inspecting the Images
+## 检查图像
 
-Always inspect a sample of labeled images by eye before training any model: misaligned labels, inverted intensities, or a scrambled reshape will ruin training without raising a runtime error. We attach a `visualize` method to `FashionMNIST` that drops the singleton channel axis and plots a grid of grayscale images titled with their text labels:
+训练任何模型之前，务必用肉眼检查一批带标签的图像：标签错位、强度反转或 reshape 错乱都会毁掉训练，却不抛出任何运行时错误。给 `FashionMNIST` 挂一个 `visualize` 方法：去掉单一通道轴，绘制以文本标签为标题的灰度图像网格：
 
 ```{.python .input #image-classification-dataset-visualization-2}
 @d2l.add_to_class(FashionMNIST)  #@save
@@ -332,9 +333,7 @@ def visualize(self, batch, nrows=1, ncols=8, labels=None):
     d2l.show_images(X, nrows, ncols, titles=labels, cmap='gray')
 ```
 
-Let us display the first three validation images of every class, one column
-per category, taking advantage of the fact that the validation loader always
-returns images in deterministic order:
+利用验证加载器总是按确定顺序返回图像这一点，我们把每个类别的前三张验证图像各显示出来——每个类别一列：
 
 ```{.python .input #image-classification-dataset-inspecting-the-images-1}
 X, y = next(iter(data.val_dataloader()))
@@ -346,88 +345,41 @@ data.visualize([d2l.stack([X[i] for i in idx]), None], nrows=3, ncols=10,
 ```
 
 
-Even a quick visual scan previews what our linear classifier is up against: trousers and bags have unmistakable silhouettes, sandals/sneakers/ankle boots form a distinct footwear cluster, and the four upper-body garments (T-shirt, pullover, coat, and shirt) share almost the same boxy torso outline, differing only in subtle collar, sleeve, and button details that $28 \times 28$ resolution barely resolves.
+哪怕快速扫上一眼，也能预见到线性分类器要面对什么：长裤和包的轮廓独一无二，凉鞋/运动鞋/短靴构成一个明显的鞋类簇，而四件上装（T 恤、套头衫、外套、衬衫）几乎共享同一个方正的躯干轮廓，只在衣领、衣袖和纽扣的细微细节上有别——$28 \times 28$ 的分辨率勉强能分辨。
 
-## Summary
+## 小结
 
-Fashion-MNIST provides $60{,}000$ training and $10{,}000$ test grayscale $28 \times 28$ images across $10$ balanced clothing categories, making it rich enough to separate linear models ($\sim 83\%$) from convolutional networks ($>90\%$) while small enough to train in seconds. Our `FashionMNIST(d2l.DataModule)` pipeline rescales raw `uint8` pixels to `float32` in $[0, 1]$, supports optional spatial resizing, and delivers reshuffled minibatches alongside integer labels in each framework's native channel layout. Benchmarking the standalone loader sets a lower bound on epoch time, and inspecting a labeled gallery catches silent shape or label mismatches before training starts.
+Fashion-MNIST 提供 $60{,}000$ 张训练与 $10{,}000$ 张测试的 $28 \times 28$ 灰度图像，横跨 $10$ 个均衡的服装类别，既足以区分线性模型（约 $83\%$）与卷积网络（$>90\%$），又小到几秒即可训练。我们的 `FashionMNIST(d2l.DataModule)` 流水线把原始 `uint8` 像素缩放到 $[0, 1]$ 的 `float32`，支持可选的空间缩放，并按各框架原生的通道布局交付重洗牌的小批量与整数标签。给独立运行的加载器做基准给出 epoch 时间的下界；检查带标签的图像集则能在训练开始前抓住无声的形状或标签错配。
 
-## Exercises
+## 练习
 
-1. [code] **Class means.** Compute the mean image of each class over the
-   training set, and show the ten means as a grid of images.
-    1. Compute the Euclidean distance between every pair of class means and
-       present the distances as a $10 \times 10$ table. Which pairs are
-       closest, and which class is farthest from all others?
-    1. Predict from the table which classes a linear classifier will confuse
-       most often and which it will almost never confuse. Keep your
-       prediction; :numref:`sec_softmax_scratch` computes the answer.
-    1. Name a pair of classes that a person tells apart easily although
-       their means are close, and say which pixels carry the difference.
+1. [code] **类别均值。** 计算训练集上每个类别的平均图像，并把十个均值显示为图像网格。
+    1. 计算每对类别均值之间的欧氏距离，把距离呈现为 $10 \times 10$ 的表格。哪些对最接近？哪个类别离所有其他类别都最远？
+    1. 从表格预测线性分类器最常混淆哪些类别、几乎从不混淆哪些类别。记住你的预测；:numref:`sec_softmax_scratch` 会算出答案。
+    1. 举一对人类容易区分、但均值很接近的类别，并说出哪些像素承载了差别。
 
 
 :begin_tab:`jax`
-2. [code] **Loader throughput.** The time of one pass over the training
-   set depends on the minibatch size and on how much of the pipeline runs
-   in parallel.
-    1. Time one full pass of `train_dataloader` for `FashionMNIST`
-       constructed with `batch_size` of 1, 16, 64, 256, and 1024, and plot
-       the throughput in images per second against `batch_size`. Explain
-       the shape of the curve in terms of per-batch overhead and per-image
-       work.
-    1. The `tf.data` pipeline in `get_dataloader` does not use the
-       `num_workers` attribute of `DataModule`; its parallelism is set per
-       stage. Time one pass as written, then with
-       `num_parallel_calls=tf.data.AUTOTUNE` in the `map` call and a
-       trailing `.prefetch(tf.data.AUTOTUNE)`. State under what conditions
-       more parallelism stops helping.
+2. [code] **加载器吞吐。** 扫一遍训练集的时间取决于小批量大小以及流水线中多少环节并行运行。
+    1. 为 `batch_size` 取 1、16、64、256、1024 的 `FashionMNIST` 各计一次 `train_dataloader` 的完整耗时，把吞吐（张/秒）对 `batch_size` 作图。从每批开销与每张图像的工作量解释曲线的形状。
+    1. `get_dataloader` 中的 `tf.data` 流水线不使用 `DataModule` 的 `num_workers` 属性；其并行度按阶段设置。先按原样计一次耗时，再在 `map` 调用中加 `num_parallel_calls=tf.data.AUTOTUNE`、末尾加 `.prefetch(tf.data.AUTOTUNE)` 计时。说明在什么条件下更多并行不再有帮助。
 :end_tab:
 
 :begin_tab:`tensorflow`
-2. [code] **Loader throughput.** The time of one pass over the training
-   set depends on the minibatch size and on how much of the pipeline runs
-   in parallel.
-    1. Time one full pass of `train_dataloader` for `FashionMNIST`
-       constructed with `batch_size` of 1, 16, 64, 256, and 1024, and plot
-       the throughput in images per second against `batch_size`. Explain
-       the shape of the curve in terms of per-batch overhead and per-image
-       work.
-    1. The `tf.data` pipeline in `get_dataloader` does not use the
-       `num_workers` attribute of `DataModule`; its parallelism is set per
-       stage. Time one pass as written, then with
-       `num_parallel_calls=tf.data.AUTOTUNE` in the `map` call and a
-       trailing `.prefetch(tf.data.AUTOTUNE)`. State under what conditions
-       more parallelism stops helping.
+2. [code] **加载器吞吐。** 扫一遍训练集的时间取决于小批量大小以及流水线中多少环节并行运行。
+    1. 为 `batch_size` 取 1、16、64、256、1024 的 `FashionMNIST` 各计一次 `train_dataloader` 的完整耗时，把吞吐（张/秒）对 `batch_size` 作图。从每批开销与每张图像的工作量解释曲线的形状。
+    1. `get_dataloader` 中的 `tf.data` 流水线不使用 `DataModule` 的 `num_workers` 属性；其并行度按阶段设置。先按原样计一次耗时，再在 `map` 调用中加 `num_parallel_calls=tf.data.AUTOTUNE`、末尾加 `.prefetch(tf.data.AUTOTUNE)` 计时。说明在什么条件下更多并行不再有帮助。
 :end_tab:
 
 :begin_tab:`mxnet, pytorch`
-2. [code] **Loader throughput.** The time of one pass over the training
-   set depends on the minibatch size and on the size of the images that
-   the loader delivers.
-    1. Time one full pass of `train_dataloader` for `FashionMNIST`
-       constructed with `batch_size` of 1, 16, 64, 256, and 1024, and plot
-       the throughput in images per second against `batch_size`. Explain
-       the shape of the curve in terms of per-batch overhead and per-image
-       work.
-    1. `batchify` resizes each minibatch as the loader reads it. Time one
-       pass of `train_dataloader` for `FashionMNIST(resize=(s, s))` with
-       $s$ = 28, 56, 112, and 224, and plot the time against the number of
-       pixels per image. Which part of the time grows with the number of
-       pixels, and which does not?
+2. [code] **加载器吞吐。** 扫一遍训练集的时间取决于小批量大小以及加载器交付的图像尺寸。
+    1. 为 `batch_size` 取 1、16、64、256、1024 的 `FashionMNIST` 各计一次 `train_dataloader` 的完整耗时，把吞吐（张/秒）对 `batch_size` 作图。从每批开销与每张图像的工作量解释曲线的形状。
+    1. `batchify` 在加载器读取时调整每个小批量的尺寸。对 `FashionMNIST(resize=(s, s))`、$s$ = 28、56、112、224 各计一次 `train_dataloader` 的耗时，把时间对每张图像的像素数作图。时间的哪一部分随像素数增长，哪一部分不随？
 :end_tab:
 
-3. [code] **Upsampling and linear models.** ● Treat the resizing from
-   $28 \times 28$ to $32 \times 32$ as a linear map
-   $\mathbf{x}' = \mathbf{A}\mathbf{x}$ from the 784 original pixels to the
-   1024 resized ones, where the columns of
-   $\mathbf{A} \in \mathbb{R}^{1024 \times 784}$ are linearly independent.
-    1. Show that softmax regression on $\mathbf{x}'$ can represent exactly
-       the classifiers that softmax regression on $\mathbf{x}$ can.
-    1. After :numref:`sec_softmax_scratch`, train `SoftmaxRegressionScratch`
-       on data from `FashionMNIST()` and from
-       `FashionMNIST(resize=(32, 32))`, with `num_inputs` set to the number
-       of pixels per image. Compare the validation accuracies and explain
-       any difference in light of the previous part.
+3. [code] **上采样与线性模型。** ● 把从 $28 \times 28$ 到 $32 \times 32$ 的缩放视为从 784 个原始像素到 1024 个缩放像素的线性映射 $\mathbf{x}' = \mathbf{A}\mathbf{x}$，其中 $\mathbf{A} \in \mathbb{R}^{1024 \times 784}$ 的列线性无关。
+    1. 证明在 $\mathbf{x}'$ 上的 softmax 回归能表示的分类器，恰好就是在 $\mathbf{x}$ 上的 softmax 回归所能表示的那些。
+    1. 在 :numref:`sec_softmax_scratch` 之后，分别在 `FashionMNIST()` 与 `FashionMNIST(resize=(32, 32))` 的数据上训练 `SoftmaxRegressionScratch`（`num_inputs` 设为每张图像的像素数）。比较验证准确率，并结合上一小题解释任何差别。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/48)
@@ -451,20 +403,20 @@ Fashion-MNIST provides $60{,}000$ training and $10{,}000$ test grayscale $28 \ti
 ::: {.cover}
 [Dive into Deep Learning · §3.2]{.kicker}
 
-The Image Classification Dataset: Fashion-MNIST & Data Pipelines<br>**Fashion-MNIST benchmark · `DataModule` API · tensor layouts · minibatch loaders · pipeline throughput · visual debugging**
+图像分类数据集：Fashion-MNIST 与数据流水线<br>**Fashion-MNIST 基准 · `DataModule` API · 张量布局 · 小批量加载器 · 流水线吞吐 · 可视化调试**
 :::
 :::
 
-::: {.slide title="Why Fashion-MNIST Is Our Running Vision Benchmark"}
-[Benchmark Selection]{.kicker}
+::: {.slide title="为什么 Fashion-MNIST 是我们的常驻视觉基准"}
+[基准选择]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-An effective development benchmark must separate weak models from strong architectures while fitting in memory and training in seconds:
+一个有效的开发基准必须能区分弱模型与强架构，同时装得进内存、几秒钟即可训练：
 
-- **MNIST (1998) is too easy:** Linear models reach $\approx 92\%$ and small CNNs pass $99\%$, leaving almost no headroom to test new ideas.
-- **ImageNet-1K (ILSVRC-2012) is too heavy:** $1.2\text{M}$ color photos across $1{,}000$ classes require hours of multi-GPU compute per experiment.
-- **Fashion-MNIST (2017) hits the sweet spot:** Drop-in $70{,}000$-image ($28\times 28$) footprint where linear softmax reaches $\sim 83\%$ and CNNs exceed $90\%$.
+- **MNIST（1998）太简单：** 线性模型约 $92\%$，小 CNN 超过 $99\%$，几乎没有检验新想法的余量。
+- **ImageNet-1K（ILSVRC-2012）太重：** $1{,}000$ 类的 $1.2\text{M}$ 张彩色照片，每个实验要数小时的多 GPU 算力。
+- **Fashion-MNIST（2017）恰在甜点：** 即插即用的 $70{,}000$ 张（$28\times 28$）图像，线性 softmax 约 $83\%$，CNN 超过 $90\%$。
 :::
 
 ::: {.col .fig .big}
@@ -473,16 +425,16 @@ An effective development benchmark must separate weak models from strong archite
 :::
 :::
 
-::: {.slide title="Ten Balanced Apparel Categories"}
-[Class Taxonomy]{.kicker}
+::: {.slide title="十个均衡的服装类别"}
+[类别分类学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Fashion-MNIST contains $6{,}000$ training and $1{,}000$ test images for each of $q = 10$ clothing categories ($0$-based indices $0, \ldots, 9$):
+Fashion-MNIST 的 $q = 10$ 个服装类别各有 $6{,}000$ 张训练与 $1{,}000$ 张测试图像（$0$ 起始下标 $0, \ldots, 9$）：
 
 @image-classification-dataset-loading-the-dataset-4
 
-- **Silhouette clusters:** $4$ boxy upper-body tops (`0, 2, 4, 6`), $3$ footwear items (`5, 7, 9`), and $3$ distinct shapes (`1` trouser, `3` dress, `8` bag).
+- **轮廓簇：** $4$ 件方正的上装（`0, 2, 4, 6`）、$3$ 件鞋类（`5, 7, 9`），以及 $3$ 个独立形状（`1` 长裤、`3` 连衣裙、`8` 包）。
 :::
 
 ::: {.col .fig}
@@ -491,21 +443,21 @@ Fashion-MNIST contains $6{,}000$ training and $1{,}000$ test images for each of 
 :::
 :::
 
-::: {.slide title="Encapsulating Fashion-MNIST in a DataModule"}
-[Object-Oriented Data Pipeline]{.kicker}
+::: {.slide title="把 Fashion-MNIST 封装进 DataModule"}
+[面向对象的数据流水线]{.kicker}
 
-`FashionMNIST` subclasses `d2l.DataModule`; `resize=(h, w)` changes resolution without new training code:
+`FashionMNIST` 继承 `d2l.DataModule`；`resize=(h, w)` 改变分辨率而无需新的训练代码：
 
 @-image-classification-dataset-loading-the-dataset-1
 :::
 
-::: {.slide title="Rescaling Pixels in the Data Module"}
-[Object-Oriented Data Pipeline]{.kicker}
+::: {.slide title="在数据模块中缩放像素"}
+[面向对象的数据流水线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Normalization before the model:** Raw 8-bit pixels (`uint8` in $[0, 255]$, dark background $= 0$) rescale to `float32` in $[0, 1]$ before a minibatch leaves the loader.
-- **One place to change:** Because the rescaling lives in the `DataModule`, every model that loads Fashion-MNIST sees the same $[0, 1]$ inputs.
+- **在模型之前归一化：** 原始 8 位像素（$[0, 255]$ 的 `uint8`，深色背景 $= 0$）在小批量离开加载器之前缩放到 $[0, 1]$ 的 `float32`。
+- **只改一处：** 因为缩放活在 `DataModule` 里，每个加载 Fashion-MNIST 的模型看到的都是同样的 $[0, 1]$ 输入。
 :::
 
 ::: {.col .fig}
@@ -514,17 +466,17 @@ Fashion-MNIST contains $6{,}000$ training and $1{,}000$ test images for each of 
 :::
 :::
 
-::: {.slide title="Verifying the Official Train and Validation Splits"}
-[Dataset Splits & Pitfalls]{.kicker}
+::: {.slide title="核对官方的训练与验证切分"}
+[数据集切分与陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Instantiating `FashionMNIST()` loads the official $60{,}000$-image training split and $10{,}000$-image evaluation split into memory:
+实例化 `FashionMNIST()` 把官方的 $60{,}000$ 张训练切分与 $10{,}000$ 张评估切分载入内存：
 
 @image-classification-dataset-loading-the-dataset-2
 
-- **Compact memory footprint:** At $784$ pixels/image, $60{,}000$ training images take $\approx 47\text{ MB}$ in `uint8` or $\approx 188\text{ MB}$ in `float32`.
-- **Test-set reuse caveat:** Because Fashion-MNIST ships with only two splits, `data.val` uses the $10\text{k}$ test split (§{chap_classification_generalization} quantifies reuse inflation).
+- **紧凑的内存占用：** 每张 784 像素，$60{,}000$ 张训练图像在 `uint8` 下约 $47\text{ MB}$，`float32` 下约 $188\text{ MB}$。
+- **测试集复用警示：** Fashion-MNIST 只附带两个切分，故 `data.val` 使用 $10\text{k}$ 的测试切分（§{chap_classification_generalization} 量化了复用造成的高估）。
 :::
 
 ::: {.col .fig}
@@ -533,15 +485,15 @@ Instantiating `FashionMNIST()` loads the official $60{,}000$-image training spli
 :::
 :::
 
-::: {.slide title="Why MXNet Reads the Raw IDX Byte Files Directly" only="mxnet"}
-[Reproducibility Across Frameworks]{.kicker}
+::: {.slide title="MXNet 为何直接读取原始 IDX 字节文件" only="mxnet"}
+[跨框架的可复现性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Why does MXNet parse the official `*-ubyte.gz` files directly instead of calling `gluon.data.vision.FashionMNIST`?
+MXNet 为什么直接解析官方的 `*-ubyte.gz` 文件，而不调用 `gluon.data.vision.FashionMNIST`？
 
-- **Nonstandard split in Gluon's helper:** Gluon's built-in helper draws roughly $80\%$ of its $10{,}000$ "test" images from the published **training** split.
-- **Cross-framework comparability:** Parsing the official IDX binary files directly (skipping the $16$-byte image header and $8$-byte label header) guarantees identical $60\text{k} + 10\text{k}$ splits across all frameworks.
+- **Gluon 帮助类的非标准切分：** Gluon 内置帮助类的 $10{,}000$ 张"测试"图像中约 $80\%$ 取自公布的**训练**切分。
+- **跨框架可比性：** 直接解析官方 IDX 二进制文件（跳过 $16$ 字节图像头与 $8$ 字节标签头）保证所有框架的 $60\text{k} + 10\text{k}$ 切分完全一致。
 :::
 
 ::: {.col .fig .big}
@@ -550,21 +502,21 @@ Why does MXNet parse the official `*-ubyte.gz` files directly instead of calling
 :::
 :::
 
-::: {.slide title="Building the Minibatch Loader"}
-[Shuffling & Batching]{.kicker}
+::: {.slide title="构建小批量加载器"}
+[洗牌与分批]{.kicker}
 
-The `get_dataloader(train)` method wraps the dataset in an iterable minibatch loader:
+`get_dataloader(train)` 方法把数据集包装成可迭代的小批量加载器：
 
 @image-classification-dataset-reading-a-minibatch-1
 :::
 
-::: {.slide title="Epoch Reshuffling and the Short Final Batch"}
-[Shuffling & Batching]{.kicker}
+::: {.slide title="Epoch 重洗牌与较短的末批"}
+[洗牌与分批]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Epoch reshuffling (`shuffle=train`):** Training reshuffles all $60{,}000$ indices every epoch; validation iterates in deterministic order.
-- **Retaining the short final minibatch:** At `batch_size=64`, $60{,}000 = 937 \times 64 + 32$ yields $938$ batches per epoch with zero dropped examples.
+- **Epoch 重洗牌（`shuffle=train`）：** 训练时每个 epoch 对全部 $60{,}000$ 个索引重新洗牌；验证按确定顺序迭代。
+- **保留较短的末批：** `batch_size=64` 时 $60{,}000 = 937 \times 64 + 32$，每个 epoch $938$ 批，不丢任何样本。
 :::
 
 ::: {.col .fig}
@@ -573,17 +525,17 @@ The `get_dataloader(train)` method wraps the dataset in an iterable minibatch lo
 :::
 :::
 
-::: {.slide title="Single-Image Layouts: Channel-First vs. Channel-Last" only="pytorch,mxnet"}
-[Framework Tensor Conventions]{.kicker}
+::: {.slide title="单张图像布局：通道在前 vs. 通道在后" only="pytorch,mxnet"}
+[框架张量约定]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-A single grayscale image ($c = 1$, $h = 28$, $w = 28$) is stored as a 3D tensor whose channel-axis position depends on the framework:
+单张灰度图（$c = 1$、$h = 28$、$w = 28$）存为三维张量，其通道轴位置取决于框架：
 
 @image-classification-dataset-loading-the-dataset-3
 
-- **Channel-first $(c, h, w) = (1, 28, 28)$:** This framework puts the channel axis first (`NCHW` for a minibatch).
-- **The other convention:** Channel-last $(h, w, c)$ (`NHWC`) stores the channels of each pixel together; both flatten to the same $784$ features.
+- **通道在前 $(c, h, w) = (1, 28, 28)$：** 本框架把通道轴放在最前（小批量即 `NCHW`）。
+- **另一种约定：** 通道在后 $(h, w, c)$（`NHWC`）把每个像素的通道放在一起；两者展平后都是同样的 $784$ 个特征。
 :::
 
 ::: {.col .fig}
@@ -592,17 +544,17 @@ A single grayscale image ($c = 1$, $h = 28$, $w = 28$) is stored as a 3D tensor 
 :::
 :::
 
-::: {.slide title="Single-Image Layouts: Channel-First vs. Channel-Last" only="tensorflow,jax"}
-[Framework Tensor Conventions]{.kicker}
+::: {.slide title="单张图像布局：通道在前 vs. 通道在后" only="tensorflow,jax"}
+[框架张量约定]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-A single grayscale image ($c = 1$, $h = 28$, $w = 28$) is stored as a 3D tensor whose channel-axis position depends on the framework:
+单张灰度图（$c = 1$、$h = 28$、$w = 28$）存为三维张量，其通道轴位置取决于框架：
 
 @image-classification-dataset-loading-the-dataset-3
 
-- **Channel-last $(h, w, c) = (28, 28, 1)$:** This framework puts the channel axis last (`NHWC` for a minibatch).
-- **The other convention:** Channel-first $(c, h, w)$ (`NCHW`) stores each channel as one contiguous plane; both flatten to the same $784$ features.
+- **通道在后 $(h, w, c) = (28, 28, 1)$：** 本框架把通道轴放在最后（小批量即 `NHWC`）。
+- **另一种约定：** 通道在前 $(c, h, w)$（`NCHW`）把每个通道存为一块连续平面；两者展平后都是同样的 $784$ 个特征。
 :::
 
 ::: {.col .fig}
@@ -611,17 +563,17 @@ A single grayscale image ($c = 1$, $h = 28$, $w = 28$) is stored as a 3D tensor 
 :::
 :::
 
-::: {.slide title="Inspecting a Full Minibatch of Images and Labels"}
-[4D Image Tensors & 1D Label Vectors]{.kicker}
+::: {.slide title="检视完整的图像与标签小批量"}
+[4D 图像张量与 1D 标签向量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Stacking $n = 64$ images prepends a leading batch axis to `X` and pairs it with a 1D integer vector `y`:
+堆叠 $n = 64$ 张图像，给 `X` 加上前导批轴，并配上 1D 整数向量 `y`：
 
 @image-classification-dataset-reading-a-minibatch-2
 
-- **Minibatch footprint:** $64 \times 1 \times 28 \times 28 \times 4\text{ B} \approx 200\text{ KB}$ ($\approx 803\text{ KB}$ at $n = 256$).
-- **Flattening for linear models:** Reshaping `X` to `(-1, 784)` produces $\mathbf{X} \in \mathbb{R}^{n \times 784}$ in both `NCHW` and `NHWC`.
+- **小批量占用：** $64 \times 1 \times 28 \times 28 \times 4\text{ B} \approx 200\text{ KB}$（$n = 256$ 时约 $803\text{ KB}$）。
+- **为线性模型展平：** 把 `X` 重塑为 `(-1, 784)`，`NCHW` 与 `NHWC` 都得 $\mathbf{X} \in \mathbb{R}^{n \times 784}$。
 :::
 
 ::: {.col .fig}
@@ -630,27 +582,27 @@ Stacking $n = 64$ images prepends a leading batch axis to `X` and pairs it with 
 :::
 :::
 
-::: {.slide title="Benchmarking Loader Throughput in Isolation"}
-[Systems Bottleneck Analysis]{.kicker}
+::: {.slide title="单独为加载器吞吐做基准"}
+[系统瓶颈分析]{.kicker}
 
-Before attaching any neural network, always time one complete pass over `train_dataloader()` by itself:
+在挂上任何神经网络之前，总是先单独给 `train_dataloader()` 的一整轮计时：
 
 @image-classification-dataset-reading-a-minibatch-3
 
-- **Hard lower bound on epoch time:** Because data loading and model execution form a producer--consumer pipeline, no training epoch can ever run faster than the data loader alone.
+- **epoch 时间的硬下界：** 数据加载与模型执行构成生产者—消费者流水线，任何训练 epoch 都不会比单独的数据加载器更快。
 :::
 
-::: {.slide title="Diagnosing Data Pipeline Bottlenecks"}
-[Producer–Consumer Overlap]{.kicker}
+::: {.slide title="诊断数据流水线瓶颈"}
+[生产者—消费者重叠]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When background CPU workers prefetch batch $b + 1$ while the GPU computes on batch $b$, epoch wall-clock time obeys:
+当后台 CPU 工作线程预取批 $b + 1$、GPU 在批 $b$ 上计算时，epoch 的墙钟时间满足：
 
 $$T_{\text{epoch}} \;\ge\; \max\!\big(T_{\text{load}},\; T_{\text{compute}}\big)$$
 
-- **Small batch sizes ($n = 1$ or $16$):** Per-batch Python dispatch overhead dominates (`T_load >> T_compute`), starving the GPU.
-- **Worker scaling:** `num_workers=0` blocks serially between steps; once $T_{\text{load}} < T_{\text{compute}}$, extra workers add zero speedup.
+- **小批量（$n = 1$ 或 $16$）：** 每批的 Python 分发开销占主导（`T_load >> T_compute`），GPU 挨饿。
+- **工作线程伸缩：** `num_workers=0` 时在步骤间串行阻塞；一旦 $T_{\text{load}} < T_{\text{compute}}$，额外的工作线程加速为零。
 :::
 
 ::: {.col .fig}
@@ -659,16 +611,16 @@ $$T_{\text{epoch}} \;\ge\; \max\!\big(T_{\text{load}},\; T_{\text{compute}}\big)
 :::
 :::
 
-::: {.slide title="Visualizing Labeled Minibatches Before Training"}
-[Defensive Data Inspection]{.kicker}
+::: {.slide title="训练前可视化带标签的小批量"}
+[防御性的数据检查]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Silent data bugs—shifted label mappings, transposed spatial axes, or scrambled channels—never raise syntax errors. Always plot a labeled gallery first:
+无声的数据 bug——标签映射错位、空间轴转置、通道打乱——从不抛出语法错误。总是先画一张带标签的图像集：
 
 @-image-classification-dataset-visualization-2
 
-- **Dropping the singleton channel:** Reshaping `X` to `(-1, *self.resize)` strips the length-$1$ channel axis from either `(n, 1, h, w)` or `(n, h, w, 1)`.
+- **去掉单一通道：** 把 `X` 重塑为 `(-1, *self.resize)`，从 `(n, 1, h, w)` 或 `(n, h, w, 1)` 中剥掉长度为 $1$ 的通道轴。
 :::
 
 ::: {.col .fig}
@@ -677,41 +629,41 @@ Silent data bugs—shifted label mappings, transposed spatial axes, or scrambled
 :::
 :::
 
-::: {.slide title="What the Garment Silhouettes Predict About Model Errors"}
-[Visual Error Preview]{.kicker}
+::: {.slide title="服装轮廓预示着模型的错误"}
+[视觉上的错误预览]{.kicker}
 
-Displaying the first three validation images of each category (one column per class) immediately reveals where a linear template classifier will struggle:
+显示每个类别的前三张验证图像（每类一列），立刻可以看出线性模板分类器会在哪里挣扎：
 
 @!image-classification-dataset-inspecting-the-images-1
 
 ::: {.d2l-note}
-**Silhouette clusters:** Trousers (`1`) and bags (`8`) have unmistakable outlines; sandals (`5`), sneakers (`7`), and ankle boots (`9`) form a footwear cluster; and the four upper-body tops (**T-shirt `0`, pullover `2`, coat `4`, shirt `6`**) share nearly identical boxy silhouettes at $28 \times 28$ resolution.
+**轮廓簇：** 长裤（`1`）和包（`8`）的轮廓独一无二；凉鞋（`5`）、运动鞋（`7`）、短靴（`9`）构成鞋类簇；而四件上装（**T 恤 `0`、套头衫 `2`、外套 `4`、衬衫 `6`**）在 $28 \times 28$ 分辨率下轮廓几乎一模一样。
 :::
 :::
 
-::: {.slide title="Concept Check: Shapes, Batches & Visual Debugging"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：形状、批次与可视化调试"}
+[概念自查]{.kicker}
 
-Test your understanding of the `FashionMNIST` pipeline on three practical questions:
+用三个实操问题检验你对 `FashionMNIST` 流水线的理解：
 
-1. **Minibatch counts:** When we switch to `batch_size=256` in §{sec_softmax_scratch}, how many minibatches does one training epoch ($60{,}000$ images) produce, and how many images are in the final minibatch?
-2. **Visual vs. numerical bugs:** Which of these four bugs will a `data.visualize` gallery expose immediately by eye, and which will it miss: *(a)* labels shifted by $+1$, *(b)* images transposed $(h \leftrightarrow w)$, *(c)* pixels left unnormalized in $[0, 255.0]$, *(d)* every image duplicated twice per epoch?
-3. **Upsampling invariance:** If we set `resize=(32, 32)` ($1{,}024$ pixels via bilinear interpolation $\mathbf{x}' = \mathbf{A}\mathbf{x}$), does a linear softmax classifier gain any new expressive power?
+1. **小批量数量：** 在 §{sec_softmax_scratch} 中换成 `batch_size=256` 后，一个训练 epoch（$60{,}000$ 张）产出多少个小批量？末批有多少张？
+2. **视觉 bug vs. 数值 bug：** 以下四个 bug 中，哪些能被 `data.visualize` 的图像集一眼识破，哪些不能：*(a)* 标签偏移 $+1$；*(b)* 图像转置 $(h \leftrightarrow w)$；*(c)* 像素未归一化、留在 $[0, 255.0]$；*(d)* 每张图像每个 epoch 重复两次？
+3. **上采样不变性：** 若设 `resize=(32, 32)`（经双线性插值得 $1{,}024$ 像素，$\mathbf{x}' = \mathbf{A}\mathbf{x}$），线性 softmax 分类器会获得新的表达能力吗？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:** **(1)** $60{,}000 = 234 \times 256 + 96$, so $235$ minibatches per epoch with $96$ images in the last batch (validation has $39 \times 256 + 16 \to 40$ batches). **(2)** *(a)* and *(b)* are obvious by eye (wrong titles, sideways clothes); *(c)* is hidden because `imshow` auto-rescales `[vmin, vmax]`; *(d)* requires checking `len(dataloader)`. **(3)** No: any linear score $\mathbf{w}'^\top(\mathbf{A}\mathbf{x}) + b = (\mathbf{A}^\top\mathbf{w}')^\top\mathbf{x} + b$ is already a linear score on the original $784$ pixels.
+**答案：** **(1)** $60{,}000 = 234 \times 256 + 96$，故每 epoch $235$ 批，末批 $96$ 张（验证集为 $39 \times 256 + 16 \to 40$ 批）。**(2)** *(a)* 与 *(b)* 一眼可见（标题错乱、衣服横躺）；*(c)* 藏得住，因为 `imshow` 会自动重缩放 `[vmin, vmax]`；*(d)* 需要检查 `len(dataloader)`。**(3)** 不能：任何线性分数 $\mathbf{w}'^\top(\mathbf{A}\mathbf{x}) + b = (\mathbf{A}^\top\mathbf{w}')^\top\mathbf{x} + b$ 已经是原始 $784$ 像素上的线性分数。
 :::
 :::
 
-::: {.slide title="Summary: Fashion-MNIST Data Pipeline"}
-[Section Summary]{.kicker}
+::: {.slide title="小结：Fashion-MNIST 数据流水线"}
+[本节小结]{.kicker}
 
-| Pipeline Stage | Specification / Shape | Systems & Modelling Takeaway |
+| 流水线环节 | 规格 / 形状 | 系统与建模要点 |
 |:--|:--|:--|
-| **Dataset splits** | $60{,}000$ train / $10{,}000$ val ($6\text{k} / 1\text{k}$ per class) | Perfectly balanced across $10$ apparel categories; $\approx 188\text{ MB}$ in `float32` |
-| **Pixel encoding** | Raw `uint8` $\in [0, 255]$ $\to$ `float32` $\in [0, 1]$ | Dark background $= 0$; rescaling keeps initial linear logits $\mathbf{W}^\top\mathbf{x}$ near $0$ |
-| **Minibatch tensor `X`** | `(n, 1, 28, 28)` (channel-first) or `(n, 28, 28, 1)` (channel-last), per the framework | $n = 64 \to 200\text{ KB}$; $n = 256 \to 803\text{ KB}$; flattens to `(n, 784)` for linear layers |
-| **Label vector `y`** | 1D integer tensor `(n,)` with values in $\{0, \ldots, 9\}$ | Stores $0$-based class index directly; `text_labels` maps indices to garment names |
-| **Epoch iteration** | $938$ batches at $n=64$ ($235$ at $n=256$) | Shuffles training split every epoch; retains partial final batch so no data are dropped |
-| **Throughput bound** | $T_{\text{epoch}} \ge \max(T_{\text{load}}, T_{\text{compute}})$ | Always benchmark the standalone loader; tune `batch_size` and worker parallelism |
+| **数据集切分** | $60{,}000$ 训练 / $10{,}000$ 验证（每类 $6\text{k} / 1\text{k}$） | $10$ 个服装类别完全均衡；`float32` 下约 $188\text{ MB}$ |
+| **像素编码** | 原始 `uint8` $\in [0, 255]$ $\to$ `float32` $\in [0, 1]$ | 深色背景 $= 0$；缩放使初始线性 logits $\mathbf{W}^\top\mathbf{x}$ 接近 $0$ |
+| **小批量张量 `X`** | `(n, 1, 28, 28)`（通道在前）或 `(n, 28, 28, 1)`（通道在后），随框架而定 | $n = 64 \to 200\text{ KB}$；$n = 256 \to 803\text{ KB}$；线性层前展平为 `(n, 784)` |
+| **标签向量 `y`** | 1D 整数张量 `(n,)`，取值 $\{0, \ldots, 9\}$ | 直接存 $0$ 起始的类别下标；`text_labels` 把下标映射为服装名称 |
+| **Epoch 迭代** | $n=64$ 时 $938$ 批（$n=256$ 时 $235$ 批） | 每个epoch重洗牌训练切分；保留不完整的末批，不丢数据 |
+| **吞吐下界** | $T_{\text{epoch}} \ge \max(T_{\text{load}}, T_{\text{compute}})$ | 总要给独立运行的加载器做基准；调好 `batch_size` 与工作线程并行度 |
 :::

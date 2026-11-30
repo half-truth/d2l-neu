@@ -1,13 +1,13 @@
-# Linear Classification
+# 线性分类
 :label:`chap_classification`
 
-In :numref:`chap_regression`, our goal was to predict a continuous quantity such as the sale price of a house. Many tasks ask for a discrete category instead: an online catalog photo depicts a shirt, a coat, or a sandal, never "5.5" of anything. Simply numbering the categories 1 through 10 and running linear regression fails badly, because it imposes an arbitrary ordering as though a pullover lay halfway between a pair of trousers and a dress, while leaving the model unable to express calibrated uncertainty ("most likely a shirt, possibly a pullover").
+在 :numref:`chap_regression` 中，我们的目标是预测一个连续量，比如一套房子的售价。许多任务要的却是一个离散类别：线上目录里的一张照片拍的是衬衫、外套或凉鞋，从来不是任何东西的"5.5"。简单地给类别编号 1 到 10 再跑线性回归会败得很惨：它强加了任意的顺序，仿佛套头衫正好落在长裤与连衣裙的中间，还让模型无法表达校准过的不确定性（"最像衬衫，也可能是套头衫"）。
 
-Happily, almost all of our regression training machinery—minibatch data loaders, vectorized forward passes, automatic differentiation, and minibatch SGD—carries straight over to *classification*. Only three ingredients change: we represent unordered categories via *one-hot vectors*, compute one linear score (*logit*) per category and normalize them via the *softmax* function into a probability distribution, and replace squared error with the *cross-entropy loss* (derived from maximum likelihood under a categorical label model, just as squared error arose from Gaussian noise). Nearly every neural classifier in this book, right up to large language models, ends in this softmax layer and trains under this loss.
+令人高兴的是，回归训练的机器几乎全部——小批量数据加载器、向量化的前向计算、自动微分、小批量 SGD——可以原样搬进*分类*。只有三处配料变了：我们用*独热向量*表示无序类别，为每个类别计算一个线性分数（*logit*）并经 *softmax* 函数归一化成概率分布，再把平方误差换成*交叉熵损失*（在类别标签模型下由最大似然导出，正如平方误差源自高斯噪声）。本书几乎每个神经分类器，一直到大型语言模型，都以这个 softmax 层收尾、在这个损失下训练。
 
-We first formulate softmax regression and the cross-entropy loss, derive its residual gradient $\hat{\mathbf{y}} - \mathbf{y}$, and connect it to Shannon's information theory (:numref:`sec_softmax`). We then build a reusable `FashionMNIST` image pipeline (:numref:`sec_fashion_mnist`) and implement softmax regression both from scratch and concisely (:numref:`sec_softmax_scratch`), diagnosing errors with confusion matrices and learned $28 \times 28$ templates while curing floating-point overflow and underflow with a fused log-sum-exp loss.
+我们先建立 softmax 回归与交叉熵损失的公式，推导其残差梯度 $\hat{\mathbf{y}} - \mathbf{y}$，并把它与 Shannon 的信息论连接（:numref:`sec_softmax`）。然后构建可复用的 `FashionMNIST` 图像流水线（:numref:`sec_fashion_mnist`），从零实现与简洁实现 softmax 回归（:numref:`sec_softmax_scratch`），用混淆矩阵与学到的 $28 \times 28$ 模板诊断错误，同时用融合的 log-sum-exp 损失治愈浮点溢出与下溢。
 
-Where classification departs sharply from regression is in *evaluation* and *deployment*, which occupy the second half of the chapter. Raw accuracy misleads whenever positive examples are rare or mistakes carry unequal costs, motivating precision, recall, cost-sensitive thresholds, and calibration diagnostics (:numref:`sec_classification`). Even on balanced classes, a finite test set carries statistical error bars that erode under repeated reuse, leading us to Hoeffding bounds, adaptive overfitting, and Vapnik--Chervonenkis (VC) theory (:numref:`chap_classification_generalization`). Finally, :numref:`sec_environment-and-distribution-shift` asks what happens when deployment data drift away from the training distribution, developing importance-weighted covariate-shift correction, confusion-matrix label-shift estimation, and defenses against runaway feedback loops.
+分类与回归分道扬镳之处在于*评估*与*部署*，那是本章的下半场。凡正样本稀少或错误代价不等时，裸准确率都会误导，由此引出查准率、查全率、代价敏感的阈值与校准诊断（:numref:`sec_classification`）。即便类别均衡，有限的测试集也带着统计误差棒，且在反复复用下逐渐侵蚀，于是我们走向 Hoeffding 界、自适应过拟合与 Vapnik--Chervonenkis（VC）理论（:numref:`chap_classification_generalization`）。最后，:numref:`sec_environment-and-distribution-shift` 追问当部署数据漂离训练分布时会发生什么，发展出重要性加权的协变量偏移修正、基于混淆矩阵的标签偏移估计，以及对失控反馈回路的防御。
 
 ```toc
 :maxdepth: 2
@@ -26,20 +26,20 @@ environment-and-distribution-shift
 ::: {.cover}
 [Dive into Deep Learning · §3]{.kicker}
 
-Linear Neural Networks for Classification: From Logits to Trusted Decisions<br>**one-hot labels · softmax · cross-entropy · Fashion-MNIST · calibration · generalization · distribution shift**
+面向分类的线性神经网络：从 logits 到可信的决策<br>**独热标签 · softmax · 交叉熵 · Fashion-MNIST · 校准 · 泛化 · 分布偏移**
 :::
 :::
 
-::: {.slide title="Why Classification Needs Its Own Loss and Diagnostics"}
-[The Central Challenge]{.kicker}
+::: {.slide title="为什么分类需要自己的损失与诊断"}
+[核心挑战]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Predicting an unordered discrete category ($y \in \{1, \ldots, q\}$) departs from continuous regression in three fundamental ways:
+预测无序的离散类别（$y \in \{1, \ldots, q\}$）在三个根本之处偏离连续回归：
 
-- **Arbitrary integer codes distort geometry:** Numbering ten garments $1$ through $10$ under squared loss penalizes T-shirt ($1$) $\to$ boot ($10$) $81\times$ more than T-shirt ($1$) $\to$ trouser ($2$).
-- **Raw accuracy hides asymmetric failures:** Under $1\%$ disease prevalence, always predicting *healthy* scores $99\%$ accuracy while detecting $0\%$ of sick patients.
-- **Test sets vouch only for their own distribution:** A linear model at $85\%$ source accuracy can collapse to $\sim 50\%$ under deployment shift.
+- **任意的整数编码扭曲几何：** 在平方损失下给十件服装编号 $1$ 到 $10$，T 恤（$1$）$\to$ 靴子（$10$）所受的惩罚是 T 恤（$1$）$\to$ 长裤（$2$）的 $81\times$。
+- **裸准确率掩盖不对称的失败：** 在 $1\%$ 患病率下，永远预测*健康*拿到 $99\%$ 准确率，却检出 $0\%$ 的病人。
+- **测试集只为自己的分布作保：** 源准确率 $85\%$ 的线性模型，在部署偏移下可能跌到约 $50\%$。
 :::
 
 ::: {.col .fig .big}
@@ -48,16 +48,16 @@ Predicting an unordered discrete category ($y \in \{1, \ldots, q\}$) departs fro
 :::
 :::
 
-::: {.slide title="From Regression to Classification: What Changes"}
-[The Modelling Recipe]{.kicker}
+::: {.slide title="从回归到分类：什么变了"}
+[建模配方]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Our regression training pipeline—minibatch loaders, vectorized GEMM, autodiff, and SGD—carries over with three targeted upgrades:
+我们的回归训练流水线——小批量加载器、向量化的 GEMM、自动微分与 SGD——原样沿用，只做三项针对性升级：
 
-- **One-hot target & multi-logit head:** Replace scalar $y \in \mathbb{R}$ and $\hat{y}$ with one-hot $\mathbf{y} \in \{0, 1\}^q$ and $q$ affine logits $\mathbf{o} = \mathbf{W}^\top\mathbf{x} + \mathbf{b}$ normalized via $\hat{\mathbf{y}} = \mathrm{softmax}(\mathbf{o})$.
-- **Cross-entropy likelihood loss:** Replace Gaussian squared error with categorical negative log-likelihood $l(\mathbf{y}, \hat{\mathbf{y}}) = -\sum_{j=1}^q y_j \log \hat{y}_j = -\log \hat{y}_y$.
-- **Identical residual gradient form:** The logit gradient simplifies to $\nabla_{\mathbf{o}}\, l = \hat{\mathbf{y}} - \mathbf{y}$ (prediction minus target).
+- **独热目标与多 logit 输出头：** 把标量 $y \in \mathbb{R}$ 与 $\hat{y}$ 换成独热 $\mathbf{y} \in \{0, 1\}^q$ 与 $q$ 个仿射 logits $\mathbf{o} = \mathbf{W}^\top\mathbf{x} + \mathbf{b}$，经 $\hat{\mathbf{y}} = \mathrm{softmax}(\mathbf{o})$ 归一化。
+- **交叉熵似然损失：** 把高斯平方误差换成类别负对数似然 $l(\mathbf{y}, \hat{\mathbf{y}}) = -\sum_{j=1}^q y_j \log \hat{y}_j = -\log \hat{y}_y$。
+- **完全相同的残差梯度形式：** logit 梯度简化为 $\nabla_{\mathbf{o}}\, l = \hat{\mathbf{y}} - \mathbf{y}$（预测减目标）。
 :::
 
 ::: {.col .fig .big}
@@ -66,15 +66,15 @@ Our regression training pipeline—minibatch loaders, vectorized GEMM, autodiff,
 :::
 :::
 
-::: {.slide title="Architecture and Roadmap of Chapter §{num:chap_classification}"}
-[Chapter Roadmap]{.kicker}
+::: {.slide title="第 §{num:chap_classification} 章的架构与路线图"}
+[章路线图]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-The six sections progress from mathematical formulation and benchmark data to implementation, decision metrics, statistical guarantees, and deployment robustness:
+六个小节从数学公式与基准数据推进到实现、决策指标、统计保证与部署稳健性：
 
-- **Model & pipeline (§{sec_softmax}–§{sec_softmax_scratch}):** Softmax probabilities, cross-entropy loss, Fashion-MNIST `DataModule` ($60\text{k} + 10\text{k}$ garments), `Classifier` base class, $10\times 10$ confusion matrices, and fused LogSumExp loss.
-- **Decisions, bounds & shift (§{sec_classification}–§{sec_environment-and-distribution-shift}):** Precision/recall, Bayes cost thresholds, ECE calibration, test-set error bars ($\le 0.5/\sqrt{n}$), adaptive overfitting, VC dimension, and covariate/label shift correction.
+- **模型与流水线（§{sec_softmax}–§{sec_softmax_scratch}）：** softmax 概率、交叉熵损失、Fashion-MNIST `DataModule`（$60\text{k} + 10\text{k}$ 件服装）、`Classifier` 基类、$10\times 10$ 混淆矩阵与融合的 LogSumExp 损失。
+- **决策、界与偏移（§{sec_classification}–§{sec_environment-and-distribution-shift}）：** 查准率/查全率、贝叶斯代价阈值、ECE 校准、测试集误差棒（$\le 0.5/\sqrt{n}$）、自适应过拟合、VC 维与协变量/标签偏移修正。
 :::
 
 ::: {.col .fig .big}
@@ -83,15 +83,15 @@ The six sections progress from mathematical formulation and benchmark data to im
 :::
 :::
 
-::: {.slide title="Concrete Running Benchmarks Across Every Section"}
-[Empirical Anchors]{.kicker}
+::: {.slide title="贯穿每一小节的具体运行基准"}
+[经验锚点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Every concept in this chapter is anchored to concrete numbers and reproducible experiments:
+本章的每个概念都锚定在具体数字与可复现的实验上：
 
-- **Core model (§{sec_softmax}–§{sec_softmax_scratch}):** $2\times 2$ toy logits $(1.0, 2.2, 0.3) \to (0.21, 0.69, 0.10)$ ($0.37\text{ nats}$); $7{,}850$-parameter Fashion-MNIST classifier reaching $\sim 83\%$ validation accuracy in $10$ epochs.
-- **Auditing & shift (§{sec_classification}–§{sec_environment-and-distribution-shift}):** $1\%$-prevalence screening ($90\%$ recall $\to 15.4\%$ precision, $\tau^* \approx 1\%$ at $100:1$ cost); $\pm 0.7\%$ normal vs. $\pm 1.4\%$ Hoeffding radius at $n=10\text{k}$; importance weighting ($\sim 55\% \to 95\%$) and $\mathbf{C}^{-1}\boldsymbol{\mu}$ label-shift recovery.
+- **核心模型（§{sec_softmax}–§{sec_softmax_scratch}）：** $2\times 2$ 的玩具 logits $(1.0, 2.2, 0.3) \to (0.21, 0.69, 0.10)$（$0.37\text{ nats}$）；$7{,}850$ 参数的 Fashion-MNIST 分类器 $10$ 个 epoch 达约 $83\%$ 验证准确率。
+- **审计与偏移（§{sec_classification}–§{sec_environment-and-distribution-shift}）：** $1\%$ 患病率的筛查（$90\%$ 查全率 $\to 15.4\%$ 查准率，$100:1$ 代价下 $\tau^* \approx 1\%$）；$n=10\text{k}$ 时 $\pm 0.7\%$ 的正态半径对 $\pm 1.4\%$ 的 Hoeffding 半径；重要性加权（约 $55\% \to 95\%$）与 $\mathbf{C}^{-1}\boldsymbol{\mu}$ 的标签偏移恢复。
 :::
 
 ::: {.col .fig .big}
@@ -100,16 +100,16 @@ Every concept in this chapter is anchored to concrete numbers and reproducible e
 :::
 :::
 
-::: {.slide title="Concept Check & Chapter Study Guide"}
-[Self-Assessment]{.kicker}
+::: {.slide title="概念自查与章学习指南"}
+[自我评估]{.kicker}
 
-Before diving into §{sec_softmax}, test your intuition on three foundational questions that motivate the chapter:
+在进入 §{sec_softmax} 之前，先用三个基础问题检验你的直觉——它们正是本章的动机：
 
-1. **Output count:** Why does a 10-class linear classifier on $28 \times 28$ images require $7{,}850$ parameters instead of the $785$ parameters used in linear regression?
-2. **Numerical range:** In single-precision floating point (`float32`), why does evaluating $\exp(1000) / (\exp(1000) + \exp(0) + \exp(0))$ return `NaN` even though the mathematical ratio is $1$?
-3. **Evaluation precision:** If two models differ by $0.3$ percentage points on a $10{,}000$-image test set around $83\%$ accuracy, is that gap statistically distinguishable from sampling noise?
+1. **输出数量：** 为什么 $28 \times 28$ 图像上的十分类线性分类器需要 $7{,}850$ 个参数，而不是线性回归用的 $785$ 个？
+2. **数值范围：** 在单精度浮点（`float32`）中，为什么计算 $\exp(1000) / (\exp(1000) + \exp(0) + \exp(0))$ 返回 `NaN`，尽管数学上该比值就是 $1$？
+3. **评估精度：** 若两个模型在 $10{,}000$ 张图像的测试集、约 $83\%$ 准确率处相差 $0.3$ 个百分点，这个差距在统计上能和抽样噪声区分开吗？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:** **(1)** Each of the $q = 10$ classes needs its own $784$-pixel weight vector $\mathbf{w}_j$ and bias $b_j$ to score class $j$ against all others ($784 \times 10 + 10 = 7{,}850$). **(2)** `float32` overflows to `inf` around $\exp(88.7) \approx 3.4 \times 10^{38}$, turning the ratio into $\infty / \infty = \texttt{NaN}$; subtracting $\max_k o_k = 1000$ first keeps all exponents $\le 0$. **(3)** No: at $\epsilon = 0.17$ and $n = 10{,}000$, a single model's standard error is $\sqrt{0.17 \times 0.83 / 10{,}000} \approx 0.38$ percentage points ($95\%$ radius $\pm 0.74$ points).
+**答案：** **(1)** $q = 10$ 个类别各自需要自己的 $784$ 像素权重向量 $\mathbf{w}_j$ 与偏置 $b_j$ 来为类别 $j$ 对其余类别打分（$784 \times 10 + 10 = 7{,}850$）。**(2)** `float32` 在 $\exp(88.7) \approx 3.4 \times 10^{38}$ 附近溢出为 `inf`，把比值变成 $\infty / \infty = \texttt{NaN}$；先减去 $\max_k o_k = 1000$ 便让所有指数 $\le 0$。**(3)** 不能：在 $\epsilon = 0.17$、$n = 10{,}000$ 处，单个模型的标准误差是 $\sqrt{0.17 \times 0.83 / 10{,}000} \approx 0.38$ 个百分点（$95\%$ 半径 $\pm 0.74$ 个百分点）。
 :::
 :::

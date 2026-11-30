@@ -3,16 +3,16 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Measuring Classifiers
+# 度量分类器
 :label:`sec_classification`
 
-Our Fashion-MNIST softmax regression model classifies roughly $83\%$ of validation images correctly. Does higher accuracy always mean a better classifier? Only when every class is equally important and every type of error carries the exact same cost. In real deployments, three everyday conditions break that symmetry:
+我们的 Fashion-MNIST softmax 回归模型对验证图像的分类正确率约为 $83\%$。更高的准确率一定意味着更好的分类器吗？只有当每个类别同等重要、且每种错误的代价完全相同时才成立。在真实部署中，三个常见的条件会打破这种对称性：
 
-1. **Class imbalance:** When the positive class of interest is rare (say, $1\%$ of patients have a disease or $0.1\%$ of transactions are fraudulent), a useless classifier that always predicts the majority class scores $99\%$ or $99.9\%$ accuracy while catching zero positives.
-2. **Asymmetric error costs:** Missing a life-threatening illness (a false negative) is vastly costlier than ordering a follow-up test (a false positive).
-3. **Probability-driven decisions:** Downstream decision rules act directly on the numerical predicted probabilities $\hat{\mathbf{y}}$, which are trustworthy only if the classifier is *calibrated*.
+1. **类别不均衡：** 当所关心的正类很稀少（比如 $1\%$ 的病人患某疾病，或 $0.1\%$ 的交易是欺诈），一个永远预测多数类的无用分类器能拿到 $99\%$ 或 $99.9\%$ 的准确率，却抓不到任何一个正样本。
+2. **不对称的错误代价：** 漏诊一种致命疾病（假阴性）的代价远高于安排一次复查（假阳性）。
+3. **由概率驱动的决策：** 下游的决策规则直接作用于数值形式的预测概率 $\hat{\mathbf{y}}$，只有当分类器*校准*（calibrated）时这些概率才可信。
 
-In this section, we develop the metrics and diagnostics for all three: *precision* and *recall*, *cost-sensitive decision thresholds*, *reliability diagrams* and *expected calibration error* (ECE), and post-hoc *temperature scaling*.
+本节为这三点发展指标与诊断手段：*查准率*与*查全率*、*代价敏感的决策阈值*、*可靠性图*（reliability diagram）与*期望校准误差*（ECE），以及事后（post-hoc）的*温度缩放*。
 
 ```{.python .input #classification-the-base-classification-model}
 %%tab mxnet
@@ -53,28 +53,28 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The Limits of Accuracy
+## 准确率的局限
 :label:`subsec_beyond-accuracy`
 
 
-### Class Imbalance
+### 类别不均衡
 
-Suppose we screen $100{,}000$ people for a disease with $1\%$ prevalence ($1{,}000$ sick and $99{,}000$ healthy). A trivial rule that ignores every test result and always predicts *healthy* achieves $99\%$ accuracy while detecting not a single sick patient. Now compare it against a real screening test that detects $90\%$ of sick patients while falsely flagging $5\%$ of healthy ones:
+假设我们筛查 $100{,}000$ 人，疾病的患病率为 $1\%$（$1{,}000$ 人生病、$99{,}000$ 人健康）。一条无视所有检查结果、永远预测*健康*的平凡规则能拿到 $99\%$ 的准确率，却一个病人也查不出来。现在把它与一个真实的筛查测试对比：后者能检出 $90\%$ 的病人，同时误报 $5\%$ 的健康人：
 
-| | sick (positive) | healthy (negative) |
+| | 生病（阳性） | 健康（阴性） |
 |:--|--:|--:|
-| **predicted sick** | $900$ (TP) | $4{,}950$ (FP) |
-| **predicted healthy** | $100$ (FN) | $94{,}050$ (TN) |
+| **预测生病** | $900$ (TP) | $4{,}950$ (FP) |
+| **预测健康** | $100$ (FN) | $94{,}050$ (TN) |
 
-In this $2 \times 2$ binary confusion matrix, the four cells are *true positives* ($\textrm{TP} = 900$), *false positives* ($\textrm{FP} = 4{,}950$), *false negatives* ($\textrm{FN} = 100$), and *true negatives* ($\textrm{TN} = 94{,}050$). Summing the diagonal gives $94{,}950 / 100{,}000 = 95\%$ accuracy, so raw accuracy ranks the useless "always-healthy" rule ($99\%$) ahead of a lifesaving test ($95\%$).
+在这个 $2 \times 2$ 的二元混淆矩阵中，四个格子是*真阳性*（$\textrm{TP} = 900$）、*假阳性*（$\textrm{FP} = 4{,}950$）、*假阴性*（$\textrm{FN} = 100$）与*真阴性*（$\textrm{TN} = 94{,}050$）。对角线求和得 $94{,}950 / 100{,}000 = 95\%$ 的准确率，于是裸准确率把无用的"永远健康"规则（$99\%$）排在了一个救命测试（$95\%$）前面。
 
-To evaluate performance on the positive class specifically, we pair two ratios: *recall* (or *sensitivity* / *true-positive rate*), the fraction of true positives caught, and *precision* (or *positive predictive value*), the fraction of positive flags that are truly positive:
+为了专门评估正类上的表现，我们配对两个比值：*查全率*（recall，或*灵敏度* / *真阳性率*），即真阳性中被抓住的比例；以及*查准率*（precision，或*阳性预测值*），即阳性警报中确实为阳性的比例：
 
 $$\textrm{recall} = \frac{\textrm{TP}}{\textrm{TP} + \textrm{FN}}, \qquad \textrm{precision} = \frac{\textrm{TP}}{\textrm{TP} + \textrm{FP}}.$$
 
-Reading down the first column gives $\textrm{recall} = 900 / 1{,}000 = 0.90$ (versus $0$ for "always healthy"). Reading across the first row gives $\textrm{precision} = 900 / 5{,}850 \approx 0.15$: only $15\%$ of flagged people are actually sick, because $5\%$ false alarms from the huge healthy majority ($4{,}950$) outnumber the $900$ true positives (the Bayes' theorem effect from :numref:`subsec_probability_hiv_app`). In two-stage clinical screening, $90\%$ recall with $15\%$ precision is ideal: the cheap first test catches almost every sick patient and sends only the $5{,}850$ flagged patients to a definitive follow-up test.
+沿第一列往下读，$\textrm{recall} = 900 / 1{,}000 = 0.90$（对比"永远健康"的 $0$）。沿第一行往右读，$\textrm{precision} = 900 / 5{,}850 \approx 0.15$：被标记的人中只有 $15\%$ 真的生病，因为庞大健康人群的 $5\%$ 误报（$4{,}950$）压过了 $900$ 个真阳性（即 :numref:`subsec_probability_hiv_app` 的贝叶斯定理效应）。在两阶段的临床筛查中，$90\%$ 查全率配 $15\%$ 查准率是理想情形：便宜的第一道测试抓住几乎每个病人，只把 $5{,}850$ 名被标记者送去决定性的复查。
 
-Let us hold our test's intrinsic recall ($0.90$) and false-alarm rate ($0.05$) fixed while sweeping the disease prevalence across $\{0.1\%, 1\%, 10\%, 50\%\}$:
+让我们固定测试固有的查全率（$0.90$）与误报率（$0.05$），把患病率扫过 $\{0.1\%, 1\%, 10\%, 50\%\}$：
 
 ```{.python .input #classification-beyond-accuracy}
 recall, false_alarms = 0.9, 0.05  # Properties of the test
@@ -85,30 +85,30 @@ for prevalence in [0.001, 0.01, 0.1, 0.5]:
           f'recall {recall:.2f}, precision {tp / (tp + fp):.3f}')
 ```
 
-Notice what changes and what stays fixed: recall and false-alarm rate are properties of the *classifier alone*, whereas precision depends heavily on the *population prevalence*.
+注意哪些变了、哪些没变：查全率与误报率是*分类器自身*的性质，而查准率严重依赖*总体患病率*。
 
-### Asymmetric Costs
+### 不对称的代价
 
-Suppose missing a sick patient costs $\kappa_{\textrm{FN}} = 100$ whereas a false alarm costs $\kappa_{\textrm{FP}} = 1$ (and correct calls cost $0$). Weighted by these penalties, the "always-healthy" rule incurs an expected cost of $100 \times 1{,}000 / 100{,}000 = 1.00$ per person, whereas our screening test costs $(100 \times 100 + 1 \times 4{,}950) / 100{,}000 \approx 0.15$ per person, nearly seven times lower.
+设漏掉一个病人的代价为 $\kappa_{\textrm{FN}} = 100$，而一次误报的代价为 $\kappa_{\textrm{FP}} = 1$（判断正确的代价为 $0$）。按这些惩罚加权，"永远健康"规则的期望代价是每人 $100 \times 1{,}000 / 100{,}000 = 1.00$，而我们的筛查测试是每人 $(100 \times 100 + 1 \times 4{,}950) / 100{,}000 \approx 0.15$，低了近七倍。
 
-More generally, if a classifier estimates probability $p = P(\textrm{sick} \mid \mathbf{x})$ for an individual, predicting *healthy* has expected cost $p\,\kappa_{\textrm{FN}}$ and predicting *sick* has expected cost $(1 - p)\,\kappa_{\textrm{FP}}$. Predicting *sick* minimizes expected cost whenever
+更一般地，若分类器为个体估计概率 $p = P(\textrm{sick} \mid \mathbf{x})$，预测*健康*的期望代价为 $p\,\kappa_{\textrm{FN}}$，预测*生病*的期望代价为 $(1 - p)\,\kappa_{\textrm{FP}}$。只要
 
-$$p \, \kappa_\textrm{FN} > (1 - p)\, \kappa_\textrm{FP}, \quad \textrm{that is,} \quad p > \frac{\kappa_\textrm{FP}}{\kappa_\textrm{FP} + \kappa_\textrm{FN}}.$$
+$$p \, \kappa_\textrm{FN} > (1 - p)\, \kappa_\textrm{FP}, \quad \textrm{that is,} \quad p > \frac{\kappa_\textrm{FP}}{\kappa_\textrm{FP} + \kappa_\textrm{FN}},$$
 :eqlabel:`eq_cost-threshold`
 
-Equal costs ($\kappa_{\textrm{FN}} = \kappa_{\textrm{FP}}$) recover the familiar $1/2$ threshold (argmax classification). With $\kappa_{\textrm{FN}} = 100$ and $\kappa_{\textrm{FP}} = 1$, however, the optimal threshold drops to $1/101 \approx 0.01$: even a $2\%$ predicted risk warrants flagging the patient. Lowering the threshold raises recall at the expense of precision (when costs are unspecified, practitioners often summarize the trade-off via the harmonic mean of precision and recall, the *F1 score* $= 2\,\textrm{precision}\cdot\textrm{recall}/(\textrm{precision} + \textrm{recall})$, or sweep all thresholds via ROC and precision--recall curves; see Exercises :exref:`ex_classification-roc-curves` and :exref:`ex_classification-auc-ranking-probability`).
+预测*生病*就最小化期望代价。代价相等（$\kappa_{\textrm{FN}} = \kappa_{\textrm{FP}}$）时恢复熟悉的 $1/2$ 阈值（argmax 分类）。而取 $\kappa_{\textrm{FN}} = 100$、$\kappa_{\textrm{FP}} = 1$ 时，最优阈值降到 $1/101 \approx 0.01$：哪怕只有 $2\%$ 的预测风险，也值得标记该病人。调低阈值以牺牲查准率为代价提高查全率（当代价未指明时，实践者常用查准率与查全率的调和平均——*F1 分数* $= 2\,\textrm{precision}\cdot\textrm{recall}/(\textrm{precision} + \textrm{recall})$——来概括这一权衡，或通过 ROC 与查准率—查全率曲线扫描所有阈值；见练习 :exref:`ex_classification-roc-curves` 与 :exref:`ex_classification-auc-ranking-probability`）。
 
-## Calibration
+## 校准
 
-### Reliability Diagrams
+### 可靠性图
 
-Cost-sensitive decision rules like :eqref:`eq_cost-threshold` act directly on the numerical value of $p$, which means they rely on the classifier being *calibrated*: among all examples where the classifier predicts confidence $\hat{p} \approx 0.80$, roughly $80\%$ should actually be correct.
+像 :eqref:`eq_cost-threshold` 这样的代价敏感决策规则直接作用于 $p$ 的数值，这意味着它们依赖分类器*经过校准*：在分类器给出置信度 $\hat{p} \approx 0.80$ 的所有样本中，应当大约有 $80\%$ 确实正确。
 
-In a $q$-class problem, we check top-class calibration by recording each validation prediction's *confidence* $\hat{p}^{(i)} = \max_j \hat{y}^{(i)}_j$ and correctness indicator $c^{(i)} = \mathbf{1}(\operatorname{argmax}_j \hat{y}^{(i)}_j = y^{(i)})$, partitioning the examples into confidence bins $[0, 0.1), [0.1, 0.2), \ldots, [0.9, 1.0]$, and comparing each bin's mean confidence $\bar{p}_b$ against its empirical accuracy $a_b$. Plotting $a_b$ against $\bar{p}_b$ gives a *reliability diagram* (where a perfectly calibrated model lies along the diagonal $a_b = \bar{p}_b$), and their sample-weighted average gap defines the *expected calibration error* (ECE):
+在 $q$ 分类问题中，我们这样检查最高类校准：记录每个验证预测的*置信度* $\hat{p}^{(i)} = \max_j \hat{y}^{(i)}_j$ 与正确性指示 $c^{(i)} = \mathbf{1}(\operatorname{argmax}_j \hat{y}^{(i)}_j = y^{(i)})$，把样本分进等宽的置信度区间 $[0, 0.1), [0.1, 0.2), \ldots, [0.9, 1.0]$，再把每个区间的平均置信度 $\bar{p}_b$ 与其经验准确率 $a_b$ 比较。把 $a_b$ 对 $\bar{p}_b$ 作图即得*可靠性图*（完美校准的模型落在对角线 $a_b = \bar{p}_b$ 上），两者的样本加权平均差距定义为*期望校准误差*（expected calibration error，ECE）：
 
 $$\textrm{ECE} = \sum_b \frac{n_b}{n} \left| a_b - \bar{p}_b \right|.$$
 
-Let us train our concise `SoftmaxRegression` model on Fashion-MNIST, collect its validation logits `O` and labels `y`, and compute its per-bin reliability statistics, ECE, and reliability diagram:
+让我们在 Fashion-MNIST 上训练简洁版 `SoftmaxRegression` 模型，收集其验证 logits `O` 与标签 `y`，并计算其逐区间的可靠性统计量、ECE 与可靠性图：
 
 ```{.python .input #classification-calibration-1}
 data = d2l.FashionMNIST(batch_size=256)
@@ -124,9 +124,7 @@ O, y = np.concatenate(O), np.concatenate(y)
 print(f'validation accuracy {(O.argmax(axis=1) == y).mean():.3f}')
 ```
 
-To compute each prediction's confidence, we apply the numerically shifted
-softmax (:numref:`sec_softmax_scratch`) to the logits in NumPy and take the
-maximum probability per row.
+为了计算每个预测的置信度，我们在 NumPy 中对 logits 施加数值平移版的 softmax（:numref:`sec_softmax_scratch`），并逐行取最大概率。
 
 ```{.python .input #classification-calibration-2}
 def softmax(O):
@@ -138,7 +136,7 @@ conf = softmax(O).max(axis=1)  # Confidence of each prediction
 correct = (O.argmax(axis=1) == y).astype(float)
 ```
 
-Next, `reliability(conf, correct, num_bins=10)` groups the validation predictions into ten equal-width confidence bins via `np.bincount`, returning the per-bin sample counts `n`, mean confidences `mean_conf`, empirical accuracies `acc`, and sample-weighted `ece`:
+接下来，`reliability(conf, correct, num_bins=10)` 用 `np.bincount` 把验证预测分进十个等宽的置信度区间，返回逐区间的样本数 `n`、平均置信度 `mean_conf`、经验准确率 `acc` 以及样本加权的 `ece`：
 
 ```{.python .input #softmax-regression-concise-calibration-2}
 def reliability(conf, correct, num_bins=10):
@@ -156,7 +154,7 @@ for b in np.flatnonzero(n):
 print(f'ECE: {ece:.3f}')
 ```
 
-Filtering to well-populated bins with at least $100$ predictions (`used = n >= 100`) so noisy small-sample ratios do not distort the curve, we plot `acc[used]` against `mean_conf[used]` alongside the ideal $y = x$ diagonal:
+只保留样本数至少 $100$ 的高度数区间（`used = n >= 100`），免得噪声大的小样本比值扭曲曲线，再把 `acc[used]` 对 `mean_conf[used]` 作图，并排画出理想的 $y = x$ 对角线：
 
 ```{.python .input #softmax-regression-concise-calibration-3}
 used = n >= 100  # Fewer predictions give too noisy an accuracy
@@ -165,11 +163,11 @@ d2l.plot([mean_conf[used], [0, 1]], [acc[used], [0, 1]], 'mean confidence',
          fmts=('o-', 'k:'), figsize=(3.5, 3.5))
 ```
 
-Across all well-populated bins ($n_b \geq 100$), empirical accuracy tracks mean confidence within eight percentage points, sitting slightly *above* the diagonal (average confidence $\sim 81\%$ vs. accuracy $\sim 83\%$, for an ECE below $0.03$). Unlike deep overparameterized networks, which frequently become severely overconfident, shallow softmax regression on Fashion-MNIST is already well calibrated (slightly underconfident).
+在所有高度数区间（$n_b \geq 100$）中，经验准确率与平均置信度的差距在八个百分点以内，并且略*高于*对角线（平均置信度约 $81\%$ 对准确率约 $83\%$，ECE 低于 $0.03$）。与经常变得严重过度自信的深度过参数化网络不同，Fashion-MNIST 上的浅层 softmax 回归已经校准得很好（略微信心不足）。
 
-### Temperature Scaling
+### 温度缩放
 
-When a reliability diagram reveals miscalibration, *temperature scaling* :cite:`Guo.Pleiss.Sun.Weinberger.2017` offers a one-parameter post-hoc fix: hold the trained weights fixed, divide the logits by a scalar temperature $T > 0$ (:numref:`sec_softmax`), and fit $T$ to minimize cross-entropy on a held-out validation split. Because dividing by $T > 0$ preserves logit ordering, temperature scaling never alters a single class prediction or changes accuracy; it only rescales confidence ($T > 1$ damps overconfidence; $T < 1$ sharpens underconfidence). Let us fit $T$ on the first half of our Fashion-MNIST validation set and check the ECE on the second half:
+当可靠性图揭示出校准失配时，*温度缩放*（temperature scaling）:cite:`Guo.Pleiss.Sun.Weinberger.2017` 提供一个单参数的事后修正：固定训练好的权重，把 logits 除以标量温度 $T > 0$（:numref:`sec_softmax`），再拟合 $T$ 以最小化留出验证切分上的交叉熵。由于除以 $T > 0$ 保持 logit 的次序，温度缩放从不改变任何一个类别预测、也不改变准确率；它只重新缩放置信度（$T > 1$ 抑制过度自信；$T < 1$ 加剧信心不足）。让我们在 Fashion-MNIST 验证集的前一半上拟合 $T$，再在后一半上检查 ECE：
 
 ```{.python .input #classification-temperature-scaling}
 def nll(O, y, T):
@@ -187,124 +185,51 @@ print(f'T = {T:.2f}; ECE on the second half: {ece(O[half:]):.3f} before, '
       f'{ece(O[half:] / T):.3f} after scaling')
 ```
 
-Consistent with our slightly underconfident reliability curve, the fitted temperature sits just below $1$ ($T \approx 0.9$), leaving the already tiny ECE essentially unchanged.
+与我们略微信心不足的可靠性曲线一致，拟合出的温度略低于 $1$（$T \approx 0.9$），本已很小的 ECE 基本保持不变。
 
-## Summary
+## 小结
 
-Raw accuracy is an adequate figure of merit only when classes are balanced and all errors cost the same. When positive examples are rare, true negatives dominate overall accuracy, so we separate positive detection into *recall* ($\textrm{TP}/(\textrm{TP}+\textrm{FN})$, an intrinsic property of the classifier) and *precision* ($\textrm{TP}/(\textrm{TP}+\textrm{FP})$, which scales with population prevalence via Bayes' theorem). When false negatives and false positives carry unequal costs $\kappa_{\textrm{FN}}$ and $\kappa_{\textrm{FP}}$, expected cost is minimized by predicting positive whenever $p > \kappa_{\textrm{FP}}/(\kappa_{\textrm{FP}} + \kappa_{\textrm{FN}})$, a rule that relies on the predicted probabilities being calibrated. Reliability diagrams and expected calibration error audit that agreement, and fitting a single post-hoc temperature $T > 0$ on held-out data rescales confidence without changing accuracy.
+只有当类别均衡且所有错误代价相同时，裸准确率才是合格的品质因数。当正样本稀少时，真阴性主导总体准确率，因此要把正类检测拆成*查全率*（$\textrm{TP}/(\textrm{TP}+\textrm{FN})$，分类器的固有性质）与*查准率*（$\textrm{TP}/(\textrm{TP}+\textrm{FP})$，经贝叶斯定理随总体患病率伸缩）。当假阴性与假阳性的代价 $\kappa_{\textrm{FN}}$、$\kappa_{\textrm{FP}}$ 不同时，只要 $p > \kappa_{\textrm{FP}}/(\kappa_{\textrm{FP}} + \kappa_{\textrm{FN}})$ 就预测为正，可最小化期望代价；这条规则依赖预测概率经过校准。可靠性图与期望校准误差审查这种一致性；在留出数据上拟合一个事后温度 $T > 0$，即可重新缩放置信度而不改变准确率。
 
-## Exercises
+## 练习
 
-1. **Optimal decisions and rejection.** In a multiclass problem, let
-   $\kappa_{ij}$ be the cost of predicting class $i$ when the true class is
-   $j$, and let $p(j \mid x)$ be the probability of class $j$ given the
-   input $x$.
-    1. Write the expected cost of predicting $i$ in terms of the costs and
-       $p(j \mid x)$, and state the rule that selects the optimal $i$.
-       Check that it reduces to :eqref:`eq_cost-threshold` for two classes.
-    1. Let a correct guess cost $0$ and a wrong guess cost $\lambda_s$,
-       and allow the classifier to *abstain* instead of guessing, at a
-       fixed cost $\lambda_r < \lambda_s$. Derive the threshold on the
-       top-class probability above which guessing beats abstaining.
-    1. In medical diagnosis, deferring to a specialist is cheap relative to
-       a misdiagnosis, say $\lambda_r/\lambda_s = 0.05$. Compute the
-       threshold and state what the classifier should do with a prediction
-       at $0.9$ confidence. Then describe a case in which reporting the
-       full distribution $p(y \mid x)$ serves the physician better than
-       either guessing or abstaining.
+1. **最优决策与弃权。** 在多分类问题中，设 $\kappa_{ij}$ 为真类是 $j$ 时预测类别 $i$ 的代价，$p(j \mid x)$ 为给定输入 $x$ 时类别 $j$ 的概率。
+    1. 用代价与 $p(j \mid x)$ 写出预测 $i$ 的期望代价，并陈述选出最优 $i$ 的规则。核对它在两类时退化为 :eqref:`eq_cost-threshold`。
+    1. 设猜对的代价为 $0$、猜错的代价为 $\lambda_s$，并允许分类器*弃权*而不猜，代价固定为 $\lambda_r < \lambda_s$。推导最高类概率的阈值：高于它时猜优于弃权。
+    1. 在医学诊断中，把不确定的病例交给专科医生相对误诊要便宜得多，比如 $\lambda_r/\lambda_s = 0.05$。计算该阈值，并说明分类器对一个 $0.9$ 置信度的预测该怎么做。再描述一种情形：报告完整的分布 $p(y \mid x)$ 比猜或弃权都更有助于医生。
 
-    *Adapted from Kevin Murphy,
-    [Probabilistic Machine Learning: An Introduction](https://probml.github.io/pml-book/book1.html),
-    Exercise 5.1.*
+    *改编自 Kevin Murphy，
+    [Probabilistic Machine Learning: An Introduction](https://probml.github.io/pml-book/book1.html)，习题 5.1。*
 
-1. **Class-weighted loss.** In the screening example of
-   :numref:`subsec_beyond-accuracy`, missing a sick patient costs much
-   more than a false alarm. Give each class $j$ a weight $w_j > 0$ and
-   train $f$ on the class-weighted average loss
+1. **类别加权损失。** 在 :numref:`subsec_beyond-accuracy` 的筛查例子里，漏掉一个病人的代价远高于一次误报。给每个类别 $j$ 赋权重 $w_j > 0$，在类别加权平均损失上训练 $f$：
 
    $$\frac{1}{n} \sum_{i=1}^n w_{y^{(i)}}\, l\big(f(\mathbf{x}^{(i)}), y^{(i)}\big),$$
 
-   where $l$ is the cross-entropy loss and $y^{(i)}$ is the class of
-   example $i$, so that every example of class $j$ counts $w_j$ times.
-    1. Let the training examples be drawn with class prior $p(y)$ and
-       class-conditional densities $p(\mathbf{x} \mid y)$. Show that the
-       expected class-weighted loss is proportional to the expected
-       unweighted loss under the distribution with the same
-       class-conditionals and class prior proportional to $w_y\, p(y)$.
-       Name the change to the training data, rather than to the loss,
-       that has the same effect.
-    1. Fix an input $\mathbf{x}$ with class probabilities
-       $p(j \mid \mathbf{x})$, and suppose the model can output any
-       distribution $\hat{\mathbf{y}}$. Show that the expected weighted loss
+   其中 $l$ 是交叉熵损失、$y^{(i)}$ 是样本 $i$ 的类别，于是类别 $j$ 的每个样本都算 $w_j$ 次。
+    1. 设训练样本按类先验 $p(y)$ 与类条件密度 $p(\mathbf{x} \mid y)$ 抽取。证明期望的类别加权损失正比于在"类条件不变、类先验正比于 $w_y\, p(y)$"的分布下期望的无加权损失。指出对训练数据（而非损失）做什么改动会有同样效果。
+    1. 固定一个输入 $\mathbf{x}$，其类别概率为 $p(j \mid \mathbf{x})$，设模型可以输出任意分布 $\hat{\mathbf{y}}$。证明期望加权损失
        $$-\sum_j w_j\, p(j \mid \mathbf{x}) \log \hat{y}_j$$
-       is minimized by $\hat{y}_j \propto w_j\, p(j \mid \mathbf{x})$.
-    1. For the two classes healthy and sick, find the threshold on
-       $p(\textrm{sick} \mid \mathbf{x})$ above which the $\arg\max$ of
-       this $\hat{\mathbf{y}}$ is sick, and choose the weights so that the
-       threshold equals that of :eqref:`eq_cost-threshold`. Explain why
-       choosing $w_\textrm{sick} > w_\textrm{healthy}$ raises recall, and
-       what it does to the number of false positives.
-1. **Calibration and usefulness.** A ten-class problem has the same number
-   of examples in every class.
-    1. A classifier ignores its input and outputs the probability $0.1$ for
-       every class, breaking ties at random. Show that it is calibrated,
-       and compute its accuracy.
-    1. Another classifier is right on 95% of the examples and always
-       reports confidence $1$. Draw its reliability diagram and compute its
-       expected calibration error.
-    1. Explain why calibration and accuracy measure different things, and
-       why neither can replace the other when a decision uses the
-       threshold :eqref:`eq_cost-threshold`.
-1. [code] **ROC curves.** A binary classifier that outputs a score
-   $s \in (0, 1)$ for the positive class can be thresholded at any
-   $\tau \in [0, 1]$, not just $\frac{1}{2}$: predict positive whenever
-   $s > \tau$. The *receiver operating characteristic* (ROC) curve plots
-   the true-positive rate (recall) against the false-positive rate
-   $\textrm{FP}/(\textrm{FP}+\textrm{TN})$ as $\tau$ sweeps from $1$ down
-   to $0$. Simulate $1000$ positive and $1000$ negative examples with
-   scores $s = \sigma(z)$, where $\sigma(z) = 1/(1 + \exp(-z))$ is the
-   sigmoid, $z \sim \mathcal{N}(\mu, 1)$ for positives, and
-   $z \sim \mathcal{N}(0, 1)$ for negatives.
-    1. Compute and plot the ROC curve for $\mu \in \{0, 1, 2\}$, and state
-       which points of the plot the endpoints $\tau = 1$ and $\tau = 0$
-       give.
-    1. Show that a classifier whose scores are independent of the labels
-       traces the diagonal in expectation.
-    1. For $\mu = 2$, plot the *precision-recall curve*, precision against
-       recall as $\tau$ sweeps, once with equal numbers of positives and
-       negatives and once with positives making up 1% of the examples
-       (keep 1000 negatives and draw 10 positives, or reweight). Explain why
-       the ROC curve does not change with the prevalence while the
-       precision-recall curve drops, and which of the two describes the
-       screening test of this section better.
+       在 $\hat{y}_j \propto w_j\, p(j \mid \mathbf{x})$ 时最小。
+    1. 对健康与生病两类，求出 $\hat{\mathbf{y}}$ 的 $\arg\max$ 为"生病"时 $p(\textrm{sick} \mid \mathbf{x})$ 的阈值，并选权重使该阈值等于 :eqref:`eq_cost-threshold` 的阈值。解释为什么选 $w_\textrm{sick} > w_\textrm{healthy}$ 会提高查全率，以及它对假阳性数量有何影响。
+1. **校准与有用性。** 一个十分类问题在每个类别上的样本数相同。
+    1. 某分类器忽略输入，对每个类别都输出概率 $0.1$，平局时随机选。证明它是校准的，并计算其准确率。
+    1. 另一个分类器在 95% 的样本上正确，且总是报告置信度 $1$。画出其可靠性图并计算其期望校准误差。
+    1. 解释为什么校准与准确率度量的是不同的东西，以及当决策使用阈值 :eqref:`eq_cost-threshold` 时为什么两者都不能替代对方。
+1. [code] **ROC 曲线。** 输出正类分数 $s \in (0, 1)$ 的二元分类器可以在任意 $\tau \in [0, 1]$ 上设阈值，而不仅限于 $\frac{1}{2}$：只要 $s > \tau$ 就预测为正。*受试者工作特征*（ROC）曲线把真阳性率（查全率）对假阳性率 $\textrm{FP}/(\textrm{FP}+\textrm{TN})$ 作图，$\tau$ 从 $1$ 扫到 $0$。模拟 $1000$ 个正样本与 $1000$ 个负样本，分数 $s = \sigma(z)$，其中 $\sigma(z) = 1/(1 + \exp(-z))$ 是 sigmoid，正样本 $z \sim \mathcal{N}(\mu, 1)$，负样本 $z \sim \mathcal{N}(0, 1)$。
+    1. 对 $\mu \in \{0, 1, 2\}$ 计算并绘制 ROC 曲线，指出端点 $\tau = 1$ 与 $\tau = 0$ 给出图上的哪些点。
+    1. 证明分数与标签无关的分类器在期望中描出对角线。
+    1. 对 $\mu = 2$，绘制*查准率—查全率曲线*：$\tau$ 扫过时的查准率对查全率，一次用相等的正负样本数，一次让正样本只占 1%（保留 1000 个负样本、抽 10 个正样本，或重新加权）。解释为什么 ROC 曲线不随患病率变化而查准率—查全率曲线会下降，以及哪一个更能描述本节的筛查测试。
    :exlabel:`ex_classification-roc-curves`
-1. [code] **AUC as ranking probability.** ● This problem uses the ROC
-   curves and simulated scores of problem :exref:`ex_classification-roc-curves`.
-    1. Show that, when no two scores tie, the area under the ROC curve
-       equals the probability that a randomly chosen positive example
-       receives a higher score than a randomly chosen negative one, which
-       makes it a threshold-free summary of ranking quality.
-    1. Compute this probability in closed form for the simulated scores
-       and compare it with the trapezoidal area under each of the curves.
-    1. Apply the ROC curve and the AUC to the trained softmax regression
-       on the validation images of two classes $a$ and $b$, with $a$ as the
-       positive class and the score $s = \sigma(o_a - o_b)$, the sigmoid of
-       the difference of the two logits: sneaker versus sandal, and shirt
-       versus T-shirt. Compare the ordering of the two AUCs with the
-       entries of the confusion matrix $\mathbf{C}$ of
-       :numref:`sec_softmax_scratch` for the same pairs, and explain why
-       the two diagnostics need not agree.
+1. [code] **AUC 即排序概率。** ● 本题使用练习 :exref:`ex_classification-roc-curves` 的 ROC 曲线与模拟分数。
+    1. 证明当没有两个分数并列时，ROC 曲线下的面积等于"随机选一个正样本的分数高于随机选的一个负样本"的概率，这使它成为排序质量的无阈值概要。
+    1. 对模拟分数以闭式计算该概率，并与每条曲线的梯形面积比较。
+    1. 把 ROC 曲线与 AUC 应用于训练好的 softmax 回归在两类 $a$、$b$ 验证图像上的表现，$a$ 为正类、分数 $s = \sigma(o_a - o_b)$（两 logit 之差的 sigmoid）：运动鞋对凉鞋，以及衬衫对 T 恤。把两个 AUC 的大小关系与 :numref:`sec_softmax_scratch` 中相同类别对的混淆矩阵 $\mathbf{C}$ 的对应项比较，并解释为什么这两种诊断不必一致。
    :exlabel:`ex_classification-auc-ranking-probability`
 
-1. [code] **Temperature scaling.** The text fits $T$ on the first half of
-   the validation images.
-    1. Draw the reliability diagrams of the second half before and after
-       scaling, and show that the accuracy does not change.
-    1. Fit $T$ on the training images instead and compare it with the $T$
-       of the text. Explain why the fit should use data that the model was
-       not trained on.
-    1. Compute the expected calibration error of the unscaled model with 5,
-       10, and 20 bins. How much does the number depend on the binning?
+1. [code] **温度缩放。** 正文在验证图像的前一半上拟合 $T$。
+    1. 画出后一半在缩放前后的可靠性图，并证明准确率不变。
+    1. 改为在训练图像上拟合 $T$，与正文的 $T$ 比较。解释为什么拟合应使用模型没有训练过的数据。
+    1. 用 5、10、20 个区间计算未缩放模型的期望校准误差。该数值对分箱的依赖有多大？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/6808)
@@ -328,20 +253,20 @@ Raw accuracy is an adequate figure of merit only when classes are balanced and a
 ::: {.cover}
 [Dive into Deep Learning · §3.4]{.kicker}
 
-Measuring Classifiers: Precision, Recall, Costs & Calibration<br>**class imbalance · recall & precision · Bayes prevalence effect · cost-sensitive thresholds · reliability diagrams · ECE · temperature scaling**
+度量分类器：查准率、查全率、代价与校准<br>**类别不均衡 · 查全率与查准率 · 贝叶斯患病率效应 · 代价敏感阈值 · 可靠性图 · ECE · 温度缩放**
 :::
 :::
 
-::: {.slide title="When Higher Accuracy Means a Worse Classifier"}
-[The Limits of Raw Accuracy]{.kicker}
+::: {.slide title="何时更高的准确率反而意味着更差的分类器"}
+[裸准确率的局限]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Our Fashion-MNIST classifier reached $\sim 83\%$ accuracy on $10$ balanced classes where every mistake costs the same. Three conditions break that symmetry:
+我们的 Fashion-MNIST 分类器在 $10$ 个均衡类别、每种错误代价相同的设定下达到约 $83\%$ 的准确率。三个条件会打破这种对称性：
 
-- **Severe class imbalance:** Under $1\%$ disease prevalence, always predicting *healthy* scores $99\%$ accuracy while detecting **zero** positive cases.
-- **Asymmetric error costs:** Missing an illness ($\mathrm{FN}$) is vastly costlier than ordering a confirmatory test ($\mathrm{FP}$).
-- **Probability-driven decisions:** Threshold rules act directly on $\hat{p} = P(y \mid \mathbf{x})$, requiring predicted confidences to match empirical accuracy (*calibration*).
+- **严重的类别不均衡：** 在 $1\%$ 患病率下，永远预测*健康*拿到 $99\%$ 准确率，却检出**零**个阳性病例。
+- **不对称的错误代价：** 漏诊疾病（$\mathrm{FN}$）远贵于安排一次确认检查（$\mathrm{FP}$）。
+- **概率驱动的决策：** 阈值规则直接作用于 $\hat{p} = P(y \mid \mathbf{x})$，要求预测置信度匹配经验准确率（*校准*）。
 :::
 
 ::: {.col .fig .big}
@@ -350,15 +275,15 @@ Our Fashion-MNIST classifier reached $\sim 83\%$ accuracy on $10$ balanced class
 :::
 :::
 
-::: {.slide title="The Binary Confusion Matrix Under Class Imbalance"}
-[1% Disease Prevalence Benchmark]{.kicker}
+::: {.slide title="类别不均衡下的二元混淆矩阵"}
+[1% 患病率基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Screening $100{,}000$ people at $1\%$ prevalence ($1{,}000$ sick, $99{,}000$ healthy) with a test that detects $90\%$ of sick patients ($\mathrm{TP}=900, \mathrm{FN}=100$) and falsely flags $5\%$ of healthy people ($\mathrm{FP}=4{,}950, \mathrm{TN}=94{,}050$):
+在 $1\%$ 患病率下筛查 $100{,}000$ 人（$1{,}000$ 人生病、$99{,}000$ 人健康），测试检出 $90\%$ 的病人（$\mathrm{TP}=900, \mathrm{FN}=100$）、误报 $5\%$ 的健康人（$\mathrm{FP}=4{,}950, \mathrm{TN}=94{,}050$）：
 
-- **The accuracy paradox:** Summing the diagonal gives $(900 + 94{,}050) / 100{,}000 = 94.95\%$ accuracy, so raw accuracy ranks the useless *"always-healthy"* rule ($99.0\%$) ahead of a test that catches $90\%$ of sick patients.
-- **Why accuracy fails:** True negatives ($\mathrm{TN} = 94{,}050$) swamp the denominator while the $1{,}000$ sick patients contribute at most $1\%$.
+- **准确率悖论：** 对角线求和得 $(900 + 94{,}050) / 100{,}000 = 94.95\%$，于是裸准确率把无用的*"永远健康"*规则（$99.0\%$）排在了一个能抓住 $90\%$ 病人的测试前面。
+- **准确率为何失效：** 真阴性（$\mathrm{TN} = 94{,}050$）淹没了分母，而 $1{,}000$ 个病人至多贡献 $1\%$。
 :::
 
 ::: {.col .fig .big}
@@ -367,17 +292,17 @@ Screening $100{,}000$ people at $1\%$ prevalence ($1{,}000$ sick, $99{,}000$ hea
 :::
 :::
 
-::: {.slide title="Isolating Positive Detection: Recall and Precision"}
-[Column vs. Row Ratios]{.kicker}
+::: {.slide title="孤立正类检测：查全率与查准率"}
+[列比值 vs. 行比值]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-To evaluate positive detection without being swamped by $\mathrm{TN}$, we pair two complementary ratios:
+为了在不被 $\mathrm{TN}$ 淹没的情况下评估正类检测，我们配对两个互补的比值：
 
 $$\mathrm{recall} = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FN}}, \qquad \mathrm{precision} = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FP}}$$
 
-- **Recall ($900/1{,}000 = 0.90$):** Fraction of truly sick patients caught (vs. $0.00$ for *"always healthy"*).
-- **Precision ($900/5{,}850 \approx 0.154$):** Fraction of positive flags that are genuinely sick—sending only $5.85\%$ of the population to confirmatory testing.
+- **查全率（$900/1{,}000 = 0.90$）：** 真正的病人中被抓住的比例（对比*"永远健康"*的 $0.00$）。
+- **查准率（$900/5{,}850 \approx 0.154$）：** 阳性警报中真正生病的比例——只把总体的 $5.85\%$ 送去确认检查。
 :::
 
 ::: {.col .fig}
@@ -386,22 +311,22 @@ $$\mathrm{recall} = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FN}}, \qquad \mathr
 :::
 :::
 
-::: {.slide title="How Precision Scales with Population Prevalence"}
-[Bayes' Theorem in Classifier Evaluation]{.kicker}
+::: {.slide title="查准率如何随总体患病率伸缩"}
+[分类器评估中的贝叶斯定理]{.kicker}
 
-Holding intrinsic recall ($0.90$) and false-alarm rate ($\mathrm{FPR} = 0.05$) fixed while sweeping disease prevalence $\pi = P(\text{sick})$:
+固定固有的查全率（$0.90$）与误报率（$\mathrm{FPR} = 0.05$），把患病率 $\pi = P(\text{sick})$ 扫过各值：
 
 @classification-beyond-accuracy
 :::
 
-::: {.slide title="Precision Depends on Prevalence via Bayes' Rule"}
-[Bayes' Theorem in Classifier Evaluation]{.kicker}
+::: {.slide title="经贝叶斯法则，查准率依赖患病率"}
+[分类器评估中的贝叶斯定理]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Intrinsic vs. prevalence-dependent:** Recall and $\mathrm{FPR}$ belong to the *classifier alone*, whereas precision
+- **固有 vs. 随患病率：** 查全率与 $\mathrm{FPR}$ 属于*分类器自身*，而查准率
   $$P(\text{sick} \mid \text{flagged}) = \frac{\text{recall}\cdot\pi}{\text{recall}\cdot\pi + \mathrm{FPR}\cdot(1-\pi)}$$
-  scales with population prevalence $\pi$ via Bayes' rule.
+  经贝叶斯法则随总体患病率 $\pi$ 伸缩。
 :::
 
 ::: {.col .fig}
@@ -410,18 +335,18 @@ Holding intrinsic recall ($0.90$) and false-alarm rate ($\mathrm{FPR} = 0.05$) f
 :::
 :::
 
-::: {.slide title="Asymmetric Error Costs and Expected Risk"}
-[Cost-Sensitive Evaluation]{.kicker}
+::: {.slide title="不对称的错误代价与期望风险"}
+[代价敏感的评估]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When false negatives and false positives carry unequal penalties $\kappa_{\mathrm{FN}}$ and $\kappa_{\mathrm{FP}}$, we evaluate classifiers by **expected cost per person**:
+当假阴性与假阳性的惩罚 $\kappa_{\mathrm{FN}}$、$\kappa_{\mathrm{FP}}$ 不同时，我们用**每人的期望代价**评估分类器：
 
 $$\text{Expected Cost} = \frac{\kappa_{\mathrm{FN}}\cdot\mathrm{FN} + \kappa_{\mathrm{FP}}\cdot\mathrm{FP}}{n}$$
 
-- **Numerical comparison ($\kappa_{\mathrm{FN}} = 100,\; \kappa_{\mathrm{FP}} = 1$):**
-  - *"Always healthy"* ($\mathrm{FN} = 1{,}000,\; \mathrm{FP} = 0$): costs $1.00$ per person.
-  - *Screening test* ($\mathrm{FN} = 100,\; \mathrm{FP} = 4{,}950$): costs $0.1495$ per person, **$6.7\times$ lower cost** despite $4$ points lower accuracy.
+- **数值对比（$\kappa_{\mathrm{FN}} = 100,\; \kappa_{\mathrm{FP}} = 1$）：**
+  - *"永远健康"*（$\mathrm{FN} = 1{,}000,\; \mathrm{FP} = 0$）：每人 $1.00$。
+  - *筛查测试*（$\mathrm{FN} = 100,\; \mathrm{FP} = 4{,}950$）：每人 $0.1495$，准确率虽低 $4$ 个百分点，**代价却低 $6.7\times$**。
 :::
 
 ::: {.col .fig}
@@ -430,17 +355,17 @@ $$\text{Expected Cost} = \frac{\kappa_{\mathrm{FN}}\cdot\mathrm{FN} + \kappa_{\m
 :::
 :::
 
-::: {.slide title="Deriving the Bayes-Optimal Decision Threshold"}
-[From Probabilities to Optimal Actions]{.kicker}
+::: {.slide title="推导贝叶斯最优的决策阈值"}
+[从概率到最优动作]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Given a calibrated probability $p = P(\text{sick} \mid \mathbf{x})$, predicting *healthy* costs $p\,\kappa_{\mathrm{FN}}$ in expectation while predicting *sick* costs $(1 - p)\,\kappa_{\mathrm{FP}}$:
+给定校准的概率 $p = P(\text{sick} \mid \mathbf{x})$，预测*健康*的期望代价为 $p\,\kappa_{\mathrm{FN}}$，预测*生病*的期望代价为 $(1 - p)\,\kappa_{\mathrm{FP}}$：
 
 $$p\,\kappa_{\mathrm{FN}} > (1 - p)\,\kappa_{\mathrm{FP}} \quad \Longleftrightarrow \quad p > \tau^* = \frac{\kappa_{\mathrm{FP}}}{\kappa_{\mathrm{FP}} + \kappa_{\mathrm{FN}}}$$
 
-- **Equal costs ($\kappa_{\mathrm{FN}} = \kappa_{\mathrm{FP}}$):** Recovers standard $\tau^* = 1/2$ ($\operatorname{argmax}$).
-- **100:1 cost ratio:** Drops threshold to $\tau^* = 1/101 \approx 0.01$, so even a $2\%$ predicted risk warrants flagging.
+- **代价相等（$\kappa_{\mathrm{FN}} = \kappa_{\mathrm{FP}}$）：** 恢复标准的 $\tau^* = 1/2$（$\operatorname{argmax}$）。
+- **100:1 的代价比：** 阈值降到 $\tau^* = 1/101 \approx 0.01$，哪怕 $2\%$ 的预测风险也值得标记。
 :::
 
 ::: {.col .fig}
@@ -449,16 +374,16 @@ $$p\,\kappa_{\mathrm{FN}} > (1 - p)\,\kappa_{\mathrm{FP}} \quad \Longleftrightar
 :::
 :::
 
-::: {.slide title="Threshold Trade-Offs: Precision, Recall, F1 & ROC"}
-[Sweeping the Decision Threshold]{.kicker}
+::: {.slide title="阈值权衡：查准率、查全率、F1 与 ROC"}
+[扫描决策阈值]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Varying the decision threshold $\tau \in [0, 1]$ trades recall directly against precision and false alarms:
+变动决策阈值 $\tau \in [0, 1]$，是查全率与查准率、误报之间的直接交换：
 
-- **Lowering $\tau$ ($\tau \downarrow$):** Monotonically **increases recall** ($\mathrm{TP} \uparrow$) while **decreasing precision** ($\mathrm{FP} \uparrow$).
-- **F1 score:** Harmonic mean $\mathrm{F1} = \frac{2\,\mathrm{precision}\cdot\mathrm{recall}}{\mathrm{precision} + \mathrm{recall}}$, which is small whenever either precision or recall is small.
-- **Threshold-free curves:** **ROC** ($\mathrm{TPR}$ vs. $\mathrm{FPR}$, prevalence-invariant $\mathrm{AUC}$) and **Precision–Recall** (far more informative under $1\%$ imbalance).
+- **调低 $\tau$（$\tau \downarrow$）：** 单调地**提高查全率**（$\mathrm{TP} \uparrow$），同时**降低查准率**（$\mathrm{FP} \uparrow$）。
+- **F1 分数：** 调和平均 $\mathrm{F1} = \frac{2\,\mathrm{precision}\cdot\mathrm{recall}}{\mathrm{precision} + \mathrm{recall}}$，只要查准率或查全率有一方小，它就小。
+- **无阈值曲线：** **ROC**（$\mathrm{TPR}$ 对 $\mathrm{FPR}$，AUC 不随患病率变化）与**查准率—查全率**（在 $1\%$ 不均衡下信息量大得多）。
 :::
 
 ::: {.col .fig .big}
@@ -467,17 +392,17 @@ Varying the decision threshold $\tau \in [0, 1]$ trades recall directly against 
 :::
 :::
 
-::: {.slide title="What Does It Mean for a Classifier to Be Calibrated?"}
-[Trustworthy Probability Estimates]{.kicker}
+::: {.slide title="分类器'校准'是什么意思？"}
+[可信的概率估计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-For a $q$-class classifier, define each prediction's **confidence** and **correctness**:
+对 $q$ 分类器，定义每个预测的**置信度**与**正确性**：
 
 $$\hat{p}^{(i)} = \max_{j} \hat{y}^{(i)}_j, \qquad c^{(i)} = \mathbf{1}\!\Big(\operatorname*{argmax}_j \hat{y}^{(i)}_j = y^{(i)}\Big)$$
 
-- **Top-class calibration:** Among examples where the model reports confidence $\hat{p} \approx \alpha$, the empirical accuracy satisfies $P(c = 1 \mid \hat{p} = \alpha) = \alpha$.
-- **Orthogonal to accuracy:** Predicting uniform $(0.1, \ldots, 0.1)$ on $10$ balanced classes is perfectly calibrated ($10\%$ accuracy at $0.10$ confidence) yet uninformative.
+- **最高类校准：** 在模型报告置信度 $\hat{p} \approx \alpha$ 的样本中，经验准确率满足 $P(c = 1 \mid \hat{p} = \alpha) = \alpha$。
+- **与准确率正交：** 在 $10$ 个均衡类别上输出均匀分布 $(0.1, \ldots, 0.1)$ 是完美校准的（$0.10$ 置信度配 $10\%$ 准确率），却毫无信息量。
 :::
 
 ::: {.col .fig}
@@ -486,16 +411,16 @@ $$\hat{p}^{(i)} = \max_{j} \hat{y}^{(i)}_j, \qquad c^{(i)} = \mathbf{1}\!\Big(\o
 :::
 :::
 
-::: {.slide title="Reliability Bins and Expected Calibration Error (ECE)"}
-[Quantifying Miscalibration]{.kicker}
+::: {.slide title="可靠性区间与期望校准误差（ECE）"}
+[量化校准失配]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Partition $[0, 1]$ into $B = 10$ confidence bins $I_b = [\frac{b-1}{B}, \frac{b}{B})$ and compare each bin's mean confidence $\bar{p}_b$ against empirical accuracy $a_b$:
+把 $[0, 1]$ 分成 $B = 10$ 个置信度区间 $I_b = [\frac{b-1}{B}, \frac{b}{B})$，把每个区间的平均置信度 $\bar{p}_b$ 与经验准确率 $a_b$ 比较：
 
 $$\mathrm{ECE} = \sum_{b=1}^B \frac{n_b}{n}\,\big|a_b - \bar{p}_b\big|$$
 
-- **Empty low bins:** By the pigeonhole principle, $\max_j \hat{y}_j \ge 1/10$, so bin $[0, 0.1)$ always has $n_1 = 0$.
+- **空置的低区间：** 由抽屉原理，$\max_j \hat{y}_j \ge 1/10$，故区间 $[0, 0.1)$ 恒有 $n_1 = 0$。
 :::
 
 ::: {.col .fig}
@@ -504,39 +429,39 @@ $$\mathrm{ECE} = \sum_{b=1}^B \frac{n_b}{n}\,\big|a_b - \bar{p}_b\big|$$
 :::
 :::
 
-::: {.slide title="Computing Reliability Bins and ECE"}
-[Quantifying Miscalibration]{.kicker}
+::: {.slide title="计算可靠性区间与 ECE"}
+[量化校准失配]{.kicker}
 
 @-classification-calibration-1
 
 @classification-calibration-2
 :::
 
-::: {.slide title="Auditing Calibration of Softmax Regression"}
-[Per-Bin Reliability Table on Fashion-MNIST]{.kicker}
+::: {.slide title="审计 softmax 回归的校准"}
+[Fashion-MNIST 上的逐区间可靠性表]{.kicker}
 
-Computing `reliability(conf, correct)` across the $10{,}000$ Fashion-MNIST validation predictions:
+对 $10{,}000$ 条 Fashion-MNIST 验证预测计算 `reliability(conf, correct)`：
 
 @-softmax-regression-concise-calibration-2
 :::
 
-::: {.slide title="Reading the Per-Bin Reliability Table"}
-[Per-Bin Reliability Table on Fashion-MNIST]{.kicker}
+::: {.slide title="读懂逐区间的可靠性表"}
+[Fashion-MNIST 上的逐区间可靠性表]{.kicker}
 
 @!softmax-regression-concise-calibration-2
 
-- **Interpreting the bin counts:** Across the bins $[0.4, 0.5)$ through $[0.9, 1.0]$ (about $97\%$ of predictions), empirical accuracy matches mean confidence within about $6$ percentage points, yielding an overall $\mathrm{ECE} < 0.03$.
+- **解读区间计数：** 从区间 $[0.4, 0.5)$ 到 $[0.9, 1.0]$（约 $97\%$ 的预测），经验准确率与平均置信度的差距在约 $6$ 个百分点内，整体 $\mathrm{ECE} < 0.03$。
 :::
 
-::: {.slide title="Visualizing the Reliability Diagram"}
-[Overconfidence vs. Underconfidence]{.kicker}
+::: {.slide title="可视化可靠性图"}
+[过度自信 vs. 信心不足]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Reliability diagram:** Plots $a_b$ against $\bar{p}_b$ for all bins with $n_b \ge 100$.
-- **Diagonal reference ($a_b = \bar{p}_b$):** A perfectly calibrated classifier lies on the dotted diagonal.
-- **Above vs. below the diagonal:** Points *above* the diagonal indicate an **underconfident** model ($a_b > \bar{p}_b$); points *below* indicate an **overconfident** model ($a_b < \bar{p}_b$).
-- **Shallow vs. deep networks:** Our linear model sits slightly above the diagonal (confidence $\approx 81\%$ vs. accuracy $\approx 83\%$); deep networks typically sag well below it ($T > 1$ needed).
+- **可靠性图：** 对所有 $n_b \ge 100$ 的区间把 $a_b$ 对 $\bar{p}_b$ 作图。
+- **对角参考（$a_b = \bar{p}_b$）：** 完美校准的分类器落在虚线对角线上。
+- **对角线上方 vs. 下方：** 点*高于*对角线表示模型**信心不足**（$a_b > \bar{p}_b$）；点*低于*对角线表示模型**过度自信**（$a_b < \bar{p}_b$）。
+- **浅层 vs. 深层网络：** 我们的线性模型略高于对角线（置信度 $\approx 81\%$ 对准确率 $\approx 83\%$）；深度网络通常远低于对角线（需要 $T > 1$）。
 :::
 
 ::: {.col .fig}
@@ -545,14 +470,14 @@ Computing `reliability(conf, correct)` across the $10{,}000$ Fashion-MNIST valid
 :::
 :::
 
-::: {.slide title="Post-Hoc Recalibration via Temperature Scaling"}
-[One-Parameter Convex Calibration Fix]{.kicker}
+::: {.slide title="经温度缩放的事后重新校准"}
+[单参数的凸校准修正]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-**Temperature scaling** (Guo et al., 2017) freezes trained weights and fits a single scalar $T > 0$ on a held-out validation split to minimize validation NLL of $\mathrm{softmax}(\mathbf{o} / T)$.
+**温度缩放**（Guo et al., 2017）冻结训练好的权重，在留出的验证切分上拟合单个标量 $T > 0$，最小化 $\mathrm{softmax}(\mathbf{o} / T)$ 的验证 NLL。
 
-- **Why held-out data & zero accuracy loss:** Fitting $T$ on validation data reflects generalization margins, and because $T > 0$ preserves logit ranking, every class prediction and overall accuracy stay **100% unchanged**.
+- **为何用留出数据且准确率零损失：** 在验证数据上拟合 $T$ 反映的是泛化的间隔；由于 $T > 0$ 保持 logit 排序，每个类别预测与总体准确率都**100% 不变**。
 :::
 
 ::: {.col .fig}
@@ -561,34 +486,34 @@ Computing `reliability(conf, correct)` across the $10{,}000$ Fashion-MNIST valid
 :::
 :::
 
-::: {.slide title="Fitting the Temperature on Held-Out Data"}
-[One-Parameter Convex Calibration Fix]{.kicker}
+::: {.slide title="在留出数据上拟合温度"}
+[单参数的凸校准修正]{.kicker}
 
 @classification-temperature-scaling
 :::
 
-::: {.slide title="Concept Check: Screening Precision, Reject Option & ECE"}
-[Concept Check]{.kicker}
+::: {.slide title="概念自查：筛查查准率、弃权选项与 ECE"}
+[概念自查]{.kicker}
 
-Work out these three diagnostic and decision-making problems:
+推演这三道诊断与决策题：
 
-1. **Cleaner screening test:** In our $1\%$-prevalence disease example ($1{,}000$ sick, $99{,}000$ healthy), suppose an upgraded test keeps $90\%$ recall ($\mathrm{TP} = 900$) while cutting false alarms on the healthy from $5\%$ down to $1\%$. What are its new accuracy and precision, and does its accuracy beat *"always healthy"* ($99.0\%$)?
-2. **Abstention / specialist referral (Exercise 1):** Suppose a correct diagnosis costs $0$, a misdiagnosis costs $\lambda_s = 100$, and referring an uncertain case to a human specialist costs $\lambda_r = 5$. Above what top-class confidence $\hat{p}$ should the automated classifier make a diagnosis instead of abstaining?
-3. **Temperature shift:** If we divide all logits of our slightly underconfident Fashion-MNIST model by $T = 2$, what happens to its validation accuracy and to its ECE?
+1. **更干净的筛查测试：** 在 $1\%$ 患病率的疾病例子中（$1{,}000$ 生病、$99{,}000$ 健康），设升级后的测试保持 $90\%$ 查全率（$\mathrm{TP} = 900$），同时把对健康人的误报从 $5\%$ 降到 $1\%$。它的新准确率与查准率是多少？准确率能超过*"永远健康"*（$99.0\%$）吗？
+2. **弃权 / 转诊专科（练习 1）：** 设正确诊断代价 $0$、误诊代价 $\lambda_s = 100$、把不确定病例转给人类专科医生的代价 $\lambda_r = 5$。最高类置信度 $\hat{p}$ 高于多少时，自动分类器应当下诊断而非弃权？
+3. **温度移动：** 若把我们这个略微信心不足的 Fashion-MNIST 模型的所有 logits 除以 $T = 2$，其验证准确率与 ECE 会怎样？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:** **(1)** $\mathrm{FP} = 0.01 \times 99{,}000 = 990$ and $\mathrm{TN} = 98{,}010$, giving accuracy $(900 + 98{,}010)/100{,}000 = 98.91\%$ (still below $99.0\%$) while precision jumps from $15.4\%$ to $900 / (900 + 990) \approx 47.6\%$. **(2)** Expected error cost of guessing is $(1 - \hat{p})\lambda_s$; guessing beats abstaining when $(1 - \hat{p})\lambda_s < \lambda_r$ $\iff$ $\hat{p} > 1 - \lambda_r/\lambda_s = 1 - 5/100 = 0.95$. **(3)** Accuracy is unchanged (order of logits is preserved), while $T = 2$ pushes confidences even lower toward $0.10$, worsening underconfidence and increasing ECE.
+**答案：** **(1)** $\mathrm{FP} = 0.01 \times 99{,}000 = 990$、$\mathrm{TN} = 98{,}010$，准确率 $(900 + 98{,}010)/100{,}000 = 98.91\%$（仍低于 $99.0\%$），而查准率从 $15.4\%$ 跳到 $900 / (900 + 990) \approx 47.6\%$。**(2)** 猜的期望错误代价为 $(1 - \hat{p})\lambda_s$；当 $(1 - \hat{p})\lambda_s < \lambda_r$ $\iff$ $\hat{p} > 1 - \lambda_r/\lambda_s = 1 - 5/100 = 0.95$ 时，猜优于弃权。**(3)** 准确率不变（logit 次序保持），而 $T = 2$ 把置信度进一步压向 $0.10$，加重信心不足、抬高 ECE。
 :::
 :::
 
-::: {.slide title="Summary: Metrics, Decisions, and Calibration"}
-[Section Summary]{.kicker}
+::: {.slide title="小结：指标、决策与校准"}
+[本节小结]{.kicker}
 
-| Diagnostic / Tool | Mathematical Definition | What It Solves |
+| 诊断 / 工具 | 数学定义 | 解决什么 |
 |:--|:--|:--|
-| **Recall (Sensitivity / TPR)** | $\mathrm{TP} / (\mathrm{TP} + \mathrm{FN}) = P(\hat{y}=1 \mid y=1)$ | Fraction of true positives caught; invariant to class prevalence |
-| **Precision (PPV)** | $\mathrm{TP} / (\mathrm{TP} + \mathrm{FP}) = P(y=1 \mid \hat{y}=1)$ | Fraction of positive flags that are true; scales with prevalence via Bayes' rule |
-| **Bayes cost threshold** | Predict positive iff $p > \frac{\kappa_{\mathrm{FP}}}{\kappa_{\mathrm{FP}} + \kappa_{\mathrm{FN}}}$ | Minimizes expected asymmetric cost ($\kappa_{\mathrm{FN}}=100, \kappa_{\mathrm{FP}}=1$ $\implies$ $\tau^* = 1/101$) |
-| **Reliability diagram & ECE** | $\mathrm{ECE} = \sum_{b=1}^B \frac{n_b}{n}\big|a_b - \bar{p}_b\big|$ | Audits whether predicted confidence $\bar{p}_b$ matches empirical bin accuracy $a_b$ |
-| **Temperature scaling** | $\hat{\mathbf{y}}(T) = \mathrm{softmax}(\mathbf{o}/T),\; T^* = \operatorname{argmin}_T \mathrm{NLL}_{\mathrm{val}}(T)$ | 1D convex post-hoc recalibration on held-out data; never alters accuracy |
+| **查全率（灵敏度 / TPR）** | $\mathrm{TP} / (\mathrm{TP} + \mathrm{FN}) = P(\hat{y}=1 \mid y=1)$ | 抓住的真阳性比例；对类别患病率不变 |
+| **查准率（PPV）** | $\mathrm{TP} / (\mathrm{TP} + \mathrm{FP}) = P(y=1 \mid \hat{y}=1)$ | 阳性警报中真为阳性的比例；经贝叶斯法则随患病率伸缩 |
+| **贝叶斯代价阈值** | 当且仅当 $p > \frac{\kappa_{\mathrm{FP}}}{\kappa_{\mathrm{FP}} + \kappa_{\mathrm{FN}}}$ 预测为正 | 最小化期望的不对称代价（$\kappa_{\mathrm{FN}}=100, \kappa_{\mathrm{FP}}=1$ $\implies$ $\tau^* = 1/101$） |
+| **可靠性图与 ECE** | $\mathrm{ECE} = \sum_{b=1}^B \frac{n_b}{n}\big|a_b - \bar{p}_b\big|$ | 审计预测置信度 $\bar{p}_b$ 是否匹配区间的经验准确率 $a_b$ |
+| **温度缩放** | $\hat{\mathbf{y}}(T) = \mathrm{softmax}(\mathbf{o}/T),\; T^* = \operatorname{argmin}_T \mathrm{NLL}_{\mathrm{val}}(T)$ | 留出数据上的 1 维凸事后重校准；从不改变准确率 |
 :::
