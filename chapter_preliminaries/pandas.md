@@ -6,23 +6,23 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Data Preprocessing
 :label:`sec_pandas`
 
-So far, we have been working with synthetic data that arrived in ready-made tensors of whatever shape and data type we asked for. To apply deep learning in the wild, however, we must extract messy data stored in arbitrary file formats and preprocess it into clean numerical tensors. Turning a raw table of records into model-ready tensors involves more statistical judgment than the humble word *preprocessing* suggests.
+到目前为止，我们处理的都是合成数据，它们以我们指定的形状和数据类型直接以现成张量的形式到来。然而，要在真实世界中应用深度学习，我们必须提取存储在任意文件格式中的杂乱数据，并把它们预处理成干净的张量。把一张原始记录表变成模型可用的张量，所需的统计判断远比"预处理"这个朴素的词所暗示的要多。
 
-Consider our running example for this section: a small table of ten residential home sales recording the number of rooms (`NumRooms`), roof material (`RoofType`), floor area in square feet (`Area`), and sale price in dollars (`Price`). Small as it is, this table exhibits the three obstacles that prevent feeding raw tabular data straight into a neural network:
+以本节的贯穿示例为例：一张记录十次住宅销售的小表，包含房间数（`NumRooms`）、屋顶材料（`RoofType`）、以平方英尺计的面积（`Area`）和以美元计的售价（`Price`）。表虽小，却体现了阻止原始表格数据直接喂给神经网络的三大障碍：
 
-1. **Missing values:** three of the ten homes are missing a room count, and four are missing a roof type.
-2. **Categorical text fields:** the roof type is recorded as a word (`Slate` or `Tile`), whereas neural networks compute exclusively with numbers.
-3. **Incommensurate scales:** floor area in square feet is roughly $500$ times larger numerically than the room count.
+1. **缺失值：** 十所房屋中有三所缺少房间数，四所缺少屋顶类型。
+2. **分类文本字段：** 屋顶类型记录为单词（`Slate` 或 `Tile`），而神经网络只用数字进行计算。
+3. **量纲悬殊：** 以平方英尺计的面积在数值上大约是房间数的 $500$ 倍。
 
-Each obstacle demands a statistical choice: discarding incomplete rows would throw away most of the table, encoding unordered roof types as `0, 1, 2` would invent a false ordering, and leaving square footage unscaled would let it dominate distances and gradients. The [pandas](https://pandas.pydata.org/) library :cite:`McKinney.2010` is Python's standard tool for tabular data; below we walk through the preprocessing pipeline in :numref:`fig_pandas_pipeline`, taking a raw CSV file to `float32` feature and target tensors.
+每个障碍都需要一个统计决策：丢弃不完整的行会扔掉大半张表；把无序的屋顶类型编码为 `0, 1, 2` 会凭空捏造错误的顺序；不对面积做缩放则会让它支配距离和梯度。[pandas](https://pandas.pydata.org/) 库 :cite:`McKinney.2010` 是 Python 处理表格数据的标准工具；下面我们沿 :numref:`fig_pandas_pipeline` 的预处理流水线，把一个原始 CSV 文件变成 `float32` 的特征张量和目标张量。
 
-![From a file to tensors. `read_csv` loads the text file into a DataFrame with gaps and text columns; imputation, encoding, and scaling make every entry a number; `to_numpy` hands the result to the framework as the tensors `X` and `y`.](../img/pandas-pipeline.svg)
+![从文件到张量。`read_csv` 把文本文件加载成带缺口和文本列的 DataFrame；插补、编码和缩放让每个条目都成为数字；`to_numpy` 把结果作为张量 `X` 和 `y` 交给框架。](../img/pandas-pipeline.svg)
 :label:`fig_pandas_pipeline`
 
-We begin by importing `pandas` under its customary alias `pd`, Python's `os` module for file-path handling, and our deep learning framework (needed at the final step when we convert the cleaned table into tensors).
+我们首先按惯例以别名 `pd` 导入 `pandas`，导入 Python 的 `os` 模块用于文件路径处理，再导入我们的深度学习框架（最后一步把清洗后的表转换成张量时会用到）。
 
 :begin_tab:`mxnet`
-As in the previous section, MXNet's array module is imported as `mnp` so that `np` continues to denote standard NumPy.
+与上一节一样，MXNet 的数组模块被导入为 `mnp`，从而 `np` 继续表示标准 NumPy。
 :end_tab:
 
 ```{.python .input #pandas-data-preprocessing}
@@ -58,7 +58,7 @@ from jax import numpy as jnp
 
 ### CSV Files
 
-*Comma-separated values* (CSV) files store tabular data in plain text, with column headers on the first line and one comma-delimited record per subsequent line. We write our ten-home dataset to `../data/house_tiny.csv`, where empty fields between consecutive commas (such as `,Tile,2100,290000`) denote unrecorded values:
+*逗号分隔值*（CSV）文件以纯文本存储表格数据：第一行是列标题，其后每行是一条以逗号分隔的记录。我们把十所房屋的数据集写入 `../data/house_tiny.csv`，其中相邻逗号之间的空字段（例如 `,Tile,2100,290000`）表示未记录的值：
 
 ```{.python .input #pandas-reading-the-dataset-1}
 os.makedirs(os.path.join('..', 'data'), exist_ok=True)
@@ -77,102 +77,102 @@ with open(data_file, 'w') as f:
 4,,2050,295000''')
 ```
 
-Calling `pd.read_csv` parses the file into a pandas *DataFrame*, a two-dimensional table of named, typed columns with a row index ($0$ through $9$) along the left margin:
+调用 `pd.read_csv` 把文件解析成 pandas 的 *DataFrame*：一个带行索引（左边距上的 $0$ 到 $9$）的二维表，各列有名字、有类型：
 
 ```{.python .input #pandas-reading-the-dataset-2}
 data = pd.read_csv(data_file)
 data
 ```
 
-Notice that `pandas` automatically replaced every empty field (as well as standard tokens like `NA`) with `NaN` (*not a number*), its sentinel for a *missing value*.
+注意 `pandas` 自动把每个空字段（以及 `NA` 等标准记号）替换成了 `NaN`（*not a number*，非数值），这是它表示*缺失值*的哨兵值。
 
 ### Data Types and Summaries
 
-Before modifying a newly loaded dataset, inspect its row and column counts, non-missing entries, and inferred types with `data.info()`:
+修改新加载的数据集之前，先用 `data.info()` 检查其行数、列数、非缺失条目和推断出的类型：
 
 ```{.python .input #pandas-knowing-your-data-1}
 data.info()
 ```
 
-Of the $10$ rows, `Area` and `Price` are complete (`int64`), `NumRooms` has $7$ observed entries (`float64`), and `RoofType` has $6$ (`str`, or `object` in older pandas releases). Notice that `NumRooms` counts whole rooms yet was promoted to `float64`: under IEEE 754, `NaN` is a floating-point bit pattern, so standard integer arrays cannot represent missing entries.
+在 $10$ 行中，`Area` 和 `Price` 是完整的（`int64`），`NumRooms` 有 $7$ 个观测条目（`float64`），`RoofType` 有 $6$ 个（`str`，在旧版 pandas 中为 `object`）。注意 `NumRooms` 计的是整数房间数，却被提升成了 `float64`：在 IEEE 754 下，`NaN` 是一种浮点位模式，因此标准整数数组无法表示缺失条目。
 
-For the numerical columns, `data.describe()` reports the count, mean, sample standard deviation (`std`), minimum, quartiles, and maximum across observed entries:
+对数值列，`data.describe()` 报告观测条目的计数、均值、样本标准差（`std`）、最小值、四分位数和最大值：
 
 ```{.python .input #pandas-knowing-your-data-2}
 data.describe()
 ```
 
-`NumRooms` ranges from $2$ to $5$ (mean $3.29$), whereas `Area` ranges from $850$ to $2{,}600$ square feet (mean $1{,}654$) and `Price` from $\$127{,}500$ to $\$375{,}000$.
+`NumRooms` 的范围是 $2$ 到 $5$（均值 $3.29$），而 `Area` 的范围是 $850$ 到 $2{,}600$ 平方英尺（均值 $1{,}654$），`Price` 从 $\$127{,}500$ 到 $\$375{,}000$。
 
 ### Separating Inputs and Targets
 
-In supervised learning, we predict a designated *target* (or *label*) column, here `Price`, from the remaining *input* (*feature*) columns (`NumRooms`, `RoofType`, `Area`). Separating features from the target up front prevents subsequent feature transformations from touching or leaking the target. Using $0$-based positional slicing via `.iloc`, `data.iloc[:, :3]` selects the first three columns and `data.iloc[:, 3]` selects the fourth:
+在监督学习里，我们从其余的*输入*（*特征*）列（`NumRooms`、`RoofType`、`Area`）预测指定的*目标*（或*标签*）列，这里是 `Price`。预先把特征与目标分开，可以防止后续的特征变换触到目标或泄露目标。用基于 $0$ 的位置切片 `.iloc`，`data.iloc[:, :3]` 选出前三列，`data.iloc[:, 3]` 选出第四列：
 
 ```{.python .input #pandas-separating-inputs-and-targets-1}
 inputs, targets = data.iloc[:, :3], data.iloc[:, 3]
 list(inputs.columns), targets.name
 ```
 
-Positional slicing is compact, but in production pipelines an inserted or reordered CSV column would cause `data.iloc[:, 3]` to grab the wrong target silently; selecting by name (`targets = data['Price']` and `inputs = data.drop(columns='Price')`) avoids this risk (Exercise 1).
+位置切片很紧凑，但在生产流水线中，如果 CSV 列被插入或重排，`data.iloc[:, 3]` 会悄悄拿错目标；按名字选择（`targets = data['Price']` 与 `inputs = data.drop(columns='Price')`）可以避免这一风险（见习题 1）。
 
 ## Cleaning and Encoding
 
 ### Missing Values
 
-Missing values arise routinely when sensors drop out, survey respondents skip questions, or historical records go unrecorded. Chaining `.isna()` with `.sum()` counts the missing entries in each column (`True` counts as $1$):
+传感器掉线、问卷受访者跳过问题、历史记录未被录入时，缺失值会经常出现。把 `.isna()` 与 `.sum()` 串联起来即可统计每列的缺失条目数（`True` 计为 $1$）：
 
 ```{.python .input #pandas-handling-missing-values-1}
 inputs.isna().sum()
 ```
 
-Three strategies are standard, each with a distinct statistical trade-off (:numref:`fig_pandas_missing`):
+有三种标准策略，各有不同的统计权衡（:numref:`fig_pandas_missing`）：
 
-* **Deletion** discards every row (or column) containing a missing value. It is effortless to implement, but it sacrifices data and biases the surviving sample whenever values are not missing completely at random (for instance, if studio apartments disproportionately omit room counts).
-* **Imputation** replaces each `NaN` with an estimate such as the column mean or median, preserving every row at the cost of substituting approximations that reduce the column's apparent spread.
-* **Missingness indicators** pair imputation with an extra binary ($0/1$) column recording *whether* each entry was originally missing, allowing the model to exploit informative missingness (for example, if unreported room counts occur mainly on luxury estates) at the cost of one extra feature per imputed column.
+* **删除**丢弃所有含缺失值的行（或列）。实现毫不费力，但当值并非完全随机缺失时，它会牺牲数据并使存活的样本产生偏倚（例如，单间公寓不成比例地省略房间数）。
+* **插补**用列均值或中位数等估计值替换每个 `NaN`，保住每一行，代价是代入的近似值会缩小该列表观的离散程度。
+* **缺失指示列**在插补的同时附加一个二值（$0/1$）列，记录每个条目*原本是否*缺失，让模型能够利用有信息量的缺失（例如，未报告房间数的多是豪宅），代价是每个被插补的列多出一个特征。
 
-![Three treatments of a missing room count, on the first four rows of `NumRooms`. Deletion drops the row. Imputation fills in the mean of the seven observed counts, $23/7 \approx 3.29$. A missingness indicator fills in the same mean and adds a column that records where the gap was.](../img/pandas-missing.svg)
+![对缺失房间数的三种处理，作用于 `NumRooms` 的前四行。删除会丢掉该行。插补填入七个观测值的均值 $23/7 \approx 3.29$。缺失指示列填入同样的均值，并增加一列记录缺口的位置。](../img/pandas-missing.svg)
 :label:`fig_pandas_missing`
 
-On our ten-home table, row deletion (`inputs.dropna()`) leaves very little data:
+在我们的十所房屋表上，按行删除（`inputs.dropna()`）之后几乎不剩什么数据：
 
 ```{.python .input #pandas-handling-missing-values-2}
 len(inputs.dropna()), len(inputs)
 ```
 
-Dropping incomplete rows discards $6$ of our $10$ homes ($60\%$ of the dataset), so we impute instead. Calling `inputs.fillna(inputs.mean(numeric_only=True))` replaces each numerical `NaN` with the mean of that column's observed entries (the median is preferable when outliers skew the mean), while leaving the text column `RoofType` for the categorical step next:
+丢弃不完整的行会扔掉十所房屋中的 $6$ 所（数据集的 $60\%$），因此我们改用插补。调用 `inputs.fillna(inputs.mean(numeric_only=True))` 会把每个数值型 `NaN` 替换为该列观测条目的均值（当离群值使均值偏斜时，中位数更可取），同时把文本列 `RoofType` 留给下一步的分类编码：
 
 ```{.python .input #pandas-handling-missing-values-3}
 inputs = inputs.fillna(inputs.mean(numeric_only=True))
 inputs
 ```
 
-Rows $1$, $4$, and $8$ now hold $23/7 \approx 3.285714$, the average of the seven observed room counts. No physical house has $3.29$ rooms; the imputed mean serves as a neutral statistical placeholder.
+第 $1$、$4$、$8$ 行现在的值是 $23/7 \approx 3.285714$，即七个观测房间数的平均。现实中没有一栋房子有 $3.29$ 个房间；插补的均值只是一个中性的统计占位符。
 
 ### Categorical Features
 
-Including missing entries as a distinct state, `RoofType` falls into three unordered categories: `Slate`, `Tile`, or `NaN`. Assigning single integer codes such as $\textrm{Slate} = 0$, $\textrm{Tile} = 1$, and $\textrm{missing} = 2$ would force any linear combination of features to treat `Tile` as halfway between `Slate` and an unrecorded roof, imposing an artificial metric and ordering.
+把缺失条目也算作一种独立状态的话，`RoofType` 落在三个无序类别中：`Slate`、`Tile` 或 `NaN`。赋予单个整数编码，如 $\textrm{Slate} = 0$、$\textrm{Tile} = 1$、$\textrm{missing} = 2$，会迫使特征的任何线性组合把 `Tile` 视为介于 `Slate` 与"未记录屋顶"之间的中间态，强行施加一个人造的度量与顺序。
 
-*One-hot encoding* (*dummy variable encoding*) avoids this trap by replacing a $k$-category column with $k$ binary ($0/1$) indicator columns, setting the active category's entry to $1.0$ and the other $k - 1$ entries to $0.0$. In `pandas`, `pd.get_dummies` encodes all string/categorical columns while leaving numerical columns intact; `dummy_na=True` adds an explicit `RoofType_nan` missingness indicator, and `dtype=float` stores $0.0/1.0$ floats rather than Booleans:
+*独热编码*（*哑变量编码*）避开了这个陷阱：它把一个 $k$ 类别的列替换成 $k$ 个二值（$0/1$）指示列，把激活类别的条目设为 $1.0$，其余 $k - 1$ 个条目设为 $0.0$。在 `pandas` 中，`pd.get_dummies` 对所有字符串/分类列做编码而保持数值列不变；`dummy_na=True` 会添加一个显式的缺失指示列 `RoofType_nan`，`dtype=float` 则存储 $0.0/1.0$ 浮点值而非布尔值：
 
 ```{.python .input #pandas-encoding-categorical-features-1}
 inputs = pd.get_dummies(inputs, dummy_na=True, dtype=float)
 inputs
 ```
 
-In every row, `RoofType_Slate`, `RoofType_Tile`, and `RoofType_nan` sum to $1.0$ (making one column redundant alongside an intercept bias; likewise, a two-state column with no missing values needs only one $0/1$ indicator). One-hot encoding suits modest category counts, whereas columns with tens of thousands of categories (such as postal codes, user IDs, or vocabulary words) are mapped instead to compact learnable *embeddings* (:numref:`sec_rnn`).
+在每一行中，`RoofType_Slate`、`RoofType_Tile` 与 `RoofType_nan` 之和为 $1.0$（与截距偏置并列时，其中一列是冗余的；同理，一个无缺失值的二状态列只需一个 $0/1$ 指示列）。独热编码适合类别数不多的情况，而拥有数万个类别的列（如邮政编码、用户 ID 或词汇词）则改用紧凑的可学习*嵌入*（embedding）（:numref:`sec_rnn`）。
 
 ## Scaling and Converting
 
 ### Standardization
 
-Although every column in `inputs` is now numerical, `NumRooms` and `Area` live on incompatible measurement scales: in raw units, a difference of $2$ rooms is numerically smaller than $3$ square feet. Unscaled square footage would dominate Euclidean distances and weight penalties, and as we will see in :numref:`sec_linear_scratch` and :numref:`chap_optimization`, multi-order scale gaps stretch the loss surface into narrow valleys that slow gradient descent.
+虽然 `inputs` 的每一列现在都是数值型，但 `NumRooms` 与 `Area` 处在不兼容的量纲上：按原始单位，$2$ 个房间之差在数值上小于 $3$ 平方英尺。未缩放的面积会支配欧氏距离和权重惩罚；而且正如 :numref:`sec_linear_scratch` 与 :numref:`chap_optimization` 将要看到的，相差多个数量级的尺度差距会把损失面拉成狭长的山谷，拖慢梯度下降。
 
-*Standardization* (*z-score normalization*) puts continuous features on a common scale by mapping each entry $x$ to
+*标准化*（*z-score 归一化*）通过把每个条目 $x$ 映射为
 
 $$\frac{x - \mu}{\sigma},$$
 
-where $\mu$ is the column's sample mean and $\sigma = \sqrt{\frac{1}{n-1}\sum_{i=1}^n (x_i - \mu)^2}$ is its sample standard deviation (Bessel's $n - 1$ denominator is derived in :numref:`sec_prob`). Every standardized column has mean $0$ and standard deviation $1$, measuring observations in unitless standard deviations regardless of whether area was recorded in square feet or square meters. Because our one-hot indicators already lie in $\{0, 1\}$, we standardize only `['NumRooms', 'Area']`:
+将连续特征放到共同的尺度上，其中 $\mu$ 是该列的样本均值，$\sigma = \sqrt{\frac{1}{n-1}\sum_{i=1}^n (x_i - \mu)^2}$ 是它的样本标准差（Bessel 的 $n - 1$ 分母在 :numref:`sec_prob` 中推导）。每个标准化后的列均值为 $0$、标准差为 $1$，以无单位的"标准差"来度量观测，无论面积原来是用平方英尺还是平方米记录。由于我们的独热指示列本就取值于 $\{0, 1\}$，我们只标准化 `['NumRooms', 'Area']`：
 
 ```{.python .input #pandas-numerical-features-1}
 numerical = ['NumRooms', 'Area']
@@ -181,19 +181,19 @@ inputs[numerical] = (inputs[numerical] - mu) / sigma
 inputs
 ```
 
-Row $6$ ($5$ rooms, $2{,}600$ square feet) now reads $(1.89, 1.70)$, about $1.7$ to $1.9$ standard deviations above average on both dimensions, while the three mean-imputed room counts in rows $1$, $4$, and $8$ sit at $0.0$. Notice the side effect shown in :numref:`fig_pandas_imputation_spread`: placing three imputed rows at $\mu$ adds zero to the numerator of $\sigma$ while raising $n$ from $7$ to $10$, shrinking the room-count standard deviation from $1.11$ to $0.91$ and inflating the observed $z$-scores (from $1.54$ to $1.89$ on row $6$).
+第 $6$ 行（$5$ 个房间、$2{,}600$ 平方英尺）现在是 $(1.89, 1.70)$，即在两个维度上都高出平均水平约 $1.7$ 到 $1.9$ 个标准差；而第 $1$、$4$、$8$ 行中三个以均值插补的房间数正好落在 $0.0$。注意 :numref:`fig_pandas_imputation_spread` 所示的副作用：把三个插补行放到 $\mu$ 处，虽然给 $\sigma$ 的分子加的是零，却把 $n$ 从 $7$ 提到 $10$，使房间数的标准差从 $1.11$ 缩到 $0.91$，从而抬高了观测到的 $z$ 分数（第 $6$ 行从 $1.54$ 升到 $1.89$）。
 
-![The room counts before and after mean imputation. The three imputed counts (orange) all land on the mean $\mu$ of the seven observed ones, so the column is less spread out than the data it came from: its standard deviation falls from $1.11$ to $0.91$.](../img/pandas-imputation-spread.svg)
+![均值插补前后的房间数。三个插补值（橙色）都落在七个观测值的均值 $\mu$ 上，因此这一列比生成它的数据更"集中"：标准差从 $1.11$ 降到 $0.91$。](../img/pandas-imputation-spread.svg)
 :label:`fig_pandas_imputation_spread`
 
-One methodological rule is paramount whenever a dataset is split into a *training set* and a *test set*: **all preprocessing statistics, including imputation means or medians, category vocabularies, and standardization $(\mu, \sigma)$, must be fitted exclusively on the training set** and applied unchanged to the test set (:numref:`fig_pandas_leakage`). Fitting statistics on the combined dataset leaks information from the held-out test split into training (*data leakage*) and inflates test scores; we enforce this rule on a full real-estate benchmark in :numref:`sec_kaggle_house` (see also Exercise 4).
+只要数据集被划分为*训练集*与*测试集*，就有一条至上的方法论规则：**所有预处理统计量——包括插补用的均值或中位数、类别词表、标准化的 $(\mu, \sigma)$——都必须只在训练集上拟合**，并原封不动地应用于测试集（:numref:`fig_pandas_leakage`）。在合并后的数据集上拟合统计量，会把留出测试划分的信息泄露到训练中（*数据泄露*），抬高测试分数；我们会在 :numref:`sec_kaggle_house` 的一个完整的房地产基准上执行这条规则（另见习题 4）。
 
-![The order of fitting and splitting. (a) Statistics fitted on all rows have already seen the test set, so the test score comes out too optimistic. (b) Statistics fitted on the training split alone are applied unchanged to both splits, and the test set stays unseen.](../img/pandas-leakage-split.svg)
+![拟合与划分的先后次序。(a) 在所有行上拟合的统计量已经见过测试集，测试分数因此过于乐观。(b) 只在训练划分上拟合的统计量被原样应用到两个划分上，测试集保持"未被看见"。](../img/pandas-leakage-split.svg)
 :label:`fig_pandas_leakage`
 
 ### Conversion to Tensors
 
-Finally, `.to_numpy(dtype='float32')` extracts the cleaned columns as contiguous 32-bit floating-point NumPy arrays (downcasting from pandas' default `float64`), ready for our framework's tensor constructor (:numref:`sec_ndarray`):
+最后，`.to_numpy(dtype='float32')` 把清洗后的列提取为连续的 32 位浮点 NumPy 数组（从 pandas 默认的 `float64` 降型），供我们框架的张量构造器使用（:numref:`sec_ndarray`）：
 
 ```{.python .input #pandas-conversion-to-tensor-format}
 %%tab mxnet
@@ -223,35 +223,35 @@ y = jnp.array(targets.to_numpy(dtype='float32'))
 X.shape, X.dtype, y.shape, y.dtype
 ```
 
-The feature matrix `X` has shape `(10, 5)` ($10$ homes by $2$ standardized numerical features plus $3$ roof-type indicators) and the target vector `y` has shape `(10,)`, both in `float32`. Production pipelines often join multiple relational tables and screen for corrupted records or sentinel codes (such as `-9999` for an unknown coordinate) before reaching this stage; once assembled into a design matrix $\mathbf{X}$, data flow into the linear-algebraic operations of the next section.
+特征矩阵 `X` 的形状为 `(10, 5)`（$10$ 所房屋 × $2$ 个标准化数值特征加 $3$ 个屋顶类型指示列），目标向量 `y` 的形状为 `(10,)`，二者均为 `float32`。生产流水线在到达这一步之前，通常要连接多张关系表，并筛查损坏的记录或哨兵编码（如用 `-9999` 表示未知坐标）；一旦组装成设计矩阵 $\mathbf{X}$，数据便流入下一节的线性代数运算。
 
 ## Summary
 
-Real-world tabular datasets almost always arrive with missing values, categorical text fields, and numerical columns measured on wildly different scales, whereas neural networks require clean `float32` tensors. Using `pandas`, we load CSV files into a DataFrame with `read_csv`, inspect column types, missing-value counts, and value distributions with `info()` and `describe()`, and separate the target column from the input features right at the outset. Missing values can be handled via deletion, imputation (such as filling numerical gaps with the training-set mean or median), or missingness indicator columns. Unordered categorical columns are converted into binary ($0/1$) indicator columns via one-hot encoding (`get_dummies`) to avoid fabricating a numerical order, and continuous numerical columns are standardized to zero mean and unit variance ($x \mapsto (x - \mu)/\sigma$) using statistics computed solely on the training split. Finally, `.to_numpy(dtype='float32')` bridges the cleaned DataFrame directly to deep learning framework tensors.
+真实世界的表格数据集几乎总是带有缺失值、分类文本字段，以及量纲千差万别的数值列，而神经网络需要干净的 `float32` 张量。使用 `pandas`，我们用 `read_csv` 把 CSV 文件加载成 DataFrame，用 `info()` 和 `describe()` 检查列类型、缺失值数量和取值分布，并在一开始就把目标列与输入特征分开。缺失值可以通过删除、插补（例如用训练集的均值或中位数填补数值缺口）或缺失指示列来处理。无序的分类列通过独热编码（`get_dummies`）转换为二值（$0/1$）指示列，以避免凭空捏造数值顺序；连续数值列则使用仅在训练划分上计算的统计量标准化为零均值、单位方差（$x \mapsto (x - \mu)/\sigma$）。最后，`.to_numpy(dtype='float32')` 把清洗后的 DataFrame 直接桥接到深度学习框架的张量。
 
 ## Exercises
 
-1. [code] **Selecting columns by name versus position.** In this section, we split `data` into features and targets by integer position using `data.iloc[:, :3]` and `data.iloc[:, 3]`. Suppose an updated version of `house_tiny.csv` inserts a new column `YearBuilt` between `Area` and `Price`.
-    1. What will the positional split `data.iloc[:, :3]` and `data.iloc[:, 3]` place into `inputs` and `targets` on the updated file? Will any subsequent line of code in this section raise an exception, or will the pipeline train a model to predict the wrong target silently?
-    1. Rewrite the feature/target split using column names (for example, via `data['Price']` and `data.drop(...)`) so that `targets` always extracts `Price` and `inputs` retains all other columns, regardless of column order or newly added features. Consult the pandas user guide on [indexing and selecting data](https://pandas.pydata.org/docs/user_guide/indexing.html) for details.
+1. [code] **Selecting columns by name versus position.** 在本节中，我们用整数位置 `data.iloc[:, :3]` 与 `data.iloc[:, 3]` 把 `data` 分成特征和目标。假设更新版的 `house_tiny.csv` 在 `Area` 与 `Price` 之间插入了一个新列 `YearBuilt`。
+    1. 在更新后的文件上，位置切分 `data.iloc[:, :3]` 与 `data.iloc[:, 3]` 会把什么放进 `inputs` 和 `targets`？本节后续的代码会抛出异常，还是流水线会悄悄训练出一个预测错误目标的模型？
+    1. 用列名（例如 `data['Price']` 与 `data.drop(...)`）重写特征/目标的切分，使 `targets` 总是提取 `Price`、`inputs` 保留所有其他列，不受列顺序或新增特征的影响。细节请查阅 pandas 用户指南的[索引与选取数据](https://pandas.pydata.org/docs/user_guide/indexing.html)一节。
 
-1. [code] **Comparing imputation strategies.** Impute the missing entries in `NumRooms` under three different schemes: (i) mean imputation, (ii) median imputation, and (iii) mean imputation augmented with a binary `NumRooms_isna` indicator column.
-    1. For both mean imputation and median imputation, compute the sample mean and sample standard deviation of the filled `NumRooms` column, compare them against the mean and standard deviation of the $7$ originally observed values, and explain why the standard deviation changes in the direction it does.
-    1. Suppose that in a larger real-estate dataset, `NumRooms` goes unreported primarily for luxury mansions. What room count does a model see for those mansions under mean imputation alone? Explain how a linear model (which predicts price as a weighted sum of the input columns plus a bias) can use the extra `NumRooms_isna` indicator column to compensate for that systematic understatement.
-    1. State clearly what statistical assumption each of the three treatments (deletion, mean imputation alone, and imputation with an indicator) makes about the mechanism causing values to go missing.
+1. [code] **Comparing imputation strategies.** 分别在三种方案下对 `NumRooms` 的缺失条目做插补：(i) 均值插补；(ii) 中位数插补；(iii) 均值插补并附加二值指示列 `NumRooms_isna`。
+    1. 对均值插补和中位数插补，分别计算填补后 `NumRooms` 列的样本均值和样本标准差，与最初 $7$ 个观测值的均值和标准差比较，并解释标准差为什么朝那个方向变化。
+    1. 假设在一个更大的房地产数据集中，`NumRooms` 主要因豪宅而未上报。在只用均值插补时，模型看到的这些豪宅的房间数是多少？解释线性模型（把价格预测为输入列的加权和加偏置）如何利用额外的 `NumRooms_isna` 指示列来补偿这种系统性的低估。
+    1. 清楚地陈述三种处理（删除、单独均值插补、带指示列的插补）各自对缺失发生机制做了什么统计假设。
 
     *Adapted from Kaggle Learn, [Intermediate Machine Learning](https://www.kaggle.com/learn/intermediate-machine-learning), Exercise 2.*
 
-1. **High-cardinality categorical features.** One-hot encoding expands a categorical column with $k$ distinct categories into $k$ binary columns (or $k + 1$ with `dummy_na=True`).
-    1. Suppose a table of $n = 10^6$ homes contains a `ZipCode` column with $k = 10^4$ distinct postal codes and no missing values. Calculate how many gigabytes the resulting one-hot encoded matrix occupies if stored densely in 64-bit floating point (`float64`), and state what fraction of its entries are nonzero.
-    1. Suppose the table also includes a `ListingID` column containing a unique identifier string for every single row. Compare three possible ways of handling `ListingID`: (i) one-hot encoding, (ii) mapping each ID to a learnable embedding vector, and (iii) dropping the column entirely. Under each treatment, what can a model learn from `ListingID` that generalizes to a newly listed house whose `ListingID` never appeared in the training set? Which treatment should you choose?
+1. **High-cardinality categorical features.** 独热编码把一个有 $k$ 个不同类别的分类列扩展成 $k$ 个二值列（`dummy_na=True` 时为 $k + 1$ 列）。
+    1. 假设一张 $n = 10^6$ 所房屋的表包含一个 `ZipCode` 列，有 $k = 10^4$ 个不同的邮政编码且无缺失值。计算所得独热编码矩阵若以 64 位浮点（`float64`）稠密存储会占多少吉字节，并说明其非零元素的比例。
+    1. 假设表中还有一个 `ListingID` 列，每一行都有一个唯一的标识字符串。比较处理 `ListingID` 的三种可能方式：(i) 独热编码；(ii) 把每个 ID 映射到可学习的嵌入向量；(iii) 完全丢弃该列。在每种处理下，模型能从 `ListingID` 中学到什么可泛化到"新上市、其 `ListingID` 从未出现在训练集中"的房屋的东西？你会选择哪种处理？
 
     *Adapted from Kaggle Learn, [Intermediate Machine Learning](https://www.kaggle.com/learn/intermediate-machine-learning), Exercise 3.*
 
-1. [code] **Quantifying data leakage.** In the main text, we imputed missing `NumRooms` entries and standardized `NumRooms` and `Area` using the sample mean and standard deviation computed across all $10$ rows. Now partition `data` into a training set consisting of the first $8$ rows (`data.iloc[:8]`) and a test set consisting of the final $2$ rows (`data.iloc[8:]`).
-    1. Re-run the preprocessing pipeline so that the imputation mean and the standardization parameters ($\mu$ and $\sigma$) are computed *exclusively on the $8$ training rows*, and then use those training parameters unchanged to impute and standardize both the training split and the test split. Compare the resulting standardized test rows against the values obtained when $\mu$ and $\sigma$ were computed from all $10$ rows.
-    1. Explain precisely what information about the held-out test homes leaked into the training features under the whole-table recipe.
-    1. Suppose a categorical or numerical feature happens to take a constant value across all training rows (so its training standard deviation is $\sigma = 0$), but varies on the test rows. What does the training-only standardization formula $(x - \mu)/\sigma$ produce on the training and test splits, and how should a robust preprocessing pipeline handle zero-variance features?
+1. [code] **Quantifying data leakage.** 在正文中，我们对缺失的 `NumRooms` 做了插补，并用跨全部 $10$ 行计算的样本均值和标准差标准化了 `NumRooms` 与 `Area`。现在把 `data` 划分为前 $8$ 行构成的训练集（`data.iloc[:8]`）和最后 $2$ 行构成的测试集（`data.iloc[8:]`）。
+    1. 重新运行预处理流水线，使插补均值和标准化参数（$\mu$ 与 $\sigma$）*只在 $8$ 个训练行上*计算，然后把这些训练参数原封不动地用于训练划分和测试划分的插补与标准化。把所得的标准化测试行与用全部 $10$ 行计算 $\mu$、$\sigma$ 时的结果比较。
+    1. 精确解释在整表配方下，留出测试房屋的哪些信息泄露进了训练特征。
+    1. 假设某个分类或数值特征在所有训练行上恰好取常数（其训练标准差为 $\sigma = 0$），但在测试行上变化。只在训练集上标准化的公式 $(x - \mu)/\sigma$ 在训练划分和测试划分上分别产生什么？稳健的预处理流水线应如何处理零方差特征？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/28)
@@ -275,35 +275,35 @@ Real-world tabular datasets almost always arrive with missing values, categorica
 ::: {.cover}
 [Dive into Deep Learning · §1.2]{.kicker}
 
-From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data mechanisms · one-hot encoding · z-score standardization · data leakage**
+From Raw Tabular Data to Clean Tensors<br>**模式检查 · 缺失数据机制 · 独热编码 · z-score 标准化 · 数据泄露**
 :::
 :::
 
 ::: {.slide title="Why Raw Tabular Data Cannot Go Straight into a Neural Network"}
-[The Preprocessing Pipeline]{.kicker}
+[预处理流水线]{.kicker}
 
 @fig:pandas-pipeline
 
 ::: {.cols}
 ::: {.col}
-- **Heterogeneous types & gaps:** Real-world CSV logs mix numerical columns (`int64`, `float64`), free-text categorical strings (`"Slate"`, `"Tile"`), and unrecorded `NaN` entries—whereas tensor kernels require dense, homogeneous floating-point buffers.
-- **Incommensurate scales:** In our house-price dataset, `Area` ($\sim 10^3\text{ sq ft}$) is roughly $500\times$ larger than `NumRooms` ($\sim 10^0$), skewing distances and gradients if left unscaled.
+- **类型异构且有缺口：** 真实世界的 CSV 日志混杂着数值列（`int64`、`float64`）、自由文本分类列（`"Slate"`、`"Tile"`）和未记录的 `NaN` 条目——而张量核函数要求稠密、同质的浮点缓冲区。
+- **量纲悬殊：** 在我们的房价数据集中，`Area`（$\sim 10^3\text{ sq ft}$）约比 `NumRooms`（$\sim 10^0$）大 $500$ 倍，若不缩放会扭曲距离与梯度。
 :::
 
 ::: {.col}
-- **Statistical judgment, not boilerplate:** Every preprocessing choice—dropping vs. imputing `NaN`s, integer vs. one-hot encoding, whole-table vs. training-split scaling—imposes an explicit statistical assumption on what the downstream model can learn.
+- **统计判断，而非模板套用：** 每个预处理选择——删除还是插补 `NaN`、整数还是独热编码、整表还是训练划分缩放——都对下游模型能学到什么施加了显式的统计假设。
 :::
 :::
 :::
 
 ::: {.slide title="Ingesting Raw CSV Records into a DataFrame" layout="tall-output"}
-[Loading Tabular Data]{.kicker}
+[加载表格数据]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Plain-text tabular storage:** Comma-separated values (CSV) files store one record per line with comma-delimited fields; empty fields between consecutive commas (e.g., `,Tile,2100,290000`) denote unrecorded measurements.
-- **Automatic sentinel parsing:** `pd.read_csv` parses the text file into a 2D `DataFrame` with named, typed columns and replaces blank entries with `NaN` (*Not a Number*).
-- **Running dataset (`house_tiny.csv`):** 10 residential home sales recording `NumRooms`, `RoofType`, floor `Area` (sq ft), and sale `Price` ($).
+- **纯文本表格存储：** 逗号分隔值（CSV）文件每行存一条记录、字段以逗号分隔；相邻逗号之间的空字段（如 `,Tile,2100,290000`）表示未记录的测量值。
+- **自动解析哨兵值：** `pd.read_csv` 把文本文件解析成有名字、有类型的二维 `DataFrame`，并把空白条目替换为 `NaN`（*Not a Number*）。
+- **运行数据集（`house_tiny.csv`）：** 10 条住宅销售记录，含 `NumRooms`、`RoofType`、面积 `Area`（平方英尺）和售价 `Price`（$）。
 :::
 
 ::: {.col}
@@ -313,24 +313,24 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Auditing Schema Types and Summary Statistics"}
-[Exploratory Inspection]{.kicker}
+[探索性检查]{.kicker}
 
 ::: {.cols}
 ::: {.col}
-- **`data.info()` reveals an IEEE 754 effect:** Even though room counts are whole numbers, `NumRooms` is promoted to `float64` because standard integer arrays cannot represent the floating-point `NaN` bit pattern.
+- **`data.info()` 揭示一个 IEEE 754 效应：** 尽管房间数是整数，`NumRooms` 还是被提升为 `float64`，因为标准整数数组无法表示浮点的 `NaN` 位模式。
 
 @-pandas-knowing-your-data-1
 
-| Column | Non-Null | Dtype | Preprocessing Role |
+| Column | Non-Null | Dtype | 预处理角色 |
 | :--- | :---: | :---: | :--- |
-| `NumRooms` | 7 / 10 | `float64` | Continuous feature (3 `NaN`s) |
-| `RoofType` | 6 / 10 | `str` | Categorical feature (4 `NaN`s) |
-| `Area` | 10 / 10 | `int64` | Continuous feature (complete) |
-| `Price` | 10 / 10 | `int64` | Supervised target label $y$ |
+| `NumRooms` | 7 / 10 | `float64` | 连续特征（3 个 `NaN`） |
+| `RoofType` | 6 / 10 | `str` | 分类特征（4 个 `NaN`） |
+| `Area` | 10 / 10 | `int64` | 连续特征（完整） |
+| `Price` | 10 / 10 | `int64` | 监督目标标签 $y$ |
 :::
 
 ::: {.col}
-- **`data.describe()` exposes scale disparities** across observed entries ($\bar{x}_{\text{Area}} = 1{,}654\text{ sq ft}$ vs. $\bar{x}_{\text{Rooms}} = 3.29$):
+- **`data.describe()` 暴露尺度差异**（观测条目间 $\bar{x}_{\text{Area}} = 1{,}654\text{ sq ft}$ vs. $\bar{x}_{\text{Rooms}} = 3.29$）：
 
 @pandas-knowing-your-data-2
 :::
@@ -338,12 +338,12 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Separating Input Features (X) from Target Labels (y) First"}
-[Pipeline Hygiene]{.kicker}
+[流水线卫生]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Isolate $y$ before transforming $X$:** Split features from target `Price` *before* imputation or scaling so target statistics never leak into $\mathbf{X}$.
-- **Select by column name, not position:** `data.drop(columns='Price')` survives upstream schema changes that would break `.iloc[:, :3]`.
+- **先分离 $y$ 再变换 $X$：** 在插补或缩放*之前*就把特征与目标 `Price` 分开，使目标统计量永远不泄入 $\mathbf{X}$。
+- **按列名而非位置选取：** `data.drop(columns='Price')` 能在上游模式变更后幸存，而 `.iloc[:, :3]` 会因此出错。
 
 @pandas-separating-inputs-and-targets-1
 :::
@@ -355,14 +355,14 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Diagnosing Missing Values: Why Row Deletion Is Dangerous"}
-[Missing Data]{.kicker}
+[缺失数据]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Counting gaps (`isna().sum()`):** Sums the Boolean missingness mask per column (`NumRooms`: 3 missing, `RoofType`: 4 missing).
-- **Why `dropna()` fails in practice:**
-  1. **Sample destruction:** Dropping incomplete rows (`inputs.dropna()`) keeps only **4 of 10 homes**, discarding $60\%$ of our dataset.
-  2. **Selection bias:** Whenever values are *not* missing completely at random (e.g., studio apartments or luxury estates disproportionately omitting room counts), row deletion biases the surviving sample.
+- **统计缺口（`isna().sum()`）：** 对每列的布尔缺失掩码求和（`NumRooms` 缺 3 个，`RoofType` 缺 4 个）。
+- **实践中 `dropna()` 为何失败：**
+  1. **样本毁灭：** 丢弃不完整的行（`inputs.dropna()`）只留下 **10 所房屋中的 4 所**，扔掉数据集的 $60\%$。
+  2. **选择偏倚：** 每当值*并非*完全随机缺失（例如单间公寓或豪宅不成比例地省略房间数）时，按行删除会让存活的样本产生偏倚。
 
 @pandas-handling-missing-values-1
 :::
@@ -376,12 +376,12 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Numerical Imputation and Missingness Indicator Features" layout="tall-output"}
-[Imputation Strategies]{.kicker}
+[插补策略]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mean / median imputation:** Fills numerical `NaN`s with $\mu_{\text{Rooms}} \approx 3.29$, but piling imputed rows at $\mu$ shrinks sample spread $\sigma$ ($1.11 \to 0.91$).
-- **Missingness indicator (`is_na`):** Adding a binary $0/1$ flag lets linear weights shift predictions when unrecorded values carry signal (e.g., luxury estates).
+- **均值 / 中位数插补：** 用 $\mu_{\text{Rooms}} \approx 3.29$ 填补数值 `NaN`，但把插补行堆在 $\mu$ 处会缩小样本离散度 $\sigma$（$1.11 \to 0.91$）。
+- **缺失指示列（`is_na`）：** 添加一个二值 $0/1$ 标志，当未记录的值携带信号时（如豪宅），线性权重可以借此调整预测。
 
 @pandas-handling-missing-values-3
 :::
@@ -393,12 +393,12 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Encoding Categorical Features as Orthogonal One-Hot Vectors"}
-[Categorical Representation]{.kicker}
+[分类表示]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why integer IDs fail on unordered categories:** Assigning $\textrm{Slate}=0, \textrm{Tile}=1, \textrm{missing}=2$ forces any linear layer $\mathbf{x}^\top \mathbf{w}$ to treat `Tile` as halfway between `Slate` and an unrecorded roof, inventing a false ordering and metric distance.
-- **One-hot basis vectors in $\mathbb{R}^K$:** `pd.get_dummies(..., dummy_na=True, dtype=float)` expands $K$ categories into $K$ orthogonal $0/1$ columns (including `RoofType_nan` as a dedicated missingness channel), placing every category at equal Euclidean distance $\sqrt{2}$.
+- **为什么整数 ID 在无序类别上会失败：** 赋值 $\textrm{Slate}=0, \textrm{Tile}=1, \textrm{missing}=2$ 会迫使任何线性层 $\mathbf{x}^\top \mathbf{w}$ 把 `Tile` 视为介于 `Slate` 与"未记录屋顶"之间的中间态，凭空捏造错误的顺序和度量距离。
+- **$\mathbb{R}^K$ 中的独热基向量：** `pd.get_dummies(..., dummy_na=True, dtype=float)` 把 $K$ 个类别展开成 $K$ 个正交的 $0/1$ 列（包括专用的缺失通道 `RoofType_nan`），使每个类别之间的欧氏距离都等于 $\sqrt{2}$。
 :::
 
 ::: {.col .fig .big}
@@ -408,12 +408,12 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="The Expanded One-Hot Table and High-Cardinality Limits"}
-[Categorical Representation]{.kicker}
+[分类表示]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Row-sum invariant:** In every row, `Slate + Tile + nan = 1.0`, placing categories at orthogonal corners of $\mathbb{R}^K$.
-- **High-cardinality limit:** For $K = 50{,}000$ ZIP codes or tokens, one-hot vectors are $99.99\%$ zeros; use learned **embeddings** $\mathbf{E} \in \mathbb{R}^{K \times d}$ ($d \ll K$) instead.
+- **行和不变：** 在每一行中，`Slate + Tile + nan = 1.0`，把类别放到 $\mathbb{R}^K$ 的正交角点上。
+- **高基数极限：** 对 $K = 50{,}000$ 个邮编或词元，独热向量 $99.99\%$ 是零；应改用可学习的**嵌入** $\mathbf{E} \in \mathbb{R}^{K \times d}$（$d \ll K$）。
 :::
 
 ::: {.col .fig}
@@ -423,21 +423,21 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="The Expanded One-Hot Table (cont.)"}
-[One-Hot Encoding in Code]{.kicker}
+[代码中的独热编码]{.kicker}
 
-`pd.get_dummies` with `dummy_na=True` gives each `RoofType` category, including `NaN`, its own $0/1$ column:
+带 `dummy_na=True` 的 `pd.get_dummies` 为 `RoofType` 的每个类别（包括 `NaN`）各给一列 $0/1$：
 
 @pandas-encoding-categorical-features-1
 :::
 
 ::: {.slide title="Feature Scaling: Why Unscaled Units Distort Optimization"}
-[Standardization]{.kicker}
+[标准化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unit mismatch:** In raw units, $\Delta\text{Area} = 3\text{ sq ft}$ dwarfs $\Delta\text{NumRooms} = 2\text{ rooms}$, distorting Euclidean distances, $L_2$ weight decay, and gradients.
-- **Ill-conditioned valleys:** A $500\times$ scale gap elongates the loss Hessian $\nabla^2 \mathcal{L}$, forcing gradient descent to zig-zag at a tiny learning rate.
-- **Z-score standardization** centers each continuous column to **mean $0$** and **unit variance ($1$)**:
+- **单位错配：** 按原始单位，$\Delta\text{Area} = 3\text{ sq ft}$ 与 $\Delta\text{NumRooms} = 2\text{ rooms}$ 相比显得微不足道，扭曲了欧氏距离、$L_2$ 权重衰减和梯度。
+- **病态山谷：** $500\times$ 的尺度差距会拉长损失的 Hessian $\nabla^2 \mathcal{L}$，迫使梯度 descent 以极小的学习率锯齿状前进。
+- **Z-score 标准化** 把每个连续列居中到**均值 $0$** 与**单位方差（$1$）**：
   $$z_i = \frac{x_i - \mu}{\sigma}, \qquad \sigma = \sqrt{\frac{1}{n-1}\sum_{i=1}^n (x_i - \mu)^2}$$
 :::
 
@@ -448,13 +448,13 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Standardizing Continuous Features While Preserving Binary Indicators"}
-[Standardization in Code]{.kicker}
+[代码中的标准化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Scale continuous features only:** We standardize `['NumRooms', 'Area']` while leaving the one-hot columns `RoofType_*` untouched on $\{0.0, 1.0\}$ so binary presence/absence semantics remain intact.
-- **Interpreting $z$-scores:** Row 6 (5 rooms, $2{,}600\text{ sq ft}$) maps to $(+1.89, +1.70)$, showing that the home sits $\approx 1.7\text{--}1.9\sigma$ above average on both dimensions.
-- **Imputed entries map to $0$:** Rows 1, 4, and 8 were filled with $\mu_{\text{Rooms}}$, so their standardized room count is identically $0.0$.
+- **只缩放连续特征：** 我们标准化 `['NumRooms', 'Area']`，而保持独热列 `RoofType_*` 停留在 $\{0.0, 1.0\}$，使二值"在/不在"的语义保持完整。
+- **解读 $z$ 分数：** 第 6 行（5 个房间、$2{,}600\text{ sq ft}$）映射到 $(+1.89, +1.70)$，说明该房屋在两个维度上都高出均值约 $1.7\text{--}1.9\sigma$。
+- **插补条目映射到 $0$：** 第 1、4、8 行以 $\mu_{\text{Rooms}}$ 填补，因此其标准化后的房间数恒为 $0.0$。
 :::
 
 ::: {.col}
@@ -464,21 +464,21 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Standardizing Continuous Features (cont.)"}
-[The Standardized Table]{.kicker}
+[标准化后的表]{.kicker}
 
-`NumRooms` and `Area` now hold $z$-scores; the `RoofType_*` indicators keep their $0/1$ values:
+`NumRooms` 与 `Area` 现在保存的是 $z$ 分数；`RoofType_*` 指示列保持其 $0/1$ 值：
 
 @!pandas-numerical-features-1
 :::
 
 ::: {.slide title="The Golden Rule of Preprocessing: Fit on Train, Apply to Test"}
-[Methodological Invariant]{.kicker}
+[方法论不变量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **How leakage happens:** Computing imputation means, category schemas, or $(\mu, \sigma)$ on the full table before splitting leaks test distribution statistics into training features.
-- **Fit on $\mathcal{D}_{\text{train}}$ only:** Freeze $(\mu_{\text{train}}, \sigma_{\text{train}})$ and apply unchanged to $\mathcal{D}_{\text{val}}$ and $\mathcal{D}_{\text{test}}$.
-- **Zero-variance guard:** If $\sigma_{\text{train}} = 0$, clamp $\sigma \leftarrow \max(\sigma, \epsilon)$ to avoid dividing by zero.
+- **泄露如何发生：** 在划分之前于整表上计算插补均值、类别模式或 $(\mu, \sigma)$，会把测试分布的统计量泄露进训练特征。
+- **只在 $\mathcal{D}_{\text{train}}$ 上拟合：** 冻结 $(\mu_{\text{train}}, \sigma_{\text{train}})$，并原样应用于 $\mathcal{D}_{\text{val}}$ 与 $\mathcal{D}_{\text{test}}$。
+- **零方差防护：** 若 $\sigma_{\text{train}} = 0$，则钳位 $\sigma \leftarrow \max(\sigma, \epsilon)$，避免除零。
 :::
 
 ::: {.col .fig .big}
@@ -488,29 +488,29 @@ From Raw Tabular Data to Clean Tensors<br>**schema inspection · missing-data me
 :::
 
 ::: {.slide title="Concept Check: Spotting Data Leakage and Encoding Bugs"}
-[Check Your Understanding]{.kicker}
+[检验理解]{.kicker}
 
-Identify the statistical or systems bug in each preprocessing snippet:
+找出每个预处理片段中的统计或系统 bug：
 
-1. **Snippet A:** Standardize the full DataFrame `df[num] = (df[num] - df[num].mean()) / df[num].std()`, and then split `train, test = df.iloc[:800], df.iloc[800:]`.
-2. **Snippet B:** Encode `Neighborhood` (`"Downtown"`, `"Suburb"`, `"Rural"`) as integers `0, 1, 2` before feeding into a linear regression model $\hat{y} = \mathbf{x}^\top \mathbf{w} + b$.
-3. **Snippet C:** Call `pd.get_dummies(train_df)` and `pd.get_dummies(test_df)` independently when `"Slate"` appears in `train_df` but never in `test_df`.
+1. **片段 A：** 先标准化整个 DataFrame `df[num] = (df[num] - df[num].mean()) / df[num].std()`，然后划分 `train, test = df.iloc[:800], df.iloc[800:]`。
+2. **片段 B：** 在喂入线性回归模型 $\hat{y} = \mathbf{x}^\top \mathbf{w} + b$ 之前，把 `Neighborhood`（`"Downtown"`、`"Suburb"`、`"Rural"`）编码为整数 `0, 1, 2`。
+3. **片段 C：** 当 `"Slate"` 出现在 `train_df` 但从未出现在 `test_df` 时，分别独立调用 `pd.get_dummies(train_df)` 与 `pd.get_dummies(test_df)`。
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **Data leakage:** Test rows $800\ldots N$ influenced $\mu$ and $\sigma$. Compute `mu, sigma` on `train` only, then transform both `train` and `test` with those training parameters.
-2. **False metric ordering:** A single weight $w_{\text{neigh}}$ forces $\hat{y}(\text{Suburb}) - \hat{y}(\text{Downtown}) = \hat{y}(\text{Rural}) - \hat{y}(\text{Suburb})$. Use one-hot encoding instead.
-3. **Feature-dimension mismatch:** `test_df` will lack the `RoofType_Slate` column, causing a shape mismatch (or misaligned weights) at matrix multiplication time. Align `test_df` to `train_df`'s columns.
+1. **数据泄露：** 测试行 $800\ldots N$ 影响了 $\mu$ 与 $\sigma$。应只在 `train` 上计算 `mu, sigma`，然后用这些训练参数变换 `train` 与 `test`。
+2. **虚假的度量顺序：** 单一权重 $w_{\text{neigh}}$ 强制 $\hat{y}(\text{Suburb}) - \hat{y}(\text{Downtown}) = \hat{y}(\text{Rural}) - \hat{y}(\text{Suburb})$。应改用独热编码。
+3. **特征维度不匹配：** `test_df` 将缺少 `RoofType_Slate` 列，导致矩阵乘法时形状不匹配（或权重错位）。应把 `test_df` 对齐到 `train_df` 的列。
 :::
 :::
 
 ::: {.slide title="Bridging Clean DataFrames to Contiguous float32 Tensors"}
-[Tensor Conversion]{.kicker}
+[张量转换]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Downcast `float64` $\to$ `float32`:** Pandas defaults to 64-bit floats (8 B) or mixed `bool`/`object` columns; `.to_numpy(dtype='float32')` halves memory (4 B) and matches GPU layer weights.
+- **把 `float64` 降型为 `float32`：** pandas 默认使用 64 位浮点（8 B）或 `bool`/`object` 混合列；`.to_numpy(dtype='float32')` 把内存减半（4 B），并与 GPU 层权重匹配。
 
 @pandas-conversion-to-tensor-format
 :::
@@ -522,14 +522,14 @@ Identify the statistical or systems bug in each preprocessing snippet:
 :::
 
 ::: {.slide title="Summary: From Messy Tables to Model-Ready Design Matrices"}
-[Key Takeaways]{.kicker}
+[要点回顾]{.kicker}
 
-| Preprocessing Stage | pandas / Framework Primitive | Statistical Purpose | Production & Leakage Invariant |
+| 预处理阶段 | pandas / 框架原语 | 统计目的 | 生产与泄露不变量 |
 | :--- | :--- | :--- | :--- |
-| **Schema & Scale Audit** | `df.info()`, `df.describe()` | Detect `NaN` float promotion, text columns, scale gaps | Inspect distributions & sentinel codes before modeling |
-| **Target Isolation** | `df.drop(columns='Price')`, `df['Price']` | Separate design matrix $\mathbf{X}$ from target labels $\mathbf{y}$ | Select by column name, never fragile `.iloc` positions |
-| **Missing Numericals** | `fillna(train_mean)` + `isna()` flag | Preserve rows without selection bias; capture missingness signal | Fit imputation mean/median on **$\mathcal{D}_{\text{train}}$ only** |
-| **Unordered Categories** | `pd.get_dummies(..., dummy_na=True)` | Map $K$ categories to orthogonal basis vectors in $\mathbb{R}^K$ | Lock category schema on **$\mathcal{D}_{\text{train}}$**; use embeddings if $K \gg 10^2$ |
-| **Continuous Scaling** | $(x - \mu_{\text{train}}) / \sigma_{\text{train}}$ | Equalize feature units ($\mu=0, \sigma=1$); condition loss curvature | Fit $(\mu, \sigma)$ on **$\mathcal{D}_{\text{train}}$ only**; leave $0/1$ one-hots unscaled |
-| **Tensor Construction** | `tensor(df.to_numpy(dtype='float32'))` | Pack heterogeneous columns into contiguous `float32` buffer | Verify `(N, D)` feature and `(N,)` target shapes |
+| **模式与尺度检查** | `df.info()`, `df.describe()` | 发现 `NaN` 浮点提升、文本列、尺度差距 | 建模前检查分布与哨兵编码 |
+| **目标隔离** | `df.drop(columns='Price')`, `df['Price']` | 把设计矩阵 $\mathbf{X}$ 与目标标签 $\mathbf{y}$ 分开 | 按列名选取，绝不依赖脆弱的 `.iloc` 位置 |
+| **数值缺失** | `fillna(train_mean)` + `isna()` 标志 | 保留行而不引入选择偏倚；捕捉缺失信号 | 插补均值/中位数**只在 $\mathcal{D}_{\text{train}}$ 上拟合** |
+| **无序类别** | `pd.get_dummies(..., dummy_na=True)` | 把 $K$ 个类别映射为 $\mathbb{R}^K$ 中的正交基向量 | 在 **$\mathcal{D}_{\text{train}}$** 上锁定类别模式；$K \gg 10^2$ 时用嵌入 |
+| **连续缩放** | $(x - \mu_{\text{train}}) / \sigma_{\text{train}}$ | 统一特征单位（$\mu=0, \sigma=1$）；改善损失曲率 | $(\mu, \sigma)$ **只在 $\mathcal{D}_{\text{train}}$ 上拟合**；$0/1$ 独热列不缩放 |
+| **张量构造** | `tensor(df.to_numpy(dtype='float32'))` | 把异构列打包进连续的 `float32` 缓冲区 | 核对 `(N, D)` 特征与 `(N,)` 目标形状 |
 :::

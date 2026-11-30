@@ -6,7 +6,7 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Automatic Differentiation
 :label:`sec_autograd`
 
-In :numref:`sec_calculus`, deriving the gradient $\nabla_{\mathbf{w}} L = \mathbf{X}^\top (2\mathbf{r}) = (2, 4)$ of our two-parameter line model by hand was straightforward, whereas doing so across dozens of layers and billions of parameters would be hopeless. Modern deep learning frameworks automate this via *automatic differentiation* (*autograd*): as a program evaluates a scalar loss, the framework traces the elementary operations into a *computational graph* and traverses that graph in reverse (*backpropagation*) to apply the chain rule mechanically. Remarkably, whether a model has two parameters or a billion, a single backward sweep computes the exact gradient with respect to *all* of them at only a small constant multiple of the forward-pass cost.
+在 :numref:`sec_calculus` 中，手工推导两参数线形模型的梯度 $\nabla_{\mathbf{w}} L = \mathbf{X}^\top (2\mathbf{r}) = (2, 4)$ 还算直接；但要跨几十层、数十亿个参数这样做就毫无希望了。现代深度学习框架通过*自动微分*（*autograd*）将其自动化：当程序计算出一个标量损失时，框架会把基本运算追踪进一张*计算图*，并反向遍历该图（*反向传播*），机械地应用链式法则。值得注意的是，无论模型有两个参数还是十亿个参数，一次反向扫描都能以仅约为前向传播开销的常数倍，计算出关于*全部*参数的精确梯度。
 
 ```{.python .input #autograd-automatic-differentiation}
 %%tab mxnet
@@ -34,7 +34,7 @@ from jax import numpy as jnp
 
 ### The Forward Pass
 
-We first set up the line model $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ at $\mathbf{w} = (1, 0)$ from :numref:`sec_calculus` using framework tensors, writing only the forward pass:
+我们先沿用 :numref:`sec_calculus` 的线形模型 $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$，在 $\mathbf{w} = (1, 0)$ 处用框架张量搭建它，只写前向传播：
 
 ```{.python .input #autograd-a-simple-function-1}
 %%tab mxnet
@@ -77,19 +77,19 @@ def loss(w):
 ```
 
 :begin_tab:`mxnet, pytorch, tensorflow`
-Because recording operations and saving intermediate activations consumes memory, the framework tracks only operations that depend on parameters explicitly marked for gradients.
+由于记录运算并保存中间激活会消耗内存，框架只跟踪依赖于被显式标记为需要梯度的参数的运算。
 :end_tab:
 
 :begin_tab:`mxnet`
-Calling `w.attach_grad()` marks `w` for gradient tracking and allocates its gradient buffer `w.grad` (initialized to zeros):
+调用 `w.attach_grad()` 会把 `w` 标记为需要梯度跟踪，并为其分配梯度缓冲区 `w.grad`（初始化为零）：
 :end_tab:
 
 :begin_tab:`pytorch`
-Calling `w.requires_grad_(True)` marks `w` in place so PyTorch tracks operations involving `w` and stores the resulting gradient in `w.grad`:
+调用 `w.requires_grad_(True)` 就地标记 `w`，使 PyTorch 跟踪涉及 `w` 的运算，并把所得梯度存入 `w.grad`：
 :end_tab:
 
 :begin_tab:`tensorflow`
-Wrapping `w` in `tf.Variable` marks it as a trainable parameter that gradient tapes watch automatically:
+把 `w` 包装进 `tf.Variable` 会把它标记为可训练参数，梯度带会自动监视它：
 :end_tab:
 
 ```{.python .input #autograd-a-simple-function-2}
@@ -109,19 +109,19 @@ w = tf.Variable(w)
 ```
 
 :begin_tab:`mxnet`
-We now evaluate `L = loss(w)` inside a `with autograd.record():` block so MXNet records the operations connecting `w` to `L`:
+现在我们在 `with autograd.record():` 块内求值 `L = loss(w)`，让 MXNet 记录连接 `w` 与 `L` 的运算：
 :end_tab:
 
 :begin_tab:`pytorch`
-We now evaluate `L = loss(w)`, and PyTorch automatically records the sequence of operations connecting `w` to `L`:
+现在我们求值 `L = loss(w)`，PyTorch 会自动记录连接 `w` 与 `L` 的运算序列：
 :end_tab:
 
 :begin_tab:`tensorflow`
-We now evaluate `L = loss(w)` inside a `with tf.GradientTape() as t:` block so TensorFlow records the operations connecting `w` to `L` on the tape `t`:
+现在我们在 `with tf.GradientTape() as t:` 块内求值 `L = loss(w)`，让 TensorFlow 把连接 `w` 与 `L` 的运算记录到带子 `t` 上：
 :end_tab:
 
 :begin_tab:`jax`
-JAX takes a purely functional approach: arrays carry no mutable gradient buffers, so evaluating `loss(w)` on its own runs ordinary array arithmetic and returns `1.0`. Instead, `jax.grad(loss)` will trace `loss` when we differentiate it below:
+JAX 采用纯函数式的方式：数组不携带可变的梯度缓冲区，因此单独求值 `loss(w)` 只会运行普通的数组运算并返回 `1.0`。相反，`jax.grad(loss)` 会在下面我们求导时追踪 `loss`：
 :end_tab:
 
 ```{.python .input #autograd-a-simple-function-3}
@@ -150,32 +150,32 @@ loss(w)
 ```
 
 :begin_tab:`pytorch`
-Notice `grad_fn=<SumBackward0>` on `L`, recording the final operation in the computational graph.
+注意 `L` 上的 `grad_fn=<SumBackward0>`，它记录了计算图中的最后一个运算。
 :end_tab:
 
-The recorded trace forms the *computational graph* shown in :numref:`fig_autograd_graph`, breaking the loss into four primitive operations: $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w}$, $\mathbf{r} = \hat{\mathbf{y}} - \mathbf{y}$, $\mathbf{s} = \mathbf{r} \odot \mathbf{r}$, and $L = \sum_i s_i$.
+记录下的轨迹构成 :numref:`fig_autograd_graph` 所示的*计算图*，把损失分解为四个基本运算：$\hat{\mathbf{y}} = \mathbf{X}\mathbf{w}$、$\mathbf{r} = \hat{\mathbf{y}} - \mathbf{y}$、$\mathbf{s} = \mathbf{r} \odot \mathbf{r}$ 与 $L = \sum_i s_i$。
 
-![The computational graph of $L = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ at $\mathbf{w} = (1, 0)$, with one node for $\mathbf{w}$ and for each value computed from it; the constants $\mathbf{X}$ and $\mathbf{y}$ are not drawn, and $\mathbf{r} \odot \mathbf{r}$ is the elementwise square. Each node shows its value (black) and the gradient of $L$ with respect to it (red). The forward pass (blue) runs from left to right; the backward pass (red) starts from $1$ at $L$ and applies the local rule of each operation, from right to left.](../img/autograd-comp-graph.svg)
+![$L = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ 在 $\mathbf{w} = (1, 0)$ 处的计算图，$\mathbf{w}$ 及由它算出的每个值各有一个节点；常数 $\mathbf{X}$ 与 $\mathbf{y}$ 不画出，$\mathbf{r} \odot \mathbf{r}$ 即逐元素平方。每个节点显示其值（黑色）和 $L$ 对它的梯度（红色）。前向传播（蓝色）从左到右；反向传播（红色）从 $L$ 处的 $1$ 出发，自右向左应用每个运算的局部法则。](../img/autograd-comp-graph.svg)
 :label:`fig_autograd_graph`
 
 ### The Backward Pass
 
-Triggering the backward pass propagates sensitivities from $\partial L/\partial L = 1$ at the output back to $\mathbf{w}$ through each node's local derivative rule,
+触发反向传播会把敏感度从输出端的 $\partial L/\partial L = 1$ 出发，经由每个节点的局部求导规则传回 $\mathbf{w}$，
 
 $$\nabla_{\mathbf{s}} L = \mathbf{1} \to \nabla_{\mathbf{r}} L = 2\mathbf{r} \to \nabla_{\hat{\mathbf{y}}} L = 2\mathbf{r} \to \nabla_{\mathbf{w}} L = \mathbf{X}^\top(2\mathbf{r}),$$
 
-reproducing $(2, 4)$:
+复现出 $(2, 4)$：
 
 :begin_tab:`mxnet, pytorch`
-`L.backward()` runs the backward pass and stores the gradient in `w.grad`.
+`L.backward()` 运行反向传播，并把梯度存入 `w.grad`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`t.gradient(L, w)` computes the gradient of `L` with respect to `w` from the tape `t`.
+`t.gradient(L, w)` 从带子 `t` 计算 `L` 关于 `w` 的梯度。
 :end_tab:
 
 :begin_tab:`jax`
-`jax.grad(loss)(w)` evaluates the gradient function at `w`.
+`jax.grad(loss)(w)` 在 `w` 处求值梯度函数。
 :end_tab:
 
 ```{.python .input #autograd-a-simple-function-4}
@@ -200,17 +200,17 @@ t.gradient(L, w)
 jax.grad(loss)(w)
 ```
 
-Because local backward rules require intermediate activations from the forward pass (such as $\mathbf{r}$ and $\mathbf{X}$), training consumes substantially more memory than inference (:numref:`fig_autograd_memory`).
+由于局部反向规则需要前向传播的中间激活（如 $\mathbf{r}$ 与 $\mathbf{X}$），训练消耗的内存远多于推理（:numref:`fig_autograd_memory`）。
 
-![Memory during a forward pass through four layers with outputs $\mathbf{h}_1, \ldots, \mathbf{h}_4$. (a) When gradients are tracked, every output is kept, because the backward pass (red) will need it. (b) When they are not, as during inference, an output can be freed as soon as the next layer has used it.](../img/autograd-activation-memory.svg)
+![穿过输出为 $\mathbf{h}_1, \ldots, \mathbf{h}_4$ 的四层时前向传播的内存占用。(a) 跟踪梯度时，每个输出都被保留，因为反向传播（红色）会用到它。(b) 不跟踪时（如推理期间），一旦下一层用完某个输出，就可以立即释放。](../img/autograd-activation-memory.svg)
 :label:`fig_autograd_memory`
 
 ### Repeated Backward Passes
 
-What happens when we evaluate the gradient a second time at the same parameter vector $\mathbf{w}$?
+在同一个参数向量 $\mathbf{w}$ 上第二次求值梯度会发生什么？
 
 :begin_tab:`jax`
-Because `jax.grad(loss)(w)` is a pure function that returns a fresh array on every call and stores no state on `w`, calling it repeatedly always returns `(2, 4)` without side effects; to accumulate gradients across micro-batches, you simply sum the returned arrays explicitly.
+由于 `jax.grad(loss)(w)` 是纯函数，每次调用都返回新数组、不在 `w` 上存储任何状态，重复调用总是返回 `(2, 4)` 且无副作用；若要跨微批次累积梯度，只需显式把返回的数组相加。
 :end_tab:
 
 ```{.python .input #autograd-a-simple-function-6}
@@ -236,35 +236,35 @@ t.gradient(L, w)  # a new tensor; nothing is stored in w
 ```
 
 :begin_tab:`mxnet`
-MXNet overwrites `w.grad` on each new backward pass by default, returning `(2, 4)` again.
+MXNet 默认在每次新的反向传播时覆写 `w.grad`，再次返回 `(2, 4)`。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch, `w.grad` becomes `(4, 8)` because PyTorch *adds* each new gradient into `w.grad` by default, which makes summing gradients across micro-batches or multiple loss terms convenient. In a standard training loop, always clear the buffer before the next step via `w.grad.zero_()`.
+在 PyTorch 中，`w.grad` 变成 `(4, 8)`，因为 PyTorch 默认把每个新梯度*累加*进 `w.grad`，这使得跨微批次或多损失项求和梯度很方便。在标准训练循环中，下一步之前务必用 `w.grad.zero_()` 清空缓冲区。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`t.gradient(L, w)` returns a fresh tensor without storing state on `w`, giving `(2, 4)` again; to accumulate gradients across micro-batches, sum the returned tensors explicitly.
+`t.gradient(L, w)` 返回一个新张量而不在 `w` 上存储状态，因此再次得到 `(2, 4)`；若要跨微批次累积梯度，请显式把返回的张量相加。
 :end_tab:
 
 ### Vector-Valued Functions
 
-When an operation produces a vector of $m$ outputs $\mathbf{u} \in \mathbb{R}^m$ from $n$ inputs $\mathbf{x} \in \mathbb{R}^n$ with $m \times n$ Jacobian $\mathbf{J}$, a backward pass seeded with a weight vector $\mathbf{v} \in \mathbb{R}^m$ computes the transposed *vector--Jacobian product* $\mathbf{J}^\top \mathbf{v} = \nabla_{\mathbf{x}}(\mathbf{v}^\top \mathbf{u})$ without materializing $\mathbf{J}$. Passing $\mathbf{v} = \mathbf{1}$ on the per-example squared errors $(r_1^2, r_2^2, r_3^2)$ differentiates their sum:
+当某个运算从 $n$ 个输入 $\mathbf{x} \in \mathbb{R}^n$ 产生 $m$ 个输出 $\mathbf{u} \in \mathbb{R}^m$（雅可比为 $m \times n$ 的 $\mathbf{J}$）时，以权重向量 $\mathbf{v} \in \mathbb{R}^m$ 播种的逆向传播会计算转置的*向量–雅可比积* $\mathbf{J}^\top \mathbf{v} = \nabla_{\mathbf{x}}(\mathbf{v}^\top \mathbf{u})$，而无需实际生成 $\mathbf{J}$。在逐样本平方误差 $(r_1^2, r_2^2, r_3^2)$ 上传入 $\mathbf{v} = \mathbf{1}$，即对其求和求导：
 
 :begin_tab:`mxnet`
-`losses.backward(v)` accepts $\mathbf{v}$ (defaulting to $\mathbf{1}$ if omitted).
+`losses.backward(v)` 接受 $\mathbf{v}$（省略时默认为 $\mathbf{1}$）。
 :end_tab:
 
 :begin_tab:`pytorch`
-Calling `backward()` on a non-scalar tensor requires passing $\mathbf{v}$ explicitly via `gradient=torch.ones(3)` (equivalent to `losses.sum().backward()`).
+对非标量张量调用 `backward()` 需要通过 `gradient=torch.ones(3)` 显式传入 $\mathbf{v}$（等价于 `losses.sum().backward()`）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`t.gradient` accepts $\mathbf{v}$ via `output_gradients` (defaulting to $\mathbf{1}$ if omitted).
+`t.gradient` 通过 `output_gradients` 接受 $\mathbf{v}$（省略时默认为 $\mathbf{1}$）。
 :end_tab:
 
 :begin_tab:`jax`
-`jax.vjp(losses, w)` returns the forward value and a function mapping $\mathbf{v}$ to $(\mathbf{J}^\top\mathbf{v},)$.
+`jax.vjp(losses, w)` 返回前向值和一个把 $\mathbf{v}$ 映射到 $(\mathbf{J}^\top\mathbf{v},)$ 的函数。
 :end_tab:
 
 ```{.python .input #autograd-backward-for-non-scalar-variables}
@@ -303,21 +303,21 @@ vjp(jnp.ones(3))[0]  # v = 1
 
 ### Detaching Values
 
-*Detaching* a tensor creates a view or copy with the same numerical values but no link to its ancestors in the computational graph, so backpropagation treats it as a constant. Consider $u = x^2$ and $z = u x$ on $\mathbf{x} = (0, 1, 2, 3)$ (:numref:`fig_autograd_detach`): when $u$ is attached, gradient flows along both paths to give $\partial z/\partial x = 3x^2$; when $u$ is detached to $c$, differentiating $z = c x$ treats $c$ as a constant and gives $\partial z/\partial x = c = x^2$ (essential whenever a network computes its own bootstrap target, as in deep Q-learning, :numref:`sec_dqn`).
+*分离*（detach）一个张量会得到数值相同、但与计算图中祖先断开链接的视图或副本，因此反向传播会把它当作常数处理。考虑在 $\mathbf{x} = (0, 1, 2, 3)$ 上的 $u = x^2$ 与 $z = u x$（:numref:`fig_autograd_detach`）：当 $u$ 保持连接时，梯度沿两条路径流动，给出 $\partial z/\partial x = 3x^2`；当 $u` 被分离为 `c` 时，对 $z = c x$ 求导会把 `c` 当作常数，得到 $\partial z/\partial x = c = x^2$（当网络计算自己的自举目标时——如深度 Q 学习（:numref:`sec_dqn`）——这一点至关重要）。
 
-![The product $z = ux$ with $u = x^2$, (a) attached and (b) detached. Blue arrows are operations of the forward pass; red arrows show the backward pass, labeled with the local derivatives it multiplies by. Detaching $u$ creates a constant $c$ with the same value and no connection to $x$.](../img/autograd-detach.svg)
+![乘积 $z = ux$（其中 $u = x^2$）：(a) 保持连接；(b) 已分离。蓝色箭头是前向传播的运算；红色箭头是反向传播，并标注了它所乘的局部导数。分离 $u$ 会创建一个值相同、但与 $x$ 无连接的常数 $c$。](../img/autograd-detach.svg)
 :label:`fig_autograd_detach`
 
 :begin_tab:`mxnet, pytorch`
-`u.detach()` returns a tensor sharing `u`'s values but stripped of its history.
+`u.detach()` 返回一个共享 `u` 的值、但剥离了其历史的张量。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`tf.stop_gradient(u)` passes `u` forward while blocking backward gradients.
+`tf.stop_gradient(u)` 让 `u` 向前传递，同时阻断反向梯度。
 :end_tab:
 
 :begin_tab:`jax`
-`jax.lax.stop_gradient(u)` blocks gradients inside a differentiated function.
+`jax.lax.stop_gradient(u)` 在被微分的函数内部阻断梯度。
 :end_tab:
 
 ```{.python .input #autograd-detaching-computation-1}
@@ -364,7 +364,7 @@ def z(x):
 jax.grad(lambda x: z(x).sum())(x)
 ```
 
-By contrast, if we compute `z = u * x` directly without detaching `u`, backpropagation flows through both factors of $z = x^3$ and returns $\partial z / \partial x = 3x^2 = (0, 3, 12, 27)$:
+相比之下，如果直接计算 `z = u * x` 而不分离 `u`，反向传播会流过 $z = x^3$ 的两个因子，返回 $\partial z / \partial x = 3x^2 = (0, 3, 12, 27)$：
 
 ```{.python .input #autograd-detaching-computation-2}
 %%tab mxnet
@@ -398,22 +398,22 @@ jax.grad(lambda x: (x * x * x).sum())(x)
 
 ### Disabling Gradient Tracking
 
-During validation, inference, or parameter updates $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$, we disable gradient tracking so those operations are not recorded on the loss graph:
+在验证、推理或参数更新 $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$ 期间，我们关闭梯度跟踪，使这些运算不被记录到损失的计算图中：
 
 :begin_tab:`mxnet`
-Code outside `autograd.record()` runs unrecorded; `w[:] = ...` updates `w` in place while keeping `w.grad`.
+`autograd.record()` 之外的代码不会被记录；`w[:] = ...` 就地更新 `w` 并保留 `w.grad`。
 :end_tab:
 
 :begin_tab:`pytorch`
-`with torch.no_grad():` disables tracking (required when modifying a leaf tensor with `requires_grad=True` in place).
+`with torch.no_grad():` 会禁用跟踪（在就地修改带 `requires_grad=True` 的叶子张量时必需）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Code outside `tf.GradientTape` runs unrecorded; `w.assign_sub(...)` updates `w` in place.
+`tf.GradientTape` 之外的代码不会被记录；`w.assign_sub(...)` 就地更新 `w`。
 :end_tab:
 
 :begin_tab:`jax`
-Outside `jax.grad`, array arithmetic runs untraced.
+在 `jax.grad` 之外，数组运算不被追踪。
 :end_tab:
 
 ```{.python .input #autograd-turning-off-gradient-tracking-1}
@@ -451,7 +451,7 @@ As in :numref:`sec_calculus`, one step with $\eta = 0.1$ moves $\mathbf{w}$ from
 ### Control Flow
 :label:`subsec_autograd_control_flow`
 
-Because autograd records the sequence of elementary operations that *actually executed* on a given input, it differentiates Python functions containing data-dependent `while` loops and `if`/`else` branches directly:
+自动微分记录的是在给定输入上*实际执行的*基本运算序列，因此它可以直接对包含数据相关的 `while` 循环和 `if`/`else` 分支的 Python 函数求导：
 
 ```{.python .input #autograd-gradients-and-python-control-flow-1}
 %%tab mxnet
@@ -505,7 +505,7 @@ def f(a):
     return c
 ```
 
-For any nonzero scalar $a$ (at $a = 0$ the `while` loop would never terminate), `f(a)` performs a fixed sequence of multiplications by $2$ (and possibly $100$), so `f(a) = k * a` is piecewise linear with local slope $k = f(a)/a$ (:numref:`fig_autograd_dynamic`). Specifically, $a = 0.3$ doubles $12$ times to reach $0.3 \times 2^{12} = 1228.8 \ge 1000$ and takes the positive branch ($k = 2^{12} = 4096$), whereas $a = -0.75$ doubles $11$ times to $-1536$ and takes the `else` branch ($k = 100 \times 2^{11} = 204{,}800$). Autograd recovers both slopes:
+对任意非零标量 $a$（$a = 0$ 时 `while` 循环永不终止），`f(a)` 执行固定次数的乘 $2$ 运算（可能还有乘 $100$），因此 `f(a) = k * a` 是分段线性的，局部斜率 $k = f(a)/a`（:numref:`fig_autograd_dynamic`）。具体来说，$a = 0.3` 翻倍 $12$ 次达到 $0.3 \times 2^{12} = 1228.8 \ge 1000`，走正分支（$k = 2^{12} = 4096`）；而 $a = -0.75` 翻倍 $11$ 次到 $-1536$，走 `else` 分支（$k = 100 \times 2^{11} = 204{,}800$）。自动微分恢复出两种斜率：
 
 ```{.python .input #autograd-gradients-and-python-control-flow-2}
 %%tab mxnet
@@ -550,12 +550,12 @@ for value in (0.3, -0.75):
 ![The graphs recorded by `f` for two inputs. For $a = 0.3$, `f` doubles $a$ $12$ times and the first branch runs; for $a = -0.75$, it doubles $a$ $11$ times and the second branch runs. Each graph is linear in $a$, with its own slope.](../img/autograd-dynamic.svg)
 :label:`fig_autograd_dynamic`
 
-Keep in mind that autograd differentiates the *executed trace* rather than the abstract mathematical function: at a threshold point where the loop count jumps, $f(a)$ is discontinuous, yet autograd returns the slope of whichever branch ran.
+请记住，自动微分求导的是*实际执行的轨迹*而非抽象的数学函数：在循环次数跳变的阈值点上，$f(a)$ 是不连续的，而自动微分返回的只是实际运行的那个分支的斜率。
 
 ## Forward and Reverse Mode
 :label:`subsec_autograd_fwd_rev`
 
-For a mapping $\mathbf{f} : \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mathbf{J}$, the chain rule can be traversed in either direction (:numref:`fig_autograd_fwd_rev`; see :citet:`Wengert.1964,Linnainmaa.1970` and :numref:`sec_mdl-matrix-calculus-autodiff`):
+对于以 $m \times n$ 雅可比 $\mathbf{J}$ 定义的映射 $\mathbf{f} : \mathbb{R}^n \to \mathbb{R}^m$，链式法则可以沿任一方向遍历（:numref:`fig_autograd_fwd_rev`；见 :citet:`Wengert.1964,Linnainmaa.1970` 与 :numref:`sec_mdl-matrix-calculus-autodiff`）：
 
 * **Reverse mode (vector--Jacobian product, VJP):** A reverse sweep seeded with $\mathbf{v} \in \mathbb{R}^m$ at the outputs computes $\mathbf{J}^\top \mathbf{v}$; seeding with the $j^\textrm{th}$ standard basis vector $\mathbf{v} = \mathbf{e}_j$ extracts row $j$ of $\mathbf{J}$ ($m$ sweeps for the full Jacobian).
 * **Forward mode (Jacobian--vector product, JVP):** A forward sweep seeded with a tangent $\mathbf{d} \in \mathbb{R}^n$ at the inputs propagates derivatives forward alongside values to compute $\mathbf{J}\mathbf{d}$; seeding with $\mathbf{d} = \mathbf{e}_i$ extracts column $i$ of $\mathbf{J}$ ($n$ sweeps for the full Jacobian, with constant $2\times$ memory overhead).
@@ -564,121 +564,99 @@ For a mapping $\mathbf{f} : \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jac
 :label:`fig_autograd_fwd_rev`
 
 :begin_tab:`mxnet`
-MXNet implements reverse-mode automatic differentiation only.
+MXNet 仅实现反向模式自动微分。
 :end_tab:
 
 :begin_tab:`pytorch`
-PyTorch provides `torch.func.vjp`, `torch.func.jvp`, `torch.func.jacrev`, and `torch.func.jacfwd`.
+PyTorch 提供 `torch.func.vjp`、`torch.func.jvp`、`torch.func.jacrev` 与 `torch.func.jacfwd`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow provides `GradientTape.jacobian` (reverse mode) and `tf.autodiff.ForwardAccumulator` (forward mode).
+TensorFlow 提供 `GradientTape.jacobian`（反向模式）与 `tf.autodiff.ForwardAccumulator`（正向模式）。
 :end_tab:
 
 :begin_tab:`jax`
-JAX provides `jax.vjp`, `jax.jvp`, `jax.jacrev`, and `jax.jacfwd`.
+JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
 :end_tab:
 
-A scalar loss function has $m = 1$ output and $n$ parameters, so its Jacobian is a single row $\nabla_{\mathbf{w}} L^\top$. Reverse mode (*backpropagation*) computes all $n$ components of the gradient in *one sweep*, whereas forward mode would require $n$ sweeps, which explains why reverse mode is universal for training deep networks.
+标量损失函数有 $m = 1$ 个输出和 $n$ 个参数，其雅可比是单行 $\nabla_{\mathbf{w}} L^\top$。反向模式（*反向传播*）在*一次扫描*中算出梯度的全部 $n$ 个分量，而正向模式需要 $n$ 次扫描——这解释了为什么反向模式在训练深度网络中如此普遍。
 
 ## Summary
 
-Automatic differentiation traces the elementary operations of a forward pass into a computational graph and applies local derivative rules in reverse to compute exact gradients, reproducing $\nabla_{\mathbf{w}} L = (2, 4)$ on our line model without hand-written derivative code. Detaching an intermediate value severs its history so backpropagation treats it as a constant, while disabling gradient tracking keeps parameter updates and inference evaluations off the graph and avoids caching forward activations. Because the graph records the operations that actually executed on a given input, autograd differentiates seamlessly through Python loops and conditionals. Finally, one forward-mode sweep computes a Jacobian--vector product $\mathbf{J}\mathbf{d}$ (one column per basis seed) whereas one reverse-mode sweep computes a vector--Jacobian product $\mathbf{J}^\top\mathbf{v}$ (one row per basis seed), so for a scalar loss ($m = 1$) a single reverse sweep yields the entire $n$-parameter gradient.
+自动微分把前向传播的基本运算追踪进计算图，并反向应用局部求导规则来计算精确梯度，在无需手写导数代码的情况下在我们的线形模型上复现出 $\nabla_{\mathbf{w}} L = (2, 4)$。分离中间值会切断其历史，使反向传播把它当作常数；关闭梯度跟踪则让参数更新和推理求值不进入计算图，并避免缓存前向激活。由于计算图记录的是在给定输入上实际执行的运算，自动微分可以无缝地对 Python 循环和条件分支求导。最后，一次正向模式扫描计算雅可比–向量积 $\mathbf{J}\mathbf{d}$（每个基种子一列），而一次反向模式扫描计算向量–雅可比积 $\mathbf{J}^\top\mathbf{v}$（每个基种子一行），因此对标量损失（$m = 1$），单次反向扫描即得整个 $n$ 参数梯度。
 
 ## Exercises
 
 :begin_tab:`mxnet`
-1. [code] **Detached intermediates.** Let `u = x * x` and `c = u.detach()`,
-   and consider `z = c * c`, `z = u * c`, and `z = u * u`. For each `z`,
-   compute `u`, `c`, and `z` afresh inside an `autograd.record()` scope and
-   call `z.backward()`. Before running any code, predict the outcome of each
-   call, including the resulting `x.grad`. Check your predictions, and
-   explain the ratio between the gradients for `z = u * c` and `z = u * u`.
+1. [code] **Detached intermediates.** 设 `u = x * x`、`c = u.detach()`，
+   并考虑 `z = c * c`、`z = u * c` 与 `z = u * u`。对每个 `z`，
+   在 `autograd.record()` 作用域内重新计算 `u`、`c`、`z`，
+   并调用 `z.backward()`。在运行任何代码之前，预测每次调用的结果，
+   包括得到的 `x.grad`。核对预测，并解释
+   `z = u * c` 与 `z = u * u` 的梯度之比。
 
-2. [code] **Manual parameter updates.** Perform the gradient step of this
-   section as `w = w - 0.1 * w.grad` instead of `w[:] = w - 0.1 * w.grad`,
-   and inspect `w.grad`. Explain what the rebinding has done to the buffer
-   allocated by `attach_grad`, predict what a second recorded forward pass
-   followed by `backward` does, and check.
+2. [code] **Manual parameter updates.** 把本节的梯度步改写为
+   `w = w - 0.1 * w.grad`（而非 `w[:] = w - 0.1 * w.grad`），
+   并检查 `w.grad`。解释重新绑定对 `attach_grad` 分配的
+   缓冲区做了什么，预测第二次记录前向传播加
+   `backward` 会发生什么，并核对。
 :end_tab:
 
 :begin_tab:`pytorch`
-1. [code] **Detached intermediates.** Let `u = x * x` and `c = u.detach()`,
-   and consider `z = c * c`, `z = u * c`, and `z = u * u`. For each `z`,
-   recompute `u` and `c`, reset `x.grad`, and call `backward` on the sum of
-   the entries of `z`. Before running any code, predict the outcome of each
-   call, including the resulting `x.grad`. Check your predictions, and
-   explain the ratio between the gradients for `z = u * c` and `z = u * u`.
+1. [code] **Detached intermediates.** 设 `u = x * x`、`c = u.detach()`，
+   并考虑 `z = c * c`、`z = u * c` 与 `z = u * u`。对每个 `z`，
+   重算 `u` 与 `c`，重置 `x.grad`，并对 `z` 的条目之和
+   调用 `backward`。在运行任何代码之前，预测每次调用的结果，
+   包括得到的 `x.grad`。核对预测，并解释
+   `z = u * c` 与 `z = u * u` 的梯度之比。
 
-2. [code] **Manual parameter updates.** Perform the gradient step of this
-   section as `w = w - 0.1 * w.grad`, outside `torch.no_grad()`, and inspect
-   `w.requires_grad`, `w.grad_fn`, `w.is_leaf`, and `w.grad`. Explain what
-   the update has done to the graph, predict what a second forward and
-   backward pass leaves in `w.grad`, and check.
+2. [code] **Manual parameter updates.** 把本节的梯度步写为
+   `w = w - 0.1 * w.grad`（放在 `torch.no_grad()` 之外），并检查
+   `w.requires_grad`、`w.grad_fn`、`w.is_leaf` 与 `w.grad`。解释这次更新
+   对计算图做了什么，预测第二次前向与反向传播后 `w.grad` 中
+   留下什么，并核对。
 :end_tab:
 
 :begin_tab:`tensorflow`
-1. [code] **Detached intermediates.** Let `u = x * x` and
-   `c = tf.stop_gradient(u)` inside a persistent `tf.GradientTape` `t`.
-   Before running any code, predict `t.gradient(z, x)` for each of
-   `z = c * c`, `z = u * c`, and `z = u * u`, all computed inside `t`. Check
-   your predictions, and explain the ratio between the results for
-   `z = u * c` and `z = u * u`.
+1. [code] **Detached intermediates.** 在持久的 `tf.GradientTape` `t` 内设
+   `u = x * x` 与 `c = tf.stop_gradient(u)`。
+   在运行任何代码之前，对在 `t` 内计算的
+   `z = c * c`、`z = u * c` 与 `z = u * u` 分别预测 `t.gradient(z, x)`。
+   核对预测，并解释 `z = u * c` 与
+   `z = u * u` 的结果之比。
 
-2. [code] **Manual parameter updates.** Perform the gradient step of this
-   section as `w = w - 0.1 * g`, where `g` is the gradient returned by the
-   tape, instead of with `assign_sub`, and inspect `type(w)`. Predict what
-   `gradient` returns for a second forward pass under a new tape, check, and
-   explain why a training loop updates variables with `assign_sub`.
+2. [code] **Manual parameter updates.** 把本节的梯度步写为
+   `w = w - 0.1 * g`（`g` 是带子返回的梯度），而非用 `assign_sub`，
+   并检查 `type(w)`。预测在新带子下对第二次前向传播调用
+   `gradient` 的返回值，核对，并解释为什么训练循环要用
+   `assign_sub` 来更新变量。
 :end_tab:
 
 :begin_tab:`jax`
-1. [code] **Detached intermediates.** Write three functions of `x` that
-   compute `u = x * x` and `c = jax.lax.stop_gradient(u)` and return
-   `c * c`, `u * c`, and `u * u`, respectively. Before running any code,
-   predict the gradient of the sum of the entries of each result with
-   respect to `x`. Check your predictions with `jax.grad`, and explain the
-   ratio between the results for `u * c` and `u * u`.
+1. [code] **Detached intermediates.** 编写三个关于 `x` 的函数，计算
+   `u = x * x` 与 `c = jax.lax.stop_gradient(u)`，分别返回
+   `c * c`、`u * c` 与 `u * u`。在运行任何代码之前，
+   预测每个结果的条目之和关于 `x` 的梯度。用 `jax.grad`
+   核对预测，并解释 `u * c` 与 `u * u` 的结果之比。
 
-2. [code] **Manual parameter updates.** Let `w = jnp.arange(4.0)` and
-   `g = lambda x: (w * x).sum()`, which reads `w` from the enclosing scope.
-   Predict `jax.grad(g)(x)`, check, and state with respect to which array
-   `jax.grad` differentiates. Then rewrite `g` so that `jax.grad` returns
-   the gradient of `(w * x).sum()` with respect to `w`, use it for one
-   update of `w` with learning rate 0.1, and explain what this implies for
-   how a JAX training loop must pass the parameters to the loss function.
+2. [code] **Manual parameter updates.** 设 `w = jnp.arange(4.0)` 与
+   `g = lambda x: (w * x).sum()`，它从外围作用域读取 `w`。
+   预测 `jax.grad(g)(x)`，核对，并说明 `jax.grad` 关于哪个数组求导。
+   然后改写 `g`，使 `jax.grad` 返回 `(w * x).sum()` 关于 `w` 的梯度，
+   用它以学习率 0.1 更新一次 `w`，并解释这对 JAX 训练循环
+   把参数传给损失函数的方式意味着什么。
 :end_tab:
 
-3. [code] **From scalar to vector input.** Replace the scalar input `a` of
-   the function `f` defined in :numref:`subsec_autograd_control_flow` by a
-   random vector of length 5, and differentiate the sum of the entries of
-   `fa = f(a)` with respect to `a`.
-    1. Express `f(a)` in terms of `a`, and give the Jacobian of `f` at `a`
-       and the gradient of the sum of the entries of `fa`.
-    1. Compute this gradient with automatic differentiation and check
-       whether it still equals `fa / a` elementwise.
-    1. Describe the set of inputs `a` at which `f` jumps. Which part of
-       this set has no counterpart for a scalar input?
+3. [code] **From scalar to vector input.** 把 :numref:`subsec_autograd_control_flow` 中定义的函数 `f` 的标量输入 `a` 换成长为 5 的随机向量，并对 `fa = f(a)` 的条目之和关于 `a` 求导。
+    1. 用 `a` 表示 `f(a)`，并给出 `f` 在 `a` 处的雅可比以及 `fa` 条目之和的梯度。
+    1. 用自动微分计算该梯度，并检查它是否仍在逐元素意义上等于 `fa / a`。
+    1. 描述 `f` 发生跳变的输入 `a` 的集合。该集合的哪一部分在标量输入下没有对应物？
 
-1. [code] **Programs versus functions.** Automatic differentiation
-   differentiates the operations that a program executes, not the function
-   that the program computes.
-    1. The functions $|x|$ and $\sqrt{x^2}$ are equal. Compute the
-       derivative of each at $x = 0$ by automatic differentiation, using the
-       framework's absolute value and square root. Explain both results from
-       the local derivatives of the operations involved. Neither function
-       has a derivative at $0$; which of the two results does more harm in
-       training, and why?
-    1. Write a program that returns $x^2$ for every input $x$ but whose
-       automatic derivative at $x = 0$ is $1$ instead of $0$. Explain why
-       automatic differentiation cannot detect the difference.
+1. [code] **Programs versus functions.** 自动微分求导的是程序执行的运算，而非程序计算的函数。
+    1. 函数 $|x|$ 与 $\sqrt{x^2}$ 相等。用自动微分、以框架的绝对值和平方根分别计算二者在 $x = 0$ 处的导数。从所涉运算的局部导数解释两个结果。两个函数在 $0$ 处都没有导数；哪个结果在训练中危害更大，为什么？
+    1. 编写一个对每个输入 $x` 都返回 `$x^2`、但在 `$x = 0` 处的自动导数是 `$1` 而非 `$0$ 的程序。解释为什么自动微分无法察觉这种差别。
 
-1. **Cost of second derivatives.** ● The counting argument in
-   :numref:`subsec_autograd_fwd_rev` puts the cost of the gradient of a
-   scalar loss with $n$ parameters at one reverse sweep. Use the same argument to
-   estimate, in units of function evaluations, the cost of the full Hessian
-   (the $n \times n$ matrix of second derivatives) and the cost of a single
-   Hessian–vector product. Explain the difference between the two costs.
+1. **Cost of second derivatives.** ● :numref:`subsec_autograd_fwd_rev` 中的计数论证把含 $n$ 个参数的标量损失的梯度代价定为一次反向扫描。用同一论证估计完整 Hessian（$n \times n$ 的二阶导数矩阵）的代价以及单个 Hessian–向量积的代价（以函数求值次数为单位）。解释两种代价的差异。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/34)
@@ -702,7 +680,7 @@ Automatic differentiation traces the elementary operations of a forward pass int
 ::: {.cover}
 [Dive into Deep Learning · §1.5]{.kicker}
 
-Automatic Differentiation: Computational Graphs, Reverse-Mode AD, and Dynamic Programs<br>**forward & reverse mode · computational graphs · VJPs · detaching & memory control · dynamic control flow**
+Automatic Differentiation: Computational Graphs, Reverse-Mode AD, and Dynamic Programs<br>**正向与反向模式 · 计算图 · VJP · 分离与内存控制 · 动态控制流**
 :::
 :::
 
@@ -912,8 +890,8 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 
 ::: {.col}
-- **Without `detach()` (`z = u * x`):**
-  Both paths from $\mathbf{x}$ to $\mathbf{z}$ carry gradients, yielding the full cubic derivative $\nabla_{\mathbf{x}} \sum_i z_i = 3\mathbf{x}^2 = [0, 3, 12, 27]^\top$:
+- **不使用 `detach()`（`z = u * x`）：**
+  从 $\mathbf{x}$ 到 $\mathbf{z}$ 的两条路径都携带梯度，给出完整的三次导数 $\nabla_{\mathbf{x}} \sum_i z_i = 3\mathbf{x}^2 = [0, 3, 12, 27]^\top$：
 
 @autograd-detaching-computation-2
 :::
@@ -975,27 +953,27 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 
 ::: {.slide title="Concept Check: Activation Memory, Detach, and Accumulation Bugs" only="pytorch"}
-[Check Your Understanding]{.kicker}
+[检验理解]{.kicker}
 
-Predict the behavior and gradient outcome in each scenario:
+预测每种情形下的行为与梯度结果：
 
 1. **Missing reset:** You evaluate 3 micro-batches and call `L.backward()` on each without calling `w.grad.zero_()`. What does `w.grad` hold?
 2. **Detached branches:** Let `u = x * x` and `c = u.detach()` (or `stop_gradient(u)`). What is $\nabla_{\mathbf{x}} \sum_i z_i$ for (a) `z = u * u`, (b) `z = u * c`, and (c) `z = c * c`?
 3. **Forward vs. reverse sweeps:** A physics simulator maps $n = 3$ wing-shape parameters to $m = 10^6$ mesh pressures. Which AD mode computes the full $10^6 \times 3$ Jacobian faster, and in how many sweeps?
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **The sum of all 3 micro-batch gradients** ($\sum_{b=1}^3 \nabla_{\mathbf{w}} L_b$). Intentional for micro-batch gradient accumulation; a bug if you already stepped the optimizer after micro-batches 1 and 2.
-2. (a) `z = u * u = x^4` $\implies$ **$4\mathbf{x}^3$**; (b) `z = u * c = c * x^2` $\implies$ **$2c\mathbf{x} = 2\mathbf{x}^3$** (half of $4\mathbf{x}^3$, since one factor is frozen); (c) `z = c * c` has no active path to `x` $\implies$ **$0$** (or no `grad_fn`).
-3. **Forward mode (JVP)** needs only **$n = 3$ sweeps** (one per column), whereas reverse mode needs $m = 10^6$ sweeps (one per row).
+1. **全部 3 个微批次梯度之和**（$\sum_{b=1}^3 \nabla_{\mathbf{w}} L_b$）。用于微批次梯度累积是有意的；如果你已在微批次 1 和 2 之后执行过优化器步进，这就是 bug。
+2. (a) `z = u * u = x^4` $\implies$ **$4\mathbf{x}^3$**；(b) `z = u * c = c * x^2` $\implies$ **$2c\mathbf{x} = 2\mathbf{x}^3$**（是 $4\mathbf{x}^3$ 的一半，因为一个因子被冻结）；(c) `z = c * c` 到 `x` 没有活跃路径 $\implies$ **$0$**（或没有 `grad_fn`）。
+3. **正向模式（JVP）** 只需 **$n = 3$ 次扫描**（每列一次），而反向模式需要 $m = 10^6$ 次扫描（每行一次）。
 :::
 :::
 
 ::: {.slide title="Concept Check: Activation Memory, Detach, and Accumulation Bugs" except="pytorch"}
-[Check Your Understanding]{.kicker}
+[检验理解]{.kicker}
 
-Predict the behavior and gradient outcome in each scenario:
+预测每种情形下的行为与梯度结果：
 
 1. **Micro-batches:** You run the backward pass on 3 micro-batches in a row. What does the last gradient hold, and how do you accumulate all three?
 2. **Detached branches:** Let `u = x * x` and `c = u.detach()` (or `stop_gradient(u)`). What is $\nabla_{\mathbf{x}} \sum_i z_i$ for (a) `z = u * u`, (b) `z = u * c`, and (c) `z = c * c`?

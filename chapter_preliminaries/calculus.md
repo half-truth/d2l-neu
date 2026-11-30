@@ -6,14 +6,14 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Calculus
 :label:`sec_calculus`
 
-In Ancient Greece, Archimedes calculated the area of a circle by inscribing regular polygons with increasing numbers of sides $n \to \infty$ (:numref:`fig_circle_area`): as the triangles become thinner, their height approaches $r$ and their combined bases approach the circumference $2\pi r$, giving area $\frac{1}{2} r (2\pi r) = \pi r^2$. Approximating curved quantities by simple linear pieces in the limit of small steps lies at the root of both integral calculus and *differential calculus*.
+在古希腊，阿基米德通过内接边数 $n \to \infty$ 的正多边形来计算圆的面积（:numref:`fig_circle_area`）：当三角形越来越薄时，其高趋近于 $r$，其底边之和趋近于周长 $2\pi r$，从而面积为 $\frac{1}{2} r (2\pi r) = \pi r^2$。在小步长的极限下用简单的线性片段逼近弯曲的量，正是积分计算与*微分计算*共同的源头。
 
-![Regular polygons with 4, 5, 6, and 8 sides inscribed in a circle. As the number of sides grows, the area of the polygon approaches the area of the circle.](../img/polygon-circle.svg)
+![内接于圆的 4、5、6、8 边正多边形。随着边数增长，多边形的面积趋近于圆的面积。](../img/polygon-circle.svg)
 :label:`fig_circle_area`
 
-In deep learning, differential calculus is the engine of *optimization*. Training a model means adjusting its parameters to minimize a scalar loss function measuring how poorly the model fits its training examples. With millions or billions of parameters, probing each parameter by trial and error would require millions of forward passes per update. Instead, the *derivative* gives the instantaneous rate at which the loss changes with respect to each parameter; collecting all partial derivatives into the *gradient* vector identifies the direction of steepest ascent, and the *chain rule* assembles gradients across nested layers in a single backward pass.
+在深度学习中，微分计算是*优化*的引擎。训练模型意味着调整其参数，使度量模型对训练样本拟合好坏的标量损失函数最小化。参数动辄数百万乃至数十亿，若靠试错逐个探测每个参数，每次更新就需要数百万次前向传播。而*导数*给出了损失关于每个参数的瞬时变化率；把所有偏导数汇集成*梯度*向量即可指出上升最陡的方向，*链式法则*则在一次反向传播中组装起跨嵌套各层的梯度。
 
-In this section, we develop derivatives, gradients, and the chain rule on a running linear-regression example small enough that every number can be verified by hand. In :numref:`sec_autograd`, we will see how deep learning frameworks automate these calculations for arbitrary programs.
+在本节中，我们在一个贯穿始终的线性回归示例上展开导数、梯度和链式法则，它小到每个数都可以手工验证。在 :numref:`sec_autograd` 中，我们将看到深度学习框架如何为任意程序自动化这些计算。
 
 ```{.python .input #calculus}
 %%tab mxnet
@@ -58,49 +58,49 @@ from d2l import jax as d2l
 
 ### The Derivative as a Limit
 
-Suppose a single-parameter model predicts the constant value $w$ for every example, and we evaluate it on three training examples with labels $1$, $1$, and $0$. Summing the squared errors gives
+设想一个单参数模型对每个样本都预测常数 $w$，我们在标签为 $1$、$1$、$0$ 的三个训练样本上评估它。对平方误差求和得到
 
 $$L(w) = (w-1)^2 + (w-1)^2 + (w-0)^2 = 3w^2 - 4w + 2.$$
 
-At $w = 1$, the loss is $L(1) = 1$:
+在 $w = 1$ 处，损失为 $L(1) = 1$：
 
 ```{.python .input #calculus-derivatives-and-differentiation-1}
 def loss(w):
     return 3 * w ** 2 - 4 * w + 2
 ```
 
-To see how $L(w)$ responds to a small perturbation $h \neq 0$, we evaluate the difference quotient $\frac{L(1+h) - L(1)}{h}$ as $h$ shrinks from $10^{-1}$ to $10^{-5}$:
+要考察 $L(w)$ 对小扰动 $h \neq 0$ 的响应，我们让 $h$ 从 $10^{-1}$ 缩小到 $10^{-5}$，求值差商 $\frac{L(1+h) - L(1)}{h}$：
 
 ```{.python .input #calculus-derivatives-and-differentiation-2}
 for h in 10.0 ** -np.arange(1, 6):
     print(f'h = {h:.0e}   ratio = {(loss(1 + h) - loss(1)) / h:.5f}')
 ```
 
-Expanding $L(1+h) = 1 + 2h + 3h^2$ shows that $\frac{L(1+h) - L(1)}{h} = 2 + 3h \to 2$ as $h \to 0$. Formally, for $f: \mathbb{R} \rightarrow \mathbb{R}$, the *derivative* of $f$ at $x$ is the limit
+展开 $L(1+h) = 1 + 2h + 3h^2$ 可见 $\frac{L(1+h) - L(1)}{h} = 2 + 3h \to 2$（当 $h \to 0$）。正式地，对 $f: \mathbb{R} \rightarrow \mathbb{R}$，$f$ 在 $x$ 处的*导数*是如下极限：
 
 $$f'(x) = \lim_{h \rightarrow 0} \frac{f(x+h) - f(x)}{h}.$$
 :eqlabel:`eq_derivative`
 
-Geometrically, the difference quotient is the slope of the *secant line* through $P = (x, f(x))$ and $Q = (x+h, f(x+h))$; as $h \to 0$, the secant rotates into the *tangent line* at $P$ with slope $f'(x)$ (:numref:`fig_calc_secant_tangent`).
+从几何上看，差商是过 $P = (x, f(x))$ 与 $Q = (x+h, f(x+h))$ 的*割线*的斜率；当 $h \to 0$ 时，割线旋转成 $P$ 处斜率为 $f'(x)$ 的*切线*（:numref:`fig_calc_secant_tangent`）。
 
-![The difference quotient $(f(x+h)-f(x))/h$ is the slope of the secant through $P$ and $Q$. As $h \to 0$, $Q$ slides toward $P$ and the secant turns into the tangent at $P$, whose slope is $f'(x)$.](../img/calculus-secant-tangent.svg)
+![差商 $(f(x+h)-f(x))/h$ 是过 $P$ 与 $Q$ 的割线的斜率。当 $h \to 0$ 时，$Q$ 滑向 $P$，割线变成 $P$ 处的切线，其斜率为 $f'(x)$。](../img/calculus-secant-tangent.svg)
 :label:`fig_calc_secant_tangent`
 
-Not every function is differentiable everywhere: $|x|$ has a corner at $x = 0$ (slope $-1$ from the left, $+1$ from the right). Even worse, discrete classification accuracy is flat ($f'(x) = 0$) almost everywhere and jumps discontinuously where a prediction flips, providing no gradient signal. That is why classifiers are trained by minimizing smooth surrogate losses such as cross-entropy (:numref:`fig_calc_surrogate`).
+并非每个函数都处处可微：$|x|$ 在 $x = 0$ 处有一个拐角（左侧斜率 $-1$，右侧 $+1$）。更糟的是，离散的分类准确率几乎处处平坦（$f'(x) = 0$），而在预测翻转处不连续跳变，不提供任何梯度信号。这就是为什么分类器要通过最小化平滑的代理损失（如交叉熵）来训练（:numref:`fig_calc_surrogate`）。
 
-![The 0--1 error ($1$ for a wrong prediction, $0$ for a correct one) and a smooth surrogate loss, plotted against a score $z$ that is positive when the classifier is right. The 0--1 error is flat on either side of its jump, so its slope says nothing. The surrogate slopes downward everywhere and tells the parameters which way to move.](../img/calculus-surrogate-loss.svg)
+![0–1 误差（预测错为 $1$，对为 $0$）与一条平滑的代理损失，横轴是分数 $z$，分类器正确时 $z$ 为正。0–1 误差在其跳变两侧都平坦，斜率毫无信息；代理损失处处下斜，告诉参数该往哪个方向移动。](../img/calculus-surrogate-loss.svg)
 :label:`fig_calc_surrogate`
 
 ### Rules of Differentiation
 
-Given $y = f(x)$, we write $f'(x) = y' = \frac{dy}{dx} = \frac{df}{dx} = \frac{d}{dx} f(x) = Df(x)$. Common elementary derivatives are
+给定 $y = f(x)$，我们记 $f'(x) = y' = \frac{dy}{dx} = \frac{df}{dx} = \frac{d}{dx} f(x) = Df(x)$。常用的初等导数有
 
 $$
 \frac{d}{dx} C = 0, \quad \frac{d}{dx} x^n = n x^{n-1}, \quad
 \frac{d}{dx} e^x = e^x, \quad \frac{d}{dx} \log x = \frac{1}{x} \quad (x > 0),
 $$
 
-and combinations of differentiable functions $f, g$ obey
+而可微函数 $f, g$ 的组合满足
 
 $$
 \begin{aligned}
@@ -111,19 +111,19 @@ $$
 \end{aligned}
 $$
 
-:numref:`fig_calc_product_rule` illustrates the product rule geometrically via the area of a $f(x) \times g(x)$ rectangle (full proofs appear in :numref:`sec_mdl-single_variable_calculus`). Applying these rules to $L(w) = 3w^2 - 4w + 2$ immediately gives $L'(w) = 6w - 4$, so $L'(1) = 2$.
+:numref:`fig_calc_product_rule` 借助 $f(x) \times g(x)$ 矩形的面积从几何上说明乘积法则（完整证明见 :numref:`sec_mdl-single_variable_calculus`）。把这些法则应用于 $L(w) = 3w^2 - 4w + 2$ 立刻得到 $L'(w) = 6w - 4$，于是 $L'(1) = 2$。
 
-![The product rule as the area of a rectangle. When $x$ grows by $h$, the sides $f(x)$ and $g(x)$ grow by about $f'(x) h$ and $g'(x) h$, and the area grows by two thin strips and a corner of area $f'(x) g'(x) h^2$, which is negligible for small $h$.](../img/calculus-product-rule.svg)
+![矩形面积视角下的乘积法则。当 $x$ 增大 $h$ 时，边 $f(x)$ 与 $g(x)$ 分别增大约 $f'(x) h$ 与 $g'(x) h$，面积增加了两条细带和一个面积为 $f'(x) g'(x) h^2$ 的角，后者在 $h$ 很小时可以忽略。](../img/calculus-product-rule.svg)
 :label:`fig_calc_product_rule`
 
 ### First-Order Linear Approximation and Minima
 
-Multiplying $\frac{f(x+h) - f(x)}{h} \approx f'(x)$ by $h$ gives the *first-order linear approximation*
+把 $\frac{f(x+h) - f(x)}{h} \approx f'(x)$ 两边乘以 $h$，得到*一阶线性近似*
 
 $$f(x + h) \approx f(x) + f'(x)\, h.$$
 :eqlabel:`eq_calculus-linear-1d`
 
-Because $L'(1) = 2 > 0$, decreasing $w$ lowers the loss. Stepping opposite the derivative via $w \leftarrow w - \eta L'(w)$ with step size $\eta = 0.1$ moves $w$ from $1$ to $1 - 0.1(2) = 0.8$ and drops $L$ from $1$ to $L(0.8) = 0.72$, close to the tangent prediction $1 + 2(-0.2) = 0.60$ (the $0.12$ gap is the neglected quadratic curvature $3h^2$). At any smooth local minimum, the tangent must be horizontal ($f'(x) = 0$); setting $L'(w) = 6w - 4 = 0$ gives the unique global minimizer $w^* = 2/3$, the sample mean of the three labels $1, 1, 0$.
+由于 $L'(1) = 2 > 0$，减小 $w$ 会降低损失。沿导数的反方向以步长 $\eta = 0.1$ 迈步，$w \leftarrow w - \eta L'(w)$ 把 $w$ 从 $1$ 移到 $1 - 0.1(2) = 0.8$，损失从 $1$ 降到 $L(0.8) = 0.72$，接近切线预测的 $1 + 2(-0.2) = 0.60$（$0.12$ 的差距就是被忽略的二次曲率 $3h^2$）。在任何光滑的局部极小值处，切线必须是水平的（$f'(x) = 0$）；令 $L'(w) = 6w - 4 = 0$ 得到唯一的全局极小点 $w^* = 2/3$，即三个标签 $1, 1, 0$ 的样本均值。
 
 ```{.python .input #calculus-visualization-utilities-5}
 w = np.linspace(0, 2, 101)
@@ -136,24 +136,24 @@ d2l.plot(w, [loss(w), 2 * w - 1], 'w', 'L(w)',
 
 ### Partial Derivatives
 
-Now give our three-example problem scalar inputs $0$, $1$, and $2$ paired with labels $1$, $1$, and $0$, and fit an affine line $w_1 + w_2 \cdot \textrm{input}$:
+现在给三样本问题配上标量输入 $0$、$1$、$2$，标签为 $1$、$1$、$0$，并拟合仿射线 $w_1 + w_2 \cdot \textrm{input}$：
 
 $$L(w_1, w_2) = (w_1 - 1)^2 + (w_1 + w_2 - 1)^2 + (w_1 + 2 w_2 - 0)^2.$$
 
-For a multivariate function $y = f(x_1, \ldots, x_n)$, the *partial derivative* with respect to $x_i$ perturbs only coordinate $i$ while holding all other variables fixed:
+对多元函数 $y = f(x_1, \ldots, x_n)$，关于 $x_i$ 的*偏导数*只扰动第 $i$ 个坐标，而保持其他所有变量固定：
 
 $$\frac{\partial f}{\partial x_i} = \lim_{h \rightarrow 0} \frac{f(x_1, \ldots, x_i + h, \ldots, x_n) - f(x_1, \ldots, x_i, \ldots, x_n)}{h}.$$
 
-At $(w_1, w_2) = (1, 0)$, holding $w_2 = 0$ fixed gives $L(w_1, 0) = 3w_1^2 - 4w_1 + 2$, so $\frac{\partial L}{\partial w_1}(1, 0) = 2$; holding $w_1 = 1$ fixed gives $L(1, w_2) = 5w_2^2 + 4w_2 + 1$, with derivative $10w_2 + 4$, so $\frac{\partial L}{\partial w_2}(1, 0) = 4$ (:numref:`fig_calc_partial_slices`).
+在 $(w_1, w_2) = (1, 0)$ 处，固定 $w_2 = 0$ 得 $L(w_1, 0) = 3w_1^2 - 4w_1 + 2$，因此 $\frac{\partial L}{\partial w_1}(1, 0) = 2$；固定 $w_1 = 1$ 得 $L(1, w_2) = 5w_2^2 + 4w_2 + 1$，其导数为 $10w_2 + 4$，因此 $\frac{\partial L}{\partial w_2}(1, 0) = 4$（:numref:`fig_calc_partial_slices`）。
 
-![The loss $L(w_1, w_2)$ of the line model near $\mathbf{w} = (1, 0)$ (black dot). Holding $w_2 = 0$ cuts out the orange curve, the loss of the constant model; holding $w_1 = 1$ cuts out the green curve. Their tangents at the dot (dashed) have slopes $\partial L / \partial w_1 = 2$ and $\partial L / \partial w_2 = 4$.](../img/calculus-partial-slices.svg)
+![线形模型在 $\mathbf{w} = (1, 0)$（黑点）附近的损失 $L(w_1, w_2)$。固定 $w_2 = 0$ 切出橙色曲线，即常数模型的损失；固定 $w_1 = 1$ 切出绿色曲线。二者在黑点处的切线（虚线）斜率分别为 $\partial L / \partial w_1 = 2$ 与 $\partial L / \partial w_2 = 4$。](../img/calculus-partial-slices.svg)
 :label:`fig_calc_partial_slices`
 
-In matrix--vector form (:numref:`sec_linear-algebra`), writing each example as a row $(1, \textrm{input}_i)$ of $\mathbf{X}$ gives
+写成矩阵–向量形式（:numref:`sec_linear-algebra`），把每个样本作为 $\mathbf{X}$ 的一行 $(1, \textrm{input}_i)$，可得
 
 $$\mathbf{X} = \begin{bmatrix} 1 & 0 \\ 1 & 1 \\ 1 & 2 \end{bmatrix}, \quad \mathbf{y} = \begin{bmatrix} 1 \\ 1 \\ 0 \end{bmatrix}, \quad L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2.$$
 
-We can check these partial derivatives numerically by defining `line_loss(w)` and a finite-difference helper `numerical_gradient(f, w, h=1e-6)` that perturbs one coordinate of `w` at a time by $h = 10^{-6}$ in `float64`:
+我们可以数值地检验这些偏导数：定义 `line_loss(w)` 和一个有限差分辅助函数 `numerical_gradient(f, w, h=1e-6)`，它以 `float64` 按 $h = 10^{-6}$ 逐个扰动 `w` 的一个坐标：
 
 ```{.python .input #calculus-partial-derivatives-1}
 X = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]])  # rows [1, input]
@@ -172,18 +172,18 @@ def numerical_gradient(f, w, h=1e-6):
     return grad
 ```
 
-Evaluating `numerical_gradient(line_loss, w)` at $\mathbf{w} = (1, 0)$ reproduces our analytical partial derivatives $(2, 4)$ to within the $O(h) \approx 10^{-6}$ truncation error:
+在 $\mathbf{w} = (1, 0)$ 处求值 `numerical_gradient(line_loss, w)`，在 $O(h) \approx 10^{-6}$ 的截断误差内复现了我们的解析偏导数 $(2, 4)$：
 
 ```{.python .input #calculus-partial-derivatives-2}
 w = np.array([1.0, 0.0])
 numerical_gradient(line_loss, w)
 ```
 
-Note that `numerical_gradient` requires $n$ extra evaluations of $f$ for $n$ parameters, which becomes prohibitive when $n = 10^8$.
+注意 `numerical_gradient` 对 $n$ 个参数需要额外求值 $n$ 次 $f$，当 $n = 10^8$ 时代价将难以承受。
 
 ### Numerical Precision Limits of Finite Differences
 
-Finite differences also suffer from floating-point cancellation when $h$ is too small. In finite precision (machine epsilon $\epsilon \approx 2.2 \times 10^{-16}$ in `float64`, $\epsilon \approx 1.2 \times 10^{-7}$ in `float32`), subtracting nearly equal numbers $f(x+h) - f(x)$ cancels leading digits (*catastrophic cancellation*) and divides the $\sim \epsilon$ rounding residual by $h$. Thus *truncation error* ($\propto h$) and *rounding error* ($\propto \epsilon / h$) compete:
+当 $h$ 太小时，有限差分还会受到浮点抵消的影响。在有限精度下（`float64` 的机器精度 $\epsilon \approx 2.2 \times 10^{-16}$，`float32` 的 $\epsilon \approx 1.2 \times 10^{-7}$），相减两个近乎相等的数 $f(x+h) - f(x)$ 会抵消掉前导有效数字（*灾难性抵消*），并把约 $\epsilon$ 的舍入残差除以 $h$。于是*截断误差*（$\propto h$）与*舍入误差*（$\propto \epsilon / h$）相互竞争：
 
 ```{.python .input #calculus-derivatives-and-differentiation-3}
 def quotient_error(f, x, df, h):
@@ -193,7 +193,7 @@ def quotient_error(f, x, df, h):
 h = np.logspace(-1, -16, 61)  # 61 values of h, evenly spaced on a log scale
 ```
 
-To compare 64-bit NumPy arithmetic against the 32-bit floating-point format used by default in deep learning, we cast the step grid `h` to a `float32` framework tensor `h32`:
+为了把 64 位 NumPy 算术与深度学习默认使用的 32 位浮点格式进行比较，我们把步长网格 `h` 转型为 `float32` 框架张量 `h32`：
 
 ```{.python .input #calculus-finite-differences-1}
 %%tab mxnet
@@ -215,7 +215,7 @@ h32 = tf.constant(h, dtype=tf.float32)
 h32 = jnp.asarray(h, dtype=jnp.float32)
 ```
 
-We now evaluate `quotient_error(loss, 1, 2, ...)` at $w = 1$ (where the exact derivative is $L'(1) = 2$) across all $61$ step sizes in both `float64` (`h`) and `float32` (`h32`), overlaying the truncation error line $3h$ and the `float32` rounding asymptote $\epsilon / h$:
+现在我们在 $w = 1$（此处精确导数为 $L'(1) = 2$）处，对 `float64`（`h`）和 `float32`（`h32`）的全部 $61$ 个步长求值 `quotient_error(loss, 1, 2, ...)`，并叠加截断误差线 $3h$ 与 `float32` 的舍入渐近线 $\epsilon / h$：
 
 ```{.python .input #calculus-finite-differences-2}
 eps32 = np.finfo(np.float32).eps
@@ -225,25 +225,25 @@ d2l.plot(h, [quotient_error(loss, 1, 2, h), quotient_error(loss, 1, 2, h32),
          figsize=(5, 3.5))
 ```
 
-Balancing $3h \approx \epsilon / h$ puts the optimal step at $h^* \approx \sqrt{\epsilon / 3}$, losing half the format's digits (best error $\sim 10^{-8}$ at $h \approx 10^{-8}$ in `float64`, and $\sim 10^{-4}$ at $h \approx 10^{-4}$ in `float32`). Analytical differentiation via the chain rule avoids both the $O(n)$ cost and the $\sqrt{\epsilon}$ precision loss, leaving `float64` finite differences for unit-test gradient checking.
+平衡 $3h \approx \epsilon / h$ 把最优步长放在 $h^* \approx \sqrt{\epsilon / 3}$，损失一半的有效数字（`float64` 下在 $h \approx 10^{-8}$ 处最佳误差约 $10^{-8}$；`float32` 下在 $h \approx 10^{-4}$ 处约 $10^{-4}$）。经由链式法则的解析求导同时避开了 $O(n)$ 的开销和 $\sqrt{\epsilon}$ 的精度损失；`float64` 有限差分只留给单元测试中的梯度检查。
 
 ### The Gradient and Steepest Descent
 
-Concatenating all $n$ partial derivatives of $f: \mathbb{R}^n \to \mathbb{R}$ forms the *gradient* vector $\nabla_{\mathbf{x}} f(\mathbf{x}) = (\frac{\partial f}{\partial x_1}, \ldots, \frac{\partial f}{\partial x_n})^\top$ (matching the shape of $\mathbf{x}$), which generalizes :eqref:`eq_calculus-linear-1d` to simultaneous perturbations $\mathbf{h} \in \mathbb{R}^n$:
+把 $f: \mathbb{R}^n \to \mathbb{R}$ 的全部 $n$ 个偏导数拼接起来，就构成*梯度*向量 $\nabla_{\mathbf{x}} f(\mathbf{x}) = (\frac{\partial f}{\partial x_1}, \ldots, \frac{\partial f}{\partial x_n})^\top$（与 $\mathbf{x}$ 同形），它把 :eqref:`eq_calculus-linear-1d` 推广到同时扰动 $\mathbf{h} \in \mathbb{R}^n$ 的情形：
 
 $$f(\mathbf{x} + \mathbf{h}) \approx f(\mathbf{x}) + \nabla f(\mathbf{x})^\top \mathbf{h}.$$
 :eqlabel:`eq_calculus-linear`
 
-For a step $\mathbf{h} = t\mathbf{d}$ of length $t > 0$ along unit vector $\mathbf{d}$ ($\|\mathbf{d}\|_2 = 1$), :eqref:`eq_dot_cos` gives $f(\mathbf{x} + t\mathbf{d}) - f(\mathbf{x}) \approx t\,\|\nabla f(\mathbf{x})\|\cos\theta$. Thus $\nabla f(\mathbf{x})$ points in the direction of *steepest ascent* ($\theta = 0^\circ$), $-\nabla f(\mathbf{x})$ points in the direction of *steepest descent* ($\theta = 180^\circ$), and $\nabla f(\mathbf{x})$ is perpendicular to the level set passing through $\mathbf{x}$ ($\theta = 90^\circ$) (:numref:`fig_calc_gradient_field`).
+对沿单位向量 $\mathbf{d}$（$\|\mathbf{d}\|_2 = 1$）、长度为 $t > 0$ 的一步 $\mathbf{h} = t\mathbf{d}$，:eqref:`eq_dot_cos` 给出 $f(\mathbf{x} + t\mathbf{d}) - f(\mathbf{x}) \approx t\,\|\nabla f(\mathbf{x})\|\cos\theta$。因此 $\nabla f(\mathbf{x})$ 指向*最陡上升*方向（$\theta = 0^\circ$），$-\nabla f(\mathbf{x})$ 指向*最陡下降*方向（$\theta = 180^\circ$），而 $\nabla f(\mathbf{x})$ 垂直于过 $\mathbf{x}$ 的水平集（$\theta = 90^\circ$）（:numref:`fig_calc_gradient_field`）。
 
-![Level sets of the loss $L(w_1, w_2)$ of the line model. The gradients (red) are perpendicular to the level set through their base points and point uphill. From $\mathbf{w} = (1, 0)$ (black dot), gradient descent with $\eta = 0.1$ (orange) starts along $-\nabla L$, which does not point at the minimum, and zigzags toward it.](../img/calculus-gradient-field.svg)
+![线形模型损失 $L(w_1, w_2)$ 的水平集。梯度（红色）垂直于过其基点的水平集并指向上坡方向。从 $\mathbf{w} = (1, 0)$（黑点）出发、$\eta = 0.1$ 的梯度下降（橙色）先沿 $-\nabla L$ 前进——它并不直指极小点——然后以锯齿形逼近。](../img/calculus-gradient-field.svg)
 :label:`fig_calc_gradient_field`
 
-This motivates *gradient descent*, $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$: from $\mathbf{w} = (1, 0)$ with learning rate $\eta = 0.1$, one step moves to $(1, 0) - 0.1(2, 4) = (0.8, -0.4)$, cutting the loss from $1.0$ to $0.4$. Why does steepest descent zigzag across the valley in :numref:`fig_calc_gradient_field` instead of pointing straight at the global minimum $\mathbf{w}^* = (7/6, -1/2)$? Because "steepest" is measured per unit of Euclidean step length $\|\mathbf{h}\|_2$, which depends on the units of each coordinate: stretching one feature axis flattens its contours and tilts $-\nabla L$ away from the minimum, which is why standardizing features (:numref:`sec_pandas`) and preconditioning curvature (:numref:`chap_optimization`) matter so much in practice.
+这就引出了*梯度下降* $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$：从 $\mathbf{w} = (1, 0)$、学习率 $\eta = 0.1$ 出发，一步移到 $(1, 0) - 0.1(2, 4) = (0.8, -0.4)$，损失从 $1.0$ 降到 $0.4$。为什么最陡下降在 :numref:`fig_calc_gradient_field` 中跨越山谷锯齿前进，而不是直指全局极小点 $\mathbf{w}^* = (7/6, -1/2)$？因为"最陡"是按单位欧氏步长 $\|\mathbf{h}\|_2$ 度量的，而它依赖于每个坐标的单位：拉伸某一特征轴会使其等高线变平，并使 $-\nabla L$ 偏离极小点——这正是实践中特征标准化（:numref:`sec_pandas`）与曲率预处理（:numref:`chap_optimization`）如此重要的原因。
 
 ### Matrix Calculus Identities
 
-Three vector gradient identities (:numref:`sec_mdl-matrix-calculus`) allow us to differentiate vector expressions without writing out coordinates:
+三条向量梯度恒等式（:numref:`sec_mdl-matrix-calculus`）让我们无需展开坐标即可对向量表达式求导：
 
 $$
 \begin{aligned}
@@ -253,30 +253,30 @@ $$
 \end{aligned}
 $$
 
-Expanding $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2 = \mathbf{w}^\top(\mathbf{X}^\top\mathbf{X})\mathbf{w} - 2(\mathbf{X}^\top\mathbf{y})^\top\mathbf{w} + \mathbf{y}^\top\mathbf{y}$ and applying these rules gives
+展开 $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2 = \mathbf{w}^\top(\mathbf{X}^\top\mathbf{X})\mathbf{w} - 2(\mathbf{X}^\top\mathbf{y})^\top\mathbf{w} + \mathbf{y}^\top\mathbf{y}$ 并应用上述法则，得到
 
 $$\nabla L(\mathbf{w}) = 2\mathbf{X}^\top \mathbf{X} \mathbf{w} - 2\mathbf{X}^\top \mathbf{y} = 2\mathbf{X}^\top (\mathbf{X}\mathbf{w} - \mathbf{y}).$$
 :eqlabel:`eq_calculus-line-grad`
 
-In words, each component of the gradient is twice the dot product of the corresponding feature column of $\mathbf{X}$ with the residual vector $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$; at the optimum $\nabla L(\mathbf{w}^*) = \mathbf{0}$, the prediction errors are orthogonal to every feature.
+换言之，梯度的每个分量是 $\mathbf{X}$ 的对应特征列与残差向量 $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ 的点积的两倍；在最优值 $\nabla L(\mathbf{w}^*) = \mathbf{0}$ 处，预测误差与每个特征都正交。
 
 ## The Chain Rule
 :label:`subsec_calculus-chain-rule`
 
-Deep networks compose many nested layers $y = f_L(f_{L-1}(\cdots f_1(\mathbf{x})\cdots))$; differentiating compositions without expanding them relies on the *chain rule*.
+深度网络组合许多嵌套的层 $y = f_L(f_{L-1}(\cdots f_1(\mathbf{x})\cdots))$；对复合函数求导而不展开它们，靠的是*链式法则*。
 
-For scalar functions $z = f(u)$ and $u = g(x)$, rates of change multiply: $\frac{dz}{dx} = \frac{dz}{du}\frac{du}{dx}$. More generally, if $z = f(u_1, \ldots, u_m)$ where each $u_j = g_j(x_1, \ldots, x_n)$, rates multiply along each path $x_i \to u_j \to z$ and sum across all parallel paths:
+对标量函数 $z = f(u)$ 与 $u = g(x)$，变化率相乘：$\frac{dz}{dx} = \frac{dz}{du}\frac{du}{dx}$。更一般地，若 $z = f(u_1, \ldots, u_m)$，其中每个 $u_j = g_j(x_1, \ldots, x_n)$，则变化率沿每条路径 $x_i \to u_j \to z$ 相乘，并在所有并行路径上求和：
 
 $$\frac{\partial z}{\partial x_i} = \sum_{j=1}^m \frac{\partial z}{\partial u_j} \frac{\partial u_j}{\partial x_i} \quad \Longrightarrow \quad \nabla_{\mathbf{x}} z = \mathbf{J}^\top \nabla_{\mathbf{u}} z,$$
 
-where $\mathbf{J} \in \mathbb{R}^{m \times n}$ is the *Jacobian matrix* of $\mathbf{u}$ with respect to $\mathbf{x}$, with entries $J_{ji} = \frac{\partial u_j}{\partial x_i}$. For an affine map $\mathbf{u} = \mathbf{A}\mathbf{x} - \mathbf{y}$, the Jacobian is simply $\mathbf{J} = \mathbf{A}$.
+其中 $\mathbf{J} \in \mathbb{R}^{m \times n}$ 是 $\mathbf{u}$ 关于 $\mathbf{x}$ 的*雅可比矩阵*，条目为 $J_{ji} = \frac{\partial u_j}{\partial x_i}$。对仿射映射 $\mathbf{u} = \mathbf{A}\mathbf{x} - \mathbf{y}$，雅可比就是 $\mathbf{J} = \mathbf{A}$。
 
-A small case is worth working by hand. Let $z = u^2 + v$ with $u = x_1 x_2$ and $v = x_2^2$, evaluated at $(x_1, x_2) = (1, 2)$. The input $x_2$ reaches $z$ along two paths, one through $u$ and one through $v$ (:numref:`fig_calc_chain_paths`). Each path contributes the product of its local derivatives, and the two contributions add: $\partial z / \partial x_2 = 4 \cdot 1 + 1 \cdot 4 = 8$.
+一个小例子值得手工演算。设 $z = u^2 + v$，其中 $u = x_1 x_2$、$v = x_2^2$，在 $(x_1, x_2) = (1, 2)$ 处求值。输入 $x_2$ 沿两条路径到达 $z$：一条经过 $u$，一条经过 $v$（:numref:`fig_calc_chain_paths`）。每条路径贡献其局部导数的乘积，两个贡献相加：$\partial z / \partial x_2 = 4 \cdot 1 + 1 \cdot 4 = 8$。
 
-![The chain rule for $z = u^2 + v$ with $u = x_1 x_2$ and $v = x_2^2$ at $(x_1, x_2) = (1, 2)$. Each box shows the value of a variable (black) and the derivative of $z$ with respect to it (red), and each red arrow carries a local derivative. Derivatives multiply along a path and add where two paths meet, as they do at $x_2$.](../img/calculus-parallel-dag.svg)
+![$z = u^2 + v$（其中 $u = x_1 x_2$、$v = x_2^2$）在 $(x_1, x_2) = (1, 2)$ 处的链式法则。每个方框显示一个变量的值（黑色）和 $z$ 对它的导数（红色），每条红色箭头携带一个局部导数。导数沿路径相乘，在路径汇合处相加，例如在 $x_2$ 处。](../img/calculus-parallel-dag.svg)
 :label:`fig_calc_chain_paths`
 
-Decomposing our line loss $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ into two stages, namely (1) inner residuals $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ with Jacobian $\mathbf{J} = \mathbf{X}$ and (2) outer squared norm $L = \|\mathbf{r}\|^2$ with gradient $\nabla_{\mathbf{r}} L = 2\mathbf{r}$, the multivariate chain rule recovers $\nabla_{\mathbf{w}} L = \mathbf{X}^\top(2\mathbf{r})$ in two passes:
+把线形损失 $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ 分解为两个阶段：(1) 内层残差 $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$，雅可比为 $\mathbf{J} = \mathbf{X}$；(2) 外层平方范数 $L = \|\mathbf{r}\|^2$，梯度为 $\nabla_{\mathbf{r}} L = 2\mathbf{r}$。多变量链式法则用两次传递恢复出 $\nabla_{\mathbf{w}} L = \mathbf{X}^\top(2\mathbf{r})$：
 
 ```{.python .input #calculus-functions-of-many-variables}
 r = X @ w - y    # forward: errors, from which the loss is r @ r
@@ -284,11 +284,11 @@ grad_r = 2 * r   # backward: gradient of the loss with respect to r
 X.T @ grad_r     # backward: gradient with respect to w
 ```
 
-The *forward pass* computes $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ and $L = \mathbf{r}^\top\mathbf{r}$; the *backward pass* (*backpropagation*) multiplies $2\mathbf{r}$ by $\mathbf{X}^\top$, computing the exact gradient with respect to all parameters at roughly the cost of one forward evaluation. In :numref:`sec_autograd`, we hand this mechanical backward pass over to the framework's automatic differentiation engine.
+*前向传播*计算 $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ 与 $L = \mathbf{r}^\top\mathbf{r}$；*反向传播*（*backpropagation*）把 $2\mathbf{r}$ 乘以 $\mathbf{X}^\top$，以约一次前向求值的代价计算出关于所有参数的精确梯度。在 :numref:`sec_autograd` 中，我们将把这个机械的反向传播交给框架的自动微分引擎。
 
 ## Summary
 
-The derivative $f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}$ gives the slope of the tangent line and the local linear approximation $f(x+h) \approx f(x) + f'(x)h$. For $f: \mathbb{R}^n \to \mathbb{R}$, the gradient $\nabla_{\mathbf{x}} f(\mathbf{x})$ collects all partial derivatives, satisfies $f(\mathbf{x}+\mathbf{h}) \approx f(\mathbf{x}) + \nabla f(\mathbf{x})^\top \mathbf{h}$, and points in the direction of steepest ascent (perpendicular to level sets), motivating gradient descent $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$. Unlike finite differences, which cost $O(n)$ evaluations and lose precision to catastrophic cancellation ($\sim \sqrt{\epsilon}$), the multivariate chain rule $\nabla_{\mathbf{x}} z = \mathbf{J}^\top \nabla_{\mathbf{u}} z$ propagates exact gradients backward from the loss to all parameters in a single backward pass (*backpropagation*).
+导数 $f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}$ 给出切线的斜率和局部线性近似 $f(x+h) \approx f(x) + f'(x)h$。对 $f: \mathbb{R}^n \to \mathbb{R}$，梯度 $\nabla_{\mathbf{x}} f(\mathbf{x})$ 汇集全部偏导数，满足 $f(\mathbf{x}+\mathbf{h}) \approx f(\mathbf{x}) + \nabla f(\mathbf{x})^\top \mathbf{h}$，并指向最陡上升方向（垂直于水平集），由此引出梯度下降 $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$。与需要 $O(n)$ 次求值、且因灾难性抵消损失精度（约 $\sqrt{\epsilon}$）的有限差分不同，多变量链式法则 $\nabla_{\mathbf{x}} z = \mathbf{J}^\top \nabla_{\mathbf{u}} z$ 在单次反向传播中把精确梯度从损失一路传播到所有参数（*反向传播*）。
 
 ## Exercises
 
@@ -298,28 +298,28 @@ The derivative $f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}$ gives the slope 
 
 1. **Why squared error yields the mean and absolute error yields the median.** Suppose a single-parameter model predicts the constant value $w \in \mathbb{R}$ for $n$ training examples with scalar labels $y_1, \ldots, y_n$.
     1. Differentiate the sum of squared errors $L_2(w) = \sum_{i=1}^n (w - y_i)^2$ with respect to $w$, set the derivative to zero, and prove that the unique minimizer is the sample *mean* $w^* = \frac{1}{n}\sum_{i=1}^n y_i$.
-    1. Now consider the sum of absolute errors $L_1(w) = \sum_{i=1}^n |w - y_i|$. Show that at any point $w$ not equal to one of the labels $y_i$, the derivative $L_1'(w)$ equals the number of labels strictly less than $w$ minus the number of labels strictly greater than $w$. At which values of $w$ does $L_1'(w)$ fail to exist? Conclude that $L_1(w)$ is minimized by any sample *median* of $\{y_1, \ldots, y_n\}$.
-    1. For the four labels $\{1, 1, 0, 10\}$, compute the $L_2$ minimizer (mean) and the $L_1$ minimizer (median). What happens to each minimizer if the outlier label $10$ is corrupted to $100$?
+    1. 现在考虑绝对误差之和 $L_1(w) = \sum_{i=1}^n |w - y_i|$。证明在任一不等于标签 $y_i$ 的点 $w$ 处，导数 $L_1'(w)$ 等于严格小于 $w$ 的标签个数减去严格大于 $w$ 的标签个数。$L_1'(w)$ 在哪些 $w$ 值处不存在？由此得出结论：$L_1(w)$ 被 $\{y_1, \ldots, y_n\}$ 的任一样本*中位数*最小化。
+    1. 对四个标签 $\{1, 1, 0, 10\}$，计算 $L_2$ 极小点（均值）与 $L_1$ 极小点（中位数）。若离群标签 $10$ 被污染为 $100$，两个极小点各发生什么变化？
 
-1. **Gradient of the Euclidean norm.** Compute the gradient $\nabla_{\mathbf{x}} f(\mathbf{x})$ of the unsquared Euclidean norm $f(\mathbf{x}) = \|\mathbf{x}\|_2 = \sqrt{\sum_{i=1}^n x_i^2}$ for any nonzero vector $\mathbf{x} \neq \mathbf{0}$, and verify that $\|\nabla_{\mathbf{x}} f(\mathbf{x})\|_2 = 1$ everywhere it exists. What happens to the gradient at the origin $\mathbf{x} = \mathbf{0}$, and why?
+1. **Gradient of the Euclidean norm.** 对任意非零向量 $\mathbf{x} \neq \mathbf{0}$，计算未平方的欧氏范数 $f(\mathbf{x}) = \|\mathbf{x}\|_2 = \sqrt{\sum_{i=1}^n x_i^2}$ 的梯度 $\nabla_{\mathbf{x}} f(\mathbf{x})$，并验证在其存在的每一点处 $\|\nabla_{\mathbf{x}} f(\mathbf{x})\|_2 = 1$。在原点 $\mathbf{x} = \mathbf{0}$ 处梯度发生了什么，为什么？
 
-1. **Step-size stability of gradient descent.** Consider minimizing the isotropic quadratic bowl $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$ via the gradient descent update $\mathbf{x}_{k+1} = \mathbf{x}_k - \eta \nabla f(\mathbf{x}_k)$ with learning rate $\eta > 0$.
-    1. Starting from $\mathbf{x}_0 = (1, 1)^\top$, compute $\mathbf{x}_1$ and the new objective value $f(\mathbf{x}_1)$ after a single step for three choices of learning rate: $\eta = 0.1$, $\eta = 1.0$, and $\eta = 2.0$.
-    1. Write $\mathbf{x}_{k+1}$ in closed form in terms of $\mathbf{x}_k$ and $\eta$. For what range of learning rates $\eta > 0$ does a gradient descent step strictly decrease $f(\mathbf{x})$ from any nonzero starting point $\mathbf{x}_k \neq \mathbf{0}$? Which special value of $\eta$ jumps directly to the global minimum $\mathbf{x}^* = \mathbf{0}$ in a single step, and what happens when $\eta > 1$?
-    1. Characterize the stationary points $\mathbf{x}$ at which a gradient descent step leaves the parameter vector unchanged ($\mathbf{x}_{k+1} = \mathbf{x}_k$), both for $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$ and for a general differentiable objective $f$.
+1. **Step-size stability of gradient descent.** 考虑用梯度下降更新 $\mathbf{x}_{k+1} = \mathbf{x}_k - \eta \nabla f(\mathbf{x}_k)$（学习率 $\eta > 0$）来最小化各向同性的二次碗 $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$。
+    1. 从 $\mathbf{x}_0 = (1, 1)^\top$ 出发，对三种学习率 $\eta = 0.1$、$\eta = 1.0$、$\eta = 2.0$，分别计算一步后的 $\mathbf{x}_1$ 与新的目标值 $f(\mathbf{x}_1)$。
+    1. 用 $\mathbf{x}_k$ 与 $\eta$ 写出 $\mathbf{x}_{k+1}$ 的闭式表达。对哪些学习率 $\eta > 0$，梯度下降一步能从任意非零起点 $\mathbf{x}_k \neq \mathbf{0}$ 严格降低 $f(\mathbf{x})$？哪个特殊的 $\eta$ 值能一步直接跳到全局极小点 $\mathbf{x}^* = \mathbf{0}$？当 $\eta > 1$ 时会发生什么？
+    1. 刻画梯度下降一步后参数向量不变（$\mathbf{x}_{k+1} = \mathbf{x}_k$）的驻点 $\mathbf{x}$——既对 $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$，也对一般可微目标 $f$。
 
-1. [code] **Central differences versus forward differences.** ● The one-sided *forward difference* $\frac{f(x+h) - f(x)}{h}$ analyzed in this section has truncation error $O(h)$. The symmetric *central difference*
+1. [code] **Central differences versus forward differences.** ● 本节分析的单侧*前向差分* $\frac{f(x+h) - f(x)}{h}$ 的截断误差为 $O(h)$。对称的*中心差分*
 
    $$\frac{f(x+h) - f(x-h)}{2h}$$
 
-   evaluates $f$ at $x+h$ and $x-h$ so that the $O(h)$ quadratic terms cancel out. Write a central-difference version of `quotient_error` and evaluate it across our logarithmic grid of $h$ values in `float64`:
-    1. For the quadratic loss $L(w) = 3w^2 - 4w + 2$ at $w = 1$, plot the forward-difference and central-difference error curves on the same log--log axes. Why does the central-difference error drop straight to machine epsilon ($\sim 10^{-16}$) even at large $h = 10^{-1}$ on a quadratic function?
-    1. Now repeat the comparison on a non-quadratic function, $f(x) = e^x$ at $x = 0$ (where $f'(0) = 1$). Compare the slope of the large-$h$ truncation branch of the central-difference curve against the slope-$1$ forward-difference branch, identify the optimal step size $h^*$ and minimum achievable error for each method, and explain both using the Taylor expansion $e^{\pm h} = 1 \pm h + \frac{h^2}{2} \pm \frac{h^3}{6} + \cdots$.
+   在 $x+h$ 与 $x-h$ 两处求值 $f$，使 $O(h)$ 的二次项相互抵消。写出 `quotient_error` 的中心差分版本，并在我们的对数步长网格上以 `float64` 求值：
+    1. 对 $w = 1$ 处的二次损失 $L(w) = 3w^2 - 4w + 2`，在同一组 log–log 坐标轴上画出前向差分与中心差分的误差曲线。为什么在二次函数上，即使 $h = 10^{-1}$ 很大，中心差分的误差也直接降到机器精度（约 $10^{-16}$）？
+    1. 现在在非二次函数 $f(x) = e^x$（在 $x = 0$ 处，$f'(0) = 1$）上重复这一比较。比较中心差分曲线在大 $h$ 处截断段的斜率与斜率为 1 的前向差分段，指出每种方法的最优步长 $h^*$ 与可达到的最小误差，并利用泰勒展开 $e^{\pm h} = 1 \pm h + \frac{h^2}{2} \pm \frac{h^3}{6} + \cdots$ 解释二者。
 
-1. [code] **Gradient checking in `float64` versus `float32`.** ● Although finite differences are far too slow for training, central finite differences are the gold standard for unit-testing hand-derived or custom-kernel gradients.
-    1. Write a function `central_gradient(f, x, h=1e-5)` that estimates $\nabla f(\mathbf{x})$ for $f: \mathbb{R}^n \to \mathbb{R}$ via central differences. Use it in `float64` to test the quadratic-form gradient identity $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$ on a random *non-symmetric* $5 \times 5$ matrix $\mathbf{A}$ at a random vector $\mathbf{x} \in \mathbb{R}^5$, and report the maximum relative error across the five coordinates.
-    1. Now run the same check against the *buggy* formula $2\mathbf{A}\mathbf{x}$ (a common mistake made when forgetting that $\mathbf{A}$ is not symmetric). How large is the relative error now?
-    1. Finally, repeat the check of the correct formula $(\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$ in 32-bit `float32` using framework tensors across $h \in \{10^{-1}, 10^{-2}, \ldots, 10^{-6}\}$. Which $h$ achieves the smallest relative error in `float32`, why does it differ from the forward-difference optimum $h^* \approx 10^{-4}$, and what relative-error threshold cleanly separates a correct gradient implementation from a buggy one in `float32`?
+1. [code] **Gradient checking in `float64` versus `float32`.** ● 尽管有限差分对训练而言太慢，中心有限差分却是单元测试手推梯度或自定义核函数梯度的黄金标准。
+    1. 编写函数 `central_gradient(f, x, h=1e-5)`，用中心差分估计 $f: \mathbb{R}^n \to \mathbb{R}$ 的 $\nabla f(\mathbf{x})$。在 `float64` 下，用它在随机*非对称* $5 \times 5$ 矩阵 $\mathbf{A}$ 和随机向量 $\mathbf{x} \in \mathbb{R}^5$ 上检验二次型梯度恒等式 $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$，并报告五个坐标上的最大相对误差。
+    1. 现在用*有 bug 的*公式 $2\mathbf{A}\mathbf{x}$（忘记 $\mathbf{A}$ 不对称时的常见错误）重复同一检验。此时相对误差有多大？
+    1. 最后，用框架张量在 32 位 `float32` 下、对 $h \in \{10^{-1}, 10^{-2}, \ldots, 10^{-6}\}$ 重复正确公式 $(\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$ 的检验。哪个 $h$ 在 `float32` 下达到最小相对误差？它为何不同于前向差分的最优值 $h^* \approx 10^{-4}$？在 `float32` 下，哪个相对误差阈值能干净地区分正确与有 bug 的梯度实现？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/32)
@@ -343,17 +343,17 @@ The derivative $f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}$ gives the slope 
 ::: {.cover}
 [Dive into Deep Learning · §1.4]{.kicker}
 
-Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>**local linear approximations · tangent slopes · steepest descent · computation DAGs · finite-difference limits**
+Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>**局部线性近似 · 切线斜率 · 最陡下降 · 计算图 · 有限差分的极限**
 :::
 :::
 
 ::: {.slide title="Why Calculus Drives Learning: The Compass of Optimization"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Smooth surrogates replace flat 0–1 accuracy:** Step-function error has zero slope almost everywhere; smooth losses (cross-entropy, MSE) provide a local tangent $f(x+h) \approx f(x) + f'(x)h$.
-- **One gradient vs. $d+1$ blind probes:** Perturbing $d = 10^9$ weights one-by-one takes $10^9$ forward passes, whereas $\nabla_{\mathbf{w}}\mathcal{L}$ points uphill across all $d$ coordinates in one backward pass.
+- **平滑代理替代平坦的 0–1 准确率：** 阶跃式误差几乎处处斜率为零；平滑损失（交叉熵、MSE）提供局部切线 $f(x+h) \approx f(x) + f'(x)h$。
+- **一个梯度 vs. $d+1$ 次盲探：** 逐个扰动 $d = 10^9$ 个权重需要 $10^9$ 次前向传播，而 $\nabla_{\mathbf{w}}\mathcal{L}$ 在一次反向传播中指出全部 $d$ 个坐标的上坡方向。
 :::
 
 ::: {.col .fig .big}
@@ -363,13 +363,13 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 
 ::: {.slide title="From Secant Slopes to the Derivative"}
-[Single-Variable Calculus]{.kicker}
+[单变量微积分]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- The **derivative** $f'(x)$ is the instantaneous rate of change—the limit of the **secant slope** between $(x, f(x))$ and $(x+h, f(x+h))$ as $h \to 0$:
+- **导数** $f'(x)$ 是瞬时变化率——$(x, f(x))$ 与 $(x+h, f(x+h))$ 之间**割线斜率**在 $h \to 0$ 时的极限：
   $$f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}$$
-- On $L(w) = 3w^2 - 4w + 2$ at $w = 1$, expanding $L(1+h) = 1 + 2h + 3h^2$ gives $\frac{L(1+h)-L(1)}{h} = 2 + 3h \to 2$:
+- 在 $w = 1$ 处的 $L(w) = 3w^2 - 4w + 2$ 上，展开 $L(1+h) = 1 + 2h + 3h^2$ 给出 $\frac{L(1+h)-L(1)}{h} = 2 + 3h \to 2$：
 
 @calculus-derivatives-and-differentiation-2
 :::
@@ -381,16 +381,16 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 
 ::: {.slide title="Visualizing the Tangent Line as a Local Linear Approximation"}
-[Local Linearity]{.kicker}
+[局部线性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **First-order Taylor expansion around $a$:**
+- **在 $a$ 处的一阶泰勒展开：**
   $$f(x) \approx f(a) + f'(a)(x - a)$$
-  At $w = 1$ ($L(1) = 1$, $L'(1) = 2$), the tangent line is $T(w) = 1 + 2(w - 1) = 2w - 1$.
-- **Why local linearity justifies gradient descent:** For a small step $\Delta w = -\eta L'(w)$ with learning rate $\eta > 0$:
+  在 $w = 1$（$L(1) = 1$、$L'(1) = 2$）处，切线为 $T(w) = 1 + 2(w - 1) = 2w - 1$。
+- **局部线性为何支撑梯度下降：** 对小步 $\Delta w = -\eta L'(w)$（学习率 $\eta > 0$）：
   $$L\big(w - \eta L'(w)\big) \approx L(w) - \eta \big[L'(w)\big]^2 < L(w)$$
-- Stepping from $w = 1$ with $\eta = 0.1$ gives $w = 1 - 0.1(2) = 0.8$, lowering $L$ from $1.0$ to $0.72$ (tangent prediction: $0.60$). Setting $L'(w^*) = 6w^* - 4 = 0$ locates the global minimum $w^* = 2/3$.
+- 从 $w = 1$ 出发、$\eta = 0.1$ 的一步给出 $w = 1 - 0.1(2) = 0.8$，把 $L$ 从 $1.0$ 降到 $0.72$（切线预测：$0.60$）。令 $L'(w^*) = 6w^* - 4 = 0$ 定位全局极小点 $w^* = 2/3$。
 :::
 
 ::: {.col .fig .big}
@@ -400,18 +400,18 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 
 ::: {.slide title="Elementary Differentiation Rules and the Product Rule"}
-[Analytical Differentiation]{.kicker}
+[解析求导]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| Function | Derivative $\frac{d}{dx}$ | Rule | Formula |
+| 函数 | 导数 $\frac{d}{dx}$ | 法则 | 公式 |
 | :--- | :--- | :--- | :--- |
-| Constant $C$ | $0$ | **Linearity** | $(\alpha u + \beta v)' = \alpha u' + \beta v'$ |
-| Power $x^n$ | $n x^{n-1}$ | **Product** | $(u\,v)' = u'v + u\,v'$ |
-| Exp $e^x$ | $e^x$ | **Quotient** | $(u/v)' = (u'v - u\,v')/v^2$ |
-| Log $\ln x$ | $1/x$ | **$3w^2 - 4w + 2$** | $3(2w) - 4(1) = 6w - 4$ |
+| 常数 $C$ | $0$ | **线性** | $(\alpha u + \beta v)' = \alpha u' + \beta v'$ |
+| 幂 $x^n$ | $n x^{n-1}$ | **乘积** | $(u\,v)' = u'v + u\,v'$ |
+| 指数 $e^x$ | $e^x$ | **商** | $(u/v)' = (u'v - u\,v')/v^2$ |
+| 对数 $\ln x$ | $1/x$ | **$3w^2 - 4w + 2$** | $3(2w) - 4(1) = 6w - 4$ |
 
-- **Product rule geometry:** Expanding a rectangle $f(x)g(x)$ by $h$ adds two strips $g(x)f'(x)h + f(x)g'(x)h$ plus an $O(h^2)$ corner that vanishes as $h \to 0$.
+- **乘积法则的几何：** 把矩形 $f(x)g(x)$ 扩大 $h$，会增加两条带子 $g(x)f'(x)h + f(x)g'(x)h` 以及一个 $O(h^2)$ 的角，后者在 $h \to 0$ 时消失。
 :::
 
 ::: {.col .fig}
@@ -421,13 +421,13 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 
 ::: {.slide title="Partial Derivatives: Slicing a Multivariate Surface"}
-[Multivariate Calculus]{.kicker}
+[多变量微积分]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For $f: \mathbb{R}^n \to \mathbb{R}$, the **partial derivative** $\frac{\partial f}{\partial x_i}$ holds all coordinates fixed except $x_i$, measuring the slope of a 1D slice:
+- 对 $f: \mathbb{R}^n \to \mathbb{R}$，**偏导数** $\frac{\partial f}{\partial x_i}$ 固定除 $x_i$ 之外的所有坐标，度量一条一维切片的斜率：
   $$\frac{\partial f}{\partial x_i} = \lim_{h \to 0} \frac{f(x_1, \ldots, x_i + h, \ldots, x_n) - f(x_1, \ldots, x_n)}{h}$$
-- On our line loss $L(w_1, w_2) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ at $\mathbf{w} = (1, 0)$, slicing gives $L(w_1, 0) = 3w_1^2 - 4w_1 + 2$ and $L(1, w_2) = 5w_2^2 + 4w_2 + 1$, so $\frac{\partial L}{\partial w_1} = 2$ and $\frac{\partial L}{\partial w_2} = 4$:
+- 在我们的线形损失 $L(w_1, w_2) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2` 上、$\mathbf{w} = (1, 0)$ 处，切片给出 $L(w_1, 0) = 3w_1^2 - 4w_1 + 2$ 与 $L(1, w_2) = 5w_2^2 + 4w_2 + 1`，因此 $\frac{\partial L}{\partial w_1} = 2$、$\frac{\partial L}{\partial w_2} = 4$：
 
 @calculus-partial-derivatives-2
 :::
@@ -439,15 +439,15 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 
 ::: {.slide title="The Gradient Vector: Steepest Ascent, Descent, and Level Curves"}
-[Gradient Geometry]{.kicker}
+[梯度几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Stacking all $n$ partial derivatives forms the **gradient** $\nabla_{\mathbf{x}} f(\mathbf{x}) = \big[\frac{\partial f}{\partial x_1}, \ldots, \frac{\partial f}{\partial x_n}\big]^\top \in \mathbb{R}^n$.
-- By Cauchy–Schwarz, the directional rate of change along unit vector $\mathbf{u}$ at angle $\theta$ to $\nabla f(\mathbf{x})$ is $D_{\mathbf{u}} f(\mathbf{x}) = \nabla f(\mathbf{x})^\top \mathbf{u} = \|\nabla f(\mathbf{x})\|_2 \cos\theta$:
-  - **Steepest ascent ($\theta = 0^\circ$):** $\nabla f(\mathbf{x})$ points directly uphill.
-  - **Steepest descent ($\theta = 180^\circ$):** $-\nabla f(\mathbf{x})$ points directly downhill.
-  - **Orthogonal to level curves ($\theta = 90^\circ$):** $D_{\mathbf{u}} f = 0$ along contours $f(\mathbf{x}) = c$.
+- 把全部 $n$ 个偏导数堆叠起来即构成**梯度** $\nabla_{\mathbf{x}} f(\mathbf{x}) = \big[\frac{\partial f}{\partial x_1}, \ldots, \frac{\partial f}{\partial x_n}\big]^\top \in \mathbb{R}^n$。
+- 由柯西–施瓦茨不等式，沿与 $\nabla f(\mathbf{x})$ 夹角为 $\theta$ 的单位向量 $\mathbf{u}$ 的方向变化率为 $D_{\mathbf{u}} f(\mathbf{x}) = \nabla f(\mathbf{x})^\top \mathbf{u} = \|\nabla f(\mathbf{x})\|_2 \cos\theta$：
+  - **最陡上升（$\theta = 0^\circ$）：** $\nabla f(\mathbf{x})$ 直指上坡。
+  - **最陡下降（$\theta = 180^\circ$）：** $-\nabla f(\mathbf{x})$ 直指下坡。
+  - **正交于水平曲线（$\theta = 90^\circ$）：** 沿等值线 $f(\mathbf{x}) = c$ 有 $D_{\mathbf{u}} f = 0$。
 :::
 
 ::: {.col .fig}
@@ -457,37 +457,37 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 
 ::: {.slide title="Multivariate Linear Approximation and the Gradient Descent Step"}
-[First-Order Optimization]{.kicker}
+[一阶优化]{.kicker}
 
-Perturbing all $n$ coordinates simultaneously by $\boldsymbol{\epsilon} \in \mathbb{R}^n$ sums the linear changes across every axis:
+同时扰动全部 $n$ 个坐标 $\boldsymbol{\epsilon} \in \mathbb{R}^n$，把每个轴上的线性变化加总起来：
 
 $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{x}} f(\mathbf{x})^\top \boldsymbol{\epsilon}$$
 
 ::: {.cols}
 ::: {.col}
-- **Guaranteed local decrease:** Choosing the gradient descent step $\boldsymbol{\epsilon} = -\eta \nabla_{\mathbf{x}} f(\mathbf{x})$ with a small learning rate $\eta > 0$ gives:
+- **保证局部下降：** 取梯度下降步 $\boldsymbol{\epsilon} = -\eta \nabla_{\mathbf{x}} f(\mathbf{x})$（学习率 $\eta > 0$ 足够小）得到：
   $$f\big(\mathbf{x} - \eta \nabla_{\mathbf{x}} f(\mathbf{x})\big) \approx f(\mathbf{x}) - \eta \big\|\nabla_{\mathbf{x}} f(\mathbf{x})\big\|_2^2 \le f(\mathbf{x})$$
-- So long as $\nabla_{\mathbf{x}} f(\mathbf{x}) \neq \mathbf{0}$ and $\eta$ is small enough for the linear approximation to hold, every step strictly decreases $f$.
+- 只要 $\nabla_{\mathbf{x}} f(\mathbf{x}) \neq \mathbf{0}$ 且 $\eta$ 小到线性近似成立，每一步都严格降低 $f$。
 :::
 
 ::: {.col}
-- **Why gradient descent zigzags:** On our line model at $\mathbf{w}_0 = [1, 0]^\top$, $\nabla L(\mathbf{w}_0) = [2, 4]^\top$. One step with $\eta = 0.1$ updates:
+- **梯度下降为何锯齿前进：** 在我们的线形模型上、$\mathbf{w}_0 = [1, 0]^\top$ 处，$\nabla L(\mathbf{w}_0) = [2, 4]^\top$。取 $\eta = 0.1$ 的一步更新为：
   $$\mathbf{w}_1 = \begin{bmatrix} 1 \\ 0 \end{bmatrix} - 0.1 \begin{bmatrix} 2 \\ 4 \end{bmatrix} = \begin{bmatrix} 0.8 \\ -0.4 \end{bmatrix}, \quad L(\mathbf{w}_1) = 0.40 < 1.0$$
-- Because $-\nabla L$ is perpendicular to the *elliptical* contours rather than pointing at the center $\mathbf{w}^* = [7/6, -1/2]^\top$, the trajectory zigzags down the valley.
+- 由于 $-\nabla L$ 垂直于*椭圆*等值线而非直指中心 $\mathbf{w}^* = [7/6, -1/2]^\top$，轨迹便沿山谷锯齿下行。
 :::
 :::
 :::
 
 ::: {.slide title="The Multivariate Chain Rule and Computation DAGs"}
-[Compositions & DAGs]{.kicker}
+[复合与 DAG]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Single-path chain rule:** When $z = f(u)$ and $u = g(x)$, local sensitivities multiply along the edge sequence $x \to u \to z$:
+- **单路径链式法则：** 当 $z = f(u)$、$u = g(x)$ 时，局部敏感度沿边序列 $x \to u \to z$ 相乘：
   $$\frac{dz}{dx} = \frac{dz}{du}\frac{du}{dx}$$
-- **Multivariate chain rule on a DAG:** When $y = f(\mathbf{u})$ depends on intermediate nodes $u_1, \ldots, u_m$ and each $u_i = g_i(\mathbf{x})$ depends on inputs $x_1, \ldots, x_n$:
+- **DAG 上的多变量链式法则：** 当 $y = f(\mathbf{u})$ 依赖中间节点 $u_1, \ldots, u_m$，而每个 $u_i = g_i(\mathbf{x})$ 依赖输入 $x_1, \ldots, x_n$ 时：
   $$\frac{\partial y}{\partial x_j} = \sum_{i=1}^m \frac{\partial y}{\partial u_i} \frac{\partial u_i}{\partial x_j} \quad \Longleftrightarrow \quad \nabla_{\mathbf{x}} y = \mathbf{J}^\top \nabla_{\mathbf{u}} y$$
-- **Graph rule:** Multiply edge weights (local derivatives) along each directed path from $x_j$ to $y$, then **sum over all parallel paths**.
+- **图规则：** 沿从 $x_j$ 到 $y$ 的每条有向路径把边权（局部导数）相乘，然后**对所有并行路径求和**。
 :::
 
 ::: {.col .fig .big}
@@ -497,16 +497,16 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 
 ::: {.slide title="Worked Example: Summing Parallel Paths on a Computation DAG"}
-[Multivariate Chain Rule in Action]{.kicker}
+[多变量链式法则实战]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-For $z = u^2 + v$ with $u = x_1 x_2$ and $v = x_2^2$ at $(x_1, x_2) = (1, 2)$:
+对 $z = u^2 + v$（其中 $u = x_1 x_2$、$v = x_2^2$）在 $(x_1, x_2) = (1, 2)$ 处：
 
-- **Forward (blue):** $u = 2,\; v = 4 \implies z = 2^2 + 4 = 8$.
-- **Backward (red):** Upstream adjoints are $\frac{\partial z}{\partial u} = 2u = 4$ and $\frac{\partial z}{\partial v} = 1$:
+- **前向（蓝色）：** $u = 2,\; v = 4 \implies z = 2^2 + 4 = 8$。
+- **反向（红色）：** 上游伴随值为 $\frac{\partial z}{\partial u} = 2u = 4$ 与 $\frac{\partial z}{\partial v} = 1$：
   $$\frac{\partial z}{\partial x_1} = 4 \cdot 2 = 8, \quad \frac{\partial z}{\partial x_2} = 4(1) + 1(4) = 8$$
-- Reusing $\frac{\partial z}{\partial u} = 4$ avoids symbolic expansion of $z(x_1, x_2)$.
+- 复用 $\frac{\partial z}{\partial u} = 4$ 避免了对 $z(x_1, x_2)$ 的符号展开。
 :::
 
 ::: {.col .fig}
@@ -516,28 +516,28 @@ For $z = u^2 + v$ with $u = x_1 x_2$ and $v = x_2^2$ at $(x_1, x_2) = (1, 2)$:
 :::
 
 ::: {.slide title="Matrix Calculus Identities and Vector-Valued Jacobians"}
-[Vector & Matrix Calculus]{.kicker}
+[向量与矩阵微积分]{.kicker}
 
-| Expression | Function $f(\mathbf{x})$ | Gradient / Jacobian | Deep Learning Application |
+| 表达式 | 函数 $f(\mathbf{x})$ | 梯度 / 雅可比 | 深度学习应用 |
 | :--- | :--- | :--- | :--- |
-| **Linear form** | $\mathbf{a}^\top \mathbf{x}$ | $\nabla_{\mathbf{x}}(\mathbf{a}^\top \mathbf{x}) = \mathbf{a}$ | Linear neuron $\mathbf{w}^\top \mathbf{x} + b$ |
-| **Quadratic form** | $\mathbf{x}^\top \mathbf{A} \mathbf{x}$ | $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$ | Hessian terms ($2\mathbf{A}\mathbf{x}$ if $\mathbf{A} = \mathbf{A}^\top$) |
-| **Squared $L_2$ norm** | $\|\mathbf{x}\|_2^2 = \mathbf{x}^\top \mathbf{x}$ | $\nabla_{\mathbf{x}}\|\mathbf{x}\|_2^2 = 2\mathbf{x}$ | Weight decay & MSE residuals |
-| **Least squares** | $\|\mathbf{X}\mathbf{w} - \mathbf{y}\|_2^2$ | $\nabla_{\mathbf{w}} L = 2\mathbf{X}^\top(\mathbf{X}\mathbf{w} - \mathbf{y})$ | Linear regression batch gradient |
-| **Vector map** | $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ | $\mathbf{J}_{\mathbf{f}}(\mathbf{x}) \in \mathbb{R}^{m \times n},\; (\mathbf{J}_{\mathbf{f}})_{ij} = \frac{\partial f_i}{\partial x_j}$ | Chaining layers: $\mathbf{J}_{\mathbf{f} \circ \mathbf{g}} = \mathbf{J}_{\mathbf{f}}\mathbf{J}_{\mathbf{g}}$ |
+| **线性形式** | $\mathbf{a}^\top \mathbf{x}$ | $\nabla_{\mathbf{x}}(\mathbf{a}^\top \mathbf{x}) = \mathbf{a}$ | 线性神经元 $\mathbf{w}^\top \mathbf{x} + b$ |
+| **二次型** | $\mathbf{x}^\top \mathbf{A} \mathbf{x}$ | $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$ | Hessian 项（$\mathbf{A} = \mathbf{A}^\top$ 时为 $2\mathbf{A}\mathbf{x}$） |
+| **平方 $L_2$ 范数** | $\|\mathbf{x}\|_2^2 = \mathbf{x}^\top \mathbf{x}$ | $\nabla_{\mathbf{x}}\|\mathbf{x}\|_2^2 = 2\mathbf{x}$ | 权重衰减与 MSE 残差 |
+| **最小二乘** | $\|\mathbf{X}\mathbf{w} - \mathbf{y}\|_2^2$ | $\nabla_{\mathbf{w}} L = 2\mathbf{X}^\top(\mathbf{X}\mathbf{w} - \mathbf{y})$ | 线性回归批量梯度 |
+| **向量映射** | $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ | $\mathbf{J}_{\mathbf{f}}(\mathbf{x}) \in \mathbb{R}^{m \times n},\; (\mathbf{J}_{\mathbf{f}})_{ij} = \frac{\partial f_i}{\partial x_j}$ | 层间链接：$\mathbf{J}_{\mathbf{f} \circ \mathbf{g}} = \mathbf{J}_{\mathbf{f}}\mathbf{J}_{\mathbf{g}}$ |
 
 ::: {.d2l-note}
-For any affine map $\mathbf{u} = \mathbf{A}\mathbf{x} + \mathbf{b}$, $\mathbf{J}_{\mathbf{u}}(\mathbf{x}) = \mathbf{A}$, so propagating $\nabla_{\mathbf{u}} y$ backward multiplies by $\mathbf{A}^\top$: $\nabla_{\mathbf{x}} y = \mathbf{A}^\top \nabla_{\mathbf{u}} y$.
+对任意仿射映射 $\mathbf{u} = \mathbf{A}\mathbf{x} + \mathbf{b}$，$\mathbf{J}_{\mathbf{u}}(\mathbf{x}) = \mathbf{A}$，因此把 $\nabla_{\mathbf{u}} y` 向后传播只需乘以 `$\mathbf{A}^\top$：$\nabla_{\mathbf{x}} y = \mathbf{A}^\top \nabla_{\mathbf{u}} y$。
 :::
 :::
 
 ::: {.slide title="From Chain Rule to Backpropagation: Vector–Jacobian Products"}
-[Forward & Backward Passes]{.kicker}
+[前向与反向传播]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Two-stage graph ($\mathbf{w} \to \mathbf{r} \to L$):** Forward computes $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ and $L = \|\mathbf{r}\|_2^2$.
-- **Backward VJP:** Propagates $\nabla_{\mathbf{r}} L = 2\mathbf{r}$ into $\nabla_{\mathbf{w}} L = \mathbf{X}^\top (2\mathbf{r})$ in $O(mn)$ FLOPs:
+- **两阶段图（$\mathbf{w} \to \mathbf{r} \to L$）：** 前向计算 $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ 与 $L = \|\mathbf{r}\|_2^2$。
+- **反向 VJP：** 以 $O(mn)$ FLOPs 把 $\nabla_{\mathbf{r}} L = 2\mathbf{r}$ 传播为 $\nabla_{\mathbf{w}} L = \mathbf{X}^\top (2\mathbf{r})$：
 
 @calculus-functions-of-many-variables
 :::
@@ -549,16 +549,16 @@ For any affine map $\mathbf{u} = \mathbf{A}\mathbf{x} + \mathbf{b}$, $\mathbf{J}
 :::
 
 ::: {.slide title="Why Not Just Use Numerical Finite Differences?"}
-[Numerical vs. Analytical Differentiation]{.kicker}
+[数值 vs. 解析微分]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Approximating $f'(x) \approx \frac{f(x+h) - f(x)}{h}$ has **two fatal flaws** in deep learning:
+用 $f'(x) \approx \frac{f(x+h) - f(x)}{h}$ 作近似在深度学习中有**两个致命缺陷**：
 
-1. **The Numerical V-Curve:**
-   - **Too large $h$:** Taylor truncation error grows as $O(h)$ (or $O(h^2)$ for central differences).
-   - **Too small $h$:** Subtracting nearly equal floats $f(x+h) - f(x)$ erases mantissa bits (**catastrophic cancellation**, error $\sim \epsilon / h$, capping `float32` at $\sim 4$ valid digits).
-2. **Computational $O(d)$ Blowup:** Perturbing $d = 10^9$ weights requires **$10^9 + 1$ forward passes** per step, whereas reverse-mode AD (§{sec_autograd}) takes **one backward pass**.
+1. **数值的 V 形曲线：**
+   - **$h$ 太大：** 泰勒截断误差按 $O(h)$ 增长（中心差分为 $O(h^2)$）。
+   - **$h$ 太小：** 相减近乎相等的浮点数 $f(x+h) - f(x)$ 会抹掉尾数位（**灾难性抵消**，误差 $\sim \epsilon / h`，把 `float32` 限制在约 4 位有效数字）。
+2. **计算上 $O(d)$ 的爆炸：** 扰动 $d = 10^9$ 个权重每步需要 **$10^9 + 1$ 次前向传播**，而反向模式自动微分（§{sec_autograd}）只需**一次反向传播**。
 :::
 
 ::: {.col .fig .big}
@@ -568,31 +568,31 @@ Approximating $f'(x) \approx \frac{f(x+h) - f(x)}{h}$ has **two fatal flaws** in
 :::
 
 ::: {.slide title="Concept Check: Gradients, Level Curves, and the Chain Rule"}
-[Check Your Understanding]{.kicker}
+[检验理解]{.kicker}
 
-1. **Gradient geometry:** At $\mathbf{x} = (1, 2)$, $\nabla f(\mathbf{x}) = [3, -4]^\top$. What is the unit vector $\mathbf{u}^*$ of **steepest descent**, the rate $D_{\mathbf{u}^*} f(\mathbf{x})$, and a vector tangent to the level curve?
-2. **Matrix calculus trap:** For non-symmetric $\mathbf{A} = [[1, 2], [0, 1]]$ and $\mathbf{x} = [1, 1]^\top$, what is $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x})$? Why is $2\mathbf{A}\mathbf{x}$ wrong?
-3. **Scaling to deep networks:** For $d = 10^8$ parameters, how many forward passes does central differencing require per step versus backpropagation?
+1. **梯度几何：** 在 $\mathbf{x} = (1, 2)$ 处 $\nabla f(\mathbf{x}) = [3, -4]^\top`。**最陡下降**的单位向量 $\mathbf{u}^*$、变化率 $D_{\mathbf{u}^*} f(\mathbf{x})$ 以及与水平曲线相切的向量分别是什么？
+2. **矩阵微积分陷阱：** 对非对称的 $\mathbf{A} = [[1, 2], [0, 1]]$ 与 $\mathbf{x} = [1, 1]^\top$，$\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x})` 是什么？为什么 $2\mathbf{A}\mathbf{x}$ 是错的？
+3. **扩展到深度网络：** 对 $d = 10^8$ 个参数，中心差分每步需要多少次前向传播？反向传播呢？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $\|\nabla f\|_2 = 5 \implies \mathbf{u}^* = \mathbf{[-3/5,\, 4/5]^\top}$ with rate $-\|\nabla f\|_2 = \mathbf{-5}$. Tangent vector: $\mathbf{[4, 3]^\top}$ ($3(4) - 4(3) = 0$).
-2. $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x} = \mathbf{[4, 4]^\top}$ (since $\mathbf{A} \neq \mathbf{A}^\top$, $2\mathbf{A}\mathbf{x} = [6, 2]^\top$ misses the transposed product-rule term).
-3. Central differences require **$2d = 2 \times 10^8$ forward passes**; backpropagation takes **1 forward + 1 backward pass** ($\approx 2\text{--}3\times$ one forward pass).
+1. $\|\nabla f\|_2 = 5 \implies \mathbf{u}^* = \mathbf{[-3/5,\, 4/5]^\top}$，变化率为 $-\|\nabla f\|_2 = \mathbf{-5}$。切向量为 $\mathbf{[4, 3]^\top}$（$3(4) - 4(3) = 0$）。
+2. $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x} = \mathbf{[4, 4]^\top}$（由于 $\mathbf{A} \neq \mathbf{A}^\top$，$2\mathbf{A}\mathbf{x} = [6, 2]^\top$ 漏掉了转置的乘积法则项）。
+3. 中心差分需要 **$2d = 2 \times 10^8$ 次前向传播**；反向传播只需 **1 次前向 + 1 次反向**（约等于 $2\text{--}3$ 次前向传播的开销）。
 :::
 :::
 
 ::: {.slide title="Summary: Calculus Objects, Shapes, Geometry, and Optimization Roles"}
-[Key Takeaways]{.kicker}
+[要点回顾]{.kicker}
 
-| Calculus Object | Formula | Shape | Geometric Meaning | Deep Learning Role |
+| 微积分对象 | 公式 | 形状 | 几何意义 | 深度学习角色 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Derivative** $f'(x)$ | $\lim_{h \to 0} \frac{f(x+h)-f(x)}{h}$ | `()` | Tangent slope at $x$ | 1D linear approx $f(x+h) \approx f(x) + f'(x)h$ |
-| **Partial** $\frac{\partial f}{\partial x_i}$ | Derivative with $x_{j \neq i}$ fixed | `()` | Axis-$i$ slice slope | Sensitivity of loss to single weight $w_i$ |
-| **Gradient** $\nabla_{\mathbf{x}} f(\mathbf{x})$ | $[\partial f/\partial x_1, \ldots, \partial f/\partial x_n]^\top$ | **`(n,)`** | Points uphill $\perp$ contours | Descent step $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla_{\mathbf{w}}\mathcal{L}$ |
-| **Jacobian** $\mathbf{J}_{\mathbf{f}}(\mathbf{x})$ | $(\mathbf{J}_{\mathbf{f}})_{ij} = \partial f_i / \partial x_j$ | **`(m, n)`** | Local linear map $\mathbf{J}\mathbf{h}$ | Layer-to-layer sensitivity matrix |
-| **Chain rule (VJP)** | $\nabla_{\mathbf{x}} y = \mathbf{J}_{\mathbf{u}}(\mathbf{x})^\top \nabla_{\mathbf{u}} y$ | `(n,)` | Sum over all DAG paths | Reverse-mode backpropagation (§{sec_autograd}) |
-| **Finite difference** | $\frac{f(x+h)-f(x-h)}{2h}$ | $2d$ evals | Secant slope on $[x-h, x+h]$ | Unit-test gradient checks in `float64` |
+| **导数** $f'(x)$ | $\lim_{h \to 0} \frac{f(x+h)-f(x)}{h}$ | `()` | 在 $x$ 处的切线斜率 | 一维线性近似 $f(x+h) \approx f(x) + f'(x)h$ |
+| **偏导数** $\frac{\partial f}{\partial x_i}$ | 固定 $x_{j \neq i}$ 时的导数 | `()` | 轴 $i$ 切片的斜率 | 损失对单个权重 $w_i$ 的敏感度 |
+| **梯度** $\nabla_{\mathbf{x}} f(\mathbf{x})$ | $[\partial f/\partial x_1, \ldots, \partial f/\partial x_n]^\top$ | **`(n,)`** | 指向上坡、垂直于等值线 | 下降步 $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla_{\mathbf{w}}\mathcal{L}$ |
+| **雅可比** $\mathbf{J}_{\mathbf{f}}(\mathbf{x})$ | $(\mathbf{J}_{\mathbf{f}})_{ij} = \partial f_i / \partial x_j$ | **`(m, n)`** | 局部线性映射 $\mathbf{J}\mathbf{h}$ | 层间敏感度矩阵 |
+| **链式法则（VJP）** | $\nabla_{\mathbf{x}} y = \mathbf{J}_{\mathbf{u}}(\mathbf{x})^\top \nabla_{\mathbf{u}} y$ | `(n,)` | 对全部 DAG 路径求和 | 反向模式反向传播（§{sec_autograd}） |
+| **有限差分** | $\frac{f(x+h)-f(x-h)}{2h}$ | $2d$ 次求值 | $[x-h, x+h]$ 上的割线斜率 | `float64` 下的单元测试梯度检查 |
 :::
 

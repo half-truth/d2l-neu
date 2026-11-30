@@ -6,11 +6,11 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Probability and Statistics
 :label:`sec_prob`
 
-Machine learning is all about reasoning under uncertainty: predicting how likely a patient is to suffer a heart attack, judging whether a sensor reading is anomalous, or telling whether an accuracy difference from $0.90$ ($230/256$ test images) to $0.87$ on the next minibatch reflects a real change or random sampling fluctuation.
+机器学习全在于不确定性下的推理：预测病人心脏病发作的可能性、判断一个传感器读数是否异常，或者分辨准确率从 $0.90$（$230/256$ 张测试图像）到下一个小批次的 $0.87$ 是真实变化还是随机的抽样波动。
 
-Probability theory's cleanest thought experiment is still the coin toss: if a coin lands on heads $56$ times in $100$ tosses, should we suspect that it is biased? Even a fair coin rarely lands on heads exactly $50$ times, so we must ask whether a deviation of $6$ heads is larger than chance routinely produces. *Probability* reasons forward from a known model (a fair coin) to the likelihood of outcomes, while *statistics* reasons backward from observed data ($56$ heads in $100$ tosses) to infer properties of the underlying process.
+概率论最干净的思想实验仍是抛硬币：如果一枚硬币在 $100$ 次投掷中 $56$ 次正面朝上，我们是否应怀疑它有偏？即使是公平的硬币也很少恰好 $50$ 次正面朝上，因此我们必须问：$6$ 次的偏差是否大于偶然通常会产生的波动。*概率*从已知模型（一枚公平的硬币）出发向前推理结果的似然，而*统计*从观测数据（$100$ 次投掷中 $56$ 次正面）出发向后推理，以推断底层过程的性质。
 
-In this section, we simulate coin tosses to watch sampling fluctuations unfold, introduce sample spaces, events, random variables, joint distributions, and independence, and derive the *standard error* $\sigma/\sqrt{n}$ via expectation and variance to settle the coin question. We then develop conditional probability and Bayes' theorem on a two-step medical diagnostic test.
+在本节中，我们模拟抛硬币以观察抽样波动如何展开，介绍样本空间、事件、随机变量、联合分布与独立性，并经由期望与方差推导*标准误差* $\sigma/\sqrt{n}$，从而解答硬币问题。随后我们在一个两阶段的医学诊断测试上展开条件概率与贝叶斯定理。
 
 ```{.python .input #probability-probability-and-statistics}
 %%tab mxnet
@@ -72,7 +72,7 @@ from tensorflow_probability import distributions as tfd
 
 ### Simulated Coin Tosses
 
-For a *fair* coin, symmetry between heads and tails implies $P(\textrm{heads}) = 0.5$. Drawing realizations from a random process is called *sampling*: below, we simulate $100$ tosses first by testing whether uniform draws from $[0, 1)$ exceed $0.5$, and then using our framework's *multinomial* sampler with $n = 100$ and probabilities $(0.5, 0.5)$:
+对一枚*公平的*硬币，正反面的对称性意味着 $P(\textrm{heads}) = 0.5$。从随机过程中抽取实现值称为*采样*（sampling）：下面我们模拟 $100$ 次投掷——先通过检测 $[0, 1)$ 上的均匀抽样是否超过 $0.5$，再用框架的*多项分布*采样器（$n = 100$，概率 $(0.5, 0.5)$）：
 
 ```{.python .input #probability-a-simple-example-tossing-coins-1}
 num_tosses = 100
@@ -113,7 +113,7 @@ jax.random.multinomial(subkey, 100, fair_probs)
 
 ### Frequencies and Probabilities
 
-Dividing the observed counts by $n$ gives the empirical *frequency* $\hat{p}$, an *estimator* of the true probability $p = P(\textrm{heads}) = 0.5$. Repeating the 100-toss experiment five times simultaneously produces a $5 \times 2$ matrix of empirical frequencies that fluctuate noticeably around $0.5$:
+把观测到的计数除以 $n$，得到经验*频率* $\hat{p}$，它是真实概率 $p = P(\textrm{heads}) = 0.5$ 的一个*估计量*。同时重复五次 100 次投掷的实验，会得到一个 $5 \times 2$ 的经验频率矩阵，它们在 $0.5$ 附近明显波动：
 
 ```{.python .input #probability-a-simple-example-tossing-coins-3}
 %%tab mxnet
@@ -136,7 +136,7 @@ key, subkey = jax.random.split(key)
 jax.random.multinomial(subkey, 100, fair_probs, shape=(5,)) / 100
 ```
 
-Increasing the sample size a hundredfold to $n = 10{,}000$ tosses shrinks the typical sampling error by $\sqrt{100} = 10$, pulling the empirical head and tail frequencies much closer to $(0.5, 0.5)$:
+把样本量扩大一百倍到 $n = 10{,}000$ 次投掷，会使典型抽样误差缩小 $\sqrt{100} = 10$ 倍，把正反面的经验频率拉得远更接近 $(0.5, 0.5)$：
 
 ```{.python .input #probability-a-simple-example-tossing-coins-4}
 %%tab mxnet
@@ -159,7 +159,7 @@ key, subkey = jax.random.split(key)
 jax.random.multinomial(subkey, 10000, fair_probs) / 10000
 ```
 
-Tracking the running frequency after every toss from $1$ to $10{,}000$ via `cumsum` illustrates the *law of large numbers* (:numref:`sec_mdl-statistics`), which guarantees that $\hat{p} \to p$ as $n \to \infty$:
+通过 `cumsum` 跟踪从第 $1$ 次到第 $10{,}000$ 次投掷的滚动频率，可以直观展示*大数定律*（:numref:`sec_mdl-statistics`），它保证当 $n \to \infty$ 时 $\hat{p} \to p$：
 
 ```{.python .input #probability-a-simple-example-tossing-coins-5}
 %%tab mxnet
@@ -203,77 +203,77 @@ d2l.plot(jnp.arange(1, n + 1), [estimates, jnp.full(n, 0.5)], 'tosses',
          xscale='log', figsize=(4.5, 3))
 ```
 
-To know *how fast* $\hat{p}$ settles—and whether $56/100$ is suspicious—we now formalize random variables and their spread.
+要知道 $\hat{p}$ *多快*稳定下来——以及 $56/100$ 是否可疑——我们现在把随机变量及其离散程度形式化。
 
 ## Events and Random Variables
 
 ### Sample Spaces and Events
 
-The set of all possible outcomes of a random experiment is its *sample space* $\mathcal{S}$ (for one die roll, $\mathcal{S} = \{1, 2, 3, 4, 5, 6\}$). An *event* is any subset $\mathcal{A} \subseteq \mathcal{S}$ (such as "rolling an even number," $\mathcal{A} = \{2, 4, 6\}$, or "at least $5$," $\mathcal{B} = \{5, 6\}$). A *probability* function $P$ assigns a real number to every event $\mathcal{A} \subseteq \mathcal{S}$ subject to Kolmogorov's three axioms :cite:`Kolmogorov.1933`:
+随机实验的所有可能结果组成的集合是它的*样本空间* $\mathcal{S}$（掷一次骰子，$\mathcal{S} = \{1, 2, 3, 4, 5, 6\}$）。*事件*是任一子集 $\mathcal{A} \subseteq \mathcal{S}$（例如"掷出偶数"，$\mathcal{A} = \{2, 4, 6\}$，或"至少 $5$"，$\mathcal{B} = \{5, 6\}$）。*概率*函数 $P` 给每个事件 `$\mathcal{A} \subseteq \mathcal{S}$ 指派一个实数，并受柯尔莫哥洛夫三条公理约束 :cite:`Kolmogorov.1933`：
 
-* **Nonnegativity:** $P(\mathcal{A}) \geq 0$;
-* **Normalization:** $P(\mathcal{S}) = 1$;
-* **Countable additivity:** for mutually exclusive events $\mathcal{A}_1, \mathcal{A}_2, \ldots$ ($\mathcal{A}_i \cap \mathcal{A}_j = \emptyset$ for $i \neq j$), $P(\bigcup_i \mathcal{A}_i) = \sum_i P(\mathcal{A}_i)$.
+* **非负性：** $P(\mathcal{A}) \geq 0$；
+* **归一化：** $P(\mathcal{S}) = 1$；
+* **可列可加性：** 对互斥事件 $\mathcal{A}_1, \mathcal{A}_2, \ldots$（当 $i \neq j$ 时 $\mathcal{A}_i \cap \mathcal{A}_j = \emptyset$），$P(\bigcup_i \mathcal{A}_i) = \sum_i P(\mathcal{A}_i)$。
 
-From these axioms follow the complement rule $P(\mathcal{A}') = 1 - P(\mathcal{A})$, $P(\emptyset) = 0$, and the inclusion--exclusion formula (:numref:`fig_prob_venn`):
+由这些公理可得补集法则 $P(\mathcal{A}') = 1 - P(\mathcal{A})$、$P(\emptyset) = 0$，以及容斥公式（:numref:`fig_prob_venn`）：
 
 $$P(\mathcal{A} \cup \mathcal{B}) = P(\mathcal{A}) + P(\mathcal{B}) - P(\mathcal{A} \cap \mathcal{B}).$$
 
-![Two events $\mathcal{A}$ and $\mathcal{B}$ in a sample space $\mathcal{S}$. The sum $P(\mathcal{A}) + P(\mathcal{B})$ counts the overlap $\mathcal{A} \cap \mathcal{B}$ twice.](../img/probability-venn.svg)
+![样本空间 $\mathcal{S}$ 中的两个事件 $\mathcal{A}$ 与 $\mathcal{B}$。和 $P(\mathcal{A}) + P(\mathcal{B})$ 把重叠部分 $\mathcal{A} \cap \mathcal{B}$ 计算了两次。](../img/probability-venn.svg)
 :label:`fig_prob_venn`
 
 ### Random Variables and Distributions
 
-A *random variable* $X$ maps outcomes in $\mathcal{S}$ to numerical values (for example, the number of heads in $100$ coin tosses maps $2^{100}$ sequences to $\{0, \ldots, 100\}$). A *discrete* random variable assigns probability mass $P(X = v)$ to each value $v$ (its *distribution* $P(X)$). A *continuous* random variable (such as a person's exact height) is described instead by a *probability density* $p(x)$ (:numref:`fig_prob_density`), where the probability of landing in $[a, b]$ is the area under the density curve, $P(a \leq X \leq b) = \int_a^b p(x)\,dx$ (:numref:`sec_mdl-random_variables`).
+*随机变量* $X$ 把 $\mathcal{S}$ 中的结果映射为数值（例如，$100$ 次投掷中的正面次数把 $2^{100}$ 个序列映射到 $\{0, \ldots, 100\}$）。*离散*随机变量给每个值 $v$ 分派概率质量 $P(X = v)$（即其*分布* $P(X)$）。*连续*随机变量（如一个人的精确身高）则由*概率密度* $p(x)$ 描述（:numref:`fig_prob_density`），落在 $[a, b]$ 内的概率是密度曲线下的面积，$P(a \leq X \leq b) = \int_a^b p(x)\,dx$（:numref:`sec_mdl-random_variables`）。
 
-![A discrete random variable puts probability on individual values (left). A continuous random variable has a density, and the probability of an interval is the area under the density (right).](../img/probability-density.svg)
+![离散随机变量把概率放在单个值上（左）。连续随机变量有密度，区间的概率是密度下的面积（右）。](../img/probability-density.svg)
 :label:`fig_prob_density`
 
 ### Joint, Marginal, and Independent Distributions
 
-The *joint distribution* $P(X = x, Y = y)$ of two random variables gives the probability that $X = x$ and $Y = y$ occur together. For example, for rain ($X$) and carrying an umbrella ($Y$) on a random day:
+两个随机变量的*联合分布* $P(X = x, Y = y)$ 给出 $X = x$ 与 $Y = y$ 同时发生的概率。例如，某一天下雨（$X$）与带伞（$Y$）的联合分布：
 
 | $P(X, Y)$ | umbrella | no umbrella |
 |:--|--:|--:|
 | rain | 0.25 | 0.05 |
 | no rain | 0.10 | 0.60 |
 
-Summing out one variable recovers the *marginal distribution* of the other (*marginalization*, :numref:`fig_prob_joint`):
+把一个变量求和消去，即可恢复另一个变量的*边缘分布*（*边缘化*，:numref:`fig_prob_joint`）：
 
 $$P(X = x) = \sum_y P(X = x, Y = y),$$
 
-so $P(\textrm{rain}) = 0.25 + 0.05 = 0.30$ and $P(\textrm{umbrella}) = 0.25 + 0.10 = 0.35$.
+因此 $P(\textrm{rain}) = 0.25 + 0.05 = 0.30$，$P(\textrm{umbrella}) = 0.25 + 0.10 = 0.35$。
 
-![A joint distribution $P(X, Y)$ as a table. Summing a row or a column gives a marginal distribution. Dividing a row by its sum gives a conditional distribution, here $P(Y \mid X = x_2)$.](../img/probability-joint-grid.svg)
+![以表格表示的联合分布 $P(X, Y)$。对一行或一列求和给出边缘分布。把一行除以其和给出条件分布，此处为 $P(Y \mid X = x_2)$。](../img/probability-joint-grid.svg)
 :label:`fig_prob_joint`
 
-Two random variables $X$ and $Y$ are *independent* ($X \perp Y$) if their joint distribution factorizes into the product of their marginals:
+若两个随机变量 $X$ 与 $Y$ 的联合分布可分解为各自边缘分布的乘积，则称它们*独立*（$X \perp Y$）：
 
 $$P(X, Y) = P(X) P(Y).$$
 
-Successive coin tosses are independent, whereas rain and umbrellas are not ($0.25 \neq 0.30 \cdot 0.35 = 0.105$).
+相继的抛硬币是独立的，而下雨与带伞则不是（$0.25 \neq 0.30 \cdot 0.35 = 0.105$）。
 
 ## Expectation and Variance
 
 ### Expectation
 
-The *expectation* (or *mean*) of a discrete random variable $X$ is its probability-weighted average:
+离散随机变量 $X$ 的*期望*（或*均值*）是其按概率加权的平均：
 
 $$\mathbb{E}[X] = \sum_x x \, P(X = x),$$
 
-and for any function $f$, $\mathbb{E}[f(X)] = \sum_x f(x)\,P(X = x)$. For an investment returning $0\times$ with probability $0.5$, $2\times$ with probability $0.4$, and $10\times$ with probability $0.1$, $\mathbb{E}[X] = 0.5(0) + 0.4(2) + 0.1(10) = 1.8$. For a coin-toss indicator $X = \mathbf{1}(\textrm{heads}) \in \{0, 1\}$, $\mathbb{E}[X] = 1\cdot p + 0\cdot(1-p) = p$.
+且对任意函数 $f$，$\mathbb{E}[f(X)] = \sum_x f(x)\,P(X = x)$。对一项以概率 $0.5$ 回报 $0\times$、以概率 $0.4$ 回报 $2\times$、以概率 $0.1$ 回报 $10\times$ 的投资，$\mathbb{E}[X] = 0.5(0) + 0.4(2) + 0.1(10) = 1.8$。对抛硬币指示变量 $X = \mathbf{1}(\textrm{heads}) \in \{0, 1\}$，$\mathbb{E}[X] = 1\cdot p + 0\cdot(1-p) = p$。
 
-Expectation is always *linear*: $\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y]$ holds whether or not $X$ and $Y$ are independent. Consequently, the sample frequency $\hat{p} = \frac{1}{n}\sum_{i=1}^n X_i$ satisfies $\mathbb{E}[\hat{p}] = \frac{1}{n}\sum_{i=1}^n \mathbb{E}[X_i] = p$, making $\hat{p}$ an *unbiased* estimator of $p$.
+期望总是*线性的*：无论 $X$ 与 $Y$ 是否独立，$\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y]$ 都成立。因此，样本频率 $\hat{p} = \frac{1}{n}\sum_{i=1}^n X_i$ 满足 $\mathbb{E}[\hat{p}] = \frac{1}{n}\sum_{i=1}^n \mathbb{E}[X_i] = p$，即 $\hat{p}$ 是 $p` 的*无偏*估计量。
 
 ### Variance and Sums of Independent Variables
 
-To measure spread around $\mu = \mathbb{E}[X]$, the *variance* averages the squared deviations, and the *standard deviation* $\sigma = \sqrt{\textrm{Var}(X)}$ restores the original units:
+为度量围绕 $\mu = \mathbb{E}[X]$ 的离散程度，*方差*对偏差的平方求平均，而*标准差* $\sigma = \sqrt{\textrm{Var}(X)}$ 恢复原始单位：
 
 $$\textrm{Var}(X) = \mathbb{E}\left[(X - \mu)^2\right] = \mathbb{E}[X^2] - \mu^2, \qquad \textrm{Var}(aX + b) = a^2\,\textrm{Var}(X).$$
 
-For our investment, $\mathbb{E}[X^2] = 0.5(0) + 0.4(4) + 0.1(100) = 11.6$, so $\textrm{Var}(X) = 11.6 - 1.8^2 = 8.36$ ($\sigma \approx 2.9$). For a single coin-toss indicator $X \in \{0, 1\}$, $X^2 = X$, so $\textrm{Var}(X) = p - p^2 = p(1 - p)$, which reaches its maximum $1/4$ at $p = 0.5$. When estimating variance from $n$ observations around their sample mean as in :numref:`sec_pandas`, dividing by $n - 1$ (*Bessel's correction*) compensates for the slight downward bias of dividing by $n$.
+对我们的投资，$\mathbb{E}[X^2] = 0.5(0) + 0.4(4) + 0.1(100) = 11.6$，因此 $\textrm{Var}(X) = 11.6 - 1.8^2 = 8.36$（$\sigma \approx 2.9$）。对单个抛硬币指示变量 $X \in \{0, 1\}$，$X^2 = X$，故 $\textrm{Var}(X) = p - p^2 = p(1 - p)$，在 $p = 0.5$ 时达到最大值 $1/4$。当像 :numref:`sec_pandas` 中那样从 $n$ 个观测围绕其样本均值估计方差时，除以 $n - 1$（*Bessel 校正*）补偿了除以 $n$ 带来的轻微向下偏倚。
 
-For a sum of two random variables, expanding $\mathbb{E}[(X - \mu_X + Y - \mu_Y)^2]$ gives
+对两个随机变量之和，展开 $\mathbb{E}[(X - \mu_X + Y - \mu_Y)^2]$ 给出
 
 $$
 \begin{aligned}
@@ -282,27 +282,27 @@ $$
 \end{aligned}
 $$
 
-where the *covariance* $\textrm{Cov}(X, Y)$ and dimensionless *correlation* $\rho = \textrm{Cov}(X, Y)/(\sigma_X\sigma_Y) \in [-1, 1]$ measure linear co-movement (:numref:`fig_prob_covariance`). More generally, for a random vector $\mathbf{x} \in \mathbb{R}^d$ with mean $\boldsymbol{\mu} = \mathbb{E}[\mathbf{x}]$, collecting all pairwise covariances $\Sigma_{ij} = \textrm{Cov}(x_i, x_j)$ forms the symmetric $d \times d$ *covariance matrix* $\boldsymbol{\Sigma} = \mathbb{E}[(\mathbf{x}-\boldsymbol{\mu})(\mathbf{x}-\boldsymbol{\mu})^\top]$, and any linear combination $\mathbf{v}^\top\mathbf{x}$ has variance $\textrm{Var}(\mathbf{v}^\top\mathbf{x}) = \mathbf{v}^\top\boldsymbol{\Sigma}\mathbf{v}$.
+其中*协方差* $\textrm{Cov}(X, Y)$ 与无量纲的*相关系数* $\rho = \textrm{Cov}(X, Y)/(\sigma_X\sigma_Y) \in [-1, 1]$ 度量线性协同变动（:numref:`fig_prob_covariance`）。更一般地，对均值为 $\boldsymbol{\mu} = \mathbb{E}[\mathbf{x}]$ 的随机向量 $\mathbf{x} \in \mathbb{R}^d$，收集所有两两协方差 $\Sigma_{ij} = \textrm{Cov}(x_i, x_j)$ 即构成对称的 $d \times d$ *协方差矩阵* $\boldsymbol{\Sigma} = \mathbb{E}[(\mathbf{x}-\boldsymbol{\mu})(\mathbf{x}-\boldsymbol{\mu})^\top]$，而任何线性组合 $\mathbf{v}^\top\mathbf{x}$ 的方差为 $\textrm{Var}(\mathbf{v}^\top\mathbf{x}) = \mathbf{v}^\top\boldsymbol{\Sigma}\mathbf{v}$。
 
-![Samples of three pairs of random variables, with positive, near-zero, and negative covariance.](../img/probability-covariance.svg)
+![三对随机变量的样本，协方差分别为正、近零和负。](../img/probability-covariance.svg)
 :label:`fig_prob_covariance`
 
-When $X$ and $Y$ are *independent*, their expectation factorizes so $\textrm{Cov}(X, Y) = \mathbb{E}[X - \mu_X]\mathbb{E}[Y - \mu_Y] = 0$, and **variances of independent variables add**:
+当 $X$ 与 $Y` *独立*时，其期望可分解，故 $\textrm{Cov}(X, Y) = \mathbb{E}[X - \mu_X]\mathbb{E}[Y - \mu_Y] = 0`，且**独立变量的方差相加**：
 
 $$\textrm{Var}(X + Y) = \textrm{Var}(X) + \textrm{Var}(Y).$$
 
-Zero covariance does not, however, imply independence: if $X$ takes $-1, 0, +1$ with equal probability and $Y = X^2$, then $Y$ is completely determined by $X$, yet by symmetry $\mathbb{E}[X] = 0$ and $\mathbb{E}[XY] = \mathbb{E}[X^3] = 0$, giving $\textrm{Cov}(X, Y) = 0$.
+但零协方差并不意味着独立：若 $X$ 以等概率取 $-1, 0, +1`，且 `$Y = X^2$，则 $Y$ 完全由 $X$ 决定，但由对称性 $\mathbb{E}[X] = 0$、$\mathbb{E}[XY] = \mathbb{E}[X^3] = 0$，故 $\textrm{Cov}(X, Y) = 0$。
 
 ## Estimation Error
 
 ### The Standard Error of a Frequency
 
-Because $n$ independent coin tosses each have variance $p(1 - p)$, their sum has variance $np(1 - p)$, and dividing by $n$ scales the variance by $1/n^2$:
+由于 $n$ 次独立抛硬币各具方差 $p(1 - p)$，其和的方差为 $np(1 - p)$，而除以 $n$ 使方差缩为 $1/n^2$ 倍：
 
 $$\textrm{Var}(\hat{p}) = \frac{p(1-p)}{n}.$$
 :eqlabel:`eq_prob_var_phat`
 
-Taking the square root gives the *standard error* of $\hat{p}$: $\sqrt{p(1-p)/n}$, which for a fair coin ($p = 0.5$) is $0.5/\sqrt{n}$ ($0.05$ at $n = 100$; $0.005$ at $n = 10{,}000$). Because of the $1/\sqrt{n}$ rate, halving the error requires $4\times$ the data. More generally, the average of any $n$ independent draws with variance $\sigma^2$ has standard error $\sigma/\sqrt{n}$. Simulating $1000$ repetitions at each $n \in \{10, 100, 1000, 10000\}$ confirms the $0.5/\sqrt{n}$ line of slope $-1/2$:
+开平方即得 $\hat{p}$ 的*标准误差*：$\sqrt{p(1-p)/n}$，对公平硬币（$p = 0.5$）为 $0.5/\sqrt{n}$（$n = 100$ 时为 $0.05$；$n = 10{,}000$ 时为 $0.005$）。由于 $1/\sqrt{n}$ 的速率，要把误差减半需要 $4\times$ 的数据。更一般地，任何 $n$ 个方差为 $\sigma^2$ 的独立抽样的平均，其标准误差为 $\sigma/\sqrt{n}$。在每个 $n \in \{10, 100, 1000, 10000\}$ 处模拟 $1000$ 次重复，证实了斜率为 $-1/2$ 的 $0.5/\sqrt{n}$ 直线：
 
 ```{.python .input #probability-a-simple-example-tossing-coins-6}
 %%tab mxnet
@@ -348,7 +348,7 @@ d2l.plot(ns, [stds, [0.5 / n ** 0.5 for n in ns]], 'tosses n',
 
 ### Testing for Bias and Uncertainty
 
-We can now answer our coin question. In $100$ tosses, $\hat{p} = 0.56$ is $0.06 / 0.05 = 1.2$ standard errors from $0.5$; in $10{,}000$ tosses, the same frequency $\hat{p} = 0.56$ ($5{,}600$ heads) is $0.06 / 0.005 = 12$ standard errors away. Simulating $1000$ fair-coin experiments shows how often a fair coin strays at least that far (estimating the *p-value*):
+现在我们可以回答硬币问题了。在 $100$ 次投掷中，$\hat{p} = 0.56$ 距 $0.5$ 有 $0.06 / 0.05 = 1.2$ 个标准误差；在 $10{,}000$ 次投掷中，同样的频率 $\hat{p} = 0.56$（$5{,}600$ 次正面）则相差 $0.06 / 0.005 = 12$ 个标准误差。模拟 $1000$ 次公平硬币实验可以显示公平硬币偏离这么远的频率（估计 *p 值*）：
 
 ```{.python .input #probability-is-the-coin-biased}
 %%tab mxnet
@@ -396,55 +396,55 @@ key, k1, k2 = jax.random.split(key, 3)
 fraction_as_far(k1, 56, 100), fraction_as_far(k2, 5600, 10000)
 ```
 
-Roughly a quarter of fair 100-toss runs deviate by $6$ or more heads, so $56/100$ is no evidence of bias, whereas zero out of $1000$ fair 10,000-toss runs come anywhere near $5{,}600$. Two general theorems quantify these tail probabilities: *Chebyshev's inequality* (:numref:`sec_mdl-random_variables`) guarantees $P(|X - \mu| \geq k\sigma) \leq 1/k^2$ for any distribution with finite variance, while the *central limit theorem* (:numref:`sec_mdl-distributions`) shows that averages of independent draws approach a Gaussian bell curve, landing within $2$ standard errors about $95\%$ of the time. The same arithmetic governs model evaluation: a classifier with true accuracy $0.9$ has standard error $\sqrt{0.9 \cdot 0.1 / 256} \approx 0.019$ on a single $256$-image minibatch (so $\pm 2\%$ swings are ordinary noise), versus $0.003$ across a $10{,}000$-image test set.
+在公平硬币的 100 次投掷中，大约四分之一的运行会偏离 $6$ 次或更多，因此 $56/100` 并非有偏的证据；而 $1000` 次公平的 10,000 次投掷运行中，没有一次接近 $5{,}600$。两个一般性定理量化了这些尾部概率：*切比雪夫不等式*（:numref:`sec_mdl-random_variables`）保证对任何方差有限的分布有 $P(|X - \mu| \geq k\sigma) \leq 1/k^2$；*中心极限定理*（:numref:`sec_mdl-distributions`）则表明独立抽样的平均趋近于高斯钟形曲线，约 $95\%$ 的时间落在 $2$ 个标准误差之内。同样的算术支配着模型评估：真实准确率为 $0.9` 的分类器在单个 `$256$ 张图像的小批次上标准误差为 $\sqrt{0.9 \cdot 0.1 / 256} \approx 0.019$（因此 $\pm 2\%$ 的波动只是普通噪声），而在 $10{,}000$ 张图像的测试集上为 $0.003$。
 
-Notice finally that collecting more data shrinks *epistemic uncertainty* (uncertainty about the model parameter $p$, decaying as $1/\sqrt{n}$), but never reduces *aleatoric uncertainty* (the intrinsic 50/50 randomness of the next coin toss itself, or an inherently ambiguous image) :cite:`Der-Kiureghian.Ditlevsen.2009`.
+最后注意：收集更多数据会缩小*认知不确定性*（关于模型参数 $p$ 的不确定性，按 $1/\sqrt{n}$ 衰减），但永远不会减少*偶然不确定性*（下一次抛硬币本身固有的 50/50 随机性，或一张本质上有歧义的图像）:cite:`Der-Kiureghian.Ditlevsen.2009`。
 
 ## Conditional Probability
 
 ### Conditioning, Bayes' Theorem, and Conditional Independence
 
-Restricting attention to outcomes where $X = x$ ($P(X = x) > 0$) and renormalizing defines the *conditional probability* of $Y = y$ given $X = x$:
+把注意力限制在 $X = x$（$P(X = x) > 0$）的结果上并重新归一化，即定义了在 $X = x$ 条件下 $Y = y$ 的*条件概率*：
 
 $$P(Y = y \mid X = x) = \frac{P(X = x, Y = y)}{P(X = x)} \quad \Longrightarrow \quad P(X, Y) = P(Y \mid X) P(X).$$
 
-In our weather table, conditioning on rain rescales the rain row $(0.25, 0.05)$ by $0.30$ to give $P(\textrm{umbrella} \mid \textrm{rain}) = 0.25/0.30 \approx 0.83$ (versus $0.35$ unconditionally). Writing the joint probability in both orders, $P(X, Y) = P(Y \mid X)P(X) = P(X \mid Y)P(Y)$, and dividing by $P(Y) = \sum_x P(Y \mid X = x)P(X = x)$ yields *Bayes' theorem* :cite:`Bayes.1763`:
+在我们的天气表中，以下雨为条件把雨那一行 $(0.25, 0.05)$ 按比例 $0.30$ 重缩放，得到 $P(\textrm{umbrella} \mid \textrm{rain}) = 0.25/0.30 \approx 0.83$（相比之下，无条件时为 $0.35$）。把联合概率按两种顺序写出，$P(X, Y) = P(Y \mid X)P(X) = P(X \mid Y)P(Y)$，再除以 $P(Y) = \sum_x P(Y \mid X = x)P(X = x)$，即得*贝叶斯定理* :cite:`Bayes.1763`：
 
 $$P(X \mid Y) = \frac{P(Y \mid X) P(X)}{P(Y)}.$$
 
-For a hypothesis $H$ and observed data $D$, Bayes' theorem updates the *prior* $P(H)$ via the *likelihood* $P(D \mid H)$ and evidence $P(D)$ to produce the *posterior* $P(H \mid D) \propto P(D \mid H)P(H)$.
+对假设 $H$ 与观测数据 $D$，贝叶斯定理经由*似然* $P(D \mid H)$ 与证据 $P(D)$ 更新*先验* $P(H)$，产生*后验* $P(H \mid D) \propto P(D \mid H)P(H)$。
 
-Two variables $X$ and $Y$ are *conditionally independent* given $Z$ ($X \perp Y \mid Z$) if $P(X, Y \mid Z) = P(X \mid Z)P(Y \mid Z)$. Conditioning can either remove or introduce dependence (:numref:`fig_prob_explaining_away`): observing a *common cause* $Z$ (such as a child's age) removes the correlation between shoe size and reading level, and observing the present state $Y$ in a *Markov chain* $X \to Y \to Z$ renders past $X$ and future $Z$ independent; conversely, conditioning on a *common effect* $Z$ (*explaining away*) couples two independent causes, as when learning that a hospitalized patient has a broken bone lowers the probability they were admitted for lung cancer.
+若 $P(X, Y \mid Z) = P(X \mid Z)P(Y \mid Z)$，则称 $X$ 与 $Y` 在给定 `$Z$ 时*条件独立*（$X \perp Y \mid Z$）。条件化既可能消除依赖，也可能引入依赖（:numref:`fig_prob_explaining_away`）：观测*共同原因* $Z$（如孩子的年龄）会消除鞋码与阅读水平之间的相关性；在*马尔可夫链* $X \to Y \to Z$ 中观测当前状态 $Y` 会使过去的 `$X$ 与未来的 $Z$ 独立；反之，以*共同结果* $Z` 为条件（*解释掉*，explaining away）会把两个独立的原因耦合起来——例如，得知住院病人有一处骨折会降低他因肺癌入院的概率。
 
-![Conditioning changes dependence. A common cause $Z$ makes $X$ and $Y$ dependent, and observing $Z$ removes the dependence. In a chain, $X$ and $Z$ are independent given $Y$. A common effect $Z$ makes its independent causes dependent once $Z$ is observed.](../img/probability-explaining-away.svg)
+![条件化改变依赖关系。共同原因 $Z$ 使 $X$ 与 $Y$ 相关，观测 $Z$ 后这种相关性消失。在链中，给定 $Y$ 时 $X$ 与 $Z$ 独立。共同结果 $Z$ 一旦被观测，就使其独立的原因相互关联。](../img/probability-explaining-away.svg)
 :label:`fig_prob_explaining_away`
 
 ### Example: Diagnostic Testing
 :label:`subsec_probability_hiv_app`
 
-Suppose a patient takes an HIV screening test $D_1 \in \{0, 1\}$ with true HIV status $H \in \{0, 1\}$. The test has $100\%$ sensitivity and a $1\%$ false-positive rate:
+设想一位病人接受 HIV 筛查测试 $D_1 \in \{0, 1\}$，其真实 HIV 状态为 $H \in \{0, 1\}$。该测试灵敏度为 $100\%$，假阳性率为 $1\%$：
 
 | $P(D_1 \mid H)$ | $H=1$ (HIV) | $H=0$ (healthy) |
 |:--|--:|--:|
 | test positive, $D_1 = 1$ | 1.00 | 0.01 |
 | test negative, $D_1 = 0$ | 0.00 | 0.99 |
 
-If the population prevalence is $P(H = 1) = 0.0015$ ($P(H = 0) = 0.9985$) and the patient tests positive ($D_1 = 1$), marginalizing gives $P(D_1 = 1) = 0.01(0.9985) + 1(0.0015) = 0.011485$, and Bayes' theorem gives
+若人群患病率为 $P(H = 1) = 0.0015$（$P(H = 0) = 0.9985$），且病人检测为阳性（$D_1 = 1$），边缘化给出 $P(D_1 = 1) = 0.01(0.9985) + 1(0.0015) = 0.011485$，贝叶斯定理给出
 
 $$P(H = 1 \mid D_1 = 1) = \frac{P(D_1=1 \mid H=1) P(H=1)}{P(D_1=1)} = \frac{0.0015}{0.011485} = 0.1306.$$
 
-Out of $10{,}000$ people (:numref:`fig_prob_natural_freq`), all $15$ infected people test positive, but so do $1\%$ of the $9{,}985$ healthy people ($\approx 100$ false alarms), leaving only $15 / 115 \approx 13\%$ of positive tests truly infected.
+在 $10{,}000$ 人中（:numref:`fig_prob_natural_freq`），全部 $15$ 名感染者检测为阳性，但 $9{,}985$ 名健康人中也有 $1\%$（约 $100$ 例假警报）为阳性，因此阳性结果中只有 $15 / 115 \approx 13\%$ 真正感染。
 
-![The HIV test applied to 10,000 people. The 15 infected people test positive, and so do about 100 of the 9,985 healthy people, so only 15 of about 115 positive results are correct.](../img/probability-natural-frequencies.svg)
+![对 10,000 人施加的 HIV 检测。15 名感染者检测为阳性，9,985 名健康人中约有 100 人也为阳性，因此约 115 个阳性结果中只有 15 个是正确的。](../img/probability-natural-frequencies.svg)
 :label:`fig_prob_natural_freq`
 
-Now suppose a follow-up test $D_2$ (with $P(D_2 = 1 \mid H = 1) = 0.98$ and false-positive rate $P(D_2 = 1 \mid H = 0) = 0.03$) also comes back positive. Assuming $D_1$ and $D_2$ are conditionally independent given $H$, the joint false-positive rate drops to $0.01 \cdot 0.03 = 0.0003$ while sensitivity is $1 \cdot 0.98 = 0.98$. Marginalizing gives $P(D_1 = 1, D_2 = 1) = 0.0003(0.9985) + 0.98(0.0015) = 0.00176955$, and Bayes' theorem raises the posterior probability of infection (:numref:`fig_prob_update`) to
+现在假设后续检测 $D_2$（$P(D_2 = 1 \mid H = 1) = 0.98$，假阳性率 $P(D_2 = 1 \mid H = 0) = 0.03$）也呈阳性。假设 $D_1$ 与 $D_2` 在给定 `$H$ 时条件独立，则联合假阳性率降为 $0.01 \cdot 0.03 = 0.0003$，而灵敏度为 $1 \cdot 0.98 = 0.98$。边缘化给出 $P(D_1 = 1, D_2 = 1) = 0.0003(0.9985) + 0.98(0.0015) = 0.00176955$，贝叶斯定理把感染的后验概率（:numref:`fig_prob_update`）提高到
 
 $$P(H = 1 \mid D_1 = 1, D_2 = 1) = \frac{0.98 \cdot 0.0015}{0.00176955} = 0.8307.$$
 
-Simulating two million virtual patients yields an empirical fraction around $0.82\text{--}0.83$, within two $\pm 0.006$ standard errors ($\sqrt{0.83 \cdot 0.17 / 3500}$) of the exact value $0.8307$ across the $\approx 3{,}500$ double-positive patients:
+模拟两百万个虚拟病人，得到的经验比例约为 $0.82\text{--}0.83`；在约 `$3{,}500` 名双重阳性的病人中，它与精确值 `$0.8307$ 相差不到两个 $\pm 0.006$ 的标准误差（$\sqrt{0.83 \cdot 0.17 / 3500}$）。
 
-![The probability that the patient has HIV: the prior, after one positive test, and after two conditionally independent positive tests.](../img/probability-bayes-update.svg)
+![病人患有 HIV 的概率：先验、一次阳性检测之后，以及两次条件独立的阳性检测之后。](../img/probability-bayes-update.svg)
 :label:`fig_prob_update`
 
 ```{.python .input #probability-worked-example-hiv-testing-1}
@@ -487,116 +487,46 @@ H[D1 & D2].mean()  # Exact value: 0.8307
 
 ## Summary
 
-Probability reasons forward from a model to the likelihood of outcomes, whereas statistics reasons backward from observed data to infer properties of the underlying process. Built on Kolmogorov's three axioms, joint distributions $P(X, Y)$ marginalize by summing out variables and factorize as $P(X)P(Y)$ when variables are independent. Expectation $\mathbb{E}[X]$ is always linear, while variance $\textrm{Var}(X) = \mathbb{E}[(X-\mu)^2]$ adds across independent variables, giving the average of $n$ independent draws standard error $\sigma/\sqrt{n}$: measuring deviations in standard errors shows why $56/100$ heads ($1.2$ standard errors) is routine chance whereas $5{,}600/10{,}000$ ($12$ standard errors) is decisive, and why collecting more data shrinks *epistemic* uncertainty as $1/\sqrt{n}$ while leaving *aleatoric* uncertainty unchanged. Finally, Bayes' theorem $P(H \mid D) = P(D \mid H)P(H)/P(D)$ updates prior beliefs in light of evidence, explaining why a single positive test for a rare condition ($0.15\%$ prevalence, $1\%$ false-positive rate) yields only a $13.1\%$ posterior until a second conditionally independent test raises it to $83.1\%$.
+概率从模型出发向前推理结果的似然，而统计从观测数据出发向后推理以推断底层过程的性质。以柯尔莫哥洛夫三条公理为基础，联合分布 $P(X, Y)$ 通过对变量求和做边缘化，并在变量独立时分解为 $P(X)P(Y)$。期望 $\mathbb{E}[X]$ 总是线性的，而方差 $\textrm{Var}(X) = \mathbb{E}[(X-\mu)^2]$ 对独立变量相加，从而 $n$ 个独立抽样的平均具有标准误差 $\sigma/\sqrt{n}$：以标准误差为单位度量偏差，就能看出为什么 $56/100$ 次正面（$1.2$ 个标准误差）只是寻常的偶然，而 $5{,}600/10{,}000$（$12$ 个标准误差）是决定性的，以及为什么收集更多数据按 $1/\sqrt{n}$ 缩小*认知*不确定性而*偶然*不确定性不变。最后，贝叶斯定理 $P(H \mid D) = P(D \mid H)P(H)/P(D)$ 依据证据更新先验信念，解释了为什么对一种罕见疾病（患病率 $0.15\%$、假阳性率 $1\%$）的单次阳性检测只给出 $13.1\%$ 的后验，直到第二次条件独立的检测把它提高到 $83.1\%$。
 
 ## Exercises
 
-1. **Portfolio return and risk.** Assume that you manage a portfolio of
-   $n$ stocks whose returns $\mathbf{s} \in \mathbb{R}^n$ are random with
-   mean $\boldsymbol{\mu} = \mathbb{E}[\mathbf{s}]$ and covariance matrix
-   $\boldsymbol{\Sigma}$. You invest a fraction $\alpha_i \geq 0$ of your
-   capital in stock $i$, with $\sum_i \alpha_i = 1$.
-    1. Compute the expected return and the variance of the return of the
-       portfolio $\boldsymbol{\alpha}$.
-    1. Assume that every stock has variance $\sigma^2$ and that every pair
-       of distinct stocks has correlation $\rho \geq 0$. Compute the
-       variance of the equally weighted portfolio $\alpha_i = 1/n$ and its
-       limit as $n \to \infty$. Compare the case $\rho = 0$
-       with :eqref:`eq_prob_var_phat`.
-    1. (Optional.) Formulate an optimization problem that maximizes the
-       expected return while constraining the variance to an upper bound.
-       This is the
-       [Markowitz portfolio](https://en.wikipedia.org/wiki/Markowitz_model)
-       problem :cite:`Markowitz.1952`. Methods for constrained problems of
-       this kind are developed
-       in :numref:`sec_mdl-constrained-optimization-duality`.
+1. **Portfolio return and risk.** 假设你管理一个由 $n$ 只股票组成的投资组合，其收益 $\mathbf{s} \in \mathbb{R}^n$ 是随机的，均值为 $\boldsymbol{\mu} = \mathbb{E}[\mathbf{s}]$，协方差矩阵为 $\boldsymbol{\Sigma}$。你把资本的比例 $\alpha_i \geq 0$ 投资于第 $i$ 只股票，且 $\sum_i \alpha_i = 1$。
+    1. 计算组合 $\boldsymbol{\alpha}$ 的期望收益与收益方差。
+    1. 假设每只股票的方差为 $\sigma^2$，且每对不同的股票之间的相关系数为 $\rho \geq 0`。计算等权组合 `$\alpha_i = 1/n$ 的方差及其在 $n \to \infty$ 时的极限。把 $\rho = 0$ 的情形与 :eqref:`eq_prob_var_phat` 比较。
+    1. （选做。）把"在方差约束于上界的前提下最大化期望收益"表述为一个优化问题。这就是 [Markowitz 投资组合](https://en.wikipedia.org/wiki/Markowitz_model)问题 :cite:`Markowitz.1952`。此类约束问题的方法见 :numref:`sec_mdl-constrained-optimization-duality`。
 
 1. [code] **Chebyshev for the coin-toss estimator.**
-   :eqref:`eq_prob_var_phat` gives the variance of the frequency $\hat{p}$
-   of heads after $n$ tosses.
-    1. For a fair coin and $n = 100$, use Chebyshev's inequality to bound
-       $P(|\hat{p} - p| \geq 0.1)$.
-    1. Estimate the same probability by simulating 10,000 repetitions of
-       100 tosses, compare it with the bound, and account for the gap.
-    1. Determine how many tosses Chebyshev's inequality requires to
-       guarantee $P(|\hat{p} - p| \geq 0.01) \leq 0.05$ for a fair coin,
-       and compare with the $n$ at which the standard error
-       $\sqrt{p(1-p)/n}$ itself equals $0.01$.
+   :eqref:`eq_prob_var_phat` 给出 $n$ 次投掷后正面频率 $\hat{p}$ 的方差。
+    1. 对公平硬币与 $n = 100$，用切比雪夫不等式给出 $P(|\hat{p} - p| \geq 0.1)$ 的界。
+    1. 通过模拟 $10{,}000$ 次重复的 100 次投掷估计同一概率，与该界比较，并解释差距。
+    1. 确定切比雪夫不等式需要多少次投掷才能对公平硬币保证 $P(|\hat{p} - p| \geq 0.01) \leq 0.05$，并与标准误差 $\sqrt{p(1-p)/n}$ 本身等于 $0.01$ 时的 $n$ 比较。
 
-1. **Comparing two classifiers.** ● Two classifiers are evaluated on the same
-   test set of $n = 10{,}000$ images. Classifier A labels 9,050 images
-   correctly and classifier B labels 9,000 correctly. Treat the test images
-   as independent draws.
-    1. Compute the standard error of each accuracy.
-    1. Assume that the two accuracies are independent and compute the
-       standard error of their difference. Is the difference of $0.005$
-       large compared with the noise?
-    1. The two accuracies are measured on the same images, so they are not
-       independent. Suppose that the classifiers disagree on 300 images,
-       A being correct on 175 of them and B on 125. For image $i$, let
-       $Z_i = 1$ if only A is correct, $Z_i = -1$ if only B is correct, and
-       $Z_i = 0$ otherwise, so that the difference in accuracy is the average
-       of the $Z_i$. Compute the standard error of this average and compare
-       it with your answer to the previous part.
-    1. Use $\textrm{Var}(X - Y) = \textrm{Var}(X) + \textrm{Var}(Y) - 2\,\textrm{Cov}(X, Y)$
-       to explain the difference. What sign does the covariance between the
-       two classifiers' correctness on an image have, and why?
+1. **Comparing two classifiers.** ● 两个分类器在同一个 $n = 10{,}000$ 张图像的测试集上评估。分类器 A 正确标注了 9,050 张，分类器 B 正确标注了 9,000 张。把测试图像视为独立抽样。
+    1. 计算各自准确率的标准误差。
+    1. 假设两个准确率相互独立，计算它们之差的标准误差。$0.005$ 的差异与噪声相比大吗？
+    1. 两个准确率是在同一批图像上度量的，因此并不独立。假设两个分类器在 300 张图像上不一致，其中 A 对 175 张、B 对 125 张。对图像 $i$，令 $Z_i = 1$（只有 A 对）、$Z_i = -1$（只有 B 对）、否则 $Z_i = 0`，于是准确率之差就是 `$Z_i$ 的平均。计算该平均的标准误差，并与上一问的答案比较。
+    1. 用 $\textrm{Var}(X - Y) = \textrm{Var}(X) + \textrm{Var}(Y) - 2\,\textrm{Cov}(X, Y)$解释这一差异。两个分类器在同一图像上的正确性之间的协方差取什么符号，为什么？
 
-1. **Factorizing a chain.** Let $X$, $Y$, and $Z$ be random variables such
-   that $Z$ is conditionally independent of $X$ given $Y$, as in the chain
-   of :numref:`fig_prob_explaining_away`.
-    1. Write the joint probability $P(X, Y, Z)$ as a product of factors that
-       each involve at most two of the variables.
-    1. Generalize to a sequence $X_1, \ldots, X_T$ in which each $X_t$
-       depends on the earlier variables only through $X_{t-1}$. How many
-       numbers specify the joint distribution if every $X_t$ takes $k$
-       values, compared with an arbitrary joint distribution of $T$ such
-       variables?
+1. **Factorizing a chain.** 设 $X$、$Y$、$Z$ 为随机变量，且 $Z$ 在给定 $Y$ 时与 $X` 条件独立，如 :numref:`fig_prob_explaining_away` 的链式结构。
+    1. 把联合概率 $P(X, Y, Z)$ 写成每个因子至多涉及两个变量的乘积。
+    1. 推广到序列 $X_1, \ldots, X_T$，其中每个 $X_t$ 只通过 $X_{t-1}$ 依赖更早的变量。若每个 $X_t$ 取 $k$ 个值，与 $T$ 个此类变量的任意联合分布相比，指定该联合分布需要多少个数？
 
-1. **Conditioning on a common effect.** Toss two independent fair coins, and
-   let $X, Y \in \{0, 1\}$ indicate heads on each. Let $Z = \max(X, Y)$
-   indicate that at least one coin came up heads. Compute $P(X = 1)$,
-   $P(X = 1 \mid Z = 1)$, and $P(X = 1 \mid Z = 1, Y = 1)$. Use these values
-   to decide whether $X$ and $Y$ are conditionally independent given
-   $Z = 1$, and relate the change from the second value to the third
-   to :numref:`fig_prob_explaining_away`.
+1. **Conditioning on a common effect.** 抛两枚独立的公平硬币，令 $X, Y \in \{0, 1\}$ 分别指示各自正面朝上。令 $Z = \max(X, Y)$ 指示至少一枚正面朝上。计算 $P(X = 1)$、$P(X = 1 \mid Z = 1)$ 与 $P(X = 1 \mid Z = 1, Y = 1)$。用这些值判断 $X$ 与 $Y` 在给定 `$Z = 1` 时是否条件独立，并把第二个值到第三个值的变化与 :numref:`fig_prob_explaining_away` 联系起来。
 
-1. **A second, correlated test.** ● Revisit
-   :numref:`subsec_probability_hiv_app` with two new tests whose outcomes
-   are conditionally independent for patients with HIV but not for
-   healthy patients. Either test on its own has a false positive rate of
-   10% and a false negative rate of 1%:
+1. **A second, correlated test.** ● 重新审视 :numref:`subsec_probability_hiv_app`，这次有两个新检测，它们对 HIV 感染者条件独立，但对健康人不是。任一检测单独的假阳性率为 10%、假阴性率为 1%：
 
    $$P(D_i = 1 \mid H = 0) = 0.1, \quad P(D_i = 0 \mid H = 1) = 0.01 \quad \textrm{for } i = 1, 2.$$
 
-   For $H = 1$, the joint distribution factorizes as
-   $P(D_1, D_2 \mid H = 1) = P(D_1 \mid H = 1)\, P(D_2 \mid H = 1)$. For
-   $H = 0$, the outcomes are coupled through
-   $P(D_1 = D_2 = 1 \mid H = 0) = 0.02$. The baseline probability is
-   $P(H = 1) = 0.0015$ as before.
-    1. Work out the joint probability table for $D_1$ and $D_2$ given
-       $H = 0$.
-    1. Derive the probability that the patient has HIV after the first
-       test returns positive, before the second test is run.
-    1. Derive the probability that the patient has HIV after both tests
-       return positive.
-    1. Repeat the previous calculation for tests that are conditionally
-       independent given $H = 0$ as well, and explain why the two
-       posteriors differ.
+   对 $H = 1`，联合分布分解为 `$P(D_1, D_2 \mid H = 1) = P(D_1 \mid H = 1)\, P(D_2 \mid H = 1)$。对 $H = 0`，两个结果通过 `$P(D_1 = D_2 = 1 \mid H = 0) = 0.02$ 耦合。基线概率仍为 $P(H = 1) = 0.0015$。
+    1. 写出给定 $H = 0$ 时 $D_1$ 与 $D_2$ 的联合概率表。
+    1. 在第一次检测为阳性之后、第二次检测尚未进行时，推导病人患有 HIV 的概率。
+    1. 在两次检测都为阳性之后，推导病人患有 HIV 的概率。
+    1. 对在给定 $H = 0$ 时也条件独立的检测重复上述计算，并解释两个后验为何不同。
 
-1. **A defense lawyer's statistics.** A suspect had a documented history of
-   abusing his now-murdered wife. His lawyer argues that, statistically,
-   only one in a thousand wife-abusers goes on to murder his wife, so the
-   history of abuse is weak evidence and the jury should acquit. Write
-   $M$ for "the suspect murdered his wife," $K$ for "his wife was killed,"
-   and $B$ for "he had a history of abusing her."
-    1. Express the lawyer's one-in-a-thousand figure and the posterior
-       probability of guilt in these terms, and identify which probability
-       the lawyer has confused with which.
-    1. Assume that, over the time span the lawyer's statistic refers to, an
-       abused wife is murdered by someone other than her husband with
-       probability $10^{-5}$. Compute the posterior probability of guilt and
-       compare it with the lawyer's figure.
+1. **A defense lawyer's statistics.** 一名嫌疑人曾有虐待其现已遇害妻子的记录。他的律师辩称，统计上每一千名虐待妻子者中只有一人后来谋杀妻子，因此虐待记录是微弱的证据，陪审团应判无罪。记 $M$ 为"嫌疑人谋杀了妻子"、$K` 为"其妻子被杀"、`$B$ 为"他有虐待她的记录"。
+    1. 用这些记号表达律师的"千分之一"数字与有罪的后验概率，并指出律师把哪个概率混淆成了哪个。
+    1. 假设在律师统计所涵盖的时间跨度内，一名被虐待的妻子以概率 $10^{-5}$ 被其丈夫以外的人谋杀。计算有罪的后验概率，并与律师的数字比较。
 
     *Adapted from MIT 18.05,
     [problem set 7](https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_pset07_sol.pdf),
@@ -624,7 +554,7 @@ Probability reasons forward from a model to the likelihood of outcomes, whereas 
 ::: {.cover}
 [Dive into Deep Learning · §1.6]{.kicker}
 
-Probability and Statistics: Reasoning Under Uncertainty in Machine Learning<br>**aleatoric vs. epistemic uncertainty · distributions & conditioning · Bayes' theorem · expectation & covariance · $\sigma/\sqrt{n}$ error bars**
+Probability and Statistics: Reasoning Under Uncertainty in Machine Learning<br>**偶然 vs. 认知不确定性 · 分布与条件化 · 贝叶斯定理 · 期望与协方差 · $\sigma/\sqrt{n}$ 误差线**
 :::
 :::
 
@@ -723,37 +653,37 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Sample Spaces, Events, and Kolmogorov's Axioms"}
-[Foundations of Probability]{.kicker}
+[概率的基础]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A random experiment has a **sample space** $\mathcal{S}$ of all possible outcomes; an **event** is any subset $\mathcal{A} \subseteq \mathcal{S}$.
-- **Kolmogorov's three axioms** (1933):
-  1. **Nonnegativity:** $P(\mathcal{A}) \ge 0$ for every $\mathcal{A} \subseteq \mathcal{S}$.
-  2. **Normalization:** $P(\mathcal{S}) = 1$ (and $P(\emptyset) = 0$).
-  3. **Additivity:** For mutually exclusive events ($\mathcal{A}_i \cap \mathcal{A}_j = \emptyset$), $P(\bigcup_i \mathcal{A}_i) = \sum_i P(\mathcal{A}_i)$.
-- **Complement ($P(\mathcal{A}^\complement) = 1 - P(\mathcal{A})$) & inclusion–exclusion:**
+- 随机实验有一个由所有可能结果组成的**样本空间** $\mathcal{S}$；**事件**是任一子集 $\mathcal{A} \subseteq \mathcal{S}$。
+- **柯尔莫哥洛夫三公理**（1933）：
+  1. **非负性：** 对每个 $\mathcal{A} \subseteq \mathcal{S}$ 有 $P(\mathcal{A}) \ge 0$。
+  2. **归一化：** $P(\mathcal{S}) = 1$（且 $P(\emptyset) = 0$）。
+  3. **可加性：** 对互斥事件（$\mathcal{A}_i \cap \mathcal{A}_j = \emptyset$），$P(\bigcup_i \mathcal{A}_i) = \sum_i P(\mathcal{A}_i)$。
+- **补集（$P(\mathcal{A}^\complement) = 1 - P(\mathcal{A})$）与容斥：**
   $$P(\mathcal{A} \cup \mathcal{B}) = P(\mathcal{A}) + P(\mathcal{B}) - P(\mathcal{A} \cap \mathcal{B})$$
 :::
 
 ::: {.col .fig}
 @fig:probability-venn
 
-*Die roll ($\mathcal{S} = \{1,\ldots,6\}$):* For $\mathcal{A} = \{2, 4, 6\}$ (even) and $\mathcal{B} = \{5, 6\}$ ($\ge 5$), $\mathcal{A} \cap \mathcal{B} = \{6\}$, so $P(\mathcal{A} \cup \mathcal{B}) = \frac{3}{6} + \frac{2}{6} - \frac{1}{6} = \frac{2}{3}$.
+*掷骰子（$\mathcal{S} = \{1,\ldots,6\}$）：* 对 $\mathcal{A} = \{2, 4, 6\}$（偶数）与 $\mathcal{B} = \{5, 6\}$（$\ge 5$），$\mathcal{A} \cap \mathcal{B} = \{6\}$，故 $P(\mathcal{A} \cup \mathcal{B}) = \frac{3}{6} + \frac{2}{6} - \frac{1}{6} = \frac{2}{3}$。
 :::
 :::
 :::
 
 ::: {.slide title="Discrete vs. Continuous Random Variables"}
-[Random Variables & Distributions]{.kicker}
+[随机变量与分布]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A **random variable** $X: \mathcal{S} \to \mathbb{R}$ maps outcomes to numbers (e.g., mapping $2^{100}$ coin sequences to $\{0, \ldots, 100\}$ heads).
-- **Discrete (probability mass function):** Assigns mass $P(X = v) \ge 0$ to individual values with $\sum_v P(X = v) = 1$ (e.g., softmax over classes or vocabulary tokens).
-- **Continuous (probability density function):** Described by a density $p(x) \ge 0$ where probability is **area under the curve**:
+- **随机变量** $X: \mathcal{S} \to \mathbb{R}$ 把结果映射为数值（例如把 $2^{100}$ 个硬币序列映射到 $\{0, \ldots, 100\}$ 个正面）。
+- **离散（概率质量函数）：** 给单个值分派质量 $P(X = v) \ge 0$，且 $\sum_v P(X = v) = 1$（如类别或词表词元上的 softmax）。
+- **连续（概率密度函数）：** 由密度 $p(x) \ge 0` 描述，概率是**曲线下的面积**：
   $$P(a \le X \le b) = \int_a^b p(x)\,dx, \quad \int_{-\infty}^{\infty} p(x)\,dx = 1$$
-  Note: $p(x)$ can exceed $1$, while $P(X = x) = 0$ at any single point.
+  注意：$p(x)$ 可以超过 $1$，而 $P(X = x)$ 在任何单点都为 $0$。
 :::
 
 ::: {.col .fig .big}
@@ -763,16 +693,16 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Joint, Marginal, and Conditional Probability"}
-[Sum Rule & Product Rule]{.kicker}
+[和法则与乘积法则]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Joint distribution $P(X = x, Y = y)$:** Probability that $X = x$ and $Y = y$ occur together (a 2D table whose entries sum to $1$).
-- **Sum rule (marginalization):** Sum out nuisance or latent variables along an axis (`sum(axis=1)`):
+- **联合分布 $P(X = x, Y = y)$：** $X = x$ 与 $Y = y$ 同时发生的概率（一个条目之和为 $1$ 的二维表）。
+- **和法则（边缘化）：** 沿一个轴对讨厌变量或隐变量求和（`sum(axis=1)`）：
   $$P(X = x) = \sum_y P(X = x, Y = y)$$
-- **Conditioning & product (chain) rule:** Restrict to row $X = x$ and renormalize by $P(X = x)$:
+- **条件化与乘积（链式）法则：** 限制到行 $X = x` 并按 `$P(X = x)$ 重新归一化：
   $$P(Y \mid X) = \frac{P(X, Y)}{P(X)} \iff P(X, Y) = P(Y \mid X)\,P(X)$$
-  Iterating the product rule factorizes autoregressive language models: $P(x_1, \ldots, x_T) = \prod_{t=1}^T P(x_t \mid x_{<t})$.
+  迭代乘积法则可分解自回归语言模型：$P(x_1, \ldots, x_T) = \prod_{t=1}^T P(x_t \mid x_{<t})$。
 :::
 
 ::: {.col .fig}
@@ -782,14 +712,14 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Bayes' Theorem: Reversing Conditioning"}
-[Inverse Probability]{.kicker}
+[逆概率]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Writing the joint distribution in both orders, $P(H, D) = P(D \mid H)P(H) = P(H \mid D)P(D)$, and dividing by $P(D)$ yields **Bayes' theorem**:
-  $$P(H \mid D) = \frac{P(D \mid H)\,P(H)}{P(D)} = \frac{\textrm{likelihood} \times \textrm{prior}}{\textrm{evidence}}$$
-  where $P(D) = \sum_h P(D \mid H = h)\,P(H = h)$ normalizes the posterior across all hypotheses.
-- **Forward model $\to$ inverse inference:** Generative models specify how hidden causes or labels $H$ produce observed features or test results $D$ ($P(D \mid H)$); Bayes' theorem inverts this to infer $P(H \mid D)$.
+- 把联合分布按两种顺序写出，$P(H, D) = P(D \mid H)P(H) = P(H \mid D)P(D)$，再除以 $P(D)$，即得**贝叶斯定理**：
+  $$P(H \mid D) = \frac{P(D \mid H)\,P(H)}{P(D)} = \frac{\textrm{似然} \times \textrm{先验}}{\textrm{证据}}$$
+  其中 $P(D) = \sum_h P(D \mid H = h)\,P(H = h)$ 把后验在所有假设上归一化。
+- **正向模型 $\to$ 逆向推断：** 生成模型规定隐藏原因或标签 $H` 如何产生观测特征或检测结果 `$D$（$P(D \mid H)$）；贝叶斯定理将其求逆以推断 $P(H \mid D)$。
 :::
 
 ::: {.col .fig}
@@ -799,15 +729,15 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Dependence, Independence, and 'Explaining Away'"}
-[Graphical Structure & Conditioning]{.kicker}
+[图结构与条件化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Marginal independence ($X \perp Y$):** $P(X, Y) = P(X)P(Y)$.
-- **Conditional independence ($X \perp Y \mid Z$):** $P(X, Y \mid Z) = P(X \mid Z)P(Y \mid Z)$. Conditioning can *destroy* or *create* dependence:
-  1. **Common cause ($X \leftarrow Z \to Y$):** Dependent marginally, but independent once common cause $Z$ is observed.
-  2. **Markov chain ($X \to Y \to Z$):** Past $X \perp$ future $Z$ given present $Y$.
-  3. **Common effect ($X \to Z \leftarrow Y$, *explaining away*):** Independent causes (Rain $\perp$ Sprinkler) become **negatively dependent** once common effect $Z = 1$ (wet grass) is observed.
+- **边缘独立（$X \perp Y$）：** $P(X, Y) = P(X)P(Y)$。
+- **条件独立（$X \perp Y \mid Z$）：** $P(X, Y \mid Z) = P(X \mid Z)P(Y \mid Z)$。条件化可能*破坏*或*创造*依赖：
+  1. **共同原因（$X \leftarrow Z \to Y$）：** 边缘上相关，但一旦观测到共同原因 $Z$ 即独立。
+  2. **马尔可夫链（$X \to Y \to Z$）：** 给定当前 $Y$，过去的 $X$ 与未来的 $Z$ 独立。
+  3. **共同结果（$X \to Z \leftarrow Y$，*解释掉*）：** 一旦观测到共同结果 $Z = 1`（湿草地），独立的原因（雨 $\perp$ 洒水器）便成为**负相关**。
 :::
 
 ::: {.col .fig}
@@ -817,16 +747,16 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Expectation: Center of Mass and Unbiased Estimators"}
-[First Moment]{.kicker}
+[一阶矩]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- The **expectation** (mean $\mu = \mathbb{E}[X]$) is the probability-weighted center of mass:
+- **期望**（均值 $\mu = \mathbb{E}[X]$）是按概率加权的重心：
   $$\mathbb{E}[X] = \sum_x x\,P(X = x), \qquad \mathbb{E}[f(X)] = \sum_x f(x)\,P(X = x)$$
-- *Examples:* Investment return $0.5(0) + 0.4(2) + 0.1(10) = 1.8$; Bernoulli indicator $X \in \{0, 1\}$ has $\mathbb{E}[X] = p$.
-- **Linearity of expectation (always holds, even if $X, Y$ are dependent):**
+- *示例：* 投资回报 $0.5(0) + 0.4(2) + 0.1(10) = 1.8$；伯努利指示变量 $X \in \{0, 1\}$ 的 $\mathbb{E}[X] = p$。
+- **期望的线性性（恒成立，即使 $X, Y$ 相关）：**
   $$\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y]$$
-  Thus $\mathbb{E}[\hat{p}_n] = \frac{1}{n}\sum_{i=1}^n \mathbb{E}[X_i] = p$: sample frequencies and minibatch SGD gradients are **unbiased** estimators.
+  因此 $\mathbb{E}[\hat{p}_n] = \frac{1}{n}\sum_{i=1}^n \mathbb{E}[X_i] = p`：样本频率与小批量 SGD 梯度都是**无偏**估计量。
 :::
 
 ::: {.col .fig}
@@ -836,15 +766,15 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Variance and Standard Deviation: Measuring Spread"}
-[Second Central Moment]{.kicker}
+[二阶中心矩]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Variance** measures expected squared deviation around $\mu = \mathbb{E}[X]$; **standard deviation** $\sigma = \sqrt{\mathrm{Var}(X)}$ restores the original units of $X$:
+- **方差**度量围绕 $\mu = \mathbb{E}[X]$ 的期望平方偏差；**标准差** $\sigma = \sqrt{\mathrm{Var}(X)}` 恢复 `$X$ 的原始单位：
   $$\mathrm{Var}(X) = \mathbb{E}\!\left[(X - \mu)^2\right] = \mathbb{E}[X^2] - (\mathbb{E}[X])^2$$
-- **Shift invariance & quadratic scaling:** $\mathrm{Var}(aX + b) = a^2\,\mathrm{Var}(X)$.
-- *Investment return:* $\mathbb{E}[X^2] = 0.5(0) + 0.4(4) + 0.1(100) = 11.6$, so $\mathrm{Var}(X) = 11.6 - 1.8^2 = 8.36$ ($\sigma \approx 2.9$).
-- *Bernoulli indicator $X \in \{0, 1\}$:* Since $X^2 = X$, $\mathrm{Var}(X) = p - p^2 = p(1 - p) \le \frac{1}{4}$ (maximized at $p = 0.5$).
+- **平移不变与二次缩放：** $\mathrm{Var}(aX + b) = a^2\,\mathrm{Var}(X)$。
+- *投资回报：* $\mathbb{E}[X^2] = 0.5(0) + 0.4(4) + 0.1(100) = 11.6$，故 $\mathrm{Var}(X) = 11.6 - 1.8^2 = 8.36$（$\sigma \approx 2.9$）。
+- *伯努利指示变量 $X \in \{0, 1\}$：* 由于 $X^2 = X$，$\mathrm{Var}(X) = p - p^2 = p(1 - p) \le \frac{1}{4}$（在 $p = 0.5$ 时最大）。
 :::
 
 ::: {.col .fig}
@@ -854,15 +784,15 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Covariance, Correlation, and the Variance of an Average"}
-[Co-Movement & 1/√n Scaling]{.kicker}
+[协同变动与 $1/\sqrt{n}$ 缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Covariance & correlation** ($\rho = \frac{\mathrm{Cov}(X, Y)}{\sigma_X \sigma_Y} \in [-1, 1]$) quantify linear co-movement:
+- **协方差与相关系数**（$\rho = \frac{\mathrm{Cov}(X, Y)}{\sigma_X \sigma_Y} \in [-1, 1]$）量化线性协同变动：
   $$\mathrm{Cov}(X, Y) = \mathbb{E}\!\left[(X - \mu_X)(Y - \mu_Y)\right]$$
-- **Variance of a sum:** Expanding $\mathbb{E}[(X - \mu_X + Y - \mu_Y)^2]$ gives
+- **和的方差：** 展开 $\mathbb{E}[(X - \mu_X + Y - \mu_Y)^2]$ 给出
   $$\mathrm{Var}(X + Y) = \mathrm{Var}(X) + \mathrm{Var}(Y) + 2\,\mathrm{Cov}(X, Y)$$
-- **Why averaging divides variance by $n$:** For $n$ independent draws ($\mathrm{Cov} = 0$), variances add ($\mathrm{Var}(\sum_{i=1}^n X_i) = n\sigma^2$), and dividing by $n$ scales variance by $1/n^2$:
+- **为什么平均把方差除以 $n$：** 对 $n$ 个独立抽样（$\mathrm{Cov} = 0$），方差相加（$\mathrm{Var}(\sum_{i=1}^n X_i) = n\sigma^2$），除以 $n$ 使方差缩为 $1/n^2$ 倍：
   $$\mathrm{Var}(\bar{X}_n) = \frac{\sigma^2}{n} \implies \mathrm{SE}(\bar{X}_n) = \frac{\sigma}{\sqrt{n}}$$
 :::
 
@@ -873,15 +803,15 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Chebyshev's Inequality, the Central Limit Theorem, and Bias Testing"}
-[Statistical Significance]{.kicker}
+[统计显著性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For a fair coin ($p = 0.5$), $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n} = 0.5/\sqrt{n}$. Comparing $\hat{p} = 0.56$ at two sample sizes:
-  - **$56/100$ tosses ($\mathrm{SE} = 0.05$):** Deviation $0.06$ is **$1.2\,\mathrm{SE}$** ($p\text{-value} \approx 0.27$, routine chance fluctuation).
-  - **$5{,}600/10{,}000$ tosses ($\mathrm{SE} = 0.005$):** Deviation $0.06$ is **$12\,\mathrm{SE}$** ($p\text{-value} \approx 0$, decisive evidence of bias).
-- **Chebyshev's inequality (any distribution):** $P(|X - \mu| \ge k\sigma) \le 1/k^2$ (at $k=2$, tail $\le 25\%$).
-- **Central Limit Theorem (Gaussian tails for averages):** $\bar{X}_n$ falls within $\pm 1\sigma / \pm 2\sigma / \pm 3\sigma$ with probability **$68\% / 95\% / 99.7\%$** ($95\%$ CI: $\hat{p} \pm 1.96\,\mathrm{SE}$).
+- 对公平硬币（$p = 0.5$），$\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n} = 0.5/\sqrt{n}$。比较两个样本量下的 $\hat{p} = 0.56$：
+  - **$56/100$ 次投掷（$\mathrm{SE} = 0.05$）：** 偏差 $0.06$ 是 **$1.2\,\mathrm{SE}$**（$p\text{-value} \approx 0.27$，寻常的偶然波动）。
+  - **$5{,}600/10{,}000$ 次投掷（$\mathrm{SE} = 0.005$）：** 偏差 $0.06$ 是 **$12\,\mathrm{SE}$**（$p\text{-value} \approx 0$，决定性的有偏证据）。
+- **切比雪夫不等式（任意分布）：** $P(|X - \mu| \ge k\sigma) \le 1/k^2$（$k=2$ 时尾部 $\le 25\%$）。
+- **中心极限定理（平均的高斯尾部）：** $\bar{X}_n$ 落在 $\pm 1\sigma / \pm 2\sigma / \pm 3\sigma$ 内的概率为 **$68\% / 95\% / 99.7\%$**（$95\%$ 置信区间：$\hat{p} \pm 1.96\,\mathrm{SE}$）。
 :::
 
 ::: {.col}
@@ -891,7 +821,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 
 ::: {.slide title="Evaluating Classifiers: Minibatch Noise vs. Paired Comparisons"}
-[ML Evaluation & Error Bars]{.kicker}
+[机器学习评估与误差线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -908,14 +838,14 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 
 ::: {.slide title="Worked Example: Base-Rate Neglect in Medical & Anomaly Screening"}
-[Bayes' Theorem in Practice]{.kicker}
+[贝叶斯定理实战]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A diagnostic test $D_1 \in \{0, 1\}$ for HIV status $H \in \{0, 1\}$ has **$100\%$ sensitivity** ($P(D_1{=}1 \mid H{=}1) = 1.00$) and **$99\%$ specificity** ($P(D_1{=}1 \mid H{=}0) = 0.01$), with prevalence $P(H{=}1) = 0.0015$.
-- By the sum rule, $P(D_1{=}1) = 1.00(0.0015) + 0.01(0.9985)$ $= 0.011485$. Bayes' theorem gives:
+- 一个针对 HIV 状态 $H \in \{0, 1\}$ 的诊断测试 $D_1 \in \{0, 1\}$ 具有 **$100\%$ 灵敏度**（$P(D_1{=}1 \mid H{=}1) = 1.00$）与 **$99\%$ 特异度**（$P(D_1{=}1 \mid H{=}0) = 0.01$），患病率为 $P(H{=}1) = 0.0015$。
+- 由和法则，$P(D_1{=}1) = 1.00(0.0015) + 0.01(0.9985)$ $= 0.011485$。贝叶斯定理给出：
   $$P(H{=}1 \mid D_1{=}1) = \frac{0.0015}{0.011485} = \mathbf{0.1306} \;(13.1\%)$$
-- **Why so low?** Out of $10{,}000$ people, all $15$ infected cases test positive, but $1\%$ of $9{,}985$ healthy people creates **$\approx 100$ false alarms** ($15 / 115 \approx 13.1\%$).
+- **为什么这么低？** 在 $10{,}000$ 人中，全部 $15$ 例感染者检测为阳性，但 $9{,}985$ 名健康人的 $1\%$ 造成**约 $100$ 例假警报**（$15 / 115 \approx 13.1\%$）。
 :::
 
 ::: {.col .fig}
@@ -925,13 +855,13 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 
 ::: {.slide title="Sequential Bayesian Updating and Correlated Evidence"}
-[Two-Stage Screening & Monte Carlo]{.kicker}
+[两阶段筛查与蒙特卡洛]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Follow-up test $D_2$** (sensitivity $0.98$, FPR $0.03$): Under conditional independence $D_1 \perp D_2 \mid H$, joint false positives drop to $0.01 \times 0.03 = 0.0003$:
+- **后续检测 $D_2$**（灵敏度 $0.98$，假阳性率 $0.03$）：在条件独立 $D_1 \perp D_2 \mid H$ 下，联合假阳性率降至 $0.01 \times 0.03 = 0.0003$：
   $$P(H{=}1 \mid D_1{=}1, D_2{=}1) = \frac{0.00147}{0.00147 + 0.00030} = \mathbf{0.8307}$$
-- **Correlated errors:** If shared biochemistry couples false positives ($P(D_1{=}1, D_2{=}1 \mid H{=}0) > 0.0003$), false alarms multiply and the posterior drops (e.g., to $32.9\%$ if joint FPR rises tenfold to $0.003$).
+- **相关的错误：** 如果共享的生化机制使假阳性相互耦合（$P(D_1{=}1, D_2{=}1 \mid H{=}0) > 0.0003$），假警报会成倍增加，后验随之下降（例如，联合假阳性率十倍升至 $0.003$ 时降至 $32.9\%$）。
 :::
 
 ::: {.col .fig}
@@ -943,32 +873,32 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 
 ::: {.slide title="Concept Check: Standard Errors & Bayesian Updating"}
-[Check Your Understanding]{.kicker}
+[检验理解]{.kicker}
 
-Test your intuition on three practical machine learning design problems:
+用三个实际的机器学习设计问题检验你的直觉：
 
-1. **Sizing a test set:** Your classifier has accuracy $p \approx 0.90$. How many test examples $n$ are required to achieve a standard error of $\mathrm{SE}(\hat{p}_n) = 0.005$ ($0.5\%$)? How many for $\mathrm{SE} = 0.0025$?
-2. **Explaining away:** Two independent fair coins $X, Y \in \{0, 1\}$ are tossed, and we observe $Z = \max(X, Y) = 1$ (at least one heads). What is $P(X = 1 \mid Z = 1)$, and how does it change if we then observe $Y = 1$?
-3. **Shifting the prior:** If the first HIV test ($100\%$ sensitivity, $1\%$ FPR) is used in a high-risk clinic where prevalence is $P(H = 1) = 0.01$ ($1\%$) instead of $0.15\%$, what is $P(H = 1 \mid D_1 = 1)$?
+1. **确定测试集规模：** 你的分类器准确率为 $p \approx 0.90$。要达到标准误差 $\mathrm{SE}(\hat{p}_n) = 0.005$（$0.5\%$）需要多少测试样本 $n$？$\mathrm{SE} = 0.0025$ 呢？
+2. **解释掉：** 抛两枚独立的公平硬币 $X, Y \in \{0, 1\}$，并观测到 $Z = \max(X, Y) = 1$（至少一枚正面）。$P(X = 1 \mid Z = 1)$ 是多少？随后观测到 $Y = 1` 时它如何变化？
+3. **移动先验：** 如果第一次 HIV 检测（$100\%$ 灵敏度、$1\%$ 假阳性率）用于患病率为 $P(H = 1) = 0.01$（$1\%$）而非 $0.15\%$ 的高危诊所，$P(H = 1 \mid D_1 = 1)$ 是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $\sqrt{0.9 \times 0.1 / n} = 0.005 \implies n = 0.09 / 0.000025 = \mathbf{3{,}600}$ images. Halving $\mathrm{SE}$ to $0.0025$ requires $4\times$ more data: **$\mathbf{14{,}400}$** images.
-2. $P(X = 1 \mid Z = 1) = \mathbf{2/3}$ (among $\{(1,0), (0,1), (1,1)\}$). Observing $Y = 1$ *explains away* $Z = 1$, dropping $P(X = 1 \mid Z = 1, Y = 1)$ back to **$\mathbf{1/2}$**.
-3. $P(H = 1 \mid D_1 = 1) = \frac{1.00 \times 0.01}{1.00(0.01) + 0.01(0.99)} = \frac{0.01}{0.0199} \approx \mathbf{50.3\%}$ (true positives and false positives are now $1{:}1$).
+1. $\sqrt{0.9 \times 0.1 / n} = 0.005 \implies n = 0.09 / 0.000025 = \mathbf{3{,}600}$ 张图像。把 $\mathrm{SE}` 减半到 `$0.0025` 需要 $4\times$ 的数据：**$\mathbf{14{,}400}$** 张图像。
+2. $P(X = 1 \mid Z = 1) = \mathbf{2/3}$（在 $\{(1,0), (0,1), (1,1)\}$ 之中）。观测到 $Y = 1` 把 `$Z = 1$ *解释掉*，$P(X = 1 \mid Z = 1, Y = 1)$ 回落到 **$\mathbf{1/2}$**。
+3. $P(H = 1 \mid D_1 = 1) = \frac{1.00 \times 0.01}{1.00(0.01) + 0.01(0.99)} = \frac{0.01}{0.0199} \approx \mathbf{50.3\%}$（真阳性与假阳性现在是 $1{:}1$）。
 :::
 :::
 
 ::: {.slide title="Summary: Probabilistic Tools and Their Deep Learning Roles"}
-[Key Takeaways]{.kicker}
+[要点回顾]{.kicker}
 
-| Concept / Rule | Mathematical Form | Scaling / Behavior | Primary Deep Learning Role |
+| 概念 / 法则 | 数学形式 | 缩放 / 行为 | 主要深度学习角色 |
 | :--- | :--- | :--- | :--- |
-| **Marginalization (Sum Rule)** | $P(X) = \sum_y P(X, Y)$ | Collapses one axis (`sum(axis=...)`) | Averaging over latent variables & ensembles |
-| **Chain Rule (Product Rule)** | $P(X, Y) = P(Y \mid X)\,P(X)$ | Exact factorization of any joint $P(\mathbf{x})$ | Autoregressive LLMs $\prod_t P(x_t \mid x_{<t})$ |
-| **Bayes' Theorem** | $P(H \mid D) = \frac{P(D \mid H)P(H)}{P(D)}$ | Posterior $\propto$ likelihood $\times$ prior | MAP estimation, anomaly & medical screening |
-| **Linearity of Expectation** | $\mathbb{E}[aX + bY] = a\mathbb{E}[X] + b\mathbb{E}[Y]$ | Holds even when $X, Y$ are dependent | Unbiased minibatch SGD gradient estimates |
-| **Standard Error of a Mean** | $\mathrm{SE}(\bar{X}_n) = \sigma / \sqrt{n}$ | $4\times$ data $\to \frac{1}{2}$ error; $100\times$ data $\to \frac{1}{10}$ error | Test-set sizing & paired model comparisons |
-| **Aleatoric vs. Epistemic** | Data noise vs. parameter ignorance | Aleatoric: irreducible; Epistemic: $\propto 1/\sqrt{n}$ | Softmax calibration vs. active data collection |
+| **边缘化（和法则）** | $P(X) = \sum_y P(X, Y)$ | 折叠一个轴（`sum(axis=...)`） | 对隐变量与集成求平均 |
+| **链式法则（乘积法则）** | $P(X, Y) = P(Y \mid X)\,P(X)$ | 任意联合分布 $P(\mathbf{x})$ 的精确分解 | 自回归 LLM 的 $\prod_t P(x_t \mid x_{<t})$ |
+| **贝叶斯定理** | $P(H \mid D) = \frac{P(D \mid H)P(H)}{P(D)}$ | 后验 $\propto$ 似然 $\times$ 先验 | MAP 估计、异常与医学筛查 |
+| **期望的线性性** | $\mathbb{E}[aX + bY] = a\mathbb{E}[X] + b\mathbb{E}[Y]$ | 即使 $X, Y$ 相关也成立 | 无偏的小批量 SGD 梯度估计 |
+| **均值的标准误差** | $\mathrm{SE}(\bar{X}_n) = \sigma / \sqrt{n}$ | $4\times$ 数据 $\to \frac{1}{2}$ 误差；$100\times$ 数据 $\to \frac{1}{10}$ 误差 | 测试集规模确定与配对模型比较 |
+| **偶然 vs. 认知** | 数据噪声 vs. 参数无知 | 偶然：不可约；认知：$\propto 1/\sqrt{n}$ | softmax 校准 vs. 主动数据收集 |
 :::
