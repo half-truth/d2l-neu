@@ -3,19 +3,19 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Weight Decay
+# 权重衰减
 :label:`sec_weight_decay`
 
-In :numref:`sec_generalization_basics`, we controlled model complexity in the bluntest way possible: by changing the discrete number of polynomial features $k + 1$. Yet discrete feature selection quickly hits a wall. In high-dimensional problems with hundreds or thousands of features, there are $2^d$ possible feature subsets, and worse still, we saw that when a polynomial overfits, its weights $w_j$ explode into the millions and beyond to cancel almost-collinear features against one another.
+在 :numref:`sec_generalization_basics` 中，我们以最生硬的方式控制模型复杂度：改变多项式特征的离散个数 $k + 1$。然而离散的特征选择很快撞墙。在带数百乃至数千特征的高维问题中，可能的特征子集有 $2^d$ 种；更糟的是，我们已经看到，当多项式过拟合时，它的权重 $w_j$ 会爆炸到百万级乃至更高，用来让几乎共线的特征相互抵消。
 
-To see the core pathology in its simplest two-feature form, imagine predicting room temperature from two noisy thermometers placed side by side, $x_1$ and $x_2$, each reading the true temperature plus a tiny independent noise wiggle. Consider two linear models whose weights sum to $2$:
+想以最简的两特征形态看清这一核心病灶，不妨想象用并排摆放的两只含噪温度计 $x_1$ 和 $x_2$ 预测室温，各自读到的都是真实温度加一点独立的噪声抖动。考虑两个权重之和为 $2$ 的线性模型：
 
-- **Model A** sets $\mathbf{w} = (1, 1)^\top$, averaging the two sensors and cutting the sensor noise variance in half.
-- **Model B** sets $\mathbf{w} = (501, -499)^\top$. Whenever the two thermometers agree, $501 x_1 - 499 x_2 = 2 x_1$ gives the same average, yet any tiny discrepancy $x_1 - x_2$ between the two sensors gets amplified by $500$.
+- **模型 A** 取 $\mathbf{w} = (1, 1)^\top$，对两个传感器取平均，把传感器噪声方差砍掉一半。
+- **模型 B** 取 $\mathbf{w} = (501, -499)^\top$。只要两只温度计读数一致，$501 x_1 - 499 x_2 = 2 x_1$ 给出同样的平均值；可两只传感器之间任何微小的差异 $x_1 - x_2$ 都被放大 $500$ 倍。
 
-On a small training sample where $x_1 - x_2$ happened by chance to correlate slightly with the label noise, unregularized least squares will choose $(501, -499)^\top$ to shave a sliver off the training error, only to fail badly on new readings. How can we keep all $d$ features in the model while preventing the weights from blowing up along poorly determined directions?
+在一个小训练样本上，如果 $x_1 - x_2$ 恰好碰巧与标签噪声轻微相关，无正则的最小二乘就会选 $(501, -499)^\top$ 来从训练误差上刮下一条细缝，结果在新读数上惨败。如何既把全部 $d$ 个特征留在模型里，又不让权重沿病态决定的方向爆炸？
 
-The classic remedy, known as *ridge regression* or *Tikhonov regularization* in statistics :cite:`Hoerl.Kennard.1970,tikhonov1977solutions` and *weight decay* in deep learning, adds a smooth penalty on the squared Euclidean norm $\|\mathbf{w}\|_2^2$ directly to the loss function. In this section, we derive weight decay from four complementary perspectives (penalized optimization, per-step multiplicative decay in SGD, Bayesian Gaussian priors, and spectral shrinkage along eigenvectors of $\mathbf{X}^\top\mathbf{X}$) and implement it both from scratch and concisely in all four frameworks.
+经典药方——统计学中称*岭回归*（ridge regression）或 *Tikhonov 正则化*（Tikhonov regularization）:cite:`Hoerl.Kennard.1970,tikhonov1977solutions`，深度学习中称*权重衰减*（weight decay）——直接在损失函数上为欧氏范数的平方 $\|\mathbf{w}\|_2^2$ 加一个光滑惩罚。本节从四个互补的视角推导权重衰减（惩罚化优化、SGD 中的逐步乘性衰减、贝叶斯高斯先验，以及沿 $\mathbf{X}^\top\mathbf{X}$ 特征向量的谱收缩），并在四个框架中同时给出从零实现与简洁实现。
 
 ```{.python .input #weight-decay}
 %%tab mxnet
@@ -57,56 +57,56 @@ from d2l import jax as d2l
 ```
 
 
-## Norm Penalties
+## 范数惩罚
 
-### The Penalized Loss
+### 惩罚化的损失
 
-Rather than restricting the number of features, we control a linear model's effective capacity by penalizing the squared $\ell_2$ norm of its weight vector $\|\mathbf{w}\|_2^2 = \sum_{j=1}^d w_j^2$. Adding this penalty to the mean squared error loss $L(\mathbf{w}, b)$ with a nonnegative *regularization constant* $\lambda \geq 0$ yields the regularized objective:
+我们不限制特征的个数，而是通过惩罚权重向量的平方 $\ell_2$ 范数 $\|\mathbf{w}\|_2^2 = \sum_{j=1}^d w_j^2$ 来控制线性模型的有效容量。给均方误差损失 $L(\mathbf{w}, b)$ 加上这一惩罚（乘以非负的*正则化常数*（regularization constant）$\lambda \geq 0$），得到正则化目标：
 
 $$L(\mathbf{w}, b) + \frac{\lambda}{2} \|\mathbf{w}\|_2^2.$$
 :eqlabel:`eq_wd-objective`
 
-Once again, the factor of $\frac{1}{2}$ cancels the $2$ when we differentiate $\|\mathbf{w}\|_2^2$. Notice three basic properties of :eqref:`eq_wd-objective`:
+又一次，因子 $\frac{1}{2}$ 在对 $\|\mathbf{w}\|_2^2$ 求导时抵消了 $2$。注意 :eqref:`eq_wd-objective` 的三条基本性质：
 
-1. **Trade-off via $\lambda$:** Setting $\lambda = 0$ recovers unregularized least squares; increasing $\lambda$ places a steeper tax on large weights, pulling $\mathbf{w}$ toward $\mathbf{0}$ (and driving $\mathbf{w} \to \mathbf{0}$ as $\lambda \to \infty$).
-2. **Why we leave the bias $b$ unpenalized:** The bias $b$ simply shifts the average output level to match the mean of the target $y$; shrinking $b$ toward zero would bias every prediction toward zero if $y$ were measured in, say, Kelvin instead of Celsius, without reducing the model's sensitivity to input perturbations at all.
-3. **Feature scaling matters:** Because $\sum_j w_j^2$ sums raw squared coefficients across coordinates, re-expressing one feature in millimeters instead of meters divides its weight $w_j$ by $1{,}000$ and cuts its penalty contribution by $10^6$. In practice, one standardizes features to comparable scales (zero mean, unit variance) before applying an isotropic $\|\mathbf{w}\|_2^2$ penalty.
+1. **经 $\lambda$ 权衡：** $\lambda = 0$ 恢复无正则的最小二乘；增大 $\lambda$ 对大权重课以更重的税，把 $\mathbf{w}$ 拉向 $\mathbf{0}$（$\lambda \to \infty$ 时 $\mathbf{w} \to \mathbf{0}$）。
+2. **为何不对偏置 $b$ 惩罚：** 偏置 $b$ 只是平移输出的平均水平以匹配目标 $y$ 的均值；若把 $y$ 从摄氏换成开尔文，把 $b$ 收缩到零会让每个预测都偏向零，却丝毫不降低模型对输入扰动的敏感度。
+3. **特征缩放很重要：** 因为 $\sum_j w_j^2$ 对坐标的原始平方系数求和，把某个特征用毫米而非米表示，会使其权重 $w_j$ 除以 $1{,}000$、惩罚贡献缩小 $10^6$。实践中，在施加各向同性的 $\|\mathbf{w}\|_2^2$ 惩罚之前，先把特征标准化到可比尺度（零均值、单位方差）。
 
-Why penalize the squared $\ell_2$ norm? In our two-thermometer example, $(1, 1)^\top$ has $\|\mathbf{w}\|_2^2 = 2$, whereas $(501, -499)^\top$ has $\|\mathbf{w}\|_2^2 = 500{,}002$, so even a tiny $\lambda > 0$ strongly prefers averaging the two sensors over subtracting them.
+为什么惩罚平方 $\ell_2$ 范数？在双温度计的例子里，$(1, 1)^\top$ 的 $\|\mathbf{w}\|_2^2 = 2$，而 $(501, -499)^\top$ 的 $\|\mathbf{w}\|_2^2 = 500{,}002$，因此哪怕极小的 $\lambda > 0$ 都会强烈偏好对两个传感器取平均而非相减。
 
-### Weight Decay in the Gradient Step
+### 梯度步中的权重衰减
 
-How does the penalty $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ change our minibatch SGD update rule? Since $\nabla_{\mathbf{w}}\left(\frac{\lambda}{2}\|\mathbf{w}\|_2^2\right) = \lambda \mathbf{w}$, the penalized gradient step is
+惩罚 $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ 如何改变我们的小批量 SGD 更新规则？由于 $\nabla_{\mathbf{w}}\left(\frac{\lambda}{2}\|\mathbf{w}\|_2^2\right) = \lambda \mathbf{w}$，带惩罚的梯度步是
 
 $$\mathbf{w} \leftarrow \mathbf{w} - \eta \left(\frac{\partial L}{\partial \mathbf{w}} + \lambda \mathbf{w}\right) = (1 - \eta \lambda) \mathbf{w} - \eta \frac{\partial L}{\partial \mathbf{w}}.$$
 :eqlabel:`eq_wd-update`
 
-Look at the first term on the right: **before taking the usual data-driven gradient step $-\eta\,\partial L / \partial \mathbf{w}$, we multiply the weight vector by $(1 - \eta\lambda) < 1$, shrinking ("decaying") it slightly toward zero on every update.** That multiplicative shrinkage factor $(1 - \eta\lambda)$ is why deep learning practitioners call $\ell_2$ regularization *weight decay*. (For plain SGD, adding $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ to the loss and decaying weights by $(1 - \eta\lambda)$ are algebraically identical; for adaptive optimizers like Adam in :numref:`chap_optimization`, decoupling multiplicative weight decay into *AdamW* makes an important difference.)
+看右边第一项：**在执行常规的数据驱动梯度步 $-\eta\,\partial L / \partial \mathbf{w}$ 之前，我们先把权重向量乘以 $(1 - \eta\lambda) < 1$，每次更新都把它略微向零收缩（"衰减"）。**这个乘性的收缩因子 $(1 - \eta\lambda)$，正是深度学习实践者把 $\ell_2$ 正则化称为*权重衰减*的原因。（对普通 SGD，往损失里加 $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ 与按 $(1 - \eta\lambda)$ 衰减权重在代数上完全等价；但对 :numref:`chap_optimization` 中的 Adam 这类自适应优化器，把乘性权重衰减解耦成 *AdamW* 会带来重要差别。）
 
-### The $\ell_1$ Penalty and Sparsity
+### $\ell_1$ 惩罚与稀疏性
 
-What if we replaced the squared $\ell_2$ norm $\|\mathbf{w}\|_2^2 = \sum_j w_j^2$ with the $\ell_1$ norm $\|\mathbf{w}\|_1 = \sum_j |w_j|$, a method known in statistics as the *Lasso* :cite:`Tibshirani.1996`? Comparing the geometry of their constraint sets (:numref:`fig_ridge_geometry`) reveals a striking difference. Minimizing the data loss $L(\mathbf{w})$ subject to $\|\mathbf{w}\|_2^2 \leq r^2$ searches inside a smooth round disk (or sphere in $\mathbb{R}^d$), where the elliptical loss contours almost always touch the boundary at a point where *every* coordinate $w_j$ is small but nonzero. Minimizing $L(\mathbf{w})$ subject to $\|\mathbf{w}\|_1 \leq r$, by contrast, searches inside a sharp-cornered diamond (cross-polytope) whose vertices lie directly on the coordinate axes. Elliptical loss contours frequently collide with one of those sharp corners first, setting many coordinates $w_j$ to *exact zero* and performing automatic feature selection (*sparsity*).
+如果用 $\ell_1$ 范数 $\|\mathbf{w}\|_1 = \sum_j |w_j|$ 取代平方 $\ell_2$ 范数 $\|\mathbf{w}\|_2^2 = \sum_j w_j^2$ 会怎样？这便是统计学中的 *Lasso* 方法 :cite:`Tibshirani.1996`。比较两者约束集的几何形状（:numref:`fig_ridge_geometry`）可以看出惊人的差别。在约束 $\|\mathbf{w}\|_2^2 \leq r^2$ 下最小化数据损失 $L(\mathbf{w})$，是在一个光滑的圆盘（$\mathbb{R}^d$ 中为球）内搜索，椭圆的损失等高线几乎总在一个*每个*坐标 $w_j$ 都小而非零的点上触及边界。相比之下，在约束 $\|\mathbf{w}\|_1 \leq r$ 下最小化 $L(\mathbf{w})$，是在一个尖角的菱形（交叉多面体）内搜索，其顶点恰好落在坐标轴上。椭圆的损失等高线经常先撞上某个尖角，把许多坐标 $w_j$ 设成*精确的零*，从而自动进行特征选择（*稀疏性*（sparsity））。
 
-![Constraint geometry of $\ell_2$ ridge regression (left) vs. $\ell_1$ Lasso regression (right). Elliptical contours of the data loss $L(\mathbf{w})$ expanding from the unregularized minimum $\hat{\mathbf{w}}$ typically meet the smooth $\ell_2$ circle away from the axes (keeping both weights nonzero), whereas they often hit a sharp corner of the $\ell_1$ diamond right on an axis (setting $w_2 = 0$).](../img/mdl-linreg-ridge-geometry.svg)
+![$\ell_2$ 岭回归（左）与 $\ell_1$ Lasso 回归（右）的约束几何。从无正则最小值 $\hat{\mathbf{w}}$ 向外扩张的数据损失 $L(\mathbf{w})$ 椭圆等高线，通常在远离坐标轴处与光滑的 $\ell_2$ 圆相切（两个权重都保持非零），而常常恰好撞在 $\ell_1$ 菱形位于坐标轴上的尖角（使 $w_2 = 0$）。](../img/mdl-linreg-ridge-geometry.svg)
 :label:`fig_ridge_geometry`
 
-### A Gaussian Prior on the Weights
+### 权重的高斯先验
 
-Just as maximum likelihood under Gaussian observation noise gave us the squared data loss in :numref:`subsec_normal_distribution_and_squared_loss`, Bayesian statistics gives weight decay an equally clean probabilistic interpretation. Suppose that before observing any data, we place an isotropic zero-mean Gaussian *prior distribution* on the weights, $w_j \sim \mathcal{N}(0, \tau^2)$ independently, so $p(\mathbf{w}) \propto \exp(-\|\mathbf{w}\|_2^2 / (2\tau^2))$, while the labels follow $y \mid \mathbf{x}, \mathbf{w}, b \sim \mathcal{N}(\mathbf{w}^\top\mathbf{x} + b, \sigma^2)$.
+正如 :numref:`subsec_normal_distribution_and_squared_loss` 中高斯观测噪声下的最大似然给出了平方数据损失，贝叶斯统计也给权重衰减一个同样干净的概率解释。假设在观测任何数据之前，我们对权重施加各向同性的零均值高斯*先验分布*（prior distribution）：$w_j \sim \mathcal{N}(0, \tau^2)$ 相互独立，即 $p(\mathbf{w}) \propto \exp(-\|\mathbf{w}\|_2^2 / (2\tau^2))$；标签则满足 $y \mid \mathbf{x}, \mathbf{w}, b \sim \mathcal{N}(\mathbf{w}^\top\mathbf{x} + b, \sigma^2)$。
 
-By Bayes' theorem, the *posterior density* $p(\mathbf{w} \mid \mathbf{X}, \mathbf{y}) \propto p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}, b)\,p(\mathbf{w})$ is maximized by minimizing its negative logarithm (*maximum a posteriori* or MAP estimation):
+由贝叶斯定理，*后验密度* $p(\mathbf{w} \mid \mathbf{X}, \mathbf{y}) \propto p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}, b)\,p(\mathbf{w})$ 的最大化等价于最小化其负对数（*最大后验*（maximum a posteriori）估计，即 MAP）：
 
 $$\frac{1}{2\sigma^2} \sum_{i=1}^n \left(y^{(i)} - \mathbf{w}^\top \mathbf{x}^{(i)} - b\right)^2 + \frac{1}{2\tau^2} \|\mathbf{w}\|_2^2.$$
 
-Dividing through by $n / \sigma^2$ recovers our weight-decay objective :eqref:`eq_wd-objective` with $\lambda = \sigma^2 / (n\tau^2)$. Notice how sensible that ratio is: stronger prior belief that weights are small (smaller $\tau^2$) or noisier observations (larger $\sigma^2$) calls for stronger regularization $\lambda$, whereas as the sample size $n \to \infty$, the penalty $\lambda = \sigma^2 / (n\tau^2) \to 0$ because abundant data eventually speak for themselves.
+整体除以 $n / \sigma^2$，即得我们的权重衰减目标 :eqref:`eq_wd-objective`，其中 $\lambda = \sigma^2 / (n\tau^2)$。这个比值相当合理：越相信权重偏小（$\tau^2$ 越小）或观测越噪（$\sigma^2$ 越大），就该用越强的正则化 $\lambda$；而样本量 $n \to \infty$ 时，惩罚 $\lambda = \sigma^2 / (n\tau^2) \to 0$，因为充足的数据终将自己说话。
 
-## Weight Decay from Scratch
+## 从零实现权重衰减
 
-To see weight decay rescue a model with nearly as many weights as training examples, let us construct a high-dimensional synthetic regression problem where the dimension $d = 200$ comes close to the training sample size $n_{\textrm{train}} = 300$. Specifically, we draw inputs $\mathbf{x} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{200})$ and generate labels from
+为了亲眼看到权重衰减如何拯救一个权重数接近训练样本数的模型，我们来构造一个维度 $d = 200$ 接近训练样本量 $n_{\textrm{train}} = 300$ 的高维合成回归问题。具体地，我们抽取输入 $\mathbf{x} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{200})$，并由
 
 $$y = 0.05 + \sum_{j=1}^{200} 0.1\, x_j + \epsilon, \qquad \epsilon \sim \mathcal{N}(0, 1),$$
 
-with $300$ training examples (in minibatches of 20) and $1{,}000$ validation examples, using `SyntheticRegressionData` from :numref:`sec_oo-design`. The true weights $\mathbf{w}^* = (0.1, \ldots, 0.1)^\top$ have coordinate scale $\tau = 0.1$, and the noise is substantial: its standard deviation $\sigma = 1$ is comparable to that of the noise-free signal, $\|\mathbf{w}^*\| = \sqrt{2} \approx 1.4$. While 300 examples are technically enough to identify all 200 weights, we will soon see that many linear combinations of them are pinned down only weakly.
+生成标签；使用 :numref:`sec_oo-design` 的 `SyntheticRegressionData`，共 $300$ 个训练样本（每批 20 个）与 $1{,}000$ 个验证样本。真值权重 $\mathbf{w}^* = (0.1, \ldots, 0.1)^\top$ 的坐标尺度 $\tau = 0.1$，而噪声相当可观：其标准差 $\sigma = 1$ 与无噪信号的相当，$\|\mathbf{w}^*\| = \sqrt{2} \approx 1.4$。虽然 300 个样本在技术上足以辨识全部 200 个权重，但我们很快会看到，它们的许多线性组合只能被很弱地确定。
 
 ```{.python .input #weight-decay-high-dimensional-linear-regression}
 tau, sigma, n = 0.1, 1.0, 300   # size of the weights, noise, examples
@@ -115,32 +115,19 @@ data = d2l.SyntheticRegressionData(w=d2l.ones(200) * tau, b=0.05,
                                    batch_size=20)
 ```
 
-Before training anything, let us set two benchmarks for the validation loss.
-For independent standard normal inputs $\mathbf{x} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_d)$ and noise $\epsilon \sim \mathcal{N}(0, \sigma^2)$, the expected loss at $(\mathbf{w}, b^*)$ equals $\frac{1}{2}\|\mathbf{w} - \mathbf{w}^*\|_2^2 + \frac{1}{2}\sigma^2$ (:numref:`sec_linear_scratch`). A trivial constant model that ignores all 200 inputs and
-predicts $b^*$ everywhere therefore incurs an expected loss of
-$\frac{1}{2}(\|\mathbf{w}^*\|^2 + \sigma^2) = \frac{1}{2}(2 + 1) = 1.5$,
-while the oracle parameters $(\mathbf{w}^*, b^*)$ achieve
-$\sigma^2/2 = 0.5$. Any learned model must land comfortably below 1.5 to
-justify its 200 weights.
+训练任何东西之前，先为验证 loss设两个基准。对独立的标准正态输入 $\mathbf{x} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_d)$ 与噪声 $\epsilon \sim \mathcal{N}(0, \sigma^2)$，$(\mathbf{w}, b^*)$ 处的期望损失为 $\frac{1}{2}\|\mathbf{w} - \mathbf{w}^*\|_2^2 + \frac{1}{2}\sigma^2$（:numref:`sec_linear_scratch`）。一个忽略全部 200 个输入、处处预测 $b^*$ 的平凡常数模型，其期望损失为 $\frac{1}{2}(\|\mathbf{w}^*\|^2 + \sigma^2) = \frac{1}{2}(2 + 1) = 1.5$；而神谕参数 $(\mathbf{w}^*, b^*)$ 达到 $\sigma^2/2 = 0.5$。任何学到的模型都必须轻松落在 1.5 以下，才配得上它的 200 个权重。
 
 
-### The Penalized Model
+### 带惩罚的模型
 
-We define `l2_penalty(w)` to return $\frac{1}{2}\|\mathbf{w}\|_2^2$:
+我们定义 `l2_penalty(w)` 返回 $\frac{1}{2}\|\mathbf{w}\|_2^2$：
 
 ```{.python .input #weight-decay-defining-ell-2-norm-penalty}
 def l2_penalty(w):
     return d2l.reduce_sum(w**2) / 2
 ```
 
-We subclass `LinearRegressionScratch` from :numref:`sec_oo-design` (our
-object-oriented version of the scratch model in
-:numref:`sec_linear_scratch`). Only `training_step` needs to change so that
-it returns the penalized objective :eqref:`eq_wd-objective` for
-differentiation and optimization. Crucially, `validation_step` continues to
-report the unpenalized squared loss, ensuring that validation losses across
-different values of $\lambda$ remain directly comparable measures of
-predictive accuracy.
+我们把 `LinearRegressionScratch`（:numref:`sec_oo-design` 中 :numref:`sec_linear_scratch` 从零模型的面向对象版本）子类化。只有 `training_step` 需要修改，使其返回带惩罚的目标 :eqref:`eq_wd-objective` 以便求导与优化。关键在于，`validation_step` 继续报告不加惩罚的平方损失，保证不同 $\lambda$ 下的验证损失仍是可直接比较的预测精度度量。
 
 ```{.python .input #weight-decay-defining-the-model-1}
 %%tab pytorch, tensorflow, jax
@@ -167,9 +154,9 @@ class WeightDecayScratch(d2l.LinearRegressionScratch):
 ```
 
 
-### Training with and without the Penalty
+### 有惩罚与无惩罚的训练
 
-Let us write `train_scratch(lambd, data)` to train `WeightDecayScratch` for 50 epochs at learning rate $\eta = 0.05$ (750 SGD steps) while plotting the training and validation curves, and to return the fitted model, the per-epoch validation losses, and the learned weight norm $\|\mathbf{w}\|_2$ (for comparison, the true weight vector $\mathbf{w}^* = (0.1, \ldots, 0.1)^\top \in \mathbb{R}^{200}$ has $\|\mathbf{w}^*\|_2 = \sqrt{200 \times 0.1^2} \approx 1.4$):
+编写 `train_scratch(lambd, data)`：以学习率 $\eta = 0.05$ 训练 `WeightDecayScratch` 50 个 epoch（750 步 SGD），同时绘制训练与验证曲线，并返回拟合好的模型、逐 epoch 的验证损失和学到的权重范数 $\|\mathbf{w}\|_2$（作为对比，真值权重 $\mathbf{w}^* = (0.1, \ldots, 0.1)^\top \in \mathbb{R}^{200}$ 有 $\|\mathbf{w}^*\|_2 = \sqrt{200 \times 0.1^2} \approx 1.4$）：
 
 ```{.python .input #weight-decay-defining-the-model-2}
 %%tab pytorch
@@ -211,7 +198,7 @@ def train_scratch(lambd, data):
     return model, [float(v) for v in trainer.history['val_loss']], norm
 ```
 
-We begin with `lambd = 0`, disabling regularization altogether.
+我们先取 `lambd = 0`，完全关闭正则化。
 
 ```{.python .input #weight-decay-training-without-regularization}
 model_0, val_losses, norm = train_scratch(0, data)
@@ -222,21 +209,9 @@ print(f'validation loss {val_losses[-1]:.3f} (lowest {min(val_losses):.3f}, '
       f'epoch {val_losses.index(min(val_losses)) + 1}), norm of w {norm:.2f}')
 ```
 
-The training loss plunges to roughly 0.2–0.3, far below the irreducible
-noise floor of 0.5 achieved by the true parameters, confirming that the model
-is memorizing noise in its 300 training labels. Meanwhile, the validation
-loss hits a minimum of 0.8–1.0 after just two or three epochs and then
-climbs steadily, typically finishing between 1.1 and 1.9. After 50 epochs,
-this 200-weight model has given back much of its early gain and often does
-no better than (and sometimes worse than) the trivial constant $b^*$ at 1.5:
-a textbook display of overfitting. Why does validation loss bottom out so early, after only 30
-to 45 gradient steps? We will uncover the reason once we examine which
-directions in weight space gradient descent learns first.
+训练损失骤降到约 0.2–0.3，远低于真值参数所能达到的 0.5 不可约噪声底——证实模型正在记忆其 300 个训练标签中的噪声。与此同时，验证损失在仅仅两三个 epoch 后触及 0.8–1.0 的最低点，随后稳步上爬，通常收在 1.1 到 1.9 之间。50 个 epoch 后，这个 200 权重的模型交还了它早期的许多收益，常常不比（甚至差于）1.5 的平凡常数 $b^*$：教科书式的过拟合展示。为什么验证损失这么早、只过了 30 到 45 步梯度就触底？等我们看清梯度下降先学习权重空间中的哪些方向，谜底自会揭开。
 
-Next, we turn on weight decay. Rather than guessing $\lambda$ blindly, we
-consult the Gaussian prior formula: for $\sigma = 1$, $n = 300$, and true
-weight scale $\tau = 0.1$, MAP estimation prescribes
-$\lambda = \sigma^2/(n\tau^2) = \frac{1}{3}$.
+接着打开权重衰减。我们不盲猜 $\lambda$，而是查询高斯先验公式：对 $\sigma = 1$、$n = 300$、真值权重尺度 $\tau = 0.1$，MAP 估计给出 $\lambda = \sigma^2/(n\tau^2) = \frac{1}{3}$。
 
 ```{.python .input #weight-decay-using-weight-decay}
 lambd = sigma**2 / (n * tau**2)   # the value the prior suggests, 1/3
@@ -247,38 +222,22 @@ model_lambd, val_losses, norm = train_scratch(lambd, data)
 print(f'validation loss {val_losses[-1]:.3f}, norm of w {norm:.2f}')
 ```
 
-Now the training curve tracks the penalized objective, which stays safely
-above 0.5: the penalty keeps the model from chasing noise in the training
-labels. Validation loss settles at roughly 0.75–1.05 and stays flat, well below the
-1.5 baseline of the constant predictor, while the weight norm shrinks from
-roughly 2 to about 1.2, actually *shorter* than the true norm
-$\|\mathbf{w}^*\| \approx 1.4$. Even though the regularized weights are
-shrunk below the true length, they generalize dramatically better than the
-unregularized weights.
+现在训练曲线追踪的是带惩罚的目标，稳稳停在 0.5 之上：惩罚阻止了模型追逐训练标签中的噪声。验证 loss稳定在约 0.75–1.05 并保持平坦，远低于常数预测器的 1.5 基线；权重范数从约 2 收缩到约 1.2，实际上比真值范数 $\|\mathbf{w}^*\| \approx 1.4$ 还要*短*。尽管正则化后的权重被收缩到真值长度之下，它们的泛化却好得多。
 
-Let us be honest about what we gained here. Compared with the
-unpenalized model trained for all 50 epochs, weight decay slashes the
-validation loss by a quarter to a half. Compared with that same unpenalized
-model stopped at its best epoch, however, the gain is small: both
-reach roughly 0.8–1.0. The practical difference is stability. Because weight
-decay changes the objective itself, its solution stays good no matter how
-long we train, whereas the unpenalized run must be halted at a sweet spot
-that the training loss alone gives no hint of. To understand *why* both
-regularization and early stopping behave this way, let us look inside the
-weight vector and ask which components the penalty actually removed.
+让我们诚实地盘点这一节的收获。与训练满 50 个 epoch 的无惩罚模型相比，权重衰减把验证 loss砍掉四分之一到一半。但与同一无惩罚模型停在最佳 epoch 时的结果相比，收益很小：两者都在 0.8–1.0 左右。实际的差别在于稳定性。因为权重衰减改变的是目标本身，无论训练多久，它的解都保持良好；而无惩罚的运行必须停在一个训练损失本身毫无提示的甜点上。要理解*为什么*正则化与早停都如此行事，让我们钻进权重向量，看看惩罚实际移除了哪些分量。
 
-## Shrinkage Along Eigenvectors
+## 沿特征向量的收缩
 :label:`subsec_wd-shrinkage`
 
-Why does adding $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ improve validation error so dramatically instead of just scaling every weight down blindly? We can answer that question in closed form by looking at the exact minimizer of the ridge objective in the eigenbasis of the feature covariance matrix.
+为什么加上 $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ 能如此显著地改善验证误差，而不只是把每个权重盲目地按比例缩小？我们可以闭式地回答这个问题——在特征协方差矩阵的特征基里求出岭目标（ridge objective）的精确最小化器。
 
-### The Ridge Estimator
+### 岭估计器
 
-Suppose the features and labels are centered so $b = 0$, and write the ridge objective :eqref:`eq_wd-objective` in matrix form:
+假设特征与标签都已中心化，故 $b = 0$，把岭目标 :eqref:`eq_wd-objective` 写成矩阵形式：
 
 $$L_{\lambda}(\mathbf{w}) = \frac{1}{2n}\|\mathbf{X}\mathbf{w} - \mathbf{y}\|_2^2 + \frac{\lambda}{2}\|\mathbf{w}\|_2^2.$$
 
-Setting the gradient $\nabla_{\mathbf{w}} L_{\lambda}(\mathbf{w}) = \frac{1}{n}\mathbf{X}^\top(\mathbf{X}\mathbf{w} - \mathbf{y}) + \lambda \mathbf{w} = \mathbf{0}$ gives the regularized normal equations:
+令梯度 $\nabla_{\mathbf{w}} L_{\lambda}(\mathbf{w}) = \frac{1}{n}\mathbf{X}^\top(\mathbf{X}\mathbf{w} - \mathbf{y}) + \lambda \mathbf{w} = \mathbf{0}$，得到正则化的正规方程：
 
 $$
 \begin{aligned}
@@ -288,13 +247,13 @@ $$
 $$
 :eqlabel:`eq_wd-ridge-normal`
 
-Notice the immediate algebraic consequence: even when $\mathbf{X}^\top\mathbf{X}$ is singular (as it is whenever there are fewer examples than features: with $n = 20$ and $d = 200$, $\mathbf{X}^\top\mathbf{X}$ has 180 zero eigenvalues, exercise :exref:`ex_weight-decay-more-weights`), adding $n\lambda\mathbf{I}$ for any $\lambda > 0$ shifts every eigenvalue upward by $n\lambda > 0$, making $\mathbf{X}^\top\mathbf{X} + n\lambda\mathbf{I}$ strictly positive definite and invertible.
+注意其直接的代数后果：即便 $\mathbf{X}^\top\mathbf{X}$ 奇异（只要样本数少于特征数就会如此：$n = 20$、$d = 200$ 时，$\mathbf{X}^\top\mathbf{X}$ 有 180 个零特征值，练习 :exref:`ex_weight-decay-more-weights`），对任意 $\lambda > 0$ 加上 $n\lambda\mathbf{I}$ 都会把每个特征值抬高 $n\lambda > 0$，使 $\mathbf{X}^\top\mathbf{X} + n\lambda\mathbf{I}$ 严格正定且可逆。
 
-### Shrinkage Factors
+### 收缩因子
 
-To see how :eqref:`eq_wd-ridge-normal` acts along each direction in feature space, let $\mathbf{S} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ be the $d \times d$ sample second-moment (covariance) matrix of the features. Since $\mathbf{S}$ is symmetric and positive semidefinite (:numref:`sec_linear-algebra`), it admits an orthonormal eigendecomposition $\mathbf{S} = \sum_{j=1}^d \mu_j \mathbf{v}_j \mathbf{v}_j^\top$ with eigenvalues $\mu_1 \geq \mu_2 \geq \cdots \geq \mu_d \geq 0$ and orthonormal eigenvectors $\mathbf{v}_1, \ldots, \mathbf{v}_d$. Here $\mu_j = \frac{1}{n}\|\mathbf{X}\mathbf{v}_j\|_2^2$ measures the empirical variance (spread) of the training inputs along direction $\mathbf{v}_j$.
+要看 :eqref:`eq_wd-ridge-normal` 在特征空间每个方向上的作用，设 $\mathbf{S} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ 为特征的 $d \times d$ 样本二阶矩（协方差）矩阵。由于 $\mathbf{S}$ 对称半正定（:numref:`sec_linear-algebra`），它有正交特征分解 $\mathbf{S} = \sum_{j=1}^d \mu_j \mathbf{v}_j \mathbf{v}_j^\top$，特征值 $\mu_1 \geq \mu_2 \geq \cdots \geq \mu_d \geq 0$，特征向量 $\mathbf{v}_1, \ldots, \mathbf{v}_d$ 正交。这里 $\mu_j = \frac{1}{n}\|\mathbf{X}\mathbf{v}_j\|_2^2$ 度量训练输入沿方向 $\mathbf{v}_j$ 的经验方差（散布）。
 
-In this eigenbasis, $\mathbf{S}$ acts on $\mathbf{v}_j$ by multiplying it by $\mu_j$, while $(\mathbf{S} + \lambda\mathbf{I})^{-1}$ acts on $\mathbf{v}_j$ by dividing by $\mu_j + \lambda$. Whenever $\mu_j > 0$, comparing the ridge component $\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda}$ against the unregularized least-squares component $\mathbf{v}_j^\top \hat{\mathbf{w}}_0$ yields
+在这组特征基里，$\mathbf{S}$ 作用于 $\mathbf{v}_j$ 就是乘以 $\mu_j$，而 $(\mathbf{S} + \lambda\mathbf{I})^{-1}$ 作用于 $\mathbf{v}_j$ 就是除以 $\mu_j + \lambda$。只要 $\mu_j > 0$，把岭分量 $\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda}$ 与无正则的最小二乘分量 $\mathbf{v}_j^\top \hat{\mathbf{w}}_0$ 相比，即得
 
 $$
 \begin{aligned}
@@ -303,22 +262,22 @@ $$
 \end{aligned}
 $$
 
-Each eigendirection $\mathbf{v}_j$ is multiplied by its own *shrinkage factor* (:numref:`fig_ridge_shrinkage`):
+每个特征方向 $\mathbf{v}_j$ 各自乘上自己的*收缩因子*（shrinkage factor，:numref:`fig_ridge_shrinkage`）：
 
 $$\frac{\mu_j}{\mu_j + \lambda} \in [0, 1).$$
 
-![The ridge shrinkage factor $\mu / (\mu + \lambda)$ along an eigenvector with eigenvalue $\mu$, against the regularization constant $\lambda$ (log scale). A direction well determined by the data is kept nearly untouched while $\lambda \ll \mu$ and is strongly shrunk toward zero once $\lambda \gg \mu$; the factor is $\frac{1}{2}$ at $\lambda = \mu$ (dots). Directions with $\mu = 0$ are set to zero for every $\lambda > 0$ (dashed).](../img/mdl-linreg-ridge-shrinkage.svg)
+![特征值 $\mu$ 的特征方向上的岭收缩因子 $\mu / (\mu + \lambda)$ 对正则化常数 $\lambda$（对数尺度）。数据充分决定的方向在 $\lambda \ll \mu$ 时几乎原样保留，而 $\lambda \gg \mu$ 时被强烈收缩向零；$\lambda = \mu$ 处因子为 $\frac{1}{2}$（圆点）。$\mu = 0$ 的方向对一切 $\lambda > 0$ 被置零（虚线）。](../img/mdl-linreg-ridge-shrinkage.svg)
 :label:`fig_ridge_shrinkage`
 
-Here lies the secret of ridge regression: **weight decay is not uniform shrinkage; it is variance-adaptive directional filtering.**
+这正是岭回归的秘密：**权重衰减不是均匀收缩，而是随方差自适应的方向性滤波。**
 
-- Along **well-determined directions** where the data vary richly ($\mu_j \gg \lambda$), the slope is tightly pinned down by observations, and the shrinkage factor $\mu_j / (\mu_j + \lambda) \approx 1$ leaves the least-squares estimate nearly untouched.
-- Along **poorly determined directions** where the data barely vary ($\mu_j \ll \lambda$), such as the difference $x_1 - x_2$ between our two almost-identical thermometers, unregularized least squares divides noise by a tiny $\mu_j$ and blows up (with coefficient variance $\sigma^2 / (n \mu_j)$), whereas ridge regression multiplies by $\mu_j / (\mu_j + \lambda) \approx \mu_j / \lambda \ll 1$ and damps the noisy component.
-- Along **unobserved null-space directions** ($\mu_j = 0$), ridge regression sets the weight component identically to $0$.
+- 沿数据变化丰富、被**充分决定**的方向（$\mu_j \gg \lambda$），斜率被观测紧紧钉住，收缩因子 $\mu_j / (\mu_j + \lambda) \approx 1$，最小二乘估计几乎原样保留。
+- 沿数据几乎不变、**病态决定**的方向（$\mu_j \ll \lambda$）——比如我们两只几乎相同的温度计之差 $x_1 - x_2$——无正则的最小二乘用一个微小的 $\mu_j$ 去除噪声而爆炸（系数方差 $\sigma^2 / (n \mu_j)$），而岭回归乘以 $\mu_j / (\mu_j + \lambda) \approx \mu_j / \lambda \ll 1$，把含噪分量阻尼掉。
+- 沿**未被观测的零空间方向**（$\mu_j = 0$），岭回归把权重分量恒置为 $0$。
 
-### The Directions Our Data Determine
+### 数据所决定的方向
 
-Let us verify this spectral picture on our $d = 200$ dataset `data`. First, we compute the eigenvalues $\mu_j$ of $\mathbf{S} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ for the 300 training inputs (uncentered, which scarcely alters the spectrum) along with the shrinkage factors at $\lambda = \frac{1}{3}$. As in :numref:`sec_linear-algebra`, `eigh` returns the eigenvalues in ascending order with the eigenvectors as the columns of its second output. We also count how many eigenvalues fall below $\lambda$, marking the poorly determined directions where ridge removes more than half of the least-squares coordinate:
+在 $d = 200$ 的 `data` 上验证这幅谱图景。先为 300 个训练输入计算 $\mathbf{S} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ 的特征值 $\mu_j$（未中心化，几乎不改变谱），以及 $\lambda = \frac{1}{3}$ 处的收缩因子。如 :numref:`sec_linear-algebra` 所述，`eigh` 按升序返回特征值，特征向量为其第二个输出的列。我们还统计有多少特征值低于 $\lambda$，标记出岭回归把最小二乘坐标削掉一半以上的病态决定方向：
 
 ```{.python .input #weight-decay-why-shrinkage-helps-the-spectral-view}
 %%tab pytorch
@@ -368,35 +327,9 @@ print(f'factors from {float(factors[0]):.2f} to {float(factors[-1]):.2f}, '
       f'df = {float(factors.sum()):.0f}')
 ```
 
-None of the eigenvalues is zero: 300 examples are enough to span all 200
-dimensions of weight space. Yet the data constrain some directions far more
-tightly than others. The eigenvalues span nearly two orders of magnitude,
-from a few hundredths up to about 3.2, with roughly a quarter of them (50 to
-60 directions) lying below $\lambda = \frac{1}{3}$. The corresponding
-shrinkage factors range from about 0.1 to 0.9. Their sum defines the
-*effective number of parameters*
-$\textrm{df}(\lambda) = \sum_j \mu_j/(\mu_j + \lambda)$, and here
-$\textrm{df}(\frac{1}{3}) \approx 127$: out of 200 raw weights, the
-regularized model behaves as though it has roughly 127 effective parameters.
+没有任何特征值为零：300 个样本足以张满权重空间的全部 200 个维度。然而数据对一些方向的约束远紧于其他方向。特征值横跨近两个数量级，从百分之几到约 3.2，其中约四分之一（50 到 60 个方向）低于 $\lambda = \frac{1}{3}$。对应的收缩因子从约 0.1 到 0.9。它们的和定义了*有效参数个数* $\textrm{df}(\lambda) = \sum_j \mu_j/(\mu_j + \lambda)$，此处 $\textrm{df}(\frac{1}{3}) \approx 127$：在 200 个原始权重中，正则化后的模型表现得好像只有约 127 个有效参数。
 
-Just how much damage does a tiny eigenvalue inflict on least squares? Along
-eigenvector $\mathbf{v}_j$, label noise injects
-$\frac{1}{n}(\mathbf{X}\mathbf{v}_j)^\top\boldsymbol{\epsilon}$ into
-$\frac{1}{n}\mathbf{v}_j^\top\mathbf{X}^\top\mathbf{y}$, a random
-perturbation with standard deviation $\sigma\sqrt{\mu_j/n}$
-(because $\|\mathbf{X}\mathbf{v}_j\|^2 = n\mu_j$). Least squares divides
-by $\mu_j$, which shifts its coordinate $\mathbf{v}_j^\top\hat{\mathbf{w}}_0$ by roughly
-$\sigma/\sqrt{n\mu_j}$: about 0.06 when $\mu_j = 1$, but a whopping 0.3
-when $\mu_j = 0.04$. Since the true coordinates are only around
-$\|\mathbf{w}^*\|/\sqrt{200} = 0.1$ in magnitude, least squares along the
-smallest-eigenvalue directions is swamped by noise. Meanwhile, validation
-inputs are isotropic standard normal, so orthogonal invariance of $\|\mathbf{w} - \mathbf{w}^*\|_2^2 = \sum_j c_j^2$ means that an error $c_j$ along
-$\mathbf{v}_j$ inflates the expected validation loss by $c_j^2/2$,
-regardless of $\mu_j$. Let us verify this directly by projecting the
-parameter error $\mathbf{w} - \mathbf{w}^*$ of both trained models onto the
-eigenvectors (`V.T @ (w - w_star)`) and comparing the total squared error
-accumulated in the $k$ poorly determined directions versus the remaining
-ones:
+一个微小的特征值会给最小二乘造成多大的破坏？沿特征向量 $\mathbf{v}_j$，标签噪声向 $\frac{1}{n}\mathbf{v}_j^\top\mathbf{X}^\top\mathbf{y}$ 注入 $\frac{1}{n}(\mathbf{X}\mathbf{v}_j)^\top\boldsymbol{\epsilon}$——一个标准差为 $\sigma\sqrt{\mu_j/n}$ 的随机扰动（因为 $\|\mathbf{X}\mathbf{v}_j\|^2 = n\mu_j$）。最小二乘除以 $\mu_j$，使其坐标 $\mathbf{v}_j^\top\hat{\mathbf{w}}_0$ 偏移约 $\sigma/\sqrt{n\mu_j}$：$\mu_j = 1$ 时约 0.06，而 $\mu_j = 0.04$ 时高达 0.3。既然真值坐标只有 $\|\mathbf{w}^*\|/\sqrt{200} = 0.1$ 左右的量级，最小二乘在最小特征值方向上已被噪声淹没。与此同时，验证输入是各向同性的标准正态，故 $\|\mathbf{w} - \mathbf{w}^*\|_2^2 = \sum_j c_j^2$ 的正交不变性意味着：沿 $\mathbf{v}_j$ 的误差 $c_j$ 会把期望验证 loss抬高 $c_j^2/2$，与 $\mu_j$ 无关。让我们直接验证：把两个训练后模型的参数误差 $\mathbf{w} - \mathbf{w}^*$ 投影到特征向量上（`V.T @ (w - w_star)`），比较 $k$ 个病态决定方向与其余方向各自累积的平方误差：
 
 ```{.python .input #weight-decay-the-directions-our-data-determine-1}
 %%tab pytorch
@@ -438,88 +371,30 @@ for name, model in (('lambda = 0', model_0), ('lambda = 1/3', model_lambd)):
           f'{float((c[k:] ** 2).sum()):.2f} in the rest')
 ```
 
-The breakdown tells the whole story. Without regularization, roughly one
-quarter of the eigenvectors account for more than half of the total squared
-parameter error: typically between 0.8 and 2.2, versus only about 0.5 across
-all the remaining directions combined. Turning on weight decay slashes that
-poorly determined error by a factor of two to six while trimming the rest
-modestly, leaving roughly 0.3 to 0.5 in each group. Even along the
-better-determined directions, label noise is nontrivial relative to the
-true coordinates, so shrinking them by 0.5–0.9 still discards more noise
-than signal. As a quick sanity check, half the total squared parameter
-error plus $\sigma^2/2 = 0.5$ roughly matches the validation loss we
-observed for both runs. In effect, weight decay performed across some
-fifty ill-conditioned directions simultaneously the same selective damping it
-performs on the difference direction $x_1 - x_2$ of our two thermometers.
+这个分解讲完了全部故事。没有正则化时，约四分之一的特征向量就占据了超过一半的总平方参数误差：典型地在 0.8 到 2.2 之间，而其余所有方向加起来才约 0.5。打开权重衰减，把病态决定方向的误差砍掉二到六倍，对其余方向适度修剪，每组各余约 0.3 到 0.5。即便沿决定得较好的方向，标签噪声相对真值坐标也不算小，因此把它们收缩 0.5–0.9 倍仍然丢掉的噪声多于信号。作为快速核对，总平方参数误差之半加上 $\sigma^2/2 = 0.5$，与我们观察到的两次运行的验证损失大致相符。实际上，权重衰减在约五十个病态方向上同时执行了它在两只温度计之差方向 $x_1 - x_2$ 上的那种选择性阻尼。
 
-This spectral lens also solves the mystery we left hanging earlier: why did
-the unpenalized run hit its lowest validation loss after just two or three
-epochs? On the unpenalized loss, each gradient step contracts the gap
-between the current coordinate along $\mathbf{v}_j$ and its least-squares
-solution by a factor of $1 - \eta\mu_j$. After a single epoch of 15 steps at
-$\eta = 0.05$, a large-eigenvalue direction ($\mu_j = 3.2$) has already
-closed $1 - 0.84^{15} \approx 93\%$ of its gap, whereas a small-eigenvalue
-direction ($\mu_j = 0.04$) has closed a mere $1 - 0.998^{15} \approx 3\%$.
-After two epochs, gradient descent has essentially converged along the
-well-determined directions while barely moving along the noisy ones—closely
-mimicking the ridge estimator. The resemblance can be made quantitative.
-Starting from weights near zero, $t$ steps build up the fraction
-$1 - (1 - \eta\mu_j)^t$ of the least-squares coordinate along $\mathbf{v}_j$,
-and this is close to the ridge factor $\mu_j/(\mu_j + \lambda)$ with
-$\lambda \approx 1/(\eta t)$: both are nearly $1$ when $\mu_j \gg 1/(\eta t)$
-and nearly $\eta t \mu_j$ when $\mu_j \ll 1/(\eta t)$. Our best stopping point
-of 30 to 45 steps at $\eta = 0.05$ gives $1/(\eta t)$ between $0.45$ and
-$0.67$, the same order as the $\lambda = \frac{1}{3}$ that the prior
-prescribed. Keep training, however, and those poorly
-determined directions steadily soak up label noise, driving validation loss
-back up. *Early stopping* is therefore a genuine form of regularization in
-its own right, and in this experiment it matches weight decay in accuracy.
-It is trickier to deploy, however, because the optimal stopping point shifts
-with the learning rate and minibatch noise and must be monitored on
-validation data throughout every run (exercise
-:exref:`ex_weight-decay-early-stopping`).
+这副谱的眼镜还解开了前面悬着的谜团：为什么无惩罚的运行在仅仅两三个 epoch 后就达到最低验证损失？在无惩罚损失上，每步梯度把当前坐标沿 $\mathbf{v}_j$ 与其最小二乘解的差距缩小 $1 - \eta\mu_j$ 倍。$\eta = 0.05$ 下走完一个 epoch 的 15 步后，大特征值方向（$\mu_j = 3.2$）已闭合 $1 - 0.84^{15} \approx 93\%$ 的差距，而小特征值方向（$\mu_j = 0.04$）只闭合了 $1 - 0.998^{15} \approx 3\%$。两个 epoch之后，梯度下降已沿良态方向基本收敛，而沿含噪方向几乎未动——这 closely 模拟了岭估计器。这种相似可以定量化：从近零权重出发，$t$ 步沿 $\mathbf{v}_j$ 建起最小二乘坐标的 $1 - (1 - \eta\mu_j)^t$ 份额，它接近取 $\lambda \approx 1/(\eta t)$ 的岭因子 $\mu_j/(\mu_j + \lambda)$：当 $\mu_j \gg 1/(\eta t)$ 时两者都接近 $1$，当 $\mu_j \ll 1/(\eta t)$ 时都接近 $\eta t \mu_j$。我们在 $\eta = 0.05$ 下 30 到 45 步的最佳停止点给出 $1/(\eta t)$ 介于 $0.45$ 与 $0.67$ 之间，与先验规定的 $\lambda = \frac{1}{3}$ 同一数量级。但继续训练，那些病态决定方向会稳步吸收标签噪声，把验证损失重新推高。*早停*因此本身就是一种货真价实的正则化，且在本实验中精度与权重衰减相当。不过它部署起来更麻烦：最优停止点随学习率与小批量噪声而移动，必须在每次运行中全程用验证数据监视（练习 :exref:`ex_weight-decay-early-stopping`）。
 
-## Concise Implementation
+## 简洁实现
 
-Because weight decay is ubiquitous in neural network training, every major
-deep learning framework lets the optimizer apply the update
-:eqref:`eq_wd-update`, so you need not modify the loss function.
-Beyond convenience, this integration is computationally clean: the
-optimizer already visits every parameter once per step, so applying the
-decay factor adds virtually no overhead. Frameworks also support
-per-parameter update rules, allowing us to decay weights while leaving
-biases untouched.
+权重衰减在神经网络训练中无处不在，因此每个主流深度学习框架都允许优化器直接施加更新 :eqref:`eq_wd-update`，你无需修改损失函数。除便利之外，这种集成的计算也干净：优化器每步本来就要访问每个参数一次，施加衰减因子几乎不增加任何开销。框架还支持按参数定制更新规则，让我们衰减权重而不触碰偏置。
 
-We simply subclass `d2l.LinearRegression` into `WeightDecay` and pass the weight decay hyperparameter `wd` to the framework's SGD optimizer in `configure_optimizers` (excluding the bias parameter from decay so that only the weights $\mathbf{w}$ are penalized, matching :eqref:`eq_wd-objective`).
+我们只需把 `d2l.LinearRegression` 子类化为 `WeightDecay`，并在 `configure_optimizers` 中把权重衰减超参数 `wd` 传给框架的 SGD 优化器（把偏置参数排除在衰减之外，使只有权重 $\mathbf{w}$ 被惩罚，与 :eqref:`eq_wd-objective` 一致）。
 
 :begin_tab:`mxnet`
-In Gluon, we pass the weight decay hyperparameter directly as `wd` when
-instantiating `Trainer`. Because Gluon scales each parameter's decay by its
-own `wd_mult` attribute, setting `wd_mult = 0` on the bias exempts it from
-decay.
+在 Gluon 中，实例化 `Trainer` 时直接把权重衰减超参数作为 `wd` 传入。由于 Gluon 按每个参数自己的 `wd_mult` 属性缩放其衰减，在偏置上设 `wd_mult = 0` 即可豁免它。
 :end_tab:
 
 :begin_tab:`pytorch`
-PyTorch optimizers accept a `weight_decay` argument. By splitting the
-parameters into two parameter groups, we apply `weight_decay` only to
-`net.weight` while leaving `net.bias` unregularized. Just as in
-:numref:`sec_linear_concise`, we initialize the weights from
-$\mathcal{N}(0, 0.01^2)$ and the bias to zero by applying `weight_init`
-after the first forward pass materializes the lazy layer's parameters.
+PyTorch 的优化器接受 `weight_decay` 参数。把参数拆成两个参数组，我们只对 `net.weight` 施加 `weight_decay`，而让 `net.bias` 不受正则化。与 :numref:`sec_linear_concise` 相同，在第一次前向计算具现惰性层的参数之后，用 `weight_init` 把权重初始化为 $\mathcal{N}(0, 0.01^2)$、偏置置零。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras optimizers accept a `weight_decay` argument and multiply each
-variable by $1 - \eta \cdot$ `weight_decay` prior to every update. Calling
-`exclude_from_weight_decay` exempts the bias from shrinkage.
+Keras 的优化器接受 `weight_decay` 参数，并在每次更新前把每个变量乘以 $1 - \eta \cdot$ `weight_decay`。调用 `exclude_from_weight_decay` 豁免偏置。
 :end_tab:
 
 :begin_tab:`jax`
-While `optax.sgd` does not include weight decay directly, Optax composes
-optimizers by chaining gradient transformations. Here `add_decayed_weights`
-adds `wd` times each parameter to its gradient, and `masked` restricts that
-transformation to parameters matching a predicate—namely arrays with more
-than one dimension (the weight matrix, excluding the bias vector).
+`optax.sgd` 不直接包含权重衰减，但 Optax 通过串联梯度变换来组合优化器。这里 `add_decayed_weights` 把 `wd` 倍的每个参数加到其梯度上，`masked` 把该变换限制在满足谓词的参数上——即维度大于一的数组（权重矩阵，排除偏置向量）。
 :end_tab:
 
 ```{.python .input #weight-decay-concise-implementation-1}
@@ -579,15 +454,7 @@ class WeightDecay(d2l.LinearRegression):
             optax.sgd(self.lr))
 ```
 
-To match `train_scratch(lambd, data)` exactly, we must rescale both
-hyperparameters. Because the built-in squared-error loss omits our factor
-of $\frac{1}{2}$, we halve the learning rate to 0.025 just as in
-:numref:`sec_linear_concise`. However, the decay term $\lambda\mathbf{w}$
-is injected inside the optimizer rather than multiplied by the loss
-gradient. With the learning rate cut in half, the optimizer's weight decay
-must therefore be doubled to $2\lambda = \frac{2}{3}$ so that every step
-retains the exact same contraction factor
-$1 - 0.025 \cdot \frac{2}{3} = 1 - \frac{1}{60}$.
+要精确复现 `train_scratch(lambd, data)`，必须把两个超参数都重新标定。内置的平方误差损失省去了我们的 $\frac{1}{2}$ 因子，所以与 :numref:`sec_linear_concise` 中一样，把学习率减半到 0.025。但衰减项 $\lambda\mathbf{w}$ 是在优化器内部注入的，不经过损失梯度乘除。学习率减半后，优化器的权重衰减必须加倍为 $2\lambda = \frac{2}{3}$，使每一步保持完全相同的收缩因子 $1 - 0.025 \cdot \frac{2}{3} = 1 - \frac{1}{60}$。
 
 ```{.python .input #weight-decay-concise-implementation-2}
 %%tab pytorch
@@ -628,151 +495,60 @@ print(f'validation loss {trainer.history["val_loss"][-1]:.3f}, '
       f'norm of w {norm:.2f}')
 ```
 
-The resulting weight norm (around 1.2) reproduces our from-scratch run at
-$\lambda = \frac{1}{3}$, and the validation loss (about twice the
-from-scratch value) agrees too once we account for the factor of 2 in the
-framework's mean squared error. Note that the plotted training curve now tracks plain mean squared
-error rather than the penalized loss, because the decay lives inside the
-optimizer rather than the loss function.
+得到的权重范数（约 1.2）复现了从零实现在 $\lambda = \frac{1}{3}$ 下的结果；验证损失（约为从零实现的两倍）在计入框架均方误差多出的因子 2 之后也一致。注意，图中绘出的训练曲线现在追踪的是普通均方误差而非带惩罚的损失，因为衰减活在优化器里而不是损失函数里。
 
-In everyday practice, enabling weight decay is as simple as passing this
-single optimizer hyperparameter. Outside synthetic benchmarks we rarely
-know the noise level $\sigma$ or prior scale $\tau$ in advance, so
-$\lambda$ is typically tuned on validation data across candidate runs. Keep
-in mind that our norm-based story applies directly to linear models,
-whose weights are the slopes of the function itself. For nonlinear
-functions, measuring complexity rigorously is subtler: frameworks such
-as reproducing kernel Hilbert spaces (RKHS) extend norm penalties to
-nonlinear functions, though classical kernel methods scale poorly to
-massive datasets. Even so, applying weight decay to the weights
-of neural network layers remains one of the most reliable regularizers
-in modern deep learning.
+日常实践中，启用权重衰减就像传一个优化器超参数那么简单。合成基准之外，我们很少预先知道噪声水平 $\sigma$ 或先验尺度 $\tau$，因此 $\lambda$ 通常在各候选运行中用验证数据调出。请记住，这套基于范数的论述直接适用于线性模型——它的权重就是函数本身的斜率。对非线性函数，严格度量复杂度更为微妙：再生核希尔伯特空间（RKHS）等框架把范数惩罚推广到非线性函数，但经典核方法在大数据集上伸缩性差。即便如此，对神经网络层的权重施加权重衰减，仍是现代深度学习中最可靠的正则化手段之一。
 
-## Summary
+## 小结
 
-Adding a squared $\ell_2$ penalty $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ to the training objective (while leaving the bias $b$ unpenalized) keeps high-dimensional models from amplifying noise along nearly collinear feature combinations. In minibatch SGD, this penalty multiplies $\mathbf{w}$ by $(1 - \eta\lambda)$ before each gradient step—hence the name *weight decay*—and corresponds to maximum a posteriori estimation under an isotropic Gaussian prior $w_j \sim \mathcal{N}(0, \tau^2)$ with $\lambda = \sigma^2/(n\tau^2)$. Whereas the sharp corners of an $\ell_1$ penalty drive weights to exact zero, the smooth $\ell_2$ penalty acts as a directional filter in the eigenbasis of $\frac{1}{n}\mathbf{X}^\top\mathbf{X}$: multiplying each least-squares component by $\mu_j/(\mu_j + \lambda)$ preserves directions well determined by the data ($\mu_j \gg \lambda$), strongly damps noisy directions ($\mu_j \ll \lambda$), and zeroes unobserved null-space directions ($\mu_j = 0$).
+在训练目标上加入平方 $\ell_2$ 惩罚 $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$（偏置 $b$ 不受惩罚），可以阻止高维模型沿几乎共线的特征组合放大噪声。在小批量 SGD 中，这一惩罚在每次梯度步之前把 $\mathbf{w}$ 乘以 $(1 - \eta\lambda)$——"*权重衰减*"之名由此而来——并等价于各向同性高斯先验 $w_j \sim \mathcal{N}(0, \tau^2)$ 下、$\lambda = \sigma^2/(n\tau^2)$ 的最大后验估计。$\ell_1$ 惩罚的尖角把权重推到精确的零，而光滑的 $\ell_2$ 惩罚在 $\frac{1}{n}\mathbf{X}^\top\mathbf{X}$ 的特征基里 acts 为一个方向性滤波：把每个最小二乘坐标乘以 $\mu_j/(\mu_j + \lambda)$，保留数据充分决定的方向（$\mu_j \gg \lambda$），强烈阻尼含噪方向（$\mu_j \ll \lambda$），并把未观测的零空间方向（$\mu_j = 0$）置零。
 
-## Exercises
+## 练习
 
-1. **The $\ell_1$ update.** Replace the penalty
-   $\frac{\lambda}{2}\|\mathbf{w}\|^2$ by $\lambda \sum_j |w_j|$.
-    1. Derive the minibatch SGD update for $\mathbf{w}$, using the
-       subgradient $\operatorname{sign}(w_j)$ of exercise
-       :exref:`ex_linear-regression-laplace-noise` in place of the
-       derivative of $|w_j|$.
-    1. Compare the change that the penalty alone makes to $w_j$ in one step
-       of this update with the change it makes in the update
-       :eqref:`eq_wd-update`, once for large and once for small $|w_j|$.
-    1. The update of (a) almost never sets $w_j$ exactly to zero. Split it
-       into a gradient step on $L$ followed by the penalty step, and modify
-       the penalty step so that it sets $w_j$ to zero whenever it would
-       change the sign of $w_j$. Relate the result to the feature selection
-       that lasso performs. The modified step is *soft-thresholding*, the
-       proximal step of the $\ell_1$ norm
-       (:numref:`subsec_mdl-proximal-operators`).
+1. **$\ell_1$ 更新。** 把惩罚 $\frac{\lambda}{2}\|\mathbf{w}\|^2$ 换成 $\lambda \sum_j |w_j|$。
+    1. 推导 $\mathbf{w}$ 的小批量 SGD 更新，用练习 :exref:`ex_linear-regression-laplace-noise` 的次梯度 $\operatorname{sign}(w_j)$ 代替 $|w_j|$ 的导数。
+    1. 对大 $|w_j|$ 与小 $|w_j|$ 各一次，比较该惩罚单步对 $w_j$ 的改动与此更新中的改动（:eqref:`eq_wd-update`）。
+    1. (a) 的更新几乎从不把 $w_j$ 恰好设为零。把它拆成先对 $L$ 的一步梯度、再走惩罚步，并修改惩罚步：只要它会改变 $w_j$ 的符号，就把 $w_j$ 置零。把结果与 lasso 所做的特征选择联系起来。修改后的步即*软阈值*（soft-thresholding），$\ell_1$ 范数的邻近步（proximal step，:numref:`subsec_mdl-proximal-operators`）。
 
-1. **Shrinkage versus penalty.** Weight decay can be applied by shrinking
-   the weights before the gradient step or by adding
-   $\frac{\lambda}{2}\|\mathbf{w}\|^2$ to the loss $L$.
-    1. Show that the update
-       $\mathbf{w} \leftarrow (1-\eta\lambda)\mathbf{w} - \eta\nabla L$ is
-       identical to a gradient step on the penalized loss
-       $L + \frac{\lambda}{2}\|\mathbf{w}\|^2$.
-    1. Suppose that the gradient is rescaled coordinate-wise by fixed
-       constants $a_j > 0$ before the step. Shrinking and then stepping
-       gives the first update below, and stepping on the penalized gradient
-       gives the second:
+1. **收缩与惩罚。** 权重衰减既可以在梯度步之前收缩权重，也可以在损失 $L$ 上加 $\frac{\lambda}{2}\|\mathbf{w}\|^2$。
+    1. 证明更新 $\mathbf{w} \leftarrow (1-\eta\lambda)\mathbf{w} - \eta\nabla L$ 与对惩罚化损失 $L + \frac{\lambda}{2}\|\mathbf{w}\|^2$ 的一步梯度相同。
+    1. 假设梯度在步进前被逐坐标地乘以固定常数 $a_j > 0$。先收缩再步进得到下面第一个更新，对惩罚梯度步进得到第二个：
 
        $$w_j \leftarrow (1-\eta\lambda)\, w_j - \eta a_j \,\partial_{w_j} L
        \qquad \textrm{and} \qquad
        w_j \leftarrow w_j - \eta a_j \left(\partial_{w_j} L + \lambda w_j\right).$$
 
-       Determine for which $a_j$ the two coincide, and the factor by which
-       the second update shrinks $w_j$ in a step with
-       $\partial_{w_j} L = 0$. Many optimizers used in deep learning
-       rescale the gradient in this way. Which of the two updates keeps
-       $\lambda$ a rate of decay that is the same for every weight?
+       判断哪些 $a_j$ 下两者一致，以及当 $\partial_{w_j} L = 0$ 时第二个更新对 $w_j$ 的收缩倍数。深度学习中许多优化器都这样缩放梯度。两种更新中，哪一个让 $\lambda$ 保持为对每个权重相同的衰减速率？
 
-    *Adapted from Simon Prince,
-    [Understanding Deep Learning](https://udlbook.github.io/udlbook/),
-    Problem 9.5.*
+    *改编自 Simon Prince,
+    [Understanding Deep Learning](https://udlbook.github.io/udlbook/)，习题 9.5。*
    :exlabel:`ex_weight-decay-shrinkage-vs-penalty`
 
-1. [code] **Ridge as augmented least squares.** Center the 300 training
-   inputs and labels so that the bias drops out, and compute the ridge
-   estimator for $\lambda = \frac{1}{3}$ in two ways.
-    1. Solve the linear system :eqref:`eq_wd-ridge-normal` directly, for
-       instance with `np.linalg.solve`.
-    1. Run ordinary least squares with `lstsq` on $\mathbf{X}$ stacked on
-       top of $\sqrt{n\lambda}\,\mathbf{I}$, with the labels $\mathbf{y}$
-       followed by $d$ zeros.
+1. [code] **增广最小二乘形式的岭回归。** 把 300 个训练输入与标签中心化，使偏置消失，然后用两种方式计算 $\lambda = \frac{1}{3}$ 的岭估计器。
+    1. 直接解线性方程组 :eqref:`eq_wd-ridge-normal`，例如用 `np.linalg.solve`。
+    1. 在 $\mathbf{X}$ 的上方堆叠 $\sqrt{n\lambda}\,\mathbf{I}$、在标签 $\mathbf{y}$ 之后追加 $d$ 个零，再用 `lstsq` 跑普通最小二乘。
 
-    Confirm that the two agree up to rounding errors, and explain why. Then
-    compare the norm of the result with the norm that
-    `train_scratch(lambd, data)` returned, and name the differences between
-    the two procedures that could account for any gap.
+    确认两者在舍入误差内一致，并解释原因。再把结果的范数与 `train_scratch(lambd, data)` 返回的范数比较，指出两个过程之间可能造成差距的差别。
 
-    *Adapted from Hastie, Tibshirani, and Friedman,
-    [The Elements of Statistical Learning](https://hastie.su.domains/ElemStatLearn/),
-    Exercise 3.12.*
+    *改编自 Hastie, Tibshirani, and Friedman，
+    [The Elements of Statistical Learning](https://hastie.su.domains/ElemStatLearn/)，习题 3.12。*
    :exlabel:`ex_weight-decay-augmented-least-squares`
 
-1. [code] **The $\lambda$ sweep.** Train `WeightDecayScratch` on `data`
-   for $\lambda \in \{0.01, 0.1, 0.3, 1, 3, 10, 30\}$.
-    1. Plot the final validation loss and the norm of $\mathbf{w}$ against
-       $\lambda$ on a logarithmic axis, with the values of
-       `train_scratch(0, data)` as horizontal lines, and report the $\lambda$ with the smallest
-       validation loss.
-    1. Compute $\textrm{df}(\lambda)$ for the same values from the
-       eigenvalues of :numref:`subsec_wd-shrinkage`, and plot the
-       validation loss against $\textrm{df}(\lambda)$. Compare the shape
-       with :numref:`fig_capacity_vs_error`.
-    1. Is the value $\lambda = \frac{1}{3}$ that the prior suggests close
-       to the best value of the sweep? Generate data with noise
-       $\sigma = 0.5$ and with $\sigma = 2$, recompute the prior's
-       $\lambda$ for each, and check whether it follows the best value of
-       a sweep.
+1. [code] **$\lambda$ 扫描。** 在 `data` 上对 $\lambda \in \{0.01, 0.1, 0.3, 1, 3, 10, 30\}$ 训练 `WeightDecayScratch`。
+    1. 把最终验证损失与 $\mathbf{w}$ 的范数对 $\lambda$ 在对数轴上作图，并以水平线标出 `train_scratch(0, data)` 的取值，报告验证损失最小的 $\lambda$。
+    1. 用 :numref:`subsec_wd-shrinkage` 的特征值，对同样的取值计算 $\textrm{df}(\lambda)$，并把验证损失对 $\textrm{df}(\lambda)$ 作图。与 :numref:`fig_capacity_vs_error` 的形状比较。
+    1. 先验建议的 $\lambda = \frac{1}{3}$ 接近扫描的最优值吗？分别生成噪声 $\sigma = 0.5$ 与 $\sigma = 2$ 的数据，重算各自的先验 $\lambda$，检验它是否跟随扫描的最优值。
 
-1. [code] **Stopping early versus decay.** The unpenalized run of this
-   section reaches its lowest validation loss after two or three epochs,
-   about as low as the run with $\lambda = \frac{1}{3}$ ends.
-    1. From weights near zero, gradient descent on the unpenalized loss
-       multiplies the gap between the coordinate along $\mathbf{v}_j$ and
-       its least-squares value by $1 - \eta\mu_j$ per step, so after $t$
-       steps it has built up the fraction $1 - (1 - \eta\mu_j)^t$ of that
-       coordinate. Plot this factor against $\mu_j$ for the eigenvalues of
-       :numref:`subsec_wd-shrinkage`, with $t$ equal to one, two, and fifty
-       epochs of 15 steps at $\eta = 0.05$, next to the ridge factor
-       $\mu_j/(\mu_j + \lambda)$ at $\lambda = \frac{1}{3}$. Which $t$ comes
-       closest to ridge?
-    1. Train `WeightDecayScratch` with $\lambda = 0$ for two epochs and
-       split its error along the eigenvectors as
-       :numref:`subsec_wd-shrinkage` does. Compare the squared error in the
-       $k$ poorly determined directions and in the rest with the values
-       printed there for 50 epochs at $\lambda = 0$ and at
-       $\lambda = \frac{1}{3}$.
-    1. Repeat the unpenalized run at $\eta = 0.01$ and at $\eta = 0.1$ and
-       read the best epoch from `trainer.history`. Explain how it moves,
-       and state what early stopping requires in practice that the penalty
-       does not.
+1. [code] **早停与衰减。** 本节的无惩罚运行在两三个 epoch 后达到最低验证损失，与 $\lambda = \frac{1}{3}$ 的运行收尾时一样低。
+    1. 从近零权重出发，对无惩罚损失的梯度下降每步把沿 $\mathbf{v}_j$ 的坐标与其最小二乘值之差乘以 $1 - \eta\mu_j$，故 $t$ 步后已建起该坐标的 $1 - (1 - \eta\mu_j)^t$ 份额。对 :numref:`subsec_wd-shrinkage` 的特征值，取 $t$ 等于 $1$、$2$ 和 $50$ 个 epoch（每轮 15 步、$\eta = 0.05$），把该因子对 $\mu_j$ 作图，并在 $\lambda = \frac{1}{3}$ 处并排画出岭因子 $\mu_j/(\mu_j + \lambda)$。哪个 $t$ 最接近岭回归？
+    1. 以 $\lambda = 0$ 训练 `WeightDecayScratch` 两个 epoch，像 :numref:`subsec_wd-shrinkage` 那样沿特征向量分解其误差。把 $k$ 个病态决定方向与其余方向的平方误差，与那里打印的 $\lambda = 0$ 与 $\lambda = \frac{1}{3}$、50 epoch 的取值比较。
+    1. 在 $\eta = 0.01$ 与 $\eta = 0.1$ 下重复无惩罚运行，从 `trainer.history` 读出最佳 epoch。说明它如何移动，并指出早停在实践中需要而惩罚不需要的东西。
    :exlabel:`ex_weight-decay-early-stopping`
 
-1. [code] **More weights than examples.** ● Generate data with 200
-   features and only 20 training examples, true weights $0.01$, bias
-   $0.05$, and noise $\sigma = 0.01$, in minibatches of 5.
-    1. Compute the eigenvalues of $\frac{1}{n}\mathbf{X}^\top\mathbf{X}$
-       for the 20 training inputs. How many are zero, and why does
-       gradient descent never change the weights along their
-       eigenvectors?
-    1. Train with $\lambda = 0$ and with $\lambda = 3$ for 30 epochs at
-       learning rate 0.01, once from the random initialization of
-       `WeightDecayScratch` and once from $\mathbf{w} = \mathbf{0}$ (pass
-       `sigma=0`). Before you run, predict the four validation losses from
-       the norm of the initial weights in the undetermined directions;
-       then compare.
-    1. Compare all four losses with that of a model that predicts $b^*$
-       everywhere. What did weight decay achieve here, and what could no
-       value of $\lambda$ achieve?
+1. [code] **权重多于样本。** ● 生成 200 个特征、仅 20 个训练样本的数据：真值权重 $0.01$、偏置 $0.05$、噪声 $\sigma = 0.01$，小批量为 5。
+    1. 对 20 个训练输入计算 $\frac{1}{n}\mathbf{X}^\top\mathbf{X}$ 的特征值。有多少个为零？为什么梯度下降从不改变沿其特征向量的权重？
+    1. 以 $\lambda = 0$ 与 $\lambda = 3$、学习率 0.01 训练 30 个 epoch：一次从 `WeightDecayScratch` 的随机初始化，一次从 $\mathbf{w} = \mathbf{0}$（传 `sigma=0`）。运行前，先由未决定方向上初始权重的范数预测四个验证损失；再比较。
+    1. 把全部四个损失与处处预测 $b^*$ 的模型的损失比较。权重衰减在这里实现了什么？又有什么是任何 $\lambda$ 都无法实现的？
    :exlabel:`ex_weight-decay-more-weights`
 
 :begin_tab:`mxnet`
@@ -797,19 +573,19 @@ Adding a squared $\ell_2$ penalty $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ to the t
 ::: {.cover}
 [Dive into Deep Learning · §2.7]{.kicker}
 
-Weight Decay & Spectral Regularization<br>
-**ℓ₂ ridge penalty · multiplicative decay · ℓ₁ lasso sparsity · Gaussian MAP prior · eigenspectrum shrinkage**
+权重衰减与谱正则化<br>
+**ℓ₂ 岭惩罚 · 乘性衰减 · ℓ₁ lasso 稀疏性 · 高斯 MAP 先验 · 特征谱收缩**
 :::
 :::
 
-::: {.slide title="Why Feature Selection Fails on Collinear Features"}
-[Motivation: The Two-Thermometer Pathology]{.kicker}
+::: {.slide title="为什么特征选择在共线特征上失效"}
+[动机：双温度计的病灶]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Model A ($\mathbf{w} = (1, 1)^\top$):** Averages two sensors $x_1 \approx x_2$ with $\|\mathbf{w}\|_2^2 = 2$, cutting sensor noise variance in half.
-- **Model B ($\mathbf{w} = (501, -499)^\top$):** Has $\|\mathbf{w}\|_2^2 = 500{,}002$; fits tiny noise in $x_1 - x_2$ and amplifies a $2^\circ$ sensor drift by $+1{,}000$.
-- **Continuous capacity control:** Penalizing $\|\mathbf{w}\|_2^2$ keeps all $d$ features while continuously damping poorly determined directions.
+- **模型 A（$\mathbf{w} = (1, 1)^\top$）：** 对两个近似的传感器 $x_1 \approx x_2$ 取平均，$\|\mathbf{w}\|_2^2 = 2$，把传感器噪声方差砍半。
+- **模型 B（$\mathbf{w} = (501, -499)^\top$）：** $\|\mathbf{w}\|_2^2 = 500{,}002$；拟合 $x_1 - x_2$ 中的微弱噪声，把 $2^\circ$ 的传感器漂移放大 $+1{,}000$。
+- **连续的容量控制：** 惩罚 $\|\mathbf{w}\|_2^2$ 保留全部 $d$ 个特征，同时连续地阻尼病态决定的方向。
 :::
 
 ::: {.col .fig .big}
@@ -818,15 +594,15 @@ Weight Decay & Spectral Regularization<br>
 :::
 :::
 
-::: {.slide title="The ℓ₂-Penalized Objective (Ridge Regression)"}
-[Penalized Empirical Risk]{.kicker}
+::: {.slide title="ℓ₂ 惩罚化的目标（岭回归）"}
+[惩罚化的经验风险]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$L_{\lambda}(\mathbf{w}, b) = L(\mathbf{w}, b) + \frac{\lambda}{2}\|\mathbf{w}\|_2^2$$
 
-- **Lipschitz sensitivity bound:** Bounding $\|\mathbf{w}\|_2$ bounds $|\mathbf{w}^\top(\mathbf{x} - \mathbf{x}')| \leq \|\mathbf{w}\|_2\|\mathbf{x} - \mathbf{x}'\|_2$.
-- **Unpenalized bias & standardized features:** The intercept $b$ only shifts baseline output units and is left unpenalized; features should be standardized to unit variance.
+- **Lipschitz 敏感度界：** 约束 $\|\mathbf{w}\|_2$ 即约束 $|\mathbf{w}^\top(\mathbf{x} - \mathbf{x}')| \leq \|\mathbf{w}\|_2\|\mathbf{x} - \mathbf{x}'\|_2$。
+- **不惩罚偏置与特征标准化：** 截距 $b$ 只平移输出的基线单位，故不受惩罚；特征应标准化到单位方差。
 :::
 
 ::: {.col .fig}
@@ -835,15 +611,15 @@ $$L_{\lambda}(\mathbf{w}, b) = L(\mathbf{w}, b) + \frac{\lambda}{2}\|\mathbf{w}\
 :::
 :::
 
-::: {.slide title="Why ℓ₂ Regularization Is Called 'Weight Decay'"}
-[Per-Step Multiplicative Shrinkage]{.kicker}
+::: {.slide title="为什么 ℓ₂ 正则化叫'权重衰减'"}
+[逐步的乘性收缩]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{w} \leftarrow (1 - \eta\lambda)\,\mathbf{w} - \eta\,\nabla_{\mathbf{w}} L_{\mathcal{B}}(\mathbf{w}, b)$$
 
-- **Multiplicative contraction:** Before applying the data gradient step $-\eta\nabla_{\mathbf{w}} L_{\mathcal{B}}$, each update shrinks $\mathbf{w}$ toward $\mathbf{0}$ by $(1 - \eta\lambda) < 1$.
-- **Geometric decay of unreinforced directions:** Where $\nabla_{\mathbf{w}} L_{\mathcal{B}} = \mathbf{0}$, weights decay exponentially as $(1 - \eta\lambda)^t$.
+- **乘性收缩：** 在施加数据梯度步 $-\eta\nabla_{\mathbf{w}} L_{\mathcal{B}}$ 之前，每次更新都把 $\mathbf{w}$ 向 $\mathbf{0}$ 收缩 $(1 - \eta\lambda) < 1$ 倍。
+- **无强化方向的几何衰减：** 在 $\nabla_{\mathbf{w}} L_{\mathcal{B}} = \mathbf{0}$ 处，权重按 $(1 - \eta\lambda)^t$ 指数衰减。
 :::
 
 ::: {.col .fig}
@@ -852,15 +628,15 @@ $$\mathbf{w} \leftarrow (1 - \eta\lambda)\,\mathbf{w} - \eta\,\nabla_{\mathbf{w}
 :::
 :::
 
-::: {.slide title="Constraint Geometry: ℓ₂ Ridge vs. ℓ₁ Lasso Sparsity"}
-[Why Lasso Zeroes Coordinates While Ridge Keeps All Nonzero]{.kicker}
+::: {.slide title="约束几何：ℓ₂ 岭 vs. ℓ₁ Lasso 稀疏性"}
+[为何 Lasso 归零坐标而岭保持全部非零]{.kicker}
 
-By Lagrangian duality, minimizing $L(\mathbf{w}) + \frac{\lambda}{2}\|\mathbf{w}\|_p^p$ is equivalent to minimizing $L(\mathbf{w})$ inside a norm ball $\|\mathbf{w}\|_p \leq r$:
+由拉格朗日对偶，最小化 $L(\mathbf{w}) + \frac{\lambda}{2}\|\mathbf{w}\|_p^p$ 等价于在范数球 $\|\mathbf{w}\|_p \leq r$ 内最小化 $L(\mathbf{w})$：
 
 ::: {.cols .vc}
 ::: {.col}
-- **$\ell_2$ Ridge (smooth disk $\|\mathbf{w}\|_2 \leq r$):** Expanding elliptical contours of $L(\mathbf{w})$ centered at $\hat{\mathbf{w}}$ meet the smooth circle tangentially away from the axes, keeping all coordinates nonzero and preferring $(1, 1)^\top$ over $(2, 0)^\top$.
-- **$\ell_1$ Lasso (sharp diamond $\|\mathbf{w}\|_1 \leq r$):** The $\ell_1$ ball $\sum_j |w_j| \leq r$ has sharp corners sitting directly on the coordinate axes; loss contours frequently hit a corner first, setting $w_2 = 0$ (**sparsity** / feature selection).
+- **$\ell_2$ 岭（光滑圆盘 $\|\mathbf{w}\|_2 \leq r$）：** 以 $\hat{\mathbf{w}}$ 为中心扩张的 $L(\mathbf{w})$ 椭圆等高线在远离坐标轴处与光滑圆相切，保持所有坐标非零，偏好 $(1, 1)^\top$ 而非 $(2, 0)^\top$。
+- **$\ell_1$ Lasso（尖角菱形 $\|\mathbf{w}\|_1 \leq r$）：** $\ell_1$ 球 $\sum_j |w_j| \leq r$ 的尖角恰好位于坐标轴上；损失等高线常先撞上尖角，使 $w_2 = 0$（**稀疏性** / 特征选择）。
 :::
 
 ::: {.col .fig .big}
@@ -869,14 +645,14 @@ By Lagrangian duality, minimizing $L(\mathbf{w}) + \frac{\lambda}{2}\|\mathbf{w}
 :::
 :::
 
-::: {.slide title="Bayesian View: MAP Estimation With a Gaussian Prior"}
-[Probabilistic Derivation of λ]{.kicker}
+::: {.slide title="贝叶斯视角：高斯先验下的 MAP 估计"}
+[λ 的概率推导]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$-\log p(\mathbf{w} \mid \mathbf{X}, \mathbf{y}) = \frac{n}{\sigma^2}L(\mathbf{w}, b) + \frac{1}{2\tau^2}\|\mathbf{w}\|_2^2 + \textrm{const} \implies \lambda = \frac{\sigma^2}{n\tau^2}$$
 
-- **Zero-mean Gaussian prior $w_j \sim \mathcal{N}(0, \tau^2)$:** Maximizing the posterior density yields ridge regression with $\lambda = \sigma^2 / (n\tau^2)$ ($1/3$ for $\sigma = 1, n = 300, \tau = 0.1$).
+- **零均值高斯先验 $w_j \sim \mathcal{N}(0, \tau^2)$：** 最大化后验密度给出 $\lambda = \sigma^2 / (n\tau^2)$ 的岭回归（$\sigma = 1, n = 300, \tau = 0.1$ 时为 $1/3$）。
 :::
 
 ::: {.col .fig}
@@ -885,8 +661,8 @@ $$-\log p(\mathbf{w} \mid \mathbf{X}, \mathbf{y}) = \frac{n}{\sigma^2}L(\mathbf{
 :::
 :::
 
-::: {.slide title="High-Dimensional Testbed: 200 Features, 300 Examples"}
-[From-Scratch Experimental Setup]{.kicker}
+::: {.slide title="高维试验台：200 个特征、300 个样本"}
+[从零实现的实验设置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -894,7 +670,7 @@ $$-\log p(\mathbf{w} \mid \mathbf{X}, \mathbf{y}) = \frac{n}{\sigma^2}L(\mathbf{
 
 @weight-decay-defining-the-model-1
 
-- **Reference benchmarks:** Oracle $(\mathbf{w}^*, b^*)$ achieves $\frac{1}{2}\sigma^2 = 0.50$, whereas constant predictor $\mathbf{w} = \mathbf{0}$ incurs $\frac{1}{2}(\|\mathbf{w}^*\|_2^2 + \sigma^2) = 1.50$.
+- **参照基准：** 神谕 $(\mathbf{w}^*, b^*)$ 达到 $\frac{1}{2}\sigma^2 = 0.50$，而常数预测器 $\mathbf{w} = \mathbf{0}$ 要付 $\frac{1}{2}(\|\mathbf{w}^*\|_2^2 + \sigma^2) = 1.50$。
 :::
 
 ::: {.col .fig}
@@ -903,10 +679,10 @@ $$-\log p(\mathbf{w} \mid \mathbf{X}, \mathbf{y}) = \frac{n}{\sigma^2}L(\mathbf{
 :::
 :::
 
-::: {.slide title="Unregularized (λ = 0) vs. Prior Decay (λ = 1/3)"}
-[Overfitting Cured by Weight Decay]{.kicker}
+::: {.slide title="无正则（λ = 0）vs. 先验衰减（λ = 1/3）"}
+[权重衰减治愈过拟合]{.kicker}
 
-For $\sigma = 1.0, n = 300, \tau = 0.1$, the Gaussian prior formula prescribes $\lambda = \sigma^2 / (n\tau^2) = 1 / (300 \times 0.01) = \frac{1}{3}$:
+对 $\sigma = 1.0, n = 300, \tau = 0.1$，高斯先验公式规定 $\lambda = \sigma^2 / (n\tau^2) = 1 / (300 \times 0.01) = \frac{1}{3}$：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -914,8 +690,8 @@ For $\sigma = 1.0, n = 300, \tau = 0.1$, the Gaussian prior formula prescribes $
 
 @!weight-decay-training-with-and-without-the-penalty-2
 
-- **Without penalty ($\lambda = 0$):** Training loss drops to $\sim 0.25$ (far below the $0.50$ noise floor), while validation loss climbs to $1.1$–$1.9$, no better than the trivial constant predictor at $1.50$.
-- **With penalty ($\lambda = 1/3$):** Validation loss stabilizes at roughly $0.75$–$1.05$ and $\|\hat{\mathbf{w}}\|_2 \approx 1.2$ stays compact.
+- **无惩罚（$\lambda = 0$）：** 训练损失降到 $\sim 0.25$（远低于 $0.50$ 噪声底），验证损失却爬到 $1.1$–$1.9$，不优于 $1.50$ 的平凡常数预测器。
+- **有惩罚（$\lambda = 1/3$）：** 验证损失稳定在约 $0.75$–$1.05$，$\|\hat{\mathbf{w}}\|_2 \approx 1.2$ 保持紧凑。
 :::
 
 ::: {.col .fig}
@@ -924,14 +700,14 @@ For $\sigma = 1.0, n = 300, \tau = 0.1$, the Gaussian prior formula prescribes $
 :::
 :::
 
-::: {.slide title="Spectral View: Shrinkage in the Eigenbasis of XᵀX/n"}
-[Why Weight Decay Is Directional Filtering, Not Blind Scaling]{.kicker}
+::: {.slide title="谱视角：XᵀX/n 特征基中的收缩"}
+[为何权重衰减是方向性滤波而非盲目缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\bigl(\mathbf{v}_j^\top \hat{\mathbf{w}}_0\bigr), \qquad \operatorname{df}(\lambda) = \sum_{j=1}^d \frac{\mu_j}{\mu_j + \lambda}$$
 
-- **Variance-adaptive filtering:** Preserves well-determined directions ($\mu_j \gg \lambda$), strongly damps noisy collinear directions ($\mu_j \ll \lambda$), and zeroes null-space directions ($\mu_j = 0$).
+- **随方差自适应的滤波：** 保留良态方向（$\mu_j \gg \lambda$），强烈阻尼含噪的共线方向（$\mu_j \ll \lambda$），并把零空间方向（$\mu_j = 0$）置零。
 :::
 
 ::: {.col .fig}
@@ -940,14 +716,14 @@ $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\b
 :::
 :::
 
-::: {.slide title="Visualizing the Directional Shrinkage Factor μ/(μ + λ)"}
-[Variance-Adaptive Filtering]{.kicker}
+::: {.slide title="可视化方向性收缩因子 μ/(μ + λ)"}
+[随方差自适应的滤波]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Half-power threshold ($\mu_j = \lambda$):** An eigendirection whose empirical feature variance equals $\lambda$ has its least-squares coefficient halved ($\frac{\mu_j}{\mu_j + \lambda} = \frac{1}{2}$).
-- **Null-space annihilation ($\mu_j = 0$):** Any unobserved direction ($d > n$ or exact duplicate features) is set identically to $0$.
-- **Two-thermometer resolution:** For $x_1 \approx x_2$, the sum direction $\mathbf{v}_+ = (1, 1)^\top/\sqrt{2}$ has $\mu_+ \approx 2 \gg \lambda$ (preserved), while the difference direction $\mathbf{v}_- = (1, -1)^\top/\sqrt{2}$ has $\mu_- \approx 10^{-6} \ll \lambda$ (zeroed out, forcing $\hat{w}_1 \approx \hat{w}_2 \approx 1$).
+- **减半阈值（$\mu_j = \lambda$）：** 经验特征方差恰为 $\lambda$ 的特征方向，其最小二乘坐标被减半（$\frac{\mu_j}{\mu_j + \lambda} = \frac{1}{2}$）。
+- **零空间湮灭（$\mu_j = 0$）：** 任何未被观测的方向（$d > n$ 或特征完全重复）被恒置为 $0$。
+- **双温度计的解答：** 对 $x_1 \approx x_2$，和方向 $\mathbf{v}_+ = (1, 1)^\top/\sqrt{2}$ 有 $\mu_+ \approx 2 \gg \lambda$（保留），而差方向 $\mathbf{v}_- = (1, -1)^\top/\sqrt{2}$ 有 $\mu_- \approx 10^{-6} \ll \lambda$（被置零，强制 $\hat{w}_1 \approx \hat{w}_2 \approx 1$）。
 :::
 
 ::: {.col .fig .big}
@@ -956,8 +732,8 @@ $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\b
 :::
 :::
 
-::: {.slide title="Spectrum and Error Breakdown on Our 200 Features"}
-[Where the Error Lives]{.kicker}
+::: {.slide title="200 个特征上的谱与误差分解"}
+[误差住在哪些方向]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -965,7 +741,7 @@ $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\b
 
 @!weight-decay-the-directions-our-data-determine-1
 
-- **Selective noise removal:** Roughly $k \approx 55$ eigenvalues fall below $\lambda = 1/3$ ($\operatorname{df} \approx 127$); turning on $\lambda = 1/3$ slashes squared error in those noisy directions by $2\times$–$6\times$.
+- **选择性地去噪：** 约 $k \approx 55$ 个特征值低于 $\lambda = 1/3$（$\operatorname{df} \approx 127$）；打开 $\lambda = 1/3$ 把这些含噪方向的平方误差砍掉 $2\times$–$6\times$。
 :::
 
 ::: {.col .fig}
@@ -974,13 +750,13 @@ $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\b
 :::
 :::
 
-::: {.slide title="Why Unregularized SGD Peaked Early: Early Stopping"}
-[Spectral Dynamics of Gradient Descent]{.kicker}
+::: {.slide title="为何无正则的 SGD 峰值来得早：早停"}
+[梯度下降的谱动力学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Eigenvalue-dependent speed:** Along $\mathbf{v}_j$, each step contracts the gap to $\hat{w}_{0,j}$ by $(1 - \eta\mu_j)$—after 1 epoch ($15$ steps at $\eta = 0.05$), $\mu_j = 3.2$ is $93\%$ converged while $\mu_j = 0.04$ is only $3\%$ converged.
-- **Early stopping as a spectral filter:** Stopping after $T$ steps applies filter $1 - (1 - \eta\mu_j)^T \approx \mu_j / (\mu_j + 1/(\eta T))$, mimicking ridge without a penalty.
+- **依赖特征值的速度：** 沿 $\mathbf{v}_j$，每步把与 $\hat{w}_{0,j}$ 的差距缩小 $(1 - \eta\mu_j)$——1 个 epoch（$\eta = 0.05$ 下 15 步）后，$\mu_j = 3.2$ 已收敛 $93\%$，而 $\mu_j = 0.04$ 只收敛 $3\%$。
+- **作为谱滤波的早停：** $T$ 步后停止，相当于施加滤波 $1 - (1 - \eta\mu_j)^T \approx \mu_j / (\mu_j + 1/(\eta T))$，不用惩罚便模拟了岭回归。
 :::
 
 ::: {.col .fig .big}
@@ -989,14 +765,14 @@ $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\b
 :::
 :::
 
-::: {.slide title="Concise Implementation: Optimizer-Level Weight Decay"}
-[Framework Parameter Groups & Masks]{.kicker}
+::: {.slide title="简洁实现：优化器层面的权重衰减"}
+[框架的参数组与掩码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @weight-decay-concise-implementation-1
 
-- **Exempting the bias:** The optimizer decays the weights while leaving the bias unpenalized.
+- **豁免偏置：** 优化器衰减权重而让偏置不受惩罚。
 :::
 
 ::: {.col .fig}
@@ -1005,17 +781,17 @@ $$\mathbf{v}_j^\top \hat{\mathbf{w}}_{\lambda} = \frac{\mu_j}{\mu_j + \lambda}\b
 :::
 :::
 
-::: {.slide title="Matching Hyperparameters When Framework MSE Omits 1/2"}
-[Concise Training Verification]{.kicker}
+::: {.slide title="框架 MSE 省去 1/2 时如何对齐超参数"}
+[简洁训练的验证]{.kicker}
 
-Because framework MSE omits the $\frac{1}{2}$ factor on the data loss, its data gradient is doubled ($2\nabla L$), whereas optimizer-level weight decay adds `wd` $\cdot\,\mathbf{w}$ directly to the gradient without going through the loss:
+框架 MSE 省去数据损失的 $\frac{1}{2}$ 因子，故其数据梯度加倍（$2\nabla L$）；而优化器层面的权重衰减把 `wd` $\cdot\,\mathbf{w}$ 直接加到梯度上，不经损失：
 
 ::: {.cols .vc}
 ::: {.col}
 @!weight-decay-concise-implementation-3
 
-- **Halve `lr`, double `wd`:** To preserve both the data step $-\eta \nabla L$ and the per-step multiplicative decay factor $(1 - \eta\lambda) = 1 - 0.05 \times \frac{1}{3} = 1 - \frac{1}{60}$, we set `lr = 0.025` ($\eta/2$) and `wd = 2 * lambd` ($2/3$).
-- **Same solution:** The concise run recovers the same weight norm $\|\hat{\mathbf{w}}\|_2 \approx 1.2$; its validation MSE is twice the from-scratch loss, exactly the missing $\frac{1}{2}$.
+- **`lr` 减半、`wd` 加倍：** 为同时保住数据步 $-\eta \nabla L$ 与逐步乘性衰减因子 $(1 - \eta\lambda) = 1 - 0.05 \times \frac{1}{3} = 1 - \frac{1}{60}$，取 `lr = 0.025`（$\eta/2$）与 `wd = 2 * lambd`（$2/3$）。
+- **同一解：** 简洁运行恢复同样的权重范数 $\|\hat{\mathbf{w}}\|_2 \approx 1.2$；其验证 MSE 是从零实现的两倍，恰为缺失的 $\frac{1}{2}$。
 :::
 
 ::: {.col .fig}
@@ -1024,32 +800,32 @@ Because framework MSE omits the $\frac{1}{2}$ factor on the data loss, its data 
 :::
 :::
 
-::: {.slide title="Concept Check: Priors, Shrinkage & Adaptive Decay"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自查：先验、收缩与自适应衰减"}
+[检验你的理解]{.kicker}
 
-Work out these three questions:
+推演这三道题：
 
-1. **Cost of shrinking the truth:** In our 200-feature benchmark ($\|\mathbf{w}^*\|_2^2 = 2.0$, expected validation loss $\frac{1}{2}\|\mathbf{w} - \mathbf{w}^*\|_2^2 + 0.5$), what validation loss does $\mathbf{w} = 0.8\,\mathbf{w}^*$ incur?
-2. **Effective parameters at $\lambda = \mu_j$:** A $10$-feature design matrix has eigenvalues $\mu = 2.0$ ($5\times$), $0.5$ ($3\times$), and $0$ ($2\times$). What is $\operatorname{df}(\lambda)$ at $\lambda = 0.5$?
-3. **Decoupled weight decay (AdamW vs. $\ell_2$ penalty):** If an adaptive optimizer preconditions each coordinate's gradient by $a_j > 0$, compare the decoupled update $w_j \leftarrow (1 - \eta\lambda)w_j - \eta a_j \partial_{w_j} L$ against the coupled update $w_j \leftarrow w_j - \eta a_j (\partial_{w_j} L + \lambda w_j)$. Which one decays all weights at the same rate regardless of $a_j$?
+1. **收缩真值的代价：** 在 200 特征基准上（$\|\mathbf{w}^*\|_2^2 = 2.0$，期望验证损失 $\frac{1}{2}\|\mathbf{w} - \mathbf{w}^*\|_2^2 + 0.5$），$\mathbf{w} = 0.8\,\mathbf{w}^*$ 的验证损失是多少？
+2. **$\lambda = \mu_j$ 时的有效参数：** 一个 10 特征的设计矩阵有特征值 $\mu = 2.0$（$5\times$）、$0.5$（$3\times$）与 $0$（$2\times$）。$\lambda = 0.5$ 时 $\operatorname{df}(\lambda)$ 是多少？
+3. **解耦的权重衰减（AdamW vs. $\ell_2$ 惩罚）：** 若自适应优化器把每个坐标的梯度预条件化 $a_j > 0$，比较解耦更新 $w_j \leftarrow (1 - \eta\lambda)w_j - \eta a_j \partial_{w_j} L$ 与耦合更新 $w_j \leftarrow w_j - \eta a_j (\partial_{w_j} L + \lambda w_j)$。哪一个让所有权重以与 $a_j$ 无关的相同速率衰减？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Shrinking $\mathbf{w}^*$ by $20\%$ yields $\frac{1}{2}\|(0.8 - 1)\mathbf{w}^*\|_2^2 + 0.5 = \frac{1}{2}(0.04)(2.0) + 0.5 = 0.54$: only $0.04$ above the oracle floor $0.50$, whereas unregularized noise-fitting cost $> 0.70$.
-2. $\operatorname{df}(0.5) = 5 \cdot \frac{2.0}{2.0 + 0.5} + 3 \cdot \frac{0.5}{0.5 + 0.5} + 2 \cdot \frac{0}{0 + 0.5} = 5(0.8) + 3(0.5) + 0 = 5.5$ effective parameters out of $10$.
-3. The **decoupled update** (`AdamW`) shrinks every weight by the uniform factor $(1 - \eta\lambda)$; the coupled update shrinks coordinate $j$ by $(1 - \eta a_j \lambda)$, under-decaying coordinates with large historical gradients ($a_j \ll 1$).
+1. 把 $\mathbf{w}^*$ 收缩 $20\%$ 得 $\frac{1}{2}\|(0.8 - 1)\mathbf{w}^*\|_2^2 + 0.5 = \frac{1}{2}(0.04)(2.0) + 0.5 = 0.54$：只比神谕底线 $0.50$ 高 $0.04$，而无正则拟合噪声的代价 $> 0.70$。
+2. $\operatorname{df}(0.5) = 5 \cdot \frac{2.0}{2.0 + 0.5} + 3 \cdot \frac{0.5}{0.5 + 0.5} + 2 \cdot \frac{0}{0 + 0.5} = 5(0.8) + 3(0.5) + 0 = 5.5$ 个有效参数（共 $10$ 个）。
+3. **解耦更新**（`AdamW`）以统一因子 $(1 - \eta\lambda)$ 收缩每个权重；耦合更新把坐标 $j$ 收缩 $(1 - \eta a_j \lambda)$，对历史梯度大的坐标（$a_j \ll 1$）衰减不足。
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
-[Summary]{.kicker}
+::: {.slide title="小结与要点"}
+[小结]{.kicker}
 
-| Perspective on Weight Decay | Mathematical Formulation | Key Insight / Mechanism |
+| 权重衰减的视角 | 数学表述 | 关键洞见 / 机制 |
 |---|---|---|
-| **Penalized Optimization** | $\min_{\mathbf{w}, b} L(\mathbf{w}, b) + \frac{\lambda}{2}\|\mathbf{w}\|_2^2$ | Bounds Lipschitz slope $\|\mathbf{w}\|_2$; bias $b$ is never penalized; features must be standardized |
-| **SGD Multiplicative Step** | $\mathbf{w} \leftarrow (1 - \eta\lambda)\mathbf{w} - \eta \nabla_{\mathbf{w}} L_{\mathcal{B}}$ | Shrinks $\mathbf{w}$ toward $\mathbf{0}$ by factor $1 - \eta\lambda$ every step before applying data gradient |
-| **Constraint Geometry ($\ell_2$ vs. $\ell_1$)** | Smooth sphere $\|\mathbf{w}\|_2 \leq r$ vs. diamond $\|\mathbf{w}\|_1 \leq r$ | $\ell_2$ ridge shares weight across correlated features $(1,1)$; $\ell_1$ lasso hits axis corners (sparsity) |
-| **Bayesian MAP Prior** | $w_j \sim \mathcal{N}(0, \tau^2),\, \epsilon \sim \mathcal{N}(0, \sigma^2) \Rightarrow \lambda = \frac{\sigma^2}{n\tau^2}$ | Optimal penalty scales with noise-to-signal ratio $\sigma^2/\tau^2$ and decays as $1/n$ |
-| **Spectral Shrinkage** | $\mathbf{v}_j^\top\hat{\mathbf{w}}_\lambda = \frac{\mu_j}{\mu_j + \lambda}(\mathbf{v}_j^\top\hat{\mathbf{w}}_0)$, $\operatorname{df}(\lambda) = \sum_j \frac{\mu_j}{\mu_j+\lambda}$ | Preserves well-determined directions ($\mu_j \gg \lambda$) and quashes ill-conditioned noise ($\mu_j \ll \lambda$) |
+| **惩罚化优化** | $\min_{\mathbf{w}, b} L(\mathbf{w}, b) + \frac{\lambda}{2}\|\mathbf{w}\|_2^2$ | 约束 Lipschitz 斜率 $\|\mathbf{w}\|_2$；偏置 $b$ 永不受惩罚；特征须标准化 |
+| **SGD 乘性步** | $\mathbf{w} \leftarrow (1 - \eta\lambda)\mathbf{w} - \eta \nabla_{\mathbf{w}} L_{\mathcal{B}}$ | 施加数据梯度前，每步把 $\mathbf{w}$ 向 $\mathbf{0}$ 收缩 $1 - \eta\lambda$ 倍 |
+| **约束几何（$\ell_2$ vs. $\ell_1$）** | 光滑球 $\|\mathbf{w}\|_2 \leq r$ vs. 菱形 $\|\mathbf{w}\|_1 \leq r$ | $\ell_2$ 岭把权重摊到相关特征上 $(1,1)$；$\ell_1$ lasso 撞上轴上尖角（稀疏性） |
+| **贝叶斯 MAP 先验** | $w_j \sim \mathcal{N}(0, \tau^2),\, \epsilon \sim \mathcal{N}(0, \sigma^2) \Rightarrow \lambda = \frac{\sigma^2}{n\tau^2}$ | 最优惩罚随噪信比 $\sigma^2/\tau^2$ 缩放、随 $1/n$ 衰减 |
+| **谱收缩** | $\mathbf{v}_j^\top\hat{\mathbf{w}}_\lambda = \frac{\mu_j}{\mu_j + \lambda}(\mathbf{v}_j^\top\hat{\mathbf{w}}_0)$，$\operatorname{df}(\lambda) = \sum_j \frac{\mu_j}{\mu_j+\lambda}$ | 保留良态方向（$\mu_j \gg \lambda$），压制病态噪声（$\mu_j \ll \lambda$） |
 :::

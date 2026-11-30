@@ -3,10 +3,10 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Linear Regression Implementation from Scratch
+# 线性回归的从零实现
 :label:`sec_linear_scratch`
 
-Now that we have the theory of linear regression (:numref:`sec_linear_regression`) and a synthetic dataset with known ground-truth parameters (:numref:`sec_synthetic-regression-data`), we are ready to put both into code. In this section, we build every component of the training pipeline from scratch—parameter initialization, the linear forward pass, the squared loss, automatic differentiation, the minibatch iterator, and the SGD update loop—relying only on basic tensor arithmetic and automatic differentiation. Writing each step by hand strips away hidden machinery so we can see how gradients flow and how hyperparameters such as the learning rate shape convergence. Once every moving part is clear, :numref:`sec_oo-design` organizes these components into reusable classes (`Module`, `DataModule`, and `Trainer`), and :numref:`sec_linear_concise` re-expresses the same model in a handful of lines using framework layers, built-in loss functions, and optimizers.
+有了线性回归的理论（:numref:`sec_linear_regression`）和已知真值参数的合成数据集（:numref:`sec_synthetic-regression-data`），我们可以把两者变成代码了。本节从零构建训练流水线的每个组件——参数初始化、线性前向计算、平方损失、自动微分、小批量迭代器和 SGD 更新循环——只依赖基本的张量运算与自动微分。亲手写下每一步，剥开了隐藏的机器，让我们看清梯度如何流动、学习率等超参数如何塑造收敛。等每个活动部件都清楚了，:numref:`sec_oo-design` 会把这些组件组织成可复用的类（`Module`、`DataModule` 和 `Trainer`），:numref:`sec_linear_concise` 则用框架层、内置损失函数和优化器在寥寥数行里重新表达同一个模型。
 
 ```{.python .input #linear-regression-scratch-linear-regression-implementation-from-scratch  n=2}
 %%tab mxnet
@@ -47,9 +47,9 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Model, Loss, and Gradient
+## 模型、损失与梯度
 
-Let us start by generating $2{,}000$ synthetic examples ($1{,}000$ for training and $1{,}000$ for validation) with true parameters $\mathbf{w}^* = (2, -3.4)^\top$, $b^* = 4.2$, and noise $\sigma = 0.01$:
+先来生成 $2{,}000$ 个合成样本（$1{,}000$ 个训练、$1{,}000$ 个验证），真值参数为 $\mathbf{w}^* = (2, -3.4)^\top$、$b^* = 4.2$、噪声 $\sigma = 0.01$：
 
 ```{.python .input #linear-regression-scratch-model-loss-and-gradient}
 %%tab pytorch, tensorflow, mxnet
@@ -65,24 +65,24 @@ X, y = d2l.synthetic_data(w_star, b_star, noise, 2000, d2l.get_key())
 X_train, y_train, X_val, y_val = X[:1000], y[:1000], X[1000:], y[1000:]
 ```
 
-### The Parameters
+### 参数
 
-Our model has a weight vector $\mathbf{w} \in \mathbb{R}^2$ and a scalar bias $b \in \mathbb{R}$. We initialize the weights with small random draws from $\mathcal{N}(0, 0.01^2)$ and set the bias to $0$ (for linear regression, starting from all zeros works just as well—see Exercise :exref:`ex_linear-regression-scratch-initialization`—though breaking symmetries with random weights becomes essential once we stack hidden layers in :numref:`chap_perceptrons`).
+我们的模型有一个权重向量 $\mathbf{w} \in \mathbb{R}^2$ 和一个标量偏置 $b \in \mathbb{R}$。权重用 $\mathcal{N}(0, 0.01^2)$ 的小随机数初始化，偏置设为 $0$（对线性回归，从全零开始同样可行——见练习 :exref:`ex_linear-regression-scratch-initialization`——不过等我们在 :numref:`chap_perceptrons` 堆叠隐藏层后，用随机权重打破对称性就变得必不可少）。
 
 :begin_tab:`pytorch`
-We set `requires_grad=True` on both tensors so PyTorch's autograd engine records every operation involving them.
+我们给两个张量设置 `requires_grad=True`，让 PyTorch 的 autograd 引擎记录所有涉及它们的运算。
 :end_tab:
 
 :begin_tab:`mxnet`
-We call `attach_grad()` on both parameters to allocate gradient buffers and instruct MXNet to track operations inside `autograd.record()`.
+我们对两个参数调用 `attach_grad()` 来分配梯度缓冲区，并让 MXNet 在 `autograd.record()` 内跟踪运算。
 :end_tab:
 
 :begin_tab:`tensorflow`
-We wrap both tensors in `tf.Variable`, which TensorFlow's `GradientTape` watches automatically.
+我们把两个张量包在 `tf.Variable` 中，TensorFlow 的 `GradientTape` 会自动监视它们。
 :end_tab:
 
 :begin_tab:`jax`
-JAX arrays are immutable values; `jax.grad` differentiates pure functions with respect to their arguments directly without mutating flags on the arrays.
+JAX 数组是不可变的值；`jax.grad` 直接对纯函数的参数求导，不需要在数组上改动任何标志。
 :end_tab:
 
 ```{.python .input #linear-regression-scratch-the-parameters}
@@ -116,9 +116,9 @@ def init_params(sigma=0.01):
     return jax.random.normal(d2l.get_key(), (2, 1)) * sigma, jnp.zeros(1)
 ```
 
-### The Forward Pass
+### 前向计算
 
-Given a minibatch design matrix $\mathbf{X} \in \mathbb{R}^{|\mathcal{B}| \times d}$, parameters $\mathbf{w} \in \mathbb{R}^{d \times 1}$, and scalar bias $b$, the linear prediction $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b$ is a single matrix-vector product plus a broadcasted addition:
+给定小批量设计矩阵 $\mathbf{X} \in \mathbb{R}^{|\mathcal{B}| \times d}$、参数 $\mathbf{w} \in \mathbb{R}^{d \times 1}$ 和标量偏置 $b$，线性预测 $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b$ 就是一次矩阵-向量乘法加一次广播加法：
 
 ```{.python .input #linear-regression-scratch-the-forward-pass}
 def linreg(X, w, b):
@@ -126,9 +126,9 @@ def linreg(X, w, b):
     return d2l.matmul(X, w) + b
 ```
 
-### The Loss
+### 损失
 
-Next we implement the mean squared error $L(\mathbf{w}, b) = \frac{1}{2|\mathcal{B}|}\sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)})^2$. We reshape `y` into a column vector `(-1, 1)` to match `y_hat`: if one tensor had shape `(n, 1)` and the other `(n,)`, subtracting them would silently broadcast into an `(n, n)` matrix of all pairwise differences. What makes this bug treacherous is that training does not fail. The mean over all $n^2$ squared differences is smallest when every prediction equals the average label, so SGD drives $\mathbf{w}$ to $\mathbf{0}$ and $b$ to $\bar{y}$, and the loss falls smoothly to half the variance of the labels, $\frac{1}{2}(2^2 + 3.4^2) \approx 7.8$ for our data. A falling loss curve is therefore weak evidence that the code is right. Later in this section we check the loss against the value it should reach, and the parameters against the truth.
+接下来实现均方误差 $L(\mathbf{w}, b) = \frac{1}{2|\mathcal{B}|}\sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)})^2$。我们把 `y` 重塑成列向量 `(-1, 1)` 以匹配 `y_hat`：若一个张量形状为 `(n, 1)`、另一个为 `(n,)`，相减会无声地广播成一个装满两两之差的 `(n, n)` 矩阵。这个 bug 的狡猾之处在于训练不会失败。对全部 $n^2$ 个平方差取平均，在所有预测都等于标签均值时最小，于是 SGD 把 $\mathbf{w}$ 推向 $\mathbf{0}$、把 $b$ 推向 $\bar{y}$，损失则平滑地降到标签方差的一半——对我们的数据是 $\frac{1}{2}(2^2 + 3.4^2) \approx 7.8$。因此，一条下降的损失曲线只是代码正确的弱证据。本节稍后我们会把损失对照应达的值来检验，把参数对照真值来检验。
 
 ```{.python .input #linear-regression-scratch-the-loss}
 def squared_loss(y_hat, y):
@@ -136,14 +136,14 @@ def squared_loss(y_hat, y):
     return d2l.reduce_mean((y_hat - d2l.reshape(y, (-1, 1))) ** 2 / 2)
 ```
 
-### The Gradient
+### 梯度
 
-Before letting automatic differentiation take over, let us check on a single minibatch of 32 examples that automatic differentiation produces the same gradients as our hand-derived formulas from :numref:`subsec_linear-regression-minibatch-sgd`:
+在放手让自动微分接管之前，先在一个 32 个样本的小批量上验证：自动微分得到的梯度与 :numref:`subsec_linear-regression-minibatch-sgd` 中手推的公式相同：
 
 $$\frac{\partial L}{\partial \mathbf{w}} = \frac{1}{|\mathcal{B}|} \mathbf{X}^\top (\hat{\mathbf{y}} - \mathbf{y}), \qquad \frac{\partial L}{\partial b} = \frac{1}{|\mathcal{B}|} \sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)}).$$
 :eqlabel:`eq_linreg_grad_by_hand`
 
-Let us slice out the first 32 training examples `(Xb, yb)` and compare the analytical gradients with automatic differentiation:
+取出前 32 个训练样本 `(Xb, yb)`，把解析梯度与自动微分对比：
 
 ```{.python .input #linear-regression-scratch-the-gradient-1}
 Xb, yb = X_train[:32], y_train[:32]
@@ -198,19 +198,17 @@ print('gradient:', d2l.numpy(by_autograd).reshape(-1).round(4))
 print(f'largest difference: {float(abs(by_hand - by_autograd).max()):.1g}')
 ```
 
-The largest entrywise discrepancy is zero (or at most $\sim 10^{-7}$, `float32`
-rounding precision), confirming that autograd computes the minibatch
-gradient we expect. From here on, we let the framework differentiate our forward pass and loss automatically.
+逐元素的最大差异为零（至多是 `float32` 的舍入精度 $\sim 10^{-7}$），确认 autograd 算出的正是我们期望的小批量梯度。从此往后，我们让框架自动对前向计算和损失求导。
 
-## Training from Scratch
+## 从零开始训练
 
-### The Update
+### 更新
 
-At each step, we update the parameters in the direction opposite their gradients, $(\mathbf{w}, b) \leftarrow (\mathbf{w}, b) - \eta\,(\nabla_{\mathbf{w}} L, \nabla_b L)$, taking care not to record the parameter update itself inside the computational graph.
+每一步我们都沿梯度的反方向更新参数：$(\mathbf{w}, b) \leftarrow (\mathbf{w}, b) - \eta\,(\nabla_{\mathbf{w}} L, \nabla_b L)$，注意不要把参数更新本身记入计算图。
 
-### Minibatches
+### 小批量
 
-To sweep through the dataset in random minibatches of size $|\mathcal{B}|$, our generator `minibatches` draws a fresh random permutation of the indices $0, \ldots, n - 1$ at the start of each epoch and yields successive slices of size `batch_size` (Exercise :exref:`ex_linear-regression-scratch-why-reshuffle`):
+为了以大小为 $|\mathcal{B}|$ 的随机小批量扫过数据集，生成器 `minibatches` 在每个 epoch 开始时抽取索引 $0, \ldots, n - 1$ 的新随机排列，并按 `batch_size` 依次产出切片（练习 :exref:`ex_linear-regression-scratch-why-reshuffle`）：
 
 ```{.python .input #linear-regression-scratch-minibatches-1}
 %%tab pytorch, mxnet, jax
@@ -232,11 +230,7 @@ def minibatches(X, y, batch_size):
         yield tf.gather(X, batch), tf.gather(y, batch)
 ```
 
-With $1{,}000$ training examples and `batch_size=32`, one epoch yields
-$\lceil 1000 / 32 \rceil = 32$ minibatches: $31$ full batches of $32$ examples
-plus one remainder batch of $8$. Let us inspect one pass over the generator and
-see what happens if we accidentally iterate over the *same* generator a second
-time.
+有 $1{,}000$ 个训练样本、`batch_size=32` 时，一个 epoch 产出 $\lceil 1000 / 32 \rceil = 32$ 个小批量：$31$ 个完整的 $32$ 样本批，加上一个 $8$ 个样本的余数批。让我们检视生成器的一轮遍历，再看看如果不小心对*同一个*生成器第二次迭代会发生什么。
 
 ```{.python .input #synthetic-regression-data-reading-the-data-in-minibatches-1}
 loader = minibatches(X_train, y_train, 32)
@@ -245,14 +239,11 @@ print(f'{len(sizes)} minibatches, the last of size {sizes[-1]}')
 print(f'second pass: {len([y for X, y in loader])} minibatches')
 ```
 
-Each yielded pair `(Xb, yb)` has shapes `(32, 2)` and `(32, 1)`. The first pass (one *epoch*) yields all $32$ minibatches as expected, while the second pass
-yields zero. A Python generator is single-use and exhausts silently once
-consumed, which is why our training loop calls `minibatches(...)` fresh at the
-start of every epoch.
+每次产出的 `(Xb, yb)` 形状为 `(32, 2)` 和 `(32, 1)`。第一轮（一个 *epoch*）如预期产出全部 $32$ 个小批量，而第二轮产出为零。Python 生成器是一次性的，消费完毕便无声耗尽——这就是为什么我们的训练循环在每个 epoch 开始时都重新调用 `minibatches(...)`。
 
-### The Training Loop
+### 训练循环
 
-We now assemble the complete training loop in `train(lr, num_epochs, batch_size)`. In each epoch, we iterate over `minibatches(X, y, batch_size)`, compute the minibatch loss, differentiate it with respect to `w` and `b`, and apply the SGD step:
+现在把完整的训练循环组装进 `train(lr, num_epochs, batch_size)`。每个 epoch 中，我们遍历 `minibatches(X, y, batch_size)`，计算小批量损失，对 `w` 和 `b` 求导，然后执行 SGD 更新：
 
 ```{.python .input #linear-regression-scratch-the-training-loop}
 %%tab pytorch
@@ -323,49 +314,38 @@ def train(lr, num_epochs=10, batch_size=32):
 ```
 
 :begin_tab:`pytorch`
-The loop ends by clearing each gradient, because PyTorch adds a new gradient to the stored one instead of replacing it (:numref:`sec_autograd`).
+循环最后清空每个梯度，因为 PyTorch 是把新梯度累加到已存梯度上而非替换它（:numref:`sec_autograd`）。
 :end_tab:
 
-Notice that the core training loop is only a dozen lines of code, and those same four steps (forward pass $\rightarrow$ loss $\rightarrow$ backward pass $\rightarrow$ parameter update, drawn in :numref:`fig_linreg_sgd_cycle`) train every deep network in the rest of this book.
+注意，核心训练循环只有十几行代码，而这同样的四步（前向计算 $\rightarrow$ 损失 $\rightarrow$ 反向传播 $\rightarrow$ 参数更新，见图 :numref:`fig_linreg_sgd_cycle`）训练着本书余下的每一个深度网络。
 
-![One step of minibatch SGD. The forward pass computes the predictions for a minibatch, the loss reduces them to a single number, the backward pass differentiates that number with respect to the parameters, and the update moves the parameters against the gradient. The cycle then repeats with the next minibatch.](../img/mdl-linreg-sgd-cycle.svg)
+![小批量 SGD 的一步。前向计算为小批量算出预测，损失把预测约成一个数，反向传播对该数关于参数求导，更新把参数沿负梯度方向移动。随后用下一个小批量重复这个循环。](../img/mdl-linreg-sgd-cycle.svg)
 :label:`fig_linreg_sgd_cycle`
 
-## Checking the Implementation
+## 检查实现
 
-### The Expected Loss
+### 期望损失
 
-How small should the loss become when training succeeds? Even at the true parameters $(\mathbf{w}^*, b^*)$, the residuals equal the Gaussian noise $\hat{y}^{(i)} - y^{(i)} = -\epsilon^{(i)} \sim \mathcal{N}(0, \sigma^2)$, so the expected loss is the *irreducible noise floor*:
+训练成功时，损失应当变得多小？即便取到真值参数 $(\mathbf{w}^*, b^*)$，残差也等于高斯噪声 $\hat{y}^{(i)} - y^{(i)} = -\epsilon^{(i)} \sim \mathcal{N}(0, \sigma^2)$，因此期望损失是*不可约噪声底*：
 
 $$\mathbb{E}\left[L(\mathbf{w}^*, b^*)\right] = \frac{1}{2}\,\mathbb{E}\left[\epsilon^2\right] = \frac{1}{2}\sigma^2 = \frac{1}{2}(0.01)^2 = 0.00005.$$
 
-At initialization ($\mathbf{w} \approx \mathbf{0}, b = 0$), by contrast, the residual is $-y = -(\mathbf{x}^\top\mathbf{w}^* + b^* + \epsilon)$, which has mean $-b^* = -4.2$ and variance $\|\mathbf{w}^*\|_2^2 + \sigma^2 = 2^2 + (-3.4)^2 + 0.01^2 = 15.5601$. Thus the expected initial loss is
+相比之下，在初始化时（$\mathbf{w} \approx \mathbf{0}, b = 0$），残差为 $-y = -(\mathbf{x}^\top\mathbf{w}^* + b^* + \epsilon)$，其均值为 $-b^* = -4.2$，方差为 $\|\mathbf{w}^*\|_2^2 + \sigma^2 = 2^2 + (-3.4)^2 + 0.01^2 = 15.5601$。于是期望的初始损失为
 
 $$\mathbb{E}\left[L(\mathbf{0}, 0)\right] = \frac{1}{2}\left((b^*)^2 + \|\mathbf{w}^*\|_2^2 + \sigma^2\right) = \frac{1}{2}(17.64 + 15.5601) \approx 16.6.$$
 
-Over the course of training, we therefore expect the loss to plunge by five orders of magnitude, from roughly $16.6$ down to the noise floor $0.00005$.
+因此我们预期，训练过程中损失会下坠五个数量级，从约 $16.6$ 直落到噪声底 $0.00005$。
 
-The same computation also predicts how *fast* the loss should fall. At arbitrary
-parameters, the residual is
-$r = \mathbf{x}^\top(\mathbf{w} - \mathbf{w}^*) + (b - b^*) - \epsilon$. Because
-the two features are independent standard normal variables and the noise is
-independent of both, every cross term has expectation zero, and
+同样的计算还预测损失下降得有多*快*。在任意参数处，残差为 $r = \mathbf{x}^\top(\mathbf{w} - \mathbf{w}^*) + (b - b^*) - \epsilon$。由于两个特征是独立的标准正态变量、噪声与二者独立，每个交叉项的期望都为零，故
 
 $$\mathbb{E}\left[L(\mathbf{w}, b)\right] = \tfrac{1}{2}\|\mathbf{w} - \mathbf{w}^*\|_2^2 + \tfrac{1}{2}(b - b^*)^2 + \tfrac{1}{2}\sigma^2.$$
 :eqlabel:`eq_linreg-scratch-expected-loss`
 
-The gradient of this expected loss with respect to $(\mathbf{w}, b)$ is simply
-the *parameter error* $(\mathbf{w} - \mathbf{w}^*, b - b^*)$, so a gradient step
-of size $\eta$ shrinks the parameter error by the factor $1 - \eta$ and the
-*excess loss* above the floor by $(1 - \eta)^2$. Minibatch gradients match the
-expected gradient only on average, so this gives an approximate trajectory rather
-than an exact identity. At $\eta = 0.03$, one epoch of $32$ minibatch updates
-should reduce the excess loss by a factor of roughly
-$1 / (1 - 0.03)^{64} \approx 7$.
+这一期望损失关于 $(\mathbf{w}, b)$ 的梯度恰是*参数误差* $(\mathbf{w} - \mathbf{w}^*, b - b^*)$，因此大小为 $\eta$ 的一步梯度把参数误差缩小为 $1 - \eta$ 倍，把超出底线的*超额损失*缩小为 $(1 - \eta)^2$ 倍。小批量梯度只在平均意义上等于期望梯度，所以这给出的是近似轨迹而非精确等式。取 $\eta = 0.03$，一个 epoch 的 $32$ 次小批量更新应把超额损失大致缩小 $1 / (1 - 0.03)^{64} \approx 7$ 倍。
 
-### The Training Run
+### 训练运行
 
-Let us run `train` for 10 epochs with learning rate $\eta = 0.03$ and minibatch size $|\mathcal{B}| = 32$, plotting the validation loss after each epoch on a logarithmic scale:
+让我们以学习率 $\eta = 0.03$、小批量大小 $|\mathcal{B}| = 32$ 运行 `train` 共 10 个 epoch，把每个 epoch 后的验证损失画在对数坐标上：
 
 ```{.python .input #linear-regression-scratch-training-3  n=20}
 w, b, val_losses = train(lr=0.03)
@@ -373,10 +353,7 @@ d2l.plot(list(range(1, 11)), val_losses, xlabel='epoch',
          ylabel='validation loss', yscale='log')
 ```
 
-Sure enough, the validation loss plunges along a straight line, dropping roughly
-$7\times$ per epoch before flattening out near the predicted floor of
-$5 \times 10^{-5}$ around epoch 7 or 8. Let us compare the measured excess loss
-against our closed-form prediction epoch by epoch over the first seven epochs.
+果然，验证损失沿一条直线陡降，每个 epoch 约缩小 $7\times$，在第 7、8 个 epoch 前后于预测的 $5 \times 10^{-5}$ 底线附近走平。让我们把前七个 epoch 的实测超额损失与闭式预测逐 epoch 对比。
 
 ```{.python .input #linear-regression-scratch-the-training-run-1}
 floor = noise ** 2 / 2                              # sigma^2 / 2
@@ -387,20 +364,11 @@ for epoch, loss in enumerate(val_losses[:7], start=1):
           f'predicted {excess:.1e}')
 ```
 
-Measured and predicted excess losses track each other tightly over the early
-epochs and gradually drift apart, by at most a modest factor of 3 or 4 by
-epoch 7. Why the slight drift? Our idealized prediction assumed the sample
-covariance matrix
-$\mathbf{H} = \frac{1}{n}\sum_i \tilde{\mathbf{x}}^{(i)}(\tilde{\mathbf{x}}^{(i)})^\top$
-(see exercise :exref:`ex_linear-regression-scratch-stability`) equals the exact
-identity matrix. On a finite sample of $1{,}000$ examples, its eigenvalues sit
-within roughly $10\%$ of $1$, and over several epochs these small deviations
-compound, so the empirical run drifts slightly ahead of or behind the idealized
-prediction. Both the decay rate and the noise floor match theory.
+实测与预测的超额损失在前期紧贴在一起，随后逐渐分道扬镳，到第 7 个 epoch 至多相差 3、4 倍这个不大的因子。为什么会有轻微漂移？我们的理想化预测假设样本协方差矩阵 $\mathbf{H} = \frac{1}{n}\sum_i \tilde{\mathbf{x}}^{(i)}(\tilde{\mathbf{x}}^{(i)})^\top$（见练习 :exref:`ex_linear-regression-scratch-stability`）恰为单位矩阵。在 $1{,}000$ 个样本的有限样本上，其特征值大致落在 $1$ 的 $\pm 10\%$ 之内，几个 epoch 积累下来这些小偏差会复利放大，于是实证运行相对理想化预测略有超前或滞后。但衰减速率与噪声底都吻合理论。
 
-### Recovered Parameters
+### 恢复的参数
 
-Because our dataset is synthetic, we can also compare the learned $(\mathbf{w}, b)$ directly against the true $\mathbf{w}^* = (2, -3.4)^\top$ and $b^* = 4.2$:
+因为数据集是合成的，我们还可以把学到的 $(\mathbf{w}, b)$ 直接与真值 $\mathbf{w}^* = (2, -3.4)^\top$、$b^* = 4.2$ 对比：
 
 ```{.python .input #linear-regression-scratch-training-4  n=21}
 w_error = d2l.numpy(d2l.reshape(w, w_star.shape) - w_star)
@@ -409,11 +377,11 @@ print('error in w:', ', '.join(f'{e:.1e}' for e in w_error))
 print('error in b:', ', '.join(f'{e:.1e}' for e in b_error))
 ```
 
-Both the weights and the bias are recovered to within a thousandth, matching the statistical estimation floor $\sigma / \sqrt{n} \approx 3 \times 10^{-4}$ we found with the least-squares solver in :numref:`sec_synthetic-regression-data`.
+权重与偏置都恢复到千分之一以内，与 :numref:`sec_synthetic-regression-data` 中用最小二乘求解器得到的统计估计底线 $\sigma / \sqrt{n} \approx 3 \times 10^{-4}$ 相符。
 
-### The Learning Rate
+### 学习率
 
-What happens if we choose the learning rate poorly? Let us run the exact same 10-epoch loop across four learning rates spanning three orders of magnitude, $\eta \in \{0.003, 0.03, 0.3, 3\}$, and print the final validation loss of each run (Exercise :exref:`ex_linear-regression-scratch-stability`):
+如果学习率选得不好会怎样？让我们在跨越三个数量级的四个学习率 $\eta \in \{0.003, 0.03, 0.3, 3\}$ 上运行完全相同的 10-epoch 循环，并打印每次运行的最终验证损失（练习 :exref:`ex_linear-regression-scratch-stability`）：
 
 ```{.python .input #linear-regression-scratch-the-learning-rate}
 for lr in [0.003, 0.03, 0.3, 3]:
@@ -433,116 +401,52 @@ curvature along that weight by $s^2$ and shrinks the maximum stable learning rat
 to roughly $2 / s^2$—a major practical reason why we standardize input features
 before training (:numref:`sec_pandas`).
 
-Next, :numref:`sec_oo-design` packages the training
-machinery we just built into reusable object-oriented classes (`Module`,
-`DataModule`, and `Trainer`), and :numref:`sec_linear_concise` shows how to swap
-our hand-written tensors, loss, and updater for ready-made framework components.
+结果与我们的理论全面吻合。$\eta = 0.003$ 时，误差每步只收缩 $0.997$，十个 epoch 后损失仍在 $2$ 到 $3$ 之间（恰如 $16.6 \times 0.997^{640} \approx 2.4$）。$\eta = 0.3$ 时，模型在第一个 epoch 内就直落噪声底。而 $\eta = 3$ 时，每次更新都把误差以交替符号约放大一倍，迅速溢出为 `nan`。请记住，稳定性上限 $2$ 是我们*数据缩放*的性质，不是 SGD 的普适常数：它源于我们的特征具有单位方差。把某个特征乘以 $s > 1$，沿该权重的损失曲率就增大 $s^2$ 倍，最大稳定学习率缩到约 $2 / s^2$——这正是我们训练前对输入特征做标准化的一个重要实际原因（:numref:`sec_pandas`）。
 
-## Summary
+接下来，:numref:`sec_oo-design` 把我们刚搭好的训练机器打包成可复用的面向对象类（`Module`、`DataModule` 和 `Trainer`），:numref:`sec_linear_concise` 则展示如何把手写的张量、损失和更新器换成现成的框架组件。
 
-A complete training loop requires only four primitives: a parameterized forward pass $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b$, a scalar loss $\frac{1}{2|\mathcal{B}|}\|\hat{\mathbf{y}} - \mathbf{y}\|_2^2$, reverse-mode automatic differentiation, and a minibatch SGD update run outside gradient recording. Because a falling loss curve alone does not prove that code is bug-free (a silent shape mismatch can still lower loss toward half the label variance), we verify our implementation quantitatively on synthetic data: the validation loss decays exponentially at the predicted rate $(1 - \eta)^{64}$ per epoch to the noise floor $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$, and the learned parameters match $(\mathbf{w}^*, b^*)$ within $O(\sigma/\sqrt{n})$. Across learning rates, small step sizes crawl slowly, moderate step sizes reach the noise floor quickly, and step sizes exceeding $2/\mu_{\max}$ overshoot the quadratic bowl and diverge.
+## 小结
 
-## Exercises
+完整的训练循环只需要四个原语：参数化的前向计算 $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b$、标量损失 $\frac{1}{2|\mathcal{B}|}\|\hat{\mathbf{y}} - \mathbf{y}\|_2^2$、反向模式自动微分，以及在梯度记录之外执行的小批量 SGD 更新。因为单凭一条下降的损失曲线并不能证明代码无 bug（一个无声的形状不匹配仍能让损失降到标签方差之半），我们在合成数据上定量验证实现：验证损失以每 epoch $(1 - \eta)^{64}$ 的预测速率指数衰减到噪声底 $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$，学到的参数在 $O(\sigma/\sqrt{n})$ 内吻合 $(\mathbf{w}^*, b^*)$。跨学习率看：步长太小则爬行缓慢，适中则迅速到达噪声底，超过 $2/\mu_{\max}$ 则冲过二次碗形而发散。
 
-1. [code] **Initialization at the extremes.** `init_params`
-   draws the weights with standard deviation `sigma=0.01`. Predict whether
-   training reaches the noise floor when the weights are initialized to
-   exactly zero, and when `sigma=1000`. Use
-   :eqref:`eq_linreg-scratch-expected-loss` to estimate how many more epochs
-   the second case needs at learning rate 0.03, then check your estimate.
+## 练习
+
+1. [code] **极端初始化。** `init_params` 以标准差 `sigma=0.01` 抽取权重。预测当权重初始化为恰好零、以及 `sigma=1000` 时，训练能否到达噪声底。用 :eqref:`eq_linreg-scratch-expected-loss` 估计第二种情形在学习率 0.03 下需要多多少个 epoch，然后核验你的估计。
    :exlabel:`ex_linear-regression-scratch-initialization`
 
 :begin_tab:`pytorch`
-2. [code] **Second derivatives.** Compute by hand the $3 \times 3$ Hessian of the
-   minibatch loss with respect to $\boldsymbol{\theta} = (\mathbf{w}, b)$, and state which
-   quantities it depends on. Then compute it with automatic differentiation via
-   `torch.func.hessian` (:numref:`sec_autograd`) for one fixed minibatch of the
-   synthetic data, once at initialization and once after training. Compare both
-   results with your formula and with the curvature of :eqref:`eq_linreg-scratch-expected-loss`.
+2. [code] **二阶导数。** 手工计算小批量损失关于 $\boldsymbol{\theta} = (\mathbf{w}, b)$ 的 $3 \times 3$ Hessian 矩阵，并说明它依赖哪些量。然后用自动微分（`torch.func.hessian`，:numref:`sec_autograd`）对合成数据的一个固定小批量计算它，一次在初始化时、一次在训练后。把两个结果都与你的公式以及 :eqref:`eq_linreg-scratch-expected-loss` 的曲率比较。
 :end_tab:
 
 :begin_tab:`jax`
-2. [code] **Second derivatives.** Compute by hand the $3 \times 3$ Hessian of the
-   minibatch loss with respect to $\boldsymbol{\theta} = (\mathbf{w}, b)$, and state which
-   quantities it depends on. Then compute it with automatic differentiation via
-   `jax.hessian` (or `jax.jacrev(jax.grad(...))`, :numref:`sec_autograd`) for one
-   fixed minibatch of the synthetic data, once at initialization and once after
-   training. Compare both results with your formula and with the curvature of :eqref:`eq_linreg-scratch-expected-loss`.
+2. [code] **二阶导数。** 手工计算小批量损失关于 $\boldsymbol{\theta} = (\mathbf{w}, b)$ 的 $3 \times 3$ Hessian 矩阵，并说明它依赖哪些量。然后用自动微分（`jax.hessian` 或 `jax.jacrev(jax.grad(...))`，:numref:`sec_autograd`）对合成数据的一个固定小批量计算它，一次在初始化时、一次在训练后。把两个结果都与你的公式以及 :eqref:`eq_linreg-scratch-expected-loss` 的曲率比较。
 :end_tab:
 
 :begin_tab:`tensorflow`
-2. [code] **Second derivatives.** Compute by hand the $3 \times 3$ Hessian of the
-   minibatch loss with respect to $\boldsymbol{\theta} = (\mathbf{w}, b)$, and state which
-   quantities it depends on. Then compute it with automatic differentiation by
-   recording the gradient inside an outer `tf.GradientTape` and calling
-   `jacobian` (:numref:`sec_autograd`) for one fixed minibatch of the synthetic
-   data, once at initialization and once after training. Compare both results
-   with your formula and with the curvature of :eqref:`eq_linreg-scratch-expected-loss`.
+2. [code] **二阶导数。** 手工计算小批量损失关于 $\boldsymbol{\theta} = (\mathbf{w}, b)$ 的 $3 \times 3$ Hessian 矩阵，并说明它依赖哪些量。然后用自动微分计算：在一个外层 `tf.GradientTape` 中记录梯度，并对合成数据的一个固定小批量调用 `jacobian`（:numref:`sec_autograd`），一次在初始化时、一次在训练后。把两个结果都与你的公式以及 :eqref:`eq_linreg-scratch-expected-loss` 的曲率比较。
 :end_tab:
 
 :begin_tab:`mxnet`
-2. [code] **Second derivatives.** Compute by hand the $3 \times 3$ Hessian of the
-   minibatch loss with respect to $\boldsymbol{\theta} = (\mathbf{w}, b)$, and state which
-   quantities it depends on. Because MXNet's `autograd` supports first-order
-   reverse-mode differentiation (:numref:`sec_autograd`), assemble the three
-   columns of the Hessian by central differences of the autograd gradient
-   $(\nabla L(\boldsymbol{\theta} + h\mathbf{e}_j) - \nabla L(\boldsymbol{\theta} - h\mathbf{e}_j)) / (2h)$
-   for one fixed minibatch of the synthetic data, once at initialization and once
-   after training. Compare both results with your formula and with the curvature
-   of :eqref:`eq_linreg-scratch-expected-loss`.
+2. [code] **二阶导数。** 手工计算小批量损失关于 $\boldsymbol{\theta} = (\mathbf{w}, b)$ 的 $3 \times 3$ Hessian 矩阵，并说明它依赖哪些量。由于 MXNet 的 `autograd` 只支持一阶反向模式微分（:numref:`sec_autograd`），用 autograd 梯度的中心差分 $(\nabla L(\boldsymbol{\theta} + h\mathbf{e}_j) - \nabla L(\boldsymbol{\theta} - h\mathbf{e}_j)) / (2h)$ 组装 Hessian 的三列，对合成数据的一个固定小批量各算一次：初始化时与训练后。把两个结果都与你的公式以及 :eqref:`eq_linreg-scratch-expected-loss` 的曲率比较。
 :end_tab:
 
-1. [code] **Stability and minibatch size.** ● The expected loss predicts
-   that steps along its gradient diverge for $\eta > 2$. Let
-   $\tilde{\mathbf{x}} = (\mathbf{x}, 1)$ be an input with a $1$ appended
-   for the bias.
-    1. For full-batch gradient descent, show that each step multiplies the
-       difference between the parameters and the least-squares solution by
-       the matrix $\mathbf{I} - \eta \mathbf{H}$, where $\mathbf{H}$ is the
-       average of $\tilde{\mathbf{x}}\tilde{\mathbf{x}}^\top$ over the
-       training set. Compute the eigenvalues of $\mathbf{H}$ and predict the
-       largest stable learning rate.
-    1. Train with minibatches of 1,000, 32, and 1 example, giving each run the
-       same number of updates, say 320. For each minibatch size, find the
-       largest learning rate in a grid of your choice at which the final
-       training loss is below $10^{-3}$.
-    1. Show that a step on a single example multiplies the component of the
-       parameter error along $\tilde{\mathbf{x}}$ by
-       $1 - \eta \|\tilde{\mathbf{x}}\|^2$, and use
-       $\mathbb{E}\|\tilde{\mathbf{x}}\|^2 = 3$ to explain the limit you found for
-       minibatches of one example.
+1. [code] **稳定性与小批量大小。** ● 期望损失预示沿其梯度的步子在 $\eta > 2$ 时发散。设 $\tilde{\mathbf{x}} = (\mathbf{x}, 1)$ 是为偏置追加了 $1$ 的输入。
+    1. 对全批梯度下降，证明每一步都把参数与最小二乘解之差乘以矩阵 $\mathbf{I} - \eta \mathbf{H}$，其中 $\mathbf{H}$ 是 $\tilde{\mathbf{x}}\tilde{\mathbf{x}}^\top$ 在训练集上的平均。计算 $\mathbf{H}$ 的特征值，并预测最大稳定学习率。
+    1. 分别以 1,000、32、1 的小批量训练，给每次运行相同数量的更新，比如 320 次。对每种小批量大小，在你选定的网格中找出最终训练损失低于 $10^{-3}$ 的最大学习率。
+    1. 证明对单个样本的一步更新会把参数误差沿 $\tilde{\mathbf{x}}$ 的分量乘以 $1 - \eta \|\tilde{\mathbf{x}}\|^2$，并用 $\mathbb{E}\|\tilde{\mathbf{x}}\|^2 = 3$ 解释你对单样本小批量找到的极限。
    :exlabel:`ex_linear-regression-scratch-stability`
 
-1. **Why reshuffle.** `minibatches` draws a fresh random order in every
-   epoch. Explain which property of the minibatch gradient this
-   preserves. Then construct a fixed ordering of the training set, such as
-   sorting by label, under which minibatch SGD without reshuffling behaves
-   differently, and describe the trajectory of $(\mathbf{w}, b)$ within an
-   epoch and across epochs.
+1. **为何重新洗牌。** `minibatches` 在每个 epoch 抽取新的随机顺序。解释这保住了小批量梯度的哪条性质。然后构造训练集的一个固定排序（如按标签排序），使不重新洗牌的小批量 SGD 表现出不同行为，并描述 $(\mathbf{w}, b)$ 在一个 epoch 内与跨 epoch 的轨迹。
    :exlabel:`ex_linear-regression-scratch-why-reshuffle`
 
-1. [code] **Robust losses.** ● Replace `squared_loss` with the mean
-   absolute error
-   `d2l.reduce_mean(d2l.abs(y_hat - d2l.reshape(y, (-1, 1))))`.
-    1. Train on the synthetic data and compare the recovered
-       parameters and the loss curve with those of the squared loss.
-    1. Set one training label to $y^{(5)} = 10{,}000$, the corruption used in
-       :numref:`subsec_linear-regression-loss-function`, and train with
-       both losses. Record $b$ after every minibatch update, plot it
-       against the iteration for both runs, and explain the pattern of the
-       squared-loss curve, including what determines its final value.
-    1. On the corrupted data, replace the loss with the minibatch average of
-       the Huber loss
+1. [code] **稳健损失。** ● 把 `squared_loss` 换成平均绝对误差 `d2l.reduce_mean(d2l.abs(y_hat - d2l.reshape(y, (-1, 1))))`。
+    1. 在合成数据上训练，把恢复的参数和损失曲线与平方损失的结果对比。
+    1. 把一个训练标签设为 $y^{(5)} = 10{,}000$（:numref:`subsec_linear-regression-loss-function` 中用过的破坏方式），用两种损失分别训练。每次小批量更新后记录 $b$，把两种运行的 $b$ 对迭代次数作图，并解释平方损失曲线的形态，包括其最终值由什么决定。
+    1. 在被破坏的数据上，把损失换成 Huber 损失的小批量平均
 
         $$l_\delta(y, y') = \begin{cases}\frac{1}{2}(y-y')^2 & \textrm{ if } |y-y'| \leq \delta \\ \delta \left(|y-y'| - \frac{\delta}{2}\right) & \textrm{ otherwise,}\end{cases}$$
 
-        whose quadratic part matches the squared loss of this section.
-        Train for $\delta \in \{1, 10, 10^2, 10^3, 10^4\}$, and plot the
-        distance $|\hat{b} - b^*|$ of the learned bias from the generating
-        bias $b^* = 4.2$ against $\delta$ on logarithmic axes. Explain the
-        shape of the curve from the derivative of $l_\delta$ with respect
-        to $y'$, and relate the result to the penalty curves
-        of :numref:`fig_linreg-loss-menu`.
+        其二次部分与本节的平方损失一致。取 $\delta \in \{1, 10, 10^2, 10^3, 10^4\}$ 训练，把学到的偏置与生 成偏置 $b^* = 4.2$ 的距离 $|\hat{b} - b^*|$ 对 $\delta$ 在对数坐标上作图。从 $l_\delta$ 关于 $y'$ 的导数解释曲线形状，并把结果与 :numref:`fig_linreg-loss-menu` 的惩罚曲线联系起来。
    :exlabel:`ex_linear-regression-scratch-robust-losses`
 
 :begin_tab:`mxnet`
@@ -567,19 +471,19 @@ A complete training loop requires only four primitives: a parameterized forward 
 ::: {.cover}
 [Dive into Deep Learning · §2.3]{.kicker}
 
-Linear Regression Implementation from Scratch<br>
-**tensor parameters · broadcasting guards · autograd verification · minibatch SGD loop · convergence floor**
+线性回归的从零实现<br>
+**张量参数 · 广播防护 · autograd 验证 · 小批量 SGD 循环 · 收敛底线**
 :::
 :::
 
-::: {.slide title="Why a Falling Loss Curve Never Proves Correctness"}
-[The Systems Debugging Hazard]{.kicker}
+::: {.slide title="为什么下降的损失曲线永远证明不了正确性"}
+[系统调试的暗礁]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Silent broadcasting bug:** Subtracting a 1D label tensor `y` of shape `(32,)` from `y_hat` of shape `(32, 1)` broadcasts into a `(32, 32)` matrix of all $1{,}024$ pairwise differences.
-- **Deceptive loss curve:** Minimizing the $32 \times 32$ mean pulls predictions toward $\bar{y}$, causing loss to drop smoothly while $\mathbf{w} \to \mathbf{0}$ instead of $\mathbf{w}^* = (2, -3.4)^\top$.
-- **Dual verification:** Always check both the validation loss floor ($\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$) and parameter recovery ($\|\hat{\mathbf{w}} - \mathbf{w}^*\|_\infty \lesssim 10^{-3}$).
+- **无声的广播 bug：** 形状 `(32, 1)` 的 `y_hat` 减去形状 `(32,)` 的一维标签张量 `y`，会广播成装满全部 $1{,}024$ 个两两之差的 `(32, 32)` 矩阵。
+- **有欺骗性的损失曲线：** 最小化 $32 \times 32$ 的均值会把预测拉向 $\bar{y}$，损失平滑下降，而 $\mathbf{w} \to \mathbf{0}$ 而非 $\mathbf{w}^* = (2, -3.4)^\top$。
+- **双重验证：** 永远同时检查验证损失底线（$\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$）与参数恢复（$\|\hat{\mathbf{w}} - \mathbf{w}^*\|_\infty \lesssim 10^{-3}$）。
 :::
 
 ::: {.col .fig .big}
@@ -588,14 +492,14 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="Initializing Parameters With Gradient Tracking"}
-[From-Scratch Setup]{.kicker}
+::: {.slide title="带梯度追踪的参数初始化"}
+[从零搭建的配置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @linear-regression-scratch-the-parameters
 
-- **Gradient tracking:** The parameters are created so that the framework can differentiate the loss with respect to them.
+- **梯度追踪：** 参数的创建方式使框架能对它们求损失的低数。
 :::
 
 ::: {.col .fig}
@@ -604,8 +508,8 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="Forward Pass and the Defensive Reshape in Squared Loss"}
-[Model & Loss Primitives]{.kicker}
+::: {.slide title="前向计算与平方损失中的防御性重塑"}
+[模型与损失原语]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -613,7 +517,7 @@ Linear Regression Implementation from Scratch<br>
 
 @linear-regression-scratch-the-loss
 
-- **Defensive shape alignment:** `squared_loss` calls `d2l.reshape(y, (-1, 1))` before subtracting, guaranteeing an elementwise `(32, 1)` residual vector.
+- **防御性的形状对齐：** `squared_loss` 在相减前调用 `d2l.reshape(y, (-1, 1))`，保证得到逐元素的 `(32, 1)` 残差向量。
 :::
 
 ::: {.col .fig}
@@ -622,14 +526,14 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="Verifying Autograd Against the Analytical Gradient"}
-[Gradient Check]{.kicker}
+::: {.slide title="用解析梯度验证 autograd"}
+[梯度检查]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @linear-regression-scratch-the-gradient-2
 
-- **Exact match:** Comparing reverse-mode `autograd` against $\nabla_{\mathbf{w}} L_{\mathcal{B}} = \frac{1}{|\mathcal{B}|}\mathbf{X}^\top\mathbf{r}$ and $\partial_b L_{\mathcal{B}} = \frac{1}{|\mathcal{B}|}\mathbf{1}^\top\mathbf{r}$ confirms agreement to `float32` machine epsilon ($\sim 10^{-7}$).
+- **精确一致：** 把反向模式的 `autograd` 与 $\nabla_{\mathbf{w}} L_{\mathcal{B}} = \frac{1}{|\mathcal{B}|}\mathbf{X}^\top\mathbf{r}$、$\partial_b L_{\mathcal{B}} = \frac{1}{|\mathcal{B}|}\mathbf{1}^\top\mathbf{r}$ 对比，确认一致到 `float32` 机器精度（$\sim 10^{-7}$）。
 :::
 
 ::: {.col .fig}
@@ -638,13 +542,13 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="Why Reshuffling Every Epoch Is Essential for SGD"}
-[Stochastic Sampling Invariant]{.kicker}
+::: {.slide title="为什么每个 epoch 重新洗牌对 SGD 至关重要"}
+[随机采样不变量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unbiasedness requires random sampling:** A uniformly sampled minibatch satisfies $\mathbb{E}[\nabla L_{\mathcal{B}}] = \nabla L$, with batch mean $\bar{y}_{\mathcal{B}} \approx 4.2 \pm 0.7$ stepping $b$ steadily upward toward $b^* = 4.2$.
-- **Pathology of sorted data:** If examples are sorted by label, batch 1 holds the 32 most negative labels ($\bar{y}_{\mathcal{B}} \approx -4.6$), pushing $b$ downward *away* from $4.2$ and causing parameters to cycle wildly every epoch.
+- **无偏性要求随机抽样：** 均匀抽样的小批量满足 $\mathbb{E}[\nabla L_{\mathcal{B}}] = \nabla L$，批均值 $\bar{y}_{\mathcal{B}} \approx 4.2 \pm 0.7$ 稳步把 $b$ 推向 $b^* = 4.2$。
+- **排序数据的病态：** 若样本按标签排序，第 1 批装着 32 个最负的标签（$\bar{y}_{\mathcal{B}} \approx -4.6$），把 $b$ 向*远离* $4.2$ 的方向推，参数每个 epoch 都剧烈打转。
 :::
 
 ::: {.col .fig .big}
@@ -653,8 +557,8 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="The Minibatch Generator and One-Pass Exhaustion"}
-[Data Iteration Pitfall]{.kicker}
+::: {.slide title="小批量生成器与一次性耗尽"}
+[数据迭代的陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -662,7 +566,7 @@ Linear Regression Implementation from Scratch<br>
 
 @synthetic-regression-data-reading-the-data-in-minibatches-1
 
-- **Single-use generator exhaustion:** A Python generator object runs out after one pass and yields $0$ batches on a second `for` loop; call `minibatches(...)` fresh inside each epoch.
+- **一次性生成器的耗尽：** Python 生成器对象一轮之后就用尽，第二个 `for` 循环产出 $0$ 个批；每个 epoch 内都重新调用 `minibatches(...)`。
 :::
 
 ::: {.col .fig}
@@ -671,14 +575,14 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="The Four-Step Update and Dozen-Line Training Loop"}
-[Complete From-Scratch Loop]{.kicker}
+::: {.slide title="四步更新与十几行的训练循环"}
+[完整的从零循环]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @linear-regression-scratch-the-training-loop
 
-- **Autograd guard:** The parameter update runs outside gradient recording, and each step uses only the current minibatch's gradient.
+- **autograd 防护：** 参数更新在梯度记录之外执行，每步只用当前小批量的梯度。
 :::
 
 ::: {.col .fig}
@@ -687,15 +591,15 @@ Linear Regression Implementation from Scratch<br>
 :::
 :::
 
-::: {.slide title="Predicting the Convergence Rate Before Running Code"}
-[Quantitative Theory of the Loss Curve]{.kicker}
+::: {.slide title="在运行代码之前预测收敛速率"}
+[损失曲线的定量理论]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}\bigl[L(\mathbf{w}, b)\bigr] = \frac{1}{2}\|\mathbf{w} - \mathbf{w}^*\|_2^2 + \frac{1}{2}(b - b^*)^2 + \frac{1}{2}\sigma^2$$
 
-- **Initial excess loss:** Starting near $(\mathbf{0}, 0)$, initial loss is $\frac{1}{2}(2^2 + (-3.4)^2 + 4.2^2) \approx 16.6$, over $5$ orders of magnitude above the floor $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$.
-- **Per-epoch contraction ($32$ steps at $\eta = 0.03$):** Each step multiplies parameter error by $(1 - \eta) = 0.97$ and excess loss by $0.97^2$, so one epoch shrinks excess loss by $0.97^{64} \approx 1/7$ (**$7\times$ per epoch**).
+- **初始超额损失：** 从 $(\mathbf{0}, 0)$ 附近出发，初始损失为 $\frac{1}{2}(2^2 + (-3.4)^2 + 4.2^2) \approx 16.6$，比底线 $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$ 高出 $5$ 个数量级。
+- **每轮收缩（$\eta = 0.03$ 下 $32$ 步）：** 每步把参数误差乘 $(1 - \eta) = 0.97$、把超额损失乘 $0.97^2$，故一个 epoch 把超额损失缩小 $0.97^{64} \approx 1/7$（**每轮 $7\times$**）。
 :::
 
 ::: {.col .fig}
@@ -704,10 +608,10 @@ $$\mathbb{E}\bigl[L(\mathbf{w}, b)\bigr] = \frac{1}{2}\|\mathbf{w} - \mathbf{w}^
 :::
 :::
 
-::: {.slide title="Training Run: Exponential Decay to the Noise Floor"}
-[Empirical Verification]{.kicker}
+::: {.slide title="训练运行：指数衰减到噪声底"}
+[实证验证]{.kicker}
 
-Running `train(lr=0.03)` for 10 epochs confirms both the $7\times$-per-epoch exponential slope and the plateau at the theoretical noise floor:
+运行 `train(lr=0.03)` 共 10 个 epoch，同时确认了每轮 $7\times$ 的指数斜率与理论噪声底处的走平：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -720,19 +624,19 @@ Running `train(lr=0.03)` for 10 epochs confirms both the $7\times$-per-epoch exp
 :::
 
 ::: {.d2l-note}
-On a log-scale plot, exponential convergence $(1 - \eta)^{64k}$ appears as a straight downward line for the first 7 epochs until the excess loss drops below the irreducible noise floor $\sigma^2/2 = 5 \times 10^{-5}$.
+在对数坐标图上，指数收敛 $(1 - \eta)^{64k}$ 呈现为一条向下的直线，持续 7 个 epoch，直到超额损失降到不可约噪声底 $\sigma^2/2 = 5 \times 10^{-5}$ 之下。
 :::
 :::
 
-::: {.slide title="Verifying Parameter Recovery Toward (2, −3.4) and 4.2"}
-[Parameter Accuracy Check]{.kicker}
+::: {.slide title="验证参数向 (2, −3.4) 与 4.2 的恢复"}
+[参数精度检查]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @!linear-regression-scratch-training-4
 
-- **Statistical vs. numerical error:** Learned weights match $(\mathbf{w}^*, b^*)$ within $\sim \sigma / \sqrt{n} \approx 3.2 \times 10^{-4}$.
-- **Why loss alone is blind to $10^{-3}$ drift:** A parameter drift of $5 \times 10^{-4}$ raises validation loss by only $\sim 4 \times 10^{-7}$ ($<1\%$ of the $5 \times 10^{-5}$ noise floor).
+- **统计误差 vs. 数值误差：** 学到的权重在 $\sim \sigma / \sqrt{n} \approx 3.2 \times 10^{-4}$ 内吻合 $(\mathbf{w}^*, b^*)$。
+- **为何单看损失对 $10^{-3}$ 的漂移是盲的：** $5 \times 10^{-4}$ 的参数漂移只把验证损失抬高约 $4 \times 10^{-7}$（不足 $5 \times 10^{-5}$ 噪声底的 1%）。
 :::
 
 ::: {.col .fig}
@@ -741,14 +645,14 @@ On a log-scale plot, exponential convergence $(1 - \eta)^{64k}$ appears as a str
 :::
 :::
 
-::: {.slide title="Learning-Rate Stability: Crawling vs. Divergence"}
-[Step-Size Limits]{.kicker}
+::: {.slide title="学习率稳定性：爬行 vs. 发散"}
+[步长的界限]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @linear-regression-scratch-the-learning-rate
 
-- **Stability boundary ($0 < \eta < 2/\mu_{\max}$):** $\eta = 0.003$ crawls (loss $\approx 2$–$3$); $\eta \in \{0.03, 0.3\}$ hits the $5 \times 10^{-5}$ floor; $\eta = 3 > 2$ multiplies error by $1 - 3 = -2$ per step and overflows to `nan`.
+- **稳定性边界（$0 < \eta < 2/\mu_{\max}$）：** $\eta = 0.003$ 爬行（损失约 $2$–$3$）；$\eta \in \{0.03, 0.3\}$ 到达 $5 \times 10^{-5}$ 的底线；$\eta = 3 > 2$ 每步把误差乘 $1 - 3 = -2$，溢出为 `nan`。
 :::
 
 ::: {.col .fig}
@@ -757,51 +661,51 @@ On a log-scale plot, exponential convergence $(1 - \eta)^{64k}$ appears as a str
 :::
 :::
 
-::: {.slide title="Concept Check: Gradients, Loss Scaling & Stability" only="pytorch"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自查：梯度、损失缩放与稳定性" only="pytorch"}
+[检验你的理解]{.kicker}
 
-Test your understanding of training loop mechanics on these three scenarios:
+用这三个场景检验你对训练循环机制的理解：
 
-1. **Forgotten `zero_grad()`:** If you omit `param.grad.zero_()` inside the training loop, what vector does step $t$ subtract from `param`, and how do the iterates behave on a quadratic bowl?
-2. **Summed loss vs. mean loss:** Suppose a loss function computes the *sum* $\sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)})^2$ over a minibatch of $|\mathcal{B}| = 32$ without dividing by $2|\mathcal{B}|$. Which learning rate $\eta$ reproduces our scratch step at $\eta_{\textrm{scratch}} = 0.03$?
-3. **Rescaled feature stability:** If you multiply feature $x_1$ by $10$ (so its variance becomes $100$ instead of $1$), what happens to the maximum stable learning rate $\eta_{\max}$?
-
-::: {.d2l-note .fragment .fade-up}
-**Answers:**
-
-1. Without clearing, step $t$ subtracts $\eta \sum_{s=1}^t \mathbf{g}_s$ (the running sum of all past gradients), acting like undiscounted momentum that overshoots the minimum and oscillates without converging.
-2. The summed loss is $2|\mathcal{B}| = 64$ times larger than our scratch loss, so its gradient is $64\mathbf{g}$; we must divide the learning rate by $64$ to $\eta = 0.03 / 64 \approx 4.69 \times 10^{-4}$.
-3. Scaling $x_1$ by $10$ increases the largest eigenvalue of the Hessian $\mathbf{H} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ by $10^2 = 100$, shrinking the stability ceiling $\eta_{\max} = 2 / \mu_{\max}$ by $100\times$ (from $\approx 2$ down to $\approx 0.02$).
-:::
-:::
-
-::: {.slide title="Concept Check: Gradients, Loss Scaling & Stability" except="pytorch"}
-[Check Your Understanding]{.kicker}
-
-Test your understanding of training loop mechanics on these two scenarios:
-
-1. **Summed loss vs. mean loss:** Suppose a loss function computes the *sum* $\sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)})^2$ over a minibatch of $|\mathcal{B}| = 32$ without dividing by $2|\mathcal{B}|$. Which learning rate $\eta$ reproduces our scratch step at $\eta_{\textrm{scratch}} = 0.03$?
-2. **Rescaled feature stability:** If you multiply feature $x_1$ by $10$ (so its variance becomes $100$ instead of $1$), what happens to the maximum stable learning rate $\eta_{\max}$?
+1. **忘了 `zero_grad()`：** 如果训练循环里漏掉 `param.grad.zero_()`，第 $t$ 步会从 `param` 中减去什么向量？迭代点在二次碗形上如何表现？
+2. **求和损失 vs. 平均损失：** 设一个损失函数在 $|\mathcal{B}| = 32$ 的小批量上计算*和* $\sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)})^2$ 而不除以 $2|\mathcal{B}|$。哪个学习率 $\eta$ 能复现我们 $\eta_{\textrm{scratch}} = 0.03$ 的从零实现的步子？
+3. **重缩放特征后的稳定性：** 若把特征 $x_1$ 乘以 $10$（方差变为 $100$ 而非 $1$），最大稳定学习率 $\eta_{\max}$ 会怎样？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. The summed loss is $2|\mathcal{B}| = 64$ times larger than our scratch loss, so its gradient is $64\mathbf{g}$; we must divide the learning rate by $64$ to $\eta = 0.03 / 64 \approx 4.69 \times 10^{-4}$.
-2. Scaling $x_1$ by $10$ increases the largest eigenvalue of the Hessian $\mathbf{H} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ by $10^2 = 100$, shrinking the stability ceiling $\eta_{\max} = 2 / \mu_{\max}$ by $100\times$ (from $\approx 2$ down to $\approx 0.02$).
+1. 不清零时，第 $t$ 步减去 $\eta \sum_{s=1}^t \mathbf{g}_s$（所有历史梯度的滚动和），相当于无折扣的动量，会冲过最小值并振荡不收敛。
+2. 求和损失是从零实现损失的 $2|\mathcal{B}| = 64$ 倍，其梯度为 $64\mathbf{g}$；必须把学习率除以 $64$，得 $\eta = 0.03 / 64 \approx 4.69 \times 10^{-4}$。
+3. $x_1$ 乘以 $10$ 使 Hessian $\mathbf{H} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ 的最大特征值增大 $10^2 = 100$ 倍，稳定性上限 $\eta_{\max} = 2 / \mu_{\max}$ 缩小 $100\times$（从约 $2$ 降到约 $0.02$）。
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
-[Summary]{.kicker}
+::: {.slide title="概念自查：梯度、损失缩放与稳定性" except="pytorch"}
+[检验你的理解]{.kicker}
 
-| Training Stage | Mathematical Operation | Systems / Implementation Guard | Quantitative Check ($\sigma = 0.01, n = 1000$) |
+用这两个场景检验你对训练循环机制的理解：
+
+1. **求和损失 vs. 平均损失：** 设一个损失函数在 $|\mathcal{B}| = 32$ 的小批量上计算*和* $\sum_{i \in \mathcal{B}} (\hat{y}^{(i)} - y^{(i)})^2$ 而不除以 $2|\mathcal{B}|$。哪个学习率 $\eta$ 能复现我们 $\eta_{\textrm{scratch}} = 0.03$ 的从零实现的步子？
+2. **重缩放特征后的稳定性：** 若把特征 $x_1$ 乘以 $10$（方差变为 $100$ 而非 $1$），最大稳定学习率 $\eta_{\max}$ 会怎样？
+
+::: {.d2l-note .fragment .fade-up}
+**答案：**
+
+1. 求和损失是从零实现损失的 $2|\mathcal{B}| = 64$ 倍，其梯度为 $64\mathbf{g}$；必须把学习率除以 $64$，得 $\eta = 0.03 / 64 \approx 4.69 \times 10^{-4}$。
+2. $x_1$ 乘以 $10$ 使 Hessian $\mathbf{H} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$ 的最大特征值增大 $10^2 = 100$ 倍，稳定性上限 $\eta_{\max} = 2 / \mu_{\max}$ 缩小 $100\times$（从约 $2$ 降到约 $0.02$）。
+:::
+:::
+
+::: {.slide title="小结与要点"}
+[小结]{.kicker}
+
+| 训练阶段 | 数学操作 | 系统 / 实现防护 | 定量检查（$\sigma = 0.01, n = 1000$） |
 |---|---|---|---|
-| **1. Forward & Loss** | $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b$, $L_{\mathcal{B}} = \frac{1}{2|\mathcal{B}|}\|\hat{\mathbf{y}} - \mathbf{y}\|_2^2$ | Reshape `y` to `(-1, 1)` to prevent `(B,) - (B, 1) -> (B, B)` broadcasting | Initial loss $\mathbb{E}[L(\mathbf{0}, 0)] \approx 16.6$ |
-| **2. Backward Pass** | $\nabla_{\mathbf{w}} L_{\mathcal{B}} = \frac{1}{|\mathcal{B}|}\mathbf{X}^\top(\hat{\mathbf{y}} - \mathbf{y})$ | Verify `autograd` against hand formula on 1 batch | Max discrepancy $\lesssim 10^{-7}$ (`float32` eps) |
-| **3. SGD Update** | $(\mathbf{w}, b) \leftarrow (\mathbf{w}, b) - \eta \nabla L_{\mathcal{B}}$ | Run update outside the autograd tape; use only the current gradient | Stable for $0 < \eta < 2/\mu_{\max}$; $\eta=0.03$ drops loss $7\times$/epoch |
-| **4. Epoch Reshuffle** | Uniform permutation of $\{0, \ldots, n-1\}$ | Re-create generator each epoch so it does not exhaust after epoch 1 | Loss plateaus at $\sigma^2/2 = 5 \times 10^{-5}$; $\|\hat{\mathbf{w}} - \mathbf{w}^*\|_\infty \lesssim 10^{-3}$ |
+| **1. 前向与损失** | $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b$，$L_{\mathcal{B}} = \frac{1}{2|\mathcal{B}|}\|\hat{\mathbf{y}} - \mathbf{y}\|_2^2$ | 把 `y` 重塑为 `(-1, 1)`，防止 `(B,) - (B, 1) -> (B, B)` 广播 | 初始损失 $\mathbb{E}[L(\mathbf{0}, 0)] \approx 16.6$ |
+| **2. 反向传播** | $\nabla_{\mathbf{w}} L_{\mathcal{B}} = \frac{1}{|\mathcal{B}|}\mathbf{X}^\top(\hat{\mathbf{y}} - \mathbf{y})$ | 在 1 个批上把手算公式与 `autograd` 对照 | 最大差异 $\lesssim 10^{-7}$（`float32` 精度） |
+| **3. SGD 更新** | $(\mathbf{w}, b) \leftarrow (\mathbf{w}, b) - \eta \nabla L_{\mathcal{B}}$ | 更新在 autograd 记录之外执行；只用当前梯度 | $0 < \eta < 2/\mu_{\max}$ 稳定；$\eta=0.03$ 每轮降损 $7\times$ |
+| **4. 每轮重洗牌** | $\{0, \ldots, n-1\}$ 的均匀排列 | 每个 epoch 重建生成器，避免第 1 轮后耗尽 | 损失走平于 $\sigma^2/2 = 5 \times 10^{-5}$；$\|\hat{\mathbf{w}} - \mathbf{w}^*\|_\infty \lesssim 10^{-3}$ |
 
 ::: {.d2l-note}
-**Up next (object-oriented design & concise implementation):** We first package this bare loop into reusable `Module`, `DataModule`, and `Trainer` classes (`LinearRegressionScratch`), and then swap in high-level framework layers, MSE losses, and optimizers (`LinearRegression`).
+**接下来（面向对象设计与简洁实现）：** 我们先把这个裸循环打包成可复用的 `Module`、`DataModule` 与 `Trainer` 类（`LinearRegressionScratch`），再换成高层框架层、MSE 损失与优化器（`LinearRegression`）。
 :::
 :::

@@ -3,18 +3,18 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Object-Oriented Design for Implementation
+# 面向对象的实现设计
 :label:`sec_oo-design`
 
-In :numref:`sec_linear_scratch`, we implemented linear regression from raw tensors and trained it with a standalone twelve-line `train` function wired directly to one model and one dataset. As we move on to multilayer perceptrons, convolutional networks, recurrent networks, and Transformers, rewriting data loaders, epoch loops, metric averagers, and live plots in every section would bury the new ideas under repetitive plumbing.
+在 :numref:`sec_linear_scratch` 中，我们用原始张量实现了线性回归，并用一个独立的十二行 `train` 函数训练它——直接绑定到一个模型和一个数据集。接下来要走向多层感知机、卷积网络、循环网络和 Transformer，如果在每一节都重写数据加载器、epoch 循环、指标平均器和实时绘图，新的思想就会被淹没在重复的水管工活里。
 
-To keep our focus on modeling while keeping every line of the training harness transparent and modifiable, we organize the `d2l` library around three clean object-oriented abstractions (:numref:`fig_oo_design`), inspired by frameworks like PyTorch Lightning :cite:`Falcon.ea.2019`:
+为了让每行训练框架代码都透明可改、同时把注意力保持在建模上，我们受 PyTorch Lightning :cite:`Falcon.ea.2019` 等框架启发，把 `d2l` 库组织成三个干净的面向对象抽象（:numref:`fig_oo_design`）：
 
-1. **`Module` (models):** Holds trainable parameters, defines the `forward` pass, computes the `loss`, specifies `training_step` and `validation_step`, and returns its optimizer via `configure_optimizers`.
-2. **`DataModule` (data):** Encapsulates dataset downloading, preprocessing, and splitting, exposing `train_dataloader()` and `val_dataloader()` iterables.
-3. **`Trainer` (training loop):** Connects any `Module` to any `DataModule`, running the epoch-by-epoch minibatch training and validation passes, averaging metrics across batches, and plotting live learning curves on a `ProgressBoard`.
+1. **`Module`（模型）：** 持有可训练参数，定义 `forward` 前向计算，计算 `loss`，规定 `training_step` 与 `validation_step`，并通过 `configure_optimizers` 返回其优化器。
+2. **`DataModule`（数据）：** 封装数据集的下载、预处理与切分，暴露 `train_dataloader()` 和 `val_dataloader()` 两个可迭代对象。
+3. **`Trainer`（训练循环）：** 把任意 `Module` 接到任意 `DataModule` 上，逐 epoch 执行小批量训练与验证，跨批平均指标，并在 `ProgressBoard` 上绘制实时学习曲线。
 
-![The three core classes of the `d2l` training harness: `DataModule` supplies training and validation minibatches, `Module` defines the model, loss, and optimizer, and `Trainer` drives the training and validation loops.](../img/mdl-linreg-oo-classes.svg)
+![`d2l` 训练框架的三个核心类：`DataModule` 供给训练与验证小批量，`Module` 定义模型、损失与优化器，`Trainer` 驱动训练与验证循环。](../img/mdl-linreg-oo-classes.svg)
 :label:`fig_oo_design`
 
 ```{.python .input #oo-design-object-oriented-design-for-implementation}
@@ -60,13 +60,13 @@ from d2l import jax as d2l
 import collections
 ```
 
-## Utilities
+## 工具函数
 :label:`oo-design-utilities`
 
-Before building the three core classes, we introduce two small Python utilities that keep notebook definitions readable and self-contained:
+在构建三个核心类之前，先介绍两个让笔记本定义保持可读、自包含的小工具：
 
-1. **`@add_to_class(Class)`:** In a textbook or notebook, presenting a 60-line class in one giant code block makes it hard to explain each method as it appears. The decorator `@add_to_class(Class)` lets us define a class's skeleton first and attach new methods to it incrementally in later code cells.
-2. **`HyperParameters` (`save_hyperparameters()`):** Writing `self.a = a; self.b = b; ...` at the top of every `__init__` method is pure boilerplate. Inheriting from `HyperParameters` and calling `self.save_hyperparameters()` inspects the caller's frame and automatically binds every `__init__` argument (except any listed in `ignore`) as an attribute on `self`.
+1. **`@add_to_class(Class)`：** 在教材或笔记本里，把一个 60 行的类塞进一整块巨型代码里展示，很难逐个方法讲解。装饰器 `@add_to_class(Class)` 让我们先定义类的骨架，再在后续代码单元中增量地为其添加新方法。
+2. **`HyperParameters`（`save_hyperparameters()`）：** 在每个 `__init__` 开头写 `self.a = a; self.b = b; ...` 是纯粹的样板。继承 `HyperParameters` 并调用 `self.save_hyperparameters()`，即可检查调用者栈帧，把每个 `__init__` 参数（除 `ignore` 中列出的之外）自动绑定为 `self` 的属性。
 
 ```{.python .input #oo-design-utilities-1}
 def add_to_class(Class):  #@save
@@ -77,7 +77,7 @@ def add_to_class(Class):  #@save
     return wrapper
 ```
 
-Let us try it out on a toy class `A` and an already-instantiated object `a`:
+让我们在一个玩具类 `A`和一个已实例化的对象 `a` 上试一试：
 
 ```{.python .input #oo-design-utilities-2}
 class A:
@@ -87,9 +87,7 @@ class A:
 a = A()
 ```
 
-Now we attach a new method `do` in a separate cell. Because Python resolves
-methods on the class at call time, our existing instance `a` immediately gains
-access to `do`:
+现在我们在单独的单元里附加一个新方法 `do`。因为 Python 在调用时才在类上解析方法，已有的实例 `a` 立刻就能访问 `do`：
 
 ```{.python .input #oo-design-utilities-3}
 @add_to_class(A)
@@ -99,13 +97,7 @@ def do(self):
 a.do()
 ```
 
-Our second helper eliminates boilerplate in constructors, which otherwise fill up
-with repetitive assignments like `self.lr = lr` and `self.batch_size = batch_size`.
-Because most constructor arguments in deep learning are hyperparameters, we
-inherit from `d2l.HyperParameters` and call `self.save_hyperparameters()`, which
-automatically binds every constructor argument (except any listed in `ignore`) as
-an attribute on `self`. Under the hood it inspects the calling stack frame using
-Python's `inspect` module; its implementation lives in :numref:`sec_utils`.
+第二个帮手消除构造函数里的样板，否则它们会被 `self.lr = lr`、`self.batch_size = batch_size` 这类重复赋值填满。由于深度学习的构造函数参数大多是超参数，我们继承 `d2l.HyperParameters` 并调用 `self.save_hyperparameters()`，它会自动把每个构造函数参数（除 `ignore` 中列出的之外）绑定为 `self` 的属性。其内部用 Python 的 `inspect` 模块检查调用栈帧；实现在 :numref:`sec_utils`。
 
 ```{.python .input #oo-design-utilities-5}
 class B(d2l.HyperParameters):
@@ -117,33 +109,32 @@ class B(d2l.HyperParameters):
 b = B(a=1, b=2, c=3)
 ```
 
-Every class we build in the remainder of this section inherits from
-`HyperParameters`.
+本节余下构建的每个类都继承自 `HyperParameters`。
 
-## Models
+## 模型
 :label:`subsec_oo-design-models`
 
-The `Module` class is the base class of every model we implement. It inherits from the framework's native neural network container as well as `d2l.HyperParameters`. By default:
+`Module` 类是我们实现的每个模型的基类。它继承自框架原生的神经网络容器以及 `d2l.HyperParameters`。默认情况下：
 
-- Calling `model(X)` invokes `model.forward(X)`.
-- `training_step(batch)` passes the features `batch[:-1]` through the model, compares the predictions against the labels `batch[-1]`, and returns the mean loss of the minibatch (later models may return a dictionary of metrics that includes `'loss'`).
-- `validation_step(batch)` computes the same loss on a minibatch of validation data (and in :numref:`sec_softmax_scratch`, `Classifier` will override `validation_step` to report both `'loss'` and `'acc'`).
-- The helper `as_metrics` normalizes any single scalar or dictionary return value into a metric dictionary so `Trainer` can log arbitrary named quantities uniformly.
+- 调用 `model(X)` 会调用 `model.forward(X)`。
+- `training_step(batch)` 把特征 `batch[:-1]` 送入模型，将预测与标签 `batch[-1]` 比较，返回该小批量的平均损失（后续模型可能返回一个包含 `'loss'` 的指标字典）。
+- `validation_step(batch)` 在一个验证数据小批量上计算同样的损失（在 :numref:`sec_softmax_scratch` 中，`Classifier` 将覆写 `validation_step` 以同时报告 `'loss'` 和 `'acc'`）。
+- 辅助方法 `as_metrics` 把单个标量或字典返回值统一成指标字典，让 `Trainer` 能一致地记录任意命名的量。
 
 :begin_tab:`mxnet`
-In MXNet the container is `nn.Block`.
+在 MXNet 中，容器是 `nn.Block`。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch the container is `nn.Module`.
+在 PyTorch 中，容器是 `nn.Module`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-In TensorFlow the container is `tf.keras.Model`.
+在 TensorFlow 中，容器是 `tf.keras.Model`。
 :end_tab:
 
 :begin_tab:`jax`
-In JAX the container is Flax's `nnx.Module`.
+在 JAX 中，容器是 Flax 的 `nnx.Module`。
 :end_tab:
 
 ```{.python .input #oo-design-models}
@@ -259,19 +250,9 @@ class Module(nnx.Module, d2l.HyperParameters):  #@save
         raise NotImplementedError
 ```
 
-By convention, every minibatch is a tuple whose final element is the label tensor
-and whose preceding elements are the model inputs. Both `training_step` and
-`validation_step` unpack `*batch[:-1]` into `self(...)`, compute the loss against
-`batch[-1]`, and simply *return* the result—performing no printing, plotting, or
-logging of their own. Keeping models completely unaware of the trainer is a
-deliberate design choice: it means any custom loop can train or evaluate a
-`Module` without hidden side effects.
+按约定，每个小批量是一个元组：末位元素是标签张量，前面的元素是模型输入。`training_step` 和 `validation_step` 都把 `*batch[:-1]` 解包进 `self(...)`，对 `batch[-1]` 计算损失，然后简单地*返回*结果——不做任何打印、绘图或日志。让模型对训练器完全无感是刻意的设计选择：任何自定义循环都能训练或评估一个 `Module`，而不带来隐藏的副作用。
 
-In this chapter, each step returns a single scalar—the mean minibatch loss.
-Starting in :numref:`sec_softmax_scratch`, steps may instead return a dictionary
-mapping metric names to minibatch means (always including `'loss'`, alongside
-quantities like `'acc'`). Our tiny helper `as_metrics` normalizes a bare scalar
-loss into `{'loss': out}` so the trainer handles both uniformly.
+本章中每步返回单个标量——小批量平均损失。从 :numref:`sec_softmax_scratch` 起，各步可以改为返回一个把指标名映射到小批量均值的字典（总是包含 `'loss'`，以及诸如 `'acc'` 的量）。我们的小帮手 `as_metrics` 把裸标量损失归一成 `{'loss': out}`，训练器便能用同一方式处理两者。
 
 ```{.python .input #oo-design-models-1}
 def as_metrics(out):  #@save
@@ -279,9 +260,9 @@ def as_metrics(out):  #@save
     return out if isinstance(out, dict) else {'loss': out}
 ```
 
-### Linear Regression as a Module
+### 作为 Module 的线性回归
 
-To see how `Module` works in practice before using built-in framework layers, let us wrap our from-scratch linear regression parameters $(\mathbf{w}, b)$, forward pass, squared loss, and from-scratch `SGD` updater into `LinearRegressionScratch(d2l.Module)`:
+在动用内置框架层之前，先看看 `Module` 在实践中如何工作：把从零实现的线性回归参数 $(\mathbf{w}, b)$、前向计算、平方损失和从零的 `SGD` 更新器包装进 `LinearRegressionScratch(d2l.Module)`：
 
 ```{.python .input #linear-regression-scratch-defining-the-model-1  n=6}
 %%tab pytorch
@@ -333,9 +314,7 @@ class LinearRegressionScratch(d2l.Module):  #@save
         self.b = nnx.Param(jnp.zeros(1))
 ```
 
-Next, we attach `forward` and `loss`—identical to `linreg` and `squared_loss`
-from :numref:`sec_linear_scratch`, simply reading `self.w` and `self.b` off the
-model instance.
+接着挂上 `forward` 和 `loss`——与 :numref:`sec_linear_scratch` 的 `linreg` 和 `squared_loss` 相同，只是从模型实例上读取 `self.w` 和 `self.b`。
 
 ```{.python .input #linear-regression-scratch-defining-the-model-2  n=8}
 %%tab pytorch, tensorflow, jax
@@ -358,7 +337,7 @@ def loss(self, y_hat, y):
     return d2l.reduce_mean(l)
 ```
 
-Next, we wrap our from-scratch minibatch SGD update rule into a reusable `SGD(d2l.HyperParameters)` class and return it from `LinearRegressionScratch.configure_optimizers`:
+接下来，把从零实现的小批量 SGD 更新规则包装成可复用的 `SGD(d2l.HyperParameters)` 类，并从 `LinearRegressionScratch.configure_optimizers` 返回它：
 
 ```{.python .input #linear-regression-scratch-defining-the-optimization-algorithm-1  n=11}
 %%tab mxnet
@@ -420,11 +399,10 @@ class SGD(d2l.HyperParameters):  #@save
         return updates, state
 ```
 
-Finally, `configure_optimizers` wires the model to our `SGD` optimizer:
+最后，`configure_optimizers` 把模型接到我们的 `SGD` 优化器上：
 
 :begin_tab:`mxnet`
-We pass `SGD` the underlying arrays returned by `.data()`, whose `.grad`
-attributes receive the gradients during backpropagation.
+我们传给 `SGD` 的是 `.data()` 返回的底层数组，反向传播时梯度会写入它们的 `.grad` 属性。
 :end_tab:
 
 ```{.python .input #linear-regression-scratch-defining-the-optimization-algorithm-2  n=14}
@@ -455,10 +433,10 @@ def configure_optimizers(self):
     return SGD([self.w.data(), self.b.data()], self.lr)
 ```
 
-## Data
+## 数据
 :label:`oo-design-data`
 
-The `DataModule` base class is the counterpart to `Module` for datasets. Each concrete dataset subclass implements `train_dataloader()` and `val_dataloader()` (typically delegating both to `get_dataloader(train=True/False)`):
+`DataModule` 基类是 `Module` 在数据侧的对等物。每个具体的数据集子类实现 `train_dataloader()` 和 `val_dataloader()`（通常都委托给 `get_dataloader(train=True/False)`）：
 
 ```{.python .input #oo-design-data}
 class DataModule(d2l.HyperParameters):  #@save
@@ -476,7 +454,7 @@ class DataModule(d2l.HyperParameters):  #@save
         return self.get_dataloader(train=False)
 ```
 
-Let us package our synthetic regression generator from :numref:`sec_synthetic-regression-data` into `SyntheticRegressionData(d2l.DataModule)`. It generates `num_train + num_val` examples up front (1,000 training and 1,000 validation examples by default) so that `Trainer` can track both training loss and held-out validation loss after every epoch:
+我们把 :numref:`sec_synthetic-regression-data` 的合成回归生成器打包进 `SyntheticRegressionData(d2l.DataModule)`。它一次性生成 `num_train + num_val` 个样本（默认 1,000 个训练样本和 1,000 个验证样本），让 `Trainer` 能在每个 epoch 后同时跟踪训练损失和留出的验证损失：
 
 ```{.python .input #synthetic-regression-data-generating-the-dataset-1}
 %%tab pytorch, tensorflow, mxnet
@@ -502,13 +480,13 @@ class SyntheticRegressionData(d2l.DataModule):  #@save
                                             key)
 ```
 
-### A Loader for Every Epoch
+### 每个 Epoch 一个加载器
 
 
-Inside `get_dataloader`, we want an object that can be iterated over once per epoch—reshuffling the training split at the start of every epoch while reading the validation split in deterministic order. A `get_tensorloader` method builds it from the split's tensors.
+在 `get_dataloader` 内部，我们想要一个每个 epoch 可迭代一次的对象——每个 epoch 开始时重新洗牌训练切分，而按确定顺序读取验证切分。`get_tensorloader` 方法用切分的张量构建它。
 
 :begin_tab:`jax, mxnet`
-We write this object from scratch as an `ArrayLoader` class, wrapping our slice-by-slice index permutation logic from :numref:`sec_linear_scratch`:
+我们从零写一个 `ArrayLoader` 类，包装 :numref:`sec_linear_scratch` 中逐切片的索引重排逻辑：
 :end_tab:
 
 ```{.python .input #synthetic-regression-data-reusable-data-loaders-1}
@@ -569,27 +547,19 @@ class ArrayLoader:  #@save
 ```
 
 :begin_tab:`pytorch`
-`TensorDataset` aligns tensors along their leading example axis, and `DataLoader`
-slices them into minibatches, reshuffling automatically on every pass whenever
-`shuffle=True`.
+`TensorDataset` 沿首样本轴对齐张量，`DataLoader` 把它们切成小批量，且只要 `shuffle=True`，每轮都会自动重新洗牌。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`from_tensor_slices` pairs examples across tensors, `shuffle` samples from a
-buffer (using the full split size for uniform training shuffles and `1` to
-preserve validation order), and `batch` groups them into minibatches.
+`from_tensor_slices` 跨张量配对样本，`shuffle` 从缓冲区抽样（训练用整个切分大小以保证均匀洗牌，验证用 `1` 以保持顺序），`batch` 把它们组成小批量。
 :end_tab:
 
 :begin_tab:`jax`
-`get_tensorloader` slices the requested split and wraps the tensors in an
-`ArrayLoader`.
+`get_tensorloader` 切出所请求的切分，并把张量包进 `ArrayLoader`。
 :end_tab:
 
 :begin_tab:`mxnet`
-`get_tensorloader` slices the requested split and wraps the tensors in an
-`ArrayLoader` (unlike Gluon's `DataLoader`, which assembles minibatches one
-sample at a time, `ArrayLoader` fetches an entire batch with one vectorized slice
-per tensor).
+`get_tensorloader` 切出所请求的切分，并把张量包进 `ArrayLoader`（与 Gluon 的 `DataLoader` 逐样本组装小批量不同，`ArrayLoader` 每个张量只用一次向量化切片就取回整批）。
 :end_tab:
 
 ```{.python .input #synthetic-regression-data-concise-implementation-of-the-data-loader-1}
@@ -628,8 +598,7 @@ def get_tensorloader(self, tensors, train, indices=slice(0, None)):
     return ArrayLoader(tensors, self.batch_size, shuffle=train)
 ```
 
-Now `SyntheticRegressionData.get_dataloader` is just two lines—slicing either the
-training split or the validation split and delegating to `get_tensorloader`:
+现在 `SyntheticRegressionData.get_dataloader` 只有两行——切出训练切分或验证切分，并委托给 `get_tensorloader`：
 
 ```{.python .input #synthetic-regression-data-concise-implementation-of-the-data-loader-2}
 @d2l.add_to_class(SyntheticRegressionData)  #@save
@@ -638,8 +607,7 @@ def get_dataloader(self, train):
     return self.get_tensorloader((self.X, self.y), train, i)
 ```
 
-Let us instantiate our synthetic dataset and repeat the two-pass test that
-tripped up our plain generator earlier:
+让我们实例化合成数据集，重做刚才让裸生成器栽跟头的两轮遍历测试：
 
 ```{.python .input #oo-design-a-loader-for-every-epoch-1}
 data = SyntheticRegressionData(w=d2l.tensor([2, -3.4]), b=4.2)
@@ -655,20 +623,18 @@ for _ in range(2):  # Each new pass starts in a new random order
     print('a new pass starts with labels', d2l.numpy(y[:3, 0]).round(2))
 ```
 
-This time, both passes yield all $32$ minibatches (ending with the $8$-example
-remainder), and every pass begins in a fresh random order. Better yet, we can
-query `len(loader)` directly without iterating through the dataset:
+这一次，两轮遍历都产出全部 $32$ 个小批量（以 $8$ 个样本的余数批收尾），而且每轮都以新的随机顺序开始。更好的是，不遍历数据集也能直接查询 `len(loader)`：
 
 ```{.python .input #synthetic-regression-data-concise-implementation-of-the-data-loader-4}
 len(loader)
 ```
 
-## Training
+## 训练
 :label:`oo-design-training`
 
-### The Training Loop and the History
+### 训练循环与历史记录
 
-Now we build `Trainer`, the engine that wires a `Module` and a `DataModule` together. Calling `trainer.fit(model, data)` prepares the data loaders, attaches the model and its optimizer, and runs `max_epochs` passes. In every epoch, `fit_epoch` sweeps through the training minibatches (updating parameters and averaging training metrics) and then calls `validate` over the validation minibatches, recording the epoch averages in `self.history` and updating a live `ProgressBoard` plot:
+现在构建 `Trainer`——把 `Module` 和 `DataModule` 接在一起的引擎。调用 `trainer.fit(model, data)` 会准备数据加载器，挂上模型及其优化器，并运行 `max_epochs` 轮。每个 epoch 中，`fit_epoch` 扫过训练小批量（更新参数并平均训练指标），然后对验证小批量调用 `validate`，把各 epoch 的均值记录进 `self.history`，并更新一块实时的 `ProgressBoard` 图：
 
 ```{.python .input #oo-design-training}
 class Trainer(d2l.HyperParameters):  #@save
@@ -689,17 +655,11 @@ class Trainer(d2l.HyperParameters):  #@save
 ```
 
 :begin_tab:`pytorch`
-To support learning-rate schedules in :numref:`sec_scheduler`, `prepare_optimizer`
-also unpacks an optional `(optimizer, scheduler)` tuple when returned by
-`configure_optimizers`.
+为了支持 :numref:`sec_scheduler` 中的学习率调度，若 `configure_optimizers` 返回可选的 `(optimizer, scheduler)` 元组，`prepare_optimizer` 也会将其解包。
 :end_tab:
 
 :begin_tab:`jax`
-`prepare_model` creates two parameter-sharing views of the model—one for training
-and one for evaluation—so layers like dropout and batch normalization behave
-appropriately in each mode. `prepare_optimizer` wraps the Optax gradient
-transformation in `nnx.Optimizer`, caching the transformation structure so
-repeated fits can reuse compiled JIT kernels.
+`prepare_model` 创建两个共享参数的模型视图——一个用于训练、一个用于评估——让 dropout 和批量归一化之类的层在各模式下行为得当。`prepare_optimizer` 把 Optax 的梯度变换包进 `nnx.Optimizer`，并缓存变换结构，让重复的拟合能复用编译好的 JIT 内核。
 :end_tab:
 
 ```{.python .input #oo-design-training-3}
@@ -742,11 +702,7 @@ def prepare_optimizer(self, model):
     self.optim = nnx.Optimizer(model, optimizer_cache[key], wrt=nnx.Param)
 ```
 
-The `fit(model, data)` method implements the same outer loop as the `train`
-function of :numref:`sec_linear_scratch`. After running the three setup hooks, it loops over `max_epochs`
-epochs: in each epoch, `fit_epoch()` sweeps through the training loader and
-returns mean training metrics, `validate()` evaluates the validation loader (when
-present), and `record()` logs and plots both.
+`fit(model, data)` 方法实现的外层循环与 :numref:`sec_linear_scratch` 的 `train` 函数相同。在运行三个准备钩子之后，它循环 `max_epochs` 个 epoch：每个 epoch 中，`fit_epoch()` 扫过训练加载器并返回训练指标均值，`validate()` 评估验证加载器（若存在），`record()` 则记录并绘制两者。
 
 ```{.python .input #oo-design-training-1}
 @d2l.add_to_class(Trainer)  #@save
@@ -772,26 +728,16 @@ def record(self, split, metrics, x):
         self.board.draw(x, metrics[name], f'{split}_{name}')
 ```
 
-Notice that `fit` exposes the current epoch number on `self.epoch` and returns
-nothing directly—every logged curve lives in `trainer.history`, a dictionary of
-lists keyed by split and metric name (`'train_loss'`, `'val_loss'`, and later
-`'val_acc'`). Thus `trainer.history['val_loss'][-1]` immediately retrieves the
-final validation loss. Sorting `'loss'` first ensures consistent curve colors on
-the progress board across models.
+注意，`fit` 把当前 epoch 编号暴露在 `self.epoch` 上，本身不返回任何东西——所有被记录的曲线都住在 `trainer.history` 里，那是一个按切分与指标名索引的列表字典（`'train_loss'`、`'val_loss'`，以及日后的 `'val_acc'`）。于是 `trainer.history['val_loss'][-1]` 立即取到最终验证损失。把 `'loss'` 排在最前，保证了进度板上各模型曲线颜色的一致性。
 
-The two curves are not drawn at the same positions, and
-:numref:`fig_oo_epoch_timeline` shows why. The training loss of epoch $e$ is a
-mean over all minibatch steps of that epoch, each taken with different
-parameters, so `fit` draws it in the middle of the epoch, at $e + \frac{1}{2}$.
-The validation loss is computed once, with the parameters the epoch ends on, and
-is drawn at $e + 1$.
+两条曲线并不画在同一位置，:numref:`fig_oo_epoch_timeline` 说明了原因。epoch $e$ 的训练损失是该 epoch 全部小批量步的均值，每步用的参数都不同，所以 `fit` 把它画在 epoch 的中点 $e + \frac{1}{2}$ 处。验证损失只计算一次，用的是该 epoch 结束时的参数，画在 $e + 1$ 处。
 
-![One epoch on the progress board. The losses of the individual minibatches (gray) fall as the parameters improve; their mean is the training loss, drawn at $e + \frac{1}{2}$. The validation loss is computed with the parameters at the end of the epoch and is drawn at $e + 1$.](../img/mdl-linreg-epoch-timeline.svg)
+![进度板上的一个 epoch。各小批量的损失（灰）随参数改进而下降；其均值即训练损失，画在 $e + \frac{1}{2}$ 处。验证损失用 epoch 结束时的参数计算，画在 $e + 1$ 处。](../img/mdl-linreg-epoch-timeline.svg)
 :label:`fig_oo_epoch_timeline`
 
-### Epoch Means
+### Epoch 均值
 
-Because the last minibatch of an epoch is often smaller than `batch_size` (for instance, $1{,}000 = 31 \times 32 + 8$), an unweighted average of per-batch mean losses would give the 8 examples in the final batch the exact same vote as the 32 examples in every earlier batch. Our `Averager` helper accumulates each batch's metric weighted by its batch size `n`, so `avg.mean()` always returns the exact per-example average across the entire split:
+由于一个 epoch 的最后一个小批量常常小于 `batch_size`（例如 $1{,}000 = 31 \times 32 + 8$），对逐批均值做不加权平均，会让末批的 8 个样本与此前每批的 32 个样本持有完全相同的一票。我们的 `Averager` 辅助类按各批的批大小 `n` 加权累加指标，因此 `avg.mean()` 返回的总是整个切分上精确的逐样本平均：
 
 ```{.python .input #linear-regression-scratch-training-5}
 class Averager:  #@save
@@ -810,9 +756,9 @@ class Averager:  #@save
         return {name: float(self.sums[name]) / self.n for name in names}
 ```
 
-### Training and Validation Passes
+### 训练与验证循环
 
-Next, `validate` and `fit_epoch` execute the per-batch validation and training loops across our four frameworks (with optional gradient clipping `gradient_clip_val` ready for recurrent networks in :numref:`chap_rnn`):
+接着，`validate` 和 `fit_epoch` 在四个框架上执行逐批的验证与训练循环（并备有可选的梯度裁剪 `gradient_clip_val`，供 :numref:`chap_rnn` 的循环网络使用）：
 
 ```{.python .input #linear-regression-scratch-training-1  n=15}
 @d2l.add_to_class(d2l.Trainer)  #@save
@@ -820,40 +766,22 @@ def prepare_batch(self, batch):
     return batch
 ```
 
-Because this exact trainer will run every model throughout the rest of the book,
-it is slightly longer than bare linear regression requires—yet its algorithmic
-core is still the exact four-step SGD cycle of :numref:`fig_linreg_sgd_cycle`
-(forward pass, loss, backward pass, and parameter update),
-with a few forward-looking hooks for later chapters that remain dormant here.
+因为这个训练器将原样运行本书余下每个模型，它比裸的线性回归所需的略长——但其算法核心仍是 :numref:`fig_linreg_sgd_cycle` 的精确四步 SGD 循环（前向计算、损失、反向传播、参数更新），外加几个面向后续章节、目前处于休眠的钩子。
 
 :begin_tab:`pytorch`
-The two `if` blocks are hooks for gradient clipping and learning-rate schedulers.
-Calling `.detach()` before passing metrics to `Averager` prevents the running
-loss sum from retaining the computational graph of every minibatch in memory, and
-`model.train()`/`model.eval()` toggle layers such as dropout and batch
-normalization once we introduce them.
+两个 `if` 块是梯度裁剪和学习率调度器的钩子。在把指标传给 `Averager` 前调用 `.detach()`，可防止滚动累加的损失把每个小批量的计算图都留在内存中；`model.train()`/`model.eval()` 则在我们引入 dropout 和批量归一化后切换这些层的行为。
 :end_tab:
 
 :begin_tab:`mxnet`
-`self.optim.step(1)` passes a batch size of `1` since our loss is already a
-minibatch mean. Calling `wait_to_read()` on the previous batch's loss keeps
-Python at most one minibatch ahead of MXNet's asynchronous backend, bounding
-memory usage.
+`self.optim.step(1)` 传入批大小 `1`，因为我们的损失已经是小批量均值。对上一批损失调用 `wait_to_read()`，让 Python 最多比 MXNet 的异步后端领先一个小批量，从而约束内存占用。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Because executing TensorFlow operations eagerly one by one from Python incurs
-heavy overhead, this `prepare_model` override runs one dummy forward pass (so
-Keras materializes all layer variables) and wraps `train_step` and `val_step`
-with `tf.function` to compile them into fast fused graphs.
+由于从 Python 逐个急切执行 TensorFlow 开销很大，这个 `prepare_model` 覆写会先跑一次哑前向（让 Keras 具现所有层变量），再用 `tf.function` 包装 `train_step` 和 `val_step`，把它们编译成快速的融合计算图。
 :end_tab:
 
 :begin_tab:`jax`
-Decorating `_trainer_train_step` and `_trainer_validation_step` with `@nnx.jit`
-compiles the forward pass, loss, gradient, and optimizer update into a single
-fused XLA computation. Passing `has_aux=True` lets `nnx.grad` differentiate
-`out['loss']` while returning the full metrics dictionary alongside the
-gradients.
+用 `@nnx.jit` 装饰 `_trainer_train_step` 和 `_trainer_validation_step`，把前向、损失、梯度和优化器更新编译成单个融合的 XLA 计算。传 `has_aux=True` 让 `nnx.grad` 对 `out['loss']` 求导，同时把完整的指标字典与梯度一起返回。
 :end_tab:
 
 ```{.python .input #linear-regression-scratch-training-2  n=16}
@@ -987,9 +915,9 @@ def validate(self):
     return metrics.mean()
 ```
 
-### The Progress Board
+### 进度板
 
-Finally, `ProgressBoard` renders live epoch-by-epoch learning curves during notebook execution (and can be silenced via `trainer.board.display = False` whenever we run silent sweeps):
+最后，`ProgressBoard` 在笔记本执行时实时渲染逐 epoch 的学习曲线（静默批量运行时可通过 `trainer.board.display = False` 关闭显示）：
 
 ```{.python .input #oo-design-utilities-6}
 class ProgressBoard(d2l.HyperParameters):  #@save
@@ -1014,9 +942,9 @@ class ProgressBoard(d2l.HyperParameters):  #@save
         raise NotImplementedError
 ```
 
-## Training Linear Regression Again
+## 再次训练线性回归
 
-Let us test our newly assembled `Module`, `DataModule`, and `Trainer` classes end-to-end by training `LinearRegressionScratch` on `SyntheticRegressionData` for 10 epochs and checking the recovered parameters:
+让我们端到端地测试新组装的 `Module`、`DataModule` 和 `Trainer` 类：在 `SyntheticRegressionData` 上训练 `LinearRegressionScratch` 共 10 个 epoch，并检查恢复的参数：
 
 ```{.python .input #oo-design-training-linear-regression-again-1}
 model = LinearRegressionScratch(2, lr=0.03)
@@ -1025,12 +953,7 @@ trainer.board.yscale = 'log'
 trainer.fit(model, data)
 ```
 
-The validation loss traces the exact same trajectory as in
-:numref:`sec_linear_scratch`, plunging roughly $7\times$ per epoch until it hits
-the noise floor near $5 \times 10^{-5}$, with the training curve lying right on
-top of it (with only $3$ parameters and $1{,}000$ examples, the model barely
-memorizes any label noise). Let us verify the final validation loss and parameter
-recovery errors numerically:
+验证损失走出与 :numref:`sec_linear_scratch` 完全相同的轨迹：每个 epoch 约缩小 $7\times$，直到在 $5 \times 10^{-5}$ 附近的噪声底走平，而训练曲线就压在它上面（只有 $3$ 个参数、$1{,}000$ 个样本，模型几乎记不住任何标签噪声）。让我们数值地核验最终验证损失与参数恢复误差：
 
 ```{.python .input #oo-design-training-linear-regression-again-2}
 %%tab pytorch, tensorflow
@@ -1059,103 +982,48 @@ print('error in w:', ', '.join(f'{e:.1e}' for e in w_error))
 print('error in b:', ', '.join(f'{e:.1e}' for e in b_error))
 ```
 
-Both training and validation loss drop smoothly to the $0.00005$ noise floor, and the recovered parameters match $(\mathbf{w}^*, b^*)$ to within about a thousandth, confirming that our object-oriented harness reproduces our standalone scratch loop while freeing future chapters from boilerplate. In :numref:`sec_linear_concise`, we take the next step and replace our hand-written tensors, squared loss, and `SGD` class with each framework's built-in layers, losses, and optimizers.
+训练与验证损失都平滑地降到 $0.00005$ 的噪声底，恢复的参数在千分之一左右吻合 $(\mathbf{w}^*, b^*)$——这确认了面向对象的框架复现了独立的从零循环，同时把未来的章节从样板中解放出来。在 :numref:`sec_linear_concise` 中，我们再进一步，用手写的张量、平方损失和 `SGD` 类换成各框架内置的层、损失与优化器。
 
-## Summary
+## 小结
 
-To keep later chapters focused on modeling rather than repetitive training boilerplate, the `d2l` library separates models (`Module`), datasets (`DataModule`), and optimization loops (`Trainer`), supported by `@add_to_class`, `HyperParameters`, `Averager`, and `ProgressBoard`. `DataModule` returns multi-epoch loaders that reshuffle training examples on every pass without exhausting after one epoch, while `Averager` weights each minibatch metric by its example count so partial final batches never skew epoch-level means. Because `Module` exposes a clean return-value contract (`training_step`, `validation_step`, and `configure_optimizers`), any model—whether built from raw tensors like `LinearRegressionScratch` or from framework layers—trains and validates through the same `trainer.fit(model, data)` call.
+为了让后续章节专注于建模而非重复的训练样板，`d2l` 库把模型（`Module`）、数据集（`DataModule`）和优化循环（`Trainer`）分开，并辅以 `@add_to_class`、`HyperParameters`、`Averager` 和 `ProgressBoard`。`DataModule` 返回可跨多轮使用的加载器，每轮重新洗牌训练样本而不会在一轮后耗尽；`Averager` 按样本数加权每个小批量指标，使不完整的末批永远不会扭曲 epoch 级的均值。由于 `Module` 暴露了干净的返回值契约（`training_step`、`validation_step` 和 `configure_optimizers`），任何模型——无论是像 `LinearRegressionScratch` 那样由原始张量构建，还是由框架层构建——都通过同一个 `trainer.fit(model, data)` 调用来训练和验证。
 
-## Exercises
+## 练习
 
-1. **Reading the training curves.** The trainer draws the mean training
-   loss of each epoch at the middle of the epoch and the validation loss
-   at its end.
-    1. Early in training, the training curve often lies above the
-       validation curve, although both sets of examples come from the same
-       distribution. Explain why from the way the two means are computed.
-    1. Suppose `fit` computed the training loss like the validation loss,
-       with the parameters at the end of each epoch. What would this cost
-       per epoch, and what would the gap between the two curves then
-       measure?
+1. **读懂训练曲线。** 训练器把每个 epoch 的平均训练损失画在 epoch 中点，把验证损失画在 epoch 末尾。
+    1. 训练早期，训练曲线常常位于验证曲线之上，尽管两组样本来自同一分布。从两个均值的计算方式解释原因。
+    1. 假设 `fit` 像验证损失那样计算训练损失——用每个 epoch 结束时的参数。这会让每个 epoch 付出什么代价？此后两条曲线之间的差距又度量什么？
 
-1. [code] **Early stopping.** Training for a fixed number of epochs may
-   stop too early or too late. Write a subclass of `d2l.Trainer` whose
-   `fit` ends training once the validation loss has not decreased for
-   `patience` consecutive epochs, deciding from `self.history` alone.
-   Explain why no model or dataset class has to change. Test your trainer
-   on the synthetic regression data with a large `max_epochs`.
+1. [code] **早停。** 固定 epoch 数的训练可能停得太早或太晚。编写一个 `d2l.Trainer` 的子类：一旦验证损失连续 `patience` 个 epoch 没有下降，其 `fit` 就结束训练，且只从 `self.history` 判断。解释为什么任何模型类或数据集类都不必改动。在合成回归数据上用较大的 `max_epochs` 测试你的训练器。
 
 
-1. [code] **Planck's law.** ● The same `Module` and `Trainer` fit any model
-   whose loss can be differentiated, not only a linear one. Use
-   [Planck's law](https://en.wikipedia.org/wiki/Planck%27s_law) to
-   determine the temperature of a black body from measurements of its
-   spectral radiance at several wavelengths. The spectral radiance is
+1. [code] **普朗克定律。** ● 同一套 `Module` 和 `Trainer` 能拟合任何损失可微的模型，不止是线性模型。用[普朗克定律](https://en.wikipedia.org/wiki/Planck%27s_law)，从黑体在若干波长上光谱辐亮度的测量值确定其温度。光谱辐亮度为
 
     $$B(\lambda, T) = \frac{2 hc^2}{\lambda^5} \cdot \left(\exp \frac{h c}{\lambda k T} - 1\right)^{-1},$$
 
-    where $\lambda$ is the wavelength, $T$ is the temperature, $c$ is the
-    speed of light, $h$ is Planck's constant, and $k$ is the Boltzmann
-    constant. Generate measurements at a known $T$, then write a
-    `d2l.Module` subclass whose `forward` computes $B(\lambda, T)$ with $T$
-    as its only parameter and fit it with `d2l.Trainer`. Choose units in
-    which $B$ and $T$ are of order one before fitting.
+    其中 $\lambda$ 是波长，$T$ 是温度，$c$ 是光速，$h$ 是普朗克常数，$k$ 是玻尔兹曼常数。在已知 $T$ 下生成测量值，然后编写一个 `d2l.Module` 子类：其 `forward` 以 $T$ 为唯一参数计算 $B(\lambda, T)$，并用 `d2l.Trainer` 拟合。拟合前先选择让 $B$ 与 $T$ 都在一个数量级上的单位。
 
 :begin_tab:`mxnet`
-1. **A partial last minibatch.** With 1,000 examples per split and
-   `batch_size=32`, each loader ends a pass with a partial minibatch of 8
-   examples. `ArrayLoader` discards it when given `drop_last=True`. The
-   training loader reshuffles every epoch, whereas the validation loader
-   reads in a fixed order. For each loader, state which examples a
-   discarded partial minibatch leaves out over many epochs, and decide for
-   which loader discarding is acceptable.
+1. **不完整的末批小批量。** 每个切分 1,000 个样本、`batch_size=32` 时，每个加载器都以一个 8 样本的不完整小批量收尾。给定 `drop_last=True` 时 `ArrayLoader` 会丢弃它。训练加载器每个 epoch 重新洗牌，验证加载器则按固定顺序读取。对每个加载器，说明多次 epoch 之下被丢弃的不完整小批量会漏掉哪些样本，并判断对哪个加载器而言丢弃是可以接受的。
 :end_tab:
 
 :begin_tab:`pytorch`
-1. **A partial last minibatch.** With 1,000 examples per split and
-   `batch_size=32`, each loader ends a pass with a partial minibatch of 8
-   examples. `DataLoader` discards it when given `drop_last=True`. The
-   training loader reshuffles every epoch, whereas the validation loader
-   reads in a fixed order. For each loader, state which examples a discarded
-   partial minibatch leaves out over many epochs, and decide for which
-   loader discarding is acceptable.
+1. **不完整的末批小批量。** 每个切分 1,000 个样本、`batch_size=32` 时，每个加载器都以一个 8 样本的不完整小批量收尾。给定 `drop_last=True` 时 `DataLoader` 会丢弃它。训练加载器每个 epoch 重新洗牌，验证加载器则按固定顺序读取。对每个加载器，说明多次 epoch 之下被丢弃的不完整小批量会漏掉哪些样本，并判断对哪个加载器而言丢弃是可以接受的。
 :end_tab:
 
 :begin_tab:`tensorflow`
-1. **A partial last minibatch.** With 1,000 examples per split and
-   `batch_size=32`, each loader ends a pass with a partial minibatch of 8
-   examples. `Dataset.batch` discards it when given `drop_remainder=True`.
-   The training loader reshuffles every epoch, whereas the validation loader
-   reads in a fixed order. For each loader, state which examples a discarded
-   partial minibatch leaves out over many epochs, and decide for which
-   loader discarding is acceptable.
+1. **不完整的末批小批量。** 每个切分 1,000 个样本、`batch_size=32` 时，每个加载器都以一个 8 样本的不完整小批量收尾。给定 `drop_remainder=True` 时 `Dataset.batch` 会丢弃它。训练加载器每个 epoch 重新洗牌，验证加载器则按固定顺序读取。对每个加载器，说明多次 epoch 之下被丢弃的不完整小批量会漏掉哪些样本，并判断对哪个加载器而言丢弃是可以接受的。
 :end_tab:
 
 :begin_tab:`jax`
-1. **A partial last minibatch.** With 1,000 examples per split and
-   `batch_size=32`, each loader ends a pass with a partial minibatch of 8
-   examples. `ArrayLoader` discards it when given `drop_last=True`.
-    1. The training loader reshuffles every epoch, whereas the validation
-       loader reads in a fixed order. For each loader, state which examples
-       a discarded partial minibatch leaves out over many epochs, and decide
-       for which loader discarding is acceptable.
-    1. A compiled step is compiled once for every new input shape. Count
-       the compilations of the training and validation steps that keeping
-       the partial minibatch causes over ten epochs, and compare their cost
-       with that of discarding 8 examples in every epoch.
+1. **不完整的末批小批量。** 每个切分 1,000 个样本、`batch_size=32` 时，每个加载器都以一个 8 样本的不完整小批量收尾。给定 `drop_last=True` 时 `ArrayLoader` 会丢弃它。
+    1. 训练加载器每个 epoch 重新洗牌，验证加载器则按固定顺序读取。对每个加载器，说明多次 epoch 之下被丢弃的不完整小批量会漏掉哪些样本，并判断对哪个加载器而言丢弃是可以接受的。
+    1. 编译的步骤对每个新的输入形状都要编译一次。数一数保留不完整小批量会让训练步和验证步在十个 epoch 内各编译多少次，并与每个 epoch 丢弃 8 个样本的代价比较。
 :end_tab:
 
-1. [code] **On-the-fly generation.** Write a `DataModule` subclass that
-   stores no $\mathbf{X}$ or $\mathbf{y}$. Its training loader instead draws
-   every minibatch fresh from the data-generating process when the
-   minibatch is requested.
-    1. A stream of fresh minibatches has no natural end, yet the `Trainer`
-       ends an epoch only when a pass over the training loader ends. Decide
-       how many minibatches one epoch yields, make every pass stop there,
-       and make `len` return that number.
-    1. Decide whether the validation loader should also draw fresh examples
-       on every pass, and implement your choice. Justify it by what the
-       validation loss is used for.
+1. [code] **即时生成。** 编写一个不存储任何 $\mathbf{X}$ 或 $\mathbf{y}$ 的 `DataModule` 子类。它的训练加载器改为在每次被请求小批量时，从数据生成过程即时抽出一个新小批量。
+    1. 新小批量组成的流没有天然的终点，但 `Trainer` 只在扫完一遍训练加载器时才结束一个 epoch。决定一个 epoch 产出多少个小批量，让每轮都停在那里，并让 `len` 返回该数。
+    1. 决定验证加载器是否也应在每轮即时抽取新样本，并实现你的选择。用验证损失的用途来论证。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/6645)
@@ -1179,13 +1047,13 @@ To keep later chapters focused on modeling rather than repetitive training boile
 ::: {.cover}
 [Dive into Deep Learning · §2.4]{.kicker}
 
-Object-Oriented Design for Deep Learning<br>
-**Module · DataModule · Trainer · reusable data loaders · size-weighted epoch means**
+面向对象的深度学习设计<br>
+**Module · DataModule · Trainer · 可复用数据加载器 · 按样本数加权的 epoch 均值**
 :::
 :::
 
-::: {.slide title="Why Decouple Models, Datasets, and Training Loops?"}
-[Software Architecture Motivation]{.kicker}
+::: {.slide title="为什么解耦模型、数据集与训练循环？"}
+[软件架构动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1198,7 +1066,7 @@ for epoch in range(num_epochs):
     record(epoch, val_loss)                     # owned by Trainer
 ```
 
-- **Separation of concerns:** Factoring every experiment into `DataModule`, `Module`, and `Trainer` replaces $N \times M$ duplicated loops with one reusable harness.
+- **关注点分离：** 把每个实验分解到 `DataModule`、`Module` 和 `Trainer`，用一套可复用的框架取代 $N \times M$ 份重复的循环。
 :::
 
 ::: {.col .fig}
@@ -1207,14 +1075,14 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="The Three Core Abstractions of the d2l Harness"}
-[Class Responsibilities & Interfaces]{.kicker}
+::: {.slide title="d2l 框架的三个核心抽象"}
+[类的职责与接口]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **`DataModule` (data):** Owns raw arrays/files and split indices, exposing `train_dataloader()` and `val_dataloader()`.
-- **`Module` (models):** Owns trainable parameters and layers, defining `forward(X)`, `loss(y_hat, y)`, `training_step(batch)`, and `configure_optimizers()`.
-- **`Trainer` (training loop):** Connects any `Module` to any `DataModule` via `fit(model, data)`, driving `fit_epoch()`, `validate()`, and `ProgressBoard`.
+- **`DataModule`（数据）：** 持有原始数组/文件与切分索引，暴露 `train_dataloader()` 和 `val_dataloader()`。
+- **`Module`（模型）：** 持有可训练参数与层，定义 `forward(X)`、`loss(y_hat, y)`、`training_step(batch)` 和 `configure_optimizers()`。
+- **`Trainer`（训练循环）：** 经 `fit(model, data)` 把任意 `Module` 接到任意 `DataModule`，驱动 `fit_epoch()`、`validate()` 和 `ProgressBoard`。
 :::
 
 ::: {.col .fig .big}
@@ -1223,8 +1091,8 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="Notebook Utilities: add_to_class & HyperParameters"}
-[Clean Literate Code]{.kicker}
+::: {.slide title="笔记本工具：add_to_class 与 HyperParameters"}
+[干净的文学化代码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1232,7 +1100,7 @@ for epoch in range(num_epochs):
 
 @oo-design-utilities-3
 
-- **Incremental methods & auto-binding:** `@add_to_class(Class)` attaches methods across notebook cells, while `self.save_hyperparameters()` binds `__init__` arguments onto `self` automatically.
+- **增量方法与自动绑定：** `@add_to_class(Class)` 跨笔记本单元附加方法，`self.save_hyperparameters()` 自动把 `__init__` 参数绑到 `self` 上。
 :::
 
 ::: {.col .fig}
@@ -1241,14 +1109,14 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="The Module Base Class Contract"}
-[Model Abstraction]{.kicker}
+::: {.slide title="Module 基类的契约"}
+[模型抽象]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Forward & loss (`forward`, `loss`):** `forward(X)` delegates to `self.net(X)` by default; `loss(y_hat, y)` computes the per-minibatch scalar objective.
-- **Step hooks (`training_step`, `validation_step`):** Unpack `*batch[:-1]` and `batch[-1]` and return a scalar loss or metric dict (normalized via `as_metrics`).
-- **Zero trainer coupling:** Models never print, plot, or mutate trainer state directly.
+- **前向与损失（`forward`、`loss`）：** `forward(X)` 默认委托给 `self.net(X)`；`loss(y_hat, y)` 计算逐小批量的标量目标。
+- **步骤钩子（`training_step`、`validation_step`）：** 解包 `*batch[:-1]` 与 `batch[-1]`，返回标量损失或指标字典（经 `as_metrics` 归一）。
+- **与训练器零耦合：** 模型绝不直接打印、绘图或改动训练器状态。
 :::
 
 ::: {.col .fig .big}
@@ -1257,7 +1125,7 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="Packaging From-Scratch Linear Regression Into a Module"}
+::: {.slide title="把从零实现的线性回归打包进 Module"}
 [LinearRegressionScratch]{.kicker}
 
 ::: {.cols .vc}
@@ -1266,7 +1134,7 @@ for epoch in range(num_epochs):
 
 @linear-regression-scratch-defining-the-model-2
 
-- **Parameter registration:** Registering the raw tensors as module parameters makes them discoverable for gradients and device transfer.
+- **参数注册：** 把原始张量注册为模块参数，使其可被梯度计算和设备迁移发现。
 :::
 
 ::: {.col .fig}
@@ -1275,8 +1143,8 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="Packaging Our Scratch SGD Update Into an Optimizer"}
-[The Optimizer Interface]{.kicker}
+::: {.slide title="把从零的 SGD 更新包装成优化器"}
+[优化器接口]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1291,14 +1159,14 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="DataModule and Reusable Multi-Epoch Data Loaders"}
-[Data Pipeline Abstraction]{.kicker}
+::: {.slide title="DataModule 与可复用的多轮数据加载器"}
+[数据流水线抽象]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @synthetic-regression-data-concise-implementation-of-the-data-loader-2
 
-- **Why a reusable loader beats a bare generator:** A Python `yield` generator exhausts after epoch 1, whereas the loader returned by `get_tensorloader` creates a fresh reshuffled iterator on every epoch and supports `len(loader)` in $O(1)$ time.
+- **可复用加载器为何胜过裸生成器：** Python 的 `yield` 生成器在第 1 轮后就耗尽，而 `get_tensorloader` 返回的加载器在每个 epoch 都创建一个新洗牌的迭代器，并以 $O(1)$ 支持 `len(loader)`。
 :::
 
 ::: {.col .fig}
@@ -1307,24 +1175,24 @@ for epoch in range(num_epochs):
 :::
 :::
 
-::: {.slide title="Verifying Multi-Epoch Reshuffling on Synthetic Data"}
-[Loader Behavior]{.kicker}
+::: {.slide title="在合成数据上验证多轮重洗牌"}
+[加载器行为]{.kicker}
 
-Calling `data.train_dataloader()` returns a reusable loader that yields $32$ minibatches (ending with the $8$-example remainder) on every pass, starting in a fresh random permutation each epoch:
+调用 `data.train_dataloader()` 返回可复用的加载器：每轮产出 $32$ 个小批量（以 $8$ 样本余数批收尾），每个 epoch 以新的随机排列开始：
 
 @!synthetic-regression-data-concise-implementation-of-the-data-loader-3
 
 @synthetic-regression-data-concise-implementation-of-the-data-loader-4
 :::
 
-::: {.slide title="Pitfall: Unweighted Batch Averages Skew Epoch Means"}
-[Size-Weighted Epoch Means]{.kicker}
+::: {.slide title="陷阱：不加权的批均值会扭曲 epoch 均值"}
+[按样本数加权的 epoch 均值]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @linear-regression-scratch-training-5
 
-- **Exact example weighting:** As $1{,}000 = 31 \times 32 + 8$, an unweighted mean overweights the last 8 examples by $4\times$; `Averager` weights each batch by its size $n_b$.
+- **精确的样本加权：** 由于 $1{,}000 = 31 \times 32 + 8$，不加权平均把末尾 8 个样本的权重放大 $4\times$；`Averager` 按每批大小 $n_b$ 加权。
 :::
 
 ::: {.col .fig}
@@ -1333,18 +1201,18 @@ Calling `data.train_dataloader()` returns a reusable loader that yields $32$ min
 :::
 :::
 
-::: {.slide title="The Trainer Outer Loop and Per-Epoch History"}
-[Driving the Training Cycle]{.kicker}
+::: {.slide title="Trainer 外层循环与逐 epoch 历史"}
+[驱动训练循环]{.kicker}
 
 @oo-design-training-1
 :::
 
-::: {.slide title="Where Train and Validation Points Land"}
-[Driving the Training Cycle]{.kicker}
+::: {.slide title="训练点与验证点落在哪里"}
+[驱动训练循环]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mid-epoch vs. end-of-epoch coordinates:** `fit_epoch()` averages training loss across updates and plots at $x = \text{epoch} + 0.5$, whereas `validate()` evaluates end-of-epoch weights at $x = \text{epoch} + 1.0$.
+- **epoch 中点 vs. epoch 末尾坐标：** `fit_epoch()` 跨更新平均训练损失并画在 $x = \text{epoch} + 0.5$，而 `validate()` 评估 epoch 末尾的权重并画在 $x = \text{epoch} + 1.0$。
 :::
 
 ::: {.col .fig}
@@ -1353,8 +1221,8 @@ Calling `data.train_dataloader()` returns a reusable loader that yields $32$ min
 :::
 :::
 
-::: {.slide title="Inside fit_epoch and validate: The Four-Step Core" only="pytorch"}
-[Per-Minibatch Execution]{.kicker}
+::: {.slide title="fit_epoch 与 validate 内部：四步核心" only="pytorch"}
+[逐小批量执行]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1369,7 +1237,7 @@ for batch in map(self.prepare_batch, self.train_dataloader):
 return metrics.mean()
 ```
 
-- **Graph detachment:** Calling `.detach()` on the logged metrics frees each batch's autograd graph immediately.
+- **计算图脱钩：** 对要记录的指标调用 `.detach()`，立即释放每个批的 autograd 图。
 :::
 
 ::: {.col .fig}
@@ -1378,46 +1246,46 @@ return metrics.mean()
 :::
 :::
 
-::: {.slide title="Inside fit_epoch and validate: The Four-Step Core" only="tensorflow"}
-[Per-Minibatch Execution]{.kicker}
+::: {.slide title="fit_epoch 与 validate 内部：四步核心" only="tensorflow"}
+[逐小批量执行]{.kicker}
 
-- **Compiled step:** `train_step` records the forward pass under `tf.GradientTape`, computes the gradients, and applies them; `prepare_model` wraps it in `tf.function`, so the whole step runs as one compiled graph.
-- **Thin outer loop:** `fit_epoch` only feeds minibatches to the compiled step and adds each returned metric to the size-weighted `Averager`.
+- **编译的步骤：** `train_step` 在 `tf.GradientTape` 下记录前向、算梯度并施加更新；`prepare_model` 用 `tf.function` 包装它，使整个步骤以单个编译图运行。
+- **薄的外层循环：** `fit_epoch` 只把小批量喂给编译的步骤，并把每个返回的指标加进按样本数加权的 `Averager`。
 :::
 
-::: {.slide title="Inside fit_epoch and validate: The Four-Step Core" only="jax"}
-[Per-Minibatch Execution]{.kicker}
+::: {.slide title="fit_epoch 与 validate 内部：四步核心" only="jax"}
+[逐小批量执行]{.kicker}
 
-- **Compiled step:** `_trainer_train_step` computes the loss and gradients with `nnx.grad(..., has_aux=True)` and updates the optimizer, all inside one `@nnx.jit`-compiled XLA computation.
-- **Thin outer loop:** `fit_epoch` only feeds minibatches to the compiled step and adds each returned metric to the size-weighted `Averager`.
+- **编译的步骤：** `_trainer_train_step` 用 `nnx.grad(..., has_aux=True)` 计算损失与梯度并更新优化器，全部在一个 `@nnx.jit` 编译的 XLA 计算内完成。
+- **薄的外层循环：** `fit_epoch` 只把小批量喂给编译的步骤，并把每个返回的指标加进按样本数加权的 `Averager`。
 :::
 
-::: {.slide title="Inside fit_epoch and validate: The Four-Step Core" only="mxnet"}
-[Per-Minibatch Execution]{.kicker}
+::: {.slide title="fit_epoch 与 validate 内部：四步核心" only="mxnet"}
+[逐小批量执行]{.kicker}
 
-- **Four steps per minibatch:** `fit_epoch` records the forward pass and loss under `autograd.record()`, calls `backward()`, and applies `self.optim.step(1)` (our loss is already a minibatch mean).
-- **Bounded asynchrony:** Waiting on the previous batch's loss (`wait_to_read()`) keeps Python at most one minibatch ahead of MXNet's asynchronous backend.
+- **每批四步：** `fit_epoch` 在 `autograd.record()` 下记录前向与损失，调用 `backward()`，并施加 `self.optim.step(1)`（我们的损失已是小批量均值）。
+- **有界的异步：** 等待上一批的损失（`wait_to_read()`）让 Python 最多比 MXNet 的异步后端领先一个小批量。
 :::
 
-::: {.slide title="The ProgressBoard Live Plotting Interface"}
-[Visualizing Training Progress]{.kicker}
+::: {.slide title="ProgressBoard 实时绘图接口"}
+[可视化训练进度]{.kicker}
 
-`ProgressBoard` redraws live training and validation curves in place:
+`ProgressBoard` 原位重绘实时的训练与验证曲线：
 
 @oo-design-utilities-6
 :::
 
-::: {.slide title="ProgressBoard: Plot Coordinates and Headless Mode"}
-[Visualizing Training Progress]{.kicker}
+::: {.slide title="ProgressBoard：绘图坐标与无头模式"}
+[可视化训练进度]{.kicker}
 
-- **Mid-epoch training vs. end-of-epoch validation:** Drawing `'train_loss'` at $x = \text{epoch} + 0.5$ and `'val_loss'` at $x = \text{epoch} + 1.0$ aligns each curve with the average point in time at which its parameters were evaluated.
-- **Headless / sweep mode:** Setting `trainer.board.display = False` disables figure rendering while still populating `trainer.history` for hyperparameter sweeps.
+- **epoch 中点的训练 vs. epoch 末尾的验证：** 把 `'train_loss'` 画在 $x = \text{epoch} + 0.5$、`'val_loss'` 画在 $x = \text{epoch} + 1.0$，使每条曲线与其参数被评估的平均时刻对齐。
+- **无头 / 批量模式：** 设 `trainer.board.display = False` 关闭图形渲染，同时仍为超参数扫描填充 `trainer.history`。
 :::
 
-::: {.slide title="End-to-End Check: Training LinearRegressionScratch"}
-[Reproducing the Scratch Benchmark]{.kicker}
+::: {.slide title="端到端检查：训练 LinearRegressionScratch"}
+[复现从零实现的基准]{.kicker}
 
-`Trainer(max_epochs=10)` on `LinearRegressionScratch(2, lr=0.03)` reproduces the $7\times$-per-epoch convergence and parameter recovery to within about $10^{-3}$:
+在 `LinearRegressionScratch(2, lr=0.03)` 上运行 `Trainer(max_epochs=10)`，复现每轮 $7\times$ 的收敛与 $10^{-3}$ 左右的参数恢复：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1425,8 +1293,8 @@ return metrics.mean()
 
 @!oo-design-training-linear-regression-again-2
 
-- **Overlapping train and val curves:** With only $3$ parameters and $1{,}000$ examples, memorization is impossible and validation loss tracks training loss down to $\sigma^2/2 = 5 \times 10^{-5}$.
-- **Ready for the concise implementation:** The next section swaps in built-in layers, losses, and optimizers without touching `SyntheticRegressionData` or `Trainer`.
+- **重合的训练与验证曲线：** 只有 $3$ 个参数、$1{,}000$ 个样本，记忆无从谈起，验证损失与训练损失一起降到 $\sigma^2/2 = 5 \times 10^{-5}$。
+- **为简洁实现做好准备：** 下一节换入内置层、损失与优化器，不触碰 `SyntheticRegressionData` 或 `Trainer`。
 :::
 
 ::: {.col .fig}
@@ -1435,32 +1303,32 @@ return metrics.mean()
 :::
 :::
 
-::: {.slide title="Concept Check: Averager Math, Curve Timing & Design"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自查：Averager 算术、曲线时序与设计"}
+[检验你的理解]{.kicker}
 
-Test your grasp of the object-oriented training harness on these three questions:
+用这三道题检验你对面向对象训练框架的掌握：
 
-1. **Size-weighted `Averager` calculation:** On $1{,}000$ validation examples in minibatches of $32$ ($31$ batches of $32$ and $1$ batch of $8$), suppose the $31$ full batches each have mean loss $0.010$ while the final $8$-example batch has mean loss $0.050$. What epoch mean does `Averager` report, and what would an unweighted average of the $32$ batch means report?
-2. **Why training loss sits above validation loss early on:** In epoch 1, why does the plotted training loss often sit *higher* than the validation loss even when both splits come from the exact same distribution?
-3. **Where to extend:** Which class and method do you modify to (a) report classification accuracy alongside loss, (b) switch from SGD to Adam, or (c) add early stopping when validation loss plateaus?
+1. **按样本数加权的 `Averager` 计算：** $1{,}000$ 个验证样本、小批量为 $32$（$31$ 个满批与 $1$ 个 $8$ 样本批），设 $31$ 个满批的平均损失都是 $0.010$，而末批 $8$ 样本的平均损失为 $0.050`。`Averager` 报告的 epoch 均值是多少？$32$ 个批均值的不加权平均又是多少？
+2. **为何训练损失早期高于验证损失：** 第 1 个 epoch 中，即便两个切分来自完全相同的分布，画出的训练损失为何常常*高于*验证损失？
+3. **扩展点：** 要 (a) 在损失之外报告分类准确率、(b) 从 SGD 换成 Adam、(c) 在验证损失走平时加入早停，分别应修改哪个类、哪个方法？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. `Averager` reports $(992 \times 0.010 + 8 \times 0.050) / 1000 = 0.01032$. Unweighted batch averaging reports $(31 \times 0.010 + 1 \times 0.050) / 32 = 0.01125$—a $9\%$ overestimate because the $8$ noisy examples receive $4\times$ their true weight.
-2. `fit_epoch()` averages the training loss over the course of the epoch (starting from high initial loss at step 1, plotted at $x = 0.5$), whereas `validate()` evaluates the model *after* all $32$ gradient steps of the epoch have already lowered the loss (plotted at $x = 1.0$).
-3. (a) Override `Module.validation_step` to return `{'loss': ..., 'acc': ...}`; (b) change `Module.configure_optimizers`; (c) subclass `Trainer.fit` once to inspect `self.history['val_loss']`—no model or dataset class needs to change.
+1. `Averager` 报告 $(992 \times 0.010 + 8 \times 0.050) / 1000 = 0.01032$。不加权的批平均报告 $(31 \times 0.010 + 1 \times 0.050) / 32 = 0.01125$——高估 $9\%$，因为 8 个含噪样本获得了 $4\times$ 于真实的权重。
+2. `fit_epoch()` 对整个 epoch 过程中的训练损失取平均（从第 1 步的高初始损失起算，画在 $x = 0.5$），而 `validate()` 在该 epoch 全部 $32$ 次梯度步已把损失降低*之后*才评估模型（画在 $x = 1.0$）。
+3. (a) 覆写 `Module.validation_step` 返回 `{'loss': ..., 'acc': ...}`；(b) 改 `Module.configure_optimizers`；(c) 子类化 `Trainer.fit` 一次以检查 `self.history['val_loss']`——模型类与数据集类都不必改动。
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
-[Summary]{.kicker}
+::: {.slide title="小结与要点"}
+[小结]{.kicker}
 
-| Class / Utility | Core Responsibility | Key Pitfall Prevented | Contract with the Rest of the Book |
+| 类 / 工具 | 核心职责 | 防住的陷阱 | 与全书其余部分的契约 |
 |---|---|---|---|
-| **`@add_to_class` & `HyperParameters`** | Incremental method binding; automatic `self.<arg>` assignment | Eliminates 60-line monolithic cells and constructor boilerplate | Inherited by every `Module`, `DataModule`, and `Trainer` |
-| **`d2l.Module`** | Holds parameters, `forward`, `loss`, `training_step`, optimizer | Pure return contract (`as_metrics`) keeps models decoupled from logging | Base class for all neural networks in the book |
-| **`d2l.DataModule`** | Encapsulates splits and returns reusable multi-epoch loaders | Prevents silent single-pass generator exhaustion after epoch 1 | Base class for synthetic, tabular, vision, and sequence datasets |
-| **`d2l.Averager`** | Accumulates $\sum_b n_b \bar{L}_b / \sum_b n_b$ on device | Prevents partial final minibatches ($n_B < |\mathcal{B}|$) from skewing epoch means | Used inside `fit_epoch` and `validate` across all tasks |
-| **`d2l.Trainer`** | Runs epoch loops, logs `history` and `ProgressBoard` | Keeps logged metrics from holding each batch's gradient graph | Fits any `Module` to any `DataModule` via `trainer.fit(model, data)` |
+| **`@add_to_class` 与 `HyperParameters`** | 增量方法绑定；自动 `self.<arg>` 赋值 | 消除 60 行的巨型单元与构造函数样板 | 每个 `Module`、`DataModule`、`Trainer` 都继承 |
+| **`d2l.Module`** | 持有参数、`forward`、`loss`、`training_step`、优化器 | 纯返回值契约（`as_metrics`）使模型与日志解耦 | 书中所有神经网络的基类 |
+| **`d2l.DataModule`** | 封装切分并返回可复用的多轮加载器 | 防止生成器在第 1 轮后无声耗尽 | 合成、表格、视觉与序列数据集的基类 |
+| **`d2l.Averager`** | 在设备上累加 $\sum_b n_b \bar{L}_b / \sum_b n_b$ | 防止不完整的末批（$n_B < \|\mathcal{B}\|$）扭曲 epoch 均值 | 在所有任务的 `fit_epoch` 与 `validate` 内使用 |
+| **`d2l.Trainer`** | 运行 epoch 循环，记录 `history` 与 `ProgressBoard` | 防止记录的指标扣住每批的梯度图 | 经 `trainer.fit(model, data)` 把任意 `Module` 拟合到任意 `DataModule` |
 :::

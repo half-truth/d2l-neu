@@ -3,12 +3,12 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Synthetic Data
+# 合成数据
 :label:`sec_synthetic-regression-data`
 
-Real-world datasets are messy, and worse yet, they never come with an answer key: when you train a new algorithm on real housing records and get a weight vector $\hat{\mathbf{w}}$, you have no way of knowing the true data-generating parameters $\mathbf{w}^*$ or the irreducible noise floor. Before unleashing an implementation on real data, a seasoned researcher first tests it on *synthetic data* generated from a known ground-truth model.
+真实世界的数据集杂乱无章，更糟的是从不附带答案卷：当你在真实房产记录上训练一个新算法、得到权重向量 $\hat{\mathbf{w}}$ 时，你无从得知真实的数据生成参数 $\mathbf{w}^*$ 和不可约的噪声底。在把实现投向真实数据之前，老练的研究者总会先在由已知真值模型生成的*合成数据*上测试它。
 
-On a synthetic dataset, we control the feature distribution, the true weights $\mathbf{w}^*$ and bias $b^*$, the sample size $n$, and the noise level $\sigma$. That gives us two direct checks on our code: we can test whether the learned parameters $(\hat{\mathbf{w}}, \hat{b})$ approach $(\mathbf{w}^*, b^*)$, and we can compare the final loss against the theoretical noise floor $\frac{1}{2}\sigma^2$. In this section, we build the synthetic dataset that we use throughout the next three sections, inspect its scatter plots, and compute the least-squares fit as a reference benchmark.
+在合成数据集上，我们控制特征分布、真实权重 $\mathbf{w}^*$ 与偏置 $b^*$、样本量 $n$ 和噪声水平 $\sigma$。这给了我们两道对代码的直接检验：我们可以测试学到的参数 $(\hat{\mathbf{w}}, \hat{b})$ 是否逼近 $(\mathbf{w}^*, b^*)$，也可以把最终损失与理论噪声底 $\frac{1}{2}\sigma^2$ 相比较。本节构建接下来三节通用的合成数据集，检视它的散点图，并计算最小二乘拟合作为参照基准。
 
 ```{.python .input #synthetic-regression-data}
 %%tab mxnet
@@ -49,20 +49,20 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Generating the Data
+## 生成数据
 
-To keep visualization effortless while exercising multi-feature matrix algebra, we generate $n = 1{,}000$ training examples with $d = 2$ features. We draw the design matrix $\mathbf{X} \in \mathbb{R}^{1000 \times 2}$ with independent standard normal entries $X_{ij} \sim \mathcal{N}(0, 1)$, and generate the labels from the linear model
+为了让可视毫不费力、同时锻炼多特征的矩阵代数，我们生成 $n = 1{,}000$ 个带 $d = 2$ 个特征的训练样本。设计矩阵 $\mathbf{X} \in \mathbb{R}^{1000 \times 2}$ 的元素取独立的标准正态分布 $X_{ij} \sim \mathcal{N}(0, 1)$，标签由线性模型生成
 
 $$\mathbf{y} = \mathbf{X} \mathbf{w}^* + b^* + \boldsymbol{\epsilon},$$
 
-using ground-truth parameters
+真值参数为
 
 $$\mathbf{w}^* = (2,\, -3.4)^\top, \qquad b^* = 4.2,$$
 
-and additive Gaussian noise $\epsilon^{(i)} \sim \mathcal{N}(0, \sigma^2)$ with standard deviation $\sigma = 0.01$. Notice that the signal $(\mathbf{X}\mathbf{w}^* + b^*)$ varies on a scale of several units, whereas the noise $\sigma = 0.01$ is hundreds of times smaller—so any healthy optimizer should recover $\mathbf{w}^*$ and $b^*$ to within a few thousandths.
+加性高斯噪声 $\epsilon^{(i)} \sim \mathcal{N}(0, \sigma^2)$ 的标准差为 $\sigma = 0.01$。注意信号 $(\mathbf{X}\mathbf{w}^* + b^*)$ 以几个单位为尺度变化，而噪声 $\sigma = 0.01$ 比它小几百倍——因此任何健康的优化器都应能把 $\mathbf{w}^*$ 和 $b^*$ 恢复到千分之几的误差之内。
 
 :begin_tab:`jax`
-Because JAX uses explicit functional pseudorandom keys (:numref:`sec_ndarray`), our data generator takes one extra argument, a `key`, which we draw from the stateful key helper `d2l.get_key`.
+由于 JAX 使用显式的函数式伪随机密钥（:numref:`sec_ndarray`），我们的数据生成器多接受一个参数 `key`，它取自有状态的密钥辅助函数 `d2l.get_key`。
 :end_tab:
 
 ```{.python .input #synthetic-regression-data-generating-the-data-1}
@@ -93,12 +93,7 @@ def synthetic_data(w, b, noise, n, key):  #@save
     return X, d2l.matmul(X, d2l.reshape(w, (-1, 1))) + b + eps
 ```
 
-Let us draw $2{,}000$ examples using $\mathbf{w}^* = (2, -3.4)$, $b^* = 4.2$, and
-$\sigma = 0.01$: we will reserve the first $1{,}000$ for training and the
-remaining $1{,}000$ for validation. Because the validation examples come from the
-exact same distribution but are never touched during fitting, evaluating our
-loss on them reveals how accurately the model predicts unseen data—a distinction
-we examine closely in :numref:`sec_generalization_basics`.
+我们抽取 $2{,}000$ 个样本，使用 $\mathbf{w}^* = (2, -3.4)$、$b^* = 4.2$ 和 $\sigma = 0.01$：前 $1{,}000$ 个留作训练，后 $1{,}000$ 个留作验证。由于验证样本来自完全相同的分布、却在拟合过程中从未被触碰，在其上评估损失就能揭示模型对未见数据预测得多准——这一区分将在 :numref:`sec_generalization_basics` 中细究。
 
 ```{.python .input #synthetic-regression-data-generating-the-dataset-2}
 %%tab pytorch, tensorflow, mxnet
@@ -112,10 +107,7 @@ w_star, b_star, noise = d2l.tensor([2, -3.4]), 4.2, 0.01
 X, y = synthetic_data(w_star, b_star, noise, 2000, d2l.get_key())
 ```
 
-Each row of `X` stores a two-dimensional feature vector and each row of `y`
-stores its corresponding scalar label. Inspecting the first example and
-backing out its noise $\epsilon^{(1)} = y^{(1)} - (\mathbf{w}^{*\top}\mathbf{x}^{(1)} + b^*)$ gives
-us an immediate sanity check.
+`X` 的每一行存储一个二维特征向量，`y` 的每一行存储其对应的标量标签。查看第一个样本、并反推出它的噪声 $\epsilon^{(1)} = y^{(1)} - (\mathbf{w}^{*\top}\mathbf{x}^{(1)} + b^*)$，就能立刻做一个健全性检查。
 
 ```{.python .input #synthetic-regression-data-generating-the-dataset-3}
 x, label = X[0], y[0, 0]
@@ -124,11 +116,11 @@ print(f'features: ({float(x[0]):.4f}, {float(x[1]):.4f})')
 print(f'label: {float(label):.4f}, noise: {float(eps):.4f}')
 ```
 
-For our first example, verify the math by hand: $2 x_1^{(1)} - 3.4 x_2^{(1)} + 4.2$ matches $y^{(1)}$ up to the tiny $\mathcal{N}(0, 0.01^2)$ perturbation.
+对第一个样本，动手核验一下数学：$2 x_1^{(1)} - 3.4 x_2^{(1)} + 4.2$ 与 $y^{(1)}$ 相符，只差一个 $\mathcal{N}(0, 0.01^2)$ 的微小扰动。
 
-## Inspecting the Data
+## 检视数据
 
-Before fitting any model, let us plot the label $y$ against each feature $x_1$ and $x_2$ individually:
+在拟合任何模型之前，先把标签 $y$ 分别对特征 $x_1$ 和 $x_2$ 画出来：
 
 ```{.python .input #synthetic-regression-data-inspecting-the-data}
 d2l.set_figsize((7, 2.5))
@@ -139,12 +131,12 @@ for j, ax in enumerate(axes):
     ax.set_ylabel('$y$' if j == 0 else '')
 ```
 
-Each scatter plot reveals a clear linear trend with the expected sign: $y$ climbs with $x_1$ (slope $+2$) and falls more steeply with $x_2$ (slope $-3.4$). Why does each 2D scatter plot look like a thick band rather than a razor-thin line when $\sigma = 0.01$ is so tiny? Because plotting $y$ against $x_2$ alone ignores each point's variation in $x_1$: the unplotted term $2 x_1$ has standard deviation $2$, which spreads the vertical position of the points across a band several units wide. Viewing marginal 2D projections of a multivariate relationship always folds the unplotted coordinates into apparent vertical scatter.
+每幅散点图都呈现出符号如期的清晰线性趋势：$y$ 随 $x_1$ 上升（斜率 $+2$），随 $x_2$ 更陡地下降（斜率 $-3.4$）。$\sigma = 0.01$ 这么小，为什么每幅二维散点图看起来是一条粗带而非一条细如刀锋的线？因为单独画 $y$ 对 $x_2$ 时忽略了每个点在 $x_1$ 上的变化：未被画出的项 $2 x_1$ 标准差为 $2$，把点的纵向位置摊开成数个单位宽的带。看多变量关系的边际二维投影，总会把未画出的坐标折叠进表面的纵向散布里。
 
-## Recovering the Parameters
+## 恢复参数
 :label:`subsec_synthetic-regression-data-recovery`
 
-Since we derived the closed-form normal equations in :numref:`subsec_linear-regression-analytic-solution`, let us compute the exact least-squares solution $(\hat{\mathbf{w}}, \hat{b})$ on our 1,000 examples right now using `lstsq` on the augmented design matrix $[\mathbf{X}, \mathbf{1}]$. This gives us the gold-standard finite-sample fit that minibatch SGD in :numref:`sec_linear_scratch` will aim to match:
+既然我们已在 :numref:`subsec_linear-regression-analytic-solution` 推导了闭式正规方程，现在就用 `lstsq` 在增广设计矩阵 $[\mathbf{X}, \mathbf{1}]$ 上，对这 1,000 个样本算出精确的最小二乘解 $(\hat{\mathbf{w}}, \hat{b})$。这就是金标准的有限样本拟合，:numref:`sec_linear_scratch` 中的小批量 SGD 将以它为目标：
 
 ```{.python .input #synthetic-regression-data-recovering-the-parameters-1}
 %%tab pytorch
@@ -174,8 +166,7 @@ X1 = mnp.concatenate((X[:n], mnp.ones((n, 1))), 1)  # A column of ones for b
 w_hat = mnp.linalg.lstsq(X1, y[:n], rcond=None)[0][:, 0]
 ```
 
-Now we print the actual estimation errors alongside our predicted standard error
-$\sigma / \sqrt{n}$.
+现在打印实际的估计误差，并与我们预测的标准误差 $\sigma / \sqrt{n}$ 对照。
 
 ```{.python .input #synthetic-regression-data-recovering-the-parameters-2}
 e_w = d2l.numpy(w_hat[:2] - w_star)
@@ -184,74 +175,30 @@ print(f'error in b: {float(w_hat[2] - b_star):.1e}')
 print(f'standard error: {noise / n ** 0.5:.1e}')
 ```
 
-Even with `lstsq` solving the empirical loss to machine precision, $(\hat{\mathbf{w}}, \hat{b})$ differs from the true $(2, -3.4, 4.2)$ in the fourth decimal place. That tiny discrepancy is *statistical estimation error*, not numerical error: the 1,000 noise draws $\boldsymbol{\epsilon}$ happen to correlate slightly with the columns of $\mathbf{X}$, tilting the least-squares plane by a quantity of order $\sigma / \sqrt{n} = 0.01 / \sqrt{1000} \approx 3 \times 10^{-4}$ (Exercise :exref:`ex_synthetic-regression-data-recovery-under-noise`). This is a limit of the data, not of the solver: no unbiased estimator computed from these 1,000 noisy points has a smaller expected squared error (the *Cramér–Rao bound*), although a single run can land closer by luck. And as Exercise :exref:`ex_synthetic-regression-data-misspecified` explores, when the true data-generating function is nonlinear, least squares finds the best linear approximation to it over the feature distribution.
+即便 `lstsq` 把经验损失解到机器精度，$(\hat{\mathbf{w}}, \hat{b})$ 与真值 $(2, -3.4, 4.2)$ 仍在第四位小数上有差异。这个微小的偏差是*统计估计误差*，而不是数值误差：1,000 次噪声抽样 $\boldsymbol{\epsilon}$ 恰好与 $\mathbf{X}$ 的列有轻微相关，把最小二乘平面倾斜了一个 $\sigma / \sqrt{n} = 0.01 / \sqrt{1000} \approx 3 \times 10^{-4}$ 量级的量（练习 :exref:`ex_synthetic-regression-data-recovery-under-noise`）。这是数据的极限，而非求解器的极限：从这 1,000 个含噪点算出的任何无偏估计量，期望平方误差都不会更小（*Cramér–Rao 界*），虽然单次运行可能靠运气更接近真值。正如练习 :exref:`ex_synthetic-regression-data-misspecified` 所探讨的，当真实的数据生成函数是非线性时，最小二乘找到的是它在特征分布上的最佳线性近似。
 
-## Summary
+## 小结
 
-Generating synthetic data from a known linear model $\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}$ with $\mathbf{w}^* = (2, -3.4)^\top$, $b^* = 4.2$, and $\sigma = 0.01$ gives us two quantitative checks that real data lack: an irreducible loss floor of $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$ and known ground-truth parameters. Plotting $y$ against a single coordinate $x_j$ folds the variation of the unplotted features into the vertical spread, turning a nearly noiseless plane into a wide 2D band. Even an exact least-squares solver deviates from $(\mathbf{w}^*, b^*)$ by statistical estimation error of order $\sigma/\sqrt{n}$ ($\approx 3 \times 10^{-4}$ for $n = 1{,}000$), setting the accuracy target for iterative optimization in the next section.
+从已知线性模型 $\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}$（$\mathbf{w}^* = (2, -3.4)^\top$、$b^* = 4.2$、$\sigma = 0.01$）生成合成数据，给了我们两个真实数据没有的定量检验：$\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$ 的不可约损失底和已知的真值参数。把 $y$ 对单个坐标 $x_j$ 作图，会把未画出的特征的变化折叠进纵向散布，把一个近乎无噪的平面变成一条宽的二维带。即便是精确的最小二乘求解器，也会因 $\sigma/\sqrt{n}$ 量级（$n = 1{,}000$ 时约 $3 \times 10^{-4}$）的统计估计误差而偏离 $(\mathbf{w}^*, b^*)$——这为下一节的迭代优化设定了精度目标。
 
-## Exercises
+## 练习
 
-1. [code] **Recovery under noise.** ● Repeat the least-squares fit of
-   :numref:`subsec_synthetic-regression-data-recovery` on 1,000 independent
-   datasets for each setting below, and measure the standard deviation of
-   the estimation error $\hat{w}_1 - w_1^*$ of the first weight.
-    1. Vary `noise` over $\{0.001, 0.01, 0.1, 1\}$ with 1,000 training
-       examples, and the number $n$ of training examples over
-       $\{10, 100, 1{,}000, 10{,}000\}$ with `noise=0.01`. Plot both measurements against the prediction
-       $\sigma/\sqrt{n}$ on logarithmic axes.
-    1. Find the smallest $n$ at which the measurement agrees with
-       $\sigma/\sqrt{n}$ to within 10%, and say which approximation behind
-       that prediction fails for fewer examples.
-    1. Write $\tilde{\mathbf{X}} = [\mathbf{X}, \mathbf{1}]$,
-       $\tilde{\mathbf{w}}^* = (\mathbf{w}^*, b^*)$, and
-       $\hat{\tilde{\mathbf{w}}} = (\hat{\mathbf{w}}, \hat{b})$. Show from the
-       normal equations that
-       $\hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* = (\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}\tilde{\mathbf{X}}^\top\boldsymbol{\epsilon}$,
-       and derive $\textrm{Cov}(\hat{\tilde{\mathbf{w}}}) = \sigma^2(\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}$
-       from it. Then generate correlated features
-       $x_2 = \rho x_1 + \sqrt{1 - \rho^2}\, z$, with $x_1$ and $z$
-       independent and standard normal, for $\rho \in \{0, 0.9, 0.99\}$.
-       Predict the standard error of $\hat{w}_1$ from this formula, check
-       it numerically, and explain why the predictions
-       $\hat{\tilde{\mathbf{w}}}^\top \tilde{\mathbf{x}}$, with $\tilde{\mathbf{x}} = (\mathbf{x}, 1)$, on new examples drawn from the same
-       distribution remain accurate when the weights do not.
+1. [code] **噪声下的恢复。** ● 对下列每种设置，在 1,000 个独立数据集上重复 :numref:`subsec_synthetic-regression-data-recovery` 的最小二乘拟合，并测得第一个权重的估计误差 $\hat{w}_1 - w_1^*$ 的标准差。
+    1. 固定 1,000 个训练样本，让 `noise` 在 $\{0.001, 0.01, 0.1, 1\}$ 中变化；固定 `noise=0.01`，让训练样本数 $n$ 在 $\{10, 100, 1{,}000, 10{,}000\}$ 中变化。把两次测量都以对数坐标对照预测值 $\sigma/\sqrt{n}$ 作图。
+    1. 找出测量与 $\sigma/\sqrt{n}$ 相差不超过 10% 的最小 $n$，并说明该预测背后的哪个近似在小样本时失效。
+    1. 记 $\tilde{\mathbf{X}} = [\mathbf{X}, \mathbf{1}]$、$\tilde{\mathbf{w}}^* = (\mathbf{w}^*, b^*)$、$\hat{\tilde{\mathbf{w}}} = (\hat{\mathbf{w}}, \hat{b})$。从正规方程出发证明 $\hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* = (\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}\tilde{\mathbf{X}}^\top\boldsymbol{\epsilon}$，并由此推导 $\textrm{Cov}(\hat{\tilde{\mathbf{w}}}) = \sigma^2(\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}$。然后生成相关特征 $x_2 = \rho x_1 + \sqrt{1 - \rho^2}\, z$（$x_1$ 与 $z$ 独立且标准正态），取 $\rho \in \{0, 0.9, 0.99\}$。用该公式预测 $\hat{w}_1$ 的标准误差，数值核对，并解释为什么当权重本身不准确时，对新样本（同分布抽取、$\tilde{\mathbf{x}} = (\mathbf{x}, 1)$）的预测 $\hat{\tilde{\mathbf{w}}}^\top \tilde{\mathbf{x}}$ 依然准确。
    :exlabel:`ex_synthetic-regression-data-recovery-under-noise`
 
-1. [code] **A model that does not fit.** ● Add the term $c\,x_1^2$ with
-   $c = 0.5$ to every label, so that the labels no longer follow a linear
-   function of the features, and fit the linear model by least squares as
-   in this section.
-    1. Using $\mathbb{E}[x_1^2] = 1$ and $\mathbb{E}[x_1^3] = 0$, predict
-       which of $\hat{w}_1$, $\hat{w}_2$, and $\hat{b}$ end up away from
-       the true values, and by about how much.
-    1. Check the prediction for $n \in \{100, 1{,}000, 10{,}000\}$
-       training examples. Which estimation errors shrink as $n$ grows, which
-       do not, and how do the shrinking ones compare with $\sigma/\sqrt{n}$?
-    1. A test that flags any parameter error above $10^{-3}$, about three
-       standard errors, would pass a correct implementation on the data of
-       this section. Would it declare a correct implementation faulty on
-       these data? Explain what passing or failing such a test can tell you
-       when the model does not fit the data.
+1. [code] **不成立的模型。** ● 给每个标签加上 $c\,x_1^2$（$c = 0.5$），使标签不再服从特征的线性函数，然后按本节方法用最小二乘拟合线性模型。
+    1. 利用 $\mathbb{E}[x_1^2] = 1$ 和 $\mathbb{E}[x_1^3] = 0$，预测 $\hat{w}_1$、$\hat{w}_2$、$\hat{b}$ 中哪些会偏离真值、偏离多少。
+    1. 在 $n \in \{100, 1{,}000, 10{,}000\}$ 个训练样本上核验预测。哪些估计误差随 $n$ 增大而缩小、哪些不缩小？缩小的那些与 $\sigma/\sqrt{n}$ 相比如何？
+    1. 一个把超过 $10^{-3}$（约三个标准误差）的参数误差都标记出来的测试，能在本节数据上通过正确的实现。在这些数据上，它会把正确的实现判为有错吗？解释当模型不成立时，这类测试的通过或失败能告诉你什么。
    :exlabel:`ex_synthetic-regression-data-misspecified`
 
-1. **The loss floor and its fluctuation.** The next section judges a
-   training run by its validation loss, the average of
-   $\frac{1}{2}(\hat{y} - y)^2$ over the 1,000 validation examples.
-    1. Show that a model with the true parameters has expected loss
-       $\sigma^2/2$ on a new example, and that no other parameters have a
-       smaller one. This is the floor that a correct training run levels
-       off at.
-    1. For $\epsilon \sim \mathcal{N}(0, \sigma^2)$ one has
-       $\mathbb{E}[\epsilon^4] = 3\sigma^4$. Compute the standard deviation
-       of the loss $\frac{1}{2}\epsilon^2$ of one example, and from it the
-       standard error of the validation loss of the true parameters over
-       $n' = 1{,}000$ examples, as a fraction of the floor.
-    1. [code] Check both numbers by evaluating the true parameters on many
-       independent validation sets. Then use the result of part (a) to find
-       the smallest parameter error that raises the expected loss by one
-       standard error of the validation loss, and compare it with the
-       parameter-error threshold of $10^{-3}$ from the previous exercise.
+1. **损失底及其波动。** 下一节用验证损失——$\frac{1}{2}(\hat{y} - y)^2$ 在 1,000 个验证样本上的平均——来评判一次训练。
+    1. 证明真值参数的模型在新样本上的期望损失为 $\sigma^2/2$，且没有其他参数的期望损失更小。这就是一次正确的训练会平稳到达的底线。
+    1. 对 $\epsilon \sim \mathcal{N}(0, \sigma^2)$ 有 $\mathbb{E}[\epsilon^4] = 3\sigma^4$。计算单个样本的损失 $\frac{1}{2}\epsilon^2$ 的标准差，进而算出真值参数在 $n' = 1{,}000$ 个验证样本上验证损失的标准误差（以底线为单位的分数表示）。
+    1. [code] 在许多独立验证集上评估真值参数，核对这两个数。然后用 (a) 的结论找出能把期望损失抬高一个验证损失标准误差的最小参数误差，并与上一练习中 $10^{-3}$ 的参数误差阈值比较。
    :exlabel:`ex_synthetic-regression-data-loss-floor`
 
 :begin_tab:`mxnet`
@@ -276,19 +223,19 @@ Generating synthetic data from a known linear model $\mathbf{y} = \mathbf{X}\mat
 ::: {.cover}
 [Dive into Deep Learning · §2.2]{.kicker}
 
-Synthetic Regression Data: Ground-Truth Verification<br>
-**known parameters · Gaussian generator · noise floor · statistical estimation error**
+合成回归数据：真值验证<br>
+**已知参数 · 高斯生成器 · 噪声底 · 统计估计误差**
 :::
 :::
 
-::: {.slide title="Why Debug Machine Learning Code on Synthetic Data?"}
-[The Debugging Dilemma]{.kicker}
+::: {.slide title="为什么要在合成数据上调试机器学习代码？"}
+[调试困境]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Real-world ambiguity:** When loss plateaus on real data, is the model misspecified, are the labels corrupted, or does the code contain a silent bug?
-- **Controlled ground truth:** Generating $\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}$ with $\mathbf{w}^* = (2, -3.4)^\top$, $b^* = 4.2$, and $\sigma = 0.01$ makes the linear model and squared loss statistically optimal by construction.
-- **Quantitative pass/fail oracle:** Any failure to hit the loss floor $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$ or recover $(\mathbf{w}^*, b^*)$ within $\sim 3\sigma/\sqrt{n} \approx 10^{-3}$ convicts the code.
+- **真实世界的含糊：** 当损失在真实数据上走平时，是模型设定错了、标签被污染了，还是代码里有无声的 bug？
+- **受控的真值：** 生成 $\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}$（$\mathbf{w}^* = (2, -3.4)^\top$、$b^* = 4.2$、$\sigma = 0.01$）使线性模型与平方损失由构造即为统计最优。
+- **定量的通过/失败判据：** 任何未能压到损失底 $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$、或未能在 $\sim 3\sigma/\sqrt{n} \approx 10^{-3}$ 内恢复 $(\mathbf{w}^*, b^*)$ 的行为，都可判定代码有错。
 :::
 
 ::: {.col .fig .big}
@@ -297,15 +244,15 @@ Synthetic Regression Data: Ground-Truth Verification<br>
 :::
 :::
 
-::: {.slide title="The Ground-Truth Data-Generating Process"}
-[Mathematical Specification]{.kicker}
+::: {.slide title="真值数据生成过程"}
+[数学设定]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}, \qquad X_{ij} \sim \mathcal{N}(0, 1), \quad \epsilon^{(i)} \sim \mathcal{N}(0, \sigma^2)$$
 
-- **True parameters & high SNR:** Weights $\mathbf{w}^* = (2, -3.4)^\top$, bias $b^* = 4.2$, and signal standard deviation $\sqrt{2^2 + (-3.4)^2} \approx 3.94$ ($400\times$ larger than noise $\sigma = 0.01$).
-- **Train/validation split:** Drawing $2{,}000$ i.i.d. examples provides $1{,}000$ training examples for fitting and $1{,}000$ validation examples for out-of-sample evaluation.
+- **真值参数与高信噪比：** 权重 $\mathbf{w}^* = (2, -3.4)^\top$，偏置 $b^* = 4.2$，信号标准差 $\sqrt{2^2 + (-3.4)^2} \approx 3.94$（是噪声 $\sigma = 0.01$ 的 $400\times$）。
+- **训练/验证切分：** 抽取 $2{,}000$ 个独立同分布样本，$1{,}000$ 个用于拟合的训练样本，$1{,}000$ 个用于样本外评估的验证样本。
 :::
 
 ::: {.col .fig}
@@ -314,14 +261,14 @@ $$\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}, \qquad X_{i
 :::
 :::
 
-::: {.slide title="Implementing the Synthetic Generator"}
-[Vectorized Data Generation]{.kicker}
+::: {.slide title="实现合成生成器"}
+[向量化的数据生成]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @synthetic-regression-data-generating-the-data-1
 
-- **Explicit column shape `(-1, 1)`:** Reshaping `w` to `(d, 1)` ensures `matmul(X, w)` produces an `(n, 1)` column matching `eps` of shape `(n, 1)`, avoiding an `(n, n)` outer-sum broadcasting catastrophe.
+- **显式的列形状 `(-1, 1)`：** 把 `w` 重塑为 `(d, 1)`，确保 `matmul(X, w)` 产出与 `eps` 形状 `(n, 1)` 相配的 `(n, 1)` 列，避免 `(n, n)` 外积广播的灾难。
 :::
 
 ::: {.col .fig}
@@ -330,8 +277,8 @@ $$\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}, \qquad X_{i
 :::
 :::
 
-::: {.slide title="Explicit PRNG Key Splitting in JAX" only="jax"}
-[Stateless Randomness · JAX]{.kicker}
+::: {.slide title="JAX 中显式的 PRNG 密钥切分" only="jax"}
+[无状态随机性 · JAX]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -341,7 +288,7 @@ X = jax.random.normal(key1, (n, w.shape[0]))
 eps = jax.random.normal(key2, (n, 1)) * noise
 ```
 
-- **Why split keys:** Passing the *same* `key` to both `X` and `eps` would draw identical normal variates; `jax.random.split` deterministically forks independent subkeys `key1` and `key2`.
+- **为何切分密钥：** 把*同一个* `key` 传给 `X` 和 `eps` 会抽出相同的正态变量；`jax.random.split` 确定性地分叉出独立的子密钥 `key1` 与 `key2`。
 :::
 
 ::: {.col .fig}
@@ -350,29 +297,29 @@ eps = jax.random.normal(key2, (n, 1)) * noise
 :::
 :::
 
-::: {.slide title="Inspecting Generated Tensors and Realized Noise"}
-[Sanity-Checking the Data]{.kicker}
+::: {.slide title="检视生成的张量与实际实现的噪声"}
+[数据的健全性检查]{.kicker}
 
-We draw $2{,}000$ examples and inspect the first training pair $(\mathbf{x}^{(1)}, y^{(1)})$ alongside its realized noise $\epsilon^{(1)} = y^{(1)} - (\mathbf{w}^{*\top}\mathbf{x}^{(1)} + b^*)$:
+我们抽取 $2{,}000$ 个样本，检视第一个训练对 $(\mathbf{x}^{(1)}, y^{(1)})$ 及其实际噪声 $\epsilon^{(1)} = y^{(1)} - (\mathbf{w}^{*\top}\mathbf{x}^{(1)} + b^*)$：
 
 @synthetic-regression-data-generating-the-dataset-2
 
 @synthetic-regression-data-generating-the-dataset-3
 
 ::: {.d2l-note}
-Verify the arithmetic directly: $2 x_1^{(1)} - 3.4 x_2^{(1)} + 4.2$ matches the observed label $y^{(1)}$ up to the tiny Gaussian perturbation $\epsilon^{(1)}$ of order $\sigma = 0.01$.
+直接核验算术：$2 x_1^{(1)} - 3.4 x_2^{(1)} + 4.2$ 与观测标签 $y^{(1)}$ 相符，只差 $\sigma = 0.01$ 量级的微小高斯扰动 $\epsilon^{(1)}$。
 :::
 :::
 
-::: {.slide title="Why 2D Marginal Scatter Plots Look Like Thick Bands"}
-[Geometric Intuition]{.kicker}
+::: {.slide title="为什么二维边际散点图看起来像粗带"}
+[几何直觉]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-If $\sigma = 0.01$ is tiny, why does plotting $y$ against $x_1$ and $x_2$ show thick vertical clouds several units wide rather than razor-thin lines?
+$\sigma = 0.01$ 这么小，为什么把 $y$ 对 $x_1$ 和 $x_2$ 作图时，看到的是数个单位宽的纵向云团，而不是细如刀锋的线？
 
-- **Omitted-variable projection:** In 3D space $(x_1, x_2, y)$, all but a handful of the $1{,}000$ points lie within $\pm 0.03$ ($3\sigma$) of the tilted plane $y = 2x_1 - 3.4x_2 + 4.2$.
-- **Unplotted feature variance:** Projecting onto $(x_2, y)$ folds each point's unplotted coordinate $2x_1 \sim \mathcal{N}(0, 4)$ into the vertical spread ($\textrm{std} = 2.0$), while projecting onto $(x_1, y)$ folds in $-3.4x_2$ ($\textrm{std} = 3.4$).
+- **漏变量投影：** 在三维空间 $(x_1, x_2, y)$ 中，$1{,}000$ 个点几乎全部落在倾斜平面 $y = 2x_1 - 3.4x_2 + 4.2$ 的 $\pm 0.03$（$3\sigma$）之内。
+- **未画特征方差：** 投影到 $(x_2, y)$ 把每个点未画出的坐标 $2x_1 \sim \mathcal{N}(0, 4)$ 折进纵向散布（$\textrm{std} = 2.0$）；投影到 $(x_1, y)$ 则折进 $-3.4x_2$（$\textrm{std} = 3.4$）。
 :::
 
 ::: {.col .fig}
@@ -381,19 +328,19 @@ If $\sigma = 0.01$ is tiny, why does plotting $y$ against $x_1$ and $x_2$ show t
 :::
 
 ::: {.d2l-note .rule}
-Marginal 2D scatter plots of a multivariate function always fold the variation of the unplotted features into the vertical scatter.
+多变量函数的边际二维散点图，总会把未画出特征的变化折叠进纵向散布。
 :::
 :::
 
-::: {.slide title="The Irreducible Loss Floor of the True Parameters"}
-[Theoretical Benchmark]{.kicker}
+::: {.slide title="真值参数不可约的损失底"}
+[理论基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}\bigl[L(\mathbf{w}^*, b^*)\bigr] = \frac{1}{2}\,\mathbb{E}\bigl[(-\epsilon)^2\bigr] = \frac{\sigma^2}{2} = 5 \times 10^{-5}$$
 
-- **Irreducible noise floor:** Because future noise draws $\epsilon \sim \mathcal{N}(0, \sigma^2)$ are independent of $\mathbf{x}$, *no* predictor can achieve an expected validation loss below $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$.
-- **Finite-sample fluctuation:** Over $n' = 1{,}000$ validation examples, the sample average of $\frac{1}{2}\epsilon^2$ fluctuates around $5 \times 10^{-5}$ with standard error $\sigma^2/\sqrt{2n'} \approx 2.2 \times 10^{-6}$.
+- **不可约噪声底：** 由于未来的噪声抽取 $\epsilon \sim \mathcal{N}(0, \sigma^2)$ 与 $\mathbf{x}$ 独立，*任何*预测器的期望验证损失都不低于 $\frac{1}{2}\sigma^2 = 5 \times 10^{-5}$。
+- **有限样本波动：** 在 $n' = 1{,}000$ 个验证样本上，$\frac{1}{2}\epsilon^2$ 的样本均值围绕 $5 \times 10^{-5}$ 波动，标准误差为 $\sigma^2/\sqrt{2n'} \approx 2.2 \times 10^{-6}$。
 :::
 
 ::: {.col .fig}
@@ -402,15 +349,15 @@ $$\mathbb{E}\bigl[L(\mathbf{w}^*, b^*)\bigr] = \frac{1}{2}\,\mathbb{E}\bigl[(-\e
 :::
 :::
 
-::: {.slide title="Recovery I: Estimation Error Is Linear in the Noise"}
-[Statistical Recovery Analysis]{.kicker}
+::: {.slide title="恢复 I：估计误差与噪声呈线性"}
+[统计恢复分析]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* = \bigl(\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}}\bigr)^{-1}\tilde{\mathbf{X}}^\top\boldsymbol{\epsilon}$$
 
-- **Signal cancellation:** Substituting $\mathbf{y} = \tilde{\mathbf{X}}\tilde{\mathbf{w}}^* + \boldsymbol{\epsilon}$ into the normal equations cancels the true parameter vector $\tilde{\mathbf{w}}^*$.
-- **Unbiasedness & noiseless limit:** Because $\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}$, $\hat{\tilde{\mathbf{w}}}$ is unbiased ($\mathbb{E}[\hat{\tilde{\mathbf{w}}}] = \tilde{\mathbf{w}}^*$) and recovers $\tilde{\mathbf{w}}^*$ to machine precision when $\sigma = 0$.
+- **信号抵消：** 把 $\mathbf{y} = \tilde{\mathbf{X}}\tilde{\mathbf{w}}^* + \boldsymbol{\epsilon}$ 代入正规方程，真值参数向量 $\tilde{\mathbf{w}}^*$ 被消去。
+- **无偏性与无噪声极限：** 因为 $\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}$，$\hat{\tilde{\mathbf{w}}}$ 无偏（$\mathbb{E}[\hat{\tilde{\mathbf{w}}}] = \tilde{\mathbf{w}}^*$），且当 $\sigma = 0$ 时以机器精度恢复 $\tilde{\mathbf{w}}^*$。
 :::
 
 ::: {.col .fig}
@@ -419,15 +366,15 @@ $$\hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* = \bigl(\tilde{\mathbf{X}}^\to
 :::
 :::
 
-::: {.slide title="Recovery II: Isotropic Features Make X̃ᵀX̃ ≈ nI"}
-[Law of Large Numbers on the Gram Matrix]{.kicker}
+::: {.slide title="恢复 II：各向同性特征使 X̃ᵀX̃ ≈ nI"}
+[GraM 矩阵上的大数定律]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\frac{1}{n}\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}} \approx \mathbf{I}_3 \quad\Longrightarrow\quad \hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* \approx \frac{1}{n}\tilde{\mathbf{X}}^\top\boldsymbol{\epsilon}$$
 
-- **Diagonal concentration:** Sample variances $\frac{1}{n}\sum_{i=1}^n (x_j^{(i)})^2$ concentrate tightly around $\mathbb{E}[x_j^2] = 1$.
-- **Off-diagonal decoupling:** Sample cross-products $\frac{1}{n}\sum_{i=1}^n x_j^{(i)} x_k^{(i)}$ concentrate around $\mathbb{E}[x_j x_k] = 0$, decoupling the three parameter errors.
+- **对角线集中：** 样本方差 $\frac{1}{n}\sum_{i=1}^n (x_j^{(i)})^2$ 紧密集中在 $\mathbb{E}[x_j^2] = 1$ 附近。
+- **非对角解耦：** 样本交叉项 $\frac{1}{n}\sum_{i=1}^n x_j^{(i)} x_k^{(i)}$ 集中在 $\mathbb{E}[x_j x_k] = 0$ 附近，使三个参数的误差相互解耦。
 :::
 
 ::: {.col .fig}
@@ -436,15 +383,15 @@ $$\frac{1}{n}\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}} \approx \mathbf{I}_3 \qua
 :::
 :::
 
-::: {.slide title="Recovery III: The σ/√n Standard Error Floor"}
-[The Statistical Limit]{.kicker}
+::: {.slide title="恢复 III：σ/√n 的标准误差底线"}
+[统计极限]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\operatorname{SE}(\hat{w}_j) = \operatorname{SE}(\hat{b}) \approx \frac{\sigma}{\sqrt{n}} = \frac{0.01}{\sqrt{1000}} \approx 3.16 \times 10^{-4}$$
 
-- **Square-root sample scaling:** Reducing estimation error by $10\times$ requires $100\times$ more training examples ($n = 100{,}000$), whereas reducing $\sigma$ by $10\times$ shrinks error by $10\times$ immediately.
-- **Exact covariance:** $\operatorname{Cov}(\hat{\tilde{\mathbf{w}}} \mid \tilde{\mathbf{X}}) = \sigma^2 (\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}$ inflates when features are collinear.
+- **样本量的平方根伸缩：** 把估计误差缩小 $10\times$ 需要 $100\times$ 的训练样本（$n = 100{,}000$）；而把 $\sigma$ 缩小 $10\times$ 立即使误差缩小 $10\times$。
+- **精确协方差：** $\operatorname{Cov}(\hat{\tilde{\mathbf{w}}} \mid \tilde{\mathbf{X}}) = \sigma^2 (\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}$ 在特征共线时膨胀。
 :::
 
 ::: {.col .fig}
@@ -453,18 +400,18 @@ $$\operatorname{SE}(\hat{w}_j) = \operatorname{SE}(\hat{b}) \approx \frac{\sigma
 :::
 :::
 
-::: {.slide title="Verifying the Least-Squares Reference Fit in Code"}
-[Gold-Standard Benchmark]{.kicker}
+::: {.slide title="在代码中验证最小二乘参照拟合"}
+[金标准基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-We solve the normal equations on our $n = 1{,}000$ training examples with `lstsq` and compare actual parameter errors against $\sigma / \sqrt{n} \approx 3 \times 10^{-4}$:
+我们用 `lstsq` 在 $n = 1{,}000$ 个训练样本上解正规方程，把实际参数误差与 $\sigma / \sqrt{n} \approx 3 \times 10^{-4}$ 对照：
 
 @synthetic-regression-data-recovering-the-parameters-1
 
 @synthetic-regression-data-recovering-the-parameters-2
 
-- **Pass/fail tolerance:** Any converged iterative optimizer in this chapter must land within $\sim 10^{-3}$ ($\approx 3\text{ SE}$) of $(\mathbf{w}^*, b^*)$.
+- **通过/失败容差：** 本章任何收敛的迭代优化器都必须落在 $(\mathbf{w}^*, b^*)$ 的 $\sim 10^{-3}$（约 $3\text{ SE}$）之内。
 :::
 
 ::: {.col .fig}
@@ -473,31 +420,31 @@ We solve the normal equations on our $n = 1{,}000$ training examples with `lstsq
 :::
 :::
 
-::: {.slide title="Concept Check: Loss Floors, Sample Size & Collinearity"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自查：损失底、样本量与共线性"}
+[检验你的理解]{.kicker}
 
-Predict the quantitative effect of each modification to our synthetic benchmark:
+预测对合成基准的每种修改会带来怎样的定量影响：
 
-1. **Sample size vs. noise:** What is the standard error of $\hat{w}_1$ when (a) $n = 100, \sigma = 0.01$, and (b) $n = 1{,}000, \sigma = 0.1$?
-2. **Misspecified quadratic term:** Suppose the true labels are generated by $y = 2x_1 - 3.4x_2 + 4.2 + 0.5x_1^2 + \epsilon$ with $x_1, x_2 \sim \mathcal{N}(0, 1)$, and we fit the linear model $\hat{y} = w_1 x_1 + w_2 x_2 + b$. Which parameter absorbs the unmodeled $0.5x_1^2$ term as $n \to \infty$?
-3. **Correlated features:** If $x_2 = 0.99 x_1 + \sqrt{1 - 0.99^2}\,z$, why do individual weight errors $|\hat{w}_j - w_j^*|$ blow up by $\sim 7\times$ while predictions $\hat{\mathbf{w}}^\top\mathbf{x}$ on new test points from the same distribution remain accurate?
+1. **样本量 vs. 噪声：** 当 (a) $n = 100, \sigma = 0.01$、(b) $n = 1{,}000, \sigma = 0.1$ 时，$\hat{w}_1$ 的标准误差各是多少？
+2. **设定错误的二次项：** 设真实标签由 $y = 2x_1 - 3.4x_2 + 4.2 + 0.5x_1^2 + \epsilon$ 生成（$x_1, x_2 \sim \mathcal{N}(0, 1)$），而我们拟合线性模型 $\hat{y} = w_1 x_1 + w_2 x_2 + b$。当 $n \to \infty$ 时，哪个参数吸收了未建模的 $0.5x_1^2$ 项？
+3. **相关特征：** 若 $x_2 = 0.99 x_1 + \sqrt{1 - 0.99^2}\,z$，为什么单个权重的误差 $|\hat{w}_j - w_j^*|$ 膨胀约 $7\times$，而对同分布新测试点的预测 $\hat{\mathbf{w}}^\top\mathbf{x}$ 依然准确？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. (a) $\sigma / \sqrt{n} = 0.01 / \sqrt{100} = 10^{-3}$; (b) $0.1 / \sqrt{1000} \approx 3.16 \times 10^{-3}$.
-2. Because $\mathbb{E}[x_1^2] = 1$ and $\mathbb{E}[x_1 \cdot x_1^2] = \mathbb{E}[x_1^3] = 0$, the quadratic term $0.5x_1^2$ is orthogonal to $x_1$ and $x_2$ but shifts the mean label by $+0.5$, so $\hat{b} \to 4.2 + 0.5 = 4.7$ while $\hat{\mathbf{w}} \to (2, -3.4)^\top$.
-3. When $x_1 \approx x_2$, the difference direction $x_1 - x_2$ has tiny variance ($1 - \rho = 0.01$), inflating $\operatorname{Var}(\hat{w}_1 - \hat{w}_2)$, but new test points from the same distribution also have $x_1 \approx x_2$ and only probe the well-determined sum $\hat{w}_1 + \hat{w}_2$.
+1. (a) $\sigma / \sqrt{n} = 0.01 / \sqrt{100} = 10^{-3}$；(b) $0.1 / \sqrt{1000} \approx 3.16 \times 10^{-3}$。
+2. 因为 $\mathbb{E}[x_1^2] = 1$ 且 $\mathbb{E}[x_1 \cdot x_1^2] = \mathbb{E}[x_1^3] = 0$，二次项 $0.5x_1^2$ 与 $x_1$、$x_2$ 正交，但把标签均值抬高 $+0.5$，故 $\hat{b} \to 4.2 + 0.5 = 4.7$ 而 $\hat{\mathbf{w}} \to (2, -3.4)^\top$。
+3. 当 $x_1 \approx x_2$ 时，差方向 $x_1 - x_2$ 的方差极小（$1 - \rho = 0.01$），使 $\operatorname{Var}(\hat{w}_1 - \hat{w}_2)$ 膨胀；但同分布的新测试点同样满足 $x_1 \approx x_2$，只探测被良好确定的和 $\hat{w}_1 + \hat{w}_2$。
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
-[Summary]{.kicker}
+::: {.slide title="小结与要点"}
+[小结]{.kicker}
 
-| Benchmark Quantity | Formula / Definition | Value on Running Example | Diagnostic Role in Later Sections |
+| 基准量 | 公式 / 定义 | 运行示例上的取值 | 在后续章节中的诊断作用 |
 |---|---|---|---|
-| **Data Generator** | $\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}$ | $\mathbf{w}^* = (2, -3.4)^\top$, $b^* = 4.2$, $\sigma = 0.01$ | Ground-truth linear testbed ($n = 1{,}000$ train, $1{,}000$ val) |
-| **Irreducible Loss Floor** | $\mathbb{E}[L(\mathbf{w}^*, b^*)] = \frac{1}{2}\sigma^2$ | $5 \times 10^{-5}$ (or $\sigma^2 = 10^{-4}$ without $\frac{1}{2}$) | Target plateau for training and validation loss curves |
-| **Estimation Error** | $\hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* = (\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}\tilde{\mathbf{X}}^\top\boldsymbol{\epsilon}$ | Exact zero when $\sigma = 0$ | Separates statistical noise floor from optimization error |
-| **Parameter Standard Error** | $\operatorname{SE}(\hat{w}_j) \approx \sigma / \sqrt{n}$ | $0.01 / \sqrt{1000} \approx 3.2 \times 10^{-4}$ | Sets $3\text{ SE} \approx 10^{-3}$ pass/fail tolerance for recovered weights |
+| **数据生成器** | $\mathbf{y} = \mathbf{X}\mathbf{w}^* + b^* + \boldsymbol{\epsilon}$ | $\mathbf{w}^* = (2, -3.4)^\top$、$b^* = 4.2$、$\sigma = 0.01$ | 真值线性试验台（$1{,}000$ 训练、$1{,}000$ 验证） |
+| **不可约损失底** | $\mathbb{E}[L(\mathbf{w}^*, b^*)] = \frac{1}{2}\sigma^2$ | $5 \times 10^{-5}$（不带 $\frac{1}{2}$ 则为 $\sigma^2 = 10^{-4}$） | 训练与验证损失曲线的趋平台阶 |
+| **估计误差** | $\hat{\tilde{\mathbf{w}}} - \tilde{\mathbf{w}}^* = (\tilde{\mathbf{X}}^\top\tilde{\mathbf{X}})^{-1}\tilde{\mathbf{X}}^\top\boldsymbol{\epsilon}$ | $\sigma = 0$ 时恰为零 | 区分统计噪声底与优化误差 |
+| **参数标准误差** | $\operatorname{SE}(\hat{w}_j) \approx \sigma / \sqrt{n}$ | $0.01 / \sqrt{1000} \approx 3.2 \times 10^{-4}$ | 为恢复的权重设定 $3\text{ SE} \approx 10^{-3}$ 的通过/失败容差 |
 :::
