@@ -296,7 +296,7 @@ print(f'relative difference: {gap:.1e}')
 ### 参数组与混合优化器
 :label:`subsec_muon-parameter-groups`
 
-在 `TinyLM` 上，把 $8$ 个内部块矩阵（跨 $2$ 个块的 `qkv`、`proj`、`mlp1`、`mlp2`）分给 Muon，其余 $22$ 个张量（嵌入、LayerNorm 向量、偏置和输出头）分给 AdamW，就把 $470{,}784$ 个参数中的 $393{,}216$ 个（$84\%$）分给了 Muon。由于 Muon 每个参数只存一个动量缓冲（而 AdamW 存两个矩），混合优化器使优化器状态总内存减少 $42\%$.
+在 `TinyLM` 上，把 $8$ 个内部块矩阵（跨 $2$ 个块的 `qkv`、`proj`、`mlp1`、`mlp2`）分给 Muon，其余 $22$ 个张量（嵌入、LayerNorm 向量、偏置和输出头）分给 AdamW，就把 $470{,}784$ 个参数中的 $393{,}216$ 个（$84\%$）分给了 Muon。由于 Muon 每个参数只存一个动量缓冲（而 AdamW 存两个矩），混合优化器使优化器状态总内存减少 $42%。
 
 ```{.python .input #muon-dividing-the-census-1}
 %%tab pytorch
@@ -458,11 +458,11 @@ for name, lr, vals in [('AdamW', best_adamw, adamw_val),
 
 在 `TinyLM` 上，Muon+AdamW 在第 $500$ 步建立 $>0.1$ nat 的验证领先，比 AdamW 至少早一个检查点（$250$ 步）越过 $1.6$ nat 阈值，并把可用学习率区间扩到 $\eta = 3 \times 10^{-2}$（AdamW 在那里收尾远高于 $2$ nats，因为逐条目归一化下秩 $1$ 的早期梯度谱范数可比正交化更新大 $\sqrt{\min(m, n)}$ 倍）。
 
-在更大规模上，优势更小、文献也更少。配合完整学习率衰减，:citet:`Wen.Hall.Ma.ea.2025` 测得相对重度调优 AdamW 的步数缩减随模型增长而缩小：从 $0.1\text{B}$ 参数的约 $1.4\times$ 降到 $1.2\text{B}$ 的约 $1.1\times$。:citet:`Liu.Su.Yao.ea.2025` 在自己的缩放实验中报告约两倍于 AdamW 的计算效率。万亿参数的 Kimi K2 用 Muon 与注意力 logit 裁剪训练 :cite:`Kimi.Team.2025`，但那个规模没有 AdamW 运行可作对比。优化器状态的节省（近一半）不依赖规模。
+在更大规模上，这一优势更小、文献也更少。配合完整学习率衰减，:citet:`Wen.Hall.Ma.ea.2025` 测得相对重度调优 AdamW 的步数缩减随模型增长而缩小：从 $0.1\text{B}$ 参数的约 $1.4\times$ 降到 $1.2\text{B}$ 的约 $1.1\times$。:citet:`Liu.Su.Yao.ea.2025` 在自己的缩放实验中报告约两倍于 AdamW 的计算效率。万亿参数的 Kimi K2 用 Muon 与注意力 logit 裁剪训练 :cite:`Kimi.Team.2025`，但那个规模没有 AdamW 运行可作对比。优化器状态的节省（近一半）不依赖规模。
 
 ## 总结
 
-最速下降是相对于约束更新的范数球定义的：欧几里得 $\ell_2$ 球给出 SGD，坐标 $\ell_\infty$ 盒给出符号下降（由 Adam 平滑），谱范数球 $\|\Delta\mathbf{W}\|_2 \le \eta$ 给出正交化梯度 $-\eta\mathbf{U}\mathbf{V}^\top$，沿矩阵算子的每个激活奇异方向以相同步长前进。**Muon** 在每个隐藏二维权重矩阵的 Nesterov 动量缓冲上用五次调参五次 Newton–Schulz 多项式迭代逼近 $\mathbf{U}\mathbf{V}^\top$ :eqref:`eq_muon-quintic`，把更新按 $0.2\sqrt{\max(m, n)}$ 缩放以匹配 AdamW 的逐元素 RMS 步长，并施加解耦权重衰减，同时把嵌入、一维向量和读取头留给 AdamW。在 `TinyLM` 上，这个 Muon+AdamW 混合优化器加速早期收敛、在比 AdamW 高 $3\times$ 的学习率下保持稳定，并使优化器状态内存减少 $42\%$.
+最速下降是相对于约束更新的范数球定义的：欧几里得 $\ell_2$ 球给出 SGD，坐标 $\ell_\infty$ 盒给出符号下降（由 Adam 平滑），谱范数球 $\|\Delta\mathbf{W}\|_2 \le \eta$ 给出正交化梯度 $-\eta\mathbf{U}\mathbf{V}^\top$，沿矩阵算子的每个激活奇异方向以相同步长前进。**Muon** 在每个隐藏二维权重矩阵的 Nesterov 动量缓冲上用五次调参五次 Newton–Schulz 多项式迭代逼近 $\mathbf{U}\mathbf{V}^\top$ :eqref:`eq_muon-quintic`，把更新按 $0.2\sqrt{\max(m, n)}$ 缩放以匹配 AdamW 的逐元素 RMS 步长，并施加解耦权重衰减，同时把嵌入、一维向量和读取头留给 AdamW。在 `TinyLM` 上，这个 Muon+AdamW 混合优化器加速早期收敛、在比 AdamW 高 $3\times$ 的学习率下保持稳定，并使优化器状态内存减少 $42%`。
 
 ## 习题
 
@@ -488,7 +488,7 @@ for name, lr, vals in [('AdamW', best_adamw, adamw_val),
 ::: {.cover}
 [Dive into Deep Learning · §9.6]{.kicker}
 
-Matrix Preconditioning and Muon<br>**steepest descent under norm balls · spectral norm & UVᵀ · Newton–Schulz quintic · RMS alignment · Muon+AdamW hybrid**
+矩阵预条件与 Muon<br>**范数球下的最速下降 · 谱范数与 UVᵀ · Newton–Schulz 五次多项式 · RMS 对齐 · Muon+AdamW 混合**
 :::
 :::
 
@@ -765,26 +765,25 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 3. **3 步与 5 步 Newton–Schulz 的触及范围：** 已知初始五次多项式斜率 $p'(0) = 3.4445$，归一化奇异值 $\sigma / \|\mathbf{G}\|_F$ 需要多大才能在 $3$ 次迭代中达到 $0.68$，在 $5$ 次迭代中又是多大？
 :::
 
-::: {.slide title="Concept Check: Spectral Norm, Quintic, and RMS Scale (answers)"}
+::: {.slide title="概念检查：谱范数、五次多项式与 RMS 缩放（答案）"}
 [Check Your Understanding]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. $\mathbf{U}\mathbf{V}^\top$ has $\min(512, 128) = 128$ unit singular values, so $\|\mathbf{U}\mathbf{V}^\top\|_F = \sqrt{128}$ across $512 \times 128 = 65{,}536$ entries, giving entry RMS $\sqrt{\frac{128}{512 \times 128}} = \frac{1}{\sqrt{512}} \approx 0.0442$. Multiplying by $0.2\sqrt{512} \approx 4.525$ yields an exact entrywise RMS of **$0.2$**.
-2. Both active rows of $\mathbf{U}\mathbf{V}^\top$ get unit $\ell_2$ norm (coupling rare and frequent token directions across the vocabulary), whereas AdamW normalizes each row entry by its own historical EMA $\sqrt{\hat{v}_{t,ij}}$ independently.
-3. Three steps amplify small values by at most $3.4445^3 \approx 40.9$, requiring $\sigma/\|\mathbf{G}\|_F \ge 0.68/40.9 \approx$ **$1.66\%$**; five steps amplify by $3.4445^5 \approx 485$, reaching down to **$0.14\%$**.
+1. $\mathbf{U}\mathbf{V}^\top$ 有 $\min(512, 128) = 128$ 个单位奇异值，所以 $\|\mathbf{U}\mathbf{V}^\top\|_F = \sqrt{128}$，跨 $512 \times 128 = 65{,}536$ 个元素，给出逐元素 RMS $\sqrt{\frac{128}{512 \times 128}} = \frac{1}{\sqrt{512}} \approx 0.0442$。乘以 $0.2\sqrt{512} \approx 4.525$ 得到精确的逐元素 RMS **$0.2$**。
+2. $\mathbf{U}\mathbf{V}^\top$ 的两个激活行都得到单位 $\ell_2$ 范数（在词表上耦合稀有与频繁词元方向），而 AdamW 则独立地用各自的历史 EMA $\sqrt{\hat{v}_{t,ij}}$ 对每行的每个元素归一化。
+3. 三步对小值最多放大 $3.4445^3 \approx 40.9$，要求 $\sigma/\|\mathbf{G}\|_F \ge 0.68/40.9 \approx$ **$1.66\%$**；五步放大 $3.4445^5 \approx 485$，可触及 **$0.14\%$**。
 :::
 :::
 
-::: {.slide title="Summary: Norm Balls, Newton–Schulz, and Muon"}
+::: {.slide title="总结：范数球、Newton–Schulz 与 Muon"}
 [Key Takeaways]{.kicker}
 
-| Concept / Component | Mathematical Formula | Computational / Memory Property | Deep Learning Role |
+| 概念 / 组件 | 数学公式 | 计算 / 内存属性 | 深度学习作用 |
 | :--- | :--- | :--- | :--- |
-| **Spectral Steepest Descent** | $\operatorname*{argmin}_{\|\Delta\mathbf{W}\|_2 \le \eta}\langle\mathbf{G}, \Delta\mathbf{W}\rangle = -\eta\,\mathbf{U}\mathbf{V}^\top$ | Sets all active singular values of $\mathbf{G}$ to $1$; decrease $\eta\|\mathbf{G}\|_*$ | Bounds worst-case activation shift $\|\Delta\mathbf{W}\mathbf{x}\|_2 / \|\mathbf{x}\|_2 \le \eta$ |
-| **Newton–Schulz Quintic** | $p(\mathbf{X}) = 3.4445\mathbf{X} - 4.7750\mathbf{A}\mathbf{X} + 2.0315\mathbf{A}^2\mathbf{X}$ | $5$ matmul iterations lift $\sigma/\|\mathbf{G}\|_F \ge 0.15\%$ into $[0.68, 1.13]$ | Approximates $\mathbf{U}\mathbf{V}^\top$ on GPUs with $\sim 5m/B < 1\%$ FLOP overhead |
-| **Muon Update & Scale** | $\mathbf{W}_{t+1} = (1-\eta\lambda)\mathbf{W}_t - 0.2\eta\sqrt{\max(m,n)}\,\mathrm{NS}_5(\mathbf{G}_t+\beta\mathbf{M}_t)$ | $1$ momentum buffer per matrix ($\beta = 0.95$); entry RMS $\approx 0.2\eta$ | Shares $\eta$ and $\lambda$ directly with AdamW; cuts state memory by $42\%$ |
-| **Muon + AdamW Hybrid** | Muon on hidden 2D matrices ($84\%$); AdamW on emb/head/1D ($16\%$) | $3\times$ higher upper stable LR on `TinyLM`; $\approx 1.4\times$ fewer steps at 0.1B, $\approx 1.1\times$ at 1.2B | Pair with decoupled weight decay $\lambda > 0$ (and QK-Clip at extreme scale) |
+| **谱最速下降** | $\operatorname*{argmin}_{\|\Delta\mathbf{W}\|_2 \le \eta}\langle\mathbf{G}, \Delta\mathbf{W}\rangle = -\eta\,\mathbf{U}\mathbf{V}^\top$ | 把 $\mathbf{G}$ 的所有激活奇异值设为 $1$；下降 $\eta\|\mathbf{G}\|_*$ | 约束最坏情况激活偏移 $\|\Delta\mathbf{W}\mathbf{x}\|_2 / \|\mathbf{x}\|_2 \le \eta$ |
+| **Newton–Schulz 五次多项式** | $p(\mathbf{X}) = 3.4445\mathbf{X} - 4.7750\mathbf{A}\mathbf{X} + 2.0315\mathbf{A}^2\mathbf{X}$ | $5$ 次 matmul 迭代把 $\sigma/\|\mathbf{G}\|_F \ge 0.15\%$ 抬进 $[0.68, 1.13]$ | 在 GPU 上以 $\sim 5m/B < 1\%$ 的 FLOP 开销逼近 $\mathbf{U}\mathbf{V}^\top$ |
+| **Muon 更新与缩放** | $\mathbf{W}_{t+1} = (1-\eta\lambda)\mathbf{W}_t - 0.2\eta\sqrt{\max(m,n)}\,\mathrm{NS}_5(\mathbf{G}_t+\beta\mathbf{M}_t)$ | 每矩阵 $1$ 个动量缓冲（$\beta = 0.95$）；逐元素 RMS $\approx 0.2\eta$ | 与 AdamW 直接共享 $\eta$ 和 $\lambda$；状态内存减少 $42\%$ |
+| **Muon + AdamW 混合** | Muon 用于隐藏二维矩阵（$84\%$）；AdamW 用于 emb/head/1D（$16\%$） | `TinyLM` 上稳定 LR 上限高 $3\times$；$0.1\text{B}$ 时步数约少 $1.4\times$，$1.2\text{B}$ 时约 $1.1\times$ | 配合解耦权重衰减 $\lambda > 0$（极端规模下加 QK-Clip） |
 :::
-
