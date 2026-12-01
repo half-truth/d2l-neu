@@ -19,8 +19,9 @@
 - 第 6 章 convolutional-neural-networks：7 文件（提交 `6`）
 - 第 7 章 convolutional-modern：9 文件全部译完、lint 通过（提交 `7`，2026-12-01 推送）
 - 第 8 章 recurrent-neural-networks：7 文件全部译完、lint 通过（提交 `8`，2026-12-01 推送）
+- 第 9 章 optimization：13 文件全部译完、lint 通过（提交 `9`，2026-12-01 推送）
 
-## 下一步：第 9 章 optimization
+## 下一步：第 10 章 attention
 
 后续按章节号 = 提交号推进（见下方章节顺序）。
 

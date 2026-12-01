@@ -1,15 +1,15 @@
 # Practice
 :label:`sec_practice`
 
-In our small experiments so far, training took a few seconds per run, allowing us to sweep grids of learning rates and repeat runs whenever an update diverged. Production training runs are different: when a single training run takes days or weeks, most settings must be fixed in advance, a single unguarded gradient spike can corrupt hours of progress, and the final checkpoint must not depend on the luck of the last minibatch draw.
+在我们迄今为止的小实验中，每次训练只需几秒钟，因此我们可以扫描学习率的网格，并在更新发散时随时重跑。生产环境的训练则不同：当单次训练需要数天甚至数周时，大多数设置必须事先固定，任何一次不受约束的梯度尖峰都可能毁掉数小时的进展，而最终检查点绝不能取决于最后一个 minibatch 的运气。
 
-Even at extreme scale (such as the $540$-billion-parameter PaLM model trained across $6{,}144$ TPU chips, which experienced roughly $20$ sudden loss spikes despite active gradient clipping :cite:`chowdhery2022palm`), reliable training rests on three operational pillars:
+即使在极端规模下（例如在 $6{,}144$ 块 TPU 芯片上训练的 $540$ 亿参数 PaLM 模型，尽管采取了主动的梯度裁剪 :cite:`chowdhery2022palm`，仍经历了约 $20$ 次突发损失尖峰），可靠训练也建立在三个运维支柱之上：
 
-1. **Guards against transient instabilities:** Global-norm **gradient clipping** (:numref:`sec_rnn-scratch`) caps anomalous steps under SGD and protects AdamW's second-moment accumulator $\mathbf{v}_t$ from transient gradient spikes, paired with checkpoint-and-rewind recovery.
-2. **Iterate smoothing:** Maintaining an **exponential moving average (EMA)** of model weights eliminates high-frequency noise-ball fluctuations without requiring a full learning-rate decay to zero.
-3. **Systematic calibration from short proxy runs:** Selecting the batch size from device throughput and $b_{\text{noise}}$ (:numref:`sec_batch_size`), adopting battle-tested optimizer defaults, and calibrating the peak learning rate on a short run ($10\%$ of the horizon) before executing the full warmup-and-decay schedule (:numref:`sec_scheduler`).
+1. **抵御瞬态不稳定性的护栏：** 全局范数 **梯度裁剪** (:numref:`sec_rnn-scratch`) 在 SGD 下限制异常步长，并保护 AdamW 的二阶矩累加器 $\mathbf{v}_t$ 免受瞬态梯度尖峰影响，配合检查点回退恢复。
+2. **迭代平滑：** 维护模型权重的 **指数移动平均（EMA）**，无需将学习率完整衰减到零即可消除高频噪声球波动。
+3. **基于短程代理运行的系统化校准：** 根据设备吞吐量和 $b_{\text{noise}}$ (:numref:`sec_batch_size`) 选择批量，采用久经考验的优化器默认值，并在执行完整的预热-衰减调度 (:numref:`sec_scheduler`) 之前，先在短程运行（占全程的 $10\%$）上校准峰值学习率。
 
-In this section, we examine each of these three pillars and assemble them into a complete end-to-end configuration for an untuned $3.3$-million-parameter, $4$-block `TinyLM`.
+本节将逐一考察这三个支柱，并将它们组装为一个完整的端到端配置，用于一个未经调优的 $3.3$ 百万参数、$4$ 块 `TinyLM`。
 
 ```{.python .input #practice}
 %%tab pytorch
@@ -39,14 +39,14 @@ import random
 
 ## Gradient Clipping and Spike Recovery
 
-As introduced for recurrent networks in :numref:`sec_rnn-scratch`, global-norm **gradient clipping** treats the concatenated gradient across all parameters as a single vector $\mathbf{g}$ and rescales it whenever its Euclidean norm $\|\mathbf{g}\|_2$ exceeds a threshold $\theta$:
+如 :numref:`sec_rnn-scratch` 中为循环网络所介绍的，全局范数 **梯度裁剪** 将所有参数拼接后的梯度视为单一向量 $\mathbf{g}$，并在它的欧几里得范数 $\|\mathbf{g}\|_2$ 超过阈值 $\theta$ 时对其进行重缩放：
 
 $$
 \mathbf{g} \leftarrow \min\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right) \mathbf{g}.
 $$
 :eqlabel:`eq_practice_clip`
 
-Because the scaling factor $\theta / \|\mathbf{g}\|_2$ is global, clipping preserves the relative direction across all layers while capping the Euclidean norm of the gradient entering the optimizer at $\theta$.
+由于缩放因子 $\theta / \|\mathbf{g}\|_2$ 是全局的，裁剪在保持各层之间相对方向的同时，将进入优化器的梯度的欧几里得范数限制在 $\theta$。
 
 ```{.python .input #practice-gradient-clipping-1}
 %%tab pytorch
@@ -88,14 +88,14 @@ def clipped(tx, num_steps, max_norm=1.0):
 ### Clipping as a Guard vs. a Constant Brake
 :label:`subsec_practice-nan`
 
-In :numref:`sec_adam`, SGD with momentum $0.9$ on `TinyLM` diverged to `inf` at $\eta = 1.0$ within the first $20$ steps. Is $\eta = 1.0$ too large for the entire loss surface, or only during the initial transient steps where freshly initialized weights produce large gradients? We first load the `WikiText103` stream ($b = 64$, window length $64$):
+在 :numref:`sec_adam` 中，`TinyLM` 上动量为 $0.9$ 的 SGD 在前 $20$ 步内于 $\eta = 1.0$ 处发散到 `inf`。$\eta = 1.0$ 对整个损失面来说都太大，还是仅仅在新近初始化的权重产生大梯度的初始瞬态步骤中太大？我们首先加载 `WikiText103` 数据流（$b = 64$，窗口长度 $64$）：
 
 ```{.python .input #practice-a-nan-averted-1}
 %%tab pytorch, jax
 data = d2l.WikiText103(batch_size=64, num_steps=64)
 ```
 
-Next, `run(seed, lr, max_norm)` trains `TinyLM` for $2{,}000$ steps of SGD with momentum $0.9$ clipped at `max_norm`, returning both the step losses and the pre-clip gradient norms:
+接下来，`run(seed, lr, max_norm)` 用在 `max_norm` 处裁剪的动量 $0.9$ 的 SGD 训练 `TinyLM` 共 $2{,}000$ 步，同时返回逐步损失与裁剪前的梯度范数：
 
 ```{.python .input #practice-preventing-a-numerical-failure-1}
 %%tab pytorch
@@ -126,7 +126,7 @@ def run(seed, lr, max_norm, num_steps=2000):
     return losses, np.asarray(optimizer.opt_state[0]['norms'][...])
 ```
 
-We now test $(\eta, \theta) \in \{(1.0, \infty), (1.0, 1.0), (0.3, \infty), (3.0, 1.0)\}$ across two seeds, logging how many steps trigger clipping ($\|\mathbf{g}_t\|_2 > \theta$), the last step on which clipping fires, and the median gradient norm:
+我们现在在两个随机种子上测试 $(\eta, \theta) \in \{(1.0, \infty), (1.0, 1.0), (0.3, \infty), (3.0, 1.0)\}$，记录触发裁剪（$\|\mathbf{g}_t\|_2 > \theta$）的步数、最后一次触发裁剪的步数以及梯度范数的中位数：
 
 ```{.python .input #practice-a-nan-averted-2}
 %%tab pytorch, jax
@@ -146,28 +146,28 @@ for seed in seeds:
         print(line)
 ```
 
-At $\eta = 1.0$, clipping at $\theta = 1.0$ fires on only the first few dozen steps (all before step $50$) and never fires again over the remaining $1{,}950$ steps (where the median gradient norm is $\sim 0.25$), rescuing the run from `inf` down to $\sim 1.61\text{--}1.64$ nats. Here clipping acts as a **guard**: it intervenes on $<2\%$ of steps to prevent early transient blow-up (and handle heavy-tailed gradient noise :cite:`Zhang.Karimireddy.Veit.ea.2020`). By contrast, at $\eta = 3.0$, clipping fires on every step for as long as the gradient norm stays finite, and the run still fails to train (its loss stalls at $100\text{--}200$ nats or overflows to `inf`): when clipping is permanently active as a **brake**, the learning rate $\eta$ is simply too large :cite:`Godbole.Dahl.Gilmer.ea.2023`. In practice, set $\theta$ roughly $3\text{--}5\times$ above the steady-state median gradient norm (typically $\theta = 1.0$) and monitor the clipping fraction.
+在 $\eta = 1.0$ 时，$\theta = 1.0$ 处的裁剪仅在前几十步触发（全部在步 $50$ 之前），且在剩下的 $1{,}950$ 步中再未触发（此时梯度范数中位数约为 $\sim 0.25$），把这次运行从 `inf` 挽救到约 $1.61\text{--}1.64$ nats。这里裁剪扮演的是 **护栏** 的角色：它只在 $<2\%$ 的步上介入，以防止早期瞬态爆炸（并处理重尾梯度噪声 :cite:`Zhang.Karimireddy.Veit.ea.2020`）。相比之下，在 $\eta = 3.0$ 时，只要梯度范数保持有限，裁剪就在每一步都触发，而运行仍然无法训练（其损失停滞在 $100\text{--}200$ nats 或溢出到 `inf`）：当裁剪持续作为 **刹车** 生效时，学习率 $\eta$ 就是太大了 :cite:`Godbole.Dahl.Gilmer.ea.2023`。实践中，将 $\theta$ 设在稳态梯度范数中位数的约 $3\text{--}5\times$ 之上（通常 $\theta = 1.0$），并监控裁剪比例。
 
 ### Clipping Under AdamW and Operational Spike Recovery
 :label:`subsec_practice-spikes`
 
-Under AdamW (:numref:`sec_adam`), a single anomalous gradient $g \gg \sqrt{v_{t-1}}$ already produces a bounded step of at most $\eta(1-\beta_1)/\sqrt{1-\beta_2}$ ($\approx 3.2\,\eta$ at $\beta_2 = 0.999$, or $0.45\,\eta$ at $\beta_2 = 0.95$). Instead of bounding the immediate step, **clipping under AdamW protects the second-moment state $\mathbf{v}_t$**: an unclipped $100\times$ gradient spike injects $(1-\beta_2) \times 10^4$ times the normal squared gradient into $v_t$, inflating the denominator $\sqrt{\hat{v}_t}$ and paralyzing learning for the next $\sim 1/(1-\beta_2)$ steps ($1{,}000$ steps at $\beta_2 = 0.999$; $20$ steps at $\beta_2 = 0.95$).
+在 AdamW (:numref:`sec_adam`) 下，单个异常梯度 $g \gg \sqrt{v_{t-1}}$ 就已经产生一个有界的步长，最多不超过 $\eta(1-\beta_1)/\sqrt{1-\beta_2}$（在 $\beta_2 = 0.999$ 时约为 $3.2\,\eta$，在 $\beta_2 = 0.95$ 时为 $0.45\,\eta$）。**AdamW 下的裁剪保护的不是立即的步长，而是二阶矩状态 $\mathbf{v}_t$**：一次未经裁剪的 $100\times$ 梯度尖峰会把 $(1-\beta_2) \times 10^4$ 倍的正常平方梯度注入 $v_t$，膨胀分母 $\sqrt{\hat{v}_t}$，并在接下来的约 $1/(1-\beta_2)$ 步中使学习瘫痪（在 $\beta_2 = 0.999$ 时为 $1{,}000$ 步；在 $\beta_2 = 0.95$ 时为 $20$ 步）。
 
-When a sudden loss spike occurs despite gradient clipping (and auxiliary logit regularizers such as PaLM's $z$-loss $10^{-4}\log^2(\sum_j e^{o_j})$; Exercise :exref:`ex_practice-logit-drift`), the standard operational remedy :cite:`chowdhery2022palm,zhang2022opt` is to **rewind to a checkpoint saved $\sim 100$ steps prior to the spike and skip the $200\text{--}500$ minibatches surrounding the trigger**, which requires checkpointing the model weights, optimizer moments $(\mathbf{m}_t, \mathbf{v}_t)$, scheduler step counter, and data-stream cursor at regular intervals.
+即使存在梯度裁剪（以及 PaLM 的 $z$-损失 $10^{-4}\log^2(\sum_j e^{o_j})$ 这类辅助 logit 正则项；练习 :exref:`ex_practice-logit-drift`），当发生突发损失尖峰时，标准运维对策 :cite:`chowdhery2022palm,zhang2022opt` 是 **回退到尖峰前约 $100$ 步保存的检查点，并跳过尖峰触发点周围 $200\text{--}500$ 个 minibatch**，这要求按固定间隔检查点化模型权重、优化器矩 $(\mathbf{m}_t, \mathbf{v}_t)$、调度器步数计数器和数据流游标。
 
 ## Weight Averaging (EMA)
 :label:`subsec_practice-weight-averaging`
 
-At a constant or non-zero learning rate, stochastic iterates fluctuate continuously around the optimum inside the noise ball (:numref:`sec_sgd`), where a mode of curvature $\lambda_{\text{curv}}$ has autocorrelation time $\sim 1/(\eta\lambda_{\text{curv}})$ steps. Maintaining an **exponential moving average (EMA)** $\bar{\mathbf{x}}_t$ of the live parameters $\mathbf{x}_t$ with decay coefficient $\alpha \in [0.99, 0.9999]$ :cite:`Polyak.Juditsky.1992`,
+在恒定或非零学习率下，随机迭代在噪声球 (:numref:`sec_sgd`) 内围绕最优解持续波动，其中曲率为 $\lambda_{\text{curv}}$ 的模式的自相关时间约为 $1/(\eta\lambda_{\text{curv}})$ 步。以衰减系数 $\alpha \in [0.99, 0.9999]$ :cite:`Polyak.Juditsky.1992` 维护活跃参数 $\mathbf{x}_t$ 的 **指数移动平均（EMA）** $\bar{\mathbf{x}}_t$，
 
 $$
 \bar{\mathbf{x}}_t = \alpha\, \bar{\mathbf{x}}_{t-1} + (1 - \alpha)\, \mathbf{x}_t,
 $$
 :eqlabel:`eq_practice_ema`
 
-averages over a trailing window of $1/(1-\alpha)$ steps to cancel noise-ball fluctuations at evaluation time without altering the live training trajectory.
+它在一个长度为 $1/(1-\alpha)$ 步的滑动窗口上做平均，在评估时抵消噪声球波动，同时不改变活跃的训练轨迹。
 
-We compare constant-rate SGD ($\eta = 0.3$) with and without weight EMA ($\alpha = 0.999$, window $1{,}000$ steps $\approx 4.2$ epochs, started after epoch $5$ to avoid initial lag) against cosine learning-rate decay over $15$ epochs ($3{,}525$ steps) on `FashionCNN`. First we load `FashionMNIST` ($b = 256$) and define the validation accuracy helper `test_acc`:
+我们在 `FashionCNN` 上比较恒定学习率 SGD（$\eta = 0.3$）有无权重 EMA（$\alpha = 0.999$，窗口 $1{,}000$ 步 $\approx 4.2$ 个 epoch，为避免初始滞后而在 epoch $5$ 之后启动）与 $15$ 个 epoch（$3{,}525$ 步）的余弦学习率衰减。首先加载 `FashionMNIST`（$b = 256$）并定义验证准确率助手 `test_acc`：
 
 ```{.python .input #practice-weight-averaging-1}
 %%tab pytorch, jax
@@ -176,14 +176,14 @@ num_epochs, num_batches = 15, len(fashion.train_dataloader())
 test_acc = lambda model: d2l.evaluate_accuracy(model, fashion.val_dataloader())
 ```
 
-Next we define the `warmup_cosine` schedule helper and a weight EMA:
+接下来我们定义 `warmup_cosine` 调度助手和权重 EMA：
 
 :begin_tab:`pytorch`
-PyTorch's `torch.optim.swa_utils.AveragedModel` keeps the EMA, so only the schedule needs defining here.
+PyTorch 的 `torch.optim.swa_utils.AveragedModel` 负责维护 EMA，因此这里只需定义调度。
 :end_tab:
 
 :begin_tab:`jax`
-`ema_of_weights` is an optax transformation that keeps the EMA in the optimizer state, and `averaged` clones the model with those weights.
+`ema_of_weights` 是一个 optax 变换，在优化器状态中维护 EMA，而 `averaged` 用这些权重克隆模型。
 :end_tab:
 
 ```{.python .input #practice-weight-averaging-4}
@@ -224,7 +224,7 @@ def averaged(model, optimizer):
     return ema
 ```
 
-The training loop `train_fashion` runs plain SGD under `schedule(t)` for `num_epochs=15` epochs, recording held-out test accuracy at the end of every epoch for both the live weights and their EMA (started at epoch `start=5`):
+训练循环 `train_fashion` 在 `schedule(t)` 下运行普通 SGD 共 `num_epochs=15` 个 epoch，在每个 epoch 结束时同时记录活跃权重及其 EMA（自 epoch `start=5` 起启动）的留出测试准确率：
 
 ```{.python .input #practice-averaging-at-a-constant-learning-rate-1}
 %%tab pytorch
@@ -267,7 +267,7 @@ def train_fashion(seed, schedule, alpha=0.999, start=5):
     return live, avg
 ```
 
-We run `train_fashion` across two seeds for both a constant learning rate ($\eta = 0.3$) and cosine decay ($\eta: 0.3 \to 0$), comparing the range of live accuracies over the last five epochs against the final EMA accuracy:
+我们在两个种子上运行 `train_fashion`，分别使用恒定学习率（$\eta = 0.3$）和余弦衰减（$\eta: 0.3 \to 0$），比较最后五个 epoch 的活跃准确率范围与最终 EMA 准确率：
 
 ```{.python .input #practice-weight-averaging-2}
 %%tab pytorch, jax
@@ -283,7 +283,7 @@ for seed in cnn_seeds:
               f'{live[-1]:13.3f}{avg[-1]:12.3f}')
 ```
 
-Plotting the epoch-by-epoch test accuracy trajectories for the first seed visualizes how the constant-rate EMA eliminates the noise-ball jitter of the live weights:
+绘制第一个种子的逐 epoch 测试准确率轨迹，可以直观地看到恒定学习率下的 EMA 如何消除活跃权重的噪声球抖动：
 
 ```{.python .input #practice-weight-averaging-3}
 %%tab pytorch, jax
@@ -294,42 +294,42 @@ d2l.plot(list(range(1, num_epochs + 1)), [live, avg, decayed], 'epoch',
                  'cosine decay, live weights'], legend_loc='outside')
 ```
 
-At a constant learning rate, the live weights jitter over a test-accuracy band of a few percentage points across the last five epochs, and occasionally far more when a single epoch goes badly, whereas their EMA rises smoothly along the top of the band to about $91\%$—matching the final accuracy of the cosine-decayed run without ever lowering the learning rate. Thus, during the constant plateau of a WSD schedule, weight EMA is a cheap approximation to a cooldown branch (:numref:`subsec_scheduler-branching`): it costs no extra steps. It is not a full replacement. On language models, averaging along the plateau recovers part of the cooldown gain, not all of it :cite:`Hagele.Bakouch.Kosson.ea.2024`.
+在恒定学习率下，活跃权重在最后五个 epoch 的测试准确率带上抖动几个百分点，单个 epoch 表现很差时甚至抖动得更厉害，而它们的 EMA 则沿带的上缘平滑上升到约 $91\%$——在不降低学习率的情况下就达到了余弦衰减运行的最终准确率。因此，在 WSD 调度的恒定平台期，权重 EMA 是冷却分支 (:numref:`subsec_scheduler-branching`) 的一种廉价近似：它不耗费额外步数。但它并非完全替代品。在语言模型上，沿平台期做平均只能恢复部分而非全部的冷却收益 :cite:`Hagele.Bakouch.Kosson.ea.2024`。
 
 ## A Worked End-to-End Configuration
 
-We now synthesize the entire chapter to configure a $3{,}000$-step training run for an untuned $4$-block, width-$256$, $4$-head `TinyLM` ($3.3$ million parameters). :numref:`tab_practice_recipes` summarizes the published optimizer configurations of four frontier pretraining runs, and :numref:`tab_practice_symptoms` provides a diagnostic lookup table mapping training log symptoms to their remedies.
+我们现在综合本章内容，为一个未经调优的 $4$ 块、宽 $256$、$4$ 头 `TinyLM`（$3.3$ 百万参数）配置一次 $3{,}000$ 步的训练运行。:numref:`tab_practice_recipes` 汇总了四个前沿预训练运行的已发表优化器配置，而 :numref:`tab_practice_symptoms` 提供了一张诊断速查表，将训练日志中的症状映射到对应的对策。
 
-:Published optimizer configurations for four large language model pretraining runs.
+:四种大型语言模型预训练运行的已发表优化器配置。
 :label:`tab_practice_recipes`
 
-| Model | Optimizer | $\beta_1, \beta_2$ | Peak LR & schedule | Warmup | Clip $\theta$ | Weight decay $\lambda$ | Batch size |
+| 模型 | 优化器 | $\beta_1, \beta_2$ | 峰值学习率与调度 | 预热 | 裁剪 $\theta$ | 权重衰减 $\lambda$ | 批量 |
 |:--|:--|:--|:--|:--|:--|:--|:--|
-| Llama 3 405B :cite:`Grattafiori.Dubey.Jauhri.ea.2024` | AdamW | — | $8{\times}10^{-5}$, cosine to $8{\times}10^{-7}$ | 8k steps | — | — | ramp 4M $\to$ 16M tokens |
-| DeepSeek-V3 :cite:`Liu.Feng.Xue.ea.2024` | AdamW | 0.9, 0.95 | $2.2{\times}10^{-4}$, WSD cosine to $2.2{\times}10^{-5}$ | 2k steps | 1.0 | 0.1 | ramp 3,072 $\to$ 15,360 seqs |
-| OLMo 2 7B :cite:`OLMo.2025` | AdamW | 0.9, 0.95 | $3{\times}10^{-4}$, cosine to $3{\times}10^{-5}$ | 2k steps | 1.0 | 0.1 (no emb) | 1,024 seqs |
-| Kimi K2 :cite:`Kimi.Team.2025` | MuonClip | — | $2{\times}10^{-4}$, WSD cosine to $2{\times}10^{-5}$ | 500 steps | — | 0.1 | 67M tokens |
+| Llama 3 405B :cite:`Grattafiori.Dubey.Jauhri.ea.2024` | AdamW | — | $8{\times}10^{-5}$，余弦衰减至 $8{\times}10^{-7}$ | 8k 步 | — | — | 从 4M ramp 至 16M tokens |
+| DeepSeek-V3 :cite:`Liu.Feng.Xue.ea.2024` | AdamW | 0.9, 0.95 | $2.2{\times}10^{-4}$，WSD 余弦衰减至 $2.2{\times}10^{-5}$ | 2k 步 | 1.0 | 0.1 | 从 3,072 ramp 至 15,360 seqs |
+| OLMo 2 7B :cite:`OLMo.2025` | AdamW | 0.9, 0.95 | $3{\times}10^{-4}$，余弦衰减至 $3{\times}10^{-5}$ | 2k 步 | 1.0 | 0.1（不用于嵌入层） | 1,024 seqs |
+| Kimi K2 :cite:`Kimi.Team.2025` | MuonClip | — | $2{\times}10^{-4}$，WSD 余弦衰减至 $2{\times}10^{-5}$ | 500 步 | — | 0.1 | 67M tokens |
 
-:Diagnosing optimization failures from logged metrics (loss, pre-clip gradient norm, clipping fraction, and relative step size $\|\Delta\mathbf{W}\|_{\text{RMS}}/\|\mathbf{W}\|_{\text{RMS}}$).
+:根据已记录的指标（损失、裁剪前梯度范数、裁剪比例以及相对步长 $\|\Delta\mathbf{W}\|_{\text{RMS}}/\|\mathbf{W}\|_{\text{RMS}}$）诊断优化失败。
 :label:`tab_practice_symptoms`
 
-| Logged symptom | Diagnosis | Primary remedy |
+| 已记录的症状 | 诊断 | 主要对策 |
 |:--|:--|:--|
-| Loss diverges in first few steps with exploding gradient norms | Step size exceeds initial local sharpness $2/L$ | Add linear warmup or global-norm clipping |
-| Loss stalls high under Adam; initial relative weight updates $>10\%$ | Cold-start step corrupts initialization | Add linear warmup ($1\%\text{--}5\%$ of steps) |
-| Loss stalls high under Adam even behind warmup | Peak learning rate $\eta_0$ too large | Lower $\eta_0$ by $2\text{--}3\times$ |
-| Clipping fires on $>20\%\text{--}50\%$ of steps throughout training | Clipping acting as a constant brake | Lower $\eta_0$ before adjusting $\theta$ |
-| Loss plateaus early with high step-to-step variance | Stationary noise ball at current $\eta / b$ | Decay $\eta_t \to 0$, evaluate weight EMA, or increase $b$ |
-| Loss descends smoothly at constant slope until final step | Under-budgeted cumulative travel $B_T$ | Increase peak $\eta_0$ or total steps $T$ |
+| 前几步损失发散且梯度范数爆炸 | 步长超过了初始局部锐度 $2/L$ | 增加线性预热或全局范数裁剪 |
+| Adam 下损失居高不下；初始相对权重更新 $>10\%$ | 冷启动步长破坏了初始化 | 增加线性预热（占步数的 $1\%\text{--}5\%$） |
+| 即使有预热，Adam 下损失仍居高不下 | 峰值学习率 $\eta_0$ 过大 | 将 $\eta_0$ 降低 $2\text{--}3\times$ |
+| 训练全程裁剪在 $>20\%\text{--}50\%$ 的步上触发 | 裁剪充当恒定刹车 | 调整 $\theta$ 之前先降低 $\eta_0$ |
+| 损失早早进入平台且步间方差高 | 当前 $\eta / b$ 下的稳态噪声球 | 将 $\eta_t \to 0$ 衰减、评估权重 EMA 或增大 $b$ |
+| 损失以恒定斜率平滑下降直至最后一步 | 累计行程预算不足 $B_T$ | 提高峰值 $\eta_0$ 或总步数 $T$ |
 
-Following :numref:`tab_practice_recipes`, we configure our $3.3\text{M}$-parameter `TinyLM` with:
+参照 :numref:`tab_practice_recipes`，我们用以下设置配置 $3.3\text{M}$ 参数的 `TinyLM`：
 
-1. **Batch size:** $b = 256$ sequences (where hardware throughput saturates and comparable to the post-warmup gradient-noise scale $b_{\text{noise}} \sim 100\text{--}200$).
-2. **Optimizer & guards:** AdamW with $(\beta_1, \beta_2) = (0.9, 0.95)$, decoupled weight decay $\lambda = 0.1$ applied exclusively to 2D hidden matrices (:numref:`subsec_adamw-what-not-to-decay`), global-norm gradient clipping at $\theta = 1.0$, and a short-window weight EMA ($\alpha = 0.995$).
-3. **Peak learning rate calibration:** Three $300$-step ($10\%$-horizon) trial runs across $\eta \in \{10^{-3}, 3 \times 10^{-3}, 10^{-2}\}$ identify $\eta_0 = 3 \times 10^{-3}$ as optimal (with $<5\%$ of steps clipped, confirming that $\theta = 1.0$ acts purely as a guard).
-4. **Schedule:** $60$-step linear warmup ($2\%$ of $T = 3{,}000$) followed by cosine decay to zero, which lowers validation loss by $0.05\text{--}0.06$ nats below the constant-rate baseline ($<0.01$-nat seed spread).
+1. **批量：** $b = 256$ 个序列（在硬件吞吐量饱和处，且与预热后的梯度噪声尺度 $b_{\text{noise}} \sim 100\text{--}200$ 相当）。
+2. **优化器与护栏：** $(\beta_1, \beta_2) = (0.9, 0.95)$ 的 AdamW，解耦权重衰减 $\lambda = 0.1$ 仅施加于二维隐藏矩阵 (:numref:`subsec_adamw-what-not-to-decay`)，$\theta = 1.0$ 的全局范数梯度裁剪，以及短窗口权重 EMA（$\alpha = 0.995$）。
+3. **峰值学习率校准：** 在 $\eta \in \{10^{-3}, 3 \times 10^{-3}, 10^{-2}\}$ 上进行三个 $300$ 步（$10\%$ 视野）的试运行，确定 $\eta_0 = 3 \times 10^{-3}$ 为最优（此时 $<5\%$ 的步被裁剪，证实 $\theta = 1.0$ 纯粹起护栏作用）。
+4. **调度：** $T = 3{,}000$ 步中 $2\%$ 的 $60$ 步线性预热，随后余弦衰减到零，使验证损失比恒定学习率基线低 $0.05\text{--}0.06$ nats（种子间差异 $<0.01$ nat）。
 
-We first define `tiny_lm(seed)` to instantiate the $4$-block, width-$256$, $4$-head `TinyLM` and `sample_lm(b)` to draw random training windows for noise-scale estimation:
+我们先定义 `tiny_lm(seed)` 来实例化 $4$ 块、宽 $256$、$4$ 头的 `TinyLM`，并定义 `sample_lm(b)` 来抽取随机训练窗口以估计噪声尺度：
 
 ```{.python .input #practice-a-worked-configuration-1}
 %%tab pytorch
@@ -360,7 +360,7 @@ def sample_lm(b):  # b windows at random offsets in the training text, on the GP
     return jnp.asarray(X), jnp.asarray(Y)
 ```
 
-The harness `train(seed, schedule, num_steps)` configures AdamW with $(\beta_1, \beta_2) = (0.9, 0.95)$ and weight decay $0.1$ restricted to 2D non-embedding matrices, wraps it in global-norm clipping (`max_norm=1.0`) and weight EMA (`alpha=0.995`), and returns the losses, live model, EMA model, and clipping rate:
+测试工具 `train(seed, schedule, num_steps)` 配置 $(\beta_1, \beta_2) = (0.9, 0.95)$ 的 AdamW，权重衰减 $0.1$ 仅限于二维非嵌入矩阵，将其包裹在全局范数裁剪（`max_norm=1.0`）和权重 EMA（`alpha=0.995`）中，并返回损失、活跃模型、EMA 模型和裁剪比例：
 
 ```{.python .input #practice-a-worked-configuration-3}
 %%tab pytorch
@@ -408,7 +408,7 @@ def train(seed, schedule, num_steps, max_norm=1.0, alpha=0.995):
     return losses, model, averaged(model, optimizer), float(clip_rate)
 ```
 
-At $b = 256$, we measure `d2l.noise_scale` at initialization, run three $300$-step ($10\%$-horizon) proxy trials across $\eta \in \{10^{-3}, 3 \times 10^{-3}, 10^{-2}\}$ to select the peak learning rate `peak`, and re-estimate `noise_scale` after $300$ steps:
+在 $b = 256$ 下，我们在初始化时测量 `d2l.noise_scale`，在 $\eta \in \{10^{-3}, 3 \times 10^{-3}, 10^{-2}\}$ 上运行三个 $300$ 步（$10\%$ 视野）的代理试运行以选择峰值学习率 `peak`，并在 $300$ 步后重新估计 `noise_scale`：
 
 ```{.python .input #practice-a-worked-configuration-4}
 %%tab pytorch, jax
@@ -426,7 +426,7 @@ print(f'peak rate {peak:g}; noise scale after its 300 steps: '
       f'{d2l.noise_scale(short[peak][1], sample_lm, b_small=8, b_big=256):.0f}')
 ```
 
-Finally, we execute the full $3{,}000$-step run across two seeds comparing our configured schedule (`warmup_cosine(peak, 60, 3000)`) and its weight EMA against a constant-rate baseline at `peak`:
+最后，我们在两个种子上执行完整的 $3{,}000$ 步运行，比较我们配置的调度（`warmup_cosine(peak, 60, 3000)`）及其权重 EMA 与 `peak` 处的恒定学习率基线：
 
 ```{.python .input #practice-a-worked-configuration-5}
 %%tab pytorch, jax
@@ -450,20 +450,20 @@ print(f'spread between the seeds: configured {abs(c1 - c2):.3f}, '
 
 ## Summary
 
-**Global-norm gradient clipping** ($\mathbf{g} \leftarrow \min(1, \theta/\|\mathbf{g}\|_2)\mathbf{g}$) acts as a **guard** when it fires on a small fraction ($<5\%$) of early or anomalous steps, preventing initial blow-up under SGD and protecting AdamW's second-moment buffer $\mathbf{v}_t$ from gradient spikes, whereas continuous firing signals that $\eta$ is too large and clipping has become a **brake**. **Exponential moving averaging (EMA)** of model weights ($\bar{\mathbf{x}}_t = \alpha\bar{\mathbf{x}}_{t-1} + (1-\alpha)\mathbf{x}_t$) smooths out stationary noise-ball fluctuations without modifying the live trajectory, matching the accuracy of a full cosine decay on constant-rate runs. Reliable large-scale training combines hardware-saturated batch sizes positioned near $b_{\text{noise}}$, AdamW with $(\beta_1, \beta_2) = (0.9, 0.95)$ and decoupled weight decay $\lambda = 0.1$ restricted to 2D weight matrices, global-norm clipping at $\theta = 1.0$, short-horizon peak-LR calibration, and linear warmup followed by cosine or WSD cooldown.
+**全局范数梯度裁剪**（$\mathbf{g} \leftarrow \min(1, \theta/\|\mathbf{g}\|_2)\mathbf{g}$）当它只在早期或异常步的小比例（$<5\%$）上触发时充当 **护栏**：防止 SGD 下的初始爆炸，并保护 AdamW 的二阶矩缓冲区 $\mathbf{v}_t$ 免受梯度尖峰影响；而持续触发则表明 $\eta$ 太大，裁剪已沦为 **刹车**。模型权重的 **指数移动平均（EMA）**（$\bar{\mathbf{x}}_t = \alpha\bar{\mathbf{x}}_{t-1} + (1-\alpha)\mathbf{x}_t$）在不改变活跃轨迹的情况下平滑稳态噪声球波动，在恒定学习率运行上达到与完整余弦衰减相同的准确率。可靠的大规模训练结合了：饱和硬件吞吐量的批量（接近 $b_{\text{noise}}$）、$(\beta_1, \beta_2) = (0.9, 0.95)$ 且解耦权重衰减 $\lambda = 0.1$ 仅限于二维权重矩阵的 AdamW、$\theta = 1.0$ 的全局范数裁剪、短视野峰值学习率校准，以及线性预热后接余弦或 WSD 冷却。
 
 ## Exercises
 
-1. [code] **Clipping regimes: guard vs. brake.** Sweep $\theta \in \{0.01, 0.1, 0.5, 1.0, 4.0, \infty\}$ at $\eta = 1.0$ with `run` on `TinyLM`, recording the final loss and clipping fraction, and compare clipping against replacing clipping with a $20$-step or $100$-step linear warmup.
+1. [code] **裁剪模式：护栏还是刹车。** 在 `TinyLM` 上以 `run` 在 $\eta = 1.0$ 处扫描 $\theta \in \{0.01, 0.1, 0.5, 1.0, 4.0, \infty\}$，记录最终损失与裁剪比例，并将裁剪与用 $20$ 步或 $100$ 步线性预热替代裁剪进行比较。
    :exlabel:`ex_practice-clipping-regimes`
 
-1. **Softmax logit drift and PaLM's $z$-loss.** For output logits $\mathbf{o} \in \mathbb{R}^V$ and partition function $Z = \sum_{j=1}^V e^{o_j}$, show that the cross-entropy gradient has zero sum ($\mathbf{1}^\top \nabla_{\mathbf{o}}\ell_{\text{CE}} = 0$) whereas adding the auxiliary penalty $10^{-4}\log^2 Z$ :cite:`chowdhery2022palm` introduces a restoring gradient $2 \times 10^{-4}(\log Z)\,\mathbf{p}$ that pulls $\log Z$ toward $0$ without altering the uniform-shift invariance of $\mathbf{p} = \operatorname{softmax}(\mathbf{o})$.
+1. **Softmax logit 漂移与 PaLM 的 $z$-损失。** 对于输出 logits $\mathbf{o} \in \mathbb{R}^V$ 和配分函数 $Z = \sum_{j=1}^V e^{o_j}$，证明交叉熵梯度的和为零（$\mathbf{1}^\top \nabla_{\mathbf{o}}\ell_{\text{CE}} = 0$），而加入辅助惩罚 $10^{-4}\log^2 Z$ :cite:`chowdhery2022palm` 会引入一个恢复梯度 $2 \times 10^{-4}(\log Z)\,\mathbf{p}$，把 $\log Z$ 拉向 $0$，同时不改变 $\mathbf{p} = \operatorname{softmax}(\mathbf{o})$ 的平移不变性。
    :exlabel:`ex_practice-logit-drift`
 
-1. [code] **Weight EMA window and start time.** Sweep the EMA decay $\alpha \in \{0.9, 0.99, 0.999, 0.9999\}$ and start epoch `start` $\in \{0, 5, 10\}$ on `train_fashion` at constant $\eta = 0.3$, relating the accuracy trajectories to the effective window $1/(1-\alpha)$ in epochs.
+1. [code] **权重 EMA 窗口与起始时间。** 在恒定 $\eta = 0.3$ 下于 `train_fashion` 上扫描 EMA 衰减 $\alpha \in \{0.9, 0.99, 0.999, 0.9999\}$ 和起始 epoch `start` $\in \{0, 5, 10\}$，将准确率轨迹与以 epoch 计的有效窗口 $1/(1-\alpha)$ 联系起来。
    :exlabel:`ex_practice-averaging-window`
 
-1. [code] **Ablating the worked configuration.** ● On the $4$-block width-$256$ `TinyLM` of `train`, run two-seed ablations testing: (a) WSD late linear decay vs. cosine decay, (b) removing warmup or removing gradient clipping, (c) shifting the peak rate to $10^{-3}$ or $10^{-2}$, and (d) evaluating the weight EMA of the constant-rate baseline at $\alpha \in \{0.995, 0.999\}$.
+1. [code] **消融已配置方案。** ● 在 `train` 的 $4$ 块宽 $256$ `TinyLM` 上，运行双种子消融测试：(a) WSD 后期线性衰减与余弦衰减，(b) 去掉预热或去掉梯度裁剪，(c) 将峰值学习率移到 $10^{-3}$ 或 $10^{-2}$，以及 (d) 在 $\alpha \in \{0.995, 0.999\}$ 下评估恒定学习率基线的权重 EMA。
    :exlabel:`ex_practice-worked-configuration`
 
 [Discussions](https://d2l.discourse.group/t/36767)
@@ -474,18 +474,18 @@ print(f'spread between the seeds: configured {abs(c1 - c2):.3f}, '
 ::: {.cover}
 [Dive into Deep Learning · §9.10]{.kicker}
 
-Practical Optimization Diagnostics and Recipes<br>**global-norm gradient clipping · guard vs. brake · AdamW spike recovery · weight EMA · end-to-end configuration**
+实践优化诊断与配方<br>**全局范数梯度裁剪 · 护栏还是刹车 · AdamW 尖峰恢复 · 权重 EMA · 端到端配置**
 :::
 :::
 
-::: {.slide title="Three Pillars of a Production Pretraining Run"}
+::: {.slide title="生产预训练运行的三大支柱"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Guards against transient instabilities:** Global-norm clipping ($\theta = 1.0$) prevents early high-curvature blow-ups under SGD and protects AdamW's second moment $\mathbf{v}_t$ from spikes, paired with $\beta_2 = 0.95$ and checkpoint rewind.
-- **2. Iterate smoothing (Weight EMA):** Exponentially averaging live weights cancels late-stage noise-ball jitter without decaying $\eta_t \to 0$.
-- **3. Short-horizon proxy calibration:** Calibrate peak $\eta_0$ and $b_{\text{noise}}$ over $10\%$ of steps ($300$ of $3{,}000$) before launching the full run.
+- **1. 抵御瞬态不稳定的护栏：** 全局范数裁剪（$\theta = 1.0$）防止 SGD 下早期高曲率爆炸，并保护 AdamW 的二阶矩 $\mathbf{v}_t$ 免受尖峰影响，配合 $\beta_2 = 0.95$ 与检查点回退。
+- **2. 迭代平滑（权重 EMA）：** 对活跃权重做指数平均，在不衰减 $\eta_t \to 0$ 的情况下消除后期噪声球抖动。
+- **3. 短视野代理校准：** 在启动完整运行之前，先用 $10\%$ 的步数（$3{,}000$ 中的 $300$）校准峰值 $\eta_0$ 与 $b_{\text{noise}}$。
 :::
 
 ::: {.col .fig .big}
@@ -494,17 +494,17 @@ Practical Optimization Diagnostics and Recipes<br>**global-norm gradient clippin
 :::
 :::
 
-::: {.slide title="Global-Norm Gradient Clipping: Direction-Preserving Cap"}
+::: {.slide title="全局范数梯度裁剪：保方向的封顶"}
 [Clipping Mechanics]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Global-norm gradient clipping treats the concatenated gradient across all parameters as a single vector $\mathbf{g} \in \mathbb{R}^d$ and rescales it whenever its Euclidean norm $\|\mathbf{g}\|_2$ exceeds a threshold $\theta > 0$:
+全局范数梯度裁剪将所有参数的拼接梯度视为单一向量 $\mathbf{g} \in \mathbb{R}^d$，并在它的欧几里得范数 $\|\mathbf{g}\|_2$ 超过阈值 $\theta > 0$ 时对其重缩放：
 
 $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\mathbf{g}$$
 
-- **Preserves cross-layer relative magnitudes:** Unlike elementwise clipping (which distorts each layer's direction into a sign vector), global-norm clipping multiplies every parameter's gradient by the same scalar $\theta / \|\mathbf{g}\|_2 < 1$.
-- **Bounds SGD step length:** Under plain SGD, no parameter update can exceed Euclidean length $\eta\theta$.
+- **保持跨层相对量级：** 与逐元素裁剪（它会把每层的方向扭曲成符号向量）不同，全局范数裁剪用同一个标量 $\theta / \|\mathbf{g}\|_2 < 1$ 乘以每个参数的梯度。
+- **限制 SGD 步长：** 在普通 SGD 下，任何参数更新的欧几里得长度都不会超过 $\eta\theta$。
 :::
 
 ::: {.col .fig}
@@ -513,14 +513,14 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Testing Two Hypotheses for SGD Divergence at η = 1.0"}
+::: {.slide title="检验 SGD 在 η = 1.0 处发散的两种假设"}
 [Guard vs. Brake Experiment]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Why did SGD+momentum ($\beta = 0.9$) on `TinyLM` train at $\eta = 0.3$ but diverge within $20$ steps at $\eta = 1.0$?
-- **Hypothesis A — Transient initial sharpness:** $\eta = 1.0$ is only too large during the opening steps; clipping at $\theta = 1.0$ fires on the **first few dozen steps**, then falls silent (**guard**).
-- **Hypothesis B — Globally excessive LR:** $\eta$ exceeds $2/L$ everywhere; clipping fires on **almost every step** ($>50\text{--}100\%$, **constant brake**).
+- 为什么 `TinyLM` 上的 SGD+动量（$\beta = 0.9$）在 $\eta = 0.3$ 时能训练，却在 $\eta = 1.0$ 时 $20$ 步内发散？
+- **假设 A——瞬态初始锐度：** $\eta = 1.0$ 只在开头几步太大；在 $\theta = 1.0$ 处的裁剪仅在前 **几十步** 触发，随后归于寂静（**护栏**）。
+- **假设 B——全局过大的学习率：** $\eta$ 处处超过 $2/L$；裁剪在 **几乎每一步** 都触发（$>50\text{--}100\%$，**恒定刹车**）。
 :::
 
 ::: {.col .fig .big}
@@ -529,27 +529,27 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Clipping Fires on <2% of Steps and Rescues η = 1.0"}
+::: {.slide title="裁剪在 <2% 的步上触发并挽救 η = 1.0"}
 [Empirical Clipping Diagnostics on TinyLM]{.kicker}
 
-- Running $2{,}000$ steps across $(\eta, \theta) \in \{(1.0, \infty), (1.0, 1.0), (0.3, \infty), (3.0, 1.0)\}$ over two seeds confirms **Hypothesis A** at $\eta = 1.0$:
-  - **At $\eta = 1.0, \theta = \infty$:** Diverges to `inf` within $20$ steps.
-  - **At $\eta = 1.0, \theta = 1.0$ (Guard):** Clipping fires on only **$14\text{--}17$ steps (all before step $30$)**, never fires again over the remaining $1{,}970$ steps (median $\|\mathbf{g}_t\|_2 \approx 0.25$), and reaches **$1.61\text{--}1.63$ nats** (beating unclipped $\eta = 0.3$).
-  - **At $\eta = 3.0, \theta = 1.0$ (Brake):** Fires on **every single step** until overflowing or stalling above $100$ nats.
+- 在两个种子上运行 $(\eta, \theta) \in \{(1.0, \infty), (1.0, 1.0), (0.3, \infty), (3.0, 1.0)\}$ 的 $2{,}000$ 步，在 $\eta = 1.0$ 处证实了 **假设 A**：
+  - **当 $\eta = 1.0, \theta = \infty$：** 在 $20$ 步内发散到 `inf`。
+  - **当 $\eta = 1.0, \theta = 1.0$（护栏）：** 裁剪仅在 **$14\text{--}17$ 步（全部在步 $30$ 之前）** 触发，在剩下的 $1{,}970$ 步中再未触发（中位数 $\|\mathbf{g}_t\|_2 \approx 0.25$），并达到 **$1.61\text{--}1.63$ nats**（胜过未裁剪的 $\eta = 0.3$）。
+  - **当 $\eta = 3.0, \theta = 1.0$（刹车）：** 在溢出或停滞于 $100$ nats 之上的每一步都触发。
 
 @!practice-a-nan-averted-2
 :::
 
-::: {.slide title="Distinguishing a Guard from a Brake in Training Logs"}
+::: {.slide title="从训练日志中区分护栏与刹车"}
 [Setting the Clipping Threshold θ]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Healthy Guard ($\eta = 1.0, \theta = 1.0$):**
-  - Fires on **$<2\%\text{--}5\%$ of steps** (opening transient or rare spikes); steady-state median $\|\mathbf{g}_t\|_2 \approx 0.25 \approx \theta/4$.
-- **Constant Brake ($\eta = 3.0, \theta = 1.0$):**
-  - Fires on **$>50\%\text{--}100\%$ of steps**, turning the optimizer into fixed-step normalized descent.
-- **Engineering rule:** When clipping fires on $>20\%\text{--}50\%$ of steps, **lower the learning rate $\eta$ first** before tuning $\theta$.
+- **健康护栏（$\eta = 1.0, \theta = 1.0$）：**
+  - 在 **$<2\%\text{--}5\%$ 的步** 上触发（开场瞬态或罕见尖峰）；稳态中位数 $\|\mathbf{g}_t\|_2 \approx 0.25 \approx \theta/4$。
+- **恒定刹车（$\eta = 3.0, \theta = 1.0$）：**
+  - 在 **$>50\%\text{--}100\%$ 的步** 上触发，把优化器变成定步长归一化下降。
+- **工程准则：** 当裁剪在 $>20\%\text{--}50\%$ 的步上触发时，**先降低学习率 $\eta$**，再调 $\theta$。
 :::
 
 ::: {.col .fig .big}
@@ -558,15 +558,15 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Why Clipping Under AdamW Protects the Second Moment v_t"}
+::: {.slide title="为什么 AdamW 下的裁剪保护二阶矩 v_t"}
 [AdamW Spike Dynamics]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Immediate step is already bounded:** In AdamW, a spike $g_t \gg \sqrt{v_{t-1}}$ appears in both $\mathbf{m}_t$ and $\sqrt{\mathbf{v}_t}$, bounding $|\Delta x_t| \approx \eta\frac{1-\beta_1}{\sqrt{1-\beta_2}} \le 3.16\eta$.
-- **Clipping protects the denominator state $\mathbf{v}_t$:**
-  - An unclipped $100\times$ spike injects $(1-\beta_2)10^4$ into $v_t$: at $\beta_2 = 0.999$, $v_t$ jumps $11\times$, shrinking subsequent effective LRs to $30\%$ for **$2{,}300$ steps**.
-  - Clipping at $\theta = 4\times$ median norm caps injection below $2\%$, and **$\beta_2 = 0.95$** cuts recovery time $20\times$ ($\sim 120$ steps).
+- **立即步长已受界：** 在 AdamW 中，尖峰 $g_t \gg \sqrt{v_{t-1}}$ 同时出现在 $\mathbf{m}_t$ 与 $\sqrt{\mathbf{v}_t}$ 中，将 $|\Delta x_t| \approx \eta\frac{1-\beta_1}{\sqrt{1-\beta_2}} \le 3.16\eta$ 限制在界内。
+- **裁剪保护分母状态 $\mathbf{v}_t$：**
+  - 未经裁剪的 $100\times$ 尖峰向 $v_t$ 注入 $(1-\beta_2)10^4$：在 $\beta_2 = 0.999$ 时，$v_t$ 跳升 $11\times$，使后续有效学习率在 **$2{,}300$ 步** 内缩到 $30\%$。
+  - 在 $\theta = 4\times$ 中位数范数处裁剪可将注入限制在 $2\%$ 以下，且 **$\beta_2 = 0.95$** 将恢复时间缩短 $20\times$（约 $120$ 步）。
 :::
 
 ::: {.col .fig .big}
@@ -575,16 +575,16 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Operational Spike Recovery and Softmax z-Loss"}
+::: {.slide title="运维尖峰恢复与 Softmax z-损失"}
 [Surviving Mid-Run Instabilities]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why mid-run spikes happen (PaLM, Chowdhery et al., 2022):** Triggered by the coincidence of a marginal parameter state with a specific anomalous data batch.
-- **Operational recovery protocol:**
-  1. **Rewind** to a checkpoint $\sim 100$ steps before the spike (restoring weights, $\mathbf{m}_t, \mathbf{v}_t$, step $t$).
-  2. **Skip** the $200\text{--}500$ minibatches surrounding the spike.
-- **Softmax $z$-loss ($10^{-4}\log^2 Z$):** Pulls $\log Z \to 0$ via restoring gradient $2{\times}10^{-4}(\log Z)\mathbf{p}$ without altering $\mathbf{p}$.
+- **运行中尖峰为何发生（PaLM，Chowdhery 等，2022）：** 由边际参数状态与特定异常数据批的重合触发。
+- **运维恢复协议：**
+  1. **回退**到尖峰前约 $100$ 步的检查点（恢复权重、$\mathbf{m}_t, \mathbf{v}_t$、步数 $t$）。
+  2. **跳过**尖峰周围 $200\text{--}500$ 个 minibatch。
+- **Softmax $z$-损失（$10^{-4}\log^2 Z$）：** 通过恢复梯度 $2{\times}10^{-4}(\log Z)\mathbf{p}$ 把 $\log Z$ 拉向 $0$，而不改变 $\mathbf{p}$。
 :::
 
 ::: {.col .fig .big}
@@ -593,16 +593,16 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Weight Averaging (EMA): Smoothing the Noise Ball"}
+::: {.slide title="权重平均（EMA）：平滑噪声球"}
 [Polyak–Ruppert Iterate Averaging]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- At any non-zero learning rate $\eta$, the live weights $\mathbf{x}_t$ represent a single random draw from the stationary noise ball (§{sec_sgd}).
-- Maintaining an **exponential moving average (EMA)** $\bar{\mathbf{x}}_t$ of the live parameters with decay $\alpha \in [0.99, 0.9999]$ (Polyak & Juditsky, 1992):
+- 在任意非零学习率 $\eta$ 下，活跃权重 $\mathbf{x}_t$ 都代表稳态噪声球中的一次随机抽样（§{sec_sgd}）。
+- 以衰减 $\alpha \in [0.99, 0.9999]$（Polyak & Juditsky，1992）维护活跃参数的 **指数移动平均（EMA）** $\bar{\mathbf{x}}_t$：
   $$\bar{\mathbf{x}}_t = \alpha\,\bar{\mathbf{x}}_{t-1} + (1 - \alpha)\,\mathbf{x}_t$$
-  averages over a trailing window of **$\tau_{\text{EMA}} = \frac{1}{1 - \alpha}$ steps** without altering the live training trajectory.
-- **Choosing $\alpha$ and start step:** $\tau_{\text{EMA}}$ must exceed the noise-ball autocorrelation time $\frac{1}{\eta\lambda_{\text{curv}}}$ (e.g., $\alpha = 0.999 \implies 1{,}000$ steps), and averaging should start after the initial rapid descent phase so early high-loss weights do not lag the average.
+- 它在一个长度为 **$\tau_{\text{EMA}} = \frac{1}{1 - \alpha}$ 步** 的滑动窗口上做平均，而不改变活跃训练轨迹。
+- **如何选择 $\alpha$ 与起始步：** $\tau_{\text{EMA}}$ 必须超过噪声球自相关时间 $\frac{1}{\eta\lambda_{\text{curv}}}$（例如 $\alpha = 0.999 \implies 1{,}000$ 步），且平均应在初始快速下降阶段之后启动，以免早期高损失权重拖后平均。
 :::
 
 ::: {.col .fig}
@@ -611,14 +611,14 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Constant-Rate Weight EMA vs. Live Weights on FashionCNN"}
+::: {.slide title="FashionCNN 上恒定学习率的权重 EMA 与活跃权重"}
 [Eliminating Epoch-to-Epoch Jitter]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Training `FashionCNN` for $15$ epochs ($235$ steps/epoch $= 3{,}525$ steps) with plain SGD at a constant learning rate $\eta = 0.3$:
-  - **Live weights (blue):** Bounce inside the noise ball, jittering across a **test-accuracy band of several percentage points** below $\approx 91\%$ over the last five epochs, with an occasional deeper single-epoch drop.
-  - **Weight EMA ($\alpha = 0.999$, started at epoch 5, orange):** Rises smoothly along the top of the band to **about $91\%$ test accuracy**, matching the full cosine-decayed trajectory (green).
+- 以恒定学习率 $\eta = 0.3$ 用普通 SGD 训练 `FashionCNN` 共 $15$ 个 epoch（每 epoch $235$ 步 $= 3{,}525$ 步）：
+  - **活跃权重（蓝色）：** 在噪声球内弹跳，在最后五个 epoch 中于 $\approx 91\%$ 之下的 **几个百分点的测试准确率带** 内抖动，偶尔出现更深的单 epoch 下坠。
+  - **权重 EMA（$\alpha = 0.999$，epoch 5 启动，橙色）：** 沿带的上缘平滑上升到 **约 $91\%$ 测试准确率**，与完整的余弦衰减轨迹（绿色）相当。
 :::
 
 ::: {.col .fig}
@@ -627,15 +627,15 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Weight EMA Matches Cosine Decay Without Lowering η"}
+::: {.slide title="权重 EMA 在不降低 η 的情况下追平余弦衰减"}
 [Two-Seed Quantitative Comparison]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Comparing constant-rate SGD ($\eta = 0.3$) against cosine decay ($\eta: 0.3 \to 0$) across two seeds on `FashionCNN`:
-  - **At a constant learning rate:** The EMA improves final test accuracy by about $0.5\text{--}2$ percentage points over the noisy live checkpoint, matching the **$\approx 91\%$** accuracy of a full cosine decay.
-  - **After cosine decay to zero:** The live weights have already settled at the center of the noise ball ($\eta_T = 0$), so taking an EMA on top of a fully decayed run adds nothing (or lags by a few tenths of a point).
-- **When to use Weight EMA:** During constant-rate / WSD plateau training to obtain a usable model at any step without waiting for a cooldown branch (on language models it recovers part, not all, of the cooldown gain; Hägele et al., 2024).
+- 在 `FashionCNN` 上跨两个种子比较恒定学习率 SGD（$\eta = 0.3$）与余弦衰减（$\eta: 0.3 \to 0$）：
+  - **在恒定学习率下：** EMA 比噪声大的活跃检查点把最终测试准确率提高约 $0.5\text{--}2$ 个百分点，达到完整余弦衰减的 **$\approx 91\%$** 准确率。
+  - **余弦衰减到零之后：** 活跃权重已定于噪声球中心（$\eta_T = 0$），因此在完全衰减的运行之上再做 EMA 毫无增益（或滞后零点几个百分点）。
+- **何时使用权重 EMA：** 在恒定学习率 / WSD 平台期训练中，它能在任意步获得可用模型，而无需等待冷却分支（在语言模型上它只能恢复部分而非全部的冷却收益；Hägele 等，2024）。
 :::
 
 ::: {.col .fig}
@@ -644,16 +644,16 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Published Frontier Pretraining Recipes: What Agrees"}
+::: {.slide title="已发表的前沿预训练配方：共识之处"}
 [Industry Reference Configurations]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **DeepSeek-V3 671B, OLMo 2 7B, and Kimi K2 1T agree wherever they publish a value (Llama 3 405B does not report $\beta$, $\theta$, or $\lambda$):**
-  - **Moments:** $(\beta_1, \beta_2) = (0.9, 0.95)$ for fast spike recovery.
-  - **Decoupled weight decay:** $\lambda = 0.1$ on 2D matrices only (biases & 1D norms exempt; OLMo 2 also exempts embeddings).
-  - **Global-norm clipping:** $\theta = 1.0$.
-  - **Schedule & batch policy:** $500\text{--}8{,}000$ warmup steps + cosine or WSD cooldown to $0.01\text{--}0.1\eta_0$, paired with multi-million-token batch ramps.
+- **DeepSeek-V3 671B、OLMo 2 7B 和 Kimi K2 1T 在凡有数值发表之处一致（Llama 3 405B 未报告 $\beta$、$\theta$ 或 $\lambda$）：**
+  - **矩：** $(\beta_1, \beta_2) = (0.9, 0.95)$，实现快速尖峰恢复。
+  - **解耦权重衰减：** 仅在二维矩阵上 $\lambda = 0.1$（偏置与一维范数豁免；OLMo 2 还豁免嵌入层）。
+  - **全局范数裁剪：** $\theta = 1.0$。
+  - **调度与批量策略：** $500\text{--}8{,}000$ 步预热 + 余弦或 WSD 冷却至 $0.01\text{--}0.1\eta_0$，配合数百万 token 的批量 ramp。
 :::
 
 ::: {.col .fig .big}
@@ -662,16 +662,16 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Diagnostic Playbook: Reading Failure Signatures in Logs"}
+::: {.slide title="诊断手册：从日志中读出失败签名"}
 [From Telemetry to Action]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Always log 4 curves:** Loss, pre-clip $\|\mathbf{g}_t\|_2$, clipping indicator ($\|\mathbf{g}_t\|_2 > \theta$), and relative step $\|\Delta\mathbf{W}\|_{\text{RMS}}/\|\mathbf{W}\|_{\text{RMS}}$:
-  - **Explodes in steps 1–20 / step-1 jump $>10\%$:** Add linear warmup ($1\text{--}5\%$) and clipping ($\theta = 1.0$).
-  - **Stalls high behind warmup or clips $>20\%$:** Peak $\eta_0$ is too high $\to$ **lower $\eta_0$ by $2\text{--}3\times$**.
-  - **Plateaus with high jitter:** Decay $\eta_t \to 0$, use Weight EMA, or increase $b$.
-  - **Constant slope at step $T$:** Under-budgeted $B_T \to$ raise $\eta_0$ or extend $T$.
+- **始终记录 4 条曲线：** 损失、裁剪前 $\|\mathbf{g}_t\|_2$、裁剪指示（$\|\mathbf{g}_t\|_2 > \theta$）以及相对步长 $\|\Delta\mathbf{W}\|_{\text{RMS}}/\|\mathbf{W}\|_{\text{RMS}}$：
+  - **在第 1–20 步爆炸 / 第 1 步跳变 $>10\%$：** 增加线性预热（$1\text{--}5\%$）与裁剪（$\theta = 1.0$）。
+  - **预热后仍居高不下或裁剪 $>20\%$：** 峰值 $\eta_0$ 太高 $\to$ **将 $\eta_0$ 降低 $2\text{--}3\times$**。
+  - **高抖动平台期：** 将 $\eta_t \to 0$ 衰减、使用权重 EMA 或增大 $b$。
+  - **到第 $T$ 步仍为恒定斜率：** 预算不足的 $B_T \to$ 提高 $\eta_0$ 或延长 $T$。
 :::
 
 ::: {.col .fig .big}
@@ -680,17 +680,17 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 :::
 
-::: {.slide title="Case Study: Configuring a 3.3M-Parameter TinyLM"}
+::: {.slide title="案例研究：配置 3.3M 参数的 TinyLM"}
 [Putting All 10 Sections Together]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-We configure a $3{,}000$-step training run for a new $4$-block, width-$256$, $4$-head `TinyLM` ($3.3\text{M}$ parameters, $7\times$ larger than our $2$-block model) without repeating the full $3{,}000$-step run across a grid:
+我们为一个新的 $4$ 块、宽 $256$、$4$ 头 `TinyLM`（$3.3\text{M}$ 参数，比我们的 $2$ 块模型大 $7\times$）配置一次 $3{,}000$ 步的训练运行，而无需在整个网格上重复完整的 $3{,}000$ 步运行：
 
-1. **Batch size ($b = 256$ sequences):** Chosen where GPU throughput saturates and comparable to post-warmup $b_{\text{noise}} \sim 100$.
-2. **Optimizer & guards:** AdamW with $(\beta_1, \beta_2) = (0.9, 0.95)$, decoupled weight decay $\lambda = 0.1$ on 2D matrices only, global-norm clipping $\theta = 1.0$, and weight EMA ($\alpha = 0.995$).
-3. **Short-horizon peak LR calibration ($10\%$ budget):** Sweep $\eta \in \{10^{-3}, 3{\times}10^{-3}, 10^{-2}\}$ for $300$ steps.
-4. **Schedule:** $60$-step linear warmup ($2\%$) + cosine decay to zero.
+1. **批量（$b = 256$ 个序列）：** 选在 GPU 吞吐量饱和处，且与预热后的 $b_{\text{noise}} \sim 100$ 相当。
+2. **优化器与护栏：** $(\beta_1, \beta_2) = (0.9, 0.95)$ 的 AdamW，仅对二维矩阵做解耦权重衰减 $\lambda = 0.1$，全局范数裁剪 $\theta = 1.0$，权重 EMA（$\alpha = 0.995$）。
+3. **短视野峰值学习率校准（$10\%$ 预算）：** 在 $300$ 步内扫描 $\eta \in \{10^{-3}, 3{\times}10^{-3}, 10^{-2}\}$。
+4. **调度：** $60$ 步线性预热（$2\%$）+ 余弦衰减到零。
 :::
 
 ::: {.col .fig}
@@ -699,16 +699,16 @@ We configure a $3{,}000$-step training run for a new $4$-block, width-$256$, $4$
 :::
 :::
 
-::: {.slide title="300-Step Proxy Calibration of Peak LR and Noise Scale"}
+::: {.slide title="峰值学习率与噪声尺度的 300 步代理校准"}
 [10%-Horizon Calibration]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Before launching the $3{,}000$-step run, we execute three $300$-step trial runs ($900$ steps total, $30\%$ of one full run) across $\eta \in \{10^{-3}, 3{\times}10^{-3}, 10^{-2}\}$:
-  - **$\eta = 10^{-3}$:** Slow ($\approx 1.88$ nats, $2\text{--}3\%$ clipped).
-  - **$\eta = 3 \times 10^{-3}$:** **Optimal ($\approx 1.75$ nats, $3\%$ of steps clipped, a healthy guard)**.
-  - **$\eta = 10^{-2}$:** Stalls at $\approx 2.5$ nats ($6\%$ clipped).
-- **Noise-scale check:** $b_{\text{noise}}$ grows from $\approx 2$ sequences at step 0 to $\sim 150$ sequences at step 300, confirming that $b = 256$ sits near the critical batch size knee.
+- 在启动 $3{,}000$ 步运行之前，我们在 $\eta \in \{10^{-3}, 3{\times}10^{-3}, 10^{-2}\}$ 上执行三个 $300$ 步的试运行（共 $900$ 步，相当于一次完整运行的 $30\%$）：
+  - **$\eta = 10^{-3}$：** 太慢（约 $1.88$ nats，$2\text{--}3\%$ 被裁剪）。
+  - **$\eta = 3 \times 10^{-3}$：** **最优（约 $1.75$ nats，$3\%$ 的步被裁剪，一个健康的护栏）**。
+  - **$\eta = 10^{-2}$：** 停滞在约 $2.5$ nats（$6\%$ 被裁剪）。
+- **噪声尺度检查：** $b_{\text{noise}}$ 从第 $0$ 步的约 $2$ 个序列增长到第 $300$ 步的约 $150$ 个序列，证实 $b = 256$ 处于临界批量拐点附近。
 :::
 
 ::: {.col .fig}
@@ -717,15 +717,15 @@ We configure a $3{,}000$-step training run for a new $4$-block, width-$256$, $4$
 :::
 :::
 
-::: {.slide title="Full 3,000-Step Verification Across Seeds"}
+::: {.slide title="跨种子的完整 3,000 步验证"}
 [Configured Recipe vs. Constant-Rate Baseline]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Running the full $3{,}000$-step warmup + cosine schedule at the calibrated peak rate $\eta_0 = 3 \times 10^{-3}$ across two independent seeds:
-  - **Configured recipe:** Reaches **$\approx 1.25$ validation nats**, beating the constant-rate baseline ($\approx 1.30$) by **$0.05\text{--}0.06$ nats** (several times the $<0.01$-nat inter-seed spread).
-  - **Guard verification:** Clipping fires on only **$0.5\text{--}0.6\%$ of steps** ($\sim 15\text{--}18$ steps out of $3{,}000$).
-  - **Post-decay EMA:** Matches the live weights to within $0.001$ nats because cosine decay already reduced $\eta_T \to 0$.
+- 在校准的峰值率 $\eta_0 = 3 \times 10^{-3}$ 下跨两个独立种子运行完整的 $3{,}000$ 步预热 + 余弦调度：
+  - **配置配方：** 达到 **约 $1.25$ 验证 nats**，比恒定学习率基线（约 $1.30$）低 **$0.05\text{--}0.06$ nats**（是种子间差异 $<0.01$ nat 的好几倍）。
+  - **护栏验证：** 裁剪仅在 **$0.5\text{--}0.6\%$ 的步** 上触发（$3{,}000$ 步中的约 $15\text{--}18$ 步）。
+  - **衰减后 EMA：** 与活跃权重相差在 $0.001$ nats 之内，因为余弦衰减已把 $\eta_T \to 0$。
 :::
 
 ::: {.col .fig}
@@ -734,37 +734,36 @@ We configure a $3{,}000$-step training run for a new $4$-block, width-$256$, $4$
 :::
 :::
 
-::: {.slide title="Concept Check: Clipping, Spike Recovery, and Weight EMA"}
+::: {.slide title="概念检查：裁剪、尖峰恢复与权重 EMA"}
 [Check Your Understanding]{.kicker}
 
-Diagnose and solve each practical training scenario:
+诊断并求解每个实际训练场景：
 
-1. **Diagnosing a stalled AdamW run:** On the $3.3\text{M}$-parameter `TinyLM` at $\eta = 10^{-2}$ with clipping at $\theta = 1.0$, the loss stalls near $2.5$ nats and clipping fires on $6\%$ of steps, twice as often as at the smaller rates. A colleague proposes lowering the clipping threshold to $\theta = 0.2$ to shorten the steps. Will that fix the stall?
-2. **AdamW second-moment recovery time:** Suppose an unclipped gradient spike of $100\times$ normal magnitude hits AdamW and multiplies $v_t$ by $1 + (1-\beta_2)10^4$. How many steps does it take for that excess contribution in $v_t$ to decay by $e^{-3} \approx 5\%$ under $\beta_2 = 0.999$ versus $\beta_2 = 0.95$?
-3. **When does Weight EMA add zero gain?** In our final $3{,}000$-step verification table, why did the configured run's live weights and its weight EMA achieve the same validation loss to within $0.001$ nats?
+1. **诊断停滞的 AdamW 运行：** 在 $3.3\text{M}$ 参数的 `TinyLM` 上、$\eta = 10^{-2}$ 且 $\theta = 1.0$ 裁剪时，损失停滞在约 $2.5$ nats，裁剪在 $6\%$ 的步上触发，是较小学习率下的两倍。一位同事建议把裁剪阈值降到 $\theta = 0.2$ 以缩短步长。这能修复停滞吗？
+2. **AdamW 二阶矩恢复时间：** 假设一次未经裁剪、正常幅值 $100\times$ 的梯度尖峰击中 AdamW，使 $v_t$ 乘以 $1 + (1-\beta_2)10^4$。在 $\beta_2 = 0.999$ 与 $\beta_2 = 0.95$ 下，$v_t$ 中那份额外贡献衰减到 $e^{-3} \approx 5\%$ 各需多少步？
+3. **权重 EMA 何时毫无增益？** 在我们最终的 $3{,}000$ 步验证表中，为什么配置运行的活跃权重与其权重 EMA 的验证损失能相差在 $0.001$ nats 之内？
 :::
 
-::: {.slide title="Concept Check: Clipping, Spike Recovery, and Weight EMA (answers)"}
+::: {.slide title="概念检查：裁剪、尖峰恢复与权重 EMA（答案）"}
 [Check Your Understanding]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. **No.** Because AdamW divides $\hat{\mathbf{m}}_t$ by $\sqrt{\hat{\mathbf{v}}_t}$, rescaling $\mathbf{g}_t$ by a tighter global clipping threshold $\theta = 0.2$ rescales both numerator and denominator and leaves the steady-state coordinate step length $\approx \eta$ unchanged. You must **lower the learning rate $\eta$** (e.g., to $3 \times 10^{-3}$).
-2. Decay by $e^{-3}$ takes $3\,\tau_2 = \frac{3}{1 - \beta_2}$ steps: **$3{,}000$ steps at $\beta_2 = 0.999$** versus only **$60$ steps at $\beta_2 = 0.95$** ($50\times$ faster recovery).
-3. Because the configured run ended with **cosine decay to $\eta_T = 0$**, the noise ball had already shrunk to zero during the final steps; weight EMA shines when evaluating **uncooled constant-rate or WSD-plateau checkpoints**.
+1. **不能。** 由于 AdamW 把 $\hat{\mathbf{m}}_t$ 除以 $\sqrt{\hat{\mathbf{v}}_t}$，用更紧的全局裁剪阈值 $\theta = 0.2$ 重缩放 $\mathbf{g}_t$ 会同时重缩放分子和分母，使稳态坐标步长 $\approx \eta$ 保持不变。你必须 **降低学习率 $\eta$**（例如降到 $3 \times 10^{-3}$）。
+2. 衰减到 $e^{-3}$ 需要 $3\,\tau_2 = \frac{3}{1 - \beta_2}$ 步：在 $\beta_2 = 0.999$ 时为 **$3{,}000$ 步**，而在 $\beta_2 = 0.95$ 时仅需 **$60$ 步**（恢复快 $50\times$）。
+3. 因为配置运行以 **余弦衰减到 $\eta_T = 0$** 结束，噪声球在最后几步已收缩到零；权重 EMA 在评估 **未冷却的恒定学习率或 WSD 平台期检查点** 时才大放异彩。
 :::
 :::
 
-::: {.slide title="Summary: Practical Optimization Diagnostics and Recipes"}
+::: {.slide title="总结：实践优化诊断与配方"}
 [Key Takeaways]{.kicker}
 
-| Operational Pillar | Mathematical Rule / Mechanism | Healthy Telemetry Target | Production Role |
+| 运维支柱 | 数学规则 / 机制 | 健康遥测目标 | 生产角色 |
 | :--- | :--- | :--- | :--- |
-| **Global-Norm Clipping** | $\mathbf{g} \leftarrow \min\!\left(1, \frac{\theta}{\|\mathbf{g}\|_2}\right)\mathbf{g}$ ($\theta = 1.0$) | Fires on $<2\%\text{--}5\%$ of steps (guard); if $>20\%$, lower $\eta$ | Caps early SGD steps; protects AdamW's $\mathbf{v}_t$ from spikes |
-| **$\beta_2 = 0.95$ & Rewind** | $\tau_2 = \frac{1}{1-\beta_2} = 20$ steps (vs. $1{,}000$ at $0.999$) | Rewind $\sim 100$ steps & skip $200\text{--}500$ batches on spike | Prevents a single spike from paralyzing $\sqrt{\hat{\mathbf{v}}_t}$ for $2{,}300$ steps |
-| **Weight Averaging (EMA)** | $\bar{\mathbf{x}}_t = \alpha\bar{\mathbf{x}}_{t-1} + (1-\alpha)\mathbf{x}_t$ ($\alpha \in [0.995, 0.9999]$) | Window $\frac{1}{1-\alpha} > \frac{1}{\eta\lambda_{\text{curv}}}$; start after early descent | Matches cosine-decayed accuracy on constant-rate trajectories |
-| **Short-Run Calibration** | Sweep $\eta_0$ over $10\%$ horizon ($300$ of $3{,}000$ steps) | Pick $\eta_0$ $3\times$ below stall threshold; check $b_{\text{noise}}$ | Calibrates peak LR for $30\%$ of a single full training run |
-| **Modern Default Recipe** | AdamW $(0.9, 0.95)$, matrix-only $\lambda = 0.1$, clip $1.0$ | $1\text{--}5\%$ linear warmup + cosine or WSD decay to $\le 0.1\eta_0$ | Reliable baseline across Transformers and modern deep networks |
+| **全局范数裁剪** | $\mathbf{g} \leftarrow \min\!\left(1, \frac{\theta}{\|\mathbf{g}\|_2}\right)\mathbf{g}$ ($\theta = 1.0$) | 在 $<2\%\text{--}5\%$ 的步上触发（护栏）；若 $>20\%$，降低 $\eta$ | 限制早期 SGD 步长；保护 AdamW 的 $\mathbf{v}_t$ 免受尖峰影响 |
+| **$\beta_2 = 0.95$ 与回退** | $\tau_2 = \frac{1}{1-\beta_2} = 20$ 步（对比 $0.999$ 时的 $1{,}000$ 步） | 尖峰时回退约 $100$ 步并跳过 $200\text{--}500$ 个 batch | 防止单次尖峰使 $\sqrt{\hat{\mathbf{v}}_t}$ 瘫痪 $2{,}300$ 步 |
+| **权重平均（EMA）** | $\bar{\mathbf{x}}_t = \alpha\bar{\mathbf{x}}_{t-1} + (1-\alpha)\mathbf{x}_t$ ($\alpha \in [0.995, 0.9999]$) | 窗口 $\frac{1}{1-\alpha} > \frac{1}{\eta\lambda_{\text{curv}}}$；在早期下降之后启动 | 在恒定学习率轨迹上追平余弦衰减的准确率 |
+| **短程校准** | 在 $10\%$ 视野（$3{,}000$ 步中的 $300$ 步）上扫描 $\eta_0$ | 选在停滞阈值之下 $3\times$ 的 $\eta_0$；检查 $b_{\text{noise}}$ | 用单次完整训练运行的 $30\%$ 校准峰值学习率 |
+| **现代默认配方** | AdamW $(0.9, 0.95)$，仅矩阵的 $\lambda = 0.1$，裁剪 $1.0$ | $1\text{--}5\%$ 线性预热 + 余弦或 WSD 衰减至 $\le 0.1\eta_0$ | 跨 Transformer 与现代深度网络的可靠基线 |
 :::
-

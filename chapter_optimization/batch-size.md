@@ -1,14 +1,14 @@
-# Batch Size
+# 批量大小
 :label:`sec_batch_size`
 
-In practice, the minibatch size $b$ is often chosen to fill accelerator memory and then left untouched. Yet the moment we scale training across multiple GPUs, or trade wall-clock training time against total compute FLOPs, we face a fundamental question: if we double the minibatch size $b$ (doubling the parallel computation per step), does the run reach our target loss in half as many steps?
+在实践中，最小批量大小 $b$ 通常被选用来填满加速器内存，然后就不再改动。然而，一旦我们跨多个 GPU 扩展训练，或要在墙钟训练时间与总计算 FLOPs 之间权衡，就会面临一个根本问题：如果我们把最小批量大小 $b$ 翻倍（每步的并行计算也翻倍），运行是否能在步数减半的情况下达到目标损失？
 
-In :numref:`sec_sgd`, we saw that a minibatch of $b$ examples reduces the gradient sampling variance to $\operatorname{tr}(\boldsymbol{\Sigma})/b$. This implies two distinct regimes:
+在 :numref:`sec_sgd` 中，我们看到一个大小为 $b$ 个样本的最小批能将梯度采样方差降低到 $\operatorname{tr}(\boldsymbol{\Sigma})/b$。这意味着两种截然不同的区间：
 
-1. **Small-batch (noise-dominated) regime:** When sampling noise is larger than the true gradient, doubling $b$ halves the noise variance, allowing a larger learning rate that cuts the required step count $S(b)$ in half while keeping total examples processed $E(b) = b\,S(b)$ constant (*perfect linear scaling*).
-2. **Large-batch (curvature-dominated) regime:** Once $b$ is large enough that the minibatch gradient closely approximates the true full-batch gradient, further increasing $b$ yields diminishing reductions in $S(b)$ while multiplying the data and compute cost $E(b)$ linearly.
+1. **小批量（噪声主导）区间：** 当采样噪声大于真实梯度时，把 $b$ 翻倍会使噪声方差减半，从而允许使用更大的学习率，在保持总处理样本数 $E(b) = b\,S(b)$ 不变的同时，将所需步数 $S(b)$ 减半（*完美线性缩放*）。
+2. **大批量（曲率主导）区间：** 一旦 $b$ 大到最小批梯度已逼近真实全批梯度，继续增大 $b$ 对 $S(b)$ 的减少作用递减，而数据与计算代价 $E(b)$ 却线性增长。
 
-:citet:`McCandlish.Kaplan.Amodei.ea.2018` showed that the transition between these two regimes occurs at the **critical batch size** $b_{\text{crit}}$, which is predicted by the **gradient-noise scale** $b_{\text{noise}} = \operatorname{tr}(\boldsymbol{\Sigma}) / \|\nabla f\|^2$. In this section, we build a two-batch estimator for $b_{\text{noise}}$, derive the step-versus-data trade-off frontier and the learning-rate scaling rules for SGD ($\eta \propto b$) and Adam ($\eta \propto \sqrt{b}$), and test both predictions on `TinyLM` and `FashionCNN`.
+:citet:`McCandlish.Kaplan.Amodei.ea.2018` 表明，这两个区间之间的转变发生在**临界批量大小** $b_{\text{crit}}$ 处，它由**梯度噪声尺度** $b_{\text{noise}} = \operatorname{tr}(\boldsymbol{\Sigma}) / \|\nabla f\|^2$ 预测。在本节中，我们为 $b_{\text{noise}}$ 构建一个双批估计量，推导 SGD（$\eta \propto b$）与 Adam（$\eta \propto \sqrt{b}$）的步数—数据权衡前沿和学习率缩放规则，并在 `TinyLM` 与 `FashionCNN` 上检验这两项预测。
 
 ```{.python .input #batch-size}
 %%tab pytorch
@@ -36,22 +36,22 @@ from d2l import jax as d2l
 import random
 ```
 
-## The Gradient-Noise Scale
+## 梯度噪声尺度
 
-### Signal, Noise, and a Two-Batch Estimator
+### 信号、噪声与双批估计量
 :label:`subsec_batch-size-estimator`
 
-Let $\nabla f(\mathbf{x})$ denote the exact full-dataset gradient and $\hat{\mathbf{g}}_b$ denote a minibatch gradient averaged over $b$ independent examples, with per-example gradient covariance $\boldsymbol{\Sigma}$. Because $\mathbb{E}[\hat{\mathbf{g}}_b] = \nabla f$ and $\mathbb{E}[\|\hat{\mathbf{g}}_b - \nabla f\|^2] = \operatorname{tr}(\boldsymbol{\Sigma})/b$, the expected squared norm of the minibatch gradient decomposes into signal power $\|\nabla f\|^2$ plus noise power $\operatorname{tr}(\boldsymbol{\Sigma})/b$:
+设 $\nabla f(\mathbf{x})$ 为精确的全数据集梯度，$\hat{\mathbf{g}}_b$ 为在 $b$ 个独立样本上取平均的最小批梯度，其样本级梯度协方差为 $\boldsymbol{\Sigma}$。由于 $\mathbb{E}[\hat{\mathbf{g}}_b] = \nabla f$ 且 $\mathbb{E}[\|\hat{\mathbf{g}}_b - \nabla f\|^2] = \operatorname{tr}(\boldsymbol{\Sigma})/b$，最小批梯度的期望平方范数可分解为信号功率 $\|\nabla f\|^2$ 与噪声功率 $\operatorname{tr}(\boldsymbol{\Sigma})/b$ 之和：
 
 $$\mathbb{E}\big[\|\hat{\mathbf{g}}_b\|^2\big] = \|\nabla f\|^2 + \frac{\operatorname{tr} \boldsymbol{\Sigma}}{b}.$$
 :eqlabel:`eq_sqnorm-bias`
 
-The signal power and noise power are equal at the **simple gradient-noise scale** :cite:`McCandlish.Kaplan.Amodei.ea.2018`:
+信号功率与噪声功率相等之处即为**简单梯度噪声尺度** :cite:`McCandlish.Kaplan.Amodei.ea.2018`：
 
 $$b_{\textrm{noise}} = \frac{\operatorname{tr} \boldsymbol{\Sigma}}{\|\nabla f\|^2}.$$
 :eqlabel:`eq_noise-scale`
 
-We can estimate both $\operatorname{tr}\boldsymbol{\Sigma}$ and $\|\nabla f\|^2$ without a full pass over the dataset by measuring the mean squared gradient norm $N_b = \mathbb{E}[\|\hat{\mathbf{g}}_b\|^2]$ at two batch sizes $b_{\text{s}} < b_{\text{l}}$ and solving the two-by-two linear system :eqref:`eq_sqnorm-bias`:
+我们无需对数据集进行完整遍历，即可通过在两个批量大小 $b_{\text{s}} < b_{\text{l}}$ 处测量平均梯度平方范数 $N_b = \mathbb{E}[\|\hat{\mathbf{g}}_b\|^2]$ 并求解二元线性方程组 :eqref:`eq_sqnorm-bias` 来同时估计 $\operatorname{tr}\boldsymbol{\Sigma}$ 与 $\|\nabla f\|^2$：
 
 $$
 \operatorname{tr} \boldsymbol{\Sigma} \approx
@@ -61,7 +61,7 @@ $$
 \frac{b_{\textrm{l}} N_{b_{\textrm{l}}} - b_{\textrm{s}} N_{b_{\textrm{s}}}}{b_{\textrm{l}} - b_{\textrm{s}}}.
 $$
 
-We first load WikiText-103 and Fashion-MNIST onto the accelerator and define the random minibatch samplers `sample_fashion(b)` and `sample_lm(b)`:
+我们首先把 WikiText-103 与 Fashion-MNIST 加载到加速器上，并定义随机最小批采样器 `sample_fashion(b)` 和 `sample_lm(b)`：
 
 ```{.python .input #batch-size-a-two-batch-estimator-1}
 %%tab pytorch
@@ -98,7 +98,7 @@ def sample_lm(b):  # b windows at random offsets in the training text
                         rng.integers(len(data.train) - data.num_steps, size=b))
 ```
 
-Using these samplers, we save the cross-entropy helper `ce_loss`, the parameter-wide squared gradient norm `grad_sq_norm`, and the two-batch estimator `noise_scale` in `d2l`:
+利用这些采样器，我们在 `d2l` 中保存交叉熵辅助函数 `ce_loss`、参数级平方梯度范数 `grad_sq_norm`，以及双批估计量 `noise_scale`：
 
 ```{.python .input #batch-size-a-two-batch-estimator-2}
 %%tab pytorch
@@ -152,7 +152,7 @@ def noise_scale(model, sample, b_small=16, b_big=2048, m=400):  #@save
     return float(tr_sigma / sq_norm)
 ```
 
-We now evaluate `noise_scale` on `TinyLM` ($b_{\text{s}} = 8, b_{\text{l}} = 256$) at initialization and again after $500$ steps of Adam ($\eta = 3 \times 10^{-3}$):
+现在我们在初始化和 $500$ 步 Adam（$\eta = 3 \times 10^{-3}$）训练之后，对 `TinyLM`（$b_{\text{s}} = 8, b_{\text{l}} = 256$）评估 `noise_scale`：
 
 ```{.python .input #batch-size-a-two-batch-estimator-4}
 %%tab pytorch
@@ -176,7 +176,7 @@ print(f'after 500 steps of Adam: '
       f'{noise_scale(lm, sample_lm, b_small=8, b_big=256):.0f}')
 ```
 
-Does the noise scale of a convolutional network on images grow in the same way? We repeat the measurement on `FashionCNN`, with the default $b_{\text{s}} = 16$ and $b_{\text{l}} = 2{,}048$ images, at initialization and after $200$ steps of Adam ($\eta = 0.004$, the rate the sweep below uses at $b = 256$):
+卷积网络在图像上的噪声尺度是否以同样的方式增长？我们用 `FashionCNN` 重复上述测量，使用默认的 $b_{\text{s}} = 16$ 与 $b_{\text{l}} = 2{,}048$ 张图像，分别在初始化和 $200$ 步 Adam（$\eta = 0.004$，即下文扫描在 $b = 256$ 时采用的速率）之后：
 
 ```{.python .input #batch-size-signal-noise-and-a-two-batch-estimator-1}
 %%tab pytorch
@@ -196,15 +196,15 @@ d2l.train_steps(cnn, fashion, optimizer, num_steps=200)
 print(f'after 200 steps of Adam: {noise_scale(cnn, sample_fashion):.0f}')
 ```
 
-On `TinyLM` at initialization, every window demands the same coarse unigram adjustment, so the signal $\|\nabla f\|^2$ is large and $b_{\text{noise}} \approx 2$ sequences. Once common byte statistics are learned (by step $500$), $\|\nabla f\|^2$ drops while inter-sequence variance $\operatorname{tr}\boldsymbol{\Sigma}$ persists, causing $b_{\text{noise}}$ to grow more than tenfold to $\sim 50\text{--}150$ sequences.
+在初始化的 `TinyLM` 上，每个窗口都要求相同的粗略一元调整，因此信号 $\|\nabla f\|^2$ 很大，$b_{\text{noise}} \approx 2$ 个序列。一旦常见的字节统计被学到（在第 $500$ 步时），$\|\nabla f\|^2$ 会下降而序列间方差 $\operatorname{tr}\boldsymbol{\Sigma}$ 依然存在，使 $b_{\text{noise}}$ 增长十倍以上，达到约 $50\text{--}150$ 个序列。
 
-`FashionCNN` behaves differently. Its ten classes are balanced, so an untrained network finds no adjustment that every image agrees on, and the noise scale is of the order of $100$ images from the first step. Over the $200$ steps the estimate moves by less than a factor of two, in either direction depending on the run, and stays of the order of $100$ images.
+`FashionCNN` 的表现则不同。它的十个类别是平衡的，因此未训练的网络找不到所有图像都认同的调整方向，从第一步起噪声尺度就在 $100$ 张图像的量级。在 $200$ 步内，估计量至多变化不到两倍（方向取决于具体运行），并保持在 $100$ 张图像的量级。
 
-## Batch Size, Step Efficiency, and Learning-Rate Scaling
+## 批量大小、步数与学习率缩放
 
-### Optimal Step Size and the Efficiency Frontier
+### 最优步长与效率前沿
 
-Taking expectations of the $L$-smooth descent bound $f(\mathbf{x} - \eta\hat{\mathbf{g}}_b) - f(\mathbf{x}) \le -\eta\nabla f^\top \hat{\mathbf{g}}_b + \frac{L}{2}\eta^2\|\hat{\mathbf{g}}_b\|^2$ and substituting :eqref:`eq_sqnorm-bias` gives
+对 $L$-光滑下降界 $f(\mathbf{x} - \eta\hat{\mathbf{g}}_b) - f(\mathbf{x}) \le -\eta\nabla f^\top \hat{\mathbf{g}}_b + \frac{L}{2}\eta^2\|\hat{\mathbf{g}}_b\|^2$ 取期望并代入 :eqref:`eq_sqnorm-bias`，可得
 
 $$
 \mathbb{E}\big[f(\mathbf{x} - \eta\, \hat{\mathbf{g}}_b)\big] - f(\mathbf{x})
@@ -213,7 +213,7 @@ $$
 $$
 :eqlabel:`eq_noisy-step`
 
-Minimizing the right-hand side over $\eta$ yields the optimal step size $\eta_{\text{opt}}(b)$ and single-step guaranteed decrease:
+对右侧关于 $\eta$ 求最小值，可得最优步长 $\eta_{\text{opt}}(b)$ 与单步保证下降量：
 
 $$
 \begin{aligned}
@@ -224,9 +224,9 @@ f(\mathbf{x}) - \mathbb{E}\big[f(\mathbf{x} - \eta_{\textrm{opt}}\, \hat{\mathbf
 $$
 :eqlabel:`eq_best-step`
 
-*(Replacing the scalar smoothness bound $L\mathbf{I}$ with the local Hessian $\mathbf{H}$ yields the exact same expressions with the curvature-weighted noise scale $\operatorname{tr}(\mathbf{H}\boldsymbol{\Sigma}) / (\nabla f^\top\mathbf{H}\nabla f)$ :cite:`McCandlish.Kaplan.Amodei.ea.2018`, for which $b_{\text{noise}}$ in :eqref:`eq_noise-scale` serves as a Hessian-free proxy.)*
+*（用局部 Hessian $\mathbf{H}$ 替换标量光滑界 $L\mathbf{I}$，可得完全相同的表达式，只是噪声尺度变为曲率加权的 $\operatorname{tr}(\mathbf{H}\boldsymbol{\Sigma}) / (\nabla f^\top\mathbf{H}\nabla f)$ :cite:`McCandlish.Kaplan.Amodei.ea.2018`；此时 :eqref:`eq_noise-scale` 中的 $b_{\text{noise}}$ 可作为一个无需 Hessian 的近似。）*
 
-Because each step at batch size $b$ makes a fraction $(1 + b_{\text{noise}}/b)^{-1}$ of the progress of an exact full-batch step, reaching a target loss that requires $S_{\min}$ full-batch steps takes $S(b)$ steps and $E(b) = b\,S(b)$ total training examples:
+由于批量大小为 $b$ 的每一步只完成精确全批步进展的 $(1 + b_{\text{noise}}/b)^{-1}$ 比例，达到需要 $S_{\min}$ 个全批步的目标损失就需要 $S(b)$ 步、共 $E(b) = b\,S(b)$ 个训练样本：
 
 $$
 \frac{S(b)}{S_{\min}} = 1 + \frac{b_{\textrm{noise}}}{b},
@@ -235,15 +235,15 @@ $$
 $$
 :eqlabel:`eq_steps-examples`
 
-where $E_{\min} = b_{\text{noise}} S_{\min}$ is the minimal data budget achieved in the small-batch limit $b \ll b_{\text{noise}}$. At the **critical batch size** $b_{\text{crit}} = b_{\text{noise}}$, both the step count and the example count equal twice their theoretical minimum ($S = 2S_{\min}, E = 2E_{\min}$), marking the knee of the Pareto frontier $((E/E_{\min} - 1)(S/S_{\min} - 1) = 1$).
+其中 $E_{\min} = b_{\text{noise}} S_{\min}$ 是小批量极限 $b \ll b_{\text{noise}}$ 下达到的最小数据预算。在**临界批量大小** $b_{\text{crit}} = b_{\text{noise}}$ 处，步数与样本数都等于其理论最小值的两倍（$S = 2S_{\min}, E = 2E_{\min}$），这标出了 Pareto 前沿 $((E/E_{\min} - 1)(S/S_{\min} - 1) = 1)$ 的拐点。
 
-### Linear vs. Square-Root Learning-Rate Scaling
+### 线性与平方根学习率缩放
 :label:`subsec_batch-size-limits`
 
-When increasing the batch size from $b_0$ to $b$ in the noise-dominated regime ($b_0, b \ll b_{\text{noise}}$), how must the learning rate $\eta$ scale?
+在噪声主导区间（$b_0, b \ll b_{\text{noise}}$）中把批量大小从 $b_0$ 增大到 $b$ 时，学习率 $\eta$ 应如何缩放？
 
-* **SGD and Momentum (linear scaling):** From :eqref:`eq_best-step`, when $b \ll b_{\text{noise}}$, $\eta_{\text{opt}}(b) \approx \frac{b}{L b_{\text{noise}}} \propto b$. Equivalently, $k$ steps of size $\eta_0$ on batch size $b_0$ match one step of size $k\eta_0$ on batch size $k b_0$ while preserving the stationary noise floor $\propto \eta / b$ :cite:`Goyal.Dollar.Girshick.ea.2017,Smith.Kindermans.Ying.ea.2018`.
-* **Adam and AdamW (square-root scaling):** In the noise-dominated regime where a coordinate gradient has mean $\bar{g}$ and standard deviation $\sigma / \sqrt{b}$, Adam normalizes the gradient by its RMS scale $\sqrt{\hat{v}_t} \approx \sigma / \sqrt{b}$, yielding single-step drift $-\eta(\sqrt{b}/\sigma)\bar{g}$ and step noise $-\eta z$ ($z \sim \mathcal{N}(0, 1)$). Because the denominator $\sigma/\sqrt{b}$ already supplies a factor of $\sqrt{b/b_0}$, matching the drift and cumulative variance of $k = b/b_0$ small steps in a single large step requires scaling $\eta$ by $\sqrt{b/b_0}$ :cite:`Malladi.Lyu.Panigrahi.ea.2022`:
+* **SGD 与 Momentum（线性缩放）：** 由 :eqref:`eq_best-step` 可知，当 $b \ll b_{\text{noise}}$ 时，$\eta_{\text{opt}}(b) \approx \frac{b}{L b_{\text{noise}}} \propto b$。等价地，在批量大小 $b_0$ 上以 $\eta_0$ 走 $k$ 步，等价于在批量大小 $k b_0$ 上以 $k\eta_0$ 走一步，同时保持平稳噪声底 $\propto \eta / b$ :cite:`Goyal.Dollar.Girshick.ea.2017,Smith.Kindermans.Ying.ea.2018`。
+* **Adam 与 AdamW（平方根缩放）：** 在噪声主导区间中，某一坐标梯度的均值为 $\bar{g}$、标准差为 $\sigma / \sqrt{b}$，Adam 用其 RMS 尺度 $\sqrt{\hat{v}_t} \approx \sigma / \sqrt{b}$ 对梯度做归一化，得到单步漂移 $-\eta(\sqrt{b}/\sigma)\bar{g}$ 与步噪声 $-\eta z$（$z \sim \mathcal{N}(0, 1)$）。由于分母 $\sigma/\sqrt{b}$ 已提供了 $\sqrt{b/b_0}$ 的因子，要在单步大批量中匹配 $k = b/b_0$ 个小步的漂移与累积方差，需要把 $\eta$ 缩放为 $\sqrt{b/b_0}$ :cite:`Malladi.Lyu.Panigrahi.ea.2022`：
 
 $$
 \begin{aligned}
@@ -253,12 +253,12 @@ $$
 $$
 :eqlabel:`eq_lr-rules`
 
-Once $b$ exceeds $b_{\text{crit}}$, gradient noise no longer dominates the denominator and the optimal learning rate saturates at the deterministic curvature limit rather than continuing to grow with $b$ :cite:`Shallue.Lee.Antognini.ea.2019`.
+一旦 $b$ 超过 $b_{\text{crit}}$，梯度噪声不再主导分母，最优学习率饱和于确定性曲率极限，而不再随 $b$ 继续增长 :cite:`Shallue.Lee.Antognini.ea.2019`。
 
-## Empirical Verification: Steps to Target and Scaling Rules
+## 实证检验：达到目标所需步数与缩放规则
 :label:`subsec_batch-size-steps`
 
-To measure the steps $S(b)$ required to reach a fixed held-out loss target, we first define `eval_loss` to evaluate `ce_loss` over validation tensors in chunks of $4{,}096$ examples:
+为了测量达到固定留出损失目标所需的步数 $S(b)$，我们首先定义 `eval_loss`，以 $4{,}096$ 个样本为块在验证张量上评估 `ce_loss`：
 
 ```{.python .input #batch-size-steps-to-a-target}
 %%tab pytorch
@@ -277,7 +277,7 @@ def eval_loss(model, X, Y, chunk=4096):
                             for i in range(0, len(Y), chunk)]).mean())
 ```
 
-The stopping harness `train_to_target` checks `eval_loss` every `eval_every` steps inside `d2l.train_steps` and returns the step count at which `target` is reached (or `inf` if `max_steps` is exhausted):
+停止测试装置 `train_to_target` 在 `d2l.train_steps` 内部每隔 `eval_every` 步检查一次 `eval_loss`，并在达到 `target` 时返回步数（若耗尽 `max_steps` 则返回 `inf`）：
 
 ```{.python .input #batch-size-steps-to-a-target-1}
 %%tab pytorch, jax
@@ -292,7 +292,7 @@ def train_to_target(model, data, optimizer, X_eval, Y_eval, target,
     return steps if reached(steps) else float('inf')
 ```
 
-We first run `train_to_target` on `TinyLM` (target validation loss $1.9$ nats/byte) across $b \in \{4, 16, 64, 256\}$ sequences from a shared initialization, scaling the Adam learning rate as $\eta = 0.003\sqrt{b / 64}$:
+我们首先在 `TinyLM` 上运行 `train_to_target`（目标验证损失 $1.9$ nats/byte），在共享初始化下跨越 $b \in \{4, 16, 64, 256\}$ 个序列，并按 $\eta = 0.003\sqrt{b / 64}$ 缩放 Adam 学习率：
 
 ```{.python .input #batch-size-the-language-model}
 %%tab pytorch
@@ -337,7 +337,7 @@ d2l.plot(lm_bs, [lm_steps, [lm_steps[0] * lm_bs[0] / b for b in lm_bs]],
          yscale='log', legend=['measured', 'perfect scaling'])
 ```
 
-We repeat the step-to-target sweep on `FashionCNN` (target loss $0.35$) across $b \in \{8, 32, 128, 512, 2048\}$ images, scaling $\eta = 0.004\sqrt{\min(b, 512)/256}$ up to $b = 512$:
+我们在 `FashionCNN` 上重复步—目标扫描（目标损失 $0.35$），跨越 $b \in \{8, 32, 128, 512, 2048\}$ 张图像，并把 $\eta = 0.004\sqrt{\min(b, 512)/256}$ 一直缩放到 $b = 512$：
 
 ```{.python .input #batch-size-the-cnn}
 %%tab pytorch
@@ -380,7 +380,7 @@ d2l.plot(cnn_bs, [cnn_steps,
          legend=['measured', 'perfect scaling'])
 ```
 
-Because $S(b) = S_{\min}(1 + b_{\text{crit}}/b)$ is linear in $1/b$, `fit_steps` extracts the asymptotic step floor $S_{\min}$ and empirical critical batch size $b_{\text{crit}}$ for both models via weighted least squares:
+由于 $S(b) = S_{\min}(1 + b_{\text{crit}}/b)$ 关于 $1/b$ 是线性的，`fit_steps` 通过加权最小二乘为两个模型提取渐近步数底线 $S_{\min}$ 与经验临界批量大小 $b_{\text{crit}}$：
 
 ```{.python .input #batch-size-the-critical-batch-size-1}
 %%tab pytorch, jax
@@ -398,7 +398,7 @@ for name, (S_min, b_crit) in fits.items():
     print(f'{name:10s}  S_min = {S_min:4.0f} steps  b_crit = {b_crit:4.0f}')
 ```
 
-Normalizing each run's example count $E(b) = b\,S(b)$ by $E_{\min} = b_{\text{crit}} S_{\min}$ and step count by $S_{\min}$ plots both models against the universal Pareto frontier :eqref:`eq_steps-examples`:
+将每次运行的样本数 $E(b) = b\,S(b)$ 归一化除以 $E_{\min} = b_{\text{crit}} S_{\min}$、步数归一化除以 $S_{\min}$ 后，两个模型都能绘制到普适 Pareto 前沿 :eqref:`eq_steps-examples` 上：
 
 ```{.python .input #batch-size-the-bill-in-examples}
 %%tab pytorch, jax
@@ -413,9 +413,9 @@ d2l.plot(xs, ys, 'examples / minimum', 'steps / minimum', xscale='log',
          legend=['model', 'TinyLM', 'FashionCNN'])
 ```
 
-Both architectures fall near the universal curve $(E/E_{\min} - 1)(S/S_{\min} - 1) = 1$ (a point close to $E = E_{\min}$ sits on the curve's steep wall, where a small error in the measured step count moves it far up or down) with fitted critical batch sizes $b_{\text{crit}} \sim 100$ sequences for `TinyLM` and $b_{\text{crit}} \sim 200\text{--}400$ images for `FashionCNN`. For `TinyLM` the fit agrees with the two-batch estimate of $b_{\text{noise}}$ measured above, somewhat under $100$ sequences. For `FashionCNN` it is two to four times the estimate of about $100$ images. The simple noise scale ignores curvature, so it gives the order of magnitude of $b_{\text{crit}}$ and not its value.
+两种架构都落在普适曲线 $(E/E_{\min} - 1)(S/S_{\min} - 1) = 1$ 附近（一个接近 $E = E_{\min}$ 的点位于曲线的陡壁上，测量步数的微小误差会使其在纵向上大幅移动），拟合得到的临界批量大小为 `TinyLM` 的 $b_{\text{crit}} \sim 100$ 个序列、`FashionCNN` 的 $b_{\text{crit}} \sim 200\text{--}400$ 张图像。对 `TinyLM` 而言，拟合结果与上文测得的双批估计 $b_{\text{noise}}$ 相符，略低于 $100$ 个序列。对 `FashionCNN` 而言，拟合值是约 $100$ 张图像估计的二到四倍。简单噪声尺度忽略了曲率，因此它给出的是 $b_{\text{crit}}$ 的数量级而非其值。
 
-Finally, we directly verify the linear ($\eta \propto b$) versus square-root ($\eta \propto \sqrt{b}$) learning-rate scaling rules :eqref:`eq_lr-rules` on `FashionCNN` at a fixed data budget of $12{,}800$ images ($1/5$ epoch). The helper `final_loss_at` runs `d2l.lr_sweep` for `num_examples // b` steps at batch size `b` and returns the terminal losses averaged over the final quarter of each run:
+最后，我们在 `FashionCNN` 上以固定的 $12{,}800$ 张图像（$1/5$ 个 epoch）数据预算直接验证线性（$\eta \propto b$）与平方根（$\eta \propto \sqrt{b}$）学习率缩放规则 :eqref:`eq_lr-rules`。辅助函数 `final_loss_at` 在批量大小 `b` 下运行 `d2l.lr_sweep` 共 `num_examples // b` 步，并返回每次运行最后四分之一步的平均终端损失：
 
 ```{.python .input #batch-size-learning-rate-rules-1}
 %%tab pytorch
@@ -440,7 +440,7 @@ def final_loss_at(make_tx, lrs, b, seed, num_examples=12800):
     return [d2l.final_loss(c, k=len(c) // 4) for c in curves.values()]
 ```
 
-Under SGD with momentum ($\beta = 0.9$), increasing the batch size $8\times$ from $b = 8$ to $b = 64$ across `sgd_lrs` shifts the optimal learning rate rightward by $4\text{--}8\times$ (at $b = 64$ the final loss is nearly flat between $\eta = 0.05$ and $0.1$):
+在带动量 SGD（$\beta = 0.9$）下，把批量大小 $8\times$ 从 $b = 8$ 增至 $b = 64$（在 `sgd_lrs` 网格上），最优学习率右移 $4\text{--}8\times$（在 $b = 64$ 时，$\eta = 0.05$ 与 $0.1$ 之间的最终损失几乎持平）：
 
 ```{.python .input #batch-size-learning-rate-rules-2}
 %%tab pytorch
@@ -469,7 +469,7 @@ d2l.plot(sgd_lrs, [sgd_small, sgd_big], 'learning rate', 'final loss',
          xscale='log', legend=['b=8', 'b=64'])
 ```
 
-By contrast, increasing the batch size $64\times$ from $b = 2$ to $b = 128$ under Adam across `adam_lrs` shifts the optimal learning rate by only $4\text{--}8\times$ ($2$ to $3$ grid steps of $2\times$), matching $\sqrt{64} = 8\times$ rather than $64\times$:
+相比之下，在 Adam 下把批量大小 $64\times$ 从 $b = 2$ 增至 $b = 128$（在 `adam_lrs` 网格上），最优学习率只右移 $4\text{--}8\times$（即网格上 $2$ 到 $3$ 个 $2\times$ 步），与 $\sqrt{64} = 8\times$ 而非 $64\times$ 相符：
 
 ```{.python .input #batch-size-learning-rate-rules-3}
 %%tab pytorch
@@ -511,51 +511,51 @@ d2l.plot(adam_lrs, [adam_small, adam_big], 'learning rate', 'final loss',
          xscale='log', legend=['b=2', 'b=128'])
 ```
 
-### Practical Procedure for Selecting Batch Size
+### 选择批量大小的实践流程
 
-1. **Saturate hardware arithmetic first:** Increase $b$ at least until per-step execution time begins to scale linearly with $b$ (:numref:`sec_sgd`).
-2. **Estimate $b_{\text{noise}}$ post-warmup:** Measure `noise_scale` after the initial loss drop (e.g., a few hundred steps into training), as $b_{\text{noise}}$ can start very small at initialization and grow by $1\text{--}2$ orders of magnitude during training, as it did for `TinyLM` (motivating batch-size warmup ramps in large pretraining runs such as GPT-3 :cite:`brown2020language`).
-3. **Position $b$ relative to $b_{\text{crit}} \approx b_{\text{noise}}$:** When compute/data is the bottleneck, choose $b \lesssim 0.3\,b_{\text{crit}}$; when wall-clock time across parallel accelerators is the bottleneck, choose $b \approx b_{\text{crit}}$ (where $S = 2S_{\min}$ and $E = 2E_{\min}$), and avoid $b \gg b_{\text{crit}}$.
-4. **Scale $\eta$ via :eqref:`eq_lr-rules`:** Scale $\eta \propto b$ for SGD/Momentum and $\eta \propto \sqrt{b}$ for AdamW up to $b_{\text{crit}}$, paired with linear warmup (:numref:`subsec_scheduler-warmup`).
+1. **先饱和硬件算力：** 增大 $b$，至少使每步执行时间开始随 $b$ 线性增长为止（:numref:`sec_sgd`）。
+2. **预热后估计 $b_{\text{noise}}$：** 在初始损失下降之后（例如训练开始几百步）进行 `noise_scale` 测量，因为 $b_{\text{noise}}$ 在初始化时可能非常小、训练中增长 $1\text{--}2$ 个数量级，正如 `TinyLM` 那样（这促使 GPT-3 :cite:`brown2020language` 等大规模预训练运行采用批量大小预热爬坡）。
+3. **将 $b$ 相对 $b_{\text{crit}} \approx b_{\text{noise}}$ 定位：** 当计算/数据是瓶颈时，取 $b \lesssim 0.3\,b_{\text{crit}}$；当跨并行加速器的墙钟时间是瓶颈时，取 $b \approx b_{\text{crit}}$（此时 $S = 2S_{\min}$ 且 $E = 2E_{\min}$），并避免 $b \gg b_{\text{crit}}$。
+4. **按 :eqref:`eq_lr-rules` 缩放 $\eta$：** 在达到 $b_{\text{crit}}$ 之前，SGD/Momentum 按 $\eta \propto b$、AdamW 按 $\eta \propto \sqrt{b}$ 缩放，并配合线性预热（:numref:`subsec_scheduler-warmup`）。
 
-## Summary
+## 小结
 
-The **gradient-noise scale** $b_{\text{noise}} = \operatorname{tr}(\boldsymbol{\Sigma}) / \|\nabla f\|^2$ marks the batch size at which sampling noise power equals signal power, and can be estimated online without full-dataset passes from squared gradient norms at two batch sizes $b_{\text{s}} < b_{\text{l}}$ (:eqref:`eq_sqnorm-bias`). Under tuned learning rates, the steps $S(b)$ and examples $E(b) = b\,S(b)$ required to reach a target loss follow the hyperbolic trade-off $S(b)/S_{\min} = 1 + b_{\text{crit}}/b$ and $E(b)/E_{\min} = 1 + b/b_{\text{crit}}$ around the knee $b_{\text{crit}} \approx b_{\text{noise}}$, separating a data-efficient small-batch regime ($b \ll b_{\text{crit}}$) from a step-saturated large-batch regime ($b \gg b_{\text{crit}}$). Below $b_{\text{crit}}$, the optimal learning rate scales linearly ($\eta \propto b$) for SGD and momentum and as the square root ($\eta \propto \sqrt{b}$) for Adam and AdamW, leveling off once $b$ passes $b_{\text{crit}}$.
+**梯度噪声尺度** $b_{\text{noise}} = \operatorname{tr}(\boldsymbol{\Sigma}) / \|\nabla f\|^2$ 标出采样噪声功率等于信号功率的批量大小，并且可以从两个批量大小 $b_{\text{s}} < b_{\text{l}}$ 处的梯度平方范数在线估计，无需对数据集全量遍历（:eqref:`eq_sqnorm-bias`）。在调好的学习率下，达到目标损失所需的步数 $S(b)$ 与样本数 $E(b) = b\,S(b)$ 遵循双曲权衡 $S(b)/S_{\min} = 1 + b_{\text{crit}}/b$ 与 $E(b)/E_{\min} = 1 + b/b_{\text{crit}}$，拐点位于 $b_{\text{crit}} \approx b_{\text{noise}}$ 处，从而把数据高效的小批量区间（$b \ll b_{\text{crit}}$）与步数饱和的大批量区间（$b \gg b_{\text{crit}}$）分开。在 $b_{\text{crit}}$ 以下，SGD 与 momentum 的最优学习率按线性（$\eta \propto b$）缩放，Adam 与 AdamW 按平方根（$\eta \propto \sqrt{b}$）缩放，一旦 $b$ 越过 $b_{\text{crit}}$ 即趋于平台。
 
-## Exercises
+## 习题
 
-1. **Larger batch size at an unchanged learning rate.** Using :eqref:`eq_noisy-step` and :eqref:`eq_best-step`, show that if $\eta$ is held fixed at $\eta_0 = \eta_{\text{opt}}(b_0)$ while the batch size is increased to $b > b_0$, the guaranteed single-step decrease improves by factor $2 - (1 + b_{\text{noise}}/b)/(1 + b_{\text{noise}}/b_0) < 2$, never more than doubling even as $b \to \infty$.
+1. **学习率不变时增大批量大小。** 利用 :eqref:`eq_noisy-step` 与 :eqref:`eq_best-step`，证明若在批量大小增至 $b > b_0$ 时把 $\eta$ 固定于 $\eta_0 = \eta_{\text{opt}}(b_0)$，则保证的单步下降改善因子为 $2 - (1 + b_{\text{noise}}/b)/(1 + b_{\text{noise}}/b_0) < 2$，即便 $b \to \infty$ 也至多翻倍。
    :exlabel:`ex_batch-size-fixed-rate`
 
-1. **Time-optimal vs. compute-optimal batch size.** If one step at batch size $b$ takes wall-clock time $t(b) = t_0(1 + b/b_{\text{sat}})$, use :eqref:`eq_steps-examples` to derive the batch size $b^\star$ that minimizes total wall-clock time $T(b) = t(b)S(b)$ and compute its data overhead $E(b^\star)/E_{\min}$.
+1. **时间最优与计算最优的批量大小。** 若批量大小 $b$ 的一步耗时墙钟时间 $t(b) = t_0(1 + b/b_{\text{sat}})$，利用 :eqref:`eq_steps-examples` 推导使总墙钟时间 $T(b) = t(b)S(b)$ 最小的批量大小 $b^\star$，并计算其数据开销 $E(b^\star)/E_{\min}$。
    :exlabel:`ex_batch-size-time-optimal-compute-optimal`
 
-1. [code] **Evolution of signal and noise over training.** Modify `noise_scale` to return $\operatorname{tr}\boldsymbol{\Sigma}$, $\|\nabla f\|^2$, and their ratio $b_{\text{noise}}$ separately, track all three on `TinyLM` at steps $0, 25, 50, 100, 200, 500, 1000, 2000, 3000$, and verify that the $100\times$ growth in $b_{\text{noise}}$ is driven primarily by the drop in signal $\|\nabla f\|^2$ rather than an increase in $\operatorname{tr}\boldsymbol{\Sigma}$.
+1. [code] **训练中信号与噪声的演化。** 修改 `noise_scale`，使其分别返回 $\operatorname{tr}\boldsymbol{\Sigma}$、$\|\nabla f\|^2$ 与它们的比值 $b_{\text{noise}}$，在 `TinyLM` 的第 $0, 25, 50, 100, 200, 500, 1000, 2000, 3000$ 步跟踪三者，并验证 $b_{\text{noise}}$ 的 $100\times$ 增长主要由信号 $\|\nabla f\|^2$ 的下降（而非 $\operatorname{tr}\boldsymbol{\Sigma}$ 的增长）驱动。
    :exlabel:`ex_batch-size-noise-scale-over-training`
 
-1. [code] **Scaling past the critical batch size.** Extend the `TinyLM` step-to-target sweep of :numref:`subsec_batch-size-steps` to $b = 1{,}024$ under the square-root rule $\eta \propto \sqrt{b}$ versus clamping $\eta$ at its $b = 256$ value, and explain why continuing to scale $\eta$ above $b_{\text{crit}}$ degrades convergence.
+1. [code] **越过临界批量大小缩放。** 把 :numref:`subsec_batch-size-steps` 中的 `TinyLM` 步—目标扫描扩展到 $b = 1{,}024$，对比平方根规则 $\eta \propto \sqrt{b}$ 与把 $\eta$ 钳制在 $b = 256$ 处的取值，并解释为何在 $b_{\text{crit}}$ 以上继续放大 $\eta$ 会损害收敛。
    :exlabel:`ex_batch-size-past-elbow`
 
 [Discussions](https://d2l.discourse.group/t/36765)
 
 <!-- slides -->
 
-::: {.slide}
+::: {.slide title="批量大小、梯度噪声尺度与临界批量大小"}
 ::: {.cover}
 [Dive into Deep Learning · §9.8]{.kicker}
 
-Batch Size, Gradient Noise Scale, and Critical Batch Size<br>**signal vs. noise power · two-batch estimator · step-vs.-example Pareto frontier · critical batch size · linear & √b LR rules**
+批量大小、梯度噪声尺度与临界批量大小<br>**信号功率 vs. 噪声功率 · 双批估计量 · 步数—样本 Pareto 前沿 · 临界批量大小 · 线性与 √b 学习率法则**
 :::
 :::
 
-::: {.slide title="When Does Doubling the Batch Size Halve the Step Count?"}
-[Motivation]{.kicker}
+::: {.slide title="批量大小翻倍时步数减半的条件是什么？"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Small batch ($b: 4 \to 16$, $4\times$):** Noise-dominated; averaging cuts sampling variance $\operatorname{tr}(\boldsymbol{\Sigma})/b$, delivering **$\approx 3\times$ fewer steps** at nearly constant data cost ($\approx 1.1\text{--}1.3\times E(4)$).
-- **Large batch ($b: 64 \to 256$, $4\times$):** Curvature-dominated; minibatch gradients already match $\nabla f$, yielding only **$\approx 2\times$ fewer steps** while doubling data & FLOP cost.
-- **The knee ($b_{\text{crit}} \approx b_{\text{noise}}$):** Governed by the gradient-noise scale $b_{\text{noise}} = \operatorname{tr}(\boldsymbol{\Sigma}) / \|\nabla f\|^2$ (McCandlish et al., 2018).
+- **小批量（$b: 4 \to 16$，$4\times$）：** 噪声主导；平均化削减采样方差 $\operatorname{tr}(\boldsymbol{\Sigma})/b$，在数据代价几乎不变（$\approx 1.1\text{--}1.3\times E(4)$）的情况下**减少约 $3\times$ 步数**。
+- **大批量（$b: 64 \to 256$，$4\times$）：** 曲率主导；最小批梯度已接近 $\nabla f$，只**减少约 $2\times$ 步数**，同时数据量与 FLOP 代价翻倍。
+- **拐点（$b_{\text{crit}} \approx b_{\text{noise}}$）：** 由梯度噪声尺度 $b_{\text{noise}} = \operatorname{tr}(\boldsymbol{\Sigma}) / \|\nabla f\|^2$（McCandlish et al., 2018）决定。
 :::
 
 ::: {.col .fig .big}
@@ -564,16 +564,16 @@ Batch Size, Gradient Noise Scale, and Critical Batch Size<br>**signal vs. noise 
 :::
 :::
 
-::: {.slide title="Signal Power, Noise Power, and Gradient-Noise Scale"}
-[The Signal-to-Noise Ratio of a Minibatch]{.kicker}
+::: {.slide title="信号功率、噪声功率与梯度噪声尺度"}
+[最小批的信噪比]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Expected squared norm decomposition:**
-  $$\mathbb{E}\big[\|\hat{\mathbf{g}}_b\|^2\big] = \underbrace{\|\nabla f\|^2}_{\text{Signal power}} + \underbrace{\frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}}_{\text{Noise power}}$$
-- **Simple gradient-noise scale:** The batch size where noise power equals signal power:
+- **期望平方范数分解：**
+  $$\mathbb{E}\big[\|\hat{\mathbf{g}}_b\|^2\big] = \underbrace{\|\nabla f\|^2}_{\text{信号功率}} + \underbrace{\frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}}_{\text{噪声功率}}$$
+- **简单梯度噪声尺度：** 噪声功率等于信号功率的批量大小：
   $$b_{\text{noise}} = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{\|\nabla f\|^2}$$
-- For $b \ll b_{\text{noise}}$, $\hat{\mathbf{g}}_b$ is mostly sampling noise; for $b \gg b_{\text{noise}}$, $\hat{\mathbf{g}}_b \approx \nabla f$.
+- 当 $b \ll b_{\text{noise}}$ 时，$\hat{\mathbf{g}}_b$ 主要是采样噪声；当 $b \gg b_{\text{noise}}$ 时，$\hat{\mathbf{g}}_b \approx \nabla f$。
 :::
 
 ::: {.col .fig}
@@ -582,15 +582,15 @@ Batch Size, Gradient Noise Scale, and Critical Batch Size<br>**signal vs. noise 
 :::
 :::
 
-::: {.slide title="A Two-Batch Estimator for b_noise Without Full Passes"}
-[Online Noise-Scale Estimation]{.kicker}
+::: {.slide title="无需全量遍历的双批 $b_{\text{noise}}$ 估计量"}
+[在线噪声尺度估计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Computing $\|\nabla f\|^2$ directly would require a full pass over the dataset.
-- Instead, measure the mean squared gradient norm $N_b = \mathbb{E}[\|\hat{\mathbf{g}}_b\|^2]$ at two minibatch sizes $b_{\text{s}} < b_{\text{l}}$ and solve the $2 \times 2$ linear system $N_b = \|\nabla f\|^2 + \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}$:
+- 直接计算 $\|\nabla f\|^2$ 需要对数据集做一次全量遍历。
+- 改为在两个最小批大小 $b_{\text{s}} < b_{\text{l}}$ 处测量平均梯度平方范数 $N_b = \mathbb{E}[\|\hat{\mathbf{g}}_b\|^2]$，并求解 $2 \times 2$ 线性方程组 $N_b = \|\nabla f\|^2 + \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}$：
   $$\operatorname{tr}\boldsymbol{\Sigma} \approx \frac{N_{b_{\text{s}}} - N_{b_{\text{l}}}}{1/b_{\text{s}} - 1/b_{\text{l}}}$$
-- The signal norm is then $\|\nabla f\|^2 \approx \frac{b_{\text{l}} N_{b_{\text{l}}} - b_{\text{s}} N_{b_{\text{s}}}}{b_{\text{l}} - b_{\text{s}}}$. For example, if $N_{16} = 0.50$ and $N_{2048} = 0.103$, then $\operatorname{tr}\boldsymbol{\Sigma} \approx 6.4$, $\|\nabla f\|^2 \approx 0.10$, and $b_{\text{noise}} \approx 64$.
+- 信号范数即为 $\|\nabla f\|^2 \approx \frac{b_{\text{l}} N_{b_{\text{l}}} - b_{\text{s}} N_{b_{\text{s}}}}{b_{\text{l}} - b_{\text{s}}}$。例如，若 $N_{16} = 0.50$ 且 $N_{2048} = 0.103$，则 $\operatorname{tr}\boldsymbol{\Sigma} \approx 6.4$、\|\nabla f\|^2 \approx 0.10$、$b_{\text{noise}} \approx 64$。
 :::
 
 ::: {.col .fig}
@@ -803,7 +803,7 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 ::: {.slide title="Concept Check: Two-Batch Estimator and Scaling Rules"}
 [Check Your Understanding]{.kicker}
 
-Work out the quantitative prediction for each batch-size scenario:
+算出每个批量大小场景下的定量预测：
 
 1. **Two-batch estimator:** At step $500$, measuring mean squared gradient norms at $b_{\text{s}} = 10$ and $b_{\text{l}} = 100$ gives $N_{10} = 1.0$ and $N_{100} = 0.19$. What are $\operatorname{tr}\boldsymbol{\Sigma}$, $\|\nabla f\|^2$, and $b_{\text{noise}}$?
 2. **Adding GPUs near $b_{\text{crit}}$:** `TinyLM` trains with AdamW at $b = 64$ and $\eta = 3 \times 10^{-3}$ where $b_{\text{crit}} = 100$. If you double the batch size to $b = 128$ across two GPUs, what learning rate does the square-root rule recommend, by what factor does the step count $S(b)$ fall, and by what factor does total data $E(b)$ increase?

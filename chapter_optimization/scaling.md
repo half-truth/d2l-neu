@@ -1,11 +1,11 @@
 # Scaling Up
 :label:`sec_scaling`
 
-Neural networks are developed at small scale and deployed at large scale. Because a multi-billion-parameter pretraining run cannot afford a grid search over learning rates, practitioners tune hyperparameters on a small **proxy model** of the same architectural family and transfer them to the target scale.
+神经网络往往在小规模下开发、在大规模下部署。由于数十亿参数规模的预训练无法负担对学习率的网格搜索，从业者会在同一架构家族的小型**代理模型（proxy model）**上调参，再把超参数迁移到目标规模。
 
-Under the **standard parametrization** (SP) used by default in deep learning frameworks, where layer weights are initialized with variance $1/\text{fan-in}$ and all layers share a single global learning rate $\eta$, the optimal learning rate *does not transfer across model width*. As layer width $n$ increases, a single Adam step changes hidden-layer pre-activations by $O(\eta n)$ because the $n$ terms in the matrix-vector product $\Delta\mathbf{W}\,\mathbf{h}$ align in sign with the incoming activations $\mathbf{h}$. Consequently, the optimal learning rate drifts downward as the model widens.
+在深度学习框架默认使用的**标准参数化（standard parametrization, SP）**下——各层权重以方差 $1/\text{fan-in}$ 初始化，所有层共享单一全局学习率 $\eta$——最优学习率*无法跨模型宽度迁移*。随着层宽 $n$ 增大，单个 Adam 步会使隐藏层预激活改变 $O(\eta n)$，因为矩阵–向量乘积 $\Delta\mathbf{W}\,\mathbf{h}$ 中的 $n$ 项与输入激活 $\mathbf{h}$ 同号。于是，最优学习率会随模型变宽而下移。
 
-The **Maximal Update Parametrization** ($\mu\text{P}$, :citet:`Yang.Hu.2021,Yang.Hu.Babuschkin.ea.2022`) eliminates this drift by scaling the learning rate and output multiplier of each layer according to its fan-in and fan-out growth, ensuring that every hidden layer experiences $\Theta(1)$ feature updates as width $n \to \infty$. In this section, we measure the learning-rate drift under SP across a $64\times$ range of MLP widths ($n = 128$ to $8{,}192$), derive the first-step scaling rule, implement $\mu\text{P}$ and verify it with the one-step **coordinate check** :cite:`Yang.Hu.Babuschkin.ea.2022,Dey.Anthony.Hestness.2024`, demonstrate zero-shot learning-rate transfer across widths, and extend the rules to Transformers, spectral-norm optimizers, and depth.
+**最大更新参数化（Maximal Update Parametrization, $\mu\text{P}$）** :citet:`Yang.Hu.2021,Yang.Hu.Babuschkin.ea.2022` 根据各层 fan-in 与 fan-out 的增长来缩放其学习率与输出乘子，消除了这种漂移，保证当宽度 $n \to \infty$ 时每个隐藏层都经历 $\Theta(1)$ 的特征更新。本节中，我们在 $64\times$ 范围的 MLP 宽度（$n = 128$ 到 $8{,}192$）上测量 SP 之下的学习率漂移，导出首步缩放规则，实现 $\mu\text{P}$ 并用单步**坐标检查（coordinate check）** :cite:`Yang.Hu.Babuschkin.ea.2022,Dey.Anthony.Hestness.2024` 验证它，演示跨宽度的零样本学习率迁移，并把规则扩展到 Transformer、谱范数优化器与深度。
 
 ```{.python .input #scaling-scaling-up}
 %%tab pytorch
@@ -33,18 +33,18 @@ from d2l import jax as d2l
 import random
 ```
 
-## Learning Rate and Width Under Standard Parametrization
+## 标准参数化下的学习率与宽度
 
-### A Family of Widths and Learning-Rate Drift
+### 一族宽度与学习率漂移
 :label:`subsec_scaling-sweep`
 
-Consider a three-hidden-layer ReLU MLP on Fashion-MNIST whose hidden width $n$ varies across $\{128, 512, 2048, 8192\}$ (from $1.35 \times 10^5$ to $1.41 \times 10^8$ parameters). Note how each weight matrix scales with $n$:
+考虑一个在 Fashion-MNIST 上的三层隐藏层 ReLU MLP，其隐藏宽度 $n$ 取 $\{128, 512, 2048, 8192\}$（参数量从 $1.35 \times 10^5$ 到 $1.41 \times 10^8$）。注意每个权重矩阵如何随 $n$ 缩放：
 
-* **Input layer (`fc_in`, $784 \to n$):** fan-in is fixed ($784$), fan-out grows with $n$.
-* **Hidden layers (`fc_h1`, `fc_h2`, $n \to n$):** both fan-in and fan-out grow with $n$.
-* **Output readout (`fc_out`, $n \to 10$):** fan-in grows with $n$, fan-out is fixed ($10$).
+* **输入层（`fc_in`, $784 \to n$）：** fan-in 固定（$784$），fan-out 随 $n$ 增长。
+* **隐藏层（`fc_h1`, `fc_h2`, $n \to n$）：** fan-in 与 fan-out 都随 $n$ 增长。
+* **输出读取层（`fc_out`, $n \to 10$）：** fan-in 随 $n$ 增长，fan-out 固定（$10$）。
 
-Under standard parametrization (SP), every weight matrix is initialized from $\mathcal{N}(0, 1/\text{fan-in})$, biases are initialized to zero, and all parameters share a single Adam learning rate $\eta$. We first flatten and normalize the $60{,}000$ Fashion-MNIST training images onto the accelerator:
+在标准参数化（SP）下，每个权重矩阵都从 $\mathcal{N}(0, 1/\text{fan-in})$ 初始化，偏置初始化为零，所有参数共享单一 Adam 学习率 $\eta$。我们先把这 $60{,}000$ 张 Fashion-MNIST 训练图像展平并归一化到加速器上：
 
 ```{.python .input #scaling-a-family-of-widths-1}
 %%tab pytorch
@@ -61,7 +61,7 @@ X = jnp.asarray(fashion.train[0], dtype=jnp.float32).reshape(-1, 784) / 255
 Y = jnp.asarray(fashion.train[1], dtype=jnp.int32)
 ```
 
-Next we define `MLP(width)` with layers $784 \to n \to n \to n \to 10$ initialized with standard deviation $\text{fan-in}^{-1/2}$ and a single Adam learning rate across all parameters:
+接着我们定义层为 $784 \to n \to n \to n \to 10$、标准差为 $\text{fan-in}^{-1/2}$、所有参数共享单一 Adam 学习率的 `MLP(width)`：
 
 ```{.python .input #scaling-a-family-of-widths-2}
 %%tab pytorch
@@ -110,7 +110,7 @@ class MLP(nnx.Module):
         return nnx.Optimizer(self, optax.adam(lr), wrt=nnx.Param)
 ```
 
-To measure how the optimal learning rate varies with width $n$, `train_mlp` trains `arch(width)` for $400$ steps of Adam ($b = 512$) and returns the mean loss over the final $50$ steps (capped at $2.5$ for diverged runs):
+为了测量最优学习率如何随宽度 $n$ 变化，`train_mlp` 用 Adam（$b = 512$）训练 `arch(width)` 共 $400$ 步，并返回最后 $50$ 步的平均损失（发散的运行封顶为 $2.5$）：
 
 ```{.python .input #scaling-a-family-of-widths-3}
 %%tab pytorch
@@ -154,7 +154,7 @@ def train_mlp(arch, width, lr, seed, num_steps=400, batch_size=512):
     return min(v, 2.5) if math.isfinite(v) else 2.5
 ```
 
-The helpers `sweep`, `print_optimum`, and `plot_sweep` evaluate `train_mlp` across a grid of widths, learning rates, and seeds, fit the log–log slope of the optimal learning rate $\eta^\star(n)$ versus $n$, and plot the seed-averaged loss curves:
+辅助函数 `sweep`、`print_optimum` 与 `plot_sweep` 在宽度、学习率与种子的网格上评估 `train_mlp`，拟合最优学习率 $\eta^\star(n)$ 相对于 $n$ 的对数–对数斜率，并绘制按种子平均的损失曲线：
 
 ```{.python .input #scaling-learning-rate-sweep-1}
 %%tab pytorch, jax
@@ -177,7 +177,7 @@ def plot_sweep(loss, lrs):
              legend=[f'width {w}' for w in loss])
 ```
 
-We now execute `sweep` on `MLP` across widths $n \in \{128, 512, 2048, 8192\}$ and $10$ log-spaced learning rates $\eta \in \{2^{-14}, \ldots, 2^{-5}\}$ over two shared seeds:
+现在我们在 `MLP` 上执行 `sweep`：宽度取 $n \in \{128, 512, 2048, 8192\}$，学习率取 $10$ 个对数间隔的 $\eta \in \{2^{-14}, \ldots, 2^{-5}\}$，使用两个共享的种子：
 
 ```{.python .input #scaling-the-sweep}
 %%tab pytorch, jax
@@ -189,13 +189,13 @@ print_optimum(sp_loss, lrs)
 plot_sweep(sp_loss, lrs)
 ```
 
-Under standard parametrization, the U-shaped loss curves shift steadily to the left as width grows: the optimal learning rate drops $16$–$32\times$ (from $\sim 3.9 \times 10^{-3}$ at width $128$ to $\sim 1$–$2 \times 10^{-4}$ at width $8{,}192$, a log–log slope of $-0.7$ to $-0.8$). Applying the width-$128$ optimal learning rate directly to the width-$8{,}192$ model pushes it far up the unstable right arm of its curve, wiping out the benefit of the $1{,}000\times$ larger parameter count.
+在标准参数化下，U 形损失曲线随宽度增大而稳步左移：最优学习率下降 $16$–$32\times$（从宽度 $128$ 时的 $\sim 3.9 \times 10^{-3}$ 降到宽度 $8{,}192$ 时的 $\sim 1$–$2 \times 10^{-4}$，对数–对数斜率为 $-0.7$ 到 $-0.8$）。把宽度 $128$ 的最优学习率直接用到宽度 $8{,}192$ 的模型上，会把它推到曲线不稳定右臂的高处，白白浪费掉 $1{,}000\times$ 更大的参数量带来的好处。
 
-### Optimal Learning Rate Drift on the First Adam Step
+### 最优学习率在首个 Adam 步上的漂移
 
-To see why $\eta^\star$ must fall with width $n$, consider a square hidden weight matrix $\mathbf{W} \in \mathbb{R}^{n \times n}$ mapping activation vector $\mathbf{h} \in \mathbb{R}^n$ to $\mathbf{z} = \mathbf{W}\mathbf{h}$. Because $W_{ij} \sim \mathcal{N}(0, 1/n)$ is independent of $\mathbf{h}$ at initialization, each coordinate $z_i$ has variance $\Theta(1)$ independent of $n$.
+要弄清为什么 $\eta^\star$ 必须随宽度 $n$ 下降，考虑一个把激活向量 $\mathbf{h} \in \mathbb{R}^n$ 映射为 $\mathbf{z} = \mathbf{W}\mathbf{h}$ 的方形隐藏权重矩阵 $\mathbf{W} \in \mathbb{R}^{n \times n}$。由于初始化时 $W_{ij} \sim \mathcal{N}(0, 1/n)$ 与 $\mathbf{h}$ 独立，每个坐标 $z_i$ 的方差都是 $\Theta(1)$，与 $n$ 无关。
 
-For a single example with backpropagated output gradient $\boldsymbol{\delta} = \partial \ell / \partial \mathbf{z}$, the weight gradient is the outer product $\mathbf{G} = \boldsymbol{\delta}\mathbf{h}^\top$. On step $1$, Adam's bias-corrected update is $\Delta\mathbf{W} = -\eta\,\operatorname{sign}(\mathbf{G}) = -\eta\,\operatorname{sign}(\boldsymbol{\delta})\operatorname{sign}(\mathbf{h})^\top$. Evaluated on the same activation vector $\mathbf{h}$, the resulting shift in pre-activation $z_i$ is
+对单个样本，设反向传播的输出梯度为 $\boldsymbol{\delta} = \partial \ell / \partial \mathbf{z}$，则权重梯度为外积 $\mathbf{G} = \boldsymbol{\delta}\mathbf{h}^\top$。在第 $1$ 步上，Adam 经偏差校正后的更新为 $\Delta\mathbf{W} = -\eta\,\operatorname{sign}(\mathbf{G}) = -\eta\,\operatorname{sign}(\boldsymbol{\delta})\operatorname{sign}(\mathbf{h})^\top$。在同一个激活向量 $\mathbf{h}$ 上求值，得到的预激活 $z_i$ 的偏移为
 
 $$
 \begin{aligned}
@@ -207,26 +207,26 @@ $$
 $$
 :eqlabel:`eq_scaling_first_step`
 
-where $\overline{|h|} = \frac{1}{n}\sum_{j=1}^n |h_j| = \Theta(1)$. Because $\Delta W_{ij}$ is correlated with $h_j$, all $n$ terms in the sum share the same sign and add coherently ($O(n)$) rather than cancelling like random-sign initialization terms ($O(\sqrt{n})$). To keep the feature update $(\Delta\mathbf{W}\,\mathbf{h})_i = \Theta(1)$ invariant to width $n$, the learning rate of a hidden matrix with fan-in $n$ must scale as **$\eta \propto 1/n$** (log–log slope $-1$; the empirical slope of $-0.7$ to $-0.8$ on the full MLP reflects a compromise between the $n \times n$ hidden matrices and the fixed-fan-in input layer and biases).
+其中 $\overline{|h|} = \frac{1}{n}\sum_{j=1}^n |h_j| = \Theta(1)$。由于 $\Delta W_{ij}$ 与 $h_j$ 相关，求和中的全部 $n$ 项同号相干叠加（$O(n)$），而不是像随机符号初始化那样互相抵消（$O(\sqrt{n})$）。要让特征更新 $(\Delta\mathbf{W}\,\mathbf{h})_i = \Theta(1)$ 对宽度 $n$ 不变，fan-in 为 $n$ 的隐藏矩阵的学习率必须按 **$\eta \propto 1/n$** 缩放（对数–对数斜率 $-1$；完整 MLP 上 $-0.7$ 到 $-0.8$ 的经验斜率，反映了 $n \times n$ 隐藏矩阵与固定 fan-in 的输入层及偏置之间的折中）。
 
-## Maximal Update Parametrization ($\mu\text{P}$)
+## 最大更新参数化（$\mu\text{P}$）
 
-### The $\mu\text{P}$ Scaling Rules
+### $\mu\text{P}$ 的缩放规则
 
-Rather than forcing a single global learning rate across layers with different fan-in scaling, **Maximal Update Parametrization** ($\mu\text{P}$, :citet:`Yang.Hu.2021,Yang.Hu.Babuschkin.ea.2022`) scales each layer relative to a reference **base width** $n_{\text{base}}$ via the **width multiplier** $m = n / n_{\text{base}}$ (:numref:`tab_mup-rules`):
+与其强制所有层共用同一个全局学习率而这些层的 fan-in 缩放又不同，**最大更新参数化（Maximal Update Parametrization, $\mu\text{P}$** :citet:`Yang.Hu.2021,Yang.Hu.Babuschkin.ea.2022`）根据**基础宽度（base width）** $n_{\text{base}}$ 与**宽度乘子（width multiplier）** $m = n / n_{\text{base}}$ 来缩放每一层（:numref:`tab_mup-rules`）：
 
-1. **Input weights and 1D biases/norms (fixed fan-in):** Keep initial variance $1/\text{fan-in}$ and learning rate $\eta$ unchanged.
-2. **Hidden matrices (fan-in and fan-out $\propto n$):** Keep initial variance $1/\text{fan-in} = 1/n$ and scale the Adam learning rate as **$\eta / m$**, so that $(\eta / m)\,n\,\overline{|h|} = \eta\,n_{\text{base}}\,\overline{|h|} = \Theta(1)$ at every width.
-3. **Output readout matrix (fan-in $\propto n$, fixed fan-out):** Because both $\Delta\mathbf{W}_{\text{out}}\,\mathbf{h}$ and $\mathbf{W}_{\text{out}}\,\Delta\mathbf{h}$ sum $n$ correlated terms into the output logits, $\mathbf{W}_{\text{out}}$ must have entry magnitude $O(1/n)$ rather than $O(1/\sqrt{n})$. Fixing the unscaled weight initialization variance at $1/n_{\text{base}}$, multiplying the output logits by **$1/m$** in the forward pass, and keeping the Adam learning rate at $\eta$ ensures that both the effective output weights and their updates scale as $O(1/n)$, producing $\Theta(1)$ logit updates at every width.
+1. **输入权重与一维偏置/范数（固定 fan-in）：** 保持初始方差 $1/\text{fan-in}$ 与学习率 $\eta$ 不变。
+2. **隐藏矩阵（fan-in 与 fan-out $\propto n$）：** 保持初始方差 $1/\text{fan-in} = 1/n$，并把 Adam 学习率按 **$\eta / m$** 缩放，使得在任何宽度下都有 $(\eta / m)\,n\,\overline{|h|} = \eta\,n_{\text{base}}\,\overline{|h|} = \Theta(1)$。
+3. **输出读取矩阵（fan-in $\propto n$，fan-out 固定）：** 由于 $\Delta\mathbf{W}_{\text{out}}\,\mathbf{h}$ 与 $\mathbf{W}_{\text{out}}\,\Delta\mathbf{h}$ 都要把 $n$ 个相关项求和到输出 logits 上，$\mathbf{W}_{\text{out}}$ 的元素量级必须是 $O(1/n)$ 而非 $O(1/\sqrt{n})$。把未缩放的权重初始化方差固定在 $1/n_{\text{base}}$，在前向传播中把输出 logits 乘以 **$1/m$**，并保持 Adam 学习率为 $\eta$，就能保证有效输出权重及其更新都按 $O(1/n)$ 缩放，从而在任何宽度下都产生 $\Theta(1)$ 的 logit 更新。
 
-:Maximal Update Parametrization ($\mu\text{P}$) rules for Adam relative to base width $n_{\textrm{base}}$ with width multiplier $m = n/n_{\textrm{base}}$.
+相对于基础宽度 $n_{\textrm{base}}$、宽度乘子 $m = n/n_{\textrm{base}}$ 的 Adam 的最大更新参数化（$\mu\text{P}$）规则。
 :label:`tab_mup-rules`
 
-| Parameter group | Initial variance | Adam learning rate | Forward multiplier |
+| 参数组 | 初始方差 | Adam 学习率 | 前向乘子 |
 |:--|:--|:--|:--|
-| Input weights & all biases | $1/\textrm{fan-in}$ (biases $0$) | $\eta$ | $1$ |
-| Hidden matrices ($n \times n$) | $1/\textrm{fan-in} = 1/n$ | $\eta / m$ | $1$ |
-| Output readout ($n \times d_{\text{out}}$) | $1/n_{\textrm{base}}$ | $\eta$ | $1/m$ |
+| 输入权重与所有偏置 | $1/\textrm{fan-in}$（偏置为 $0$） | $\eta$ | $1$ |
+| 隐藏矩阵（$n \times n$） | $1/\textrm{fan-in} = 1/n$ | $\eta / m$ | $1$ |
+| 输出读取层（$n \times d_{\text{out}}$） | $1/n_{\textrm{base}}$ | $\eta$ | $1/m$ |
 
 ```{.python .input #scaling-the-rules}
 %%tab pytorch
@@ -277,12 +277,12 @@ class MuMLP(MLP):
         return nnx.Optimizer(self, tx, wrt=nnx.Param)
 ```
 
-*(Setting `base_width=8192` makes `MuMLP` identical to `MLP` at the largest width $n = 8{,}192$, allowing direct comparison with the SP sweep above; in production, `base_width` is set to the small proxy width and $m > 1$ scales up to the target model.)*
+*（把 `base_width` 设为 $8192$ 时，`MuMLP` 在最大宽度 $n = 8{,}192$ 上与 `MLP` 完全相同，从而可以直接与上面的 SP 扫描比较；在生产中，`base_width` 设为小代理模型的宽度，$m > 1$ 用来放大到目标模型。）*
 
-### The Coordinate Check and Learning-Rate Transfer
+### 坐标检查与学习率迁移
 :label:`subsec_scaling-coord-check`
 
-To verify a $\mu\text{P}$ implementation before launching a sweep, the **coordinate check** :cite:`Yang.Hu.Babuschkin.ea.2022,Dey.Anthony.Hestness.2024` takes a single Adam step across widths $n \in \{128, 256, \ldots, 8192\}$ and measures the mean absolute activation $\overline{|h_\ell|}$ of each layer via `activations` and `coord_check`:
+在启动扫描之前验证 $\mu\text{P}$ 实现，**坐标检查** :cite:`Yang.Hu.Babuschkin.ea.2022,Dey.Anthony.Hestness.2024` 在宽度 $n \in \{128, 256, \ldots, 8192\}$ 上各取一个 Adam 步，并通过 `activations` 与 `coord_check` 测量每层的平均绝对激活 $\overline{|h_\ell|}$：
 
 ```{.python .input #scaling-the-coordinate-check-1}
 %%tab pytorch
@@ -326,7 +326,7 @@ def coord_check(arch, widths, lr, seed, num_steps=1):
     return list(zip(*sizes))
 ```
 
-Running `coord_check` on the standard-parametrization `MLP` across seven widths $n \in \{128, 256, \ldots, 8192\}$ at width $128$'s optimal learning rate `lr_128` reveals severe activation blow-up with width:
+在标准参数化的 `MLP` 上运行 `coord_check`，在七个宽度 $n \in \{128, 256, \ldots, 8192\}$、宽度 $128$ 的最优学习率 `lr_128` 下，会看到激活随宽度严重膨胀：
 
 ```{.python .input #scaling-the-coordinate-check-2}
 %%tab pytorch, jax
@@ -338,7 +338,7 @@ d2l.plot(check_widths, list(sp_acts), 'width', 'mean |activation|',
          legend=['layer 1', 'layer 2', 'layer 3', 'logits'])
 ```
 
-Running the exact same one-step `coord_check` on `MuMLP` at the base-width learning rate `lr_base` confirms that $\mu\text{P}$ keeps all three hidden layers and the output logits invariant across widths:
+在基础宽度学习率 `lr_base` 下对 `MuMLP` 运行完全相同的单步 `coord_check`，确认 $\mu\text{P}$ 使三个隐藏层与输出 logits 在所有宽度上保持不变：
 
 ```{.python .input #scaling-the-coordinate-check-3}
 %%tab pytorch, jax
@@ -349,9 +349,9 @@ d2l.plot(check_widths, list(mup_acts), 'width', 'mean |activation|',
          legend=['layer 1', 'layer 2', 'layer 3', 'logits'])
 ```
 
-Under SP (`MLP`), layer $2$, layer $3$ and the output logits approach $O(n)$, $O(n^2)$ and $O(n^3)$ growth at the widest widths (the logits rise about $1{,}000\times$ from width $128$ to width $8{,}192$ after a single step). Under $\mu\text{P}$ (`MuMLP`), every layer's activation and logit scale remains flat across all seven widths.
+在 SP（`MLP`）下，第 $2$ 层、第 $3$ 层与输出 logits 在最宽宽度处逼近 $O(n)$、$O(n^2)$ 与 $O(n^3)$ 的增长（单步之后 logits 从宽度 $128$ 到宽度 $8{,}192$ 上升约 $1{,}000\times$）。在 $\mu\text{P}$（`MuMLP`）下，每层的激活与 logit 尺度在全部七个宽度上都保持平坦。
 
-Repeating the $400$-step learning-rate sweep under $\mu\text{P}$ confirms that the optimal learning rate aligns across the entire $64\times$ width range:
+在 $\mu\text{P}$ 下重做 $400$ 步的学习率扫描，确认最优学习率在整段 $64\times$ 宽度范围内对齐：
 
 ```{.python .input #scaling-learning-rate-transfer}
 %%tab pytorch, jax
@@ -361,7 +361,7 @@ print_optimum(mup_loss, lrs)
 plot_sweep(mup_loss, lrs)
 ```
 
-Finally, we compare the training loss achieved at width $8{,}192$ when transferring the learning rate tuned on the narrow width-$128$ proxy versus tuning directly at width $8{,}192$ under both SP and $\mu\text{P}$:
+最后，我们比较在两种方案下于宽度 $8{,}192$ 达到的训练损失：把在狭窄的宽度-$128$ 代理上调好的学习率迁移过去，与直接在宽度 $8{,}192$ 下调参，在 SP 与 $\mu\text{P}$ 下各做一遍：
 
 ```{.python .input #scaling-learning-rate-transfer-1}
 %%tab pytorch, jax
@@ -377,63 +377,63 @@ for name, loss in (('SP', sp_loss), ('muP', mup_loss)):
               f'  (seeds {runs})')
 ```
 
-Under $\mu\text{P}$, the log–log slope of $\eta^\star(n)$ collapses from $-0.7$ or steeper under SP to near zero (the optimum moves by at most one grid step across the $64\times$ width range): transferring the learning rate tuned at width $128$ directly to width $8{,}192$ incurs $\le 0.003$ nats of suboptimality (well below seed noise), compared to a $0.10\text{--}0.15$-nat penalty under SP.
+在 $\mu\text{P}$ 下，$\eta^\star(n)$ 的对数–对数斜率从 SP 下的 $-0.7$ 或更陡坍缩到接近零（在 $64\times$ 宽度范围内最优值至多移动一个网格点）：把在宽度 $128$ 调好的学习率直接迁到宽度 $8{,}192$，只带来 $\le 0.003$ nats 的次优性（远低于种子噪声），而 SP 下的惩罚是 $0.10\text{--}0.15$ nats。
 
-## Extensions to Transformers and Spectral Optimizers
+## 向 Transformer 与谱优化器的扩展
 
-### $\mu\text{P}$ Rules for a Transformer
+### Transformer 的 $\mu\text{P}$ 规则
 
-Applying $\mu\text{P}$ to a Transformer such as `TinyLM` (:numref:`subsec_tinylm`) with model dimension $d$ and width multiplier $m = d / d_{\text{base}}$ follows the exact same fan-in/fan-out classification, with one additional rule for attention logits (:numref:`tab_mup-transformer`): because learned query and key vectors align during training, their dot product $\mathbf{q}^\top\mathbf{k}$ over head dimension $d_k \propto d$ grows as $O(d_k)$, requiring attention scaling by $1/d_k$ (an extra factor of $1/\sqrt{m}$ relative to standard $1/\sqrt{d_k}$ scaling :cite:`Yang.Hu.Babuschkin.ea.2022`).
+把 $\mu\text{P}$ 应用于 `TinyLM` 这样的 Transformer（:numref:`subsec_tinylm`），模型维度为 $d$、宽度乘子 $m = d / d_{\text{base}}$，遵循完全相同的 fan-in/fan-out 分类，只额外增加一条针对 attention logits 的规则（:numref:`tab_mup-transformer`）：由于训练中学到的 query 与 key 向量会相互对齐，它们在头维度 $d_k \propto d$ 上的点积 $\mathbf{q}^\top\mathbf{k}$ 按 $O(d_k)$ 增长，因此 attention 需要按 $1/d_k$ 缩放（相对于标准的 $1/\sqrt{d_k}$ 缩放，多出一个 $1/\sqrt{m}$ 的因子 :cite:`Yang.Hu.Babuschkin.ea.2022`）。
 
-:Maximal Update Parametrization ($\mu\text{P}$) rules for a Transformer under Adam ($m = d/d_{\textrm{base}}$).
+Transformer 在 Adam 下（$m = d/d_{\textrm{base}}$）的最大更新参数化（$\mu\text{P}$）规则。
 :label:`tab_mup-transformer`
 
-| Component | Scaling reason | $\mu\text{P}$ rule |
+| 组件 | 缩放原因 | $\mu\text{P}$ 规则 |
 |:--|:--|:--|
-| Embeddings, 1D biases, LayerNorm scales/shifts | Fixed fan-in (lookup or elementwise) | Learning rate $\eta$ |
-| Internal block matrices (`qkv`, `proj`, `mlp1`, `mlp2`) | Both fan-in and fan-out $\propto d$ | Learning rate $\eta/m$, init variance $1/\text{fan-in}$ |
-| Output readout `head` | Fan-in $\propto d$, fixed vocabulary size $V$ | Init variance $1/d_{\text{base}}$, logits $\times 1/m$, learning rate $\eta$ |
-| Attention dot-product scores | Inner product of aligned $d_k$-vectors | Scale scores by $1/d_k$ (extra factor $1/\sqrt{m}$) |
-| Residual branches, when the depth $L$ also grows | $L$ branch outputs add in the residual stream | Multiply each branch by $L_{\text{base}}/L$ (:numref:`subsec_scaling-depth`) |
+| 嵌入、一维偏置、LayerNorm 的缩放/平移 | 固定 fan-in（查表或逐元素） | 学习率 $\eta$ |
+| 内部块矩阵（`qkv`, `proj`, `mlp1`, `mlp2`） | fan-in 与 fan-out 都 $\propto d$ | 学习率 $\eta/m$，初始方差 $1/\text{fan-in}$ |
+| 输出读取层 `head` | fan-in $\propto d$，词表大小 $V$ 固定 | 初始方差 $1/d_{\text{base}}$，logits $\times 1/m$，学习率 $\eta$ |
+| attention 点积分数 | 对齐的 $d_k$ 维向量内积 | 分数按 $1/d_k$ 缩放（多一个因子 $1/\sqrt{m}$） |
+| 残差分支（当深度 $L$ 也增长时） | $L$ 个分支输出在残差流中相加 | 每个分支乘以 $L_{\text{base}}/L$ (:numref:`subsec_scaling-depth`) |
 
-### The Spectral Scaling Condition and Muon
+### 谱缩放条件与 Muon
 
-As :citet:`Yang.Simon.Bernstein.2023` show, all $\mu\text{P}$ rules can be unified under a single operator-norm principle: for a layer mapping $\mathbf{h} \in \mathbb{R}^{d_{\text{in}}}$ with $\|\mathbf{h}\|_2 = \Theta(\sqrt{d_{\text{in}}})$ to $\mathbf{z} \in \mathbb{R}^{d_{\text{out}}}$ with $\|\mathbf{z}\|_2 = \Theta(\sqrt{d_{\text{out}}})$, preserving $\Theta(1)$ entrywise activations and updates requires both the weight matrix $\mathbf{W}$ and its update $\Delta\mathbf{W}$ to have spectral norm
+正如 :citet:`Yang.Simon.Bernstein.2023` 所展示的，所有 $\mu\text{P}$ 规则都可以统一到单一的算子范数原理之下：对一个把 $\|\mathbf{h}\|_2 = \Theta(\sqrt{d_{\text{in}}})$ 的 $\mathbf{h} \in \mathbb{R}^{d_{\text{in}}}$ 映射为 $\|\mathbf{z}\|_2 = \Theta(\sqrt{d_{\text{out}}})$ 的 $\mathbf{z} \in \mathbb{R}^{d_{\text{out}}}$ 的层，要保持逐元素的激活与更新为 $\Theta(1)$，权重矩阵 $\mathbf{W}$ 及其更新 $\Delta\mathbf{W}$ 的谱范数都必须满足
 
 $$
 \|\Delta\mathbf{W}\|_2 = \Theta\!\left(\sqrt{\frac{d_{\textrm{out}}}{d_{\textrm{in}}}}\right).
 $$
 :eqlabel:`eq_spectral_condition`
 
-For a square $n \times n$ hidden matrix, :eqref:`eq_spectral_condition` requires $\|\Delta\mathbf{W}\|_2 = \Theta(1)$. Under Adam, a rank-$1$ sign update has $\|\Delta\mathbf{W}\|_2 = \Theta(\eta n)$, requiring $\eta \propto 1/n$. Under Muon (:numref:`sec_muon`), the orthogonalized update $\mathrm{NS}_5(\cdot)$ has unit spectral norm by construction; if scaled by $\sqrt{d_{\text{out}}/d_{\text{in}}}$ :cite:`Bernstein.2025`, its learning rate transfers across widths directly with no $1/m$ correction (whereas the AdamW-matched factor $0.2\sqrt{\max(d_{\text{out}}, d_{\text{in}})}$ of :numref:`sec_muon` has spectral norm $\Theta(\eta\sqrt{n})$ and therefore scales as $\eta \propto 1/\sqrt{n}$; Exercise :exref:`ex_scaling-spectral`).
+对于一个 $n \times n$ 的隐藏矩阵，:eqref:`eq_spectral_condition` 要求 $\|\Delta\mathbf{W}\|_2 = \Theta(1)$。在 Adam 下，一个秩 $1$ 的符号更新有 $\|\Delta\mathbf{W}\|_2 = \Theta(\eta n)$，因此需要 $\eta \propto 1/n$。在 Muon（:numref:`sec_muon`）下，正交化的更新 $\mathrm{NS}_5(\cdot)$ 按构造就有单位谱范数；若按 $\sqrt{d_{\text{out}}/d_{\text{in}}}$ 缩放 :cite:`Bernstein.2025`，其学习率可以直接跨宽度迁移而无需 $1/m$ 修正（而 :numref:`sec_muon` 中与 AdamW 匹配的因子 $0.2\sqrt{\max(d_{\text{out}}, d_{\text{in}})}$ 的谱范数为 $\Theta(\eta\sqrt{n})$，因此按 $\eta \propto 1/\sqrt{n}$ 缩放；练习 :exref:`ex_scaling-spectral`）。
 
-### Depth, Weight Decay, and Finite Size
+### 深度、权重衰减与有限尺寸
 :label:`subsec_scaling-depth`
 
-So far we have varied the width alone. A real scale-up also adds layers, and under AdamW the weight decay has to follow whatever is done to the learning rate. Both need a rule of their own.
+到目前为止我们只改变了宽度。真正的放大还会增加层数，而在 AdamW 下，权重衰减必须跟着学习率的调整走。这两者都需要各自的规则。
 
-Consider depth first. In a network of $L$ residual blocks, the residual stream is the sum of $L$ branch outputs. If every branch contributes $\Theta(1)$, the sum grows with $L$, and so does the effect of one optimizer step, since every block moves the output. The remedy has the same form as the logit multiplier: multiply each residual branch by $(L_{\text{base}}/L)^{\alpha}$. Two exponents have been proposed. With $\alpha = 1/2$ the branch outputs add like independent random terms, which they are at initialization :cite:`Bordelon.Noci.Li.ea.2024,Yang.Yu.Zhu.ea.2024`. With $\alpha = 1$ they add like aligned terms, which they become once training has correlated them. This is the argument that gave the readout $1/n$ and not $1/\sqrt{n}$. :citet:`Dey.Zhang.Noci.ea.2025` find that in Transformers only $\alpha = 1$ keeps every block learning features as $L$ grows, and that the learning rate then transfers across depth as it does across width.
+先看深度。在一个由 $L$ 个残差块组成的网络中，残差流是 $L$ 个分支输出之和。如果每个分支都贡献 $\Theta(1)$，那么求和就随 $L$ 增长，一次优化器步的效果也随之增长，因为每个块都会移动输出。补救办法与 logit 乘子形式相同：把每个残差分支乘以 $(L_{\text{base}}/L)^{\alpha}$。已提出过两个指数。取 $\alpha = 1/2$ 时，分支输出像独立随机项那样相加——在初始化时它们确实如此 :cite:`Bordelon.Noci.Li.ea.2024,Yang.Yu.Zhu.ea.2024`。取 $\alpha = 1$ 时，它们像对齐项那样相加——一旦训练把它们关联起来，它们就会如此。这正是读取层取 $1/n$ 而不是 $1/\sqrt{n}$ 的论证。:citet:`Dey.Zhang.Noci.ea.2025` 发现，在 Transformer 中只有 $\alpha = 1$ 能让每个块随 $L$ 增长始终学习特征，并且学习率随后可以像跨宽度一样跨深度迁移。
 
-Weight decay comes next. Under AdamW, the decay timescale $\tau = 1/(\eta\lambda)$ sets how fast the weights approach their equilibrium norm (:numref:`sec_adam`). A rule that divides a layer's learning rate by $m$ and leaves $\lambda$ alone makes that layer's $\tau$ grow $m$-fold, so the wide model is regularized differently from the small one it was tuned on. One consistent choice is to hold $\tau$ fixed: multiply $\lambda$ by $m$ wherever $\eta$ is divided by $m$ :cite:`Wang.Aitchison.2025`.
+再看权重衰减。在 AdamW 下，衰减时间尺度 $\tau = 1/(\eta\lambda)$ 决定了权重趋近其平衡范数的速度（:numref:`sec_adam`）。一个把某层学习率除以 $m$ 却把 $\lambda$ 留在一边的规则，会使该层的 $\tau$ 增大 $m$ 倍，于是宽模型与它调参所用的小模型的正则化程度不同。一个自洽的选择是保持 $\tau$ 不变：在 $\eta$ 被除以 $m$ 的地方把 $\lambda$ 乘以 $m$ :cite:`Wang.Aitchison.2025`。
 
-Finally, all of these rules are exact only in the limit of infinite size. At practical widths the optimum still drifts a little; in our own sweep it moved by one grid step. A transferred learning rate is therefore best used as the center of a narrow sweep at the target size, not as a substitute for one.
+最后，所有这些规则只在无限尺寸的极限下才精确。在实际宽度下，最优值仍会漂移一点；在我们自己的扫描中它移动了一个网格点。因此，迁移过来的学习率最好用作目标尺寸处窄扫描的中心，而不是取代一次扫描。
 
-## Summary
+## 小结
 
-Under standard parametrization (SP), a single Adam step changes the output of a hidden layer with fan-in $n$ by $\Theta(\eta n)$, causing the optimal learning rate $\eta^\star(n)$ to drift downward as the network widens. **Maximal Update Parametrization ($\mu\text{P}$)** scales hidden-matrix learning rates by $1/m$ (where $m = n/n_{\text{base}}$), fixes output-layer initialization variance at $1/n_{\text{base}}$ while scaling logits by $1/m$, and scales Transformer attention scores by $1/d_k$, achieving $\Theta(1)$ feature updates and zero-shot learning-rate transfer across widths. A one-step **coordinate check** verifies across a geometric progression of widths that layer activation magnitudes remain flat after an optimizer step. Extending hyperparameter transfer to full scale-ups additionally scales residual branches by $L_{\text{base}}/L$ with depth and holds the AdamW decay timescale $\tau = 1/(\eta\lambda)$ constant as layer learning rates vary, providing an asymptotic anchor around which narrow target-scale sweeps can be centered.
+在标准参数化（SP）下，单个 Adam 步会把 fan-in 为 $n$ 的隐藏层的输出改变 $\Theta(\eta n)$，导致最优学习率 $\eta^\star(n)$ 随网络变宽而下移。**最大更新参数化（$\mu\text{P}$）**把隐藏矩阵的学习率按 $1/m$ 缩放（$m = n/n_{\text{base}}$），把输出层初始化方差固定在 $1/n_{\text{base}}$ 而 logits 按 $1/m$ 缩放，并把 Transformer 的 attention 分数按 $1/d_k$ 缩放，从而实现 $\Theta(1)$ 的特征更新与跨宽度的零样本学习率迁移。单步的**坐标检查**可以验证：在一系列等比宽度上，优化器一步之后各层激活的量级保持平坦。把超参数迁移扩展到完整的放大方案，还包括随深度把残差分支按 $L_{\text{base}}/L$ 缩放，并在各层学习率变化时保持 AdamW 衰减时间尺度 $\tau = 1/(\eta\lambda)$ 不变，从而为以目标规模为中心开展窄扫描提供一个渐近锚点。
 
-## Exercises
+## 练习
 
-1. [code] **Diagnosing broken $\mu\text{P}$ rules with the coordinate check.** Set `base_width=128` in `MuMLP` and use `coord_check` at `lr_128` to test three deliberate bugs one at a time: (a) omitting the $1/m$ logit multiplier, (b) omitting the $\eta/m$ hidden learning-rate scaling, and (c) scaling the hidden learning rate by $\eta/m^2$. Identify which errors `coord_check` catches immediately and why over-shrinking updates ($\eta/m^2$) requires a multi-step loss sweep to detect.
+1. [code] **用坐标检查诊断坏掉的 $\mu\text{P}$ 规则。** 在 `MuMLP` 中设 `base_width=128`，并在 `lr_128` 下用 `coord_check` 逐一测试三个故意植入的 bug：(a) 省略 $1/m$ logit 乘子，(b) 省略 $\eta/m$ 隐藏学习率缩放，(c) 把隐藏学习率按 $\eta/m^2$ 缩放。指出哪些错误会被 `coord_check` 立即抓住，以及为什么过度缩小的更新（$\eta/m^2$）需要多步损失扫描才能发现。
    :exlabel:`ex_scaling-breaking-mup`
 
-1. [code] **Effect of the reference base width.** Rerun the $\mu\text{P}$ sweep with `base_width=128` across widths $\{128, 512, 2048, 8192\}$, verify that the log–log slope of $\eta^\star(n)$ remains near zero, and identify which constant ratio (input-to-hidden learning-rate ratio vs. initial logit scale) accounts for the loss difference at width $8{,}192$.
+1. [code] **参考基础宽度的影响。** 在宽度 $\{128, 512, 2048, 8192\}$ 上以 `base_width=128` 重跑 $\mu\text{P}$ 扫描，验证 $\eta^\star(n)$ 的对数–对数斜率仍接近零，并指出哪个常数比例（输入层与隐藏层的学习率之比，还是初始 logit 尺度）解释了宽度 $8{,}192$ 处的损失差异。
    :exlabel:`ex_scaling-base`
 
-1. **Spectral norm condition across layers and optimizers.** ● Using :eqref:`eq_spectral_condition`, verify that the $\mu\text{P}$ rules of :numref:`tab_mup-rules` give input, hidden, and output layers updates of spectral norm $\Theta(\sqrt{d_{\text{out}}/d_{\text{in}}})$ under a rank-$1$ Adam step, and derive the width scaling of $\eta$ required for Muon (:numref:`sec_muon`) on the four block matrices of `TinyLM`.
+1. **跨层与跨优化器的谱范数条件。** ● 利用 :eqref:`eq_spectral_condition`，验证 :numref:`tab_mup-rules` 的 $\mu\text{P}$ 规则在秩 $1$ 的 Adam 步下，为输入层、隐藏层与输出层给出谱范数为 $\Theta(\sqrt{d_{\text{out}}/d_{\text{in}}})$ 的更新，并推导 `TinyLM` 四个块矩阵上 Muon（:numref:`sec_muon`）所需的 $\eta$ 的宽度缩放。
    :exlabel:`ex_scaling-spectral`
 
-1. [code] **Implementing $\mu\text{P}$ and the coordinate check on `TinyLM`.** ● Apply :numref:`tab_mup-transformer` to `d2l.TinyLM` across `d_model` $\in \{64, 128, 256, 512, 1024\}$ (`num_heads=2`, `base_width=64`) and verify with a one-step coordinate check at $\eta = 3 \times 10^{-3}$ that all sublayer output and logit magnitudes remain flat with width.
+1. [code] **在 `TinyLM` 上实现 $\mu\text{P}$ 与坐标检查。** ● 对 `d2l.TinyLM` 应用 :numref:`tab_mup-transformer`，覆盖 `d_model` $\in \{64, 128, 256, 512, 1024\}$（`num_heads=2`, `base_width=64`），并在 $\eta = 3 \times 10^{-3}$ 下用单步坐标检查验证：所有子层输出与 logit 量级随宽度保持平坦。
    :exlabel:`ex_scaling-tinylm`
 
 [Discussions](https://d2l.discourse.group/t/36766)
@@ -444,17 +444,17 @@ Under standard parametrization (SP), a single Adam step changes the output of a 
 ::: {.cover}
 [Dive into Deep Learning · §9.9]{.kicker}
 
-Width Parameterization and μP Scaling<br>**standard parametrization drift · coherent first Adam step · Maximal Update Parametrization (μP) · coordinate check · spectral scaling**
+宽度参数化与 μP 缩放<br>**标准参数化漂移 · 相干的首个 Adam 步 · 最大更新参数化（μP）· 坐标检查 · 谱缩放**
 :::
 :::
 
-::: {.slide title="Why Proxy Learning Rates Fail as Networks Widen"}
+::: {.slide title="网络加宽时，为什么代理模型的学习率失效"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Standard Parametrization (SP) drift:** Tuning Adam on a narrow proxy ($n = 128$, $\eta^\star \approx 3.9 \times 10^{-3}$) and transferring to a $64\times$ wider network ($n = 8{,}192$) wipes out the entire $1{,}000\times$ parameter increase ($\approx 0.34$ vs. retuned $\approx 0.23$ loss) because $\eta^\star$ drifted down $16\times$.
-- **Maximal Update Parametrization ($\mu\text{P}$, Yang et al., 2022):** Scales layer LRs and readout multipliers by $m = n/n_{\text{base}}$ so $\eta^\star$ transfers zero-shot across widths.
+- **标准参数化（SP）漂移：** 在一个狭窄的代理模型（$n = 128$, $\eta^\star \approx 3.9 \times 10^{-3}$）上调 Adam，再迁到 $64\times$ 更宽的网络（$n = 8{,}192$），会抹掉全部 $1{,}000\times$ 的参数增长带来的收益（$\approx 0.34$ 对重新调参的 $\approx 0.23$ 的损失），因为 $\eta^\star$ 下移了 $16\times$。
+- **最大更新参数化（$\mu\text{P}$, Yang et al., 2022）：** 按 $m = n/n_{\text{base}}$ 缩放各层学习率与读取乘子，使 $\eta^\star$ 可以零样本跨宽度迁移。
 :::
 
 ::: {.col .fig .big}
@@ -463,17 +463,17 @@ Width Parameterization and μP Scaling<br>**standard parametrization drift · co
 :::
 :::
 
-::: {.slide title="Fan-In and Fan-Out Growth Across Network Widths"}
+::: {.slide title="网络宽度中的 fan-in 与 fan-out 增长"}
 [Layer Taxonomy]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-In our 3-hidden-layer ReLU MLP $784 \to n \to n \to n \to 10$ across $n \in \{128, 512, 2048, 8192\}$, the four linear layers belong to three distinct scaling classes:
+在跨越 $n \in \{128, 512, 2048, 8192\}$ 的三层隐藏层 ReLU MLP $784 \to n \to n \to n \to 10$ 中，四个线性层分属三个不同的缩放类别：
 
-- **1. Input layer (`fc_in`, $784 \to n$):** Fan-in is fixed ($784$); only fan-out grows with $n$.
-- **2. Hidden layers (`fc_h1`, `fc_h2`, $n \to n$):** **Both fan-in and fan-out grow with $n$**.
-- **3. Output readout (`fc_out`, $n \to 10$):** **Fan-in grows with $n$**; fan-out is fixed ($10$).
-- **Standard Parametrization (SP):** Initializes every weight matrix from $\mathcal{N}(0, 1/\text{fan-in})$, biases at $0$, and assigns a single global Adam learning rate $\eta$ to all layers.
+- **1. 输入层（`fc_in`, $784 \to n$）：** fan-in 固定（$784$）；只有 fan-out 随 $n$ 增长。
+- **2. 隐藏层（`fc_h1`, `fc_h2`, $n \to n$）：** **fan-in 与 fan-out 都随 $n$ 增长**。
+- **3. 输出读取层（`fc_out`, $n \to 10$）：** **fan-in 随 $n$ 增长**；fan-out 固定（$10$）。
+- **标准参数化（SP）：** 把每个权重矩阵从 $\mathcal{N}(0, 1/\text{fan-in})$ 初始化，偏置置 $0$，并给所有层分配单一的全局 Adam 学习率 $\eta$。
 :::
 
 ::: {.col .fig}
@@ -482,15 +482,15 @@ In our 3-hidden-layer ReLU MLP $784 \to n \to n \to n \to 10$ across $n \in \{12
 :::
 :::
 
-::: {.slide title="Under SP, Optimal Learning Rate Drifts Downward 16–32×"}
+::: {.slide title="SP 下：最优学习率下移 16–32×"}
 [Measuring SP Drift]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Sweeping Adam across $10$ log-spaced learning rates $\eta \in \{2^{-14}, \ldots, 2^{-5}\}$ over $400$ steps ($b = 512$, $2$ seeds) for widths $n \in \{128, 512, 2048, 8192\}$:
-  - As width $n$ increases $64\times$ ($128 \to 8{,}192$), the U-shaped loss curves shift steadily to the left.
-  - The optimal learning rate falls **$16\text{--}32\times$** with a log–log slope of **$-0.7$ to $-0.8$**.
-  - At width $8{,}192$, the width-$128$ optimum sits high up on the unstable right wall of the curve.
+- 对宽度 $n \in \{128, 512, 2048, 8192\}$，在 $10$ 个对数间隔的学习率 $\eta \in \{2^{-14}, \ldots, 2^{-5}\}$ 上扫描 Adam，共 $400$ 步（$b = 512$，2 个种子）：
+  - 随宽度 $n$ 增大 $64\times$（$128 \to 8{,}192$），U 形损失曲线稳步左移。
+  - 最优学习率下降 **$16\text{--}32\times$**，对数–对数斜率为 **$-0.7$ 到 $-0.8$**。
+  - 在宽度 $8{,}192$ 处，宽度-$128$ 的最优值位于曲线不稳定右壁的高处。
 :::
 
 ::: {.col .fig}
@@ -499,13 +499,13 @@ In our 3-hidden-layer ReLU MLP $784 \to n \to n \to n \to 10$ across $n \in \{12
 :::
 :::
 
-::: {.slide title="Why Initialization Is Θ(1) While Adam Step 1 Is Θ(ηn)"}
+::: {.slide title="为什么初始化是 Θ(1)，而第一个 Adam 步是 Θ(ηn)"}
 [Coherent vs. Incoherent Sums]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **At initialization (incoherent random signs $\to \Theta(1)$):** $W_{ij} \sim \mathcal{N}(0, 1/n)$ is independent of $h_j = \Theta(1)$, so $z_i = \sum_{j=1}^n W_{ij}h_j$ sums in quadrature to $\operatorname{Var}(z_i) = \Theta(1)$.
-- **After 1 Adam step (aligned signs $\to \Theta(\eta n)$):** $\Delta\mathbf{W} = -\eta\operatorname{sign}(\boldsymbol{\delta})\operatorname{sign}(\mathbf{h})^\top$ aligns every sign with $\mathbf{h}$:
+- **初始化时（不相干的随机符号 $\to \Theta(1)$）：** $W_{ij} \sim \mathcal{N}(0, 1/n)$ 与 $h_j = \Theta(1)$ 独立，故 $z_i = \sum_{j=1}^n W_{ij}h_j$ 按平方相加，$\operatorname{Var}(z_i) = \Theta(1)$。
+- **一步 Adam 之后（对齐的符号 $\to \Theta(\eta n)$）：** $\Delta\mathbf{W} = -\eta\operatorname{sign}(\boldsymbol{\delta})\operatorname{sign}(\mathbf{h})^\top$ 使每个符号都与 $\mathbf{h}$ 对齐：
   $$(\Delta\mathbf{W}\,\mathbf{h})_i = -\eta\,\operatorname{sign}(\delta_i)\sum_{j=1}^n |h_j| = -\eta\,\operatorname{sign}(\delta_i)\,n\,\overline{|h|}$$
 :::
 
@@ -515,32 +515,32 @@ In our 3-hidden-layer ReLU MLP $784 \to n \to n \to n \to 10$ across $n \in \{12
 :::
 :::
 
-::: {.slide title="The Fan-In Law: One Adam Step Shifts Outputs by Θ(ηn)"}
+::: {.slide title="fan-in 法则：一个 Adam 步使输出偏移 Θ(ηn)"}
 [Quantitative Scaling Breakdown]{.kicker}
 
-Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step changes a hidden unit's pre-activation by $\Theta(\eta n)$ relative to its initial $\Theta(1)$ scale:
+由于全部 $n$ 项 $|h_j| > 0$ 同号相加，相对于初始的 $\Theta(1)$ 尺度，单个 Adam 步会把隐藏单元的预激活改变 $\Theta(\eta n)$：
 
-| Hidden Width $n$ | Fan-In of `fc_h1`, `fc_h2`, `fc_out` | First-Step Feature Shift $\eta n$ at $\eta = 2^{-8} \approx 0.0039$ | Regime at Fixed $\eta = 0.0039$ |
+| 隐藏宽度 $n$ | `fc_h1`、`fc_h2`、`fc_out` 的 fan-in | $\eta = 2^{-8} \approx 0.0039$ 时的首步特征偏移 $\eta n$ | 固定 $\eta = 0.0039$ 时的状态 |
 | :--- | :---: | :---: | :--- |
-| **$n = 128$** | $128$ | $0.50\times$ activation scale | Stable feature refinement |
-| **$n = 512$** | $512$ | $2.00\times$ activation scale | Moderately large step |
-| **$n = 2{,}048$** | $2{,}048$ | $8.00\times$ activation scale | Overshoots initial representation |
-| **$n = 8{,}192$** | $8{,}192$ | **$32.0\times$ activation scale** | **Catastrophic layer blow-up** |
+| **$n = 128$** | $128$ | $0.50\times$ 激活尺度 | 稳定的特征细化 |
+| **$n = 512$** | $512$ | $2.00\times$ 激活尺度 | 中等偏大的步长 |
+| **$n = 2{,}048$** | $2{,}048$ | $8.00\times$ 激活尺度 | 越过初始表示 |
+| **$n = 8{,}192$** | $8{,}192$ | **$32.0\times$ 激活尺度** | **灾难性的层膨胀** |
 
 ::: {.d2l-note .rule}
-**Why hidden learning rates must scale as $1/n$:** Keeping $(\Delta\mathbf{W}\,\mathbf{h})_i = \Theta(1)$ invariant across widths requires scaling the Adam learning rate of every hidden matrix with fan-in $n$ as **$\eta_{\text{hidden}} \propto 1/n$** (log–log slope $-1$).
+**为什么隐藏层学习率必须按 $1/n$ 缩放：** 要使 $(\Delta\mathbf{W}\,\mathbf{h})_i = \Theta(1)$ 在所有宽度上不变，必须把每个 fan-in 为 $n$ 的隐藏矩阵的 Adam 学习率按 **$\eta_{\text{hidden}} \propto 1/n$** 缩放（对数–对数斜率 $-1$）。
 :::
 :::
 
-::: {.slide title="Maximal Update Parametrization (μP) Rules for Adam"}
+::: {.slide title="Adam 的最大更新参数化（μP）规则"}
 [Three Per-Layer Rules]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Relative to base width $n_{\text{base}}$ with width multiplier $m = n / n_{\text{base}}$, $\mu\text{P}$ (Yang et al., 2022) keeps every layer's activations and updates $\Theta(1)$ as $m \to \infty$:
-  - **1. Input weights & 1D biases:** Init variance $1/\text{fan-in}$, Adam LR $\eta$.
-  - **2. Hidden matrices ($n \times n$):** Init variance $1/n$, scaled Adam LR **$\eta / m$**.
-  - **3. Output readout ($n \to d_{\text{out}}$):** Init variance **$1/n_{\text{base}}$**, Adam LR $\eta$, forward multiplier **$1/m$**.
+- 相对于基础宽度 $n_{\text{base}}$、宽度乘子 $m = n / n_{\text{base}}$，$\mu\text{P}$（Yang et al., 2022）在 $m \to \infty$ 时保持每层的激活与更新为 $\Theta(1)$：
+  - **1. 输入权重与一维偏置：** 初始方差 $1/\text{fan-in}$，Adam 学习率 $\eta$。
+  - **2. 隐藏矩阵（$n \times n$）：** 初始方差 $1/n$，缩放后的 Adam 学习率 **$\eta / m$**。
+  - **3. 输出读取层（$n \to d_{\text{out}}$）：** 初始方差 **$1/n_{\text{base}}$**，Adam 学习率 $\eta$，前向乘子 **$1/m$**。
 :::
 
 ::: {.col .fig .big}
@@ -549,14 +549,14 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Why the Output Layer Must Average (1/n) and Base Width"}
+::: {.slide title="为什么输出层必须按 1/n 平均，以及基础宽度"}
 [Output Scaling & Reference Anchor]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Readout weight update $\frac{1}{m}\Delta\mathbf{W}_{\text{out}}\,\mathbf{h}$:** Sums $n$ sign-aligned terms; dividing logits by $m = n/n_{\text{base}}$ keeps the logit update $\Theta(1)$ at LR $\eta$.
-- **2. Incoming feature update $\frac{1}{m}\mathbf{W}_{\text{out}}\,\Delta\mathbf{h}$:** Aligned $\Delta\mathbf{h}$ sums $n$ terms of size $|\frac{1}{m}W_{\text{out},ij}|$; keeping unscaled init variance at $1/n_{\text{base}}$ makes effective weights $O(1/n)$ so the sum stays $\Theta(1)$.
-- **Base width $n_{\text{base}}$:** At $n = n_{\text{base}}$ ($m = 1$), $\mu\text{P}$ coincides identically with SP.
+- **1. 读取层权重更新 $\frac{1}{m}\Delta\mathbf{W}_{\text{out}}\,\mathbf{h}$：** 对 $n$ 个同号项求和；把 logits 除以 $m = n/n_{\text{base}}$，即可在学习率 $\eta$ 下保持 logit 更新为 $\Theta(1)$。
+- **2. 输入特征更新 $\frac{1}{m}\mathbf{W}_{\text{out}}\,\Delta\mathbf{h}$：** 对齐后的 $\Delta\mathbf{h}$ 对 $|\frac{1}{m}W_{\text{out},ij}|$ 大小的 $n$ 项求和；把未缩放的初始化方差保持在 $1/n_{\text{base}}$，使有效权重为 $O(1/n)$，从而和保持 $\Theta(1)$。
+- **基础宽度 $n_{\text{base}}$：** 在 $n = n_{\text{base}}$（$m = 1$）处，$\mu\text{P}$ 与 SP 完全一致。
 :::
 
 ::: {.col .fig .big}
@@ -565,15 +565,15 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Implementing μP in 15 Lines of Code"}
+::: {.slide title="用 15 行代码实现 μP"}
 [Subclassing Standard Parametrization]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Setting `base_width=8192` ($m = 1$ at $n = 8{,}192$) makes `MuMLP` identical to `MLP` at the widest network so both sweeps share the exact same anchor at $n = 8{,}192$:
-  - **Rule 3 (`__init__`):** Multiply `fc_out` weights (initialized at std $1/\sqrt{n}$) by $\sqrt{m} = \sqrt{n / n_{\text{base}}}$ so variance becomes $\frac{1}{n} \cdot \frac{n}{n_{\text{base}}} = \frac{1}{n_{\text{base}}}$.
-  - **Rule 3 (`forward`):** Divide features entering `fc_out` by $m$.
-  - **Rule 2 (`configure_adam`):** Set hidden matrix learning rate to `lr / self.m`.
+- 设 `base_width=8192`（在 $n = 8{,}192$ 处 $m = 1$），使 `MuMLP` 在最宽网络上与 `MLP` 完全相同，于是两次扫描共享 $n = 8{,}192$ 处完全相同的锚点：
+  - **规则 3（`__init__`）：** 把 `fc_out` 的权重（按 std $1/\sqrt{n}$ 初始化）乘以 $\sqrt{m} = \sqrt{n / n_{\text{base}}}$，使方差变为 $\frac{1}{n} \cdot \frac{n}{n_{\text{base}}} = \frac{1}{n_{\text{base}}}$。
+  - **规则 3（`forward`）：** 把进入 `fc_out` 的特征除以 $m$。
+  - **规则 2（`configure_adam`）：** 把隐藏矩阵学习率设为 `lr / self.m`。
 :::
 
 ::: {.col .fig}
@@ -582,17 +582,17 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="The One-Step Coordinate Check: SP Blows Up as O(n³)"}
+::: {.slide title="单步坐标检查：SP 膨胀为 O(n³)"}
 [Verifying Scaling Before Training]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- The **coordinate check** (Yang et al., 2022) takes **1 Adam step** on a single minibatch across widths $n \in \{128, 256, \ldots, 8192\}$ and plots the mean absolute activation $\overline{|h_\ell|}$ of each layer.
-- **Under Standard Parametrization (`MLP`):**
-  - **Layer 1 (`fc_in`, fan-in $784$):** Flat across all widths ($\Theta(1)$).
-  - **Layer 2 (`fc_h1`, fan-in $n$):** Grows linearly with width as **$O(n)$** (slope $+1$).
-  - **Layer 3 (`fc_h2`):** Compounds Layer 2's input blow-up with its own $O(n)$ update to grow as **$O(n^2)$** (slope $+2$).
-  - **Output logits (`fc_out`):** Rise about $1{,}000\times$ across the width range, approaching **$O(n^3)$** (slope $+3$) at the widest widths.
+- **坐标检查**（Yang et al., 2022）在宽度 $n \in \{128, 256, \ldots, 8192\}$ 上对单个小批量取 **1 个 Adam 步**，并绘制每层的平均绝对激活 $\overline{|h_\ell|}$。
+- **在标准参数化（`MLP`）下：**
+  - **第 1 层（`fc_in`, fan-in $784$）：** 在所有宽度上平坦（$\Theta(1)$）。
+  - **第 2 层（`fc_h1`, fan-in $n$）：** 随宽度线性增长，为 **$O(n)$**（斜率 $+1$）。
+  - **第 3 层（`fc_h2`）：** 把第 2 层的输入膨胀与其自身的 $O(n)$ 更新叠加，增长为 **$O(n^2)$**（斜率 $+2$）。
+  - **输出 logits（`fc_out`）：** 在宽度范围内上升约 $1{,}000\times$，在最宽宽度处逼近 **$O(n^3)$**（斜率 $+3$）。
 :::
 
 ::: {.col .fig}
@@ -601,15 +601,15 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Under μP, Every Layer's Coordinate Check Is Flat"}
+::: {.slide title="μP 下，每层的坐标检查都平坦"}
 [Width-Invariant Feature Updates]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Running the exact same 1-step coordinate check on `MuMLP` across $n \in \{128, 256, \ldots, 8192\}$ produces **four completely flat curves** ($\Theta(1)$ at every layer and every width).
-- **Diagnostic asymmetry to remember:**
-  - Rising curves on a coordinate check immediately **convict** a broken $\mu\text{P}$ implementation (e.g., forgetting the $1/m$ logit scale or $\eta/m$ hidden LR).
-  - Flat curves rule out *exploding* updates ($\gg \Theta(1)$), but an over-shrunk learning rate (such as $\eta/m^2$) also looks flat after 1 step because weights barely move from initialization.
+- 在 $n \in \{128, 256, \ldots, 8192\}$ 上对 `MuMLP` 运行完全相同的单步坐标检查，产生 **四条完全平坦的曲线**（每个层、每个宽度都是 $\Theta(1)$）。
+- **要记住的诊断不对称：**
+  - 坐标检查上曲线上升，会立即**定罪**一个坏掉的 $\mu\text{P}$ 实现（例如忘记 $1/m$ logit 尺度或 $\eta/m$ 隐藏学习率）。
+  - 曲线平坦排除了*爆炸*的更新（$\gg \Theta(1)$），但过度缩小的学习率（如 $\eta/m^2$）在一步之后同样看起来平坦，因为权重几乎没有离开初始化。
 :::
 
 ::: {.col .fig}
@@ -618,15 +618,15 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Zero-Shot Learning-Rate Transfer Across Widths Under μP"}
+::: {.slide title="μP 下跨宽度的零样本学习率迁移"}
 [Aligned Optima Across a 64× Width Range]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Repeating the $400$-step learning-rate sweep across $n \in \{128, 512, 2048, 8192\}$ under $\mu\text{P}$:
-  - The U-shaped curves now **align vertically** across the entire $64\times$ width range (135K to 141M parameters).
-  - The log–log slope of $\eta^\star(n)$ collapses from about $-0.7$ under SP to **near zero**, at most about $0.2$ (the optimum stays at $2.4 \times 10^{-4}$ or within one grid step at every width).
-  - Wider networks achieve strictly lower training loss at the exact same shared learning rate.
+- 在 $\mu\text{P}$ 下，对 $n \in \{128, 512, 2048, 8192\}$ 重做 $400$ 步的学习率扫描：
+  - U 形曲线在整段 $64\times$ 宽度范围（135K 到 141M 参数）上**竖直对齐**。
+  - $\eta^\star(n)$ 的对数–对数斜率从 SP 下的约 $-0.7$ 坍缩为**接近零**，至多约 $0.2$（最优值在每个宽度上保持在 $2.4 \times 10^{-4}$ 或一个网格点之内）。
+  - 更宽的网络在完全相同的共享学习率下取得严格更低的训练损失。
 :::
 
 ::: {.col .fig}
@@ -635,26 +635,26 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Quantifying the Transfer Penalty: SP vs. μP"}
+::: {.slide title="迁移代价的量化：SP 对 μP"}
 [Cost of Proxy-to-Target Transfer]{.kicker}
 
-- How much loss do we pay at width $8{,}192$ when we use the learning rate tuned on the $1{,}000\times$ smaller width-$128$ proxy instead of retuning at width $8{,}192$?
-  - **Under SP:** Loses **$0.09\text{--}0.15$ nats** ($\approx 0.34$ vs. $\approx 0.23$), no better than the narrow width-$128$ proxy itself.
-  - **Under $\mu\text{P}$:** Loses **$\le 0.003$ nats** ($\approx 0.23$ either way), completely indistinguishable from seed noise.
-- Notice also that under $\mu\text{P}$, narrower proxy networks rise sooner on the right of $\eta^\star$ (where step size $\eta/m$ reaches initial weight size $1/\sqrt{n}$ at $\eta = \sqrt{n}/n_{\text{base}}$), so a rate stable on the narrow proxy is guaranteed to be stable on the wide target.
+- 当我们用在小 $1{,}000\times$ 的宽度-$128$ 代理上调好的学习率，而不是在宽度 $8{,}192$ 处重新调参时，在宽度 $8{,}192$ 处要付出多少损失？
+  - **在 SP 下：** 损失 **$0.09\text{--}0.15$ nats**（$\approx 0.34$ 对 $\approx 0.23$），不比狭窄的宽度-$128$ 代理本身更好。
+  - **在 $\mu\text{P}$ 下：** 损失 **$\le 0.003$ nats**（两种方式都是 $\approx 0.23$），与种子噪声完全无法区分。
+- 还要注意：在 $\mu\text{P}$ 下，较窄的代理网络会在 $\eta^\star$ 的右侧更早上升（当 $\eta = \sqrt{n}/n_{\text{base}}$ 时，步长 $\eta/m$ 达到初始权重大小 $1/\sqrt{n}$），因此在狭窄代理上稳定的速率，保证在宽目标上也是稳定的。
 
 @!scaling-learning-rate-transfer-1
 :::
 
-::: {.slide title="Extending μP to Transformers: The 1/d_k Attention Rule"}
+::: {.slide title="把 μP 扩展到 Transformer：1/d_k 的 attention 规则"}
 [Transformer Parameterization]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Embeddings & 1D norms/biases (fan-in $= 1$):** Standard init, full AdamW learning rate $\eta$.
-- **Internal 2D matrices (`qkv`, `proj`, `mlp`):** Init variance $1/\text{fan-in}$, scaled AdamW LR **$\eta / m$** ($m = d/d_{\text{base}}$).
-- **Readout `head` ($d \to V$):** Init variance $1/d_{\text{base}}$, forward logits **$\times 1/m$**, LR $\eta$.
-- **Attention scores ($\mathbf{q}^\top\mathbf{k}$ over $d_k \propto d$):** Scale by **$1/d_k$** instead of $1/\sqrt{d_k}$ because aligned updates $\Delta\mathbf{q}, \Delta\mathbf{k}$ sum $d_k$ coherent products ($\Theta(d_k)$).
+- **嵌入与一维范数/偏置（fan-in $= 1$）：** 标准初始化，完整的 AdamW 学习率 $\eta$。
+- **内部二维矩阵（`qkv`, `proj`, `mlp`）：** 初始方差 $1/\text{fan-in}$，缩放后的 AdamW 学习率 **$\eta / m$**（$m = d/d_{\text{base}}$）。
+- **读取层 `head`（$d \to V$）：** 初始方差 $1/d_{\text{base}}$，前向 logits **$\times 1/m$**，学习率 $\eta$。
+- **attention 分数（对 $d_k \propto d$ 的 $\mathbf{q}^\top\mathbf{k}$）：** 按 **$1/d_k$** 而非 $1/\sqrt{d_k}$ 缩放，因为对齐的更新 $\Delta\mathbf{q}, \Delta\mathbf{k}$ 把 $d_k$ 个相干乘积求和（$\Theta(d_k)$）。
 :::
 
 ::: {.col .fig .big}
@@ -663,14 +663,14 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="The Spectral Condition: ||ΔW||₂ = Θ(√(d_out/d_in))"}
+::: {.slide title="谱条件：||ΔW||₂ = Θ(√(d_out/d_in))"}
 [Operator-Norm Unification]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Universal spectral condition (Yang, Simon & Bernstein, 2023):** Keeping activations $\mathbf{h} \in \mathbb{R}^{d_{\text{in}}}$ and $\mathbf{z} = \mathbf{W}\mathbf{h} \in \mathbb{R}^{d_{\text{out}}}$ at $\Theta(1)$ per entry requires:
+- **普适的谱条件（Yang, Simon & Bernstein, 2023）：** 保持激活 $\mathbf{h} \in \mathbb{R}^{d_{\text{in}}}$ 与 $\mathbf{z} = \mathbf{W}\mathbf{h} \in \mathbb{R}^{d_{\text{out}}}$ 逐元素为 $\Theta(1)$，要求：
   $$\|\mathbf{W}\|_2 = \Theta\!\left(\sqrt{\frac{d_{\text{out}}}{d_{\text{in}}}}\right), \quad \|\Delta\mathbf{W}\|_2 = \Theta\!\left(\sqrt{\frac{d_{\text{out}}}{d_{\text{in}}}}\right)$$
-- **Adam step 1 is a rank-1 sign outer product:** $\|\Delta\mathbf{W}\|_2 = \eta\|\mathbf{s}\|_2\|\mathbf{t}\|_2 = \Theta(\eta\sqrt{d_{\text{out}}d_{\text{in}}})$, which matches $\Theta(\sqrt{d_{\text{out}}/d_{\text{in}}})$ iff **$\eta \propto 1/d_{\text{in}}$**.
+- **Adam 的第 1 步是秩 1 的符号外积：** $\|\Delta\mathbf{W}\|_2 = \eta\|\mathbf{s}\|_2\|\mathbf{t}\|_2 = \Theta(\eta\sqrt{d_{\text{out}}d_{\text{in}}})$，当且仅当 **$\eta \propto 1/d_{\text{in}}$** 时匹配 $\Theta(\sqrt{d_{\text{out}}/d_{\text{in}}})$。
 :::
 
 ::: {.col .fig}
@@ -679,15 +679,15 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Width Scaling for Spectral Optimizers (Muon vs. AdamW)"}
+::: {.slide title="谱优化器的宽度缩放（Muon 对 AdamW）"}
 [Comparing Update Spectral Norms]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For an $n \times n$ hidden matrix, requiring $\|\Delta\mathbf{W}\|_2 = \Theta(\sqrt{n/n}) = \Theta(1)$ dictates how $\eta$ scales with width $n$:
-  - **AdamW:** $\|\Delta\mathbf{W}\|_2 = \Theta(\eta n) \implies$ **$\eta \propto 1/n$** ($\eta/m$).
-  - **Muon ($0.2\sqrt{n}\,\mathrm{NS}_5$):** $\|\Delta\mathbf{W}\|_2 = \Theta(\eta\sqrt{n}) \implies$ **$\eta \propto 1/\sqrt{n}$** ($\eta/\sqrt{m}$).
-  - **Spectral-scaled Muon ($\sqrt{d_{\text{out}}/d_{\text{in}}}\,\mathrm{NS}_5$):** $\|\Delta\mathbf{W}\|_2 = \Theta(\eta) \implies$ **$\eta = \Theta(1)$** (transfers with no $1/m$ factor).
+- 对一个 $n \times n$ 隐藏矩阵，要求 $\|\Delta\mathbf{W}\|_2 = \Theta(\sqrt{n/n}) = \Theta(1)$ 决定了 $\eta$ 如何随宽度 $n$ 缩放：
+  - **AdamW：** $\|\Delta\mathbf{W}\|_2 = \Theta(\eta n) \implies$ **$\eta \propto 1/n$**（$\eta/m$）。
+  - **Muon（$0.2\sqrt{n}\,\mathrm{NS}_5$）：** $\|\Delta\mathbf{W}\|_2 = \Theta(\eta\sqrt{n}) \implies$ **$\eta \propto 1/\sqrt{n}$**（$\eta/\sqrt{m}$）。
+  - **谱缩放的 Muon（$\sqrt{d_{\text{out}}/d_{\text{in}}}\,\mathrm{NS}_5$）：** $\|\Delta\mathbf{W}\|_2 = \Theta(\eta) \implies$ **$\eta = \Theta(1)$**（无任何 $1/m$ 因子即可迁移）。
 :::
 
 ::: {.col .fig .big}
@@ -696,43 +696,43 @@ Because all $n$ terms $|h_j| > 0$ add with the same sign, a single Adam step cha
 :::
 :::
 
-::: {.slide title="Concept Check: Coherent Sums, Coordinate Checks, and μP"}
+::: {.slide title="概念检查：相干求和、坐标检查与 μP"}
 [Check Your Understanding]{.kicker}
 
-Test your grasp of width parameterization on three concrete problems:
+用三道具体问题检验你对宽度参数化的掌握：
 
-1. **Doubling width under SP:** If you double the hidden width $n$ of our MLP at a fixed Adam learning rate $\eta$, by what factor does the first Adam step change the output of (a) the input matrix `fc_in` ($784 \to n$), (b) the hidden matrix `fc_h1` ($n \to n$), and (c) the readout matrix `fc_out` ($n \to 10$)?
-2. **Reading a broken coordinate check:** You implement $\mu\text{P}$ with $m = n/n_{\text{base}} \ge 1$, remembering to set the hidden matrix learning rate to $\eta/m$ but forgetting to divide the output logits by $m$. What will the 4 curves of the 1-step coordinate check look like?
+1. **SP 下加倍宽度：** 如果在固定 Adam 学习率 $\eta$ 下把 MLP 的隐藏宽度 $n$ 加倍，第一个 Adam 步改变 (a) 输入矩阵 `fc_in`（$784 \to n$）、(b) 隐藏矩阵 `fc_h1`（$n \to n$）和 (c) 读取矩阵 `fc_out`（$n \to 10$）的输出的倍数各是多少？
+2. **读懂一个坏掉的坐标检查：** 你按 $m = n/n_{\text{base}} \ge 1$ 实现了 $\mu\text{P}$，记得把隐藏矩阵学习率设为 $\eta/m$，却忘了把输出 logits 除以 $m$。单步坐标检查的 4 条曲线会是什么样子？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Step 1 shifts a layer's output by $\Theta(\eta \cdot \text{fan-in})$: (a) `fc_in` has fixed fan-in $784$ $\to$ **$1\times$ (unchanged)**; (b) `fc_h1` and (c) `fc_out` both have fan-in $n$ $\to$ **$2\times$ larger shift**.
-2. Layers 1, 2, and 3 (`h1`, `h2`, `h3`) will be **completely flat ($\Theta(1)$)**, while the **output logit curve will grow linearly with width as $O(n)$ (slope $+1$)** because $\Delta\mathbf{W}_{\text{out}}\,\mathbf{h}$ sums $n$ aligned terms without the $1/m$ divisor.
+1. 第 1 步使某层输出偏移 $\Theta(\eta \cdot \text{fan-in})$：(a) `fc_in` 的 fan-in 固定为 $784 \to$ **$1\times$（不变）**；(b) `fc_h1` 与 (c) `fc_out` 的 fan-in 都是 $n \to$ **偏移大 $2\times$**。
+2. 第 $1$、$2$、$3$ 层（`h1`, `h2`, `h3`）将**完全平坦（$\Theta(1)$）**，而**输出 logit 曲线将随宽度线性增长为 $O(n)$（斜率 $+1$）**，因为 $\Delta\mathbf{W}_{\text{out}}\,\mathbf{h}$ 把 $n$ 个对齐项求和却缺少 $1/m$ 的除数。
 :::
 :::
 
-::: {.slide title="Concept Check: Scaling Hidden Learning Rates with Width"}
+::: {.slide title="概念检查：随宽度缩放隐藏层学习率"}
 [Check Your Understanding]{.kicker}
 
-3. **Scaling down learning rates from $n = 128$ to $n = 2{,}048$ ($m = 16$):** By what factor must the hidden-matrix learning rate be divided when widening $16\times$ under (a) Adam with $\mu\text{P}$, (b) Muon with the $0.2\sqrt{\max(m,n)}$ factor, and (c) Muon with the $\sqrt{d_{\text{out}}/d_{\text{in}}}$ factor?
+3. **从 $n = 128$ 把学习率缩到 $n = 2{,}048$（$m = 16$）：** 在 (a) 带 $\mu\text{P}$ 的 Adam、(b) 带 $0.2\sqrt{\max(m,n)}$ 因子的 Muon、(c) 带 $\sqrt{d_{\text{out}}/d_{\text{in}}}$ 因子的 Muon 之下，把宽度加宽 $16\times$ 时，隐藏矩阵的学习率必须除以多少倍？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answer:**
+**答案：**
 
-3. For a $16\times$ widening ($m = 16$): (a) Adam $\mu\text{P}$ divides by **$m = 16\times$**; (b) AdamW-scaled Muon divides by **$\sqrt{m} = 4\times$**; (c) operator-scaled Muon divides by **$1\times$ (no change)**.
+3. 对 $16\times$ 加宽（$m = 16$）：(a) Adam $\mu\text{P}$ 除以 **$m = 16\times$**；(b) AdamW 缩放的 Muon 除以 **$\sqrt{m} = 4\times$**；(c) 算子缩放的 Muon 除以 **$1\times$（不变）**。
 :::
 :::
 
-::: {.slide title="Summary: Width Parameterization and μP Scaling"}
+::: {.slide title="小结：宽度参数化与 μP 缩放"}
 [Key Takeaways]{.kicker}
 
-| Concept / Rule | Mathematical Mechanism | Scaling Behavior vs. Width $n$ ($m = n/n_{\text{base}}$) | Practical Engineering Role |
+| 概念 / 规则 | 数学机制 | 随宽度 $n$ 的缩放行为（$m = n/n_{\text{base}}$） | 实际工程作用 |
 | :--- | :--- | :--- | :--- |
-| **SP First-Step Drift** | $(\Delta\mathbf{W}\,\mathbf{h})_i = -\eta\operatorname{sign}(\delta_i)\,n\,\overline{|h|}$ | Coherent sum of $n$ aligned signs grows as $\Theta(\eta n)$ | Causes $\eta^\star(n)$ to drift down $16\text{--}32\times$ from $n=128 \to 8{,}192$ |
-| **$\mu\text{P}$ Hidden Layer Rule** | Init variance $1/n$, Adam LR $\eta / m$ | $(\eta/m)\,n\,\overline{|h|} = \eta\,n_{\text{base}}\,\overline{|h|} = \Theta(1)$ | Cancels the $O(n)$ fan-in sum on internal $n \times n$ matrices |
-| **$\mu\text{P}$ Output Layer Rule** | Init variance $1/n_{\text{base}}$, forward logits $\times 1/m$, LR $\eta$ | Effective weights & updates scale as $O(1/n)$ | Keeps both $\Delta\mathbf{W}_{\text{out}}\mathbf{h}$ and $\mathbf{W}_{\text{out}}\Delta\mathbf{h}$ at $\Theta(1)$ |
-| **1-Step Coordinate Check** | Plot $\overline{|h_\ell|}$ vs. $n \in \{128, \ldots, 8192\}$ after 1 step | SP explodes as $O(n), O(n^2), O(n^3)$; $\mu\text{P}$ is flat | Catches missing $\mu\text{P}$ multipliers in seconds before training |
-| **Spectral Condition** | $\|\Delta\mathbf{W}\|_2 = \Theta(\sqrt{d_{\text{out}}/d_{\text{in}}})$ | Unifies Adam ($\eta \propto 1/n$) and Muon ($\eta \propto 1/\sqrt{n}$ or $1$) | Enables zero-shot hyperparameter transfer from small proxies |
+| **SP 的首步漂移** | $(\Delta\mathbf{W}\,\mathbf{h})_i = -\eta\operatorname{sign}(\delta_i)\,n\,\overline{|h|}$ | $n$ 个对齐符号的相干和增长为 $\Theta(\eta n)$ | 使 $\eta^\star(n)$ 从 $n=128 \to 8{,}192$ 下移 $16\text{--}32\times$ |
+| **$\mu\text{P}$ 的隐藏层规则** | 初始方差 $1/n$，Adam 学习率 $\eta / m$ | $(\eta/m)\,n\,\overline{|h|} = \eta\,n_{\text{base}}\,\overline{|h|} = \Theta(1)$ | 抵消内部 $n \times n$ 矩阵上的 $O(n)$ fan-in 求和 |
+| **$\mu\text{P}$ 的输出层规则** | 初始方差 $1/n_{\text{base}}$，前向 logits $\times 1/m$，学习率 $\eta$ | 有效权重与更新按 $O(1/n)$ 缩放 | 使 $\Delta\mathbf{W}_{\text{out}}\mathbf{h}$ 与 $\mathbf{W}_{\text{out}}\Delta\mathbf{h}$ 都保持 $\Theta(1)$ |
+| **单步坐标检查** | 一步后绘制 $\overline{|h_\ell|}$ 对 $n \in \{128, \ldots, 8192\}$ | SP 膨胀为 $O(n), O(n^2), O(n^3)$；$\mu\text{P}$ 平坦 | 在训练前数秒抓住缺失的 $\mu\text{P}$ 乘子 |
+| **谱条件** | $\|\Delta\mathbf{W}\|_2 = \Theta(\sqrt{d_{\text{out}}/d_{\text{in}}})$ | 统一 Adam（$\eta \propto 1/n$）与 Muon（$\eta \propto 1/\sqrt{n}$ 或 $1$） | 实现从小代理模型的零样本超参数迁移 |
 :::
 

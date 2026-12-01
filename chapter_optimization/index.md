@@ -1,25 +1,25 @@
-# Optimization Algorithms
+# 优化算法
 :label:`chap_optimization`
 
-Every deep network in the preceding chapters was trained with a standard recipe—such as minibatch SGD with momentum $0.9$, or AdamW with linear warmup and cosine decay (:numref:`sec_training_recipes`). When a training run diverges to `nan`, we lower the learning rate; when progress stalls, we adjust the schedule or batch size. This chapter opens the black box of the optimizer to answer three practical questions: what determines the largest safe learning rate and the speed of convergence below it, how does each component of a modern training recipe reshape the update step, and how must those hyperparameters scale as models and batch sizes grow?
+前面各章的每个深度网络都用标准配方训练——例如带动量的小批量 SGD（动量 0.9），或带线性预热与余弦衰减的 AdamW（:numref:`sec_training_recipes`）。训练运行发散成 `nan` 时，我们降低学习率；进度停滞时，我们调整调度或批量大小。本章打开优化器这个黑盒，回答三个实际问题：什么决定了最大安全学习率及其以下的收敛速度？现代训练配方的每个组成部分如何重塑更新步？当模型与批量大小增长时，这些超参数必须如何缩放？
 
-Gradient descent itself predates modern computing: Augustin-Louis Cauchy proposed it in 1847 to compute planetary orbits, and in 1951 Herbert Robbins and Sutton Monro analyzed root-finding under noisy observations with decaying step sizes. Across both classical and modern settings, two fundamental obstacles limit any gradient-based optimizer:
+梯度下降本身早于现代计算：Augustin-Louis Cauchy 在 1847 年为计算行星轨道而提出它，1951 年 Herbert Robbins 与 Sutton Monro 在噪声观测下用衰减步长分析了求根问题。无论在经典还是现代场景中，两个根本性障碍限制了任何基于梯度的优化器：
 
-1. **Ill-conditioning (uneven curvature):** When the loss surface curves sharply in some directions and gently in others, a learning rate small enough to remain stable along the steepest direction makes painfully slow progress along the flattest directions.
-2. **Gradient noise:** Because gradients are estimated from finite minibatches rather than the full dataset, every update carries sampling variance that prevents constant-step-size iterates from settling at a minimum.
+1. **病态（曲率不均）：** 当损失面在某些方向上曲率高、在另一些方向上曲率低时，一个小到足以沿最陡方向保持稳定的步长，会沿最平坦方向进展得极其缓慢。
+2. **梯度噪声：** 由于梯度是由有限小批量而非全数据集估计的，每次更新都携带抽样方差，使恒定步长的迭代无法稳定在最小值处。
 
-![The two obstacles on a valley whose curvature is $20$ times larger across than along ($\kappa = 20$). Left: gradient descent zig-zags across the steep direction and creeps along the flat one. Right: with noisy gradients and a constant step size, the iterates reach the minimum but never settle; they wander inside a noise ball (dashed ellipse: two standard deviations).](../img/mdl-opt-two-obstacles.svg)
+![同一山谷上的两个障碍（横方向曲率比纵方向大 $20$ 倍，$\kappa = 20$）。左图：梯度下降沿陡方向之字形前进、沿平方向缓慢挪动。右图：带噪声梯度与恒定步长时，迭代到达最小值却永不安定，在噪声球内徘徊（虚线椭圆：两个标准差）。](../img/mdl-opt-two-obstacles.svg)
 :label:`fig_opt_two_obstacles`
 
-:numref:`fig_opt_two_obstacles` shows both obstacles on the same two-dimensional valley. Every design choice in a modern optimizer targets one of them through three levers:
+:numref:`fig_opt_two_obstacles` 在同一个二维山谷上展示了两个障碍。现代优化器中的每个设计选择都通过三个杠杆针对其中之一：
 
-* **Step direction:** Momentum (:numref:`sec_momentum`), adaptive coordinate-wise methods such as Adam and AdamW (:numref:`sec_adam`), and matrix-level orthogonalized methods such as Muon (:numref:`sec_muon`) replace the raw gradient with a preconditioned or smoothed direction that travels faster along ill-conditioned valleys.
-* **Step-size schedule:** Learning-rate warmup, cosine or linear decay, and warmup–stable–decay (WSD) schedules (:numref:`sec_scheduler`) navigate the trade-off between rapid early traversal and low final noise.
-* **Minibatch size and scaling:** The critical batch size (:numref:`sec_batch_size`) determines when larger minibatches stop reducing the number of optimization steps, while Maximal Update Parametrization ($\mu\text{P}$, :numref:`sec_scaling`) allows learning rates tuned on a small proxy model to transfer directly to much wider networks.
+* **步向：** 动量（:numref:`sec_momentum`）、Adam/AdamW 这类逐坐标自适应方法，以及 Muon 这类矩阵级正交化方法（:numref:`sec_muon`），用预条件或平滑后的方向取代原始梯度，使迭代沿病态山谷跑得更快。
+* **步长调度：** 学习率预热、余弦或线性衰减，以及预热--稳定--衰减（WSD）调度（:numref:`sec_scheduler`），在快速早期遍历与低最终噪声之间导航。
+* **小批量大小与缩放：** 临界批量大小（:numref:`sec_batch_size`）决定更大的小批量何时不再减少优化步数，而最大更新参数化（$\mu\text{P}$，:numref:`sec_scaling`）允许在小代理模型上调好的学习率直接迁移到宽得多的网络。
 
-We develop each method by pairing an analytical model (a two-dimensional quadratic valley with condition number $\kappa = 20$) with systematic empirical measurements on two neural network benchmarks introduced in :numref:`sec_test_models`: the convolutional classifier `FashionCNN` and the byte-level Transformer language model `TinyLM`. Finally, :numref:`sec_practice` combines gradient clipping, weight averaging, and hyperparameter scaling into an end-to-end protocol for configuring and diagnosing large-scale training runs.
+我们通过"解析模型（条件数为 $\kappa = 20$ 的二维二次山谷）+ 两个神经网络基准上的系统实测"来发展每个方法，这两个基准由 :numref:`sec_test_models` 引入：卷积分类器 `FashionCNN` 与字节级 Transformer 语言模型 `TinyLM`。最后，:numref:`sec_practice` 把梯度裁剪、权重平均与超参数缩放组合成配置与诊断大规模训练运行的端到端协议。
 
-This chapter assumes familiarity with gradients, eigenvalues of symmetric matrices, and basic minibatch SGD (:numref:`subsec_linear-regression-minibatch-sgd`). We give concise derivations where they directly guide hyperparameter choices and defer longer mathematical proofs to :numref:`chap_mdl-optimization`. Annotated references to textbooks, papers, and practitioner playbooks are collected in :numref:`sec_optimization-further-reading`.
+本章假设读者熟悉梯度、对称矩阵的特征值与基本小批量 SGD（:numref:`subsec_linear-regression-minibatch-sgd`）。凡能直接指导超参数选择的推导都简洁给出，更长的数学证明推迟到 :numref:`chap_mdl-optimization`。教科书、论文与从业者手册的带注释参考文献收录于 :numref:`sec_optimization-further-reading`。
 
 ```toc
 :maxdepth: 2
@@ -43,20 +43,20 @@ further-reading
 ::: {.cover}
 [Dive into Deep Learning · §9]{.kicker}
 
-Optimization Algorithms: Geometry, Stochasticity, and Scaling<br>**ill-conditioning · gradient noise · momentum · AdamW & Muon · schedules · critical batch size · μP**
+Optimization Algorithms: Geometry, Stochasticity, and Scaling<br>**病态 · 梯度噪声 · 动量 · AdamW 与 Muon · 调度 · 临界批量大小 · μP**
 :::
 :::
 
-::: {.slide title="Two Obstacles Limit Every Deep Learning Optimizer"}
-[The Central Problem]{.kicker}
+::: {.slide title="两个障碍限制着每个深度学习优化器"}
+[核心问题]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Obstacle 1 — Ill-Conditioning ($\kappa = \lambda_{\max}/\lambda_{\min} \gg 1$):**
-  - On $f(\mathbf{x}) = 0.1x_1^2 + 2x_2^2$ ($\lambda_1 = 0.2, \lambda_2 = 4, \kappa = 20$), stability along $x_2$ caps $\eta < 2/\lambda_2 = 0.5$, forcing $x_1$ to shrink by $<10\%$ per step ($47$ steps to $1\%$ error).
-- **Obstacle 2 — Minibatch Gradient Noise ($\operatorname{tr}(\boldsymbol{\Sigma})/b$):**
-  - Sampling $b$ examples traps constant-rate iterates inside a stationary **noise ball** of variance $\eta\sigma^2 / (2\lambda b)$.
-- **Chapter thesis:** Every modern optimizer lever attacks one of these two bottlenecks.
+- **障碍 1——病态（$\kappa = \lambda_{\max}/\lambda_{\min} \gg 1$）：**
+  - 在 $f(\mathbf{x}) = 0.1x_1^2 + 2x_2^2$（$\lambda_1 = 0.2, \lambda_2 = 4, \kappa = 20$）上，沿 $x_2$ 的稳定性把 $\eta$ 封顶在 $2/\lambda_2 = 0.5$，迫使 $x_1$ 每步只缩小不到 $10\%$（$47$ 步才降到 $1\%$ 误差）。
+- **障碍 2——小批量梯度噪声（$\operatorname{tr}(\boldsymbol{\Sigma})/b$）：**
+  - 采样 $b$ 个样本会把恒定步长的迭代困在方差为 $\eta\sigma^2 / (2\lambda b)$ 的驻留**噪声球**内。
+- **本章论点：** 现代优化器的每个杠杆都攻击这两个瓶颈之一。
 :::
 
 ::: {.col .fig .big}
@@ -65,17 +65,17 @@ Optimization Algorithms: Geometry, Stochasticity, and Scaling<br>**ill-condition
 :::
 :::
 
-::: {.slide title="Three Design Levers of a Modern Training Recipe"}
-[Architectural Framework]{.kicker}
+::: {.slide title="现代训练配方的三个设计杠杆"}
+[架构框架]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Step Direction & Preconditioning (§§{sec_momentum}–§{num:sec_muon}):**
-  - Replace $-\nabla f(\mathbf{x})$ with momentum velocity ($\mathbf{v}_t$), per-coordinate RMS normalization (AdamW), or spectral orthogonalization ($\mathbf{U}\mathbf{V}^\top$, Muon).
-- **2. Step-Size Schedule $\eta_t$ (§{sec_scheduler}):**
-  - Ramp $\eta_t$ during warmup to steer below $2/\eta_0$, hold a high travel budget $B_T = \sum_t \eta_t$, and decay $\eta_T \to 0$.
-- **3. Batch Size, Width Scaling & Guards (§§{sec_batch_size}–§{num:sec_practice}):**
-  - Match $b$ to $b_{\text{noise}}$, transfer LRs across widths via $\mu\text{P}$ ($\eta/m$), and guard with global-norm clipping and weight EMA.
+- **1. 步向与预条件（§§{sec_momentum}–§{num:sec_muon}）：**
+  - 用动量速度（$\mathbf{v}_t$）、逐坐标 RMS 归一化（AdamW）或谱正交化（$\mathbf{U}\mathbf{V}^\top$，Muon）取代 $-\nabla f(\mathbf{x})$。
+- **2. 步长调度 $\eta_t$（§{sec_scheduler}）：**
+  - 预热期爬升 $\eta_t$ 以保持在 $2/\eta_0$ 之下，维持高遍历预算 $B_T = \sum_t \eta_t$，再把 $\eta_T \to 0$。
+- **3. 批量大小、宽度缩放与防护（§§{sec_batch_size}–§{num:sec_practice}）：**
+  - 把 $b$ 匹配到 $b_{\text{noise}}$，经 $\mu\text{P}$（$\eta/m$）跨宽度迁移学习率，并用全局范数裁剪与权重 EMA 做防护。
 :::
 
 ::: {.col .fig .big}
@@ -84,16 +84,16 @@ Optimization Algorithms: Geometry, Stochasticity, and Scaling<br>**ill-condition
 :::
 :::
 
-::: {.slide title="From Exact Analytical Models to Neural Benchmarks"}
-[Pedagogical Methodology]{.kicker}
+::: {.slide title="从精确解析模型到神经基准"}
+[教学方法论]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Analytical quadratics & linear data (§§{sec_gd}–§{num:sec_sgd}):**
-  - Solve exact stability ceilings, $\sqrt{\kappa}$ critical damping, and excess loss $\frac{\eta\operatorname{tr}\boldsymbol{\Sigma}}{4b}$ on the $\kappa=20$ valley and NASA airfoil dataset ($n=1{,}500, d=6$).
-- **Two complementary neural networks (§§{sec_test_models}–§{num:sec_practice}):**
-  - **`FashionCNN` ($421\text{K}$ params):** Multi-epoch image classification ($8.5$ epochs in $2{,}000$ steps at $b = 256$) with held-out test accuracy.
-  - **`TinyLM` ($471\text{K}$ / $3.3\text{M}$ params):** Single-pass byte-level Transformer on WikiText-103 ($40\times$ layer gradient spread).
+- **解析二次与线性数据（§§{sec_gd}–§{num:sec_sgd}）：**
+  - 在 $\kappa=20$ 山谷与 NASA 翼型数据集（$n=1{,}500, d=6$）上解出精确稳定性上限、$\sqrt{\kappa}$ 临界阻尼与过剩损失 $\frac{\eta\operatorname{tr}\boldsymbol{\Sigma}}{4b}$。
+- **两个互补的神经网络（§§{sec_test_models}–§{num:sec_practice}）：**
+  - **`FashionCNN`（$421\text{K}$ 参数）：** 多 epoch 图像分类（$b = 256$ 下 $2{,}000$ 步即 $8.5$ 个 epoch），带留出测试精度。
+  - **`TinyLM`（$471\text{K}$ / $3.3\text{M}$ 参数）：** 在 WikiText-103 上的单遍字节级 Transformer（$40\times$ 层梯度散布）。
 :::
 
 ::: {.col .fig .big}
@@ -102,17 +102,17 @@ Optimization Algorithms: Geometry, Stochasticity, and Scaling<br>**ill-condition
 :::
 :::
 
-::: {.slide title="Chapter §{num:chap_optimization} Roadmap: Sections and Core Invariants"}
-[Chapter Map]{.kicker}
+::: {.slide title="本章 §{num:chap_optimization} 路线图：各节与核心不变量"}
+[章节地图]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Foundations & Benchmarks (§§{sec_gd}–§{num:sec_test_models}):**
-  - Stability $\eta < 2/\lambda_{\max}$, edge of stability $\lambda_{\max} \approx 2/\eta$, noise ball $\frac{\eta\sigma^2}{2\lambda b}$, count landmarks, and $3\times$ multi-seed thresholds.
-- **Preconditioned Directions (§§{sec_momentum}–§{num:sec_muon}):**
-  - Momentum $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$ ($O(\sqrt{\kappa})$), AdamW timescale $\tau = \frac{1}{\eta\lambda}$, and Muon 5-step Newton–Schulz orthogonalization $-\eta\mathbf{U}\mathbf{V}^\top$.
-- **Schedules, Scaling & Operations (§§{sec_scheduler}–§{num:sec_practice}):**
-  - Warmup + WSD/cosine budget $B_T$, critical batch size $b_{\text{noise}} = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{\|\nabla f\|^2}$, $\mu\text{P}$ hidden LR $\eta/m$, clipping ($\theta=1$), and weight EMA.
+- **基础与基准（§§{sec_gd}–§{num:sec_test_models}）：**
+  - 稳定性 $\eta < 2/\lambda_{\max}$、稳定边缘 $\lambda_{\max} \approx 2/\eta$、噪声球 $\frac{\eta\sigma^2}{2\lambda b}$、计数地标与 $3\times$ 多阈值。
+- **预条件方向（§§{sec_momentum}–§{num:sec_muon}）：**
+  - 动量 $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$（$O(\sqrt{\kappa})$）、AdamW 时标 $\tau = \frac{1}{\eta\lambda}$、Muon 五步 Newton–Schulz 正交化 $-\eta\mathbf{U}\mathbf{V}^\top$。
+- **调度、缩放与运维（§§{sec_scheduler}–§{num:sec_practice}）：**
+  - 预热 + WSD/余弦预算 $B_T$、临界批量大小 $b_{\text{noise}} = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{\|\nabla f\|^2}$、$\mu\text{P}$ 隐藏层学习率 $\eta/m$、裁剪（$\theta=1$）与权重 EMA。
 :::
 
 ::: {.col .fig .big}
@@ -121,26 +121,26 @@ Optimization Algorithms: Geometry, Stochasticity, and Scaling<br>**ill-condition
 :::
 :::
 
-::: {.slide title="How to Navigate Chapter §{num:chap_optimization} and the Math Appendix"}
-[Study Guide]{.kicker}
+::: {.slide title="如何研读本章 §{num:chap_optimization} 与数学附录"}
+[学习指南]{.kicker}
 
 ::: {.cols}
 ::: {.col}
-- **Core practitioner sequence (§{sec_gd}–§{sec_adam}, §{sec_scheduler}–§{sec_batch_size}, §{sec_practice}):**
-  - Master the two bottlenecks (**§{sec_gd}–§{sec_sgd}**), experimental benchmarking (**§{sec_test_models}**), momentum and AdamW (**§{sec_momentum}–§{sec_adam}**), learning-rate schedules (**§{sec_scheduler}**), critical batch size (**§{sec_batch_size}**), and production diagnostics (**§{sec_practice}**).
-- **Advanced scaling & matrix methods (§{sec_muon}, §{sec_scaling}):**
-  - Study **§{sec_muon} (Muon)** for spectral-norm steepest descent via Newton–Schulz polynomials and **§{sec_scaling} (Scaling Up)** for zero-shot learning-rate transfer across widths via $\mu\text{P}$.
+- **核心从业者序列（§{sec_gd}–§{sec_adam}、§{sec_scheduler}–§{sec_batch_size}、§{sec_practice}）：**
+  - 掌握两个瓶颈（**§{sec_gd}–§{sec_sgd}**）、实验基准（**§{sec_test_models}**）、动量与 AdamW（**§{sec_momentum}–§{sec_adam}**）、学习率调度（**§{sec_scheduler}**）、临界批量大小（**§{sec_batch_size}**）与生产诊断（**§{sec_practice}**）。
+- **高级缩放与矩阵方法（§{sec_muon}、§{sec_scaling}）：**
+  - 研读 **§{sec_muon}（Muon）**：经 Newton–Schulz 多项式做谱范数最速下降；**§{sec_scaling}（扩大规模）**：经 $\mu\text{P}$ 跨宽度零样本迁移学习率。
 :::
 
 ::: {.col}
-- **Connection to subsequent chapters & proofs:**
-  - `TinyLM`, its WikiText-103 byte loader, and its AdamW/schedule harness return in the chapters on Attention, Transformers, State Space Models, and Performance.
-  - Concise derivations that directly guide hyperparameter choices appear inline; full convergence proofs and convex analysis live in **Chapter §{num:chap_mdl-optimization} (*Mathematics for Deep Learning: Optimization*)**.
+- **与后续章节及证明的联系：**
+  - `TinyLM`、其 WikiText-103 字节加载器与其 AdamW/调度框架会在注意力、Transformer、状态空间模型与性能各章回归。
+  - 直接指导超参数选择的简洁推导内联给出；完整收敛证明与凸分析收录于 **第 §{num:chap_mdl-optimization} 章（《深度学习数学：优化》）**。
 :::
 :::
 
 ::: {.d2l-note}
-**Up next (§{sec_gd} Landscapes and Gradient Descent):** How directional curvature and the condition number $\kappa = \lambda_{\max}/\lambda_{\min}$ determine the maximum stable step size and the edge of stability.
+**下一节（§{sec_gd} 景观与梯度下降）：** 方向性曲率与条件数 $\kappa = \lambda_{\max}/\lambda_{\min}$ 如何决定最大稳定步长与稳定边缘。
 :::
 :::
 

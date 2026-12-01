@@ -1,11 +1,11 @@
-# Momentum
+# 动量
 :label:`sec_momentum`
 
-In :numref:`sec_gd`, we saw why plain gradient descent struggles on an ill-conditioned valley: the steepest curvature $\lambda_{\max}$ imposes the stability ceiling $\eta < 2/\lambda_{\max}$, forcing the flattest direction $\lambda_{\min}$ to contract by at most $O(1/\kappa)$ per step, where $\kappa = \lambda_{\max}/\lambda_{\min}$ is the condition number. Plain gradient descent is slow because each step relies solely on the instantaneous gradient $\mathbf{g}_t$. Yet the history of recent gradients carries clear geometric information: along the valley floor, successive gradients point consistently in the same direction, whereas across the steep walls they alternate in sign as the iterate overshoots from side to side.
+在 :numref:`sec_gd` 中，我们看到普通梯度下降为何会在病态山谷上举步维艰：最陡的曲率 $\lambda_{\max}$ 施加了稳定性上限 $\eta < 2/\lambda_{\max}$，迫使最平坦的方向 $\lambda_{\min}$ 每步至多收缩 $O(1/\kappa)$，其中 $\kappa = \lambda_{\max}/\lambda_{\min}$ 是条件数。普通梯度下降之所以缓慢，是因为每一步只依赖瞬时梯度 $\mathbf{g}_t$。然而近期梯度的历史携带清晰的几何信息：沿谷底，连续梯度始终指向同一方向；而跨越陡壁时，随着迭代点在两侧来回越过，梯度的符号逐步交替。
 
-:citet:`Polyak.1964` proposed stepping along an exponentially weighted sum of past gradients, called the **velocity**, so that persistent components along flat directions accumulate while oscillating components across steep directions cancel. Analogous to a heavy ball rolling down a trough against friction, **heavy-ball momentum** reduces the worst-case iteration count on a quadratic bowl from $O(\kappa)$ to $O(\sqrt{\kappa})$ at the cost of storing a single velocity buffer per parameter.
+:citet:`Polyak.1964` 提出沿过去梯度的指数加权求和迈步，称之为**速度**（velocity），使平坦方向上的持续分量得以累积，而陡峭方向上的振荡分量相互抵消。这与一个重球顶着摩擦滚下沟槽类似，**重球动量**（heavy-ball momentum）把二次碗上的最坏迭代次数从 $O(\kappa)$ 降到 $O(\sqrt{\kappa})$，代价是每个参数只需存储一个速度缓冲。
 
-In this section, we analyze the velocity recursion, its effective step size and memory timescale, and the $\sqrt{\kappa}$ acceleration law via critical damping. We then test momentum on full-batch softmax regression and minibatch training of `FashionCNN`, introduce Nesterov look-ahead momentum, and establish practical rules for tuning $\beta$ and $\eta$.
+在本节中，我们分析速度递推、有效步长与记忆时标，以及经临界阻尼得到的 $\sqrt{\kappa}$ 加速律。随后我们在全批量 softmax 回归与 `FashionCNN` 的小批量训练上检验动量，引入 Nesterov 前瞻动量，并为调参 $\beta$ 与 $\eta$ 建立实用规则。
 
 ```{.python .input #momentum}
 %%tab pytorch
@@ -33,11 +33,11 @@ from d2l import jax as d2l
 import random
 ```
 
-## The Momentum Method
+## 动量法
 
-### Velocity and Effective Step Size
+### 速度与有效步长
 
-Given gradient $\mathbf{g}_t$ at step $t$ (exact or minibatch), heavy-ball momentum maintains a velocity vector $\mathbf{v}_t$ initialized at $\mathbf{v}_0 = \mathbf{0}$ and updates:
+给定第 $t$ 步的梯度 $\mathbf{g}_t$（精确梯度或小批量），重球动量维护一个初值为 $\mathbf{v}_0 = \mathbf{0}$ 的速度向量 $\mathbf{v}_t$ 并更新：
 
 $$
 \begin{aligned}
@@ -47,11 +47,11 @@ $$
 $$
 :eqlabel:`eq_momentum`
 
-where $\beta \in [0, 1)$ is the momentum coefficient ($\beta = 0$ recovers gradient descent). Unrolling the recursion expresses the velocity as an exponentially weighted sum of all past gradients:
+其中 $\beta \in [0, 1)$ 是动量系数（$\beta = 0$ 即梯度下降）。展开递推式，速度可表为所有过去梯度的指数加权求和：
 
 $$\mathbf{v}_t = \sum_{k=0}^{t-1} \beta^k \mathbf{g}_{t-k} = \mathbf{g}_t + \beta\, \mathbf{g}_{t-1} + \beta^2\, \mathbf{g}_{t-2} + \cdots + \beta^{t-1}\, \mathbf{g}_1.$$
 
-Consider what this weighted sum does to the two coordinates of the valley $f(\mathbf{x}) = 0.1 x_1^2 + 2 x_2^2$ ($\lambda_1 = 0.2, \lambda_2 = 4$) at $\eta = 0.6$—above the plain gradient descent stability limit $2/\lambda_2 = 0.5$, where plain gradient descent diverges along $x_2$ by factor $1 - 4(0.6) = -1.4$ per step. Adding momentum $\beta = 0.5$ stabilizes the trajectory and brings both coordinates within $0.01$ of the origin in $20$ steps:
+考虑这个加权求和对山谷 $f(\mathbf{x}) = 0.1 x_1^2 + 2 x_2^2$（$\lambda_1 = 0.2, \lambda_2 = 4$）两个坐标在 $\eta = 0.6$ 时的作用——这高于普通梯度下降的稳定上限 $2/\lambda_2 = 0.5$，此时普通梯度下降沿 $x_2$ 每步以因子 $1 - 4(0.6) = -1.4$ 发散。加入动量 $\beta = 0.5$ 稳定了轨迹，并在 $20$ 步内使两个坐标都进入原点 $0.01$ 以内：
 
 ```{.python .input #momentum-the-momentum-method-1}
 %%tab pytorch, jax
@@ -67,23 +67,23 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(momentum_2d, valley_grad, eta=0.6,
                                          beta=0.5))
 ```
 
-Two limiting cases explain why momentum simultaneously accelerates the flat coordinate and stabilizes the steep one:
+两个极限情形解释了动量为何同时加速平坦坐标并稳定陡坐标：
 
-* **Persistent gradients (flat floor):** When successive gradients remain nearly constant ($\mathbf{g}_{t-k} \approx \mathbf{g}$), the velocity builds up to $\mathbf{v}_t \approx (1 + \beta + \beta^2 + \cdots)\mathbf{g} = \frac{1}{1-\beta}\mathbf{g}$, yielding the **effective step size**
+* **持续梯度（平坦谷底）：** 当连续梯度几乎不变（$\mathbf{g}_{t-k} \approx \mathbf{g}$）时，速度累积到 $\mathbf{v}_t \approx (1 + \beta + \beta^2 + \cdots)\mathbf{g} = \frac{1}{1-\beta}\mathbf{g}$，得到**有效步长**
   $$\eta_\textrm{eff} = \frac{\eta}{1-\beta}.$$
-* **Alternating gradients (steep walls):** When successive gradients alternate in sign ($\mathbf{g}_{t-k} \approx (-1)^k \mathbf{g}$), the geometric series sums to $1 - \beta + \beta^2 - \cdots = \frac{1}{1+\beta}$, damped to an effective step size of $\frac{\eta}{1+\beta}$.
+* **交替梯度（陡壁）：** 当连续梯度符号交替（$\mathbf{g}_{t-k} \approx (-1)^k \mathbf{g}$）时，几何级数求和为 $1 - \beta + \beta^2 - \cdots = \frac{1}{1+\beta}$，被抑制为有效步长 $\frac{\eta}{1+\beta}$。
 
-:numref:`fig_opt_momentum_gain` shows both cases for gradients of unit size.
+:numref:`fig_opt_momentum_gain` 给出了单位梯度两种情形的演示。
 
-![The velocity $v_t = \beta v_{t-1} + g_t$ (blue) for unit gradients $g_t$ (gray bars) at $\beta = 0.5$. Left: gradients of the same sign add up, and $v_t$ approaches $1/(1-\beta) = 2$. Right: gradients of alternating sign largely cancel, and $v_t$ settles into an oscillation of amplitude $1/(1+\beta) = 2/3$.](../img/mdl-opt-momentum-gain.svg)
+![速度 $v_t = \beta v_{t-1} + g_t$（蓝色）对单位梯度 $g_t$（灰色柱）在 $\beta = 0.5$ 时的行为。左图：同号梯度叠加，$v_t$ 趋向 $1/(1-\beta) = 2$。右图：符号交替的梯度大体抵消，$v_t$ 稳定为振幅 $1/(1+\beta) = 2/3$ 的振荡。](../img/mdl-opt-momentum-gain.svg)
 :label:`fig_opt_momentum_gain`
 
-At $\eta = 0.6$ and $\beta = 0.5$, momentum amplifies progress along the valley floor to $\eta_{\text{eff}} = 0.6 / 0.5 = 1.2$ while damping oscillations across the steep wall to $0.6 / 1.5 = 0.4 < 0.5$. Consequently, the stability ceiling for curvature $\lambda$ rises from $\eta\lambda < 2$ to $\eta\lambda < 2(1 + \beta)$ (Exercise :exref:`ex_momentum-stability`).
+在 $\eta = 0.6$、$\beta = 0.5$ 时，动量把谷底方向的进展放大到 $\eta_{\text{eff}} = 0.6 / 0.5 = 1.2$，同时把陡壁方向的振荡抑制到 $0.6 / 1.5 = 0.4 < 0.5$。因此曲率 $\lambda$ 的稳定性上限从 $\eta\lambda < 2$ 抬升到 $\eta\lambda < 2(1 + \beta)$（习题 :exref:`ex_momentum-stability`）。
 
-### The Timescale of $\beta$ and Minibatch Noise
+### $\beta$ 的时标与小批量噪声
 :label:`subsec_momentum-timescale`
 
-Because the weights $1, \beta, \beta^2, \ldots$ sum to $1/(1-\beta)$, the velocity has an effective memory window of $\tau = 1/(1-\beta)$ steps and a half-life of $\log(1/2)/\log\beta$ steps:
+由于权重 $1, \beta, \beta^2, \ldots$ 之和为 $1/(1-\beta)$，速度的有效记忆窗口为 $\tau = 1/(1-\beta)$ 步，半衰期为 $\log(1/2)/\log\beta$ 步：
 
 ```{.python .input #momentum-effective-sample-weight}
 %%tab pytorch, jax
@@ -95,14 +95,14 @@ for beta in [0.5, 0.9, 0.99]:
     print(f'{beta:4}   {window:6.0f}   {half_life:9.1f}   {inside:24.2f}')
 ```
 
-Increasing $\beta$ from $0.9$ to $0.99$ expands both the memory horizon and the effective step size $\eta_{\text{eff}} = \eta/(1-\beta)$ tenfold (from $10$ steps to $100$ steps).
+把 $\beta$ 从 $0.9$ 提到 $0.99$，记忆视野与有效步长 $\eta_{\text{eff}} = \eta/(1-\beta)$ 都扩大十倍（从 $10$ 步到 $100$ 步）。
 
-Under stochastic gradients $\mathbf{g}_t = \nabla f(\mathbf{x}_t) + \boldsymbol{\xi}_t$, does averaging over $1/(1-\beta)$ steps shrink the stationary noise ball of :numref:`sec_sgd`? No: each noise perturbation $\boldsymbol{\xi}_t$ enters $\mathbf{v}_t$ with weight $1$ and decays as $\beta^k$ over subsequent steps, contributing a cumulative displacement of $\eta(1 + \beta + \beta^2 + \cdots)\boldsymbol{\xi}_t = \eta_{\text{eff}}\boldsymbol{\xi}_t$. Thus, at matched effective step size $\eta_{\text{eff}} = \eta/(1-\beta)$, SGD with and without momentum settle into stationary noise balls of nearly identical variance (Exercise :exref:`ex_momentum-momentum-under-minibatch-noise`). When increasing $\beta$ in a noise-limited run, $\eta$ should therefore be scaled proportional to $1 - \beta$ to hold $\eta_{\text{eff}}$ constant.
+在随机梯度 $\mathbf{g}_t = \nabla f(\mathbf{x}_t) + \boldsymbol{\xi}_t$ 下，对 $1/(1-\beta)$ 步的平均能否缩小 :numref:`sec_sgd` 的驻留噪声球？不能：每个噪声扰动 $\boldsymbol{\xi}_t$ 以权重 $1$ 进入 $\mathbf{v}_t$，并在随后各步按 $\beta^k$ 衰减，贡献的累计位移为 $\eta(1 + \beta + \beta^2 + \cdots)\boldsymbol{\xi}_t = \eta_{\text{eff}}\boldsymbol{\xi}_t$。因此在有效步长相同 $\eta_{\text{eff}} = \eta/(1-\beta)$ 时，带动量与不带动量的 SGD 收敛到方差几乎相同的驻留噪声球（习题 :exref:`ex_momentum-momentum-under-minibatch-noise`）。在受噪声限制的运行中增大 $\beta$ 时，$\eta$ 应当按 $1 - \beta$ 的比例缩小，以保持 $\eta_{\text{eff}}$ 不变。
 
-## Acceleration and Critical Damping
+## 加速与临界阻尼
 :label:`subsec_momentum_acceleration`
 
-What choice of $(\eta, \beta)$ is optimal on a quadratic with eigenvalues $\lambda_{\min} \le \cdots \le \lambda_{\max}$ and condition number $\kappa = \lambda_{\max}/\lambda_{\min}$? :citet:`Polyak.1964` proved that setting
+特征值 $\lambda_{\min} \le \cdots \le \lambda_{\max}$、条件数 $\kappa = \lambda_{\max}/\lambda_{\min}$ 的二次函数上，$(\eta, \beta)$ 的什么选择最优？:citet:`Polyak.1964` 证明取
 
 $$
 \eta^\star = \frac{4}{\left(\sqrt{\lambda_{\max}} + \sqrt{\lambda_{\min}}\right)^2},
@@ -111,25 +111,25 @@ $$
 $$
 :eqlabel:`eq_momentum-optimal`
 
-achieves the worst-case per-step contraction factor
+达到最坏情形下的每步收缩因子
 
 $$\rho^\star = \sqrt{\beta^\star} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \approx 1 - \frac{2}{\sqrt{\kappa}},$$
 
-reducing the steps needed to reach relative accuracy $\epsilon$ from $\frac{\kappa}{2}\log(1/\epsilon)$ to $\frac{\sqrt{\kappa}}{2}\log(1/\epsilon)$ (:numref:`subsec_mdl-momentum-acceleration`).
+把达到相对精度 $\epsilon$ 所需步数从 $\frac{\kappa}{2}\log(1/\epsilon)$ 降到 $\frac{\sqrt{\kappa}}{2}\log(1/\epsilon)$（:numref:`subsec_mdl-momentum-acceleration`）。
 
-To see why the contraction factor equals $\sqrt{\beta^\star}$, substitute $\eta v_t = x_t - x_{t+1}$ into the 1D velocity update along an eigenvector of curvature $\lambda$ to obtain the second-order linear recurrence
+要看出收缩因子为何等于 $\sqrt{\beta^\star}$，把 $\eta v_t = x_t - x_{t+1}$ 代入曲率 $\lambda$ 某个特征向量上的一维速度更新，得到二阶线性递推
 
 $$x_{t+1} = (1 + \beta - \eta\lambda)\, x_t - \beta\, x_{t-1},$$
 :eqlabel:`eq_momentum-recurrence`
 
-whose characteristic polynomial is $z^2 - (1 + \beta - \eta\lambda)z + \beta = 0$. By Vieta's formulas, the product of the two roots is $z_1 z_2 = \beta$. Whenever the discriminant $\Delta = (1 + \beta - \eta\lambda)^2 - 4\beta$ is non-positive (which occurs for all $\beta \ge \beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2$), the roots form a complex-conjugate pair of identical modulus $|z_1| = |z_2| = \sqrt{\beta}$, independent of the curvature $\lambda$ (:numref:`fig_opt_critical_damping`).
+其特征多项式为 $z^2 - (1 + \beta - \eta\lambda)z + \beta = 0$。由韦达定理，两根之积为 $z_1 z_2 = \beta$。只要判别式 $\Delta = (1 + \beta - \eta\lambda)^2 - 4\beta$ 非正（对所有 $\beta \ge \beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2$ 成立），两根就是相同模长 $|z_1| = |z_2| = \sqrt{\beta}$ 的复共轭对，与曲率 $\lambda$ 无关（:numref:`fig_opt_critical_damping`）。
 
-![Per-step contraction factor of heavy-ball momentum along curvature $\lambda$ as a function of $\beta$. Convergence is fastest at the critical damping threshold $\beta_\textrm{c} = (1 - \sqrt{\eta\lambda})^2$; below $\beta_\textrm{c}$ the mode is overdamped, while above $\beta_\textrm{c}$ it oscillates with modulus $\sqrt{\beta}$.](../img/mdl-opt-critical-damping.svg)
+![重球动量沿曲率 $\lambda$ 的每步收缩因子随 $\beta$ 的变化。在临界阻尼阈值 $\beta_\textrm{c} = (1 - \sqrt{\eta\lambda})^2$ 处收敛最快；低于 $\beta_\textrm{c}$ 模式过阻尼，高于 $\beta_\textrm{c}$ 则以模长 $\sqrt{\beta}$ 振荡。](../img/mdl-opt-critical-damping.svg)
 :label:`fig_opt_critical_damping`
 
-The optimal parameters :eqref:`eq_momentum-optimal` equate the critical damping thresholds of the flattest and steepest eigenvalues, $(1 - \sqrt{\eta^\star\lambda_{\min}})^2 = (\sqrt{\eta^\star\lambda_{\max}} - 1)^2 = \beta^\star$, critically damping both extreme modes while ensuring that every intermediate eigenvalue $\lambda \in [\lambda_{\min}, \lambda_{\max}]$ lies in the underdamped complex-root regime and contracts at rate $\sqrt{\beta^\star}$.
+最优参数 :eqref:`eq_momentum-optimal` 使最平与最陡特征值的临界阻尼阈值相等，$(1 - \sqrt{\eta^\star\lambda_{\min}})^2 = (\sqrt{\eta^\star\lambda_{\max}} - 1)^2 = \beta^\star$，对两个极端模式实现临界阻尼，同时保证每个中间特征值 $\lambda \in [\lambda_{\min}, \lambda_{\max}]$ 都落在欠阻尼复根区间并按 $\sqrt{\beta^\star}$ 的速率收缩。
 
-On our valley ($\kappa = 20$), :eqref:`eq_momentum-optimal` yields $\eta^\star \approx 0.668, \beta^\star \approx 0.403$, reducing the asymptotic contraction factor from $0.905$ to $\sqrt{\beta^\star} \approx 0.635$ and cutting the steps to reach $10^{-6}$ relative error from $139$ down to $40$:
+在我们的山谷（$\kappa = 20$）上，:eqref:`eq_momentum-optimal` 给出 $\eta^\star \approx 0.668, \beta^\star \approx 0.403$，渐近收缩因子从 $0.905$ 降到 $\sqrt{\beta^\star} \approx 0.635$，达到 $10^{-6}$ 相对误差所需步数从 $139$ 降到 $40$：
 
 ```{.python .input #momentum-acceleration-and-damping-1}
 %%tab pytorch, jax
@@ -155,7 +155,7 @@ for eta, beta in [(2 / (h1 + h2), 0), (0.6, 0.5), (eta_opt, beta_opt),
           f'{steps_to(1e-2, eta, beta):12d}  {steps_to(1e-6, eta, beta):14d}')
 ```
 
-Notice the fourth row ($\eta = 0.3, \beta = 0.8$): choosing $\beta$ well above the critical threshold $\beta_{\text{c}}$ leaves both coordinates underdamped with modulus $\sqrt{0.8} \approx 0.894$, causing the trajectory to overshoot and ring around the origin:
+注意第四行（$\eta = 0.3, \beta = 0.8$）：$\beta$ 选得远高于临界阈值 $\beta_{\text{c}}$，会使两个坐标都欠阻尼、模长 $\sqrt{0.8} \approx 0.894$，轨迹越过原点在其周围来回振荡：
 
 ```{.python .input #momentum-acceleration-and-damping}
 %%tab pytorch, jax
@@ -163,14 +163,14 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(momentum_2d, valley_grad, eta=0.3,
                                          beta=0.8))
 ```
 
-## Momentum on Data
+## 数据上的动量
 
-Our analysis predicts two distinct regimes when training on data:
+我们的分析预言在数据上训练时存在两种截然不同的情形：
 
-1. **Curvature-limited regime (accurate gradients, large $\kappa$):** Momentum permits a larger effective step $\eta_{\text{eff}}$ and reduces the required iteration count by a large factor.
-2. **Noise-limited regime (small minibatches):** The stationary noise floor is governed by $\eta_{\text{eff}} = \eta/(1-\beta)$, so adding $\beta = 0.9$ shifts the optimal learning rate down by a factor of $1 - \beta = 0.1$ while achieving comparable convergence speed.
+1. **曲率受限情形（梯度准确、$\kappa$ 大）：** 动量允许更大的有效步长 $\eta_{\text{eff}}$，并把所需迭代数降低很大的倍数。
+2. **噪声受限情形（小批量）：** 驻留噪声下限由 $\eta_{\text{eff}} = \eta/(1-\beta)$ 决定，因此加入 $\beta = 0.9$ 使最优学习率按 $1 - \beta = 0.1$ 的比例下调，同时收敛速度相当。
 
-We verify both regimes on Fashion-MNIST by comparing $\beta = 0$ and $\beta = 0.9$ on (1) full-batch softmax regression ($b = 60{,}000$, exact gradients, ill-conditioned due to non-negative pixel intensities) and (2) `FashionCNN` (:numref:`subsec_fashioncnn`) with small minibatches ($b = 32$). First we preload the normalized Fashion-MNIST tensors onto the accelerator inside an in-memory `Batches` loader:
+我们在 Fashion-MNIST 上验证这两种情形，比较 $\beta = 0$ 与 $\beta = 0.9$ 在 (1) 全批量 softmax 回归（$b = 60{,}000$，精确梯度，因非负像素强度而病态）和 (2) 小批量 $b = 32$ 的 `FashionCNN`（:numref:`subsec_fashioncnn`）。我们先在一个内存中的 `Batches` 加载器里把归一化后的 Fashion-MNIST 张量预取到加速器上：
 
 ```{.python .input #momentum-momentum-on-a-network-1}
 %%tab pytorch
@@ -208,7 +208,7 @@ class Batches:
                 for i in order.reshape(-1, self.batch_size))
 ```
 
-Next we define the zero-initialized linear `softmax_regression` model and the momentum-parameterized SGD constructor `make_sgd(beta)`:
+接下来我们定义零初始化的线性 `softmax_regression` 模型与带动量参数的 SGD 构造器 `make_sgd(beta)`：
 
 ```{.python .input #momentum-momentum-on-data-1}
 %%tab pytorch
@@ -236,7 +236,7 @@ make_sgd = lambda beta: lambda lr: optax.sgd(lr, momentum=beta)
 new_seed = d2l.get_seed
 ```
 
-We now sweep `d2l.lr_sweep` across `grids` for both models at $\beta \in \{0.0, 0.9\}$, recording each configuration's best learning rate, steps to reach its target loss, and final loss:
+现在我们对两个模型在 $\beta \in \{0.0, 0.9\}$ 上扫描 `d2l.lr_sweep` 的 `grids`，记录每个配置的最优学习率、达到目标损失的步数与最终损失：
 
 ```{.python .input #momentum-momentum-on-a-network-2}
 %%tab pytorch, jax
@@ -259,14 +259,14 @@ for (name, beta), lrs in grids.items():
           f'{d2l.final_loss(c):.3f}')
 ```
 
-Both predictions hold quantitatively:
+两条预言都定量成立：
 
-* On full-batch **softmax regression**, adding momentum $\beta = 0.9$ increases the optimal learning rate from $\eta = 0.125$ to $\eta = 0.4$ ($\eta_{\text{eff}} = 4.0$, a $32\times$ larger effective step), cutting the steps needed to reach loss $0.5$ by more than $6\times$ ($625 \to 100$ steps) and lowering the final loss from $0.472$ to $0.365$.
-* On small-batch **`FashionCNN`** ($b = 32$), the run is noise-limited: the optimal learning rate drops from $\eta \approx 0.1$–$0.2$ at $\beta = 0$ to $\eta \approx 0.02$–$0.04$ at $\beta = 0.9$ (a factor of $5$–$10$ that keeps the effective step $\eta_{\text{eff}}$ within one step of the factor-of-two grid of its $\beta = 0$ value), and both configurations reach loss $0.3$ and final losses of $0.26$–$0.30$ within the single-seed variation of :numref:`sec_test_models`.
+* 在全批量 **softmax 回归**上，加入动量 $\beta = 0.9$ 把最优学习率从 $\eta = 0.125$ 提到 $\eta = 0.4$（$\eta_{\text{eff}} = 4.0$，有效步长大 $32$ 倍），把达到损失 $0.5$ 所需步数削减逾 $6$ 倍（$625 \to 100$ 步），并把最终损失从 $0.472$ 降到 $0.365$。
+* 在小批量 **`FashionCNN`**（$b = 32$）上，运行受噪声限制：最优学习率从 $\beta = 0$ 时的 $\eta \approx 0.1$–$0.2$ 降到 $\beta = 0.9$ 时的 $\eta \approx 0.02$–$0.04$（约 $5$–$10$ 倍的缩小，使有效步长 $\eta_{\text{eff}}$ 落在其 $\beta = 0$ 值的两倍网格之内一步），两种配置都在 :numref:`sec_test_models` 的单种子波动内达到损失 $0.3$，最终损失为 $0.26$–$0.30$。
 
-## Nesterov Momentum
+## Nesterov 动量
 
-In the underdamped run ($\eta = 0.3, \beta = 0.8$), heavy-ball momentum overshot the minimum because it evaluated the gradient at the current position $\mathbf{x}_t$ rather than at the point where the velocity was about to carry it. :citet:`Nesterov.1983` proposed evaluating the gradient at the **look-ahead point** $\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$ (:numref:`fig_opt_nesterov_lookahead`):
+在欠阻尼运行（$\eta = 0.3, \beta = 0.8$）中，重球动量越过最小值，因为它在当前位置 $\mathbf{x}_t$ 而非速度即将把迭代带到的位置处求梯度。:citet:`Nesterov.1983` 提出在**前瞻点** $\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$ 处求梯度（:numref:`fig_opt_nesterov_lookahead`）：
 
 $$
 \begin{aligned}
@@ -276,10 +276,10 @@ $$
 $$
 :eqlabel:`eq_nesterov`
 
-![One step of heavy-ball versus Nesterov momentum from the same iterate and velocity. Heavy-ball evaluates the gradient at $\mathbf{x}_t$ and overshoots; Nesterov evaluates the gradient at the look-ahead point $\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$, applying an immediate restoring correction.](../img/mdl-opt-nesterov-lookahead.svg)
+![从同一迭代与速度出发的重球动量与 Nesterov 动量各一步。重球在 $\mathbf{x}_t$ 处求梯度并越过；Nesterov 在前瞻点 $\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$ 处求梯度，立即施加恢复性修正。](../img/mdl-opt-nesterov-lookahead.svg)
 :label:`fig_opt_nesterov_lookahead`
 
-Evaluating the gradient at the look-ahead point introduces anticipatory damping that suppresses steep-direction oscillations. The guarantees are also broader than those of heavy-ball momentum. With the constant $\beta = (\sqrt{\kappa} - 1)/(\sqrt{\kappa} + 1)$, Nesterov momentum attains the $\sqrt{\kappa}$ rate on every smooth, strongly convex function, not only on quadratics. With the increasing schedule $\beta_t = (t-1)/(t+2)$, it achieves the optimal $O(1/t^2)$ convergence rate on general smooth convex objectives :cite:`Nesterov.2018` (:numref:`subsec_mdl-momentum-acceleration`). We use a constant $\beta$ here:
+在前瞻点求梯度引入了预见性阻尼，抑制陡峭方向的振荡。其保证也比重球动量更宽。在常数 $\beta = (\sqrt{\kappa} - 1)/(\sqrt{\kappa} + 1)$ 下，Nesterov 动量在每个光滑强凸函数上达到 $\sqrt{\kappa}$ 速率，而不仅限于二次函数。在递增调度 $\beta_t = (t-1)/(t+2)$ 下，它在一般光滑凸目标上达到最优 $O(1/t^2)$ 收敛速率 :cite:`Nesterov.2018`（:numref:`subsec_mdl-momentum-acceleration`）。这里我们使用常数 $\beta$：
 
 ```{.python .input #momentum-nesterov-momentum-1}
 %%tab pytorch, jax
@@ -293,32 +293,32 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(nesterov_2d, valley_grad, eta=0.3,
                                          beta=0.8))
 ```
 
-In practice, $\beta = 0.9$ is a robust default across most architectures, with the learning rate tuned via the effective step $\eta_{\text{eff}} = \eta/(1-\beta)$. However, momentum still applies a single scalar step size to all coordinates. When gradient scales differ by orders of magnitude across layers, as in Transformers, we need per-coordinate adaptive scaling (:numref:`sec_adam`).
+实践中，$\beta = 0.9$ 在大多数架构中是稳健默认值，学习率经有效步长 $\eta_{\text{eff}} = \eta/(1-\beta)$ 调优。然而动量仍对所有坐标施加单一标量步长。当各层梯度尺度相差数量级，如 Transformer 中，需要逐坐标自适应缩放（:numref:`sec_adam`）。
 
-## Summary
+## 小结
 
-Heavy-ball momentum updates parameters along an exponentially decaying velocity $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t$ with memory horizon $1/(1-\beta)$, amplifying persistent gradient directions to an effective step $\eta_{\text{eff}} = \eta/(1-\beta)$ while damping sign-alternating directions to $\eta/(1+\beta)$ and raising the stability ceiling to $\eta\lambda < 2(1+\beta)$. On a quadratic bowl with condition number $\kappa$, critically damping the extreme eigenvalues at $(\eta^\star, \beta^\star)$ lowers the iteration complexity from $O(\kappa)$ to $O(\sqrt{\kappa})$. Nesterov momentum evaluates the gradient at the look-ahead point $\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$, providing anticipatory damping that suppresses underdamped ringing and extends acceleration to general smooth convex functions. Under minibatch noise, momentum preserves the stationary noise ball at matched effective step $\eta_{\text{eff}} = \eta/(1-\beta)$, yielding large speedups in curvature-limited regimes while requiring $\eta \propto 1 - \beta$ in noise-limited regimes.
+重球动量沿指数衰减的速度 $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t$ 更新参数，记忆视野 $1/(1-\beta)$，把持续梯度方向放大为有效步长 $\eta_{\text{eff}} = \eta/(1-\beta)$，把符号交替方向抑制为 $\eta/(1+\beta)$，并把稳定性上限抬到 $\eta\lambda < 2(1+\beta)$。在条件数 $\kappa$ 的二次碗上，在 $(\eta^\star, \beta^\star)$ 处对极端特征值实现临界阻尼，把迭代复杂度从 $O(\kappa)$ 降到 $O(\sqrt{\kappa})$。Nesterov 动量在前瞻点 $\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$ 处求梯度，提供预见性阻尼以抑制欠阻尼振荡，并把加速推广到一般光滑凸函数。在小批量噪声下，动量在有效步长 $\eta_{\text{eff}} = \eta/(1-\beta)$ 相同时保持驻留噪声球，在曲率受限情形带来大幅加速，而在噪声受限情形要求 $\eta \propto 1 - \beta$。
 
-## Exercises
+## 习题
 
-1. [code] **Momentum and learning rate grid.** Run `momentum_2d` on `f_valley` across $\beta \in \{0, 0.25, 0.5, 0.8\}$ and $\eta \in \{0.1, 0.3, 0.6, 1.0\}$ for up to $1{,}000$ steps. Tabulate the steps required to reach $\|\mathbf{x}_t\| \le 10^{-3}$ (or divergence) and compare the empirical optimum at each $\eta$ against $\beta^\star$ :eqref:`eq_momentum-optimal` and $\beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2$.
+1. [code] **动量与学习率网格。** 在 `f_valley` 上对 $\beta \in \{0, 0.25, 0.5, 0.8\}$ 与 $\eta \in \{0.1, 0.3, 0.6, 1.0\}$ 运行 `momentum_2d`，最多 $1{,}000$ 步。列出达到 $\|\mathbf{x}_t\| \le 10^{-3}$（或发散）所需步数，并把每个 $\eta$ 下的经验最优与 $\beta^\star$ :eqref:`eq_momentum-optimal` 及 $\beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2$ 对比。
    :exlabel:`ex_momentum-momentum-learning-rate-together`
 
-1. **Velocity noise-to-signal ratio.** For $\mathbf{g}_t = \mathbf{g} + \boldsymbol{\xi}_t$ with i.i.d. zero-mean noise of variance $\sigma^2$ per coordinate, show that $\mathbf{v}_t$ in :eqref:`eq_momentum` has stationary mean $\mathbf{g}/(1-\beta)$ and stationary variance $\sigma^2/(1-\beta^2)$, reducing the velocity's noise-to-signal ratio by $\sqrt{(1-\beta)/(1+\beta)}$.
+1. **速度的噪声信噪比。** 对 $\mathbf{g}_t = \mathbf{g} + \boldsymbol{\xi}_t$，每个坐标为独立同分布零均值、方差 $\sigma^2$ 的噪声，证明 :eqref:`eq_momentum` 的 $\mathbf{v}_t$ 具有驻留均值 $\mathbf{g}/(1-\beta)$ 与驻留方差 $\sigma^2/(1-\beta^2)$，速度的信噪比降低 $\sqrt{(1-\beta)/(1+\beta)}$。
    :exlabel:`ex_momentum-velocity-noise`
 
-1. **Equivalent forms of Nesterov momentum and stability.**
-    1. Show by induction that the library form $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \nabla f(\mathbf{y}_t)$, $\mathbf{y}_{t+1} = \mathbf{y}_t - \eta(\nabla f(\mathbf{y}_t) + \beta\mathbf{v}_t)$ produces the exact same velocities as :eqref:`eq_nesterov` with $\mathbf{y}_t = \mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$.
+1. **Nesterov 动量的等价形式与稳定性。**
+    1. 用归纳法证明库形式 $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \nabla f(\mathbf{y}_t)$，$\mathbf{y}_{t+1} = \mathbf{y}_t - \eta(\nabla f(\mathbf{y}_t) + \beta\mathbf{v}_t)$ 在 $\mathbf{y}_t = \mathbf{x}_t - \eta\beta\mathbf{v}_{t-1}$ 下产生与 :eqref:`eq_nesterov` 完全相同的速度。
        :exlabel:`ex_momentum-two-forms-nesterov-momentum`
-    1. Prove from :eqref:`eq_momentum-recurrence` that both roots of $z^2 - (1 + \beta - \eta\lambda)z + \beta = 0$ lie strictly inside the unit circle for $0 \le \beta < 1$ if and only if $0 < \eta\lambda < 2(1+\beta)$.
+    1. 由 :eqref:`eq_momentum-recurrence` 证明 $z^2 - (1 + \beta - \eta\lambda)z + \beta = 0$ 的两根对 $0 \le \beta < 1$ 严格位于单位圆内，当且仅当 $0 < \eta\lambda < 2(1+\beta)$。
        :exlabel:`ex_momentum-stability`
 
-1. **The exponentially averaged momentum form.** Compare :eqref:`eq_momentum` against the normalized EMA form $\mathbf{m}_t = \beta\mathbf{m}_{t-1} + (1-\beta)\mathbf{g}_t$, $\mathbf{x}_{t+1} = \mathbf{x}_t - \alpha\mathbf{m}_t$ used in Adam (:numref:`sec_adam`). Show that $\mathbf{m}_t = (1-\beta)\mathbf{v}_t$, so both trajectories coincide when $\alpha = \eta/(1-\beta) = \eta_{\text{eff}}$.
+1. **指数平均形式的动量。** 把 :eqref:`eq_momentum` 与 Adam（:numref:`sec_adam`）中归一化的 EMA 形式 $\mathbf{m}_t = \beta\mathbf{m}_{t-1} + (1-\beta)\mathbf{g}_t$，$\mathbf{x}_{t+1} = \mathbf{x}_t - \alpha\mathbf{m}_t$ 对比。证明 $\mathbf{m}_t = (1-\beta)\mathbf{v}_t$，因此当 $\alpha = \eta/(1-\beta) = \eta_{\text{eff}}$ 时两条轨迹重合。
    :exlabel:`ex_momentum-averaged-form`
 
-1. [code] **Momentum under minibatch noise across batch sizes.** ●
-    1. On $f(x) = \frac{\lambda}{2}x^2$ with noisy gradient $g_t = \lambda x_t + \xi_t$, compare the stationary iterate variance of plain SGD at step size $\alpha$ against momentum ($\beta = 0.9$) at $\eta = (1-\beta)\alpha$ for $\alpha\lambda \in \{0.05, 0.2\}$.
-    1. Train `d2l.FashionCNN` for $1{,}000$ steps at batch sizes $b \in \{32, 500, 6000\}$ with $\beta \in \{0, 0.9\}$ at matched effective step $\eta/(1-\beta) = 0.2$, then sweep $\eta$ at $b = 6000$ to verify that momentum accelerates training once the batch size is large enough to enter the curvature-limited regime.
+1. [code] **不同批量大小下的小批量噪声中的动量。** ●
+    1. 在带噪声梯度 $g_t = \lambda x_t + \xi_t$ 的 $f(x) = \frac{\lambda}{2}x^2$ 上，对比步长 $\alpha$ 的普通 SGD 与 $\eta = (1-\beta)\alpha$、$\beta = 0.9$ 的动量在 $\alpha\lambda \in \{0.05, 0.2\}$ 时的驻留迭代方差。
+    1. 在批量大小 $b \in \{32, 500, 6000\}$、$\beta \in \{0, 0.9\}$、匹配有效步长 $\eta/(1-\beta) = 0.2$ 下训练 `d2l.FashionCNN` $1{,}000$ 步，然后在 $b = 6000$ 时扫描 $\eta$，验证批量大小足够大、进入曲率受限情形后动量能加速训练。
    :exlabel:`ex_momentum-momentum-under-minibatch-noise`
 
 :begin_tab:`pytorch`
@@ -335,19 +335,19 @@ Heavy-ball momentum updates parameters along an exponentially decaying velocity 
 ::: {.cover}
 [Dive into Deep Learning · §9.4]{.kicker}
 
-Momentum and Nesterov Accelerated Gradient<br>**velocity recursion · effective step size · memory timescale · critical damping & √κ acceleration · Nesterov look-ahead**
+动量与 Nesterov 加速梯度<br>**速度递推 · 有效步长 · 记忆时标 · 临界阻尼与 √κ 加速 · Nesterov 前瞻**
 :::
 :::
 
-::: {.slide title="Why Memoryless Gradient Descent Struggles on Valleys"}
-[Motivation]{.kicker}
+::: {.slide title="为何无记忆的梯度下降在山谷上举步维艰"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Memoryless $O(\kappa)$ bottleneck:** On $f(\mathbf{x}) = 0.1x_1^2 + 2x_2^2$ ($\kappa = 20$), plain GD takes $47$ steps to $1\%$ error ($139$ steps to $10^{-6}$) because it ignores temporal gradient alignment:
-  - **Along the flat floor ($x_1$):** Gradients point **persistently in the same direction**.
-  - **Across the steep walls ($x_2$):** Gradients **alternate in sign** on every step.
-- **Polyak's heavy-ball idea (1964):** Accumulate an exponentially decaying velocity sum so floor gradients reinforce and wall oscillations cancel.
+- **无记忆的 $O(\kappa)$ 瓶颈：** 在 $f(\mathbf{x}) = 0.1x_1^2 + 2x_2^2$（$\kappa = 20$）上，普通梯度下降需 $47$ 步才到 $1\%$ 误差（$10^{-6}$ 需 $139$ 步），因为它忽略了梯度的时间对齐：
+  - **沿平坦谷底（$x_1$）：** 梯度**持续指向同一方向**。
+  - **跨越陡壁（$x_2$）：** 每步梯度**符号交替**。
+- **Polyak 的重球思想（1964）：** 累积指数衰减的速度求和，使谷底梯度相互增强、陡壁振荡相互抵消。
 :::
 
 ::: {.col .fig .big}
@@ -356,16 +356,16 @@ Momentum and Nesterov Accelerated Gradient<br>**velocity recursion · effective 
 :::
 :::
 
-::: {.slide title="Heavy-Ball Momentum: The Velocity Recursion"}
-[Update Equations]{.kicker}
+::: {.slide title="重球动量：速度递推"}
+[更新方程]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Velocity update ($\beta \in [0, 1)$, $\mathbf{v}_0 = \mathbf{0}$):**
+- **速度更新（$\beta \in [0, 1)$，$\mathbf{v}_0 = \mathbf{0}$）：**
   $$\mathbf{v}_t = \beta\,\mathbf{v}_{t-1} + \mathbf{g}_t, \qquad \mathbf{x}_{t+1} = \mathbf{x}_t - \eta\,\mathbf{v}_t$$
-- **Unrolled geometric history:**
+- **展开的几何历史：**
   $$\mathbf{v}_t = \sum_{k=0}^{t-1} \beta^k \mathbf{g}_{t-k}$$
-- **Physical analogy:** A heavy ball rolling down $f(\mathbf{x})$ with inertia $\beta$ and viscous friction $1 - \beta$ over memory window $\tau = \frac{1}{1-\beta}$.
+- **物理类比：** 重球带着惯性 $\beta$ 与黏性摩擦 $1 - \beta$ 滚下 $f(\mathbf{x})$，记忆窗口 $\tau = \frac{1}{1-\beta}$。
 :::
 
 ::: {.col .fig}
@@ -374,14 +374,14 @@ Momentum and Nesterov Accelerated Gradient<br>**velocity recursion · effective 
 :::
 :::
 
-::: {.slide title="Momentum Stabilizes a Divergent Learning Rate (η = 0.6)"}
-[Valley Trajectory]{.kicker}
+::: {.slide title="动量稳定发散的学习率（$\eta = 0.6$）"}
+[山谷轨迹]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- At $\eta = 0.6 > 2/\lambda_2 = 0.5$, plain gradient descent diverges violently across the steep wall because $x_2$ multiplies by $1 - 4(0.6) = -1.4$ on every step ($1.4^{20} \approx 837$).
-- Adding heavy-ball momentum with **$\beta = 0.5$** at the *exact same* $\eta = 0.6$ damps the transverse wall oscillation and drives both coordinates within $1\%$ of the origin in **$20$ steps**.
-- **Apparent paradox:** Summing past gradients increases total step length along the valley floor—how does it *stabilize* the steep wall at the same time?
+- 在 $\eta = 0.6 > 2/\lambda_2 = 0.5$ 时，普通梯度下降因 $x_2$ 每步乘以 $1 - 4(0.6) = -1.4$（$1.4^{20} \approx 837$）而在陡壁上剧烈发散。
+- 在*完全相同*的 $\eta = 0.6$ 下加入**$\beta = 0.5$** 的重球动量，抑制横向壁振荡，并在 **$20$ 步**内把两个坐标带入原点 $1\%$ 以内。
+- **表面悖论：** 累加过去梯度会增大谷底方向的步幅——它*同时*如何稳定陡壁？
 
 @!momentum-the-momentum-method-1[out=1]
 :::
@@ -392,14 +392,14 @@ Momentum and Nesterov Accelerated Gradient<br>**velocity recursion · effective 
 :::
 :::
 
-::: {.slide title="Persistent Amplification vs. Alternating Cancellation"}
-[The Effective Step Size]{.kicker}
+::: {.slide title="持续放大与交替抵消"}
+[有效步长]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Persistent floor mode ($\mathbf{g}_{t-k} \approx \mathbf{g}$):** Geometric sum $\sum_{k \ge 0}\beta^k = \frac{1}{1-\beta}$ yields effective step **$\eta_{\text{eff}} = \frac{\eta}{1-\beta}$** ($1.2$ at $\eta=0.6, \beta=0.5$).
-- **Alternating wall mode ($\mathbf{g}_{t-k} \approx (-1)^k\mathbf{g}$):** Alternating sum $\sum_{k \ge 0}(-\beta)^k = \frac{1}{1+\beta}$ damps step to **$\eta_{\text{alt}} = \frac{\eta}{1+\beta}$** ($0.4 < 0.5$, stable).
-- **Expanded stability ceiling:** $\eta\lambda_{\max} < 2(1+\beta)$, unlocking $\frac{1+\beta}{1-\beta}$ times larger floor steps than plain GD.
+- **持续谷底模式（$\mathbf{g}_{t-k} \approx \mathbf{g}$）：** 几何和 $\sum_{k \ge 0}\beta^k = \frac{1}{1-\beta}$ 给出有效步长 **$\eta_{\text{eff}} = \frac{\eta}{1-\beta}$**（$\eta=0.6, \beta=0.5$ 时为 $1.2$）。
+- **交替陡壁模式（$\mathbf{g}_{t-k} \approx (-1)^k\mathbf{g}$）：** 交错和 $\sum_{k \ge 0}(-\beta)^k = \frac{1}{1+\beta}$ 把步长抑制为 **$\eta_{\text{alt}} = \frac{\eta}{1+\beta}$**（$0.4 < 0.5$，稳定）。
+- **抬升的稳定性上限：** $\eta\lambda_{\max} < 2(1+\beta)$，比普通梯度下降解锁 $\frac{1+\beta}{1-\beta}$ 倍更大的谷底步长。
 :::
 
 ::: {.col .fig .big}
@@ -408,10 +408,10 @@ Momentum and Nesterov Accelerated Gradient<br>**velocity recursion · effective 
 :::
 :::
 
-::: {.slide title="How Momentum Expands the Stability Ceiling"}
-[Stability & Maximum Speedup]{.kicker}
+::: {.slide title="动量如何抬升稳定性上限"}
+[稳定性与最大加速]{.kicker}
 
-Because a sign-flipping mode $x_t \propto (-1)^t$ experiences the damped step size $\frac{\eta}{1+\beta}$, the stability threshold $\frac{\eta}{1+\beta}\lambda < 2$ rises by a factor of $1 + \beta$:
+符号翻转模式 $x_t \propto (-1)^t$ 经历的步长被抑制为 $\frac{\eta}{1+\beta}$，因此稳定性阈值 $\frac{\eta}{1+\beta}\lambda < 2$ 按 $1 + \beta$ 的因子抬升：
 
 | Optimizer | Sign-Flipping Step Size | Stability Ceiling for Curvature $\lambda$ | Ceiling on Valley ($\lambda_{\max} = 4$) | Maximum Stable Floor Step $\eta_{\text{eff}}$ |
 | :--- | :---: | :---: | :---: | :---: |
@@ -540,7 +540,7 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 
 ::: {.cols .vc}
 ::: {.col}
-Our theory predicts two contrasting outcomes when comparing $\beta = 0$ and $\beta = 0.9$ on Fashion-MNIST:
+我们的理论预测，在 Fashion-MNIST 上比较 $\beta = 0$ 与 $\beta = 0.9$ 时会出现两种相反的结果：
 
 - **1. Curvature-limited (full-batch softmax regression, $b = 60{,}000$):** Exact gradients, ill-conditioned pixel covariance. Adding $\beta = 0.9$ raises the optimal effective step $32\times$ ($\eta_{\text{eff}}: 0.125 \to 4.0$) and cuts steps to loss $0.5$ by **$6.25\times$** ($625 \to 100$ steps).
 - **2. Noise-limited (`FashionCNN`, small batch $b = 32$):** Optimal $\eta$ drops by $\sim 10\times$ ($0.2 \to 0.02$) to preserve $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$, finishing at comparable step counts and losses.
@@ -589,7 +589,7 @@ Our theory predicts two contrasting outcomes when comparing $\beta = 0$ and $\be
 ::: {.slide title="Concept Check: Effective Step, Timescales, and √κ"}
 [Check Your Understanding]{.kicker}
 
-Work out the quantitative answer for each momentum scenario:
+算出每个动量场景下的定量答案：
 
 1. **Adjusting $\eta$ when changing $\beta$:** A minibatch SGD run trains well at $\eta = 0.02$ with $\beta = 0.9$. If you increase momentum to $\beta = 0.98$, what learning rate $\eta$ preserves the effective step size $\eta_{\text{eff}}$ and stationary noise ball, and how does the memory window $\tau$ change?
 2. **$\sqrt{\kappa}$ acceleration:** For a quadratic with condition number $\kappa = 10{,}000$, what is the optimal momentum $\beta^\star$, and by what factor does optimal momentum reduce the steps needed to shrink error by $10^{-2}$ compared to optimal plain gradient descent?
