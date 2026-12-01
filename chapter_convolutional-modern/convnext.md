@@ -3,47 +3,35 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# ConvNeXt: Modernizing a ResNet Step by Step
+# ConvNeXt：逐步现代化一个 ResNet
 :label:`sec_convnext`
 
-Every architecture in this chapter so far has been convolutional, and until
-2020 convnets sat atop every major image-classification leaderboard. Then
-architectures built around *attention*, without a single overlapping spatial
-convolution, took the lead. The first vision transformer did so in late 2020
-with the help of a pre-training set far larger than ImageNet. In 2021 the
-*Swin Transformer* :cite:`liu2021swin` needed no such help: trained on
-ImageNet alone, it achieved 81.3% top-1 accuracy, compared with 76.1% for
-a similarly sized ResNet-50. Did attention itself cause that five-point leap—and
-if so, were convolutional networks obsolete?
+本章到目前为止的每个架构都是卷积的，而且在 2020 年之前，卷积网络一直占据所有主要
+图像分类榜单的榜首。随后，围绕*注意力*构建、不含任何重叠空间卷积的架构取得了领
+先。第一个视觉 transformer 在 2020 年底做到了这一点，但借助了远大于 ImageNet 的
+预训练集。2021 年，*Swin Transformer* :cite:`liu2021swin` 无需任何这类帮助：仅在
+ImageNet 上训练，就达到 81.3% 的 top-1 精度，而规模相近的 ResNet-50 为 76.1%。是
+注意力本身造成了这五个百分点的跃升吗？若是，卷积网络是否已经过时？
 
-A brief sketch of vision transformers suffices here (we develop them fully in
-:numref:`chap_transformers`). A *vision transformer*
-:cite:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` partitions an image into a grid
-of patches, embeds each patch as a feature vector, and processes the sequence
-through a stack of identical blocks. Each block has two sublayers: an
-*attention* layer that lets every patch compute a data-dependent weighted
-average of other patches, followed by a pointwise MLP applied independently
-to each patch vector. Swin restores hierarchical convnet structure by
-computing attention inside local $7 \times 7$ windows and downsampling
-between stages.
+这里只需简述视觉 transformer（我们在 :numref:`chap_transformers` 中完整展开）。
+*视觉 transformer* :cite:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` 把图像划分为网
+格状的 patch，把每个 patch 嵌入为特征向量，然后通过一堆相同的块处理该序列。每个
+块有两个子层：一个*注意力*层让每个 patch 计算其他 patch 的数据相关加权平均，随后
+是一个逐点 MLP，独立作用于每个 patch 向量。Swin 通过在局部 $7 \times 7$ 窗口内计
+算注意力、在 stage 之间下采样，恢复了卷积网络的层级结构。
 
-After :numref:`sec_training_recipes`, we should immediately be skeptical of
-crediting a five-point gap to attention alone. Swin differs from a 2015 ResNet
-in at least a dozen ways beyond attention: it trains with a 300-epoch modern
-recipe, slices images with a patch stem, allocates depth differently across
-stages, and adopts different activations and normalizations. To disentangle
-these factors, :citet:`liu2022convnet` ran a landmark controlled experiment:
-starting from a standard ResNet-50, they introduced Swin-inspired
-modernizations one at a time, measuring ImageNet top-1 accuracy after every
-change without ever adding attention. The resulting pure convnet, *ConvNeXt*,
-reaches 82.0%—edging past Swin-T using primitives we have already built in
-this chapter: modern training recipes (:numref:`sec_training_recipes`),
-depthwise convolutions and inverted bottlenecks (:numref:`sec_efficient_cnns`),
-and layer normalization (:numref:`sec_batch_norm`). Because each row of their
-ablation requires a full ImageNet run, we walk through their published roadmap
-step by step, implement ConvNeXt from scratch, and then conduct a compact
-three-step modernization roadmap of our own on Fashion-MNIST starting from a
-parameter-matched ResNet-18.
+读过 :numref:`sec_training_recipes` 之后，我们应当立即对把五点差距归功于注意力
+本身一事保持怀疑。Swin 与 2015 年的 ResNet 在注意力之外至少有十几个不同之处：它
+用 300 个 epoch 的现代配方训练，用 patch stem 切分图像，在各 stage 间以不同方式
+分配深度，并采用了不同的激活和归一化。为了剥离这些因素，:citet:`liu2022convnet`
+进行了一个里程碑式的对照实验：从一个标准 ResNet-50 出发，他们一次引入一个受 Swin
+启发的现代化改动，并在每次改动后测量 ImageNet top-1 精度，始终没有加入注意力。得
+到的纯卷积网络 *ConvNeXt* 达到 82.0%——用我们在本章已经构建好的原语
+（现代训练配方 :numref:`sec_training_recipes`、逐通道卷积与倒置瓶颈
+:numref:`sec_efficient_cnns`、层归一化 :numref:`sec_batch_norm`）险胜 Swin-T。
+由于他们消融表中的每一行都需要一次完整的 ImageNet 运行，我们逐步走完他们发表的
+路线图，从零实现 ConvNeXt，然后从参数匹配的 ResNet-18 出发，在 Fashion-MNIST 上
+进行我们自己的紧凑三步现代化路线。
 
 ```{.python .input #convnext-imports}
 %%tab mxnet
@@ -91,173 +79,119 @@ import mxnet as mx
 
 ## The Modernization Roadmap
 
-:numref:`tab_convnext_roadmap` walks through the exact sequence of changes
-tested by :citet:`liu2022convnet`. Each row accumulates every modification
-above it while keeping compute anchored near Swin-T's budget of roughly 4.5
-billion multiply-adds per image (reported as 4.5 GFLOPs in the paper).
+## 现代化路线图
 
-:The ConvNeXt modernization roadmap :cite:`liu2022convnet`. ImageNet top-1 accuracy of a ResNet-50 as design changes accumulate; each row includes all rows above it, at roughly constant cost. Swin-T, a transformer of similar cost, reaches 81.3%.
+:numref:`tab_convnext_roadmap` 走完了 :citet:`liu2022convnet` 检验过的确切改动顺序。
+每一行都累积其上方的所有修改，同时把计算量锚定在 Swin-T 每张图约 45 亿次乘加的预算
+附近（论文中记作 4.5 GFLOPs）。
+
+:ConvNeXt 现代化路线图 :cite:`liu2022convnet`。随设计改动累积的 ResNet-50 ImageNet top-1 精度；每行包含其上方所有行，代价大致恒定。同量级的 transformer Swin-T 达到 81.3%。
 :label:`tab_convnext_roadmap`
 
-| Change | What it means | Top-1 |
+| 改动 | 含义 | Top-1 |
 |:--|:--|:--|
-| (starting point) | ResNet-50 with its 2015 recipe | 76.1% |
-| Modern training recipe | 300 epochs, AdamW, Mixup, label smoothing, stochastic depth (:numref:`sec_training_recipes`) | 78.8% |
-| Stage ratio | blocks per stage $(3, 4, 6, 3) \to (3, 3, 9, 3)$ | 79.4% |
-| Patchify stem | $7 \times 7$ stride-2 convolution plus pooling $\to$ one $4 \times 4$ stride-4 convolution | 79.5% |
-| Depthwise convolutions | the $3 \times 3$ convolution becomes depthwise; width grows from 64 to 96 channels | 80.5% |
-| Inverted bottleneck | expand $4\times$ inside the block instead of compressing | 80.6% |
-| Large kernels | depthwise convolution moved to the front and enlarged to $7 \times 7$ | 80.6% |
-| ReLU $\to$ GELU | a smooth activation, as in transformers | 80.6% |
-| Fewer activations | one activation per block instead of three | 81.3% |
-| Fewer normalizations | one normalization per block instead of three | 81.4% |
-| BN $\to$ LN | layer normalization over channels at each position | 81.5% |
-| Separate downsampling | an LN plus $2 \times 2$ stride-2 convolution between stages | 82.0% |
+| （起点） | ResNet-50 及其 2015 配方 | 76.1% |
+| 现代训练配方 | 300 个 epoch、AdamW、Mixup、标签平滑、随机深度（:numref:`sec_training_recipes`） | 78.8% |
+| stage 比例 | 各 stage 块数 $(3, 4, 6, 3) \to (3, 3, 9, 3)$ | 79.4% |
+| patch 化 stem | $7 \times 7$ 步幅 2 卷积加池化 $\to$ 一个 $4 \times 4$ 步幅 4 卷积 | 79.5% |
+| 逐通道卷积 | $3 \times 3$ 卷积改为逐通道；宽度从 64 增至 96 通道 | 80.5% |
+| 倒置瓶颈 | 块内部扩展 $4\times$ 而非压缩 | 80.6% |
+| 大核 | 逐通道卷积挪到最前并扩大到 $7 \times 7$ | 80.6% |
+| ReLU $\to$ GELU | 平滑激活，如 transformer 中那样 | 80.6% |
+| 更少的激活 | 每块一个激活而非三个 | 81.3% |
+| 更少的归一化 | 每块一个归一化而非三个 | 81.4% |
+| BN $\to$ LN | 在每个位置上跨通道做层归一化 | 81.5% |
+| 独立下采样 | stage 之间一个 LN 加 $2 \times 2$ 步幅 2 卷积 | 82.0% |
 
-Immediately, the very first row delivers the largest single jump—without
-touching a single layer of the network. Echoing :numref:`sec_training_recipes`,
-upgrading the training recipe alone lifts an untouched ResNet-50 by 2.7
-percentage points. Of the 5.9-point total gain separating 2015 ResNet-50 from
-ConvNeXt, 2.7 points come from training and 3.2 from architecture (in this
-ordering), confirming that pitting a modern transformer against a 2015-recipe
-ResNet confounded recipes with architectures.
+首先映入眼帘的是，第一行就带来了最大的单项跃升——而网络的一层都没动。呼应
+:numref:`sec_training_recipes`，仅升级训练配方就让一个未动的 ResNet-50 提升 2.7
+个百分点。在分隔 2015 年 ResNet-50 与 ConvNeXt 的 5.9 个百分点总增益中，2.7 点来
+自训练、3.2 点来自架构（按此顺序），证实了让现代 transformer 与 2015 配方的
+ResNet 对决混淆了配方与架构。
 
-### Macro Design
+### 宏观设计
 
-The next two rows reshape the network's macro structure. Swin-T allocates its
-blocks across four stages in a $1{:}1{:}3{:}1$ ratio, concentrating depth in
-stage 3 where feature maps are compact and compute is cheap; shifting
-ResNet-50's $(3, 4, 6, 3)$ layout to $(3, 3, 9, 3)$ adds 0.6 points. Next
-comes the stem. Whereas ResNet opens with an overlapping $7 \times 7$ stride-2
-convolution followed by max-pooling to downsample fourfold, a vision
-transformer chops the image into disjoint patches and projects each patch
-through a shared linear layer—which is algebraically identical to a
-non-overlapping $4 \times 4$ convolution with stride 4 (:numref:`sec_padding`).
-Swapping in this *patchify* stem preserves accuracy (79.5%) while producing
-one token vector per $4 \times 4$ patch, just like a transformer.
+接下来两行重塑网络的宏观结构。Swin-T 以 $1{:}1{:}3{:}1$ 的比例把块分配到四个
+stage，把深度集中在特征图紧凑、计算便宜的第 3 个 stage；把 ResNet-50 的
+$(3, 4, 6, 3)$ 布局改为 $(3, 3, 9, 3)$ 带来 0.6 个百分点。接下来是 stem。ResNet
+以一个重叠的 $7 \times 7$ 步幅 2 卷积开场，再接最大池化实现四倍下采样；而视觉
+transformer 把图像切成不相交的 patch，把每个 patch 通过一个共享线性层投影——这
+在代数上等价于一个不重叠的 $4 \times 4$ 步幅 4 卷积（:numref:`sec_padding`）。换
+上这个 *patch 化* stem 在保持精度（79.5%）的同时，为每个 $4 \times 4$ patch 产生
+一个 token 向量，恰如 transformer。
 
-### Depthwise Convolutions and the Inverted Bottleneck
+### 逐通道卷积与倒置瓶颈
 
-A transformer block cleanly factors computation into two stages: attention
-mixes information *across spatial positions*, and the MLP mixes information
-*across channels* at each position. As we saw in
-:numref:`sec_depthwise_separable`, a convnet can perform the exact same
-factorization: a *depthwise* convolution mixes across space within each
-channel, and $1 \times 1$ convolutions mix across channels at each pixel.
-Replacing the dense $3 \times 3$ layer in ResNet's bottleneck with a depthwise
-convolution slashes compute enough to widen stage 1 from 64 to 96 channels
-(matching Swin-T), jumping accuracy to 80.5%.
+transformer 块干净地把计算分解为两个阶段：注意力在*空间位置之间*混合信息，MLP
+在每个位置*跨通道*混合信息。正如 :numref:`sec_depthwise_separable` 中所见，卷积
+网络可以完成完全相同的分解：*逐通道*卷积在每个通道内跨空间混合，$1 \times 1$ 卷
+积在每个像素跨通道混合。把 ResNet bottleneck中的稠密 $3 \times 3$ 层换成逐通道卷
+积，把计算削减到足以把 stage 1 从 64 加宽到 96 通道（对齐 Swin-T），精度跃升到
+80.5%。
 
-Once the spatial convolution is depthwise rather than dense, its cost scales
-linearly rather than quadratically with width, removing the rationale for
-compressing channels before filtering. ConvNeXt therefore adopts MobileNetV2's
-*inverted bottleneck* (:numref:`sec_efficient_cnns`), maintaining a thin
-residual stream and expanding $4\times$ inside the block (the same
-$1\times \to 4\times \to 1\times$ geometry as a transformer MLP), nudging
-accuracy to 80.6%.
+一旦空间卷积是逐通道而非稠密的，其代价随宽度线性而非二次增长，压缩通道再滤波的
+理由随之消失。因此 ConvNeXt 采用了 MobileNetV2 的*倒置瓶颈*
+（:numref:`sec_efficient_cnns`），维持细窄的残差流并在块内扩展 $4\times$（与
+transformer MLP 相同的 $1\times \to 4\times \to 1\times$ 几何结构），把精度推进到
+80.6%。
 
-With spatial filtering now lightweight, kernel size also becomes easy to
-enlarge. First, moving the depthwise convolution to the front of the block so
-it acts on $c$ channels instead of $4c$ drops accuracy by 0.7 points (to
-79.9%—the sole dip on the roadmap); expanding its kernel from $3 \times 3$ to
-$7 \times 7$ immediately recovers that ground. A $7 \times 7$ filter matches
-the receptive field of three stacked $3 \times 3$ layers
-(:numref:`sec_padding`). If both cover the same window, why should the single
-large kernel help? The stack covers its window unevenly: far more paths lead
-from a central pixel to the output than from a pixel at the border, so the
-*effective* receptive field of a stack is roughly Gaussian and much smaller
-than the nominal one :cite:`Luo.Li.Urtasun.ea.2016`. A single $7 \times 7$
-kernel can give every position in the window whatever weight it learns, in one
-layer. Back in VGG (:numref:`sec_vgg`), dense $7 \times 7$
-kernels were prohibitively expensive ($k^2 c_\textrm{i} c_\textrm{o}$); for a
-depthwise kernel ($k^2 c$), growing from $3 \times 3$ to $7 \times 7$ only
-scales a tiny fraction of block compute by $49/9 \approx 5$. Accuracy
-saturates right at $7 \times 7$, matching the exact window size of Swin's local
-attention.
+空间滤波如今轻量化之后，核的大小也变得容易加大。首先，把逐通道卷积挪到块的最前
+面，使其作用于 $c$ 个通道而非 $4c$ 个，会让精度下降 0.7 个百分点（降到 79.9%——
+路线图上唯一的回落）；把它的核从 $3 \times 3$ 扩大到 $7 \times 7$ 则立即收复失地。
+$7 \times 7$ 滤波器与三个堆叠的 $3 \times 3$ 层感受野相同（:numref:`sec_padding`）。
+如果两者覆盖同样的窗口，为什么单个大核会有帮助？堆叠对窗口的覆盖并不均匀：从中心
+像素通向输出的路径远多于从边缘像素出发的路径，因此堆叠的*有效*感受野大致是高斯的，
+且远小于名义感受野 :cite:`Luo.Li.Urtasun.ea.2016`。单个 $7 \times 7$ 核可以让窗
+口中的每个位置获得它学到的任何权重，一步到位。回到 VGG（:numref:`sec_vgg`）的年
+代，稠密的 $7 \times 7$ 核昂贵得难以承受（$k^2 c_\textrm{i} c_\textrm{o}$）；而对
+于逐通道核（$k^2 c$），从 $3 \times 3$ 长到 $7 \times 7$ 只把块计算的一小部分放
+大 $49/9 \approx 5$ 倍。精度恰在 $7 \times 7$ 处饱和，与 Swin 局部注意力的窗口大
+小完全一致。
 
-### Micro Design
+### 微观设计
 
-The final group of edits refines individual layers inside the block. Swapping
-ReLU for *GELU* :cite:`Hendrycks.Gimpel.2016`, the smooth activation favored by
-transformers, leaves accuracy unchanged on its own (80.6%). What *does* move
-the needle is trimming the *number* of activations and normalizations. A
-classic ResNet bottleneck puts a normalization and an activation after all
-three convolutions, whereas a transformer block uses only a single activation
-inside its MLP and fewer normalizations. Removing two of the three GELUs, keeping
-only the one between the two $1 \times 1$ layers, jumps accuracy by 0.7 points,
-the biggest micro-design gain on the table. (There is still no crisp
-theoretical proof for why removing two nonlinearities improves accuracy; it is
-best viewed as a clean empirical finding.) Trimming three normalizations down
-to one adds 0.1 points, and switching that lone normalization from batch
-normalization to per-position *layer normalization* across channels
-(:numref:`subsec_layer-normalization-in-bn`) adds another 0.1 points (81.5%).
-:numref:`fig_resnet_vs_convnext_block` compares the original ResNet bottleneck
-against the resulting ConvNeXt block (including the learnable per-channel
-layer scale $\boldsymbol{\gamma}$ described below).
+最后一组改动精修块内的各个层。把 ReLU 换成 transformer 偏爱的平滑激活 *GELU*
+:cite:`Hendrycks.Gimpel.2016`，其本身不改变精度（80.6%）。真正起作用的是削减激活
+和归一化的*数量*。经典的 ResNet bottleneck在全部三个卷积之后各放一个归一化和一个
+激活，而 transformer 块在其 MLP 内只用单个激活，归一化也更少。把三个 GELU 去掉
+两个、只保留两个 $1 \times 1$ 层之间的那一个，使精度跳升 0.7 个百分点，是桌面
+上最大的微观设计收益。（对于为什么去掉两个非线性会提升精度，目前仍没有清晰的
+理论证明；最好把它视为一条干净的实证发现。）把三个归一化裁剪到一个，再增加 0.1
+个百分点；把仅剩的那个归一化从批归一化换成在每个位置跨通道的*层归一化*
+（:numref:`subsec_layer-normalization-in-bn`），又增加 0.1 个百分点（81.5%）。
+:numref:`fig_resnet_vs_convnext_block` 对比了原始 ResNet bottleneck与由此得到的
+ConvNeXt 块（包括下文描述的可学习逐通道层缩放 $\boldsymbol{\gamma}$）。
 
-![The ResNet-50 bottleneck block and the ConvNeXt block that the roadmap turns it into. Three normalizations and three activations become one of each; the compress-process-expand bottleneck becomes an inverted bottleneck led by a $7 \times 7$ depthwise convolution, and a learnable per-channel layer scale $\boldsymbol{\gamma}$ multiplies the branch before the addition.](../img/arch-resnet-vs-convnext-block.svg)
+![路线图把 ResNet-50 bottleneck块改造成的 ConvNeXt 块。三个归一化和三个激活各变为一个；压缩-处理-扩展的 bottleneck变为由 $7 \times 7$ 逐通道卷积领衔的倒置瓶颈，一个可学习的逐通道层缩放 $\boldsymbol{\gamma}$ 在相加之前乘在分支上。](../img/arch-resnet-vs-convnext-block.svg)
 :label:`fig_resnet_vs_convnext_block`
 
-Finally, whereas ResNet downsamples inside the opening block of each stage
-with a stride-2 convolution, Swin inserts dedicated patch-merging layers
-between stages. Adopting separate downsampling layers (a layer normalization
-followed by a $2 \times 2$ stride-2 convolution between stages, plus
-normalizations after the stem and before the linear head to stabilize
-training) completes the roadmap at 82.0%. :numref:`fig_convnext` shows the
-assembled ConvNeXt-T backbone, stacking $(3, 3, 9, 3)$ blocks of widths
-$(96, 192, 384, 768)$ in the classic stem--body--head layout
-(:numref:`sec_googlenet`).
+最后，ResNet 在每个 stage 的开头块内用步幅 2 卷积下采样，而 Swin 在 stage 之间插入专门的 patch 合并层。采用独立的下采样层（stage 之间一个层归一化加 $2 \times 2$ 步幅 2 卷积，并在 stem 之后、线性头之前各加归一化以稳定训练），路线图以 82.0% 收官。:numref:`fig_convnext` 展示了组装好的 ConvNeXt-T 骨干：以经典的 stem--body--head 布局（:numref:`sec_googlenet`）堆叠 $(3, 3, 9, 3)$ 个宽度为 $(96, 192, 384, 768)$ 的块。
 
-![ConvNeXt-T. A patchify stem replaces convolution-plus-pooling; stages of 3, 3, 9, and 3 blocks are joined by separate LN plus $2 \times 2$ stride-2 downsampling layers; there is no pooling anywhere in the body.](../img/arch-convnext.svg)
+![ConvNeXt-T。patch 化的 stem 取代卷积加池化；3、3、9、3 个块的各 stage 由独立的 LN 加 $2 \times 2$ 步幅 2 下采样层连接；body 中没有任何池化。](../img/arch-convnext.svg)
 :label:`fig_convnext`
 
-At matched compute, ConvNeXt-T surpasses Swin-T without a single attention
-layer. The takeaway is not that convolutions are inherently superior to
-attention, but that the 2021 accuracy gap came from training recipes and
-architectural design hygiene rather than attention alone—under matched tuning,
-both paradigms scale comparably.
+在算力匹配的情况下，ConvNeXt-T 在没有一个注意力层的情况下胜过 Swin-T。结论不是卷积天生优于注意力，而是 2021 年的精度差距来自训练配方和架构设计卫生，而非注意力本身——在调参匹配的条件下，两种范式的扩展性相当。
 
-## Implementation
+## 实现
 
-Because the modernization roadmap stripped away more layers than it added, the
-ConvNeXt block is remarkably clean to implement.
+由于现代化路线图删去的层比新增的多，ConvNeXt 块实现起来非常干净。
 
-### The ConvNeXt Block
+### ConvNeXt 块
 
-Each block applies a $7 \times 7$ depthwise convolution, per-position layer
-normalization, a $1 \times 1$ expansion ($c \to 4c$), GELU, and a $1 \times 1$
-projection ($4c \to c$), then adds the residual input. Two training
-stabilizers from the paper accompany the block. *Layer scale*
-:cite:`touvron2021cait` multiplies the residual branch by a learnable
-per-channel vector $\boldsymbol{\gamma}$ initialized to $10^{-6}$ (distinct
-from batch-norm scale), ensuring every block starts nearly as the identity so
-deep optimization begins smoothly. It does for a layer-normalized block what
-starting the last batch-norm scale of a residual branch at zero does for a
-ResNet (:numref:`subsec_residual-blks`). *Stochastic depth* randomly drops entire
-residual branches during training via `d2l.drop_path`
-(:numref:`sec_training_recipes`).
+每个块施加一个 $7 \times 7$ 逐通道卷积、逐位置层归一化、一个 $1 \times 1$ 扩展（$c \to 4c$）、GELU 和一个 $1 \times 1$ 投影（$4c \to c$），然后加上残差输入。块还带有论文中的两个训练稳定器。*层缩放* :cite:`touvron2021cait` 把残差分支乘以一个初始化为 $10^{-6}$ 的可学习逐通道向量 $\boldsymbol{\gamma}$（与批归一化缩放不同），确保每个块起初都近似恒等映射，使深度优化平稳起步。它对层归一化块的作用，相当于把残差分支最后一个批归一化缩放初始化为零对 ResNet 的作用（:numref:`subsec_residual-blks`）。*随机深度*在训练期间通过 `d2l.drop_path` 随机丢弃整个残差分支（:numref:`sec_training_recipes`）。
 
-Because layer normalization operates across the channel vector at each spatial
-location, in a channels-last tensor `(batch, height, width, channels)` it is
-standard `LayerNorm` over the final axis, and the two $1 \times 1$
-convolutions are ordinary linear layers over that same axis. Following
-:citet:`liu2022convnet`, we initialize all convolutional and linear weights
-from $\mathcal{N}(0, 0.02^2)$ with zero biases.
+由于层归一化在每个空间位置上沿通道向量操作，在 channels-last 张量 `(batch, height, width, channels)` 中，它就是对最后一个轴的标准 `LayerNorm`，而两个 $1 \times 1$ 卷积就是同一轴上的普通线性层。遵循 :citet:`liu2022convnet`，我们把所有卷积和线性权重初始化为 $\mathcal{N}(0, 0.02^2)$、偏置为零。
 
 :begin_tab:`mxnet`
-Images are stored channels-first, so the block normalizes over `axis=1` and
-keeps its $1 \times 1$ convolutions as convolutions.
+图像按 channels-first 存储，因此块沿 `axis=1` 归一化，并把它的 $1 \times 1$ 卷积保持为卷积。
 :end_tab:
 
 :begin_tab:`pytorch`
-Images are stored channels-first, so `LayerNorm2d` permutes to channels-last
-for the normalization and back, and the block does the same around its two
-linear layers.
+图像按 channels-first 存储，因此 `LayerNorm2d` 在归一化时置换成 channels-last 再换回来，块在其两个线性层周围做同样的操作。
 :end_tab:
 
 :begin_tab:`tensorflow, jax`
-Images are stored channels-last, so the block uses the library's layer
-normalization and dense layers directly.
+图像按 channels-last 存储，因此块直接使用库的层归一化和稠密层。
 :end_tab:
 
 ```{.python .input #convnext-block}
@@ -384,15 +318,12 @@ class ConvNeXtBlock(nnx.Module):
 
 ### The Full Network
 
-As in VGG (:numref:`sec_vgg`), the complete architecture iterates over a tuple
-of `(depth, channels)` stage specifications, opening with the patchify stem
-plus layer normalization and inserting dedicated downsampling layers between
-stages with no spatial pooling anywhere in the body. Stochastic-depth drop
-probabilities ramp linearly from 0 in the first block to `drop_path_max` in
-the last. For Fashion-MNIST we adopt the compact *ConvNeXt-atto* profile, with widths
-$(40, 80, 160, 320)$ and stage depths $(2, 2, 6, 2)$, keeping the third stage
-deepest just like ConvNeXt-T. Exposing `norm` as an argument and `stem` as a
-method makes swapping them trivial in our ablation below.
+与 VGG（:numref:`sec_vgg`）一样，完整架构遍历一个 `(depth, channels)` 的 stage 规
+格元组，以 patch 化 stem 加层归一化开场，在 stage 之间插入独立的下采样层，body 中
+没有任何空间池化。随机深度的丢弃概率从第一个块的 0 线性爬升到最后一个块的
+`drop_path_max`。对 Fashion-MNIST，我们采用紧凑的 *ConvNeXt-atto* 配置：宽度
+$(40, 80, 160, 320)$、stage 深度 $(2, 2, 6, 2)$，与 ConvNeXt-T 一样让第三个 stage
+最深。把 `norm` 暴露为参数、`stem` 暴露为方法，使下面消融实验中替换它们轻而易举。
 
 ```{.python .input #convnext-model}
 %%tab mxnet
@@ -528,10 +459,9 @@ def global_avg_pool(X):  # Average over height and width (NHWC)
     return X.mean(axis=(1, 2))
 ```
 
-On $64 \times 64$ Fashion-MNIST inputs, the patchify stem produces a
-$16 \times 16$ grid, and the three downsampling layers step resolution down to
-$8 \times 8$, $4 \times 4$, and $2 \times 2$ before global average pooling.
-Let us check the output shape and count trainable parameters.
+在 $64 \times 64$ 的 Fashion-MNIST 输入上，patch 化 stem 产生 $16 \times 16$ 的网
+格，三个下采样层把分辨率逐步降到 $8 \times 8$、$4 \times 4$ 和 $2 \times 2$，然后
+进入全局平均池化。让我们检查输出形状并统计可训练参数。
 
 ```{.python .input #convnext-params}
 %%tab mxnet
@@ -561,28 +491,24 @@ assert model(jnp.zeros((1, 64, 64, 1))).shape == (1, 10)
 d2l.num_params(model)
 ```
 
-Our ConvNeXt-atto model contains exactly 3,376,450 parameters—roughly a third
-of ResNet-18's 11.2 million (:numref:`sec_resnet`). Because any misconfigured
-width or kernel size immediately shifts this exact number, matching the
-parameter count is a reliable sanity check for any reimplementation.
+我们的 ConvNeXt-atto 模型恰好包含 3,376,450 个参数——约为 ResNet-18 的 1120 万
+（:numref:`sec_resnet`）的三分之一。由于任何宽度或核大小的配置错误都会立刻改变这
+个精确数字，核对参数量对任何重新实现来说都是可靠的健全性检查。
 
-## A Small Roadmap on Fashion-MNIST
+## Fashion-MNIST 上的小型路线图
 
-Every choice in :numref:`tab_convnext_roadmap` was validated on 1.3 million
-$224 \times 224$ ImageNet photos. Do those same architectural decisions carry
-over to small $64 \times 64$ grayscale garments? To find out, we run a compact
-cumulative roadmap of our own: starting from a parameter-matched control, a
-ResNet-18 narrowed from base width 64 to 35 channels (3.35M parameters), we
-apply ConvNeXt's modifications in three cumulative steps. Every model trains
-for 20 epochs on full Fashion-MNIST under the compact modern recipe from
-:numref:`sec_training_recipes` (AdamW with decoupled weight decay, 10% linear
-warmup plus cosine decay, label smoothing, and Mixup; :numref:`chap_optimization`
-covers AdamW in detail). To isolate architecture cleanly, we set ConvNeXt's
-stochastic-depth rate to 0 so both families share identical regularization.
+:numref:`tab_convnext_roadmap` 中的每个选择都在 130 万张 $224 \times 224$ 的
+ImageNet 照片上得到过验证。同样的架构决定是否适用于 $64 \times 64$ 的小型灰度服
+饰图像？为了弄清这一点，我们运行一个自己的紧凑累积路线图：从一个参数匹配的对照
+组出发——一个从基础宽度 64 收窄到 35 通道（335 万参数）的 ResNet-18——分三个累
+积步骤施加 ConvNeXt 的修改。每个模型都在完整 Fashion-MNIST 上按
+:numref:`sec_training_recipes` 的紧凑现代配方（带解耦权重衰减的 AdamW、10% 线性
+预热加余弦衰减、标签平滑和 Mixup；:numref:`chap_optimization` 详细介绍 AdamW）训
+练 20 个 epoch。为了干净地隔离架构，我们把 ConvNeXt 的随机深度率设为 0，使两个
+家族共享完全相同的正则化。
 
-Packaging the training procedure as a `ModernRecipe` mixin lets every model in
-the roadmap inherit the exact same optimizer, schedule, and mixed training
-step while keeping validation loss as plain cross-entropy.
+把训练过程打包成一个 `ModernRecipe` mixin，使路线图中的每个模型都继承完全相同的
+优化器、调度和混合训练步，同时保持验证损失为普通交叉熵。
 
 ```{.python .input #convnext-recipe}
 %%tab mxnet
@@ -690,9 +616,8 @@ class ModernConvNeXt(ModernRecipe, ConvNeXt):
         self.num_steps = num_steps
 ```
 
-Our baseline `CompactResNet18` stacks `d2l.Residual` blocks
-(:numref:`sec_resnet`) across widths 35, 70, 140, and 280 behind ResNet's
-standard $7 \times 7$ stride-2 stem and max-pooling.
+我们的基线 `CompactResNet18` 在 ResNet 标准的 $7 \times 7$ 步幅 2 stem 和最大池化
+之后，以 35、70、140、280 的宽度堆叠 `d2l.Residual` 块（:numref:`sec_resnet`）。
 
 ```{.python .input #convnext-recipe-2}
 %%tab mxnet
@@ -807,16 +732,13 @@ def max_pool(X):  # 3x3 windows, stride 2, padding 1
     return nnx.max_pool(X, (3, 3), (2, 2), padding=((1, 1), (1, 1)))
 ```
 
-We bundle the paper's changes into three clean steps by architectural region:
-(1) replace ResNet's blocks and stages with ConvNeXt's $7 \times 7$ inverted
-bottlenecks, $(2, 2, 6, 2)$ stage ratio, single GELU/norm, layer scale, and
-separate downsampling while keeping ResNet's stem and batch normalization
-(covering eight rows of :numref:`tab_convnext_roadmap`); (2) swap batch
-normalization for layer normalization; and (3) replace ResNet's stem with the
-$4 \times 4$ patchify stem to arrive at full ConvNeXt. (Although the original
-paper swapped the stem earlier, the final architecture is order-independent,
-even if individual step attributions can vary slightly.) Overriding `stem` in
-`ResNetStemConvNeXt` and toggling `norm` implements all four models cleanly.
+我们按架构区域把论文的改动打包成干净的三个步骤：(1) 用 ConvNeXt 的 $7 \times 7$
+倒置瓶颈、$(2, 2, 6, 2)$ 的 stage 比例、单个 GELU/归一化、层缩放和独立下采样替换
+ResNet 的块和 stage，同时保留 ResNet 的 stem 和批归一化（覆盖
+:numref:`tab_convnext_roadmap` 的八行）；(2) 把批归一化换成层归一化；(3) 把 ResNet
+的 stem 换成 $4 \times 4$ patch 化 stem，抵达完整的 ConvNeXt。（虽然原论文更早换
+掉了 stem，但最终架构与顺序无关，只是单步的归因可能略有出入。）在
+`ResNetStemConvNeXt` 中覆写 `stem`、切换 `norm`，即可干净地实现全部四个模型。
 
 ```{.python .input #convnext-roadmap-1}
 %%tab mxnet
@@ -896,8 +818,7 @@ roadmap = {'compact ResNet-18': CompactResNet18,
            '+ patchify stem = ConvNeXt': ModernConvNeXt}
 ```
 
-Let us train all four models in sequence and record their parameter counts and
-final validation accuracies.
+让我们依次训练全部四个模型，并记录它们的参数量和最终验证精度。
 
 ```{.python .input #convnext-train}
 %%tab mxnet, pytorch, jax
@@ -926,8 +847,7 @@ for name, make_model in roadmap.items():
     results[name] = (d2l.num_params(model), trainer.history['val_acc'][-1])
 ```
 
-We now iterate through `results` to display the parameter count and 20-epoch
-validation accuracy for each step along the `roadmap`.
+我们现在遍历 `results`，展示 `roadmap` 中每一步的参数量和 20-epoch 验证精度。
 
 ```{.python .input #convnext-eval}
 for name, (params, accuracy) in results.items():
@@ -935,49 +855,56 @@ for name, (params, accuracy) in results.items():
           f'validation accuracy {accuracy:.3f}')
 ```
 
-:Our roadmap on Fashion-MNIST beside the paper's. The last column is the validation accuracy after 20 epochs of the modern recipe at $64 \times 64$, rounded to the stability of repeated runs; the paper's column adds up the ImageNet top-1 gains of the rows of :numref:`tab_convnext_roadmap` that each step covers.
+:我们在 Fashion-MNIST 上的路线图与论文的对照。最后一列是现代配方在 $64 \times 64$ 下训练 20 个 epoch 后的验证精度，按重复运行的稳定性取整；论文一列把每一步所覆盖的 :numref:`tab_convnext_roadmap` 各行的 ImageNet top-1 增益相加。
 :label:`tab_convnext_local`
 
-| Step | Rows of the paper | Gain on ImageNet | Parameters | Validation accuracy |
+| 步骤 | 论文的行 | ImageNet 上的增益 | 参数 | 验证精度 |
 |:--|:--|--:|--:|--:|
-| Compact ResNet-18 | (ResNet-50 with the modern recipe) | | 3.35M | ≈ 94% |
-| ConvNeXt blocks and stages, BN | stage ratio to fewer normalizations, separate downsampling | +3.0 | 3.38M | ≈ 94% |
+| 紧凑 ResNet-18 | （现代配方的 ResNet-50） | | 3.35M | ≈ 94% |
+| ConvNeXt 块与 stage，BN | stage 比例到更少归一化、独立下采样 | +3.0 | 3.38M | ≈ 94% |
 | BN $\to$ LN | BN $\to$ LN | +0.1 | 3.38M | ≈ 94% |
-| Patchify stem (our ConvNeXt) | patchify stem | +0.1 | 3.38M | ≈ 92% |
+| patch 化 stem（我们的 ConvNeXt） | patch 化 stem | +0.1 | 3.38M | ≈ 92% |
 
-The results in :numref:`tab_convnext_local` pinpoint what transfers to $64 \times 64$ Fashion-MNIST and what does not. Keeping ResNet's overlapping stem, ConvNeXt's modernized blocks, stage ratio, and layer normalization tie with our parameter-matched `CompactResNet18` (~94%, within ~43--46M multiply-adds per image). The entire ~2-point drop to ~92% comes from the single step that was neutral on $224 \times 224$ ImageNet: the non-overlapping $4 \times 4$ stride-4 patchify stem, which jumps straight to a coarse $16 \times 16$ grid in one linear projection. Architectural choices tuned at ImageNet resolution do not transfer blindly to low-resolution domains, and a cumulative ablation immediately identifies which component to adapt.
+:numref:`tab_convnext_local` 中的结果精确地指出了哪些做法能迁移到 $64 \times 64$ 的
+Fashion-MNIST、哪些不能。在保留 ResNet 重叠 stem 的情况下，ConvNeXt 现代化的块、
+stage 比例和层归一化与参数匹配的 `CompactResNet18` 打成平手（约 94%，每张图约
+43--46M 次乘加）。全部约 2 个百分点的下滑都来自在 $224 \times 224$ ImageNet 上本
+属中性的那一步：不重叠的 $4 \times 4$ 步幅 4 patch 化 stem——它用一个线性投影直接
+跳到粗糙的 $16 \times 16$ 网格。在 ImageNet 分辨率下调好的架构选择不会盲目迁移到
+低分辨率领域，而累积消融能立刻指明该调整哪个组件。
 
-## Limits and Open Problems
+## 局限与开放问题
 
-While ConvNeXt showed that pure convnets match hierarchical Vision Transformers in supervised classification under matched recipes, two active frontiers remain:
+ConvNeXt 虽然表明纯卷积网络在配方匹配的监督分类中能匹敌层级式视觉 Transformer，
+但仍有两条活跃的前沿：
 
-1. **Masked self-supervised pretraining:** Dropping random image patches as in masked autoencoders :cite:`he2022masked` is natural for a sequence of patch tokens, whereas dense sliding convolutions bleed across masked holes. *ConvNeXt V2* :cite:`woo2023convnextv2` bridges this gap with sparse convolutions and Global Response Normalization (Exercise :exref:`ex_convnext-global-response-normalization`).
-2. **Global context:** Even a $7 \times 7$ depthwise filter is local, leaving open how ultra-large depthwise kernels :cite:`ding2022replknet`, deformable convolutions, and hybrid conv--attention stacks compare at frontier scale.
+1. **掩码自监督预训练：** 像掩码自编码器那样丢弃随机图像 patch :cite:`he2022masked` 对 patch token 序列来说很自然，而稠密的滑动卷积会越过掩码空洞造成信息渗漏。*ConvNeXt V2* :cite:`woo2023convnextv2` 用稀疏卷积和全局响应归一化弥合了这一差距（习题 :exref:`ex_convnext-global-response-normalization`）。
+2. **全局上下文：** 即使 $7 \times 7$ 的逐通道滤波器也是局部的，超大逐通道核 :cite:`ding2022replknet`、可变形卷积以及卷积--注意力混合堆叠在前沿规模下的比较仍是开放问题。
 
-## Summary
+## 小结
 
-Starting from a standard ResNet-50, ConvNeXt applied Swin-inspired upgrades one at a time: a 300-epoch modern recipe (+2.7 points), a $1{:}1{:}3{:}1$ stage ratio, a $4 \times 4$ stride-4 patchify stem, a $7 \times 7$ depthwise convolution leading a $4\times$ inverted bottleneck, a single GELU and LayerNorm per block, layer scale, and separate $2 \times 2$ stride-2 downsampling layers. Together these changes reach 82.0% on ImageNet without attention. On $64 \times 64$ Fashion-MNIST, ConvNeXt's body and LayerNorm match a parameter-matched ResNet-18 (~94%), while the coarse $4 \times 4$ patchify stem costs ~2 points.
+从标准 ResNet-50 出发，ConvNeXt 一次施加一个受 Swin 启发的升级：300-epoch 现代配方（+2.7 个百分点）、$1{:}1{:}3{:}1$ 的 stage 比例、$4 \times 4$ 步幅 4 的 patch 化 stem、领衔 $4\times$ 倒置瓶颈的 $7 \times 7$ 逐通道卷积、每块单个 GELU 和 LayerNorm、层缩放，以及独立的 $2 \times 2$ 步幅 2 下采样层。这些改动合在一起，在不用注意力的情况下达到 ImageNet 82.0%。在 $64 \times 64$ 的 Fashion-MNIST 上，ConvNeXt 的 body 与 LayerNorm 追平参数匹配的 ResNet-18（约 94%），而粗糙的 $4 \times 4$ patch 化 stem 损失约 2 个百分点。
 
 ## Exercises
 
-1. **Arithmetic of the depthwise move and kernel enlargement.** In :numref:`tab_convnext_roadmap`, just before the "Large kernels" row, each block expands $c \to 4c$ with a $1 \times 1$ convolution, filters the $4c$ channels with a $3 \times 3$ depthwise convolution, and projects $4c \to c$ with a second $1 \times 1$ convolution. The "Large kernels" step first moves the depthwise convolution to the *front* of the block (where it acts on $c$ channels instead of $4c$) and then enlarges its kernel to $7 \times 7$.
-    1. Count the multiply-adds per spatial pixel of the depthwise layer before the move ($3 \times 3$ on $4c$), after the move ($3 \times 3$ on $c$), and after enlarging to $7 \times 7$ on $c$. Compare the net change against what enlarging to $7 \times 7$ *in place* on $4c$ channels would have cost.
-    1. What fraction of the full `ConvNeXtBlock`'s multiply-adds per pixel ($49c + 8c^2$) does the $7 \times 7$ depthwise convolution account for at $c = 96$ and at $c = 384$?
+1. **逐通道前移与核扩大的算术。** 在 :numref:`tab_convnext_roadmap` 中，紧邻"大核"一行之前，每个块先用 $1 \times 1$ 卷积扩展 $c \to 4c$，再用 $3 \times 3$ 逐通道卷积滤波这 $4c$ 个通道，最后用第二个 $1 \times 1$ 卷积投影 $4c \to c$。"大核"一步先把这个逐通道卷积挪到块的*最前面*（使它作用于 $c$ 个通道而非 $4c$ 个），再把核扩大到 $7 \times 7$。
+    1. 分别数一数移动前（$4c$ 上的 $3 \times 3$）、移动后（$c$ 上的 $3 \times 3$）以及扩大到 $7 \times 7$ 后（$c$ 上）逐通道层在每个空间像素上的乘加数。把净变化与*原地*在 $4c$ 通道上扩大到 $7 \times 7$ 的代价相比。
+    1. 在 $c = 96$ 和 $c = 384$ 时，$7 \times 7$ 逐通道卷积占完整 `ConvNeXtBlock` 每像素乘加数（$49c + 8c^2$）的多大比例？
 
-1. **Where the parameters live in ConvNeXt.**
-    1. For the `ConvNeXt` model of this section ($3{,}376{,}450$ parameters), compute the exact fraction of parameters in (i) the $7 \times 7$ depthwise convolutions, (ii) the $1 \times 1$ expansion and projection layers, (iii) the normalization and layer-scale vectors inside the blocks, (iv) the downsampling layers, and (v) the stem and head.
-    1. Express the parameter count of a `ConvNeXtBlock` and a two-layer `Residual` block (:numref:`sec_resnet`, without a $1 \times 1$ shortcut) as functions of width $c$. By what asymptotic factor is `ConvNeXtBlock` more parameter-efficient for large $c$, and which design choice accounts for that factor?
+1. **ConvNeXt 的参数都住在哪里。**
+    1. 对本节的 `ConvNeXt` 模型（$3{,}376{,}450$ 个参数），计算以下各部分参数的精确比例：(i) $7 \times 7$ 逐通道卷积；(ii) $1 \times 1$ 扩展和投影层；(iii) 块内的归一化和层缩放向量；(iv) 下采样层；(v) stem 和 head。
+    1. 把一个 `ConvNeXtBlock` 和一个两层 `Residual` 块（:numref:`sec_resnet`，不带 $1 \times 1$ 捷径）的参数量表示为宽度 $c$ 的函数。对大的 $c$，`ConvNeXtBlock` 的参数效率高多少渐近倍数？哪个设计选择解释了这一倍数？
 
-1. [code] **Layer scale versus stochastic depth.** Under the roadmap recipe of :numref:`tab_convnext_local`, train `ConvNeXt` with layer-scale initialization $\gamma_0 = 10^{-6}$ (default), with $\gamma_0 = 1$, and with layer scale removed altogether, and compare their training curves. Both layer scale at $10^{-6}$ and stochastic depth (:numref:`sec_training_recipes`) make a deep network effectively shallower at the start of training: contrast how each mechanism works, when during training it is active, and whether it alters the evaluation-time network.
+1. [code] **层缩放对比随机深度。** 在 :numref:`tab_convnext_local` 的路线图配方下，分别以层缩放初始化 $\gamma_0 = 10^{-6}$（默认）、$\gamma_0 = 1$ 以及完全去掉层缩放来训练 `ConvNeXt`，并比较它们的训练曲线。$10^{-6}$ 的层缩放与随机深度（:numref:`sec_training_recipes`）都让深网络在训练开始时实际更浅：对比两种机制各自的原理、在训练期间何时起作用，以及是否改变评估时的网络。
 
-1. [code] **Global Response Normalization (ConvNeXt V2).** ConvNeXt V2 :cite:`woo2023convnextv2` removes layer scale and inserts Global Response Normalization (GRN) right after the GELU inside each block. For a feature map $\mathbf{X}$ with $C$ channels, let $g_c = \|\mathbf{X}_c\|_2$ be the spatial $\ell_2$ norm of channel $c$ and $\bar{g} = \frac{1}{C}\sum_{c=1}^C g_c$. GRN rescales each channel by its relative response with a learnable affine transform and residual:
+1. [code] **全局响应归一化（ConvNeXt V2）。** ConvNeXt V2 :cite:`woo2023convnextv2` 去掉层缩放，在每个块内 GELU 之后插入全局响应归一化（GRN）。对具有 $C$ 个通道的特征图 $\mathbf{X}$，令 $g_c = \|\mathbf{X}_c\|_2$ 为通道 $c$ 的空间 $\ell_2$ 范数，$\bar{g} = \frac{1}{C}\sum_{c=1}^C g_c$。GRN 用一个可学习仿射变换和残差按每个通道的相对响应重新缩放：
    $$\mathrm{GRN}(\mathbf{X})_c = \gamma_c \frac{g_c}{\bar{g} + \epsilon} \mathbf{X}_c + \beta_c + \mathbf{X}_c,$$
-   where $\epsilon = 10^{-6}$ and $\boldsymbol{\gamma}, \boldsymbol{\beta}$ are initialized to zero so GRN begins as the identity. Implement GRN in a few lines of code, insert it into `ConvNeXtBlock` in place of layer scale, and compare validation accuracy under the roadmap recipe of :numref:`tab_convnext_local`.
+   其中 $\epsilon = 10^{-6}$，$\boldsymbol{\gamma}, \boldsymbol{\beta}$ 初始化为零，使 GRN 起初为恒等映射。用几行代码实现 GRN，把它插入 `ConvNeXtBlock` 取代层缩放，并比较 :numref:`tab_convnext_local` 路线图配方下的验证精度。
    :exlabel:`ex_convnext-global-response-normalization`
 
-1. [code] **Depthwise kernel size sweep.** ● Under the recipe of :numref:`tab_convnext_local`, train `ConvNeXt` with $3 \times 3$, $7 \times 7$, and $11 \times 11$ depthwise kernels (padding 1, 3, and 5) and compare parameter counts, multiply-adds, wall-clock time per epoch, and validation accuracy. Why does the wall-clock time per epoch grow much faster from $7 \times 7$ to $11 \times 11$ than the total multiply-add count would suggest?
+1. [code] **逐通道核大小扫描。** ● 在 :numref:`tab_convnext_local` 的配方下，用 $3 \times 3$、$7 \times 7$ 和 $11 \times 11$ 的逐通道核（填充 1、3、5）训练 `ConvNeXt`，比较参数量、乘加数、每 epoch 实际耗时和验证精度。为什么从 $7 \times 7$ 到 $11 \times 11$ 时每 epoch 实际耗时的增长远快于总乘加数所暗示的？
 
-1. [code] **2×2 architecture-by-recipe ablation.** ● The first and last rows of :numref:`tab_convnext_local` compare `CompactResNet18` and `ModernConvNeXt` under the modern AdamW/Mixup/smoothing recipe. Complete the $2 \times 2$ ablation square by training both architectures under Recipe A of :numref:`sec_training_recipes` (momentum SGD, step decay, no Mixup or label smoothing, retuning the peak learning rate). Does the modern training recipe boost both architectures equally?
+1. [code] **架构×配方的 2×2 消融。** ● :numref:`tab_convnext_local` 的第一行和最后一行在现代 AdamW/Mixup/平滑配方下比较了 `CompactResNet18` 和 `ModernConvNeXt`。把两种架构都在 :numref:`sec_training_recipes` 的配方 A（动量 SGD、阶梯衰减、无 Mixup 或标签平滑、重调峰值学习率）下训练，补全这个 $2 \times 2$ 消融方阵。现代训练配方对两种架构的提升是否相同？
 
 [Discussions](https://d2l.discourse.group/t/36762)
 
@@ -991,14 +918,14 @@ ConvNeXt: Modernizing a ResNet Step by Step<br>**controlled ablation vs. Swin-T 
 :::
 :::
 
-::: {.slide title="Did Self-Attention Make Convnets Obsolete in 2021?"}
-[Motivation & The Swin-T Challenge]{.kicker}
+::: {.slide title="2021 年，自注意力让卷积网络过时了吗？"}
+[动机与 Swin-T 挑战]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The 2021 Swin-T challenge:** Swin-T ($4.5\textrm{G}$ MACs) hit **$81.3\%$** ImageNet top-1 vs. **$76.1\%$** for 2015 ResNet-50.
-- **Confounded variables:** Swin-T also changed the 300-epoch AdamW recipe, stage ratio, stem, bottleneck geometry, and normalizer.
-- **ConvNeXt (Liu et al., 2022):** Modernizing ResNet-50 step-by-step reaches **$82.0\%$** with *zero attention layers*.
+- **2021 年的 Swin-T 挑战：** Swin-T（$4.5\textrm{G}$ 乘加）达到 **$81.3\%$** 的 ImageNet top-1，而 2015 年的 ResNet-50 只有 **$76.1\%$**。
+- **被混淆的变量：** Swin-T 同时改变了 300-epoch AdamW 配方、stage 比例、stem、瓶颈几何结构和归一化器。
+- **ConvNeXt（Liu 等，2022）：** 逐步现代化 ResNet-50，在*零注意力层*下达到 **$82.0\%$**。
 :::
 
 ::: {.col .fig .big}
@@ -1007,14 +934,14 @@ ConvNeXt: Modernizing a ResNet Step by Step<br>**controlled ablation vs. Swin-T 
 :::
 :::
 
-::: {.slide title="The Eleven-Step ConvNeXt Modernization Roadmap"}
-[Cumulative ImageNet Ablation]{.kicker}
+::: {.slide title="ConvNeXt 十一步现代化路线图"}
+[累积的 ImageNet 消融]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Step 1 — 300-ep Modern Recipe (+2.7%):** Lifts untouched ResNet-50 from $76.1\% \to 78.8\%$ (46% of the total gain).
-- **Steps 2–6 — Macro & $7 \times 7$ InvBot (+1.8%):** $(3,3,9,3)$ stages, $4 \times 4_{s4}$ patchify stem, depthwise $7 \times 7$ at front of $4\times$ inverted bottleneck ($80.6\%$).
-- **Steps 7–11 — Micro Hygiene (+1.4%):** 1 GELU, 1 LayerNorm, layer scale, and separate $2 \times 2_{s2}$ downsamplers (**$82.0\%$**).
+- **第 1 步——300-ep 现代配方（+2.7%）：** 使未动的 ResNet-50 从 $76.1\% \to 78.8\%$（占总增益的 46%）。
+- **第 2–6 步——宏观与 $7 \times 7$ 倒置瓶颈（+1.8%）：** $(3,3,9,3)$ stage、$4 \times 4_{s4}$ patch 化 stem、领衔 $4\times$ 倒置瓶颈的逐通道 $7 \times 7$（$80.6\%$）。
+- **第 7–11 步——微观卫生（+1.4%）：** 1 个 GELU、1 个 LayerNorm、层缩放和独立的 $2 \times 2_{s2}$ 下采样器（**$82.0\%$**）。
 :::
 
 ::: {.col .fig .big}
@@ -1023,13 +950,13 @@ ConvNeXt: Modernizing a ResNet Step by Step<br>**controlled ablation vs. Swin-T 
 :::
 :::
 
-::: {.slide title="Macro Design: Recipe, 1:1:3:1 Stages & Patchify Stem"}
-[Steps 1–3: Macro Structure]{.kicker}
+::: {.slide title="宏观设计：配方、1:1:3:1 stage 与 patch 化 stem"}
+[第 1–3 步：宏观结构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Stage ratio $(3,4,6,3) \to (3,3,9,3)$ (+0.6%):** Concentrates 50% of blocks in Stage 3 ($14 \times 14$ resolution).
-- **Patchify stem (+0.1% on $224^2$):** Replaces overlapping $7 \times 7_{s2}$ + MaxPool with a non-overlapping $4 \times 4$ stride-4 conv (identical to ViT patch embedding, though too coarse for $64 \times 64$ thumbnails).
+- **stage 比例 $(3,4,6,3) \to (3,3,9,3)$（+0.6%）：** 把 50% 的块集中在 Stage 3（$14 \times 14$ 分辨率）。
+- **patch 化 stem（$224^2$ 上 +0.1%）：** 用不重叠的 $4 \times 4$ 步幅 4 卷积取代重叠的 $7 \times 7_{s2}$ + MaxPool（与 ViT patch 嵌入相同，但对 $64 \times 64$ 的小图而言过于粗糙）。
 :::
 
 ::: {.col .fig .big}
@@ -1038,13 +965,13 @@ ConvNeXt: Modernizing a ResNet Step by Step<br>**controlled ablation vs. Swin-T 
 :::
 :::
 
-::: {.slide title="Block Geometry: Depthwise + 1×1 Mirrors Transformers"}
-[Steps 4–6: Factorization & 7×7 Kernels]{.kicker}
+::: {.slide title="块几何：逐通道 + 1×1 映射 transformer 的分解"}
+[第 4–6 步：分解与 7×7 核]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Move depthwise conv to the front:** Placing $\textrm{DWConv}_{7\times 7}$ *before* the $c \to 4c$ expansion filters $c$ channels instead of $4c$ ($49c$ vs. $196c$ MACs/pixel).
-- **Large spatial kernel for $<6\%$ of block MACs:** Total block compute is $49c + 8c^2$ per pixel; at $c=96$, the $7 \times 7$ spatial filter is only **$6.0\%$** of block MACs ($1.6\%$ at $c=384$).
+- **把逐通道卷积挪到最前：** 把 $\textrm{DWConv}_{7\times 7}$ 放在 $c \to 4c$ 扩展*之前*，滤波 $c$ 个通道而非 $4c$ 个（每像素 $49c$ 对 $196c$ 次乘加）。
+- **大空间核只占块乘加的 $<6\%$：** 块的总算力为每像素 $49c + 8c^2$；在 $c=96$ 时，$7 \times 7$ 空间滤波器只占块乘加的 **$6.0\%$**（$c=384$ 时为 $1.6\%$）。
 :::
 
 ::: {.col .fig .big}
@@ -1053,16 +980,16 @@ ConvNeXt: Modernizing a ResNet Step by Step<br>**controlled ablation vs. Swin-T 
 :::
 :::
 
-::: {.slide title="Micro Design: Why Fewer Activations and Norms Win"}
-[Steps 7–11: Block Hygiene]{.kicker}
+::: {.slide title="微观设计：为什么更少的激活和归一化能赢"}
+[第 7–11 步：块内卫生]{.kicker}
 
-Comparing a ResNet-50 bottleneck against the resulting ConvNeXt block highlights how stripping away redundant activations and normalizations boosted accuracy by $+1.4$ points:
+把 ResNet-50 bottleneck与由此得到的 ConvNeXt 块对比，凸显了剥离冗余激活和归一化如何带来 $+1.4$ 个百分点的提升：
 
 ::: {.cols .vc}
 ::: {.col}
-- **One GELU per block ($+0.7\%$):** Classic ResNet puts ReLU after every conv (3 per block). Keeping only a *single* GELU between the two $1\times 1$ layers (just like a Transformer MLP) yields the largest micro-design jump on the roadmap.
-- **One LayerNorm per block ($+0.2\%$):** Keeps a single per-pixel channel `LayerNorm` right after the $7\times 7$ depthwise conv.
-- **Layer scale $\boldsymbol{\gamma} \in \mathbb{R}^c$ (init $10^{-6}$):** Multiplies the residual branch before addition so deep blocks start near the identity.
+- **每块一个 GELU（$+0.7\%$）：** 经典 ResNet 在每个卷积后放一个 ReLU（每块 3 个）。只保留两个 $1\times 1$ 层之间的*单个* GELU（正如 Transformer MLP），带来路线图上最大的微观设计跃升。
+- **每块一个 LayerNorm（$+0.2\%$）：** 在 $7\times 7$ 逐通道卷积之后紧跟单个逐像素通道 `LayerNorm`。
+- **层缩放 $\boldsymbol{\gamma} \in \mathbb{R}^c$（初始 $10^{-6}$）：** 在相加之前乘在残差分支上，使深层块起初接近恒等映射。
 :::
 
 ::: {.col .fig}
@@ -1071,16 +998,16 @@ Comparing a ResNet-50 bottleneck against the resulting ConvNeXt block highlights
 :::
 :::
 
-::: {.slide title="Separate Downsampling Layers and the Full ConvNeXt-T"}
-[Full Backbone Topology]{.kicker}
+::: {.slide title="独立下采样层与完整的 ConvNeXt-T"}
+[完整骨干拓扑]{.kicker}
 
-Whereas ResNet downsamples *inside* the first residual block of each stage via a stride-2 conv, ConvNeXt places dedicated $\textrm{LayerNorm} + 2\times 2\text{ stride-2 conv}$ patch-merging layers *between* stages ($+0.5\%$):
+ResNet 在每个 stage 的第一个残差块*内部*用步幅 2 卷积下采样，而 ConvNeXt 把专门的 $\textrm{LayerNorm} + 2\times 2\text{ 步幅 2 卷积}$ patch 合并层放在 stage *之间*（$+0.5\%$）：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Zero pooling in the body:** Downsampling is handled entirely by non-overlapping stride-4 ($4\times 4$ stem) and stride-2 ($2\times 2$ inter-stage) convolutions.
-- **Stabilizing normalizations:** Adding `LayerNorm` before each $2\times 2$ stride-2 downsampling conv, after the stem, and after global average pooling prevents activation scale spikes when spatial tokens merge.
-- **Final ImageNet score:** **82.0%** (82.1% with tuned EMA), beating Swin-T's 81.3% at equal FLOPs and higher throughput.
+- **body 中零池化：** 下采样完全由不重叠的步幅 4（$4\times 4$ stem）和步幅 2（stage 间 $2\times 2$）卷积完成。
+- **稳定化的归一化：** 在每个 $2\times 2$ 步幅 2 下采样卷积之前、stem 之后以及全局平均池化之后各加 `LayerNorm`，防止空间 token 合并时激活尺度骤增。
+- **最终 ImageNet 成绩：** **82.0%**（调好 EMA 为 82.1%），以同等 FLOPs 和更高吞吐击败 Swin-T 的 81.3%。
 :::
 
 ::: {.col .fig}
@@ -1089,8 +1016,8 @@ Whereas ResNet downsamples *inside* the first residual block of each stage via a
 :::
 :::
 
-::: {.slide title="Implementing the ConvNeXt Block"}
-[Code Implementation]{.kicker}
+::: {.slide title="实现 ConvNeXt 块"}
+[代码实现]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1103,22 +1030,22 @@ Whereas ResNet downsamples *inside* the first residual block of each stage via a
 :::
 :::
 
-::: {.slide title="Assembling the Full ConvNeXt Class"}
-[Backbone Implementation]{.kicker}
+::: {.slide title="组装完整的 ConvNeXt 类"}
+[骨干实现]{.kicker}
 
-`ConvNeXt` downsamples between stages and ramps drop-path linearly across blocks:
+`ConvNeXt` 在 stage 之间下采样，并使 drop-path 跨块线性爬升：
 
 @convnext-model
 :::
 
-::: {.slide title="Verifying ConvNeXt-Atto Shapes and Parameter Count"}
-[Sanity Check: 3,376,450 Parameters]{.kicker}
+::: {.slide title="验证 ConvNeXt-Atto 的形状与参数量"}
+[健全性检查：3,376,450 个参数]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @convnext-params
 
-- **Compact Atto pyramid:** Depths $(2, 2, 6, 2)$ and widths $(40, 80, 160, 320)$ total $3.38\textrm{M}$ parameters ($1/3$ of ResNet-18).
+- **紧凑的 Atto 金字塔：** 深度 $(2, 2, 6, 2)$、宽度 $(40, 80, 160, 320)$，共 $3.38\textrm{M}$ 参数（ResNet-18 的 $1/3$）。
 :::
 
 ::: {.col .fig}
@@ -1127,31 +1054,31 @@ Whereas ResNet downsamples *inside* the first residual block of each stage via a
 :::
 :::
 
-::: {.slide title="The Shared ModernRecipe Mixin for Fair Ablation"}
-[Controlled Training Protocol]{.kicker}
+::: {.slide title="用于公平消融的共享 ModernRecipe Mixin"}
+[受控训练协议]{.kicker}
 
-`ModernRecipe` fixes the optimizer and regularization for every roadmap step:
+`ModernRecipe` 为路线图的每一步固定优化器与正则化：
 
 @convnext-recipe
 :::
 
-::: {.slide title="Controlled Three-Step Ablation on 64×64 Fashion-MNIST"}
-[Local Modernization Roadmap]{.kicker}
+::: {.slide title="64×64 Fashion-MNIST 上的受控三步消融"}
+[本地现代化路线图]{.kicker}
 
-With `ModernRecipe` fixed, three steps turn a parameter-matched `CompactResNet18` into `ConvNeXt`:
+在 `ModernRecipe` 固定的情况下，三个步骤把参数匹配的 `CompactResNet18` 变成 `ConvNeXt`：
 
 @convnext-roadmap-1
 :::
 
-::: {.slide title="When ImageNet Design Choices Hurt Small-Image Tasks"}
-[Ablation Results & Resolution Pitfall]{.kicker}
+::: {.slide title="当 ImageNet 的设计选择伤害小图任务时"}
+[消融结果与分辨率陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @!convnext-eval
 
-- **Body + LN tie at $\approx 94.0\%$:** Matches `CompactResNet18` when keeping the overlapping stem.
-- **Patchify pitfall ($\approx -2$ points):** Non-overlapping $4 \times 4_{s4}$ stem is too coarse on $64 \times 64$ thumbnails.
+- **body + LN 打平在 $\approx 94.0\%$：** 保留重叠 stem 时与 `CompactResNet18` 相当。
+- **patch 化陷阱（$\approx -2$ 个百分点）：** 不重叠的 $4 \times 4_{s4}$ stem 在 $64 \times 64$ 的小图上过于粗糙。
 :::
 
 ::: {.col .fig}
@@ -1160,15 +1087,15 @@ With `ModernRecipe` fixed, three steps turn a parameter-matched `CompactResNet18
 :::
 :::
 
-::: {.slide title="Frontiers: Masked Pretraining & Global Response Norm"}
-[ConvNeXt V2 & Open Questions]{.kicker}
+::: {.slide title="前沿：掩码预训练与全局响应归一化"}
+[ConvNeXt V2 与开放问题]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\textrm{GRN}(\mathbf{X})_c = \gamma_c \frac{g_c}{\bar{g} + \epsilon}\mathbf{X}_c + \beta_c + \mathbf{X}_c$$
 
-- **Sparse MAE pretraining:** Submanifold sparse convs prevent masked zero-bleeding.
-- **Global Response Norm (GRN):** Normalizes channel L2 norms $g_c = \|\mathbf{X}_c\|_2$ against layer mean $\bar{g}$ to prevent dead/collapsed channels.
+- **稀疏 MAE 预训练：** 子流形稀疏卷积防止掩码零值渗漏。
+- **全局响应归一化（GRN）：** 用层均值 $\bar{g}$ 归一化通道 L2 范数 $g_c = \|\mathbf{X}_c\|_2$，防止通道死亡或坍塌。
 :::
 
 ::: {.col .fig}
@@ -1177,14 +1104,14 @@ $$\textrm{GRN}(\mathbf{X})_c = \gamma_c \frac{g_c}{\bar{g} + \epsilon}\mathbf{X}
 :::
 :::
 
-::: {.slide title="Concept Check: Block FLOPs, Parameters & Layer Scale"}
-[Concept Check]{.kicker}
+::: {.slide title="概念检验：块 FLOPs、参数与层缩放"}
+[概念检验]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Block MAC split ($c=96$):** $7 \times 7$ depthwise costs $49c = 4{,}704$ MACs/px (**only 6.0%**) vs. $8c^2 = 73{,}728$ for the two $1 \times 1$ layers.
-- **2. Why move DW to front:** Filtering $c$ channels instead of $4c$ saves $4\times$ ($49c$ vs. $196c$).
-- **3. LayerScale vs. DropPath:** LayerScale ($\gamma_0 = 10^{-6}$) is a deterministic multiplier kept at eval; DropPath is a random gate turned off ($b \equiv 1$) at eval.
+- **1. 块乘加拆分（$c=96$）：** $7 \times 7$ 逐通道花费 $49c = 4{,}704$ 次乘加/像素（**仅 6.0%**），而两个 $1 \times 1$ 层为 $8c^2 = 73{,}728$。
+- **2. 为什么把逐通道挪到最前：** 滤波 $c$ 个通道而非 $4c$ 个，节省 $4\times$（$49c$ 对 $196c$）。
+- **3. LayerScale 对 DropPath：** LayerScale（$\gamma_0 = 10^{-6}$）是评估时保留的确定性乘子；DropPath 是评估时关闭（$b \equiv 1$）的随机门。
 :::
 
 ::: {.col .fig .big}
@@ -1193,15 +1120,15 @@ $$\textrm{GRN}(\mathbf{X})_c = \gamma_c \frac{g_c}{\bar{g} + \epsilon}\mathbf{X}
 :::
 :::
 
-::: {.slide title="Summary: Key Takeaways from ConvNeXt"}
-[Summary]{.kicker}
+::: {.slide title="小结：ConvNeXt 的要点"}
+[小结]{.kicker}
 
-| Design Dimension | Classic ResNet-50 (2015) | Modernized ConvNeXt-T (2022) | ImageNet Impact & Principle |
+| 设计维度 | 经典 ResNet-50（2015） | 现代化的 ConvNeXt-T（2022） | ImageNet 影响与原理 |
 |:--|:--|:--|:--|
-| **Training recipe** | 90 ep, SGD + step decay, crops/flips | 300 ep, AdamW, Mixup/CutMix, smoothing, EMA | **$+2.7\%$** ($76.1\% \to 78.8\%$); accounts for nearly half the ViT gap |
-| **Stage ratio & stem** | $(3, 4, 6, 3)$ stages; $7\times 7_{s2}$ + max-pool | $(3, 3, 9, 3)$ stages; $4\times 4_{s4}$ patchify conv | **$+0.7\%$** on $224^2$ ImageNet (but $4\times 4_{s4}$ loses $\approx 2\%$ on $64^2$ thumbnails) |
-| **Spatial vs. channel mixing** | Dense $3\times 3$ inside $4\times$ compressed bottleneck | Front $7\times 7$ depthwise conv + $4\times$ inverted bottleneck | **$+1.1\%$**; $49c$ depthwise cost is $\approx 6\%$ of the block's $49c + 8c^2$ MACs at $c=96$ |
-| **Activations & norms** | 3 ReLUs and 3 BatchNorms per block | **1 GELU** and **1 per-pixel LayerNorm** per block | **$+0.9\%$**; removing 2 nonlinearities per block gives $+0.7\%$ alone |
-| **Downsampling & scaling** | Stride-2 conv inside block 1 of stage | Separate $\textrm{LN} + 2\times 2_{s2}$ conv; layer scale $\boldsymbol{\gamma}=10^{-6}$ | **$+0.5\%$** (reaching **$82.0\%$** vs. Swin-T's $81.3\%$ without attention) |
+| **训练配方** | 90 ep、SGD + 阶梯衰减、裁剪/翻转 | 300 ep、AdamW、Mixup/CutMix、平滑、EMA | **$+2.7\%$**（$76.1\% \to 78.8\%$）；占 ViT 差距的近一半 |
+| **stage 比例与 stem** | $(3, 4, 6, 3)$ stage；$7\times 7_{s2}$ + 最大池化 | $(3, 3, 9, 3)$ stage；$4\times 4_{s4}$ patch 化卷积 | $224^2$ ImageNet 上 **$+0.7\%$**（但 $4\times 4_{s4}$ 在 $64^2$ 小图上损失约 $2\%$） |
+| **空间对比通道混合** | $4\times$ 压缩 bottleneck内的稠密 $3\times 3$ | 前置 $7\times 7$ 逐通道卷积 + $4\times$ 倒置瓶颈 | **$+1.1\%$**；$c=96$ 时 $49c$ 的逐通道代价约为块 $49c + 8c^2$ 乘加的 6% |
+| **激活与归一化** | 每块 3 个 ReLU 和 3 个 BatchNorm | 每块 **1 个 GELU** 和 **1 个逐像素 LayerNorm** | **$+0.9\%$**；每块去掉 2 个非线性单独带来 $+0.7\%$ |
+| **下采样与缩放** | stage 第 1 块内的步幅 2 卷积 | 独立的 $\textrm{LN} + 2\times 2_{s2}$ 卷积；层缩放 $\boldsymbol{\gamma}=10^{-6}$ | **$+0.5\%$**（无注意力达到 **$82.0\%$**，超过 Swin-T 的 $81.3\%$） |
 :::
 

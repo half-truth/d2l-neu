@@ -1201,16 +1201,16 @@ Training `PooledVGG` at the same rate, then both final validation accuracies:
 :::
 :::
 
-::: {.slide title="The Stem–Body–Head Macro Blueprint"}
+::: {.slide title="Stem–Body–Head 宏观蓝图"}
 [GoogLeNet: Macro Architecture]{.kicker}
 
-GoogLeNet established the three-part macro template inherited by ResNet, MobileNet, ConvNeXt, and RegNet:
+GoogLeNet 确立了 ResNet、MobileNet、ConvNeXt 和 RegNet 沿用的三段式宏观模板：
 
 ::: {.cols}
 ::: {.col}
-- **Rapidly downsampling stem:** A $7\times 7$ stride-2 conv, stride-2 max-pool, $1\times 1$ conv, $3\times 3$ conv, and second stride-2 max-pool reduce spatial resolution $8\times$ while expanding to 192 channels.
-- **Three-stage Inception body:** Stacks 2, 5, and 2 Inception blocks separated by stride-2 max-pooling ($192$ $\to$ $480$ $\to$ $832$ $\to$ $1024$ channels across 22 total weight layers).
-- **Global average pooling head:** Averages the $1024$ final channels into a 1024-vector feeding one $1024 \to 10$ linear layer.
+- **快速下采样的 Stem：** 一个 $7\times 7$ 步幅 2 卷积、步幅 2 最大池化、$1\times 1$ 卷积、$3\times 3$ 卷积和第二个步幅 2 最大池化，将空间分辨率降低 $8\times$，同时把通道数扩展到 192。
+- **三段式 Inception 主体：** 依次堆叠 2、5、2 个 Inception 块，中间以步幅 2 最大池化分隔（在共 22 个权重层中通道数为 $192$ $\to$ $480$ $\to$ $832$ $\to$ $1024$）。
+- **全局平均池化 Head：** 将最后 $1024$ 个通道平均成一个 1024 维向量，接一个 $1024 \to 10$ 的线性层。
 :::
 
 ::: {.col .fig}
@@ -1219,14 +1219,14 @@ GoogLeNet established the three-part macro template inherited by ResNet, MobileN
 :::
 :::
 
-::: {.slide title="Training GoogLeNet and Comparing All Five Architectures"}
+::: {.slide title="训练 GoogLeNet 并对比五种架构"}
 [Empirical Comparison]{.kicker}
 
-Trained on $96\times 96$ Fashion-MNIST at $\eta_0 = 0.03$, GoogLeNet matches AlexNet's 91% validation accuracy with $8\times$ fewer parameters ($6.0\text{M}$ vs. $46.8\text{M}$):
+在 $96\times 96$ Fashion-MNIST 上以 $\eta_0 = 0.03$ 训练，GoogLeNet 以少 $8\times$ 的参数量（$6.0\text{M}$ 对 $46.8\text{M}$）达到与 AlexNet 相同的 91% 验证精度：
 
 ::: {.cols .vc}
 ::: {.col}
-| Model | Input | Params | MACs | Peak $\eta_0$ | Val Acc |
+| 模型 | 输入 | 参数 | MACs | 峰值 $\eta_0$ | 验证精度 |
 |:--|:--|--:|--:|--:|--:|
 | LeNet (30 ep) | $28^2$ | 0.06M | 0.4M | 2.0 | 88–90% |
 | AlexNet | $224^2$ | 46.8M | 938M | 0.03 | 91% |
@@ -1242,30 +1242,30 @@ Trained on $96\times 96$ Fashion-MNIST at $\eta_0 = 0.03$, GoogLeNet matches Ale
 :::
 :::
 
-::: {.slide title="Concept Check: Block Design & Bottleneck Arithmetic"}
+::: {.slide title="概念检验：块设计与瓶颈算术"}
 [Concept Check]{.kicker}
 
-Test your understanding of blocks, bottlenecks, and pooling heads:
+测试一下你对块、瓶颈和池化头的理解：
 
-1. **Stacked $3\times 3$ vs. $7\times 7$:** A stage operates at $c = 256$ channels. How many parameters does a stack of three $3\times 3$ convolutions require compared with a single $7\times 7$ convolution (ignoring biases), and what receptive field do both span?
-2. **Inception $3\times 3$ bottleneck:** In GoogLeNet's first Inception block ($c_{\textrm{i}} = 192$), branch 2 reduces $192 \to 96$ with a $1\times 1$ conv before a $3\times 3$ conv emitting $128$ channels. By what factor does the $1\times 1$ reduction shrink the branch's weight count compared with a direct $192 \to 128$ $3\times 3$ conv?
+1. **堆叠 $3\times 3$ 对比 $7\times 7$：** 某个阶段工作在 $c = 256$ 个通道上。三个 $3\times 3$ 卷积的堆叠与单个 $7\times 7$ 卷积（忽略偏置）各需要多少参数？两者的感受野各覆盖多大范围？
+2. **Inception $3\times 3$ 瓶颈：** 在 GoogLeNet 的第一个 Inception 块中（$c_{\textrm{i}} = 192$），分支 2 先用 $1\times 1$ 卷积把 $192$ 降到 $96$，再用输出 $128$ 个通道的 $3\times 3$ 卷积。与直接的 $192 \to 128$ $3\times 3$ 卷积相比，$1\times 1$ 降维把该分支的权重数量缩减了多少倍？
 
 ::: {.d2l-note .fragment .fade-up}
 **Answers:**
 
-1. Both span a **$7\times 7$ receptive field**. Three $3\times 3$ layers use $3 \cdot 9 \cdot 256^2 = 1{,}769{,}472$ weights versus $49 \cdot 256^2 = 3{,}211{,}264$ for one $7\times 7$ layer—saving $1.44\text{M}$ weights ($45\%$) while adding two extra ReLU nonlinearities.
-2. Direct $3\times 3$: $9 \cdot 192 \cdot 128 = 221{,}184$ weights. With the $1\times 1$ bottleneck: $192 \cdot 96 + 9 \cdot 96 \cdot 128 = 18{,}432 + 110{,}592 = 129{,}024$ weights (a **$1.71\times$ reduction**).
+1. 两者的感受野都是 **$7\times 7$**。三个 $3\times 3$ 层使用 $3 \cdot 9 \cdot 256^2 = 1{,}769{,}472$ 个权重，而单个 $7\times 7$ 层需要 $49 \cdot 256^2 = 3{,}211{,}264$ 个——节省 $1.44\text{M}$ 个权重（$45\%$），还额外增加了两个 ReLU 非线性。
+2. 直接的 $3\times 3$：$9 \cdot 192 \cdot 128 = 221{,}184$ 个权重。带 $1\times 1$ 瓶颈：$192 \cdot 96 + 9 \cdot 96 \cdot 128 = 18{,}432 + 110{,}592 = 129{,}024$ 个权重（缩减 **$1.71\times$**）。
 :::
 :::
 
-::: {.slide title="Summary: Key Takeaways from VGG, NiN, and GoogLeNet"}
+::: {.slide title="小结：VGG、NiN 与 GoogLeNet 的要点"}
 [Summary]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **VGG ($3 \times 3$ blocks):** Parameterizes network topology via `(num_convs, c)` stage tuples.
-- **NiN ($1 \times 1$ + GAP):** Mixes channels per pixel and eliminates $>90\%$ of weights by replacing dense heads with Global Average Pooling.
-- **GoogLeNet (Stem–Body–Head):** Multi-scale Inception branches with $1 \times 1$ bottlenecks inside the universal 3-part backbone layout.
+- **VGG（$3 \times 3$ 块）：** 通过 `(num_convs, c)` 阶段元组参数化网络拓扑。
+- **NiN（$1 \times 1$ + GAP）：** 逐像素混合通道，并用全局平均池化取代密集头，消除了 $>90\%$ 的权重。
+- **GoogLeNet（Stem–Body–Head）：** 多尺度 Inception 分支配以 $1 \times 1$ 瓶颈，嵌在通用的三段式骨干布局中。
 :::
 
 ::: {.col .fig .big}
