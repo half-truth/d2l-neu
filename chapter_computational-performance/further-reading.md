@@ -1,224 +1,224 @@
-# Further Reading
+# 延伸阅读
 :label:`sec_performance-further-reading`
 
-The sections of this chapter teach one representative of each idea: one
-roofline with one memory bandwidth, one GPU and its links, one compiler per
-framework, three ways to save memory on one card, one collective algorithm,
-one way to divide a model's state among GPUs, and one transformer made fast
-on one machine. Two open-access books make natural companions to the whole
-chapter: [How to Scale Your Model](https://jax-ml.github.io/scaling-book/)
-(Austin et al., 2025) works out rooflines, sharding notation, and collective
-costs for TPUs and GPUs, and [The Ultra-Scale Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook)
-(Hugging Face, 2025) surveys memory budgets, data parallelism, ZeRO, and
-multi-node parallelism with empirical measurements. For a quick introduction
-to the three regimes of :numref:`sec_perf_model`, see Horace He's essay
-:cite:`He.2022`.
+本章各节为每个思想各讲授一个代表：一条屋顶线对应一种内存带宽，
+一块 GPU 及其互联，每个框架一种编译器，单卡上节省内存的三种
+方法，一种集合通信算法，一种在 GPU 之间划分模型状态的方法，
+以及一台机器上被加速的 Transformer。有两本开放获取的书是整章
+的天然伴侣：[How to Scale Your Model](https://jax-ml.github.io/scaling-book/)
+（Austin 等，2025）推演了 TPU 与 GPU 的屋顶线、
+分片记法与
+集合通信开销，[The Ultra-Scale Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook)
+（Hugging Face，2025）则以实测数据综述了内存预算、数据并行、
+ZeRO 与多节点并行。如需快速
+了解 :numref:`sec_perf_model` 的三种区制，可参阅 Horace He
+的文章 :cite:`He.2022`。
 
-## Measuring and Modeling
+## 度量与建模
 
-### Finer Performance Models
+### 更精细的性能模型
 
-The roofline of :numref:`sec_perf_model` :cite:`Williams.Waterman.Patterson.2009`
-errs in both directions. Some kernels run above its bandwidth roof because
-tensors that fit in the 72 MB L2 cache or shared memory arrive faster than
-$\beta$. The cache-aware roofline :cite:`Ilic.Pratas.Sousa.2014` draws one
-bandwidth roof per level of the memory hierarchy, and
-:citet:`Yang.Wang.Farrell.ea.2020` read these per-level bytes from hardware
-counters for deep learning kernels. Other kernels stay below the roof because
-they keep too few bytes in flight (Little's law, :numref:`subsec_hw-gpu`).
-:citet:`Volkov.2016` shows that independent instructions within one thread can
-stand in for extra warps, and that earlier GPU performance models mispredict
-throughput by up to 1.7 times by misapplying Little's law.
+:numref:`sec_perf_model` 的屋顶线
+:cite:`Williams.Waterman.Patterson.2009` 在两个
+方向上都会出偏差。一些 kernel 会跑到带宽屋顶线之上，因为能放进
+72 MB L2 缓存或共享内存的张量到达速度快于 $\beta$。缓存感知的屋顶线
+:cite:`Ilic.Pratas.Sousa.2014` 为内存层级的每一层各画一条带宽屋顶线，
+:citet:`Yang.Wang.Farrell.ea.2020` 则从硬件计数器读取深度学习 kernel
+的每层字节数。另一些 kernel 停留在屋顶线之下，因为它们在途的
+字节数太少（Little 定律，:numref:`subsec_hw-gpu`）。
+:citet:`Volkov.2016` 指出，单个线程内的独立指令可以
+替代额外的 warp，而早期 GPU 性能模型因误用 Little 定律，对吞吐量的
+预测误差高达 1.7 倍。
 
-### Device Timers and System Profilers
+### 设备计时器与系统分析器
 
-`d2l.Benchmark` (:numref:`sec_perf_model`) drains the queue before reading the
-clock, which would slow a live training loop. CUDA events
-(`torch.cuda.Event`) take timestamps on the GPU's stream without draining it,
-though their interval includes any gaps in which the GPU waited for the host.
-The profiler of :numref:`subsec_perf-profiler` separates busy from idle time
-for one process and exports traces for Perfetto. NVIDIA's Nsight Systems
-places OS threads, memory copies, and NCCL calls across all processes on one
-timeline, while Nsight Compute measures a single kernel against both roofs.
+`d2l.Benchmark`（:numref:`sec_perf_model`）在读时钟前
+会清空队列，这会拖慢
+真实的训练循环。CUDA 事件（`torch.cuda.Event`）在 GPU 的流上取时间戳
+而无需清空队列，不过其时间间隔包含了 GPU 等待主机的时间间隙。
+:numref:`subsec_perf-profiler` 的分析器为单个进程区分忙碌与空闲时间，
+并导出 Perfetto 轨迹。NVIDIA 的 Nsight Systems
+把所有进程的 OS 线程、内存拷贝和 NCCL 调用放到同一条时间线上，而
+Nsight Compute 则对照两条屋顶线度量单个 kernel。
 
-### The Input Pipeline
+### 输入流水线
 
-Readers who train on images or audio often meet a starved data loader before
-they meet Python overhead: the GPU waits while the CPU decodes and augments
-the next minibatch. When the host has fewer free cores than the GPU needs
-(:numref:`subsec_hw-cpu`), decoding can move to the GPU (e.g., via NVIDIA
-DALI). :citet:`Mohan.Phanishayee.Raniwala.ea.2021` analyze data stalls across
-training jobs and remove much of the stall time with a training-aware cache
-and shared preprocessing across hyperparameter sweeps.
+在图像或音频上训练的读者，往往先遇到饥饿的数据加载器，然后才会
+遇到 Python 开销：CPU 在解码和增广下一个小批量时，
+GPU 在等待。
+当主机空闲核数少于 GPU 的所需时（:numref:`subsec_hw-cpu`），解码可以移到
+GPU 上（例如通过 NVIDIA DALI）。:citet:`Mohan.Phanishayee.Raniwala.ea.2021`
+分析了多个训练作业中的数据停顿，并通过训练感知的缓存与
+超参数扫描间的共享预处理消除了大部分停顿时间。
 
-### Utilization and Time to a Target Loss
+### 利用率与达到目标损失的时间
 
-The kernel breakdown that ends the case study (:numref:`subsec_ft-account`)
-was carried out for BERT by :citet:`Ivanov.Dryden.Ben-Nun.ea.2021`, who fused
-the bandwidth-bound kernels between matrix products to speed up an encoder
-layer by $1.3\times$. The case study's `MFU` column is the standard metric
-reported for large training runs :cite:`chowdhery2022palm`. *Hardware FLOPs
-utilization* (HFU) also counts recomputed FLOPs, so under activation
-checkpointing it exceeds MFU :cite:`Korthikanti.Casper.Lym.ea.2022`; only MFU
-compares systems fairly because it credits only the work the model requires.
+案例研究结尾的 kernel 分解（:numref:`subsec_ft-account`）由
+:citet:`Ivanov.Dryden.Ben-Nun.ea.2021` 针对 BERT 完成，他们把矩阵乘之间的
+带宽受限 kernel 融合起来，将一个编码器层加速了 $1.3\times$。
+案例研究的 `MFU` 列是大型训练运行报告的标准指标
+:cite:`chowdhery2022palm`。*硬件 FLOPs 利用率*（HFU）还会计入
+重算的 FLOPs，因此在激活检查点机制下它会超过 MFU
+:cite:`Korthikanti.Casper.Lym.ea.2022`；只有 MFU 才能公平地比较系统，
+因为它只计入模型所需的工作。
 
-Throughput in tokens per second rewards any change that shortens a step, even
-one that requires more steps to converge. The modded-nanoGPT speedrun
-:cite:`Jordan.2024` therefore ranks changes by wall-clock time to train a GPT
-to a fixed validation loss on eight GPUs, pairing compiled kernels and
-low-precision formats with the Muon optimizer (:numref:`sec_muon`).
+以 token/秒计的吞吐量会奖励任何缩短一步时间的改动，哪怕这种改动
+需要更多步才能收敛。modded-nanoGPT speedrun :cite:`Jordan.2024` 因此
+按把 GPT 在八块 GPU 上训练到固定验证损失所需的墙钟时间来为改动
+排名，将编译后的 kernel 与低精度格式同 Muon 优化器
+（:numref:`sec_muon`）搭配使用。
 
-## Hardware and Number Formats
+## 硬件与数值格式
 
-### Other Accelerators
+### 其他加速器
 
-The roofline analysis applies unchanged to accelerators beyond
-:numref:`tab_gpu_specs`. AMD's Instinct MI355X, Google's TPU7x, Intel's
-Gaudi 3, and AWS's Trainium2 all pair stacked HBM with matrix units. Their
-bf16 ridge points range from about 230 FLOP/byte (Trainium2) to over 450
-(Gaudi 3), $1.4\times$ to $3\times$ the 164 FLOP/byte of our RTX 4090, making
-fusion and narrow formats even more important.
+屋顶线分析原封不动地适用于 :numref:`tab_gpu_specs` 之外的加速器。
+AMD 的 Instinct MI355X、Google 的 TPU7x、Intel 的 Gaudi 3 与
+AWS 的 Trainium2 都将堆叠 HBM 与矩阵单元配对。它们的 bf16 脊点
+约从 230 FLOP/字节（Trainium2）到超过 450（Gaudi 3），是我们
+RTX 4090 的 164 FLOP/字节的 $1.4\times$ 到 $3\times$，这使得融合与
+窄格式更为重要。
 
-### Unified Memory
+### 统一内存
 
-Single-stream decoding runs no faster than memory bandwidth divided by the
-weight bytes (:numref:`subsec_hw-two-workloads`), provided the weights fit.
-Apple's M3 Ultra shares up to 512 GB of memory between CPU and GPU at
-819 GB/s. A 70B model in 8 bits (~70 GB) does not fit on a 24 GB card, whereas
-on the M3 Ultra the bandwidth bound allows roughly a dozen tokens per second.
-Such unified-memory machines trade a lower compute roof for high capacity,
-suiting single-stream inference rather than training.
+单流解码的速度不会快于内存带宽除以权重字节数
+（:numref:`subsec_hw-two-workloads`），前提是权重放得下。Apple 的 M3 Ultra
+在 CPU 与 GPU 之间共享多达 512 GB 内存，
+带宽 819 GB/s。
+8 位的 70B 模型（约 70 GB）放不进 24 GB 显卡，而在 M3 Ultra 上，带宽下界
+允许大约每秒十几个 token。这类统一内存的机器以较低的计算屋顶
+换取大容量，更适合单流推断而非训练。
 
-### Block-Scaled Formats in Detail
+### 块缩放格式详解
 
-The block scales of :numref:`subsec_hw-gpu` add a small bit overhead. In the
-OCP microscaling formats :cite:`Rouhani.Zhao.More.ea.2023`, an 8-bit
-power-of-two scale shared by 32 values adds 0.25 bits per value. NVIDIA's
-NVFP4 shares an fp8 scale among 16 values (0.5 bits per value) plus one fp32
-scale per tensor, allowing each block's largest value to map near 6 (the top
-of the fp4 range) rather than only within a factor of two. Either way, a
-4-bit weight or activation costs at most 4.5 bits.
+:numref:`subsec_hw-gpu` 的块缩放增加了少量比特开销。在 OCP microscaling
+格式 :cite:`Rouhani.Zhao.More.ea.2023` 中，由 32 个值共享的 8 位 2 的幂
+缩放每值增加 0.25 比特。NVIDIA 的 NVFP4 在 16 个值之间共享一个 fp8
+缩放（每值 0.5 比特），
+外加每个张量一个 fp32 缩放，
+使每个块的最大值可以映射到接近 6（fp4 范围的顶端），
+而不只是在一个 2 倍因子之内。无论如何，一个 4 比特的权重或激活最多耗费 4.5 比特。
 
-## Compilers and Kernels
+## 编译器与 kernel
 
-### Writing Fused Kernels
+### 编写融合 kernel
 
-The compilers of :numref:`sec_compilation` fuse elementwise chains and
-reductions (:cite:`Ansel.Yang.He.ea.2024` for PyTorch 2), but they do not
-discover tiled algorithmic rewrites such as FlashAttention. Triton
-:cite:`Tillet.Kung.Cox.2019` (and JAX's Pallas) makes a tensor tile the unit
-of programming: the author specifies the tiling and on-chip buffering while
-the compiler manages threads, vector instructions, and shared memory.
-FlashAttention-2 :cite:`Dao.2024` parallelizes across query tiles, and
-FlashAttention-3 :cite:`Shah.Bikshandi.Zhang.ea.2024` overlaps data movement
-with tensor-core products and exponentials on Hopper GPUs while adding fp8
-support.
+:numref:`sec_compilation` 的编译器会融合逐元素链与归约
+（PyTorch 2 见 :cite:`Ansel.Yang.He.ea.2024`），
+但它们发现不了
+诸如 FlashAttention 之类的分块算法改写。Triton
+:cite:`Tillet.Kung.Cox.2019`（以及 JAX 的 Pallas）把张量分块作为
+编程单元：作者指定分块与片上缓冲，而编译器则管理线程、
+向量指令与共享内存。FlashAttention-2 :cite:`Dao.2024` 沿查询
+分块并行，FlashAttention-3 :cite:`Shah.Bikshandi.Zhang.ea.2024`
+在 Hopper GPU 上让数据搬运与张量核乘法及指数运算重叠，
+同时增加了 fp8 支持。
 
-### Compile Time at Scale
+### 规模化下的编译时间
 
-Compiling a small step (:numref:`subsec_comp-wholestep`) takes seconds,
-whereas compiling a large model can take minutes per process and shape.
-Regional compilation compiles a repeated block (such as a Transformer layer)
-once for all its copies (`torch.compiler.nested_compile_region`), and
-persistent caches share compiled artifacts across processes
-(`torch.compiler.save_cache_artifacts`, `jax_compilation_cache_dir`).
-Autotuning (`mode='max-autotune'` in PyTorch; built into XLA) benchmarks
-multiple matrix-product tilings at compile time, trading a longer initial
-compilation for faster steps (:numref:`subsec_comp-wholestep`).
+编译一个小步骤（:numref:`subsec_comp-wholestep`）只需数秒，
+而编译一个大模型
+每个进程每种形状可能需要数分钟。区域编译对重复的块（如
+Transformer 层）只编译一次供所有副本使用
+（`torch.compiler.nested_compile_region`），持久缓存则跨进程
+共享编译产物（`torch.compiler.save_cache_artifacts`、`jax_compilation_cache_dir`）。
+自动调优（PyTorch 中为 `mode='max-autotune'`；XLA 内置）在编译时对
+多种矩阵乘分块进行基准测试，用更长的初始编译换取更快的步骤
+（:numref:`subsec_comp-wholestep`）。
 
-### Kernel Replay in Training
+### 训练中的 kernel 重放
 
-A recorded CUDA graph fixes shapes and memory addresses
-(:numref:`subsec_comp-overhead`). The CUDA graph trees behind
-`mode='reduce-overhead'` record forward and backward passes once per shape in
-a shared memory pool. Tensors retained across steps (such as a logged loss)
-are overwritten on the next replay unless cloned, and when the runtime cannot
-detect a step boundary automatically, `torch.compiler.cudagraph_mark_step_begin`
-marks it explicitly.
+录制的 CUDA 图固定了形状与内存地址
+（:numref:`subsec_comp-overhead`）。`mode='reduce-overhead'` 背后的
+CUDA graph trees 在共享内存池中按形状各录制一次前向与反向传播。
+跨步骤保留的张量（如记录日志的损失）
+在下一次重放时会被覆写，
+除非先克隆；当运行时无法自动检测步骤边界时，
+`torch.compiler.cudagraph_mark_step_begin` 会显式标记。
 
-### Exporting and Earlier Graph Designs
+### 导出与早期的计算图设计
 
-A captured graph can also run outside Python: `torch.export` captures a full
-graph strictly without graph breaks, and a jitted JAX function lowers to
-StableHLO for deployment on mobile, web, and serving runtimes. Earlier
-frameworks such as Theano :cite:`Bergstra.Breuleux.Bastien.ea.2010` and
-TensorFlow 1 :cite:`Abadi.Barham.Chen.ea.2016` required users to construct
-static symbolic graphs explicitly; tracing compilers recover the same whole-program
-graph from ordinary eager code :cite:`Frostig.Johnson.Leary.2018`.
+捕获的图还可以在 Python 之外运行：`torch.export` 严格无图断点地捕获
+完整计算图，经 JIT 编译的 JAX 函数则降级为 StableHLO，用于在
+移动端、Web 和服务运行时上部署。Theano
+:cite:`Bergstra.Breuleux.Bastien.ea.2010` 与 TensorFlow 1
+:cite:`Abadi.Barham.Chen.ea.2016` 等早期框架要求用户显式构造静态符号图；
+追踪编译器则从普通的命令式（eager）代码中恢复同样的整程序图
+:cite:`Frostig.Johnson.Leary.2018`。
 
-## Memory
+## 内存
 
-### Smaller Optimizer State
+### 更小的优化器状态
 
-Adam's two moment estimates occupy 8 of the 16 bytes per parameter in
-:numref:`subsec_mp-anatomy`. Rather than sharding them across GPUs
-(:numref:`sec_sharding`), 8-bit Adam :cite:`Dettmers.Lewis.Shleifer.ea.2022`
-quantizes both moments block-by-block to 2 bytes per parameter without losing
-accuracy, while Adafactor :cite:`Shazeer.Stern.2018` omits the first moment
-and factors the second moment into row and column sums.
+Adam 的两个矩估计占 :numref:`subsec_mp-anatomy` 中每参数
+16 字节里的 8 字节。
+8 位 Adam :cite:`Dettmers.Lewis.Shleifer.ea.2022` 不是把它们在 GPU 间分片
+（:numref:`sec_sharding`），而是逐块量化这两个矩，压到每参数 2 字节而不
+损失精度；Adafactor :cite:`Shazeer.Stern.2018` 则省略第一个矩，并把第二
+个矩分解为行和与列和。
 
-### Offloading to Host Memory and Disk
+### 卸载到主机内存与磁盘
 
-Host DRAM is an order of magnitude larger and cheaper than GPU memory.
-ZeRO-Offload :cite:`Ren.Rajbhandari.Aminabadi.ea.2021` keeps fp32 master
-weights and Adam moments in host memory and runs the optimizer update on the
-CPU, leaving only 16-bit weights and gradients on the GPU; ZeRO-Infinity
-:cite:`Rajbhandari.Ruwase.Rasley.ea.2021` extends offloading to NVMe drives.
+主存 DRAM 比 GPU 显存大一个数量级且更便宜。
+ZeRO-Offload :cite:`Ren.Rajbhandari.Aminabadi.ea.2021` 把 fp32 主权重与
+Adam 矩保存在主存中，并在 CPU 上运行优化器更新，GPU 上只留
+16 位权重与梯度；ZeRO-Infinity :cite:`Rajbhandari.Ruwase.Rasley.ea.2021`
+则将卸载扩展到 NVMe 驱动器。
 
-### Choosing What to Recompute
+### 选择重算什么
 
-Storing only block inputs (:numref:`subsec_mp-checkpointing`,
-:cite:`Chen.Xu.Zhang.ea.2016`) is one point on a trade-off curve. Binomial
-checkpointing :cite:`Griewank.Walther.2008` minimizes recomputation for a
-fixed number of stored states in a chain, and Checkmate
-:cite:`Jain.Jain.Nrusimha.ea.2020` solves general computation graphs via
-integer linear programming. Modern compilers also apply selective
-recomputation automatically (AOTAutograd's min-cut partitioner in PyTorch) or
-via explicit policies (`jax.checkpoint_policies` in JAX).
+只存储块输入（:numref:`subsec_mp-checkpointing`、
+:cite:`Chen.Xu.Zhang.ea.2016`）是权衡曲线上的一点。二项式检查点
+:cite:`Griewank.Walther.2008` 在链中固定数量的存储状态下
+最小化重计算，
+Checkmate :cite:`Jain.Jain.Nrusimha.ea.2020` 则通过整数线性规划
+求解一般计算图。现代编译器也会自动应用选择性重计算（PyTorch 中为
+AOTAutograd 的最小割划分器），或通过显式策略实现（JAX 的
+`jax.checkpoint_policies`）。
 
-### Fragmentation and Preallocation
+### 碎片与预分配
 
-When tensor shapes vary across steps, PyTorch's caching allocator can split
-free memory into non-contiguous fragments ("reserved but unallocated");
-setting `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` allows segments to
-grow in place. In JAX, the default allocator preallocates 75% of GPU memory on
-startup (`XLA_PYTHON_CLIENT_PREALLOCATE=false` disables preallocation, and
-`XLA_PYTHON_CLIENT_ALLOCATOR=vmm` uses CUDA virtual memory management).
+当张量形状在各步骤间变化时，PyTorch 的缓存分配器可能把空闲内存
+分割成不连续的碎片（“已预留但未分配”）；设置
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` 允许段原地增长。
+JAX 中默认分配器在启动时预分配 75% 的 GPU 显存
+（`XLA_PYTHON_CLIENT_PREALLOCATE=false` 可禁用预分配，
+`XLA_PYTHON_CLIENT_ALLOCATOR=vmm` 则使用 CUDA 虚拟内存管理）。
 
-## Communication and Scale
+## 通信与规模化
 
-### Collective Algorithms beyond the Ring
+### 环形之外的集合通信算法
 
-The ring allreduce (:numref:`subsec_mg-ring`) minimizes total bytes moved but
-takes $2(k-1)$ sequential hops. Tree algorithms scale their hop count as
-$\log_2 k$, and NCCL pairs two complementary binary trees so that every device
-is a leaf in one and an internal node in the other. When $k$ is a power of
-two, recursive halving and doubling achieves the ring's byte volume in
-$2\log_2 k$ steps :cite:`Thakur.Rabenseifner.Gropp.2005`.
+环形 allreduce（:numref:`subsec_mg-ring`）最小化了移动的总字节数，但
+需要 $2(k-1)$ 个串行跳步。树形算法的跳步数随 $\log_2 k$ 增长，
+NCCL
+将两棵互补的二叉树配对，使每个设备在其中一棵中是叶节点，
+在另一棵中是内部节点。当 $k$ 是 2 的幂时，递归的折半与倍增能以 $2\log_2 k$ 步
+达到环形的字节量 :cite:`Thakur.Rabenseifner.Gropp.2005`。
 
-### Parameter Servers and Asynchronous Updates
+### 参数服务器与异步更新
 
-Before collective libraries became standard, distributed training aggregated
-gradients on parameter servers :cite:`Dean.Corrado.Monga.ea.2012,Li.Andersen.Park.ea.2014`,
-supporting asynchronous updates and local SGD :cite:`Stich.2019`. Because
-stale gradients alter optimization dynamics, synchronous allreduce/ZeRO
-(:cite:`Li.Zhao.Varma.ea.2020,Rajbhandari.Rasley.Ruwase.ea.2020`) is now
-standard for dense models, while parameter servers remain common for massive
-sparse recommender tables (:numref:`chap_recsys`).
+在集合通信库成为标准之前，分布式训练在参数服务器上
+聚合梯度
+:cite:`Dean.Corrado.Monga.ea.2012,Li.Andersen.Park.ea.2014`，支持异步更新
+与局部 SGD :cite:`Stich.2019`。由于过期的梯度会改变优化动力学，同步的
+allreduce/ZeRO（:cite:`Li.Zhao.Varma.ea.2020,Rajbhandari.Rasley.Ruwase.ea.2020`）
+如今已是稠密模型的标准做法，而参数服务器在超大规模
+稀疏推荐表（:numref:`chap_recsys`）中仍然常见。
 
-### Parallelism Interfaces and Beyond One Machine
+### 并行接口与超越单机
 
-PyTorch exposes each parallelism strategy through a composable API
-(`DistributedDataParallel`, `fully_shard`, `torch.distributed.tensor.parallel`,
-`torch.distributed.pipelining`) on a device mesh, whereas JAX expresses all of
-them declaratively via array placements on a named mesh compiled with GSPMD
-/ Shardy :cite:`Xu.Lee.Chen.ea.2021`. Multi-node tensor, pipeline, and expert
-parallelism :cite:`shoeybi2019megatron,Narayanan.Shoeybi.Casper.ea.2021,Lepikhin.Lee.Xu.ea.2021`
-(:numref:`chap_lm_parallelism`), fp8 training
+PyTorch 通过设备网格上的可组合 API
+（`DistributedDataParallel`、`fully_shard`、`torch.distributed.tensor.parallel`、
+`torch.distributed.pipelining`）暴露每种并行策略，而 JAX 通过命名网格上的
+数组放置以声明式方式表达这一切，再经 GSPMD/Shardy 编译
+:cite:`Xu.Lee.Chen.ea.2021`。多节点张量、流水线与专家并行
+:cite:`shoeybi2019megatron,Narayanan.Shoeybi.Casper.ea.2021,Lepikhin.Lee.Xu.ea.2021`
+（:numref:`chap_lm_parallelism`）、fp8 训练
 :cite:`Micikevicius.Stosic.Burgess.ea.2022,Liu.Feng.Xue.ea.2024`
-(:numref:`sec_lm_low_precision`), continuous batching and PagedAttention
+（:numref:`sec_lm_low_precision`）、连续批处理与 PagedAttention
 :cite:`Yu.Jeong.Kim.ea.2022,Kwon.Li.Zhuang.ea.2023`
-(:numref:`chap_lm_serving`), and weight quantization
-(:numref:`chap_lm_compression`) are developed in the Language Models part.
+（:numref:`chap_lm_serving`），以及权重量化
+（:numref:`chap_lm_compression`）将在语言模型部分展开。
 
 [Discussions](https://d2l.discourse.group/t/36854)

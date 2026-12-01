@@ -22,10 +22,12 @@
 - 第 9 章 optimization：13 文件全部译完、lint 通过（提交 `9`，2026-12-01 推送）
 - 第 10 章 attention：9 文件全部译完、lint 通过（提交 `10`，2026-12-01 推送）
 - 第 11 章 transformers：9 文件全部译完、lint 通过（提交 `11`，2026-12-01 推送；7 个文件由 subagent 并行翻译，kicker 统一补译）
+- 第 12 章 recurrent-modern：11 文件全部译完、lint 通过（提交 `12`，2026-12-01 本地提交；atomcode/opencode 混合并行翻译，失败项均复核确认翻译成功）
+- 第 13 章 computational-performance：11 文件全部译完、lint 通过（提交 `13`，2026-12-01 本地提交；multi-gpu-practice 幻灯片区曾遭结构性误删，已从 HEAD 提取重译并修复 tab 配对）
 
-## 下一步：第 12 章 recurrent-modern
+## 下一步：第 14 章 reinforcement-learning
 
-后续按章节号 = 提交号推进（见下方章节顺序）。用户要求 subagent 每批最多 2–3 个并行。
+后续按章节号 = 提交号推进（见下方章节顺序）。用户要求 subagent 每批最多 2–3 个并行（后放宽至 5，atomcode 与 opencode 免费额度轮换）。
 
 ## 后续章节（章节号 = 提交号，见任务列表）
 

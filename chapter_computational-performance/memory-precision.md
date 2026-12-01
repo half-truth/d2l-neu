@@ -1,26 +1,26 @@
-# Memory and Precision
+# 内存与精度
 :label:`sec_memory_precision`
 
-The previous sections asked how fast a training step runs; a step that does not
-fit in GPU memory does not run at all. Our 1B-parameter GPT trained with Adam
-in fp32 stores four fp32 values per parameter—the weight, its gradient, and
-Adam's two moment estimates—consuming $16N \approx 15.1$ GiB of a 24 GiB
-RTX 4090 before reading a single token. The remaining ~9 GiB must hold the
-*activations* saved by the forward pass for backpropagation, which take
-several megabytes per token. As a result, only two or three sequences of 1,024
-tokens fit on the card, whereas large language models train on global batches
-of half a million to several million tokens :cite:`brown2020language`.
+前几节讨论的是一个训练步要跑多快；而一个放不进 GPU 内存的训练步
+则根本跑不起来。我们的 10 亿参数 GPT 用 Adam 在 fp32 下训练时，
+每个参数要存四个 fp32 值——权重本身、它的梯度，以及
+Adam 的两个矩估计——在读取第一个词元之前就要消耗掉 24 GiB
+RTX 4090 中 $16N \approx 15.1$ GiB 的内存。剩下的约 9 GiB 必须容纳
+前向传播为反向传播保存的*激活*，这部分每个词元要占
+数兆字节。结果，卡上只放得下两三个
+1,024 词元的序列，而大型语言模型训练时全局批量要用到
+五十万到数百万词元 :cite:`brown2020language`。
 
-The memory of a training step consists of a fixed parameter term proportional
-to $N$ and an activation term proportional to the number of tokens $n$. In
-this section we count both for our GPT, verify the count against measured peak
-memory, and study three techniques that act on the activation term or the
-micro-batch size: *mixed precision* (computing in 16 bits), *activation
-checkpointing* (recomputing activations during the backward pass instead of
-storing them), and *gradient accumulation* (splitting a large global batch
-into sequential micro-batches). None of the three shrinks the $16N$ bytes of
-parameter state; dividing that state across GPUs is the subject of
-:numref:`sec_sharding`.
+一个训练步的内存由与 $N$ 成正比的固定参数项，以及与词元数 $n$ 成正比的
+激活项组成。本节中我们针对我们的 GPT 把这两项都数一遍，
+将计数与实测峰值内存对照验证，并研究作用于激活项或
+微批量大小的三种技术：*混合精度*（用 16 位计算）、*激活
+检查点*（在反向传播中重新计算激活而非
+存储它们），以及*梯度累积*（把一个大的全局批量
+拆成顺序执行的多个微批量）。三者都无法
+缩小 $16N$ 字节的参数状态；把这部分状态分摊到多块
+GPU 上是
+:numref:`sec_sharding` 的主题。
 
 ```{.python .input #memory-precision-memory-and-precision}
 %%tab pytorch
@@ -58,24 +58,24 @@ from torch.utils.checkpoint import checkpoint
 os.environ['TEARDOWN_CUPTI'] = '1'
 ```
 
-## Memory of a Training Step
+## 一个训练步的内存
 :label:`subsec_mp-anatomy`
 
-### Memory per Parameter
+### 每参数的内存
 
-Parameter memory depends on the optimizer: plain fp32 SGD stores a weight and
-gradient (8 bytes/parameter), SGD with momentum adds a velocity (12 bytes),
-and Adam stores two moment estimates (**16 bytes/parameter**,
-:numref:`subsec_memory_during_training`). Mixed-precision training keeps all
-four in fp32 and holds a 16-bit weight copy during the step (**18
-bytes/parameter**).
+参数内存取决于优化器：朴素 fp32 SGD 存一个权重和一个
+梯度（8 字节/参数），带动量的 SGD 再加一个速度（12 字节），
+Adam 则存两个矩估计（**16 字节/参数**，
+:numref:`subsec_memory_during_training`）。混合精度训练将这四项
+都以 fp32 保留，并在整个训练步期间持有一份 16 位权重副本（**18
+字节/参数**）。
 
-Our reference model is `d2l.GPT` (:numref:`sec_gpt`) with width $d = 2048$, 16
-heads, $L = 18$ pre-norm SwiGLU blocks, vocabulary $V = 50{,}257$, and learned
-positional embeddings. Each block holds ~$12d^2 \approx 50$M parameters
-(~0.9B across 18 blocks, plus ~0.1B in the tied token embedding). Inspecting
-the model on a meta/shape-only device confirms $N$ without allocating 4 GB of
-weights (:numref:`subsec_count_without_alloc`):
+我们的参考模型是 `d2l.GPT`（:numref:`sec_gpt`），宽度 $d = 2048$、16 个
+头、$L = 18$ 个 pre-norm SwiGLU 块、词表 $V = 50{,}257$，以及可学习的
+位置嵌入。每个块约有 $12d^2 \approx 50$M 参数
+（18 个块共约 0.9B，外加共享词元嵌入中的约 0.1B）。在 meta/仅形状设备上
+检查模型即可确认 $N$，而无需分配 4 GB 的
+权重（:numref:`subsec_count_without_alloc`）：
 
 ```{.python .input #memory-precision-memory-per-parameter}
 %%tab pytorch
@@ -97,52 +97,52 @@ N = d2l.num_params(model)
 print(f'{N / 1e9:.2f} billion parameters, 16N = {16 * N / 2**30:.1f} GiB')
 ```
 
-### Memory per Token
+### 每词元的内存
 
-During the forward pass, layers save intermediate activations needed by the
-backward pass; during the backward pass, these activations are freed layer by
-layer as parameter gradients are produced (:numref:`fig_memory_anatomy`).
-Memory therefore peaks at the start of the backward pass.
+前向传播时，各层保存反向传播所需的中间激活；反向传播时，随着参数梯度
+被逐层生成，这些激活又被逐层
+释放（:numref:`fig_memory_anatomy`）。
+因此内存峰值出现在反向传播开始之时。
 
-![The memory of a training step with Adam, in units of $4N$ bytes. The
-weights ($4N$) and Adam's moment estimates ($8N$) stay for the whole step.
-Activations accumulate during the forward pass and are released during the
-backward pass, while the gradients ($4N$) appear. Memory peaks at the start
-of the backward pass.](../img/mdl-perf-memory-anatomy.svg)
+![以 $4N$ 字节为单位的 Adam 训练步内存。
+权重（$4N$）与 Adam 的矩估计（$8N$）在整个训练步期间保持不变。
+激活在前向传播中累积，在反向传播中释放，
+与此同时梯度（$4N$）出现。内存峰值出现在反向传播
+开始之时。](../img/mdl-perf-memory-anatomy.svg)
 :label:`fig_memory_anatomy`
 
-Three rules determine what a Transformer block saves for backpropagation:
+三条规则决定一个 Transformer 块为反向传播保存哪些内容：
 
-1. A linear layer $\mathbf{y} = \mathbf{W}\mathbf{x}$ saves its input
-   $\mathbf{x}$ (since $\nabla_{\mathbf{W}} = (\nabla_{\mathbf{y}})\mathbf{x}^\top$).
-2. An elementwise nonlinearity $f$ saves its input or output.
-3. An elementwise product $\mathbf{p} \odot \mathbf{q}$ saves both factors.
+1. 线性层 $\mathbf{y} = \mathbf{W}\mathbf{x}$ 保存它的输入
+   $\mathbf{x}$（因为 $\nabla_{\mathbf{W}} = (\nabla_{\mathbf{y}})\mathbf{x}^\top$）。
+2. 逐元素非线性函数 $f$ 保存它的输入或输出。
+3. 逐元素乘积 $\mathbf{p} \odot \mathbf{q}$ 保存两个因子。
 
-Counting per token in units of width $d = 2048$:
+按词元计数，以宽度 $d = 2048$ 为单位：
 
-* **Attention sublayer:** Pre-attention RMSNorm saves its input ($d$); the QKV
-  projection saves the normalized output ($d$); fused causal attention saves
-  $\mathbf{Q}, \mathbf{K}, \mathbf{V}$ ($3d$) and its output ($d$, plus only a
-  scalar log-normalizer per head and token instead of the $T \times T$ score
-  matrix); the output projection saves the attention output ($0$ if aliased, or
-  $d$ if copied when merging heads). Total: $6d\text{--}7d$.
-* **SwiGLU FFN sublayer:** Pre-FFN RMSNorm saves its input ($d$); the gate and
-  up-projections share the normalized output ($d$); $\textrm{SiLU}(\mathbf{g})
-  \odot \mathbf{u}$ and the down-projection save the gate $\mathbf{g}$, the
-  activated gate $\textrm{SiLU}(\mathbf{g})$, the up-projection $\mathbf{u}$,
-  and their product—four vectors of width $\tfrac{8}{3}d \approx 10.7d$.
-  Total: ~$12.7d$.
+* **注意力子层：** 注意力前的 RMSNorm 保存其输入（$d$）；QKV
+  投影保存归一化后的输出（$d$）；融合的因果注意力保存
+  $\mathbf{Q}, \mathbf{K}, \mathbf{V}$（$3d$）及其输出（$d$，另外每个头和词元只留一个
+  标量对数归一化因子，而不是 $T \times T$ 的分数
+  矩阵）；输出投影保存注意力输出（别名共享时为 $0$，因合并多头而
+  复制时为 $d$）。合计：$6d\text{--}7d$。
+* **SwiGLU FFN 子层：** FFN 前的 RMSNorm 保存其输入（$d$）；门控与
+  上投影共享归一化后的输出（$d$）；$\textrm{SiLU}(\mathbf{g})
+  \odot \mathbf{u}$ 与下投影保存门控 $\mathbf{g}$、激活后的门
+  $\textrm{SiLU}(\mathbf{g})$、上投影 $\mathbf{u}$，
+  以及它们的乘积——四个宽度 $\tfrac{8}{3}d \approx 10.7d$ 的向量。
+  合计：约 $12.7d$。
 
-In total, one fused block saves $18.7d\text{--}19.7d \approx \mathbf{20d}$
-values per token (**160 KiB** in fp32 at $d = 2048$; compare the $16d$ count
-for un-gated GPT-3 blocks in :citet:`Korthikanti.Casper.Lym.ea.2022`). Because
-fused attention recomputes its $T \times T$ weights on chip during the
-backward pass, nothing in this count grows with sequence length $T$. Finally,
-the cross-entropy loss saves $V = 50{,}257$ fp32 log-probabilities per token
-(**196 KiB**)—more than an entire Transformer block.
+合计起来，一个融合块每个词元保存
+$18.7d\text{--}19.7d \approx \mathbf{20d}$ 个值（fp32、$d = 2048$ 时为
+**160 KiB**；对比 :citet:`Korthikanti.Casper.Lym.ea.2022` 中无门控
+GPT-3 块的 $16d$ 计数）。由于融合注意力在反向传播中
+于片上重新计算它的 $T \times T$ 权重，这一计数中没有任何
+项随序列长度 $T$ 增长。最后，交叉熵损失每个词元
+保存 $V = 50{,}257$ 个 fp32 对数概率（**196 KiB**）——比一整个 Transformer 块还多。
 
-To verify this tally empirically, we first define `saved_bytes` to total the
-tensor bytes retained for the backward pass of `gpt_loss`:
+为从经验上验证这一统计，我们先定义 `saved_bytes` 来汇总
+`gpt_loss` 反向传播所保留的张量字节数：
 
 ```{.python .input #memory-precision-memory-per-token-1}
 %%tab pytorch
@@ -179,10 +179,10 @@ def gpt_loss(model, X):
     return optax.softmax_cross_entropy_with_integer_labels(logits, X).mean()
 ```
 
-By evaluating `saved_bytes` on 1-block and 2-block GPT models across batch
-sizes $b \in \{1, 2\}$, `bytes_per_token` isolates the marginal activation
-memory per token of a single Transformer block (`block`) from that of the
-embeddings, output head, and loss (`head`):
+通过在 1 块和 2 块的 GPT 模型上、跨批量大小 $b \in \{1, 2\}$ 求
+`saved_bytes` 的值，`bytes_per_token` 把单个 Transformer 块
+（`block`）每词元的边际激活内存，与嵌入、输出头和
+损失（`head`）的部分分离开来：
 
 ```{.python .input #memory-precision-memory-per-token-2}
 %%tab pytorch
@@ -239,50 +239,50 @@ print(f'embedding, output layer, and loss: {head / 2**10:.0f} KiB per token')
 ```
 
 :begin_tab:`pytorch`
-Because `scaled_dot_product_attention`, RMSNorm, and SiLU run as single fused
-kernels, PyTorch stores exactly the theoretical minimum: $18.7d$ values (149
-KiB) per block and 212 KiB for the embedding, output projection, and loss.
+由于 `scaled_dot_product_attention`、RMSNorm 和 SiLU 都以单个融合核
+运行，PyTorch 恰好存储理论最小值：每块 $18.7d$ 个值（149
+KiB），嵌入、输出投影和损失共 212 KiB。
 :end_tab:
 
 :begin_tab:`jax`
-Before XLA compilation, `jax.vjp` records $29.0d$ values (232 KiB) per block
-because `nnx.RMSNorm` and `jax.nn.silu` are written as composite elementwise
-expressions whose intermediate arrays remain in the raw VJP residuals. Whether
-the compiled program keeps all of them is a question for XLA's memory plan,
-which we read below.
+在 XLA 编译之前，`jax.vjp` 记录每块 $29.0d$ 个值（232 KiB），
+因为 `nnx.RMSNorm` 和 `jax.nn.silu` 是以复合逐元素表达式写成的，
+其中间数组仍留在原始 VJP 残差中。编译后的程序
+是否保留所有这些数组，是 XLA 内存规划的问题，
+下文我们就会读到该规划。
 :end_tab:
 
-### The Memory Budget
+### 内存预算
 
-Combining parameter state ($16N$ bytes when gradients persist across
-micro-batches) with $a$ bytes per token per block and $a_\textrm{out}$ bytes
-per token for the embedding, output head, and loss yields the step memory
-budget for $n$ tokens:
+把参数状态（梯度跨微批量持续存在时为 $16N$ 字节）、每块每词元 $a$ 字节、
+以及嵌入、输出头和损失的每词元 $a_\textrm{out}$ 字节结合起来，
+就得到 $n$ 个词元的训练步内存
+预算：
 
 $$
 M(n) \approx 16N + n \, (L a + a_\textrm{out}) \;\leq\; M_\textrm{GPU}.
 $$
 :eqlabel:`eq_mp-budget`
 
-For our 18-block GPT on a 24 GiB card ($16N = 15.1$ GiB, leaving 8.9 GiB for
-activations), the raw count predicts:
+对于 24 GiB 显卡上我们这个 18 块的 GPT（$16N = 15.1$ GiB，为激活留下
+8.9 GiB），原始计数预测：
 
 :begin_tab:`pytorch`
-$La + a_\textrm{out} \approx 2.8$ MiB/token (~3,200 tokens, or 3 sequences of
-1,024).
+$La + a_\textrm{out} \approx 2.8$ MiB/词元（约 3,200 词元，即 3 个
+1,024 的序列）。
 :end_tab:
 
 :begin_tab:`jax`
-$La + a_\textrm{out} \approx 4.3$ MiB/token (~2,100 tokens, or 2 sequences of
-1,024).
+$La + a_\textrm{out} \approx 4.3$ MiB/词元（约 2,100 词元，即 2 个
+1,024 的序列）。
 :end_tab:
 
-### Measured Peak Memory
+### 实测峰值内存
 :label:`subsec_mp-measuring`
 
-To see what the backward pass temporarily allocates on top of saved
-activations, we measure peak memory above the weights on a 2-block version of
-our GPT across 1,024 to 8,192 tokens.
+为了弄清反向传播在已保存激活之上临时分配了什么，我们在一个
+2 块版本的 GPT 上，测量 1,024 到 8,192 词元范围内
+高于权重的峰值内存。
 
 ```{.python .input #memory-precision-measuring-memory-1}
 %%tab pytorch
@@ -321,29 +321,29 @@ for n in (2048, 4096):  # Growth per token from n to 2n tokens
           f'per token; counted {(2 * block + head) / 2**10:.0f} KiB')
 ```
 
-At small sizes fixed overheads still show. Once they are negligible, the peak
-grows in proportion to the number of tokens, and the growth per token is the
-number to compare with our count.
+在较小规模下固定开销仍然可见。一旦它们可以忽略不计，
+峰值就随词元数成比例增长，而每词元的增量
+正是要与我们计数对比的数字。
 
 :begin_tab:`pytorch`
-The measured peak grows by about 905 KiB per token, 393 KiB more than the
-511 KiB we counted. The excess arises at the start of the backward pass,
-while all forward activations are still live: the cross-entropy backward pass
-materializes the gradient with respect to the log-probabilities and the
-gradient with respect to the logits—two temporaries of $V = 50{,}257$ fp32
-values per token ($8V \approx 393$ KiB/token above the saved-tensor count).
+实测峰值每词元增长约 905 KiB，比我们数出的 511 KiB 多出 393 KiB。这部分
+超出发生在反向传播开始之时，此时所有前向激活都仍然存活：交叉熵的反向
+传播会具体化关于对数概率的梯度和关于 logits 的梯度——
+两个每个词元 $V = 50{,}257$ 个 fp32 值的临时张量
+（高于已保存张量计数约
+$8V \approx 393$ KiB/词元）。
 :end_tab:
 
 :begin_tab:`jax`
-From 4,096 to 8,192 tokens XLA's planned peak grows by about 690 KiB per
-token, the same as the 692 KiB of the raw VJP count. The compiled program therefore needs as much memory per
-token as `jax.vjp` recorded, with no measurable excess at the loss, and the
-count can serve as the budget.
+从 4,096 到 8,192 词元，XLA 规划的峰值每词元增长约 690 KiB，
+与原始 VJP 计数的 692 KiB 相同。因此编译后的程序每词元
+需要的内存与 `jax.vjp` 记录的一样多，在损失处没有
+可测的超出，计数可以直接当作预算使用。
 :end_tab:
 
 :begin_tab:`pytorch`
-We can visualize the entire allocation timeline of an Adam step on 4,096
-tokens using PyTorch's allocator history API:
+我们可以用 PyTorch 的分配器历史 API，可视化 4,096 词元上一个 Adam
+训练步的完整分配时间线：
 :end_tab:
 
 ```{.python .input #memory-precision-measured-peak-memory-1}
@@ -370,9 +370,9 @@ torch.cuda.memory._record_memory_history(enabled=None)
 ```
 
 :begin_tab:`pytorch`
-Accumulating the signed byte changes (`alloc` minus `free_completed`) across
-`trace` and segmenting by `forward_end` and `backward_end` plots the live
-memory trajectory across the three phases of the step:
+把 `trace` 上带符号的字节变化（`alloc` 减 `free_completed`）累加，并按
+`forward_end` 和 `backward_end` 分段，就画出训练步三个阶段中活跃内存的
+轨迹：
 :end_tab:
 
 ```{.python .input #memory-precision-measuring-memory-2}
@@ -388,25 +388,25 @@ d2l.plot([list(range(a, b)) for a, b in phases],
 ```
 
 :begin_tab:`pytorch`
-The trace starts at $12N$ (weights and two Adam moments), climbs linearly
-across the blocks during the forward pass, spikes at the logits and the start
-of the backward pass, and steps down as activations are freed and gradients
-are allocated.
+轨迹从 $12N$（权重和两个 Adam 矩）开始，
+在前向传播中随各块线性爬升，
+在 logits 与反向传播开始处出现尖峰，
+并随着激活被释放、梯度被分配而逐级下降。
 :end_tab:
 
-## Mixed Precision
+## 混合精度
 :label:`subsec_mp-mixed`
 
-Mixed-precision training (:numref:`sec_numerics`) keeps master weights,
-gradients, optimizer moments, normalizations, the residual stream, and the
-loss in fp32 while running matrix multiplications and intermediate activations
-in 16-bit floating point (bf16, which shares fp32's 8-bit exponent range and
-needs no loss scaling, or fp16 with loss scaling, :numref:`subsec_loss_scaling`).
+混合精度训练（:numref:`sec_numerics`）将主权重、梯度、优化器矩、归一化、
+残差流和损失都保持在 fp32，而让矩阵乘法和中间激活以 16 位浮点
+运行（bf16 与 fp32 共享 8 位指数范围，无需损失缩放；或使用
+需损失缩放的
+fp16，:numref:`subsec_loss_scaling`）。
 
-Because the two residual-stream inputs to a block's normalizations stay in
-fp32 (4 bytes) while the remaining 18 of the ~$20d$ saved values per block
-drop to bf16 (2 bytes), a block's saved activations shrink to roughly
-$(2 \cdot 4 + 18 \cdot 2) / (20 \cdot 4) = 0.55$ of their fp32 size:
+由于块归一化的两个残差流输入保持在 fp32（4 字节），而每块约 $20d$ 个
+已保存值中的其余 18 个降为 bf16（2 字节），一块的已保存激活缩小到其
+fp32 大小的约
+$(2 \cdot 4 + 18 \cdot 2) / (20 \cdot 4) = 0.55$：
 
 ```{.python .input #memory-precision-mixed-precision-1}
 %%tab pytorch
@@ -424,20 +424,20 @@ print(f'one block: {block16 / 2**10:.0f} KiB per token in bf16, '
 print(f'embedding, output layer, and loss: {head16 / 2**10:.0f} KiB per token')
 ```
 
-One block drops to $0.58\text{--}0.60$ of its fp32 activation bytes. However,
-holding bf16 copies of the weights during the step increases fixed parameter
-memory from $16N = 15.1$ GiB to $18N = 17.0$ GiB, leaving only 7.0 GiB for
-activations. The activation savings and extra weight copies largely offset
-each other, expanding the maximum token capacity on a 24 GiB card by only
-15–27%.
+单块降到其 fp32 激活字节的 $0.58\text{--}0.60$。然而，在训练步中
+持有 bf16 权重副本会把固定参数内存从 $16N = 15.1$ GiB 增加到
+$18N = 17.0$ GiB，只给激活留下 7.0 GiB。激活的节省与额外的
+权重副本大体相互抵消，24 GiB 显卡上的最大词元
+容量只扩大了
+15–27%。
 
-The primary benefit of bf16 mixed precision is speed rather than capacity: on
-the RTX 4090, bf16 tensor cores run at 165 TFLOP/s, twice the 82.6 TFLOP/s of
-tf32 and fp32. To separate the effect of tensor cores (tf32 vs. scalar fp32)
-from the effect of 16-bit operands (bf16 vs. tf32), we benchmark one SGD step
-of a compute-bound three-layer MLP of width 8,192 on a batch of 2,048 examples
-($1.1 \times 10^{12}$ FLOPs/step: roofline floor 13.3 ms at 82.6 TFLOP/s and
-6.7 ms at 165 TFLOP/s, plus ~1.3 ms for the bandwidth-bound SGD update).
+bf16 混合精度的主要收益是速度而非容量：在 RTX 4090 上，bf16
+张量核的算力为 165 TFLOP/s，是 tf32 与 fp32 的 82.6 TFLOP/s 的两倍。为了把
+张量核的作用（tf32 对标量 fp32）与 16 位操作数的作用（bf16 对 tf32）
+分开，我们对一个计算受限、宽度 8,192 的三层 MLP，在 2,048 个样本的批量上
+做一次 SGD 训练步的基准测试（$1.1 \times 10^{12}$
+FLOPs/步：82.6 TFLOP/s 下屋顶线下限 13.3 ms，165 TFLOP/s 下
+6.7 ms，外加带宽受限的 SGD 更新约 1.3 ms）。
 
 ```{.python .input #memory-precision-mixed-precision-2}
 %%tab pytorch
@@ -485,9 +485,9 @@ step = jax.jit(sgd_step, static_argnums=3)
 args = mlp_params, X_mlp, y_mlp
 ```
 
-Next, we count the exact multiply-accumulate operations (`macs`) and total
-`flops` for the forward and backward matrix products of the MLP and define
-`report` to benchmark each precision format in milliseconds and TFLOP/s:
+接下来，我们精确统计 MLP 前向与反向矩阵乘法的乘加操作数（`macs`）与总
+`flops`，并定义 `report` 以毫秒和 TFLOP/s 为单位对每种精度格式做
+基准测试：
 
 ```{.python .input #memory-precision-mixed-precision-3}
 %%tab pytorch, jax
@@ -503,8 +503,8 @@ def report(desc, f):
     print(f'{desc}: {1000 * t:5.2f} ms, {flops / t / 1e12:3.0f} TFLOP/s')
 ```
 
-We now run `report` across strict scalar `'fp32'`, tensor-core `'tf32'`, and
-mixed-precision `'bf16'`:
+现在我们在严格标量的 `'fp32'`、张量核 `'tf32'` 与混合精度 `'bf16'`
+之间运行 `report`：
 
 ```{.python .input #memory-precision-mixed-precision}
 %%tab pytorch
@@ -523,31 +523,31 @@ report('tf32', lambda: step(*args, jnp.float32))
 report('bf16', lambda: step(*args, jnp.bfloat16))
 ```
 
-True fp32 on scalar units reaches ~60% of its 82.6 TFLOP/s peak because every
-multiply-add and address calculation competes for instruction issue slots;
-tf32 on the tensor cores reaches ~90% of the same peak, cutting step time by
-a third without changing stored types. Moving from tf32 to bf16 speeds up the
-step by another $1.5\text{--}1.75\times$ (close to the $6.7 + 1.3 = 8.0$ ms
-floor plus update, since the fp32 SGD update and weight casts do not shrink).
+标量单元上的真 fp32 只达到其 82.6 TFLOP/s 峰值的约 60%，因为每次乘加和
+地址计算都要争抢指令发射槽；张量核上的 tf32 达到同一峰值的约 90%，
+在不改变存储类型的情况下把训练步时间砍去三分之一。从 tf32 换到 bf16
+又把训练步加速 $1.5\text{--}1.75\times$（接近
+$6.7 + 1.3 = 8.0$ ms 的下限加更新，因为 fp32 的 SGD 更新和权重转换
+并不会缩小）。
 
-## Activation Checkpointing
+## 激活检查点
 :label:`subsec_mp-checkpointing`
 
-To multiply the number of tokens that fit on a card, a step must store fewer
-activations. *Activation checkpointing* (:numref:`subsec_activation_checkpointing`,
-:cite:`Chen.Xu.Zhang.ea.2016`) saves only the input of each Transformer block
-($d$ fp32 values, or $4d$ bytes per token) during the forward pass and
-recomputes the block's internal activations one block at a time during the
-backward pass. This trades one extra forward pass (~33% more compute, or $8N$
-FLOPs/token instead of $6N$) for reducing peak per-token memory across $L$
-blocks from $L a + a_\textrm{out} + \Delta$ to at most
+要让卡上能容纳的词元数成倍增长，一个训练步必须存储更少的激活。
+*激活检查点*（:numref:`subsec_activation_checkpointing`，
+:cite:`Chen.Xu.Zhang.ea.2016`）在前向传播中只保存每个
+Transformer 块的输入（$d$ 个 fp32 值，即每词元 $4d$ 字节），
+并在反向传播中一次重新计算一个块的内部激活。
+这用一次额外的前向传播（约多 33% 的计算，即 $8N$ 而非
+$6N$ FLOPs/词元）换取把 $L$ 个块每词元的峰值内存从
+$L a + a_\textrm{out} + \Delta$ 降到至多
 
 $$
 L \cdot 4d + a + a_\textrm{out} + \Delta,
 $$
 
-where $a$ is the single block currently being recomputed and $\Delta$ is the
-excess of the measured peak over the count (:numref:`subsec_mp-measuring`).
+其中 $a$ 是当前正在重新计算的那一个块，$\Delta$ 是实测峰值高于计数的
+超出量（:numref:`subsec_mp-measuring`）。
 
 ```{.python .input #memory-precision-activation-checkpointing-1}
 %%tab pytorch, jax
@@ -565,20 +565,20 @@ for name, (fixed, per_token) in budgets.items():  # M(n) <= M_gpu
           f'{(M_gpu - fixed) / per_token:6,.0f} tokens')
 ```
 
-With per-block checkpointing, the 18 blocks together store only
-$18 \times 8 = 144$ KiB/token (less than the output layer and loss alone), raising
-the token budget more than threefold (to 10,000–15,000 tokens). Notice that under checkpointing, bf16 actually fits *fewer*
-tokens than fp32: the extra $2N$ bytes of bf16 weight copies, together with
-(in PyTorch) a larger bf16 output layer and loss, outweigh the activation
-savings on the single recomputed block. At that point, the
-output logits and cross-entropy loss dominate per-token memory; computing the
-output projection and loss in token chunks inside a checkpoint of its own
-eliminates that bottleneck for only $2dV / (6N) \approx 3\%$ extra FLOPs
-(Exercise :exref:`ex_mp-chunked-loss`).
+使用逐块检查点后，18 个块合计只存储 $18 \times 8 = 144$
+KiB/词元（少于单是输出层和损失的部分），把词元预算提高了三倍多
+（达到 10,000–15,000 词元）。注意在检查点之下，bf16 实际
+能容纳的词元反而比 fp32 *更少*：bf16 权重副本多出的 $2N$ 字节，
+加上（PyTorch 中）更大的 bf16 输出层和损失，超过了单块重算
+所节省的激活。到了这一步，输出 logits 和交叉熵损失主导每词元
+内存；在一个独立的检查点内按词元分块计算输出投影和损失，
+只需 $2dV / (6N) \approx 3\%$ 的额外 FLOPs
+即可消除该瓶颈（练习
+:exref:`ex_mp-chunked-loss`）。
 
-Let us measure per-block checkpointing on a 4-block stack with two 1,024-token
-sequences (which should store $5 \times 4d = 40$ KiB/token across the four
-block inputs and final output):
+我们在一个 4 块的堆叠上、用两个 1,024 词元的序列
+测量逐块检查点（它应存储 $5 \times 4d = 40$ KiB/词元，
+覆盖四个块的输入和最终输出）：
 
 ```{.python .input #memory-precision-activation-checkpointing}
 %%tab pytorch
@@ -632,41 +632,41 @@ for remat in (False, True):
           f'token, peak {peak / 2**30:.2f} GiB, {1000 * t:.0f} ms per step')
 ```
 
-Checkpointing reduces the saved tensors to the exact 40 KiB/token predicted,
-cuts peak activation memory substantially, and lengthens step time by ~25%
-(within the 33% bound of one extra forward pass). Instead of recomputing an
-entire block, *selective recomputation* :cite:`Korthikanti.Casper.Lym.ea.2022`
-saves the expensive matrix-multiplication outputs and recomputes only cheap
-elementwise activations such as the SwiGLU gate product (Exercise
-:exref:`ex_mp-selective`).
+检查点把已保存张量降到精确预测的 40 KiB/词元，
+大幅削减峰值激活内存，并使训练步时间延长约
+25%（在单次额外前向传播 33% 的界限之内）。
+*选择性重算* :cite:`Korthikanti.Casper.Lym.ea.2022` 不再重算整块，
+而是保存昂贵的矩阵乘法输出，只重算 SwiGLU 门控乘积
+这类便宜的逐元素
+激活（练习 :exref:`ex_mp-selective`）。
 
-## Gradient Accumulation
+## 梯度累积
 :label:`subsec_mp-accumulation`
 
-To reach a global batch $B_\textrm{global} = m \, B_\textrm{micro}$ of
-hundreds of thousands of tokens without storing more activations, *gradient
-accumulation* splits the global batch into $m$ sequential micro-batches,
-accumulates their gradients (dividing each micro-batch mean loss by $m$), and
-runs the optimizer once at the end.
+为了在不存储更多激活的情况下达到数十万词元的全局批量
+$B_\textrm{global} = m \, B_\textrm{micro}$，*梯度累积*把全局批量
+拆成 $m$ 个顺序执行的微批量，累积它们的梯度
+（每个微批量的平均损失除以
+$m$），最后运行一次优化器。
 
-While gradient accumulation performs the same arithmetic as a single large
-batch, each micro-batch after the first reads the running gradient accumulator
-and the new gradient and writes their sum ($12N$ bytes of memory traffic),
-while the micro-batch itself performs $6Nn$ FLOPs on $n$ tokens. Relative to
-peak compute time, this accumulator traffic costs
+虽然梯度累积执行的算术与单个大批量相同，但第一个之后的每个微批量都要
+读取运行中的梯度累加器和新梯度，并写入它们的和
+（$12N$ 字节的内存流量），而微批量本身对 $n$ 个词元
+执行 $6Nn$ FLOPs。相对于峰值计算时间，
+这部分累加器流量的开销是
 
 $$
 \frac{12N / \beta}{6Nn / P} = \frac{2 I^*}{n},
 $$
 
-where $I^* = P/\beta$ is the ridge point (:numref:`sec_perf_model`). For tf32
-($I^* = 82$) and micro-batches of $n = 1{,}024$ tokens, that overhead is ~16%
-on each of the $m - 1$ accumulating micro-batches; at $n = 4{,}096$ tokens, it
-drops to 4%.
+其中 $I^* = P/\beta$ 是屋脊点（:numref:`sec_perf_model`）。对 tf32
+（$I^* = 82$）和 $n = 1{,}024$ 词元的微批量，这一开销在
+$m - 1$ 个累积微批量的每一个上约为 16%；在 $n = 4{,}096$ 词元时
+降到 4%。
 
-We verify both numerical equivalence and memory/time overhead on our 2-block
-GPT for 4,096 tokens processed as 1 batch versus $m = 4$ micro-batches of
-1,024 tokens:
+我们在 2 块的 GPT 上，对按 1 个批次与按 $m = 4$ 个 1,024
+词元的微批量处理的 4,096 词元，
+同时验证数值等价性和内存/时间开销：
 
 ```{.python .input #memory-precision-accumulated-step}
 %%tab pytorch
@@ -734,191 +734,191 @@ for m in (1, 4):
           f'other kernels {busy - products:.0f} ms')
 ```
 
-Peak memory above the weights drops by roughly half (since the $4N = 0.77$ GiB
-of persistent gradients remain allocated across micro-batches while activation
-memory drops fourfold), and step time increases by 10–20% due to accumulator
-additions and slightly lower tensor-core efficiency on smaller micro-batches.
-The optimal micro-batch is therefore always the largest one that fits in
-memory.
+高于权重的峰值内存大约减半（因为 $4N = 0.77$ GiB 的持久梯度在
+微批量之间保持分配，而激活内存降为四分之一），
+训练步时间因累加器加法和小微批量上略低的
+张量核效率而增加 10–20%。
+因此最优的微批量总是能装进内存的最大
+那个。
 
-## Choosing a Memory Technique
+## 选择内存技术
 :label:`subsec_mp-ladder`
 
-:numref:`tab_mp-techniques` summarizes the memory techniques by the symptom
-that calls for each.
+:numref:`tab_mp-techniques` 按所对应的症状总结
+这些内存技术。
 
-:Memory techniques by symptom, with their effect on :eqref:`eq_mp-budget` and their cost.
+:按症状划分的内存技术，及其对 :eqref:`eq_mp-budget` 的影响与代价。
 :label:`tab_mp-techniques`
 
-| symptom | technique | effect on memory | cost |
+| 症状 | 技术 | 对内存的影响 | 代价 |
 |---|---|---|---|
-| matrix products dominate step time | bf16 mixed precision | activations $\times 0.6$, fixed state $+2N$ for weight copies | 8-bit significand rounding (fp16 also needs loss scaling) |
-| a useful micro-batch does not fit | activation checkpointing | stored activations per block from $a$ to $4d$ bytes/token | one extra forward pass (~25–33% more time) |
-| output layer and loss dominate | chunked cross-entropy loss | $a_\textrm{out}$ and $\Delta$ for one token chunk at a time | one extra pass through the output projection (~3% FLOPs) |
-| global batch exceeds micro-batch capacity | gradient accumulation | none; global batch grows $m$-fold | accumulator traffic $2I^*/n$; repeated weight reads per micro-batch |
-| $16N$ parameter state alone fills the card | sharding weights, gradients, and optimizer state (:numref:`sec_sharding`) | $16N/k$ on each of $k$ GPUs | inter-GPU collective communication |
+| 矩阵乘积主导训练步时间 | bf16 混合精度 | 激活 $\times 0.6$，权重副本使固定状态 $+2N$ | 8 位尾数舍入（fp16 还需损失缩放） |
+| 有用的微批量装不进内存 | 激活检查点 | 每块存储的激活从 $a$ 到 $4d$ 字节/词元 | 一次额外前向传播（约多 25–33% 时间） |
+| 输出层和损失主导 | 分块交叉熵损失 | 一次只处理一个词元分块的 $a_\textrm{out}$ 与 $\Delta$ | 输出投影多过一遍（约 3% FLOPs） |
+| 全局批量超出微批量容量 | 梯度累积 | 无；全局批量增大 $m$ 倍 | 累加器流量 $2I^*/n$；每微批量重复读取权重 |
+| $16N$ 参数状态单独占满显卡 | 分片权重、梯度与优化器状态（:numref:`sec_sharding`） | $k$ 块 GPU 上每块 $16N/k$ | GPU 间集合通信 |
 
-For our 1B-parameter GPT on a single RTX 4090, bf16 mixed precision fits two
-or three sequences of 1,024 tokens without checkpointing, and accumulating 256
-micro-batches reaches a global batch of 524,288 tokens. At $6N$ FLOPs/token,
-however, one global step requires $3.2 \times 10^{15}$ FLOPs—at least 19 s per
-step on one card, or more than three weeks for 100,000 steps (52B tokens). A
-single GPU can hold a step of our GPT, but finishing the run requires multiple
-GPUs (:numref:`sec_multi_gpu`).
+对于单块 RTX 4090 上我们这个 10 亿参数的 GPT，bf16 混合精度
+不做检查点即可容纳两三个 1,024 词元的序列，累积 256 个微批量
+可达 524,288 词元的全局批量。但在 $6N$ FLOPs/词元下，
+一个全局步需要 $3.2 \times 10^{15}$
+FLOPs——单卡上每步至少 19 秒，10 万步（52B 词元）
+要三个多星期。单块 GPU 能装下一个训练步，但跑完整个训练
+需要多块 GPU（:numref:`sec_multi_gpu`）。
 
-## Summary
+## 小结
 
-Training step memory splits into a fixed parameter term ($16N$ bytes for fp32
-Adam, $18N$ with bf16 weight copies) and a per-token activation term. By three
-differentiation rules (linear layers keep inputs, elementwise functions keep
-inputs or outputs, products keep both factors), a fused SwiGLU Transformer
-block stores ~$20d$ values per token, and the cross-entropy loss stores $V$
-log-probabilities; the peak can exceed this count by backward temporaries at
-the loss, which is why we measure it. Mixed precision accelerates
-matrix products on tensor cores while leaving total memory capacity nearly
-unchanged; activation checkpointing stores only block inputs ($4d$ bytes/token)
-at the cost of ~25% extra time; and gradient accumulation builds large global
-batches from micro-batches that fit, adding an accumulator traffic fraction of
-$2I^*/n$.
+训练步内存拆分为固定参数项（fp32 Adam 为 $16N$ 字节，
+带 bf16 权重副本时 $18N$）和每词元激活项。
+按三条微分规则（线性层保留输入，
+逐元素函数保留输入或输出，乘积保留两个因子），
+一个融合 SwiGLU Transformer 块每词元存储约 $20d$ 个值，
+交叉熵损失存储 $V$ 个对数概率；损失处的反向临时量
+可使峰值超过这一计数，所以我们要实测它。
+混合精度在张量核上加速矩阵乘法，而总内存容量几乎不变；
+激活检查点只存块输入（$4d$ 字节/词元），
+代价是约 25% 的额外时间；梯度累积用装得下的微批量
+构造大的全局批量，增加 $2I^*/n$ 的累加器流量
+占比。
 
-## Exercises
+## 练习
 
-1. **Where the peak lands.** :numref:`fig_memory_anatomy` places the peak
-   of a training step at the start of the backward pass. Consider a stack of
-   $n$ identical layers where each layer's parameters occupy $w$ bytes and
-   its forward pass stores $a$ bytes of activations. Assume no gradients
-   exist when the backward pass starts, and each layer's backward pass frees
-   its $a$ bytes of activations and allocates $w$ bytes of parameter
-   gradients.
-    1. Write the bytes held by activations and gradients after the backward
-       pass has processed $j$ of the $n$ layers. Show that the peak lies at
-       the start of the backward pass when $a > w$ and at its end when
-       $a < w$.
-    1. A block of our GPT holds ~$12d^2$ parameters and stores ~$20d$ fp32
-       values per token. Above what token count per step does the peak lie at
-       the start of the backward pass?
-    1. Under gradient accumulation over $m$ micro-batches, the gradients of
-       the first micro-batch remain allocated while later micro-batches run.
-       Find the peak with accumulation and the values of $m$ for which
-       accumulation lowers the peak below a single full-batch step.
+1. **峰值落在哪里。** :numref:`fig_memory_anatomy`
+   把训练步的峰值放在反向传播开始之时。
+   考虑 $n$ 个相同层的堆叠，每层的参数占 $w$ 字节，
+   其前向传播存储 $a$ 字节激活。
+   假设反向传播开始时尚无梯度存在，
+   且每层的反向传播释放它的 $a$ 字节激活
+   并分配 $w$ 字节参数梯度。
+    1. 写出反向传播处理完 $n$ 层中的 $j$ 层之后激活与梯度
+       占有的字节数。证明当 $a > w$ 时峰值在反向传播
+       开始处，当 $a < w$ 时在其结尾。
+    1. 我们 GPT 的一个块持有约 $12d^2$ 参数，
+       每词元存储约 $20d$ 个 fp32 值。
+       每步词元数超过多少时峰值位于
+       反向传播开始处？
+    1. 在对 $m$ 个微批量做梯度累积时，
+       第一个微批量的梯度在后面的微批量运行期间保持分配。
+       求有累积时的峰值，以及累积使峰值低于
+       单个全批量训练步的 $m$ 的取值。
    :exlabel:`ex_mp-peak`
 
 :begin_tab:`pytorch`
-2. [code] **Optimizer-step memory.** Build the two-block GPT of
-   :numref:`subsec_mp-measuring` with three `torch.optim.Adam` configurations:
-   `foreach=False`, the default, and `fused=True`.
-    1. Run two steps with each optimizer. On the second step, measure the
-       peak extra bytes allocated during `opt.step()` in units of the gradient
-       size $4N$.
-    1. Explain the three measurements from how each implementation updates
-       parameter tensors (one tensor at a time, batched multi-tensor
-       elementwise ops, or a single fused kernel). When can the optimizer step
-       set the overall peak of a training step?
+2. [code] **优化器步的内存。** 用三种 `torch.optim.Adam` 配置构建
+   :numref:`subsec_mp-measuring` 的两块 GPT：
+   `foreach=False`、默认配置，
+   以及 `fused=True`。
+    1. 每种优化器各跑两个训练步。在第二步中，
+       以梯度大小 $4N$ 为单位测量 `opt.step()` 期间分配的
+       峰值额外字节。
+    1. 从各实现更新参数张量的方式（逐个张量、
+       批量多张量逐元素操作，或单个融合核）解释这三个测量值。
+       优化器步何时会成为训练步的总体峰值？
 :end_tab:
 
 :begin_tab:`jax`
-2. [code] **Optimizer-step memory.** Extend the compiled gradient of
-   :numref:`subsec_mp-measuring` into a full Adam update using `optax.adam`.
-    1. Compile the step for 512 tokens and report `argument_size_in_bytes`,
-       `output_size_in_bytes`, and `temp_size_in_bytes` from
-       `memory_analysis()` in units of $4N$.
-    1. Recompile with `donate_argnums` covering the parameters and optimizer
-       state, report `alias_size_in_bytes`, and explain how buffer donation
-       changes the peak memory.
+2. [code] **优化器步的内存。** 用 `optax.adam` 把
+   :numref:`subsec_mp-measuring` 中编译后的梯度扩展成完整的 Adam
+   更新。
+    1. 为 512 词元编译该训练步，并以 $4N$ 为单位报告
+       `memory_analysis()` 中的 `argument_size_in_bytes`、
+       `output_size_in_bytes` 与 `temp_size_in_bytes`。
+    1. 用覆盖参数与优化器状态的 `donate_argnums` 重新编译，报告
+       `alias_size_in_bytes`，并解释缓冲区捐赠如何改变峰值内存。
 :end_tab:
 
-3. **Clipping under accumulation.** Gradient clipping to norm $\tau$
-   replaces $\mathbf{g}$ by $\mathbf{g} \min(1, \tau / \|\mathbf{g}\|)$. Let
-   $\mathbf{g}_1, \ldots, \mathbf{g}_m$ be micro-batch gradients scaled by
-   $1/m$ so their sum $\mathbf{g}$ is the global-batch gradient.
-    1. If a loop clips each $\mathbf{g}_i$ before adding it to the
-       accumulator, what is the maximum norm the accumulated gradient can
-       reach, and when does per-micro-batch clipping match global clipping?
-    1. Under fp16 loss scaling with factor $S$, the accumulator holds
-       $S \mathbf{g}$ after the final micro-batch. In what order must the loop
-       unscale by $S$, clip, and step? What goes wrong if $S$ changes between
-       micro-batches?
+3. **累积下的裁剪。** 按范数 $\tau$ 的梯度裁剪用
+   $\mathbf{g} \min(1, \tau / \|\mathbf{g}\|)$ 替换 $\mathbf{g}$。
+   设 $\mathbf{g}_1, \ldots, \mathbf{g}_m$ 为按 $1/m$ 缩放、
+   其和 $\mathbf{g}$ 即全局批量梯度的微批量梯度。
+    1. 如果循环在把每个 $\mathbf{g}_i$ 加入累加器之前先裁剪它，
+       累积梯度可达到的最大范数是多少？
+       逐微批量裁剪何时与全局裁剪等价？
+    1. 在缩放因子为 $S$ 的 fp16 损失缩放下，最后一个微批量之后
+       累加器中是 $S \mathbf{g}$。循环必须以什么顺序做按 $S$ 的
+       反缩放、裁剪和更新？
+       如果 $S$ 在微批量之间变化会出什么问题？
 
 :begin_tab:`pytorch`
-4. [code] **fp16 gradient window.** ● The 5-bit exponent of fp16 gives it
-   normal numbers from $2^{-14}$ to 65,504 and subnormals down to $2^{-24}$.
-   Loss scaling :cite:`Micikevicius.Narang.Alben.ea.2018` multiplies the loss
-   by $S$ before `backward()` and divides gradients by $S$ afterward. Using
-   `mlp`, `X_mlp`, and `y_mlp` from :numref:`subsec_mp-mixed` with true fp32
-   reference gradients:
-    1. Plot a histogram of $\log_2 |g|$ over all nonzero reference gradient
-       entries and find the scale factors $S$ that place 99.9% of scaled
-       entries $Sg$ inside the normal range of fp16.
-    1. For $S = 2^0, 2^2, \ldots, 2^{24}$, compute gradients under
-       `torch.autocast('cuda', dtype=torch.float16)`, unscale by $S$, and plot
-       the relative error $\|\hat{\mathbf{g}} - \mathbf{g}\| / \|\mathbf{g}\|$.
-       Repeat with `torch.bfloat16`. In which window of $S$ is fp16 more
-       accurate than bf16, and why?
-    1. How does the valid window of $S$ shift if the batch size grows from
-       2,048 to 32,768?
+4. [code] **fp16 梯度窗口。** ● fp16 的 5 位指数使其正规数范围为
+   $2^{-14}$ 到 65,504，次正规数低至 $2^{-24}$。损失缩放
+   :cite:`Micikevicius.Narang.Alben.ea.2018` 在 `backward()` 之前把损失
+   乘以 $S$，之后把梯度除以 $S$。使用
+   :numref:`subsec_mp-mixed` 的 `mlp`、`X_mlp` 和 `y_mlp`
+   以及真 fp32 参考梯度：
+    1. 对所有非零参考梯度分量画 $\log_2 |g|$ 的直方图，
+       找出能把 99.9% 的缩放后分量 $Sg$ 放入 fp16
+       正规数范围的缩放因子 $S$。
+    1. 对 $S = 2^0, 2^2, \ldots, 2^{24}$，在
+       `torch.autocast('cuda', dtype=torch.float16)` 下计算梯度，按 $S$
+       反缩放，并画出相对误差
+       $\|\hat{\mathbf{g}} - \mathbf{g}\| / \|\mathbf{g}\|$。
+       用 `torch.bfloat16` 重复。在 $S$ 的哪个窗口内 fp16 比 bf16
+       更精确，为什么？
+    1. 如果批量大小从 2,048 增长到 32,768，$S$ 的有效窗口如何移动？
 :end_tab:
 
 :begin_tab:`jax`
-4. [code] **fp16 gradient window.** ● The 5-bit exponent of fp16 gives it
-   normal numbers from $2^{-14}$ to 65,504 and subnormals down to $2^{-24}$.
-   Loss scaling :cite:`Micikevicius.Narang.Alben.ea.2018` multiplies the loss
-   by $S$ before differentiation and divides gradients by $S$ afterward. Using
-   `mlp_params`, `X_mlp`, `y_mlp`, and `loss_fn` from
-   :numref:`subsec_mp-mixed` with true fp32 reference gradients:
-    1. Plot a histogram of $\log_2 |g|$ over all nonzero reference gradient
-       entries and find the scale factors $S$ that place 99.9% of scaled
-       entries $Sg$ inside the normal range of fp16.
-    1. For $S = 2^0, 2^2, \ldots, 2^{24}$, compute gradients with
-       `jnp.float16`, unscale by $S$, and plot the relative error
-       $\|\hat{\mathbf{g}} - \mathbf{g}\| / \|\mathbf{g}\|$. Repeat with
-       `jnp.bfloat16`. In which window of $S$ is fp16 more accurate than bf16,
-       and why?
-    1. How does the valid window of $S$ shift if the batch size grows from
-       2,048 to 32,768?
+4. [code] **fp16 梯度窗口。** ● fp16 的 5 位指数使其正规数范围为
+   $2^{-14}$ 到 65,504，次正规数低至 $2^{-24}$。损失缩放
+   :cite:`Micikevicius.Narang.Alben.ea.2018` 在微分之前把损失乘以
+   $S$，之后把梯度除以 $S$。使用
+   :numref:`subsec_mp-mixed` 的 `mlp_params`、`X_mlp`、
+   `y_mlp` 和 `loss_fn` 以及真 fp32 参考梯度：
+    1. 对所有非零参考梯度分量画 $\log_2 |g|$ 的直方图，
+       找出能把 99.9% 的缩放后分量 $Sg$ 放入 fp16
+       正规数范围的缩放因子 $S$。
+    1. 对 $S = 2^0, 2^2, \ldots, 2^{24}$，用 `jnp.float16` 计算梯度，
+       按 $S$ 反缩放，并画出相对误差
+       $\|\hat{\mathbf{g}} - \mathbf{g}\| / \|\mathbf{g}\|$。
+       用 `jnp.bfloat16` 重复。在 $S$ 的哪个窗口内
+       fp16 比 bf16 更精确，
+       为什么？
+    1. 如果批量大小从 2,048 增长到 32,768，$S$ 的有效窗口如何移动？
 :end_tab:
 
 :begin_tab:`pytorch`
-5. [code] **Selective recomputation.** ● Per-block checkpointing stores only
-   each block's input. Passing
-   `torch.utils.checkpoint.create_selective_checkpoint_contexts` via the
-   `context_fn` argument of `checkpoint` caches the outputs of selected ops
-   (such as `torch.ops.aten.mm.default`) and recomputes the rest.
-    1. For one block of our GPT, list the saved tensors and the recomputed
-       matrix products under three policies: full per-block checkpointing,
-       caching every `mm` output, and caching all `mm` outputs except the FFN
-       gate and up-projection.
-    1. Implement the latter two policies on the 4-block stack of
-       :numref:`subsec_mp-checkpointing` and compare saved bytes/token, peak
-       memory, and step time.
+5. [code] **选择性重算。** ● 逐块检查点只存储每个块的输入。通过
+   `checkpoint` 的 `context_fn` 参数传入
+   `torch.utils.checkpoint.create_selective_checkpoint_contexts`，
+   可缓存所选算子（如 `torch.ops.aten.mm.default`）的输出并重算其余
+   部分。
+    1. 对我们 GPT 的一个块，在三种策略下列出已保存张量与重算的
+       矩阵乘积：完整逐块检查点、缓存所有 `mm` 输出、
+       以及缓存除 FFN 门控与上投影之外的
+       所有 `mm` 输出。
+    1. 在 :numref:`subsec_mp-checkpointing` 的 4 块堆叠上实现
+       后两种策略，比较保存的字节/词元、峰值内存和
+       训练步时间。
    :exlabel:`ex_mp-selective`
 :end_tab:
 
 :begin_tab:`jax`
-5. [code] **Selective recomputation.** ● `jax.checkpoint` accepts a `policy`
-   argument such as
-   `jax.checkpoint_policies.dots_with_no_batch_dims_saveable`, which saves the
-   outputs of weight matrix multiplications and recomputes elementwise ops.
-    1. For one block of our GPT, list the saved residuals and recomputed
-       matrix products under no checkpointing, default `jax.checkpoint`, and
-       `dots_with_no_batch_dims_saveable`, verifying with
-       `jax.ad_checkpoint.print_saved_residuals`.
-    1. Add this policy to the 4-block benchmark of
-       :numref:`subsec_mp-checkpointing` and compare saved bytes/token,
-       planned peak memory, and step time.
+5. [code] **选择性重算。** ● `jax.checkpoint` 接受 `policy` 参数，
+   例如 `jax.checkpoint_policies.dots_with_no_batch_dims_saveable`，
+   它保存权重矩阵乘法的输出
+   并重算逐元素操作。
+    1. 对我们 GPT 的一个块，在无检查点、默认 `jax.checkpoint` 和
+       `dots_with_no_batch_dims_saveable` 三种策略下列出已保存残差与
+       重算的矩阵乘积，并用 `jax.ad_checkpoint.print_saved_residuals`
+       验证。
+    1. 把该策略加入 :numref:`subsec_mp-checkpointing` 的
+       4 块基准测试，比较保存的字节/词元、
+       规划的峰值内存和训练步时间。
    :exlabel:`ex_mp-selective`
 :end_tab:
 
-6. [extended] **The loss in chunks.** ●● Under per-block checkpointing, the
-   output layer and cross-entropy loss of our GPT store more memory per token
-   than all 18 blocks combined because the loss materializes $V = 50{,}257$
-   log-probabilities and their gradients per token.
-    1. Write the output projection and cross-entropy loss to process tokens in
-       chunks of size $n_c = 1024$, wrapping each chunk in a checkpoint so
-       that logits and log-probabilities exist for only one chunk at a time.
-       Verify that the loss and gradients match the unchunked version.
-    1. Predict the maximum micro-batch size of our 18-block GPT on a 24 GiB
-       card with per-block checkpointing and the chunked loss, and measure the
-       per-token memory slope and step time on the 2-block GPT.
+6. [extended] **分块的损失。** ●● 在逐块检查点之下，我们 GPT 的
+   输出层和交叉熵损失每词元占用的内存比全部 18 个块合起来
+   还多，因为损失会为每个词元具体化
+   $V = 50{,}257$ 个对数概率及其梯度。
+    1. 编写输出投影和交叉熵损失，使其按大小 $n_c = 1024$ 的
+       分块处理词元，并把每个分块包进一个检查点，
+       使 logits 和对数概率一次只在一个分块中存在。
+       验证损失和梯度与不分块的版本一致。
+    1. 预测使用逐块检查点和分块损失时，我们 18 块 GPT 在 24 GiB
+       显卡上的最大微批量大小，并在 2 块 GPT 上测量每词元内存斜率和
+       训练步时间。
    :exlabel:`ex_mp-chunked-loss`
 
 [Discussions](https://d2l.discourse.group/t/36790)
@@ -929,18 +929,18 @@ $2I^*/n$.
 ::: {.cover}
 [Dive into Deep Learning · §13.4]{.kicker}
 
-Memory Hierarchy, Precision, and Checkpointing<br>**parameter & activation budgets · mixed precision (`bf16`/`tf32`) · activation checkpointing · gradient accumulation**
+内存层次、精度与检查点<br>**参数与激活预算 · 混合精度（`bf16`/`tf32`）· 激活检查点 · 梯度累积**
 :::
 :::
 
-::: {.slide title="A 1B-Parameter GPT Fills 15 of 24 GiB Before Any Data"}
-[Motivation]{.kicker}
+::: {.slide title="10 亿参数的 GPT 在读到任何数据前就占满 24 GiB 中的 15 GiB"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Fixed parameter state ($16N = 15.1\text{ GiB}$):** On a 18-block, 1B GPT, `fp32` weights ($4N$), gradients ($4N$), and Adam moments ($8N$) leave only $8.9\text{ GiB}$ on a $24\text{ GiB}$ RTX 4090.
-- **Per-token activations ($\sim 3\text{--}4\text{ MiB/tok}$):** Retaining 18 blocks of forward activations fits only **2–3 sequences** of $1{,}024$ tokens per micro-batch.
-- **Closing the batch gap:** Reaching $0.5\text{M+}$ token global batches requires mixed precision, activation checkpointing, and gradient accumulation.
+- **固定参数状态（$16N = 15.1\text{ GiB}$）：** 在 18 块、10 亿参数的 GPT 上，`fp32` 权重（$4N$）、梯度（$4N$）与 Adam 矩（$8N$）在 $24\text{ GiB}$ RTX 4090 上只留下 $8.9\text{ GiB}$。
+- **每词元激活（$\sim 3\text{--}4\text{ MiB/词元}$）：** 保留 18 个块的前向激活，每个微批量只装得下 **2–3 个** $1{,}024$ 词元的序列。
+- **弥合批量差距：** 要达到 $0.5\text{M+}$ 词元的全局批量，需要混合精度、激活检查点和梯度累积。
 :::
 
 ::: {.col .fig .big}
@@ -949,38 +949,38 @@ Memory Hierarchy, Precision, and Checkpointing<br>**parameter & activation budge
 :::
 :::
 
-::: {.slide title="Fixed Training State: 16 Bytes per Parameter in Adam"}
-[Parameter Memory]{.kicker}
+::: {.slide title="固定训练状态：Adam 中每参数 16 字节"}
+[参数内存]{.kicker}
 
-The memory occupied by model parameters, gradients, and optimizer state depends only on parameter count $N$, optimizer choice, and precision—never on batch size:
+模型参数、梯度和优化器状态占用的内存只取决于参数量 $N$、优化器选择和精度——从不取决于批量大小：
 
-| Optimizer & Precision Configuration | Stored Arrays per Parameter | Bytes / Param | 1.01B GPT State |
+| 优化器与精度配置 | 每参数存储的数组 | 字节/参数 | 1.01B GPT 状态 |
 | :--- | :--- | :---: | :---: |
-| **Plain SGD (`float32`)** | Weight ($4\text{ B}$) + Gradient ($4\text{ B}$) | $8\text{ B}$ | $7.5\text{ GiB}$ |
-| **SGD + Momentum (`float32`)** | Weight + Gradient + Velocity ($4\text{ B}$) | $12\text{ B}$ | $11.3\text{ GiB}$ |
-| **Adam / AdamW (`float32`)** | Weight + Gradient + 1st & 2nd Moments ($8\text{ B}$) | **$16\text{ B}$** | **$15.1\text{ GiB}$** |
-| **Adam, Mixed Precision (`bf16`)** | All four in `fp32` ($16\text{ B}$) + `bf16` weight copy ($2\text{ B}$) | **$18\text{ B}$** | **$17.0\text{ GiB}$** |
+| **朴素 SGD（`float32`）** | 权重（$4\text{ B}$）+ 梯度（$4\text{ B}$） | $8\text{ B}$ | $7.5\text{ GiB}$ |
+| **SGD + 动量（`float32`）** | 权重 + 梯度 + 速度（$4\text{ B}$） | $12\text{ B}$ | $11.3\text{ GiB}$ |
+| **Adam / AdamW（`float32`）** | 权重 + 梯度 + 一阶与二阶矩（$8\text{ B}$） | **$16\text{ B}$** | **$15.1\text{ GiB}$** |
+| **Adam，混合精度（`bf16`）** | 四项均为 `fp32`（$16\text{ B}$）+ `bf16` 权重副本（$2\text{ B}$） | **$18\text{ B}$** | **$17.0\text{ GiB}$** |
 
 @!memory-precision-memory-per-parameter
 :::
 
-::: {.slide title="Activation Lifecycle: Peak at Backward Pass Start"}
-[Activation Memory]{.kicker}
+::: {.slide title="激活生命周期：峰值在反向传播开始时"}
+[激活内存]{.kicker}
 
 ![](../img/mdl-perf-memory-anatomy.svg){width=76%}
 
-- **Forward accumulation, backward release:** Each forward layer stashes activations needed by its backward VJP; during backpropagation, each layer consumes and frees its saved activations as it materializes parameter gradients.
-- **Where memory peaks:** Total allocated memory reaches its maximum right at the **transition from the forward loss to the start of the backward pass**.
+- **前向累积，反向释放：** 每个前向层暂存其反向 VJP 所需的激活；反向传播时，每一层在生成参数梯度的同时消费并释放其保存的激活。
+- **内存峰值出现的位置：** 总分配内存恰好在**从前的损失到反向传播开始的过渡处**达到最大。
 :::
 
-::: {.slide title="Three Differentiation Rules Govern Saved Activations"}
-[Backpropagation Storage]{.kicker}
+::: {.slide title="三条微分规则支配已保存的激活"}
+[反向传播存储]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Linear layer ($\mathbf{Y} = \mathbf{X}\mathbf{W}$):** Must save input $\mathbf{X}$ because the weight gradient $\nabla_{\mathbf{W}}\mathcal{L} = \mathbf{X}^\top(\nabla_{\mathbf{Y}}\mathcal{L})$ multiplies by $\mathbf{X}$.
-- **Elementwise nonlinearity ($\mathbf{y} = f(\mathbf{x})$):** Saves $\mathbf{x}$ (or $\mathbf{y}$) to evaluate the derivative $f'(\mathbf{x})$.
-- **Hadamard product ($\mathbf{z} = \mathbf{p} \odot \mathbf{q}$):** Saves **both** $\mathbf{p}$ and $\mathbf{q}$, which is why SwiGLU alone stores four hidden vectors ($\approx 10.7d$ values/token).
+- **线性层（$\mathbf{Y} = \mathbf{X}\mathbf{W}$）：** 必须保存输入 $\mathbf{X}$，因为权重梯度 $\nabla_{\mathbf{W}}\mathcal{L} = \mathbf{X}^\top(\nabla_{\mathbf{Y}}\mathcal{L})$ 要乘以 $\mathbf{X}$。
+- **逐元素非线性（$\mathbf{y} = f(\mathbf{x})$）：** 保存 $\mathbf{x}$（或 $\mathbf{y}$）以计算导数 $f'(\mathbf{x})$。
+- **Hadamard 乘积（$\mathbf{z} = \mathbf{p} \odot \mathbf{q}$）：** **同时**保存 $\mathbf{p}$ 与 $\mathbf{q}$，这正是仅 SwiGLU 就要存储四个隐藏向量（$\approx 10.7d$ 个值/词元）的原因。
 :::
 
 ::: {.col .fig .big}
@@ -989,14 +989,14 @@ The memory occupied by model parameters, gradients, and optimizer state depends 
 :::
 :::
 
-::: {.slide title="Tallying a Transformer Block: ~20d Values per Token"}
-[Per-Token Tally]{.kicker}
+::: {.slide title="统计一个 Transformer 块：每词元约 20d 个值"}
+[逐词元统计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Norms & Attention ($8d\text{--}9d$):** Two RMSNorms + residual inputs save $4d$, while fused FlashAttention saves $\mathbf{Q}, \mathbf{K}, \mathbf{V}, \mathbf{O}$ ($4d\text{--}5d$, avoiding $T \times T$).
-- **SwiGLU FFN ($\approx 10.7d$):** Saves gate $\mathbf{g}$, $\textrm{SiLU}(\mathbf{g})$, up $\mathbf{u}$, and their product at width $\frac{8}{3}d$, bringing each block to **$a \approx 18.7d\text{--}20d$** ($149\text{--}160\text{ KiB/tok}$ in `fp32`).
-- **Output head ($a_{\textrm{out}} + \Delta$):** Final norm, $V$ `fp32` log-probs ($212\text{ KiB/tok}$), plus whatever excess $\Delta$ the measured peak shows above this count.
+- **归一化与注意力（$8d\text{--}9d$）：** 两个 RMSNorm + 残差输入保存 $4d$，融合的 FlashAttention 保存 $\mathbf{Q}, \mathbf{K}, \mathbf{V}, \mathbf{O}$（$4d\text{--}5d$，避免 $T \times T$）。
+- **SwiGLU FFN（$\approx 10.7d$）：** 保存门控 $\mathbf{g}$、$\textrm{SiLU}(\mathbf{g})$、上投影 $\mathbf{u}$ 及其乘积，宽度为 $\frac{8}{3}d$，使每块达到 **$a \approx 18.7d\text{--}20d$**（`fp32` 下 $149\text{--}160\text{ KiB/词元}$）。
+- **输出头（$a_{\textrm{out}} + \Delta$）：** 最终归一化、$V$ 个 `fp32` 对数概率（$212\text{ KiB/词元}$），加上实测峰值高于该计数的超出量 $\Delta$。
 :::
 
 ::: {.col .fig .big}
@@ -1005,76 +1005,76 @@ The memory occupied by model parameters, gradients, and optimizer state depends 
 :::
 :::
 
-::: {.slide title="Verifying Saved Bytes: 18.7d per Fused Block" only="pytorch"}
-[Autograd Storage Hook]{.kicker}
+::: {.slide title="验证已保存字节：融合块每块 18.7d" only="pytorch"}
+[自动微分存储钩子]{.kicker}
 
-By attaching `torch.autograd.graph.saved_tensors_hooks` and taking differences between 1 and 2 sequences and between 1 and 2 blocks, we isolate the exact bytes saved per token by one block ($a$) and by the output head ($a_{\textrm{out}}$):
-
-@!memory-precision-memory-per-token-2
-
-- **Exact match to theory:** Because PyTorch runs `scaled_dot_product_attention`, `RMSNorm`, and `F.silu` as single fused kernels, each block stores the theoretical minimum of **$18.7d = 149\text{ KiB/token}$**.
-:::
-
-::: {.slide title="Verifying Saved Bytes: Unfused Residuals vs. XLA" only="jax"}
-[VJP Residual Tally]{.kicker}
-
-Inspecting the raw VJP residuals returned by `jax.vjp` before XLA compilation and subtracting across 1 and 2 sequences and 1 and 2 blocks measures the uncompiled residual footprint:
+通过挂上 `torch.autograd.graph.saved_tensors_hooks`，并在 1 与 2 个序列之间、1 与 2 个块之间取差，我们分离出单个块（$a$）与输出头（$a_{\textrm{out}}$）每词元保存的精确字节数：
 
 @!memory-precision-memory-per-token-2
 
-- **Why raw `jax.vjp` records $29.0d$ ($232\text{ KiB/token}$):** Because `nnx.RMSNorm` and `jax.nn.silu` are written in Python as composite elementwise expressions, their internal intermediates appear in the uncompiled VJP tree (XLA later fuses and recomputes many of them during `jax.jit`).
+- **与理论精确吻合：** 由于 PyTorch 将 `scaled_dot_product_attention`、`RMSNorm` 和 `F.silu` 作为单个融合核运行，每块存储理论最小值 **$18.7d = 149\text{ KiB/词元}$**。
 :::
 
-::: {.slide title="The Step Memory Budget on a 24 GiB GPU"}
-[Memory Budget]{.kicker}
+::: {.slide title="验证已保存字节：未融合残差与 XLA" only="jax"}
+[VJP 残差统计]{.kicker}
 
-Combining the fixed parameter state ($16N$ bytes when gradients persist across micro-batches) with $L$ blocks of $a$ bytes/token and output head $a_{\textrm{out}}$ bytes/token yields the total memory budget for $n$ tokens:
+在 XLA 编译之前检查 `jax.vjp` 返回的原始 VJP 残差，并在 1 与 2 个序列之间、1 与 2 个块之间相减，可测得未编译时的残差足迹：
+
+@!memory-precision-memory-per-token-2
+
+- **为什么原始 `jax.vjp` 记录 $29.0d$（$232\text{ KiB/词元}$）：** 由于 `nnx.RMSNorm` 和 `jax.nn.silu` 在 Python 中写成复合逐元素表达式，其内部中间量出现在未编译的 VJP 树中（XLA 稍后在 `jax.jit` 中融合并重算其中许多）。
+:::
+
+::: {.slide title="24 GiB GPU 上的训练步内存预算"}
+[内存预算]{.kicker}
+
+把固定参数状态（梯度跨微批量持续存在时为 $16N$ 字节）与 $L$ 个块每词元 $a$ 字节、输出头每词元 $a_{\textrm{out}}$ 字节结合起来，即得 $n$ 个词元的总内存预算：
 
 $$M(n) \;\approx\; 16N \;+\; n\,(L a + a_{\textrm{out}}) \;\le\; M_{\textrm{GPU}}$$
 
-- **Fixed parameter floor ($N = 1.01 \times 10^9$):** $16N = 15.1\text{ GiB}$, leaving only $M_{\textrm{GPU}} - 16N = \mathbf{8.9\text{ GiB}}$ for activations and backward temporaries on a $24\text{ GiB}$ RTX 4090.
-- **Maximum micro-batch token count ($L = 18$ blocks):** At $La + a_{\textrm{out}} \approx 2.8\text{--}4.3\text{ MiB/token}$, at most **$2{,}000\text{--}3{,}200$ tokens** (2 or 3 sequences of length $1{,}024$) can fit in a single micro-batch.
-- **Doubling depth to 36 blocks ($N = 1.92\text{B}$):** Fixes $16N = 28.6\text{ GiB} > 24\text{ GiB}$—not even a single token fits without sharding the $16N$ state across multiple GPUs (§{sec_sharding}).
+- **固定参数下限（$N = 1.01 \times 10^9$）：** $16N = 15.1\text{ GiB}$，在 $24\text{ GiB}$ RTX 4090 上留给激活和反向临时量的只有 $M_{\textrm{GPU}} - 16N = \mathbf{8.9\text{ GiB}}$。
+- **最大微批量词元数（$L = 18$ 块）：** 在 $La + a_{\textrm{out}} \approx 2.8\text{--}4.3\text{ MiB/词元}$ 下，单个微批量至多容纳 **$2{,}000\text{--}3{,}200$ 词元**（2 或 3 个长度 $1{,}024$ 的序列）。
+- **深度翻倍到 36 块（$N = 1.92\text{B}$）：** 固定状态 $16N = 28.6\text{ GiB} > 24\text{ GiB}$——不把 $16N$ 状态分片到多块 GPU 上，连一个词元都装不下（§{sec_sharding}）。
 :::
 
-::: {.slide title="Measured Peak Memory: The 8V Cross-Entropy Excess" only="pytorch"}
-[Peak Memory vs. Tally]{.kicker}
+::: {.slide title="实测峰值内存：8V 的交叉熵超出" only="pytorch"}
+[峰值内存对计数]{.kicker}
 
-Measuring actual peak memory (`torch.cuda.max_memory_allocated`) across $1{,}024$ to $8{,}192$ tokens on a 2-block GPT reveals an extra $\Delta \approx 393\text{ KiB/token}$ above the saved-activation tally:
+在 2 块 GPT 上测量 $1{,}024$ 到 $8{,}192$ 词元的实际峰值内存（`torch.cuda.max_memory_allocated`），揭示高于已保存激活计数的额外 $\Delta \approx 393\text{ KiB/词元}$：
 
 @!memory-precision-measuring-memory-1
 
-- **Where the extra $393\text{ KiB/token}$ comes from:** At the very start of `backward()`, while all forward activations and the $V$ saved log-probabilities are still live, the cross-entropy backward pass materializes two `float32` gradient tensors of width $V = 50{,}257$ (for log-probabilities and logits: $2 \times 4V = 8V \approx 393\text{ KiB/token}$).
+- **多出的 $393\text{ KiB/词元}$ 从何而来：** 在 `backward()` 的一开始，当所有前向激活和 $V$ 个已保存对数概率仍存活时，交叉熵的反向传播会具体化两个宽度 $V = 50{,}257$ 的 `float32` 梯度张量（分别关于对数概率和 logits：$2 \times 4V = 8V \approx 393\text{ KiB/词元}$）。
 :::
 
-::: {.slide title="Planned Peak Memory via XLA memory_analysis()" only="jax"}
-[Peak Memory vs. Tally]{.kicker}
+::: {.slide title="用 XLA memory_analysis() 规划峰值内存" only="jax"}
+[峰值内存对计数]{.kicker}
 
-In JAX, XLA plans static buffer assignments ahead of time; querying `compile().memory_analysis()` on `ShapeDtypeStruct` placeholders predicts peak memory without allocating a single GPU tensor:
+在 JAX 中，XLA 提前规划静态缓冲区分配；在 `ShapeDtypeStruct` 占位符上查询 `compile().memory_analysis()`，无需分配任何一个 GPU 张量即可预测峰值内存：
 
 @!memory-precision-measuring-memory-3
 
-- **The plan matches the count:** From $4{,}096$ to $8{,}192$ tokens the planned peak grows by about $690\text{ KiB/token}$, the same as the $692\text{ KiB}$ of the raw VJP count ($2 \times 29d$ plus the output head), so $\Delta \approx 0$ and the count can serve as the budget.
+- **规划与计数吻合：** 从 $4{,}096$ 到 $8{,}192$ 词元，规划的峰值每词元增长约 $690\text{ KiB}$，与原始 VJP 计数的 $692\text{ KiB}$ 相同（$2 \times 29d$ 加输出头），因此 $\Delta \approx 0$，计数可直接当作预算。
 :::
 
-::: {.slide title="Allocation Timeline Across Forward, Backward, and Step" only="pytorch"}
-[Allocator Trace]{.kicker}
+::: {.slide title="前向、反向与更新各阶段的分配时间线" only="pytorch"}
+[分配器轨迹]{.kicker}
 
-Recording every CUDA caching-allocator event across one Adam step on $4{,}096$ tokens visualizes the sawtooth lifecycle of activations and gradients:
+记录 $4{,}096$ 词元上一个 Adam 训练步中的每个 CUDA 缓存分配器事件，可视化激活与梯度的锯齿状生命周期：
 
 @!memory-precision-measuring-memory-2
 
-- **Three distinct phases:** Memory starts at $12N$ (weights + two Adam moments), climbs staircase-fashion across the blocks during the **forward pass**, spikes at the logits and initial **backward** loss gradients, steps down as activations are freed, and briefly allocates temporaries during the **optimizer step**.
+- **三个清晰的阶段：** 内存从 $12N$（权重 + 两个 Adam 矩）开始，在**前向传播**中沿各块阶梯式爬升，在 logits 与**反向**开始时的损失梯度处出现尖峰，随激活被释放而逐级下降，并在**优化器步**中短暂分配临时量。
 :::
 
-::: {.slide title="Mixed Precision: Master fp32 State with bf16 Compute"}
-[Mixed Precision]{.kicker}
+::: {.slide title="混合精度：fp32 主状态与 bf16 计算"}
+[混合精度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Linear & Attention Matmuls in `bfloat16` ($2\text{ B}$):** Doubles Tensor Core throughput to $165\text{ TFLOP/s}$ and cuts per-block activation storage by $\sim 40\%$.
-- **Master State & Reductions in `float32` ($4\text{ B}$):** Prevents small updates ($\eta g \sim 10^{-5}w$) from rounding to zero and preserves RMSNorm, residual, and cross-entropy accuracy.
-- **No loss scaling needed:** `bfloat16` shares the 8-bit exponent of `float32` ($\sim 10^{\pm 38}$ range).
+- **`bfloat16` 中的线性与注意力矩阵乘法（$2\text{ B}$）：** 张量核吞吐量翻倍至 $165\text{ TFLOP/s}$，每块激活存储削减 $\sim 40\%$。
+- **`float32` 中的主状态与归约（$4\text{ B}$）：** 防止小更新（$\eta g \sim 10^{-5}w$）被舍入为零，并保持 RMSNorm、残差与交叉熵的精度。
+- **无需损失缩放：** `bfloat16` 与 `float32` 共享 8 位指数（$\sim 10^{\pm 38}$ 范围）。
 :::
 
 ::: {.col .fig .big}
@@ -1083,36 +1083,36 @@ Recording every CUDA caching-allocator event across one Adam step on $4{,}096$ t
 :::
 :::
 
-::: {.slide title="bf16 Cuts Block Activations by 40% but Adds 2N State"}
-[Precision & Capacity]{.kicker}
+::: {.slide title="bf16 把块激活削减 40% 但增加 2N 状态"}
+[精度与容量]{.kicker}
 
-In `bfloat16` mixed precision, the two residual-stream inputs per block remain in `float32` ($4\text{ B}$) while the other $18$ of the $\sim 20d$ saved vectors drop to `bfloat16` ($2\text{ B}$), predicting $(2 \cdot 4 + 18 \cdot 2) / (20 \cdot 4) = 0.55$ of the `float32` block activation size:
+在 `bfloat16` 混合精度下，每块的两个残差流输入保持 `float32`（$4\text{ B}$），而约 $20d$ 个已保存向量中的其余 $18$ 个降为 `bfloat16`（$2\text{ B}$），预测为 `float32` 块激活大小的 $(2 \cdot 4 + 18 \cdot 2) / (20 \cdot 4) = 0.55$：
 
 @!memory-precision-mixed-precision-1
 
-- **Why total token capacity barely grows ($\sim 15\text{--}27\%$):** Caching `bfloat16` weight copies during the step raises fixed parameter memory from $16N = 15.1\text{ GiB}$ to $18N = 17.0\text{ GiB}$ (shrinking activation headroom from $8.9 \to 7.0\text{ GiB}$), and the large `float32` loss log-probabilities ($a_{\textrm{out}}$) do not shrink.
+- **为什么总词元容量几乎不增长（$\sim 15\text{--}27\%$）：** 在训练步中缓存 `bfloat16` 权重副本把固定参数内存从 $16N = 15.1\text{ GiB}$ 抬到 $18N = 17.0\text{ GiB}$（激活余量从 $8.9 \to 7.0\text{ GiB}$ 收缩），而且巨大的 `float32` 损失对数概率（$a_{\textrm{out}}$）并不缩小。
 :::
 
-::: {.slide title="Tensor Core Speedup: Scalar fp32 vs. tf32 vs. bf16"}
-[Precision & Throughput]{.kicker}
+::: {.slide title="张量核加速：标量 fp32 与 tf32 与 bf16"}
+[精度与吞吐]{.kicker}
 
-Mixed precision is primarily a **speed** optimization. Benchmarking one SGD step of a compute-bound 3-layer width-8192 MLP ($1.1 \times 10^{12}\text{ FLOPs/step}$; compute floor $13.3\text{ ms}$ at $82.6\text{ TFLOP/s}$ and $6.7\text{ ms}$ at $165.2\text{ TFLOP/s}$, plus $1.3\text{ ms}$ for the `fp32` SGD update) separates Tensor Core execution from 16-bit operands:
+混合精度主要是一种**速度**优化。对计算受限的 3 层宽度 8192 MLP 的一个 SGD 训练步做基准测试（$1.1 \times 10^{12}\text{ FLOPs/步}$；$82.6\text{ TFLOP/s}$ 下计算下限 $13.3\text{ ms}$，$165.2\text{ TFLOP/s}$ 下 $6.7\text{ ms}$，外加 `fp32` SGD 更新的 $1.3\text{ ms}$），以分离张量核执行与 16 位操作数的作用：
 
 @!memory-precision-mixed-precision
 
-- **Scalar `fp32` $\to$ Tensor Core `tf32` ($\sim 1.5\times$):** Same $82.6\text{ TFLOP/s}$ theoretical ceiling and 32-bit storage, but Tensor Core tile instructions reach $\sim 90\%$ utilization vs. $\sim 60\%$ on scalar ALUs.
-- **Tensor Core `tf32` $\to$ `bf16` ($1.5\text{--}1.75\times$):** Matmul time halves to $\sim 6.7\text{ ms}$, while the bandwidth-bound `fp32` SGD update ($1.3\text{ ms}$) and weight casts remain constant.
+- **标量 `fp32` $\to$ 张量核 `tf32`（$\sim 1.5\times$）：** 同样的 $82.6\text{ TFLOP/s}$ 理论上限和 32 位存储，但张量核分块指令达到 $\sim 90\%$ 利用率，而标量 ALU 仅 $\sim 60\%$。
+- **张量核 `tf32` $\to$ `bf16`（$1.5\text{--}1.75\times$）：** 矩阵乘时间减半到约 $6.7\text{ ms}$，而带宽受限的 `fp32` SGD 更新（$1.3\text{ ms}$）与权重转换保持不变。
 :::
 
-::: {.slide title="Activation Checkpointing: O(L) Inputs, One Block Live"}
-[Activation Checkpointing]{.kicker}
+::: {.slide title="激活检查点：O(L) 个输入，一次只活一个块"}
+[激活检查点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-$$\textrm{Peak/tok} \;=\; L \cdot 4d \;+\; a \;+\; a_{\textrm{out}} \;+\; \Delta$$
+$$\textrm{峰值/词元} \;=\; L \cdot 4d \;+\; a \;+\; a_{\textrm{out}} \;+\; \Delta$$
 
-- **Forward pass:** Stores only the `fp32` input at each of the $L = 18$ block boundaries ($18 \times 8\text{ KiB} = \mathbf{144\text{ KiB/tok}}$, down from $2.7\text{ MiB/tok}$).
-- **Backward pass:** Re-runs block $\ell$'s forward pass just before backpropagating through block $\ell$, keeping only **1 block's** internal activations ($a$) live at a time for $\le 33\%$ extra FLOPs.
+- **前向传播：** 只在 $L = 18$ 个块边界中的每一处存储 `fp32` 输入（$18 \times 8\text{ KiB} = \mathbf{144\text{ KiB/词元}}$，低于原来的 $2.7\text{ MiB/词元}$）。
+- **反向传播：** 恰好在穿过块 $\ell$ 反传之前重跑块 $\ell$ 的前向传播，一次只让 **1 个块**的内部激活（$a$）存活，FLOPs 额外 $\le 33\%$。
 :::
 
 ::: {.col .fig}
@@ -1121,45 +1121,45 @@ $$\textrm{Peak/tok} \;=\; L \cdot 4d \;+\; a \;+\; a_{\textrm{out}} \;+\; \Delta
 :::
 :::
 
-::: {.slide title="Token Capacity Across Precision and Checkpointing"}
-[Capacity Comparison]{.kicker}
+::: {.slide title="精度与检查点之间的词元容量"}
+[容量对比]{.kicker}
 
-Evaluating $M(n) \le 24\text{ GiB}$ for our 18-block, 1B-parameter GPT shows how checkpointing transforms activation capacity:
+对我们 18 块、10 亿参数的 GPT 评估 $M(n) \le 24\text{ GiB}$，显示检查点如何改变激活容量：
 
 @!memory-precision-activation-checkpointing-1
 
-- **More than $3\times$ larger micro-batches:** Per-block checkpointing expands capacity from $\sim 2{,}800$ tokens to **$\sim 10{,}000\text{--}15{,}000$ tokens**.
-- **Surprising interaction:** Under full per-block checkpointing, `bf16` fits *fewer* tokens than `fp32` because its extra $2N = 1.9\text{ GiB}$ of `bf16` weight copies (and, in PyTorch, a larger output layer and loss) outweigh what the single recomputed block saves.
+- **微批量扩大 3 倍以上：** 逐块检查点把容量从约 $2{,}800$ 词元扩大到 **约 $10{,}000\text{--}15{,}000$ 词元**。
+- **出人意料的交互：** 在完整逐块检查点之下，`bf16` 反而比 `fp32` 装得*更少*，因为它多出的 $2N = 1.9\text{ GiB}$ 的 `bf16` 权重副本（以及 PyTorch 中更大的输出层和损失）超过了单个重算块所节省的部分。
 :::
 
-::: {.slide title="Measuring Checkpointing: 40 KiB/Token and +25% Time"}
-[Checkpointing Benchmark]{.kicker}
+::: {.slide title="测量检查点：40 KiB/词元与 +25% 时间"}
+[检查点基准测试]{.kicker}
 
-On a 4-block stack ($d = 2048$ in `float32`), checkpointing stores only the $4$ block inputs plus the final output ($5 \times 4d = 40\text{ KiB/token}$):
+在 4 块堆叠上（`float32`、$d = 2048$），检查点只存储 4 个块输入加最终输出（$5 \times 4d = 40\text{ KiB/词元}$）：
 
 @!memory-precision-activation-checkpointing
 
-- **Exact storage & modest overhead:** Saved bytes drop to the exact $40\text{ KiB/token}$ prediction, peak memory falls sharply, and step time increases by only **$\sim 25\%$** (below the $33\%$ FLOP bound because fused backward kernels absorb elementwise recomputation).
+- **精确存储与适度开销：** 已保存字节降到精确的 $40\text{ KiB/词元}$ 预测值，峰值内存大幅下降，训练步时间只增加 **约 $25\%$**（低于 $33\%$ 的 FLOPs 界限，因为融合的反向核吸收了逐元素重算）。
 :::
 
-::: {.slide title="Selective Recomputation and Chunked Cross-Entropy Loss"}
-[Targeted Recomputation]{.kicker}
+::: {.slide title="选择性重算与分块交叉熵损失"}
+[定向重算]{.kicker}
 
-Once per-block checkpointing reduces all 18 blocks to $144\text{ KiB/token}$, two refinements target the remaining bottlenecks:
+当逐块检查点把全部 18 个块降到 $144\text{ KiB/词元}$ 后，两种细化手段针对剩下的瓶颈：
 
-- **Selective recomputation (Korthikanti et al., 2022):** Matrix multiplications take most of a block's FLOPs while elementwise ops (SwiGLU's $\sim 5d$ activated gate and product, or unfused $T \times T$ attention scores) take most of its activation bytes. Caching `mm` outputs and recomputing only cheap elementwise ops saves significant memory for almost zero extra FLOPs.
-- **Chunked output projection & cross-entropy loss:** Because the output logits and loss ($a_{\textrm{out}} + \Delta \approx 605\text{ KiB/token}$) now use **$4\times$ more memory per token than all 18 checkpointed blocks combined**, evaluating the output projection and cross-entropy on chunks of $1{,}024$ tokens inside a checkpoint eliminates the $V$-wide spike for only $2dV / (6N) \approx 3\%$ extra FLOPs.
+- **选择性重算（Korthikanti 等，2022）：** 矩阵乘法占一个块 FLOPs 的大头，而逐元素操作（SwiGLU 的约 $5d$ 个激活门与乘积，或未融合的 $T \times T$ 注意力分数）占其激活字节的大头。缓存 `mm` 输出、只重算便宜的逐元素操作，能以几乎为零的额外 FLOPs 换取可观的内存节省。
+- **分块的输出投影与交叉熵损失：** 由于输出 logits 与损失（$a_{\textrm{out}} + \Delta \approx 605\text{ KiB/词元}$）现在每词元占用的内存是**全部 18 个被检查点化的块总和的 $4\times$**，在一个检查点内按 $1{,}024$ 词元的分块计算输出投影与交叉熵，只需 $2dV / (6N) \approx 3\%$ 的额外 FLOPs 即可消除宽度为 $V$ 的尖峰。
 :::
 
-::: {.slide title="Gradient Accumulation and the 2I*/n Traffic Overhead"}
-[Gradient Accumulation]{.kicker}
+::: {.slide title="梯度累积与 2I*/n 的流量开销"}
+[梯度累积]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-$$\frac{t_{\textrm{accumulator traffic}}}{t_{\textrm{micro-batch compute}}} \;=\; \frac{12N / \beta}{6Nn / P} \;=\; \frac{2 I^*}{n}$$
+$$\frac{t_{\textrm{累加器流量}}}{t_{\textrm{微批量计算}}} \;=\; \frac{12N / \beta}{6Nn / P} \;=\; \frac{2 I^*}{n}$$
 
-- **Reaching large global batches ($B_{\textrm{global}} = m\,B_{\textrm{micro}}$):** Sums $\frac{1}{m}\nabla\mathcal{L}_i$ across $m$ sequential micro-batches of $n$ tokens before stepping Adam once.
-- **The $2I^*/n$ traffic tax:** Each micro-batch reads old grads ($4N$), new grads ($4N$), and writes their sum ($4N$); always use the largest micro-batch $n$ that fits without extra checkpointing.
+- **达到大的全局批量（$B_{\textrm{global}} = m\,B_{\textrm{micro}}$）：** 在 $m$ 个各含 $n$ 词元的顺序微批量上求和 $\frac{1}{m}\nabla\mathcal{L}_i$，最后只更新一次 Adam。
+- **$2I^*/n$ 的流量税：** 每个微批量读取旧梯度（$4N$）、新梯度（$4N$）并写入其和（$4N$）；在不需要额外检查点时，总是使用装得下的最大微批量 $n$。
 :::
 
 ::: {.col .fig}
@@ -1168,41 +1168,41 @@ $$\frac{t_{\textrm{accumulator traffic}}}{t_{\textrm{micro-batch compute}}} \;=\
 :::
 :::
 
-::: {.slide title="Measuring Accumulation: Halved Peak, Exact Gradients"}
-[Accumulation Benchmark]{.kicker}
+::: {.slide title="测量累积：峰值减半，梯度精确一致"}
+[累积基准测试]{.kicker}
 
-Splitting $4{,}096$ tokens on our 2-block GPT into $m = 4$ micro-batches of $1{,}024$ tokens reproduces the exact full-batch gradient while cutting activation memory fourfold:
+把我们 2 块 GPT 上的 $4{,}096$ 词元拆成 $m = 4$ 个 $1{,}024$ 词元的微批量，在把激活内存削减为四分之一的同时复现精确的全批量梯度：
 
 @!memory-precision-accumulated-step
 
-- **Peak memory & step time:** Peak memory above the weights drops by roughly half (to the $4N = 0.77\text{ GiB}$ persistent gradient buffer plus $1{,}024$ tokens of activations), and step time increases by $\sim 10\text{--}18\%$ as predicted by $2I^*/n$.
+- **峰值内存与训练步时间：** 高于权重的峰值内存大约减半（降到 $4N = 0.77\text{ GiB}$ 的持久梯度缓冲加 $1{,}024$ 词元的激活），训练步时间按 $2I^*/n$ 的预测增加约 $10\text{--}18\%$。
 :::
 
-::: {.slide title="Concept Check: Memory Budgets, Remat, and Accumulation"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自测：内存预算、重算与累积"}
+[检验你的理解]{.kicker}
 
-Apply the memory and timing formulas of this section to two design questions for our 18-block, 1B-parameter GPT ($d = 2048$, `bf16` ridge $I^* = 164\text{ FLOP/byte}$):
+把我们 18 块、10 亿参数 GPT（$d = 2048$，`bf16` 屋脊 $I^* = 164\text{ FLOP/byte}$）的本节内存与时间公式应用到两个设计问题上：
 
-1. Suppose we want a global batch of $524{,}288$ tokens on one $24\text{ GiB}$ RTX 4090 in `bfloat16`. Micro-batches of **2 sequences** ($n = 2{,}048$ tokens, $m = 256$) fit *without* checkpointing, whereas **4 sequences** ($n = 4{,}096$ tokens, $m = 128$) require per-block checkpointing ($\sim 25\%$ recomputation overhead). Which recipe finishes the global step faster?
-2. At $6N\text{ FLOPs/token}$ and $165\text{ TFLOP/s}$ peak, what is the minimum compute time of one $524{,}288$-token global step on a single RTX 4090?
+1. 假设我们要在单块 $24\text{ GiB}$ RTX 4090 上用 `bfloat16` 达到 $524{,}288$ 词元的全局批量。**2 个序列**的微批量（$n = 2{,}048$ 词元，$m = 256$）*无需*检查点即可装下，而 **4 个序列**（$n = 4{,}096$ 词元，$m = 128$）需要逐块检查点（约 $25\%$ 重算开销）。哪种方案更快完成全局步？
+2. 在 $6N\text{ FLOPs/词元}$ 和 $165\text{ TFLOP/s}$ 峰值下，单块 RTX 4090 上一个 $524{,}288$ 词元全局步的最少计算时间是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **2 sequences without checkpointing ($m = 256$) is faster:** Its accumulator overhead is $\frac{2 I^*}{n} = \frac{2 \times 164}{2048} \approx \mathbf{16\%}$, whereas 4 sequences with checkpointing pays $8\%$ accumulator overhead plus $\sim 25\%$ recomputation ($\approx \mathbf{33\%}$ total overhead). Never turn on checkpointing if a large enough micro-batch already fits.
-2. **$6 \times (1.01 \times 10^9) \times 524{,}288 \approx 3.18 \times 10^{15}\text{ FLOPs/step}$**, taking at least **$\ge 19.2\text{ s/step}$** at $100\%$ peak ($\sim 22\text{ s}$ with accumulation), or over 25 days for $100{,}000$ steps. One GPU can hold the step, but finishing the run requires multiple GPUs.
+1. **无需检查点的 2 序列（$m = 256$）更快：** 其累加器开销为 $\frac{2 I^*}{n} = \frac{2 \times 164}{2048} \approx \mathbf{16\%}$，而带检查点的 4 序列要付 $8\%$ 的累加器开销加约 $25\%$ 的重算（总开销约 $\mathbf{33\%}$）。如果足够大的微批量已经装得下，永远不要开检查点。
+2. **$6 \times (1.01 \times 10^9) \times 524{,}288 \approx 3.18 \times 10^{15}\text{ FLOPs/步}$**，在 $100\%$ 峰值下至少 **$\ge 19.2\text{ s/步}$**（有累积时约 $22\text{ s}$），10 万步要 25 天以上。单块 GPU 装得下这个训练步，但跑完整个训练需要多块 GPU。
 :::
 :::
 
-::: {.slide title="Summary: Memory Breakdown and Optimization Techniques"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：内存拆解与优化技术"}
+[要点回顾]{.kicker}
 
-| Technique / Component | Effect on Step Memory $M(n)$ | Time / Compute Cost | When to Use It |
+| 技术 / 组成部分 | 对训练步内存 $M(n)$ 的影响 | 时间 / 计算代价 | 何时使用 |
 | :--- | :--- | :--- | :--- |
-| **Fixed Adam State** | $16N\text{ B}$ (`fp32`), $18N\text{ B}$ (`bf16`) | Fixed per step | Baseline parameter + gradient + 2 moment buffers |
-| **Block Activations ($a$)** | $\approx 20d$ values/token ($160\text{ KiB}$ `fp32`) | Baseline forward/backward | Linear inputs ($4d$) + attn ($4d$) + SwiGLU ($11d$) |
-| **`bf16` Mixed Precision** | Block activations $\times 0.6$, state $+2N$ | **$1.5\text{--}1.75\times$ faster** | Always on Tensor Core GPUs (no loss scaling needed) |
-| **Block Checkpointing** | Block storage $La \to L \cdot 4d + a$ | $+25\text{--}33\%$ step time | When useful micro-batch $n$ does not fit in $M_{\textrm{GPU}}$ |
-| **Chunked Cross-Entropy** | Eliminates $V$-wide $a_{\textrm{out}} + 8V$ peak | $+3\%$ FLOPs ($2dV$) | When vocab $V$ dominates checkpointed memory |
-| **Gradient Accumulation** | Runs $B_{\textrm{global}} = m \, B_{\textrm{micro}}$ in $M(B_{\textrm{micro}})$ | $+\frac{2I^*}{n}$ accumulator traffic | To reach large global batches on limited GPUs |
+| **固定 Adam 状态** | $16N\text{ B}$（`fp32`），$18N\text{ B}$（`bf16`） | 每步固定 | 基线：参数 + 梯度 + 2 个矩缓冲 |
+| **块激活（$a$）** | 每词元约 $20d$ 个值（`fp32` 下 $160\text{ KiB}$） | 基线前向/反向 | 线性输入（$4d$）+ 注意力（$4d$）+ SwiGLU（$11d$） |
+| **`bf16` 混合精度** | 块激活 $\times 0.6$，状态 $+2N$ | **快 $1.5\text{--}1.75\times$** | 在张量核 GPU 上始终开启（无需损失缩放） |
+| **块检查点** | 块存储 $La \to L \cdot 4d + a$ | 训练步时间 $+25\text{--}33\%$ | 当有用的微批量 $n$ 装不进 $M_{\textrm{GPU}}$ 时 |
+| **分块交叉熵** | 消除宽度 $V$ 的 $a_{\textrm{out}} + 8V$ 峰值 | $+3\%$ FLOPs（$2dV$） | 当词表 $V$ 主导检查点后的内存时 |
+| **梯度累积** | 在 $M(B_{\textrm{micro}})$ 中运行 $B_{\textrm{global}} = m \, B_{\textrm{micro}}$ | $+\frac{2I^*}{n}$ 累加器流量 | 在有限 GPU 上达到大的全局批量 |
 :::

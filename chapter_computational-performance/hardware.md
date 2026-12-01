@@ -1,29 +1,29 @@
-# Hardware
+# 硬件
 :label:`sec_hardware`
 
-The previous section characterized a GPU by two constants—its peak arithmetic
-rate $P$ and its memory bandwidth $\beta$—and showed that an operation
-performing $I$ FLOPs per byte runs at most at $\min(P, I\beta)$. On the
-RTX 4090, $P = 165$ TFLOP/s for bf16 matrix products and $\beta \approx 1$
-TB/s: in the time the card reads one byte from memory, it can execute 165
-floating-point operations. Where do these two numbers come from, and why does
-moving a byte take so much longer than a FLOP?
+上一节用两个常数刻画了一块 GPU——峰值算术速率 $P$ 与内存带宽 $\beta$——并表明，每字节执行
+$I$ 个 FLOP 的运算至多运行在 $\min(P, I\beta)$。在
+RTX 4090 上，bf16 矩阵乘法的 $P = 165$ TFLOP/s，而 $\beta \approx 1$
+TB/s：显卡从内存读取一个字节的时间里，它能执行 165 次
+浮点运算。这两个数字从何而来，为什么移动一个字节
+比执行一次 FLOP 耗时长
+这么多？
 
-Consider generating text one token at a time with a 1B-parameter GPT
-(:numref:`sec_kv-cache`). In bf16 its weights occupy 2 GB, and every generated
-token reads all of them. The arithmetic for one token ($2 \times 10^9$ FLOPs)
-takes the tensor cores 12 µs, while reading 2 GB of weights at the achieved
-0.9 TB/s takes 2.2 ms. A single stream therefore decodes at most ~450
-tokens/s, leaving the arithmetic units idle over 99% of the time.
+考虑用一个 10 亿参数的 GPT 逐个词元地生成文本
+(:numref:`sec_kv-cache`)。以 bf16 存储时，其权重占用 2 GB，而每生成
+一个词元都要读取全部权重。单个词元的算术（$2 \times 10^9$ FLOPs）
+只需 Tensor Core 12 µs，而以实际达到的 0.9 TB/s 读取 2 GB 权重
+需要 2.2 ms。因此单条流的解码速度至多约 450
+词元/s，算术单元在 99% 的时间里处于空闲。
 
-Three physical facts explain this gap: data must cross boundaries between
-chips; off-chip wires scale more slowly than on-chip transistors; and moving
-a byte consumes orders of magnitude more energy than computing with it.
-Together they explain why the ridge point $P/\beta$ is in the hundreds and has
-risen over hardware generations. Our worked example is the workstation that
-runs this book's notebooks (four RTX 4090 GPUs, late 2026);
-:citet:`Hennessy.Patterson.2011` treat computer architecture in depth, and
-:numref:`sec_hardware_buyers` discusses hardware selection.
+三个物理事实解释了这一差距：数据必须跨越芯片之间的边界；片外连线的扩展速度
+远慢于片上晶体管；而且移动一个字节
+消耗的能量比用它进行计算高出
+若干个数量级。三者共同解释了为什么
+脊点 $P/\beta$ 在数百的量级，并且随硬件世代不断上升。
+我们的实例是运行本书 notebook 的工作站（四块 RTX 4090 GPU，2026 年末）；
+:citet:`Hennessy.Patterson.2011` 深入讲解了计算机体系结构，
+:numref:`sec_hardware_buyers` 则讨论硬件选购。
 
 ```{.python .input #hardware}
 %%tab pytorch
@@ -46,63 +46,63 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The Memory Hierarchy
+## 内存层次
 :label:`subsec_hw-bytes`
 
-Every byte a program touches resides in a hierarchy of memories that trade
-capacity for speed (:numref:`fig_memory_hierarchy`). On-die registers and
-SRAM caches hold ~0.1 GB and deliver tens of TB/s. The GPU's off-die DRAM—*high-bandwidth
-memory* (HBM) on data-center cards or GDDR on consumer cards—holds tens to
-hundreds of GB at 1–8 TB/s. Host DRAM holds hundreds of GB at ~0.5 TB/s per
-CPU socket, NVMe flash holds terabytes at ~14 GB/s, and network storage sits
-further out still.
+程序接触到的每一个字节都驻留在用容量换速度的内存层次之中
+(:numref:`fig_memory_hierarchy`)。片上寄存器和
+SRAM 缓存容量约 0.1 GB，可提供数十 TB/s 的带宽。GPU 的片外 DRAM——数据中心卡上的
+*高带宽内存*（HBM）或消费级卡上的 GDDR——容量为数十到数百 GB，
+带宽 1–8 TB/s。主机 DRAM 每个 CPU 插槽容量数百 GB，带宽约 0.5 TB/s，
+NVMe 闪存容量达 TB 量级，带宽约 14 GB/s，网络存储则更远
+一层。
 
-![The memory hierarchy in late 2026. Each level downward holds orders of
-magnitude more bytes and delivers orders of magnitude fewer of them per
-second.](../img/mdl-perf-memory-hierarchy.svg)
+![2026 年末的内存层次。每往下一层，容量按数量级增长，而
+每秒能提供的字节数按数量级
+减少。](../img/mdl-perf-memory-hierarchy.svg)
 :label:`fig_memory_hierarchy`
 
-### Bandwidth and Latency
+### 带宽与延迟
 
-:numref:`fig_bandwidth_ladder` ranks the data paths of a training job across
-nearly three orders of magnitude, from 14 GB/s (NVMe) to 8 TB/s (NVIDIA B200
-HBM). One rule explains every step: **bandwidth equals the number of data
-wires times the bit rate per wire**. The RTX 4090 accesses its GDDR6X memory
-over 384 wires at 21 Gb/s each (~1 TB/s), whereas its PCIe 4.0 ×16 slot has
-16 lanes per direction at 16 Gb/s each (32 GB/s)—roughly the same speed per
-wire, but $24\times$ fewer wires.
+:numref:`fig_bandwidth_ladder` 将一次训练任务用到的数据通路按近
+三个数量级排序，从 14 GB/s（NVMe）到 8 TB/s（NVIDIA B200
+HBM）。一条规律解释了每一级：**带宽等于数据连线的数量
+乘以每条线的位速率**。RTX 4090 通过 384 条连线访问
+其 GDDR6X 内存，每条 21 Gb/s（约 1 TB/s），而它的
+PCIe 4.0 ×16 插槽每个方向 16 条通道，每条 16 Gb/s（32 GB/s）——每条线的速度
+大致相同，但连线数少了 $24\times$。
 
-Distance sets the wire count. HBM stacks sit inside the GPU package
-millimeters from the die, connected by thousands of short wires; board traces
-support hundreds of wires, and slots or cables a few dozen lanes. **Each step
-away from the die cuts the wire count, and with it the bandwidth, by roughly an
-order of magnitude.** A B200 reads HBM at 8 TB/s, reaches peer GPUs over
-NVLink 5 at 0.9 TB/s (using ~36 lanes at 200 Gb/s each), and reaches the host
-over PCIe 5.0 at 64 GB/s.
+距离决定了连线数量。HBM 堆栈位于 GPU 封装内部，
+距芯片仅几毫米，由数千条短线连接；板级走线
+可支持数百条连线，而插槽或线缆只有几十条通道。
+**每远离芯片一步，连线数量以及随之而来的带宽
+就大约减少一个数量级。**B200 以 8 TB/s 读取 HBM，
+经 NVLink 5 以 0.9 TB/s 连接对等 GPU（约 36 条通道，每条 200 Gb/s），
+并以 64 GB/s 经 PCIe 5.0 连接主机。
 
-![Bandwidth of the data paths that a training job uses, late 2026. Links
-count one direction. The memory and host link of our machine are shown in
-orange.](../img/mdl-perf-bandwidth-ladder.svg)
+![训练任务用到的各数据通路的带宽，2026 年末。链路计数
+只算单向。本机的内存与主机链路以
+橙色标出。](../img/mdl-perf-bandwidth-ladder.svg)
 :label:`fig_bandwidth_ladder`
 
-Bandwidth governs steady-state flow; *latency* is the time for the first byte
-to arrive (:numref:`fig_latency_ladder`, with RTX 4090 microbenchmarks from
-:citet:`Luo.Fan.Li.ea.2024`). One eager operation dispatched from Python takes
-10–100 µs of host time (of which the hardware kernel launch is 1–5 µs). In
-10 µs the RTX 4090 can stream 10 MB, which is why small operations are
-dominated by dispatch overhead rather than memory or compute.
+带宽决定稳态流量；*延迟*则是第一个字节到达所需的
+时间（:numref:`fig_latency_ladder`，其中 RTX 4090 微基准数据来自
+:citet:`Luo.Fan.Li.ea.2024`）。从 Python 派发的一次急切执行算子
+占用 10–100 µs 主机时间（其中硬件核启动占 1–5 µs）。在
+10 µs 内 RTX 4090 可搬运 10 MB 数据，这正是小操作
+由派发开销而非内存或计算主导的原因。
 
-![Latencies on a logarithmic scale. The highlighted entry is the host time
-of one framework operation dispatched from Python, of which the kernel
-launch is a part.](../img/mdl-perf-latency-ladder.svg)
+![对数尺度下的延迟。高亮条目是从 Python 派发的一次框架操作的
+主机时间，核启动是其
+一部分。](../img/mdl-perf-latency-ladder.svg)
 :label:`fig_latency_ladder`
 
-Latency and bandwidth interact through the *access pattern*. DRAM achieves its
-rated bandwidth only on sequential addresses. Let us gather a 1 GiB fp32
-vector `x[idx]` once with `idx` equal to the identity permutation and once
-with a random permutation. GPU memory transfers data in 32-byte *sectors*, so
-each random 4-byte read fetches an entire 32-byte sector while the index and
-output vectors still stream sequentially (~$3\times$ more bytes moved in all).
+延迟与带宽通过*访问模式*相互作用。DRAM 只有在连续地址上才能达到其
+标称带宽。让我们对 1 GiB 的 fp32
+向量 `x[idx]` 做一次 gather：一次令 `idx` 为恒等排列，另一次
+为随机排列。GPU 内存以 32 字节的*扇区*为单位传输数据，因此
+每次随机的 4 字节读取会取回整个 32 字节扇区，而索引与
+输出向量仍按顺序流式传输（总共约多搬运 $3\times$ 的字节）。
 
 ```{.python .input #hardware-bandwidth-and-latency}
 %%tab pytorch
@@ -140,172 +140,172 @@ for desc in ('identity', 'random'):
 print(f'random / identity: {times["random"] / times["identity"]:.1f}x')
 ```
 
-The identity gather streams at ~0.9 TB/s, whereas the random gather takes
-~37 ms ($8\text{--}11\times$ slower) and achieves only a third of peak
-bandwidth even when credited with a full 32-byte sector per read. Beyond
-32-byte sectors, DRAM serves data from open *rows* of a few kilobytes;
-consecutive addresses share an open row, whereas random addresses repeatedly
-pay the latency of opening a new row (and miss address-translation caches).
+恒等排列的 gather 以约 0.9 TB/s 流式传输，而随机 gather 耗时
+约 37 ms（慢 $8\text{--}11\times$），即便把每次读取都记作完整的 32 字节扇区，
+也只达到峰值带宽的三分之一。除 32 字节扇区之外，DRAM 还以数 KB 的
+已打开*行*为单位提供数据；
+连续地址共享一个已打开的行，而随机地址则反复
+付出打开新行的延迟代价（并且会缺失地址转换缓存）。
 
-Dense matrix products and embedding lookups (which read contiguous rows of
-thousands of bytes per token) stream efficiently. In contrast, fine-grained
-random accesses (sparse matrices, graph traversals, hash tables) run at a
-fraction of $\beta$. More generally, transferring a contiguous block of $n$
-bytes with start-up latency $\alpha$ takes $t(n) = \alpha + n/\beta$ and
-reaches half of peak bandwidth at $n_{1/2} = \alpha\beta$ :cite:`Hockney.1994`.
-For an NVMe drive ($\alpha \approx 50\text{--}100$ µs, $\beta = 14$ GB/s),
-$n_{1/2} \approx 1$ MB, which is why datasets on disk are shuffled in
-megabyte-scale shards rather than individual examples.
+稠密矩阵乘法和嵌入查找（每个词元读取数千字节的连续行）能高效流式传输。
+相比之下，细粒度的随机访问（稀疏矩阵、图遍历、哈希表）只能运行在
+$\beta$ 的一小部分。更一般地，传输一段以启动延迟 $\alpha$ 开头、共 $n$
+字节的连续数据块需要 $t(n) = \alpha + n/\beta$ 时间，
+并在 $n_{1/2} = \alpha\beta$ 处达到峰值带宽的一半 :cite:`Hockney.1994`。
+对于 NVMe 驱动器（$\alpha \approx 50\text{--}100$ µs，$\beta = 14$ GB/s），
+$n_{1/2} \approx 1$ MB，这就是磁盘上的数据集
+要按 MB 量级的分片而非单个样本
+进行混洗的原因。
 
-## Compute and Memory Bandwidth
+## 计算与内存带宽
 :label:`subsec_hw-shoreline`
 
-### Area and Perimeter
+### 面积与周长
 
-Arithmetic units fill the interior of a silicon die (scaling with area,
-$O(n^2)$), whereas I/O pads sit along the perimeter, or *shoreline* (scaling
-with edge length, $O(n)$, :numref:`fig_shoreline`). Shrinking transistors has
-the same effect: logic density quadruples when feature size halves, while
-solder-bump pitch at the die edge shrinks much more slowly.
+算术单元填满硅片内部（按面积扩展，
+$O(n^2)$），而 I/O 焊点沿周长即*海岸线*分布
+（按边长扩展，$O(n)$，:numref:`fig_shoreline`）。缩小晶体管也有
+同样的效果：特征尺寸减半时逻辑密度翻两番，而
+芯片边缘的焊球间距收缩得慢得多。
 
-![Compute is area, I/O is perimeter. Doubling the side of a die quadruples
-its compute but only doubles the room for
-I/O.](../img/mdl-perf-shoreline.svg)
+![计算是面积，I/O 是周长。芯片边长翻倍使其算力
+翻两番，但 I/O 的空间
+只翻一番。](../img/mdl-perf-shoreline.svg)
 :label:`fig_shoreline`
 
-Architects mitigate the shoreline bottleneck in two ways:
+架构师用两种方式缓解海岸线瓶颈：
 
-1. **HBM on a silicon interposer:** Stacking DRAM dies vertically next to the
-   GPU die replaces a few hundred board traces with thousands of short, dense
-   interposer wires (giving a B200 8 TB/s versus ~0.5 TB/s for a CPU socket).
-2. **Multi-die packages:** Because lithography caps single-die area at the
-   *reticle limit* (~$858\,\textrm{mm}^2$), flagship accelerators such as the
-   B200 join two reticle-limit dies on one package, doubling the perimeter to
-   accommodate eight HBM stacks.
+1. **硅中介层上的 HBM：** 将 DRAM 裸片垂直堆叠在
+   GPU 裸片旁，用数千条短而致密的中介层连线取代几百条板级走线
+   （使 B200 达到 8 TB/s，而 CPU 插槽只有约 0.5 TB/s）。
+2. **多裸片封装：** 由于光刻将单裸片面积限制在
+   *光罩极限*（约 $858\,\textrm{mm}^2$），B200 这类旗舰加速器
+   将两块光罩极限的裸片封装在一起，使周长翻倍，
+   得以容纳八个 HBM 堆栈。
 
-### Generational Trends
+### 世代趋势
 
-Across NVIDIA's data-center generations from V100 (2017) through A100 and H100
-to B200 (2024), dense 16-bit FLOP/s grew by ~$2.6\times$ per generation, memory
-bandwidth by ~$2.0\times$, and capacity by ~$1.8\times$
-:cite:`Gholami.Yao.Kim.ea.2024`. Consequently, the ridge point doubled from
-139 FLOP/byte on the V100 to 295 on the H100 (281 on the B200): an operation
-with intensity 200 FLOP/byte was compute-bound on a V100 but is
-bandwidth-bound on an H100 or B200.
+从 V100（2017）经 A100、H100 到 B200（2024）的各代 NVIDIA 数据中心产品中，
+稠密 16 位 FLOP/s 每代增长约 $2.6\times$，内存
+带宽每代约 $2.0\times$，容量每代约 $1.8\times$
+:cite:`Gholami.Yao.Kim.ea.2024`。因此，脊点从
+V100 的 139 FLOP/byte 翻倍到 H100 的 295（B200 为 281）：一个
+强度为 200 FLOP/byte 的运算在 V100 上是计算受限的，但在 H100 或 B200 上则是
+带宽受限的。
 
-### Energy per Operation
+### 每次操作的能耗
 :label:`subsec_hw-energy`
 
-Power sets a second hard cap on bandwidth. In a 45 nm CMOS process
-(:numref:`fig_energy_ladder`, :citet:`Horowitz.2014`), an fp32 multiply costs
-3.7 pJ and an 8-bit integer add 0.03 pJ, whereas reading 64 bits from off-chip
-DRAM costs 1.3–2.6 nJ—roughly the energy of **500 fp32 multiplications**.
-On-chip SRAM reads lie in between (10–100 pJ depending on distance). While
-modern process nodes scale all numbers down, the hierarchy remains unchanged:
-moving data costs far more energy than computing on it. Kernel fusion,
-narrower number formats, and activation recomputation save power for the exact
-same reason they save time.
+功耗为带宽设置了第二道硬性上限。在 45 nm CMOS 工艺中
+（:numref:`fig_energy_ladder`，:citet:`Horowitz.2014`），一次 fp32 乘法
+耗能 3.7 pJ，一次 8 位整数加法耗能 0.03 pJ，而从片外
+DRAM 读取 64 位耗能 1.3–2.6 nJ——大约相当于 **500 次 fp32 乘法**。
+片上 SRAM 读取介于两者之间（10–100 pJ，取决于距离）。虽然
+现代工艺节点把所有数字都缩小了，但这一层次结构依然未变：
+移动数据的耗能远高于对数据进行计算。算子融合、
+更窄的数值格式和激活重计算之所以省电，
+与它们省时的原因完全相同。
 
-![Energy per operation in a 45 nm process. One 64-bit DRAM read costs
-about as much as 500 fp32
-multiplications.](../img/mdl-perf-energy-ladder.svg)
+![45 nm 工艺下每次操作的能耗。一次 64 位 DRAM 读取的代价
+约相当于 500 次 fp32
+乘法。](../img/mdl-perf-energy-ladder.svg)
 :label:`fig_energy_ladder`
 
-## The GPU
+## GPU
 :label:`subsec_hw-gpu`
 
-### Streaming Multiprocessors
+### 流式多处理器
 
-A GPU dedicates its die area to thousands of arithmetic units organized into
-*streaming multiprocessors* (SMs; 128 on the RTX 4090). Each SM executes
-threads in lockstep groups of 32 called *warps*. Instead of relying on massive
-caches to hide DRAM latency, an SM switches warps on every cycle so other
-warps compute while stalled warps wait for memory.
+GPU 将其芯片面积用于安置数千个算术单元，它们组织为
+*流式多处理器*（SM；RTX 4090 上有 128 个）。每个 SM 以称为
+*线程束*（warp）的 32 线程同步组执行线程。SM 不是依靠大容量
+缓存来隐藏 DRAM 延迟，而是在每个周期切换线程束，这样其他
+线程束可以计算，而停顿的线程束在等待内存。
 
-By Little's law :cite:`Little.1961`, keeping a memory pipe of bandwidth
-$\beta = 1.0$ TB/s full across a latency of 250 ns requires
-$1.0\,\textrm{TB/s} \times 250\,\textrm{ns} \approx 250$ KB in flight at all
-times (~2 KB per SM, or 16 warps per SM each waiting on a 4-byte load per
-thread). Kernels that expose too little parallelism to keep 250 KB in flight
-become latency-bound rather than bandwidth-bound.
+根据 Little 定律 :cite:`Little.1961`，要让带宽为
+$\beta = 1.0$ TB/s 的内存管线在 250 ns 的延迟下保持满载，需要
+随时有 $1.0\,\textrm{TB/s} \times 250\,\textrm{ns} \approx 250$ KB 的数据在途
+（每个 SM 约 2 KB，即每个 SM 16 个线程束，每个线程束都在等待每
+线程一次 4 字节的加载）。并行度不足以维持 250 KB 在途的核函数
+将成为延迟受限而非带宽受限。
 
-### Tensor Cores and Number Formats
+### Tensor Core 与数值格式
 
-*Tensor cores* multiply and accumulate small matrix tiles in a single
-instruction, amortizing instruction fetch and decode over an entire tile, much
-like a TPU systolic array :cite:`Kung.1988,Jouppi.Young.Patil.ea.2017`. On an
-H100, bf16 tensor cores deliver 989 TFLOP/s versus 67 TFLOP/s for scalar fp32
-($15\times$); on the consumer RTX 4090, the ratio is $2\times$.
+*Tensor Core* 在单条指令内对小矩阵块执行乘加运算，
+把取指和译码的开销摊到整个矩阵块上，很像 TPU 的脉动阵列
+:cite:`Kung.1988,Jouppi.Young.Patil.ea.2017`。在
+H100 上，bf16 Tensor Core 可达 989 TFLOP/s，而标量 fp32 只有 67 TFLOP/s
+（$15\times$）；在消费级 RTX 4090 上，这一比值为 $2\times$。
 
-We can derive the RTX 4090's peak throughput directly from its specification:
-128 SMs $\times$ 128 fp32 units $= 16{,}384$ units, each executing one fused
-multiply-add (2 FLOPs) per cycle at the 2.52 GHz boost clock:
+我们可以直接从规格参数推导出 RTX 4090 的峰值吞吐量：
+128 个 SM $\times$ 128 个 fp32 单元 $= 16{,}384$ 个单元，每个单元在 2.52 GHz 加速频率
+下每周期执行一次融合乘加（2 FLOPs）：
 
 $$
 P_\textrm{fp32} = 16{,}384 \times 2 \times 2.52 \times 10^{9}\ \textrm{s}^{-1}
 \approx 82.6\ \textrm{TFLOP/s}.
 $$
 
-Its tensor cores run tf32 at the same 82.6 TFLOP/s, bf16 (with fp32
-accumulation) at $2\times = 165.2$ TFLOP/s, and fp8 nominally at
-$4\times = 330.4$ TFLOP/s. We measure the tf32 and bf16 rates in this
-chapter; the fp8 rate is a nominal figure that none of our code exercises.
+其 Tensor Core 以 tf32 运行时为同样的 82.6 TFLOP/s，bf16（fp32
+累加）为 $2\times = 165.2$ TFLOP/s，fp8 标称为
+$4\times = 330.4$ TFLOP/s。本章将实测 tf32 和 bf16 的速率；
+fp8 速率只是一个标称值，我们的代码都没有用到它。
 
-![Floating-point formats drawn bit for bit. fp32, tf32, and bf16 share an
-8-bit exponent and hence a range. tf32 is a compute mode of the tensor
-cores whose values are stored in 32 bits; every other step down halves the
-bytes per value.](../img/mdl-perf-float-formats.svg)
+![逐位绘制的浮点格式。fp32、tf32 和 bf16 共享
+8 位指数，因而共享同一量程。tf32 是 Tensor Core 的一种计算模式，
+其值以 32 位存储；除此之外每往下一级，
+每个值所占的字节数减半。](../img/mdl-perf-float-formats.svg)
 :label:`fig_float_formats`
 
-As :numref:`fig_float_formats` illustrates, narrowing the format has two
-roofline effects:
+如 :numref:`fig_float_formats` 所示，收窄格式有两个
+屋顶线效应：
 
-1. **Halving the width halves the bytes moved** (speeding up bandwidth-bound
-   kernels up to $2\times$ and halving weight storage), except for tf32, which
-   computes on 19-bit values (a 10-bit mantissa) inside the tensor cores but
-   still stores 32-bit floats in memory.
-2. **Halving the width usually doubles the tensor-core compute roof $P$.**
+1. **位宽减半，搬运的字节数减半**（让带宽受限的
+   核函数最多加速 $2\times$，权重存储减半），tf32 除外，它
+   在 Tensor Core 内部以 19 位数值（10 位尾数）计算，
+   但在内存中仍存储 32 位浮点数。
+2. **位宽减半通常使 Tensor Core 的计算屋顶 $P$ 翻倍。**
 
-Formats of 8 bits or fewer require explicit scale factors. fp8 uses E4M3 for
-forward activations/weights and E5M2 for gradients with per-tensor or per-block
-scales :cite:`Micikevicius.Stosic.Burgess.ea.2022`. At 4 bits (fp4 / E2M1,
-encoding only 15 values from $-6$ to $6$), per-tensor scaling fails on
-outliers, so hardware applies *microscaling*—one shared scale per block of 16
-(NVFP4) or 32 (OCP MX) elements :cite:`Rouhani.Zhao.More.ea.2023`.
+8 位及以下的格式需要显式的缩放因子。fp8 对前向激活/权重使用 E4M3，
+对梯度使用 E5M2，并配合按张量或按分块的缩放
+:cite:`Micikevicius.Stosic.Burgess.ea.2022`。在 4 位时（fp4 / E2M1，
+只能编码 $-6$ 到 $6$ 的 15 个值），按张量缩放难以应对
+离群值，因此硬件采用*微缩放*（microscaling）——每 16
+（NVFP4）或 32（OCP MX）个元素共享一个缩放因子 :cite:`Rouhani.Zhao.More.ea.2023`。
 
-### Accelerator Specifications
+### 加速器规格
 
-:numref:`tab_gpu_specs` compares two data-center GPUs and two consumer cards.
+:numref:`tab_gpu_specs` 比较了两块数据中心 GPU 和两张消费级显卡。
 
-:Four widely deployed GPUs. Dense tensor-core throughput with fp32 accumulation at boost clock, in TFLOP/s (TF). The fp8 and fp4 entries of the two consumer cards are nominal: fp8 is twice the bf16 rate, and the RTX 5090's fp4 entry follows the vendor's headline figure, not a measurement. Links count one direction.
+:四款广泛部署的 GPU。稠密 Tensor Core 吞吐量按加速频率下 fp32 累加计，单位 TFLOP/s（TF）。两张消费级卡的 fp8 和 fp4 条目为标称值：fp8 是 bf16 速率的两倍，RTX 5090 的 fp4 条目沿用厂商的宣传数字，并非实测。链路计数只算单向。
 :label:`tab_gpu_specs`
 
-| | H100 SXM | B200 | RTX 4090 (ours) | RTX 5090 |
+| | H100 SXM | B200 | RTX 4090（本机） | RTX 5090 |
 |---|---|---|---|---|
-| memory $C$ | 80 GB HBM3 | 180 GB HBM3e | 24 GB GDDR6X | 32 GB GDDR7 |
-| memory bandwidth $\beta$ | 3.35 TB/s | 8 TB/s | 1.0 TB/s | 1.8 TB/s |
+| 内存 $C$ | 80 GB HBM3 | 180 GB HBM3e | 24 GB GDDR6X | 32 GB GDDR7 |
+| 内存带宽 $\beta$ | 3.35 TB/s | 8 TB/s | 1.0 TB/s | 1.8 TB/s |
 | bf16 | 989 TF | 2,250 TF | 165 TF | 210 TF |
 | fp8 | 1,979 TF | 4,500 TF | 330 TF | 419 TF |
 | fp4 | — | 9,000 TF | — | 1,676 TF |
-| ridge point (bf16) | 295 FLOP/B | 281 FLOP/B | 164 FLOP/B | 117 FLOP/B |
-| link to other GPUs | NVLink 4, 450 GB/s | NVLink 5, 900 GB/s | PCIe 4.0 ×16 via host, $\le 32$ GB/s | PCIe 5.0 ×16 via host, $\le 64$ GB/s |
-| power | 700 W | 1,000 W | 450 W | 575 W |
+| 脊点（bf16） | 295 FLOP/B | 281 FLOP/B | 164 FLOP/B | 117 FLOP/B |
+| 与其他 GPU 的链路 | NVLink 4, 450 GB/s | NVLink 5, 900 GB/s | 经主机 PCIe 4.0 ×16，$\le 32$ GB/s | 经主机 PCIe 5.0 ×16，$\le 64$ GB/s |
+| 功耗 | 700 W | 1,000 W | 450 W | 575 W |
 
-## Data Paths outside the GPU
+## GPU 之外的数据通路
 
-### The Host
+### 主机
 :label:`subsec_hw-cpu`
 
-While the GPU performs the arithmetic, the host CPU still performs three tasks
-that can bottleneck training: dispatching kernels ($h$ per call), running the
-data-loading and preprocessing pipeline, and staging host-to-device transfers
-over PCIe.
+当 GPU 执行算术运算时，主机 CPU 仍要完成三项可能
+成为训练瓶颈的任务：派发核函数（每次调用耗时 $h$）、
+运行数据加载与预处理流水线，以及经由 PCIe 中转
+主机到设备的传输。
 
-The GPU's DMA *copy engine* can transfer data over PCIe concurrently with SM
-computation only from page-locked (*pinned*) host memory. Transfers from
-ordinary *pageable* memory must first be copied by the CPU into an internal
-pinned staging buffer. Let us compare pageable and pinned transfer rates for
-a 256 MiB array.
+GPU 的 DMA*拷贝引擎*只有在数据位于页锁定（*pinned*）主机内存时，
+才能在 SM 计算的同时经 PCIe 传输数据。来自普通
+*可分页*内存的传输必须先由 CPU 拷贝到内部
+pinned 暂存缓冲区。让我们比较一下 256 MiB 数组的
+可分页与 pinned 传输速率。
 
 ```{.python .input #hardware-the-cpu-s-role}
 %%tab pytorch
@@ -331,55 +331,55 @@ for desc, src in [('pageable', x_pageable), ('pinned', x_pinned)]:
     print(f'{desc}: {src.nbytes / t / 1e9:.1f} GB/s')
 ```
 
-The pinned transfer reaches ~23 GB/s—about three quarters of PCIe 4.0 ×16's
-32 GB/s theoretical ceiling, and $40\times$ slower than GPU memory—while the
-pageable transfer is slower due to the extra host-memory copy. Datasets that
-fit in GPU memory should stay on the device; minibatches streamed from the
-host should use pinned host memory overlapped with compute.
+pinned 传输达到约 23 GB/s——约为 PCIe 4.0 ×16 的 32 GB/s 理论上限的四分之三，
+比 GPU 内存慢 $40\times$——而
+可分页传输因额外的主机内存拷贝而更慢。能放进
+GPU 内存的数据集就应留在设备上；从
+主机流式传输的小批量应使用与计算重叠的 pinned 主机内存。
 
 :begin_tab:`pytorch`
-A `DataLoader` with `pin_memory=True` stages its minibatches in pinned memory.
+设置了 `pin_memory=True` 的 `DataLoader` 会把小批量暂存在 pinned 内存中。
 :end_tab:
 
 :begin_tab:`jax`
-Arrays placed with the `'pinned_host'` memory kind live in pinned memory.
+以 `'pinned_host'` 内存类别放置的数组驻留在 pinned 内存中。
 :end_tab:
 
-### Links between GPUs
+### GPU 之间的链路
 :label:`subsec_hw-interconnects`
 
-Data-center GPUs communicate over dedicated NVLink fabrics (450 GB/s per
-direction on H100, 900 GB/s on B200). Consumer RTX 4090 cards lack both NVLink
-and PCIe peer-to-peer (P2P) access: as :numref:`fig_pcie_topology` shows,
-every inter-GPU byte on our four-GPU workstation must travel up one PCIe 4.0
-link, through host DRAM, and down another, capping GPU-to-GPU transfers at the
-~23 GB/s pinned-copy rate ($40\times$ slower than NVLink 5).
+数据中心 GPU 通过专用的 NVLink 互连网络通信（H100 每个方向
+450 GB/s，B200 为 900 GB/s）。消费级 RTX 4090 卡既没有 NVLink
+也没有 PCIe 点对点（P2P）访问：如 :numref:`fig_pcie_topology` 所示，
+在我们的四 GPU 工作站上，每个 GPU 之间的字节都必须先上行一条 PCIe 4.0
+链路，穿过主机 DRAM，再下行另一条，使 GPU 到 GPU 的传输上限
+只有约 23 GB/s 的 pinned 拷贝速率（比 NVLink 5 慢 $40\times$）。
 
-![Our machine, as reported by `nvidia-smi topo`: four RTX 4090s in pairs
-behind two PCIe host bridges, with neither peer-to-peer access nor NVLink.
-The highlighted path is the route of every byte from one GPU to
-another.](../img/mdl-perf-pcie-topology.svg)
+![本机，由 `nvidia-smi topo` 报告：四块 RTX 4090 两两成对
+位于两个 PCIe 主机桥之后，既没有点对点访问也没有 NVLink。
+高亮的路径是每个字节从一块 GPU
+到另一块 GPU 的必经之路。](../img/mdl-perf-pcie-topology.svg)
 :label:`fig_pcie_topology`
 
-For our 1B-parameter GPT ($S = 4$ GB of fp32 gradients), moving the gradients
-once at 23 GB/s takes at least 0.17 s on our workstation versus < 5 ms over
-NVLink 5—more than half of the 0.3 s compute time of an 8,192-token step at
-peak bf16 throughput.
+对于我们的 10 亿参数 GPT（$S = 4$ GB 的 fp32 梯度），在本机上以 23 GB/s
+搬运一次梯度至少需要 0.17 s，而经 NVLink 5 只需 < 5 ms——
+占了 8,192 词元步骤在峰值 bf16 吞吐率下 0.3 s 计算时间的
+一半以上。
 
-## Workloads on the Roofline
+## 屋顶线上的工作负载
 :label:`subsec_hw-two-workloads`
 
-Language model inference spans two regimes
-(:numref:`subsec_kv-cache-prefill-decode`). *Prefill* processes a prompt of
-$n$ tokens in parallel, achieving intensity $I \approx n$ (up to the layer
-width) and running on the compute roof. *Decode* generates one token per step,
-reading all $2N$ bytes of bf16 weights plus the KV cache for an intensity of
-$I \approx 1$ FLOP/byte.
+语言模型推断跨越两种状态
+（:numref:`subsec_kv-cache-prefill-decode`）。*预填充*（prefill）并行处理
+$n$ 个词元的提示，达到 $I \approx n$ 的强度（上限是层
+宽度），运行在计算屋顶上。*解码*（decode）每步生成一个词元，
+读取全部 $2N$ 字节的 bf16 权重外加 KV 缓存，强度只有
+$I \approx 1$ FLOP/byte。
 
-### Single-Stream and Batched Decoding
+### 单流与批量解码
 
-Because single-stream decoding is bandwidth-bound, its token rate is bounded
-by
+由于单流解码是带宽受限的，其词元速率的上界
+为
 
 $$
 \textrm{tokens/s} \;\lesssim\;
@@ -388,129 +388,129 @@ $$
 $$
 :eqlabel:`eq_hw_decode_bound`
 
-When a model's weights fill a card's memory capacity $C$, the maximum
-single-stream decode rate is the inverse of the *memory sweep time* $C/\beta$:
-the time required to read every byte of GPU DRAM once. Across all four GPUs in
-:numref:`tab_gpu_specs`, capacity and bandwidth vary by $7\text{--}8\times$,
-yet $C/\beta$ stays near **20 ms** (24 ms on H100 and RTX 4090, 22.5 ms on
-B200, 18 ms on RTX 5090). Any dense model that fills its GPU therefore decodes
-a single stream at roughly 40–55 tokens/s, whether on a consumer card or a
-flagship data-center GPU. The bound assumes that every token reads every
-weight. A mixture-of-experts model (:numref:`sec_moe`) reads only the experts
-that its router selects for a token, so it decodes faster than $C/\beta$
-suggests.
+当模型权重填满一张卡的内存容量 $C$ 时，最大单流解码速率是
+*内存扫过时间* $C/\beta$ 的倒数：
+即把 GPU DRAM 的每个字节都读一遍所需的时间。在
+:numref:`tab_gpu_specs` 的全部四款 GPU 中，容量和带宽相差 $7\text{--}8\times$，
+但 $C/\beta$ 都保持在 **20 ms** 附近（H100 和 RTX 4090 为 24 ms，B200 为 22.5 ms，
+RTX 5090 为 18 ms）。因此，任何填满其 GPU 的稠密模型
+单流解码速率都约为 40–55 词元/s，无论在消费级卡还是
+旗舰级数据中心 GPU 上。该上界假设每个词元都读取每个权重。
+混合专家模型（:numref:`sec_moe`）只读取其路由器为某个词元选中的专家，
+因此解码快于 $C/\beta$
+所暗示的速度。
 
-Batching $B$ concurrent sequences amortizes weight reads across $B$ tokens,
-raising weight intensity to $I \approx B$ FLOP/byte until $B$ reaches the
-ridge point (as measured in :numref:`subsec_perf-roofline-test`), though each
-sequence still reads its own KV cache (:numref:`subsec_kv-cache-batching`).
+将 $B$ 条并发序列组成一批，可把权重读取摊到 $B$ 个词元上，
+将权重强度提升到 $I \approx B$ FLOP/byte，直到 $B$ 达到
+脊点（如 :numref:`subsec_perf-roofline-test` 所测），不过每条
+序列仍要读取自己的 KV 缓存（:numref:`subsec_kv-cache-batching`）。
 
-### Rules of Thumb
+### 经验法则
 
-:numref:`tab_rules_of_thumb` summarizes the key hardware constants used
-throughout the rest of this chapter.
+:numref:`tab_rules_of_thumb` 总结了本章其余部分用到的
+关键硬件常数。
 
-:Rules of thumb: characteristic magnitudes across the widely deployed GPUs of :numref:`tab_gpu_specs` (the newest data-center parts exceed the upper ends), their values on our machine (four RTX 4090s without peer-to-peer access), and why each matters.
+:经验法则：:numref:`tab_gpu_specs` 中广泛部署 GPU 的特征量级（最新的数据中心产品超出上端）、它们在本机（四块无点对点访问的 RTX 4090）上的取值，以及各自为何重要。
 :label:`tab_rules_of_thumb`
 
-| quantity | typical magnitude | our machine | why it matters |
+| 量 | 典型量级 | 本机 | 为何重要 |
 |---|---|---|---|
-| host time per call, $h$ | 10 µs to 0.1 ms | 13–100 µs (:numref:`sec_perf_model`) | small operations cannot keep the GPU busy |
-| peak bf16 rate, $P$ | 0.17–2.3 PFLOP/s | 165 TFLOP/s | speed limit of large matrix products |
-| GPU memory bandwidth, $\beta$ | 1–8 TB/s | ~0.9 TB/s (1.0 rated) | speed limit of elementwise ops and decoding |
-| ridge point, $P/\beta$ | 120–300 FLOP/byte | 164 FLOP/byte | below it, memory bandwidth sets the time |
-| sweep time, $C/\beta$ | ~20 ms | 24 ms | largest dense model that fits decodes 1 stream at ~40–55 tok/s |
-| host to device, pinned | 32–64 GB/s (PCIe 4/5) | ~23 GB/s | keep training data on device or in pinned memory |
-| GPU to GPU | 450–900 GB/s (NVLink) | $\le 23$ GB/s via host (:numref:`sec_multi_gpu`) | sets the time of every gradient exchange |
-| bytes per parameter (Adam) | 16 (fp32), 18 (mixed) | 16–18 | determines what model size fits (:numref:`sec_memory_precision`) |
-| bytes per token, decode | $2N$ + KV cache (bf16) | | tokens/s $\lesssim \beta / \textrm{bytes per token}$ |
+| 每次调用的主机时间 $h$ | 10 µs 到 0.1 ms | 13–100 µs（:numref:`sec_perf_model`） | 小操作无法让 GPU 保持忙碌 |
+| 峰值 bf16 速率 $P$ | 0.17–2.3 PFLOP/s | 165 TFLOP/s | 大矩阵乘法的速度上限 |
+| GPU 内存带宽 $\beta$ | 1–8 TB/s | ~0.9 TB/s（标称 1.0） | 逐元素运算与解码的速度上限 |
+| 脊点 $P/\beta$ | 120–300 FLOP/byte | 164 FLOP/byte | 低于它时，时间由内存带宽决定 |
+| 扫过时间 $C/\beta$ | ~20 ms | 24 ms | 能放下的最大稠密模型以约 40–55 词元/s 解码 1 条流 |
+| 主机到设备（pinned） | 32–64 GB/s（PCIe 4/5） | ~23 GB/s | 训练数据保留在设备上或 pinned 内存中 |
+| GPU 到 GPU | 450–900 GB/s（NVLink） | 经主机 $\le 23$ GB/s（:numref:`sec_multi_gpu`） | 决定每次梯度交换的时间 |
+| 每参数字节数（Adam） | 16（fp32）、18（混合） | 16–18 | 决定能放下的模型规模（:numref:`sec_memory_precision`） |
+| 每词元字节数（解码） | $2N$ + KV 缓存（bf16） | | tokens/s $\lesssim \beta / \textrm{bytes per token}$ |
 
-## Summary
+## 小结
 
-Bandwidth is wire count times rate per wire. Because wires exit a die along
-its perimeter while arithmetic units fill its area—and because off-chip data
-movement costs hundreds of times more energy than arithmetic—the ridge point
-$P/\beta$ lies in the hundreds of FLOP/byte and has risen across hardware
-generations. Memory transfers 32-byte sectors from open DRAM rows, so fine-grained
-random reads achieve only a fraction of $\beta$, and saturating $\beta$
-requires $\beta \times \textrm{latency}$ bytes in flight across warps.
-Narrower number formats halve memory traffic and usually double $P$. Finally,
-single-stream decoding is bounded by $\beta / (2N + \textrm{KV bytes})$, and
-because the memory sweep time $C/\beta$ is ~20 ms across modern GPUs, the
-largest dense model that fits on any card decodes a single stream at ~40–55
-tokens/s.
+带宽等于连线数乘以每条线的速率。由于连线只能沿芯片周长
+引出而算术单元填满其面积——又由于片外数据搬运
+耗能比算术高出数百倍——脊点
+$P/\beta$ 位于数百 FLOP/byte，并随硬件
+世代不断上升。内存以 32 字节扇区为单位从已打开的 DRAM 行中传输数据，
+因此细粒度随机读取只能达到 $\beta$ 的一小部分，而要打满 $\beta$
+就需要在线程束间保持 $\beta \times \textrm{latency}$ 字节在途。
+更窄的数值格式将内存流量减半并通常使 $P$ 翻倍。最后，
+单流解码的上界是 $\beta / (2N + \textrm{KV bytes})$，而且
+由于现代 GPU 的内存扫过时间 $C/\beta$ 都约为 20 ms，
+任何一张卡上能放下的最大稠密模型单流
+解码速率约为 40–55 词元/s。
 
-## Exercises
+## 练习
 
-1. [code] **Latency and bandwidth, measured.** ● The block transfer model $t(n) = \alpha + n/\beta$ with $n_{1/2} = \alpha\beta$ (:numref:`subsec_hw-bytes`) describes a single synchronous call.
-    1. Predict $n_{1/2}$ for the elementwise multiplication `x * 1.5` of :numref:`subsec_perf-regimes`, taking $\alpha = h$ and $\beta$ from your measurements in :numref:`sec_perf_model`.
-    1. Time `x * 1.5` for tensor sizes from 1 MB to 2 GB, plot achieved bandwidth against size on log–log axes, and relate the regime transitions to :numref:`fig_latency_ladder` and the on-die L2 cache capacity in :numref:`fig_memory_hierarchy`.
-    1. Repeat the host-to-device measurement of :numref:`subsec_hw-cpu` for transfers from 4 KB to 256 MB, and fit $\alpha$ and the asymptotic bandwidth.
+1. [code] **实测延迟与带宽。** ● 分块传输模型 $t(n) = \alpha + n/\beta$（$n_{1/2} = \alpha\beta$）（:numref:`subsec_hw-bytes`）描述的是单次同步调用。
+    1. 对 :numref:`subsec_perf-regimes` 中的逐元素乘法 `x * 1.5`，取 $\alpha = h$、$\beta$ 取自你在 :numref:`sec_perf_model` 中的测量，预测 $n_{1/2}$。
+    1. 对从 1 MB 到 2 GB 的张量尺寸给 `x * 1.5` 计时，在双对数坐标上绘出实际带宽随尺寸的变化，并将状态转变与 :numref:`fig_latency_ladder` 以及 :numref:`fig_memory_hierarchy` 中片上 L2 缓存容量联系起来。
+    1. 对 4 KB 到 256 MB 的传输重复 :numref:`subsec_hw-cpu` 的主机到设备测量，并拟合 $\alpha$ 与渐近带宽。
 
-2. **Wires and rates.** :numref:`subsec_hw-bytes` writes bandwidth as the number of wires times the rate per wire.
-    1. A DDR5-6400 DIMM has 64 data wires at 6.4 Gb/s each. An HBM3e stack has 1,024 data wires, and a B200 carries eight stacks. Compute the bandwidth of one DIMM, the number of DIMMs needed for a 0.5 TB/s CPU socket, and the per-wire data rate implied by the B200's 8 TB/s in :numref:`tab_gpu_specs`. Which factor accounts for the gap between the CPU socket and the B200?
-    1. Each of the two dies of a B200 sits next to four of the eight HBM stacks. If the SMs on each die read both halves of memory equally often at a combined 8 TB/s, what bandwidth must the on-package bridge carry in each direction?
+2. **连线与速率。** :numref:`subsec_hw-bytes` 将带宽写为连线数乘以每条线的速率。
+    1. 一条 DDR5-6400 内存条有 64 条数据连线，每条 6.4 Gb/s。一个 HBM3e 堆栈有 1,024 条数据连线，而 B200 载有八个堆栈。计算一条内存条的带宽、支撑 0.5 TB/s 的 CPU 插槽所需的内存条数，以及 :numref:`tab_gpu_specs` 中 B200 的 8 TB/s 所蕴含的每线数据速率。哪个因素解释了 CPU 插槽与 B200 之间的差距？
+    1. B200 的两块裸片各自紧邻八个 HBM 堆栈中的四个。若每块裸片上的 SM 以合计 8 TB/s 的速率等概率读取两半内存，封装内桥接每个方向必须承载多大带宽？
 
-3. **Starved input pipeline.** Suppose the GPU compute of a training job can
-   process 2 GB/s of decoded images. Each CPU worker runs two sequential
-   stages: reading compressed JPEGs from NVMe at 1 GB/s (compressed) and
-   decoding them on one CPU core at 0.3 GB/s (decoded output, an $8\times$
-   size expansion). The training loop then copies each decoded batch synchronously
-   from pageable host memory to the GPU at 12 GB/s before computing.
-    1. At what rate (in decoded bytes/s) does one worker deliver batches, and
-       which stage binds?
-    1. How many parallel worker processes are needed to keep the GPU fed?
-    1. By what fraction does the synchronous pageable copy lengthen each step,
-       and how does switching to asynchronous pinned-memory copies at 24 GB/s
-       change this?
+3. **吃不饱的输入流水线。** 假设某训练任务的 GPU 计算能
+   以 2 GB/s 处理解码后的图像。每个 CPU worker 依次经过两个
+   阶段：以 1 GB/s（压缩后）从 NVMe 读取压缩的 JPEG，并在一个 CPU 核上
+   以 0.3 GB/s（解码输出，尺寸放大 $8\times$）解码它们。随后，
+   训练循环在计算之前以 12 GB/s 把每个解码后的小批量从可分页主机内存
+   同步拷贝到 GPU。
+    1. 一个 worker 以多大速率（按解码后的字节/s）交付小批量，
+       哪个阶段是瓶颈？
+    1. 需要多少个并行的 worker 进程才能让 GPU 不挨饿？
+    1. 同步的可分页拷贝会把每步拉长多少比例，
+       改用 24 GB/s 的异步 pinned 内存拷贝后
+       这一比例又如何变化？
 
-4. **Ridge point of a link.** The ridge point $P/\beta$ applies to any data
-   path of bandwidth $\beta$, counting the FLOPs a device can execute while
-   one byte crosses the path.
-    1. Compute $P/\beta$ in bf16 for an RTX 4090 against its own DRAM and
-       against the 23 GB/s host-staged GPU-to-GPU path, and for a B200 against
-       its HBM and against one direction of NVLink 5 (900 GB/s).
-    1. In data-parallel training (:numref:`sec_multi_gpu`), each GPU holds a
-       model with $N$ parameters, processes $T$ tokens per step at ~$6N$ FLOPs
-       per token, and sums bf16 gradients via an allreduce that sends ~$4N$
-       bytes per GPU. Without overlap, show that communication takes no longer
-       than compute if and only if $T$ exceeds a threshold proportional to the
-       link's ridge point, independent of $N$.
-    1. Evaluate this token threshold for NVLink 5, for the 23 GB/s pinned-copy
-       rate, and for the 2.4 GB/s achieved by default host-staged NCCL on our
-       workstation (:numref:`sec_multi_gpu_concise`).
+4. **链路的脊点。** 脊点 $P/\beta$ 适用于任何带宽为 $\beta$ 的
+   数据通路，计算的是一个字节穿过该通路期间设备
+   能执行的 FLOP 数。
+    1. 计算一个 RTX 4090 对其自身 DRAM 的 bf16 $P/\beta$，
+       以及对 23 GB/s 经主机中转的 GPU 到 GPU 通路的 $P/\beta$；再计算
+       一个 B200 对其 HBM 以及对 NVLink 5 单个方向（900 GB/s）的 $P/\beta$。
+    1. 在数据并行训练中（:numref:`sec_multi_gpu`），每块 GPU 持有
+       一个具有 $N$ 个参数的模型，每步处理 $T$ 个词元、每词元约
+       $6N$ FLOPs，并通过 allreduce 对 bf16 梯度求和，
+       每块 GPU 发送约 $4N$
+       字节。在不重叠的情况下证明：通信耗时不超过计算耗时，当且仅当
+       $T$ 超过一个与链路脊点成正比、与 $N$ 无关的阈值。
+    1. 对 NVLink 5、23 GB/s 的 pinned 拷贝速率，以及本机默认经主机中转的
+       NCCL 所达到的 2.4 GB/s
+       （:numref:`sec_multi_gpu_concise`），计算这一词元阈值。
 
-5. **Launch-bound decode.** In eager single-stream decoding, the CPU launches
-   every kernel of every block while the GPU reads the block's weights. Suppose
-   each of $L$ blocks of width $d$ holds $12d^2$ bf16 weights and launches
-   $K = 12$ kernels per token at $h = 8$ µs of host time per kernel.
-    1. Show that whether host launch time or weight-read time binds is
-       independent of $L$, and find the crossover width $d^*$ on the RTX 4090
-       and on the B200.
-    1. Evaluate both bounds for GPT-2 Small ($d = 768$, $L = 12$) on the
-       RTX 4090. Which bound binds?
-    1. What does the shift in $d^*$ from the RTX 4090 to the B200 imply for
-       the importance of CUDA graph capture-and-replay (:numref:`sec_compilation`)
-       on faster GPUs?
+5. **启动受限的解码。** 在急切的单流解码中，CPU 逐个启动
+   每个块的每个核函数，与此同时 GPU 读取该块的权重。假设
+   宽度为 $d$ 的 $L$ 个块各持有 $12d^2$ 个 bf16 权重，每个词元启动
+   $K = 12$ 个核函数，每个核函数 $h = 8$ µs 的主机时间。
+    1. 证明是主机启动时间还是权重读取时间成为瓶颈
+       与 $L$ 无关，并求出 RTX 4090
+       和 B200 上的临界宽度 $d^*$。
+    1. 在 RTX 4090 上计算 GPT-2 Small（$d = 768$，$L = 12$）的
+       两个上界。哪个成为瓶颈？
+    1. $d^*$ 从 RTX 4090 到 B200 的移动，对
+       更快 GPU 上 CUDA 图捕获与重放（:numref:`sec_compilation`）的
+       重要性意味着什么？
 
-6. [code] **Block-shuffled gather.** ● Repeat the gather benchmark of
-   :numref:`subsec_hw-bytes`, but permute contiguous blocks of $k$ elements
-   for $k \in \{1, 2, 4, \ldots, 1024\}$ instead of individual elements. Plot
-   the achieved bandwidth against block size in bytes, and compare the
-   crossover size with the 32-byte sector size and the kilobyte scale of a
-   DRAM row.
+6. [code] **按块混洗的 gather。** ● 重复 :numref:`subsec_hw-bytes` 的 gather
+   基准测试，但不打乱单个元素，而是对 $k \in \{1, 2, 4, \ldots, 1024\}$ 的
+   $k$ 个元素的连续块做排列。绘出实际带宽随块大小（以字节计）
+   的变化，并将临界大小与 32 字节扇区
+   大小以及 DRAM 行的
+   KB 量级相比较。
 
-7. **Latency hiding.** ● Apply Little's law (:numref:`subsec_hw-gpu`) to
-   memory latency hiding:
-    1. Compute the bytes in flight needed to saturate the B200's 8 TB/s HBM at
-       250 ns latency, and compare with the 250 KB of the RTX 4090. What does
-       the ~$2\times$ generational growth of bandwidth at nearly constant DRAM
-       latency imply for the parallelism kernels must expose?
-    1. In pointer chasing, each load's address depends on the previous load,
-       allowing only one request in flight per chain. On a CPU with 90 ns DDR5
-       latency and 64-byte cache lines, compute the bandwidth of a single
-       chain and the number of independent chains required to saturate a
-       0.5 TB/s socket.
+7. **延迟隐藏。** ● 将 Little 定律（:numref:`subsec_hw-gpu`）应用于
+   内存延迟隐藏：
+    1. 计算在 250 ns 延迟下打满 B200 的 8 TB/s HBM 所需的在途字节数，
+       并与 RTX 4090 的 250 KB 比较。在 DRAM 延迟几乎不变的同时
+       带宽按每代约 $2\times$ 增长，这对核函数必须暴露的
+       并行度意味着什么？
+    1. 在指针追踪中，每次加载的地址依赖上一次加载，
+       每条链上只能有一个在途请求。对于具有 90 ns DDR5
+       延迟和 64 字节缓存行的 CPU，计算单条链的带宽，
+       以及打满 0.5 TB/s 插槽所需的
+       独立链数。
 
 [Discussions](https://d2l.discourse.group/t/36788)
 
@@ -520,18 +520,18 @@ tokens/s.
 ::: {.cover}
 [Dive into Deep Learning · §13.2]{.kicker}
 
-Hardware Anatomy: CPUs, GPUs, Tensor Cores, and Memory Hierarchy<br>**memory hierarchy · wire count & shoreline · sector access · SMs & Tensor Cores · PCIe & NVLink · decode sweep time**
+硬件剖析：CPU、GPU、Tensor Core 与内存层次<br>**内存层次 · 连线数与海岸线 · 扇区访问 · SM 与 Tensor Core · PCIe 与 NVLink · 解码扫过时间**
 :::
 :::
 
-::: {.slide title="Why a 165-TFLOP/s GPU Decodes Only 450 Tokens/s"}
-[Motivation]{.kicker}
+::: {.slide title="为什么一块 165-TFLOP/s 的 GPU 每秒只能解码 450 个词元"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Arithmetic time ($12\,\mu\text{s}$):** Executing $2N = 2 \times 10^9\text{ FLOPs}$ per token on a 1B GPT takes $12\,\mu\text{s}$ at $165\text{ TFLOP/s}$.
-- **Memory transfer time ($2.2\text{ ms}$):** Streaming all $2\text{ GB}$ of `bf16` weights from GDDR6X at $0.9\text{ TB/s}$ takes $2.2\text{ ms}$—nearly **$200\times$ longer**.
-- **Throughput ceiling ($\sim 450\text{ tok/s}$):** Single-stream decoding leaves Tensor Cores idle over $99\%$ of the time.
+- **算术时间（$12\,\mu\text{s}$）：** 在 1B GPT 上以 $165\text{ TFLOP/s}$ 执行每个词元 $2N = 2 \times 10^9\text{ FLOPs}$ 需 $12\,\mu\text{s}$。
+- **内存传输时间（$2.2\text{ ms}$）：** 以 $0.9\text{ TB/s}$ 从 GDDR6X 流式读取全部 $2\text{ GB}$ 的 `bf16` 权重需 $2.2\text{ ms}$——几乎是 **$200\times$ 更长**。
+- **吞吐上限（$\sim 450\text{ tok/s}$）：** 单流解码让 Tensor Core 在 $99\%$ 的时间里空闲。
 :::
 
 ::: {.col .fig .big}
@@ -540,17 +540,17 @@ Hardware Anatomy: CPUs, GPUs, Tensor Cores, and Memory Hierarchy<br>**memory hie
 :::
 :::
 
-::: {.slide title="The Memory Hierarchy: Trading Capacity for Bandwidth"}
-[Memory Hierarchy]{.kicker}
+::: {.slide title="内存层次：以容量换带宽"}
+[内存层次]{.kicker}
 
 ![](../img/mdl-perf-memory-hierarchy.svg){height=400px}
 
-- **On-die registers & SRAM ($L_1$/shared, $L_2$):** Hold $\sim 0.1\text{ GB}$ millimeters from the ALUs and deliver tens of $\text{TB/s}$.
-- **Off-die GPU DRAM (GDDR6X / HBM3e) & beyond:** Capacity grows by orders of magnitude ($24\text{--}180\text{ GB}$ DRAM $\to$ hundreds of $\text{GB}$ host RAM $\to$ $\text{TB}$ NVMe), while bandwidth drops by orders of magnitude at every boundary.
+- **片上寄存器与 SRAM（$L_1$/shared、$L_2$）：** 距 ALU 仅几毫米，容量 $\sim 0.1\text{ GB}$，可提供数十 $\text{TB/s}$。
+- **片外 GPU DRAM（GDDR6X / HBM3e）及更远：** 容量按数量级增长（$24\text{--}180\text{ GB}$ DRAM $\to$ 数百 $\text{GB}$ 主机内存 $\to$ $\text{TB}$ 级 NVMe），而带宽在每个边界处都按数量级下降。
 :::
 
-::: {.slide title="Bandwidth Equals Wire Count Times Bit Rate per Wire"}
-[Physical Bandwidth]{.kicker}
+::: {.slide title="带宽等于连线数乘以每条线的位速率"}
+[物理带宽]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .fig}
@@ -558,15 +558,15 @@ Hardware Anatomy: CPUs, GPUs, Tensor Cores, and Memory Hierarchy<br>**memory hie
 :::
 
 ::: {.col}
-- **The wire law:** $\text{BW} = N_{\text{wires}} \times r_{\text{wire}}$ (number of data wires times bit rate per wire).
-- **RTX 4090 GDDR6X vs. PCIe 4.0 $\times 16$:** Memory uses $384\text{ wires} \times 21\text{ Gb/s} \approx 1.0\text{ TB/s}$; PCIe uses $16\text{ lanes} \times 16\text{ Gb/s} = 32\text{ GB/s}$ per direction—similar per-wire speed, but **$24\times$ fewer wires**.
-- **Distance sets wire count:** Every step away from the silicon die (HBM interposer $\to$ PCB traces $\to$ PCIe slot/cables) cuts wire density and bandwidth by roughly $10\times$.
+- **连线定律：** $\text{BW} = N_{\text{wires}} \times r_{\text{wire}}$（数据连线数乘以每条线的位速率）。
+- **RTX 4090 GDDR6X 与 PCIe 4.0 $\times 16$ 对比：** 内存用 $384\text{ 条连线} \times 21\text{ Gb/s} \approx 1.0\text{ TB/s}$；PCIe 每个方向用 $16\text{ 条通道} \times 16\text{ Gb/s} = 32\text{ GB/s}$——每线速度相近，但连线数**少了 $24\times$**。
+- **距离决定连线数：** 每远离硅片一步（HBM 中介层 $\to$ PCB 走线 $\to$ PCIe 插槽/线缆），连线密度和带宽就大约减少 $10\times$。
 :::
 :::
 :::
 
-::: {.slide title="The Latency Ladder: From Register Cycles to Python"}
-[Access Latency]{.kicker}
+::: {.slide title="延迟阶梯：从寄存器周期到 Python"}
+[访问延迟]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .fig}
@@ -574,34 +574,34 @@ Hardware Anatomy: CPUs, GPUs, Tensor Cores, and Memory Hierarchy<br>**memory hie
 :::
 
 ::: {.col}
-- **Bandwidth vs. latency:** Bandwidth governs steady-state flow; latency $\alpha$ is the delay before the first byte arrives.
-- **On-chip vs. off-chip:** Register/SRAM reads take nanoseconds ($10\text{--}30\text{ ns}$); off-chip GPU DRAM takes $\sim 250\text{ ns}$.
-- **Python dispatch ($10\text{--}100\,\mu\text{s}$):** Launching one eager operation from Python takes $40\text{--}400\times$ longer than a DRAM read—enough time for the RTX 4090 to stream $10\text{ MB}$ of data.
+- **带宽与延迟：** 带宽决定稳态流量；延迟 $\alpha$ 是第一个字节到达前的等待时间。
+- **片上与片外：** 寄存器/SRAM 读取只需纳秒（$10\text{--}30\text{ ns}$）；片外 GPU DRAM 则需 $\sim 250\text{ ns}$。
+- **Python 派发（$10\text{--}100\,\mu\text{s}$）：** 从 Python 启动一次急切执行算子比一次 DRAM 读取慢 $40\text{--}400\times$——足够 RTX 4090 流式搬运 $10\text{ MB}$ 数据。
 :::
 :::
 :::
 
-::: {.slide title="Sequential Streaming vs. Random 32-Byte Sector Reads"}
-[Access Patterns]{.kicker}
+::: {.slide title="顺序流式读取与随机的 32 字节扇区读取"}
+[访问模式]{.kicker}
 
-GPU DRAM achieves its rated bandwidth $\beta$ only on sequential, coalesced addresses. Below, we gather a $1\text{ GiB}$ `float32` array `x[idx]` using an identity permutation versus a random permutation:
+GPU DRAM 只有在连续、合并的地址上才能达到标称带宽 $\beta$。下面，我们分别用恒等排列与随机排列对 $1\text{ GiB}$ 的 `float32` 数组 `x[idx]` 做 gather：
 
 @!hardware-bandwidth-and-latency
 
 ::: {.d2l-note .warn}
-**Why random gathers lose $8\text{--}10\times$ in speed:** Memory transactions fetch **32-byte sectors** (wasting $28$ of $32\text{ B}$ per random 4-byte read), and random addresses repeatedly miss open **kilobyte-scale DRAM rows** and address-translation caches.
+**为什么随机 gather 慢 $8\text{--}10\times$：** 内存事务以 **32 字节扇区** 为单位取数（每次随机的 4 字节读取浪费 $32\text{ B}$ 中的 $28$ 字节），且随机地址反复缺失已打开的 **KB 量级 DRAM 行**和地址转换缓存。
 :::
 :::
 
-::: {.slide title="Block Transfers and Half-Bandwidth Size n_1/2"}
-[Hockney Transfer Model]{.kicker}
+::: {.slide title="分块传输与半峰值带宽尺寸 n_1/2"}
+[Hockney 传输模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$t(n) \;=\; \alpha + \frac{n}{\beta}, \qquad \beta_{\textrm{eff}}(n) \;=\; \frac{\beta}{1 + \alpha\beta / n}$$
 
-- **Half-performance size ($n_{1/2} = \alpha\beta$):** The payload size where transfer time $n/\beta$ equals start-up latency $\alpha$, achieving $\frac{1}{2}\beta$.
-- **NVMe disk shuffling ($\alpha \approx 70\,\mu\text{s}$, $\beta = 14\text{ GB/s}$):** $n_{1/2} \approx \mathbf{1\text{ MB}}$; random $4\text{ KB}$ reads waste $>99\%$ of drive bandwidth, so datasets must be stored in megabyte shards.
+- **半性能尺寸（$n_{1/2} = \alpha\beta$）：** 传输时间 $n/\beta$ 等于启动延迟 $\alpha$ 时的负载大小，此时达到 $\frac{1}{2}\beta$。
+- **NVMe 磁盘混洗（$\alpha \approx 70\,\mu\text{s}$，$\beta = 14\text{ GB/s}$）：** $n_{1/2} \approx \mathbf{1\text{ MB}}$；随机的 $4\text{ KB}$ 读取浪费 $>99\%$ 的驱动器带宽，因此数据集必须以 MB 量级的分片存储。
 :::
 
 ::: {.col .fig}
@@ -610,8 +610,8 @@ $$t(n) \;=\; \alpha + \frac{n}{\beta}, \qquad \beta_{\textrm{eff}}(n) \;=\; \fra
 :::
 :::
 
-::: {.slide title="The Shoreline Bottleneck: Compute Is Area, I/O Is Edge"}
-[Silicon Geometry]{.kicker}
+::: {.slide title="海岸线瓶颈：计算是面积，I/O 是边缘"}
+[硅片几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .fig}
@@ -619,21 +619,21 @@ $$t(n) \;=\; \alpha + \frac{n}{\beta}, \qquad \beta_{\textrm{eff}}(n) \;=\; \fra
 :::
 
 ::: {.col}
-- **Area vs. perimeter scaling:** Logic transistors fill the die interior ($O(L^2)$), whereas off-chip I/O pads line the die perimeter or *shoreline* ($O(L)$).
-- **HBM on a silicon interposer:** Stacking DRAM dies vertically next to the GPU over thousands of micron-scale interposer wires gives a B200 $8\text{ TB/s}$ (vs. $\sim 0.5\text{ TB/s}$ for CPU DDR5 channels).
-- **Multi-die packages:** Joining two reticle-limit dies ($\sim 858\text{ mm}^2$ each) doubles the shoreline to fit eight HBM stacks.
+- **面积与周长扩展：** 逻辑晶体管填满裸片内部（$O(L^2)$），而片外 I/O 焊点沿裸片周长即*海岸线*分布（$O(L)$）。
+- **硅中介层上的 HBM：** 在 GPU 旁垂直堆叠 DRAM 裸片，经数千条微米级中介层连线，使 B200 达到 $8\text{ TB/s}$（而 CPU DDR5 通道只有 $\sim 0.5\text{ TB/s}$）。
+- **多裸片封装：** 将两块光罩极限裸片（每块约 $858\text{ mm}^2$）封装在一起，使海岸线翻倍，得以容纳八个 HBM 堆栈。
 :::
 :::
 :::
 
-::: {.slide title="Generational Scaling: Compute Outgrows Bandwidth"}
-[Hardware Trends]{.kicker}
+::: {.slide title="世代扩展：算力增速超过带宽"}
+[硬件趋势]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Disproportionate scaling (2017–2024):** Across V100 $\to$ A100 $\to$ H100 $\to$ B200, 16-bit Tensor Core peak $P$ grew $18\times$ while HBM bandwidth $\beta$ grew $8.9\times$.
-- **Doubled ridge point ($I^* = P/\beta$):** The threshold intensity to saturate compute rose from $139\text{ FLOP/B}$ (V100) to $281\text{--}295\text{ FLOP/B}$ (B200/H100).
-- **Systems consequence:** An operation at $I = 200\text{ FLOP/B}$ that was compute-bound on V100 is **bandwidth-bound** on H100 and B200.
+- **不成比例的扩展（2017–2024）：** 从 V100 $\to$ A100 $\to$ H100 $\to$ B200，16 位 Tensor Core 峰值 $P$ 增长 $18\times$，而 HBM 带宽 $\beta$ 增长 $8.9\times$。
+- **翻倍的脊点（$I^* = P/\beta$）：** 打满算力的强度阈值从 $139\text{ FLOP/B}$（V100）升至 $281\text{--}295\text{ FLOP/B}$（B200/H100）。
+- **系统层面的后果：** 一个 $I = 200\text{ FLOP/B}$ 的运算在 V100 上是计算受限的，在 H100 和 B200 上则是**带宽受限**。
 :::
 
 ::: {.col .fig .big}
@@ -642,8 +642,8 @@ $$t(n) \;=\; \alpha + \frac{n}{\beta}, \qquad \beta_{\textrm{eff}}(n) \;=\; \fra
 :::
 :::
 
-::: {.slide title="The Energy Cost of Moving Bytes vs. Arithmetic"}
-[Power & Energy]{.kicker}
+::: {.slide title="搬运字节与算术的能耗对比"}
+[功耗与能量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .fig}
@@ -651,22 +651,22 @@ $$t(n) \;=\; \alpha + \frac{n}{\beta}, \qquad \beta_{\textrm{eff}}(n) \;=\; \fra
 :::
 
 ::: {.col}
-- **Off-chip memory dominates power:** In $45\text{ nm}$ CMOS (Horowitz, 2014), an `fp32` multiply costs $3.7\text{ pJ}$, whereas reading $64\text{ bits}$ from off-chip DRAM costs $1.3\text{--}2.6\text{ nJ}$—roughly **500 `fp32` multiplications**.
-- **On-chip SRAM is $20\text{--}100\times$ cheaper** ($10\text{--}100\text{ pJ}$).
-- **Power caps bandwidth:** Every technique that saves memory traffic (operator fusion, narrower formats, on-chip tiling) saves watts for the exact same physical reason it saves milliseconds.
+- **片外内存主导功耗：** 在 $45\text{ nm}$ CMOS 中（Horowitz, 2014），一次 `fp32` 乘法耗能 $3.7\text{ pJ}$，而从片外 DRAM 读取 $64\text{ 位}$ 耗能 $1.3\text{--}2.6\text{ nJ}$——约相当于 **500 次 `fp32` 乘法**。
+- **片上 SRAM 便宜 $20\text{--}100\times$**（$10\text{--}100\text{ pJ}$）。
+- **功耗限制带宽：** 每一种节省内存流量的技术（算子融合、更窄格式、片上分块）之所以省瓦特，与其省毫秒的物理原因完全相同。
 :::
 :::
 :::
 
-::: {.slide title="Streaming Multiprocessors and Latency Hiding"}
-[GPU Execution Model]{.kicker}
+::: {.slide title="流式多处理器与延迟隐藏"}
+[GPU 执行模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\textrm{Bytes in flight} \;=\; \beta \times \textrm{latency} \;\approx\; 250\textrm{ KB}$$
 
-- **Zero-overhead warp switching:** Each of the $128$ SMs executes threads in 32-thread **warps**, switching resident warps every cycle whenever one stalls on a $250\text{ ns}$ DRAM load.
-- **Little's Law occupancy floor:** Sustaining $1.0\text{ TB/s}$ requires $\ge 250\text{ KB}$ in flight ($\sim 16$ active warps/SM issuing 4-byte loads); tiny grids cannot hide DRAM latency.
+- **零开销线程束切换：** $128$ 个 SM 各自以 32 线程的**线程束**执行线程，只要有线程束在 $250\text{ ns}$ 的 DRAM 加载上停顿，就每个周期切换驻留线程束。
+- **Little 定律的占用率下限：** 维持 $1.0\text{ TB/s}$ 需要 $\ge 250\text{ KB}$ 在途（每 SM 约 $16$ 个活跃线程束发射 4 字节加载）；过小的网格无法隐藏 DRAM 延迟。
 :::
 
 ::: {.col .fig}
@@ -675,15 +675,15 @@ $$\textrm{Bytes in flight} \;=\; \beta \times \textrm{latency} \;\approx\; 250\t
 :::
 :::
 
-::: {.slide title="Deriving Peak FLOP/s from SMs, Clock, and Tensor Cores"}
-[Tensor Cores]{.kicker}
+::: {.slide title="从 SM、频率与 Tensor Core 推导峰值 FLOP/s"}
+[Tensor Core]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P_{\textrm{fp32}} \;=\; 128 \times 128 \times 2 \times 2.52\textrm{ GHz} \;\approx\; 82.6\textrm{ TFLOP/s}$$
 
-- **Systolic tile multipliers:** Tensor Cores amortize instruction fetch and register access across matrix tiles in a single instruction with `fp32` accumulation.
-- **Throughput scaling by precision:** `tf32` reaches $82.6\text{ TFLOP/s}$ ($1\times$), `bf16`/`fp16` doubles to $165.2\text{ TFLOP/s}$ ($2\times$), and `fp8` quadruples to $330.4\text{ TFLOP/s}$ ($4\times$).
+- **脉动式矩阵块乘法器：** Tensor Core 在单条指令内跨矩阵块摊销取指和寄存器访问，并采用 `fp32` 累加。
+- **吞吐量随精度扩展：** `tf32` 达到 $82.6\text{ TFLOP/s}$（$1\times$），`bf16`/`fp16` 翻倍至 $165.2\text{ TFLOP/s}$（$2\times$），`fp8` 翻两番至 $330.4\text{ TFLOP/s}$（$4\times$）。
 :::
 
 ::: {.col .fig}
@@ -692,43 +692,43 @@ $$P_{\textrm{fp32}} \;=\; 128 \times 128 \times 2 \times 2.52\textrm{ GHz} \;\ap
 :::
 :::
 
-::: {.slide title="Floating-Point Formats: Exponent Range and Precision"}
-[Number Formats]{.kicker}
+::: {.slide title="浮点格式：指数量程与精度"}
+[数值格式]{.kicker}
 
 ![](../img/mdl-perf-float-formats.svg){height=320px}
 
-- **Why `bfloat16` replaced `float16` for training:** `fp32`, `tf32`, and `bf16` all share an **8-bit exponent** (dynamic range $\sim 10^{\pm 38}$), so `bf16` requires no loss scaling.
-- **Twofold roofline benefit:** Stepping down in bit width (except `tf32`, which is stored as 32-bit `fp32` in DRAM) both **halves memory bytes moved** and **doubles Tensor Core $P$**. Sub-8-bit formats (`fp8`, `fp4`) require per-tensor or per-block (16–32 element) microscaling.
+- **为什么训练改用 `bfloat16` 而弃 `float16`：** `fp32`、`tf32` 与 `bf16` 共享 **8 位指数**（动态范围 $\sim 10^{\pm 38}$），因此 `bf16` 无需损失缩放。
+- **双重的屋顶线收益：** 位宽每往下一级（`tf32` 除外，它在 DRAM 中仍以 32 位 `fp32` 存储）既**将搬运的内存字节减半**，又**使 Tensor Core $P$ 翻倍**。8 位以下的格式（`fp8`、`fp4`）需要按张量或按分块（16–32 元素）的微缩放。
 :::
 
-::: {.slide title="Data-Center vs. Consumer GPU Specifications"}
-[Accelerator Comparison]{.kicker}
+::: {.slide title="数据中心与消费级 GPU 规格对比"}
+[加速器对比]{.kicker}
 
-Comparing two flagship data-center GPUs against two consumer cards highlights where consumer cards trade off capacity, bandwidth, and multi-GPU interconnects:
+将两块旗舰数据中心 GPU 与两张消费级卡对比，可以看出消费级卡在容量、带宽和多 GPU 互连上做了哪些取舍：
 
-| Specification | H100 SXM | B200 | RTX 4090 (Ours) | RTX 5090 |
+| 规格 | H100 SXM | B200 | RTX 4090（本机） | RTX 5090 |
 | :--- | :---: | :---: | :---: | :---: |
-| **Memory Capacity ($C$)** | $80\text{ GB HBM3}$ | $180\text{ GB HBM3e}$ | $24\text{ GB GDDR6X}$ | $32\text{ GB GDDR7}$ |
-| **Memory Bandwidth ($\beta$)** | $3.35\text{ TB/s}$ | $8.0\text{ TB/s}$ | $1.01\text{ TB/s}$ | $1.79\text{ TB/s}$ |
-| **`bfloat16` Tensor Core ($P$)** | $989\text{ TFLOP/s}$ | $2{,}250\text{ TFLOP/s}$ | $165.2\text{ TFLOP/s}$ | $209.5\text{ TFLOP/s}$ |
+| **内存容量（$C$）** | $80\text{ GB HBM3}$ | $180\text{ GB HBM3e}$ | $24\text{ GB GDDR6X}$ | $32\text{ GB GDDR7}$ |
+| **内存带宽（$\beta$）** | $3.35\text{ TB/s}$ | $8.0\text{ TB/s}$ | $1.01\text{ TB/s}$ | $1.79\text{ TB/s}$ |
+| **`bfloat16` Tensor Core（$P$）** | $989\text{ TFLOP/s}$ | $2{,}250\text{ TFLOP/s}$ | $165.2\text{ TFLOP/s}$ | $209.5\text{ TFLOP/s}$ |
 | **`fp8` / `fp4` Tensor Core** | $1{,}979$ / — | $4{,}500$ / $9{,}000$ | $330.4$ / — | $419$ / $1{,}676$ |
-| **Ridge Point ($I^*$, `bf16`)** | $295\text{ FLOP/B}$ | $281\text{ FLOP/B}$ | $164\text{ FLOP/B}$ | $117\text{ FLOP/B}$ |
-| **Inter-GPU Link (1-way)** | NVLink 4 ($450\text{ GB/s}$) | NVLink 5 ($900\text{ GB/s}$) | PCIe 4.0 ($\le 32\text{ GB/s}$) | PCIe 5.0 ($\le 64\text{ GB/s}$) |
+| **脊点（$I^*$，`bf16`）** | $295\text{ FLOP/B}$ | $281\text{ FLOP/B}$ | $164\text{ FLOP/B}$ | $117\text{ FLOP/B}$ |
+| **GPU 间链路（单向）** | NVLink 4（$450\text{ GB/s}$） | NVLink 5（$900\text{ GB/s}$） | PCIe 4.0（$\le 32\text{ GB/s}$） | PCIe 5.0（$\le 64\text{ GB/s}$） |
 :::
 
-::: {.slide title="Host-to-Device Transfers: Pageable vs. Pinned Memory"}
-[Host Data Paths]{.kicker}
+::: {.slide title="主机到设备传输：可分页与 pinned 内存"}
+[主机数据通路]{.kicker}
 
-The GPU's DMA copy engines can stream minibatches over PCIe concurrently with SM execution only if the source buffer resides in page-locked (**pinned**) host RAM:
+只有当源缓冲区位于页锁定（**pinned**）主机内存时，GPU 的 DMA 拷贝引擎才能在 SM 执行的同时经 PCIe 流式传输小批量：
 
 @!hardware-the-cpu-s-role
 
-- **Why pageable memory is slower:** The OS can swap pageable pages at any time, forcing the driver to copy pageable arrays on the CPU into a private pinned staging buffer before DMA begins.
-- **Systems rule:** Keep small datasets resident in GPU DRAM; for streamed datasets, allocate host batches in pinned memory (`pin_memory=True` / `'pinned_host'`) and copy asynchronously (`non_blocking=True`).
+- **为什么可分页内存更慢：** 操作系统随时可以换出可分页页框，迫使驱动在 DMA 开始前先在 CPU 上把可分页数组拷贝到私有的 pinned 暂存缓冲区。
+- **系统准则：** 小数据集常驻 GPU DRAM；对流式数据集，在 pinned 内存（`pin_memory=True` / `'pinned_host'`）中分配主机端小批量，并异步拷贝（`non_blocking=True`）。
 :::
 
-::: {.slide title="Inter-GPU Links: NVLink Fabrics vs. Host-Staged PCIe"}
-[Multi-GPU Topology]{.kicker}
+::: {.slide title="GPU 间链路：NVLink 网络与经主机中转的 PCIe"}
+[多 GPU 拓扑]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .fig}
@@ -736,32 +736,32 @@ The GPU's DMA copy engines can stream minibatches over PCIe concurrently with SM
 :::
 
 ::: {.col}
-- **No NVLink or PCIe peer-to-peer (P2P):** As `nvidia-smi topo` shows, every byte exchanged between GPUs on our workstation travels up one PCIe 4.0 $\times 16$ link, through host DRAM, and down another ($\le 23\text{ GB/s}$, nearly **$40\times$ slower** than NVLink 5's $900\text{ GB/s}$).
-- **Impact on our 1B GPT ($4\text{ GB}$ `fp32` gradients):** One gradient transfer takes $\ge 0.17\text{ s}$ over host-staged PCIe vs. $< 5\text{ ms}$ over NVLink 5.
+- **没有 NVLink，也没有 PCIe 点对点（P2P）：** 如 `nvidia-smi topo` 所示，本机上 GPU 之间交换的每个字节都要上行一条 PCIe 4.0 $\times 16$ 链路、穿过主机 DRAM、再下行另一条（$\le 23\text{ GB/s}$，比 NVLink 5 的 $900\text{ GB/s}$ 慢近 **$40\times$**）。
+- **对本机 1B GPT 的影响（$4\text{ GB}$ `fp32` 梯度）：** 一次梯度传输经主机中转的 PCIe 需 $\ge 0.17\text{ s}$，而经 NVLink 5 只需 $< 5\text{ ms}$。
 :::
 :::
 :::
 
-::: {.slide title="LLM Inference on the Roofline: Prefill vs. Decode"}
-[Workload Analysis]{.kicker}
+::: {.slide title="屋顶线上的 LLM 推断：预填充与解码"}
+[工作负载分析]{.kicker}
 
-Autoregressive language model serving splits into two distinct roofline regimes for a model of $N$ parameters stored in `bfloat16` ($2N$ bytes):
+对于以 `bfloat16`（$2N$ 字节）存储的 $N$ 参数模型，自回归语言模型的服务分为两个截然不同的屋顶线状态：
 
 $$\textrm{Prefill ($n$ prompt tokens): } I \approx n \;\textrm{(compute-bound)}, \qquad \textrm{Decode ($1$ token): } I \approx 1 \;\textrm{(bandwidth-bound)}$$
 
-- **Single-stream decode bound:** Because generating one token reads all $2N$ weight bytes plus the KV cache at intensity $I \approx 1 \ll I^*$, token generation speed is governed strictly by memory bandwidth $\beta$:
+- **单流解码上界：** 由于生成一个词元要在 $I \approx 1 \ll I^*$ 的强度下读取全部 $2N$ 字节权重外加 KV 缓存，词元生成速度严格由内存带宽 $\beta$ 决定：
   $$\textrm{tokens/s} \;\lesssim\; \frac{\beta}{\textrm{bytes moved per token}} \;=\; \frac{\beta}{2N + \textrm{KV bytes}}$$
-- **1B GPT on RTX 4090 ($\beta \approx 0.9\text{ TB/s}$, $2N = 2\text{ GB}$):** At short context lengths, $\textrm{tokens/s} \lesssim \frac{900\text{ GB/s}}{2\text{ GB}} \approx \mathbf{450\text{ tokens/s}}$.
+- **RTX 4090 上的 1B GPT（$\beta \approx 0.9\text{ TB/s}$，$2N = 2\text{ GB}$）：** 在短上下文长度下，$\textrm{tokens/s} \lesssim \frac{900\text{ GB/s}}{2\text{ GB}} \approx \mathbf{450\text{ tokens/s}}$。
 :::
 
-::: {.slide title="The 20 ms Memory Sweep Time and Batched Decoding"}
-[Capacity & Sweep Time]{.kicker}
+::: {.slide title="20 ms 内存扫过时间与批量解码"}
+[容量与扫过时间]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Universal $\sim 20\text{ ms}$ sweep invariant ($C/\beta$):** Reading a full GPU's DRAM once takes $18\text{--}24\text{ ms}$ across RTX 4090, RTX 5090, H100, and B200 alike.
-- **Full-card 1-stream ceiling:** Any model whose weights fill its card decodes a single sequence at $\beta/C \approx \mathbf{42\text{--}56\text{ tokens/s}}$.
-- **Batched decoding ($B$ streams):** Shares each weight read across $B$ tokens ($I \approx B$), multiplying total throughput linearly until $B \approx I^*$.
+- **普遍的 $\sim 20\text{ ms}$ 扫过不变量（$C/\beta$）：** 把一块 GPU 的 DRAM 完整读一遍，在 RTX 4090、RTX 5090、H100 和 B200 上都需 $18\text{--}24\text{ ms}$。
+- **单卡单流上限：** 任何权重填满其卡片的模型，单序列解码速率都是 $\beta/C \approx \mathbf{42\text{--}56\text{ tokens/s}}$。
+- **批量解码（$B$ 条流）：** 将每次权重读取摊到 $B$ 个词元上（$I \approx B$），使总吞吐量线性增长，直到 $B \approx I^*$。
 :::
 
 ::: {.col .fig .big}
@@ -770,31 +770,31 @@ $$\textrm{Prefill ($n$ prompt tokens): } I \approx n \;\textrm{(compute-bound)},
 :::
 :::
 
-::: {.slide title="Concept Check: Hardware Bandwidth, Formats, and Decode"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检验：硬件带宽、格式与解码"}
+[检验你的理解]{.kicker}
 
-Work out the following hardware estimates on the RTX 4090 ($\beta_{\textrm{achieved}} \approx 0.9\text{ TB/s}$, `bf16` peak $P = 165\text{ TFLOP/s}$, `fp8` peak $330\text{ TFLOP/s}$, ridge $I^* = 164\text{ FLOP/byte}$):
+在 RTX 4090（$\beta_{\textrm{achieved}} \approx 0.9\text{ TB/s}$，`bf16` 峰值 $P = 165\text{ TFLOP/s}$，`fp8` 峰值 $330\text{ TFLOP/s}$，脊点 $I^* = 164\text{ FLOP/byte}$）上完成以下硬件估算：
 
-1. We switch from `bfloat16` to `fp8` for (a) an elementwise kernel at $I = 0.25\text{ FLOP/B}$ and (b) a large matmul at $I = 1{,}000\text{ FLOP/B}$. What speedup does each get, and why does neither get $4\times$?
-2. An 8B-parameter model in `bfloat16` ($16\text{ GB}$ of weights, KV cache neglected) runs on the RTX 4090. What is the maximum token throughput for **1 stream** ($B = 1$) and across **64 concurrent streams** ($B = 64$)?
+1. 我们把 (a) $I = 0.25\text{ FLOP/B}$ 的逐元素核函数和 (b) $I = 1{,}000\text{ FLOP/B}$ 的大型矩阵乘法从 `bfloat16` 切换到 `fp8`。各自能获得多少加速，为什么都得不到 $4\times$？
+2. 一个 8B 参数的 `bfloat16` 模型（$16\text{ GB}$ 权重，忽略 KV 缓存）运行在 RTX 4090 上。**1 条流**（$B = 1$）和 **64 条并发流**（$B = 64$）时的最大词元吞吐量各是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **(a) $2\times$ faster** (bandwidth-bound: halves bytes moved); **(b) $2\times$ faster** (compute-bound: doubles Tensor Core $P$ from $165 \to 330\text{ TFLOP/s}$). Neither gains $4\times$ because only one roof binds at a time.
-2. **1 stream ($B = 1$):** Streaming $16\text{ GB}$ at $0.9\text{ TB/s}$ takes $17.8\text{ ms/step}$ $\to$ **$\approx 56\text{ tokens/s}$**. **Batch $B = 64$:** Still bandwidth-bound ($I \approx 64 < 164$), so each step still takes $\sim 17.8\text{ ms}$ $\to$ **$64 \times 56 \approx 3{,}600\text{ tokens/s}$** total.
+1. **(a) 快 $2\times$**（带宽受限：搬运字节减半）；**(b) 快 $2\times$**（计算受限：Tensor Core $P$ 从 $165$ 翻倍至 $330\text{ TFLOP/s}$）。两者都得不到 $4\times$，因为同一时刻只有一道屋顶起约束作用。
+2. **单流（$B = 1$）：** 以 $0.9\text{ TB/s}$ 流式读取 $16\text{ GB}$ 需 $17.8\text{ ms/step}$ $\to$ **$\approx 56\text{ tokens/s}$**。**批量 $B = 64$：** 仍是带宽受限（$I \approx 64 < 164$），每步仍需 $\sim 17.8\text{ ms}$ $\to$ 总计 **$64 \times 56 \approx 3{,}600\text{ tokens/s}$**。
 :::
 :::
 
-::: {.slide title="Summary: Hardware Laws and Characteristic Magnitudes"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：硬件规律与特征量级"}
+[要点回顾]{.kicker}
 
-| Hardware Principle / Metric | Rule / Formula | RTX 4090 / Workstation | Practical Systems Consequence |
+| 硬件原理/指标 | 规律/公式 | RTX 4090 / 工作站 | 实际系统后果 |
 | :--- | :--- | :--- | :--- |
-| **Wire Bandwidth Law** | $\beta = \textrm{wires} \times \textrm{rate/wire}$ | $1.0\text{ TB/s}$ DRAM vs. $23\text{ GB/s}$ PCIe | Each hop off-die cuts wire count and bandwidth by $\sim 10\text{--}40\times$ |
-| **Shoreline & Energy** | Compute $\propto L^2$, I/O $\propto L$ | $1\text{ DRAM read} \approx 500\text{ FLOPs}$ | Ridge points ($117\text{--}295\text{ FLOP/B}$) rise across generations |
-| **Sector & Row Access** | $t(n) = \alpha + n/\beta$, 32-B sectors | Random gather $\sim 10\times$ slower | Coalesce memory reads; shuffle disk data in $\ge 1\text{ MB}$ blocks |
-| **Little's Law (SMs)** | $\textrm{In-flight} = \beta \times \textrm{latency}$ | $\approx 250\text{ KB}$ ($128$ SMs) | Kernels must expose enough warps to hide $250\text{ ns}$ DRAM latency |
-| **Precision Narrowing** | $\textrm{Bytes} \div 2$, Tensor Core $P \times 2$ | `tf32` $83\text{ TF/s} \to$ `bf16` $165\text{ TF/s}$ | Speeds up both bandwidth-bound and compute-bound kernels |
-| **Decode & Sweep Time** | $\textrm{tok/s} \lesssim \beta / (2N + \textrm{KV})$ | $C/\beta \approx 24\text{ ms}$ ($\sim 42\text{ tok/s}$ full) | Single-stream decode is memory-bound; batching raises $I \approx B$ |
+| **连线带宽定律** | $\beta = \textrm{wires} \times \textrm{rate/wire}$ | $1.0\text{ TB/s}$ DRAM 对 $23\text{ GB/s}$ PCIe | 每离开芯片一跳，连线数和带宽就减少约 $\sim 10\text{--}40\times$ |
+| **海岸线与能耗** | Compute $\propto L^2$，I/O $\propto L$ | $1\text{ 次 DRAM 读取} \approx 500\text{ FLOPs}$ | 脊点（$117\text{--}295\text{ FLOP/B}$）随世代上升 |
+| **扇区与行访问** | $t(n) = \alpha + n/\beta$，32 B 扇区 | 随机 gather 慢 $\sim 10\times$ | 合并内存读取；磁盘数据按 $\ge 1\text{ MB}$ 分块混洗 |
+| **Little 定律（SM）** | $\textrm{In-flight} = \beta \times \textrm{latency}$ | $\approx 250\text{ KB}$（$128$ 个 SM） | 核函数必须暴露足够的线程束来隐藏 $250\text{ ns}$ 的 DRAM 延迟 |
+| **精度收窄** | $\textrm{Bytes} \div 2$，Tensor Core $P \times 2$ | `tf32` $83\text{ TF/s} \to$ `bf16` $165\text{ TF/s}$ | 同时加速带宽受限与计算受限的核函数 |
+| **解码与扫过时间** | $\textrm{tok/s} \lesssim \beta / (2N + \textrm{KV})$ | $C/\beta \approx 24\text{ ms}$（$\sim 42\text{ tok/s}$ 单流） | 单流解码是内存受限的；批量使 $I \approx B$ 提升 |
 :::
