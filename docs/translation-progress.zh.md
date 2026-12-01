@@ -25,8 +25,9 @@
 - 第 12 章 recurrent-modern：11 文件全部译完、lint 通过（提交 `12`，2026-12-01 本地提交；atomcode/opencode 混合并行翻译，失败项均复核确认翻译成功）
 - 第 13 章 computational-performance：11 文件全部译完、lint 通过（提交 `13`，2026-12-01 本地提交；multi-gpu-practice 幻灯片区曾遭结构性误删，已从 HEAD 提取重译并修复 tab 配对）
 - 第 14 章 reinforcement-learning：10 文件全部译完、lint 通过（提交 `14`，2026-12-01 本地提交；exploration/value-iter 曾因 atomcode 中途死亡损坏，已从 HEAD 恢复重译并人工补完幻灯片区）
+- 第 15 章 deep-reinforcement-learning：**部分完成（4/10，占位提交 `15`）**——index、dqn、rl-sequences、further-reading 已译完、lint 通过；剩 actor-critic、ppo、sac、model-based、offline-rl、regularized 6 个待译（用户睡前暂停，2026-12-01）
 
-## 下一步：第 15 章 deep-reinforcement-learning
+## 下一步：补完第 15 章剩余 6 个文件
 
 后续按章节号 = 提交号推进（见下方章节顺序）。用户要求 subagent 每批最多 2–3 个并行（后放宽至 5，atomcode 与 opencode 免费额度轮换）。
 
