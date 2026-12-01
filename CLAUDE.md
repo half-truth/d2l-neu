@@ -45,15 +45,39 @@ bumping both in `pyproject.toml` **and** re-capturing the store. VS Code:
 `make kernels` once, then the `.vscode-extension/` "Edit Framework View"
 command (see `.vscode-extension/README.md`).
 
+Targets are split across `make/*.mk` (`render`, `store`, `notebooks`, `venvs`,
+`figures`, `universities`, `deploy`, …), so `grep '^target:' Makefile` finds
+nothing — use `make help` or `grep -rn '^target:' make/`. Lint/format is not a
+make target: run `python3 tools/lint_source.py <file.md>` on changed sources
+and `python3 tools/lint_figures.py` on generated figure SVGs. Agent skills live
+in `.claude/skills/` (`mdl-figure`, `figure-style-audit`).
+
+## Translation (zh) workflow
+
+The Chinese translation is an ongoing, process-heavy task: resume from
+`docs/translation-progress.zh.md` (per-chapter checkboxes, next chapter) using
+`docs/translation-glossary.zh.md` for terms. Translate prose, captions, tables
+and slides only — code, formulas, cell IDs and `:label:`/`:numref:`/`:cite:`
+stay byte-identical; slide kickers stay English. Lint every file, then run
+`git add <files>` and `git commit -m "<chapter number>"` as **separate**
+commands (the message is just the chapter number, no `docs:`/`style:` prefix),
+push separately, and do not delegate to subagents. Afterwards grep for residual
+English paragraphs: `edit_file` can leave the original in place when it appends
+a translation.
+
 ## Maintenance of this file
 
 When project structure, build/test commands, architecture boundaries,
 development conventions, or other facts documented here change, update this
 file in the same change. Replace stale statements with current facts instead
 of appending a history of each change. Keep detailed incident reports,
-benchmark tables, and completed migration stories in linked docs (e.g.
-`docs/build-history.md`, `docs/mxnet-runtime-diagnostics.md`) — read those
-only when relevant.
+benchmark tables, experimental transcripts, and completed migration stories
+in linked docs (e.g. `docs/build-history.md`,
+`docs/mxnet-runtime-diagnostics.md`) — read those only when relevant. Keep
+current rules, commands and boundaries here; never truncate active rules to
+meet a size target. `GEMINI.md` (Gemini sessions, must stay < 24,000 bytes)
+repeats a subset of these gates — keep the two consistent when a shared rule
+changes.
 
 ## Rules
 

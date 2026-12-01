@@ -1,40 +1,29 @@
-# From Text to Tokens
+# 从文本到 Token
 :label:`sec_text-sequence`
 
-Most sequences we model in this chapter are text, which introduces a challenge
-that the synthetic numerical series of :numref:`sec_sequence` did not: neural
-networks operate on vectors of numbers, whereas text arrives as a raw string of
-characters. Before we can train any language model, we must decide how to
-segment a string into *tokens* (the atomic units treated as observations
-$x_t$) and how to map each token to a numerical index. This seemingly mundane
-preprocessing choice has far-reaching consequences: it determines the size of
-the model's embedding and output layers, the sequence length of every document
-the model reads, and even how hard tasks such as arithmetic turn out to be.
-Splitting *The Time Machine* into individual characters forces a model to step
-through roughly 170,000 time steps; splitting it into whole words requires an
-output class for each of about 4,600 distinct words while still breaking on
-any word not seen during training. For this reason, every modern language model
-ships with a dedicated tokenizer, and it is best to think of the tokenizer as
-an integral part of the model itself.
+本章建模的大多数序列都是文本，这带来 :numref:`sec_sequence` 中合成数值序列所没有
+的挑战：神经网络处理的是数字向量，而文本以原始字符串的形式到达。在训练任何语言
+模型之前，我们必须决定如何把字符串切分成 *token*（被当作观测 $x_t$ 的原子单
+位），以及如何把每个 token 映射到一个数字下标。这个看似平凡的前处理选择影响深
+远：它决定了模型嵌入层和输出层的大小、模型读到的每份文档的序列长度，甚至决定了
+算术这类任务有多难。把《时间机器》切成单个字符，会迫使模型走过约 170,000 个时间
+步；切成整词则需要为约 4,600 个不同词各准备一个输出类别，而且遇到训练中没见过的
+任何词仍会失败。正因如此，每个现代语言模型都配有专门的分词器，最好把分词器视为
+模型本身不可分割的一部分。
 
-We begin by comparing character-level and word-level tokenization, which lie
-at opposite ends of the trade-off between vocabulary size and sequence length.
-We then drop down to raw bytes as a universal base alphabet and learn a
-subword vocabulary directly from data using *byte pair encoding* (BPE), the
-scheme underlying the GPT family of models
-:cite:`Sennrich.Haddow.Birch.2015,Radford.Wu.Child.ea.2019`. Our from-scratch
-implementation is only a few dozen lines of Python, yet it reproduces GPT-2's
-production tokenizer token for token.
+我们先比较字符级与词级分词，它们处在词表大小与序列长度权衡的两端。然后我们下降到
+原始字节这一通用基础字母表，并使用*字节对编码*（BPE）直接从数据中学出一个子词词
+表——这正是 GPT 系列模型所依赖的方案
+:cite:`Sennrich.Haddow.Birch.2015,Radford.Wu.Child.ea.2019`。我们的从零实现只有
+几十行 Python，却能逐 token 复现 GPT-2 的生产级分词器。
 
-## Reading the Dataset
+## 读取数据集
 
-Throughout this chapter, our running corpus is H. G. Wells'
-[The Time Machine](http://www.gutenberg.org/ebooks/35), a novella of just over
-30,000 words. Although real-world pretraining corpora run to trillions of
-tokens, this dataset is rich enough to exhibit the statistical properties of
-natural language while remaining small enough to tokenize in seconds. The
-`_download` method below fetches the book and reads the raw text into a single
-string.
+贯穿本章，我们的语料是 H. G. Wells 的
+[The Time Machine](http://www.gutenberg.org/ebooks/35)，一部略超 30,000 词的中篇
+小说。尽管真实世界的预训练语料动辄上万亿 token，这个数据集足够丰富，能展现自然语
+言的统计性质，同时小到可以在数秒内完成分词。下面的 `_download` 方法取回该书并把
+原始文本读入单个字符串。
 
 ```{.python .input}
 %load_ext d2lbook.tab
@@ -100,15 +89,11 @@ raw_text = data._download()
 raw_text[:60]
 ```
 
-Classical NLP pipelines normalized raw text aggressively—stripping out
-punctuation, folding all letters to lowercase, and only then splitting the
-cleaned string into tokens. We keep a simple normalization step here for the
-character- and word-level comparisons below, as well as for later sections
-that still use those pipelines. Still, such preprocessing is undeniably crude:
-it discards informative signals (capitalization distinguishes "Bill" from
-"bill") and bakes in brittle assumptions about which characters matter. By
-contrast, the byte-level tokenizer we construct later in this section requires
-no normalization whatsoever.
+经典 NLP 流水线对原始文本做激进的归一化——去掉标点、把所有字母转成小写，然后才把
+清洗后的字符串切分成 token。这里我们保留一个简单的归一化步骤，供下文字符级与词级
+的比较使用，也供后续仍使用那类流水线的小节使用。尽管如此，这种预处理无疑很粗糙：
+它丢弃了有信息量的信号（大小写区分 "Bill" 与 "bill"），并把哪些字符重要的脆弱假
+设固化下来。相比之下，我们在本节后面构造的字节级分词器完全不需要任何归一化。
 
 ```{.python .input #text-sequence-reading-the-dataset-2}
 @d2l.add_to_class(TimeMachine)  #@save
@@ -124,8 +109,7 @@ text[:60]
 ### Characters and Words
 
 Because a sequence model processes one token per time step, the two most
-natural choices of token are individual characters and whole words. Let us
-examine both, starting with characters.
+token 的两种自然选择是单个字符和整词。让我们先考察字符。
 
 ```{.python .input #text-sequence-tokenization}
 @d2l.add_to_class(TimeMachine)  #@save
@@ -136,10 +120,7 @@ tokens = data._tokenize(text)
 ','.join(tokens[:30])
 ```
 
-Splitting on whitespace produces word tokens instead. For each scheme, we
-count both the number of *distinct* token types (which sets the vocabulary
-size) and the total number of tokens in the corpus (which sets the sequence
-length).
+按空白切分则得到词 token。对每种方案，我们都既统计*不同* token 类型的数量（这决定词表大小），也统计语料中 token 的总数（这决定序列长度）。
 
 ```{.python .input #text-sequence-two-ends-of-a-spectrum-1}
 words = text.split()
@@ -149,35 +130,20 @@ print(f'words:      {len(set(words)):>6} distinct, '
       f'{len(words):>7} tokens in the corpus')
 ```
 
-Character-level tokenization of our normalized text requires only 27 symbols
-and can never encounter an unknown letter, yet it stretches the novella across
-more than 170,000 time steps, forcing any long-range dependency, such as
-agreement between a subject and its verb, to span dozens of steps. Word-level
-tokenization compresses the same text into roughly one-fifth as many tokens,
-each carrying far more semantic content. Even on this short novella, however,
-splitting into words already yields thousands of distinct types, and the
-vocabulary grows continually with the corpus: every proper name, typographical
-error, and inflection ("traveller", "travellers", "travelled") claims its own
-entry, most of which appear only once or twice (:numref:`sec_language-model`).
-Worse still, any word absent from the training set is *out of vocabulary*
-(OOV) at test time. :numref:`fig_granularity_spectrum` illustrates this
-fundamental trade-off: enlarging the vocabulary shortens the resulting
-sequences, and the central design question is where along this spectrum to
-operate. Subword tokenizers allow us to choose that operating point flexibly,
-and most of the remainder of this section is devoted to building one.
+对归一化后的文本做字符级分词只需 27 个符号，永远不会遇到未知字母，却把这部中篇小
+说拉长到 170,000 多个时间步，迫使任何长程依赖（例如主语与谓词的一致关系）跨越几十
+步。词级分词把同样的文本压缩到约五分之一的 token 数，每个 token 承载的语义内容多
+得多。然而即便在这部短篇上，切成词也已经产生数千个不同类型，且词表随语料不断增
+长：每个专有名词、每个排印错误和每种屈折变化（"traveller"、"travellers"、
+"travelled"）都各占一项，其中多数只出现一两次（:numref:`sec_language-model`）。
+更糟的是，任何训练集中不存在的词在测试时都*词表外*（OOV）。:numref:`fig_granularity_spectrum` 图示了这一根本权衡：扩大词表会缩短所得序列，核心设计问题就是在这一谱系上选择在哪里工作。子词分词器让我们能灵活选择这个工作点，本节余下的大部分篇幅都用于构建一个。
 
-![Tokenization granularities on one trade-off curve: a larger vocabulary encodes the same text in fewer tokens. Bytes never fall out of vocabulary; a fixed word list does. Byte pair encoding interpolates between the extremes.](../img/mdl-rnn-granularity-spectrum.svg)
+![同一权衡曲线上的各种分词粒度：更大的词表用更少的 token 编码同样的文本。字节永远不会落在词表之外；固定的词表则会。字节对编码在两端之间插值。](../img/mdl-rnn-granularity-spectrum.svg)
 :label:`fig_granularity_spectrum`
 
-### From Tokens to Indices
+### 从 Token 到下标
 
-Before moving to subwords, let us complete the classical pipeline, which
-several later sections of the book still use. Because neural networks operate
-on integer indices rather than strings, character and word pipelines rely on a
-*vocabulary* object that assigns each distinct token an index, sorted from most
-to least frequent, and maps unseen tokens to a reserved `<unk>` entry. Rare
-tokens occurring fewer than `min_freq` times can also be pruned to keep the
-vocabulary compact, falling back to `<unk>` as well.
+在转向子词之前，让我们先补完经典流水线——书中后续若干小节仍在使用它。由于神经网络处理的是整数下标而非字符串，字符与词流水线依赖一个*词表*对象：它按从高到低的频次为每个不同 token 分配下标，并把未见的 token 映射到保留项 `<unk>`。出现次数少于 `min_freq` 的稀有 token 也可以剪掉，以保持词表紧凑，同样回退到 `<unk>`。
 
 ```{.python .input #text-sequence-vocabulary-1}
 class Vocab:  #@save
@@ -270,82 +236,50 @@ n_bytes = len(raw_text.encode('utf-8'))
 print(f'The novella: {n_bytes} bytes, {n_bytes / len(words):.1f} per word')
 ```
 
-The price of this universal alphabet is sequence length. Our novella expands
-to nearly 180,000 bytes (more than five tokens per word), and because accented
-letters such as "é" require two bytes, Chinese characters three, and emoji
-four, raw byte sequences stretch non-English text even further. Everything
-that follows preserves the universality of bytes while compressing sequences
-back down to manageable lengths.
+这一通用字母表的代价是序列长度。我们的中篇小说膨胀到接近 180,000 字节（每词五个
+多 token），而且由于像 "é" 这样的带重音字母需要两个字节、汉字三个字节、emoji 四
+个字节，原始字节序列会把非英语文本拉得更长。接下来的一切都保留字节的通用性，同时
+把序列长度压回可管理的范围。
 
-## Byte Pair Encoding
+## 字节对编码
 
-### The Merge Rule
+### 合并规则
 
-Byte pair encoding (BPE) began as a compression scheme: replace the most
-frequent pair of adjacent bytes by a new symbol, and repeat :cite:`Gage.1994`.
-:citet:`Sennrich.Haddow.Birch.2015` applied the same rule to the characters
-inside words to obtain subword units for machine translation, and GPT-2
-returned it to raw bytes :cite:`Radford.Wu.Child.ea.2019`. This byte-level
-variant is the one we build. It begins with the 256 single-byte symbols and
-grows its vocabulary greedily: at each iteration, it counts every adjacent
-*pair* of tokens in the training corpus, merges the most frequent pair into a
-single new token, and repeats until the vocabulary reaches its target size.
-Because each merge shortens the corpus by
-exactly the number of occurrences it replaces, BPE acts as a greedy
-compression algorithm whose learned vocabulary forms a dictionary of the
-corpus's most common recurring fragments.
+字节对编码（BPE）最初是一种压缩方案：把最频繁的相邻字节对替换为新符号，然后重复
+:cite:`Gage.1994`。:citet:`Sennrich.Haddow.Birch.2015` 把同一规则应用到词内字符
+上，为机器翻译获得子词单元；GPT-2 又把它带回原始字节
+:cite:`Radford.Wu.Child.ea.2019`。我们构建的正是这个字节级变体。它从 256 个单字
+节符号开始，贪婪地扩充词表：每次迭代统计训练语料中所有相邻的 token *对*，把最频
+繁的对合并成一个新 token，重复直到词表达到目标大小。由于每次合并恰好把语料缩短它
+所替换的出现次数，BPE 充当一种贪婪压缩算法，其学到的词表构成一份语料中最常见、
+反复出现的片段的字典。
 
-Tracing the algorithm by hand makes its behavior transparent. Consider a toy
-corpus containing five distinct words across eight occurrences:
+手工追踪一遍这个算法，它的行为就变得透明。考虑一个仅含五个不同词、共八次出现的
+玩具语料：
 
 ```
 hug pug pun bun hugs hug hug pug
 ```
 
-The raw corpus is 32 bytes long. The most frequent adjacent pair is (`u`, `g`),
-appearing six times (inside "hug", "pug", and "hugs"), so the first merge
-introduces the new token `ug`. After substituting `ug` everywhere, the most
-frequent adjacent pair becomes (`h`, `ug`), and the process continues:
+原始语料共 32 字节。最频繁的相邻对是 (`u`, `g`)，出现六次（在 "hug"、"pug" 和 "hugs" 中），因此第一次合并引入新 token `ug`。在所有位置替换 `ug` 之后，最频繁的相邻对变成 (`h`, `ug`)，过程继续：
 
-| step | most frequent pair | count | new token | corpus length |
+| 步骤 | 最频繁的对 | 次数 | 新 token | 语料长度 |
 |:----:|:------------------:|:-----:|:---------:|:-------------:|
-| 0    | (start from bytes) |       |           | 32            |
+| 0    | （从字节开始） |       |           | 32            |
 | 1    | `u`, `g`           | 6     | `ug`      | 26            |
-| 2    | `h`, `ug`          | 4 (tie) | `hug`   | 22            |
-| 3    | `hug`, `' '`       | 3 (tie) | `'hug '` | 19           |
+| 2    | `h`, `ug`          | 4（并列） | `hug`   | 22            |
+| 3    | `hug`, `' '`       | 3（并列） | `'hug '` | 19           |
 
-Note that steps 2 and 3 involve ties: (`ug`, `' '`) also appears four times at
-step 2, while (`' '`, `p`) and (`' '`, `hug`) also appear three times at step
-3. Following standard convention, we break ties in favor of the pair that
-occurs earliest in the corpus.
+注意第 2、3 步出现并列：第 2 步中 (`ug`, `' '`) 也出现四次，而第 3 步中 (`' '`, `p`) 与 (`' '`, `hug`) 也各出现三次。按标准约定，我们偏向语料中出现更早的那个对来打破并列。
 
-Two important properties emerge directly from this trace. First, merges
-compose hierarchically: because `hug` is formed from `h` and `ug`, the learned
-vocabulary defines a *merge tree* over the byte alphabet
-(:numref:`fig_merge_tree`), allowing any unseen text to be segmented by
-replaying the learned merges. The word "hugs", for instance, splits cleanly
-into `hug` and `s`, while the rare word "bun" remains three raw bytes—any
-substring untouched by learned merges simply falls back to individual bytes.
-Second, notice that step 3 fused a word with its *trailing space*. While a
-trailing space is benign on its own, nothing prevents subsequent merges from
-attaching the beginning of the following word as well. On a real corpus,
-unconstrained BPE readily creates multi-word tokens, a flaw we remedy shortly.
+从这次追踪中直接浮现出两个重要性质。第一，合并是分层组合的：由于 `hug` 由 `h` 与 `ug` 构成，学到的词表在字节字母表上定义了一棵*合并树*（:numref:`fig_merge_tree`），任何未见文本都可以通过重放学到的合并来切分。例如 "hugs" 干净地切成 `hug` 与 `s`，而稀有的 "bun" 仍保留为三个原始字节——任何未被学到的合并触及的子串就直接回退到单个字节。第二，注意第 3 步把词与它的*尾随空格*融合在一起。尾随空格本身无害，但没有什么能阻止后续合并把下一个词的开头也粘上去。在真实语料上，不受约束的 BPE 很容易造出跨多个词的 token——这个缺陷我们很快就会修补。
 
-![The first three merges learned on the toy corpus form a tree over the byte alphabet. New text reuses the tree: "hugs" becomes two tokens, while unseen fragments fall back to bytes.](../img/mdl-rnn-merge-tree.svg)
+![玩具语料上前三次合并学到的规则在字节字母表上形成一棵树。新文本复用这棵树："hugs" 变成两个 token，而未见片段回退到字节。](../img/mdl-rnn-merge-tree.svg)
 :label:`fig_merge_tree`
 
-### Implementation
+### 实现
 
-We implement the BPE algorithm in three concise pieces. First, the
-`BPETokenizer` class holds the tokenizer's state: token ids 0 through 255
-represent raw bytes, and each learned merge receives the next available
-integer id, so ids double as merge *ranks* (a smaller id indicates an earlier
-merge). The dictionary `merges` maps each merged pair of ids to its new id,
-while `vocab` maps every id to its corresponding byte string. The `pattern`
-and `specials` arguments, along with `byte_ids`, come into play later in this
-section and can be ignored for the moment. We also import the `regex` package,
-an extension of Python's standard `re` module that supports Unicode character
-classes (such as `\p{L}` for any letter) needed for pre-tokenization.
+我们用三段简洁的代码实现 BPE 算法。首先，`BPETokenizer` 类保存分词器的状态：token id 0 到 255 表示原始字节，每个学到的合并获得下一个可用的整数 id，因此 id 同时充当合并的*秩*（id 越小表示合并越早）。字典 `merges` 把每一对被合并的 id 映射到它的新 id，而 `vocab` 把每个 id 映射到对应的字节串。`pattern` 与 `specials` 参数以及 `byte_ids` 在本节后面才会用到，此刻可以忽略。我们还导入 `regex` 包——它是 Python 标准 `re` 模块的扩展，支持预分词所需的 Unicode 字符类（例如表示任意字母的 `\p{L}`）。
 
 ```{.python .input #text-sequence-implementation-1}
 #@save
@@ -507,8 +441,7 @@ def decode(self, ids):
     return data.decode('utf-8', errors='replace')
 ```
 
-On the toy tokenizer, encoding matches our hand trace and decoding recovers
-the original string cleanly.
+在玩具分词器上，编码结果与我们手工追踪一致，解码也能干净地还原原始字符串。
 
 ```{.python .input #text-sequence-encoding-and-decoding-2}
 print([toy_tok.vocab[i] for i in toy_tok.encode('hugs')])
@@ -516,12 +449,9 @@ print([toy_tok.vocab[i] for i in toy_tok.encode('bun')])
 toy_tok.decode(toy_tok.encode('hug pug hugs'))
 ```
 
-### Training on The Time Machine
+### 在《时间机器》上训练
 
-To see what BPE learns from real prose, we train it on *The Time Machine*.
-Because token lists and generated passages often exceed the width of a
-printed page, we first define a small printing helper that wraps long lines
-neatly for use here and throughout the rest of the book.
+为了看看 BPE 从真实散文中能学到什么，我们在《时间机器》上训练它。由于 token 列表和生成的段落常常超过一页纸的宽度，我们先定义一个小巧的打印辅助函数，把长行整齐折行，供这里以及全书后续使用。
 
 ```{.python .input #text-sequence-training-on-the-time-machine-3}
 #@save
@@ -533,11 +463,7 @@ def print_wrapped(*args, width=76):  #@save
         print(textwrap.fill(line, width, subsequent_indent='    '))
 ```
 
-We now train a 1,024-token vocabulary directly on the raw, unnormalized text
-of the novella. The earliest merges capture common letter pairs, whereas the
-final merges assemble whole words from Wells' prose. Notice, however, that
-one token in the encoded sample below is the two-word composite
-`"Time Traveller "`, spaces and all—an artifact we examine next.
+我们现在直接在小说未经归一化的原始文本上训练一个 1,024 token 的词表。最早的合并捕获常见的字母对，而最后的合并从 Wells 的散文中组装出整词。不过注意，下面编码样例中有一个 token 是双词复合体 `"Time Traveller "`（连空格一起）——这个产物我们下面再考察。
 
 ```{.python .input #text-sequence-training-on-the-time-machine-1}
 tok = BPETokenizer(vocab_size=1024)
@@ -549,15 +475,7 @@ ids = tok.encode('The Time Traveller smiled. Are you sure?')
 print_wrapped(len(ids), 'tokens:', [tok.vocab[i] for i in ids])
 ```
 
-How much shorter does a sequence become as we enlarge the vocabulary? Because
-merges are numbered in the exact order they are learned, any smaller BPE
-vocabulary is a *prefix* of a larger one trained on the same corpus: retaining
-only merges with id strictly below $|\mathcal{V}|$ reproduces the exact
-tokenizer we would have obtained by stopping training at size $|\mathcal{V}|$.
-A single training run therefore lets us sweep vocabulary sizes from 256 up to
-4,096. Below, we measure compression in bytes per token on the first 10,000
-characters of the novella (exercise :exref:`ex_text-sequence-pretok-ablation`
-evaluates held-out text).
+扩大词表后序列能缩短多少？由于合并按其学到的确切顺序编号，任何较小的 BPE 词表都是在同一语料上训练的更大词表的*前缀*：只保留 id 严格小于 $|\mathcal{V}|$ 的合并，就精确复现了我们在大小 $|\mathcal{V}|$ 处停止训练所得到的分词器。因此一次训练运行就能让我们扫描从 256 到 4,096 的各种词表大小。下面我们以每 token 字节数度量小说前 10,000 个字符上的压缩率（习题 :exref:`ex_text-sequence-pretok-ablation` 评估留出文本）。
 
 ```{.python .input #text-sequence-training-on-the-time-machine-2}
 big = BPETokenizer(vocab_size=4096)
@@ -574,25 +492,11 @@ d2l.plot(sizes, [ratios], 'vocabulary size', 'bytes per token',
          xscale='log')
 ```
 
-Each doubling of the vocabulary buys roughly a constant gain in compression,
-so bytes per token grows approximately logarithmically with vocabulary size.
-This scaling follows directly from the greedy merge rule: early merges such as
-`"e "`, `"th"`, and `"d "` collapse thousands of occurrences apiece, whereas
-the 4,000th merge collapses only a handful. We should be careful, however, not
-to extrapolate this curve blindly to production vocabularies of 50,000 to
-200,000 tokens. The upper end of our plot is flattered because we evaluated on
-the same text used to train the tokenizer, where a 4,096-token vocabulary has
-memorized words and phrases specific to *The Time Machine*. On general English
-prose, production vocabularies typically achieve four to five bytes per
-token—roughly one token per word—as we verify below, devoting their extra
-capacity to rarer words, source code, and (in multilingual vocabularies such
-as `o200k_base`) other languages.
+词表每翻一倍，压缩率大约获得恒定的增益，因此每 token 字节数随词表大小近似对数增长。这一缩放直接来自贪婪合并规则：像 `"e "`、`"th"` 和 `"d "` 这样的早期合并各自吞掉数千次出现，而第 4,000 次合并只吞掉寥寥几次。不过我们要小心，不要把这条曲线盲目外推到 50,000 到 200,000 token 的生产级词表。图中上端之所以好看，是因为我们评估的文本正是训练分词器所用的同一段文本，其中 4,096 token 的词表已经记住了《时间机器》特有的词与短语。在通用英语散文上，生产级词表通常达到每 token 四到五字节——大约每词一个 token——我们下面会验证这一点，它们把额外容量用于更稀有的词、源代码，以及（在 `o200k_base` 这样的多语言词表中）其他语言。
 
-### Pre-Tokenization
+### 预分词
 
-The composite `"Time Traveller "` is hardly an isolated case. Alongside true
-word fragments, our unconstrained tokenizer accumulates dozens of tokens that
-straddle word boundaries:
+复合体 `"Time Traveller "` 绝非孤例。除了真正的词片段，我们不受约束的分词器还累积了几十个横跨词边界的 token：
 
 ```{.python .input #text-sequence-pre-tokenization-telling-bpe-where-words-end-1}
 crossers = [v.decode('utf-8', 'replace') for i, v in tok.vocab.items()
@@ -601,41 +505,24 @@ print_wrapped(len(crossers), 'tokens cross a word boundary, e.g.',
               crossers[:8])
 ```
 
-Although multi-word merges like `"of the "` help compress the training text,
-they are brittle composites: they consume vocabulary slots on fixed phrases
-while fragmenting the statistical evidence for their constituent words (since
-`"of"` now appears scattered across many distinct tokens). Every production
-BPE tokenizer therefore inserts a *pre-tokenization* stage before merging.
-A regular expression first splits the input string into chunks, and BPE is
-trained and applied strictly *within* each chunk so that merges never cross
-chunk boundaries. GPT-2's pattern :cite:`Radford.Wu.Child.ea.2019`, stored as
-`BPETokenizer.GPT2_PATTERN`, consists of five branches:
+尽管 `"of the "` 这类多词合并有助于压缩训练文本，它们却是脆弱的复合体：它们占用词表槽位去记固定短语，同时又把其组成词的统计证据打散（因为 `"of"` 如今散落在许多不同的 token 中）。因此每个生产级 BPE 分词器都在合并之前插入一个*预分词*阶段。正则表达式先把输入字符串切成块，BPE 严格*在*每个块*之内*训练和应用，使合并永不跨越块边界。GPT-2 的模式 :cite:`Radford.Wu.Child.ea.2019` 存放在 `BPETokenizer.GPT2_PATTERN`，由五个分支组成：
 
 ```
-'s|'t|'re|'ve|'m|'ll|'d        common English contractions, split off
-| ?\p{L}+                      a run of letters, with its leading space
-| ?\p{N}+                      a run of digits, with its leading space
-| ?[^\s\p{L}\p{N}]+            a run of punctuation or other symbols
-|\s+(?!\S)|\s+                 remaining whitespace
+'s|'t|'re|'ve|'m|'ll|'d        常见英语缩写，单独切出
+| ?\p{L}+                      一串字母，连同其前导空格
+| ?\p{N}+                      一串数字，连同其前导空格
+| ?[^\s\p{L}\p{N}]+            一串标点或其他符号
+|\s+(?!\S)|\s+                 其余空白
 ```
 
-This pattern encodes three deliberate conventions: each word retains its
-*leading space* (`" the"` rather than `"the "`) so that spacing travels with
-the word itself; letters, digits, and punctuation are separated into distinct
-chunks so that numbers and symbols never fuse onto words; and common English
-contractions are split off as standalone chunks.
+这一模式体现了三条刻意的约定：每个词保留其*前导空格*（`" the"` 而非 `"the "`），使空格随词本身一起移动；字母、数字与标点被切成不同的块，使数字和符号永不粘到词上；常见英语缩写被单独切出成块。
 
 ```{.python .input #text-sequence-pre-tokenization-telling-bpe-where-words-end-2}
 regex.findall(BPETokenizer.GPT2_PATTERN,
               "The traveller's clock struck 12,345 times.")
 ```
 
-Enabling pre-tokenization requires only passing `pattern` to `BPETokenizer`;
-:numref:`fig_pretok_pipeline` illustrates the full pipeline from raw text to
-token ids. Compared with the unconstrained run, every boundary-crossing
-composite vanishes, freeing those vocabulary slots for complete words paired
-with their leading spaces. The earliest merges now attach frequent letters to
-leading spaces (`" t"`, `" a"`) or join common letter pairs (`"he"`, `"in"`).
+启用预分词只需把 `pattern` 传给 `BPETokenizer`；:numref:`fig_pretok_pipeline` 展示了从原始文本到 token id 的完整流水线。与不受约束的运行相比，所有横跨边界的复合体都消失了，从而把这些词表槽位让给带前导空格的完整词。最早的合并如今把常见字母接到前导空格上（`" t"`、`" a"`），或把常见字母对连接起来（`"he"`、`"in"`）。
 
 ```{.python .input #text-sequence-pre-tokenization-telling-bpe-where-words-end-3}
 bpe = BPETokenizer(vocab_size=1024, pattern=BPETokenizer.GPT2_PATTERN)
@@ -650,26 +537,13 @@ print_wrapped('longest tokens gained instead:',
 print('first merges:', [bpe.vocab[i] for i in list(bpe.merges.values())[:6]])
 ```
 
-![Pre-tokenization in action on a real sentence. The regex first cuts the text into chunks: words with their leading spaces, digit runs, and punctuation. BPE merges are then applied within each chunk, and can never cross a chunk boundary.](../img/mdl-rnn-pretokenization-pipeline.svg)
+![预分词在真实句子上的效果。正则先把文本切成块：带前导空格的词、数字串和标点。随后 BPE 在每个块内应用合并，永不跨越块边界。](../img/mdl-rnn-pretokenization-pipeline.svg)
 :label:`fig_pretok_pipeline`
 
-## Special Tokens
+## 特殊 Token
 :label:`subsec_special-tokens`
 
-Training and serving pipelines also require a small set of control tokens that
-carry meaning for the *infrastructure* rather than the text itself: `<pad>`
-pads shorter sequences to a common batch length, `<bos>` marks the start of a
-sequence, and `<eos>` lets a model signal that generation has finished (the
-decoders of :numref:`sec_decoding` watch for it as a stopping cue). Our
-`BPETokenizer` places these special ids *above* the BPE range—a deliberate
-safety invariant ensuring that ordinary text can never accidentally encode to
-a special token. Otherwise, any document or user message containing the
-literal characters `"<eos>"` could inject a control signal directly into the
-model's input stream, a classic vector for *prompt injection* in which untrusted
-user text is interpreted as a system instruction. Accordingly, our `encode`
-method treats special token strings as ordinary bytes unless the caller
-explicitly passes `allow_special=True`, mirroring `tiktoken`'s
-`allowed_special` guard (which raises an error by default).
+训练与服务流水线还需要一小组控制 token，它们承载的是*基础设施*层面的含义而非文本本身：`<pad>` 把较短的序列补齐到共同的批量长度，`<bos>` 标记序列起始，`<eos>` 让模型发出生成结束的信号（:numref:`sec_decoding` 的解码器把它当作停止线索来监听）。我们的 `BPETokenizer` 把这些特殊 id 放在 BPE 范围*之上*——一条刻意的安全不变式，确保普通文本永远不会意外编码成特殊 token。否则，任何包含字面字符 `"<eos>"` 的文档或用户消息都可能把控制信号直接注入模型的输入流，这是*提示注入*的一种经典途径：不可信的用户文本被当成系统指令来解释。因此，除非调用方显式传入 `allow_special=True`，我们的 `encode` 方法会把特殊 token 字符串当作普通字节处理，这与 `tiktoken` 的 `allowed_special` 防护（默认报错）一致。
 
 ```{.python .input #text-sequence-special-tokens}
 print('as plain text:  ', bpe.encode('<bos>the time machine'))
@@ -678,22 +552,11 @@ print('as control code:', bpe.encode('<bos>the time machine',
 print('pad/bos/eos ids:', bpe.pad, bpe.bos, bpe.eos, '| len:', len(bpe))
 ```
 
-## Tokenizers in the Wild
+## 真实世界中的分词器
 
-### The Rank Table of a Production Tokenizer
+### 生产级分词器的秩表
 
-Most widely deployed language models, including the GPT family and Llama from
-version 3 onward, rely on byte-level BPE tokenizers built along these exact lines,
-simply trained on vastly larger corpora. GPT-2's tokenizer
-:cite:`Radford.Wu.Child.ea.2019` is stored compactly as a lookup table mapping
-each token's byte sequence to its merge rank, paired with the pre-tokenization
-regex and special-token registry; there is no neural network inside it.
-(Other subword families, such as WordPiece or Unigram, additionally store text
-normalization rules or token probabilities used to pick among competing
-segmentations.) OpenAI's `tiktoken` library ships GPT-2's rank table directly.
-Below, we inspect entries right across the boundary between single bytes and
-learned merges—noting that the leading underscore on `_mergeable_ranks`
-indicates an internal attribute whose name may change across library releases.
+包括 GPT 家族以及第 3 版起的 Llama 在内，大多数广泛部署的语言模型都依赖按这些完全相同思路构建的字节级 BPE 分词器，只是训练语料大得多。GPT-2 的分词器 :cite:`Radford.Wu.Child.ea.2019` 被紧凑地存成一张查表：把每个 token 的字节序列映射到其合并秩，再配上预分词正则和特殊 token 登记表；其中没有任何神经网络。（WordPiece 或 Unigram 等其他子词家族还会额外存放文本归一化规则或用于在竞争切分中做选择的 token 概率。）OpenAI 的 `tiktoken` 库直接附带 GPT-2 的秩表。下面我们检视正好横跨单字节与学到的合并之间边界的那些条目——注意 `_mergeable_ranks` 前面的下划线表明它是一个内部属性，其名称可能随库版本变化。
 
 ```{.python .input #text-sequence-what-a-production-tokenizer-stores}
 enc = tiktoken.get_encoding('gpt2')
@@ -701,24 +564,11 @@ print(list(enc._mergeable_ranks.items())[254:260])
 print(enc._special_tokens)
 ```
 
-Ranks 0 through 255 correspond to the individual bytes in a permuted order
-(GPT-2 lists printable ASCII characters first), followed from rank 256 onward
-by the learned merges in training order—the exact same layout as our
-`BPETokenizer`. Remarkably, GPT-2's first four merges learned from 40
-gigabytes of web text (`" t"`, `" a"`, `"he"`, and `"in"`) are identical to the
-first four merges `bpe` learned from a single nineteenth-century novella,
-reflecting the stability of the most frequent English character patterns.
+秩 0 到 255 按某种置换顺序对应各个字节（GPT-2 把可打印 ASCII 字符排在前面），此后从秩 256 起按训练顺序排列学到的合并——与我们 `BPETokenizer` 的布局完全相同。引人注目的是，GPT-2 从 40 GB 网页文本中学到的前四次合并（`" t"`、`" a"`、`"he"` 和 `"in"`）与 `bpe` 从一部十九世纪中篇小说中学到的前四次合并完全一致，反映出最常见英语字符组合的稳定性。
 
-### Verifying Our Implementation
+### 验证我们的实现
 
-Because a BPE tokenizer is completely specified by its rank table, we can load
-GPT-2's published ranks straight into our own `BPETokenizer` encoder. Each
-rank becomes a token id, and the 256 single-byte entries define the byte
-permutation. Since the published table records only the final bytes of each
-token rather than the pair of parents that formed it, we reconstruct each
-merge pair by replaying all lower-ranked merges on the token's bytes until
-exactly two pieces remain. The reconstruction details below can be skimmed;
-the key point is the verification cell that follows.
+由于 BPE 分词器完全由其秩表确定，我们可以把 GPT-2 公布的秩表直接载入我们自己的 `BPETokenizer` 编码器。每个秩成为一个 token id，256 个单字节条目定义了字节置换。由于公布的表格只记录每个 token 的最终字节，而不是构成它的父对，我们通过在 token 的字节上重放所有秩更低的合并、直到只剩恰好两部分，来重建每个合并对。下面的重建细节可以略读；关键在于随后的验证单元。
 
 ```{.python .input #text-sequence-verifying-our-implementation-1}
 @d2l.add_to_class(BPETokenizer)  #@save
@@ -745,9 +595,7 @@ def from_tiktoken(cls, name):
     return tok
 ```
 
-On a test paragraph mixing prose, numbers, accented characters, currency
-symbols, and an emoji, our encoder matches `tiktoken` token for token—an
-assertion checked automatically whenever this book is built.
+在一段混合了散文、数字、带重音字符、货币符号和一个 emoji 的测试段落上，我们的编码器与 `tiktoken` 逐 token 一致——本书每次构建时都会自动跑这个断言。
 
 ```{.python .input #text-sequence-verifying-our-implementation-2}
 ours = BPETokenizer.from_tiktoken('gpt2')
@@ -761,9 +609,7 @@ print([ours.vocab[i].decode('utf-8', 'replace')
        for i in ours.encode(para)[:8]])
 ```
 
-How well do large production vocabularies compress *The Time Machine*? Below,
-we compare our 1,024-token tokenizer against GPT-2's 50,257-token vocabulary
-and `o200k_base`, the roughly 200,000-token vocabulary used by GPT-4o.
+大型生产级词表能多好地压缩《时间机器》？下面我们把自己的 1,024 token 分词器与 GPT-2 的 50,257 token 词表、以及 GPT-4o 所用约 200,000 token 的 `o200k_base` 词表作比较。
 
 ```{.python .input #text-sequence-verifying-our-implementation-3}
 rows = [('ours (1k, in-domain)', len(bpe.encode(raw_text)))]
@@ -775,19 +621,12 @@ for name, n in rows:
     print(f'{name:>22}: {n:>6} tokens, {n_bytes / n:.2f} bytes/token')
 ```
 
-Even though our vocabulary is 50 to 200 times smaller, it achieves roughly
-two-thirds of their compression ratio because it was trained specifically on
-this novella. Like any statistical model, a tokenizer is a compression model
-of its training distribution and performs best on text resembling the corpus
-it was built from.
+尽管我们的词表小了 50 到 200 倍，却达到它们压缩率的大约三分之二，因为它专门在这部中篇小说上训练过。与任何统计模型一样，分词器是其训练分布的压缩模型，在与构建语料相似的文本上表现最好。
 
-### Fertility, Digits, and Glitch Tokens
+### 生育率、数字与故障 Token
 :label:`subsec_fertility-digits-glitch`
 
-The average number of tokens a tokenizer spends per word in a given language
-is known as its *fertility*. Because GPT-2's tokenizer was trained primarily
-on English web text, translating the very same sentence into three languages
-yields starkly different token counts:
+分词器在给定语言中平均每个词花费的 token 数，称为它的*生育率*（fertility）。由于 GPT-2 的分词器主要在英语网页文本上训练，把同一句话译成三种语言会得到截然不同的 token 数：
 
 ```{.python .input #text-sequence-fertility-digits-and-glitch-tokens-1}
 sentences = {
@@ -801,18 +640,9 @@ for lang, s in sentences.items():
           'tokens per word')
 ```
 
-Under GPT-2's tokenizer, a Greek word consumes roughly seven tokens (each Greek
-letter takes two UTF-8 bytes and very few Greek merges were learned), compared
-with roughly one token per English word. Consequently, a 1,024-token context
-window holds about 900 English words but only about 140 Greek words, making
-inference both slower and more expensive for non-English users. By contrast,
-the multilingual `o200k_base` vocabulary brings Greek fertility down to
-roughly two tokens per word.
+在 GPT-2 的分词器下，一个希腊语词消耗约七个 token（每个希腊字母占两个 UTF-8 字节，而学到的希腊语合并极少），相比之下英语每词约一个 token。因此，一个 1,024 token 的上下文窗口能装约 900 个英语词，却只能装约 140 个希腊语词，使非英语用户的推断更慢也更贵。相比之下，多语言的 `o200k_base` 词表把希腊语生育率降到每词约两个 token。
 
-Numbers reveal how subtle tokenization details reshape what a model must
-learn. Whereas GPT-2 splits digit sequences wherever BPE happened to discover
-frequent fragments, newer tokenizers cap digit chunks at three characters
-during pre-tokenization so that segmentation is more uniform:
+数字揭示了细微的分词细节如何重塑模型必须学的东西。GPT-2 在 BPE 恰好发现频繁片段的地方切分数字序列，而较新的分词器在预分词时把数字块限制为三个字符，使切分更统一：
 
 ```{.python .input #text-sequence-fertility-digits-and-glitch-tokens-2}
 for name in ('gpt2', 'o200k_base'):
@@ -821,113 +651,53 @@ for name in ('gpt2', 'o200k_base'):
           [e.decode([t]) for t in e.encode('12345678')])
 ```
 
-Even so, neither segmentation aligns with the columns of positional
-arithmetic, which groups digits from right to left into ones, tens, and
-hundreds. Under a left-to-right three-digit cap, `"12345678"` splits into
-`"123"`, `"456"`, and `"78"`, forcing a language model to perform carries
-across misaligned boundaries. This mismatch is a well-known contributor to
-arithmetic errors in language models, and helps explain why inserting standard
-thousands separators (`"12,345,678"`) can make numerical tasks easier.
+即便如此，两种切分都不与竖式算术的列对齐——后者从右到左把数字分成个、十、百。在从左到右的三位上限下，`"12345678"` 被切成 `"123"`、`"456"` 和 `"78"`，迫使语言模型在错位的边界之间做进位。这种错配是语言模型算术错误的著名成因之一，也有助于解释为什么插入标准的千位分隔符（`"12,345,678"`）能让数值任务变容易。
 
-Finally, a vocabulary entry is only as reliable as the model's exposure to it
-during training. Early GPT-2 and GPT-3 vocabularies included tokens such as
-`" SolidGoldMagikarp"`—a Reddit username that appeared frequently enough in
-the *tokenizer's* training corpus to earn a dedicated merge, yet was largely
-absent from the *language model's* pretraining data. Such a *glitch token* can
-still be produced from user prompts even though its embedding vector received
-almost no gradient updates; prompted to repeat it, early models often
-responded with evasions or unrelated words.
+最后，一个词表条目只有在模型于训练中见过它时才可靠。早期 GPT-2 与 GPT-3 的词表包含 `" SolidGoldMagikarp"` 这样的 token——一个 Reddit 用户名，它在*分词器*的训练语料中足够频繁而赢得一次专属合并，却在*语言模型*的预训练数据中几乎缺席。这样的*故障 token*（glitch token）依然可以由用户提示触发，尽管其嵌入向量几乎没收到梯度更新；被要求重复它时，早期模型往往给出回避或不相关的词。
 
 ```{.python .input #text-sequence-fertility-digits-and-glitch-tokens-3}
 enc.encode(' SolidGoldMagikarp')  # one token for an 18-character string
 ```
 
-## Summary
+## 小结
 
-A tokenizer bridges raw text and the integer sequences consumed by neural
-networks. Its vocabulary size governs a core trade-off between sequence length
-and output-layer size, while fixed word vocabularies additionally break on
-unseen words. Byte-level BPE begins with the 256 single-byte symbols, eliminating
-out-of-vocabulary inputs altogether, and greedily merges the most frequent
-adjacent token pairs until the target vocabulary size is reached. Because
-encoding replays learned merges strictly in rank order, the merge table alone
-defines the tokenizer. In practice, a pre-tokenization regex prevents merges
-from crossing word boundaries, and special control tokens are assigned ids
-above the BPE range so that ordinary text cannot synthesize them. GPT-2's
-production tokenizer follows this exact construction at larger scale, and our
-implementation reproduces it token for token; its varying fertility across
-languages, its digit-splitting quirks, and its glitch tokens are all direct
-consequences of its training data and merge rules. In the next section, we
-turn to modeling the token sequences that a tokenizer produces.
+分词器在原始文本与神经网络消费的整数序列之间架起桥梁。它的词表大小支配着序列长度与
+输出层规模这一核心权衡，而固定的词表还会在遇到未见词时失效。字节级 BPE 从 256 个
+单字节符号出发，彻底消除了词表外输入，并贪婪地合并最频繁的相邻 token 对，直到达到
+目标词表大小。由于编码严格按秩顺序重放学到的合并，仅凭合并表就确定了分词器。实践
+中，预分词正则可防止合并跨越词边界，而特殊控制 token 被赋予 BPE 范围之上的 id，使
+普通文本无法合成它们。GPT-2 的生产级分词器在更大规模上遵循这套完全相同的构造，我
+们的实现逐 token 复现了它；它在不同语言间变化的生育率、切分数字的怪癖以及故障
+token，都是其训练数据与合并规则的直接后果。下一节我们将转向对分词器产出的 token
+序列建模。
 
-## Exercises
+## 习题
 
-1. **Encoding by rank.** Suppose a `BPETokenizer` with `vocab_size=258`
-   has learned exactly two merges: (`b`, `c`) with id 256, and then
-   (`a`, `b`) with id 257. The *rank rule* of `_encode_chunk` always
-   applies the lowest-ranked applicable merge. The *leftmost rule* always
-   merges the leftmost adjacent pair that appears in the merge table.
-    1. Segment the string "abc" under each of the two rules.
-    1. Give the segmentation that every occurrence of "abc" in the
-       training corpus had at the end of training, and say which rule
-       agrees with it.
+1. **按秩编码。** 设一个 `vocab_size=258` 的 `BPETokenizer` 恰好学到两次合并：(`b`, `c`) 得到 id 256，然后是 (`a`, `b`) 得到 id 257。`_encode_chunk` 的*秩规则*总是应用秩最低的可用合并；*最左规则*总是合并最左的、出现在合并表中的相邻对。
+    1. 分别按两条规则切分字符串 "abc"。
+    1. 给出训练语料中每次 "abc" 在训练结束时的切分结果，并说明哪条规则与它一致。
 
-1. [code] **Special-token round trip.** :numref:`subsec_special-tokens`
-   places special tokens above the BPE id range so that ordinary text can
-   never produce them. Construct a `BPETokenizer` whose `specials` add a
-   document separator `<sep>` to the three defaults, and train it on
-   `raw_text`. Let `x` be two short documents joined by `<sep>`.
-    1. Encode `x` once with and once without `allow_special=True`, and
-       check that both id sequences decode to `x`.
-    1. Re-encode the decoded text once with `allow_special=True` and once
-       without it. Which of the two id sequences from the previous
-       sub-problem does each re-encoding reproduce? State what this
-       implies for a pipeline that decodes a model's output and later
-       feeds the text back in as input.
-    1. `tiktoken` raises an error when a special string appears in text
-       that is not allowed to contain it, whereas `encode` treats the
-       string as plain bytes. Give one situation in which each policy is
-       preferable.
+1. [code] **特殊 token 往返。** :numref:`subsec_special-tokens` 把特殊 token 放在 BPE id 范围之上，使普通文本永远无法产生它们。构造一个 `BPETokenizer`，其 `specials` 在三个默认项之外再加一个文档分隔符 `<sep>`，并在 `raw_text` 上训练它。设 `x` 是两份由 `<sep>` 连接的短文档。
+    1. 分别在有、无 `allow_special=True` 的情况下编码 `x` 各一次，检查两个 id 序列都能解码回 `x`。
+    1. 把解码后的文本分别在有、无 `allow_special=True` 下重新编码一次。每次重编码复现的是上一小问中的哪一个 id 序列？说明这对"先解码模型输出、再把文本作为输入喂回"的流水线意味着什么。
+    1. 当文本中出现了不允许包含的特殊字符串时，`tiktoken` 会报错，而 `encode` 把它当作普通字节。各给出一种两种策略分别更可取的情形。
 
-    *Adapted from Andrej Karpathy,
-    [minbpe](https://github.com/karpathy/minbpe/blob/master/exercise.md),
-    Step 4.*
+    *改编自 Andrej Karpathy 的
+    [minbpe](https://github.com/karpathy/minbpe/blob/master/exercise.md)，
+    第 4 步。*
 
-1. [code] **Digit chunking.** Tokenize the addition prompts "1234+5678=",
-   "1234+567=" and "567+678=" and their sums "6912", "1801" and "1245"
-   with the `gpt2` and `o200k_base` encodings of `tiktoken`, writing out
-   the token boundaries of each number.
-    1. Under the three-digit cap of `o200k_base`, label each digit token
-       with the place values (ones, tens, hundreds, thousands) it covers.
-       For each prompt, state whether the tokens at matching positions of
-       the two summands and of the sum cover the same place values.
-       Explain what goes wrong for a model that adds token by token when
-       they do not.
-    1. Propose a pre-tokenization rule that aligns tokens with place
-       value, and state one drawback of your rule.
+1. [code] **数字分块。** 用 `tiktoken` 的 `gpt2` 与 `o200k_base` 编码，对加法提示 "1234+5678="、"1234+567=" 和 "567+678=" 及其和 "6912"、"1801" 和 "1245" 分词，写出每个数字的 token 边界。
+    1. 在 `o200k_base` 的三位上限下，标注每个数字 token 覆盖的位值（个、十、百、千）。对每个提示，说明两个加数与和的对应位置上的 token 是否覆盖相同的位值。解释当它们不一致时，逐个 token 相加的模型会出什么错。
+    1. 提出一条使 token 与位值对齐的预分词规则，并说明它的一项缺点。
 
-1. **Glitch tokens.** :numref:`subsec_fertility-digits-glitch` attributes
-   a glitch token to a string that was frequent in the tokenizer's
-   training corpus but rare in the language model's.
-    1. Why does the merge rule of `BPETokenizer.train` turn such a string
-       into a single token rather than several fragments, and what role
-       does pre-tokenization play in fixing the token's extent?
-    1. Propose a test that flags glitch tokens given the trained embedding
-       table and the model's training corpus, and state what each of the
-       two inputs contributes.
+1. **故障 token。** :numref:`subsec_fertility-digits-glitch` 把故障 token 归因于一个在分词器训练语料中频繁、但在语言模型语料中稀有的字符串。
+    1. 为什么 `BPETokenizer.train` 的合并规则会把这样的字符串变成一个 token 而非若干片段？预分词在确定 token 的范围上起什么作用？
+    1. 给定训练好的嵌入表和模型的训练语料，提出一个能标记出故障 token 的检验，并说明两个输入各自贡献了什么。
 
-1. [code] **Pre-tokenization ablation.** ● Split `raw_text` into its first
-   90% and its last 10%. On the first part, train two 4,096-token
-   tokenizers that differ only in the pattern: one without a pattern, as
-   `big` was trained, and one with `BPETokenizer.GPT2_PATTERN`.
-    1. List the 20 longest tokens learned by each tokenizer, and mark
-       those that span more than one word.
-    1. Measure which of the two compresses the first part better, and
-       explain the outcome in terms of the merge rule.
-    1. Measure bytes per token of both tokenizers on the last 10%. Which
-       tokenizer loses the larger fraction of its compression on this
-       held-out text, and which compresses it better? Relate both answers
-       to the tokens you listed.
+1. [code] **预分词消融。** ● 把 `raw_text` 切成前 90% 与后 10%。在前一部分上训练两个 4,096 token 的分词器，二者仅模式不同：一个不设模式（如 `big` 的训练方式），另一个使用 `BPETokenizer.GPT2_PATTERN`。
+    1. 列出每个分词器学到的最长 20 个 token，并标出跨越多个词的那些。
+    1. 度量两者中哪一个对前一部分压缩得更好，并用合并规则解释结果。
+    1. 在后 10% 上度量两者的每 token 字节数。哪个分词器在这段留出文本上损失了更大比例的压缩率？哪个压缩得更好？把两个答案与你列出的 token 联系起来。
    :exlabel:`ex_text-sequence-pretok-ablation`
 
 :begin_tab:`mxnet`
@@ -952,18 +722,18 @@ turn to modeling the token sequences that a tokenizer produces.
 ::: {.cover}
 [Dive into Deep Learning · §8.2]{.kicker}
 
-From Text to Tokens<br>**characters vs. words · UTF-8 bytes · byte pair encoding (BPE) · merge trees · regex pre-tokenization · special tokens · production tokenizers**
+From Text to Tokens<br>**字符对比词 · UTF-8 字节 · 字节对编码（BPE） · 合并树 · 正则预分词 · 特殊 token · 生产级分词器**
 :::
 :::
 
-::: {.slide title="Why Tokenization Is an Integral Part of the Model"}
-[Motivation & Core Mental Model]{.kicker}
+::: {.slide title="为什么分词是模型不可分割的一部分"}
+[动机与核心心智模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Embedding & output parameter footprint:** Every token in $\mathcal{V}$ claims a row in $\mathbf{E} \in \mathbb{R}^{|\mathcal{V}| \times d}$ and a column in $\mathbf{W}_{\textrm{hq}} \in \mathbb{R}^{h \times |\mathcal{V}|}$ ($89\%$ of our §{sec_rnn} RNN parameters).
-- **Effective context horizon ($T$):** Splitting *The Time Machine* into characters produces $173{,}428$ time steps, forcing subject–verb agreement to span dozens of recurrent updates.
-- **Open-vocabulary robustness:** Splitting into $32{,}775$ whole words ($4{,}579$ types) breaks on any unseen word (*out-of-vocabulary*, OOV) at test time; subword BPE interpolates with zero OOVs.
+- **嵌入与输出的参数占用：** $\mathcal{V}$ 中每个 token 都要占用 $\mathbf{E} \in \mathbb{R}^{|\mathcal{V}| \times d}$ 的一行和 $\mathbf{W}_{\textrm{hq}} \in \mathbb{R}^{h \times |\mathcal{V}|}$ 的一列（占我们 §{sec_rnn} RNN 参数的 $89\%$）。
+- **有效上下文地平线（$T$）：** 把《时间机器》切成字符会得到 $173{,}428$ 个时间步，迫使主谓一致跨越几十次循环更新。
+- **开放词表的鲁棒性：** 切成 $32{,}775$ 个整词（$4{,}579$ 种类型）后，测试时遇到任何未见词（*词表外*，OOV）都会失效；子词 BPE 以零 OOV 插值其间。
 :::
 
 ::: {.col .fig .big}
@@ -972,35 +742,35 @@ From Text to Tokens<br>**characters vs. words · UTF-8 bytes · byte pair encodi
 :::
 :::
 
-::: {.slide title="Ingesting and Normalizing The Time Machine"}
-[Corpus Pipeline]{.kicker}
+::: {.slide title="读入并归一化《时间机器》"}
+[语料流水线]{.kicker}
 
-Our running corpus is H. G. Wells' *The Time Machine* (~30,000 words, 178,979 UTF-8 bytes). Classical character/word pipelines normalize text aggressively, whereas our byte-level BPE tokenizer processes `raw_text` losslessly:
+我们的语料是 H. G. Wells 的《时间机器》（约 30,000 词，178,979 个 UTF-8 字节）。经典字符/词流水线会激进地归一化文本，而我们的字节级 BPE 分词器无损地处理 `raw_text`：
 
 @text-sequence-reading-the-dataset-1
 :::
 
-::: {.slide title="Ingesting and Normalizing The Time Machine (cont.)"}
-[Corpus Pipeline]{.kicker}
+::: {.slide title="读入并归一化《时间机器》（续）"}
+[语料流水线]{.kicker}
 
 @text-sequence-reading-the-dataset-2
 
 ::: {.d2l-note .warn}
-**Why Aggressive Normalization Is Brittle:** Stripping non-ASCII characters and folding case (`re.sub('[^A-Za-z]+', ' ', text).lower()`) erases punctuation, numbers, code syntax, and proper-noun distinctions (*"Bill"* vs. *"bill"*).
+**为什么激进的归一化很脆弱：** 去掉非 ASCII 字符并折叠大小写（`re.sub('[^A-Za-z]+', ' ', text).lower()`）会抹掉标点、数字、代码语法以及专有名词的区分（*"Bill"* 对比 *"bill"*）。
 :::
 :::
 
-::: {.slide title="The Granularity Trade-Off: Characters vs. Words"}
-[Two Ends of the Spectrum]{.kicker}
+::: {.slide title="粒度权衡：字符对比词"}
+[谱系的两端]{.kicker}
 
-Character-level and word-level tokenization occupy opposite extremes of the trade-off curve between vocabulary size $|\mathcal{V}|$ and corpus sequence length $T$:
+字符级与词级分词占据词表大小 $|\mathcal{V}|$ 与语料序列长度 $T$ 之间权衡曲线的两个极端：
 
 ::: {.cols .vc}
 ::: {.col}
 @!text-sequence-two-ends-of-a-spectrum-1
 
-- **Characters ($|\mathcal{V}| = 27$, $T = 173{,}428$):** Tiny output layer and no unknown ASCII letters, but $5.3\times$ longer sequences where individual tokens carry almost no semantic meaning.
-- **Words ($|\mathcal{V}| = 4{,}579$, $T = 32{,}775$):** Compact sequences with semantically rich tokens, but inflections (*"traveller"*, *"travellers"*, *"travelled"*) fragment counts and unseen test words fall out of vocabulary (OOV).
+- **字符（$|\mathcal{V}| = 27$，$T = 173{,}428$）：** 输出层极小且不会遇到未知 ASCII 字母，但序列长了 $5.3\times$，单个 token 几乎不承载语义。
+- **词（$|\mathcal{V}| = 4{,}579$，$T = 32{,}775$）：** 序列紧凑、token 语义丰富，但屈折变化（*"traveller"*、*"travellers"*、*"travelled"*）把计数打散，测试中未见的词会落在词表之外（OOV）。
 :::
 
 ::: {.col .fig}
@@ -1009,8 +779,8 @@ Character-level and word-level tokenization occupy opposite extremes of the trad
 :::
 :::
 
-::: {.slide title="Classical Indexing: Vocab and the `<unk>` Fallback"}
-[Classical Word & Character Vocabularies]{.kicker}
+::: {.slide title="经典索引：词表与 `<unk>` 回退"}
+[经典词与字符词表]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1022,20 +792,20 @@ Character-level and word-level tokenization occupy opposite extremes of the trad
 ::: {.col .fig}
 @fig:ch08-rnn-vocab-unk
 
-- **The `<unk>` collapse:** Mapping every rare (`< min_freq`) or unseen word to index `0 (<unk>)` erases morphological stems and incurs an explicit character-spelling penalty during evaluation (§{sec_language-model}).
+- **`<unk>` 坍缩：** 把每个稀有（`< min_freq`）或未见的词映射到下标 `0 (<unk>)`，会抹掉形态词干，并在评估时引入显式的拼写惩罚（§{sec_language-model}）。
 :::
 :::
 :::
 
-::: {.slide title="UTF-8 Bytes: A Universal 256-Symbol Base Alphabet"}
-[Text as Bytes]{.kicker}
+::: {.slide title="UTF-8 字节：通用的 256 符号基础字母表"}
+[文本即字节]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @text-sequence-text-as-bytes
 
-- **Zero OOV guarantee:** Because a byte takes $2^8 = 256$ values, any string in any script, code, or emoji decomposes losslessly into IDs `0..255`.
-- **Variable byte width:** UTF-8 spends 1 byte on ASCII, 2 on Latin diacritics/Greek, 3 on CJK, and 4 on emoji ($178{,}979$ bytes across the novella).
+- **零 OOV 保证：** 由于一个字节取 $2^8 = 256$ 个值，任何文字、代码或 emoji 的字符串都能无损分解为 ID `0..255`。
+- **可变的字节宽度：** UTF-8 对 ASCII 用 1 字节，对拉丁变音/希腊文用 2 字节，对中日韩用 3 字节，对 emoji 用 4 字节（整部小说共 $178{,}979$ 字节）。
 :::
 
 ::: {.col .fig .narrow}
@@ -1044,14 +814,14 @@ Character-level and word-level tokenization occupy opposite extremes of the trad
 :::
 :::
 
-::: {.slide title="Byte Pair Encoding (BPE): Greedy Pair Merging"}
-[The BPE Algorithm]{.kicker}
+::: {.slide title="字节对编码（BPE）：贪婪合并对"}
+[BPE 算法]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Iterative greedy compression (Sennrich et al., 2016):** Start from the 256 single-byte tokens (`0..255`). At each step, tally all adjacent token pairs, merge the most frequent pair into a new token ID (`256, 257, ...`), and repeat until reaching $|\mathcal{V}|$.
-- **Corpus length reduction:** Replacing a pair of count $c$ everywhere shortens the training sequence by $c$ tokens (minus self-overlaps on runs like `'aaa'`).
-- **Token IDs as merge ranks:** Because IDs are assigned sequentially (`256, 257, ...`), a token's integer ID records the exact rank order in which its merge was learned.
+- **迭代式贪婪压缩（Sennrich 等，2016）：** 从 256 个单字节 token（`0..255`）开始。每一步统计所有相邻 token 对，把最频繁的对合并成新 token ID（`256, 257, ...`），重复直到达到 $|\mathcal{V}|$。
+- **语料长度缩减：** 在所有位置替换出现次数为 $c$ 的对，使训练序列缩短 $c$ 个 token（扣除 `'aaa'` 这类连续片段上的自重叠）。
+- **Token ID 即合并秩：** 由于 ID 按顺序分配（`256, 257, ...`），一个 token 的整数 ID 记录了它的合并被学到的确切秩次。
 :::
 
 ::: {.col .fig .big}
@@ -1108,39 +878,39 @@ To train `vocab_size - 256` merges, we tally unique pre-tokenized chunks once vi
 @-text-sequence-encoding-and-decoding-1
 :::
 
-::: {.slide title="Encoding New Text Strictly by Merge Rank Order (cont.)"}
-[Encoding & Decoding Mechanics]{.kicker}
+::: {.slide title="严格按合并秩顺序编码新文本（续）"}
+[编码与解码机制]{.kicker}
 
-To encode an arbitrary byte chunk, `_encode_chunk` repeatedly merges the adjacent pair with the **lowest merge rank** (smallest `new_id`) until no adjacent pair appears in `self.merges`:
+为了编码任意字节块，`_encode_chunk` 反复合并相邻对中**合并秩最低**（`new_id` 最小）的一对，直到 `self.merges` 中不再存在任何相邻对：
 
 @!text-sequence-encoding-and-decoding-2
 
-- **The merge table is the tokenizer:** Encoding never consults corpus counts—only merge ranks.
-- **Why rank order is mandatory:** During training, merge $r$ was learned on sequences where all merges $< r$ had *already* been exhausted; applying the lowest-rank pair first faithfully retraces training.
+- **合并表就是分词器：** 编码从不查阅语料计数——只查阅合并秩。
+- **为什么秩顺序是必须的：** 训练时，合并 $r$ 是在所有秩 $< r$ 的合并都*已经*被耗尽后的序列上学到的；先应用最低秩的对，才能忠实重走训练过程。
 :::
 
-::: {.slide title="What Unconstrained BPE Learns on Wells' Novella"}
-[Empirical Behavior on Prose]{.kicker}
+::: {.slide title="不受约束的 BPE 在 Wells 中篇小说上学到什么"}
+[散文上的经验行为]{.kicker}
 
-Training a 1,024-token BPE vocabulary ($1024 - 256 = 768$ merges) directly on the raw text of *The Time Machine* reveals a clear progression from frequent bigrams to domain-specific words:
+直接在《时间机器》的原始文本上训练 1,024 token 的 BPE 词表（$1024 - 256 = 768$ 次合并），可以清楚看到从高频双字母组到领域专有词的演进：
 
 @!text-sequence-training-on-the-time-machine-1
 
-- **Earliest merges (`256..263`):** Common English letter pairs and trailing-space endings (`b'e '`, `b'th'`, `b't '`, `b'in'`, `b'd '`, `b'er'`).
-- **Final merges (`1016..1023`):** Word stems and whole words with their trailing space (`b'ering '`, `b'door'`, `b'after '`).
-- **Notice the flaw:** Token `[b'Time Traveller ']` fused two separate words and a trailing space into a single vocabulary entry.
+- **最早的合并（`256..263`）：** 常见英语字母对与尾随空格结尾（`b'e '`、`b'th'`、`b't '`、`b'in'`、`b'd '`、`b'er'`）。
+- **最后的合并（`1016..1023`）：** 词干与带尾随空格的整词（`b'ering '`、`b'door'`、`b'after '`）。
+- **注意这个缺陷：** token `[b'Time Traveller ']` 把两个独立的词和一个尾随空格融合进单个词表条目。
 :::
 
-::: {.slide title="Logarithmic Compression Scaling with Vocabulary Size"}
-[Compression vs. Vocabulary Capacity]{.kicker}
+::: {.slide title="压缩率随词表大小的对数式缩放"}
+[压缩率对比词表容量]{.kicker}
 
-Because BPE assigns IDs sequentially in training order, retaining only merges with ID $< |\mathcal{V}|$ from a 4,096-token run gives the exact tokenizer of size $|\mathcal{V}|$:
+由于 BPE 按训练顺序依次分配 ID，从一次 4,096 token 的训练中只保留 ID $< |\mathcal{V}|$ 的合并，就得到大小为 $|\mathcal{V}|$ 的精确分词器：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Logarithmic gain per doubling:** Plotting UTF-8 bytes per token against $\log |\mathcal{V}|$ from $256 \to 4{,}096$ yields an almost straight line: each doubling of $|\mathcal{V}|$ adds roughly $0.7$–$1$ byte/token.
-- **Diminishing marginal counts:** Merge 256 collapses thousands of occurrences of `b'e '`, whereas merge 4,095 collapses only a handful of occurrences.
-- **In-domain overfitting caveat:** Evaluating on training text flatters large $|\mathcal{V}|$ because 4,096 merges memorize novella-specific phrases.
+- **每翻倍获得对数增益：** 把每 token 的 UTF-8 字节数对 $\log |\mathcal{V}|$ 作图（从 $256 \to 4{,}096$）几乎是一条直线：$|\mathcal{V}|$ 每翻一倍，每 token 约增加 $0.7$–$1$ 字节。
+- **边际计数递减：** 第 256 次合并吞掉数千次 `b'e '` 的出现，而第 4,095 次合并只吞掉寥寥几次。
+- **域内过拟合的告诫：** 在训练文本上评估会美化大的 $|\mathcal{V}|$，因为 4,096 次合并记住了小说特有的短语。
 :::
 
 ::: {.col .fig}
@@ -1149,35 +919,35 @@ Because BPE assigns IDs sequentially in training order, retaining only merges wi
 :::
 :::
 
-::: {.slide title="Why Unconstrained BPE Leaks Across Word Boundaries"}
-[The Pre-Tokenization Motivation]{.kicker}
+::: {.slide title="为什么不受约束的 BPE 会泄漏到词边界之外"}
+[预分词的动机]{.kicker}
 
-Without boundary constraints, 78 of the 768 learned merges in our 1,024-token vocabulary straddle an internal space across multiple words:
+没有边界约束时，我们 1,024 token 词表的 768 次合并中有 78 次横跨多个词的内部空格：
 
 @!text-sequence-pre-tokenization-telling-bpe-where-words-end-1
 
-- **Why multi-word tokens hurt generalization:** Slots spent on `'of the '`, `'in the '`, and `'to the '` cannot represent content words, and the word `"of"` is fragmented across dozens of incompatible token IDs depending on what follows it.
+- **为什么多词 token 损害泛化：** 花在 `'of the '`、`'in the '`、`'to the '` 上的槽位无法表示内容词，而且 `"of"` 一词会依其后内容不同而散落在几十个互不兼容的 token ID 上。
 :::
 
-::: {.slide title="Why Unconstrained BPE Leaks Across Word Boundaries (cont.)"}
-[The Pre-Tokenization Motivation]{.kicker}
+::: {.slide title="为什么不受约束的 BPE 会泄漏到词边界之外（续）"}
+[预分词的动机]{.kicker}
 
 @text-sequence-pre-tokenization-telling-bpe-where-words-end-2
 
-- **GPT-2's 5-branch regex (`GPT2_PATTERN`):** Splits contractions (`'s`, `'ve`, `'ll`), attaches each **leading space** to its following letter run (` ?\p{L}+`) or digit run (` ?\p{N}+`), isolates punctuation (` ?[^\s\p{L}\p{N}]+`), and confines BPE merges strictly *within* each chunk.
+- **GPT-2 的五分支正则（`GPT2_PATTERN`）：** 切出缩写（`'s`、`'ve`、`'ll`），把每个**前导空格**粘到其后的字母串（` ?\p{L}+`）或数字串（` ?\p{N}+`），隔离标点（` ?[^\s\p{L}\p{N}]+`），并把 BPE 合并严格限制在*每个块之内*。
 :::
 
-::: {.slide title="Regex Pre-Tokenization Pipeline in Production BPE"}
-[Pre-Tokenized BPE Results]{.kicker}
+::: {.slide title="生产级 BPE 中的正则预分词流水线"}
+[预分词 BPE 的结果]{.kicker}
 
-Passing `pattern=BPETokenizer.GPT2_PATTERN` eliminates every boundary-crossing composite and reallocates those vocabulary slots to complete words with leading spaces:
+传入 `pattern=BPETokenizer.GPT2_PATTERN` 会消除所有横跨边界的复合体，并把这些词表槽位重新分给带前导空格的完整词：
 
 ::: {.cols .vc}
 ::: {.col}
 @!text-sequence-pre-tokenization-telling-bpe-where-words-end-3
 
-- **Zero boundary crossers:** `len(crossers)` drops from $78 \to 0$, replaced by clean whole-word tokens like `' Traveller'`, `' Machine'`, and `' Morlocks'`.
-- **Leading-space convention:** Earliest merges become `b' t'`, `b' a'`, `b'he'`, `b'in'`—attaching the preceding space to the start of a word so decoding never needs heuristic space insertion.
+- **零跨界 token：** `len(crossers)` 从 $78 \to 0$，取而代之的是 `' Traveller'`、`' Machine'`、`' Morlocks'` 这样干净的整词 token。
+- **前导空格约定：** 最早的合并变成 `b' t'`、`b' a'`、`b'he'`、`b'in'`——把前置空格粘在词首，使解码永远不必用启发式补空格。
 :::
 
 ::: {.col .fig}
@@ -1186,15 +956,15 @@ Passing `pattern=BPETokenizer.GPT2_PATTERN` eliminates every boundary-crossing c
 :::
 :::
 
-::: {.slide title="Special Control Tokens and Prompt-Injection Safety"}
-[Infrastructure & Security Invariants]{.kicker}
+::: {.slide title="特殊控制 token 与提示注入安全"}
+[基础设施与安全不变式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @text-sequence-special-tokens
 
-- **ID isolation above BPE merges:** Special tokens (`<pad>`, `<bos>`, `<eos>`) sit at IDs `1024..1026`, so ordinary byte merges can never synthesize a control ID.
-- **Explicit `allow_special` guard:** By default (`allow_special=False`), `"<bos>"` encodes as 5 literal ASCII bytes `[60, 98, 111, 115, 62]`, blocking prompt injection of control tokens.
+- **ID 隔离在 BPE 合并之上：** 特殊 token（`<pad>`、`<bos>`、`<eos>`）位于 ID `1024..1026`，因此普通字节合并永远无法合成控制 ID。
+- **显式的 `allow_special` 防护：** 默认（`allow_special=False`）下，`"<bos>"` 被编码为 5 个字面 ASCII 字节 `[60, 98, 111, 115, 62]`，阻断对控制 token 的提示注入。
 :::
 
 ::: {.col .fig}
@@ -1203,79 +973,79 @@ Passing `pattern=BPETokenizer.GPT2_PATTERN` eliminates every boundary-crossing c
 :::
 :::
 
-::: {.slide title="Inside GPT-2's Production Rank Table (tiktoken)"}
-[Production Verification]{.kicker}
+::: {.slide title="窥视 GPT-2 的生产级秩表（tiktoken）"}
+[生产级验证]{.kicker}
 
-Production byte-level BPE tokenizers (GPT-2/3/4, Llama 3) store no neural weights—only a byte-string $\to$ rank dictionary, the pre-tokenization regex, and the special-token map:
+生产级字节级 BPE 分词器（GPT-2/3/4、Llama 3）不存任何神经权重——只有一张字节串 $\to$ 秩的字典、预分词正则和特殊 token 映射：
 
 @!text-sequence-what-a-production-tokenizer-stores
 
 @!text-sequence-verifying-our-implementation-2
 
-- **Universal English statistics:** GPT-2's first four merges trained on 40 GB of WebText (`b' t'`, `b' a'`, `b'he'`, `b'in'` at ranks `256..259`) are **identical** to the first four merges our tokenizer learned on a single 1895 novella.
-- **Exact parity:** Loading GPT-2's 50,257 ranks into `BPETokenizer.from_tiktoken('gpt2')` matches `tiktoken` token-for-token across prose, decimals, diacritics, currency symbols, and emoji.
+- **普适的英语统计：** GPT-2 在 40 GB WebText 上训练出的前四次合并（秩 `256..259` 处的 `b' t'`、`b' a'`、`b'he'`、`b'in'`）与我们在一部 1895 年中篇小说上学到的前四次合并**完全相同**。
+- **严格一致：** 把 GPT-2 的 50,257 个秩载入 `BPETokenizer.from_tiktoken('gpt2')`，在散文、小数、变音符号、货币符号和 emoji 上都与 `tiktoken` 逐 token 相符。
 :::
 
-::: {.slide title="In-Domain vs. General Production Compression Ratios"}
-[Cross-Tokenizer & Cross-Lingual Fertility]{.kicker}
+::: {.slide title="域内对比通用生产级压缩率"}
+[跨分词器与跨语言生育率]{.kicker}
 
-Comparing our 1,024-token novella tokenizer against OpenAI's 50k `gpt2` and 200k `o200k_base` (GPT-4o) vocabularies highlights domain compression and cross-lingual **fertility** (tokens per word):
+把我们 1,024 token 的小说分词器与 OpenAI 的 50k `gpt2`、200k `o200k_base`（GPT-4o）词表比较，可以凸显域内压缩与跨语言**生育率**（每词 token 数）：
 
 @!text-sequence-verifying-our-implementation-3
 
 @!text-sequence-fertility-digits-and-glitch-tokens-1
 
-- **Domain adaptation:** Our 1k in-domain BPE reaches $2.72$ bytes/token—roughly two-thirds of the compression of vocabularies $50\times$ and $200\times$ larger ($4.06$ and $4.20$ bytes/token).
-- **The multilingual fertility tax:** Under English-centric `gpt2`, Greek requires **$7.33$ tokens/word** vs. $1.14$ for English ($6.4\times$ less text fits in a fixed context window and $6.4\times$ higher inference cost); multilingual `o200k_base` cuts Greek fertility to $1.89$.
+- **域内适配：** 我们的 1k 域内 BPE 达到 $2.72$ 字节/token——大约是大 50 倍与 200 倍词表（$4.06$ 与 $4.20$ 字节/token）压缩率的三分之二。
+- **多语言生育率税：** 在以英语为中心的 `gpt2` 下，希腊语需要 **$7.33$ token/词**，而英语只需 $1.14$（固定上下文窗口里装的文本少 $6.4\times$，推断成本高 $6.4\times$）；多语言 `o200k_base` 把希腊语生育率压到 $1.89$。
 :::
 
-::: {.slide title="Pitfalls: Place-Value Misalignment & Glitch Tokens"}
-[Practical Systems Pitfalls]{.kicker}
+::: {.slide title="陷阱：位值错位与故障 token"}
+[实践中的系统陷阱]{.kicker}
 
-Subword tokenization choices directly explain two famous behavioral quirks of modern large language models:
+子词分词的选择直接解释了两个著名的现代大语言模型行为怪癖：
 
 @text-sequence-fertility-digits-and-glitch-tokens-2
 
 @text-sequence-fertility-digits-and-glitch-tokens-3
 
-- **Arithmetic & left-to-right digit chunking:** `o200k_base` caps digit runs at 3 characters from left to right, splitting `"12345678"` into `['123', '456', '78']`—misaligned with right-to-left positional place values (`12,345,678`), forcing carry operations to shift across inconsistent token boundaries.
-- **Glitch tokens (`' SolidGoldMagikarp'`):** When a string (such as a high-volume Reddit username) is frequent in the *tokenizer's* training scrape but filtered out of the *language model's* pretraining corpus, it claims a single token ID (`43453`) whose embedding row $\mathbf{E}_{43453}$ remains randomly initialized at test time.
+- **算术与从左到右的数字分块：** `o200k_base` 把数字串从左到右限制为 3 个字符，把 `"12345678"` 切成 `['123', '456', '78']`——与从右到左的位值（`12,345,678`）错位，迫使进位操作在不一致的 token 边界之间移动。
+- **故障 token（`' SolidGoldMagikarp'`）：** 当一个字符串（例如某个高频 Reddit 用户名）在*分词器*的训练抓取中很频繁，却被过滤出*语言模型*的预训练语料时，它会占用单个 token ID（`43453`），而该 ID 的嵌入行 $\mathbf{E}_{43453}$ 在测试时仍是随机初始化。
 :::
 
-::: {.slide title="Concept Check: BPE Rank Order, Regex & Fertility"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检验：BPE 秩顺序、正则与生育率"}
+[检验你的理解]{.kicker}
 
-Test your understanding of BPE encoding mechanics and production pre-tokenization:
+检验你对 BPE 编码机制与生产级预分词的理解：
 
-1. **Rank Order vs. Leftmost Pair:** Suppose a BPE tokenizer learned two merges in order: `('b', 'c') -> 256` (rank 256) and then `('a', 'b') -> 257` (rank 257). How does the string `"abc"` segment under (a) the correct lowest-rank rule vs. (b) a naive leftmost-applicable-pair rule? Which matches the end of training?
-2. **GPT-2 Pre-Tokenization Trace:** Into what exact chunks does `BPETokenizer.GPT2_PATTERN` split the sentence `"I've got 1234 cats!"` before BPE merges run?
-3. **Context Window Capacity:** If an LLM has a 1,024-token context window and uses the `gpt2` tokenizer (English fertility $1.14$ tokens/word, Greek fertility $7.33$ tokens/word), roughly how many English words vs. Greek words fit inside one context window?
+1. **秩顺序对比最左对：** 设一个 BPE 分词器按顺序学到两次合并：`('b', 'c') -> 256`（秩 256），然后是 `('a', 'b') -> 257`（秩 257）。字符串 `"abc"` 在 (a) 正确的最低秩规则与 (b) 朴素的最左可用对规则下分别如何切分？哪一个与训练结束时的状态一致？
+2. **GPT-2 预分词追踪：** 在 BPE 合并运行之前，`BPETokenizer.GPT2_PATTERN` 把句子 `"I've got 1234 cats!"` 切成哪些确切的块？
+3. **上下文窗口容量：** 若一个 LLM 有 1,024 token 的上下文窗口并使用 `gpt2` 分词器（英语生育率 $1.14$ token/词，希腊语 $7.33$ token/词），一个上下文窗口大约能装多少英语词、多少希腊语词？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **(a) Lowest-rank rule:** Merges `('b', 'c')` (rank 256 < 257) first to produce `['a', 'bc']` (`[97, 256]`), matching training (where every `'bc'` was already merged before `('a', 'b')` was ever counted). **(b) Leftmost rule:** Wrongly merges `('a', 'b')` first into `['ab', 'c']`.
-2. **Six chunks:** `['I', "'ve", ' got', ' 1234', ' cats', '!']` (contraction split off, leading space attached to each word and digit run, trailing punctuation isolated).
-3. **~898 English words vs. ~140 Greek words:** $1024 / 1.14 \approx 898$ words in English, compared to $1024 / 7.33 \approx 140$ words in Greek—a $6.4\times$ reduction in effective context length.
+1. **(a) 最低秩规则：** 先合并 `('b', 'c')`（秩 256 < 257），得到 `['a', 'bc']`（`[97, 256]`），与训练一致（训练中每个 `'bc'` 在统计 `('a', 'b')` 之前就已被合并）。**(b) 最左规则：** 错误地先合并 `('a', 'b')`，得到 `['ab', 'c']`。
+2. **六个块：** `['I', "'ve", ' got', ' 1234', ' cats', '!']`（缩写切出，前导空格粘到每个词与数字串，尾随标点隔离）。
+3. **约 898 个英语词 对比 约 140 个希腊语词：** 英语 $1024 / 1.14 \approx 898$ 词，希腊语 $1024 / 7.33 \approx 140$ 词——有效上下文长度缩减 $6.4\times$。
 :::
 :::
 
-::: {.slide title="Summary: Tokenization Schemes Compared"}
-[Section Takeaways]{.kicker}
+::: {.slide title="小结：各分词方案对比"}
+[本节要点]{.kicker}
 
-| Tokenization Scheme | Base Alphabet | Vocab Size $|\mathcal{V}|$ (*Time Machine*) | Sequence Length $T$ | Out-of-Vocabulary (OOV) Behavior | Primary Architectural Trade-Off |
+| 分词方案 | 基础字母表 | 词表大小 $|\mathcal{V}|$（《时间机器》） | 序列长度 $T$ | 词表外（OOV）行为 | 主要的架构权衡 |
 |---|---|---|---|---|---|
-| **Character-Level** | Normalized ASCII / Unicode chars | $27$ (normalized) to $\sim 150\textrm{k}$ (Unicode) | $173{,}428$ | None on ASCII; breaks on unseen Unicode scripts | Tiny softmax layer, but sequences are $5\times$ longer and semantically weak |
-| **Word-Level** | Whitespace-split word types | $4{,}579 + \texttt{<unk>}$ (unbounded with corpus) | $32{,}775$ | Unseen words collapse into `<unk>` | Short sequences, but massive softmax layer and severe OOV/inflection sparsity |
-| **Raw UTF-8 Bytes** | Single bytes `0..255` | $256$ (fixed universal) | $178{,}979$ | **Zero OOV** on any string in any language | Universal coverage, but $5.5\times$ longer sequences ($2\text{--}4\times$ extra for non-ASCII) |
+| **字符级** | 归一化 ASCII / Unicode 字符 | $27$（归一化）至 $\sim 150\textrm{k}$（Unicode） | $173{,}428$ | ASCII 上无 OOV；遇到未见 Unicode 文字会失效 | softmax 层极小，但序列长 $5\times$ 且语义弱 |
+| **词级** | 空白切分的词类型 | $4{,}579 + \texttt{<unk>}$（随语料无界增长） | $32{,}775$ | 未见词坍缩为 `<unk>` | 序列短，但 softmax 层巨大，OOV 与屈折稀疏严重 |
+| **原始 UTF-8 字节** | 单字节 `0..255` | $256$（固定通用） | $178{,}979$ | 任何语言的任何字符串都**零 OOV** | 通用覆盖，但序列长 $5.5\times$（非 ASCII 再添 $2\text{--}4\times$） |
 :::
 
-::: {.slide title="Summary: Tokenization Schemes Compared (cont.)"}
-[Section Takeaways]{.kicker}
+::: {.slide title="小结：各分词方案对比（续）"}
+[本节要点]{.kicker}
 
-| Tokenization Scheme | Base Alphabet | Vocab Size $|\mathcal{V}|$ (*Time Machine*) | Sequence Length $T$ | Out-of-Vocabulary (OOV) Behavior | Primary Architectural Trade-Off |
+| 分词方案 | 基础字母表 | 词表大小 $|\mathcal{V}|$（《时间机器》） | 序列长度 $T$ | 词表外（OOV）行为 | 主要的架构权衡 |
 |---|---|---|---|---|---|
-| **Unconstrained BPE** | UTF-8 bytes + greedy pair merges | Chosen hyperparameter (e.g., $1{,}024$) | $\sim 62{,}000$ | **Zero OOV** (unseen stems fall back to bytes) | Over-merges across spaces (`'of the '`), fragmenting single-word statistics |
-| **Pre-Tokenized BPE (GPT-2 / Llama 3)** | Regex chunks + byte-level BPE + high-ID specials | $1{,}024 + 3$ (ours) or $50\textrm{k}\text{--}200\textrm{k}$ (prod) | $65{,}741$ ($2.72$ B/tok) | **Zero OOV** + prompt-injection-safe specials | Industry standard balancing sequence compression, softmax cost, and open vocabulary |
+| **不受约束的 BPE** | UTF-8 字节 + 贪婪对合并 | 选定的超参数（例如 $1{,}024$） | $\sim 62{,}000$ | **零 OOV**（未见的词干回退到字节） | 跨空格过度合并（`'of the '`），打散单词统计 |
+| **预分词 BPE（GPT-2 / Llama 3）** | 正则块 + 字节级 BPE + 高位 ID 特殊 token | $1{,}024 + 3$（我们）或 $50\textrm{k}\text{--}200\textrm{k}$（生产级） | $65{,}741$（$2.72$ 字节/token） | **零 OOV** + 防提示注入的特殊 token | 工业标准，兼顾序列压缩、softmax 成本与开放词表 |
 :::
 

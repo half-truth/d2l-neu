@@ -17,21 +17,12 @@
 - 前置：index.md 落地页、chapter_introduction、chapter_installation（提交 `6`）
 - 第 1 章 preliminaries：7 文件（提交 `1`）
 - 第 6 章 convolutional-neural-networks：7 文件（提交 `6`）
+- 第 7 章 convolutional-modern：9 文件全部译完、lint 通过（提交 `7`，2026-12-01 推送）
+- 第 8 章 recurrent-neural-networks：7 文件全部译完、lint 通过（提交 `8`，2026-12-01 推送）
 
-## 进行中：第 7 章 convolutional-modern（9 文件，约 10,600 行）
+## 下一步：第 9 章 optimization
 
-- [x] index.md（lint 通过）
-- [x] alexnet.md（lint 通过；含 `cosine_warmup` 调度，全章复用）
-- [~] blocks.md：正文、记分板、小结、习题、大部分幻灯片已译；**剩尾部几张幻灯片**（Stem–Body–Head 蓝图、训练对比表、Concept Check、Summary 幻灯片，约在文件 1210–1300 行）
-- [ ] batch-norm.md（1304 行）
-- [ ] resnet.md（1579 行）
-- [ ] efficient-convnets.md（1656 行）
-- [ ] training-recipes.md（1344 行）
-- [ ] convnext.md（1207 行）
-- [ ] cnn-design.md（1160 行）
-
-完成后：`python3 tools/lint_source.py chapter_convolutional-modern/*.md` 全过 →
-`git add chapter_convolutional-modern/*.md`（单独命令）→ `git commit -m "7"` → `git push`。
+后续按章节号 = 提交号推进（见下方章节顺序）。
 
 ## 后续章节（章节号 = 提交号，见任务列表）
 
