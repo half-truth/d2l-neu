@@ -6,31 +6,9 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Blocks, Bottlenecks, and Branches: VGG, NiN, GoogLeNet
 :label:`sec_blocks`
 
-AlexNet (:numref:`sec_alexnet`) was crafted layer by layer: an $11 \times 11$
-kernel here, 384 channels there, and max-pooling after the first, second, and
-fifth convolutions. Hand-tuning every layer is manageable for an eight-layer
-model, but scaling to twenty or more layers calls for systematic design rules.
-Equally striking, AlexNet concentrates 92% of its 47 million parameters inside
-its fully connected classification head—where they contribute only 5% of the
-arithmetic and rely on heavy dropout to avoid memorizing the training set.
-Between 2013 and 2014, three landmark architectures tackled these bottlenecks
-in turn. Even though practitioners rarely deploy these exact models today, the
-structural ideas they introduced appear in virtually every modern convnet.
+AlexNet（:numref:`sec_alexnet`）是逐层手工打造的：这里一个 $11 \times 11` 卷积核，那里 384 个通道，在第 1、2、5 个卷积之后各接一次最大池化。对一个八层模型而言，手工调优每一层尚可管理，但扩展到二十层或更多层就需要系统性的设计规则。同样醒目的是，AlexNet 把 4700 万参数中的 92% 集中在全连接分类头部——它们只贡献 5% 的算术，还要依赖重度 dropout 才能避免记住训练集。2013 到 2014 年间，三个里程碑式的架构相继 tackling 了这些瓶颈。尽管如今从业者很少部署这些确切的模型，它们引入的结构思想几乎出现在每一个现代卷积网络中。
 
-First, *VGG* :cite:`Simonyan.Zisserman.2014` shifted design from individual
-layers to repeatable *blocks* of small $3 \times 3$ convolutions
-followed by pooling, turning an entire architecture into a compact list of
-block specifications. Second, *Network in Network* (NiN)
-:cite:`Lin.Chen.Yan.2013` eliminated the bloated fully connected head
-altogether, mixing channels at every pixel via $1 \times 1$ convolutions and
-reducing the final feature maps directly to class scores with global average
-pooling. Third, *GoogLeNet* :cite:`Szegedy.Liu.Jia.ea.2015` avoided committing
-to a single kernel size by running multiple filter sizes in parallel inside
-each block, keeping the larger convolutions affordable through $1 \times 1$
-channel-reduction bottlenecks. Below we build all three architectures, count
-their parameters and multiply-adds just as we did for AlexNet, and train them
-on Fashion-MNIST under the same cosine schedule so we can compare them side by
-side.
+首先，*VGG* :cite:`Simonyan.Zisserman.2014` 把设计从单个层转移到可重复的*块*——小 $3 \times 3` 卷积后接池化——把整个架构变成一份紧凑的块规格清单。其次，*Network in Network*（NiN）:cite:`Lin.Chen.Yan.2013` 干脆废除了臃肿的全连接头部：通过 `$1 \times 1$ 卷积在每个像素上混合通道，并用全局平均池化把最终的特征图直接归约为类别得分。第三，*GoogLeNet* :cite:`Szegedy.Liu.Jia.ea.2015` 不押注单一的卷积核大小，而是在每个块内并行运行多种滤波器尺寸，并通过 $1 \times 1$ 通道缩减瓶颈让较大的卷积变得可负担。下面我们构建这三种架构，像对 AlexNet 那样清点它们的参数与乘加，并在同一余弦调度下在 Fashion-MNIST 上训练它们，以便并排比较。
 
 ```{.python .input #blocks-imports}
 %%tab mxnet
@@ -77,9 +55,9 @@ from d2l import jax as d2l
 ### Stacks of $3 \times 3$ Convolutions
 :label:`subsec_vgg-blocks`
 
-If every convolutional layer were followed by stride-2 pooling, an input of width $d$ could support at most $\lfloor\log_2 d\rfloor$ layers before collapsing to $1 \times 1$ ($224 \to 112 \to 56 \to 28 \to 14 \to 7 \to 3 \to 1$). Going deeper requires stacking several stride-1, shape-preserving convolutions at each spatial resolution before downsampling.
+如果每个卷积层之后都跟一个步幅为 2 的池化，宽度为 $d$ 的输入在坍缩到 $1 \times 1$ 之前最多支持 $\lfloor\log_2 d\rfloor$ 层（$224 \to 112 \to 56 \to 28 \to 14 \to 7 \to 3 \to 1$）。要更深，就需要在每个空间分辨率上、在下采样之前堆叠若干个步幅为 1 且保持形状的卷积。
 
-VGG :cite:`Simonyan.Zisserman.2014` standardized on $3 \times 3$ kernels—the smallest symmetric filter that captures left/right and up/down neighbors. Two stacked $3 \times 3$ layers cover the same $5 \times 5$ receptive field as one $5 \times 5$ layer using $2 \cdot 9c^2 = 18c^2$ weights instead of $25c^2$; three stacked $3 \times 3$ layers cover a $7 \times 7$ window with $27c^2$ weights instead of $49c^2$ while inserting three ReLU nonlinearities instead of one. A *VGG block* stacks `num_convs` padded $3 \times 3$ convolutions with ReLU, followed by $2 \times 2$ stride-2 max-pooling:
+VGG :cite:`Simonyan.Zisserman.2014` 统一采用 $3 \times 3` 卷积核——能同时捕捉左右与上下邻居的最小对称滤波器。两个堆叠的 `$3 \times 3` 层覆盖与一个 `$5 \times 5$ 层相同的 $5 \times 5$ 感受野，但只用 $2 \cdot 9c^2 = 18c^2$ 个权重而非 $25c^2$；三个堆叠的 $3 \times 3$ 层以 $27c^2$ 个权重覆盖 $7 \times 7$ 的窗口而非 $49c^2$，并且插入三次而非一次 ReLU 非线性。一个 *VGG 块*堆叠 `num_convs` 个带 ReLU 的带填充 $3 \times 3$ 卷积，后接 $2 \times 2$ 步幅 2 的最大池化：
 
 ```{.python .input #vgg-vgg-blocks  n=2}
 %%tab mxnet
@@ -138,23 +116,12 @@ def max_pool(x):  # 2x2 windows, stride 2
 ### The VGG Network
 :label:`subsec_vgg-network`
 
-A complete VGG network chains a sequence of these blocks together and attaches
-AlexNet's dense classification head—two 4096-unit hidden layers with dropout
-followed by the output layer. :numref:`fig_vgg` contrasts VGG-11 with AlexNet.
-Five pooling stages halve a $224 \times 224$ input down to $7 \times 7$, while
-channel width doubles from stage to stage until reaching 512.
+一个完整的 VGG 网络把这一序列的块串联起来，并附上 AlexNet 的稠密分类头——两个带 dropout 的 4096 单元隐藏层加输出层。:numref:`fig_vgg` 对比了 VGG-11 与 AlexNet。五个池化阶段把 $224 \times 224$ 的输入逐级减半到 $7 \times 7$，而通道宽度逐阶段翻倍，直到 512。
 
-![AlexNet (left) and VGG-11 (right) for single-channel $224 \times 224$ images and ten classes; the input is at the bottom. AlexNet's layers are chosen one by one; VGG repeats one block, several $3 \times 3$ convolutions followed by max-pooling, at growing channel counts.](../img/arch-vgg.svg)
+![面向单通道 $224 \times 224$ 图像与十个类别的 AlexNet（左）与 VGG-11（右）；输入在底部。AlexNet 的层逐一选定；VGG 则在逐级增长的通道数上重复同一个块——若干 $3 \times 3$ 卷积后接最大池化。](../img/arch-vgg.svg)
 :label:`fig_vgg`
 
-Because every VGG block is completely specified by two integers (its number of
-convolutions and its output channel count), the entire convolutional trunk can
-be passed in as a list of `(num_convs, out_channels)` tuples (`arch`). Rather
-than defining one rigid architecture, VGG defines a *parameterized family*:
-VGG-11, VGG-16, and VGG-19 share the exact same class and differ only in
-`arch`. Treating network topology as modular data rather than hand-wired code
-is VGG's most enduring legacy. As in :numref:`sec_alexnet`, we initialize all
-networks in this section with He-normal weights and zero biases.
+由于每个 VGG 块完全由两个整数确定（卷积数与输出通道数），整个卷积主干可以作为 `(num_convs, out_channels)` 元组的列表（`arch`）传入。VGG 定义的不是一个僵硬的架构，而是一个*参数化的家族*：VGG-11、VGG-16 与 VGG-19 共享完全相同的类，仅在 `arch` 上不同。把网络拓扑当作模块化数据而非手工接线的代码，是 VGG 最持久的遗产。与 :numref:`sec_alexnet` 一样，本节所有网络都以 He 正态权重与零偏置初始化。
 
 :begin_tab:`mxnet`
 As for AlexNet, the networks are built from `HybridSequential` containers
@@ -278,11 +245,7 @@ $h w c$ numbers for a final feature map of $h \times w$ pixels and $c$
 channels.
 :end_tab:
 
-VGG-11, the smallest variant in the original paper, stacks five blocks with
-(1, 1, 2, 2, 2) convolutional layers and (64, 128, 256, 512, 512) channels—eight
-convolutional layers plus three dense layers, totaling 11 parameterized
-layers. Let us inspect the intermediate tensor shapes on a single
-$224 \times 224$ image.
+VGG-11 是原论文中最小的变体，堆叠五个块，卷积层数为 (1, 1, 2, 2, 2)，通道为 (64, 128, 256, 512, 512)——八个卷积层加三个稠密层，共计 11 个参数化层。让我们在单张 $224 \times 224$ 图像上检查中间张量的形状。
 
 ```{.python .input #vgg-vgg-network-2  n=6}
 %%tab mxnet, pytorch
@@ -304,22 +267,13 @@ parameters and computation live in completely different places: the dense head
 holds 93% of all weights, with its first $25{,}088 \times 4096$ matrix alone
 accounting for 103 million parameters.
 
+最后的卷积块输出 $512 \times 7 \times 7$ 的张量，展平为 25,088 个特征送入稠密头部。像对 AlexNet 那样清点各层可知：VGG-11 含有 1.288 亿参数，每图执行 75 亿次乘加——是 AlexNet 计算量的八倍。参数与计算再次位于完全不同的地方：稠密头部握有全部权重的 93%，仅其第一个 $25{,}088 \times 4096$ 矩阵就占 1.03 亿参数。
+
 ### Training
 
-Since running eight times AlexNet's compute is unnecessarily heavy for a
-Fashion-MNIST demonstration, we train a quarter-width VGG-11 with channel
-counts 16, 32, 64, 128, and 128, which executes 512 million multiply-adds per
-image—roughly half of AlexNet's 938 million. All other training settings match
-:numref:`sec_alexnet`: $224 \times 224$ upsampled images, batch size 128, and
-10 epochs of SGD with the warmup-and-cosine schedule of :numref:`sec_alexnet`,
-reusing AlexNet's `configure_optimizers`.
+由于在 Fashion-MNIST 演示中运行八倍于 AlexNet 的计算量并无必要，我们训练一个四分之一宽度的 VGG-11，通道数为 16、32、64、128、128，每图执行 5.12 亿次乘加——约为 AlexNet 的 9.38 亿次的一半。其余训练设置与 :numref:`sec_alexnet` 一致：$224 \times 224$ 上采样图像、批次 128，以及按 :numref:`sec_alexnet` 预热加余弦调度的 10 个周期 SGD，复用 AlexNet 的 `configure_optimizers`。
 
-The only hyperparameter that varies across networks in this section is the
-peak learning rate. At a peak of 0.1, several of the unnormalized architectures
-below sit dangerously close to instability, occasionally diverging or stalling
-at chance; those models are trained at 0.03 instead. Our quarter-width VGG
-trains smoothly at 0.1 and gains 1.5 to 2 percentage points over 0.03, so
-we run it at 0.1.
+本节各网络之间唯一变化的超参数是峰值学习率。在峰值 0.1 下，下文若干未归一化的架构危险地逼近失稳边缘，偶尔发散或停滞在随机水平；这些模型改用 0.03 训练。我们的四分之一宽度 VGG 在 0.1 下训练平稳，比 0.03 高出 1.5 到 2 个百分点，因此我们以 0.1 运行它。
 
 ```{.python .input #blocks-training-1}
 %%tab mxnet
@@ -406,7 +360,11 @@ $1 \times 1$ convolutions (each paired with ReLU) places a miniature
 one-hidden-layer MLP at every spatial location—hence the name *network in
 network*. :numref:`fig_nin` contrasts VGG's dense head with the end of NiN.
 
-![The head of VGG (left) and the end of NiN (right), both for ten classes; the input is at the bottom. VGG flattens its last feature map into fully connected layers. After dropout, NiN's last block, a $3 \times 3$ convolution and two $1 \times 1$ convolutions with no ReLU after the last one, emits one channel per class, and global average pooling turns each channel into one score.](../img/arch-nin.svg)
+### NiN Blocks
+
+由于 $1 \times 1$ 卷积在每个像素上独立应用同一个全连接层，在一个空间卷积之后接两个 $1 \times 1$ 卷积（各配一个 ReLU）相当于在每个空间位置放置一个迷你的单隐层 MLP——这正是 *network in network*（网络中的网络）名字的由来。:numref:`fig_nin` 对比了 VGG 的稠密头部与 NiN 的结尾。
+
+![面向十个类别的 VGG 头部（左）与 NiN 结尾（右）；输入在底部。VGG 把最后的特征图展平成全连接层。dropout 之后，NiN 的最后一个块——一个 $3 \times 3$ 卷积与两个 $1 \times 1$ 卷积（最后一个之后无 ReLU）——为每个类别输出一张通道图，全局平均池化把每张通道图变成一个得分。](../img/arch-nin.svg)
 :label:`fig_nin`
 
 ```{.python .input #nin-nin-blocks}
@@ -470,32 +428,11 @@ def nin_block(in_channels, out_channels, kernel_size, strides, padding,
 
 ### Global Average Pooling
 
-For its backbone, NiN mirrors AlexNet's early kernel sizes and channel counts:
-blocks starting with $11 \times 11$, $5 \times 5$, and $3 \times 3$
-convolutions of widths 96, 256, and 384, each followed by $3 \times 3$
-max-pooling with stride 2. At the top of the network, however, NiN breaks
-decisively with AlexNet and VGG. After dropout, a fourth 384-channel NiN block
-terminates in a $1 \times 1$ convolution whose output channel count equals the
-number of classes (10 for Fashion-MNIST), and *global average pooling*
-averages each of those ten feature maps across all spatial coordinates to
-produce the ten class logits directly. With zero parameters in the pooling
-head, the final block itself must learn to produce high average spatial
-responses in the channel corresponding to the true class.
+就主干而言，NiN 沿用 AlexNet 早期的卷积核尺寸与通道数：以 $11 \times 11`、`$5 \times 5`、`$3 \times 3$ 卷积开头的块，宽度分别为 96、256、384，每个块后接 $3 \times 3$ 步幅 2 的最大池化。但在网络顶部，NiN 与 AlexNet、VGG 决裂。dropout 之后，第四个 384 通道的 NiN 块终止于一个 $1 \times 1$ 卷积，其输出通道数等于类别数（Fashion-MNIST 为 10），而*全局平均池化*把这十张特征图在所有空间坐标上取平均，直接产生十个类别 logits。池化头部没有任何参数，最后的块本身必须学会在真实类别对应的通道中产生较高的平均空间响应。
 
-Notice an important implementation detail: when `num_classes` is passed to
-`nin_block`, that final $1 \times 1$ convolution omits the ReLU activation
-because its outputs are raw class logits. Placing a ReLU on the logits would
-risk permanently killing a class: if every spatial position of a class channel
-ever became negative across the dataset, its logit and gradient would vanish
-identically, preventing SGD from ever reviving it.
+注意一个重要的实现细节：当把 `num_classes` 传给 `nin_block` 时，最后的那个 $1 \times 1$ 卷积省去了 ReLU 激活，因为它的输出是原始的类别 logits。在 logits 上施加 ReLU 有永久杀死某个类别的风险：如果某个类别通道的每个空间位置在整个数据集上都变成负值，其 logit 与梯度将恒为零，SGD �远无法将其复活。
 
-Global average pooling brings a second conceptual advantage alongside its
-parameter savings. Because convolutions are translation-equivariant and
-averaging over all spatial coordinates is invariant to permutations, the
-resulting class scores do not depend on *where* an object appears in the image
-(up to border and striding effects). By contrast, a flattened dense head
-assigns distinct weights to each spatial cell and must relearn every object at
-every position.
+全局平均池化在节省参数之外还带来第二个概念性优势。由于卷积是平移等变的，而对所有空间坐标取平均对置换不变，得到的类别得分不依赖于物体出现在图像的*何处*（边界与步幅效应除外）。相比之下，展平的稠密头部给每个空间格指派不同的权重，必须在每个位置上重新学习每个物体。
 
 ```{.python .input #nin-nin-model-1}
 %%tab mxnet
@@ -600,18 +537,11 @@ NiN().layer_summary((1, 1, 224, 224))
 NiN().layer_summary((1, 224, 224, 1))
 ```
 
-Just as in AlexNet, the spatial dimensions step down from 224 to 54, 26, 12,
-and 5, after which the final NiN block emits ten $5 \times 5$ score maps that
-global average pooling collapses to ten logits. Eliminating the dense head
-slashes the parameter count to just 3.4 million (only 7% of AlexNet's
-footprint), while total arithmetic stays comparable at 798 million multiply-adds
-per image (versus 938 million for AlexNet), because the added $1 \times 1$
-convolutions shift computation into the convolutional body.
+与 AlexNet 中一样，空间维度从 224 依次降到 54、26、12、5，随后最后的 NiN 块输出十张 $5 \times 5$ 得分图，由全局平均池化压缩为十个 logits。取消稠密头部把参数量骤减到仅 340 万（只有 AlexNet 占地的 7%），而总算术量仍大致相当：每图 7.98 亿次乘加（AlexNet 为 9.38 亿），因为新增的 $1 \times 1$ 卷积把计算搬进了卷积主体。
 
 ### Training NiN
 
-We train NiN with the same optimizer schedule as VGG, using a peak learning
-rate of 0.03 because runs at 0.1 occasionally diverge.
+我们用与 VGG 相同的优化器调度训练 NiN，峰值学习率取 0.03，因为 0.1 下的运行偶尔发散。
 
 ```{.python .input #nin-training}
 NiN.configure_optimizers = VGG.configure_optimizers  # AlexNet's schedule
@@ -622,25 +552,11 @@ trainer.fit(model, data)
 val_acc['NiN'] = trainer.history['val_acc']
 ```
 
-After 10 epochs, NiN reaches roughly 89% validation accuracy—about two points
-below AlexNet and four below our quarter-width VGG. Its training loss finishes
-near 0.30 (compared with ~0.22 for AlexNet) with its validation loss tracking
-closely, indicating that in 10 epochs NiN underfits slightly without
-overfitting. As an architecture on its own, NiN is modest for its arithmetic
-cost; its lasting impact comes from the two reusable primitives it
-popularized: $1 \times 1$ channel-mixing convolutions and global average
-pooling heads.
+10 个周期后，NiN 达到约 89% 的验证准确率——比 AlexNet 低约两个点，比我们的四分之一宽度 VGG 低四个点。其训练损失收在 0.30 附近（AlexNet 约 0.22），验证损失紧随其后，表明 10 个周期内 NiN 轻微欠拟合而未过拟合。作为架构本身，NiN 相对其算术开销表现平平；它持久的影响来自它推广的两个可复用原语：$1 \times 1$ 通道混合卷积与全局平均池化头部。
 
 ### A Pooled Head for VGG
 
-Because NiN alters both the convolutional body and the classifier head
-simultaneously, its score alone does not tell us how much the dense head was
-actually contributing. To isolate the head cleanly, we keep the exact same
-quarter-width VGG body and override only `VGG.head`. In `PooledVGG`, global
-average pooling summarizes the 128 output channels of the final block, and a
-single linear layer maps those 128 features directly to the ten classes—cutting
-away 42.5 million of the network's 43.1 million parameters (and the same
-number of multiply-adds).
+由于 NiN 同时改动卷积主体与分类头，仅凭它的得分无法判断稠密头部的实际贡献。为了干净地隔离头部，我们保留完全相同的四分之一宽度 VGG 主体，只覆盖 `VGG.head`。在 `PooledVGG` 中，全局平均池化汇总最后一块的 128 个输出通道，单个线性层把这 128 个特征直接映射到十个类别——砍掉网络 4310 万参数中的 4250 万（以及同样数量的乘加）。
 
 ```{.python .input #nin-training-2}
 %%tab mxnet
@@ -689,40 +605,18 @@ val_acc['PooledVGG'] = trainer.history['val_acc']
 heads
 ```
 
-`PooledVGG` finishes at 89--90% validation accuracy, roughly two percentage
-points behind the dense-headed `VGG` (91--92% at the same 0.03 peak), with a
-higher training loss (~0.25 vs. ~0.20). Thus, for this narrow convolutional
-body trained for 10 epochs on Fashion-MNIST, the extra capacity of the dense
-head is worth roughly two accuracy points—at the expense of 99% of the model's
-parameters.
+`PooledVGG` 以 89--90% 的验证准确率收尾，比稠密头部的 `VGG`（同样的 0.03 峰值下为 91--92%）落后约两个百分点，训练损失更高（约 0.25 对 0.20）。因此，对这个在 Fashion-MNIST 上训练 10 个周期的窄卷积主体而言，稠密头部的额外容量值约两个准确率点——代价是模型 99% 的参数。
 
 ## GoogLeNet: Multi-Branch Blocks
 :label:`sec_googlenet`
 
-Every architecture so far has forced the designer to pick a single kernel size
-at each layer: $1 \times 1$ mixes channels locally, $3 \times 3$ captures fine
-textures, and $5 \times 5$ spans broader neighborhoods, yet objects in real
-photographs appear at every scale. GoogLeNet sidesteps that choice altogether:
-its *Inception block* processes the same input through multiple kernel sizes
-in parallel and concatenates their outputs along the channel axis. Running
-multiple filter sizes at once would naively explode both parameters and
-computation, so GoogLeNet borrows NiN's $1 \times 1$ convolution as a
-dimensionality-reduction bottleneck ahead of every expensive spatial filter.
+到目前为止的每个架构都迫使设计者在每层选定单一卷积核尺寸：$1 \times 1$ 在局部混合通道，$3 \times 3` 捕捉精细纹理，`$5 \times 5$ 跨越更宽的邻域，但真实照片中的物体出现在每个尺度上。GoogLeNet 完全绕开了这一选择：它的 *Inception 块*让同一输入并行经过多种卷积核尺寸，并把它们的输出沿通道轴拼接。同时运行多种滤波器尺寸会天真地使参数与计算爆炸，因此 GoogLeNet 借用 NiN 的 $1 \times 1$ 卷积，作为每个昂贵空间滤波器之前的降维瓶颈。
 
 ### The Inception Block
 
-As shown in :numref:`fig_inception`, each Inception block splits its input
-across four parallel branches: (1) a $1 \times 1$ convolution; (2) a
-$1 \times 1$ channel reduction followed by a $3 \times 3$ convolution; (3) a
-$1 \times 1$ channel reduction followed by a $5 \times 5$ convolution; and
-(4) a $3 \times 3$ stride-1 max-pooling layer followed by a $1 \times 1$
-convolution. Every branch pads its input to preserve spatial height and width
-so the four outputs can be concatenated cleanly along the channel dimension.
-The per-branch channel counts act as tuning knobs allocating capacity across
-spatial scales. (The block's name playfully nods to the film *Inception* and
-the deep-learning meme "we need to go deeper.")
+如 :numref:`fig_inception` 所示，每个 Inception 块把输入分给四条并行分支：(1) 一个 $1 \times 1$ 卷积；(2) 一个 $1 \times 1$ 通道缩减后接一个 $3 \times 3$ 卷积；(3) 一个 $1 \times 1$ 通道缩减后接一个 $5 \times 5$ 卷积；(4) 一个 $3 \times 3$ 步幅 1 的最大池化层后接一个 $1 \times 1$ 卷积。每条分支都填充其输入以保持空间高度与宽度，使四个输出能沿通道维度干净地拼接。各分支的通道数充当把容量分配到不同空间尺度的调节旋钮。（块的名字俏皮地致敬电影《盗梦空间》与深度学习梗"we need to go deeper"。）
 
-![The Inception block; the input is at the bottom. Four parallel branches read the same input with different kernel sizes; $1 \times 1$ convolutions reduce the number of channels before the $3 \times 3$ and $5 \times 5$ convolutions; the branch outputs are concatenated along the channel dimension. The shapes are those of the first Inception block of GoogLeNet on a $224 \times 224$ input.](../img/arch-inception-block.svg)
+![Inception 块；输入在底部。四条并行分支以不同的卷积核尺寸读取同一输入；$1 \times 1$ 卷积在 $3 \times 3$ 与 $5 \times 5$ 卷积之前缩减通道数；分支输出沿通道维度拼接。形状取自 GoogLeNet 的第一个 Inception 块在 $224 \times 224$ 输入上的尺寸。](../img/arch-inception-block.svg)
 :label:`fig_inception`
 
 ```{.python .input #googlenet-inception-blocks}
@@ -835,21 +729,14 @@ of an expensive spatial convolution is called a *bottleneck*, and it became
 one of the most widely adopted primitives in deep vision, reappearing in
 :numref:`subsec_resnext` and :numref:`sec_efficient_cnns`.
 
+GoogLeNet 的第一个 Inception 块生动地展示了 $1 \times 1$ 通道缩减的节省。在 $224 \times 224` 输入上，它接收 `$28 \times 28` 分辨率下的 192 个通道（:numref:`fig_inception`）。在分支宽度 `$c_1 = 64`、`$c_2 = (96, 128)`、`$c_3 = (16, 32)$、$c_4 = 32$ 下，它在同样的 $28 \times 28$ 分辨率上输出
+$64 + 128 + 32 + 32 = 256$ 个通道。直接把 192 个通道用 $5 \times 5$ 卷积映射到 32 需要 $25 \cdot 192 \cdot 32 = 153{,}600$ 个权重。先把 192 个通道投影到 16 个，$1 \times 1$ 缩减只花 $192 \cdot 16 = 3{,}072` 个权重，加上 `$5 \times 5` 滤波器的 `$25 \cdot 16 \cdot 32 = 12{,}800$，共 15,872 个权重——参数与乘加都近乎十倍的削减。把窄的 $1 \times 1$ 投影放在昂贵的空间卷积之前称为*瓶颈*，它成为深度视觉中被最广泛采用的原语之一，在 :numref:`subsec_resnext` 与 :numref:`sec_efficient_cnns` 中再次出现。
+
 ### Stem, Body, and Head
 
-At a macro level, GoogLeNet established the three-part *stem--body--head*
-blueprint shared by almost all modern vision backbones. The *stem* ingests
-raw pixels through a short stack of standard convolutions and pooling layers
-(here three convolutions and two max-poolings), rapidly reducing spatial
-resolution eightfold while expanding to 192 channels. The *body* chains nine
-Inception blocks arranged in three stages of two, five, and two blocks,
-separated by stride-2 max-pooling. Finally, the *head* adopts NiN's compact
-design: global average pooling followed by a single linear classifier layer.
+在宏观层面，GoogLeNet 确立了几乎所有现代视觉主干共享的三段式 *stem--body--head*（起始层–主体–头部）蓝图。*起始层*（stem）经由一小摞标准卷积与池化层摄入原始像素（这里三个卷积与两个最大池化），在扩展到 192 个通道的同时把空间分辨率迅速降低八倍。*主体*（body）串联九个 Inception 块，按 2、5、2 个块分为三个阶段，阶段之间由步幅 2 的最大池化分隔。最后，*头部*（head）采用 NiN 的紧凑设计：全局平均池化后接单个线性分类层。
 
-The per-branch widths of the nine Inception blocks were hand-tuned in the
-original paper rather than derived from a simple formula. Just as in VGG, we
-encode the entire schedule as structured data—a tuple of stages, each holding
-one configuration tuple per Inception block:
+九个 Inception 块的各分支宽度在原论文中是手工调优的，而非由简单公式推导。与 VGG 一样，我们把整个日程编码为结构化数据——一个阶段的元组，每个阶段为每个 Inception 块持有一个配置元组：
 
 ```{.python .input #blocks-stem-body-and-head-1}
 googlenet_arch = (
@@ -990,14 +877,7 @@ GoogLeNet().layer_summary((1, 1, 96, 96))
 GoogLeNet().layer_summary((1, 96, 96, 1))
 ```
 
-GoogLeNet is by far the deepest architecture in this section, spanning 22
-parameterized layers along its longest path (three in the stem, two per
-Inception block across nine blocks, and the linear head). As with NiN, we
-train it at a peak learning rate of 0.03 because occasional runs at 0.1 stall
-at chance. Keep one experimental detail in mind for the comparison below:
-because we train on $96 \times 96$ rather than $224 \times 224$ inputs,
-GoogLeNet's 6.0 million parameters require only 276 million multiply-adds per
-image.
+GoogLeNet 是本节迄今最深的架构，最长路径上跨越 22 个参数化层（起始层三个、九个 Inception 块各两个，以及线性头部）。与 NiN 一样，我们以峰值学习率 0.03 训练它，因为 0.1 下偶尔有运行停滞在随机水平。为下面的比较请记住一个实验细节：由于我们在 $96 \times 96$ 而非 $224 \times 224$ 的输入上训练，GoogLeNet 的 600 万参数只需每图 2.76 亿次乘加。
 
 ```{.python .input #blocks-stem-body-and-head-3}
 GoogLeNet.configure_optimizers = VGG.configure_optimizers
@@ -1008,77 +888,58 @@ trainer.fit(model, data)
 val_acc['GoogLeNet'] = trainer.history['val_acc']
 ```
 
-After 10 epochs, GoogLeNet finishes near 91% validation accuracy, matching
-AlexNet at the same peak learning rate, with a slightly lower training loss
-(just below 0.20) and a matching validation loss (~0.25).
+10 个周期后，GoogLeNet 以约 91% 的验证准确率收尾，在同样的峰值学习率下追平 AlexNet，训练损失略低（刚低于 0.20），验证损失相当（约 0.25）。
 
 ## Comparing the Networks
 
-Because the cosine schedule decays the learning rate smoothly to zero, final-epoch
-validation accuracy is stable across all four models and lets us compare them
-directly:
+由于余弦调度把学习率平滑地衰减到零，最终周期的验证准确率在全部四个模型上都是稳定的，让我们可以直接比较：
 
 ```{.python .input #blocks-comparing-the-networks}
 {name: round(acc[-1], 3) for name, acc in val_acc.items()}  # After 10 epochs
 ```
 
-:numref:`tab_blocks_scoreboard` brings together LeNet, AlexNet, and all four
-architectures from this section, listing input resolution, parameter count,
-multiply-adds per image, peak learning rate, and Fashion-MNIST validation
-accuracy.
+:numref:`tab_blocks_scoreboard` 把 LeNet、AlexNet 与本节的全部四个架构放在一起，列出输入分辨率、参数量、每图乘加次数、峰值学习率与 Fashion-MNIST 验证准确率。
 
-:Parameters, multiply-adds, and Fashion-MNIST validation accuracy of the networks of :numref:`sec_lenet`, :numref:`sec_alexnet`, and this section. Multiply-adds are per image at the training input size. Accuracies are after 10 epochs at the peak learning rate given, as ranges over repeated runs; a single value means that the runs agree to within half a point. LeNet's are after 30 epochs at a constant learning rate.
+:各网络的参数、乘加与 Fashion-MNIST 验证准确率，涵盖 :numref:`sec_lenet`、:numref:`sec_alexnet` 与本节。乘加按训练输入尺寸的每图计。准确率为在给定峰值学习率下训练 10 个周期后、跨重复运行的范围；单个值表示各次运行相差不足半点。LeNet 为恒定学习率下 30 个周期的结果。
 :label:`tab_blocks_scoreboard`
 
-| network | input | parameters | multiply-adds | peak rate | validation accuracy |
+| 网络 | 输入 | 参数 | 乘加 | 峰值学习率 | 验证准确率 |
 |:--|:--|--:|--:|--:|:--|
-| LeNet | $28 \times 28$ | 0.06M | 0.4M | 2.0 | 88–90% (30 epochs) |
+| LeNet | $28 \times 28$ | 0.06M | 0.4M | 2.0 | 88–90%（30 个周期） |
 | AlexNet | $224 \times 224$ | 46.8M | 938M | 0.03 | 91% |
-| VGG, quarter width | $224 \times 224$ | 43.1M | 512M | 0.1 | 93% |
-| VGG, quarter width | $224 \times 224$ | 43.1M | 512M | 0.03 | 91–92% |
-| VGG, quarter width, pooled head | $224 \times 224$ | 0.6M | 470M | 0.03 | 89–90% |
+| VGG，四分之一宽度 | $224 \times 224$ | 43.1M | 512M | 0.1 | 93% |
+| VGG，四分之一宽度 | $224 \times 224$ | 43.1M | 512M | 0.03 | 91–92% |
+| VGG，四分之一宽度，池化头部 | $224 \times 224$ | 0.6M | 470M | 0.03 | 89–90% |
 | NiN | $224 \times 224$ | 3.4M | 798M | 0.03 | 89% |
 | GoogLeNet | $96 \times 96$ | 6.0M | 276M | 0.03 | 91% |
 
-Three lessons stand out from :numref:`tab_blocks_scoreboard`:
+从 :numref:`tab_blocks_scoreboard` 中有三条经验尤为突出：
 
-1. **Raw arithmetic does not dictate accuracy:** Quarter-width VGG achieves the highest accuracy at half of AlexNet's multiply-adds, whereas NiN spends nearly as much compute as AlexNet yet finishes two points lower.
-2. **Bottlenecks and stem downsampling slash parameter and pixel budgets:** GoogLeNet matches AlexNet's 91% accuracy with $8\times$ fewer parameters (6.0M vs. 46.8M) and $96 \times 96$ inputs (276M multiply-adds, though at $224 \times 224$ GoogLeNet performs ~1.5B multiply-adds).
-3. **Global average pooling trades a small accuracy margin on narrow trunks for massive parameter savings:** Swapping `VGG`'s dense head for global average pooling (`PooledVGG`) removes 99% of its parameters (43.1M $\to$ 0.6M) at a cost of ~2 percentage points on Fashion-MNIST, while on ImageNet GoogLeNet's deeper body with a pooled head decisively beat 144M-parameter VGG models.
+1. **原始算术并不决定准确率：** 四分之一宽度 VGG 用 AlexNet 一半的乘加取得最高准确率，而 NiN 花费的算术与 AlexNet 相近，却低两个点收尾。
+2. **瓶颈与起始层下采样大幅削减参数与像素预算：** GoogLeNet 以 $8\times$ 更少的参数（600 万对 4680 万）与 $96 \times 96$ 输入（2.76 亿次乘加；在 $224 \times 224$ 下 GoogLeNet 约执行 15 亿次乘加）追平 AlexNet 的 91%。
+3. **全局平均池化在窄主干上以小幅准确率换取海量参数节省：** 把 `VGG` 的稠密头部换成全局平均池化（`PooledVGG`）砍掉 99% 的参数（4310 万 $\to$ 60 万），在 Fashion-MNIST 上代价约 2 个百分点；而在 ImageNet 上，GoogLeNet 更深的主体配池化头部决定性地击败了 1.44 亿参数的 VGG 模型。
 
-Notice also a shared ceiling across all four networks: none normalizes intermediate activations, none exceeds ~22 layers without auxiliary heads or staged pretraining, and NiN, `PooledVGG`, and GoogLeNet all become unstable when the peak learning rate rises from 0.03 to 0.1. In :numref:`sec_batch_norm`, we fix this scale fragility directly.
+还要注意四个网络共同的天花板：没有一个归一化中间激活，没有一个借助辅助头部或分阶段预训练就超过约 22 层，而且当峰值学习率从 0.03 升到 0.1 时，NiN、`PooledVGG` 与 GoogLeNet 都变得不稳定。在 :numref:`sec_batch_norm` 中，我们将直接修复这种尺度脆弱性。
 
 ## Summary
 
-After AlexNet, deep vision shifted from hand-designing individual layers to
-composing modular blocks. VGG introduced repeatable stacks of padded
-$3 \times 3$ convolutions and pooling, showing that small stacked kernels
-capture wide receptive fields with fewer weights and more nonlinearities while
-turning network topology into data. NiN introduced $1 \times 1$ per-pixel
-channel mixing and replaced massive dense classifier heads (which hold over
-90% of the weights in AlexNet and VGG) with parameter-free global average
-pooling. GoogLeNet combined multi-scale parallel branches with $1 \times 1$
-bottlenecks inside a clean stem--body--head layout. On Fashion-MNIST under a
-shared cosine warmup schedule, quarter-width VGG leads in accuracy, GoogLeNet
-matches AlexNet with an eighth of its parameters, and swapping VGG's dense
-head for global average pooling saves 99% of its parameters at a cost of
-roughly two percentage points.
+在 AlexNet 之后，深度视觉从逐层手工设计转向组合模块化的块。VGG 引入了带填充 $3 \times 3$ 卷积与池化的可重复堆叠，表明小的堆叠卷积核能用更少权重与更多非线性捕获宽感受野，同时把网络拓扑变成数据。NiN 引入 $1 \times 1$ 的逐像素通道混合，并用无参数的全局平均池化取代庞大的稠密分类头部（它握有 AlexNet 与 VGG 中超过 90% 的权重）。GoogLeNet 在干净的 stem--body--head 布局中把多尺度并行分支与 $1 \times 1$ 瓶颈相结合。在共享余弦预热调度下的 Fashion-MNIST 上，四分之一宽度 VGG 在准确率上领先，GoogLeNet 用八分之一的参数追平 AlexNet，而把 VGG 的稠密头部换成全局平均池化能节省 99% 的参数，代价约两个百分点。
 
 ## Exercises
 
-1. **VGG-16 from its configuration.** VGG-16 stacks 13 convolutional layers in five blocks with `arch=((2, 64), (2, 128), (3, 256), (3, 512), (3, 512))` and three fully connected layers of 4096, 4096, and 1000 units on $224 \times 224$ RGB images.
-    1. Count its parameters and multiply-adds by hand, separately for the convolutional body and the fully connected head, and verify your total against the 138 million parameters reported by :citet:`Simonyan.Zisserman.2014`.
-    1. Which single layer holds the most parameters? Which layers perform the most multiply-adds, and why do several convolutional layers tie?
+1. **VGG-16 from its configuration.** VGG-16 在五个块中堆叠 13 个卷积层，`arch=((2, 64), (2, 128), (3, 256), (3, 512), (3, 512))`，另有三个全连接层（4096、4096、1000 个单元），输入为 $224 \times 224$ RGB 图像。
+    1. 手工清点其参数与乘加，分别对卷积主体与全连接头部，并把总数与 :citet:`Simonyan.Zisserman.2014` 报告的 1.38 亿参数核对。
+    1. 哪个单层握有最多的参数？哪些层执行最多的乘加？为何若干卷积层持平？
 
-1. [code] **Native resolution.** Fashion-MNIST images are $28 \times 28$, so upsampling to $224 \times 224$ spends compute without adding information.
-    1. Train quarter-width `VGG` (`arch=((1, 16), (1, 32), (2, 64), (2, 128), (2, 128))`, `lr=0.1`) on images resized to $56 \times 56$ and $84 \times 84$. State the spatial size of the feature map entering the dense head at each resolution, and compare validation accuracy and epoch time against the $224 \times 224$ run.
-    1. `GoogLeNet` accepts a $28 \times 28$ input as written because every stride-2 step pads to halve resolution (rounding up). Compute the spatial resolution at which each of the three Inception stages operates on a $28 \times 28$ input. What do the $3 \times 3$ and $5 \times 5$ branches compute at the final stage?
+1. [code] **Native resolution.** Fashion-MNIST 图像是 $28 \times 28$ 的，因此上采样到 $224 \times 224$ 只是花费计算而不增加信息。
+    1. 在重采样为 $56 \times 56$ 与 $84 \times 84$ 的图像上训练四分之一宽度 `VGG`（`arch=((1, 16), (1, 32), (2, 64), (2, 128), (2, 128))`，`lr=0.1`）。给出每种分辨率下进入稠密头部的特征图空间尺寸，并把验证准确率与每周期耗时与 $224 \times 224$ 的运行比较。
+    1. 按现在的写法，`GoogLeNet` 可以接受 $28 \times 28$ 输入，因为每个步幅 2 的步骤都填充以使分辨率减半（向上取整）。计算 $28 \times 28$ 输入下三个 Inception 阶段各自工作的空间分辨率。最后阶段中 $3 \times 3$ 与 $5 \times 5$ 分支计算的是什么？
 
-1. **Where the savings come from.** ● Using the layer counts of this section and :numref:`tab_alexnet_cost`:
-    1. For VGG-11, `NiN`, and `GoogLeNet` on a single-channel $224 \times 224$ image with 10 classes, split the parameters and multiply-adds between the convolutional layers and the classification head.
-    1. Relative to VGG-11, does `NiN` save more parameters in its body or in its head? What about `GoogLeNet`? Answer the same questions for multiply-adds and name the design choice responsible for each saving.
+1. **Where the savings come from.** ● 使用本节的层数与 :numref:`tab_alexnet_cost`：
+    1. 对单通道 $224 \times 224$、10 类的 VGG-11、`NiN` 与 `GoogLeNet`，把参数与乘加在卷积层与分类头之间分摊。
+    1. 相对 VGG-11，`NiN` 在主体还是头部节省更多参数？`GoogLeNet` 呢？对乘加回答同样的问题，并指出每次节省对应的设计选择。
 
-1. [code] **Single-branch Inception ablation.** ● Build a variant of `GoogLeNet` whose Inception blocks keep only the $3 \times 3$ branch with its $1 \times 1$ reduction: let the $3 \times 3$ convolution emit as many channels as the full four-branch block, and choose the $1 \times 1$ reduction width so each block's parameter count stays within 10% of the original. Train both networks on $96 \times 96$ Fashion-MNIST and compare validation accuracy. What does the result say about mixing kernel sizes within a block?
+1. [code] **Single-branch Inception ablation.** ● 构建一个 `GoogLeNet` 变体，其 Inception 块只保留 $3 \times 3$ 分支及其 $1 \times 1$ 缩减：让 $3 \times 3$ 卷积输出与完整四分支块同样多的通道，并选择 $1 \times 1$ 缩减宽度使每个块的参数量与原始相差在 10% 以内。在 $96 \times 96` 的 Fashion-MNIST 上训练两个网络并比较验证准确率。结果对块内混合卷积核尺寸说明了什么？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/77)
@@ -1102,18 +963,18 @@ roughly two percentage points.
 ::: {.cover}
 [Dive into Deep Learning · §7.2]{.kicker}
 
-Blocks, Bottlenecks, and Branches: VGG, NiN, GoogLeNet<br>**repeatable $3\times 3$ blocks · $1\times 1$ channel mixing · global average pooling · multi-branch Inception**
+Blocks, Bottlenecks, and Branches: VGG, NiN, GoogLeNet<br>**可重复的 $3\times 3$ 块 · $1\times 1$ 通道混合 · 全局平均池化 · 多分支 Inception**
 :::
 :::
 
 ::: {.slide title="Two Structural Flaws in AlexNet's Layer-by-Layer Design"}
-[Motivation & Design Bottlenecks]{.kicker}
+[动机与设计瓶颈]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Ad-hoc layer lists:** Choosing $11 \times 11$, $5 \times 5$, and $3 \times 3$ kernels layer by layer offers no systematic template for 20+ layer networks.
-- **43M-parameter dense head:** Holds 92% of AlexNet's weights for only 5% of its MACs.
-- **Three solutions:** **VGG** ($3 \times 3$ blocks), **NiN** ($1 \times 1$ convs + Global Avg Pool), and **GoogLeNet** (multi-branch $1 \times 1$ bottlenecks in a stem–body–head layout).
+- **临时拼凑的层清单：** 逐层挑选 $11 \times 11$、$5 \times 5$、$3 \times 3$ 卷积核，对 20 层以上的网络没有系统性模板。
+- **4300 万参数的稠密头部：** 握有 AlexNet 92% 的权重，却只贡献其 5% 的乘加。
+- **三种解法：** **VGG**（$3 \times 3$ 块）、**NiN**（$1 \times 1$ 卷积 + 全局平均池化）与 **GoogLeNet**（stem–body–head 布局中的多分支 $1 \times 1$ 瓶颈）。
 :::
 
 ::: {.col .fig .big}
@@ -1123,13 +984,13 @@ Blocks, Bottlenecks, and Branches: VGG, NiN, GoogLeNet<br>**repeatable $3\times 
 :::
 
 ::: {.slide title="Why Stack Narrow 3×3 Convolutions Over Large Kernels?"}
-[VGG: Receptive Field per FLOP]{.kicker}
+[VGG：每 FLOP 的感受野]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Matched receptive field:** Two $3 \times 3$ layers span $5 \times 5$; three $3 \times 3$ layers span $7 \times 7$ ($r = 2k+1$).
-- **Fewer weights & MACs:** Two $3 \times 3$ use $18c^2$ vs. $25c^2$ (**28% fewer**); three $3 \times 3$ use $27c^2$ vs. $49c^2$ (**45% fewer**).
-- **Richer nonlinearity:** Inserts $k$ ReLU activations instead of 1.
+- **匹配的感受野：** 两个 $3 \times 3$ 层跨越 $5 \times 5$；三个 $3 \times 3$ 层跨越 $7 \times 7$（$r = 2k+1$）。
+- **更少权重与乘加：** 两个 $3 \times 3$ 用 $18c^2$ 对 $25c^2$（**少 28%**）；三个 $3 \times 3$ 用 $27c^2$ 对 $49c^2$（**少 45%**）。
+- **更丰富的非线性：** 插入 $k$ 次而非 1 次 ReLU 激活。
 :::
 
 ::: {.col .fig .big}
@@ -1139,17 +1000,17 @@ Blocks, Bottlenecks, and Branches: VGG, NiN, GoogLeNet<br>**repeatable $3\times 
 :::
 
 ::: {.slide title="Implementing a Reusable VGG Block" except="tensorflow"}
-[VGG: Modular Block Code]{.kicker}
+[VGG：模块化的块代码]{.kicker}
 
-A VGG block repeats `num_convs` padded $3\times 3$ convolutions ($p=1$, preserving height and width) followed by $2\times 2$ stride-2 max-pooling that halves spatial dimensions:
+一个 VGG 块重复 `num_convs` 个带填充的 $3\times 3` 卷积（`$p=1`，保持高度与宽度），后接使空间维度减半的 `$2\times 2$ 步幅 2 最大池化：
 
 @vgg-vgg-blocks
 :::
 
 ::: {.slide title="Implementing a Reusable VGG Block" only="tensorflow"}
-[VGG: Modular Block Code]{.kicker}
+[VGG：模块化的块代码]{.kicker}
 
-A VGG block repeats `num_convs` padded $3\times 3$ convolutions (`padding='same'`, preserving height and width) followed by $2\times 2$ stride-2 max-pooling that halves spatial dimensions:
+一个 VGG 块重复 `num_convs` 个带填充的 $3\times 3` 卷积（`padding='same'`，保持高度与宽度），后接使空间维度减半的 `$2\times 2$ 步幅 2 最大池化：
 
 ```{.python #blocks-exercises}
 def vgg_block(num_convs, num_channels):
@@ -1163,15 +1024,15 @@ def vgg_block(num_convs, num_channels):
 :::
 
 ::: {.slide title="Network Topology as Data: The VGG Family"}
-[VGG: Parameterized Architecture]{.kicker}
+[VGG：参数化的架构]{.kicker}
 
-Because every VGG block is defined by a `(num_convs, out_channels)` tuple, an entire architecture family is specified by passing an `arch` list to one class:
+由于每个 VGG 块由一个 `(num_convs, out_channels)` 元组定义，整个架构家族只需向一个类传入 `arch` 列表即可确定：
 
 ::: {.cols .vc}
 ::: {.col}
-- **VGG-11 specification:** `arch = ((1, 64), (1, 128), (2, 256), (2, 512), (2, 512))` (8 convs + 3 dense layers = 11 layers).
-- **Resolution & width invariant:** Five stride-2 pools halve $224$ $\to$ $112$ $\to$ $56$ $\to$ $28$ $\to$ $14$ $\to$ $7$ while channels double $64$ $\to$ $128$ $\to$ $256$ $\to$ $512$, keeping per-layer compute $h w c^2$ roughly constant across stages.
-- **VGG-16 and VGG-19:** Simply change `arch` to `(2, 2, 3, 3, 3)` or `(2, 2, 4, 4, 4)` blocks without altering class code.
+- **VGG-11 规格：** `arch = ((1, 64), (1, 128), (2, 256), (2, 512), (2, 512))`（8 个卷积 + 3 个稠密层 = 11 层）。
+- **分辨率与宽度不变：** 五个步幅 2 的池化把 $224` 逐级减半到 `$112$ $\to$ $56$ $\to$ $28$ $\to$ $14$ $\to$ $7$，通道翻倍 $64$ $\to$ $128$ $\to$ $256$ $\to$ $512$，使每层计算 $h w c^2$ 在各阶段大致恒定。
+- **VGG-16 与 VGG-19：** 只需把 `arch` 改成 `(2, 2, 3, 3, 3)` 或 `(2, 2, 4, 4, 4)` 块，无需改动类的代码。
 :::
 
 ::: {.col .fig}
@@ -1231,16 +1092,16 @@ Halving channel widths fourfold to `(16, 32, 64, 128, 128)` cuts compute to $512
 :::
 
 ::: {.slide title="Global Average Pooling Eliminates the 43M-Parameter Head"}
-[NiN: Parameter-Free Classification Head]{.kicker}
+[NiN：无参数的分类头部]{.kicker}
 
-Instead of flattening feature maps into massive dense layers, NiN projects the final block directly to $K$ class channels and averages each channel spatially:
+NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投影到 $K` 个类别通道，并对每个通道做空间平均：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Zero-parameter spatial aggregation:** The final NiN block emits one $h \times w$ feature map per class ($K=10$), and *global average pooling* computes the mean of each $5\times 5$ map to yield the $10$ class logits:
+- **零参数的空间聚合：** 最后的 NiN 块为每个类别输出一张 $h \times w$ 特征图（$K=10$），*全局平均池化*计算每张 $5\times 5$ 图的均值，得到 $10$ 个类别 logits：
   $$z_k = \frac{1}{h w} \sum_{x=1}^h \sum_{y=1}^w X_{k, x, y}$$
-- **Built-in translation invariance:** Averaging over all $(x,y)$ coordinates makes class scores invariant to where an object appears.
-- **14× parameter reduction:** Total parameters drop from AlexNet's $46.8\text{M}$ to **$3.4\text{M}$** ($798\text{M}$ MACs).
+- **内建的平移不变性：** 对全部 $(x,y)$ 坐标取平均，使类别得分不依赖于物体出现的位置。
+- **参数削减 $14\times$：** 总参数从 AlexNet 的 $46.8\text{M}$ 降到 **$3.4\text{M}$**（$798\text{M}$ 次乘加）。
 :::
 
 ::: {.col .fig}
@@ -1250,14 +1111,14 @@ Instead of flattening feature maps into massive dense layers, NiN projects the f
 :::
 
 ::: {.slide title="Critical Pitfall: Never Put a ReLU on Final Logit Maps"}
-[NiN: Training & Implementation Pitfall]{.kicker}
+[NiN：训练与实现陷阱]{.kicker}
 
-When `num_classes` is passed to the final `nin_block`, omitting the ReLU after the final $1\times 1$ convolution is essential for trainability:
+当把 `num_classes` 传给最后的 `nin_block` 时，在最后的 $1\times 1$ 卷积之后省去 ReLU 对可训练性至关重要：
 
 ::: {.cols .vc}
 ::: {.col}
-- **The dead-class failure mode:** If a ReLU followed the final $1\times 1$ layer, any class channel whose $5\times 5$ spatial entries all became negative would be clamped to $0$ everywhere, producing logit $z_k = 0$ and gradient $\partial L / \partial W = 0$ identically—permanently killing that class.
-- **Training NiN on Fashion-MNIST:** At peak learning rate $\eta_0 = 0.03$, NiN reaches $\approx 89\%$ validation accuracy (training loss $\approx 0.30$, underfitting slightly in 10 epochs without overfitting).
+- **死类别失效模式：** 如果最后的 $1\times 1$ 层之后接了 ReLU，任何其 $5\times 5$ 空间条目全变为负值的类别通道都会被处处钳为 $0`，恒等地产生 logit `$z_k = 0$ 与梯度 $\partial L / \partial W = 0$——永久杀死该类别。
+- **在 Fashion-MNIST 上训练 NiN：** 峰值学习率 $\eta_0 = 0.03` 时，NiN 达到约 `$89\%` 的验证准确率（训练损失约 `$0.30$，10 个周期内轻微欠拟合而未过拟合）。
 :::
 
 ::: {.col .fig}
@@ -1297,18 +1158,18 @@ Training `PooledVGG` at the same rate, then both final validation accuracies:
 :::
 
 ::: {.slide title="GoogLeNet: Multi-Scale Parallel Branches and Bottlenecks"}
-[GoogLeNet & The Inception Block]{.kicker}
+[GoogLeNet 与 Inception 块]{.kicker}
 
-Objects in natural images appear at wildly different spatial scales. Rather than committing to a single kernel size per layer, GoogLeNet's *Inception block* runs four parallel branches and concatenates their outputs along the channel axis:
+自然图像中的物体出现在差异巨大的空间尺度上。GoogLeNet 的 *Inception 块*不为每层押注单一卷积核尺寸，而是并行运行四条分支并沿通道轴拼接其输出：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Four parallel spatial scales:**
-  1. $1\times 1$ conv ($c_1$ ch): pixelwise channel features.
-  2. $1\times 1$ reduction $\to$ $3\times 3$ conv ($c_{2,1} \to c_{2,2}$ ch).
-  3. $1\times 1$ reduction $\to$ $5\times 5$ conv ($c_{3,1} \to c_{3,2}$ ch).
-  4. $3\times 3$ stride-1 max-pool $\to$ $1\times 1$ conv ($c_4$ ch).
-- **1×1 dimensionality-reduction bottlenecks:** Squeeze input channels $c_{\textrm{i}}$ into a narrow intermediate subspace before expensive $3\times 3$ and $5\times 5$ filters.
+- **四条并行的空间尺度：**
+  1. $1\times 1$ 卷积（$c_1$ 通道）：逐像素的通道特征。
+  2. $1\times 1$ 缩减 $\to$ $3\times 3$ 卷积（$c_{2,1} \to c_{2,2}$ 通道）。
+  3. $1\times 1$ 缩减 $\to$ $5\times 5$ 卷积（$c_{3,1} \to c_{3,2}$ 通道）。
+  4. $3\times 3$ 步幅 1 最大池化 $\to$ $1\times 1$ 卷积（$c_4$ 通道）。
+- **$1\times 1$ 降维瓶颈：** 在昂贵的 $3\times 3$ 与 $5\times 5$ 滤波器之前，把输入通道 $c_{\textrm{i}}$ 压缩到狭窄的中间子空间。
 :::
 
 ::: {.col .fig}
@@ -1326,12 +1187,12 @@ Objects in natural images appear at wildly different spatial scales. Rather than
 :::
 
 ::: {.slide title="Why 1×1 Bottlenecks Cut Spatial Filter Cost Tenfold"}
-[GoogLeNet: Bottleneck Arithmetic]{.kicker}
+[GoogLeNet：瓶颈算术]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Direct $5 \times 5$ branch ($192 \to 32$):** Costs $25 \cdot 192 \cdot 32 = 153{,}600$ weights ($120.4\textrm{M}$ MACs at $28 \times 28$).
-- **With $1 \times 1$ bottleneck ($192 \to 16 \to 32$):** Costs $3{,}072 + 12{,}800 = 15{,}872$ weights ($12.4\textrm{M}$ MACs)—a **$9.7\times$ reduction** in both parameters and compute.
+- **直接的 $5 \times 5$ 分支（$192 \to 32$）：** 耗费 $25 \cdot 192 \cdot 32 = 153{,}600$ 个权重（$28 \times 28$ 下 $120.4\textrm{M}$ 次乘加）。
+- **带 $1 \times 1$ 瓶颈（$192 \to 16 \to 32$）：** 耗费 $3{,}072 + 12{,}800 = 15{,}872$ 个权重（$12.4\textrm{M}$ 次乘加）——参数与计算都**削减 $9.7\times$**。
 :::
 
 ::: {.col .fig .big}

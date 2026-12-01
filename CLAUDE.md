@@ -45,6 +45,16 @@ bumping both in `pyproject.toml` **and** re-capturing the store. VS Code:
 `make kernels` once, then the `.vscode-extension/` "Edit Framework View"
 command (see `.vscode-extension/README.md`).
 
+## Maintenance of this file
+
+When project structure, build/test commands, architecture boundaries,
+development conventions, or other facts documented here change, update this
+file in the same change. Replace stale statements with current facts instead
+of appending a history of each change. Keep detailed incident reports,
+benchmark tables, and completed migration stories in linked docs (e.g.
+`docs/build-history.md`, `docs/mxnet-runtime-diagnostics.md`) — read those
+only when relevant.
+
 ## Rules
 
 Each rule's reason and details are in `docs/build-guide.md` §5.
@@ -259,7 +269,10 @@ when that directory is missing.
 - Workspace extension at `.vscode-extension/`: hosts the sync daemon
   (round-trips notebook saves to source via `tools/sync_back.py`),
   command palette, status bar.
-- `tools/lint_source.py` runs on save (problems pane) and pre-commit.
+- Lint changed source `.md` files before committing:
+  `python3 tools/lint_source.py <files…>` (VS Code surfaces it in the
+  problems pane on save; figure SVGs have a separate
+  `tools/lint_figures.py`).
 - `tools/watch_slides.py --fw <fw> --file <chapter/file.md>` drives
   the live slide preview.
 
