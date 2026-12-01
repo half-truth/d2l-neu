@@ -1,26 +1,13 @@
-# Self-Attention and Multiple Heads
+# 自注意力与多头
 :label:`sec_multihead-attention`
 
-In the examples of :numref:`sec_attention-scoring-functions`, queries came
-from one sequence and keys and values from another. A decoder-only language
-model has only a single sequence: to contextualize each token, queries, keys,
-and values must all be derived from that sequence itself.
+在 :numref:`sec_attention-scoring-functions` 的例子中，查询来自一个序列，而键和值来自另一个序列。解码器语言模型只有一个序列：为了给每个词元提供上下文，查询、键和值都必须由该序列自身导出。
 
-Consider the sentence *"Alice gave Bob the book"*. Interpreting *gave*
-requires identifying the giver (*Alice*), the recipient (*Bob*), and the
-object (*book*). In *self-attention*
-:cite:`Cheng.Dong.Lapata.2016,Lin.Feng.Santos.ea.2017,Vaswani.Shazeer.Parmar.ea.2017`,
-every token projects its representation into a query, a key, and a value,
-allowing *gave* to query the other words in the sentence and aggregate their
-values.
+考虑句子 *"Alice gave Bob the book"*。理解 *gave* 需要确定施动者（*Alice*）、接受者（*Bob*）和宾语（*book*）。在*自注意力*
+:cite:`Cheng.Dong.Lapata.2016,Lin.Feng.Santos.ea.2017,Vaswani.Shazeer.Parmar.ea.2017`中，
+每个词元将其表示投影为一个查询、一个键和一个值，从而使 *gave* 可以查询句子中的其他词元并聚合它们的值。
 
-However, a single attention lookup produces only *one* probability
-distribution per query and returns a single blended vector. How can a token
-retrieve several distinct arguments without collapsing them into one average?
-We first trace a single head of self-attention on our five-word sentence,
-then prove an information-theoretic lower bound showing why one head cannot
-recover two independent values, and finally construct *multi-head attention*
-and *grouped-query attention* (GQA).
+然而，单次注意力查找每个查询只产生*一个*概率分布，并返回一个混合向量。一个词元如何在避免把所有参数坍缩为一个平均值的情况下检索出多个不同的参数？我们先在五词句子上追踪单个自注意力头的轨迹，然后证明一个信息论下界，说明为什么一个头无法恢复两个相互独立的值，最后构造*多头注意力*和*分组查询注意力*（GQA）。
 
 ```{.python .input #multihead-attention-multi-head-and-cross-attention}
 %%tab pytorch
@@ -43,38 +30,31 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Self-Attention
+## 自注意力
 
-In self-attention, each token representation $\mathbf{x}_i \in \mathbb{R}^d$
-(row $i$ of $\mathbf{X} \in \mathbb{R}^{n \times d}$) plays three distinct
-roles via learned linear projections $\mathbf{W}_q, \mathbf{W}_k \in
-\mathbb{R}^{d \times d_h}$ and $\mathbf{W}_v \in \mathbb{R}^{d \times d_v}$:
-the *query* $\mathbf{x}_i\mathbf{W}_q$ specifies what the token seeks, the
-*key* $\mathbf{x}_i\mathbf{W}_k$ specifies what it offers to other queries,
-and the *value* $\mathbf{x}_i\mathbf{W}_v$ specifies the content returned
-when selected. Applying scaled dot-product attention yields one attention
-*head* of width $d_h$:
+在自注意力中，每个词元表示 $\mathbf{x}_i \in \mathbb{R}^d$
+（$\mathbf{X} \in \mathbb{R}^{n \times d}$ 的第 $i$ 行）通过可学习的线性投影
+$\mathbf{W}_q, \mathbf{W}_k \in \mathbb{R}^{d \times d_h}$ 和
+$\mathbf{W}_v \in \mathbb{R}^{d \times d_v}$ 扮演三个不同的角色：*查询*
+$\mathbf{x}_i\mathbf{W}_q$ 指明该词元寻求什么，*键*
+$\mathbf{x}_i\mathbf{W}_k$ 指明它向其他查询提供什么，*值*
+$\mathbf{x}_i\mathbf{W}_v$ 指明被选中时返回的内容。应用缩放点积注意力即得到宽度为 $d_h$ 的一个注意力*头*：
 
 $$
 \mathrm{softmax}\left(\frac{(\mathbf{X}\mathbf{W}_q)(\mathbf{X}\mathbf{W}_k)^\top}{\sqrt{d_h}}\right)\mathbf{X}\mathbf{W}_v \in \mathbb{R}^{n \times d_v}.
 $$
 :eqlabel:`eq_self-attention`
 
-### One Head on One Sentence
+### 单个头在一个句子上
 
-To trace :eqref:`eq_self-attention` concretely, represent each word of
-*"Alice gave Bob the book"* by a 9-dimensional vector concatenating a 4D
-one-hot grammatical role (person, action, thing, or function word) and a 5D
-one-hot word identity. Set $\mathbf{W}_q$ and $\mathbf{W}_k$ to read only the
-4D role into $d_h = 2$ dimensions, and $\mathbf{W}_v$ to extract the 5D word
-indicator:
+为了具体追踪 :eqref:`eq_self-attention`，用 9 维向量表示 *"Alice gave Bob the book"* 中的每个词元：将 4 维独热语法角色（person／action／thing／function word）与 5 维独热词元标识拼接而成。令 $\mathbf{W}_q$ 和 $\mathbf{W}_k$ 只读取 4 维角色部分并映射到 $d_h = 2$ 维，而 $\mathbf{W}_v$ 提取 5 维词元标识：
 
-| role | query | key |
+| 角色 | 查询 | 键 |
 |:--|:--|:--|
-| person (Alice, Bob) | $(1, -1)$ | $(1, 1)$ |
-| action (*gave*) | $(1, 1)$ | $(1, -1)$ |
-| thing (book) | $(1, -1)$ | $(1, 1)$ |
-| function word ("the") | $(0, 0)$ | $(0, 0)$ |
+| person（Alice、Bob） | $(1, -1)$ | $(1, 1)$ |
+| action（*gave*） | $(1, 1)$ | $(1, -1)$ |
+| thing（book） | $(1, -1)$ | $(1, 1)$ |
+| function word（"the"） | $(0, 0)$ | $(0, 0)$ |
 
 ```{.python .input #multihead-attention-self-attention}
 %%tab pytorch, jax
@@ -93,13 +73,9 @@ W_v = d2l.concat((d2l.zeros((4, 5)), d2l.eye(5)))
 Q, K, V = X @ W_q, X @ W_k, X @ W_v  # (5, 2), (5, 2), (5, 5)
 ```
 
-For *gave*, the query $(1, 1)$ has dot product $2$ with each noun's key
-$(1, 1)$ and $0$ with *gave* and *"the"*. Dividing by $\sqrt{2}$ gives scaled
-scores $1.41$ on each noun and $0$ elsewhere, which softmax converts into
-weights $e^{1.41}/(3e^{1.41} + 2) \approx 0.29$ per noun and $0.07$ on *gave*
-and *"the"* (:numref:`fig_self-attention`).
+对于 *gave*，其查询 $(1, 1)$ 与每个名词的键 $(1, 1)$ 的点积为 $2$，与 *gave* 和 *"the"* 的点积为 $0$。除以 $\sqrt{2}$ 后，每个名词得到缩放分数 $1.41$，其余为 $0$；softmax 将每个名词的权重变成 $e^{1.41}/(3e^{1.41} + 2) \approx 0.29$，而 *gave* 和 *"the"* 的权重为 $0.07$（:numref:`fig_self-attention`）。
 
-![One head of self-attention on "Alice gave Bob the book", with the hand-set maps of the code above ($d_h = 2$). Every token emits a query, a key, and a value. The query of *gave*, $(1, 1)$, is scored against every key by $\mathbf{q} \cdot \mathbf{k}/\sqrt{2}$; the softmax turns the scores $1.41$ and $0$ into weights $0.29$ and $0.07$; the output of *gave* is the weighted sum of the values, which mark the five words.](../img/mdl-attention-self-attention.svg)
+![对 "Alice gave Bob the book" 做单个自注意力头的示意图，使用上面代码中手工设定的映射（$d_h = 2$）。每个词元发出一个查询、一个键和一个值。*gave* 的查询 $(1, 1)$ 通过 $\mathbf{q} \cdot \mathbf{k}/\sqrt{2}$ 对所有键打分；softmax 把分数 $1.41$ 和 $0$ 变为权重 $0.29$ 和 $0.07$；*gave* 的输出是值的加权和，这些值标注了五个词元。](../img/mdl-attention-self-attention.svg)
 :label:`fig_self-attention`
 
 ```{.python .input #multihead-attention-self-attention-1}
@@ -120,69 +96,24 @@ d2l.show_heatmaps(weights[None, None], xlabel='keys', ylabel='queries',
                   xticklabels=tokens, yticklabels=tokens)
 ```
 
-Conversely, each noun's query $(1, -1)$ scores $1.41$ on *gave* (weight
-$0.51$) and $0$ elsewhere, while *"the"* has a zero query and attends
-uniformly ($0.20$ across all five words). Applying a causal mask restricts
-*gave* to *Alice* and itself, renormalizing their scores $(1.41, 0)$ to
-$(0.80, 0.20)$.
+反过来，每个名词的查询 $(1, -1)$ 在 *gave* 上得到 $1.41$（权重 $0.51$），在其他地方为 $0$，而 *"the"* 的查询为零，于是均匀地关注所有词元（五个词元各为 $0.20$）。应用因果掩码把 *gave* 的关注范围限制为 *Alice* 和它自身，并把它们的分数 $(1.41, 0)$ 重新归一化为 $(0.80, 0.20)$。
 
-### Separate Maps for Queries and Keys
+### 为查询和键设置不同的投影矩阵
 
-Why use separate matrices $\mathbf{W}_q$ and $\mathbf{W}_k$? If a single
-projection $\mathbf{u}_i = \mathbf{x}_i\mathbf{W}$ served as both query and
-key, the score matrix $s_{ij} = \mathbf{u}_i^\top \mathbf{u}_j / \sqrt{d_h}$
-would be symmetric and positive semidefinite, satisfying $s_{ij} \le
-\sqrt{s_{ii}\, s_{jj}} \le \max(s_{ii}, s_{jj})$ by Cauchy--Schwarz. Two
-things are then impossible. A verb could not seek a noun more strongly than
-the noun seeks the verb, since $s_{ij} = s_{ji}$. And two tokens could never
-each score the other above themselves: a verb can prefer nouns to itself only
-if nouns have the larger norm, and then nouns prefer themselves to the verb.
-Separate query, key,
-and value projections decouple *who looks*, *who is found*, and *what content
-is passed on*.
+为什么要使用分开的矩阵 $\mathbf{W}_q$ 和 $\mathbf{W}_k$？如果单一投影 $\mathbf{u}_i = \mathbf{x}_i\mathbf{W}$ 同时充当查询和键，那么分数矩阵 $s_{ij} = \mathbf{u}_i^\top \mathbf{u}_j / \sqrt{d_h}$ 将是对称且半正定的，由 Cauchy--Schwarz 不等式满足 $s_{ij} \le \sqrt{s_{ii}\, s_{jj}} \le \max(s_{ii}, s_{jj})$。于是有两点不可能实现。动词不可能比名词更强烈地寻找名词，因为 $s_{ij} = s_{ji}$。两个词元也不可能各自给对方打出高于给自己的分数：只有当名词的范数更大时，动词才会偏好名词而不是自己，而那样一来名词又会偏好自己而不是动词。分立的查询、键和值投影把*谁在查找*、*谁被找到*以及*传递什么内容*解耦。
 
-## Limits of a Single Head
+## 单头的局限
 :label:`subsec_one-mixture-bottleneck`
 
-In our five-word sentence, *gave* blended *Alice*, *Bob*, and *book* into a
-single weighted average. To quantify the bottleneck of having only one
-attention distribution per query, consider the *copy-both task*: two source
-positions hold independent standard Gaussian value vectors $\mathbf{v}_1,
-\mathbf{v}_2 \in \mathbb{R}^{d_v}$ with fixed position-only keys, and a
-single query must output their concatenation $\mathbf{t} = [\mathbf{v}_1;
-\mathbf{v}_2] \in \mathbb{R}^{2d_v}$ via a linear readout.
+在我们的五词句子中，*gave* 把 *Alice*、*Bob* 和 *book* 混合成了一个单一的加权平均。为了量化每个查询只有一个注意力分布这一瓶颈，考虑*双重拷贝任务*：两个源位置持有相互独立的标准高斯值向量 $\mathbf{v}_1, \mathbf{v}_2 \in \mathbb{R}^{d_v}$，且它们的键只依赖位置；一个查询必须通过线性读出输出它们的拼接结果 $\mathbf{t} = [\mathbf{v}_1; \mathbf{v}_2] \in \mathbb{R}^{2d_v}$。
 
-Because the keys depend only on position, a single head assigns fixed softmax
-weights $(\alpha_1, \alpha_2)$ with $\alpha_1 + \alpha_2 = 1$ and passes a
-single mixture $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2
-\in \mathbb{R}^{d_v}$ to the linear readout.
+由于键只依赖位置，单个头分配固定的 softmax 权重 $(\alpha_1, \alpha_2)$ 且 $\alpha_1 + \alpha_2 = 1$，并把单一混合 $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2 \in \mathbb{R}^{d_v}$ 传给线性读出。
 
-**Proposition.** For one attention head with two fixed position-only keys,
-independent standard Gaussian values $\mathbf{v}_1, \mathbf{v}_2 \in
-\mathbb{R}^{d_v}$, and a linear readout, the minimum achievable relative
-squared error on the copy-both task is $1/2$ for every softmax pair
-$(\alpha_1, \alpha_2)$.
+**命题。** 对于一个具有两个固定位置键、相互独立的标准高斯值 $\mathbf{v}_1, \mathbf{v}_2 \in \mathbb{R}^{d_v}$ 和线性读出的注意力头，在双重拷贝任务上，任何 softmax 权重对 $(\alpha_1, \alpha_2)$ 所能达到的最小相对平方误差都是 $1/2$。
 
-**Proof.** Given $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2$,
-the minimum mean-squared error estimator of $\mathbf{v}_1$ is the conditional
-expectation $\mathbb{E}[\mathbf{v}_1 \mid \mathbf{m}] =
-\tfrac{\alpha_1}{\alpha_1^2 + \alpha_2^2}\, \mathbf{m}$, which is linear in
-$\mathbf{m}$ and leaves residual variance $1 - \tfrac{\alpha_1^2}{\alpha_1^2
-+ \alpha_2^2} = \tfrac{\alpha_2^2}{\alpha_1^2 + \alpha_2^2}$ per coordinate.
-By symmetry, estimating $\mathbf{v}_2$ leaves residual variance
-$\tfrac{\alpha_1^2}{\alpha_1^2 + \alpha_2^2}$ per coordinate. Their sum is
-$1$ per coordinate out of a total target variance of $2$ per coordinate,
-giving a relative squared error of $1/2$ regardless of $(\alpha_1, \alpha_2)$.
-$\blacksquare$
+**证明。** 给定 $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2$，$\mathbf{v}_1$ 的最小均方误差估计是条件期望 $\mathbb{E}[\mathbf{v}_1 \mid \mathbf{m}] = \tfrac{\alpha_1}{\alpha_1^2 + \alpha_2^2}\, \mathbf{m}$，它对 $\mathbf{m}$ 是线性的，且每个坐标留下残差方差 $1 - \tfrac{\alpha_1^2}{\alpha_1^2 + \alpha_2^2} = \tfrac{\alpha_2^2}{\alpha_1^2 + \alpha_2^2}$。由对称性，估计 $\mathbf{v}_2$ 每个坐标留下残差方差 $\tfrac{\alpha_1^2}{\alpha_1^2 + \alpha_2^2}$。两者之和在每个坐标上为 $1$，而总目标方差每个坐标是 $2$，因此相对平方误差为 $1/2$，与 $(\alpha_1, \alpha_2)$ 无关。$\blacksquare$
 
-Solving the copy-both task requires two ingredients: (1) at least two
-linearly independent *weightings* over the keys, and (2) sufficient *output
-dimension* (room) to hold all $2d_v$ retrieved coordinates (Exercise
-:exref:`ex_multihead-what-the-bound-counts`). We verify the $\sqrt{1/2}
-\approx 0.707$ root-mean-square relative error bound for one head, and show
-that two heads with distinct weightings—even soft ones such as $(0.88, 0.12)$
-and $(0.12, 0.88)$—allow a linear readout to invert the $2 \times 2$ mixing
-matrix up to floating-point precision (:numref:`fig_one-head-averages`).
+解决双重拷贝任务需要两个要素：(1) 至少两个在键上*线性无关的权重*，以及 (2) 足够的*输出维度*（空间）来容纳全部 $2d_v$ 个检索到的坐标（练习 :exref:`ex_multihead-what-the-bound-counts`）。我们验证单头的 $\sqrt{1/2} \approx 0.707$ 均方根相对误差下界，并说明两个具有不同权重（即使是软的，如 $(0.88, 0.12)$ 和 $(0.12, 0.88)$）的头能让线性读出以浮点精度反解 $2 \times 2$ 混合矩阵（:numref:`fig_one-head-averages`）。
 
 ```{.python .input #multihead-attention-one-head-must-average-1}
 %%tab pytorch
@@ -232,91 +163,62 @@ for a in (1.0, 0.88):
           f'relative error {readout_error(M2, target):.1e}')
 ```
 
-![One weighting per query against two. A single head serves the copy-both task with one softmax weighting, so its output blends the two requested values. Two heads with different weightings supply two mixtures, from which a linear readout recovers both values.](../img/mdl-attention-one-head-averages.svg)
+![每个查询一个权重还是两个。单个头用单一 softmax 权重服务双重拷贝任务，因此其输出混合了这两个待取回的值。两个具有不同权重的头提供两个混合向量，线性读出从中恢复出两个值。](../img/mdl-attention-one-head-averages.svg)
 :label:`fig_one-head-averages`
 
-## Multi-Head Attention
+## 多头注意力
 
-### Projected Heads
+### 投影头
 
-*Multi-head attention* :cite:`Vaswani.Shazeer.Parmar.ea.2017` runs $H$
-independent attention heads in parallel, each with its own query, key, and
-value projections $\mathbf{W}_i^{(q)}, \mathbf{W}_i^{(k)}, \mathbf{W}_i^{(v)}
-\in \mathbb{R}^{d \times d_h}$:
+*多头注意力* :cite:`Vaswani.Shazeer.Parmar.ea.2017` 并行运行 $H$ 个相互独立的注意力头，每个头都有自己的查询、键和值投影 $\mathbf{W}_i^{(q)}, \mathbf{W}_i^{(k)}, \mathbf{W}_i^{(v)} \in \mathbb{R}^{d \times d_h}$：
 
 $$
 \mathbf{Z}_i = \mathrm{softmax}\left(\frac{(\mathbf{X}\mathbf{W}_i^{(q)})(\mathbf{X}\mathbf{W}_i^{(k)})^\top}{\sqrt{d_h}}\right)\mathbf{X}\mathbf{W}_i^{(v)} \in \mathbb{R}^{n \times d_h}, \qquad i = 1, \ldots, H,
 $$
 :eqlabel:`eq_multihead-head`
 
-and concatenates their outputs before applying a final linear projection
-$\mathbf{W}_o \in \mathbb{R}^{H d_h \times d}$ (:numref:`fig_multi-head-attention`):
+并在应用最终线性投影 $\mathbf{W}_o \in \mathbb{R}^{H d_h \times d}$ 之前拼接它们的输出（:numref:`fig_multi-head-attention`）：
 
 $$
 [\mathbf{Z}_1, \ldots, \mathbf{Z}_H]\, \mathbf{W}_o \in \mathbb{R}^{n \times d}.
 $$
 :eqlabel:`eq_multihead-output`
 
-![Multi-head attention. Every head reads the same queries, keys, and values, projects them into its own subspace, and attends there; the head outputs are concatenated and recombined by one output projection.](../img/mdl-attention-multi-head.svg)
+![多头注意力。每个头读取相同的查询、键和值，把它们投影到自己独有的子空间并在那里计算注意力；各头的输出被拼接后由单一输出投影重新组合。](../img/mdl-attention-multi-head.svg)
 :label:`fig_multi-head-attention`
 
-### Parameter and FLOP Counts
+### 参数量与 FLOP 计数
 
-Setting the head width to $d_h = d/H$ keeps the total dimension across all
-heads equal to $H d_h = d$. Stacked side by side, the $H$ query projections
-form a single $d \times d$ matrix, as do the key, value, and output
-projections. Counting one multiply--add as $2$ FLOPs, a multi-head
-self-attention layer over $n$ tokens requires
+把头宽设为 $d_h = d/H$ 可使所有头的总维度保持为 $H d_h = d$。并排堆叠时，$H$ 个查询投影构成一个 $d \times d$ 矩阵，键、值和输出投影也是如此。把一次乘加计为 $2$ FLOP，$n$ 个词元上的多头自注意力层需要
 
 $$
 \underbrace{8nd^2}_{\textrm{projections}} \;+\; \underbrace{4n^2 d}_{\textrm{scores and mixing}} \quad \textrm{FLOPs,} \qquad 4d^2 \ \textrm{parameters.}
 $$
 :eqlabel:`eq_multihead-flops`
 
-For one layer of GPT-2 small ($d = 768$, $n = 1{,}024$), this amounts to
-$4.8$ GFLOPs for projections, $3.2$ GFLOPs for scores and value mixing, and
-$2.4 \times 10^6$ parameters. Remarkably, neither the parameter count nor the
-leading FLOP count depends on the number of heads $H$: splitting $d$ into
-$H$ heads shrinks each head's inner product by $1/H$ while running $H$ of
-them (only the $O(Hn^2)$ softmax overhead scales with $H$). Conversely, $d_h$
-cannot be made arbitrarily small: at $d_h = 1$, scalar scores $q k_j$ are
-monotone in $k_j$, so a query can focus only on the extremal keys (Exercise
-:exref:`ex_multihead-narrow-heads`). In practice, $d_h \in \{64, 128\}$ is
-standard.
+对 GPT-2 small 的一层（$d = 768$，$n = 1{,}024$），这相当于投影 $4.8$ GFLOP、分数与值混合 $3.2$ GFLOP，以及 $2.4 \times 10^6$ 个参数。值得注意的是，参数量和主要 FLOP 数都不依赖于头的数量 $H$：把 $d$ 拆成 $H$ 个头会使每个头的内积缩小 $1/H$，同时运行 $H$ 个头（只有 $O(Hn^2)$ 的 softmax 开销随 $H$ 增长）。反过来，$d_h$ 不能任意小：在 $d_h = 1$ 时，标量分数 $q k_j$ 对 $k_j$ 单调，因此查询只能聚焦在极端键上（练习 :exref:`ex_multihead-narrow-heads`）。实践中，$d_h \in \{64, 128\}$ 是标准取值。
 
-### Comparison with Convolution and Recurrence
+### 与卷积和循环的比较
 
-:numref:`fig_cnn-rnn-self-attention` and :numref:`tab_cnn-rnn-attn` compare
-1D convolution (:numref:`chap_cnn`), recurrence (:numref:`sec_rnn`), and
-self-attention as sequence-to-sequence layers over $n$ tokens of width $d$.
+:numref:`fig_cnn-rnn-self-attention` 和 :numref:`tab_cnn-rnn-attn` 比较了作为 $n$ 个宽度为 $d$ 的词元上序列到序列层的 1D 卷积（:numref:`chap_cnn`）、循环（:numref:`sec_rnn`）和自注意力。
 
-![Sequence-layer connectivity for five tokens. Highlighted edges show how the inputs reach the third output in one layer: a convolution with kernel size $k = 3$ sees its neighbors, a recurrence passes information step by step along the chain, and self-attention connects every position directly. Below each panel are the path length between distant tokens and whether the outputs are computed in parallel.](../img/mdl-attention-cnn-rnn-self-attention.svg)
+![五个词元的序列层连接。高亮边显示了输入如何在一层内到达第三个输出：核大小为 $k = 3$ 的卷积能看到其邻居，循环沿链逐步传递信息，而自注意力直接连接每个位置。每个面板下方标出了远处词元之间的路径长度以及输出是否并行计算。](../img/mdl-attention-cnn-rnn-self-attention.svg)
 :label:`fig_cnn-rnn-self-attention`
 
-:Per-layer cost of mapping $n$ tokens of dimension $d$ to $n$ tokens of dimension $d$.
+:把 $n$ 个维度为 $d$ 的词元映射为 $n$ 个维度为 $d$ 的词元的每层开销。
 :label:`tab_cnn-rnn-attn`
 
-| layer type | complexity | sequential operations | maximum path length |
+| 层类型 | 复杂度 | 顺序操作 | 最大路径长度 |
 |:--|:--|:--|:--|
-| convolution (kernel $k$) | $O(knd^2)$ | $O(1)$ | $O(n/k)$ |
-| recurrence | $O(nd^2)$ | $O(n)$ | $O(n)$ |
-| self-attention | $O(nd^2+n^2d)$ | $O(1)$ | $O(1)$ |
+| 卷积（核 $k$） | $O(knd^2)$ | $O(1)$ | $O(n/k)$ |
+| 循环 | $O(nd^2)$ | $O(n)$ | $O(n)$ |
+| 自注意力 | $O(nd^2+n^2d)$ | $O(1)$ | $O(1)$ |
 
-Self-attention combines $O(1)$ sequential steps (full training parallelism)
-with $O(1)$ maximum path length between any pair of tokens, eliminating the
-$O(n)$-step recurrent gradient chain (:numref:`sec_bptt`). The price is the
-quadratic $4n^2 d$ score-and-mix term, which exceeds the $8nd^2$ projection
-cost once $n > 2d$ ($n > 1{,}536$ for GPT-2 small).
+自注意力把 $O(1)$ 个顺序步骤（完全的训练并行度）与任意两个词元之间 $O(1)$ 的最大路径长度结合起来，消除了 $O(n)$ 步的循环梯度链（:numref:`sec_bptt`）。代价是二次的 $4n^2 d$ 分数与混合项，一旦 $n > 2d$（GPT-2 small 中即 $n > 1{,}536$）它就超过 $8nd^2$ 的投影开销。
 
-### Implementation
+### 实现
 
-In `MultiHeadAttention`, a single linear layer computes all $H$ head
-projections at once, and `split_heads` reshapes `(batch, length, H * d_h)`
-into `(batch, H, length, d_h)` so that `DotProductAttention` executes all
-heads in one batched operation (:numref:`fig_head-split`). Projections omit
-additive biases by default (`bias=False`), following modern transformer
-conventions. The parameter `num_kv_heads` supports key--value head sharing
-(:numref:`subsec_kv-head-sharing`).
+在 `MultiHeadAttention` 中，单一线性层一次性计算全部 $H$ 个头的投影，`split_heads` 把 `(batch, length, H * d_h)` 重塑为 `(batch, H, length, d_h)`，从而让 `DotProductAttention` 在一次批量操作中执行所有头（:numref:`fig_head-split`）。按现代 transformer 惯例，投影默认不加偏置（`bias=False`）。参数 `num_kv_heads` 支持键—值头共享（:numref:`subsec_kv-head-sharing`）。
 
 ```{.python .input #multihead-attention-linear-init}
 %%tab jax
@@ -414,10 +316,10 @@ class MultiHeadAttention(nnx.Module):  #@save
         return self.attention.attention_weights
 ```
 
-![Heads as slices of one projection. The projected queries of $n$ tokens are cut into $H$ column slices of width $d_h = d/H$, which become a separate head axis; each head attends on its own, and the head outputs are placed side by side again before the output projection $\mathbf{W}_o$. Keys and values are split in the same way.](../img/mdl-attention-head-split.svg)
+![头是单一投影的切片。$n$ 个词元的投影查询被切成 $H$ 个宽度为 $d_h = d/H$ 的列切片，构成独立的头轴；每个头各自计算注意力，各头的输出并排放回输出投影 $\mathbf{W}_o$ 之前。键和值以同样的方式切分。](../img/mdl-attention-head-split.svg)
 :label:`fig_head-split`
 
-The two reshape-and-transpose helpers `split_heads` and `merge_heads` (:numref:`fig_head-split`) fold the last dimension $H d_h$ into an explicit head axis `(batch, num_heads, length, width)` before attention and re-concatenate the $H$ head outputs afterward:
+两个重塑与转置辅助函数 `split_heads` 和 `merge_heads`（:numref:`fig_head-split`）在注意力之前把最后一维 $H d_h$ 折叠成显式的头轴 `(batch, num_heads, length, width)`，并在之后重新拼接 $H$ 个头的输出：
 
 ```{.python .input #multihead-attention-implementation-2}
 %%tab pytorch
@@ -449,12 +351,11 @@ def merge_heads(self, X):
     return X.swapaxes(1, 2).reshape(X.shape[0], X.shape[2], -1)
 ```
 
-### Learned Heads on the Copy-Both Task
+### 在双重拷贝任务上学习到的头
 :label:`subsec_copy-both-learned`
 
-We now test `MultiHeadAttention` of width $d = 16$ on the copy-both task
-($d_v = 8$, padded with zeros to width $16$; keys $\mathbf{e}_1,
-\mathbf{e}_2$ and query $\mathbf{e}_3$).
+现在我们在双重拷贝任务上测试宽度为 $d = 16$ 的 `MultiHeadAttention`
+（$d_v = 8$，用零填充到宽度 $16$；键为 $\mathbf{e}_1, \mathbf{e}_2$，查询为 $\mathbf{e}_3$）。
 
 ```{.python .input #multihead-attention-learned-heads-on-the-copy-both-task-1}
 %%tab pytorch
@@ -521,7 +422,7 @@ def evaluate_copy_both(model, n=10000):
     return float(err), model.attention_weights[0, :, 0, 0].tolist()
 ```
 
-Training two seeds at each head count $H \in \{1, 2, 4\}$ (all sharing the same total width $d = 16$ and parameter count $1{,}024$) compares their relative reconstruction error and the attention weight $\alpha_1$ that each head places on the first value vector $\mathbf{v}_1$:
+在每个头数 $H \in \{1, 2, 4\}$ 上各训练两个种子（所有模型共享相同的总宽度 $d = 16$ 和参数量 $1{,}024$），比较它们的相对重构误差以及每个头对第一个值向量 $\mathbf{v}_1$ 赋予的注意力权重 $\alpha_1$：
 
 ```{.python .input #multihead-attention-learned-heads-on-the-copy-both-task-2}
 %%tab pytorch, jax
@@ -534,31 +435,15 @@ for num_heads in (1, 2, 4):
               f'{err:<#8.2g} ' + ' '.join(f'{a:.2f}' for a in alpha_1))
 ```
 
-All configurations have $4 \times 16^2 = 1{,}024$ parameters. As predicted by
-our proposition, $H = 1$ stalls at the $\sqrt{1/2} \approx 0.71$ bound,
-whereas $H \in \{2, 4\}$ learns distinct head weightings and reduces the
-error to $\sim 10^{-7}$.
+所有配置都有 $4 \times 16^2 = 1{,}024$ 个参数。正如命题所预测，$H = 1$ 在 $\sqrt{1/2} \approx 0.71$ 的下界处停滞，而 $H \in \{2, 4\}$ 自动学出不同的头权重，并把误差降到 $\sim 10^{-7}$。
 
-### Shared Keys and Values
+### 共享的键和值
 :label:`subsec_kv-head-sharing`
 
-During autoregressive generation, past keys and values are cached in memory,
-so that each new token can attend to all previous positions without
-recomputing their projections (:numref:`sec_kv-cache`). *Grouped-query
-attention* (GQA)
-:cite:`Ainslie.Lee-Thorp.Jong.ea.2023` reduces this cache by a factor of
-$H / H_\textrm{kv}$ by sharing each key--value head across a group of $H /
-H_\textrm{kv}$ query heads; setting $H_\textrm{kv} = 1$ gives *multi-query
-attention* (MQA) :cite:`Shazeer.2019`.
+在自回归生成过程中，过往的键和值被缓存在内存中，使每个新词元无需重算它们的投影即可关注所有先前位置（:numref:`sec_kv-cache`）。*分组查询注意力*（GQA）
+:cite:`Ainslie.Lee-Thorp.Jong.ea.2023` 通过让每个键—值头被 $H / H_\textrm{kv}$ 个查询头共享，把该缓存压缩 $H / H_\textrm{kv}$ 倍；令 $H_\textrm{kv} = 1$ 即得到*多查询注意力*（MQA） :cite:`Shazeer.2019`。
 
-On the copy-both task, the shared value heads span at most $H_\textrm{kv}
-d_h$ coordinates per value, so recovering a $d_v$-dimensional value requires
-$H_\textrm{kv} d_h \ge d_v$ (Exercise
-:exref:`ex_multihead-sharing-keys-and-values`). With $d = 16$ and $d_v = 8$,
-layouts $(H, H_\textrm{kv}) = (2, 1)$ and $(4, 2)$ have $H_\textrm{kv} d_h =
-8$ and solve the task to fp32 precision, whereas $(4, 1)$ has $H_\textrm{kv}
-d_h = 4$ and returns to the $0.71$ bottleneck despite learning distinct
-weightings across its four query heads:
+在双重拷贝任务上，共享的值头每个值最多覆盖 $H_\textrm{kv} d_h$ 个坐标，因此要恢复一个 $d_v$ 维的值需要 $H_\textrm{kv} d_h \ge d_v$（练习 :exref:`ex_multihead-sharing-keys-and-values`）。当 $d = 16$、$d_v = 8$ 时，布局 $(H, H_\textrm{kv}) = (2, 1)$ 和 $(4, 2)$ 有 $H_\textrm{kv} d_h = 8$，能以 fp32 精度解决任务；而 $(4, 1)$ 有 $H_\textrm{kv} d_h = 4$，尽管其四个查询头学出了不同的权重，仍回到 $0.71$ 的瓶颈：
 
 ```{.python .input #multihead-attention-sharing-keys-and-values}
 %%tab pytorch, jax
@@ -572,148 +457,53 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
               + ' '.join(f'{a:.2f}' for a in alpha_1))
 ```
 
-## Cross-Attention
+## 交叉注意力
 
-While self-attention passes the same sequence $\mathbf{X}$ as queries, keys,
-and values (`attention(X, X, X)`), *cross-attention* draws queries from a
-target sequence $\mathbf{A}$ and keys and values from a source sequence
-$\mathbf{B}$ (`attention(A, B, B)`), producing one output row per token of
-$\mathbf{A}$. Encoder--decoder transformers use cross-attention to read an
-encoded source sentence during translation, and multimodal models use it to
-let text tokens query visual features :cite:`alayrac2022flamingo`.
+自注意力把同一个序列 $\mathbf{X}$ 同时作为查询、键和值传入（`attention(X, X, X)`），而*交叉注意力*从目标序列 $\mathbf{A}$ 取查询、从源序列 $\mathbf{B}$ 取键和值（`attention(A, B, B)`），从而为 $\mathbf{A}$ 的每个词元产生一行输出。编码器—解码器 transformer 在翻译时利用交叉注意力读取编码后的源句子，多模态模型则用它让文本词元查询视觉特征 :cite:`alayrac2022flamingo`。
 
-Even with multiple heads, however, self-attention remains blind to word
-order: swapping *Alice* and *Bob* in *"Alice gave Bob the book"* leaves the
-output at *gave* unchanged. Injecting sequence order is the subject of
-:numref:`sec_positional-information`.
+即便有多个头，自注意力仍对词序视而不见：在 *"Alice gave Bob the book"* 中交换 *Alice* 和 *Bob*，*gave* 处的输出不变。注入序列顺序是 :numref:`sec_positional-information` 的主题。
 
-## Summary
+## 总结
 
-Self-attention projects each token of a sequence into a query, a key, and a value, connecting all pairs of positions in $O(1)$ sequential steps and $O(1)$ path length at $O(nd^2 + n^2d)$ FLOPs. Because a single head forms only one convex mixture of values per query, any single head incurs a relative squared error of at least $1/2$ when tasked with retrieving two independent values simultaneously. Multi-head attention overcomes this bottleneck by running $H$ subspace heads of width $d_h = d/H$ in parallel and combining their outputs through $\mathbf{W}_o$, requiring $4d^2$ parameters and $8nd^2 + 4n^2d$ FLOPs independent of $H$. Grouped-query and multi-query attention share $H_\textrm{kv} < H$ key–value heads across query groups to shrink generation caches by a factor of $H/H_\textrm{kv}$, preserving retrieval capacity whenever the shared value width $H_\textrm{kv} d_h$ can accommodate the retrieved features.
+自注意力把序列中每个词元投影为一个查询、一个键和一个值，以 $O(nd^2 + n^2d)$ 的 FLOP 在 $O(1)$ 个顺序步骤和 $O(1)$ 路径长度内连接所有位置对。由于单个头对每个查询只能形成一个凸混合，当任务要求同时检索两个相互独立的值时，任何单个头都会承受至少 $1/2$ 的相对平方误差。多头注意力通过并行运行 $H$ 个宽度为 $d_h = d/H$ 的子空间头并通过 $\mathbf{W}_o$ 组合它们的输出来突破这一瓶颈，参数量与 FLOP 数分别为 $4d^2$ 和 $8nd^2 + 4n^2d$，均与 $H$ 无关。分组查询和多查询注意力在查询组之间共享 $H_\textrm{kv} < H$ 个键—值头，把生成缓存按 $H/H_\textrm{kv}$ 缩小，只要共享的值宽 $H_\textrm{kv} d_h$ 能容纳被检索的特征，就保持检索能力。
 
-## Exercises
+## 练习
 
-1. [code] **Narrow heads.** With $d_h = d/H$, the leading count of
-   :eqref:`eq_multihead-flops` does not depend on $H$, so the number of heads
-   looks free up to $H = d$. Consider one head with scores
-   $\mathbf{q}^\top \mathbf{k}_j / \sqrt{d_h}$ over keys $\mathbf{k}_1,
-   \ldots, \mathbf{k}_m \in \mathbb{R}^{d_h}$ and no mask. Call a query sharp
-   on key $j$ when its weights concentrate on $\mathbf{k}_j$ as the query
-   is scaled by a factor that grows without bound.
-    1. For $d_h = 1$ and distinct scalar keys, show that every query's weights
-       are monotone in $k_j$. Conclude that the queries of such a head can
-       be sharp only on the largest or the smallest key.
-    1. Show that for $d_h = 2$ the keys and queries can be chosen so that
-       each of $n$ queries is sharp on a key of its own choosing, for every
-       assignment of queries to keys.
-    1. Use these two results to state which attention patterns a layer
-       gives up as $H$ approaches $d$.
-    1. Time the forward pass of `MultiHeadAttention` with dropout 0 for
-       self-attention with $d = 256$ and $n = 512$ on a minibatch of $8$
-       sequences for $H \in \{1, 2, 4, 8, 16, 32, 64\}$. Make a warm-up
-       call first and wait for the result before stopping the clock.
-       Report the ratio of the slowest to the fastest configuration.
-       Identify the cost that grows with $H$ and that
-       :eqref:`eq_multihead-flops` leaves out, and check that it accounts
-       for the trend.
+1. [code] **窄头。** 当 $d_h = d/H$ 时，:eqref:`eq_multihead-flops` 的主要计数不依赖于 $H$，因此头的数量看似直到 $H = d$ 都是免费的。考虑一个没有掩码、对键 $\mathbf{k}_1, \ldots, \mathbf{k}_m \in \mathbb{R}^{d_h}$ 计算分数 $\mathbf{q}^\top \mathbf{k}_j / \sqrt{d_h}$ 的头。当查询被一个无界增长的因子缩放时其权重集中在 $\mathbf{k}_j$ 上，就称该查询在键 $j$ 上是尖锐的。
+    1. 对 $d_h = 1$ 和互不相同的标量键，说明每个查询的权重对 $k_j$ 单调。由此得出这种头的查询只能在最大或最小的键上尖锐。
+    1. 说明对 $d_h = 2$ 可以选取键和查询，使 $n$ 个查询中的每一个都在它自选的一个键上尖锐，对任意的查询—键指派都成立。
+    1. 利用这两个结果，说明当 $H$ 趋近 $d$ 时一个头放弃了哪些注意力模式。
+    1. 对 $d = 256$、$n = 512$、批量 $8$ 条序列的自注意力，在 $H \in \{1, 2, 4, 8, 16, 32, 64\}$ 上计时 `MultiHeadAttention`（dropout 为 0）的前向传播。先做一次预热调用并等待结果，再停表。报告最慢与最快配置的比值。找出随 $H$ 增长而被 :eqref:`eq_multihead-flops` 忽略的开销，并检查它是否解释了这一趋势。
    :exlabel:`ex_multihead-narrow-heads`
 
-1. [code] **Heads as slices.** `MultiHeadAttention` computes one projection
-   of width $d$ for each of the queries, keys, and values and splits it
-   into heads with `split_heads`.
-    1. Head $i$ owns a slice of the output features of `W_q`, `W_k`, and
-       `W_v`. Determine which input features of `W_o` receive that head's
-       output. Write a forward pass that loops over the heads, applies the
-       sliced projections, and calls `d2l.DotProductAttention` once per
-       head. Verify on random inputs with a padding mask that it matches
-       `MultiHeadAttention` with dropout 0, and extend your loop to
-       `num_kv_heads < num_heads`.
-    1. Replace the body of `split_heads` by
-       `X.reshape(X.shape[0], num_heads, X.shape[1], -1)`, which returns a
-       tensor of the same shape. Describe which numbers each "head" now
-       holds, show on random inputs that the output changes, and explain why
-       no shape check can detect the mistake. Which input lengths and widths,
-       if any, make the two versions agree?
+1. [code] **头作为切片。** `MultiHeadAttention` 对查询、键和值的每一个都计算一个宽度为 $d$ 的投影，并用 `split_heads` 把它切分成头。
+    1. 头 $i$ 拥有 `W_q`、`W_k` 和 `W_v` 输出特征的一个切片。确定 `W_o` 的哪些输入特征接收该头的输出。写一个循环遍历各头的前向传播，应用切片的投影，并为每个头调用一次 `d2l.DotProductAttention`。在带填充掩码的随机输入上验证它与 dropout 为 0 的 `MultiHeadAttention` 一致，并把你的循环扩展到 `num_kv_heads < num_heads`。
+    1. 把 `split_heads` 的函数体替换为 `X.reshape(X.shape[0], num_heads, X.shape[1], -1)`，它返回形状相同的张量。描述此时每个"头"持有的是哪些数字，在随机输入上说明输出发生了变化，并解释为什么形状检查无法发现这一错误。哪些输入长度与宽度（如果有的话）能让两个版本一致？
 
-1. **Permuting the source.** In cross-attention, the queries come from
-   $\mathbf{A} \in \mathbb{R}^{n \times d}$ and the keys and values from
-   $\mathbf{B} \in \mathbb{R}^{m \times d}$, neither carrying positional
-   information. Let $\boldsymbol{\Pi}$ be an $m \times m$ permutation
-   matrix.
-    1. Show that replacing $\mathbf{B}$ by $\boldsymbol{\Pi}\mathbf{B}$ in
-       both the key and the value argument leaves the output of
-       `MultiHeadAttention` unchanged when no mask is applied, and that
-       replacing it in the key argument alone changes the output in general.
-    1. Now let a padding mask mark only the first $\ell$ rows of
-       $\mathbf{B}$ as valid. Which permutations leave the output unchanged
-       when the mask stays fixed?
+1. **置换源。** 在交叉注意力中，查询来自 $\mathbf{A} \in \mathbb{R}^{n \times d}$，键和值来自 $\mathbf{B} \in \mathbb{R}^{m \times d}$，两者都不携带位置信息。设 $\boldsymbol{\Pi}$ 为一个 $m \times m$ 置换矩阵。
+    1. 说明在无掩码时，把键和值参数中的 $\mathbf{B}$ 都替换为 $\boldsymbol{\Pi}\mathbf{B}$ 使 `MultiHeadAttention` 的输出不变，而只替换键参数中的 $\mathbf{B}$ 一般会改变输出。
+    1. 现在令填充掩码只把 $\mathbf{B}$ 的前 $\ell$ 行标记为有效。当掩码保持不变时，哪些置换使输出不变？
    :exlabel:`ex_multihead-permuting-the-source`
 
-1. [code] **Nearly identical heads.** ● Two heads with weights
-   $(0.5 + \epsilon, 0.5 - \epsilon)$ and $(0.5 - \epsilon, 0.5 +
-   \epsilon)$ supply two distinct mixtures, so the linear readout inverts
-   them exactly for every $\epsilon > 0$.
-    1. Write the $2 \times 2$ mixing matrix, compute its eigenvalues and
-       eigenvectors, and express its condition number as a function of
-       $\epsilon$.
-    1. Add independent Gaussian noise of standard deviation $\sigma = 0.01$
-       to both mixtures and measure the error with `readout_error` for
-       $\epsilon \in \{0.4, 0.1, 0.03, 0.01, 0.003, 0.001\}$. Plot the
-       error against $\epsilon$ on logarithmic axes, read off the slope
-       where the curve is straight, and explain it with the condition
-       number from (a).
-    1. Every head of a freshly initialized layer weights the two positions
-       of the copy-both task close to $(0.5, 0.5)$. Modify
-       `train_copy_both` to record the relative error and the weights of
-       each head every 20 steps, and plot both for $H = 2$. Use the
-       conditioning of the mixing matrix to explain the shape of the error
-       curve in the first few hundred steps. Repeat for $H = 8$ and sort the
-       final heads into those that are nearly one-hot, those that are soft
-       but distinct, and those that nearly duplicate another head.
+1. [code] **几乎相同的头。** ● 权重为 $(0.5 + \epsilon, 0.5 - \epsilon)$ 和 $(0.5 - \epsilon, 0.5 + \epsilon)$ 的两个头提供两个不同的混合，因此线性读出对每个 $\epsilon > 0$ 都能精确反解它们。
+    1. 写出 $2 \times 2$ 混合矩阵，计算它的特征值和特征向量，并把其条件数表示为 $\epsilon$ 的函数。
+    1. 给两个混合都加上标准差 $\sigma = 0.01$ 的独立高斯噪声，对 $\epsilon \in \{0.4, 0.1, 0.03, 0.01, 0.003, 0.001\}$ 用 `readout_error` 测量误差。在对数坐标轴上把误差对 $\epsilon$ 作图，读出曲线为直线处的斜率，并用 (a) 的条件数解释它。
+    1. 一个新初始化的层中每个头对双重拷贝任务的这两个位置的权重都接近 $(0.5, 0.5)$。修改 `train_copy_both`，每 20 步记录一次相对误差和每个头的权重，对 $H = 2$ 两者都作图。用混合矩阵的条件数解释头几百步内误差曲线的形状。对 $H = 8$ 重复，并把最终的头分为几乎 one-hot 的、软但互不相同的，以及几乎重复另一个头的三类。
    :exlabel:`ex_multihead-nearly-identical-heads`
 
-1. **What the bound counts.** ● The proposition of
-   :numref:`subsec_one-mixture-bottleneck` fixes the softmax weights, but
-   its error bound rests on a weaker fact: the readout receives a single
-   vector $\mathbf{m} \in \mathbb{R}^{d_v}$ and must produce the target
-   $\mathbf{t} \in \mathbb{R}^{2d_v}$.
-    1. Let $\mathbf{m} \in \mathbb{R}^{d_v}$ be any function of
-       $\mathbf{v}_1$ and $\mathbf{v}_2$, including a mixture whose weights
-       depend on the values, and let $\mathbf{W}_o \in \mathbb{R}^{d_v
-       \times 2d_v}$ be any matrix. Show that
+1. **下界计的是什么。** ● :numref:`subsec_one-mixture-bottleneck` 的命题固定了 softmax 权重，但它的误差下界建立在一个较弱的事实上：读出只接收一个向量 $\mathbf{m} \in \mathbb{R}^{d_v}$，却必须产出目标 $\mathbf{t} \in \mathbb{R}^{2d_v}$。
+    1. 令 $\mathbf{m} \in \mathbb{R}^{d_v}$ 为 $\mathbf{v}_1$ 和 $\mathbf{v}_2$ 的任意函数（包括权重依赖值的混合），并令 $\mathbf{W}_o \in \mathbb{R}^{d_v \times 2d_v}$ 为任意矩阵。说明
        $$\mathbb{E}\,\|\mathbf{m}\mathbf{W}_o - \mathbf{t}\|^2 \geq \tfrac{1}{2}\, \mathbb{E}\,\|\mathbf{t}\|^2.$$
-       Conclude that content-dependent keys, more layers, or a residual
-       connection leave the bound in place as long as the readout is linear
-       and receives $d_v$ numbers.
-    1. A layer of width $d$ with two heads of width $d_h = d/2$ receives the
-       values $\mathbf{v}_1, \mathbf{v}_2 \in \mathbb{R}^{d/2}$ padded with
-       zeros to width $d$. Give the attention weights of each head, value
-       projections $\mathbf{W}_i^{(v)}$, and an output projection
-       $\mathbf{W}_o$ that solve the task exactly. Compare your weights with
-       those printed in :numref:`subsec_copy-both-learned`.
-    1. Generalize the proposition to $k$ source positions with independent
-       standard Gaussian values $\mathbf{v}_1, \ldots, \mathbf{v}_k \in
-       \mathbb{R}^{d_v}$ and the target $[\mathbf{v}_1; \ldots;
-       \mathbf{v}_k]$. Each of $H$ heads applies fixed weights to the
-       values, the weights of head $i$ form row $i$ of a matrix
-       $\mathbf{A} \in \mathbb{R}^{H \times k}$, and a linear readout sees
-       all $H$ mixtures. Show that the best relative squared error is
+       由此得出：只要读出是线性的且接收 $d_v$ 个数，依赖内容的键、更多层或残差连接都不会改变这一下界。
+    1. 一个宽度为 $d$、两个头宽均为 $d_h = d/2$ 的层接收值 $\mathbf{v}_1, \mathbf{v}_2 \in \mathbb{R}^{d/2}$（用零填充到宽度 $d$）。给出每个头的注意力权重、值投影 $\mathbf{W}_i^{(v)}$ 和一个能精确解决任务的输出投影 $\mathbf{W}_o$。把你的权重与 :numref:`subsec_copy-both-learned` 中打印出的权重比较。
+    1. 把命题推广到 $k$ 个源位置，其值为相互独立的标准高斯值 $\mathbf{v}_1, \ldots, \mathbf{v}_k \in \mathbb{R}^{d_v}$，目标为 $[\mathbf{v}_1; \ldots; \mathbf{v}_k]$。$H$ 个头中的每个头对值施加固定权重，头 $i$ 的权重构成矩阵 $\mathbf{A} \in \mathbb{R}^{H \times k}$ 的一行，线性读出看到全部 $H$ 个混合。说明最佳相对平方误差为
        $$1 - \frac{\operatorname{rank}(\mathbf{A})}{k},$$
-       and that softmax weights, whose entries are all positive, can attain
-       $\operatorname{rank}(\mathbf{A}) = \min(H, k)$.
+       并说明 softmax 权重（其元素全部为正）可以达到 $\operatorname{rank}(\mathbf{A}) = \min(H, k)$。
    :exlabel:`ex_multihead-what-the-bound-counts`
 
-1. [code] **Sharing keys and values on the copy-both task.** ● Let a layer
-   of width $d$ have $H$ query heads of width $d_h = d/H$ and
-   $H_\textrm{kv} < H$ key--value heads.
-    1. Use the counting of Exercise
-       :exref:`ex_multihead-what-the-bound-counts` to show that it can solve
-       the task only if $H_\textrm{kv} d_h \ge d_v$, and that this condition
-       suffices.
-    1. Train a layer with `train_copy_both(2, 1)`, in which two query heads
-       share one key--value head. Find the parameters that differ between
-       the two heads and those they share, and explain from the copy-both
-       task why the difference must lie where you found it.
+1. [code] **在双重拷贝任务上共享键和值。** ● 设一个宽度为 $d$ 的层有 $H$ 个宽度为 $d_h = d/H$ 的查询头和 $H_\textrm{kv} < H$ 个键—值头。
+    1. 用练习 :exref:`ex_multihead-what-the-bound-counts` 的计数法说明它能解决任务当且仅当 $H_\textrm{kv} d_h \ge d_v$，且该条件充分。
+    1. 训练一个 `train_copy_both(2, 1)` 的层，其中两个查询头共享一个键—值头。找出两个头之间有差异的参数和它们共享的参数，并从双重拷贝任务出发解释为什么差异必须恰在你找到的位置。
    :exlabel:`ex_multihead-sharing-keys-and-values`
 
 [Discussions](https://d2l.discourse.group/t/36770)
@@ -724,18 +514,18 @@ Self-attention projects each token of a sequence into a query, a key, and a valu
 ::: {.cover}
 [Dive into Deep Learning · §10.3]{.kicker}
 
-Self-Attention, Multi-Head Attention, and Key–Value Sharing<br>**self-attention · single-head mixture bottleneck · parallel subspace heads · FLOP & parameter counts · GQA & MQA**
+自注意力、多头注意力与键--值共享<br>**自注意力 · 单头混合瓶颈 · 并行子空间头 · FLOP 与参数计数 · GQA 与 MQA**
 :::
 :::
 
-::: {.slide title="Why One Sequence Must Query Itself in Multiple Ways"}
+::: {.slide title="为什么一个序列必须以多种方式查询自身"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Multiple Syntactic Arguments:** In *"Alice gave Bob the book"*, interpreting the verb *gave* requires identifying the giver (*Alice*), the recipient (*Bob*), and the object (*book*).
-- **The Single-Head Bottleneck:** A single attention head computes *one* probability distribution per query and returns a single blended vector ($64$ floats in GPT-2 small), averaging all attended arguments together.
-- **Parallel Subspace Heads:** Running $H$ independent lookups in parallel lets a token retrieve multiple distinct arguments simultaneously.
+- **多个句法论元：** 在 *"Alice gave Bob the book"* 中，理解动词 *gave* 需要确定施动者（*Alice*）、接受者（*Bob*）和宾语（*book*）。
+- **单头瓶颈：** 单个注意力头对每个查询只计算*一个*概率分布，并返回一个混合向量（GPT-2 small 中是 $64$ 个浮点数），把被关注的所有论元平均在一起。
+- **并行子空间头：** 并行运行 $H$ 次独立查找使一个词元能同时检索多个不同的论元。
 :::
 
 ::: {.col .fig .big}
@@ -744,15 +534,15 @@ Self-Attention, Multi-Head Attention, and Key–Value Sharing<br>**self-attentio
 :::
 :::
 
-::: {.slide title="Self-Attention: Three Learned Projections per Token"}
+::: {.slide title="自注意力：每个词元的三个可学习投影"}
 [Self-Attention Formulation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Three Distinct Roles from One Input $\mathbf{X} \in \mathbb{R}^{n \times d}$:**
+- **一个输入 $\mathbf{X} \in \mathbb{R}^{n \times d}$ 的三个不同角色：**
   $$\textrm{SelfAttention}(\mathbf{X}) = \mathrm{softmax}\!\left(\frac{(\mathbf{X}\mathbf{W}_q)(\mathbf{X}\mathbf{W}_k)^\top}{\sqrt{d_h}}\right)\mathbf{X}\mathbf{W}_v$$
-- **Query ($\mathbf{q}_i = \mathbf{x}_i \mathbf{W}_q$):** What contextual features position $i$ seeks.
-- **Key ($\mathbf{k}_j = \mathbf{x}_j \mathbf{W}_k$) & Value ($\mathbf{v}_j = \mathbf{x}_j \mathbf{W}_v$):** What position $j$ advertises and what content vector it returns when selected.
+- **查询（$\mathbf{q}_i = \mathbf{x}_i \mathbf{W}_q$）：** 位置 $i$ 寻求哪些上下文特征。
+- **键（$\mathbf{k}_j = \mathbf{x}_j \mathbf{W}_k$）与值（$\mathbf{v}_j = \mathbf{x}_j \mathbf{W}_v$）：** 位置 $j$ 宣传什么，以及被选中时返回什么内容向量。
 :::
 
 ::: {.col .fig}
@@ -761,15 +551,15 @@ Self-Attention, Multi-Head Attention, and Key–Value Sharing<br>**self-attentio
 :::
 :::
 
-::: {.slide title="Why Queries and Keys Require Separate Matrices"}
+::: {.slide title="为什么查询和键需要分开的矩阵"}
 [Asymmetry of Lookup]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Symmetric PSD Trap ($\mathbf{W}_q = \mathbf{W}_k = \mathbf{W}$):** Setting $\mathbf{u}_i = \mathbf{x}_i \mathbf{W}$ makes the score matrix $s_{ij} = \mathbf{u}_i^\top \mathbf{u}_j / \sqrt{d_h}$ symmetric and positive semidefinite.
-- **Cauchy–Schwarz Self-Affinity Bound:**
+- **对称 PSD 陷阱（$\mathbf{W}_q = \mathbf{W}_k = \mathbf{W}$）：** 令 $\mathbf{u}_i = \mathbf{x}_i \mathbf{W}$ 会使分数矩阵 $s_{ij} = \mathbf{u}_i^\top \mathbf{u}_j / \sqrt{d_h}$ 对称且半正定。
+- **Cauchy–Schwarz 自亲和界：**
   $$s_{ij} \le \sqrt{s_{ii}\,s_{jj}}$$
-- **Linguistic Failure Mode:** Scores are symmetric ($s_{ij} = s_{ji}$), and since $s_{ij} \le \max(s_{ii}, s_{jj})$ a verb and a noun can never *each* prefer the other over itself. Separate $\mathbf{W}_q \neq \mathbf{W}_k$ remove both limits.
+- **语言学上的失效模式：** 分数是对称的（$s_{ij} = s_{ji}$），且由于 $s_{ij} \le \max(s_{ii}, s_{jj})$，动词和名词不可能*各自*偏好对方胜过自己。分开的 $\mathbf{W}_q \neq \mathbf{W}_k$ 去掉了这两个限制。
 :::
 
 ::: {.col .fig}
@@ -778,65 +568,65 @@ Self-Attention, Multi-Head Attention, and Key–Value Sharing<br>**self-attentio
 :::
 :::
 
-::: {.slide title="Worked Example: One Head on a Five-Word Sentence"}
+::: {.slide title="实例：一个头在一个五词句子上"}
 [Tracing Self-Attention]{.kicker}
 
-Represent each word of *"Alice gave Bob the book"* by a $9\text{D}$ vector concatenating a $4\text{D}$ one-hot grammatical role and a $5\text{D}$ one-hot word indicator, with head width $d_h = 2$:
+用 $9\text{D}$ 向量表示 *"Alice gave Bob the book"* 中的每个词元：它由 $4\text{D}$ 独热语法角色和 $5\text{D}$ 独热词标识拼接而成，头宽 $d_h = 2$：
 
 ::: {.cols .vc}
 ::: {.col}
-| Token(s) | Grammatical Role | Query $\mathbf{x}_i\mathbf{W}_q$ | Key $\mathbf{x}_i\mathbf{W}_k$ |
+| 词元 | 语法角色 | 查询 $\mathbf{x}_i\mathbf{W}_q$ | 键 $\mathbf{x}_i\mathbf{W}_k$ |
 | :--- | :--- | :---: | :---: |
 | *Alice, Bob* | Person | $(1, -1)$ | $(1, 1)$ |
-| *gave* | Action (verb) | $(1, 1)$ | $(1, -1)$ |
+| *gave* | Action（动词） | $(1, 1)$ | $(1, -1)$ |
 | *book* | Thing | $(1, -1)$ | $(1, 1)$ |
 | *the* | Function word | $(0, 0)$ | $(0, 0)$ |
 :::
 
 ::: {.col}
-- **Scoring *gave*:** Its query $(1, 1)$ has dot product $2$ with each noun's key $(1, 1)$ and $0$ with *gave* and *the*.
-- **Scaling & Softmax:** Dividing by $\sqrt{2}$ gives scores $1.41$ on the three nouns and $0$ elsewhere, yielding weights $e^{1.41}/(3e^{1.41}+2) \approx \mathbf{0.29}$ per noun and $\mathbf{0.07}$ on *gave* and *the*.
+- **给 *gave* 打分：** 其查询 $(1, 1)$ 与每个名词的键 $(1, 1)$ 的点积为 $2$，与 *gave* 和 *the* 的点积为 $0$。
+- **缩放与 softmax：** 除以 $\sqrt{2}$ 使三个名词得到分数 $1.41$，其余为 $0$，得到每个名词权重 $e^{1.41}/(3e^{1.41}+2) \approx \mathbf{0.29}$，而 *gave* 和 *the* 的权重为 $\mathbf{0.07}$。
 :::
 :::
 :::
 
-::: {.slide title="Visualizing One Head on 'Alice gave Bob the book'"}
+::: {.slide title="可视化 'Alice gave Bob the book' 上的一个头"}
 [Geometry & Causal Masking]{.kicker}
 
-![One head of self-attention scoring "gave" against all five words.](../img/mdl-attention-self-attention.svg){.nostretch width=90%}
+![一个自注意力头对 "gave" 与全部五个词元打分的示意图。](../img/mdl-attention-self-attention.svg){.nostretch width=90%}
 :::
 
-::: {.slide title="Computing One Head on 'Alice gave Bob the book'"}
+::: {.slide title="计算 'Alice gave Bob the book' 上的一个头"}
 [Geometry & Causal Masking]{.kicker}
 
 @!multihead-attention-self-attention-1
 :::
 
-::: {.slide title="The Single-Head Bottleneck: The Copy-Both Task"}
+::: {.slide title="单头瓶颈：双重拷贝任务"}
 [Information-Theoretic Limit]{.kicker}
 
-In our sentence, *gave* received an equal blend $0.29\,\mathbf{v}_{\textrm{Alice}} + 0.29\,\mathbf{v}_{\textrm{Bob}} + 0.29\,\mathbf{v}_{\textrm{book}}$. To quantify why one head cannot disentangle multiple arguments, define the **copy-both task**:
+在我们的句子中，*gave* 收到了等权混合 $0.29\,\mathbf{v}_{\textrm{Alice}} + 0.29\,\mathbf{v}_{\textrm{Bob}} + 0.29\,\mathbf{v}_{\textrm{book}}$。为量化为什么一个头无法解耦多个论元，定义**双重拷贝任务**：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Setup:** Two source positions hold independent Gaussian values $\mathbf{v}_1, \mathbf{v}_2 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{d_v})$ with fixed position-only keys; one query must output $\mathbf{t} = [\mathbf{v}_1; \mathbf{v}_2] \in \mathbb{R}^{2d_v}$ via a linear readout.
-- **One-Mixture Bottleneck:** Because keys are fixed, a single head assigns fixed weights $(\alpha_1, \alpha_2)$ and hands the readout only *one* $d_v$-dimensional vector $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2$.
+- **设置：** 两个源位置持有独立的高斯值 $\mathbf{v}_1, \mathbf{v}_2 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{d_v})$，且键只依赖固定位置；一个查询必须通过线性读出输出 $\mathbf{t} = [\mathbf{v}_1; \mathbf{v}_2] \in \mathbb{R}^{2d_v}$。
+- **单混合瓶颈：** 由于键是固定的，单个头分配固定权重 $(\alpha_1, \alpha_2)$，只交给读出*一个* $d_v$ 维向量 $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2$。
 :::
 
 ::: {.col .fig}
-![One head produces a single blended mixture; two heads supply two independent mixtures.](../img/mdl-attention-one-head-averages.svg){.nostretch width=100%}
+![一个头产生单一混合混合；两个头提供两个独立混合。](../img/mdl-attention-one-head-averages.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Theorem: Any Single Head Loses Half the Variance"}
+::: {.slide title="定理：任何单个头都损失一半方差"}
 [Lower Bound Proof]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Optimal Bayes Estimator:** Given $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2$, the minimum MSE estimator of $\mathbf{v}_1$ is $\mathbb{E}[\mathbf{v}_1 \mid \mathbf{m}] = \frac{\alpha_1}{\alpha_1^2 + \alpha_2^2}\,\mathbf{m}$, leaving residual variance $\frac{\alpha_2^2}{\alpha_1^2 + \alpha_2^2}$.
-- **Conservation of Error:** Estimating $\mathbf{v}_2$ leaves residual variance $\frac{\alpha_1^2}{\alpha_1^2 + \alpha_2^2}$; their sum is $1$ out of target variance $2$, giving relative MSE **$1/2$** (RMS error $\sqrt{1/2} \approx 0.707$) for *every* $(\alpha_1, \alpha_2)$.
-- **Two Heads Invert Exactly:** Two distinct weightings form an invertible $2 \times 2$ mixing matrix.
+- **最优贝叶斯估计器：** 给定 $\mathbf{m} = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2$，$\mathbf{v}_1$ 的最小均方误差估计为 $\mathbb{E}[\mathbf{v}_1 \mid \mathbf{m}] = \frac{\alpha_1}{\alpha_1^2 + \alpha_2^2}\,\mathbf{m}$，留下残差方差 $\frac{\alpha_2^2}{\alpha_1^2 + \alpha_2^2}$。
+- **误差守恒：** 估计 $\mathbf{v}_2$ 留下残差方差 $\frac{\alpha_1^2}{\alpha_1^2 + \alpha_2^2}$；两者之和为 $1$，而目标方差为 $2$，因此对任意 $(\alpha_1, \alpha_2)$ 相对均方误差都是 **$1/2$**（均方根误差 $\sqrt{1/2} \approx 0.707$）。
+- **两个头精确反解：** 两个不同的权重构成一个可逆的 $2 \times 2$ 混合矩阵。
 :::
 
 ::: {.col .fig}
@@ -845,44 +635,44 @@ In our sentence, *gave* received an equal blend $0.29\,\mathbf{v}_{\textrm{Alice
 :::
 :::
 
-::: {.slide title="Two Heads Invert the Mixture to Machine Precision"}
+::: {.slide title="两个头把混合反解到机器精度"}
 [Empirical Verification]{.kicker}
 
-Two heads with distinct weightings (even soft ones like $(0.88, 0.12)$ and $(0.12, 0.88)$) supply two linearly independent mixtures $[\mathbf{m}_1; \mathbf{m}_2] \in \mathbb{R}^{2d_v}$ that a linear readout inverts to `float32` precision:
+两个具有不同权重的头（即使是软的，如 $(0.88, 0.12)$ 和 $(0.12, 0.88)$）提供两个线性独立的混合 $[\mathbf{m}_1; \mathbf{m}_2] \in \mathbb{R}^{2d_v}$，线性读出可把它们反解到 `float32` 精度：
 
 @!multihead-attention-one-head-must-average-1
 
 ::: {.d2l-note .rule}
-Recovering $k$ independent $d_v$-dimensional values requires two resources simultaneously: (1) **at least $k$ linearly independent attention weightings** ($\operatorname{rank}(\mathbf{A}) = k$), and (2) **at least $k\,d_v$ total output coordinates** (room).
+检索 $k$ 个相互独立的 $d_v$ 维值需要两种资源同时具备：(1) **至少 $k$ 个线性无关的注意力权重**（$\operatorname{rank}(\mathbf{A}) = k$），以及 (2) **至少 $k\,d_v$ 个输出坐标**（空间）。
 :::
 :::
 
-::: {.slide title="Multi-Head Attention: Parallel Subspace Lookups"}
+::: {.slide title="多头注意力：并行子空间查找"}
 [Multi-Head Architecture]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Subspace Projections ($i = 1, \ldots, H$):** Each head $i$ projects $\mathbf{X} \in \mathbb{R}^{n \times d}$ into width $d_h = d/H$ via $\mathbf{W}_i^{(q)}, \mathbf{W}_i^{(k)}, \mathbf{W}_i^{(v)} \in \mathbb{R}^{d \times d_h}$:
+- **子空间投影（$i = 1, \ldots, H$）：** 每个头 $i$ 通过 $\mathbf{W}_i^{(q)}, \mathbf{W}_i^{(k)}, \mathbf{W}_i^{(v)} \in \mathbb{R}^{d \times d_h}$ 把 $\mathbf{X} \in \mathbb{R}^{n \times d}$ 投影为宽度 $d_h = d/H$：
   $$\mathbf{Z}_i = \mathrm{softmax}\!\left(\frac{(\mathbf{X}\mathbf{W}_i^{(q)})(\mathbf{X}\mathbf{W}_i^{(k)})^\top}{\sqrt{d_h}}\right)\mathbf{X}\mathbf{W}_i^{(v)}$$
-- **Concatenation & Output Projection:** Concatenate all $H$ head outputs into $n \times H d_h$ and mix across heads with $\mathbf{W}_o \in \mathbb{R}^{H d_h \times d}$:
+- **拼接与输出投影：** 把全部 $H$ 个头的输出拼接为 $n \times H d_h$，并用 $\mathbf{W}_o \in \mathbb{R}^{H d_h \times d}$ 跨头混合：
   $$\textrm{MHA}(\mathbf{X}) = [\mathbf{Z}_1, \ldots, \mathbf{Z}_H]\,\mathbf{W}_o \in \mathbb{R}^{n \times d}$$
 :::
 
 ::: {.col .fig}
-![Multi-head attention runs H parallel subspace lookups and projects their concatenated outputs.](../img/mdl-attention-multi-head.svg){.nostretch width=100%}
+![多头注意力运行 H 次并行子空间查找并投影其拼接后的输出。](../img/mdl-attention-multi-head.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Parameter and FLOP Counts Are Independent of H"}
+::: {.slide title="参数量与 FLOP 计数不依赖于 H"}
 [Computational Complexity]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Leading Complexity (with $d_h = d / H$):**
+- **主要复杂度（取 $d_h = d / H$）：**
   $$\textrm{Params} = 4d^2, \qquad \textrm{FLOPs} = 8nd^2 + 4n^2 d$$
-- **GPT-2 Small Layer ($d = 768, n = 1{,}024$):** $2.36\text{M}$ parameters, $4.83\text{ GFLOPs}$ for projections, and $3.22\text{ GFLOPs}$ for scores and value mixing—identical whether $H = 1$ or $H = 12$.
-- **Why Not $H = d$ ($d_h = 1$)?** At $d_h = 1$, scalar scores $q_i k_j$ are monotone in $k_j$, so queries can only sharpen onto extremal keys.
+- **GPT-2 small 层（$d = 768, n = 1{,}024$）：** $2.36\text{M}$ 参数、投影 $4.83\text{ GFLOPs}$、分数与值混合 $3.22\text{ GFLOPs}$——无论 $H = 1$ 还是 $H = 12$ 都相同。
+- **为什么不能取 $H = d$（$d_h = 1$）？** 在 $d_h = 1$ 时，标量分数 $q_i k_j$ 对 $k_j$ 单调，因此查询只能聚焦到极端键上。
 :::
 
 ::: {.col .fig}
@@ -891,66 +681,66 @@ Recovering $k$ independent $d_v$-dimensional values requires two resources simul
 :::
 :::
 
-::: {.slide title="Comparing Convolution, Recurrence, and Attention"}
+::: {.slide title="比较卷积、循环与注意力"}
 [Sequence Layer Taxonomy]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| Layer Type | FLOP Complexity | Sequential Steps | Max Path Length |
+| 层类型 | FLOP 复杂度 | 顺序步骤 | 最大路径长度 |
 | :--- | :--- | :---: | :---: |
-| **1D Conv (kernel $k$)** | $O(knd^2)$ | $O(1)$ | $O(n/k)$ |
-| **Recurrence (RNN)** | $O(nd^2)$ | $O(n)$ | $O(n)$ |
-| **Self-Attention** | $O(nd^2 + n^2d)$ | **$O(1)$** | **$O(1)$** |
+| **1D 卷积（核 $k$）** | $O(knd^2)$ | $O(1)$ | $O(n/k)$ |
+| **循环（RNN）** | $O(nd^2)$ | $O(n)$ | $O(n)$ |
+| **自注意力** | $O(nd^2 + n^2d)$ | **$O(1)$** | **$O(1)$** |
 
-- Self-attention achieves both $O(1)$ parallel training depth and $O(1)$ direct token-to-token path length; its $4n^2d$ term overtakes $8nd^2$ only when $n > 2d$.
+- 自注意力同时达到 $O(1)$ 的并行训练深度和 $O(1)$ 的直接词元到词元路径长度；只有当 $n > 2d$ 时其 $4n^2d$ 项才超过 $8nd^2$。
 :::
 
 ::: {.col .fig}
-![Connectivity, path length, and parallelism of convolution, recurrence, and self-attention.](../img/mdl-attention-cnn-rnn-self-attention.svg){.nostretch width=100%}
+![卷积、循环与自注意力的连接、路径长度与并行度。](../img/mdl-attention-cnn-rnn-self-attention.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Vectorizing Heads via Tensor Reshape and Transpose"}
+::: {.slide title="通过张量重塑与转置把头向量化"}
 [Batched Head Axis]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Instead of launching $H$ separate matrix multiplications in a Python loop, we project all heads at once into `(batch, n, H * d_h)`.
-- **`split_heads`:** Reshapes the feature axis into `(batch, n, H, d_h)` and transposes axes `1` and `2` to `(batch, H, n, d_h)` so `H` acts as a batch dimension.
-- **`merge_heads`:** Swaps axes `1` and `2` back and flattens `(H, d_h)` to `H * d_h` before $\mathbf{W}_o$.
+- 与其在 Python 循环中启动 $H$ 次独立的矩阵乘法，不如把全部头一次性投影为 `(batch, n, H * d_h)`。
+- **`split_heads`：** 把特征轴重塑为 `(batch, n, H, d_h)` 并转置第 `1`、`2` 轴为 `(batch, H, n, d_h)`，使 `H` 成为批维度。
+- **`merge_heads`：** 在 $\mathbf{W}_o$ 之前把第 `1`、`2` 轴换回，并把 `(H, d_h)` 展平为 `H * d_h`。
 :::
 
 ::: {.col .fig}
-![Splitting a projected (n, d) tensor into H heads of width d_h = d/H.](../img/mdl-attention-head-split.svg){.nostretch width=100%}
+![把投影后的 (n, d) 张量切成宽度为 d_h = d/H 的 H 个头。](../img/mdl-attention-head-split.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Implementing MultiHeadAttention"}
+::: {.slide title="实现 MultiHeadAttention"}
 [Module Implementation]{.kicker}
 
-One module covers multi-head (`num_kv_heads = num_heads`) and grouped-query attention (`num_kv_heads < num_heads`). The constructor sizes the key and value projections for `num_kv_heads`:
+一个模块同时覆盖多头（`num_kv_heads = num_heads`）和分组查询注意力（`num_kv_heads < num_heads`）。构造函数为 `num_kv_heads` 设定键和值投影的宽度：
 
 @-multihead-attention-implementation-1[1-16]
 :::
 
-::: {.slide title="Implementing MultiHeadAttention (cont.)"}
+::: {.slide title="实现 MultiHeadAttention（续）"}
 [Module Implementation]{.kicker}
 
-The forward pass splits heads, repeats each key–value head across its query group, and attends:
+前向传播把头切分、把每个键--值头在其查询组内重复，并做注意力计算：
 
 @multihead-attention-implementation-1[17-]
 :::
 
-::: {.slide title="Pitfall: Reshaping Directly to (B, H, n, d_h)"}
+::: {.slide title="陷阱：直接重塑为 (B, H, n, d_h)"}
 [Silent Tensor Bug]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Correct (reshape, then swap axes 1 and 2):** Splits each token's $d$-vector into $H$ blocks of width $d_h$.
-- **Buggy (`X.reshape(B, H, n, d_h)`):** Because memory is row-major along the sequence axis $n$, reshaping directly packs the first $n/H$ *tokens* into "head 0".
-- **Insidious Shape Match:** Both return `(B, H, n, d_h)`, so no shape check catches the bug.
+- **正确（先 reshape，再交换第 1、2 轴）：** 把每个词元的 $d$ 维向量切成 $H$ 个宽度为 $d_h$ 的块。
+- **有 bug（`X.reshape(B, H, n, d_h)`）：** 由于内存沿序列轴 $n$ 按行主序排列，直接重塑会把前 $n/H$ 个*词元*打包进"头 0"。
+- **隐蔽的形状匹配：** 两者都返回 `(B, H, n, d_h)`，因此没有形状检查能发现这个 bug。
 :::
 
 ::: {.col .fig}
@@ -961,52 +751,52 @@ The forward pass splits heads, repeats each key–value head across its query gr
 @multihead-attention-implementation-2
 :::
 
-::: {.slide title="Trained Multi-Head Layers on the Copy-Both Task"}
+::: {.slide title="双重拷贝任务上训练好的多头层"}
 [Empirical Verification]{.kicker}
 
-We train `MultiHeadAttention` ($d = 16$, values $d_v = 8$ padded to $16$, all models having $4 \times 16^2 = 1{,}024$ parameters) for $2{,}000$ Adam steps on the copy-both task:
+我们在双重拷贝任务上训练 `MultiHeadAttention`（$d = 16$，值 $d_v = 8$ 填充到 $16$，所有模型都有 $4 \times 16^2 = 1{,}024$ 个参数），并进行 $2{,}000$ 步 Adam 优化：
 
 @!multihead-attention-learned-heads-on-the-copy-both-task-2
 
-- **$H = 1$ Head:** Stalls at relative error $0.71 \approx \sqrt{1/2}$ with attention weights near $(0.50, 0.50)$, matching our theorem.
-- **$H \in \{2, 4\}$ Heads:** Specialize automatically (one head places $> 0.80$ weight on $\mathbf{v}_1$ while another places $< 0.20$ on $\mathbf{v}_1$), driving relative error down to `float32` rounding ($\sim 10^{-7}$).
+- **$H = 1$ 个头：** 在相对误差 $0.71 \approx \sqrt{1/2}$ 处停滞，注意力权重接近 $(0.50, 0.50)$，与我们的定理相符。
+- **$H \in \{2, 4\}$ 个头：** 自动特化（一个头对 $\mathbf{v}_1$ 赋予 $> 0.80$ 的权重，另一个对 $\mathbf{v}_1$ 赋予 $< 0.20$ 的权重），把相对误差压到 `float32` 舍入水平（$\sim 10^{-7}$）。
 :::
 
-::: {.slide title="Grouped-Query (GQA) and Multi-Query Attention (MQA)"}
+::: {.slide title="分组查询（GQA）与多查询注意力（MQA）"}
 [Key–Value Head Sharing]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The Generation Bottleneck:** Autoregressive decoding caches past keys and values in GPU memory ($2 \cdot H \cdot d_h$ floats per token per layer).
-- **GQA ($H_{\textrm{kv}} < H$) and MQA ($H_{\textrm{kv}} = 1$):** Share each key–value head across a group of $H / H_{\textrm{kv}}$ query heads, cutting the KV cache by $H / H_{\textrm{kv}}$ (e.g., $36\text{ KiB} \to 12\text{ KiB}$/token in 16-bit GPT-2 small when $12 \to 4$).
-- **Subspace Capacity Condition:** Shared value heads span $H_{\textrm{kv}} d_h$ coordinates per token, so copying $d_v$-dimensional values requires $H_{\textrm{kv}} d_h \ge d_v$:
+- **生成瓶颈：** 自回归解码把过往的键和值缓存在 GPU 内存中（每词元每层 $2 \cdot H \cdot d_h$ 个浮点数）。
+- **GQA（$H_{\textrm{kv}} < H$）与 MQA（$H_{\textrm{kv}} = 1$）：** 让每个键—值头被 $H / H_{\textrm{kv}}$ 个查询头共享，把 KV 缓存按 $H / H_{\textrm{kv}}$ 削减（例如 16 位 GPT-2 small 中 $12 \to 4$ 时 $36\text{ KiB} \to 12\text{ KiB}$/词元）。
+- **子空间容量条件：** 共享的值头每个词元覆盖 $H_{\textrm{kv}} d_h$ 个坐标，因此拷贝 $d_v$ 维的值要求 $H_{\textrm{kv}} d_h \ge d_v$：
 :::
 
 ::: {.col .fig}
-![MHA, GQA, and MQA key–value head sharing topologies.](../img/mdl-transformers-gqa.svg){.nostretch width=100%}
+![MHA、GQA 与 MQA 的键—值头共享拓扑。](../img/mdl-transformers-gqa.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Testing Key–Value Head Sharing on Copy-Both"}
+::: {.slide title="在双重拷贝任务上测试键—值头共享"}
 [GQA & MQA Experiments]{.kicker}
 
-Evaluating $(H, H_{\textrm{kv}}) \in \{(2, 1), (4, 2), (4, 1)\}$ with $d = 16$ and $d_v = 8$ verifies the subspace capacity threshold $H_{\textrm{kv}} d_h \ge d_v$:
+对 $d = 16$、$d_v = 8$ 评估 $(H, H_{\textrm{kv}}) \in \{(2, 1), (4, 2), (4, 1)\}$，验证子空间容量阈值 $H_{\textrm{kv}} d_h \ge d_v$：
 
 @!multihead-attention-sharing-keys-and-values
 
-- **Sufficient Value Width ($(2, 1)$ and $(4, 2)$):** Both have $H_{\textrm{kv}} d_h = 8 = d_v$ and solve the copy-both task to machine precision ($\sim 10^{-7}$) using only $768$ parameters instead of $1{,}024$.
-- **Value Bottleneck ($(4, 1)$):** Has four query heads (four distinct weightings) but only $H_{\textrm{kv}} d_h = 1 \times 4 = 4 < 8$ shared value coordinates, returning to the $0.71$ error bound.
+- **足够的值宽（$(2, 1)$ 与 $(4, 2)$）：** 两者都有 $H_{\textrm{kv}} d_h = 8 = d_v$，用 $768$ 个参数而不是 $1{,}024$ 个即以机器精度（$\sim 10^{-7}$）解决双重拷贝任务。
+- **值瓶颈（$(4, 1)$）：** 有四个查询头（四个不同的权重），但只有 $H_{\textrm{kv}} d_h = 1 \times 4 = 4 < 8$ 个共享值坐标，回到 $0.71$ 的误差界。
 :::
 
-::: {.slide title="Self-Attention vs. Cross-Attention"}
+::: {.slide title="自注意力 vs. 交叉注意力"}
 [Input Routing]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Self-Attention (`attention(X, X, X)`):** Queries, keys, and values all come from the same sequence $\mathbf{X} \in \mathbb{R}^{n \times d}$, producing an $n \times n$ score matrix.
-- **Cross-Attention (`attention(A, B, B)`):** Queries come from target $\mathbf{A} \in \mathbb{R}^{n \times d}$ while keys and values come from source $\mathbf{B} \in \mathbb{R}^{m \times d}$, producing an $n \times m$ score matrix.
-- **Source Permutation Invariance:** In unmasked cross-attention, permuting rows of $\mathbf{B} \mapsto \boldsymbol{\Pi}\mathbf{B}$ leaves the output at every query of $\mathbf{A}$ unchanged.
+- **自注意力（`attention(X, X, X)`）：** 查询、键和值都来自同一个序列 $\mathbf{X} \in \mathbb{R}^{n \times d}$，产生 $n \times n$ 分数矩阵。
+- **交叉注意力（`attention(A, B, B)`）：** 查询来自目标 $\mathbf{A} \in \mathbb{R}^{n \times d}$，键和值来自源 $\mathbf{B} \in \mathbb{R}^{m \times d}$，产生 $n \times m$ 分数矩阵。
+- **源置换不变性：** 在无掩码的交叉注意力中，把 $\mathbf{B}$ 的行置换为 $\boldsymbol{\Pi}\mathbf{B}$，不影响 $\mathbf{A}$ 每个查询处的输出。
 :::
 
 ::: {.col .fig .big}
@@ -1015,33 +805,33 @@ Evaluating $(H, H_{\textrm{kv}}) \in \{(2, 1), (4, 2), (4, 1)\}$ with $d = 16$ a
 :::
 :::
 
-::: {.slide title="Concept Check: Heads, FLOPs, and GQA Capacity"}
+::: {.slide title="概念检查：头、FLOP 与 GQA 容量"}
 [Check Your Understanding]{.kicker}
 
-Test your understanding of multi-head scaling and capacity bounds:
+检验你对多头缩放与容量界的理解：
 
-1. **FLOP Crossover:** For a layer with hidden width $d = 4{,}096$ and $H = 32$ heads ($d_h = 128$), at what sequence length $n$ does the quadratic score-and-mix FLOP count ($4n^2 d$) equal the linear QKVO projection FLOP count ($8nd^2$)? Does changing $H$ to $64$ alter this crossover?
-2. **General $k$-Value Copy Bound:** If a single query uses $H$ heads with fixed attention weight matrix $\mathbf{A} \in \mathbb{R}^{H \times k}$ to retrieve $k$ independent Gaussian values $[\mathbf{v}_1; \ldots; \mathbf{v}_k]$, what is the minimum relative squared error?
-3. **Word-Order Invariance:** If we swap *Alice* and *Bob* to form *"Bob gave Alice the book"*, does the unmasked self-attention output at *gave* change with $H = 12$ heads?
+1. **FLOP 交叉点：** 对隐藏宽度 $d = 4{,}096$、$H = 32$ 个头（$d_h = 128$）的层，二次的分数与混合 FLOP 数（$4n^2 d$）等于线性的 QKVO 投影 FLOP 数（$8nd^2$）的序列长度 $n$ 是多少？把 $H$ 改为 $64$ 会改变这个交叉点吗？
+2. **一般 $k$ 值拷贝界：** 如果一个查询用 $H$ 个头和固定注意力权重矩阵 $\mathbf{A} \in \mathbb{R}^{H \times k}$ 检索 $k$ 个独立的高斯值 $[\mathbf{v}_1; \ldots; \mathbf{v}_k]$，最小相对平方误差是多少？
+3. **词序不变性：** 如果交换 *Alice* 和 *Bob* 构成 *"Bob gave Alice the book"*，*gave* 处的无掩码自注意力输出会在 $H = 12$ 个头下改变吗？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$n = 2d = 8{,}192$ tokens** ($4n^2d = 8nd^2 \iff n = 2d$). Changing $H$ to $64$ leaves both leading FLOP counts and the crossover unchanged.
-2. **$1 - \operatorname{rank}(\mathbf{A}) / k$** (provided the output has room $H d_h \ge k d_v$); for $H = 1$ and $k = 2$, $\operatorname{rank}(\mathbf{A}) = 1$ gives $1 - 1/2 = 1/2$.
-3. **No.** Swapping two tokens permutes their keys and values together across every head, so the weighted sum at *gave* is identical—motivating positional encodings (§{sec_positional-information}).
+1. **$n = 2d = 8{,}192$ 个词元**（$4n^2d = 8nd^2 \iff n = 2d$）。把 $H$ 改为 $64$ 不改变两个主要 FLOP 计数和交叉点。
+2. **$1 - \operatorname{rank}(\mathbf{A}) / k$**（前提是输出有足够空间 $H d_h \ge k d_v$）；对 $H = 1$、$k = 2$，$\operatorname{rank}(\mathbf{A}) = 1$ 给出 $1 - 1/2 = 1/2$。
+3. **不会。** 交换两个词元会在每个头上同时置换它们的键和值，因此 *gave* 处的加权和完全相同——这正是需要位置编码的原因（§{sec_positional-information}）。
 :::
 :::
 
-::: {.slide title="Summary: Self-Attention and Multiple Heads"}
+::: {.slide title="总结：自注意力与多头"}
 [Key Takeaways]{.kicker}
 
-| Concept / Variant | Mathematical Form / Dimension | Parameters & FLOPs | Key Capability / Bottleneck |
+| 概念 / 变体 | 数学形式 / 维度 | 参数与 FLOPs | 关键能力 / 瓶颈 |
 | :--- | :--- | :--- | :--- |
-| **Single Head ($H=1$)** | $\mathrm{softmax}\!\left(\frac{\mathbf{X}\mathbf{W}_q(\mathbf{X}\mathbf{W}_k)^\top}{\sqrt{d_h}}\right)\mathbf{X}\mathbf{W}_v$ | $3d d_h$ params; $O(nd d_h + n^2 d_h)$ | Forms 1 mixture per query; $\ge 1/2$ MSE on 2-value copy |
-| **Separate $\mathbf{W}_q \neq \mathbf{W}_k$** | Asymmetric score matrix $\mathbf{Q}\mathbf{K}^\top$ | Decouples query and key subspaces | Escapes the PSD bound $s_{ij} \le \sqrt{s_{ii}s_{jj}}$ of shared maps |
-| **Multi-Head (MHA)** | $[\mathbf{Z}_1, \ldots, \mathbf{Z}_H]\mathbf{W}_o$, $d_h = d/H$ | **$4d^2$ params; $8nd^2 + 4n^2d$ FLOPs** | $H$ distinct mixtures per query at $H$-independent cost |
-| **Grouped-Query (GQA)** | $H$ query heads share $H_{\textrm{kv}}$ KV heads | $(2 + 2 H_{\textrm{kv}}/H)d^2$ params | Cuts generation KV cache by $H/H_{\textrm{kv}}$; needs $H_{\textrm{kv}}d_h \ge d_v$ |
-| **Multi-Query (MQA)** | All $H$ query heads share $H_{\textrm{kv}} = 1$ KV head | $(2 + 2/H)d^2$ params | Maximum $H\times$ KV-cache reduction |
-| **Cross-Attention** | `attention(A, B, B)` ($n$ queries, $m$ keys) | $O((n+m)d^2 + nmd)$ FLOPs | Routes information from source $\mathbf{B}$ to target $\mathbf{A}$ |
+| **单头（$H=1$）** | $\mathrm{softmax}\!\left(\frac{\mathbf{X}\mathbf{W}_q(\mathbf{X}\mathbf{W}_k)^\top}{\sqrt{d_h}}\right)\mathbf{X}\mathbf{W}_v$ | $3d d_h$ 参数；$O(nd d_h + n^2 d_h)$ | 每个查询形成 1 个混合；双值拷贝上 $\ge 1/2$ 均方误差 |
+| **分开的 $\mathbf{W}_q \neq \mathbf{W}_k$** | 非对称分数矩阵 $\mathbf{Q}\mathbf{K}^\top$ | 解耦合查询与键子空间 | 逃逸共享映射的 PSD 界 $s_{ij} \le \sqrt{s_{ii}s_{jj}}$ |
+| **多头（MHA）** | $[\mathbf{Z}_1, \ldots, \mathbf{Z}_H]\mathbf{W}_o$，$d_h = d/H$ | **$4d^2$ 参数；$8nd^2 + 4n^2d$ FLOPs** | 每个查询 $H$ 个不同混合，且代价与 $H$ 无关 |
+| **分组查询（GQA）** | $H$ 个查询头共享 $H_{\textrm{kv}}$ 个 KV 头 | $(2 + 2 H_{\textrm{kv}}/H)d^2$ 参数 | 按 $H/H_{\textrm{kv}}$ 削减生成 KV 缓存；需要 $H_{\textrm{kv}}d_h \ge d_v$ |
+| **多查询（MQA）** | 全部 $H$ 个查询头共享 $H_{\textrm{kv}} = 1$ 个 KV 头 | $(2 + 2/H)d^2$ 参数 | KV 缓存最大 $H\times$ 削减 |
+| **交叉注意力** | `attention(A, B, B)`（$n$ 个查询，$m$ 个键） | $O((n+m)d^2 + nmd)$ FLOPs | 把信息从源 $\mathbf{B}$ 路由到目标 $\mathbf{A}$ |
 :::

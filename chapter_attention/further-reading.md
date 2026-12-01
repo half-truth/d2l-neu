@@ -1,245 +1,87 @@
-# Further Reading
+# 延伸阅读
 :label:`sec_attention-further-reading`
 
-The preceding sections developed one representative design for each layer
-component: softmax lookup (:numref:`sec_queries-keys-values`), scaled
-dot-product scoring and masking (:numref:`sec_attention-scoring-functions`),
-multi-head and grouped-query self-attention (:numref:`sec_multihead-attention`),
-positional encodings (:numref:`sec_positional-information`), tiled online
-softmax (:numref:`sec_attention-at-scale`), sliding-window and linear
-attention (:numref:`sec_windowed-linear-attention`), and mechanistic circuits
-(:numref:`sec_what-attention-computes`). This section surveys closely related
-variants, architectural refinements in modern open-weights models, and primary
-literature.
+前面各节为每个层组件发展了一种代表性设计：softmax 查找（:numref:`sec_queries-keys-values`）、缩放点积打分与掩码（:numref:`sec_attention-scoring-functions`）、多头与分组查询自注意力（:numref:`sec_multihead-attention`）、位置编码（:numref:`sec_positional-information`）、分块在线 softmax（:numref:`sec_attention-at-scale`）、滑窗与线性注意力（:numref:`sec_windowed-linear-attention`），以及机制电路（:numref:`sec_what-attention-computes`）。本节综述密切相关的变体、现代开放权重模型的架构精修，以及原始文献。
 
-## The Lookup and Its Normalization
+## 查找及其归一化
 
-### Attention as Associative Memory
+### 注意力作为关联记忆
 
-:citet:`Ramsauer.Schafl.Lehner.ea.2021` connect softmax attention to classical
-associative memories by showing that one step of softmax attention corresponds
-to a single update of a continuous *modern Hopfield network* whose stored
-patterns are the key/value rows. The inverse temperature ($1/\sigma^2$ in
-kernel regression, $1/\sqrt{d}$ in dot-product attention) determines whether
-the fixed points are individual stored patterns (high inverse temperature) or
-metastable averages over multiple patterns (low inverse temperature). Using
-this lens, they observe that early layers in pretrained encoders such as BERT
-predominantly operate in the broad-averaging regime, whereas deeper layers
-operate in the sharp-retrieval regime. Adaptive kernel bandwidths
-:cite:`Silverman86` correspond to query- or head-dependent softmax
-temperatures.
+:citet:`Ramsauer.Schafl.Lehner.ea.2021` 把 softmax 注意力与经典关联记忆联系起来，表明 softmax 注意力的一步对应于连续*现代 Hopfield 网络*的一次更新，其存储的模式即键/值行。逆温度（核回归中的 $1/\sigma^2$、点积注意力中的 $1/\sqrt{d}$）决定不动点是单个存储模式（高逆温度）还是多模式的亚稳平均（低逆温度）。借这一视角，他们观察到预训练编码器（如 BERT）的早期层主要在宽泛平均区间运行，而更深层在锐利检索区间运行。自适应核带宽 :cite:`Silverman86` 对应于查询或头相关的 softmax 温度。
 
-### Monotone Alignment
+### 单调对齐
 
-A year before :citet:`Bahdanau.Cho.Bengio.2014` introduced unconstrained
-content-based alignment for machine translation, :citet:`Graves.2013`
-introduced a differentiable *monotone* location-based attention mechanism for
-handwriting synthesis, parameterizing a mixture of Gaussian windows whose mean
-positions advance monotonically with each pen stroke—an inductive bias suited
-to speech and handwriting (:cite:`rabiner1993fundamentals`) but too
-restrictive for word-order inversions in translation
-(:numref:`subsec_learned-alignment`).
+在 :citet:`Bahdanau.Cho.Bengio.2014` 为机器翻译引入无约束的内容对齐前一年，:citet:`Graves.2013` 为手写合成引入了一个可微分的*单调*基于位置的注意力机制，把 Gaussian 窗口的混合参数化，使其均值位置随每一笔笔划单调前进——这一归纳偏置适合语音与手写（:cite:`rabiner1993fundamentals`），但对翻译中的词序倒置过于限制（:numref:`subsec_learned-alignment`）。
 
-### Weights That Need Not Sum to One
+### 无需和为 1 的权重
 :label:`subsec_attention-fr-sinks`
 
-Because a softmax row must sum to one, a query with no relevant keys often
-dumps its probability mass onto the initial token—the *attention sink* of
-:numref:`subsec_cross-attention-alignment` and
-:numref:`sec_what-attention-computes` (see also :numref:`subsec_kv-cache-sinks`).
-:citet:`Sun.Chen.Kolter.ea.2024` link attention sinks to massive outlier
-activations in the residual stream that act as implicit bias terms, while
-:citet:`Barbero.Arroyo.Gu.ea.2025` argue that sinks prevent representation
-collapse in deep long-context transformers by providing a no-op target.
+由于 softmax 行必须和为 1，一个没有相关键的查询常把概率质量倾倒到初始 token——即 :numref:`subsec_cross-attention-alignment` 与 :numref:`sec_what-attention-computes` 中的*注意力沉*（另见 :numref:`subsec_kv-cache-sinks`）。:citet:`Sun.Chen.Kolter.ea.2024` 把注意力沉与残差流中充当隐式偏置项的大离群激活联系起来，而 :citet:`Barbero.Arroyo.Gu.ea.2025` 论证沉通过提供一个无操作目标、防止深度长上下文 transformer 中的表示坍缩。
 
-Several recent designs relax the unit-sum constraint so heads can idle without
-an input token sink:
+若干近期设计放宽单位求和约束，使头可以在没有输入 token 沉的情况下闲置：
 
-* **Sigmoid attention** :cite:`Ramapuram.Danieli.Dhekane.ea.2025` replaces
-  the row-wise softmax with an elementwise logistic sigmoid shifted by
-  $-\log n$, initializing weights near $1/(n + 1)$.
-* **Gated attention** :cite:`Qiu.Wang.Zheng.ea.2025`, used in Qwen3-Next
-  :cite:`Qwen.Team.2025`, multiplies each head's softmax output by an
-  input-dependent sigmoid gate.
-* **Learnable sink logits**, used in `gpt-oss` :cite:`OpenAI.2025`, append a
-  trainable virtual key score to the softmax denominator with no associated
-  value vector.
-* **Differential attention** :cite:`Ye.Dong.Xia.ea.2025` subtracts two
-  softmax distributions per head to cancel common-mode background weight on
-  irrelevant keys.
+* **Sigmoid 注意力** :cite:`Ramapuram.Danieli.Dhekane.ea.2025` 用平移 $-\log n$ 的逐元素 logistic sigmoid 取代行 softmax，把权重初始化在 $1/(n + 1)$ 附近。
+* **门控注意力** :cite:`Qiu.Wang.Zheng.ea.2025`（用于 Qwen3-Next :cite:`Qwen.Team.2025`）把每个头的 softmax 输出乘以输入相关的 sigmoid 门。
+* **可学习沉 logit**（用于 `gpt-oss` :cite:`OpenAI.2025`）在 softmax 分母中附加一个可训练的虚拟键分数，不带关联的值向量。
+* **差分注意力** :cite:`Ye.Dong.Xia.ea.2025` 每头减去两个 softmax 分布，以抵消无关键上的共模背景权重。
 
-## Self-Attention and Heads
+## 自注意力与头
 
-### Origins and Head Redundancy
+### 起源与头冗余
 
-Self-attention evolved from *intra-attention* recurrences
-:cite:`Cheng.Dong.Lapata.2016`, recurrence-free decomposable attention for
-natural language inference :cite:`Parikh.Tackstrom.Das.ea.2016`, and
-multi-row sentence embeddings with diversity penalties
-:cite:`Lin.Feng.Santos.ea.2017`, before :citet:`Vaswani.Shazeer.Parmar.ea.2017`
-unified projected multi-head self-attention in the Transformer.
+自注意力从*内部注意力*递推 :cite:`Cheng.Dong.Lapata.2016`、无递推的可分解注意力 :cite:`Parikh.Tackstrom.Das.ea.2016`、以及带多样性惩罚的多行句子嵌入 :cite:`Lin.Feng.Santos.ea.2017` 演化而来，直到 :citet:`Vaswani.Shazeer.Parmar.ea.2017` 在 Transformer 中统一了投影式多头自注意力。
 
-While multiple heads are essential to overcome the single-mixture bottleneck
-(:numref:`subsec_one-mixture-bottleneck`), trained models often exhibit
-substantial head redundancy at test time: :citet:`Michel.Levy.Neubig.2019`
-and :citet:`Voita.Talbot.Moiseev.ea.2019` showed that a large fraction of
-heads in BERT and NMT models can be pruned post hoc with minimal degradation,
-leaving a core of positional, syntactic, and rare-word heads. In modern
-architectures, parameter and cache efficiency is achieved prior to training
-via grouped-query attention (:numref:`subsec_kv-head-sharing`,
-:numref:`sec_kv-cache-reduction`).
+尽管多个头对克服单混合瓶颈是必需的（:numref:`subsec_one-mixture-bottleneck`），训练好的模型在测试时往往表现出大量头冗余：:citet:`Michel.Levy.Neubig.2019` 与 :citet:`Voita.Talbot.Moiseev.ea.2019` 证明 BERT 与 NMT 模型中的大头比例可在事后剪枝而几乎不降性能，留下位置、句法与稀有词头的内核。在现代架构中，参数与缓存效率在训练前经分组查询注意力实现（:numref:`subsec_kv-head-sharing`、:numref:`sec_kv-cache-reduction`）。
 
-## Positions
+## 位置
 
-### Learned Relative Positions
+### 可学习相对位置
 
-Before RoPE, relative offsets were injected via trainable per-offset key
-embeddings :cite:`shaw2018self`, skew-indexed relative logits in the Music
-Transformer :cite:`huang2018music`, or logarithmic distance-bucket scalar
-biases in T5 :cite:`raffel2020exploring`. ALiBi replaced learned buckets with
-fixed linear slopes, and RoPE achieved exact offset-only score dependence via
-parameter-free coordinate rotations.
+在 RoPE 之前，相对偏移经可训练的逐偏移键嵌入注入 :cite:`shaw2018self`、Music Transformer 中的斜索引相对 logit :cite:`huang2018music`、或 T5 中的对数距离桶标量偏置 :cite:`raffel2020exploring`。ALiBi 用固定线性斜率取代可学习桶，而 RoPE 经无参数坐标旋转实现精确的偏移-only 得分依赖。
 
-### RoPE in Trained Models
+### 训练模型中的 RoPE
 :label:`subsec_attention-fr-rope`
 
-Open-weights models have progressively increased the RoPE base frequency $b$
-to support longer contexts: from $b = 10^4$ in Llama 2 to $5 \times 10^5$ in
-Llama 2 Long :cite:`Xiong.Liu.Molybog.ea.2024` and Llama 3
-:cite:`Grattafiori.Dubey.Jauhri.ea.2024`, and $10^6$ in the global layers of
-Gemma 3 :cite:`Gemma.Team.2025`. Increasing $b$ shifts more coordinate pairs
-into the slow regime whose wavelength exceeds the training window
-(:numref:`subsec_pos-context-extension`).
-:citet:`Barbero.Vitvitskyi.Perivolaropoulos.ea.2025` show that trained models
-use high-frequency RoPE pairs for positional heads (such as previous-token
-heads) and low-frequency pairs as nearly position-invariant semantic
-channels—motivating *p-RoPE*, which zeroes out the lowest frequencies entirely
-so semantic channels do not drift at extreme distances. For post-training
-context extension beyond YaRN :cite:`Peng.Quesnelle.Fan.ea.2024`, *LongRoPE*
-:cite:`Ding.Zhang.Zhang.ea.2024` uses evolutionary search over per-dimension
-rescale factors to extend context windows up to 2M tokens.
+开放权重模型逐步提高 RoPE 基频 $b$ 以支持更长上下文：从 Llama 2 的 $b = 10^4$，到 Llama 2 Long :cite:`Xiong.Liu.Molybog.ea.2024` 与 Llama 3 :cite:`Grattafiori.Dubey.Jauhri.ea.2024` 的 $5 \times 10^5$，再到 Gemma 3 全局层的 $10^6$ :cite:`Gemma.Team.2025`。提高 $b$ 使更多坐标对进入波长超过训练窗口的慢区间（:numref:`subsec_pos-context-extension`）。:citet:`Barbero.Vitvitskyi.Perivolaropoulos.ea.2025` 证明训练模型用高频 RoPE 对给位置头（如前驱 token 头），用低频对作近乎位置不变的语义通道——这引出 *p-RoPE*：把最低频率整段清零，使语义通道在极端距离处不漂移。对 YaRN :cite:`Peng.Quesnelle.Fan.ea.2024` 之外的训练后上下文扩展，*LongRoPE* :cite:`Ding.Zhang.Zhang.ea.2024` 经逐维度缩放因子的进化搜索把上下文窗口扩展到至多 2M token。
 
-### Length Generalization and Long-Context Utilization
+### 长度泛化与长上下文利用
 
-:citet:`Chi.Fan.Rudnicky.ea.2023` analyze ALiBi's effective receptive field,
-corroborating our finding in :numref:`subsec_pos-experiment` that flat
-perplexity extrapolation reflects local windowing rather than long-range
-retrieval. For causal models without positional encodings (NoPE,
-:cite:`Haviv.Ram.Press.ea.2022`), :citet:`Wang.Ji.Wu.ea.2024` show that
-attention entropy grows with sequence length and can be counteracted by
-per-head temperature scaling—a mechanism used at inference time in the NoPE
-global layers of Llama 4 :cite:`Meta.2025`. Finally, low aggregate perplexity
-on long documents does not guarantee effective retrieval across the full
-window: :citet:`Liu.Lin.Hewitt.ea.2024` demonstrate a *"lost in the middle"*
-phenomenon where accuracy drops significantly when relevant facts appear in
-the middle of a long context rather than near the start or end (see
-:numref:`sec_lm_long_context`).
+:citet:`Chi.Fan.Rudnicky.ea.2023` 分析 ALiBi 的有效感受野，印证我们在 :numref:`subsec_pos-experiment` 中的发现——平坦的困惑度外推反映的是局部窗口而非长程检索。对无位置编码的因果模型（NoPE，:cite:`Haviv.Ram.Press.ea.2022`），:citet:`Wang.Ji.Wu.ea.2024` 证明注意力熵随序列长度增长，并可由逐头温度缩放逆转——这一机制用于 Llama 4 :cite:`Meta.2025` 的 NoPE 全局层的推断时。最后，长文档上的低聚合困惑度并不保证跨全窗口的有效检索：:citet:`Liu.Lin.Hewitt.ea.2024` 证明*"lost in the middle"* 现象——当相关事实出现在长上下文中部而非开头或结尾时，精度显著下降（见 :numref:`sec_lm_long_context`）。
 
-## Cost
+## 代价
 
-### Early Linear-Complexity Approximations
+### 早期线性复杂度近似
 
-Prior to FlashAttention, numerous architectures approximated the $n \times n$
-attention matrix: *Performer* :cite:`Choromanski.Likhosherstov.Dohan.ea.2021`
-used positive orthogonal random features to approximate the exponential
-kernel; *Linformer* :cite:`Wang.Li.Khabsa.ea.2020` applied low-rank sequence
-projections; *Reformer* :cite:`Kitaev.Kaiser.Levskaya.2020` used
-locality-sensitive hashing; and *Longformer* :cite:`beltagy2020longformer` and
-*Sparse Transformer* :cite:`child2019generating` combined local windows with
-strided or global tokens (surveyed by :citet:`Tay.Dehghani.Bahri.ea.2020`).
+在 FlashAttention 之前，许多架构近似了 $n \times n$ 注意力矩阵：*Performer* :cite:`Choromanski.Likhosherstov.Dohan.ea.2021` 用正正交随机特征近似指数核；*Linformer* :cite:`Wang.Li.Khabsa.ea.2020` 施加低秩序列投影；*Reformer* :cite:`Kitaev.Kaiser.Levskaya.2020` 用局部敏感哈希；*Longformer* :cite:`beltagy2020longformer` 与 *Sparse Transformer* :cite:`child2019generating` 组合局部窗口与跨步或全局 token（综述 :citet:`Tay.Dehghani.Bahri.ea.2020`）。
 
-### Windows and Content-Adaptive Sparsity in Released Models
+### 发布模型中的窗口与内容自适应稀疏性
 
-While Mistral 7B :cite:`Jiang.Sablayrolles.Mensch.ea.2023` applied sliding
-windows in every layer (later dropped in :cite:`Mistral.AI.2023`), subsequent
-architectures interleave local windows with periodic global layers: 1:1 in
-Gemma 2 :cite:`Gemma.Team.2024`, 5:1 in Gemma 3 ($w = 1{,}024$,
-:cite:`Gemma.Team.2025`), 1:1 with $w = 128$ in `gpt-oss`
-:cite:`OpenAI.2025`, and chunked local layers paired with NoPE global layers
-in Llama 4 :cite:`Meta.2025`.
+Mistral 7B :cite:`Jiang.Sablayrolles.Mensch.ea.2023` 在每层施加滑窗（后在 :cite:`Mistral.AI.2023` 中弃用），后续架构把局部窗口与周期性全局层交错：Gemma 2 为 1:1 :cite:`Gemma.Team.2024`、Gemma 3 为 5:1（$w = 1{,}024$，:cite:`Gemma.Team.2025`）、`gpt-oss` 为 1:1 且 $w = 128$ :cite:`OpenAI.2025`、Llama 4 为分块局部层配 NoPE 全局层 :cite:`Meta.2025`。
 
-Beyond fixed positional windows, hardware-aligned *content-based sparse
-attention* has emerged for long-context training and decoding
-(:numref:`sec_lm_sparse_attention`), including *Native Sparse Attention*
-(NSA, :cite:`Yuan.Gao.Dai.ea.2025`), *Mixture of Block Attention* (MoBA,
-:cite:`Lu.Jiang.Liu.ea.2025`), and *DeepSeek Sparse Attention*
-:cite:`Liu.Mei.Lin.ea.2025`.
+超越固定位置窗口，面向长上下文训练与解码出现了硬件对齐的*基于内容的稀疏注意力*（:numref:`sec_lm_sparse_attention`），包括 *Native Sparse Attention*（NSA，:cite:`Yuan.Gao.Dai.ea.2025`）、*Mixture of Block Attention*（MoBA，:cite:`Lu.Jiang.Liu.ea.2025`）、与 *DeepSeek Sparse Attention* :cite:`Liu.Mei.Lin.ea.2025`。
 
-### FlashAttention-2, FlashAttention-3, and FlexAttention
+### FlashAttention-2、FlashAttention-3 与 FlexAttention
 
-Following FlashAttention :cite:`Dao.Fu.Ermon.ea.2022`, *FlashAttention-2*
-:cite:`Dao.2024` parallelizes across the query sequence dimension and defers
-normalization until the end of the key loop. On Hopper GPUs, *FlashAttention-3*
-:cite:`Shah.Bikshandi.Zhang.ea.2024` overlaps asynchronous Tensor Core matrix
-multiplications with warp-specialized softmax exponentiation and supports FP8
-via incoherent orthogonal pre-rotations. *FlexAttention*
-:cite:`Dong.Feng.Guessous.ea.2025` compiles arbitrary score-modification
-closures and block masks into fused Triton kernels, while parallel KV-cache
-decoding kernels (:numref:`sec_lm_decode_kernels`) split the key axis and
-reduce partial $(m_B, s_B, \mathbf{o}_B)$ states via online softmax.
+继 FlashAttention :cite:`Dao.Fu.Ermon.ea.2022` 之后，*FlashAttention-2* :cite:`Dao.2024` 在查询序列维度上并行化，并把归一化推迟到键循环末尾。在 Hopper GPU 上，*FlashAttention-3* :cite:`Shah.Bikshandi.Zhang.ea.2024` 用 warp 特化的 softmax 指数化与异步 Tensor Core 矩阵乘法重叠，并经不相干正交预旋转支持 FP8。*FlexAttention* :cite:`Dong.Feng.Guessous.ea.2025` 把任意分数修改闭包与块掩码编译进融合 Triton 核，而并行 KV 缓存解码核（:numref:`sec_lm_decode_kernels`）切分键轴、经在线 softmax 归约部分 $(m_B, s_B, \mathbf{o}_B)$ 状态。
 
-### Gated Recurrences and Hybrids
+### 门控递推与混合架构
 :label:`subsec_attention-fr-gated`
 
-Modern linear-attention descendants address memory capacity via two upgrades
-taught in :numref:`chap_modern_rnn`: (1) data-dependent forget gates (*Gated
-Linear Attention*, :cite:`Yang.Wang.Shen.ea.2024`, :numref:`sec_matrix-state`)
-and (2) error-correcting delta updates (*DeltaNet*,
-:cite:`Schlag.Irie.Schmidhuber.2021,Yang.Wang.Zhang.ea.2024`, and *Gated
-DeltaNet*, :cite:`Yang.Kautz.Hatamizadeh.2024`, :numref:`sec_deltanet`).
-Production architectures combine these recurrent layers with periodic full
-softmax attention layers (typically 1 in 4 to 1 in 8 layers) to preserve
-exact associative recall
-:cite:`Qwen.Team.2025,Kimi.Team.2025b,MiniMax.2025` (:numref:`sec_hybrids`).
+现代线性注意力后裔经 :numref:`chap_modern_rnn` 中教的两个升级解决内存容量：(1) 数据相关遗忘门（*Gated Linear Attention*，:cite:`Yang.Wang.Shen.ea.2024`，:numref:`sec_matrix-state`）与 (2) 纠错式增量更新（*DeltaNet*，:cite:`Schlag.Irie.Schmidhuber.2021,Yang.Wang.Zhang.ea.2024`，与 *Gated DeltaNet*，:cite:`Yang.Kautz.Hatamizadeh.2024`，:numref:`sec_deltanet`）。生产架构把这些循环层与周期性全 softmax 注意力层（通常每 4 到 8 层一个）组合，以保留精确关联召回 :cite:`Qwen.Team.2025,Kimi.Team.2025b,MiniMax.2025`（:numref:`sec_hybrids`）。
 
-## Circuits in Large Models
+## 大模型中的电路
 
-### Activation Patching, Superposition, and Explanation
+### 激活修补、叠加与解释
 
-To go beyond zero/mean ablation (:numref:`subsec_head-ablation`), *activation
-patching* substitutes activations from a clean run into a corrupted run to
-isolate causal pathways :cite:`Meng.Bau.Andonian.ea.2022,Wang.Variengien.Conmy.ea.2023`,
-automated via ACDC :cite:`Conmy.MavorParker.Lynch.ea.2023` or first-order
-*attribution patching*
-:cite:`Nanda.2023,Kramar.Lieberum.Shah.ea.2024,Zhang.Nanda.2024,Heimersheim.Nanda.2024`.
-When features outnumber residual-stream dimensions (*superposition*,
-:cite:`Elhage.Hume.Olsson.ea.2022`), *sparse autoencoders* and attribution
-graphs disentangle polysemantic directions into monosemantic features
-:cite:`Bricken.Templeton.Batson.ea.2023,Cunningham.Ewart.Riggs.ea.2024,Ameisen.Lindsey.Pearce.ea.2025`
-(:numref:`sec_lm_interpretability`). These interventional tools also resolve
-the classical debate between :citet:`Jain.Wallace.2019` and
-:citet:`Wiegreffe.Pinter.2019` over whether attention weights constitute
-faithful explanations.
+为超越零/均值消融（:numref:`subsec_head-ablation`），*激活修补*把干净运行的激活替换进损坏运行，以隔离因果通路 :cite:`Meng.Bau.Andonian.ea.2022,Wang.Variengien.Conmy.ea.2023`，并可经 ACDC :cite:`Conmy.MavorParker.Lynch.ea.2023` 或一阶*归因修补*自动化 :cite:`Nanda.2023,Kramar.Lieberum.Shah.ea.2024,Zhang.Nanda.2024,Heimersheim.Nanda.2024`。当特征多于残差流维度时（*叠加*，:cite:`Elhage.Hume.Olsson.ea.2022`），*稀疏自编码器*与归因图把多语义方向解耦为单语义特征 :cite:`Bricken.Templeton.Batson.ea.2023,Cunningham.Ewart.Riggs.ea.2024,Ameisen.Lindsey.Pearce.ea.2025`（:numref:`sec_lm_interpretability`）。这些干预工具也化解了 :citet:`Jain.Wallace.2019` 与 :citet:`Wiegreffe.Pinter.2019` 关于注意力权重是否构成忠实解释的经典争论。
 
-### In-Context Learning as an Algorithm
+### 上下文学习作为算法
 
-Alongside induction-head copying :cite:`Olsson.Elhage.Nanda.ea.2022`,
-transformers trained on in-context regression families can implement gradient
-descent, ridge regression, and least-squares solvers directly in their forward
-pass
-:cite:`Garg.Tsipras.Liang.ea.2022,Oswald.Niklasson.Randazzo.ea.2023,Akyurek.Schuurmans.Andreas.ea.2023`,
-though the extent to which general text pretraining induces implicit gradient
-descent remains debated :cite:`Shen.Mishra.Khashabi.2024`.
+除归纳头复制外（:cite:`Olsson.Elhage.Nanda.ea.2022`），在上下文回归族上训练的 transformer 可在其前向传播中直接实现梯度下降、岭回归与最小二乘求解器 :cite:`Garg.Tsipras.Liang.ea.2022,Oswald.Niklasson.Randazzo.ea.2023,Akyurek.Schuurmans.Andreas.ea.2023`，尽管通用文本预训练在多大程度上诱发隐式梯度下降仍有争议 :cite:`Shen.Mishra.Khashabi.2024`。
 
-## Recommended Resources
+## 推荐资源
 
-* **Visual introductions:** 3Blue1Brown, [*Attention in Transformers,
-  Step-by-Step*](https://www.3blue1brown.com/lessons/attention) (2024); Jay
-  Alammar, [*The Illustrated
-  Transformer*](https://jalammar.github.io/illustrated-transformer/) (2018);
-  Peter Bloem, [*Transformers from
-  Scratch*](https://peterbloem.nl/blog/transformers) (2019); Lilian Weng,
-  [*The Transformer Family Version
-  2.0*](https://lilianweng.github.io/posts/2023-01-27-the-transformer-family-v2/)
-  (2023).
-* **Foundational and circuit monographs:** Elhage et al., [*A Mathematical
-  Framework for Transformer
-  Circuits*](https://transformer-circuits.pub/2021/framework/index.html)
-  (2021); Olsson et al., [*In-Context Learning and Induction
-  Heads*](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html)
-  (2022); Weiss, Goldberg, and Yahav, [*Thinking Like
-  Transformers*](https://arxiv.org/abs/2106.06981) (2021) and Sasha Rush's
-  companion [*Transformer
-  Puzzles*](https://github.com/srush/Transformer-Puzzles).
+* **可视化入门：** 3Blue1Brown 的 [*Attention in Transformers, Step-by-Step*](https://www.3blue1brown.com/lessons/attention)（2024）；Jay Alammar 的 [*The Illustrated Transformer*](https://jalammar.github.io/illustrated-transformer/)（2018）；Peter Bloem 的 [*Transformers from Scratch*](https://peterbloem.nl/blog/transformers)（2019）；Lilian Weng 的 [*The Transformer Family Version 2.0*](https://lilianweng.github.io/posts/2023-01-27-the-transformer-family-v2/)（2023）。
+* **奠基与电路专著：** Elhage 等，[*A Mathematical Framework for Transformer Circuits*](https://transformer-circuits.pub/2021/framework/index.html)（2021）；Olsson 等，[*In-Context Learning and Induction Heads*](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html)（2022）；Weiss、Goldberg 与 Yahav，[*Thinking Like Transformers*](https://arxiv.org/abs/2106.06981)（2021）与 Sasha Rush 的配套 [*Transformer Puzzles*](https://github.com/srush/Transformer-Puzzles)。
 
 [Discussions](https://d2l.discourse.group/t/36852)

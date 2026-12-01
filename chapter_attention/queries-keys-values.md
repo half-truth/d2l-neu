@@ -1,29 +1,11 @@
-# Queries, Keys, and Values
+# 查询、键与值
 :label:`sec_queries-keys-values`
 
-A recurrent neural network (:numref:`sec_rnn`) compresses everything it has
-read into a fixed-size state vector before knowing which details a later
-prediction will require. For example, a recurrent model with hidden dimension
-768 reading 1,024 tokens must summarize all 1,024 positions in 768 numbers.
+循环神经网络（:numref:`sec_rnn`）在还不知道后来的预测需要哪些细节之前，就把所读的一切压缩成固定大小的状态向量。例如，隐维 768 的循环模型读 1,024 个 token，必须把全部 1,024 个位置概括成 768 个数字。
 
-A database avoids premature compression by storing records verbatim and
-deciding what to retrieve only when a query arrives. However, an exact
-database lookup is discontinuous: given key--value pairs
-$\mathcal{D}=\{(2,10),(5,20)\}$, the exact query $q=5$ returns $20$, whereas
-$q=4$ matches no key. To train with gradient descent, we replace hard lookup
-with a *soft* lookup that scores every key—say, by negative squared distance
-$a(q,k)=-(q-k)^2$—and converts the scores into convex weights via a softmax.
-At $q=4$, the scores for keys $2$ and $5$ are $-4$ and $-1$, giving weights
-$e^{-4}/(e^{-4}+e^{-1}) \approx 0.05$ and $0.95$, and a weighted value
-$0.05 \cdot 10 + 0.95 \cdot 20 \approx 19.5$. The output varies smoothly
-with the query, scales to any number of stored records, and requires no
-fixed-size bottleneck prior to querying.
+数据库通过逐字存储记录、只在查询到达时才决定检索什么，来避免过早压缩。然而精确的数据库查找是不连续的：给定键--值对 $\mathcal{D}=\{(2,10),(5,20)\}$，精确查询 $q=5$ 返回 $20$，而 $q=4$ 匹配不到任何键。要用梯度下降训练，我们用*软*查找取代硬查找——对每个键打分（例如按负平方距离 $a(q,k)=-(q-k)^2$）——再经 softmax 把分数转成凸权重。在 $q=4$ 处，键 $2$ 与 $5$ 的分数为 $-4$ 与 $-1$，权重为 $e^{-4}/(e^{-4}+e^{-1}) \approx 0.05$ 与 $0.95$，加权值为 $0.05 \cdot 10 + 0.95 \cdot 20 \approx 19.5$。输出随查询平滑变化，可扩展到任意数量的存储记录，且查询前无需固定大小的瓶颈。
 
-This differentiable key--value lookup is the *attention mechanism*
-:cite:`Bahdanau.Cho.Bengio.2014`. We first formulate attention pooling for
-vector queries, keys, and values, and then examine its classical
-nonparametric precursor, Nadaraya--Watson kernel regression, where a single
-bandwidth parameter controls the sharpness of the lookup.
+这一可微分的键--值查找就是*注意力机制* :cite:`Bahdanau.Cho.Bengio.2014`。我们先为向量查询、键、值建立注意力池化的形式，再考察它的经典非参数前身——Nadaraya–Watson 核回归，其中单个带宽参数控制查找的锐度。
 
 ```{.python .input #queries-keys-values-queries-keys-and-values}
 %%tab pytorch
@@ -46,76 +28,50 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Attention as Differentiable Lookup
+## 注意力作为可微分查找
 
-Let $\mathcal{D} \stackrel{\textrm{def}}{=} \{(\mathbf{k}_1, \mathbf{v}_1),
-\ldots, (\mathbf{k}_m, \mathbf{v}_m)\}$ be a database of $m$ key--value pairs
-with keys $\mathbf{k}_i \in \mathbb{R}^{d}$ and values $\mathbf{v}_i \in
-\mathbb{R}^{d_v}$. Given a query $\mathbf{q} \in \mathbb{R}^{d}$, *attention
-pooling* returns a weighted sum of the values:
+设 $\mathcal{D} \stackrel{\textrm{def}}{=} \{(\mathbf{k}_1, \mathbf{v}_1),
+\ldots, (\mathbf{k}_m, \mathbf{v}_m)\}$ 为 $m$ 个键--值对的数据库，键
+$\mathbf{k}_i \in \mathbb{R}^{d}$、值 $\mathbf{v}_i \in \mathbb{R}^{d_v}$。给定查询
+$\mathbf{q} \in \mathbb{R}^{d}$，*注意力池化*返回值的加权和：
 
 $$\textrm{Attention}(\mathbf{q}, \mathcal{D}) \stackrel{\textrm{def}}{=} \sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i) \mathbf{v}_i,$$
 :eqlabel:`eq_attention_pooling`
 
-where $\alpha(\mathbf{q},\mathbf{k}_i) \ge 0$ and $\sum_{i=1}^m
-\alpha(\mathbf{q},\mathbf{k}_i) = 1$. The output is therefore a convex
-combination of the values, interpolating between exact lookup (a one-hot
-weight vector) and average pooling (uniform weights $1/m$).
+其中 $\alpha(\mathbf{q},\mathbf{k}_i) \ge 0$ 且 $\sum_{i=1}^m
+\alpha(\mathbf{q},\mathbf{k}_i) = 1$。因此输出是值的凸组合，介于精确查找（one-hot 权重向量）与平均池化（均匀权重 $1/m$）之间插值。
 
-To map arbitrary real-valued compatibility scores $a(\mathbf{q},
-\mathbf{k}_i)$ to convex weights, we apply the softmax function
-(:numref:`sec_softmax`):
+要把任意实值兼容性分数 $a(\mathbf{q}, \mathbf{k}_i)$ 映射为凸权重，我们施加 softmax 函数（:numref:`sec_softmax`）：
 
 $$\alpha(\mathbf{q}, \mathbf{k}_i) = \frac{\exp(a(\mathbf{q}, \mathbf{k}_i))}{\sum_j \exp(a(\mathbf{q}, \mathbf{k}_j))}.$$
 :eqlabel:`eq_softmax_attention`
 
-Because $\alpha_i = 1 / \big(1 + \sum_{j \neq i} e^{a_j - a_i}\big)$, the
-weights depend only on score differences $a_j - a_i$ and are invariant to
-adding a constant across all keys. Both the softmax and the linear
-combination are differentiable with respect to $\mathbf{q}$, $\mathbf{k}_i$,
-and $\mathbf{v}_i$.
+由于 $\alpha_i = 1 / \big(1 + \sum_{j \neq i} e^{a_j - a_i}\big)$，权重只依赖分数差 $a_j - a_i$，对全部键加同一常数不变。softmax 与线性组合都对 $\mathbf{q}$、$\mathbf{k}_i$、$\mathbf{v}_i$ 可微。
 
-As a concrete vector example, take $a(\mathbf{q}, \mathbf{k}) = -\|\mathbf{q}
-- \mathbf{k}\|^2$ with query $\mathbf{q} = (1, 1)$, keys $\mathbf{k}_1 = (1,
-1)$, $\mathbf{k}_2 = (2, 1)$, $\mathbf{k}_3 = (0, 0)$, and values
-$\mathbf{v}_1 = (1, 3)$, $\mathbf{v}_2 = (0, 0)$, $\mathbf{v}_3 = (4, 1)$.
-The scores are $0$, $-1$, and $-2$, yielding softmax weights
-$(1, e^{-1}, e^{-2}) / (1 + e^{-1} + e^{-2}) \approx (0.67, 0.24, 0.09)$ and
-output
+作为具体的向量例子，取 $a(\mathbf{q}, \mathbf{k}) = -\|\mathbf{q}
+- \mathbf{k}\|^2$，查询 $\mathbf{q} = (1, 1)$，键 $\mathbf{k}_1 = (1,
+1)$、$\mathbf{k}_2 = (2, 1)$、$\mathbf{k}_3 = (0, 0)$，值
+$\mathbf{v}_1 = (1, 3)$、$\mathbf{v}_2 = (0, 0)$、$\mathbf{v}_3 = (4, 1)$。
+分数为 $0$、$-1$、$-2$，softmax 权重为
+$(1, e^{-1}, e^{-2}) / (1 + e^{-1} + e^{-2}) \approx (0.67, 0.24, 0.09)$，输出
 
 $$\mathbf{o} = 0.67\,(1, 3) + 0.24\,(0, 0) + 0.09\,(4, 1) \approx (1.0, 2.1).$$
 
-Notice two properties illustrated in :numref:`fig_qkv`. First, even though
-$\mathbf{k}_1$ matches $\mathbf{q}$ exactly, it receives only two-thirds of
-the weight; scaling the scores by a factor of $10$ (to $0, -10, -20$)
-concentrates $99.995\%$ of the weight on $\mathbf{k}_1$. Thus the magnitude
-of the scores governs how sharply the softmax commits. Second, although
-$\mathbf{v}_2 = (0, 0)$ adds zero to the sum, its $0.24$ weight still pulls
-the output toward the origin by diluting the other values.
+注意 :numref:`fig_qkv` 所示的两个性质。其一，尽管 $\mathbf{k}_1$ 与 $\mathbf{q}$ 完全匹配，它也只得到三分之二的权重；把分数乘以 $10$（变为 $0, -10, -20$）会把 $99.995\%$ 的权重集中在 $\mathbf{k}_1$ 上。因此分数的大小决定 softmax 承诺得多尖锐。其二，尽管 $\mathbf{v}_2 = (0, 0)$ 对求和贡献为零，它那 $0.24$ 的权重仍通过稀释其他值把输出拉向原点。
 
-![Soft lookup of the query $\mathbf{q} = (1, 1)$ in three key--value pairs, with keys $(1, 1)$, $(2, 1)$, $(0, 0)$ and values $(1, 3)$, $(0, 0)$, $(4, 1)$. The scores $s_i = -\|\mathbf{q} - \mathbf{k}_i\|^2$ become softmax weights $\alpha_i$ that sum to one (left), and the output $\mathbf{o} \approx (1.0, 2.1)$ is the weighted sum of the values, a point inside the triangle whose corners are the values (right).](../img/mdl-attention-soft-lookup.svg)
+![三个键--值对中查询 $\mathbf{q} = (1, 1)$ 的软查找，键为 $(1, 1)$、$(2, 1)$、$(0, 0)$，值为 $(1, 3)$、$(0, 0)$、$(4, 1)$。分数 $s_i = -\|\mathbf{q} - \mathbf{k}_i\|^2$ 经 softmax 变为和为 1 的权重 $\alpha_i$（左），输出 $\mathbf{o} \approx (1.0, 2.1)$ 是值的加权和，即以值为顶点的三角形内部的一点（右）。](../img/mdl-attention-soft-lookup.svg)
 :label:`fig_qkv`
 
-The attention rule :eqref:`eq_attention_pooling` applies unchanged to any
-number of records $m$, allowing a single layer to process sequences of
-arbitrary length without compressing them into a fixed-size state. The cost
-shifts to memory: whereas a recurrent layer of width 768 keeps 768 numbers,
-one 12-head attention layer of GPT-2 small ($d = 64$ per head) over 1,024
-tokens stores $2 \times 1{,}024 \times 64 = 131{,}072$ key and value entries
-per head, or roughly $1.6 \times 10^6$ numbers across all 12 heads.
+注意力规则 :eqref:`eq_attention_pooling` 对任意数量的记录 $m$ 同样适用，使单层能处理任意长度的序列而不把它们压缩成固定大小状态。代价转移到内存：宽度 768 的循环层只保留 768 个数，而 GPT-2 small 的一个 12 头注意力层（$d = 64$ 每头）在 1,024 个 token 上每头存储 $2 \times 1{,}024 \times 64 = 131{,}072$ 个键与值条目，全部 12 头合计约 $1.6 \times 10^6$ 个数。
 
-## Attention Pooling with Fixed Kernels
+## 固定核的注意力池化
 :label:`sec_attention-pooling`
 
-Long before deep learning, *Nadaraya--Watson kernel regression*
-:cite:`Nadaraya.1964,Watson.1964` used :eqref:`eq_attention_pooling` for
-nonparametric regression, treating training inputs as keys, training labels
-as values, and a fixed similarity kernel as the scoring rule.
+远早于深度学习，*Nadaraya–Watson 核回归* :cite:`Nadaraya.1964,Watson.1964` 就用 :eqref:`eq_attention_pooling` 做非参数回归：把训练输入当键、训练标签当值、固定相似度核当打分规则。
 
-### Kernels and the Nadaraya--Watson Estimator
+### 核与 Nadaraya–Watson 估计量
 
-Given a nonnegative similarity kernel $K(\mathbf{q}, \mathbf{k})$, such as
-the Gaussian kernel with *bandwidth* $\sigma > 0$,
+给定非负相似度核 $K(\mathbf{q}, \mathbf{k})$，例如带*带宽* $\sigma > 0$ 的高斯核，
 
 $$K(\mathbf{q}, \mathbf{k}) = \exp\left(-\frac{\|\mathbf{q} - \mathbf{k}\|^2}{2\sigma^2}\right),$$
 
@@ -158,8 +114,7 @@ x_val = jnp.arange(0, 5, 0.1)
 y_val = 2 * jnp.sin(x_val) + x_val
 ```
 
-The implementation computes all pairwise query--key distances, evaluates the
-Gaussian kernel, normalizes each query row, and multiplies by `y_train`.
+这一实现计算全部两两查询--键距离、施加高斯核、对每个查询行归一化、再乘以 `y_train`。
 
 ```{.python .input #queries-keys-values-nadaraya-watson-regression-in-action-2}
 %%tab pytorch, jax
@@ -170,10 +125,7 @@ def nadaraya_watson(x_train, y_train, x_val, sigma):
     return attention_w @ y_train, attention_w
 ```
 
-As $\sigma \to 0$, all weight concentrates on the nearest training point
-(1-nearest-neighbor interpolation); as $\sigma \to \infty$, all weights
-approach $1/n$ (the global sample mean). We plot $\sigma \in \{0.1, 0.5,
-2.0\}$ below.
+当 $\sigma \to 0$ 时，全部权重集中在最近的训练点（1 近邻插值）；当 $\sigma \to \infty$ 时，各权重趋近 $1/n$（全局样本均值）。下面我们绘制 $\sigma \in \{0.1, 0.5, 2.0\}$。
 
 ```{.python .input #queries-keys-values-nadaraya-watson-regression-1}
 %%tab pytorch, jax
@@ -185,26 +137,13 @@ d2l.plot([x_val] * 4 + [x_train], estimates + [y_val, y_train], 'x', 'y',
          figsize=(5, 3), legend_loc='upper left')
 ```
 
-A narrow bandwidth ($\sigma = 0.1$) overfits individual noisy labels, while a
-wide bandwidth ($\sigma = 2.0$) oversmooths toward a horizontal line. The
-intermediate value $\sigma = 0.5$ tracks the true curve closely except near
-the boundaries, where all neighbors lie on one side. In practice $\sigma$ can
-be chosen by leave-one-out cross-validation, which requires only zeroing the
-diagonal of the weight matrix and renormalizing its rows (Exercise
-:exref:`ex_queries-keys-values-learned-metric`).
+窄带宽（$\sigma = 0.1$）过拟合单个带噪标签，宽带宽（$\sigma = 2.0$）过度平滑成水平线。中间值 $\sigma = 0.5$ 除边界附近（那里所有邻居都在一侧）外紧密跟踪真实曲线。实践中 $\sigma$ 可由留一交叉验证选择，只需把权重矩阵的对角清零再对行重新归一化（习题 :exref:`ex_queries-keys-values-learned-metric`）。
 
-More broadly, $1/\sigma^2$ acts as an inverse temperature multiplying the
-raw scores $-\tfrac{1}{2}(q - k)^2$ before the softmax. Scaling scores up
-stretches pairwise gaps and drives the softmax toward a one-hot lookup;
-scaling scores down compresses gaps and drives the softmax toward uniform
-averaging. We will see this same temperature scaling in dot-product attention
-(:numref:`sec_attention-scoring-functions`).
+更广泛地说，$1/\sigma^2$ 作为逆温度，在 softmax 之前乘在原始分数 $-\tfrac{1}{2}(q - k)^2$ 上。放大分数会拉开两两差距、把 softmax 驱向 one-hot 查找；缩小分数会压缩差距、把 softmax 驱向均匀平均。我们将在点积注意力（:numref:`sec_attention-scoring-functions`）中看到同样的温度缩放。
 
-## Attention Weights as a Diagnostic
+## 注意力权重作为诊断
 
-Because each row of the attention matrix $\mathbf{A}$ is a probability
-distribution over keys, plotting $\mathbf{A}$ as a heatmap shows which keys
-each query consults.
+由于注意力矩阵 $\mathbf{A}$ 的每一行都是键上的概率分布，把 $\mathbf{A}$ 画成热力图即可显示每个查询查阅了哪些键。
 
 ```{.python .input #queries-keys-values-nadaraya-watson-regression-in-action-3}
 %%tab pytorch, jax
@@ -218,64 +157,32 @@ d2l.show_heatmaps(d2l.stack([w_narrow, w_wide])[None],
                   figsize=(7, 3), cbar='each')
 ```
 
-At $\sigma = 0.1$, weight concentrates in a narrow diagonal band around the
-nearest training inputs; at $\sigma = 2.0$, weight spreads broadly across the
-dataset: no weight exceeds about twice the uniform value $1/40 = 0.025$; the
-largest, about $0.05$, belong to queries at the edges, whose far keys still get
-only about $0.002$.
+在 $\sigma = 0.1$ 处，权重集中在最近训练输入周围的一条窄对角带内；在 $\sigma = 2.0$ 处，权重在整个数据集上广泛铺开：没有权重超过均匀值 $1/40 = 0.025$ 的约两倍；最大的约 $0.05$ 属于处于边缘的查询，其远处键仍只得到约 $0.002$。
 
-Two caveats apply when inspecting attention heatmaps in deep networks:
+在深度网络中检视注意力热力图时要注意两点：
 
-1. **Weights show where a layer looks, not what it transmits:** A key can
-   receive a large attention weight even if its value vector is zero (as with
-   $\mathbf{v}_2 = (0, 0)$ in our vector example) or lies in the null space
-   of downstream projections. Verifying a head's causal role requires
-   interventional experiments (:numref:`sec_what-attention-computes`).
-2. **Fixed kernels enforce a static similarity metric:** In
-   :eqref:`eq_nadaraya-watson`, every query uses the same Euclidean distance
-   in input space. In sequence modeling, however, relevance is context- and
-   task-dependent—a verb may need its syntactic subject several tokens away.
-   Learned attention layers therefore project inputs into trainable query,
-   key, and value spaces before scoring.
+1. **权重显示层看向哪里，而非它传输什么：** 即使某个值的向量为零（如我们向量例子中的 $\mathbf{v}_2 = (0, 0)$）或位于下游投影的零空间中，键仍可得到很大的注意力权重。验证一个头的因果角色需要干预实验（:numref:`sec_what-attention-computes`）。
+2. **固定核强制静态相似度度量：** 在 :eqref:`eq_nadaraya-watson` 中，每个查询使用输入空间中同样的欧几里得距离。然而在序列建模中，相关性依赖上下文与任务——一个动词可能需要它数 token 之前的句法主语。因此可学习的注意力层在打分之前先把输入投影到可训练的查询、键、值空间。
 
-## Summary
+## 小结
 
-Attention pooling computes a convex combination of value vectors $\sum_i \alpha(\mathbf{q}, \mathbf{k}_i)\mathbf{v}_i$, whose softmax weights $\alpha(\mathbf{q}, \mathbf{k}_i)$ interpolate smoothly between exact dictionary lookup and uniform average pooling. Unlike a fixed-size recurrent state, attention accesses all stored key–value pairs directly using a rule independent of the number of pairs $m$, while working memory grows linearly with $m$. Nadaraya–Watson kernel regression corresponds to attention pooling with a fixed Euclidean similarity kernel whose bandwidth $\sigma$ acts as a softmax temperature governing the bias–variance trade-off. Although attention heatmaps visualize query–key alignments, moving beyond fixed input-space distance requires trainable projections and learned scoring functions.
+注意力池化计算值向量的凸组合 $\sum_i \alpha(\mathbf{q}, \mathbf{k}_i)\mathbf{v}_i$，其 softmax 权重 $\alpha(\mathbf{q}, \mathbf{k}_i)$ 在精确字典查找与均匀平均池化之间平滑插值。与固定大小的循环状态不同，注意力用一条与对数量 $m$ 无关的规则直接访问全部存储的键--值对，而工作内存随 $m$ 线性增长。Nadaraya–Watson 核回归对应于固定欧几里得相似度核的注意力池化，其带宽 $\sigma$ 作为 softmax 温度支配偏差--方差权衡。尽管注意力热力图可视化查询--键对齐，但要超越固定输入空间距离，仍需要可训练投影与学到的打分函数。
 
 ## Exercises
 
-1. **An average of two values.** Let the keys $\mathbf{k}_1, \ldots,
-   \mathbf{k}_m$ be orthonormal and let the score be $a(\mathbf{q},
-   \mathbf{k}) = \mathbf{q}^\top \mathbf{k}$ with the weights
-   of :eqref:`eq_softmax_attention`.
-    1. For the query $\mathbf{q} = c\,(\mathbf{k}_a + \mathbf{k}_b)$ with
-       $c > 0$, compute all $m$ weights and show that the output tends to
-       $\tfrac{1}{2}(\mathbf{v}_a + \mathbf{v}_b)$ as $c \to \infty$.
-    1. How large must $c$ be for the two selected keys to receive at least
-       99% of the total weight when $m = 10$?
-    1. Now let the keys be orthogonal with $\|\mathbf{k}_b\| =
-       2\,\|\mathbf{k}_a\|$. Find a query that again averages
-       $\mathbf{v}_a$ and $\mathbf{v}_b$, and state what
-       $\mathbf{q} = c\,(\mathbf{k}_a + \mathbf{k}_b)$ returns instead as
-       $c \to \infty$.
+1. **两个值的平均。** 设键 $\mathbf{k}_1, \ldots, \mathbf{k}_m$ 标准正交，得分 $a(\mathbf{q}, \mathbf{k}) = \mathbf{q}^\top \mathbf{k}$，权重取 :eqref:`eq_softmax_attention`。
+    1. 对查询 $\mathbf{q} = c\,(\mathbf{k}_a + \mathbf{k}_b)$（$c > 0$），算出全部 $m$ 个权重，并证明当 $c \to \infty$ 时输出趋于 $\tfrac{1}{2}(\mathbf{v}_a + \mathbf{v}_b)$。
+    1. 当 $m = 10$ 时，$c$ 需多大才能使选中的两个键合计至少得到 99% 的总权重？
+    1. 现在设键正交且 $\|\mathbf{k}_b\| = 2\,\|\mathbf{k}_a\|$。找出仍能平均 $\mathbf{v}_a$ 与 $\mathbf{v}_b$ 的查询，并说明当 $c \to \infty$ 时 $\mathbf{q} = c\,(\mathbf{k}_a + \mathbf{k}_b)$ 返回什么。
 
-    *Adapted from Stanford CS224N,
-    [Assignment 4](https://web.stanford.edu/class/cs224n/assignments_w25/a4.pdf),
-    Problems 1(b) and 1(c).*
-   :exlabel:`ex_queries-keys-values-average-two-values`
+    *改编自斯坦福 CS224N，
+    [作业 4](https://web.stanford.edu/class/cs224n/assignments_w25/a4.pdf)，
+    第 1(b)、1(c) 题。*
 
-1. [code] **Effective number of keys.** For the weights $\alpha_i(q)$ of
-   one query, define the effective number of keys
-   $n_{\textrm{eff}}(q) = 1 / \sum_i \alpha_i(q)^2$.
-    1. Let the values be $y_i = g(x_i) + \epsilon_i$ with independent noise
-       of variance $s^2$, and hold the keys fixed. Show that the variance of
-       the estimate :eqref:`eq_nadaraya-watson` at $q$ is
-       $s^2 / n_{\textrm{eff}}(q)$.
-    1. Compute $n_{\textrm{eff}}$ at every query in `x_val` from the weights
-       that `nadaraya_watson` returns, for each bandwidth in `sigmas`, and
-       plot the three curves. Then redraw the noise in `y_train` 200 times
-       with `x_train` fixed, and compare the standard deviation of the
-       estimate at each query with $1 / \sqrt{n_{\textrm{eff}}(q)}$.
+1. [code] **有效键数。** 对单个查询的权重 $\alpha_i(q)$，定义有效键数
+   $n_{\textrm{eff}}(q) = 1 / \sum_i \alpha_i(q)^2$。
+    1. 设值 $y_i = g(x_i) + \epsilon_i$，噪声独立、方差 $s^2$，键固定。证明 :eqref:`eq_nadaraya-watson` 在 $q$ 处的估计方差为 $s^2 / n_{\textrm{eff}}(q)$。
+    1. 从 `nadaraya_watson` 返回的权重，对 `sigmas` 中每个带宽算出 `x_val` 中每个查询的 $n_{\textrm{eff}}$，并绘制三条曲线。再在 `x_train` 固定下把 `y_train` 的噪声重画 200 次，把每个查询处估计的标准差与 $1 / \sqrt{n_{\textrm{eff}}(q)}$ 比较。
 
 1. [code] **The gradient of attention.** ● Suppose that $a(\mathbf{q},
    \mathbf{k}_i) = \mathbf{q}^\top \mathbf{k}_i$ and that $\mathbf{k}_i =
@@ -321,33 +228,13 @@ Attention pooling computes a convex combination of value vectors $\sum_i \alpha(
        $m$ lowers the accuracy at fixed $\tau$ although the distance from
        the query to the correct key is unchanged.
 
-1. [extended] **A learned metric.** ● Kernel regression with a learned
-   distance :cite:`Weinberger.Tesauro.2007` replaces the fixed similarity
-   of :eqref:`eq_nadaraya-watson` by a learned one. Draw $n = 200$ inputs
-   $\mathbf{x}_i$ uniformly from $[0, 5]^5$ and labels $y_i =
-   2\sin(x_{i1}) + x_{i1} + \epsilon_i$ with standard Gaussian noise, so
-   that only the first coordinate matters. Score a query against a key by
+1. [extended] **学到的度量。** ● 带学习距离的核回归 :cite:`Weinberger.Tesauro.2007` 用学到的相似度取代 :eqref:`eq_nadaraya-watson` 的固定相似度。从 $[0, 5]^5$ 均匀抽取 $n = 200$ 个输入 $\mathbf{x}_i$，标签 $y_i = 2\sin(x_{i1}) + x_{i1} + \epsilon_i$ 带标准高斯噪声，使只有第一个坐标起作用。用
    $$a(\mathbf{q}, \mathbf{k}) = -\tfrac{1}{2} \|\mathbf{W}(\mathbf{q} - \mathbf{k})\|^2, \qquad \mathbf{W} = \textrm{diag}(w_1, \ldots, w_5),$$
-   normalize as in :eqref:`eq_softmax_attention`, and fit $\mathbf{W}$ to
-   the leave-one-out error, in which the estimate at $\mathbf{x}_i$
-   excludes the pair $(\mathbf{x}_i, y_i)$. Measure the test error on
-   $1000$ fresh inputs against the noise-free function.
-    1. Fit the isotropic kernel $w_1 = \cdots = w_5 = 1/\sigma$ by a grid
-       search over $\sigma$.
-    1. Starting from the isotropic solution, fit the five scales by gradient
-       descent. Compare the learned scales with the relevance of each
-       coordinate, and the test error with that of the isotropic kernel and
-       of an oracle that uses only the first coordinate at its best
-       bandwidth.
-    1. Compare the leave-one-out errors of the learned and the oracle
-       metrics with their test errors, and repeat the comparison at
-       $n = 1000$. What does the result say about learning a similarity from
-       a finite sample?
-    1. A full matrix $\mathbf{W} \in \mathbb{R}^{5 \times 5}$ maps queries
-       and keys by the same linear map, whereas learned attention maps them
-       by separate matrices $\mathbf{W}_q$ and $\mathbf{W}_k$. State two
-       properties of the score $a$ that the shared map guarantees and
-       separate maps lose.
+   按 :eqref:`eq_softmax_attention` 归一化，并把 $\mathbf{W}$ 拟合到留一误差（在 $\mathbf{x}_i$ 处的估计排除对 $(\mathbf{x}_i, y_i)$）。在 $1000$ 个新输入上相对无噪函数度量测试误差。
+    1. 经对 $\sigma$ 的网格搜索拟合各向同性核 $w_1 = \cdots = w_5 = 1/\sigma$。
+    1. 从各向同性解出发，用梯度下降拟合五个尺度。把学到的尺度与每个坐标的重要性比较，把测试误差与各向同性核以及只用第一个坐标、最佳带宽的 oracle 比较。
+    1. 把学到的与 oracle 度量的留一误差与其测试误差比较，并在 $n = 1000$ 处重复。这一结果对从有限样本学习相似度说明什么？
+    1. 完整矩阵 $\mathbf{W} \in \mathbb{R}^{5 \times 5}$ 用同一线性映射映射查询与键，而可学习的注意力用分离矩阵 $\mathbf{W}_q$ 与 $\mathbf{W}_k$。说明共享映射保证、分离映射失去的得分 $a$ 的两个性质。
    :exlabel:`ex_queries-keys-values-learned-metric`
 
 [Discussions](https://d2l.discourse.group/t/36768)
@@ -362,14 +249,14 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Why Fixed-Size Recurrent States Lose Early Context"}
-[Motivation]{.kicker}
+::: {.slide title="为什么固定大小的循环状态会丢失早期上下文"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Concrete Capacity Gap:** In a GPT-2 small scale model ($d = 768$) reading $n = 1{,}024$ tokens, the token representations hold $1{,}024 \times 768 = 786{,}432$ numbers, whereas a recurrent state keeps only $768$ numbers.
-- **Premature Summarization:** An RNN writes $\mathbf{h}_t$ at step $t$ without knowing whether token $t$ will be needed $900$ steps later.
-- **The Database Alternative:** Store all $m$ records verbatim in $O(md)$ memory and retrieve relevant values only when a **query** arrives.
+- **具体的容量差距：** 在 GPT-2 small 规模模型（$d = 768$）读 $n = 1{,}024$ 个 token 时，token 表示持有 $1{,}024 \times 768 = 786{,}432$ 个数，而循环状态只保留 $768$ 个数。
+- **过早概括：** RNN 在第 $t$ 步写出 $\mathbf{h}_t$，却不知道 token $t$ 是否会在 $900$ 步之后被需要。
+- **数据库替代方案：** 在 $O(md)$ 内存中逐字存储全部 $m$ 条记录，只在**查询**到达时检索相关值。
 :::
 
 ::: {.col .fig .big}
@@ -378,14 +265,14 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Why Exact Database Lookup Cannot Be Trained"}
-[From Hard to Soft Lookup]{.kicker}
+::: {.slide title="为什么精确的数据库查找无法训练"}
+[从硬查找到软查找]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Discontinuous Hard Lookup:** Given $\mathcal{D} = \{(2, 10), (5, 20)\}$, exact query $q = 5$ returns $20$, whereas $q = 4$ finds no match (or jumps abruptly at midpoint $q = 3.5$).
-- **Zero Gradient Everywhere:** Because a piecewise-constant step function is flat away from jumps, its derivative with respect to queries and keys is zero almost everywhere.
-- **Differentiable Relaxation:** Score *every* key against the query and return a smooth softmax-weighted average of all stored values.
+- **不连续的硬查找：** 给定 $\mathcal{D} = \{(2, 10), (5, 20)\}$，精确查询 $q = 5$ 返回 $20$，而 $q = 4$ 匹配不到（或在中点 $q = 3.5$ 处突变）。
+- **处处零梯度：** 由于分段常数的阶跃函数除跳变处外平坦，它对查询与键的导数几乎处处为零。
+- **可微分松弛：** 对*每个*键与查询打分，返回全部存储值的平滑 softmax 加权平均。
 :::
 
 ::: {.col .fig .big}
@@ -394,14 +281,14 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Worked Example: Soft Lookup on Two Scalar Records"}
-[Scalar Soft Lookup]{.kicker}
+::: {.slide title="实例：两条标量记录上的软查找"}
+[标量软查找]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Score with Negative Squared Distance:** At query $q = 4$, keys $k_1 = 2$ and $k_2 = 5$ score $a_1 = -(4-2)^2 = -4$ and $a_2 = -(4-5)^2 = -1$.
-- **Normalize via Softmax:** Exponentiating and dividing by $e^{-4} + e^{-1}$ yields weights $\alpha_1 \approx 0.047$ and $\alpha_2 \approx 0.953$.
-- **Convex Value Sum:**
+- **负平方距离打分：** 在查询 $q = 4$ 处，键 $k_1 = 2$ 与 $k_2 = 5$ 的分数为 $a_1 = -(4-2)^2 = -4$ 与 $a_2 = -(4-5)^2 = -1$。
+- **经 softmax 归一化：** 取指数并除以 $e^{-4} + e^{-1}$，得权重 $\alpha_1 \approx 0.047$ 与 $\alpha_2 \approx 0.953$。
+- **凸值求和：**
   $$\textrm{Attention}(q=4, \mathcal{D}) = 0.047(10) + 0.953(20) \approx 19.53$$
 :::
 
@@ -411,15 +298,15 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Formalizing Attention Pooling Over Vector Records"}
-[Mathematical Formulation]{.kicker}
+::: {.slide title="向量记录上注意力池化的形式化"}
+[数学表述]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Attention Pooling:** Over $m$ records $\mathcal{D} = \{(\mathbf{k}_i, \mathbf{v}_i)\}_{i=1}^m$ with $\mathbf{q}, \mathbf{k}_i \in \mathbb{R}^d$ and $\mathbf{v}_i \in \mathbb{R}^{d_v}$:
+- **注意力池化：** 对 $m$ 条记录 $\mathcal{D} = \{(\mathbf{k}_i, \mathbf{v}_i)\}_{i=1}^m$，$\mathbf{q}, \mathbf{k}_i \in \mathbb{R}^d$、$\mathbf{v}_i \in \mathbb{R}^{d_v}$：
   $$\textrm{Attention}(\mathbf{q}, \mathcal{D}) \stackrel{\textrm{def}}{=} \sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i)\,\mathbf{v}_i \in \mathbb{R}^{d_v}$$
-- **Simplex Constraint:** $\alpha(\mathbf{q}, \mathbf{k}_i) \ge 0$ and $\sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i) = 1$, confining the output to the convex hull of $\{\mathbf{v}_i\}$.
-- **Interpolation Spectrum:** One-hot weights $\mathbf{e}_{i^*}$ recover exact lookup; uniform weights $1/m$ recover average pooling.
+- **单纯形约束：** $\alpha(\mathbf{q}, \mathbf{k}_i) \ge 0$ 且 $\sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i) = 1$，把输出限制在 $\{\mathbf{v}_i\}$ 的凸包内。
+- **插值谱：** one-hot 权重 $\mathbf{e}_{i^*}$ 恢复精确查找；均匀权重 $1/m$ 恢复平均池化。
 :::
 
 ::: {.col .fig}
@@ -428,15 +315,16 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="From Compatibility Scores to Softmax Weights"}
-[Softmax Normalization]{.kicker}
+::: {.slide title="从兼容性分数到 softmax 权重"}
+[softmax 归一化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Softmax Map:** Any real compatibility score $a(\mathbf{q}, \mathbf{k}_i) \in \mathbb{R}$ maps to the simplex via:
+- **softmax 映射：** 任意实值兼容性分数 $a(\mathbf{q}, \mathbf{k}_i) \in \mathbb{R}$ 经
   $$\alpha(\mathbf{q}, \mathbf{k}_i) = \frac{\exp(a(\mathbf{q}, \mathbf{k}_i))}{\sum_{j=1}^m \exp(a(\mathbf{q}, \mathbf{k}_j))}$$
-- **Shift Invariance:** Adding any key-independent constant $c(\mathbf{q})$ to all scores cancels out, so weights depend only on differences $a_j - a_i$.
-- **Numerical Stability:** Subtracting $M = \max_j a_j$ bounds all exponents by $0$, preventing overflow or $0/0$ underflow.
+  映射到单纯形。
+- **平移不变：** 给全部分数加任意与键无关的常数 $c(\mathbf{q})$ 会被抵消，因此权重只依赖差 $a_j - a_i$。
+- **数值稳定性：** 减去 $M = \max_j a_j$ 使所有指数上界为 $0$，防止溢出或 $0/0$ 下溢。
 :::
 
 ::: {.col .fig}
@@ -445,14 +333,14 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Worked Example: Vector Soft Lookup in the Plane"}
-[2D Vector Lookup]{.kicker}
+::: {.slide title="实例：平面上的向量软查找"}
+[二维向量查找]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Query $\mathbf{q} = (1, 1)$ over 3 Records:** Under $s_i = -\|\mathbf{q} - \mathbf{k}_i\|^2$, keys $(1,1)$, $(2,1)$, and $(0,0)$ score $0, -1, -2$ and receive weights $(0.67, 0.24, 0.09)$.
-- **Imperfect Commitment:** Even exact match $\mathbf{k}_1 = \mathbf{q}$ captures only $67\%$ of the weight unless scores are scaled up.
-- **Zero-Value Dilution:** Record 2 has value $\mathbf{v}_2 = (0, 0)$, which adds zero to the sum yet absorbs $24\%$ of the weight and pulls $\mathbf{o} \approx (1.03, 2.09)$ toward the origin.
+- **查询 $\mathbf{q} = (1, 1)$ 对 3 条记录：** 在 $s_i = -\|\mathbf{q} - \mathbf{k}_i\|^2$ 下，键 $(1,1)$、$(2,1)$、$(0,0)$ 的分数为 $0, -1, -2$，得到权重 $(0.67, 0.24, 0.09)$。
+- **不完全承诺：** 即便精确匹配 $\mathbf{k}_1 = \mathbf{q}$，也只捕获 $67\%$ 的权重，除非把分数放大。
+- **零值稀释：** 记录 2 的值为 $\mathbf{v}_2 = (0, 0)$，对求和贡献为零，却吸收 $24\%$ 的权重，把 $\mathbf{o} \approx (1.03, 2.09)$ 拉向原点。
 :::
 
 ::: {.col .fig .big}
@@ -461,14 +349,14 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Geometric View: Convex Hull of Stored Values"}
-[Geometry of Attention]{.kicker}
+::: {.slide title="几何视角：存储值的凸包"}
+[注意力的几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Convex Hull Invariant:** Because $\alpha_i \ge 0$ and $\sum_{i=1}^m \alpha_i = 1$, the output $\mathbf{o}$ is strictly confined to the convex hull of $\{\mathbf{v}_1, \ldots, \mathbf{v}_m\}$ (the triangle with corners $(1,3)$, $(0,0)$, and $(4,1)$).
-- **Score Scaling Sharpens Commitment:** Multiplying all scores by $10$ (to $0, -10, -20$) concentrates $99.995\%$ of the weight on $\mathbf{k}_1$, pulling $\mathbf{o}$ onto the vertex $\mathbf{v}_1 = (1, 3)$.
-- **No Extrapolation:** Softmax attention interpolates among stored values; it can never output a point outside their convex hull.
+- **凸包不变：** 由于 $\alpha_i \ge 0$ 且 $\sum_{i=1}^m \alpha_i = 1$，输出 $\mathbf{o}$ 严格限制在 $\{\mathbf{v}_1, \ldots, \mathbf{v}_m\}$ 的凸包内（以 $(1,3)$、$(0,0)$、$(4,1)$ 为顶点的三角形）。
+- **分数缩放锐化承诺：** 把所有分数乘以 $10$（变为 $0, -10, -20$）把 $99.995\%$ 的权重集中在 $\mathbf{k}_1$ 上，把 $\mathbf{o}$ 拉到顶点 $\mathbf{v}_1 = (1, 3)$。
+- **不外推：** softmax 注意力在存储值之间插值，永远无法输出其凸包之外的 points。
 :::
 
 ::: {.col .fig}
@@ -477,14 +365,14 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Length Independence vs. Linear Memory Scaling"}
-[Systems Scaling]{.kicker}
+::: {.slide title="长度无关对比线性内存缩放"}
+[系统缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Length-Independent Rule:** The attention pooling operator $\sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i)\mathbf{v}_i$ has no parameters tied to the context length $m$.
-- **Linear Key–Value Memory:** At $m = 1{,}024$ in GPT-2 small ($d = 768, H = 12, d_h = 64$), one head stores $2 \times 1{,}024 \times 64 = 131{,}072$ floats ($1.57\text{M}$ floats across $12$ heads, vs. $768$ in an RNN).
-- **Direct 1-Hop Access:** Token $m$ scores token $1$ directly via $\alpha(\mathbf{q}_m, \mathbf{k}_1)$ without recurrent compression.
+- **与长度无关的规则：** 注意力池化算子 $\sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i)\mathbf{v}_i$ 没有与上下文长度 $m$ 绑定的参数。
+- **线性键--值内存：** 在 GPT-2 small（$d = 768, H = 12, d_h = 64$）的 $m = 1{,}024$ 处，单个头存储 $2 \times 1{,}024 \times 64 = 131{,}072$ 个浮点数（12 个头合计 $1.57\text{M}$ 个浮点，对比 RNN 的 $768$）。
+- **直接一跳访问：** token $m$ 经 $\alpha(\mathbf{q}_m, \mathbf{k}_1)$ 直接给 token $1$ 打分，无需循环压缩。
 :::
 
 ::: {.col .fig .big}
@@ -493,27 +381,27 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 :::
 
-::: {.slide title="Classical Precursor: Nadaraya–Watson Regression"}
-[Nonparametric Statistics (1964)]{.kicker}
+::: {.slide title="经典前身：Nadaraya–Watson 回归"}
+[非参数统计（1964）]{.kicker}
 
-Long before deep learning, Nadaraya (1964) and Watson (1964) formulated nonparametric regression as attention pooling over a training dataset $\{(x_i, y_i)\}_{i=1}^n$:
+远早于深度学习，Nadaraya（1964）与 Watson（1964）把非参数回归形式化为训练数据集 $\{(x_i, y_i)\}_{i=1}^n$ 上的注意力池化：
 
 $$f(q) = \sum_{i=1}^n y_i \, \frac{K(q, x_i)}{\sum_{j=1}^n K(q, x_j)}, \qquad K(q, k) = \exp\!\left(-\frac{\|q - k\|^2}{2\sigma^2}\right)$$
 
-- **Database Identification:** Training inputs $x_i$ act as **keys**, training labels $y_i$ act as **values**, and the test location $q$ acts as the **query**.
-- **Equivalence to Softmax Attention:** For any strictly positive kernel $K(q, k) > 0$, normalizing $K(q, x_i)$ across keys is identical to softmax attention with score $a(q, k) = \log K(q, k) = -\|q - k\|^2 / (2\sigma^2)$.
-- **Statistical Consistency:** As $n \to \infty$ and bandwidth $\sigma \to 0$ at an appropriate rate, $f(q)$ converges to the true conditional expectation $\mathbb{E}[y \mid x = q]$.
+- **数据库对应：** 训练输入 $x_i$ 充当**键**，训练标签 $y_i$ 充当**值**，测试位置 $q$ 充当**查询**。
+- **与 softmax 注意力等价：** 对任何严格为正的核 $K(q, k) > 0$，跨键归一化 $K(q, x_i)$ 与得分 $a(q, k) = \log K(q, k) = -\|q - k\|^2 / (2\sigma^2)$ 的 softmax 注意力完全相同。
+- **统计一致性：** 当 $n \to \infty$ 且带宽 $\sigma$ 以适当速率趋于 $0$ 时，$f(q)$ 收敛到真实条件期望 $\mathbb{E}[y \mid x = q]$。
 :::
 
-::: {.slide title="Synthetic Benchmark and Vectorized Implementation"}
-[Code Implementation]{.kicker}
+::: {.slide title="合成基准与向量化实现"}
+[代码实现]{.kicker}
 
-We draw $n = 40$ noisy observations from $y = 2\sin(x) + x + \epsilon$ with $\epsilon \sim \mathcal{N}(0, 1)$ on $[0, 5)$ and compute all query–key distances via broadcasting:
+我们从 $[0, 5)$ 上 $y = 2\sin(x) + x + \epsilon$（$\epsilon \sim \mathcal{N}(0, 1)$）抽取 $n = 40$ 个带噪观测，并经广播计算全部查询--键距离：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Broadcasted Distance Matrix:** `x_val[:, None] - x_train[None, :]` broadcasts `(50, 1)` against `(1, 40)` to form the `(50, 40)` matrix of pairwise differences $q - k_i$.
-- **Row-Wise Normalization:** `k / k.sum(1, keepdims=True)` normalizes each query row over all $40$ keys, and `attention_w @ y_train` computes all $50$ predictions in one matrix–vector product.
+- **广播的距离矩阵：** `x_val[:, None] - x_train[None, :]` 把 `(50, 1)` 与 `(1, 40)` 广播成 `(50, 40)` 的两两差 $q - k_i$ 矩阵。
+- **逐行归一化：** `k / k.sum(1, keepdims=True)` 在全部 $40$ 个键上归一化每个查询行，`attention_w @ y_train` 一次矩阵--向量乘积算出全部 $50$ 个预测。
 :::
 
 ::: {.col .fig}
@@ -522,14 +410,14 @@ We draw $n = 40$ noisy observations from $y = 2\sin(x) + x + \epsilon$ with $\ep
 :::
 :::
 
-::: {.slide title="How Bandwidth Controls the Bias–Variance Trade-Off"}
-[Visualizing the Estimator]{.kicker}
+::: {.slide title="带宽如何控制偏差--方差权衡"}
+[估计量的可视化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Narrow Bandwidth ($\sigma = 0.1$):** Low bias, high variance; weight concentrates on the closest training point ($\to$ 1-NN interpolation as $\sigma \to 0$), chasing individual noise spikes.
-- **Intermediate ($\sigma = 0.5$):** Tracks the true curve $2\sin(x) + x$ closely across the interior, lagging only near the boundaries where all neighbors lie on one side.
-- **Wide Bandwidth ($\sigma = 2.0$):** High bias, low variance; weights flatten toward $1/n$, oversmoothing toward the global sample mean $\bar{y}$.
+- **窄带宽（$\sigma = 0.1$）：** 偏差低、方差高；权重集中在最近的训练点（$\sigma \to 0$ 时趋近 1 近邻插值），追逐单个噪声尖峰。
+- **中间（$\sigma = 0.5$）：** 在内部紧密跟踪真实曲线 $2\sin(x) + x$，只在邻居全在一侧的边界附近滞后。
+- **宽带宽（$\sigma = 2.0$）：** 偏差高、方差低；权重摊平向 $1/n$，过度平滑向全局样本均值 $\bar{y}$。
 :::
 
 ::: {.col .fig}
@@ -538,15 +426,15 @@ We draw $n = 40$ noisy observations from $y = 2\sin(x) + x + \epsilon$ with $\ep
 :::
 :::
 
-::: {.slide title="Bandwidth as Inverse Softmax Temperature"}
-[The Sharpness Dial]{.kicker}
+::: {.slide title="带宽作为 softmax 的逆温度"}
+[锐度旋钮]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Inverse Variance as Temperature ($\beta = 1/\sigma^2$):**
+- **逆方差当温度（$\beta = 1/\sigma^2$）：**
   $$\alpha_i(q) = \mathrm{softmax}_i\!\left(\frac{1}{\sigma^2} \cdot \left(-\frac{1}{2}\|q - k_i\|^2\right)\right)$$
-- **Low Temperature ($\sigma \to 0$, large $1/\sigma^2$):** Stretches pairwise score gaps $\Delta a / \sigma^2 \to \infty$, driving the softmax toward a **one-hot argmax** lookup.
-- **High Temperature ($\sigma \to \infty$, small $1/\sigma^2$):** Compresses score gaps toward zero, driving weights toward **uniform $1/n$** averaging (moving $\sigma: 2.0 \to 0.1$ multiplies score gaps by $400\times$).
+- **低温（$\sigma \to 0$，$1/\sigma^2$ 大）：** 拉开两两分数差 $\Delta a / \sigma^2 \to \infty$，把 softmax 驱向 **one-hot argmax** 查找。
+- **高温（$\sigma \to \infty$，$1/\sigma^2$ 小）：** 分数差压缩向零，把权重驱向 **均匀 $1/n$** 平均（把 $\sigma$ 从 $2.0 \to 0.1$ 使分数差放大 $400\times$）。
 :::
 
 ::: {.col .fig}
@@ -555,26 +443,26 @@ We draw $n = 40$ noisy observations from $y = 2\sin(x) + x + \epsilon$ with $\ep
 :::
 :::
 
-::: {.slide title="Effective Number of Keys and Estimator Variance"}
-[Statistical Diagnostics]{.kicker}
+::: {.slide title="有效键数与估计方差"}
+[统计诊断]{.kicker}
 
-How many keys effectively contribute to a query's prediction? If $y_i = g(x_i) + \epsilon_i$ with independent observation noise $\textrm{Var}(\epsilon_i) = s^2$, the conditional variance of the attention estimate is:
+有多少个键有效地参与一个查询的预测？若 $y_i = g(x_i) + \epsilon_i$，观测噪声独立且 $\textrm{Var}(\epsilon_i) = s^2$，注意力估计的条件下方差为：
 
 $$\textrm{Var}\!\left(\sum_{i=1}^n \alpha_i(q)\, y_i \,\middle|\, \mathbf{x}\right) = s^2 \sum_{i=1}^n \alpha_i(q)^2 = \frac{s^2}{n_{\textrm{eff}}(q)}, \qquad n_{\textrm{eff}}(q) \stackrel{\textrm{def}}{=} \frac{1}{\sum_{i=1}^n \alpha_i(q)^2}$$
 
-- **Effective Sample Size $n_{\textrm{eff}}(q) \in [1, n]$:** Measures how many training values are effectively averaged at query $q$.
-- **One-Hot Limit ($\sigma \to 0$):** $\sum_i \alpha_i^2 = 1$ $\to$ $n_{\textrm{eff}}(q) = 1$, leaving the full single-observation noise variance $s^2$.
-- **Uniform Limit ($\sigma \to \infty$):** $\alpha_i = 1/n$ $\to$ $\sum_i \alpha_i^2 = 1/n$ $\to$ $n_{\textrm{eff}}(q) = n$, reducing noise variance to $s^2/n$.
+- **有效样本量 $n_{\textrm{eff}}(q) \in [1, n]$：** 度量查询 $q$ 处实际上平均了多少个训练值。
+- **one-hot 极限（$\sigma \to 0$）：** $\sum_i \alpha_i^2 = 1$ $\to$ $n_{\textrm{eff}}(q) = 1$，保留完整的单观测噪声方差 $s^2$。
+- **均匀极限（$\sigma \to \infty$）：** $\alpha_i = 1/n$ $\to$ $\sum_i \alpha_i^2 = 1/n$ $\to$ $n_{\textrm{eff}}(q) = n$，噪声方差降到 $s^2/n$。
 :::
 
-::: {.slide title="Inspecting Attention Weight Heatmaps"}
-[Visual Diagnostics]{.kicker}
+::: {.slide title="检视注意力权重热力图"}
+[可视化诊断]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Row-Stochastic Matrix:** Each row of $\mathbf{A} \in \mathbb{R}^{n_q \times n_k}$ is a probability distribution over keys for one query.
-- **Diagonal Band at $\sigma = 0.1$:** Sorted queries and keys form a thin diagonal ridge where each query consults only $2$–$3$ local keys.
-- **Diffuse Sheet at $\sigma = 2.0$:** Probability mass spreads across almost all $40$ keys, at most about twice the uniform baseline $1/40 = 0.025$ (peak $\approx 0.05$ at the edges).
+- **行随机矩阵：** $\mathbf{A} \in \mathbb{R}^{n_q \times n_k}$ 的每一行是单个查询对键的概率分布。
+- **$\sigma = 0.1$ 处的对角带：** 排序后的查询与键形成一条细对角脊，每个查询只查阅 $2$–$3$ 个局部键。
+- **$\sigma = 2.0$ 处的弥散片：** 概率质量散布在几乎全部 $40$ 个键上，至多为均匀基线 $1/40 = 0.025$ 的约两倍（边缘峰值 $\approx 0.05$）。
 :::
 
 ::: {.col .fig}
@@ -583,14 +471,14 @@ $$\textrm{Var}\!\left(\sum_{i=1}^n \alpha_i(q)\, y_i \,\middle|\, \mathbf{x}\rig
 :::
 :::
 
-::: {.slide title="Pitfall 1: Out-of-Range Queries and Underflow"}
-[Numerical & Statistical Pitfalls]{.kicker}
+::: {.slide title="陷阱 1：范围外的查询与下溢"}
+[数值与统计陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Convex-Hull Clamping:** As $q \to \infty$ beyond $[0, 5)$, the closest boundary key $x_{\max}$ dominates all others, so $f(q) \to y_{\max}$ (a flat asymptote that cannot follow a linear trend).
-- **Float32 Underflow to `NaN`:** At $q = 15, \sigma = 0.5$, exponent $-(q - x_i)^2/(2\sigma^2) < -200$ underflows `float32` $\exp(-200) \to 0.0$, so `k / k.sum()` evaluates `0.0 / 0.0 = NaN`.
-- **Fix:** Pass log-scores $-(q - k_i)^2/(2\sigma^2)$ directly to a max-subtracted `softmax`.
+- **凸包钳制：** 当 $q \to \infty$ 超出 $[0, 5)$，最近的边界键 $x_{\max}$ 压倒其他全部键，所以 $f(q) \to y_{\max}$（一条无法跟随线性趋势的平坦渐近线）。
+- **float32 下溢成 `NaN`：** 在 $q = 15, \sigma = 0.5$ 处，指数 $-(q - x_i)^2/(2\sigma^2) < -200$ 使 `float32` 的 $\exp(-200) \to 0.0$，于是 `k / k.sum()` 算出 `0.0 / 0.0 = NaN`。
+- **修复：** 把对数分数 $-(q - k_i)^2/(2\sigma^2)$ 直接传给做最大减法的 `softmax`。
 :::
 
 ::: {.col .fig .big}
@@ -599,42 +487,42 @@ $$\textrm{Var}\!\left(\sum_{i=1}^n \alpha_i(q)\, y_i \,\middle|\, \mathbf{x}\rig
 :::
 :::
 
-::: {.slide title="Pitfall 2: Why Fixed Kernels and Heatmaps Mislead"}
-[Interpretability & Modeling Limits]{.kicker}
+::: {.slide title="陷阱 2：为什么固定核与热力图会误导"}
+[可解释性与建模局限]{.kicker}
 
-Before building deep attention layers, keep two fundamental limitations of fixed-kernel pooling in mind:
+在构建深层注意力层之前，先记住固定核池化的两个根本局限：
 
-- **1. Attention Weights Show *Where* a Layer Looks, Not *What* It Transmits:** In our 2D vector example, key $\mathbf{k}_2 = (2, 1)$ captured $24\%$ of the attention weight even though its value $\mathbf{v}_2 = (0, 0)$ transmitted nothing. In deep networks, a heavily attended token whose value lies in the null space of downstream projections has zero causal effect.
-- **2. Fixed Input-Space Metrics Cannot Capture Syntactic or Task Relevance:** Nadaraya–Watson measures Euclidean distance $\|q - k\|^2$ in raw input coordinates with a single isotropic bandwidth $\sigma$.
-- **Why Deep Networks Learn Projections:** In language or vision, a verb seeking its subject or a pronoun seeking its antecedent needs **learned query, key, and value projections** ($\mathbf{W}_q, \mathbf{W}_k, \mathbf{W}_v$) so the task defines similarity.
+- **1. 注意力权重显示层*看向哪里*，而非它*传输什么*：** 在我们的二维向量例子中，键 $\mathbf{k}_2 = (2, 1)$ 捕获了 $24\%$ 的注意力权重，尽管它的值 $\mathbf{v}_2 = (0, 0)$ 没有传输任何东西。在深度网络中，一个被高度关注的 token 若其值位于下游投影的零空间中，就没有因果效应。
+- **2. 固定输入空间度量无法捕捉句法或任务相关性：** Nadaraya–Watson 用单个各向同性带宽 $\sigma$ 在原始输入坐标中度量欧几里得距离 $\|q - k\|^2$。
+- **为什么深层网络要学投影：** 在语言或视觉中，寻找主语的动词、寻找先行词的代词，都需要**可学习的查询、键、值投影**（$\mathbf{W}_q, \mathbf{W}_k, \mathbf{W}_v$），使任务定义相似度。
 :::
 
-::: {.slide title="Concept Check: Soft Lookup, Bandwidth, and Scaling"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检验：软查找、带宽与缩放"}
+[检验你的理解]{.kicker}
 
-Work out these three questions from the softmax attention equations:
+从 softmax 注意力方程解出这三个问题：
 
-1. **Bandwidth Halving:** At bandwidth $\sigma$, two keys receive attention weights in the ratio $\alpha_1 / \alpha_2 = 2 : 1$. If we halve the bandwidth to $\sigma / 2$, what is the new weight ratio $\alpha_1' / \alpha_2'$?
-2. **Orthonormal Key Averaging:** Let $\mathbf{k}_1, \ldots, \mathbf{k}_m$ be orthonormal with dot-product score $a(\mathbf{q}, \mathbf{k}_i) = \mathbf{q}^\top \mathbf{k}_i$. What happens to the attention output for query $\mathbf{q} = c\,(\mathbf{k}_1 + \mathbf{k}_2)$ as $c \to \infty$?
-3. **Vanishing Query Gradient:** As $c \to \infty$ and $\boldsymbol{\alpha}$ converges to a one-hot vector on a single winning key, what happens to the gradient $\nabla_{\mathbf{q}} \textrm{Attention}(\mathbf{q}, \mathcal{D})$?
+1. **带宽减半：** 在带宽 $\sigma$ 下，两个键以权重比 $\alpha_1 / \alpha_2 = 2 : 1$ 收到注意力权重。若把带宽减半到 $\sigma / 2$，新的权重比 $\alpha_1' / \alpha_2'$ 是多少？
+2. **正交键平均：** 设 $\mathbf{k}_1, \ldots, \mathbf{k}_m$ 标准正交，点积得分 $a(\mathbf{q}, \mathbf{k}_i) = \mathbf{q}^\top \mathbf{k}_i$。当 $c \to \infty$ 时，查询 $\mathbf{q} = c\,(\mathbf{k}_1 + \mathbf{k}_2)$ 的注意力输出会怎样？
+3. **查询梯度消失：** 当 $c \to \infty$ 且 $\boldsymbol{\alpha}$ 收敛于单个胜出键上的 one-hot 向量时，梯度 $\nabla_{\mathbf{q}} \textrm{Attention}(\mathbf{q}, \mathcal{D})$ 会怎样？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$16 : 1$.** Halving $\sigma$ multiplies $1/\sigma^2$ by $4$, so the score difference $\Delta$ becomes $4\Delta$ and $e^{4\Delta} = (e^\Delta)^4 = 2^4 = 16$.
-2. **It converges to $\frac{1}{2}(\mathbf{v}_1 + \mathbf{v}_2)$.** Keys $1$ and $2$ tie with score $c$ while all other keys score $0$, so their weights each approach $e^c / (2e^c + m - 2) \to 1/2$.
-3. **It vanishes ($\to \mathbf{0}$).** Once a single key holds weight $1$, small perturbations to $\mathbf{q}$ barely alter the weights, saturating the softmax Jacobian.
+1. **$16 : 1$。** 减半 $\sigma$ 使 $1/\sigma^2$ 乘以 $4$，于是分数差 $\Delta$ 变为 $4\Delta$，$e^{4\Delta} = (e^\Delta)^4 = 2^4 = 16$。
+2. **收敛到 $\frac{1}{2}(\mathbf{v}_1 + \mathbf{v}_2)$。** 键 $1$ 与 $2$ 以得分 $c$ 并列，其余键得分 $0$，于是它们各自的权重趋近 $e^c / (2e^c + m - 2) \to 1/2$。
+3. **消失（$\to \mathbf{0}$）。** 一旦单个键持有权重 $1$，对 $\mathbf{q}$ 的小扰动几乎不改变权重，使 softmax 雅可比饱和。
 :::
 :::
 
-::: {.slide title="Summary: Differentiable Key–Value Lookup"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：可微分的键--值查找"}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Soft Convex Pooling:** $\textrm{Attention}(\mathbf{q}, \mathcal{D}) = \sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i)\,\mathbf{v}_i$ where $\boldsymbol{\alpha} \in \Delta^{m-1}$.
-- **Temperature & Effective Keys:** Bandwidth $\sigma$ interpolates from nearest-neighbor ($\sigma \to 0, n_{\textrm{eff}} \to 1$) to uniform mean ($\sigma \to \infty, n_{\textrm{eff}} \to m$).
-- **Max-Subtract Stability:** Subtracting $m(\mathbf{q}) = \max_j a(\mathbf{q}, \mathbf{k}_j)$ prevents `0/0 = NaN` underflow.
+- **软凸池化：** $\textrm{Attention}(\mathbf{q}, \mathcal{D}) = \sum_{i=1}^m \alpha(\mathbf{q}, \mathbf{k}_i)\,\mathbf{v}_i$，其中 $\boldsymbol{\alpha} \in \Delta^{m-1}$。
+- **温度与有效键：** 带宽 $\sigma$ 在最近邻（$\sigma \to 0, n_{\textrm{eff}} \to 1$）与均匀均值（$\sigma \to \infty, n_{\textrm{eff}} \to m$）之间插值。
+- **最大减法稳定性：** 减去 $m(\mathbf{q}) = \max_j a(\mathbf{q}, \mathbf{k}_j)$ 防止 `0/0 = NaN` 下溢。
 :::
 
 ::: {.col .fig .big}

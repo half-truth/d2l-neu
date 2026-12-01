@@ -1,22 +1,17 @@
-# Positional Information
+# 位置信息
 :label:`sec_positional-information`
 
-The sentences *"dog bites man"* and *"man bites dog"* contain the same three
-words. Passed through the unmasked self-attention layer of
-:numref:`sec_multihead-attention`, they produce the exact same output vectors
-in permuted order, because attention weights depend solely on token content.
-To distinguish word order, positional information must be injected into the
-representation or the scoring rule.
+句子 *"dog bites man"* 与 *"man bites dog"* 包含同样的三个词。经过
+:numref:`sec_multihead-attention` 中未掩码的自注意力层后，它们以置换
+后的顺序产生完全相同的输出向量，因为注意力权重只取决于词元内容。
+要区分词序，必须把位置信息注入到表示或打分规则中。
 
-Positional schemes fall into three main families: adding a position vector
-$\mathbf{p}_i$ to each token embedding, rotating queries and keys by
-position-dependent angles (*rotary position embeddings*, RoPE), or
-subtracting a distance penalty from the attention scores (*ALiBi*). While all
-three distinguish positions within the training context length, they behave
-very differently when asked to extrapolate to longer sequences. We first
-formalize the permutation symmetry of self-attention, then construct and
-compare five positional schemes on a two-layer attention-only byte language
-model (`TinyCharLM`) trained at length $128$ and evaluated up to length $512$.
+位置编码方案大体分为三类：把位置向量 $\mathbf{p}_i$ 加到每个词元嵌入上；
+按位置相关角度旋转查询和键（*旋转位置编码*，RoPE）；或从注意力分数中减去距离
+惩罚（*ALiBi*）。这三者都能在训练上下文长度内区分位置，但在外推到更长序列时
+行为差异很大。我们先形式化了自注意力的置换对称性，然后在一个两层、纯注意力
+的字节语言模型（`TinyCharLM`）上构造并比较五种位置方案：该模型在长度 $128$ 上
+训练，在长度 $512$ 上评估。
 
 ```{.python .input #positional-information}
 %%tab pytorch
@@ -39,34 +34,33 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Permutation Equivariance
+## 置换等变性
 :label:`subsec_pos-ignores-order`
 
-Let $\mathbf{X} \in \mathbb{R}^{n \times d}$ hold $n$ token vectors and let
-$f(\mathbf{X}) = \mathrm{softmax}(\mathbf{S})\,\mathbf{X}\mathbf{W}_v$ with
-$\mathbf{S} = \mathbf{X}\mathbf{W}_q(\mathbf{X}\mathbf{W}_k)^\top/\sqrt{d_h}$
-denote unmasked self-attention (:numref:`sec_multihead-attention`) with dropout
-disabled. Reordering the $n$ tokens corresponds to multiplying $\mathbf{X}$
-from the left by an $n \times n$ permutation matrix $\boldsymbol{\Pi}$.
+设 $\mathbf{X} \in \mathbb{R}^{n \times d}$ 存放 $n$ 个词元向量，
+$f(\mathbf{X}) = \mathrm{softmax}(\mathbf{S})\,\mathbf{X}\mathbf{W}_v$，
+其中 $\mathbf{S} = \mathbf{X}\mathbf{W}_q(\mathbf{X}\mathbf{W}_k)^\top/\sqrt{d_h}$
+表示关闭 dropout 的未掩码自注意力
+(:numref:`sec_multihead-attention`)。重新排列 $n$ 个词元对应于用 $n \times n$
+置换矩阵 $\boldsymbol{\Pi}$ 左乘 $\mathbf{X}$。
 
-**Proposition (Permutation Equivariance).** For every permutation matrix
-$\boldsymbol{\Pi}$, $f(\boldsymbol{\Pi} \mathbf{X}) = \boldsymbol{\Pi}
-f(\mathbf{X})$.
+**命题（置换等变性）。** 对每个置换矩阵
+$\boldsymbol{\Pi}$，都有 $f(\boldsymbol{\Pi} \mathbf{X}) = \boldsymbol{\Pi}
+f(\mathbf{X})$。
 
-**Proof.** Because linear projections act row-wise,
+**证明。** 由于线性投影按行作用，
 $(\boldsymbol{\Pi}\mathbf{X})\mathbf{W} = \boldsymbol{\Pi}(\mathbf{X}\mathbf{W})$
-for $\mathbf{W}_q, \mathbf{W}_k, \mathbf{W}_v$. The score matrix becomes
-$\boldsymbol{\Pi} \mathbf{S} \boldsymbol{\Pi}^\top$. Because row-wise softmax
-commutes with row and column permutations,
+对 $\mathbf{W}_q, \mathbf{W}_k, \mathbf{W}_v$ 成立。分数矩阵变为
+$\boldsymbol{\Pi} \mathbf{S} \boldsymbol{\Pi}^\top$。由于按行的 softmax 与行、
+列置换可交换，
 $\mathrm{softmax}(\boldsymbol{\Pi} \mathbf{S} \boldsymbol{\Pi}^\top) =
-\boldsymbol{\Pi}\, \mathrm{softmax}(\mathbf{S})\, \boldsymbol{\Pi}^\top$.
-Multiplying by the permuted values $\boldsymbol{\Pi}\mathbf{X}\mathbf{W}_v$
-and using $\boldsymbol{\Pi}^\top \boldsymbol{\Pi} = \mathbf{I}$ yields
-$\boldsymbol{\Pi} f(\mathbf{X})$. Concatenating heads and applying
-$\mathbf{W}_o$ row-wise preserves equivariance. $\blacksquare$
+\boldsymbol{\Pi}\, \mathrm{softmax}(\mathbf{S})\, \boldsymbol{\Pi}^\top$。
+再乘以置换后的值 $\boldsymbol{\Pi}\mathbf{X}\mathbf{W}_v$，并利用
+$\boldsymbol{\Pi}^\top \boldsymbol{\Pi} = \mathbf{I}$，即得
+$\boldsymbol{\Pi} f(\mathbf{X})$。按行拼接各头并施加
+$\mathbf{W}_o$ 保持等变性。$\blacksquare$
 
-We verify permutation equivariance numerically on a four-head
-`MultiHeadAttention` layer:
+我们在一个四头 `MultiHeadAttention` 层上数值验证置换等变性：
 
 ```{.python .input #positional-information-attention-ignores-order}
 %%tab pytorch
@@ -90,45 +84,39 @@ Y_perm = attention(X[:, perm], X[:, perm], X[:, perm])
 print(f'max |Y[perm] - Y_perm|: {jnp.abs(Y[:, perm] - Y_perm).max():.2e}')
 ```
 
-Stacking equivariant layers or token-wise MLPs preserves equivariance. Note,
-however, that a *causal mask* breaks permutation symmetry because position
-$i$ attends over $i+1$ predecessors—an asymmetry exploited by *NoPE* below.
+堆叠等变层或按词元的 MLP 保持等变性。但值得注意的是，*因果掩码*会破坏置换对称性，因为位置 $i$ 会关注 $i+1$ 个前驱词元——下文 *NoPE* 正是利用了这种不对称性。
 
-## Absolute Position Embeddings
+## 绝对位置嵌入
 
-The original Transformer :cite:`Vaswani.Shazeer.Parmar.ea.2017` breaks
-permutation symmetry at the input by adding a position vector $\mathbf{p}_i
-\in \mathbb{R}^d$ (row $i$ of $\mathbf{P}$) to each token embedding
-$\mathbf{x}_i$: shuffling tokens maps $\mathbf{X} + \mathbf{P}$ to
+原始的 Transformer :cite:`Vaswani.Shazeer.Parmar.ea.2017` 在输入处打破置换对称性：把位置向量 $\mathbf{p}_i
+\in \mathbb{R}^d$（$\mathbf{P}$ 的第 $i$ 行）加到每个词元嵌入
+$\mathbf{x}_i$ 上。置换词元会把 $\mathbf{X} + \mathbf{P}$ 映射为
 $\boldsymbol{\Pi}\mathbf{X} + \mathbf{P} \neq
-\boldsymbol{\Pi}(\mathbf{X} + \mathbf{P})$.
+\boldsymbol{\Pi}(\mathbf{X} + \mathbf{P})$。
 
-### Learned Positions
+### 可学习位置
 
-Models such as BERT :cite:`Devlin.Chang.Lee.ea.2018` and GPT-2
-:cite:`Radford.Wu.Child.ea.2019` treat $\mathbf{P} \in \mathbb{R}^{L_{\max}
-\times d}$ as a trainable embedding table with one parameter row per position
-up to a fixed maximum length $L_{\max}$. Because rows beyond the training
-context length never receive gradients, a learned table cannot extrapolate to
-unseen positions.
+像 BERT :cite:`Devlin.Chang.Lee.ea.2018` 和 GPT-2
+:cite:`Radford.Wu.Child.ea.2019` 这样的模型把 $\mathbf{P} \in \mathbb{R}^{L_{\max}
+\times d}$ 视为可训练嵌入表，直到固定的最大长度 $L_{\max}$ 的每个位置
+对应一个参数行。由于超出训练上下文长度的那些行永远收不到梯度，可学习的位置
+表无法外推到未见过的位置。
 
-### Sinusoidal Encodings
+### 正弦编码
 :label:`subsec_pos-sinusoidal`
 
-To define position vectors for arbitrary lengths without learned parameters,
-:citet:`Vaswani.Shazeer.Parmar.ea.2017` populate row $i$ of $\mathbf{P}$ with
-sines and cosines at $d/2$ geometrically spaced frequencies $\omega_m =
-10000^{-2m/d}$:
+为了在不引入可学习参数的情况下为任意长度定义位置向量，:citet:`Vaswani.Shazeer.Parmar.ea.2017` 用 $d/2$ 个几何间隔的频率
+$\omega_m =
+10000^{-2m/d}$ 的正弦和余弦填充 $\mathbf{P}$ 的第 $i$ 行：
 
 $$
 p_{i, 2m} = \sin\left(\frac{i}{10000^{2m/d}}\right), \qquad p_{i, 2m+1} = \cos\left(\frac{i}{10000^{2m/d}}\right).
 $$
 :eqlabel:`eq_sinusoidal-def`
 
-As $\omega_m$ decreases from $1$ radian per token ($m = 0$) toward $10^{-4}$
-($m = d/2 - 1$), the column pairs act as a continuous analog of a binary
-counter: low-index columns oscillate rapidly to separate neighboring
-positions, while high-index columns vary slowly across broad regions.
+当 $\omega_m$ 从每个词元 $1$ 弧度（$m = 0$）向 $10^{-4}$
+（$m = d/2 - 1$）递减时，列的每一对相当于二进制计数器的连续类比：低索引列快速振荡以区分相邻位置，
+而高索引列在广阔的范围内缓慢变化。
 
 ```{.python .input #positional-information-sinusoidal-encodings-1}
 %%tab pytorch
@@ -158,7 +146,7 @@ d2l.plot(jnp.arange(60), P[:, 6:10].T, xlabel='position',
          figsize=(6, 2.5), legend=[f'column {d}' for d in range(6, 10)])
 ```
 
-Displaying the full $60 \times 32$ encoding matrix `P` as a heatmap shows how rapidly oscillating high-frequency pairs on the left transition to slowly varying low-frequency pairs on the right, much like the binary digits of an integer counter:
+把完整的 $60 \times 32$ 编码矩阵 `P` 以热力图展示，可以看到左侧快速振荡的高频对如何过渡到右侧缓慢变化的低频对，就像整数的二进制位一样：
 
 ```{.python .input #positional-information-sinusoidal-encodings-3}
 %%tab pytorch, jax
@@ -166,11 +154,9 @@ d2l.show_heatmaps(P[None, None], xlabel='column (encoding dimension)',
                   ylabel='row (position)', figsize=(3.5, 4), cmap='Blues')
 ```
 
-### Sinusoidal Encodings as Rotations
+### 正弦编码作为旋转
 
-By the trigonometric angle-addition identities, shifting position $i$ by an
-offset $\delta$ applies a $2 \times 2$ rotation depending only on $\delta$ to
-each frequency pair $(2m, 2m+1)$:
+由三角函数的角加法恒等式可知，把位置 $i$ 平移偏移量 $\delta$ 会对每一对频率 $(2m, 2m+1)$ 施加一个只取决于 $\delta$ 的 $2 \times 2$ 旋转：
 
 $$
 \begin{bmatrix} \cos(\delta \omega_m) & \sin(\delta \omega_m) \\ -\sin(\delta \omega_m) & \cos(\delta \omega_m) \end{bmatrix}
@@ -180,9 +166,8 @@ $$
 $$
 :eqlabel:`eq_sinusoidal-rotation`
 
-However, because $\mathbf{p}_i$ is *added* to $\mathbf{x}_i$, the bilinear
-attention score with $\mathbf{A} = \mathbf{W}_q \mathbf{W}_k^\top /
-\sqrt{d_h}$ expands into four terms:
+然而，由于 $\mathbf{p}_i$ 是*加*到 $\mathbf{x}_i$ 上的，带 $\mathbf{A} = \mathbf{W}_q \mathbf{W}_k^\top /
+\sqrt{d_h}$ 的双线性注意力分数会展开为四项：
 
 $$
 \begin{aligned}
@@ -195,34 +180,30 @@ $$
 $$
 :eqlabel:`eq_pos-four-terms`
 
-The two cross terms couple content with *absolute* position (varying when $i$
-and $j$ shift together), and even $\mathbf{p}_i^\top \mathbf{A}\,
-\mathbf{p}_j$ depends purely on $j - i$ only if $\mathbf{A}$ is block-diagonal
-with $2 \times 2$ scaled-rotation blocks (Exercise
-:exref:`ex_positional-information-additive-codes`).
+两个交叉项把内容与*绝对*位置耦合（随 $i$ 与 $j$ 一起平移而变化），而且即使 $\mathbf{p}_i^\top \mathbf{A}\,
+\mathbf{p}_j$ 也要 $\mathbf{A}$ 由 $2 \times 2$ 缩放旋转块组成的块对角矩阵时才纯粹取决于 $j - i$（习题
+:exref:`ex_positional-information-additive-codes`）。
 
-## Rotary Position Embeddings
+## 旋转位置编码
 :label:`subsec_pos-rope`
 
-*Rotary position embeddings* (RoPE) :cite:`Su.Lu.Pan.ea.2021` apply position
-transformations *multiplicatively* to queries and keys so that every score
-depends only on the relative offset $j - i$:
+*旋转位置编码*（RoPE）:cite:`Su.Lu.Pan.ea.2021` *乘性*地对查询和键施加位置变换，
+使每个分数只取决于相对偏移 $j - i$：
 
 $$
 (\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top \mathbf{R}_i^\top \mathbf{R}_j \mathbf{k} = \mathbf{q}^\top \mathbf{R}_{j-i} \mathbf{k} \quad \textrm{for all } i, j.
 $$
 :eqlabel:`eq_rope-goal`
 
-Requiring $\mathbf{R}_i^\top \mathbf{R}_j = \mathbf{R}_{j-i}$ with full-rank
-$\mathbf{R}_0$ implies: (1) $\mathbf{R}_0 = \mathbf{I}$ (from $\mathbf{R}_0^\top
-\mathbf{R}_0 = \mathbf{R}_0$); (2) $\mathbf{R}_i^\top \mathbf{R}_i =
-\mathbf{I}$, so every $\mathbf{R}_i$ is orthogonal and norm-preserving; and
-(3) $\mathbf{R}_{i+j} = \mathbf{R}_i \mathbf{R}_j$, so $\mathbf{R}_i =
-\mathbf{R}_1^i$. In an appropriate orthonormal basis (absorbable into
-$\mathbf{W}_q, \mathbf{W}_k$), any orthogonal matrix $\mathbf{R}_1$ decomposes
-into $2 \times 2$ planar rotations. RoPE partitions the $d_h$ coordinates of
-each query and key into $d_h/2$ pairs and rotates pair $m$ at position $i$ by
-$i\omega_m$ with $\omega_m = 10000^{-2m/d_h}$ (:numref:`fig_rope-rotation`):
+要求 $\mathbf{R}_i^\top \mathbf{R}_j = \mathbf{R}_{j-i}$ 且 $\mathbf{R}_0$ 满秩蕴含：
+(1) $\mathbf{R}_0 = \mathbf{I}$（由 $\mathbf{R}_0^\top
+\mathbf{R}_0 = \mathbf{R}_0$）；(2) $\mathbf{R}_i^\top \mathbf{R}_i =
+\mathbf{I}$，故每个 $\mathbf{R}_i$ 都是正交且保范的；(3) $\mathbf{R}_{i+j} = \mathbf{R}_i \mathbf{R}_j$，故 $\mathbf{R}_i =
+\mathbf{R}_1^i$。在合适的正交基中（可吸收进
+$\mathbf{W}_q, \mathbf{W}_k$），任何正交矩阵 $\mathbf{R}_1$ 都分解为
+$2 \times 2$ 平面旋转。RoPE 把每个查询和键的 $d_h$ 个坐标划分为
+$d_h/2$ 对，并把位置 $i$ 处的第 $m$ 对旋转 $i\omega_m$，其中
+$\omega_m = 10000^{-2m/d_h}$ (:numref:`fig_rope-rotation`)：
 
 $$
 \begin{aligned}
@@ -232,11 +213,10 @@ R(\alpha) &= \begin{bmatrix} \cos\alpha & -\sin\alpha \\ \sin\alpha & \cos\alpha
 $$
 :eqlabel:`eq_rope-def`
 
-Values are not rotated, ensuring that the layer's output remains invariant to
-global position shifts. RoPE is the standard positional encoding in modern
-open-weights language models.
+值不被旋转，从而保证该层的输出对整体位置平移不变。RoPE 是现代开放权重
+语言模型的标准位置编码。
 
-![Rotary embeddings rotate each two-dimensional feature pair of the query and the key by an angle proportional to position. Shifting both positions by the same amount, here by 3, rotates both vectors together and leaves the angle between them ($2\theta + \varphi$ in both panels), and hence the attention score, unchanged. Here $\theta = \omega_m$ is the angle by which pair $m$ turns per position, and $\varphi$ is the angle between the unrotated query and key.](../img/mdl-attention-rope-rotation.svg)
+![旋转编码按与位置成比例的角度旋转查询和键的每一对二维特征。两个位置平移相同的量（此处平移 3）时，两个向量一起旋转，它们之间的夹角（两幅图中都是 $2\theta + \varphi$）因此注意力分数保持不变。这里 $\theta = \omega_m$ 是第 $m$ 对每前进一个位置转过的角度，$\varphi$ 是未旋转查询与键之间的夹角。](../img/mdl-attention-rope-rotation.svg)
 :label:`fig_rope-rotation`
 
 ```{.python .input #positional-information-rotary-position-embeddings-1}
@@ -288,9 +268,7 @@ def rope(x, offset=0, base=10000.0, scale=None, tables=None):  #@save
                       x1 * sin + x2 * cos], -1).reshape(x.shape)
 ```
 
-Shifting all positions by an arbitrary offset leaves RoPE scores identical up
-to float32 rounding, whereas additive sinusoidal scores change by $O(1)$ due
-to the content--position cross terms of :eqref:`eq_pos-four-terms`:
+把所有位置平移任意偏移量后，RoPE 分数至多因 float32 舍入而保持不变，而可加正弦分数因 :eqref:`eq_pos-four-terms` 中的内容-位置交叉项而改变 $O(1)$：
 
 ```{.python .input #positional-information-rotary-position-embeddings-2}
 %%tab pytorch
@@ -327,41 +305,36 @@ print(f'additive sinusoidal, shifted by  17: max score change '
       f'{jnp.abs(added(17) - added(0)).max():.1e}')
 ```
 
-## Distance Penalties and No Encoding
+## 距离惩罚与无编码
 
-Two additional schemes leave token, query, and key vectors untouched:
+另有两种方案保持词元、查询和键向量不变：
 
-* **ALiBi** (*Attention with Linear Biases*, :cite:`Press.Smith.Lewis.2022`)
-  subtracts a linear distance penalty directly from the causal attention
-  scores in head $h \in \{1, \ldots, H\}$:
+* **ALiBi**（*带线性偏置的注意力*，:cite:`Press.Smith.Lewis.2022`）
+  直接从头 $h \in \{1, \ldots, H\}$ 的因果注意力分数中减去线性距离惩罚：
 
   $$
   \mathrm{score}_{ij} = \frac{\mathbf{q}_i^\top \mathbf{k}_j}{\sqrt{d_h}} - m_h\,(i - j), \qquad m_h = 2^{-8h/H}.
   $$
   :eqlabel:`eq_alibi-def`
 
-  The geometric slopes $m_h$ (e.g., $1/4, 1/16, 1/64, 1/256$ for $H = 4$)
-  equip different heads with different recency horizons and require no fixed
-  table size.
-* **NoPE** (*No Positional Encoding*,
-  :cite:`Kazemnejad.Padhi.Ramamurthy.ea.2023`) adds no positional signal at
-  all, relying solely on the causal mask (which exposes $i + 1$ keys at
-  position $i$) to break permutation symmetry.
+  几何间隔的斜率 $m_h$（例如 $H = 4$ 时为 $1/4, 1/16, 1/64, 1/256$）让不同头拥有不同的
+  近期视野，且不需要固定表大小。
+* **NoPE**（*无位置编码*，
+  :cite:`Kazemnejad.Padhi.Ramamurthy.ea.2023`）完全不添加位置信号，
+  仅依靠因果掩码（在位置 $i$ 暴露 $i + 1$ 个键）来打破置换对称性。
 
-## Extrapolation Beyond the Training Length
+## 超出训练长度的外推
 
-To compare how these five schemes perform in-distribution and when
-extrapolating to longer contexts, we train at length $L = 128$ bytes and
-evaluate perplexity at lengths $128$, $256$, and $512$.
+为比较这五种方案在分布内与外推到更长上下文时的表现，我们在长度 $L = 128$ 上训练，
+并在长度 $128$、$256$、$512$ 上评估困惑度。
 
-### The Language Model TinyCharLM
+### 语言模型 TinyCharLM
 :label:`subsec_tinycharlm`
 
-`TinyCharLM` embeds 256 byte values into width $d = 128$, applies two causal
-self-attention blocks ($H = 4$ heads of width $d_h = 32$, with no MLP or
-normalization layers so position enters exclusively through `pos`), and
-projects back to byte logits via tied embedding weights
-:cite:`Press.Wolf.2017`.
+`TinyCharLM` 把 256 个字节值嵌入到宽度 $d = 128$，施加两个因果自注意力块
+（$H = 4$ 个宽度为 $d_h = 32$ 的头，没有 MLP 或归一化层，使位置只通过
+`pos` 进入），再通过共享的嵌入权重（tied embedding weights）
+:cite:`Press.Wolf.2017` 投影回字节 logits。
 
 ```{.python .input #positional-information-an-attention-only-language-model}
 %%tab pytorch
@@ -450,9 +423,8 @@ class TinyCharLM(nnx.Module):  #@save
         return self.stream(X)[1]
 ```
 
-In `embed`, the sinusoidal table is scaled by $1/\sqrt{d}$ so its entries
-match the scale of the $\mathcal{N}(0, 0.02^2)$ token embeddings without
-altering the tied output logits:
+在 `embed` 中，正弦表按 $1/\sqrt{d}$ 缩放，使它的条目与
+$\mathcal{N}(0, 0.02^2)$ 词元嵌入的尺度一致，同时不改变共享的输出 logits：
 
 ```{.python .input #positional-information-an-attention-only-language-model-1}
 %%tab pytorch
@@ -480,8 +452,8 @@ def embed(self, X):
     return H
 ```
 
-In `attend`, RoPE rotates queries and keys, whereas ALiBi adds the distance
-bias $-m_h(i - j)$ to the pre-softmax scores:
+在 `attend` 中，RoPE 旋转查询和键，而 ALiBi 把距离偏置
+$-m_h(i - j)$ 加到 softmax 前分数上：
 
 ```{.python .input #positional-information-an-attention-only-language-model-2}
 %%tab pytorch
@@ -539,11 +511,11 @@ def attend(self, blk, H):
     return blk['proj'](out), weights
 ```
 
-### The Experiment
+### 实验
 :label:`subsec_pos-experiment`
 
-We train three seeds of each scheme for $3{,}000$ AdamW steps on 128-byte
-windows of `d2l.WikiText103` (:numref:`subsec_tinylm`).
+我们对每种方案训练三个随机种子，在 `d2l.WikiText103` 的 128 字节窗口上各做
+$3{,}000$ 步 AdamW（:numref:`subsec_tinylm`）。
 
 ```{.python .input #positional-information-the-experiment-1}
 %%tab pytorch
@@ -590,9 +562,8 @@ for pos in schemes:
 models = {pos: ms[0] for pos, ms in runs.items()}  # The first run of each
 ```
 
-We evaluate validation perplexity on identical validation bytes regrouped
-into windows of $n \in \{128, 256, 512\}$, alongside a closed-form byte-bigram
-baseline.
+我们在相同的验证字节上评估验证困惑度，这些字节被重新组合成 $n \in \{128, 256, 512\}$ 的窗口，
+同时给出一个闭式的字节双元基线。
 
 ```{.python .input #positional-information-the-experiment-3}
 %%tab pytorch, jax
@@ -622,7 +593,8 @@ for pos in schemes:  # zip(*...) turns runs x contexts into contexts x runs
           + ''.join(f'{mean_range(col):>18}' for col in zip(*ppls[pos])))
 ```
 
-To anchor these numbers, we compute the exact byte-level bigram perplexity on the same validation windows from Laplace-smoothed empirical transition counts over the training corpus:
+为给这些数值一个参照，我们在相同的验证窗口上计算精确的字节级双元困惑度，
+方法是基于训练语料上 Laplace 平滑的经验转移计数：
 
 ```{.python .input #positional-information-byte-bigram-baseline}
 %%tab pytorch, jax
@@ -636,18 +608,14 @@ x, y = np.asarray(X).reshape(-1), np.asarray(Y).reshape(-1)
 print(f'byte bigram: perplexity {np.exp(-np.log(bigram[x, y]).mean()):.1f}')
 ```
 
-At the training length ($n = 128$), RoPE achieves the lowest perplexity
-($7.3$), ahead of learned ($9.6$), sinusoidal ($9.7$--$9.8$), and ALiBi ($9.9$--$10.0$), all
-of which improve on the byte-bigram baseline ($11.6$); NoPE remains at the
-bigram level in this small two-block model.
+在训练长度（$n = 128$）上，RoPE 取得最低的困惑度
+（$7.3$），领先于 learned（$9.6$）、sinusoidal（$9.7$--$9.8$）和 ALiBi（$9.9$--$10.0$），
+它们都优于字节双元基线（$11.6$）；NoPE 在这个只有两个块的小模型中仍停留在双元水平。
 
-At $n = 512$, the three schemes whose representations encounter out-of-range
-values degrade sharply: learned embeddings hit untrained rows ($128$--$511$),
-sinusoidal slow columns take unseen values, and RoPE's low-frequency pairs
-rotate to angles never seen during training. ALiBi's perplexity remains flat
-at $9.9$. To see why, we measure the fraction of attention weight that ALiBi's
-four heads place on keys at distance $\ge 128$, and compare against
-masking out all keys at distance $\ge 128$:
+在 $n = 512$ 上，三种表示会遇到越界值的方案性能急剧下降：learned 嵌入碰到未经训练的行（$128$--$511$），
+sinusoidal 的慢速列取到未见过的值，RoPE 的低频对旋转到训练期间从未见过的角度。ALiBi 的困惑度
+保持在 $9.9$ 不变。为弄清原因，我们测量 ALiBi 的四个头把多少注意力权重放在距离
+$\ge 128$ 的键上，并与屏蔽掉所有距离 $\ge 128$ 的键作比较：
 
 ```{.python .input #positional-information-alibi-weight-beyond-the-window}
 %%tab pytorch
@@ -690,7 +658,8 @@ for name, weights in [('bias alone', bias_only)] + [
     print(f'{name:>10}: ' + ''.join(f'{w:9.3f}' for w in far_weight(weights)))
 ```
 
-We confirm this directly with `WindowedALiBi`, which copies the trained ALiBi weights and hard-masks all keys at distance $\ge 128$ (`window=train_len`) when evaluating at length $T = 512$:
+我们用 `WindowedALiBi` 直接验证这一点：它复制训练好的 ALiBi 权重，并在长度
+$T = 512$ 评估时硬屏蔽掉所有距离 $\ge 128$ 的键（`window=train_len`）：
 
 ```{.python .input #positional-information-alibi-without-far-keys}
 %%tab pytorch
@@ -740,30 +709,24 @@ for name, ppl in ('all keys', full), (f'keys < {train_len} back', windowed):
     print(f'{name:>16}: perplexity at {T} {mean_range(ppl)}')
 ```
 
-Removing all keys at distance $\ge 128$ leaves ALiBi's perplexity unchanged:
-its steep heads already ignore distant keys, and its gentle heads compute a
-broad recency-weighted average that gains nothing from bytes beyond 128. Thus
-a flat extrapolation curve indicates that a scheme avoids breaking on distant
-keys, not necessarily that it extracts long-range information from them.
+屏蔽掉所有距离 $\ge 128$ 的键后，ALiBi 的困惑度不变：陡峭的头本来就已经忽略远处的键，
+温和的头算的是一个宽泛的近期加权平均，从 128 之外的字节得不到任何增益。因此，一条平缓的外推曲线
+只能说明某种方案在远处键上不会失灵，并不必然说明它能从远处键中提取长程信息。
 
-### Extending a Trained Model's Context
+### 扩展已训练模型的上下文
 :label:`subsec_pos-context-extension`
 
-Why does RoPE break beyond the training length $L = 128$, and how can we
-repair it? For head width $d_h = 32$, the $16$ coordinate pairs have periods
-$2\pi / \omega_m = 2\pi \cdot 10000^{m/16}$. The first $6$ *fast* pairs have
-periods $\le 112 < 128$ and already complete full rotations within the
-training window; the remaining $10$ *slow* pairs have periods from $199$ to
-$35{,}000$ and rotate into unseen angular regions at $n = 512$.
+为什么 RoPE 在超过训练长度 $L = 128$ 后会失灵，我们又该如何修复？对头宽度
+$d_h = 32$，16 个坐标对的周期为 $2\pi / \omega_m = 2\pi \cdot 10000^{m/16}$。前 6 个*快速*对的周期
+$\le 112 < 128$，在训练窗口内已经转过一整圈；其余 10 个*慢速*对周期从 $199$ 到
+$35{,}000$，在 $n = 512$ 时旋转到未见过的角度区域。
 
-*Position interpolation* :cite:`Chen.Wong.Chen.ea.2023` scales all angles by
-$128 / 512 = 1/4$ to map the new context range back into the trained interval
-$[0, 128)$. However, scaling the fast pairs without fine-tuning destroys the
-local phase differences used to distinguish neighboring bytes. Leaving the
-fast pairs untouched and scaling *only* the slow pairs—the core idea behind
-*YaRN* :cite:`Peng.Quesnelle.Fan.ea.2024` and *NTK-aware scaling* (which
-increases the base $b \mapsto b\, s^{d_h/(d_h - 2)}$)—recovers most of the
-extrapolation perplexity at zero training cost:
+*位置插值* :cite:`Chen.Wong.Chen.ea.2023` 把所有角度按
+$128 / 512 = 1/4$ 缩放，把新的上下文范围映射回训练区间
+$[0, 128)$。然而，在不做微调的情况下缩放快速对会破坏区分相邻字节所需的
+局部相位差。保持快速对不动、只缩放*慢速*对——*YaRN* :cite:`Peng.Quesnelle.Fan.ea.2024` 与
+*NTK 感知缩放*（把基 $b \mapsto b\, s^{d_h/(d_h - 2)}$ 增大）的核心思想——
+以零训练成本恢复大部分外推困惑度：
 
 ```{.python .input #positional-information-extending-a-trained-model-s-context}
 %%tab pytorch
@@ -813,148 +776,117 @@ for name, factor in factors.items():  # Each of the three trained RoPE runs
                                     for col in zip(*ppl)))
 ```
 
-Rescaling only the slow pairs cuts length-512 perplexity from about $27$ down to
-about $9$ without updating a single weight, and a brief fine-tune at the target
-length eliminates the remaining gap (Exercise
-:exref:`ex_positional-information-position-interpolation`).
+只对慢速对重新缩放，不更新任何权重便把长度 512 的困惑度从约 $27$ 降到约
+$9$，而在目标长度上的简短微调可以消除剩余的差距（习题
+:exref:`ex_positional-information-position-interpolation`）。
 
-## Summary
+## 总结
 
-Unmasked self-attention is permutation equivariant, satisfying $f(\boldsymbol{\Pi} \mathbf{X}) = \boldsymbol{\Pi} f(\mathbf{X})$ for every token permutation $\boldsymbol{\Pi}$. Additive position embeddings (learned or sinusoidal) break this symmetry at the input, but introduce content–position cross terms tied to absolute indices and degrade beyond the training length. Requiring attention scores to depend solely on the relative offset $j - i$ forces orthogonal planar rotations on queries and keys (*RoPE*), whereas *ALiBi* subtracts a per-head linear distance penalty $-m_h(i - j)$. Beyond the training window, RoPE degrades specifically in low-frequency coordinate pairs whose wavelengths exceed the training length, and selectively interpolating those slow pairs while leaving high-frequency pairs intact restores long-context performance.
+未掩码的自注意力是置换等变的，对每个词元置换 $\boldsymbol{\Pi}$ 都满足
+$f(\boldsymbol{\Pi} \mathbf{X}) = \boldsymbol{\Pi} f(\mathbf{X})$。可加位置嵌入（learned 或
+sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑定的内容-位置交叉项，
+并在超出训练长度后性能下降。要求注意力分数只取决于相对偏移 $j - i$，会对查询和键
+施加正交平面旋转（*RoPE*），而 *ALiBi* 减去逐头的线性距离惩罚 $-m_h(i - j)$。
+在训练窗口之外，RoPE 的退化集中在波长超过训练长度的低频坐标对上，而只对慢速对做插值、
+保持高频对不变，即可恢复长上下文性能。
 
-## Exercises
+## 练习
 
-1. **Distinct positions, distinct codes.** Let $\mathbf{p}_i$ be row $i$ of
-   the sinusoidal table :eqref:`eq_sinusoidal-def` of width $d$, with the
-   frequencies $\omega_m = 1/10000^{2m/d}$.
-    1. Show that
+1. **不同位置，不同编码。** 设 $\mathbf{p}_i$ 是宽度为 $d$ 的正弦表
+   :eqref:`eq_sinusoidal-def` 的第 $i$ 行，频率为
+   $\omega_m = 1/10000^{2m/d}$。
+    1. 证明
        $$\mathbf{p}_i^\top \mathbf{p}_{i+\delta} = \sum_{m=0}^{d/2-1} \cos(\delta\,\omega_m),$$
-       derive $\|\mathbf{p}_i - \mathbf{p}_{i+\delta}\|^2$ from it, and
-       conclude that both quantities depend on the offset $\delta$ alone.
-    1. Conclude that $\mathbf{p}_i = \mathbf{p}_{i'}$ only if
-       $(i - i')\,\omega_m$ is a multiple of $2\pi$ for every $m$, and that
-       no two distinct integer positions share a row, whatever the value of
-       `max_len`.
-    1. The fastest pair has period $2\pi$, so it nearly repeats at integer
-       offsets close to multiples of $2\pi$. Find the offset $\delta < 512$
-       at which its angle comes closest to a multiple of $2\pi$, and give
-       the residual angle. For $d = 32$, compare
-       $\|\mathbf{p}_i - \mathbf{p}_{i+\delta}\|$ at this offset with its
-       value at $\delta = 1$, say which pairs keep the two positions of the
-       near repeat apart, and relate the answer to the binary counting
-       of :numref:`subsec_pos-sinusoidal`.
+       并由此推导 $\|\mathbf{p}_i - \mathbf{p}_{i+\delta}\|^2$，
+       得出这两个量都只取决于偏移量 $\delta$。
+    1. 得出结论：$\mathbf{p}_i = \mathbf{p}_{i'}$ 仅当
+       $(i - i')\,\omega_m$ 对每个 $m$ 都是 $2\pi$ 的整数倍，而且
+       无论 `max_len` 取何值，两个不同的整数位置都不会共享同一行。
+    1. 最快的对周期为 $2\pi$，因此在接近 $2\pi$ 整数倍的整数偏移处它会近似重复。
+       找出偏移 $\delta < 512$ 中其角度最接近 $2\pi$ 整数倍的那一个，并给出
+       残差角度。对 $d = 32$，比较该偏移处与 $\delta = 1$ 处的
+       $\|\mathbf{p}_i - \mathbf{p}_{i+\delta}\|$，说明是哪些对把近似重复的
+       两个位置拉开，并把答案与 :numref:`subsec_pos-sinusoidal` 的二进制计数联系起来。
    :exlabel:`ex_positional-information-distinct-positions-distinct-codes`
 
-1. **Additive codes in the score.** With the additive encoding of
-   :numref:`subsec_pos-sinusoidal`, a first-layer head scores the inputs at
-   positions $i$ and $j$ by the four terms of :eqref:`eq_pos-four-terms`,
-   with $\mathbf{A} = \mathbf{W}_q \mathbf{W}_k^\top / \sqrt{d_h}$.
-    1. Let $\mathbf{J}$ be the rotation of the plane by $\pi/2$. Using
-       :eqref:`eq_sinusoidal-rotation`, show that the position--position
-       term $\mathbf{p}_i^\top \mathbf{A}\, \mathbf{p}_j$ depends only on
-       $j - i$ when $\mathbf{A}$ is block diagonal with $2 \times 2$ blocks
-       $a_m \mathbf{I} + b_m \mathbf{J}$, one per frequency pair. Exercise :exref:`ex_positional-information-distinct-positions-distinct-codes`
-       treats $\mathbf{A} = \mathbf{I}$. Then show that a single nonzero
-       entry of $\mathbf{A}$ that couples two different frequency pairs
-       destroys this property.
-    1. Determine when the content--position term
-       $\mathbf{x}_i^\top \mathbf{A}\, \mathbf{p}_j$ is unchanged for every
-       shift of $j$. Use the answer to explain the score change of the
-       additive encoding in the shift test of :numref:`subsec_pos-rope`,
-       and why RoPE has no content--position term.
+1. **打分中的可加编码。** 在 :numref:`subsec_pos-sinusoidal` 的可加编码下，
+   首层的一个头按 :eqref:`eq_pos-four-terms` 的四项对位置 $i$ 与 $j$ 处的
+   输入打分，其中 $\mathbf{A} = \mathbf{W}_q \mathbf{W}_k^\top / \sqrt{d_h}$。
+    1. 设 $\mathbf{J}$ 为平面绕 $\pi/2$ 的旋转。利用
+       :eqref:`eq_sinusoidal-rotation`，证明当 $\mathbf{A}$ 块对角、每个频率对对应一个
+       $2 \times 2$ 块 $a_m \mathbf{I} + b_m \mathbf{J}$ 时，位置-位置项
+       $\mathbf{p}_i^\top \mathbf{A}\, \mathbf{p}_j$ 只取决于
+       $j - i$。习题 :exref:`ex_positional-information-distinct-positions-distinct-codes`
+       处理 $\mathbf{A} = \mathbf{I}$ 的情形。再证明 $\mathbf{A}$ 中任何耦合两个不同频率对的
+       单个非零元都会破坏这一性质。
+    1. 判定内容-位置项
+       $\mathbf{x}_i^\top \mathbf{A}\, \mathbf{p}_j$ 在 $j$ 每次平移时何时不变。
+       利用该答案解释 :numref:`subsec_pos-rope` 平移测试中可加编码的分数变化，
+       以及 RoPE 为什么没有内容-位置项。
    :exlabel:`ex_positional-information-additive-codes`
 
-1. [code] **Where extrapolation fails.** The perplexities of
-   :numref:`subsec_pos-experiment` at context 512 average the loss over all
-   positions of each sequence.
-    1. Check numerically that in each of the five models the logits at
-       positions 0 to 127 of a length-512 sequence agree, up to
-       floating-point round-off, with those computed from its first 128
-       tokens alone. Which two properties of `TinyCharLM` guarantee this
-       for every scheme?
-    1. Compute the validation loss at every position of the length-512
-       sequences for the five models, average it over windows of 16
-       positions, and plot it against position. For each scheme, where does
-       the curve leave the level it holds below position 128, and does the
-       loss jump at position 128 or grow gradually?
-    1. Restrict every query of `models['rope']` to the 128 most recent
-       keys, itself included, by adding a band constraint to the causal
-       mask in a subclass that overrides `attend`, copy the trained
-       weights into it, and repeat the measurement. Compare the windowed
-       curve beyond position 128 with the unwindowed curve below it. Do
-       offsets beyond 127 account for the degradation of RoPE at context
-       512?
+1. [code] **外推在哪里失效。** :numref:`subsec_pos-experiment` 在上下文 512 处的困惑度
+   对每条序列的所有位置上的损失取平均。
+    1. 数值检查：五个模型中，长度 512 序列的 0 到 127 位置的 logits 与仅用其前 128 个
+       词元计算出的结果一致（至多浮点舍入误差）。`TinyCharLM` 的哪两个性质保证这对每种方案都成立？
+    1. 对五个模型计算长度 512 序列每个位置的验证损失，按 16 个位置一组取平均，
+       并对位置作图。对每种方案，曲线在何处离开 128 位置以下所维持的水平？
+       损失在 128 位置处跃升还是逐渐增长？
+    1. 通过在覆盖 `attend` 的子类中给因果掩码加带约束，把 `models['rope']` 的每个查询
+       限制到最近的 128 个键（含自身），把训练好的权重复制进去，并重复测量。比较
+       128 位置之外的加窗曲线在它之下的未加窗曲线。超过 127 的偏移能解释 RoPE 在
+       上下文 512 的退化吗？
    :exlabel:`ex_positional-information-where-extrapolation-fails`
 
-1. **Biases that keep the symmetry.** ● Suppose that a fixed matrix
-   $\mathbf{B} \in \mathbb{R}^{n \times n}$ is added to the score matrix
-   $\mathbf{S}$ of the proof before the softmax, so that the self-attention
-   layer (:numref:`sec_multihead-attention`) computes
-   $\mathrm{softmax}(\mathbf{S} + \mathbf{B})\, \mathbf{X}\mathbf{W}_v$.
-    1. Show that the proposition still holds for every permutation matrix
-       $\boldsymbol{\Pi}$ with $\boldsymbol{\Pi}^\top \mathbf{B}
-       \boldsymbol{\Pi} = \mathbf{B}$.
-    1. Find all matrices $\mathbf{B}$ that satisfy this condition for every
-       permutation, and describe how each of them changes the attention
-       weights.
-    1. Without the causal mask, the ALiBi bias of :eqref:`eq_alibi-def`
-       extends symmetrically to $B_{ij} = -m_h\,|i - j|$. Determine the
-       permutations that preserve this matrix, and state what the result
-       implies for an unmasked layer that receives this bias and no other
-       positional signal. Explain why the causal ALiBi of
-       :eqref:`eq_alibi-def` does not share this symmetry.
+1. **保持对称性的偏置。** ● 设固定矩阵
+   $\mathbf{B} \in \mathbb{R}^{n \times n}$ 在 softmax 之前加到证明的分数矩阵
+   $\mathbf{S}$ 上，于是自注意力层 (:numref:`sec_multihead-attention`) 计算
+   $\mathrm{softmax}(\mathbf{S} + \mathbf{B})\, \mathbf{X}\mathbf{W}_v$。
+    1. 证明命题对满足 $\boldsymbol{\Pi}^\top \mathbf{B}
+       \boldsymbol{\Pi} = \mathbf{B}$ 的每个置换矩阵
+       $\boldsymbol{\Pi}$ 仍成立。
+    1. 找出对所有置换都满足该条件的全部矩阵 $\mathbf{B}$，并描述各自如何改变注意力权重。
+    1. 没有因果掩码时，:eqref:`eq_alibi-def` 的 ALiBi 偏置对称地扩展为
+       $B_{ij} = -m_h\,|i - j|$。确定保持该矩阵的置换，并说明这对收到该偏置、
+       没有其他位置信号的未掩码层意味着什么。解释为什么 :eqref:`eq_alibi-def`
+       的因果 ALiBi 不具备这种对称性。
 
-1. **Offset preference in RoPE.** ● Split a query $\mathbf{q}$ and a key
-   $\mathbf{k}$ into the $d_h/2$ two-dimensional pairs $\mathbf{q}^{(m)},
-   \mathbf{k}^{(m)} \in \mathbb{R}^2$ on which :eqref:`eq_rope-def` acts,
-   and let $\delta = j - i$ be the offset of the key position $j$ from the
-   query position $i$.
-    1. Show that the RoPE score :eqref:`eq_rope-goal` equals
+1. **RoPE 中的偏移偏好。** ● 把查询 $\mathbf{q}$ 和键
+   $\mathbf{k}$ 拆成 :eqref:`eq_rope-def` 作用的 $d_h/2$ 个二维对
+   $\mathbf{q}^{(m)}, \mathbf{k}^{(m)} \in \mathbb{R}^2$，并令
+   $\delta = j - i$ 为键位置 $j$ 相对查询位置 $i$ 的偏移。
+    1. 证明 RoPE 分数 :eqref:`eq_rope-goal` 等于
        $$\sum_{m=0}^{d_h/2-1} \|\mathbf{q}^{(m)}\|\, \|\mathbf{k}^{(m)}\| \cos(\delta\,\omega_m - \psi_m),$$
-       where $\psi_m$ is the angle from $\mathbf{k}^{(m)}$ to
-       $\mathbf{q}^{(m)}$ (the $\varphi$ of :numref:`fig_rope-rotation`
-       with the opposite sign).
-    1. Choose the angles $\psi_m$ so that every pair contributes its
-       maximum at the offset $\delta = -1$, the previous token. With all
-       products $\|\mathbf{q}^{(m)}\|\, \|\mathbf{k}^{(m)}\|$ equal to $c$,
-       show that the score, as a function of $\delta$, is $c$ times a
-       shifted copy of the dot product $\mathbf{p}_i^\top
-       \mathbf{p}_{i+\delta}$ of Exercise :exref:`ex_positional-information-distinct-positions-distinct-codes` for a sinusoidal table of width
-       $d_h$.
-    1. Take $d_h = 32$ and the query at position 127, which attends to the
-       offsets $\delta = -127, \ldots, 0$. Let the attention logits equal
-       these scores, with the factor $1/\sqrt{d_h}$ absorbed into $c$. Find
-       the $c$ at which the offset $-1$ receives half of the softmax
-       weight, and identify the offsets that compete most with it. Which
-       pairs set the gap between the score at $-1$ and the scores at its
-       neighbors?
+       其中 $\psi_m$ 是从 $\mathbf{k}^{(m)}$ 到 $\mathbf{q}^{(m)}$ 的角度
+       （:numref:`fig_rope-rotation` 中 $\varphi$ 的相反符号）。
+    1. 选择角度 $\psi_m$，使每对都在偏移 $\delta = -1$（上一个词元）处贡献最大值。
+       在所有乘积 $\|\mathbf{q}^{(m)}\|\, \|\mathbf{k}^{(m)}\|$ 都等于 $c$ 的条件下，
+       证明作为 $\delta$ 函数的分数是习题
+       :exref:`ex_positional-information-distinct-positions-distinct-codes` 中宽度为
+       $d_h$ 的正弦表的内积 $\mathbf{p}_i^\top
+       \mathbf{p}_{i+\delta}$ 的平移副本的 $c$ 倍。
+    1. 取 $d_h = 32$、查询位于位置 127，它关注的偏移为
+       $\delta = -127, \ldots, 0$。设注意力 logits 等于这些分数（把因子
+       $1/\sqrt{d_h}$ 吸收进 $c$）。找出 $-1$ 拿到一半 softmax 权重时的
+       $c$，并确定与它竞争最激烈的偏移。哪些对决定了 $-1$ 处分数与其邻居处分数之间的差距？
    :exlabel:`ex_positional-information-offset-preference-rope`
 
-1. [extended] **Position interpolation.** ● The last cell of
-   :numref:`subsec_pos-context-extension` rescales the angles of the
-   trained RoPE models without any training. This problem explains its
-   result, adds the base change of NTK-aware scaling, and completes the
-   recipe with a fine-tune.
-    1. Show that a pair that completes a full rotation within the training
-       offsets 0 to 127 has already met, to within $\omega_m/2$ modulo
-       $2\pi$, every angle that a longer offset produces. Compute the gap
-       of Exercise :exref:`ex_positional-information-offset-preference-rope`
-       between the score at offset $-1$ and the scores at its neighbors for
-       $d_h = 32$, before the rescaling, after the uniform rescaling by
-       $128/512$, and after the rescaling of only the pairs whose period
-       exceeds 128 positions. Relate the result to the perplexities at
-       context 128 in the cell.
-    1. Show that the base $b' = b\, s^{d_h/(d_h-2)}$ leaves $\omega_0$
-       unchanged and divides $\omega_{d_h/2-1}$ by $s$. Set `rope_base` of
-       `models['rope']` to this base for $s = 4$, evaluate at 128, 256,
-       and 512 without training, and compare with the two rescalings of
-       the cell.
-    1. Fine-tune for a few hundred steps at context 512, on
-       `d2l.WikiText103(batch_size=16, num_steps=512)`, with each of the two
-       rescalings of the cell, each starting from a copy of the trained
-       `models['rope']`. Re-evaluate at 128, 256, and 512, and compare with
-       the unscaled model and with the ALiBi model of the experiment in
-       :numref:`subsec_pos-experiment` at the same lengths.
+1. [extended] **位置插值。** ● :numref:`subsec_pos-context-extension` 最后那个单元格
+   在不做任何训练的情况下对训练好的 RoPE 模型重新缩放角度。本题解释其结果，
+   加入 NTK 感知缩放的基变换，并用微调补全配方。
+    1. 证明在训练偏移 0 到 127 内转过一整圈的对，已经在模 $2\pi$ 意义下以
+       $\omega_m/2$ 的精度见过更长的偏移所产生的每个角度。计算习题
+       :exref:`ex_positional-information-offset-preference-rope` 中 $-1$ 处分数与其邻居处分数之间的差距，
+       对 $d_h = 32$，分别考察重新缩放前、按 $128/512$ 统一重新缩放后、以及只重新缩放
+       周期超过 128 个位置的那些对之后。把结果与单元格中上下文 128 处的困惑度联系起来。
+    1. 证明基 $b' = b\, s^{d_h/(d_h-2)}$ 使 $\omega_0$ 不变，并把 $\omega_{d_h/2-1}$ 除以 $s$。
+       把 `models['rope']` 的 `rope_base` 设为 $s = 4$ 时的这个基，
+       不训练地在 128、256、512 评估，并与单元格中的两种重新缩放比较。
+    1. 在上下文 512 上微调几百步，用
+       `d2l.WikiText103(batch_size=16, num_steps=512)`，
+       分别对单元格的两种重新缩放、各自从训练好的 `models['rope']` 的副本出发。
+       在 128、256、512 重新评估，并与未缩放模型以及 :numref:`subsec_pos-experiment`
+       实验中相同长度的 ALiBi 模型比较。
    :exlabel:`ex_positional-information-position-interpolation`
 
 [Discussions](https://d2l.discourse.group/t/36771)
@@ -965,18 +897,18 @@ Unmasked self-attention is permutation equivariant, satisfying $f(\boldsymbol{\P
 ::: {.cover}
 [Dive into Deep Learning · §10.4]{.kicker}
 
-Positional Information: Sinusoidal, Learned, RoPE, and ALiBi<br>**permutation equivariance · absolute embeddings · rotary embeddings (RoPE) · ALiBi & NoPE · length extrapolation**
+位置信息：正弦、可学习、RoPE 与 ALiBi<br>**置换等变性 · 绝对嵌入 · 旋转嵌入（RoPE） · ALiBi 与 NoPE · 长度外推**
 :::
 :::
 
-::: {.slide title="Why Self-Attention Alone Is Blind to Word Order"}
+::: {.slide title="为什么单靠自注意力对词序是盲的"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Order Blindness:** The sentences *"dog bites man"* and *"man bites dog"* contain the same three words; passed through unmasked self-attention, they produce the exact same output vectors in permuted positions.
-- **The Length-Extrapolation Challenge:** Models like GPT-2 small learn a fixed lookup table of $1{,}024$ position vectors—token $1{,}025$ has no trained representation.
-- **Our Goal:** Inject positional information that preserves relative distance and generalizes beyond the training context length.
+- **词序盲视：** 句子 *"dog bites man"* 与 *"man bites dog"* 包含同样的三个词；经过未掩码自注意力后，它们在置换位置产生完全相同的输出向量。
+- **长度外推挑战：** GPT-2 small 之类的模型学习一张固定的 $1{,}024$ 个位置向量的查找表——词元 $1{,}025$ 没有训练过的表示。
+- **我们的目标：** 注入能保持相对距离、并能外推到训练上下文长度之外的位置信息。
 :::
 
 ::: {.col .fig .big}
@@ -985,15 +917,15 @@ Positional Information: Sinusoidal, Learned, RoPE, and ALiBi<br>**permutation eq
 :::
 :::
 
-::: {.slide title="Theorem: Unmasked Self-Attention Is Equivariant"}
+::: {.slide title="定理：未掩码自注意力是等变的"}
 [Permutation Symmetry]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Permutation Equivariance:** For any $n \times n$ permutation matrix $\boldsymbol{\Pi}$ ($\boldsymbol{\Pi}^\top \boldsymbol{\Pi} = \mathbf{I}$):
+- **置换等变性：** 对任意 $n \times n$ 置换矩阵 $\boldsymbol{\Pi}$（$\boldsymbol{\Pi}^\top \boldsymbol{\Pi} = \mathbf{I}$）：
   $$f(\boldsymbol{\Pi}\mathbf{X}) = \boldsymbol{\Pi} f(\mathbf{X})$$
-- **Four-Step Mechanism:** Row-wise projections commute with $\boldsymbol{\Pi}$, scores transform as $\boldsymbol{\Pi}\mathbf{S}\boldsymbol{\Pi}^\top$, row-wise softmax preserves $\boldsymbol{\Pi}\mathbf{A}\boldsymbol{\Pi}^\top$, and multiplying by $\boldsymbol{\Pi}\mathbf{V}$ cancels $\boldsymbol{\Pi}^\top\boldsymbol{\Pi} = \mathbf{I}$.
-- **Depth Invariance:** Stacking any number of unmasked attention and MLP layers preserves permutation equivariance.
+- **四步机制：** 按行的投影与 $\boldsymbol{\Pi}$ 可交换，分数变换为 $\boldsymbol{\Pi}\mathbf{S}\boldsymbol{\Pi}^\top$，按行的 softmax 保持 $\boldsymbol{\Pi}\mathbf{A}\boldsymbol{\Pi}^\top$，乘以 $\boldsymbol{\Pi}\mathbf{V}$ 消掉 $\boldsymbol{\Pi}^\top\boldsymbol{\Pi} = \mathbf{I}$。
+- **深度不变性：** 堆叠任意数量的未掩码注意力和 MLP 层都保持置换等变性。
 :::
 
 ::: {.col .fig}
@@ -1002,27 +934,27 @@ Positional Information: Sinusoidal, Learned, RoPE, and ALiBi<br>**permutation eq
 :::
 :::
 
-::: {.slide title="Verifying Permutation Equivariance in Code"}
+::: {.slide title="在代码中验证置换等变性"}
 [Empirical Check]{.kicker}
 
-Passing $8$ random token vectors through a $4$-head `MultiHeadAttention` layer before and after a random permutation produces identical outputs up to `float32` round-off:
+把 $8$ 个随机词元向量先经过随机置换、再通过一个 $4$ 头的 `MultiHeadAttention` 层，输出与置换前一致（至多 `float32` 舍入误差）：
 
 @positional-information-attention-ignores-order
 
 ::: {.d2l-note}
-Notice that a **causal mask** breaks permutation symmetry even without position vectors (**NoPE**), because query $i$ averages over $i + 1$ predecessors.
+注意，**因果掩码**即使没有位置向量（**NoPE**）也会破坏置换对称性，因为查询 $i$ 平均其 $i + 1$ 个前驱词元。
 :::
 :::
 
-::: {.slide title="Absolute Position Embeddings: Learned Tables"}
+::: {.slide title="绝对位置嵌入：可学习表"}
 [Absolute Encodings]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Breaking Symmetry at the Input:** Adding a position vector $\mathbf{p}_i \in \mathbb{R}^d$ (row $i$ of $\mathbf{P}$) to each token $\mathbf{x}_i$ breaks equivariance:
+- **在输入处打破对称性：** 把位置向量 $\mathbf{p}_i \in \mathbb{R}^d$（$\mathbf{P}$ 的第 $i$ 行）加到每个词元 $\mathbf{x}_i$ 上即破坏等变性：
   $$\boldsymbol{\Pi}\mathbf{X} + \mathbf{P} \neq \boldsymbol{\Pi}(\mathbf{X} + \mathbf{P})$$
-- **Learned Position Tables (BERT, GPT-2):** Treat $\mathbf{P} \in \mathbb{R}^{L_{\max} \times d}$ as a free parameter matrix.
-- **Zero-Gradient Extrapolation Failure:** When trained at length $L = 128$, rows $128, \ldots, L_{\max}-1$ receive zero gradient and remain random noise.
+- **可学习位置表（BERT、GPT-2）：** 把 $\mathbf{P} \in \mathbb{R}^{L_{\max} \times d}$ 视为自由参数矩阵。
+- **零梯度外推失效：** 在长度 $L = 128$ 上训练时，行 $128, \ldots, L_{\max}-1$ 收不到梯度，仍是随机噪声。
 :::
 
 ::: {.col .fig}
@@ -1031,15 +963,15 @@ Notice that a **causal mask** breaks permutation symmetry even without position 
 :::
 :::
 
-::: {.slide title="Sinusoidal Position Encodings Across Frequencies"}
+::: {.slide title="跨频率的正弦位置编码"}
 [Deterministic Absolute Codes]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Vaswani et al. (2017) populate row $i$ of $\mathbf{P} \in \mathbb{R}^{n \times d}$ with sines and cosines at $d/2$ geometrically spaced frequencies $\omega_m = 10000^{-2m/d}$:
+- Vaswani 等人（2017）用 $d/2$ 个几何间隔频率 $\omega_m = 10000^{-2m/d}$ 的正弦和余弦填充 $\mathbf{P} \in \mathbb{R}^{n \times d}$ 的第 $i$ 行：
   $$p_{i, 2m} = \sin(i\,\omega_m)$$
   $$p_{i, 2m+1} = \cos(i\,\omega_m)$$
-- **Geometric Wavelengths:** Periods $2\pi / \omega_m$ progress from $2\pi \approx 6.28$ tokens ($m = 0$) toward $2\pi \times 10^4$ tokens (about $35{,}000$ at $m = d/2 - 1$ for $d = 32$).
+- **几何波长：** 周期 $2\pi / \omega_m$ 从 $2\pi \approx 6.28$ 个词元（$m = 0$）推进到 $2\pi \times 10^4$ 个词元（$d = 32$ 时 $m = d/2 - 1$ 约 $35{,}000$）。
 :::
 
 ::: {.col .fig}
@@ -1048,13 +980,13 @@ Notice that a **causal mask** breaks permutation symmetry even without position 
 :::
 :::
 
-::: {.slide title="Sinusoids as a Continuous Binary Counter"}
+::: {.slide title="正弦波：连续的二进制计数器"}
 [Multi-Scale Geometry]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Continuous Binary Counter:** In binary, the least significant bit alternates every step, the next every $2$ steps, the next every $4$. Sinusoidal column pairs do the same smoothly on the unit circle.
-- **Offset-Only Inner Product:** The dot product between two sinusoidal rows depends solely on their relative offset $\delta$:
+- **连续二进制计数器：** 二进制中最低位每步翻转，下一位每 2 步，再下一位每 4 步。正弦列对在单位圆上以同样的方式平滑实现。
+- **只取决于偏移的内积：** 两行正弦位置向量的点积只取决于它们的相对偏移 $\delta$：
   $$\mathbf{p}_i^\top \mathbf{p}_{i+\delta} = \sum_{m=0}^{d/2-1} \cos(\delta\,\omega_m)$$
 :::
 
@@ -1064,14 +996,14 @@ Notice that a **causal mask** breaks permutation symmetry even without position 
 :::
 :::
 
-::: {.slide title="Position Shifts as 2×2 Planar Rotations"}
+::: {.slide title="位置平移即 2×2 平面旋转"}
 [Trigonometric Shift Identity]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Linear Offset Operator:** By angle-addition identities, shifting $i \mapsto i + \delta$ applies a $2 \times 2$ rotation depending *only* on $\delta$:
+- **线性偏移算子：** 由角加法恒等式，平移 $i \mapsto i + \delta$ 施加一个*只*取决于 $\delta$ 的 $2 \times 2$ 旋转：
   $$\begin{bmatrix} \cos(\delta \omega_m) & \sin(\delta \omega_m) \\ -\sin(\delta \omega_m) & \cos(\delta \omega_m) \end{bmatrix} \begin{bmatrix} \sin(i \omega_m) \\ \cos(i \omega_m) \end{bmatrix} = \begin{bmatrix} p_{i+\delta, 2m} \\ p_{i+\delta, 2m+1} \end{bmatrix}$$
-- **Relative Offsets Live Inside $\mathbf{P}$:** For every frequency pair $m$, the code at $i + \delta$ is a fixed linear rotation of the code at $i$.
+- **相对偏移存在于 $\mathbf{P}$ 之内：** 对每个频率对 $m$，$i + \delta$ 处的编码是 $i$ 处编码的固定线性旋转。
 :::
 
 ::: {.col .fig}
@@ -1080,14 +1012,14 @@ Notice that a **causal mask** breaks permutation symmetry even without position 
 :::
 :::
 
-::: {.slide title="Why Adding Position Vectors Pollutes the Score"}
+::: {.slide title="为什么加位置向量会污染分数"}
 [The Four-Term Expansion]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Expanding $(\mathbf{x}_i + \mathbf{p}_i)^\top \mathbf{A}\,(\mathbf{x}_j + \mathbf{p}_j)$** with $\mathbf{A} = \mathbf{W}_q \mathbf{W}_k^\top / \sqrt{d_h}$ produces four bilinear terms.
-- **Absolute Cross-Term Coupling:** The cross terms $\mathbf{x}_i^\top \mathbf{A}\,\mathbf{p}_j$ and $\mathbf{p}_i^\top \mathbf{A}\,\mathbf{x}_j$ couple token content directly with *absolute* position vectors, varying whenever $i$ and $j$ shift together.
-- **Cross-Frequency Mixing:** Even $\mathbf{p}_i^\top \mathbf{A}\,\mathbf{p}_j$ loses shift invariance when $\mathbf{A}$ mixes different frequency pairs.
+- **展开 $(\mathbf{x}_i + \mathbf{p}_i)^\top \mathbf{A}\,(\mathbf{x}_j + \mathbf{p}_j)$**，其中 $\mathbf{A} = \mathbf{W}_q \mathbf{W}_k^\top / \sqrt{d_h}$，得到四个双线性项。
+- **绝对交叉项耦合：** 交叉项 $\mathbf{x}_i^\top \mathbf{A}\,\mathbf{p}_j$ 与 $\mathbf{p}_i^\top \mathbf{A}\,\mathbf{x}_j$ 直接把词元内容与*绝对*位置向量耦合，随 $i$ 与 $j$ 一起平移而变化。
+- **跨频率混合：** 当 $\mathbf{A}$ 混合不同的频率对时，连 $\mathbf{p}_i^\top \mathbf{A}\,\mathbf{p}_j$ 都会失去平移不变性。
 :::
 
 ::: {.col .fig .big}
@@ -1096,42 +1028,42 @@ Notice that a **causal mask** breaks permutation symmetry even without position 
 :::
 :::
 
-::: {.slide title="Deriving RoPE from Relative-Offset Invariance"}
+::: {.slide title="由相对偏移不变性推导 RoPE"}
 [Rotary Position Embeddings (RoPE)]{.kicker}
 
-Instead of adding $\mathbf{p}_i$ to $\mathbf{x}_i$, **Rotary Position Embeddings** (Su et al., 2021) transform queries and keys *multiplicatively* via matrices $\mathbf{R}_i$ so that every inner product depends solely on $j - i$:
+不再把 $\mathbf{p}_i$ 加到 $\mathbf{x}_i$ 上，**旋转位置编码**（Su 等人，2021）通过矩阵 $\mathbf{R}_i$ *乘性*地变换查询和键，使每个内积只取决于 $j - i$：
 
 $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\mathbf{R}_i^\top \mathbf{R}_j)\,\mathbf{k} = \mathbf{q}^\top \mathbf{R}_{j-i}\,\mathbf{k} \qquad \forall\, i, j$$
 
-- **1. Identity at Zero ($i = j = 0$):** $\mathbf{R}_0^\top \mathbf{R}_0 = \mathbf{R}_0$; requiring full rank forces $\mathbf{R}_0 = \mathbf{I}$.
-- **2. Orthogonality ($i = j$):** $\mathbf{R}_i^\top \mathbf{R}_i = \mathbf{R}_0 = \mathbf{I}$, so every $\mathbf{R}_i$ is orthogonal and preserves query/key norms.
-- **3. Group Homomorphism:** $\mathbf{R}_{-i} = \mathbf{R}_i^\top$ and $\mathbf{R}_{i+j} = \mathbf{R}_i \mathbf{R}_j$, which forces $\mathbf{R}_i = \mathbf{R}_1^i$ (powers of one orthogonal generator $\mathbf{R}_1$, decomposing into $2 \times 2$ planar rotations).
+- **1. 零处为恒等（$i = j = 0$）：** $\mathbf{R}_0^\top \mathbf{R}_0 = \mathbf{R}_0$；要求满秩迫使 $\mathbf{R}_0 = \mathbf{I}$。
+- **2. 正交性（$i = j$）：** $\mathbf{R}_i^\top \mathbf{R}_i = \mathbf{R}_0 = \mathbf{I}$，故每个 $\mathbf{R}_i$ 都正交且保持查询/键的范数。
+- **3. 群同态：** $\mathbf{R}_{-i} = \mathbf{R}_i^\top$ 与 $\mathbf{R}_{i+j} = \mathbf{R}_i \mathbf{R}_j$ 迫使 $\mathbf{R}_i = \mathbf{R}_1^i$（一个正交生成元 $\mathbf{R}_1$ 的幂，分解为 $2 \times 2$ 平面旋转）。
 :::
 
-::: {.slide title="RoPE: Block-Diagonal 2×2 Planar Rotations"}
+::: {.slide title="RoPE：块对角 2×2 平面旋转"}
 [Geometry of RoPE]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Partition $\mathbf{q}, \mathbf{k} \in \mathbb{R}^{d_h}$ into $d_h/2$ coordinate pairs $(2m, 2m+1)$ and rotate pair $m$ at position $i$ by angle $i\,\omega_m$ with $\omega_m = 10000^{-2m/d_h}$:
+- 把 $\mathbf{q}, \mathbf{k} \in \mathbb{R}^{d_h}$ 划分成 $d_h/2$ 个坐标对 $(2m, 2m+1)$，并在位置 $i$ 把第 $m$ 对旋转角度 $i\,\omega_m$，其中 $\omega_m = 10000^{-2m/d_h}$：
   $$R(i\omega_m) = \begin{bmatrix} \cos(i\omega_m) & -\sin(i\omega_m) \\ \sin(i\omega_m) & \cos(i\omega_m) \end{bmatrix}$$
-- **Shift Invariance:** Shifting both positions by $+3$ rotates $\mathbf{q}$ and $\mathbf{k}$ by the exact same angle $3\omega_m$, leaving the angle between them (and their dot product) unchanged.
-- **Values Stay Unrotated:** Only queries and keys are rotated, keeping value vectors shift-invariant.
+- **平移不变性：** 两个位置都平移 $+3$ 时，$\mathbf{q}$ 与 $\mathbf{k}$ 旋转相同角度 $3\omega_m$，它们之间的夹角（及其点积）保持不变。
+- **值保持不旋转：** 只有查询和键被旋转，保持值向量对平移不变。
 :::
 
 ::: {.col .fig}
-![RoPE rotates each 2D feature pair by an angle proportional to position, preserving relative angles under shifts.](../img/mdl-attention-rope-rotation.svg){.nostretch width=100%}
+![RoPE 按与位置成比例的角度旋转每一对二维特征，在平移下保持相对夹角。](../img/mdl-attention-rope-rotation.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Implementing RoPE and Testing Shift Invariance"}
+::: {.slide title="实现 RoPE 并检验平移不变性"}
 [Code & Verification]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- `rope` splits even (`0::2`) and odd (`1::2`) coordinates, applies the $2 \times 2$ rotation using `float32` angles cast to `x.dtype`, and interleaves the pairs back.
-- Shifting all $32$ positions by $1$, $17$, or $480$ changes RoPE scores only by `float32` round-off ($\sim 10^{-6}$ to $10^{-5}$), whereas additive sinusoidal scores change by $2.7$.
+- `rope` 把偶数（`0::2`）与奇数（`1::2`）坐标分开，用换算为 `x.dtype` 的 `float32` 角度施加 $2 \times 2$ 旋转，再把各对交错回去。
+- 把全部 32 个位置平移 $1$、$17$ 或 $480$，RoPE 分数只因 `float32` 舍入而改变（$\sim 10^{-6}$ 到 $10^{-5}$），而可加正弦分数改变 $2.7$。
 :::
 
 ::: {.col .fig}
@@ -1140,15 +1072,15 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 :::
 
-::: {.slide title="Distance Penalties (ALiBi) and Mask-Only (NoPE)"}
+::: {.slide title="距离惩罚（ALiBi）与仅掩码（NoPE）"}
 [Alternative Schemes]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **ALiBi (Press et al., 2022):** Subtracts a linear distance penalty from pre-softmax causal scores in head $h$:
+- **ALiBi（Press 等人，2022）：** 从头 $h$ 的 softmax 前因果分数中减去线性距离惩罚：
   $$\mathrm{score}_{ij}^{(h)} = \frac{\mathbf{q}_i^\top \mathbf{k}_j}{\sqrt{d_h}} - m_h\,(i - j), \quad m_h = 2^{-8h/H}$$
-- **Multi-Horizon Slopes:** Steep heads ($m_1 = 1/4$) focus locally, while gentle heads ($m_4 = 1/256$) integrate broadly.
-- **NoPE (Kazemnejad et al., 2023):** Relies purely on the causal mask (exposing $i + 1$ keys at position $i$) to break symmetry.
+- **多视野斜率：** 陡峭的头（$m_1 = 1/4$）聚焦局部，温和的头（$m_4 = 1/256$）做宽泛整合。
+- **NoPE（Kazemnejad 等人，2023）：** 完全依靠因果掩码（在位置 $i$ 暴露 $i + 1$ 个键）来打破对称性。
 :::
 
 ::: {.col .fig}
@@ -1157,14 +1089,14 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 :::
 
-::: {.slide title="Five Positional Schemes in TinyCharLM"}
+::: {.slide title="TinyCharLM 中的五种位置方案"}
 [Experimental Architecture]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Benchmark Model (`TinyCharLM`):** Two-block attention-only byte language model ($d = 128, H = 4, d_h = 32$, tied output head) trained on WikiText-103 at $n = 128$.
-- **Input Schemes (`learned`, `sinusoidal`):** Add position vectors once inside `embed(X)`.
-- **Attention-Layer Schemes (`rope`, `alibi`, `none`):** Leave embeddings untouched and act inside every block's `attend` call.
+- **基准模型（`TinyCharLM`）：** 两层纯注意力字节语言模型（$d = 128, H = 4, d_h = 32$，共享输出头），在 WikiText-103 上以 $n = 128$ 训练。
+- **输入方案（`learned`、`sinusoidal`）：** 在 `embed(X)` 内部一次性加入位置向量。
+- **注意力层方案（`rope`、`alibi`、`none`）：** 保持嵌入不动，在每个块的 `attend` 调用内部起作用。
 :::
 
 ::: {.col .fig .big}
@@ -1173,56 +1105,56 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 :::
 
-::: {.slide title="Implementing embed, alibi, and attend"}
+::: {.slide title="实现 embed、alibi 与 attend"}
 [TinyCharLM Implementation]{.kicker}
 
-RoPE rotates `q` and `k` in every block; ALiBi adds the bias `-m_h * (i - j)` to the scores:
+RoPE 在每个块中旋转 `q` 与 `k`；ALiBi 把偏置 `-m_h * (i - j)` 加到分数上：
 
 @positional-information-an-attention-only-language-model-2
 :::
 
-::: {.slide title="Train Short (128), Test Long (128, 256, 512)"}
+::: {.slide title="短训练（128），长测试（128、256、512）"}
 [Extrapolation Benchmark]{.kicker}
 
-After training $3$ seeds of each scheme for $3{,}000$ AdamW steps at context $n = 128$, we evaluate validation byte perplexity on identical WikiText-103 bytes regrouped into windows of $n \in \{128, 256, 512\}$:
+对每种方案训练 $3$ 个随机种子、上下文 $n = 128$ 下各 $3{,}000$ 步 AdamW 后，我们在相同的 WikiText-103 字节上评估验证字节困惑度，这些字节被重新组合成 $n \in \{128, 256, 512\}$ 的窗口：
 
 @!positional-information-the-experiment-3
 
 @!positional-information-byte-bigram-baseline
 :::
 
-::: {.slide title="Analyzing In-Range vs. Out-of-Range Perplexity"}
+::: {.slide title="分析范围内与范围外的困惑度"}
 [Why Extrapolation Fails]{.kicker}
 
-Because causal masking ensures positions $0 \ldots 127$ compute identical logits regardless of total window length, every perplexity increase at $n \in \{256, 512\}$ comes from positions $\ge 128$:
+由于因果掩码保证位置 $0 \ldots 127$ 无论总窗口长度都计算相同的 logits，$n \in \{256, 512\}$ 的每次困惑度上升都来自位置 $\ge 128$：
 
-- **RoPE Wins In-Range ($7.3$ at $n = 128$) but Degrades at $512$ ($\approx 27$):** Pure offset rotations give the strongest inductive bias within the trained window, but at offsets $> 127$ low-frequency pairs rotate into angular sectors never seen during training.
-- **Learned ($9.6 \to 20$–$25$) & Sinusoidal ($\approx 9.7 \to \approx 15.5$):** Learned embeddings hit random untrained rows $128 \ldots 511$; sinusoidal slow columns take novel combinations that conflict with content–position cross terms.
-- **NoPE Stalls at the Byte-Bigram Baseline ($11.6$):** Without an explicit position code, a two-block attention-only model predicts almost entirely from the current byte in the residual stream.
+- **RoPE 范围内领先（$n = 128$ 时 $7.3$）但在 512 退化（$\approx 27$）：** 纯偏移旋转在训练窗口内给出最强的归纳偏置，但偏移 $> 127$ 时低频对旋转到训练期间未见过的角度扇区。
+- **Learned（$9.6 \to 20$–$25$）与 Sinusoidal（$\approx 9.7 \to \approx 15.5$）：** learned 嵌入碰到随机的未训练行 $128 \ldots 511$；sinusoidal 的慢速列取到与内容-位置交叉项冲突的新组合。
+- **NoPE 停在字节双元基线（$11.6$）：** 没有显式位置码，两层纯注意力模型几乎完全从残差流中的当前字节预测。
 :::
 
-::: {.slide title="Pitfall: Does Flat Perplexity Mean Long-Range Use?"}
+::: {.slide title="陷阱：平坦困惑度意味着用到长程信息吗？"}
 [Probing ALiBi Beyond the Window]{.kicker}
 
-ALiBi's perplexity stays completely flat at $\approx 9.9$ from $n = 128$ to $n = 512$. Does ALiBi actually extract useful information from bytes $\ge 128$ positions back, or does it simply ignore them?
+ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 9.9$。ALiBi 真的从 $\ge 128$ 个位置之前的字节中提取有用的信息，还是干脆忽略它们？
 
 @!positional-information-alibi-weight-beyond-the-window
 
 @!positional-information-alibi-without-far-keys
 
 ::: {.d2l-note .warn}
-**Diagnostic Note:** Hard-masking out all keys at distance $\ge 128$ (`WindowedALiBi`) leaves ALiBi's perplexity at $512$ unchanged ($9.9$). Steep heads ($1, 2$) assign $0.000$ weight beyond $128$, while gentle heads ($3, 4$) compute a broad recency average. A flat extrapolation curve shows that a scheme *avoids breaking* on distant keys, not that it *retrieves* from them.
+**诊断说明：** 硬屏蔽掉所有距离 $\ge 128$ 的键（`WindowedALiBi`）后，ALiBi 在 512 处的困惑度不变（$9.9$）。陡峭的头（$1$、$2$）在 128 之外分配 $0.000$ 权重，而温和的头（$3$、$4$）算的是宽泛的近期平均。平缓的外推曲线说明某种方案*避免在远处键上出错*，并不说明它*从远处键检索*信息。
 :::
 :::
 
-::: {.slide title="Why RoPE Breaks: Fast vs. Slow Frequency Pairs"}
+::: {.slide title="RoPE 为何失灵：快速对与慢速对"}
 [Frequency Decomposition]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **6 Fast Pairs ($m = 0 \ldots 5$, periods $\le 112 < 128$):** Complete full $2\pi$ revolutions within the $128$-byte training window; every angle at offset $400$ was already seen modulo $2\pi$.
-- **10 Slow Pairs ($m = 6 \ldots 15$, periods $199$ to $35{,}000 > 128$):** Rotate into unseen angular regions at $n = 512$, corrupting QK dot products.
-- **Selective Slow-Pair Scaling:** Keep fast pairs at scale $1.0$ (preserving local byte phases) and scale only slow pairs by $128/512 = 0.25$.
+- **6 个快速对（$m = 0 \ldots 5$，周期 $\le 112 < 128$）：** 在 128 字节训练窗口内完成整圈 $2\pi$ 旋转；偏移 $400$ 处的每个角度在模 $2\pi$ 意义下早已见过。
+- **10 个慢速对（$m = 6 \ldots 15$，周期 $199$ 到 $35{,}000 > 128$）：** 在 $n = 512$ 时旋转到未见过的角度区域，污染 QK 点积。
+- **选择性慢速对缩放：** 保持快速对缩放为 $1.0$（保住局部字节相位），只把慢速对按 $128/512 = 0.25$ 缩放。
 :::
 
 ::: {.col .fig .big}
@@ -1231,55 +1163,56 @@ ALiBi's perplexity stays completely flat at $\approx 9.9$ from $n = 128$ to $n =
 :::
 :::
 
-::: {.slide title="Zero-Shot Context Extension by Scaling Slow Pairs"}
+::: {.slide title="通过对慢速对缩放做零样本上下文扩展"}
 [Selective Interpolation]{.kicker}
 
-Leaving the $6$ fast pairs untouched (`scale = 1.0`) and multiplying *only* the $10$ slow pairs by $128/512 = 0.25$ repairs length-$512$ perplexity from $\approx 27$ down to $\approx 9$ **without updating a single model weight**:
+保持 $6$ 个快速对不动（`scale = 1.0`），并只把 $10$ 个慢速对乘以 $128/512 = 0.25$，
+即可把长度 512 的困惑度从 $\approx 27$ 修复到 $\approx 9$，**而不更新任何模型权重**：
 
 @!positional-information-extending-a-trained-model-s-context
 
 ::: {.d2l-note}
-Uniformly scaling all pairs (`all pairs`) without fine-tuning ruins local byte resolution across every context length ($\sim 40\text{--}41$ perplexity, worse than a bigram), whereas selective slow-pair scaling preserves local phases and compresses only out-of-distribution slow angles.
+在不微调的情况下统一缩放所有对（`all pairs`）会毁掉每个上下文长度的局部字节分辨率（$\sim 40\text{--}41$ 困惑度，比双元还差），而选择性慢速对缩放保住局部相位，只压缩分布外的慢速角度。
 :::
 :::
 
-::: {.slide title="Production Recipes: YaRN and NTK-Aware Scaling"}
+::: {.slide title="生产配方：YaRN 与 NTK 感知缩放"}
 [Long-Context LLM Engineering]{.kicker}
 
-Modern open-weights language models extend RoPE contexts from $4\text{K}$/$8\text{K}$ to $128\text{K}+$ using two closely related frequency-scaling techniques:
+现代开放权重语言模型用两种密切相关的频率缩放技术把 RoPE 上下文从 $4\text{K}$/$8\text{K}$ 扩展到 $128\text{K}+$：
 
-- **NTK-Aware Base Scaling:** Replaces the RoPE base $b = 10000$ with $b' = b \cdot s^{d_h / (d_h - 2)}$ for context extension factor $s = L_{\textrm{new}} / L_{\textrm{train}}$.
-  - Pair $m = 0$ keeps frequency $\omega_0 = (b')^0 = 1$ radian/token (local resolution preserved).
-  - The slowest pair $m = (d_h - 2)/2$ has its frequency divided by $(b'/b)^{(d_h-2)/d_h} = s$, fitting the $s$-fold longer context into its trained angular arc.
-- **YaRN (Yet another RoPE extensioN, Peng et al., 2024):** Keeps fast frequencies unchanged ($\text{scale} = 1$), linearly interpolates slow frequencies ($\text{scale} = 1/s$), blends intermediate frequencies with a smooth ramp, and applies a softmax temperature scale, followed by a brief fine-tune.
+- **NTK 感知基缩放：** 对上下文扩展因子 $s = L_{\textrm{new}} / L_{\textrm{train}}$，把 RoPE 基 $b = 10000$ 替换为 $b' = b \cdot s^{d_h / (d_h - 2)}$。
+  - 对 $m = 0$ 的对保持频率 $\omega_0 = (b')^0 = 1$ 弧度/词元（保住局部分辨率）。
+  - 最慢的对 $m = (d_h - 2)/2$ 的频率被 $(b'/b)^{(d_h-2)/d_h} = s$ 整除，把 $s$ 倍长的上下文塞进其训练过的角度弧内。
+- **YaRN（Yet another RoPE extensioN，Peng 等人，2024）：** 保持快速频率不变（$\text{scale} = 1$），线性插值慢速频率（$\text{scale} = 1/s$），用平滑斜坡混合中间频率，再施加 softmax 温度缩放，最后做一次简短微调。
 :::
 
-::: {.slide title="Concept Check: Symmetry, RoPE, and Extrapolation"}
+::: {.slide title="概念检查：对称性、RoPE 与外推"}
 [Check Your Understanding]{.kicker}
 
-Test your grasp of positional encodings and context extension:
+用三道具体问题检验你对位置编码与上下文扩展的掌握：
 
-1. **Relative Angle in RoPE:** Pair $m = 0$ rotates by $\omega_0 = 1\text{ rad/token}$. If a query and key share identical unrotated pair-$0$ vectors, what angle separates their pair-$0$ vectors when the query is at $i = 3$ and the key is at $j = 5$? What if $i = 1{,}003$ and $j = 1{,}005$?
-2. **Additive Cross-Terms:** In $(\mathbf{x}_i + \mathbf{p}_i)^\top \mathbf{A}\,(\mathbf{x}_j + \mathbf{p}_j)$, which terms change when we shift both tokens by $+17$ positions ($i \mapsto i+17$, $j \mapsto j+17$)?
-3. **NTK-Aware Base Calculation:** To extend a head of width $d_h = 64$ from $4\text{K}$ to $16\text{K}$ tokens ($s = 4$) via NTK-aware scaling from base $b = 10{,}000$, what is the new base $b'$?
+1. **RoPE 中的相对角：** 对 $m = 0$ 以 $\omega_0 = 1\text{ rad/词元}$ 旋转。若查询与键共享相同的未旋转 pair-0 向量，当查询位于 $i = 3$、键位于 $j = 5$ 时，它们的 pair-0 向量之间相隔多少角？若 $i = 1{,}003$、$j = 1{,}005$ 呢？
+2. **可加交叉项：** 在 $(\mathbf{x}_i + \mathbf{p}_i)^\top \mathbf{A}\,(\mathbf{x}_j + \mathbf{p}_j)$ 中，把两个词元都平移 $+17$ 个位置（$i \mapsto i+17$，$j \mapsto j+17$）时，哪些项会改变？
+3. **NTK 感知基计算：** 把宽度 $d_h = 64$ 的头从 $4\text{K}$ 扩展到 $16\text{K}$ 词元（$s = 4$），从基 $b = 10{,}000$ 做 NTK 感知缩放，新基 $b'$ 是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$2\text{ radians}$ in both cases** ($(5 - 3)\omega_0 = (1005 - 1003)\omega_0 = 2$). Only the relative offset $j - i$ affects the angle and dot product.
-2. **The content–position cross terms** $\mathbf{x}_i^\top\mathbf{A}\mathbf{p}_j$ and $\mathbf{p}_i^\top\mathbf{A}\mathbf{x}_j$ (and $\mathbf{p}_i^\top\mathbf{A}\mathbf{p}_j$ unless $\mathbf{A}$ is block-diagonal with $2 \times 2$ scaled rotations).
-3. **$b' = 10{,}000 \times 4^{64/62} \approx 41{,}826$**, which keeps $\omega_0 = 1$ unchanged while dividing the slowest frequency $\omega_{31}$ by $4$.
+1. **两种情况都是 $2\text{ 弧度}$**（$(5 - 3)\omega_0 = (1005 - 1003)\omega_0 = 2$）。只影响角度与点积的是相对偏移 $j - i$。
+2. **内容-位置交叉项** $\mathbf{x}_i^\top\mathbf{A}\mathbf{p}_j$ 与 $\mathbf{p}_i^\top\mathbf{A}\mathbf{x}_j$（以及 $\mathbf{p}_i^\top\mathbf{A}\mathbf{p}_j$，除非 $\mathbf{A}$ 由 $2 \times 2$ 缩放旋转组成的块对角矩阵）。
+3. **$b' = 10{,}000 \times 4^{64/62} \approx 41{,}826$**，它使 $\omega_0 = 1$ 不变，同时把最慢的频率 $\omega_{31}$ 除以 $4$。
 :::
 :::
 
-::: {.slide title="Summary: Positional Information in Attention"}
+::: {.slide title="小结：注意力中的位置信息"}
 [Key Takeaways]{.kicker}
 
-| Scheme | Injection Rule | Relative-Offset Invariant? | In-Range PPL ($128$) | Extrap PPL ($512$) | Primary Strength & Limitation |
+| 方案 | 注入规则 | 相对偏移不变？ | 范围内困惑度（$128$） | 外推困惑度（$512$） | 主要优势与局限 |
 | :----- | :---------------- | :-------: | :-------: | :--------: | :--------------------- |
-| **NoPE** | Causal mask $j \le i$ only | N/A | $\approx 11.7$ | $\approx 11.8$ | Zero overhead, but weak position resolution in shallow models |
-| **Learned** | $\mathbf{x}_i + \mathbf{p}_i$ (trainable table) | No | $9.6$ | $20$–$25$ | Simple, flexible in-range; rows $\ge L_{\textrm{train}}$ receive zero gradient |
-| **Sinusoidal** | $\mathbf{x}_i + \mathbf{p}_i/\sqrt{d}$ (fixed sines) | No (cross terms) | $\approx 9.7$ | $\approx 15.5$ | Parameter-free counter; additive cross terms break under shifts |
-| **ALiBi** | $s_{ij} - m_h(i - j)$ | Yes | $\approx 10$ | **$9.9$** | Flat extrapolation via recency bias; attenuates distant keys |
-| **RoPE** | $(\mathbf{R}_i\mathbf{q}_i)^\top(\mathbf{R}_j\mathbf{k}_j) = \mathbf{q}_i^\top\mathbf{R}_{j-i}\mathbf{k}_j$ | **Yes (exact)** | **$7.3$** | $\approx 27 \to \mathbf{\approx 9}^*$ | Best in-range quality; $*$slow-pair / YaRN scaling repairs long contexts |
+| **NoPE** | 仅因果掩码 $j \le i$ | N/A | $\approx 11.7$ | $\approx 11.8$ | 零开销，但浅模型中位置分辨率弱 |
+| **Learned** | $\mathbf{x}_i + \mathbf{p}_i$（可训练表） | No | $9.6$ | $20$–$25$ | 简单，范围内灵活；行 $\ge L_{\textrm{train}}$ 收不到梯度 |
+| **Sinusoidal** | $\mathbf{x}_i + \mathbf{p}_i/\sqrt{d}$（固定正弦） | No（交叉项） | $\approx 9.7$ | $\approx 15.5$ | 无参数计数器；可加交叉项在平移下失效 |
+| **ALiBi** | $s_{ij} - m_h(i - j)$ | Yes | $\approx 10$ | **$9.9$** | 通过近期偏置实现平坦外推；衰减远处键 |
+| **RoPE** | $(\mathbf{R}_i\mathbf{q}_i)^\top(\mathbf{R}_j\mathbf{k}_j) = \mathbf{q}_i^\top\mathbf{R}_{j-i}\mathbf{k}_j$ | **Yes（精确）** | **$7.3$** | $\approx 27 \to \mathbf{\approx 9}^*$ | 范围内质量最佳；$*$慢速对 / YaRN 缩放修复长上下文 |
 :::

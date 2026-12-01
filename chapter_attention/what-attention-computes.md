@@ -1,26 +1,9 @@
-# Attention Circuits
+# 注意力电路
 :label:`sec_what-attention-computes`
 
-As noted in :numref:`sec_queries-keys-values`, an attention heatmap is a
-hypothesis about what a layer computes, not a proof. The heatmap shows where
-a head looks, which is only half of its computation; what the head actually
-writes to the output depends on its value and output projections. A head that
-attends sharply to a token may copy that token's identity, extract a single
-subspace feature, or contribute a negligible vector.
+如 :numref:`sec_queries-keys-values` 所述，注意力热力图是关于层计算什么的*假设*，而非证明。热力图显示头看向哪里，而这只是其计算的一半；头实际写入输出的内容取决于它的值与输出投影。一个对某 token 注意力锐利的头，可能复制该 token 的身份、提取单个子空间特征，或贡献一个可忽略的向量。
 
-To understand what trained attention heads compute, we adopt the mechanistic
-circuit formulation of :citet:`Elhage.Nanda.Olsson.ea.2021` on the
-attention-only language model `TinyCharLM` (:numref:`sec_positional-information`).
-Each head factors into two rank-$d_h$ bilinear/linear operators on the
-*residual stream*: a *QK circuit* that determines which positions are
-attended to, and an *OV circuit* that determines how attended vectors alter
-output logits. Using this decomposition, we show why a one-layer model can
-express bigrams and skip-trigrams (including single-token copying) but cannot
-perform in-context pattern completion ($[\mathrm{A}][\mathrm{B}] \ldots
-[\mathrm{A}] \to [\mathrm{B}]$), whereas a two-layer model can compose a
-*previous-token head* with a *match-and-copy head* to form an *induction
-head* :cite:`Olsson.Elhage.Nanda.ea.2022`. Finally, we test this circuit
-hypothesis via weight inspection and causal head ablations.
+要理解训练好的注意力头计算什么，我们在 `TinyCharLM`（:numref:`sec_positional-information`）上采用 :citet:`Elhage.Nanda.Olsson.ea.2021` 的机制电路表述。每个头可分解为残差流上两个秩-$d_h$ 的双线性/线性算子：决定关注哪些位置的 *QK 电路*，以及决定被关注向量如何改变输出 logit 的 *OV 电路*。借助这一分解，我们说明为什么单层模型能表达二元组与跳三元组（含单 token 复制），却无法做上下文模式补全（$[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}] \to [\mathrm{B}]$），而双层模型能把*前驱 token 头*与*匹配--复制头*组合成*归纳头* :cite:`Olsson.Elhage.Nanda.ea.2022`。最后，我们通过权重检视与因果头消融检验这一电路假设。
 
 ```{.python .input #what-attention-computes}
 %%tab pytorch
@@ -48,72 +31,46 @@ from d2l import jax as d2l
 import copy
 ```
 
-## Circuits and the Residual Stream
+## 电路与残差流
 
-### QK and OV Circuits
+### QK 与 OV 电路
 
-In `TinyCharLM` (:numref:`subsec_tinycharlm`), token embeddings
-$\mathbf{e}_{x_i} \in \mathbb{R}^d$ ($d = 128$) pass through $N$ residual
-blocks, each consisting of $H = 4$ causal attention heads of width $d_h =
-d/H = 32$ with no MLP, normalization, or bias terms, followed by a tied
-unembedding projection $\mathbf{E} \in \mathbb{R}^{|\mathcal{V}| \times d}$.
+在 `TinyCharLM`（:numref:`subsec_tinycharlm`）中，token 嵌入
+$\mathbf{e}_{x_i} \in \mathbb{R}^d$（$d = 128$）经过 $N$ 个残差块，每个块含 $H = 4$ 个宽度 $d_h = d/H = 32$ 的因果注意力头，无 MLP、归一化或偏置项，最后接一个绑定的反嵌入投影 $\mathbf{E} \in \mathbb{R}^{|\mathcal{V}| \times d}$。
 
-Writing token vectors as column vectors $\mathbf{h}_j \in \mathbb{R}^d$, each
-head projects $\mathbf{h}_j$ via $\mathbf{W}_v \in \mathbb{R}^{d_h \times d}$
-and forms the weighted sum $\sum_{j \le i} \alpha_{ij} \mathbf{W}_v
-\mathbf{h}_j$. Partitioning the block's output matrix into $H$ column slices
-$\mathbf{W}_o \in \mathbb{R}^{d \times d_h}$ (one per head) expresses the
-concatenation-and-projection step as a sum of independent head contributions:
+把 token 向量写成列向量 $\mathbf{h}_j \in \mathbb{R}^d$，每个头经 $\mathbf{W}_v \in \mathbb{R}^{d_h \times d}$ 投影 $\mathbf{h}_j$ 并形成加权和 $\sum_{j \le i} \alpha_{ij} \mathbf{W}_v \mathbf{h}_j$。把块的输出矩阵划分为 $H$ 个列切片 $\mathbf{W}_o \in \mathbb{R}^{d \times d_h}$（每头一个），即可把拼接--投影步骤表达为各头独立贡献之和：
 
 $$
 \mathbf{W}_o \sum_{j \leq i} \alpha_{ij}\, \mathbf{W}_v \mathbf{h}_j = \sum_{j \leq i} \alpha_{ij}\, \mathbf{W}_o \mathbf{W}_v\, \mathbf{h}_j.
 $$
 
-Similarly, the pre-softmax score between query position $i$ and key position
-$j$ is $(\mathbf{W}_q \mathbf{h}_i)^\top (\mathbf{W}_k \mathbf{h}_j) /
-\sqrt{d_h}$ with $\mathbf{W}_q, \mathbf{W}_k \in \mathbb{R}^{d_h \times d}$.
-Each head is therefore completely characterized by two $d \times d$ matrices
-of rank at most $d_h$ :cite:`Elhage.Nanda.Olsson.ea.2021`:
+类似地，查询位置 $i$ 与键位置 $j$ 之间的 pre-softmax 分数为 $(\mathbf{W}_q \mathbf{h}_i)^\top (\mathbf{W}_k \mathbf{h}_j) / \sqrt{d_h}$，其中 $\mathbf{W}_q, \mathbf{W}_k \in \mathbb{R}^{d_h \times d}$。因此每个头完全由两个秩至多 $d_h$ 的 $d \times d$ 矩阵刻画 :cite:`Elhage.Nanda.Olsson.ea.2021`：
 
 $$
 s_{ij} = \frac{\mathbf{h}_i^\top \mathbf{W}_{\mathrm{QK}}\, \mathbf{h}_j}{\sqrt{d_h}}, \qquad \mathbf{W}_{\mathrm{QK}} = \mathbf{W}_q^\top \mathbf{W}_k, \qquad \mathbf{W}_{\mathrm{OV}} = \mathbf{W}_o \mathbf{W}_v.
 $$
 :eqlabel:`eq_qkov`
 
-* The **QK circuit** $\mathbf{W}_{\mathrm{QK}}$ (or $\mathbf{W}_q^\top
-  \mathbf{R}_{j-i} \mathbf{W}_k$ under RoPE, :numref:`subsec_pos-rope`)
-  governs *where* the head attends.
-* The **OV circuit** $\mathbf{W}_{\mathrm{OV}}$ governs *what* vector the
-  head writes into the destination position when a source position is
-  attended to.
+* **QK 电路** $\mathbf{W}_{\mathrm{QK}}$（RoPE 下为 $\mathbf{W}_q^\top \mathbf{R}_{j-i} \mathbf{W}_k$，见 :numref:`subsec_pos-rope`）支配头*关注哪里*。
+* **OV 电路** $\mathbf{W}_{\mathrm{OV}}$ 支配头在被关注位置被关注时*写入*目标位置的什么向量。
 
-Studying the products $\mathbf{W}_{\mathrm{QK}}$ and
-$\mathbf{W}_{\mathrm{OV}}$ rather than the individual factors eliminates
-gauge freedom ($\mathbf{W}_o \mathbf{G}^{-1}$ and $\mathbf{G}\mathbf{W}_v$
-yield the exact same $\mathbf{W}_{\mathrm{OV}}$ for any invertible
-$\mathbf{G} \in \mathbb{R}^{d_h \times d_h}$) and makes the rank-$d_h$
-subspace bottleneck explicit.
+研究乘积 $\mathbf{W}_{\mathrm{QK}}$ 与 $\mathbf{W}_{\mathrm{OV}}$ 而非各自因子，消除了规范自由度（$\mathbf{W}_o \mathbf{G}^{-1}$ 与 $\mathbf{G}\mathbf{W}_v$ 对任何可逆 $\mathbf{G} \in \mathbb{R}^{d_h \times d_h}$ 给出完全相同的 $\mathbf{W}_{\mathrm{OV}}$），并使秩-$d_h$ 子空间瓶颈显式化。
 
-### Residual Representations Across Layers
+### 跨层的残差表示
 
-Setting $\mathbf{h}_i^{(0)} = \mathbf{e}_{x_i}$, block $\ell \in \{1, \ldots,
-N\}$ updates the representation at position $i$ additively:
+设 $\mathbf{h}_i^{(0)} = \mathbf{e}_{x_i}$，块 $\ell \in \{1, \ldots, N\}$ 以加法更新位置 $i$ 的表示：
 
 $$
 \mathbf{h}_i^{(\ell)} = \mathbf{h}_i^{(\ell-1)} + \sum_{m=1}^{H} \sum_{j \leq i} \alpha_{ij}^{\ell m}\, \mathbf{W}_{\mathrm{OV}}^{\ell m}\, \mathbf{h}_j^{(\ell-1)},
 $$
 :eqlabel:`eq_stream-update`
 
-and the tied output head produces logits $\mathbf{z}_i = \mathbf{E}\,
-\mathbf{h}_i^{(N)}$. The sequence $\mathbf{h}_i^{(0)}, \ldots,
-\mathbf{h}_i^{(N)}$ is the *residual stream* at position $i$
-(:numref:`fig_residual-stream`): a shared communication channel into which
-every head reads and writes additively.
+绑定的输出头产生 logit $\mathbf{z}_i = \mathbf{E}\, \mathbf{h}_i^{(N)}$。序列 $\mathbf{h}_i^{(0)}, \ldots, \mathbf{h}_i^{(N)}$ 是位置 $i$ 的*残差流*（:numref:`fig_residual-stream`）：一条每个头都以加法方式读写的共享通信信道。
 
-![The residual stream. Each position carries a vector from its embedding to the output logits. The QK circuit determines the attention weights $\alpha_{3j}$, and the OV circuit determines the contribution of each attended vector to the destination stream.](../img/mdl-attention-residual-stream.svg)
+![残差流。每个位置携带一个从嵌入到输出 logit 的向量。QK 电路决定注意力权重 $\alpha_{3j}$，OV 电路决定每个被关注向量对目标流的贡献。](../img/mdl-attention-residual-stream.svg)
 :label:`fig_residual-stream`
 
-### Bigrams, Skip-Trigrams, and the Limits of One Layer
+### 二元组、跳三元组与单层的极限
 
 Expanding :eqref:`eq_stream-update` by depth reveals what functions $N$
 attention layers can express:
@@ -152,17 +109,9 @@ attention layers can express:
 
 ## Copying and Induction
 
-### A Repeated-Sequence Task
+### 重复序列任务
 
-To test whether gradient descent discovers this two-layer circuit, we train on
-synthetic sequences of *repeated random tokens*: each sequence draws a random
-pattern of length $L \in [L_{\min}, L_{\max}]$ uniformly from a vocabulary of
-size $64$ and tiles it to length $64$. Because every pattern is drawn fresh,
-the first copy ($t < L$) is unpredictable (chance cross-entropy $\log 64
-\approx 4.16$ nats). So is the token at position $t = L$, where the pattern
-restarts: nothing in its context has repeated yet, and the model cannot know
-$L$. We therefore count the targets $t \le L$ as the first copy. Later copies
-($t > L$) can be predicted from the context by in-context lookup.
+为检验梯度下降是否发现这一双层电路，我们在*重复随机 token* 的合成序列上训练：每条序列从大小 $64$ 的词表中均匀抽取长度 $L \in [L_{\min}, L_{\max}]$ 的随机模式，并平铺到长度 $64$。由于每个模式都是新抽取的，第一份拷贝（$t < L$）不可预测（机会交叉熵 $\log 64 \approx 4.16$ nats）。$t = L$ 处的 token 也是如此：它的上下文中还没有任何东西重复，模型也不知道 $L$。因此我们把 $t \le L$ 的目标计为第一份拷贝。之后的拷贝（$t > L$）可由上下文经上下文查找预测。
 
 ```{.python .input #what-attention-computes-repetition-as-a-task-1}
 %%tab pytorch
@@ -194,9 +143,7 @@ print(f'pattern lengths: {L.tolist()}')
 print(x)
 ```
 
-`eval_copy` measures the cross-entropy on the first copy ($t \le L$), the
-cross-entropy on later copies ($t > L$), and the top-1 accuracy on later
-copies:
+`eval_copy` 度量第一份拷贝（$t \le L$）上的交叉熵、之后拷贝（$t > L$）上的交叉熵，以及之后拷贝的 top-1 精度：
 
 ```{.python .input #what-attention-computes-repetition-as-a-task-2}
 %%tab pytorch
@@ -283,9 +230,7 @@ def drop_step(hist, eval_every=50):
 ### A Fixed-Offset Solution
 :label:`subsec_fixed-offset-shortcut`
 
-Before testing variable periods, suppose the pattern period is fixed at
-$L = 32$. A *one-block* model (`num_blks=1, bias=True`) easily achieves $100\%$
-second-copy accuracy:
+在测试变周期之前，先设模式周期固定为 $L = 32$。*单块*模型（`num_blks=1, bias=True`）轻松达到 $100\%$ 的第二份拷贝精度：
 
 ```{.python .input #what-attention-computes-the-positional-shortcut-1}
 %%tab pytorch
@@ -309,15 +254,7 @@ print(f'first copy {first:.2f} nats, second copy {rep:.2f} nats, '
       f'second-copy accuracy {acc:.2f}')
 ```
 
-How can a single layer copy the successor when our circuit analysis argued
-that content-based induction requires two layers? When $L = 32$ is constant,
-the target token at position $i + 1$ always equals the token at fixed offset
-$j = i - 31$. A single RoPE head with constant bias queries and keys can
-attend purely by relative offset $-31$ without matching content at all
-(Exercise :exref:`ex_what-attention-computes-shortcut-bias`). Evaluating
-`model_shortcut` on patterns of period $L = 24$ (where the target lies at
-offset $-23$) immediately exposes the shortcut: attention remains locked at
-offset $-31$ and accuracy collapses to chance ($1/64 \approx 0.02$):
+当电路分析论证基于内容的归纳需要两层时，单层怎么能复制后继？当 $L = 32$ 为常数时，位置 $i + 1$ 的目标 token 恒等于固定偏移 $j = i - 31$ 处的 token。单个带常偏置的 RoPE 头可纯按相对偏移 $-31$ 关注，而完全不匹配内容（习题 :exref:`ex_what-attention-computes-shortcut-bias`）。在周期 $L = 24$ 的模式上评估 `model_shortcut`（目标位于偏移 $-23$）立刻暴露这一捷径：注意力锁死在偏移 $-31$ 处，精度跌回机会水平（$1/64 \approx 0.02$）：
 
 ```{.python .input #what-attention-computes-the-positional-shortcut-2}
 %%tab pytorch
@@ -344,12 +281,10 @@ for offset in (31, 23):
           + ' '.join(f'{v:.2f}' for v in mass.tolist()))
 ```
 
-### A Two-Block Induction Circuit
+### 双层归纳电路
 :label:`subsec_two-block-induction`
 
-Sampling the pattern period uniformly from $L \in \{16, \ldots, 32\}$
-eliminates any fixed-offset shortcut. We train three independent two-block
-models and a one-block control (all with `bias=False`) for $5{,}000$ steps:
+把模式周期从 $L \in \{16, \ldots, 32\}$ 均匀采样，可消除任何固定偏移捷径。我们训练三个独立的双层模型与一个单块对照（均 `bias=False`）共 $5{,}000$ 步：
 
 ```{.python .input #what-attention-computes-two-blocks-learn-to-look-things-up-1}
 %%tab pytorch
@@ -386,14 +321,11 @@ for num_blks, model, hist in runs:
           f'{drop_step(hist) or "never":>21}')
 ```
 
-All three two-block runs achieve more than $90\%$ later-copy accuracy (losses of
+三个双层运行都达到超过 $90\%$ 的之后拷贝精度（损失为
 roughly $0.2$--$0.4$ nats), whereas the one-block model stalls above $3$ nats
 ($\sim 10\%$ accuracy, only boosting the unigram set of tokens present in the
 context). The first-copy loss ends slightly *above* the chance value $\log 64$
-in every run. All four models have learned to favor tokens that already
-occurred in the context, and in the first period this confidence is misplaced:
-when a token repeats there by chance, a two-block model predicts its earlier
-successor. Furthermore, the training curve exhibits an abrupt phase transition
+每一次运行都是如此。全部四个模型都已学会偏爱上下文中已经出现过的 token，而在第一个周期这种偏爱是错的：当某个 token 碰巧在那里重复时，双层模型预测它的更早后继。此外，训练曲线呈现一个陡然的相变
 after an initial plateau:
 
 ```{.python .input #what-attention-computes-two-blocks-learn-to-look-things-up-2}
@@ -440,10 +372,7 @@ d2l.show_heatmaps(maps[:, 0], xlabel='key position',
                   figsize=(9, 4.5), cmap='Blues')
 ```
 
-To quantify both roles across variable pattern lengths $L \in \{16, \ldots,
-32\}$ and across all three runs, `head_scores` computes each head's mean
-attention weight on the previous token ($j = i - 1$) and on the induction
-target ($j = i + 1 - L$ for $i \ge L$):
+为跨变周期 $L \in \{16, \ldots, 32\}$ 与全部三次运行量化这两个角色，`head_scores` 计算每个头在上一 token（$j = i - 1$）与归纳目标（$i \ge L$ 时 $j = i + 1 - L$）上的平均注意力权重：
 
 ```{.python .input #what-attention-computes-the-heads-caught-in-the-act-2}
 %%tab pytorch
@@ -496,25 +425,18 @@ for r, run_scores in enumerate(all_scores):
                   + ' '.join(f'{v:.2f}' for v in row))
 ```
 
-In every run, between one and three block-1 heads specialize as previous-token heads,
-while block-2 heads concentrate attention on the induction target $j = i + 1
-- L$.
+每一次运行中，都有一到三个块 1 的头特化成前驱 token 头，而块 2 的头把注意力集中在归纳目标 $j = i + 1 - L$ 上。
 
-### The Copy Matrix
+### 复制矩阵
 
-Attending to position $j$ predicts $x_j$ only if block 2's OV circuit boosts
-the logit of token $x_j$. Let
+只有当块 2 的 OV 电路提升 token $x_j$ 的 logit 时，关注位置 $j$ 才能预测 $x_j$。记
 
 $$
 C_{ab} = \mathbf{e}_b^\top \mathbf{W}_{\mathrm{OV}}\, \bar{\mathbf{h}}_a
 $$
 :eqlabel:`eq_copy-matrix`
 
-denote the logit boost assigned to token $b$ when the summed OV circuit of a
-block reads the mean residual-stream vector $\bar{\mathbf{h}}_a$ at positions
-holding token $a$ (or the raw embedding $\mathbf{e}_a$). A copying OV circuit
-has its row maximum on the diagonal ($b = a$) across nearly all $64$ rows
-(versus $1/64 \approx 0.02$ by chance):
+为当某块的合计 OV 电路读取持有 token $a$ 的位置（或原始嵌入 $\mathbf{e}_a$）的平均残差流向量 $\bar{\mathbf{h}}_a$ 时，赋予 token $b$ 的 logit 提升。一个复制型 OV 电路的行最大值落在对角线上（$b = a$），在几乎全部 $64$ 行上都如此（机会水平为 $1/64 \approx 0.02$）：
 
 ```{.python .input #what-attention-computes-copy-matrix-definitions}
 %%tab pytorch
@@ -614,21 +536,12 @@ d2l.show_heatmaps(copy_matrix(model_two, 1, x)[None, None],
                   figsize=(3.6, 3.6), cmap='Blues')
 ```
 
-Notice two instructive subtleties: (1) the one-block control *also* learns a
-diagonal OV copy matrix, showing that OV copying without QK K-composition
-does not retrieve in-context successors (see Exercise
-:exref:`ex_what-attention-computes-k-composition`); and (2) block 2 copies
-more reliably from the block-1 stream $\bar{\mathbf{h}}_a$ than from raw
-embeddings $\mathbf{e}_a$ alone, where the diagonal share varies widely from
-run to run.
+注意两个有教益的微妙之处：(1) 单块对照*也*学到了对角 OV 复制矩阵，说明没有 QK K-组合的 OV 复制无法检索上下文后继（见习题 :exref:`ex_what-attention-computes-k-composition`）；(2) 块 2 从块 1 的流 $\bar{\mathbf{h}}_a$ 复制比单从原始嵌入 $\mathbf{e}_a$ 更可靠，对角占比在不同运行间变化很大。
 
-### Head Ablation
+### 头消融
 :label:`subsec_head-ablation`
 
-To test causal necessity, `ablate` zeroes out the output-projection slice
-$\mathbf{W}_o^m$ of selected heads in a block. We compare removing block 1's
-previous-token heads (score $> 0.2$), removing block 1's remaining heads, and
-cumulatively removing block 2's induction heads from strongest to weakest:
+为检验因果必要性，`ablate` 把块中选定头的输出投影切片 $\mathbf{W}_o^m$ 清零。我们比较移除块 1 的前驱 token 头（得分 $> 0.2$）、移除块 1 的其余头，以及从强到弱累积移除块 2 的归纳头：
 
 ```{.python .input #what-attention-computes-head-ablation-1}
 %%tab pytorch
@@ -652,7 +565,7 @@ def ablate(model, blk, heads):
     return model
 ```
 
-Applying `ablate` across all three trained two-block models quantifies how much later-copy cross-entropy and copy accuracy degrade when we remove block 1's previous-token heads versus block 2's top induction heads:
+对全部三个训练好的双层模型施加 `ablate`，量化移除块 1 的前驱 token 头对比块 2 的顶级归纳头时，之后拷贝的交叉熵与拷贝精度退化多少：
 
 ```{.python .input #what-attention-computes-head-ablation-2}
 %%tab pytorch
@@ -700,25 +613,14 @@ for name, cols in table.items():
           + ''.join(f'{rep:7.2f} /{acc:5.2f}' for rep, acc in cols))
 ```
 
-Ablating block 1's previous-token heads collapses later-copy accuracy to
-less than $0.2$, the level of the one-block model, confirming their necessity. Interestingly, ablating block 1's
-*other* heads also breaks retrieval: because `copy_matrix` relied on block 1's
-transformed stream (and zero-ablation shifts stream norms in an unnormalized
-network; see Exercise :exref:`ex_what-attention-computes-circuit-ablation` on
-mean ablation), block 2 depends on those heads as well. In block 2, the four
-heads share the induction workload redundantly, requiring multiple heads to
-be ablated before accuracy drops to chance.
+消融块 1 的前驱 token 头把之后拷贝精度压到 $0.2$ 以下，即单块模型的水平，确认其必要性。有趣的是，消融块 1 的*其余*头也破坏了检索：`copy_matrix` 依赖块 1 的变换流（而无归一化的网络中零消融会移动流的范数；见习题 :exref:`ex_what-attention-computes-circuit-ablation` 中的均值消融），因此块 2 同样依赖这些头。在块 2 中，四个头冗余分担归纳负荷，需要消融多个头精度才跌回机会水平。
 
-## In-Context Learning
+## 上下文学习
 
-### Generalization to Unseen Patterns
+### 对未见模式的泛化
 :label:`subsec_unseen-patterns`
 
-Because $64^{16} \approx 8 \times 10^{28}$ possible patterns exist, every test
-sequence is novel and all token pairs are equally likely across the training
-distribution. The induction circuit binds each token to its successor on the
-fly from a single exposure in the context window—a minimal instance of
-*in-context learning*:
+由于存在 $64^{16} \approx 8 \times 10^{28}$ 种可能模式，每个测试序列都是新的，全部 token 对在训练分布上机会均等。归纳电路在上下文窗口中从单次曝光即时把每个 token 绑定到其后继——*上下文学习*的一个最小实例：
 
 ```{.python .input #what-attention-computes-completing-patterns-it-has-never-seen}
 %%tab pytorch
@@ -741,24 +643,13 @@ Accuracy jumps from $1/64$ on the first copy (and at the restart boundary
 $t = 24$, where content matching has not yet seen a repeated token) to
 about $0.8$ at position $25$ and above $0.9$ a few positions later.
 
-What accounts for the remaining error after the restart? When a
-token appears $K > 1$ times within the $L$-token pattern with different
-successors, matching on the current token alone is ambiguous: choosing
-uniformly among the $K$ occurrences succeeds with probability $1/K$. For
-$L = 24$ and $p = 1/64$, a token repeats in the pattern with probability
-$1 - (63/64)^{23} \approx 0.30$, and uniform single-token matching predicts
-an overall accuracy of
+重启之后剩余的误差由什么解释？当某个 token 在 $L$-token 模式内出现 $K > 1$ 次且后继不同时，只按当前 token 匹配就有歧义：在 $K$ 个出现处均匀选择的成功概率为 $1/K$。对 $L = 24$、$p = 1/64$，token 在模式中重复的概率为 $1 - (63/64)^{23} \approx 0.30$，均匀单 token 匹配预测的整体精度为
 
 $$
 \mathbb{E}\left[\frac{1}{K}\right] = \frac{1 - (1 - p)^L}{L p} \approx 0.84, \qquad p = \frac{1}{64},
 $$
 
-and $\approx 0.47$ on repeated tokens alone. Splitting test positions by
-$K = 1$ (unique) versus $K > 1$ (repeated) shows that the three runs reach
-$0.97$ or more on unique tokens and roughly $0.7$--$0.9$ on repeated tokens, well
-above the $0.47$ single-token baseline. A plausible reason, which we do not
-test here, is that the model also matches longer $n$-gram context and prefers
-certain RoPE offsets (Exercise :exref:`ex_what-attention-computes-paths`):
+以及仅重复 token 上约 $0.47$。按 $K = 1$（唯一）与 $K > 1$（重复）拆分测试位置可见，三个运行在唯一 token 上达到 $0.97$ 或更高，在重复 token 上约 $0.7$--$0.9$，远高于 $0.47$ 的单 token 基线。一个我们在此不检验的合理解释是：模型还匹配更长的 $n$-gram 上下文并偏好某些 RoPE 偏移（习题 :exref:`ex_what-attention-computes-paths`）：
 
 ```{.python .input #what-attention-computes-generalization-to-unseen-patterns-1}
 %%tab pytorch
@@ -797,46 +688,21 @@ for name, row in rows.items():
     print(f'{name:<18}' + ''.join(f'{v:9.2f}' for v in row))
 ```
 
-### Induction Heads in Larger Models
+### 更大模型中的归纳头
 :label:`subsec_induction-larger-models`
 
-:citet:`Olsson.Elhage.Nanda.ea.2022` demonstrated that induction heads form
-during an abrupt phase transition in language models across scales, coinciding
-with the emergence of general in-context learning (Exercise
-:exref:`ex_what-attention-computes-text`). Beyond copying and fuzzy pattern
-completion, attention layers can also implement in-context gradient steps on
-regression tasks (Exercise
-:exref:`ex_what-attention-computes-in-context-regression`,
-:cite:`Oswald.Niklasson.Randazzo.ea.2023`), although whether pretrained
-language models learn in context this way is disputed
-:cite:`Shen.Mishra.Khashabi.2024`.
+:citet:`Olsson.Elhage.Nanda.ea.2022` 证明归纳头在语言模型跨规模的陡相变中形成，与通用上下文学习的涌现重合（习题 :exref:`ex_what-attention-computes-text`）。除了复制与模糊模式补全，注意力层还能在回归任务上实现上下文梯度步（习题 :exref:`ex_what-attention-computes-in-context-regression`，:cite:`Oswald.Niklasson.Randazzo.ea.2023`），尽管预训练语言模型是否以此方式做上下文学习仍有争议 :cite:`Shen.Mishra.Khashabi.2024`。
 
-Our analysis leaned on a model with no normalization and no MLP, and a real
-transformer block (:numref:`chap_transformers`) has both. Each changes the
-method without changing the idea. Layer normalization rescales the stream by
-its own norm, so the map from stream to logits is linear only once that scale
-is held fixed; circuit analyses freeze it at its observed value and treat the
-rest as before. MLPs add paths that pass through no attention pattern, and a
-head's output may be rewritten by an MLP before a later head reads it. Finally,
-induction heads in trained language models match fuzzily: they complete
-$[\mathrm{A}^*][\mathrm{B}^*] \ldots [\mathrm{A}] \to [\mathrm{B}]$ for tokens
-that are merely similar, not identical, to the ones seen earlier.
+我们的分析依赖一个无归一化、无 MLP 的模型，而真实 transformer 块（:numref:`chap_transformers`）两者都有。各自改变方法而不改变思想。层归一化按自身范数重缩放流，因此从流到 logit 的映射只有在该尺度固定时才是线性的；电路分析把它冻结在观测值，其余照旧处理。MLP 增加不经过任何注意力模式的路径，某头的输出可能在被后来的头读取之前被 MLP 重写。最后，训练好的语言模型中的归纳头模糊匹配：它们为与早先所见*相似*而非相同的 token 补全 $[\mathrm{A}^*][\mathrm{B}^*] \ldots [\mathrm{A}] \to [\mathrm{B}]$。
 
-## Attention Weights as Explanations
+## 注意力权重作为解释
 
-Our investigation illustrates why attention heatmaps alone are insufficient as
-mechanistic explanations:
+我们的调查说明为什么仅凭注意力热力图不足以充当机制解释：
 
-* **Important heads can have unremarkable maps:** Block 1's non-previous-token
-  heads looked inert in the heatmaps, yet ablating them broke block 2's
-  retrieval.
-* **Sharp maps can have negligible effect:** In pretrained language models,
-  idle heads frequently place most of their weight on the first token (an
-  *attention sink*), whose OV vector has near-zero norm
-  :cite:`Xiao.Tian.Chen.ea.2024,Gu.Pang.Du.ea.2025`.
+* **重要的头可以有不起眼的热力图：** 块 1 的非前驱 token 头在热力图上看似惰性，消融它们却破坏了块 2 的检索。
+* **锐利的热力图可以有可忽略的效果：** 在预训练语言模型中，空闲的头常把大部分权重放在第一个 token（一个*注意力沉*）上，其 OV 向量范数近乎零 :cite:`Xiao.Tian.Chen.ea.2024,Gu.Pang.Du.ea.2025`。
 
-:numref:`tab_induction-evidence` summarizes the hierarchy of evidence used to
-validate the induction circuit.
+:numref:`tab_induction-evidence` 汇总了用于验证归纳电路的证据层级。
 
 :Evidence for the induction-head interpretation, by level.
 :label:`tab_induction-evidence`
@@ -849,122 +715,41 @@ validate the induction circuit.
 | copy matrix | weights and mean activations | block 2's OV circuits copy tokens | also present in a model that does not retrieve |
 | head ablation | component intervention | later-copy prediction needs all of block 1, not only its previous-token heads, and block 2's induction heads | zeroing moves the stream off its training distribution |
 
-## Summary
+## 小结
 
-Each attention head acts on the residual stream through two matrices of rank at most $d_h$: a **QK circuit** $\mathbf{W}_q^\top \mathbf{W}_k$ governing where it attends and an **OV circuit** $\mathbf{W}_o \mathbf{W}_v$ governing what vector it writes to the destination position. A single attention layer can represent bigrams and skip-trigrams (including single-token copying), whereas completing novel in-context patterns $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}] \to [\mathrm{B}]$ requires at least two layers so that a **previous-token head** and a match-and-copy **induction head** can compose through the residual stream. Trained on repeated random patterns of variable period, a two-block model undergoes a sharp phase transition to more than $90\%$ in-context accuracy, whereas a fixed period allows a one-block model to exploit a brittle positional shortcut. Establishing what a head computes in practice therefore requires combining attention-pattern probes, OV weight inspection, and causal head ablations.
+每个注意力头通过两个秩至多 $d_h$ 的矩阵作用于残差流：**QK 电路** $\mathbf{W}_q^\top \mathbf{W}_k$ 支配它关注哪里，**OV 电路** $\mathbf{W}_o \mathbf{W}_v$ 支配它写入目标位置的什么向量。单层注意力可表示二元组与跳三元组（含单 token 复制），而补全新颖的上下文模式 $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}] \to [\mathrm{B}]$ 至少需要两层，使**前驱 token 头**与匹配--复制的**归纳头**能经残差流组合。在变周期重复随机模式上训练的双层模型经历一个陡相变达到超过 $90\%$ 的上下文精度，而固定周期使单块模型得以利用脆弱的定位捷径。因此，确定一个头实际计算什么，需要把注意力模式探测、OV 权重检视与因果头消融结合起来。
 
 ## Exercises
 
-1. **Tied bigrams.** With zero blocks, the logit of token $b$ after token
-   $a$ is $\mathbf{e}_b^\top \mathbf{e}_a$, so the geometry of the
-   embeddings alone fixes which successor the model prefers. Call $b$ the
-   *top successor* of $a$ when $\mathbf{e}_b^\top \mathbf{e}_a$ is the
-   largest logit of that row, and assume that there are no ties.
-    1. Show that if all embeddings have the same norm, the top successor of
-       every token is the token itself.
-    1. Drop the equal-norm assumption. Show that a token $b \neq a$ can be
-       the top successor of $a$ only if $\|\mathbf{e}_b\| >
-       \|\mathbf{e}_a\|$, and conclude that the top successors cannot form a
-       cycle $a_1 \to a_2 \to \cdots \to a_k \to a_1$ with $k \geq 2$.
-    1. Suppose that in a corpus the most frequent successor of the
-       character `t` is `h`, that of `h` is `e`, that of `e` is the space,
-       and that of the space is `t`. Show that no zero-block model
-       reproduces all four as top successors, however long it is trained.
-    1. In a one-block model, every head at the first position attends only
-       to that position. Write the logits there as $\mathbf{E}\mathbf{M}
-       \mathbf{e}_{x_0}$ for a matrix $\mathbf{M}$ built from the OV
-       circuits, and explain why neither constraint of the previous parts
-       applies to $\mathbf{E}\mathbf{M}\mathbf{E}^\top$.
+1. **绑定的二元组。** 零块时，token $a$ 之后 token $b$ 的 logit 为 $\mathbf{e}_b^\top \mathbf{e}_a$，因此仅嵌入的几何就固定了模型偏好哪个后继。当 $\mathbf{e}_b^\top \mathbf{e}_a$ 是该行的最大 logit 时，称 $b$ 为 $a$ 的*最优先继*（假设无并列）。
+    1. 证明：若所有嵌入范数相同，每个 token 的最优先继都是它自身。
+    1. 去掉等范数假设。证明 $b \neq a$ 是 $a$ 的最优先继仅当 $\|\mathbf{e}_b\| > \|\mathbf{e}_a\|$，并得出结论：最优先继不能构成 $k \ge 2$ 的环 $a_1 \to a_2 \to \cdots \to a_k \to a_1$。
+    1. 设语料中字符 `t` 的最频繁后继是 `h`，`h` 的是 `e`，`e` 的是空格，空格的是 `t`。证明无论训练多久，零块模型都无法把全部四个都复现为最优先继。
+    1. 在单块模型中，每个头在第一个位置只关注该位置。把那里的 logit 写成 $\mathbf{E}\mathbf{M} \mathbf{e}_{x_0}$，其中 $\mathbf{M}$ 由 OV 电路构成，并说明前两部分的哪两个约束对 $\mathbf{E}\mathbf{M}\mathbf{E}^\top$ 不适用。
    :exlabel:`ex_what-attention-computes-tied-bigrams`
 
-1. **Paths through two blocks.** Fix the attention patterns of a model with
-   $N$ blocks of $H$ heads on a sequence of $T$ tokens, and write
-   $\mathbf{A}^{\ell m}$ for the $T \times T$ matrix with entries
-   $\alpha_{ij}^{\ell m}$.
-    1. Expand the logits of :eqref:`eq_stream-update` for $N = 2$ into a
-       sum of path terms. Show that the path through head $m$ of block 1 and
-       head $m'$ of block 2 acts like a single head with pattern
-       $\mathbf{A}^{2m'}\mathbf{A}^{1m}$ and OV circuit
-       $\mathbf{W}_{\mathrm{OV}}^{2m'}\mathbf{W}_{\mathrm{OV}}^{1m}$, and
-       bound the rank of that circuit.
-    1. Count the path terms for $N$ blocks, and evaluate the count for
-       `model_two`.
-    1. In a trained model the patterns of block 2 are not fixed: they depend
-       on $\mathbf{h}^{(1)}$ through the QK circuit of block 2. Substitute
-       $\mathbf{h}_i^{(1)}$ and $\mathbf{h}_j^{(1)}$ into the score of
-       :eqref:`eq_qkov` and sort the terms by whether the query side, the
-       key side, or both contain the output of a block-1 head. These terms
-       are called *Q-composition* and *K-composition*, and the path of the
-       first part is *V-composition* :cite:`Elhage.Nanda.Olsson.ea.2021`.
-       Which kind of term does the induction circuit of
-       :numref:`fig_induction-circuit` rely on?
-    1. Show that two blocks can match on the two-token prefix
-       $(x_{i-1}, x_i)$ when block 1 contains heads that attend to offsets
-       $-1$ and $-2$, and name the composition term that carries each half
-       of the match.
+1. **穿过两块的路径。** 固定一个 $N$ 块 $H$ 头模型在 $T$ 个 token 序列上的注意力模式，把 $\mathbf{A}^{\ell m}$ 记作 entries 为 $\alpha_{ij}^{\ell m}$ 的 $T \times T$ 矩阵。
+    1. 把 :eqref:`eq_stream-update` 的 logit 对 $N = 2$ 展开成路径项之和。证明穿过块 1 的头 $m$ 与块 2 的头 $m'$ 的路径如同单个模式为 $\mathbf{A}^{2m'}\mathbf{A}^{1m}$、OV 电路为 $\mathbf{W}_{\mathrm{OV}}^{2m'}\mathbf{W}_{\mathrm{OV}}^{1m}$ 的头，并界定该电路的秩。
+    1. 数出 $N$ 块的路径项数，并对 `model_two` 求值。
+    1. 在训练好的模型中，块 2 的模式不是固定的：它们经块 2 的 QK 电路依赖 $\mathbf{h}^{(1)}$。把 $\mathbf{h}_i^{(1)}$ 与 $\mathbf{h}_j^{(1)}$ 代入 :eqref:`eq_qkov` 的得分，按查询侧、键侧还是两侧都含块 1 头的输出对各项排序。这些项称为 *Q-组合*与 *K-组合*，第一部分的路径称为 *V-组合* :cite:`Elhage.Nanda.Olsson.ea.2021`。:numref:`fig_induction-circuit` 的归纳电路依赖哪类项？
+    1. 证明当块 1 含关注偏移 $-1$ 与 $-2$ 的头时，两块可以匹配两 token 前缀 $(x_{i-1}, x_i)$，并说明承载匹配两半的组合项各是什么。
    :exlabel:`ex_what-attention-computes-paths`
 
-1. [code] **The shortcut without biases.** The fixed-offset model of
-   :numref:`subsec_fixed-offset-shortcut` has projection biases.
-    1. Let a head's query and key before rotation be the same constant
-       vectors $\mathbf{q}$ and $\mathbf{k}$ at every position. Show with
-       $\mathbf{R}_i^\top \mathbf{R}_j = \mathbf{R}_{j-i}$ that the score
-       depends only on the offset $j - i$, and explain how $\mathbf{q}$ and $\mathbf{k}$ can be chosen
-       so that the score is largest at offset $-31$.
-    1. Without biases, every query and key is a linear function of the
-       stream. What must the token embeddings contain for a head to produce
-       nearly constant queries and keys?
-    1. Train the one-block model of the text with `bias=False` three times
-       and report the second-copy accuracy and each head's attention at
-       offset 31. How reliably does the shortcut form without biases, and
-       does it survive the period-24 probe?
+1. [code] **无偏差的捷径。** :numref:`subsec_fixed-offset-shortcut` 的固定偏移模型带投影偏差。
+    1. 设某头的旋转前查询与键在每个位置都是同一常向量 $\mathbf{q}$ 与 $\mathbf{k}$。用 $\mathbf{R}_i^\top \mathbf{R}_j = \mathbf{R}_{j-i}$ 证明得分只依赖偏移 $j - i$，并说明如何选 $\mathbf{q}$ 与 $\mathbf{k}$ 使得分在偏移 $-31$ 处最大。
+    1. 无偏差时，每个查询与键都是流的线性函数。嵌入须含什么，头才能产生近乎常的查询与键？
+    1. 把正文中的单块模型以 `bias=False` 训练三次，报告第二份拷贝精度与每个头在偏移 31 处的注意力。没有偏差时捷径形成得多可靠？它在周期 24 探测下存活吗？
    :exlabel:`ex_what-attention-computes-shortcut-bias`
 
-1. **Weights that change nothing.** The output of a head at query $i$ is
-   $\mathbf{W}_{\mathrm{OV}} \sum_j \alpha_{ij}\, \mathbf{h}_j$ by
-   :eqref:`eq_stream-update`, and the softmax makes every weight
-   $\alpha_{ij}$ on an unmasked key positive. :citet:`Jain.Wallace.2019`
-   found that in trained text classifiers quite different attention
-   distributions often leave the prediction unchanged, and concluded that
-   attention weights do not explain predictions.
-    1. Show that the attention distributions over $n$ keys that give the
-       same head output as $\boldsymbol{\alpha}_i$ contain, around
-       $\boldsymbol{\alpha}_i$, a piece of an affine subspace of dimension
-       at least $n - 1 - d_h$. Evaluate the bound for the last query of a
-       63-token input to `model_two`.
-    1. The alternatives of the first part are constructed for one input at
-       a time, as are those of :citet:`Jain.Wallace.2019`.
-       :citet:`Wiegreffe.Pinter.2019` argued that an alternative counts
-       against an explanation only if a single trained model produces such
-       alternatives on every input while making nearly the same
-       predictions. Explain why the dimension count of the first part says
-       nothing about whether such a model exists, and describe an
-       experiment that would decide it for `model_two`.
+1. **不改变预测的权重。** 头在查询 $i$ 处的输出为 $\mathbf{W}_{\mathrm{OV}} \sum_j \alpha_{ij}\, \mathbf{h}_j$（由 :eqref:`eq_stream-update`），而 softmax 使未掩码键上每个权重 $\alpha_{ij}$ 为正。:citet:`Jain.Wallace.2019` 发现训练好的文本分类器中，相当不同的注意力分布常使预测不变，并得出注意力权重不解释预测的结论。
+    1. 证明：与 $\boldsymbol{\alpha}_i$ 给出相同头输出的 $n$ 个键上的注意力分布，在 $\boldsymbol{\alpha}_i$ 周围包含至少 $n - 1 - d_h$ 维的仿射子空间的一部分。对 `model_two` 的 63-token 输入的最后一个查询求值该界。
+    1. 第一部分的替代项是逐输入构造的，:citet:`Jain.Wallace.2019` 的也是如此。:citet:`Wiegreffe.Pinter.2019` 论证：只有当单个训练好的模型对每个输入都产生这样的替代、同时预测几乎不变时，替代才反驳解释。说明第一部分的维数计数对此说明不了什么，并描述一个能就 `model_two` 决定它的实验。
 
-1. [code] **Zero and mean ablation.** The ablations of
-   :numref:`subsec_head-ablation` set a head's output to zero.
-    1. Explain why zeroing a head's columns of `proj` removes exactly that
-       head's contribution to the residual stream. When a block-1 head is
-       removed, which attention patterns stay unchanged and which can
-       change?
-    1. A head's output is never zero in training, so zeroing moves the
-       stream to states the model has not seen. *Mean ablation* replaces
-       the output $\mathbf{o}_m$ of head $m$ by its average
-       $\bar{\mathbf{o}}_m$ over positions and sequences instead. Implement
-       it: build a `TinyCharLM` with `bias=True`, copy the weights of
-       `model_two` into it with zero `qkv` biases, zero head $m$'s columns
-       of `proj`, and set the bias of `proj` to the product of these
-       columns, before zeroing, with $\bar{\mathbf{o}}_m$. Repeat the
-       ablations of the text. Does removing the heads of block 1 that are
-       not previous-token heads still break retrieval, and which of the
-       two readings of :numref:`subsec_head-ablation` does the answer
-       support?
-    1. Remove the second-strongest induction head of block 2 on its own.
-       Compare the sum of the two single-head increases in later-copy loss
-       with the increase when both heads are removed together. What does
-       the comparison say about how the heads share the work?
-    1. Which limitations in :numref:`tab_induction-evidence` does mean
-       ablation remove, and which remain?
+1. [code] **零消融与均值消融。** :numref:`subsec_head-ablation` 的消融把头的输出置零。
+    1. 说明清零 `proj` 的头的列为何恰好移除该头对残差流的贡献。当移除块 1 的头时，哪些注意力模式不变、哪些可变？
+    1. 头的输出在训练中从不为零，因此置零把流移到模型未见过的状态。*均值消融*用头 $m$ 的输出 $\mathbf{o}_m$ 在位置与序列上的平均 $\bar{\mathbf{o}}_m$ 取代之。实现它：构建 `bias=True` 的 `TinyCharLM`，把 `model_two` 的权重拷入（`qkv` 偏差为零），清零头 $m$ 的 `proj` 列，再把 `proj` 的偏差设为清零前这些列与 $\bar{\mathbf{o}}_m$ 的乘积，然后重复正文中的消融。移除块 1 中非前驱 token 头的头是否仍破坏检索？答案支持 :numref:`subsec_head-ablation` 的哪种解读？
+    1. 单独移除块 2 的第二强归纳头。把两个单头增加的之后拷贝损失之和与同时移除两头的增加比较。这一比较说明头如何分担工作？
+    1. 均值消融消除了 :numref:`tab_induction-evidence` 的哪些局限，哪些仍保留？
    :exlabel:`ex_what-attention-computes-circuit-ablation`
 
 1. [code] **K-composition in the weights.** ● The match of the induction
@@ -1059,13 +844,13 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="Why Attention Heatmaps Alone Cannot Explain a Head"}
-[Motivation]{.kicker}
+::: {.slide title="为什么仅凭注意力热力图无法解释一个头"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **A Positional Shortcut Can Mimic Retrieval:** A 1-block model trained on 64-token sequences repeating a random 32-token pattern reaches **$100\%$ accuracy** on the second copy by looking $31$ positions back.
-- **Testing on Period 24 Exposes the Illusion:** Evaluated on 24-token patterns, its accuracy collapses to **$1.6\%$ (chance)** because its heads still stare blindly at offset $-31$.
+- **定位捷径可模仿检索：** 在重复 32-token 随机模式的 64-token 序列上训练的 1 块模型，靠看向 31 个位置之前，在第二份拷贝上达到 **$100\%$ 精度**。
+- **周期 24 测试暴露幻象：** 在 24-token 模式上评估时，其精度坍缩到 **$1.6\%$（机会水平）**，因为它的头仍盲目盯着偏移 $-31$。
 :::
 
 ::: {.col .fig .big}
@@ -1074,14 +859,14 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="Decomposing Multi-Head Output into a Sum Over Heads"}
-[Additive Head Decomposition]{.kicker}
+::: {.slide title="把多头输出分解为各头之和"}
+[加法式头分解]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Partitioning $\mathbf{W}_o \in \mathbb{R}^{d \times H d_h}$ into $H$ column slices $\mathbf{W}_o^m \in \mathbb{R}^{d \times d_h}$ rewrites multi-head attention as a sum of $H$ independent updates:
+- 把 $\mathbf{W}_o \in \mathbb{R}^{d \times H d_h}$ 划分为 $H$ 个列切片 $\mathbf{W}_o^m \in \mathbb{R}^{d \times d_h}$，即可把多头注意力改写为 $H$ 个独立更新之和：
   $$\sum_{m=1}^H \mathbf{W}_o^m \mathbf{u}_m = \sum_{m=1}^H \sum_{j \le i} \alpha_{ij}^m\,\big(\mathbf{W}_o^m \mathbf{W}_v^m\big)\,\mathbf{h}_j$$
-- **Only the Product $\mathbf{W}_o^m \mathbf{W}_v^m$ Matters:** Value projection $\mathbf{W}_v^m$ and output slice $\mathbf{W}_o^m$ act exclusively through their rank-$d_h$ product.
+- **只有乘积 $\mathbf{W}_o^m \mathbf{W}_v^m$ 起作用：** 值投影 $\mathbf{W}_v^m$ 与输出切片 $\mathbf{W}_o^m$ 只通过其秩-$d_h$ 乘积起作用。
 :::
 
 ::: {.col .fig}
@@ -1090,15 +875,15 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="Every Head Is Two Rank-d_h Matrices: QK and OV"}
-[QK and OV Circuits]{.kicker}
+::: {.slide title="每个头都是两个秩-$d_h$ 矩阵：QK 与 OV"}
+[QK 与 OV 电路]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Each attention head of width $d_h$ is completely specified by two $d \times d$ matrices of rank $\le d_h$ (Elhage et al., 2021):
+- 每个宽度 $d_h$ 的注意力头完全由两个秩 $\le d_h$ 的 $d \times d$ 矩阵刻画（Elhage 等，2021）：
   $$\mathbf{W}_{\mathrm{QK}} = \mathbf{W}_q^\top \mathbf{W}_k, \qquad \mathbf{W}_{\mathrm{OV}} = \mathbf{W}_o \mathbf{W}_v$$
-- **QK Circuit ($\mathbf{W}_{\mathrm{QK}}$):** Bilinear form governing *where* the head attends ($\alpha_{ij}$).
-- **OV Circuit ($\mathbf{W}_{\mathrm{OV}}$):** Linear operator governing *what* vector $\mathbf{W}_{\mathrm{OV}}\mathbf{h}_j$ is added to destination $i$.
+- **QK 电路（$\mathbf{W}_{\mathrm{QK}}$）：** 支配头*关注哪里*（$\alpha_{ij}$）的双线性型。
+- **OV 电路（$\mathbf{W}_{\mathrm{OV}}$）：** 支配加入目标 $i$ 的什么向量 $\mathbf{W}_{\mathrm{OV}}\mathbf{h}_j$ 的线性算子。
 :::
 
 ::: {.col .fig}
@@ -1107,14 +892,14 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="The Residual Stream as a Shared Communication Bus"}
-[The Residual Stream]{.kicker}
+::: {.slide title="残差流：共享的通信总线"}
+[残差流]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Starting from the token embedding $\mathbf{h}_i^{(0)} = \mathbf{e}_{x_i}$, each block $\ell = 1, \ldots, N$ adds its heads' outputs directly into a running vector at position $i$:
+- 从 token 嵌入 $\mathbf{h}_i^{(0)} = \mathbf{e}_{x_i}$ 出发，每个块 $\ell = 1, \ldots, N$ 把它各头的输出直接加到位置 $i$ 的运行向量上：
   $$\mathbf{h}_i^{(\ell)} = \mathbf{h}_i^{(\ell-1)} + \sum_{m=1}^H \sum_{j \le i} \alpha_{ij}^{\ell m}\,\mathbf{W}_{\mathrm{OV}}^{\ell m}\,\mathbf{h}_j^{(\ell-1)}$$
-- **Shared Read/Write Channel:** Every head reads subspaces of $\mathbf{h}^{(\ell-1)}$ via its QK and OV circuits and adds its result back into $\mathbf{h}^{(\ell)}$, terminating at tied output logits $\mathbf{z}_i = \mathbf{E}\,\mathbf{h}_i^{(N)}$.
+- **共享的读写信道：** 每个头经其 QK 与 OV 电路读取 $\mathbf{h}^{(\ell-1)}$ 的子空间，并把结果加回 $\mathbf{h}^{(\ell)}$，最终到达绑定的输出 logit $\mathbf{z}_i = \mathbf{E}\,\mathbf{h}_i^{(N)}$。
 :::
 
 ::: {.col .fig}
@@ -1123,15 +908,15 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="What 0 and 1 Attention Layers Can Express"}
-[Expressivity by Depth]{.kicker}
+::: {.slide title="0 层与 1 层注意力能表达什么"}
+[按深度的表达力]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Expanding the residual stream for $N = 1$ reveals 0-layer bigram and 1-layer skip-trigram terms:
+- 把 $N = 1$ 的残差流展开，揭示 0 层二元组与 1 层跳三元组项：
   $$\mathbf{z}_i = \mathbf{E}\,\mathbf{e}_{x_i} + \sum_{m=1}^H \sum_{j \le i} \alpha_{ij}^m\,\mathbf{E}\,\mathbf{W}_{\mathrm{OV}}^m\,\mathbf{e}_{x_j}$$
-- **Zero Blocks ($N = 0$):** Symmetric table $\mathbf{E}\mathbf{E}^\top$ (cannot express asymmetric cycles).
-- **One Block ($N = 1$):** Skip-trigrams $x_j \ldots x_i \to x_{\textrm{next}}$, but **cannot** complete novel $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}] \to [\mathrm{B}]$ because $[\mathrm{B}]$'s key knows nothing about its predecessor $[\mathrm{A}]$.
+- **零块（$N = 0$）：** 对称表 $\mathbf{E}\mathbf{E}^\top$（无法表达非对称环）。
+- **一块（$N = 1$）：** 跳三元组 $x_j \ldots x_i \to x_{\textrm{next}}$，但**无法**补全新颖的 $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}] \to [\mathrm{B}]$，因为 $[\mathrm{B}]$ 的键对它的前驱 $[\mathrm{A}]$ 一无所知。
 :::
 
 ::: {.col .fig}
@@ -1140,14 +925,14 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="Two Layers Form an Induction Head via K-Composition"}
-[The Two-Layer Induction Circuit]{.kicker}
+::: {.slide title="两层经 K-组合构成归纳头"}
+[双层归纳电路]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Completing $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}]$ $\to$ $[\mathrm{B}]$ requires **two layers composing through the key pathway (K-composition)**:
-- **Layer 1 (Previous-Token Head):** Uses RoPE offset preference to attend $1$ step back ($j - 1$) and writes $\mathbf{W}_{\mathrm{OV}}^{1}\,\mathbf{e}_{[\mathrm{A}]}$ into the residual stream $\mathbf{h}_j^{(1)}$ at $[\mathrm{B}]$'s position $j$.
-- **Layer 2 (Induction Head):** Its QK circuit matches the current query $\mathbf{e}_{[\mathrm{A}]}$ against that written key feature in $\mathbf{h}_j^{(1)}$ ($\mathbf{e}_{[\mathrm{A}]}^\top \mathbf{W}_{\mathrm{QK}}^{2}\mathbf{W}_{\mathrm{OV}}^{1}\mathbf{e}_{[\mathrm{A}]}$), and its OV circuit copies $x_j = [\mathrm{B}]$ into the output logits.
+- 补全 $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}]$ $\to$ $[\mathrm{B}]$ 需要**两层经键通路（K-组合）组合**：
+- **层 1（前驱 token 头）：** 用 RoPE 偏移偏好关注 1 步之前（$j - 1$），把 $\mathbf{W}_{\mathrm{OV}}^{1}\,\mathbf{e}_{[\mathrm{A}]}$ 写入 $[\mathrm{B}]$ 的位置 $j$ 的残差流 $\mathbf{h}_j^{(1)}$。
+- **层 2（归纳头）：** 其 QK 电路把当前查询 $\mathbf{e}_{[\mathrm{A}]}$ 与 $\mathbf{h}_j^{(1)}$ 中所写的键特征匹配（$\mathbf{e}_{[\mathrm{A}]}^\top \mathbf{W}_{\mathrm{QK}}^{2}\mathbf{W}_{\mathrm{OV}}^{1}\mathbf{e}_{[\mathrm{A}]}$），其 OV 电路把 $x_j = [\mathrm{B}]$ 复制进输出 logit。
 :::
 
 ::: {.col .fig}
@@ -1156,49 +941,49 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 :::
 
-::: {.slide title="Synthetic Benchmark: Repeated Random Token Patterns"}
-[Isolating In-Context Retrieval]{.kicker}
+::: {.slide title="合成基准：重复随机 token 模式"}
+[隔离上下文检索]{.kicker}
 
-Does gradient descent find this circuit? Each sequence tiles a random pattern of length $L \in [L_{\min}, L_{\max}]$ over $64$ tokens:
+梯度下降能找到这一电路吗？每条序列把长度 $L \in [L_{\min}, L_{\max}]$ 的随机模式平铺到 $64$ 个 token：
 
 @-what-attention-computes-repetition-as-a-task-1
 
-- **Unpredictable First Copy ($t \le L$):** Each pattern is fresh, so the first period stays at chance (cross-entropy $\log 64 \approx 4.16\text{ nats}$, accuracy $1/64 \approx 1.6\%$). So does the restart token at $t = L$: nothing has repeated yet.
-- **Predictable Later Copies ($t > L$):** Once the pattern repeats, each token can be predicted from the context by looking up the earlier occurrence.
+- **不可预测的第一份拷贝（$t \le L$）：** 每个模式都是新的，因此第一个周期停在机会水平（交叉熵 $\log 64 \approx 4.16\text{ nats}$，精度 $1/64 \approx 1.6\%$）。$t = L$ 处的重启 token 也一样：还没有任何东西重复。
+- **可预测的之后拷贝（$t > L$）：** 模式一旦重复，每个 token 都可经查找更早的出现而被上下文预测。
 :::
 
-::: {.slide title="Pitfall: The Fixed-Offset Positional Shortcut"}
-[Why Fixed Periods Mislead]{.kicker}
+::: {.slide title="陷阱：固定偏移的定位捷径"}
+[为什么固定周期会误导]{.kicker}
 
-What happens if we train a **one-block** model (`num_blks=1, bias=True`) on sequences with a *fixed* pattern period $L = 32$?
+若在*固定*模式周期 $L = 32$ 的序列上训练一个**单块**模型（`num_blks=1, bias=True`）会怎样？
 
 @!what-attention-computes-the-positional-shortcut-1
 
 @!what-attention-computes-the-positional-shortcut-2
 
 ::: {.d2l-note .warn}
-**Mechanistic Pitfall:** On $L = 32$, the 1-block model reaches $1.00$ accuracy (about $0.1\text{ nats}$) by using constant bias queries and keys under RoPE to attend purely to fixed offset $j - i = -31$. Tested on period $L = 24$ (target at offset $-23$), its heads still place more than $0.9$ of their mass at offset $-31$ and accuracy collapses to $0.02$, which is chance.
+**机制陷阱：** 在 $L = 32$ 上，单块模型用 RoPE 下常偏置的查询与键纯关注固定偏移 $j - i = -31$，达到 $1.00$ 精度（约 $0.1\text{ nats}$）。在周期 $L = 24$（目标在偏移 $-23$）上测试时，它的头仍把超过 $0.9$ 的质量放在偏移 $-31$ 处，精度坍缩到 $0.02$，即机会水平。
 :::
 :::
 
-::: {.slide title="Variable Periods Force Content-Based Induction"}
-[1-Block vs. 2-Block Experiment]{.kicker}
+::: {.slide title="变周期强制基于内容的归纳"}
+[1 块对比 2 块实验]{.kicker}
 
-Sampling the period uniformly from $L \in \{16, \ldots, 32\}$ on every sequence destroys any fixed-offset shortcut. We train three 2-block runs and a 1-block control (`bias=False`) for $5{,}000$ Adam steps:
+每条序列上把周期从 $L \in \{16, \ldots, 32\}$ 均匀采样，可摧毁任何固定偏移捷径。我们训练三个 2 块运行与一个 1 块对照（`bias=False`）共 $5{,}000$ 步 Adam：
 
 @!what-attention-computes-two-blocks-learn-to-look-things-up-1
 
-- **Two Blocks Solve Retrieval:** All three 2-block seeds drop below $1\text{ nat}$ between steps $1{,}000$ and $3{,}000$, reaching roughly $0.2$–$0.4\text{ nats}$ and more than $90\%$ later-copy accuracy.
-- **One Block Fails:** The 1-block control stalls above $3.5\text{ nats}$ (about $10\%$ accuracy)—all it can do is boost the unigram set of tokens that appeared anywhere in the prefix.
+- **两块解决检索：** 三个 2 块种子都在第 $1{,}000$ 与 $3{,}000$ 步之间降到 $1\text{ nat}$ 以下，达到约 $0.2$–$0.4\text{ nats}$ 与超过 $90\%$ 的之后拷贝精度。
+- **一块失败：** 1 块对照停在 $3.5\text{ nats}$ 以上（约 $10\%$ 精度）——它能做的只是提升前缀中任意出现过的 token 的 unigram 集合。
 :::
 
-::: {.slide title="Phase Transition During Induction Head Formation"}
-[Training Dynamics]{.kicker}
+::: {.slide title="归纳头形成期间的相变"}
+[训练动态]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Abrupt Loss Drop:** For well over a thousand steps, the 2-block model sits on a plateau near $4\text{ nats}$, barely below chance; once block 1's OV output aligns with block 2's QK circuit, later-copy loss plunges by more than $3\text{ nats}$.
-- **First-Copy Side Effect:** First-copy loss *rises* slightly above $\log 64 \approx 4.16$ right at the phase transition: once induction activates, a token that repeats by chance inside the first period causes the model to predict its previous successor.
+- **陡然的损失下降：** 超过一千步，2 块模型停在约 $4\text{ nats}$ 的平台、略低于机会水平；一旦块 1 的 OV 输出与块 2 的 QK 电路对齐，之后拷贝损失骤降超过 $3\text{ nats}$。
+- **第一份拷贝的副作用：** 恰在相变处，第一份拷贝损失*上升*到 $\log 64 \approx 4.16$ 之上：一旦归纳激活，第一个周期内碰巧重复的 token 会使模型预测它的前驱后继。
 :::
 
 ::: {.col .fig}
@@ -1207,14 +992,14 @@ Sampling the period uniformly from $L \in \{16, \ldots, 32\}$ on every sequence 
 :::
 :::
 
-::: {.slide title="Evidence Level 1: Inspecting Attention Heatmaps"}
-[Activation Patterns]{.kicker}
+::: {.slide title="证据层级 1：检视注意力热力图"}
+[激活模式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Evaluating `model_two` on a test sequence of period $L = 24$ reveals two distinct geometric signatures across the two blocks:
-- **Block 1 (Top Row):** Several heads form a subdiagonal stripe at $j = i - 1$ (**previous-token heads**).
-- **Block 2 (Bottom Row):** Once the second copy starts at $i \ge 24$, all four heads form a parallel diagonal stripe at $j = i + 1 - L = i - 23$ (**induction heads**).
+- 在周期 $L = 24$ 的测试序列上评估 `model_two`，在块间揭示两种不同的几何特征：
+- **块 1（顶行）：** 若干头形成 $j = i - 1$ 处的次对角条纹（**前驱 token 头**）。
+- **块 2（底行）：** 一旦第二份拷贝在 $i \ge 24$ 开始，全部四个头形成 $j = i + 1 - L = i - 23$ 处的平行对角条纹（**归纳头**）。
 :::
 
 ::: {.col .fig}
@@ -1223,24 +1008,24 @@ Sampling the period uniformly from $L \in \{16, \ldots, 32\}$ on every sequence 
 :::
 :::
 
-::: {.slide title="Quantifying Previous-Token and Induction Head Scores" layout="tall-output"}
-[Aggregated Attention Metrics]{.kicker}
+::: {.slide title="量化前驱 token 头与归纳头得分" layout="tall-output"}
+[聚合注意力指标]{.kicker}
 
-`head_scores` averages each head's attention weight on the previous token ($j = i - 1$) and on the variable induction target ($j = i + 1 - L$ for $i \ge L$) over $256$ sequences with $L \in \{16, \ldots, 32\}$:
+`head_scores` 在 $256$ 条周期 $L \in \{16, \ldots, 32\}$ 的序列上，每个头在上一 token（$j = i - 1$）与变周期归纳目标（$i \ge L$ 时 $j = i + 1 - L$）上的平均注意力权重：
 
 @!what-attention-computes-the-heads-caught-in-the-act-2
 
-- **Clean Separation of Labor:** In every run, Block 1 has $1$–$3$ previous-token heads (scores from about $0.3$ to $0.99$) and at most $0.02$ induction score, whereas Block 2 heads concentrate up to $\approx 0.6$ of their mass directly on the moving target $i + 1 - L$ (vs. $\approx 0.025$ uniform chance).
+- **分工的干净分离：** 每次运行中，块 1 都有 $1$–$3$ 个前驱 token 头（得分约 $0.3$ 到 $0.99$），归纳得分至多 $0.02$；而块 2 的头把多达 $\approx 0.6$ 的质量集中在移动目标 $i + 1 - L$ 上（对比 $\approx 0.025$ 的均匀机会）。
 :::
 
-::: {.slide title="Evidence Level 2: Reading the OV Copy Matrix"}
-[Weight-Space Circuit Analysis]{.kicker}
+::: {.slide title="证据层级 2：读取 OV 复制矩阵"}
+[权重空间电路分析]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Attending to position $j$ predicts token $x_j$ only if Block 2's OV circuit boosts the logit of $x_j$:
+- 只有当块 2 的 OV 电路提升 $x_j$ 的 logit 时，关注位置 $j$ 才能预测 token $x_j$：
   $$C_{ab} \stackrel{\textrm{def}}{=} \mathbf{e}_b^\top \mathbf{W}_{\mathrm{OV}}\,\bar{\mathbf{h}}_a$$
-- **Signature of Copying:** If the OV circuit copies token identity, the largest entry in row $a$ lies on the diagonal ($b = a$) across nearly $100\%$ of the $64$ tokens (versus $1/64 \approx 0.02$ at random initialization).
+- **复制的特征：** 若 OV 电路复制 token 身份，行 $a$ 的最大项落在对角线上（$b = a$），在几乎全部 $64$ 个 token 上都如此（随机初始化处为 $1/64 \approx 0.02$）。
 :::
 
 ::: {.col .fig}
@@ -1249,13 +1034,13 @@ Sampling the period uniformly from $L \in \{16, \ldots, 32\}$ on every sequence 
 :::
 :::
 
-::: {.slide title="OV Copy Matrix Results and Two Crucial Subtleties" layout="tight"}
-[Weight Inspection Results]{.kicker}
+::: {.slide title="OV 复制矩阵结果与两个关键微妙之处" layout="tight"}
+[权重检视结果]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Subtlety 1 (Stream vs. Embeddings):** Block 2's OV matrix copies almost perfectly ($0.9$–$1.0$ diagonal share) on the Block-1 stream $\bar{\mathbf{h}}_a$, but less reliably (anywhere from $0.3$ to nearly $1.0$) on raw embeddings $\mathbf{e}_a$—Block 2 also reads features transformed by Block 1's OV circuits (**V-composition**).
-- **Subtlety 2 (Copying $\neq$ Retrieval):** The 1-block model *also* has a near-perfect diagonal OV copy matrix (share $\approx 1.00$), yet gets only $10\%$ accuracy because its QK circuit cannot locate the target.
+- **微妙之处 1（流对比嵌入）：** 块 2 的 OV 矩阵在块 1 的流 $\bar{\mathbf{h}}_a$ 上几乎完美复制（对角占比 $0.9$–$1.0$），而在原始嵌入 $\mathbf{e}_a$ 上可靠性较低（从 $0.3$ 到近 $1.0$ 不等）——块 2 还读取块 1 的 OV 电路变换过的特征（**V-组合**）。
+- **微妙之处 2（复制 ≠ 检索）：** 1 块模型*也*有近乎完美的对角 OV 复制矩阵（占比 $\approx 1.00$），却只有 $10\%$ 精度，因为它的 QK 电路无法定位目标。
 
 @!what-attention-computes-the-circuit-is-in-the-weights[out=1]
 :::
@@ -1266,35 +1051,35 @@ Sampling the period uniformly from $L \in \{16, \ldots, 32\}$ on every sequence 
 :::
 :::
 
-::: {.slide title="Evidence Level 3: Causal Head Ablations"}
-[Component Interventions]{.kicker}
+::: {.slide title="证据层级 3：因果头消融"}
+[组件干预]{.kicker}
 
-Correlation in attention maps or weights is not causation. To test which heads are causally necessary, `ablate` zeroes out the output projection slice $\mathbf{W}_o^m$ of selected heads:
+注意力图或权重中的相关不等于因果。要检验哪些头是因果必需的，`ablate` 把选定头的输出投影切片 $\mathbf{W}_o^m$ 清零：
 
 @what-attention-computes-head-ablation-1
 
-- **Exact Additive Removal:** Because block $\ell$ adds $\sum_{m=1}^H \mathbf{W}_o^m \mathbf{u}_m$ to the residual stream, zeroing $\mathbf{W}_o^m$ deletes head $m$'s contribution while leaving all other heads intact.
-- **Experimental Design:** In Block 1, we compare removing the previous-token heads (score $> 0.2$) against removing all *other* Block-1 heads; in Block 2, we remove the top $k \in \{1, 2, 3, 4\}$ induction heads cumulatively.
+- **精确的加法移除：** 由于块 $\ell$ 把 $\sum_{m=1}^H \mathbf{W}_o^m \mathbf{u}_m$ 加到残差流上，清零 $\mathbf{W}_o^m$ 恰好删除头 $m$ 的贡献，其余头保持完整。
+- **实验设计：** 在块 1 中，比较移除前驱 token 头（得分 $> 0.2$）与移除块 1 的*其余*全部头；在块 2 中，累积移除顶部 $k \in \{1, 2, 3, 4\}$ 个归纳头。
 :::
 
-::: {.slide title="Ablation Results: Necessity, Redundancy, and Surprises" layout="tall-output"}
-[Interpreting Interventions]{.kicker}
+::: {.slide title="消融结果：必要性、冗余与意外" layout="tall-output"}
+[解读干预]{.kicker}
 
 @!what-attention-computes-head-ablation-2
 
-- **1. Block-1 Previous-Token Heads Are Necessary:** Removing them drops accuracy from above $0.9$ to below $0.2$.
-- **2. Surprise—Block 1's "Inert" Heads Are Also Necessary:** Removing them drops accuracy below $0.15$: Block 2's OV copy circuit relies on their stream transformation (zero-ablation also shifts stream norms off-distribution).
-- **3. Block-2 Redundancy:** Removing the single strongest induction head leaves accuracy at $0.7$–$0.9$; all four Block-2 heads share the induction workload and must be removed together to drop to chance.
+- **1. 块 1 的前驱 token 头是必需的：** 移除它们把精度从 $0.9$ 以上压到 $0.2$ 以下。
+- **2. 意外——块 1 的"惰性"头也是必需的：** 移除它们把精度压到 $0.15$ 以下：块 2 的 OV 复制电路依赖它们的流变换（零消融还把流范数移出训练分布）。
+- **3. 块 2 的冗余：** 单独移除最强的归纳头，精度停在 $0.7$–$0.9$；块 2 的全部四个头分担归纳负荷，必须一起移除才跌回机会水平。
 :::
 
-::: {.slide title="In-Context Learning: Generalizing to Unseen Patterns"}
-[One-Shot Pattern Completion]{.kicker}
+::: {.slide title="上下文学习：对未见模式的泛化"}
+[单样本模式补全]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- With $64^{24} \approx 2.2 \times 10^{43}$ possible patterns of length $24$, the model has never seen any test pattern during training, and all token transitions are equally likely a priori.
-- **First Copy ($t < 24$):** Accuracy sits at the chance baseline $1/64 \approx 0.016$.
-- **Second Copy ($t \ge 25$):** Jumps to about $0.8$ at once and above $0.90$ within a few positions, from a *single* in-context exposure. (At the exact restart $t = 24$, content matching has not yet seen a repeated token.)
+- 长度 $24$ 的模式有 $64^{24} \approx 2.2 \times 10^{43}$ 种可能，模型在训练中从未见过任何测试模式，全部 token 转移先验机会均等。
+- **第一份拷贝（$t < 24$）：** 精度停在机会基线 $1/64 \approx 0.016$。
+- **第二份拷贝（$t \ge 25$）：** 一次跳到约 $0.8$，几位置内超过 $0.90$——来自*单次*上下文曝光。（恰在重启 $t = 24$ 处，内容匹配尚未见过重复 token。）
 :::
 
 ::: {.col .fig}
@@ -1303,28 +1088,28 @@ Correlation in attention maps or weights is not causation. To test which heads a
 :::
 :::
 
-::: {.slide title="Dissecting the Remaining Error: Repeated Tokens"}
-[Beyond Single-Token Matching]{.kicker}
+::: {.slide title="剖析剩余误差：重复 token"}
+[超越单 token 匹配]{.kicker}
 
-Why does accuracy after the restart plateau a few points short of $100\%$? When a token occurs $K > 1$ times inside the $L$-token pattern with different successors, matching on the current token alone is ambiguous:
+为什么重启之后精度停在略低于 $100\%$ 的几处？当 token 在 $L$-token 模式内出现 $K > 1$ 次且后继不同时，只按当前 token 匹配就有歧义：
 
-$$\mathbb{E}\!\left[\frac{1}{K}\right] = \frac{1 - (1 - p)^L}{L p} \approx 0.84 \quad\textrm{overall}\quad (\approx 0.47 \textrm{ on repeated tokens } K > 1), \qquad p = \frac{1}{64},\; L = 24$$
+$$\mathbb{E}\!\left[\frac{1}{K}\right] = \frac{1 - (1 - p)^L}{L p} \approx 0.84 \quad\textrm{整体}\quad (\approx 0.47 \textrm{ 于重复 token } K > 1), \qquad p = \frac{1}{64},\; L = 24$$
 
 @!what-attention-computes-generalization-to-unseen-patterns-1
 
 ::: {.d2l-note}
-On unique pattern tokens ($K = 1$, $70\%$ of positions), `model_two` achieves **$0.97$–$1.00$ accuracy**; on repeated tokens ($K > 1$, $30\%$ of positions), it reaches roughly **$0.7$–$0.9$**, beating the $0.47$ uniform single-token match by combining multi-token prefix context and RoPE distance preferences.
+在唯一模式 token（$K = 1$，占 $70\%$ 位置）上，`model_two` 达到 **$0.97$–$1.00$ 精度**；在重复 token（$K > 1$，占 $30\%$ 位置）上达到约 **$0.7$–$0.9$**，胜过 $0.47$ 的均匀单 token 匹配——它结合了多 token 前缀上下文与 RoPE 距离偏好。
 :::
 :::
 
-::: {.slide title="In-Context Gradient Descent via Linear Attention"}
-[Beyond Copying]{.kicker}
+::: {.slide title="经线性注意力做上下文梯度下降"}
+[超越复制]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A single linear-attention head can also execute **one step of gradient descent** on an in-context regression task $\mathcal{D} = \{(\mathbf{x}_i, y_i)\}_{i=1}^n$ (Oswald et al., 2023):
+- 单个线性注意力头还能在上下文回归任务 $\mathcal{D} = \{(\mathbf{x}_i, y_i)\}_{i=1}^n$ 上执行**一步梯度下降**（Oswald 等，2023）：
   $$\mathbf{w}_1 = \eta \sum_{i=1}^n y_i\,\mathbf{x}_i \;\Longrightarrow\; \hat{y}_q = \sum_{i=1}^n (\mathbf{x}_q^\top \mathbf{x}_i)\,(\eta y_i)$$
-- Packing examples as $\mathbf{z}_i = [\mathbf{x}_i; y_i]$ and query as $\mathbf{z}_q = [\mathbf{x}_q; 0]$ computes $\hat{y}_q$ in a single forward pass without updating model weights.
+- 把样本打包为 $\mathbf{z}_i = [\mathbf{x}_i; y_i]$、查询为 $\mathbf{z}_q = [\mathbf{x}_q; 0]$，单次前向即算出 $\hat{y}_q$，无需更新模型权重。
 :::
 
 ::: {.col .fig}
@@ -1333,47 +1118,47 @@ On unique pattern tokens ($K = 1$, $70\%$ of positions), `model_two` achieves **
 :::
 :::
 
-::: {.slide title="Hierarchy of Mechanistic Evidence"}
-[Interpretability Methodology]{.kicker}
+::: {.slide title="机制证据的层级"}
+[可解释性方法论]{.kicker}
 
-Our investigation of induction heads illustrates why establishing what a circuit computes requires a multi-level hierarchy of evidence:
+我们对归纳头的调查说明，为确定电路计算什么，需要多层级的证据：
 
-| Diagnostic Probe | Evidence Level | What It Establishes | What It Leaves Open / Limitation |
+| 诊断探针 | 证据层级 | 它确立什么 | 它留下什么未决/局限 |
 | :--- | :--- | :--- | :--- |
-| **1. Later-Copy Loss** | Behavioral | Two blocks solve variable-period repetition; one cannot | Identifies no internal component or algorithm |
-| **2. Period Shift ($32$ $\to$ $24$)** | Input intervention | Exposes the 1-block model's fixed-offset $-31$ shortcut | Alters the input distribution alongside the probe |
-| **3. Attention Head Scores** | Activation probe | Block 1 attends to $i-1$; Block 2 attends to $i+1-L$ | Shows *where* heads look, not *what* their values transmit |
-| **4. OV Copy Matrix ($\mathbf{C}$)** | Weights + stream | Block 2's OV circuit boosts the attended token's logit | Also diagonal ($\approx 1.00$) in the failing 1-block control |
-| **5. Zero / Mean Ablation** | Causal intervention | Both Block-1 groups and Block-2 heads are causally required | Zero-ablation shifts stream norms (use mean ablation to verify) |
+| **1. 之后拷贝损失** | 行为 | 两块解决变周期重复；一块不能 | 不指认任何内部组件或算法 |
+| **2. 周期平移（$32 \to 24$）** | 输入干预 | 暴露 1 块模型的固定偏移 $-31$ 捷径 | 与探针一同改变输入分布 |
+| **3. 注意力头得分** | 激活探针 | 块 1 关注 $i-1$；块 2 关注 $i+1-L$ | 显示头*看向哪里*，而非其值*传输什么* |
+| **4. OV 复制矩阵（$\mathbf{C}$）** | 权重 + 流 | 块 2 的 OV 电路提升被关注 token 的 logit | 在失败的 1 块对照中同样是对角的（$\approx 1.00$） |
+| **5. 零/均值消融** | 因果干预 | 块 1 的两组头与块 2 的头都因果必需 | 零消融移动流范数（用均值消融验证） |
 :::
 
-::: {.slide title="Concept Check: Circuits, Composition, and Sinks"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检验：电路、组合与沉点"}
+[检验你的理解]{.kicker}
 
-Test your understanding of QK/OV circuits and mechanistic interventions:
+检验你对 QK/OV 电路与机制干预的掌握：
 
-1. **Q-, K-, and V-Composition:** When a Block-2 head scores $\mathbf{h}_i^{(1)\top}\mathbf{W}_{\mathrm{QK}}^{2}\mathbf{h}_j^{(1)}$, why does the induction circuit rely on **K-composition** ($\mathbf{e}_{x_i}^\top \mathbf{W}_{\mathrm{QK}}^{2} \mathbf{W}_{\mathrm{OV}}^{1} \mathbf{e}_{x_{j-1}}$) rather than Q-composition?
-2. **Attention Sinks:** In pretrained LLMs, many heads place $> 80\%$ of their attention weight on the very first token (`<bos>`) across almost all queries. What two quantities should you measure before claiming that `<bos>` carries critical semantic information?
-3. **Zero-Block Bigram Cycles:** Why can a 0-block model with tied embedding/unembedding logits $\mathbf{z}_i = \mathbf{E}\,\mathbf{e}_{x_i}$ never make `t` $\to$ `h` $\to$ `e` $\to$ `␣` $\to$ `t` each token's top predicted successor?
+1. **Q-、K-与 V-组合：** 当块 2 的头给 $\mathbf{h}_i^{(1)\top}\mathbf{W}_{\mathrm{QK}}^{2}\mathbf{h}_j^{(1)}$ 打分时，为什么归纳电路依赖 **K-组合**（$\mathbf{e}_{x_i}^\top \mathbf{W}_{\mathrm{QK}}^{2} \mathbf{W}_{\mathrm{OV}}^{1} \mathbf{e}_{x_{j-1}}$）而非 Q-组合？
+2. **注意力沉：** 在预训练 LLM 中，许多头在几乎所有查询上都把超过 $80\%$ 的注意力权重放在第一个 token（`<bos>`）上。在声称 `<bos>` 承载关键语义信息之前，应先度量哪两个量？
+3. **零块二元组环：** 为什么绑定嵌入/反嵌入 logit 的零块模型 $\mathbf{z}_i = \mathbf{E}\,\mathbf{e}_{x_i}$ 永远不能让 `t` $\to$ `h` $\to$ `e` $\to$ `␣` $\to$ `t` 中每个 token 的最优先继？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Because the query at destination $i$ is the current token $x_i = [\mathrm{A}]$ itself ($\mathbf{e}_{x_i}$), whereas the *key* at source position $j$ ($x_j = [\mathrm{B}]$) must contain the Block-1 OV output encoding that its predecessor was $x_{j-1} = [\mathrm{A}]$.
-2. (1) The norm of the OV output vector $\|\mathbf{W}_{\mathrm{OV}}\mathbf{h}_{\langle\mathrm{bos}\rangle}\|$ (which is near zero for an **attention sink** absorbing unused softmax mass), and (2) the change in loss under head ablation.
-3. For $b \neq a$ to beat $a$'s self-logit $\mathbf{e}_a^\top\mathbf{e}_a$, Cauchy–Schwarz requires $\|\mathbf{e}_b\| > \|\mathbf{e}_a\|$, which cannot hold around a closed cycle $\|\mathbf{e}_{\texttt{t}}\| < \|\mathbf{e}_{\texttt{h}}\| < \|\mathbf{e}_{\texttt{e}}\| < \|\mathbf{e}_{\texttt{␣}}\| < \|\mathbf{e}_{\texttt{t}}\|$.
+1. 因为目标 $i$ 处的查询就是当前 token $x_i = [\mathrm{A}]$ 本身（$\mathbf{e}_{x_i}$），而源位置 $j$（$x_j = [\mathrm{B}]$）处的*键*必须包含编码"其前驱为 $x_{j-1} = [\mathrm{A}]$"的块 1 OV 输出。
+2. (1) OV 输出向量的范数 $\|\mathbf{W}_{\mathrm{OV}}\mathbf{h}_{\langle\mathrm{bos}\rangle}\|$（对吸收未用 softmax 质量的**注意力沉**而言近乎为零），(2) 头消融下损失的变化。
+3. 要使 $b \neq a$ 胜过 $a$ 的自 logit $\mathbf{e}_a^\top\mathbf{e}_a$，Cauchy–Schwarz 要求 $\|\mathbf{e}_b\| > \|\mathbf{e}_a\|$，而闭环比 $\|\mathbf{e}_{\texttt{t}}\| < \|\mathbf{e}_{\texttt{h}}\| < \|\mathbf{e}_{\texttt{e}}\| < \|\mathbf{e}_{\texttt{␣}}\| < \|\mathbf{e}_{\texttt{t}}\|$ 不可能成立。
 :::
 :::
 
-::: {.slide title="Summary: Attention Circuits and Induction Heads"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：注意力电路与归纳头"}
+[要点]{.kicker}
 
-| Concept / Circuit | Mathematical Expression | Rank / Depth Requirement | Mechanistic Role in Sequence Models |
+| 概念/电路 | 数学表达 | 秩/深度要求 | 在序列模型中的机制角色 |
 | :--- | :--- | :---: | :--- |
-| **QK Circuit** | $\mathbf{W}_{\mathrm{QK}} = \mathbf{W}_q^\top \mathbf{W}_k$ (or $\mathbf{W}_q^\top \mathbf{R}_{j-i}\mathbf{W}_k$) | Rank $\le d_h$ ($d \times d$) | Determines *where* a head attends ($\alpha_{ij}$) |
-| **OV Circuit** | $\mathbf{W}_{\mathrm{OV}} = \mathbf{W}_o \mathbf{W}_v$ | Rank $\le d_h$ ($d \times d$) | Determines *what* vector $\mathbf{W}_{\mathrm{OV}}\mathbf{h}_j$ is written to destination $i$ |
-| **Residual Stream** | $\mathbf{h}_i^{(\ell)} = \mathbf{h}_i^{(\ell-1)} + \sum_{m, j \le i} \alpha_{ij}^{\ell m}\mathbf{W}_{\mathrm{OV}}^{\ell m}\mathbf{h}_j^{(\ell-1)}$ | Shared width-$d$ vector bus | Allows later layers to read and compose earlier heads' outputs |
-| **Skip-Trigram** | $\mathbf{E}\,\mathbf{W}_{\mathrm{OV}}^m\,\mathbf{e}_{x_j}$ weighted by $\alpha_{ij}^m$ | $N = 1$ attention layer | Implements $x_j \ldots x_i \to x_{\textrm{next}}$ and single-token copying |
-| **Induction Circuit** | K-composition $\mathbf{e}_{x_i}^\top \mathbf{W}_{\mathrm{QK}}^{2m'} \mathbf{W}_{\mathrm{OV}}^{1m} \mathbf{e}_{x_{j-1}}$ | **$N \ge 2$ attention layers** | Completes novel in-context patterns $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}]$ $\to$ $[\mathrm{B}]$ |
-| **Copy Matrix & Ablation** | $C_{ab} = \mathbf{e}_b^\top \mathbf{W}_{\mathrm{OV}}\bar{\mathbf{h}}_a$; zero/mean $\mathbf{W}_o^m$ | Weights + intervention | Separates true causal circuits from attention sinks and shortcuts |
+| **QK 电路** | $\mathbf{W}_{\mathrm{QK}} = \mathbf{W}_q^\top \mathbf{W}_k$（或 $\mathbf{W}_q^\top \mathbf{R}_{j-i}\mathbf{W}_k$） | 秩 $\le d_h$（$d \times d$） | 决定头*关注哪里*（$\alpha_{ij}$） |
+| **OV 电路** | $\mathbf{W}_{\mathrm{OV}} = \mathbf{W}_o \mathbf{W}_v$ | 秩 $\le d_h$（$d \times d$） | 决定*什么*向量 $\mathbf{W}_{\mathrm{OV}}\mathbf{h}_j$ 写入目标 $i$ |
+| **残差流** | $\mathbf{h}_i^{(\ell)} = \mathbf{h}_i^{(\ell-1)} + \sum_{m, j \le i} \alpha_{ij}^{\ell m}\mathbf{W}_{\mathrm{OV}}^{\ell m}\mathbf{h}_j^{(\ell-1)}$ | 共享宽度-$d$ 向量总线 | 使后续层能读取并组合更早头的输出 |
+| **跳三元组** | $\mathbf{E}\,\mathbf{W}_{\mathrm{OV}}^m\,\mathbf{e}_{x_j}$，以 $\alpha_{ij}^m$ 加权 | $N = 1$ 注意力层 | 实现 $x_j \ldots x_i \to x_{\textrm{next}}$ 与单 token 复制 |
+| **归纳电路** | K-组合 $\mathbf{e}_{x_i}^\top \mathbf{W}_{\mathrm{QK}}^{2m'} \mathbf{W}_{\mathrm{OV}}^{1m} \mathbf{e}_{x_{j-1}}$ | **至少 $N \ge 2$ 注意力层** | 补全新颖的上下文模式 $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}]$ $\to$ $[\mathrm{B}]$ |
+| **复制矩阵与消融** | $C_{ab} = \mathbf{e}_b^\top \mathbf{W}_{\mathrm{OV}}\bar{\mathbf{h}}_a$；零/均值 $\mathbf{W}_o^m$ | 权重 + 干预 | 区分真正的因果电路与注意力沉、捷径 |
 :::

@@ -1,24 +1,11 @@
-# The Cost of Attention
+# 注意力的代价
 :label:`sec_attention-at-scale`
 
-Long-context language models process tens or hundreds of thousands of tokens
-in a single pass. Because dense self-attention evaluates a score for every
-pair of positions, both its arithmetic and its naive memory footprint grow
-quadratically with sequence length $n$. At $n = 8{,}192$, a single head
-evaluates $6.7 \times 10^7$ query--key pairs (256 MiB in float32).
+长上下文语言模型单次前向就要处理数万乃至数十万 token。由于稠密自注意力对每一对位置都计算一个分数，其运算量与朴素的内存占用都随序列长度 $n$ 二次增长。在 $n = 8{,}192$ 时，单个头要计算 $6.7 \times 10^7$ 对查询--键（float32 下 256 MiB）。
 
-For several years, $O(n^2)$ memory was widely assumed to be an unavoidable
-cost of exact attention. Then :citet:`Rabe.Staats.2021` demonstrated—building
-on the *online softmax* algorithm of :citet:`Milakov.Gimelshein.2018`—that
-exact attention never requires materializing the $n \times n$ score matrix,
-and *FlashAttention* :cite:`Dao.Fu.Ermon.ea.2022` turned tiled online softmax
-into an IO-aware GPU kernel that is both faster than naive attention and
-linear in memory.
+多年来，$O(n^2)$ 的内存一直被视为精确注意力不可回避的成本。随后 :citet:`Rabe.Staats.2021`——在 :citet:`Milakov.Gimelshein.2018` 的*在线 softmax*算法的基础上——证明精确注意力从不需要物化 $n \times n$ 的分数矩阵，而 *FlashAttention* :cite:`Dao.Fu.Ermon.ea.2022` 把分块在线 softmax 变成了一个 IO 感知的 GPU 核，既比朴素注意力更快，内存又是线性的。
 
-This section counts the FLOPs and memory of dense attention, benchmarks them
-on a GPU, derives blockwise online softmax, and compares a chunked
-implementation and fused FlashAttention kernels against naive matrix
-materialization.
+本节计算稠密注意力的 FLOPs 与内存，在 GPU 上做基准，推导分块在线 softmax，并把分块实现与融合的 FlashAttention 核同朴素物化矩阵做对比。
 
 ```{.python .input #attention-at-scale-the-cost-of-attention}
 %%tab pytorch
@@ -46,14 +33,11 @@ from d2l import jax as d2l
 from torch.nn.attention import SDPBackend, sdpa_kernel
 ```
 
-## Quadratic Time and Memory
+## 二次的时间与内存
 
-### Counting FLOPs
+### 计算 FLOPs
 
-For a multi-head self-attention layer of width $d$ with $H$ heads of width
-$d_h = d/H$ over $n$ tokens, the multi-head complexity count
-(:numref:`sec_multihead-attention`) together with the
-row-wise softmax gives
+对于宽度为 $d$、含 $H$ 个宽度 $d_h = d/H$ 的头、在 $n$ 个 token 上运行的多头自注意力层，其多头复杂度计数（:numref:`sec_multihead-attention`）加上逐行 softmax 给出
 
 $$
 \underbrace{8 n d^2}_{\textrm{projections}} \;+\;
@@ -62,32 +46,14 @@ $$
 $$
 :eqlabel:`eq_attn-layer-flops`
 
-The quadratic $4n^2 d$ term ($2n^2 d_h$ for $\mathbf{Q}\mathbf{K}^\top$ and
-$2n^2 d_h$ for $\mathbf{A}\mathbf{V}$ across $H$ heads) overtakes the linear
-$8nd^2$ projection term once $n > 2d$. For GPT-2 small ($d = 768$, $n =
-1{,}024$), projections still dominate; for a model with $d = 4{,}096$ at
-$n = 131{,}072$, $n / (2d) = 16$, so scoring and mixing require $16\times$ as
-many FLOPs as the attention projections (and roughly $5\times$ as many as the
-entire transformer block once the feed-forward network of
-:numref:`chap_transformers` is included, which moves the block crossover to
-$n \approx 6d$).
+二次项 $4n^2 d$（$H$ 个头合计的 $\mathbf{Q}\mathbf{K}^\top$ 占 $2n^2 d_h$、$\mathbf{A}\mathbf{V}$ 占 $2n^2 d_h$）一旦 $n > 2d$ 就会超过线性的 $8nd^2$ 投影项。对 GPT-2 small（$d = 768$，$n = 1{,}024$），投影仍占主导；对 $d = 4{,}096$、$n = 131{,}072$ 的模型，$n / (2d) = 16$，因此打分与混合所需的 FLOPs 是注意力投影的 $16\times$（一旦计入 :numref:`chap_transformers` 的前馈网络，则约为整个 Transformer 块的 $5\times$，把块级交叉点移到 $n \approx 6d$）。
 
-### Counting Memory
+### 计算内存
 :label:`subsec_attn-counting-memory`
 
-At long contexts, memory often becomes the bottleneck before arithmetic. A
-naive implementation materializes both the $n \times n$ score matrix and its
-$n \times n$ softmax weight matrix, consuming $8n^2$ bytes per head and
-sequence in float32 (versus $O(nd)$ for projections). For one head of width
-$d_h = 64$ at $n = 8{,}192$, $\mathbf{Q}, \mathbf{K}, \mathbf{V}$ occupy just
-6 MiB together while the two $n \times n$ buffers consume 512 MiB; at $n =
-131{,}072$, a single float32 attention matrix would require 64 GiB. During
-training, saving attention weights across all 12 layers and 12 heads of GPT-2
-small at $n = 8{,}192$ would require $144 \times 256\textrm{ MiB} = 36\textrm{
-GiB}$ per sequence.
+在超长上下文中，内存往往比算术先成为瓶颈。朴素实现会同时物化 $n \times n$ 的分数矩阵与 $n \times n$ 的 softmax 权重矩阵，在 float32 下每个头和每条序列消耗 $8n^2$ 字节（投影只需 $O(nd)$）。在 $n = 8{,}192$、$d_h = 64$ 的单个头上，$\mathbf{Q}, \mathbf{K}, \mathbf{V}$ 合计仅占 6 MiB，而两个 $n \times n$ 缓冲就要 512 MiB；$n = 131{,}072$ 时，单个 float32 注意力矩阵就需要 64 GiB。训练时，若在 $n = 8{,}192$ 下保存 GPT-2 small 全部 12 层、12 个头的注意力权重，每条序列需要 $144 \times 256\textrm{ MiB} = 36\textrm{ GiB}$。
 
-We verify the $8n^2$-byte scratch footprint on one float32 head ($d_h = 64$)
-using `d2l.peak_memory` (:numref:`sec_use_gpu`):
+我们用 `d2l.peak_memory`（:numref:`sec_use_gpu`）在一个 float32 头（$d_h = 64$）上验证 $8n^2$ 字节的临时内存占用：
 
 ```{.python .input #attention-at-scale-counting-memory-1}
 %%tab pytorch
@@ -105,7 +71,7 @@ def attention(Q, K, V):
     return jax.nn.softmax(scores, axis=-1) @ V
 ```
 
-Evaluating `d2l.peak_memory(attention, Q, Q, Q)` across sequence lengths $n \in \{2048, 4096, 8192, 16384\}$ confirms that each doubling of $n$ quadruples the temporary memory allocation right in line with $8n^2$ bytes:
+在序列长度 $n \in \{2048, 4096, 8192, 16384\}$ 上求值 `d2l.peak_memory(attention, Q, Q, Q)` 证实：$n$ 每翻一倍，临时内存分配就翻两番，与 $8n^2$ 字节完全吻合：
 
 ```{.python .input #attention-at-scale-counting-memory-3}
 %%tab pytorch
@@ -127,11 +93,9 @@ for n in [2048, 4096, 8192, 16384]:
           f' MiB, predicted 8n^2 B = {8*n*n/2**20:7.1f} MiB')
 ```
 
-### Measuring Time
+### 测量时间
 
-Timing the same forward pass with `d2l.Benchmark` (:numref:`sec_use_gpu`)
-confirms the quadratic runtime growth once $n$ is large enough to amortize
-kernel launch latency ($n \ge 8{,}192$):
+用 `d2l.Benchmark`（:numref:`sec_use_gpu`）计时同样的前向，确认了运行时间的二次增长——前提是 $n$ 大到足以摊销核启动延迟（$n \ge 8{,}192$）：
 
 ```{.python .input #attention-at-scale-counting-memory-2}
 %%tab pytorch
@@ -148,23 +112,13 @@ for n in [2048, 4096, 8192, 16384]:
     print(d2l.Benchmark(lambda: attention_jit(Q, Q, Q), desc=f'n = {n:5d}'))
 ```
 
-## Exact Attention Without the Matrix
+## 无需矩阵的精确注意力
 
-### Blockwise Online Softmax
+### 分块在线 softmax
 
-At first glance, the softmax denominator $\sum_{j'} \exp(a_{j'})$ and the
-numerical-stability row maximum $\max_{j'} a_{j'}$
-(:numref:`subsec_softmax-implementation-revisited`) appear to require all $n$
-scores before any value can be weighted. *Online softmax*
-:cite:`Milakov.Gimelshein.2018` avoids this two-pass requirement by
-processing keys in blocks of size $c$ and maintaining three running statistics
-per query: the running maximum score $m$, the running denominator sum $s =
-\sum_j e^{a_j - m}$, and the unnormalized output accumulator $\mathbf{o} =
-\sum_j e^{a_j - m} \mathbf{v}_j$.
+乍一看，softmax 分母 $\sum_{j'} \exp(a_{j'})$ 与数值稳定所需的行最大值 $\max_{j'} a_{j'}$（:numref:`subsec_softmax-implementation-revisited`）似乎要求在加权任何值之前先看到全部 $n$ 个分数。*在线 softmax* :cite:`Milakov.Gimelshein.2018` 通过按大小为 $c$ 的块处理键、并在每个查询上维护三个运行统计量来回避这种两遍要求：运行最大分数 $m$、运行分母和 $s = \sum_j e^{a_j - m}$，以及未归一化的输出累加器 $\mathbf{o} = \sum_j e^{a_j - m} \mathbf{v}_j$。
 
-When a new block of scores $\{a_j\}$ and values $\{\mathbf{v}_j\}$ arrives,
-updating the running maximum to $m' = \max(m, \max_j a_j)$ requires rescaling
-the previously accumulated sum $s$ and output $\mathbf{o}$ by $e^{m - m'}$:
+当新的一批分数 $\{a_j\}$ 与值 $\{\mathbf{v}_j\}$ 到达时，把运行最大值更新为 $m' = \max(m, \max_j a_j)$ 需要用 $e^{m - m'}$ 缩放此前累计的和 $s$ 与输出 $\mathbf{o}$：
 
 $$
 \begin{aligned}
@@ -175,28 +129,15 @@ s' &= s\, e^{m - m'} + \sum\nolimits_j e^{a_j - m'}, \\
 $$
 :eqlabel:`eq_online-softmax`
 
-For example, if block 1 has scores $(1, 3)$, then $m = 3$ and $s = e^{-2} +
-e^0 \approx 1.135$. If block 2 has scores $(5, 2)$, the new maximum is $m' =
-5$, so the block-1 sum is rescaled by $e^{3 - 5} = e^{-2}$ and incremented by
-$e^{5 - 5} + e^{2 - 5}$, yielding $s' = e^{-4} + e^{-2} + e^0 + e^{-3}
-\approx 1.203$—identical to the standard softmax denominator computed with
-the global maximum $5$ known in advance. After the final block,
-$\mathbf{o} / s$ equals $\mathrm{softmax}(\mathbf{a})\mathbf{V}$ up to
-floating-point round-off, while holding only one $n \times c$ score stripe in
-memory at a time (:numref:`fig_online-softmax`, :cite:`Rabe.Staats.2021`).
+例如，若块 1 的分数为 $(1, 3)$，则 $m = 3$、$s = e^{-2} + e^0 \approx 1.135$。若块 2 的分数为 $(5, 2)$，新最大值为 $m' = 5$，于是块 1 的和按 $e^{3 - 5} = e^{-2}$ 缩放，并加上 $e^{5 - 5} + e^{2 - 5}$，得到 $s' = e^{-4} + e^{-2} + e^0 + e^{-3} \approx 1.203$——与预先知道全局最大值 $5$ 时按标准 softmax 算出的分母完全相同。最后一个块处理完后，$\mathbf{o} / s$ 与 $\mathrm{softmax}(\mathbf{a})\mathbf{V}$ 在浮点舍入误差内相等，而内存中任何时刻只保留一个 $n \times c$ 的分数条带（:numref:`fig_online-softmax`, :cite:`Rabe.Staats.2021`）。
 
-![Online softmax processes the score matrix one key block at a time. Of the scores, only the current $n \times c$ stripe is in memory, next to the running maxima, sums and outputs $\mathbf{m}, \mathbf{s}, \mathbf{O}$ of all queries; the full $n \times n$ matrix is never stored.](../img/mdl-attention-online-softmax.svg)
+![在线 softmax 逐键块处理分数矩阵：内存中只有当前 $n \times c$ 的分数条带，外加所有查询的运行最大值、和与输出 $\mathbf{m}, \mathbf{s}, \mathbf{O}$；完整的 $n \times n$ 矩阵从不被存储。](../img/mdl-attention-online-softmax.svg)
 :label:`fig_online-softmax`
 
-### A Chunked Implementation
+### 分块实现
 :label:`subsec_attn-chunked`
 
-We compare full-matrix `causal_attention` against `chunked_attention`, which
-steps through key--value blocks of width `chunk_size=512` using
-:eqref:`eq_online-softmax` (initializing $m$ and masking future positions with
-`finfo(dtype).min` to avoid $-\infty - (-\infty) = \mathrm{NaN}$ when an
-entire block is causally masked; see Exercise
-:exref:`ex_attention-at-scale-running-maximum`d).
+我们把物化完整矩阵的 `causal_attention` 与 `chunked_attention` 做对比，后者按宽度 `chunk_size=512` 逐块遍历键--值块，并利用 :eqref:`eq_online-softmax`（初始化 $m$ 时用 `finfo(dtype).min` 屏蔽未来位置，以避免整块被因果屏蔽时出现 $-\infty - (-\infty) = \mathrm{NaN}$；参见练习 :exref:`ex_attention-at-scale-running-maximum`d）。
 
 ```{.python .input #attention-at-scale-a-chunked-implementation-1}
 %%tab pytorch
@@ -263,8 +204,7 @@ def chunked_attention(Q, K, V, chunk_size=512):
     return O / s
 ```
 
-`chunked_attention` matches `causal_attention` to float32 precision ($\sim
-10^{-6}$) while reducing peak memory from $O(n^2)$ to $O(nc)$:
+`chunked_attention` 与 `causal_attention` 在 float32 精度内一致（$\sim 10^{-6}$），同时把峰值内存从 $O(n^2)$ 降到 $O(nc)$：
 
 ```{.python .input #attention-at-scale-a-chunked-implementation-2}
 %%tab pytorch
@@ -287,7 +227,7 @@ with jax.default_matmul_precision('highest'):
 print(f'maximum deviation: {float(err):.2e}')
 ```
 
-Comparing `d2l.peak_memory` across $n \in \{2048, 4096, 8192, 16384\}$ verifies that `chunked_attention` replaces the quadratic $O(n^2)$ memory curve of `causal_attention` with linear $O(nc)$ scaling:
+在 $n \in \{2048, 4096, 8192, 16384\}$ 上比较 `d2l.peak_memory`，证实 `chunked_attention` 用线性的 $O(nc)$ 扩展取代了 `causal_attention` 的二次 $O(n^2)$ 内存曲线：
 
 ```{.python .input #attention-at-scale-a-chunked-implementation-3}
 %%tab pytorch
@@ -315,44 +255,20 @@ d2l.plot(lengths, mems, 'sequence length n', 'XLA temp memory (MiB)',
          legend=['full matrix', 'chunked'], xscale='log', yscale='log')
 ```
 
-### Memory Traffic and Fused Kernels
+### 内存流量与融合核
 
-A GPU's compute units execute matrix arithmetic orders of magnitude faster
-than its off-chip device memory can transfer data (e.g., on an RTX 4090,
-$\sim 165$ TFLOP/s in float16 versus $\sim 1$ TB/s of memory bandwidth; see
-:numref:`chap_performance`). Data-center cards build this memory from
-high-bandwidth memory (HBM) and the RTX 4090 from GDDR6X. We follow the
-FlashAttention paper and write HBM for the device memory of either kind.
-Naive attention is *memory-bandwidth bound*:
-it writes the $n \times n$ score matrix to HBM, reads it back for softmax,
-writes the $n \times n$ weights to HBM, and reads them again to multiply by
-$\mathbf{V}$—moving $4n^2$ floats across HBM with low arithmetic intensity
-(Exercises :exref:`ex_attention-at-scale-arithmetic-intensity` and
-:exref:`ex_attention-at-scale-tiled-traffic`). Because a Python loop like
-`chunked_attention` still launches separate GPU kernels that read and write
-every $n \times c$ stripe to HBM, it reduces peak memory allocation without
-reducing total HBM traffic.
+GPU 的计算单元执行矩阵算术的速度，比其片外设备内存传输数据的速度快几个数量级（例如在 RTX 4090 上，float16 约 $\sim 165$ TFLOP/s，而内存带宽仅 $\sim 1$ TB/s；参见 :numref:`chap_performance`）。数据中心显卡用高带宽内存（HBM）构建这种内存，RTX 4090 则用 GDDR6X。我们沿用 FlashAttention 论文的做法，把两种设备内存都记作 HBM。朴素注意力是*受内存带宽限制*的：它把 $n \times n$ 分数矩阵写入 HBM、读回做 softmax、把 $n \times n$ 权重写入 HBM、再读回乘以 $\mathbf{V}$——即以很低的算术强度在 HBM 上搬移 $4n^2$ 个浮点数（练习 :exref:`ex_attention-at-scale-arithmetic-intensity` 与 :exref:`ex_attention-at-scale-tiled-traffic`）。像 `chunked_attention` 这样的 Python 循环仍会启动独立的 GPU 核，把每个 $n \times c$ 条带读写回 HBM，因此它减少了峰值内存分配，却没有减少 HBM 总流量。
 
-*FlashAttention* :cite:`Dao.Fu.Ermon.ea.2022` tiles both queries and keys so
-that each score block and its running statistics $(m, s, \mathbf{o})$ reside
-entirely in fast on-chip SRAM throughout the loop, never touching HBM. For
-the backward pass, instead of saving $n \times n$ attention weights, the
-forward pass stores only the scalar log-normalizer $\ell = m + \log s$ per
-query ($O(n)$ memory) and recomputes the score tiles on chip during
-backpropagation.
+*FlashAttention* :cite:`Dao.Fu.Ermon.ea.2022` 对查询与键都做了分块，使得每个分数块及其运行统计量 $(m, s, \mathbf{o})$ 在整个循环期间完全驻留在快速的片上 SRAM 中，从不触碰 HBM。对于反向传播，它不保存 $n \times n$ 注意力权重，而是让前向只存每个查询的标量对数归一化因子 $\ell = m + \log s$（$O(n)$ 内存），并在反向传播时在片上重算分数块。
 
-We benchmark the framework-provided fused FlashAttention kernel
-against `causal_attention` on $B = 2$
-sequences, $H = 8$ heads, $d_h = 64$, and $n = 8{,}192$ in float16. Including
-an unmasked fused run separates the $O(n^2)$ HBM-traffic speedup from the
-$\sim 1.5\times$ speedup of skipping upper-triangular causal tiles:
+我们把框架提供的融合 FlashAttention 核与 `causal_attention` 在 $B = 2$ 条序列、$H = 8$ 个头、$d_h = 64$、$n = 8{,}192$、float16 下做基准。加入一次不加掩码的融合运行，可以把 $O(n^2)$ HBM 流量带来的加速与跳过上三角因果块约 $1.5\times$ 的加速分开：
 
 :begin_tab:`pytorch`
-The fused kernel is `F.scaled_dot_product_attention`.
+融合核是 `F.scaled_dot_product_attention`。
 :end_tab:
 
 :begin_tab:`jax`
-The fused kernel is `jax.nn.dot_product_attention` with `implementation='cudnn'`.
+融合核是 `jax.nn.dot_product_attention`，并设 `implementation='cudnn'`。
 :end_tab:
 
 ```{.python .input #attention-at-scale-the-bottleneck-is-memory-traffic}
@@ -395,127 +311,41 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
     print(f'{name:>14}: {t*1e3:6.2f} ms, XLA temp {mem/2**20:7.1f} MiB')
 ```
 
-The fused kernel reduces temporary memory from $\sim 4$ GiB ($16 \cdot 4n^2$
-bytes) to a small multiple of the 16 MiB output and runs several times faster
-close to the GPU's peak matrix throughput. Even with fused kernels, however,
-exact attention still performs $\Theta(n^2 d)$ arithmetic operations;
-achieving linear time complexity requires changing the attention mechanism
-itself (:numref:`sec_windowed-linear-attention`).
+融合核把临时内存从 $\sim 4$ GiB（$16 \cdot 4n^2$ 字节）降到输出（16 MiB）的一个小倍数，并在接近 GPU 峰值矩阵吞吐量的情况下快了几倍。然而即便有融合核，精确注意力仍要做 $\Theta(n^2 d)$ 次算术运算；要实现线性时间复杂度，必须改变注意力机制本身（:numref:`sec_windowed-linear-attention`）。
 
-## Summary
+## 小结
 
-Dense self-attention requires $8nd^2 + 4n^2d$ FLOPs per layer, so its quadratic score-and-mix work overtakes the linear projections once $n > 2d$. Worse still, materializing the $n \times n$ score and weight matrices allocates $8n^2$ bytes per head in float32 and renders naive attention memory-bandwidth bound on modern GPUs. Online softmax eliminates both $n \times n$ buffers without approximation by processing keys in blocks and maintaining a running maximum $m$, normalizer $s$, and value accumulator $\mathbf{o}$ whose partial sums rescale by $e^{m - m'}$ whenever $m$ increases. FlashAttention fuses this tiled recurrence inside fast on-chip SRAM, reducing off-chip memory to $O(n)$ and achieving multi-fold wall-clock speedups while preserving exact attention and its $\Theta(n^2 d)$ arithmetic count.
+稠密自注意力每层需要 $8nd^2 + 4n^2d$ FLOPs，因此其二次的分数与混合开销一旦 $n > 2d$ 就会超过线性投影。更糟的是，物化 $n \times n$ 的分数与权重矩阵会在 float32 下为每个头分配 $8n^2$ 字节，使朴素注意力在现代 GPU 上受内存带宽限制。在线 softmax 通过按块处理键、并在每步维护运行最大值 $m$、归一化因子 $s$ 与值累加器 $\mathbf{o}$（每当 $m$ 增大，其部分和就按 $e^{m - m'}$ 重新缩放），在不引入近似的前提下消除了两个 $n \times n$ 缓冲。FlashAttention 把这个分块递推融合进快速的片上 SRAM，把片外内存降到 $O(n)$，在保持精确注意力及其 $\Theta(n^2 d)$ 算术量的同时取得数倍的墙钟加速。
 
 ## Exercises
 
-1. **Online softmax by hand.** One query meets four keys in two blocks of
-   two. Its scores are $(0, 2)$ in the first block and $(1, 3)$ in the
-   second, and the values are the numbers $1, 2$ in the first block and
-   $3, 4$ in the second.
-    1. Apply :eqref:`eq_online-softmax` block by block, starting from
-       $m = -\infty$, $s = 0$ and $o = 0$. Record $m$, $s$ and $o$ after
-       each block, and divide to obtain the output.
-    1. Compute the four softmax weights directly, and check that they give
-       the same output.
-    1. After the last block, form $\ell = m + \log s$ and recompute each of
-       the four weights as $e^{a_j - \ell}$ from its score alone. Check that
-       they agree with the weights of the previous part and sum to one, and
-       explain why a fused kernel's backward pass can keep $\ell$ instead of
-       $m$ and $s$.
+1. **手算在线 softmax。** 一个查询在两个各含两个键的块中与四个键相遇。第一块的分数为 $(0, 2)$，第二块为 $(1, 3)$；第一块的值是数字 $1, 2$，第二块是 $3, 4$。
+    1. 从 $m = -\infty$、$s = 0$ 和 $o = 0$ 出发，按块应用 :eqref:`eq_online-softmax`。记录每块之后的 $m$、$s$ 和 $o$，再相除得到输出。
+    1. 直接计算四个 softmax 权重，并验证它们给出相同的结果。
+    1. 最后一个块处理完后，构造 $\ell = m + \log s$，并仅凭各自的分数把四个权重重算为 $e^{a_j - \ell}$。验证它们与上一问的权重一致且和为 1，并解释为什么融合核的反向传播可以只保留 $\ell$ 而不保留 $m$ 和 $s$。
 
-1. [code] **The running maximum.** Remove the running maximum from
-   `chunked_attention`, so that the state accumulates plain sums of
-   $e^{a_j}$. Run the result with $\mathbf{Q}$, $\mathbf{K}$, $\mathbf{V}$
-   and the state $s$, $\mathbf{O}$ in float16, on queries scaled up by a
-   factor of $10$.
-    1. Before running, compute the largest exponent $x$ for which $e^x$ is
-       finite in float16, and estimate the fraction of scaled scores that
-       exceed it when queries and keys of width $64$ have independent
-       standard normal entries.
-    1. Run the modified function, and report at which operation the first
-       infinite or undefined value appears.
-    1. Explain why carrying $m$ bounds every exponent by zero. A term
-       $e^{a_j - m'}$ that is smaller than the smallest positive float16
-       number rounds to zero. Bound the total contribution of such terms to
-       $s$, relative to the term of the largest score, for a row of $n$
-       keys.
-    1. `chunked_attention` initializes $m$ with the most negative finite
-       value of the dtype and masks scores with the same value. Take
-       $n = 2c$ for blocks of $c$ keys, and let the loop visit the two key
-       blocks in reverse order, so that every score of the first visited
-       block is masked for a query in the first block. Trace $m$, $s$, and
-       $\mathbf{O}$ for that query through both iterations, and show that
-       the final output is still exact.
+1. [code] **运行最大值。** 从 `chunked_attention` 中去掉运行最大值，使状态累积的是 $e^{a_j}$ 的普通和。在 float16 下、以放大 $10$ 倍的查询，运行 $\mathbf{Q}$、$\mathbf{K}$、$\mathbf{V}$ 及状态 $s$、$\mathbf{O}$。
+    1. 运行前，先算出使 $e^x$ 在 float16 中仍为有限的最大的指数 $x$；并估计当宽度为 $64$ 的查询与键各元素独立服从标准正态时，被缩放分数中有多大比例会超过它。
+    1. 运行修改后的函数，报告在哪个操作处首次出现无穷大或未定义的值。
+    1. 解释为什么携带 $m$ 能把每个指数封顶为零。形如 $e^{a_j - m'}$ 且小于 float16 最小正数的项会舍入为零。对一行 $n$ 个键，把这类项对 $s$ 的总贡献（相对于最大分数那一项）界出来。
+    1. `chunked_attention` 用 dtype 最负的有限值初始化 $m$，并用同一值屏蔽分数。取 $n = 2c$（每块 $c$ 个键），并让循环逆序访问这两个键块，使第一个被访问块中的每个分数对第一块查询都被屏蔽。追踪该查询在两轮迭代中的 $m$、$s$ 和 $\mathbf{O}$，并证明最终输出仍然精确。
    :exlabel:`ex_attention-at-scale-running-maximum`
 
-1. **Merging partial states.** Fix one query with scores $a_j$ and values
-   $\mathbf{v}_j$. For a set $B$ of keys, call the triple $(m_B, s_B,
-   \mathbf{o}_B)$ that :eqref:`eq_online-softmax` produces from the keys in
-   $B$ alone the partial state of $B$, so that $\mathbf{o}_B / s_B$ is the
-   attention output restricted to $B$.
-    1. Derive the partial state of $B \cup B'$ for disjoint sets $B$ and
-       $B'$ from the two partial states, and show that
-       :eqref:`eq_online-softmax` is the special case in which $B'$ is a
-       single block.
-    1. Show that this merge is associative and commutative. Conclude that
-       the key blocks can be processed in any order, or in parallel and
-       merged in a tree of depth $\lceil \log_2 (n/c) \rceil$ for blocks of
-       $c$ keys, and explain why this matters when a single query attends
-       to a long cache during generation.
-    1. Replace the pair $(m_B, s_B)$ by the single number $\ell_B = m_B +
-       \log s_B$ and the triple by $(\ell_B, \bar{\mathbf{o}}_B)$ with
-       $\bar{\mathbf{o}}_B = \mathbf{o}_B / s_B$. Express the merged
-       $\ell$ and $\bar{\mathbf{o}}$ in these terms, and show that
-       $\bar{\mathbf{o}}$ is a convex combination of
-       $\bar{\mathbf{o}}_B$ and $\bar{\mathbf{o}}_{B'}$ whose weights
-       depend only on $\ell_B$ and $\ell_{B'}$.
+1. **合并部分状态。** 固定一个查询，其分数为 $a_j$、值为 $\mathbf{v}_j$。对一组键 $B$，称由 $B$ 中的键单独经 :eqref:`eq_online-softmax` 产生的三元组 $(m_B, s_B, \mathbf{o}_B)$ 为 $B$ 的部分状态，使 $\mathbf{o}_B / s_B$ 为限制在 $B$ 上的注意力输出。
+    1. 由两个部分状态推导不相交集合 $B$ 与 $B'$ 的部分状态 $B \cup B'$，并证明 :eqref:`eq_online-softmax` 是 $B'$ 为单个块时的特例。
+    1. 证明该合并满足结合律与交换律。由此得出：键块可以按任意顺序处理，或并行处理后按深度 $\lceil \log_2 (n/c) \rceil$（每块 $c$ 个键）的树合并；并解释为什么这在单个查询于生成期间关注很长的缓存时很重要。
+    1. 用单个数 $\ell_B = m_B + \log s_B$ 取代对 $(m_B, s_B)$，并把三元组记作 $(\ell_B, \bar{\mathbf{o}}_B)$，其中 $\bar{\mathbf{o}}_B = \mathbf{o}_B / s_B$。用这些量表达合并后的 $\ell$ 与 $\bar{\mathbf{o}}$，并证明 $\bar{\mathbf{o}}$ 是 $\bar{\mathbf{o}}_B$ 与 $\bar{\mathbf{o}}_{B'}$ 的凸组合，其权重只依赖 $\ell_B$ 与 $\ell_{B'}$。
 
-1. **Arithmetic intensity of attention.** Consider one head with $n$
-   queries and keys of width $d_h$ and values of width $d_v$. Its two matrix
-   products, $\mathbf{Q}\mathbf{K}^\top$ and the product of the weights with
-   $\mathbf{V}$, cost $2n^2 d_h$ and $2n^2 d_v$ floating-point operations,
-   and the softmax costs a few operations per score.
-    1. Suppose that the score matrix is written to memory once and read
-       once by the softmax, whose output is written once and read once by
-       the value product, all in single precision. Count the bytes moved by
-       these four passes, and by reading $\mathbf{Q}$, $\mathbf{K}$,
-       $\mathbf{V}$ and writing the output.
-    1. Neglecting the softmax arithmetic, form the ratio of operations to
-       bytes and let $n \to \infty$ at fixed $d_h$ and $d_v$. Show that the
-       limit is $(d_h + d_v)/8$, and state how the softmax arithmetic
-       changes it.
-    1. Redo the limit for inputs and scores in a 16-bit format. Take the
-       16-bit throughput and the memory bandwidth of an H100 or a B200 from
-       :numref:`tab_gpu_specs`, compute the ratio of operations per byte,
-       and decide whether attention with $d_h = d_v = 64$ is limited by
-       arithmetic or by memory traffic on it.
+1. **注意力的算术强度。** 考虑一个含 $n$ 个查询与键（宽度 $d_h$）及值（宽度 $d_v$）的头。它的两个矩阵乘积 $\mathbf{Q}\mathbf{K}^\top$ 与权重乘 $\mathbf{V}$ 分别耗费 $2n^2 d_h$ 和 $2n^2 d_v$ 次浮点运算，softmax 对每个分数耗费几次运算。
+    1. 假设分数矩阵被写一次、由 softmax 读一次，其输出被写一次、由值乘读一次，全部以单精度完成。数出这四次搬运的字节数，以及读 $\mathbf{Q}$、$\mathbf{K}$、$\mathbf{V}$ 并写出输出所搬运的字节数。
+    1. 忽略 softmax 算术，构造运算数与字节数之比，并在 $d_h$、$d_v$ 固定时令 $n \to \infty$。证明极限为 $(d_h + d_v)/8$，并说明 softmax 算术如何改变它。
+    1. 把输入与分数改为 16 位格式后重做该极限。从 :numref:`tab_gpu_specs` 取 H100 或 B200 的 16 位吞吐量与内存带宽，计算每字节的运算数，并判断 $d_h = d_v = 64$ 的注意力在该卡上是受算术限制还是受内存流量限制。
    :exlabel:`ex_attention-at-scale-arithmetic-intensity`
 
-1. **Traffic of a tiled schedule.** ● By Exercise
-   :exref:`ex_attention-at-scale-arithmetic-intensity`a,
-   the naive layer moves $4n^2$ floats to and from main memory beyond
-   the terms linear in $n$, since the score matrix and the weight matrix
-   are each written once and read once. Ignore all traffic that is linear
-   in $n$.
-    1. Suppose that `chunked_attention` runs one operation at a time, each
-       reading its inputs from main memory and writing its output back.
-       Count, as functions of $n$, $c$, and $d_h$, the floats moved for the
-       score stripes, the floats moved for $\mathbf{Q}$ and the accumulator
-       $\mathbf{O}$, and the number of operations launched. Which of these
-       quantities does chunking reduce relative to the naive layer?
-    1. A fused kernel instead holds a tile of $b$ queries, their output
-       accumulator, and one tile each of $b$ keys and $b$ values in a fast
-       memory of $M$ floats, so that $4bd_h \leq M$; the scores of a tile
-       and the running $m$ and $s$ stay in fast memory as well. It loads
-       each query tile once, streams
-       all key and value tiles past it, and writes each output tile once.
-       Show that its traffic beyond the linear terms is $2n^2 d_h / b$
-       floats and that the largest admissible tile gives
-       $\Theta(n^2 d_h^2 / M)$, the bound that
-       :citet:`Dao.Fu.Ermon.ea.2022` prove for FlashAttention.
-    1. Compute the ratio of the fused traffic to the naive traffic for
-       $d_h \in \{64, 128, 256\}$ with $M = 2^{16}$, and state how the head
-       width limits the benefit of tiling.
+1. **分块调度的流量。** ● 由练习 :exref:`ex_attention-at-scale-arithmetic-intensity`a，朴素层在 $n$ 的线性项之外，还要在主存之间搬移 $4n^2$ 个浮点数，因为分数矩阵与权重矩阵各被写一次、读一次。忽略所有与 $n$ 线性相关的流量。
+    1. 假设 `chunked_attention` 一次执行一个操作，每个操作从主存读入输入、把输出写回。分别数出分数条带搬移的浮点数、$\mathbf{Q}$ 与累加器 $\mathbf{O}$ 搬移的浮点数，以及启动的操作数（均表示为 $n$、$c$、$d_h$ 的函数）。分块相对朴素层降低了这些量中的哪些？
+    1. 融合核则把 $b$ 个查询的一个块、其输出累加器，以及各 $b$ 个键块与 $b$ 个值块保留在容量为 $M$ 个浮点数的快速内存中，满足 $4bd_h \leq M$；某块的分数与运行中的 $m$、$s$ 同样留在快速内存中。它每个查询块只加载一次，把所有键、值块流式送过，每个输出块只写一次。证明其在线性项之外的流量为 $2n^2 d_h / b$ 个浮点数，且最大的可行块给出 $\Theta(n^2 d_h^2 / M)$——这正是 :citet:`Dao.Fu.Ermon.ea.2022` 为 FlashAttention 证明的界。
+    1. 在 $d_h \in \{64, 128, 256\}$、$M = 2^{16}$ 下计算融合流量与朴素流量之比，并说明头宽度如何限制分块带来的收益。
    :exlabel:`ex_attention-at-scale-tiled-traffic`
 
 [Discussions](https://d2l.discourse.group/t/36772)
@@ -526,18 +356,18 @@ Dense self-attention requires $8nd^2 + 4n^2d$ FLOPs per layer, so its quadratic 
 ::: {.cover}
 [Dive into Deep Learning · §10.5]{.kicker}
 
-Attention at Scale: Memory Bandwidth, Online Softmax, and FlashAttention<br>**quadratic FLOP & memory scaling · arithmetic intensity · blockwise online softmax · SRAM tiling · FlashAttention**
+大规模注意力：内存带宽、在线 softmax 与 FlashAttention<br>**二次的 FLOP 与内存缩放 · 算术强度 · 分块在线 softmax · SRAM 分块 · FlashAttention**
 :::
 :::
 
-::: {.slide title="Why Long-Context Attention Hits a Memory Wall"}
+::: {.slide title="为什么长上下文注意力会撞上内存墙"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Quadratic Scratch Footprint ($8n^2$ Bytes/Head in FP32):** Materializing the $n \times n$ score and softmax weight matrices consumes $8\text{ MiB}$ at $n = 1{,}024$, $512\text{ MiB}$ at $n = 8{,}192$, and **$128\text{ GiB}$ per head** at $n = 131{,}072$.
-- **Training Multiplier:** Saving weights across all $144$ heads of GPT-2 small at $n = 8{,}192$ requires $36\text{ GiB}$ per sequence.
-- **The Breakthrough:** Online softmax (Milakov & Gimelshein, 2018; Rabe & Staats, 2021) and **FlashAttention** (Dao et al., 2022) compute *exact* attention in **$O(n)$ memory**.
+- **二次的临时内存占用（每头 FP32 下 $8n^2$ 字节）：** 物化 $n \times n$ 的分数与 softmax 权重矩阵，在 $n = 1{,}024$ 时消耗 $8\text{ MiB}$、$n = 8{,}192$ 时消耗 $512\text{ MiB}$、在 $n = 131{,}072$ 时每头高达 **$128\text{ GiB}$**。
+- **训练的乘数效应：** 在 $n = 8{,}192$ 下保存 GPT-2 small 全部 $144$ 个头的权重，每条序列需要 $36\text{ GiB}$。
+- **突破：** 在线 softmax（Milakov & Gimelshein, 2018；Rabe & Staats, 2021）与 **FlashAttention**（Dao et al., 2022）以 **$O(n)$ 内存**计算*精确*注意力。
 :::
 
 ::: {.col .fig .big}
@@ -546,15 +376,15 @@ Attention at Scale: Memory Bandwidth, Online Softmax, and FlashAttention<br>**qu
 :::
 :::
 
-::: {.slide title="Counting FLOPs: When Scores Overtake Projections"}
+::: {.slide title="计算 FLOPs：分数何时超过投影"}
 [Arithmetic Scaling]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Per-Layer FLOP Decomposition:**
+- **每层 FLOP 分解：**
   $$\textrm{FLOPs} = 8 n d^2 + 4 n^2 d + O(H n^2)$$
-- **The Crossover Ratio:** Dividing quadratic score-and-mix work ($4n^2d$) by linear projection work ($8nd^2$) gives $n / (2d)$.
-- **Short vs. Long Contexts:** At $d = 768, n = 1{,}024$, projections dominate ($n/2d = 0.67$); at $d = 4{,}096, n = 131{,}072$, attention scoring and mixing cost **$16\times$** more FLOPs than all projections combined.
+- **交叉比值：** 把二次的分数与混合开销（$4n^2d$）除以线性的投影开销（$8nd^2$）得到 $n / (2d)$。
+- **短上下文 vs. 长上下文：** $d = 768$、$n = 1{,}024$ 时投影占主导（$n/2d = 0.67$）；$d = 4{,}096$、$n = 131{,}072$ 时，注意力打分与混合的 FLOPs 超过全部投影之和的 **$16\times$**。
 :::
 
 ::: {.col .fig}
@@ -563,15 +393,15 @@ Attention at Scale: Memory Bandwidth, Online Softmax, and FlashAttention<br>**qu
 :::
 :::
 
-::: {.slide title="Counting Memory: The 8n²-Byte Scratch Footprint"}
+::: {.slide title="计算内存：$8n^2$ 字节的临时占用"}
 [Memory Allocation]{.kicker}
 
-Why does naive attention allocate $8n^2$ bytes of temporary memory per head in `float32`?
+为什么朴素注意力在 `float32` 下每个头要分配 $8n^2$ 字节的临时内存？
 
 ::: {.cols .vc}
 ::: {.col}
-- **Two $n \times n$ Materializations:** `scores = Q @ K.T / sqrt(d_h)` allocates $4n^2$ bytes, and `softmax(scores)` allocates a second $4n^2$-byte buffer for the weights before multiplying by `V`.
-- **Inputs Are Tiny by Comparison:** At $n = 8{,}192, d_h = 64$, the input tensors $\mathbf{Q}, \mathbf{K}, \mathbf{V}$ occupy only $3 \times 8{,}192 \times 64 \times 4\text{ B} = 6\text{ MiB}$, while the two $n \times n$ buffers consume **$512\text{ MiB}$** ($85\times$ larger).
+- **两次 $n \times n$ 物化：** `scores = Q @ K.T / sqrt(d_h)` 分配 $4n^2$ 字节，而 `softmax(scores)` 在乘以 `V` 之前还要为权重分配第二个 $4n^2$-字节缓冲。
+- **相比之下输入很小：** 在 $n = 8{,}192$、$d_h = 64$ 时，输入张量 $\mathbf{Q}, \mathbf{K}, \mathbf{V}$ 仅占 $3 \times 8{,}192 \times 64 \times 4\text{ B} = 6\text{ MiB}$，而两个 $n \times n$ 缓冲消耗 **$512\text{ MiB}$**（大 $85\times$）。
 :::
 
 ::: {.col .fig}
@@ -580,24 +410,24 @@ Why does naive attention allocate $8n^2$ bytes of temporary memory per head in `
 :::
 :::
 
-::: {.slide title="Measuring Quadratic Memory and Runtime on a GPU"}
+::: {.slide title="在 GPU 上测量二次的内存与运行时间"}
 [Empirical Benchmarks]{.kicker}
 
-Measuring peak scratch memory (`d2l.peak_memory`) and wall-clock execution time (`d2l.Benchmark`) on a single `float32` head ($d_h = 64$) confirms the exact $8n^2$ byte footprint and a $4\times$ time jump per doubling of $n$ once $n \ge 8{,}192$:
+在单个 `float32` 头（$d_h = 64$）上测量峰值临时内存（`d2l.peak_memory`）与墙钟执行时间（`d2l.Benchmark`），证实了精确的 $8n^2$ 字节占用，以及 $n \ge 8{,}192$ 后每翻一倍 $n$ 就出现 $4\times$ 的时间跃升：
 
 @!attention-at-scale-counting-memory-3
 
 @!attention-at-scale-counting-memory-2
 :::
 
-::: {.slide title="Why Naive Softmax Seems to Require Two Passes"}
+::: {.slide title="为什么朴素 softmax 看似需要两遍"}
 [The Two-Pass Bottleneck]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Two Global Statistics Needed:** Standard stable softmax requires the global row maximum $m = \max_j a_j$ and denominator $s = \sum_j \exp(a_j - m)$ before weighting any value $\mathbf{v}_j$.
-- **Why Must We Keep $m$?** Without subtracting $m$, $\exp(a_j)$ overflows `float16` above $a_j \approx 11.09$ and `float32` above $a_j \approx 88.7$.
-- **The Online Insight:** Process keys in blocks and *rescale* running sums whenever a new block contains a larger maximum $m' > m$.
+- **需要两个全局统计量：** 标准稳定 softmax 在加权任何值 $\mathbf{v}_j$ 之前，需要全局的行最大值 $m = \max_j a_j$ 与分母 $s = \sum_j \exp(a_j - m)$。
+- **为什么必须保留 $m$？** 不减去 $m$ 时，$a_j \approx 11.09$ 以上 $\exp(a_j)$ 会在 `float16` 中溢出、$a_j \approx 88.7$ 以上在 `float32` 中溢出。
+- **在线的洞见：** 按块处理键，并在新块包含更大的最大值 $m' > m$ 时*重新缩放*运行和。
 :::
 
 ::: {.col .fig .big}
@@ -606,16 +436,16 @@ Measuring peak scratch memory (`d2l.peak_memory`) and wall-clock execution time 
 :::
 :::
 
-::: {.slide title="Deriving Blockwise Online Softmax"}
+::: {.slide title="推导分块在线 softmax"}
 [Online Softmax Recurrence]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Three Running Statistics per Query:** Running maximum $m$, unnormalized sum $s = \sum_j e^{a_j - m}$, and unnormalized output $\mathbf{o} = \sum_j e^{a_j - m}\mathbf{v}_j$.
-- **Block Update Rule:**
+- **每个查询三个运行统计量：** 运行最大值 $m$、未归一化和 $s = \sum_j e^{a_j - m}$、未归一化输出 $\mathbf{o} = \sum_j e^{a_j - m}\mathbf{v}_j$。
+- **块更新规则：**
   $$m' = \max\!\big(m, \max_j a_j\big), \quad s' = s\,e^{m - m'} + \sum_j e^{a_j - m'}$$
   $$\mathbf{o}' = \mathbf{o}\,e^{m - m'} + \sum_j e^{a_j - m'}\mathbf{v}_j$$
-- **Exact Output:** After all blocks, $\mathbf{o} / s = \mathrm{softmax}(\mathbf{a})\mathbf{V}$.
+- **精确的输出：** 处理完所有块后，$\mathbf{o} / s = \mathrm{softmax}(\mathbf{a})\mathbf{V}$。
 :::
 
 ::: {.col .fig}
@@ -624,14 +454,14 @@ Measuring peak scratch memory (`d2l.peak_memory`) and wall-clock execution time 
 :::
 :::
 
-::: {.slide title="Worked Example: Online Softmax Across Two Blocks"}
+::: {.slide title="实例演示：跨两个块的在线 softmax"}
 [Step-by-Step Numerical Trace]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Block 1 (scores $1, 3$):** Sets $m_1 = 3$ and $s_1 = e^{-2} + e^0 \approx 1.1353$.
-- **Block 2 (scores $5, 2$):** Updates maximum to $m_2 = \max(3, 5) = 5$, rescales $s_1$ by $e^{3-5} = e^{-2}$, and adds $e^0 + e^{-3}$ to reach $s_2 \approx 1.2034$.
-- **Associative & Commutative:** Processing Block 2 before Block 1 keeps $m = 5$ ($e^{m-m'} = 1$) and yields the exact same sum $1.2034$.
+- **块 1（分数 $1, 3$）：** 令 $m_1 = 3$、$s_1 = e^{-2} + e^0 \approx 1.1353$。
+- **块 2（分数 $5, 2$）：** 把最大值更新为 $m_2 = \max(3, 5) = 5$，按 $e^{3-5} = e^{-2}$ 缩放 $s_1$，再加 $e^0 + e^{-3}$，得到 $s_2 \approx 1.2034$。
+- **满足结合律与交换律：** 先处理块 2 再处理块 1 时 $m = 5$（$e^{m-m'} = 1$），得到完全相同的和 $1.2034$。
 :::
 
 ::: {.col .fig .big}
@@ -640,48 +470,48 @@ Measuring peak scratch memory (`d2l.peak_memory`) and wall-clock execution time 
 :::
 :::
 
-::: {.slide title="Visualizing Striped Online Softmax Memory"}
+::: {.slide title="可视化条带化的在线 softmax 内存"}
 [Linear Working Memory]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **One Stripe at a Time:** Instead of materializing the $n \times n$ score matrix, we hold only one $n \times c$ score stripe for the current block of $c$ keys.
-- **Running Query State:** Alongside the stripe, we store $\mathbf{m} \in \mathbb{R}^{n \times 1}$, $\mathbf{s} \in \mathbb{R}^{n \times 1}$, and $\mathbf{O} \in \mathbb{R}^{n \times d_v}$ ($O(n d_v)$ floats total).
-- **Memory Reduction:** Peak score memory drops from $O(n^2)$ to $O(nc)$, which is **linear in $n$** for fixed block size $c$.
+- **一次只持有一条条带：** 不物化 $n \times n$ 的分数矩阵，而只在内存中保留当前 $c$ 键块对应的 $n \times c$ 分数条带。
+- **查询的运行状态：** 条带之外，我们存储 $\mathbf{m} \in \mathbb{R}^{n \times 1}$、$\mathbf{s} \in \mathbb{R}^{n \times 1}$ 和 $\mathbf{O} \in \mathbb{R}^{n \times d_v}$（合计 $O(n d_v)$ 个浮点数）。
+- **内存降低：** 峰值分数内存从 $O(n^2)$ 降到 $O(nc)$，在块大小 $c$ 固定时**对 $n$ 是线性的**。
 :::
 
 ::: {.col .fig}
-![Online softmax sweeps an n × c stripe across key blocks while updating m, s, and O.](../img/mdl-attention-online-softmax.svg){.nostretch width=100%}
+![在线 softmax 沿键块扫过一个 $n \times c$ 条带，同时更新 $m$、$s$ 与 $\mathbf{O}$。](../img/mdl-attention-online-softmax.svg){.nostretch width=100%}
 :::
 :::
 :::
 
-::: {.slide title="Implementing Chunked Causal Attention"}
+::: {.slide title="实现分块的因果注意力"}
 [Code Implementation]{.kicker}
 
-The reference `causal_attention` materializes the full $n \times n$ score matrix; it is the baseline every faster kernel must match:
+参考实现 `causal_attention` 物化完整的 $n \times n$ 分数矩阵；它是每个更快的核都必须对齐的基线：
 
 @-attention-at-scale-a-chunked-implementation-1[1-6]
 :::
 
-::: {.slide title="Implementing Chunked Causal Attention (cont.)"}
+::: {.slide title="实现分块的因果注意力（续）"}
 [Code Implementation]{.kicker}
 
-Masking with `finfo(dtype).min`, not $-\infty$, keeps fully masked blocks free of $-\infty - (-\infty) = \mathrm{NaN}$:
+用 `finfo(dtype).min` 而非 $-\infty$ 做屏蔽，可让整块被屏蔽的块免于 $-\infty - (-\infty) = \mathrm{NaN}$：
 
 @-attention-at-scale-a-chunked-implementation-1[8-]
 :::
 
-::: {.slide title="Verifying Exactness and Linear Memory Growth"}
+::: {.slide title="验证精确性与线性内存增长"}
 [Chunked vs. Full-Matrix Benchmark]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact to Machine Precision:** At $n = 2{,}048, d_h = 64$, `chunked_attention` matches `causal_attention` within $\sim 10^{-7}$ (`float32` rounding):
+- **精确到机器精度：** 在 $n = 2{,}048$、$d_h = 64$ 下，`chunked_attention` 与 `causal_attention` 在 $\sim 10^{-7}$ 内一致（`float32` 舍入）：
 
 @!attention-at-scale-a-chunked-implementation-2
 
-- **Quadratic $\to$ Linear Memory:** At $n = 16{,}384$, full-matrix attention consumes $2{,}048\text{--}2{,}308\text{ MiB}$ ($>2\text{ GiB}$), whereas `chunked_attention` ($c = 512$) uses $\approx 36\text{--}132\text{ MiB}$ ($>17\times$ less).
+- **二次 $\to$ 线性内存：** 在 $n = 16{,}384$ 下，完整矩阵注意力消耗 $2{,}048\text{--}2{,}308\text{ MiB}$（$>2\text{ GiB}$），而 `chunked_attention`（$c = 512$）仅用 $\approx 36\text{--}132\text{ MiB}$（少 $>17\times$）。
 :::
 
 ::: {.col .fig}
@@ -690,14 +520,14 @@ Masking with `finfo(dtype).min`, not $-\infty$, keeps fully masked blocks free o
 :::
 :::
 
-::: {.slide title="The Hardware Bottleneck: GPU HBM vs. On-Chip SRAM"}
+::: {.slide title="硬件瓶颈：GPU HBM 与片上 SRAM"}
 [GPU Memory Hierarchy]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Tensor Cores vs. HBM:** A GPU executes $\sim 165$–$1{,}000\text{ TFLOP/s}$ in 16-bit matrix arithmetic, while off-chip device memory transfers only $\sim 1.0\text{ TB/s}$ (GDDR6X, RTX 4090) to $3.35\text{ TB/s}$ (HBM, H100): $\sim 164$ FLOPs per byte transferred on the RTX 4090. We write HBM for either kind.
-- **On-Chip SRAM (tens of $\text{TB/s}$):** Registers and L1/shared memory are an order of magnitude faster than device memory but hold only $\sim 0.1\text{ GB}$ in total.
-- **Why Python Chunking Is Still Slow:** Launching separate kernels reads and writes every $n \times c$ stripe to slow HBM.
+- **张量核心 vs. HBM：** GPU 以 16 位矩阵算术执行 $\sim 165\text{--}1{,}000\text{ TFLOP/s}$，而片外设备内存仅能以 $\sim 1.0\text{ TB/s}$（GDDR6X，RTX 4090）到 $3.35\text{ TB/s}$（HBM，H100）传输数据：在 RTX 4090 上每传输 1 字节约 $164$ FLOPs。两种内存我们都记作 HBM。
+- **片上 SRAM（数十 $\text{TB/s}$）：** 寄存器与 L1/共享内存比设备内存快一个数量级，但总共只容纳 $\sim 0.1\text{ GB}$。
+- **为什么 Python 分块仍然慢：** 启动独立核会把每个 $n \times c$ 条带读写到缓慢的 HBM。
 :::
 
 ::: {.col .fig .big}
@@ -706,15 +536,15 @@ Masking with `finfo(dtype).min`, not $-\infty$, keeps fully masked blocks free o
 :::
 :::
 
-::: {.slide title="Arithmetic Intensity of Naive Attention"}
+::: {.slide title="朴素注意力的算术强度"}
 [Roofline Analysis]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Four HBM Passes Over $n^2$ Floats:** Naive attention writes $\mathbf{S}$ to HBM, reads $\mathbf{S}$ for softmax, writes $\mathbf{A}$ to HBM, and reads $\mathbf{A}$ to multiply by $\mathbf{V}$.
-- **Low Arithmetic Intensity:**
+- **对 $n^2$ 个浮点数的四次 HBM 往返：** 朴素注意力把 $\mathbf{S}$ 写入 HBM、读回做 softmax、把 $\mathbf{A}$ 写入 HBM、读回乘 $\mathbf{V}$。
+- **低的算术强度：**
   $$\textrm{Intensity} \;\xrightarrow{n \to \infty}\; \frac{d_h + d_v}{4}\;\textrm{FLOPs/byte (fp16)}$$
-- **Memory-Bound Regime:** For $d_h = d_v = 64$ in FP16, intensity is only $32\text{ FLOPs/byte}$—far below the $\sim 164\text{ FLOPs/byte}$ ridge point of the RTX 4090.
+- **受内存限制的区间：** FP16 下 $d_h = d_v = 64$ 时，强度只有 $32\text{ FLOPs/byte}$——远低于 RTX 4090 约 $164\text{ FLOPs/byte}$ 的脊点。
 :::
 
 ::: {.col .fig}
@@ -723,14 +553,14 @@ Masking with `finfo(dtype).min`, not $-\infty$, keeps fully masked blocks free o
 :::
 :::
 
-::: {.slide title="FlashAttention: Tiling Queries and Keys in SRAM"}
+::: {.slide title="FlashAttention：在 SRAM 中对查询与键分块"}
 [IO-Aware Kernel Fusion]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Zero HBM Score Traffic:** FlashAttention loads a query tile $\mathbf{Q}_i$ and $(m_i, s_i, \mathbf{O}_i)$ into on-chip SRAM, streams $(\mathbf{K}_j, \mathbf{V}_j)$ tiles from HBM, and writes $\mathbf{O}_i / s_i$ to HBM only once.
-- **HBM Traffic Bound:** Choosing max tile size $b \propto M / d_h$ cuts quadratic HBM traffic from $4n^2$ to $\Theta(n^2 d_h^2 / M)$ floats.
-- **$O(n)$ Backward Recomputation:** Saves only $\ell_i = m_i + \log s_i$ ($1$ float/query) and recomputes $\alpha_{ij} = \exp(a_{ij} - \ell_i)$ on chip during backprop.
+- **零 HBM 分数流量：** FlashAttention 把查询块 $\mathbf{Q}_i$ 与 $(m_i, s_i, \mathbf{O}_i)$ 载入片上 SRAM，把 $(\mathbf{K}_j, \mathbf{V}_j)$ 块从 HBM 流式送入，且只把 $\mathbf{O}_i / s_i$ 写回 HBM 一次。
+- **HBM 流量界：** 选最大块大小 $b \propto M / d_h$，把二次的 HBM 流量从 $4n^2$ 降到 $\Theta(n^2 d_h^2 / M)$ 个浮点数。
+- **$O(n)$ 的反向重算：** 只保存 $\ell_i = m_i + \log s_i$（每查询 1 个浮点数），并在反向传播时在片上重算 $\alpha_{ij} = \exp(a_{ij} - \ell_i)$。
 :::
 
 ::: {.col .fig .big}
@@ -739,47 +569,47 @@ Masking with `finfo(dtype).min`, not $-\infty$, keeps fully masked blocks free o
 :::
 :::
 
-::: {.slide title="Benchmarking Fused FlashAttention vs. Naive Attention" except="jax"}
+::: {.slide title="基准测试：融合的 FlashAttention vs. 朴素注意力" except="jax"}
 [Code & Wall-Clock Speedup]{.kicker}
 
-We benchmark `causal_attention` against the framework's fused FlashAttention kernel on $B = 2$ sequences, $H = 8$ heads, $d_h = 64$, and $n = 8{,}192$ in `float16`:
+在 $B = 2$ 条序列、$H = 8$ 个头、$d_h = 64$、$n = 8{,}192$、`float16` 下，把 `causal_attention` 与框架的融合 FlashAttention 核做基准：
 
 @attention-at-scale-the-bottleneck-is-memory-traffic
 :::
 
-::: {.slide title="Benchmarking Fused FlashAttention vs. Naive Attention" only="jax"}
+::: {.slide title="基准测试：融合的 FlashAttention vs. 朴素注意力" only="jax"}
 [Code & Wall-Clock Speedup]{.kicker}
 
-We benchmark `causal_attention` against the framework's fused FlashAttention kernel. The fused cuDNN kernel expects (batch, length, heads, width), so the wrapper swaps axes on the way in and out:
+我们把 `causal_attention` 与框架的融合 FlashAttention 核做基准。融合的 cuDNN 核要求 (batch, length, heads, width) 的布局，因此包装函数在进出时交换轴：
 
 @-attention-at-scale-the-bottleneck-is-memory-traffic[1-7]
 :::
 
-::: {.slide title="Benchmarking Fused FlashAttention vs. Naive Attention (cont.)" only="jax"}
+::: {.slide title="基准测试：融合的 FlashAttention vs. 朴素注意力（续）" only="jax"}
 [Code & Wall-Clock Speedup]{.kicker}
 
-Timing all three on $B = 2$ sequences, $H = 8$ heads, $d_h = 64$, and $n = 8{,}192$ in `float16`:
+在 $B = 2$ 条序列、$H = 8$ 个头、$d_h = 64$、$n = 8{,}192$、`float16` 下对三者计时：
 
 @attention-at-scale-the-bottleneck-is-memory-traffic[9-]
 :::
 
-::: {.slide title="Analyzing the Fused Kernel Speedup and Causal Skipping"}
+::: {.slide title="分析融合核的加速与因果跳过"}
 [Dissecting the Benchmark]{.kicker}
 
-Comparing `naive`, `fused` (causal), and `fused, no mask` separates two distinct sources of speedup:
+比较 `naive`、`fused`（因果）与 `fused, no mask`，可以把两种不同的加速来源分开：
 
-- **1. Eliminating HBM Score Traffic (`naive` $\to$ `fused, no mask`):** Cuts peak temporary memory from $\sim 4{,}096\text{ MiB}$ ($16 \times 4n^2$ bytes) down to a small multiple of the $16\text{ MiB}$ output tensor ($> 80\times$ memory reduction) and speeds up execution several-fold by running near peak Tensor Core throughput ($2.7 \times 10^{11}\text{ FLOPs}$).
-- **2. Causal Tile Skipping (`fused, no mask` $\to$ `fused`):** Because a causal mask zeroes all entries above the diagonal ($j > i$), a tiled kernel skips the entire upper triangle of empty tiles without computing them.
-- **Why Causal Skipping Gives $\sim 1.5\times$ Instead of $2\times$:** Diagonal tiles straddle $j = i$ and must apply elementwise masking, and thread-block scheduling across variable-length causal rows incurs small load-balancing overhead.
+- **1. 消除 HBM 分数流量（`naive` $\to$ `fused, no mask`）：** 把峰值临时内存从 $\sim 4{,}096\text{ MiB}$（$16 \times 4n^2$ 字节）降到输出张量（16 MiB）的一个小倍数（内存降低 $> 80\times$），并在接近峰值张量核心吞吐量（$2.7 \times 10^{11}\text{ FLOPs}$）下把执行快了几倍。
+- **2. 因果块跳过（`fused, no mask` $\to$ `fused`）：** 因果掩码把对角线上方（$j > i$）的所有项清零，因此分块核可以跳过整片空的上三角块而不去计算它们。
+- **为什么因果跳过是 $\sim 1.5\times$ 而非 $2\times$：** 对角块横跨 $j = i$，必须施加逐元素掩码；且跨变长因果行的线程块调度会带来少量负载均衡开销。
 :::
 
-::: {.slide title="What Fused Kernels Solve—and What Remains O(n²)"}
+::: {.slide title="融合核解决了什么——以及什么仍是 $O(n^2)$"}
 [Architectural Perspective]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **What FlashAttention solves:** Eliminates the $\Theta(n^2)$ HBM score and weight matrices, reducing peak scratch memory to $\Theta(n d_h)$ and HBM traffic to $\Theta(n^2 d_h^2 / M)$.
-- **What remains $\Theta(n^2)$:** Total arithmetic FLOPs still scale as $\Theta(n^2 d)$, and the autoregressive KV cache still grows as $O(n d)$—motivating **sliding windows** and **linear attention** (§{sec_windowed-linear-attention}).
+- **FlashAttention 解决的问题：** 消除 $\Theta(n^2)$ 的 HBM 分数与权重矩阵，把峰值临时内存降到 $\Theta(n d_h)$，把 HBM 流量降到 $\Theta(n^2 d_h^2 / M)$。
+- **仍是 $\Theta(n^2)$ 的部分：** 总算术 FLOPs 仍按 $\Theta(n^2 d)$ 缩放，自回归 KV 缓存仍以 $O(n d)$ 增长——这引出**滑窗**与**线性注意力**（§{sec_windowed-linear-attention}）。
 :::
 
 ::: {.col .fig .big}
@@ -788,36 +618,36 @@ Comparing `naive`, `fused` (causal), and `fused, no mask` separates two distinct
 :::
 :::
 
-::: {.slide title="Concept Check: Online Softmax and Memory Traffic"}
+::: {.slide title="概念检查：在线 softmax 与内存流量"}
 [Check Your Understanding]{.kicker}
 
-Work through these three systems and algorithmic questions:
+逐一推演这三个系统与算法问题：
 
-1. **Log-Sum-Exp Backward Reconstruction:** After the final block of online softmax produces $(m, s, \mathbf{o})$, how can the backward pass recover the exact softmax weight $\alpha_j$ of key $j$ from its score $a_j$ and the single stored scalar $\ell = m + \log s$?
-2. **Float16 Overflow Without Running Max:** In `float16` (max finite value $65{,}504 \approx e^{11.09}$), what happens if you accumulate raw $\sum_j e^{a_j}$ without subtracting the running maximum $m$ when a scaled score reaches $a_j = 12$?
-3. **Tile Size vs. Head Width:** Using FlashAttention's HBM traffic bound $\Theta(n^2 d_h^2 / M)$ for on-chip SRAM size $M$, how does doubling the head width from $d_h = 64$ to $d_h = 128$ (at fixed total width $d$) affect the maximum tile size $b$ and HBM traffic?
+1. **对数和指数的反向重建：** 在线 softmax 的最后一个块产生 $(m, s, \mathbf{o})$ 之后，反向传播如何仅凭键 $j$ 的分数 $a_j$ 与唯一保存的标量 $\ell = m + \log s$ 恢复精确的 softmax 权重 $\alpha_j$？
+2. **无运行最大值时的 float16 溢出：** 在 `float16`（最大有限值 $65{,}504 \approx e^{11.09}$）中，被缩放分数达到 $a_j = 12$ 时，若不减去运行最大值 $m$ 而直接累积原始的 $\sum_j e^{a_j}$，会发生什么？
+3. **块大小 vs. 头宽度：** 用 FlashAttention 的 HBM 流量界 $\Theta(n^2 d_h^2 / M)$（片上 SRAM 大小为 $M$），在总宽度 $d$ 固定时把头宽度从 $d_h = 64$ 加倍到 $d_h = 128$，对最大块大小 $b$ 与 HBM 流量有何影响？
 :::
 
-::: {.slide title="Concept Check: Online Softmax and Memory Traffic (answers)"}
+::: {.slide title="概念检查：在线 softmax 与内存流量（答案）"}
 [Check Your Understanding]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. **$\alpha_j = \exp(a_j - \ell)$**, because $\exp(a_j - m - \log s) = \exp(a_j - m) / s = \alpha_j$, requiring only $1$ float per query instead of $(m, s)$ or all $n$ weights.
-2. **Immediate overflow to `inf`**, followed by `inf / inf = NaN` in the output normalizer. Carrying $m$ guarantees $a_j - m' \le 0$ so every exponential lies in $(0, 1]$.
-3. **Tile size $b \le M / (4d_h)$ halves**, so twice as many passes over $\mathbf{K}, \mathbf{V}$ are needed and quadratic HBM traffic grows $4\times$ per head; at fixed total width $d$ the head count halves, so total traffic doubles.
+1. **$\alpha_j = \exp(a_j - \ell)$**，因为 $\exp(a_j - m - \log s) = \exp(a_j - m) / s = \alpha_j$，每查询只需 1 个浮点数，而不必保存 $(m, s)$ 或全部 $n$ 个权重。
+2. **立即溢出为 `inf`**，随后在输出归一化器中 `inf / inf = NaN`。携带 $m$ 保证 $a_j - m' \le 0$，使每个指数都落在 $(0, 1]$ 内。
+3. **块大小 $b \le M / (4d_h)$ 减半**，因此需要两倍的 $\mathbf{K}, \mathbf{V}$ 遍数，且每头的二次 HBM 流量增长 $4\times$；在总宽度 $d$ 固定时头数减半，故总流量翻倍。
 :::
 :::
 
-::: {.slide title="Summary: The Computational Cost of Attention"}
+::: {.slide title="小结：注意力的计算代价"}
 [Key Takeaways]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The $O(n^2)$ HBM Wall:** Naive attention allocates $8n^2$ bytes per head ($128\text{ GiB}$ at $n = 128\text{K}$) and is severely HBM-bandwidth bound.
-- **Online Softmax Recurrence:** Updates running $(m, s, \mathbf{o})$ in one streaming pass via $e^{m - m'}$ rescaling.
-- **FlashAttention Tiling:** Fuses $\mathbf{Q}\mathbf{K}^\top$, softmax, and $\mathbf{P}\mathbf{V}$ inside on-chip SRAM in $\Theta(n)$ HBM memory while skipping empty upper-triangular causal tiles.
+- **$O(n^2)$ 的 HBM 墙：** 朴素注意力每头分配 $8n^2$ 字节（$n = 128\text{K}$ 时 $128\text{ GiB}$），且严重受 HBM 带宽限制。
+- **在线 softmax 递推：** 通过 $e^{m - m'}$ 重缩放，在一趟流式中更新运行量 $(m, s, \mathbf{o})$。
+- **FlashAttention 分块：** 在片上 SRAM 内融合 $\mathbf{Q}\mathbf{K}^\top$、softmax 与 $\mathbf{P}\mathbf{V}$，HBM 内存为 $\Theta(n)$，并跳过空的上三角因果块。
 :::
 
 ::: {.col .fig .big}
