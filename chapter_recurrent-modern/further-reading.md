@@ -1,57 +1,57 @@
-# Further Reading
+# 延伸阅读
 :label:`sec_ssm-further-reading`
 
-Over the course of this chapter, you have built the recurrent layers that modern long-context models pair with attention, traced their roots back to the LSTM, and measured where a fixed-size state runs out of capacity. Most of this literature is less than five years old, and not all of it will last. This section surveys the extensions and open questions the chapter left out, along with reference implementations and tutorials.
+在本章中，你构建了现代长上下文模型与注意力搭配使用的循环层，追溯了它们在 LSTM 中的根源，并衡量了固定大小状态在何处力不从心。这些文献大多不足五年，而且并非全部都会流传下去。本节梳理本章未涵盖的扩展与开放问题，并给出参考实现与教程。
 
-## Recurrence and Attention Together
+## 循环与注意力并举
 
-### Hybrid Models in Practice
+### 实践中的混合模型
 
-:numref:`sec_hybrids` asked in its exercises how much attention a hybrid needs and where in the stack it belongs; a third question is whether sliding-window attention can replace global attention. The matched 8B-parameter comparison of :citet:`Waleffe.Byeon.Riach.ea.2024` mixes 24 Mamba-2 layers with 4 attention layers (about 8% of all layers including MLPs), places a Mamba-2 layer first so no positional embeddings are needed, and spaces the attention layers evenly. At that ratio, the hybrid matched or exceeded a Transformer across all twelve standard benchmarks, whereas pure Mamba models lagged on five-shot MMLU and phone-book lookup.
+:numref:`sec_hybrids` 的练习中提出过这样的问题：混合架构需要多少注意力，注意力应放在架构的哪个位置；第三个问题是滑窗注意力能否取代全局注意力。:citet:`Waleffe.Byeon.Riach.ea.2024` 的同规模 8B 参数对比将 24 层 Mamba-2 与 4 层注意力（约占含 MLP 在内全部层的 8%）混合，把一层 Mamba-2 放在最前从而无需位置嵌入，并使注意力层均匀分布。在这一比例下，该混合架构在全部十二项标准基准上持平或超过 Transformer，而纯 Mamba 模型在五样本 MMLU 与电话簿查找任务上落后。
 
-Production models vary in their exact mix: Qwen3-Next :cite:`Qwen.Team.2025` and Kimi Linear :cite:`Kimi.Team.2025b` use one attention layer in four around delta-rule recurrences (:numref:`sec_deltanet`), Jamba :cite:`Lieber.Lenz.Bata.ea.2024,Jamba.Team.2024` uses one in eight, and Nemotron-H :cite:`NVIDIA.2025` retains Mamba-2 layers. Griffin :cite:`De.Smith.Fernando.ea.2024` drops global attention entirely, interleaving two gated diagonal recurrence layers with one sliding-window attention layer (:numref:`sec_windowed-linear-attention`); since a window holds only its last $w$ tokens, exact lookup degrades once the context exceeds the window width.
+生产级模型的精确配比各不相同：Qwen3-Next :cite:`Qwen.Team.2025` 与 Kimi Linear :cite:`Kimi.Team.2025b` 在 delta 规则循环之间（:numref:`sec_deltanet`）每四层放一层注意力，Jamba :cite:`Lieber.Lenz.Bata.ea.2024,Jamba.Team.2024` 是八层一放，Nemotron-H :cite:`NVIDIA.2025` 则保留 Mamba-2 层。Griffin :cite:`De.Smith.Fernando.ea.2024` 完全舍弃全局注意力，将两层门控对角循环与一层滑窗注意力交错（:numref:`sec_windowed-linear-attention`）；由于一个窗口只保存最近 $w$ 个 token，一旦上下文超过窗口宽度，精确查找就会退化。
 
-### Distillation from Transformers
+### 从 Transformer 蒸馏
 
-Rather than pretraining a recurrent or hybrid model from scratch, one can convert a pretrained Transformer by initializing matrix-state layers from its attention projections (:numref:`sec_matrix-state`) and distilling. :citet:`Wang.Paliotta.May.ea.2024` retain a subset of attention layers to form a hybrid, while :citet:`Bick.Li.Xing.ea.2024` progressively align attention maps, hidden states, and final outputs using 3B–5B tokens—under 1% of the original pretraining budget.
+与其从零预训练一个循环或混合模型，不如转换一个预训练的 Transformer：用其注意力投影初始化矩阵状态层（:numref:`sec_matrix-state`），再做蒸馏。:citet:`Wang.Paliotta.May.ea.2024` 保留一部分注意力层构成混合架构，而 :citet:`Bick.Li.Xing.ea.2024` 逐步对齐注意力图、隐藏状态和最终输出，仅用 3B–5B token——不到原始预训练预算的 1%。
 
-### Between a Fixed State and a Full Cache
+### 在固定状态与完整缓存之间
 
-Two designs interpolate between fixed-size state and a full KV cache. Based :cite:`Arora.Eyuboglu.Zhang.ea.2024` pairs a second-order Taylor approximation to $\exp(\mathbf{q}^\top\mathbf{k})$ with exact sliding-window attention, trading state size directly against recall. Log-linear attention :cite:`Guo.Yang.Goel.ea.2025` maintains one matrix state per dyadic history block (doubling in length further into the past), so memory grows as $O(\log T)$ and applies directly to Mamba-2 and Gated DeltaNet.
+有两种设计介于固定大小状态与完整 KV 缓存之间。Based :cite:`Arora.Eyuboglu.Zhang.ea.2024` 将 $\exp(\mathbf{q}^\top\mathbf{k})$ 的二阶泰勒近似与精确滑窗注意力配对，直接以状态大小换取回忆能力。对数线性注意力 :cite:`Guo.Yang.Goel.ea.2025` 为每个二进制分块的历段（越久远长度越翻倍）维护一个矩阵状态，因此内存以 $O(\log T)$ 增长，并可直接应用于 Mamba-2 与 Gated DeltaNet。
 
-## Writing to a Matrix Memory
+## 写入矩阵记忆
 
-### Expressivity of Fixed-State Models
+### 固定状态模型的表达能力
 
-Some sequential tasks remain out of reach for diagonal or time-invariant linear recurrences regardless of state size. Consider tracking a ball under five cups across a sequence of swaps—composing permutations in the symmetric group $S_5$. :citet:`Merrill.Petty.Sabharwal.2024` prove that state space models with diagonal or fixed transitions (including S4 and Mamba), like Transformers, compute only functions in the constant-depth threshold circuit class $\mathsf{TC}^0$. Composing permutations of five or more elements is complete for $\mathsf{NC}^1$ (logarithmic-depth circuits) and therefore lies outside $\mathsf{TC}^0$ unless $\mathsf{TC}^0 = \mathsf{NC}^1$. (With three or four cups, the symmetric group is solvable and remains inside $\mathsf{TC}^0$.)
+有些序列任务对对角或时不变线性递归来说，无论状态多大都遥不可及。考虑在一系列交换动作之下追踪五只杯子下的小球——即在对称群 $S_5$ 中复合置换。:citet:`Merrill.Petty.Sabharwal.2024` 证明，采用对角或固定转移的状态空间模型（包括 S4 与 Mamba）与 Transformer 一样，只能计算常数深度阈值电路类 $\mathsf{TC}^0$ 中的函数。复合五个或更多元素的置换对 $\mathsf{NC}^1$（对数深度电路）是完全的，因此落在 $\mathsf{TC}^0$ 之外，除非 $\mathsf{TC}^0 = \mathsf{NC}^1$。（杯子只有三或四只时，对称群是可解群，仍落在 $\mathsf{TC}^0$ 之内。）
 
-Because the delta rule's transition $\mathbf{I} - \beta_t \mathbf{k}_t\mathbf{k}_t^\top$ is input-dependent and non-diagonal, the $\mathsf{TC}^0$ barrier does not rule it out. However, :citet:`Grazzi.Siems.Franke.ea.2025` show that in finite precision, any linear recurrence whose transition eigenvalues lie strictly in $[0, 1]$ cannot compute parity, and therefore cannot track swaps, at arbitrary lengths. Standard `GatedDeltaNet` uses $\beta_t \in (0, 1)$ from a sigmoid and falls under this restriction. Allowing $\beta_t \in (0, 2)$ lets the transition reach negative eigenvalues: at $\beta_t = 2$ with key $(\mathbf{e}_i - \mathbf{e}_j)/\sqrt{2}$, $\mathbf{I} - 2\mathbf{k}_t\mathbf{k}_t^\top$ is a reflection that swaps coordinates $i$ and $j$. :numref:`subsec_dn-state-tracking` trains this variant on parity.
+由于 delta 规则的转移 $\mathbf{I} - \beta_t \mathbf{k}_t\mathbf{k}_t^\top$ 依赖于输入且非对角，$\mathsf{TC}^0$ 这道屏障并不能将其排除。然而，:citet:`Grazzi.Siems.Franke.ea.2025` 证明，在有限精度下，任何转移特征值严格落在 $[0, 1]$ 内的线性递归都无法计算奇偶性，因而无法在任意长度上追踪交换。标准 `GatedDeltaNet` 使用的 $\beta_t \in (0, 1)$ 来自 sigmoid，正落在此限制之下。允许 $\beta_t \in (0, 2)$ 则让转移可以取到负特征值：在 $\beta_t = 2$ 且键为 $(\mathbf{e}_i - \mathbf{e}_j)/\sqrt{2}$ 时，$\mathbf{I} - 2\mathbf{k}_t\mathbf{k}_t^\top$ 是一个交换坐标 $i$ 与 $j$ 的反射。:numref:`subsec_dn-state-tracking` 用这个变体训练奇偶性任务。
 
-### Generalized Delta Rules, Exponential Gates, and Network Memories
+### 广义 delta 规则、指数门与网络记忆
 
-- **Generalized delta rules.** RWKV-7 :cite:`Peng.Zhang.Goldstein.ea.2025` unties the delta rule's rank-one projection by decaying each coordinate at its own rate, erasing along one key vector, and writing along a distinct key vector, yielding an asymmetric transition capable of recognizing any regular language. DeltaProduct :cite:`Siems.Carstensen.Zela.ea.2025` composes multiple reflections $\prod_i (\mathbf{I} - \beta_i\mathbf{k}_i\mathbf{k}_i^\top)$ per token so a single step can represent higher-rank permutations.
-- **Exponential gates.** A sigmoid input gate caps any single token's write weight at $1$. The mLSTM of xLSTM :cite:`Beck.Poppel.Spanring.ea.2024,Beck.Poppel.Lippe.ea.2025` uses exponential input gates paired with a running normalizer state and the online log-max stabilization of :numref:`sec_attention-at-scale`.
-- **Network memories.** TTT :cite:`Sun.Li.Dalal.ea.2024` and Titans :cite:`Behrouz.Zhong.Mirrokni.2025` generalize the online gradient view of :numref:`sec_deltanet` by replacing the matrix $\mathbf{S}_t$ with a linear layer or small MLP updated by per-token gradient steps (with momentum and weight decay in Titans). Whether nonlinear fast weights recall more associations per byte of state than a matrix of equal parameter count remains an open question.
+- **广义 delta 规则。** RWKV-7 :cite:`Peng.Zhang.Goldstein.ea.2025` 解开了 delta 规则的秩一投影：让每个坐标按各自的速率衰减，沿一个键向量擦除，沿另一个不同的键向量写入，得到一种非对称转移，可识别任何正则语言。DeltaProduct :cite:`Siems.Carstensen.Zela.ea.2025` 为每个 token 复合多个反射 $\prod_i (\mathbf{I} - \beta_i\mathbf{k}_i\mathbf{k}_i^\top)$，使单步即可表示更高秩的置换。
+- **指数门。** sigmoid 输入门会把任何单个 token 的写入权重限制在 $1$ 以内。xLSTM 的 mLSTM :cite:`Beck.Poppel.Spanring.ea.2024,Beck.Poppel.Lippe.ea.2025` 使用指数输入门，配合一个运行归一化状态以及 :numref:`sec_attention-at-scale` 的在线 log-max 稳定化。
+- **网络记忆。** TTT :cite:`Sun.Li.Dalal.ea.2024` 与 Titans :cite:`Behrouz.Zhong.Mirrokni.2025` 推广了 :numref:`sec_deltanet` 的在线梯度视角：把矩阵 $\mathbf{S}_t$ 换成一个由逐 token 梯度步更新的线性层或小型 MLP（Titans 还带动量与权重衰减）。非线性快权重能否在每字节状态上回忆起比同等参数量的矩阵更多的关联，仍是悬而未决的问题。
 
-## State Space Models and Long Convolutions
+## 状态空间模型与长卷积
 
-### Memory by Polynomial Projection
+### 以多项式投影换取记忆
 
-:numref:`sec_ssm` initialized S4D's rates as $\lambda_n = -n$. That choice originates in HiPPO :cite:`Gu.Dao.Ermon.ea.2020`, which maintains the coefficients of the best degree-$(N-1)$ orthogonal polynomial approximation to the input history $x(s)$ ($s \le t$). Those coefficients satisfy a linear ODE with a fixed lower-triangular HiPPO matrix $\mathbf{A}$. S4 :cite:`Gu.Goel.Re.2022` made the system time-invariant (corresponding to Legendre polynomials over an exponentially warped history :cite:`Gu.Johnson.Timalsina.ea.2023`) and decomposed $\mathbf{A}$ into a normal matrix plus a low-rank correction for fast kernel evaluation. S4D :cite:`Gu.Gupta.Goel.Re.2022` showed that keeping only the diagonal entries (complex eigenvalues or the real diagonal $-1, \ldots, -N$) recovers nearly the same performance with a fraction of the machinery. S5 :cite:`Smith.Warrington.Linderman.2023` replaced the per-channel scalar SSMs with a single multi-input, multi-output diagonal SSM evaluated via parallel scan (:numref:`subsec_parallel-scans`), and Gu's thesis :cite:`Gu.2023` synthesizes this line of work.
+:numref:`sec_ssm` 将 S4D 的速率初始化为 $\lambda_n = -n$。这一选择源自 HiPPO :cite:`Gu.Dao.Ermon.ea.2020`，后者维护对输入历史 $x(s)$（$s \le t$）的最佳 $(N-1)$ 次正交多项式逼近的系数。这些系数满足一个带固定下三角 HiPPO 矩阵 $\mathbf{A}$ 的线性常微分方程。S4 :cite:`Gu.Goel.Re.2022` 使系统时不变（对应于在指数扭曲历史上的 Legendre 多项式 :cite:`Gu.Johnson.Timalsina.ea.2023`），并把 $\mathbf{A}$ 分解为一个正规矩阵加一个低秩修正，以便快速求核。S4D :cite:`Gu.Gupta.Goel.Re.2022` 表明，只保留对角项（复特征值，或实对角 $-1, \ldots, -N$）即可用一小部分的机制恢复几乎相同的性能。S5 :cite:`Smith.Warrington.Linderman.2023` 把逐通道的标量 SSM 换成单个经并行扫描求值的多输入、多输出对角 SSM（:numref:`subsec_parallel-scans`），Gu 的学位论文 :cite:`Gu.2023` 对这条工作线做了综述。
 
-### Successors of Mamba, Direct Linear Recurrences, and Long Convolutions
+### Mamba 的后继者、直接线性递归与长卷积
 
-- **Mamba-2 and Mamba-3.** Mamba-2 :cite:`Dao.Gu.2024` shares a scalar decay across each head to cast training into the matrix-multiply chunked form of :numref:`sec_matrix-state`. Mamba-3 :cite:`Lahoti.Li.Chen.ea.2026` introduces trapezoidal discretization, complex states for rotational tracking, and multi-input updates that raise arithmetic intensity during autoregressive decoding.
-- **Linear Recurrent Unit (LRU).** :citet:`Orvieto.Smith.Gu.ea.2023` parameterize a discrete diagonal recurrence directly with complex eigenvalues inside the unit disk and an input normalization $\sqrt{1 - |\lambda|^2}$, matching continuous-time SSMs on the Long Range Arena and motivating the real-valued RG-LRU used in Griffin.
-- **Long convolutions.** H3 :cite:`Fu.Dao.Saab.ea.2023` chained a shift SSM with a multiplicative associative SSM, and Hyena :cite:`Poli.Massaroli.Nguyen.ea.2023` replaced the SSM kernel entirely with an implicitly parameterized full-length filter evaluated in $O(T \log T)$ via the FFT. Because general long convolutions lack a compact recurrent state for $O(1)$ decoding, language models have largely favored recurrent SSMs, while long convolutions remain popular in genomics.
+- **Mamba-2 与 Mamba-3。** Mamba-2 :cite:`Dao.Gu.2024` 在每个头内共享一个标量衰减，从而把训练化为 :numref:`sec_matrix-state` 的矩阵乘分块形式。Mamba-3 :cite:`Lahoti.Li.Chen.ea.2026` 引入梯形离散化、用于旋转追踪的复状态，以及在自回归解码时提高算术强度的多输入更新。
+- **线性递归单元（LRU）。** :citet:`Orvieto.Smith.Gu.ea.2023` 直接用单位圆盘内的复特征值和输入归一化 $\sqrt{1 - |\lambda|^2}$ 参数化一个离散对角递归，在 Long Range Arena 上媲美连续时间 SSM，并启发了 Griffin 中使用的实值 RG-LRU。
+- **长卷积。** H3 :cite:`Fu.Dao.Saab.ea.2023` 将一个移位 SSM 与一个乘性关联 SSM 串联，Hyena :cite:`Poli.Massaroli.Nguyen.ea.2023` 则把 SSM 核整个换成一个隐式参数化的全长滤波器，经 FFT 在 $O(T \log T)$ 内求值。由于一般长卷积缺少支持 $O(1)$ 解码的紧凑循环状态，语言模型大多偏向循环 SSM，而长卷积在基因组学中仍然流行。
 
-## Beyond Language
+## 超越语言
 
-Outside language modeling, bidirectional scans over image patches power Vision Mamba :cite:`Zhu.Liao.Zhang.ea.2024` and VMamba :cite:`Liu.Tian.Zhao.ea.2024`; multiscale S4 stacks model raw audio waveforms in SaShiMi :cite:`Goel.Gu.Donahue.ea.2022`; and million-nucleotide genomic contexts are modeled with long convolutions in HyenaDNA :cite:`Nguyen.Poli.Faizi.ea.2023` or reverse-complement-equivariant bidirectional Mamba layers in Caduceus :cite:`Schiff.Kao.Gokaslan.ea.2024`.
+在语言建模之外，对图像块的双向扫描支撑起 Vision Mamba :cite:`Zhu.Liao.Zhang.ea.2024` 与 VMamba :cite:`Liu.Tian.Zhao.ea.2024`；多尺度 S4 堆叠在 SaShiMi :cite:`Goel.Gu.Donahue.ea.2022` 中为原始音频波形建模；百万核苷酸尺度的基因组上下文则在 HyenaDNA :cite:`Nguyen.Poli.Faizi.ea.2023` 中用长卷积建模，或在 Caduceus :cite:`Schiff.Kao.Gokaslan.ea.2024` 中用反向互补等变的双向 Mamba 层建模。
 
-## Reference Implementations and Tutorials
+## 参考实现与教程
 
-- **Implementations:** [The Annotated S4](https://srush.github.io/annotated-s4/) (Rush & Karamcheti, 2022) builds full S4 line by line; [state-spaces/mamba](https://github.com/state-spaces/mamba) (Gu & Dao) provides the reference Mamba and Mamba-2 `ssd_minimal` implementation, while [mamba-minimal](https://github.com/johnma2006/mamba-minimal) gives a single-file PyTorch Mamba (:numref:`sec_mamba`); [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) provides Triton kernels for GLA, DeltaNet, and Gated DeltaNet (:numref:`sec_matrix-state` and :numref:`sec_deltanet`); [Gated DeltaNet for Linear Attention](https://github.com/rasbt/LLMs-from-scratch/tree/main/ch04/08_deltanet) (Raschka, 2025) offers a from-scratch tutorial on Gated DeltaNet hybrids; and [zoology](https://github.com/HazyResearch/zoology) provides the synthetic associative recall suite used in :numref:`sec_matrix-state` and :numref:`sec_hybrids`.
-- **Expositions and surveys:** [On the Tradeoffs of SSMs and Transformers](https://goombalab.github.io/blog/2025/tradeoffs/) and [State Space Duality (Mamba-2), parts I–IV](https://goombalab.github.io/blog/2024/mamba2-part1-model/) (Gu & Dao, 2024–2025); [A Visual Guide to Mamba and State Space Models](https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-mamba-and-state) (Grootendorst, 2024); [DeltaNet Explained, parts I–III](https://sustcsonglin.github.io/blog/2024/deltanet-1/) (Yang, 2024); and [Test-Time Regression](https://arxiv.org/abs/2501.12352) (Wang, Shi & Fox, 2025) for the unified regression view of memory at the end of :numref:`sec_deltanet`.
+- **实现：** [The Annotated S4](https://srush.github.io/annotated-s4/)（Rush & Karamcheti，2022）逐行构建完整的 S4；[state-spaces/mamba](https://github.com/state-spaces/mamba)（Gu & Dao）提供 Mamba 与 Mamba-2 `ssd_minimal` 的参考实现，[mamba-minimal](https://github.com/johnma2006/mamba-minimal) 则给出单文件 PyTorch 版 Mamba（:numref:`sec_mamba`）；[flash-linear-attention](https://github.com/fla-org/flash-linear-attention) 为 GLA、DeltaNet 与 Gated DeltaNet 提供 Triton 核（:numref:`sec_matrix-state` 与 :numref:`sec_deltanet`）；[Gated DeltaNet for Linear Attention](https://github.com/rasbt/LLMs-from-scratch/tree/main/ch04/08_deltanet)（Raschka，2025）提供了一个从零开始讲解 Gated DeltaNet 混合架构的教程；[zoology](https://github.com/HazyResearch/zoology) 则提供 :numref:`sec_matrix-state` 与 :numref:`sec_hybrids` 所用的合成关联回忆基准套件。
+- **阐释与综述：** [On the Tradeoffs of SSMs and Transformers](https://goombalab.github.io/blog/2025/tradeoffs/) 与 [State Space Duality (Mamba-2), parts I–IV](https://goombalab.github.io/blog/2024/mamba2-part1-model/)（Gu & Dao，2024–2025）；[A Visual Guide to Mamba and State Space Models](https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-mamba-and-state)（Grootendorst，2024）；[DeltaNet Explained, parts I–III](https://sustcsonglin.github.io/blog/2024/deltanet-1/)（Yang，2024）；以及阐述 :numref:`sec_deltanet` 末尾记忆的统一回归视角的 [Test-Time Regression](https://arxiv.org/abs/2501.12352)（Wang, Shi & Fox，2025）。
 
-[Discussions](https://d2l.discourse.group/t/36786)
+[讨论区](https://d2l.discourse.group/t/36786)

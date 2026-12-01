@@ -1,22 +1,19 @@
-# Legacy Tokenizer Shims (build-only, unlisted)
+# 旧版分词器兼容层（仅构建用，不列入目录）
 
 <!--
-This file is not listed in `_quarto.yml`/`CHAPTER_NUMBERING` and is never
-rendered or executed as a notebook: `make lib` (`tools/build_lib.py`) only
-scans it for `#@save` blocks, and `gen_notebooks.py` excludes it via
-`LIB_ONLY_FILES`.
+本文件未列入 `_quarto.yml`/`CHAPTER_NUMBERING`，也从不作为 notebook 渲染或执行：
+`make lib`（`tools/build_lib.py`）只扫描其中的 `#@save` 块，
+`gen_notebooks.py` 通过 `LIB_ONLY_FILES` 把它排除。
 
-It keeps two methods that the retired English-French translator of
-`seq2seq.md` attached to `d2l.BPETokenizer` (2026-11-19, when the 2026-11
-pass cut the translator): `tok['<pad>']` maps a special token to its id and
-`to_tokens` maps ids to token strings. Nothing in the book calls them. They
-are merged into the `BPETokenizer` class block
-(`d2l/_blocks/<fw>/BPETokenizer.py`), on which every notebook that uses the
-tokenizer or the shared test models depends, so dropping them would mark
-about 50 notebooks (PyTorch and JAX, 2026-11) stale with no code change
-(docs/build-system.md §3.4). The cell is byte-for-byte the cell of its
-original home and is appended after every chapter, as it was, so the block
-is unchanged. Delete the file at the next full re-execution of the book.
+它保留两个方法，是 `seq2seq.md` 中已退役的英译法翻译器当年（2026-11-19，
+那次 2026-11 改动切掉了翻译器）挂在 `d2l.BPETokenizer` 上的：
+`tok['<pad>']` 把词法特殊符号映射为 id，`to_tokens` 把 id 映射回词串。
+书中没有任何代码调用它们。它们被并入了 `BPETokenizer` 类块
+（`d2l/_blocks/<fw>/BPETokenizer.py`），所有用到分词器或共享测试模型的
+notebook 都依赖它，所以删掉它们会在没有任何代码改动的情况下让约 50 个
+notebook（PyTorch 与 JAX，2026-11）标记为过期（docs/build-system.md §3.4）。
+该单元与其原驻单元逐字节相同，照旧追加在每个章节之后，因此该块保持不变。
+在全书下一次完整重跑时删除本文件。
 -->
 
 ```{.python .input #seq2seq-vocab-shims}

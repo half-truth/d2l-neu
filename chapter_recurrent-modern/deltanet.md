@@ -1,9 +1,9 @@
-# The Delta Rule
+# Delta 规则
 :label:`sec_deltanet`
 
-The additive matrix memories of :numref:`sec_matrix-state` store each new pair by adding $\mathbf{v}_t \mathbf{k}_t^\top$ to whatever is already in $\mathbf{S}_{t-1}$. That works as long as every key is bound only once. Real text and code frequently *rebind* keys: a program assigns `rate = 0.05` and later updates `rate = 0.07`; a story moves a character from Paris to Rome. Under additive writes, querying a key that has been written twice returns the sum of its old and new values, and repeated updates bury the latest value under stale ones. How can a fixed-size matrix memory overwrite the value stored under a key?
+:numref:`sec_matrix-state` 的加性矩阵记忆通过把 $\mathbf{v}_t \mathbf{k}_t^\top$ 加到 $\mathbf{S}_{t-1}$ 中已有的内容上来存储每个新对。只要每个键只被绑定一次，这种做法就有效。真实的文本和代码经常会*重绑定*（rebind）键：一个程序先赋值 `rate = 0.05`，之后又更新为 `rate = 0.07`；一个故事把角色从巴黎搬到罗马。在加性写入下，查询一个被写过两次的键会返回其新旧值之和，而反复更新会把最新值埋在过时值之下。固定大小的矩阵记忆怎样才能覆盖某个键下存储的值呢？
 
-The answer is to *read before writing*: compute what the memory currently predicts for $\mathbf{k}_t$ ($\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}\mathbf{k}_t$) and write only the prediction error $\beta_t(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$. This *delta rule* :cite:`Widrow.Hoff.1960,Schlag.Irie.Schmidhuber.2021` performs one online step of gradient descent on the squared recall loss $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ during the forward pass. Below we derive the delta rule's projection geometry, measure both its rebinding benefit and its signal-erosion cost on random vs. correlated keys, combine it with scalar decay in `GatedDeltaNet` :cite:`Yang.Kautz.Hatamizadeh.2024` evaluated via a chunked triangular solve :cite:`Yang.Wang.Zhang.ea.2024`, and conclude with a unified view of sequence memories as online regression solvers.
+答案是*先读后写*：先算出记忆当前对 $\mathbf{k}_t$ 的预测（$\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}\mathbf{k}_t$），然后只写入预测误差 $\beta_t(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$。这条 *delta 规则* :cite:`Widrow.Hoff.1960,Schlag.Irie.Schmidhuber.2021` 在前向传播中，对平方召回损失 $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ 执行一步在线梯度下降。下面我们先推导 delta 规则的投影几何，在随机键与相关键上分别度量它的重绑定收益与信号侵蚀代价，再把它与 `GatedDeltaNet` :cite:`Yang.Kautz.Hatamizadeh.2024` 中的标量衰减结合（后者通过分块三角求解 :cite:`Yang.Wang.Zhang.ea.2024` 求值），最后以“序列记忆即在线回归求解器”的统一视角收尾。
 
 ```{.python .input #deltanet-the-delta-rule}
 %%tab pytorch
@@ -26,11 +26,11 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Additive Writes
+## 加性写入
 
-### A Key Written Twice
+### 被写两次的键
 
-First let us quantify how additive writes fail when a key is rebound. If a unit key $\mathbf{k}$ is written $R$ times with values $\mathbf{v}^{(1)}, \ldots, \mathbf{v}^{(R)}$, an additive memory returns their unweighted sum:
+首先我们量化一下：当一个键被重绑定时，加性写入为何失效。若单位键 $\mathbf{k}$ 被写入 $R$ 次，值为 $\mathbf{v}^{(1)}, \ldots, \mathbf{v}^{(R)}$，加性记忆返回的是它们的无权求和：
 
 $$
 \mathbf{S}\mathbf{k} = \mathbf{v}^{(1)} + \mathbf{v}^{(2)} + \cdots +
@@ -38,9 +38,9 @@ $$
 $$
 :eqlabel:`eq_dn-superposition`
 
-plus cross-key interference $\sum_i (\mathbf{k}_i^\top \mathbf{k})\mathbf{v}_i$. A scalar decay $a_t \in (0, 1)$ attenuates older values relative to newer ones, but it decays *all* keys of the same age indiscriminately—fading facts that were written once just as fast as stale values of rebound keys (Exercise :exref:`ex_dn-decay`).
+再加上跨键干扰 $\sum_i (\mathbf{k}_i^\top \mathbf{k})\mathbf{v}_i$。标量衰减 $a_t \in (0, 1)$ 会相对于较新的值削弱较旧的值，但它会不加区分地衰减*所有*同龄的键——把只写过一次的事实与重绑定键的过时值以同样快的速度淡出（练习 :exref:`ex_dn-decay`）。
 
-To isolate rebinding from cross-key interference, `overwrite_recall` tests 8 mutually orthonormal keys in $\mathbb{R}^{64}$, writing each key $R \in \{1, 2, 4, 8\}$ times with values drawn from a 32-vector unit codebook and measuring how often the nearest codebook neighbor to $\mathbf{S}\mathbf{k}$ matches the latest value $\mathbf{v}^{(R)}$.
+为了把重绑定与跨键干扰分开，`overwrite_recall` 在 $\mathbb{R}^{64}$ 中测试 8 个相互正交归一的键，把每个键写 $R \in \{1, 2, 4, 8\}$ 次，其值取自一个含 32 个单位向量的码本，并统计 $\mathbf{S}\mathbf{k}$ 在码本中的最近邻与最新值 $\mathbf{v}^{(R)}$ 相符的频率。
 
 ```{.python .input #deltanet-a-key-written-twice-1}
 %%tab pytorch, jax
@@ -69,13 +69,13 @@ print('additive:', ' '.join(f'{overwrite_recall(additive, R):.2f}'
                             for R in writes))
 ```
 
-Even with zero interference between the 8 orthonormal keys in $\mathbb{R}^{64}$, additive recall drops from $1.00$ at $R = 1$ to $0.51$ at $R = 2$ (a coin toss between the two summed values) and $0.21$ at $R = 8$ (Exercise :exref:`ex_dn-order`).
+即便 $\mathbb{R}^{64}$ 中这 8 个正交归一键之间毫无干扰，加性召回率仍从 $R = 1$ 时的 $1.00$ 降到 $R = 2$ 时的 $0.51$（在两个相加值之间相当于掷硬币），并在 $R = 8$ 时降到 $0.21$（练习 :exref:`ex_dn-order`）。
 
-## Writes as Gradient Steps
+## 写入即梯度步
 
-### The Delta Rule
+### Delta 规则
 
-To replace the value bound to $\mathbf{k}_t$ while disturbing other directions as little as possible, we measure the memory's squared prediction error on the incoming pair $(\mathbf{k}_t, \mathbf{v}_t)$:
+为了替换绑定在 $\mathbf{k}_t$ 上的值、同时尽量少扰动其他方向，我们度量记忆在到来对 $(\mathbf{k}_t, \mathbf{v}_t)$ 上的平方预测误差：
 
 $$
 \ell_t(\mathbf{S}) = \tfrac{1}{2}\, \|\mathbf{S}\mathbf{k}_t -
@@ -83,7 +83,7 @@ $$
 $$
 :eqlabel:`eq_dn-recall-loss`
 
-and take one gradient descent step $\mathbf{S}_t = \mathbf{S}_{t-1} - \beta_t \nabla_{\mathbf{S}} \ell_t(\mathbf{S}_{t-1})$ with step size (*write strength*) $\beta_t$:
+并取一步梯度下降 $\mathbf{S}_t = \mathbf{S}_{t-1} - \beta_t \nabla_{\mathbf{S}} \ell_t(\mathbf{S}_{t-1})$，步长（*写入强度*）为 $\beta_t$：
 
 $$
 \mathbf{S}_t = \mathbf{S}_{t-1} - \beta_t (\mathbf{S}_{t-1}\mathbf{k}_t -
@@ -91,11 +91,11 @@ $$
 $$
 :eqlabel:`eq_dn-delta`
 
-This is the *delta rule* :cite:`Widrow.Hoff.1960,Schlag.Irie.Schmidhuber.2021`: read the current prediction $\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}\mathbf{k}_t$, and add the rank-one correction $\beta_t(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$. Notice that this gradient step occurs *inside the forward pass* on every token at both training and inference time. For a unit key $\|\mathbf{k}_t\| = 1$, querying $\mathbf{k}_t$ immediately after :eqref:`eq_dn-delta` returns $\mathbf{S}_t \mathbf{k}_t = (1 - \beta_t)\hat{\mathbf{v}}_t + \beta_t \mathbf{v}_t$—an exact replacement when $\beta_t = 1$ and a convex blend when $\beta_t \in (0, 1)$. (By contrast, the additive write $\mathbf{v}_t \mathbf{k}_t^\top$ is a gradient ascent step on the linear alignment $\mathbf{v}_t^\top \mathbf{S}\mathbf{k}_t$, which has no saturation point.)
+这就是 *delta 规则* :cite:`Widrow.Hoff.1960,Schlag.Irie.Schmidhuber.2021`：先读出当前预测 $\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}\mathbf{k}_t$，再加上秩一修正 $\beta_t(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$。注意，这一步梯度发生在*前向传播内部*，无论训练还是推理，每个词元都要执行一次。对于单位键 $\|\mathbf{k}_t\| = 1$，在 :eqref:`eq_dn-delta` 之后立即查询 $\mathbf{k}_t$ 会得到 $\mathbf{S}_t \mathbf{k}_t = (1 - \beta_t)\hat{\mathbf{v}}_t + \beta_t \mathbf{v}_t$——$\beta_t = 1$ 时是精确替换，$\beta_t \in (0, 1)$ 时是凸组合。（相比之下，加性写入 $\mathbf{v}_t \mathbf{k}_t^\top$ 是对线性对齐度 $\mathbf{v}_t^\top \mathbf{S}\mathbf{k}_t$ 的一步梯度上升，它没有饱和点。）
 
-### The Transition
+### 转移矩阵
 
-Factoring $\mathbf{S}_{t-1}$ out of :eqref:`eq_dn-delta` exposes the matrix transition applied to the existing memory:
+把 $\mathbf{S}_{t-1}$ 从 :eqref:`eq_dn-delta` 中提出，即可看到作用在既有记忆上的矩阵转移：
 
 $$
 \mathbf{S}_t = \mathbf{S}_{t-1}(\mathbf{I} - \beta_t \mathbf{k}_t
@@ -103,26 +103,26 @@ $$
 $$
 :eqlabel:`eq_dn-transition`
 
-For a unit key $\mathbf{k}_t$, the symmetric matrix $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ fixes every subspace orthogonal to $\mathbf{k}_t$ (eigenvalue $1$) and scales the direction $\mathbf{k}_t$ by eigenvalue $1 - \beta_t$ (:numref:`fig_dn-geometry`):
+对于单位键 $\mathbf{k}_t$，对称矩阵 $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ 固定与 $\mathbf{k}_t$ 正交的每个子空间（特征值为 $1$），并把 $\mathbf{k}_t$ 方向按特征值 $1 - \beta_t$ 缩放（:numref:`fig_dn-geometry`）：
 
-- $\beta_t = 0$: identity (no write);
-- $\beta_t \in (0, 1)$: partial contraction along $\mathbf{k}_t$;
-- $\beta_t = 1$: orthogonal projection $\mathbf{I} - \mathbf{k}_t \mathbf{k}_t^\top$, completely erasing the $\mathbf{k}_t$ component before writing $\mathbf{v}_t \mathbf{k}_t^\top$;
-- $\beta_t = 2$: Householder reflection $\mathbf{I} - 2\mathbf{k}_t \mathbf{k}_t^\top$ (eigenvalue $-1$), reversing the sign along $\mathbf{k}_t$.
+- $\beta_t = 0$：恒等（不写入）；
+- $\beta_t \in (0, 1)$：沿 $\mathbf{k}_t$ 的部分收缩；
+- $\beta_t = 1$：正交投影 $\mathbf{I} - \mathbf{k}_t \mathbf{k}_t^\top$，在写入 $\mathbf{v}_t \mathbf{k}_t^\top$ 之前彻底抹去 $\mathbf{k}_t$ 分量；
+- $\beta_t = 2$：Householder 反射 $\mathbf{I} - 2\mathbf{k}_t \mathbf{k}_t^\top$（特征值为 $-1$），沿 $\mathbf{k}_t$ 翻转符号。
 
-![The transition $\mathbf{I} - \beta\mathbf{k}\mathbf{k}^\top$ acting on a vector $\mathbf{s}$ in the plane spanned by a unit key $\mathbf{k}$ and an orthogonal direction. The component along $\mathbf{k}$ is multiplied by $1 - \beta$: kept at $\beta = 0$, halved at $\beta = 0.5$, removed at $\beta = 1$, and reversed at $\beta = 2$. The orthogonal component is unchanged.](../img/mdl-modernrnn-delta-geometry.svg)
+![转移 $\mathbf{I} - \beta\mathbf{k}\mathbf{k}^\top$ 在由单位键 $\mathbf{k}$ 与一个正交方向张成的平面上作用于向量 $\mathbf{s}$。沿 $\mathbf{k}$ 的分量乘以 $1 - \beta$：$\beta = 0$ 时保留，$\beta = 0.5$ 时减半，$\beta = 1$ 时移除，$\beta = 2$ 时反向。正交分量保持不变。](../img/mdl-modernrnn-delta-geometry.svg)
 :label:`fig_dn-geometry`
 
-Two consequences follow from the eigenvalue $1 - \beta_t\|\mathbf{k}_t\|^2$:
+由特征值 $1 - \beta_t\|\mathbf{k}_t\|^2$ 可得到两个推论：
 
-1. **Unit-norm keys prevent instability:** With $\|\mathbf{k}_t\| = 1$ and $\beta_t \in [0, 2]$, all eigenvalues of the transition lie in $[-1, 1]$, so homogeneous memory states never blow up geometrically.
-2. **Negative eigenvalues enable modulo-2 counting (parity):** When $\beta_t \in [0, 1]$, all transition eigenvalues are non-negative, which in finite precision cannot track parity over arbitrary sequence lengths :cite:`Grazzi.Siems.Franke.ea.2025`. Extending $\beta_t$ to $2$ allows reflections (eigenvalue $-1$) that toggle a stored state on each counted token, computing exact parity at any length. :numref:`subsec_dn-state-tracking` tests whether a trained layer finds this solution.
+1. **单位范数键可防止不稳定：** 当 $\|\mathbf{k}_t\| = 1$ 且 $\beta_t \in [0, 2]$ 时，转移的所有特征值都落在 $[-1, 1]$ 内，因此齐次记忆状态不会按几何级数爆炸。
+2. **负特征值使模 2 计数（奇偶性）成为可能：** 当 $\beta_t \in [0, 1]$ 时，转移的所有特征值非负，在有限精度下无法在任意序列长度上跟踪奇偶性 :cite:`Grazzi.Siems.Franke.ea.2025`。把 $\beta_t$ 扩展到 $2$ 就允许反射（特征值 $-1$），可在每个被计数的词元上翻转某个已存状态，从而在任意长度上精确计算奇偶性。:numref:`subsec_dn-state-tracking` 检验训练出的层能否找到这一解。
 
-### The Cost of Correction
+### 修正的代价
 
-On orthonormal keys, $\beta_t = 1$ erases stale values on rebound keys without touching any other key. What happens when $n > d_k$ or keys are random unit vectors so that distinct keys $\mathbf{k}_i$ and $\mathbf{k}_t$ have non-zero overlap $\mathbf{k}_t^\top \mathbf{k}_i$? Each subsequent delta step along $\mathbf{k}_t$ projects out the $\mathbf{k}_t$-component of $\mathbf{v}_i \mathbf{k}_i^\top$, shrinking key $i$'s stored signal by $1 - (\mathbf{k}_t^\top \mathbf{k}_i)^2 \approx 1 - 1/d_k$ per step—so after $m$ later writes, only $(1 - 1/d_k)^m \approx e^{-m/d_k}$ of an old pair's signal survives.
+在正交归一键上，$\beta_t = 1$ 会抹掉重绑定键上的过时值，而完全不碰其他键。那么当 $n > d_k$，或者键是随机单位向量、使得不同键 $\mathbf{k}_i$ 与 $\mathbf{k}_t$ 有非零重叠 $\mathbf{k}_t^\top \mathbf{k}_i$ 时，又会怎样？此后每一次沿 $\mathbf{k}_t$ 的 delta 步都会投影掉 $\mathbf{v}_i \mathbf{k}_i^\top$ 的 $\mathbf{k}_t$ 分量，使键 $i$ 存储的信号每步缩小 $1 - (\mathbf{k}_t^\top \mathbf{k}_i)^2 \approx 1 - 1/d_k$——因此在之后的 $m$ 次写入后，旧对只剩 $(1 - 1/d_k)^m \approx e^{-m/d_k}$ 的信号。
 
-To see when targeted erasure helps and when it hurts, `delta_rule(beta)` implements online delta writes and `correction_cost` measures both squared read error and nearest-neighbor recall at width $d = 64$ across multiple write rounds and key correlations:
+为了看清定向抹除何时有益、何时有害，`delta_rule(beta)` 实现在线 delta 写入，`correction_cost` 则在宽度 $d = 64$ 上度量多轮写入与多种键相关性下的平方读出误差和最近邻召回率：
 
 ```{.python .input #deltanet-what-correction-costs-1}
 %%tab pytorch, jax
@@ -159,7 +159,7 @@ def correction_cost(memories, num_keys, writes=1, orthonormal=False, rho=0,
             {name: r / trials for name, r in recall.items()})
 ```
 
-We compare four memory rules (`additive`, `delta, β = 1`, `delta, β = 0.5`, and offline `least squares`, where `np.linalg.lstsq` minimizes $\sum_{s} \|\mathbf{S}\mathbf{k}_s - \mathbf{v}_s\|^2$ over all pairs simultaneously) across three regimes: (1) 8 orthonormal keys written 4 times each, (2) $n \in \{32, 64, 128, 256\}$ independent random unit keys written once, and (3) 64 correlated keys ($\rho = 0.5$) written once:
+我们在三种场景下比较四条记忆规则（`additive`、`delta, β = 1`、`delta, β = 0.5`，以及离线 `least squares`，其中 `np.linalg.lstsq` 同时对所有对最小化 $\sum_{s} \|\mathbf{S}\mathbf{k}_s - \mathbf{v}_s\|^2$）：(1) 8 个正交归一键各写 4 次；(2) $n \in \{32, 64, 128, 256\}$ 个相互独立的随机单位键各写一次；(3) 64 个相关键（$\rho = 0.5$）各写一次：
 
 ```{.python .input #deltanet-what-correction-costs-2}
 %%tab pytorch, jax
@@ -179,17 +179,17 @@ for i, measure in enumerate(['squared read error', 'recall']):
                                      for name in memories))
 ```
 
-The table highlights the trade-off of online projection:
+表中凸显了在线投影的权衡：
 
-- **Rebinding (`8 orthonormal keys, 4 writes`):** `delta` achieves $1.00$ recall at both $\beta = 1$ and $\beta = 0.5$ (squared error $0.00$ and $0.33$), whereas `additive` and unweighted `least squares` average all 4 values bound to each key and score just $0.28$.
-- **Correlated keys (`64 keys, ρ = 0.5`):** Because every key shares a common direction, `additive` piles every value onto that shared component (squared error $5.82$, recall $0.54$), whereas `delta` subtracts the prediction along the shared direction before writing (recall $0.77$ at $\beta = 1$ and $0.89$ at $\beta = 0.5$).
-- **Crowded independent keys (`128 keys`, `256 keys`):** Here `delta, β = 1` has lower squared error than `additive` ($1.06$ vs. $1.99$ at $n = 128$), yet *lower* nearest-neighbor recall ($0.53$ vs. $0.96$). Why? Because shrinking old reads toward $\mathbf{0}$ lowers their squared error toward $\|\mathbf{0} - \mathbf{v}_j\|^2 = 1$ while eroding the signal of early pairs relative to later ones. Using a gentler step $\beta = 0.5$ recovers both lower squared error ($0.67$) and much higher recall ($0.82$), motivating making $\beta_t$ an input-dependent gate so the network can use $\beta_t \approx 1$ to overwrite a rebound key and smaller $\beta_t$ when accumulating facts.
+- **重绑定（`8 orthonormal keys, 4 writes`）：** `delta` 在 $\beta = 1$ 与 $\beta = 0.5$ 时都达到 $1.00$ 的召回率（平方误差为 $0.00$ 与 $0.33$），而 `additive` 与无权 `least squares` 把每个键上绑定的 4 个值取平均，只有 $0.28$。
+- **相关键（`64 keys, ρ = 0.5`）：** 由于每个键都共享一个公共方向，`additive` 把所有值都堆到该共享分量上（平方误差 $5.82$，召回率 $0.54$），而 `delta` 在写入前先减去沿共享方向的预测（$\beta = 1$ 时召回率 $0.77$，$\beta = 0.5$ 时 $0.89$）。
+- **拥挤的独立键（`128 keys`、`256 keys`）：** 这里 `delta, β = 1` 的平方误差比 `additive` 更低（$n = 128$ 时为 $1.06$ 对 $1.99$），但最近邻召回率却*更低*（$0.53$ 对 $0.96$）。为什么？因为把旧的读出值压缩向 $\mathbf{0}$，会让它们的平方误差趋近 $\|\mathbf{0} - \mathbf{v}_j\|^2 = 1$，同时又侵蚀了早期对的信号。采用更温和的步长 $\beta = 0.5$ 既能得到更低的平方误差（$0.67$），又能得到高得多的召回率（$0.82$）；这促使我们把 $\beta_t$ 做成依赖输入的门控，使网络可以用 $\beta_t \approx 1$ 覆盖被重绑定的键，而在累积事实时使用更小的 $\beta_t$。
 
-## Gated DeltaNet
+## 门控 DeltaNet
 
-### Decay and Correction
+### 衰减与修正
 
-Because the delta rule modifies $\mathbf{S}_{t-1}$ only along the current key $\mathbf{k}_t$, directions orthogonal to recent keys never decay on their own. *Gated DeltaNet* :cite:`Yang.Kautz.Hatamizadeh.2024` combines an input-dependent scalar decay $a_t \in (0, 1)$ (for global forgetting) with the delta rule's rank-one directional update (for targeted key overwriting):
+由于 delta 规则只沿当前键 $\mathbf{k}_t$ 修改 $\mathbf{S}_{t-1}$，与近期键正交的方向永远不会自行衰减。*门控 DeltaNet* :cite:`Yang.Kautz.Hatamizadeh.2024` 把依赖输入的标量衰减 $a_t \in (0, 1)$（用于全局遗忘）与 delta 规则的秩一方向更新（用于定向覆盖键）结合起来：
 
 $$
 \mathbf{S}_t = a_t\, \mathbf{S}_{t-1}(\mathbf{I} - \beta_t
@@ -197,14 +197,14 @@ $$
 $$
 :eqlabel:`eq_dn-gated`
 
-The two gates do different jobs, and their joint settings give the layer three ways to treat a new pair (:numref:`fig_dn-gate-modes`). With $a_t$ near zero the layer flushes everything it has stored and keeps only the new pair, which is the right response to a change of topic. With $a_t \approx 1$ and $\beta_t = 1$ it replaces the value under the current key and leaves orthogonal keys untouched, as in the rebinding test above. With $a_t \approx 1$ and a small $\beta_t$ it moves the read only part of the way toward the new value, so that several writes under similar keys are averaged rather than the last one winning.
+两个门各司其职，它们的联合设置让该层有三种方式处理新到的对（:numref:`fig_dn-gate-modes`）。当 $a_t$ 接近零时，该层清空已存储的一切，只保留新的对，这正是话题切换时应有的反应。当 $a_t \approx 1$ 且 $\beta_t = 1$ 时，它替换当前键下的值而不动正交键，正如上面的重绑定实验。当 $a_t \approx 1$ 且 $\beta_t$ 较小时，它只把读出值向新值移动一部分，于是相似键下的多次写入会被平均，而不是最后一次获胜。
 
-![One step of Gated DeltaNet on a $2 \times 2$ memory under three settings of its gates. The arrows are the reads along the current key $\mathbf{k}_t$ (blue) and along an orthogonal key (purple), before the step (dashed) and after it (solid). A decay $a_t$ near zero flushes the memory, and only the new pair remains. With $a_t \approx 1$, a write strength $\beta_t = 1$ replaces the value under $\mathbf{k}_t$ by $\mathbf{v}_t$ and leaves the other key alone, while a small $\beta_t$ moves the read only part of the way toward $\mathbf{v}_t$.](../img/mdl-modernrnn-gated-delta-modes.svg)
+![门控 DeltaNet 在其门的三种设置下、于 $2 \times 2$ 记忆上的一步。箭头是沿当前键 $\mathbf{k}_t$（蓝色）与沿一个正交键（紫色）的读出，分别在步前（虚线）与步后（实线）测量。接近零的衰减 $a_t$ 会冲刷记忆，只留下新的对。当 $a_t \approx 1$ 时，写入强度 $\beta_t = 1$ 把 $\mathbf{k}_t$ 下的值替换为 $\mathbf{v}_t$ 且不动另一个键，而较小的 $\beta_t$ 只把读出值向 $\mathbf{v}_t$ 移动一部分。](../img/mdl-modernrnn-gated-delta-modes.svg)
 :label:`fig_dn-gate-modes`
 
-### Chunked Computation
+### 分块计算
 
-Because the transition $a_t(\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top)$ is a $d_k \times d_k$ matrix rather than a scalar, a naive token-level scan would multiply $d_k \times d_k$ matrices at $O(T d_k^3)$ cost. :citet:`Yang.Wang.Zhang.ea.2024` showed how to evaluate :eqref:`eq_dn-gated` in chunks of size $m$ using the *WY representation*. Rewrite :eqref:`eq_dn-gated` as an additive decayed update $\mathbf{S}_t = a_t \mathbf{S}_{t-1} + \mathbf{u}_t \mathbf{k}_t^\top$ with *effective corrected value* $\mathbf{u}_t = \beta_t(\mathbf{v}_t - a_t \mathbf{S}_{t-1}\mathbf{k}_t)$. Inside a chunk of length $m$ starting from initial state $\mathbf{S}_0$, unrolling $a_t \mathbf{S}_{t-1}\mathbf{k}_t = \gamma_t \mathbf{S}_0 \mathbf{k}_t + \sum_{s < t} L_{ts}(\mathbf{k}_s^\top \mathbf{k}_t)\mathbf{u}_s$ (where $L_{ts} = \prod_{r=s+1}^t a_r$ and $\gamma_t = \prod_{r=1}^t a_r$) yields a strictly lower-triangular $m \times m$ linear system for the chunk's corrected values $\mathbf{u}_1, \ldots, \mathbf{u}_m$:
+由于转移 $a_t(\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top)$ 是一个 $d_k \times d_k$ 矩阵而非标量，朴素的词元级扫描需要以 $O(T d_k^3)$ 的代价做 $d_k \times d_k$ 矩阵乘法。:citet:`Yang.Wang.Zhang.ea.2024` 说明了如何借助 *WY 表示*，以大小为 $m$ 的块来计算 :eqref:`eq_dn-gated`。把 :eqref:`eq_dn-gated` 改写为加性衰减更新 $\mathbf{S}_t = a_t \mathbf{S}_{t-1} + \mathbf{u}_t \mathbf{k}_t^\top$，其中*有效修正值*为 $\mathbf{u}_t = \beta_t(\mathbf{v}_t - a_t \mathbf{S}_{t-1}\mathbf{k}_t)$。在长度为 $m$、从初始状态 $\mathbf{S}_0$ 出发的块内，展开 $a_t \mathbf{S}_{t-1}\mathbf{k}_t = \gamma_t \mathbf{S}_0 \mathbf{k}_t + \sum_{s < t} L_{ts}(\mathbf{k}_s^\top \mathbf{k}_t)\mathbf{u}_s$（其中 $L_{ts} = \prod_{r=s+1}^t a_r$，$\gamma_t = \prod_{r=1}^t a_r$），就得到关于该块修正值 $\mathbf{u}_1, \ldots, \mathbf{u}_m$ 的严格下三角 $m \times m$ 线性方程组：
 
 $$
 \mathbf{u}_t + \beta_t \sum_{s < t} L_{ts}\, (\mathbf{k}_s^\top
@@ -212,7 +212,7 @@ $$
 \mathbf{S}_0\mathbf{k}_t\big).
 $$
 
-Because the right-hand side is affine in $\mathbf{S}_0$, `delta_rule_writes` solves the unit-lower-triangular $m \times m$ system $\mathbf{M} = \mathbf{I} + \textrm{diag}(\boldsymbol{\beta})\,\textrm{tril}_{-1}(\mathbf{L} \odot \mathbf{K}\mathbf{K}^\top)$ in parallel across all chunks and heads for two right-hand sides, $\mathbf{W} = \mathbf{M}^{-1}(\boldsymbol{\beta} \odot \mathbf{V})$ and $\mathbf{Z} = \mathbf{M}^{-1}((\boldsymbol{\beta} \odot \boldsymbol{\gamma}) \odot \mathbf{K})$, so that $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ once $\mathbf{S}_0$ is known.
+由于右端关于 $\mathbf{S}_0$ 是仿射的，`delta_rule_writes` 可对所有块和所有头并行地求解单位下三角 $m \times m$ 方程组 $\mathbf{M} = \mathbf{I} + \textrm{diag}(\boldsymbol{\beta})\,\textrm{tril}_{-1}(\mathbf{L} \odot \mathbf{K}\mathbf{K}^\top)$（针对两个右端）：$\mathbf{W} = \mathbf{M}^{-1}(\boldsymbol{\beta} \odot \mathbf{V})$ 与 $\mathbf{Z} = \mathbf{M}^{-1}((\boldsymbol{\beta} \odot \boldsymbol{\gamma}) \odot \mathbf{K})$，从而一旦 $\mathbf{S}_0$ 已知，就有 $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$。
 
 ```{.python .input #deltanet-chunked-computation-1}
 %%tab pytorch
@@ -248,7 +248,7 @@ def delta_rule_writes(K, V, beta, log_a):  #@save
     return W, Z
 ```
 
-Substituting $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ into the chunk-end state $\mathbf{S}_m = \gamma_m \mathbf{S}_0 + \mathbf{U}^\top \mathbf{D}\mathbf{K}$ (where $\mathbf{D}$ is the diagonal matrix of decays to the end of the chunk) expresses the chunk transition as an affine matrix recurrence across the $T / m$ chunks:
+把 $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ 代入块末状态 $\mathbf{S}_m = \gamma_m \mathbf{S}_0 + \mathbf{U}^\top \mathbf{D}\mathbf{K}$（其中 $\mathbf{D}$ 是到块末为止各衰减构成的对角矩阵），就把块转移表示成跨 $T / m$ 个块的仿射矩阵递推：
 
 $$
 \mathbf{S}_m = \mathbf{S}_0 \mathbf{A} + \mathbf{W}^\top \mathbf{D}
@@ -256,7 +256,7 @@ $$
 \mathbf{D} \mathbf{K}.
 $$
 
-Scanning $(\mathbf{A}, \mathbf{W}^\top \mathbf{D}\mathbf{K})$ across the $T / m$ chunks costs only $(T/m) d_k^3$ operations (matching the intra-chunk $O(T d_k^2)$ matrix products when $m \approx d_k$), after which $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ and all outputs $\mathbf{Y}$ follow in one batched matrix product.
+在 $T / m$ 个块上扫描 $(\mathbf{A}, \mathbf{W}^\top \mathbf{D}\mathbf{K})$ 只需 $(T/m) d_k^3$ 次运算（当 $m \approx d_k$ 时与块内 $O(T d_k^2)$ 的矩阵乘法相当），随后用一次批量矩阵乘法即可得到 $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ 与全部输出 $\mathbf{Y}$。
 
 ```{.python .input #deltanet-chunked-computation-2}
 %%tab pytorch
@@ -313,7 +313,7 @@ def chunked_delta_rule(Q, K, V, beta, log_a, chunk_size):  #@save
     return Y.reshape(B, T, -1)
 ```
 
-To verify `chunked_delta_rule`, we first implement the sequential token-by-token reference `delta_rule_recurrent`:
+为了验证 `chunked_delta_rule`，我们先实现逐词元的串行参考实现 `delta_rule_recurrent`：
 
 ```{.python .input #deltanet-chunked-computation-4}
 %%tab pytorch
@@ -340,7 +340,7 @@ def delta_rule_recurrent(Q, K, V, beta, a):
     return jax.lax.scan(step, S, (Q, K, V, beta, a))[1]
 ```
 
-We now compare `chunked_delta_rule` at chunk sizes $m \in \{16, 64\}$ against `delta_rule_recurrent` on a random sequence of length $T = 256$ with unit-normalized keys:
+现在我们在长度为 $T = 256$、键为单位归一化的随机序列上，把块大小 $m \in \{16, 64\}$ 的 `chunked_delta_rule` 与 `delta_rule_recurrent` 做对比：
 
 ```{.python .input #deltanet-chunked-computation-3}
 %%tab pytorch
@@ -377,11 +377,11 @@ with jax.default_matmul_precision('highest'):  # Full float32, not TF32
               f'{jnp.abs(Y_chunked - Y).max() / jnp.abs(Y).max():.1e}')
 ```
 
-The chunked algorithm matches the token-level recurrence to $\sim 10^{-7}$ relative error.
+分块算法与词元级递推的相对误差约为 $10^{-7}$，二者一致。
 
-### The Layer
+### 该层
 
-`GatedDeltaNet` subclasses `d2l.GatedLinearAttention` (:numref:`sec_matrix-state`), adding only the write-strength projection `W_beta` ($\beta_{t,h} = \sigma(\mathbf{w}_{\beta,h}^\top \mathbf{x}_t + b_{\beta,h}) \in (0, 1)$ per head) and overriding `memory` to call `chunked_delta_rule`. Every other component (the width-4 causal convolution, $\ell_2$-normalized queries and keys, scalar per-head decay, RMS head normalization, and SiLU output gate) is identical.
+`GatedDeltaNet` 继承 `d2l.GatedLinearAttention`（:numref:`sec_matrix-state`），只增加了写入强度投影 `W_beta`（每个头 $\beta_{t,h} = \sigma(\mathbf{w}_{\beta,h}^\top \mathbf{x}_t + b_{\beta,h}) \in (0, 1)$），并重写 `memory` 以调用 `chunked_delta_rule`。其余组件（宽度为 4 的因果卷积、$\ell_2$ 归一化的查询与键、逐头的标量衰减、RMS 头归一化以及 SiLU 输出门）完全相同。
 
 ```{.python .input #deltanet-the-layer}
 %%tab pytorch
@@ -416,9 +416,9 @@ class GatedDeltaNet(d2l.GatedLinearAttention):  #@save
         return chunked_delta_rule(Q, K, V, beta, log_a, self.chunk_size)
 ```
 
-### Rebinding
+### 重绑定
 
-Can a trained `GatedDeltaNet` layer overwrite rebound keys where `GatedLinearAttention` struggles? We test a single-block `SeqLM` ($d = 64$, 4 heads of dimension 16, initial decay timescales $[256, 2048]$) on `d2l.associative_recall` with 16 keys drawn from 128 and values from 16, where 8 of the 16 keys are rebound to a new value just 2 writes after their initial binding (`num_rebound=8, gap=2`). Keeping the gap short ensures the two bindings have nearly the same age, so global age-based decay cannot easily separate the new value from the stale one without also forgetting keys written only once. (We use a single block because a two-block additive model can approximate one delta step across depth; see Exercise :exref:`ex_dn-rebinding`.)
+训练好的 `GatedDeltaNet` 层能否在 `GatedLinearAttention` 力所不及之处覆盖被重绑定的键？我们在 `d2l.associative_recall` 上测试单块 `SeqLM`（$d = 64$，4 个维度为 16 的头，初始衰减时间尺度 $[256, 2048]$），其中 16 个键从 128 个中抽取、值从 16 个中抽取，且 16 个键里有 8 个在初次绑定仅仅 2 次写入之后就被重绑定到新值（`num_rebound=8, gap=2`）。让间隔保持很短，可确保两次绑定年龄几乎相同，于是基于年龄的全局衰减无法轻易把新值与过时值分开，除非连只写过一次的键也一并遗忘。（我们使用单块，是因为双块加性模型可以跨深度近似一步 delta；见练习 :exref:`ex_dn-rebinding`。）
 
 ```{.python .input #deltanet-rebinding-1}
 %%tab pytorch
@@ -440,7 +440,7 @@ def rebinding_model(layer, num_hiddens=64, num_heads=4,
         rngs=rngs)], rngs=rngs)
 ```
 
-Using `recall_by_kind` to separate accuracy on rebound keys (`rebound`) from keys written only once (`~rebound`), we train two seeds each of `GatedLinearAttention` and `GatedDeltaNet` on the 16-pair rebinding task:
+我们用 `recall_by_kind` 把重绑定键（`rebound`）上的准确率与只写过一次的键（`~rebound`）上的准确率分开，在 16 对的重绑定任务上各训练 `GatedLinearAttention` 与 `GatedDeltaNet` 的两个随机种子：
 
 ```{.python .input #deltanet-rebinding-2}
 %%tab pytorch, jax
@@ -466,16 +466,16 @@ for name, layer in (('gated linear attention', d2l.GatedLinearAttention),
           f'{twice[0]:11.3f} {twice[1]:.3f}{once[0]:11.3f} {once[1]:.3f}')
 ```
 
-Adding the 260-parameter `W_beta` head raises recall on rebound keys from about $0.9$ (`gated linear attention`) to $0.96$ or more (`Gated DeltaNet`), bringing rebound keys within about $2$ percentage points of keys written only once.
+加入这个含 260 个参数的 `W_beta` 头，把重绑定键上的召回率从约 $0.9$（`gated linear attention`）提升到 $0.96$ 及以上（`Gated DeltaNet`），使重绑定键与只写过一次的键相差不到约 $2$ 个百分点。
 
-### State Tracking
+### 状态跟踪
 :label:`subsec_dn-state-tracking`
 
-Every experiment so far asked a memory to store something and to return it later. A different demand is to *track* a state that every token may change: which cup hides the ball after a series of swaps, whether a quotation is open, or, in the simplest case, whether the number of ones read so far is odd or even. Parity needs a single bit of state. A 1 flips it and a 0 leaves it alone. Nothing has to be kept for long, but nothing may be skipped either, since one missed bit makes every later answer wrong.
+到目前为止的每个实验都要求记忆存下某样东西，之后再取回。另一种不同的要求是*跟踪*一个每个词元都可能改变的状态：一系列交换之后球藏在哪个杯子下、一个引号是否处于打开状态，或者在最简单的情形下，至今读到的 1 的个数是奇数还是偶数。奇偶性只需一个比特的状态：遇到 1 就翻转它，遇到 0 就保持不变。没有什么需要长期保存，但也不能跳过任何一步，因为漏掉一个比特就会让之后的所有答案都出错。
 
-A GRU solves this task the way a program would. Its gates see the previous state $\mathbf{h}_{t-1}$, so one step can compute "flip if the input is 1". The linear recurrences of this chapter gave that up for parallel training: their decays and writes depend on the input alone (:numref:`sec_linear-recurrence`). To flip a stored bit, such a recurrence has to multiply a coordinate of its state by a negative number, and the decay $\mathbf{z}_t \in (0, 1)$ of a minGRU can shrink a coordinate but never change its sign. The delta rule is under the same restriction as long as its write strength is a sigmoid, because the transition :eqref:`eq_dn-transition` then has an eigenvalue $1 - \beta_t \in (0, 1)$ along the key. With $\beta_t \in (0, 2)$ the eigenvalue can reach $-1$. A layer that writes a value $\mathbf{v}$ with $\beta_t = 2$ under one fixed key $\mathbf{k}$ on every 1, and writes nothing on a 0, changes its read by $\mathbf{S}_t\mathbf{k} = 2\mathbf{v} - \mathbf{S}_{t-1}\mathbf{k}$ on every 1. Starting from an empty memory, the read alternates between $2\mathbf{v}$ and $\mathbf{0}$, which is the parity.
+GRU 解决这个任务的方式就像一段程序。它的门能看到前一状态 $\mathbf{h}_{t-1}$，因此一步就能算出“若输入为 1 则翻转”。本章的线性递推为了并行训练放弃了这一点：它们的衰减和写入只依赖输入（:numref:`sec_linear-recurrence`）。要翻转一个已存的比特，这类递推必须把状态的某个坐标乘以一个负数，而 minGRU 的衰减 $\mathbf{z}_t \in (0, 1)$ 只能缩小坐标，永远无法改变其符号。只要写入强度是 sigmoid，delta 规则就受同样的限制，因为此时转移 :eqref:`eq_dn-transition` 沿键方向的特征值为 $1 - \beta_t \in (0, 1)$。当 $\beta_t \in (0, 2)$ 时，特征值可以到达 $-1$。若某层在每遇到一个 1 时，就在某个固定键 $\mathbf{k}$ 下以 $\beta_t = 2$ 写入值 $\mathbf{v}$，遇到 0 时不写入，那么每遇到 1，它的读出就改变 $\mathbf{S}_t\mathbf{k} = 2\mathbf{v} - \mathbf{S}_{t-1}\mathbf{k}$。从空记忆出发，读出在 $2\mathbf{v}$ 与 $\mathbf{0}$ 之间交替，这正是奇偶性。
 
-The construction exists, then, but does training find it? We train a `d2l.SeqLM` of two blocks and width 64, the depth :citet:`Grazzi.Siems.Franke.ea.2025` use for this task, on random strings of 64 bits to output, at every step, the parity of the bits so far. We then test it on strings of 256 bits, which separates a model that has learned the rule from one that has only fit the lengths it was trained on. Four mixers compete: a GRU, a minGRU, `GatedDeltaNet`, and `GatedDeltaNetReflect`, which doubles the sigmoid of the write strength and is otherwise the same layer. If the argument above is right, the GRU and the layer with $\beta_t \in (0, 2)$ should be correct at every position, including those beyond the training length, while the minGRU and the sigmoid delta rule should fail, and fall to the chance level of $0.5$ once the strings are longer than those they were trained on.
+那么这套构造是存在的，但训练能找到它吗？我们训练一个两层、宽度 64 的 `d2l.SeqLM`（:citet:`Grazzi.Siems.Franke.ea.2025` 在本任务中使用的深度），在 64 位的随机串上要求它在每一步输出截至当时的比特奇偶性。随后我们在 256 位的串上测试它，这能把真正学会规则的模型与只拟合了训练长度的模型区分开。四种混合器同台竞争：GRU、minGRU、`GatedDeltaNet`，以及 `GatedDeltaNetReflect`——后者把写入强度的 sigmoid 加倍，其余完全相同。如果上面的论证正确，GRU 与 $\beta_t \in (0, 2)$ 的那一层应在每个位置都正确，包括超出训练长度的位置；而 minGRU 与 sigmoid 型 delta 规则应当失败，并在串长超过训练长度后跌到 $0.5$ 的随机水平。
 
 ```{.python .input #deltanet-state-tracking-1}
 %%tab pytorch
@@ -569,7 +569,7 @@ def parity_model(mixer):  # Tokens and outputs: the bits 0 and 1
                      rngs=rngs)
 ```
 
-We train two runs of each mixer and report the accuracy on positions 1–64, the lengths seen in training, and on positions 65–256:
+我们为每种混合器训练两次，并报告在位置 1–64（训练中见过的长度）与位置 65–256 上的准确率：
 
 ```{.python .input #deltanet-state-tracking-2}
 %%tab pytorch, jax
@@ -579,13 +579,13 @@ for name, mixer in parity_mixers.items():
     print(f'{name:24s}{a:11.2f}/{c:.2f}{b:7.2f}/{e:.2f}')
 ```
 
-The GRU is correct at every position in both runs, at the training lengths and beyond them. The minGRU and the sigmoid delta rule are not. On the first 64 positions they sit above chance, the minGRU a little above $0.5$ and Gated DeltaNet at about $0.75$ to $0.8$, but neither has learned the rule: beyond position 64 both answer at $0.50$, a coin toss. Doubling the write strength changes this. `GatedDeltaNetReflect` reaches $1.00$ on the training lengths and keeps that accuracy out to 256 bits. This is the typical outcome and not a lucky pair of runs: of some fifty further runs, all but one generalized in this way, and the exception still scored about $0.9$ beyond position 64. Linearity, then, is not the obstacle. What the linear recurrences gave up is an update that depends on the state, and whether a matrix memory can track a state anyway is decided by the range of its transition's eigenvalues. The minGRU has neither a negative eigenvalue nor a gate that sees its state. A second block does not supply the missing sign, and the model fails.
+在两次运行中，GRU 在训练长度之内与之外都于每个位置正确。minGRU 与 sigmoid 型 delta 规则则不然。在前 64 个位置上它们高于随机水平——minGRU 略高于 $0.5$，Gated DeltaNet 约为 $0.75$ 到 $0.8$——但两者都没有学会规则：越过位置 64 后，二者都只答对 $0.50$，相当于掷硬币。把写入强度加倍改变了这一点。`GatedDeltaNetReflect` 在训练长度上达到 $1.00$，并把该准确率保持到 256 位。这是典型结果，而非运气好的两次运行：在另外约五十次运行中，除一次外都以这种方式泛化，而那一次例外在位置 64 之后仍取得了约 $0.9$ 的准确率。可见线性并不是障碍。线性递推放弃的是依赖状态的更新，而矩阵记忆能否照样跟踪状态，取决于其转移特征值的取值范围。minGRU 既没有负特征值，也没有能看到自身状态的门。第二块并不能补上缺失的符号，于是模型失败。
 
-The reflection is delicate, though. A doubled sigmoid only approaches $\beta_t = 2$, so every flip also shrinks the stored bit a little, and a run that stops short of 2 loses accuracy on long strings (Exercise :exref:`ex_dn-parity`). Harder state tracking, such as following several cups through their swaps, needs more than one reflection per token.
+不过这种反射很脆弱。加倍的 sigmoid 只能逼近 $\beta_t = 2$，因此每次翻转也会稍微缩小已存的比特，未能达到 2 的运行会在长串上损失准确率（练习 :exref:`ex_dn-parity`）。更难的状态跟踪——比如在多次交换中跟踪几个杯子——每个词元需要不止一次反射。
 
-## Memory as Regression
+## 记忆即回归
 
-Stepping back, every matrix memory in this chapter, as well as softmax attention, can be understood as fitting a regression predictor from keys $\mathbf{K}_t \in \mathbb{R}^{t \times d_k}$ to values $\mathbf{V}_t \in \mathbb{R}^{t \times d_v}$ on the fly as a sequence is read :cite:`Wang.Shi.Fox.2025`. The exact linear least-squares minimizer of $\sum_{s \le t} \|\mathbf{S}\mathbf{k}_s - \mathbf{v}_s\|^2$ is:
+退一步看，本章的每一种矩阵记忆，以及 softmax 注意力，都可以理解为在读取序列的过程中即时拟合一个从键 $\mathbf{K}_t \in \mathbb{R}^{t \times d_k}$ 到值 $\mathbf{V}_t \in \mathbb{R}^{t \times d_v}$ 的回归预测器 :cite:`Wang.Shi.Fox.2025`。$\sum_{s \le t} \|\mathbf{S}\mathbf{k}_s - \mathbf{v}_s\|^2$ 的精确线性最小二乘解为：
 
 $$
 \mathbf{S}_t^\star = \mathbf{V}_t^\top \mathbf{K}_t\,
@@ -593,114 +593,114 @@ $$
 $$
 :eqlabel:`eq_dn-least-squares`
 
-where $(\mathbf{K}_t^\top \mathbf{K}_t)^{-1}$ is replaced by the pseudoinverse when $t < d_k$. Look at the two factors of :eqref:`eq_dn-least-squares` (:numref:`tab_dn-regression`):
+其中当 $t < d_k$ 时，$(\mathbf{K}_t^\top \mathbf{K}_t)^{-1}$ 由伪逆代替。来看 :eqref:`eq_dn-least-squares` 的两个因子（:numref:`tab_dn-regression`）：
 
-- **Linear attention** keeps only the first factor, the unnormalized cross-moment $\mathbf{V}_t^\top \mathbf{K}_t = \sum_{s \le t} \mathbf{v}_s \mathbf{k}_s^\top$, omitting the Gram inverse $(\mathbf{K}_t^\top \mathbf{K}_t)^{-1}$ that decorrelates overlapping keys.
-- **The delta rule** takes one online stochastic gradient step per token toward :eqref:`eq_dn-least-squares`, while **Gated DeltaNet** adds weight decay ($a_t < 1$) before each step. Replacing the explicit gradient step by the proximal implicit step $\arg\min_{\mathbf{S}} \frac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|^2 + \frac{\beta_t}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ yields the normalized step size $\beta_t / (1 + \beta_t\|\mathbf{k}_t\|^2)$ of Longhorn :cite:`Liu.Wang.Wu.ea.2024` (Exercise :exref:`ex_dn-implicit`), while carrying $(\mathbf{K}_t^\top \mathbf{K}_t + \lambda\mathbf{I})^{-1}$ explicitly yields recursive least squares (Exercise :exref:`ex_dn-rls`).
-- **Softmax attention** performs *nonparametric* Nadaraya–Watson kernel regression (:numref:`sec_attention-pooling`) at query time over all stored pairs, avoiding parametric compression at the cost of an $O(t)$ KV cache.
+- **线性注意力**只保留第一个因子，即未归一化的互矩 $\mathbf{V}_t^\top \mathbf{K}_t = \sum_{s \le t} \mathbf{v}_s \mathbf{k}_s^\top$，而略去了对重叠键做去相关的 Gram 逆 $(\mathbf{K}_t^\top \mathbf{K}_t)^{-1}$。
+- **delta 规则**每个词元朝 :eqref:`eq_dn-least-squares` 走一步在线随机梯度，而 **Gated DeltaNet** 在每步之前加入权重衰减（$a_t < 1$）。把显式梯度步替换为近端隐式步 $\arg\min_{\mathbf{S}} \frac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|^2 + \frac{\beta_t}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$，就得到 Longhorn :cite:`Liu.Wang.Wu.ea.2024` 的归一化步长 $\beta_t / (1 + \beta_t\|\mathbf{k}_t\|^2)$（练习 :exref:`ex_dn-implicit`）；而显式携带 $(\mathbf{K}_t^\top \mathbf{K}_t + \lambda\mathbf{I})^{-1}$ 则得到递归最小二乘（练习 :exref:`ex_dn-rls`）。
+- **softmax 注意力**在查询时对所有已存对执行*非参数*的 Nadaraya–Watson 核回归（:numref:`sec_attention-pooling`），避免了参数化压缩，代价是需要 $O(t)$ 的 KV 缓存。
 
-The exact fit can also be kept up to date one pair at a time. Each pair changes $\mathbf{K}_t^\top \mathbf{K}_t$ by the rank-one term $\mathbf{k}_t\mathbf{k}_t^\top$, so the Sherman–Morrison formula (:numref:`subsec_mdl-block-matrices`) updates the inverse without a new matrix inversion. This is recursive least squares. It carries a second state of size $d_k \times d_k$ next to the memory (Exercise :exref:`ex_dn-rls`).
+精确拟合也可以每次一对地保持最新。每一对都以秩一项 $\mathbf{k}_t\mathbf{k}_t^\top$ 改变 $\mathbf{K}_t^\top \mathbf{K}_t$，因此 Sherman–Morrison 公式（:numref:`subsec_mdl-block-matrices`）无需重新求逆就能更新逆矩阵。这就是递归最小二乘。它在记忆之外还携带一个大小为 $d_k \times d_k$ 的第二状态（练习 :exref:`ex_dn-rls`）。
 
-:Memories as regressions on the pairs read so far.
+:记忆即对已读各对的回归。
 :label:`tab_dn-regression`
 
-| Memory | What it fits | How | State |
+| 记忆 | 拟合什么 | 如何做 | 状态 |
 | :-- | :-- | :-- | :-- |
-| Softmax attention | kernel-weighted average of all values | at query time | all pairs |
-| Linear attention | $\mathbf{V}^\top\mathbf{K}$, least squares without the key correction | one addition per pair | $d_v \times d_k$ |
-| Gated linear attention | the same, weighted toward recent pairs | one addition per pair | $d_v \times d_k$ |
-| Delta rule | least squares, approximately | one gradient step per pair | $d_v \times d_k$ |
-| Gated DeltaNet | least squares with weight decay, approximately | one gradient step per pair | $d_v \times d_k$ |
+| softmax 注意力 | 所有值的核加权平均 | 查询时 | 所有对 |
+| 线性注意力 | $\mathbf{V}^\top\mathbf{K}$，不含键修正的最小二乘 | 每对一次加法 | $d_v \times d_k$ |
+| 门控线性注意力 | 同上，但偏向较新的对 | 每对一次加法 | $d_v \times d_k$ |
+| delta 规则 | 近似最小二乘 | 每对一步梯度 | $d_v \times d_k$ |
+| 门控 DeltaNet | 带权重衰减的近似最小二乘 | 每对一步梯度 | $d_v \times d_k$ |
 
-In all these architectures, learning operates at two timescales: the *fast weights* of the state $\mathbf{S}_t$ fit the key–value associations of the current context during the forward pass, while the *slow weights* of the network ($\mathbf{W}_{qkv}, \mathbf{W}_a, \mathbf{W}_\beta, \ldots$) are trained across sequences by backpropagation to produce keys, values, queries, and step sizes that make that online fit effective. Even with an optimal write rule, however, a $d_v \times d_k$ matrix has finite rank and finite bit capacity; :numref:`sec_hybrids` measures that hard limit and shows how interleaving a small fraction of full attention layers lifts it.
+在所有这些架构中，学习都在两个时间尺度上进行：状态 $\mathbf{S}_t$ 的*快速权重*在前向传播中拟合当前上下文的键--值关联，而网络的*慢速权重*（$\mathbf{W}_{qkv}, \mathbf{W}_a, \mathbf{W}_\beta, \ldots$）则通过反向传播跨序列训练，以产生让这种在线拟合有效的键、值、查询与步长。然而，即便写入规则最优，一个 $d_v \times d_k$ 矩阵的秩与比特容量也都是有限的；:numref:`sec_hybrids` 度量了这一硬性上限，并展示了穿插少量全注意力层如何提升它。
 
-## Summary
+## 小结
 
-Because additive matrix memories superpose every write to the same key, querying a rebound key returns the sum of its old and new values. The delta rule reads the current prediction $\mathbf{S}_{t-1}\mathbf{k}_t$ before writing and adds only the error correction $\beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$—one online gradient descent step on $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ whose transition $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ selectively contracts the memory along $\mathbf{k}_t$. While targeted erasure outperforms additive writes whenever keys are rebound or correlated, aggressive erasure ($\beta_t = 1$) can erode earlier signals when many random keys overlap. `GatedDeltaNet` pairs an input-dependent write strength $\beta_t$ with a scalar head decay $a_t$ and evaluates the recurrence in parallel chunks via a lower-triangular solve (`delta_rule_writes`) and a chunk-level scan (`chunked_delta_rule`), reliably recovering rebound keys on associative recall.
+由于加性矩阵记忆把对同一个键的每次写入都叠加起来，查询一个被重绑定的键会返回其新旧值之和。delta 规则在写入之前先读出当前预测 $\mathbf{S}_{t-1}\mathbf{k}_t$，只加入误差修正 $\beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$——这是在 $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ 上的一步在线梯度下降，其转移 $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ 沿 $\mathbf{k}_t$ 选择性地收缩记忆。每当键被重绑定或相互相关时，定向抹除都优于加性写入；但当大量随机键重叠时，激进的抹除（$\beta_t = 1$）会侵蚀早先的信号。`GatedDeltaNet` 把依赖输入的写入强度 $\beta_t$ 与逐头的标量衰减 $a_t$ 配对，并通过下三角求解（`delta_rule_writes`）与块级扫描（`chunked_delta_rule`）在并行块中计算该递推，在联想召回上可靠地找回被重绑定的键。
 
-## Exercises
+## 练习
 
-1. **Order does not matter.** Show that the additive memory after a
-   sequence of writes does not depend on the order of the writes. Conclude
-   that no read rule, however clever, can recover the latest of $R$ values
-   written under one key from an additive memory alone, and compute the
-   recall that the best rule achieves when the $R$ values are distinct.
-   How does the measured recall after eight writes change when the codebook
-   grows from 32 to 1,024 values, and why?
+1. **顺序无关。** 证明一串写入之后的加性记忆
+   与写入的先后顺序无关。由此得出：无论读出规则多么巧妙，
+   都无法仅凭加性记忆找回同一个键下写入的 $R$ 个值中
+   最新的那一个；并计算当这 $R$ 个值互不相同时
+   最好的规则能达到的召回率。
+   当码本从 32 个值增大到 1,024 个值时，八次写入之后
+   测得的召回率会如何变化，为什么？
    :exlabel:`ex_dn-order`
 
-1. [code] **Decay instead of correction.** Give the additive write of
-   `overwrite_recall` a constant decay, $\mathbf{S} \leftarrow a\mathbf{S} +
-   \mathbf{v}\mathbf{k}^\top$.
-    1. For $R = 2, 4, 8$, find the largest decay $a$ at which the latest
-       value is recalled at least 95% of the time. Why does the answer
-       depend on how many writes separate two writes of the same key, and
-       why does a smaller decay never hurt in this test?
-    1. Now replace the orthonormal keys by 16 random unit keys in width 64.
-       Rewrite 8 of them $R$ times as before, write the other 8 once at the
-       start, and measure the recall of both kinds of key at the end. Which
-       write rule serves both kinds of key?
+1. [code] **用衰减代替修正。** 给 `overwrite_recall` 的加性写入
+   加一个恒定衰减，$\mathbf{S} \leftarrow a\mathbf{S} +
+   \mathbf{v}\mathbf{k}^\top$。
+    1. 对 $R = 2, 4, 8$，求使最新值至少在 95% 的情况下被召回的
+       最大衰减 $a$。为什么答案取决于同一个键的两次写入之间
+       隔了多少次写入，又为什么在这个测试中更小的衰减从不会
+       带来坏处？
+    1. 现在把正交归一键换成宽度 64 下的 16 个随机单位键。像前面那样
+       把其中 8 个重写 $R$ 次，另外 8 个只在开头写一次，最后再度量两类
+       键的召回率。
+       哪种写入规则能同时适用于两类键？
    :exlabel:`ex_dn-decay`
 
-1. **The implicit step.** Show that the minimizer of
+1. **隐式步。** 证明
    $\tfrac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|^2 +
-   \tfrac{\beta}{2}\|\mathbf{S}\mathbf{k} - \mathbf{v}\|^2$ is
+   \tfrac{\beta}{2}\|\mathbf{S}\mathbf{k} - \mathbf{v}\|^2$ 的最小值点为
    $\mathbf{S}_{t-1} - \frac{\beta}{1 + \beta\|\mathbf{k}\|^2}
-   (\mathbf{S}_{t-1}\mathbf{k} - \mathbf{v})\mathbf{k}^\top$. (Hint: set
-   the gradient to zero and multiply the result by $\mathbf{k}$ to find
-   $\mathbf{S}\mathbf{k}$ first.) Give the eigenvalues of its transition,
-   and show that the step recalls the new pair exactly only in the limit
-   $\beta \to \infty$.
+   (\mathbf{S}_{t-1}\mathbf{k} - \mathbf{v})\mathbf{k}^\top$。（提示：令
+   梯度为零，并把结果乘以 $\mathbf{k}$ 以先求出
+   $\mathbf{S}\mathbf{k}$。）给出其转移的特征值，
+   并证明只有当
+   $\beta \to \infty$ 时，该步才会精确召回新对。
    :exlabel:`ex_dn-implicit`
 
-1. [code] **Recursive least squares.** A regularized least-squares fit,
-   which approaches :eqref:`eq_dn-least-squares` as $\lambda \to 0$, can be
-   updated one pair at a time if the memory also keeps $\mathbf{P}_t =
-   (\mathbf{K}_t^\top \mathbf{K}_t + \lambda\mathbf{I})^{-1}$.
-    1. Use the Sherman–Morrison formula of
-       :numref:`subsec_mdl-block-matrices` to derive the updates of
-       $\mathbf{P}_t$ and $\mathbf{S}_t$ after one new pair, and show that
-       the update of $\mathbf{S}_t$ is a delta rule that writes along
-       $\mathbf{P}_t\mathbf{k}_t$ instead of $\mathbf{k}_t$. How many
-       numbers does the state now hold, against $d_v d_k$ for the delta
-       rule?
-    1. Implement it and compare it with the delta rule on the overwrite
-       test. Why does recursive least squares, the best fit of all pairs,
-       recall the latest value poorly? What would fix it?
+1. [code] **递归最小二乘。** 正则化最小二乘拟合
+   在 $\lambda \to 0$ 时趋近 :eqref:`eq_dn-least-squares`；只要记忆还保存
+   $\mathbf{P}_t =
+   (\mathbf{K}_t^\top \mathbf{K}_t + \lambda\mathbf{I})^{-1}$，就能一次一对地更新。
+    1. 使用
+       :numref:`subsec_mdl-block-matrices` 的 Sherman–Morrison 公式，推导在加入
+       一个新对之后 $\mathbf{P}_t$ 与 $\mathbf{S}_t$ 的更新，并证明
+       $\mathbf{S}_t$ 的更新是一条 delta 规则，它沿
+       $\mathbf{P}_t\mathbf{k}_t$ 而不是沿 $\mathbf{k}_t$ 写入。那么此时状态保存了
+       多少个数？作为对比，delta 规则只保存
+       $d_v d_k$ 个。
+    1. 实现它，并在覆盖测试上把它与 delta 规则做对比。为什么递归最小二乘
+       作为所有对的最佳拟合，对最新值的召回反而很差？
+       怎样才能修正这一点？
    :exlabel:`ex_dn-rls`
 
-1. [code] **Parity.** ● The write strength of `GatedDeltaNet` is a sigmoid,
-   so the eigenvalue $1 - \beta_t$ of its transition along the key lies in
-   $(0, 1)$. With $2\sigma(\cdot)$ in place of $\sigma(\cdot)$ it lies in
-   $(-1, 1)$.
-    1. Even then, a trained layer can only approach $\beta_t = 2$. In the
-       parity construction of :numref:`subsec_dn-state-tracking`, write
-       $\beta = 2 - \epsilon$ on every counted token, and show that after
-       $n$ counted tokens the read is
-       $\big(1 - (\epsilon - 1)^n\big)\mathbf{v}$. How fast does the
-       difference between the reads after an odd and after an even count
-       shrink? For $\epsilon = 0.01$, after how many counted tokens is it
-       below 1% of $\|\mathbf{v}\|$, and what does that mean for a readout
-       with finite precision?
-    1. :numref:`subsec_dn-state-tracking` tested its models at four times
-       the training length. Train `Gated DeltaNet, 2σ` again and test it on
-       strings of 1,024 and of 4,096 bits. At what length does the accuracy
-       begin to fall, and is that length consistent with your answer to the
-       first part?
+1. [code] **奇偶性。** ● `GatedDeltaNet` 的写入强度是 sigmoid，
+   所以其转移沿键方向的特征值 $1 - \beta_t$ 落在
+   $(0, 1)$ 内。若把 $\sigma(\cdot)$ 换成 $2\sigma(\cdot)$，它就落在
+   $(-1, 1)$ 内。
+    1. 即便如此，训练出的层也只能逼近 $\beta_t = 2$。在
+       :numref:`subsec_dn-state-tracking` 的奇偶性构造中，在每个被计数
+       的词元上取 $\beta = 2 - \epsilon$，并证明在 $n$ 个被计数的词元之后，
+       读出为
+       $\big(1 - (\epsilon - 1)^n\big)\mathbf{v}$。奇数次计数与偶数次计数之后
+       的读出之间的差异以多快的速度缩小？
+       对 $\epsilon = 0.01$，在多少个被计数的词元之后它低于 $\|\mathbf{v}\|$
+       的 1%？
+       这对有限精度的读出又意味着什么？
+    1. :numref:`subsec_dn-state-tracking` 在四倍于训练长度的串上
+       测试了它的模型。再次训练 `Gated DeltaNet, 2σ`，并在
+       1,024 位与 4,096 位的串上测试它。准确率从哪个长度开始
+       下降，该长度又是否与你对
+       第一部分的回答一致？
    :exlabel:`ex_dn-parity`
 
-1. [code] **Other routes to rebinding.** The rebinding experiment fixed
-   three choices so that only the write rule could correct a value. Relax
-   them one at a time and explain each result.
-    1. Switch off the decay of gated linear attention by overriding its
-       method `decays` (it returns $\log a_t$) to return zeros of the same
-       shape, so that every $a_t = 1$, and train again. How does its recall
-       change on rewritten keys and on keys written once?
-    1. Restore the decay and let each rewrite come at any later position
-       (`gap=None` in `task`). Does the gap between the two layers shrink?
-       Explain with the ages of the two values.
-    1. Train both layers with two blocks instead of one. How can two
-       additive layers together correct a value?
+1. [code] **通往重绑定的其他路径。** 重绑定实验固定了
+   三个选择，好让只有写入规则能修正值。请逐一放宽它们，
+   并解释每一个结果。
+    1. 通过重写门控线性注意力的方法 `decays`（它返回 $\log a_t$）
+       使其返回同形状的零，从而关掉它的衰减，让每个 $a_t = 1$，
+       然后重新训练。它在被重写的键上与只写过一次的键上的
+       召回率如何变化？
+    1. 恢复衰减，并让每次重写都发生在之后的任意位置（`task` 中
+       设 `gap=None`）。两层的差距会缩小吗？请结合
+       两个值的年龄来解释。
+    1. 用两个块而非一个块来训练这两层。两个加性层如何
+       协同修正一个值？
    :exlabel:`ex_dn-rebinding`
 
 [Discussions](https://d2l.discourse.group/t/36784)
@@ -711,35 +711,35 @@ Because additive matrix memories superpose every write to the same key, querying
 ::: {.cover}
 [Dive into Deep Learning · §12.7]{.kicker}
 
-The Delta Rule and Gated DeltaNet<br>**read-before-write error correction · Householder projection geometry · chunked WY triangular solve · memory as online regression**
+Delta 规则与门控 DeltaNet<br>**先读后写的误差修正 · Householder 投影几何 · 分块 WY 三角求解 · 记忆即在线回归**
 :::
 :::
 
-::: {.slide title="Why Additive Matrix Memories Fail on Rebound Keys"}
-[Motivation]{.kicker}
+::: {.slide title="加性矩阵记忆为何在重绑定键上失效"}
+[动机]{.kicker}
 
-Programs and narratives constantly update state (`rate = 0.05` $\to$ `rate = 0.07`, or a character travelling from Paris to Rome). When a unit key $\mathbf{k}$ is written $R$ times with values $\mathbf{v}^{(1)}, \ldots, \mathbf{v}^{(R)}$, an additive memory returns their unweighted superposition:
+程序与叙事不断更新状态（`rate = 0.05` $\to$ `rate = 0.07`，或一个角色从巴黎前往罗马）。当单位键 $\mathbf{k}$ 被写入 $R$ 次、值分别为 $\mathbf{v}^{(1)}, \ldots, \mathbf{v}^{(R)}$ 时，加性记忆返回它们的无权叠加：
 
 $$\mathbf{S}\mathbf{k} = \mathbf{v}^{(1)} + \mathbf{v}^{(2)} + \cdots + \mathbf{v}^{(R)}$$
 
-Testing $8$ mutually orthonormal keys in $\mathbb{R}^{64}$ (zero cross-key interference) written $R \in \{1, 2, 4, 8\}$ times each:
+在 $\mathbb{R}^{64}$ 中测试 $8$ 个相互正交归一的键（跨键干扰为零），每个键写 $R \in \{1, 2, 4, 8\}$ 次：
 
 @!deltanet-a-key-written-twice-1
 
 ::: {.d2l-note .warn}
-Even with $8\times$ more dimensions than keys, additive recall of the latest value collapses to a coin toss ($0.51$) at $R = 2$ and $0.21$ at $R = 8$. Global decay $a_t < 1$ fades old values only by aging *all* keys indiscriminately.
+即便维度比键多 $8\times$，对最新值的加性召回也会在 $R = 2$ 时跌到掷硬币水平（$0.51$），在 $R = 8$ 时跌到 $0.21$。全局衰减 $a_t < 1$ 只能通过不加区分地让*所有*键老化来淡出旧值。
 :::
 :::
 
-::: {.slide title="The Delta Rule: One Online Gradient Step on Recall Loss"}
-[Read Before Writing]{.kicker}
+::: {.slide title="Delta 规则：召回损失上的一步在线梯度"}
+[先读后写]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\ell_t(\mathbf{S}) = \tfrac{1}{2}\,\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2 \implies \mathbf{S}_t = \mathbf{S}_{t-1} + \beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$$
 
-- **Read Before Writing:** Reads prediction $\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}\mathbf{k}_t$ first, then writes the scaled error residual $\beta_t(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$.
-- **Exact Replacement at $\beta_t = 1$:** For $\|\mathbf{k}_t\| = 1$, $\mathbf{S}_t \mathbf{k}_t = \mathbf{v}_t$ in one step.
+- **先读后写：** 先读出预测 $\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}\mathbf{k}_t$，再写入缩放后的误差残差 $\beta_t(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$。
+- **$\beta_t = 1$ 时的精确替换：** 当 $\|\mathbf{k}_t\| = 1$ 时，一步即得 $\mathbf{S}_t \mathbf{k}_t = \mathbf{v}_t$。
 :::
 
 ::: {.col .fig}
@@ -748,21 +748,21 @@ $$\ell_t(\mathbf{S}) = \tfrac{1}{2}\,\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2
 :::
 :::
 
-::: {.slide title="Projection Geometry of the Delta Transition Matrix"}
-[Directional Erasure]{.kicker}
+::: {.slide title="Delta 转移矩阵的投影几何"}
+[定向抹除]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Factoring $\mathbf{S}_{t-1}$ out of the delta update reveals the right-multiplied state transition matrix:
+把 $\mathbf{S}_{t-1}$ 从 delta 更新中提出，即可看到右乘的状态转移矩阵：
 
 $$\mathbf{S}_t = \mathbf{S}_{t-1}(\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top) + \beta_t \mathbf{v}_t \mathbf{k}_t^\top$$
 
-For a unit key $\|\mathbf{k}_t\| = 1$, $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ has eigenvalue **$1$** on the $(d_k - 1)$-dimensional subspace $\mathbf{k}_t^\perp$ and eigenvalue **$1 - \beta_t$** along $\mathbf{k}_t$:
+对于单位键 $\|\mathbf{k}_t\| = 1$，$\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ 在 $(d_k - 1)$ 维子空间 $\mathbf{k}_t^\perp$ 上的特征值为 **$1$**，沿 $\mathbf{k}_t$ 的特征值为 **$1 - \beta_t$**：
 
-- **$\beta_t = 0$:** Identity $\mathbf{I}$ (memory untouched).
-- **$\beta_t \in (0, 1)$:** Partial contraction along $\mathbf{k}_t$.
-- **$\beta_t = 1$:** Orthogonal projection $\mathbf{I} - \mathbf{k}_t\mathbf{k}_t^\top$ (erases $\mathbf{k}_t$ completely before writing $\mathbf{v}_t \mathbf{k}_t^\top$).
-- **$\beta_t = 2$:** Householder reflection $\mathbf{I} - 2\mathbf{k}_t\mathbf{k}_t^\top$ (eigenvalue $-1$, reversing sign along $\mathbf{k}_t$).
+- **$\beta_t = 0$：** 恒等 $\mathbf{I}$（记忆不变）。
+- **$\beta_t \in (0, 1)$：** 沿 $\mathbf{k}_t$ 的部分收缩。
+- **$\beta_t = 1$：** 正交投影 $\mathbf{I} - \mathbf{k}_t\mathbf{k}_t^\top$（写入 $\mathbf{v}_t \mathbf{k}_t^\top$ 之前先彻底抹去 $\mathbf{k}_t$）。
+- **$\beta_t = 2$：** Householder 反射 $\mathbf{I} - 2\mathbf{k}_t\mathbf{k}_t^\top$（特征值 $-1$，沿 $\mathbf{k}_t$ 翻转符号）。
 :::
 
 ::: {.col .fig}
@@ -771,13 +771,13 @@ For a unit key $\|\mathbf{k}_t\| = 1$, $\mathbf{I} - \beta_t \mathbf{k}_t \mathb
 :::
 :::
 
-::: {.slide title="Unit-Key Stability and Householder Parity Reflections"}
-[Spectral Properties]{.kicker}
+::: {.slide title="单位键稳定性与 Householder 奇偶反射"}
+[谱性质]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mandatory Key $\ell_2$-Normalization:** Along $\mathbf{k}_t$, eigenvalue $\lambda_{\mathbf{k}} = 1 - \beta_t\|\mathbf{k}_t\|^2$ stays in $[-1, 1]$ for $\beta_t \in [0, 2]$ only when $\|\mathbf{k}_t\| = 1$.
-- **Negative Eigenvalues Unlock Parity:** Positive decays $a_t > 0$ cannot count modulo $2$; at $\beta_t = 2$, Householder reflection ($\lambda_{\mathbf{k}} = -1$) toggles readout $\mathbf{0} \leftrightarrow 2\mathbf{v}$.
+- **键的 $\ell_2$ 归一化是必需的：** 只有当 $\|\mathbf{k}_t\| = 1$ 时，沿 $\mathbf{k}_t$ 的特征值 $\lambda_{\mathbf{k}} = 1 - \beta_t\|\mathbf{k}_t\|^2$ 才会在 $\beta_t \in [0, 2]$ 时保持在 $[-1, 1]$ 内。
+- **负特征值解锁奇偶性：** 正的衰减 $a_t > 0$ 无法按模 $2$ 计数；在 $\beta_t = 2$ 时，Householder 反射（$\lambda_{\mathbf{k}} = -1$）会在 $\mathbf{0} \leftrightarrow 2\mathbf{v}$ 之间翻转读出。
 :::
 
 ::: {.col .fig .big}
@@ -786,15 +786,15 @@ For a unit key $\|\mathbf{k}_t\| = 1$, $\mathbf{I} - \beta_t \mathbf{k}_t \mathb
 :::
 :::
 
-::: {.slide title="The Hidden Cost of Correction: Signal Erosion"}
-[Crowded Random Keys]{.kicker}
+::: {.slide title="修正的隐性代价：信号侵蚀"}
+[拥挤的随机键]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}[\mathbf{S}_t \mathbf{k}_i] = \Big(1 - \frac{1}{d_k}\Big)^m \mathbf{v}_i \approx e^{-m / d_k}\mathbf{v}_i$$
 
-- **Collateral Contraction:** Every later random unit key $\mathbf{k}_s$ has expected squared overlap $1/d_k$ with $\mathbf{k}_i$, shrinking $\mathbf{v}_i$ by $1 - 1/d_k$ per step.
-- **Crowded Decay:** After $m = 2d_k$ random writes with $\beta = 1$, early signals erode to $e^{-2} \approx 13.5\%$.
+- **连带收缩：** 之后每个随机单位键 $\mathbf{k}_s$ 与 $\mathbf{k}_i$ 的期望平方重叠为 $1/d_k$，使 $\mathbf{v}_i$ 每步缩小 $1 - 1/d_k$。
+- **拥挤衰减：** 在 $\beta = 1$ 下经过 $m = 2d_k$ 次随机写入后，早期信号侵蚀到 $e^{-2} \approx 13.5\%$。
 :::
 
 ::: {.col .fig}
@@ -803,35 +803,35 @@ $$\mathbb{E}[\mathbf{S}_t \mathbf{k}_i] = \Big(1 - \frac{1}{d_k}\Big)^m \mathbf{
 :::
 :::
 
-::: {.slide title="Benchmarking Four Write Rules Across Three Regimes" layout="code"}
-[Additive vs. Delta vs. Least Squares]{.kicker}
+::: {.slide title="在三种场景下基准测试四种写入规则" layout="code"}
+[加性、delta 与最小二乘的对比]{.kicker}
 
-Comparing `additive`, `delta, β = 1`, `delta, β = 0.5`, and offline `least squares` ($\mathbf{S}^\star = \mathbf{V}^\top \mathbf{K}(\mathbf{K}^\top \mathbf{K})^+$, fitting all pairs simultaneously) at width $d = 64$:
+在宽度 $d = 64$ 下比较 `additive`、`delta, β = 1`、`delta, β = 0.5` 与离线 `least squares`（$\mathbf{S}^\star = \mathbf{V}^\top \mathbf{K}(\mathbf{K}^\top \mathbf{K})^+$，同时拟合所有对）：
 
 @!deltanet-what-correction-costs-2
 :::
 
-::: {.slide title="When Targeted Erasure Helps—and Why βt Must Be Learned"}
-[Interpreting the Write-Rule Table]{.kicker}
+::: {.slide title="定向抹除何时有益——以及为何 βt 必须可学"}
+[解读写入规则表]{.kicker}
 
-The benchmark exposes three distinct regimes that motivate learning an input-dependent gate $\beta_t \in (0, 1)$:
+该基准揭示了三种截然不同的场景，正是它们促使我们把 $\beta_t \in (0, 1)$ 学成一个依赖输入的门：
 
-1. **Key rebinding (`8 orthonormal keys, 4 writes`):** `delta` ($\beta = 1$ or $0.5$) achieves **$1.00$ recall** of the latest value, whereas `additive` and unweighted `least squares` average all $4$ values bound to each key ($0.28$).
-2. **Correlated keys (`64 keys, ρ = 0.5`):** `additive` piles every value onto the shared key direction (error $5.82$, recall $0.54$), whereas `delta` subtracts the shared-direction prediction before writing (recall **$0.89$** at $\beta = 0.5$).
-3. **Crowded independent keys (`128 keys`, `256 keys`):** At $n = 128$, `delta, β = 1` has *lower* squared error than `additive` ($1.06$ vs. $1.99$) yet *worse* recall ($0.53$ vs. $0.96$) because shrinking old reads toward $\mathbf{0}$ caps squared error near $\|\mathbf{0} - \mathbf{v}_j\|^2 = 1$ while eroding early signals. Halving the step to $\beta = 0.5$ restores **$0.82$ recall** with **$0.67$ squared error**.
+1. **键重绑定（`8 orthonormal keys, 4 writes`）：** `delta`（$\beta = 1$ 或 $0.5$）对最新值的召回率达到 **$1.00$**，而 `additive` 与无权 `least squares` 把每个键上绑定的全部 $4$ 个值取平均（$0.28$）。
+2. **相关键（`64 keys, ρ = 0.5`）：** `additive` 把每个值都堆到共享的键方向上（误差 $5.82$，召回率 $0.54$），而 `delta` 在写入前先减去沿该共享方向的预测（$\beta = 0.5$ 时召回率 **$0.89$**）。
+3. **拥挤的独立键（`128 keys`、`256 keys`）：** 在 $n = 128$ 时，`delta, β = 1` 的平方误差比 `additive` *更低*（$1.06$ 对 $1.99$），召回率却*更差*（$0.53$ 对 $0.96$），因为把旧的读出值压缩向 $\mathbf{0}$ 会让平方误差在 $\|\mathbf{0} - \mathbf{v}_j\|^2 = 1$ 附近封顶，同时又侵蚀早期信号。把步长减半到 $\beta = 0.5$，即可恢复 **$0.82$ 的召回率**与 **$0.67$ 的平方误差**。
 :::
 
-::: {.slide title="Gated DeltaNet: Global Decay Plus Targeted Overwriting"}
-[The Gated DeltaNet Recurrence]{.kicker}
+::: {.slide title="门控 DeltaNet：全局衰减加定向覆盖"}
+[门控 DeltaNet 的递推]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{S}_t = a_t\,\mathbf{S}_{t-1}(\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top) + \beta_t \mathbf{v}_t \mathbf{k}_t^\top$$
 
-- **Three Operating Modes (Yang et al., 2024):**
-  1. **Global Flush ($a_t \to 0$):** Wipes the entire matrix at topic boundaries.
-  2. **Targeted Key Update ($a_t \approx 1, \beta_t \to 1$):** Overwrites $\mathbf{k}_t$ while preserving $\mathbf{k}_t^\perp$.
-  3. **Gentle Accumulation ($a_t \approx 1, \beta_t \approx 0.2$):** Low-erosion associative write.
+- **三种工作模式（Yang 等，2024）：**
+  1. **全局冲刷（$a_t \to 0$）：** 在话题边界处清空整个矩阵。
+  2. **定向键更新（$a_t \approx 1, \beta_t \to 1$）：** 覆盖 $\mathbf{k}_t$，同时保留 $\mathbf{k}_t^\perp$。
+  3. **温和累积（$a_t \approx 1, \beta_t \approx 0.2$）：** 低侵蚀的联想写入。
 :::
 
 ::: {.col .fig}
@@ -840,15 +840,15 @@ $$\mathbf{S}_t = a_t\,\mathbf{S}_{t-1}(\mathbf{I} - \beta_t \mathbf{k}_t \mathbf
 :::
 :::
 
-::: {.slide title="Chunked Evaluation via Lower-Triangular Solve (WY Form)"}
-[Intra-Chunk Triangular System]{.kicker}
+::: {.slide title="借助下三角求解的分块计算（WY 形式）"}
+[块内三角方程组]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{u}_t + \beta_t \sum_{s < t} L_{ts}\,(\mathbf{k}_s^\top \mathbf{k}_t)\,\mathbf{u}_s = \beta_t\big(\mathbf{v}_t - \gamma_t \mathbf{S}_0 \mathbf{k}_t\big)$$
 
-- **WY Representation:** Rewrites the delta recurrence as $\mathbf{S}_t = a_t \mathbf{S}_{t-1} + \mathbf{u}_t \mathbf{k}_t^\top$ with corrected values $\mathbf{u}_t$.
-- **Parallel $m \times m$ Triangular Solve:** Solves $\mathbf{M}\mathbf{W} = \boldsymbol{\beta} \odot \mathbf{V}$ and $\mathbf{M}\mathbf{Z} = (\boldsymbol{\beta} \odot \boldsymbol{\gamma}) \odot \mathbf{K}$ across all chunks in parallel to obtain $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$.
+- **WY 表示：** 把 delta 递推改写为 $\mathbf{S}_t = a_t \mathbf{S}_{t-1} + \mathbf{u}_t \mathbf{k}_t^\top$，其中 $\mathbf{u}_t$ 为修正值。
+- **并行 $m \times m$ 三角求解：** 对所有块并行求解 $\mathbf{M}\mathbf{W} = \boldsymbol{\beta} \odot \mathbf{V}$ 与 $\mathbf{M}\mathbf{Z} = (\boldsymbol{\beta} \odot \boldsymbol{\gamma}) \odot \mathbf{K}$，得到 $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$。
 :::
 
 ::: {.col .fig}
@@ -857,48 +857,48 @@ $$\mathbf{u}_t + \beta_t \sum_{s < t} L_{ts}\,(\mathbf{k}_s^\top \mathbf{k}_t)\,
 :::
 :::
 
-::: {.slide title="Inter-Chunk Matrix Scan and Numerical Verification"}
-[Chunked Algorithm Verified]{.kicker}
+::: {.slide title="块间矩阵扫描与数值验证"}
+[分块算法已验证]{.kicker}
 
-Substituting $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ into the chunk-end state yields an affine matrix recurrence across the $T/m$ chunks:
+把 $\mathbf{U} = \mathbf{W} - \mathbf{Z}\mathbf{S}_0^\top$ 代入块末状态，可得到跨 $T/m$ 个块的仿射矩阵递推：
 
 $$\mathbf{S}_m = \mathbf{S}_0\,\underbrace{(\gamma_m \mathbf{I} - \mathbf{Z}^\top \mathbf{D}\mathbf{K})}_{\mathbf{A}^{(c)} \in \mathbb{R}^{d_k \times d_k}} + \mathbf{W}^\top \mathbf{D}\mathbf{K}$$
 
-- **Balanced complexity:** Composing $\mathbf{A}^{(c)}$ across $T/m$ chunks costs $(T/m)d_k^3$ FLOPs—matching the $O(T d_k^2)$ intra-chunk GEMMs whenever chunk size $m \approx d_k$.
+- **均衡的复杂度：** 跨 $T/m$ 个块复合 $\mathbf{A}^{(c)}$ 需 $(T/m)d_k^3$ 次 FLOPs——当块大小 $m \approx d_k$ 时，与块内 $O(T d_k^2)$ 的 GEMM 相当。
 
 @!deltanet-chunked-computation-3
 :::
 
-::: {.slide title="Implementing GatedDeltaNet as a Drop-In GLA Subclass"}
-[Clean Object-Oriented Design]{.kicker}
+::: {.slide title="把 GatedDeltaNet 实现为可直接替换的 GLA 子类"}
+[简洁的面向对象设计]{.kicker}
 
-Because `GatedLinearAttention` (§{sec_matrix-state}) isolated its state recurrence inside `memory(X, Q, K, V, log_a)`, `GatedDeltaNet` adds just one linear projection `W_beta` ($d \to h$) and overrides `memory`:
+由于 `GatedLinearAttention`（§{sec_matrix-state}）把状态递推隔离在 `memory(X, Q, K, V, log_a)` 之内，`GatedDeltaNet` 只增加一个线性投影 `W_beta`（$d \to h$）并重写 `memory`：
 
 @-deltanet-the-layer
 
 ::: {.d2l-note}
-Every other component (width-4 causal convolution, $\ell_2$-normalized queries and keys, log-uniform head decay initialization, per-head RMSNorm, and SiLU output gating) is inherited unchanged.
+其余组件（宽度为 4 的因果卷积、$\ell_2$ 归一化的查询与键、对数均匀的逐头衰减初始化、逐头 RMSNorm 以及 SiLU 输出门控）都原样继承。
 :::
 :::
 
-::: {.slide title="Key Rebinding Experiment: Short-Gap Overwrites"}
-[Rebinding Benchmark Results]{.kicker}
+::: {.slide title="键重绑定实验：短间隔覆盖"}
+[重绑定基准结果]{.kicker}
 
-We compare a 1-block `GatedLinearAttention` model against a 1-block `GatedDeltaNet` model ($d = 64$, $4$ heads of $16 \times 16$) on $16$-pair associative recall where $8$ of the $16$ keys are rebound to a new value just **`gap=2` writes after their initial binding**:
+我们在 $16$ 对的联想召回任务上，把 1 块的 `GatedLinearAttention` 模型与 1 块的 `GatedDeltaNet` 模型（$d = 64$，$4$ 个 $16 \times 16$ 的头）做对比，其中 $16$ 个键里有 $8$ 个在初次绑定后仅 **`gap=2` 次写入**就被重绑定到新值：
 
 @!deltanet-rebinding-2
 
-- **Why `gap=2` isolates the delta rule:** When a key is overwritten just $2$ pairs after it was first bound, both bindings have nearly the same age—so global decay $a_t$ cannot fade the old value without also erasing keys written once prior to that step.
-- **Reliable overwriting:** Adding the $260$-parameter `W_beta` projection lifts rebound-key accuracy to **$0.96$ or more** across runs, ahead of `GatedLinearAttention` (about $0.9$) and within about $2$ points of single-write accuracy.
+- **为何 `gap=2` 能隔离出 delta 规则：** 当一个键在首次绑定后仅 $2$ 对就被覆盖时，两次绑定的年龄几乎相同——因此全局衰减 $a_t$ 无法在淡出旧值的同时不把该步之前只写过一次的键也抹掉。
+- **可靠的覆盖：** 加入这个含 $260$ 个参数的 `W_beta` 投影，可在各次运行中把重绑定键的准确率提升到 **$0.96$ 及以上**，超过 `GatedLinearAttention`（约 $0.9$），并与单次写入的准确率相差约 $2$ 个点以内。
 :::
 
-::: {.slide title="Why We Tested 1 Block: Depth Approximates a Delta Step"}
-[Multi-Layer Interaction]{.kicker}
+::: {.slide title="为何只测 1 块：深度可近似一步 delta"}
+[多层交互]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Two Additive Layers Emulate One Delta Step:** Block 1 (`GLA`) can query $\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}^{(1)}\mathbf{k}_t$ into the residual stream so Block 2 (`GLA`) writes $(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$.
-- **Why In-Layer Delta Wins:** `GatedDeltaNet` performs read-before-write inside *every single layer* for arbitrary rebindings $R$, freeing deeper layers for reasoning.
+- **两个加性层可模拟一步 delta：** 第 1 块（`GLA`）可以把 $\hat{\mathbf{v}}_t = \mathbf{S}_{t-1}^{(1)}\mathbf{k}_t$ 查询进残差流，好让第 2 块（`GLA`）写入 $(\mathbf{v}_t - \hat{\mathbf{v}}_t)\mathbf{k}_t^\top$。
+- **为何层内 delta 更胜一筹：** 对任意的重绑定次数 $R$，`GatedDeltaNet` 都在*每一层内部*完成先读后写，从而把更深的层留给推理。
 :::
 
 ::: {.col .fig .big}
@@ -907,15 +907,15 @@ We compare a 1-block `GatedLinearAttention` model against a 1-block `GatedDeltaN
 :::
 :::
 
-::: {.slide title="The Implicit Proximal Delta Step (Longhorn)"}
-[Unconditional Stability Without Key Normalization]{.kicker}
+::: {.slide title="隐式近端 delta 步（Longhorn）"}
+[无需键归一化的无条件稳定性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{S}_t = \mathbf{S}_{t-1} + \frac{\beta_t}{1 + \beta_t \|\mathbf{k}_t\|^2}\,(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$$
 
-- **Implicit Proximal Objective (Liu et al., 2024):** Minimizes $\frac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|_F^2 + \frac{\beta_t}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ at the *new* state $\mathbf{S}_t$.
-- **Unconditional Stability:** Directional eigenvalue $\frac{1}{1 + \beta_t\|\mathbf{k}_t\|^2} \in (0, 1)$ for any $\|\mathbf{k}_t\|$ and $\beta_t > 0$.
+- **隐式近端目标（Liu 等，2024）：** 在*新*状态 $\mathbf{S}_t$ 处最小化 $\frac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|_F^2 + \frac{\beta_t}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$。
+- **无条件稳定性：** 对任意 $\|\mathbf{k}_t\|$ 与 $\beta_t > 0$，方向特征值 $\frac{1}{1 + \beta_t\|\mathbf{k}_t\|^2} \in (0, 1)$。
 :::
 
 ::: {.col .fig}
@@ -924,15 +924,15 @@ $$\mathbf{S}_t = \mathbf{S}_{t-1} + \frac{\beta_t}{1 + \beta_t \|\mathbf{k}_t\|^
 :::
 :::
 
-::: {.slide title="Unifying Sequence Mixers as Online Regression Solvers"}
-[Test-Time Regression View]{.kicker}
+::: {.slide title="把序列混合器统一为在线回归求解器"}
+[测试时回归视角]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\min_{\mathbf{S} \in \mathbb{R}^{d_v \times d_k}} \sum_{s=1}^{t} \tfrac{1}{2}\,\|\mathbf{S}\mathbf{k}_s - \mathbf{v}_s\|^2$$
 
-- **Fast Weights ($\mathbf{S}_t$):** Solve an in-context linear regression $\mathbf{S}_t \mathbf{k}_s \approx \mathbf{v}_s$ across tokens $1\ldots t$ during the forward pass.
-- **Slow Weights ($\theta$):** Trained by outer-loop AdamW to shape $(\mathbf{q}_t, \mathbf{k}_t, \mathbf{v}_t, a_t, \beta_t)$.
+- **快速权重（$\mathbf{S}_t$）：** 在前向传播中跨词元 $1\ldots t$ 求解一个上下文内的线性回归 $\mathbf{S}_t \mathbf{k}_s \approx \mathbf{v}_s$。
+- **慢速权重（$\theta$）：** 由外层 AdamW 训练，用来塑造 $(\mathbf{q}_t, \mathbf{k}_t, \mathbf{v}_t, a_t, \beta_t)$。
 :::
 
 ::: {.col .fig}
@@ -941,47 +941,47 @@ $$\min_{\mathbf{S} \in \mathbb{R}^{d_v \times d_k}} \sum_{s=1}^{t} \tfrac{1}{2}\
 :::
 :::
 
-::: {.slide title="Taxonomy of Sequence Memories as Regression Algorithms"}
-[The Regression Table]{.kicker}
+::: {.slide title="序列记忆作为回归算法的分类"}
+[回归表]{.kicker}
 
-| Sequence Memory | In-Context Regression Objective / Estimator | Online Update per Token Pair $(\mathbf{k}_t, \mathbf{v}_t)$ | Carried State |
+| 序列记忆 | 上下文内的回归目标 / 估计器 | 每个词元对 $(\mathbf{k}_t, \mathbf{v}_t)$ 的在线更新 | 携带的状态 |
 | :--- | :--- | :--- | :---: |
-| **Linear Attention** | Unnormalized cross-moment $\mathbf{V}_t^\top \mathbf{K}_t$ (omits $(\mathbf{K}_t^\top\mathbf{K}_t)^{-1}$) | $\mathbf{S}_t = \mathbf{S}_{t-1} + \mathbf{v}_t \mathbf{k}_t^\top$ | $d_v \times d_k$ |
-| **Gated Linear Attention** | Exponentially weighted cross-moment | $\mathbf{S}_t = a_t \mathbf{S}_{t-1} + \mathbf{v}_t \mathbf{k}_t^\top$ | $d_v \times d_k$ |
-| **DeltaNet** | Online SGD on $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ | $\mathbf{S}_t = \mathbf{S}_{t-1} + \beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$ | $d_v \times d_k$ |
-| **Gated DeltaNet** | Online SGD with weight decay $a_t \in (0, 1)$ | $\mathbf{S}_t = a_t\mathbf{S}_{t-1}(\mathbf{I} - \beta_t\mathbf{k}_t\mathbf{k}_t^\top) + \beta_t\mathbf{v}_t\mathbf{k}_t^\top$ | $d_v \times d_k$ |
-| **Longhorn (Implicit Step)** | Proximal step $\min_{\mathbf{S}} \frac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|^2 + \frac{\beta_t}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ | Delta rule with normalized step $\frac{\beta_t}{1 + \beta_t\|\mathbf{k}_t\|^2}$ | $d_v \times d_k$ |
-| **Recursive Least Squares** | Exact ridge regression $\mathbf{V}_t^\top\mathbf{K}_t(\mathbf{K}_t^\top\mathbf{K}_t + \lambda\mathbf{I})^{-1}$ | Sherman–Morrison update along $\mathbf{P}_t\mathbf{k}_t$ | $d_v d_k + d_k^2$ |
-| **Softmax Attention** | Nonparametric Nadaraya–Watson kernel regression | Appends $(\mathbf{k}_t, \mathbf{v}_t)$ to cache; evaluates at query time | $t \times (d_k + d_v)$ |
+| **线性注意力** | 未归一化的互矩 $\mathbf{V}_t^\top \mathbf{K}_t$（略去 $(\mathbf{K}_t^\top\mathbf{K}_t)^{-1}$） | $\mathbf{S}_t = \mathbf{S}_{t-1} + \mathbf{v}_t \mathbf{k}_t^\top$ | $d_v \times d_k$ |
+| **门控线性注意力** | 指数加权的互矩 | $\mathbf{S}_t = a_t \mathbf{S}_{t-1} + \mathbf{v}_t \mathbf{k}_t^\top$ | $d_v \times d_k$ |
+| **DeltaNet** | 在 $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ 上的在线 SGD | $\mathbf{S}_t = \mathbf{S}_{t-1} + \beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$ | $d_v \times d_k$ |
+| **门控 DeltaNet** | 带权重衰减 $a_t \in (0, 1)$ 的在线 SGD | $\mathbf{S}_t = a_t\mathbf{S}_{t-1}(\mathbf{I} - \beta_t\mathbf{k}_t\mathbf{k}_t^\top) + \beta_t\mathbf{v}_t\mathbf{k}_t^\top$ | $d_v \times d_k$ |
+| **Longhorn（隐式步）** | 近端步 $\min_{\mathbf{S}} \frac{1}{2}\|\mathbf{S} - \mathbf{S}_{t-1}\|^2 + \frac{\beta_t}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ | 步长归一化的 delta 规则 $\frac{\beta_t}{1 + \beta_t\|\mathbf{k}_t\|^2}$ | $d_v \times d_k$ |
+| **递归最小二乘** | 精确岭回归 $\mathbf{V}_t^\top\mathbf{K}_t(\mathbf{K}_t^\top\mathbf{K}_t + \lambda\mathbf{I})^{-1}$ | 沿 $\mathbf{P}_t\mathbf{k}_t$ 的 Sherman–Morrison 更新 | $d_v d_k + d_k^2$ |
+| **softmax 注意力** | 非参数 Nadaraya–Watson 核回归 | 把 $(\mathbf{k}_t, \mathbf{v}_t)$ 追加到缓存；在查询时求值 | $t \times (d_k + d_v)$ |
 :::
 
-::: {.slide title="Concept Check: Delta Transitions and Chunked Solves"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自测：delta 转移与分块求解"}
+[检验你的理解]{.kicker}
 
-Test your mastery of the delta rule with these three questions:
+用下面三个问题检验你对 delta 规则的掌握：
 
-1. Suppose $\mathbf{S}_{t-1}\mathbf{k}_t = \hat{\mathbf{v}}_t$. If we apply the delta rule with a unit key $\|\mathbf{k}_t\| = 1$ and write strength $\beta_t = 0.5$, what does an immediate readout $\mathbf{S}_t \mathbf{k}_t$ return, and what happens to $\mathbf{S}_t \mathbf{q}$ for any query $\mathbf{q} \perp \mathbf{k}_t$?
-2. Why does the implicit proximal update (Longhorn) replace $\beta_t$ with $\tilde{\beta}_t = \beta_t / (1 + \beta_t\|\mathbf{k}_t\|^2)$, and why can't an implicit step compute exact parity?
-3. In `chunked_delta_rule`, why is the intra-chunk system matrix $\mathbf{M} = \mathbf{I} + \textrm{diag}(\boldsymbol{\beta})\,\textrm{tril}_{-1}(\mathbf{L} \odot \mathbf{K}\mathbf{K}^\top)$ unit lower-triangular?
+1. 设 $\mathbf{S}_{t-1}\mathbf{k}_t = \hat{\mathbf{v}}_t$。若以单位键 $\|\mathbf{k}_t\| = 1$ 和写入强度 $\beta_t = 0.5$ 应用 delta 规则，紧接着读出 $\mathbf{S}_t \mathbf{k}_t$ 会得到什么？对于任意与 $\mathbf{k}_t$ 正交的查询 $\mathbf{q} \perp \mathbf{k}_t$，$\mathbf{S}_t \mathbf{q}$ 又会怎样？
+2. 隐式近端更新（Longhorn）为何要用 $\tilde{\beta}_t = \beta_t / (1 + \beta_t\|\mathbf{k}_t\|^2)$ 替换 $\beta_t$？又为什么隐式步无法算出精确的奇偶性？
+3. 在 `chunked_delta_rule` 中，为什么块内方程组矩阵 $\mathbf{M} = \mathbf{I} + \textrm{diag}(\boldsymbol{\beta})\,\textrm{tril}_{-1}(\mathbf{L} \odot \mathbf{K}\mathbf{K}^\top)$ 是单位下三角的？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $\mathbf{S}_t \mathbf{k}_t = (1 - 0.5)\hat{\mathbf{v}}_t + 0.5\mathbf{v}_t = \mathbf{\tfrac{1}{2}(\hat{\mathbf{v}}_t + \mathbf{v}_t)}$ (halfway blend); for $\mathbf{q} \perp \mathbf{k}_t$, $\mathbf{k}_t^\top \mathbf{q} = 0$, so $\mathbf{S}_t \mathbf{q} = \mathbf{\mathbf{S}_{t-1}\mathbf{q}}$ (**completely unchanged**).
-2. Solving $\mathbf{S} - \mathbf{S}_{t-1} + \beta_t(\mathbf{S}\mathbf{k}_t - \mathbf{v}_t)\mathbf{k}_t^\top = \mathbf{0}$ uses the *post-update* prediction $\mathbf{S}\mathbf{k}_t$, yielding directional eigenvalue $1 - \tilde{\beta}_t\|\mathbf{k}_t\|^2 = \frac{1}{1 + \beta_t\|\mathbf{k}_t\|^2} \in (0, 1)$ for all $\beta_t > 0$—preventing overshoot without key normalization, but excluding negative eigenvalues ($\lambda = -1$) needed for parity reflections.
-3. Because causality ensures the corrected value $\mathbf{u}_t$ at step $t$ depends only on earlier writes $s < t$ within the chunk ($\textrm{tril}_{-1}$ has zeros on and above the diagonal, so $\mathbf{M}$ has $1$s on the diagonal).
+1. $\mathbf{S}_t \mathbf{k}_t = (1 - 0.5)\hat{\mathbf{v}}_t + 0.5\mathbf{v}_t = \mathbf{\tfrac{1}{2}(\hat{\mathbf{v}}_t + \mathbf{v}_t)}$（折中的混合）；对 $\mathbf{q} \perp \mathbf{k}_t$ 有 $\mathbf{k}_t^\top \mathbf{q} = 0$，因此 $\mathbf{S}_t \mathbf{q} = \mathbf{\mathbf{S}_{t-1}\mathbf{q}}$（**完全不变**）。
+2. 求解 $\mathbf{S} - \mathbf{S}_{t-1} + \beta_t(\mathbf{S}\mathbf{k}_t - \mathbf{v}_t)\mathbf{k}_t^\top = \mathbf{0}$ 时用的是*更新后*的预测 $\mathbf{S}\mathbf{k}_t$，由此得到方向特征值 $1 - \tilde{\beta}_t\|\mathbf{k}_t\|^2 = \frac{1}{1 + \beta_t\|\mathbf{k}_t\|^2} \in (0, 1)$（对一切 $\beta_t > 0$ 成立）——这既在无需键归一化的情况下防止了过冲，又排除了奇偶反射所需的负特征值（$\lambda = -1$）。
+3. 因为因果性保证第 $t$ 步的修正值 $\mathbf{u}_t$ 只依赖于块内更早的写入 $s < t$（$\textrm{tril}_{-1}$ 在对角线及之上为零，所以 $\mathbf{M}$ 的对角线全为 $1$）。
 :::
 :::
 
-::: {.slide title="Summary: The Delta Rule and Gated DeltaNet"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：Delta 规则与门控 DeltaNet"}
+[要点回顾]{.kicker}
 
-| Concept / Component | Mathematical Form | Key Capability & Trade-Off |
+| 概念 / 组件 | 数学形式 | 关键能力与权衡 |
 | :--- | :--- | :--- |
-| **The Delta Rule** | $\mathbf{S}_t = \mathbf{S}_{t-1} + \beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$ | Online gradient step on $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$; reads before writing |
-| **Transition Geometry** | $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ ($\|\mathbf{k}_t\| = 1$) | Eigenvalue $1$ on $\mathbf{k}_t^\perp$, $1 - \beta_t$ along $\mathbf{k}_t$ (projection at $\beta=1$, reflection at $\beta=2$) |
-| **Signal Erosion Cost** | $(1 - 1/d_k)^m \approx e^{-m/d_k}$ after $m$ random writes | Aggressive $\beta_t = 1$ erodes early overlapping keys; learned $\beta_t \in (0, 1)$ balances both |
-| **Gated DeltaNet** | $\mathbf{S}_t = a_t\mathbf{S}_{t-1}(\mathbf{I} - \beta_t\mathbf{k}_t\mathbf{k}_t^\top) + \beta_t\mathbf{v}_t\mathbf{k}_t^\top$ | Combines global head decay $a_t$ with targeted key overwriting $\beta_t$ ($0.96+$ on rebinding) |
-| **Chunked WY Algorithm** | Triangular solve $\mathbf{M}\mathbf{W}, \mathbf{M}\mathbf{Z}$ + chunk scan | Evaluates $d_k \times d_k$ matrix transitions in $O(T d_k^2)$ work via parallel Tensor Core GEMMs |
+| **Delta 规则** | $\mathbf{S}_t = \mathbf{S}_{t-1} + \beta_t(\mathbf{v}_t - \mathbf{S}_{t-1}\mathbf{k}_t)\mathbf{k}_t^\top$ | 在 $\frac{1}{2}\|\mathbf{S}\mathbf{k}_t - \mathbf{v}_t\|^2$ 上的在线梯度步；先读后写 |
+| **转移几何** | $\mathbf{I} - \beta_t \mathbf{k}_t \mathbf{k}_t^\top$ ($\|\mathbf{k}_t\| = 1$) | 在 $\mathbf{k}_t^\perp$ 上特征值为 $1$，沿 $\mathbf{k}_t$ 为 $1 - \beta_t$（$\beta=1$ 时为投影，$\beta=2$ 时为反射） |
+| **信号侵蚀代价** | $m$ 次随机写入后 $(1 - 1/d_k)^m \approx e^{-m/d_k}$ | 激进的 $\beta_t = 1$ 会侵蚀早期重叠键；学到的 $\beta_t \in (0, 1)$ 可兼顾两者 |
+| **门控 DeltaNet** | $\mathbf{S}_t = a_t\mathbf{S}_{t-1}(\mathbf{I} - \beta_t\mathbf{k}_t\mathbf{k}_t^\top) + \beta_t\mathbf{v}_t\mathbf{k}_t^\top$ | 把逐头全局衰减 $a_t$ 与定向键覆盖 $\beta_t$ 结合（重绑定任务上 $0.96+$） |
+| **分块 WY 算法** | 三角求解 $\mathbf{M}\mathbf{W}, \mathbf{M}\mathbf{Z}$ + 块扫描 | 通过并行 Tensor Core GEMM 以 $O(T d_k^2)$ 的工作量计算 $d_k \times d_k$ 的矩阵转移 |
 :::
 
