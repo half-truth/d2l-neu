@@ -6,18 +6,9 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Pooling
 :label:`sec_pooling`
 
-Convolutional layers answer local questions (whether an edge sits at pixel
-$(i, j)$), whereas a classifier must answer a global question about the whole
-image. Bridging from local feature maps to a global prediction requires both
-wide spatial reach (:numref:`subsec_stride_rf`) and robustness to tiny spatial
-shifts so a one-pixel camera jitter does not alter the prediction.
+卷积层回答的是局部问题（像素 $(i, j)$ 处是否有边缘），而分类器必须回答关于整幅图像的全局问题。从局部特征图跨越到全局预测，既需要宽的空间覆盖（:numref:`subsec_stride_rf`），也需要对微小空间平移的鲁棒性，使一像素的相机抖动不至于改变预测。
 
-A *pooling layer* serves both goals without adding learnable parameters: it
-slides a window across each channel independently and summarizes every patch by
-its *maximum* or *average*. Because the maximum over a small block stays unchanged
-as long as the peak response remains inside that block, local pooling provides
-*tolerance* to small shifts, while *global pooling* across the entire feature map
-collapses spatial coordinates into a single channel-wise vector.
+*池化层*同时服务于这两个目标而不增加可学习参数：它在每个通道上独立滑动窗口，并用*最大值*或*平均值*汇总每个小块。由于小块内的最大值只要峰值响应仍留在该块内就保持不变，局部池化提供了对小平移的*容忍度*；而横跨整张特征图的*全局池化*则把空间坐标压缩成单个按通道的向量。
 ```{.python .input #pooling}
 %%tab mxnet
 import math
@@ -64,21 +55,12 @@ from functools import partial
 
 ## Maximum Pooling and Average Pooling
 
-Like a convolutional layer, a pooling operator slides a fixed-shape window (the
-*pooling window*) across its input and computes a single scalar output at
-each position. Unlike a convolution, however, a pooling layer has no
-learnable kernel weights: it applies a fixed deterministic reduction to the
-elements inside the window. *Maximum pooling* (*max-pooling* for short)
-returns the largest entry in the window, whereas *average pooling* returns
-their arithmetic mean.
+与卷积层一样，池化算子在其输入上滑动一个固定形状的窗口（*池化窗口*），并在每个位置计算单个标量输出。不过与卷积不同，池化层没有可学习的核权重：它对窗口内的元素施加固定的确定性归约。*最大池化*（简称 *max-pooling*）返回窗口中最大的条目，而*平均池化*返回它们的算术平均。
 
-![Max-pooling with a pooling window shape of $2\times 2$. The shaded portions are the first output element as well as the input tensor elements used for the output computation: $\max(0, 1, 3, 4)=4$.](../img/pooling.svg)
+![池化窗口形状为 $2\times 2$ 的最大池化。带阴影的部分是第一个输出元素以及为计算它而用到的输入张量元素：$\max(0, 1, 3, 4)=4$。](../img/pooling.svg)
 :label:`fig_pooling`
 
-In :numref:`fig_pooling`, a $2\times2$ window slides across a $3\times3$ input
-with stride 1, moving from left to right and top to bottom. Because the window
-fits in two positions along each axis, the output has shape $2\times2$, with
-entries given by the maximum of each window:
+在 :numref:`fig_pooling` 中，一个 $2\times2$ 窗口以步幅 1 在 $3\times3` 输入上滑动，从左到右、从上到下。由于窗口沿每个轴只能放在两个位置，输出形状为 `$2\times2$，各条目由每个窗口的最大值给出：
 
 $$
 \begin{aligned}
@@ -89,16 +71,9 @@ $$
 \end{aligned}
 $$
 
-Notice that five of the nine input entries (0, 1, 2, 3, and 6) are never the
-maximum of any window. Perturbing them slightly leaves the output completely
-unchanged, because max-pooling depends only on the winning element in each
-window. The same sliding-window construction generalizes immediately to any
-$k_\textrm{h} \times k_\textrm{w}$ pooling window.
+注意，九个输入条目中有五个（0、1、2、3、6）从来不是任何窗口的最大值。轻微扰动它们不会使输出发生任何改变，因为最大池化只取决于每个窗口中的"获胜"元素。同样的滑动窗口构造可以直接推广到任意 $k_\textrm{h} \times k_\textrm{w}$ 的池化窗口。
 
-Below we implement forward propagation for two-dimensional pooling in
-`pool2d`. Its nested loop mirrors `corr2d` from :numref:`sec_conv_layer`,
-replacing the weighted inner product with either `max` or `mean`. We also
-include a `stride` argument so we can examine downsampling next.
+下面我们在 `pool2d` 中实现二维池化的前向传播。它的嵌套循环与 :numref:`sec_conv_layer` 的 `corr2d` 一一对应，只是把加权内积换成了 `max` 或 `mean`。我们还提供一个 `stride` 参数，以便接下来考察下采样。
 
 ```{.python .input #pooling-maximum-pooling-and-average-pooling-1}
 %%tab mxnet, pytorch
@@ -141,16 +116,14 @@ def pool2d(X, pool_size, mode='max', stride=1):
     return Y
 ```
 
-Testing `pool2d` on the $3\times3$ tensor from :numref:`fig_pooling` confirms
-that max-pooling yields 4, 5, 7, and 8.
+在 :numref:`fig_pooling` 的 $3\times3$ 张量上测试 `pool2d`，确认最大池化给出 4、5、7、8。
 
 ```{.python .input #pooling-maximum-pooling-and-average-pooling-2}
 X = d2l.tensor([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]])
 pool2d(X, (2, 2))
 ```
 
-Switching to average pooling on the same input returns the four window means:
-2, 3, 5, and 6.
+在同一输入上改用平均池化，返回四个窗口的平均值 2、3、5、6。
 
 ```{.python .input #pooling-maximum-pooling-and-average-pooling-3}
 pool2d(X, (2, 2), 'avg')
@@ -158,14 +131,7 @@ pool2d(X, (2, 2), 'avg')
 
 ## Tolerance to Small Shifts
 
-Just how much spatial shift can pooling absorb? Let us test the simplest
-possible setting. A $2\times2$ pooling layer with stride 2 partitions its
-input into non-overlapping $2\times2$ blocks and summarizes each block by a
-single value. Imagine a $4\times4$ feature map containing a single nonzero
-response of 1 (like an edge detector firing at an isolated edge), and slide
-that response one pixel at a time across row 1. Below we compare the
-max-pooled and average-pooled outputs across three consecutive column
-positions.
+池化到底能吸收多大的空间平移？让我们检验最简单的设定。步幅为 2 的 $2\times2$ 池化层把输入划分为不重叠的 $2\times2$ 块，并用单个值汇总每块。设想一张 $4\times4$ 特征图，其中只有一个值为 1 的非零响应（如同在孤立边缘处激发的边缘检测器），并让该响应在行 1 上每次移动一个像素。下面我们在三个连续的列位置上比较最大池化与平均池化的输出。
 
 ```{.python .input #pooling-tolerance-to-small-shifts}
 def single_response(i, j, n=4):
@@ -180,89 +146,29 @@ for j in range(3):
           'avg', d2l.numpy(pool2d(Z, (2, 2), 'avg', stride=2)).tolist())
 ```
 
-Shifting the response from column 0 to column 1 leaves both pooled outputs
-completely unchanged because both locations fall inside the same $2\times2$
-block. Shifting it one pixel further to column 2 crosses a block boundary,
-causing the pooled response to jump to the adjacent output cell. Thus, a
-one-pixel horizontal shift is absorbed whenever the response remains within
-its block (half of all starting columns) and shifts the output by one
-position otherwise. Local pooling therefore makes a representation *tolerant*
-to certain small shifts, not strictly invariant to them.
-:numref:`fig_pooling_shift` illustrates the max-pooled outputs across all
-four column positions.
+把响应从第 0 列移到第 1 列，两个池化输出都完全不变，因为两个位置都落在同一个 $2\times2` 块内。再向右移一个像素到第 2 列就跨越了块边界，使池化后的响应跳到相邻的输出格。因此，只要响应仍留在其块内（占全部起始列的一半），一像素的水平平移就会被吸收，否则输出平移一个位置。所以，局部池化使表示对某些小平移*容忍*，而非严格不变。:numref:`fig_pooling_shift` 展示了全部四个列位置上的最大池化输出。
 
-![A single response moved through the four columns of a $4\times4$ feature map (top), its $2\times2$ max-pooled map with stride 2 (middle), and its global maximum (bottom). Heavy lines mark the pooling blocks. The pooled response stays put while the response stays inside its block and jumps when it crosses into the next one; the global maximum never moves.](../img/pooling-shift.svg)
+![单个响应在 $4\times4$ 特征图的四列中移动（上）、其步幅 2 的 $2\times2$ 最大池化图（中）及其全局最大值（下）。粗线标出池化块。当响应留在其块内时，池化后的响应保持不动；当它跨入下一块时则跳变；全局最大值从不移动。](../img/pooling-shift.svg)
 :label:`fig_pooling_shift`
 
-Notice also how max-pooling and average pooling summarize the block
-differently. Max-pooling preserves the full strength of the activation (1)
-anywhere inside the block, effectively asking whether the feature appears
-somewhere in that neighborhood. Average pooling outputs 0.25 because the
-feature occupies only one of the four cells, measuring the feature's spatial
-coverage and diluting a strong isolated response with its zero neighbors.
+还要注意最大池化与平均池化汇总小块的方式有何不同。最大池化在块内任何位置都保留激活的完整强度（1），实际上在问"该特征是否出现在这个邻域的某处"。平均池化输出 0.25，因为特征只占四格之一——它度量的是特征的空间覆盖率，会把孤立的强响应与其零值邻居稀释。
 
-Subsampling with stride 2 also introduces a subtle signal-processing hazard
-whenever a feature crosses a sampling boundary. In the extreme case, taking
-every second sample of a high-frequency alternating signal $1, 0, 1, 0, \ldots$
-produces either all ones or all zeros depending on a single-pixel shift. This
-distortion, occurring whenever a signal varies faster than the sampling rate
-can resolve, is called *aliasing*, and it affects every stride-2 downsampler,
-whether pooled or convolutional. Applying a small smoothing filter before
-subsampling mitigates aliasing :cite:`zhang2019making`, a technique explored
-in the exercises below.
+以步幅 2 下采样还引入了一个微妙的信号处理风险：当特征跨越采样边界时。在极端情形下，对高频交替信号 $1, 0, 1, 0, \ldots$ 每隔一个取样本，仅因一个像素的平移就会得到全 1 或全 0。这种失真——每当信号变化快于采样率所能分辨时就发生——被称为*混叠*（aliasing），它影响每一个步幅为 2 的下采样器，无论池化还是卷积。在下采样前施加一个小型平滑滤波器可以缓解混叠 :cite:`zhang2019making`，下文的习题将探讨这一技术。
 
-Historically, shift tolerance was the primary motivation behind pooling.
-Fukushima's Neocognitron :cite:`Fukushima.1980` paired each layer of
-feature-detecting cells with pooling-like cells that fired whenever a feature
-appeared anywhere in a local neighborhood. An early version of max-pooling
-appeared in speech recognition :cite:`Yamaguchi.Sakamoto.Akabane.ea.1990`, and
-max-pooling was subsequently proposed in computational neuroscience as a model
-of hierarchical evidence aggregation in the visual cortex
-:cite:`Riesenhuber.Poggio.1999`.
+从历史上看，平移容忍正是池化的最初动机。Fukushima 的 Neocognitron :cite:`Fukushima.1980` 让每一层特征检测细胞与类似池化的细胞配对——只要特征出现在局部邻域的任何位置，后者就激发。最大池化的早期版本出现在语音识别中 :cite:`Yamaguchi.Sakamoto.Akabane.ea.1990`，随后最大池化在计算神经科学中被提出，作为视觉皮层层级式证据聚合的模型 :cite:`Riesenhuber.Poggio.1999`。
 
 ## Global Pooling
 
-What about the full translation invariance we desired in :numref:`sec_why-conv`
-when asking whether Waldo appears *anywhere* in an image? As we just saw, a
-small fixed window cannot guarantee it. Expanding the pooling window to cover
-the *entire* spatial extent of each feature map can: the maximum or mean over
-all spatial positions yields the exact same scalar regardless of where the
-response sits (bottom row of :numref:`fig_pooling_shift`). This operation is
-called *global pooling*, and it collapses each channel to a single number.
+我们在 :numref:`sec_why-conv` 中想要的、判断哇蜘是否出现在图像*任何地方*的完整平移不变性又如何？正如刚才所见，小的固定窗口无法保证这一点。把池化窗口扩大到覆盖每张特征图的*全部*空间范围就可以：无论响应位于何处，所有空间位置上的最大值或均值都给出完全相同的标量（:numref:`fig_pooling_shift` 的底行）。这一操作称为*全局池化*（global pooling），它把每个通道压缩成一个数。
 
 
-Inside a full CNN, however, global pooling sits atop zero-padded convolutional
-layers, which are strictly shift-equivariant only away from the image borders
-(:numref:`sec_why-conv`). As we saw in :numref:`subsec_padding_values`, an
-interior pixel participates in all nine windows of a $3 \times 3$ kernel whereas
-a border pixel participates in only six (and a corner pixel in four), so while a
-global maximum over an isolated response stays constant across columns, a global
-average drops when a feature moves onto the padded border. Stride-1
-convolutional stacks ending in global pooling are therefore strictly invariant
-to shifts that keep salient content away from the boundaries, and approximately
-invariant otherwise. Strided layers weaken this guarantee: because of the
-aliasing we met above, the invariance is then exact only for shifts by a
-multiple of the product of the strides.
+不过在完整的 CNN 中，全局池化位于零填充的卷积层之上，而后者只在远离图像边界处严格平移等变（:numref:`sec_why-conv`）。如 :numref:`subsec_padding_values` 所见，内部像素参与 $3 \times 3$ 卷积核的全部九个窗口，而边框像素只参与六个（角落像素四个），因此虽然对孤立响应的全局最大值在各列间保持不变，全局平均却会在特征移动到填充边框上时下降。因此，以全局池化收尾的步幅为 1 的卷积堆叠，对使显著内容远离边界的平移是严格不变的，否则近似不变。带步幅的层会削弱这一保证：由于前面遇到的混叠，此时只有步幅乘积整数倍的平移才严格不变。
 
-In the modern architectures of :numref:`chap_modern_cnn`, the two roles of
-pooling are frequently separated. Intermediate spatial downsampling is often
-handled by stride-2 convolutions, which learn how to weight each window rather
-than committing to a fixed maximum or average, while the network terminates in
-*global average pooling* :cite:`Lin.Chen.Yan.2013` before the final linear
-classifier. LeNet, the classic architecture we build in the next section,
-predates both conventions.
+在 :numref:`chap_modern_cnn` 的现代架构中，池化的两种角色常常被分开。中间的空间下采样常由步幅为 2 的卷积处理——它们学习如何为每个窗口加权，而非固守固定的最大或平均——而网络在最终的线性分类器之前以*全局平均池化*收尾 :cite:`Lin.Chen.Yan.2013`。我们将在下一节构建的经典架构 LeNet 则早于这两种惯例。
 
 ## Padding and Stride
 
-Because pooling slides a window over spatial grids in exactly the same way as
-convolution, deep learning frameworks parameterize pooling layers with the
-same window shape, padding, and stride arguments, and the output shape obeys
-the identical formula from :numref:`sec_padding`: padding $p$ pixels on each
-side of an axis of length $n$ with window size $k$ and stride $s$ yields
-$\lfloor(n+2p-k)/s\rfloor+1$ outputs along that axis. The one subtle
-difference is what *value* fills the padded border. To demonstrate these
-behaviors with built-in pooling layers, we first construct a four-dimensional
-tensor holding a single $4\times4$ feature map with entries 0 through 15.
+由于池化以与卷积完全相同的方式在空间网格上滑动窗口，深度学习框架用同样的窗口形状、填充与步幅参数来配置池化层，且输出形状服从与 :numref:`sec_padding` 完全相同的公式：对长度为 $n$ 的轴以窗口大小 $k$、步幅 $s$、每侧填充 $p$ 个像素，得到该轴上 $\lfloor(n+2p-k)/s\rfloor+1$ 个输出。唯一微妙的差别是*什么值*填充边框。为了用内置池化层演示这些行为，我们先构造一个四维张量，其中有一张条目为 0 到 15 的 $4\times4$ 特征图。
 
 ```{.python .input #pooling-padding-and-stride-1}
 %%tab mxnet, pytorch
@@ -278,16 +184,10 @@ X = d2l.reshape(d2l.arange(16, dtype=d2l.float32), (1, 4, 4, 1))
 X
 ```
 
-Because pooling is usually used to summarize non-overlapping regions, most
-frameworks default to setting the stride equal to the pooling window size so
-the windows tile the input without overlap. On our $4\times4$ input, a
-$3\times3$ window with stride 3 fits only once, returning the maximum of the
-upper-left $3\times3$ block (10). Since pooling has no learnable weights, the
-layer requires no parameter initialization.
+由于池化通常用于汇总不重叠的区域，大多数框架默认把步幅设为池化窗口大小，使窗口不重叠地铺满输入。在我们的 $4\times4$ 输入上，步幅为 3 的 $3\times3$ 窗口只能放下一次，返回左上 $3\times3$ 块的最大值（10）。由于池化没有可学习权重，该层不需要参数初始化。
 
 :begin_tab:`jax`
-The function `nnx.max_pool`, however, defaults to stride 1, so we pass
-`strides` explicitly.
+但函数 `nnx.max_pool` 默认步幅为 1，因此我们显式传入 `strides`。
 :end_tab:
 
 ```{.python .input #pooling-padding-and-stride-2}
@@ -347,16 +247,9 @@ pool = partial(nnx.max_pool, window_shape=(3, 3), strides=(2, 2),
 pool(X)
 ```
 
-What value should fill the padded border of a pooling layer? In a convolution,
-zero is the natural neutral element because multiplying by zero contributes
-nothing to a weighted sum. For max-pooling, however, the neutral element is
-$-\infty$: padded cells can never beat a real activation, ensuring every
-output equals the maximum over the genuine input entries inside its window. In
-our example above, the windows cover real rows and columns $\{0, 1\}$ and
-$\{1, 2, 3\}$, yielding 5, 7, 13, and 15. Padding with $-\infty$ also
-preserves shift equivariance in *value*: adding a constant to every input
-entry shifts every pooled output by the exact same constant. We can verify
-this on `X - 16`, whose entries are all strictly negative.
+池化层的填充边框应该填什么值？在卷积中，零是天然的中性元素，因为乘以零对加权和没有贡献。但对最大池化而言，中性元素是
+$-\infty$：填充格永远不可能胜过真实激活，从而保证每个输出等于其窗口内真实输入条目的最大值。在上面的例子里，窗口覆盖真实行列为 $\{0, 1\}$ 与
+$\{1, 2, 3\}$，得到 5、7、13、15。用 $-\infty$ 填充还保持了*值*上的平移等变性：给每个输入条目加一个常数，会使每个池化输出平移完全相同的常数。我们可以在条目全为严格负数的 `X - 16` 上验证这一点。
 
 ```{.python .input #pooling-padding-and-stride-5}
 pool(X - 16)
@@ -424,69 +317,33 @@ directly against our earlier MLPs.
 
 ## Summary
 
-Pooling layers summarize each spatial window of an input feature map by its
-maximum or average. They introduce zero learnable parameters, process each
-channel independently, and follow the exact same padding and stride output-shape
-rules as convolutions; max-pooling pads borders with $-\infty$ so that padded
-positions never affect the maximum. A $2\times2$ pooling layer with stride 2
-halves spatial resolution along each axis and absorbs small shifts that stay
-within a block, while still jumping when a response crosses a block boundary.
-Max-pooling preserves the peak activation in a neighborhood, whereas average
-pooling dilutes isolated peaks across the window. Finally, global pooling
-collapses each entire feature map to a single scalar. On top of stride-1
-layers this yields full translation invariance for interior patterns (and
-approximate invariance near padded borders); with strided layers the
-invariance is exact only for shifts by a multiple of the product of the
-strides.
+池化层用最大值或平均值汇总输入特征图的每个空间窗口。它们不引入任何可学习参数，独立处理每个通道，并遵循与卷积完全相同的填充与步幅输出形状规则；最大池化用 $-\infty$ 填充边框，使填充位置永远不影响最大值。步幅为 2 的 $2\times2$ 池化层沿每个轴把空间分辨率减半，并吸收停留在小块内部的小平移，但当响应跨越块边界时仍会跳变。最大池化保留邻域内的峰值激活，而平均池化把孤立峰值在整个窗口内稀释。最后，全局池化把每张完整的特征图压缩成单个标量。在步幅为 1 的层之上，它对内部图案给出完整的平移不变性（在填充边框附近为近似不变）；配合带步幅的层，则只有步幅乘积整数倍的平移才严格不变。
 
 ## Exercises
 
 1. **Pooling alternatives.**
-    1. Do we need a separate minimum-pooling layer, or can it be expressed
-       through an operation already in this section?
-    1. *Softmax pooling* with temperature $\tau > 0$ replaces the window
-       entries $x_1, \ldots, x_m$ by their softmax-weighted average
+    1. 我们需要单独的最小池化层吗，还是可以用本节已有的运算来表达它？
+    1. 温度为 $\tau > 0$ 的*softmax 池化*把窗口条目 $x_1, \ldots, x_m$ 替换为它们的 softmax 加权平均
        $$\sum_{i=1}^m x_i \frac{\exp(x_i / \tau)}{\sum_{j=1}^m \exp(x_j / \tau)}.$$
-       Find its limits as $\tau \to 0$ and as $\tau \to \infty$. Give one
-       cost that softmax pooling adds relative to max-pooling.
+       求其在 $\tau \to 0$ 与 $\tau \to \infty$ 时的极限。给出 softmax 池化相对最大池化新增的一项代价。
 
-2. **Aliasing and blur-pool.** Naive stride-2 downsampling keeps
-   every second entry of its input. Measure frequency in cycles per input
-   sample, so that the one-dimensional signals $(1, 0, 1, 0, 1, 0)$ and
-   $(0, 1, 0, 1, 0, 1)$ both have frequency $\tfrac{1}{2}$.
-    1. Apply naive stride-2 downsampling to both signals, which differ by
-       a shift of one position, and compare the two outputs. Why is this
-       behavior called *aliasing*?
-    1. Which input frequencies can a stride-2 subsampler represent
-       faithfully?
-    1. Blur-pool :cite:`zhang2019making` counteracts aliasing by applying
-       a small averaging filter before subsampling. Work out what
-       blur-pool with a two-tap box filter
-       $(\tfrac{1}{2}, \tfrac{1}{2})$ computes on the two signals above.
-       Which pooling operation from this section does it coincide with?
+2. **Aliasing and blur-pool.** 朴素的步幅 2 下采样保留输入中每隔一个的条目。以"每输入样本的周期数"度量频率，使得一维信号 $(1, 0, 1, 0, 1, 0)$ 与
+   $(0, 1, 0, 1, 0, 1)$ 的频率都是 $\tfrac{1}{2}$。
+    1. 对这两个信号施加朴素的步幅 2 下采样（它们只差一个位置的平移），并比较两个输出。为什么这种行为被称为*混叠*？
+    1. 步幅 2 的下采样器能忠实表示哪些输入频率？
+    1. Blur-pool :cite:`zhang2019making` 通过在下采样前施加一个小型平均滤波器来对抗混叠。推算带有两抽头盒式滤波器
+       $(\tfrac{1}{2}, \tfrac{1}{2})$ 的 blur-pool 在上述两个信号上的结果。它与本节哪种池化运算一致？
 
-3. [code] **Backward pass of max-pooling.** Derive the gradient of
-   two-dimensional max-pooling with respect to its input, for a
-   $k_\textrm{h} \times k_\textrm{w}$ window and stride equal to the
-   window size, and implement it without automatic differentiation.
-   Verify against the gradient that automatic differentiation computes
-   through the built-in max-pooling operation of this section on a small
-   random tensor, to a relative error below $10^{-4}$.
+3. [code] **Backward pass of max-pooling.** 推导二维最大池化关于其输入的梯度（$k_\textrm{h} \times k_\textrm{w}$ 窗口，步幅等于窗口大小），并在不用自动微分的情况下实现它。在小随机张量上、以低于 $10^{-4}$ 的相对误差，与自动微分经由本节内置最大池化运算算出的梯度核对。
 
     *Adapted from Stanford CS231n,
     [Assignment 2](https://cs231n.github.io/assignments2024/assignment2/),
     ConvolutionalNetworks, naive max-pooling backward pass.*
 
-4. **Max-pooling via ReLU.** ● A convolution is linear, so it cannot
-   compute a maximum by itself.
-    1. Express $\max(a, b)$ using only affine operations and
-       $\textrm{ReLU}(x) = \max(0, x)$.
-    1. Use this to implement max-pooling as a stack of convolutions and
-       ReLU layers.
-    1. Count the channels per layer and the ReLU layers that your
-       construction uses for a $2 \times 2$ window and for a
-       $3 \times 3$ window. How does the number of ReLU layers grow with
-       the number of entries in the window?
+4. **Max-pooling via ReLU.** ● 卷积是线性的，因此它自己无法计算最大值。
+    1. 仅用仿射运算与 $\textrm{ReLU}(x) = \max(0, x)$ 表达 $\max(a, b)$。
+    1. 用它把最大池化实现为一摞卷积层与 ReLU 层。
+    1. 对 $2 \times 2$ 窗口与 $3 \times 3$ 窗口，统计你的构造所用的每层通道数与 ReLU 层数。ReLU 层数随窗口内条目数如何增长？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/71)
@@ -510,18 +367,18 @@ strides.
 ::: {.cover}
 [Dive into Deep Learning · §6.5]{.kicker}
 
-Pooling Layers<br>**max & average pooling · local shift tolerance · aliasing · global pooling · padding with −∞**
+Pooling Layers<br>**最大与平均池化 · 局部平移容忍 · 混叠 · 全局池化 · 用 −∞ 填充**
 :::
 :::
 
 ::: {.slide title="Why Equivariant Feature Maps Need Spatial Aggregation"}
-[Motivation & The Shift-Sensitivity Problem]{.kicker}
+[动机与平移敏感性问题]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Equivariance is pixel-sensitive:** Shifting an input image by 1 pixel shifts every edge activation in every feature map by 1 pixel.
-- **Tolerance & downsampling:** Classifiers need local shift stability and progressive spatial coarsening.
-- **Parameter-free pooling:** Summarizes each $k \times k$ patch per channel by its **max** or **mean** ($0$ learnable weights).
+- **等变性对像素敏感：** 把输入图像平移 1 个像素，每张特征图中每处边缘激活都平移 1 个像素。
+- **容忍与下采样：** 分类器需要局部平移稳定性和渐进的空间粗化。
+- **无参数的池化：** 按通道用**最大值**或**均值**汇总每个 $k \times k$ 小块（$0$ 个可学习权重）。
 :::
 
 ::: {.col .fig .big}
@@ -531,9 +388,9 @@ Pooling Layers<br>**max & average pooling · local shift tolerance · aliasing �
 :::
 
 ::: {.slide title="Maximum Pooling and Average Pooling"}
-[Deterministic Sliding-Window Reductions]{.kicker}
+[确定性的滑动窗口归约]{.kicker}
 
-A $k_\textrm{h} \times k_\textrm{w}$ pooling window slides across the input grid exactly like `corr2d`, but applies a fixed reduction (`max` or `mean`) instead of a weighted inner product:
+$k_\textrm{h} \times k_\textrm{w}$ 的池化窗口像 `corr2d` 一样滑过输入网格，但施加固定的归约（`max` 或 `mean`）而非加权内积：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -542,9 +399,9 @@ $$\begin{aligned}
 [\mathbf{Y}^{\textrm{avg}}]_{i,j} &= \frac{1}{k_\textrm{h} k_\textrm{w}} \sum_{a=0}^{k_\textrm{h}-1} \sum_{b=0}^{k_\textrm{w}-1} [\mathbf{X}]_{i\cdot s + a,\, j\cdot s + b}.
 \end{aligned}$$
 
-- **$2 \times 2$ max-pooling ($s=1$) on $3 \times 3$ input:**
-  $\max(0,1,3,4) = 4$, $\max(1,2,4,5) = 5$, $\max(3,4,6,7) = 7$, $\max(4,5,7,8) = 8$.
-- **Gradient routing in backprop:** Max-pooling routes 100% of the upstream gradient to the single winning entry in each window; average pooling splits it equally ($1 / (k_\textrm{h} k_\textrm{w})$).
+- **$3 \times 3$ 输入上的 $2 \times 2$ 最大池化（$s=1$）：**
+  $\max(0,1,3,4) = 4$、$\max(1,2,4,5) = 5$、$\max(3,4,6,7) = 7$、$\max(4,5,7,8) = 8$。
+- **反向传播中的梯度路由：** 最大池化把 100% 的上游梯度路由给每个窗口中唯一的获胜条目；平均池化把它均分（$1 / (k_\textrm{h} k_\textrm{w})$）。
 :::
 
 ::: {.col .fig}
@@ -554,15 +411,15 @@ $$\begin{aligned}
 :::
 
 ::: {.slide title="Implementing 2D Pooling from Scratch"}
-[Replacing the Kernel Inner Product with Max or Mean]{.kicker}
+[把核内积换成最大值或均值]{.kicker}
 
-The function `pool2d` mirrors `corr2d`, stepping the top-left corner by `stride` and reducing each $k_\textrm{h} \times k_\textrm{w}$ window with `.max()` or `.mean()`:
+函数 `pool2d` 与 `corr2d` 一一对应：以 `stride` 步进左上角，并用 `.max()` 或 `.mean()` 归约每个 $k_\textrm{h} \times k_\textrm{w}$ 窗口：
 
 @pooling-maximum-pooling-and-average-pooling-1
 :::
 
 ::: {.slide title="Comparing Max-Pooling vs. Average Pooling Outputs"}
-[Peak Activation Preservation vs. Spatial Averaging]{.kicker}
+[峰值激活保留 vs. 空间平均]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -578,7 +435,7 @@ The function `pool2d` mirrors `corr2d`, stepping the top-left corner by `stride`
 :::
 
 ::: {.slide title="Testing Shift Tolerance on a Moving Impulse"}
-[How a 2×2 Stride-2 Pool Responds to 1-Pixel Shifts]{.kicker}
+[2×2 步幅 2 的池化如何响应 1 像素平移]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -588,30 +445,30 @@ The function `pool2d` mirrors `corr2d`, stepping the top-left corner by `stride`
 ::: {.col .fig .narrow}
 @fig:ch06-cnn-block-boundary-shift
 
-- **Within-block absorption ($j=0 \to 1$):** Output is $100\%$ unchanged.
-- **Cross-boundary jump ($j=1 \to 2$):** Peak enters the right $2 \times 2$ block.
+- **块内吸收（$j=0 \to 1$）：** 输出 100% 不变。
+- **跨边界跳变（$j=1 \to 2$）：** 峰值进入右侧的 $2 \times 2$ 块。
 :::
 :::
 :::
 
 ::: {.slide title="Local Shift Tolerance vs. Global Invariance"}
-[Why Local Pooling Absorbs Half of 1-Pixel Shifts]{.kicker}
+[为什么局部池化能吸收一半的 1 像素平移]{.kicker}
 
-Tracing the impulse across all four columns of the $4 \times 4$ grid contrasts local $2 \times 2$ stride-2 pooling (middle) against global pooling over the entire grid (bottom):
+在 $4 \times 4$ 网格的全部四列上追踪该脉冲，对比局部 $2 \times 2$ 步幅 2 的池化（中）与整张网格上的全局池化（下）：
 
 ![](../img/pooling-shift.svg){.nostretch width=48% fig-align="center"}
 
-- **Local pooling ($k \times k$, stride $k$):** Absorbs a 1-pixel horizontal shift whenever the peak does not sit in the rightmost column of its block—a fraction $(k - 1)/k$ of starting columns ($50\%$ for $k = 2$, $67\%$ for $k = 3$).
-- **Max vs. average signal strength:** Max-pooling preserves the full impulse amplitude ($1.0$) anywhere in the block (*"Did the feature occur?"*), whereas average pooling dilutes an isolated response by $1/k^2 = 0.25$ (*"What fraction of the block did it cover?"*).
+- **局部池化（$k \times k$，步幅 $k$）：** 只要峰值不位于其块的最右列，就能吸收 1 像素的水平平移——占起始列的 $(k - 1)/k$（$k = 2$ 时 $50\%$，$k = 3$ 时 $67\%$）。
+- **最大 vs. 平均的信号强度：** 最大池化在块内任何位置都保留完整的脉冲幅值（$1.0$）（*"特征是否出现？"*），而平均池化把孤立响应稀释为 $1/k^2 = 0.25$（*"它覆盖了块的几分之几？"*）。
 :::
 
 ::: {.slide title="Signal-Processing Pitfall: Subsampling & Aliasing"}
-[Why Stride-2 Downsampling Can Flip High-Frequency Signals]{.kicker}
+[为什么步幅 2 的下采样会翻转高频信号]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Nyquist aliasing:** On $\mathbf{x} = (1,0,1,0,1,0)$, naive stride-2 subsampling outputs $(1,1,1)$, whereas a 1-pixel shift $T_1 \mathbf{x} = (0,1,0,1,0,1)$ flips the output to $(0,0,0)$.
-- **BlurPool fix (Zhang, 2019):** Low-pass box filtering $[\tfrac{1}{2}, \tfrac{1}{2}]$ before stride-2 subsampling (i.e., $2 \times 2$ AvgPool) maps both to $(0.5, 0.5, 0.5)$.
+- **奈奎斯特混叠：** 对 $\mathbf{x} = (1,0,1,0,1,0)$，朴素的步幅 2 下采样输出 $(1,1,1)$，而 1 像素平移 $T_1 \mathbf{x} = (0,1,0,1,0,1)$ 把输出翻转为 $(0,0,0)$。
+- **BlurPool 修复（Zhang, 2019）：** 在步幅 2 下采样前做低通盒式滤波 $[\tfrac{1}{2}, \tfrac{1}{2}]$（即 $2 \times 2$ AvgPool），把两者都映射到 $(0.5, 0.5, 0.5)$。
 :::
 
 ::: {.col .fig .big}
@@ -621,13 +478,13 @@ Tracing the impulse across all four columns of the $4 \times 4$ grid contrasts l
 :::
 
 ::: {.slide title="Global Pooling and Boundary Caveats"}
-[Collapsing Each Feature Map to a Single Scalar]{.kicker}
+[把每张特征图压缩为单个标量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Global pooling ($H \times W \to 1 \times 1$):** Collapses each channel into a single scalar ($c_\textrm{o}$-vector), eliminating dense-head spatial weights.
-- **Exact interior invariance:** Global max is $1$ regardless of impulse coordinate.
-- **Zero-padded border caveat:** Preceding padded convs sample interior pixels in 9 windows vs. 6 at edges (mean $9/16$ vs. $6/16$).
+- **全局池化（$H \times W \to 1 \times 1$）：** 把每个通道压缩为单个标量（$c_\textrm{o}$ 维向量），免除稠密头部的空间权重。
+- **严格的内部不变性：** 无论脉冲坐标如何，全局最大值都是 $1$。
+- **零填充边框的告警：** 前置的带填充卷积对内部像素采样 9 个窗口，而边缘只有 6 个（均值 $9/16$ vs. $6/16$）。
 :::
 
 ::: {.col .fig .big}
@@ -637,7 +494,7 @@ Tracing the impulse across all four columns of the $4 \times 4$ grid contrasts l
 :::
 
 ::: {.slide title="Built-In Pooling Layers: Default Non-Overlapping Stride"}
-[Framework Defaults and 4D Input Tensors]{.kicker}
+[框架默认值与 4D 输入张量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -653,22 +510,22 @@ Tracing the impulse across all four columns of the $4 \times 4$ grid contrasts l
 :::
 
 ::: {.slide title="Custom Padding and Stride in Pooling Layers"}
-[Using the Exact Same Output-Shape Formula as Convolutions]{.kicker}
+[使用与卷积完全相同的输出形状公式]{.kicker}
 
-Overriding the defaults with `padding=1` and `stride=2` on a $3 \times 3$ window produces an output of size $\lfloor (n + 2p - k)/s \rfloor + 1 = \lfloor (4 + 2 - 3)/2 \rfloor + 1 = 2 \times 2$:
+在 $3 \times 3$ 窗口上以 `padding=1`、`stride=2` 覆盖默认值，产生大小为 $\lfloor (n + 2p - k)/s \rfloor + 1 = \lfloor (4 + 2 - 3)/2 \rfloor + 1 = 2 \times 2$ 的输出：
 
 @pooling-padding-and-stride-3
 :::
 
 ::: {.slide title="Systems Pitfall: Why Max-Pooling Pads Borders with −∞"}
-[Neutral Elements and Shift Equivariance in Activation Value]{.kicker}
+[中性元素与激活值上的平移等变]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @pooling-padding-and-stride-5
 
-- **Neutral element $-\infty$:** Ensures padded border cells never beat negative real activations ($\max(\mathbf{X}-16) = \max(\mathbf{X})-16$).
-- **AvgPool option:** Use `count_include_pad=False` to divide only by real pixel counts.
+- **中性元素 $-\infty$：** 保证填充的边框格永远赢不过负的真实激活（$\max(\mathbf{X}-16) = \max(\mathbf{X})-16$）。
+- **AvgPool 选项：** 用 `count_include_pad=False` 只按真实像素数做除法。
 :::
 
 ::: {.col .fig}
@@ -678,7 +535,7 @@ Overriding the defaults with `padding=1` and `stride=2` on a $3 \times 3$ window
 :::
 
 ::: {.slide title="Channel Independence in Pooling Layers"}
-[One Spatial Reduction per Channel, Zero Cross-Channel Mixing]{.kicker}
+[每通道一次空间归约，零跨通道混合]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -694,12 +551,12 @@ Overriding the defaults with `padding=1` and `stride=2` on a $3 \times 3$ window
 :::
 
 ::: {.slide title="Modern Evolution: Strided Convs & Global Avg Pool"}
-[How Contemporary Architectures Separate Downsampling from Invariance]{.kicker}
+[当代架构如何把下采样与不变性分离]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Intermediate downsampling:** Modern CNNs (ResNet, ConvNeXt) replace fixed local pooling between stages with **stride-2 convolutions** that learn downsampling weights.
-- **Head aggregation:** **Global Average Pooling** ($c \times h \times w \to c$) plus a single linear layer replaces multi-layer flattened dense heads, cutting $>75\%$ of parameters.
+- **中间下采样：** 现代 CNN（ResNet、ConvNeXt）用**步幅为 2 的卷积**替换阶段之间的固定局部池化，让网络自己学习下采样的权重。
+- **头部聚合：** **全局平均池化**（$c \times h \times w \to c$）加单个线性层取代多层展平的稠密头部，削减超过 75% 的参数。
 :::
 
 ::: {.col .fig .big}
@@ -709,7 +566,7 @@ Overriding the defaults with `padding=1` and `stride=2` on a $3 \times 3$ window
 :::
 
 ::: {.slide title="Concept Check: Pooling Mechanics & Invariance"}
-[Concept Check]{.kicker}
+[概念检测]{.kicker}
 
 Test your understanding of pooling shapes, compute cost, and shift tolerance:
 
@@ -718,24 +575,24 @@ Test your understanding of pooling shapes, compute cost, and shift tolerance:
 3. **Expressing min-pooling and softmax pooling:** How can you compute minimum pooling $\min_{x \in W} x$ using only max-pooling, and what do the temperature limits $\tau \to 0^+$ and $\tau \to \infty$ of softmax pooling $\sum_i x_i e^{x_i/\tau} / \sum_j e^{x_j/\tau}$ recover?
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
-(1) Output shape: $6 \times 14 \times 14$ ($1{,}176$ values). Parameters: **$0$**. Comparisons: each $2 \times 2$ window of 4 numbers takes $3$ comparisons, giving $1{,}176 \times 3 = 3{,}528$ comparisons (vs. $117{,}600$ MACs in the preceding conv layer).
-(2) The peak stays inside its $3 \times 3$ block iff its row is in $\{0, 1\} \pmod 3$ and its column is in $\{0, 1\} \pmod 3$, which occurs for $(2/3) \times (2/3) = 4/9 \approx 44.4\%$ of positions.
-(3) $\min(\mathbf{X}) = -\max(-\mathbf{X})$. As $\tau \to 0^+$, softmax weights concentrate on the largest entry (**max-pooling**); as $\tau \to \infty$, all weights approach $1/m$ (**average pooling**).
+**答案：**
+(1) 输出形状：$6 \times 14 \times 14$（$1{,}176$ 个值）。参数：**$0$**。比较次数：每个 4 个数的 $2 \times 2$ 窗口需要 $3$ 次比较，共 $1{,}176 \times 3 = 3{,}528$ 次比较（对比前一卷积层的 $117{,}600$ 次乘加）。
+(2) 峰值保持在它的 $3 \times 3$ 块内，当且仅当其行位于 $\{0, 1\} \pmod 3$ 且列位于 $\{0, 1\} \pmod 3$，占 $(2/3) \times (2/3) = 4/9 \approx 44.4\%$ 的起始位置。
+(3) $\min(\mathbf{X}) = -\max(-\mathbf{X})$。当 $\tau \to 0^+$ 时，softmax 权重集中于最大条目（**最大池化**）；当 $\tau \to \infty$ 时，所有权重趋于 $1/m$（**平均池化**）。
 :::
 :::
 
 ::: {.slide title="Summary & Key Takeaways"}
-[Section Synthesis]{.kicker}
+[小节综合]{.kicker}
 
-| Pooling Variant | Window Reduction | Padding Rule | Parameters & Channel Rule | Architectural Role |
+| 池化变体 | 窗口归约 | 填充规则 | 参数与通道规则 | 架构角色 |
 |---|---|---|---|---|
-| **Max-Pooling ($k \times k$)** | $\max_{(a,b) \in W} X_{i\cdot s+a, j\cdot s+b}$ | Pads with $-\infty$ | $0$ params; $c_\textrm{o} = c_\textrm{i}$ (per-channel) | Preserves peak feature activation; routes gradient to winner |
-| **Average Pooling ($k \times k$)** | $\frac{1}{|W|}\sum_{(a,b) \in W} X_{i\cdot s+a, j\cdot s+b}$ | Divide by real count (`count_include_pad=False`) | $0$ params; $c_\textrm{o} = c_\textrm{i}$ (per-channel) | Smooths high-frequency aliasing; measures area coverage |
-| **Local Stride-$k$ Pool** | Non-overlapping $k \times k$ tiles | Output size $\lfloor (n+2p-k)/k \rfloor + 1$ | Cuts spatial positions by $k^2$ | Absorbs $(k-1)/k$ of 1-pixel shifts per axis (local tolerance) |
-| **Global Pooling ($H \times W$)** | $\max$ or $\textrm{mean}$ over all $(i,j)$ | No padding needed | Output shape $(c_\textrm{i}, 1, 1) \to \mathbb{R}^{c_\textrm{i}}$ | Replaces dense flatten head; invariant to interior shifts |
+| **最大池化（$k \times k$）** | $\max_{(a,b) \in W} X_{i\cdot s+a, j\cdot s+b}$ | 用 $-\infty$ 填充 | $0$ 个参数；$c_\textrm{o} = c_\textrm{i}$（逐通道） | 保留峰值特征激活；把梯度路由给获胜者 |
+| **平均池化（$k \times k$）** | $\frac{1}{|W|}\sum_{(a,b) \in W} X_{i\cdot s+a, j\cdot s+b}$ | 按真实计数做除法（`count_include_pad=False`） | $0$ 个参数；$c_\textrm{o} = c_\textrm{i}$（逐通道） | 平滑高频混叠；度量面积覆盖 |
+| **局部步幅 $k$ 池化** | 不重叠的 $k \times k$ 铺块 | 输出尺寸 $\lfloor (n+2p-k)/k \rfloor + 1$ | 空间位置削减 $k^2$ 倍 | 每轴吸收 $(k-1)/k$ 的 1 像素平移（局部容忍） |
+| **全局池化（$H \times W$）** | 对全部 $(i,j)$ 取 $\max$ 或 $\textrm{mean}$ | 无需填充 | 输出形状 $(c_\textrm{i}, 1, 1) \to \mathbb{R}^{c_\textrm{i}}$ | 取代稠密展平头部；对内部平移不变 |
 
 ::: {.d2l-note}
-**Next (§{sec_lenet}):** We assemble convolutions, padding, multi-channel feature maps, and pooling into a complete end-to-end CNN—**LeNet**—and pit it against our MLP on ordered and pixel-shuffled Fashion-MNIST images.
+**下一节（§{sec_lenet}）：** 我们把卷积、填充、多通道特征图与池化组装成完整的端到端 CNN——**LeNet**——并在有序与像素打乱的 Fashion-MNIST 图像上与我们的 MLP 一较高下。
 :::
 :::

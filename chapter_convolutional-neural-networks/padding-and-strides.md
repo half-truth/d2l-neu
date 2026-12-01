@@ -6,21 +6,9 @@ tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 # Padding, Stride, and Dilation
 :label:`sec_padding`
 
-An unpadded $k \times k$ convolution shrinks its input by $k - 1$ pixels along
-each axis (:numref:`sec_conv_layer`). Across ten $5 \times 5$ layers, a
-$240 \times 240$ image shrinks to $200 \times 200$, discarding 30% of its area
-along the borders. Yet keeping every layer at full resolution with stride 1 has
-the opposite problem: each $3 \times 3$ layer widens a unit's receptive field by
-only two pixels, requiring over a hundred layers to span a $224 \times 224$
-image. And in dense prediction tasks like semantic segmentation, we want *both*
-a wide field of view and full spatial resolution without the quadratic cost of
-huge kernels.
+不带填充的 $k \times k$ 卷积沿每个轴把输入缩小 $k - 1$ 个像素（:numref:`sec_conv_layer`）。跨十个 $5 \times 5$ 层后，一张 $240 \times 240$ 的图像缩到 $200 \times 200$，沿边框丢掉 30% 的面积。而让每一层都以步幅 1 保持全分辨率则有着相反的问题：每个 $3 \times 3$ 层只把单元的感受野加宽两个像素，需要一百多层才能覆盖 $224 \times 224$ 的图像。而在语义分割这类稠密预测任务中，我们*既*要宽的视野*又*要完整的空间分辨率，还不想为巨大的卷积核付出二次方的代价。
 
-Three geometric controls navigate these trade-offs: *padding* surrounds the
-input with a border so kernels can center on edge pixels and preserve spatial
-dimensions; *stride* steps the window by more than one pixel to downsample
-feature maps and accelerate receptive-field growth; and *dilation* spaces kernel
-weights apart so a small kernel spans a wider footprint at full resolution.
+三个几何控制量在这些权衡中导航：*填充*（padding）在输入四周加一圈边框，使卷积核能以边缘像素为中心并保持空间尺寸；*步幅*（stride）让窗口每次跨过多于一个像素，从而对特征图下采样并加快感受野的增长；*扩张*（dilation）把核权重隔开，使小卷积核在保持全分辨率的同时覆盖更大的范围。
 ```{.python .input #padding-and-strides-padding-and-stride}
 %%tab mxnet
 import math
@@ -64,59 +52,29 @@ from d2l import jax as d2l
 
 ### Boundary Pixels
 
-Even before successive layers trim away the perimeter of an image, pixels near
-the border are heavily underutilized. :numref:`img_conv_reuse` counts how many
-sliding windows cover each pixel for an unpadded convolution. With a
-$k\times k$ kernel, any interior pixel at least $k-1$ steps from every border
-participates in $k^2$ windows, whereas an edge pixel appears in at most $k$
-windows and a corner pixel in only one. For a $5\times 5$ kernel, an interior
-pixel contributes to 25 output locations while a corner pixel contributes to
-just one, meaning that an object near the corner barely registers in the next
-layer. Without intervention, each layer draws disproportionately from the
-center of its input.
+早在后续各层裁掉图像外周之前，靠近边界的像素就已被严重利用不足。:numref:`img_conv_reuse` 统计了无填充卷积中每个像素被滑动窗口覆盖的次数。使用 $k\times k$ 卷积核时，任何距所有边界至少 $k-1$ 步的内部像素都参与 $k^2$ 个窗口，而边缘像素最多出现在 $k$ 个窗口中，角落像素只出现在一个窗口中。对 $5\times 5$ 卷积核，内部像素贡献给 25 个输出位置，而角落像素只贡献给一个——这意味着靠近角落的物体在下一层中几乎不被注意。若不加干预，每一层都会不成比例地从其输入的中心取材。
 
-![Number of windows that contain each pixel when a $1\times 1$, $2\times 2$, or $3\times 3$ kernel slides over a large input without padding. Interior pixels are covered $k^2$ times, corner pixels once. Each stretched cell stands for all pixels at that distance from the border, however many there are.](../img/conv-reuse.svg)
+![当 $1\times 1$、$2\times 2$ 或 $3\times 3$ 卷积核在无填充的大输入上滑动时，包含每个像素的窗口数量。内部像素被覆盖 $k^2$ 次，角落像素仅一次。每个拉长的格子代表处于该距离于边界的所有像素，无论有多少。](../img/conv-reuse.svg)
 :label:`img_conv_reuse`
 
 ### Zero Padding
 
-The simplest remedy is to surround the input with a border of extra filler
-pixels (typically zeros) before sliding the kernel across it, a technique known
-as *padding*. In :numref:`img_conv_pad`, adding one row of zeros to the top
-and bottom and one column to the left and right expands a $3\times 3$ input
-into a $5\times 5$ grid, allowing a $2\times 2$ kernel to produce a
-$4\times 4$ output rather than a $2\times 2$ one. The shaded upper-left output
-element combines three padded zeros with the corner of the original input:
-$0\times0+0\times1+0\times2+0\times3=0$.
+最简单的补救办法是在输入四周加上一圈额外的填充像素（通常为零）再滑动卷积核，这一技术称为*填充*（padding）。在 :numref:`img_conv_pad` 中，在上下各加一行、左右各加一列零，把 $3\times 3$ 输入扩展为 $5\times 5$ 网格，使 $2\times 2$ 卷积核能产生 $4\times 4$ 而非 $2\times 2$ 的输出。带阴影的左上角输出元素由三个填充零与原输入的角落组成：
+$0\times0+0\times1+0\times2+0\times3=0$。
 
-![Two-dimensional cross-correlation with one pixel of zero padding on every side.](../img/conv-pad.svg)
+![每边一个像素的零填充下的二维互相关。](../img/conv-pad.svg)
 :label:`img_conv_pad`
 
-Following the convention used in deep learning frameworks, we count padding
-per side: $p_\textrm{h}$ rows added above and $p_\textrm{h}$ below the input,
-and $p_\textrm{w}$ columns added to the left and to the right. The padded
-input then has shape
-$(n_\textrm{h}+2p_\textrm{h})\times(n_\textrm{w}+2p_\textrm{w})$, yielding
-an output of shape
+按照深度学习框架的惯例，我们按每侧计数填充：输入上方与下方各加 $p_\textrm{h}$ 行，左右各加 $p_\textrm{w}$ 列。填充后的输入形状为
+$(n_\textrm{h}+2p_\textrm{h})\times(n_\textrm{w}+2p_\textrm{w})$，得到形状为
 
 $$(n_\textrm{h}+2p_\textrm{h}-k_\textrm{h}+1)\times(n_\textrm{w}+2p_\textrm{w}-k_\textrm{w}+1).$$
 
-Each row of padding on either side adds one row to the output, and each column
-adds one column. Because the kernel removes $k_\textrm{h}-1$ rows and
-$k_\textrm{w}-1$ columns, setting $p_\textrm{h}=(k_\textrm{h}-1)/2$ and
-$p_\textrm{w}=(k_\textrm{w}-1)/2$ preserves the exact input height and width.
-This is by far the most common choice in practice: a stack of shape-preserving
-layers maintains the same spatial resolution at every depth, making network
-architectures much easier to design and reason about.
+的输出。任一侧的一行填充为输出增加一行，一列填充增加一列。由于卷积核会移除 $k_\textrm{h}-1$ 行和
+$k_\textrm{w}-1$ 列，令 $p_\textrm{h}=(k_\textrm{h}-1)/2$ 与
+$p_\textrm{w}=(k_\textrm{w}-1)/2$ 即可保持输入的高度与宽度不变。这是实践中最常见的选择：一摞保持形状的层在每个深度都维持相同的空间分辨率，使网络架构的设计与推理容易得多。
 
-Notice that dividing $k-1$ by two explains why CNNs almost always use odd
-kernel sizes, such as 1, 3, 5, or 7, paired with paddings of 0, 1, 2, or 3.
-An odd kernel has a well-defined center pixel, so symmetric padding places the
-window computing output `Y[i, j]` directly centered on input pixel `X[i, j]`,
-keeping the input and output grids aligned. For an even kernel, $k_\textrm{h}-1$
-is odd, so preserving the spatial dimensions requires asymmetric padding (one
-extra row on one side compared to the other) and shifts the output grid by
-half a pixel relative to the input.
+注意，把 $k-1$ 除以二也解释了为什么 CNN 几乎总是使用奇数的卷积核大小，如 1、3、5 或 7，并配以 0、1、2 或 3 的填充。奇数核有明确的中心像素，因此对称填充使计算输出 `Y[i, j]` 的窗口恰好以输入像素 `X[i, j]` 为中心，保持输入与输出网格对齐。对偶数核，$k_\textrm{h}-1$ 是奇数，保持空间尺寸需要非对称填充（一侧比另一侧多一行），并使输出网格相对输入偏移半个像素。
 
 To verify these output-shape formulas in code, we first define a small helper.
 Because built-in convolutional layers expect four-dimensional inputs carrying
@@ -200,14 +158,7 @@ Keras `Conv2D` takes `padding='valid'` (no padding) or `padding='same'` (output 
 ### Padding Values
 :label:`subsec_padding_values`
 
-Zero padding implicitly assumes that the image is surrounded by black pixels
-outside its frame. More formally, padding specifies a *boundary condition*: a
-rule for supplying values beyond the image border where no measurement exists.
-To see how zero padding affects the output, let us pad a uniform $5\times 5$
-image of all ones with one pixel of zeros on each side and cross-correlate it
-with a $3\times 3$ kernel of all ones using `corr2d` from
-:numref:`sec_conv_layer`. Each output entry then counts how many true image
-pixels fall inside its window.
+零填充隐含地假设图像边框之外是黑色像素。更正式地说，填充规定了一个*边界条件*：在没有测量值的地方为图像边界之外提供值的规则。为考察零填充对输出的影响，我们把一张全为 1 的均匀 $5\times 5$ 图像在四周各填充一个像素的零，并用 :numref:`sec_conv_layer` 的 `corr2d` 与全为 1 的 $3\times 3$ 卷积核做互相关。此时每个输出条目统计的是落入其窗口内的真实图像像素个数。
 
 ```{.python .input #padding-and-strides-padding-values}
 %%tab mxnet
@@ -233,75 +184,31 @@ img = d2l.ones((5, 5))
 d2l.corr2d(jnp.pad(img, 1), d2l.ones((3, 3)))
 ```
 
-The interior outputs equal 9, edge outputs drop to 6, and corner outputs drop
-to 4: even though the original image is completely uniform, the layer sees a
-dark frame around it. That artificial frame propagates inward through
-subsequent layers, which can learn to use it as an implicit positional cue; at
-the same time, boundary artifacts can create blind spots near the edges where
-the network responds weakly :cite:`Alsallakh.Kokhlikyan.Miglani.ea.2020`. Two
-common alternatives avoid introducing zeros: *reflect padding* mirrors pixels
-across the border, while *replicate padding* repeats the border values
-outward. Both map a constant image to a constant output, making them popular
-in image-generation and restoration networks where border darkening would
-appear directly in the generated pixels. In classification networks, however,
-zero padding remains the standard choice because it is simple and can be
-applied implicitly by fast kernels without allocating a larger padded tensor.
+内部的输出等于 9，边缘输出降到 6，角落输出降到 4：尽管原图完全均匀，这一层却看到它周围有一圈暗框。这圈人造的暗框会经由后续各层向内传播，网络可以学会把它当作隐式的位置线索；与此同时，边界伪影可能在边缘附近造成网络响应微弱的盲区 :cite:`Alsallakh.Kokhlikyan.Miglani.ea.2020`。两种常见的替代方案可以避免引入零：*反射填充*（reflect padding）把像素沿边界镜像，*复制填充*（replicate padding）把边界值向外重复。二者都把常量图像映射为常量输出，因而在图像生成与修复网络中很受欢迎——那里边框变暗会直接出现在生成的像素中。不过在分类网络中，零填充仍是标准选择，因为它简单，而且能由快速核隐式应用，无需分配更大的填充张量。
 
 ## Stride
 
 ### Strided Convolution
 
-Keeping a $224\times 224$ image at full resolution throughout a network is
-both expensive and slow to aggregate global context: every channel contains
-50,176 spatial positions per layer, and since each $3\times 3$ convolution
-expands a unit's view by only two pixels, more than 100 layers would be needed
-before a single unit could see the entire image. Stepping the convolution
-window across the input in larger increments solves both problems at once,
-reducing the spatial resolution and shrinking the depth needed for global
-context.
+让 $224\times 224$ 的图像在整个网络中保持全分辨率既昂贵，聚合全局上下文也慢：每个通道每层包含 50,176 个空间位置，而由于每个 $3\times 3$ 卷积只把单元的视野扩大两个像素，单个单元要看全整幅图像需要一百多层。以更大的增量让卷积窗口跨过输入可同时解决这两个问题：既降低空间分辨率，又缩小获得全局上下文所需的深度。
 
-Until now, our sliding window has advanced one pixel at a time across each
-row and down each column. We call the step size along the height and width the
-*stride*. With vertical stride $s_\textrm{h}$ and horizontal stride
-$s_\textrm{w}$, the layer evaluates the kernel only at every $s_\textrm{h}$-th
-row and every $s_\textrm{w}$-th column, cutting the number of output elements
-by roughly a factor of $s_\textrm{h} s_\textrm{w}$. :numref:`img_conv_stride`
-illustrates a vertical stride of 3 and a horizontal stride of 2 on the padded
-input from :numref:`img_conv_pad` (an asymmetric choice that makes the two
-axes easy to distinguish). Each shaded output matches the color of the window
-that produced it: the blue entry equals
-$0\times0+0\times1+1\times2+2\times3=8$ from a window shifted two columns to
-the right of the first, and the orange entry equals
-$0\times0+6\times1+0\times2+0\times3=6$ from a window shifted three rows down.
-Stepping two more columns to the right would push the window past the right
-edge of the padded input, leaving two outputs per row.
+到目前为止，我们的滑动窗口在每行、每列上每次前进一个像素。我们把沿高度和宽方向的步长称为*步幅*（stride）。在垂直步幅 $s_\textrm{h}$ 与水平步幅 $s_\textrm{w}$ 下，该层只在每第 $s_\textrm{h}$ 行与每第 $s_\textrm{w}$ 列上求值卷积核，把输出元素的数量大致削减 $s_\textrm{h} s_\textrm{w}$ 倍。:numref:`img_conv_stride` 在 :numref:`img_conv_pad` 的填充输入上展示了垂直步幅 3 与水平步幅 2（一个非对称的选择，便于区分两个轴）。每个带阴影的输出与产生它的窗口同色：蓝色条目等于来自第一个窗口右移两列窗口的 $0\times0+0\times1+1\times2+2\times3=8$，橙色条目等于来自下移三行窗口的 $0\times0+6\times1+0\times2+0\times3=6$。再向右跨两列就会把窗口推出填充输入的右边缘，因此每行只有两个输出。
 
-![Cross-correlation with strides of 3 and 2 for height and width, respectively. Each shaded output has the color of the window that produces it.](../img/conv-stride.svg)
+![高度与宽度步幅分别为 3 和 2 的互相关。每个带阴影的输出与产生它的窗口同色。](../img/conv-stride.svg)
 :label:`img_conv_stride`
 
-To determine the output height in general, note that the window starts at row 0
-of the padded input and must fit entirely within the
-$n_\textrm{h}+2p_\textrm{h}$ padded rows. Its valid starting rows are
-$0, s_\textrm{h}, 2s_\textrm{h}, \ldots$ up to
-$n_\textrm{h}+2p_\textrm{h}-k_\textrm{h}$. Applying the same reasoning to
-the width gives an output shape of
+要一般地确定输出高度，注意窗口从填充输入的第 0 行开始，且必须完全落在 $n_\textrm{h}+2p_\textrm{h}$ 个填充行之内。其有效的起始行为
+$0, s_\textrm{h}, 2s_\textrm{h}, \ldots$ 直到
+$n_\textrm{h}+2p_\textrm{h}-k_\textrm{h}$。对宽度应用同样的推理，得到输出形状
 
 $$\left(\left\lfloor\frac{n_\textrm{h}+2p_\textrm{h}-k_\textrm{h}}{s_\textrm{h}}\right\rfloor+1\right)\times\left(\left\lfloor\frac{n_\textrm{w}+2p_\textrm{w}-k_\textrm{w}}{s_\textrm{w}}\right\rfloor+1\right).$$
 
-Here the floor term counts how many full steps the window can take after its
-initial placement, and the $+1$ accounts for that starting position. Checking
-:numref:`img_conv_stride` yields $\lfloor 3/3\rfloor+1=2$ rows and
-$\lfloor 3/2\rfloor+1=2$ columns, and setting $s_\textrm{h}=s_\textrm{w}=1$
-recovers our earlier padding formula. When we pair stride with
-shape-preserving padding ($2p_\textrm{h}=k_\textrm{h}-1$), the output height
-simplifies to
-$\lfloor (n_\textrm{h}-1)/s_\textrm{h}\rfloor+1=\lceil n_\textrm{h}/s_\textrm{h}\rceil$:
-a stride of $s$ divides the spatial resolution by $s$, rounding up.
+这里的取整项统计窗口在初始放置之后还能走多少整步，$+1` 则计入起始位置。检验 :numref:`img_conv_stride` 得到 `$\lfloor 3/3\rfloor+1=2$ 行与
+$\lfloor 3/2\rfloor+1=2$ 列；令 $s_\textrm{h}=s_\textrm{w}=1$ 即恢复先前的填充公式。当把步幅与保持形状的填充配对时（$2p_\textrm{h}=k_\textrm{h}-1$），输出高度化简为
+$\lfloor (n_\textrm{h}-1)/s_\textrm{h}\rfloor+1=\lceil n_\textrm{h}/s_\textrm{h}\rceil$：
+步幅 $s$ 把空间分辨率除以 $s$（向上取整）。
 
-A very common downsampling layer, used throughout the ResNet family
-(:numref:`sec_resnet`), is a $3\times 3$ convolution with padding 1 and
-stride 2. Applied to our $8\times 8$ input, it halves both spatial dimensions
-to $4\times 4$.
+一个被 ResNet 家族（:numref:`sec_resnet`）通用的常见下采样层，是填充 1、步幅 2 的 $3\times 3$ 卷积。作用于我们的 $8\times 8$ 输入，它把两个空间维度都减半到 $4\times 4$。
 
 ```{.python .input #padding-and-strides-stride-1}
 %%tab mxnet
@@ -462,116 +369,42 @@ comp_conv2d(conv2d, X).shape, comp_conv2d(conv5, X).shape
 
 ### Dilation and the Receptive Field
 
-At stride 1, a dilated layer widens the receptive field by $k'-1 = d(k-1)$
-pixels, so :eqref:`eq_receptive_field` still holds once each $k_i$ is replaced
-by its effective size $k'_i$. If we double the dilation rate at each layer,
-$d_i = 1, 2, 4, \ldots, 2^{L-1}$, a stack of $L$ layers with $3\times 3$
-kernels attains a receptive field of width
-$1 + 2(1 + 2 + \cdots + 2^{L-1}) = 2^{L+1}-1$. Just like a strided stack, its
-receptive field grows exponentially with depth, yet every layer retains the
-full spatial resolution of the input.
+在步幅 1 下，扩张层把感受野加宽 $k'-1 = d(k-1)$ 个像素，因此把每个 $k_i$ 换成其有效尺寸 $k'_i$ 后，:eqref:`eq_receptive_field` 仍然成立。若我们在每层把扩张率翻倍，$d_i = 1, 2, 4, \ldots, 2^{L-1}$，一摞 $L$ 个 $3\times 3$ 卷积核的层就能获得宽度为
+$1 + 2(1 + 2 + \cdots + 2^{L-1}) = 2^{L+1}-1$ 的感受野。与带步幅的堆叠一样，它的感受野随深度指数增长，但每一层都保持输入的完整空间分辨率。
 
-:numref:`fig_conv_rf_towers` illustrates these two strategies side by side.
-Panel (a) shows our strided stack with strides $(2, 2, 1)$: the three layers
-add $2$, $4$, and $8$ pixels to the top unit's view, reaching 15 input pixels
-in total. Panel (b) achieves the exact same 15-pixel receptive field using
-stride 1 and dilations $(1, 2, 4)$, wiring the top unit to the input through
-the identical pattern of connections. The sole difference is spatial density:
-the strided stack retains only every fourth spatial position, whereas the
-dilated stack evaluates all of them. Indeed, without padding and with shared
-weights, the strided stack's output is simply every fourth entry of the
-dilated stack's output, even when elementwise nonlinearities are applied after
-every layer. That makes dilated convolutions especially valuable for *dense
-prediction* tasks such as semantic segmentation, where we must assign a class
-label to every pixel while still drawing on broad surrounding context
-:cite:`yu2016dilated`. The tradeoff is computation and memory, because every
-layer must process full-resolution feature maps; an alternative is to
-downsample with strides and later recover spatial resolution using learned
-upsampling layers such as the transposed convolution of
-:numref:`sec_transposed_conv`.
+:numref:`fig_conv_rf_towers` 把这两种策略并排展示。面板 (a) 是我们的带步幅堆叠（步幅 $(2, 2, 1)$）：三层为顶部单元的视野分别加上 $2$、$4$、$8$ 个像素，总共达到 15 个输入像素。面板 (b) 用步幅 1 与扩张 $(1, 2, 4)$ 实现了完全相同的 15 像素感受野，把顶部单元以完全相同的连接模式连到输入。唯一的差别是空间密度：带步幅的堆叠只保留四分之一的 spatial 位置，而扩张的堆叠对全部位置求值。事实上，在没有填充且权重共享的情况下，带步幅堆叠的输出就是扩张堆叠输出的每第四个条目——即使每层之后施加逐元素非线性也是如此。这使扩张卷积对*稠密预测*任务（如语义分割）尤其有价值：那里我们必须给每个像素指派类别标签，同时还要利用宽广的周围上下文 :cite:`yu2016dilated`。代价是计算与内存，因为每一层都必须处理全分辨率的特征图；另一种方案是先用步幅下采样，之后再用可学习的上采样层（如 :numref:`sec_transposed_conv` 的转置卷积）恢复空间分辨率。
 
-![Receptive field of the top unit of three stacked layers with kernel size 3, in one dimension. Cells are the positions each layer computes, shaded cells those the top unit depends on, and lines the kernel's taps. (a) Strides 2, 2, 1: layer 1 keeps every second position, layers 2 and 3 every fourth. (b) Stride 1 with dilations 1, 2, 4: every layer keeps all positions. Both top units see the same 15 input pixels.](../img/conv-rf-towers.svg)
+![核大小为 3 的三个堆叠层在一维下顶部单元的感受野。格子是各层计算的位置，带阴影的是顶部单元依赖的位置，连线是卷积核的触点。(a) 步幅 2, 2, 1：第 1 层保留每隔一个位置，第 2、3 层保留每隔三个位置。(b) 步幅 1，扩张 1, 2, 4：每层保留全部位置。两个顶部单元看到的都是同样的 15 个输入像素。](../img/conv-rf-towers.svg)
 :label:`fig_conv_rf_towers`
 
-So far, every example in this section has operated on a single-channel input
-with a single kernel. Real-world images contain multiple color channels, and
-useful hidden layers detect dozens or hundreds of distinct patterns at once.
-We lift both restrictions in :numref:`sec_channels`.
+到目前为止，本节的每个例子都在单通道输入上用单个卷积核。真实世界的图像包含多个颜色通道，有用的隐藏层一次要检测几十上百种不同的模式。我们在 :numref:`sec_channels` 中解除这两条限制。
 
 ## Summary
 
-Without padding, a convolution shrinks its input by $k-1$ pixels along each
-axis and samples border pixels in far fewer windows than interior ones. Adding
-$(k-1)/2$ pixels of padding to each side of an odd kernel preserves the input
-shape and keeps each output centered on its corresponding input pixel, though
-zero padding introduces a boundary condition that deep layers can detect.
-Using a stride $s > 1$ evaluates only every $s$-th window position, reducing
-spatial resolution and computation by roughly a factor of $s$ per axis while
-causing the receptive field of higher layers to grow geometrically. Finally,
-dilation $d$ spaces a kernel's weights across an effective footprint of
-$d(k-1)+1$, expanding the receptive field exponentially at full resolution
-without adding parameters. All three mechanisms are captured by a single
-output-shape formula, :eqref:`eq_conv_output_shape`.
+没有填充时，卷积沿每个轴把输入缩小 $k-1$ 个像素，并且边界像素被采样的窗口远少于内部像素。给奇数卷积核的每一侧加 $(k-1)/2$ 个像素的填充可以保持输入形状，并使每个输出以其对应的输入像素为中心，不过零填充引入了一个深层网络能够察觉的边界条件。使用步幅 $s > 1$ 只对每第 $s$ 个窗口位置求值，把空间分辨率与计算量按每轴约 $s$ 倍削减，同时使更高层的感受野呈几何式增长。最后，扩张 $d$ 把卷积核的权重分散到 $d(k-1)+1$ 的有效足迹上，在不增加参数的情况下以全分辨率指数扩大感受野。这三种机制都被单一的输出形状公式 :eqref:`eq_conv_output_shape` 所涵盖。
 
 ## Exercises
 
-1. [code] **Mirror padding.** Mirror padding, also called reflect padding,
-   extends a tensor by reflecting its entries about the border without
-   repeating the border entry: padding the vector $(1, 2, 3)$ by one entry
-   on each side gives $(2, 1, 2, 3, 2)$.
-    1. Implement mirror padding by one entry on every side of a
-       two-dimensional tensor, and check the result by hand on a
-       $3 \times 3$ tensor with distinct entries.
-    1. Repeat the computation of :numref:`subsec_padding_values` with
-       mirror padding instead of zero padding, and explain the result.
-    1. Take the $5\times 5$ ramp $x_{ij} = j$ and the $3\times 3$ kernel
-       whose entries all equal $\frac{1}{9}$. Show that in the interior the
-       output equals the input. Compute the outputs in the first and last
-       columns under zero padding and under mirror padding, and find a way
-       to pad that reproduces the ramp exactly.
+1. [code] **Mirror padding.** 镜像填充（也称反射填充，reflect padding）通过把条目关于边界镜像来扩展张量，而不重复边界条目：把向量 $(1, 2, 3)$ 每侧填充一个条目得到 $(2, 1, 2, 3, 2)$。
+    1. 实现对二维张量每一侧一个条目的镜像填充，并在一个条目各不相同的 $3 \times 3$ 张量上手工核对结果。
+    1. 用镜像填充代替零填充重做 :numref:`subsec_padding_values` 的计算，并解释结果。
+    1. 取 $5\times 5$ 的斜坡 $x_{ij} = j` 与条目全为 `$\frac{1}{9}$ 的 $3\times 3$ 卷积核。证明在内部输出等于输入。计算零填充与镜像填充下第一列和最后一列的输出，并找出一种能精确复现斜坡的填充方式。
 
-2. **Dilation and gridding.** A network stacks four $3 \times 3$
-   convolutions with stride 1. The doubling dilation schedule
-   $(1, 2, 4, 8)$ gives one output element a receptive field of side $31$.
-   Compare it with the constant schedule $(4, 4, 4, 4)$.
-    1. Use :eqref:`eq_receptive_field`, with each kernel replaced by its
-       effective size, to compute the receptive field of the constant
-       schedule.
-    1. For each schedule, determine which pixels inside the receptive
-       field the output actually depends on, and count them. A schedule
-       whose output depends only on a sparse lattice within its receptive
-       field is said to exhibit *gridding*.
-    1. Give one reason gridding is harmful for dense prediction tasks such
-       as segmentation.
-    1. ● State a condition on the dilations $d_1, \ldots, d_L$ of a stack
-       of $3 \times 3$ convolutions with stride 1 that guarantees that the
-       output depends on every pixel of its receptive field, and show that
-       the condition suffices.
+2. **Dilation and gridding.** 一个网络堆叠四个步幅为 1 的 $3 \times 3$ 卷积。翻倍的扩张日程 $(1, 2, 4, 8)$ 给某个输出元素边长为 $31$ 的感受野。把它与恒定日程 $(4, 4, 4, 4)$ 比较。
+    1. 用 :eqref:`eq_receptive_field`（把每个卷积核换成其有效尺寸）计算恒定日程的感受野。
+    1. 对每个日程，确定输出实际依赖感受野内的哪些像素并计数。若某日程的输出只依赖其感受野内的稀疏格点，则称其表现出*网格化*（gridding）。
+    1. 给出网格化对分割等稠密预测任务有害的一个原因。
+    1. ● 给出步幅为 1 的 $3 \times 3$ 卷积堆叠的扩张 $d_1, \ldots, d_L$ 应满足的一个条件，保证输出依赖其感受野内的每个像素，并证明该条件充分。
 
-3. **Strides versus dilations.** Consider the two one-dimensional stacks of
-   :numref:`fig_conv_rf_towers`, without padding, with kernels
-   $\mathbf{w}_1, \mathbf{w}_2, \mathbf{w}_3$ of size 3 shared by both
-   stacks and an elementwise nonlinearity after every layer.
-    1. Write the output of each stack at position $i$ as a function of the
-       input, and show that the output of the strided stack at position $i$
-       equals the output of the dilated stack at position $4i$.
-    1. For an input of length $n$, count the multiplications each stack
-       performs, ignoring the border.
-    1. Generalize the first part: which dilations reproduce a stack with
-       strides $s_1, \ldots, s_L$?
+3. **Strides versus dilations.** 考虑 :numref:`fig_conv_rf_towers` 的两个一维堆叠：无填充，核 $\mathbf{w}_1, \mathbf{w}_2, \mathbf{w}_3$（大小为 3）由两个堆叠共享，每层之后有一个逐元素非线性。
+    1. 把每个堆叠在位置 $i$ 处的输出写成输入的函数，并证明带步幅堆叠在位置 $i$ 的输出等于扩张堆叠在位置 $4i$ 的输出。
+    1. 对长度为 $n$ 的输入，统计每个堆叠执行的乘法次数（忽略边界）。
+    1. 推广第一问：哪些扩张能复现步幅为 $s_1, \ldots, s_L$ 的堆叠？
 
-4. **Shapes through a stem.** A $224\times 224$ image passes through four
-   layers: a $7\times 7$ convolution with padding 3 and stride 2, a
-   $3\times 3$ convolution with padding 1 and stride 2, and two
-   $3\times 3$ convolutions with padding 1 and stride 1.
-    1. Give the height of the output of every layer.
-    1. Use :eqref:`eq_receptive_field` to compute the receptive field of a
-       unit of the last layer. What fraction of the image's width does it
-       see?
-    1. Replace the first two layers by a single $4\times 4$ convolution
-       with stride 4 and no padding, the patchify layer of this section.
-       Give the output height and the receptive field again. Do neighboring
-       windows of the first layer still overlap?
+4. **Shapes through a stem.** 一张 $224\times 224$ 的图像依次穿过四层：填充 3、步幅 2 的 $7\times 7$ 卷积；填充 1、步幅 2 的 $3\times 3$ 卷积；以及两个填充 1、步幅 1 的 $3\times 3$ 卷积。
+    1. 给出每一层输出的高度。
+    1. 用 :eqref:`eq_receptive_field` 计算最后一层某个单元的感受野。它看到图像宽度的多大比例？
+    1. 把前两层替换为单个步幅 4、无填充的 $4\times 4$ 卷积（本节的 patchify 层）。再次给出输出高度与感受野。第一层的相邻窗口还会重叠吗？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/67)
@@ -671,14 +504,14 @@ Built-in 2D convolutional layers expect 4D tensors carrying batch and channel ax
 :::
 
 ::: {.slide title="Boundary Pitfalls: Zero Padding as a Dark Frame"}
-[Implicit Positional Leakage vs. Reflect/Replicate Padding]{.kicker}
+[隐式位置泄漏 vs. 反射/复制填充]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @padding-and-strides-padding-values
 
-- **Border darkening ($9 \to 6 \to 4$):** Zero padding creates an artificial dark frame that leaks absolute spatial position to deep layers.
-- **Generative fix:** Reflect or replicate padding preserves constant intensity up to the border.
+- **边框变暗（$9 \to 6 \to 4$）：** 零填充制造一圈人造暗框，把绝对空间位置泄漏给深层。
+- **生成式修复：** 反射或复制填充把常量强度一直保持到边界。
 :::
 
 ::: {.col .fig}
@@ -688,17 +521,17 @@ Built-in 2D convolutional layers expect 4D tensors carrying batch and channel ax
 :::
 
 ::: {.slide title="Strided Convolutions: Downsampling the Grid"}
-[Stepping the Sliding Window by s > 1 Pixels]{.kicker}
+[让滑动窗口每次跨过 s > 1 个像素]{.kicker}
 
-Instead of evaluating the kernel at every pixel ($s = 1$), a vertical stride $s_\textrm{h}$ and horizontal stride $s_\textrm{w}$ shift the window by $s_\textrm{h}$ rows and $s_\textrm{w}$ columns per step:
+与其在每个像素上求值卷积核（$s = 1$），垂直步幅 $s_\textrm{h}$ 与水平步幅 $s_\textrm{w}$ 使窗口每步移动 $s_\textrm{h}$ 行、$s_\textrm{w}$ 列：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Example ($s_\textrm{h} = 3$, $s_\textrm{w} = 2$ on padded $3 \times 3$):**
-  - Top-left window (gray): $0\cdot 0 + 0\cdot 1 + 0\cdot 2 + 0\cdot 3 = 0$.
-  - Shift 2 columns right (blue): $0\cdot 0 + 0\cdot 1 + 1\cdot 2 + 2\cdot 3 = 8$.
-  - Shift 3 rows down (orange): $0\cdot 0 + 6\cdot 1 + 0\cdot 2 + 0\cdot 3 = 6$.
-- **Compute savings:** Evaluating every $s$-th row and column cuts output activations and multiply-adds by a factor of $s_\textrm{h} s_\textrm{w}$.
+- **示例（在填充后的 $3 \times 3$ 上取 $s_\textrm{h} = 3$、$s_\textrm{w} = 2$）：**
+  - 左上窗口（灰）：$0\cdot 0 + 0\cdot 1 + 0\cdot 2 + 0\cdot 3 = 0$。
+  - 右移 2 列（蓝）：$0\cdot 0 + 0\cdot 1 + 1\cdot 2 + 2\cdot 3 = 8$。
+  - 下移 3 行（橙）：$0\cdot 0 + 6\cdot 1 + 0\cdot 2 + 0\cdot 3 = 6$。
+- **计算节省：** 只对每第 $s$ 行、每第 $s$ 列求值，把输出激活与乘加次数削减 $s_\textrm{h} s_\textrm{w}$ 倍。
 :::
 
 ::: {.col .fig}
@@ -708,14 +541,14 @@ Instead of evaluating the kernel at every pixel ($s = 1$), a vertical stride $s_
 :::
 
 ::: {.slide title="Deriving the Strided Output-Shape Formula"}
-[Counting Valid Steps Plus the Starting Position]{.kicker}
+[统计有效步数并计入起始位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$h_\textrm{o} = \left\lfloor \frac{n_\textrm{h} + 2p_\textrm{h} - k_\textrm{h}}{s_\textrm{h}} \right\rfloor + 1$$
 
-- **Step counting:** After placing the first window of size $k$ at index $0$, the remaining $n + 2p - k$ pixels fit $\lfloor (n+2p-k)/s \rfloor$ steps of size $s$.
-- **With "same" padding ($2p = k - 1$):** Simplifies to $h_\textrm{o} = \lceil n / s \rceil$, cleanly dividing resolution by $s$.
+- **步数统计：** 在下标 0 处放下第一个大小为 $k$ 的窗口后，剩余的 $n + 2p - k$ 个像素容纳 $\lfloor (n+2p-k)/s \rfloor$ 个大小为 $s$ 的步子。
+- **配合 "same" 填充（$2p = k - 1$）：** 化简为 $h_\textrm{o} = \lceil n / s \rceil$，干净地把分辨率除以 $s$。
 :::
 
 ::: {.col .fig}
@@ -725,13 +558,13 @@ $$h_\textrm{o} = \left\lfloor \frac{n_\textrm{h} + 2p_\textrm{h} - k_\textrm{h}}
 :::
 
 ::: {.slide title="Strided Downsampling in Code and Design Patterns"}
-[Three Canonical Padding-and-Stride Regimes]{.kicker}
+[三种经典的填充与步幅模式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @padding-and-strides-stride-1
 
-- **Three standard regimes:** Preserve resolution ($k=3, p=1, s=1$), halve resolution at stage boundaries ($k=3, p=1, s=2$), or partition into non-overlapping tokens ($p=0, s=k$).
+- **三种标准模式：** 保持分辨率（$k=3, p=1, s=1$）、在阶段边界减半分辨率（$k=3, p=1, s=2$）、或划分为不重叠的词元（$p=0, s=k$）。
 :::
 
 ::: {.col .fig}
@@ -741,14 +574,14 @@ $$h_\textrm{o} = \left\lfloor \frac{n_\textrm{h} + 2p_\textrm{h} - k_\textrm{h}}
 :::
 
 ::: {.slide title="Geometric Receptive-Field Growth Under Stride"}
-[How Early Strides Multiply All Downstream Kernels]{.kicker}
+[早期步幅如何放大所有下游卷积核]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$r = 1 + \sum_{i=1}^{L} (k_i - 1) \prod_{j=1}^{i-1} s_j$$
 
-- **Cumulative multiplier $\prod_{j < i} s_j$:** Every early stride multiplies the spatial reach of all layers above it (and is independent of padding $p$).
-- **Linear vs. geometric reach:** Three $3 \times 3$ layers cover $r = 7$ at $s=(1,1,1)$ vs. $r = 15$ at $s=(2,2,1)$.
+- **累积乘子 $\prod_{j < i} s_j$：** 每个早期的步幅都会放大其上所有层的空间可达范围（且与填充 $p$ 无关）。
+- **线性 vs. 几何可达：** 三个 $3 \times 3$ 层在 $s=(1,1,1)$ 时覆盖 $r = 7$，在 $s=(2,2,1)$ 时达到 $r = 15$。
 :::
 
 ::: {.col .fig}
@@ -758,15 +591,15 @@ $$r = 1 + \sum_{i=1}^{L} (k_i - 1) \prod_{j=1}^{i-1} s_j$$
 :::
 
 ::: {.slide title="Dilated Convolutions: Expanding Footprints at Stride 1"}
-[Spacing Kernel Taps Apart by Dilation Rate d]{.kicker}
+[以扩张率 d 隔开卷积核触点]{.kicker}
 
-When a task demands a wide receptive field *without* losing spatial resolution (e.g., per-pixel semantic segmentation), **dilation** inserts spaces of $d - 1$ pixels between adjacent kernel taps:
+当任务需要宽的感受野又*不*损失空间分辨率时（如逐像素语义分割），**扩张**在相邻的卷积核触点之间插入 $d - 1$ 个像素的间隔：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Effective kernel size $k'$:** A $k \times k$ kernel with dilation rate $d$ spans:
+- **有效卷积核尺寸 $k'$：** 扩张率为 $d$ 的 $k \times k$ 卷积核跨距为：
   $$k' = k + (k - 1)(d - 1) = d(k - 1) + 1$$
-- **Zero extra parameters or FLOPs:** At $d = 2$, a $3 \times 3$ kernel spans a $5 \times 5$ footprint ($k' = 2(2)+1 = 5$) using only **$9$ weights and $9$ multiply-adds** per pixel instead of $25$.
+- **零额外参数或 FLOPs：** 在 $d = 2$ 时，$3 \times 3$ 卷积核跨过 $5 \times 5$ 的足迹（$k' = 2(2)+1 = 5$），每像素只用 **$9$ 个权重与 $9$ 次乘加**而非 $25$。
 :::
 
 ::: {.col .fig}
@@ -776,36 +609,36 @@ When a task demands a wide receptive field *without* losing spatial resolution (
 :::
 
 ::: {.slide title="Unified Shape Formula: Padding, Stride & Dilation"}
-[Substituting Effective Kernel Size k' = d(k - 1) + 1]{.kicker}
+[代入有效卷积核尺寸 k' = d(k - 1) + 1]{.kicker}
 
-Replacing $k$ with $k' = d(k - 1) + 1$ in the strided output-shape formula yields one master equation governing every convolutional layer along an axis:
+在带步幅的输出形状公式中把 $k` 换成 `$k' = d(k - 1) + 1`，即得支配每一维卷积层沿一个轴行为的总方程：
 
 $$n_\textrm{out} = \left\lfloor \frac{n + 2p - d(k - 1) - 1}{s} \right\rfloor + 1$$
 
 @padding-and-strides-dilation
 
-- **Sanity check:** On an $8 \times 8$ unpadded input ($p=0, s=1$), a $3 \times 3$ kernel at dilation $d=2$ has effective size $k' = 5$ and produces the exact same $4 \times 4$ output shape as a dense $5 \times 5$ kernel.
+- **合理性检验：** 在 $8 \times 8$ 无填充输入（$p=0, s=1$）上，扩张 $d=2$ 的 $3 \times 3$ 卷积核有效尺寸为 $k' = 5$，产生与稠密 $5 \times 5$ 卷积核完全相同的 $4 \times 4$ 输出形状。
 :::
 
 ::: {.slide title="Strided vs. Dilated Towers: Reach vs. Density"}
-[Comparing Strides (2, 2, 1) Against Dilations (1, 2, 4)]{.kicker}
+[比较步幅 (2, 2, 1) 与扩张 (1, 2, 4)]{.kicker}
 
-Replacing $k_i - 1$ with $k'_i - 1 = d_i(k_i - 1)$ in our receptive-field formula shows that doubling dilation rates $d_i = 2^{i-1}$ at stride 1 grows the receptive field **exponentially** ($r = 2^{L+1} - 1$ for $3 \times 3$ kernels):
+在感受野公式中把 $k_i - 1$ 换成 $k'_i - 1 = d_i(k_i - 1)$ 可见：在步幅 1 下令扩张率翻倍（$d_i = 2^{i-1}$）会使感受野**指数**增长（$3 \times 3$ 卷积核时 $r = 2^{L+1} - 1$）：
 
 ![](../img/conv-rf-towers.svg){.nostretch width=60% fig-align="center"}
 
-- **(a) Strided tower ($s = 2, 2, 1$, $d = 1, 1, 1$):** Reaches $r = 1 + 2 + 4 + 8 = 15$ input pixels, subsampling to every 4th spatial location ($16\times$ cheaper in 2D).
-- **(b) Dilated tower ($s = 1, 1, 1$, $d = 1, 2, 4$):** Reaches the exact same $r = 1 + 2(1) + 2(2) + 2(4) = 15$ input pixels through identical tap wiring, while evaluating **every spatial position** at full resolution.
+- **(a) 带步幅的塔（$s = 2, 2, 1$，$d = 1, 1, 1$）：** 达到 $r = 1 + 2 + 4 + 8 = 15$ 个输入像素，下采样到每第 4 个空间位置（2D 中便宜 $16\times$）。
+- **(b) 扩张的塔（$s = 1, 1, 1$，$d = 1, 2, 4$）：** 经由相同的触点连线达到完全相同的 $r = 1 + 2(1) + 2(2) + 2(4) = 15$ 个输入像素，同时以全分辨率对**每个空间位置**求值。
 :::
 
 ::: {.slide title="Systems Pitfall: Dilation Gridding Artifacts"}
-[Why Constant Dilation Schedules Create Blind Lattices]{.kicker}
+[为什么恒定扩张日程会制造盲格]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The gridding hazard:** Constant dilation $d = (4, 4, 4, 4)$ samples only offsets $(i+4a, j+4b)$, reading just $81$ of $1{,}089$ pixels ($7.4\%$) inside its $33 \times 33$ box.
-- **Blind to thin structures:** Small objects falling between the $4$-pixel lattice lines never touch a weight.
-- **Exponential fix:** Doubling schedule $d = (1, 2, 4, 8)$ bridges every gap for $100\%$ dense coverage ($r = 31$).
+- **网格化风险：** 恒定扩张 $d = (4, 4, 4, 4)$ 只采样偏移 $(i+4a, j+4b)$，在 $33 \times 33$ 的盒子里只读到 $1{,}089$ 个像素中的 $81$ 个（$7.4\%$）。
+- **对细小结构失明：** 落在 4 像素格线之间的小物体永远碰不到任何权重。
+- **指数修复：** 翻倍日程 $d = (1, 2, 4, 8)$ 跨过每个间隙，达到 100% 的密集覆盖（$r = 31$）。
 :::
 
 ::: {.col .fig .big}
@@ -824,24 +657,24 @@ Test your mastery of the unified shape and receptive-field equations:
 3. **Dilated shape-preserving padding:** For a $3 \times 3$ kernel with dilation $d = 4$ and stride $s = 1$, what per-side padding $p$ preserves the input height and width?
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
-(1) Each unpadded $5 \times 5$ layer subtracts $4$ pixels: $28 \to 24 \to 20 \to 16$ ($16 \times 16$). Padding $p = (5-1)/2 = 2$ on each side keeps $28 \times 28$.
-(2) Layer 1 output: $\lfloor(224+6-7)/2\rfloor + 1 = 112 \times 112$. Layer 2 output: $\lfloor(112+2-3)/2\rfloor + 1 = 56 \times 56$. Receptive field after Layer 2: $r = 1 + (7-1)(1) + (3-1)(2) = 1 + 6 + 4 = 11$ pixels.
-(3) The effective kernel size is $k' = 4(3-1)+1 = 9$, so shape-preserving padding requires $p = (k'-1)/2 = 4$ pixels per side.
+**答案：**
+(1) 每个无填充的 $5 \times 5$ 层减去 $4$ 个像素：$28 \to 24 \to 20 \to 16$（$16 \times 16$）。每侧填充 $p = (5-1)/2 = 2` 可在三层中保持 `$28 \times 28$。
+(2) 第 1 层输出：$\lfloor(224+6-7)/2\rfloor + 1 = 112 \times 112$。第 2 层输出：$\lfloor(112+2-3)/2\rfloor + 1 = 56 \times 56$。第 2 层后的感受野：$r = 1 + (7-1)(1) + (3-1)(2) = 1 + 6 + 4 = 11$ 个像素。
+(3) 有效卷积核尺寸为 $k' = 4(3-1)+1 = 9$，因此保持形状的填充需要每侧 $p = (k'-1)/2 = 4$ 个像素。
 :::
 :::
 
 ::: {.slide title="Summary & Key Takeaways"}
-[Section Synthesis]{.kicker}
+[小节综合]{.kicker}
 
-| Hyperparameter | Effect on Output Size $n_\textrm{out}$ | Effect on Receptive Field $r$ | Systems & Architectural Role |
+| 超参数 | 对输出尺寸 $n_\textrm{out}$ 的影响 | 对感受野 $r$ 的影响 | 系统与架构角色 |
 |---|---|---|---|
-| **Padding ($p$ per side)** | Adds $2p$ to effective input length | None ($r$ is independent of $p$) | Prevents border shrinkage; $p = (k-1)/2$ preserves $H \times W$ at $s=1$ |
-| **Stride ($s$)** | Divides output length by $s$ ($\approx \lceil n/s \rceil$) | Multiplies reach of all subsequent layers by $s$ | Cuts activations & MACs by $s^2$; grows RF geometrically |
-| **Dilation ($d$)** | Expands kernel $k \to k' = d(k-1)+1$ | Adds $d(k-1) \prod_{j<i} s_j$ to $r$ | Exponential RF growth at full resolution ($0$ extra params) |
-| **Master Formula** | $\lfloor (n + 2p - d(k-1) - 1)/s \rfloor + 1$ | $1 + \sum_{i=1}^L d_i(k_i - 1)\prod_{j<i} s_j$ | Governs all 1D, 2D, and 3D convolutional & pooling layers |
+| **填充（每侧 $p$）** | 给有效输入长度加 $2p$ | 无（$r$ 与 $p$ 无关） | 防止边界收缩；$s=1$ 时 $p = (k-1)/2$ 保持 $H \times W$ |
+| **步幅（$s$）** | 输出长度除以 $s$（约 $\lceil n/s \rceil$） | 把其后所有层的可达范围乘以 $s$ | 激活与乘加削减 $s^2$ 倍；感受野几何式增长 |
+| **扩张（$d$）** | 把卷积核扩展为 $k \to k' = d(k-1)+1$ | 给 $r$ 加 $d(k-1) \prod_{j<i} s_j$ | 全分辨率下感受野指数增长（零额外参数） |
+| **总公式** | $\lfloor (n + 2p - d(k-1) - 1)/s \rfloor + 1$ | $1 + \sum_{i=1}^L d_i(k_i - 1)\prod_{j<i} s_j$ | 支配全部 1D、2D、3D 卷积与池化层 |
 
 ::: {.d2l-note}
-**Next (§{sec_channels}):** Extending convolutions from single-channel 2D grids to 3D stacks of input and output channels, accounting for the $c_\textrm{i} c_\textrm{o}$ compute/memory cost, and building $1 \times 1$ bottleneck layers.
+**下一节（§{sec_channels}）：** 把卷积从单通道 2D 网格扩展到输入与输出通道构成的 3D 堆叠，计清 $c_\textrm{i} c_\textrm{o}$ 的计算/内存开销，并构建 $1 \times 1$ 瓶颈层。
 :::
 :::
