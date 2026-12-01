@@ -1,41 +1,38 @@
-# Exploration
+# 探索
 :label:`sec_exploration`
 
-Returning to a favorite restaurant gives a good meal; a new one may give a
-better meal or a worse one, and staying with the favorite forever means never
-finding out. The same question arises whenever we choose repeatedly among
-options whose value we learn only by choosing them: how often should we try
-something new, and when may we stop?
+回到一家钟爱的餐厅，总能吃到大体不错的饭菜；换一家新店，也许更好，也许更糟，而永远
+守着老店，就永远无从得知。每当我们在一批只有亲自选择才能了解其价值的选项之间反复
+抉择时，同样的问题便会出现：
+该多常尝试新事物，
+又何时可以停下？
 
-William Thompson posed the problem in 1933 for medicine: which of two
-treatments should the next patient receive, given how the earlier patients
-fared :cite:`Thompson.1933`? Herbert Robbins restated it in 1952 as a
-problem of sampling repeatedly from two populations, choosing each time
-which one to sample :cite:`Robbins.1952`. It soon took the name *two-armed
-bandit*, after the slot machine, the one-armed bandit; with more than two
-options it is the *multi-armed bandit*. In 1985 Tze Leung Lai and Robbins
-showed that the cost of learning must grow with the number of trials, but
-that it can be kept as small as the logarithm of that number
-:cite:`Lai.Robbins.1985`.
+1933 年，William Thompson 在医学的背景下提出了这个问题：已知前面患者的治疗
+效果，下一位患者应当接受两种疗法中的哪一种 :cite:`Thompson.1933`？1952 年，
+Herbert Robbins 将其重述为从两个总体中反复采样、每次选择采样哪一个的问题
+:cite:`Robbins.1952`。这一问题很快得名 *two-armed
+bandit*（双臂老虎机问题），得名于绰号“独臂大盗”的老虎机（one-armed bandit）；
+当选项多于两个时，它就是 *multi-armed bandit*（多臂老虎机问题）。1985 年，Tze
+Leung Lai 与 Robbins 证明：学习的代价必然随试验次数增长，
+但可以将其控制在试验次数的对数级别
+:cite:`Lai.Robbins.1985`。
 
-Q-learning in :numref:`sec_qlearning` faced the same question and answered
-it crudely. It learned only the entries of its table that it tried, and to
-keep trying commands that its table rated poorly, it acted at random with
-probability $\epsilon$. The rule has a visible cost: forced to act at random
-one step in twenty, the optimal policy on the slippery lake succeeds about
-54% of the time instead of 73%. Is that the right amount of trying? Could a
-different rule learn as much while losing less?
+:numref:`sec_qlearning` 中的 Q-learning 面临过同样的问题，但回答得很粗糙。它学习
+的只是自己尝试过的那些表项，而为了继续尝试表中评价不佳的命令，
+它以概率 $\epsilon$ 随机行动。这条规则有明显的代价：
+被迫每二十步就随机行动一步时，滑冰湖上的最优策略
+只有约 54% 的成功率，而非 73%。这是合适的尝试量吗？
+换一条规则，能否在少损失的前提下学到同样多？
 
-The question matters again for language models trained with a verifier. The
-model samples several answers to a prompt, a checker scores them, and the
-model moves toward the answers that scored better. If every answer scores the
-same, there is nothing to move toward, and the model's own randomness is the
-only way it can find a better answer.
+这个问题在用验证器训练的语言模型中再次变得重要。模型对同一提示
+采样多个答案，检查器为其打分，模型便向得分更高的答案靠拢。
+若每个答案得分都相同，便无从靠拢，而模型自身的随机性
+是它找到更好答案的唯一途径。
 
-We first study the trade-off in a problem with a single state, the bandit,
-where its cost can be measured exactly. We then return to MDPs, where trying
-an untried pair can require a long sequence of actions, and end with the
-verifier task of :numref:`sec_mdp`.
+我们先在单状态的问题——老虎机问题——中研究这一权衡，在那里它的代价可以被
+精确度量。然后我们回到 MDP，那里尝试一个未试过的对可能需要一长串动作，
+最后我们以
+:numref:`sec_mdp` 的验证器任务收尾。
 
 ```{.python .input #exploration}
 %%tab pytorch
@@ -63,25 +60,25 @@ from d2l import jax as d2l
 import gymnasium as gym
 ```
 
-## The Multi-Armed Bandit
+## 多臂老虎机问题
 
-A bandit is an MDP with a single state. Each round the agent pulls one of
-several arms and receives a random reward. Nothing it does changes what comes
-next, and no reward is delayed, so only one question remains: which arm is
-best? The agent can answer it only by pulling arms, and every pull of a worse
-arm is a pull not spent on the best one.
+老虎机问题（bandit）是只有单个状态的 MDP。每一轮，智能体拉动若干摇臂中的一个，
+并获得一份随机奖励。它的任何行为都不会改变接下来发生什么，也没有奖励被延迟，
+于是只剩下一个问题：哪条摇臂最好？
+智能体只能靠拉动摇臂来回答它，
+而每一次拉到较差的摇臂，就是一次没有花在最优摇臂上的拉动。
 
-### Arms and Regret
+### 摇臂与遗憾
 
-We use ten arms with Bernoulli rewards: arm $a$ returns $1$ with probability
-$\mu_a$ and $0$ otherwise. The best arm, the third, has
-$\mu^* = \max_a \mu_a = 0.90$; the second best has $0.60$. The agent does not
-know the $\mu_a$. After $n(a)$ pulls of arm $a$ it knows the empirical mean
-$\hat\mu(a)$, the fraction of those pulls that returned $1$. A *bandit rule*
-maps these tallies to the next arm. The function `bandit_run` plays one rule
-for `num_pulls` rounds, drawing all randomness from the generator `rng`; it
-keeps the tallies `wins` and `count` for every arm and passes them to the
-rule:
+我们使用十条带伯努利奖励的摇臂：摇臂 $a$ 以概率 $\mu_a$ 返回 $1$，否则返回
+$0$。最优的是第三条摇臂，$\mu^* = \max_a \mu_a = 0.90$；
+次优的为 $0.60$。智能体并不知道各个 $\mu_a$。在拉动摇臂 $a$ 共 $n(a)$ 次之后，
+它知道经验均值 $\hat\mu(a)$，即这些拉动中返回 $1$ 的比例。
+一条*老虎机规则*将这些统计量映射为下一条摇臂。
+函数 `bandit_run` 用一条规则玩 `num_pulls` 轮，
+所有随机性都取自生成器 `rng`；
+它为每条摇臂保存统计量 `wins` 与 `count`，
+并把它们传给该规则：
 
 ```{.python .input #qlearning-a-bandit-is-an-mdp-with-one-state}
 %%tab pytorch, jax
@@ -100,11 +97,11 @@ def bandit_run(arms, rule, num_pulls, rng):
     return np.cumsum(gap)
 ```
 
-The function records the shortfall of each pull rather than its reward. A
-success rate says how good a policy is; for a learner we want to know how much
-the learning cost. The pull of arm $a_u$ in round $u$ falls short of the best
-arm by $\mu^* - \mu_{a_u}$ in expectation, and the *regret* after $t$ pulls
-adds up these gaps:
+该函数记录的是每次拉动的差距（shortfall），而非其奖励。成功率说明一个策略有多好；
+而对于学习者，我们想知道的是学习付出了多少代价。第 $u$ 轮对摇臂 $a_u$ 的拉动
+在期望上比最优摇臂少 $\mu^* - \mu_{a_u}$，
+而 $t$ 次拉动后的*遗憾*（regret）
+将这些差距累加起来：
 
 $$
 \textrm{Regret}(t) = \sum_{u=1}^{t} \big(\mu^* - \mu_{a_u}\big)
@@ -112,48 +109,47 @@ $$
 $$
 :eqlabel:`eq_regret`
 
-The second form groups the pulls by arm: each arm's gap $\Delta_a$ times the
-number $n_t(a)$ of its pulls. Regret is what the agent loses against one that
-knew the best arm from the start. A rule that pulls one arm with mean $0.50$
-for good loses $0.40$ per pull, $800$ after $2000$ pulls, and its regret grows
-linearly in $t$. If a rule's regret grows more slowly than $t$, the rule
-pulls worse arms ever more rarely, and its average regret per pull tends to
-zero.
+第二种形式按摇臂归类拉动：每条摇臂的差距 $\Delta_a$ 乘以它的拉动次数
+$n_t(a)$。遗憾衡量的是智能体相对于一个从一开始就知道最优摇臂者损失了多少。
+若一条规则永远只拉均值为 $0.50$ 的摇臂，它每次拉动损失 $0.40$，
+$2000$ 次拉动后损失 $800$，其遗憾随 $t$ 线性增长。
+如果一条规则的遗憾增长慢于 $t$，
+它拉较差摇臂的次数就会越来越稀少，
+其每次拉动的平均遗憾便趋于零。
 
-### Greedy and Epsilon-Greedy Rules
+### 贪心与 epsilon 贪心规则
 
-The rule of :numref:`sec_qlearning` works here unchanged.
-`d2l.epsilon_greedy(q, epsilon, rng)` takes a row of value estimates, here the
-ten empirical means. With probability $\epsilon$ it picks an arm uniformly at
-random; otherwise it picks the arm with the largest estimate, breaking ties at
-random. An arm that was never pulled has empirical mean $0$. With
-$\epsilon = 0$ the rule is *greedy*. A fixed $\epsilon$ keeps exploring at the
-same rate forever, while an *annealed* rule lowers $\epsilon$ over time. We
-use $\epsilon_t = \min(1, 20/t)$ in round $t$, which pulls at random for the
-first twenty rounds and then ever more rarely. The schedule depends only on
-the round, not on anything the agent has learned.
+:numref:`sec_qlearning` 的规则在这里原封不动地可用。
+`d2l.epsilon_greedy(q, epsilon, rng)` 接收一行价值估计，这里是十个经验均值。
+它以概率 $\epsilon$ 均匀随机挑选一条摇臂；否则挑选估计值最大的摇臂，
+平局时随机打破。从未被拉过的摇臂经验均值为 $0$。
+$\epsilon = 0$ 时该规则是*贪心*的。
+固定的 $\epsilon$ 会永远以相同速率探索，而*退火*（annealed）规则随时间降低 $\epsilon$。
+我们在第 $t$ 轮使用 $\epsilon_t = \min(1, 20/t)$，
+它在前二十轮随机拉动，之后越来越稀少。
+这个调度只取决于轮数，
+而不取决于智能体学到的任何东西。
 
-Each of these rules turns a row of value estimates into a distribution over
-actions, as :numref:`fig_rl_exploration` shows for a row of four action
-values, one per move of the lake.
-Greedy puts all probability on the largest estimate, and $\epsilon$-greedy
-spreads a fraction $\epsilon$ of it uniformly over all actions. A third rule,
-*Boltzmann exploration*, makes the probability of each action proportional to
-$\exp(\hat Q(s, a)/\beta)$. This is the softmax of :numref:`sec_softmax` with
-temperature $\beta$: a large $\beta$ approaches the uniform distribution, a
-small one the greedy rule. Unlike $\epsilon$-greedy, it tries an action that
-is nearly the best more often than one that is clearly bad.
+这些规则中的每一个都把一行价值估计转化为动作上的一个分布，正如
+:numref:`fig_rl_exploration` 针对四个动作值
+（对应湖面的四种移动）所示。
+贪心把全部概率放在最大估计值上，
+$\epsilon$ 贪心把其中的 $\epsilon$ 比例均匀摊到所有动作上。
+第三条规则，*Boltzmann 探索*，
+使每个动作的概率正比于 $\exp(\hat Q(s, a)/\beta)$。
+这就是 :numref:`sec_softmax` 中带温度 $\beta$ 的 softmax：
+$\beta$ 大时趋近均匀分布，$\beta$ 小时趋近贪心规则。
+与 $\epsilon$ 贪心不同，它尝试一个接近最优的动作的频率高于一个明显很差的动作。
 
-![Three exploration rules applied to one row of action values, $\hat Q(s, \cdot) = (0.20, 0.90, 0.55, 0.10)$ for the four moves of the lake. Greedy puts all probability on the largest value. $\epsilon$-greedy with $\epsilon = 0.3$ gives each action $0.075$ and the rest to the largest value. The softmax with temperature $0.3$ ranks the actions by their values.](../img/mdl-rl-exploration.svg)
+![应用于一行动作值 $\hat Q(s, \cdot) = (0.20, 0.90, 0.55, 0.10)$（对应湖面的四种移动）的三种探索规则。贪心把全部概率放在最大值上。$\epsilon = 0.3$ 的 $\epsilon$ 贪心给每个动作 $0.075$，其余归最大值。温度为 $0.3$ 的 softmax 按值大小对动作排序。](../img/mdl-rl-exploration.svg)
 :label:`fig_rl_exploration`
 
-The function `eps_rule` turns a schedule $t \mapsto \epsilon_t$ into a bandit
-rule that applies `d2l.epsilon_greedy` to the empirical means. The function
-`regret_runs` plays a rule in twenty independent runs and returns their regret
-curves; each run seeds its own generator from the stream number and the run
-index, so that different rules get independent runs. The function `report`
-prints the median and the quartiles of the final regret over the runs. We
-report medians because a few runs can dominate a mean:
+函数 `eps_rule` 把调度 $t \mapsto \epsilon_t$ 变成一条将 `d2l.epsilon_greedy`
+应用于经验均值的老虎机规则。函数 `regret_runs` 在二十次独立运行中执行一条规则，
+并返回它们的遗憾曲线；每次运行都由流编号与运行索引播种自己的生成器，
+使不同规则得到独立的运行。函数 `report`
+打印最终遗憾在诸运行中的中位数与四分位数。
+我们报告中位数，因为少数几次运行可以主导均值：
 
 ```{.python .input #qlearning-regret-and-the-linear-tax}
 %%tab pytorch, jax
@@ -182,117 +178,111 @@ for name, r in regret.items():
     report(name, r)
 ```
 
-The greedy rule does worst, and the reason can be worked out exactly. All
-empirical means start at $0$, so the first pull goes to a random arm. If it
-returns $0$, that arm's mean stays $0$ and all ten arms are still tied. If it
-returns $1$, its mean becomes positive and stays positive forever: one success
-keeps the fraction of wins above zero, while every other arm still reads $0$.
-Greedy therefore pulls random arms until one returns a reward and then never
-pulls anything else. In each of those random pulls, arm $a$ is chosen with
-probability $1/10$ and returns $1$ with probability $\mu_a$, so the arm it
-settles on is $a$ with probability $\mu_a / \sum_b \mu_b$. The best arm wins
-this lottery with probability $0.90/4.87$, in about one run in five. A run
-that settles on arm $a$ loses $\Delta_a$ on almost every pull, about
-$2000\,\Delta_a$ in all, so the expected regret is
+贪心规则表现最差，其原因可以精确算出。所有经验均值都从 $0$ 开始，所以第一次拉动
+随机落在某条摇臂上。如果它返回 $0$，该摇臂的均值仍是 $0$，
+十条摇臂依旧并列。如果它返回 $1$，
+其均值变为正并永远保持为正：一次成功就使胜率分数保持在零以上，
+而其他所有摇臂仍读作 $0$。因此贪心随机拉动各摇臂直到某次返回奖励，
+然后便再也不拉别的。在那些随机拉动中，摇臂 $a$ 以概率 $1/10$ 被选中，
+并以概率 $\mu_a$ 返回 $1$，
+所以它落脚在摇臂 $a$ 上的概率是 $\mu_a / \sum_b \mu_b$。最优摇臂
+以概率 $0.90/4.87$ 赢得这场彩票，约五次运行中一次。
+落在摇臂 $a$ 上的运行几乎每次拉动损失 $\Delta_a$，
+总计约 $2000\,\Delta_a$，于是期望遗憾为
 
 $$\mathbb{E}\big[\textrm{Regret}(2000)\big] \approx 2000 \sum_a \frac{\mu_a}{\sum_b \mu_b}\, \Delta_a \approx 707.$$
 
-A single run loses one of the values $2000\,\Delta_a$, from $0$ (about one
-run in five) to $1300$; the median, around $800$, belongs to the runs that
-settle on an arm with mean $0.50$.
+单次运行损失的是 $2000\,\Delta_a$ 诸值之一，从 $0$（约五次运行中一次）
+到 $1300$；约 $800$ 的中位数，属于落在均值为 $0.50$ 的摇臂上的那些运行。
 
-The fixed rule with $\epsilon = 0.1$ finds the best arm in almost every run
-but never stops exploring. A random pull falls short of the best arm by the
-average gap, $0.90 - 0.487 = 0.41$, where $0.487$ is the mean of the ten
-$\mu_a$. Exploration alone therefore costs $0.1 \times 0.41 \approx 0.04$ per
-pull, about $83$ of its median regret of $106$, and this cost does not
-shrink: the regret of a fixed $\epsilon$ grows linearly in $t$.
+固定 $\epsilon = 0.1$ 的规则几乎每次运行都能找到最优摇臂，但从不停止探索。
+一次随机拉动在期望上比最优摇臂少平均差距
+$0.90 - 0.487 = 0.41$，其中 $0.487$ 是十个 $\mu_a$ 的均值。
+因此仅探索本身每次拉动就花费 $0.1 \times 0.41 \approx 0.04$，
+约占其 $106$ 中位遗憾中的 $83$，
+而且这个代价不会缩小：固定 $\epsilon$ 的遗憾随 $t$ 线性增长。
 
-The annealed rule makes about $112$ random pulls in $2000$ rounds: twenty at
-the start and about $20 \ln(2000/20) \approx 92$ afterwards. At $0.41$ each,
-they cost $46$, matching its median regret of $46$. Nearly all of its
-regret is spent on exploration, and the greedy pulls in between go to the best
-arm. Since the number of random pulls up to round $t$ grows like $20 \ln t$,
-so does the regret: an $\epsilon_t$ proportional to $1/t$ gives logarithmic
-regret. The constant matters. If it is too small, the rule stops exploring
-before it has told the best arm from the second best. The analysis of
-:citet:`Auer.CesaBianchi.Fischer.2002` guarantees logarithmic regret on every
-bandit with $m$ arms whose smallest gap is $\Delta_{\min}$, with
-$\epsilon_t = \min(1, c\,m/(\Delta_{\min}^2 t))$ and any $c > 5$. For these
-arms, with $\Delta_{\min} = 0.30$, that is nearly
-thirty times our $20/t$. Our constant was chosen for these arms, and the
-guarantee does not cover it.
+退火规则在 $2000$ 轮中约做 $112$ 次随机拉动：开头二十次，
+之后约 $20 \ln(2000/20) \approx 92$ 次。每次按 $0.41$ 计，
+它们共花费 $46$，与其中位遗憾 $46$ 相符。
+它的遗憾几乎全部花在探索上，而夹在其间的贪心拉动都给了最优摇臂。
+由于到第 $t$ 轮为止随机拉动次数的增长如 $20 \ln t$，
+遗憾也如此：与 $1/t$ 成比例的 $\epsilon_t$ 给出对数级遗憾。
+常数很重要。如果它太小，规则会在还未能区分最优与次优摇臂之前就停止探索。
+:citet:`Auer.CesaBianchi.Fischer.2002` 的分析保证，对任一具有 $m$ 条摇臂、
+最小差距为 $\Delta_{\min}$ 的老虎机，取 $\epsilon_t = \min(1, c\,m/(\Delta_{\min}^2 t))$
+与任意 $c > 5$ 都有对数级遗憾。
+对这里的摇臂，$\Delta_{\min} = 0.30$，那几乎是我们 $20/t$ 的三十倍。
+我们的常数是为这些摇臂挑选的，该保证并不覆盖它。
 
-## Optimism and Posterior Sampling
+## 乐观与后验采样
 
-The $\epsilon$-greedy rules explore blindly. A random pull is as likely to go
-to the worst arm as to the second best, and an arm pulled a hundred times is
-as likely to be tried again as one pulled twice. A better rule directs
-exploration to the arms whose means are still uncertain and might be the
-best, because only those pulls can change the decision.
+$\epsilon$ 贪心规则是盲目的。一次随机拉动落在最差摇臂上的可能性
+与落在次优摇臂上一样大，被拉动过一百次的摇臂
+与被拉动过两次的摇臂同样可能被再次尝试。更好的规则会把探索引向
+那些均值仍不确定、可能成为最优的摇臂，
+因为只有那些拉动才能改变决策。
 
-### Upper Confidence Bounds
+### 置信上界
 
-One way to do this is optimism: treat each arm as if it were as good as the
-data still allow. An untried arm could be anything, so it gets tried. An arm
-pulled often has a precise estimate and is pulled again only if that estimate
-is high. The *upper confidence bound* (UCB) rule adds to each empirical mean a
-bonus that measures its uncertainty, and pulls the arm with the largest sum
-:cite:`Auer.CesaBianchi.Fischer.2002`:
+做到这一点的一种途径是乐观：把每条摇臂当作数据仍允许的那样好来对待。
+未试过的摇臂什么都有可能，所以要试它。
+被频繁拉动的摇臂有精确的估计，只有当估计很高时才会被再次拉动。
+*置信上界*（upper confidence bound，UCB）规则在每条经验均值上加一个
+度量其不确定性的奖金，并拉动总和最大的摇臂
+:cite:`Auer.CesaBianchi.Fischer.2002`：
 
 $$a_t = \underset{a}{\mathrm{argmax}} \Big[ \hat{\mu}(a) + \kappa \sqrt{\log t \,/\, n(a)} \Big].$$
 :eqlabel:`eq_ucb`
 
-The bonus shrinks like $1/\sqrt{n(a)}$, the rate at which the error of an
-average of $n(a)$ rewards shrinks, and it grows slowly with $t$ while arm $a$
-is not pulled, so no arm is given up for good. An arm is pulled either because
-its mean is high or because its mean is uncertain. Every arm is pulled once
-before the rule starts, since the bonus is undefined at $n(a) = 0$.
-:numref:`fig_rl_ucb` shows the bonus and the indices of one run.
+奖金像 $1/\sqrt{n(a)}$ 一样收缩，这正是 $n(a)$ 份奖励的平均值的误差收缩的速率；
+而当摇臂 $a$ 未被拉动时它随 $t$ 缓慢增长，
+所以没有任何摇臂会被永久放弃。一条摇臂被拉动，或是因为它的均值高，
+或是因为它的均值不确定。规则开始前每条摇臂都被拉动一次，
+因为奖金在 $n(a) = 0$ 时未定义。
+:numref:`fig_rl_ucb` 展示了一次运行中的奖金与指数。
 
-![Optimism under uncertainty, with $\kappa = 0.5$. (a) The bonus $\kappa\sqrt{\log t/n(a)}$ shrinks with an arm's count $n(a)$ and grows slowly with time $t$. (b) One run of the UCB rule on the ten arms after 2,000 pulls: each bar is an arm's estimate $\hat\mu(a)$ with its bonus on top, labeled by the arm's pull count, and the black marks are the true means. Nearly all pulls went to the best arm, whose index is the largest; the rarely tried arms keep indices close to it, so each will be tried again as $\log t$ grows.](../img/mdl-rl-ucb.svg)
+![不确定性下的乐观，$\kappa = 0.5$。(a) 奖金 $\kappa\sqrt{\log t/n(a)}$ 随摇臂的计数 $n(a)$ 收缩，随时间 $t$ 缓慢增长。(b) UCB 规则在十条摇臂上运行 2,000 次拉动后：每根柱是一条摇臂的估计 $\hat\mu(a)$，顶部叠加其奖金，按该摇臂的拉动次数标注，黑色刻度是真实均值。几乎所有拉动都给了指数最大的最优摇臂；很少被尝试的摇臂的指数仍紧随其后，因此随着 $\log t$ 增长，每条都会再次被尝试。](../img/mdl-rl-ucb.svg)
 :label:`fig_rl_ucb`
 
-The size of the bonus comes from Hoeffding's inequality
-:cite:`Hoeffding.1963`: the mean $\hat\mu_n$ of $n$ independent rewards in
-$[0, 1]$ exceeds the true mean $\mu$ by more than $h$ with probability at
-most $e^{-2 n h^2}$, and likewise falls below it. With
-$h = \kappa \sqrt{\log t / n}$, the true mean lies above the index
-with probability at most $t^{-2\kappa^2}$, for a fixed count $n$. A larger $\kappa$ makes such
-failures rarer and spends more pulls on bad arms. With
-$\kappa = \sqrt{2}$ the rule is UCB1 of
-:citet:`Auer.CesaBianchi.Fischer.2002`, whose regret grows logarithmically in
-$t$ on every bandit with rewards in $[0, 1]$; the same holds for every
-$\kappa > 1$ :cite:`Bubeck.CesaBianchi.2012`, and exercise
-:exref:`ex_qlearning-ucb-logarithmic-regret` derives the bound.
+奖金的大小来自 Hoeffding 不等式
+:cite:`Hoeffding.1963`：$n$ 份独立的 $[0, 1]$ 区间奖励的均值 $\hat\mu_n$
+超过真实均值 $\mu$ 达 $h$ 以上的概率至多为 $e^{-2 n h^2}$，低于它的情形同理。
+取 $h = \kappa \sqrt{\log t / n}$，对于固定的计数 $n$，
+真实均值高于指数的概率至多为 $t^{-2\kappa^2}$。
+更大的 $\kappa$ 使这种失误更罕见，并把更多拉动花在差的摇臂上。
+$\kappa = \sqrt{2}$ 时，该规则就是
+:citet:`Auer.CesaBianchi.Fischer.2002` 的 UCB1，它在每条奖励属于
+$[0, 1]$ 的老虎机上的遗憾随 $t$ 对数增长；对每个
+$\kappa > 1$ 同理 :cite:`Bubeck.CesaBianchi.2012`，
+练习 :exref:`ex_qlearning-ucb-logarithmic-regret` 推导该界。
 
-### Thompson Sampling
+### Thompson 采样
 
-Thompson's rule of 1933 replaces the bonus by a belief. It keeps, for each
-arm, a posterior distribution over the arm's mean, draws one sample from each
-posterior, and pulls the arm with the largest draw. For rewards in $\{0, 1\}$
-and a uniform prior on $[0, 1]$, the posterior after $w$ wins in $n$ pulls is
-the Beta distribution $\mathrm{Beta}(1 + w, 1 + n - w)$. An arm with $3$ wins
-in $4$ pulls has the posterior $\mathrm{Beta}(4, 2)$, with mean $2/3$ but
-wide. An untried arm has the uniform $\mathrm{Beta}(1, 1)$, and its draw beats
-a draw from $\mathrm{Beta}(4, 2)$ with probability $1/3$.
-:numref:`fig_rl_thompson` shows one such round, in which the untried arm even
-beats an arm that has won $18$ of $20$ pulls. As pulls
-accumulate, the posteriors narrow, and each arm is pulled with the posterior
-probability that it is the best one. Thompson sampling also has logarithmic
-regret :cite:`Agrawal.Goyal.2012`, and it has no constant to choose.
+Thompson 在 1933 年提出的规则用信念取代奖金。它为每条摇臂保存其均值上的
+一个后验分布，从每个后验中抽取一个样本，并拉动抽得值最大的摇臂。
+对于 $\{0, 1\}$ 中的奖励与 $[0, 1]$ 上的均匀先验，
+$n$ 次拉动中获胜 $w$ 次后的后验是 Beta 分布
+$\mathrm{Beta}(1 + w, 1 + n - w)$。一条 $4$ 次拉动中获胜 $3$ 次的摇臂
+具有后验 $\mathrm{Beta}(4, 2)$，均值为 $2/3$ 但很宽。
+未试过的摇臂具有均匀的 $\mathrm{Beta}(1, 1)$，
+它的抽样以概率 $1/3$ 胜过来自 $\mathrm{Beta}(4, 2)$ 的抽样。
+:numref:`fig_rl_thompson` 展示了这样一轮，其中未试过的摇臂甚至
+胜过了在 $20$ 次拉动中获胜 $18$ 次的摇臂。随着拉动积累，
+各后验变窄，每条摇臂以其为最优的后验概率被拉动。
+Thompson 采样同样具有对数级遗憾
+:cite:`Agrawal.Goyal.2012`，而且它没有需要挑选的常数。
 
-![One round of Thompson sampling with three arms: an untried arm, the arm with $3$ wins in $4$ pulls, and an arm with $18$ wins in $20$. The curves are the Beta posteriors of the arms' means, narrower the more often an arm was pulled. The rule draws one value from each posterior (triangles) and pulls the arm with the largest draw, which in this round is the untried arm.](../img/mdl-rl-thompson.svg)
+![三条摇臂的一轮 Thompson 采样：一条未试过的摇臂、一条 $4$ 次拉动中获胜 $3$ 次的摇臂，以及一条 $20$ 次拉动中获胜 $18$ 次的摇臂。曲线是各摇臂均值的 Beta 后验，摇臂被拉得越频繁，曲线越窄。该规则从每个后验中抽取一个值（三角形），并拉动抽得值最大的摇臂，本轮中即那条未试过的摇臂。](../img/mdl-rl-thompson.svg)
 :label:`fig_rl_thompson`
 
-### UCB and Thompson Sampling Compared
+### UCB 与 Thompson 采样的比较
 
-The function `ucb(kappa)` returns the UCB rule with coefficient $\kappa$, and
-`thompson` draws from the Beta posteriors. We run UCB with $\kappa = 0.5$, a
-value chosen for these arms that we examine below, and Thompson sampling, and
-then plot all five rules. `d2l.plot_curves` draws the median over the runs
-with the band between the quartiles, here at 100 pulls spaced evenly on
-logarithmic axes:
+函数 `ucb(kappa)` 返回带系数 $\kappa$ 的 UCB 规则，`thompson`
+则从 Beta 后验中抽样。我们以 $\kappa = 0.5$ 运行 UCB——这个值是为这些摇臂
+挑选的，我们稍后考察它——以及 Thompson 采样，然后绘制全部五条规则。
+`d2l.plot_curves` 绘制诸运行的中位数并带上四分位数之间的带，
+这里在 100 个拉动点、按对数轴均匀分布：
 
 ```{.python .input #qlearning-optimism-ucb-and-thompson-sampling}
 %%tab pytorch, jax
@@ -320,19 +310,17 @@ d2l.plot_curves({name: r[:, pulls - 1] for name, r in regret.items()},
                 xscale='log', yscale='log', band='iqr')
 ```
 
-Both rules end with a median regret of roughly $30$ to $40$, about a third of
-the fixed $\epsilon$ and below the annealed rule. They are close to each
-other: the difference between them is smaller than the spread over runs. On
-logarithmic axes a regret that grows linearly is a line of slope one. Greedy
-and fixed $\epsilon$ approach that slope, while UCB, Thompson sampling and the
-annealed rule bend away from it. $2000$ pulls cannot establish an asymptotic rate, but the bend
-is what logarithmic growth looks like.
+两条规则最终的中位遗憾约在 $30$ 到 $40$ 之间，约为固定 $\epsilon$
+的三分之一，并低于退火规则。它们彼此接近：两者之差小于运行之间的波动。
+在对数轴上，线性增长的遗憾是斜率为 1 的直线。贪心
+与固定 $\epsilon$ 正在逼近该斜率，而 UCB、Thompson 采样与
+退火规则则弯离了它。$2000$ 次拉动无法确立渐近速率，但这个弯
+正是对数增长的样子。
 
-### The UCB Coefficient
+### UCB 系数
 
-The value $\kappa = 0.5$ lies below the range $\kappa > 1$ that the theory
-covers. How much does the coefficient matter? The cell plays forty runs for
-each of three coefficients and prints the median and extremes of the regret:
+$\kappa = 0.5$ 落在理论覆盖的 $\kappa > 1$ 范围之下。这个系数有多要紧？
+该单元为三个系数各运行四十次，并打印遗憾的中位数与极值：
 
 ```{.python .input #exploration-optimism-ucb-and-thompson-sampling-1}
 %%tab pytorch, jax
@@ -342,78 +330,76 @@ for j, kappa in enumerate([0.15, 0.5, np.sqrt(2)]):
           f'{np.median(r):3.0f}, min {r.min():3.0f}, max {r.max():3.0f}')
 ```
 
-At $2000$ pulls the coefficient decides the result. UCB1, $\kappa = \sqrt{2}$,
-ends near $200$, five to six times the regret of $\kappa = 0.5$. With
-$\kappa = 0.15$ the median is the smallest, about ten,
-but the maximum is large. With so small a bonus, a run in which the best arm
-starts with a few unlucky pulls can settle on a worse arm and keep losing
-$0.3$ or more per pull. This happens in roughly one run in ten; the median
-hides these runs, and the mean does not.
+在 $2000$ 次拉动处，系数决定结果。UCB1（$\kappa = \sqrt{2}$）
+停在 $200$ 附近，是 $\kappa = 0.5$ 的遗憾的五到六倍。
+$\kappa = 0.15$ 的中位数最小，约为十，
+但最大值很大。奖金如此之小时，最优摇臂若开头几次拉动运气不佳，
+该次运行可能落脚在一条较差的摇臂上，
+并每轮持续损失 $0.3$ 或更多。这大约十分之一的运行会发生；中位数
+隐藏了这些运行，而均值不会。
 
-One might expect the theory's $\kappa$ to win once the horizon is long
-enough. On these arms it does not: in runs of $10^5$ pulls and more, which
-exercise :exref:`ex_exploration-long-horizons` reproduces, $\kappa = \sqrt{2}$
-keeps six to eight times the regret of $\kappa = 0.5$, and both grow like
-$\log t$. The bonus accounts for the factor. UCB keeps pulling a worse arm
-$a$ until its bonus $\kappa\sqrt{\log t / n(a)}$ has shrunk to about
-$\Delta_a$, that is for about $\kappa^2 \log t / \Delta_a^2$ pulls, so in
-long runs the ratio of the two regrets approaches
-$(\sqrt{2}/0.5)^2 = 8$. What the theory guarantees is something else: $\kappa = \sqrt{2}$
-has logarithmic regret on every bandit with rewards in $[0, 1]$, and
-$\kappa = 0.5$ has no such guarantee. Hoeffding's inequality must hold for the
-worst case, an arm with variance $1/4$. The best arm here has variance
-$0.9 \times 0.1 = 0.09$, so its empirical mean is more accurate than the
-inequality assumes, and a smaller bonus is enough on this problem. Thompson
-sampling matches the tuned UCB rule without a constant to tune.
+人们也许会期望，只要视界足够长，理论的 $\kappa$ 终会胜出。
+在这些摇臂上并非如此：在 $10^5$ 次拉动及更长的运行中——练习
+:exref:`ex_exploration-long-horizons` 复现了这一点——$\kappa = \sqrt{2}$
+的遗憾始终是 $\kappa = 0.5$ 的六到八倍，且二者都如
+$\log t$ 增长。奖金解释了这个倍数。UCB 会持续拉动较差的摇臂
+$a$，直到其奖金 $\kappa\sqrt{\log t / n(a)}$ 缩到约
+$\Delta_a$，即约 $\kappa^2 \log t / \Delta_a^2$ 次拉动，因此
+在长运行中两个遗憾之比趋近
+$(\sqrt{2}/0.5)^2 = 8$。理论保证的是另一回事：$\kappa = \sqrt{2}$
+在每条奖励属于 $[0, 1]$ 的老虎机上都有对数级遗憾，
+而 $\kappa = 0.5$ 没有这样的保证。Hoeffding 不等式必须对
+最坏情形——方差为 $1/4$ 的摇臂——成立。这里最优摇臂的方差为
+$0.9 \times 0.1 = 0.09$，其经验均值比该不等式假设的更精确，
+于是在这个问题上更小的奖金就足够了。
+Thompson 采样在无需调常数的情况下与调好的 UCB 规则相当。
 
-### A Lower Bound on Regret
+### 遗憾的下界
 
-How low can regret go? Lai and Robbins proved that any rule that does well on
-every bandit of a family must, in $t$ pulls, pull each worse arm $a$ at least
-about $\ln t / D(\mu_a \,\|\, \mu^*)$ times :cite:`Lai.Robbins.1985`. Here
+遗憾能低到什么程度？Lai 与 Robbins 证明，任何在某一族老虎机的每一条上
+都表现良好的规则，在 $t$ 次拉动中拉动每条较差摇臂 $a$ 的次数
+至少约为 $\ln t / D(\mu_a \,\|\, \mu^*)$ 次 :cite:`Lai.Robbins.1985`。其中
 
 $$D(p \,\|\, q) = p \ln \frac{p}{q} + (1 - p) \ln \frac{1 - p}{1 - q}$$
 
-is the relative entropy between Bernoulli distributions with means $p$ and
-$q$. It is small when the two means are close, so an arm that is nearly as
-good as the best is hard to tell apart and must be pulled more often. For the
-arm with mean $0.60$, $D(0.60 \,\|\, 0.90) = 0.31$, and it must be pulled
-about $\ln 2000 / 0.31 \approx 24$ times by round $2000$. With
-:eqref:`eq_regret`, the regret of every such rule grows at least like
-$\ln t$. UCB and Thompson sampling grow at this rate, so in long runs no rule
-does better by more than a constant factor; fixed $\epsilon$, whose regret
-grows linearly, does not reach this rate.
+是均值为 $p$ 与 $q$ 的伯努利分布之间的相对熵。当两个均值接近时它很小，
+所以一条几乎与最优一样好的摇臂难以分辨，必须被更频繁地拉动。
+对于均值为 $0.60$ 的摇臂，$D(0.60 \,\|\, 0.90) = 0.31$，
+到第 $2000$ 轮为止它必须被拉动约 $\ln 2000 / 0.31 \approx 24$ 次。
+结合 :eqref:`eq_regret`，每条这样的规则的遗憾增长至少如
+$\ln t$。UCB 与 Thompson 采样以这个速率增长，因此在长运行中
+没有任何规则能以超过常数倍的优势胜过它们；固定 $\epsilon$ 的遗憾
+线性增长，达不到这个速率。
 
-## Exploration in MDPs
+## MDP 中的探索
 
-In a bandit every arm can be pulled in every round. In an MDP, a
-state-action pair can be tried only from its state, and reaching that state
-may take a particular sequence of actions. Random actions produce a given
-sequence with a probability that falls geometrically in its length: with two
-actions, a particular sequence of $k$ actions comes up with probability
-$2^{-k}$.
+在老虎机中，每条摇臂在每一轮都可以被拉动。在 MDP 中，
+一个状态-动作对只能从其状态出发被尝试，而到达那个状态
+可能需要一串特定的动作。随机动作以随序列长度几何衰减的概率
+产生给定的序列：有两个动作时，
+一串特定的 $k$ 个动作序列出现的概率为 $2^{-k}$。
 
-### A Chain of States
+### 一串状态
 
-A chain makes this exact. It has $N$ states in a row and starts in state $0$.
-Action $1$ moves one state on, action $0$ returns to the start, and entering
-the last state gives reward $1$ and ends the episode, which is cut after $2N$
-steps. To succeed, the agent must choose action $1$ in $N - 1$ consecutive
-steps, since a single action $0$ sends it back to the start
-(:numref:`fig_rl_chain`).
+状态链把这一点变得精确。它有排成一行的 $N$ 个状态，从状态 $0$ 开始。
+动作 $1$ 前进一个状态，动作 $0$ 返回起点，
+进入最后一个状态获得奖励 $1$ 并结束回合，回合在 $2N$
+步后被截断。要成功，智能体必须在 $N - 1$ 个连续步骤中选择动作 $1$，
+因为单独一个动作 $0$ 就会把它送回起点
+(:numref:`fig_rl_chain`)。
 
-![The chain with $N$ states. Action $1$ (blue) moves one state on, action $0$ (orange) returns to state $0$ from anywhere, and the only reward is the $1$ for entering the last state, which ends the episode.](../img/mdl-rl-chain.svg)
+![$N$ 个状态的链。动作 $1$（蓝色）前进一个状态，动作 $0$（橙色）从任意位置返回状态 $0$，唯一的奖励是进入最后一个状态所得的 $1$，它结束回合。](../img/mdl-rl-chain.svg)
 :label:`fig_rl_chain`
 
-The function `chain` builds this MDP as a
-`d2l.TabularMDP(P, r, gamma)`, the arrays of :numref:`sec_mdp`: `P[s, a]` is
-the distribution of the next state and `r[s, a]` the expected reward. The
-function `success_random` computes the exact probability that uniformly random
-actions reach the end within `horizon` steps. It averages the kernel over the
-two actions, $P_\pi(s' \mid s) = \frac12 \sum_a P(s' \mid s, a)$, and
-propagates the state distribution from state $0$ through $P_\pi$ one step at a
-time. The last state is absorbing, so its probability after `horizon` steps is
-the probability of having arrived:
+函数 `chain` 将这个 MDP 构造为
+`d2l.TabularMDP(P, r, gamma)`，即 :numref:`sec_mdp` 的那些数组：
+`P[s, a]` 是下一状态的分布，`r[s, a]` 是期望奖励。
+函数 `success_random` 计算均匀随机动作在 `horizon` 步内到达终点的
+精确概率。它把核在两个动作上取平均，
+$P_\pi(s' \mid s) = \frac12 \sum_a P(s' \mid s, a)$，
+并从状态 $0$ 出发经 $P_\pi$ 一步一步传播状态分布。
+最后一个状态是吸收态，所以 `horizon` 步后它的概率
+就是已经到达过的概率：
 
 ```{.python .input #exploration-exploration-in-mdps-1}
 %%tab pytorch, jax
@@ -437,14 +423,14 @@ def success_random(mdp, horizon):
     return d[-1]
 ```
 
+:numref:`sec_qlearning` 的
 `d2l.q_learning(seed, Q, visits, env, num_episodes, gamma, alpha, epsilon)`
-of :numref:`sec_qlearning` updates the table `Q` in place from transitions it
-collects with $\epsilon$-greedy actions, counts visits in `visits`, and yields
-the return of each episode. It touches the environment only through
-`env.reset` and `env.step`, and the class `ModelEnv` gives a `TabularMDP`
-these two methods: `reset` puts the agent in state $0$, and `step` draws the
-next state from `P[s, a]`, reporting termination in a terminal state and
-truncation after `max_steps` steps.
+用 $\epsilon$ 贪心动作收集的转移就地更新表 `Q`，在 `visits` 中统计
+访问次数，并产出每个回合的回报。它只通过
+`env.reset` 与 `env.step` 触碰环境，而类 `ModelEnv` 为 `TabularMDP`
+提供了这两个方法：`reset` 把智能体放到状态 $0$，
+`step` 从 `P[s, a]` 中抽取下一状态，
+并在终止状态或 `max_steps` 步后报告截断。
 
 ```{.python .input #exploration-exploration-in-mdps-2}
 %%tab pytorch, jax
@@ -468,15 +454,16 @@ class ModelEnv:
                 self.t >= self.max_steps, {})
 ```
 
-The learner is the Q-learning of :numref:`sec_qlearning` with one change:
-every entry of the table starts at $1$, an upper bound on every return, and
-the agent acts greedily, $\epsilon = 0$. This is *optimistic initialization*,
-the idea behind UCB applied to a table: an untried pair looks as good as
-anything can be. For comparison, the cell prints the expected number of
-episodes until random actions first succeed, the inverse of the probability
-from `success_random`. Q-learning from a zero table acts exactly like this
-until its first success, whatever its $\epsilon$, because every row is a tie
-broken at random (exercise :exref:`ex_qlearning-exploration-schedule`):
+学习者是 :numref:`sec_qlearning` 的 Q-learning，只改一处：
+表的每个表项都从 $1$ 开始，这是任何回报的上界，
+且智能体贪心行动，$\epsilon = 0$。这就是*乐观初始化*
+（optimistic initialization），把 UCB 背后的思想应用到一张表上：
+一个未试过的对看起来好得不能再好。作为对照，
+该单元打印随机动作首次成功前所需的期望回合数，
+即 `success_random` 中概率的倒数。
+从零表出发的 Q-learning 在首次成功之前的行为与此完全相同，
+无论其 $\epsilon$ 为何，因为每一行都是平局
+且被随机打破（练习 :exref:`ex_qlearning-exploration-schedule`）：
 
 ```{.python .input #exploration-a-chain-of-states-1}
 %%tab pytorch, jax
@@ -498,48 +485,48 @@ for N in (4, 8, 12, 16, 20):
           f'{np.median(first):2.0f} (median, max {max(first):.0f})')
 ```
 
-Random actions need about twice as many episodes for every state added:
-$23$ at $N = 8$, about $3{,}400$ at $N = 16$, about $46{,}000$ at $N = 20$. The
-optimistic learner needs a handful, about eight at $N = 20$, a number that
-grows roughly in proportion to $N$. Optimism works because a tried pair is
-marked as tried. After one try of a pair that pays nothing, its entry moves
-toward a target $r + \gamma \max_{a'} Q(s', a')$ of at most $\gamma < 1$, so it
-falls below every untried entry, which still reads $1$. The greedy rule
-therefore prefers a pair it has not tried, and the learner works through the
-chain systematically instead of by chance. The number of episodes grows
-polynomially in $N$ instead of exponentially.
+每增加一个状态，随机动作约需要多一倍的回合数：
+$N = 8$ 时 $23$，$N = 16$ 时约 $3{,}400$，$N = 20$ 时约 $46{,}000$。乐观学习者
+只需要几个回合，$N = 20$ 时约八个，
+这个数字大致与 $N$ 成比例增长。乐观之所以奏效，是因为试过的对
+会被标记为试过。对一个没有任何回报的对尝试一次后，其表项
+向至多 $\gamma < 1$ 的目标 $r + \gamma \max_{a'} Q(s', a')$ 移动，
+于是它落到所有仍读作 $1$ 的未试表项之下。贪心规则
+因此偏爱它未试过的对，学习者得以系统地、而非凭运气地
+推进这条链。回合数按 $N$ 的多项式而非指数增长。
 
-### Count-Based Bonuses
+### 基于计数的奖金
 
-Optimistic initialization explores a pair until its first try lowers its
-value. In a stochastic MDP one try says little, and a pair needs repeated
-visits before its value is known. *Count-based bonuses* carry the UCB rule
-over to MDPs. They add to the reward of each pair a bonus that shrinks like
-$1/\sqrt{n(s, a)}$ with its visit count, and let the value backups carry the
-bonus back to the states that lead there, so the agent plans its way toward
-pairs it knows little about. Model-based interval estimation does this with a
-learned model :cite:`Strehl.Littman.2008`, and Q-learning with such bonuses
-has a regret that grows like the square root of the number of steps, up to
-factors polynomial in the size of the MDP :cite:`Jin.AllenZhu.Bubeck.ea.2018`.
-With a network in place of a table, states are rarely visited twice, and
-practical agents replace the count by a learned measure of novelty, such as
-the error of a network trained to predict a fixed random function of the
-state :cite:`Burda.Edwards.Storkey.ea.2019`.
+乐观初始化会探索一个对，直到它的第一次尝试压低其价值。
+在随机的 MDP 中，一次尝试说明不了什么，
+一个对需要反复访问其价值才能被了解。*基于计数的奖金*
+（count-based bonuses）把 UCB 规则移植到 MDP 上。
+它们在每个对的奖励上加入一项随其访问计数像
+$1/\sqrt{n(s, a)}$ 收缩的奖金，并让价值备份把奖金
+带回到通向它的那些状态，于是智能体规划自己通向
+那些它知之甚少的对。基于模型的区间估计用学到的模型
+做到这一点 :cite:`Strehl.Littman.2008`，而带这类奖金的
+Q-learning 的遗憾随步数的平方根增长，
+只差 MDP 规模的多项式因子 :cite:`Jin.AllenZhu.Bubeck.ea.2018`。
+用网络代替表时，状态很少被访问两次，
+实用的智能体用学到的新颖性度量取代计数，例如
+训练一个网络去预测状态的固定随机函数，
+以其预测误差为新颖性 :cite:`Burda.Edwards.Storkey.ea.2019`。
 
-### Coverage on the Lake
+### 冰湖上的覆盖率
 
-Does the lake need any of this? In :numref:`sec_qlearning`, Q-learning on the
-calm lake, where every move goes where it is commanded, used the step size
-$\alpha = 0.9$ for $512$ episodes, and its greedy table solved the lake. We
-repeat that run with $256$ episodes under three schedules: greedy, $\epsilon = 0$; always random,
-$\epsilon = 1$; and the default of `q_learning`,
-`d2l.linear_schedule(1.0, 0.05, 128)`, which lowers $\epsilon$ linearly from
-$1$ to $0.05$ over the first half of training. In each of twenty runs the cell
-records, after every episode, the fraction of the $44$ pairs tried at least
-once ($11$ cells to act from, four actions each). It also records the
-fraction of training episodes that reach the goal, and whether the greedy
-policy of the final table does, which `d2l.evaluate` of
-:numref:`sec_valueiter` checks in one episode on this deterministic lake:
+这个湖需要用到这些吗？在 :numref:`sec_qlearning` 中，平静湖面
+（每一步都到达命令的位置）上的 Q-learning 用步长
+$\alpha = 0.9$ 训练 $512$ 个回合，其贪心表解决了这个湖。
+我们用 $256$ 个回合在三种调度下重复该运行：贪心，$\epsilon = 0$；永远随机，
+$\epsilon = 1$；以及 `q_learning` 的默认调度
+`d2l.linear_schedule(1.0, 0.05, 128)`，它在训练的前半程
+把 $\epsilon$ 从 $1$ 线性降到 $0.05$。在二十次运行的每一次中，该单元
+在每个回合后记录 $44$ 个对（$11$ 个可行动的格子，每个四个动作）
+中被至少尝试过一次的比例。它还记录
+到达目标的训练回合的比例，以及最终表的贪心策略是否到达目标，
+这由 :numref:`sec_valueiter` 的 `d2l.evaluate` 在
+这个确定性湖面上用一个回合检查：
 
 ```{.python .input #exploration-exploration-in-mdps-3}
 %%tab pytorch, jax
@@ -573,57 +560,55 @@ d2l.plot_curves(coverage, xlabel='episode', ylabel='fraction of pairs tried',
                 band='iqr')
 ```
 
-On the calm lake, random tie-breaking alone makes the greedy rule explore: it
-tries about nine pairs in ten, and its final greedy table solves the lake in
-nearly every run, as do the tables of the other two schedules. With
-$\epsilon = 1$ the agent tries every pair but reaches the goal in almost none
-of its training episodes. Learning a good table and collecting reward while
-learning are different goals, and $\epsilon$ trades one for the other. What
-limits all three schedules is the first success. Until then every entry is
-zero and every schedule acts at random, so for a given seed the first success
-arrives in the same episode under every schedule. The goal is six moves from
-the start, and random walks find it within a few dozen episodes. The lake is
-too small to show the difficulty of the chain. On slippery ice, the lake of
-this section's opening, a single visit to a pair says little about it, and
-trying every pair once is not enough (exercise
-:exref:`ex_qlearning-exploration-schedule`).
+在平静湖面上，仅随机的平局打破就让贪心规则去探索：它
+约尝试十分之九的对，其最终贪心表几乎在每次运行中都解决了这个湖，
+另外两种调度的表也是如此。$\epsilon = 1$ 时，
+智能体尝试每一个对，但几乎在其训练回合中都到不了目标。
+学好一张表与在学习的同时收集奖励是两个不同的目标，
+$\epsilon$ 在两者之间做交换。限制这三种调度的
+是首次成功。在那之前每个表项都是零，每种调度都在随机行动，
+所以对给定种子，首次成功在每种调度下
+都发生在同一回合。目标距离起点六步，
+随机游走会在几十个回合内找到它。这个湖太小，
+显示不出链的困难。在滑冰上——本节开头的那片湖——
+对一个对的一次访问说明不了什么，
+把每个对都试一遍也不够（练习
+:exref:`ex_qlearning-exploration-schedule`）。
 
-## Exploration on the Verifier Task
+## 验证器任务上的探索
 
-The verifier task of :numref:`sec_mdp` has four arithmetic prompts $x$, nine
-candidate responses $y$ shared by all of them, and a verifier with
-$r(x, y) = 1$ if $y$ is the prompt's answer and $0$ otherwise. The reference
-policy $\pi_{\textrm{ref}}$, a softmax over one row of preferences per prompt,
-spreads its probability evenly over the eight ordinary candidates. It gives
-almost none to the ninth, a hedge that lists every answer and that the
-exact-match verifier never accepts. Two prompts, $2+2$ and $3 \times 4$, have
-their answer among the candidates; for $8 \times 8$ and $9 \times 9$ no
-candidate matches. A sampled response is correct with probability $0.062$ on
-average over the prompts.
+:numref:`sec_mdp` 的验证器任务有四个算术提示 $x$、九条由它们共享的
+候选回答 $y$，以及一个验证器：当 $y$ 是提示的答案时 $r(x, y) = 1$，
+否则为 $0$。参考策略 $\pi_{\textrm{ref}}$ 是每个提示一行偏好的 softmax，
+把概率均匀摊在八个普通候选上。它几乎不分配给第九个候选——
+那是一个列出所有答案、而精确匹配的验证器从不接受的兜底选项。
+两个提示 $2+2$ 与 $3 \times 4$ 的答案在候选之中；
+对 $8 \times 8$ 与 $9 \times 9$ 没有候选匹配。平均而言，
+一条采样得到的回答以概率 $0.062$ 正确。
 
-Each round a prompt arrives, one response is scored, and the episode ends.
-The prompt is a context that the agent observes but cannot influence, and the
-response is the arm. A bandit whose best arm depends on an observed context
-is a *contextual bandit*: the agent faces one bandit per prompt and, with a
-model, can share what it learns across prompts.
+每一轮到来一个提示，对一条回答打分，然后回合结束。
+提示是智能体只能观察而无法影响的环境上下文，回答就是摇臂。
+最优摇臂取决于观察到的上下文的老虎机是*上下文老虎机*
+（contextual bandit）：智能体面对每个提示一台老虎机，
+若有模型，还能把学到的知识跨提示共享。
 
-A language model explores such a task differently from the rules above. A
-common way to train it, derived in :numref:`sec_baselines`, samples a group of
-$K$ responses to a prompt from the current policy, scores them, and raises
-the probability of the responses that scored above the group's average while
-lowering those below it. A group in which every response scores the same has
-nothing above or below its average and changes nothing. If the policy answers
-a prompt correctly with probability $p = \pi(\textrm{correct} \mid x)$, a
-group of $K$ independent responses is identical with probability
+语言模型探索这类任务的方式与上面的规则不同。
+:numref:`sec_baselines` 中推导的一种常见训练方式是：
+从当前策略对同一提示采样一组 $K$ 条回答，为其打分，
+提高得分高于组平均的回答的概率，同时降低低于平均的。
+若一组中每条回答得分相同，就没有高于或低于平均的东西，
+更新便什么也不做。若策略以概率
+$p = \pi(\textrm{correct} \mid x)$ 正确回答一个提示，
+则 $K$ 条独立回答的一组完全相同的概率为
 
 $$(1 - p)^K + p^K,$$
 
-the chance that all $K$ are wrong plus the chance that all are right. The
-cell samples $1{,}000$ groups per prompt and compares the fraction of
-identical groups with this formula. It does so at the reference policy and at
-a policy that has nearly solved the two answerable prompts, built by hand by
-raising the preference of each correct answer by $5$; it is not a trained
-policy. The array `R[x, y]` holds the verifier's score of every pair:
+即全部 $K$ 条都错的概率加上全部都对的概率。该单元每个提示
+采样 $1{,}000$ 组，把相同组的比例与该公式比较。
+它在参考策略处，以及在一个几乎解决了两个有答案提示的策略处
+这样做——后者通过把每个正确答案的偏好提高 $5$ 手工构造，
+并非训练得到的策略。数组 `R[x, y]`
+保存验证器对每一对的打分：
 
 ```{.python .input #exploration-exploration-on-the-verifier-task}
 %%tab pytorch, jax
@@ -642,192 +627,183 @@ for name, pi in [('reference', task.pi_ref),
               f'exact {np.mean((1 - p) ** K + p ** K):.2f}')
 ```
 
-The sampled fractions agree with the formula. Half of all groups are
-identical at every $K$: on the two prompts without a correct candidate every
-response fails, and no amount of sampling finds an answer that the policy
-cannot produce. On the two answerable prompts the reference is right with
-probability $p \approx 0.125$, and larger groups are more often mixed: about
-$78\%$ of the groups of two are identical, a third of the groups of eight,
-and almost none of the groups of $32$. Once a prompt is nearly solved, groups
-become identical again, about two thirds of them at $K = 8$, now because
-almost every response is right, and learning on that prompt slows.
+采样得到的比例与公式一致。在所有 $K$ 下都有一半的组是相同的：
+在两个没有正确候选的提示上每条回答都失败，
+再多的采样也找不出策略产生不了的答案。
+在两个有答案的提示上，参考策略以概率 $p \approx 0.125$ 正确，
+更大的组更常混合：两组的约 $78\%$ 相同，八组的约三分之一相同，
+$32$ 组的几乎没有。一旦一个提示几乎被解决，
+组又变得相同，$K = 8$ 时约三分之二，
+现在是因为几乎每条回答都是对的，该提示上的学习随之变慢。
 
-The learner explores only through its own sampling. The probability that a
-group contains at least one correct response, $1 - (1 - p)^K$, is the
-*pass@$K$* score used to evaluate models for code and reasoning
-:cite:`Chen.Tworek.Jun.ea.2021`. On a prompt that the policy usually fails, it
-is nearly the probability that a group can teach anything. Sampling at a
-higher temperature spreads probability over more responses and mixes more
-groups on a prompt the policy has nearly solved, at the cost of more wrong
-answers. It cannot help where no candidate is right.
+学习者只通过自身的采样来探索。一组中至少含一条正确回答的概率
+$1 - (1 - p)^K$，正是用于评估代码与推理模型的
+*pass@$K$* 分数
+:cite:`Chen.Tworek.Jun.ea.2021`。在一个策略通常失败的提示上，
+它几乎就是“一组能教点什么”的概率。
+以更高的温度采样把概率摊到更多的回答上，
+在策略几乎解决的提示上使更多的组混合起来，
+代价是更多的错误回答。在没有候选正确的提示上，它无能为力。
 
-Every rule in this section learns which actions are good by trying them, and
-the trying costs pulls of worse arms, episodes of random walking, or groups
-that teach nothing. On the chain an untried pair is hard to reach, and on the
-verifier task a correct answer that the policy never produces is never found.
-An expert who shows good actions would spare the agent all of this, and
-:numref:`sec_imitation` learns from such demonstrations.
+本节的每条规则都通过尝试来学习哪些动作是好的，而尝试的代价是
+拉动较差的摇臂、随机游走的回合，或什么都教不了的小组。
+在链上，未试过的对难以到达；在验证器任务上，
+策略从不产生的正确答案永远不会被发现。
+一位展示好动作的专家可以为智能体省去这一切，
+而 :numref:`sec_imitation` 正是学习自这样的示范。
 
-## Summary
+## 小结
 
-An agent that learns from its own actions must try actions that look worse to
-find out whether they are, and regret measures what this costs against an
-agent that knew the best action from the start. On a ten-armed bandit, the
-greedy rule settles on the first arm that pays out, and a fixed $\epsilon$
-loses the same amount per pull forever. An $\epsilon$ that decays like $1/t$,
-UCB and Thompson sampling make regret grow only like the logarithm of the
-number of pulls, which Lai and Robbins showed is the best possible rate. UCB's
-coefficient decides its regret on a given problem: the coefficient of the
-theory is safe on every bandit and slower on this one. In an MDP, random
-actions find a required sequence of actions with a probability that falls
-geometrically in its length, while optimistic values make the agent seek out
-untried pairs. When a verifier scores groups of sampled responses, groups
-that score alike carry no signal, and the policy's own sampling is its only
-exploration.
+从自身动作中学习的智能体必须尝试那些看起来更差的动作，
+才能弄清它们是否真的更差，而遗憾相对于一个从一开始就知道最优动作的
+智能体衡量这一切的代价。在十条摇臂的老虎机上，
+贪心规则落脚在第一条有回报的摇臂上，
+固定 $\epsilon$ 永远损失同样的数量。
+像 $1/t$ 一样衰减的 $\epsilon$、UCB 与 Thompson 采样
+使遗憾只随拉动次数的对数增长，
+而 Lai 与 Robbins 证明这是可能的最佳速率。UCB 的
+系数决定它在给定问题上的遗憾：理论的系数在每台老虎机上都安全，
+但在这个问题上更慢。在 MDP 中，随机动作以随序列长度几何衰减的概率
+找到所需的动作序列，而乐观的值使智能体主动寻找未试过的对。
+当验证器为采样回答的小组打分时，得分雷同的小组不携带任何信号，
+而策略自身的采样是它唯一的探索。
 
-## Exercises
+## 练习
 
-1. [code] **The exploration schedule.** ●● On a zero-initialized table,
-   `epsilon_greedy` breaks every tie uniformly at random, and every reward
-   of FrozenLake is nonnegative.
-    1. Show that every entry of the table stays exactly zero until the
-       first successful episode, and that until then every $\epsilon$
-       produces the same behavior. What does this imply for the episode of
-       the first success as a criterion for choosing $\epsilon$?
-    1. After the first success, which entries are positive? Show that an
-       entry, once positive, stays positive, and that the greedy rule,
-       $\epsilon = 0$, never again tries the zero entries of a row that
-       contains a positive entry. The coverage experiment of this section
-       shows this rule trying about nine pairs in ten on the calm lake and
-       learning to succeed there. Predict whether it also learns a good
-       policy on slippery ice.
-    1. The optional argument `epsilon` of `q_learning` is a function from
-       the episode index to the exploration rate, such as those returned by
-       `linear_schedule`. On the slippery lake, with the $4000$ episodes
-       of :numref:`sec_qlearning`, run five seeds each with
-       $\epsilon$ held at $0$, $0.1$, $0.5$ and $1$, and with the schedule
-       `linear_schedule(1.0, 0.05, num_episodes // 2)` that `q_learning`
-       uses in :numref:`sec_qlearning`. For each setting, report the mean
-       training return, the success rate of the final greedy policy under
-       `d2l.evaluate` over $1000$ episodes, the fraction of pairs tried, and
-       $\max_s |\max_a \hat{Q}(s, a) - V^*(s)|$. Was your prediction right?
-    1. Rank the settings by training return and by greedy success rate.
-       Where do the two rankings disagree, and what explains the
-       disagreement?
+1. [code] **探索调度。** ●● 在零初始化的表上，
+   `epsilon_greedy` 均匀随机地打破所有平局，
+   而 FrozenLake 的所有奖励都非负。
+    1. 证明表的每个表项都精确地保持为零，直到
+       第一个成功的回合为止，且在那之前每个 $\epsilon$
+       都产生相同的行为。这对“以首次成功的回合数作为选择
+       $\epsilon$ 的标准”意味着什么？
+    1. 首次成功之后，哪些表项是正的？证明一个表项
+       一旦为正就保持为正，并证明贪心规则（$\epsilon = 0$）
+       再也不会尝试一行中含正表项的
+       那些零表项。本节的覆盖率实验显示该规则
+       在平静湖面上尝试约十分之九的对，并学会在那里成功。
+       预测它在滑冰上是否也能学到好的策略。
+    1. `q_learning` 的可选参数 `epsilon` 是一个从
+       回合索引到探索率的函数，例如 `linear_schedule`
+       返回的那些函数。在滑冰湖上，按 :numref:`sec_qlearning` 的
+       $4000$ 个回合，运行五个种子，分别把 $\epsilon$ 固定为
+       $0$、$0.1$、$0.5$ 和 $1$，再运行 `q_learning`
+       在 :numref:`sec_qlearning` 中使用的调度
+       `linear_schedule(1.0, 0.05, num_episodes // 2)`。
+       对每个设置，报告平均训练回报、最终贪心策略在
+       `d2l.evaluate` 下 $1000$ 个回合中的成功率、
+       尝试过的对的比例，以及
+       $\max_s |\max_a \hat{Q}(s, a) - V^*(s)|$。你的预测对吗？
+    1. 把各设置按训练回报与贪心成功率分别排序。
+       两处排序在哪里不一致，又是什么解释了
+       这种不一致？
    :exlabel:`ex_qlearning-exploration-schedule`
 
-1. **Logarithmic regret of UCB.** ●● With $\kappa = \sqrt{2}$, the rule
-   :eqref:`eq_ucb` is UCB1 of :citet:`Auer.CesaBianchi.Fischer.2002`,
-   whose Theorem 1 bounds the expected regret after $t$ pulls of arms with
-   rewards in $[0, 1]$ by
+1. **UCB 的对数遗憾。** ●● 取 $\kappa = \sqrt{2}$ 时，规则
+   :eqref:`eq_ucb` 就是 :citet:`Auer.CesaBianchi.Fischer.2002` 的 UCB1，
+   其定理 1 把奖励属于 $[0, 1]$ 的摇臂在 $t$ 次拉动后的期望遗憾
+   界定为
    $$\sum_{a:\, \Delta_a > 0} \frac{8 \ln t}{\Delta_a} + \Big(1 + \frac{\pi^2}{3}\Big) \sum_a \Delta_a, \qquad \Delta_a = \mu^* - \mu_a.$$
-   Derive this bound. The tool is Hoeffding's inequality: the mean
-   $\hat{\mu}_n$ of $n$ independent rewards in $[0, 1]$ with mean $\mu$
-   satisfies
+   推导这个界。工具是 Hoeffding 不等式：$n$ 份独立的、均值 $\mu$、
+   属于 $[0, 1]$ 的奖励的均值
+   $\hat{\mu}_n$ 满足
    $$P(\hat{\mu}_n \geq \mu + h) \leq e^{-2 n h^2},$$
-   and likewise for the lower tail.
-    1. Fix a suboptimal arm $a$ and let
-       $n_0 = \lceil 8 \ln t / \Delta_a^2 \rceil$. Show that if arm $a$ is
-       pulled at a step $u \leq t$ while $n(a) \geq n_0$, then either the
-       index of the best arm lies at or below $\mu^*$, or the empirical
-       mean of arm $a$ exceeds $\mu_a$ by more than its bonus.
-    1. For fixed pull counts of both arms, bound the probability of each
-       of the two events at step $u$ by $u^{-4}$. Take a union bound over
-       the counts and sum over $u$ to show
-       $\mathbb{E}[n(a)] \leq n_0 + \pi^2/3$ after $t$ pulls.
-    1. Combine part (b) with the regret decomposition :eqref:`eq_regret`
-       to obtain the theorem. Evaluate the bound for `arms` at $t = 2000$
-       and compare it with the median regret near $200$ that the
-       coefficient sweep of this section prints for $\kappa = \sqrt{2}$.
-       Which step of the proof loses the most?
-    1. Repeat the argument for a general coefficient $\kappa$. For which
-       $\kappa$ does the sum over steps in part (b) still converge, and
-       what does the answer say about the section's choice
-       $\kappa = 0.5$? (The union bound over counts is loose; a peeling
-       argument of :cite:`Bubeck.CesaBianchi.2012` reaches every
-       $\kappa > 1$.)
+   对下尾同理。
+    1. 固定一条次优摇臂 $a$，令
+       $n_0 = \lceil 8 \ln t / \Delta_a^2 \rceil$。证明：若摇臂 $a$ 在
+       某步 $u \leq t$ 被拉动而此时 $n(a) \geq n_0$，那么
+       最优摇臂的指数或位于 $\mu^*$ 之上或恰为 $\mu^*$，
+       或摇臂 $a$ 的经验均值超过 $\mu_a$ 的量大于其奖金。
+    1. 固定两条摇臂的拉动次数，把第 $u$ 步这两个事件各自的概率
+       以 $u^{-4}$ 为界。对各计数取并界并对 $u$ 求和，证明
+       $t$ 次拉动后 $\mathbb{E}[n(a)] \leq n_0 + \pi^2/3$。
+    1. 把 (b) 与遗憾分解 :eqref:`eq_regret` 结合，
+       得到该定理。对 `arms` 在 $t = 2000$ 处求值这个界，
+       并与本节系数扫描打印的约 $200$ 的中位遗憾比较。
+       证明的哪一步损失最大？
+    1. 对一般的系数 $\kappa$ 重复该论证。对哪些
+       $\kappa$，(b) 中对步数的求和仍然收敛，
+       答案对本节的选择
+       $\kappa = 0.5$ 说明了什么？（对各计数的并界是松的；
+       :cite:`Bubeck.CesaBianchi.2012` 的一个逐层论证
+       覆盖每个 $\kappa > 1$。）
    :exlabel:`ex_qlearning-ucb-logarithmic-regret`
 
-1. **Thompson's posterior.** ● Thompson sampling draws each arm's mean
-   from $\mathrm{Beta}(1 + w, 1 + n - w)$ after $w$ wins in $n$ pulls.
-    1. Show that this is the posterior of a Bernoulli mean under the
-       uniform prior on $[0, 1]$.
-    1. Arm A has $3$ wins in $4$ pulls and arm B is untried. Show that
-       Thompson sampling pulls B with probability $1/3$. More generally,
-       show that against an untried arm it pulls the untried one with
-       probability one minus the posterior mean of the other.
-    1. Show that, given the data, Thompson sampling pulls each arm with
-       the posterior probability that this arm has the largest mean.
-    1. [code] Replace the uniform prior by $\mathrm{Beta}(1, 9)$, which
-       expects arms to be bad, and by $\mathrm{Beta}(9, 1)$, which expects
-       them to be good. How does the median regret after $2000$ pulls
-       change? Which of the two priors acts like optimistic initialization,
-       and why?
+1. **Thompson 后验。** ● Thompson 采样在 $n$ 次拉动中获胜 $w$ 次后，
+   从 $\mathrm{Beta}(1 + w, 1 + n - w)$ 中抽取每条摇臂的均值。
+    1. 证明这就是 $[0, 1]$ 上均匀先验下伯努利均值的
+       后验。
+    1. 摇臂 A 在 $4$ 次拉动中获胜 $3$ 次，摇臂 B 未试过。证明
+       Thompson 采样以概率 $1/3$ 拉动 B。更一般地，
+       证明面对一条未试过的摇臂时，它以
+       “一减另一摇臂的后验均值”的概率拉动未试过的那条。
+    1. 证明在给定数据的条件下，Thompson 采样以
+       “该摇臂具有最大均值”的后验概率拉动每条摇臂。
+    1. [code] 把均匀先验换成预期摇臂较差的 $\mathrm{Beta}(1, 9)$，
+       以及预期摇臂较好的 $\mathrm{Beta}(9, 1)$。
+       $2000$ 次拉动后的中位遗憾如何变化？
+       两个先验中哪一个的作用像乐观初始化，为什么？
    :exlabel:`ex_exploration-thompson-posterior`
 
-1. [code] **Long horizons.** ●● `bandit_run` plays one run at a time.
-    1. Write a version that plays many runs at once: keep `wins` and
-       `count` as arrays of shape (runs, arms) and choose the arms of all
-       runs in one step, for UCB and for Thompson sampling. Check that its
-       medians at $2000$ pulls agree with those of this section up to the
-       spread over runs.
-    1. Run $200$ runs of UCB with $\kappa \in \{0.15, 0.3, 0.5, \sqrt{2}\}$
-       and of Thompson sampling to $10^5$ pulls, and plot the median regret
-       on logarithmic axes. Does $\kappa = \sqrt{2}$ catch up with
-       $\kappa = 0.5$?
-    1. For $\kappa = 0.15$, plot the mean regret as well as the median. Why
-       do they grow at different rates, and which of the two describes the
-       risk to a user who runs the rule once?
+1. [code] **长视界。** ●● `bandit_run` 一次只玩一次运行。
+    1. 编写一个同时玩多次运行的版本：把 `wins` 与
+       `count` 保存为形状 (runs, arms) 的数组，一步中为所有
+       运行选择摇臂，分别对 UCB 与 Thompson 采样实现。
+       检查其在 $2000$ 次拉动处的中位数与本节的结果
+       在运行间波动的范围内一致。
+    1. 以 $\kappa \in \{0.15, 0.3, 0.5, \sqrt{2}\}$ 运行 $200$ 次
+       UCB 运行，并运行 Thompson 采样至 $10^5$ 次拉动，
+       在对数轴上绘制中位遗憾。$\kappa = \sqrt{2}$ 会追上
+       $\kappa = 0.5$ 吗？
+    1. 对 $\kappa = 0.15$，同时绘制均值遗憾与中位数。
+       为什么它们以不同的速率增长，二者中哪一个描述了
+       只运行一次该规则的用户所面临的风险？
    :exlabel:`ex_exploration-long-horizons`
 
-1. [extended] **Deep exploration.** ●● Take the chain of this section:
-   states $0, \ldots, N-1$, start in state $0$, action $0$ returns to state
-   $0$, action $1$ advances one state, reaching state $N-1$ gives reward
-   $1$ and terminates, and episodes are truncated after $2N$ steps.
-    1. Show that the uniformly random policy succeeds in one episode with
-       probability at most $2N \cdot 2^{-(N-1)}$, so that the expected
-       number of episodes up to the first success is at least
-       $2^{N-2}/N$, and compare the bound with the exact values that the
-       chain cell prints. By part (a) of exercise
-       :exref:`ex_qlearning-exploration-schedule`, $\epsilon$-greedy
-       Q-learning from a zero table acts uniformly at random until its
-       first success, so the bound holds for it whatever the value of
-       $\epsilon$.
-    1. Trace the first episodes of the optimistic greedy learner on the
-       chain with $N = 4$: which entries does each episode lower? Use the
-       pattern to argue that the number of episodes it needs grows at most
-       polynomially in $N$.
-    1. Move both learners to
-       `gym.make('FrozenLake-v1', map_name='8x8', is_slippery=True)`, which
-       truncates at $100$ steps. Compare the optimistic greedy learner
-       with the zero-initialized learner under the schedule
-       `linear_schedule(1.0, 0.05, num_episodes // 2)` at $4000$ and
-       $20000$ episodes, five seeds each. Report the success rate of the
-       greedy policy under `d2l.evaluate`, the environment steps used,
-       and, as a reference, the success rate of the optimal policy
-       computed by value iteration. Does optimism keep its advantage on a
-       stochastic map, and what does it cost?
+1. [extended] **深度探索。** ●● 取本节的状态链：
+   状态 $0, \ldots, N-1$，从状态 $0$ 开始，动作 $0$ 返回状态
+   $0$，动作 $1$ 前进一个状态，到达状态 $N-1$ 获得奖励
+   $1$ 并终止，回合在 $2N$ 步后被截断。
+    1. 证明均匀随机策略在单个回合中成功的概率至多为
+       $2N \cdot 2^{-(N-1)}$，于是到首次成功为止的期望
+       回合数至少为 $2^{N-2}/N$，
+       并把该界与链单元打印的精确值比较。由练习
+       :exref:`ex_qlearning-exploration-schedule` 的 (a) 部分，
+       零表出发的 $\epsilon$ 贪心
+       Q-learning 在首次成功前的行为是均匀随机的，
+       因此无论 $\epsilon$ 取何值，该界对它都成立。
+    1. 在 $N = 4$ 的链上追踪乐观贪心学习器的
+       前几个回合：每个回合压低了哪些表项？
+       用这个模式论证它所需的回合数
+       至多以 $N$ 的多项式增长。
+    1. 把两个学习者都移到
+       `gym.make('FrozenLake-v1', map_name='8x8', is_slippery=True)`——它
+       在 $100$ 步处截断。在 $4000$ 与
+       $20000$ 个回合下、每个设置五个种子，比较乐观贪心学习器与
+       零初始化学习器（使用调度
+       `linear_schedule(1.0, 0.05, num_episodes // 2)`）。
+       报告贪心策略在 `d2l.evaluate` 下的成功率、
+       使用的环境步数，以及作为参照的、由值迭代算出的
+       最优策略成功率。乐观在随机的地图上仍保持其优势吗，
+       它的代价是什么？
 
-   The project takes a few minutes of CPU time.
+   本项目需要几分钟的 CPU 时间。
    :exlabel:`ex_exploration-deep-exploration`
 
-1. **Groups that teach nothing.** ● On a prompt that the policy answers
-   correctly with probability $p$, a group of $K$ independent responses is
-   identical with probability $(1 - p)^K + p^K$.
-    1. For a fixed $K \geq 2$, which $p$ makes a mixed group most likely,
-       and how likely is it then?
-    1. For small $p$, show that the smallest $K$ for which a group is mixed
-       with probability at least $1/2$ is about $\ln 2 / p$. Evaluate it
-       for the reference policy of the verifier task, $p \approx 0.125$,
-       and for $p = 0.01$.
-    1. The prompts of a training set have success probabilities $p$
-       spread uniformly over $[0, 1]$. What fraction of the groups of size
-       $K = 8$ is identical, and which prompts produce them?
-    1. On the two prompts of `VerifierTask` without a correct candidate,
-       every group is identical for every $K$ and every sampling
-       temperature. Name two changes, to the task or to the learner, that
-       would let it learn on these prompts, and say what each needs that
-       the verifier alone does not provide.
+1. **什么都教不了的小组。** ● 在一个策略以概率 $p$ 正确回答的提示上，
+   $K$ 条独立回答的一组完全相同的概率为 $(1 - p)^K + p^K$。
+    1. 对固定的 $K \geq 2$，哪个 $p$ 使混合组最可能出现，
+       此时它的可能性有多大？
+    1. 对小的 $p$，证明：若一组以至少 $1/2$ 的概率混合，
+       则最小的 $K$ 约为 $\ln 2 / p$。对验证器任务的参考策略
+       $p \approx 0.125$，以及 $p = 0.01$，分别求值。
+    1. 一个训练集的提示的成功概率 $p$ 均匀分布在 $[0, 1]$ 上。
+       大小为 $K = 8$ 的小组中有多大比例是相同的，
+       哪些提示产生它们？
+    1. 在 `VerifierTask` 的两个没有正确候选的提示上，
+       每个小组对每个 $K$ 与每个采样温度都相同。
+       说出对任务或对学习器的两处改动，使其能在这些提示上学习，
+       并说明每一处各需要验证器单独无法提供的什么。
    :exlabel:`ex_exploration-identical-groups`
 
 [Discussions](https://d2l.discourse.group/t/36871)
@@ -838,18 +814,18 @@ exploration.
 ::: {.cover}
 [Dive into Deep Learning · §14.4]{.kicker}
 
-Multi-Armed Bandits and Exploration<br>**cumulative regret · greedy & epsilon-greedy · UCB & optimism · Thompson sampling · Lai-Robbins bound · deep MDP exploration · pass@K**
+Multi-Armed Bandits and Exploration<br>**累积遗憾 · 贪心与 epsilon 贪心 · UCB 与乐观 · Thompson 采样 · Lai-Robbins 界 · MDP 深度探索 · pass@K**
 :::
 :::
 
-::: {.slide title="The Exploration Tax: Random Steps Cost 19 Points"}
-[Motivation & Mental Model]{.kicker}
+::: {.slide title="探索的税：随机步进损失 19 个百分点"}
+[动机与思维模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Cost of blind exploration on FrozenLake:** Forcing the optimal policy $\pi^*$ to act randomly with probability $\epsilon = 0.05$ drops its 100-step success rate from **$73.0\%$ to $53.7\%$**.
-- **Blind vs. directed exploration:** $\epsilon$-greedy wastes trials on actions already known to be disastrous as often as on promising alternatives.
-- **Exploration in LLM post-training:** When all $K$ sampled responses to a prompt receive the same verifier score, the relative group update vanishes.
+- **在 FrozenLake 上盲目探索的代价：** 强迫最优策略 $\pi^*$ 以概率 $\epsilon = 0.05$ 随机行动，会使其 100 步成功率从 **$73.0\%$ 降到 $53.7\%$**。
+- **盲目与有向探索：** $\epsilon$ 贪心把试验浪费在已知是灾难性的动作上的次数，与花在有希望的替代动作上的一样多。
+- **LLM 后训练中的探索：** 当一个提示的全部 $K$ 条采样回答得到相同的验证器得分时，组间相对更新便消失了。
 :::
 
 ::: {.col .fig .big}
@@ -858,15 +834,15 @@ Multi-Armed Bandits and Exploration<br>**cumulative regret · greedy & epsilon-g
 :::
 :::
 
-::: {.slide title="Multi-Armed Bandits and Cumulative Regret"}
-[Isolating Exploration in a Single State]{.kicker}
+::: {.slide title="多臂老虎机与累积遗憾"}
+[在单个状态中隔离探索]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\textrm{Regret}(t) = \sum_{u=1}^{t} \big(\mu^* - \mu_{a_u}\big) = \sum_{a=1}^{m} \Delta_a\,n_t(a)$$
 
-- **10-armed benchmark:** Best arm $\mu^* = \mu_3 = 0.90$ and smallest gap $\Delta_{\min} = 0.90 - 0.60 = 0.30$ (arm 7).
-- **Linear vs. sublinear regret:** Pulling a $0.50$ arm forever loses $\Delta_a = 0.40$ per pull; sublinear regret ($\textrm{Regret}(t)/t \to 0$) requires pulling suboptimal arms ever more rarely.
+- **十臂基准：** 最优摇臂 $\mu^* = \mu_3 = 0.90$，最小差距 $\Delta_{\min} = 0.90 - 0.60 = 0.30$（摇臂 7）。
+- **线性与次线性遗憾：** 永远拉动一条 $0.50$ 的摇臂每次拉动损失 $\Delta_a = 0.40$；次线性遗憾（$\textrm{Regret}(t)/t \to 0$）要求拉动次优摇臂的次数越来越稀少。
 :::
 
 ::: {.col .fig}
@@ -875,28 +851,28 @@ $$\textrm{Regret}(t) = \sum_{u=1}^{t} \big(\mu^* - \mu_{a_u}\big) = \sum_{a=1}^{
 :::
 :::
 
-::: {.slide title="The Bandit Simulation Harness"}
-[Tracking Empirical Wins, Counts, and Shortfalls]{.kicker}
+::: {.slide title="老虎机仿真框架"}
+[追踪经验胜数、计数与差距]{.kicker}
 
-`bandit_run` maintains per-arm tallies `wins` and `count` (so the empirical mean is $\hat{\mu}(a) = \textrm{wins}[a]/\textrm{count}[a]$) and accumulates expected shortfall $\mu^* - \mu_{a_t}$ at each round:
+`bandit_run` 为每条摇臂维护统计量 `wins` 与 `count`（因此经验均值为 $\hat{\mu}(a) = \textrm{wins}[a]/\textrm{count}[a]$），并在每轮累积期望差距 $\mu^* - \mu_{a_t}$：
 
 @qlearning-a-bandit-is-an-mdp-with-one-state
 
 ::: {.d2l-note}
-Logging the expected gap `arms.max() - arms[a]` rather than noisy binary rewards removes reward-flip variance from the evaluation metric while keeping the learner blind to `arms`.
+记录期望差距 `arms.max() - arms[a]` 而非带噪声的二元奖励，在不让学习者看到 `arms` 的前提下，从评估指标中去除了奖励翻转带来的方差。
 :::
 :::
 
-::: {.slide title="Greedy, Epsilon-Greedy, and Boltzmann Selection"}
-[Turning Value Estimates into Action Probabilities]{.kicker}
+::: {.slide title="贪心、epsilon 贪心与 Boltzmann 选择"}
+[把价值估计变成动作概率]{.kicker}
 
-Given a row of estimated values $\hat{Q}(s, \cdot) = (0.20, 0.90, 0.55, 0.10)$, three heuristic rules allocate exploration probability differently:
+给定一行估计值 $\hat{Q}(s, \cdot) = (0.20, 0.90, 0.55, 0.10)$，三种启发式规则以不同方式分配探索概率：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Greedy ($\epsilon = 0$):** Places $100\%$ mass on the current empirical maximizer $\mathrm{argmax}_a \hat{\mu}(a)$.
-- **$\epsilon$-greedy:** Reserves $\epsilon/m$ probability ($0.3/4 = 0.075$) for every action regardless of how poorly it has performed.
-- **Boltzmann (softmax) $\propto \exp(\hat{Q}/\beta)$:** Ranks actions smoothly by estimated value, trying near-optimal actions more often than terrible ones.
+- **贪心（$\epsilon = 0$）：** 把 $100\%$ 的概率放在当前经验最大者 $\mathrm{argmax}_a \hat{\mu}(a)$ 上。
+- **$\epsilon$ 贪心：** 为每个动作预留 $\epsilon/m$ 的概率（$0.3/4 = 0.075$），不管它表现得多差。
+- **Boltzmann（softmax）$\propto \exp(\hat{Q}/\beta)$：** 按估计值平滑地对动作排序，尝试接近最优的动作多于尝试极差的动作。
 :::
 
 ::: {.col .fig}
@@ -905,15 +881,15 @@ Given a row of estimated values $\hat{Q}(s, \cdot) = (0.20, 0.90, 0.55, 0.10)$, 
 :::
 :::
 
-::: {.slide title="Why Pure Greedy Locks Onto the First Paying Arm"}
-[Failure Mode of Zero Exploration]{.kicker}
+::: {.slide title="为什么纯贪心会锁死在第一条有回报的摇臂上"}
+[零探索的失效模式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}\big[\textrm{Regret}_{\textrm{greedy}}(2000)\big] \approx 2000 \sum_{a=1}^{m} \frac{\mu_a}{\sum_b \mu_b}\,\Delta_a \approx 707$$
 
-- **The first-win lottery:** Starting at $\hat{\mu}_0(a) = 0$, once any arm $a$ returns $1$, its empirical mean $\hat{\mu}(a) > 0$ beats every untried arm ($0$) forever.
-- **Lottery odds:** Best arm $\mu_3 = 0.90$ wins the initial draw in only $0.90 / 4.87 \approx 18.5\%$ of runs.
+- **首次获胜彩票：** 从 $\hat{\mu}_0(a) = 0$ 出发，一旦任何摇臂 $a$ 返回 $1$，其经验均值 $\hat{\mu}(a) > 0$ 便永远胜过所有未试过的摇臂（$0$）。
+- **彩票赔率：** 最优摇臂 $\mu_3 = 0.90$ 只有 $0.90 / 4.87 \approx 18.5\%$ 的运行赢得首次抽取。
 :::
 
 ::: {.col .fig}
@@ -922,37 +898,37 @@ $$\mathbb{E}\big[\textrm{Regret}_{\textrm{greedy}}(2000)\big] \approx 2000 \sum_
 :::
 :::
 
-::: {.slide title="Fixed vs. Annealed Epsilon-Greedy Regret"}
-[Linear Tax vs. Logarithmic Decay]{.kicker}
+::: {.slide title="固定与退火 epsilon 贪心的遗憾"}
+[线性税与对数衰减]{.kicker}
 
-Comparing pure greedy, constant $\epsilon = 0.1$, and harmonic annealing $\epsilon_t = \min(1, 20/(t+1))$ across 20 runs of $2{,}000$ pulls exposes the cost of undirected exploration:
+在 20 次 $2{,}000$ 拉动的运行中比较纯贪心、固定 $\epsilon = 0.1$ 与调和退火 $\epsilon_t = \min(1, 20/(t+1))，可以看清无向探索的代价：
 
 @!qlearning-regret-and-the-linear-tax
 
-- **Constant $\epsilon = 0.1$ pays a linear tax:** A random pull loses the average gap $0.90 - 0.487 = 0.413$, costing $0.1 \times 0.413 \approx 0.041$ per pull ($\approx 83$ of its $106$ median regret) forever.
-- **Harmonic $\epsilon_t = 20/t$ achieves $O(\ln t)$ regret:** Makes only $20 + 20\ln(2000/20) \approx 112$ random pulls total ($\approx 46$ exploration cost, median regret $46$), though its constant $20$ must be tuned to $\Delta_{\min}^{-2}$.
+- **固定 $\epsilon = 0.1$ 付出线性税：** 一次随机拉动损失平均差距 $0.90 - 0.487 = 0.413$，每次拉动花费 $0.1 \times 0.413 \approx 0.041$（其 $106$ 中位遗憾中的约 $83$），永不停止。
+- **调和退火 $\epsilon_t = 20/t$ 达到 $O(\ln t)$ 遗憾：** 总共只做 $20 + 20\ln(2000/20) \approx 112$ 次随机拉动（约 $46$ 的探索代价，中位遗憾 $46$），但其常数 $20$ 必须针对 $\Delta_{\min}^{-2}$ 调好。
 :::
 
-::: {.slide title="Optimism Under Uncertainty: Upper Confidence Bounds"}
-[Directing Exploration via Hoeffding Bonuses]{.kicker}
+::: {.slide title="不确定性下的乐观：置信上界"}
+[用 Hoeffding 奖金引导探索]{.kicker}
 
-Instead of exploring blindly, **Upper Confidence Bound** (UCB) adds an uncertainty bonus to each empirical mean and deterministically pulls the highest optimistic index (Auer et al., 2002):
+不再盲目探索，**置信上界**（UCB）在每条经验均值上加一个不确定性奖金，并确定性地拉动最乐观的指数（Auer et al., 2002）：
 
 $$a_t = \underset{a \in \mathcal{A}}{\mathrm{argmax}}\Bigg[\hat{\mu}(a) + \kappa\sqrt{\frac{\log t}{n(a)}}\Bigg]$$
 
-- **Hoeffding concentration foundation:** For $n$ independent rewards in $[0, 1]$, $\Pr(\mu_a > \hat{\mu}_n(a) + h) \leq e^{-2nh^2}$; setting $h = \kappa\sqrt{\log t / n(a)}$ bounds the probability of underestimating arm $a$ by $t^{-2\kappa^2}$.
-- **Two reasons an arm is pulled:** Either its empirical mean $\hat{\mu}(a)$ is large (exploitation) or its pull count $n(a)$ is small relative to $\log t$ (directed exploration).
+- **Hoeffding 集中基础：** 对 $n$ 份独立的 $[0, 1]$ 奖励，$\Pr(\mu_a > \hat{\mu}_n(a) + h) \leq e^{-2nh^2}$；取 $h = \kappa\sqrt{\log t / n(a)}$，低估摇臂 $a$ 的概率被界定为 $t^{-2\kappa^2}$。
+- **拉动摇臂的两个理由：** 或是其经验均值 $\hat{\mu}(a)$ 大（利用），或是其拉动计数 $n(a)$ 相对 $\log t$ 小（有向探索）。
 :::
 
-::: {.slide title="Visualizing UCB Indices and Pull Allocations"}
-[How Optimism Eliminates Bad Arms]{.kicker}
+::: {.slide title="可视化 UCB 指数与拉动分配"}
+[乐观如何淘汰差摇臂]{.kicker}
 
-After pulling each arm once to initialize $n(a) \geq 1$, UCB concentrates almost all pulls on the optimal arm while keeping suboptimal indices just below $\mu^*$:
+每条摇臂先拉一次以初始化 $n(a) \geq 1$ 后，UCB 把几乎全部拉动集中在最优摇臂上，同时让次优指数保持在 $\mu^*$ 之下：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Shrinking uncertainty bars:** In panel (a), the bonus $\kappa\sqrt{\log t / n(a)}$ decays as $n(a)^{-1/2}$ with pulls and grows only as $\sqrt{\log t}$ while idle.
-- **Self-balancing indices:** In panel (b), after $2{,}000$ pulls with $\kappa = 0.5$, arm 3 ($\mu^* = 0.90$) receives $1{,}951$ pulls, while bad arms stop once their upper confidence bound drops below $0.90$.
+- **收缩的不确定性条：** 在 (a) 中，奖金 $\kappa\sqrt{\log t / n(a)}$ 随拉动按 $n(a)^{-1/2}$ 衰减，空闲时只随 $\sqrt{\log t}$ 增长。
+- **自平衡的指数：** 在 (b) 中，$\kappa = 0.5$ 下 $2{,}000$ 次拉动后，摇臂 3（$\mu^* = 0.90$）获得 $1{,}951$ 次拉动，而差摇臂在其置信上界降到 $0.90$ 以下后便不再被拉。
 :::
 
 ::: {.col .fig}
@@ -961,15 +937,15 @@ After pulling each arm once to initialize $n(a) \geq 1$, UCB concentrates almost
 :::
 :::
 
-::: {.slide title="Posterior Sampling (Thompson Sampling)"}
-[Bayesian Probability Matching]{.kicker}
+::: {.slide title="后验采样（Thompson 采样）"}
+[贝叶斯概率匹配]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mu_a \mid (w_a, n_a) \sim \mathrm{Beta}(1 + w_a,\; 1 + n_a - w_a)$$
 
-- **Conjugate Beta-Bernoulli update:** Uniform prior $\mathrm{Beta}(1, 1)$ updated with $w_a$ wins and $n_a - w_a$ losses yields $\mathrm{Beta}(1 + w_a, 1 + n_a - w_a)$.
-- **Probability matching without tuning:** Draw one sample $\tilde{\mu}_a$ per arm and pull $\mathrm{argmax}_a \tilde{\mu}_a$, matching each arm's posterior probability of optimality.
+- **共轭 Beta-Bernoulli 更新：** 均匀先验 $\mathrm{Beta}(1, 1)$ 在计入 $w_a$ 次胜与 $n_a - w_a$ 次负后得到 $\mathrm{Beta}(1 + w_a, 1 + n_a - w_a)$。
+- **无需调参的概率匹配：** 每条摇臂抽取一个样本 $\tilde{\mu}_a$，拉动 $\mathrm{argmax}_a \tilde{\mu}_a$，与各摇臂为最优的后验概率相匹配。
 :::
 
 ::: {.col .fig}
@@ -978,14 +954,14 @@ $$\mu_a \mid (w_a, n_a) \sim \mathrm{Beta}(1 + w_a,\; 1 + n_a - w_a)$$
 :::
 :::
 
-::: {.slide title="Comparing All Five Bandit Rules on Log-Log Axes" layout="tight"}
-[Empirical Regret Curves]{.kicker}
+::: {.slide title="在对数坐标上比较全部五条老虎机规则" layout="tight"}
+[经验遗憾曲线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Plotting cumulative regret on logarithmic axes separates linear-regret rules (slope $1$) from logarithmic-regret rules (bending flat):
+在对数轴上绘制累积遗憾，把线性遗憾的规则（斜率 $1$）与对数遗憾的规则（趋于平坦）区分开来：
 
-- **Three-fold improvement:** UCB ($\kappa = 0.5$) and Thompson sampling finish with median regret $30$–$38$, roughly one-third of fixed $\epsilon = 0.1$ ($106$) and below annealed $\epsilon_t = 20/t$ ($46$).
+- **三倍的改进：** UCB（$\kappa = 0.5$）与 Thompson 采样最终的中位遗憾为 $30$–$38$，约为固定 $\epsilon = 0.1$（$106$）的三分之一，并低于退火 $\epsilon_t = 20/t$（$46$）。
 :::
 
 ::: {.col}
@@ -994,35 +970,35 @@ Plotting cumulative regret on logarithmic axes separates linear-regret rules (sl
 :::
 :::
 
-::: {.slide title="Sensitivity to the UCB Exploration Coefficient"}
-[Worst-Case Guarantees vs. Empirical Variance]{.kicker}
+::: {.slide title="对 UCB 探索系数的敏感性"}
+[最坏情形保证与经验方差的对比]{.kicker}
 
-Sweeping $\kappa \in \{0.15, 0.50, \sqrt{2}\}$ across 40 runs explains why theoretical UCB1 ($\kappa = \sqrt{2}$) trails $\kappa = 0.5$ on this benchmark:
+在 40 次运行中扫描 $\kappa \in \{0.15, 0.50, \sqrt{2}\}$，解释了为什么理论上的 UCB1（$\kappa = \sqrt{2}$）在这个基准上落后于 $\kappa = 0.5$：
 
 @!exploration-optimism-ucb-and-thompson-sampling-1
 
-- **Why UCB1 ($\kappa = \sqrt{2}$) costs $5\times$ more here:** UCB pulls arm $a$ until $\kappa\sqrt{\log t / n(a)} \approx \Delta_a$, so $n(a) \propto \kappa^2 \log t / \Delta_a^2$; Hoeffding bounds the worst-case Bernoulli variance $1/4$, whereas our best arm has variance $0.9 \times 0.1 = 0.09$.
-- **Why $\kappa = 0.15$ is dangerous:** Although its median regret is $8$, an unlucky start traps slow runs on a suboptimal arm (max regret $709$); Thompson sampling adapts automatically without tuning $\kappa$.
+- **为什么 UCB1（$\kappa = \sqrt{2}$）在这里多花 $5\times$：** UCB 拉动摇臂 $a$ 直到 $\kappa\sqrt{\log t / n(a)} \approx \Delta_a$，故 $n(a) \propto \kappa^2 \log t / \Delta_a^2$；Hoeffding 界定的是最坏情形的伯努利方差 $1/4$，而这里的最优摇臂方差只有 $0.9 \times 0.1 = 0.09$。
+- **为什么 $\kappa = 0.15$ 危险：** 虽然其中位遗憾只有 $8$，一次不走运的开局会让慢速运行陷在一条次优摇臂上（最大遗憾 $709$）；Thompson 采样无需调 $\kappa$ 即可自动适应。
 :::
 
-::: {.slide title="The Lai-Robbins Information-Theoretic Lower Bound"}
-[Why No Algorithm Beats Logarithmic Regret]{.kicker}
+::: {.slide title="Lai-Robbins 信息论下界"}
+[为什么没有算法能超越对数遗憾]{.kicker}
 
-Lai and Robbins (1985) proved that any consistent bandit algorithm must pull each suboptimal arm $a$ at least in proportion to $\ln t$ divided by the KL divergence $D(\mu_a \,\|\, \mu^*)$:
+Lai 与 Robbins（1985）证明，任何一致的老虎机算法拉动每条次优摇臂 $a$ 的次数至少与 $\ln t$ 除以 KL 散度 $D(\mu_a \,\|\, \mu^*)$ 成比例：
 
 $$\liminf_{t \to \infty} \frac{\mathbb{E}[n_t(a)]}{\ln t} \geq \frac{1}{D(\mu_a \,\|\, \mu^*)}, \qquad D(p \,\|\, q) = p\ln\frac{p}{q} + (1 - p)\ln\frac{1 - p}{1 - q}$$
 
-- **Distinguishing near-optimal arms:** For the second-best arm ($\mu_7 = 0.60$ vs. $\mu^* = 0.90$), $D(0.60 \,\|\, 0.90) = 0.311$, requiring at least $\ln(2000)/0.311 \approx 24.4$ pulls ($\approx 7.3$ regret) by $t = 2000$.
-- **Rate optimality:** Summing $\Delta_a n_t(a)$ shows $\textrm{Regret}(t) = \Omega(\ln t)$ is unimprovable; both UCB and Thompson sampling achieve this optimal $\Theta(\ln t)$ growth rate.
+- **区分接近最优的摇臂：** 对次优摇臂（$\mu_7 = 0.60$ vs. $\mu^* = 0.90$），$D(0.60 \,\|\, 0.90) = 0.311$，到 $t = 2000$ 时至少需要 $\ln(2000)/0.311 \approx 24.4$ 次拉动（约 $7.3$ 遗憾）。
+- **速率最优性：** 对 $\Delta_a n_t(a)$ 求和可知 $\textrm{Regret}(t) = \Omega(\ln t)$ 不可再改进；UCB 与 Thompson 采样都达到这一最优的 $\Theta(\ln t)$ �长速率。
 :::
 
-::: {.slide title="Deep Exploration in MDPs: The N-State Chain"}
-[When Reaching an Unknown State Takes k Steps]{.kicker}
+::: {.slide title="MDP 中的深度探索：N 状态链"}
+[当到达未知状态需要 k 步时]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Geometric decay of random walks:** When action $1$ advances and action $0$ resets to state $0$, reaching state $N-1$ requires $N - 1$ right moves in a row ($2^{-(N-1)}$ random-walk probability).
-- **Zero-initialized Q-learning:** Until the first goal reward is collected, all entries read $0$ and $\epsilon$-greedy wanders as a blind random walk.
+- **随机游走的几何衰减：** 当动作 $1$ 前进、动作 $0$ 重置回状态 $0$ 时，到达状态 $N-1$ 需要连续 $N - 1$ 次正确移动（随机游走概率 $2^{-(N-1)}$）。
+- **零初始化的 Q-learning：** 在收到第一个目标奖励之前，所有表项都是 $0$，$\epsilon$ 贪心如盲目的随机游走般徘徊。
 :::
 
 ::: {.col .fig .big}
@@ -1031,25 +1007,25 @@ $$\liminf_{t \to \infty} \frac{\mathbb{E}[n_t(a)]}{\ln t} \geq \frac{1}{D(\mu_a 
 :::
 :::
 
-::: {.slide title="Optimistic Initialization vs. Random Walk Scaling"}
-[Polynomial vs. Exponential Exploration]{.kicker}
+::: {.slide title="乐观初始化与随机游走规模的对比"}
+[多项式与指数探索]{.kicker}
 
-Initializing all table entries optimistically to $Q_0(s, a) = 1.0$ (an upper bound on return) with pure greedy selection ($\epsilon = 0$) eliminates the exponential random-walk bottleneck:
+把所有表项乐观地初始化为 $Q_0(s, a) = 1.0$（回报的上界）并纯贪心选择（$\epsilon = 0$），消除了指数级的随机游走瓶颈：
 
 @!exploration-a-chain-of-states-1
 
-- **Why optimism marches systematically:** One visit to a zero-reward pair updates $Q(s, a)$ toward $\gamma \max_{a'} Q(s', a') = \gamma < 1$, dropping it below every untried pair ($1.0$) so greedy selection systematically sweeps the chain ($8$ episodes at $N = 20$ vs. $46{,}000$ for random).
+- **为什么乐观系统地推进：** 对零奖励对的一次访问把 $Q(s, a)$ 更新到 $\gamma \max_{a'} Q(s', a') = \gamma < 1$ 附近，使其低于每个未试过的对（$1.0$），于是贪心选择系统地扫过整条链（$N = 20$ 时 $8$ 个回合，随机则需 $46{,}000$）。
 :::
 
-::: {.slide title="Count Bonuses and Coverage on FrozenLake" layout="tight"}
-[From Deterministic Chains to Stochastic Grids]{.kicker}
+::: {.slide title="计数奖金与 FrozenLake 上的覆盖率" layout="tight"}
+[从确定性链到随机网格]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-On stochastic MDPs, a single visit cannot identify $P(\cdot \mid s, a)$, while on small deterministic grids even random tie-breaking covers most pairs:
+在随机的 MDP 上，一次访问无法识别 $P(\cdot \mid s, a)$；而在小的确定性网格上，即使随机的平局打破也能覆盖大多数对：
 
-- **Count-based UCB bonuses:** Adding $c / \sqrt{n(s, a)}$ to rewards in Bellman backups drives the agent toward under-visited pairs, achieving $\tilde{O}(\sqrt{T})$ regret (Jin et al., 2018).
-- **Calm FrozenLake coverage:** Because the goal is only 6 moves away, greedy tie-breaking tries $93\%$ of live pairs and solves the calm lake in $19/20$ seeds while winning $60\%$ of training episodes.
+- **基于计数的 UCB 奖金：** 在 Bellman 备份的奖励中加入 $c / \sqrt{n(s, a)}$，驱使智能体走向访问不足的对，达到 $\tilde{O}(\sqrt{T})$ 遗憾（Jin et al., 2018）。
+- **平静 FrozenLake 的覆盖率：** 由于目标只有 6 步之遥，贪心的平局打破尝试了 $93\%$ 的可用对，在 $19/20$ 个种子中解决平静湖面，同时赢得 $60\%$ 的训练回合。
 :::
 
 ::: {.col}
@@ -1058,46 +1034,46 @@ On stochastic MDPs, a single visit cannot identify $P(\cdot \mid s, a)$, while o
 :::
 :::
 
-::: {.slide title="Group Exploration on the Verifier Task"}
-[Contextual Bandits and pass@K in LLM Post-Training]{.kicker}
+::: {.slide title="验证器任务上的分组探索"}
+[上下文老虎机与 LLM 后训练中的 pass@K]{.kicker}
 
-In group-based policy optimization (such as GRPO in §{sec_baselines}), the learner samples $K$ responses per prompt $x$ from $\pi_\theta(\cdot \mid x)$ and updates toward responses that beat the group average:
+在基于分组的策略优化中（例如 §{sec_baselines} 中的 GRPO），学习器对每个提示 $x$ 从 $\pi_\theta(\cdot \mid x)$ 采样 $K$ 个回答，并朝胜过组平均的回答更新：
 
-$$P(\text{all } K \text{ responses score identically}) = (1 - p)^K + p^K, \qquad p = \pi_\theta(\textrm{correct} \mid x)$$
+$$P(\text{所有 } K \text{ 个回答得分相同}) = (1 - p)^K + p^K, \qquad p = \pi_\theta(\textrm{正确} \mid x)$$
 
 @!exploration-exploration-on-the-verifier-task
 
-- **Zero-signal groups:** When all $K$ responses fail ($(1-p)^K$) or all $K$ succeed ($p^K$), every advantage is zero; the policy explores solely through its own sampling probability $\text{pass@}K = 1 - (1 - p)^K$.
+- **零信号分组：** 当全部 $K$ 个回答都失败（$(1-p)^K$）或全部成功（$p^K$）时，每个优势都为零；策略只能通过自身的采样概率 $\text{pass@}K = 1 - (1 - p)^K$ 进行探索。
 :::
 
-::: {.slide title="Concept Check: Regret Bounds and Exploration"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：遗憾界与探索"}
+[检验你的理解]{.kicker}
 
-Work through these three quantitative exploration problems:
+完成这三道定量的探索问题：
 
-1. **Near vs. far suboptimal arms:** Under the Lai-Robbins bound at $t = 2000$ ($\ln 2000 \approx 7.6$), the $0.60$ arm ($D = 0.31$) needs $\approx 24$ pulls. The $0.25$ arm has $D(0.25 \,\|\, 0.90) \approx 1.19$; how many pulls does it need, and which arm adds more cumulative regret?
-2. **Thompson sampling probability:** Arm A has $3$ wins in $4$ pulls ($\mathrm{Beta}(4, 2)$) and arm B is untried ($\mathrm{Beta}(1, 1)$). With what probability does Thompson sampling pull the untried arm B?
-3. **Group size for LLM exploration:** On an answerable prompt where $p = 0.125$, what is the smallest group size $K$ such that a group of $K$ responses has a mixed score (not all identical) at least $50\%$ of the time?
+1. **近处与远处的次优臂：** 在 $t = 2000$ 的 Lai-Robbins 界下（$\ln 2000 \approx 7.6$），$0.60$ 臂（$D = 0.31$）需要约 $24$ 次拉动。$0.25$ 臂有 $D(0.25 \,\|\, 0.90) \approx 1.19$；它需要多少次拉动，哪条臂贡献的累积遗憾更多？
+2. **Thompson 采样的概率：** 臂 A 在 $4$ 次拉动中胜出 $3$ 次（$\mathrm{Beta}(4, 2)$），臂 B 未被尝试（$\mathrm{Beta}(1, 1)$）。Thompson 采样拉动未尝试臂 B 的概率是多少？
+3. **LLM 探索的分组大小：** 在一个可回答的提示上 $p = 0.125$，最小的分组大小 $K$ 是多少，使得 $K$ 个回答的组至少有 $50\%$ 的时间得分混合（并非全部相同）？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. The $0.25$ arm requires $\approx 7.6 / 1.19 \approx 6.4$ pulls. Its regret is $6.4 \times 0.65 \approx 4.2$, whereas the $0.60$ arm costs $24.4 \times 0.30 \approx 7.3$—near-optimal arms cost more total regret because they take longer to distinguish.
-2. For $X \sim \mathrm{Beta}(4, 2)$ and $U \sim \mathrm{Uniform}(0, 1)$, $\Pr(U > X) = \mathbb{E}[1 - X] = 1 - \frac{4}{4+2} = 1/3$.
-3. We need $1 - (0.875^K + 0.125^K) \geq 0.5$: at $K = 5$, $1 - 0.513 = 0.487 < 0.5$; at $K = 6$, $1 - 0.449 = 0.551 \geq 0.5$, so $K = 6$ (or via $\ln 2 / p \approx 5.5$).
+1. $0.25$ 臂需要约 $7.6 / 1.19 \approx 6.4$ 次拉动。其遗憾为 $6.4 \times 0.65 \approx 4.2$，而 $0.60$ 臂的代价为 $24.4 \times 0.30 \approx 7.3$——接近最优的臂反而带来更多总遗憾，因为它们需要更长时间才能被区分。
+2. 对 $X \sim \mathrm{Beta}(4, 2)$ 与 $U \sim \mathrm{Uniform}(0, 1)$，$\Pr(U > X) = \mathbb{E}[1 - X] = 1 - \frac{4}{4+2} = 1/3$。
+3. 需要 $1 - (0.875^K + 0.125^K) \geq 0.5$：当 $K = 5$ 时，$1 - 0.513 = 0.487 < 0.5$；当 $K = 6$ 时，$1 - 0.449 = 0.551 \geq 0.5$，故 $K = 6$（或经由 $\ln 2 / p \approx 5.5$）。
 :::
 :::
 
-::: {.slide title="Summary: Multi-Armed Bandits and Exploration"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：多臂老虎机与探索"}
+[核心要点]{.kicker}
 
-| Strategy | Action Selection Rule | Regret Scaling & Practical Trade-Off |
+| 策略 | 动作选择规则 | 遗憾缩放与实际权衡 |
 |:--|:--|:--|
-| **Pure Greedy** | $\mathrm{argmax}_a \hat{\mu}(a)$ | $\Theta(t)$ linear regret; locks onto first arm that pays out |
-| **Fixed $\epsilon$-Greedy** | Random w.p. $\epsilon$, else $\mathrm{argmax}_a \hat{\mu}(a)$ | $\Theta(\epsilon t)$ linear regret; wastes pulls on known bad arms forever |
-| **Annealed $\epsilon_t \propto 1/t$** | Random w.p. $\min(1, c/t)$ | $O(\ln t)$ if $c \gtrsim m/\Delta_{\min}^2$, but requires knowing $\Delta_{\min}$ |
-| **UCB** | $\mathrm{argmax}_a [\hat{\mu}(a) + \kappa\sqrt{\log t / n(a)}]$ | $O(\ln t)$ matching Lai-Robbins bound; sensitive to scale $\kappa$ |
-| **Thompson Sampling** | Sample $\tilde{\mu}_a \sim \mathrm{Beta}(1+w_a, 1+n_a-w_a)$, pull max | $O(\ln t)$ optimal rate with zero tuning hyperparameters |
-| **Optimistic Init / Bonus** | $Q_0(s, a) = R_{\max}$ or $r + c/\sqrt{n(s, a)}$ | Replaces $\Theta(2^N)$ random-walk time on chains with $O(N)$ directed sweeps |
+| **纯贪心** | $\mathrm{argmax}_a \hat{\mu}(a)$ | $\Theta(t)$ 线性遗憾；锁定在第一条有回报的臂上 |
+| **固定 $\epsilon$ 贪心** | 以概率 $\epsilon$ 随机，否则 $\mathrm{argmax}_a \hat{\mu}(a)$ | $\Theta(\epsilon t)$ 线性遗憾；永远在已知的差臂上浪费拉动 |
+| **退火 $\epsilon_t \propto 1/t$** | 以概率 $\min(1, c/t)$ 随机 | 若 $c \gtrsim m/\Delta_{\min}^2$ 则 $O(\ln t)$，但需要知道 $\Delta_{\min}$ |
+| **UCB** | $\mathrm{argmax}_a [\hat{\mu}(a) + \kappa\sqrt{\log t / n(a)}]$ | $O(\ln t)$，与 Lai-Robbins 界匹配；对尺度 $\kappa$ 敏感 |
+| **Thompson 采样** | 采样 $\tilde{\mu}_a \sim \mathrm{Beta}(1+w_a, 1+n_a-w_a)$，拉动最大者 | $O(\ln t)$ 最优速率，零调参超参数 |
+| **乐观初始化 / 奖励** | $Q_0(s, a) = R_{\max}$ 或 $r + c/\sqrt{n(s, a)}$ | 在链上以 $O(N)$ 定向扫描取代 $\Theta(2^N)$ 随机游走时间 |
 :::
 

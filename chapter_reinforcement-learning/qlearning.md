@@ -1,11 +1,11 @@
-# Temporal-Difference Learning
+# 时序差分学习
 :label:`sec_qlearning`
 
-The previous section found the best way across the slippery lake by reading its transition table: for every cell and every command, it summed over the three places the agent might slide to. An agent dropped onto a real lake has no such table. It can only act, see where it lands, and collect whatever reward follows. Each step shows it one successor, chosen by the environment, never the list of possible successors with their probabilities. Can the agent still learn how good each command is, and from that the best policy, from such single draws?
+上一节通过读取转移表找到了穿越湿滑湖面的最佳路径：对每个格子、每条指令，它都对智能体可能滑向的三个位置求和。而被丢到真实湖面上的智能体并没有这样一张表。它只能行动、观察自己落到哪里、收获随之而来的奖励。每一步都只向它展示一个由环境选出的后继，而不是可能后继及其概率的列表。仅凭这样的单次抽样，智能体还能学会每条指令的好坏，进而学到最优策略吗？
 
-The answer was found by Richard Sutton for predicting values in 1988 and by Chris Watkins for choosing actions in 1989 :cite:`Sutton.1988,Watkins.1989,Watkins.Dayan.1992`. Treat the one successor the agent saw as a one-sample estimate of the sum it cannot compute, and move the table entry a small step toward that estimate. Over many visits the steps average the samples, and the average is the backup of dynamic programming. The resulting method, *Q-learning*, needs no model of the environment. With a neural network in place of the table, it becomes the deep Q-learning of the next chapter.
+答案由 Richard Sutton 在 1988 年针对价值预测、由 Chris Watkins 在 1989 年针对动作选择给出 :cite:`Sutton.1988,Watkins.1989,Watkins.Dayan.1992`。把智能体看到的那一个后继当作它无法计算的和的单样本估计，并把表项向该估计方向挪动一小步。经过多次访问，这些步长会对样本取平均，而平均正是动态规划的回溯（backup）。由此得到的方法称为 *Q-learning*，它不需要环境模型。把表换成神经网络，它就成为下一章的深度 Q-learning。
 
-Learning from samples raises two questions. The samples are noisy, so the steps must shrink as visits accumulate; how fast? And an entry for a command the agent never tries is never updated, so the agent must keep trying commands that its table rates poorly. This section answers the first question and meets the second with the simplest rule, acting at random at a small rate; :numref:`sec_exploration` studies what that rule costs. The section ends by using the same transitions a second way, to estimate the transition table itself and plan in the estimate.
+从样本中学习引出了两个问题。样本带有噪声，因此步长必须随访问次数的累积而缩小；该多快？而智能体从未尝试过的指令对应的表项永远不会被更新，所以智能体必须不断尝试那些表中被低估的指令。本节回答第一个问题，并用最简单的规则应对第二个问题：以一个很小的概率随机行动；:numref:`sec_exploration` 研究这一规则的代价。本节最后把同样的转移以另一种方式再使用一次，即估计转移表本身并在估计出的模型中做规划。
 
 ```{.python .input #qlearning-temporal-differences-q-learning-and-exploration}
 %%tab pytorch
@@ -33,13 +33,13 @@ from d2l import jax as d2l
 import gymnasium as gym
 ```
 
-## The Sampled Backup
+## 抽样回溯
 
-We start from the equation that value iteration solved and ask which part of it needs the model.
+我们从价值迭代所求解的方程出发，问其中哪一部分需要模型。
 
-### From the Bellman Operator to One Sample
+### 从贝尔曼算子到一个样本
 
-Value iteration in :numref:`sec_valueiter` repeated one operation, the Bellman optimality backup. Written for action values instead of state values, the Bellman operator $\mathcal{T}$ maps a table $Q$ to the table
+:numref:`sec_valueiter` 中的价值迭代重复同一个操作，即贝尔曼最优性回溯。将它写成针对动作价值而非状态价值的形式，贝尔曼算子 $\mathcal{T}$ 把表 $Q$ 映射为表
 
 $$
 \begin{aligned}
@@ -49,52 +49,52 @@ $$
 $$
 :eqlabel:`eq_qlearning_operator`
 
-Each entry of $\mathcal{T}Q$ is the expected immediate reward plus the discounted value of acting greedily on $Q$ from wherever the agent lands. Its fixed point is $Q^*$, and repeated application converges to $Q^*$ from any table, because $\mathcal{T}$ shrinks the largest difference between two tables by the factor $\gamma$, the contraction argument of :numref:`sec_valueiter` applied to action values.
+$\mathcal{T}Q$ 的每一项都是期望即时奖励加上在智能体落地之处贪心作用于 $Q$ 的折扣价值。它的不动点是 $Q^*$，且从任意表出发反复应用都会收敛到 $Q^*$，因为 $\mathcal{T}$ 以因子 $\gamma$ 缩小两张表之间的最大差值——这正是 :numref:`sec_valueiter` 的压缩论证应用于动作价值的结果。
 
-The model enters the backup in one place, the average over the successor $s'$. An average can be estimated from samples. Suppose the agent stands at $s$, commands $a$, receives reward $r$ and lands in $s'$. The number $r + \gamma \max_{a'} Q(s', a')$ is random. On the lake the reward, too, depends on where the agent lands. Averaged over the successor and the reward, the number equals $(\mathcal{T}Q)(s, a)$. One transition is therefore an unbiased one-sample estimate of one entry of the backup.
+模型只在回溯中的一处进入，即对后继 $s'$ 的平均。而平均可以由样本估计。假设智能体位于 $s$，发出指令 $a$，收到奖励 $r$ 并落在 $s'$。数 $r + \gamma \max_{a'} Q(s', a')$ 是随机的。在湖面上，奖励同样取决于智能体落在哪里。对后继和奖励取平均后，这个数等于 $(\mathcal{T}Q)(s, a)$。因此一次转移是回溯中一个表项的无偏单样本估计。
 
-This is why model-free control learns $Q$ rather than $V$. The state-value backup $V(s) \leftarrow \max_a [r(s, a) + \gamma \sum_{s'} P(s' \mid s, a) V(s')]$ puts the maximum outside the average over $s'$. One transition shows what one action did and says nothing about the brackets of the other actions, so it cannot estimate their maximum. In the $Q$ form each action has its own entry, the average sits inside that entry, and the maximum acts only on numbers the table already holds. The same form makes the greedy policy $\mathrm{argmax}_a Q(s, a)$ a lookup in one row of the table, again without the model.
+这就是为什么无模型控制学习 $Q$ 而非 $V$。状态价值回溯 $V(s) \leftarrow \max_a [r(s, a) + \gamma \sum_{s'} P(s' \mid s, a) V(s')]$ 把最大值放在了对 $s'$ 的平均之外。一次转移只显示一个动作的作用，对其余动作的括号内的量一无所知，因此无法估计它们的最大值。而在 $Q$ 的形式中，每个动作有自己的表项，平均位于该表项之内，最大值只作用于表已经持有的数字。同样的形式使得贪心策略 $\mathrm{argmax}_a Q(s, a)$ 成为对表的一行的查找，同样无需模型。
 
-Q-learning moves the visited entry a fraction $\alpha$ of the way toward the sample, which is called its *target*:
+Q-learning 把被访问的表项向样本方向移动比例 $\alpha$ 的距离，该样本被称为它的*目标*（target）：
 
 $$Q(s, a) \leftarrow (1 - \alpha)\, Q(s, a) + \alpha \big( r + \gamma \max_{a'} Q(s', a') \big).$$
 :eqlabel:`q_learning`
 
-The step size $\alpha \in (0, 1]$ says how far to move: $\alpha = 1$ replaces the entry by the target, and a small $\alpha$ averages many targets. Because the target is built from the table's own estimate at the next state, the update is said to *bootstrap*. Rearranged, the change is proportional to a single number,
+步长 $\alpha \in (0, 1]$ 决定移动多远：$\alpha = 1$ 用目标替换表项，而较小的 $\alpha$ 对许多目标取平均。因为目标是根据表在下一状态的自身估计构建的，所以这一更新被称为*自举*（bootstrap）。重排之后，这个改变正比于单个数，
 
 $$\delta = r + \gamma \max_{a'} Q(s', a') - Q(s, a), \qquad Q(s, a) \leftarrow Q(s, a) + \alpha\, \delta.$$
 :eqlabel:`eq_td_error`
 
-The number $\delta$ is the *temporal-difference error* :cite:`Sutton.1988`: what the pair appears to be worth one step later, minus what the table said before the step. Panel (d) of :numref:`fig_rl_backups` draws the substitution. The exact backup sums over every successor; the sampled one follows the single observed transition and keeps the maximum at the next state.
+数 $\delta$ 是*时序差分误差*（temporal-difference error） :cite:`Sutton.1988`：这一对量在一步之后看似的价值，减去该步之前表所声称的价值。:numref:`fig_rl_backups` 的面板 (d) 画出了这种替换。精确回溯对每个后继求和；抽样回溯则沿着唯一被观测到的转移进行，并在下一状态保留最大值。
 
-Bootstrapping is a choice. *Monte Carlo* estimation waits until the episode ends and uses the realized return as the target for $Q(s_t, a_t)$. That target is unbiased for the value of the policy that generated the episode, but it carries the randomness of every later transition. A *temporal-difference* target looks one step ahead and trusts the table for the rest. It is biased while the table is inaccurate and usually far less variable :cite:`Sutton.1988,Sutton.Barto.2018`. Q-learning adds the maximum to the one-step target, and with it estimates $Q^*$ instead of the value of the data-collecting policy.
+自举是一种选择。*蒙特卡洛*估计等到回合结束，用已实现的回报作为 $Q(s_t, a_t)$ 的目标。该目标对生成这一回合的策略的价值而言是无偏的，但它带有之后每一次转移的随机性。*时序差分*目标只向前看一步，其余部分信任这张表。当表不准确时它是有偏的，但方差通常小得多 :cite:`Sutton.1988,Sutton.Barto.2018`。Q-learning 在单步目标之上再加最大值，从而估计的是 $Q^*$，而不是采集数据的策略的价值。
 
-### One Transition by Hand
+### 一次转移的手工演算
 
-Start from a table of zeros on the slippery lake, with $\gamma = 0.95$ and, for easy arithmetic, $\alpha = 0.5$. Every target is zero until the agent first reaches the goal, because rewards are zero elsewhere and every entry it could bootstrap from is zero. Suppose the first success comes from cell $14$, where the command *right* slides into the goal, cell $15$, with probability $1/3$. The goal is terminal, so the target is the reward alone, and
+在湿滑湖面上从全零表开始，取 $\gamma = 0.95$，并且为了便于计算取 $\alpha = 0.5$。在智能体首次到达终点之前，每个目标都是零，因为别处的奖励为零，而它能自举到的每个表项也都是零。假设第一次成功来自格子 $14$：指令*右*以概率 $1/3$ 滑入终点格子 $15$。终点是终止状态，所以目标只是奖励本身，于是
 
 $$Q(14, \textrm{right}) \leftarrow 0.5 \cdot 0 + 0.5 \cdot 1 = 0.5.$$
 
-Nothing else in the table changes. Later the agent stands on cell $13$, commands *right*, and slides to $14$. Its target is $0 + 0.95 \cdot \max_{a'} Q(14, a') = 0.95 \cdot 0.5 = 0.475$, so $Q(13, \textrm{right}) \leftarrow 0.5 \cdot 0.475 \approx 0.24$. Before the update at $14$, the same transition from $13$ would have taught the agent nothing. Value thus flows backward from the goal one cell per visit, along the transitions the agent happens to make. Value iteration moved it one cell per sweep, along all transitions at once.
+表中的其他项均不改变。稍后智能体站上格子 $13$，发出指令*右*，滑到 $14$。它的目标是 $0 + 0.95 \cdot \max_{a'} Q(14, a') = 0.95 \cdot 0.5 = 0.475$，所以 $Q(13, \textrm{right}) \leftarrow 0.5 \cdot 0.475 \approx 0.24$。如果在 $14$ 被更新之前，从 $13$ 发生同样的转移，将什么也教不会智能体。于是价值沿着智能体恰好走过的转移，从终点每次访问向回流动一格。价值迭代则沿所有转移同时进行，每次扫描流动一格。
 
-The targets are noisy. If the agent next commands *right* on $14$ and slips up to cell $10$, whose entries are still zero, the target is $0$ and $Q(14, \textrm{right}) \leftarrow 0.25$. The entry jumps between targets of $1$ and $0$, and later between values bootstrapped from cells $10$ and $14$. Only the average of these targets is the backup, and how fast the step should shrink to form that average is the subject of the step sizes below.
+目标是有噪声的。如果智能体接下来在 $14$ 上发出指令*右*却上滑到格子 $10$——那里的表项仍是零——则目标为 $0$，且 $Q(14, \textrm{right}) \leftarrow 0.25$。该表项在目标 $1$ 和 $0$ 之间跳动，随后又在由格子 $10$ 和 $14$ 自举出的值之间跳动。只有这些目标的平均值才是回溯，而步长应当多快地缩小才能形成这一平均，正是下文步长一节的主题。
 
-### Least Squares and Double Sampling
+### 最小二乘与双采样
 
-Why should such noisy steps lead anywhere? Hold the table fixed and average the temporal-difference error over the successor and the reward:
+为什么这样带噪声的步长会通向某处？固定这张表，对时序差分误差在后继与奖励上取平均：
 
 $$\mathbb{E}[\delta \mid s, a] = (\mathcal{T}Q)(s, a) - Q(s, a).$$
 
-The expected update, $Q(s, a) \leftarrow Q(s, a) + \alpha \big((\mathcal{T}Q)(s, a) - Q(s, a)\big)$, is a damped step of value iteration on that one entry. Q-learning is value iteration executed one sampled entry at a time, each step perturbed by noise of mean zero.
+期望更新 $Q(s, a) \leftarrow Q(s, a) + \alpha \big((\mathcal{T}Q)(s, a) - Q(s, a)\big)$ 正是价值迭代在这一表项上的阻尼步。Q-learning 就是一次执行一个抽样表项的价值迭代，每一步都被均值为零的噪声所扰动。
 
-A reader who has fit regression models will object that the natural way to fit a table to targets is least squares. Given $N$ recorded transitions $(s_i, a_i, r_i, s_i')$, we could minimize the squared temporal-difference error by gradient descent,
+拟合过回归模型的读者会提出异议：把一张表拟合到目标上的自然方式是最小二乘。给定 $N$ 条记录在案的转移 $(s_i, a_i, r_i, s_i')$，我们本可以用梯度下降最小化平方时序差分误差，
 
 $$\ell(Q) = \frac{1}{N} \sum_{i=1}^{N} \Big( Q(s_i, a_i) - r_i - \gamma \max_{a'} Q(s_i', a') \Big)^2.$$
 :eqlabel:`q_learning_optimization_problem`
 
-The gradient of one term has two parts: one through $Q(s_i, a_i)$, and one through the maximum inside the target. The update :eqref:`eq_td_error` keeps the first and drops the second, holding the target fixed. It is therefore called a *semi-gradient* step, and it is not gradient descent on $\ell$.
+其中一项的梯度有两个部分：一个穿过 $Q(s_i, a_i)$，另一个穿过目标内的最大值。更新 :eqref:`eq_td_error` 保留了前者而丢弃了后者，把目标固定住。因此它被称为*半梯度*（semi-gradient）步，它并不是对 $\ell$ 的梯度下降。
 
-Dropping the second part is what makes Q-learning correct. Suppose the data contain each pair $(s, a)$ with frequency $d(s, a)$, the visitation distribution of the data-collecting policy, and that there are infinitely many of them. Conditioning on $(s, a)$ splits each expected squared term into the square of its mean and the variance of the target:
+丢弃第二个部分恰恰是 Q-learning 正确的原因。假设数据以频率 $d(s, a)$——采集数据的策略的访问分布——包含每一对 $(s, a)$，并且这样的样本有无穷多个。在 $(s, a)$ 上条件化后，每个期望平方项分解为均值的平方与目标的方差：
 
 $$
 \begin{aligned}
@@ -104,33 +104,33 @@ L(Q) &= \mathbb{E}_{(s, a) \sim d} \Big[ \big( Q(s, a) - (\mathcal{T}Q)(s, a) \b
 $$
 :eqlabel:`eq_double_sampling`
 
-The first term is the squared Bellman residual and is zero at $Q^*$. The second is the variance of the target over the successor and the reward, and it depends on $Q$ whenever transitions are random. Minimizing $L$ trades a small residual against a less variable target, so its minimizer need not be $Q^*$. Three states show the direction of the distortion. From $s$, the only action leads with probability $1/2$ each to $u_1$, which pays $1$ and terminates, or to $u_2$, which pays $0$ and terminates; so $Q^*(u_1) = 1$, $Q^*(u_2) = 0$ and $Q^*(s) = \gamma/2$. The variance of the target at $s$ is $\gamma^2 (Q(u_1) - Q(u_2))^2/4$, and the minimizer of $L$ lowers it by pulling the two successor values toward each other, away from $1$ and $0$. Exercise :exref:`ex_qlearning-double-sampling-counterexample` computes how far.
+第一项是平方贝尔曼残差，在 $Q^*$ 处为零。第二项是目标在后继与奖励上的方差，只要转移是随机的它就依赖 $Q$。最小化 $L$ 是用较小的残差去交换一个方差更小的目标，所以它的最小化者不必是 $Q^*$。三个状态说明了这种失真的方向。从 $s$ 出发，唯一的动作各以 $1/2$ 的概率到达付出 $1$ 并终止的 $u_1$，或付出 $0$ 并终止的 $u_2$；所以 $Q^*(u_1) = 1$，$Q^*(u_2) = 0$，$Q^*(s) = \gamma/2$。在 $s$ 处目标的方差是 $\gamma^2 (Q(u_1) - Q(u_2))^2/4$，$L$ 的最小化者通过把两个后继的值彼此拉近、偏离 $1$ 和 $0$ 来降低它。练习 :exref:`ex_qlearning-double-sampling-counterexample` 计算了究竟偏离多远。
 
-Residual-gradient methods descend the full gradient of the squared residual, and they meet the same difficulty :cite:`Baird.1995`. An unbiased estimate of that gradient needs two independent successors of the same pair, one for the target and one for the derivative, and an agent living through one trajectory sees one. This is the *double-sampling problem*. With deterministic transitions and rewards the variance term vanishes and the two approaches agree. Holding the target fixed returns with networks as a second, slowly updated copy of the network that computes the targets, the target network of :numref:`sec_dqn`.
+残差梯度方法沿着平方残差的完整梯度下降，它们会遇到同样的困难 :cite:`Baird.1995`。该梯度的无偏估计需要同一对 $(s, a)$ 的两个独立后继——一个用于目标，一个用于导数——而生活在一条轨迹中的智能体只能看到一次。这就是*双采样问题*（double-sampling problem）。在确定性转移与确定性奖励下，方差项消失，两种方法一致。把目标固定住，在换成网络之后则表现为第二个缓慢更新的网络副本，它负责计算目标——即 :numref:`sec_dqn` 的目标网络。
 
-### Step Sizes and Convergence
+### 步长与收敛
 
-The worked transition showed one entry receiving a stream of noisy targets $y_1, y_2, \ldots$. The plainest way to combine them is to average. With the step size $\alpha_n = 1/n$ at the $n$-th visit of the pair, the update reads $Q_n = Q_{n-1} + (y_n - Q_{n-1})/n = \big((n-1) Q_{n-1} + y_n\big)/n$, and by induction
+前文演算的转移展示了一个表项接收一串带噪声的目标 $y_1, y_2, \ldots$。把它们合并的最朴素方式就是取平均。取步长 $\alpha_n = 1/n$ 为该对第 $n$ 次访问时的步长，更新式为 $Q_n = Q_{n-1} + (y_n - Q_{n-1})/n = \big((n-1) Q_{n-1} + y_n\big)/n$，由归纳法可得
 
 $$Q_n = \frac{1}{n} \sum_{k=1}^{n} y_k,$$
 
-the sample mean of the targets, whatever the initial value. If the targets were independent draws with a fixed mean, the entry would converge to that mean by the law of large numbers. Robbins and Monro gave conditions under which a decreasing step size has this effect in general :cite:`Robbins.Monro.1951`:
+即目标的样本均值，与初始值无关。如果这些目标是均值守恒的独立抽样，那么根据大数定律，该表项会收敛到这个均值。Robbins 与 Monro 给出了递减步长在一般情形下产生这一效果的条件 :cite:`Robbins.Monro.1951`：
 
 $$\sum_{n=1}^{\infty} \alpha_n = \infty, \qquad \sum_{n=1}^{\infty} \alpha_n^2 < \infty.$$
 
-The first condition lets the steps travel any distance, so the initial value is forgotten. The second makes the accumulated noise finite. The sample mean $\alpha_n = 1/n$ satisfies both. A constant step size violates the second, and its entry keeps fluctuating around the mean with a variance of order $\alpha$ for small $\alpha$.
+第一个条件允许步长走过任意距离，从而初始值被遗忘。第二个条件使累积噪声有限。样本均值 $\alpha_n = 1/n$ 同时满足两者。常数步长违反第二个条件，其表项会围绕均值持续波动，方差在 $\alpha$ 较小时为 $\alpha$ 的量级。
 
-**Proposition (convergence of tabular Q-learning).** *Let the state and action sets be finite, the rewards bounded and $\gamma < 1$. If every pair $(s, a)$ is updated infinitely often and its step sizes satisfy the Robbins–Monro conditions, then $Q$ converges to $Q^*$ with probability one* :cite:`Watkins.Dayan.1992,Jaakkola.Jordan.Singh.1994,Tsitsiklis.1994`.
+**命题（表格型 Q-learning 的收敛性）。** *设状态集与动作集有限，奖励有界且 $\gamma < 1$。若每一对 $(s, a)$ 被无穷多次更新，且其步长满足 Robbins–Monro 条件，则 $Q$ 以概率一收敛到 $Q^*$* :cite:`Watkins.Dayan.1992,Jaakkola.Jordan.Singh.1994,Tsitsiklis.1994`。
 
-Averaging alone does not prove this, because the targets are computed from the table being learned and have no fixed mean. Residual-gradient descent also has an expected step that vanishes at a fixed point, the wrong one. What singles out Q-learning is the contraction: whatever the current errors, the expected step shrinks the largest of them, and the step-size conditions make the noise around these steps average out.
+仅凭平均并不能证明这一点，因为目标是从正在学习的表中计算出来的，没有固定的均值。残差梯度下降也有一个期望步在某个不动点处消失——但那是错误的不动点。Q-learning 的独特之处在于压缩性：无论当前的误差是什么，期望步都会缩小其中最大者，而步长条件使这些步周围的噪声得以平均掉。
 
-On calm ice, where every command moves where it says, each pair has one successor and the target carries no transition noise. The update with a constant $\alpha$ is then a damped backup, $Q(s, a) \leftarrow (1 - \alpha) Q(s, a) + \alpha (\mathcal{T}Q)(s, a)$, which applied to all entries contracts with modulus $(1 - \alpha) + \alpha \gamma < 1$. A step as large as $\alpha = 0.9$ is then safe.
+在平静的冰面上，每条指令都按其所述移动，每一对只有一个后继，目标不带转移噪声。此时取常数 $\alpha$ 的更新就是一个阻尼回溯 $Q(s, a) \leftarrow (1 - \alpha) Q(s, a) + \alpha (\mathcal{T}Q)(s, a)$，对所有表项应用时以模 $(1 - \alpha) + \alpha \gamma < 1$ 收缩。于是大到 $\alpha = 0.9$ 的步长也是安全的。
 
-The conditions concern the limit, not a finite budget. The sample mean gives every target the same weight, including the early ones computed from a table that was still mostly zero, which on the lake are far too small. With $\alpha_n = 1/n$ the number of updates Q-learning needs can grow exponentially in $1/(1 - \gamma)$, here $20$; with $\alpha_n = 1/n^\omega$ for $1/2 < \omega < 1$ it grows only polynomially :cite:`EvenDar.Mansour.2003`. Below we test $\alpha_n = 1/(1 + n)$, the sample mean with the zero initial value counted as one more target. Our default, $\alpha_n = 1/(1 + 0.1\, n)$, also satisfies both conditions, and its step approaches ten times that of the sample mean. It weights later targets more heavily, the $k$-th one in proportion to about $k^9$ (exercise :exref:`ex_qlearning-step-sizes`), so the estimate follows the improving targets.
+这些条件关注的是极限，而非有限的预算。样本均值给每个目标相同的权重，其中包括早期由几乎全零的表计算出的目标，而在湖面上这些目标小得离谱。取 $\alpha_n = 1/n$ 时，Q-learning 所需的更新次数可能在 $1/(1 - \gamma)$——这里是 $20$——内呈指数增长；而取 $1/2 < \omega < 1$ 的 $\alpha_n = 1/n^\omega$ 时它只按多项式增长 :cite:`EvenDar.Mansour.2003`。下文我们将测试 $\alpha_n = 1/(1 + n)$，即把零初始值也算作一个额外目标的样本均值。我们的默认值 $\alpha_n = 1/(1 + 0.1\, n)$ 同样满足两个条件，且其步长约为样本均值的十倍。它更重地加权较晚的目标，第 $k$ 个目标的权重约正比于 $k^9$（练习 :exref:`ex_qlearning-step-sizes`），因此估计会跟随不断改善的目标。
 
-### Terminal Masking
+### 终止掩码
 
-On an episodic task the target needs one correction. A terminal state, here a hole or the goal, has no future, so its continuation value is zero and the target contains only the immediate reward:
+在回合式任务上，目标需要一处修正。终止状态——此处是冰洞或终点——没有未来，所以其延续价值为零，目标中只包含即时奖励：
 
 $$
 \begin{aligned}
@@ -139,11 +139,11 @@ Q(s, a) &\leftarrow Q(s, a) \\
 \end{aligned}
 $$
 
-The mask uses `terminated`, not `truncated`. As :numref:`sec_mdp` explained, a time limit stops the recording at a state from which the process would go on, so its continuation is not zero. Treating truncation as termination would teach the table that the last cell of every long episode is worthless. In code the correction is one factor, `gamma * (1 - terminated) * Q[s_next].max()`.
+掩码使用的是 `terminated` 而不是 `truncated`。正如 :numref:`sec_mdp` 所解释的，时限只是在一个本会继续进行的状态处停止记录，所以那里的延续价值并不为零。把截断当作终止，会教会这张表：每个长回合的最后一步都毫无价值。在代码中，该修正就是一个因子 `gamma * (1 - terminated) * Q[s_next].max()`。
 
-## Q-Learning on the Slippery Lake
+## 湿滑湖面上的 Q-Learning
 
-We now run the update on the slippery lake of :numref:`sec_mdp` with $\gamma = 0.95$ and grade the result against the exact solution of :numref:`sec_valueiter`. The learner touches the environment only through `reset` and `step`. The model `mdp`, the optimal values `V_star`, the optimal action values `Q_star` (one backup of $V^*$) and the optimal policy `pi_star` serve only for grading.
+现在我们在 :numref:`sec_mdp` 的湿滑湖面上以 $\gamma = 0.95$ 运行这一更新，并将结果与 :numref:`sec_valueiter` 的精确解对照评分。学习器只通过 `reset` 和 `step` 触碰环境。模型 `mdp`、最优价值 `V_star`、最优动作价值 `Q_star`（即 $V^*$ 的一次回溯）与最优策略 `pi_star` 仅用于评分。
 
 ```{.python .input #qlearning-the-implementation-1}
 %%tab pytorch, jax
@@ -155,14 +155,14 @@ Q_star = mdp.backup(V_star)
 pi_star = Q_star.argmax(axis=1)
 ```
 
-### The Behavior Policy
+### 行为策略
 
-Q-learning needs a rule for choosing actions while it learns, its *behavior policy* $\pi_e$. Acting greedily on the current table fails in two ways. On a table of zeros every row is a four-way tie, and `np.argmax` returns the first index, so a greedy agent would always command *left* and never find the goal. And an action whose entry is currently low is never tried, so its entry is never updated, and the underestimate is permanent. The simplest repair acts at random with a small probability $\epsilon$:
+Q-learning 在学习时需要一个选择动作的规则，即它的*行为策略*（behavior policy）$\pi_e$。在当前表上贪心行动会在两方面失败。在一张全零表上每一行都是四方平局，而 `np.argmax` 返回第一个索引，于是贪心的智能体将永远发出*左*指令，永远找不到终点。而一个当前表项很低的动作永远不会被尝试，其表项就永远不会被更新，低估成为永久性的。最简单的补救是以小概率 $\epsilon$ 随机行动：
 
 $$\pi_e(a \mid s) = \begin{cases} 1 - \epsilon + \epsilon/|\mathcal{A}| & a = \mathrm{argmax}_{a'} Q(s, a'), \\ \epsilon/|\mathcal{A}| & \textrm{otherwise}. \end{cases}$$
 :eqlabel:`epsilon_greedy`
 
-This is the *$\epsilon$-greedy* policy. It explores with probability $\epsilon$ and otherwise takes the greedy action, breaking ties in the argmax uniformly at random. The function draws one uniform number to decide which, then picks a random action or a random member of the set of maximizers:
+这就是 *$\epsilon$ 贪心*策略。它以概率 $\epsilon$ 探索，否则采取贪心动作，并在 argmax 出现平局时均匀随机地打破平局。该函数先抽一个均匀数来决定走哪条路，然后挑选一个随机动作，或从最大值集合中随机挑一个成员：
 
 ```{.python .input #qlearning-the-implementation-3}
 %%tab pytorch, jax
@@ -175,7 +175,7 @@ def epsilon_greedy(q, epsilon, rng):  #@save
     return int(rng.choice(np.flatnonzero(q == q.max())))
 ```
 
-A table that knows nothing should explore a lot, and a table that is nearly right should mostly exploit. We therefore let $\epsilon$ fall over training. `linear_schedule` turns a start value, an end value and a number of steps into a function of the step that interpolates linearly and then holds the end value:
+一无所知的表应当大量探索，而近乎正确的表应当以利用为主。因此我们让 $\epsilon$ 随训练下降。`linear_schedule` 把一个起始值、一个终止值和一个步数变成步的函数，它先线性插值，之后保持终止值：
 
 ```{.python .input #qlearning-the-implementation-2}
 %%tab pytorch, jax
@@ -184,9 +184,9 @@ def linear_schedule(start, end, num_steps):  #@save
     return lambda step: end + (start - end) * max(0.0, 1.0 - step / num_steps)
 ```
 
-### The Learning Loop
+### 学习循环
 
-`q_learning` runs the update :eqref:`q_learning` with the terminal mask. It takes the table `Q` and a table of visit counts `visits`, and changes both in place. The counts set each pair's step size through the function `alpha(n)`, and afterward they record which pairs were tried. The exploration rate is a function `epsilon(k)` of the episode, by default falling from $1$ to $0.05$ over the first half of training and held at $0.05$ after that. The loop body chooses an action, observes one transition, and changes one entry by $\alpha\delta$; the function yields the return of each episode:
+`q_learning` 运行带终止掩码的更新 :eqref:`q_learning`。它接收表 `Q` 和访问计数表 `visits`，并对两者就地修改。计数通过函数 `alpha(n)` 决定每一对的步长，随后它们记录哪些对被尝试过。探索率是回合的函数 `epsilon(k)`，默认在前半段训练中从 $1$ 降到 $0.05$，之后保持在 $0.05$。循环体选择一个动作、观测一次转移，并按 $\alpha\delta$ 修改一个表项；该函数产出（yield）每个回合的回报：
 
 ```{.python .input #qlearning-the-implementation-4}
 %%tab pytorch, jax
@@ -212,7 +212,7 @@ def q_learning(seed, Q, visits, env, num_episodes, gamma,  #@save
         yield ret
 ```
 
-Every cell in this section is plain NumPy, because a table needs only index arithmetic. We train one table per seed for $4{,}000$ episodes and plot the return of each episode:
+本节的每个单元都是纯 NumPy，因为一张表只需要索引运算。我们为每个种子训练一张表，共 $4{,}000$ 个回合，并画出每个回合的回报：
 
 ```{.python .input #qlearning-the-implementation-5}
 %%tab pytorch, jax
@@ -224,13 +224,13 @@ d2l.plot_curves({'Q-learning': returns}, xlabel='episode',
                 ylabel='return per episode', smooth=200)
 ```
 
-Each point of the curve averages the $200$ episodes that end there, so the curve starts at episode $200$; the band spans the seeds. The return stays near zero while successes are rare, rises as value flows back from the goal, and flattens near $0.5$ after the exploration rate reaches its floor at episode $2{,}000$.
+曲线上的每个点都对以该处收尾的 $200$ 个回合取平均，因此曲线从第 $200$ 个回合开始；带宽跨越各枚种子。在成功还很少时回报徘徊在零附近，随着价值从终点回流而上升，并在探索率于第 $2{,}000$ 个回合触底后趋平于 $0.5$ 附近。
 
-### The Learned Table and the Exact Solution
+### 学到的表与精确解
 
-Is a return near $0.5$ good? The optimal policy of :numref:`sec_valueiter` reaches the goal within the $100$-step limit about $73\%$ of the time. It maximizes the discounted return, which rewards speed, so a policy that ignores the discount succeeds about one point more often. The training curve, moreover, measures the behavior policy, which still acts at random one step in twenty, so it does not grade the table itself.
+回报接近 $0.5$ 算好吗？:numref:`sec_valueiter` 的最优策略在 $100$ 步限制内约有 $73\%$ 的时间到达终点。它最大化的是折扣回报，而折扣奖励速度，所以一个忽略折扣的策略的成功率还要高出约一个百分点。此外，训练曲线度量的是行为策略，它仍以二十分之一的概率随机行动，因此曲线并没有给表本身评分。
 
-Because the model is known here, we can grade the table exactly. With $\gamma = 1$ and a reward of $1$ only at the goal, the value of the start state is the probability of reaching the goal. Run for $100$ sweeps from zero, `policy_evaluation` of :numref:`sec_valueiter` computes the probability of reaching it within $100$ steps, and `success` wraps this for a policy given as one row of action probabilities per state. The mask `live` marks the cells where the agent acts, and `greedy` holds each table's greedy policy. The cell prints each table's value error and action-value error, the largest value a greedy action gives up under $Q^*$, the exact success rates, the success of $\pi^*$ acting at random with probability $0.05$, and the steps a run used:
+由于这里模型是已知的，我们可以对表做精确评分。取 $\gamma = 1$ 且只有终点处奖励为 $1$ 时，起始状态的价值就是到达终点的概率。从零开始运行 $100$ 轮扫描，:numref:`sec_valueiter` 的 `policy_evaluation` 计算出 $100$ 步内到达终点的概率，而 `success` 把它包装成对以“每个状态一行动作概率”给出的策略的评分。掩码 `live` 标记智能体会行动的格子，`greedy` 保存每张表的贪心策略。该单元打印每张表的价值误差与动作价值误差、贪心动作在 $Q^*$ 下损失的最大价值、精确成功率、$\pi^*$ 以概率 $0.05$ 随机行动时的成功率，以及一次运行所用的步数：
 
 ```{.python .input #qlearning-reading-the-curve-honestly-1}
 %%tab pytorch, jax
@@ -254,13 +254,13 @@ print(f'success of pi* {success(optimal):.3f}, of pi* at epsilon = 0.05 '
       f'{success(taxed):.3f}; median environment steps {steps:,.0f}')
 ```
 
-The third line is zero for every seed: in no cell does a learned greedy action lose value under $Q^*$, so each greedy policy is optimal up to ties and succeeds with the exact $73\%$ of $\pi^*$. This is the typical run, not a guarantee at this budget. In about one run in eight some greedy action is still suboptimal after $4{,}000$ episodes, usually at little cost (success $71\%$ to $74\%$). In the rare worst case the agent still prefers *right* at the start and succeeds less than half the time. The two best actions there differ by less than $0.01$ in $Q^*$, the run's estimates were low, and a low estimate is corrected slowly, because the greedy rule tries that action only when it explores. The value error stays within about $0.03$ of $V^*$ across seeds. The action-value error is several times larger, about $0.05$ to $0.17$: the entries of actions the greedy policy does not take are updated mainly when the agent explores, so they average fewer targets.
+第三行对每个种子都是零：没有任何格子里学到的贪心动作会在 $Q^*$ 下损失价值，所以每张贪心策略至多在平局范围内次优，并取得与 $\pi^*$ 完全相同的 $73\%$ 成功率。这是典型的一次运行，而非该预算下的保证。大约每八次运行中会有一次，在 $4{,}000$ 个回合后仍有某个贪心动作次优，但通常代价很小（成功率 $71\%$ 到 $74\%$）。在罕见的坏情况下，智能体在起点仍偏好*右*，成功率不到一半。那里两个最好的动作在 $Q^*$ 下相差不足 $0.01$，这次运行的估计偏低，而偏低的估计修正得很慢，因为贪心规则只在探索时才会尝试那个动作。跨种子来看，价值误差保持在 $V^*$ 的约 $0.03$ 以内。动作价值误差要大几倍，约 $0.05$ 到 $0.17$：贪心策略不采取的那些动作的表项主要在智能体探索时才被更新，因此它们平均的目标更少。
 
-Forced to act at random one step in twenty, $\pi^*$ itself succeeds only about $54\%$ of the time. The plateau of the training curve near $0.5$ is this cost of exploration, not a defect of the table.
+被迫以二十分之一的概率随机行动时，$\pi^*$ 本身的成功率也只有约 $54\%$。训练曲线在 $0.5$ 附近的平台正是这份探索的代价，而不是表的缺陷。
 
-A run typically uses about $96{,}000$ environment steps. Value iteration certified $V^*$ after $164$ sweeps of $64$ backups, about $10{,}500$ backups, but the two counts measure different things: a backup reads a whole row of the transition table, while a step reveals one sampled successor. Exercise :exref:`ex_qlearning-samples-backups` compares the two with these information requirements made explicit.
+一次运行通常使用约 $96{,}000$ 个环境步。价值迭代在 $164$ 轮扫描、共 $64$ 次备份后认证了 $V^*$，约 $10{,}500$ 次备份，但这两个计数度量的东西不同：一次备份读取转移表的整行，而一个步只揭示一个抽样的后继。练习 :exref:`ex_qlearning-samples-backups` 在把这些信息需求显式化的前提下比较两者。
 
-The learned values and arrows of the first seed, next to the exact solution:
+第一个种子学到的价值与箭头，旁边是精确解：
 
 ```{.python .input #qlearning-reading-the-curve-honestly-2}
 %%tab pytorch, jax
@@ -269,11 +269,11 @@ d2l.show_grid(env.unwrapped.desc, np.stack([Q[0].max(-1), V_star]),
               titles=['Q-learning, seed 0', 'value iteration'])
 ```
 
-The learned arrows reproduce the slip-aware strategy of :numref:`sec_valueiter` except at cell $6$, where Q-learning commands *right* and $\pi^*$ commands *left*. Cell $6$ lies between the holes $5$ and $7$, and the two commands have equal values under $Q^*$, so the disagreement is a different resolution of an exact tie. The values are most accurate in the cells the agent visits often and coarser in the rarely visited top-right corner.
+学到的箭头复现了 :numref:`sec_valueiter` 中感知滑动的策略，唯独格子 $6$ 例外：Q-learning 在此发出*右*指令，而 $\pi^*$ 发出*左*。格子 $6$ 位于冰洞 $5$ 与 $7$ 之间，两条指令在 $Q^*$ 下价值相等，所以这次分歧只是对一个精确平局的不同裁决。价值在智能体常访的格子里最精确，而在很少访问的右上角则较粗糙。
 
-### Step-Size Schedules Compared
+### 步长调度对比
 
-On calm ice the targets carry no transition noise, and the contraction argument above allows the constant step $\alpha = 0.9$. One eighth of the episode budget then almost always suffices, and here the greedy policy of the final table reaches the goal in every episode:
+在平静的冰面上，目标不带转移噪声，前文的压缩论证允许常数步长 $\alpha = 0.9$。此时回合预算的八分之一几乎总是足够，且在这里最终表的贪心策略在每个回合都到达终点：
 
 ```{.python .input #qlearning-reading-the-curve-honestly-3}
 %%tab pytorch, jax
@@ -287,7 +287,7 @@ print(f'calm ice, 512 episodes ({calm_visits.sum():,.0f} steps), alpha = 0.9: '
       f'{d2l.evaluate(calm, lambda s, rng: int(table[s].argmax()), 100):.0%}')
 ```
 
-The calm-ice run takes about $3{,}500$ environment steps, against about $96{,}000$ for a run on slippery ice. In the rare run that fails, the agent has reached the goal too seldom for its value to flow back to the start, an exploration failure that :numref:`sec_exploration` studies. Transition noise, not the learning rule, sets most of the cost. On slippery ice the step size matters. We compare three schedules on the same seeds by tracking one entry, $Q(s_0, \textrm{left})$, whose exact value $0.180$ is the value of the start under $\pi^*$. The plot shows the median over seeds with a band from the smallest to the largest:
+平静冰面上的一次运行大约花费 $3{,}500$ 个环境步，而湿滑冰面上的一次运行约为 $96{,}000$ 步。在少数失败的运行中，智能体到达终点的次数太少，价值无法回流到起点，这是 :numref:`sec_exploration` 所研究的探索失败。设定大部分成本的是转移噪声，而不是学习规则本身。在湿滑冰面上，步长就有影响了。我们通过跟踪一个表项 $Q(s_0, \textrm{left})$ 在相同种子上比较三种日程，其精确值 $0.180$ 即 $\pi^*$ 下起点的价值。图中画的是跨种子的中位数，带宽从最小值到最大值：
 
 ```{.python .input #qlearning-reading-the-curve-honestly-4}
 %%tab pytorch, jax
@@ -309,36 +309,36 @@ d2l.plot_curves(trace, xlabel='episode', ylabel='estimate of Q(s0, left)',
                 reference=Q_star[0, a0])
 ```
 
-The constant step never settles. Each target moves the estimate by $90\%$ of its error, so after $4{,}000$ episodes the final estimates scatter widely around $0.180$, from near $0.05$ to above $0.25$. The default schedule ends within about $0.02$ of the exact value in the typical run. The schedule $1/(1 + n)$ satisfies the Robbins–Monro conditions as well, yet every run stays below $0.03$, a sixth of the exact value, at this budget, because the early targets, computed from a table of zeros, keep their full weight. This is the slow rate that Even-Dar and Mansour predict. The conditions guarantee the limit; they do not choose a schedule for a finite budget.
+常数步长从不落定。每个目标都把估计朝其误差方向移动 $90\%$，因此在 $4{,}000$ 个回合后，最终估计围绕 $0.180$ 大幅散布，从接近 $0.05$ 到超过 $0.25$。默认日程在典型运行中收敛到距精确值约 $0.02$ 之内。日程 $1/(1 + n)$ 同样满足 Robbins–Monro 条件，但在这一预算下每次运行都停在 $0.03$ 以下——精确值的六分之一——因为由全零表算出的早期目标保有完整的权重。这正是 Even-Dar 与 Mansour 预言的慢速率。条件保证的是极限；它们并不为有限的预算挑选日程。
 
-### Feedback between Estimation and Data Collection
+### 估计与数据采集之间的反馈
 
-The behavior policy depends on the current estimates, so errors in the estimates change which data are collected next. If $Q(s, a)$ is too large, the $\epsilon$-greedy policy selects $a$ more often and gathers transitions whose targets pull the estimate down. If $Q(s, a)$ is too small, the action is tried only when the agent explores, and, as the run above showed, the error is corrected slowly. Overestimates are thus self-correcting and underestimates are not, which is why the low run above took so long to change its first action.
+行为策略取决于当前的估计，所以估计中的误差会改变接下来采集到哪些数据。如果 $Q(s, a)$ 过大，$\epsilon$ 贪心策略会更常选择 $a$，从而采集到把估计往下拉的目标的转移。如果 $Q(s, a)$ 过小，该动作只有在智能体探索时才会被尝试，而且正如上面的运行所示，误差修正得很慢。于是高估会自我纠正，而低估不会——这就是上面那次偏低运行的第一步动作迟迟不变的原因。
 
-At a fixed point of the update, the expected correction vanishes for every pair the behavior policy visits: $Q(s, a) = (\mathcal{T}Q)(s, a)$ there. This is not yet the optimality equation, because the maximum inside $\mathcal{T}Q$ still ranges over entries that are never visited and hence never constrained. A table can satisfy the equations on the visited pairs and still be wrong, which is why the convergence result needs every pair to be tried. An agent learning from a fixed log of transitions loses this feedback entirely; the next chapter returns to that case.
+在更新的不动点处，期望修正对行为策略所访问的每一对 $(s, a)$ 都消失：在那里 $Q(s, a) = (\mathcal{T}Q)(s, a)$。这还不是最优性方程，因为 $\mathcal{T}Q$ 中的最大值仍在从未被访问、因而从未受到约束的表项上取。一张表可以在被访问过的对上满足这些方程而仍然是错的，这就是为什么收敛结论要求每一对都被尝试。从固定的转移日志中学习的智能体会完全失去这种反馈；下一章会回到这种情况。
 
-## Off-Policy Learning
+## 离策略学习
 
-The maximum in the target makes Q-learning learn about one policy while following another. The two subsections below name that property and the bias that comes with it.
+目标中的最大值让 Q-learning 在遵循一个策略的同时学习另一个策略。下面两个小节将为这一性质以及随之而来的偏差命名。
 
-### The Off-Policy Target and SARSA
+### 离策略目标与 SARSA
 
-The $\max_{a'}$ in :eqref:`eq_td_error` evaluates a greedy continuation regardless of the action the behavior policy takes next at $s'$. Q-learning is therefore *off-policy*: it estimates the values of the greedy policy while the data come from the exploring policy $\pi_e$. The on-policy alternative bootstraps from the action $a'$ that the behavior policy actually selects at $s'$,
+在 :eqref:`eq_td_error` 中，$\max_{a'}$ 评估的是贪心的延续，而不论行为策略在 $s'$ 处接下来采取什么动作。因此 Q-learning 是*离策略*（off-policy）的：它在数据来自探索策略 $\pi_e$ 的同时估计贪心策略的价值。同策略的替代方法从行为策略在 $s'$ 处实际选中的动作 $a'$ 自举，
 
 $$\delta = r + \gamma\, Q(s', a') - Q(s, a).$$
 :eqlabel:`eq_qlearning_sarsa`
 
-The method is called *SARSA*, after the tuple $(s, a, r, s', a')$ that each update uses :cite:`Rummery.Niranjan.1994,Sutton.Barto.2018`. For a fixed behavior policy, the expected SARSA update has the Bellman expectation equation of $\pi_e$ as its fixed point, so SARSA learns $Q^{\pi_e}$, the values of the exploring policy with its random actions included. On the slippery lake, a SARSA agent that keeps $\epsilon = 0.05$ would value the cells next to holes below what $\pi^*$ achieves there, because its own random steps sometimes fall in. Q-learning can explore persistently and still report a greedy policy that agrees with $\pi^*$, as it did above. The same property lets it learn from older experience, from another agent or from a fixed log, as long as the data cover the pairs the greedy policy needs. With networks in place of the table this flexibility can make learning unstable, as the next chapter shows.
+该方法称为 *SARSA*，得名于每次更新使用的元组 $(s, a, r, s', a')$ :cite:`Rummery.Niranjan.1994,Sutton.Barto.2018`。对于固定的行为策略，SARSA 更新的期望以 $\pi_e$ 的贝尔曼期望方程为其不动点，所以 SARSA 学习的是 $Q^{\pi_e}$，即包含随机动作在内的探索策略的价值。在湿滑湖面上，保持 $\epsilon = 0.05$ 的 SARSA 智能体会把冰洞旁的格子估得低于 $\pi^*$ 在那里的价值，因为它自己的随机步伐有时会掉进去。Q-learning 可以持续探索，同时仍然报告出与 $\pi^*$ 一致的贪心策略，就像上面那样。同样的性质使它能够从更早的经验、从另一个智能体或从固定日志中学习，只要数据覆盖了贪心策略所需的对。把表换成网络后，这种灵活性会让学习变得不稳定，下一章将展示这一点。
 
-### Maximization Bias
+### 最大化偏差
 
-The maximum of noisy estimates tends to exceed the maximum of their means, because the maximum picks out the entries whose errors happen to be positive. Since the maximum is convex, $\mathbb{E}[\max_{a'} \hat{Q}(s', a')] \geq \max_{a'} \mathbb{E}[\hat{Q}(s', a')]$, and every target that bootstraps from a noisy row inherits this *maximization bias*. The step-size traces above show it. Under the default schedule, the estimate of $Q(s_0, \textrm{left})$ first climbs above $0.180$ and only then settles. Without noise the estimate could not do this. From a table of zeros, with rewards that are never negative, every exact backup can only raise the values toward $Q^*$, so value iteration approaches $0.180$ from below. The median trace instead sits at about $0.22$ or above from episode $500$ to episode $1{,}500$; noise, passed through the maximum, has pushed it up. The peaks of the printed runs lie between about $0.2$ and $0.33$, and over twelve seeds most runs overshoot in this way, by a few hundredths to more than a tenth. The constant step, whose estimates are noisier, overshoots further, to about $0.5$ for much of the first thousand episodes.
+带噪估计的最大值倾向于超过其期望的最大值，因为最大值挑出的是误差恰好为正的那些表项。由于最大值是凸的，$\mathbb{E}[\max_{a'} \hat{Q}(s', a')] \geq \max_{a'} \mathbb{E}[\hat{Q}(s', a')]$，而每一个从带噪行自举的目标都继承了这种*最大化偏差*。上面的步长轨迹展示了它。在默认日程下，$Q(s_0, \textrm{left})$ 的估计先爬升到 $0.180$ 以上，然后才落定。没有噪声时估计不可能这样做。从一张全零表出发，在奖励从不为负的情况下，每一次精确回溯都只能把价值朝 $Q^*$ 抬高，因此价值迭代是从下方逼近 $0.180$ 的。而中位数轨迹在第 $500$ 到第 $1{,}500$ 个回合之间保持在约 $0.22$ 或更高；噪声经过最大值被推了上去。所打印各次运行的峰值约在 $0.2$ 与 $0.33$ 之间，在十二个种子上大多数运行都以这种方式过冲，幅度从百分之几到超过十分之一。常数步长的估计更嘈杂，过冲得更远，在最初一千个回合的大部分时间里达到约 $0.5$。
 
-The bias shrinks as the tabular estimates converge, but it can persist under function approximation, where the noise does not vanish. Double Q-learning keeps two estimators, uses one to select the maximizing action and the other to evaluate it, and so removes the upward bias, although its estimates can be low :cite:`vanHasselt.2010`. Exercise :exref:`ex_qlearning-maximization-bias` builds it on a task where the bias misleads the agent.
+随着表格估计收敛，偏差会缩小，但在函数近似下它可以持续存在，因为那里的噪声不会消失。双 Q-learning 维护两个估计器，用一个挑选最大化动作、用另一个评估它，从而消除向上偏差，尽管它的估计可能偏低 :cite:`vanHasselt.2010`。练习 :exref:`ex_qlearning-maximization-bias` 在一个偏差会误导智能体的任务上构造了它。
 
-## Planning in a Learned Model
+## 在学习到的模型中规划
 
-Q-learning uses each transition once. It moves one entry and discards the sample, and the next time the goal's value changes, the old transition is not there to carry the change backward. The same transitions can instead be counted. Let $N(s, a, s')$ count the observed transitions from $s$ under $a$ to $s'$, and $N(s, a) = \sum_{s'} N(s, a, s')$. The counts give an estimated model,
+Q-learning 对每个转移只使用一次。它移动一个表项然后丢弃样本，当下次目标的价值发生变化时，那个旧转移已不在那里把变化传回去。同样的转移可以改为被计数。令 $N(s, a, s')$ 统计在 $a$ 下从 $s$ 到 $s'$ 的观测转移数，并令 $N(s, a) = \sum_{s'} N(s, a, s')$。这些计数给出一个估计模型，
 
 $$
 \begin{aligned}
@@ -347,9 +347,9 @@ $$
 \end{aligned}
 $$
 
-the empirical frequency of each successor and the mean reward of each pair. Value iteration on $(\hat{P}, \hat{r})$, treating the estimate as if it were exact, is called *certainty equivalence*. It turns the problem without a model back into the problem of :numref:`sec_valueiter`.
+即每个后继的经验频率和每一对的平均奖励。在 $(\hat{P}, \hat{r})$ 上做价值迭代——把估计当作精确值——称为*确定性等价*（certainty equivalence）。它把无模型的问题重新变回 :numref:`sec_valueiter` 的问题。
 
-`Counts` wraps an environment: it passes every step through unchanged and records $N(s, a, s')$ and the summed rewards. Since `q_learning` touches the environment only through `reset` and `step`, it runs unchanged on the wrapper and learns the same table as it would without the wrapper. `learned_model` divides the counts into $\hat{P}$ and $\hat{r}$ and returns them as a `d2l.TabularMDP`. Rows of pairs that were never tried stay zero, so the planner treats them as worthless dead ends:
+`Counts` 包装一个环境：它让每一步原样通过，并记录 $N(s, a, s')$ 与奖励之和。由于 `q_learning` 只通过 `reset` 和 `step` 接触环境，它在这个包装器上原样运行，学到与不用包装器时相同的表。`learned_model` 把计数化为 $\hat{P}$ 与 $\hat{r}$，并以 `d2l.TabularMDP` 返回。从未尝试过的对的那些行保持为零，所以规划器把它们当作毫无价值的死路：
 
 ```{.python .input #qlearning-planning-in-a-learned-model-1}
 %%tab pytorch, jax
@@ -377,7 +377,7 @@ def learned_model(counts, gamma):
     return d2l.TabularMDP(counts.N / n[..., None], counts.R / n, gamma)
 ```
 
-How much better is the model's use of the data? We give Q-learning a short budget of $500$ episodes and a longer one of $2{,}000$, each a full run with its own exploration schedule. On the transitions of each run we compare two tables: the one Q-learning learned, and the action values of the estimated model, which are one backup of its value-iteration solution. `grade` returns a table's sup-norm value error against `V_star` and the exact success of its greedy policy, computed by `success`:
+模型对数据的利用能好多少？我们给 Q-learning 一个 $500$ 回合的短预算和一个 $2{,}000$ 回合的较长预算，各自是一次带完整探索日程的独立运行。在每次运行的转移上，我们比较两张表：Q-learning 学到的表，以及估计模型的动作价值——它是模型价值迭代解的一次回溯。`grade` 返回一张表相对于 `V_star` 的 sup 范数价值误差，以及它的贪心策略的精确成功率，由 `success` 计算：
 
 ```{.python .input #qlearning-planning-in-a-learned-model-2}
 %%tab pytorch, jax
@@ -402,210 +402,210 @@ for budget in [500, 2000]:
     print(f'  planning in model: max |V - V*| {err_m:.3f}, success {win_m:.3f}')
 ```
 
-With little data, about $10{,}000$ steps, the planned greedy policy is the better one. It typically reaches the goal about two times in three, against about one in two for Q-learning's, and it was at least as good in about nine runs out of ten. The worst-case value error at this budget is set by a few rarely visited cells. It is usually smaller for the model, but not always, and the five runs printed here happen to favor Q-learning. With about $47{,}000$ steps both greedy policies are optimal in most runs, and the planned values are about twice as accurate. They were better in nearly every seed, and about as accurate as Q-learning's tables after twice as many episodes. The reason is the one the worked transition showed. Q-learning moves value backward one transition per visit, using targets computed from a table that was wrong when the transition arrived. The model keeps every transition, and each of the few hundred sweeps of value iteration propagates the goal's reward through all of them. Exercise :exref:`ex_qlearning-batch-td-monte-carlo` shows the same effect in a two-state process.
+数据很少时，即约 $10{,}000$ 步，规划出的贪心策略更好。它通常约每三次中有两次到达目标，而 Q-learning 的策略约每两次中有一次，并且在十次运行中约有九次至少同样好。这一预算下的最坏价值误差由少数很少被访问的格子决定。对模型而言它通常更小，但并不总是如此，这里打印的五次运行恰好偏向 Q-learning。在约 $47{,}000$ 步时，两个贪心策略在大多数运行中都是最优的，而规划出的价值准确度约为两倍。它们在几乎每个种子上都更好，并且在回合数翻倍之后仍与 Q-learning 的表大致同样精确。原因正是那个手工演算的转移所展示的。Q-learning 每次访问只把一个转移的价值传回一步，所用目标来自该转移到达时还是错的表。模型保留每一个转移，价值迭代的几百轮扫描中的每一轮都会把目标的奖励传遍它们全部。练习 :exref:`ex_qlearning-batch-td-monte-carlo` 在一个两状态过程中展示了同样的效应。
 
-The model has costs of its own. It stores $|\mathcal{S}|^2 |\mathcal{A}|$ counts, here about a thousand numbers and for a large state space far too many, and every new batch of data means solving it again. The planner also trusts the estimate completely: a pair that was never tried looks worthless, and a pair that was tried once and got lucky looks better than it is. :numref:`sec_model_based` fits such a model on Pendulum with regression in place of counts and plans in it.
+模型有它自己的代价。它要存储 $|\mathcal{S}|^2 |\mathcal{A}|$ 个计数，这里是约一千个数，而对于大的状态空间则太多了，并且每一批新数据都意味着要重新求解它。规划器还完全信任估计：从未尝试过的对看起来毫无价值，而尝试过一次恰好走运的对看起来比实际更好。:numref:`sec_model_based` 在 Pendulum 上用回归代替计数拟合这样的模型，并在其中做规划。
 
-The agent can now learn optimal action values from samples alone and act on them, or turn the same samples into a model and plan. Both rest on how it collects data, and the $\epsilon$-greedy rule used here is crude. Forced to act at random one step in twenty, even $\pi^*$ succeeds only about $54\%$ of the time instead of $73\%$, and a greedy table needs a finite set of actions to maximize over. :numref:`sec_exploration` asks whether a different rule can learn as much while losing less; later in the chapter the policy itself becomes the object that is learned.
+智能体现在可以仅凭样本学到最优动作价值并据此行动，也可以把同样的样本变成一个模型并在其中规划。两者都取决于它如何采集数据，而这里使用的 $\epsilon$ 贪心规则很粗糙。被迫每二十步随机行动一次时，即使是 $\pi^*$ 也只有约 $54\%$ 的成功率，而不是 $73\%$，而且贪心表需要一个有限的动作集来取最大值。:numref:`sec_exploration` 追问另一种规则能否在损失更少的同时学到同样多；本章后文中，策略本身成为被学习的对象。
 
-## Summary
+## 小结
 
-Q-learning replaces the expectation in the Bellman backup by one observed transition and moves the visited entry a step $\alpha$ along the temporal-difference error $\delta$. The expected step is a damped value-iteration step, and because the Bellman operator contracts, tabular Q-learning converges to $Q^*$ when every pair is tried infinitely often and the step sizes satisfy the Robbins–Monro conditions. It is a semi-gradient method: gradient descent on the squared temporal-difference error converges elsewhere when transitions are random, the double-sampling problem. On the slippery lake its greedy tables are optimal in the typical run, the step-size schedule decides how fast it gets there, and the maximum in the target makes it off-policy and biases its estimates upward while they are noisy. Counting the same transitions and planning in the estimated model gives more accurate values from the same data, at the cost of storing and solving the model.
+Q-learning 用一次观测到的转移替换贝尔曼回溯中的期望，并把被访问的表项沿时序差分误差 $\delta$ 移动一步 $\alpha$。期望步是一次阻尼的价值迭代步，并且由于贝尔曼算子收缩，当每一对都被尝试无穷多次且步长满足 Robbins–Monro 条件时，表格型 Q-learning 收敛到 $Q^*$。它是一种半梯度方法：在转移随机时，对平方时序差分误差做梯度下降会收敛到别处，即双采样问题。在湿滑湖面上，它的贪心表在典型运行中是最优的，步长日程决定它多快到达，而目标中的最大值使它成为离策略的，并在估计带噪时把它们向上偏。统计同样的转移并在估计模型中规划，可以从同样的数据得到更准确的价值，代价是存储和求解模型。
 
 ## Exercises
 
-1. **Batch TD against Monte Carlo.** A Markov reward process is an MDP
-   without actions: each state has a fixed distribution over the reward
-   and the successor state. One such process has two
-   nonterminal states $x$ and $y$, and $\gamma = 1$. A batch holds eight
-   episodes: one moves from $x$ to $y$ with reward $0$ and then terminates
-   with reward $0$; six start in $y$ and terminate with reward $1$; one
-   starts in $y$ and terminates with reward $0$. TD(0) is the state-value
-   form of :eqref:`eq_td_error` without the maximum,
-   $V(s) \leftarrow V(s) + \alpha \big(r + \gamma V(s') - V(s)\big)$.
-    1. Compute the Monte Carlo estimates of $V(x)$ and $V(y)$ from the
-       batch, and the values to which TD(0) converges when it replays the
-       batch many times with a small step size.
-    1. Which pair of estimates has the smaller squared error on the eight
-       observed returns?
-    1. Estimate the transition probabilities and the expected rewards of
-       the process by counting, and solve its Bellman equation exactly.
-       Which of the two pairs of estimates does the solution reproduce?
-    1. Which pair would you expect to predict the returns of future
-       episodes from $x$ better, and under which assumption about the
-       process?
+1. **批量 TD 与蒙特卡洛。** 马尔可夫奖励过程是一个没有
+   动作的 MDP：每个状态在奖励与后继状态上都有固定的
+   分布。这样一个过程有两个非终止状态 $x$ 和 $y$，且
+   $\gamma = 1$。一批数据包含八个回合：一个从 $x$ 移动到
+   $y$、奖励为 $0$，然后以奖励 $0$ 终止；六个从 $y$ 出发
+   并以奖励 $1$ 终止；一个从 $y$ 出发并以奖励 $0$ 终止。
+   TD(0) 是 :eqref:`eq_td_error` 去掉最大值后的
+   状态价值形式，
+   $V(s) \leftarrow V(s) + \alpha \big(r + \gamma V(s') - V(s)\big)$。
+    1. 从该批数据计算 $V(x)$ 与 $V(y)$ 的蒙特卡洛估计，
+       以及 TD(0) 以较小步长把该批数据重放多次时
+       所收敛到的值。
+    1. 哪一对估计在八个观测回报上具有更小的
+       平方误差？
+    1. 通过计数估计该过程的转移概率与期望奖励，
+       并精确求解其贝尔曼方程。解重现了
+       这两对估计中的哪一对？
+    1. 你预期哪一对能更好地预测从 $x$ 出发的
+       未来回合的回报，以及在对该过程的
+       哪一种假设之下？
 
-    *Adapted from Richard S. Sutton and Andrew G. Barto,
-    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf),
+    *改编自 Richard S. Sutton 与 Andrew G. Barto，
+    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf)，
     Example 6.4.*
    :exlabel:`ex_qlearning-batch-td-monte-carlo`
 
-1. **Truncation treated as termination.** A task has one state and one
-   action, pays reward $1$ at every step, and never terminates. A time
-   limit truncates every episode after $H$ steps, as `FrozenLake-v1` does
-   after $100$. A faulty implementation masks the bootstrap with
-   `terminated or truncated` instead of `terminated`.
-    1. With decaying step sizes, the estimate converges to the value at
-       which the expected update over the $H$ transitions of an episode
-       vanishes. Find this value as a function of $\gamma$ and $H$, and
-       compare it with the correct value $1/(1 - \gamma)$ at
-       $\gamma = 0.95$ and $H = 100$. Which discount factor does the
-       faulty implementation effectively use?
-    1. Suppose instead that the time limit is part of the task, so that
-       the return really ends after $H$ steps. Show that no single number
-       is the correct value of the state. Add the number $h$ of remaining
-       steps to the state, as in problem :exref:`ex_mdp-time-limits`
-       of :numref:`sec_mdp`. Find the value of each state $(s, h)$, and show
-       that the mask `terminated or truncated` is then correct.
+1. **把截断当作终止。** 一个任务只有一个状态和一个
+   动作，每步支付奖励 $1$，且永不终止。时间限制会在 $H$
+   步之后截断每个回合，`FrozenLake-v1` 就是在 $100$ 步后
+   这样做。一个有缺陷的实现用 `terminated or truncated`
+   而不是 `terminated` 来屏蔽自举项。
+    1. 在步长衰减时，估计会收敛到使一个回合 $H$ 个转移
+       上的期望更新为零的那个值。求这个值作为 $\gamma$ 与
+       $H$ 的函数，并把它与 $\gamma = 0.95$、$H = 100$
+       时的正确值 $1/(1 - \gamma)$ 相比较。
+       有缺陷的实现实际上用了多大的
+       折扣因子？
+    1. 反过来，假设时间限制是任务的一部分，回报确实在
+       $H$ 步后结束。证明不存在某个单一数字是该状态的
+       正确价值。如 :numref:`sec_mdp` 中问题
+       :exref:`ex_mdp-time-limits` 所做的那样，把剩余的
+       步数 $h$ 加入状态。求每个状态 $(s, h)$ 的价值，
+       并证明此时掩码 `terminated or truncated` 是正确的。
    :exlabel:`ex_qlearning-truncation-termination`
 
-1. **Greedy SARSA and Q-learning.** SARSA replaces the maximum in
-   :eqref:`eq_td_error` by the value of the action $a'$ that the behavior
-   policy selects at $s'$, as in :eqref:`eq_qlearning_sarsa`. An
-   implementation selects $a'$ before it updates $Q(s, a)$ and then takes
-   $a'$ at the next step. Suppose that both methods select actions
-   greedily on their current tables and break ties by the same fixed rule.
-   Are SARSA and Q-learning then the same algorithm, making the same action
-   selections and the same updates? If they differ, construct a transition
-   of the calm lake and table values for which the two methods select
-   different actions at the next step.
+1. **贪心 SARSA 与 Q-learning。** SARSA 把
+   :eqref:`eq_td_error` 中的最大值替换为行为策略在 $s'$ 处
+   选中的动作 $a'$ 的价值，如 :eqref:`eq_qlearning_sarsa`
+   所示。一种实现在更新 $Q(s, a)$ 之前先选出 $a'$，然后
+   在下一步采取 $a'$。假设两种方法都在当前表上贪心
+   选择动作，并按相同的固定规则打破平局。那么 SARSA
+   与 Q-learning 是同一个算法吗，做出相同的动作选择、
+   相同的更新？如果不同，请构造平静湖面上的一个转移
+   和一组表值，使得两种方法在下一步选择
+   不同的动作。
 
-    *Adapted from Richard S. Sutton and Andrew G. Barto,
-    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf),
+    *改编自 Richard S. Sutton 与 Andrew G. Barto，
+    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf)，
     Exercise 6.12.*
    :exlabel:`ex_qlearning-greedy-sarsa`
 
-1. [code] **The double-sampling counterexample.** ● Build a three-state
-   MDP with one action per state. From state $s$, the action gives reward
-   $0$ and moves to $u_1$ or $u_2$ with probability $1/2$ each. From $u_1$,
-   it gives reward $1$ and terminates; from $u_2$, it gives reward $0$ and
-   terminates. Write $Q(s)$, $Q(u_1)$ and $Q(u_2)$ for the three entries.
-    1. Differentiate one term of the sampled objective
-       :eqref:`q_learning_optimization_problem` with respect to the table.
-       Which entries have nonzero derivatives, and which of these
-       derivatives does the semi-gradient update :eqref:`eq_td_error` drop?
-    1. Write down $Q^*$ for the three entries.
-    1. With $d$ uniform over the three pairs, write the population
-       objective :eqref:`eq_double_sampling` explicitly and minimize it in
-       closed form as a function of $\gamma$. Which entries does the
-       minimizer distort relative to $Q^*$, and in which direction?
-    1. Visit the three pairs equally often and run, with a decaying step
-       size, both the semi-gradient update and stochastic gradient descent
-       on the full derivative of part (a). Confirm that each converges to
-       the point predicted in parts (b) and (c).
-    1. Suppose that the environment can be reset to $s$, so that every
-       visit to $s$ yields two independent successors. Use one of them in
-       the target and the other in the derivative of part (a). Show that
-       the resulting stochastic gradient is unbiased for the gradient of
-       the squared Bellman residual, and confirm by simulation that it
-       converges to $Q^*$.
+1. [code] **双采样反例。** ● 构造一个三状态
+   MDP，每个状态只有一个动作。从状态 $s$ 出发，该动作给出奖励
+   $0$ 并以 $1/2$ 的概率各自移动到 $u_1$ 或 $u_2$。从 $u_1$
+   出发，它给出奖励 $1$ 并终止；从 $u_2$ 出发，它给出奖励 $0$
+   并终止。用 $Q(s)$、$Q(u_1)$ 与 $Q(u_2)$ 表示这三个表项。
+    1. 对采样目标 :eqref:`q_learning_optimization_problem` 的一项
+       关于表求导。哪些表项的导数非零，半梯度更新
+       :eqref:`eq_td_error` 又丢掉了其中的
+       哪些导数？
+    1. 写出这三个表项的 $Q^*$。
+    1. 令 $d$ 在三个对上均匀，显式写出总体目标
+       :eqref:`eq_double_sampling`，并把它作为 $\gamma$ 的
+       函数以闭式最小化。最小化者相对于 $Q^*$ 扭曲了
+       哪些表项，朝哪个方向扭曲？
+    1. 等频地访问这三个对，用衰减步长分别运行半梯度
+       更新与对 (a) 部分完整导数的随机梯度下降。
+       确认两者都收敛到 (b) 与 (c) 部分所预言的
+       那个点。
+    1. 假设环境可以重置到 $s$，使每次访问 $s$ 都产生
+       两个独立的后继。把其中一个用于目标，另一个
+       用于 (a) 部分的导数。证明由此得到的随机梯度
+       是平方贝尔曼残差梯度的无偏估计，
+       并通过模拟确认
+       它收敛到 $Q^*$。
    :exlabel:`ex_qlearning-double-sampling-counterexample`
 
-1. [code] **Step sizes under a finite budget.** ● The section compares a
-   constant step size with schedules $\alpha = 1/(1 + c\, n)$ for
-   $c = 0.1$ and $c = 1$, where $n$ counts the visits to the entry,
-   including the current one. For the analysis, treat the targets that
-   one entry receives as independent draws with mean $m$ and variance
-   $\sigma^2$.
-    1. For a constant $\alpha$, find the variance of the estimate after
-       many updates. Evaluate it at $\alpha = 0.9$ for
-       $Q(s_0, \textrm{left})$, taking as targets $r + \gamma V^*(s')$ with
-       $s'$ drawn from `mdp.P[0, a0]` and `V_star` from the section, and
-       compare the resulting standard deviation with the spread of the
-       final constant-step estimates that the section prints around the
-       exact value $0.180$. Which assumption of the analysis fails for this
-       entry, and where does the rest of the spread come from?
-    1. For $c = 1$, write the estimate after $n$ visits as a weighted sum
-       of the initial value and the $n$ targets. Which weight does the
-       zero initialization receive?
-    1. For general $c$, write the weight of the $k$-th target after $n$
-       visits as a product, and compare the logarithm of the product with
-       an integral to show that the weight grows like $k^{1/c - 1}$ in $k$
-       for large $k \leq n$. How does $c = 0.1$ treat the targets that were
-       computed from the early, inaccurate table?
-    1. Sweep $c \in \{0.01, 0.03, 0.1, 0.3, 1\}$ on the slippery lake,
-       five seeds each, and plot against $c$ both the final error
-       $|\hat{Q}(s_0, \textrm{left}) - Q^*(s_0, \textrm{left})|$ and the
-       sup-norm error $\|\hat{Q} - Q^*\|_\infty$ over all entries. Explain
-       the shape of the curves with parts (a) and (c). Do the two error
-       measures select the same $c$?
+1. [code] **有限预算下的步长。** ● 本节把一个常数步长
+   与日程 $\alpha = 1/(1 + c\, n)$ 作了比较，其中
+   $c = 0.1$ 与 $c = 1$，而 $n$ 统计对该表项的访问次数，
+   包括当前这一次。在分析中，把某个表项收到的目标
+   视为均值为 $m$、方差为 $\sigma^2$ 的
+   独立抽样。
+    1. 对常数 $\alpha$，求多次更新之后估计的方差。对
+       $Q(s_0, \textrm{left})$ 在 $\alpha = 0.9$ 时求值，取目标
+       $r + \gamma V^*(s')$，其中 $s'$ 取自 `mdp.P[0, a0]`、
+       `V_star` 取自本节，并把所得标准差与该节打印的
+       常数步长最终估计围绕精确值 $0.180$ 的散布相比较。
+       这一表项破坏了分析的哪一条假设，其余
+       散布又从何而来？
+    1. 对 $c = 1$，把 $n$ 次访问后的估计写成初始值
+       与 $n$ 个目标的加权和。零初始值获得
+       多大的权重？
+    1. 对一般的 $c$，把 $n$ 次访问后第 $k$ 个目标的权重
+       写成一个乘积，并把该乘积的对数与一个积分
+       相比较，
+       说明在 $k$ 很大且 $k \leq n$ 时该权重像 $k^{1/c - 1}$
+       那样随 $k$ 增长。$c = 0.1$ 如何对待那些由早期
+       不准确的表计算出的目标？
+    1. 在湿滑湖面上扫描 $c \in \{0.01, 0.03, 0.1, 0.3, 1\}$，
+       每个值五个种子，并针对 $c$ 画出最终误差
+       $|\hat{Q}(s_0, \textrm{left}) - Q^*(s_0, \textrm{left})|$ 与所有表项上的
+       sup 范数误差 $\|\hat{Q} - Q^*\|_\infty$。用 (a) 与 (c)
+       部分解释曲线的形状。两种误差度量是否选出
+       相同的 $c$？
    :exlabel:`ex_qlearning-step-sizes`
 
-1. [code] **Samples against backups.** ● Take `Q_star` as ground truth.
-    1. Record $\|\hat{Q} - Q^*\|_\infty$ after every episode of
-       `q_learning` on the slippery lake and plot it against the number of
-       environment steps, which the `visits` ledger counts. On the same
-       axes, plot the error of value iteration, with $Q_k$ = `mdp.backup`
-       of the $k$-th iterate of `d2l.value_iteration`, against the number
-       of Bellman backups at $64$ per sweep. How many backups does value
-       iteration need to reach the error that Q-learning reaches after
-       $4000$ episodes?
-    1. Run `q_learning` on `Counts(env)`, and after $100$, $400$, $1000$
-       and $4000$ episodes solve `learned_model` with
-       `d2l.value_iteration`, as in the section. Add the error of the
-       model's action values to the plot at the same environment steps.
-       How many environment steps does the model need to reach the error
-       of Q-learning after $4000$ episodes, and how many backups does each
-       solve of the model cost?
-    1. Value iteration consumes model backups, Q-learning consumes
-       environment steps, and the estimated model of part (b) consumes
-       both. Suppose that one environment step costs as much computation
-       as $b$ backups. Using your measurements, find for which range of
-       $b$ each of the three methods reaches the error of Q-learning after
-       $4000$ episodes at the lowest total cost. Which of the methods
-       remain available to an agent that cannot read the transition
-       kernel?
+1. [code] **样本与回溯的比较。** ● 把 `Q_star` 作为真值。
+    1. 记录湿滑湖面上 `q_learning` 每个回合之后的
+       $\|\hat{Q} - Q^*\|_\infty$，并针对 `visits` 台账统计的
+       环境步数画图。在同一坐标轴上，画出价值迭代的误差，
+       其中 $Q_k$ = `d2l.value_iteration` 第 $k$ 次迭代的
+       `mdp.backup`，针对每轮扫描 $64$ 次贝尔曼回溯的
+       总次数作图。价值迭代需要多少次回溯才能
+       达到 Q-learning 在 $4000$ 个回合后
+       达到的误差？
+    1. 在 `Counts(env)` 上运行 `q_learning`，并在 $100$、
+       $400$、$1000$ 与 $4000$ 个回合之后用 `d2l.value_iteration`
+       求解 `learned_model`，如本节所做。在同一环境步处
+       把模型动作价值的误差加入图中。
+       模型需要多少
+       环境步才能达到 Q-learning 在 $4000$ 个回合后的
+       误差，每次求解模型又需要
+       多少次回溯？
+    1. 价值迭代消耗模型回溯，Q-learning 消耗环境步，
+       而 (b) 部分的估计模型两者都消耗。假设一次环境步
+       的计算量与 $b$ 次回溯相当。用你的测量结果，
+       找出对哪些 $b$ 的范围，三种方法各自以
+       最低总成本达到 Q-learning 在 $4000$ 个回合
+       后的误差。哪些方法对无法读取转移核的
+       智能体仍然可用？
    :exlabel:`ex_qlearning-samples-backups`
 
-1. [code] **Maximization bias in a two-state task.** ● Every episode
-   starts in state $s_0$, which offers two actions: *right* terminates with
-   reward $0$, and *left* moves to state $s_1$ with reward $0$. In $s_1$,
-   each of $m$ actions terminates with a reward drawn from
-   $\mathcal{N}(-0.1, 1)$, so *left* is a mistake. Use $\gamma = 1$, the
-   constant step size $\alpha = 0.1$, zero initial values, and
-   `epsilon_greedy` with $\epsilon = 0.1$.
-    1. Implement tabular Q-learning for $m = 10$, and plot against the
-       episode index the fraction of runs that take *left* in $s_0$,
-       averaged over $1000$ runs of $300$ episodes. What fraction would an
-       $\epsilon$-greedy agent acting on $Q^*$ show?
-    1. Double Q-learning :cite:`vanHasselt.2010` keeps two tables $Q_1$
-       and $Q_2$, acts $\epsilon$-greedily on $Q_1 + Q_2$, and flips a fair
-       coin at each transition. On heads it updates
+1. [code] **两状态任务中的最大化偏差。** ● 每个回合
+   都从状态 $s_0$ 开始，它提供两个动作：*右*以奖励 $0$
+   终止，*左*以奖励 $0$ 移动到状态 $s_1$。在 $s_1$ 中，
+   $m$ 个动作中的每一个都以从 $\mathcal{N}(-0.1, 1)$
+   抽取的奖励终止，所以*左*是个错误。取
+   $\gamma = 1$、常数步长 $\alpha = 0.1$、
+   零初始值，以及 $\epsilon = 0.1$ 的
+   `epsilon_greedy`。
+    1. 对 $m = 10$ 实现表格型 Q-learning，并针对回合
+       序号画出在 $s_0$ 处采取*左*的运行比例，对
+       $1000$ 次、每次 $300$ 个回合的运行取平均。一个
+       按 $Q^*$ 行动的 $\epsilon$ 贪心智能体会显示多大比例？
+    1. 双 Q-learning :cite:`vanHasselt.2010` 维护两张表 $Q_1$ 与
+       $Q_2$，在 $Q_1 + Q_2$ 上 $\epsilon$ 贪心地行动，并在每个
+       转移处以一枚公平硬币决定。正面时更新
        $$Q_1(s, a) \leftarrow Q_1(s, a) + \alpha \big( r + \gamma\, Q_2(s', \mathrm{argmax}_{a'} Q_1(s', a')) - Q_1(s, a) \big),$$
-       and on tails it applies the same update with the two tables
-       exchanged. Add its curve to the plot.
-    1. Every reward reachable through *left* has a negative mean. Explain
-       how Q-learning's estimate of $Q(s_0, \textrm{left})$ nevertheless
-       becomes positive. Predict how the Q-learning curve changes for
-       $m = 1$ and for $m = 100$, and check. Which part of the effect at
-       $m = 100$ comes from noisy estimates, and which from actions that
-       have never been tried?
+       反面时对调两张表应用同样的更新。把它的曲线
+       加入图中。
+    1. 通过*左*可达的每个奖励均值都是负的。解释
+       Q-learning 对 $Q(s_0, \textrm{left})$ 的估计为什么仍会
+       变成正的。预测 $m = 1$ 与 $m = 100$ 时 Q-learning
+       曲线如何变化，并加以检验。$m = 100$ 时的效应中，
+       哪一部分来自带噪估计，哪一部分来自从未被尝试的动作？
 
-    *Adapted from Richard S. Sutton and Andrew G. Barto,
-    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf),
+    *改编自 Richard S. Sutton 与 Andrew G. Barto，
+    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf)，
     Example 6.7.*
    :exlabel:`ex_qlearning-maximization-bias`
 
-1. [code] **SARSA and Q-learning on the cliff.** ● In `CliffWalking-v1`
-   the agent crosses a $4 \times 12$ grid from the bottom-left corner to
-   the bottom-right one. Every step costs $-1$, and a step into the cliff
-   along the bottom edge costs $-100$ and returns the agent to the start.
-   Use $\gamma = 1$, the constant step size $\alpha = 0.5$ and a constant
-   $\epsilon = 0.1$.
-    1. Write `sarsa`, a copy of `q_learning` that selects the next action
-       $a'$ with `d2l.epsilon_greedy` before the update, uses it in the
-       target :eqref:`eq_qlearning_sarsa`, and then takes it. Train both methods for
-       $500$ episodes on ten seeds and plot the return per episode.
-    1. Follow the greedy policy of each final table from the start. Which
-       path does each method learn, and how long is it? Which method
-       collects more reward while it learns, and why do the two answers
-       differ?
-    1. Let $\epsilon$ fall to zero over training. What happens to the two
-       learned paths, and which values does each method learn in the
-       limit?
+1. [code] **悬崖上的 SARSA 与 Q-learning。** ● 在
+   `CliffWalking-v1` 中，智能体从 $4 \times 12$ 网格的
+   左下角走到右下角。每步花费 $-1$，而沿底边走进
+   悬崖的一步花费 $-100$ 并让智能体回到起点。取
+   $\gamma = 1$、常数步长 $\alpha = 0.5$ 以及常数
+   $\epsilon = 0.1$。
+    1. 编写 `sarsa`，即 `q_learning` 的副本：在更新前用
+       `d2l.epsilon_greedy` 选出下一个动作 $a'$，把它用于
+       目标 :eqref:`eq_qlearning_sarsa`，然后采取它。在十个
+       种子上把两种方法各训练 $500$ 个回合，并画出每回合的回报。
+    1. 从起点出发，沿着每张最终表的贪心策略走一遍。每种
+       方法学到哪条路径，它有多长？哪种方法在学习过程中
+       收集到更多奖励，为什么这两个答案
+       不同？
+    1. 让 $\epsilon$ 在训练中降到零。两条学到的路径
+       会发生什么变化，每种方法在极限下学到的值
+       又是哪些？
 
-    *Adapted from Richard S. Sutton and Andrew G. Barto,
-    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf),
+    *改编自 Richard S. Sutton 与 Andrew G. Barto，
+    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf)，
     Example 6.6.*
    :exlabel:`ex_qlearning-cliff-walking`
 
@@ -617,19 +617,19 @@ Q-learning replaces the expectation in the Bellman backup by one observed transi
 ::: {.cover}
 [Dive into Deep Learning · §14.3]{.kicker}
 
-Temporal-Difference Learning<br>**sampled backups · Q-learning & SARSA · double-sampling bias · Robbins-Monro step sizes · maximization bias · certainty-equivalent planning**
+时序差分学习<br>**抽样回溯 · Q-learning 与 SARSA · 双采样偏差 · Robbins-Monro 步长 · 最大化偏差 · 确定性等价规划**
 :::
 :::
 
 ::: {.slide title="Learning to Act Without the Transition Table P"}
-[Motivation & Mental Model]{.kicker}
+[动机与思维模型]{.kicker}
 
-Dynamic programming summed over all possible slips using the known tensor $P(s' \mid s, a)$, whereas an agent dropped onto an unknown lake observes only one realized transition per step:
+动态规划利用已知的张量 $P(s' \mid s, a)$ 对所有可能的滑动求和，而被放到未知湖面上的智能体每一步只观测到一个已实现的转移：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Single-sample reality:** Commanding *down* at cell 9 yields one draw $(r, s')$ from the environment, never the full distribution $(1/3, 1/3, 1/3)$ over cells 8, 13, and 10.
-- **Stochastic approximation:** Sutton (1988) and Watkins (1989) replaced the exact expectation in the Bellman backup with a single observed successor and took a small damped step $\alpha$ toward it.
+- **单样本现实：** 在格子 9 处发出*下*指令，只会从环境中得到一次抽样 $(r, s')$，而绝不是格子 8、13 和 10 上的完整分布 $(1/3, 1/3, 1/3)$。
+- **随机近似：** Sutton（1988）与 Watkins（1989）把贝尔曼回溯中的精确期望替换为单个观测到的后继，并向它迈出一个小阻尼步 $\alpha$。
 :::
 
 ::: {.col .fig}
@@ -639,14 +639,14 @@ Dynamic programming summed over all possible slips using the known tensor $P(s' 
 :::
 
 ::: {.slide title="Why Model-Free Control Learns Action Values Q"}
-[State Values vs. Action Values]{.kicker}
+[状态价值与动作价值]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$(\mathcal{T}Q)(s, a) = r(s, a) + \gamma \sum_{s' \in \mathcal{S}} P(s' \mid s, a) \max_{a' \in \mathcal{A}} Q(s', a')$$
 
-- **Why $V^*(s)$ cannot be sampled:** In $\max_a \mathbb{E}_{s'}[r + \gamma V(s')]$, $\max_a$ sits *outside* the expectation.
-- **Why $Q^*(s, a)$ can be sampled:** For fixed $(s, a)$, $\mathbb{E}_{s'}$ sits *outside* $\max_{a'} Q(s', a')$, making $r + \gamma \max_{a'} Q(s', a')$ an unbiased sample of $(\mathcal{T}Q)(s, a)$.
+- **为什么 $V^*(s)$ 无法被采样：** 在 $\max_a \mathbb{E}_{s'}[r + \gamma V(s')]$ 中，$\max_a$ 位于期望*之外*。
+- **为什么 $Q^*(s, a)$ 可以被采样：** 对固定的 $(s, a)$，$\mathbb{E}_{s'}$ 位于 $\max_{a'} Q(s', a')$ *之外*，因此 $r + \gamma \max_{a'} Q(s', a')$ 是 $(\mathcal{T}Q)(s, a)$ 的无偏样本。
 :::
 
 ::: {.col .fig}
@@ -656,24 +656,24 @@ $$(\mathcal{T}Q)(s, a) = r(s, a) + \gamma \sum_{s' \in \mathcal{S}} P(s' \mid s,
 :::
 
 ::: {.slide title="From Exact Bellman Backups to Sampled Targets"}
-[The Q-Learning Backup]{.kicker}
+[Q-learning 回溯]{.kicker}
 
-Panel (c) vs. Panel (d) shows how Q-learning replaces the environment average with the single observed transition while keeping the greedy maximization at the next state $s'$:
+面板 (c) 与面板 (d) 的对比展示了 Q-learning 如何用单个观测转移替换环境平均，同时保留下一个状态 $s'$ 处的贪心最大化：
 
 ![](../img/mdl-rl-backups.svg){.nostretch width=95%}
 
 $$\delta_t = r_t + \gamma \max_{a' \in \mathcal{A}} Q(s_{t+1}, a') - Q(s_t, a_t), \qquad Q(s_t, a_t) \leftarrow Q(s_t, a_t) + \alpha\,\delta_t$$
 
-- **Temporal-difference (TD) error $\delta_t$:** Measures the discrepancy between the one-step bootstrapped target $y_t = r_t + \gamma \max_{a'} Q(s_{t+1}, a')$ and the current estimate $Q(s_t, a_t)$.
+- **时序差分（TD）误差 $\delta_t$：** 度量一步自举目标 $y_t = r_t + \gamma \max_{a'} Q(s_{t+1}, a')$ 与当前估计 $Q(s_t, a_t)$ 之间的差距。
 :::
 
 ::: {.slide title="Bootstrapping vs. Monte Carlo Estimation"}
-[Bias-Variance Trade-Off in Value Targets]{.kicker}
+[价值目标的偏差-方差权衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Monte Carlo target ($R_t = \sum_{k \geq 0} \gamma^k r_{t+k}$):** Must wait until episode termination; unbiased for behavior $Q^{\pi_e}$, but accumulates high transition variance over the full episode tail.
-- **One-step TD target ($y_t = r_t + \gamma \max_{a'} Q(s_{t+1}, a')$):** Updates online after every single transition with low single-step variance, trading tail noise for current table bias while estimating $Q^*$ off-policy.
+- **蒙特卡洛目标（$R_t = \sum_{k \geq 0} \gamma^k r_{t+k}$）：** 必须等到回合终止；对行为策略的值 $Q^{\pi_e}$ 无偏，但在整个回合尾段累积了很高的转移方差。
+- **一步 TD 目标（$y_t = r_t + \gamma \max_{a'} Q(s_{t+1}, a')$）：** 在每个转移之后在线更新，单步方差低，以当前表的偏差换取尾段噪声的消除，同时离策略地估计 $Q^*$。
 :::
 
 ::: {.col .fig .big}
@@ -683,13 +683,13 @@ $$\delta_t = r_t + \gamma \max_{a' \in \mathcal{A}} Q(s_{t+1}, a') - Q(s_t, a_t)
 :::
 
 ::: {.slide title="Tracing Backward Value Flow Across Visits"}
-[Worked Hand Calculation]{.kicker}
+[手工演算示例]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **First goal entry ($14 \xrightarrow{\textrm{right}} 15$):** Terminal target $y = 1$ updates $Q(14, \textrm{right}) \leftarrow 0.500$.
-- **Step into 14 ($13 \xrightarrow{\textrm{right}} 14$):** Bootstraps $y = 0.95(0.500) = 0.475$, setting $Q(13, \textrm{right}) \leftarrow 0.238$.
-- **Slip to unvisited 10 ($14 \xrightarrow{\textrm{right}} 10$):** Target $y = 0$ pulls $Q(14, \textrm{right}) \leftarrow 0.250$, showing why $\alpha_n$ must decay.
+- **第一个目标表项（$14 \xrightarrow{\textrm{right}} 15$）：** 终止目标 $y = 1$ 把 $Q(14, \textrm{right})$ 更新为 $0.500$。
+- **步入 14（$13 \xrightarrow{\textrm{right}} 14$）：** 自举得到 $y = 0.95(0.500) = 0.475$，令 $Q(13, \textrm{right}) \leftarrow 0.238$。
+- **滑向未访问的 10（$14 \xrightarrow{\textrm{right}} 10$）：** 目标 $y = 0$ 把 $Q(14, \textrm{right})$ 拉到 $0.250$，说明为什么 $\alpha_n$ 必须衰减。
 :::
 
 ::: {.col .fig .big}
@@ -699,14 +699,14 @@ $$\delta_t = r_t + \gamma \max_{a' \in \mathcal{A}} Q(s_{t+1}, a') - Q(s_t, a_t)
 :::
 
 ::: {.slide title="Why Q-Learning Is Semi-Gradient, Not Least Squares"}
-[The Double-Sampling Problem]{.kicker}
+[双采样问题]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$L(Q) = \mathbb{E}_d\big[(Q - \mathcal{T}Q)^2\big] + \mathbb{E}_d\big[\textrm{Var}(y \mid s, a)\big]$$
 
-- **Why full gradient on $\delta^2$ fails (Baird, 1995):** Minimizing empirical $\delta_i^2$ penalizes transition variance $\textrm{Var}(y \mid s, a)$, pulling stochastic branch values $Q(u_1), Q(u_2)$ toward each other.
-- **Semi-gradient fix:** Hold $y_i = r_i + \gamma \max_{a'} Q(s_i', a')$ fixed during the step so $\mathbb{E}[\delta \mid s, a] = (\mathcal{T}Q)(s, a) - Q(s, a)$.
+- **为什么对 $\delta^2$ 求全梯度会失败（Baird, 1995）：** 最小化经验的 $\delta_i^2$ 会惩罚转移方差 $\textrm{Var}(y \mid s, a)$，把随机分支的价值 $Q(u_1), Q(u_2)$ 彼此拉近。
+- **半梯度修正：** 在更新步中把 $y_i = r_i + \gamma \max_{a'} Q(s_i', a')$ 固定住，使得 $\mathbb{E}[\delta \mid s, a] = (\mathcal{T}Q)(s, a) - Q(s, a)$。
 :::
 
 ::: {.col .fig}
@@ -716,28 +716,28 @@ $$L(Q) = \mathbb{E}_d\big[(Q - \mathcal{T}Q)^2\big] + \mathbb{E}_d\big[\textrm{V
 :::
 
 ::: {.slide title="Robbins-Monro Step Sizes and Convergence"}
-[Averaging Out Transition Noise]{.kicker}
+[平均掉转移噪声]{.kicker}
 
-At the $n$-th visit to pair $(s, a)$, setting $\alpha_n = 1/n$ computes the exact sample mean of targets; more generally, Robbins and Monro (1951) require:
+在对 $(s, a)$ 的第 $n$ 次访问时，取 $\alpha_n = 1/n$ 计算的是目标的精确样本均值；更一般地，Robbins 与 Monro（1951）要求：
 
 $$\sum_{n=1}^{\infty} \alpha_n = \infty, \qquad \sum_{n=1}^{\infty} \alpha_n^2 < \infty$$
 
-- **Asymptotic convergence theorem (Watkins & Dayan, 1992):** In a finite MDP with $\gamma < 1$, if every pair $(s, a)$ is visited infinitely often and $\alpha_n(s, a)$ satisfies Robbins-Monro, then $Q_n \to Q^*$ with probability $1$.
-- **Finite-budget pitfall of $\alpha_n = 1/n$:** Equal weighting gives early targets (bootstrapped when $Q$ was still mostly zero) the same weight as late targets, requiring exponentially many updates in $1/(1-\gamma)$ (Even-Dar & Mansour, 2003).
-- **Polynomial-weight default:** Our schedule $\alpha_n = 1/(1 + 0.1\,n)$ satisfies Robbins-Monro while weighting the $k$-th target in proportion to $\approx k^9$, rapidly forgetting early zero targets.
+- **渐近收敛定理（Watkins 与 Dayan, 1992）：** 在 $\gamma < 1$ 的有限 MDP 中，若每一对 $(s, a)$ 都被访问无穷多次且 $\alpha_n(s, a)$ 满足 Robbins-Monro 条件，则 $Q_n \to Q^*$ 以概率 $1$ 成立。
+- **$\alpha_n = 1/n$ 的有限预算陷阱：** 等权重让早期目标（在 $Q$ 还基本全零时自举得到）获得与后期目标相同的权重，所需更新次数在 $1/(1-\gamma)$ 中呈指数增长（Even-Dar 与 Mansour, 2003）。
+- **多项式权重的默认值：** 我们的日程 $\alpha_n = 1/(1 + 0.1\,n)$ 满足 Robbins-Monro 条件，同时让第 $k$ 个目标的权重正比于 $\approx k^9$，从而迅速遗忘早期那些零目标。
 :::
 
 ::: {.slide title="Masking Bootstraps on Termination Only"}
-[Handling Episode Ends Correctly]{.kicker}
+[正确处理回合结束]{.kicker}
 
-When a step lands in $s'$, we must zero the bootstrap $\max_{a'} Q(s', a')$ on physical termination (`terminated=True`) but keep it on clock truncation (`truncated=True`):
+当一步落在 $s'$ 时，我们必须在物理终止（`terminated=True`）时把自举项 $\max_{a'} Q(s', a')$ 置零，但在时钟截断（`truncated=True`）时保留它：
 
 ::: {.cols .vc}
 ::: {.col}
 $$\delta = r + \gamma\big(1 - \mathbf{1}(s'\text{ terminal})\big)\max_{a'} Q(s', a') - Q(s, a)$$
 
-- **Terminal holes & goal:** Have zero future return, so `(1 - terminated)` masks out `Q[s_next].max()`.
-- **100-step time limit:** Cuts recording on live ice; masking on `truncated` would falsely drive values near step 100 toward zero.
+- **终止的冰洞与目标：** 它们的未来回报为零，所以 `(1 - terminated)` 屏蔽掉 `Q[s_next].max()`。
+- **100 步时限：** 它只是在仍可继续的冰面上停止记录；若按 `truncated` 屏蔽，就会错误地把第 100 步附近的价值推向零。
 :::
 
 ::: {.col .fig}
@@ -747,21 +747,21 @@ $$\delta = r + \gamma\big(1 - \mathbf{1}(s'\text{ terminal})\big)\max_{a'} Q(s',
 :::
 
 ::: {.slide title="Epsilon-Greedy Behavior Policy with Tie-Breaking"}
-[Ensuring All Pairs Are Tried]{.kicker}
+[确保每一对都被尝试]{.kicker}
 
-To prevent greedy selection from getting stuck on an unvisited zero table or permanently ignoring an underestimated action, the behavior policy $\pi_e$ explores with probability $\epsilon$:
+为了防止贪心选择卡在未访问的零表上，或永久忽略某个被低估的动作，行为策略 $\pi_e$ 以概率 $\epsilon$ 进行探索：
 
 $$\pi_e(a \mid s) = \begin{cases} 1 - \epsilon + \epsilon / |\mathcal{A}| & \text{if } a = \mathrm{argmax}_{a'} Q(s, a') \\ \epsilon / |\mathcal{A}| & \text{otherwise} \end{cases}$$
 
 @qlearning-the-implementation-3
 
-- **Why random tie-breaking is essential:** On an all-zero table, `np.argmax` deterministically returns index `0` (*left*), whereas breaking ties uniformly explores even when $\epsilon$ is small.
+- **为什么随机打破平局必不可少：** 在全零表上，`np.argmax` 会确定性地返回索引 `0`（*左*），而均匀地打破平局则即使在 $\epsilon$ 很小时也能探索。
 :::
 
 ::: {.slide title="The Tabular Q-Learning Training Loop"}
-[Implementation in NumPy]{.kicker}
+[NumPy 实现]{.kicker}
 
-`q_learning` decays $\epsilon$ linearly from $1.0$ to $0.05$ over the first half of training and scales each pair's step size by its visit count `visits[s, a]`:
+`q_learning` 在训练的前一半把 $\epsilon$ 从 $1.0$ 线性衰减到 $0.05$，并按每一对的访问计数 `visits[s, a]` 缩放其步长：
 
 ```{.python #qlearning-exercises}
 for episode in range(num_episodes):
@@ -775,18 +775,18 @@ for episode in range(num_episodes):
         s, done, ret = s_next, terminated or truncated, ret + r
 ```
 
-- **Pure index arithmetic:** Each environment step updates a single table entry `Q[s, a]` in $O(|\mathcal{A}|)$ time using only `(s, a, r, s_next, terminated)`.
+- **纯索引运算：** 每个环境步只更新一个表项 `Q[s, a]`，使用 `(s, a, r, s_next, terminated)` 在 $O(|\mathcal{A}|)$ 时间内完成。
 :::
 
 ::: {.slide title="Why the Training Curve Plateaus Near 0.50"}
-[Behavior Return vs. Greedy Evaluation]{.kicker}
+[行为回报与贪心评估]{.kicker}
 
-Across 5 seeds of $4{,}000$ episodes on slippery FrozenLake, the 200-episode moving average of training returns climbs and flattens near $0.50$:
+在湿滑 FrozenLake 上，跨 5 个种子、每个 $4{,}000$ 个回合，训练回报的 200 回合移动平均上升并在 $0.50$ 附近趋平：
 
 ::: {.cols .vc}
 ::: {.col}
-- **What the curve actually measures:** Training returns grade the *behavior policy* $\pi_e$, which still takes a random action one step in twenty ($\epsilon = 0.05$) after episode $2{,}000$.
-- **The exploration tax:** Even the exact optimal policy $\pi^*$, when forced to act randomly at $\epsilon = 0.05$, sees its 100-step success rate drop from **$73.0\%$ to $53.7\%$**.
+- **这条曲线实际度量的是什么：** 训练回报评价的是*行为策略* $\pi_e$，它在第 $2{,}000$ 个回合之后仍每二十步随机行动一次（$\epsilon = 0.05$）。
+- **探索的代价：** 即使是精确的最优策略 $\pi^*$，被迫以 $\epsilon = 0.05$ 随机行动时，其 100 步成功率也从 **$73.0\%$ 降到 $53.7\%$**。
 :::
 
 ::: {.col .fig}
@@ -796,36 +796,36 @@ Across 5 seeds of $4{,}000$ episodes on slippery FrozenLake, the 200-episode mov
 :::
 
 ::: {.slide title="Grading Learned Tables Against Exact V* and Q*"}
-[Exact Model Evaluation]{.kicker}
+[精确模型评估]{.kicker}
 
-Evaluating the learned greedy policies $\mathrm{argmax}_a \hat{Q}(s, a)$ with $\epsilon = 0$ via exact policy evaluation reveals that every seed recovered an optimal policy:
+以 $\epsilon = 0$ 通过精确策略评估来评估学到的贪心策略 $\mathrm{argmax}_a \hat{Q}(s, a)$，结果显示每个种子都恢复出了最优策略：
 
 @!qlearning-reading-the-curve-honestly-1
 
-- **Zero greedy regret:** Every seed achieves $0.000$ regret under $Q^*$ and the full **$73.0\%$** success rate after a median of $\approx 96{,}000$ environment steps.
-- **Asymmetric error:** State values $\max_a \hat{Q}(s, a)$ match $V^*$ within $0.03$, whereas suboptimal action entries have larger error ($0.05$–$0.17$) because they are visited only during random exploration steps.
+- **贪心遗憾为零：** 每个种子在 $Q^*$ 下的遗憾均为 $0.000$，并在中位数约 $96{,}000$ 个环境步之后达到完整的 **$73.0\%$** 成功率。
+- **不对称的误差：** 状态价值 $\max_a \hat{Q}(s, a)$ 与 $V^*$ 的差距在 $0.03$ 以内，而次优动作表项的误差更大（$0.05$–$0.17$），因为这些表项只在随机探索步中被访问。
 :::
 
 ::: {.slide title="Learned Q-Table vs. Exact Value Iteration"}
-[Visualizing the Greedy Policy]{.kicker}
+[可视化贪心策略]{.kicker}
 
-Comparing seed 0's learned values $\max_a \hat{Q}(s, a)$ and greedy commands against exact value iteration confirms the slip-aware strategy:
+把种子 0 学到的价值 $\max_a \hat{Q}(s, a)$ 和它的贪心指令与精确价值迭代相对照，印证了考虑滑动的最优策略：
 
 @!qlearning-reading-the-curve-honestly-2
 
-- **Exact tie resolution at cell 6:** Seed 0 commands *right* (`>`) at cell 6 while value iteration picked *left* (`<`); both actions have identical $Q^*(6, \textrm{left}) = Q^*(6, \textrm{right})$ and $1/3$ hole risk.
+- **格子 6 处的精确平局判定：** 种子 0 在格子 6 处发出*右*（`>`），而价值迭代选择了*左*（`<`）；两个动作的 $Q^*(6, \textrm{left}) = Q^*(6, \textrm{right})$ 完全相同，掉入冰洞的风险也都是 $1/3$。
 :::
 
 ::: {.slide title="Step-Size Schedules on Calm vs. Slippery Ice" layout="tight"}
-[Finite-Budget Convergence Dynamics]{.kicker}
+[有限预算下的收敛动力学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-On deterministic calm ice, targets have zero transition variance so constant $\alpha = 0.9$ solves the lake in $3{,}500$ steps; on slippery ice, tracking $Q(s_0, \textrm{left})$ against $Q^*(s_0, \textrm{left}) = 0.180$ separates three schedules:
+在确定性的平静冰面上，目标没有转移方差，因此常数 $\alpha = 0.9$ 能在 $3{,}500$ 步内解出湖面；在湿滑冰面上，用 $Q(s_0, \textrm{left})$ 对照 $Q^*(s_0, \textrm{left}) = 0.180$ 来跟踪，可以把三种日程区分开：
 
-- **Constant $\alpha = 0.9$:** Never settles, oscillating wildly between $0.05$ and $0.25+$ as individual slips arrive.
-- **Sample mean $1/(1+n)$:** Stays trapped below $0.03$ because early zero targets retain full $1/n$ weight.
-- **Default $1/(1+0.1n)$:** Decays slowly enough to forget early zeros and settles near $0.180$.
+- **常数 $\alpha = 0.9$：** 从不落定，随着一次次滑动在 $0.05$ 与 $0.25+$ 之间剧烈振荡。
+- **样本均值 $1/(1+n)$：** 始终困在 $0.03$ 以下，因为早期的零目标保有完整的 $1/n$ 权重。
+- **默认值 $1/(1+0.1n)$：** 衰减得足够慢，能遗忘早期的零目标，并落定在 $0.180$ 附近。
 :::
 
 ::: {.col}
@@ -837,15 +837,15 @@ On deterministic calm ice, targets have zero transition variance so constant $\a
 :::
 
 ::: {.slide title="Off-Policy Q-Learning vs. On-Policy SARSA"}
-[Target Policy vs. Behavior Policy]{.kicker}
+[目标策略与行为策略]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\delta_{\textrm{Q}} = r + \gamma \max_{a'} Q(s', a') - Q(s, a)$$
 $$\delta_{\textrm{SARSA}} = r + \gamma\,Q(s', a') - Q(s, a)$$
 
-- **Off-policy (Q-learning):** Learns $Q^*$ for the greedy target policy regardless of which behavior policy generated $(s, a, r, s')$.
-- **On-policy (SARSA):** Bootstraps from the action $a' \sim \pi_e(\cdot \mid s')$ actually taken next, converging to $Q^{\pi_e}$.
+- **离策略（Q-learning）：** 无论哪个行为策略生成了 $(s, a, r, s')$，都为贪心目标策略学习 $Q^*$。
+- **同策略（SARSA）：** 从接下来实际采取的动作 $a' \sim \pi_e(\cdot \mid s')$ 自举，收敛到 $Q^{\pi_e}$。
 :::
 
 ::: {.col .fig}
@@ -855,53 +855,53 @@ $$\delta_{\textrm{SARSA}} = r + \gamma\,Q(s', a') - Q(s, a)$$
 :::
 
 ::: {.slide title="Maximization Bias and Double Q-Learning"}
-[Why Noisy Maxima Overshoot]{.kicker}
+[为什么带噪的最大值会过冲]{.kicker}
 
-In the step-size trace of $Q(s_0, \textrm{left})$ above, exact backups from zero approach $0.180$ monotonically from below, yet Q-learning overshoots to $0.22$–$0.33$ between episodes 500 and 1,500:
+在上面 $Q(s_0, \textrm{left})$ 的步长轨迹中，从零出发的精确回溯从下方单调逼近 $0.180$，而 Q-learning 却在第 500 与 1,500 个回合之间过冲到 $0.22$–$0.33$：
 
 $$\mathbb{E}\Big[\max_{a' \in \mathcal{A}} \hat{Q}(s', a')\Big] \geq \max_{a' \in \mathcal{A}} \mathbb{E}\big[\hat{Q}(s', a')\big]$$
 
-- **Jensen's inequality on $\max$:** Taking the maximum over noisy estimates selects whichever action currently has a positive estimation error, biasing every bootstrapped target upward.
-- **Double Q-learning (van Hasselt, 2010):** Maintains two independent tables $\hat{Q}_A$ and $\hat{Q}_B$, using $\hat{Q}_A$ to select $a^* = \mathrm{argmax}_{a'} \hat{Q}_A(s', a')$ and $\hat{Q}_B(s', a^*)$ to evaluate its target, which eliminates upward maximization bias.
+- **关于 $\max$ 的 Jensen 不等式：** 对带噪估计取最大值，会选中当前估计误差为正的那个动作，从而把每个自举目标向上偏。
+- **双 Q-learning（van Hasselt, 2010）：** 维护两个独立的表 $\hat{Q}_A$ 与 $\hat{Q}_B$，用 $\hat{Q}_A$ 选出 $a^* = \mathrm{argmax}_{a'} \hat{Q}_A(s', a')$，用 $\hat{Q}_B(s', a^*)$ 评估其目标，从而消除向上的最大化偏差。
 :::
 
 ::: {.slide title="Certainty-Equivalent Planning in a Learned Model"}
-[Sample Efficiency: Model-Free vs. Model-Based]{.kicker}
+[样本效率：无模型与基于模型]{.kicker}
 
-Instead of discarding each transition $(s, a, r, s')$ after one TD step, we can tally empirical transition counts $N(s, a, s')$ into $\hat{P}(s' \mid s, a) = N(s, a, s')/N(s, a)$ and run value iteration on $(\hat{P}, \hat{r})$:
+与其在一次 TD 步之后丢弃每个转移 $(s, a, r, s')$，我们可以把经验转移计数 $N(s, a, s')$ 汇总成 $\hat{P}(s' \mid s, a) = N(s, a, s')/N(s, a)$，并在 $(\hat{P}, \hat{r})$ 上做价值迭代：
 
 @!qlearning-planning-in-a-learned-model-2
 
-- **Global vs. local propagation:** At 500 episodes ($\approx 10{,}000$ steps), planning in $\hat{P}$ reaches a $63.9\%$ median success rate vs. $48.6\%$ for Q-learning because value iteration sweeps rewards across all recorded transitions simultaneously.
+- **全局与局部传播：** 在 500 个回合（约 $10{,}000$ 步）时，在 $\hat{P}$ 中规划的中位成功率为 $63.9\%$，而 Q-learning 为 $48.6\%$，因为价值迭代同时把奖励扫过所有已记录的转移。
 :::
 
 ::: {.slide title="Concept Check: Temporal-Difference Control"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
-Test your understanding of TD updates, step sizes, and empirical models:
+检验你对 TD 更新、步长和经验模型的理解：
 
-1. **Hand TD update:** Suppose $Q(14, \textrm{right}) = 0.25$ and on the next visit *right* slides into the terminal goal ($r = 1$). With $\alpha = 0.5$, what is the TD error $\delta$ and the updated entry?
-2. **Robbins-Monro conditions:** Why does $\alpha_n = 1/(1 + n)$ satisfy the Robbins-Monro convergence theorem yet perform poorly after $4{,}000$ episodes on slippery FrozenLake?
-3. **Model-based pitfall:** In certainty-equivalent planning, what does the empirical kernel $\hat{P}$ assume about a state-action pair $(s, a)$ that was tried only once and happened to slip into a hole?
+1. **手工 TD 更新：** 设 $Q(14, \textrm{right}) = 0.25$，下一次访问时*右*滑入终止目标（$r = 1$）。取 $\alpha = 0.5$，TD 误差 $\delta$ 是多少？更新后的表项是多少？
+2. **Robbins-Monro 条件：** 为什么 $\alpha_n = 1/(1 + n)$ 满足 Robbins-Monro 收敛定理，却在湿滑 FrozenLake 上经过 $4{,}000$ 个回合后表现很差？
+3. **基于模型的陷阱：** 在确定性等价规划中，对于只尝试过一次且恰好滑入冰洞的状态-动作对 $(s, a)$，经验核 $\hat{P}$ 假设了什么？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Since the goal is terminal, the target is $y = 1.0$, the TD error is $\delta = 1.0 - 0.25 = +0.75$, and $Q(14, \textrm{right}) \leftarrow 0.25 + 0.5(0.75) = 0.625$.
-2. $\alpha_n = 1/(1+n)$ weights all targets equally ($1/n$ sample mean); because early targets are bootstrapped from an all-zero table, it takes exponentially many visits in $1/(1-\gamma) = 20$ to wash out those zeros.
-3. With $N(s, a) = 1$, $\hat{P}(\textrm{hole} \mid s, a) = 1/1 = 1.0$; the planner trusts the empirical estimate completely and treats $(s, a)$ as a guaranteed hole until exploration forces another visit.
+1. 由于目标是终止状态，目标为 $y = 1.0$，TD 误差为 $\delta = 1.0 - 0.25 = +0.75$，且 $Q(14, \textrm{right}) \leftarrow 0.25 + 0.5(0.75) = 0.625$。
+2. $\alpha_n = 1/(1+n)$ 对所有目标等权（$1/n$ 样本均值）；由于早期目标是从全零表自举得到的，要在 $1/(1-\gamma) = 20$ 的量级上经过指数多次访问才能冲掉这些零值。
+3. 当 $N(s, a) = 1$ 时，$\hat{P}(\textrm{hole} \mid s, a) = 1/1 = 1.0$；规划器完全信任经验估计，把 $(s, a)$ 当作必然掉入冰洞，直到探索迫使它再次访问。
 :::
 :::
 
 ::: {.slide title="Summary: Model-Free and Model-Based Tabular Control"}
-[Key Takeaways]{.kicker}
+[要点回顾]{.kicker}
 
-| Method | Target / Update Rule | Policy Type & Key Properties |
+| 方法 | 目标 / 更新规则 | 策略类型与关键性质 |
 |:--|:--|:--|
-| **Monte Carlo** | $Q(s_t, a_t) \leftarrow Q + \alpha(R_t - Q(s_t, a_t))$ | Unbiased target; high variance over full episode tail |
-| **SARSA** | $Q(s, a) \leftarrow Q + \alpha(r + \gamma Q(s', a') - Q(s, a))$ | On-policy TD; learns $Q^{\pi_e}$ including exploration risk |
-| **Q-Learning** | $Q(s, a) \leftarrow Q + \alpha(r + \gamma \max_{a'} Q(s', a') - Q(s, a))$ | Off-policy semi-gradient TD; converges to $Q^*$ under Robbins-Monro |
-| **Double Q-Learning** | $y = r + \gamma Q_B(s', \mathrm{argmax}_{a'} Q_A(s', a'))$ | Decouples action selection from evaluation to remove max bias |
-| **Empirical Planning** | Solve $V = \mathcal{T}_{\hat{P}, \hat{r}} V$ on $\hat{P} = N(s,a,s')/N(s,a)$ | High sample efficiency; requires $O(|\mathcal{S}|^2|\mathcal{A}|)$ model storage |
+| **蒙特卡洛** | $Q(s_t, a_t) \leftarrow Q + \alpha(R_t - Q(s_t, a_t))$ | 无偏目标；在整个回合尾段方差较高 |
+| **SARSA** | $Q(s, a) \leftarrow Q + \alpha(r + \gamma Q(s', a') - Q(s, a))$ | 同策略 TD；学到包含探索风险的 $Q^{\pi_e}$ |
+| **Q-Learning** | $Q(s, a) \leftarrow Q + \alpha(r + \gamma \max_{a'} Q(s', a') - Q(s, a))$ | 离策略半梯度 TD；在 Robbins-Monro 条件下收敛到 $Q^*$ |
+| **Double Q-Learning** | $y = r + \gamma Q_B(s', \mathrm{argmax}_{a'} Q_A(s', a'))$ | 把动作选择与评估解耦，以消除最大值偏差 |
+| **经验规划** | 在 $\hat{P} = N(s,a,s')/N(s,a)$ 上求解 $V = \mathcal{T}_{\hat{P}, \hat{r}} V$ | 样本效率高；需要 $O(|\mathcal{S}|^2|\mathcal{A}|)$ 的模型存储 |
 :::
 

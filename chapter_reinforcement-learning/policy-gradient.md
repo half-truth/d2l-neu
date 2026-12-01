@@ -1,11 +1,11 @@
-# Policy Gradient
+# 策略梯度
 :label:`sec_policygradient`
 
-In :numref:`sec_imitation` a policy learned from an expert, taking one ascent step on the log-probability of each demonstrated action with every action weighted by one. In :numref:`sec_optimal_control` a planner differentiated known transition equations $f(\mathbf{x}_t, \mathbf{u}_t)$ to compute backward Riccati gains. Now suppose there is neither an expert nor a known differentiable model of the environment—only the agent's own attempts and the reward each attempt earned. An obvious guess keeps the cloning update and changes the weights: push up the log-probability of every action the agent took, weighted by the return of the episode it belongs to, so that actions from episodes that paid off become more likely. Is this guess principled? How does the expected return change when the parameters $\theta$ of the policy move?
+在 :numref:`sec_imitation` 中，策略向专家学习：对每个被示范动作的对数概率做一次上升步，每个动作都按 1 加权。在 :numref:`sec_optimal_control` 中，规划器对已知的转移方程 $f(\mathbf{x}_t, \mathbf{u}_t)$ 求导，以计算反向的 Riccati 增益。现在假设既没有专家，也没有关于环境的已知可微模型——只有智能体自己的尝试以及每次尝试所赚得的奖励。一个显而易见的猜测保留克隆更新而改变权重：把智能体采取的每个动作的对数概率都推高，以其所属回合的回报加权，这样来自有收益的回合的动作就变得更可能。这个猜测有道理吗？当策略的参数 $\theta$ 移动时，期望回报如何变化？
 
-Ronald Williams answered this question in 1992 :cite:`Williams.1992`. The average of the guessed update is the gradient of the expected return, so the guess is stochastic gradient ascent, and he called the algorithm REINFORCE. The return of an episode depends on the environment's transition probabilities, which the agent does not know, yet the estimate needs only sampled episodes and the policy's own log-probabilities. Writing the policy down as a function $\pi_\theta(a \mid s)$ also lifts a limit of the value tables of :numref:`sec_qlearning`. Acting greedily on a table needs a maximum over a finite list of actions, whereas a parameterized policy can output a torque, or a distribution over a vocabulary of tokens. The same identity, applied to the next-token distribution of a language model, trains reasoning models from a single reward given to the finished answer.
+罗纳德·威廉姆斯（Ronald Williams）在 1992 年回答了这个问题 :cite:`Williams.1992`。这个猜测更新的平均值正是期望回报的梯度，因此该猜测就是随机梯度上升，他把这个算法称为 REINFORCE。一个回合的回报取决于环境的转移概率，而智能体并不知道这些概率，然而估计只需要采样得到的回合以及策略自身的对数概率。把策略写成函数 $\pi_\theta(a \mid s)$ 还解除了 :numref:`sec_qlearning` 的价值表的一个限制。在表上贪心地行动需要对一个有限动作列表取最大值，而参数化策略可以输出一个力矩，或者一个词表上 token 的分布。把同一个恒等式应用于语言模型的下一个词元分布，就能用给予完整答案的单一奖励来训练推理模型。
 
-We derive the estimator from the smallest problem with a policy gradient and run it on the verifier task of :numref:`sec_mdp`, where every gradient can be computed exactly, and on the lake. It is right on average, but it needs fresh episodes after every update, and a small batch leaves much noise.
+我们从最小的策略梯度问题出发推导这个估计量，并在 :numref:`sec_mdp` 的验证器任务（其中每个梯度都能精确计算）和湖面上运行它。它在平均意义上是正确的，但每次更新之后都需要新的回合，而小批量会留下大量噪声。
 
 ```{.python .input #policy-gradient-setup}
 %%tab jax
@@ -45,27 +45,27 @@ from d2l import jax as d2l
 import gymnasium as gym
 ```
 
-## Parameterizing the Policy
+## 参数化策略
 
-Gradient ascent needs a policy that changes smoothly with its parameters. A deterministic policy is an argmax, which is piecewise constant: a small change of the parameters either changes nothing or switches the action. The probabilities of a stochastic policy can move by any small amount.
+梯度上升需要一个随参数平滑变化的策略。确定性策略是一个 argmax，它是分段常数的：参数的微小变化要么什么都不改变，要么切换动作。随机策略的概率则可以任意小地移动。
 
-### Softmax Preferences
+### softmax 偏好
 
-`Policy.tabular` from :numref:`sec_imitation` stores one parameter $\theta_{s,a}$, called a *preference*, for each state-action pair. A softmax over the actions turns the preferences at state $s$ into probabilities:
+:numref:`sec_imitation` 中的 `Policy.tabular` 为每个状态-动作对存储一个参数 $\theta_{s,a}$，称为*偏好*（preference）。对动作做 softmax，就把状态 $s$ 处的偏好变成概率：
 
 $$\pi_\theta(a \mid s) = \frac{e^{\theta_{s,a}}}{\sum_{a'} e^{\theta_{s,a'}}}.$$
 :eqlabel:`eq_softmax_policy`
 
-This is the softmax regression of :numref:`sec_softmax` with a state index as its input, the same policy that behavior cloning fitted. The zero table gives the uniform policy. Unlike $Q(s,a)$, a preference is not an estimate of return; adding the same constant to every preference at a state leaves the policy unchanged.
+这就是 :numref:`sec_softmax` 的 softmax 回归，以状态索引作为输入，也正是行为克隆所拟合的同一个策略。全零表给出均匀策略。与 $Q(s,a)$ 不同，偏好不是对回报的估计；给某个状态处的每个偏好加上同一个常数，策略保持不变。
 
-### The Score Function
+### 得分函数
 
-The softmax is easy to differentiate. Since $\log \pi_\theta(a \mid s) = \theta_{s,a} - \log \sum_{a''} e^{\theta_{s,a''}}$, the derivative with respect to the preference $\theta_{s,a'}$ of any action $a'$ at the same state is
+softmax 很容易求导。由于 $\log \pi_\theta(a \mid s) = \theta_{s,a} - \log \sum_{a''} e^{\theta_{s,a''}}$，对同一状态处任意动作 $a'$ 的偏好 $\theta_{s,a'}$ 的导数是
 
 $$\frac{\partial \log \pi_\theta(a \mid s)}{\partial \theta_{s,a'}} = \mathbf{1}(a' = a) - \pi_\theta(a' \mid s),$$
 :eqlabel:`eq_softmax_score`
 
-and the derivative with respect to the preferences at every other state is zero. The vector $\nabla_\theta\log\pi_\theta(a\mid s)$ is called the *score function*. In words, increasing the log-probability of $a$ means raising its own preference and lowering every preference at $s$ in proportion to its probability. Writing $e_a$ for the indicator vector of action $a$, the row of the score at $s$ is $e_a - \pi_\theta(\cdot \mid s)$. Its components sum to zero, so the score has no component along the one direction that leaves the policy unchanged, adding a constant to every preference at $s$. We check the formula against automatic differentiation of `Policy.log_prob` at a random table:
+而对其他每个状态处偏好的导数都是零。向量 $\nabla_\theta\log\pi_\theta(a\mid s)$ 称为*得分函数*（score function）。用直白的话说，提高 $a$ 的对数概率意味着抬高它自己的偏好，并按概率比例降低 $s$ 处每一个偏好。记 $e_a$ 为动作 $a$ 的指示向量，则 $s$ 处得分的那一行是 $e_a - \pi_\theta(\cdot \mid s)$。它的各分量之和为零，因此得分在“给 $s$ 处每个偏好加上一个常数”这个保持策略不变的方向上没有分量。我们在一个随机表上把该公式与 `Policy.log_prob` 的自动求导结果对照：
 
 ```{.python .input #policy-gradient-the-score-function}
 %%tab pytorch
@@ -96,18 +96,18 @@ print(bool(np.allclose(score.embedding[...], hand, atol=1e-6)))
 ```
 
 :begin_tab:`jax`
-JAX differentiates a function, not a module in place, so the check passes the policy network back into `log_prob` and takes `nnx.grad` with respect to it, as `policy_step` does.
+JAX 对一个函数求导，而不是对一个就地修改的模块求导，所以检查把策略网络传回 `log_prob`，并对它取 `nnx.grad`，正如 `policy_step` 所做的那样。
 :end_tab:
 
-The gradient of the library's `log_prob` at state 6 and action 2 matches :eqref:`eq_softmax_score`, and it is zero in every other row of the table.
+库中 `log_prob` 在状态 6 和动作 2 处的梯度与 :eqref:`eq_softmax_score` 一致，并且在表的其他每一行都为零。
 
-## The Policy Gradient
+## 策略梯度
 
-What is the gradient of the expected return, and can it be estimated from the agent's own episodes? The answer is cleanest with one state, and it keeps its form for trajectories.
+期望回报的梯度是什么，能否从智能体自己的回合中估计？回答在一个状态的情形下最为清晰，而且它对轨迹保持同样的形式。
 
-### The Smallest Case
+### 最小情形
 
-Take one state and two actions with preferences $\theta_1$ and $\theta_2$. Action 1 earns reward $1$ and action 2 earns $0$. Write $p = \pi_\theta(1)$. The expected reward is $J(\theta) = p$, and by :eqref:`eq_softmax_score` its derivative with respect to $\theta_1$ is $p(1 - p)$. Suppose that we could not compute $p$ but could only try actions. The derivative can still be written as an average over the policy's own actions. Multiply and divide each term by $\pi_\theta(a)$:
+取一个状态、两个动作，偏好为 $\theta_1$ 和 $\theta_2$。动作 1 赚得奖励 $1$，动作 2 赚得 $0$。记 $p = \pi_\theta(1)$。期望奖励是 $J(\theta) = p$，由 :eqref:`eq_softmax_score`，它对 $\theta_1$ 的导数是 $p(1 - p)$。假设我们无法计算 $p$，只能尝试动作。导数仍然可以写成对该策略自身动作的平均。把每一项乘以并除以 $\pi_\theta(a)$：
 
 $$
 \begin{aligned}
@@ -116,31 +116,31 @@ $$
 \end{aligned}
 $$
 
-So one sampled action, its reward multiplied by its score, is an estimate of the derivative. With probability $p$ the sample is action 1, whose reward is $1$ and whose score is $1 - p$; with probability $1 - p$ the reward is zero and so is the estimate. The mean is $p(1 - p)$, the derivative itself. The second moment is $p(1-p)^2$, so the standard deviation is $(1-p)\sqrt{p(1-p)}$, which is
+于是一个采样得到的动作、其奖励乘以它的得分，就是导数的一个估计。以概率 $p$ 样本是动作 1，其奖励为 $1$、得分为 $1 - p$；以概率 $1 - p$ 奖励为零，估计也为零。均值是 $p(1 - p)$，正是导数本身。二阶矩是 $p(1-p)^2$，所以标准差是 $(1-p)\sqrt{p(1-p)}$，它是均值的
 
 $$\sqrt{\frac{1 - p}{p}}$$
 
-times the mean. When the paying action is rare, the estimate is right on average and useless in almost every single draw: it is usually zero, and occasionally about $1/p$ times too large. Averaging $n$ independent draws divides the ratio by $\sqrt n$.
+倍。当能获益的动作很少见时，估计平均而言正确，但在几乎每一次单独抽样中都没用：它通常是零，偶尔又大了约 $1/p$ 倍。对 $n$ 个独立抽样取平均，把这一比值除以 $\sqrt n$。
 
-The lake has the same structure at the start of learning. The uniform policy reaches the goal in about $1.4\%$ of episodes (:numref:`sec_valueiter`), on calm and slippery ice alike, because a uniformly random command is a uniformly random move. An episode that misses earns nothing. At $p = 0.014$ the ratio is $8.4$, and a batch of 16 episodes contains no success at all with probability $(1 - 0.014)^{16} \approx 0.80$. Four batches in five then give an estimate of zero. The rest of this section carries out the same computation with trajectories in place of the two actions.
+湖面在学习开始时具有同样的结构。均匀策略在约 $1.4\%$ 的回合中到达目标（:numref:`sec_valueiter`），在平静冰面与湿滑冰面上都是如此，因为一条均匀随机的命令就是一次均匀随机的移动。没有到达目标的回合什么也赚不到。在 $p = 0.014$ 时该比值是 $8.4$，而一个 16 回合的批以概率 $(1 - 0.014)^{16} \approx 0.80$ 完全不包含成功。于是每五个批中有四个给出的估计为零。本节的其余部分用轨迹代替这两个动作，做同样的计算。
 
-### An Optimization Problem over Trajectories
+### 轨迹上的优化问题
 
-On the lake an episode is a trajectory $\tau = (s_0, a_0, r_0, s_1, a_1, r_1, \ldots, s_T)$ that ends at the first terminal state $s_T$, so its length $T$ is random. The agent chooses each action and the environment chooses each next state, so the probability of a trajectory is a product of the policy's factors, the transition kernel's factors, and the start distribution $\mu_0$ of :numref:`sec_mdp`:
+在湖面上，一个回合是一条轨迹 $\tau = (s_0, a_0, r_0, s_1, a_1, r_1, \ldots, s_T)$，它在第一个终止状态 $s_T$ 结束，所以其长度 $T$ 是随机的。智能体选择每个动作，环境选择每个后继状态，因此一条轨迹的概率是策略的因子、转移核的因子与 :numref:`sec_mdp` 的起始分布 $\mu_0$ 的乘积：
 
 $$P(\tau; \theta) = \mu_0(s_0) \prod_{t=0}^{T-1} \pi_\theta(a_t \mid s_t)\ P(s_{t+1} \mid s_t, a_t).$$
 :eqlabel:`eq_traj_prob`
 
-Only the policy's factors depend on $\theta$. The objective is the expected return over these trajectories, with $R(\tau) = \sum_{t=0}^{T-1} \gamma^t r_t$:
+只有策略的因子依赖于 $\theta$。目标是在这些轨迹上的期望回报，其中 $R(\tau) = \sum_{t=0}^{T-1} \gamma^t r_t$：
 
 $$J(\theta) = \mathbb{E}_{\tau \sim P(\cdot;\, \theta)} \big[ R(\tau) \big] = \sum_{\tau} R(\tau)\ P(\tau; \theta).$$
 :eqlabel:`eq_pg_objective`
 
-The lake has a fixed start state, so $J(\theta) = V^{\pi_\theta}(s_0)$ in the notation of :numref:`sec_valueiter`. On the verifier task $\mu_0$ is the uniform distribution over the four prompts.
+湖面的起始状态固定，所以在 :numref:`sec_valueiter` 的记号下 $J(\theta) = V^{\pi_\theta}(s_0)$。在验证器任务上，$\mu_0$ 是四个提示上的均匀分布。
 
-### The Log-Derivative Trick
+### 对数导数技巧
 
-The step of the smallest case applies unchanged. The return $R(\tau)$ of a fixed trajectory does not depend on $\theta$; only its probability does. Moving the gradient inside the sum and multiplying and dividing by $P(\tau;\theta)$ gives
+最小情形的那一步原封不动地适用。固定轨迹的回报 $R(\tau)$ 不依赖于 $\theta$；只有它的概率依赖于 $\theta$。把梯度移入求和内部，并乘以再除以 $P(\tau;\theta)$，得到
 
 $$
 \begin{aligned}
@@ -149,17 +149,17 @@ $$
 \end{aligned}
 $$
 
-that is,
+也就是说，
 
 $$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim P(\cdot;\, \theta)} \Big[ R(\tau)\ \nabla_\theta \log P(\tau; \theta) \Big].$$
 :eqlabel:`eq_pg_gradient`
 
-The identity $\nabla \log P = \nabla P / P$ is called the *log-derivative trick*. It turns the gradient back into an average over the trajectories that the current policy produces, which we can sample. The sum over trajectories is infinite, because an episode can last any number of steps. Moving the gradient inside is still allowed: under a softmax policy every state has a positive probability of reaching a terminal state within a few steps, so long episodes are exponentially rare, and each step adds a score of bounded length.
+恒等式 $\nabla \log P = \nabla P / P$ 称为*对数导数技巧*（log-derivative trick）。它把梯度变回当前策略所产生的轨迹上的平均，而这些轨迹我们可以采样。对轨迹的求和是无限的，因为一个回合可以持续任意步数。把梯度移到内部仍然是允许的：在 softmax 策略下，每个状态都有正概率在若干步内到达终止状态，因此长回合呈指数级罕见，而每一步都加上一个长度有界的得分。
 
-### Cancellation of the Transition Probabilities
+### 转移概率的抵消
 :label:`subsec_pg-cancellation`
 
-The gradient still contains $\log P(\tau;\theta)$, and $P(\tau;\theta)$ contains the transition kernel, which the agent does not know. The logarithm of the product :eqref:`eq_traj_prob` is a sum, and only the policy's terms survive differentiation:
+梯度中仍然含有 $\log P(\tau;\theta)$，而 $P(\tau;\theta)$ 含有转移核，智能体并不知道它。乘积 :eqref:`eq_traj_prob` 的对数是一个和，求导后只剩策略的项：
 
 $$
 \begin{aligned}
@@ -168,36 +168,36 @@ $$
 \end{aligned}
 $$
 
-:numref:`fig_rl_trajectory_chain` shows the chain of factors. The start distribution and the kernel do not depend on $\theta$, so their logarithms have zero gradient. The kernel still decides which trajectories we sample, but the estimator never evaluates it. This is what makes the method *model-free*, and it names the assumption the derivation needs: the dynamics must not depend on the policy's parameters (exercise :exref:`ex_policy-gradient-parameter-dependent-dynamics` drops it).
+:numref:`fig_rl_trajectory_chain` 画出了这条因子链。起始分布和转移核不依赖于 $\theta$，所以它们的对数梯度为零。核仍然决定了我们采样哪些轨迹，但估计量从不求值它。这正是该方法*无模型*的原因，也点明了推导所需的假设：动力学不得依赖于策略的参数（练习 :exref:`ex_policy-gradient-parameter-dependent-dynamics` 去掉了这一假设）。
 
-![The probability of a trajectory as a chain of factors, $P(\tau;\theta) = \mu_0(s_0)\prod_t \pi_\theta(a_t \mid s_t)\,P(s_{t+1} \mid s_t, a_t)$. Only the policy factors (blue, above the chain) depend on $\theta$. The start distribution and the transition kernel (gray, below) do not, so their logarithms have zero gradient, and the score of a trajectory is the sum of the policy's scores, which can be computed without knowing $P$.](../img/mdl-rl-trajectory-chain.svg)
+![一条轨迹的概率作为一条因子链，$P(\tau;\theta) = \mu_0(s_0)\prod_t \pi_\theta(a_t \mid s_t)\,P(s_{t+1} \mid s_t, a_t)$。只有策略因子（蓝色，在链上方）依赖于 $\theta$。起始分布与转移核（灰色，在下方）不依赖，因此它们的对数梯度为零，而一条轨迹的得分是策略的得分之和，无需知道 $P$ 即可计算。](../img/mdl-rl-trajectory-chain.svg)
 :label:`fig_rl_trajectory_chain`
 
-### The REINFORCE Estimator
+### REINFORCE 估计量
 
-Substituting the sum of scores into :eqref:`eq_pg_gradient` and replacing the expectation by an average over $n$ trajectories $\tau_1, \ldots, \tau_n$ sampled from the current policy gives
+把得分之和代入 :eqref:`eq_pg_gradient`，并用当前策略采样的 $n$ 条轨迹 $\tau_1, \ldots, \tau_n$ 上的平均替换期望，得到
 
 $$\hat{u} = \frac{1}{n} \sum_{i=1}^n R(\tau_i) \sum_{t=0}^{T_i-1} \nabla_\theta \log \pi_\theta(a_t^i \mid s_t^i).$$
 :eqlabel:`eq_reinforce`
 
-Each trajectory pushes up the log-probability of every action it took, by an amount proportional to its return. This is the guess of the opening, and each term has expectation $\nabla_\theta J(\theta)$, so $\hat u$ is an unbiased estimate of the gradient. REINFORCE :cite:`Williams.1992` takes the ascent step $\theta \leftarrow \theta + \eta\, \hat u$ with a step size $\eta$, then samples a new batch from the updated policy. On the lake every return is nonnegative, so every sampled action is pushed up. Actions that were not sampled lose probability through the $-\pi_\theta(\cdot\mid s)$ part of the score, and an episode with return zero changes nothing.
+每条轨迹都推高它采取的每个动作的对数概率，推高的幅度与其回报成正比。这就是开头那个猜测，每一项的期望都是 $\nabla_\theta J(\theta)$，所以 $\hat u$ 是梯度的无偏估计。REINFORCE :cite:`Williams.1992` 以步长 $\eta$ 取上升步 $\theta \leftarrow \theta + \eta\, \hat u$，然后从更新后的策略采样一个新的批。在湖面上每个回报都非负，所以每个被采样的动作都被推高。未被采样的动作通过得分中 $-\pi_\theta(\cdot\mid s)$ 的部分失去概率，而回报为零的回合什么也不改变。
 
-:numref:`fig_rl_score_ascent` draws one step for a one-step problem with a continuous action, which a softmax over four actions cannot show as a curve. The policy is a Gaussian $\mathcal{N}(a; \mu, 1)$, whose score with respect to the mean is $a - \mu$. An episode is a single action $a$, so its return $R(a)$ is that action's reward, and the step reads $\mu \leftarrow \mu + \eta\, \frac{1}{n}\sum_i R(a_i)(a_i - \mu)$: the mean moves toward the sampled actions that paid most. Twelve samples move it to $0.32$, where the exact gradient would give $0.52$.
+:numref:`fig_rl_score_ascent` 为一个具有连续动作的一步问题画出了一步，这是四个动作上的 softmax 无法画成曲线的。策略是高斯分布 $\mathcal{N}(a; \mu, 1)$，它关于均值的得分是 $a - \mu$。一个回合就是单个动作 $a$，所以它的回报 $R(a)$ 就是该动作的奖励，而这一步读作 $\mu \leftarrow \mu + \eta\, \frac{1}{n}\sum_i R(a_i)(a_i - \mu)$：均值朝着那些收益最多的采样动作移动。十二个样本把它移到 $0.32$，而精确梯度会把它移到 $0.52$。
 
-![One REINFORCE step on a one-step problem. The policy is $\pi_\theta(a) = \mathcal{N}(a; \mu, 1)$ with $\mu = 0$, and the reward is $R(a) = 0.4 + 2e^{-(a-2)^2/2}$, so the expected reward is $J = 0.92$ and the exact gradient is $\mathrm{d}J/\mathrm{d}\mu = 0.52$. (a) Twelve sampled actions each push up their own log-probability, weighted by their rewards; all rewards are positive, so every arrow points up. (b) The step $\mu \leftarrow \mu + \eta\,\frac{1}{12}\sum_i R(a_i)(a_i - \mu)$ with $\eta = 1$ moves the mean from $0$ to $0.32$, toward the actions with higher reward; the exact gradient would have moved it to $0.52$.](../img/mdl-rl-score-ascent.svg)
+![一步问题上的一个 REINFORCE 步。策略是 $\pi_\theta(a) = \mathcal{N}(a; \mu, 1)$，$\mu = 0$，奖励是 $R(a) = 0.4 + 2e^{-(a-2)^2/2}$，所以期望奖励是 $J = 0.92$，精确梯度是 $\mathrm{d}J/\mathrm{d}\mu = 0.52$。(a) 十二个采样动作各自推高自己的对数概率，以各自的奖励加权；所有奖励都为正，所以每个箭头都朝上。(b) 取 $\eta = 1$ 的步 $\mu \leftarrow \mu + \eta\,\frac{1}{12}\sum_i R(a_i)(a_i - \mu)$ 把均值从 $0$ 移到 $0.32$，朝奖励更高的动作方向；精确梯度则会把它移到 $0.52$。](../img/mdl-rl-score-ascent.svg)
 :label:`fig_rl_score_ascent`
 
-## REINFORCE on the Running Examples
+## 在运行示例上的 REINFORCE
 
-The verifier task has one step per episode and no transitions, so every quantity can be computed exactly. The lake has episodes of several steps and a transition kernel that the update never reads.
+验证器任务每个回合只有一步，也没有转移，所以每个量都能精确计算。湖面的回合有若干步，还有一个更新从不读取的转移核。
 
-### The Verifier Task
+### 验证器任务
 
-The verifier task of :numref:`sec_mdp` has four arithmetic prompts $x$ and nine candidate responses $y$ shared by all of them. The policy is a table $\theta$ with one row of preferences per prompt, $\pi_\theta(y \mid x)$ is the softmax of row $x$, and the verifier pays $r(x, y) = 1$ for the correct answer and $0$ otherwise. A trajectory is a single response to a prompt, with probability $\mu_0(x)\,\pi_\theta(y \mid x)$ and no kernel at all. Row $x$ of $\theta$ affects only the expected score of prompt $x$, $J_x(\theta) = \sum_y \pi_\theta(y \mid x)\, r(x, y)$, and by :eqref:`eq_softmax_score` with the prompt in place of the state, its exact gradient is a sum of nine terms:
+:numref:`sec_mdp` 的验证器任务有四个算术提示 $x$，以及九个由所有提示共用的候选回答 $y$。策略是一张表 $\theta$，每个提示一行偏好，$\pi_\theta(y \mid x)$ 是第 $x$ 行的 softmax，验证器对正确答案支付 $r(x, y) = 1$，否则支付 $0$。一条轨迹就是对某个提示的单个回答，概率为 $\mu_0(x)\,\pi_\theta(y \mid x)$，完全没有核。$\theta$ 的第 $x$ 行只影响提示 $x$ 的期望得分 $J_x(\theta) = \sum_y \pi_\theta(y \mid x)\, r(x, y)$，并且把 :eqref:`eq_softmax_score` 中的状态换成提示后，它的精确梯度是九项之和：
 
 $$\nabla_{\theta_x} J_x(\theta) = \sum_{y} \pi_\theta(y \mid x)\, r(x, y)\, \big( e_y - \pi_\theta(\cdot \mid x) \big).$$
 
-REINFORCE replaces this sum by an average over $K$ sampled responses. `verifier_step` samples $K$ responses for every prompt, turns their rewards into weights with the function `weighting`, and moves the row of $\theta$ by `lr` $= \eta$ times the weighted average of the $K$ scores. With `weighting = lambda r: r` the weights are the rewards and the step is :eqref:`eq_reinforce`; :numref:`sec_baselines` passes other weightings. The checker is the argument `reward`, so the same step can train against a different verifier.
+REINFORCE 用 $K$ 个采样回答上的平均替换这个和。`verifier_step` 为每个提示采样 $K$ 个回答，用函数 `weighting` 把它们的奖励变成权重，并用 `lr` $= \eta$ 乘以 $K$ 个得分的加权平均来移动 $\theta$ 的对应行。取 `weighting = lambda r: r` 时权重就是奖励，这一步就是 :eqref:`eq_reinforce`；:numref:`sec_baselines` 会传入其他加权方式。检查器是参数 `reward`，所以同一个步骤可以对着不同的验证器训练。
 
 ```{.python .input #policy-gradient-the-reinforce-estimator-4}
 %%tab pytorch, jax
@@ -214,9 +214,9 @@ def verifier_step(task, theta, K, reward, rng, weighting, lr=2.0):  #@save
     return theta + lr * g
 ```
 
-The exact-match verifier pays only the correct response $y^*$, so the estimate for prompt $x$ is $\frac{c}{K}\big(e_{y^*} - \pi_\theta(\cdot \mid x)\big)$, where $c$ counts the correct responses among the $K$. The count $c$ is binomial with success probability $p = \pi_\theta(y^* \mid x)$, so the estimate has mean $p\,(e_{y^*} - \pi_\theta(\cdot\mid x))$, the exact gradient, and relative standard deviation $\sqrt{(1-p)/(Kp)}$: the ratio of the smallest case divided by $\sqrt K$. At the reference table $p \approx 1/8$ on the two answerable prompts, so a group of $K = 16$ should be off by about $0.66$ of the gradient's length.
+精确匹配验证器只对正确回答 $y^*$ 支付，所以对提示 $x$ 的估计是 $\frac{c}{K}\big(e_{y^*} - \pi_\theta(\cdot \mid x)\big)$，其中 $c$ 统计 $K$ 个回答中正确的个数。计数 $c$ 是成功概率 $p = \pi_\theta(y^* \mid x)$ 的二项随机变量，所以该估计的均值是 $p\,(e_{y^*} - \pi_\theta(\cdot\mid x))$，即精确梯度，相对标准差是 $\sqrt{(1-p)/(Kp)}$：它是最小情形中那个比值除以 $\sqrt K$ 的结果。在参考表上，两个可回答提示的 $p \approx 1/8$，所以 $K = 16$ 的一组应当偏离梯度长度约 $0.66$。
 
-The next cell checks this prediction. It draws 10,000 estimates at the reference table (with `lr=1.0` the step minus $\theta$ is the estimate) and takes one step with $\eta = 2$:
+下一个单元检验这个预测。它在参考表上抽取 10,000 个估计（在 `lr=1.0` 时，步减去 $\theta$ 就是估计），并以 $\eta = 2$ 走一步：
 
 ```{.python .input #policy-gradient-the-reinforce-estimator-5}
 %%tab pytorch, jax
@@ -239,15 +239,15 @@ print(f'success {task.success(pi0):.3f}; one step with lr = 2 gives '
       f' median {np.median(after):.3f} (sampled)')
 ```
 
-One estimate is off by $0.66$ of the gradient's length, as predicted. The error of the mean of $M$ estimates keeps falling as $M$ grows, on average like $0.66/\sqrt M$, and shows no floor: the estimator is unbiased. Each estimate amounts to one binomial count per answerable prompt, so a single average can land well below that rate or up to about twice above it. On each answerable prompt about $12\%$ of the groups contain no correct response, $(7/8)^{16} \approx 0.12$, and contribute nothing. On `8*8` and `9*9`, where no candidate passes the verifier, every group is empty: no amount of sampling produces a gradient for a prompt that no response solves. One exact step with $\eta = 2$ raises the success from $0.062$ to $0.077$, and a sampled step does about as well in the median. A sampled step never lowers the success on this task, because the only weighted score is that of the correct response.
+单个估计偏离梯度长度 $0.66$，与预测一致。$M$ 个估计的均值的误差随 $M$ 增大而持续下降，平均而言如同 $0.66/\sqrt M$，并且看不出下限：该估计量是无偏的。每个估计相当于每个可回答提示上的一次二项计数，所以单次平均可能远低于该速率，也可能高达其两倍左右。在每个可回答提示上，约 $12\%$ 的组不含正确回答，$(7/8)^{16} \approx 0.12$，因而贡献为零。在 `8*8` 和 `9*9` 上没有任何候选能通过验证器，每个组都是空的：无论采样多少，都无法为没有任何回答能解决的提示产生梯度。以 $\eta = 2$ 走一个精确步，把成功率从 $0.062$ 提升到 $0.077$，而采样步在中位数上表现大致相同。在这个任务上采样步从不会降低成功率，因为唯一带权重的得分来自正确回答。
 
-### The Lake
+### 湖面
 
-On the lake an episode has several steps and the kernel enters. We use the calm lake, where every command moves the agent as intended, rather than the slippery ice of the earlier sections. The reason is how much one episode says about one action. At the uniform start both maps give the same walk and the same success probability of about $1.4\%$. But on slippery ice a command moves the agent in its own direction or in either perpendicular direction with probability $1/3$ each, so the one thing it controls is that the agent does not move the opposite way. At the uniform start this makes the exact gradient on slippery ice one third as long as on calm ice, while the noise of a one-episode estimate is about the same, so a batch must be nine times larger for the same precision (exercise :exref:`ex_policy-gradient-theorem-table` derives the factor).
+在湖面上，一个回合有多步，核也参与进来。我们使用平静的冰面，那里每条命令都按意图移动智能体，而不是前面各节的湿滑冰面。原因在于一个回合能说明单个动作多少信息。在均匀起点上，两张地图给出相同的行走和相同的约 $1.4\%$ 的成功概率。但在湿滑冰面上，一条命令以各 $1/3$ 的概率让智能体沿其自身方向或任一垂直方向移动，所以它唯一能控制的是智能体不朝相反方向移动。在均匀起点上，这使得湿滑冰面上的精确梯度只有平静冰面上的三分之一长，而单回合估计的噪声却大致相同，因此要达到同样的精度，批必须大九倍（练习 :exref:`ex_policy-gradient-theorem-table` 推导这个系数）。
 
-As the policy improves the gap widens: successful episodes on slippery ice last tens of steps instead of six, so each success is shared among many more actions and discounted by $\gamma^{T-1}$. REINFORCE still learns on slippery ice, slowly (exercise :exref:`ex_policy-gradient-softmax-plateaus`).
+随着策略改进，差距会扩大：湿滑冰面上成功的回合持续几十步而不是六步，所以每次成功要在更多动作之间分摊，并被 $\gamma^{T-1}$ 折扣。REINFORCE 在湿滑冰面上仍然能学，只是很慢（练习 :exref:`ex_policy-gradient-softmax-plateaus`）。
 
-We remove Gymnasium's default limit of 100 steps for this map. The objective :eqref:`eq_pg_objective` is defined over complete episodes, and the sum of rewards of a cut episode is not its return (:numref:`sec_mdp`). A softmax policy gives every action positive probability, so on this map every episode ends with probability one, and the cap of 10,000 steps is only a safeguard far above any episode these runs produce:
+我们为这张地图去掉了 Gymnasium 默认的 100 步上限。目标 :eqref:`eq_pg_objective` 定义在完整回合上，而被截断回合的奖励之和并不是它的回报（:numref:`sec_mdp`）。softmax 策略给每个动作正概率，所以在这张地图上每个回合都以概率一结束，而 10,000 步的上限只是一层保险，远高于这些运行所产生的任何回合：
 
 ```{.python .input #policy-gradient-parameterizing-the-policy}
 %%tab pytorch, jax
@@ -255,7 +255,7 @@ gamma = 0.95
 env = gym.make('FrozenLake-v1', is_slippery=False, max_episode_steps=10_000)
 ```
 
-`Batch` stores the transitions of several episodes in flat arrays, with the index one past the last step of each episode. `episode_returns` computes $R(\tau)$ for each episode, and `per_step` repeats one value per episode over that episode's steps, which turns a return into the weight of each of its actions. The container also records the next state and a flag `term` that marks *terminated*, never *truncated*: by the rule of :numref:`sec_mdp`, a cut episode has not reached a terminal state. Every lake episode here terminates, so the flag matters only once episodes are cut.
+`Batch` 用平坦数组存储若干回合的转移，并记录每个回合最后一步之后的下标。`episode_returns` 为每个回合计算 $R(\tau)$，`per_step` 把每个回合的一个值重复到该回合的各步上，从而把回报变成其每个动作的权重。这个容器还记录后继状态和一个标志 `term`，它标记的是*终止*，绝不是*截断*：按 :numref:`sec_mdp` 的规则，被截断的回合并未到达终止状态。这里每个湖面回合都会终止，所以只有在回合被截断之后这个标志才起作用。
 
 ```{.python .input #policy-gradient-an-optimization-problem-over-trajectories-1}
 %%tab pytorch, jax
@@ -286,7 +286,7 @@ class Batch:  #@save
         return np.repeat(values, np.diff(self.ep_ends, prepend=0))
 ```
 
-`rollout` fills a batch. It plays complete episodes with any policy written as a function `policy(obs, rng) -> action`, the acting protocol of `evaluate` in :numref:`sec_valueiter`, and appends each step's state, action, reward, next state and termination flag. All randomness of the agent comes from the NumPy generator `rng`, so the seed fixes every sampled episode.
+`rollout` 填充一个批。它用任何写成函数 `policy(obs, rng) -> action` 的策略玩完整回合，即 :numref:`sec_valueiter` 中 `evaluate` 的行动协议，并追加每一步的状态、动作、奖励、后继状态和终止标志。智能体的所有随机性都来自 NumPy 生成器 `rng`，所以种子固定了每个被采样的回合。
 
 ```{.python .input #policy-gradient-an-optimization-problem-over-trajectories-2}
 %%tab pytorch, jax
@@ -311,9 +311,9 @@ def rollout(env, policy, num_episodes, rng):  #@save
                  term.astype(np.float32), np.asarray(ep_ends))
 ```
 
-The training loop reuses `policy_step` from :numref:`sec_imitation`, which takes one optimizer step on $\frac{1}{N}\sum_t w_t \log \pi_\theta(a_t \mid s_t)$ over the $N$ steps of a batch. Behavior cloning passed $w_t = 1$; REINFORCE passes the return of the episode that contains step $t$. Internally `policy_step` minimizes the negative of this sum, a *surrogate loss*, whose value says nothing about how well the policy performs; only its gradient at the current $\theta$, the estimate, matters.
+训练循环复用 :numref:`sec_imitation` 的 `policy_step`，它在一个批的 $N$ 步上对 $\frac{1}{N}\sum_t w_t \log \pi_\theta(a_t \mid s_t)$ 执行一次优化器步。行为克隆传入 $w_t = 1$；REINFORCE 传入包含第 $t$ 步的回合的回报。在内部，`policy_step` 最小化这个和的负值，即*代理损失*，它的值并不能说明策略表现如何；只有它在当前 $\theta$ 处的梯度，也就是那个估计，才重要。
 
-Two details differ from :eqref:`eq_reinforce`. First, `policy_step` divides by the number of steps $N$ rather than the number of episodes $n$, which divides the estimate by the mean episode length of the batch, a factor that varies from batch to batch. Second, the optimizer is Adam with the learning rate $0.1$ of `Policy.tabular`, not the plain step $\theta \leftarrow \theta + \eta\hat u$. Plain ascent crawls wherever an action has small probability, because by :eqref:`eq_softmax_score` the gradient of its preference carries that probability as a factor, while Adam moves each coordinate by about its learning rate (exercise :exref:`ex_policy-gradient-softmax-plateaus` compares the two). The loop collects a fresh batch, weights each step by its episode's return, takes one step, and yields the batch's mean return and its number of steps:
+有两处细节与 :eqref:`eq_reinforce` 不同。第一，`policy_step` 除以步数 $N$ 而不是回合数 $n$，这把估计除以该批的回合平均长度，一个逐批变化的因子。第二，优化器是 `Policy.tabular` 的学习率为 $0.1$ 的 Adam，而不是朴素步 $\theta \leftarrow \theta + \eta\hat u$。朴素的上升在动作概率很小的任何地方都爬得很慢，因为由 :eqref:`eq_softmax_score`，其偏好的梯度带着该概率作为因子，而 Adam 把每个坐标移动约等于其学习率的量（练习 :exref:`ex_policy-gradient-softmax-plateaus` 比较二者）。循环收集一个新批，用各步所属回合的回报给每步加权，走一步，并产出该批的平均回报及其步数：
 
 ```{.python .input #policy-gradient-the-reinforce-estimator-1}
 %%tab pytorch, jax
@@ -331,7 +331,7 @@ def train_reinforce_tabular(ac, env, gamma, seed, num_updates=256,  #@save
         yield float(R.mean()), len(batch)
 ```
 
-We train twelve agents from the uniform policy, each with its own seed, and plot the mean return of each training batch, an estimate of $J(\theta)$, against the ceiling $\gamma^5 \approx 0.774$ of a six-step path:
+我们从均匀策略训练十二个智能体，每个都有自己的种子，并画出每个训练批的平均回报（$J(\theta)$ 的一个估计）相对于六步路径的天花板 $\gamma^5 \approx 0.774$ 的位置：
 
 ```{.python .input #policy-gradient-the-reinforce-estimator-2}
 %%tab pytorch, jax
@@ -343,7 +343,7 @@ d2l.plot_curves({'REINFORCE': curves}, xlabel='update',
                 ylabel='mean return of the batch', reference=gamma ** 5)
 ```
 
-The plot shows the median of the twelve runs, with a band from the slowest to the fastest. The median starts flat because, as the smallest case predicted, most early batches contain no success and give a zero estimate. Once a batch succeeds, its actions become more likely, successes become more frequent, and the mean return rises quickly. Every run approaches the dashed ceiling within a few dozen updates and stays a little below it, because the policy is still stochastic and sometimes leaves the shortest path. The next cell shows the learned policy of the first agent, with the most probable action and its probability at each cell:
+图中显示十二次运行的中位数，并配一条从最慢到最快的范围带。中位数起初是平的，因为正如最小情形所预言的，大多数早期批不含成功，估计为零。一旦某个批成功，它的动作变得更可能，成功变得更频繁，平均回报迅速上升。每次运行都在几十次更新内接近虚线天花板，并停留在略低于它的位置，因为策略仍然是随机的，有时会离开最短路径。下一个单元显示第一个智能体学到的策略，以及每个格子最可能的动作及其概率：
 
 ```{.python .input #policy-gradient-the-reinforce-estimator-3}
 %%tab pytorch, jax
@@ -351,19 +351,19 @@ probs = agents[0].probs(16, 4)
 d2l.show_grid(env.unwrapped.desc, probs.max(axis=1), probs.argmax(axis=1))
 ```
 
-The policy concentrates on one of the three shortest paths to the goal, chosen by the episodes that happened to succeed first. The holes and the goal stay uniform, because no action is ever taken there. Cells off the chosen path keep most of the preferences they picked up from early successful episodes that passed through them. They change only when an episode strays through them, which becomes rare as the path firms up; between visits Adam's momentum carries the last change on for a few dozen updates, then they stay put. Nothing in this loop evaluated the transition kernel: `rollout` recorded the next states that the simulator sampled, and the update read only states, actions and returns. This is the cancellation of :numref:`subsec_pg-cancellation` at work, which the verifier task, having no kernel, could not show.
+策略集中到通往目标的三条最短路径之一，由恰好最先成功的那些回合选出。洞和目标处保持均匀，因为从不采取任何动作。所选路径之外的格子保留它们从经过这些格子的早期成功回合中获得的多数偏好。只有当某个回合途经它们时它们才改变，而随着路径逐渐稳定，这种情况变得罕见；在两次访问之间，Adam 的动量把上一次改变延续几十次更新，然后就停下不动。这个循环里没有任何东西对转移核求值：`rollout` 记录了模拟器采样的后继状态，而更新只读取状态、动作和回报。这正是 :numref:`subsec_pg-cancellation` 的抵消在起作用，而验证器任务因为没有核，无法展示这一点。
 
-## The Policy Gradient Theorem
+## 策略梯度定理
 
-REINFORCE weights the score of every action by the return of the whole trajectory, including rewards that arrived before the action was taken. An action cannot affect rewards that are already collected, so those rewards should contribute nothing on average. The policy gradient theorem :cite:`Sutton.McAllester.Singh.ea.2000` makes this precise, and it rewrites the gradient as an average over the states the policy visits rather than over whole trajectories. To state it, let the chain stay in its terminal state after the episode ends, with zero reward, so that $s_t$ is defined for every $t$. Write $d^{\pi_\theta}_t(s) = \Pr(s_t = s)$ for the distribution of $s_t$ under $\pi_\theta$, and
+REINFORCE 用整条轨迹的回报给每个动作的得分加权，包括在该动作之前就已到达的奖励。一个动作不可能影响已经收集到的奖励，所以这些奖励平均而言不应有所贡献。策略梯度定理 :cite:`Sutton.McAllester.Singh.ea.2000` 把这一点精确化，并把梯度重写成策略所访问状态上的平均，而不是整条轨迹上的平均。为陈述它，令回合结束之后链停留在其终止状态、奖励为零，于是 $s_t$ 对每个 $t$ 都有定义。记 $d^{\pi_\theta}_t(s) = \Pr(s_t = s)$ 为 $s_t$ 在 $\pi_\theta$ 下的分布，并记
 
 $$d^{\pi_\theta}_\gamma(s) = (1 - \gamma) \sum_{t \geq 0} \gamma^t\, d^{\pi_\theta}_t(s)$$
 
-for its discounted average over time, the *discounted state-occupancy distribution*. The factor $1-\gamma$ makes the weights $\gamma^t$ sum to one, so $d^{\pi_\theta}_\gamma$ is a probability distribution over states.
+为它随时间的折扣平均，即*折扣状态占用分布*。因子 $1-\gamma$ 使权重 $\gamma^t$ 之和为一，所以 $d^{\pi_\theta}_\gamma$ 是状态上的概率分布。
 
-### Statement and Proof
+### 陈述与证明
 
-**Proposition (policy gradient theorem).** *For the objective $J(\theta) = \mathbb{E}_{s_0 \sim \mu_0} [V^{\pi_\theta}(s_0)]$,*
+**命题（策略梯度定理）。** *对于目标 $J(\theta) = \mathbb{E}_{s_0 \sim \mu_0} [V^{\pi_\theta}(s_0)]$，*
 
 $$
 \begin{aligned}
@@ -373,17 +373,17 @@ $$
 $$
 :eqlabel:`eq_pg_theorem`
 
-**Proof.** By :eqref:`eq_pg_gradient` and the cancellation, $\nabla_\theta J = \mathbb{E}\big[\sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)\, R(\tau)\big]$. At each $t$, split the return into the rewards before $t$ and those from $t$ on. The rewards before $t$ are fixed once the agent stands at $s_t$, while $a_t$ is still to be drawn, and the score of $a_t$ has mean zero given $s_t$: $\sum_a \pi_\theta(a \mid s)\nabla_\theta \log\pi_\theta(a\mid s) = \sum_a \nabla_\theta \pi_\theta(a\mid s) = \nabla_\theta 1 = 0$. So the earlier rewards contribute zero. For the rewards from $t$ on, condition on $(s_t, a_t)$: by the Markov property their expected discounted sum is $\gamma^t Q^{\pi_\theta}(s_t, a_t)$. This gives the first form. For the second, group the sum over $t$ by the state visited: for any function $f$, $\mathbb{E}\big[\sum_t \gamma^t f(s_t, a_t)\big] = \sum_s \sum_t \gamma^t d^{\pi_\theta}_t(s)\ \mathbb{E}_{a \sim \pi_\theta(\cdot\mid s)} f(s, a)$, and substitute the definition of $d^{\pi_\theta}_\gamma$. At terminal states $Q^{\pi_\theta} = 0$, so the steps after the end of an episode contribute nothing. $\blacksquare$
+**证明。** 由 :eqref:`eq_pg_gradient` 与抵消，$\nabla_\theta J = \mathbb{E}\big[\sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)\, R(\tau)\big]$。在每个 $t$ 处，把回报拆成 $t$ 之前的奖励与从 $t$ 起的奖励。$t$ 之前的奖励在智能体站到 $s_t$ 时就已固定，而 $a_t$ 仍待抽取，并且在给定 $s_t$ 时 $a_t$ 的得分均值为零：$\sum_a \pi_\theta(a \mid s)\nabla_\theta \log\pi_\theta(a\mid s) = \sum_a \nabla_\theta \pi_\theta(a\mid s) = \nabla_\theta 1 = 0$。所以较早的奖励贡献为零。对从 $t$ 起的奖励，以 $(s_t, a_t)$ 为条件：由马尔可夫性质，其期望折扣和为 $\gamma^t Q^{\pi_\theta}(s_t, a_t)$。这给出第一种形式。对第二种形式，按所访问的状态对 $t$ 上的和分组：对任意函数 $f$，$\mathbb{E}\big[\sum_t \gamma^t f(s_t, a_t)\big] = \sum_s \sum_t \gamma^t d^{\pi_\theta}_t(s)\ \mathbb{E}_{a \sim \pi_\theta(\cdot\mid s)} f(s, a)$，再代入 $d^{\pi_\theta}_\gamma$ 的定义。在终止状态处 $Q^{\pi_\theta} = 0$，所以回合结束之后的各步没有贡献。$\blacksquare$
 
-### Consequences
+### 推论
 
-The theorem has three consequences. First, the score at time $t$ needs only the rewards from $t$ on, because the proof removed the earlier ones as zero-mean noise, so an estimator that drops them has the same mean and usually less noise. Second, the gradient is an average over the states the policy visits, weighted by how often and how early it visits them, so a state the policy rarely reaches receives little gradient, and a batch that never visits it gives its row an estimate of exactly zero; this is why the cells off the learned path above barely change. Third, many implementations drop the factor $\gamma^t$ from the first form. This replaces $d^{\pi_\theta}_\gamma$ by the undiscounted visitation of states, changes the relative weight of states visited late, and in general yields an update that is not the gradient of any objective :cite:`Nota.Thomas.2020`. Exercise :exref:`ex_policy-gradient-discount-that-implementations-drop` examines the difference.
+该定理有三点推论。第一，时刻 $t$ 的得分只需要从 $t$ 起的奖励，因为证明已把较早的奖励作为零均值噪声去掉，所以去掉它们的估计量有相同的均值，而且通常噪声更小。第二，梯度是策略所访问状态上的平均，以访问的频繁程度和早晚加权，所以策略很少到达的状态获得很小的梯度，而一个从不访问它的批给它的行一个恰好为零的估计；这就是为什么上面学到的路径之外的格子几乎不变。第三，许多实现从第一种形式中去掉了因子 $\gamma^t$。这把 $d^{\pi_\theta}_\gamma$ 换成状态的未折扣访问频次，改变了较晚访问的状态的相对权重，一般会得到一个不是任何目标函数梯度的更新 :cite:`Nota.Thomas.2020`。练习 :exref:`ex_policy-gradient-discount-that-implementations-drop` 考察这一差别。
 
-## Costs and Limitations
+## 代价与局限
 
-### The On-Policy Data Requirement
+### 在策略数据的要求
 
-The estimator :eqref:`eq_reinforce` averages trajectories drawn from the *current* policy. After one update the parameters have changed, and the trajectories already collected no longer follow $P(\tau;\theta)$. Methods with this requirement are called *on-policy*, and they collect a new batch for every update. Q-learning is *off-policy*: its update learns about the greedy policy from transitions that any behavior policy generated (:numref:`sec_qlearning`). We count the data that REINFORCE uses in environment steps:
+估计量 :eqref:`eq_reinforce` 对从*当前*策略抽取的轨迹取平均。一次更新之后参数已经改变，已经收集的轨迹不再服从 $P(\tau;\theta)$。具有这种要求的方法称为*在策略*（on-policy），它们为每次更新收集一个新批。Q-learning 是*离策略*（off-policy）的：它的更新从任何行为策略产生的转移中学习贪心策略（:numref:`sec_qlearning`）。我们用环境步来统计 REINFORCE 使用的数据：
 
 ```{.python .input #policy-gradient-on-policy-fresh-data-after-every-update}
 %%tab pytorch, jax
@@ -396,16 +396,16 @@ for name, x in [('batches until a batch mean reaches 0.7', hit),
           f'range {x.min():,} to {x.max():,}')
 ```
 
-A batch mean first reaches $0.7$, about $90\%$ of the ceiling, after 25 to 50 updates, which is 3,000 to 7,000 environment steps. The full run of 256 updates uses about 27,000 steps, because each update keeps collecting a new batch long after the policy has stopped improving. On the same map, tabular Q-learning with $\alpha = 0.9$ found, in almost every run, a greedy table that reaches the goal, and the whole run took about 3,500 steps (:numref:`sec_qlearning`). Reusing a batch for several updates is the obvious remedy, and it is unsound without a correction (exercise :exref:`ex_policy-gradient-breaking-policy-rule-purpose`).
+一个批的平均回报在 25 到 50 次更新后首次达到 $0.7$，大约是天花的 $90\%$，即 3,000 到 7,000 个环境步。256 次更新的完整运行使用约 27,000 步，因为策略停止改进之后很久，每次更新仍在继续收集新批。在同一张地图上，$\alpha = 0.9$ 的表格型 Q-learning 在几乎每次运行中都找到了能到达目标的贪心表，整个运行约需 3,500 步（:numref:`sec_qlearning`）。把一批复用于若干次更新是显而易见的补救，但如果不加修正就不可靠（练习 :exref:`ex_policy-gradient-breaking-policy-rule-purpose`）。
 
-### Unbiasedness and Variance
+### 无偏性与方差
 
-The lake, like the verifier task, permits a check against the exact gradient, because its model is known. In :numref:`sec_valueiter` the value of a policy solved the linear system $V^\pi = r_\pi + \gamma P_\pi V^\pi$, where $P_\pi(s' \mid s) = \sum_a \pi(a \mid s) P(s' \mid s, a)$ and $r_\pi(s) = \sum_a \pi(a \mid s)\, r(s, a)$. The objective is therefore
+湖面像验证器任务一样允许与精确梯度对照，因为它的模型是已知的。在 :numref:`sec_valueiter` 中，一个策略的价值解线性系统 $V^\pi = r_\pi + \gamma P_\pi V^\pi$，其中 $P_\pi(s' \mid s) = \sum_a \pi(a \mid s) P(s' \mid s, a)$，$r_\pi(s) = \sum_a \pi(a \mid s)\, r(s, a)$。因此目标是
 
 $$J(\theta) = V^{\pi_\theta}(s_0) = \Big[ \big(I - \gamma P_{\pi_\theta}\big)^{-1} r_{\pi_\theta} \Big]_{s_0}.$$
 :eqlabel:`eq_pg_exact_objective`
 
-Every entry of $P_{\pi_\theta}$ and $r_{\pi_\theta}$ is a smooth function of $\theta$, so automatic differentiation through the linear solve gives the exact $\nabla_\theta J$. Holes and the goal are absorbing states with zero reward in `TabularMDP.from_gym`, so the solve accounts for termination. We freeze a policy `probe` after 16 updates of the run with seed 3, which has started to climb by then:
+$P_{\pi_\theta}$ 与 $r_{\pi_\theta}$ 的每个元素都是 $\theta$ 的平滑函数，所以穿过线性求解的自动微分给出精确的 $\nabla_\theta J$。在 `TabularMDP.from_gym` 中，洞和目标是以零奖励吸收的状态，所以求解也计入了终止。我们在种子 3 的运行经过 16 次更新之后冻结一个策略 `probe`，那时它已经开始爬升：
 
 ```{.python .input #policy-gradient-unbiasedness-and-variance-1}
 %%tab pytorch, jax
@@ -414,7 +414,7 @@ list(train_reinforce_tabular(probe, env, gamma, 3, num_updates=16))  # train
 mdp = d2l.TabularMDP.from_gym(env, gamma)
 ```
 
-`policy_objective` computes $J(\theta)$ by :eqref:`eq_pg_exact_objective` from a preference table, a kernel `P[s, a, s']` and rewards `r[s, a]`, and the framework's `grad` differentiates it through the solve. We compute $J$ and its exact gradient at the probe:
+`policy_objective` 按 :eqref:`eq_pg_exact_objective`，从一张偏好表、一个核 `P[s, a, s']` 和奖励 `r[s, a]` 计算 $J(\theta)$，而框架的 `grad` 穿过求解对它求导。我们在 probe 处计算 $J$ 及其精确梯度：
 
 ```{.python .input #policy-gradient-unbiased-and-how-noisy-1}
 %%tab pytorch
@@ -450,7 +450,7 @@ print(f'J(theta) after 16 updates = '
       f'against the ceiling gamma^5 = {gamma ** 5:.3f}')
 ```
 
-The probe lies partway between the uniform policy and the ceiling. Now hold $\theta$ fixed and draw the estimator many times. `tabular_score` sums the weighted scores $w_t\,(e_{a_t} - \pi_\theta(\cdot \mid s_t))$ of a batch, each into the row of its state, by :eqref:`eq_softmax_score`. `reinforce_estimate` computes one draw of :eqref:`eq_reinforce` with it, as `verifier_step` does: each step is weighted by its episode's return, and the sum is divided by $n$. For each batch size $n$ we draw fifty estimates and print three numbers relative to $\|\nabla_\theta J\|$: the root-mean-square error of one draw, the error of the mean of the fifty, and the error that an unbiased estimator would leave in that mean, the first number divided by $\sqrt{50}$:
+probe 位于均匀策略与天花板之间的中途。现在固定 $\theta$，多次抽取估计量。`tabular_score` 按 :eqref:`eq_softmax_score` 把一个批的加权得分 $w_t\,(e_{a_t} - \pi_\theta(\cdot \mid s_t))$ 求和，每一项进入其状态所在的行。`reinforce_estimate` 用它计算 :eqref:`eq_reinforce` 的一次抽样，正如 `verifier_step` 所做：每一步以其所属回合的回报加权，和再除以 $n$。对每个批量 $n$，我们抽取五十个估计，并打印相对于 $\|\nabla_\theta J\|$ 的三个数：单次抽样的均方根误差、五十次抽样的均值的误差，以及无偏估计量会在该均值中留下的误差，即第一个数除以 $\sqrt{50}$：
 
 ```{.python .input #policy-gradient-unbiased-and-how-noisy-2}
 %%tab pytorch, jax
@@ -481,180 +481,180 @@ for n in [4, 16, 64]:
           f'of 50 by {mean:.2f} (if unbiased: {one / np.sqrt(50):.2f})')
 ```
 
-At $n = 4$ a single draw is off by more than three times the length of the gradient it estimates, and some draws can be zero because no episode in the batch reached the goal. The error halves each time $n$ quadruples, the $1/\sqrt n$ law of the smallest case. At every $n$ the mean of fifty draws is off by about as much as an unbiased estimator would be, so the test finds no bias; exercise :exref:`ex_policy-gradient-testing-unbiasedness` pushes it to many more draws, where a small bias would show.
+在 $n = 4$ 时，单次抽样偏离它所估计的梯度长度三倍以上，而且有些抽样可能为零，因为批中没有任何回合到达目标。$n$ 每翻两番误差就减半，即最小情形的 $1/\sqrt n$ 规律。在每个 $n$ 上，五十次抽样的均值偏离的程度都与无偏估计量大致相当，所以检验没有发现偏差；练习 :exref:`ex_policy-gradient-testing-unbiasedness` 把它推到多得多的抽样上，那时很小的偏差也会显现。
 
-### Plateaus and Convergence
+### 平台与收敛
 :label:`subsec_pg-nonconcavity`
 
-The objective is not concave in $\theta$. Already in the smallest case $J = p$ is a logistic function of $\theta_1 - \theta_2$, flat on both sides. Gradient ascent on a nonconcave function can in general stop at a poor stationary point. For the tabular softmax policy it cannot: there is no suboptimal stationary point, and exact gradient ascent with a small enough step converges to an optimal policy when the start distribution gives every state positive probability :cite:`Agarwal.Kakade.Lee.ea.2021,Mei.Xiao.Szepesvari.ea.2020`. Convergence can still be slow. Where the better action at a state has small probability, the gradient of its preference carries that probability as a factor, so ascent creeps across a plateau, and there are MDPs in which exact softmax ascent needs a number of steps exponential in the number of states :cite:`Li.Wei.Chi.ea.2021`.
+目标函数在 $\theta$ 上不是凹的。即使在最小情形中，$J = p$ 也是 $\theta_1 - \theta_2$ 的逻辑函数，两侧都是平的。对非凹函数做梯度上升，一般可能停在糟糕的驻点。对表格型 softmax 策略则不会：不存在次优驻点，而当起始分布给每个状态正概率时，步长足够小的精确梯度上升会收敛到最优策略 :cite:`Agarwal.Kakade.Lee.ea.2021,Mei.Xiao.Szepesvari.ea.2020`。收敛仍可能很慢。当一个状态处更好的动作概率很小时，其偏好的梯度带着该概率作为因子，于是上升沿着平台爬行，而且存在这样的 MDP：精确的 softmax 上升所需的步数随状态数指数增长 :cite:`Li.Wei.Chi.ea.2021`。
 
-Sampled updates with a fixed step size add a second risk. A few lucky batches can make the policy at some state nearly deterministic on a worse action, after which the gradient that would undo the choice is tiny, and the run stays committed for a long time :cite:`Mei.Dai.Xiao.ea.2021`. On the calm lake all twelve runs ended within a few hundredths of the ceiling; on slippery ice the same recipe settles at different levels from seed to seed, some well below the optimum, and exercise :exref:`ex_policy-gradient-softmax-plateaus` finds out why.
+固定步长的采样更新还增加第二重风险。少数幸运的批可能使某个状态处的策略在较差的动作上几乎确定，此后能撤销该选择的梯度极小，运行会在很长时间内保持这一承诺 :cite:`Mei.Dai.Xiao.ea.2021`。在平静冰面上，十二次运行都在天花板的几个百分点之内结束；在湿滑冰面上，同样的配方会随着种子停在不同水平，有些远低于最优，练习 :exref:`ex_policy-gradient-softmax-plateaus` 会查明原因。
 
-We can now improve a policy from its own episodes and their rewards alone, without a model, an expert, or a table of values, and on the verifier task the same update already has the shape of post-training a language model: a response is a trajectory, and its reward arrives at the end. The estimate is right on average, but at the probe policy, with four episodes per batch, a single draw is off by more than three times the gradient's length, and every failed episode contributes nothing. :numref:`sec_baselines` asks how much of that noise can be removed without moving the mean.
+我们现在只凭一个策略自身的回合及其奖励——不需要模型、专家或价值表——就能改进它，而在验证器任务上，同一个更新已经具有对语言模型进行后训练（post-training）的形态：一个回答就是一条轨迹，它的奖励在末尾到来。估计平均而言是正确的，但在 probe 策略上、每批四个回合时，单次抽样偏离梯度长度三倍以上，而每个失败的回合贡献为零。:numref:`sec_baselines` 会追问，在不移动均值的前提下能去掉多少这种噪声。
 
-## Summary
+## 小结
 
-Policy gradient methods improve a parameterized policy $\pi_\theta$ directly by gradient ascent on its expected return $J(\theta)$. The log-derivative trick writes $\nabla_\theta J$ as an average over the policy's own trajectories of the return times the trajectory's score, and the transition kernel drops out of the score, so the gradient can be estimated from sampled episodes without a model. REINFORCE weights the score of every action by the return of its episode, which is behavior cloning's update with returns in place of unit weights. On the verifier task and the calm lake the estimate matches the exact gradient on average, but on the lake a small batch is off by several times the gradient's length, and the error shrinks only as $1/\sqrt n$. The policy gradient theorem shows that rewards collected before an action contribute only noise; every update needs a fresh batch from the current policy.
+策略梯度方法通过对期望回报 $J(\theta)$ 做梯度上升，直接改进参数化策略 $\pi_\theta$。对数导数技巧把 $\nabla_\theta J$ 写成策略自身轨迹上的平均，即回报乘以轨迹的得分，而转移核从得分中消失，因此梯度可以在没有模型的情况下从采样回合中估计。REINFORCE 用其回合的回报给每个动作的得分加权，即行为克隆的更新，只是把单位权重换成了回报。在验证器任务和平静冰面上，估计平均而言与精确梯度一致，但在湖面上，小批会偏离梯度长度数倍，而误差只按 $1/\sqrt n$ 缩小。策略梯度定理表明，在一个动作之前收集的奖励只贡献噪声；每次更新都需要来自当前策略的新批。
 
-## Exercises
+## 练习
 
-1. **Parameter-dependent dynamics.** The derivation of
-   :numref:`subsec_pg-cancellation` assumes that the transition
-   probabilities do not depend on $\theta$. A recommender violates this
-   assumption when users who see an item more often click it less.
-    1. Suppose the dynamics are $P_\theta(s_{t+1} \mid s_t, a_t)$. Repeat
-       the derivation of $\nabla_\theta \log P(\tau; \theta)$ and state the
-       term that no longer vanishes. What would the agent need to know to
-       compute it?
-    1. In a one-step model, the recommender shows item 1 with probability
-       $\pi_\theta(1) = \sigma(\theta)$ and item 0 otherwise, where $\sigma$
-       is the logistic function. A shown item 1 is clicked with probability
-       $1 - \sigma(\theta)$, item 0 is never clicked, and a click earns
-       reward $1$. Compute $J(\theta)$ and $\mathrm{d}J/\mathrm{d}\theta$.
-       Compare the derivative with the expectation of the REINFORCE estimate
-       :eqref:`eq_reinforce`, which drops that term. Where does plain
-       gradient ascent converge with each of the two?
+1. **依赖于参数的动力学。** :numref:`subsec_pg-cancellation` 的推导假设
+   转移概率不依赖于 $\theta$。当用户看到某物品越频繁、
+   点击它的可能反而越低时，推荐系统就违反了这一
+   假设。
+    1. 假设动力学是 $P_\theta(s_{t+1} \mid s_t, a_t)$。重做
+       $\nabla_\theta \log P(\tau; \theta)$ 的推导，并指出那个
+       不再消失的项。智能体需要知道什么才能计算
+       它？
+    1. 在一个单步模型中，推荐系统以概率 $\pi_\theta(1) = \sigma(\theta)$
+       展示物品 1，否则展示物品 0，其中 $\sigma$ 是逻辑函数。
+       被展示的物品 1 以概率 $1 - \sigma(\theta)$ 被点击，物品 0
+       从不被点击，一次点击赚得奖励 $1$。计算 $J(\theta)$ 与
+       $\mathrm{d}J/\mathrm{d}\theta$。把这个导数与 REINFORCE 估计
+       :eqref:`eq_reinforce` 的期望相比较，后者丢掉了该项。
+       在两种情形下，朴素梯度上升分别收敛到
+       哪里？
    :exlabel:`ex_policy-gradient-parameter-dependent-dynamics`
-1. [code] **Sparse rewards.** The smallest case of the text has one state,
-   two actions, reward $1$ for action 1 and $0$ for action 2, and
-   $p = \pi_\theta(1)$; a single-sample estimate has standard deviation
-   $\sqrt{(1-p)/p}$ times its mean. On the lake the analogous quantity is the
-   probability $p_0 \approx 0.014$ that an episode of the uniform policy
-   reaches the goal, which :numref:`subsec_vi_slippery_ice` computes by
-   policy evaluation at $\gamma = 1$.
-    1. A batch with no success gives the estimate zero, and `policy_step`
-       then leaves the zero table unchanged, so the policy stays uniform
-       until the first success. What distribution does the number of
-       updates up to and including the first nonzero estimate follow, and
-       what is its mean for batches of 16 episodes? Record that number for
-       each of the twelve training runs and compare it with the prediction
-       and with the flat start of the training curve.
-    1. Show that the mean of $n$ independent single-sample estimates has
-       standard deviation $\sqrt{(1-p)/(np)}$ times its mean. How many
-       episodes per batch would make the standard deviation equal to the
-       mean at $p = p_0$? How does the answer change as training raises the
-       success probability?
+1. [code] **稀疏奖励。** 正文的最小情形有一个状态、
+   两个动作，动作 1 的奖励为 $1$、动作 2 为 $0$，且
+   $p = \pi_\theta(1)$；单样本估计的标准差是其均值的
+   $\sqrt{(1-p)/p}$ 倍。在湖面上，类似量是均匀策略的
+   回合到达目标的概率 $p_0 \approx 0.014$，它在
+   :numref:`subsec_vi_slippery_ice` 中由 $\gamma = 1$ 处的策略
+   评估计算得出。
+    1. 没有成功的批给出零估计，随后 `policy_step`
+       让零表保持不变，所以策略在第一次成功之前
+       一直是均匀的。直到并包括第一个非零估计
+       为止的更新次数服从什么分布？对 16 回合的批，
+       它的均值是多少？为十二次训练运行中的每一次
+       记录这个数，并与预测以及训练曲线的平坦
+       起点相比较。
+    1. 证明 $n$ 个独立单样本估计的均值，其标准差是
+       均值的 $\sqrt{(1-p)/(np)}$ 倍。在 $p = p_0$ 时，
+       每批多少个回合会让标准差等于均值？
+       随着训练提高成功概率，答案如何
+       变化？
    :exlabel:`ex_policy-gradient-sparse-rewards`
-1. [code] **The theorem in a table.** ● For the tabular softmax policy,
-   write $\rho_\gamma(s) = \sum_{t \geq 0} \gamma^t d^{\pi_\theta}_t(s)$
-   for the discounted number of visits to $s$, so that
-   $d^{\pi_\theta}_\gamma = (1 - \gamma)\rho_\gamma$ in :eqref:`eq_pg_theorem`.
-    1. Combine the occupancy form of :eqref:`eq_pg_theorem` with
-       :eqref:`eq_softmax_score` to show that
+1. [code] **表中的定理。** ● 对表格型 softmax 策略，记
+   $\rho_\gamma(s) = \sum_{t \geq 0} \gamma^t d^{\pi_\theta}_t(s)$ 为
+   对 $s$ 的折扣访问次数，于是 :eqref:`eq_pg_theorem` 中
+   $d^{\pi_\theta}_\gamma = (1 - \gamma)\rho_\gamma$。
+    1. 把 :eqref:`eq_pg_theorem` 的占用形式与
+       :eqref:`eq_softmax_score` 结合，证明
        $$\frac{\partial J}{\partial \theta_{s,a'}} = \rho_\gamma(s)\, \pi_\theta(a' \mid s) \big( Q^{\pi_\theta}(s,a') - V^{\pi_\theta}(s) \big).$$
-    1. By problem :exref:`ex_value-iter-linear-system`b of
-       :numref:`sec_valueiter`, $\rho_\gamma^\top$ is the row of
-       $(I - \gamma P_{\pi_\theta})^{-1}$ that belongs to $s_0$. Compute
-       $\rho_\gamma$, $V^{\pi_\theta}$ and $Q^{\pi_\theta}$ at the parameters
-       of `probe` by linear solves with `mdp.P` and `mdp.r`, assemble the
-       formula, and compare the result with `g_exact`.
-    1. On slippery ice a command $a$ moves the agent in direction $a$ or in
-       either perpendicular direction with probability $1/3$ each. Show
-       that at the uniform policy both maps induce the same chain, hence
-       the same $\rho_\gamma$ and $V$, and that the slippery $Q(s, a)$
-       satisfies $Q_\textrm{slip}(s,a) - V(s) =
-       -\tfrac{1}{3}\big(Q_\textrm{calm}(s, \bar a) - V(s)\big)$, where
-       $\bar a$ is the command opposite to $a$. Conclude that the exact
-       gradient at $\theta = 0$ is one third as long on slippery ice, and
-       check it with `policy_objective` on both transition tables.
+    1. 由 :numref:`sec_valueiter` 的习题
+       :exref:`ex_value-iter-linear-system`b，$\rho_\gamma^\top$ 是
+       $(I - \gamma P_{\pi_\theta})^{-1}$ 中属于 $s_0$ 的那一行。用
+       `mdp.P` 和 `mdp.r` 通过线性求解在 `probe` 的参数处计算
+       $\rho_\gamma$、$V^{\pi_\theta}$ 与 $Q^{\pi_\theta}$，拼出
+       该公式，并与 `g_exact` 比较结果。
+    1. 在湿滑冰面上，命令 $a$ 各以 $1/3$ 的概率让智能体沿
+       方向 $a$ 或任一垂直方向移动。证明在均匀策略下
+       两张地图诱导出同样的链，因而有相同的
+       $\rho_\gamma$ 与 $V$，并且湿滑的 $Q(s, a)$ 满足
+       $Q_\textrm{slip}(s,a) - V(s) =
+       -\tfrac{1}{3}\big(Q_\textrm{calm}(s, \bar a) - V(s)\big)$，其中
+       $\bar a$ 是与 $a$ 相反的命令。由此得出在 $\theta = 0$ 处
+       湿滑冰面上的精确梯度只有三分之一长，并在
+       两张转移表上用 `policy_objective` 检验它。
    :exlabel:`ex_policy-gradient-theorem-table`
-1. [code] **Reusing a batch.** ● Modify `train_reinforce_tabular` to call
-   `policy_step` $k$ times on each batch without any correction, for
-   $k \in \{1, 2, 5, 20\}$. Write $\theta_\textrm{old}$ for the parameters
-   that collected the batch.
-    1. On the calm lake, log the batch mean return and, after the
-       $k$-th step, the mean and the maximum over the batch of the ratio
-       $\pi_\theta(a_t \mid s_t) / \pi_{\theta_\textrm{old}}(a_t \mid s_t)$;
-       `log_prob_np` evaluates both policies. How many environment steps
-       does each $k$ need before the batch mean return reaches $0.7$, and
-       how large does the ratio grow?
-    1. As $k$ grows, the steps approach a maximizer of the surrogate
-       $\sum_t w_t \log \pi_\theta(a_t \mid s_t)$ on the fixed batch, where
-       $w_t$ is the return of the episode that contains step $t$. Find the
-       maximizing tabular policy in closed form, and use it to explain the
-       result of part a.
-    1. Compare $k = 1$ with $k = 20$ on the slippery map
-       (`is_slippery=True`) by the final $J(\theta)$, computed with
-       :eqref:`eq_pg_exact_objective` from the slippery transition table.
-       Each run takes seconds. Explain the difference from the
-       calm lake with the closed form of part b.
+1. [code] **复用一批。** ● 修改 `train_reinforce_tabular`，
+   对每个批不加任何修正地调用 `policy_step` $k$ 次，
+   $k \in \{1, 2, 5, 20\}$。记 $\theta_\textrm{old}$ 为收集该批
+   时的参数。
+    1. 在平静冰面上，记录批平均回报，以及在第 $k$ 步
+       之后、整批上比值
+       $\pi_\theta(a_t \mid s_t) / \pi_{\theta_\textrm{old}}(a_t \mid s_t)$
+       的均值与最大值；`log_prob_np` 求出两个策略。
+       每个 $k$ 在批平均回报达到 $0.7$ 之前需要多少个
+       环境步，该比值会长到多大？
+    1. 随着 $k$ 增大，各步趋近于固定批上代理目标
+       $\sum_t w_t \log \pi_\theta(a_t \mid s_t)$ 的一个极大化点，
+       其中 $w_t$ 是包含第 $t$ 步的回合的回报。以闭式
+       求出使该目标最大的表格型策略，并用它解释
+       (a) 部分的结果。
+    1. 在湿滑地图上（`is_slippery=True`），按最终
+       $J(\theta)$ 比较 $k = 1$ 与 $k = 20$，该值由湿滑转移表
+       按 :eqref:`eq_pg_exact_objective` 计算。
+       每次运行只需几秒。用 (b) 部分的闭式解释
+       它与平静冰面上的差异。
    :exlabel:`ex_policy-gradient-breaking-policy-rule-purpose`
-1. [code] **Testing unbiasedness.** ● The fifty-draw test of the text
-   cannot reveal a bias smaller than the noise of fifty draws. A sharper
-   test averages $M$ estimates: for an unbiased estimator, the error of the
-   average keeps shrinking as $M$ grows, whereas for a biased one it levels
-   off at the bias.
-    1. At the parameters of `probe`, draw $M = 25{,}600$ estimates with
-       `reinforce_estimate` at $n = 1$. Plot the error of the running
-       average relative to $\|$`g_exact`$\|$ against $M$ on logarithmic
-       axes. Explain the slope of the curve.
-    1. Repeat the measurement with an environment rebuilt with
-       `max_episode_steps` lowered to $20$ and to $10$, passed to
-       `reinforce_estimate`, so that `rollout` ends some episodes by
-       truncation. At what level does each curve settle? Of which objective
-       are the truncated estimates unbiased estimates of the gradient?
+1. [code] **检验无偏性。** ● 正文的五十次抽样检验
+   无法揭示小于五十次抽样噪声的偏差。更敏锐的
+   检验对 $M$ 个估计取平均：对无偏估计量，平均的
+   误差随 $M$ 增大而持续缩小，而对有偏的估计量，
+   它会停在偏差处。
+    1. 在 `probe` 的参数处，用 `reinforce_estimate` 在
+       $n = 1$ 时抽取 $M = 25{,}600$ 个估计。在对数坐标
+       下画出运行平均的误差相对于 $\|$`g_exact`$\|$ 随 $M$
+       的变化。解释该曲线的斜率。
+    1. 用把 `max_episode_steps` 降到 $20$ 和 $10$ 后重建
+       的环境重复测量，把它传给 `reinforce_estimate`，
+       使 `rollout` 通过截断结束一些回合。每条曲线
+       稳定在什么水平？被截断的估计是哪一目标的
+       梯度的无偏估计？
    :exlabel:`ex_policy-gradient-testing-unbiasedness`
-1. **Softmax plateaus.** ● Consider a single state with two actions,
-   rewards $1$ and $0$, and initial preferences $\theta = (0, L)$ with
-   $L > 0$, so that the better action starts with probability
-   $1/(1 + e^L)$. This is the plateau of :numref:`subsec_pg-nonconcavity`
-   in its smallest form.
-    1. Show that $J$ depends on $\theta$ only through
-       $x = \theta_1 - \theta_2$, as $J = \sigma(x)$ with the logistic
-       function $\sigma$. Conclude that $J$ is not concave.
-    1. Show that one step of plain gradient ascent with step size $\eta$
-       increases $x$ by $2\eta\, \sigma(x)(1 - \sigma(x))$. Treat this as
-       a differential equation, and show that reaching
-       $\pi_\theta(1) = 1/2$ from $x = -L$ takes about $e^L / (2\eta)$
-       steps when $L$ is large.
-    1. Adam, fed the same exact gradients, moves each coordinate by about
-       its learning rate $\eta$ per step while the sign of the gradient
-       stays fixed. Estimate the number of steps it needs, and compare it
-       with the answer of part b at $L = 10$ and $\eta = 0.1$. What does
-       the comparison suggest about the use of Adam in `Policy.tabular`?
-    1. [code] Run `train_reinforce_tabular` for 1,024 updates on the
-       slippery map with several seeds and compute the final $J(\theta)$
-       with :eqref:`eq_pg_exact_objective`. At which states is the final
-       policy of a run that ends well below $V^*(s_0)$ nearly
-       deterministic, and on which actions? Compute $\|\nabla_\theta J\|$
-       there and at the uniform start. Is the final $\theta$ a stationary
-       point? Run exact gradient ascent from it and from $\theta = 0$, and
-       relate what you see to parts b and c.
+1. **softmax 平台。** ● 考虑一个状态、两个动作，
+   奖励为 $1$ 和 $0$，初始偏好 $\theta = (0, L)$，
+   $L > 0$，于是更好的动作一开始的概率为
+   $1/(1 + e^L)$。这就是 :numref:`subsec_pg-nonconcavity` 的
+   平台在最小形式下的样子。
+    1. 证明 $J$ 只通过 $x = \theta_1 - \theta_2$ 依赖于
+       $\theta$，即 $J = \sigma(x)$，其中 $\sigma$ 是逻辑函数。
+       由此得出 $J$ 不是凹的。
+    1. 证明步长为 $\eta$ 的朴素梯度上升走一步会令 $x$
+       增加 $2\eta\, \sigma(x)(1 - \sigma(x))$。把它当作
+       一个微分方程，并证明从 $x = -L$ 到达
+       $\pi_\theta(1) = 1/2$ 在 $L$ 很大时约需
+       $e^L / (2\eta)$ 步。
+    1. Adam 被喂以同样的精确梯度，在梯度符号保持
+       不变时每步把每个坐标移动约等于其学习率
+       $\eta$。估计它需要的步数，并在 $L = 10$、
+       $\eta = 0.1$ 时与 (b) 部分的答案比较。
+       这一比较对在 `Policy.tabular` 中使用 Adam 有何启示？
+    1. [code] 在湿滑地图上用若干种子把
+       `train_reinforce_tabular` 运行 1,024 次更新，并用
+       :eqref:`eq_pg_exact_objective` 计算最终的 $J(\theta)$。
+       在一次远低于 $V^*(s_0)$ 结束的运行中，最终策略
+       在哪些状态上几乎确定，对应哪些动作？在那里
+       以及在均匀起点计算 $\|\nabla_\theta J\|$。最终
+       $\theta$ 是驻点吗？从它以及从 $\theta = 0$ 出发运行
+       精确梯度上升，并把所见与 (b)、(c) 两部分联系起来。
    :exlabel:`ex_policy-gradient-softmax-plateaus`
-1. [code] **The dropped discount.** ●● Many implementations omit the
-   factor $\gamma^t$ from the trajectory form of :eqref:`eq_pg_theorem`,
-   which gives the update field
+1. [code] **被丢掉的折扣。** ●● 许多实现省略了
+   :eqref:`eq_pg_theorem` 轨迹形式中的因子 $\gamma^t$，
+   这给出更新场
 
    $$F(\theta) = \mathbb{E}_{\tau \sim P(\cdot;\, \theta)} \Big[ \sum_{t \geq 0} \nabla_\theta \log \pi_\theta(a_t \mid s_t)\ Q^{\pi_\theta}(s_t, a_t) \Big].$$
 
-   :citet:`Nota.Thomas.2020` prove that $F$ need not be the gradient of any
-   function, and they construct an MDP in which exact updates along $F$
-   drive the policy toward the worst possible policy. The parts below check
-   the first finding on FrozenLake and then construct a small MDP in which
-   a step along $F$ lowers $J$, the starting point of the second.
-    1. Following problem :exref:`ex_policy-gradient-theorem-table`a, show
-       that
+   :citet:`Nota.Thomas.2020` 证明 $F$ 不必是任何函数的
+   梯度，并构造了一个 MDP，其中沿 $F$ 的精确更新
+   会把策略推向最坏的可能策略。下面各部分先在
+   FrozenLake 上检验第一个发现，再构造一个小 MDP，
+   使沿 $F$ 走一步会降低 $J$，即第二个发现的起点。
+    1. 仿照习题 :exref:`ex_policy-gradient-theorem-table`a，
+       证明
 
        $$F_{s,a'}(\theta) = \rho_1(s)\, \pi_\theta(a' \mid s) \big( Q^{\pi_\theta}(s,a') - V^{\pi_\theta}(s) \big),$$
 
-       where $\rho_1(s) = \sum_{t \geq 0} \Pr(s_t = s,\ t < T)$ is the
-       expected number of visits to $s$ before the episode ends. Compute
-       $\rho_1$ by a linear solve in which the rows of the policy's
-       transition matrix that belong to terminal states are set to zero.
-    1. The Jacobian of a continuously differentiable gradient field is a
-       Hessian and therefore symmetric. Compute the Jacobian $DF$ at the
-       zero table and at the parameters of `probe` by automatic
-       differentiation, and report $\|DF - DF^\top\| / \|DF\|$ in the
-       Frobenius norm. Run the same check on $\nabla_\theta J$ as a control.
-    1. Measure the cosine between $F$ and $\nabla_\theta J$ at the same two
-       points. Give a practical reason why implementations accept $F$
-       anyway.
-    1. Show that $F(\theta)^\top \nabla_\theta J(\theta) \geq 0$ for the
-       tabular softmax policy at every $\theta$, so that a small step along
-       $F$ never lowers $J$ on FrozenLake. Then construct a small episodic
-       MDP in which a single parameter controls the policy at two states
-       visited in sequence, together with a $\theta$ at which
-       $F(\theta)\, \mathrm{d}J/\mathrm{d}\theta < 0$.
+       其中 $\rho_1(s) = \sum_{t \geq 0} \Pr(s_t = s,\ t < T)$ 是
+       回合结束前对 $s$ 的期望访问次数。通过一个
+       线性求解计算 $\rho_1$，其中把策略转移矩阵中
+       属于终止状态的那些行设为零。
+    1. 连续可微梯度场的 Jacobian 是 Hessian，因而
+       对称。用自动微分在零表和 `probe` 的参数处
+       计算 Jacobian $DF$，并以 Frobenius 范数报告
+       $\|DF - DF^\top\| / \|DF\|$。
+       对 $\nabla_\theta J$ 做同样的检查作为对照。
+    1. 在同两个点上测量 $F$ 与 $\nabla_\theta J$ 之间的
+       余弦。给出一个实际理由，说明实现为何仍然
+       接受 $F$。
+    1. 证明对表格型 softmax 策略，在每个 $\theta$ 处都有
+       $F(\theta)^\top \nabla_\theta J(\theta) \geq 0$，因此沿 $F$ 走
+       一小步绝不会降低 FrozenLake 上的 $J$。然后
+       构造一个小型回合制 MDP，其中单个参数控制
+       两个依次访问的状态处的策略，并给出一个
+       使 $F(\theta)\, \mathrm{d}J/\mathrm{d}\theta < 0$ 的 $\theta$。
    :exlabel:`ex_policy-gradient-discount-that-implementations-drop`
 
 [Discussions](https://d2l.discourse.group/t/36798)
@@ -665,17 +665,17 @@ Policy gradient methods improve a parameterized policy $\pi_\theta$ directly by 
 ::: {.cover}
 [Dive into Deep Learning · §14.7]{.kicker}
 
-Policy Gradient and REINFORCE<br>**softmax preferences & score function · log-derivative trick · kernel cancellation · REINFORCE · policy gradient theorem · on-policy variance**
+策略梯度与 REINFORCE<br>**softmax 偏好与得分函数 · 对数导数技巧 · 核抵消 · REINFORCE · 策略梯度定理 · 在策略方差**
 :::
 :::
 
-::: {.slide title="Learning a Policy Directly from Episode Returns"}
-[Motivation & Mental Model]{.kicker}
+::: {.slide title="直接从回合回报学习策略"}
+[动机与心智模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **From cloning weights to return weights:** Behavior cloning ascended $\frac{1}{N}\sum_t w_t \log \pi_\theta(a_t \mid s_t)$ with $w_t = 1$ on expert data; REINFORCE rolls out $\pi_\theta$ itself and sets $w_t = R(\tau)$.
-- **Williams' insight (1992):** Weighting each sampled action's score $\nabla_\theta \log \pi_\theta(a_t \mid s_t)$ by $R(\tau)$ gives an unbiased stochastic gradient of $J(\theta) = \mathbb{E}[R(\tau)]$.
+- **从克隆权重到回报权重：** 行为克隆在专家数据上以 $w_t = 1$ 上升 $\frac{1}{N}\sum_t w_t \log \pi_\theta(a_t \mid s_t)$；REINFORCE 展开 $\pi_\theta$ 自身的轨迹，并令 $w_t = R(\tau)$。
+- **Williams 的洞见（1992 年）：** 用 $R(\tau)$ 给每个采样动作的得分 $\nabla_\theta \log \pi_\theta(a_t \mid s_t)$ 加权，就得到 $J(\theta) = \mathbb{E}[R(\tau)]$ 的无偏随机梯度。
 :::
 
 ::: {.col .fig .big}
@@ -684,28 +684,28 @@ Policy Gradient and REINFORCE<br>**softmax preferences & score function · log-d
 :::
 :::
 
-::: {.slide title="Softmax Preferences and the Score Function"}
-[Differentiating a Stochastic Policy]{.kicker}
+::: {.slide title="softmax 偏好与得分函数"}
+[对随机策略求导]{.kicker}
 
-Because a deterministic $\mathrm{argmax}$ policy has zero gradient almost everywhere and jumps discontinuously, policy gradient methods parameterize a smooth stochastic policy $\pi_\theta(a \mid s)$:
+因为确定性的 $\mathrm{argmax}$ 策略几乎处处梯度为零且不连续跳跃，策略梯度方法参数化一个平滑的随机策略 $\pi_\theta(a \mid s)$：
 
 $$\pi_\theta(a \mid s) = \frac{e^{\theta_{s,a}}}{\sum_{a''} e^{\theta_{s,a''}}}, \qquad \frac{\partial \log \pi_\theta(a \mid s)}{\partial \theta_{s,a'}} = \mathbf{1}(a' = a) - \pi_\theta(a' \mid s)$$
 
-- **The score vector $\nabla_\theta \log \pi_\theta(a \mid s)$:** At state $s$, the gradient is $\mathbf{e}_a - \pi_\theta(\cdot \mid s)$—raising the chosen action's preference by $1 - \pi_\theta(a \mid s)$ and lowering every other action's preference in proportion to its current probability.
-- **Zero row sum:** Because $\sum_{a'} (\mathbf{1}(a' = a) - \pi_\theta(a' \mid s)) = 0$, the score is orthogonal to constant row shifts.
+- **得分向量 $\nabla_\theta \log \pi_\theta(a \mid s)$：** 在状态 $s$ 处，梯度是 $\mathbf{e}_a - \pi_\theta(\cdot \mid s)$——把所选动作的偏好提高 $1 - \pi_\theta(a \mid s)$，并按各动作当前的概率比例降低其他每个动作的偏好。
+- **行和为零：** 因为 $\sum_{a'} (\mathbf{1}(a' = a) - \pi_\theta(a' \mid s)) = 0$，得分与常数行平移正交。
 
 @!policy-gradient-the-score-function
 :::
 
-::: {.slide title="The Smallest Case: Rare Rewards Mean High Variance"}
-[Bias and Variance of a Single-State Estimator]{.kicker}
+::: {.slide title="最小情形：稀有奖励意味着高方差"}
+[单状态估计量的偏差与方差]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\frac{\partial J}{\partial \theta_1} = \mathbb{E}_{a \sim \pi_\theta}\Big[r(a)\,\frac{\partial \log \pi_\theta(a)}{\partial \theta_1}\Big] = p(1 - p)$$
 
-- **Unbiased but spiky:** With probability $p$, action $1$ returns estimator $1 - p$; with probability $1 - p$, action $2$ returns $0$.
-- **Relative std $\sqrt{(1 - p)/p}$:** At $p \approx 0.014$ on FrozenLake, single-episode noise is $8.4\times$ the true gradient.
+- **无偏但尖刺：** 以概率 $p$，动作 $1$ 返回估计 $1 - p$；以概率 $1 - p$，动作 $2$ 返回 $0$。
+- **相对标准差 $\sqrt{(1 - p)/p}$：** 在 FrozenLake 上 $p \approx 0.014$，单回合噪声是真实梯度的 $8.4\times$。
 :::
 
 ::: {.col .fig}
@@ -714,14 +714,14 @@ $$\frac{\partial J}{\partial \theta_1} = \mathbb{E}_{a \sim \pi_\theta}\Big[r(a)
 :::
 :::
 
-::: {.slide title="Trajectory Probabilities and the Log-Derivative Trick"}
-[Differentiating Through an Expectation]{.kicker}
+::: {.slide title="轨迹概率与对数导数技巧"}
+[穿过期望求导]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P(\tau; \theta) = \mu_0(s_0) \prod_{t=0}^{T-1} \pi_\theta(a_t \mid s_t)\,P(s_{t+1} \mid s_t, a_t)$$
 
-- **The log-derivative trick ($\nabla_\theta P = P\,\nabla_\theta \log P$):** Multiplying and dividing by $P(\tau; \theta)$ turns $\nabla_\theta \sum_\tau P(\tau; \theta)R(\tau)$ back into a sampleable expectation $\mathbb{E}_{\tau \sim P}[R(\tau)\,\nabla_\theta \log P(\tau; \theta)]$.
+- **对数导数技巧（$\nabla_\theta P = P\,\nabla_\theta \log P$）：** 乘以并除以 $P(\tau; \theta)$，把 $\nabla_\theta \sum_\tau P(\tau; \theta)R(\tau)$ 变回一个可采样的期望 $\mathbb{E}_{\tau \sim P}[R(\tau)\,\nabla_\theta \log P(\tau; \theta)]$。
 :::
 
 ::: {.col .fig}
@@ -730,29 +730,29 @@ $$P(\tau; \theta) = \mu_0(s_0) \prod_{t=0}^{T-1} \pi_\theta(a_t \mid s_t)\,P(s_{
 :::
 :::
 
-::: {.slide title="Why the Unknown Transition Kernel Drops Out"}
-[Model-Free Cancellation]{.kicker}
+::: {.slide title="未知转移核为何消失"}
+[无模型抵消]{.kicker}
 
-Taking the logarithm of the trajectory product $P(\tau; \theta)$ turns it into a sum in which only the policy terms depend on $\theta$:
+对轨迹乘积 $P(\tau; \theta)$ 取对数，把它变成一个和，其中只有策略项依赖于 $\theta$：
 
 ![](../img/mdl-rl-trajectory-chain.svg){.nostretch width=95%}
 
 $$\nabla_\theta \log P(\tau; \theta) = \nabla_\theta\Big[\log \mu_0(s_0) + \sum_{t=0}^{T-1} \log \pi_\theta(a_t \mid s_t) + \sum_{t=0}^{T-1} \log P(s_{t+1} \mid s_t, a_t)\Big] = \sum_{t=0}^{T-1} \nabla_\theta \log \pi_\theta(a_t \mid s_t)$$
 
-- **Model-free gradient estimation:** The environment dynamics $P(s_{t+1} \mid s_t, a_t)$ govern which trajectories are sampled, but their derivatives with respect to $\theta$ are identically zero.
+- **无模型梯度估计：** 环境动力学 $P(s_{t+1} \mid s_t, a_t)$ 决定采样哪些轨迹，但它们关于 $\theta$ 的导数恒为零。
 :::
 
-::: {.slide title="The REINFORCE Estimator and Geometric Intuition"}
-[Monte Carlo Policy Gradient]{.kicker}
+::: {.slide title="REINFORCE 估计量与几何直觉"}
+[蒙特卡洛策略梯度]{.kicker}
 
-Averaging $R(\tau)\sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)$ over $n$ sampled trajectories $\tau_1, \ldots, \tau_n$ gives Williams' **REINFORCE** estimator:
+把 $R(\tau)\sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)$ 对 $n$ 条采样轨迹 $\tau_1, \ldots, \tau_n$ 取平均，得到 Williams 的 **REINFORCE** 估计量：
 
 ::: {.cols .vc}
 ::: {.col}
 $$\hat{u} = \frac{1}{n}\sum_{i=1}^n R(\tau_i) \sum_{t=0}^{T_i-1} \nabla_\theta \log \pi_\theta(a_t^i \mid s_t^i)$$
 
-- **Gaussian 1-step illustration:** For $\pi_\theta(a) = \mathcal{N}(a; \mu, 1)$, the score is $\partial_\mu \log \pi_\theta(a) = a - \mu$.
-- **Reward-weighted pull:** Each sampled action $a_i$ pulls $\mu$ toward $a_i$ in proportion to $R(a_i)$, moving $\mu$ from $0$ to $0.32$ in 12 samples (exact gradient $0.52$).
+- **高斯单步示例：** 对 $\pi_\theta(a) = \mathcal{N}(a; \mu, 1)$，得分是 $\partial_\mu \log \pi_\theta(a) = a - \mu$。
+- **奖励加权的拉拽：** 每个采样动作 $a_i$ 按 $R(a_i)$ 的比例把 $\mu$ 拉向 $a_i$，在 12 个样本中把 $\mu$ 从 $0$ 移到 $0.32$（精确梯度为 $0.52$）。
 :::
 
 ::: {.col .fig}
@@ -761,41 +761,41 @@ $$\hat{u} = \frac{1}{n}\sum_{i=1}^n R(\tau_i) \sum_{t=0}^{T_i-1} \nabla_\theta \
 :::
 :::
 
-::: {.slide title="REINFORCE on the Verifier Task"}
-[One-Step Language Model Post-Training]{.kicker}
+::: {.slide title="在验证器任务上的 REINFORCE"}
+[单步语言模型后训练]{.kicker}
 
-On `VerifierTask` (4 prompts, 9 responses), a trajectory is a single response $y \sim \pi_\theta(\cdot \mid x)$, and `verifier_step` averages $K$ reward-weighted scores $\mathbf{e}_y - \pi_\theta(\cdot \mid x)$ per prompt:
+在 `VerifierTask`（4 个提示、9 个回答）上，一条轨迹是单个回答 $y \sim \pi_\theta(\cdot \mid x)$，而 `verifier_step` 为每个提示平均 $K$ 个奖励加权的得分 $\mathbf{e}_y - \pi_\theta(\cdot \mid x)$：
 
 @policy-gradient-the-reinforce-estimator-4
 
-- **Flexible weighting hook:** Passing `weighting = lambda r: r` executes vanilla REINFORCE; in §{sec_baselines}, passing group-standardized rewards turns this exact same function into GRPO.
+- **灵活的加权钩子：** 传入 `weighting = lambda r: r` 执行的是原版 REINFORCE；在 §{sec_baselines} 中，传入组标准化的奖励，就会把同一个函数变成 GRPO。
 :::
 
-::: {.slide title="Verifying Unbiasedness on the Verifier Task"}
-[Sampled Estimates vs. the Exact Nine-Term Gradient]{.kicker}
+::: {.slide title="在验证器任务上检验无偏性"}
+[采样估计与精确的九项梯度对比]{.kicker}
 
-Comparing $10{,}000$ independent $K = 16$ group estimates against the exact 9-term gradient $\nabla_{\theta_x} J_x = \sum_y \pi_\theta(y \mid x)r(x, y)(\mathbf{e}_y - \pi_\theta(\cdot \mid x))$ confirms our theoretical variance formula:
+把 $10{,}000$ 个独立的 $K = 16$ 组估计与精确的 9 项梯度 $\nabla_{\theta_x} J_x = \sum_y \pi_\theta(y \mid x)r(x, y)(\mathbf{e}_y - \pi_\theta(\cdot \mid x))$ 相比较，证实了我们的理论方差公式：
 
 @!policy-gradient-the-reinforce-estimator-5
 
-- **Exact match with $\sqrt{(1-p)/(Kp)}$:** At $p \approx 1/8$ and $K = 16$, one group estimate has RMS relative error $\sqrt{7 / 16} = 0.66$, and averaging $M$ groups shrinks the error roughly as $0.66/\sqrt{M}$ (a single average can land up to about twice above it), with no bias floor.
-- **Unsolvable prompts receive zero gradient:** On `8*8` and `9*9` ($r = 0$ for all candidates), $100\%$ of groups produce $\hat{u} = \mathbf{0}$.
+- **与 $\sqrt{(1-p)/(Kp)}$ 精确吻合：** 在 $p \approx 1/8$、$K = 16$ 时，单组估计的 RMS 相对误差为 $\sqrt{7 / 16} = 0.66$，而对 $M$ 组取平均会把误差大致缩减为 $0.66/\sqrt{M}$（单次平均可能高达其两倍左右），且不会停在某个偏差水平上。
+- **无解提示得到零梯度：** 在 `8*8` 和 `9*9` 上（所有候选的 $r = 0$），$100\%$ 的组都给出 $\hat{u} = \mathbf{0}$。
 :::
 
-::: {.slide title="Implementing Episodic REINFORCE on FrozenLake"}
-[Rollout Batching and Surrogate Loss Ascent]{.kicker}
+::: {.slide title="在 FrozenLake 上实现回合式 REINFORCE"}
+[轨迹批量与代理损失上升]{.kicker}
 
-`train_reinforce_tabular` collects $n = 16$ complete episodes into a flat `Batch`, repeats each episode's return $R(\tau_i)$ across its steps via `batch.per_step(R)`, and calls `d2l.policy_step`:
+`train_reinforce_tabular` 把 $n = 16$ 个完整回合收集进一个平坦的 `Batch`，通过 `batch.per_step(R)` 把每个回合的回报 $R(\tau_i)$ 重复到它的各步上，然后调用 `d2l.policy_step`：
 
 @policy-gradient-the-reinforce-estimator-1
 
-- **Why calm ice first:** At the uniform start, slippery ice attenuates each action's directional control by $1/3$, shrinking $\|\nabla_\theta J\|$ three-fold and requiring $9\times$ larger batches for equal signal-to-noise ratio.
+- **为什么先选平静冰面：** 在均匀起点上，湿滑冰面把每个动作的方向控制削弱到 $1/3$，使 $\|\nabla_\theta J\|$ 缩小三倍，为了相同的信噪比需要 $9\times$ 大的批。
 :::
 
-::: {.slide title="Training Trajectories and the Learned Policy Grid" layout="tight"}
-[From Flat Exploration to a Deterministic Shortest Path]{.kicker}
+::: {.slide title="训练轨迹与学到的策略网格" layout="tight"}
+[从平坦探索到确定的最短路径]{.kicker}
 
-Training 12 seeds of `Policy.tabular(16, 4)` over 256 updates on calm FrozenLake shows the characteristic S-curve of policy gradient learning:
+在平静的 FrozenLake 上把 `Policy.tabular(16, 4)` 的 12 个种子训练 256 次更新，显示出策略梯度学习特有的 S 形曲线：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -807,18 +807,18 @@ Training 12 seeds of `Policy.tabular(16, 4)` over 256 updates on calm FrozenLake
 :::
 :::
 
-- **Escape from the initial plateau:** Early batches mostly fail ($\hat{u} = \mathbf{0}$); once a batch hits the goal, Adam boosts those 6 actions and locks onto one of the 6-move shortest paths ($\gamma^5 \approx 0.774$).
+- **逃出初始平台：** 早期批大多失败（$\hat{u} = \mathbf{0}$）；一旦某个批到达目标，Adam 就放大那 6 个动作，并锁定到某条 6 步最短路径上（$\gamma^5 \approx 0.774$）。
 :::
 
-::: {.slide title="The Policy Gradient Theorem"}
-[Causality and Discounted State Occupancy]{.kicker}
+::: {.slide title="策略梯度定理"}
+[因果性与折扣状态占用]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\nabla_\theta J(\theta) = \mathbb{E}_\tau\Big[\sum_{t \geq 0} \gamma^t\,\nabla_\theta \log \pi_\theta(a_t \mid s_t)\,Q^{\pi_\theta}(s_t, a_t)\Big]$$
 
-- **Causality cancellation:** Past rewards $r_{<t}$ are fixed at $s_t$ while $\mathbb{E}_{a_t}[\nabla_\theta \log \pi_\theta(a_t \mid s_t)] = \mathbf{0}$.
-- **State-occupancy weighting:** Scales updates at $s$ by $d_\gamma^{\pi_\theta}(s) = (1-\gamma)\sum_{t \geq 0} \gamma^t \Pr(s_t = s)$.
+- **因果性抵消：** 过去的奖励 $r_{<t}$ 在 $s_t$ 处已经固定，而 $\mathbb{E}_{a_t}[\nabla_\theta \log \pi_\theta(a_t \mid s_t)] = \mathbf{0}$。
+- **状态占用加权：** 按 $d_\gamma^{\pi_\theta}(s) = (1-\gamma)\sum_{t \geq 0} \gamma^t \Pr(s_t = s)$ 缩放 $s$ 处的更新。
 :::
 
 ::: {.col .fig}
@@ -827,73 +827,73 @@ $$\nabla_\theta J(\theta) = \mathbb{E}_\tau\Big[\sum_{t \geq 0} \gamma^t\,\nabla
 :::
 :::
 
-::: {.slide title="Sample Cost of On-Policy Data Collection"}
-[Why REINFORCE Needs Fresh Episodes Every Step]{.kicker}
+::: {.slide title="在策略数据采集的样本代价"}
+[REINFORCE 为何每步都需要新回合]{.kicker}
 
-Because the expectation $\mathbb{E}_{\tau \sim P(\cdot; \theta)}$ is taken under the *current* parameters $\theta$, old trajectories become stale after a single parameter update:
+因为期望 $\mathbb{E}_{\tau \sim P(\cdot; \theta)}$ 是在*当前*参数 $\theta$ 下取的，旧的轨迹在单次参数更新之后就已过时：
 
 @!policy-gradient-on-policy-fresh-data-after-every-update
 
-- **On-policy sample tax:** Reaching $0.70$ batch return takes a median of $32$ updates ($4{,}313$ steps), and 256 updates consume $\approx 27{,}000$ steps—compared with $\approx 3{,}500$ steps for off-policy Q-learning on the same calm lake.
+- **在策略的样本税：** 让批回报达到 $0.70$，中位数需要 $32$ 次更新（$4{,}313$ 步），而 256 次更新消耗约 $27{,}000$ 步——相比之下，同一平静湖面上离策略的 Q-learning 约需 $3{,}500$ 步。
 :::
 
-::: {.slide title="Exact Policy Gradient via Differentiable Linear Solve"}
-[Ground-Truth Reference on FrozenLake]{.kicker}
+::: {.slide title="经由可微线性求解的精确策略梯度"}
+[FrozenLake 上的真值参考]{.kicker}
 
-Because $J(\theta) = V^{\pi_\theta}(s_0) = [(I - \gamma P_{\pi_\theta})^{-1}r_{\pi_\theta}]_{s_0}$ is a smooth rational function of $\theta$, we can differentiate through `linalg.solve` to obtain the exact gradient $\nabla_\theta J(\theta)$:
+因为 $J(\theta) = V^{\pi_\theta}(s_0) = [(I - \gamma P_{\pi_\theta})^{-1}r_{\pi_\theta}]_{s_0}$ 是 $\theta$ 的光滑有理函数，我们可以穿过 `linalg.solve` 求导，得到精确梯度 $\nabla_\theta J(\theta)$：
 
 @!policy-gradient-unbiased-and-how-noisy-1
 
-- **Frozen probe policy:** After 16 updates of seed 3, the probe achieves $J(\theta) = 0.313$ (roughly halfway between the uniform policy's $0.008$ and the $0.774$ ceiling), providing a reference point to measure estimator noise.
+- **冻结的 probe 策略：** 种子 3 经过 16 次更新后，probe 达到 $J(\theta) = 0.313$（大致位于均匀策略的 $0.008$ 与 $0.774$ 天花板之间的一半处），为度量估计量噪声提供了一个参考点。
 :::
 
-::: {.slide title="Measuring REINFORCE Variance Against Exact Grad J"}
-[The 1/sqrt(n) Scaling Law]{.kicker}
+::: {.slide title="对照精确梯度度量 REINFORCE 方差"}
+[1/sqrt(n) 缩放规律]{.kicker}
 
-Drawing 50 independent REINFORCE batch estimates at the frozen probe for batch sizes $n \in \{4, 16, 64\}$ quantifies the severe noise of raw return weighting:
+在冻结的 probe 上，对批量 $n \in \{4, 16, 64\}$ 各抽取 50 个独立的 REINFORCE 批估计，量化了原始回报加权的严重噪声：
 
 @!policy-gradient-unbiased-and-how-noisy-2
 
-- **Nearly four gradient lengths of noise at $n = 4$:** A single 4-episode draw misses $\nabla_\theta J$ by **$3.85\times$ the gradient's norm** (and $3/50$ batches are identically zero); quadrupling $n$ roughly halves the error ($3.85 \to 1.78 \to 0.96$), while the 50-draw mean matches $\textrm{one}/\sqrt{50}$, confirming zero bias.
+- **$n = 4$ 时噪声近四个梯度长度：** 单次 4 回合抽样偏离 $\nabla_\theta J$ 达**梯度范数的 $3.85\times$**（且有 $3/50$ 个批完全为零）；把 $n$ 翻两番大致把误差减半（$3.85 \to 1.78 \to 0.96$），而 50 次抽样的均值与 $\textrm{one}/\sqrt{50}$ 相符，证实偏差为零。
 :::
 
-::: {.slide title="Non-Concavity, Softmax Plateaus, and Locking"}
-[Optimization Landscape of Policy Gradients]{.kicker}
+::: {.slide title="非凹性、softmax 平台与锁定"}
+[策略梯度的优化景观]{.kicker}
 
-Although $J(\theta)$ is non-concave in $\theta$ (even for 1 state and 2 actions, $J(\theta) = \sigma(\theta_1 - \theta_2)$ has flat sigmoid tails), tabular softmax policy gradient has benign global geometry with practical caveats:
+尽管 $J(\theta)$ 在 $\theta$ 上非凹（即使一个状态、两个动作，$J(\theta) = \sigma(\theta_1 - \theta_2)$ 也有平坦的 sigmoid 尾部），表格型 softmax 策略梯度具有良性的全局几何，但带有一些实践上的注意事项：
 
-- **No suboptimal stationary points (Agarwal et al., 2021; Mei et al., 2020):** When $\mu_0(s) > 0$ everywhere, exact tabular softmax gradient ascent converges globally to $\pi^*$.
-- **Vanishing gradient on rare optimal actions (Li et al., 2021):** Because $\partial_{\theta_{s,a}} J \propto \pi_\theta(a \mid s)$, if the optimal action $a^*$ currently has tiny probability $\pi_\theta(a^* \mid s) \ll 1$, plain SGD crawls across an exponential plateau (which Adam's second-moment normalization mitigates).
-- **Premature commitment under noise (Mei et al., 2021):** Large noisy steps can push $\pi_\theta(\cdot \mid s)$ nearly deterministic on a suboptimal action before enough samples arrive to reverse it.
+- **没有次优驻点（Agarwal 等，2021；Mei 等，2020）：** 当处处 $\mu_0(s) > 0$ 时，精确的表格型 softmax 梯度上升全局收敛到 $\pi^*$。
+- **稀有最优动作上的梯度消失（Li 等，2021）：** 因为 $\partial_{\theta_{s,a}} J \propto \pi_\theta(a \mid s)$，如果最优动作 $a^*$ 当前的概率极小（$\pi_\theta(a^* \mid s) \ll 1$），朴素 SGD 会沿着指数级平台爬行（Adam 的二阶矩归一化会缓解这一点）。
+- **噪声下的过早承诺（Mei 等，2021）：** 大的噪声步可能在足够的样本到来以逆转之前，把 $\pi_\theta(\cdot \mid s)$ 推向在次优动作上几乎确定。
 :::
 
-::: {.slide title="Concept Check: Policy Gradients and REINFORCE"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：策略梯度与 REINFORCE"}
+[检验你的理解]{.kicker}
 
-Verify your mastery of the score function, log-derivative cancellation, and variance scaling:
+检验你对得分函数、对数导数抵消以及方差缩放的掌握：
 
-1. **One lucky trajectory:** At the uniform policy ($\pi_\theta(a \mid s) = 1/4$) with batch size $n = 16$, suppose 15 episodes hit holes ($R = 0$) and 1 episode reaches the goal in 6 steps ($R = \gamma^5 \approx 0.774$). What is the REINFORCE update vector $\hat{u}$ at each of the 6 visited states?
-2. **Model-free property:** Where do the transition probabilities $P(s_{t+1} \mid s_t, a_t)$ enter $\nabla_\theta J(\theta)$ if they disappear from $\nabla_\theta \log P(\tau; \theta)$?
-3. **Batch size scaling:** At the frozen probe, a batch of $n = 4$ episodes has relative RMS error $3.85$. Approximately how many episodes per batch are needed to reduce the single-batch relative error below $0.50$?
+1. **一条幸运的轨迹：** 在均匀策略（$\pi_\theta(a \mid s) = 1/4$）、批量 $n = 16$ 下，假设 15 个回合掉进洞（$R = 0$）、1 个回合用 6 步到达目标（$R = \gamma^5 \approx 0.774$）。在 6 个被访问状态中的每一个，REINFORCE 更新向量 $\hat{u}$ 是多少？
+2. **无模型性质：** 如果转移概率 $P(s_{t+1} \mid s_t, a_t)$ 从 $\nabla_\theta \log P(\tau; \theta)$ 中消失了，它们又从哪里进入 $\nabla_\theta J(\theta)$？
+3. **批量缩放：** 在冻结的 probe 上，$n = 4$ 个回合的批相对 RMS 误差为 $3.85$。要让单批相对误差降到 $0.50$ 以下，每批大约需要多少个回合？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Only the single successful episode contributes: at each of its 6 visited states, $\hat{u}_s = \frac{\gamma^5}{16}(\mathbf{e}_{a_t} - \frac{1}{4}\mathbf{1})$, which is $+0.0363$ on the taken action and $-0.0121$ on the other three actions.
-2. $P(s_{t+1} \mid s_t, a_t)$ determines the sampling distribution $P(\tau; \theta)$ over which the expectation $\mathbb{E}_{\tau \sim P(\cdot; \theta)}[\cdots]$ is taken, which the environment simulator executes for us.
-3. Because RMS error scales as $1/\sqrt{n}$, we need $n \approx 4 \times (3.85 / 0.50)^2 \approx 4 \times 59.3 \approx 237$ episodes per batch, motivating variance reduction via baselines in §{sec_baselines}.
+1. 只有那一个成功的回合有贡献：在它访问的 6 个状态中的每一个，$\hat{u}_s = \frac{\gamma^5}{16}(\mathbf{e}_{a_t} - \frac{1}{4}\mathbf{1})$，即所取动作上为 $+0.0363$，其他三个动作上为 $-0.0121$。
+2. $P(s_{t+1} \mid s_t, a_t)$ 决定了期望 $\mathbb{E}_{\tau \sim P(\cdot; \theta)}[\cdots]$ 所取的采样分布 $P(\tau; \theta)$，而这个分布是由环境模拟器为我们执行的。
+3. 因为 RMS 误差按 $1/\sqrt{n}$ 缩放，我们需要每批 $n \approx 4 \times (3.85 / 0.50)^2 \approx 4 \times 59.3 \approx 237$ 个回合，这促使我们在 §{sec_baselines} 中用基线来降低方差。
 :::
 :::
 
-::: {.slide title="Summary: Policy Gradient Foundations"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：策略梯度基础"}
+[要点回顾]{.kicker}
 
-| Concept | Mathematical Formula | Role & Practical Takeaway |
+| 概念 | 数学公式 | 作用与实践要点 |
 |:--|:--|:--|
-| **Softmax score function** | $\nabla_{\theta_s} \log \pi_\theta(a \mid s) = \mathbf{e}_a - \pi_\theta(\cdot \mid s)$ | Zero-sum vector that boosts chosen action $a$ and suppresses others |
-| **Log-derivative trick** | $\nabla_\theta P(\tau; \theta) = P(\tau; \theta)\,\nabla_\theta \log P(\tau; \theta)$ | Converts gradient of an expectation into an expectation of a score |
-| **Kernel cancellation** | $\nabla_\theta \log P(\tau; \theta) = \sum_{t=0}^{T-1} \nabla_\theta \log \pi_\theta(a_t \mid s_t)$ | Eliminates unknown dynamics $P(s' \mid s, a)$ from the gradient estimator |
-| **REINFORCE estimator** | $\hat{u} = \frac{1}{n}\sum_{i=1}^n R(\tau_i)\sum_{t=0}^{T_i-1} \nabla_\theta \log \pi_\theta(a_t^i \mid s_t^i)$ | Unbiased on-policy Monte Carlo gradient; high variance ($O(1/\sqrt{n})$) |
-| **Policy gradient theorem** | $\nabla_\theta J = \mathbb{E}_\tau[\sum_{t \geq 0} \gamma^t \nabla_\theta \log \pi_\theta(a_t \mid s_t) Q^{\pi_\theta}(s_t, a_t)]$ | Proves past rewards $r_{<t}$ have zero expected product with step-$t$ score |
+| **softmax 得分函数** | $\nabla_{\theta_s} \log \pi_\theta(a \mid s) = \mathbf{e}_a - \pi_\theta(\cdot \mid s)$ | 零和向量，抬高所选动作 $a$ 并抑制其他动作 |
+| **对数导数技巧** | $\nabla_\theta P(\tau; \theta) = P(\tau; \theta)\,\nabla_\theta \log P(\tau; \theta)$ | 把期望的梯度转换成得分的期望 |
+| **核抵消** | $\nabla_\theta \log P(\tau; \theta) = \sum_{t=0}^{T-1} \nabla_\theta \log \pi_\theta(a_t \mid s_t)$ | 从梯度估计量中消去未知动力学 $P(s' \mid s, a)$ |
+| **REINFORCE 估计量** | $\hat{u} = \frac{1}{n}\sum_{i=1}^n R(\tau_i)\sum_{t=0}^{T_i-1} \nabla_\theta \log \pi_\theta(a_t^i \mid s_t^i)$ | 无偏的在策略蒙特卡洛梯度；高方差（$O(1/\sqrt{n})$） |
+| **策略梯度定理** | $\nabla_\theta J = \mathbb{E}_\tau[\sum_{t \geq 0} \gamma^t \nabla_\theta \log \pi_\theta(a_t \mid s_t) Q^{\pi_\theta}(s_t, a_t)]$ | 证明过去的奖励 $r_{<t}$ 与第 $t$ 步得分的期望乘积为零 |
 :::
 

@@ -1,11 +1,11 @@
-# Optimal Control, LQR, and Model Predictive Control
+# 最优控制、LQR 与模型预测控制
 :label:`sec_optimal_control`
 
-Dynamic programming (:numref:`sec_valueiter`) solved the slippery lake by sweeping a table of sixteen state values until Bellman's optimality equation held at every cell, and every method since, from Q-learning to behavior cloning, has kept one table row per state. What happens when the state is a continuous vector $\mathbf{x}_t \in \mathbb{R}^d$ of positions, angles, and velocities, as in the vehicle of :numref:`sec_mdp`, and the action is a continuous control $\mathbf{u}_t \in \mathbb{R}^m$ that acts through known dynamics $\mathbf{x}_{t+1} = f(\mathbf{x}_t, \mathbf{u}_t)$? Grids do not scale: partitioning each of $d$ coordinates into $100$ bins produces $100^d$ cells, Bellman's *curse of dimensionality* :cite:`BellmanDPBook`.
+动态规划（:numref:`sec_valueiter`）通过反复扫过一张含十六个状态值的表格，直到 贝尔曼 最优方程在每个格子都成立，从而解决了湿滑坡面问题；此后的一切方法，从 Q-learning 到行为克隆，都保持着每状态一行的表格。当状态是位置、角度与速度组成的连续向量 $\mathbf{x}_t \in \mathbb{R}^d$（如 :numref:`sec_mdp` 中的车辆），动作是经由已知动力学 $\mathbf{x}_{t+1} = f(\mathbf{x}_t, \mathbf{u}_t)$ 起作用的连续控制 $\mathbf{u}_t \in \mathbb{R}^m$ 时，会发生什么？网格无法扩展：把 $d$ 个坐标各分成 $100$ 个区间就会产生 $100^d$ 个格子，这正是 贝尔曼 的*维数灾难* :cite:`BellmanDPBook`。
 
-Control theory solved this problem in continuous state and action spaces long before deep reinforcement learning, starting from an algebraic observation due to :citet:`Kalman.1960`. When the transition dynamics are linear in the state and control, and the one-step cost is quadratic in both, Bellman's backward dynamic programming preserves the quadratic form of the value function at every step. Instead of a table of $100^d$ entries, the exact value function $V_t(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_t \mathbf{x}$ is parameterized by a symmetric $d \times d$ matrix $\mathbf{P}_t$ with $d(d+1)/2$ independent numbers. The Bellman backup reduces to the *Riccati recursion*, and the optimal policy is a linear state-feedback law $\mathbf{u}_t^* = -\mathbf{K}_t \mathbf{x}_t$: the *Linear-Quadratic Regulator* (LQR) :cite:`Kalman.1960,Anderson.Moore.2007`.
+控制理论早在深度强化学习之前，就已在连续状态与动作空间中解决了这一问题，起点是 :citet:`Kalman.1960` 的一个代数观察。当转移动力学对状态与控制都是线性的、一步代价对二者都是二次的，贝尔曼 的后向动态规划在每一步都保持价值函数的二次型。精确价值函数 $V_t(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_t \mathbf{x}$ 由一个对称的 $d \times d$ 矩阵 $\mathbf{P}_t$ 参数化，只含 $d(d+1)/2$ 个独立数，而非 $100^d$ 个条目的表格。贝尔曼备份约化为 *Riccati 递归*，最优策略则是线性状态反馈律 $\mathbf{u}_t^* = -\mathbf{K}_t \mathbf{x}_t$：这就是*线性二次调节器*（LQR） :cite:`Kalman.1960,Anderson.Moore.2007`。
 
-Most physical systems are nonlinear, and actuators saturate. Two ideas extend LQR to nonlinear continuous control and form the backbone of modern trajectory optimization and robotics :cite:`Tedrake.2023,Bertsekas.2025`. First, *iterative LQR* (iLQR) :cite:`Li.Todorov.2004` repeatedly linearizes the nonlinear dynamics and quadratizes the cost around a candidate trajectory, solving a time-varying LQR problem in the backward pass to improve the trajectory in the forward pass. Second, *Model Predictive Control* (MPC) :cite:`Rawlings.Mayne.Diehl.2017` turns finite-horizon trajectory optimization into a closed-loop policy: at every step $t$, it re-solves the control problem over a receding lookahead horizon from the current measured state $\mathbf{x}_t$, applies only the first control $\mathbf{u}_{t|t}^*$, and re-plans at step $t+1$. This section develops LQR, iLQR, and receding-horizon MPC, showing where local linear feedback suffices, where nonlinear energy pumping is required, and how MPC sets the stage for planning with learned neural dynamics in :numref:`sec_model_based`.
+大多数物理系统是非线性的，而且执行器会饱和。两个想法把 LQR 扩展到非线性连续控制，构成现代轨迹优化与机器人技术的骨干 :cite:`Tedrake.2023,Bertsekas.2025`。第一，*迭代 LQR*（iLQR） :cite:`Li.Todorov.2004` 反复在候选轨迹附近线性化非线性动力学、二次化代价，在后向扫描中求解一个时变 LQR 问题，再于前向扫描中改进轨迹。第二，*模型预测控制*（MPC） :cite:`Rawlings.Mayne.Diehl.2017` 把有限时域轨迹优化变成闭环策略：在每一步 $t$，它从当前测量状态 $\mathbf{x}_t$ 出发，在一段不断前移的预测时域上重新求解控制问题，只施加第一个控制 $\mathbf{u}_{t|t}^*$，并在第 $t+1$ 步重新规划。本节发展 LQR、iLQR 与前移时域 MPC，说明局部线性反馈何时足够、何时必须做非线性能量注入，以及 MPC 如何为 :numref:`sec_model_based` 中用学习到的神经动力学进行规划铺路。
 
 ```{.python .input #optimal-control-imports}
 %%tab pytorch
@@ -28,30 +28,30 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Linear-Quadratic Regulation
+## 线性二次调节
 
-### State-Space Dynamics and Quadratic Costs
+### 状态空间动力学与二次代价
 
-In control notation, a continuous state is written $\mathbf{x}_t \in \mathbb{R}^d$ and an action (or control input) is written $\mathbf{u}_t \in \mathbb{R}^m$. Whereas reinforcement learning maximizes a reward $r(\mathbf{x}_t, \mathbf{u}_t)$, optimal control minimizes a stage cost $c(\mathbf{x}_t, \mathbf{u}_t) = -r(\mathbf{x}_t, \mathbf{u}_t)$. A discrete-time linear system evolves as
+在控制记号中，连续状态写作 $\mathbf{x}_t \in \mathbb{R}^d$，动作（或控制输入）写作 $\mathbf{u}_t \in \mathbb{R}^m$。强化学习最大化奖励 $r(\mathbf{x}_t, \mathbf{u}_t)$，而最优控制最小化阶段代价 $c(\mathbf{x}_t, \mathbf{u}_t) = -r(\mathbf{x}_t, \mathbf{u}_t)$。离散时间线性系统按
 
 $$\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t,$$
 :eqlabel:`eq_lqr_dynamics`
 
-where $\mathbf{A} \in \mathbb{R}^{d \times d}$ is the state-transition matrix and $\mathbf{B} \in \mathbb{R}^{d \times m}$ is the control-input matrix (the discrete-time counterpart of the linear ODEs in :numref:`sec_mdl-odes-solvers`). The target state is the origin $\mathbf{x} = \mathbf{0}$. Over a finite horizon of $H$ steps, we minimize the total quadratic cost
+演化，其中 $\mathbf{A} \in \mathbb{R}^{d \times d}$ 是状态转移矩阵，$\mathbf{B} \in \mathbb{R}^{d \times m}$ 是控制输入矩阵（即 :numref:`sec_mdl-odes-solvers` 中线性 ODE 的离散时间对应物）。目标状态是原点 $\mathbf{x} = \mathbf{0}$。在 $H$ 步的有限时域上，我们最小化总二次代价
 
 $$J(\mathbf{x}_0, \mathbf{u}_{0:H-1}) = \sum_{t=0}^{H-1} \big(\mathbf{x}_t^\top \mathbf{Q}\mathbf{x}_t + \mathbf{u}_t^\top \mathbf{R}\mathbf{u}_t\big) + \mathbf{x}_H^\top \mathbf{Q}_H \mathbf{x}_H,$$
 :eqlabel:`eq_lqr_cost`
 
-where $\mathbf{Q} \succeq \mathbf{0}$ and $\mathbf{Q}_H \succeq \mathbf{0}$ are symmetric positive-semidefinite $d \times d$ state-cost matrices, and $\mathbf{R} \succ \mathbf{0}$ is a symmetric positive-definite $m \times m$ control-cost matrix. Requiring $\mathbf{R} \succ \mathbf{0}$ ensures that large control efforts always carry a positive penalty, so the one-step minimization over $\mathbf{u}_t$ has a unique finite solution.
+其中 $\mathbf{Q} \succeq \mathbf{0}$ 与 $\mathbf{Q}_H \succeq \mathbf{0}$ 是对称半正定的 $d \times d$ 状态代价矩阵，$\mathbf{R} \succ \mathbf{0}$ 是对称正定的 $m \times m$ 控制代价矩阵。要求 $\mathbf{R} \succ \mathbf{0}$ 保证大的控制努力总带有正惩罚，因此对 $\mathbf{u}_t$ 的一步最小化有唯一的有限解。
 
-### Exact Continuous Dynamic Programming and the Riccati Recursion
+### 精确的连续动态规划与 Riccati 递归
 
-Let $V_t(\mathbf{x})$ be the optimal cost-to-go from state $\mathbf{x}$ at step $t \in \{0, \ldots, H\}$. At the terminal step $t = H$, no control remains and $V_H(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_H \mathbf{x}$ with $\mathbf{P}_H = \mathbf{Q}_H$. Moving backward from $t+1$ to $t$, the finite-horizon form of Bellman's optimality equation (:numref:`sec_valueiter`) states that
+设 $V_t(\mathbf{x})$ 为从第 $t \in \{0, \ldots, H\}$ 步的状态 $\mathbf{x}$ 出发的最优代价。在终止步 $t = H$，已无控制可用，且 $V_H(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_H \mathbf{x}$，其中 $\mathbf{P}_H = \mathbf{Q}_H$。从 $t+1$ 向后推到 $t$，贝尔曼 最优方程（:numref:`sec_valueiter`）的有限时域形式表明
 
 $$V_t(\mathbf{x}) = \min_{\mathbf{u} \in \mathbb{R}^m} \Big\{ \mathbf{x}^\top \mathbf{Q}\mathbf{x} + \mathbf{u}^\top \mathbf{R}\mathbf{u} + V_{t+1}(\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}) \Big\}.$$
 :eqlabel:`eq_lqr_bellman`
 
-Suppose by backward induction that $V_{t+1}(\mathbf{x}') = {\mathbf{x}'}^\top \mathbf{P}_{t+1} \mathbf{x}'$ for a symmetric positive-semidefinite matrix $\mathbf{P}_{t+1} \succeq \mathbf{0}$. Substituting $\mathbf{x}' = \mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}$ expands the bracketed action-value function $Q_t(\mathbf{x}, \mathbf{u})$ into a strictly convex quadratic in $\mathbf{u}$:
+假设由后向归纳可得 $V_{t+1}(\mathbf{x}') = {\mathbf{x}'}^\top \mathbf{P}_{t+1} \mathbf{x}'$，其中 $\mathbf{P}_{t+1} \succeq \mathbf{0}$ 为对称半正定矩阵。代入 $\mathbf{x}' = \mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}$，把括号中的动作价值函数 $Q_t(\mathbf{x}, \mathbf{u})$ 展开成关于 $\mathbf{u}$ 的严格凸二次函数：
 
 $$
 \begin{aligned}
@@ -60,16 +60,16 @@ Q_t(\mathbf{x}, \mathbf{u}) &= \mathbf{x}^\top(\mathbf{Q} + \mathbf{A}^\top \mat
 \end{aligned}
 $$
 
-Setting the gradient with respect to $\mathbf{u}$ to zero,
+对 $\mathbf{u}$ 求梯度并令其为零，
 
 $$\nabla_{\mathbf{u}} Q_t(\mathbf{x}, \mathbf{u}) = 2(\mathbf{R} + \mathbf{B}^\top \mathbf{P}_{t+1}\mathbf{B})\mathbf{u} + 2\mathbf{B}^\top \mathbf{P}_{t+1}\mathbf{A}\mathbf{x} = \mathbf{0},$$
 
-yields the unique optimal control in closed form:
+即得到闭形式的唯一最优控制：
 
 $$\mathbf{u}_t^* = -\mathbf{K}_t \mathbf{x}_t, \qquad \mathbf{K}_t = (\mathbf{R} + \mathbf{B}^\top \mathbf{P}_{t+1}\mathbf{B})^{-1} \mathbf{B}^\top \mathbf{P}_{t+1}\mathbf{A}.$$
 :eqlabel:`eq_lqr_gain`
 
-Substituting $\mathbf{u} = -\mathbf{K}_t \mathbf{x}$ back into $Q_t(\mathbf{x}, \mathbf{u})$ confirms that $V_t(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_t \mathbf{x}$ remains purely quadratic, where $\mathbf{P}_t$ obeys the backward *discrete-time Riccati recursion*:
+把 $\mathbf{u} = -\mathbf{K}_t \mathbf{x}$ 代回 $Q_t(\mathbf{x}, \mathbf{u})$ 即可确认 $V_t(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_t \mathbf{x}$ 仍是纯二次的，其中 $\mathbf{P}_t$ 服从后向 *离散时间 Riccati 递归*：
 
 $$
 \begin{aligned}
@@ -79,22 +79,22 @@ $$
 $$
 :eqlabel:`eq_riccati_recursion`
 
-The recursion runs backward once, from $\mathbf{P}_H = \mathbf{Q}_H$, and needs no state to do so. Running the system is then cheap: at each step the controller measures $\mathbf{x}_t$ and multiplies it by a stored gain, as :numref:`fig_rl_lqr_loop` shows.
+这条递归从 $\mathbf{P}_H = \mathbf{Q}_H$ 出发向后运行一次，且不需要任何状态。此后运行系统便很便宜：每个状态控制器测量 $\mathbf{x}_t$ 并乘以一个存储的增益，如 :numref:`fig_rl_lqr_loop` 所示。
 
-![LQR in closed loop. The controller multiplies the measured state $\mathbf{x}_t$ by the gain $-\mathbf{K}_t$, the system (the *plant*, in control terms) responds with the next state, and that state is measured in turn. All gains are computed by the backward Riccati recursion before the loop starts.](../img/mdl-rl-lqr-loop.svg)
+![LQR 闭环。控制器把测量状态 $\mathbf{x}_t$ 乘以增益 $-\mathbf{K}_t$，系统（控制术语中的*对象*）以下一状态响应，而该状态又被依次测量。所有增益都在回路开始前由后向 Riccati 递归算出。](../img/mdl-rl-lqr-loop.svg)
 :label:`fig_rl_lqr_loop`
 
-Three properties of :eqref:`eq_lqr_gain` and :eqref:`eq_riccati_recursion` deserve emphasis:
+:eqref:`eq_lqr_gain` 与 :eqref:`eq_riccati_recursion` 有三个性质值得强调：
 
-1. **No curse of dimensionality:** Each Bellman backup replaces a minimization over an infinite action space $\mathbb{R}^m$ and all states $\mathbb{R}^d$ by $O(d^3 + m^3)$ matrix operations on $\mathbf{P}_{t+1}$.
-2. **Linear feedback gain:** The optimal policy $\pi_t^*(\mathbf{x}) = -\mathbf{K}_t \mathbf{x}$ is linear in the state, and the gain matrix $\mathbf{K}_t \in \mathbb{R}^{m \times d}$ depends only on $(\mathbf{A}, \mathbf{B}, \mathbf{Q}, \mathbf{R})$, not on the initial state $\mathbf{x}_0$.
-3. **Certainty equivalence:** Even if zero-mean independent noise $\mathbf{w}_t$ with covariance $\boldsymbol{\Sigma}$ is added to the transition ($\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t + \mathbf{w}_t$), the cross term $\mathbb{E}[\mathbf{w}_t^\top \mathbf{P}_{t+1}(\mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t)]$ vanishes, adding only the constant $\textrm{tr}(\mathbf{P}_{t+1}\boldsymbol{\Sigma})$ to the value function while leaving the optimal feedback matrix $\mathbf{K}_t$ unchanged (exercise :exref:`ex_optimal-control-certainty-equivalence`).
+1. **没有维数灾难：** 每个 贝尔曼备份都把对无穷动作空间 $\mathbb{R}^m$ 与所有状态 $\mathbb{R}^d$ 的最小化，替换为对 $\mathbf{P}_{t+1}$ 的 $O(d^3 + m^3)$ 次矩阵运算。
+2. **线性反馈增益：** 最优策略 $\pi_t^*(\mathbf{x}) = -\mathbf{K}_t \mathbf{x}$ 对状态是线性的，且增益矩阵 $\mathbf{K}_t \in \mathbb{R}^{m \times d}$ 只依赖 $(\mathbf{A}, \mathbf{B}, \mathbf{Q}, \mathbf{R})$，不依赖初始状态 $\mathbf{x}_0$。
+3. **确定性等价：** 即使给转移加上零均值独立噪声 $\mathbf{w}_t$（协方差 $\boldsymbol{\Sigma}$），即 $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t + \mathbf{w}_t$，交叉项 $\mathbb{E}[\mathbf{w}_t^\top \mathbf{P}_{t+1}(\mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t)]$ 也会消失，只给价值函数加上常数 $\textrm{tr}(\mathbf{P}_{t+1}\boldsymbol{\Sigma})$，而最优反馈矩阵 $\mathbf{K}_t$ 保持不变（练习 :exref:`ex_optimal-control-certainty-equivalence`）。
 
-As the horizon $H \to \infty$ (under standard controllability and observability conditions), $\mathbf{P}_t$ converges to a stationary solution $\mathbf{P}_\infty$ of the *Discrete Algebraic Riccati Equation* (DARE), and the time-invariant controller $\mathbf{u}_t = -\mathbf{K}_\infty \mathbf{x}_t$ stabilizes the closed-loop dynamics $\mathbf{x}_{t+1} = (\mathbf{A} - \mathbf{B}\mathbf{K}_\infty)\mathbf{x}_t$ so that every eigenvalue of $\mathbf{A} - \mathbf{B}\mathbf{K}_\infty$ lies strictly inside the unit circle, $\rho(\mathbf{A} - \mathbf{B}\mathbf{K}_\infty) < 1$.
+当时域 $H \to \infty$（在标准可控性与可观测性条件下），$\mathbf{P}_t$ 收敛到 *离散代数 Riccati 方程*（DARE）的一个稳态解 $\mathbf{P}_\infty$，而时不变控制器 $\mathbf{u}_t = -\mathbf{K}_\infty \mathbf{x}_t$ 使闭环动力学 $\mathbf{x}_{t+1} = (\mathbf{A} - \mathbf{B}\mathbf{K}_\infty)\mathbf{x}_t$ 稳定，$\mathbf{A} - \mathbf{B}\mathbf{K}_\infty$ 的每个特征值都严格落在单位圆内：$\rho(\mathbf{A} - \mathbf{B}\mathbf{K}_\infty) < 1$。
 
-### The Double Integrator
+### 双积分器
 
-We test `riccati_lqr` on the vehicle from the state-augmentation example of :numref:`sec_mdp`: a unit mass moving along a line with state $\mathbf{x}_t = (p_t, v_t)^\top$ (position and velocity), control $u_t$ (acceleration), and time step $\Delta t = 0.1$. By Newton's laws, $p_{t+1} = p_t + v_t \Delta t + \frac{1}{2} u_t \Delta t^2$ and $v_{t+1} = v_t + u_t \Delta t$. We penalize position and velocity deviations with $\mathbf{Q} = \textrm{diag}(1.0, 0.1)$ and sweep the control-effort weight $r_u \in \{0.01, 0.10, 1.00\}$ in $\mathbf{R} = [r_u]$:
+我们在 :numref:`sec_mdp` 状态增广示例中的车辆上测试 `riccati_lqr`：一个沿直线运动的单位质量，状态 $\mathbf{x}_t = (p_t, v_t)^\top$（位置与速度），控制 $u_t$（加速度），时间步 $\Delta t = 0.1$。由牛顿定律，$p_{t+1} = p_t + v_t \Delta t + \frac{1}{2} u_t \Delta t^2$，$v_{t+1} = v_t + u_t \Delta t$。我们用 $\mathbf{Q} = \textrm{diag}(1.0, 0.1)$ 惩罚位置与速度偏差，并在 $\mathbf{R} = [r_u]$ 中扫描控制努力权重 $r_u \in \{0.01, 0.10, 1.00\}$：
 
 ```{.python .input #optimal-control-riccati-lqr}
 %%tab pytorch, jax
@@ -123,7 +123,7 @@ for ru in (0.01, 0.10, 1.00):
           f'P_00={P_inf[0, 0]:5.2f}  rho(A - B K)={rho:.3f}')
 ```
 
-We can also plot the closed-loop position trajectories $p_t$ starting from $\mathbf{x}_0 = (1, 0)^\top$ under the three control-effort penalties:
+我们还可以画出在三种控制努力惩罚下、从 $\mathbf{x}_0 = (1, 0)^\top$ 出发的闭环位置轨迹 $p_t$：
 
 ```{.python .input #optimal-control-riccati-plot}
 %%tab pytorch, jax
@@ -139,13 +139,13 @@ d2l.plot(steps_di, trajs, 'time (s)', 'position $p_t$',
          legend=['R = 0.01', 'R = 0.10', 'R = 1.00'], figsize=(5, 3))
 ```
 
-Look at the two components of the stationary feedback law $u_t^* = -k_p p_t - k_v v_t$: dynamic programming has automatically derived a *proportional-derivative* (PD) controller, pushing back against the position error $p_t$ with gain $k_p$ and damping the velocity $v_t$ with gain $k_v$. When control effort is cheap ($R = 0.01$), LQR chooses aggressive gains $\mathbf{K}_\infty = [7.613, 4.585]$ that contract the state norm at rate $\rho(\mathbf{A} - \mathbf{B}\mathbf{K}_\infty) = 0.761$ per step; when control effort is expensive ($R = 1.00$), it uses gentle accelerations $\mathbf{K}_\infty = [0.930, 1.395]$ with contraction rate $\rho = 0.930$ and a higher cumulative cost $V_0(\mathbf{x}_0) = \mathbf{x}_0^\top \mathbf{P}_\infty \mathbf{x}_0$ ($P_{00} = 15.00$ vs. $6.02$).
+考察稳态反馈律 $u_t^* = -k_p p_t - k_v v_t$ 的两个分量：动态规划自动导出了一个*比例-微分*（PD）控制器，以增益 $k_p$ 抵抗位置误差 $p_t$，以增益 $k_v$ 阻尼速度 $v_t$。当控制努力便宜（$R = 0.01$）时，LQR 选择激进增益 $\mathbf{K}_\infty = [7.613, 4.585]$，以每步 $\rho(\mathbf{A} - \mathbf{B}\mathbf{K}_\infty) = 0.761$ 的速率收缩状态范数；当控制努力昂贵（$R = 1.00$）时，它使用温和的加速度 $\mathbf{K}_\infty = [0.930, 1.395]$，收缩速率 $\rho = 0.930$，累计代价 $V_0(\mathbf{x}_0) = \mathbf{x}_0^\top \mathbf{P}_\infty \mathbf{x}_0$ 更高（$P_{00} = 15.00$ 对 $6.02$）。
 
-## Linearizing a Nonlinear System Around an Equilibrium
+## 在平衡点附近线性化非线性系统
 
-### Analytical Linearization of `Pendulum-v1`
+### `Pendulum-v1` 的解析线性化
 
-Now consider a physical benchmark that will accompany us through the rest of this chapter and :numref:`chap_deep_rl`: the inverted pendulum (`Pendulum-v1`). A rigid rod of mass $m = 1$ and length $l = 1$ is pivoted at one end under gravity $g = 10$ and driven by a bounded motor torque $u_t \in [-2, 2]$. Its continuous state is $\mathbf{x}_t = (\vartheta_t, \dot\vartheta_t)^\top$, where $\vartheta_t$ is the angle measured from the upright vertical ($\vartheta = 0$ upright, $\vartheta = \pi$ hanging straight down) and $\dot\vartheta_t \in [-8, 8]$ is the angular velocity. Because the peak gravitational torque at the horizontal ($\vartheta = \pi/2$) is $mgl/2 = 5 > 2$, the motor is *underactuated*: it cannot lift the rod directly from the bottom to the top in a single push. Over one simulator step of $\Delta t = 0.05\text{ s}$, the semi-implicit Euler transition $\mathbf{x}_{t+1} = f(\mathbf{x}_t, u_t)$ is
+现在考虑一个将陪伴我们走完本章其余部分与 :numref:`chap_deep_rl` 的物理基准：倒立摆（`Pendulum-v1`）。一根质量 $m = 1$、长度 $l = 1$ 的刚性杆，一端铰接于重力 $g = 10$ 之下，由有界电机转矩 $u_t \in [-2, 2]$ 驱动。其连续状态为 $\mathbf{x}_t = (\vartheta_t, \dot\vartheta_t)^\top$，其中 $\vartheta_t$ 是相对竖直方向测得的角度（$\vartheta = 0$ 为竖直，$\vartheta = \pi$ 为竖直向下），$\dot\vartheta_t \in [-8, 8]$ 是角速度。因为水平位置（$\vartheta = \pi/2$）处的峰值重力矩为 $mgl/2 = 5 > 2$，电机是*欠驱动*的：它无法一次推动就把杆从底部举到顶部。在一个仿真步 $\Delta t = 0.05\text{ s}$ 上，半隐式欧拉转移 $\mathbf{x}_{t+1} = f(\mathbf{x}_t, u_t)$ 为
 
 $$
 \begin{aligned}
@@ -155,9 +155,9 @@ $$
 $$
 :eqlabel:`eq_pendulum_discrete`
 
-with angular velocity clipped to $[-8, 8]$. Each step incurs the quadratic stage cost $c(\vartheta_t, \dot\vartheta_t, u_t) = \vartheta_t^2 + 0.1\,\dot\vartheta_t^2 + 0.001\,u_t^2$ (with $\vartheta_t$ wrapped to $[-\pi, \pi]$, corresponding to $\mathbf{Q} = \textrm{diag}(1.0, 0.1)$ and $\mathbf{R} = [[0.001]]$), or equivalently emits the reward $r_t = -c(\vartheta_t, \dot\vartheta_t, u_t)$. Standard benchmark episodes run for $200$ steps ($10\text{ s}$): an uncontrolled pendulum scores around $-1{,}200$ to $-1{,}500$, whereas a controller that swings the rod up and balances it upright averages about $-200$ or better over the benchmark's random starting states. Here we plan directly with the known equations of motion :eqref:`eq_pendulum_discrete`; :numref:`sec_deeprl`, :numref:`sec_sac`, and :numref:`sec_model_based` will return to this exact pendulum benchmark when the agent must act or learn a dynamics model without knowing the physics.
+其中角速度被裁剪到 $[-8, 8]$。每步承担二次阶段代价 $c(\vartheta_t, \dot\vartheta_t, u_t) = \vartheta_t^2 + 0.1\,\dot\vartheta_t^2 + 0.001\,u_t^2$（$\vartheta_t$ 折绕到 $[-\pi, \pi]$，对应 $\mathbf{Q} = \textrm{diag}(1.0, 0.1)$ 与 $\mathbf{R} = [[0.001]]$），或等价地发出奖励 $r_t = -c(\vartheta_t, \dot\vartheta_t, u_t)$。标准基准回合运行 $200$ 步（$10\text{ s}$）：不受控的摆得分约在 $-1{,}200$ 到 $-1{,}500$ 之间，而一个把杆荡起并竖直保持的控制器，在基准的随机起始状态下平均约 $-200$ 或更好。这里我们直接用已知的运动方程 :eqref:`eq_pendulum_discrete` 做规划；当智能体必须在不了解物理的情况下行动或学习动力学模型时，:numref:`sec_deeprl`、:numref:`sec_sac` 与 :numref:`sec_model_based` 将回到这个完全相同的摆基准。
 
-The upright posture $\mathbf{x}^* = (0, 0)^\top$ with zero torque $u^* = 0$ is a fixed point, $f(\mathbf{x}^*, u^*) = \mathbf{x}^*$. Near any reference pair $(\bar{\mathbf{x}}, \bar{u})$, a first-order Taylor expansion approximates the nonlinear transition by a local linear model in the deviations $\delta\mathbf{x}_t = \mathbf{x}_t - \bar{\mathbf{x}}$ and $\delta u_t = u_t - \bar{u}$:
+竖直姿态 $\mathbf{x}^* = (0, 0)^\top$ 配零转矩 $u^* = 0$ 是一个不动点，$f(\mathbf{x}^*, u^*) = \mathbf{x}^*$。在任何参考对 $(\bar{\mathbf{x}}, \bar{u})$ 附近，一阶泰勒展开用偏差 $\delta\mathbf{x}_t = \mathbf{x}_t - \bar{\mathbf{x}}$ 与 $\delta u_t = u_t - \bar{u}$ 把非线性转移近似为局部线性模型：
 
 $$
 \begin{aligned}
@@ -167,7 +167,7 @@ f(\mathbf{x}_t, u_t) - f(\bar{\mathbf{x}}, \bar{u}) &\approx \mathbf{A}(\bar{\ma
 $$
 :eqlabel:`eq_local_linearization`
 
-Differentiating :eqref:`eq_pendulum_discrete` with respect to $(\vartheta_t, \dot\vartheta_t)$ and $u_t$ yields $\partial\dot\vartheta_{t+1}/\partial\vartheta_t = \frac{3g}{2l}\cos(\vartheta_t)\Delta t$ and $\partial\dot\vartheta_{t+1}/\partial u_t = \frac{3}{ml^2}\Delta t$:
+对 :eqref:`eq_pendulum_discrete` 关于 $(\vartheta_t, \dot\vartheta_t)$ 与 $u_t$ 求导，得到 $\partial\dot\vartheta_{t+1}/\partial\vartheta_t = \frac{3g}{2l}\cos(\vartheta_t)\Delta t$ 与 $\partial\dot\vartheta_{t+1}/\partial u_t = \frac{3}{ml^2}\Delta t$：
 
 ```{.python .input #optimal-control-upright-lqr}
 %%tab pytorch, jax
@@ -191,11 +191,11 @@ print(f'LQR gain K_inf:          [{K_lqr[0]:.3f}, {K_lqr[1]:.3f}]')
 print(f'closed-loop eigenvalues: {eigs_closed[0]:.4f}, {eigs_closed[1]:.4f}')
 ```
 
-At the upright fixed point, the open-loop Jacobian $\mathbf{A}$ has an unstable eigenvalue $\lambda_1 = 1.2133 > 1$: any small tilt grows exponentially at over $21\%$ per step, as seen in the phase portrait of :numref:`sec_mdl-odes-solvers`. Solving the Riccati recursion with `Pendulum-v1`'s cost matrices $\mathbf{Q} = \textrm{diag}(1, 0.1)$ and $\mathbf{R} = [[0.001]]$ produces the feedback gain $\mathbf{K}_\infty = [19.693, 5.263]$, which pulls both closed-loop eigenvalues inside the unit circle ($\lambda_1 = 0.8537, \lambda_2 = 0.2467$).
+在竖直不动点，开环 Jacobian $\mathbf{A}$ 有一个不稳定特征值 $\lambda_1 = 1.2133 > 1$：任何小倾角都以每步超过 $21\%$ 的速率指数增长，正如 :numref:`sec_mdl-odes-solvers` 的相图所示。用 `Pendulum-v1` 的代价矩阵 $\mathbf{Q} = \textrm{diag}(1, 0.1)$ 与 $\mathbf{R} = [[0.001]]$ 求解 Riccati 递归，得到反馈增益 $\mathbf{K}_\infty = [19.693, 5.263]$，它把两个闭环特征值都拉进单位圆内（$\lambda_1 = 0.8537, \lambda_2 = 0.2467$）。
 
-### Torque Saturation and the Basin of Attraction
+### 转矩饱和与吸引盆地
 
-How far from the top can this linear controller catch the pendulum when the motor torque is clipped to $[-2, 2]$? The gravitational torque pulling the pendulum down is $\frac{1}{2}mgl\sin\vartheta = 5\sin\vartheta$, whereas the motor supplies at most $|u| = 2$. Once $|\vartheta| > \arcsin(2/5) \approx 0.412\text{ rad}$ ($23.6^\circ$), gravity exceeds the peak holding torque of the motor. We test the clipped LQR policy $u_t = \textrm{clip}(-\mathbf{K}_\infty \mathbf{x}_t, -2, 2)$ on the full nonlinear pendulum from five starting angles $\vartheta_0$ at rest:
+当电机转矩被裁剪到 $[-2, 2]$ 时，这个线性控制器能在离顶部多远的地方接住摆？把摆往下拉的重力矩是 $\frac{1}{2}mgl\sin\vartheta = 5\sin\vartheta$，而电机至多提供 $|u| = 2$。一旦 $|\vartheta| > \arcsin(2/5) \approx 0.412\text{ rad}$（$23.6^\circ$），重力便超过电机的峰值保持转矩。我们在五个静止起始角 $\vartheta_0$ 上，对完整的非线性摆测试裁剪后的 LQR 策略 $u_t = \textrm{clip}(-\mathbf{K}_\infty \mathbf{x}_t, -2, 2)$：
 
 ```{.python .input #optimal-control-lqr-basin}
 %%tab pytorch, jax
@@ -222,17 +222,17 @@ for th0 in (0.20, 0.40, 0.50, 0.60, np.pi):
           f'final theta={wrap(x[0]):+6.3f} rad')
 ```
 
-Inside the static holding threshold ($\vartheta_0 = 0.20$ and $0.40\text{ rad}$), linear LQR drives the pendulum straight to upright ($\vartheta_{200} = 0.000$) with near-zero cost (returns $-0.32$ and $-2.97$). Just outside that threshold ($\vartheta_0 = 0.50\text{ rad}$), full negative torque $u = -2$ cannot arrest the fall, and the rod is still swinging through the bottom after 200 steps (return $-770.94$). Beyond the threshold the outcome is no longer monotone in $\vartheta_0$. From $0.60\text{ rad}$ the rod falls just the same, but after a few more swings it happens to come up slowly enough for the clipped controller to catch it (return $-546.37$). This is luck, not control. From the bottom ($\vartheta_0 = \pi$) the linear controller earns $-1471.86$ and never reaches the top. Because the motor is underactuated ($u_{\max} = 2 < 5$), swinging up from $\vartheta_0 = \pi$ requires *energy pumping*: pushing in one direction, reversing torque as the pendulum swings back through the bottom to build kinetic and potential energy, and only switching to upright stabilization once the rod climbs into the top catch basin.
+在静态保持阈值之内（$\vartheta_0 = 0.20$ 与 $0.40\text{ rad}$），线性 LQR 把摆径直带到竖直（$\vartheta_{200} = 0.000$），代价接近零（回报 $-0.32$ 与 $-2.97$）。刚越过该阈值（$\vartheta_0 = 0.50\text{ rad}$）时，全负转矩 $u = -2$ 无法阻止下坠，200 步后杆仍在底部附近摆动（回报 $-770.94$）。越过阈值后，结果对 $\vartheta_0$ 不再单调。从 $0.60\text{ rad}$ 出发，杆同样坠落，但在多荡几圈之后恰好以足够慢的速度回升，让裁剪后的控制器接住了它（回报 $-546.37$）。这是运气，不是控制。从底部（$\vartheta_0 = \pi$）出发，线性控制器只得 $-1471.86$，永远到不了顶部。因为电机欠驱动（$u_{\max} = 2 < 5$），从 $\vartheta_0 = \pi$ 荡起需要*能量注入*：朝一个方向推，在摆荡回穿过底部时反转转矩以积累动能与势能，直到杆爬进顶部的捕获盆地，才切换到竖直稳定。
 
-## Nonlinear Trajectory Optimization via Iterative LQR
+## 用迭代 LQR 做非线性轨迹优化
 
-### Linearizing Along a Trajectory
+### 沿轨迹线性化
 
-A single linearization at $(\mathbf{0}, 0)$ knows nothing about the nonlinear sin$(\vartheta)$ curvature along a swing from $\vartheta_0 = \pi$. *Iterative Linear-Quadratic Regulation* (iLQR) :cite:`Li.Todorov.2004`, a Gauss–Newton variant of Differential Dynamic Programming :cite:`Mayne.1966`, instead linearizes around an entire nominal trajectory.
+在 $(\mathbf{0}, 0)$ 处的单一线性化，对从 $\vartheta_0 = \pi$ 荡过来时的非线性 sin$(\vartheta)$ 曲率一无所知。*迭代线性二次调节*（iLQR） :cite:`Li.Todorov.2004` 是微分动态规划 :cite:`Mayne.1966` 的 Gauss–Newton 变体，它改为围绕整条名义轨迹线性化。
 
-To enforce the torque bound $u_t \in [-2, 2]$ smoothly without hard-clipping kinks, we parameterize $u_t = 2\tanh(v_t)$ via an unconstrained control variable $v_t \in \mathbb{R}$. Given any nominal control sequence $\bar{v}_{0:H-1}$ and its forward rollout $\bar{\mathbf{x}}_{0:H}$ under the true nonlinear dynamics $\mathbf{x}_{t+1} = f(\mathbf{x}_t, v_t)$ (without the velocity clip, which the swing-up below never reaches), each iteration of iLQR performs two passes:
+为了在不产生硬裁剪折点的前提下平滑地施加转矩界 $u_t \in [-2, 2]$，我们用无约束控制变量 $v_t \in \mathbb{R}$ 参数化 $u_t = 2\tanh(v_t)$。给定任何名义控制序列 $\bar{v}_{0:H-1}$ 及其在真实非线性动力学 $\mathbf{x}_{t+1} = f(\mathbf{x}_t, v_t)$ 下的前向展开 $\bar{\mathbf{x}}_{0:H}$（不含速度裁剪，下面的荡起永远不会触及它），iLQR 的每次迭代执行两次扫描：
 
-1. **Backward Riccati pass along $(\bar{\mathbf{x}}_{0:H}, \bar{v}_{0:H-1})$:** At each step $t = H-1, \ldots, 0$, compute the local Jacobians $\mathbf{A}_t = \frac{\partial f}{\partial \mathbf{x}}(\bar{\mathbf{x}}_t, \bar{v}_t)$ and $\mathbf{B}_t = \frac{\partial f}{\partial v}(\bar{\mathbf{x}}_t, \bar{v}_t)$, and form a second-order Taylor approximation of the action-value perturbation $\delta Q_t(\delta\mathbf{x}_t, \delta v_t)$ from the stage cost gradients $(\boldsymbol{\ell}_{\mathbf{x},t}, \ell_{v,t})$, Hessians $(\mathbf{L}_{\mathbf{x}\mathbf{x},t}, \ell_{vv,t})$, and the next step's value gradient $\mathbf{v}_{\mathbf{x},t+1}$ and Hessian $\mathbf{V}_{\mathbf{x}\mathbf{x},t+1}$:
+1. **沿 $(\bar{\mathbf{x}}_{0:H}, \bar{v}_{0:H-1})$ 的后向 Riccati 扫描：** 在每一步 $t = H-1, \ldots, 0$，计算局部 Jacobian $\mathbf{A}_t = \frac{\partial f}{\partial \mathbf{x}}(\bar{\mathbf{x}}_t, \bar{v}_t)$ 与 $\mathbf{B}_t = \frac{\partial f}{\partial v}(\bar{\mathbf{x}}_t, \bar{v}_t)$，并由阶段代价梯度 $(\boldsymbol{\ell}_{\mathbf{x},t}, \ell_{v,t})$、Hessian $(\mathbf{L}_{\mathbf{x}\mathbf{x},t}, \ell_{vv,t})$ 以及下一步的价值梯度 $\mathbf{v}_{\mathbf{x},t+1}$ 和 Hessian $\mathbf{V}_{\mathbf{x}\mathbf{x},t+1}$，构造动作价值扰动 $\delta Q_t(\delta\mathbf{x}_t, \delta v_t)$ 的二阶泰勒近似：
 
    $$
    \begin{aligned}
@@ -242,8 +242,8 @@ To enforce the torque bound $u_t \in [-2, 2]$ smoothly without hard-clipping kin
    \end{aligned}
    $$
 
-   where $\mu > 0$ is a Levenberg–Marquardt damping term. Minimizing over $\delta v_t$ gives an open-loop feedforward step $k_t = -q_{v,t}/q_{vv,t}$ and a local linear feedback gain $\mathbf{K}_t = -\mathbf{q}_{v\mathbf{x},t}/q_{vv,t}$.
-2. **Forward rollout with backtracking line search:** Because the linear model is only accurate near $(\bar{\mathbf{x}}_t, \bar{v}_t)$, we roll out the *true nonlinear dynamics* with step size $\alpha \in \{1, 1/2, 1/4, \ldots\}$,
+   其中 $\mu > 0$ 是 Levenberg–Marquardt 阻尼项。对 $\delta v_t$ 最小化给出开环前馈步 $k_t = -q_{v,t}/q_{vv,t}$ 与局部线性反馈增益 $\mathbf{K}_t = -\mathbf{q}_{v\mathbf{x},t}/q_{vv,t}$。
+2. **带回溯线搜索的前向展开：** 由于线性模型只在 $(\bar{\mathbf{x}}_t, \bar{v}_t)$ 附近准确，我们以步长 $\alpha \in \{1, 1/2, 1/4, \ldots\}$ 展开*真实非线性动力学*，
 
    $$
    \begin{aligned}
@@ -253,9 +253,9 @@ To enforce the torque bound $u_t \in [-2, 2]$ smoothly without hard-clipping kin
    $$
    :eqlabel:`eq_ilqr_forward`
 
-   and accept the first $\alpha$ that decreases the true nonlinear trajectory cost.
+   并接受第一个使真实非线性轨迹代价下降的 $\alpha$。
 
-One design detail of the trajectory cost is instructive. To pump energy from $\vartheta_0 = \pi$, the pendulum must first swing to $\vartheta > \pi$ on the opposite side before whipping back toward $\vartheta = 0$. If we place a heavy quadratic penalty $\vartheta_t^2$ on every early step $t$, a local gradient method refuses to swing away from $0$ because $\vartheta_t^2$ increases during the back-swing. Weighting the state cost lightly during the swing phase ($q_{\textrm{run}} = 0.02$ for $t < H - 20$) and heavily during the final capture window ($q_T = 100$ for $t \geq H - 20$) lets iLQR use the early steps to pump energy and the final steps to lock the rod at $(\vartheta, \dot\vartheta) = (0, 0)$:
+轨迹代价的一个设计细节很有启发。为从 $\vartheta_0 = \pi$ 注入能量，摆必须先荡到另一侧的 $\vartheta > \pi$，再甩回 $\vartheta = 0$。若在每个早期步 $t$ 上都施加重的二次惩罚 $\vartheta_t^2$，局部梯度方法会拒绝远离 $0$ 的荡动，因为后摆期间 $\vartheta_t^2$ 在增大。在荡动阶段轻加状态代价（$t < H - 20$ 时 $q_{\textrm{run}} = 0.02$）、在最终捕获窗口重加（$t \geq H - 20$ 时 $q_T = 100$），iLQR 就能用早期步注入能量、用最后几步把杆锁定在 $(\vartheta, \dot\vartheta) = (0, 0)$：
 
 ```{.python .input #optimal-control-ilqr-swingup}
 %%tab pytorch, jax
@@ -329,27 +329,27 @@ d2l.plot(np.arange(80) * 0.05, [xs_nom[:-1, 0], xs_nom[:-1, 1], us_nom],
                  r'torque $u_t$'], figsize=(5.5, 3.2))
 ```
 
-Look at the trajectory that iLQR discovers in 35 iterations from the bottom $(\pi, 0)$:
+看看 iLQR 在 35 次迭代中从底部 $(\pi, 0)$ 发现的轨迹：
 
-- **Steps 0 to 10 (initial back-swing):** It pushes left ($u_0 = -1.782$) to $\vartheta_{10} = 2.652\text{ rad}$.
-- **Steps 10 to 30 (energy pump):** It reverses torque ($u_{10} = +0.965 \to u_{20} = +1.681$), driving the pendulum through the bottom to $\vartheta_{30} = 4.038\text{ rad}$ on the other side to store gravitational potential energy.
-- **Steps 30 to 60 (whip and catch):** It reverses torque again ($u_{30} = -1.807 \to u_{40} = -1.832$), passing the bottom at up to $5.7\text{ rad/s}$ and still moving at $\dot\vartheta_{40} = -4.440\text{ rad/s}$ as it climbs past the horizontal ($\vartheta_{40} = 1.567\text{ rad}$) into the upright catch basin ($\vartheta_{50} = 0.375\text{ rad}$) and brakes smoothly to rest at the top ($\vartheta_{60} = 0.0009\text{ rad}$, $\vartheta_{80} = 0.0001\text{ rad}$, $u_{80} = 0.000$).
+- **第 0 到 10 步（初始后摆）：** 它向左推（$u_0 = -1.782$）到 $\vartheta_{10} = 2.652\text{ rad}$。
+- **第 10 到 30 步（能量注入）：** 它反转转矩（$u_{10} = +0.965 \to u_{20} = +1.681$），驱使摆穿过底部到达另一侧的 $\vartheta_{30} = 4.038\text{ rad}$，以储存重力势能。
+- **第 30 到 60 步（甩与接）：** 它再次反转转矩（$u_{30} = -1.807 \to u_{40} = -1.832$），以高达 $5.7\text{ rad/s}$ 的速度穿过底部，并在爬过水平位置（$\vartheta_{40} = 1.567\text{ rad}$）时仍以 $\dot\vartheta_{40} = -4.440\text{ rad/s}$ 运动，随后进入竖直捕获盆地（$\vartheta_{50} = 0.375\text{ rad}$），平滑制动到顶部静止（$\vartheta_{60} = 0.0009\text{ rad}$，$\vartheta_{80} = 0.0001\text{ rad}$，$u_{80} = 0.000$）。
 
-This plan is a local optimum, and we should not mistake it for the best swing-up. Each iLQR iteration improves the trajectory it was given, so the result depends on the initial control sequence. `ilqr_swingup` starts from a small push over the first 15 steps ($\bar{v}_t = 0.2$) and nothing after, and with a fixed damping $\mu$. The push matters: started from $\bar{v} = 0$, the same 35 iterations do not bring the rod to rest at the top. The dependence on the initial guess returns below, where it decides whether a controller recovers from a knock.
+这条计划是一个局部最优，我们不应把它误当作最佳荡起。每次 iLQR 迭代都在改进它接手的轨迹，因此结果依赖于初始控制序列。`ilqr_swingup` 从前 15 步的一个小推（$\bar{v}_t = 0.2$）以及之后什么都不做出发，并使用固定阻尼 $\mu$。这一推至关重要：从 $\bar{v} = 0$ 出发，同样 35 次迭代并不能把杆带到顶部静止。对初始猜测的依赖将在下文再次出现，届时它决定控制器能否从一次撞击中恢复。
 
-## Receding-Horizon Model Predictive Control
+## 前移时域模型预测控制
 
-### Open-Loop Plans, Local Feedback Tubes, and Online Re-Planning
+### 开环计划、局部反馈管与在线重新规划
 
-An optimal trajectory $(\bar{\mathbf{x}}_{0:H}, \bar{u}_{0:H-1})$ is not yet a robust controller. We can execute the plan in three ways:
+最优轨迹 $(\bar{\mathbf{x}}_{0:H}, \bar{u}_{0:H-1})$ 还不是一个鲁棒的控制器。我们可以用三种方式执行计划：
 
-1. **Open-loop execution:** Apply the precomputed sequence $\bar{u}_t$ blind to the actual state $\mathbf{x}_t$. Because the upright posture is an unstable saddle, even a small disturbance or numerical drift pushes the trajectory off course.
-2. **Time-varying LQR (TV-LQR) tracking:** Use the local feedback matrices $\mathbf{K}_t$ computed during the final backward pass of iLQR, applying $v_t = \bar{v}_t + \mathbf{K}_t(\mathbf{x}_t - \bar{\mathbf{x}}_t)$. This surrounds the nominal trajectory with a local linear feedback tube at zero online planning cost, but fails if a strong knock pushes $\mathbf{x}_t$ out of the tube into a region where a fresh swing-up pump is needed.
-3. **Receding-horizon Model Predictive Control (MPC):** At every time step $t$, observe the true state $\mathbf{x}_t$, re-solve the finite-horizon control problem over a lookahead window starting from $\mathbf{x}_t$ (warm-started by shifting the previous step's plan by one step), apply *only the first control* $u_{t|t}^*$, and repeat at $t+1$ :cite:`Rawlings.Mayne.Diehl.2017`.
+1. **开环执行：** 无视实际状态 $\mathbf{x}_t$，盲施加预定序列 $\bar{u}_t$。由于竖直姿态是不稳定鞍点，哪怕一个小扰动或数值漂移也会把轨迹推离航线。
+2. **时变 LQR（TV-LQR）跟踪：** 使用 iLQR 最后一次后向扫描中算出的局部反馈矩阵 $\mathbf{K}_t$，施加 $v_t = \bar{v}_t + \mathbf{K}_t(\mathbf{x}_t - \bar{\mathbf{x}}_t)$。这以零在线规划成本为名义轨迹围出一条局部线性反馈管，但一旦强撞击把 $\mathbf{x}_t$ 推出管外、进入需要全新荡起泵入的区域，它就会失败。
+3. **前移时域模型预测控制（MPC）：** 在每个时间步 $t$，观测真实状态 $\mathbf{x}_t$，从 $\mathbf{x}_t$ 出发在一段预测窗口上重新求解有限时域控制问题（以上一步的计划平移一步做热启动），只施加*第一个控制* $u_{t|t}^*$，并在 $t+1$ 重复 :cite:`Rawlings.Mayne.Diehl.2017`。
 
-Our `mpc_action` settles two details of the third scheme. The first is the length of the window. The shifted plan is one step shorter than the plan before it, so the window starts at the 80 steps of the nominal plan and shrinks with it. Once `H_min` $= 25$ steps are left, the plan is padded with zeros and the window recedes at that length. The second detail is what to do when the warm start fails. Because iLQR is a local method, a warm-started plan stays near the old trajectory even when that trajectory no longer leads to the top. If the re-optimized plan ends more than $0.2\text{ rad}$ from upright, `mpc_action` discards it and plans a fresh swing-up over `H_mpc` $= 60$ steps ($3\text{ s}$), from the initial push that `ilqr_swingup` uses by default.
+我们的 `mpc_action` 敲定了第三种方案的两个细节。第一个是窗口长度。平移后的计划比前一计划短一步，所以窗口从名义计划的 80 步起步并随之缩短。一旦只剩 `H_min` $= 25$ 步，计划就用零填充，窗口按该长度前移。第二个细节是热启动失败时怎么办。由于 iLQR 是局部方法，热启动的计划即便其轨迹不再通向顶部，也仍停留在旧轨迹附近。如果重新优化的计划末端离竖直超过 $0.2\text{ rad}$，`mpc_action` 就丢弃它，并按 `ilqr_swingup` 默认使用的初始推，在 `H_mpc` $= 60$ 步（$3\text{ s}$）上规划一次全新的荡起。
 
-We compare all three controllers over $T = 120$ steps from $\mathbf{x}_0 = (\pi, 0)$ when an external angular-velocity impulse $\Delta\dot\vartheta \in \{0.0, +0.5, +2.2\}\text{ rad/s}$ strikes the pendulum at step $t = 45$, just as it climbs past the horizontal toward the upright catch basin:
+我们在 $T = 120$ 步内、从 $\mathbf{x}_0 = (\pi, 0)$ 出发比较这三种控制器，此时外部角速度冲量 $\Delta\dot\vartheta \in \{0.0, +0.5, +2.2\}\text{ rad/s}$ 在第 $t = 45$ 步击中摆，恰在它爬过水平位置、朝竖直捕获盆地前进之际：
 
 ```{.python .input #optimal-control-mpc-comparison}
 %%tab pytorch, jax
@@ -403,80 +403,80 @@ d2l.plot(np.arange(T) * 0.05, [th_ol, th_tv, th_mpc],
          legend=['Open-loop', 'TV-LQR', 'MPC (iLQR)'], figsize=(5.5, 3.2))
 ```
 
-:numref:`fig_rl_optimal_control` places the three stages of this section side by side: the local LQR value contours and torque-saturation boundary around the upright equilibrium, the iLQR energy-pumping trajectory in the $(\vartheta, \dot\vartheta)$ phase plane, and the disturbance-rejection trajectories under the strong impulse $\Delta\dot\vartheta = +2.2\text{ rad/s}$ at $t = 45$.
+:numref:`fig_rl_optimal_control` 把本节的三个阶段并排放在一起：竖直平衡点附近的局部 LQR 价值等高线与转矩饱和边界，$(\vartheta, \dot\vartheta)$ 相平面中的 iLQR 能量注入轨迹，以及在 $t = 45$ 处强冲量 $\Delta\dot\vartheta = +2.2\text{ rad/s}$ 下的扰动抑制轨迹。
 
-![Optimal control from local LQR to receding-horizon MPC. (a) Upright LQR cost-to-go contours $V_\infty(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_\infty\mathbf{x}$ and the static holding boundary $|\vartheta| \leq \arcsin(2/5) \approx 0.412\text{ rad}$ (dotted): starting from $\vartheta_0 = 0.40\text{ rad}$ converges to the origin (blue), whereas $\vartheta_0 = 0.50\text{ rad}$ saturates the motor torque $|u| \leq 2$ and falls away (orange dashed). (b) The 80-step iLQR swing-up trajectory in the $(\vartheta, \dot\vartheta)$ phase plane, pumping from $(\pi, 0)$ to $\vartheta_{30} = 4.04\text{ rad}$ before whipping through the bottom to the upright equilibrium $(0, 0)$. (c) Wrapped angle $\vartheta_t$ when an impulse $\Delta\dot\vartheta = +2.2\text{ rad/s}$ strikes at $t = 45$ ($2.25\text{ s}$, vertical dotted line): open-loop and TV-LQR fail, while receding-horizon MPC plans a new swing-up and returns to $\vartheta = 0$.](../img/mdl-rl-optimal-control.svg)
+![从局部 LQR 到前移时域 MPC 的最优控制。(a) 竖直 LQR 代价等高线 $V_\infty(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_\infty\mathbf{x}$ 与静态保持边界 $|\vartheta| \leq \arcsin(2/5) \approx 0.412\text{ rad}$（点线）：从 $\vartheta_0 = 0.40\text{ rad}$ 出发收敛到原点（蓝色），而 $\vartheta_0 = 0.50\text{ rad}$ 使电机转矩饱和 $|u| \leq 2$ 并坠落（橙色虚线）。(b) $(\vartheta, \dot\vartheta)$ 相平面中的 80 步 iLQR 荡起轨迹，从 $(\pi, 0)$ 注入能量到 $\vartheta_{30} = 4.04\text{ rad}$，再甩过底部到达竖直平衡点 $(0, 0)$。(c) 冲量 $\Delta\dot\vartheta = +2.2\text{ rad/s}$ 在 $t = 45$（$2.25\text{ s}$，竖直点线）击中时的折绕角 $\vartheta_t$：开环与 TV-LQR 失败，而前移时域 MPC 规划一次新的荡起并回到 $\vartheta = 0$。](../img/mdl-rl-optimal-control.svg)
 :label:`fig_rl_optimal_control`
 
-The three disturbance levels on our pendulum benchmark separate the three controllers cleanly:
+在我们的摆基准上，三个扰动水平干净地把三种控制器区分开来：
 
-- **No disturbance ($\Delta\dot\vartheta = 0.0$):** All three swing the pendulum up, earning returns between $-332$ and $-334$ over the 120 steps. These lie below the $-200$ quoted for the benchmark, for two reasons. We start from the bottom, the worst state, whereas the benchmark averages over random starts. And iLQR minimizes its own trajectory cost, with a light state weight during the swing, not the pendulum reward that scores the return. Over the final 40 steps after $t=80$, open-loop begins to drift to $\vartheta_{120} = +0.075\text{ rad}$ at the unstable saddle, while TV-LQR and MPC hold $\vartheta_{120} = 0.000\text{ rad}$.
-- **Moderate disturbance ($\Delta\dot\vartheta = +0.5\text{ rad/s}$):** Open-loop execution is knocked off its precomputed schedule, falls back down, and ends at $\vartheta_{120} = -2.939\text{ rad}$ (return $-502.3$). Both TV-LQR ($\vartheta_{120} = -0.001\text{ rad}$, return $-333.9$) and MPC ($\vartheta_{120} = +0.000\text{ rad}$, return $-331.7$) absorb the push and lock the rod upright.
-- **Strong disturbance ($\Delta\dot\vartheta = +2.2\text{ rad/s}$):** The knock arrests the upward climb and sends the pendulum falling back toward the bottom. TV-LQR's linear feedback around the old nominal trajectory saturates its torque and fails ($\vartheta_{120} = +1.959\text{ rad}$, return $-797.9$), because recovering requires a new swing-up pump that does not exist in a linear neighborhood of the old trajectory. MPC restores the pendulum to the upright equilibrium ($\vartheta_{120} = 0.000\text{ rad}$, return $-558.2$), and it owes this to the re-seed rule. At the step of the knock the warm-started plan misses the top, so `mpc_action` plans a fresh swing-up from the post-disturbance state and follows it from there. Re-planning from the warm start alone would not recover, because the warm-started plan stays near the old trajectory.
+- **无扰动（$\Delta\dot\vartheta = 0.0$）：** 三种控制器都把摆荡起，120 步内回报介于 $-332$ 到 $-334$ 之间。这些低于基准引用的 $-200$，原因有二。我们从底部这一最差状态出发，而基准是对随机起点取平均。而且 iLQR 最小化的是它自己的轨迹代价（荡动期间状态权重很轻），而不是为回报打分的摆奖励。在 $t=80$ 之后的最后 40 步，开环开始在不稳定鞍点漂移到 $\vartheta_{120} = +0.075\text{ rad}$，而 TV-LQR 与 MPC 保持 $\vartheta_{120} = 0.000\text{ rad}$。
+- **中等扰动（$\Delta\dot\vartheta = +0.5\text{ rad/s}$）：** 开环执行被撞离预定计划，坠回下方，终至 $\vartheta_{120} = -2.939\text{ rad}$（回报 $-502.3$）。TV-LQR（$\vartheta_{120} = -0.001\text{ rad}$，回报 $-333.9$）与 MPC（$\vartheta_{120} = +0.000\text{ rad}$，回报 $-331.7$）都吸收了这记冲击并把杆竖直锁住。
+- **强扰动（$\Delta\dot\vartheta = +2.2\text{ rad/s}$）：** 撞击截停了向上爬升，把摆送回底部方向下坠。TV-LQR 围绕旧名义轨迹的线性反馈使其转矩饱和并失败（$\vartheta_{120} = +1.959\text{ rad}$，回报 $-797.9$），因为恢复需要一次新的荡起泵入，而旧轨迹的线性邻域里并不存在。MPC 把摆恢复到竖直平衡点（$\vartheta_{120} = 0.000\text{ rad}$，回报 $-558.2$），这要归功于重播种规则。在撞击那一步，热启动的计划错过顶部，于是 `mpc_action` 从扰动后状态规划一次全新的荡起并从那里跟随执行。只靠热启动重新规划无法恢复，因为热启动的计划仍停留在旧轨迹附近。
 
-### From Classical Control to Reinforcement Learning
+### 从经典控制到强化学习
 
-:numref:`tab_control_vs_rl` summarizes the dictionary between classical optimal control and reinforcement learning, and shows how the upcoming sections of this chapter and :numref:`chap_deep_rl` relax each assumption of LQR and iLQR:
+:numref:`tab_control_vs_rl` 汇总了经典最优控制与强化学习之间的对照词典，并展示本章与 :numref:`chap_deep_rl` 的后续各节如何逐一放宽 LQR 与 iLQR 的假设：
 
-:The bridge between classical optimal control and reinforcement learning.
+:经典最优控制与强化学习之间的桥梁。
 :label:`tab_control_vs_rl`
 
-| Concept | Classical Optimal Control | Reinforcement Learning |
+| 概念 | 经典最优控制 | 强化学习 |
 |:--|:---|:---|
-| Variables | state $\mathbf{x}_t \in \mathbb{R}^d$, control $\mathbf{u}_t \in \mathbb{R}^m$ | state $s_t \in \mathcal{S}$, action $a_t \in \mathcal{A}$ |
-| Objective | minimize cumulative cost $\sum_t c(\mathbf{x}_t, \mathbf{u}_t)$ | maximize expected discounted return $\mathbb{E}[\sum_t \gamma^t r(s_t, a_t)]$ |
-| Value function | cost-to-go $V_t(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_t \mathbf{x}$ (LQR) | state value $V^\pi(s)$ or action value $Q^\pi(s, a)$ |
-| Bellman backup | Riccati recursion :eqref:`eq_riccati_recursion` | Bellman expectation / optimality operator (:numref:`sec_valueiter`) |
-| Known nonlinear physics $f$ | gradient-based trajectory optimization (iLQR / DDP) + MPC | tree search or sampling-based MPC (:numref:`sec_model_based`) |
-| Unknown dynamics, learned $\hat{f}_\phi$ | system identification + certainty-equivalent MPC | model-based RL with random shooting / CEM (:numref:`sec_model_based`) |
-| Unknown dynamics, no model | model-free adaptive control | policy gradient (:numref:`sec_policygradient`, :numref:`sec_deeprl`), PPO (:numref:`sec_ppo`), DQN (:numref:`sec_dqn`), SAC (:numref:`sec_sac`) |
+| 变量 | 状态 $\mathbf{x}_t \in \mathbb{R}^d$，控制 $\mathbf{u}_t \in \mathbb{R}^m$ | 状态 $s_t \in \mathcal{S}$，动作 $a_t \in \mathcal{A}$ |
+| 目标 | 最小化累计代价 $\sum_t c(\mathbf{x}_t, \mathbf{u}_t)$ | 最大化折扣回报的期望 $\mathbb{E}[\sum_t \gamma^t r(s_t, a_t)]$ |
+| 价值函数 | 代价 $V_t(\mathbf{x}) = \mathbf{x}^\top \mathbf{P}_t \mathbf{x}$（LQR） | 状态价值 $V^\pi(s)$ 或动作价值 $Q^\pi(s, a)$ |
+| 贝尔曼备份 | Riccati 递归 :eqref:`eq_riccati_recursion` | 贝尔曼期望 / 最优算子（:numref:`sec_valueiter`） |
+| 已知非线性物理 $f$ | 基于梯度的轨迹优化（iLQR / DDP）+ MPC | 树搜索或基于采样的 MPC（:numref:`sec_model_based`） |
+| 未知动力学、学习 $\hat{f}_\phi$ | 系统辨识 + 确定性等价 MPC | 基于模型的 RL，随机射击 / CEM（:numref:`sec_model_based`） |
+| 未知动力学、无模型 | 无模型自适应控制 | 策略梯度（:numref:`sec_policygradient`、:numref:`sec_deeprl`）、PPO（:numref:`sec_ppo`）、DQN（:numref:`sec_dqn`）、SAC（:numref:`sec_sac`） |
 
-When the dynamics $f$ are unknown and must be acted on without fitting a transition model, we cannot compute the Jacobians $\mathbf{A}_t = \partial f/\partial \mathbf{x}$ and $\mathbf{B}_t = \partial f/\partial \mathbf{u}$ required by the backward Riccati pass. :numref:`sec_policygradient` shows how a stochastic policy $\pi_\theta(a \mid s)$ bypasses these unknown derivatives by differentiating the log-probability of its own sampled actions instead.
+当动力学 $f$ 未知、且必须在不拟合转移模型的情况下行动时，我们无法计算后向 Riccati 扫描所需的 Jacobian $\mathbf{A}_t = \partial f/\partial \mathbf{x}$ 与 $\mathbf{B}_t = \partial f/\partial \mathbf{u}$。:numref:`sec_policygradient` 说明随机策略 $\pi_\theta(a \mid s)$ 如何通过对自身采样动作的对数概率求导来绕过这些未知导数。
 
-## Summary
+## 小结
 
-For linear dynamics $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t$ and quadratic costs $\mathbf{x}^\top\mathbf{Q}\mathbf{x} + \mathbf{u}^\top\mathbf{R}\mathbf{u}$, Bellman's backward dynamic programming has an exact closed-form solution in continuous space: the cost-to-go is quadratic, $V_t(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x}$, where $\mathbf{P}_t$ obeys the backward Riccati recursion, and the optimal policy is the linear feedback controller $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}_t$ (LQR). Linearizing a nonlinear system around an unstable fixed point via its analytical Jacobians stabilizes states inside the actuator-limited catch basin, but fails outside it when underactuated swing-up pumping is needed. Iterative LQR (iLQR) repeatedly linearizes the dynamics and quadratizes the cost around a nominal trajectory, discovering multi-phase energy-pumping trajectories via backward Riccati passes and forward nonlinear rollouts. Executing an open-loop plan fails under disturbances, and time-varying LQR feedback around a fixed trajectory handles only small perturbations; receding-horizon Model Predictive Control (MPC) re-solves the finite-horizon problem from the current state at each step and recovers even when large disturbances force a completely new trajectory.
+对线性动力学 $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t$ 与二次代价 $\mathbf{x}^\top\mathbf{Q}\mathbf{x} + \mathbf{u}^\top\mathbf{R}\mathbf{u}$，贝尔曼 的后向动态规划在连续空间中有精确的闭式解：代价是二次的，$V_t(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x}$，其中 $\mathbf{P}_t$ 服从后向 Riccati 递归，最优策略是线性反馈控制器 $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}_t$（LQR）。通过解析 Jacobian 在不稳定不动点附近线性化非线性系统，能在执行器受限的捕获盆地内稳定状态，但在需要欠驱动荡起泵入的盆地之外则失败。迭代 LQR（iLQR）围绕名义轨迹反复线性化动力学、二次化代价，通过后向 Riccati 扫描与前向非线性展开发现多阶段的能量注入轨迹。执行开环计划在扰动下会失败，围绕固定轨迹的时变 LQR 反馈只能应对小扰动；前移时域模型预测控制（MPC）在每一步从当前状态重新求解有限时域问题，即使大扰动迫使产生全新轨迹也能恢复。
 
-## Exercises
+## 练习
 
-1. **Completing the square in the Riccati backup.** Write $\mathbf{S}_{t+1} = \mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B}$ and $\mathbf{K}_t = \mathbf{S}_{t+1}^{-1}\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}$.
-    1. Show by expanding the product that for every $\mathbf{x} \in \mathbb{R}^d$ and $\mathbf{u} \in \mathbb{R}^m$,
+1. **Riccati 备份中的配平方。** 记 $\mathbf{S}_{t+1} = \mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B}$，$\mathbf{K}_t = \mathbf{S}_{t+1}^{-1}\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}$。
+    1. 通过展开乘积证明，对每个 $\mathbf{x} \in \mathbb{R}^d$ 与 $\mathbf{u} \in \mathbb{R}^m$，
 
        $$Q_t(\mathbf{x}, \mathbf{u}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x} + (\mathbf{u} + \mathbf{K}_t\mathbf{x})^\top \mathbf{S}_{t+1}(\mathbf{u} + \mathbf{K}_t\mathbf{x}),$$
 
-       where $\mathbf{P}_t$ is given by :eqref:`eq_riccati_recursion`.
-    1. Use $\mathbf{R} \succ \mathbf{0}$ and $\mathbf{P}_{t+1} \succeq \mathbf{0}$ to conclude that $\mathbf{S}_{t+1} \succ \mathbf{0}$, that $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}$ is the unique global minimizer of $Q_t(\mathbf{x}, \mathbf{u})$, and that $\mathbf{P}_t \succeq \mathbf{0}$.
-    1. Verify the Joseph stabilized form
+       其中 $\mathbf{P}_t$ 由 :eqref:`eq_riccati_recursion` 给出。
+    1. 利用 $\mathbf{R} \succ \mathbf{0}$ 与 $\mathbf{P}_{t+1} \succeq \mathbf{0}$ 推出 $\mathbf{S}_{t+1} \succ \mathbf{0}$、$\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}$ 是 $Q_t(\mathbf{x}, \mathbf{u})$ 的唯一全局极小点，以及 $\mathbf{P}_t \succeq \mathbf{0}$。
+    1. 验证 Joseph 稳定形式
 
        $$\mathbf{P}_t = \mathbf{Q} + \mathbf{K}_t^\top\mathbf{R}\mathbf{K}_t + (\mathbf{A} - \mathbf{B}\mathbf{K}_t)^\top\mathbf{P}_{t+1}(\mathbf{A} - \mathbf{B}\mathbf{K}_t),$$
 
-       and explain why every term on the right-hand side is manifestly positive semidefinite even when $\mathbf{K}_t$ is replaced by an arbitrary feedback matrix $\mathbf{K}$.
+       并解释为什么右端每一项都显然半正定，即便把 $\mathbf{K}_t$ 替换为任意反馈矩阵 $\mathbf{K}$。
 
-1. **Certainty equivalence under additive Gaussian noise.** Suppose the linear dynamics :eqref:`eq_lqr_dynamics` are perturbed by independent zero-mean noise vectors $\mathbf{w}_0, \ldots, \mathbf{w}_{H-1}$ with covariance $\mathbb{E}[\mathbf{w}_t\mathbf{w}_t^\top] = \boldsymbol{\Sigma}$, so that $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t + \mathbf{w}_t$.
-    1. Prove by backward induction that the optimal cost-to-go is $V_t(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x} + c_t$, where $\mathbf{P}_t$ obeys the exact same deterministic Riccati recursion :eqref:`eq_riccati_recursion` and $c_t = \sum_{k=t+1}^{H} \textrm{tr}(\mathbf{P}_k \boldsymbol{\Sigma})$.
-    1. Conclude that the optimal feedback policy $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}_t$ does not depend on the noise covariance $\boldsymbol{\Sigma}$. Where does this certainty-equivalence property break down if the noise is multiplicative, $\mathbf{x}_{t+1} = (\mathbf{A} + \tilde{\mathbf{A}}_t)\mathbf{x}_t + (\mathbf{B} + \tilde{\mathbf{B}}_t)\mathbf{u}_t$?
+1. **加性高斯噪声下的确定性等价。** 假设线性动力学 :eqref:`eq_lqr_dynamics` 被独立零均值噪声向量 $\mathbf{w}_0, \ldots, \mathbf{w}_{H-1}$ 扰动，其协方差为 $\mathbb{E}[\mathbf{w}_t\mathbf{w}_t^\top] = \boldsymbol{\Sigma}$，即 $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t + \mathbf{w}_t$。
+    1. 用后向归纳证明最优代价为 $V_t(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x} + c_t$，其中 $\mathbf{P}_t$ 服从与确定性情形完全相同的 Riccati 递归 :eqref:`eq_riccati_recursion`，而 $c_t = \sum_{k=t+1}^{H} \textrm{tr}(\mathbf{P}_k \boldsymbol{\Sigma})$。
+    1. 推出最优反馈策略 $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}_t$ 不依赖噪声协方差 $\boldsymbol{\Sigma}$。若噪声是乘性的，$\mathbf{x}_{t+1} = (\mathbf{A} + \tilde{\mathbf{A}}_t)\mathbf{x}_t + (\mathbf{B} + \tilde{\mathbf{B}}_t)\mathbf{u}_t$，这个确定性等价性质会在哪里失效？
    :exlabel:`ex_optimal-control-certainty-equivalence`
 
-1. [code] **Controllability and the infinite-horizon limit.** A linear system $(\mathbf{A}, \mathbf{B})$ with $d$ states is *controllable* if the controllability matrix $\mathcal{C} = [\mathbf{B}, \mathbf{A}\mathbf{B}, \ldots, \mathbf{A}^{d-1}\mathbf{B}]$ has full row rank $d$.
-    1. Show that starting from $\mathbf{x}_0 = \mathbf{0}$, the state reached after $d$ steps equals $\mathbf{x}_d = \mathcal{C}\,[\mathbf{u}_{d-1}^\top, \mathbf{u}_{d-2}^\top, \ldots, \mathbf{u}_0^\top]^\top$, so full row rank of $\mathcal{C}$ is necessary and sufficient to reach every target state in $\mathbb{R}^d$ in $d$ steps.
-    1. Compute $\textrm{rank}(\mathcal{C})$ and $\det(\mathcal{C})$ for the double integrator $(\mathbf{A}_{\textrm{di}}, \mathbf{B}_{\textrm{di}})$ and for the linearized upright pendulum $(\mathbf{A}_p, \mathbf{B}_p)$.
-    1. Set $\mathbf{B}_{\textrm{un}} = [0, 0]^\top$ on the first coordinate of a decoupled unstable system $\mathbf{A} = \textrm{diag}(1.2, 0.8), \mathbf{B} = [0, 1]^\top$, and run `riccati_lqr` for $H \in \{10, 50, 100\}$. Which entry of $\mathbf{P}_0$ diverges as $H \to \infty$, and why?
+1. [code] **可控性与无限时域极限。** 若具有 $d$ 个状态的线性系统 $(\mathbf{A}, \mathbf{B})$ 的可控性矩阵 $\mathcal{C} = [\mathbf{B}, \mathbf{A}\mathbf{B}, \ldots, \mathbf{A}^{d-1}\mathbf{B}]$ 满足满行秩 $d$，则称其为*可控的*。
+    1. 证明从 $\mathbf{x}_0 = \mathbf{0}$ 出发，$d$ 步后到达的状态等于 $\mathbf{x}_d = \mathcal{C}\,[\mathbf{u}_{d-1}^\top, \mathbf{u}_{d-2}^\top, \ldots, \mathbf{u}_0^\top]^\top$，因此 $\mathcal{C}$ 的满行秩是在 $d$ 步内到达 $\mathbb{R}^d$ 中每个目标状态的充要条件。
+    1. 计算双积分器 $(\mathbf{A}_{\textrm{di}}, \mathbf{B}_{\textrm{di}})$ 与线性化竖直摆 $(\mathbf{A}_p, \mathbf{B}_p)$ 的 $\textrm{rank}(\mathcal{C})$ 与 $\det(\mathcal{C})$。
+    1. 在解耦不稳定系统 $\mathbf{A} = \textrm{diag}(1.2, 0.8), \mathbf{B} = [0, 1]^\top$ 的第一坐标上设 $\mathbf{B}_{\textrm{un}} = [0, 0]^\top$，并对 $H \in \{10, 50, 100\}$ 运行 `riccati_lqr`。当 $H \to \infty$ 时 $\mathbf{P}_0$ 的哪个元素发散，为什么？
 
-1. [code] **Energy shaping vs. trajectory optimization.** Classical nonlinear control often swings a pendulum up by controlling its total mechanical energy $E(\vartheta, \dot\vartheta) = \frac{1}{6}ml^2\dot\vartheta^2 + \frac{1}{2}mgl\cos\vartheta$, which equals $E^* = \frac{1}{2}mgl = 5$ at the upright rest equilibrium $(\vartheta=0, \dot\vartheta=0)$ and $-5$ at the bottom $(\vartheta=\pi, \dot\vartheta=0)$ :cite:`Tedrake.2023`.
-    1. Show that along continuous-time frictionless trajectories ($\ddot\vartheta = \frac{3g}{2l}\sin\vartheta + \frac{3}{ml^2}u$), the time rate of change of energy is $\dot E = u\dot\vartheta$, so applying torque $u = -k_E (E - E^*)\dot\vartheta$ with $k_E > 0$ drives $(E - E^*)^2$ monotonically downward whenever $\dot\vartheta \neq 0$.
-    1. Implement a hybrid controller on `pendulum_step` that applies clipped energy pumping $u = \textrm{clip}(-k_E (E - E^*)\dot\vartheta, -2, 2)$ (with a tiny initial kick $u_0 = 2$) when $|\textrm{wrap}(\vartheta)| > 0.35$, and switches to the upright LQR controller $u = \textrm{clip}(-\mathbf{K}_\infty \mathbf{x}, -2, 2)$ once $|\textrm{wrap}(\vartheta)| \leq 0.35$. Compare its 200-step return from $(\pi, 0)$ with iLQR's return.
+1. [code] **能量整形 vs. 轨迹优化。** 经典非线性控制常通过控制总机械能 $E(\vartheta, \dot\vartheta) = \frac{1}{6}ml^2\dot\vartheta^2 + \frac{1}{2}mgl\cos\vartheta$ 把摆荡起，它在竖直静止平衡点 $(\vartheta=0, \dot\vartheta=0)$ 处等于 $E^* = \frac{1}{2}mgl = 5$，在底部 $(\vartheta=\pi, \dot\vartheta=0)$ 处等于 $-5$ :cite:`Tedrake.2023`。
+    1. 证明沿连续时间无摩擦轨迹（$\ddot\vartheta = \frac{3g}{2l}\sin\vartheta + \frac{3}{ml^2}u$），能量的时间变化率为 $\dot E = u\dot\vartheta$，因此施加转矩 $u = -k_E (E - E^*)\dot\vartheta$（$k_E > 0$）时，只要 $\dot\vartheta \neq 0$ 就会使 $(E - E^*)^2$ 单调下降。
+    1. 在 `pendulum_step` 上实现一个混合控制器：当 $|\textrm{wrap}(\vartheta)| > 0.35$ 时施加裁剪后的能量注入 $u = \textrm{clip}(-k_E (E - E^*)\dot\vartheta, -2, 2)$（带一个很小的初始踢 $u_0 = 2$），一旦 $|\textrm{wrap}(\vartheta)| \leq 0.35$ 就切换到竖直 LQR 控制器 $u = \textrm{clip}(-\mathbf{K}_\infty \mathbf{x}, -2, 2)$。比较它与 iLQR 从 $(\pi, 0)$ 出发的 200 步回报。
 
-1. [code] **Horizon length and terminal cost in MPC.** `mpc_action` re-optimizes the shifted plan over at least `H_min` $= 25$ steps and, when that plan misses the top, plans a fresh swing-up over `H_mpc` $= 60$ steps ($3\text{ s}$).
-    1. Repeat the $\Delta\dot\vartheta = +2.2$ experiment of this section with `H_mpc` $\in \{15, 25, 40, 60\}$. For which horizons does MPC bring the pendulum back to the top? Compare them with the number of steps the nominal swing-up needs to reach the top, and explain why a short horizon traps the planner near the bottom.
-    1. Replace the terminal cost matrix $q_T \mathbf{Q}_{\textrm{base}}$ in `ilqr_swingup` by the infinite-horizon DARE matrix $\mathbf{P}_\infty$ computed by `riccati_lqr` at the upright equilibrium. Show that for initial states already within the upright basin ($|\vartheta_0| \leq 0.35$), a receding-horizon LQR controller with terminal cost $\mathbf{x}_H^\top \mathbf{P}_\infty \mathbf{x}_H$ produces the *exact* infinite-horizon optimal control $\mathbf{u}_t^* = -\mathbf{K}_\infty \mathbf{x}_t$ even when the lookahead is a single step, $H = 1$.
+1. [code] **MPC 中的时域长度与终端代价。** `mpc_action` 在至少 `H_min` $= 25$ 步上重新优化平移计划，并在该计划错过顶部时，在 `H_mpc` $= 60$ 步（$3\text{ s}$）上规划一次全新荡起。
+    1. 用 `H_mpc` $\in \{15, 25, 40, 60\}$ 重复本节 $\Delta\dot\vartheta = +2.2$ 的实验。对哪些时域 MPC 能把摆带回顶部？把这些时域与名义荡起到达顶部所需的步数比较，并解释为什么短时域会把规划器困在底部附近。
+    1. 把 `ilqr_swingup` 中的终端代价矩阵 $q_T \mathbf{Q}_{\textrm{base}}$ 替换为 `riccati_lqr` 在竖直平衡点处算出的无限时域 DARE 矩阵 $\mathbf{P}_\infty$。证明对已在竖直盆地内的初始状态（$|\vartheta_0| \leq 0.35$），带终端代价 $\mathbf{x}_H^\top \mathbf{P}_\infty \mathbf{x}_H$ 的前移时域 LQR 控制器即使在预测只有一步 $H = 1$ 时，也会产生*精确的*无限时域最优控制 $\mathbf{u}_t^* = -\mathbf{K}_\infty \mathbf{x}_t$。
 
-1. **Pontryagin costates and value gradients.** Let $\mathbf{x}_{t+1} = f(\mathbf{x}_t, \mathbf{u}_t)$ be a smooth deterministic system and $J = \sum_{t=0}^{H-1} c(\mathbf{x}_t, \mathbf{u}_t) + c_H(\mathbf{x}_H)$. Introduce Lagrange multipliers (called *costates* or *adjoints*) $\boldsymbol{\lambda}_1, \ldots, \boldsymbol{\lambda}_H \in \mathbb{R}^d$ for the constraints $\mathbf{x}_{t+1} - f(\mathbf{x}_t, \mathbf{u}_t) = \mathbf{0}$.
-    1. Differentiate the Lagrangian $\mathcal{L} = J + \sum_{t=0}^{H-1} \boldsymbol{\lambda}_{t+1}^\top (f(\mathbf{x}_t, \mathbf{u}_t) - \mathbf{x}_{t+1})$ with respect to $\mathbf{x}_t$ and $\mathbf{u}_t$ to derive the backward adjoint equation
+1. **庞特里亚金协态与价值梯度。** 设 $\mathbf{x}_{t+1} = f(\mathbf{x}_t, \mathbf{u}_t)$ 为光滑确定性系统，$J = \sum_{t=0}^{H-1} c(\mathbf{x}_t, \mathbf{u}_t) + c_H(\mathbf{x}_H)$。为约束 $\mathbf{x}_{t+1} - f(\mathbf{x}_t, \mathbf{u}_t) = \mathbf{0}$ 引入拉格朗日乘子（称为*协态*或*伴随*）$\boldsymbol{\lambda}_1, \ldots, \boldsymbol{\lambda}_H \in \mathbb{R}^d$。
+    1. 对 $\mathbf{x}_t$ 与 $\mathbf{u}_t$ 求拉格朗日函数 $\mathcal{L} = J + \sum_{t=0}^{H-1} \boldsymbol{\lambda}_{t+1}^\top (f(\mathbf{x}_t, \mathbf{u}_t) - \mathbf{x}_{t+1})$ 的导数，推出后向伴随方程
 
        $$\boldsymbol{\lambda}_H = \nabla_{\mathbf{x}} c_H(\mathbf{x}_H), \qquad \boldsymbol{\lambda}_t = \nabla_{\mathbf{x}} c(\mathbf{x}_t, \mathbf{u}_t) + \mathbf{A}_t^\top \boldsymbol{\lambda}_{t+1},$$
 
-       and the gradient $\nabla_{\mathbf{u}_t} J = \nabla_{\mathbf{u}} c(\mathbf{x}_t, \mathbf{u}_t) + \mathbf{B}_t^\top \boldsymbol{\lambda}_{t+1}$ :cite:`Pontryagin.Boltyanskii.Gamkrelidze.ea.1962`.
-    1. Compare the backward adjoint recursion with the first-order vectors $\mathbf{v}_{\mathbf{x},t}$ and $q_{v,t}$ in the backward pass of `ilqr_swingup` (and with backpropagation through time in :numref:`sec_bptt`). What does iLQR's second-order Hessian recursion $\mathbf{V}_{\mathbf{x}\mathbf{x},t}$ add beyond first-order backpropagation through time?
+       以及梯度 $\nabla_{\mathbf{u}_t} J = \nabla_{\mathbf{u}} c(\mathbf{x}_t, \mathbf{u}_t) + \mathbf{B}_t^\top \boldsymbol{\lambda}_{t+1}$ :cite:`Pontryagin.Boltyanskii.Gamkrelidze.ea.1962`。
+    1. 把后向伴随递归与 `ilqr_swingup` 后向扫描中的一阶向量 $\mathbf{v}_{\mathbf{x},t}$ 与 $q_{v,t}$ 比较（并与 :numref:`sec_bptt` 中的随时间反向传播比较）。iLQR 的二阶 Hessian 递归 $\mathbf{V}_{\mathbf{x}\mathbf{x},t}$ 在一阶随时间反向传播之外增加了什么？
 
 [Discussions](https://d2l.discourse.group/t/36887)
 
@@ -486,17 +486,17 @@ For linear dynamics $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\math
 ::: {.cover}
 [Dive into Deep Learning · §14.6]{.kicker}
 
-Optimal Control, LQR, and Model Predictive Control<br>**linear-quadratic regulation · backward Riccati recursion · local linearization · iterative LQR · receding-horizon MPC**
+最优控制、LQR 与模型预测控制<br>**线性二次调节 · 后向 Riccati 递归 · 局部线性化 · 迭代 LQR · 前移时域 MPC**
 :::
 :::
 
-::: {.slide title="Continuous State Spaces and Bellman's Curse"}
-[Motivation & Mental Model]{.kicker}
+::: {.slide title="连续状态空间与 贝尔曼之诅咒"}
+[动机与心智模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The curse of dimensionality:** Discretizing each of $d$ state coordinates into $100$ bins requires $100^d$ grid cells ($10^{28}$ for a 7-joint robot arm with $d = 14$).
-- **Kalman's algebraic insight (1960):** Linear dynamics and quadratic stage costs preserve an exact quadratic value function $V_t(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x}$ with only $d(d+1)/2$ unique matrix entries.
+- **维数灾难：** 把 $d$ 个状态坐标各离散成 $100$ 个区间需要 $100^d$ 个网格单元（对 $d = 14$ 的七关节机械臂即 $10^{28}$）。
+- **Kalman 的代数洞见（1960）：** 线性动力学与二次阶段代价使精确的二次价值函数 $V_t(\mathbf{x}) = \mathbf{x}^\top\mathbf{P}_t\mathbf{x}$ 得以保持，其中只有 $d(d+1)/2$ 个独立矩阵元素。
 :::
 
 ::: {.col .fig .big}
@@ -505,15 +505,15 @@ Optimal Control, LQR, and Model Predictive Control<br>**linear-quadratic regulat
 :::
 :::
 
-::: {.slide title="The Linear-Quadratic Regulator (LQR) Problem"}
-[Linear Dynamics and Quadratic Costs]{.kicker}
+::: {.slide title="线性二次调节器（LQR）问题"}
+[线性动力学与二次代价]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t$$
 $$J = \sum_{t=0}^{H-1}\big(\mathbf{x}_t^\top\mathbf{Q}\mathbf{x}_t + \mathbf{u}_t^\top\mathbf{R}\mathbf{u}_t\big) + \mathbf{x}_H^\top\mathbf{Q}_H\mathbf{x}_H$$
 
-- **Dynamics & penalties:** $\mathbf{A}, \mathbf{B}$ govern state evolution; $\mathbf{Q} \succeq \mathbf{0}$ penalizes state error and $\mathbf{R} \succ \mathbf{0}$ strictly penalizes control effort.
+- **动力学与惩罚：** $\mathbf{A}, \mathbf{B}$ 支配状态演化；$\mathbf{Q} \succeq \mathbf{0}$ 惩罚状态误差，$\mathbf{R} \succ \mathbf{0}$ 严格惩罚控制努力。
 :::
 
 ::: {.col .fig}
@@ -522,26 +522,26 @@ $$J = \sum_{t=0}^{H-1}\big(\mathbf{x}_t^\top\mathbf{Q}\mathbf{x}_t + \mathbf{u}_
 :::
 :::
 
-::: {.slide title="Exact Continuous Dynamic Programming"}
-[Expanding the Bellman Backup]{.kicker}
+::: {.slide title="精确的连续动态规划"}
+[展开 贝尔曼备份]{.kicker}
 
-Assuming by backward induction from $t = H$ ($\mathbf{P}_H = \mathbf{Q}_H$) that the cost-to-go at step $t+1$ is quadratic, $V_{t+1}(\mathbf{x}') = {\mathbf{x}'}^\top\mathbf{P}_{t+1}\mathbf{x}'$, Bellman's optimality equation becomes:
+假设由 $t = H$（$\mathbf{P}_H = \mathbf{Q}_H$）出发的后向归纳可知第 $t+1$ 步的代价是二次的，$V_{t+1}(\mathbf{x}') = {\mathbf{x}'}^\top\mathbf{P}_{t+1}\mathbf{x}'$，则 贝尔曼最优方程变为：
 
 $$V_t(\mathbf{x}) = \min_{\mathbf{u} \in \mathbb{R}^m} \Big\{\mathbf{x}^\top\mathbf{Q}\mathbf{x} + \mathbf{u}^\top\mathbf{R}\mathbf{u} + (\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u})^\top\mathbf{P}_{t+1}(\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u})\Big\}$$
 
-- **Strictly convex quadratic in $\mathbf{u}$:** Expanding the action-value bracket $Q_t(\mathbf{x}, \mathbf{u})$ groups into quadratic terms in $\mathbf{x}$, cross terms $2\mathbf{u}^\top\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}\mathbf{x}$, and a quadratic control term $\mathbf{u}^\top(\mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B})\mathbf{u}$.
-- **First-order optimality:** Setting $\nabla_{\mathbf{u}} Q_t(\mathbf{x}, \mathbf{u}) = 2(\mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B})\mathbf{u} + 2\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}\mathbf{x} = \mathbf{0}$ solves the backup analytically in closed form.
+- **关于 $\mathbf{u}$ 严格凸的二次函数：** 展开动作价值括号 $Q_t(\mathbf{x}, \mathbf{u})$，聚合成 $\mathbf{x}$ 的二次项、交叉项 $2\mathbf{u}^\top\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}\mathbf{x}$ 以及二次控制项 $\mathbf{u}^\top(\mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B})\mathbf{u}$。
+- **一阶最优性：** 令 $\nabla_{\mathbf{u}} Q_t(\mathbf{x}, \mathbf{u}) = 2(\mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B})\mathbf{u} + 2\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}\mathbf{x} = \mathbf{0}$，即以闭式解析求解备份。
 :::
 
-::: {.slide title="The Backward Riccati Recursion and Gain Matrix"}
-[Closed-Form Linear State Feedback]{.kicker}
+::: {.slide title="后向 Riccati 递归与增益矩阵"}
+[闭式线性状态反馈]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{K}_t = (\mathbf{R} + \mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{B})^{-1}\mathbf{B}^\top\mathbf{P}_{t+1}\mathbf{A}$$
 $$\mathbf{P}_t = \mathbf{Q} + \mathbf{A}^\top\mathbf{P}_{t+1}(\mathbf{A} - \mathbf{B}\mathbf{K}_t)$$
 
-- **Three structural properties:** (1) $O(d^3 + m^3)$ per step; (2) $\mathbf{K}_t$ is independent of start state $\mathbf{x}_0$; (3) additive Gaussian noise $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ leaves $\mathbf{K}_t$ unchanged (*certainty equivalence*).
+- **三个结构性性质：**（1）每步 $O(d^3 + m^3)$；（2）$\mathbf{K}_t$ 与起始状态 $\mathbf{x}_0$ 无关；（3）加性高斯噪声 $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ 不改变 $\mathbf{K}_t$（*确定性等价*）。
 :::
 
 ::: {.col .fig}
@@ -550,33 +550,33 @@ $$\mathbf{P}_t = \mathbf{Q} + \mathbf{A}^\top\mathbf{P}_{t+1}(\mathbf{A} - \math
 :::
 :::
 
-::: {.slide title="The Double Integrator: LQR Derives a PD Controller" layout="tight"}
-[Infinite-Horizon Stationary Feedback]{.kicker}
+::: {.slide title="双积分器：LQR 导出 PD 控制器" layout="tight"}
+[无限时域稳态反馈]{.kicker}
 
 @-optimal-control-riccati-lqr
 
 :::
 
-::: {.slide title="The Double Integrator: LQR Derives a PD Controller (cont.)" layout="tight"}
-[Infinite-Horizon Stationary Feedback]{.kicker}
+::: {.slide title="双积分器：LQR 导出 PD 控制器（续）" layout="tight"}
+[无限时域稳态反馈]{.kicker}
 
-Applying `riccati_lqr` to a 1D vehicle $\mathbf{x}_t = (p_t, v_t)^\top$ driven by acceleration $u_t$ automatically derives a proportional-derivative (PD) controller $u_t^* = -k_p p_t - k_v v_t$:
+把 `riccati_lqr` 应用于由加速度 $u_t$ 驱动的 1D 车辆 $\mathbf{x}_t = (p_t, v_t)^\top$，自动导出比例-微分（PD）控制器 $u_t^* = -k_p p_t - k_v v_t$：
 
 @!optimal-control-riccati-lqr
 
-- **Asymptotic stability:** As $H \to \infty$, $\mathbf{P}_t \to \mathbf{P}_\infty$ (the Discrete Algebraic Riccati Equation), placing all eigenvalues of $\mathbf{A} - \mathbf{B}\mathbf{K}_\infty$ strictly inside the unit circle ($\rho < 1$).
+- **渐近稳定：** 当 $H \to \infty$，$\mathbf{P}_t \to \mathbf{P}_\infty$（离散代数 Riccati 方程），使 $\mathbf{A} - \mathbf{B}\mathbf{K}_\infty$ 的全部特征值严格落在单位圆内（$\rho < 1$）。
 
 :::
 
-::: {.slide title="Control Effort Penalty vs. Damping Speed"}
-[Closed-Loop Trajectories of the Double Integrator]{.kicker}
+::: {.slide title="控制努力惩罚 vs. 阻尼速度"}
+[双积分器的闭环轨迹]{.kicker}
 
-Sweeping the control penalty $R \in \{0.01, 0.10, 1.00\}$ from initial position $\mathbf{x}_0 = (1, 0)^\top$ shows how $\mathbf{R}$ trades actuator effort against convergence speed:
+从初始位置 $\mathbf{x}_0 = (1, 0)^\top$ 出发扫描控制惩罚 $R \in \{0.01, 0.10, 1.00\}$，展示 $\mathbf{R}$ 如何在执行器努力与收敛速度之间权衡：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Cheap control ($R = 0.01$):** High gains $\mathbf{K}_\infty = [7.613, 4.585]$ contract state error rapidly ($\rho = 0.761$, value $P_{00} = 6.02$).
-- **Expensive control ($R = 1.00$):** Gentle gains $\mathbf{K}_\infty = [0.930, 1.395]$ brake slowly ($\rho = 0.930$, value $P_{00} = 15.00$).
+- **控制便宜（$R = 0.01$）：** 高增益 $\mathbf{K}_\infty = [7.613, 4.585]$ 快速收缩状态误差（$\rho = 0.761$，值 $P_{00} = 6.02$）。
+- **控制昂贵（$R = 1.00$）：** 温和增益 $\mathbf{K}_\infty = [0.930, 1.395]$ 缓慢制动（$\rho = 0.930$，值 $P_{00} = 15.00$）。
 :::
 
 ::: {.col .fig}
@@ -585,15 +585,15 @@ Sweeping the control penalty $R \in \{0.01, 0.10, 1.00\}$ from initial position 
 :::
 :::
 
-::: {.slide title="The Pendulum-v1 Continuous-Control Benchmark"}
-[Nonlinear Control Benchmark]{.kicker}
+::: {.slide title="Pendulum-v1 连续控制基准"}
+[非线性控制基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\dot{\vartheta}_{t+1} = \textrm{clip}\!\left(\dot{\vartheta}_t + \Big(\frac{3g}{2l}\sin\vartheta_t + \frac{3}{ml^2}u_t\Big)\Delta t,\; -8,\; 8\right)$$
 
-- **Severe underactuation:** Motor torque is clipped to $u_t \in [-2, 2]$, whereas peak gravity at horizontal ($\vartheta = \pi/2$) is $\frac{1}{2}mgl = 5 > 2$.
-- **Stage cost & balancing bar:** $c_t = \vartheta_t^2 + 0.1\,\dot{\vartheta}_t^2 + 0.001\,u_t^2$; random play scores $\approx -1{,}200$, while swing-up and balance averages **about $-200$ or better** over random starts.
+- **严重欠驱动：** 电机转矩被裁剪到 $u_t \in [-2, 2]$，而水平位置（$\vartheta = \pi/2$）处的峰值重力为 $\frac{1}{2}mgl = 5 > 2$。
+- **阶段代价与平衡线：** $c_t = \vartheta_t^2 + 0.1\,\dot{\vartheta}_t^2 + 0.001\,u_t^2$；随机乱打得分约 $-1{,}200$，而荡起并保持平均 **约 $-200$ 或更好**（随机起点）。
 :::
 
 ::: {.col .fig}
@@ -602,46 +602,46 @@ $$\dot{\vartheta}_{t+1} = \textrm{clip}\!\left(\dot{\vartheta}_t + \Big(\frac{3g
 :::
 :::
 
-::: {.slide title="Linearizing Nonlinear Physics at an Equilibrium"}
-[First-Order Taylor Approximation]{.kicker}
+::: {.slide title="在平衡点处线性化非线性物理"}
+[一阶泰勒近似]{.kicker}
 
-For a smooth nonlinear system $\mathbf{x}_{t+1} = f(\mathbf{x}_t, u_t)$ near a fixed point $f(\mathbf{x}^*, u^*) = \mathbf{x}^*$, a first-order Taylor expansion gives a local linear model in $(\delta\mathbf{x}_t, \delta u_t)$:
+对不动点 $f(\mathbf{x}^*, u^*) = \mathbf{x}^*$ 附近的光滑非线性系统 $\mathbf{x}_{t+1} = f(\mathbf{x}_t, u_t)$，一阶泰勒展开给出 $(\delta\mathbf{x}_t, \delta u_t)$ 的局部线性模型：
 
 $$\delta\mathbf{x}_{t+1} \approx \mathbf{A}\,\delta\mathbf{x}_t + \mathbf{B}\,\delta u_t, \qquad \mathbf{A} = \frac{\partial f}{\partial \mathbf{x}}(\mathbf{x}^*, u^*), \quad \mathbf{B} = \frac{\partial f}{\partial u}(\mathbf{x}^*, u^*)$$
 
-- **Upright equilibrium of `Pendulum-v1`:** At $(\vartheta^*, \dot{\vartheta}^*) = (0, 0)$ with $u^* = 0$, $\sin\vartheta_t \approx \vartheta_t$ yields an exact local linear model $(\mathbf{A}_p, \mathbf{B}_p)$ around the unstable top saddle point.
+- **`Pendulum-v1` 的竖直平衡点：** 在 $(\vartheta^*, \dot{\vartheta}^*) = (0, 0)$、$u^* = 0$ 处，$\sin\vartheta_t \approx \vartheta_t$ 给出不稳定顶部鞍点附近精确的局部线性模型 $(\mathbf{A}_p, \mathbf{B}_p)$。
 :::
 
-::: {.slide title="Stabilizing Upright Pendulum via Local LQR"}
-[Shifting Unstable Eigenvalues Inside the Unit Circle]{.kicker}
+::: {.slide title="用局部 LQR 稳定竖直摆"}
+[把不稳定特征值移进单位圆]{.kicker}
 
-Computing the exact Jacobians $(\mathbf{A}_p, \mathbf{B}_p)$ of `Pendulum-v1` at the upright equilibrium $\vartheta = 0$ and running the Riccati recursion stabilizes the saddle point:
+计算 `Pendulum-v1` 在竖直平衡点 $\vartheta = 0$ 处的精确 Jacobian $(\mathbf{A}_p, \mathbf{B}_p)$ 并运行 Riccati 递归，即可稳定该鞍点：
 
 @!optimal-control-upright-lqr
 
-- **Open-loop instability vs. closed-loop stability:** The open-loop Jacobian has an unstable eigenvalue $\lambda_1 = 1.2133 > 1$ (tilts grow $21\%$ per step); LQR gain $\mathbf{K}_\infty = [19.693, 5.263]$ pulls both eigenvalues inside the unit circle ($0.8537$ and $0.2467$).
+- **开环不稳定 vs. 闭环稳定：** 开环 Jacobian 有一个不稳定特征值 $\lambda_1 = 1.2133 > 1$（倾角每步增长 $21\%$）；LQR 增益 $\mathbf{K}_\infty = [19.693, 5.263]$ 把两个特征值都拉进单位圆内（$0.8537$ 与 $0.2467$）。
 :::
 
-::: {.slide title="Where Local LQR Fails: Torque Saturation"}
-[Underactuation and the Catch Basin]{.kicker}
+::: {.slide title="局部 LQR 失效之处：转矩饱和"}
+[欠驱动与捕获盆地]{.kicker}
 
-Gravity pulls the pendulum down with torque $\frac{1}{2}mgl\sin\vartheta = 5\sin\vartheta$, whereas the motor is clipped to $|u_t| \leq 2$, setting a static holding boundary at $|\vartheta| = \arcsin(2/5) \approx 0.412\text{ rad}$ ($23.6^\circ$):
+重力以转矩 $\frac{1}{2}mgl\sin\vartheta = 5\sin\vartheta$ 把摆往下拉，而电机被裁剪到 $|u_t| \leq 2$，在 $|\vartheta| = \arcsin(2/5) \approx 0.412\text{ rad}$（$23.6^\circ$）处设定一条静态保持边界：
 
 @!optimal-control-lqr-basin
 
-- **Sharp basin threshold:** Starting at $\vartheta_0 = 0.20$ or $0.40\text{ rad}$, clipped linear LQR catches and balances the rod at $\vartheta_{200} = 0.000\text{ rad}$.
-- **Failure outside the basin:** At $\vartheta_0 = 0.50\text{ rad}$ ($5\sin 0.50 = 2.40 > 2$) or from the bottom ($\vartheta_0 = \pi$), full torque $u = -2$ cannot arrest gravity; swinging up requires multi-swing **energy pumping**. From $0.60\text{ rad}$ the rod also falls, and is caught only by luck after several swings.
+- **盆地的锐利阈值：** 从 $\vartheta_0 = 0.20$ 或 $0.40\text{ rad}$ 出发，裁剪后的线性 LQR 能接住并以 $\vartheta_{200} = 0.000\text{ rad}$ 平衡杆。
+- **盆地之外失效：** 在 $\vartheta_0 = 0.50\text{ rad}$（$5\sin 0.50 = 2.40 > 2$）或从底部（$\vartheta_0 = \pi$）出发，全转矩 $u = -2$ 无法对抗重力；荡起需要多圈**能量注入**。从 $0.60\text{ rad}$ 出发杆同样坠落，且只是在多圈荡动后靠运气被接住。
 :::
 
-::: {.slide title="Iterative LQR (iLQR): Trajectory Linearization"}
-[Gauss-Newton Trajectory Optimization]{.kicker}
+::: {.slide title="迭代 LQR（iLQR）：轨迹线性化"}
+[Gauss–Newton 轨迹优化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$v_t^{\textrm{new}} = \bar{v}_t + \alpha\,k_t + \mathbf{K}_t(\mathbf{x}_t^{\textrm{new}} - \bar{\mathbf{x}}_t)$$
 
-- **Smooth torque squashing:** $u_t = 2\tanh(v_t)$ enforces $u_t \in (-2, 2)$ differentiably.
-- **Backward Riccati + forward line search:** Compute time-varying Jacobians $(\mathbf{A}_t, \mathbf{B}_t)$, solve backward for $(k_t, \mathbf{K}_t)$, and roll out true nonlinear physics with backtracking $\alpha$.
+- **平滑转矩压缩：** $u_t = 2\tanh(v_t)$ 以可微方式施加 $u_t \in (-2, 2)$。
+- **后向 Riccati + 前向线搜索：** 计算时变 Jacobian $(\mathbf{A}_t, \mathbf{B}_t)$，后向求解 $(k_t, \mathbf{K}_t)$，并用回溯 $\alpha$ 展开真实非线性物理。
 :::
 
 ::: {.col .fig}
@@ -650,16 +650,16 @@ $$v_t^{\textrm{new}} = \bar{v}_t + \alpha\,k_t + \mathbf{K}_t(\mathbf{x}_t^{\tex
 :::
 :::
 
-::: {.slide title="iLQR Discovers Multi-Phase Energy Pumping" layout="tight"}
-[Nonlinear Swing-Up from the Bottom]{.kicker}
+::: {.slide title="iLQR 发现多阶段能量注入" layout="tight"}
+[从底部的非线性荡起]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-In 35 iterations from the hanging equilibrium $(\pi, 0)$, iLQR discovers a three-phase swing-up and catch trajectory over $H = 80$ steps ($4.0\text{ s}$):
+从悬挂平衡点 $(\pi, 0)$ 出发，iLQR 在 35 次迭代中发现一个跨 $H = 80$ 步（$4.0\text{ s}$）的三阶段荡起与捕获轨迹：
 
-- **Steps 0–10 (back-swing):** Pushes left ($u_0 = -1.78$) to $\vartheta_{10} = 2.65\text{ rad}$.
-- **Steps 10–30 (energy pump):** Reverses torque ($u_{20} = +1.68$) to swing through the bottom to $\vartheta_{30} = 4.04\text{ rad}$.
-- **Steps 30–80 (whip & catch):** Reverses again ($u_{40} = -1.83$), still moving at $\dot{\vartheta}_{40} = -4.44\text{ rad/s}$ on the way up, and braking to rest at $\vartheta_{80} = 0.0001\text{ rad}$.
+- **第 0–10 步（后摆）：** 向左推（$u_0 = -1.78$）到 $\vartheta_{10} = 2.65\text{ rad}$。
+- **第 10–30 步（能量注入）：** 反转转矩（$u_{20} = +1.68$），荡过底部到 $\vartheta_{30} = 4.04\text{ rad}$。
+- **第 30–80 步（甩与接）：** 再次反转（$u_{40} = -1.83$），上升途中仍以 $\dot{\vartheta}_{40} = -4.44\text{ rad/s}$ 运动，并在 $\vartheta_{80} = 0.0001\text{ rad}$ 处制动到静止。
 :::
 
 ::: {.col}
@@ -668,22 +668,22 @@ In 35 iterations from the hanging equilibrium $(\pi, 0)$, iLQR discovers a three
 :::
 :::
 
-::: {.slide title="iLQR Discovers Multi-Phase Energy Pumping (cont.)"}
-[Nonlinear Swing-Up from the Bottom]{.kicker}
+::: {.slide title="iLQR 发现多阶段能量注入（续）"}
+[从底部的非线性荡起]{.kicker}
 
-The swing-up trajectory every 10 steps, from the hanging start to the caught upright state:
+从悬挂起点到捕获的竖直状态，每 10 步一次的荡起轨迹：
 
 @!optimal-control-ilqr-swingup[out=1]
 :::
 
-::: {.slide title="Open-Loop vs. TV-LQR vs. Receding-Horizon MPC"}
-[From Trajectory Plans to Closed-Loop Control]{.kicker}
+::: {.slide title="开环 vs. TV-LQR vs. 前移时域 MPC"}
+[从轨迹计划到闭环控制]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-1. **Open-loop ($u_t = \bar{u}_t$):** Applies precomputed torques blind to state $\mathbf{x}_t$; any knock causes the unstable top saddle to fall.
-2. **TV-LQR ($v_t = \bar{v}_t + \mathbf{K}_t(\mathbf{x}_t - \bar{\mathbf{x}}_t)$):** Wraps the path in a local feedback tube at zero online cost, but fails if pushed out of the tube.
-3. **Receding-horizon MPC:** Re-solves iLQR from measured $\mathbf{x}_t$ at every step, warm-started from the shifted plan, applies $u_{t|t}^*$, and re-plans at $t+1$. If the warm-started plan misses the top, it plans a fresh 60-step swing-up.
+1. **开环（$u_t = \bar{u}_t$）：** 无视状态 $\mathbf{x}_t$ 施加预定转矩；任何撞击都会使不稳定的顶部鞍点坠落。
+2. **TV-LQR（$v_t = \bar{v}_t + \mathbf{K}_t(\mathbf{x}_t - \bar{\mathbf{x}}_t)$）：** 以零在线成本为路径围出局部反馈管，但被推出管外即失效。
+3. **前移时域 MPC：** 每一步从测量的 $\mathbf{x}_t$ 重新求解 iLQR，以平移计划热启动，施加 $u_{t|t}^*$，并在 $t+1$ 重新规划。若热启动的计划错过顶部，它就规划一次全新的 60 步荡起。
 :::
 
 ::: {.col .fig .big}
@@ -692,12 +692,12 @@ The swing-up trajectory every 10 steps, from the hanging start to the caught upr
 :::
 :::
 
-::: {.slide title="Disturbance Rejection Under an Impulse at t = 45" layout="tight"}
-[Testing Open-Loop, TV-LQR, and MPC]{.kicker}
+::: {.slide title="t = 45 处冲量下的扰动抑制" layout="tight"}
+[测试开环、TV-LQR 与 MPC]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .narrow}
-Applying an external angular-velocity kick $\Delta\dot{\vartheta} \in \{0.0, +0.5, +2.2\}\text{ rad/s}$ at step $t = 45$ (just as the pendulum climbs toward the catch basin) separates the three controllers:
+在第 $t = 45$ 步施加外部角速度踢 $\Delta\dot{\vartheta} \in \{0.0, +0.5, +2.2\}\text{ rad/s}$（恰在摆爬向捕获盆地时），把三种控制器区分开来：
 :::
 
 ::: {.col}
@@ -706,33 +706,33 @@ Applying an external angular-velocity kick $\Delta\dot{\vartheta} \in \{0.0, +0.
 :::
 :::
 
-::: {.slide title="Disturbance Rejection Under an Impulse at t = 45 (cont.)" layout="tall-output"}
-[Testing Open-Loop, TV-LQR, and MPC]{.kicker}
+::: {.slide title="t = 45 处冲量下的扰动抑制（续）" layout="tall-output"}
+[测试开环、TV-LQR 与 MPC]{.kicker}
 
-Final angle and return of each controller under each kick:
+每种踢量下各控制器的最终角度与回报：
 
 @!optimal-control-mpc-comparison[out=1]
 :::
 
-::: {.slide title="Phase Portraits and Recovery from Strong Knocks"}
-[Why Online Re-Planning Is Essential]{.kicker}
+::: {.slide title="相图与从强撞击中恢复"}
+[为何在线重新规划必不可少]{.kicker}
 
-Comparing the three panels below shows how local LQR, trajectory optimization, and receding-horizon re-planning fit together:
+比较下面三幅面板，看局部 LQR、轨迹优化与前移时域重新规划如何相互配合：
 
 ![](../img/mdl-rl-optimal-control.svg){.nostretch width=58%}
 
-- **Moderate knock ($\Delta\dot{\vartheta} = +0.5$):** Open-loop falls ($\vartheta_{120} = -2.94$), while both TV-LQR and MPC absorb the perturbation inside the linear tube ($\vartheta_{120} = 0.000$).
-- **Strong knock ($\Delta\dot{\vartheta} = +2.2$):** Arrests the upward climb; TV-LQR saturates its linear feedback around the old plan and fails ($\vartheta_{120} = +1.96$), whereas **MPC sees its warm-started plan miss the top, re-seeds a fresh swing-up, and restores $\vartheta_{120} = 0.000$**.
+- **中等撞击（$\Delta\dot{\vartheta} = +0.5$）：** 开环坠落（$\vartheta_{120} = -2.94$），而 TV-LQR 与 MPC 都在线性管内吸收扰动（$\vartheta_{120} = 0.000$）。
+- **强撞击（$\Delta\dot{\vartheta} = +2.2$）：** 截停向上爬升；TV-LQR 围绕旧计划饱和其线性反馈并失败（$\vartheta_{120} = +1.96$），而 **MPC 看到热启动的计划错过顶部，重新播种一次全新荡起，并把 $\vartheta_{120}$ 恢复到 $0.000$**。
 :::
 
-::: {.slide title="Classical Optimal Control vs. Reinforcement Learning"}
-[Unifying Dictionary Across Communities]{.kicker}
+::: {.slide title="经典最优控制 vs. 强化学习"}
+[跨社区的统一词典]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Variables & objective:** Optimal control minimizes stage cost $\sum_t c(\mathbf{x}_t, \mathbf{u}_t)$ over $(\mathbf{x}_t, \mathbf{u}_t) \in \mathbb{R}^d \times \mathbb{R}^m$; RL maximizes discounted return $\mathbb{E}[\sum_t \gamma^t r(s_t, a_t)]$.
-- **Backups:** Riccati recursion on $\mathbf{x}^\top\mathbf{P}_t\mathbf{x}$ mirrors Bellman operator $\mathcal{T}$ on $V(s), Q(s, a)$.
-- **Unknown physics:** System identification + MPC bridges directly to model-based RL (§{sec_model_based}) and model-free policy gradients (§{sec_policygradient}).
+- **变量与目标：** 最优控制最小化 $(\mathbf{x}_t, \mathbf{u}_t) \in \mathbb{R}^d \times \mathbb{R}^m$ 上的阶段代价 $\sum_t c(\mathbf{x}_t, \mathbf{u}_t)$；RL 最大化折扣回报 $\mathbb{E}[\sum_t \gamma^t r(s_t, a_t)]$。
+- **备份：** $\mathbf{x}^\top\mathbf{P}_t\mathbf{x}$ 上的 Riccati 递归，对应 $V(s), Q(s, a)$ 上的 贝尔曼算子 $\mathcal{T}$。
+- **未知物理：** 系统辨识 + MPC 直接桥接到基于模型的 RL（§{sec_model_based}）与无模型策略梯度（§{sec_policygradient}）。
 :::
 
 ::: {.col .fig .big}
@@ -741,33 +741,33 @@ Comparing the three panels below shows how local LQR, trajectory optimization, a
 :::
 :::
 
-::: {.slide title="Concept Check: LQR, iLQR, and MPC"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自测：LQR、iLQR 与 MPC"}
+[检验你的理解]{.kicker}
 
-Test your intuition on Riccati backups, torque saturation, and receding-horizon control:
+检验你对 Riccati 备份、转矩饱和与前移时域控制的直觉：
 
-1. **Riccati dimensionality:** For a humanoid robot with $d = 36$ state dimensions, how many entries would a coarse $10$-bin-per-axis grid require versus the symmetric Riccati matrix $\mathbf{P}_t$?
-2. **Certainty equivalence:** If zero-mean Gaussian wind gusts $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ perturb the linear double integrator $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t + \mathbf{w}_t$, how does the optimal feedback gain $\mathbf{K}_t$ change?
-3. **TV-LQR vs. MPC:** Why did TV-LQR recover from the $+0.5\text{ rad/s}$ impulse at $t = 45$ but fail completely under the $+2.2\text{ rad/s}$ impulse?
+1. **Riccati 的维数：** 对 $d = 36$ 个状态维度的人形机器人，一个每轴 10 区间的粗网格需要多少条目，相比对称 Riccati 矩阵 $\mathbf{P}_t$？
+2. **确定性等价：** 若零均值高斯阵风 $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ 扰动线性双积分器 $\mathbf{x}_{t+1} = \mathbf{A}\mathbf{x}_t + \mathbf{B}\mathbf{u}_t + \mathbf{w}_t$，最优反馈增益 $\mathbf{K}_t$ 如何变化？
+3. **TV-LQR vs. MPC：** TV-LQR 为何能在 $t = 45$ 的 $+0.5\text{ rad/s}$ 冲量下恢复，却在 $+2.2\text{ rad/s}$ 冲量下彻底失败？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. A 10-bin grid requires $10^{36}$ cells, whereas $\mathbf{P}_t \in \mathbb{R}^{36 \times 36}$ has only $d(d+1)/2 = 36 \times 37 / 2 = 666$ unique numbers.
-2. $\mathbf{K}_t$ does not change at all. In $\mathbb{E}[(\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u} + \mathbf{w})^\top\mathbf{P}_{t+1}(\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u} + \mathbf{w})]$, the linear cross term in $\mathbf{w}$ vanishes and $\mathbb{E}[\mathbf{w}^\top\mathbf{P}_{t+1}\mathbf{w}] = \textrm{tr}(\mathbf{P}_{t+1}\boldsymbol{\Sigma})$ adds only a constant independent of $\mathbf{u}$.
-3. The $+0.5\text{ rad/s}$ push kept the rod inside the local linear tube around the nominal trajectory, whereas $+2.2\text{ rad/s}$ knocked it back down where torque saturates and a brand-new multi-swing energy pump (re-planned by MPC) is required.
+1. 每轴 10 区间的网格需要 $10^{36}$ 个单元，而 $\mathbf{P}_t \in \mathbb{R}^{36 \times 36}$ 只有 $d(d+1)/2 = 36 \times 37 / 2 = 666$ 个独立数。
+2. $\mathbf{K}_t$ 完全不变。在 $\mathbb{E}[(\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u} + \mathbf{w})^\top\mathbf{P}_{t+1}(\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u} + \mathbf{w})]$ 中，$\mathbf{w}$ 的线性交叉项消失，而 $\mathbb{E}[\mathbf{w}^\top\mathbf{P}_{t+1}\mathbf{w}] = \textrm{tr}(\mathbf{P}_{t+1}\boldsymbol{\Sigma})$ 只加上一个与 $\mathbf{u}$ 无关的常数。
+3. $+0.5\text{ rad/s}$ 的推使杆仍留在名义轨迹周围的局部线性管内，而 $+2.2\text{ rad/s}$ 把它敲回下方，那里转矩饱和，需要一次全新的多圈能量注入（由 MPC 重新规划）。
 :::
 :::
 
-::: {.slide title="Summary: Classical Optimal Control Methods"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：经典最优控制方法"}
+[要点]{.kicker}
 
-| Method | Dynamics & Cost Model | Policy Form & Capabilities |
+| 方法 | 动力学与代价模型 | 策略形式与能力 |
 |:--|:--|:--|
-| **Finite/Infinite LQR** | Linear $\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}$, quadratic $\mathbf{x}^\top\mathbf{Q}\mathbf{x} + \mathbf{u}^\top\mathbf{R}\mathbf{u}$ | Exact linear feedback $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}_t$ via backward Riccati recursion |
-| **Local Equilibrium LQR** | Jacobian linearization $(\mathbf{A}, \mathbf{B})$ at fixed point $(\mathbf{x}^*, u^*)$ | Stabilizes unstable equilibria locally inside actuator saturation limits |
-| **Iterative LQR (iLQR)** | Time-varying Jacobians $(\mathbf{A}_t, \mathbf{B}_t)$ along nominal rollout | Discovers nonlinear multi-swing trajectories via backward Riccati + line search |
-| **TV-LQR Tracking** | Linear perturbation tube around nominal $(\bar{\mathbf{x}}_t, \bar{v}_t)$ | Closed-loop feedback $v_t = \bar{v}_t + \mathbf{K}_t(\mathbf{x}_t - \bar{\mathbf{x}}_t)$ for small disturbances |
-| **Receding-Horizon MPC** | Re-solves the finite-horizon optimization from $\mathbf{x}_t$ online | Global closed-loop recovery; plans fresh swing-ups after large knocks |
+| **有限/无限时域 LQR** | 线性 $\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}$，二次 $\mathbf{x}^\top\mathbf{Q}\mathbf{x} + \mathbf{u}^\top\mathbf{R}\mathbf{u}$ | 经后向 Riccati 递归得到精确线性反馈 $\mathbf{u}_t^* = -\mathbf{K}_t\mathbf{x}_t$ |
+| **局部平衡点 LQR** | 不动点 $(\mathbf{x}^*, u^*)$ 处的 Jacobian 线性化 $(\mathbf{A}, \mathbf{B})$ | 在执行器饱和限度内局部稳定不稳定平衡点 |
+| **迭代 LQR（iLQR）** | 沿名义展开的时变 Jacobian $(\mathbf{A}_t, \mathbf{B}_t)$ | 经后向 Riccati + 线搜索发现非线性多圈轨迹 |
+| **TV-LQR 跟踪** | 名义 $(\bar{\mathbf{x}}_t, \bar{v}_t)$ 周围的线性扰动管 | 对小扰动的闭环反馈 $v_t = \bar{v}_t + \mathbf{K}_t(\mathbf{x}_t - \bar{\mathbf{x}}_t)$ |
+| **前移时域 MPC** | 在线从 $\mathbf{x}_t$ 重新求解有限时域优化 | 全局闭环恢复；大撞击后规划全新荡起 |
 :::
 
