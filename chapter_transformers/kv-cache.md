@@ -1,11 +1,11 @@
-# The KV Cache and Cache Reduction
+# 键--值缓存与缓存缩减
 :label:`sec_kv-cache`
 
-Look closely at what `GPT.generate` (:numref:`subsec_gpt-sampling`) does at decoding step $t$: to sample token $t+1$, it runs a full forward pass over the entire prefix $x_{1:t}$ of length $t$, reads only the last logit vector $\mathbf{z}_t \in \mathbb{R}^V$, appends $x_{t+1}$, and on step $t+1$ feeds $x_{1:t+1}$ through all $L$ blocks all over again. Because causal attention is lower-triangular, representation $s \le t$ at every layer depends only on tokens $1, \dots, s$, so recomputing the keys and values at positions $1, \dots, t-1$ on step $t$ reproduces the exact same tensors computed on step $t-1$. Across $T$ generated tokens, this redundant recomputation passes $O(T^2)$ tokens through the weight matrices where $T$ would do.
+仔细审视 `GPT.generate`（:numref:`subsec_gpt-sampling`）在解码步 $t$ 上做了什么：为采样词元 $t+1$，它对长度为 $t$ 的整个前缀 $x_{1:t}$ 跑一遍完整的前向传播，只读取最后一个 logit 向量 $\mathbf{z}_t \in \mathbb{R}^V$，追加 $x_{t+1}$，而在步 $t+1$ 又要把 $x_{1:t+1}$ 重新送入全部 $L$ 个块。由于因果注意力是下三角的，每一层中位置 $s \le t$ 的表示只依赖词元 $1, \dots, s$，因此在步 $t$ 重新计算位置 $1, \dots, t-1$ 的键和值，得到的正是步 $t-1$ 上算出的完全相同的张量。在生成的 $T$ 个词元上，这种冗余的重复计算让 $O(T^2)$ 个词元穿过权重矩阵，而其实 $T$ 个就够。
 
-Storing past keys and values in a **key--value (KV) cache** (:numref:`fig_kv-cache`) eliminates this redundancy: at step $t$, each layer projects only the single new token $x_t$ into $(\mathbf{q}_t, \mathbf{k}_t, \mathbf{v}_t)$, writes $(\mathbf{k}_t, \mathbf{v}_t)$ into slot $t$ of a pre-allocated buffer, and attends $\mathbf{q}_t$ against the cached prefix $(\mathbf{K}_{1:t}, \mathbf{V}_{1:t})$.
+把过去的键和值存入**键--值（key--value, KV）缓存**（:numref:`fig_kv-cache`）即可消除这种冗余：在步 $t$，每层只把单个新词元 $x_t$ 投影为 $(\mathbf{q}_t, \mathbf{k}_t, \mathbf{v}_t)$，把 $(\mathbf{k}_t, \mathbf{v}_t)$ 写入预分配缓冲区的槽 $t$，并让 $\mathbf{q}_t$ 对已缓存的前缀 $(\mathbf{K}_{1:t}, \mathbf{V}_{1:t})$ 做注意力。
 
-Eliminating redundant FLOPs, however, exposes a hardware bottleneck: **memory capacity and memory bandwidth**. During single-token decoding, every generated token must stream both the model weights and the entire KV cache from GPU memory (HBM) to perform a handful of matrix--vector products. At long contexts or large batches, the KV cache grows to tens of gigabytes and caps decoding throughput. The first half of this section builds the cached forward pass and analyzes **prefill**, **decode**, and **batching** on the hardware roofline. The second half (:numref:`sec_kv-cache-reduction`) compresses the KV cache along its three dimensions: head count (**GQA/MQA**), channel width (**low-rank key--value projections**), and sequence length (**sliding windows with attention sinks**).
+然而，消除冗余的浮点运算会暴露出一个硬件瓶颈：**内存容量与内存带宽**。在单词元解码时，每个生成的词元都必须把模型权重和整个键--值缓存从 GPU 内存（HBM）流式读入，才能完成寥寥几次矩阵--向量乘法。在长上下文或大批下，键--值缓存会增长到数十 GB，从而限制解码吞吐量。本节前半部分构建带缓存的前向传播，并在硬件屋顶线上分析 **prefill**、**decode** 与**批处理**。后半部分（:numref:`sec_kv-cache-reduction`）沿三个维度压缩键--值缓存：头数（**GQA/MQA**）、通道宽度（**低秩键--值投影**）以及序列长度（**带注意力汇聚点的滑动窗口**）。
 
 ```{.python .input #kv-cache-generation-and-the-kv-cache}
 %%tab pytorch
@@ -33,22 +33,22 @@ from d2l import jax as d2l
 from functools import partial
 ```
 
-## From Recomputation to Caching
+## 从重复计算到缓存
 
-![One decoding step at position $t$. Naive generation recomputes every key, value, and score row of the prefix and then uses only the last row. With a KV cache, the past keys and values are read from memory, and the step computes a single new key, value, and score row.](../img/mdl-transformers-kv-cache.svg)
+![位置 $t$ 处的一步解码。朴素生成重新计算前缀的每一个键、值和分数行，然后只使用最后一行。使用键--值缓存时，过去的键和值从内存读取，该步只计算一个新的键、值和分数行。](../img/mdl-transformers-kv-cache.svg)
 :label:`fig_kv-cache`
 
-### The Cached Forward Pass
+### 带缓存的前向传播
 :label:`subsec_kv-cache-cached-forward`
 
-Why do we cache keys and values $(\mathbf{K}_{1:t}, \mathbf{V}_{1:t})$ at each block rather than queries $\mathbf{Q}_{1:t}$ or residual states $\mathbf{H}_{1:t}$? Under causal masking, query $\mathbf{q}_s$ ($s < t$) is used only when emitting token $s+1$ and is never referenced again. And caching the *post-RoPE* keys $\mathbf{k}_s$ and values $\mathbf{v}_s$ (each of shape $(B, H_{\textrm{kv}}, 1, d_h)$) means past tokens never need to be re-projected by $\mathbf{W}_k, \mathbf{W}_v$ or re-rotated by RoPE.
+为什么我们在每个块缓存键和值 $(\mathbf{K}_{1:t}, \mathbf{V}_{1:t})$，而不是查询 $\mathbf{Q}_{1:t}$ 或残差状态 $\mathbf{H}_{1:t}$？在因果掩码下，查询 $\mathbf{q}_s$（$s < t$）只在发出词元 $s+1$ 时使用，之后再也不会被引用。而缓存*经 RoPE 之后*的键 $\mathbf{k}_s$ 和值 $\mathbf{v}_s$（每个形状为 $(B, H_{\textrm{kv}}, 1, d_h)$）意味着过去的词元永远不需要再由 $\mathbf{W}_k, \mathbf{W}_v$ 投影，也不需要再由 RoPE 旋转。
 
-`init_cache` pre-allocates zeroed key and value buffers `ks, vs` of shape $(B, H_{\textrm{kv}}, T_{\max}, d_h)$ for each of the $L$ blocks. :numref:`fig_mdl-transformers-kv-buffer` shows one such buffer in the middle of generation: the slots before position $t$ are filled, the current step writes slot $t$, and the remaining slots are still zero and hidden by the mask.
+`init_cache` 为 $L$ 个块中的每一个预分配形状为 $(B, H_{\textrm{kv}}, T_{\max}, d_h)$ 的零值键缓冲和值缓冲 `ks, vs`。:numref:`fig_mdl-transformers-kv-buffer` 展示了生成过程中间的一个这样的缓冲区：位置 $t$ 之前的槽已被填充，当前步写入槽 $t$，其余槽仍为零并被掩码隐藏。
 
-![The cache buffer of one block during the step at position $t$ (one sequence, one key--value head). Slots $0, \dots, t-1$ hold the keys and values of earlier steps. The step writes $\mathbf{k}_t$ and $\mathbf{v}_t$ into slot $t$. The slots after $t$ are still zero and the mask hides them, so query $t$ attends to slots $0, \dots, t$.](../img/mdl-transformers-kv-buffer.svg)
+![位置 $t$ 处该步中一个块的缓存缓冲区（一条序列、一个键--值头）。槽 $0, \dots, t-1$ 保存更早各步的键和值。该步把 $\mathbf{k}_t$ 和 $\mathbf{v}_t$ 写入槽 $t$。$t$ 之后的槽仍为零，掩码会将它们隐藏，因此查询 $t$ 只注意到槽 $0, \dots, t$。](../img/mdl-transformers-kv-buffer.svg)
 :label:`fig_mdl-transformers-kv-buffer`
 
-`forward_cached(model, X, ks, vs, t)` processes a slice `X` of $n$ new tokens starting at position offset `t` (passing `offset=t` to RoPE or indexing `pos_emb[t:t+n]`), writes their keys and values into `[:, :, t:t+n, :]`, and attends against `[:, :, :t+n, :]`:
+`forward_cached(model, X, ks, vs, t)` 处理从位置偏移 `t` 开始的 $n$ 个新词元的切片 `X`（把 `offset=t` 传给 RoPE，或索引 `pos_emb[t:t+n]`），把它们的键和值写入 `[:, :, t:t+n, :]`，并对 `[:, :, :t+n, :]` 做注意力：:
 
 ```{.python .input #kv-cache-the-cached-forward-pass-1}
 %%tab pytorch
@@ -132,7 +132,7 @@ def forward_cached(model, X, ks, vs, t):
     return model.token_emb.attend(model.norm(H[:, -1])), ks, vs
 ```
 
-Using `forward_cached`, `generate_cached` splits generation into two stages: (1) **prefill**, which processes the entire prompt of length $T_p$ in one parallel call (`t = 0, n = T_p`), and (2) **decode**, which processes one newly sampled token per step (`n = 1` at offset `t = T_p, T_p+1, ...`):
+借助 `forward_cached`，`generate_cached` 把生成拆成两个阶段：(1) **prefill**，一次并行调用处理整个长度为 $T_p$ 的提示（`t = 0, n = T_p`）；(2) **decode**，每步处理一个最新采样的词元（在偏移 `t = T_p, T_p+1, ...` 处 `n = 1`）：
 
 ```{.python .input #kv-cache-the-cached-forward-pass-2}
 %%tab pytorch
@@ -216,10 +216,10 @@ def generate_cached(self, prefix, num_tokens, temperature=1.0, top_k=None):
     return list(prefix) + jax.device_get(tokens)[0].tolist()
 ```
 
-### Checking Exact Equivalence
+### 验证精确等价
 :label:`subsec_kv-cache-same-logits`
 
-Before timing `generate_cached`, we verify that prefilling a prompt and stepping one token at a time through the cache produces the **exact same logits** (to within floating-point rounding $\sim 10^{-6}$) as running `model(X)` on the full sequence at once, for both `pos='rope'` and `pos='learned'`:
+在计时 `generate_cached` 之前，我们先验证：对一个提示做 prefill、再逐词元步进缓存，所得 logits 与对完整序列一次性运行 `model(X)` 的结果**完全相同**（在浮点舍入误差 $\sim 10^{-6}$ 之内），这对 `pos='rope'` 与 `pos='learned'` 均成立：
 
 ```{.python .input #kv-cache-checking-the-cache-2}
 %%tab pytorch
@@ -232,7 +232,7 @@ def gpt(*args, **kwargs):  # Fresh random weights for every model
     return d2l.GPT(*args, **kwargs, rngs=nnx.Rngs(d2l.get_key()))
 ```
 
-We now instantiate a 3-block `GPT` under both rotary (`pos='rope'`) and learned absolute (`pos='learned'`) positional embeddings, prefill the first $16$ tokens of a $48$-token sequence in one call, step through the remaining $32$ positions one token at a time, and measure the maximum absolute discrepancy against the full uncached forward pass `model(x)`:
+现在我们分别在旋转位置编码（`pos='rope'`）与可学习的绝对位置编码（`pos='learned'`）下实例化一个 3 块的 `GPT`，一次调用对一条 48 词元序列的前 $16$ 个词元做 prefill，再逐词元步进剩余的 $32$ 个位置，并测量相对完整无缓存前向传播 `model(x)` 的最大绝对偏差：
 
 ```{.python .input #kv-cache-same-logits-measured-1}
 %%tab pytorch
@@ -271,10 +271,10 @@ with jax.default_matmul_precision('highest'):
         print(f'{pos}: max |full - cached| = {err:.1e}')
 ```
 
-### Measuring the Quadratic-to-Linear Speedup
+### 测量从二次到线性的加速
 :label:`subsec_kv-cache-speedup`
 
-On a 12-layer GPT-2-sized model ($d = 768, H = 12, L = 12$), comparing the wall-clock time of one uncached forward pass over $n$ tokens (`time_forward`, which naive decoding repeats at *every* step) against one cached decode step at context length $n$ (`time_decode`) shows why caching is mandatory for long-context generation:
+在一个 12 层的 GPT-2 规模模型（$d = 768, H = 12, L = 12$）上，把对 $n$ 个词元的一次无缓存前向传播的墙钟时间（`time_forward`，朴素解码在*每一*步都重复它）与上下文长度为 $n$ 时一次带缓存的解码步（`time_decode`）相比较，说明了为什么长上下文生成必须使用缓存：
 
 ```{.python .input #kv-cache-same-logits-measured-2}
 %%tab pytorch
@@ -293,7 +293,7 @@ model.eval()
 print(f'{d2l.num_params(model) / 1e6:.0f}M parameters')
 ```
 
-Next, we define two timing helpers using `d2l.Benchmark`: `time_forward(model, n)` measures a compiled full-prefix forward pass over $n$ tokens, while `time_decode(model, batch_size, n)` averages the wall-clock latency of $32$ single-token cached decode steps starting at context length $n$:
+接下来，我们用 `d2l.Benchmark` 定义两个计时辅助函数：`time_forward(model, n)` 测量对 $n$ 个词元的一次编译后完整前缀前向传播，`time_decode(model, batch_size, n)` 则对从上下文长度 $n$ 开始的 $32$ 个单词元带缓存解码步的墙钟延迟取平均：
 
 ```{.python .input #kv-cache-checking-the-cache-3}
 %%tab pytorch
@@ -346,7 +346,7 @@ def time_decode(model, batch_size, n):
     return d2l.Benchmark(run).time / 32
 ```
 
-Sweeping the context length $n$ across powers of two from $256$ to $4{,}032$ tokens contrasts the linear growth of each uncached step against the nearly flat latency of a cached decode step:
+把上下文长度 $n$ 从 $256$ 到 $4{,}032$ 词元按 2 的幂次扫描，对比每个无缓存步的线性增长与带缓存解码步近乎平坦的延迟：
 
 ```{.python .input #kv-cache-checking-the-cache-4}
 %%tab pytorch, jax
@@ -358,7 +358,7 @@ for n in lengths:
           f'cached {1e3 * t_cached[-1]:4.1f} ms per token')
 ```
 
-Plotting both per-token latency curves on log--log axes shows a naive step whose cost grows in proportion to the context length $n$ and a cached step that is nearly flat (the new query is still scored against all $n$ cached keys, but this cost has a small constant):
+在对数--对数坐标上绘制两条每词元延迟曲线，可以看到朴素步的开销与上下文长度 $n$ 成正比地增长，而带缓存的步几乎平坦（新查询仍要与全部 $n$ 个缓存键打分，但这一开销的常数很小）：
 
 ```{.python .input #kv-cache-checking-the-cache-1}
 %%tab pytorch, jax
@@ -367,7 +367,7 @@ d2l.plot(lengths, [[1e3 * t for t in t_naive], [1e3 * t for t in t_cached]],
          xscale='log', yscale='log')
 ```
 
-Cumulated over an end-to-end generation of $256$ new tokens after a $3{,}584$-token prompt, replacing `model.generate` with `model.generate_cached` yields more than an order-of-magnitude wall-clock speedup:
+在一条 $3{,}584$ 词元提示之后端到端生成 $256$ 个新词元，把 `model.generate` 替换为 `model.generate_cached` 累计可带来一个数量级以上的墙钟加速：
 
 ```{.python .input #kv-cache-same-logits-measured-3}
 %%tab pytorch, jax
@@ -378,10 +378,10 @@ for name, gen in (('naive ', model.generate),
     print(f'{name}: 256 tokens in {t:4.1f} s = {256 / t:5.1f} tokens/s')
 ```
 
-## Memory Capacity and the Hardware Roofline
+## 内存容量与硬件屋顶线
 :label:`subsec_kv-cache-memory`
 
-For a model with $L$ blocks, batch size $B$, sequence length $n$, and $H_{\textrm{kv}}$ key--value heads of width $d_h$ stored at $b$ bytes per number ($b = 4$ for FP32, $2$ for BF16/FP16, $1$ for FP8), each block stores two tensors ($\mathbf{K}$ and $\mathbf{V}$) of shape $(B, H_{\textrm{kv}}, n, d_h)$. The total KV cache footprint is therefore
+对一个含 $L$ 个块、批大小 $B$、序列长度 $n$、以及 $H_{\textrm{kv}}$ 个宽度为 $d_h$ 的键--值头、每个数按 $b$ 字节存储（$b = 4$ 对应 FP32，$2$ 对应 BF16/FP16，$1$ 对应 FP8）的模型，每个块存储两个形状为 $(B, H_{\textrm{kv}}, n, d_h)$ 的张量（$\mathbf{K}$ 和 $\mathbf{V}$）。因此键--值缓存的总占用为
 
 $$
 M_{\textrm{KV}}(n, B) \;=\; 2 \, b \, B \, L \, n \, H_{\textrm{kv}} \, d_h \;\;\textrm{bytes}.
@@ -399,7 +399,7 @@ def kv_cache_bytes(model, num_tokens, batch_size=1, bytes_per_elem=4):
             * bytes_per_elem)
 ```
 
-Evaluating `kv_cache_bytes` on our 124M-parameter FP32 model at $n = 4{,}096$ tokens confirms that the allocated cache buffers match :eqref:`eq_kv-cache-bytes` ($288\textrm{ MiB}$) and already exceed half the $471\textrm{ MiB}$ footprint of the model weights:
+在 $n = 4{,}096$ 词元上对我们这个 124M 参数的 FP32 模型求值 `kv_cache_bytes`，证实已分配的缓存缓冲区与 :eqref:`eq_kv-cache-bytes` 一致（$288\textrm{ MiB}$），并且已超过模型权重 $471\textrm{ MiB}$ 占用量的一半：
 
 ```{.python .input #kv-cache-the-memory-bill}
 %%tab pytorch, jax
@@ -411,15 +411,15 @@ print(f'cache buffers {sum(u.nbytes for u in ks + vs) / 2**20:.0f} MiB, '
       f'weights {weight_bytes / 2**20:.0f} MiB')
 ```
 
-### Prefill vs. Decode on the Roofline
+### 屋顶线上的 prefill 与 decode
 :label:`subsec_kv-cache-prefill-decode`
 
-Why did a 2,048-token prefill take nearly the same order of magnitude of time per call as some fifteen single-token decode steps? The **roofline model** (:numref:`fig_kv-cache-roofline`) explains the difference via **arithmetic intensity** (FLOPs performed per byte transferred between HBM and the compute units):
+为什么一次 2,048 词元的 prefill 单次调用的耗时，竟与约十五个单词元的 decode 步处于同一数量级？**屋顶线模型**（:numref:`fig_kv-cache-roofline`）用**算术强度**（每在 HBM 与计算单元之间搬运 1 字节所执行的 FLOPs）解释了这一差异：
 
-- **Prefill ($n = 2048$ tokens in parallel, compute-bound):** Each weight matrix $\mathbf{W}$ is read from HBM once and multiplied by $B n$ token vectors ($2 B n N_{\textrm{params}}$ FLOPs across $b_w N_{\textrm{params}}$ weight bytes), giving an arithmetic intensity of $\sim 2 B n / b_w \gg 80\textrm{ FLOPs/byte}$—well above the GPU's ridge point, saturating the tensor cores.
-- **Single-stream decode ($B = 1, n = 1$ token per step, memory-bandwidth bound):** Each step performs only $2 N_{\textrm{params}}$ matrix--vector FLOPs while streaming **all** $b_w N_{\textrm{params}}$ weight bytes plus $M_{\textrm{KV}}(n, 1)$ cache bytes from HBM, giving an arithmetic intensity of $\le 2 / b_w \approx 0.5\textrm{ FLOPs/byte}$ (in FP32, or $1.0\textrm{ FLOP/byte}$ in BF16)—more than $100\times$ below the compute roof.
+- **Prefill（$n = 2048$ 词元并行，受算力约束）：** 每个权重矩阵 $\mathbf{W}$ 从 HBM 读入一次，与 $B n$ 个词元向量相乘（$b_w N_{\textrm{params}}$ 个权重字节对应 $2 B n N_{\textrm{params}}$ 次 FLOPs），算术强度约为 $\sim 2 B n / b_w \gg 80\textrm{ FLOPs/byte}$——远高于 GPU 的脊点，使张量核心饱和。
+- **单流 decode（$B = 1$，每步 1 个词元，受内存带宽约束）：** 每一步只做 $2 N_{\textrm{params}}$ 次矩阵--向量 FLOPs，同时却要把**全部** $b_w N_{\textrm{params}}$ 个权重字节加上 $M_{\textrm{KV}}(n, 1)$ 个缓存字节从 HBM 流式读入，算术强度不超过 $2 / b_w \approx 0.5\textrm{ FLOPs/byte}$（FP32 下；BF16 下为 $1.0\textrm{ FLOP/byte}$）——比算力顶线低 $100\times$ 以上。
 
-![The fp32 roofline of an RTX 4090. Attainable throughput is the smaller of the compute roof, about 83 TFLOP/s, and the arithmetic intensity times the memory bandwidth of about 1 TB/s; the two meet at the ridge point of about 82 FLOPs per byte. A decode step of a GPT-2-sized model at a context of 2,048 tokens performs 0.38 FLOPs per byte and sits far down the bandwidth slope; a prefill of 2,048 tokens, at about 780 counting weights and cache only, sits under the roof.](../img/mdl-transformers-roofline.svg)
+![RTX 4090 的 fp32 屋顶线。可达吞吐量是算力顶线（约 83 TFLOP/s）与算术强度乘以内存带宽（约 1 TB/s）两者中的较小者；两者在约 82 FLOPs/byte 的脊点处相交。在上下文为 2,048 词元时，GPT-2 规模模型的一个 decode 步每字节执行 0.38 FLOPs，位于带宽斜面的远下方；而一次 2,048 词元的 prefill（按 780 计，仅计权重与缓存）位于顶线之下。](../img/mdl-transformers-roofline.svg)
 :label:`fig_kv-cache-roofline`
 
 ```{.python .input #kv-cache-prefill-is-compute-bound-decode-is-memory-bound}
@@ -428,7 +428,7 @@ t_prefill = time_forward(model, 2048)
 t_decode = time_decode(model, 1, 2048)
 ```
 
-Comparing the resulting token throughputs and arithmetic intensities against a $1\textrm{ TB/s}$ HBM bandwidth budget shows why single-stream decode sits near the memory-bandwidth ceiling while a $2{,}048$-token prefill achieves more than $100\times$ higher throughput:
+把所得的词元吞吐量与算术强度同 $1\textrm{ TB/s}$ 的 HBM 带宽预算比较，可以说明为什么单流 decode 受内存带宽约束、而一次 $2{,}048$ 词元的 prefill 的吞吐量能高出 $100\times$ 以上：
 
 ```{.python .input #kv-cache-prefill-and-decode-1}
 %%tab pytorch, jax
@@ -442,17 +442,17 @@ print(f'FLOPs per byte: decode {flops / moved:.2f}, '
       f'prefill about {2048 * flops / moved:.0f}')
 ```
 
-### Batched Decoding
+### 批式解码
 :label:`subsec_kv-cache-batching`
 
-Because a single-stream decode step ($B = 1$) spends its time streaming the model's weight bytes $M_{\textrm{weights}} = b_w N_{\textrm{params}}$ from HBM, decoding a batch of $B$ sequences simultaneously reuses each weight read across all $B$ tokens while reading $B$ distinct KV caches ($B \, M_{\textrm{KV}}(n, 1)$ bytes). At memory bandwidth $\mathcal{B}_{\textrm{HBM}}$ (bytes/s), the bandwidth-limited decode throughput (tokens/s) is
+由于单流 decode 步（$B = 1$）的耗时都花在从 HBM 流式读取模型的权重字节 $M_{\textrm{weights}} = b_w N_{\textrm{params}}$ 上，同时对 $B$ 条序列解码时，每次权重读取都可在全部 $B$ 个词元之间复用，而只需读取 $B$ 个各不相同的键--值缓存（$B \, M_{\textrm{KV}}(n, 1)$ 字节）。在内存带宽 $\mathcal{B}_{\textrm{HBM}}$（字节/秒）下，受带宽约束的解码吞吐量（词元/秒）为
 
 $$
 \textrm{Throughput}(B, n) \;\le\; \frac{B \, \mathcal{B}_{\textrm{HBM}}}{M_{\textrm{weights}} + B \, M_{\textrm{KV}}(n, 1)}.
 $$
 :eqlabel:`eq_kv-cache-batch-throughput`
 
-At small batch sizes ($B \, M_{\textrm{KV}} \ll M_{\textrm{weights}}$), throughput grows nearly linearly with $B$ ("free batching"); as $B$ or $n$ grows large ($B \, M_{\textrm{KV}} \gg M_{\textrm{weights}}$), KV cache reads dominate HBM traffic and throughput saturates at the **KV-bandwidth ceiling** $\mathcal{B}_{\textrm{HBM}} / M_{\textrm{KV}}(n, 1)$:
+在较小的批大小下（$B \, M_{\textrm{KV}} \ll M_{\textrm{weights}}$），吞吐量随 $B$ 近线性增长（"免费批处理"）；当 $B$ 或 $n$ 变得很大（$B \, M_{\textrm{KV}} \gg M_{\textrm{weights}}$）时，键--值缓存读取主导 HBM 流量，吞吐量饱和于**键--值带宽顶线** $\mathcal{B}_{\textrm{HBM}} / M_{\textrm{KV}}(n, 1)$：
 
 ```{.python .input #kv-cache-batched-decoding}
 %%tab pytorch, jax
@@ -468,24 +468,24 @@ d2l.plot(batches, measured + bounds, 'batch size', 'tokens per second',
          xscale='log', yscale='log', legend_loc='lower right')
 ```
 
-## Shrinking the KV Cache
+## 缩减键--值缓存
 :label:`sec_kv-cache-reduction`
 
-Because both memory capacity (:eqref:`eq_kv-cache-bytes`) and the large-batch decode throughput ceiling (:eqref:`eq_kv-cache-batch-throughput`) are governed by the per-sequence cache size $M_{\textrm{KV}}(n, 1) = 2 b L n H_{\textrm{kv}} d_h$, modern Transformer architectures compress the product $n \cdot H_{\textrm{kv}} \cdot d_h$ along three orthogonal axes:
+由于内存容量（:eqref:`eq_kv-cache-bytes`）与大批解码吞吐量顶线（:eqref:`eq_kv-cache-batch-throughput`）都由每条序列的缓存大小 $M_{\textrm{KV}}(n, 1) = 2 b L n H_{\textrm{kv}} d_h$ 决定，现代 Transformer 架构沿三个相互正交的轴压缩乘积 $n \cdot H_{\textrm{kv}} \cdot d_h$：
 
-1. **Fewer key--value heads ($H_{\textrm{kv}} < H$):** Grouped-query attention (GQA) :cite:`Ainslie.Lee-Thorp.Jong.ea.2023` and multi-query attention (MQA) :cite:`Shazeer.2019` share each key--value head across $G = H / H_{\textrm{kv}}$ query heads (:numref:`fig_gqa`).
-2. **Narrower per-token representations ($2 H_{\textrm{kv}} d_h \to r$):** Low-rank key--value projections and Multi-Head Latent Attention (MLA) :cite:`Liu.Feng.Xue.ea.2024` compress all heads' keys and values into a low-dimensional latent vector (:numref:`subsec_kv-cache-low-rank`).
-3. **Shorter cached context ($n \to w + s$):** Sliding-window attention evicts tokens older than a window $w$, while keeping $s \ge 1$ initial **attention sink** tokens :cite:`Xiao.Tian.Chen.ea.2024` so the softmax denominator remains stable (:numref:`subsec_kv-cache-sinks`).
+1. **更少的键--值头（$H_{\textrm{kv}} < H$）：** 分组查询注意力（GQA） :cite:`Ainslie.Lee-Thorp.Jong.ea.2023` 与多查询注意力（MQA） :cite:`Shazeer.2019` 让每个键--值头被 $G = H / H_{\textrm{kv}}$ 个查询头共享（:numref:`fig_gqa`）。
+2. **更窄的每词元表示（$2 H_{\textrm{kv}} d_h \to r$）：** 低秩键--值投影与多头潜注意力（MLA） :cite:`Liu.Feng.Xue.ea.2024` 把所有头的键和值压缩成一个低维潜向量（:numref:`subsec_kv-cache-low-rank`）。
+3. **更短的缓存上下文（$n \to w + s$）：** 滑动窗口注意力淘汰超过窗口 $w$ 的旧词元，同时保留 $s \ge 1$ 个初始的**注意力汇聚点**词元 :cite:`Xiao.Tian.Chen.ea.2024`，使 softmax 分母保持稳定（:numref:`subsec_kv-cache-sinks`）。
 
-![Query heads and the key--value heads they read. Multi-head attention gives every query head its own key--value head; grouped-query attention shares one per group of query heads; multi-query attention shares a single one across all of them. The cache scales with the number of key--value heads.](../img/mdl-transformers-gqa.svg)
+![查询头与其所读取的键--值头。多头注意力给每个查询头一个自己的键--值头；分组查询注意力在每组查询头间共享一个；多查询注意力在全部查询头间共享单一一个。缓存随键--值头的数量而缩放。](../img/mdl-transformers-gqa.svg)
 :label:`fig_gqa`
 
-### Axis 1: Grouped-Query Attention and Checkpoint Uptraining
+### 轴 1：分组查询注意力与检查点上训练
 :label:`subsec_kv-cache-gqa-quality`
 
-Our `CausalAttention` class (:numref:`sec_gpt`) already accepts `num_kv_heads`: setting $H_{\textrm{kv}} = H / G$ shrinks $\mathbf{W}_{qkv}$ and cuts $M_{\textrm{KV}}$ by a factor of $G = H / H_{\textrm{kv}}$. Moreover, :citet:`Ainslie.Lee-Thorp.Jong.ea.2023` showed that an existing multi-head checkpoint ($H_{\textrm{kv}} = H$) can be converted into a GQA or MQA model by **mean-pooling** each group of $G$ key and value projection heads (`pool_heads`) and **uptraining** for a small fraction ($\sim 5\text{--}10\%$) of the original training budget.
+我们的 `CausalAttention` 类（:numref:`sec_gpt`）已接受 `num_kv_heads` 参数：令 $H_{\textrm{kv}} = H / G$ 即可缩小 $\mathbf{W}_{qkv}$，并把 $M_{\textrm{KV}}$ 削减为原来的 $1/G$（$G = H / H_{\textrm{kv}}$）。此外，:citet:`Ainslie.Lee-Thorp.Jong.ea.2023` 证明，一个已有的多头检查点（$H_{\textrm{kv}} = H$）可以通过对每组 $G$ 个键与值投影头做**均值池化**（`pool_heads`）、再以原始训练预算的一小部分（$\sim 5\text{--}10\%$）做**上训练**（uptraining），转换为 GQA 或 MQA 模型。
 
-We compare training our 6-block byte-level `GPT` ($H = 8$) from scratch for 1,000 steps at $H_{\textrm{kv}} \in \{8, 2\}$ (and at $H_{\textrm{kv}} = 2$ for only 50 steps) against converting the trained $H_{\textrm{kv}} = 8$ checkpoint down to $H_{\textrm{kv}} = 2$, by mean-pooling and by keeping the first head of each group, both zero-shot (0 steps) and after 50 and 100 steps ($10\%$) of uptraining, in two runs:
+我们在两组实验中对比：从头训练我们的 6 块字节级 `GPT`（$H = 8$）1,000 步（$H_{\textrm{kv}} \in \{8, 2\}$，其中 $H_{\textrm{kv}} = 2$ 只训练 50 步），与把训练好的 $H_{\textrm{kv}} = 8$ 检查点转换为 $H_{\textrm{kv}} = 2$——分别采用均值池化与保留每组第一个头——两者均在零样本（0 步）以及 50 和 100 步（$10\%$）上训练后比较：
 
 ```{.python .input #kv-cache-reduction-cache-size-and-validation-loss-1}
 %%tab pytorch
@@ -532,7 +532,7 @@ def pool_heads(target, source, pool):
     return target
 ```
 
-We now train our 6-block byte-level `GPT` on `WikiText103` at $H_{\textrm{kv}} \in \{8, 2\}$ and evaluate `pool_heads` with both `'mean'` and `'first'` head pooling across $0$, $50$, and $100$ uptraining steps:
+现在我们在 `WikiText103` 上以 $H_{\textrm{kv}} \in \{8, 2\}$ 训练这个 6 块字节级 `GPT`，并在 $0$、$50$、$100$ 步上训练期间，用 `'mean'` 与 `'first'` 两种头池化评估 `pool_heads`：
 
 ```{.python .input #kv-cache-cache-against-quality}
 %%tab pytorch, jax
@@ -565,12 +565,12 @@ for run in (1, 2):
               f'steps {losses[1]:.2f}, after 100 steps {losses[2]:.2f}')
 ```
 
-Sharing keys and values across 4 query heads ($H_{\textrm{kv}} = 2$, a $4\times$ smaller KV cache) costs no measurable quality when trained from scratch (1.34--1.35 against 1.34 nats/byte). Head pooling starts near 2.8 nats/byte, and 100 steps of uptraining bring the mean-pooled model to about 1.47, roughly 90% of the way back, while 50 steps from scratch reach only about 2.7 and keeping the first head of each group trails mean-pooling after uptraining.
+在 4 个查询头之间共享键和值（$H_{\textrm{kv}} = 2$，键--值缓存缩小为 $1/4$）时，从头训练不会带来可测得的质量损失（1.34--1.35 对 1.34 nats/byte）。头池化从约 2.8 nats/byte 起步，100 步上训练可把均值池化模型恢复到约 1.47，相当于回到原点的约 90%；而从头只训练 50 步仅能达到约 2.7，且上训练后保留每组第一个头的方式落后于均值池化。
 
-### Axis 2: Low-Rank Key--Value Projections
+### 轴 2：低秩键--值投影
 :label:`subsec_kv-cache-low-rank`
 
-Instead of reducing the number of heads $H_{\textrm{kv}}$, can we compress the $2 d$-dimensional concatenated key--value vector $[\mathbf{k}_t; \mathbf{v}_t] \in \mathbb{R}^{2d}$ of each token at layer $i$ into a rank-$r$ subspace ($r \ll 2d$)? We test this directly on pretrained **GPT-2 Small** (`124M`, where $d = 768$ and $2d = 1536$) on a passage of $T = 1024$ tokens of The Time Machine:
+能否不减少头的数量 $H_{\textrm{kv}}$，而把第 $i$ 层中每个词元拼接而成的 $2 d$ 维键--值向量 $[\mathbf{k}_t; \mathbf{v}_t] \in \mathbb{R}^{2d}$ 压缩到一个秩为 $r$ 的子空间（$r \ll 2d$）？我们在预训练好的 **GPT-2 Small**（`124M`，其中 $d = 768$、$2d = 1536$）上，针对《时间机器》（The Time Machine）的一段 $T = 1024$ 词元文本直接检验这一点：
 
 ```{.python .input #kv-cache-compressing-the-cache-further-1}
 %%tab pytorch
@@ -592,7 +592,7 @@ x, calib = tokens[None, :1024], tokens[None, 1024:2048]
 print(f'{len(tokens)} tokens of The Time Machine')
 ```
 
-To intercept and transform the keys and values inside every layer without rewriting `GPT`, we define `forward_blocks(model, X, attn_fn)`, which delegates block $i$'s attention to a callback `attn_fn(q, k, v, i)`, and verify that standard causal attention matches `gpt2(x)` to within $10^{-5}$ while establishing our baseline `tail_loss` on positions $512 \dots 1023$:
+为在不重写 `GPT` 的情况下拦截并变换每一层内部的键和值，我们定义了 `forward_blocks(model, X, attn_fn)`，它把第 $i$ 块的注意力委托给回调 `attn_fn(q, k, v, i)`；我们验证标准因果注意力与 `gpt2(x)` 在 $10^{-5}$ 以内一致，同时在位置 $512 \dots 1023$ 上确立基准 `tail_loss`：
 
 ```{.python .input #kv-cache-compressing-the-cache-further-2}
 %%tab pytorch
@@ -659,7 +659,7 @@ full = tail_loss(logits, x)
 print(f'full attention: loss {full:.2f}, perplexity {jnp.exp(full):.0f}')
 ```
 
-Using the next 1,024 tokens of the book (`calib`) to fit an empirical PCA/SVD basis $\mathbf{U}_i \in \mathbb{R}^{2d \times r}$ for each layer's concatenated key--value rows (`fit_bases`) and projecting the keys and values of the evaluated passage `x` onto the top $r \in \{512, 256, 128\}$ directions (`projected`) measures how compressible GPT-2's KV cache is even without retraining:
+我们用该书的后续 1,024 个词元（`calib`）为每一层拼接的键--值行拟合一个经验 PCA/SVD 基 $\mathbf{U}_i \in \mathbb{R}^{2d \times r}$（`fit_bases`），并把被评估段落 `x` 的键和值投影到前 $r \in \{512, 256, 128\}$ 个方向（`projected`），以此衡量即便不重新训练，GPT-2 的键--值缓存有多可压缩：
 
 ```{.python .input #kv-cache-low-rank-keys-and-values}
 %%tab pytorch
@@ -727,14 +727,14 @@ for r in (512, 256, 128):
           f'perplexity {jnp.exp(loss):.0f}')
 ```
 
-Because each block computes its $2d$ keys and values from one $d$-dimensional input with one matrix and one bias, they lie in an affine subspace of only $d = 768$ dimensions, the "of 768" in the output. Even post-hoc linear projection compresses GPT-2's KV vectors by $6\times$ ($r = 256$ out of $2d = 1536$) with no measurable degradation (3.61 against 3.58 nats), while $r = 128$ costs more than half a nat; when the low-rank bottleneck is trained end-to-end as in DeepSeek-V2/V3's **Multi-Head Latent Attention (MLA)** :cite:`Liu.Feng.Xue.ea.2024`, a single 512-dimensional latent vector replaces all heads' keys and values at $>16\times$ compression.
+由于每个块用同一个矩阵与一个偏置、从 $d$ 维输入算出它的 $2d$ 个键和值，它们位于一个仅 $d = 768$ 维的仿射子空间中——这正是输出中"of 768"的含义。即便是事后线性投影，也能把 GPT-2 的键--值向量压缩 $6\times$（$r = 256$，取自 $2d = 1536$）而无可测得的质量下降（3.61 对 3.58 nats），而 $r = 128$ 则要付出超过半个 nat 的代价；当低秩瓶颈像 DeepSeek-V2/V3 的**多头潜注意力（MLA）** :cite:`Liu.Feng.Xue.ea.2024` 那样端到端训练时，一个 512 维的潜向量即可替代所有头的键和值，压缩比 $>16\times$。
 
-### Axis 3: Sliding Windows and Attention Sinks
+### 轴 3：滑动窗口与注意力汇聚点
 :label:`subsec_kv-cache-sinks`
 
-Our third axis bounds the sequence length $n$ stored in the cache to a rolling window of the $w$ most recent tokens (:numref:`sec_windowed-linear-attention`). However, if we apply a pure sliding window ($w = 256$) to pretrained GPT-2 on a 1,024-token passage, cross-entropy on the tail tokens ($t \ge 512$) jumps from $\sim 3.6$ nats to over $8$ nats.
+我们的第三个轴把缓存中存储的序列长度 $n$ 限制为最近 $w$ 个词元的滚动窗口（:numref:`sec_windowed-linear-attention`）。然而，如果对预训练好的 GPT-2 在一个 1,024 词元段落上施加纯滑动窗口（$w = 256$），尾部词元（$t \ge 512$）上的交叉熵会从约 $3.6$ nats 跳升到 $8$ nats 以上。
 
-To see why, `sink_mass` measures the average attention probability that queries at positions $t \ge 64$ assign to **token 0** (the very first token of the sequence) in each of GPT-2's 12 layers:
+为理解原因，`sink_mass` 度量了 GPT-2 的 12 层中，位置 $t \ge 64$ 的查询分配给**词元 0**（序列的第一个词元）的平均注意力概率：
 
 ```{.python .input #kv-cache-a-window-needs-a-sink-1}
 %%tab pytorch
@@ -778,9 +778,9 @@ print('block ' + ''.join(f'{i:6d}' for i in range(len(masses))))
 print('weight' + ''.join(f'{m:6.2f}' for m in jax.device_get(masses)))
 ```
 
-In the middle and upper layers of GPT-2, queries place **30% to nearly 60% of their entire attention weight on token 0**, regardless of what word sits at position 0. Because softmax probabilities must sum to $1$, attention heads use the earliest token(s), the only positions visible to *every* causal query, as a default **attention sink** :cite:`Xiao.Tian.Chen.ea.2024` when no local token matches. Once a pure sliding window slides past position 0 ($t \ge w$), removing token 0 from the softmax denominator forces that $30\text{--}60\%$ probability mass onto the remaining window tokens and scrambles the residual stream.
+在 GPT-2 的中层和上层，查询会把其全部注意力权重的 **30% 到接近 60% 放在词元 0 上**，无论位置 0 上是哪个词。由于 softmax 概率之和必须为 $1$，当没有局部词元匹配时，注意力头便利用最早的词元（唯一对每个因果查询都可见的位置）作为默认的**注意力汇聚点** :cite:`Xiao.Tian.Chen.ea.2024`。一旦纯滑动窗口越过位置 0（$t \ge w$），把词元 0 从 softmax 分母中移除，就会迫使那 $30\text{--}60\%$ 的概率质量落到剩余的窗口词元上，扰乱残差流。
 
-Keeping just $s \in \{1, 4\}$ initial sink tokens fixed at the front of the cache alongside the $w = 256$ most recent tokens ($w + s$ cached tokens in total) restores GPT-2's validation loss almost completely to its full-context baseline:
+在缓存最前端固定保留 $s \in \{1, 4\}$ 个初始汇聚点词元，与最近 $w = 256$ 个词元并列（共缓存 $w + s$ 个词元），几乎把 GPT-2 的验证损失完全恢复到全上下文基线：
 
 ```{.python .input #kv-cache-a-window-needs-a-sink-2}
 %%tab pytorch
@@ -818,50 +818,50 @@ print(f'full attention:            loss {full:.2f}, '
       f'perplexity {jnp.exp(full):.0f}')
 ```
 
-## Comparison of Cache-Reduction Methods
+## 缓存缩减方法的比较
 
-:Summary of KV cache reduction mechanisms along the three factors of $M_{\textrm{KV}} = 2 b B L n H_{\textrm{kv}} d_h$.
+:沿 $M_{\textrm{KV}} = 2 b B L n H_{\textrm{kv}} d_h$ 三个因子的键--值缓存缩减机制汇总。
 :label:`tab_kv-cache-reduction`
 
-| Method | Factor reduced | Stored numbers per sequence | Needs training? |
+| 方法 | 缩减的因子 | 每条序列存储的数值数 | 需要训练吗？ |
 |:--|:--|:--|:--|
-| **Shared KV heads (GQA, MQA)** :cite:`Shazeer.2019,Ainslie.Lee-Thorp.Jong.ea.2023` | Heads $H_{\textrm{kv}} < H$ | $2 L n H_{\textrm{kv}} d_h$ | Yes: train from scratch or uptrain ($\sim 5\text{--}10\%$) |
-| **Low-rank latent (MLA)** :cite:`Liu.Feng.Xue.ea.2024` | Width $2 H_{\textrm{kv}} d_h \to r$ | $\approx L n r$ (plus a small rotary key) | Yes for MLA; a post-hoc SVD basis works to $\sim 6\times$ |
-| **Sliding window with sinks** :cite:`Xiao.Tian.Chen.ea.2024` | Length $n \to w + s$ | $2 L (w + s) H_{\textrm{kv}} d_h$ | Works zero-shot on pretrained models when $s \ge 1$ |
+| **共享键--值头（GQA、MQA）** :cite:`Shazeer.2019,Ainslie.Lee-Thorp.Jong.ea.2023` | 头数 $H_{\textrm{kv}} < H$ | $2 L n H_{\textrm{kv}} d_h$ | 是：从头训练或上训练（$\sim 5\text{--}10\%$） |
+| **低秩潜变量（MLA）** :cite:`Liu.Feng.Xue.ea.2024` | 宽度 $2 H_{\textrm{kv}} d_h \to r$ | $\approx L n r$（另加一个小的旋转键） | MLA 需要训练；事后 SVD 基可做到约 $6\times$ |
+| **带汇聚点的滑动窗口** :cite:`Xiao.Tian.Chen.ea.2024` | 长度 $n \to w + s$ | $2 L (w + s) H_{\textrm{kv}} d_h$ | 当 $s \ge 1$ 时对预训练模型零样本可用 |
 
-## Summary
+## 小结
 
-**KV caching** stores the post-RoPE keys and values of past tokens so each decoding step projects only the single new token (`n = 1`), reducing projection work across $T$ generated tokens from $O(T^2)$ to $O(T)$ token evaluations (and attention scoring from $O(T^3)$ to $O(T^2)$) while producing identical logits. On the hardware roofline (:numref:`fig_kv-cache-roofline`), serving splits into compute-bound **prefill** ($n = T_p$ prompt tokens processed in parallel at high arithmetic intensity) and memory-bandwidth-bound **decode** ($n = 1$ token per step at low arithmetic intensity). **Batched decoding** amortizes weight reads across $B$ concurrent sequences (:eqref:`eq_kv-cache-batch-throughput`), scaling throughput linearly with $B$ until KV cache traffic dominates and throughput saturates at $\mathcal{B}_{\textrm{HBM}} / M_{\textrm{KV}}(n, 1)$. To raise both capacity and large-batch throughput, modern architectures compress $M_{\textrm{KV}} = 2 b L n H_{\textrm{kv}} d_h$ (:eqref:`eq_kv-cache-bytes`) along three orthogonal axes (:numref:`tab_kv-cache-reduction`): head count (**GQA/MQA**), channel width (**low-rank KV / MLA**), and sequence length (**sliding windows with attention sinks**).
+**键--值缓存**存储过去词元经 RoPE 之后的键和值，使每个解码步只投影单个新词元（`n = 1`），在产生相同 logits 的同时，把 $T$ 个生成词元上的投影工作量从 $O(T^2)$ 降为 $O(T)$ 次词元求值（注意力打分从 $O(T^3)$ 降为 $O(T^2)$）。在硬件屋顶线上（:numref:`fig_kv-cache-roofline`），推理服务分为受算力约束的 **prefill**（$n = T_p$ 个提示词元以高算术强度并行处理）与受内存带宽约束的 **decode**（每步 $n = 1$ 个词元、算术强度低）。**批式解码**把权重读取摊到 $B$ 条并发序列上（:eqref:`eq_kv-cache-batch-throughput`），使吞吐量随 $B$ 线性提升，直到键--值缓存流量占主导、吞吐量饱和于 $\mathcal{B}_{\textrm{HBM}} / M_{\textrm{KV}}(n, 1)$。为同时提高容量与大批吞吐量，现代架构沿三个正交轴压缩 $M_{\textrm{KV}} = 2 b L n H_{\textrm{kv}} d_h$（:eqref:`eq_kv-cache-bytes`）（:numref:`tab_kv-cache-reduction`）：头数（**GQA/MQA**）、通道宽度（**低秩 KV / MLA**）与序列长度（**带注意力汇聚点的滑动窗口**）。
 
-## Exercises
+## 练习
 
-1. **Cache memory and batch limits of a 70B model.** Llama 3.1 70B has $L = 80$ layers, hidden size $d = 8192$, $H = 64$ query heads ($d_h = 128$), and $H_{\textrm{kv}} = 8$ key--value heads, stored in BF16 ($b = 2$ bytes).
-   1. Use :eqref:`eq_kv-cache-bytes` to compute the KV cache size $M_{\textrm{KV}}(n, 1)$ of a single sequence at full context length $n = 131{,}072$ ($128\textrm{K}$), and compare it with what the cache would cost under standard MHA ($H_{\textrm{kv}} = 64$).
-   2. On an 8-GPU node with $8 \times 80 = 640\textrm{ GB}$ of total HBM (of which $140\textrm{ GB}$ holds the BF16 model weights), what is the maximum batch size $B$ of $128\textrm{K}$-token sequences that can fit in the remaining $500\textrm{ GB}$ under GQA ($H_{\textrm{kv}} = 8$) versus MHA ($H_{\textrm{kv}} = 64$)?
+1. **70B 模型的缓存内存与批上限。** Llama 3.1 70B 有 $L = 80$ 层、隐藏大小 $d = 8192$、$H = 64$ 个查询头（$d_h = 128$）以及 $H_{\textrm{kv}} = 8$ 个键--值头，以 BF16 存储（$b = 2$ 字节）。
+   1. 用 :eqref:`eq_kv-cache-bytes` 计算单条序列在完整上下文长度 $n = 131{,}072$（$128\textrm{K}$）下的键--值缓存大小 $M_{\textrm{KV}}(n, 1)$，并与标准 MHA（$H_{\textrm{kv}} = 64$）下的缓存开销作比较。
+   2. 在一个 8 GPU 节点上，总 HBM 为 $8 \times 80 = 640\textrm{ GB}$（其中 $140\textrm{ GB}$ 存放 BF16 模型权重），在剩余的 $500\textrm{ GB}$ 内存下，GQA（$H_{\textrm{kv}} = 8$）与 MHA（$H_{\textrm{kv}} = 64$）分别最多能容纳多少条 $128\textrm{K}$ 词元序列（即最大批大小 $B$）？
    :exlabel:`ex_kv-cache-70b`
 
-2. **Batched decode throughput and the KV-bandwidth ceiling.** Serve the 70B model of :exref:`ex_kv-cache-70b` at context length $n = 32{,}768$ on a system with aggregate HBM bandwidth $\mathcal{B}_{\textrm{HBM}} = 24\textrm{ TB/s}$ and $M_{\textrm{weights}} = 140\textrm{ GB}$.
-   1. Evaluate the bandwidth upper bound :eqref:`eq_kv-cache-batch-throughput` at batch sizes $B \in \{1, 8, 32, 128, 512\}$ for both GQA ($H_{\textrm{kv}} = 8$) and MHA ($H_{\textrm{kv}} = 64$).
-   2. At what batch size $B_{1/2}$ does each configuration reach half of its asymptotic ceiling $\lim_{B \to \infty} \textrm{Throughput}(B, n) = \mathcal{B}_{\textrm{HBM}} / M_{\textrm{KV}}(n, 1)$?
+2. **批式解码吞吐量与键--值带宽顶线。** 在聚合 HBM 带宽 $\mathcal{B}_{\textrm{HBM}} = 24\textrm{ TB/s}$、$M_{\textrm{weights}} = 140\textrm{ GB}$ 的系统上，以上下文长度 $n = 32{,}768$ 服务 :exref:`ex_kv-cache-70b` 中的 70B 模型。
+   1. 在批大小 $B \in \{1, 8, 32, 128, 512\}$ 下，分别对 GQA（$H_{\textrm{kv}} = 8$）与 MHA（$H_{\textrm{kv}} = 64$）求带宽上界 :eqref:`eq_kv-cache-batch-throughput` 的值。
+   2. 各配置在批大小 $B_{1/2}$ 处达到其渐近顶线 $\lim_{B \to \infty} \textrm{Throughput}(B, n) = \mathcal{B}_{\textrm{HBM}} / M_{\textrm{KV}}(n, 1)$ 的一半，这个 $B_{1/2}$ 是多少？
    :exlabel:`ex_kv-cache-70b-batch`
 
-3. **Prefix sharing across $K$ completions.** Suppose $K = 16$ sequences in a batch share a common system prompt of $n_{\textrm{shared}} = 4096$ tokens and each has generated $n_{\textrm{unique}} = 256$ unique tokens. Modify the denominator of :eqref:`eq_kv-cache-batch-throughput` when the shared prefix KV cache is stored and read **once** per step for all $K$ sequences, and compute the resulting throughput speedup at $K = 16$ for the 70B GQA model.
+3. **跨 $K$ 个补全的前缀共享。** 设一个批中 $K = 16$ 条序列共享一段 $n_{\textrm{shared}} = 4096$ 词元的公共系统提示，且每条已生成 $n_{\textrm{unique}} = 256$ 个各自独有的词元。当共享前缀的键--值缓存在每一步对所有 $K$ 条序列只存储并读取**一次**时，修改 :eqref:`eq_kv-cache-batch-throughput` 的分母，并计算 70B GQA 模型在 $K = 16$ 时由此产生的吞吐量加速。
    :exlabel:`ex_kv-cache-shared-reads`
 
-4. **INT8 / FP8 KV cache quantization.** Store the cached keys and values of GPT-2 in `forward_blocks` using symmetric per-token 8-bit integer quantization: for each token vector $\mathbf{u} \in \mathbb{R}^d$, compute scale $s = \max_j |u_j| / 127$, quantize $\tilde{\mathbf{u}} = s \cdot \textrm{round}(\mathbf{u} / s)$, and use $\tilde{\mathbf{u}}$ in attention. Measure the change in `tail_loss` on `x` when quantizing keys and values to 8 bits ($4\times$ smaller than our FP32 cache, $2\times$ smaller than BF16) versus 4 bits (`max / 7`, $8\times$ / $4\times$).
+4. **INT8 / FP8 键--值缓存量化。** 在 `forward_blocks` 中，用对称的逐词元 8 位整数量化存储 GPT-2 的缓存键和值：对每个词元向量 $\mathbf{u} \in \mathbb{R}^d$，计算缩放因子 $s = \max_j |u_j| / 127$，量化 $\tilde{\mathbf{u}} = s \cdot \textrm{round}(\mathbf{u} / s)$，并在注意力中使用 $\tilde{\mathbf{u}}$。在 `x` 上测量把键和值量化为 8 位（比我们的 FP32 缓存小 $4\times$、比 BF16 小 $2\times$）与量化为 4 位（`max / 7`，小 $8\times$ / $4\times$）时 `tail_loss` 的变化。
    :exlabel:`ex_kv-cache-quantization`
 
-5. **Attention sinks and a virtual sink logit ($\textrm{softmax}_1$).** :citet:`Xiao.Tian.Chen.ea.2024` and gpt-oss (:numref:`tab_modern-recipe`) note that a head needs an attention sink because standard softmax forces attention weights to sum to $1$.
-   1. Replace the softmax in `forward_blocks` with $\textrm{softmax}_1(\mathbf{s})_j = \frac{e^{s_j}}{e^{b} + \sum_{m} e^{s_m}}$ (adding a non-token sink logit $b = 5.0$ to the denominator without adding any value vector).
-   2. Evaluate the pure sliding window ($w = 256, s = 0$ kept sink tokens) on GPT-2 with $b = 5.0$. How much of the $s = 0$ loss spike does the virtual denominator logit eliminate?
+5. **注意力汇聚点与虚拟汇聚 logit（$\textrm{softmax}_1$）。** :citet:`Xiao.Tian.Chen.ea.2024` 与 gpt-oss（:numref:`tab_modern-recipe`）指出，一个头需要注意力汇聚点，是因为标准 softmax 迫使注意力权重之和为 $1$。
+   1. 把 `forward_blocks` 中的 softmax 替换为 $\textrm{softmax}_1(\mathbf{s})_j = \frac{e^{s_j}}{e^{b} + \sum_{m} e^{s_m}}$（在分母中加入一个非词元的汇聚 logit $b = 5.0$，而不添加任何值向量）。
+   2. 在 GPT-2 上以 $b = 5.0$ 评估纯滑动窗口（$w = 256$，保留 $s = 0$ 个汇聚点词元）。虚拟的分母 logit 消除了 $s = 0$ 时损失激增的多大部分？
    :exlabel:`ex_kv-cache-sink-logit`
 
-6. **Absorbing low-rank key--value reconstructions into $\mathbf{W}_q$ and $\mathbf{W}_o$.** Suppose layer $\ell$ compresses each token $j$ into a single latent vector $\mathbf{c}_j \in \mathbb{R}^r$ ($r \ll d_h H$), from which head $m$'s key and value are reconstructed via $\mathbf{k}_{j,m} = \mathbf{c}_j \mathbf{B}_{k,m}$ and $\mathbf{v}_{j,m} = \mathbf{c}_j \mathbf{B}_{v,m}$ ($\mathbf{B}_{k,m}, \mathbf{B}_{v,m} \in \mathbb{R}^{r \times d_h}$).
-   1. Show that $\mathbf{q}_{t,m}\mathbf{k}_{j,m}^\top = (\mathbf{x}_t \mathbf{W}_{q,m} \mathbf{B}_{k,m}^\top)\mathbf{c}_j^\top$ and $\bigl(\sum_j \alpha_{t,j}^{(m)} \mathbf{v}_{j,m}\bigr)\mathbf{W}_{o,m} = \bigl(\sum_j \alpha_{t,j}^{(m)} \mathbf{c}_j\bigr)(\mathbf{B}_{v,m}\mathbf{W}_{o,m})$.
-   2. Explain why absorbing $\mathbf{B}_{k,m}^\top$ into $\mathbf{W}_{q,m}$ and $\mathbf{B}_{v,m}$ into $\mathbf{W}_{o,m}$ during decoding avoids ever materializing the full keys $\mathbf{k}_{j,m}$ or values $\mathbf{v}_{j,m}$ in HBM, and explain why DeepSeek-V2/V3 applies RoPE to a separate narrow decoupled key $\mathbf{k}_j^{\textrm{RoPE}}$ rather than rotating $\mathbf{c}_j \mathbf{B}_{k,m}$.
+6. **把低秩键--值重构吸收进 $\mathbf{W}_q$ 与 $\mathbf{W}_o$。** 设第 $\ell$ 层把每个词元 $j$ 压缩成单个潜向量 $\mathbf{c}_j \in \mathbb{R}^r$（$r \ll d_h H$），再由它重构头 $m$ 的键和值：$\mathbf{k}_{j,m} = \mathbf{c}_j \mathbf{B}_{k,m}$ 与 $\mathbf{v}_{j,m} = \mathbf{c}_j \mathbf{B}_{v,m}$（$\mathbf{B}_{k,m}, \mathbf{B}_{v,m} \in \mathbb{R}^{r \times d_h}$）。
+   1. 证明 $\mathbf{q}_{t,m}\mathbf{k}_{j,m}^\top = (\mathbf{x}_t \mathbf{W}_{q,m} \mathbf{B}_{k,m}^\top)\mathbf{c}_j^\top$ 以及 $\bigl(\sum_j \alpha_{t,j}^{(m)} \mathbf{v}_{j,m}\bigr)\mathbf{W}_{o,m} = \bigl(\sum_j \alpha_{t,j}^{(m)} \mathbf{c}_j\bigr)(\mathbf{B}_{v,m}\mathbf{W}_{o,m})$。
+   2. 解释为什么在解码时把 $\mathbf{B}_{k,m}^\top$ 吸收进 $\mathbf{W}_{q,m}$、把 $\mathbf{B}_{v,m}$ 吸收进 $\mathbf{W}_{o,m}$，可以避免在 HBM 中真正物化完整的键 $\mathbf{k}_{j,m}$ 或值 $\mathbf{v}_{j,m}$；并解释为什么 DeepSeek-V2/V3 对一个单独的窄解耦键 $\mathbf{k}_j^{\textrm{RoPE}}$ 施加 RoPE，而不是旋转 $\mathbf{c}_j \mathbf{B}_{k,m}$。
    :exlabel:`ex_kv-cache-absorbed`
 
-7. **Implementing a fixed-size streaming ring-buffer cache.** Write a `StreamingCache` variant of `init_cache` and `forward_cached` that pre-allocates only $s + w$ token slots per layer (retaining the first $s = 4$ sink positions in slots $0 \dots s-1$ and overwriting slots $s + ((t - s) \bmod w)$ in a circular buffer for $t \ge s$), and verify that it generates 2,048 tokens using constant $O(s + w)$ cache memory. `gpt2` has only 1,024 learned positions, so either use a model with rotary positions (`pos='rope'`), whose position index may grow without bound, or assign each token of `gpt2` the position of its cache slot, as :citet:`Xiao.Tian.Chen.ea.2024` do.
+7. **实现固定大小的流式环形缓冲缓存。** 编写 `init_cache` 与 `forward_cached` 的一个 `StreamingCache` 变体，每层只预分配 $s + w$ 个词元槽（在槽 $0 \dots s-1$ 保留最前面的 $s = 4$ 个汇聚点位置，并对 $t \ge s$ 以环形缓冲方式覆写槽 $s + ((t - s) \bmod w)$），并验证它以恒定的 $O(s + w)$ 缓存内存生成了 2,048 个词元。`gpt2` 只有 1,024 个可学习位置，因此要么使用带旋转位置的模型（`pos='rope'`，其位置索引可无限增长），要么像 :citet:`Xiao.Tian.Chen.ea.2024` 那样，给 `gpt2` 的每个词元赋予其缓存槽的位置。
    :exlabel:`ex_kv-cache-streaming`
 
 [Discussions](https://d2l.discourse.group/t/36776)
@@ -872,18 +872,18 @@ print(f'full attention:            loss {full:.2f}, '
 ::: {.cover}
 [Dive into Deep Learning · §11.3]{.kicker}
 
-The KV Cache, the Hardware Roofline, and Cache Reduction<br>**KV caching · prefill vs. decode · arithmetic intensity · batched throughput · GQA & uptraining · low-rank MLA · attention sinks**
+键--值缓存、硬件屋顶线与缓存缩减<br>**键--值缓存 · prefill 与 decode · 算术强度 · 批式吞吐 · GQA 与上训练 · 低秩 MLA · 注意力汇聚点**
 :::
 :::
 
-::: {.slide title="Naive Generation Performs 250× Redundant Work"}
-[Motivation]{.kicker}
+::: {.slide title="朴素生成做了 250× 的冗余工作"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Naive `GPT.generate` ($O(T^2)$ work):** Re-runs the full prefix $3{,}584, 3{,}585, \dots, 3{,}839$ at every generated token ($950{,}144$ token evaluations).
-- **Why past recomputation is redundant:** Under a causal mask, $(\mathbf{k}_s, \mathbf{v}_s)$ at position $s < t$ never changes when token $t$ arrives.
-- **Cached generation ($O(T)$ work):** Processes the prompt once and each new token once ($3{,}840$ evaluations—**$250\times$ less work**).
+- **朴素 `GPT.generate`（$O(T^2)$ 工作量）：** 每生成一个词元都把完整前缀 $3{,}584, 3{,}585, \dots, 3{,}839$ 重新跑一遍（共 $950{,}144$ 次词元求值）。
+- **为什么重复计算是冗余的：** 在因果掩码下，当词元 $t$ 到来时，位置 $s < t$ 处的 $(\mathbf{k}_s, \mathbf{v}_s)$ 永不改变。
+- **带缓存的生成（$O(T)$ 工作量）：** 提示只处理一次，每个新词元也只处理一次（$3{,}840$ 次求值——**工作量减少 $250\times$**）。
 :::
 
 ::: {.col .fig .big}
@@ -892,14 +892,14 @@ The KV Cache, the Hardware Roofline, and Cache Reduction<br>**KV caching · pref
 :::
 :::
 
-::: {.slide title="Causality Freezes Past Keys and Values"}
-[The Caching Principle]{.kicker}
+::: {.slide title="因果性冻结了过去的键和值"}
+[缓存原理]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **What to cache at each block:** Query $\mathbf{q}_s$ ($s < t$) is used only when emitting token $s+1$ and never needed again. Only the post-RoPE keys $\mathbf{K}_{1:t}$ and values $\mathbf{V}_{1:t}$ are read by future steps.
-- **Stage 1 — Prefill ($n = T_p$ tokens):** Processes the entire prompt in one parallel forward pass (`offset = 0`), populating slots $0, \dots, T_p - 1$ of the cache.
-- **Stage 2 — Decode ($n = 1$ token/step):** Projects only the newest token $x_t$ into $(\mathbf{q}_t, \mathbf{k}_t, \mathbf{v}_t)$, writes slot $t$, and attends $\mathbf{q}_t$ across cached $(\mathbf{K}_{0:t}, \mathbf{V}_{0:t})$.
+- **每个块缓存什么：** 查询 $\mathbf{q}_s$（$s < t$）只在发出词元 $s+1$ 时使用，之后再不需要。只有经 RoPE 之后的键 $\mathbf{K}_{1:t}$ 和值 $\mathbf{V}_{1:t}$ 会被后续步骤读取。
+- **阶段 1 —— Prefill（$n = T_p$ 个词元）：** 在一次并行前向传播中处理整个提示（`offset = 0`），填充缓存的槽 $0, \dots, T_p - 1$。
+- **阶段 2 —— Decode（每步 $n = 1$ 个词元）：** 只把最新词元 $x_t$ 投影为 $(\mathbf{q}_t, \mathbf{k}_t, \mathbf{v}_t)$，写入槽 $t$，并让 $\mathbf{q}_t$ 对缓存的 $(\mathbf{K}_{0:t}, \mathbf{V}_{0:t})$ 做注意力。
 :::
 
 ::: {.col .fig}
@@ -908,13 +908,13 @@ The KV Cache, the Hardware Roofline, and Cache Reduction<br>**KV caching · pref
 :::
 :::
 
-::: {.slide title="Pre-Allocated Static Buffers and Position Offsets"}
-[Buffer Architecture]{.kicker}
+::: {.slide title="预分配的静态缓冲区与位置偏移"}
+[缓冲架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Fixed-shape buffer allocation (`init_cache`):** Pre-allocates zeroed tensors `ks[i], vs[i]` of shape $(B, H_{\text{kv}}, T_{\max}, d_h)$ per block before generation begins.
-- **Position offset `t` & boolean mask:** Rotates queries/keys at offset $t$ and masks unwritten slots $> t$ (`arange(T_max) <= pos[:, None]`), keeping tensor shapes static so the compiler compiles the decode step **once**.
+- **固定形状的缓冲区分配（`init_cache`）：** 生成开始前，为每个块预分配形状为 $(B, H_{\text{kv}}, T_{\max}, d_h)$ 的零值张量 `ks[i], vs[i]`。
+- **位置偏移 `t` 与布尔掩码：** 在偏移 $t$ 处旋转查询/键，并掩掉未写入的槽 $> t$（`arange(T_max) <= pos[:, None]`），使张量形状保持静态，从而编译器对 decode 步只编译**一次**。
 :::
 
 ::: {.col .fig .big}
@@ -923,10 +923,10 @@ The KV Cache, the Hardware Roofline, and Cache Reduction<br>**KV caching · pref
 :::
 :::
 
-::: {.slide title="The Cached Step: Write One Slot, Read the Prefix" only="pytorch"}
-[Implementation]{.kicker}
+::: {.slide title="带缓存的步：写一个槽，读整个前缀" only="pytorch"}
+[实现]{.kicker}
 
-Inside `forward_cached`, each pre-norm block projects only the new tokens `X`, writes `k, v` into `pos = t + arange(T)` in place, and attends across the buffer:
+在 `forward_cached` 内部，每个前置范数块只投影新词元 `X`，把 `k, v` 原地写入 `pos = t + arange(T)`，并对整个缓冲区做注意力：
 
 ```{.python #kv-cache-exercises-1}
 H = model.token_emb(X)                                # New tokens at pos = t, t+1, ...
@@ -941,14 +941,14 @@ for i, blk in enumerate(model.blks):
 ```
 
 ::: {.d2l-note}
-Marking cache tensors with `torch._dynamo.mark_static_address(u)` allows `torch.compile` with `triton.cudagraphs=True` to replay the entire decode step with near-zero Python dispatch overhead.
+用 `torch._dynamo.mark_static_address(u)` 标记缓存张量，可以让带 `triton.cudagraphs=True` 的 `torch.compile` 以近乎为零的 Python 调度开销重放整个 decode 步。
 :::
 :::
 
-::: {.slide title="The Cached Step: Write One Slot, Read the Prefix" only="jax"}
-[Implementation]{.kicker}
+::: {.slide title="带缓存的步：写一个槽，读整个前缀" only="jax"}
+[实现]{.kicker}
 
-Inside `forward_cached`, each pre-norm block projects only the new tokens `X`, updates slice `(0, t, 0, 0)` of `ks[i], vs[i]`, and attends across the buffer:
+在 `forward_cached` 内部，每个前置范数块只投影新词元 `X`，更新 `ks[i], vs[i]` 的切片 `(0, t, 0, 0)`，并对整个缓冲区做注意力：
 
 ```{.python #kv-cache-exercises-2}
 H = model.token_emb(X)                                # New tokens at pos = t, t+1, ...
@@ -962,25 +962,25 @@ for i, blk in enumerate(model.blks):
 ```
 
 ::: {.d2l-note}
-Passing `donate_argnames=('ks', 'vs')` to `@jax.jit` around `jax.lax.fori_loop` allows XLA to mutate the donated KV cache buffers in place without allocating copies.
+在 `jax.lax.fori_loop` 周围给 `@jax.jit` 传 `donate_argnames=('ks', 'vs')`，可以让 XLA 就地修改捐赠的键--值缓存缓冲区，而无需分配副本。
 :::
 :::
 
-::: {.slide title="Verifying Exact Logit Equivalence"}
-[Correctness Verification]{.kicker}
+::: {.slide title="验证精确的 logit 等价性"}
+[正确性验证]{.kicker}
 
-KV caching is **not an approximation**: prefilling $16$ tokens and then stepping through $32$ one by one gives the **same logits** as one uncached pass over all $48$ (to rounding, $\sim 10^{-6}$), for rotary and learned positions alike:
+键--值缓存**不是近似**：对 $16$ 个词元做 prefill、再逐词元步进 $32$ 个，所得 logits 与对全部 $48$ 个词元一次无缓存前向传播的结果**相同**（在舍入误差 $\sim 10^{-6}$ 之内），对旋转与可学习位置均成立：
 
 @kv-cache-same-logits-measured-1
 :::
 
-::: {.slide title="Empirical Speedup: Over 20× Faster at 4,000 Tokens"}
-[Wall-Clock Benchmark]{.kicker}
+::: {.slide title="实测加速：4,000 词元时快 20× 以上"}
+[实际耗时基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Naive step time grows linearly with context $n$:** Recomputing the entire prefix on a 124M-parameter model reaches $33\text{--}53\text{ ms/token}$ at $n = 4{,}032$, making a 256-token continuation take over $8\text{ seconds}$.
-- **Cached step time stays flat ($\sim 1\text{ ms/token}$):** Projecting a single token takes $0.8\text{--}1.3\text{ ms}$ across the entire $4{,}096$-token range.
+- **朴素步耗时随上下文 $n$ 线性增长：** 在 124M 参数模型上重算整个前缀，在 $n = 4{,}032$ 处达到 $33\text{--}53\text{ ms/词元}$，使一次 256 词元的续写耗时超过 $8\text{ 秒}$。
+- **带缓存步耗时保持平坦（$\sim 1\text{ ms/词元}$）：** 投影单个词元在整个 $4{,}096$ 词元范围内只需 $0.8\text{--}1.3\text{ ms}$。
 
 @!kv-cache-same-logits-measured-3
 :::
@@ -991,14 +991,14 @@ KV caching is **not an approximation**: prefilling $16$ tokens and then stepping
 :::
 :::
 
-::: {.slide title="The KV Cache Memory Footprint Formula"}
-[Memory Accounting]{.kicker}
+::: {.slide title="键--值缓存的内存占用公式"}
+[内存核算]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Storing both $\mathbf{K}$ and $\mathbf{V}$ across $L$ blocks, batch size $B$, length $n$, and $H_{\text{kv}}$ heads of width $d_h$ at $b$ bytes/element requires:
-  $$M_{\mathrm{KV}}(n, B) = 2 \, b \, B \, L \, n \, H_{\mathrm{kv}} \, d_h \;\;\text{bytes}$$
-- In GPT-2 Small (FP32, $72\text{ KiB/token}$), $n = 4{,}096$ occupies $288\text{ MiB}$ at $B = 1$ and **$4.5\text{ GiB}$ at $B = 16$** ($10\times$ the weights).
+- 在 $L$ 个块、批大小 $B$、长度 $n$ 以及 $H_{\text{kv}}$ 个宽度为 $d_h$ 的头上，以每个元素 $b$ 字节同时存储 $\mathbf{K}$ 和 $\mathbf{V}$，所需：
+  $$M_{\mathrm{KV}}(n, B) = 2 \, b \, B \, L \, n \, H_{\mathrm{kv}} \, d_h \;\;\text{字节}$$
+- 在 GPT-2 Small 中（FP32，$72\text{ KiB/词元}$），$n = 4{,}096$ 在 $B = 1$ 时占用 $288\text{ MiB}$，在 $B = 16$ 时占用 **$4.5\text{ GiB}$**（是权重的 $10\times$）。
 
 @kv-cache-the-memory-bill
 :::
@@ -1009,13 +1009,13 @@ KV caching is **not an approximation**: prefilling $16$ tokens and then stepping
 :::
 :::
 
-::: {.slide title="Why Single-Token Decode Is Memory-Bandwidth Bound"}
-[The Bandwidth Floor]{.kicker}
+::: {.slide title="为什么单词元解码受内存带宽约束"}
+[带宽下限]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Compute vs. memory transfer:** On GPT-2 Small ($B = 1$), $2N \approx 2.5 \times 10^8\text{ FLOPs}$ takes $0.003\text{ ms}$ at $83\text{ TFLOP/s}$, yet streaming $498\text{ MB}$ of FP32 weights across $1\text{ TB/s}$ HBM imposes a hard **$0.50\text{ ms/token}$** transfer floor.
-- **Measured latency ($0.8\text{--}1.3\text{ ms/token}$):** Sits within about $1.6\text{--}2.6\times$ of the weight-streaming floor (less once cache bytes at long contexts are counted).
+- **计算 vs. 内存传输：** 在 GPT-2 Small（$B = 1$）上，$2N \approx 2.5 \times 10^8\text{ FLOPs}$ 在 $83\text{ TFLOP/s}$ 下只需 $0.003\text{ ms}$，然而以 $1\text{ TB/s}$ 的 HBM 流式读取 $498\text{ MB}$ 的 FP32 权重，却带来一道硬性的 **$0.50\text{ ms/词元}$** 传输下限。
+- **实测延迟（$0.8\text{--}1.3\text{ ms/词元}$）：** 约为权重流式下限的 $1.6\text{--}2.6\times$（一旦计入长上下文的缓存字节，这个差距还会更小）。
 :::
 
 ::: {.col .fig .big}
@@ -1024,14 +1024,14 @@ KV caching is **not an approximation**: prefilling $16$ tokens and then stepping
 :::
 :::
 
-::: {.slide title="Prefill vs. Decode on the Hardware Roofline"}
-[The Roofline Model]{.kicker}
+::: {.slide title="硬件屋顶线上的 prefill 与 decode"}
+[屋顶线模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Arithmetic intensity ($I = \text{FLOPs} / \text{Bytes}$):** The ratio of peak compute ($83\text{ TFLOP/s}$) to HBM bandwidth ($1\text{ TB/s}$) defines the hardware **ridge point** at $I^* \approx 82\text{ FLOPs/byte}$.
-- **Decode ($n = 1, B = 1$):** Performs $2N$ FLOPs while reading $4N + M_{\text{KV}}$ bytes ($I \approx 0.38\text{ FLOPs/byte}$ at context $2{,}048$)—$200\times$ below the ridge point (**bandwidth-bound**).
-- **Prefill ($n = 2{,}048$ in parallel):** Reuses each weight read across $2{,}048$ tokens ($I \approx 780\text{ FLOPs/byte}$)—well above the ridge point (**compute-bound**).
+- **算术强度（$I = \text{FLOPs} / \text{Bytes}$）：** 峰值算力（$83\text{ TFLOP/s}$）与 HBM 带宽（$1\text{ TB/s}$）之比定义了硬件上的**脊点** $I^* \approx 82\text{ FLOPs/byte}$。
+- **Decode（$n = 1, B = 1$）：** 执行 $2N$ 次 FLOPs 的同时读取 $4N + M_{\text{KV}}$ 字节（在上下文 $2{,}048$ 处 $I \approx 0.38\text{ FLOPs/byte}$）——比脊点低 $200\times$（**受带宽约束**）。
+- **Prefill（$n = 2{,}048$ 并行）：** 每次权重读取复用于 $2{,}048$ 个词元（$I \approx 780\text{ FLOPs/byte}$）——远高于脊点（**受算力约束**）。
 :::
 
 ::: {.col .fig}
@@ -1040,13 +1040,13 @@ KV caching is **not an approximation**: prefilling $16$ tokens and then stepping
 :::
 :::
 
-::: {.slide title="Measuring Prefill vs. Decode Throughput"}
-[Roofline Verification]{.kicker}
+::: {.slide title="测量 prefill 与 decode 的吞吐量"}
+[屋顶线验证]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Benchmarking a 2,048-token prefill against a single-token decode step at context $2{,}048$ confirms the $100\times$ gap between the two serving regimes:
-- **TTFT** is governed by compute-bound prefill, whereas **ITL** is governed by memory-bandwidth-bound decode.
+- 以上下文 $2{,}048$ 处的一次 2,048 词元 prefill 与一个单词元 decode 步做基准测试，确认了两种服务模式之间 $100\times$ 的差距：
+- **TTFT** 受算力约束的 prefill 支配，而 **ITL** 受内存带宽约束的 decode 支配。
 
 @kv-cache-prefill-and-decode-1
 :::
@@ -1057,32 +1057,32 @@ KV caching is **not an approximation**: prefilling $16$ tokens and then stepping
 :::
 :::
 
-::: {.slide title="Batched Decoding and the KV-Bandwidth Ceiling"}
-[Amortizing Weight Reads]{.kicker}
+::: {.slide title="批式解码与键--值带宽顶线"}
+[分摊权重读取]{.kicker}
 
-Decoding $B$ sequences simultaneously reads the model weights $M_{\text{weights}}$ **once** per step for all $B$ tokens, but must still read $B$ distinct KV caches ($B \cdot M_{\text{KV}}(n, 1)$ bytes):
+同时解码 $B$ 条序列时，每一步对全部 $B$ 个词元只读取一次模型权重 $M_{\text{weights}}$，但仍须读取 $B$ 个各不相同的键--值缓存（$B \cdot M_{\text{KV}}(n, 1)$ 字节）：
 
 $$\mathrm{Throughput}(B, n) \le \frac{B \, \mathcal{B}_{\mathrm{HBM}}}{M_{\mathrm{weights}} + B \, M_{\mathrm{KV}}(n, 1)} \;\xrightarrow{\;B \to \infty\;}\; \frac{\mathcal{B}_{\mathrm{HBM}}}{M_{\mathrm{KV}}(n, 1)}$$
 
-- **Small-batch regime ($B \, M_{\text{KV}} \ll M_{\text{weights}}$):** Weight reads dominate HBM traffic, so total throughput scales nearly linearly with $B$ ("free batching").
-- **Half-saturation batch size ($B_{1/2} = M_{\text{weights}} / M_{\text{KV}}(n, 1)$):** The batch size where total KV cache bytes equal the model weight bytes ($B_{1/2} \approx 53$ at $n = 128$, but $B_{1/2} \approx 6.6$ at $n = 1{,}024$).
+- **小批区（$B \, M_{\text{KV}} \ll M_{\text{weights}}$）：** 权重读取主导 HBM 流量，因此总吞吐量随 $B$ 近线性扩展（"免费批处理"）。
+- **半饱和批大小（$B_{1/2} = M_{\text{weights}} / M_{\text{KV}}(n, 1)$）：** 键--值缓存字节总量等于模型权重字节的那个批大小（$n = 128$ 时 $B_{1/2} \approx 53$，而 $n = 1{,}024$ 时 $B_{1/2} \approx 6.6$）。
 :::
 
-::: {.slide title="Measured Decode Throughput vs. Batch Size"}
-[Amortizing Weight Reads]{.kicker}
+::: {.slide title="实测解码吞吐量与批大小"}
+[分摊权重读取]{.kicker}
 
 @!kv-cache-batched-decoding
 :::
 
-::: {.slide title="Three Orthogonal Axes for Shrinking the KV Cache"}
-[Cache Compression Overview]{.kicker}
+::: {.slide title="缩减键--值缓存的三个正交轴"}
+[缓存压缩概览]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Because both VRAM capacity and the large-batch throughput ceiling $\mathcal{B}_{\text{HBM}} / M_{\text{KV}}(n, 1)$ scale inversely with $M_{\text{KV}}(n, 1) = 2 b L n H_{\text{kv}} d_h$, modern LLMs compress all three factors:
-  1. **Head count ($H_{\text{kv}}$):** GQA and MQA ($4\text{--}8\times$).
-  2. **Feature width ($2 H_{\text{kv}} d_h$):** Low-rank SVD / MLA ($6\text{--}16\times$).
-  3. **Sequence length ($n$):** Sliding window $w$ + $s$ sinks.
+- 由于 VRAM 容量与大批吞吐量顶线 $\mathcal{B}_{\text{HBM}} / M_{\text{KV}}(n, 1)$ 都随 $M_{\text{KV}}(n, 1) = 2 b L n H_{\text{kv}} d_h$ 成反比，现代大语言模型压缩全部三个因子：
+  1. **头数（$H_{\text{kv}}$）：** GQA 与 MQA（$4\text{--}8\times$）。
+  2. **特征宽度（$2 H_{\text{kv}} d_h$）：** 低秩 SVD / MLA（$6\text{--}16\times$）。
+  3. **序列长度（$n$）：** 滑动窗口 $w$ 加 $s$ 个汇聚点。
 :::
 
 ::: {.col .fig .big}
@@ -1091,14 +1091,14 @@ $$\mathrm{Throughput}(B, n) \le \frac{B \, \mathcal{B}_{\mathrm{HBM}}}{M_{\mathr
 :::
 :::
 
-::: {.slide title="Axis 1: Grouped-Query (GQA) and Multi-Query Attention"}
-[Sharing Key–Value Heads]{.kicker}
+::: {.slide title="轴 1：分组查询（GQA）与多查询注意力"}
+[共享键–值头]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Multi-Head Attention (MHA, $H_{\text{kv}} = H$):** Every query head has its own private key and value head.
-- **Multi-Query Attention (MQA, $H_{\text{kv}} = 1$, Shazeer 2019):** All $H$ query heads share a single key and value head, cutting the cache by $H\times$.
-- **Grouped-Query Attention (GQA, $1 < H_{\text{kv}} < H$, Ainslie et al. 2023):** Partitions $H$ query heads into $H_{\text{kv}}$ groups of size $G = H / H_{\text{kv}}$, cutting the cache by $G\times$ while matching MHA quality (used in Llama 3 and Qwen3).
+- **多头注意力（MHA，$H_{\text{kv}} = H$）：** 每个查询头都有自己私有的键和值头。
+- **多查询注意力（MQA，$H_{\text{kv}} = 1$，Shazeer 2019）：** 全部 $H$ 个查询头共享一个键和值头，缓存缩小 $H\times$。
+- **分组查询注意力（GQA，$1 < H_{\text{kv}} < H$，Ainslie et al. 2023）：** 把 $H$ 个查询头划分为 $H_{\text{kv}}$ 个大小为 $G = H / H_{\text{kv}}$ 的组，缓存缩小 $G\times$ 同时保持与 MHA 相当的质量（Llama 3 与 Qwen3 中使用）。
 :::
 
 ::: {.col .fig}
@@ -1107,26 +1107,26 @@ $$\mathrm{Throughput}(B, n) \le \frac{B \, \mathcal{B}_{\mathrm{HBM}}}{M_{\mathr
 :::
 :::
 
-::: {.slide title="Converting MHA Checkpoints via GQA Uptraining"}
-[Checkpoint Uptraining]{.kicker}
+::: {.slide title="通过 GQA 上训练转换 MHA 检查点"}
+[检查点上训练]{.kicker}
 
-Can we convert an already-trained multi-head checkpoint ($H_{\text{kv}} = H$) into a GQA model ($H_{\text{kv}} = H/G$) without retraining from scratch?
+能否把一个已经训练好的多头检查点（$H_{\text{kv}} = H$）转换为 GQA 模型（$H_{\text{kv}} = H/G$），而不从头重新训练？
 
 $$\mathbf{W}_k^{(\mathcal{G})} = \frac{1}{G}\sum_{h \in \mathcal{G}} \mathbf{W}_k^{(h)}, \qquad \mathbf{W}_v^{(\mathcal{G})} = \frac{1}{G}\sum_{h \in \mathcal{G}} \mathbf{W}_v^{(h)}$$
 
 @!kv-cache-cache-against-quality
 
-- **Trained from scratch:** GQA ($H_{\text{kv}} = 2$, $4\times$ smaller cache) matches MHA ($H_{\text{kv}} = 8$) at **$1.34\text{ nats/byte}$**.
-- **Mean-pooling + $5\text{--}10\%$ uptraining:** Zero-shot conversion starts near $2.8\text{ nats}$, but just $100$ steps ($10\%$) of uptraining recovers to **$1.47\text{--}1.48\text{ nats}$**—far ahead of keeping only the first head (`first`) or training from scratch for 50 steps ($2.7\text{ nats}$).
+- **从头训练：** GQA（$H_{\text{kv}} = 2$，缓存小 $4\times$）在 **$1.34\text{ nats/byte}$** 处与 MHA（$H_{\text{kv}} = 8$）持平。
+- **均值池化 + $5\text{--}10\%$ 上训练：** 零样本转换从约 $2.8\text{ nats}$ 起步，但仅 $100$ 步（$10\%$）上训练即可恢复到 **$1.47\text{--}1.48\text{ nats}$**——远优于只保留第一个头（`first`）或从头训练 50 步（$2.7\text{ nats}$）。
 :::
 
-::: {.slide title="Axis 2: Low-Rank KV Subspaces & Latent Attention (MLA)"}
-[Low-Rank KV Compression]{.kicker}
+::: {.slide title="轴 2：低秩 KV 子空间与潜注意力（MLA）"}
+[低秩 KV 压缩]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Post-hoc SVD projection ($6\times$):** Projecting GPT-2's $1{,}536$-dim $[\mathbf{k}_t; \mathbf{v}_t]$ onto its top $r = 256$ singular vectors preserves perplexity ($37$ vs. $36$).
-- **Multi-Head Latent Attention (MLA, DeepSeek-V2/V3):** Caches a shared latent $\mathbf{c}_t \in \mathbb{R}^{r}$ ($r = 512$) and absorbs the up-projections into $\mathbf{W}_q$ and $\mathbf{W}_o$ during decode.
+- **事后 SVD 投影（$6\times$）：** 把 GPT-2 的 $1{,}536$ 维 $[\mathbf{k}_t; \mathbf{v}_t]$ 投影到其前 $r = 256$ 个奇异向量，困惑度得以保持（$37$ 对 $36$）。
+- **多头潜注意力（MLA，DeepSeek-V2/V3）：** 缓存一个共享的潜向量 $\mathbf{c}_t \in \mathbb{R}^{r}$（$r = 512$），并在解码时把上投影吸收进 $\mathbf{W}_q$ 与 $\mathbf{W}_o$。
 
 @!kv-cache-low-rank-keys-and-values
 :::
@@ -1137,13 +1137,13 @@ $$\mathbf{W}_k^{(\mathcal{G})} = \frac{1}{G}\sum_{h \in \mathcal{G}} \mathbf{W}_
 :::
 :::
 
-::: {.slide title="Axis 3: Sliding Windows Fail Without Attention Sinks"}
-[The Attention Sink Phenomenon]{.kicker}
+::: {.slide title="轴 3：缺少注意力汇聚点的滑动窗口会失败"}
+[注意力汇聚点现象]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- On pretrained GPT-2, a pure sliding window ($w = 256, s = 0$) causes tail perplexity to jump from **$36$ to $\approx 3{,}840$**.
-- **Why?** Because softmax weights must sum to $1$, idle heads place $30\%\text{--}57\%$ of their weight onto **token 0**. Evicting token 0 once $t \ge w$ scrambles the residual stream.
+- 在预训练好的 GPT-2 上，纯滑动窗口（$w = 256, s = 0$）使尾部困惑度从 **$36$ 跳到约 $3{,}840$**。
+- **为什么？** 因为 softmax 权重之和必须为 $1$，空闲的头会把 $30\%\text{--}57\%$ 的权重放在**词元 0** 上。一旦 $t \ge w$ 淘汰词元 0，就会扰乱残差流。
 
 @!kv-cache-a-window-needs-a-sink-1
 :::
@@ -1154,49 +1154,49 @@ $$\mathbf{W}_k^{(\mathcal{G})} = \frac{1}{G}\sum_{h \in \mathcal{G}} \mathbf{W}_
 :::
 :::
 
-::: {.slide title="Restoring Sliding-Window Perplexity With Sink Tokens"}
-[StreamingLLM & Sinks]{.kicker}
+::: {.slide title="用汇聚点词元恢复滑动窗口的困惑度"}
+[StreamingLLM 与汇聚点]{.kicker}
 
-Retaining just $s \in \{1, 4\}$ initial **attention sink** tokens permanently in cache slots $0 \dots s-1$ alongside the $w = 256$ rolling window slots ($w + s$ cached tokens total, Xiao et al. 2024) cures the collapse zero-shot:
+在 $w = 256$ 个滚动窗口槽（与 $w + s$ 个缓存词元总计）旁，把 $s \in \{1, 4\}$ 个初始**注意力汇聚点**词元永久保留在缓存槽 $0 \dots s-1$（Xiao et al. 2024），即可零样本治愈崩溃：
 
 @!kv-cache-a-window-needs-a-sink-2
 
 ::: {.d2l-note}
-Keeping a single sink token ($s = 1$) drops perplexity from $\approx 3{,}840$ back to $47$ ($s = 4$ reaches $43$, vs. $36$ for full $1{,}024$-token attention). Modern architectures (such as `gpt-oss`) go one step further by giving each attention head a learnable virtual sink bias in the softmax denominator.
+只保留一个汇聚点词元（$s = 1$）即可把困惑度从约 $3{,}840$ 拉回 $47$（$s = 4$ 达到 $43$，而完整 $1{,}024$ 词元注意力为 $36$）。现代架构（如 `gpt-oss`）更进一步，为每个注意力头在 softmax 分母中加入一个可学习的虚拟汇聚点偏置。
 :::
 :::
 
-::: {.slide title="Concept Check: Roofline and KV Cache Sizing"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：屋顶线与键--值缓存尺寸"}
+[检验你的理解]{.kicker}
 
-Work through these three serving calculations:
+逐一推演这三个服务计算：
 
-1. **70B GQA cache footprint:** Llama 3.1 70B has $L = 80$ layers, $H = 64$ query heads, $H_{\text{kv}} = 8$ KV heads of width $d_h = 128$, and BF16 weights ($140\text{ GB}$) and cache ($b = 2\text{ B}$). How many kilobytes per token does its KV cache use, and at what context length $n$ does a single sequence's cache equal the $140\text{ GB}$ weights (with GQA vs. MHA)?
-2. **Half-saturation batch size:** For GPT-2 Small in FP32 ($M_{\text{weights}} \approx 498\text{ MB}$, $72\text{ KiB/token}$), at what batch size $B_{1/2}$ does KV cache traffic equal weight traffic at context $n = 4{,}096$, and what is the asymptotic decode throughput ceiling at $1\text{ TB/s}$?
-3. **Window + sink memory:** How much memory does a streaming cache with window $w = 256$ and $s = 4$ sinks use on GPT-2 Small (FP32) when generating $100{,}000$ tokens?
+1. **70B GQA 缓存占用：** Llama 3.1 70B 有 $L = 80$ 层、$H = 64$ 个查询头、$H_{\text{kv}} = 8$ 个宽度为 $d_h = 128$ 的 KV 头，以及 BF16 权重（$140\text{ GB}$）与缓存（$b = 2\text{ B}$）。它的键--值缓存每词元用多少 KB？在什么上下文长度 $n$ 处单条序列的缓存等于 $140\text{ GB}$ 的权重（GQA 对比 MHA）？
+2. **半饱和批大小：** 对于 FP32 的 GPT-2 Small（$M_{\text{weights}} \approx 498\text{ MB}$，$72\text{ KiB/词元}$），在上下文 $n = 4{,}096$ 处键--值缓存流量等于权重流量的批大小 $B_{1/2}$ 是多少？在 $1\text{ TB/s}$ 下的渐近解码吞吐量顶线是多少？
+3. **窗口 + 汇聚点内存：** 在 GPT-2 Small（FP32）上生成 $100{,}000$ 个词元时，一个窗口 $w = 256$ 且带 $s = 4$ 个汇聚点的流式缓存使用多少内存？
 :::
 
-::: {.slide title="Concept Check: Roofline and KV Cache Sizing (answers)"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：屋顶线与键--值缓存尺寸（答案）"}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. **$2 \times 2 \times 80 \times 8 \times 128 = 327{,}680\text{ B} = 320\text{ KiB/token}$** under GQA ($8\times$ smaller than MHA's $2.5\text{ MiB/token}$). One sequence equals the $140\text{ GB}$ weights at **$n \approx 427\text{K}$ tokens** with GQA, vs. only **$53\text{K}$ tokens** with MHA.
-2. At $n = 4{,}096$, one cache is $302\text{ MB}$, so **$B_{1/2} = 498 / 302 \approx 1.6$ sequences**, and throughput can never exceed $10^{12} / (3.02 \times 10^8) \approx \mathbf{3{,}310\text{ tokens/s}}$ at any batch size.
-3. **Constant $(256 + 4) \times 72\text{ KiB} = 18.3\text{ MiB}$** at any sequence length (vs. $6.9\text{ GiB}$ for an unwindowed $100\text{K}$ cache).
+1. GQA 下为 **$2 \times 2 \times 80 \times 8 \times 128 = 327{,}680\text{ B} = 320\text{ KiB/词元}$**（比 MHA 的 $2.5\text{ MiB/词元}$ 小 $8\times$）。GQA 下单条序列在 **$n \approx 427\text{K}$ 词元**处等于 $140\text{ GB}$ 的权重，而 MHA 下仅 **$53\text{K}$ 词元**。
+2. 在 $n = 4{,}096$ 处，一份缓存为 $302\text{ MB}$，故 **$B_{1/2} = 498 / 302 \approx 1.6$ 条序列**，且任何批大小下吞吐量都不可能超过 $10^{12} / (3.02 \times 10^8) \approx \mathbf{3{,}310\text{ 词元/秒}}$。
+3. **恒定 $(256 + 4) \times 72\text{ KiB} = 18.3\text{ MiB}$**，与序列长度无关（而无窗口的 $100\text{K}$ 缓存为 $6.9\text{ GiB}$）。
 :::
 :::
 
-::: {.slide title="Summary: Serving Regimes and KV Cache Compression"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：服务模式与键--值缓存压缩"}
+[核心要点]{.kicker}
 
-| Concept / Method | Mathematical Relation / Rule | Systems & Architectural Takeaway |
+| 概念 / 方法 | 数学关系 / 规则 | 系统与架构要点 |
 | :--- | :--- | :--- |
-| **Cached Decoding** | Cache post-RoPE $(\mathbf{K}_{1:t}, \mathbf{V}_{1:t})$, step with $n = 1$ | Cuts the weight FLOPs of $T$-token generation from $O(T^2)$ to $O(T)$ with identical logits |
-| **KV Cache Footprint** | $M_{\text{KV}}(n, B) = 2 b B L n H_{\text{kv}} d_h$ | Grows linearly with batch $B$ and context $n$ ($288\text{ MiB}$ at $n = 4096$ on GPT-2) |
-| **Prefill vs. Decode** | $I_{\text{prefill}} \approx \frac{2Bn}{b_w} \gg I^*$; $I_{\text{decode}} \le \frac{2}{b_w} \ll I^*$ | Prefill is **compute-bound** ($>10^5\text{ tok/s}$); decode is **bandwidth-bound** ($\sim 10^3\text{ tok/s}$) |
-| **Batched Decode** | $\text{Throughput}(B,n) \le \frac{B \mathcal{B}_{\text{HBM}}}{M_{\text{weights}} + B M_{\text{KV}}(n,1)}$ | Linear speedup for $B \ll B_{1/2}$; saturates at $\mathcal{B}_{\text{HBM}} / M_{\text{KV}}(n,1)$ |
-| **GQA / MQA** | Share 1 KV head across $G = H / H_{\text{kv}}$ query heads | Shrinks cache by $G\times$; MHA checkpoints convert via mean-pooling + $5\text{--}10\%$ uptraining |
-| **Low-Rank / MLA & Sinks** | Rank-$r$ latent $\mathbf{c}_t \in \mathbb{R}^r$; window $w + s$ sinks | Compresses width $6\text{--}16\times$; $s \ge 1$ sink tokens prevent sliding-window softmax collapse |
+| **带缓存的解码** | 缓存经 RoPE 之后的 $(\mathbf{K}_{1:t}, \mathbf{V}_{1:t})$，以 $n = 1$ 步进 | 在 logits 相同的前提下，把 $T$ 词元生成的权重 FLOPs 从 $O(T^2)$ 降到 $O(T)$ |
+| **键--值缓存占用** | $M_{\text{KV}}(n, B) = 2 b B L n H_{\text{kv}} d_h$ | 随批 $B$ 与上下文 $n$ 线性增长（GPT-2 在 $n = 4096$ 处为 $288\text{ MiB}$） |
+| **Prefill 与 decode** | $I_{\text{prefill}} \approx \frac{2Bn}{b_w} \gg I^*$；$I_{\text{decode}} \le \frac{2}{b_w} \ll I^*$ | Prefill **受算力约束**（$>10^5\text{ 词元/秒}$）；decode **受带宽约束**（$\sim 10^3\text{ 词元/秒}$） |
+| **批式解码** | $\text{Throughput}(B,n) \le \frac{B \mathcal{B}_{\text{HBM}}}{M_{\text{weights}} + B M_{\text{KV}}(n,1)}$ | $B \ll B_{1/2}$ 时线性加速；饱和于 $\mathcal{B}_{\text{HBM}} / M_{\text{KV}}(n,1)$ |
+| **GQA / MQA** | 1 个 KV 头被 $G = H / H_{\text{kv}}$ 个查询头共享 | 缓存缩小 $G\times$；MHA 检查点可经均值池化 + $5\text{--}10\%$ 上训练转换 |
+| **低秩 / MLA 与汇聚点** | 秩为 $r$ 的潜向量 $\mathbf{c}_t \in \mathbb{R}^r$；窗口 $w + s$ 个汇聚点 | 宽度压缩 $6\text{--}16\times$；$s \ge 1$ 个汇聚点词元可防止滑动窗口 softmax 崩溃 |
 :::

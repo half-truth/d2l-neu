@@ -1,13 +1,13 @@
-# Encoders, Decoders, and Cross-Attention
+# 编码器、解码器与交叉注意力
 :label:`sec_transformer`
 
-Every Transformer stack we have built so far has been a **causal decoder** (:numref:`sec_gpt`): a triangular mask restricts token $i$ to attending to prefix positions $j \le i$, turning a single forward pass into $T$ parallel next-token predictions. Causal masking is essential when generating tokens one by one, since future tokens do not yet exist at inference time. When the *entire* input sequence is already available, as when embedding a document for retrieval, classifying tokens, encoding a source sentence for translation, or encoding an image patch grid (:numref:`sec_vision-transformer`), forbidding position $i$ from reading positions $j > i$ discards half of the surrounding context.
+迄今为止我们构建的每一个 Transformer 堆栈都是**因果解码器**（:numref:`sec_gpt`）：一个三角掩码将词元 $i$ 的注意力限制在前缀位置 $j \le i$ 上，把一次前向传播变成 $T$ 个并行的下一词元预测。逐词元生成时因果掩码必不可少，因为推断时未来的词元尚不存在。而当*整条*输入序列已经可用时——例如为检索而嵌入文档、对词元做分类、为翻译编码源句、或编码图像块网格（:numref:`sec_vision-transformer`）——禁止位置 $i$ 读取位置 $j > i$ 就丢弃了一半的周围上下文。
 
-Depending on which tokens are available at the start of the computation and whether the input and output belong to the same sequence, the same `TransformerBlock` (:numref:`sec_transformer-block`) supports three canonical wirings (:numref:`fig_three-wirings`):
+根据计算开始时哪些词元可用、输入与输出是否属于同一序列，同一个 `TransformerBlock`（:numref:`sec_transformer-block`）支持三种经典接线（:numref:`fig_three-wirings`）：
 
-1. **Encoder-only (bidirectional self-attention):** Every token attends to every token (`is_causal=False`), computing a context-aware representation of a complete input sequence in one pass (BERT :cite:`Devlin.Chang.Lee.ea.2018`, RoBERTa :cite:`Liu.Ott.Goyal.ea.2019`, ViT :cite:`Dosovitskiy.Beyer.Kolesnikov.ea.2021`).
-2. **Decoder-only (causal self-attention):** Each token attends only to itself and earlier positions (`is_causal=True`), supporting both prompt reading and autoregressive generation in a single homogeneous stack (GPT, Llama 3, Qwen3).
-3. **Encoder--decoder (bidirectional encoder + causal decoder with cross-attention):** A bidirectional encoder maps a source sequence $\mathbf{X}_{\textrm{src}}$ to contextual representations $\mathbf{H}_{\textrm{enc}}$, and a causal decoder generates the target sequence $\mathbf{Y}_{\textrm{tgt}}$ one token at a time while querying $\mathbf{H}_{\textrm{enc}}$ through **cross-attention** (the original 2017 Transformer :cite:`Vaswani.Shazeer.Parmar.ea.2017`, T5 :cite:`raffel2020exploring`, Whisper :cite:`radford2023whisper`).
+1. **仅编码器（双向自注意力）：** 每个词元都关注所有词元（`is_causal=False`），在一次前向传播中计算完整输入序列的上下文感知表示（BERT :cite:`Devlin.Chang.Lee.ea.2018`、RoBERTa :cite:`Liu.Ott.Goyal.ea.2019`、ViT :cite:`Dosovitskiy.Beyer.Kolesnikov.ea.2021`）。
+2. **仅解码器（因果自注意力）：** 每个词元只关注自身及其之前的词元（`is_causal=True`），在单一同构堆栈中同时支持提示读取与自回归生成（GPT、Llama 3、Qwen3）。
+3. **编码器--解码器（双向编码器 + 带交叉注意力的因果解码器）：** 双向编码器把源序列 $\mathbf{X}_{\textrm{src}}$ 映射为上下文表示 $\mathbf{H}_{\textrm{enc}}$，因果解码器则通过**交叉注意力**查询 $\mathbf{H}_{\textrm{enc}}$，逐词元生成目标序列 $\mathbf{Y}_{\textrm{tgt}}$（最初的 2017 年 Transformer :cite:`Vaswani.Shazeer.Parmar.ea.2017`、T5 :cite:`raffel2020exploring`、Whisper :cite:`radford2023whisper`）。
 
 ```{.python .input #encoders-decoders-encoders-decoders-and-cross-attention}
 %%tab pytorch
@@ -30,16 +30,16 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Encoder, Decoder, and Encoder--Decoder Architectures
+## 编码器、解码器与编码器--解码器架构
 
-![The three wirings and their attention patterns (query position runs downward, key position rightward; a filled cell means the query may attend to that key). Encoder-only: every token attends to every token. Decoder-only: each token attends only to itself and its past. Encoder--decoder: the source attends to itself bidirectionally, while each target token attends to the full source through cross-attention (light cells) and to its own past causally. The third panel hides one structural fact: its source rows and its target rows belong to two separate stacks, and every decoder block reads the output of the last encoder block.](../img/mdl-transformers-three-wirings.svg)
+![三种接线及其注意力模式（查询位置自下而上，键位置自左向右；实心格表示该查询可关注该键）。仅编码器：每个词元关注所有词元。仅解码器：每个词元只关注自身与其过去。编码器--解码器：源序列双向关注自身，而每个目标词元经交叉注意力（浅色格）关注整条源、并因果地关注自身过去。第三个面板隐藏了一个结构事实：其源行与目标行分属两个独立的堆栈，且每个解码器块读取最后一个编码器块的输出。](../img/mdl-transformers-three-wirings.svg)
 :label:`fig_three-wirings`
 
-## Bidirectional Context and Masked-Token Prediction
+## 双向上下文与掩码词元预测
 
-### A Bidirectional Encoder
+### 双向编码器
 
-Removing the causal mask from `d2l.TransformerBlock` turns a causal stack into a **bidirectional Transformer encoder** (`TransformerEncoder`), mapping an input batch of token IDs (and an optional padding mask) to contextual representations of shape $(B, n, d)$:
+把因果掩码从 `d2l.TransformerBlock` 中移除，就把因果堆栈变成了**双向 Transformer 编码器**（`TransformerEncoder`），把一批词元 ID（以及可选的填充掩码）映射为形状为 $(B, n, d)$ 的上下文表示：
 
 ```{.python .input #encoders-decoders-a-bidirectional-encoder-in-a-dozen-lines}
 %%tab pytorch
@@ -88,21 +88,21 @@ class TransformerEncoder(nnx.Module):
         return self.norm(H)
 ```
 
-### The Masked Language Modeling (MLM) Objective
+### 掩码语言建模（MLM）目标
 
-Why can a bidirectional stack not be trained with the next-token prediction objective of :numref:`sec_gpt`? The target of position $t$ is the token $x_{t+1}$, and that token is the input at position $t+1$. Without a mask, a single block already lets position $t$ attend to position $t+1$ and read its own target there (:numref:`fig_mdl-transformers-leakage`), which collapses next-token prediction to a trivial copy.
+为什么双向堆栈不能用 :numref:`sec_gpt` 的下一词元预测目标来训练？位置 $t$ 的目标是词元 $x_{t+1}$，而该词元正是位置 $t+1$ 处的输入。没有掩码时，单个块就已经让位置 $t$ 关注位置 $t+1$ 并读到自己的目标（:numref:`fig_mdl-transformers-leakage`），于是下一词元预测退化为平凡的复制。
 
-![Next-token prediction in one block. Without a mask, position 3 attends to every input, including $x_4$, which is its own target. With the causal mask it reads only positions 1 to 3.](../img/mdl-transformers-leakage.svg)
+![单个块中的下一词元预测。没有掩码时，位置 3 关注所有输入，包括它自己的目标 $x_4$。加上因果掩码后，它只读位置 1 至 3。](../img/mdl-transformers-leakage.svg)
 :label:`fig_mdl-transformers-leakage`
 
-**Masked Language Modeling (MLM)**, introduced in **BERT** :cite:`Devlin.Chang.Lee.ea.2018`, replaces next-token prediction with a cloze task: randomly select a subset of positions $M \subset \{1, \dots, n\}$ (typically $p = 15\%$ of tokens), replace each $x_i$ ($i \in M$) with a dedicated `<mask>` token ID in the corrupted input $\tilde{\mathbf{x}}$, and minimize the cross-entropy of reconstructing the original tokens *only at the masked positions* $i \in M$:
+**掩码语言建模（MLM）**，由 **BERT** :cite:`Devlin.Chang.Lee.ea.2018` 引入，用完形填空任务取代下一词元预测：随机选出一组位置子集 $M \subset \{1, \dots, n\}$（通常取 $p = 15\%$ 的词元），在损坏的输入 $\tilde{\mathbf{x}}$ 中把每个 $x_i$（$i \in M$）替换为专用的 `<mask>` 词元 ID，并*仅在掩码位置* $i \in M$ 上最小化重建原始词元的交叉熵：
 
 $$
 \mathcal{L}_{\textrm{MLM}}(\boldsymbol{\theta}) \;=\; -\frac{1}{|M|} \sum_{i \in M} \log P_{\boldsymbol{\theta}}(x_i \mid \tilde{\mathbf{x}}).
 $$
 :eqlabel:`eq_mlm`
 
-We train a 4-block byte-level `MaskedLM` ($d = 128, H = 4, L = 4$) on the exact same WikiText-103 byte stream as in :numref:`sec_gpt`, reserving token ID `MASK = len(data.vocab)` ($256$) for `<mask>`:
+我们在与 :numref:`sec_gpt` 完全相同的 WikiText-103 字节流上训练一个 4 块的字节级 `MaskedLM`（$d = 128, H = 4, L = 4$），并为 `<mask>` 预留词元 ID `MASK = len(data.vocab)`（$256$）：
 
 ```{.python .input #encoders-decoders-the-masked-token-objective}
 %%tab pytorch
@@ -191,10 +191,10 @@ print('masked loss at step 500/1000/2000: ' + '/'.join(
     f'{sum(losses[k-50:k]) / 50:.2f}' for k in (500, 1000, 2000)))
 ```
 
-### Loss by Available Context
+### 按可用上下文统计损失
 :label:`subsec_mlm-loss-by-position`
 
-In :numref:`subsec_gpt-rnn-baseline`, a causal language model's per-position validation loss decreased monotonically from left ($t = 0$, one byte of context) to right ($t = T - 1$, full prefix context). What does `loss_by_position` look like for a bidirectional `MaskedLM` when we evaluate reconstruction loss at each window position $t \in \{0, \dots, n-1\}$?
+在 :numref:`subsec_gpt-rnn-baseline` 中，因果语言模型的逐位置验证损失从左（$t = 0$，一个字节上下文）到右（$t = T - 1$，完整前缀上下文）单调下降。对双向 `MaskedLM`，当我们评估每个窗口位置 $t \in \{0, \dots, n-1\}$ 上的重建损失时，`loss_by_position` 会是什么样子？
 
 ```{.python .input #encoders-decoders-what-the-second-side-is-worth-1}
 %%tab pytorch
@@ -259,7 +259,7 @@ print(f'loss at positions 0-3: {show(pos_loss[:4])}; 60-63: '
       f'{show(pos_loss[-4:])}; interior mean {pos_loss[interior].mean():.2f}')
 ```
 
-The bidirectional encoder traces a symmetric **bathtub (U-shaped) curve**: every interior position enjoys both left and right context (about 1.5–1.6 nats/byte), and loss rises only at the two window edges ($t \approx 0$ and $t \approx n-1$, about 2.4 nats/byte) where one side of the context is cut off by the window boundary. Evaluating `model` on a masked sentence shows how right context disambiguates missing interior bytes:
+双向编码器描绘出一条对称的**浴缸（U 形）曲线**：每个内部位置都享有左右两侧上下文（约 1.5–1.6 nats/字节），损失只在两个窗口边缘（$t \approx 0$ 与 $t \approx n-1$，约 2.4 nats/字节）上升，那里上下文的一侧被窗口边界截断。在掩码句子上对 `model` 求值，展示了右侧上下文如何消歧缺失的内部字节：
 
 ```{.python .input #encoders-decoders-what-the-second-side-is-worth-2}
 %%tab pytorch
@@ -292,12 +292,12 @@ for pos in (11, 22, 28):
                       for i in top))
 ```
 
-## Cross-Attention in an Encoder--Decoder
+## 编码器--解码器中的交叉注意力
 
-### A Sequence-to-Sequence Task with Known Alignment
+### 一个对齐关系已知的序列到序列任务
 :label:`subsec_reversal-task`
 
-To study an **encoder--decoder** (:numref:`fig_three-wirings`, right) on a clean sequence-to-sequence alignment problem, we train on string reversal over an alphabet of $V = 16$ letters (`a`--`p`) and length $T = 12$: given source string $\mathbf{x} = (x_1, \dots, x_T)$, the decoder receives $\textrm{dec\_in} = (\texttt{<bos>}, x_T, x_{T-1}, \dots, x_2)$ and predicts the reversed string $\mathbf{y} = (x_T, x_{T-1}, \dots, x_1)$:
+为了在一个干净的序列到序列对齐问题上研究**编码器--解码器**（:numref:`fig_three-wirings`，右侧），我们在一个字母表大小为 $V = 16$ 个字母（`a`--`p`）、长度为 $T = 12$ 的字符串上训练字符串反转：给定源字符串 $\mathbf{x} = (x_1, \dots, x_T)$，解码器接收 $\textrm{dec\_in} = (\texttt{<bos>}, x_T, x_{T-1}, \dots, x_2)$，并预测反转后的字符串 $\mathbf{y} = (x_T, x_{T-1}, \dots, x_1)$：
 
 ```{.python .input #encoders-decoders-a-task-whose-alignment-we-know}
 %%tab pytorch
@@ -337,9 +337,9 @@ src, dec_in, tgt = sample_batch(1, d2l.get_key())
 print(f'source {to_str(src[0])!r} -> target {to_str(tgt[0])!r}')
 ```
 
-### The Decoder Block and `EncoderDecoder`
+### 解码器块与 `EncoderDecoder`
 
-A `DecoderBlock` inserts a **cross-attention** sublayer (`d2l.MultiHeadAttention`) between causal self-attention and the SwiGLU FFN. In cross-attention, **queries come from the decoder** ($\mathbf{Q} = \textrm{Norm}(\mathbf{Y})\mathbf{W}_q \in \mathbb{R}^{B \times T_{\textrm{dec}} \times d}$) while **keys and values come from the top of the encoder** ($\mathbf{K} = \mathbf{H}_{\textrm{enc}}\mathbf{W}_k \in \mathbb{R}^{B \times T_{\textrm{src}} \times d}$, $\mathbf{V} = \mathbf{H}_{\textrm{enc}}\mathbf{W}_v \in \mathbb{R}^{B \times T_{\textrm{src}} \times d}$). Because the entire encoded source $\mathbf{H}_{\textrm{enc}}$ exists before decoding begins, cross-attention uses **no causal mask**:
+`DecoderBlock` 在因果自注意力和 SwiGLU FFN 之间插入一个**交叉注意力**子层（`d2l.MultiHeadAttention`）。在交叉注意力中，**查询来自解码器**（$\mathbf{Q} = \textrm{Norm}(\mathbf{Y})\mathbf{W}_q \in \mathbb{R}^{B \times T_{\textrm{dec}} \times d}$），而**键和值来自编码器顶层**（$\mathbf{K} = \mathbf{H}_{\textrm{enc}}\mathbf{W}_k \in \mathbb{R}^{B \times T_{\textrm{src}} \times d}$，$\mathbf{V} = \mathbf{H}_{\textrm{enc}}\mathbf{W}_v \in \mathbb{R}^{B \times T_{\textrm{src}} \times d}$）。因为整个已编码的源 $\mathbf{H}_{\textrm{enc}}$ 在解码开始之前就已存在，交叉注意力**不使用因果掩码**：
 
 ```{.python .input #encoders-decoders-the-decoder-block-one-more-sublayer-1}
 %%tab pytorch
@@ -388,7 +388,7 @@ class DecoderBlock(nnx.Module):
         return X + self.ffn(self.norm3(X))
 ```
 
-`EncoderDecoder` pairs a `TransformerEncoder` with a stack of `DecoderBlock` layers and a linear output head. Notice that `decode(dec_in, enc)` takes the precomputed encoder output `enc`, so during autoregressive generation the encoder runs **only once** on the source sequence while `decode` steps through the target tokens:
+`EncoderDecoder` 把 `TransformerEncoder` 与一叠 `DecoderBlock` 层和线性输出头配对。注意 `decode(dec_in, enc)` 接收的是预计算的编码器输出 `enc`，因此自回归生成期间，编码器在源序列上**只运行一次**，而 `decode` 逐步遍历目标词元：
 
 ```{.python .input #encoders-decoders-the-decoder-block-one-more-sublayer-2}
 %%tab pytorch
@@ -450,9 +450,9 @@ class EncoderDecoder(nnx.Module):
         return self.decode(dec_in, self.encoder(src))
 ```
 
-### Training and Autoregressive Decoding
+### 训练与自回归解码
 
-Training `EncoderDecoder` for 300 steps on random batches of 128 strings and running greedy autoregressive decoding (`reverse`) achieves near-perfect exact-string reversal:
+在 128 条字符串的随机批次上训练 `EncoderDecoder` 300 步，并运行贪心自回归解码（`reverse`），即可实现近乎完美的精确字符串反转：
 
 ```{.python .input #encoders-decoders-training-and-decoding-1}
 %%tab pytorch
@@ -506,7 +506,7 @@ print('loss at step 25/50/100/200/300: ' + '/'.join(
     f'{sum(losses[k-10:k]) / 10:.3f}' for k in (25, 50, 100, 200, 300)))
 ```
 
-At inference time, `reverse(model, src)` encodes the source sequence once and greedily decodes one target token per step from `<bos>`, achieving near-perfect exact-string match on $1{,}000$ held-out random strings:
+推断时，`reverse(model, src)` 对源序列编码一次，再从 `<bos>` 出发每步贪心地解码一个目标词元，在 $1{,}000$ 条留出的随机字符串上取得近乎完美的精确匹配：
 
 ```{.python .input #encoders-decoders-training-and-decoding-2}
 %%tab pytorch
@@ -550,10 +550,10 @@ print(f'exact match on 1000 fresh strings: '
 print(f'source {to_str(src[0])!r} -> predicted {to_str(pred[0])!r}')
 ```
 
-### Reading Cross-Attention Alignment
+### 解读交叉注意力对齐
 :label:`subsec_reading-alignment`
 
-In string reversal, target step $t$ outputs source token $T - 1 - t$. Does the cross-attention weight matrix therefore have to concentrate on the anti-diagonal $(t, T - 1 - t)$? Let us compare our trained `EncoderDecoder`, with one encoder block and one decoder block (`with` encoder self-attention), against an otherwise identical model whose encoder has no blocks, only its embeddings (`without`, so encoder position $j$ can only hold information about source token $j$):
+在字符串反转中，目标第 $t$ 步输出源词元 $T - 1 - t$。那么交叉注意力权重矩阵是否因此必须集中在反对角线 $(t, T - 1 - t)$ 上？让我们把训练好的 `EncoderDecoder`（一个编码器块、一个解码器块，`with` 即带编码器自注意力）与一个其余完全相同、但编码器不含任何块而只有其嵌入的模型（`without`，因此编码器位置 $j$ 只能携带源词元 $j$ 的信息）作比较：
 
 ```{.python .input #encoders-decoders-reading-the-alignment-1}
 %%tab pytorch
@@ -601,7 +601,7 @@ def alignment(model):
     return match, (maps.argmax(-1) == want).mean(), maps[0]
 ```
 
-Running six independent seeds of both `with` and `without` encoder self-attention and plotting the least anti-diagonally aligned cross-attention heatmap from each group contrasts direct positional lookup against multi-layer routing:
+对 `with`（带编码器自注意力）与 `without`（不带编码器自注意力）各运行六个独立随机种子，并画出每组中反对角线对齐程度最低的那张交叉注意力热图，从而把直接的位置查找与多层路由对比起来：
 
 ```{.python .input #encoders-decoders-reading-the-alignment}
 %%tab pytorch, jax
@@ -622,16 +622,16 @@ d2l.show_heatmaps(d2l.stack(maps)[None], xlabel='source position',
                   cmap='Blues')
 ```
 
-When the encoder has no self-attention (`without`), cross-attention *must* look directly at the anti-diagonal $(t, T - 1 - t)$ to retrieve source token $T - 1 - t$. When the encoder includes bidirectional self-attention (`with`), the encoder layers can already route or reorganize source information across positions before cross-attention reads $\mathbf{H}_{\textrm{enc}}$—a classic reminder :cite:`Jain.Wallace.2019` that raw attention weights in a multi-layer network reflect inter-layer routing rather than a direct token-to-token attribution map.
+当编码器不含自注意力时（`without`），交叉注意力*必须*直接看向反对角线 $(t, T - 1 - t)$ 才能取回源词元 $T - 1 - t$。当编码器包含双向自注意力时（`with`），编码器各层可以在交叉注意力读取 $\mathbf{H}_{\textrm{enc}}$ 之前就已跨位置路由或重组源信息——这正是一个经典的提醒 :cite:`Jain.Wallace.2019`：多层网络中的原始注意力权重反映的是层间路由，而非直接的词元到词元归因图。
 
-## Cross-Attention as an Interface: Fixed-Size Latent Bottlenecks
+## 作为接口的交叉注意力：固定大小的隐瓶颈
 
-Because cross-attention requires only that queries $\mathbf{Q} \in \mathbb{R}^{B \times M \times d}$ and key--values $\mathbf{K}, \mathbf{V} \in \mathbb{R}^{B \times N \times d}$ share feature width $d$, it can decouple internal processing length $M$ from raw input length $N$ (:numref:`fig_latent-bottleneck`).
+因为交叉注意力只要求查询 $\mathbf{Q} \in \mathbb{R}^{B \times M \times d}$ 与键--值 $\mathbf{K}, \mathbf{V} \in \mathbb{R}^{B \times N \times d}$ 共享特征宽度 $d$，它就能把内部处理长度 $M$ 与原始输入长度 $N$ 解耦（:numref:`fig_latent-bottleneck`）。
 
-![A latent bottleneck with input length $N$, $M$ learned latents, width $d$, and $L$ latent blocks. Every latent reads every input (shaded band); the read of one latent is drawn in full. One cross-attention read has mixing cost $O(MNd)$; each subsequent latent self-attention layer has mixing cost $O(M^2d)$, for $O(LM^2d)$ across the stack. These terms hold batch size, head count, and width fixed and omit projections and FFNs.](../img/mdl-transformers-latent-bottleneck.svg)
+![一个隐瓶颈，输入长度为 $N$、$M$ 个学习得到的隐变量、宽度为 $d$、$L$ 个隐块。每个隐变量读取每个输入（阴影带）；其中一个隐变量的读取被完整画出。一次交叉注意力读取的混合代价为 $O(MNd)$；随后每个隐自注意力层的混合代价为 $O(M^2d)$，整个堆栈为 $O(LM^2d)$。这些项固定批大小、头数与宽度，并省略了投影与前馈网络。](../img/mdl-transformers-latent-bottleneck.svg)
 :label:`fig_latent-bottleneck`
 
-In **Perceiver** :cite:`Jaegle.Gimeno.Brock.ea.2021` (and multimodal vision--language resamplers :cite:`alayrac2022flamingo`), a learned array of $M \ll N$ latent query vectors $\mathbf{Z}_0 \in \mathbb{R}^{M \times d}$ cross-attends to an $N$-token input $\mathbf{X} \in \mathbb{R}^{B \times N \times d}$ in $O(M N d)$ operations, after which $L$ self-attention blocks process the compact latent array of length $M$ in $O(L M^2 d)$ operations instead of $O(L N^2 d)$:
+在 **Perceiver** :cite:`Jaegle.Gimeno.Brock.ea.2021`（以及多模态视觉--语言重采样器 :cite:`alayrac2022flamingo`）中，一个包含 $M \ll N$ 个隐查询向量 $\mathbf{Z}_0 \in \mathbb{R}^{M \times d}$ 的学习阵列，以 $O(M N d)$ 次运算对一个 $N$ 词元输入 $\mathbf{X} \in \mathbb{R}^{B \times N \times d}$ 做交叉注意力，随后 $L$ 个自注意力块以 $O(L M^2 d)$ 次运算处理长度为 $M$ 的紧凑隐阵列，而非 $O(L N^2 d)$：
 
 ```{.python .input #encoders-decoders-queries-need-not-come-from-a-sequence}
 %%tab pytorch
@@ -684,34 +684,34 @@ class PerceiverEncoder(nnx.Module):
         return self.norm(Z)
 ```
 
-## Choosing Among the Three Wirings
+## 在三种接线之间做选择
 :label:`subsec_encdec-choosing`
 
-* **Encoder-only (`is_causal=False`)** gives every token full bidirectional context in a single pass, making it the standard backbone for dense text embeddings, reranking, token classification, and non-autoregressive vision backbones (:numref:`sec_vision-transformer`).
-* **Decoder-only (`is_causal=True`)** trains on $100\%$ of sequence tokens via next-token prediction (versus $15\%$ in MLM) and processes prompts and generated continuations in a single unified parameter stack and KV cache (:numref:`sec_kv-cache`), making it the dominant architecture for general-purpose language models.
-* **Encoder--decoder (with cross-attention)** shines when the input and output have different modalities or lengths—such as speech spectrograms to text in Whisper :cite:`radford2023whisper`, or high-resolution visual/sensor arrays compressed through a fixed-size latent cross-attention interface (:numref:`fig_latent-bottleneck`).
+* **仅编码器（`is_causal=False`）** 在单次前向中赋予每个词元完整的双向上下文，使其成为稠密文本嵌入、重排序、词元分类以及非自回归视觉骨干的标准主干（:numref:`sec_vision-transformer`）。
+* **仅解码器（`is_causal=True`）** 通过下一词元预测在 $100\%$ 的序列词元上训练（相比之下 MLM 只有 $15\%$），并在单一的参数堆栈与 KV 缓存中统一处理提示与生成的续写（:numref:`sec_kv-cache`），使其成为通用语言模型的主导架构。
+* **编码器--解码器（带交叉注意力）** 在输入与输出具有不同模态或长度时大放异彩——例如 Whisper :cite:`radford2023whisper` 中从语音频谱图到文本，或把高分辨率的视觉/传感阵列经固定大小的隐交叉注意力接口压缩（:numref:`fig_latent-bottleneck`）。
 
-## Summary
+## 小结
 
-The same `TransformerBlock` can be wired as a **bidirectional encoder** (`is_causal=False`), a **causal decoder** (`is_causal=True`), or a **cross-attending encoder--decoder** (:numref:`fig_three-wirings`). Because unmasked self-attention lets every position read its own target under next-token prediction, bidirectional encoders are trained with **Masked Language Modeling (MLM)** (:eqref:`eq_mlm`), producing a symmetric U-shaped `loss_by_position` curve across the window. In an **encoder--decoder**, each `DecoderBlock` interleaves causal target self-attention with **cross-attention** (decoder queries attending to encoder keys and values) and a position-wise FFN, so the encoder runs once on the source while the decoder steps autoregressively. More generally, cross-attention with $M \ll N$ learned query vectors (`PerceiverEncoder`) compresses an $N$-token input into an $M$-token latent bottleneck in $O(M N d + L M^2 d)$ time (:numref:`fig_latent-bottleneck`).
+同一个 `TransformerBlock` 可以接成**双向编码器**（`is_causal=False`）、**因果解码器**（`is_causal=True`），或**交叉注意力的编码器--解码器**（:numref:`fig_three-wirings`）。因为无掩码的自注意力会让每个位置在下一词元预测下读到自己的目标，双向编码器改用**掩码语言建模（MLM）**训练（:eqref:`eq_mlm`），从而在窗口上产生一条对称的 U 形 `loss_by_position` 曲线。在**编码器--解码器**中，每个 `DecoderBlock` 把因果的目标自注意力与**交叉注意力**（解码器查询关注编码器键和值）以及逐位置 FFN 交错起来，于是编码器在源上运行一次，而解码器逐步自回归推进。更一般地，用 $M \ll N$ 个学习查询向量做交叉注意力（`PerceiverEncoder`）能在 $O(M N d + L M^2 d)$ 时间内把 $N$ 词元输入压缩为一个 $M$ 词元的隐瓶颈（:numref:`fig_latent-bottleneck`）。
 
 ## Exercises
 
-1. **BERT's 80 / 10 / 10 masking recipe.** `mask_tokens` replaces every selected position ($15\%$ of bytes) with `<mask>`. Because `<mask>` never appears at fine-tuning or inference time, :citet:`Devlin.Chang.Lee.ea.2018` replace selected tokens with `<mask>` $80\%$ of the time, with a uniformly random vocabulary token $10\%$ of the time, and leave the original token unchanged $10\%$ of the time. Implement this 80 / 10 / 10 rule in `mask_tokens` and explain why keeping $10\%$ unmasked and $10\%$ random forces the encoder to maintain accurate representations at *unmasked* tokens as well as `<mask>` tokens.
+1. **BERT 的 80 / 10 / 10 掩码策略。** `mask_tokens` 把每个被选中的位置（$15\%$ 的字节）替换为 `<mask>`。因为 `<mask>` 在微调或推断时从不出现，:citet:`Devlin.Chang.Lee.ea.2018` 以 $80\%$ 的概率把选中的词元替换为 `<mask>`、以 $10\%$ 的概率替换为词表中均匀随机抽取的词元、并以 $10\%$ 的概率保持原词元不变。在 `mask_tokens` 中实现这个 80 / 10 / 10 规则，并解释为什么保留 $10\%$ 不掩码、$10\%$ 随机，会迫使编码器在*未掩码*词元上——而不仅在 `<mask>` 词元上——也维持准确的表示。
    :exlabel:`ex_encdec-masking-recipe`
 
-2. **Padding masks on ragged sequence-to-sequence batches.** When a batch contains variable-length source strings of lengths $(s_1, \dots, s_B) \le S$ and target strings of lengths $(t_1, \dots, t_B) \le T_{\textrm{dec}}$, three boolean masks are needed: (a) a $(B, 1, S, S)$ encoder padding mask, (b) a $(B, 1, T_{\textrm{dec}}, T_{\textrm{dec}})$ decoder causal + padding mask, and (c) a $(B, 1, T_{\textrm{dec}}, S)$ rectangular cross-attention source-padding mask. Write a helper `make_seq2seq_masks(src_len, tgt_len, S, T_dec)` that constructs all three masks and verify that appending padded tokens to `src` in `EncoderDecoder` does not alter the non-padded decoder logits.
+2. **对不齐的序列到序列批次上的填充掩码。** 当一个批次包含长度为 $(s_1, \dots, s_B) \le S$ 的变长源字符串和长度为 $(t_1, \dots, t_B) \le T_{\textrm{dec}}$ 的目标字符串时，需要三个布尔掩码：(a) 一个 $(B, 1, S, S)$ 的编码器填充掩码，(b) 一个 $(B, 1, T_{\textrm{dec}}, T_{\textrm{dec}})$ 的解码器因果加填充掩码，以及 (c) 一个 $(B, 1, T_{\textrm{dec}}, S)$ 的矩形交叉注意力源填充掩码。编写一个辅助函数 `make_seq2seq_masks(src_len, tgt_len, S, T_dec)` 构造这三个掩码，并验证在 `EncoderDecoder` 中向 `src` 追加填充词元不会改变未填充位置的解码器 logits。
    :exlabel:`ex_encdec-padding`
 
-3. **Varying the MLM masking fraction $p$.** Train `MaskedLM` for 2,000 steps at masking fractions $p \in \{0.05, 0.15, 0.30, 0.50\}$ and evaluate all four models on the same $p = 0.15$ validation set `masked.val_dataloader()`. How does $p$ trade off the number of supervised gradient signals per batch against the amount of uncorrupted context available around each mask?
+3. **改变 MLM 的掩码比例 $p$。** 在掩码比例 $p \in \{0.05, 0.15, 0.30, 0.50\}$ 下把 `MaskedLM` 训练 2,000 步，并在同一个 $p = 0.15$ 的验证集 `masked.val_dataloader()` 上评估全部四个模型。$p$ 如何在每批的监督梯度信号数量与每个掩码周围可用的未损坏上下文量之间做权衡？
 
-4. **Forward vs. backward direction of time in causal and bidirectional models.** A causal language model processes text left-to-right ($x_1 \to x_n$). Reverse every byte window in `WikiText103` so a causal model predicts right-to-left ($x_n \to x_1$), train for 1,000 steps, and compare its average per-byte validation loss and its `loss_by_position` curve against the left-to-right causal model and the bidirectional `MaskedLM`. Why is the total joint log-likelihood $\sum_{t=1}^n \log P(x_t \mid \textrm{past})$ theoretically invariant to time reversal, and where does the bidirectional model gain its advantage over both one-sided directions?
+4. **因果模型与双向模型中的时间正向与反向。** 因果语言模型从左到右处理文本（$x_1 \to x_n$）。把 `WikiText103` 中的每个字节窗口反转，使因果模型从右到左预测（$x_n \to x_1$），训练 1,000 步，并把它的平均逐字节验证损失与 `loss_by_position` 曲线，同从左到右的因果模型以及双向 `MaskedLM` 作比较。为什么总联合对数似然 $\sum_{t=1}^n \log P(x_t \mid \textrm{past})$ 在理论上对时间反转不变？双向模型又在何处相对两个单向方向都获得了优势？
    :exlabel:`ex_encdec-times-arrow`
 
-5. **Content-addressed vs. position-addressed cross-attention alignment.** In our string reversal experiment, every letter in a random string can repeat, so position is required to distinguish duplicate letters. Modify `sample_batch` so each length-12 string is a random permutation of 12 *distinct* letters, and train `EncoderDecoder` with the position term removed from the encoder's forward pass. Why does a 1-layer encoder without position embeddings fail on string reversal even when all 12 letters are distinct, whereas a sorting task (outputting the input letters in alphabetical order `a..p`) succeeds without any encoder positional embeddings?
+5. **内容寻址与位置寻址的交叉注意力对齐。** 在我们的字符串反转实验中，随机字符串中的每个字母都可能重复，因此需要位置来区分重复字母。修改 `sample_batch`，使每个长度为 12 的字符串是 12 个*互不相同*字母的随机排列，并在编码器前向中移除位置项后训练 `EncoderDecoder`。为什么即使 12 个字母全不相同，一个不含位置嵌入的 1 层编码器在字符串反转上仍然失败，而一个排序任务（按字母顺序 `a..p` 输出输入字母）却能在编码器完全没有位置嵌入的情况下成功？
    :exlabel:`ex_encdec-depth-heads`
 
-6. **Perceiver IO for sequence-to-sequence reversal.** Perceiver IO :cite:`Jaegle.Borgeaud.Alayrac.ea.2022` pairs a `PerceiverEncoder` ($M$ learned latent queries attending to the $N$-token input) with a cross-attention **decoder** in which $N_{\textrm{out}}$ target position embeddings $\mathbf{Q}_{\textrm{out}} \in \mathbb{R}^{N_{\textrm{out}} \times d}$ cross-attend to the $M$ latent vectors $\mathbf{Z}^{(L)} \in \mathbb{R}^{B \times M \times d}$. Build a `PerceiverAutoencoder` that encodes a 12-letter string into $M \in \{2, 4, 8, 12\}$ latents ($d = 128$) and decodes the reversed string in one parallel cross-attention readout pass. How does reversal accuracy vary with the bottleneck size $M$?
+6. **用于序列到序列反转的 Perceiver IO。** Perceiver IO :cite:`Jaegle.Borgeaud.Alayrac.ea.2022` 把一个 `PerceiverEncoder`（$M$ 个学习隐查询关注 $N$ 词元输入）与一个交叉注意力**解码器**配对，其中 $N_{\textrm{out}}$ 个目标位置嵌入 $\mathbf{Q}_{\textrm{out}} \in \mathbb{R}^{N_{\textrm{out}} \times d}$ 对 $M$ 个隐向量 $\mathbf{Z}^{(L)} \in \mathbb{R}^{B \times M \times d}$ 做交叉注意力。构建一个 `PerceiverAutoencoder`，把一个 12 字母的字符串编码为 $M \in \{2, 4, 8, 12\}$ 个隐变量（$d = 128$），并在一次并行的交叉注意力读取中解码出反转后的字符串。反转准确率如何随瓶颈大小 $M$ 变化？
    :exlabel:`ex_encdec-perceiver-reversal`
 
 [Discussions](https://d2l.discourse.group/t/36777)
@@ -722,17 +722,17 @@ The same `TransformerBlock` can be wired as a **bidirectional encoder** (`is_cau
 ::: {.cover}
 [Dive into Deep Learning · §11.4]{.kicker}
 
-Bidirectional Encoders, Encoder–Decoders, and Cross-Attention<br>**three block wirings · masked language modeling · sequence-to-sequence cross-attention · Perceiver latent bottlenecks**
+双向编码器、编码器--解码器与交叉注意力<br>**三种块接线 · 掩码语言建模 · 序列到序列交叉注意力 · Perceiver 隐瓶颈**
 :::
 :::
 
-::: {.slide title="Why Causal Masking Hurts When Full Input Is Known"}
-[Motivation]{.kicker}
+::: {.slide title="当输入完整已知时，因果掩码为何有害"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Cloze disambiguation:** In `Homarus gammarus, known as _he European lobster`, the left prefix `known as ` permits hundreds of completions, whereas the right context `he European` uniquely pins the missing byte to `t` ($96\text{--}97\%$ probability).
-- **Two-sided context gain:** On WikiText-103 byte windows, reconstructing a masked byte drops from **$\sim 2.4\text{ nats}$** at the 1-sided window boundary to **$\approx 1.55\text{ nats}$** in the 2-sided interior.
+- **完形消歧：** 在 `Homarus gammarus, known as _he European lobster` 中，左前缀 `known as ` 允许数百种补全，而右侧上下文 `he European` 则唯一地把缺失字节锁定为 `t`（$96\text{--}97\%$ 概率）。
+- **双侧上下文增益：** 在 WikiText-103 字节窗口上，重建被掩码字节从单侧窗口边界的 **$\sim 2.4\text{ nats}$** 降至双侧内部的 **$\approx 1.55\text{ nats}$**。
 :::
 
 ::: {.col .fig .big}
@@ -741,14 +741,14 @@ Bidirectional Encoders, Encoder–Decoders, and Cross-Attention<br>**three block
 :::
 :::
 
-::: {.slide title="One Transformer Block, Three Canonical Wirings"}
-[Architectural Taxonomy]{.kicker}
+::: {.slide title="一个 Transformer 块，三种经典接线"}
+[架构分类]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Encoder-only (`is_causal=False`):** Every token attends to every token across all $L$ layers in a single bidirectional pass (BERT, RoBERTa, ViT).
-- **2. Decoder-only (`is_causal=True`):** Each token attends only to positions $j \le i$, handling prompt reading and generation in one homogeneous stack (GPT, Llama 3, Qwen3).
-- **3. Encoder–decoder:** A bidirectional encoder maps source $\mathbf{X}_{\text{src}} \to \mathbf{H}_{\text{enc}}$, and a causal decoder generates $\mathbf{Y}_{\text{tgt}}$ while reading $\mathbf{H}_{\text{enc}}$ via **cross-attention** (2017 Transformer, T5, Whisper).
+- **1. 仅编码器（`is_causal=False`）：** 在单次双向传播中，每个词元关注所有词元，贯穿全部 $L$ 层（BERT、RoBERTa、ViT）。
+- **2. 仅解码器（`is_causal=True`）：** 每个词元只关注位置 $j \le i$，在单一同构堆栈中处理提示读取与生成（GPT、Llama 3、Qwen3）。
+- **3. 编码器--解码器：** 双向编码器把源 $\mathbf{X}_{\text{src}} \to \mathbf{H}_{\text{enc}}$，因果解码器则经**交叉注意力**读取 $\mathbf{H}_{\text{enc}}$ 生成 $\mathbf{Y}_{\text{tgt}}$（2017 Transformer、T5、Whisper）。
 :::
 
 ::: {.col .fig}
@@ -757,10 +757,10 @@ Bidirectional Encoders, Encoder–Decoders, and Cross-Attention<br>**three block
 :::
 :::
 
-::: {.slide title="A Bidirectional Encoder Drops the Causal Mask" only="pytorch"}
-[Encoder Implementation]{.kicker}
+::: {.slide title="双向编码器去掉因果掩码" only="pytorch"}
+[编码器实现]{.kicker}
 
-Removing the triangular mask from `d2l.TransformerBlock` turns a causal stack into `TransformerEncoder`, mapping an $(B, n)$ batch of token IDs to bidirectional contextual representations in $\mathbb{R}^{B \times n \times d}$:
+把 `d2l.TransformerBlock` 中的三角掩码移除，就把因果堆栈变成了 `TransformerEncoder`，把一个 $(B, n)$ 的词元 ID 批次映射为 $\mathbb{R}^{B \times n \times d}$ 中的双向上下文表示：
 
 ```{.python #encoders-decoders-exercises-1}
 def forward(self, X, mask=None):          # X: (batch, n) token ids
@@ -772,14 +772,14 @@ def forward(self, X, mask=None):          # X: (batch, n) token ids
 ```
 
 ::: {.d2l-note}
-Every output vector $\mathbf{h}_i^{(L)} \in \mathbb{R}^d$ summarizes the entire sequence from position $i$'s vantage point; pooling across positions (mean pooling or reading index 0) produces a single fixed-width embedding per document.
+每个输出向量 $\mathbf{h}_i^{(L)} \in \mathbb{R}^d$ 都从位置 $i$ 的视角概括整个序列；对位置做池化（均值池化或读取索引 0）就能为每篇文档产出一个固定宽度的嵌入。
 :::
 :::
 
-::: {.slide title="A Bidirectional Encoder Drops the Causal Mask" only="jax"}
-[Encoder Implementation]{.kicker}
+::: {.slide title="双向编码器去掉因果掩码" only="jax"}
+[编码器实现]{.kicker}
 
-Removing the triangular mask from `d2l.TransformerBlock` turns a causal stack into `TransformerEncoder`, mapping an $(B, n)$ batch of token IDs to bidirectional contextual representations in $\mathbb{R}^{B \times n \times d}$:
+把 `d2l.TransformerBlock` 中的三角掩码移除，就把因果堆栈变成了 `TransformerEncoder`，把一个 $(B, n)$ 的词元 ID 批次映射为 $\mathbb{R}^{B \times n \times d}$ 中的双向上下文表示：
 
 ```{.python #encoders-decoders-exercises-2}
 def __call__(self, X, mask=None):         # X: (batch, n) token ids
@@ -790,18 +790,18 @@ def __call__(self, X, mask=None):         # X: (batch, n) token ids
 ```
 
 ::: {.d2l-note}
-Every output vector $\mathbf{h}_i^{(L)} \in \mathbb{R}^d$ summarizes the entire sequence from position $i$'s vantage point; pooling across positions (mean pooling or reading index 0) produces a single fixed-width embedding per document.
+每个输出向量 $\mathbf{h}_i^{(L)} \in \mathbb{R}^d$ 都从位置 $i$ 的视角概括整个序列；对位置做池化（均值池化或读取索引 0）就能为每篇文档产出一个固定宽度的嵌入。
 :::
 :::
 
-::: {.slide title="Pitfall: Why Encoders Cannot Train on Next-Token Loss"}
-[Information Leakage Hazard]{.kicker}
+::: {.slide title="陷阱：为什么编码器不能用下一词元损失训练"}
+[信息泄漏风险]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Layer 1 direct leakage:** Query $t$ attends directly to key $t+1$, copying target embedding $\mathbf{e}_{x_{t+1}}$ into $\mathbf{h}_t^{(1)}$.
-- **Layer 2 multi-hop leakage:** Even if $(t, t+1)$ were masked, query $t$ at layer 2 attends to position $t+2$ (or $t-1$), which already read $x_{t+1}$ in layer 1.
-- **Rule:** Any target token $x_i$ ($i \in \mathcal{M}$) must be replaced by `<mask>` in the input before layer 1.
+- **第 1 层直接泄漏：** 查询 $t$ 直接关注键 $t+1$，把目标嵌入 $\mathbf{e}_{x_{t+1}}$ 复制进 $\mathbf{h}_t^{(1)}$。
+- **第 2 层多跳泄漏：** 即使 $(t, t+1)$ 被掩码，第 2 层的查询 $t$ 仍会关注位置 $t+2$（或 $t-1$），而该位置在第 1 层已经读过 $x_{t+1}$。
+- **规则：** 任何目标词元 $x_i$（$i \in \mathcal{M}$）都必须在第 1 层之前于输入中被 `<mask>` 替换。
 :::
 
 ::: {.col .fig .big}
@@ -810,37 +810,37 @@ Every output vector $\mathbf{h}_i^{(L)} \in \mathbb{R}^d$ summarizes the entire 
 :::
 :::
 
-::: {.slide title="Masked Language Modeling (MLM)"}
-[Bidirectional Pretraining]{.kicker}
+::: {.slide title="掩码语言建模（MLM）"}
+[双向预训练]{.kicker}
 
-Introduced in **BERT** (Devlin et al., 2018), **Masked Language Modeling** samples a random subset of positions $\mathcal{M} \subset \{1, \dots, n\}$ (with probability $p = 0.15$), replaces each $x_i$ ($i \in \mathcal{M}$) with a dedicated `<mask>` token ID in $\tilde{\mathbf{x}}$, and scores cross-entropy *only* on the masked subset $\mathcal{M}$:
+由 BERT**（Devlin 等人（2018）引入，**掩码语言建模** 采样一组随机位置子集 $\mathcal{M} \subset \{1, \dots, n\}$（概率为 $p = 0.15$），在 $\tilde{\mathbf{x}}$ 中把每个 $x_i$（$i \in \mathcal{M}$）替换为专用的 `<mask>` 词元 ID，并*仅*在掩码子集 $\mathcal{M}$ 上计算交叉熵：
 
 $$\mathcal{L}_{\mathrm{MLM}}(\boldsymbol{\theta}) = -\frac{1}{|\mathcal{M}|} \sum_{i \in \mathcal{M}} \log P_{\boldsymbol{\theta}}(x_i \mid \tilde{\mathbf{x}})$$
 
 @!encoders-decoders-the-masked-token-objective
 
-- **Label masking (`-100`):** Unmasked positions ($i \notin \mathcal{M}$, $85\%$ of tokens) receive target label `-100` so they contribute context without adding trivial copy terms to the loss.
-- **Sample efficiency trade-off:** Each training window supervises only $15\%$ of its tokens (around $10$ bytes out of $64$), compared to $100\%$ of tokens in a causal GPT.
+- **标签屏蔽（`-100`）：** 未掩码位置（$i \notin \mathcal{M}$，$85\%$ 的词元）接收目标标签 `-100`，使其只贡献上下文，而不给损失添加平凡的复制项。
+- **样本效率的权衡：** 每个训练窗口只监督其 $15\%$ 的词元（在 $64$ 个字节中约 $10$ 个），相比之下因果 GPT 监督 $100\%$ 的词元。
 :::
 
-::: {.slide title="The U-Shaped Loss Curve Across Window Positions"}
-[Value of Two-Sided Context]{.kicker}
+::: {.slide title="窗口位置上的 U 形损失曲线"}
+[双侧上下文的价值]{.kicker}
 
-Evaluating our trained 4-block byte-level `MaskedLM` across window positions $t \in \{0, \dots, 63\}$ contrasts sharply with a causal model's monotonically decreasing curve:
+在窗口位置 $t \in \{0, \dots, 63\}$ 上评估我们训练好的 4 块字节级 `MaskedLM`，与因果模型单调下降的曲线形成鲜明对比：
 
 @!encoders-decoders-what-the-second-side-is-worth-1
 
-- **Symmetric bathtub (U-shaped) profile:** Interior positions ($t \in [16, 47]$) enjoy both left and right context, achieving a flat mean loss of **$\approx 1.55\text{ nats/byte}$** ($\approx 53\%$ exact byte accuracy).
-- **Edge penalty at $t = 0$ and $t = 63$:** At the two window boundaries where one side of the context is truncated, loss jumps to **$2.36\text{--}2.44\text{ nats/byte}$**—quantifying the $\sim 0.85\text{-nat}$ advantage of having the second side of context.
+- **对称的浴缸（U 形）轮廓：** 内部位置（$t \in [16, 47]$）同时享有左右上下文，取得一条平坦的均值损失 **$\approx 1.55\text{ nats/byte}$**（约 $53\%$ 的精确字节准确率）。
+- **$t = 0$ 与 $t = 63$ 处的边缘惩罚：** 在上下文一侧被截断的两个窗口边界处，损失跃升至 **$2.36\text{--}2.44\text{ nats/byte}$**——量化了拥有上下文另一侧带来的 $\sim 0.85\text{-nat}$ 优势。
 :::
 
-::: {.slide title="How Right-Hand Context Resolves Ambiguous Gaps"}
-[Qualitative Probing]{.kicker}
+::: {.slide title="右侧上下文如何消解有歧义的缺口"}
+[定性探测]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Masking individual bytes in `'Homarus gammarus , known as the European lobster'` shows how bidirectional attention fuses left and right spelling constraints:
-- At position 28 (`known as _he European`), the encoder assigns $96\text{--}97\%$ probability to `'t'`; at position 22 (`kno_n as`), it assigns $47\text{--}66\%$ to `'w'`.
+- 在 `'Homarus gammarus , known as the European lobster'` 中掩码单个字节，展示了双向注意力如何融合左右两侧的拼写约束：
+- 在位置 28（`known as _he European`），编码器把 $96\text{--}97\%$ 的概率赋予 `'t'`；在位置 22（`kno_n as`），它把 $47\text{--}66\%$ 的概率赋予 `'w'`。
 :::
 
 ::: {.col .fig}
@@ -849,21 +849,21 @@ Evaluating our trained 4-block byte-level `MaskedLM` across window positions $t 
 :::
 :::
 
-::: {.slide title="How Right-Hand Context Resolves Ambiguous Gaps (cont.)"}
-[Qualitative Probing]{.kicker}
+::: {.slide title="右侧上下文如何消解有歧义的缺口（续）"}
+[定性探测]{.kicker}
 
-The probe masks one byte at a time and prints the encoder's top three guesses for it:
+该探针逐个掩码字节，并打印编码器对它的前三个猜测：
 
 @encoders-decoders-what-the-second-side-is-worth-2
 :::
 
-::: {.slide title="Sequence-to-Sequence Alignment: String Reversal"}
-[Encoder–Decoder Benchmark]{.kicker}
+::: {.slide title="序列到序列对齐：字符串反转"}
+[编码器–解码器基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Teacher-forced decoder input (`dec_in`):** Prepends `<bos>` (`id = 16`) and shifts the reversed target right by one slot: `dec_in` $= (\texttt{<bos>}, x_T, \dots, x_2)$ predicts `tgt` $= (x_T, \dots, x_1)$.
-- **Exact ground-truth alignment:** To emit target position $t$, the decoder must retrieve the source token at position $T - 1 - t$ (that is, $x_{T - t}$) along the **anti-diagonal** $(t, T - 1 - t)$.
+- **教师强制的解码器输入（`dec_in`）：** 前置 `<bos>`（`id = 16`），并把反转后的目标右移一格：`dec_in` $= (\texttt{<bos>}, x_T, \dots, x_2)$ 预测 `tgt` $= (x_T, \dots, x_1)$。
+- **精确的真值对齐：** 要发出目标位置 $t$，解码器必须沿**反对角线** $(t, T - 1 - t)$ 取回位置 $T - 1 - t$ 处的源词元（即 $x_{T - t}$）。
 :::
 
 ::: {.col .fig}
@@ -872,20 +872,20 @@ The probe masks one byte at a time and prints the encoder's top three guesses fo
 :::
 :::
 
-::: {.slide title="Sequence-to-Sequence Alignment: String Reversal (cont.)"}
-[Encoder–Decoder Benchmark]{.kicker}
+::: {.slide title="序列到序列对齐：字符串反转（续）"}
+[编码器–解码器基准]{.kicker}
 
-Sampling a batch builds the source, its reversal as target, and the shifted decoder input:
+采样一个批次会构造出源、作为目标反转串，以及移位后的解码器输入：
 
 @encoders-decoders-a-task-whose-alignment-we-know
 :::
 
-::: {.slide title="The Decoder Block: Adding a Cross-Attention Sublayer"}
-[Decoder Block Anatomy]{.kicker}
+::: {.slide title="解码器块：增加一个交叉注意力子层"}
+[解码器模块解剖]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Each `DecoderBlock` contains **three** pre-norm residual sublayers on target stream $\mathbf{X} \in \mathbb{R}^{B \times T_{\text{dec}} \times d}$ given encoded source $\mathbf{H}_{\text{enc}} \in \mathbb{R}^{B \times T_{\text{src}} \times d}$:
+- 每个 `DecoderBlock` 对目标流 $\mathbf{X} \in \mathbb{R}^{B \times T_{\text{dec}} \times d}$（给定编码源 $\mathbf{H}_{\text{enc}} \in \mathbb{R}^{B \times T_{\text{src}} \times d}$）包含**三个**预范数残差子层：
   $$\mathbf{U} = \mathbf{X} + \mathrm{SelfAttn}_{\mathrm{causal}}(\mathrm{Norm}_1(\mathbf{X}))$$
   $$\mathbf{V} = \mathbf{U} + \mathrm{CrossAttn}(\mathrm{Norm}_2(\mathbf{U}), \mathbf{H}_{\mathrm{enc}}, \mathbf{H}_{\mathrm{enc}})$$
   $$\mathbf{Y} = \mathbf{V} + \mathrm{FFN}(\mathrm{Norm}_3(\mathbf{V}))$$
@@ -897,10 +897,10 @@ Sampling a batch builds the source, its reversal as target, and the shifted deco
 :::
 :::
 
-::: {.slide title="Implementing DecoderBlock in Code" only="pytorch"}
-[Implementation]{.kicker}
+::: {.slide title="在代码中实现 DecoderBlock" only="pytorch"}
+[实现]{.kicker}
 
-Notice that `self_attention` applies a causal mask over the target prefix, whereas `cross_attention` attends over the entire encoded source `enc` (using only an optional source padding `cross_mask`):
+注意 `self_attention` 对目标前缀施加因果掩码，而 `cross_attention` 则关注整个编码源 `enc`（仅使用可选的源填充 `cross_mask`）：
 
 ```{.python #encoders-decoders-exercises-3}
 def forward(self, X, enc, mask=None, cross_mask=None):
@@ -913,14 +913,14 @@ def forward(self, X, enc, mask=None, cross_mask=None):
 ```
 
 ::: {.d2l-note}
-During autoregressive inference, `enc = self.encoder(src)` and its cross-attention key–value projections depend only on the source sequence, so they can be computed **once per prompt** and cached (our `reverse` recomputes them at each step for simplicity; only the encoder runs once).
+自回归推断期间，`enc = self.encoder(src)` 及其交叉注意力的键--值投影只依赖源序列，因此可以**每个提示计算一次**并缓存（我们的 `reverse` 为了简便每步都重算；只有编码器只运行一次）。
 :::
 :::
 
-::: {.slide title="Implementing DecoderBlock in Code" only="jax"}
-[Implementation]{.kicker}
+::: {.slide title="在代码中实现 DecoderBlock" only="jax"}
+[实现]{.kicker}
 
-Notice that `self_attention` applies a causal mask over the target prefix, whereas `cross_attention` attends over the entire encoded source `enc` (using only an optional source padding `cross_mask`):
+注意 `self_attention` 对目标前缀施加因果掩码，而 `cross_attention` 则关注整个编码源 `enc`（仅使用可选的源填充 `cross_mask`）：
 
 ```{.python #encoders-decoders-exercises-4}
 def __call__(self, X, enc, mask=None, cross_mask=None):
@@ -933,28 +933,28 @@ def __call__(self, X, enc, mask=None, cross_mask=None):
 ```
 
 ::: {.d2l-note}
-During autoregressive inference, `enc = self.encoder(src)` and its cross-attention key–value projections depend only on the source sequence, so they can be computed **once per prompt** and cached (our `reverse` recomputes them at each step for simplicity; only the encoder runs once).
+自回归推断期间，`enc = self.encoder(src)` 及其交叉注意力的键--值投影只依赖源序列，因此可以**每个提示计算一次**并缓存（我们的 `reverse` 为了简便每步都重算；只有编码器只运行一次）。
 :::
 :::
 
-::: {.slide title="Training and Greedy Decoding on String Reversal"}
-[End-to-End Seq2Seq]{.kicker}
+::: {.slide title="字符串反转上的训练与贪心解码"}
+[端到端 Seq2Seq]{.kicker}
 
-Training a 1-block `EncoderDecoder` on fresh random batches of $128$ strings drives cross-entropy from $\ln 16 \approx 2.77\text{ nats}$ to $0.002\text{ nats}$ in $300$ steps, achieving $100\%$ exact-string match on $1{,}000$ unseen test strings:
+在新鲜的 $128$ 条随机字符串批次上训练一个单块 `EncoderDecoder`，把交叉熵在 $300$ 步内从 $\ln 16 \approx 2.77\text{ nats}$ 降到 $0.002\text{ nats}$，在 $1{,}000$ 条未见过的测试字符串上取得 $100\%$ 的精确字符串匹配：
 
 @!encoders-decoders-training-and-decoding-1
 
 @!encoders-decoders-training-and-decoding-2
 :::
 
-::: {.slide title="Composing Masks Across the Three Attention Layers"}
-[Masking Rules]{.kicker}
+::: {.slide title="三个注意力层中掩码的叠加"}
+[掩码规则]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Encoder self-attention $(S \times S)$:** Source padding mask ($j < s_b$).
-- **2. Decoder self-attention $(T_{\text{dec}} \times T_{\text{dec}})$:** Causal lower-triangle $\land$ target padding mask.
-- **3. Cross-attention $(T_{\text{dec}} \times S)$:** Source padding mask **only**—never apply a causal mask to cross-attention, since target token $t = 0$ must read source token $S - 1$ immediately.
+- **1. 编码器自注意力（$(S \times S)$）：** 源填充掩码（$j < s_b$）。
+- **2. 解码器自注意力（$(T_{\text{dec}} \times T_{\text{dec}})$）：** 因果下三角 $\land$ 目标填充掩码。
+- **3. 交叉注意力（$(T_{\text{dec}} \times S)$）：** 仅源填充掩码——切勿对交叉注意力施加因果掩码，因为目标词元 $t = 0$ 必须立即读取源词元 $S - 1$。
 :::
 
 ::: {.col .fig .big}
@@ -963,13 +963,13 @@ Training a 1-block `EncoderDecoder` on fresh random batches of $128$ strings dri
 :::
 :::
 
-::: {.slide title="Pitfall: Do Cross-Attention Weights Show Attribution?"}
-[Interpretability Pitfall]{.kicker}
+::: {.slide title="陷阱：交叉注意力权重能展示归因吗？"}
+[可解释性陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Without encoder self-attention (`without`, right heatmap):** Encoder slot $j$ holds only token $x_j$, so cross-attention is forced onto the exact anti-diagonal $(t, T-1-t)$ ($100\%$ of rows).
-- **With encoder self-attention (`with`, left heatmap):** Both models achieve $99.9\text{--}100\%$ reversal accuracy, yet cross-attention aligns with the anti-diagonal on as few as $15\%\text{--}17\%$ of rows because the encoder's self-attention layer can already permute or fold tokens across positions.
+- **不含编码器自注意力（`without`，右侧热图）：** 编码器槽 $j$ 只持有词元 $x_j$，因此交叉注意力被迫落在精确的反对角线 $(t, T-1-t)$ 上（$100\%$ 的行）。
+- **带编码器自注意力（`with`，左侧热图）：** 两个模型都达到 $99.9\text{--}100\%$ 的反转准确率，但交叉注意力只在 $15\%\text{--}17\%$ 的行上落在反对角线上，因为编码器的自注意力层已经可以跨位置置换或折叠词元。
 :::
 
 ::: {.col .fig}
@@ -978,13 +978,13 @@ Training a 1-block `EncoderDecoder` on fresh random batches of $128$ strings dri
 :::
 :::
 
-::: {.slide title="Cross-Attention as a Fixed-Size Latent Bottleneck"}
-[Perceiver Architecture]{.kicker}
+::: {.slide title="交叉注意力作为固定大小的隐瓶颈"}
+[Perceiver 架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Decoupling compute from input length $N$:** In `CrossAttn`, the output sequence length equals the number of **queries $M$**, not the number of **keys/values $N$**.
-- **Perceiver (Jaegle et al., 2021):** Uses $M \ll N$ learned latent query vectors $\mathbf{Z}_0 \in \mathbb{R}^{M \times d}$ to cross-attend into an $N$-token input in **$O(M N d)$** time, then runs $L$ self-attention blocks on the short latent array in **$O(L M^2 d)$** time—eliminating the $O(L N^2 d)$ bottleneck.
+- **把计算与输入长度 $N$ 解耦：** 在 `CrossAttn` 中，输出序列长度等于**查询 $M$** 的个数，而非**键/值 $N$** 的个数。
+- **Perceiver（Jaegle 等人，2021）：** 用 $M \ll N$ 个学习的隐查询向量 $\mathbf{Z}_0 \in \mathbb{R}^{M \times d}$ 以 **$O(M N d)$** 时间对一个 $N$ 词元输入做交叉注意力，再在缩短的隐阵列上运行 $L$ 个自注意力块，耗时 **$O(L M^2 d)$**——消除了 $O(L N^2 d)$ 的瓶颈。
 :::
 
 ::: {.col .fig}
@@ -993,8 +993,8 @@ Training a 1-block `EncoderDecoder` on fresh random batches of $128$ strings dri
 :::
 :::
 
-::: {.slide title="Implementing PerceiverEncoder in Ten Lines" only="pytorch"}
-[Latent Bottleneck Code]{.kicker}
+::: {.slide title="用十行代码实现 PerceiverEncoder" only="pytorch"}
+[隐瓶颈代码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1015,8 +1015,8 @@ def forward(self, X):
 :::
 :::
 
-::: {.slide title="Implementing PerceiverEncoder in Ten Lines" only="jax"}
-[Latent Bottleneck Code]{.kicker}
+::: {.slide title="用十行代码实现 PerceiverEncoder" only="jax"}
+[隐瓶颈代码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1038,14 +1038,14 @@ def __call__(self, X):
 :::
 :::
 
-::: {.slide title="Choosing Among the Three Wirings in Modern Systems"}
-[Architectural Decision Guide]{.kicker}
+::: {.slide title="在现代系统中于三种接线之间做选择"}
+[架构决策指南]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Encoder-only:** Full 2-sided context in a single parallel pass (embeddings, rerankers, ViT).
-- **Decoder-only:** Scores $100\%$ of tokens per pass with one unified stack and KV cache (general LLMs, code, chat).
-- **Encoder–decoder:** Encodes a long source signal once and decodes compact targets via cross-attention (Whisper speech-to-text, Perceiver resamplers).
+- **仅编码器：** 单次并行前向即给出完整的双侧上下文（嵌入、重排序器、ViT）。
+- **仅解码器：** 以单一统一堆栈和 KV 缓存，每次前向给 $100\%$ 的词元打分（通用 LLM、代码、对话）。
+- **编码器--解码器：** 把长源信号编码一次，再经交叉注意力解码出紧凑目标（Whisper 语音转文本、Perceiver 重采样器）。
 :::
 
 ::: {.col .fig .big}
@@ -1054,32 +1054,32 @@ def __call__(self, X):
 :::
 :::
 
-::: {.slide title="Concept Check: Masking, Complexity, and Wiring Choice"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：掩码、复杂度与接线选择"}
+[检验你的理解]{.kicker}
 
-Work through these three architectural questions:
+逐一推演这三个架构问题：
 
-1. **Perceiver score count:** Suppose an audio or image array has $N = 8{,}192$ tokens and a `PerceiverEncoder` uses $M = 64$ learned latents and $L = 6$ latent self-attention blocks. Compare the number of attention score pairs per head in the Perceiver against a 6-layer full self-attention encoder.
-2. **Cross-attention caching:** During autoregressive decoding of $T_{\text{dec}} = 100$ target tokens from an encoded source of length $T_{\text{src}} = 1{,}000$, how many times are the cross-attention key and value projections $\mathbf{H}_{\text{enc}}\mathbf{W}_k, \mathbf{H}_{\text{enc}}\mathbf{W}_v$ computed?
-3. **Architecture selection:** You need to embed $50\text{ million}$ product descriptions into $768$-dimensional vectors for nearest-neighbor search. Which wiring do you choose, and why?
+1. **Perceiver 的分数计数：** 设一个音频或图像阵列有 $N = 8{,}192$ 个词元，且一个 `PerceiverEncoder` 使用 $M = 64$ 个学习隐变量和 $L = 6$ 个隐自注意力块。把 Perceiver 与一个 6 层全自注意力编码器相比，每头的注意力分数对数各是多少？
+2. **交叉注意力缓存：** 在从长度为 $T_{\text{src}} = 1{,}000$ 的编码源自回归解码 $T_{\text{dec}} = 100$ 个目标词元期间，交叉注意力的键和值投影 $\mathbf{H}_{\text{enc}}\mathbf{W}_k, \mathbf{H}_{\text{enc}}\mathbf{W}_v$ 被计算多少次？
+3. **架构选择：** 你需要把 $50\text{ million}$ 条产品描述嵌入为 $768$ 维向量以做最近邻搜索。你会选哪种接线，为什么？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **Full encoder:** $6 \times 8192^2 \approx \mathbf{4.03 \times 10^8}$ score pairs/head. **Perceiver:** $64 \times 8192 + 6 \times 64^2 = 524{,}288 + 24{,}576 \approx \mathbf{5.49 \times 10^5}$ score pairs/head (**$734\times$ fewer**).
-2. **Once**, if cached right after the encoder finishes, because $\mathbf{H}_{\text{enc}}$ never changes as target tokens are generated (a naive loop like our `reverse` recomputes them at every step).
-3. **Encoder-only:** every token benefits from full bidirectional context, and each description is embedded in a single parallel forward pass with no autoregressive decoding loop.
+1. **全编码器：** $6 \times 8192^2 \approx \mathbf{4.03 \times 10^8}$ 个分数对/头。**Perceiver：** $64 \times 8192 + 6 \times 64^2 = 524{,}288 + 24{,}576 \approx \mathbf{5.49 \times 10^5}$ 个分数对/头（**少 $734\times$**）。
+2. **一次**，如果在编码器完成后立即缓存，因为随着目标词元的生成 $\mathbf{H}_{\text{enc}}$ 从不改变（像我们的 `reverse` 那样的朴素循环则每步都重算）。
+3. **仅编码器：** 每个词元都受益于完整的双向上下文，且每条描述都在单次并行前向中被嵌入，无需自回归解码循环。
 :::
 :::
 
-::: {.slide title="Summary: Encoders, Decoders, and Cross-Attention"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：编码器、解码器与交叉注意力"}
+[核心要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Bidirectional Encoder + MLM:** Unmasked self-attention reads full left and right context; replacing $15\%$ of tokens with `<mask>` prevents target leakage.
-- **Cross-Attention:** Bridges separate source and target stacks ($\mathbf{Q}$ from target, $\mathbf{K}, \mathbf{V}$ from $\mathbf{H}_{\text{enc}}$).
-- **Perceiver Latent Bottleneck:** $M \ll N$ learned queries reduce attention cost from $O(L N^2 d)$ to $O(M N d + L M^2 d)$.
+- **双向编码器 + MLM：** 无掩码的自注意力读取完整的左右上下文；把 $15\%$ 的词元替换为 `<mask>` 可防止目标泄漏。
+- **交叉注意力：** 桥接分离的源与目标堆栈（$\mathbf{Q}$ 来自目标，$\mathbf{K}, \mathbf{V}$ 来自 $\mathbf{H}_{\text{enc}}$）。
+- **Perceiver 隐瓶颈：** $M \ll N$ 个学习查询把注意力代价从 $O(L N^2 d)$ 降到 $O(M N d + L M^2 d)$。
 :::
 
 ::: {.col .fig .big}

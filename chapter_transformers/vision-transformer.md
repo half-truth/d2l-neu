@@ -1,9 +1,9 @@
-# Vision Transformer (ViT)
+# 视觉 Transformer（ViT）
 :label:`sec_vision-transformer`
 
-Convolutional neural networks (:numref:`chap_cnn`, :numref:`chap_modern_cnn`) bake two geometric priors about images directly into their architecture: **spatial locality** (a $k \times k$ kernel couples only neighboring pixels) and **translation equivariance** (the same kernel weights slide across every $(r, c)$ location). Can a standard bidirectional Transformer encoder (:numref:`sec_transformer`), which has *no* built-in notion of 2D grid neighbors or shift equivariance, classify images competitively?
+卷积神经网络（:numref:`chap_cnn`、:numref:`chap_modern_cnn`）把两个关于图像的几何先验直接烘进了架构：**空间局部性**（一个 $k \times k$ 卷积核只耦合相邻的像素）与**平移等变性**（同一组卷积核权重滑过每一个 $(r, c)$ 位置）。一个标准的双向 Transformer 编码器（:numref:`sec_transformer`）完全没有对 2D 网格邻域或平移等变性的内建概念，它能否有竞争力地完成图像分类？
 
-Applying self-attention directly to individual pixels is quadratic in pixel count: even a $96 \times 96$ image has $9{,}216$ pixels ($9216^2 \approx 8.5 \times 10^7$ attention pairs per head). :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` introduced the **Vision Transformer (ViT)** (:numref:`fig_vit`) by tokenizing an image into a grid of non-overlapping $p \times p$ **patches**: a $96 \times 96$ image with patch size $p = 16$ becomes a short sequence of $m = (96 / 16)^2 = 36$ patch tokens. Each patch is projected to width $d$, a learnable `<cls>` token is prepended, learned 1D positional embeddings are added, and the 37 tokens pass through $L$ bidirectional pre-norm Transformer blocks.
+把自注意力直接施加在单个像素上，其计算量随像素数二次增长：即便是 $96 \times 96$ 的图像也有 $9{,}216$ 个像素（每个头 $9216^2 \approx 8.5 \times 10^7$ 个注意力对）。:citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` 把图像词元化为互不重叠的 $p \times p$ **图像块**组成的网格，提出了**视觉 Transformer（ViT）**（:numref:`fig_vit`）：$96 \times 96$ 的图像在图像块大小 $p = 16$ 下变成一条由 $m = (96 / 16)^2 = 36$ 个图像块词元组成的短序列。每个图像块被投影到宽度 $d$，在最前面拼接一个可学习的 `<cls>` 词元，再加上可学习的一维位置嵌入，37 个词元随后通过 $L$ 个双向的预归一化 Transformer 块。
 
 ```{.python .input #vision-transformer}
 %%tab pytorch
@@ -26,9 +26,9 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Patches as Tokens (`PatchEmbedding`)
+## 图像块即词元（`PatchEmbedding`）
 
-Partitioning an image tensor of shape $(B, C, H, W)$ into non-overlapping $p \times p$ patches and applying a shared linear projection $\mathbb{R}^{C p^2} \to \mathbb{R}^d$ to each patch is identical to a **2D convolution with kernel size $p \times p$, stride $p$, and $d$ output channels**, followed by flattening the 2D spatial grid of height $H/p$ and width $W/p$ into a sequence of $m = (H/p)(W/p)$ token vectors:
+把形状为 $(B, C, H, W)$ 的图像张量划分为互不重叠的 $p \times p$ 图像块，并对每个图像块施加同一个线性投影 $\mathbb{R}^{C p^2} \to \mathbb{R}^d$，这等价于一次**卷积核大小为 $p \times p$、步幅为 $p$、输出通道数为 $d$ 的 2D 卷积**，再把高度 $H/p$、宽度 $W/p$ 的 2D 空间网格展平成 $m = (H/p)(W/p)$ 个词元向量组成的序列：
 
 ```{.python .input #vision-transformer-patches-as-tokens-1}
 %%tab pytorch
@@ -70,7 +70,7 @@ class PatchEmbedding(nnx.Module):  #@save
         return X.reshape(X.shape[0], -1, X.shape[-1])
 ```
 
-On a minibatch of four $96 \times 96$ single-channel images with patch size $p = 16$, `PatchEmbedding` outputs $(96 / 16)^2 = 36$ patch tokens of width $d = 512$:
+对一个由四幅 $96 \times 96$ 单通道图像组成的小批量、图像块大小 $p = 16$，`PatchEmbedding` 输出宽度 $d = 512$ 的 $(96 / 16)^2 = 36$ 个图像块词元：
 
 ```{.python .input #vision-transformer-patches-as-tokens-2}
 %%tab pytorch
@@ -91,14 +91,14 @@ d2l.check_shape(patch_emb(X),
                 (batch_size, (img_size//patch_size)**2, num_hiddens))
 ```
 
-## The Vision Transformer Architecture
+## 视觉 Transformer 的架构
 
-![The vision transformer on a $96 \times 96$ image. A strided convolution turns the $6 \times 6$ grid of $16 \times 16$ patches into 36 tokens. A learned “&lt;cls&gt;” token is prepended and learned position embeddings are added; $L$ pre-norm transformer blocks process all 37 tokens, and a linear head classifies the final representation of the “&lt;cls&gt;” token.](../img/mdl-transformers-vit.svg)
+![$96 \times 96$ 图像上的视觉 Transformer。一次带步幅的卷积把 $6 \times 6$ 个 $16 \times 16$ 的图像块变成 36 个词元。在最前面拼接一个可学习的 “&lt;cls&gt;” 词元并加上可学习的位置嵌入；$L$ 个预归一化 Transformer 块处理全部 37 个词元，再由一个线性头对 “&lt;cls&gt;” 词元的最终表示进行分类。](../img/mdl-transformers-vit.svg)
 :label:`fig_vit`
 
-### The Encoder Block (`ViTBlock`)
+### 编码器块（`ViTBlock`）
 
-Following :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021`, `ViTBlock` subclasses our configurable `d2l.TransformerBlock` (:numref:`sec_transformer-block`) with pre-norm `LayerNorm` and a two-layer `GELU` MLP of custom hidden width `mlp_num_hiddens`. The attention projections carry no bias by default (`use_bias=False`), while the two linear layers of the MLP and the `LayerNorm` keep theirs:
+仿照 :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021`，`ViTBlock` 继承我们可配置的 `d2l.TransformerBlock`（:numref:`sec_transformer-block`），使用预归一化 `LayerNorm` 以及隐藏宽度 `mlp_num_hiddens` 可调的两层 `GELU` MLP。注意力投影默认不带偏置（`use_bias=False`），而 MLP 的两个线性层和 `LayerNorm` 保留各自的偏置：
 
 ```{.python .input #vision-transformer-the-vision-transformer-block-1}
 %%tab pytorch
@@ -130,9 +130,9 @@ class ViTBlock(d2l.TransformerBlock):  #@save
                 d2l.Linear(mlp_num_hiddens, num_hiddens, rngs=rngs)))
 ```
 
-### The `<cls>` Token, Position Embeddings, and `ViT`
+### `<cls>` 词元、位置嵌入与 `ViT`
 
-To aggregate the $m$ patch representations into a single image-level vector without favoring any spatial location, `ViT` prepends a learnable parameter vector `cls_token` of shape $(1, 1, d)$ at index $0$, adds a learnable positional embedding table `pos_embedding` of shape $(1, m + 1, d)$ across the $m + 1$ positions, runs $L$ `ViTBlock` layers, normalizes with `LayerNorm`, and feeds index $0$ (`X[:, 0]`) into a linear classification head:
+为了把 $m$ 个图像块表示汇聚成一个图像级的向量，同时不偏向任何空间位置，`ViT` 在索引 $0$ 处拼接一个形状为 $(1, 1, d)$ 的可学习参数向量 `cls_token`，为 $m + 1$ 个位置加上形状为 $(1, m + 1, d)$ 的可学习位置嵌入表 `pos_embedding`，运行 $L$ 层 `ViTBlock`，用 `LayerNorm` 归一化，并把索引 $0$（`X[:, 0]`）送入一个线性分类头：
 
 ```{.python .input #vision-transformer-the-full-model}
 %%tab pytorch
@@ -226,12 +226,12 @@ class ViT(d2l.Classifier):  #@save
             mask=decay)
 ```
 
-## Training on Fashion-MNIST
+## 在 Fashion-MNIST 上训练
 
-### A First Run
+### 第一次运行
 :label:`subsec_vit-first-run`
 
-We train a 2-block `ViT` ($d = 512, d_{\textrm{mlp}} = 2048, H = 8, L = 2, p = 16$, $\approx 6.5\textrm{M}$ parameters) on $96 \times 96$ Fashion-MNIST for 10 epochs using AdamW ($\lambda = 0.05$) with linear warmup and cosine learning-rate decay:
+我们在 $96 \times 96$ 的 Fashion-MNIST 上训练一个含 2 个块的 `ViT`（$d = 512, d_{\textrm{mlp}} = 2048, H = 8, L = 2, p = 16$，约 $6.5\textrm{M}$ 个参数），使用 AdamW（$\lambda = 0.05$）并配合线性预热与余弦学习率衰减，训练 10 轮：
 
 ```{.python .input #vision-transformer-a-first-run-1}
 %%tab pytorch, jax
@@ -242,7 +242,7 @@ hparams = dict(img_size=96, patch_size=16, num_hiddens=512,
                emb_dropout=0.1, blk_dropout=0.1, num_steps=num_steps)
 ```
 
-Before training, we instantiate `model = vit()` and save a copy of its initial random patch position embeddings `pos_init` so we can later measure how much spatial structure training adds beyond initialization:
+在训练之前，我们实例化 `model = vit()`，并保存其初始随机图像块位置嵌入的一份副本 `pos_init`，以便之后度量训练在初始化之外增加了多少空间结构：
 
 ```{.python .input #vision-transformer-a-first-run-3}
 %%tab pytorch
@@ -258,7 +258,7 @@ model = vit()  # A fresh model at the tuned rate
 pos_init = model.pos_embedding[0, 1:]  # The initial noise, a new array
 ```
 
-Fitting `model` for 10 epochs with `d2l.Trainer` reaches roughly $89\%$ validation accuracy on the upsampled $96 \times 96$ Fashion-MNIST images:
+用 `d2l.Trainer` 对 `model` 拟合 10 轮，在上采样到 $96 \times 96$ 的 Fashion-MNIST 图像上达到约 $89\%$ 的验证准确率：
 
 ```{.python .input #vision-transformer-a-first-run-2}
 %%tab pytorch, jax
@@ -270,10 +270,10 @@ print(f'ViT: {vit_params/1e6:.1f}M parameters, '
       f'validation accuracy {vit_acc:.2f}')
 ```
 
-### The Role of Spatial Position and Learned 2D Grid Topology
+### 空间位置的作用与学习到的 2D 网格拓扑
 :label:`subsec_vit-pos-grid`
 
-Without `pos_embedding`, `ViT` is **permutation-invariant** over the $m = 36$ patches: any permutation of the 36 patches simply permutes rows $1 \dots 36$ of every attention matrix and leaves row $0$ (`<cls>`) literally unchanged. With learned `pos_embedding`, patch $k$ receives positional vector $\mathbf{p}_k$ according to the slot $k$ where it lands. We can test how much the trained `ViT` relies on spatial layout by permuting the 36 patches of each validation image across 5 random permutations at test time (`shuffled_accuracy`):
+没有 `pos_embedding` 时，`ViT` 对 $m = 36$ 个图像块是**置换不变的**：对这 36 个图像块的任何置换只是置换每个注意力矩阵的第 $1 \dots 36$ 行，第 $0$ 行（`<cls>`）原封不动。有了可学习的 `pos_embedding`，图像块 $k$ 会按照它落入的槽位 $k$ 获得位置向量 $\mathbf{p}_k$。我们可以通过在测试时用 5 个随机置换打乱每幅验证图像的 36 个图像块（`shuffled_accuracy`），检验训练好的 `ViT` 在多大程度上依赖空间布局：
 
 ```{.python .input #vision-transformer-does-the-vit-use-position-1}
 %%tab pytorch
@@ -307,7 +307,7 @@ def shuffled_accuracy(model, data, perm):
                                          for X, y in data.val_dataloader()))
 ```
 
-Evaluating `shuffled_accuracy` across five fixed random permutations of the $36$ patches measures how sharply accuracy drops when the spatial layout is scrambled at test time:
+在 $36$ 个图像块的五个固定随机置换上求值 `shuffled_accuracy`，可以度量测试时空间布局被打乱后准确率下降得多剧烈：
 
 ```{.python .input #vision-transformer-does-the-vit-use-position-2}
 %%tab pytorch, jax
@@ -318,9 +318,9 @@ print(f'trained ViT: {vit_acc:.3f} as is, '
       f'{min(accs):.2f} to {max(accs):.2f} with its patches shuffled')
 ```
 
-Scrambling the $6 \times 6$ patch arrangement drops validation accuracy from about 0.89 to roughly 0.25–0.45, depending on the shuffle, so the trained `ViT` relies heavily on where each patch sits. It still stays far above the 0.1 of chance, because local $16 \times 16$ patch textures, such as shoe heels or collar shapes, already identify many coarse garment classes as a "bag of patches".
+打乱 $6 \times 6$ 的图像块排布会使验证准确率从约 0.89 降到大约 0.25–0.45（取决于具体置换），可见训练好的 `ViT` 在很大程度上依赖每个图像块所处的位置。但它仍远高于 0.1 的随机猜测，因为局部的 $16 \times 16$ 图像块纹理（例如鞋跟或领口形状）已经能像“图像块袋”一样辨认出许多粗粒度的服装类别。
 
-Does the unstructured 1D positional table `pos_embedding` ($36 \times d$) actually discover the 2D geometry of the $6 \times 6$ image grid? Computing the mean cosine similarity between patch position vectors as a function of their 2D grid distance $\max(|r - r'|, |c - c'|)$ on the $6 \times 6$ grid (`grid_similarity`) answers the question; for reference we compute the same curve for a 2D sinusoidal code, which encodes the grid by construction, and for random vectors, which do not:
+不受约束的一维位置表 `pos_embedding`（$36 \times d$）是否真的能发现 $6 \times 6$ 图像网格的 2D 几何？以图像块位置向量之间的平均余弦相似度作为它们在 $6 \times 6$ 网格上 2D 网格距离 $\max(|r - r'|, |c - c'|)$ 的函数来计算（`grid_similarity`），就可以回答这个问题；作为参照，我们对 2D 正弦编码（这本身就按构造编码了网格）和随机向量（并不编码）计算同一条曲线：
 
 ```{.python .input #vision-transformer-do-the-position-embeddings-discover-the-grid}
 %%tab pytorch
@@ -377,12 +377,12 @@ d2l.plot(list(range(1, 6)), list(curves.values())[:3], 'grid distance',
          'mean cosine similarity', legend=list(curves)[:3])
 ```
 
-After ten epochs the answer is: barely. Adjacent patches (distance 1) and patches on opposite borders (distance 5) come out slightly more similar than random vectors (about $+0.05$ against $-0.03$); in between, the learned curve sits slightly below zero, and what training added to the initial noise is largest at distance 5. The 2D sinusoidal code, by contrast, falls from about $0.75$ at distance 1 to well below zero. The clear 2D structure that :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` find in ViT position embeddings emerges from far longer training on far larger datasets.
+十轮之后答案是：几乎没有。相邻图像块（距离 1）与位于相对两侧边界上的图像块（距离 5）比随机向量略为相似（约 $+0.05$，而随机向量为 $-0.03$）；在两者之间，学到的曲线略低于零，而训练在初始噪声之上增加的部分在距离 5 处最大。相比之下，2D 正弦编码从距离 1 处的约 $0.75$ 一路降到远低于零。:citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` 在 ViT 位置嵌入中找到的那种清晰的 2D 结构，源自规模大得多的数据集上长得多得多的训练。
 
-## Comparison with a Parameter-Matched Convolutional Network
+## 与参数量匹配的卷积网络对比
 :label:`subsec_vit-cnn-baseline`
 
-How does our 6.5M-parameter `ViT` compare on this 60,000-image dataset against a parameter-matched ResNet-style convolutional baseline (`CompactResNet`, $\approx 6.5\textrm{M}$ parameters) trained for 10 epochs with the exact same cosine AdamW schedule?
+在这个 60,000 幅图像的数据集上，我们那个 6.5M 参数的 `ViT` 与一个参数量匹配的 ResNet 风格卷积基线（`CompactResNet`，约 $6.5\textrm{M}$ 个参数，用完全相同的余弦 AdamW 学习率调度训练 10 轮）相比表现如何？
 
 ```{.python .input #vision-transformer-a-convolutional-baseline-at-the-same-budget-1}
 %%tab pytorch
@@ -448,7 +448,7 @@ class CompactResNet(d2l.Classifier):
         return self.net(X)
 ```
 
-We create a factory `compact_cnn` and instantiate `cnn` with peak learning rate $10^{-3}$:
+我们创建一个工厂函数 `compact_cnn`，并以峰值学习率 $10^{-3}$ 实例化 `cnn`：
 
 ```{.python .input #vision-transformer-a-convolutional-baseline-at-the-same-budget-4}
 %%tab pytorch
@@ -463,7 +463,7 @@ compact_cnn = lambda: CompactResNet(num_steps, lr=1e-3,
 cnn = compact_cnn()  # A fresh CNN
 ```
 
-Training `CompactResNet` for 10 epochs (plus a second seed of both `CompactResNet` and `ViT` to check run-to-run stability) compares the two architectures at the exact same $6.5\textrm{M}$-parameter budget:
+把 `CompactResNet` 训练 10 轮（外加 `CompactResNet` 与 `ViT` 各再跑一个随机种子以检验运行间稳定性），就在完全相同的 $6.5\textrm{M}$ 参数预算下比较这两种架构：
 
 ```{.python .input #vision-transformer-a-convolutional-baseline-at-the-same-budget-2}
 %%tab pytorch, jax
@@ -486,7 +486,7 @@ print(f'ViT: {vit_params/1e6:.1f}M parameters, validation accuracy',
       ', '.join(f'{a:.3f}' for a in learned_runs))
 ```
 
-Overlaying the 10-epoch validation accuracy trajectories of `ViT` and `CompactResNet` highlights the sample-efficiency gap across the entire run:
+把 `ViT` 与 `CompactResNet` 的 10 轮验证准确率轨迹叠加在一起，可以突显贯穿整个训练过程的样本效率差距：
 
 ```{.python .input #vision-transformer-a-convolutional-baseline-at-the-same-budget-3}
 %%tab pytorch, jax
@@ -494,30 +494,30 @@ d2l.plot(list(range(1, 11)), [vit_history['val_acc'], cnn_history['val_acc']],
          'epoch', 'validation accuracy', legend=['ViT', 'CNN'])
 ```
 
-On a small 60,000-image dataset without data augmentation or large-scale pretraining, `CompactResNet` converges faster and finishes roughly 5 percentage points ahead of `ViT`. This illustrates the fundamental trade-off identified by :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021`: a CNN's hard-coded 2D locality and translation equivariance provide a strong **inductive bias** in the small-data regime, whereas a Vision Transformer learns spatial relationships flexibly from data—trailing CNNs on small unaugmented datasets, but matching or surpassing them when pretrained on tens of millions of images (or trained with strong augmentation, distillation :cite:`touvron2021training`, or masked patch reconstruction :cite:`he2022masked`).
+在一个没有数据增广、也没有大规模预训练的 60,000 幅图像的小数据集上，`CompactResNet` 收敛更快，最终领先 `ViT` 约 5 个百分点。这体现了 :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` 指出的根本权衡：卷积神经网络硬编码的 2D 局部性与平移等变性在小数据区间提供了很强的**归纳偏置**，而视觉 Transformer 则从数据中灵活地学习空间关系——在小规模无增广数据集上落后于卷积神经网络，但在数千万幅图像上预训练（或用强数据增广、蒸馏 :cite:`touvron2021training`、掩码图像块重建 :cite:`he2022masked` 训练）时能与之持平甚至超越。
 
-## Summary
+## 小结
 
-**Vision Transformers (ViT)** convert an image of shape $(C, H, W)$ into a sequence of $m = (H/p)(W/p)$ tokens via a stride-$p$ convolution (`PatchEmbedding`), prepend a `<cls>` token, add learned 1D positional embeddings, and apply a bidirectional pre-norm Transformer encoder (:numref:`fig_vit`). Without positional embeddings, a ViT is strictly permutation-invariant over its patches; with learned 1D positional embeddings, the trained model relies heavily on the patch layout, even though ten epochs on Fashion-MNIST imprint the 2D grid onto its position table only faintly. Because ViT lacks the built-in 2D locality and translation equivariance of convolutions, a parameter-matched ResNet outperforms it when trained from scratch on small unaugmented datasets, whereas ViT overtakes CNNs at large pretraining scales and provides a unified token interface for multimodal models.
+**视觉 Transformer（ViT）**通过一次步幅为 $p$ 的卷积（`PatchEmbedding`）把形状为 $(C, H, W)$ 的图像转换成 $m = (H/p)(W/p)$ 个词元组成的序列，在最前面拼接一个 `<cls>` 词元，加上可学习的一维位置嵌入，然后送入一个双向的预归一化 Transformer 编码器（:numref:`fig_vit`）。没有位置嵌入时，ViT 对图像块是严格置换不变的；加上可学习的一维位置嵌入后，训练好的模型在很大程度上依赖图像块布局，尽管在 Fashion-MNIST 上训练十轮也只是把 2D 网格极其微弱地印在它的位置表上。由于 ViT 缺少卷积内建的 2D 局部性与平移等变性，参数量匹配的 ResNet 在小型无增广数据集上从头训练时会胜过它，而 ViT 在大的预训练规模下反超卷积神经网络，并为多模态模型提供了统一的词元接口。
 
-## Exercises
+## 练习
 
-1. **Patch size $p$, parameter count, and attention FLOPs.** In our $96 \times 96$ `ViT`, the patch size is $p = 16$ ($m = 36$ patches).
-   1. How do the parameter count of `PatchEmbedding`, the parameter count of `pos_embedding`, and the parameter count of the $L$ `ViTBlock` layers change when you halve the patch size to $p = 8$ ($m = 144$) or quarter it to $p = 4$ ($m = 576$)?
-   2. By what factor does the per-layer attention score matrix size $(m + 1)^2$ grow from $p = 16$ to $p = 8$ and $p = 4$? Train the $p = 8$ `ViT` for 10 epochs and compare its wall-clock time and validation accuracy against $p = 16$.
+1. **图像块大小 $p$、参数数量与注意力 FLOPs。** 在我们这个 $96 \times 96$ 的 `ViT` 中，图像块大小是 $p = 16$（$m = 36$ 个图像块）。
+   1. 当你把图像块大小减半到 $p = 8$（$m = 144$）或减为四分之一到 $p = 4$（$m = 576$）时，`PatchEmbedding` 的参数量、`pos_embedding` 的参数量以及 $L$ 个 `ViTBlock` 层的参数量分别如何变化？
+   2. 从 $p = 16$ 到 $p = 8$ 再到 $p = 4$，每层的注意力分数矩阵大小 $(m + 1)^2$ 按什么倍率增长？训练 $p = 8$ 的 `ViT` 10 轮，并把它的墙钟时间与验证准确率同 $p = 16$ 作比较。
    :exlabel:`ex_vision-transformer-parameters-compute`
 
-2. **`<cls>` readout vs. global average pooling.** Replace the `<cls>` token readout in `ViT` with global average pooling across the $m = 36$ patch tokens (`self.head(X[:, 1:].mean(1))`, or removing `cls_token` altogether and averaging all 36 tokens). Train for 10 epochs on Fashion-MNIST and compare validation accuracy against `<cls>` readout.
+2. **`<cls>` 读出 vs. 全局平均汇聚。** 把 `ViT` 中的 `<cls>` 词元读出换成对 $m = 36$ 个图像块词元做全局平均汇聚（`self.head(X[:, 1:].mean(1))`，或者干脆去掉 `cls_token` 并对全部 36 个词元求平均）。在 Fashion-MNIST 上训练 10 轮，并与 `<cls>` 读出比较验证准确率。
 
-3. **Exact permutation invariance without positional embeddings.** Set `model.pos_embedding` to all zeros and switch `model` to evaluation mode (disabling dropout). Prove algebraically, and verify numerically on a validation batch to within $10^{-6}$, that applying `shuffle_patches(X, perm)` for any permutation `perm` of $\{0, \dots, 35\}$ leaves the output logits `model(X)` completely unchanged.
+3. **无位置嵌入时的精确置换不变性。** 把 `model.pos_embedding` 置为零，并把 `model` 切换到评估模式（关闭暂退法）。证明（代数上），并在一个验证批次上数值验证（误差在 $10^{-6}$ 以内）：对 $\{0, \dots, 35\}$ 的任意置换 `perm` 施加 `shuffle_patches(X, perm)`，输出 logits `model(X)` 完全不变。
    :exlabel:`ex_vision-transformer-position-information`
 
-4. **Statistical permutation test for 2D grid discovery.** Let $\Delta$ be the difference in `grid_similarity` between adjacent patches (grid distance 1) and patches at grid distance $\ge 4$ for the trained `model.pos_embedding`. Compute the null distribution of $\Delta$ across 1,000 random permutations of the 36 rows of `pos_embedding`, and report the empirical $p$-value. Is the faint grid structure of the learned positional embeddings distinguishable from chance?
+4. **2D 网格发现的统计置换检验。** 对训练好的 `model.pos_embedding`，令 $\Delta$ 为相邻图像块（网格距离 1）与网格距离 $\ge 4$ 的图像块在 `grid_similarity` 上的差值。在 `pos_embedding` 的 36 行的 1,000 个随机置换上计算 $\Delta$ 的零分布，并报告经验 $p$ 值。学到的位置嵌入中那点微弱的网格结构能否与随机性区分开？
    :exlabel:`ex_vision-transformer-grid-test`
 
-5. **Sub-patch vs. whole-patch translation sensitivity.** In a CNN, shifting an input image by $s$ pixels shifts the internal feature maps by $s$ pixels (up to pooling stride). In `ViT` ($p = 16$), shifting an image by $s = 16$ pixels (one full patch width) merely shifts each patch into the adjacent patch slot, whereas shifting by $s = 8$ pixels (half a patch) cuts across every $16 \times 16$ patch boundary. Evaluate the validation accuracy of our trained `ViT` and `CompactResNet` on validation images shifted right by $s \in \{0, 2, 4, 8, 12, 16\}$ pixels (zero-padding the left border). Why does `ViT` show a non-monotonic dip at $s = 8$ relative to $s = 16$?
+5. **子图像块与整图像块平移的敏感度。** 在卷积神经网络中，把输入图像平移 $s$ 个像素会使内部特征图也平移 $s$ 个像素（至多相差汇聚步幅）。在 `ViT`（$p = 16$）中，把图像平移 $s = 16$ 个像素（恰好一个图像块宽度）只是把每个图像块挪到相邻的图像块槽位，而平移 $s = 8$ 个像素（半个图像块）则会横切每一个 $16 \times 16$ 图像块的边界。在向右平移 $s \in \{0, 2, 4, 8, 12, 16\}$ 个像素（左边界补零）的验证图像上，评估我们训练好的 `ViT` 与 `CompactResNet` 的验证准确率。为什么 `ViT` 在 $s = 8$ 处相对于 $s = 16$ 出现非单调的下凹？
 
-6. **Mean attention distance across depth.** :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` define a head's **mean attention distance** as the attention-weighted average 2D Euclidean pixel distance $\sum_{i,j=1}^{36} \alpha_{ij} \, d_{\textrm{pixel}}(i, j) / 36$ between query patch $i$ and key patch $j$. Compute the mean attention distance for each of the 8 heads in blocks 1 and 2 of our trained `ViT`. Do early-layer heads attend more locally than deeper-layer heads, analogous to the growing receptive field of a CNN?
+6. **随深度变化的平均注意力距离。** :citet:`Dosovitskiy.Beyer.Kolesnikov.ea.2021` 把一个头的**平均注意力距离**定义为查询图像块 $i$ 与键图像块 $j$ 之间按注意力加权的 2D 欧几里得像素距离平均值 $\sum_{i,j=1}^{36} \alpha_{ij} \, d_{\textrm{pixel}}(i, j) / 36$。计算我们训练好的 `ViT` 第 1、2 块中 8 个头各自的平均注意力距离。浅层注意力是否比深层更局部，类似于卷积神经网络感受野的逐渐扩大？
 
 [Discussions](https://d2l.discourse.group/t/36778)
 
@@ -527,17 +527,17 @@ On a small 60,000-image dataset without data augmentation or large-scale pretrai
 ::: {.cover}
 [Dive into Deep Learning · §11.5]{.kicker}
 
-Transformers for Vision (ViT)<br>**patches as tokens · strided conv stem · `<cls>` & position embeddings · 2D grid probing · matched CNN comparison**
+视觉 Transformer（ViT）<br>**图像块即词元 · 带步幅的卷积主干 · `<cls>` 与位置嵌入 · 2D 网格探测 · 参数匹配的 CNN 对比**
 :::
 :::
 
-::: {.slide title="Why Pixel-Level Self-Attention Explodes Quadratically"}
-[Motivation]{.kicker}
+::: {.slide title="为什么像素级自注意力会二次爆炸"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Pixel tokens ($96 \times 96$):** $m = 9{,}216$ tokens $\to$ $m^2 = 84.9\text{M}$ attention pairs per head and layer ($2.52\text{B}$ pairs on $224 \times 224$ ImageNet).
-- **$16 \times 16$ Patch tokens (`ViT`):** Partitioning an image into non-overlapping $p \times p$ patches reduces sequence length by $p^2$ ($256\times$) and attention scores by $p^4$ (**$65{,}536\times$ fewer pairs**).
+- **像素词元（$96 \times 96$）：** $m = 9{,}216$ 个词元 $\to$ 每个头每层 $m^2 = 84.9\text{M}$ 个注意力对（$224 \times 224$ 的 ImageNet 上有 $2.52\text{B}$ 对）。
+- **$16 \times 16$ 图像块词元（`ViT`）：** 把图像划分为互不重叠的 $p \times p$ 图像块，使序列长度缩减 $p^2$（$256\times$），注意力分数缩减 $p^4$（**少 $65{,}536\times$ 个对**）。
 :::
 
 ::: {.col .fig .big}
@@ -546,13 +546,13 @@ Transformers for Vision (ViT)<br>**patches as tokens · strided conv stem · `<c
 :::
 :::
 
-::: {.slide title="Inductive Bias: CNN Locality vs. Global Patch Mixing"}
-[Architectural Trade-Off]{.kicker}
+::: {.slide title="归纳偏置：CNN 的局部性 vs. 全局图像块混合"}
+[架构权衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Convolutional networks (CNNs):** Bake in 2D spatial locality ($k \times k$ sliding filters) and translation equivariance; receptive field grows gradually across depth.
-- **Vision Transformers (ViTs):** Global all-pairs receptive field from layer 1 ($m \times m$ attention), but zero built-in 2D grid prior without positional embeddings.
+- **卷积神经网络（CNN）：** 内建 2D 空间局部性（$k \times k$ 滑动滤波器）与平移等变性；感受野随深度逐步扩大。
+- **视觉 Transformer（ViT）：** 从第 1 层起就是全局的全对感受野（$m \times m$ 注意力），但没有位置嵌入时零内建 2D 网格先验。
 :::
 
 ::: {.col .fig .big}
@@ -561,14 +561,14 @@ Transformers for Vision (ViT)<br>**patches as tokens · strided conv stem · `<c
 :::
 :::
 
-::: {.slide title="Anatomy of the Vision Transformer (ViT)"}
-[Architecture Overview]{.kicker}
+::: {.slide title="视觉 Transformer（ViT）剖析"}
+[架构概览]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Patchification stem (`PatchEmbedding`):** Maps a $96 \times 96$ image with patch size $p = 16$ into a $6 \times 6$ grid of $m = 36$ patch vectors in $\mathbb{R}^d$.
-- **2. `<cls>` token & position table:** Prepends 1 learnable `<cls>` vector and adds learned 1D positional embeddings across all $m + 1 = 37$ slots.
-- **3. Bidirectional encoder + head:** Passes the 37 tokens through $L$ unmasked pre-norm `ViTBlock` layers and classifies the final `<cls>` vector `X[:, 0]`.
+- **1. 图像块化主干（`PatchEmbedding`）：** 把 $96 \times 96$、图像块大小 $p = 16$ 的图像映射为 $\mathbb{R}^d$ 中 $m = 36$ 个图像块向量组成的 $6 \times 6$ 网格。
+- **2. `<cls>` 词元与位置表：** 在最前面拼接 1 个可学习的 `<cls>` 向量，并在全部 $m + 1 = 37$ 个槽位上加上可学习的一维位置嵌入。
+- **3. 双向编码器 + 分类头：** 让 37 个词元通过 $L$ 个不加掩码的预归一化 `ViTBlock` 层，并对最终的 `<cls>` 向量 `X[:, 0]` 进行分类。
 :::
 
 ::: {.col .fig}
@@ -577,13 +577,13 @@ Transformers for Vision (ViT)<br>**patches as tokens · strided conv stem · `<c
 :::
 :::
 
-::: {.slide title="Patchifying and Projecting in One Strided Convolution"}
-[The Patch Embedding Stem]{.kicker}
+::: {.slide title="用一次带步幅的卷积完成图像块化与投影"}
+[图像块嵌入 Stem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Cutting an $(H, W, C)$ image into $m = (H/p)(W/p)$ non-overlapping $p \times p$ patches and multiplying each by $\mathbf{W}_E \in \mathbb{R}^{C p^2 \times d}$ is identical to a **2D convolution with `kernel_size=p, stride=p`**.
-- Reshaping the $(B, d, H/p, W/p)$ conv output to $(B, m, d)$ produces the token sequence in one fused GPU kernel.
+- 把 $(H, W, C)$ 的图像切成 $m = (H/p)(W/p)$ 个互不重叠的 $p \times p$ 图像块，并分别乘以 $\mathbf{W}_E \in \mathbb{R}^{C p^2 \times d}$，等价于一次 **`kernel_size=p, stride=p` 的 2D 卷积**。
+- 把 $(B, d, H/p, W/p)$ 的卷积输出重排为 $(B, m, d)$，就能在一个融合的 GPU 核里得到词元序列。
 :::
 
 ::: {.col .fig .big}
@@ -592,38 +592,38 @@ Transformers for Vision (ViT)<br>**patches as tokens · strided conv stem · `<c
 :::
 :::
 
-::: {.slide title="Implementing and Verifying PatchEmbedding"}
-[Stem Implementation]{.kicker}
+::: {.slide title="实现并验证 PatchEmbedding"}
+[Stem 实现]{.kicker}
 
-`PatchEmbedding` checks `96 % 16 == 0` and maps four $96 \times 96$ images to `(4, 36, 512)`:
+`PatchEmbedding` 检查 `96 % 16 == 0`，并把四幅 $96 \times 96$ 图像映射为 `(4, 36, 512)`：
 
 @vision-transformer-patches-as-tokens-1
 :::
 
-::: {.slide title="Verifying PatchEmbedding on Four Images"}
-[Stem Implementation]{.kicker}
+::: {.slide title="在四幅图像上验证 PatchEmbedding"}
+[Stem 实现]{.kicker}
 
 @vision-transformer-patches-as-tokens-2
 :::
 
-::: {.slide title="The ViT Encoder Block (ViTBlock)"}
-[Encoder Block]{.kicker}
+::: {.slide title="ViT 编码器块（ViTBlock）"}
+[编码器模块]{.kicker}
 
-Following Dosovitskiy et al. (2021), `ViTBlock` configures our `d2l.TransformerBlock` (§{sec_transformer-block}) with pre-norm `LayerNorm`, unmasked multi-head self-attention, and a two-layer exact-`GELU` MLP:
+仿照 Dosovitskiy et al. (2021)，`ViTBlock` 为我们的 `d2l.TransformerBlock`（§{sec_transformer-block}）配置预归一化 `LayerNorm`、不加掩码的多头自注意力以及一个两层精确 `GELU` MLP：
 
 $$\mathbf{H} = \mathbf{X} + \mathrm{MHA}\bigl(\mathrm{LN}_1(\mathbf{X})\bigr), \qquad \mathbf{Y} = \mathbf{H} + \mathrm{MLP}\bigl(\mathrm{LN}_2(\mathbf{H})\bigr)$$
 
 @vision-transformer-the-vision-transformer-block-1
 
 ::: {.d2l-note}
-Why does ViT use `LayerNorm` and `GELU` rather than `RMSNorm` and `SwiGLU`? Only for historical fidelity to the 2020 ViT paper—modern vision backbones adopt LLM components: AIMv2 uses `RMSNorm` and `SwiGLU`, and DINOv3 uses 2D `RoPE`.
+为什么 ViT 用 `LayerNorm` 和 `GELU`，而不是 `RMSNorm` 和 `SwiGLU`？只是为了忠实于 2020 年的 ViT 论文——现代视觉骨干网络已经采用 LLM 的组件：AIMv2 使用 `RMSNorm` 和 `SwiGLU`，DINOv3 使用 2D `RoPE`。
 :::
 :::
 
-::: {.slide title="The `<cls>` Readout Token and ViT Forward Pass" only="pytorch"}
-[Readout & Forward Pass]{.kicker}
+::: {.slide title="`<cls>` 读出词元与 ViT 前向传播" only="pytorch"}
+[读出与前向传播]{.kicker}
 
-To pool $m = 36$ patch tokens into a single image representation without favoring any specific patch location, `ViT` prepends `self.cls_token` at index $0$ and reads `X[:, 0]` after $L$ blocks:
+为了把 $m = 36$ 个图像块词元汇聚成一个图像表示，同时不偏向任何特定的图像块位置，`ViT` 在索引 $0$ 处拼接 `self.cls_token`，并在 $L$ 个块之后读取 `X[:, 0]`：
 
 ```{.python #vision-transformer-exercises-1}
 def forward(self, X):                  # X: (batch, 1, 96, 96) images
@@ -636,14 +636,14 @@ def forward(self, X):                  # X: (batch, 1, 96, 96) images
 ```
 
 ::: {.d2l-note}
-Global average pooling across the $m$ patch outputs (`X[:, 1:].mean(dim=1)`) works comparably well in practice; `<cls>` is a clean convention inherited from BERT.
+对 $m$ 个图像块输出做全局平均汇聚（`X[:, 1:].mean(dim=1)`）在实践中效果相当；`<cls>` 是从 BERT 继承来的一个干净的约定。
 :::
 :::
 
-::: {.slide title="The `<cls>` Readout Token and ViT Forward Pass" only="jax"}
-[Readout & Forward Pass]{.kicker}
+::: {.slide title="`<cls>` 读出词元与 ViT 前向传播" only="jax"}
+[读出与前向传播]{.kicker}
 
-To pool $m = 36$ patch tokens into a single image representation without favoring any specific patch location, `ViT` prepends `self.cls_token` at index $0$ and reads `X[:, 0]` after $L$ blocks:
+为了把 $m = 36$ 个图像块词元汇聚成一个图像表示，同时不偏向任何特定的图像块位置，`ViT` 在索引 $0$ 处拼接 `self.cls_token`，并在 $L$ 个块之后读取 `X[:, 0]`：
 
 ```{.python #vision-transformer-exercises-2}
 def forward(self, X):                  # X: (batch, 96, 96, 1) images
@@ -656,18 +656,18 @@ def forward(self, X):                  # X: (batch, 96, 96, 1) images
 ```
 
 ::: {.d2l-note}
-Global average pooling across the $m$ patch outputs (`X[:, 1:].mean(axis=1)`) works comparably well in practice; `<cls>` is a clean convention inherited from BERT.
+对 $m$ 个图像块输出做全局平均汇聚（`X[:, 1:].mean(axis=1)`）在实践中效果相当；`<cls>` 是从 BERT 继承来的一个干净的约定。
 :::
 :::
 
-::: {.slide title="Encoding 2D Spatial Position in a 1D Sequence"}
-[Positional Encodings for Grids]{.kicker}
+::: {.slide title="在一维序列中编码 2D 空间位置"}
+[网格位置编码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Learned 1D Table (Original ViT):** Free vector $\mathbf{p}_k \in \mathbb{R}^d$ for each raster index $k \in \{0, \dots, m\}$; must discover 2D grid topology from data.
-- **2D Sinusoidal Code:** Concatenates $d/2$-dim row code $\mathbf{s}_r$ and $d/2$-dim column code $\mathbf{s}_c$.
-- **2D Axial RoPE:** Rotates half of query/key channels by row $r$ and half by column $c$ (used in DINOv3).
+- **学习的一维表（原始 ViT）：** 为每个栅格索引 $k \in \{0, \dots, m\}$ 分配自由向量 $\mathbf{p}_k \in \mathbb{R}^d$；必须从数据中发现 2D 网格拓扑。
+- **2D 正弦编码：** 拼接 $d/2$ 维的行编码 $\mathbf{s}_r$ 与 $d/2$ 维的列编码 $\mathbf{s}_c$。
+- **2D 轴向 RoPE：** 对查询/键通道的一半按行 $r$、另一半按列 $c$ 做旋转（用于 DINOv3）。
 :::
 
 ::: {.col .fig .big}
@@ -676,13 +676,13 @@ Global average pooling across the $m$ patch outputs (`X[:, 1:].mean(axis=1)`) wo
 :::
 :::
 
-::: {.slide title="Optimizer Sensitivity: Why ViTs Demand AdamW"}
-[Optimization Recipe]{.kicker}
+::: {.slide title="优化器敏感性：为什么 ViT 需要 AdamW"}
+[优化配方]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Unlike ResNets (which train reliably under SGD + momentum), ViTs train markedly worse under SGD because attention projections ($\mathbf{W}_q, \mathbf{W}_k$) and MLPs have vastly different gradient scales.
-- **The ViT recipe:** AdamW ($\eta_{\max} = 3 \times 10^{-4}$), selective weight decay ($\lambda = 0.05$ on 2D/4D weights only), and 1-epoch linear warmup + cosine decay.
+- 与 ResNet 不同（后者在 SGD + 动量下能稳定训练），ViT 在 SGD 下训练效果明显更差，因为注意力投影（$\mathbf{W}_q, \mathbf{W}_k$）与 MLP 的梯度尺度相差悬殊。
+- **ViT 的配方：** AdamW（$\eta_{\max} = 3 \times 10^{-4}$）、选择性权重衰减（只对 2D/4D 权重施加 $\lambda = 0.05$），以及 1 轮线性预热 + 余弦衰减。
 :::
 
 ::: {.col .fig .big}
@@ -691,13 +691,13 @@ Global average pooling across the $m$ patch outputs (`X[:, 1:].mean(axis=1)`) wo
 :::
 :::
 
-::: {.slide title="Training Our 6.5M-Parameter ViT on Fashion-MNIST"}
-[First Training Run]{.kicker}
+::: {.slide title="在 Fashion-MNIST 上训练我们 6.5M 参数的 ViT"}
+[首次训练运行]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Model configuration:** $96 \times 96$ images, patch size $p = 16$ ($m = 36$ patches), width $d = 512$, MLP width $d_{\text{mlp}} = 2{,}048$, $H = 8$ heads, $L = 2$ blocks ($\mathbf{6.46\text{M}}$ parameters).
-- **10-epoch trajectory:** Validation accuracy climbs smoothly to **$\approx 89\%$** ($0.888\text{--}0.892$ across seeds) in $10$ epochs of $128$-image minibatches.
+- **模型配置：** $96 \times 96$ 图像、图像块大小 $p = 16$（$m = 36$ 个图像块）、宽度 $d = 512$、MLP 宽度 $d_{\text{mlp}} = 2{,}048$、$H = 8$ 个头、$L = 2$ 个块（$\mathbf{6.46\text{M}}$ 个参数）。
+- **10 轮轨迹：** 在 $128$ 幅图像的小批量上训练 $10$ 轮，验证准确率平滑攀升到 **$\approx 89\%$**（不同随机种子间为 $0.888\text{--}0.892$）。
 :::
 
 ::: {.col .fig}
@@ -706,38 +706,38 @@ Global average pooling across the $m$ patch outputs (`X[:, 1:].mean(axis=1)`) wo
 :::
 :::
 
-::: {.slide title="Does the Trained ViT Rely on Patch Layout?"}
-[Spatial Permutation Probe]{.kicker}
+::: {.slide title="训练好的 ViT 是否依赖图像块布局？"}
+[空间置换探测]{.kicker}
 
-We test how strongly the trained `ViT` depends on 2D spatial layout by permuting the $36$ patches of every validation image across five random permutations (`shuffle_patches`) at test time:
+我们在测试时用五个随机置换打乱每幅验证图像的 $36$ 个图像块（`shuffle_patches`），以检验训练好的 `ViT` 在多大程度上依赖 2D 空间布局：
 
 @!vision-transformer-does-the-vit-use-position-2
 
-- **Strong spatial reliance ($89\% \to 25\%\text{--}45\%$):** Scrambling where patches land cuts accuracy by roughly **45–65 percentage points**, proving the classifier relies heavily on patch positions.
-- **Bag-of-patches floor ($\gg 10\%$ random guessing):** Even scrambled images remain $2.5\text{--}4.5\times$ above the $10\%$ chance floor because local $16 \times 16$ textures (boot soles, collar cutouts) identify several garment classes without global geometry.
+- **强烈的空间依赖（$89\% \to 25\%\text{--}45\%$）：** 打乱图像块落点会使准确率下降约 **45–65 个百分点**，说明分类器严重依赖图像块的位置。
+- **“图像块袋”下限（$\gg 10\%$ 随机猜测）：** 即使打乱后，准确率仍是 $10\%$ 随机下限的 $2.5\text{--}4.5\times$，因为局部 $16 \times 16$ 纹理（鞋底、领口开口）在没有全局几何信息时也能辨认出若干服装类别。
 :::
 
-::: {.slide title="Do Learned Position Embeddings Discover the 2D Grid?"}
-[Probing Position Geometry]{.kicker}
+::: {.slide title="学习到的位置嵌入能发现 2D 网格吗？"}
+[探测位置几何]{.kicker}
 
-- **Cosine similarity by Chebyshev grid distance $k = \max(|r - r'|, |c - c'|)$:** We compare the trained $36 \times 512$ position table against a hard-coded 2D sinusoidal grid and random vectors.
-- **Faint local structure after 10 epochs:** Only $k = 1$ and $k = 5$ (opposite borders) show positive excess similarity ($\approx +0.05$ vs. $-0.03$ for random noise), whereas the 2D sinusoidal code drops sharply from $+0.76$ to $-0.46$.
-- **Why?** Discovering full 2D grid topology from 1D raster IDs requires large datasets and hundreds of epochs (Dosovitskiy et al., 2021).
+- **按切比雪夫网格距离 $k = \max(|r - r'|, |c - c'|)$ 的余弦相似度：** 我们把训练好的 $36 \times 512$ 位置表与硬编码的 2D 正弦网格以及随机向量作比较。
+- **10 轮后仅有微弱的局部结构：** 只有 $k = 1$ 与 $k = 5$（相对的两条边界）显示出正的超额相似度（约 $+0.05$，而随机噪声为 $-0.03$），而 2D 正弦编码则从 $+0.76$ 陡降至 $-0.46$。
+- **为什么？** 要从一维栅格 ID 中发现完整的 2D 网格拓扑，需要大规模数据集和数百轮训练（Dosovitskiy et al., 2021）。
 :::
 
-::: {.slide title="Position Similarity by Grid Distance"}
-[Probing Position Geometry]{.kicker}
+::: {.slide title="按网格距离的位置相似度"}
+[探测位置几何]{.kicker}
 
 @!vision-transformer-do-the-position-embeddings-discover-the-grid
 :::
 
-::: {.slide title="A Controlled Comparison: ViT vs. Matched ResNet"}
-[Experimental Design]{.kicker}
+::: {.slide title="受控对比：ViT vs. 匹配的 ResNet"}
+[实验设计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- To isolate convolutional inductive bias fairly, `CompactResNet` (7 residual blocks) matches `ViT` ($L = 2, d = 512, p = 16$) across all four experimental axes:
-- **Identical budget:** $6.46\text{M}$ vs. $6.45\text{M}$ parameters, $0.48$ vs. $0.55\text{ GFLOPs/image}$, 10 epochs on $96 \times 96$ Fashion-MNIST, and AdamW ($\lambda = 0.05$) with warmup + cosine decay.
+- 为了公平地隔离卷积归纳偏置，`CompactResNet`（7 个残差块）在全部四个实验维度上与 `ViT`（$L = 2, d = 512, p = 16$）相匹配：
+- **预算完全相同：** 参数为 $6.46\text{M}$ vs. $6.45\text{M}$，每幅图像 $0.48$ vs. $0.55\text{ GFLOPs}$，在 $96 \times 96$ Fashion-MNIST 上训练 10 轮，并采用带预热 + 余弦衰减的 AdamW（$\lambda = 0.05$）。
 :::
 
 ::: {.col .fig .big}
@@ -746,13 +746,13 @@ We test how strongly the trained `ViT` depends on 2D spatial layout by permuting
 :::
 :::
 
-::: {.slide title="In the Small-Data Regime, the CNN Leads by 5 Points"}
-[ViT vs. CNN Results]{.kicker}
+::: {.slide title="在小数据区间，CNN 领先 5 个点"}
+[ViT 与 CNN 结果对比]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Consistent 5-point CNN advantage:** Across two runs each (seed spread at most about half a point), `CompactResNet` reaches **$\approx 94\%$** validation accuracy versus **$\approx 89\%$** for `ViT`.
-- **Faster early convergence:** Built-in 2D locality and translation equivariance give the CNN a lead of several points at epoch 1 that persists through epoch 10.
+- **CNN 一致领先 5 个点：** 各运行两次（种子间差异至多约半个点），`CompactResNet` 达到 **$\approx 94\%$** 验证准确率，而 `ViT` 为 **$\approx 89\%$**。
+- **早期收敛更快：** 内建的 2D 局部性与平移等变性使 CNN 在第 1 轮就领先几个点，并一直保持到第 10 轮。
 :::
 
 ::: {.col .fig}
@@ -761,13 +761,13 @@ We test how strongly the trained `ViT` depends on 2D spatial layout by permuting
 :::
 :::
 
-::: {.slide title="When Does ViT Overtake CNNs? Scale and Pretraining"}
-[Scaling Laws for Vision]{.kicker}
+::: {.slide title="ViT 何时反超 CNN？规模与预训练"}
+[视觉缩放律]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Dataset scale crossover (Dosovitskiy et al. 2021):** ResNets lead below $10\text{M}$ images, but ViTs overtake ResNets at $30\text{M}\text{--}300\text{M}$ images where global attention outgrows fixed local filters.
-- **Unified multimodal interface:** Because ViT turns images into standard token vectors, feeding visual patches into an LLM or Perceiver resampler requires **zero architectural change**.
+- **数据集规模的交叉点（Dosovitskiy et al. 2021）：** 在 $10\text{M}$ 幅图像以下 ResNet 领先，但在 $30\text{M}\text{--}300\text{M}$ 幅图像时 ViT 反超 ResNet，因为全局注意力在那里胜过了固定的局部滤波器。
+- **统一的多模态接口：** 由于 ViT 把图像变成标准的词元向量，把视觉图像块送入 LLM 或 Perceiver resampler 只需**零架构改动**。
 :::
 
 ::: {.col .fig .big}
@@ -776,36 +776,36 @@ We test how strongly the trained `ViT` depends on 2D spatial layout by permuting
 :::
 :::
 
-::: {.slide title="Concept Check: Patch Sizing, FLOPs, and Invariance"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：图像块尺寸、FLOPs 与不变性"}
+[检验你的理解]{.kicker}
 
-Work through these three quantitative questions:
+请推演下面三个定量问题：
 
-1. **Halving the patch size:** In our $96 \times 96$ `ViT` ($d = 512, L = 2$), suppose we halve the patch size from $p = 16$ to $p = 8$. What happens to (a) the number of patch tokens $m$, (b) the parameter count of the $L$ `ViTBlock` layers, and (c) the forward FLOPs per image?
-2. **ImageNet token count:** How many patch tokens $m$ and per-head attention scores $m^2$ does a $224 \times 224$ ImageNet image produce at $p = 16$ versus $p = 8$?
-3. **Zeroed positional embeddings:** If you set `model.pos_embedding.zero_()` at test time and evaluate `shuffled_accuracy(model, data, perm)` across 5 different random permutations `perm`, how much will the 5 accuracies differ from each other?
+1. **图像块减半：** 在我们 $96 \times 96$ 的 `ViT`（$d = 512, L = 2$）中，假设把图像块大小从 $p = 16$ 减半到 $p = 8$。以下各项会发生什么变化：(a) 图像块词元数 $m$，(b) $L$ 个 `ViTBlock` 层的参数量，(c) 每幅图像的前向 FLOPs？
+2. **ImageNet 的词元数：** 一幅 $224 \times 224$ 的 ImageNet 图像在 $p = 16$ 与 $p = 8$ 时分别产生多少个图像块词元 $m$，以及每个头多少个注意力分数 $m^2$？
+3. **位置嵌入置零：** 如果在测试时执行 `model.pos_embedding.zero_()`，并在 5 个不同的随机置换 `perm` 上求值 `shuffled_accuracy(model, data, perm)`，这 5 个准确率彼此相差多少？
 :::
 
-::: {.slide title="Concept Check: Patch Sizing, FLOPs, and Invariance (answers)"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：图像块尺寸、FLOPs 与不变性（答案）"}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. (a) Patch tokens quadruple: **$m = 36 \to 144$** ($12 \times 12$ grid). (b) `ViTBlock` parameter count ($12 L d^2$) is **completely unchanged** (and total parameters drop by $<1\%$ as the $16 \times 16$ conv stem shrinks to $8 \times 8$). (c) Forward FLOPs **quadruple** ($0.48 \to 1.92\text{ GFLOPs}$).
-2. At $p = 16$: **$m = 14^2 = 196$ tokens** ($38{,}416$ scores/head). At $p = 8$: **$m = 28^2 = 784$ tokens** ($614{,}656$ scores/head, **$16\times$ more attention scores**).
-3. **Zero difference (identical to within floating-point rounding):** without positional embeddings, self-attention is strictly permutation-equivariant and `<cls>` readout is strictly permutation-invariant.
+1. (a) 图像块词元变为四倍：**$m = 36 \to 144$**（$12 \times 12$ 网格）。(b) `ViTBlock` 的参数量（$12 L d^2$）**完全不变**（并且由于 $16 \times 16$ 的卷积主干缩小为 $8 \times 8$，总参数量下降 $<1\%$）。(c) 前向 FLOPs **变为四倍**（$0.48 \to 1.92\text{ GFLOPs}$）。
+2. 在 $p = 16$ 时：**$m = 14^2 = 196$ 个词元**（每头 $38{,}416$ 个分数）。在 $p = 8$ 时：**$m = 28^2 = 784$ 个词元**（每头 $614{,}656$ 个分数，**注意力分数多 $16\times$**）。
+3. **零差异（在浮点舍入范围内完全相同）：** 没有位置嵌入时，自注意力严格是置换等变的，`<cls>` 读出严格是置换不变的。
 :::
 :::
 
-::: {.slide title="Summary: Vision Transformers vs. Convolutional Networks"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：视觉 Transformer vs. 卷积网络"}
+[核心要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Stride-$p$ Patch Stem:** Maps $(C, H, W) \to m = HW / p^2$ tokens in one conv layer while keeping block parameters ($12 L d^2$) independent of $m$.
-- **Spatial Inductive Bias:** Without positional embeddings, ViT is permutation-invariant over patches; shuffling patches at test time drops accuracy from $89\%$ to $25\%\text{--}45\%$.
-- **Small Data vs. Scale:** Matched ResNet leads by $5\%$ from scratch on small data, whereas pretrained ViTs dominate at foundation scale.
+- **步幅为 $p$ 的图像块主干：** 在一个卷积层内把 $(C, H, W) \to m = HW / p^2$ 个词元，同时让块参数（$12 L d^2$）与 $m$ 无关。
+- **空间归纳偏置：** 没有位置嵌入时，ViT 对图像块是置换不变的；在测试时打乱图像块会使准确率从 $89\%$ 降到 $25\%\text{--}45\%$。
+- **小数据 vs. 规模：** 匹配的 ResNet 在小数据上从头训练领先 $5\%$，而预训练的 ViT 在基础模型规模下占据主导。
 :::
 
 ::: {.col .fig .big}

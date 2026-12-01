@@ -1,9 +1,9 @@
-# Mixture of Experts (MoE)
+# 专家混合（MoE）
 :label:`sec_moe`
 
-In a dense Transformer (:numref:`sec_scaling-laws`), every token uses every parameter: doubling model capacity $N \approx 12 L d^2$ doubles the training cost ($6 N$ FLOPs/token) and doubles the inference compute ($2 N$ FLOPs/token). Can we grow a model's stored parameter capacity $N_{\textrm{total}}$ without growing the active parameters $N_{\textrm{active}}$ executed per token?
+在稠密 Transformer（:numref:`sec_scaling-laws`）中，每个词元都用到每一个参数：把模型容量 $N \approx 12 L d^2$ 翻倍，训练成本（每个词元 $6 N$ FLOPs）就翻倍，推理计算量（每个词元 $2 N$ FLOPs）也翻倍。我们能否扩大模型存储的参数容量 $N_{\textrm{total}}$，而不增加每个词元实际执行的活跃参数 $N_{\textrm{active}}$？
 
-Recall from :numref:`sec_transformer-block` that the feed-forward network holds two-thirds of a dense block's parameters ($8 d^2$ out of $12 d^2$) and acts **position-wise** on each token vector $\mathbf{x} \in \mathbb{R}^d$ independently. A **Sparse Mixture-of-Experts (MoE)** layer :cite:`Jacobs.Jordan.Nowlan.ea.1991,Shazeer.Mirhoseini.Maziarz.ea.2017,Lepikhin.Lee.Xu.ea.2021,fedus2022switch` exploits this independence (:numref:`fig_moe-layer`): it replaces a block's single FFN with a bank of $E$ parallel FFN **experts** $\{\textrm{FFN}_1, \dots, \textrm{FFN}_E\}$ and uses a lightweight linear **router** $\mathbf{W}_r \in \mathbb{R}^{d \times E}$ to dispatch each token $\mathbf{x}$ to only its top-$k$ experts ($1 \le k \ll E$).
+回顾 :numref:`sec_transformer-block`：前馈网络占稠密块参数的三分之二（$12 d^2$ 中的 $8 d^2$），且**逐位置**地独立作用于每个词元向量 $\mathbf{x} \in \mathbb{R}^d$。**稀疏专家混合（Sparse Mixture-of-Experts，MoE）** 层 :cite:`Jacobs.Jordan.Nowlan.ea.1991,Shazeer.Mirhoseini.Maziarz.ea.2017,Lepikhin.Lee.Xu.ea.2021,fedus2022switch` 正是利用这种独立性（:numref:`fig_moe-layer`）：它用一组 $E$ 个并行 FFN **专家** $\{\textrm{FFN}_1, \dots, \textrm{FFN}_E\}$ 取代块中单个 FFN，并用一个轻量的线性**路由器** $\mathbf{W}_r \in \mathbb{R}^{d \times E}$，把每个词元 $\mathbf{x}$ 只分派给它得分最高的前 $k$ 个专家（$1 \le k \ll E$）。
 
 ```{.python .input #moe-mixture-of-experts}
 %%tab pytorch
@@ -26,10 +26,10 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Conditional Computation: Stored vs. Active Parameters
+## 条件计算：存储参数与活跃参数
 :label:`subsec_moe-conditional`
 
-In an $L$-layer MoE Transformer where each block has attention parameters $P_{\textrm{attn}}$, $E$ routed SwiGLU experts of intermediate width $w$ ($P_{\textrm{exp}} = 3 d w$ parameters per expert), and $E_{\textrm{shared}}$ always-active shared experts :cite:`Dai.Deng.Zhao.ea.2024`, all $E + E_{\textrm{shared}}$ experts must be stored in memory ($N_{\textrm{total}}$), but each token executes only $k + E_{\textrm{shared}}$ experts ($N_{\textrm{active}}$):
+在一个 $L$ 层的 MoE Transformer 中，设每个块有注意力参数 $P_{\textrm{attn}}$、$E$ 个经路由的 SwiGLU 专家（中间宽度为 $w$，每个专家 $P_{\textrm{exp}} = 3 d w$ 个参数），以及 $E_{\textrm{shared}}$ 个始终激活的共享专家 :cite:`Dai.Deng.Zhao.ea.2024`。全部 $E + E_{\textrm{shared}}$ 个专家都必须存储在内存中（$N_{\textrm{total}}$），但每个词元只执行 $k + E_{\textrm{shared}}$ 个专家（$N_{\textrm{active}}$）：
 
 ```{.python .input #moe-conditional-computation}
 %%tab pytorch, jax
@@ -57,34 +57,34 @@ print(f'{"":>12}  with attention and embeddings: '
       f'{(active + attn + emb)/1e9:.1f}B active')
 ```
 
-Notice how $N_{\textrm{total}}$ and $N_{\textrm{active}}$ govern different system resources:
+值得注意的是，$N_{\textrm{total}}$ 与 $N_{\textrm{active}}$ 支配着不同的系统资源：
 
-- **Per-token FLOPs (training and prefill)** scale with **$N_{\textrm{active}}$** ($C_{\textrm{train}} \approx 6 N_{\textrm{active}} D$).
-- **VRAM capacity** scales with **$N_{\textrm{total}}$**, because all $E$ experts must reside in device memory.
-- **Batched decode bandwidth:** At batch size $B = 1$, a token streams only $k$ experts from HBM ($N_{\textrm{active}}$ weight bytes). Across a batch of $B$ tokens, however, different tokens activate different experts: once $B \gg E / k$, almost all $E$ experts are touched by at least one token in the batch, so each decode step streams nearly **$N_{\textrm{total}}$** weight bytes from HBM while performing $2 B N_{\textrm{active}}$ FLOPs.
+- **每词元 FLOPs（训练与预填充）** 随 **$N_{\textrm{active}}$** 缩放（$C_{\textrm{train}} \approx 6 N_{\textrm{active}} D$）。
+- **显存容量** 随 **$N_{\textrm{total}}$** 缩放，因为全部 $E$ 个专家都必须驻留在设备内存中。
+- **批量解码带宽：** 在批大小 $B = 1$ 时，一个词元只从 HBM 流式读取 $k$ 个专家（$N_{\textrm{active}}$ 个权重字节）。然而在一个含 $B$ 个词元的批上，不同词元会激活不同的专家：一旦 $B \gg E / k$，几乎全部 $E$ 个专家都会被批中至少一个词元触及，因此每个解码步都要从 HBM 流式读取接近 **$N_{\textrm{total}}$** 个权重字节，而只执行 $2 B N_{\textrm{active}}$ FLOPs。
 
-## A Mixture-of-Experts Layer
+## 专家混合层
 
-### Top-$k$ Routing
+### 前 $k$ 路由
 
-For each token $\mathbf{x} \in \mathbb{R}^d$, the router computes probabilities $\mathbf{p}(\mathbf{x}) = \textrm{softmax}(\mathbf{x}\mathbf{W}_r) \in \Delta^{E-1}$, selects the set $T(\mathbf{x}) \subset \{1, \dots, E\}$ of $k$ highest-scoring experts, keeps their raw probabilities as weights, $g_e(\mathbf{x}) = p_e(\mathbf{x})$ (renormalizing them over $T(\mathbf{x})$ would leave a top-1 router without a gradient; Exercise :exref:`ex_moe-router-gradient`), and forms the weighted sum:
+对每个词元 $\mathbf{x} \in \mathbb{R}^d$，路由器计算概率 $\mathbf{p}(\mathbf{x}) = \textrm{softmax}(\mathbf{x}\mathbf{W}_r) \in \Delta^{E-1}$，选出得分最高的 $k$ 个专家构成的集合 $T(\mathbf{x}) \subset \{1, \dots, E\}$，保留它们的原始概率作为权重，$g_e(\mathbf{x}) = p_e(\mathbf{x})$（若在 $T(\mathbf{x})$ 上重新归一化，top-1 路由器将得不到梯度；见练习 :exref:`ex_moe-router-gradient`），再形成加权和：
 
 $$
 \textrm{MoE}(\mathbf{x}) \;=\; \sum_{e \in T(\mathbf{x})} g_e(\mathbf{x}) \, \textrm{FFN}_e(\mathbf{x}).
 $$
 :eqlabel:`eq_moe-layer`
 
-![A mixture-of-experts layer with eight experts, two of which are active per token. The router scores every expert. The two most probable experts run, and their outputs are weighted by their probabilities and added. The other six experts are stored but do no work for this token.](../img/mdl-transformers-moe.svg)
+![一个含八个专家的专家混合层，每个词元激活其中两个。路由器为每个专家打分。概率最高的两个专家运行，其输出按各自概率加权后相加。其余六个专家虽然被存储，但对这个词元不做任何工作。](../img/mdl-transformers-moe.svg)
 :label:`fig_moe-layer`
 
-### Dispatching Tokens to Fixed-Capacity Expert Buffers
+### 把词元分派到固定容量的专家缓冲区
 
-In compiled or distributed training, each expert $e \in \{1, \dots, E\}$ pre-allocates a fixed buffer of capacity $S = \lceil \gamma \cdot n k / E \rceil$ slots for a batch of $n$ tokens, where $n k / E$ is the perfectly balanced load per expert and $\gamma \ge 1$ is the **capacity factor** ($\gamma = E$ disables dropping by setting $S = n k$). If more than $S$ token--expert assignments target expert $e$, the excess assignments are **dropped** (contributing zero to :eqref:`eq_moe-layer`, so those tokens pass through the surrounding block's residual skip connection). :numref:`fig_mdl-transformers-moe-capacity` follows six tokens through this dispatch.
+在编译式或分布式训练中，对含 $n$ 个词元的批，每个专家 $e \in \{1, \dots, E\}$ 都预分配一个容量为 $S = \lceil \gamma \cdot n k / E \rceil$ 个槽位的固定缓冲区，其中 $n k / E$ 是每个专家的完全均衡负载，$\gamma \ge 1$ 是**容量因子**（$\gamma = E$ 时 $S = n k$，从而禁用丢弃）。若有超过 $S$ 个词元--专家分配指向专家 $e$，超出的分配就会被**丢弃**（在 :eqref:`eq_moe-layer` 中贡献零，因此这些词元经由所在块的残差跳连直接通过）。:numref:`fig_mdl-transformers-moe-capacity` 追踪了六个词元经过这一分派过程的情形。
 
-![Dispatching six tokens to four experts, top-2 each, with capacity factor $\gamma = 1.25$, so $S = 4$ slots per expert. Assignments queue per expert in token order. The fifth and sixth assignments to expert 1 fall past its $S$ slots and are dropped, so tokens 5 and 6 get only their second expert. A token whose every assignment is dropped keeps only its residual.](../img/mdl-transformers-moe-capacity.svg)
+![在容量因子 $\gamma = 1.25$（即每个专家 $S = 4$ 个槽位）下，把六个词元分派到四个专家，每个词元取前 2 个。分配按词元顺序在各专家的队列中排队。指向专家 1 的第 5、第 6 个分配超出了它的 $S$ 个槽位而被丢弃，因此词元 5 和词元 6 只得到它们的第二个专家。若一个词元的所有分配都被丢弃，它就只保留残差。](../img/mdl-transformers-moe-capacity.svg)
 :label:`fig_mdl-transformers-moe-capacity`
 
-`MoELayer` implements the router, the dispatch into buffers of $S$ slots, and the drop rule:
+`MoELayer` 实现了路由器、向 $S$ 槽位缓冲区分派以及丢弃规则：
 
 ```{.python .input #moe-a-mixture-of-experts-layer-1}
 %%tab pytorch
@@ -206,7 +206,7 @@ class MoELayer(nnx.Module):
         self.dropped[...] = jnp.zeros(())
 ```
 
-Two small utilities, `moe_layers(model)` and `active_params(model)`, collect all `MoELayer` submodules in a network and tally how many parameters participate in the forward pass of a single token ($k / E$ of the expert bank plus all shared parameters):
+两个小工具 `moe_layers(model)` 与 `active_params(model)`，分别收集网络中的全部 `MoELayer` 子模块，以及统计有多少参数参与单个词元的前向传播（专家组的 $k / E$ 加上全部共享参数）：
 
 ```{.python .input #moe-dispatching-tokens-to-experts-1}
 %%tab pytorch
@@ -234,7 +234,7 @@ def active_params(model):
         // l.num_experts for l in moe_layers(model))
 ```
 
-Because `d2l.TransformerBlock` (:numref:`sec_transformer-block`) accepts an `ffn_factory` hook, replacing the dense FFN with an 8-expert Top-2 `MoELayer` requires passing a single lambda:
+由于 `d2l.TransformerBlock`（:numref:`sec_transformer-block`）接受一个 `ffn_factory` 挂钩，要把稠密 FFN 换成 8 专家 Top-2 的 `MoELayer`，只需传入一个 lambda：
 
 ```{.python .input #moe-a-mixture-of-experts-layer-2}
 %%tab pytorch
@@ -260,35 +260,35 @@ print(f'{d2l.num_params(moe)} parameters stored, '
       f'{active_params(moe)} active per token')
 ```
 
-## Routing Collapse and Load Balancing
+## 路由塌缩与负载均衡
 
-### Uneven Load and Positive Feedback
+### 不均衡负载与正反馈
 :label:`subsec_moe-init-load`
 
-Even at initialization, random router weights send more tokens to some experts than others. During training without a load-balancing mechanism, a **positive-feedback loop** amplifies this asymmetry into **routing collapse** :cite:`Shazeer.Mirhoseini.Maziarz.ea.2017`: whichever experts receive more tokens at step 1 receive larger gradient updates, reduce the language-modeling loss faster on step 2, get rewarded by $\nabla_{\mathbf{W}_r}\mathcal{L}$ with higher router logits on step 3. Left unchecked, the loop can end with a few experts holding most of the top-$k$ slots while the others receive too few tokens to learn anything.
+即便在初始化时，随机的路由器权重也会把更多词元送往某些专家。在没有任何负载均衡机制的训练过程中，一个**正反馈循环**会把这种不对称放大为**路由塌缩** :cite:`Shazeer.Mirhoseini.Maziarz.ea.2017`：在第 1 步收到更多词元的专家获得更大的梯度更新，在第 2 步更快地降低语言建模损失，又在第 3 步被 $\nabla_{\mathbf{W}_r}\mathcal{L}$ 以更高的路由器 logit 加以奖励。若不加干预，循环最终可能只剩少数几个专家占据大部分前 $k$ 槽位，而其余专家分到的词元太少，学不到任何东西。
 
-### Two Solutions: Auxiliary Balancing Loss vs. Loss-Free Bias Controller
+### 两种解法：辅助均衡损失与无损失偏置控制
 
-1. **Switch auxiliary load-balancing loss** :cite:`fedus2022switch`: Let $f_e = \frac{1}{n k} \sum_{t=1}^n \mathbb{I}[e \in T(\mathbf{x}_t)]$ be the empirical fraction of routed slots dispatched to expert $e$ in a batch of $n$ tokens, and let $\bar{p}_e = \frac{1}{n}\sum_{t=1}^n p_e(\mathbf{x}_t)$ be the mean router probability assigned to expert $e$. Adding $\alpha \mathcal{L}_{\textrm{aux}}$ to the training loss, where
+1. **Switch 辅助负载均衡损失** :cite:`fedus2022switch`：令 $f_e = \frac{1}{n k} \sum_{t=1}^n \mathbb{I}[e \in T(\mathbf{x}_t)]$ 为含 $n$ 个词元的批中分派到专家 $e$ 的被路由槽位的经验比例，令 $\bar{p}_e = \frac{1}{n}\sum_{t=1}^n p_e(\mathbf{x}_t)$ 为分配给专家 $e$ 的平均路由器概率。把 $\alpha \mathcal{L}_{\textrm{aux}}$ 加入训练损失，其中
 
    $$
    \mathcal{L}_{\textrm{aux}} \;=\; E \sum_{e=1}^{E} f_e \, \bar{p}_e,
    $$
    :eqlabel:`eq_moe-aux`
 
-   penalizes high probability $\bar{p}_e$ on heavily loaded experts (large $f_e$) and achieves its minimum $\mathcal{L}_{\textrm{aux}} = 1$ when $f_e = 1/E$ for all $e$.
+   这一项惩罚负载很重（$f_e$ 很大）的专家上的高概率 $\bar{p}_e$，并在所有 $e$ 都满足 $f_e = 1/E$ 时达到最小值 $\mathcal{L}_{\textrm{aux}} = 1$。
 
-2. **Loss-free dynamic router bias control** (:citet:`Wang.Gao.Zeng.ea.2024`, used in DeepSeek-V3 :cite:`Liu.Feng.Xue.ea.2024`): Because $\nabla \mathcal{L}_{\textrm{aux}}$ pushes token representations toward uniform routing even when specialization would lower language-modeling loss, this method balances the load without an auxiliary gradient (DeepSeek-V3 keeps only a very small sequence-wise balance loss next to it). Instead, each expert maintains a non-differentiable selection bias $b_e$ added *only* inside top-$k$ selection ($T(\mathbf{x}) = \textrm{argtop}_k(\mathbf{p}(\mathbf{x}) + \mathbf{b})$, leaving the gating weights $g_e(\mathbf{x})$ unbiased), updated after each step by a sign controller with rate $\eta_b$:
+2. **无损失动态路由器偏置控制**（:citet:`Wang.Gao.Zeng.ea.2024`，用于 DeepSeek-V3 :cite:`Liu.Feng.Xue.ea.2024`）：由于即便特化能降低语言建模损失，$\nabla \mathcal{L}_{\textrm{aux}}$ 也会把词元表示推向均匀路由，该方法不借助辅助梯度来均衡负载（DeepSeek-V3 只在其旁边保留一个非常小的序列级均衡损失）。取而代之，每个专家维护一个不可微的选择偏置 $b_e$，*只*在前 $k$ 选择中加上（$T(\mathbf{x}) = \textrm{argtop}_k(\mathbf{p}(\mathbf{x}) + \mathbf{b})$，门控权重 $g_e(\mathbf{x})$ 保持无偏），并在每步之后由速率为 $\eta_b$ 的符号控制器更新：
 
    $$
    b_e \;\leftarrow\; b_e \;+\; \eta_b \, \textrm{sign}\!\left(\frac{1}{E} - f_e\right).
    $$
    :eqlabel:`eq_moe-bias`
 
-### Load-Balancing Methods Compared
+### 负载均衡方法对比
 :label:`subsec_moe-balance-comparison`
 
-We add `balance(rate)` to `MoELayer` and compare five configurations on a 2-block byte-level `GPT` ($E = 8, k = 1$, each expert a full-width FFN so the 1 active expert equals 1 dense FFN) over 800 steps on WikiText-103: (1) initialization, (2) no balancing, (3) a **frozen router** control (testing whether collapse requires router--expert feedback), (4) Switch auxiliary loss ($\alpha = 0.01$), and (5) loss-free bias control ($\eta_b = 10^{-2}$):
+我们为 `MoELayer` 添加 `balance(rate)`，并在一个 2 块字节级 `GPT`（$E = 8, k = 1$，每个专家都是全宽 FFN，因此 1 个活跃专家等价于 1 个稠密 FFN）上，于 WikiText-103 训练 800 步，比较五种配置：(1) 初始化，(2) 不做均衡，(3) **冻结路由器**对照（检验塌缩是否依赖路由器--专家之间的反馈），(4) Switch 辅助损失（$\alpha = 0.01$），以及 (5) 无损失偏置控制（$\eta_b = 10^{-2}$）：
 
 ```{.python .input #moe-three-runs-one-budget-1}
 %%tab pytorch
@@ -360,7 +360,7 @@ def train_moe_lm(model, data, optimizer, num_steps, aux_weight=0.0,
                 return [float(l) for l in jax.device_get(losses)]
 ```
 
-To inspect routing balance on the validation set, `evaluate_moe` records the validation cross-entropy, the sorted per-expert token shares, and the fraction of dropped assignments, while `measure` compares the validation loss at the configured capacity factor against an unclipped buffer ($S = n k$, zero drops):
+为了在验证集上检查路由均衡情况，`evaluate_moe` 记录验证交叉熵、按序排列的每个专家所占词元份额，以及被丢弃分配的比例；而 `measure` 则把配置容量因子下的验证损失与无裁剪缓冲区（$S = n k$，零丢弃）下的验证损失作对比：
 
 ```{.python .input #moe-three-runs-one-budget-2}
 %%tab pytorch, jax
@@ -393,7 +393,7 @@ def measure(model, data):
     return (val, val_all, peak, dropped), shares
 ```
 
-Next, we load `WikiText103` and define `small_gpt`, a 2-block byte-level `GPT` of width $d = 128$ that uses a dense FFN when `capacity_factor=None` and an 8-expert Top-1 `MoELayer` otherwise, along with `freeze_router` for our frozen-router control arm:
+接下来，我们加载 `WikiText103` 并定义 `small_gpt`：一个宽度 $d = 128$ 的 2 块字节级 `GPT`，当 `capacity_factor=None` 时使用稠密 FFN，否则使用 8 专家 Top-1 的 `MoELayer`；同时定义用于冻结路由器对照组的 `freeze_router`：
 
 ```{.python .input #moe-balancing-methods-compared-1}
 %%tab pytorch
@@ -433,7 +433,7 @@ def freeze_router(model):
         l.router.kernel = nnx.Variable(l.router.kernel[...])
 ```
 
-The driver `balancing_run` trains a fresh `small_gpt` with capacity factor $\gamma = 1.25$ for `num_steps=800` under a chosen balancing regime and returns the `measure` summary:
+驱动函数 `balancing_run` 在选定的均衡机制下，以容量因子 $\gamma = 1.25$ 训练一个新的 `small_gpt` 共 `num_steps=800` 步，并返回 `measure` 的汇总结果：
 
 ```{.python .input #moe-balancing-methods-compared-2}
 %%tab pytorch, jax
@@ -452,7 +452,7 @@ def balancing_run(data, num_steps=800, frozen=False, aux_weight=0.0,
     return measure(model, data)
 ```
 
-Running two independent seeds of each of the five balancing arms tabulates their validation losses (with and without buffer drops), peak expert load, and drop rates:
+对五种均衡方案各运行两个独立随机种子，把它们的验证损失（有缓冲区丢弃与无丢弃两种情形）、峰值专家负载以及丢弃率制成表格：
 
 ```{.python .input #moe-three-runs-one-budget-3}
 %%tab pytorch, jax
@@ -471,7 +471,7 @@ for name, kwargs in arms.items():
           f'{a[2]:3.1f}x {b[2]:3.1f}x  {a[3]:3.0%} {b[3]:3.0%}')
 ```
 
-Plotting the ranked expert token shares averaged across both MoE layers against the uniform $1/8 = 12.5\%$ reference line visualizes how both balancing mechanisms prevent routing collapse:
+把两个 MoE 层平均后、按排名排列的专家词元份额，与均匀的 $1/8 = 12.5\%$ 参考线一起作图，可以直观地看到两种均衡机制如何防止路由塌缩：
 
 ```{.python .input #moe-three-runs-one-budget-4}
 %%tab pytorch, jax
@@ -484,14 +484,14 @@ d2l.plot(ranks, mean_shares + [[1 / 8] * 8], 'expert, busiest first',
          legend_loc='outside')
 ```
 
-Without balancing (`no balancing`), the 3 busiest experts capture about $70\%$ of all routed tokens while the idlest receives almost none, and under a capacity factor $\gamma = 1.25$ a quarter to a third of all assignments are dropped. Freezing the router (`frozen router`) ends somewhat less skewed, but the fresh model (`initialization`) is already about as lopsided as the unbalanced one, so at this scale much of the skew comes from the inputs rather than from feedback between expert learning and router updates; two runs per row cannot separate the two (Exercise :exref:`ex_moe-feedback`). Both the Switch auxiliary loss and the loss-free bias controller hold every expert near the ideal $1/E = 12.5\%$ share (the busiest below twice it, with at most a few percent dropped at $\gamma = 1.25$).
+在不做均衡（`no balancing`）时，最忙的 3 个专家吞下了全部被路由词元的约 $70\%$，而最闲的专家几乎分不到词元；并且在容量因子 $\gamma = 1.25$ 下，全部分配中有四分之一到三分之一被丢弃。冻结路由器（`frozen router`）之后，偏斜程度略有降低，但新初始化的模型（`initialization`）本就与不均衡训练后的模型一样偏斜，因此在这个规模下，大部分偏斜来自输入，而非专家学习与路由器更新之间的反馈；每行只有两次运行，无法把二者区分开（练习 :exref:`ex_moe-feedback`）。Switch 辅助损失与无损失偏置控制器都能让每个专家保持在理想的 $1/E = 12.5\%$ 份额附近（最忙的专家低于其两倍，在 $\gamma = 1.25$ 下至多丢弃百分之几）。
 
-## Mixture-of-Experts Language Models
+## 专家混合语言模型
 
-### MoE GPT vs. Dense GPT at Matched Active Parameters
+### 活跃参数匹配下的 MoE GPT 与稠密 GPT
 :label:`subsec_moe-gpt`
 
-Comparing our balanced 8-expert Top-1 MoE GPT ($N_{\textrm{active}} = 0.43\textrm{M}$, $N_{\textrm{total}} = 2.26\textrm{M}$) against a dense GPT with the **exact same active parameters and per-token FLOPs** ($N_{\textrm{active}} = N_{\textrm{total}} = 0.43\textrm{M}$) across 6,000 training steps on WikiText-103 demonstrates the IsoFLOP advantage of sparse conditional capacity:
+在 WikiText-103 上训练 6,000 步，把均衡后的 8 专家 Top-1 MoE GPT（$N_{\textrm{active}} = 0.43\textrm{M}$，$N_{\textrm{total}} = 2.26\textrm{M}$）与一个**活跃参数和每词元 FLOPs 完全相同**的稠密 GPT（$N_{\textrm{active}} = N_{\textrm{total}} = 0.43\textrm{M}$）作对比，展示了稀疏条件容量在等 FLOPs 下的优势：
 
 ```{.python .input #moe-a-mixture-of-experts-gpt-1}
 %%tab pytorch, jax
@@ -503,7 +503,7 @@ for name, model in models.items():
           f'{active_params(model) / 1e6:.2f}M active per token')
 ```
 
-Training two independent runs of both models for $6{,}000$ steps with the Switch auxiliary loss ($\alpha = 0.01$) and evaluating validation loss every $250$ steps tracks when the sparse model overtakes the dense baseline:
+在 Switch 辅助损失（$\alpha = 0.01$）下把两个模型各训练两个独立运行共 $6{,}000$ 步，并每隔 $250$ 步评估一次验证损失，从而追踪稀疏模型何时反超稠密基线：
 
 ```{.python .input #moe-a-mixture-of-experts-gpt}
 %%tab pytorch, jax
@@ -531,54 +531,54 @@ d2l.plot(list(range(every, num_steps + 1, every)),
          'validation loss (nats)', legend=['dense', 'MoE'], fmts=('-', '--'))
 ```
 
-The MoE model starts behind the dense model, overtakes it within the first 2,000 steps, and ends about 0.05 nats lower in validation cross-entropy at the same per-token FLOP cost.
+MoE 模型起步时落后于稠密模型，但在前 2,000 步内就已反超，并最终在每词元 FLOP 成本相同的情况下，验证交叉熵比稠密模型低约 0.05 nats。
 
-### Fine-Grained and Shared Experts in Released Models
+### 已发布模型中的细粒度专家与共享专家
 :label:`subsec_moe-fine-grained`
 
-Recent frontier MoE families (:numref:`tab_moe-experts`) refine the coarse 8-expert Top-2 recipe of Mixtral 8x7B in two ways (:numref:`fig_moe-fine-grained`):
+近期的前沿 MoE 家族（:numref:`tab_moe-experts`）从两个方面改进了 Mixtral 8x7B 那种粗糙的 8 专家 Top-2 配方（:numref:`fig_moe-fine-grained`）：
 
-1. **Fine-grained expert segmentation:** Splitting each of $E$ full-width experts into $m$ experts of width $w / m$ and routing each token to $m k$ of the $m E$ leaves both stored and active parameter counts unchanged while expanding the number of distinct active expert combinations, for example from $\binom{16}{2} = 120$ to $\binom{64}{8} \approx 4.4 \times 10^9$ at $m = 4$. Released models go further, with $128$–$256$ experts of which $4$–$8$ are active, which also lowers the active fraction.
-2. **Shared experts** :cite:`Dai.Deng.Zhao.ea.2024`: Dedicating $E_{\textrm{shared}} \ge 1$ narrow experts that execute on *every* token without routing lets shared experts absorb common grammatical and formatting transformations so routed experts can specialize without redundancy.
+1. **细粒度专家切分：** 把 $E$ 个全宽专家各切成 $m$ 个宽度为 $w / m$ 的专家，并把每个词元路由到 $m E$ 个叶子专家中的 $m k$ 个，这样存储参数与活跃参数的数量都不变，却扩大了不同的活跃专家组合数，例如在 $m = 4$ 时从 $\binom{16}{2} = 120$ 扩大到 $\binom{64}{8} \approx 4.4 \times 10^9$。已发布的模型走得更远，$128$–$256$ 个专家中只激活 $4$–$8$ 个，这也降低了活跃比例。
+2. **共享专家** :cite:`Dai.Deng.Zhao.ea.2024`：专门分配 $E_{\textrm{shared}} \ge 1$ 个窄专家，让它们在*每个*词元上执行而不经过路由，这样共享专家可以吸收常见的语法与格式变换，而被路由的专家则能专心特化而不必重复。
 
-![Three ways to spend the same expert parameters. Each box is an expert, its width proportional to its size, and the highlighted experts are the ones selected for one token. Top: 16 experts, of which a token uses 2. Middle: the same parameters as 64 experts of a quarter width, of which a token uses 8. Bottom: one of the narrow experts becomes a shared expert that every token uses, and each token selects 7 of the other 63. All three rows store and use the same number of parameters per token.](../img/mdl-transformers-moe-fine.svg)
+![消耗同等专家参数的三种方式。每个方框是一个专家，宽度与其规模成正比，高亮的专家是某个词元所选中的专家。上：16 个专家，一个词元使用其中 2 个。中：同样的参数切成 64 个四分之一宽度的专家，一个词元使用其中 8 个。下：其中一个窄专家变成每个词元都会使用的共享专家，每个词元再从其余 63 个中选 7 个。三行存储的专家参数与每个词元使用的参数数都相同。](../img/mdl-transformers-moe-fine.svg)
 :label:`fig_moe-fine-grained`
 
-:Routed-expert configurations of released MoE language models.
+:已发布的 MoE 语言模型的被路由专家配置。
 :label:`tab_moe-experts`
 
-| Model | Experts per layer ($E$) | Active $k$ | Expert width / $d$ | Shared expert | Stored / active parameters |
+| 模型 | 每层专家数（$E$） | 活跃 $k$ | 专家宽度 / $d$ | 共享专家 | 存储 / 活跃参数 |
 |:--|:--:|--:|--:|:--:|--:|
-| Mixtral 8x7B :cite:`Jiang.Sablayrolles.Roux.ea.2024` | 8 | 2 | 3.5 | none | 46.7B / 12.9B = 3.6 |
+| Mixtral 8x7B :cite:`Jiang.Sablayrolles.Roux.ea.2024` | 8 | 2 | 3.5 | 无 | 46.7B / 12.9B = 3.6 |
 | DeepSeek-V3 :cite:`Liu.Feng.Xue.ea.2024` | 256 | 8 | 0.29 | 1 | 671B / 37B = 18 |
-| Qwen3-235B :cite:`Yang.Li.Yang.ea.2025` | 128 | 8 | 0.38 | none | 235B / 22B = 11 |
-| gpt-oss-120b :cite:`OpenAI.2025` | 128 | 4 | 1.0 | none | 117B / 5.1B = 23 |
+| Qwen3-235B :cite:`Yang.Li.Yang.ea.2025` | 128 | 8 | 0.38 | 无 | 235B / 22B = 11 |
+| gpt-oss-120b :cite:`OpenAI.2025` | 128 | 4 | 1.0 | 无 | 117B / 5.1B = 23 |
 
-## Summary
+## 小结
 
-**Mixture-of-Experts (MoE)** layers (:eqref:`eq_moe-layer`) replace a dense FFN with $E$ routed expert FFNs and activate only the top $k \ll E$ experts per token, decoupling **stored parameters $N_{\textrm{total}}$** (memory capacity) from **active parameters $N_{\textrm{active}}$** (per-token FLOPs). Without load balancing, expert utilization is heavily skewed: much of this skew is already present at initialization, and positive feedback between router and experts can amplify it into **routing collapse**, whereas both the **Switch auxiliary loss** $\mathcal{L}_{\textrm{aux}} = E \sum_e f_e \bar{p}_e$ (:eqref:`eq_moe-aux`) and **loss-free dynamic router biases** $b_e \leftarrow b_e + \eta_b \textrm{sign}(1/E - f_e)$ (:eqref:`eq_moe-bias`) hold expert loads near $1/E$. At matched active parameters and training FLOPs, a balanced MoE language model reaches lower validation cross-entropy than a dense GPT. Recent open-weights MoE architectures (:numref:`tab_moe-experts`) further segment experts into **fine-grained** banks ($E \in [128, 256], k \in [4, 8]$) to expand combinatorial specialization, often alongside an always-active **shared expert** (:numref:`fig_moe-fine-grained`).
+**专家混合（MoE）** 层（:eqref:`eq_moe-layer`）用 $E$ 个经路由的专家 FFN 取代稠密 FFN，每个词元只激活得分最高的 $k \ll E$ 个专家，从而把**存储参数 $N_{\textrm{total}}$**（内存容量）与**活跃参数 $N_{\textrm{active}}$**（每词元 FLOPs）解耦。没有负载均衡时，专家利用率会严重偏斜：其中很大一部分偏斜在初始化时就已存在，而路由器与专家之间的正反馈又会把它放大为**路由塌缩**；而 **Switch 辅助损失** $\mathcal{L}_{\textrm{aux}} = E \sum_e f_e \bar{p}_e$（:eqref:`eq_moe-aux`）与**无损失动态路由器偏置** $b_e \leftarrow b_e + \eta_b \textrm{sign}(1/E - f_e)$（:eqref:`eq_moe-bias`）都能把专家负载维持在 $1/E$ 附近。在活跃参数与训练 FLOPs 相同的前提下，均衡的 MoE 语言模型能达到比稠密 GPT 更低的验证交叉熵。近期的开放权重 MoE 架构（:numref:`tab_moe-experts`）进一步把专家细分为**细粒度**专家组（$E \in [128, 256], k \in [4, 8]$），以扩大组合式特化的空间，并且往往同时配一个始终活跃的**共享专家**（:numref:`fig_moe-fine-grained`）。
 
-## Exercises
+## 练习
 
-1. **Router gradient under $k = 1$ vs. $k > 1$ renormalization.** Many MoE layers renormalize the selected probabilities by their sum: $g_e(\mathbf{x}) = p_e(\mathbf{x}) / \sum_{j \in T(\mathbf{x})} p_j(\mathbf{x})$.
-   1. Show that if you apply this same renormalization when $k = 1$, then $g_{e^*}(\mathbf{x}) = p_e(\mathbf{x}) / p_e(\mathbf{x}) \equiv 1$ is constant, so $\partial \textrm{MoE}(\mathbf{x}) / \partial \mathbf{W}_r = \mathbf{0}$ and the router never receives a task-loss gradient.
-   2. Verify in code that our `MoELayer` avoids this by weighting each selected expert by its raw probability (so $g_{e^*}(\mathbf{x}) = p_{e^*}(\mathbf{x})$ as in Switch Transformer :cite:`fedus2022switch`).
+1. **$k = 1$ 与 $k > 1$ 重归一化下的路由器梯度。** 许多 MoE 层会把选中的概率按它们的和重新归一化：$g_e(\mathbf{x}) = p_e(\mathbf{x}) / \sum_{j \in T(\mathbf{x})} p_j(\mathbf{x})$。
+   1. 证明：若在 $k = 1$ 时施加同样的重归一化，则 $g_{e^*}(\mathbf{x}) = p_e(\mathbf{x}) / p_e(\mathbf{x}) \equiv 1$ 为常数，于是 $\partial \textrm{MoE}(\mathbf{x}) / \partial \mathbf{W}_r = \mathbf{0}$，路由器永远得不到任务损失的梯度。
+   2. 用代码验证我们的 `MoELayer` 通过以原始概率为每个选中专家加权避免了这一问题（因此 $g_{e^*}(\mathbf{x}) = p_{e^*}(\mathbf{x})$，与 Switch Transformer 一致 :cite:`fedus2022switch`）。
    :exlabel:`ex_moe-router-gradient`
 
-2. **Minimum and gradient of the Switch auxiliary loss.** Consider $\mathcal{L}_{\textrm{aux}} = E \sum_{e=1}^E f_e \bar{p}_e$ (:eqref:`eq_moe-aux`), where $f_e$ is treated as a stop-gradient constant and $\sum_e \bar{p}_e = 1$.
-   1. Compute $\partial \mathcal{L}_{\textrm{aux}} / \partial s_{t,e}$ with respect to token $t$'s router logit $s_{t,e} = (\mathbf{x}_t \mathbf{W}_r)_e$, and show that it vanishes if and only if all empirical loads are equal ($f_1 = \dots = f_E = 1/E$).
-   2. Prove via Cauchy--Schwarz that when $\bar{p}_e = f_e$, $\mathcal{L}_{\textrm{aux}} \ge 1$ with equality if and only if $f_e = 1/E$, and find its maximum value $E$ under complete single-expert collapse ($f_1 = \bar{p}_1 = 1$).
+2. **Switch 辅助损失的最小值与梯度。** 考虑 $\mathcal{L}_{\textrm{aux}} = E \sum_{e=1}^E f_e \bar{p}_e$（:eqref:`eq_moe-aux`），其中 $f_e$ 被当作停止梯度的常数，且 $\sum_e \bar{p}_e = 1$。
+   1. 计算 $\mathcal{L}_{\textrm{aux}}$ 关于词元 $t$ 的路由器 logit $s_{t,e} = (\mathbf{x}_t \mathbf{W}_r)_e$ 的偏导 $\partial \mathcal{L}_{\textrm{aux}} / \partial s_{t,e}$，并证明它当且仅当所有经验负载相等（$f_1 = \dots = f_E = 1/E$）时为零。
+   2. 用 Cauchy--Schwarz 不等式证明：当 $\bar{p}_e = f_e$ 时 $\mathcal{L}_{\textrm{aux}} \ge 1$，且等号成立当且仅当 $f_e = 1/E$；并求完全塌缩到单一专家（$f_1 = \bar{p}_1 = 1$）时它的最大值 $E$。
 
-3. **Disentangling positive feedback from input distribution skew.** In `balancing_run`, compare the `frozen router` arm against `no balancing` at steps $100, 200, 400, 800$. Starting from the fresh model's top-expert share (already about a third in our byte-level model), does the trainable router's top-expert share move further from it than the frozen router's, over enough seeds to tell, and what happens if you initialize all expert output projections `W_2` to zero so all experts produce identical outputs on early steps?
+3. **区分正反馈与输入分布偏斜。** 在 `balancing_run` 中，把 `frozen router` 组与 `no balancing` 组在第 $100, 200, 400, 800$ 步时作对比。从新初始化模型的最忙专家份额（在我们的字节级模型中已约占三分之一）出发，在足够多的随机种子下，可训练路由器的最忙专家份额是否会比冻结路由器的偏离得更远？如果把所有专家的输出投影 `W_2` 都初始化为零，使早期所有专家的输出完全相同，又会发生什么？
    :exlabel:`ex_moe-feedback`
 
-4. **Step-size dynamics of the loss-free bias controller.** Run `balancing_run` with `bias_rate` $\eta_b \in \{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}\}$ and plot the top-expert share and validation loss across training steps. Why does an overly large controller step size ($\eta_b = 10^{-1}$) cause expert loads to oscillate from step to step?
+4. **无损失偏置控制器的步长动力学。** 用 `bias_rate` $\eta_b \in \{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}\}$ 运行 `balancing_run`，并绘制训练各步中最忙专家份额与验证损失的曲线。为什么控制器步长过大（$\eta_b = 10^{-1}$）会导致专家负载逐步振荡？
    :exlabel:`ex_moe-bias-controller`
 
-5. **Overfitting of MoE in the tiny-data regime.** Repeat the 6,000-step `dense` vs. `MoE` comparison (:numref:`subsec_moe-gpt`), but restrict `data.train` to only its first $65{,}536$ bytes ($64\textrm{ KB}$) so the models pass over the same text hundreds of times. Plot both training loss and validation loss for `dense` and `MoE`: why does the $2.26\textrm{M}$-parameter MoE memorize the small corpus much faster and start overfitting earlier than the $0.43\textrm{M}$-parameter dense model even though both use the exact same FLOPs per token?
+5. **小数据情形下 MoE 的过拟合。** 重复 6,000 步的 `dense` 与 `MoE` 对比（:numref:`subsec_moe-gpt`），但把 `data.train` 限制为前 $65{,}536$ 字节（$64\textrm{ KB}$），使模型反复上百次地经过同一段文本。绘制 `dense` 与 `MoE` 的训练损失与验证损失曲线：尽管每词元 FLOPs 完全相同，为什么 $2.26\textrm{M}$ 参数的 MoE 比 $0.43\textrm{M}$ 参数的稠密模型更快记住这个小语料，并更早开始过拟合？
    :exlabel:`ex_moe-data-regime`
 
-6. **Shared experts and fine-grained granularity at fixed budget.** Implement a `SharedMoELayer` that runs 1 always-active shared expert of width $w$ plus Top-$k$ of $E$ routed experts of width $w$, and compare three FFN configurations inside `small_gpt` at matched stored and active expert width ($16 \times 170$ stored, $2 \times 170$ active per block): (a) coarse $E = 8, k = 1, w = 340$, (b) medium $E = 16, k = 2, w = 170$, and (c) fine + shared $E_{\textrm{shared}} = 1, E = 15, k = 1, w = 170$. Compare their validation losses after 800 steps.
+6. **固定预算下的共享专家与细粒度。** 实现一个 `SharedMoELayer`，它运行 1 个宽度为 $w$ 的始终激活共享专家，再加 $E$ 个宽度为 $w$ 的被路由专家中的 Top-$k$ 个，并在存储与活跃专家宽度均匹配的条件下（每块存储 $16 \times 170$、活跃 $2 \times 170$），比较 `small_gpt` 中的三种 FFN 配置：(a) 粗粒度 $E = 8, k = 1, w = 340$，(b) 中等 $E = 16, k = 2, w = 170$，以及 (c) 细粒度加共享 $E_{\textrm{shared}} = 1, E = 15, k = 1, w = 170$。比较它们训练 800 步后的验证损失。
    :exlabel:`ex_moe-granularity`
 
 [Discussions](https://d2l.discourse.group/t/36779)
@@ -589,18 +589,18 @@ Recent frontier MoE families (:numref:`tab_moe-experts`) refine the coarse 8-exp
 ::: {.cover}
 [Dive into Deep Learning · §11.7]{.kicker}
 
-Sparse Mixture-of-Experts (MoE) Transformers<br>**stored vs. active capacity · top-k routing · fixed-capacity buffers · auxiliary loss vs. bias control · fine-grained & shared experts**
+稀疏专家混合（MoE）Transformer<br>**存储容量与活跃容量 · top-k 路由 · 固定容量缓冲区 · 辅助损失与偏置控制 · 细粒度与共享专家**
 :::
 :::
 
-::: {.slide title="Breaking the Lockstep Between Capacity and FLOPs"}
-[Motivation]{.kicker}
+::: {.slide title="打破容量与 FLOPs 之间的步调锁定"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Dense Transformer:** Every token multiplies every weight matrix ($N_{\text{active}} = N_{\text{total}}$).
-- **Sparse Mixture of Experts (MoE):** Replaces each block's FFN ($8d^2$ of $12d^2$ params) with a bank of $E$ parallel FFN **experts** and routes each token to only its top-$k$ experts ($1 \le k \ll E$).
-- **Frontier scale:** `DeepSeek-V3` stores **$671\text{B}$** parameters while activating only **$37\text{B}$** per token.
+- **稠密 Transformer：** 每个词元都要乘以每一个权重矩阵（$N_{\text{active}} = N_{\text{total}}$）。
+- **稀疏专家混合（MoE）：** 把每个块的 FFN（占 $12d^2$ 参数中的 $8d^2$）换成一组 $E$ 个并行 FFN **专家**，并把每个词元只路由到它得分最高的 $k$ 个专家（$1 \le k \ll E$）。
+- **前沿规模：** `DeepSeek-V3` 存储 **$671\text{B}$** 个参数，而每个词元只激活 **$37\text{B}$** 个。
 :::
 
 ::: {.col .fig .big}
@@ -609,15 +609,15 @@ Sparse Mixture-of-Experts (MoE) Transformers<br>**stored vs. active capacity · 
 :::
 :::
 
-::: {.slide title="Top-k Routing Inside a Mixture-of-Experts Layer"}
-[MoE Layer Anatomy]{.kicker}
+::: {.slide title="专家混合层内部的 top-k 路由"}
+[MoE 层解剖]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Linear router ($\mathbf{W}_r \in \mathbb{R}^{d \times E}$):** Maps token $\mathbf{x} \in \mathbb{R}^d$ to expert probabilities $\mathbf{p}(\mathbf{x}) = \mathrm{softmax}(\mathbf{x}\mathbf{W}_r) \in \Delta^{E-1}$.
-- **Sparse top-$k$ selection:** Picks the index set $\mathcal{T}_k(\mathbf{x}) \subset \{1, \dots, E\}$ of the $k$ highest-scoring experts and forms the weighted sum:
+- **线性路由器（$\mathbf{W}_r \in \mathbb{R}^{d \times E}$）：** 把词元 $\mathbf{x} \in \mathbb{R}^d$ 映射为专家概率 $\mathbf{p}(\mathbf{x}) = \mathrm{softmax}(\mathbf{x}\mathbf{W}_r) \in \Delta^{E-1}$。
+- **稀疏 top-$k$ 选择：** 选出得分最高的 $k$ 个专家的索引集合 $\mathcal{T}_k(\mathbf{x}) \subset \{1, \dots, E\}$，并形成加权和：
   $$\mathrm{MoE}(\mathbf{x}) = \sum_{e \in \mathcal{T}_k(\mathbf{x})} p_e(\mathbf{x}) \, \mathrm{FFN}_e(\mathbf{x})$$
-- **Zero work on unselected experts:** The remaining $E - k$ experts sit in memory without performing a single FLOP for token $\mathbf{x}$.
+- **未选中专家零工作量：** 其余 $E - k$ 个专家只是驻留在内存中，对词元 $\mathbf{x}$ 不执行哪怕一次 FLOP。
 :::
 
 ::: {.col .fig}
@@ -626,28 +626,28 @@ Sparse Mixture-of-Experts (MoE) Transformers<br>**stored vs. active capacity · 
 :::
 :::
 
-::: {.slide title="Stored (N_total) vs. Active (N_active) Parameters"}
-[Parameter Accounting]{.kicker}
+::: {.slide title="存储参数（N_total）与活跃参数（N_active）"}
+[参数核算]{.kicker}
 
-In an $L$-block MoE with $E$ routed SwiGLU experts of intermediate width $w$ ($3 d w$ weights per expert) and $E_{\text{shared}}$ always-active shared experts:
+在一个含 $E$ 个经路由的 SwiGLU 专家（中间宽度 $w$，每个专家 $3 d w$ 个权重）和 $E_{\text{shared}}$ 个始终激活共享专家的 $L$ 块 MoE 中：
 
 @!moe-conditional-computation
 
-| Resource / Bottleneck | Governed By | Why |
+| 资源 / 瓶颈 | 由谁支配 | 原因 |
 | :--- | :---: | :--- |
-| **Training & Prefill FLOPs** | **$N_{\text{active}}$** | Each token executes only $k + E_{\text{shared}}$ experts ($C \approx 6 N_{\text{active}} D$) |
-| **GPU VRAM Capacity** | **$N_{\text{total}}$** | All $E + E_{\text{shared}}$ experts must reside in device HBM |
-| **Batched Decode Bandwidth** | **$N_{\text{active}} \to N_{\text{total}}$** | At batch size $B \gg E/k$, the union of tokens touches nearly all $E$ experts |
+| **训练与预填充 FLOPs** | **$N_{\text{active}}$** | 每个词元只执行 $k + E_{\text{shared}}$ 个专家（$C \approx 6 N_{\text{active}} D$） |
+| **GPU 显存容量** | **$N_{\text{total}}$** | 全部 $E + E_{\text{shared}}$ 个专家都必须驻留在设备 HBM 中 |
+| **批量解码带宽** | **$N_{\text{active}} \to N_{\text{total}}$** | 在批大小 $B \gg E/k$ 时，批中词元的并集几乎触及全部 $E$ 个专家 |
 :::
 
-::: {.slide title="How the Router Learns Through Discrete Top-k Selection"}
-[Router Gradients]{.kicker}
+::: {.slide title="路由器如何穿过离散的 top-k 选择学习"}
+[路由器梯度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Differentiable gate $p_e(\mathbf{x})$:** For each selected expert $e \in \mathcal{T}_k(\mathbf{x})$, the chain rule differentiates through the scalar weight $p_e(\mathbf{x})$:
+- **可微门 $p_e(\mathbf{x})$：** 对每个选中的专家 $e \in \mathcal{T}_k(\mathbf{x})$，链式法则会穿过标量权重 $p_e(\mathbf{x})$ 求导：
   $$\frac{\partial \mathcal{L}}{\partial p_e(\mathbf{x})} = \bigl(\nabla_{\mathrm{MoE}(\mathbf{x})} \mathcal{L}\bigr)^\top \mathrm{FFN}_e(\mathbf{x})$$
-- **Critical $k = 1$ renormalization pitfall:** If you renormalize when **$k = 1$**, then $g_{e^*} = p_{e^*} / p_{e^*} \equiv 1$, making $\partial \mathrm{MoE}(\mathbf{x}) / \partial \mathbf{W}_r = \mathbf{0}$ so the router never learns.
+- **$k = 1$ 重归一化的关键陷阱：** 若在**$k = 1$** 时做重归一化，则 $g_{e^*} = p_{e^*} / p_{e^*} \equiv 1$，使 $\partial \mathrm{MoE}(\mathbf{x}) / \partial \mathbf{W}_r = \mathbf{0}$，路由器永远学不到东西。
 :::
 
 ::: {.col .fig}
@@ -656,15 +656,15 @@ In an $L$-block MoE with $E$ routed SwiGLU experts of intermediate width $w$ ($3
 :::
 :::
 
-::: {.slide title="Fixed-Capacity Buffers and Token Dropping"}
-[Compiled Dispatch]{.kicker}
+::: {.slide title="固定容量缓冲区与词元丢弃"}
+[编译分派]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Static buffer capacity $S$ ($\gamma \ge 1$):** Compiled GPU/TPU kernels allocate a static buffer of shape $(E, S, d)$ with:
+- **静态缓冲区容量 $S$（$\gamma \ge 1$）：** 编译后的 GPU/TPU 核分配一个形状为 $(E, S, d)$ 的静态缓冲区，其中：
   $$S = \left\lceil \gamma \cdot \frac{n k}{E} \right\rceil$$
-  where $\gamma = 1.25$ provides a $25\%$ slack cushion above uniform load.
-- **Overflow and token dropping:** Any assignment with queue position $\text{rank} \ge S$ is dropped to a dummy overflow slot and passes unchanged through the residual stream.
+  取 $\gamma = 1.25$ 即在均匀负载之上留出 $25\%$ 的余量。
+- **溢出与词元丢弃：** 队列位置 $\text{rank} \ge S$ 的任何分配都会被丢进一个占位的溢出槽，并原样穿过的残差流。
 :::
 
 ::: {.col .fig}
@@ -673,10 +673,10 @@ In an $L$-block MoE with $E$ routed SwiGLU experts of intermediate width $w$ ($3
 :::
 :::
 
-::: {.slide title="Vectorized Dispatch, Batched SwiGLU, and Gather" only="pytorch"}
-[MoELayer Implementation]{.kicker}
+::: {.slide title="向量化分派、批量 SwiGLU 与收集" only="pytorch"}
+[MoELayer 实现]{.kicker}
 
-`MoELayer.forward` numbers each token's queue position via one-hot cumulative sums, scatters tokens into `buf` (with slot `E * S` as a dummy overflow sink), runs all $E$ experts in one batched `bmm`, and gathers results back:
+`MoELayer.forward` 用 one-hot 累加和给每个词元的队列位置编号，把词元散射进 `buf`（槽位 `E * S` 作为占位的溢出汇），在一次批量 `bmm` 中运行全部 $E$ 个专家，再把结果收集回来：
 
 ```{.python #moe-exercises-1}
 e = idx.flatten()                              # (n*k,) selected expert indices
@@ -692,10 +692,10 @@ out = (weights[..., None] * Y.reshape(n, k, d)).sum(1)
 ```
 :::
 
-::: {.slide title="Vectorized Dispatch, Batched SwiGLU, and Gather" only="jax"}
-[MoELayer Implementation]{.kicker}
+::: {.slide title="向量化分派、批量 SwiGLU 与收集" only="jax"}
+[MoELayer 实现]{.kicker}
 
-`MoELayer.__call__` numbers each token's queue position via one-hot cumulative sums, scatters tokens into `buf` (`mode='drop'` ignores out-of-bounds slot `E * S`), runs all $E$ experts in parallel, and gathers results (`mode='fill', fill_value=0`):
+`MoELayer.__call__` 用 one-hot 累加和给每个词元的队列位置编号，把词元散射进 `buf`（`mode='drop'` 会忽略越界的槽位 `E * S`），并行运行全部 $E$ 个专家，再收集结果（`mode='fill', fill_value=0`）：
 
 ```{.python #moe-exercises-2}
 e = idx.ravel()                                # (n*k,) selected expert indices
@@ -710,19 +710,19 @@ out = (weights[..., None] * Y.reshape(n, k, d)).sum(1)
 ```
 :::
 
-::: {.slide title="Plugging MoELayer into a TransformerBlock"}
-[MoELayer Implementation]{.kicker}
+::: {.slide title="把 MoELayer 插入 TransformerBlock"}
+[MoELayer 实现]{.kicker}
 
 @moe-a-mixture-of-experts-layer-2
 :::
 
-::: {.slide title="Why Unbalanced Routing Occurs: Skew and Feedback"}
-[Routing Collapse]{.kicker}
+::: {.slide title="不均衡路由为何发生：偏斜与反馈"}
+[路由塌缩]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Input distribution skew ($t = 0$):** Frequent bytes (`' '` is $18.9\%$ of WikiText-103, exceeding $\gamma / E = 15.6\%$) and shared mean representations push initial logits toward 1–2 experts.
-- **2. Rich-get-richer positive feedback:** Busiest experts receive more gradient updates, lower loss faster, and are rewarded by $\nabla_{\mathbf{W}_r}\mathcal{L}$ with higher $p_e(\mathbf{x})$, which can leave the idle experts with too few tokens to learn.
+- **1. 输入分布偏斜（$t = 0$）：** 高频字节（`' '` 占 WikiText-103 的 $18.9\%$，超过 $\gamma / E = 15.6\%$）以及共享的均值表示，会把初始 logit 推向 1–2 个专家。
+- **2. 强者愈强的正反馈：** 最忙的专家获得更多梯度更新、更快降低损失，并被 $\nabla_{\mathbf{W}_r}\mathcal{L}$ 以更高的 $p_e(\mathbf{x})$ 加以奖励，这可能导致空闲专家分到的词元太少而学不到东西。
 :::
 
 ::: {.col .fig .big}
@@ -731,14 +731,14 @@ out = (weights[..., None] * Y.reshape(n, k, d)).sum(1)
 :::
 :::
 
-::: {.slide title="Remedy 1: Switch Auxiliary Load-Balancing Loss"}
-[Auxiliary Loss Balancing]{.kicker}
+::: {.slide title="补救 1：Switch 辅助负载均衡损失"}
+[辅助损失均衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Switch Transformer (Fedus et al., 2022) adds an auxiliary penalty $\alpha \mathcal{L}_{\text{aux}}$ ($\alpha = 0.01$):
+- Switch Transformer（Fedus 等，2022）加入一个辅助惩罚项 $\alpha \mathcal{L}_{\text{aux}}$（$\alpha = 0.01$）：
   $$\mathcal{L}_{\mathrm{aux}} = E \sum_{e=1}^{E} f_e \, \bar{p}_e$$
-- Because $f_e$ is stop-gradient while $\bar{p}_e$ is differentiable, $\partial \mathcal{L}_{\text{aux}} / \partial \bar{p}_e = E f_e$ pushes down overloaded experts ($f_e > 1/E$), reaching its minimum $\mathcal{L}_{\text{aux}} = 1$ under uniform routing.
+- 由于 $f_e$ 停止梯度而 $\bar{p}_e$ 可微，$\partial \mathcal{L}_{\text{aux}} / \partial \bar{p}_e = E f_e$ 会压低过载专家（$f_e > 1/E$），并在均匀路由时达到最小值 $\mathcal{L}_{\text{aux}} = 1$。
 :::
 
 ::: {.col .fig}
@@ -747,14 +747,14 @@ out = (weights[..., None] * Y.reshape(n, k, d)).sum(1)
 :::
 :::
 
-::: {.slide title="Remedy 2: Loss-Free Dynamic Router Bias Control"}
-[Loss-Free Balancing]{.kicker}
+::: {.slide title="补救 2：无损失动态路由器偏置控制"}
+[无损失均衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **DeepSeek-V3 loss-free bias controller (Wang et al., 2024):**
+- **DeepSeek-V3 无损失偏置控制器（Wang 等，2024）：**
   $$\mathcal{T}_k(\mathbf{x}) = \operatorname{argtop}_k\bigl(\mathbf{p}(\mathbf{x}) + \mathbf{b}\bigr), \qquad b_e \leftarrow b_e + \eta_b \, \mathrm{sign}\!\left(\frac{1}{E} - f_e\right)$$
-- Shifts *only* the $\operatorname{argtop}_k$ selection threshold while keeping the gating weights $p_e(\mathbf{x})$ in $\sum_{e \in \mathcal{T}_k} p_e(\mathbf{x})\,\mathrm{FFN}_e(\mathbf{x})$ completely unbiased (zero gradient interference).
+- 它*只*平移 $\operatorname{argtop}_k$ 的选择阈值，同时让 $\sum_{e \in \mathcal{T}_k} p_e(\mathbf{x})\,\mathrm{FFN}_e(\mathbf{x})$ 中的门控权重 $p_e(\mathbf{x})$ 完全无偏（零梯度干扰）。
 :::
 
 ::: {.col .fig}
@@ -763,24 +763,24 @@ out = (weights[..., None] * Y.reshape(n, k, d)).sum(1)
 :::
 :::
 
-::: {.slide title="Comparing Five Routing Regimes on WikiText-103"}
-[Load-Balancing Ablation]{.kicker}
+::: {.slide title="在 WikiText-103 上比较五种路由机制"}
+[负载均衡消融]{.kicker}
 
-We train a 2-block, 8-expert Top-1 byte-level GPT ($d = 128, \gamma = 1.25$) for $800$ steps across five routing configurations (two seeds each):
+我们在五种路由配置（每种两个种子）下，把一个 2 块、8 专家 Top-1 的字节级 GPT（$d = 128, \gamma = 1.25$）训练 $800$ 步：
 
 @!moe-three-runs-one-budget-3
 
-- **Unbalanced & Initial Skew:** Both `initialization` and `no balancing` send $2.4\text{--}3.9\times$ the even share ($30\%\text{--}49\%$ of all tokens) to the single busiest expert and drop **$20\%\text{--}36\%$** of assignments.
-- **Both Remedies Cure Collapse:** Both `auxiliary loss` ($\alpha = 0.01$) and `bias controller` ($\eta_b = 0.01$) hold the busiest expert below $2\times$ the ideal share, drop at most a few percent of assignments, and lower validation loss by roughly **$0.1\text{--}0.25\text{ nats/byte}$**.
+- **不均衡与初始偏斜：** `initialization` 与 `no balancing` 都会把繁忙程度的 $2.4\text{--}3.9\times$（占全部词元的 $30\%\text{--}49\%$）分配给最忙的单个专家，并丢弃 **$20\%\text{--}36\%$** 的分配。
+- **两种补救都能治愈塌缩：** `auxiliary loss`（$\alpha = 0.01$）与 `bias controller`（$\eta_b = 0.01$）都把最忙专家压在理想份额的 $2\times$ 以下，至多丢弃百分之几的分配，并让验证损失降低约 **$0.1\text{--}0.25\text{ nats/byte}$**。
 :::
 
-::: {.slide title="Visualizing Expert Load Shares Across Methods"}
-[Load Distribution]{.kicker}
+::: {.slide title="可视化各方法的专家负载份额"}
+[负载分布]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Sorted expert shares (busiest expert 1 to idlest expert 8):** Under `no balancing` (`C0`), the top 3 experts take about $70\%$ of tokens while the idlest receives almost none.
-- **Even utilization ($1/8 = 12.5\%$):** Both the Switch auxiliary loss (`C1`) and the loss-free bias controller (`C2`) hug the horizontal black line of uniform $12.5\%$ utilization across all 8 experts.
+- **排序后的专家份额（最忙专家 1 到最闲专家 8）：** 在 `no balancing`（`C0`）下，前 3 个专家占据约 $70\%$ 的词元，而最闲的专家几乎分不到。
+- **均匀利用率（$1/8 = 12.5\%$）：** Switch 辅助损失（`C1`）与无损失偏置控制器（`C2`）在所有 8 个专家上都紧贴均匀 $12.5\%$ 利用率的水平黑线。
 :::
 
 ::: {.col .fig}
@@ -789,24 +789,24 @@ We train a 2-block, 8-expert Top-1 byte-level GPT ($d = 128, \gamma = 1.25$) for
 :::
 :::
 
-::: {.slide title="IsoFLOP Setup: 8-Expert MoE vs. Matched Dense GPT"}
-[Controlled Benchmark Setup]{.kicker}
+::: {.slide title="等 FLOPs 实验设置：8 专家 MoE 与匹配的稠密 GPT"}
+[受控基准设置]{.kicker}
 
-Does sparse conditional capacity beat a dense Transformer at the **exact same active parameters and per-token FLOPs**? We compare our 2-block dense GPT against an 8-expert Top-1 MoE GPT ($\gamma = 2$) over $6{,}000$ steps ($49\text{M}$ bytes):
+在**完全相同的活跃参数与每词元 FLOPs** 下，稀疏条件容量能否击败稠密 Transformer？我们在 $6{,}000$ 步（$49\text{M}$ 字节）上，把 2 块稠密 GPT 与 8 专家 Top-1 的 MoE GPT（$\gamma = 2$）作对比：
 
 @moe-a-mixture-of-experts-gpt-1
 
-- **Identical active compute ($0.43\text{M}$ active params/token):** Each token executes the exact same number of attention and FFN matrix multiplications in both models.
-- **$5.3\times$ stored parameter capacity:** The MoE model stores $2.26\text{M}$ parameters ($8$ expert FFNs per layer instead of $1$) while using a capacity factor $\gamma = 2$ so early frequent-byte bursts never drop assignments.
+- **完全相同的活跃计算量（$0.43\text{M}$ 个活跃参数/词元）：** 两个模型中每个词元执行的注意力与 FFN 矩阵乘法次数完全相同。
+- **$5.3\times$ 的存储参数容量：** MoE 模型存储 $2.26\text{M}$ 个参数（每层 $8$ 个专家 FFN 而非 $1$ 个），同时采用容量因子 $\gamma = 2$，使训练早期的高频字节突涌也不会丢弃任何分配。
 :::
 
-::: {.slide title="MoE Overtakes Dense GPT at Identical Active FLOPs"}
-[IsoFLOP Learning Curves]{.kicker}
+::: {.slide title="MoE 在相同活跃 FLOPs 下反超稠密 GPT"}
+[IsoFLOP 学习曲线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Early warm-up lag (steps $0\text{--}1{,}500$):** The MoE model starts slightly behind because each of the $8$ experts sees only $\sim 1/8$ of the gradient updates per step and its output is scaled by $p_e(\mathbf{x}) \approx 1/8$.
-- **Crossover and $\sim 0.05\text{-nat}$ gain:** Within the first $2{,}000$ steps, specialized experts overtake the dense FFN and finish **$0.05\text{ nats/byte}$ lower** across seeds—matching the gain of tripling a dense model's FLOPs.
+- **早期预热滞后（第 $0\text{--}1{,}500$ 步）：** MoE 模型起步略慢，因为 $8$ 个专家每个每步只看到约 $\sim 1/8$ 的梯度更新，且其输出要乘以 $p_e(\mathbf{x}) \approx 1/8$。
+- **交叉点与约 $\sim 0.05\text{-nat}$ 的收益：** 在前 $2{,}000$ 步内，特化的专家反超稠密 FFN，并在各随机种子下最终**低 $0.05\text{ nats/byte}$**——相当于把稠密模型的 FLOPs 增加两倍带来的收益。
 :::
 
 ::: {.col .fig}
@@ -815,13 +815,13 @@ Does sparse conditional capacity beat a dense Transformer at the **exact same ac
 :::
 :::
 
-::: {.slide title="Fine-Grained Expert Segmentation and Shared Experts"}
-[Modern MoE Design]{.kicker}
+::: {.slide title="细粒度专家切分与共享专家"}
+[现代 MoE 设计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Fine-grained segmentation (DeepSeekMoE, Dai et al. 2024):** Splitting $E = 16$ full-width experts ($k = 2$) into $m E = 64$ quarter-width experts ($m k = 8$) leaves both stored and active parameters unchanged while boosting active combinations from $\binom{16}{2} = 120$ to $\binom{64}{8} \approx 4.4 \times 10^9$.
-- **2. Always-active shared experts:** Dedicating $E_{\text{shared}} \ge 1$ experts to run on *every* token absorbs common syntactic transformations so routed experts avoid redundancy.
+- **1. 细粒度切分（DeepSeekMoE，Dai 等，2024）：** 把 $E = 16$ 个全宽专家（$k = 2$）切成 $m E = 64$ 个四分之一宽度的专家（$m k = 8$），存储参数与活跃参数都不变，却把活跃组合数从 $\binom{16}{2} = 120$ 提升到 $\binom{64}{8} \approx 4.4 \times 10^9$。
+- **2. 始终激活的共享专家：** 专门分配 $E_{\text{shared}} \ge 1$ 个专家在*每个*词元上运行，以吸收常见的句法变换，从而让被路由的专家不必重复。
 :::
 
 ::: {.col .fig}
@@ -830,13 +830,13 @@ Does sparse conditional capacity beat a dense Transformer at the **exact same ac
 :::
 :::
 
-::: {.slide title="Expert Configurations of Frontier Open-Weights MoEs"}
-[Frontier Comparison]{.kicker}
+::: {.slide title="前沿开放权重 MoE 的专家配置"}
+[前沿对比]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Coarse routing (Mixtral 8x7B, 2024):** $E = 8$ full-width experts, top-$2$ active ($47\text{B}$ total / $13\text{B}$ active, $3.6\times$ capacity ratio).
-- **Fine-grained experts (Qwen3, DeepSeek-V3, gpt-oss):** $128\text{--}256$ narrow experts ($w/d \in [0.29, 1.0]$) with top-$4$ or top-$8$ routing achieve **$11\times\text{--}23\times$ stored-to-active capacity**; DeepSeek-V3 adds one shared expert.
+- **粗粒度路由（Mixtral 8x7B，2024）：** $E = 8$ 个全宽专家，激活 top-$2$（总计 $47\text{B}$ / 活跃 $13\text{B}$，容量比 $3.6\times$）。
+- **细粒度专家（Qwen3、DeepSeek-V3、gpt-oss）：** $128\text{--}256$ 个窄专家（$w/d \in [0.29, 1.0]$）配 top-$4$ 或 top-$8$ 路由，达到 **$11\times\text{--}23\times$ 的存储与活跃容量比**；DeepSeek-V3 还额外加了一个共享专家。
 :::
 
 ::: {.col .fig .big}
@@ -845,32 +845,32 @@ Does sparse conditional capacity beat a dense Transformer at the **exact same ac
 :::
 :::
 
-::: {.slide title="Concept Check: MoE Capacity, Loss, and Data Budgets"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：MoE 的容量、损失与数据预算"}
+[检验你的理解]{.kicker}
 
-Work through these three MoE design calculations:
+请逐一完成以下三项 MoE 设计计算：
 
-1. **Active expert fraction:** A layer has $E = 64$ routed experts of width $w$, activates $k = 6$ per token, and includes $E_{\text{shared}} = 2$ always-active shared experts of the same width $w$. What fraction of the layer's expert parameters executes for a single token?
-2. **Evaluating the Switch auxiliary loss:** In a $4$-expert layer ($E = 4$), a minibatch routes $50\%$ of slots to expert 1 ($f_1 = \bar{p}_1 = 1/2$) and $1/6$ to each of experts 2, 3, and 4 ($f_e = \bar{p}_e = 1/6$). What is $\mathcal{L}_{\text{aux}} = E \sum_{e=1}^4 f_e \bar{p}_e$?
-3. **Tokens seen per expert:** In our $6{,}000$-step WikiText-103 run ($64 \times 128 = 8{,}192$ bytes/step), how many training bytes pass through the dense FFN versus each balanced expert of an 8-expert Top-1 MoE layer?
+1. **活跃专家比例：** 某一层有 $E = 64$ 个宽度为 $w$ 的被路由专家，每个词元激活 $k = 6$ 个，并包含 $E_{\text{shared}} = 2$ 个同样宽度 $w$ 的始终激活共享专家。单个词元执行了该层专家参数的几分之几？
+2. **计算 Switch 辅助损失：** 在一个 $4$ 专家层（$E = 4$）中，一个小批量把 $50\%$ 的槽位路由到专家 1（$f_1 = \bar{p}_1 = 1/2$），把 $1/6$ 分别路由到专家 2、3、4（$f_e = \bar{p}_e = 1/6$）。$\mathcal{L}_{\text{aux}} = E \sum_{e=1}^4 f_e \bar{p}_e$ 是多少？
+3. **每个专家看到的词元数：** 在我们 $6{,}000$ 步的 WikiText-103 运行中（每步 $64 \times 128 = 8{,}192$ 字节），有多少训练字节经过稠密 FFN，又有多少经过 8 专家 Top-1 MoE 层中每个均衡后的专家？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **$(k + E_{\text{shared}}) / (E + E_{\text{shared}}) = (6 + 2) / (64 + 2) = 8 / 66 \approx \mathbf{12.1\%}$** (plus the lightweight $d \times 64$ router matrix).
-2. **$\mathcal{L}_{\text{aux}} = 4 \times \bigl(\frac{1}{2}\cdot\frac{1}{2} + 3 \cdot \frac{1}{6}\cdot\frac{1}{6}\bigr) = 4 \times \bigl(\frac{1}{4} + \frac{1}{12}\bigr) = 4 \times \frac{1}{3} \approx \mathbf{1.333}$** (above the balanced minimum of $1.000$).
-3. **$6{,}000 \times 8{,}192 \approx \mathbf{49.2\text{M}\text{ bytes}}$** pass through the dense FFN, whereas each Top-1 expert sees only $49.2\text{M} / 8 \approx \mathbf{6.1\text{M}\text{ bytes}}$—explaining why MoEs overfit quickly on tiny datasets and require large pretraining corpora.
+1. **$(k + E_{\text{shared}}) / (E + E_{\text{shared}}) = (6 + 2) / (64 + 2) = 8 / 66 \approx \mathbf{12.1\%}$**（另加轻量的 $d \times 64$ 路由器矩阵）。
+2. **$\mathcal{L}_{\text{aux}} = 4 \times \bigl(\frac{1}{2}\cdot\frac{1}{2} + 3 \cdot \frac{1}{6}\cdot\frac{1}{6}\bigr) = 4 \times \bigl(\frac{1}{4} + \frac{1}{12}\bigr) = 4 \times \frac{1}{3} \approx \mathbf{1.333}$**（高于均衡时的最小值 $1.000$）。
+3. **$6{,}000 \times 8{,}192 \approx \mathbf{49.2\text{M}\text{ bytes}}$** 经过稠密 FFN，而每个 Top-1 专家只看到 $49.2\text{M} / 8 \approx \mathbf{6.1\text{M}\text{ bytes}}$——这也解释了为什么 MoE 在小数据集上过拟合很快，并需要大规模的预训练语料。
 :::
 :::
 
-::: {.slide title="Summary: Sparse Mixture-of-Experts Transformers"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：稀疏专家混合 Transformer"}
+[核心要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Top-$k$ Conditional Compute:** $\mathrm{MoE}(\mathbf{x}) = \sum_{e \in \mathcal{T}_k(\mathbf{x})} p_e(\mathbf{x})\,\mathrm{FFN}_e(\mathbf{x})$ decouples stored capacity $N_{\text{total}}$ from per-token FLOPs $N_{\text{active}}$.
-- **Static Buffers & Balancing:** Fixed capacity $S = \lceil \gamma n k / E \rceil$ plus Switch auxiliary loss or loss-free dynamic bias control $b_e$.
-- **Fine-Grained Experts:** Splitting $E \to mE, k \to mk$ is the pattern of frontier MoEs; DeepSeek-V3 adds a shared expert.
+- **Top-$k$ 条件计算：** $\mathrm{MoE}(\mathbf{x}) = \sum_{e \in \mathcal{T}_k(\mathbf{x})} p_e(\mathbf{x})\,\mathrm{FFN}_e(\mathbf{x})$ 把存储容量 $N_{\text{total}}$ 与每词元 FLOPs $N_{\text{active}}$ 解耦。
+- **静态缓冲区与均衡：** 固定容量 $S = \lceil \gamma n k / E \rceil$，再配合 Switch 辅助损失或无损失动态偏置控制 $b_e$。
+- **细粒度专家：** 把 $E \to mE, k \to mk$ 是前沿 MoE 的范式；DeepSeek-V3 还加了一个共享专家。
 :::
 
 ::: {.col .fig .big}
