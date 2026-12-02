@@ -1,37 +1,13 @@
-# Sparse, Dense and Approximate Retrieval
+# 稀疏、稠密与近似检索
 :label:`sec_lm_retrieval`
 
-At the end of :numref:`sec_lm_text_embeddings` we had an embedder that puts
-a passage answering almost any question about this book among the ten
-nearest. We found those passages in the simplest way there is, by comparing
-the question's vector with every passage's vector: for one book, a single
-matrix product. Two doubts remain. Would the same product serve a library,
-where every question reads every stored vector? And what about a question
-that names a function, such as `load_array`? A vector records what a
-passage is about, and it may prefer one that merely discusses the subject.
+在 :numref:`sec_lm_text_embeddings` 结尾，我们已经有一个嵌入器：它能把几乎回答本书中任何问题的段落放进与问题向量最近的十个之内。我们用最简单的办法找到这些段落——把问题的向量与每个段落的向量逐一比较：对一本书而言，只是一次矩阵乘法。还有两个疑问没有解决。同一个乘积能否胜任一个图书馆——那里每个问题都要读取所有存储的向量？再说，一个点名某个函数（如 `load_array`）的问题又当如何？向量记录的是一个段落关于什么，它可能偏爱一个只是讨论该主题的段落。
 
-Search engines met both problems long before neural networks. For exact
-words they built the word index, which lists for every word the passages
-that contain it, and ranked those passages by BM25, a rule from the
-mid-1990s that is still the default of the Lucene search library. For size
-they gave up exactness: an *approximate nearest-neighbor* index looks at a
-small fraction of the vectors and accepts that it sometimes misses the
-nearest one. We have met BM25 already, as the floor of
-:numref:`sec_lm_text_embeddings` that found 96% of the questions; this
-section opens it up.
+搜索引擎在神经网络出现之前很久就遇到了这两个问题。对于精确的词，它们构建了词索引：为每个词列出包含它的段落，并用 BM25 给这些段落排序——这是 1990 年代中期的一条规则，至今仍是 Lucene 搜索库的默认值。对于规模问题，它们放弃了精确性：一个*近似最近邻*索引只看一小部分向量，并接受它有时会漏掉最近的那一个。我们在 :numref:`sec_lm_text_embeddings` 里已经见过 BM25——它是找到 96% 问题的下限；本节把它展开。
 
-Both old answers still hold. A word index and a vector index fail on
-different questions, so a good retriever keeps both, merges their rankings
-and lets a slower model reorder the top few. For a large collection, an
-approximate index gives up a little recall for a great deal of speed and
-memory. We build each piece and end with the retriever that the rest of
-this part calls.
+两个老答案依然成立。词索引与向量索引在不同的问题上失败，所以一个好的检索器两者都保留：合并它们的排名，再由一个较慢的模型对最靠前的少数重排。对大型集合，一个近似索引以少量召回率换取大量速度与内存。我们逐一构建这些部件，最后得到本部分其余章节所调用的那个检索器。
 
-Four setup cells come first, and a first reading can skip them. They pin
-the chapter's embedder, Qwen3-Embedding-0.6B, and Qwen3-Reranker-0.6B,
-which reads a question and a passage together. Results that take minutes to
-compute are stored with their settings; setting `D2L_RERUN` regenerates
-them.
+先来四个设置单元格，初读时可以跳过。它们固定了本章的嵌入器 Qwen3-Embedding-0.6B 与 Qwen3-Reranker-0.6B——后者把问题与段落放在一起阅读。耗时数分钟才算出来的结果连同其设置一起存储；设置 `D2L_RERUN` 可重新生成它们。
 
 ```{.python .input #retrieval-imports}
 %%tab pytorch
@@ -215,14 +191,7 @@ d2l.DATA_HUB['lm-enc-ann-v1'] = (  # D2L_RERUN=ret-ann, AMD EPYC 7502
     'aadf07c143fa936ca556c105644c35052c30bf18')
 ```
 
-Before building anything, we run BM25 alone and the embedder alone on the
-220 answerable dev questions of the book's question set, and ask whether a
-passage that answers the question is among the first ten.
-`d2l.BookRetriever`, the retriever this section ends with, is already in
-the library and supplies both; `d2l.book_qa` loads the questions and
-`d2l.gold_chunk_ids` marks the chunks that answer each
-(:numref:`sec_lm_rag` shows both). Counted over all questions, the two
-retrievers come out close. Do they succeed on the same questions?
+在构建任何东西之前，我们先让 BM25 单独运行、再让嵌入器单独运行，都在本书问题集的 220 个可回答的开发问题上，看回答问题的段落是否在前十个之内。`d2l.BookRetriever`——本节结尾的检索器——已经在库里，它两者都提供；`d2l.book_qa` 加载问题，`d2l.gold_chunk_ids` 标出回答每个问题的分块（:numref:`sec_lm_rag` 展示两者）。在全部问题上计数，两个检索器结果接近。它们在同样的问题上成功吗？
 
 ```{.python .input #retrieval-opening}
 %%tab pytorch
@@ -258,52 +227,25 @@ for win, lose in (('bm25', 'dense'), ('dense', 'bm25')):
         print(f'  {m}: first relevant chunk at rank {rank or "> 10"}')
 ```
 
-They do not. The embedder succeeds on 0.99 of the questions and BM25 on
-0.96, a gap of about 3 points, yet on 11 of the 220, 5%, exactly one of the
-two succeeds: BM25 alone on 2, the embedder alone on 9. The cell prints the
-first question of each kind.
+并非如此。嵌入器在 0.99 的问题上成功，BM25 在 0.96 上，相差约 3 个点；然而在 220 个问题中的 11 个（5%）上，两者之中恰好只有一个成功：BM25 单独成功 2 个，嵌入器单独成功 9 个。该单元格打印了每种问题的第一个问题。
 
-The first is the case that worried us above: a question that names a
-function. It asks what the attention chapter's `softmax_weights` returns
-after multiplying the scores by `scale`, and BM25, which matches the rare
-name, ranks the passage that holds the function first. The embedder reads
-the question as being about attention scores and their scale, which it is,
-and fills its first ten places with passages on that subject, two of them
-from the very subsection that holds the function; the chunk with the code
-itself is not among them. The second question asks how accuracy is
-"computed" where its passage says "calculated based on correctness ... for
-all the pixels", a paraphrase that the embedder sees through, ranking the
-passage first, and a word count does not. One retriever matches words and
-the other matches topics, and each is fooled where the other is not.
+第一个正是我们上面担心的情形：一个点名函数的问题。它问注意力一章的 `softmax_weights` 在把分数乘以 `scale` 之后返回什么；BM25 匹配稀有名称，把持有该函数的段落排到第一。嵌入器把问题读作关于注意力分数及其 scale——事实也确实如此——于是用关于该主题的段落填满前十个位置，其中两个来自持有该函数的那个小节本身；含有代码本身的分块不在其中。第二个问题问 accuracy 是如何被“computed”的，而它的段落里写的是“calculated based on correctness ... for all the pixels”——一个嵌入器看得穿、词数看不穿的改写，嵌入器把它排第一。一个检索器匹配词语，另一个匹配主题，各自在对方受骗之处不受骗。
 
-## The Book as a Corpus
+## 书语料库
 :label:`subsec_lm_book_corpus`
 
-Every retrieval number in this chapter is measured on one collection. Most
-details of how it was built can be forgotten; two cannot, which part of the
-book it leaves out and how it splits the documents.
+本章的每个检索数字都测在同一集合上。其构建的大部分细节可以忘掉；有两个不行——它排除本书的哪一部分，以及它如何切分文档。
 
-### Contents and Cleaning
+### 内容与清洗
 
-The corpus is this book at one commit of its sources. The Language Models
-part is excluded: its notebooks hold the questions, answers and results of
-experiments on this corpus, and a retriever that could read them would answer
-a question by retrieving the question. The Attic, two older natural-language
-chapters that this part replaces, and the front matter are left out too. Each
-source file becomes one document under these cleaning rules:
+语料库是本书在某一提交处的源文件。语言模型部分被排除在外：它的 notebook 里保存着关于本语料库实验的问题、答案与结果，一个能读到它们的检索器会通过检索问题来回答问题。阁楼（Attic，即被本部分取代的两个更老的自然语言章节）与前言也被排除在外。每个源文件按下列清洗规则成为一个文档：
 
-- only the PyTorch code of each multi-framework cell is kept, so code does not
-  appear several times;
-- slide decks, exercises and cells of little more than imports are cut;
-- cross-references become the titles they point to, and citations are
-  removed, so a chunk reads as text;
-- mathematics stays in the text, but is removed from the copy that the word
-  index reads.
+- 只保留每个多框架单元格的 PyTorch 代码，让代码不重复出现；
+- 幻灯片、练习以及除了导入别无他物的单元格被裁掉；
+- 交叉引用变成它们所指向的标题，引用被移除，让分块读起来像正文；
+- 数学保留在正文中，但从词索引所读取的副本中移除。
 
-Library functions, not shown, apply these rules and cut each document into
-the *chunks* that the retrievers rank. The split into training, dev and
-test questions is made by document, by a hash of its name within each
-chapter, so no training question was drafted from a dev or test document.
+库函数（不在此展示）应用这些规则，并把每个文档切成检索器所排序的*分块*。训练、开发与测试问题的划分按文档、按每章内名字的哈希进行，因此没有任何训练问题出自开发或测试文档。
 
 ```{.python .input #retrieval-book-corpus-def}
 %%tab pytorch
@@ -346,7 +288,7 @@ def book_corpus(chunking='sections', *, size=256, overlap=0, source='hub',
     return d2l.BookCorpus(manifest, docs, chunks, tag)
 ```
 
-The next cell prints what the corpus's manifest records, and one chunk.
+下一个单元格打印语料库 manifest 所记录的内容，以及一个分块。
 
 ```{.python .input #retrieval-corpus}
 %%tab pytorch
@@ -371,24 +313,9 @@ assert all(c['text'] == FIXED.docs[c['doc_id']]['text'][
     c['char_start']:c['char_end']] for c in FIXED.chunks)
 ```
 
-The corpus holds 232 documents, 168 for training and 32 each for dev and
-test. The default chunking makes 5,324 chunks of at most 512 tokens, median
-364, the passages that :numref:`sec_lm_text_embeddings` searched. The
-manifest also counts the directories left out, by reason, and the 19
-cross-references whose targets lie outside the corpus. An id such
-as `sec512:chapter_transformers/kv-cache#001` names the chunking, the
-document and the position, so a stored result can name chunks without their
-text. Each chunk is read in three *views*, copies of its text prepared for
-one reader: `display` for a language model that answers, `dense` (code cells
-cut after 30 lines) for the embedder, and `sparse`, without the mathematics
-whose LaTeX would fill the word index with tokens such as `mathbf`.
+语料库有 232 个文档：168 个用于训练，开发与测试各 32 个。默认分块方式产生 5,324 个至多 512 词元的分块，中位数 364 词元——正是 :numref:`sec_lm_text_embeddings` 所检索的那些段落。manifest 还按原因统计了被排除的目录，以及 19 个目标落在语料库之外的交叉引用。一个像 `sec512:chapter_transformers/kv-cache#001` 这样的 id 指明了分块方式、文档与位置，因此存储的结果可以不带文本地指明分块。每个分块有三种*视图*：为回答问题的语言模型准备的 `display`、为嵌入器准备的 `dense`（代码单元格在 30 行之后被裁掉），以及为 BM25 准备的 `sparse`——去掉数学，因为其 LaTeX 会给词索引塞满 `mathbf` 之类的记号。
 
-How should a document be cut? *Section chunks* pack whole paragraphs, lists,
-equations and code cells under their heading, up to 512 tokens. *Fixed
-windows* take 256 tokens at a time, here 64 shared with the next window,
-wherever the boundary falls. This section retrieves section chunks; the
-windows are kept for :numref:`sec_lm_rag`, which compares how a language
-model answers from each. We cut one chapter introduction both ways.
+文档应当如何切分？*小节分块*在小节标题下打包整个段落、列表、方程与代码单元格，至多 512 词元。*定长窗口*每次取 256 词元，这里与下一个窗口共享 64 词元，无论边界落在何处。本节检索小节分块；窗口为 :numref:`sec_lm_rag` 保留——那一节比较语言模型从各自之中回答的效果。我们把一个章节导言两种方式各切一遍。
 
 ```{.python .input #retrieval-chunking-demo}
 %%tab pytorch
@@ -409,40 +336,24 @@ assert [(c['char_start'], c['char_end']) for c in d2l.chunk_sections(
                    if c['doc_id'] == doc['doc_id']]
 ```
 
-The section chunker returns the introduction's text and its list of
-resources as two chunks. Three of the four windows begin in the middle of a
-sentence.
+小节分块器把导言的文本与其资源清单作为两个分块返回。四个窗口中有三个从句子中间开始。
 
-### Measuring Retrieval
+### 测量检索
 
-The questions and the measures are those of
-:numref:`sec_lm_text_embeddings`, and so is the rule that decides relevance,
-with chunks in place of passages: a chunk is relevant if it covers at least
-half of an answering span, or if at least half of the chunk lies inside one.
-Because the rule works both ways, it treats a short chunk inside a long span
-and a long chunk around a short span alike. :numref:`tab_lm_ret_metrics`
-collects the measures for reference.
+问题与度量沿用 :numref:`sec_lm_text_embeddings`，决定相关性的是同一条规则，只是把段落换成分块：一个分块若覆盖至少一半的回答跨度，或至少一半落在某个跨度之内，即为相关。由于规则双向成立，它对长跨度里的短分块与短跨度周围的分块一视同仁。:numref:`tab_lm_ret_metrics` 汇总了各度量以备查阅。
 
-:Measures of a ranked list for one question; the reported value is the mean over questions. $r$ is the rank of the first relevant chunk, and $\mathrm{rel}_i$ is 1 if the chunk at rank $i$ is relevant and 0 otherwise.
+:一个问题排序列表的度量；报告的值是对所有问题的平均。$r$ 为第一个相关分块的排名，$\mathrm{rel}_i$ 在排名 $i$ 处的分块相关时为 1，否则为 0。
 :label:`tab_lm_ret_metrics`
 
-| measure | value for one question | rewards |
+| 度量 | 单问题取值 | 奖励 |
 |:--|:--|:--|
-| Recall@$k$ | 1 if $r \le k$, else 0 | an answer among the first $k$ chunks |
-| MRR@10 | $1/r$ if $r \le 10$, else 0 | the first relevant chunk near the top |
-| nDCG@10 | $\sum_{i \le 10} \mathrm{rel}_i / \log_2(i + 1)$, divided by its value for the best order | every relevant chunk near the top |
+| 召回率@$k$ | $r \le k$ 时为 1，否则为 0 | 前 $k$ 个分块中有答案 |
+| MRR@10 | $r \le 10$ 时为 $1/r$，否则为 0 | 首个相关分块靠近顶部 |
+| nDCG@10 | $\sum_{i \le 10} \mathrm{rel}_i / \log_2(i + 1)$，除以最优排序时的取值 | 每个相关分块都靠近顶部 |
 
-Recall@$k$, which the `trec_eval` tool calls success@$k$, matters most to a
-system that hands the first $k$ chunks to a language model; nDCG@10 matters
-to a reader who stops early. Recall@10 also grows with the size of a chunk,
-so it cannot compare chunkings.
+对把前 $k$ 个分块交给语言模型的系统而言，召回率@$k$（`trec_eval` 工具称之为 success@$k$）最为要紧；对提前停止的读者而言，nDCG@10 要紧。召回率@10 还随分块大小增长，因此它无法比较不同的分块方式。
 
-Three small questions check the definitions by hand, and our
-`d2l.retrieval_metrics` against `pytrec_eval`, the Python binding of
-`trec_eval`. Question 0 has one relevant chunk, at rank 3: Recall@1 is 0,
-Recall@5 is 1, MRR is $1/3$ and nDCG@10 is $1/\log_2 4 = 0.5$. Question 1
-has two, at ranks 1 and 4; its nDCG@10 is worth computing before reading
-on. Question 2's chunk was not retrieved, and every measure is 0.
+三个小问题手工核对定义，并核对我们的 `d2l.retrieval_metrics` 与 `pytrec_eval`——`trec_eval` 的 Python 绑定。问题 0 有一个相关分块，在第 3 名：召回率@1 为 0，召回率@5 为 1，MRR 为 $1/3$，nDCG@10 为 $1/\log_2 4 = 0.5$。问题 1 有两个，在第 1 与第 4 名；其 nDCG@10 值得在读下去之前算一算。问题 2 的分块未被检索到，所有度量均为 0。
 
 ```{.python .input #retrieval-metrics-demo}
 %%tab pytorch
@@ -467,37 +378,18 @@ for i, q in enumerate(qrel):
         'success_1', 'success_5', 'recip_rank', 'ndcg_cut_10')])
 ```
 
-Question 1's nDCG@10 is $(1 + 1/\log_2 5)/(1 + 1/\log_2 3) = 0.877$, below 1
-because its second chunk sits at rank 4 instead of 2. Both columns agree, and
-the cell asserts it.
+问题 1 的 nDCG@10 为 $(1 + 1/\log_2 5)/(1 + 1/\log_2 3) = 0.877$，小于 1 是因为它的第二个分块落在第 4 名而非第 2 名。两列一致，单元格也断言了这一点。
 
-## Word Indexes and BM25
+## 词索引与 BM25
 :label:`subsec_lm_bm25`
 
-The oldest way to find a passage is printed at the back of every textbook: an
-index that lists, for every word, the pages on which it appears. The word
-index of a search engine does the same and adds a rule for which pages to
-read first.
+找到一个段落的最老办法印在每本教科书的最后：一份为每个词列出其出现页码的索引。搜索引擎的词索引做的相同的事，并附加一条决定先读哪些页的规则。
 
-### The Inverted Index
+### 倒排索引
 
-Write the index as a matrix $\mathbf{W}$ with one row for every term of the
-vocabulary and one column for every chunk, and $W_{td} > 0$ only if term $t$
-occurs in chunk $d$. Stored row by row as a sparse matrix, row $t$ lists the
-chunks that contain $t$. A chunk is a list of words; the index turns this
-around into a list of chunks for every word, hence the name *inverted
-index*. If $\mathbf{n}$ counts how often each term occurs in the question,
-the scores of all chunks are one sparse product,
-$\mathbf{n}^\top \mathbf{W}$, which touches only the rows of the question's
-terms: a question of ten words reads ten lists and leaves the rest of the
-index alone, however large the corpus.
+把索引写成矩阵 $\mathbf{W}$：每行对应词表中的一个词，每列对应一个分块，仅当词 $t$ 出现在分块 $d$ 中时 $W_{td} > 0$。按行存储为稀疏矩阵时，第 $t$ 行列出包含 $t$ 的分块。一个分块是词的列表；索引把它反过来，变成每个词的分块列表——这就是*倒排索引*之名的由来。若 $\mathbf{n}$ 统计每个词在问题中出现的次数，所有分块的分数就是一次稀疏乘积 $\mathbf{n}^\top \mathbf{W}$，只触及问题所涉词的那几行：一个十个词的问题读十张列表，而无论语料库多大，索引其余部分原封不动。
 
-What counts as a term needs care in a technical book. `bm25_tokenize` keeps
-lower-cased words and numbers, without stemming. An identifier is kept
-whole and also split at dots, underscores and capitals:
-`d2l.book_corpus` also yields `d2l`, `book` and `corpus`, and
-`BookRetriever` yields `book` and `retriever`. A question that names part
-of an identifier still matches.
+什么算作一个词，在技术书中需要小心。`bm25_tokenize` 保留小写化的词与数字，不作词干还原。一个标识符被整词保留，也按点、下划线与大写字母切分：`d2l.book_corpus` 还会给出 `d2l`、`book` 与 `corpus`，`BookRetriever` 给出 `book` 与 `retriever`。一个点名标识符一部分的问题仍然能匹配。
 
 ```{.python .input #retrieval-bm25-tokenize}
 %%tab pytorch
@@ -522,41 +414,20 @@ def bm25_tokenize(text, split_identifiers=True):
     return out
 ```
 
-### The BM25 Score
+### BM25 分数
 
-Which numbers go into $\mathbf{W}$? A word that occurs in few chunks says more
-than one that occurs in all of them. A chunk that uses a word five times is
-more about it than one that uses it once, but not five times more. And a long
-chunk contains many words by chance. BM25 turns each intuition into a factor:
+哪些数字进入 $\mathbf{W}$？一个只出现在少数分块中的词比出现在所有分块中的词更有信息量。一个用某个词五次的分块比只用一次的更关于这个词，但并非五倍之多。而长分块凭巧合包含许多词。BM25 把每条直觉变成一个因子：
 
 $$
 W_{td} = \mathrm{idf}(t)\, \frac{\mathrm{tf}_{td}}{\mathrm{tf}_{td} + k_1 \left(1 - b + b\, |d| / \overline{|d|}\right)}, \qquad \mathrm{idf}(t) = \log\left(1 + \frac{N - \mathrm{df}_t + 0.5}{\mathrm{df}_t + 0.5}\right).
 $$
 :eqlabel:`eq_lm_bm25`
 
-Here $\mathrm{tf}_{td}$ counts term $t$ in chunk $d$, $|d|$ is the length of
-the chunk and $\overline{|d|}$ the mean length, $N$ is the number of chunks
-and $\mathrm{df}_t$ the number that contain $t$. A chunk's score sums
-$W_{td}$ over the question's terms.
+这里 $\mathrm{tf}_{td}$ 统计词 $t$ 在分块 $d$ 中的出现次数，$|d|$ 是分块长度，$\overline{|d|}$ 是平均长度，$N$ 是分块总数，$\mathrm{df}_t$ 是包含 $t$ 的分块数。一个分块的分数是它对问题中各词 $W_{td}$ 之和。
 
-A few numbers show what each factor does. For a chunk of average length
-the fraction is $\mathrm{tf}/(\mathrm{tf} + k_1)$: at $k_1 = 1.2$ one occurrence
-contributes 0.45 of the idf, two 0.63, five 0.81, and no number of
-repetitions more than the whole idf. The parameter $b$ scales $k_1$ with the
-length: at $b = 0.75$ a chunk twice the average length faces
-$1.2 \times 1.75 = 2.1$, and one occurrence contributes 0.32. Among the
-book's 5,324 chunks, a term in one chunk has idf
-$\log(1 + 5323.5/1.5) \approx 8.2$, a term in half of them
-$\log 2 \approx 0.69$. The 1 inside the logarithm, Lucene's choice, keeps
-the weight of a very common term from turning negative.
+几个数字展示每个因子的作用。对平均长度的分块，该分数为 $\mathrm{tf}/(\mathrm{tf} + k_1)$：$k_1 = 1.2$ 时一次出现贡献 idf 的 0.45，两次 0.63，五次 0.81，而无论重复多少次都不超过整个 idf。参数 $b$ 让 $k_1$ 随长度变化：$b = 0.75$ 时一个两倍于平均长度的分块面对 $1.2 \times 1.75 = 2.1$，一次出现只贡献 0.32。在本书 5,324 个分块中，一个只出现在一个分块中的词有 idf $\log(1 + 5323.5/1.5) \approx 8.2$，出现在一半分块中的词有 $\log 2 \approx 0.69$。对数里的 1 是 Lucene 的选择，它让极常见词的权重不至于变负。
 
-The formula looks fussier than it is: its constants are conventions, and
-the three intuitions are what to remember. The fraction itself is a simple
-curve standing in for a crude model, in which the count of a word follows one of two Poisson distributions
-depending on whether the document is about the word
-:cite:`Robertson.Zaragoza.2009`. That so simple a formula is still hard to
-beat says that on text like this book, a passage that answers a question
-usually shares the question's rarest words.
+公式看起来比实际更繁琐：它的常数是惯例，要记住的是三条直觉。分数本身是一条简单曲线，代替一个粗略模型——其中词的出现次数取决于文档是否关于该词而服从两个泊松分布之一 :cite:`Robertson.Zaragoza.2009`。如此简单的公式至今难以被击败，说明在像本书这样的文本上，回答问题的段落通常共享问题中最稀有的词。
 
 ```{.python .input #retrieval-bm25-def}
 %%tab pytorch
@@ -602,9 +473,7 @@ class BM25Index:
         return ids, s[ids]
 ```
 
-We check `BM25Index` against `bm25s`, a fast BM25 library whose `lucene`
-variant computes :eqref:`eq_lm_bm25`. We give it our tokens, so that only
-the scoring is compared, and score 200 training questions both ways.
+我们用 `bm25s`——一个快速 BM25 库，其 `lucene` 变体计算 :eqref:`eq_lm_bm25`——来核对 `BM25Index`。我们给它我们的词元，因此只比较打分；两种方式对 200 个训练问题打分。
 
 ```{.python .input #retrieval-bm25-oracle}
 %%tab pytorch
@@ -630,17 +499,11 @@ print(f'rank-1 agreement {np.mean(agree):.3f} on {len(agree)} questions; '
 assert np.mean(agree) >= 0.99 and worst <= 1e-4
 ```
 
-The two put the same chunk first for all 200 questions, and their scores
-agree to $4 \times 10^{-7}$ relative.
+两者在全部 200 个问题上把同样的分块排第一，它们的分数在相对误差 $4 \times 10^{-7}$ 之内一致。
 
-### Tuning on Training Questions
+### 在训练问题上调参
 
-$k_1 = 1.2$ and $b = 0.75$ are customary defaults, Lucene's among them. Do
-they suit a technical book? We search a grid of $k_1$, $b$ and identifier
-splitting on the 5,614 training questions, never on dev: a setting chosen on
-the questions it is scored on reports its own luck as a gain. The rule takes
-the highest Recall@10, then nDCG@10, then the setting nearest the defaults.
-`BookRetriever` stores the choice, and the cell asserts that the two agree.
+$k_1 = 1.2$ 与 $b = 0.75$ 是惯用的默认值，Lucene 的默认值也在其中。它们适合一本技术书吗？我们在 5,614 个训练问题上搜索 $k_1$、$b$ 与标识符切分的网格，绝不用开发问题：在被评分的问题上选定的设置会把自己的运气报告为增益。规则取最高的召回率@10，其次 nDCG@10，然后取最接近默认值者。`BookRetriever` 存储这一选择，单元格断言两者一致。
 
 ```{.python .input #retrieval-bm25-tune}
 %%tab pytorch
@@ -686,15 +549,7 @@ assert BM25_BEST == d2l.BookRetriever.BM25_PARAMS, \
     'the stored BM25 parameters of BookRetriever differ from this choice'
 ```
 
-The grid hardly moves: Recall@10 lies between 0.915 and 0.934 over all 24
-settings. The length normalization matters most, one to two points from
-$b = 0.4$ to 0.9, and splitting identifiers moves no entry by as much as
-0.004. The rule chooses $k_1 = 1.2$ and $b = 0.9$ with splitting, a stronger
-length normalization than the default, for chunks that run from 14 tokens to
-512. A grid this flat leaves little room, and we should not expect the choice
-to show on dev. The next cell ranks the dev questions under the chosen and
-the default parameters, keeping 100 chunks per question for fusion, and
-times BM25.
+网格几乎不动：全部 24 个设置下召回率@10 介于 0.915 与 0.934 之间。长度归一化影响最大，从 $b = 0.4$ 到 0.9 差一到两个点；标识符切分在任何设置上都不使任何一项移动 0.004 以上。规则选出 $k_1 = 1.2$、$b = 0.9$ 并切分标识符——比默认更强的长度归一化，对从 14 词元到 512 词元的分块。这样一个平坦的网格没有多少余地，我们不应指望这一选择在开发问题上显效。下一个单元格用选定参数与默认参数对开发问题排序，为融合保留每个问题 100 个分块，并计时 BM25。
 
 ```{.python .input #retrieval-bm25-dev}
 %%tab pytorch
@@ -723,37 +578,18 @@ for name in RANKED:
           f'question with tokenization')
 ```
 
-The tuning changes nothing that the dev questions can see: both settings
-put a relevant chunk among the first ten for 0.96 of them. BM25 answers a
-dev question in about 0.2 ms on one CPU core, tokenization included, under
-either setting.
+调参对开发问题看不出任何变化：两种设置下都有 0.96 的问题在前十个之内找到相关分块。无论哪种设置，BM25 在一个 CPU 核上含分词约 0.2 ms 回答一个开发问题。
 
-Both choices of this subsection, which strings count as terms and how a
-count becomes a weight, were made by hand. Learned sparse retrieval keeps
-the inverted index but lets an encoder choose the terms and their weights,
-including words the chunk never uses (:numref:`sec_lm_encoders_fr`).
+本小节的两个选择——哪些字符串算作词、如何让计数变成权重——都是手工做出的。学习的稀疏检索保留倒排索引，但让编码器选择词及其权重，包括分块从未使用过的词（:numref:`sec_lm_encoders_fr`）。
 
-## Dense Retrieval, Fusion and Reranking
+## 稠密检索、融合与重排
 :label:`subsec_lm_dense_hybrid`
 
-The word index misses paraphrases, and the embedder misses rare exact words.
-What does the dense search cost, how can the two lists be combined, and what
-does a slower model that reads question and passage together add?
+词索引漏掉改写，嵌入器漏掉稀有的精确词。稠密检索的代价几何？两份列表如何合并？一个把问题与段落放在一起阅读的较慢模型又能增加什么？
 
-### The Flat Scan
+### 平铺扫描
 
-Let $\mathbf{X} \in \mathbb{R}^{N \times m}$ hold the unit vectors of the $N$
-chunks, $m = 1{,}024$ coordinates each, and
-$\mathbf{Q} \in \mathbb{R}^{B \times m}$ those of $B$ questions. All cosines
-are one product, $\mathbf{S} = \mathbf{Q}\mathbf{X}^\top$, followed by the ten
-largest entries of each row. It costs $2NmB$ floating-point operations and
-reads $\mathbf{X}$ once, two bytes per entry in float16, so one question
-performs one operation per byte read. That is far too little arithmetic for
-a GPU: an RTX 4090 needs about 160 operations per byte read before its
-arithmetic, rather than its memory, sets the pace (the roofline model of
-:numref:`sec_perf_model`). A scan for one question is therefore limited by
-memory, while a batch of questions shares each vector it reads. The cell
-first checks the stored chunk vectors against 64 chunks encoded again.
+设 $\mathbf{X} \in \mathbb{R}^{N \times m}$ 存放 $N$ 个分块的单位向量，每个 $m = 1{,}024$ 个坐标，$\mathbf{Q} \in \mathbb{R}^{B \times m}$ 存放 $B$ 个问题的单位向量。全部余弦就是一次乘积 $\mathbf{S} = \mathbf{Q}\mathbf{X}^\top$，随后取每行的十个最大项。它耗费 $2NmB$ 次浮点运算并读取一次 $\mathbf{X}$——float16 下每项两字节——于是每个问题每读一字节只做一次运算。这对 GPU 而言算术太少：一张 RTX 4090 在算术（而非内存）决定节奏之前需要每读一字节约 160 次运算（:numref:`sec_perf_model` 的屋顶线模型）。因此对一个问题的扫描受内存限制，而一批问题共享它们读到的每个向量。该单元格先用 64 个重新编码的分块核对存储的分块向量。
 
 ```{.python .input #retrieval-dense}
 %%tab pytorch
@@ -803,13 +639,7 @@ for name in ('BM25', 'dense'):
     print(f'{name}: dev Recall@10 {boot(r10)}, {MS[name]:.2f} ms per question')
 ```
 
-The re-encoded chunks agree with the stored vectors to a cosine of 0.9998.
-With the 220 dev questions encoded in one batch, dense retrieval takes about
-1 ms per question, and both retrievers reproduce the Recall@10 of the
-opening cell. How much of that is the scan? We time the scan alone, for one
-question and for all 220 at once, on two matrices. The book's, 11 MB, fits
-in the GPU's 72 MB second-level cache; a synthetic matrix of $2^{17}$ random
-unit vectors, 256 MiB, has to come from memory on every scan.
+重新编码的分块与存储向量的一致性达到余弦 0.9998。220 个开发问题一次性编码后，稠密检索每问约 1 ms，两个检索器都复现了开篇单元格的召回率@10。其中有多少是扫描本身？我们对扫描单独计时——单问一次、220 问一次——在两个矩阵上。本书的 11 MB 装得进 GPU 的 72 MB 二级缓存；一个 $2^{17}$ 个随机单位向量的合成矩阵（256 MiB）每次扫描都要从内存取回。
 
 ```{.python .input #retrieval-dense-timing}
 %%tab pytorch
@@ -850,38 +680,20 @@ for name, Xm in MATRICES.items():
 del MATRICES
 ```
 
-For the book the scan is negligible. One question takes about 0.05 ms, mostly
-the fixed cost of launching the kernels and waiting for them, and all 220
-together about 0.1 ms. Nearly all of the millisecond above is the encoder's
-forward pass over the questions, and no index could make dense search over
-the book noticeably faster.
+对本书而言扫描可以忽略。单问约 0.05 ms，主要是启动核与等待的固定开销；220 问合计约 0.1 ms。上面的毫秒几乎全是编码器对问题的前向传播，任何索引都无法让本书的稠密检索明显更快。
 
-A matrix that does not fit in the cache behaves as the roofline predicts.
-One question reads the synthetic matrix at about 800 GB/s, four-fifths of
-the card's bandwidth, in 0.33 ms. A batch of 220 questions performs about
-220 operations per byte, past the ridge, so now arithmetic sets the bound.
-The batch takes about 0.7 ms, at about half the card's peak rate: 0.003 ms
-per question, because each vector read serves all 220.
+一个装不进缓存的矩阵的表现与屋顶线预测一致。单问以约 800 GB/s 读取合成矩阵——约为该卡带宽的五分之四——耗时 0.33 ms。220 问一批每字节约 220 次运算，越过拐点，于是算术设定了界限。这批耗时约 0.7 ms，约为该卡峰值速率的一半：每问 0.003 ms，因为每个读到的向量服务于全部 220 个问题。
 
-### Fusion
+### 融合
 
-Neither list contains the other, so we combine them. *Reciprocal-rank fusion*
-(RRF) :cite:`Cormack.Clarke.Buettcher.2009` ignores the scores and gives
-a chunk $d$ the score
+两份列表互不包含，于是我们合并它们。*倒数排名融合*（reciprocal-rank fusion, RRF） :cite:`Cormack.Clarke.Buettcher.2009` 忽略分数，给分块 $d$ 的分数为
 
 $$
 s(d) = \sum_{r} \frac{1}{k + \mathrm{rank}_r(d)},
 $$
 :eqlabel:`eq_lm_rrf`
 
-summed over the rankings $r$ that contain $d$. The original paper fixed
-$k = 60$ in a pilot experiment, found it near-optimal but not critical, and
-never tuned it again; we keep it. A chunk first in
-one list and third in the other scores $1/61 + 1/63 \approx 0.0323$, a chunk
-first in one list only $1/61 \approx 0.0164$: agreement beats a single first
-place. Rank 10 scores only 13% less than rank 1, so RRF is close to a vote
-among the lists with a mild preference for early ranks. Needing ranks only, it
-fuses a BM25 score of 9 with a cosine of 0.6 without asking what either means.
+对包含 $d$ 的各排名 $r$ 求和。原论文在试点实验中固定 $k = 60$，发现接近最优但非关键，此后从未再调；我们沿用之。在一份列表第一、另一份第三的分块得 $1/61 + 1/63 \approx 0.0323$，只在一份列表第一的得 $1/61 \approx 0.0164$：一致胜过单独第一。第 10 名只比第 1 名低 13%，因此 RRF 接近于各列表之间的投票，只是略微偏好靠前的排名。它只需要排名，因此能把 BM25 的 9 分与余弦 0.6 融合，而不必问两者各是什么意思。
 
 ```{.python .input #retrieval-rrf-def}
 %%tab pytorch
@@ -899,13 +711,7 @@ def rrf_fuse(rankings, k=60, weights=None):
     return sorted(score.items(), key=lambda x: (-x[1], first[x[0]]))
 ```
 
-Scores themselves cannot simply be added: on their raw scales the sum would be
-BM25's ranking with a little noise. The weighted alternative first *z-scores*
-each list, subtracting its mean over the chunks and dividing by its standard
-deviation, then adds $\lambda$ times the dense score and $1 - \lambda$ times
-the BM25 score, with $\lambda$ chosen on training questions. The cell also
-computes the recall of an oracle that takes, for each question, whichever
-retriever finds a relevant chunk.
+分数本身不能简单相加：在其原始量纲上求和就是带一点噪声的 BM25 排名。加权替代方案先对每份列表做 *z 分数化*——减去其对各分块的均值，除以其标准差——再加 $\lambda$ 倍稠密分数与 $1 - \lambda$ 倍 BM25 分数，$\lambda$ 在训练问题上选定。该单元格还计算一个 oracle 的召回率：对每个问题取找到相关分块的那个检索器。
 
 ```{.python .input #retrieval-fusion}
 %%tab pytorch
@@ -953,39 +759,19 @@ print(f'found by exactly one of BM25 and dense: '
       f'{boot(np.maximum(b10, d10))}')
 ```
 
-The weight chosen is $\lambda = 0.7$, mostly dense. Both fusions keep the
-embedder's Recall@10 of 0.99 and rank at least as well as the better of the
-two lists: nDCG@10 is 0.86 for RRF and 0.88 for the weighted sum, against
-0.82 for BM25 and 0.81 for the embedder. The weighted sum is a little ahead
-of RRF, but only with a weight tuned on training questions; RRF needs none,
-which is why the retriever at the end of this section uses it. The oracle
-shows how much the two lists hold together: it finds a relevant chunk among the first ten for every
-question. Fusion finds one for every question too, but only within its first
-100.
+选定的权重为 $\lambda = 0.7$，以稠密为主。两种融合都保住嵌入器的召回率@10（0.99），且排名不劣于两份列表中较好的一份：nDCG@10 为 RRF 0.86、加权和 0.88，而 BM25 0.82、嵌入器 0.81。加权和略胜 RRF，但只在用训练问题调过权重时；RRF 无需任何调参——这正是本节末尾的检索器采用它的原因。oracle 显示两份列表合起来能握住多少：它在前十个之内为每个问题找到相关分块。融合也为每个问题找到一个，但只在它的前 100 个之内。
 
-### Reranking
+### 重排
 
-Both retrievers so far encode question and chunk separately. Such a
-*bi-encoder* computes every chunk vector once, before any question arrives,
-but the vector of a chunk must anticipate every question anyone might ask. A
-cross-encoder, like the MNLI classifier of :numref:`sec_lm_bert`, reads
-question and chunk together as one input and scores the pair. Its
-attention can connect a word of the question with the sentence that answers
-it, at the cost of one forward pass per pair, so it can only reorder a short
-list that a bi-encoder found :cite:`Nogueira.Cho.2019`.
+至此两个检索器都分别编码问题与分块。这种*双编码器*在任何问题到来之前就把每个分块向量算好，但一个分块的向量必须预料任何人可能问到的问题。交叉编码器，如 :numref:`sec_lm_bert` 的 MNLI 分类器，把问题与分块作为一个输入一起读取，并对这对打分。它的注意力可以把问题中的一个词与回答它的句子连接起来，代价是每对一次前向传播，因此它只能重排双编码器找到的短列表 :cite:`Nogueira.Cho.2019`。
 
-Qwen3-Reranker-0.6B is a decoder used as a cross-encoder. Its prompt states an
-instruction, the question and the chunk, and asks for "yes" or "no". The score
-is the label scoring of :numref:`subsec_lm_label_reader` with two labels,
+Qwen3-Reranker-0.6B 是一个被当作交叉编码器使用的解码器。它的提示给出指令、问题与分块，并要求回答“yes”或“no”。分数是 :numref:`subsec_lm_label_reader` 的标签打分，取两个标签，
 
 $$
 P(\text{yes}) = \frac{e^{z_{\text{yes}}}}{e^{z_{\text{yes}}} + e^{z_{\text{no}}}},
 $$
 
-where $z_{\text{yes}}$ and $z_{\text{no}}$ are the logits of the two tokens:
-the probability of "yes" with every other answer ruled out.
-`rerank_yes_no` builds the prompt of the model card and cuts the chunk so the
-prompt fits into 1,024 tokens.
+其中 $z_{\text{yes}}$ 与 $z_{\text{no}}$ 是两个 token 的 logits：在排除其他一切答案后“yes”的概率。`rerank_yes_no` 构造模型卡上的提示，并把分块裁到 1,024 词元以内。
 
 ```{.python .input #retrieval-rerank-def}
 %%tab pytorch
@@ -1012,17 +798,7 @@ def rerank_yes_no(model, tokenizer, query, docs, instruction=None,
     return torch.exp(lp[:, 0]).numpy()
 ```
 
-The reranker reads each chunk in the dense view and each question with the
-embedder's task, `d2l.BOOK_TASK`, the sentence about web search queries that
-both model cards give as their default. We wrote no task of our own for it:
-the instruction we first wrote for the book made the embedder rank worse
-(:numref:`subsec_lm_emb_llm`), and a wording for the reranker would have to
-be chosen on training questions in the same way. We rerank the first 20 and
-the first 100 fused chunks; the scores for 100, which take minutes to
-compute, come stored. A reranker only permutes the chunks it is given, so
-reranking the first 20 leaves Recall@20 and Recall@100 where they were. A
-table in which reranking the first 20 raises Recall@100 has measured
-something else.
+重排器以稠密视图读取每个分块，并以嵌入器的任务——`d2l.BOOK_TASK`，两个模型卡都作为默认给出的、关于网络搜索问题的句子——读取每个问题。我们没有为它写自己的任务：我们最初为书写的那条指令让嵌入器排名变差（:numref:`subsec_lm_emb_llm`），而重排器的措辞同样要在训练问题上选定。我们重排前 20 与前 100 个融合分块；100 个的分数——耗时数分钟——来自存储。重排器只重新排列它得到的分块，因此重排前 20 让召回率@20 与召回率@100 原封不动。一张“重排前 20 提升召回率@100”的表测量的是别的东西。
 
 ```{.python .input #retrieval-rerank}
 %%tab pytorch
@@ -1084,26 +860,13 @@ del reranker
 d2l.lm_free()
 ```
 
-Reranking 20 chunks takes about a quarter of a second per question on the
-GPU, and 100 chunks about 1.2 s. That makes the reranker the expensive stage by far:
-BM25, the embedder and fusion together took about a millisecond per
-question, with the questions encoded in one batch. The stored scores match
-a live run to the printed digits.
+在 GPU 上重排 20 个分块每问约四分之一秒，100 个约 1.2 s。这使重排器成为迄今最昂贵的阶段：BM25、嵌入器与融合合计每问约一毫秒（问题一次性编码）。存储的分数与实时运行在打印出的位数上一致。
 
-Late interaction lies between the two designs: it stores a vector for
-every token of every chunk and matches them against the question's token
-vectors at search time (:numref:`sec_lm_encoders_fr`).
+晚期交互介于两种设计之间：它为每个分块的每个 token 存一个向量，在检索时与问题的 token 向量匹配（:numref:`sec_lm_encoders_fr`）。
 
-### Comparing the Retrievers
+### 比较检索器
 
-The next cell prints every retriever's measures with intervals over
-documents, the time per question, and paired differences on the same
-questions. It also splits the questions in two. An *identifier question* is
-one whose question or reference answer contains code, such as a dotted name
-or a call; 80 of the 220 are. They come from only 28 documents, too few
-to resample, so for them a sign-flip test decides: it flips the sign of each
-document's mean difference at random and asks how often the total lies as
-far from zero as the observed one.
+下一个单元格打印每个检索器的各度量（含按文档的区间）、每问耗时，以及在同一问题上的配对差值。它还把问题分成两类。*标识符问题*是问题或参考答案中含有代码的问题，如带点的名字或一次调用；220 个中有 80 个。它们只来自 28 个文档，太少而无法重采样，因此用符号翻转检验决定：随机翻转每个文档的均值差符号，问总和与观测的一样远离零的频率有多高。
 
 ```{.python .input #retrieval-stack}
 %%tab pytorch
@@ -1156,75 +919,28 @@ for ax, k in zip(axes, ('recall@10', 'ndcg@10')):
                        f'dev {k}', axes=ax)
 ```
 
-Over all questions the embedder finds a relevant chunk among the first ten
-for about 3 points more of the questions than BM25, an interval from 0.5 to
-6 points, and the two rank equally well: their nDCG@10 differ by 0.01,
-within noise. The split shows where each is stronger. On the other
-questions the embedder finds 6 points more, an interval that excludes zero.
-On the identifier questions the two find a relevant chunk about equally
-often (BM25 two questions more), but BM25 ranks it higher, by about 0.09 in
-nDCG@10, a difference the sign-flip test rejects as chance (p 0.007). The
-opening cell showed why in a single question: the embedder places the
-passage about a function among other passages on the same subject, while
-the function's exact name lifts it to the top for BM25.
+在全部问题上，嵌入器比 BM25 多约 3 个点在前十个之内找到相关分块，区间 0.5 到 6 个点，而两者排名同样好：nDCG@10 相差 0.01，在噪声之内。分组显示各自强在何处。在另一类问题上嵌入器多 6 个点，区间不含零。在标识符问题上两者几乎同样频繁地找到相关分块（BM25 多两个问题），但 BM25 把它排得更高——nDCG@10 约高 0.09——这个差异被符号翻转检验拒绝为偶然（p 0.007）。开篇单元格在一个问题上显示了原因：嵌入器把关于某个函数的段落与同主题的其他段落排在一起，而该函数的确切名字为 BM25 把它抬到顶部。
 
-Fusion keeps the embedder's recall and ranks better than either list. It
-beats the embedder by about 0.05 in nDCG@10 and BM25 by 0.04, both
-intervals excluding zero, and it puts a relevant chunk first for 80% of
-the questions, against 76% for BM25 and 70% for the embedder. Reranking the
-first 20 improves the ranking again. It adds about 0.03 to fusion's
-nDCG@10, an interval from 0.005 to 0.05 and a fifth of the remaining
-distance to a perfect ranking, and lifts that 80% to 84%. The plot shows
-the same: the retrievers differ little in Recall@10 (left) and more in
-nDCG@10 (right).
+融合保住嵌入器的召回率，排名优于两份列表。它比嵌入器 nDCG@10 高约 0.05，比 BM25 高 0.04，两个区间都不含零；它为 80% 的问题把相关分块排第一，而 BM25 为 76%、嵌入器为 70%。重排前 20 再次改善排名。它给融合的 nDCG@10 增加约 0.03，区间 0.005 到 0.05，为距完美排名剩余距离的五分之一，并把那 80% 抬到 84%。图显示同样的事：检索器在召回率@10（左）上差别不大，而在 nDCG@10（右）上差别更大。
 
-Two changes gained nothing, and both had no room to gain. Tuning BM25 did
-not change dev Recall@10 on a single question, as the flat grid predicted.
-Reranking
-100 chunks instead of 20 did not move nDCG@10 and took five times as long,
-because for all but one question the first 20 fused chunks already hold a
-relevant one.
+两个改动没有增益，两者都没有增益的余地。在 BM25 上调参没有改变任何一个开发问题的召回率@10，正如平坦的网格所料。把重排从 20 个分块改为 100 个没有移动 nDCG@10，却多花五倍时间，因为除了一个问题之外，前 20 个融合分块已经持有相关分块。
 
-"Dense retrieval beats BM25" is a claim about a corpus, a question set and a
-model. Our questions were drafted from the book's passages and reuse their
-rare words (:numref:`sec_lm_text_embeddings`), which makes counting words a
-very high floor. The BEIR benchmark :cite:`Thakur.Reimers.Ruckle.ea.2021` found
-dense retrievers trained on one collection often below BM25 on another. The
-advice that survives both is to keep the word index and fuse instead of
-choosing: running both and fusing them costs about a millisecond per
-question and covers both kinds of failure.
+“稠密检索胜过 BM25”是关于一个语料库、一个问题集与一个模型的断言。我们的问题从本书的段落起草并复用其中的稀有词（:numref:`sec_lm_text_embeddings`），这让数词成为一个极高的下限。BEIR 基准测试 :cite:`Thakur.Reimers.Ruckle.ea.2021` 发现，在一个集合上训练的稠密检索器在另一个集合上常常低于 BM25。两个断言都幸存下来的建议是保留词索引并融合而非二选一：两者都跑再融合，每问约一毫秒，覆盖两种失败。
 
-## Approximate Nearest Neighbors
+## 近似最近邻
 :label:`subsec_lm_ann`
 
-For the book, the flat scan needs no help, but its cost grows with the
-collection. The synthetic matrix of 131,072 vectors already took 0.33 ms per
-question on the GPU. A hundred million web passages, at 1,024 coordinates
-of two bytes each, hold about 200 GB of vectors; scanning them would take
-about a quarter of a second per question, if they fitted on the card at
-all. We build two approximate indexes from scratch, use a third through
-Faiss, a C++ library of vector indexes with a Python interface, and measure
-all three on a larger collection.
+对本书而言平铺扫描无需帮手，但其代价随集合增长。131,072 个向量的合成矩阵在 GPU 上已每问 0.33 ms。一亿个网络段落、每 1,024 个坐标各两字节，共约 200 GB 向量；若装得进卡，扫描每问约需四分之一秒。我们从零构建两个近似索引，通过 Faiss——一个带 Python 接口的 C++ 向量索引库——使用第三个，并在更大的集合上测量三者。
 
-### Inverted Files
+### 倒排文件
 
-The first index is the word index again, with clusters in place of words.
-k-means cuts the space into $n_{\text{list}}$ cells, each holding the vectors
-nearest to one centroid, and the vectors are stored grouped by cell. A
-question finds its $n_{\text{probe}}$ nearest centroids and scans only their
-cells. With cells of equal size it compares
+第一个索引又是词索引，只是用聚类代替词。k-means 把空间切成 $n_{\text{list}}$ 个单元，每个单元持有最接近一个质心的向量，向量按单元分组存储。一个问题找到其 $n_{\text{probe}}$ 个最近质心，只扫描它们的单元。单元等大时，它比较
 
 $$
 n_{\text{list}} + n_{\text{probe}}\, \frac{N}{n_{\text{list}}}
 $$
 
-vectors instead of $N$: the centroids, then the probed cells. What the index
-gives up is exactness: a neighbor just across the border of an unprobed
-cell is never seen (right of :numref:`fig_lm_ivf_pq`). `kmeans` alternately
-assigns each vector to its nearest centroid and moves each centroid to the
-mean of its vectors (Lloyd's algorithm), starting from k-means++ seeds,
-which spread the first centroids apart. `IVFIndex` stores the vectors cell
-by cell and scans the probed cells exactly.
+个向量而非 $N$ 个：先是质心，再是被探测的单元。索引放弃的是精确性：一个恰好落在未被探测单元边界之外的近邻永远看不到（:numref:`fig_lm_ivf_pq` 右侧）。`kmeans` 交替地把每个向量指派给最近质心、把每个质心移向其向量均值（Lloyd 算法），从 k-means++ 种子出发——它把最初的质心彼此分开。`IVFIndex` 逐单元存储向量并精确扫描被探测的单元。
 
 ```{.python .input #retrieval-kmeans-ivf-def}
 %%tab pytorch
@@ -1304,103 +1020,43 @@ class IVFIndex:
         return D, I
 ```
 
-### Product Quantization
+### 乘积量化
 
-An inverted file still stores every vector in full. Faiss's CPU indexes
-hold float32, twice the bytes of our stored float16 vectors, so a vector
-takes 4 KB; byte counts from here on are float32.
-:citet:`Jegou.Douze.Schmid.2011` store
-a short code instead and compute distances from the code without decoding
-it. This is the cleverest idea of the section, and the step worth
-understanding is how a distance can be read off a code.
+倒排文件仍以完整形式存储每个向量。Faiss 的 CPU 索引持有 float32，是我们存储的 float16 向量的两倍字节，因此一个向量占 4 KB；此后的字节数均按 float32 计。:citet:`Jegou.Douze.Schmid.2011` 存储一个短码并从码中计算距离而不解码。本节最巧妙的主意正在于此，值得理解的步骤是如何从码中读出距离。
 
-Split $\mathbf{x} \in \mathbb{R}^m$ into $M$ blocks
-$\mathbf{x}^{(1)}, \ldots, \mathbf{x}^{(M)}$ of $m/M$ coordinates each. For
-each position $j$, learn a codebook of $K$ centroids
-$\mathbf{c}_{j,0}, \ldots, \mathbf{c}_{j,K-1}$ by k-means on the blocks at
-that position, and replace $\mathbf{x}^{(j)}$ by the index $i_j$ of its
-nearest centroid. The code $(i_1, \ldots, i_M)$ takes $M \log_2 K$ bits, one
-byte per block at $K = 256$, and the reconstruction $\hat{\mathbf{x}}$
-concatenates the chosen centroids. $M$ codebooks of $K$ entries name $K^M$
-reconstructions; this product of small codebooks gives the method its name.
+把 $\mathbf{x} \in \mathbb{R}^m$ 切成 $M$ 个各含 $m/M$ 个坐标的块 $\mathbf{x}^{(1)}, \ldots, \mathbf{x}^{(M)}$。对每个位置 $j$，在该位置的块上用 k-means 学习 $K$ 个质心 $\mathbf{c}_{j,0}, \ldots, \mathbf{c}_{j,K-1}$ 的码本，并用最近质心的下标 $i_j$ 替换 $\mathbf{x}^{(j)}$。码 $(i_1, \ldots, i_M)$ 占 $M \log_2 K$ 位，$K = 256$ 时每块一字节，而重构 $\hat{\mathbf{x}}$ 拼接所选质心。$M$ 个各有 $K$ 项的码本命名 $K^M$ 个重构；小码本之积给了这方法它的名字。
 
-The smallest case can be done by hand (left of :numref:`fig_lm_ivf_pq`).
-Take $m = 4$, $M = 2$ and $K = 2$,
-with codebooks $\{(1, 0), (0, 1)\}$ for the first two coordinates and
-$\{(1, 1), (-1, 0)\}$ for the last two. For
-$\mathbf{x} = (0.9, 0.2, -0.8, 0.1)$ the first block is nearest to $(1, 0)$
-(squared distance 0.05 against 1.45) and the second to $(-1, 0)$ (0.05
-against 4.05), so the code is $(0, 1)$ and $\hat{\mathbf{x}} = (1, 0, -1, 0)$.
-Now take the question $\mathbf{y} = (1, 1, 0, 0)$. Its first block, $(1, 1)$,
-lies at squared distance 1 from both centroids of the first codebook; its
-second block, $(0, 0)$, at 2 and 1 from those of the second. With these four
-numbers in a table $T$, the squared distance from $\mathbf{y}$ to the code is
-$T_1[0] + T_2[1] = 1 + 1 = 2$, read off in two look-ups without decoding
-anything. The exact squared distance to $\mathbf{x}$ is 1.30.
+最小的情形可以手算（:numref:`fig_lm_ivf_pq` 左侧）。取 $m = 4$、$M = 2$、$K = 2$，前两个坐标的码本为 $\{(1, 0), (0, 1)\}$，后两个为 $\{(1, 1), (-1, 0)\}$。对 $\mathbf{x} = (0.9, 0.2, -0.8, 0.1)$，第一块最接近 $(1, 0)$（平方距离 0.05 对 1.45），第二块最接近 $(-1, 0)$（0.05 对 4.05），因此码为 $(0, 1)$，$\hat{\mathbf{x}} = (1, 0, -1, 0)$。现在取问题 $\mathbf{y} = (1, 1, 0, 0)$。它的第一块 $(1, 1)$ 与第一码本两个质心的平方距离都是 1；第二块 $(0, 0)$ 与第二码本质心的距离是 2 和 1。把这四个数放进表 $T$，从 $\mathbf{y}$ 到码的距离就是 $T_1[0] + T_2[1] = 1 + 1 = 2$，两次查表即得，无需解码任何东西。$\mathbf{x}$ 的精确平方距离是 1.30。
 
-![Product quantization and the inverted file. Left: the hand case with $m = 4$, $M = 2$ and $K = 2$. Each block of $\mathbf{x}$ is replaced by the index of its nearest centroid (squared distances beside the centroids), so the code is $(0, 1)$. For the question $\mathbf{y}$, the table $T_j[i]$ holds the squared distance from each block of $\mathbf{y}$ to each centroid, and the distance to the code is the sum of the two entries the code selects. Right: k-means cuts the plane into $n_{\textrm{list}} = 8$ cells (centroids as diamonds); the question scans the points of its $n_{\textrm{probe}} = 2$ nearest cells (shaded) and misses its nearest point, which lies just across a border.](../img/mdl-lm-encoders-ivf-pq.svg)
+![乘积量化与倒排文件。左：手算情形，$m = 4$、$M = 2$、$K = 2$。$\mathbf{x}$ 的每个块被替换为最近质心的下标（质心旁的平方距离），因此码为 $(0, 1)$。对问题 $\mathbf{y}$，表 $T_j[i]$ 存放 $\mathbf{y}$ 的每个块到每个质心的平方距离，到码的距离即码所选中的两个条目之和。右：k-means 把平面切成 $n_{\textrm{list}} = 8$ 个单元（质心为菱形）；问题扫描其 $n_{\textrm{probe}} = 2$ 个最近单元（阴影）中的点，并漏掉恰好在边界另一侧的最近点。](../img/mdl-lm-encoders-ivf-pq.svg)
 :label:`fig_lm_ivf_pq`
 
-The look-ups work in general, because a squared distance is a sum over
-coordinates and therefore over blocks. For a question $\mathbf{y}$, kept
-exact,
+查表在一般情形也成立，因为平方距离是坐标之和、因而也是块之和。对保持精确的问题 $\mathbf{y}$，
 
 $$
 \|\mathbf{y} - \hat{\mathbf{x}}\|^2 = \sum_{j=1}^{M} \big\|\mathbf{y}^{(j)} - \mathbf{c}_{j,i_j}\big\|^2 = \sum_{j=1}^{M} T_j[i_j].
 $$
 :eqlabel:`eq_lm_adc`
 
-The table $T_j[i] = \|\mathbf{y}^{(j)} - \mathbf{c}_{j,i}\|^2$ has $MK$
-entries and depends only on the question, so it is built once per question
-with $Km$ multiply-adds, the cost of 256 exact distances at $K = 256$; after
-that each code costs $M$ look-ups, whatever $m$ is. Only the stored vectors
-are quantized, hence the name *asymmetric distance computation*. At
-$m = 1{,}024$, $M = 64$ and $K = 256$ a code takes 64 bytes against 4,096 in
-float32, plus 1 MiB of codebooks for the whole collection.
+表 $T_j[i] = \|\mathbf{y}^{(j)} - \mathbf{c}_{j,i}\|^2$ 有 $MK$ 项，只依赖问题，因此每个问题构建一次，代价 $Km$ 次乘加——$K = 256$ 时相当于 256 次精确距离；此后每个码 $M$ 次查表，与 $m$ 无关。只有存储的向量被量化，因此名为*非对称距离计算*（asymmetric distance computation）。$m = 1{,}024$、$M = 64$、$K = 256$ 时一个码占 64 字节，而 float32 下为 4,096，再加上整个集合的 1 MiB 码本。
 
-How wrong is the distance? Write $\mathbf{e} = \mathbf{x} - \hat{\mathbf{x}}$
-for the quantization error. The triangle inequality bounds the error for
-every question at once,
+距离错得多远？记 $\mathbf{e} = \mathbf{x} - \hat{\mathbf{x}}$ 为量化误差。三角不等式同时对所有问题的误差设界，
 
 $$
 \big|\, \|\mathbf{y} - \mathbf{x}\| - \|\mathbf{y} - \hat{\mathbf{x}}\| \,\big| \le \|\mathbf{e}\|,
 $$
 
-so a vector that is quantized well is ranked well. In the hand case the
-error of the distance, $|\sqrt{1.30} - \sqrt{2}| = 0.27$, stays below
-$\|\mathbf{e}\| = \sqrt{0.10} = 0.32$. Like the distance, $\|\mathbf{e}\|^2$
-is a sum over blocks, so the mean squared error of the quantizer is the sum
-of the distortions of its $M$ codebooks, each minimized by its own k-means.
+因此量化得好的向量排名也好。在手算情形中，距离的误差 $|\sqrt{1.30} - \sqrt{2}| = 0.27$ 保持在 $\|\mathbf{e}\| = \sqrt{0.10} = 0.32$ 之下。与距离一样，$\|\mathbf{e}\|^2$ 是块之和，因此量化器的均方误差是其 $M$ 个码本畸变之和，每个由其自身的 k-means 最小化。
 
-On average we can say more. Substituting
-$\mathbf{y} - \mathbf{x} = (\mathbf{y} - \hat{\mathbf{x}}) - \mathbf{e}$ gives
+平均而言我们还能说更多。把 $\mathbf{y} - \mathbf{x} = (\mathbf{y} - \hat{\mathbf{x}}) - \mathbf{e}$ 代入得
 
 $$
 \|\mathbf{y} - \mathbf{x}\|^2 = \|\mathbf{y} - \hat{\mathbf{x}}\|^2 - 2\,(\mathbf{y} - \hat{\mathbf{x}})^\top \mathbf{e} + \|\mathbf{e}\|^2.
 $$
 
-At convergence each centroid is the mean of its cell, so each block of
-$\mathbf{e}$ has mean zero in every cell of its codebook. Two things follow.
-Each block of $\hat{\mathbf{x}}$ is constant within a cell, so
-$\hat{\mathbf{x}}^\top \mathbf{e}$ averages to zero; and for a question
-independent of $\mathbf{x}$, so does $\mathbf{y}^\top \mathbf{e}$. The middle
-term therefore vanishes on average. Averaged over the stored vectors, the
-asymmetric distance is smaller than the true squared distance by the mean
-distortion, and by the same amount for every question. A single pair can go
-either way: the hand case overestimates. A shift that is the same for every
-vector would leave the ranking alone. What reorders neighbors is the part
-that changes from vector to vector: the cross term, which averages to zero
-but not for each vector, and $\|\mathbf{e}\|^2$. The bound limits both
-together: two neighbors closer together than their quantization errors can
-swap places.
+收敛时每个质心是其单元均值，因此 $\mathbf{e}$ 的每个块在其码本的每个单元中均值为零。由此推出两点。$\hat{\mathbf{x}}$ 的每个块在单元内恒定，因此 $\hat{\mathbf{x}}^\top \mathbf{e}$ 平均为零；而对与 $\mathbf{x}$ 独立的 $\mathbf{y}$，$\mathbf{y}^\top \mathbf{e}$ 亦然。因此中间项在平均意义上消失。对存储向量取平均，非对称距离比真实平方距离小平均畸变，且对每个问题小同样的量。单对可以偏向任何一方：手算情形高估。一个对所有向量相同的平移不会改变排名。真正重排近邻的是逐向量变化的部分：交叉项——平均为零但不是对每个向量——以及 $\|\mathbf{e}\|^2$。界限把两者合起来限制：两个彼此比其量化误差更近的近邻可以换位。
 
-A product quantizer compresses each vector as a low-rank approximation does
-(:numref:`sec_mdl-svd-low-rank`), but where a rank-$r$ approximation projects
-every vector onto one shared subspace, the quantizer picks for each block one
-of finitely many points: its reconstructions form a grid, not a subspace.
-`ProductQuantizer` fits one codebook per block and stores each index in a
-byte. Its arguments follow Faiss: `m` is the number of blocks, our $M$, and
-`nbits` is $\log_2 K$.
+乘积量化器像低秩近似一样压缩每个向量（:numref:`sec_mdl-svd-low-rank`）：但低秩近似把每个向量投到同一个共享子空间，量化器为每个块在有限个点中选一个——它的重构构成网格而非子空间。`ProductQuantizer` 为每个块拟合一个码本并把每个下标存为一字节。它的参数沿用 Faiss：`m` 是块数，即我们的 $M$，`nbits` 是 $\log_2 K$。
 
 ```{.python .input #retrieval-pq-def}
 %%tab pytorch
@@ -1458,14 +1114,7 @@ class ProductQuantizer:
         return top.values, top.indices
 ```
 
-The cell checks the hand case, then five claims on 20,000 points from a
-mixture of 16 Gaussians in 64 dimensions, synthetic data whose structure we
-know and small enough to check pair by pair, with $M = 8$ and $K = 256$:
-(1) the table gives the distance to the reconstruction; (2) the bound
-holds; (3) $\mathbf{y}^\top \mathbf{e}$ and $\hat{\mathbf{x}}^\top \mathbf{e}$
-average to zero; (4) Faiss, given
-our codebooks, assigns our codes; (5) the distortion is the sum of the
-blocks' distortions.
+该单元格核对手算情形，再在 20,000 个点的混合分布上核对五条断言——64 维中 16 个高斯分布的混合，是我们已知其结构、且小到可以逐对核对的合成数据，$M = 8$、$K = 256$：(1) 表给出到重构的距离；(2) 界限成立；(3) $\mathbf{y}^\top \mathbf{e}$ 与 $\hat{\mathbf{x}}^\top \mathbf{e}$ 平均为零；(4) Faiss 给定我们的码本，指派我们的码；(5) 畸变是各块畸变之和。
 
 ```{.python .input #retrieval-pq-check}
 %%tab pytorch
@@ -1523,70 +1172,21 @@ assert same >= 0.999
 assert abs(err2.sum(1).mean() - blocks.sum()) < 1e-9 * blocks.sum()
 ```
 
-All five hold. Table and reconstruction distances agree to
-$2 \times 10^{-7}$ relative, the bound holds on every pair, and the means
-of $\mathbf{y}^\top \mathbf{e}$ and $\hat{\mathbf{x}}^\top \mathbf{e}$ lie
-within about one standard error of zero, where noise alone would put them. Faiss assigns our codes to every vector. The mean
-squared error, about 36, is the sum of eight block distortions of about
-4.5; set against 64, the mean squared distance of a point from its own
-Gaussian's center, it says that the codes keep the cluster and lose much of
-the position within it.
+五条全部成立。表与重构距离在相对误差 $2 \times 10^{-7}$ 内一致，界限在每对上成立，$\mathbf{y}^\top \mathbf{e}$ 与 $\hat{\mathbf{x}}^\top \mathbf{e}$ 的均值在约一个标准差之内为零——这正是不含信号时的位置。Faiss 为每个向量指派我们的码。均方误差约 36，是八个约 4.5 的块畸变之和；对照 64——一个点距其自身高斯中心的均方距离——它说明码保住了聚类，而在其中损失了大部分位置。
 
-The two indexes combine. *IVF-PQ* stores, in each cell of an inverted file,
-the codes of its vectors' offsets from the cell's centroid. A question
-probes $n_{\text{probe}}$ cells as before and scores the codes of each with a
-table built for its own offset from that cell's centroid. Each vector then
-costs its code and an 8-byte id; the coarse centroids and the codebooks are
-shared by the whole collection. The offsets are shorter than the vectors,
-so the same codebooks quantize them with a smaller error. There is a cost,
-though, and it is easy to overlook. Two close vectors often share the code
-of a block, and then they share its reconstruction: in that block the
-comparison between them errs by no more than their own small difference.
-Plain codes give close vectors this sharing wherever they lie. Offsets give
-it only to neighbors in the same cell; two neighbors on either side of a
-border are coded from different centroids, and their errors are
-independent. Which effect wins depends on how many cells a question's
-neighbors are spread over, and we will measure both.
+两种索引可以组合。*IVF-PQ* 在倒排文件的每个单元中，存储其向量相对该单元质心的偏移的码。一个问题照常探测 $n_{\text{probe}}$ 个单元，并用为自身相对该单元质心的偏移构建的表给每个单元的码打分。于是每个向量只要它的码加一个 8 字节 id；粗质心与码本由整个集合共享。偏移比向量短，所以同样的码本以更小误差量化它们。但有一个代价，容易被忽略。两个接近的向量常常共享一个块的码，于是共享其重构：在那个块中，它们之间的比较误差不超过它们自身的小差。普通码无论向量落在何处都给接近的向量这种共享。偏移只给同一单元内的近邻这种共享；跨边界两侧的两个近邻从不同质心编码，它们的误差独立。哪个效应占优取决于一个问题的近邻散布在多少单元中，我们将两者都测。
 
-### Navigable Small-World Graphs
+### 可导航小世界图
 
-The third index needs no cells. Link every vector to a few near neighbors
-and search by walking: start somewhere, move to whichever neighbor is closest
-to the question, and stop when none is closer. On a well-built graph a few
-dozen steps cross millions of vectors, as a short chain of acquaintances
-connects two strangers. The walk can also stop too early, at a vector that
-is closer to the question than all of its own neighbors but is not the
-nearest overall.
+第三个索引不需要单元。把每个向量连向少数近邻并走图搜索：从某处出发，移到最接近问题者，当没有更近者时停下。在建设良好的图上，几十步穿过百万向量，正如一条熟人短链连接两个陌生人。走也可能过早停下，停在一个比它所有邻居都更接近问题、却不是总体最近的点。
 
-A walk that starts far from the question needs many short steps.
-*Hierarchical navigable small-world graphs* (HNSW) :cite:`Malkov.Yashunin.2020` therefore add layers. Every vector is on the
-bottom layer, and a random subset that shrinks geometrically is also on the
-layers above, where the links are long. A search crosses the collection on
-the top layer and refines its answer at the bottom.
+从远离问题处出发的走需要许多短步。*分层可导航小世界图*（HNSW） :cite:`Malkov.Yashunin.2020` 因此加入层。每个向量在底层，一个按几何级数递减的随机子集也在其上的各层，那里的边是长的。搜索在顶层穿过集合，在底层精炼答案。
 
-Three knobs set the graph. Each vector keeps up to 32 links per layer here
-(Faiss's parameter `M`), and up to twice that at the bottom. The builder
-keeps $\mathit{efConstruction}$ candidates while choosing links. A search
-keeps not one current vector at the bottom layer but a list of
-$\mathit{efSearch}$ candidates, so it can step back from a dead end; a
-longer list finds more of the true neighbors and takes longer. The first
-two knobs can be looked up when needed; $\mathit{efSearch}$ is the one a
-user turns, at search time and without rebuilding. The links are 4-byte
-ids, so 64 of them add 256 bytes per vector at the bottom layer, a little
-more with the layers above, next to the 4,096 bytes of the vector itself. A graph needs
-about as much memory as a flat index.
+三个旋钮设定图。这里每个向量每层保留至多 32 条边（Faiss 的参数 `M`），底层至多两倍。构建者在选边时保留 $\mathit{efConstruction}$ 个候选。搜索在底层保留的不是一个当前向量，而是 $\mathit{efSearch}$ 个候选的列表，因此它能从死胡同退回；更长的列表找到更多真近邻，也更慢。前两个旋钮需要时可以查；$\mathit{efSearch}$ 是用户在检索时转动的那个，无需重建。边是 4 字节 id，因此 64 条边在底层每向量加 256 字节，加上其上的层略多一点，而向量本身 4,096 字节。图需要的内存与平铺索引差不多。
 
-### Measuring the Indexes
+### 测量索引
 
-To see an index at work we need more vectors than the book has. The stress
-collection adds to the book's chunk vectors about 62,500 Wikipedia passages
-from Natural Questions, the pairs of search questions and passages that
-:numref:`sec_lm_text_embeddings` trained on; they come from the pairs its
-contrastive training did not use. The same model embeds them, and 1,000 of
-their questions serve as timed queries. The off-topic passages enlarge the
-haystack without making the book's questions harder: the collection tests
-whether an index finds the exact nearest neighbors, not how hard retrieval
-is.
+要看见索引在工作，我们需要比本书更多的向量。压力集合在书的分块向量之外加入约 62,500 条维基百科段落——来自 Natural Questions 的搜索问题与段落对，正是 :numref:`sec_lm_text_embeddings` 在其上训练的；它们来自其对比训练未使用的那些对。同一模型嵌入它们，其中 1,000 个问题作为计时的查询。跑题的段落扩大了草堆，却没让本书的问题更难：这个集合检验索引能否找到精确近邻，而不是检索有多难。
 
 ```{.python .input #retrieval-stress}
 %%tab pytorch
@@ -1626,21 +1226,9 @@ print(f'{len(XS):,} vectors of {XS.shape[1]} coordinates '
       f'the chunk vectors by at most {book_diff:.1e}')
 ```
 
-The collection holds 67,853 vectors, 265 MiB in float32. For every index
-along its knob, the next cell measures two kinds of recall.
-*Recall against exact search* is the share of the exact ten nearest
-neighbors that the index returns for the 1,000 timed questions; it
-measures the index. *Task recall* is the Recall@10 of the 220 dev questions
-searched among all 67,853 vectors; it measures what a reader of the results
-sees. The cell also records the median (p50) and 95th-percentile latency of
-one-question searches on one CPU thread, and the bytes per vector.
+该集合有 67,853 个向量，float32 下 265 MiB。沿其旋钮的每个索引，下一个单元格测量两种召回率。*对精确搜索的召回率*是索引对 1,000 个定时问题返回的精确十个近邻所占份额；它测索引。*任务召回率*是在全部 67,853 个向量中检索 220 个开发问题的召回率@10；它测结果读者所见。该单元格还记录单 CPU 线程上单问搜索的中位数（p50）与 95 分位延迟，以及每向量的字节数。
 
-The inverted files have 1,024 cells, close to $\sqrt{16 N}$, the count that
-minimizes the vectors compared at 16 probes (an exercise derives it). IVF-PQ
-stores 64-byte codes, built with three k-means seeds, and 32-byte ones. The
-rows marked "ours" give the recall of `IVFIndex` and of `ProductQuantizer`
-scanning all codes; their latencies are those of plain PyTorch code, and
-for the quantizer of a scan of every code, not of the methods.
+倒排文件有 1,024 个单元，接近 $\sqrt{16 N}$——在 16 次探测下比较向量数最少的计数（一道习题推导之）。IVF-PQ 存储 64 字节码，用三个 k-means 种子构建，另加 32 字节的。标 "ours" 的行给出 `IVFIndex` 与扫描全部码的 `ProductQuantizer` 的召回率；它们的延迟是纯 PyTorch 代码的延迟，量化器是对每个码的扫描的延迟，而非方法的延迟。
 
 ```{.python .input #retrieval-ann}
 %%tab pytorch
@@ -1772,35 +1360,11 @@ else:
         median_p50_live_over_stored=('p50_ratio', 'median')).round(3))
 ```
 
-The inverted file does what the count predicts. At 16 probes it compares
-about $1{,}024 + 16 \times 66 \approx 2{,}100$ vectors instead of 67,853, 33
-times fewer, and runs about 35 times faster than the flat scan, about
-0.4 ms against 16 ms. It loses recall: it returns 0.85 of the exact
-neighbors at 16 probes, our `IVFIndex` as much as Faiss's, and 0.94 at 64.
-The stored table agrees with this run, with the same recalls and latencies
-within about 10%.
+倒排文件做到了计数所预测的事。16 次探测下它比较约 $1{,}024 + 16 \times 66 \approx 2{,}100$ 个向量而非 67,853 个——少 33 倍——比平铺扫描快约 35 倍，约 0.4 ms 对 16 ms。它损失召回率：16 次探测下返回精确近邻的 0.85，我们的 `IVFIndex` 不亚于 Faiss 的，64 次探测下 0.94。存储的表与此运行一致，召回率与延迟在约 10% 之内。
 
-Product quantization trades recall for memory. IVF-PQ stores 149 bytes per
-vector: the 64-byte code, the 8-byte id and, spread over this collection,
-62 bytes of coarse centroids and 15 of codebooks. That is 27 times less than
-the flat index, but recall against exact search stalls near 0.6: 0.59 to
-0.60 at 16 probes across three k-means seeds, and only 0.62 at 64. Codes of
-32 bytes lose clearly more (0.52 against about 0.6, well outside the spread
-of the seeds). These are the swaps the bound allowed: neighbors that lie
-closer together than their quantization errors. One row does not fit,
-though. Our `ProductQuantizer`, which codes the vectors themselves and
-scans every code, reaches 0.69, more than IVF-PQ at any number of probes,
-although IVF-PQ codes the shorter offsets and should make the smaller
-errors.
+乘积量化以召回率换内存。IVF-PQ 每向量存 149 字节：64 字节码、8 字节 id，加上摊在此集合上的 62 字节粗质心与 15 字节码本。这比平铺索引少 27 倍，但对精确搜索的召回率停在约 0.6：三个 k-means 种子下 16 次探测为 0.59 到 0.60，64 次探测只有 0.62。32 字节的码明显损失更多（0.52 对约 0.6，远在种子散布之外）。这些正是界限允许的交换：彼此比其量化误差更近的近邻。有一行例外。我们的 `ProductQuantizer`——编码向量本身并扫描每个码——达到 0.69，超过任何探测次数下的 IVF-PQ，尽管 IVF-PQ 编码更短的偏移、本应造成更小误差。
 
-Is the probing to blame, or the coding? Sixty-four probes still stop at
-0.62, which already points at the coding. The next cell settles it. It
-builds IVF-PQ with 64-byte codes for 1 to 1,024 cells and probes every
-cell, so that no neighbor is missed for lying in an unprobed cell; one
-cell is plain product quantization. For each it prints recall against
-exact search, the mean squared error $\|\mathbf{e}\|^2$ of the codes, and
-the share of each question's ten exact neighbors that lie in the cell of
-the nearest one.
+该怪探测，还是编码？64 次探测仍停在 0.62，已指向编码。下一个单元格定论。它构建 IVF-PQ，64 字节码，1 到 1,024 个单元，并探测每个单元，于是没有近邻因落在未被探测的单元而被漏掉；一个单元就是普通乘积量化。对每个它打印对精确搜索的召回率、码的均方误差 $\|\mathbf{e}\|^2$，以及每个问题的十个精确近邻中落在最近者单元中的份额。
 
 ```{.python .input #retrieval-ivfpq-cells}
 %%tab pytorch
@@ -1822,36 +1386,13 @@ print(f'PQ{PQ_MS[0]} codes; residual codes in every cell, all cells probed')
 print(pd.DataFrame(cells_rows).round(3).to_string(index=False))
 ```
 
-The offsets keep their promise: as the cells shrink, the mean squared error
-of the codes falls from 0.41 to 0.30. Recall moves the other way, from 0.70
-with one cell to 0.63 with 1,024, although every cell is probed. The last
-column explains it. With one cell, every pair of neighbors is coded the
-same way, and two close vectors that share a block's code share its
-reconstruction: in that block their comparison errs by no more than their
-own small difference. At 1,024 cells only about half of a question's ten
-exact neighbors lie in the cell of the nearest one. The other half are
-coded against other centroids, and their errors become independent. A
-smaller error helps little once it stops being shared. Probing
-all 1,024 cells lifts recall only to 0.63, from 0.62 at 64 probes: what
-IVF-PQ loses against plain codes on this collection is lost in the coding,
-not in the probing.
+偏移兑现了承诺：随单元缩小，码的均方误差从 0.41 降到 0.30。召回率反向移动，从一个单元的 0.70 到 1,024 个的 0.63，尽管探测了每个单元。最后一列解释之。一个单元时，每对近邻编码方式相同，两个共享某块码的接近向量共享其重构：在那个块中它们的比较误差不超过自身的小差。1,024 个单元时，一个问题的十个精确近邻只有约一半落在最近者的单元中。其余对别的质心编码，其误差变得独立。一旦误差不再共享，更小的误差帮助甚微。探测全部 1,024 个单元只把召回率抬到 0.63——从 64 次探测的 0.62：IVF-PQ 在此集合上相对普通码的损失在编码中，不在探测中。
 
-Whatever the codes lose, the usual repair rescores the best hundred
-candidates with exact vectors kept on disk. (The rescoring of binary
-vectors in :numref:`subsec_lm_emb_compress` was a cheaper cousin: it used
-the exact question but kept the passages at one bit.)
+码丢掉的，通常用磁盘上保留的精确向量对最好的一百个候选重新打分来修复（:numref:`subsec_lm_emb_compress` 中二进制向量的重打分是更便宜的表亲：它用了精确问题，却把段落保留为一位）。
 
-The graph wins at this size. HNSW returns 0.97 of the exact neighbors at
-$\mathit{efSearch} = 32$ in about 0.3 ms, and 0.998 at 256 in under 2 ms, for
-272 bytes per vector beyond the vector itself, nearly all of it links, and
-about 15 s of building with eight threads.
+在此规模上图胜出。HNSW 在 $\mathit{efSearch} = 32$ 时约 0.3 ms 返回精确近邻的 0.97，在 256 时 2 ms 之内返回 0.998，每向量除向量本身外加 272 字节——几乎全是边——构建约 15 s，八线程。
 
-Task recall drops far less, because it needs one relevant chunk among ten
-where recall against exact search counts all ten neighbors. IVF-Flat at 16
-probes misses 15% of the exact neighbors and loses only about 0.02 of task
-recall. IVF-PQ64 misses 40% and loses between 0.05 and 0.09, depending on
-the k-means seed. Recall against exact search measures the index, and task
-recall what a user notices.
+任务召回率下降少得多，因为它需要十个之中有一个相关分块，而对精确搜索的召回率计全部十个近邻。16 次探测的 IVF-Flat 漏掉 15% 的精确近邻，任务召回率只丢约 0.02。IVF-PQ64 漏掉 40%，丢 0.05 到 0.09，取决于 k-means 种子。对精确搜索的召回率测索引，任务召回率测用户注意到的。
 
 ```{.python .input #retrieval-tradeoff}
 %%tab pytorch
@@ -1871,12 +1412,7 @@ for ax, col, label in zip(axes, ('recall', 'task_recall'), (
                    color=f'C{i}', alpha=0.6)
 ```
 
-In the left panel HNSW lies above every other curve at every latency it
-reaches, and IVF-PQ, with the smallest markers, flattens out at low recall.
-In the right panel most curves climb to within a few points of the flat
-scan's 0.99 at a fraction of its latency. The last cell picks, among the
-one-thread searches, the fastest that returns at least 0.95 of the exact
-neighbors, and sets it against the flat scan.
+左面板中，HNSW 在它达到的每个延迟上都高于其他每条曲线，IVF-PQ（标记最小）在低召回率处趋平。右面板中多数曲线在几分之一延迟内爬到距平铺扫描 0.99 几个点之内。最后一个单元格在单线程搜索中挑出返回至少 0.95 精确近邻的最快者，并与平铺扫描对照。
 
 ```{.python .input #retrieval-crossover}
 %%tab pytorch
@@ -1895,31 +1431,12 @@ print(f'fastest configuration with recall >= 0.95 at N = {len(XS):,}: '
                                  if good.iloc[0].knob else ''))
 ```
 
-The cell picks HNSW at $\mathit{efSearch} = 32$, about 50 times faster than
-the flat scan on the same thread. Which index is right depends on the
-machine and on how the questions arrive. For a CPU
-that answers one question at a time and has memory for the vectors, a graph
-is the right index. When questions arrive in batches and the vectors fit on
-a GPU, about ten million of them in 24 GB at float16, the exact scan is the
-right index. The GPU scanned all 1,000 timed questions at 0.005 ms each and
-returned 0.9994 of the exact neighbors; the shortfall is float16 rounding,
-which leaves the vectors not quite of unit length, so inner product and
-distance order a few near-ties differently. And when memory is the limit,
-IVF-PQ keeps a billion vectors in 64 GB of codes instead of 4 TB of
-float32.
+该单元格选 $\mathit{efSearch} = 32$ 的 HNSW，在同一线程上比平铺扫描快约 50 倍。哪个索引正确取决于机器与问题到达方式。对一次一个问题、内存放得下向量的 CPU，图是对的索引。当问题成批到达、向量装进 GPU（float16 下 24 GB 约一千万个），精确扫描是对的索引。GPU 以每问 0.005 ms 扫完 1,000 个定时问题，返回精确近邻的 0.9994；差额是 float16 舍入——它使向量不再恰好单位长度，于是内积与距离对少数近乎打平的次序给出不同答案。而当内存是限制时，IVF-PQ 用 64 GB 码而非 4 TB float32 装十亿向量。
 
-## The Book Retriever
+## 书检索器
 :label:`subsec_lm_book_retriever`
 
-Everything above now becomes the retriever that the rest of this part calls.
-BM25 runs over the sparse view with the parameters chosen on training
-questions. The embedder scans the stored chunk vectors exactly, because
-at 5,324 chunks no index is faster, and RRF with $k = 60$, which needs no
-tuned weight, fuses the two lists. The reranker is off unless the retriever
-is given one and a search sets `rerank_k`, as it adds about a quarter of a
-second to every search. With `index='hnsw'` or `'ivfpq'` a Faiss index is built on first
-use. The embedder is one constant shared by the retriever and later
-chapters.
+以上的一切现在成为本部分其余章节调用的检索器。BM25 在稀疏视图上以训练问题上选定的参数运行。嵌入器精确扫描存储的分块向量，因为 5,324 个分块下没有更快的索引，而 $k = 60$、无需调权重的 RRF 融合两份列表。重排器默认关闭，除非给检索器一个重排器且搜索设置 `rerank_k`——它给每次搜索加约四分之一秒。`index='hnsw'` 或 `'ivfpq'` 在首次使用时构建 Faiss 索引。嵌入器是一个由检索器与后续章节共享的常量。
 
 ```{.python .input #retrieval-default-embedder}
 %%tab pytorch
@@ -1928,9 +1445,7 @@ chapters.
 DEFAULT_EMBEDDER = 'Qwen/Qwen3-Embedding-0.6B'
 ```
 
-A search returns `Hit` records: the chunk id, the final score and rank, the
-text and heading path, and the score of every stage, so a caller can see why a
-chunk was found.
+一次搜索返回 `Hit` 记录：分块 id、最终分数与排名、文本与标题路径，以及每个阶段的分数，让调用者看得见一个分块为何被找到。
 
 ```{.python .input #retrieval-retriever-def}
 %%tab pytorch
@@ -2109,11 +1624,7 @@ class BookRetriever:
         d2l.lm_free()
 ```
 
-We ask the retriever, with its defaults, the question of the chapter's
-introduction: how does the book's old `load_array` helper decide whether to
-shuffle? The raw encoder of :numref:`sec_lm_text_embeddings` missed its
-passage. Besides the five hits, the cell prints the rank of the first
-relevant chunk under BM25 alone, the embedder alone, and fusion.
+我们用检索器（用其默认值）问本章导言的问题：书的旧 `load_array` 助手如何决定要不要洗牌？:numref:`sec_lm_text_embeddings` 的原始编码器漏掉了它的段落。除五个命中外，单元格打印单独 BM25、单独嵌入器与融合之下首个相关分块的排名。
 
 ```{.python .input #retrieval-retriever}
 %%tab pytorch
@@ -2134,148 +1645,53 @@ print(f'{len(gold)} relevant chunks; rank of the first: ' + ', '.join(
 retriever.release()
 ```
 
-Fusion puts the relevant chunk first: the training utilities in the book's
-section of utility functions. All three rankings put it first, but with
-very different margins, and the difference is the identifier gap of the
-comparison in miniature. BM25 ranks the chunk first by a wide margin, a
-score of 25 against at most 15 for any other chunk, because the question
-names `load_array` and `DataLoader`. The embedder puts it first by 0.001 in
-cosine, just ahead of "A Loader for Every Epoch", a chunk about data
-loaders in general: the near miss that the opening of this section feared.
-One list alone gives a fused score of at most $1/61 \approx 0.016$. This
-chunk's 0.033 is the $2/61$ of two first places. The other four hits are
-about loading, of data or of saved weights, elsewhere in the book: on the
-subject, and no use for this question.
+融合把相关分块排第一：书中实用函数一节的训练工具。三份排名都把它排第一，但差距悬殊，而这一差别正是开篇比较中标识符差距的缩影。BM25 以大比分把它排第一——分数 25，对任何其他分块至多 15——因为问题点名 `load_array` 与 `DataLoader`。嵌入器以余弦 0.001 的微弱优势把它排第一，仅次于“每轮一个 Loader”——一个关于数据加载器的一般性分块：这正是本节开篇所担心的险胜。单独一份列表至多给出 $1/61 \approx 0.016$ 的融合分。这个分块的 0.033 是两份列表两个第一名的 $2/61$。其余四个命中关于加载——数据或保存的权重——散布在书的其他地方：主题相合，对此问题无用。
 
-A relevant chunk among the first ten is not yet an answer. Which chunks
-should a language model read, in which order and how many of their tokens,
-and when its answer comes back wrong, did retrieval fail or the reading?
-:numref:`sec_lm_rag` hands these chunks to a generator and measures each
-stage of the system on its own.
+前十个之内有一个相关分块还不等于答案。语言模型应当读哪些分块、以什么顺序、读其中多少 token，而当它的答案回来错时，是检索失败还是阅读失败？:numref:`sec_lm_rag` 把这些分块交给生成器，并分别测量系统每一阶段。
 
-## Summary
+## 小结
 
-A retriever has to find the few passages that answer a question, quickly,
-in a collection of any size. A word index ranked by BM25, which weighs
-words by their rarity, and a vector index fail on different questions: on
-the book, exactly one of the two succeeded on 5% of the questions.
-On questions that involve code, BM25 ranked the relevant chunk higher.
-Reciprocal-rank fusion merges the two lists from their ranks alone, and a
-cross-encoder that reads question and chunk together reorders the top of
-the merged list into the best ranking we measured, for about a quarter of a
-second per question. When a collection outgrows the
-exact scan, an approximate index gives up exactness. An inverted file scans
-a few cells, product quantization stores a few bytes per vector and reads
-distances from a table, and a layered graph walks to the neighbors, about
-50 times faster than a one-thread scan in our measurements. Coding each
-vector's offset from its cell's centroid makes the errors smaller and still
-finds fewer neighbors, because close vectors in different cells no longer
-share their errors. Recall against exact search overstates what a reader
-loses.
+一个检索器必须在任意大小的集合中快速找到回答问题的少数段落。由 BM25 排序的词索引——按词的稀有度加权——与向量索引在不同的问题上失败：在本书上，两者之中恰好一个成功的问题占 5%。涉及代码的问题上，BM25 把相关分块排得更高。倒数排名融合仅凭排名合并两份列表，而把问题与分块放在一起阅读的交叉编码器把合并列表的顶端重排为我们测得最好的排名，每问约四分之一秒。当集合超出精确扫描的规模，近似索引放弃精确性。倒排文件扫描少数单元，乘积量化每向量存几字节并从表读距离，分层图走向近邻——我们的测量中比单线程扫描快约 50 倍。编码每个向量相对其单元质心的偏移使误差更小，却仍找到更少近邻，因为不同单元中的接近向量不再共享误差。对精确搜索的召回率夸大了读者损失的程度。
 
-## Exercises
+## 习题
 
-1. **Bytes and look-ups.** A collection of $10^6$ passages is embedded with
-   $m = 1{,}024$ coordinates.
-    1. Compare the memory per vector of float16 storage with that of a
-       product quantizer with $M = 64$ blocks and $K = 256$ centroids per
-       codebook, and with $M = 128$ and $K = 16$. Include the codebooks,
-       spread over the collection.
-    1. Count the operations of one question under asymmetric distance
-       computation: building the table and scanning every code. Below which
-       $N$ does building the table cost more than scanning?
-    1. Compare with the multiply-adds of an exact float16 scan of the same
-       collection. Which of the two is limited by memory bandwidth on a CPU,
-       and why are look-ups in a table of 16,384 entries fast?
+1. **字节与查表。** 一个含 $10^6$ 个段落的集合以 $m = 1{,}024$ 个坐标嵌入。
+    1. 比较 float16 存储的每向量内存与乘积量化器的每向量内存：码本为 $M = 64$ 块、每码本 $K = 256$ 质心者，以及 $M = 128$、$K = 16$ 者。把码本摊到整个集合上计入。
+    1. 计一次问题在非对称距离计算下的运算：构建表与扫描每个码。低于哪个 $N$ 时构建表比扫描更贵？
+    1. 与同一集合的精确 float16 扫描的乘加比较。两者中哪个在 CPU 上受内存带宽限制？16,384 项的表中的查表为何快？
    :exlabel:`ex_lm_ret-pq-bytes`
 
-1. **Reciprocal-rank fusion by hand.**
-    1. In two long lists, a chunk ranked $(1, 4)$ competes with a chunk
-       ranked $(2, 2)$. Which wins at $k = 0$, and which at $k = 60$? What
-       does a large $k$ reward?
-    1. BM25 ranks three chunks $(a, b, c)$ and the embedder ranks them
-       $(c, a, b)$. Compute the fused order of $a$, $b$ and $c$ at $k = 0$
-       and at $k = 60$, and check it with `d2l.rrf_fuse`.
-    1. Show that the order of RRF does not change when either retriever's
-       scores are replaced by any strictly increasing function of them.
-       Construct three chunks for which one outlying BM25 score changes the
-       order of the z-scored weighted sum at $\lambda = 0.5$.
+1. **倒数排名融合手算。**
+    1. 在两份长列表中，一个排 $(1, 4)$ 的分块与一个排 $(2, 2)$ 的分块竞争。$k = 0$ 时哪个胜出，$k = 60$ 时呢？大的 $k$ 奖励什么？
+    1. BM25 把三个分块 $(a, b, c)$ 排为 $(a, b, c)$ 而嵌入器排为 $(c, a, b)$。计算 $k = 0$ 与 $k = 60$ 下 $a$、$b$、$c$ 的融合顺序，并用 `d2l.rrf_fuse` 核对。
+    1. 证明当任一检索器的分数被其任意严格递增函数替换时，RRF 的顺序不变。构造三个分块，使一个离群的 BM25 分数改变 $\lambda = 0.5$ 时 z 分数加权和的顺序。
    :exlabel:`ex_lm_ret-rrf`
 
-1. **The number of cells.** With $N$ vectors in $n_{\text{list}}$ cells of
-   equal size, a question compares
-   $n_{\text{list}} + n_{\text{probe}} N / n_{\text{list}}$ vectors.
-    1. Show that this is smallest at
-       $n_{\text{list}} = \sqrt{n_{\text{probe}} N}$, and find the smallest
-       cost.
-    1. At $N = 10^6$ and $n_{\text{probe}} = 16$, compare the smallest cost
-       with the flat scan. Are the 1,024 cells of our stress index near the
-       optimum for 16 probes?
-    1. The cells of k-means are not of equal size. Which cells does a
-       question tend to probe, and does that raise or lower the expected
-       cost? Measure the cell sizes of the stress index and the number of
-       vectors a question actually compares.
-    1. The text blamed the low recall of IVF-PQ on neighbors that are coded
-       against different centroids. Test the explanation: Faiss can code
-       the vectors themselves inside the cells (set `by_residual = False`
-       on the index returned by `faiss.extract_index_ivf` before training).
-       At 1,024 cells, measure recall against exact search with both
-       codings at 16 probes and with every cell probed. Predict the result
-       first. Which coding wins, by how much, and does it fit the
-       explanation?
+1. **单元数。** 在 $n_{\text{list}}$ 个等大单元中的 $N$ 个向量，一个问题比较 $n_{\text{list}} + n_{\text{probe}} N / n_{\text{list}}$ 个向量。
+    1. 证明它在 $n_{\text{list}} = \sqrt{n_{\text{probe}} N}$ 处最小，并求最小代价。
+    1. 在 $N = 10^6$、$n_{\text{probe}} = 16$ 时，把最小代价与平铺扫描比较。我们的压力索引的 1,024 个单元对 16 次探测接近最优吗？
+    1. k-means 的单元并非等大。一个问题倾向探测哪些单元？这使期望代价升高还是降低？测量压力索引的单元大小与一个问题实际比较的向量数。
+    1. 正文把 IVF-PQ 的低召回率归咎于对不同质心编码的近邻。检验这一解释：Faiss 可以在单元内直接编码向量（训练前在 `faiss.extract_index_ivf` 返回的索引上设 `by_residual = False`）。在 1,024 个单元、16 次探测与探测每个单元下，测量两种编码对精确搜索的召回率。先预测结果。哪种编码胜出、胜多少，是否符合该解释？
    :exlabel:`ex_lm_ret-ivf-cells`
 
-1. **The bias of asymmetric distances.** The text showed that for a
-   question independent of the data, the asymmetric distance underestimates
-   the squared distance on average by the mean distortion.
-    1. Now let the question be one of the stored vectors, $\mathbf{y} =
-       \mathbf{x}$. What do the exact and the asymmetric distance give, and
-       which way is the error? Why does this matter when searching for
-       near-duplicates of stored passages?
-    1. Quantize the question too, and compare the expected error of this
-       symmetric distance with that of the asymmetric one.
-    1. Check both answers on the Gaussian mixture of the check cell.
+1. **非对称距离的偏差。** 正文表明，对与数据独立的问题，非对称距离平均低估平方距离平均畸变。
+    1. 现在让问题就是存储向量之一，$\mathbf{y} = \mathbf{x}$。精确距离与非对称距离各给出什么？误差偏向哪边？在检索存储段落的近似重复时为何要紧？
+    1. 连问题也量化，比较这一对称距离的期望误差与非对称距离者。
+    1. 在核对单元的高斯混合上检验两个答案。
    :exlabel:`ex_lm_ret-adc-bias`
 
-1. [code] **The knobs of the graph.** ● First predict, from how the walk
-   stops, whether more links per layer should raise recall at a fixed
-   $\mathit{efSearch}$, and what they should cost. Then, for HNSW on the
-   stress collection, measure recall against exact search and p50 latency for
-   $\mathit{efSearch} \in \{16, 32, 64, 128, 256, 512\}$ at 8, 16, 32 and 64
-   links per layer (Faiss's `M`), and record the build time and the bytes
-   per vector for each link count. Which reaches a recall of 0.95 at the
-   lowest latency, what does it cost in memory and build time, and where
-   was your prediction wrong?
+1. [code] **图的旋钮。** ● 先从走的停止方式预测，固定 $\mathit{efSearch}$ 时每层更多边应否提高召回率，以及代价几何。然后在压力集合上，对每层 8、16、32 与 64 条边（Faiss 的 `M`）测 HNSW 对精确搜索的召回率与 p50 延迟，$\mathit{efSearch} \in \{16, 32, 64, 128, 256, 512\}$，并记录每种边数的构建时间与每向量字节数。哪个以最低延迟达到召回率 0.95？内存与构建时间代价几何？你的预测哪里错了？
    :exlabel:`ex_lm_ret-hnsw`
 
-1. [code] **The switches of BM25.** On the training questions, splitting
-   identifiers changes Recall@10 by less than 0.004 in every cell of the grid.
-   Find the training questions whose first hit changes when splitting is
-   turned off, at $k_1 = 1.2$ and $b = 0.9$. How many are identifier
-   questions, and which way do they move? Explain from their tokens why the
-   average hides them.
+1. [code] **BM25 的开关。** 在训练问题上，切分标识符在网格每个单元中使召回率@10 变化小于 0.004。找出在 $k_1 = 1.2$、$b = 0.9$ 下关闭切分时首个命中改变的训练问题。其中有多少是标识符问题，向哪边移动？从它们的词元解释为何平均值掩盖了它们。
    :exlabel:`ex_lm_ret-bm25-switches`
 
-1. [code] **Chunk size and recall.** Recall@10 grows with the size of a
-   chunk. Load the windows of 256 tokens without overlap,
-   `d2l.book_corpus('fixed', size=256, overlap=0)`, and measure BM25's
-   Recall@10 on the dev questions under these windows and under the section
-   chunks, together with the number of tokens a reader of the first ten
-   chunks would read. Which chunking "wins", and by which measure? Propose a
-   comparison that is fair to both.
+1. [code] **分块大小与召回率。** 召回率@10 随分块大小增长。加载无重叠的 256 token 窗口 `d2l.book_corpus('fixed', size=256, overlap=0)`，在这些窗口与小节分块之下测量 BM25 在开发问题上的召回率@10，连同前十个分块的读者要读的 token 数。哪种分块“胜出”，按哪个度量？提出对两者都公平的比较。
    :exlabel:`ex_lm_ret-chunk-size`
 
-1. [extended] **A row of your own.** ●● Do one of the following.
-    1. Add a learned sparse retriever, SPLADE
-       :cite:`Formal.Piwowarski.Clinchant.2021` (the released checkpoint
-       `naver/splade-v3`), or a late-interaction retriever, ColBERT
-       :cite:`Khattab.Zaharia.2020` (`lightonai/GTE-ModernColBERT-v1`, built
-       on ModernBERT), as a row of the comparison on the dev questions and
-       as a point on the trade-off plot, with its index size per chunk.
-    1. Design an index for a collection $10^4$ times larger than the stress
-       collection, with a budget of 100 ms per question and 16 GB of memory.
-       Estimate its recall from the measurements of this section, and say
-       which measurement you would make first.
+1. [extended] **你自己的行。** ●● 做下面之一。
+    1. 加入学习的稀疏检索器 SPLADE :cite:`Formal.Piwowarski.Clinchant.2021`（发布的 checkpoint `naver/splade-v3`）或晚期交互检索器 ColBERT :cite:`Khattab.Zaharia.2020`（`lightonai/GTE-ModernColBERT-v1`，构建于 ModernBERT 之上），作为开发问题比较表中的一行与权衡图上的一个点，带其每分块的索引大小。
+    1. 为一个比压力集合大 $10^4$ 倍的集合设计索引，预算每问 100 ms、16 GB 内存。从本节测量估计其召回率，并说出你首先会做哪个测量。
    :exlabel:`ex_lm_ret-open`
 
 <!-- slides -->
@@ -2284,455 +1700,387 @@ loses.
 ::: {.cover}
 [Dive into Deep Learning · §19.4]{.kicker}
 
-Sparse, Dense and Approximate Retrieval<br>**the book corpus · BM25 · the flat scan · fusion · reranking · inverted files · product quantization · HNSW**
+稀疏、稠密与近似检索<br>**书语料库 · BM25 · 平铺扫描 · 融合 · 重排 · 倒排文件 · 乘积量化 · HNSW**
 :::
 :::
 
-::: {.slide title="BM25 and the Embedder Each Find Questions the Other Misses"}
-[The problem]{.kicker}
+::: {.slide title="BM25 与嵌入器各找到对方漏掉的问题"}
+[问题]{.kicker}
 
-220 dev questions about this book. Is a passage that answers among the first ten?
+220 个关于本书的开发问题。回答问题的段落在前十个之内吗？
 
-| retriever | Recall@10 |
+| 检索器 | 召回率@10 |
 |---|---|
-| BM25: weighted word counts | 0.96 |
-| Qwen3-Embedding-0.6B: one vector per text | 0.99 |
-| either of the two | 1.00 |
+| BM25：加权的词计数 | 0.96 |
+| Qwen3-Embedding-0.6B：每个文本一个向量 | 0.99 |
+| 两者之一 | 1.00 |
 
-Exactly one of the two succeeds on 11 of the 220 questions, 5%: BM25
-alone on 2, the embedder alone on 9.
+220 个问题中的 11 个（5%）上两者恰有一个成功：BM25 单独 2 个，嵌入器单独 9 个。
 
-- BM25 alone: the question names a function, `softmax_weights`; the
-  embedder ranks ten other passages on the same topic above it.
-- Embedder alone: the question says "computed", the passage "calculated".
+- BM25 单独：问题点名函数 `softmax_weights`；嵌入器把它之下的十个同主题段落排在它之前。
+- 嵌入器单独：问题说“computed”，段落说“calculated”。
 
 ::: {.d2l-note .warn}
-And a flat scan of $10^8$ passages reads 200 GB of float16 vectors per
-question.
+对 $10^8$ 个段落的平铺扫描每问读 200 GB float16 向量。
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="本套幻灯片结束时你能"}
+[目标]{.kicker}
 
-- score a question against an inverted index with BM25;
-- estimate when a flat dense scan is limited by memory;
-- fuse two rankings by rank and rerank the top with a cross-encoder;
-- derive asymmetric distances for product quantization;
-- read a recall, latency and memory trade-off and choose an index.
+- 用 BM25 对倒排索引给问题打分；
+- 估计平铺稠密扫描何时受内存限制；
+- 按排名融合两份列表并用交叉编码器重排顶端；
+- 推导乘积量化的非对称距离；
+- 读召回率、延迟与内存的权衡并选定索引。
 
-**Running example:** the book as 5,324 chunks; 220 dev questions written
-and checked by language models, not people; among them, "How does
-`load_array` decide whether to shuffle?"
+**运行示例**：书为 5,324 个分块；220 个开发问题由语言模型而非人撰写并核对；其中之一：“`load_array` 如何决定是否洗牌？”
 :::
 
-::: {.slide title="Two Indexes Find the Passages; an Approximate Index Makes Search Fast"}
-[Where this fits]{.kicker}
+::: {.slide title="两种索引找到段落；近似索引让搜索变快"}
+[定位]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 环节 | 小节 |
 |---|---|
-| vectors | Word Embeddings |
-| | Pretrained Encoders |
-| | Text Embeddings from Contrastive Training |
-| finding | **Sparse, Dense and Approximate Retrieval** |
-| using | Retrieval-Augmented Generation |
-| | Failures and Fixes in RAG |
+| 向量 | 词嵌入 |
+| | 预训练编码器 |
+| | 对比训练中的文本嵌入 |
+| 查找 | **稀疏、稠密与近似检索** |
+| 使用 | 检索增强生成 |
+| | RAG 中的失败与修复 |
 :::
 
 ::: {.col .narrow}
-- **What to retrieve:** a word index and a vector index, merged, then
-  reranked.
-- **How fast:** exact scan, or an approximate index.
-- **Skips:** training retrievers, learned sparse retrieval, late
-  interaction.
+- **检索什么**：词索引与向量索引，合并，再重排。
+- **多快**：精确扫描，或近似索引。
+- **跳过**：训练检索器、学习的稀疏检索、晚期交互。
 :::
 :::
 :::
 
-::: {.slide title="The Corpus Is the Book at One Commit, Without the Part That Asks About It"}
-[The book corpus]{.kicker}
+::: {.slide title="语料库是某一提交处的本书，不含提出问题的部分"}
+[书语料库]{.kicker}
 
-| kept | left out |
+| 保留 | 排除 |
 |---|---|
-| the other chapters, 232 documents | Language Models part: its notebooks hold the questions |
-| PyTorch tabs | Attic, retiring NLP chapters, front matter |
-| references as titles, math in text | slide decks, exercises, citations, import-only cells |
+| 其余章节，232 个文档 | 语言模型部分：其 notebook 保存着问题 |
+| PyTorch 标签 | 阁楼、退役的 NLP 章节、前言 |
+| 引用变成标题，数学在正文 | 幻灯片、练习、引用、仅导入单元格 |
 
-- Split by **document**, within each chapter: 168 train, 32 dev, 32 test.
-- Views: `display` for a generator, `dense` (long code cut) for the
-  embedder, `sparse` (math removed) for BM25.
+- 按**文档**划分，每章之内：168 训练、32 开发、32 测试。
+- 视图：生成器用 `display`，嵌入器用 `dense`（长代码裁掉），BM25 用 `sparse`（去数学）。
 :::
 
-::: {.slide title="Section Chunks Follow the Text; Windows Cut Through Sentences"}
-[Chunking]{.kicker}
+::: {.slide title="小节分块跟随正文；窗口截穿句子"}
+[分块]{.kicker}
 
-The GAN chapter introduction, 789 tokens:
+GAN 章节导言，789 词元：
 
-| chunking | chunks (tokens) | where chunks start |
+| 分块方式 | 分块（词元） | 分块起点 |
 |---|---|---|
-| sections, at most 512 tokens | 2 (459, 316) | at the text, at the resources list |
-| windows of 256, 64 shared | 4 (256, 256, 256, 213) | three of four mid-sentence |
+| 小节，至多 512 词元 | 2（459、316）| 正文处，资源清单处 |
+| 256 词元窗口，共享 64 | 4（256、256、256、213）| 四个中三个在句中 |
 
-Whole book: 5,324 section chunks, median 364 tokens; 9,447 windows.
+全书：5,324 个小节分块，中位数 364 词元；9,447 个窗口。
 
-Ids such as `sec512:chapter_transformers/kv-cache#001` stay fixed within a
-corpus version.
+`sec512:chapter_transformers/kv-cache#001` 之类的 id 在语料库版本内固定。
 :::
 
-::: {.slide title="Check: Relevant Chunks at Ranks 1 and 4. What Is nDCG@10?"}
-[Measures]{.kicker}
+::: {.slide title="核对：第 1 与第 4 名有相关分块。nDCG@10 是什么？"}
+[度量]{.kicker}
 
-$r$: rank of the first relevant chunk; $\mathrm{rel}_i \in \{0, 1\}$.
-Recall@$k$ asks whether, MRR and nDCG how early.
+$r$：首个相关分块的排名；$\mathrm{rel}_i \in \{0, 1\}$。召回率@$k$ 问是否命中，MRR 与 nDCG 问多早。
 
-| measure | one question |
+| 度量 | 单问题 |
 |---|---|
-| Recall@$k$ | 1 if $r \le k$ |
-| MRR@10 | $1/r$ if $r \le 10$ |
-| nDCG@10 | $\sum_{i \le 10} \mathrm{rel}_i / \log_2(i+1)$ over its best value |
+| 召回率@$k$ | $r \le k$ 时为 1 |
+| MRR@10 | $r \le 10$ 时为 $1/r$ |
+| nDCG@10 | $\sum_{i \le 10} \mathrm{rel}_i / \log_2(i+1)$ 相对其最优值 |
 
-| relevant at ranks | Recall@1 | Recall@5 | MRR@10 | nDCG@10 |
+| 相关分块在排名 | 召回率@1 | 召回率@5 | MRR@10 | nDCG@10 |
 |---|---|---|---|---|
 | 3 | 0 | 1 | 0.333 | 0.500 |
-| 1 and 4 | 1 | 1 | 1 | ? |
+| 1 与 4 | 1 | 1 | 1 | ? |
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** $\dfrac{1 + 1/\log_2 5}{1 + 1/\log_2 3} = \dfrac{1.431}{1.631} = 0.877$.
-The second chunk sits at rank 4 instead of 2. `pytrec_eval` agrees.
+**答案。** $\dfrac{1 + 1/\log_2 5}{1 + 1/\log_2 3} = \dfrac{1.431}{1.631} = 0.877$。
+第二个分块在 4 而非 2。`pytrec_eval` 一致。
 :::
 :::
 :::
 
-::: {.slide title="An Inverted Index Is a Sparse Term-by-Chunk Matrix"}
-[The word index]{.kicker}
+::: {.slide title="倒排索引是稀疏的词×分块矩阵"}
+[词索引]{.kicker}
 
-- $\mathbf{W}$: one row per term, one column per chunk; $W_{td} > 0$ only
-  if term $t$ occurs in chunk $d$.
-- Row $t$ is the list of chunks containing $t$.
-- Question term counts $\mathbf{n}$: all scores $= \mathbf{n}^\top\mathbf{W}$,
-  touching only the question's rows.
-- Terms: lower-cased words and numbers; an identifier such as
-  `BookRetriever` is also split into `book`, `retriever`.
+- $\mathbf{W}$：每行一个词、每列一个分块；$W_{td} > 0$ 仅当词 $t$ 出现在分块 $d$ 中。
+- 第 $t$ 行是包含 $t$ 的分块列表。
+- 问题词计数 $\mathbf{n}$：全部分数 $= \mathbf{n}^\top\mathbf{W}$，只触及问题的行。
+- 词：小写化的词与数字；`BookRetriever` 之类的标识符还切成 `book`、`retriever`。
 
 ::: {.d2l-note}
-A question of ten words reads ten lists, however large the corpus.
+十个词的问题读十张列表，无论语料库多大。
 :::
 :::
 
-::: {.slide title="BM25 Saturates Repeated Words and Discounts Long Chunks"}
+::: {.slide title="BM25 让重复词饱和、扣减长分块"}
 [BM25]{.kicker}
 
 $$W_{td} = \mathrm{idf}(t)\,\frac{\mathrm{tf}_{td}}{\mathrm{tf}_{td} + k_1\big(1 - b + b\,|d|/\overline{|d|}\big)}, \quad \mathrm{idf}(t) = \log\Big(1 + \frac{N - \mathrm{df}_t + 0.5}{\mathrm{df}_t + 0.5}\Big)$$
 
-$\mathrm{tf}_{td}$: count of $t$ in chunk $d$; $|d|$: its length;
-$\mathrm{df}_t$: chunks containing $t$; $N$: all chunks.
+$\mathrm{tf}_{td}$：$t$ 在分块 $d$ 中的计数；$|d|$：其长度；$\mathrm{df}_t$：含 $t$ 的分块；$N$：全部分块。
 
-| occurrences, $k_1 = 1.2$, $b = 0.75$ | 1 | 2 | 5 | $\infty$ |
+| 出现次数，$k_1 = 1.2$，$b = 0.75$ | 1 | 2 | 5 | $\infty$ |
 |---|---|---|---|---|
-| share of the idf, average length | 0.45 | 0.63 | 0.81 | 1 |
-| share of the idf, twice the average | 0.32 | 0.49 | 0.70 | 1 |
+| idf 占比，平均长度 | 0.45 | 0.63 | 0.81 | 1 |
+| idf 占比，两倍平均长度 | 0.32 | 0.49 | 0.70 | 1 |
 
 ::: {.d2l-note}
-Rare words count most: over 5,324 chunks, idf is 8.2 for a term in one
-chunk and 0.69 for a term in half of them.
+稀有词权重最高：5,324 个分块中，一个只出现在一个分块的词 idf 为 8.2，出现在一半中的为 0.69。
 :::
 :::
 
-::: {.slide title="Tuning BM25 on Training Questions Gains Nothing on Dev"}
-[Check and tune]{.kicker}
+::: {.slide title="在训练问题上调 BM25 对开发无增益"}
+[核对与调参]{.kicker}
 
-- Same first chunk as the `bm25s` library for 200 of 200 training
-  questions; scores agree to $4 \times 10^{-7}$.
-- Grid of 24 settings on 5,614 training questions: Recall@10 from 0.915 to
-  0.934.
-- Chosen: $k_1 = 1.2$, $b = 0.9$, identifiers split.
-- Dev Recall@10: 0.96 under both settings, the same on every question.
+- 与 `bm25s` 库在 200/200 个训练问题上给同一个分块第一；分数一致到 $4 \times 10^{-7}$。
+- 24 个设置的网格，5,614 个训练问题：召回率@10 从 0.915 到 0.934。
+- 选定：$k_1 = 1.2$、$b = 0.9$、切分标识符。
+- 开发召回率@10：两种设置下均为 0.96，每个问题相同。
 
 ::: {.d2l-note .rule}
-Tune on training questions, never on the questions you report. A flat grid
-leaves no room for tuning to show.
+在训练问题上调参，绝不在你汇报的问题上调。平坦的网格没有留给调参显效的余地。
 :::
 :::
 
-::: {.slide title="A Flat Scan Is One Matrix Product, Limited by Memory at Batch 1"}
-[The flat scan]{.kicker}
+::: {.slide title="平铺扫描是一次矩阵乘积，批 1 时受内存限制"}
+[平铺扫描]{.kicker}
 
-$\mathbf{S} = \mathbf{Q}\mathbf{X}^\top$, $N$ chunks, $B$ questions,
-$m = 1{,}024$: $2NmB$ operations, $2Nm$ bytes read in float16. One question:
-one operation per byte. RTX 4090 ridge, where compute and memory take equal
-time: about 160 operations per byte.
+$\mathbf{S} = \mathbf{Q}\mathbf{X}^\top$，$N$ 分块，$B$ 问题，$m = 1{,}024$：$2NmB$ 次运算，float16 读 $2Nm$ 字节。单问：每字节一次运算。RTX 4090 拐点——算与内存耗时相等处：约每字节 160 次运算。
 
-| matrix | batch | measured | roofline |
+| 矩阵 | 批 | 实测 | 屋顶线 |
 |---|---|---|---|
-| book, $N = 5{,}324$, 11 MB | 1 | 0.05 ms | 0.011 ms |
-| synthetic, $N = 131{,}072$, 256 MiB | 1 | 0.33 ms | 0.27 ms |
-| synthetic, $N = 131{,}072$, 256 MiB | 220 | 0.7 ms | 0.36 ms |
+| 书，$N = 5{,}324$，11 MB | 1 | 0.05 ms | 0.011 ms |
+| 合成，$N = 131{,}072$，256 MiB | 1 | 0.33 ms | 0.27 ms |
+| 合成，$N = 131{,}072$，256 MiB | 220 | 0.7 ms | 0.36 ms |
 
-Batch 220: about 220 operations per byte, past the ridge, so arithmetic
-sets the bound; 0.003 ms per question.
+批 220：每字节约 220 次运算，越过拐点，算术设定界限；每问 0.003 ms。
 
 ::: {.d2l-note}
-For the book, encoding the questions (about 1 ms each in a batch of 220) costs
-more than the scan.
+对书而言，编码问题（220 一批中每问约 1 ms）比扫描更贵。
 :::
 :::
 
-::: {.slide title="Reciprocal-Rank Fusion Needs Ranks, Not Scores"}
-[Fusion]{.kicker}
+::: {.slide title="倒数排名融合需要的是排名，不是分数"}
+[融合]{.kicker}
 
 $$s(d) = \sum_r \frac{1}{k + \mathrm{rank}_r(d)}, \qquad k = 60$$
 
-- First in one list, third in the other: $1/61 + 1/63 = 0.0323$.
-- First in one list only: $1/61 = 0.0164$.
-- Rank 10 scores 13% less than rank 1: close to a vote.
-- Score fusion must first z-score each list (subtract its mean, divide by
-  its standard deviation); the dense weight $\lambda = 0.7$ was chosen on
-  training questions.
+- 一份第一、另一份第三：$1/61 + 1/63 = 0.0323$。
+- 只在一份第一：$1/61 = 0.0164$。
+- 第 10 名比第 1 名低 13%：近乎投票。
+- 分数融合须先对每份列表 z 分数化（减均值、除标准差）；稠密权重 $\lambda = 0.7$ 在训练问题上选定。
 
-*Source: Cormack, Clarke and Büttcher (2009), who found $k = 60$
-near-optimal but not critical.*
+*来源：Cormack、Clarke 与 Büttcher (2009)，他们发现 $k = 60$ 接近最优但非关键。*
 :::
 
-::: {.slide title="A Cross-Encoder Reads the Pair, So It Can Only Reorder a Short List"}
-[Reranking]{.kicker}
+::: {.slide title="交叉编码器读取配对，因此只能重排短列表"}
+[重排]{.kicker}
 
-| | bi-encoder | cross-encoder |
+| | 双编码器 | 交叉编码器 |
 |---|---|---|
-| reads | question and chunk apart | the pair together |
-| chunk work | once, before any question | once per question |
-| cost per question | one encoding, one scan | one forward pass per candidate |
-| ms per question, book | about 1 (batched) | about 230 for 20, 1,200 for 100 |
+| 读取 | 问题与分块分开 | 配对一起 |
+| 分块工作 | 一次，问题到来前 | 每问一次 |
+| 每问代价 | 一次编码、一次扫描 | 每候选一次前向 |
+| 每问毫秒，书 | 约 1（成批） | 20 约 230，100 约 1,200 |
 
-Qwen3-Reranker-0.6B: $P(\text{yes}) = e^{z_\text{yes}} / (e^{z_\text{yes}} + e^{z_\text{no}})$
-for "Does this chunk meet the query?"
+Qwen3-Reranker-0.6B：对“该分块是否满足查询？”，$P(\text{yes}) = e^{z_\text{yes}} / (e^{z_\text{yes}} + e^{z_\text{no}})$
 
 ::: {.d2l-note}
-About a quarter of a second per question for 20 chunks: affordable for a short list, not for
-the collection.
+20 个分块每问约四分之一秒：短列表可负担，集合不可。
 :::
 :::
 
-::: {.slide title="Check: We Rerank the First 20. What Happens to Recall@100?"}
-[Check]{.kicker}
+::: {.slide title="核对：重排前 20。召回率@100 如何？"}
+[核对]{.kicker}
 
-The reranker scores the first 20 fused chunks and sorts them by $P(\text{yes})$.
+重排器给前 20 个融合分块打分并按 $P(\text{yes})$ 排序。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Nothing, and Recall@20 does not move either. Reranking only
-permutes the chunks it is given; it changes Recall@$k$ only for $k$ below
-its depth.
+**答案。** 什么也不发生，召回率@20 同样不动。重排只置换它得到的分块；它只改变低于其深度的召回率@$k$。
 :::
 :::
 :::
 
-::: {.slide title="Fusion Improves the Ranking, Reranking 20 Improves It Again, 100 Adds Nothing"}
-[The retrievers compared]{.kicker}
+::: {.slide title="融合改善排名，重排 20 再改善，100 再加无"}
+[比较检索器]{.kicker}
 
-| dev, 220 questions | Recall@1 | Recall@10 | nDCG@10 | ms |
+| 开发，220 问 | 召回率@1 | 召回率@10 | nDCG@10 | ms |
 |---|---|---|---|---|
-| BM25 | 0.76 | 0.96 | 0.82 | about 0.2 |
-| embedder | 0.70 | 0.99 | 0.81 | about 1 |
-| RRF | 0.80 | 0.99 | 0.86 | about 1 |
-| RRF + rerank@20 | 0.84 | 0.99 | 0.89 | about 230 |
-| RRF + rerank@100 | 0.84 | 0.99 | 0.89 | about 1,200 |
+| BM25 | 0.76 | 0.96 | 0.82 | 约 0.2 |
+| 嵌入器 | 0.70 | 0.99 | 0.81 | 约 1 |
+| RRF | 0.80 | 0.99 | 0.86 | 约 1 |
+| RRF + 重排@20 | 0.84 | 0.99 | 0.89 | 约 230 |
+| RRF + 重排@100 | 0.84 | 0.99 | 0.89 | 约 1,200 |
 
-Paired on the same questions: fusion ranks better than the embedder
-(nDCG@10 +0.05) and than BM25 (+0.04), both intervals excluding 0;
-reranking 20 adds 0.03 more; reranking 100 adds nothing.
+同一问题上配对：融合排名优于嵌入器（nDCG@10 +0.05）与 BM25（+0.04），两区间均不含 0；重排 20 再加 0.03；重排 100 无所获。
 
 ::: {.d2l-note}
-No room beyond 20: for all but one question the first 20 fused chunks
-already hold a relevant one.
+20 之外没有余地：除一个问题外，前 20 个融合分块已持有相关分块。
 :::
 :::
 
-::: {.slide title="On Identifier Questions BM25 Ranks Relevant Chunks Higher"}
-[BM25 against the embedder]{.kicker}
+::: {.slide title="标识符问题上 BM25 把相关分块排得更高"}
+[BM25 对嵌入器]{.kicker}
 
-Identifier question: the question or its reference answer contains code,
-such as a dotted name or a call.
+标识符问题：问题或其参考答案含代码，如带点的名字或一次调用。
 
-| embedder − BM25 | Recall@10 | nDCG@10 |
+| 嵌入器 − BM25 | 召回率@10 | nDCG@10 |
 |---|---|---|
-| all, 220 | +0.03, interval excludes 0 | within noise |
-| identifier, 80 | within noise (BM25 two more) | **BM25 ahead by 0.09** (p 0.007) |
-| other, 140 | +0.06, interval excludes 0 | within noise |
+| 全部，220 | +0.03，区间不含 0 | 噪声之内 |
+| 标识符，80 | 噪声之内（BM25 多个 2） | **BM25 领先 0.09**（p 0.007） |
+| 其他，140 | +0.06，区间不含 0 | 噪声之内 |
 
-Identifier questions come from 28 documents. Sign-flip test: flip each
-document's mean difference at random; p is how often the total is as large.
-
-::: {.d2l-note .warn}
-"Dense beats BM25" is a claim about a corpus, a question set and a model.
-:::
-:::
-
-::: {.slide title="An Inverted File Scans 16 of 1,024 Cells: 33 Times Fewer Vectors, About 35 Times Faster"}
-[Inverted files]{.kicker}
-
-k-means cuts the space into $n_\text{list}$ cells; a question scans its
-$n_\text{probe}$ nearest cells:
-
-$$\text{vectors compared} = n_\text{list} + n_\text{probe}\,N / n_\text{list}$$
-
-$N = 67{,}853$: $1{,}024 + 16 \times 66 \approx 2{,}100$ instead of 67,853.
-Measured on one CPU thread: about 0.4 ms against 16 ms.
+标识符问题来自 28 个文档。符号翻转检验：随机翻转每个文档的均值差；p 为总和不小于观测值的频率。
 
 ::: {.d2l-note .warn}
-A neighbor across the border of an unprobed cell is never seen: recall
-against exact search 0.85.
+“稠密胜过 BM25”是关于一个语料库、一个问题集与一个模型的断言。
 :::
 :::
 
-::: {.slide title="Product Quantization Stores 64 Bytes per Vector and Reads Distances from a Table"}
-[Derivation]{.kicker}
+::: {.slide title="倒排文件扫描 1,024 个单元中的 16 个：向量少 33 倍，快约 35 倍"}
+[倒排文件]{.kicker}
 
-I. Split $\mathbf{x} \in \mathbb{R}^m$ into $M$ blocks; replace block $j$
-by the index $i_j$ of its nearest of $K$ centroids $\mathbf{c}_{j,i}$.
+k-means 把空间切成 $n_\text{list}$ 个单元；问题扫描其 $n_\text{probe}$ 个最近单元：
 
-II. A squared distance is a sum over coordinates, so for an exact question
-$\mathbf{y}$
+$$\text{比较向量数} = n_\text{list} + n_\text{probe}\,N / n_\text{list}$$
+
+$N = 67{,}853$：$1{,}024 + 16 \times 66 \approx 2{,}100$ 而非 67,853。单 CPU 线程实测：约 0.4 ms 对 16 ms。
+
+::: {.d2l-note .warn}
+未被探测单元边界之外的近邻永远看不到：对精确搜索的召回率 0.85。
+:::
+:::
+
+::: {.slide title="乘积量化每向量存 64 字节并从表读距离"}
+[推导]{.kicker}
+
+I. 把 $\mathbf{x} \in \mathbb{R}^m$ 切成 $M$ 块；用其 $K$ 个质心 $\mathbf{c}_{j,i}$ 中最近者的下标 $i_j$ 替换块 $j$。
+
+II. 平方距离是坐标之和，因此对精确问题 $\mathbf{y}$
 
 $$\|\mathbf{y} - \hat{\mathbf{x}}\|^2 = \sum_{j=1}^M T_j[i_j], \qquad T_j[i] = \|\mathbf{y}^{(j)} - \mathbf{c}_{j,i}\|^2$$
 
-III. Table: $Km$ multiply-adds once per question; then $M$ look-ups per
-code.
+III. 表：每问一次 $Km$ 次乘加；此后每码 $M$ 次查表。
 
-$m = 1{,}024$, $M = 64$, $K = 256$: 64 bytes instead of 4,096 in float32;
-codebooks 1 MiB. IVF-PQ codes offsets from the cell centroid inside an
-inverted file: a smaller error, but neighbors across a border no longer
-share codes.
+$m = 1{,}024$，$M = 64$，$K = 256$：64 字节，而非 float32 的 4,096；码本 1 MiB。IVF-PQ 在倒排文件单元内编码相对质心的偏移：误差更小，但跨边界的近邻不再共享码。
 :::
 
-::: {.slide title="Check: Two Look-Ups by Hand. How Far Is the Question From the Code?"}
-[The smallest case]{.kicker}
+::: {.slide title="核对：手算两次查表。问题离码多远？"}
+[最小情形]{.kicker}
 
-$m = 4$, $M = 2$, $K = 2$; codebooks $\{(1,0), (0,1)\}$ and
-$\{(1,1), (-1,0)\}$; $\mathbf{x} = (0.9, 0.2, -0.8, 0.1)$,
-$\mathbf{y} = (1, 1, 0, 0)$.
+$m = 4$，$M = 2$，$K = 2$；码本 $\{(1,0), (0,1)\}$ 与 $\{(1,1), (-1,0)\}$；$\mathbf{x} = (0.9, 0.2, -0.8, 0.1)$，$\mathbf{y} = (1, 1, 0, 0)$。
 
-| | centroid 0 | centroid 1 |
+| | 质心 0 | 质心 1 |
 |---|---|---|
-| $T_1$ for $(1, 1)$ | 1 | 1 |
-| $T_2$ for $(0, 0)$ | 2 | 1 |
+| $(1, 1)$ 的 $T_1$ | 1 | 1 |
+| $(0, 0)$ 的 $T_2$ | 2 | 1 |
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Code $(0, 1)$, $\hat{\mathbf{x}} = (1, 0, -1, 0)$:
-$T_1[0] + T_2[1] = 2$, where the true squared distance is 1.30. Error of
-the distance $|\sqrt{1.30} - \sqrt{2}| = 0.27 \le \|\mathbf{x} - \hat{\mathbf{x}}\| = 0.32$.
+**答案。** 码 $(0, 1)$，$\hat{\mathbf{x}} = (1, 0, -1, 0)$：$T_1[0] + T_2[1] = 2$，而真实平方距离为 1.30。距离误差 $|\sqrt{1.30} - \sqrt{2}| = 0.27 \le \|\mathbf{x} - \hat{\mathbf{x}}\| = 0.32$。
 :::
 :::
 :::
 
-::: {.slide title="Coding Offsets Within Cells Lowers the Error and Still Loses Neighbors"}
-[IVF-PQ, every cell probed]{.kicker}
+::: {.slide title="单元内编码偏移降低误差却仍丢近邻"}
+[IVF-PQ，探测每个单元]{.kicker}
 
 @!retrieval-ivfpq-cells
 
-- More cells: shorter offsets, mean squared error 0.41 → 0.30.
-- Yet recall against exact search falls 0.70 → 0.63: at 1,024 cells only
-  half of the ten nearest share the cell of the first.
+- 更多单元：更短偏移，均方误差 0.41 → 0.30。
+- 然而对精确搜索的召回率从 0.70 降到 0.63：1,024 个单元时十个最近近邻只有约一半与第一个同单元。
 
 ::: {.d2l-note}
-Close vectors with the same code share their error; across a border the
-errors are independent. The loss is in the coding, not the probing.
+码相同的接近向量共享误差；跨边界则误差独立。损失在编码，不在探测。
 :::
 :::
 
-::: {.slide title="HNSW Walks a Layered Graph; Its Memory Is Mostly the Vectors"}
-[Graphs]{.kicker}
+::: {.slide title="HNSW 走分层图；其内存主要是向量"}
+[图]{.kicker}
 
-- Each vector links to near neighbors; a search walks toward the
-  question and stops when no neighbor is closer, possibly at a dead end.
-- Upper layers hold a shrinking random subset with long links; the walk
-  crosses there and refines at the bottom.
-- Up to 32 links per layer (Faiss's `M`), 64 at the bottom;
-  $\mathit{efConstruction} = 200$ candidates while building.
-- $\mathit{efSearch}$ candidates while searching let the walk back out of
-  dead ends: the knob that trades recall for time.
-- Memory: 4,096 bytes of vector plus 272 for the graph per vector.
+- 每个向量连向近邻；搜索朝问题走，无更近邻居时停下，可能停在死胡同。
+- 上层持有按比例缩小的随机子集，边更长；走在那里穿过，在底层精炼。
+- 每层至多 32 条边（Faiss 的 `M`），底层 64；构建时保留 $\mathit{efConstruction} = 200$ 个候选。
+- 搜索时保留 $\mathit{efSearch}$ 个候选，让走能从死胡同退回：以召回率换时间的旋钮。
+- 内存：每向量 4,096 字节向量加 272 字节图。
 
-*Source: Malkov and Yashunin (2020); built here with Faiss.*
+*来源：Malkov 与 Yashunin (2020)；此处用 Faiss 构建。*
 :::
 
-::: {.slide title="HNSW Reaches 0.97 of the Exact Neighbors About 50 Times Faster Than the Scan"}
-[The trade-off, 67,853 vectors]{.kicker}
+::: {.slide title="HNSW 达到精确近邻的 0.97，比扫描快约 50 倍"}
+[权衡，67,853 个向量]{.kicker}
 
 @!retrieval-tradeoff
 
-Marker area: bytes per vector. Left: recall against exact search. Right:
-dev Recall@10 of the book's questions.
+标记面积：每向量字节。左：对精确搜索的召回率。右：本书问题的开发召回率@10。
 :::
 
-::: {.slide title="Task Recall Drops Far Less Than Recall Against Exact Search"}
-[Which recall]{.kicker}
+::: {.slide title="任务召回率比对精确搜索的召回率下降少得多"}
+[哪个召回率]{.kicker}
 
-| index, one CPU thread | against exact search | dev Recall@10 |
+| 索引，单 CPU 线程 | 对精确搜索 | 开发召回率@10 |
 |---|---|---|
-| flat scan | 1.00 | 0.99 |
-| IVF-Flat, 16 probes | 0.85 | 0.97 |
-| IVF-PQ, 64 bytes, 16 probes | 0.59–0.60 | 0.90–0.94 |
+| 平铺扫描 | 1.00 | 0.99 |
+| IVF-Flat，16 探测 | 0.85 | 0.97 |
+| IVF-PQ，64 字节，16 探测 | 0.59–0.60 | 0.90–0.94 |
 
-IVF-PQ: ranges over three k-means seeds.
+IVF-PQ：三个 k-means 种子的区间。
 
-Against exact search counts all ten neighbors; a reader needs one relevant
-chunk among ten.
+对精确搜索计全部十个近邻；读者需要十个中有一个相关分块。
 
 ::: {.d2l-note}
-Recall against exact search measures the index; task recall measures what a
-user notices.
+对精确搜索的召回率测索引；任务召回率测用户注意到的。
 :::
 :::
 
-::: {.slide title="BookRetriever Fuses BM25 and the Embedder by Rank; the Reranker Is Optional"}
-[The book retriever]{.kicker}
+::: {.slide title="BookRetriever 按排名融合 BM25 与嵌入器；重排器可选"}
+[书检索器]{.kicker}
 
-- BM25 ($k_1 = 1.2$, $b = 0.9$) and an exact scan of the stored
-  Qwen3-Embedding-0.6B vectors, fused by RRF with $k = 60$.
-- `rerank_k` adds Qwen3-Reranker-0.6B; `index='hnsw'` or `'ivfpq'` builds a
-  Faiss index for larger collections.
-- Each `Hit` carries every stage's score:
+- BM25（$k_1 = 1.2$，$b = 0.9$）与存储的 Qwen3-Embedding-0.6B 向量的精确扫描，以 $k = 60$ 的 RRF 融合。
+- `rerank_k` 加入 Qwen3-Reranker-0.6B；`index='hnsw'` 或 `'ivfpq'` 为更大集合构建 Faiss 索引。
+- 每个 `Hit` 携带每个阶段的分数：
 
-| "How does `load_array` decide whether to shuffle?" | rank of the passage |
+| "`load_array` 如何决定是否洗牌？" | 段落排名 |
 |---|---|
-| BM25: the name matches, score 25 against at most 15 | 1 |
-| embedder: 0.001 ahead of "A Loader for Every Epoch" | 1 |
-| fusion, $1/61 + 1/61 = 0.033$ | 1 |
+| BM25：名字匹配，分数 25 对至多 15 | 1 |
+| 嵌入器：领先“A Loader for Every Epoch” 0.001 | 1 |
+| 融合，$1/61 + 1/61 = 0.033$ | 1 |
 :::
 
-::: {.slide title="Check: A Billion Vectors and 128 GB of Memory. Which Index?"}
-[Check]{.kicker}
+::: {.slide title="核对：十亿向量与 128 GB 内存。哪个索引？"}
+[核对]{.kicker}
 
-Bytes per vector: float32 4,096; HNSW about 4,370; IVF-PQ64 code 64.
+每向量字节：float32 4,096；HNSW 约 4,370；IVF-PQ64 码 64。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Float32 needs 4 TB and the graph more, so IVF-PQ: 64 GB of
-codes plus ids. Rescore the best candidates with exact vectors from disk,
-since 64-byte codes found only about 0.6 of the exact neighbors here.
+**答案。** float32 需 4 TB，图更多，故 IVF-PQ：64 GB 码加 id。用磁盘上的精确向量对最好候选重打分，因为 64 字节码在此只找到约 0.6 的精确近邻。
 :::
 :::
 :::
 
-::: {.slide title="Recap"}
-[Recap]{.kicker}
+::: {.slide title="回顾"}
+[回顾]{.kicker}
 
-- BM25 0.96, embedder 0.99 Recall@10; 5% found by only one; both together
-  find all 220.
-- BM25 ranks identifier questions higher: nDCG@10 by 0.09. The `load_array`
-  question: BM25 first by a wide margin, the embedder first by 0.001.
-- RRF: nDCG@10 +0.05 over the embedder, +0.04 over BM25;
-  rerank@20: +0.03 more, about a quarter of a second per question.
-- 67,853 vectors: HNSW 0.97 of the exact neighbors, about 50 times faster
-  than one thread's scan; IVF-PQ 64 bytes per vector at recall about 0.6
-  against exact search, task recall 0.90 to 0.94 across k-means seeds.
-- Offsets coded in more cells: smaller errors (0.41 → 0.30), fewer
-  neighbors found (0.70 → 0.63).
+- BM25 0.96、嵌入器 0.99 召回率@10；5% 只由一个找到；两者合计找到全部 220 个。
+- BM25 把标识符问题排得更高：nDCG@10 高 0.09。`load_array` 问题：BM25 大比分第一，嵌入器以 0.001 第一。
+- RRF：比嵌入器 nDCG@10 +0.05，比 BM25 +0.04；重排@20 再 +0.03，每问约四分之一秒。
+- 67,853 向量：HNSW 达精确近邻的 0.97，比单线程扫描快约 50 倍；IVF-PQ 每向量 64 字节，对精确搜索召回率约 0.6，跨 k-means 种子的任务召回率 0.90 到 0.94。
+- 更多单元编码偏移：误差更小（0.41 → 0.30），找到的近邻更少（0.70 → 0.63）。
 
-**Next:** which chunks a language model should read, and which stage failed
-when its answer is wrong.
+**下一步**：语言模型应读哪些分块，其答案出错时哪个阶段失败。
 :::

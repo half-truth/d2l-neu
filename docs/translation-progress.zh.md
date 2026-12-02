@@ -29,8 +29,9 @@
 - 第 16 章 generative-adversarial-networks：10 文件全部译完、lint 通过（提交 `16`，2026-12-02；convergence-lib 注释块、regularized 类幻灯片区由主 Agent 手工补译，convergence/dcgan 残尾由 subagent 收尾）
 - 第 17 章 diffusion-models：11 文件全部译完、lint 通过（提交 `17`，2026-12-02；opencode 多免费模型轮换 flint/hy4/iceman/nemotron，其中 nemotron 弄坏 image-diffusion 后从 HEAD 恢复由 subagent 重译）
 - 第 18 章 lm-pretrained：8 文件全部译完、lint 通过（提交 `18`，2026-12-02；opencode 多模型轮换 + atomcode 重派，hf-models/eval-suites 曾遭回退与丢失 numref 已修复）
+- 第 19 章 lm-encoders：8 文件全部译完、lint 通过（提交 `19`，2026-12-02；retrieval/rag/rag-failures/further-reading 由 subagent 完成，免费通道耗尽后降级）
 
-## 下一步：第 19 章 lm-encoders（8 文件）
+## 下一步：第 20 章 lm-data（7 文件）
 
 后续按章节号 = 提交号推进（见下方章节顺序）。用户要求 subagent 每批最多 2–3 个并行（后放宽至 5，atomcode 与 opencode 免费额度轮换）。
 

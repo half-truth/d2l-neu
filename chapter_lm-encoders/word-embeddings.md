@@ -1,40 +1,40 @@
 # Word Embeddings
 :label:`sec_lm_word_embeddings`
 
-The language model of :numref:`sec_gpt` begins with a table that holds one
-row of numbers for every token in its vocabulary. Gradient descent filled
-that table along with everything else, and we never asked what its rows
-mean. Here is a question we could have asked. *Physician* and *doctor* are
-different tokens, and nothing in the training said that they are
-interchangeable. Do their rows end up close anyway?
+:numref:`sec_gpt` 的语言模型以一张表开头：词表中的每个词元都在表中占
+一行数字。梯度下降在填充模型其余部分的同时也填出了这张表，而我们从未
+追问过这些行究竟是什么意思。这里有一个我们本可以提出的问题。
+*physician*（医师）与 *doctor*（医生）
+是两个不同的词元，训练中没有任何
+内容表明二者可以互换。它们的行最终会彼此接近吗？
 
-Before training there is no reason why they should. Looking up a row is
-the same as multiplying the table by a *one-hot* vector, all zeros except
-for a one at the word's index. One-hot vectors carry no similarity at all:
-any two different words are orthogonal, and *doctor* is as far from
-*physician* as from *banana*. Whatever similarity the rows hold, training
-put there. In the 1950s the linguists Zellig Harris and J. R. Firth
-:cite:`Harris.1954,Firth.1957` proposed where it could come from: words
-that occur in similar contexts tend to mean similar things, or in Firth's
-phrase, "you shall know a word by the company it keeps". Physicians and
-doctors keep the same company. Both examine patients and write
-prescriptions.
+训练之前，没有理由指望它们会接近。查一行相当于把这张表乘以一个
+*one-hot*（独热）向量：除了该词的索引处为 1，其余全为 0。one-hot
+向量完全不携带任何相似性：任意两个不同的词都相互正交，*doctor* 离
+*physician* 与离 *banana* 一样远。这些行中蕴含的相似性，都是训练
+赋予的。20 世纪 50 年代，语言学家 Zellig Harris 和 J. R. Firth
+:cite:`Harris.1954,Firth.1957` 提出了这种相似性可能的来源：出现在
+相似上下文中的词往往意义相近，用 Firth 的话说，“观其伴而知其义”
+（you shall know a word by the company it keeps）
+。physician 和
+doctor 的“同伴”相同：二者都要检查病人、
+开具处方。
 
-The question matters beyond word lists. Later in this chapter, whether
-nearby vectors mean related things decides whether a search finds the
-passage that answers a question, and word vectors are the smallest case
-of that idea. This section asks which statistic of a text a learned word
-vector records. It is a rare case in deep learning where we can write
-down the answer and then check it. We train the skip-gram model of
-word2vec
-:cite:`Mikolov.Chen.Corrado.ea.2013,Mikolov.Sutskever.Chen.ea.2013`, which
-made word vectors cheap enough to learn from billions of words. We then
-work out what its scores converge to :cite:`Levy.Goldberg.2014` and check
-the result on a toy corpus of four distinct words and on a slice of
-Wikipedia. Two methods that compute vectors from the counts directly show
-how much the choice of method matters, and human judgments of which words
-are alike serve as the yardstick. The section ends with what no such
-vector can do: give one word two meanings.
+这个问题的重要性超出词表之外。
+在本章后面，相近的向量是否意味着相关的事物，
+决定了搜索能否找到回答问题的段落，
+而词向量正是这一想法的最小案例。
+本节要问的是：学到的词向量记录了文本的哪种统计量。
+在深度学习里，我们很少能先写下答案再去验证它，这里恰好是一例。
+我们训练 word2vec 的 skip-gram 模型
+:cite:`Mikolov.Chen.Corrado.ea.2013,Mikolov.Sutskever.Chen.ea.2013`，
+它让词向量的学习成本低到足以在数十亿词上进行。
+随后我们算出它的分数收敛到哪里 :cite:`Levy.Goldberg.2014`，
+并在一个只有四个不同词的玩具语料库和一段 Wikipedia 语料上检验结果。
+两种直接从计数计算向量的方法显示了方法的选择有多大影响，
+而人们对哪些词相似的人工判断则充当标尺。
+本节以这类向量无法做到的事情收尾：
+让一个词拥有两个含义。
 
 ```{.python .input #word-embeddings-imports}
 %%tab pytorch
@@ -59,13 +59,13 @@ import transformers
 from safetensors import safe_open
 ```
 
-The next three cells are setup, and a first reading can skip to
-:numref:`subsec_lm_cooccurrence`. They fix what every method shares, a
-window of five words on each side and vectors of 100 dimensions, and name
-the sources of the data. As in :numref:`chap_lm_pretrained`, results that
-take long to compute are stored: here the 23 runs of
-:numref:`subsec_lm_we_eval`, which the environment variable
-`D2L_RERUN=we-grid` repeats in about ten minutes on one GPU.
+接下来的三个单元是准备工作，初读可以跳到
+:numref:`subsec_lm_cooccurrence`。它们确定了每种方法共享的设置：
+每侧五个词的窗口、100 维的向量，并写明数据的来源。
+与 :numref:`chap_lm_pretrained` 一样，计算耗时的结果会被存储下来：
+这里是 :numref:`subsec_lm_we_eval` 的 23 次运行，
+把环境变量 `D2L_RERUN=we-grid` 设好后，
+可在单个 GPU 上用约十分钟复现。
 
 ```{.python .input #word-embeddings-config}
 %%tab pytorch
@@ -116,25 +116,25 @@ d2l.DATA_HUB['glove.6b.100d'] = (d2l.DATA_URL + 'glove.6B.100d.zip',
                                  'cd43bfb07e44e6f27cbcc7bc9ae3d80284fdaf5a')
 ```
 
-## Co-occurrence Counts and Human Ratings
+## 共现计数与人工评分
 :label:`subsec_lm_cooccurrence`
 
-The idea that a word is known by its company is called the
-*distributional hypothesis*. To use it we must make "company" countable,
-so we slide a window over a text and count how often each word occurs
-near each other word. We also need a yardstick for the vectors that will
-come out of such counts, and it is best fixed before any vector exists.
-The standard one is people's judgments of which words are alike.
+一个词的价值由其“同伴”决定，这一想法被称为*分布式假说*
+（distributional hypothesis）
+。要用上它，我们必须让“同伴”变得可数，
+于是我们在文本上滑动一个窗口，统计每个词在其他每个词附近出现的频率。
+我们还需要一个标尺来衡量这些由计数得出的向量，而最好在任何向量存在
+之前就把它定下来。标准做法是使用人们对哪些词相似的人工判断。
 
-### A Slice of WikiText-103
+### WikiText-103 的一个切片
 
-Our text is the first three million words of WikiText-103
-:cite:`Merity.Xiong.Bradbury.ea.2016`, a collection of Wikipedia articles
-that the site's editors rated good or featured. We drop headings,
-lowercase the text, split it at whitespace and keep the tokens made of
-letters, allowing one apostrophe as in *'s*. A line end becomes a break
-that no window crosses. Words seen fewer than ten times leave the stream,
-as in word2vec, because their rows would be trained on almost nothing.
+我们的文本是 WikiText-103 :cite:`Merity.Xiong.Bradbury.ea.2016` 的
+前 300 万个词，这是 Wikipedia 文章的合集，
+且都是该站编辑评为良好或
+精选的文章。我们删去标题，把文本转为小写，按空白切分，保留由字母构成的
+词元，允许一个撇号（如 *'s*）。行尾成为一个任何窗口都不跨越的断点。
+出现次数少于十次的词被移出词流，与 word2vec 中一样，因为它们的行
+几乎得不到什么训练。
 
 ```{.python .input #word-embeddings-slice}
 %%tab pytorch
@@ -168,21 +168,21 @@ print(f'{n:,} tokens in {len(lines):,} lines, '
       'outside it')
 ```
 
-Three million tokens use about 86,000 different words. Only 17,997
-vocabulary entries remain at ten occurrences or more, and yet the words
-left out make up just 5% of the tokens. A frequency cutoff loses most
-word types and few tokens. This is Zipf's law at work
-(:numref:`subsec_natural-lang-stat`): the frequency of a word falls
-roughly as a power of its rank, so a few words make up most of a text.
+三百万个词元用了约 86,000 个不同的词。
+词表中只剩 17,997 个条目出现十次或更多，
+然而被排除在外的词只占词元的 5%。频率截断丢掉了大多数词的类型，
+却只丢掉很少的词元。这正是 Zipf 定律在起作用
+（:numref:`subsec_natural-lang-stat`）：一个词的频率大致按其排名的幂
+下降，所以少数几个词就构成了一篇文本的大部分。
 
-### The Count Matrix
+### 计数矩阵
 
-Let $X_{wo}$ be the number of times that word $o$ occurs within $W = 5$
-positions of word $w$. We call $w$ the *center* word and $o$ a *context*
-word. Every pair is counted from both ends, so $\mathbf{X}$ is symmetric.
-`cooccurrence_counts` builds it as a sparse matrix, one sparse addition
-per distance $d = 1, \ldots, W$, and leaves out pairs that straddle a
-break.
+设 $X_{wo}$ 为词 $o$ 出现在词 $w$ 的 $W = 5$ 个位置范围内的次数。
+我们称 $w$ 为*中心*词（center），$o$ 为*上下文*词（context）。
+每一对都从两端各计一次，所以 $\mathbf{X}$ 是对称的。
+`cooccurrence_counts` 把它构建为稀疏矩阵，
+对每个距离 $d = 1, \ldots, W$ 做一次稀疏加法，
+并略去跨越断点的词对。
 
 ```{.python .input #word-embeddings-cooccurrence}
 %%tab pytorch
@@ -209,8 +209,8 @@ def cooccurrence_counts(corpus, vocab_size, window=5, weighting='uniform'):
     return X
 ```
 
-Which pairs of words have the largest counts? The question is worth a
-guess before reading the output.
+哪些词对的计数最大？
+在阅读输出之前，这个问题值得一猜。
 
 ```{.python .input #word-embeddings-counts}
 %%tab pytorch
@@ -226,22 +226,22 @@ for i in np.argsort(-upper.data)[:5]:
     print(f'    {a:>5} {b:<5} {upper.data[i]:9,.0f}')
 ```
 
-*The* wins, paired with itself and with four other function words: *of*,
-*in*, *and*, *to*. This is not the company Firth had in mind. Raw counts
-mostly measure how frequent two words are, not whether they belong
-together. Note also how
-empty the matrix is: only 2% of its 324 million cells hold a count.
+*the* 胜出，与它自己以及另外四个虚词配对：*of*、*in*、*and*、*to*。
+这并不是 Firth 心目中的“同伴”。原始计数度量的主要是两个词有多常用，
+而不是它们是否属于彼此。
+另请注意这个矩阵有多空：
+3.24 亿个单元里只有 2% 存有计数。
 
-Pointwise mutual information corrects for frequency
-(:numref:`subsec_mdl-pmi`). It compares how often a pair occurs with how
-often it would occur if the two words were placed independently. Write
-$p(w, o) = X_{wo} / \sum_{w', o'} X_{w'o'}$ for the share of all pairs
-that are $(w, o)$, and $p(w)$ and $p(o)$ for its row and column sums.
-Then
+逐点互信息对频率做了校正（:numref:`subsec_mdl-pmi`）。
+它把一对词实际共同出现的频率，
+与两个词彼此独立放置时会共同出现的频率相比较。
+记 $p(w, o) = X_{wo} / \sum_{w', o'} X_{w'o'}$ 为所有词对中
+$(w, o)$ 所占的份额，$p(w)$ 与 $p(o)$ 为其行和与列和。
+那么
 
 $$\textrm{pmi}(w, o) = \log \frac{p(w, o)}{p(w)\, p(o)}$$
 
-is positive for pairs that attract and negative for pairs that repel.
+对相互吸引的词对为正，对相互排斥的词对为负。
 
 ```{.python .input #word-embeddings-pmi}
 %%tab pytorch
@@ -252,31 +252,31 @@ for a, b in (('the', 'of'), ('the', 'the'), ('prime', 'minister')):
           f' from {X[i, j]:,.0f} pairs')
 ```
 
-By this measure *the* and *of*, the second-largest count, are only weakly
-associated, with a pmi of 0.36, and *the* even repels itself ($-0.27$):
-two of them stand within five words of each other less often than their
-frequency predicts. *Prime* and *minister* meet in only 166 windows, but
-their pmi is 6.55, so they occur together about 700 times as often as
-chance predicts. For the 98% of pairs that never occur, the pmi is
-$-\infty$, a value that no model with finite outputs can reproduce. Every
-method below has to decide what to do about these pairs.
+按这一度量，计数第二大的是 *the* 与 *of*，它们只有微弱的关联，pmi 为
+0.36；而 *the* 甚至排斥它自己（$-0.27$）：
+两个 *the* 在五词范围内相邻的次数，少于其频率所预测的。
+*prime* 与 *minister* 只在 166 个窗口中相遇，但它们的 pmi 为 6.55，
+所以它们共同出现的次数约为随机预测的 700 倍。
+对于那 98% 从未出现的词对，pmi 为 $-\infty$，
+任何有限输出的模型都无法复现这一取值。
+下文的每种方法都必须决定如何处理这些词对。
 
-### Human Similarity Ratings
+### 人工相似度评分
 
-*WordSim353* :cite:`Finkelstein.Gabrilovich.Matias.ea.2002` holds 353
-word pairs rated by people, and its ratings mix relatedness with
-similarity: *cup* and *coffee* score high. *SimLex-999*
-:cite:`Hill.Reichart.Korhonen.2015` holds 999 pairs rated for similarity
-alone. *Clothes* and *closet*, which WordSim353 rates as closely related,
-score low there. A closet is where clothes are kept, which makes the two
-related and not alike.
+*WordSim353* :cite:`Finkelstein.Gabrilovich.Matias.ea.2002` 收录了 353
+个由人工评分的词对，其评分混合了相关性与相似性：
+*cup* 与 *coffee* 得分很高。
+*SimLex-999* :cite:`Hill.Reichart.Korhonen.2015` 收录了 999 个
+只为相似性评分的词对。
+*clothes* 与 *closet* 在 WordSim353 中被评为密切相关，在那里得分却很低。
+closet 是放 clothes 的地方，这让二者相关而不相似。
 
-To score a table of vectors we compute the cosine of each rated pair, and
-then the Spearman correlation $\rho$ between the cosines and the ratings.
-A rank correlation uses only the order of the two lists, so the scales of
-cosines and ratings do not matter. `spearman_eval` also reports a 95%
-bootstrap interval, obtained as in :numref:`sec_lm_eval_suites` by
-resampling the pairs 2,000 times.
+要给一张向量表打分，我们计算每个被评分词对的余弦，
+再计算余弦与评分之间的 Spearman 相关系数 $\rho$。
+秩相关只用到两个列表的次序，
+所以余弦与评分的尺度都无关紧要。
+`spearman_eval` 还会报告 95% 自助区间，
+其做法与 :numref:`sec_lm_eval_suites` 相同：对词对重采样 2,000 次。
 
 ```{.python .input #word-embeddings-spearman}
 %%tab pytorch
@@ -315,8 +315,8 @@ def spearman_eval(embeddings, vocab, pairs, n_boot=2000, seed=0):
                           len(p), len(pairs), cos)
 ```
 
-A pair with a word outside the vocabulary cannot be scored. Dropping it
-shrinks the test set without warning, so we count the pairs that remain.
+含有词表之外单词的词对无法打分。丢掉它会悄然缩小测试集，
+所以我们统计保留下来的词对数量。
 
 ```{.python .input #word-embeddings-similarity-data}
 %%tab pytorch
@@ -335,15 +335,15 @@ for name, df in SETS.items():
     print(f'{name}: {covered[name]} of {len(df)} pairs covered')
 ```
 
-The slice covers 295 of the 353 WordSim353 pairs and 865 of the 999
-SimLex-999 pairs. A correlation computed under another vocabulary is
-therefore a correlation on another test set.
+该切片覆盖了 353 个 WordSim353 词对中的 295 个，以及 999 个
+SimLex-999 词对中的 865 个。在另一个词表下计算的相关系数，
+因此是另一个测试集上的相关系数。
 
-What do random vectors score? Zero on average, of course, but not zero
-in any one draw. For $n$ pairs without association a rank correlation has
-a standard deviation of about $1/\sqrt{n - 1}$, which is 0.058 for 295
-pairs and 0.034 for 865. Twenty random tables should spread over about
-twice these amounts on either side of zero.
+随机向量能得多少分？平均当然是零，但任何一次抽样都不是零。
+对于 $n$ 个无关联的词对，秩相关的标准差约为 $1/\sqrt{n - 1}$，
+295 个词对时为 0.058，
+865 个词对时为 0.034。
+二十张随机表应在零的两侧各展开约两倍的范围。
 
 ```{.python .input #word-embeddings-floor}
 %%tab pytorch
@@ -355,57 +355,57 @@ for name, r in floor.items():
           f'range [{min(r):+.3f}, {max(r):+.3f}] over 20 seeds')
 ```
 
-On WordSim353 they do, from $-0.10$ to $+0.13$. On SimLex-999 they stay
-somewhat narrower, from $-0.05$ to $+0.04$. A method has to clear this
-floor before its correlation means anything; on WordSim353, a correlation
-of 0.1 means nothing.
+在 WordSim353 上确实如此：从 $-0.10$ 到 $+0.13$。
+在 SimLex-999 上范围略窄一些，从 $-0.05$ 到 $+0.04$。
+一种方法必须先越过这一下限，其相关系数才有意义；
+在 WordSim353 上，0.1 的相关系数毫无意义。
 
-## Skip-Gram with Negative Sampling
+## 带负采样的跳字模型
 :label:`subsec_negative-sampling`
 
-Take the GPT of :numref:`sec_gpt`, remove everything between the token
-table and the output layer, and ask it to predict the words around a word
-instead of the next one. What remains is skip-gram. It keeps two tables
-with one row per word. The row $\mathbf{v}_w$ of $\mathbf{V}$, the
-*center vector*, is used when $w$ sits in the middle of a window, and the
-row $\mathbf{u}_o$ of $\mathbf{U}$, the *context vector*, when $o$ is one
-of the neighbors. The model scores a pair by the inner product $s(w, o) =
-\mathbf{u}_o^\top \mathbf{v}_w$. That GPT used one table for both ends,
-reading tokens in and scoring them out. Skip-gram does not tie its
-tables, and for a good reason. With one table, a word's score with itself
-would be $\|\mathbf{v}_w\|^2$, which is never negative, so the model would
-give every word at least even odds, $\sigma(\|\mathbf{v}_w\|^2) \geq 1/2$
-in the notation below, of being its own neighbor. Yet most words of our
-slice never occur within five positions of themselves.
+取 :numref:`sec_gpt` 的 GPT，去掉词元表与输出层之间的一切，
+让它预测一个词周围的词，而不是下一个词。
+剩下的就是跳字模型（skip-gram）。
+它保留两张表，每个词一行。
+$\mathbf{V}$ 的行 $\mathbf{v}_w$ 是*中心向量*，
+当 $w$ 位于窗口中央时使用；
+$\mathbf{U}$ 的行 $\mathbf{u}_o$ 是*上下文向量*，当 $o$ 是邻居之一时使用。
+模型用内积 $s(w, o) = \mathbf{u}_o^\top \mathbf{v}_w$ 给词对打分。
+那个 GPT 两端共用一张表，读入词元又给词元打分。
+跳字模型不绑定它的两张表，而且理由充分。
+若只用一张表，一个词与自己的得分会是 $\|\mathbf{v}_w\|^2$，
+永远不会为负，于是在下文的记号下，模型会给每个词至少五五开的机会
+$\sigma(\|\mathbf{v}_w\|^2) \geq 1/2$ 成为自己的邻居。
+然而在我们的切片里，大多数词从未出现在距自己五个位置之内。
 
-The obvious predictor is a softmax over the vocabulary, $p(o \mid w) =
-\exp(s(w, o)) / \sum_{o'} \exp(s(w, o'))$. Its normalizer needs a score
-for every row: 17,997 scores for each observed pair on our slice, and
-millions for a full vocabulary. A GPT computes such a normalizer too, but
-there it is one cost among many layers. Skip-gram has no layers, so the
-normalizer would be nearly all of its work, and word2vec was written to
-run over billions of words on ordinary processors. *Negative sampling*
-replaces the one large classification by a few binary ones
-:cite:`Mikolov.Sutskever.Chen.ea.2013`, and skip-gram trained this way is
-called SGNS for short. The model learns to tell the observed context word
-$o$ from $K$ noise words $o_1, \ldots, o_K$ drawn from a distribution $P$,
-and we use $K = 5$. For one observed pair the
-loss is
+最直接的预测器是对整个词表做 softmax：$p(o \mid w) =
+\exp(s(w, o)) / \sum_{o'} \exp(s(w, o'))$。它的归一化项需要为每一行
+算一个分数：在我们的切片上，每个观测到的词对要算 17,997 个分数，
+完整词表则是数百万个。GPT 也要计算这样的归一化项，但在那里它只是
+众多层中的一笔开销。跳字模型没有层，归一化项几乎会是它的全部工作量，
+而 word2vec 本就是为在普通处理器上跑数十亿词而写的。*负采样*
+（negative sampling）把一次大分类换成几次二分类
+:cite:`Mikolov.Sutskever.Chen.ea.2013`，这样训练的跳字模型简称为
+SGNS。模型学习把观测到的上下文词 $o$ 与从分布 $P$ 抽取的 $K$ 个噪声词
+$o_1, \ldots, o_K$ 区分开，
+我们取 $K = 5$。
+对一个观测到的词对，
+损失为
 
 $$\ell(w, o) = -\log \sigma\big(\mathbf{u}_o^\top \mathbf{v}_w\big) - \sum_{k=1}^{K} \log \sigma\big(-\mathbf{u}_{o_k}^\top \mathbf{v}_w\big),$$
 :eqlabel:`eq_lm_sgns_loss`
 
-where $\sigma(s) = 1/(1 + e^{-s})$ is the sigmoid. The first term pushes
-the score of the real pair up, and the sum pushes the scores of the noise
-pairs down. A pair now costs $1 + K = 6$ inner products instead of 17,997.
+其中 $\sigma(s) = 1/(1 + e^{-s})$ 是 sigmoid。第一项把真实词对的
+分数推高，求和项把噪声词对的分数压低。
+一个词对现在的代价是 $1 + K = 6$ 次内积，而不是 17,997 次。
 
-We call each scored pair of a center word with a context or noise word a
-*slot*; :numref:`fig_lm_sgns_pmi` shows the six slots of one observed
-pair. `sgns_loss` computes :eqref:`eq_lm_sgns_loss` as a binary
-cross-entropy and reports it per slot. At the start, when every score is
-zero, a slot costs $\log 2 \approx 0.693$.
+我们把中心词与一个上下文词或噪声词之间每个被打分的词对称为一个
+*槽位*（slot）；:numref:`fig_lm_sgns_pmi` 展示了一个观测词对的六个
+槽位。`sgns_loss` 把 :eqref:`eq_lm_sgns_loss` 计算为二元交叉熵，并按
+槽位报告。开始时每个分数都为零，一个槽位的代价是
+$\log 2 \approx 0.693$。
 
-![Skip-gram with negative sampling. Every word within five positions of the center word *steam* is a context word. The pair (*steam*, *piston*) is scored by the inner product of the center vector $\mathbf{v}_w$, a row of $\mathbf{V}$, with the context vector $\mathbf{u}_o$, a row of $\mathbf{U}$. Its $K = 5$ noise words, drawn with probability proportional to $n(o)^{0.75}$, fill the other slots with target 0. Right: the optimal scores of the toy corpus of :numref:`subsec_lm_sgns_pmi`, with noise drawn by frequency; that subsection derives and explains them.](../img/mdl-lm-encoders-sgns-pmi.svg)
+![带负采样的跳字模型。中心词 *steam* 五个位置之内的每个词都是上下文词。词对 (*steam*, *piston*) 由中心向量 $\mathbf{v}_w$（$\mathbf{V}$ 的一行）与上下文向量 $\mathbf{u}_o$（$\mathbf{U}$ 的一行）的内积打分。它的 $K = 5$ 个噪声词按正比于 $n(o)^{0.75}$ 的概率抽取，填入其余目标为 0 的槽位。右：:numref:`subsec_lm_sgns_pmi` 的玩具语料库的最优分数，噪声按频率抽取；该小节推导并解释了这些分数。](../img/mdl-lm-encoders-sgns-pmi.svg)
 :label:`fig_lm_sgns_pmi`
 
 ```{.python .input #word-embeddings-sgns-loss}
@@ -423,48 +423,48 @@ def sgns_loss(v, u, centers, contexts_negatives, labels, masks):
     return loss / masks.sum()
 ```
 
-### The word2vec Recipe
+### word2vec 的配方
 :label:`subsec_lm_word2vec_recipe`
 
-Three choices of the word2vec recipe decide which pairs the loss sees.
-The first and the third are engineering that a reader may forget once the
-code runs. The second, a power of 0.75, looks arbitrary and is the one to
-remember, because it returns in the analysis below.
+word2vec 配方中的三个选择决定了损失会看到哪些词对。
+第一和第三个是工程细节，代码跑起来之后读者可以忘掉。
+第二个——0.75 次幂——看似随意，却是最值得记住的一个，
+因为它会在下文的分析中再次出现。
 
-The first choice is *subsampling*. Pairs with *the* dominate the counts,
-say little about either word, and would take most of the training time.
-So each occurrence of a word that makes up a share $f(w)$ of the text is
-discarded with probability
+第一个选择是*子采样*（subsampling）。
+含 *the* 的词对在计数中占主导，对两个词本身都说不了什么，
+却会占去大部分训练时间。
+所以，若一个词占文本份额 $f(w)$，它的每次出现都以概率
 
 $$\max\left(1 - \sqrt{t / f(w)},\, 0\right), \quad t = 10^{-4}.$$
 
-Words rarer than $t$ are always kept, and a word that makes up 1% of the
-text is kept with probability $\sqrt{10^{-4}/10^{-2}} = 0.1$. The decision
-is made per occurrence, so a frequent word stays in the vocabulary and
-loses most of its occurrences. The windows over the thinned stream then
-reach further.
+比 $t$ 更稀少的词总是被保留，
+占文本 1% 的词则以概率 $\sqrt{10^{-4}/10^{-2}} = 0.1$ 保留。
+这个判定按每次出现独立进行，
+所以一个高频词仍留在词表中，却失去了它的大多数出现。
+稀疏化之后，窗口能够延伸得更远。
 
-The second choice is the noise distribution. Drawn by frequency, a rare
-word would almost never serve as a noise word, and little would push its
-scores down. Instead, $o$ is drawn with probability $P_\alpha(o) \propto
-n(o)^\alpha$, where $n(o)$ counts the occurrences of $o$ and $\alpha =
-0.75$. With $\alpha = 1$ noise words are drawn by frequency, with $\alpha
-= 0$ uniformly. The power in between flattens the frequencies: a word 100
-times as frequent as another is drawn only about 32 times as often.
+第二个选择是噪声分布。
+若按频率抽取，一个稀少词几乎永远不会充当噪声词，
+也就没有什么会压低它的分数。
+因此，$o$ 以正比于 $n(o)^\alpha$ 的概率 $P_\alpha(o)$ 抽取，
+其中 $n(o)$ 是 $o$ 的出现次数，$\alpha = 0.75$。
+$\alpha = 1$ 时按频率抽取噪声词，$\alpha = 0$ 时均匀抽取。
+介于其间的幂次把频率压平：一个比另一个词频繁 100 倍的词被抽取的次数只约为其 32 倍。
 
-The third choice is the window. Near neighbors say more about a word than
-distant ones, so word2vec draws a width $b$ uniformly from $1, \ldots, W$
-for each center word and uses the context words within $b$ positions. A
-word at distance $d$ is then used with probability $(W - d + 1)/W$, so the
-distances 1 to 5 carry the weights 1, 0.8, 0.6, 0.4 and 0.2.
+第三个选择是窗口。近处的邻居比远处的邻居更能说明一个词，
+所以 word2vec 为每个中心词从 $1, \ldots, W$ 中均匀抽取一个宽度 $b$，
+只使用 $b$ 个位置之内的上下文词。
+距离为 $d$ 的词于是以概率 $(W - d + 1)/W$ 被使用，
+所以距离 1 到 5 分别带有权重 1、0.8、0.6、0.4 和 0.2。
 
-Centers have different numbers of context words, so a minibatch gives each
-center a row of 60 slots: one context slot for each of the $2W = 10$
-window positions, followed by $K = 5$ noise slots for each context slot.
-A mask marks the empty window positions, and a masked context slot and
-its noise slots must not enter the loss, or the model learns to score
-padding. The next cell prepares one epoch and prints one row of a
-minibatch.
+各中心词的上下文词数量不同，
+所以一个小批量给每个中心词一行 60 个槽位：
+$2W = 10$ 个窗口位置各一个上下文槽位，
+其后每个上下文槽位跟 $K = 5$ 个噪声槽位。
+掩码标出空的窗口位置，被掩蔽的上下文槽位及其噪声槽位不得进入损失，
+否则模型会学会给填充打分。
+下一个单元准备一个 epoch，并打印一个小批量的一行。
 
 ```{.python .input #word-embeddings-sgns-data}
 %%tab pytorch
@@ -542,24 +542,24 @@ print(f'    labels: {int(batch[2][r].sum())} ones, then zeros; masks keep '
       f'{int(batch[3][r].sum())} of {batch[3].shape[1]} slots')
 ```
 
-Subsampling removes half of the positions: 1.4 of the 2.8 million survive
-as centers. A minibatch is a block of 1,024 such rows. In the printed
-row, centered on *years*, the drawn window was one word wide, so the mask
-keeps two context slots, *era* and *francis*, and their 10 noise slots:
-12 of 60.
+子采样移走了一半的位置：280 万个位置中有 140 万个留存为中心词。
+一个小批量是 1,024 行这样的块。
+在打印出的那行里，中心词是 *years*，
+抽到的窗口宽度为一个词，所以掩码保留两个上下文槽位 *era* 与
+*francis*，以及它们的 10 个噪声槽位：60 个中的 12 个。
 
-### Training
+### 训练
 
-Two tables of 17,997 rows and 100 columns hold $\mathbf{V}$ and
-$\mathbf{U}$. We initialize them as word2vec does, center rows small and
-random and context rows zero, so every score starts at zero. The word2vec
-program then runs plain stochastic gradient descent with a decaying
-learning rate; we let Adam update both tables instead. Every epoch draws
-a fresh subsample, fresh windows and fresh noise words. We evaluate the center
-table $\mathbf{V}$ and, for comparison, the sum $\mathbf{V} + \mathbf{U}$,
-which is what GloVe's authors use as their word vectors. The loss per
-slot starts from $\log 2$, and the correlations to beat are those of
-random vectors.
+两张 17,997 行、100 列的表分别存放 $\mathbf{V}$ 与 $\mathbf{U}$。
+我们按 word2vec 的方式初始化：中心行小而随机，上下文行为零，
+于是每个分数都从零开始。
+word2vec 程序随后以衰减的学习率运行朴素的随机梯度下降；
+我们改用 Adam 来更新这两张表。
+每个 epoch 都重新抽取子样本、窗口与噪声词。
+我们评估中心词表 $\mathbf{V}$，并出于比较，
+评估和 $\mathbf{V} + \mathbf{U}$——
+GloVe 的作者就是把后者当作他们的词向量使用的。
+每个槽位的损失从 $\log 2$ 起步，而要击败的相关系数是随机向量的那些。
 
 ```{.python .input #word-embeddings-sgns-train}
 %%tab pytorch
@@ -604,83 +604,83 @@ report(sgns_v, 'SGNS V')
 report(sgns_v + sgns_u, 'SGNS V+U')
 ```
 
-Training takes less than half a minute on one GPU. The loss per slot,
-averaged over an epoch, falls from 0.46 in the first to 0.37 in the
-fifth, and the center vectors correlate with the ratings at $\rho = 0.56$
-on WordSim353 and 0.18 on SimLex-999. Even the lower ends of the two
-intervals, 0.48 and 0.11, are far above the random floor. SimLex-999 is
-the harder test because a window records which words appear together,
-which is relatedness, while SimLex-999 asks for similarity. *Hot* and
-*cold* share their contexts and are not similar. The sum
-$\mathbf{V} + \mathbf{U}$ scores a little higher, 0.58 and 0.20. Papers
-differ in which table they report, so we fix $\mathbf{V}$ throughout;
-whether the difference is real is Exercise :exref:`ex_lm_we-tables`.
+训练在单个 GPU 上用时不到半分钟。每个槽位的损失按 epoch 平均，
+从第一个的 0.46 降到第五个的 0.37，中心向量与评分的相关系数在
+WordSim353 上为 $\rho = 0.56$，
+在 SimLex-999 上为 0.18。两个区间的
+下端 0.48 与 0.11，也远高于随机下限。SimLex-999 是更难的测试，
+因为窗口记录的是哪些词一起出现，这是相关性，而 SimLex-999 问的是
+相似性。*hot* 与 *cold* 共享它们的上下文，却并不相似。
+和 $\mathbf{V} + \mathbf{U}$ 的得分略高一些，
+为 0.58 与 0.20。论文们
+报告的表各不相同，所以我们全文固定使用 $\mathbf{V}$；这个差别是否
+真实存在，见练习 :exref:`ex_lm_we-tables`。
 
-## Factorizing Co-occurrence Statistics
+## 分解共现统计量
 :label:`subsec_lm_sgns_pmi`
 
-What did the loss teach the scores? The answer is the main result of this
-section, and it takes only a few lines. Suppose the vectors had enough
-dimensions for every score $s(w, o)$ to be chosen freely. For a table of
-100 columns this is a bold assumption, and we return to it. The loss,
-summed over the corpus, then separates into one logistic regression per
-pair. The pair $(w, o)$ is a positive example $X_{wo}$ times. It is a
-noise pair about $K\, n_w\, P(o)$ times, where $n_w = \sum_o X_{wo}$
-counts the observed pairs with center $w$: each of these $n_w$ pairs
-draws $K$ noise words, and each draw is $o$ with probability $P(o)$.
+损失教会了分数什么？答案是本节的主要结果，而它只需几行。假设向量有
+足够多的维度，使每个分数 $s(w, o)$ 都能自由取值。
+对一张 100 列的表
+来说这是一个大胆的假设，我们还会回到这一点。把损失在语料库上求和后，
+它便分解为每个词对一次的逻辑回归。
+词对 $(w, o)$ 作为正样本出现
+$X_{wo}$ 次，作为噪声对约出现 $K\, n_w\, P(o)$ 次，其中
+$n_w = \sum_o X_{wo}$ 统计以 $w$ 为中心的观测词对：这 $n_w$ 个词对
+各抽取 $K$ 个噪声词，每次抽到 $o$ 的概率是 $P(o)$。
 
-Let us solve one such problem. A single free score $s$ that meets $a$
-positives and $b$ negatives incurs the loss $-a \log \sigma(s) - b \log
-\sigma(-s)$. Since $\sigma'(s) = \sigma(s)(1 - \sigma(s))$ and
-$\sigma(-s) = 1 - \sigma(s)$, its derivative is
+我们来解一个这样的问题。一个自由分数 $s$ 遇到 $a$ 个正样本与 $b$ 个
+负样本时，产生的损失为 $-a \log \sigma(s) - b \log
+\sigma(-s)$。由于 $\sigma'(s) = \sigma(s)(1 - \sigma(s))$ 且
+$\sigma(-s) = 1 - \sigma(s)$，它的导数是
 
 $$-a\,\big(1 - \sigma(s)\big) + b\, \sigma(s),$$
 
-which vanishes where $\sigma(s) = a/(a + b)$, that is at $s = \log(a/b)$.
-The best score is the logarithm of the ratio of the two counts. In our
-case the ratio is $X_{wo} / (K n_w P(o))$, and since
-$X_{wo}/n_w = p(w, o)/p(w)$, its logarithm splits into three terms. The
-optimum is
+它在 $\sigma(s) = a/(a + b)$ 处为零，
+即在 $s = \log(a/b)$ 处。
+最优分数就是两个计数之比的对数。在我们的情形里，这个比是
+$X_{wo} / (K n_w P(o))$，且由于 $X_{wo}/n_w = p(w, o)/p(w)$，
+其对数分解为三项。最优值为
 
 $$s^*(w, o) = \log \frac{X_{wo}}{K\, n_w\, P(o)} = \textrm{pmi}(w, o) - \log K + \log \frac{p(o)}{P(o)}.$$
 :eqlabel:`eq_lm_sgns_optimum`
 
-At its optimum, skip-gram scores a pair by its pointwise mutual
-information, shifted down by $\log K$, plus an offset that depends on the
-noise. With noise drawn by frequency the offset vanishes, and the matrix
-of scores $\mathbf{V}\mathbf{U}^\top$ factorizes the shifted PMI matrix
-:cite:`Levy.Goldberg.2014`. This is rather surprising. A model that
-arrived as a neural network, trained by stochastic gradient descent on
-billions of words, turns out to approximate a table of statistics that we
-could have written down from the counts. The appendix asks for the proof
-in full, for any noise distribution (Exercise
-:exref:`ex_mdl-mutual-information-negative-sampling-pmi` of
-:numref:`sec_mdl-mi-estimation`).
+在其最优值处，跳字模型按词对的逐点互信息给词对打分，再向下平移
+$\log K$，并加上一个取决于噪声分布的偏移项。若噪声按频率抽取，
+偏移项消失，
+分数矩阵 $\mathbf{V}\mathbf{U}^\top$ 便对平移后的 PMI
+矩阵做分解 :cite:`Levy.Goldberg.2014`。
+这相当出人意料：一个以神经
+网络的面目出现、用随机梯度下降在数十亿词上训练出来的模型，竟在近似
+一张我们本可以直接从计数写下的统计量表。附录要求在任意噪声分布下
+完整证明这一点（:numref:`sec_mdl-mi-estimation` 的练习
+:exref:`ex_mdl-mutual-information-negative-sampling-pmi`）
+。
 
-With $\alpha = 0.75$ the offset stays, and it depends on the context word
-alone. A rare word is drawn as noise more often than its frequency,
-$P(o) > p(o)$, so the offset lowers its scores. The word2vec authors
-chose the 0.75 power because it worked better than 0 or 1; the optimum
-shows why it works :cite:`Levy.Goldberg.Dagan.2015`. It counteracts the
-best-known weakness of PMI, which gives two rare words that meet once a
-very large value.
+在 $\alpha = 0.75$ 时偏移项仍在，且它只取决于上下文词。一个稀少词被
+当作噪声抽到的次数多于其频率所暗示的，$P(o) > p(o)$，所以偏移项压低
+了它的分数。
+word2vec 的作者选择 0.75 次幂是因为它比 0 或 1 效果更好；
+最优值说明了它为何有效 :cite:`Levy.Goldberg.Dagan.2015`。
+它抵消了
+PMI 最著名的弱点：两个只相遇一次的稀少词会得到非常大的值。
 
-The result holds only at the optimum, and only with free scores. A table
-of 100 columns cannot represent an arbitrary matrix of 17,997 rows, and
-for the 98% of pairs with no count the optimum is $-\infty$. We first
-check the result where it must hold exactly, on a corpus small enough to
-have free scores. Then we factorize the counts directly, in two ways, and
-finally measure how close our trained model came.
+这个结果只在最优值处、且只在分数自由取值时成立。一张 100 列的表无法
+表示 17,997 行的任意矩阵，
+而对那 98% 没有计数的词对来说最优值是
+$-\infty$。我们先在结果必须精确成立的地方——一个规模小到分数可以
+自由取值的语料库——检验它。然后我们用两种方法直接分解计数，最后
+测量训练出的模型离它有多近。
 
-### A Toy Corpus
+### 一个玩具语料库
 
-The toy corpus has 40 tokens of four words, *ice*, *steam*, *solid* and
-*gas*. With a window of one word all 16 pairs occur, so every optimum is
-finite. The cell minimizes the expected loss over one free score per pair
-by L-BFGS in float64, once with noise by frequency and once with $\alpha =
-0.75$. In the first case each score should be the pmi of its pair minus
-$\log 5 \approx 1.609$, the matrix on the right of
-:numref:`fig_lm_sgns_pmi`.
+玩具语料库有 40 个词元、四个词：*ice*、
+*steam*、*solid* 和 *gas*。
+窗口为 1 时全部 16 个词对都出现，所以每个最优值都是有限的。该单元
+在 float64 下用 L-BFGS 对每个词对的一个自由分数最小化期望损失，
+一次噪声按频率抽取，一次取 $\alpha = 0.75$。在前一种情形，每个分数
+应是其词对的 pmi 减去 $\log 5 \approx 1.609$，即
+:numref:`fig_lm_sgns_pmi` 右侧的矩阵。
 
 ```{.python .input #word-embeddings-toy-pmi}
 %%tab pytorch
@@ -727,50 +727,50 @@ for alpha, s in opt.items():
     print(f's* for alpha = {alpha}:', show4(s), sep='\n')
 ```
 
-Both predictions hold to $10^{-7}$, the precision of the optimizer, and
-with $\alpha = 0.75$ only once the offset is included. The offset itself
-is small here, at most 0.05, because the four words occur about equally
-often (their rows sum to 17, 24, 17 and 20), so the 0.75 power barely
-changes the noise distribution. On the slice, where word counts span
-several powers of ten, the same offset moves the scores of rare context
-words by far more.
+两个预测都精确到优化器的精度 $10^{-7}$，
+且在 $\alpha = 0.75$ 时只有
+计入偏移项才成立。这里偏移项本身很小，至多 0.05，因为四个词的出现
+次数大致相当（它们的行和为 17、24、
+17 与 20），所以 0.75 次幂几乎
+不改变噪声分布。而在切片上，词频跨越几个数量级，同样的偏移项会把
+稀少上下文词的分数移动得多得多。
 
-One entry can be checked by hand. *Steam* and *gas* occur together 13
-times among 78 pairs, and their rows sum to 24 and 20, so their pmi is
-$\log(13 \cdot 78 / (24 \cdot 20)) \approx 0.75$, the largest of the
-sixteen. Subtracting $\log 5$ gives $-0.86$, the two darkest cells of the
-figure and the largest entry of the printed table for $\alpha = 1$.
-Every optimal score is therefore negative. A negative score does not say
-that two words repel each other, only that they meet less than $K$ times
-as often as chance predicts (Exercise :exref:`ex_lm_we-toy-k`).
+有一个条目可以手算。*steam* 与 *gas* 在 78 个词对中共同出现 13 次，
+它们的行和为 24 与 20，所以其 pmi 为
+$\log(13 \cdot 78 / (24 \cdot 20)) \approx 0.75$，是十六个值中最大的。
+减去 $\log 5$ 得 $-0.86$，
+即图中最暗的两个单元格，也是 $\alpha = 1$
+时打印表格中最大的条目。于是每个最优分数都是负的。负分数并不表示
+两个词相互排斥，只表示它们相遇的次数少于随机预测的 $K$ 倍
+（练习 :exref:`ex_lm_we-toy-k`）。
 
-### Positive PMI and the Truncated SVD
+### 正 PMI 与截断 SVD
 
-If skip-gram approximates a known matrix, why not compute the matrix and
-factorize it directly? The obstacle is that the pmi of a pair that never
-occurs is $-\infty$, and almost all pairs never occur. The standard
-remedy is the *positive PMI*, $\max(\textrm{pmi}(w, o), 0)$, which keeps
-every missing pair at zero and the matrix sparse. It also drops the
-negative values, which say only that a pair is rarer than chance and
-which a small corpus estimates poorly. `ppmi` can first raise the context
-distribution to a power $\alpha$, the counterpart of the smoothed noise
-:cite:`Levy.Goldberg.Dagan.2015`, and we use $\alpha = 0.75$ as for
-skip-gram. It can also subtract a shift, and here we leave it at zero.
-The $\log K$ of skip-gram's optimum comes from its $K$ noise words, and a
-factorization of counts draws no noise words. A shift of $\log 5 \approx
-1.6$ would, moreover, set to zero every pair whose pmi lies between 0 and
-1.6, the weakly associated ones. Whether that helps is a question for
-Exercise :exref:`ex_lm_we-toy-k`.
+既然跳字模型近似的是一个已知的矩阵，为什么不直接算出矩阵并分解它？
+障碍在于：从未出现的词对的 pmi 是 $-\infty$，而几乎所有词对都从未
+出现。标准的补救办法是*正 PMI*，
+$\max(\textrm{pmi}(w, o), 0)$，它把
+每个缺失词对保持为零，矩阵保持稀疏。它也丢掉了那些只说明词对比随机
+更罕见、小语料库又估计不好的负值。`ppmi` 可以先把上下文分布提升到
+某个幂 $\alpha$，这是平滑噪声的对应做法
+:cite:`Levy.Goldberg.Dagan.2015`，
+我们与跳字模型一样取
+$\alpha = 0.75$。它也可以减去一个平移量，这里我们保持在零。跳字模型
+最优值中的 $\log K$ 来自它的 $K$ 个噪声词，而分解计数的做法不抽取
+噪声词。此外，
+$\log 5 \approx 1.6$ 的平移会把 pmi 介于 0 与 1.6
+之间的每个词对——即那些弱关联的词对——都置为零。这是否有益，
+是练习 :exref:`ex_lm_we-toy-k` 的问题。
 
-The best factorization of a given rank is known in closed form. By the
-Eckart--Young theorem (:numref:`subsec_mdl-eckart-young`), the truncated
-SVD that keeps the $k$ largest singular values is the best rank-$k$
-approximation in the Frobenius norm. Its error is the square root of the
-sum of the squared singular values left out. As word vectors we take
-the left singular vectors scaled by the square roots of their singular
-values, which splits each singular value evenly between words and
-contexts, as $\mathbf{V}$ and $\mathbf{U}$ split the scores. We call the
-method SVD-PPMI.
+给定秩的最优分解有闭式解。由 Eckart--Young 定理
+（:numref:`subsec_mdl-eckart-young`）
+，保留 $k$ 个最大奇异值的截断
+SVD 是 Frobenius 范数下最优的秩 $k$ 近似，
+其误差是被略去的奇异值
+平方和的平方根。作为词向量，我们取按奇异值平方根缩放后的左奇异向量，
+这把每个奇异值在词与上下文之间平分，
+正如 $\mathbf{V}$ 与
+$\mathbf{U}$ 平分分数那样。我们称该方法为 SVD-PPMI。
 
 ```{.python .input #word-embeddings-ppmi}
 %%tab pytorch
@@ -793,9 +793,9 @@ def ppmi(counts, alpha=1.0, shift=0.0):
         (pmi[keep], (C.row[keep], C.col[keep])), shape=C.shape)
 ```
 
-The cell computes the positive PMI of the slice and its rank-100 SVD, and
-checks the error formula on the block of the 2,000 most frequent words,
-where a full SVD is cheap.
+该单元计算切片的正 PMI 及其秩 100 的 SVD，
+并在 2,000 个最频繁词构成的
+块上检验误差公式，在那里完整 SVD 非常快。
 
 ```{.python .input #word-embeddings-svd}
 %%tab pytorch
@@ -822,39 +822,39 @@ assert rel < 1e-8
 report(svd_vecs, 'SVD-PPMI')
 ```
 
-Of the 6.5 million nonzero counts, 5.5 million have a positive pmi, and
-the residual matches the formula to rounding error. The vectors correlate
-with the ratings at 0.57 on WordSim353 and 0.19 on SimLex-999, within
-about a hundredth of skip-gram on both. They took a few seconds of linear
-algebra, with no learning rate to choose and no noise to draw.
+在 650 万个非零计数中，
+有 550 万个的 pmi 为正，残差与公式吻合到舍入
+误差之内。这些向量与评分的相关系数在 WordSim353 上为 0.57，在
+SimLex-999 上为 0.19，与跳字模型相差约百分之一。它们只用了几秒钟的
+线性代数，没有需要选择的学习率，也没有需要抽取的噪声。
 
 ### GloVe
 
-GloVe :cite:`Pennington.Socher.Manning.2014` fits the logarithm of the
-counts directly, by weighted least squares. In our notation it minimizes
+GloVe :cite:`Pennington.Socher.Manning.2014` 直接用加权最小二乘拟合
+计数的对数。用我们的记号，它最小化
 
 $$\sum_{w, o:\, X_{wo} > 0} h(X_{wo}) \big(\mathbf{u}_o^\top \mathbf{v}_w + b_w + c_o - \log X_{wo}\big)^2, \qquad h(x) = \min\big((x / x_{\max})^{0.75},\, 1\big),$$
 :eqlabel:`eq_lm_glove`
 
-with biases $b_w$ and $c_o$ and $x_{\max} = 100$. The weight $h$ lets
-frequent pairs count more, up to a cap. The biases absorb the logarithms
-of the two words' counts, so the inner product again ends up close to a
-pmi, up to a constant. GloVe differs from the other two methods in
-several ways. It fits log counts with learned biases. Its own exponent
-0.75, inside $h$, weights whole pairs by their count; nothing in GloVe
-smooths the distribution of context words, as the noise exponent of
-skip-gram and the context exponent of `ppmi` do. The difference to look
-at first, however, is the index of the sum, which runs over the nonzero
-counts only. A pair that never occurs never enters the loss, whereas
-skip-gram meets such pairs among its noise words and the SVD fits the
-zeros of the positive PMI.
+其中偏置为 $b_w$ 与 $c_o$，
+$x_{\max} = 100$。权重 $h$ 让频繁的词对
+多作贡献，但设有上限。偏置吸收了两个词计数的对数，所以内积最终仍接近
+一个 pmi，只差一个常数。
+GloVe 与另外两种方法在几个方面不同。它用
+可学习的偏置拟合对数计数。
+它自己的指数 0.75 位于 $h$ 内，按计数对
+整个词对加权；
+GloVe 中没有任何东西去平滑上下文词的分布，不像跳字模型
+的噪声指数和 `ppmi` 的上下文指数那样。不过，乍看之下最显眼的差别是
+求和的指标：它只在非零计数上跑。从未出现的词对从不进入损失，而跳字模型
+会在噪声词中遇到这类词对，SVD 则拟合正 PMI 的零。
 
-We use the paper's optimizer settings: AdaGrad at a learning rate of
-0.05, 50 passes, and the sum of the two tables as word vectors. The
-counts are the window counts of the other two methods, and an update is
-made per minibatch rather than per count. We do not tune it: word
-similarity has no development split, and tuning on the rated pairs would
-be tuning on the answers.
+我们使用论文中的优化器设置：
+学习率 0.05 的 AdaGrad、50 轮迭代，
+并以两张表之和作为词向量。计数与其他两种方法一样是窗口计数，
+更新按小批量而非按计数进行。
+我们没有调参：词相似度没有开发集，
+在被评分的词对上调参无异于在答案上调参。
 
 ```{.python .input #word-embeddings-glove}
 %%tab pytorch
@@ -900,23 +900,23 @@ print(f'{time.time() - tic:.0f} s')
 report(glove_vecs, 'GloVe')
 ```
 
-The loss halves between the tenth pass and the fiftieth, and the vectors
-correlate with the ratings at 0.29 on WordSim353 and 0.14 on SimLex-999.
-On WordSim353 that is half of what the other two methods reach, a gap we
-return to in :numref:`subsec_lm_we_eval`.
+损失从第十轮到第五十轮之间减半，向量与评分的相关系数在 WordSim353 上
+为 0.29，在 SimLex-999 上为 0.14。在 WordSim353 上，这只是另外两种
+方法所达到的一半，我们会在 :numref:`subsec_lm_we_eval` 中回到这一
+差距。
 
-### Trained Scores and Shifted PMI
+### 训练分数与平移后的 PMI
 
-The toy corpus confirmed the optimum where every score is free. How close
-did our skip-gram model on the slice come to :eqref:`eq_lm_sgns_optimum`?
-We compare its scores $\mathbf{u}_o^\top \mathbf{v}_w$ with the right-hand
-side for the 2,000 most frequent pairs. The right-hand side must use the
-counts that skip-gram was shown, which differ from the raw window counts
-in two ways. Subsampling deleted most occurrences of frequent words, so
-windows reach past them. The drawn widths weight distance $d$ by
-$(W - d + 1)/W$, which is the same as averaging the counts of the fixed
-windows of width 1 to 5. At the free-score optimum every point would lie
-on the dashed identity line.
+玩具语料库在每个分数都自由取值时证实了最优值。
+我们在切片上训练的跳字
+模型离 :eqref:`eq_lm_sgns_optimum` 有多近？对 2,000 个最频繁的词对，
+我们把它的分数 $\mathbf{u}_o^\top \mathbf{v}_w$ 与右端相比较。
+右端
+必须使用跳字模型所看到的计数，
+它与原始窗口计数有两点不同。子采样删除
+了频繁词的大多数出现，所以窗口能越过它们。抽取的窗口宽度以
+$(W - d + 1)/W$ 对距离 $d$ 加权，这相当于把宽度 1 到 5 的固定窗口的
+计数取平均。在自由分数的最优值处，每个点都会落在虚线的恒等线上。
 
 ```{.python .input #word-embeddings-scatter}
 %%tab pytorch
@@ -944,31 +944,31 @@ d2l.plot([target, lim], [score, lim],
          figsize=(3.5, 3.5))
 ```
 
-The points follow the line with a Pearson correlation of about 0.9 and no
-offset to speak of. The cloud is narrow where the target is negative and
-spreads widely among the strongly associated pairs: most of them score
-below the line, and a plume overshoots it. "Skip-gram is PMI
-factorization" is a statement about an optimum; a model trained for five
-epochs is near it for frequent pairs, not at it.
+各点紧随这条直线，Pearson 相关系数约为 0.9，
+且几乎没有可察觉的偏移。
+点云在目标为负的地方很窄，而在强关联的词对中大幅散开：其中大多数落在
+直线下方，还有一缕越过了直线。“跳字模型就是 PMI 分解”是一个关于
+最优值的论断；
+训练五个 epoch 的模型在频繁词对上接近它，但不达于它。
 
-## Evaluating Word Vectors
+## 评估词向量
 :label:`subsec_lm_we_eval`
 
-We have three tables from one slice: SGNS, SVD-PPMI and GloVe. Which is
-best? :citet:`Levy.Goldberg.Dagan.2015` argued that the answer depends less on
-the method than it seems: settings such as the noise exponent, which one
-method's recipe fixed and another's left out, move the results as much as
-the choice of method. We test this on our slice.
+我们从一个切片得到了三张表：SGNS、SVD-PPMI 与 GloVe。哪张最好？
+:citet:`Levy.Goldberg.Dagan.2015` 论证说，答案对方法的依赖远没有看起来
+那么大：诸如噪声指数之类的设置，一种方法的配方固定了它，另一种方法
+却置之不理，它们对结果的移动与方法的选择一样多。我们在自己的切片上
+检验这一点。
 
-### Methods and Settings
+### 方法与设置
 
-Does any setting move $\rho$ as much as the choice of method? To find
-out, the 23 stored runs vary both: SGNS with noise exponents $\alpha \in
-\{0, 0.75, 1\}$, with and without subsampling, in three seeds each;
-GloVe in three seeds; and SVD-PPMI, which needs no seed, with context
-exponents 1 and 0.75. The cell prints $\rho$ of seed 0 with its interval
-and the range over the seeds. As a live check, its last line sets the
-stored default run of SGNS beside the one we trained above.
+是否有哪个设置对 $\rho$ 的移动与方法的选择一样大？为了弄清这一点，
+23 次存储的运行同时改变两者：SGNS 的噪声指数取 $\alpha \in
+\{0, 0.75, 1\}$，有子采样与无子采样，各三个种子；GloVe 取三个种子；
+SVD-PPMI 无需种子，
+上下文指数取 1 与 0.75。该单元打印种子 0 的
+$\rho$ 及其区间和种子间的范围。作为一次在线核对，它的最后一行把
+存储的 SGNS 默认运行与我们在上文训练的那次放在一起。
 
 ```{.python .input #word-embeddings-grid}
 %%tab pytorch
@@ -1052,17 +1052,17 @@ print('this run vs the grid (SGNS defaults, seed 0): ' + '; '.join(
     f"{n} {live[n]:.3f} vs {default[n]['rho']:.3f}" for n in SETS))
 ```
 
-On WordSim353 the nine rows fall into two groups: every setting of SGNS
-and of SVD-PPMI lies between 0.52 and 0.59, and GloVe sits alone at 0.29.
-On SimLex-999 all runs lie between 0.13 and 0.21. Even GloVe's lower
-interval ends, 0.18 and 0.08, clear the random floor. The plot shows each
-method at its default settings on the left, with the interval of seed 0
-and each seed as a cross. The right panel zooms in on skip-gram. It shows
-how far $\rho$ moves when the noise exponent changes, measured from the
-default run, $\alpha = 0.75$ with subsampling, whose mean over the seeds
-sits on the dashed zero line. Solid lines keep subsampling and dashed
-lines drop it; each line is a mean over the three seeds, and its band
-spans them.
+在 WordSim353 上，九行分成两组：
+SGNS 与 SVD-PPMI 的每种设置都落在
+0.52 到 0.59 之间，而 GloVe 单独停在 0.29。
+在 SimLex-999 上，所有
+运行都落在 0.13 到 0.21 之间。就连 GloVe 较低的区间端点 0.18 与
+0.08，也越过了随机下限。图中左侧显示每种方法在默认设置下的表现，
+带有种子 0 的区间，每个种子画成一个叉。右侧放大跳字模型，展示噪声
+指数变化时 $\rho$ 从默认运行（带子采样的 $\alpha = 0.75$）
+出发移动
+了多远，其种子均值落在虚线零线上。实线保留子采样，虚线去掉子采样；
+每条线是三个种子的均值，其带子横跨三个种子。
 
 ```{.python .input #word-embeddings-grid-plot}
 %%tab pytorch
@@ -1105,15 +1105,15 @@ with d2l.plt.rc_context({'font.size': 12}):  # legible on a slide
     d2l.plt.tight_layout(rect=(0, 0.15, 1, 1))
 ```
 
-Is SGNS better than SVD-PPMI? On the left their intervals overlap almost
-entirely, and yet that does not settle it, because unpaired intervals
-overstate the uncertainty of a difference. Both tables are scored on the
-same pairs, and a pair that is hard for one tends to be hard for the
-other. As in :numref:`sec_lm_eval_suites`, we therefore compare them on
-the same items. A rank correlation is not a mean of per-item scores, so
-the next cell resamples the pairs and recomputes both correlations on
-each resample. The seed range says how much a difference moves from run
-to run.
+SGNS 比 SVD-PPMI 更好吗？左侧二者的区间几乎完全重叠，
+但这并不能下定论，
+因为非配对的区间会夸大差异的不确定性。
+两张表是在相同的词对上打分的，
+对一个难的词对往往对另一个也难。因此，
+如 :numref:`sec_lm_eval_suites`
+那样，我们在相同的条目上比较它们。秩相关不是逐条目分数的均值，所以
+下一个单元对词对重采样，并在每次重采样上重新计算两个相关系数。种子
+范围说明一个差异在多次运行之间移动多大。
 
 ```{.python .input #word-embeddings-grid-compare}
 %%tab pytorch
@@ -1166,36 +1166,36 @@ for kind in ('method', 'setting'):
           f'({big.comparison}, {big.set})')
 ```
 
-The two factorizations of PMI cannot be told apart. SGNS and SVD-PPMI
-differ by 0.01 on WordSim353 and by less on SimLex-999, with intervals
-that straddle zero. This is what :eqref:`eq_lm_sgns_optimum` leads us to
-expect of two factorizations of closely related matrices.
+PMI 的两种分解无法区分开。
+SGNS 与 SVD-PPMI 在 WordSim353 上相差
+0.01，在 SimLex-999 上相差更小，区间都横跨零。这正是
+:eqref:`eq_lm_sgns_optimum` 让我们对两个相近矩阵的分解所预期的。
 
-The 0.75 power helps skip-gram on WordSim353, a little. On the right of
-the plot the WordSim353 line peaks at 0.75 and drops by about three
-hundredths toward either end. In the table, 0.75 beats noise by frequency
-by two to four hundredths in every seed, with an interval that excludes
-zero, and beats uniform noise by a similar amount, at the edge of
-detection. On SimLex-999 it does not help: that line slopes gently
-downward from $\alpha = 0$, and uniform noise is ahead by one to two
-hundredths in every seed, again at the edge of detection. Subsampling
-changes $\rho$ by an amount whose sign flips between seeds, too little
-for three seeds to show. On this slice its benefit is speed: an epoch
-has half as many centers.
+0.75 次幂在 WordSim353 上对跳字模型有所帮助，
+但幅度不大。图右侧的
+WordSim353 线在 0.75 处达到峰值，向两端各下降约三个百分点。
+在表中，0.75 在每个种子上都比按频率取噪声高两到四个百分点，区间不
+包含零；它也比均匀噪声高差不多的量，
+处在可检测的边缘。在 SimLex-999
+上它没有帮助：那条线从 $\alpha = 0$ 起缓缓下斜，
+均匀噪声在每个种子
+上都领先一到两个百分点，同样处在可检测的边缘。子采样对 $\rho$ 的
+改变量其符号在各种子之间翻转，小到三个种子也显不出来。在这个切片上，
+它的好处是速度：一个 epoch 的中心词少了一半。
 
-The large gap is GloVe's alone. Both factorizations exceed it by about
-0.3 on WordSim353, in every seed. On SimLex-999, where all three methods
-score low, the gap is 0.05 and its interval includes zero. The claim we
-set out to test therefore holds between the two methods that factorize
-PMI: no difference of method is detectable there, while one setting, the
-noise exponent, has a detectable effect. For GloVe it fails.
+巨大的差距是 GloVe 独有的。在 WordSim353 上，两种分解在每个种子上
+都高出它约 0.3。
+在三种方法得分都低的 SimLex-999 上，差距为 0.05，
+其区间包含零。于是，我们原本要检验的论断在两个分解 PMI 的方法之间
+成立：那里检测不到方法上的差异，而一个设置——噪声指数——却有效应
+可检测。对 GloVe 来说，论断失效了。
 
-Why does GloVe trail? Its loss never sees a pair that does not occur, and
-on three million words that is 98% of the pairs. Nothing in the loss
-pushes down the score of a word with a context it never meets, and a rare
-word, with few nonzero counts, is held in place by few terms at all. The
-next cell splits the covered pairs of each rating set at the median count
-of their rarer word and scores the seed-0 tables on each half.
+GloVe 为什么落后？它的损失从未见过不出现的词对，
+而在三百万词上那是
+98% 的词对。损失中没有任何东西压低一个词对它从未遇到的上下文的分数，
+而一个只有少量非零计数的稀少词，几乎只有很少的项把它固定在原地。
+下一个单元把每个评分集中被覆盖的词对按其中较稀少词的计数中位数切开，
+用种子 0 的表给两半分别打分。
 
 ```{.python .input #word-embeddings-grid-rare}
 %%tab pytorch
@@ -1215,37 +1215,37 @@ print('Spearman rho on each half of the covered pairs, split at the median '
 print(pd.DataFrame(rows).round(2).to_string())
 ```
 
-On WordSim353 GloVe trails in both halves: 0.21 against 0.53 and 0.54
-on the pairs of rarer words, 0.40 against 0.61 on the frequent ones. The
-gap is wider among rare words, about 0.3 against 0.2, in the direction
-the second part of the argument predicts, although with half of the
-pairs on each side that difference is rough. What matters more is that a
-gap remains among frequent words. Rarity is not the whole story: the
-pairs that never enter the loss cost GloVe on frequent words too. On
-SimLex-999, where every method scores low, the halves differ by a few
-hundredths.
+在 WordSim353 上 GloVe 两半都落后：
+在较稀少词的词对上是 0.21 对
+0.53 与 0.54，
+在频繁词对上是 0.40 对 0.61。稀少词之间的差距更宽，
+约 0.3 对 0.2，
+方向与论证的第二部分所预测的一致，尽管每侧各占一半
+词对，这个差别只是粗略的。更重要的是频繁词之间仍存有差距。稀少并非
+事情的全部：那些从未进入损失的词对，在频繁词上也让 GloVe 付出代价。
+在每种方法得分都低的 SimLex-999 上，两半相差几个百分点。
 
-It is not the optimizer. In runs not shown here, more passes, smaller
-minibatches, other learning rates and the paper's distance-weighted
-counts all left GloVe far behind the other two methods. More text narrows
-the gap, and Exercise :exref:`ex_lm_we-glove-corpus` measures by how
-much. Swivel :cite:`Shazeer.Doherty.Evans.ea.2016` was designed against
-this weakness: its loss gives the pairs that never occur a term of their
-own. Our measurement concerns three million words, and GloVe was built
-for billions. Its released vectors, trained on six billion tokens, are
-the ones we use for the last two tests of this section.
+问题不在优化器。在未展示的运行里，更多轮次、更小的小批量、其他学习率
+以及论文的距离加权计数，
+都让 GloVe 仍远远落后于另外两种方法。更多
+文本会缩小差距，
+练习 :exref:`ex_lm_we-glove-corpus` 测量了缩小多少。
+Swivel :cite:`Shazeer.Doherty.Evans.ea.2016` 正是针对这一弱点设计的：
+它的损失给从未出现的词对单独一项。我们的测量针对三百万词，而 GloVe
+是为数十亿词构建的。它发布的向量在 60 亿词元上训练，正是本节最后两个
+测试所用的向量。
 
-For a corpus of your own, SVD-PPMI is a good first choice. It is
-deterministic, takes seconds and matched SGNS on both sets, and its
-context exponent made no detectable difference. SGNS streams over the
-text and scales to corpora whose count matrix would not fit in memory;
-with SGNS, use the 0.75 power.
+对于自己的语料库，SVD-PPMI 是一个好的首选。
+它是确定性的、只需几秒，
+且在两个评分集上都与 SGNS 相当，其上下文指数没有产生可检测的差异。
+SGNS 以流式处理文本，可扩展到计数矩阵放不进内存的语料库；若使用
+SGNS，请用 0.75 次幂。
 
-### Nearest Neighbors
+### 最近邻
 
-A correlation summarizes a thousand pairs. The nearest neighbors of a
-word, the rows with the largest cosine to its row, show what a table
-learned about one word.
+一个相关系数概括了一千个词对。
+一个词的最近邻——与它的行余弦最大的
+那些行——显示了一张表关于这个词学到了什么。
 
 ```{.python .input #word-embeddings-neighbors-def}
 %%tab pytorch
@@ -1270,7 +1270,7 @@ def nearest_neighbors(E, vocab, word, k=5, exclude_self=True):
     return [(name(int(j)), float(c)) for c, j in zip(top.values, top.indices)]
 ```
 
-Does *doctor* land next to *physician*, as the opening hoped?
+*doctor* 是否像开头所希望的那样落在 *physician* 旁边？
 
 ```{.python .input #word-embeddings-neighbors}
 %%tab pytorch
@@ -1283,28 +1283,28 @@ for w in ('doctor', 'chip', 'stock', 'bank'):  # a line per method
 print('on the slice: ' + n_of('physician'))
 ```
 
-It does not. *Physician* occurs only 38 times on the slice, against 205
-for *doctor*, and a *doctor* there is mostly the Doctor of *Doctor
-Who* (Amy, Torchwood, the TARDIS) or a character in *The X-Files*
-(Scully, Mulder, Skinner). *Chip*, with 30 occurrences and many senses,
-gets lists that look like noise for every method. *Stock* shows
-something more interesting. Under SGNS its neighbors come from finance
-(*enterprises*, *financing*, *bankrupt*, *profits*), under SVD-PPMI
-mostly from Hollywood (*pictures*, *paramount*, *goldwyn*): one word,
-two senses, and the method decides which one wins its row. *Bank* sits among Swiss banks for
-all three methods. GloVe's lists are the noisiest overall, in line with
-its correlations. Nearest neighbors describe the corpus, not the
-language, and the articles of this slice include a good deal of
-television.
+并没有。*physician* 在切片上只出现 38 次，而 *doctor* 出现 205 次，
+且那里的 *doctor* 大多是《Doctor Who》（Amy、
+Torchwood、TARDIS）里的
+Doctor 或《The X-Files》里的角色（Scully、
+Mulder、Skinner）。*chip*
+有 30 次出现和多重含义，对每种方法给出的列表都像噪声。*stock* 显示了
+更有意思的东西。在 SGNS 下它的邻居来自金融（*enterprises*、
+*financing*、*bankrupt*、
+*profits*），在 SVD-PPMI 下大多来自好莱坞
+（*pictures*、*paramount*、*goldwyn*）：一个词，两种含义，由方法决定
+哪一种赢得它的行。对三种方法来说，*bank* 都坐在瑞士银行中间。
+GloVe 的列表总体上噪声最大，与它的相关系数相符。最近邻描述的是语料库，
+而不是语言，而这个切片的文章里有不少电视内容。
 
-### Analogies
+### 类比
 
-Two more tests of word vectors are famous, and both are best read as
-cautionary tales about evaluation. The first is the analogy: *king* $-$
-*man* $+$ *woman* lies close to *queen*. Such tests are usually run on
-vectors trained on billions of words, so we load the pretrained GloVe-6B
-vectors, which GloVe's authors trained on six billion tokens of Wikipedia
-and newswire.
+词向量还有两个著名的测试，最好都把它们当作关于评估的警世故事来读。
+第一个是类比：
+*king* $-$ *man* $+$ *woman* 落在 *queen* 附近。
+这类
+测试通常在数十亿词上训练的向量上运行，所以我们加载预训练的 GloVe-6B
+向量，GloVe 的作者在 60 亿个 Wikipedia 与新闻专线的词元上训练了它。
 
 ```{.python .input #word-embeddings-token-embedding}
 %%tab pytorch
@@ -1344,12 +1344,12 @@ class TokenEmbedding:
         return len(self.idx_to_token)
 ```
 
-For an analogy $a : b :: c : x$, the method called 3CosAdd answers with the
-word $x$ whose unit vector has the largest cosine with $\mathbf{b} -
-\mathbf{a} + \mathbf{c}$, all three normalized. If the offset $\mathbf{b}
-- \mathbf{a}$ is small compared with $\mathbf{c}$, the nearest word is $c$
-itself, so the standard evaluation excludes the query words from the
-answers. We run five analogies with and without that exclusion.
+对于类比 $a : b :: c : x$，名为 3CosAdd 的方法以词 $x$ 作答，其单位
+向量与 $\mathbf{b} - \mathbf{a} + \mathbf{c}$ 的余弦最大，
+三者均已
+归一化。若偏移 $\mathbf{b} - \mathbf{a}$ 相比 $\mathbf{c}$ 很小，
+最近的词会是 $c$ 本身，所以标准评估把查询词从答案中排除。我们带与
+不带该排除各运行五个类比。
 
 ```{.python .input #word-embeddings-analogy}
 %%tab pytorch
@@ -1376,31 +1376,31 @@ print(f'{n_input} of {len(QUERIES)} answers are a query word when the '
       'query words are not excluded')
 ```
 
-With the query words excluded, all five answers are right: *queen*,
-*japan*, *biggest*, *went* and *saw*. Without the exclusion, two of the
-five answers are a query word: *king* for *man* : *woman* :: *king*, and
-*see* for *do* : *did* :: *see*. The famous analogy holds because the
-method forbids the answer *king*, as :citet:`Linzen.2016` pointed out. An
-analogy accuracy means little unless it says whether the inputs were
-excluded.
+排除查询词后，五个答案全对：*queen*、*japan*、*biggest*、*went* 与
+*saw*。不排除时，五个答案中有两个是查询词：
+*man* : *woman* :: *king*
+的答案是 *king*，
+*do* : *did* :: *see* 的答案是 *see*。这个著名的类比
+之所以成立，是因为方法禁止了答案 *king*，正如 :citet:`Linzen.2016`
+指出的那样。类比准确率意义不大，除非它说明输入是否被排除。
 
-### Bias
+### 偏差
 
-Word vectors record the associations of their text, stereotypes included
-:cite:`Bolukbasi.Chang.Zou.ea.2016`. The second test probes for them with
-a direction: the unit vector $\mathbf{g}$ along $\mathbf{he} -
-\mathbf{she}$, and the projection of each word's unit vector onto it. A
-simplified version of the repair that Bolukbasi et al. proposed removes
-the projection onto $\mathbf{g}$ from every word, so that no word leans
-either way.
+词向量记录了其文本中的关联，刻板印象也在其中
+:cite:`Bolukbasi.Chang.Zou.ea.2016`。
+第二个测试用一个方向来探查它们：
+沿 $\mathbf{he} - \mathbf{she}$ 的单位向量 $\mathbf{g}$，
+以及每个词的
+单位向量在其上的投影。Bolukbasi 等人提出的修复方案的一个简化版本，
+把每个词在 $\mathbf{g}$ 上的投影都去掉，使任何词都不偏向任何一方。
 
-:citet:`Gonen.Goldberg.2019` argued that this hides the bias rather than
-removing it, and we can test the argument. After the removal, we find each
-profession's ten nearest neighbors and average their *original*
-projections. If the removal had erased the association, the new neighbors
-of a profession would lean toward *she* or *he* no more than chance
-allows. If it only hid it, their lean would still follow the profession's
-own original lean.
+:citet:`Gonen.Goldberg.2019` 论证说，
+这样做是隐藏偏差而非消除它，而
+我们可以检验这个论点。去除之后，我们找出每个职业的十个最近邻，并对其
+*原始*投影取平均。如果去除真的抹去了关联，那么职业的新邻居偏向
+*she* 或 *he* 的程度不会超过随机允许的范围。
+如果它只是隐藏了偏差，
+新邻居的倾向仍会跟随该职业自身的原始倾向。
 
 ```{.python .input #word-embeddings-bias}
 %%tab pytorch
@@ -1433,27 +1433,27 @@ print(f'median overlap of the top 10 neighbors: '
       f'{np.corrcoef(bias.before, bias.neighbors)[0, 1]:.2f}')
 ```
 
-Before the removal, *homemaker* ($-0.37$) and *nurse* ($-0.28$) lean
-toward *she*, and *manager* ($+0.28$) and *captain* ($+0.21$) toward
-*he*. These numbers describe how the corpus of GloVe-6B uses the words:
-*secretary* leans toward *he* ($+0.18$), probably because in newswire a
-secretary is often a Secretary of State. After the removal every
-projection is zero by construction, and the neighborhoods barely change.
-The median profession keeps 9 of its 10 nearest neighbors, and the new
-neighbors still lean the way the word did, with a correlation of about
-0.9 over the 20 professions. The association is spread over many
-directions, and removing one of them hides it from one probe.
+去除之前，*homemaker*（$-0.37$）
+与 *nurse*（$-0.28$）偏向 *she*，
+*manager*（$+0.28$）
+与 *captain*（$+0.21$）偏向 *he*。这些数字描述了
+GloVe-6B 的语料库如何使用这些词：
+*secretary* 偏向 *he*（$+0.18$），
+也许因为在新闻专线里 secretary 常是国务卿。去除之后，每个投影按构造
+为零，而邻域几乎不变。中位职业保住其 10 个最近邻中的 9 个，且新邻居
+仍沿这个词原有的方向倾斜，在 20 个职业上相关系数约 0.9。关联分布在
+许多方向上，去掉其中一个只是在一次探查前把它藏了起来。
 
-## Static Vectors and a Language Model's Table
+## 静态向量与语言模型的表
 :label:`subsec_lm_static_vs_table`
 
-We return to the table that opened the section. Qwen3-0.6B
-:cite:`Yang.Li.Yang.ea.2025`, loaded with `d2l.load_qwen3` as in
-:numref:`sec_lm_d2l_checkpoint`, has a token table of 151,936 rows of
-width 1,024 among its 596 million parameters. The cell computes the
-table's share of the model and the nearest neighbors of four words. For
-the opening question it prints the cosine of *doctor* and *physician*,
-with the rank of *physician* among the neighbors of *doctor*.
+我们回到开启本节的那张表。Qwen3-0.6B
+:cite:`Yang.Li.Yang.ea.2025`，
+如 :numref:`sec_lm_d2l_checkpoint` 那样
+用 `d2l.load_qwen3` 加载后，在其 5.96 亿参数中有一张 151,936 行、
+宽度 1,024 的词元表。该单元计算这张表占模型的比例以及四个词的
+最近邻。针对开篇的问题，它打印 *doctor* 与 *physician* 的余弦，以及
+*physician* 在 *doctor* 的邻居中的排名。
 
 ```{.python .input #word-embeddings-qwen-table}
 %%tab pytorch
@@ -1502,168 +1502,168 @@ d2l.lm_free()
 print(f'notebook: {time.time() - TIC:.0f} s')
 ```
 
-The table holds 156 million of the 596 million parameters, or 26%: a
-quarter of the model is a lookup table. It is tied, so the output layer
-multiplies by the same matrix. The checkpoint file stores the table once
-for each use, so it holds more numbers than the model has parameters,
-and a count taken from the file overstates the size of the model.
+这张表占有 5.96 亿参数中的 1.56 亿，
+即 26%：模型的四分之一是一张查找
+表。它是绑定的，所以输出层乘的是同一个矩阵。检查点文件对每种用途各
+存一次这张表，因此它包含的数字多于模型的参数，而从文件统计的计数会
+高估模型的规模。
 
-The neighbors in Qwen's table are of a different kind from those of
-SGNS. *Doctor* sits next to *doctors*, *Doctor*, the Chinese word for
-doctor, and itself without the leading space, and the other three words
-likewise sit among their spellings and translations. The table has two
-jobs. It hands the token to the layers above, which work out its meaning
-from the context. Because it is tied, it also scores the token as the
-next one, and *doctor* and *Doctor* are predicted in the same places, so
-their rows end up close.
+Qwen 表中的邻居与 SGNS 的属于不同类型。
+*doctor* 的旁边是 *doctors*、
+*Doctor*、中文的“医生”，以及不带前导空格的它自己；另外三个词同样
+坐在它们的拼写与翻译中间。这张表有两个职责。它把词元交给上面的层，
+由后者根据上下文推敲其含义。因为它是绑定的，它还在词元作为下一个词
+时给它打分，
+而 *doctor* 与 *Doctor* 在相同的位置被预测，所以它们的
+行最终挨在一起。
 
-Now we can answer the question we started with. In the GloVe-6B vectors,
-trained on six billion tokens, *physician* is the nearest row to *doctor*,
-at a cosine of 0.77. In Qwen's table it comes sixth (0.65), right behind
-the spellings and the translation of *doctor* itself. On our slice of
-three million words SGNS puts it 977th of about 18,000, at 0.44:
-*physician* is rare there, and *doctor* keeps the company of *Doctor
-Who*. Training does put synonyms next to each other, given enough text in
-which they keep the same company.
+现在我们可以回答开头的问题了。在 60 亿词元上训练的 GloVe-6B 向量中，
+*physician* 是离 *doctor* 最近的行，
+余弦为 0.77。在 Qwen 的表中它排
+第六（0.65），紧随 *doctor* 本身的各种拼写与翻译之后。在我们 300 万
+词的切片上，SGNS 把它排在约 18,000 中的第 977 位，余弦 0.44：
+*physician* 在那里很稀少，
+而 *doctor* 与《Doctor Who》为伴。只要有
+足够的文本让同义词保持同样的同伴，训练确实会把同义词放在一起。
 
-Nothing in such a table requires the categories to be words. Any
-categorical variable with many values can have one: store numbers,
-product codes, postal codes or user ids. :citet:`Guo.Berkhahn.2016`
-trained such *entity embeddings* with a network that predicts from
-tabular data, and categories that behave alike ended up with nearby
-rows, as words with similar company do. For a store, one row per value
-is what we want, since a store is the same store wherever it appears.
+这样的表并不要求类别必须是词。任何取值很多的类别变量都可以有一张：
+店铺编号、商品编码、邮政编码或用户 ID。
+:citet:`Guo.Berkhahn.2016`
+用一个从表格数据预测的网络训练了这样的*实体嵌入*，表现相似的类别
+最终得到了相近的行，正如同伴相似的词那样。
+对一家店铺，我们想要的正是
+每个取值一行，因为店铺无论出现在哪里都是同一家店。
 
-A word is not. Under SGNS on our slice, *bank* is closer to *river*
-(0.53) than to *money* (0.32), although its nearest neighbors are Swiss
-banks. In GloVe-6B the order is reversed (0.33 and 0.57), and in Qwen's
-table neither cosine is large (0.24 and 0.22). Each table places *bank* at
-one point, and its corpus decides where that point lies between the bank
-of a river and the bank that keeps our money. A vector computed from the
-sentence around the word would not have to choose, and
-:numref:`sec_lm_bert` computes one.
+词却不是。在我们切片的 SGNS 下，
+*bank* 离 *river*（0.53）比离
+*money*（0.32）更近，尽管它的最近邻是瑞士银行。在 GloVe-6B 中次序
+颠倒（0.33 与 0.57），
+在 Qwen 的表中两个余弦都不大（0.24 与 0.22）。
+每张表把 *bank* 放在一个点上，而它的语料库决定这个点落在河的堤岸与
+存放钱财的银行之间的哪里。从词周围句子计算的向量不必做此选择，
+:numref:`sec_lm_bert` 将计算这样一个向量。
 
-## Summary
+## 小结
 
-A word vector records how often a word occurs near other words, compared
-with how often it would by chance. At its optimum with free scores,
-skip-gram with negative sampling scores a pair by its pointwise mutual
-information minus $\log K$, plus an offset set by the noise distribution.
-A toy corpus of four distinct words confirms this to the precision of
-the optimizer, and a model trained on three million words of Wikipedia
-follows it closely for frequent pairs. A truncated SVD of the positive PMI matrix
-computes such a factorization in seconds and cannot be told from
-skip-gram on human similarity ratings, while GloVe, whose loss skips the
-pairs that never occur, trails on a corpus this small. Comparing word
-vectors takes the covered pairs, a random floor and paired differences,
-and analogy and bias tests need the same care about protocol. Every
-static table, word2vec's or a language model's, gives a word one vector,
-so *physician* can land next to *doctor*, given enough text, but *bank*
-cannot have two meanings; vectors computed from context come next.
+词向量记录一个词在其他词附近出现的频率，并与随机情形下的频率相比较。
+在分数自由取值的最优值处，带负采样的跳字模型按词对的逐点互信息减去
+$\log K$、再加上一个由噪声分布决定的偏移来给词对打分。四个不同词的
+玩具语料库把它证实到优化器的精度，
+而在 Wikipedia 三百万词上训练的
+模型在频繁词对上紧随其后。
+正 PMI 矩阵的截断 SVD 在几秒内算出这样的
+分解，在人工相似度评分上与跳字模型无法区分；而损失跳过从未出现的词对
+的 GloVe，在这么小的语料库上落在后面。比较词向量要用被覆盖的词对、
+随机下限与配对差异，类比与偏差测试同样需要对协议的同等谨慎。每一张
+静态表——无论 word2vec 的还是语言模型的——都给一个词一个向量，
+所以
+只要有足够的文本，*physician* 可以落在 *doctor* 旁边，
+但 *bank* 不可能
+有两个含义；由上下文计算的向量即将登场。
 
-## Exercises
+## 练习
 
-1. **Subsampling and the optimum.** Each occurrence of a word $w$ of
-   relative frequency $f(w) > t$ is kept with probability $r_w =
-   \sqrt{t/f(w)}$; rarer words have $r_w = 1$.
-    1. Show that the expected number of kept occurrences of $w$ in a corpus
-       of $N$ tokens is $N\sqrt{t f(w)}$. Subsampling thus replaces a
-       frequency by the geometric mean of the frequency and $t$. What does
-       it do to the ratio of the counts of two frequent words?
-    1. Ignore that windows reach further after deletions, so that a pair
-       survives with probability $r_w r_o$, and keep the noise distribution
-       $P$ computed from the full counts, as the code does. Show that the
-       free-score optimum on the subsampled text is
-       $s^*(w, o) + \log r_o - \log \bar r_w$, where $\bar r_w = \sum_{o'}
-       r_{o'} X_{wo'} / \sum_{o'} X_{wo'}$. Why does the keep rate of the
-       center word cancel?
-    1. Which scores does subsampling lower the most, and how does its
-       effect compare with that of the noise exponent in
-       :eqref:`eq_lm_sgns_optimum`?
-    1. A pair at distance 6 in the original text can enter the counts that
-       skip-gram sees. Explain how, and say which pairs gain most from it.
+1. **子采样与最优值。** 一个相对频率为 $f(w) > t$ 的词 $w$，
+   它的每次出现以概率 $r_w = \sqrt{t/f(w)}$ 保留；
+   更稀少的词则 $r_w = 1$。
+    1. 证明：在 $N$ 个词元的语料库中，$w$ 被保留的出现次数的期望为
+       $N\sqrt{t f(w)}$。因此子采样把一个频率换成了该频率与 $t$ 的
+       几何平均。
+       这对两个频繁词的计数之比有什么影响？
+    1. 忽略删除后窗口会延伸得更远这一事实，
+       即假设一个词对以概率 $r_w r_o$ 存活，
+       并像代码那样保留由完整计数计算的噪声分布 $P$。
+       证明子采样文本上的自由分数最优值为
+       $s^*(w, o) + \log r_o - \log \bar r_w$，
+       其中 $\bar r_w = \sum_{o'} r_{o'} X_{wo'} / \sum_{o'} X_{wo'}$。
+       为什么中心词的保留率会抵消？
+    1. 子采样把哪些分数压得最低？
+       它与 :eqref:`eq_lm_sgns_optimum` 中噪声指数的作用
+       相比如何？
+    1. 原文中距离为 6 的词对可以进入跳字模型看到的计数。解释原因，并
+       指出哪些词对从中获益最多。
 
-1. [code] **The optimum for other numbers of noise words.** Rerun the toy
-   check of :numref:`subsec_lm_sgns_pmi` with $K = 1$, 5 and 15.
-    1. Before running, predict from the printed counts which optimal
-       scores are positive for $K = 1$ with noise drawn by frequency, and
-       why. Then check your prediction, and check that the optimum
-       follows :eqref:`eq_lm_sgns_optimum` for every $K$.
-    1. The printed table of optimal scores for $\alpha = 0.75$ is not
-       symmetric, although the counts are: *steam* and *gas* score
-       $-0.86$ in one order and $-0.81$ in the other. Explain the two
-       values from the offset in :eqref:`eq_lm_sgns_optimum`.
-    1. Delete the pair *steam*–*gas* from the counts, setting both of its
-       entries to zero, and run the optimizer again. What happens to its
-       score as the iterations proceed, and how do positive PMI and GloVe
-       each avoid the problem?
-    1. Back on the slice, compute SVD-PPMI with `shift=np.log(K)` for $K
-       = 5$ and 15, the shift that the optimum of skip-gram contains.
-       Compare $\rho$ with that of the unshifted SVD-PPMI on both rating
-       sets, with paired intervals as in :numref:`subsec_lm_we_eval`.
-       Which entries of the matrix does the shift remove, and does
-       removing them help?
+1. [code] **其他噪声词数目下的最优值。**
+   以 $K = 1$、5 和 15 重跑
+   :numref:`subsec_lm_sgns_pmi` 的玩具检验。
+    1. 运行之前，根据打印的计数预测：
+       $K = 1$ 且噪声按频率抽取时哪些最优分数为正，以及为什么。
+       然后检验你的预测，
+       并检验对每个 $K$ 最优值都遵循 :eqref:`eq_lm_sgns_optimum`。
+    1. $\alpha = 0.75$ 时打印的最优分数表并不对称，尽管计数是对称的：
+       *steam* 与 *gas* 在一个顺序下得分为 $-0.86$，在另一个顺序下为
+       $-0.81$。用 :eqref:`eq_lm_sgns_optimum` 中的偏移项解释这两个
+       取值。
+    1. 从计数中删除词对 *steam*–*gas*，把它的两个条目都置为零，再运行
+       一次优化器。随着迭代进行，它的分数会怎样？正 PMI 与 GloVe 各自
+       如何避免这个问题？
+    1. 回到切片，用 `shift=np.log(K)` 对 $K = 5$ 和 15 计算 SVD-PPMI，
+       即跳字模型最优值中包含的那个平移量。
+       以 :numref:`subsec_lm_we_eval` 中的配对区间，
+       在两个评分集上把 $\rho$ 与未平移的 SVD-PPMI 比较。
+       平移移除了矩阵中的哪些条目？
+       移除它们有帮助吗？
    :exlabel:`ex_lm_we-toy-k`
 
-1. [code] **Analogy accuracy and width.** ● Download the Google analogy set
-   `questions-words.txt` (Apache-2.0) and train SGNS on the slice with
-   `DIM` $\in \{25, 50, 100, 300\}$, three seeds each.
-    1. Report the number of covered questions and the 3CosAdd accuracy with
-       and without excluding the query words, with the seed range. At
-       which width does the difference between the two protocols shrink?
-    1. For the questions that fail only without the exclusion, which query
-       word is returned? Relate the answer to the length of $\mathbf{b} -
-       \mathbf{a}$ compared with that of $\mathbf{c}$.
+1. [code] **类比准确率与宽度。** ● 下载 Google 类比数据集
+   `questions-words.txt`（Apache-2.0）
+   ，在切片上以 `DIM` $\in \{25, 50,
+   100, 300\}$ 训练 SGNS，每种三个种子。
+    1. 报告覆盖的问题数、带与不带查询词排除的 3CosAdd 准确率，
+       以及种子范围。
+       在哪个宽度下两种协议的差异缩小？
+    1. 对只有在不排除时才失败的问题，返回的是哪个查询词？把答案与
+       $\mathbf{b} - \mathbf{a}$ 的长度相对 $\mathbf{c}$ 的长度联系起来。
 
-1. [code] **Center table, context table, or their sum.** Evaluate
-   $\mathbf{U}$, $\mathbf{V}$ and $\mathbf{V} + \mathbf{U}$ of the default
-   run on both rating sets, with paired intervals for the differences
-   computed as in :numref:`subsec_lm_we_eval`.
-    1. Which differences can you detect?
-    1. Explain why the choice matters for skip-gram and does not arise for
-       the tied table of Qwen3-0.6B.
-    1. With $\mathbf{V} + \mathbf{U}$, the cosine of two words contains
-       the terms $\mathbf{v}_w^\top \mathbf{u}_{w'}$. Use
-       :eqref:`eq_lm_sgns_optimum` to say what these terms measure.
+1. [code] **中心词表、上下文表，还是它们的和。**
+   在两个评分集上评估默认运行的 $\mathbf{U}$、$\mathbf{V}$ 与
+   $\mathbf{V} + \mathbf{U}$，
+   差异的配对区间按 :numref:`subsec_lm_we_eval` 中的方法计算。
+    1. 你能检测出哪些差异？
+    1. 解释为什么这个选择对跳字模型很重要，而对 Qwen3-0.6B 的绑定表
+       却不出现。
+    1. 使用 $\mathbf{V} + \mathbf{U}$ 时，两个词的余弦含有项
+       $\mathbf{v}_w^\top \mathbf{u}_{w'}$。用
+       :eqref:`eq_lm_sgns_optimum` 说明这些项度量什么。
    :exlabel:`ex_lm_we-tables`
 
-1. [code] **CBOW.** The continuous bag of words, word2vec's other model
-   :cite:`Mikolov.Chen.Corrado.ea.2013`, reverses the prediction: the mean
-   of the context vectors of a window predicts the center word. Implement
-   it with $K$ noise words per window, and train it with the same budget
-   of epochs and the same noise distribution. Compare $\rho$ on both rating
-   sets, with paired intervals against SGNS, and the seconds per epoch.
-   Which updates does CBOW perform fewer of, and what does that predict
-   for rare words?
+1. [code] **CBOW。
+   ** 连续词袋模型（continuous bag of words）是 word2vec
+   的另一个模型 :cite:`Mikolov.Chen.Corrado.ea.2013`，
+   它把预测反过来：
+   一个窗口的上下文向量的均值预测中心词。用每个窗口 $K$ 个噪声词实现
+   它，并以相同的 epoch 预算和相同的噪声分布训练它。在两个评分集上以
+   对 SGNS 的配对区间比较 $\rho$，并比较每个 epoch 的秒数。CBOW 少执行
+   哪些更新？这对稀少词有什么预测？
 
-1. [code] **GloVe and the size of the corpus.** ● The text of
-   :numref:`subsec_lm_we_eval` claims that GloVe's gap narrows with more
-   text. Test it. For the first two parts, set `N_WORDS` to 30 million and
-   skip the cells of the grid, whose stored results belong to the
-   three-million-word slice.
-    1. Measure the share of zero entries in the count matrix of the most
-       frequent 18,000 words.
-    1. Train GloVe with the same settings and compute SVD-PPMI on the
-       larger slice, and compare their $\rho$ on WordSim353 with a paired
-       interval. Does the gap shrink as the share of zeros falls?
-    1. The text states that a better fit of GloVe's loss does not close
-       the gap. Check one case: train GloVe once more on the
-       three-million-word slice with ten times as many passes, and
-       compare the loss and $\rho$ with those of the 50 passes.
+1. [code] **GloVe 与语料库的规模。** ●
+   :numref:`subsec_lm_we_eval` 的正文声称，GloVe 的差距随文本增多而
+   缩小。请检验它。
+   前两个小问中，把 `N_WORDS` 设为 3000 万，
+   并跳过网格的那些单元，其存储的结果属于 300 万词的切片。
+    1. 测量最频繁的 18,000 个词的计数矩阵中
+       零条目的占比。
+    1. 用相同设置训练 GloVe，在更大的切片上计算 SVD-PPMI，并用配对
+       区间在 WordSim353 上比较二者的 $\rho$。随着零的占比下降，
+       差距会缩小吗？
+    1. 正文声称对 GloVe 损失更好的拟合不会消除差距。
+       检验一种情形：在 300 万词的切片上以十倍的轮次再训练一次 GloVe，
+       把损失与 $\rho$
+       与 50 轮时的相比较。
    :exlabel:`ex_lm_we-glove-corpus`
 
-1. [extended] **An embedding for a categorical column.** ●● Take the house
-   prices of :numref:`sec_kaggle_house` and one categorical column with
-   many values, such as the neighborhood.
-    1. Show that a table of width $d$ followed by a linear layer is a
-       linear function of the one-hot vector of rank at most $d$. Under a
-       linear model, when can it differ from one-hot features at all?
-    1. Fit the linear model of :numref:`sec_kaggle_house` with one-hot
-       features and with tables of width $d \in \{2, 4, 32\}$, and then
-       with a small MLP on top of each. Compare the $k$-fold validation
-       errors of that section over three seeds.
-    1. Plot the rows of the width-2 table, and say whether neighborhoods
-       with similar prices lie close together.
+1. [extended] **为类别列学习嵌入。** ●●
+   取 :numref:`sec_kaggle_house` 的房价数据，
+   以及一个取值很多的类别列，例如街区（neighborhood）。
+    1. 证明：宽度 $d$ 的表接一个线性层，
+       是 one-hot 向量的至多秩 $d$ 的线性函数。
+       在线性模型下，它何时才可能区别于 one-hot 特征？
+    1. 用 one-hot 特征以及宽度 $d \in \{2, 4, 32\}$ 的表拟合
+       :numref:`sec_kaggle_house` 的线性模型，
+       再在各自之上加一个小
+       MLP。比较该小节的 $k$ 折验证误差在三个种子上的表现。
+    1. 画出宽度 2 的表的行，
+       并说明房价相近的街区是否落在一起。
 
 <!-- slides -->
 
@@ -1671,164 +1671,164 @@ cannot have two meanings; vectors computed from context come next.
 ::: {.cover}
 [Dive into Deep Learning · §19.1]{.kicker}
 
-Word Embeddings<br>**co-occurrence counts · skip-gram with negative sampling · shifted PMI · SVD and GloVe · evaluation · a language model's table**
+词嵌入<br>**共现计数 · 带负采样的跳字模型 · 平移后的 PMI · SVD 与 GloVe · 评估 · 语言模型的表**
 :::
 :::
 
-::: {.slide title="One-Hot Vectors Make Every Pair of Words Orthogonal"}
-[The problem]{.kicker}
+::: {.slide title="one-hot 向量让每对词都正交"}
+[问题]{.kicker}
 
-- A vocabulary of 17,997 entries: each word is a vector of length 17,997
-  with a single 1.
-- cos(*doctor*, *physician*) = cos(*doctor*, *banana*) = 0.
-- A language model's token table: one-hot vector times the table = one
-  row per token. Nothing in its training says which words are alike.
+- 17,997 个条目的词表：每个词都是长度 17,997、
+  只有一个 1 的向量。
+- cos(*doctor*, *physician*) = cos(*doctor*, *banana*) = 0。
+- 语言模型的词元表：one-hot 向量乘表 = 每个词元一行。
+  训练中没有任何内容说明哪些词相似。
 
 ::: {.d2l-note .warn}
-Which statistic of a text does a learned row record, and can we check it?
+学到的行记录了文本的哪种统计量？我们能检验它吗？
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="学完本讲你能做到"}
+[目标]{.kicker}
 
-- count co-occurrences and turn them into pointwise mutual information;
-- train skip-gram with negative sampling (SGNS) and explain its recipe;
-- state what SGNS converges to, and check it exactly on a toy corpus;
-- compute word vectors in closed form with an SVD;
-- compare word vectors fairly: coverage, intervals, paired differences;
-- say what a static vector cannot represent.
+- 统计共现次数，并把它们转化为逐点互信息；
+- 训练带负采样的跳字模型（SGNS），并解释其配方；
+- 说明 SGNS 收敛到什么，并在玩具语料库上精确检验它；
+- 用 SVD 以闭式解计算词向量；
+- 公平地比较词向量：覆盖率、区间、配对差异；
+- 说出静态向量不能表示什么。
 
-**The idea:** words in similar contexts get similar vectors. "You shall
-know a word by the company it keeps" (Firth, 1957).
+**核心思想：**相似上下文中的词得到相似的向量。“观其伴而知其义”
+（Firth, 1957）。
 
-**Running example:** the first 3 million words of WikiText-103 (Wikipedia),
-a vocabulary of the words that occur at least 10 times (17,997 entries),
-windows of 5, vectors of 100 dimensions, $K = 5$ noise words.
+**贯穿示例：**WikiText-103（Wikipedia）的前 300 万词，
+出现至少 10 次的词构成的词表（17,997 个条目），
+窗口为 5，向量为 100 维，$K = 5$ 个噪声词。
 :::
 
-::: {.slide title="Word Vectors Open the Chapter's First Movement"}
-[Where this fits]{.kicker}
+::: {.slide title="词向量开启本章的第一乐章"}
+[本讲的位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 乐章 | 小节 |
 |---|---|
-| vectors | **Word Embeddings** |
-| | Pretrained Encoders |
-| | Text Embeddings from Contrastive Training |
-| finding | Sparse, Dense and Approximate Retrieval |
-| using what is found | Retrieval-Augmented Generation |
-| | Failures and Fixes in RAG |
+| 向量 | **词嵌入** |
+| | 预训练编码器 |
+| | 对比训练得到的文本嵌入 |
+| 检索 | 稀疏、稠密与近似检索 |
+| 使用检索结果 | 检索增强生成 |
+| | RAG 的失败与修复 |
 :::
 
 ::: {.col .narrow}
-- **Uses:** the tied token table of a GPT; the truncated SVD.
-- **Skips:** CBOW, fastText, hierarchical softmax, vectors for many
-  languages.
+- **用到：**GPT 的绑定词元表；截断 SVD。
+- **跳过：**CBOW、fastText、
+  分层 softmax、多语言向量。
 :::
 :::
 :::
 
-::: {.slide title="Raw Counts Measure Frequency; PMI Measures Association"}
-[Co-occurrence counts]{.kicker}
+::: {.slide title="原始计数度量频率；PMI 度量关联"}
+[共现计数]{.kicker}
 
-$X_{wo}$: how often word $o$ occurs within 5 positions of word $w$.
+$X_{wo}$：词 $o$ 出现在词 $w$ 的 5 个位置范围内的次数。
 
-- 6.5 million nonzero counts, 2% of the 324 million cells.
-- Largest counts: *the*–*the* 141,058, *the*–*of* 116,432, *the*–*in*
-  69,654.
+- 650 万个非零计数，占 3.24 亿个单元的 2%。
+- 最大的计数：*the*–*the* 141,058，*the*–*of* 116,432，
+  *the*–*in*69,654。
 
 $$\textrm{pmi}(w, o) = \log \frac{p(w, o)}{p(w)\, p(o)}$$
 
-$p(w, o)$: share of all pairs; $p(w)$, $p(o)$: its marginals. Positive when
-a pair occurs more often than independence predicts: pmi(*the*, *of*) =
-0.36, pmi(*the*, *the*) = $-0.27$, pmi(*prime*, *minister*) = 6.55 from
-only 166 windows.
+$p(w, o)$：占所有词对的份额；$p(w)$、$p(o)$：其边缘和。当词对出现的
+次数多于独立性所预测的时为正：pmi(*the*, *of*) =
+0.36，pmi(*the*, *the*) = $-0.27$，pmi(*prime*, *minister*) = 6.55，来自
+仅 166 个窗口。
 
 ::: {.d2l-note}
-98% of the pairs never occur: their pmi is $-\infty$.
+98% 的词对从未出现：其 pmi 为 $-\infty$。
 :::
 :::
 
-::: {.slide title="Human Ratings Judge Word Vectors; Random Vectors Reach 0.13"}
-[Human similarity ratings]{.kicker}
+::: {.slide title="人工评分评判词向量；随机向量最高 0.13"}
+[人工相似度评分]{.kicker}
 
-| set | pairs rated by people for | covered by the slice |
+| 评分集 | 人工评分针对 | 切片覆盖 |
 |---|---|---|
-| WordSim353 | relatedness and similarity: *cup*–*coffee* high | 295 of 353 |
-| SimLex-999 | similarity alone: *clothes*–*closet* low | 865 of 999 |
+| WordSim353 | 相关性与相似性：*cup*–*coffee* 高 | 353 中的 295 |
+| SimLex-999 | 仅相似性：*clothes*–*closet* 低 | 999 中的 865 |
 
-- $\rho$: Spearman correlation between the cosines of the pairs and the
-  ratings; 95% interval from resampling the pairs.
-- Random vectors, 20 seeds: $-0.10$ to $0.13$ and $-0.05$ to $0.04$.
+- $\rho$：词对的余弦与评分之间的 Spearman 相关；
+  对词对重采样得到 95% 区间。
+- 随机向量，20 个种子：$-0.10$ 到 $0.13$ 与 $-0.05$ 到 $0.04$。
 
 ::: {.d2l-note}
-A method must clear this floor before its $\rho$ means anything.
+方法必须先越过这个下限，其 $\rho$ 才有意义。
 :::
 
-[Finkelstein et al., 2002; Hill, Reichart and Korhonen, 2015]{.small}
+[Finkelstein 等，2002；Hill、Reichart 与 Korhonen，2015]{.small}
 :::
 
-::: {.slide title="Negative Sampling Needs 6 Scores per Pair, Not 17,997"}
-[Skip-gram with negative sampling]{.kicker}
+::: {.slide title="负采样每对只需 6 个分数，而非 17,997"}
+[带负采样的跳字模型]{.kicker}
 
-Center vector $\mathbf{v}_w$ (table $\mathbf{V}$), context vector
-$\mathbf{u}_o$ (table $\mathbf{U}$), score $\mathbf{u}_o^\top
-\mathbf{v}_w$; noise words $o_1, \ldots, o_K$ drawn from a noise
-distribution $P$; sigmoid $\sigma(s) = 1/(1 + e^{-s})$:
+中心向量 $\mathbf{v}_w$（表 $\mathbf{V}$），上下文向量
+$\mathbf{u}_o$（表 $\mathbf{U}$），分数 $\mathbf{u}_o^\top
+\mathbf{v}_w$；噪声词 $o_1, \ldots, o_K$ 从噪声
+分布 $P$ 抽取；sigmoid $\sigma(s) = 1/(1 + e^{-s})$：
 
 $$\ell(w, o) = -\log \sigma(\mathbf{u}_o^\top \mathbf{v}_w) - \sum_{k=1}^{K} \log \sigma(-\mathbf{u}_{o_k}^\top \mathbf{v}_w)$$
 
-- A GPT with no layers, predicting the neighbors of a word.
-- Softmax over the vocabulary: 17,997 scores per pair. Negative sampling:
-  $1 + K = 6$ binary scores, e.g. (*steam*, *piston*) with target 1, five
-  noise words with target 0.
+- 一个没有层的 GPT，预测一个词的邻居。
+- 对整个词表做 softmax：每对 17,997 个分数。负采样：
+  $1 + K = 6$ 个二进制分数，如目标为 1 的 (*steam*, *piston*)，五个
+  目标为 0 的噪声词。
 
 ::: {.d2l-note}
-Two tables: with one, a word's score with itself, $\|\mathbf{v}_w\|^2$,
-could never be negative, yet most words never occur near themselves.
+两张表：若只有一张，词与自己的分数 $\|\mathbf{v}_w\|^2$
+永远不可能是负的，可大多数词从未在自己附近出现。
 :::
 :::
 
-::: {.slide title="Three Choices Decide Which Pairs the Loss Sees"}
-[The word2vec recipe]{.kicker}
+::: {.slide title="三个选择决定损失看到哪些词对"}
+[word2vec 的配方]{.kicker}
 
-| choice | rule | why |
+| 选择 | 规则 | 原因 |
 |---|---|---|
-| subsampling | drop each occurrence with prob. $\max(1 - \sqrt{t/f(w)}, 0)$, $t = 10^{-4}$ | pairs with *the* teach little, cost most |
-| noise | $P(o) \propto n(o)^{0.75}$ | rare words drawn more often than their frequency |
-| window | width $b \sim \{1, \ldots, 5\}$ per center | near words count more: distance $d$ weighted $(6 - d)/5$ |
+| 子采样 | 以概率 $\max(1 - \sqrt{t/f(w)}, 0)$ 丢弃每次出现，$t = 10^{-4}$ | 含 *the* 的词对教得少，代价高 |
+| 噪声 | $P(o) \propto n(o)^{0.75}$ | 稀少词被抽取的次数多于其频率 |
+| 窗口 | 每个中心词宽度 $b \sim \{1, \ldots, 5\}$ | 近处的词更重要：距离 $d$ 按 $(6 - d)/5$ 加权 |
 
-$f(w)$: share of the text that is $w$; $n(o)$: occurrences of $o$.
+$f(w)$：$w$ 占文本的份额；$n(o)$：$o$ 的出现次数。
 
-- A slot is one scored pair. A minibatch row: 10 context slots, each
-  with 5 noise slots, 60 in all.
-- Empty context slots and their noise slots are masked out of the loss.
+- 一个槽位是一个被打分的词对。一个小批量的一行：10 个上下文槽位，每个
+  跟 5 个噪声槽位，共 60 个。
+- 空的上下文槽位及其噪声槽位被掩蔽，不进入损失。
 
 ::: {.d2l-note}
-The one to remember is the 0.75 power: it returns in the optimum.
+要记住的是 0.75 次幂：它在最优值中再次出现。
 :::
 :::
 
-::: {.slide title="Check: How Strong Are Subsampling and the 0.75 Power?"}
-[Check]{.kicker}
+::: {.slide title="检验：子采样与 0.75 次幂有多强？"}
+[检验]{.kicker}
 
-A word makes up 1% of the text. With what probability is an occurrence
-kept? A word is 100 times more frequent than another. How much more often
-is it drawn as noise?
+一个词占文本的 1%。
+它的一次出现以什么概率被保留？一个词比另一个词
+频繁 100 倍。它被当作噪声抽取的次数多多少？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Kept with $\sqrt{10^{-4}/10^{-2}} = 0.1$. Drawn
-$100^{0.75} \approx 32$ times as often, not 100. On the slice, subsampling
-leaves 1.4 of 2.8 million positions as centers.
+**答案。**以 $\sqrt{10^{-4}/10^{-2}} = 0.1$ 保留。被抽取
+$100^{0.75} \approx 32$ 倍，而非 100 倍。在切片上，子采样使
+280 万个位置中的 140 万留存为中心词。
 :::
 :::
 :::
 
-::: {.slide title="Five Epochs Give Vectors That Correlate 0.56 with Human Ratings"}
-[Training]{.kicker}
+::: {.slide title="五个 epoch 得到与人工评分相关 0.56 的向量"}
+[训练]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1836,75 +1836,75 @@ leaves 1.4 of 2.8 million positions as centers.
 :::
 
 ::: {.col .narrow}
-- Loss per slot (one scored pair, real or noise); it starts at $\log 2 =
-  0.693$.
-- $\rho$ of $\mathbf{V}$: 0.56 (0.48 to 0.64) and 0.18; random vectors
-  reach at most 0.13 and 0.04.
-- V+U, the sum of both tables: a little higher.
-- SimLex-999 is harder: windows record relatedness, not similarity.
+- 每个槽位的损失（一个被打分的词对，真实或噪声）；它始于 $\log 2 =
+  0.693$。
+- $\mathbf{V}$ 的 $\rho$：0.56（0.48 到 0.64）与 0.18；随机向量
+  至多达到 0.13 与 0.04。
+- V+U，两张表之和：略高一些。
+- SimLex-999 更难：窗口记录的是相关性，不是相似性。
 :::
 :::
 :::
 
-::: {.slide title="I. With Free Scores, Each Pair Is Its Own Logistic Regression"}
-[The optimum]{.kicker}
+::: {.slide title="一、分数自由取值时，每个词对自成一次逻辑回归"}
+[最优值]{.kicker}
 
-Assume every score $s(w, o)$ can be chosen freely. Summed over the
-corpus, the pair $(w, o)$ appears
+假设每个分数 $s(w, o)$ 都可自由取值。在语料库上求和后，词对
+$(w, o)$ 作为
 
-- as a positive $X_{wo}$ times (its count);
-- as a noise pair $K\, n_w\, P(o)$ times: each of the $n_w = \sum_o X_{wo}$
-  pairs with center $w$ draws $K$ noise words, each equal to $o$ with
-  probability $P(o)$.
+- 正样本出现 $X_{wo}$ 次（即其计数）；
+- 噪声对出现 $K\, n_w\, P(o)$ 次：
+  $n_w = \sum_o X_{wo}$ 个以 $w$ 为
+  中心的词对各抽取 $K$ 个噪声词，每次以概率 $P(o)$ 等于 $o$。
 
-One free score meeting $a$ positives and $b$ negatives:
+一个自由分数遇到 $a$ 个正样本与 $b$ 个负样本：
 
 $$-a \log \sigma(s) - b \log \sigma(-s) \;\Rightarrow\; -a(1 - \sigma(s)) + b\,\sigma(s) = 0 \;\Rightarrow\; s = \log \frac{a}{b}$$
 
 ::: {.d2l-note}
-The best score is the log of the ratio of positives to negatives.
+最优分数是正样本与负样本之比的对数。
 :::
 :::
 
-::: {.slide title="II. At the Free-Score Optimum, SGNS Scores Are Shifted PMI"}
-[The optimum]{.kicker}
+::: {.slide title="二、在自由分数最优值处，SGNS 分数是平移后的 PMI"}
+[最优值]{.kicker}
 
-With $a = X_{wo}$, $b = K\, n_w\, P(o)$, and $p$ the word frequencies:
+取 $a = X_{wo}$，$b = K\, n_w\, P(o)$，$p$ 为词频：
 
 $$\boxed{s^*(w, o) = \log \frac{X_{wo}}{K\, n_w\, P(o)} = \textrm{pmi}(w, o) - \log K + \log \frac{p(o)}{P(o)}}$$
 
-- Noise by frequency ($P = p$): the score matrix $\mathbf{V}\mathbf{U}^\top$
-  factorizes $\textrm{pmi} - \log K$.
-- Power 0.75: rare context words get lower scores, against PMI's bias
-  toward rare pairs.
+- 噪声按频率（$P = p$）：分数矩阵 $\mathbf{V}\mathbf{U}^\top$
+  分解 $\textrm{pmi} - \log K$。
+- 次幂 0.75：稀少上下文词得到更低的分数，抵消 PMI 对
+  稀少词对的偏袒。
 
 ::: {.d2l-note .warn}
-Only with free scores: 100 columns cannot hold every pmi, and no finite
-score reaches $-\infty$.
+仅在分数自由取值时成立：100 列装不下每个 pmi，
+任何有限分数也达不到 $-\infty$。
 :::
 
-[Levy and Goldberg, 2014; Levy, Goldberg and Dagan, 2015]{.small}
+[Levy 与 Goldberg，2014；Levy、Goldberg 与 Dagan，2015]{.small}
 :::
 
-::: {.slide title="A Four-Word Corpus Confirms the Optimum to 10⁻⁷"}
-[A toy corpus]{.kicker}
+::: {.slide title="四词语料库把最优值证实到 10⁻⁷"}
+[玩具语料库]{.kicker}
 
-Right: 40 tokens of four words, window 1, $K = 5$. L-BFGS matches
-$\textrm{pmi} - \log K$ to $10^{-7}$; the largest pmi, 0.75, is below
-$\log 5$, so every optimal score is negative.
+右侧：四个词的 40 个词元，窗口 1，$K = 5$。L-BFGS 与
+$\textrm{pmi} - \log K$ 吻合到 $10^{-7}$；最大的 pmi，0.75，低于
+$\log 5$，所以每个最优分数都是负的。
 
 ![](../img/mdl-lm-encoders-sgns-pmi.svg)
 :::
 
-::: {.slide title="The SVD of Positive PMI Is the Closed-Form Counterpart"}
-[Factorizing the counts]{.kicker}
+::: {.slide title="正 PMI 的 SVD 是闭式解的对应物"}
+[分解计数]{.kicker}
 
-- Positive PMI: $\max(\textrm{pmi}, 0)$. Missing pairs stay 0, so the
-  matrix stays sparse: 5.5 million positive entries.
-- Rank-100 truncated SVD, in seconds. Word vectors: left singular vectors
-  scaled by $\sqrt{\sigma_i}$, with $\sigma_i$ the singular values.
-- Eckart–Young: the best rank-$k$ approximation, with residual
-  $\sqrt{\sum_{i > k} \sigma_i^2}$ (checked to rounding error).
+- 正 PMI：$\max(\textrm{pmi}, 0)$。缺失词对保持 0，所以
+  矩阵保持稀疏：550 万个正条目。
+- 秩 100 的截断 SVD，只需几秒。词向量：按 $\sqrt{\sigma_i}$ 缩放的
+  左奇异向量，$\sigma_i$ 为奇异值。
+- Eckart–Young：最优的秩 $k$ 近似，残差为
+  $\sqrt{\sum_{i > k} \sigma_i^2}$（已核验到舍入误差）。
 
 | | WordSim353 | SimLex-999 |
 |---|---|---|
@@ -1912,25 +1912,25 @@ $\log 5$, so every optimal score is negative.
 | SVD-PPMI | 0.57 | 0.19 |
 :::
 
-::: {.slide title="GloVe Fits Log Counts, but Only Where a Count Is Nonzero"}
+::: {.slide title="GloVe 拟合对数计数，但只在计数非零之处"}
 [GloVe]{.kicker}
 
 $$\sum_{X_{wo} > 0} h(X_{wo}) \big(\mathbf{u}_o^\top \mathbf{v}_w + b_w + c_o - \log X_{wo}\big)^2$$
 
-- $h(x) = \min((x/100)^{0.75}, 1)$: frequent pairs count more, up to a cap.
-- Biases $b_w$, $c_o$ absorb the log counts of $w$ and $o$: the inner
-  product is again close to a pmi, up to a constant.
-- The paper's optimizer settings on our counts, untuned: $\rho = 0.29$ and
-  0.14.
+- $h(x) = \min((x/100)^{0.75}, 1)$：频繁词对多作贡献，但设有上限。
+- 偏置 $b_w$、$c_o$ 吸收 $w$ 与 $o$ 的对数计数：内积仍接近
+  一个 pmi，只差一个常数。
+- 论文的优化器设置用于我们的计数，未调参：$\rho = 0.29$ 与
+  0.14。
 
 ::: {.d2l-note}
-A pair that never occurs never enters the loss: 98% of the pairs on this
-slice.
+从未出现的词对从不进入损失：
+本切片上 98% 的词对。
 :::
 :::
 
-::: {.slide title="Trained SGNS Scores Follow Shifted PMI, r ≈ 0.9"}
-[Trained scores]{.kicker}
+::: {.slide title="训练出的 SGNS 分数紧随平移后的 PMI，r ≈ 0.9"}
+[训练出的分数]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col .narrow}
@@ -1938,169 +1938,169 @@ slice.
 :::
 
 ::: {.col}
-- The 2,000 most frequent pairs; dashed: the free-score optimum.
-- Counts as SGNS saw them: the subsampled stream, and drawn window widths,
-  which average the fixed windows of width 1 to 5.
-- Tight below 0; among strongly associated pairs most scores fall short
-  of the line and some overshoot it.
+- 2,000 个最频繁的词对；虚线：自由分数最优值。
+- SGNS 所见的计数：子采样后的词流，以及抽取的窗口宽度，
+  它们对宽度 1 到 5 的固定窗口取平均。
+- 0 以下很紧；在强关联的词对中，大多数分数达不到
+  直线，一些则越过它。
 :::
 :::
 :::
 
-::: {.slide title="SGNS and SVD-PPMI Agree; GloVe Trails on WordSim353"}
-[Evaluation]{.kicker}
+::: {.slide title="SGNS 与 SVD-PPMI 相符；GloVe 在 WordSim353 上落后"}
+[评估]{.kicker}
 
 @!word-embeddings-grid-plot
 
-- Left: defaults, seed 0 with its interval, crosses for 3 seeds. Every
-  interval clears the random floor.
-- Right: SGNS, $\rho$ less its value at $\alpha = 0.75$; mean and range
-  of 3 seeds.
+- 左：默认设置，种子 0 及其区间，3 个种子画为叉。每个
+  区间都越过随机下限。
+- 右：SGNS，$\rho$ 减去其在 $\alpha = 0.75$ 处的取值；3 个种子的
+  均值与范围。
 :::
 
-::: {.slide title="Check: Is SGNS Better than SVD-PPMI?"}
-[Check]{.kicker}
+::: {.slide title="检验：SGNS 比 SVD-PPMI 更好吗？"}
+[检验]{.kicker}
 
-On WordSim353, SGNS scores 0.56 and SVD-PPMI 0.57 on the same 295 pairs.
-Unpaired intervals: 0.48 to 0.64 and 0.48 to 0.65. Is either better?
+在 WordSim353 上，SGNS 与 SVD-PPMI 在相同的 295 个词对上分别得
+0.56 与 0.57。非配对区间：0.48 到 0.64 与 0.48 到 0.65。有谁更好吗？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Score both on the same resampled pairs: the difference is
-$-0.01$, interval $-0.08$ to 0.05. No difference is detectable. Report
-"alike", not an order.
+**答案。**在相同的重采样词对上给二者打分：差异为
+$-0.01$，区间 $-0.08$ 到 0.05。检测不到差异。应报告
+“相当”，而非排序。
 :::
 :::
 :::
 
-::: {.slide title="PMI Factorizations Tie; the Large Gap Is GloVe's Alone"}
-[Paired differences]{.kicker}
+::: {.slide title="PMI 分解打成平手；巨大的差距是 GloVe 独有"}
+[配对差异]{.kicker}
 
-| comparison (WordSim353) | $\Delta\rho$ | interval | seeds |
+| 比较（WordSim353） | $\Delta\rho$ | 区间 | 种子 |
 |---|---|---|---|
-| SGNS − SVD-PPMI | −0.01 | −0.08 to 0.05 | −0.02 to −0.01 |
-| SGNS − GloVe | 0.27 | 0.17 to 0.38 | 0.27 to 0.30 |
-| noise 0.75 − 0 | 0.03 | 0.003 to 0.07 | 0.01 to 0.04 |
-| noise 0.75 − 1 | 0.04 | 0.01 to 0.06 | 0.02 to 0.04 |
-| subsampling on − off | 0.03 | −0.02 to 0.08 | −0.01 to 0.04 |
+| SGNS − SVD-PPMI | −0.01 | −0.08 到 0.05 | −0.02 到 −0.01 |
+| SGNS − GloVe | 0.27 | 0.17 到 0.38 | 0.27 到 0.30 |
+| 噪声 0.75 − 0 | 0.03 | 0.003 到 0.07 | 0.01 到 0.04 |
+| 噪声 0.75 − 1 | 0.04 | 0.01 到 0.06 | 0.02 到 0.04 |
+| 子采样开 − 关 | 0.03 | −0.02 到 0.08 | −0.01 到 0.04 |
 
-- GloVe never sees the 98% of pairs that do not occur. It trails by
-  about 0.3 on pairs of rarer words, 0.2 on frequent ones. Not the
-  optimizer; more text narrows the gap.
-- SimLex-999: no difference between methods is detectable; for the noise
-  exponent, uniform noise is slightly ahead, at the edge of detection.
+- GloVe 从未见到那 98% 不出现的词对。它在较稀少词的词对上落后
+  约 0.3，在频繁词对上约 0.2。不是
+  优化器的问题；更多文本会缩小差距。
+- SimLex-999：检测不到方法之间的差异；对噪声
+  指数，均匀噪声略占先，处在可检测的边缘。
 
 ::: {.d2l-note .rule}
-SVD-PPMI: deterministic, seconds, as good as SGNS here. SGNS: keep the 0.75
-power, which beat 1 in every seed on WordSim353 (not on SimLex-999).
+SVD-PPMI：确定性、几秒钟、在此与 SGNS 一样好。SGNS：保留 0.75
+次幂，它在 WordSim353 的每个种子上都胜过 1（SimLex-999 上不然）。
 :::
 :::
 
-::: {.slide title="Neighbors Describe the Corpus: On Wikipedia a Doctor Travels in Time"}
-[Nearest neighbors]{.kicker}
+::: {.slide title="邻居描述语料库：在 Wikipedia 里医生在时空旅行"}
+[最近邻]{.kicker}
 
-| word | SGNS | SVD-PPMI |
+| 词 | SGNS | SVD-PPMI |
 |---|---|---|
 | doctor | vincent, amy, torchwood, tardis, utterson | scully, skinner, mulder, jackman, amy |
 | stock | enterprises, purchasing, financing, bankrupt, profits | pictures, shops, paramount, share, goldwyn |
 | bank | ubs, winterthur, asset, swiss, banks | ubs, winterthur, merger, suisse, banks |
 
-- *stock*: finance for SGNS, film studios for SVD-PPMI; one row, two
-  senses.
+- *stock*：SGNS 下是金融，SVD-PPMI 下是电影公司；一行，两种
+  含义。
 
 ::: {.d2l-note}
-*Physician* is 977th of about 18,000 under SGNS: it occurs 38 times on
-the slice (*doctor* 205), and the slice's doctors come from *Doctor Who*
-and *The X-Files*.
+SGNS 下 *physician* 排在约 18,000 中的第 977 位：它在切片上出现
+38 次（*doctor* 205 次），而切片里的 doctor 来自 *Doctor Who*
+和 *The X-Files*。
 :::
 :::
 
-::: {.slide title="3CosAdd Finds Queen Only Because King Is Excluded"}
-[Analogies]{.kicker}
+::: {.slide title="3CosAdd 能找到 queen，只因为 king 被排除"}
+[类比]{.kicker}
 
-$a : b :: c : x$ answered by $\arg\max_x \cos(\mathbf{x}, \mathbf{b} -
-\mathbf{a} + \mathbf{c})$, on GloVe-6B, 100 dimensions:
+$a : b :: c : x$ 由 $\arg\max_x \cos(\mathbf{x}, \mathbf{b} -
+\mathbf{a} + \mathbf{c})$ 作答，在 GloVe-6B 上，100 维：
 
 @!word-embeddings-analogy
 
 ::: {.d2l-note .rule}
-State whether the query words were excluded. Without it, the nearest word
-to $\mathbf{b} - \mathbf{a} + \mathbf{c}$ is often $c$ (Linzen, 2016).
+说明查询词是否被排除。若不排除，$\mathbf{b} - \mathbf{a} +
+\mathbf{c}$ 的最近词常是 $c$（Linzen, 2016）。
 :::
 :::
 
-::: {.slide title="Removing the He–She Direction Hides the Bias from One Probe"}
-[Bias]{.kicker}
+::: {.slide title="去掉 he–she 方向把偏差藏在一次探查之后"}
+[偏差]{.kicker}
 
-Projection of 20 professions on the unit vector along
-$\mathbf{he} - \mathbf{she}$ in GloVe-6B, then that projection removed:
+20 个职业在 GloVe-6B 中沿
+$\mathbf{he} - \mathbf{she}$ 单位向量上的投影，然后去掉该投影：
 
 | | homemaker | nurse | captain | manager |
 |---|---|---|---|---|
 | projection before | −0.37 | −0.28 | 0.21 | 0.28 |
 | top-10 neighbors kept | 5 | 9 | 8 | 8 |
 
-- After the removal every projection is 0; the median profession keeps 9
-  of 10 neighbors.
-- The new neighbors' original lean tracks the word's: correlation about 0.9.
+- 去除之后每个投影都是 0；
+  中位职业保住 10 个邻居中的 9 个。
+- 新邻居的原始倾向追随该词的：相关系数约 0.9。
 
-[Bolukbasi et al., 2016; Gonen and Goldberg, 2019]{.small}
+[Bolukbasi 等，2016；Gonen 与 Goldberg，2019]{.small}
 :::
 
-::: {.slide title="A Language Model's Table Groups Spellings, and Bank Stays One Point"}
-[Static vectors]{.kicker}
+::: {.slide title="语言模型的表按拼写分组，bank 仍是一个点"}
+[静态向量]{.kicker}
 
-Qwen3-0.6B, a language model, ties its output layer to its token table.
+Qwen3-0.6B 是一个语言模型，其输出层与词元表绑定。
 
-| word | nearest rows in Qwen3-0.6B's table |
+| 词 | Qwen3-0.6B 表中最近的行 |
 |---|---|
 | doctor | ' doctors', ' Doctor', '医生', 'Doctor', 'doctor' |
 | bank | ' Bank', 'bank', 'Bank', '银行', '_bank' |
 
-| cosine | SGNS (slice) | GloVe-6B | Qwen3 table |
+| 余弦 | SGNS（切片） | GloVe-6B | Qwen3 表 |
 |---|---|---|---|
 | *bank*, *river* | 0.53 | 0.33 | 0.24 |
 | *bank*, *money* | 0.32 | 0.57 | 0.22 |
-| *doctor*, *physician* (rank) | 0.44 (977th) | 0.77 (1st) | 0.65 (6th) |
+| *doctor*, *physician*（排名） | 0.44（第 977） | 0.77（第 1） | 0.65（第 6） |
 
 ::: {.d2l-note}
-One row per word: the corpus decides where *bank* sits between its two
-senses.
+每个词一行：语料库决定 *bank* 在它的两种
+含义之间坐在哪里。
 :::
 :::
 
-::: {.slide title="Check: How Much of Qwen3-0.6B Is Its Token Table?"}
-[Check]{.kicker}
+::: {.slide title="检验：Qwen3-0.6B 有多少是它的词元表？"}
+[检验]{.kicker}
 
-Qwen3-0.6B: 151,936 tokens of width 1,024, 596,049,920 parameters, output
-layer tied to the table. What share is the table? How many numbers does a
-file hold that stores the table for input and output separately?
+Qwen3-0.6B：151,936 个宽度 1,024 的词元，596,049,920 个参数，输出
+层与表绑定。这张表占多少？一个分别为输入与输出存储这张表的
+文件含有多少个数字？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** $151{,}936 \times 1{,}024 = 155{,}582{,}464$, or 26.1%. The
-file holds $596{,}049{,}920 + 155{,}582{,}464 = 751{,}632{,}384$.
+**答案。**$151{,}936 \times 1{,}024 = 155{,}582{,}464$，即 26.1%。
+文件含有 $596{,}049{,}920 + 155{,}582{,}464 = 751{,}632{,}384$。
 :::
 :::
 :::
 
-::: {.slide title="A Word Vector Is a Factorization of Co-occurrence Counts"}
-[Recap]{.kicker}
+::: {.slide title="词向量是共现计数的一个分解"}
+[回顾]{.kicker}
 
-- Counts: 6.5 million nonzero, 2% of the matrix. PMI separates association
-  from frequency.
-- SGNS: $1 + K$ binary decisions per pair. Its free-score optimum is
-  $\textrm{pmi} - \log K$ plus a noise offset: exact to $10^{-7}$ on a toy
-  corpus, $r \approx 0.9$ on the slice.
-- SVD-PPMI matches SGNS (0.57 and 0.56 on WordSim353). GloVe trails by
-  about 0.3 there; its loss never sees the 98% of pairs that do not occur.
-- Analogies need the query words excluded; removing a direction hides a
-  bias from one probe.
-- Synonyms need text: *physician* is the nearest row to *doctor* in
-  GloVe-6B and 977th on the slice.
-- One point per word, in a word2vec table and in Qwen3-0.6B's, a quarter
-  of that model.
+- 计数：650 万个非零，占矩阵的 2%。PMI 把关联从
+  频率中分离出来。
+- SGNS：每对 $1 + K$ 个二进制判定。其自由分数最优值为
+  $\textrm{pmi} - \log K$ 加一个噪声偏移：在玩具
+  语料库上精确到 $10^{-7}$，在切片上 $r \approx 0.9$。
+- SVD-PPMI 与 SGNS 相当（WordSim353 上 0.57 与 0.56）。GloVe 在那里
+  落后约 0.3；其损失从未见过那 98% 不出现的词对。
+- 类比需要排除查询词；去掉一个方向把偏差藏在
+  一次探查之后。
+- 同义词需要文本：GloVe-6B 中 *physician* 是离 *doctor* 最近的行，
+  切片上排第 977。
+- 每词一点，word2vec 的表与 Qwen3-0.6B 的表都是，占该模型的
+  四分之一。
 
-**Next:** an encoder that gives each token a vector computed from its
-sentence.
+**下一节：
+**一个为每个词元给出由其句子计算出的向量的编码器。
 :::

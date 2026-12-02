@@ -1,35 +1,29 @@
-# Failures and Fixes in Retrieval-Augmented Generation
+# 检索增强生成的失败与修复
 :label:`sec_lm_rag_fixes`
 
-Suppose you have built the pipeline of :numref:`sec_lm_rag` and are looking
-at the 21 `dev` questions it gets wrong. The natural impulse is to start
-fixing. Most people who build such systems have a favorite repair: smaller
-chunks, a rewritten query, more passages in the prompt, a sterner
-instruction to the generator. Each is plausible, and each has a paper that
-reports a gain. Yet this baseline already puts a relevant chunk into the
-context for 213 of the 220 answerable questions, and the wrong answer that
-opened :numref:`sec_lm_rag` had its passage ranked first. Which of the
-favorites can help a system like that, and how would we know?
+假设你已经搭好了 :numref:`sec_lm_rag` 的流水线，正在查看它答错的
+21 个 `dev` 问题。人的第一冲动是开始修补。构建这类系统的人大多
+各有一套偏爱的修复：更小的块、改写后的查询、提示里更多的段落、
+给生成器更严厉的指令。每一种都说得通，每一种都有论文报告过收益。
+然而这个基线已经把相关的块放进了 220 个可回答问题中 213 个的
+上下文，而且 :numref:`sec_lm_rag` 开头那个错误答案的相关段落
+本来就排在第一位。哪些偏爱的修复能帮到这样的系统？我们又如何得知？
 
-In this section the measurements choose. We change one stage at a time and
-compare with the baseline on the same questions. We sort the wrong answers
-by the first stage that lost them. And we test the repair of the largest
-class, written down before any failure was counted, while 240 `test`
-questions are read only once. None of this is new: medicine has run its clinical
-trials this way for decades, with a control measured on the same patients
-and an analysis fixed before the data come in. Here the procedure will
-matter more than any of the repairs. A short derivation then asks whether
-the answers alone could teach the retriever which passages the generator
-can use. The section ends on the question that longer context windows keep
-raising: is retrieval needed at all when whole chapters fit into the
-prompt?
+本节让测量来做选择。我们一次只改一个环节，并在同一批问题上与基线
+比较。我们按丢掉答案的第一个环节给错误答案归类。然后检验最大类别
+的修复——它在任何失败被统计之前就已写下——而 240 个 `test` 问题
+只被读取一次。这些都不是新做法：医学界几十年来就是这样进行临床试验
+的，对照组在同一批病人上测量，分析方案在数据到来之前就已固定。
+在这里，流程本身比任何一项修复都更重要。随后的一段简短推导要问：
+仅凭答案本身，能否教会检索器分辨哪些段落是生成器用得上的。本节
+最后回到那个更长上下文窗口不断提出的问题：当整章内容都能放进提示
+时，还需要检索吗？
 
-The first cells load what :numref:`sec_lm_rag` built: its configurations,
-the corpus with its two retrievers, the recorded answers with the judge's
-verdicts, and the library's helpers for paired intervals. They hold no new
-idea, and a first reading can skip to :numref:`subsec_lm_rag_stages`. As
-there, a normal run replays the recorded answers and verdicts, and
-`D2L_RERUN` regenerates them.
+开头几个单元加载 :numref:`sec_lm_rag` 构建的东西：它的配置、
+带两个检索器的语料库、连同评审器判定一起记录下来的答案，以及库中
+用于配对区间的辅助函数。它们不含新想法，第一遍阅读可以直接跳到
+:numref:`subsec_lm_rag_stages`。与那里一样，正常运行会重放已记录
+的答案与判定，`D2L_RERUN` 则会重新生成它们。
 
 ```{.python .input #rag-failures-failures-and-fixes-in-retrieval-augmented-generation-1}
 %%tab pytorch
@@ -114,30 +108,26 @@ if S:
           f'{boot(S["base"].accuracy, cluster=S["base"].cluster)}')
 ```
 
-## Changing One Stage at a Time
+## 一次只改一个环节
 :label:`subsec_lm_rag_stages`
 
-Before we generate a single answer, we already know roughly how much a
-change on the retrieval side can gain. Accuracy on the answerable
-questions is a mixture of the accuracy on hits, the questions whose
-context holds a relevant chunk, and the accuracy on misses
-(:numref:`sec_lm_rag`). The baseline has 213 hits among 220 answerable
-questions, so a perfect retriever could add about 0.02, well inside the
-paired intervals of about $\pm 0.03$ that 240 questions give. Retrieval has
-almost no room left on this book, because the questions were drafted from
-its passages and reuse their words (:numref:`sec_lm_text_embeddings`); on
-a harder collection the balance can reverse. Changes to the order or the
-length of the context act on how the generator reads, and the mixture does
-not bound them.
+在生成任何一个答案之前，我们已经大致知道检索一侧的改动能带来多少
+收益。可回答问题上的准确率，是命中——上下文含有一个相关块的问题
+——上的准确率与未命中上的准确率的混合（:numref:`sec_lm_rag`）。
+基线在 220 个可回答问题中有 213 个命中，因此一个完美的检索器最多
+只能增加约 0.02，远在 240 个问题给出的约 $\pm 0.03$ 配对区间之内。
+在这本书上检索几乎没有提升空间，因为这些问题就是从书中的段落起草
+的，并复用了它们的用词（:numref:`sec_lm_text_embeddings`）；在更难
+的语料集上，这个比例可能反过来。改动上下文的顺序或长度作用于
+生成器的阅读方式，而混合公式约束不了它们。
 
-Chunking comes first, because it can be measured before any answer is
-generated. Section chunks follow the book's headings and paragraphs. Fixed
-windows of 256 tokens, overlapping by 64, are cut without regard to the
-text. Which of the two covers more? Recall@$k$ cannot compare them fairly,
-since five section chunks hold more text than five windows. Coverage at a budget of $T$
-tokens, the `cov@T` of :numref:`subsec_lm_rag_pipeline`, fixes the amount of
-text instead: it is the share of answerable questions whose first chunks,
-taken in rank order up to $T$ tokens, hold at least half of a gold span.
+分块排在第一位，因为它可以在生成任何答案之前就被测量。节块跟随
+本书的标题与段落；256 个词元、重叠 64 的固定窗口则不加区分地切分
+文本。二者谁覆盖得更多？Recall@$k$ 无法公平地比较它们，因为五个
+节块容纳的文本比五个窗口多。$T$ 个词元预算下的覆盖率，即
+:numref:`subsec_lm_rag_pipeline` 中的 `cov@T`，改为固定文本量：
+它衡量的是，按排名顺序取块直到 $T$ 个词元为止，其前若干块至少
+包含半个金标准片段的可回答问题所占的比例。
 
 ```{.python .input #rag-coverage}
 %%tab pytorch
@@ -162,41 +152,32 @@ print(pd.DataFrame({T: {'sections': boot(COV['sec512', T], cluster=cl),
       .to_string())
 ```
 
-Section chunks cover more when the budget is tight: 0.91 of the questions
-at 1,000 tokens against 0.86 for windows, a gap of 0.05 whose interval
-excludes zero. A section holds a span whole where a window may cut it, and
-overlapping windows spend part of the budget on text they repeat. By 3,000
-tokens both find room, and the gap shrinks to 0.01, well within noise.
+预算紧张时节块覆盖得更多：1,000 词元时覆盖 0.91 的问题，窗口为
+0.86，差距 0.05，其区间不含零。节把片段完整地容纳下来，而窗口可能
+把它切断；重叠的窗口还要把一部分预算花在重复的文本上。到 3,000
+词元时两者都装得下了，差距缩到 0.01，完全在噪声之内。
 
-Coverage says that the gold text is in the context, not that the generator
-uses it. For that we must generate. Each configuration that answers the
-questions is an arm of the experiment, as in :numref:`sec_lm_rag`. The
-baseline fuses the BM25 and dense rankings by reciprocal ranks and passes
-the first five section chunks, best first, with no reranker. The next cell
-answers the 240 `dev` questions with five arms that change it:
+覆盖率只说明金标准文本在上下文里，不说明生成器用没用它。要回答
+后者就必须生成。每个回答这些问题的配置都是实验的一个臂，就像
+:numref:`sec_lm_rag` 那样。基线按倒数排名融合 BM25 与稠密两种
+排名，按从优到劣传入前五个节块，不用重排器。下一个单元用五个
+改变基线的臂来回答 240 个 `dev` 问题：
 
-- fixed windows instead of section chunks, each question getting at most
-  the tokens of its baseline context;
-- the question rewritten by the generator as a search query, with the
-  reranker reordering the fused top 50;
-- the baseline context in reverse order, the best chunk next to the
-  question;
-- a budget of 1,500 tokens, filled in rank order without the limit of five
-  chunks;
-- the same with a budget of 6,000 tokens.
+- 用固定窗口代替节块，每个问题至多拿到其基线上下文的词元数；
+- 由生成器把问题改写成搜索查询，重排器对融合后的前 50 重新排序；
+- 基线上下文逆序排列，最优的块紧挨着问题；
+- 预算 1,500 个词元，按排名顺序填充，不受五块上限约束；
+- 同上，但预算 6,000 个词元。
 
-The second arm bends the rule of one change at a time, and on purpose. A
-rewritten query can drift from the question, so it is tested together with
-a guard: the reranker reads the original question and reorders what the
-rewrite found. The arm therefore adds two stages to the baseline, and its
-result belongs to the pair.
+第二个臂刻意违背了一次只改一个环节的规则。改写后的查询可能偏离
+原问题，因此它与一道保险一起测试：重排器读原始问题，并对改写找到
+的结果重新排序。所以这个臂在基线之上加了两个环节，其结果归属于
+这一对改动。
 
-A sixth arm is a control rather than a candidate. Packing stops before the
-window that would pass the baseline's tokens, so fixed windows get slightly
-fewer context tokens than the baseline, and a loss could come from the
-missing tokens rather than from the cut. The control, `fixed-over`, packs
-windows until they pass the baseline's tokens by less than one window, and
-so gets slightly more context than the baseline.
+第六个臂是对照，而不是候选。装箱在将超过基线词元数的那一个窗口
+之前停止，于是固定窗口拿到的上下文词元比基线略少，损失可能来自
+缺失的词元而非切分本身。对照 `fixed-over` 则装箱到刚超过基线的
+词元数但不足一个窗口为止，因此拿到的上下文比基线略多。
 
 ```{.python .input #rag-stages}
 %%tab pytorch
@@ -254,68 +235,58 @@ if sum(r['configuration'] in STAGES for r in rows) == len(STAGES):
     print(f'the largest dev gain: {BEST}')
 ```
 
-No change raised accuracy measurably. The only gain, from the 6,000-token
-budget, is about +0.01, with an interval from $-0.03$ to +0.05; reversing
-the order and the rewrite with reranking come out about level with the
-baseline. On the retrieval side this is what the
-mixture predicted. On the generator's side it is a finding: the generator
-did not read measurably better for a different order or for three times the
-text.
+没有任何改动带来可测量的准确率提升。唯一的收益来自 6,000 词元的
+预算，约 +0.01，区间从 $-0.03$ 到 +0.05；逆序与带重排的改写与基线
+大致持平。在检索一侧，这正是混合公式所预测的。在生成器一侧，这
+本身就是一个发现：换一种顺序，或者文本多三倍，生成器的阅读都没有
+可测量的改善。
 
-The two losses teach more. Fixed windows lost 0.09. They had a little less
-context than the baseline, about 1,600 tokens against 1,700, but the
-control rules the token count out: with about 1,800 tokens, windows still
-lost 0.05. Coverage accounts for less than half of the loss. At
-budgets near the windows' own, their coverage trails by 0.02 to 0.05. A
-question that drops out of coverage falls at worst from the accuracy on
-hits to the accuracy on misses, about 0.6 lower, so such a gap could cost
-at most about 0.01 to 0.03. The rest is the cut itself, and coverage is
-blind to it: it
-counts half a gold span as found, and a window can hold that half and cut
-off the key fact in the other (Exercise :exref:`ex_lm_rag-whole-span`).
-Chunks that follow the document's structure keep a paragraph whole, and
-they gave better answers.
+两处损失教给我们更多。固定窗口损失了 0.09。它们的上下文比基线
+略少，约 1,600 词元对 1,700，但对照排除了词元数的嫌疑：在约
+1,800 词元时，窗口仍损失 0.05。覆盖率只能解释不到一半的损失。在与
+窗口自身预算相近的预算下，它们的覆盖率落后 0.02 到 0.05。一个跌出
+覆盖的问题，最坏也不过从命中上的准确率掉到未命中上的准确率，约低
+0.6，因此这样的差距最多造成约 0.01 到 0.03 的损失。其余的部分是
+切分本身，而覆盖率对此视而不见：它把半个金标准片段算作已找到，
+而一个窗口可能正好装下那一半、却在另一半里切掉了关键事实
+（练习 :exref:`ex_lm_rag-whole-span`）。跟随文档结构的块能保住
+完整的段落，它们给出了更好的答案。
 
-Less context costs accuracy where coverage falls. The 1,500-token budget,
-about 1,300 context tokens, lost 0.06, and coverage drops from 0.97 at
-2,000 tokens to 0.91 at 1,000. More context, by contrast, did nothing for
-accuracy: the 6,000-token budget, about 5,800 context tokens, gained
-nothing measurable and doubled the time per answer.
+上下文更少，在覆盖率跌落之处便损失准确率。1,500 词元的预算——
+约 1,300 个上下文词元——损失 0.06，而覆盖率从 2,000 词元时的
+0.97 跌到 1,000 词元时的 0.91。相比之下，更多的上下文对准确率
+毫无帮助：6,000 词元的预算——约 5,800 个上下文词元——没有带来
+可测量的收益，却把每个答案的时间翻了一倍。
 
-A rule fixed in advance carries the stage change with the largest `dev`
-gain to `test`, read once, to see whether a gain this small survives fresh
-questions. The cell's last line names the 6,000-token budget, ahead of the
-others by two verdicts in 240. But `test` has been read already. It was
-read once, with the verdicts of the judge's earlier 8-bit build, when the
-same rule named reversing the order. A test set read again after every change of the
-verdicts would become development data, so we do not read it again: the
-reversed order is the stage change that `test` was read with, at the end of
-the next subsection.
+一条事先定好的规则把 `dev` 收益最大的环节改动带到只读一次的
+`test` 上，看这样小的收益能否在新鲜问题上存活。该单元的最后一行
+选中了 6,000 词元的预算，在 240 个判定中领先其他改动两个。但
+`test` 已经被读过了。在评审器早先 8 位版本的判定下，同一规则选中
+逆序时，它被读过一次。评审判定每变一次就重读一遍的测试集会沦为
+开发数据，所以我们不再读它：逆序就是 `test` 被读取时带着的那个
+环节改动，见下一小节末尾。
 
-## Failures by Stage
+## 按环节归类的失败
 :label:`subsec_lm_rag_failures`
 
-No change helped on average. Perhaps the 21 wrong answers fail in different
-ways, each needing its own repair, and an average over them hides that. To
-find out, `classify_failure` asks six questions of each wrong answer, in
-pipeline order, and blames the first stage that lost the answer:
+平均来看没有任何改动有帮助。也许这 21 个错误答案以不同的方式
+失败，各自需要不同的修复，而对它们取平均掩盖了这一点。为了查明，
+`classify_failure` 按流水线顺序向每个错误答案提出六个问题，并把
+责任归于第一个丢掉答案的环节：
 
-1. An unanswerable question was answered: a *false answer*.
-2. No relevant chunk is among the first-stage top 50: *not retrieved*.
-3. A relevant chunk is in the top 50 but not in the context: *ranked low*.
-4. A relevant chunk is in the context and the answer abstains: a *false
-   abstention*.
-5. A relevant chunk is in the context and the answer, faithful to the
-   passages, is incorrect: *ignored*. The answer stays within the passages
-   and still misses a key fact that one of them holds.
-6. A relevant chunk is in the context and the answer is not faithful:
-   *unsupported*.
+1. 不可回答的问题被作答了：*错误作答*。
+2. 第一环节前 50 中没有相关的块：*未检索到*。
+3. 相关的块在前 50 中，但不在上下文里：*排名靠后*。
+4. 相关的块在上下文里，答案却弃答了：*错误弃答*。
+5. 相关的块在上下文里，答案忠于段落却不正确：*被忽略*。答案没有
+   超出段落，却漏掉了其中某段持有的关键事实。
+6. 相关的块在上下文里，而答案不忠于段落：*无依据*。
 
-The order matters more than the names: the first question that holds
-decides, so every wrong answer gets exactly one class. The names, in turn,
-describe what the answer did, not why; *ignored* says that the fact was
-there and did not make it into the answer, which is all the rule can see.
-:numref:`fig_lm_rag_stages` places each class beside its stage.
+顺序比名称更重要：第一个成立的问题决定类别，所以每个错误答案恰好
+得到一个类别。名称反过来描述的是答案做了什么，而非为什么；
+*被忽略* 意思是事实就在那里，却没有进入答案——这条规则能看到的
+只有这么多。:numref:`fig_lm_rag_stages` 把每个类别放在它的环节
+旁边。
 
 ```{.python .input #rag-failures-failures-by-stage-1}
 %%tab pytorch
@@ -348,39 +319,35 @@ def classify_failure(result, item, judge_out, corpus, depth=50):
     return 'ignored' if true(judge_out['faithful']) else 'unsupported'
 ```
 
-Each class has its own repair (:numref:`tab_lm_rag_fixes`), written into
-`d2l.RAG_FIXES` with the configurations of :numref:`sec_lm_rag` before any
-class was counted.
+每个类别都有它自己的修复（:numref:`tab_lm_rag_fixes`），它与
+:numref:`sec_lm_rag` 的配置一起写入 `d2l.RAG_FIXES`，早于任何
+类别被统计。
 
-:The failure classes, the stage each blames, and the fix written down for it before the failures were counted.
+:失败类别、各自归责的环节，以及在失败被统计之前预先写下的修复。
 :label:`tab_lm_rag_fixes`
 
-| class | stage | fix written down in advance |
+| 类别 | 环节 | 事先写下的修复 |
 |---|---|---|
-| not retrieved | first-stage retrieval | fuse a third ranking, for the rewritten question, with the BM25 and dense rankings |
-| ranked low | reranking, assembly | rerank the top 100 and pass eight chunks |
-| ignored | generation | quote the supporting sentences, then answer; best passages at both ends; room for 500 new tokens |
-| unsupported | generation | drop each sentence that its cited passages do not support, as the generator judges |
-| false answer | generation | abstain below a reranker score tuned on `train` |
-| false abstention | generation | state the abstention rule after the passages |
+| 未检索到 | 第一环节检索 | 为改写后的问题融合第三种排名，与 BM25 和稠密排名并列 |
+| 排名靠后 | 重排、组装 | 重排前 100 并传入八个块 |
+| 被忽略 | 生成 | 先引用支撑句再作答；最优段落置于两端；留出 500 个新词元 |
+| 无依据 | 生成 | 按生成器的判断，丢弃所引段落不支撑的每一句话 |
+| 错误作答 | 生成 | 低于在 `train` 上调好的重排器分数即弃答 |
+| 错误弃答 | 生成 | 把弃答规则写在段落之后 |
 
-Why write the fixes down first? A fix chosen after reading the failures is
-fitted to them, and its gain on the same questions is optimistic, like any
-choice made on test data. With the remedies fixed in advance, the data
-decide only which class is largest, and the notebook takes that decision by
-rule. Experimental science calls this *pre-registration*: the analysis is
-written down before the data are seen. It is the hard discipline of this
-section, because it forbids the one thing we most want to do after reading
-a failure, which is to invent a fix for it.
+为什么先把修复写下来？读完失败再选出的修复是拟合这些失败的，它
+在同一批问题上的收益是乐观的，就像任何在测试数据上做出的选择。
+补救办法事先固定之后，数据只决定哪个类别最大，而 notebook 按规则
+执行这个决定。实验科学称之为*预注册*（pre-registration）：分析在
+数据被看到之前就已写下。这是本节最难的纪律，因为它禁止了读完一个
+失败后我们最想做的事——为它发明一个修复。
 
-The next cell counts the classes with intervals and prints five *failure
-cards*, records of a failure with its question, answer, ranking and
-verdicts. The judge's three verdicts are those of :numref:`sec_lm_rag`: an
-answer is correct if it states every key fact, faithful if the passages
-support every statement in it, and supported if the passages it cites
-suffice on their own. Claude Opus 5.5 also read each card and labeled its
-class, and the cell compares these labels, again a model's, with the
-rule's.
+下一个单元统计各类别及其区间，并打印五张*失败卡片*——一个失败的
+记录，连同它的问题、答案、排名与判定。评审器的三个判定沿用
+:numref:`sec_lm_rag`：答案陈述了每个关键事实即为正确；段落支撑
+其中的每条陈述即为忠实；它所引用的段落本身足以支撑即为有依据。
+Claude Opus 5.5 也阅读了每张卡片并标注了类别，该单元把这些标注——
+同样来自一个模型——与规则的类别作比较。
 
 ```{.python .input #rag-failures}
 %%tab pytorch
@@ -484,41 +451,36 @@ if ready('base'):
         print('\nthe cards carry no labels of a second labeler yet')
 ```
 
-None of the 21 failures happened at first-stage retrieval, which is what
-the hit rate led us to expect. Ignored is the largest class, 8 failures or
-0.38 of them, but its interval, [0.19, 0.57], overlaps that of
-unsupported, 7 failures and [0.14, 0.52]. Twenty-one failures are a small
-sample to divide six ways, and they cannot say which of the two classes is
-larger.
+21 个失败没有一个发生在第一环节检索，这正是命中率让我们预期的。
+被忽略是最大的类别，8 个失败，占 0.38，但它的区间 [0.19, 0.57]
+与无依据的区间——7 个失败、[0.14, 0.52]——重叠。21 个失败要分成
+六类，样本太小，无法断言这两个类别谁更大。
 
-The last column shows what the two largest classes have in common. Five
-of the 8 ignored answers cite a passage that holds the answer, and so do
-all 7 unsupported ones. In these answers the generator found the right
-passage and even pointed to it. Then it left out a key fact that the
-passages state, or added a claim that they do not support.
+最后一列显示了两个最大类别的共同点。8 个被忽略的答案中有 5 个
+引用了含有答案的段落，7 个无依据的答案则全部如此。在这些答案里，
+生成器找到了正确的段落，甚至指明了它。然后它漏掉了段落陈述的某个
+关键事实，或者加上了段落不支撑的断言。
 
-How far can we trust the classes? Each of the 21 failures has a card, and
-the labeler agrees with the rule on 12 of them, 0.57. It calls 4 correct
-and blames another stage on 5. The four are answers that the labeler
-accepts and our grading does not. In three the judge insists on a key fact
-that the labeler finds stated, if clumsily. In one, an unanswerable question was declined in words other than
-the abstention sentence of :numref:`sec_lm_rag`, "I cannot answer this
-from the provided passages", which is the only reply our grading counts as
-declining. Of the five other attributions, three trace an unsupported
-answer to a relevant chunk that was ranked below the context: the answer
-went beyond its passages because the passage it needed was missing.
+这些类别能信到什么程度？21 个失败各有一张卡片，标注器在其中的
+12 张上与规则一致，占 0.57。它判定 4 个正确，把 5 个归咎于另一个
+环节。这四个是标注器接受而我们的评分不接受的答案。其中三个是
+评审器坚持某个关键事实，而标注器认为它已被陈述——尽管说得笨拙。
+另一个里，一个不可回答的问题用 :numref:`sec_lm_rag` 的弃答语
+"I cannot answer this from the provided passages" 之外的话婉拒了，
+而那是我们的评分唯一算作拒答的回复。在其余五个归因中，有三个把
+无依据的答案追溯到排名在上下文之外的相关块：答案之所以超出段落，
+是因为它需要的段落缺失了。
 
-Rule and labeler disagree about whether an answer is wrong about as often
-as about where it went wrong. The two largest classes fare differently,
-which matters for what comes next. The class the rule is about to pick,
-ignored, is the one the labeler confirms most often: 6 of the 8 answers.
-Of the 7 unsupported answers it confirms only 2, and blames 3 on ranking.
+规则与标注器在"答案是否错了"上的分歧，与在"错在哪里"上的分歧
+一样多。两个最大的类别命运不同，这对接下来要做的事很重要。规则
+即将选中的类别是被忽略，也是标注器最常确认的一类：8 个答案中
+确认了 6 个。7 个无依据的答案中它只确认 2 个，把 3 个归咎于排名。
 
-Let us return to the answer that opened :numref:`sec_lm_rag`. It was picked
-by a fixed rule: the first `dev` answer, by question id, whose context held
-a relevant chunk, that the judge called incorrect, and whose card the
-labeler gave the same class as the rule. With two graders required to
-agree, the example is unlikely, though not certain, to be a judge error.
+让我们回到打开 :numref:`sec_lm_rag` 的那个答案。它由一条固定的
+规则选出：按问题 id 排序的第一个 `dev` 答案，其上下文含相关块、
+被评审器判为不正确、且其卡片上标注器给出的类别与规则相同。既然
+要求两位评分者都同意，这个例子不太可能是评审器的错误——尽管并非
+绝无可能。
 
 ```{.python .input #rag-opening-item}
 %%tab pytorch
@@ -559,37 +521,30 @@ if 'base' in S and LABEL:
           'by the second labeler')
 ```
 
-The answering passage was ranked first, and its last sentence, printed
-above and quoted at the start of :numref:`sec_lm_rag`, holds the missing key
-fact. The answer cites passages two and three and leaves out that no warning
-is given. The passage was neither missing nor contradicted. It was ignored.
-And the missing fact is the one a user needs most: nothing tells you that
-part of your model is not training.
+作答的段落排名第一，它的最后一句——已在上文打印，并在
+:numref:`sec_lm_rag` 开头被引用——正含着缺失的关键事实。答案引用
+了第二、第三段，却没有提到没有任何警告给出。这段段落既不缺失，
+也没有被反驳。它被忽略了。而缺失的事实正是用户最需要的那个：
+没有任何东西告诉你，你的模型有一部分没有在训练。
 
-The rule takes the class with the most failures, ignored, although 21
-failures cannot rank it above unsupported; a rule fixed in advance decides
-anyway, which is what it is for. Its fix asks the generator to quote before
-it answers: to copy the sentences of the passages that answer the
-question, each with its passage number, and only then to write the answer.
-A fact that has been copied out should be harder to leave out. The fix also
-places the best passages at both ends of the context, the positions a
-model reads most reliably, and allows 500 new tokens instead of 300, since
-the quotes come first.
+规则选中失败最多的类别——被忽略——尽管 21 个失败不足以把它排在
+无依据之上；事先定好的规则反正要做出决定，这正是它的意义。它的
+修复要求生成器先引用再作答：把段落中回答问题的句子连同段落编号
+抄写出来，然后才写答案。已经抄出来的事实应该更难被漏掉。修复还
+把最优段落放在上下文的两端——模型读得最可靠的位置——并把新词元
+的额度从 300 提到 500，因为引用在前。
 
-This is not the fix that `test` was read with. With the judge's earlier
-8-bit build the unsupported class was the larger, by 11 failures to 10, so
-the rule picked the fix for unsupported answers, and `test` was read once,
-with that fix and with the reversed order. That fix checks the answer after
-it is written. The answer is split into sentences, and the generator is
-asked of each one whether the passages it cites support every fact in it,
-a yes or no read off the two labels' probabilities, as the reranker reads
-its score. A sentence the check rejects is dropped, and so is a sentence
-that cites nothing, since nothing can support it; an answer with no
-sentence left abstains. With the 4-bit judge the two classes changed
-places, by one failure, which is within the noise of 21 failures. We do not
-read `test` again for the new choice. The cell runs the fix for ignored
-answers on `dev` only, and reports both fixes on `dev` and, where they were
-read, the earlier fix and the reversed order on `test`.
+这不是 `test` 被读取时所用的修复。在评审器早先的 8 位版本下，
+无依据类更大，11 个失败对 10 个，所以规则选中的是无依据答案的
+修复，而 `test` 被读过一次，带着那个修复和逆序。那个修复在答案
+写完之后进行检查。答案被拆成句子，生成器被逐句询问它所引用的
+段落是否支撑其中的每个事实，是或否读自两个标签的概率，就像重排器
+读它的分数一样。被检查否决的句子被丢弃，没有引用任何东西的句子
+也被丢弃，因为没有任何东西能支撑它；一个句子不剩的答案即弃答。
+换用 4 位评审器后，两个类别互换了位置，只差一个失败，在 21 个
+失败的噪声之内。我们不为新的选择重读 `test`。该单元只在 `dev` 上
+运行被忽略答案的修复，并在 `dev` 上报告两个修复，在 `test` 上——
+凡它们被读过的地方——报告早先的修复与逆序。
 
 ```{.python .input #rag-fix}
 %%tab pytorch
@@ -714,79 +669,62 @@ if FIX and ready('base', FIX):
           .to_string())
 ```
 
-Neither fix worked. The fix for ignored answers lowered `dev` accuracy
-from 0.91 to 0.83, by 0.08 with an interval from $-0.14$ to $-0.04$, and
-the class it aimed at grew instead of shrinking, from 8 ignored answers to
-17. Copying sentences out did not make the generator state the fact it
-needed. The larger damage came from an unexpected side: the baseline
-declines 19 of the 20 unanswerable questions, the fix only 7, so false
-answers rose from 1 to 13. Asked for quotes, the generator found sentences
-to quote in passages near the question and answered from them, or
-explained in its own words that the passages fall short, without the
-abstention sentence that our grading counts as declining. The fix lost 16
-answerable questions that the baseline got right, 11 of them to the
-ignored class itself.
+两个修复都没有奏效。被忽略答案的修复把 `dev` 准确率从 0.91 降到
+0.83，降了 0.08，区间从 $-0.14$ 到 $-0.04$，而它瞄准的类别不降
+反升，从 8 个被忽略的答案涨到 17 个。抄写句子并没有让生成器说出
+它需要的事实。更大的损害来自意想不到的一侧：基线对 20 个不可
+回答的问题弃答 19 个，修复只弃答 7 个，错误作答从 1 个涨到 13 个。
+被要求给出引用时，生成器在问题附近的段落里找到可以引用的句子并
+据之作答，或者用自己的话解释段落不足，却没有使用我们的评分算作
+拒答的那句弃答语。修复弄丢了 16 个基线答对的可回答问题，其中
+11 个落入了被忽略类别本身。
 
-The fix for unsupported answers did worse. It lowered accuracy from 0.91
-to 0.77 on `dev` and from 0.86 to 0.78 on `test`, by 0.15 and 0.09, and
-both paired intervals exclude zero. Yet it did what it was built to do:
-citation precision rose, by 0.02 on `dev` and 0.04 on `test`, with
-intervals above zero. The answers it kept cited their passages better, and
-fewer of them were right. It lost 36 answerable `dev` questions that the
-baseline got right, and the class it aimed at hardly moved, from 7
-unsupported answers to 6.
+无依据答案的修复更糟。它把 `dev` 准确率从 0.91 降到 0.77，`test`
+从 0.86 降到 0.78，分别降 0.15 和 0.09，两个配对区间都不含零。
+但它做到了为它设计的任务：引用精确率上升了，`dev` 上 0.02，
+`test` 上 0.04，区间都在零以上。它保留的答案更好地引用了段落，
+但答对的更少。它弄丢了 36 个基线答对的可回答 `dev` 问题，而它
+瞄准的类别几乎没有移动，从 7 个无依据答案到 6 个。
 
-Where did the 36 go? Fourteen became false abstentions: nothing of the
-answer was left, and an empty answer abstains. Twenty-one became ignored:
-what was left was faithful to the passages and lacked a key fact. The check
-is only half of the fix. The other half drops every sentence that cites
-nothing, unread, since no passage can support it. That half assumes a
-generator that cites what it states, and ours does not always do so. Told
-to cite its passages, it may state the answer in one sentence and cite the
-passage in the next.
+这 36 个去了哪里？14 个变成了错误弃答：答案什么都不剩，而空答案
+即弃答。21 个变成了被忽略：剩下的部分忠于段落，却缺一个关键
+事实。检查只是修复的一半。另一半不加阅读地丢弃每句没有引用的
+句子，因为没有段落能支撑它。那一半假设生成器会为它陈述的内容给出
+引用，而我们的生成器并不总是如此。被要求引用段落时，它可能用
+一句话陈述答案，在下一句引用段落。
 
-The first question it lost, which the cell prints, is the `load_array`
-question of the chapter's introduction. The baseline's answer said in
-three sentences, citing none of them, that `is_train` is passed to the
-`DataLoader` as `shuffle`; a fourth sentence cited the passage for all of
-them. The fix kept the fourth sentence alone: "This behavior is defined in
-the function signature and implementation within the provided code [1]."
-It is supported, and it answers nothing. Exercise
-:exref:`ex_lm_rag-tolerant` asks how many of the 36 were lost to uncited
-sentences alone.
+它弄丢的第一个问题——该单元会打印——是本章引言中的 `load_array`
+问题。基线的答案用三句话（一句都没有引用）说明 `is_train` 作为
+`shuffle` 传入 `DataLoader`；第四句为这三句引用了段落。修复只
+留下第四句："This behavior is defined in the function signature and
+implementation within the provided code [1]." 它有依据，却什么也
+没回答。练习 :exref:`ex_lm_rag-tolerant` 问这 36 个里有多少个是
+仅仅因未引用的句子而丢失的。
 
-Both fixes were chosen from `dev` failures, so `dev` could have flattered
-them; they lost there anyway, and for the one read on `test`, `test`
-agrees. Nor do we now search for a better fix, such as one that keeps
-uncited sentences: one found by looking at these results would need a
-fresh test set to be believed. Of the results in this section, this is the
-one to remember. Two plausible repairs, each written down before any
-failure was counted and applied by rule, made the system worse, and
-nothing in the failures they aimed at warned us. Whether a fix works
-depends on its mechanism and on the habits of the model it acts on, and
-only a run tests the two together.
+两个修复都选自 `dev` 上的失败，所以 `dev` 本可能偏爱它们；它们
+在 `dev` 上照样失败，而在 `test` 上被读过的那个，`test` 也同意。
+我们也不去搜寻更好的修复，比如保留未引用句子的那种：靠看这些结果
+找到的修复，需要一个全新的测试集才能被相信。本节的结果中，值得
+记住的就是这一条。两个都说得通的修复，各自在任何失败被统计之前
+写下、按规则施加，却让系统变得更糟，而它们瞄准的失败里没有任何
+东西预先警告过我们。一个修复是否奏效，取决于它的机制，也取决于
+它作用的那个模型的习性，只有一次运行才能把两者一起检验。
 
-The stage change fared no better than noise. On `test` the reversed order
-changed accuracy by +0.004, with an interval from $-0.03$ to +0.04, and on
-`dev`, with the 4-bit judge's verdicts, by $-0.008$. The earlier verdicts
-ranked it first among the stage changes and the new ones rank the
-6,000-token budget first; `test` finds nothing either way. A rule that
-picks the largest of near-equal numbers picks noise. We do not read `test`
-again for any other change: a test set read again after every change made
-on `dev` becomes development data.
+环节改动并不比噪声好。在 `test` 上，逆序把准确率改变了 +0.004，
+区间从 $-0.03$ 到 +0.04；在 `dev` 上，按 4 位评审器的判定，是
+$-0.008$。早先的判定把它排在环节改动第一，新的判定则把 6,000
+词元预算排第一；无论哪种，`test` 都没发现任何东西。挑选近乎相等
+的数字中最大者的规则，挑中的是噪声。我们不因任何其他改动重读
+`test`：在 `dev` 上每改一次就重读一遍的测试集，会沦为开发数据。
 
-The plot shows these results at a glance. On the left, both fixes move
-failures into other classes: the quoting fix into ignored and false
-answers, the sentence check into ignored and false abstentions. On the
-right are the accuracy and citation precision on `dev` of the closed book
-(the arm without passages), the baseline, the reversed order and the two
-fixes. The crosses are `test`, read once, for the baseline, the reversed
-order and the fix for unsupported answers: 0.86, 0.87 and 0.78. The last
-two lie inside their `dev` intervals, and the baseline's lies just below
-its own, which runs from 0.87 to 0.95. Accuracies of two independent sets
-of 240 questions differ by that much from noise alone; the differences
-from the baseline, which pair each question with itself, agree across the
-two splits. Every arm is compared with the baseline, not with the others.
+图把这些结果一览无余。左边，两个修复都把失败挪进了别的类别：引用
+修复挪进被忽略与错误作答，句子检查挪进被忽略与错误弃答。右边是
+闭卷（不含段落的臂）、基线、逆序与两个修复在 `dev` 上的准确率与
+引用精确率。叉号是只读一次的 `test`，针对基线、逆序与无依据答案
+的修复：0.86、0.87 与 0.78。后两者落在各自 `dev` 区间之内，基线的
+则恰好低于其自身区间，后者从 0.87 到 0.95。两批独立的 240 个问题，
+其准确率仅凭噪声就能相差这么多；而与基线的差值——每个问题与自身
+配对——在两个切分上一致。每个臂都与基线比较，不与其他臂比较。
 
 ```{.python .input #rag-failure-plot}
 %%tab pytorch
@@ -822,45 +760,40 @@ if FIX and ready('closed', 'base', FIX):
                            axes=axes[1], marks=marks)
 ```
 
-Beyond these fixes lies a large literature that this section does not
-measure, from transforming the query and retrieving again during generation
-to retrieval learned with reinforcement learning, compressed contexts and
-structured indexes (:numref:`sec_lm_encoders_fr`). Each of these methods
-can be judged with the procedure of this section.
+这些修复之外还有一大片本节没有测量的文献：从改写查询并在生成过程
+中再次检索，到用强化学习学出的检索、压缩的上下文与结构化索引
+（:numref:`sec_lm_encoders_fr`）。这些方法中的每一个都可以用本节
+的流程来评判。
 
-## Marginalizing over Retrieved Documents
+## 对检索到的文档做边缘化
 :label:`subsec_lm_rag_marginal`
 
-A dense retriever is trained on pairs of a question and a relevant passage,
-with a contrastive loss (:numref:`sec_lm_text_embeddings`). Nobody tells it
-whether the generator can use the passages it finds. Could the answers
-alone teach it that? Our pipeline cannot even ask, because it treats
-retrieval as preprocessing: passages are chosen, concatenated and read. The
-model that gave RAG its name :cite:`Lewis.Perez.Piktus.ea.2020` treats the
-retrieved document as a hidden variable instead, which makes the system a
-probabilistic model whose query encoder and generator can be trained
-together. This is the only proof in our two sections on RAG. It is short,
-and its last line answers the question just asked.
+稠密检索器在问题与相关段落的配对上用对比损失训练
+（:numref:`sec_lm_text_embeddings`）。没有人告诉它生成器能否用上
+它找到的段落。仅凭答案能教会它这一点吗？我们的流水线连问都无法
+问，因为它把检索当作预处理：段落被选出、拼接、阅读。让 RAG 得名
+的模型 :cite:`Lewis.Perez.Piktus.ea.2020` 却把检索到的文档当作
+隐藏变量，这使整个系统成为一个概率模型，其查询编码器与生成器可以
+一起训练。这是我们在 RAG 两节中唯一的证明。它很短，最后一行就
+回答了刚提出的问题。
 
-Let $x$ be the question, $y = (y_1, \ldots, y_n)$ the answer and $z$ a
-document. The retriever gives each document a score $s_z$ and the
-probability $p(z \mid x) = \mathrm{softmax}(\mathbf{s})_z$, and the
-generator reads one document at a time. *RAG-Sequence* draws one document
-for the whole answer:
+设 $x$ 为问题，$y = (y_1, \ldots, y_n)$ 为答案，$z$ 为一个文档。
+检索器给每个文档一个分数 $s_z$ 与概率
+$p(z \mid x) = \mathrm{softmax}(\mathbf{s})_z$，生成器一次读一个
+文档。*RAG-Sequence* 为整个答案抽取一个文档：
 
 $$p_S(y \mid x) = \sum_z p(z \mid x) \prod_{t=1}^{n} p(y_t \mid x, z, y_{<t}).$$
 :eqlabel:`eq_lm_rag_seq`
 
-*RAG-Token* may draw a new document for every token:
+*RAG-Token* 可以为每个词元抽取一个新文档：
 
 $$p_T(y \mid x) = \prod_{t=1}^{n} \sum_z p(z \mid x)\, p(y_t \mid x, z, y_{<t}).$$
 :eqlabel:`eq_lm_rag_token`
 
-RAG-Sequence asks which single document explains the answer; RAG-Token lets
-each token be explained by whichever document supports it. For one document
-the two coincide. The smallest case in which they differ has two documents
-and two tokens. Let $p(z \mid x) = (0.6, 0.4)$, let document 1 give the two
-tokens the probabilities 0.9 and 0.2, and document 2 give 0.1 and 0.8. Then
+RAG-Sequence 问哪个单一文档解释了答案；RAG-Token 让每个词元由
+支持它的那个文档来解释。只有一个文档时两者重合。它们产生差异的
+最小情形有两个文档、两个词元。设 $p(z \mid x) = (0.6, 0.4)$，
+文档 1 给两个词元 0.9 与 0.2 的概率，文档 2 给 0.1 与 0.8。则
 
 $$
 \begin{aligned}
@@ -869,64 +802,57 @@ p_T &= (0.6 \cdot 0.9 + 0.4 \cdot 0.1)(0.6 \cdot 0.2 + 0.4 \cdot 0.8) = 0.2552.
 \end{aligned}
 $$
 
-Each document supports half of the answer, and only RAG-Token combines the
-halves: the multi-passage question in its smallest form. Our pipeline
-combines passages too, through attention over their concatenation, with one
-long prompt instead of one short pass per document.
+每个文档支撑答案的一半，只有 RAG-Token 把两半结合起来：这就是
+多段落问题的最小形式。我们的流水线同样结合段落，通过对拼接结果的
+注意力，用一个长提示代替每个文档一次简短的阅读。
 
-The sum over the corpus is too large, so it runs over the $k$ documents of
-largest $p(z \mid x)$, the retrieved set $\mathcal{K}$. What does that drop?
-Write $L_z = p(y \mid x, z)$, $p_S^{(k)}$ for the sum restricted to
-$\mathcal{K}$, and $m_k = \sum_{z \in \mathcal{K}} p(z \mid x)$ for the
-retriever's mass on $\mathcal{K}$. (Implementations usually renormalize
-$p(z \mid x)$ over $\mathcal{K}$; Exercise :exref:`ex_lm_rag-topk` shows
-that the bound below survives.) The dropped terms are nonnegative and each
-$L_z$ is at most $\max_z L_z$, so
+对整个语料库求和太大，所以求和在 $p(z \mid x)$ 最大的 $k$ 个文档
+——检索集合 $\mathcal{K}$——上进行。这样会丢掉什么？记
+$L_z = p(y \mid x, z)$，$p_S^{(k)}$ 为限制在 $\mathcal{K}$ 上的
+和，$m_k = \sum_{z \in \mathcal{K}} p(z \mid x)$ 为检索器落在
+$\mathcal{K}$ 上的概率质量。（实现通常会在 $\mathcal{K}$ 上重新
+归一化 $p(z \mid x)$；练习 :exref:`ex_lm_rag-topk` 表明下面的界
+仍然成立。）被丢弃的项非负，且每个 $L_z$ 至多为 $\max_z L_z$，故
 
 $$0 \le p_S - p_S^{(k)} = \sum_{z \notin \mathcal{K}} p(z \mid x)\, L_z \le (1 - m_k) \max_z L_z.$$
 :eqlabel:`eq_lm_rag_topk`
 
-The truncation error is at most the probability mass that the retriever
-puts outside the retrieved set, since no $L_z$ exceeds 1. A retriever with
-peaked probabilities loses little; one that spreads its mass can lose much,
-however good its ranking.
+截断误差至多是检索器放在检索集合之外的概率质量，因为没有 $L_z$
+超过 1。概率分布尖锐的检索器损失很小；把质量摊开的检索器可能损失
+很大，无论它的排名多好。
 
-How does the generator teach the retriever? We differentiate the logarithm
-of :eqref:`eq_lm_rag_seq` with respect to a score.
+生成器如何教检索器？我们对 :eqref:`eq_lm_rag_seq` 的对数关于一个
+分数求导。
 
-**Proposition.** Let $p(z \mid x, y) = p(z \mid x) L_z / p_S(y \mid x)$ be
-the posterior over documents once the answer is known. Then
+**命题。** 设 $p(z \mid x, y) = p(z \mid x) L_z / p_S(y \mid x)$
+为答案已知后文档上的后验。则
 
 $$\frac{\partial \log p_S(y \mid x)}{\partial s_z} = p(z \mid x, y) - p(z \mid x).$$
 :eqlabel:`eq_lm_rag_grad`
 
-**Proof.** Write $\log p_S = \log \sum_{z'} e^{s_{z'}} L_{z'} - \log
-\sum_{z'} e^{s_{z'}}$. The derivative of the first term with respect to
-$s_z$ is $e^{s_z} L_z / \sum_{z'} e^{s_{z'}} L_{z'}$, the posterior; that of
-the second is $e^{s_z} / \sum_{z'} e^{s_{z'}}$, the prior. $\blacksquare$
+**证明。** 写 $\log p_S = \log \sum_{z'} e^{s_{z'}} L_{z'} - \log
+\sum_{z'} e^{s_{z'}}$。第一项对 $s_z$ 的导数是
+$e^{s_z} L_z / \sum_{z'} e^{s_{z'}} L_{z'}$，即后验；第二项的导数
+是 $e^{s_z} / \sum_{z'} e^{s_{z'}}$，即先验。$\blacksquare$
 
-Let us read the result. Since the posterior is $p(z \mid x)\, L_z / p_S$,
-the gradient is $p(z \mid x)(L_z / p_S - 1)$: a document's score rises
-when it explains the answer better than the documents do on average,
-weighted by the retriever's probabilities, and falls when it explains it
-worse. No label says which document was relevant. That is a great deal to
-learn from answers alone. But it is
-learned through the generator's eyes. If the generator ignores every
-document, $L_z$ is the same for all, the posterior equals the prior, and
-the retriever learns nothing. If it ignores one relevant passage while
-others explain the answer well, the ignored passage falls below the
-average, and its score falls. So the answer to our question is a
-qualified yes: the retriever learns which passages the generator uses,
-and those are not always the relevant ones.
+让我们读一读这个结果。既然后验是 $p(z \mid x)\, L_z / p_S$，梯度
+就是 $p(z \mid x)(L_z / p_S - 1)$：当文档比各文档的平均水平——按
+检索器的概率加权——更好地解释答案时，它的分数上升；解释得更差
+时，分数下降。没有任何标签指明哪个文档是相关的。仅凭答案能学到
+这么多，已经相当可观。但它是通过生成器的眼睛学到的。如果生成器
+忽略每个文档，$L_z$ 对所有文档都相同，后验等于先验，检索器什么都
+学不到。如果它忽略一个相关段落，而其他段落能很好地解释答案，被
+忽略的段落就会落到平均之下，它的分数下降。所以对我们问题的回答
+是有条件的"是"：检索器学到的是生成器用哪些段落，而那些并不总是
+相关的段落。
 
-The form is general. Take any marginal likelihood over a latent choice $z$,
-and differentiate its logarithm with respect to the parameters of
-$p(z \mid x)$. The result is an expectation under the posterior,
-$\nabla \log p(y \mid x) = \mathbb{E}_{p(z \mid x, y)}[\nabla \log p(z \mid x)]$,
-the same posterior that the E-step of :numref:`sec_mdl-latent-em-elbo`
-computes. For a softmax prior it is posterior minus prior. The cell checks
-the gradient against autograd, the bound for every $k$, the two
-marginalizations for one and three documents, and the case by hand.
+这个形式是普遍的。取任何一个对潜在选择 $z$ 的边缘似然，对其对数
+关于 $p(z \mid x)$ 的参数求导。结果是一个后验下的期望：
+$\nabla \log p(y \mid x) = \mathbb{E}_{p(z \mid x, y)}[\nabla \log p(z \mid x)]$，
+与 :numref:`sec_mdl-latent-em-elbo` 的 E 步所计算的正是同一个
+后验。对 softmax 先验，它是后验减先验。该单元用 autograd 检查
+梯度，检查每个 $k$ 的界，检查一个与三个文档时的两种边缘化，并
+按手算检查那个例子。
 
 ```{.python .input #rag-marginal}
 %%tab pytorch
@@ -972,16 +898,15 @@ print('two documents, two tokens:\n  p_S = 0.6 * 0.9 * 0.2 + 0.4 * 0.1 * '
       '= {:.4f}'.format(*p_seq_tok(pz, P)))
 ```
 
-The gradient matches posterior minus prior to rounding error, below
-$10^{-16}$; every truncation error lies at or below its bound (at $k = 5$,
-0.028 against 0.037); and the case by hand gives 0.140 and 0.2552.
+梯度与后验减先验相符到舍入误差，低于 $10^{-16}$；每个截断误差都
+落在其界上或界内（在 $k = 5$ 处，0.028 对 0.037）；手算的情形给出
+0.140 与 0.2552。
 
-## Cost and Long Context
+## 代价与长上下文
 
-Our pipeline concatenates instead of marginalizing, and every passage adds
-prompt tokens that the generator must read. What does each stage cost in
-time? The last cell reports the tokens and seconds per answer of each
-configuration, then times retrieval and reranking one question at a time.
+我们的流水线拼接而非边缘化，每个段落都添加生成器必须阅读的提示
+词元。每个环节在时间上花费多少？最后一个单元报告每个配置的词元数
+与每个答案的秒数，然后逐个问题给检索与重排计时。
 
 ```{.python .input #rag-cost}
 %%tab pytorch
@@ -1008,168 +933,141 @@ print(f'one question at a time: retrieval {1000 * t_ret:.0f} ms '
       f'ms ({len(rr)} questions)')
 ```
 
-First-stage retrieval is cheap, about 30 ms per question. Reranking 50
-chunks is not: about half a second, nearly half the time the generator
-spends on a baseline answer. It is easy to forget that the reranker, a
-model of 0.6 billion parameters, reads 50 pairs of question and chunk for
-every question. The baseline does without it, and the stage experiment gave
-no reason to add it.
+第一环节检索很便宜，每个问题约 30 毫秒。重排 50 个块则不然：
+约半秒，接近生成器在基线答案上花费时间的一半。很容易忘记重排器
+——一个 6 亿参数的模型——要为每个问题读 50 对问题与块。基线没有
+用它，而环节实验也没有给出添加它的理由。
 
-The prompt is the context plus the instructions and the question, about
-240 tokens more. Generation time barely moves between 1,500 and 2,100
-prompt tokens, about 1.1 to 1.3 s per answer. At 6,300 tokens it doubles, to
-2.6 s, partly because such long prompts run in batches of four instead of
-eight. The rewrite with reranking takes about 1.9 s per answer, since the
-generator first writes the query and the reranker then reads 50 chunks.
+提示是上下文加上指令与问题，约多 240 个词元。提示词元从 1,500 到
+2,100，生成时间几乎不动，每个答案约 1.1 到 1.3 秒。到 6,300 词元
+时翻倍到 2.6 秒，部分原因是这样长的提示以四条而不是八条为一批
+运行。带重排的改写每个答案约 1.9 秒，因为生成器先写查询，重排器
+随后要读 50 个块。
 
-That leaves the question that longer context windows keep raising. If the
-generator can read 6,000 tokens, why not whole chapters, and no retrieval at
-all? On this set three times the baseline's context gained nothing
-measurable, and the oracle of :numref:`sec_lm_rag` shows that the
-generator, given only the right passages, still gets about one question in
-fourteen wrong. More text does not cure a generator that ignores what it
-already has. The agents of :numref:`chap_lm_agents` take a third path
-and retrieve only when they decide that they need to. Whether whole chapters, at equal cost, would beat
-retrieval on the questions that need several passages remains open.
-Exercise :exref:`ex_lm_rag-long-context` sets up the experiment.
+剩下的是更长上下文窗口不断提出的问题。如果生成器能读 6,000 个
+词元，为什么不放整章、干脆不检索？在这套问题上，三倍于基线的
+上下文没有带来可测量的收益，而 :numref:`sec_lm_rag` 的 oracle
+表明，只给正确的段落，生成器仍会答错约十四分之一的问题。更多的
+文本治不了一个忽略自己已有的东西的生成器。:numref:`chap_lm_agents`
+的智能体走第三条路，只在它们判断需要时才检索。在需要多个段落的
+问题上，等代价的整章能否胜过检索，仍然悬而未决。练习
+:exref:`ex_lm_rag-long-context` 搭建了这个实验。
 
-## Summary
+## 小结
 
-One accuracy number does not say what to fix in a retrieval-augmented
-generator, and a favorite fix is a guess; this section let measurements
-choose. Changing one stage at a time, with paired intervals on the same
-questions, raised accuracy measurably nowhere: retrieval had no room, as the
-share of hits predicted, and the generator did not read better for another
-order or for more text. Fixed windows and a smaller budget lowered it.
-Sorting the wrong answers by the first stage that lost them split them
-mostly between answers that go beyond their passages and answers that miss
-a fact their own context holds, and 21 failures could not say which class
-is larger. Both fixes written down in advance lowered accuracy. Quoting
-before answering, for the ignored class, lost 0.08 on `dev` and broke the
-abstentions on unanswerable questions. Checking each sentence against its
-citations, for the unsupported class and the one fix read on `test`, lost
-0.15 on `dev` and 0.09 on `test`, by removing sentences that carried the
-answer, among them uncited ones that the check never read: a change aimed
-at one class can create others. The original RAG model marginalizes over
-retrieved documents, and its retriever learns the posterior minus the
-prior: the passages the generator uses, which are not always the ones that
-are relevant. Whether whole chapters in a long context can replace
-retrieval remains open.
+单一的准确率数字说不出检索增强生成器该修什么，而偏爱的修复只是
+猜测；本节让测量来选择。一次只改一个环节，在同一批问题上配上
+配对区间，没有任何地方带来可测量的准确率提升：正如命中占比所
+预测，检索没有空间，生成器也没有因为换一种顺序或更多文本而读得
+更好。固定窗口与更小的预算降低了它。按丢掉答案的第一个环节给
+错误答案归类，把它们大多分在超出自己段落的答案与漏掉自己上下文
+所含事实的答案之间，而 21 个失败说不出哪个类别更大。两个事先
+写下的修复都降低了准确率。先引用再作答——针对被忽略类别——在
+`dev` 上损失 0.08，并破坏了对不可回答问题的弃答。逐句对照它的
+引用检查——针对无依据类别，也是唯一在 `test` 上被读过的修复——
+在 `dev` 上损失 0.15，`test` 上损失 0.09，因为它删掉了承载答案的
+句子，其中有检查从未读过的未引用句子：针对一个类别的改动可以
+制造出别的类别。原始的 RAG 模型对检索到的文档做边缘化，其检索器
+学到的是后验减先验：生成器使用的段落，而那些并不总是相关的段落。
+长上下文中的整章能否取代检索，仍然悬而未决。
 
-## Exercises
+## 练习
 
-1. **The truncation error and recall.** Start from :eqref:`eq_lm_rag_topk`.
-    1. Show that the bound is tight: give scores and likelihoods for which
-       $p_S - p_S^{(k)} = (1 - m_k) \max_z L_z$.
-    1. Suppose exactly one document $z^*$ answers each question, and the
-       retriever is calibrated: $p(z \mid x)$ is the probability that $z$ is
-       $z^*$. Show that the expectation of $1 - m_k$ over questions equals
-       the probability that $z^*$ is not in the top $k$, one minus
-       Recall@$k$.
-    1. The baseline's five chunks hold a relevant one for 213 of the 220
-       answerable questions, so Recall@5 $\approx 0.97$. What would the
-       bound promise for RAG-Sequence over five documents if the retriever
-       were calibrated? Why is a softmax over BM25 or dense scores rarely
-       calibrated in this sense, and how would you calibrate it on `train`?
-    1. Implementations usually renormalize the retriever's probabilities
-       over $\mathcal{K}$ and use $p_S^{(k)} / m_k$. Show that the error
-       $p_S - p_S^{(k)} / m_k$ can take either sign, and that its absolute
-       value obeys the same bound.
+1. **截断误差与召回率。** 从 :eqref:`eq_lm_rag_topk` 出发。
+    1. 证明这个界是紧的：给出使 $p_S - p_S^{(k)} = (1 - m_k) \max_z L_z$
+       成立的分数与似然。
+    1. 假设每个问题恰有一个文档 $z^*$ 能回答，且检索器是校准的：
+       $p(z \mid x)$ 就是 $z$ 为 $z^*$ 的概率。证明 $1 - m_k$ 在
+       问题上的期望等于 $z^*$ 不在前 $k$ 中的概率，即一减
+       Recall@$k$。
+    1. 基线的五个块在 220 个可回答问题中的 213 个里含有相关的块，
+       故 Recall@5 $\approx 0.97$。若检索器是校准的，这个界对五个
+       文档上的 RAG-Sequence 许诺什么？为什么对 BM25 或稠密分数取
+       softmax 很少在这个意义上校准？你会在 `train` 上如何校准它？
+    1. 实现通常在 $\mathcal{K}$ 上重新归一化检索器的概率并使用
+       $p_S^{(k)} / m_k$。证明误差 $p_S - p_S^{(k)} / m_k$ 可以取
+       两种符号，且其绝对值满足同一个界。
    :exlabel:`ex_lm_rag-topk`
 
-1. [extended] **Long context against retrieval.** ●● Put whole chapters into
-   the prompt instead of five retrieved chunks.
-    1. Budget the memory first. From the configuration of Qwen3.5-9B
-       (8 full-attention layers of 32, 4 key-value heads of width 256,
-       bf16), compute the bytes of cache per token and the cache at 32,000
-       tokens, and check with `d2l.config_memory` whether such a prompt fits
-       beside the weights on a 24 GB card. Compare with Qwen3-4B, whose 36
-       layers all attend.
-    1. For the 20 `multihop` `dev` questions, build contexts of about
-       32,000 tokens from the documents of their gold spans, filled up with
-       other documents of the book. Compare accuracy and seconds per answer
-       with the baseline, with paired intervals.
-    1. Which wins, at what cost, and can 20 questions in this many
-       documents decide it?
+1. [extended] **长上下文对抗检索。** ●● 把整章放进提示，代替五个
+   检索到的块。
+    1. 先预算内存。从 Qwen3.5-9B 的配置（8 个 32 头的
+       全注意力层、4 个宽度 256 的键值头、bf16）计算每个词元的
+       缓存字节数与 32,000 词元时的缓存，并用 `d2l.config_memory`
+       检查这样的提示能否与权重一起放进一块 24 GB 卡。与 36 层
+       全都做注意力的 Qwen3-4B 比较。
+    1. 对 20 个 `multihop` 的 `dev` 问题，从其金标准片段所在文档
+       构建约 32,000 词元的上下文，用本书其他文档填满。与基线比较
+       准确率与每个答案的秒数，配以配对区间。
+    1. 谁胜出？代价多大？这么多个文档里的 20 个问题能否决出胜负？
    :exlabel:`ex_lm_rag-long-context`
 
-1. **Two marginalizations.** Use :eqref:`eq_lm_rag_seq`
-   and :eqref:`eq_lm_rag_token`.
-    1. Show that RAG-Sequence and RAG-Token give the same probability for an
-       answer of one token, whatever the number of documents.
-    1. Is $p_T \ge p_S$ always? Prove it, or give a counterexample with two
-       documents and two tokens.
-    1. Which kind of answer does each marginalization favor, and which of
-       them can a greedy decoder evaluate one token at a time?
+1. **两种边缘化。** 使用 :eqref:`eq_lm_rag_seq`
+   与 :eqref:`eq_lm_rag_token`。
+    1. 证明无论文档数多少，RAG-Sequence 与 RAG-Token 对一个词元的
+       答案给出相同的概率。
+    1. $p_T \ge p_S$ 总成立吗？证明它，或给出一个两个文档、两个
+       词元的反例。
+    1. 每种边缘化偏爱哪种答案？贪心解码器能逐词元求值的是哪一种？
    :exlabel:`ex_lm_rag-marginals`
 
-1. [code] **What the check removed.** The fix of the unsupported class
-   drops every sentence that cites nothing and every cited sentence that
-   its check rejects. Use the recorded answers in `GENS`; no generation and
-   no judge are needed.
-    1. For each of the 36 answerable `dev` questions that the fix lost,
-       compare the baseline's answer with the fix's, sentence by sentence.
-       How many lost only sentences that cited nothing?
-    1. Which question types have the most uncited sentences in the
-       baseline's answers? Why might a generator leave the sentence that
-       states the answer uncited and cite the one that explains it?
-    1. Write down, before running anything, a variant of the fix that
-       keeps uncited sentences, and predict its effect. Why may its result
-       not be read on `test`, and what would it take to believe it?
+1. [code] **检查删掉了什么。** 无依据类别的修复丢弃每句没有引用的
+   句子，以及被它的检查否决的每句已引用的句子。使用 `GENS` 中
+   记录的答案；不需要生成，也不需要评审器。
+    1. 对修复弄丢的 36 个可回答 `dev` 问题中的每一个，逐句比较
+       基线的答案与修复后的答案。有多少个只丢了没有引用的句子？
+    1. 哪些问题类型在基线答案中的未引用句子最多？生成器为什么会
+       让陈述答案的那句话保持未引用，而引用解释它的那句？
+    1. 在运行任何东西之前，先写下保留未引用句子的修复变体，并
+       预测它的效果。为什么它的结果不能在 `test` 上读取？要相信
+       它需要什么？
    :exlabel:`ex_lm_rag-tolerant`
 
-1. [code] **Splitting the fix.** The fix written down for the ignored
-   class, which the rule picks with the 4-bit judge, changes three settings
-   at once:
-   `RAG_FIXES['ignored']`.
-    1. Define three arms that each change one of them: the quoting prompt
-       alone (`dict(d2l.RAG_BASE, prompt='quote')`), the order with the best
-       passages at both ends alone, and room for 500 new tokens alone.
-       Before you run them, predict which carries the loss.
-    1. Generate the three arms on `dev`, judge them with the local judge, and
-       report each paired difference with the baseline and each arm's
-       failure classes. Without a 24 GB GPU for the judge, compare the
-       abstentions on the unanswerable questions, which need no judge.
-    1. Compare with the bundle `fix-ignored`, recorded in `GENS`. Do the
-       three effects add up to the bundle's? What does the answer say about writing a fix down
-       in advance as a bundle, and why may these results not be read on
-       `test`?
+1. [code] **拆开这个修复。** 为被忽略类别写下的修复——4 位评审器
+   下规则选中的那个——一次改了三个设置：
+   `RAG_FIXES['ignored']`。
+    1. 定义三个各改其中之一的臂：只用引用提示
+       （`dict(d2l.RAG_BASE, prompt='quote')`）、只用最优段落置
+       两端的顺序、只留出 500 个新词元。运行之前，预测哪个带来
+       损失。
+    1. 在 `dev` 上生成这三个臂，用本地评审器判定，报告各自与基线
+       的配对差值以及各自的失败类别。没有给评审器用的 24 GB GPU
+       时，比较不可回答问题上的弃答，这不需要评审器。
+    1. 与记录在 `GENS` 中的打包 `fix-ignored` 比较。三个效果加上
+       等于打包的效果吗？这个答案对"把修复作为打包事先写下"
+       说明了什么？为什么这些结果不能在 `test` 上读取？
    :exlabel:`ex_lm_rag-split-fix`
 
-1. **Failure counts from two graders.** The labeler called 4 of the 21
-   failures correct.
-    1. From the table of rule against labeler printed in
-       :numref:`subsec_lm_rag_failures`, recount the classes with those four
-       answers taken as correct. Does the largest class change?
-    1. With the bootstrap of the failure cell, or with the normal
-       approximation to a binomial share, compute an interval for the share
-       of the largest class among the remaining failures. Can the classes
-       now be ranked?
-    1. What would it take to decide which grader is right on the four, and
-       why would asking a third model not settle it?
+1. **两位评分者的失败计数。** 标注器把 21 个失败中的 4 个判为
+   正确。
+    1. 用 :numref:`subsec_lm_rag_failures` 中打印的规则对标注器的
+       表格，把这四个答案算作正确后重新统计各类别。最大的类别会
+       变吗？
+    1. 用失败单元的 bootstrap，或用二项占比的正态近似，为剩余
+       失败中最大类别的占比计算一个区间。现在能把类别排序了吗？
+    1. 要判定这四个上哪个评分者正确需要什么？为什么再问第三个
+       模型也定夺不了？
    :exlabel:`ex_lm_rag-two-graders`
 
-1. [code] **Coverage of the whole span.** Coverage counts a question as
-   covered when its chunks hold half of a gold span.
-    1. Write a variant of `d2l.cov_at_budget` that requires a whole gold
-       span, and recompute the coverage of section chunks and fixed windows
-       at 1,000, 2,000 and 3,000 tokens. (Without a GPU, use BM25 rankings
-       for both.)
-    1. Does the gap between windows and sections grow, and does it now come
-       closer to the windows' loss in accuracy?
-    1. Gold spans can cross a section boundary too. How often do they, and
-       what would you change in the chunker?
+1. [code] **整个片段的覆盖。** 覆盖率把块含半个金标准片段的问题
+   算作已覆盖。
+    1. 写一个要求整个金标准片段的 `d2l.cov_at_budget` 变体，重算
+       1,000、2,000 与 3,000 词元时节块与固定窗口的覆盖率。（没有
+       GPU 时，两者都用 BM25 排名。）
+    1. 窗口与节块的差距会变大吗？它现在是否更接近窗口在准确率上
+       的损失？
+    1. 金标准片段也可能跨过节的边界。它们有多频繁？你会在分块器
+       里改什么？
    :exlabel:`ex_lm_rag-whole-span`
 
-1. [code] **A smaller generator.** Replace Qwen3.5-9B by Qwen3.5-4B of the
-   same family and keep everything else fixed.
-    1. Before you run it, predict which failure class grows most and whether
-       the gain of the oracle context over the baseline becomes measurable.
-    1. Regenerate the `base`, `closed` and `oracle` arms, judge them, and
-       report the class shares with their intervals and the paired
-       differences with the larger generator. Without a 24 GB GPU for the
-       judge, compare what needs no judge: abstention rates, false
-       abstentions and citation precision.
+1. [code] **更小的生成器。** 把 Qwen3.5-9B 换成同家族的
+   Qwen3.5-4B，其余一切保持不变。
+    1. 运行之前，预测哪个失败类别增长最多，oracle 上下文相对基线
+       的收益是否变得可测量。
+    1. 重新生成 `base`、`closed` 与 `oracle` 三个臂，判定它们，
+       报告各类别占比及其区间，以及与更大生成器的配对差值。没有
+       给评审器用的 24 GB GPU 时，比较不需要评审器的量：弃答率、
+       错误弃答与引用精确率。
    :exlabel:`ex_lm_rag-smaller`
 
 <!-- slides -->
@@ -1178,376 +1076,367 @@ retrieval remains open.
 ::: {.cover}
 [Dive into Deep Learning · §19.6]{.kicker}
 
-Failures and Fixes in Retrieval-Augmented Generation<br>**one change at a time · failures by stage · a fix chosen in advance · marginalizing over documents · cost**
+检索增强生成的失败与修复<br>**一次只改一个环节 · 按环节归类的失败 · 事先选定的修复 · 对文档做边缘化 · 代价**
 :::
 :::
 
-::: {.slide title="21 Answers Are Wrong, Though Retrieval Finds the Passage for 213 of 220"}
-[The problem]{.kicker}
+::: {.slide title="21 个答案错了，尽管检索为 220 中的 213 个找到了段落"}
+[问题]{.kicker}
 
-- Baseline: 0.91 of 240 `dev` questions about this book.
-- 15 of its 20 errors on answerable questions had the passage in context.
-- Favorite repairs: smaller chunks, query rewrites, more context.
-- `dev` (240 questions) chooses; `test` (240 more) is read once.
+- 基线：240 个关于本书的 `dev` 问题对 0.91。
+- 它在可回答问题上的 20 个错误里，15 个当时段落就在上下文中。
+- 偏爱的修复：更小的块、查询改写、更多上下文。
+- `dev`（240 个问题）来选择；`test`（再多 240 个）只读一次。
 
 ::: {.d2l-note .warn}
-Which repair can help such a system, and how would we know?
+哪个修复能帮到这样的系统？我们如何得知？
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="学完本套幻灯片你将能够"}
+[目标]{.kicker}
 
-- predict a perfect retriever's gain from the share of hits;
-- change one stage at a time, read a paired interval;
-- blame each wrong answer on the first stage that lost it;
-- test a fix written down in advance, once;
-- derive RAG-Sequence, RAG-Token and the retriever's gradient.
+- 从命中占比预测完美检索器的收益；
+- 一次只改一个环节，读懂配对区间；
+- 把每个错误答案归咎于第一个丢掉它的环节；
+- 检验一个事先写下的修复，仅一次；
+- 推导 RAG-Sequence、RAG-Token 与检索器的梯度。
 
-**Running example:** 240 `dev` questions; Qwen3.5-9B answers,
-Qwen3.8-27B judges.
+**运行示例：** 240 个 `dev` 问题；Qwen3.5-9B 作答，
+Qwen3.8-27B 评审。
 :::
 
-::: {.slide title="Locating Failures Comes Before Fixing Them"}
-[Where this fits]{.kicker}
+::: {.slide title="定位失败先于修复失败"}
+[本章位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 乐章 | 节 |
 |---|---|
-| vectors | Word Embeddings |
-| | Pretrained Encoders |
-| | Text Embeddings |
-| finding | Sparse, Dense and Approximate Retrieval |
-| using what is found | Retrieval-Augmented Generation |
-| | **Failures and Fixes in RAG** |
+| 向量 | 词嵌入 |
+| | 预训练编码器 |
+| | 文本嵌入 |
+| 寻找 | 稀疏、稠密与近似检索 |
+| 用其所寻 | 检索增强生成 |
+| | **RAG 的失败与修复** |
 :::
 
 ::: {.col .narrow}
-- **Uses:** the question set, judge, baseline and paired intervals of the
-  previous section.
-- **Skips:** training retriever and generator together (derived, not run);
-  retrieval inside agent loops.
+- **用到：** 上一节的问题集、评审器、基线与配对区间。
+- **略去：** 检索器与生成器的联合训练（有推导，未运行）；智能体
+  循环内的检索。
 :::
 :::
 :::
 
-::: {.slide title="With 213 of 220 Hits, a Perfect Retriever Could Add About 0.02"}
-[A prediction before any run]{.kicker}
+::: {.slide title="220 中命中 213，完美检索器也只能增加约 0.02"}
+[运行前的预测]{.kicker}
 
 $$\text{accuracy} = h\, a_1 + (1 - h)\, a_0$$
 
-- *Hit*: the context holds a relevant chunk. $h$: share of hits, 213/220.
-- $a_1 = 0.93$ on hits, $a_0 = 0.29$ on misses.
-- Perfect retriever, $a_1$ unchanged:
-  $(1 - h)(a_1 - a_0) \approx 0.032 \times 0.64 \approx 0.02$.
+- *命中*：上下文含一个相关的块。$h$：命中占比，213/220。
+- 命中上 $a_1 = 0.93$，未命中上 $a_0 = 0.29$。
+- 完美检索器，$a_1$ 不变：
+  $(1 - h)(a_1 - a_0) \approx 0.032 \times 0.64 \approx 0.02$。
 
 ::: {.d2l-note}
-Inside the $\pm 0.03$ that 240 questions resolve: retrieval has no room
-here.
+在 240 个问题能分辨的 $\pm 0.03$ 之内：检索在这里没有空间。
 :::
 :::
 
-::: {.slide title="Section Chunks Cover More Than Fixed Windows at Small Budgets"}
-[Chunking at equal tokens]{.kicker}
+::: {.slide title="预算小时，节块比固定窗口覆盖得更多"}
+[等词元下的分块]{.kicker}
 
-| budget $T$, 220 questions | sections | fixed 256/64 | fixed − sections |
+| 预算 $T$，220 个问题 | 节块 | 固定 256/64 | 固定 − 节块 |
 |---|---|---|---|
-| 1,000 tokens | 0.91 | 0.86 | $-0.05$ [$-0.09$, $-0.01$] |
-| 2,000 tokens | 0.97 | 0.95 | $-0.02$ [$-0.05$, +0.01] |
-| 3,000 tokens | 0.99 | 0.97 | $-0.01$ [$-0.04$, +0.01] |
+| 1,000 词元 | 0.91 | 0.86 | $-0.05$ [$-0.09$, $-0.01$] |
+| 2,000 词元 | 0.97 | 0.95 | $-0.02$ [$-0.05$, +0.01] |
+| 3,000 词元 | 0.99 | 0.97 | $-0.01$ [$-0.04$, +0.01] |
 
-`cov@T`: the first chunks, up to $T$ tokens, hold half a gold span.
+`cov@T`：取到 $T$ 个词元为止的前若干块，含半个金标准片段。
 
 ::: {.d2l-note}
-Compare chunkings at equal tokens, not equal $k$: five sections hold more
-text than five windows.
+在等词元而非等 $k$ 下比较分块：五个节块容纳的文本比五个窗口多。
 :::
 :::
 
-::: {.slide title="No Stage Change Raised Accuracy; Two Lowered It"}
-[One change at a time]{.kicker}
+::: {.slide title="没有环节改动提升准确率，两个还降低了它"}
+[一次只改一个环节]{.kicker}
 
-| change, 240 `dev` questions | context tokens | accuracy − baseline | interval excludes 0 |
+| 改动，240 个 `dev` 问题 | 上下文词元 | 准确率 − 基线 | 区间不含 0 |
 |---|---|---|---|
-| baseline: 5 section chunks, no reranker | 1,700 | | |
-| fixed windows | 1,600 | $-0.09$ | yes |
-| rewrite + rerank top 50 (two changes) | 1,700 | $-0.01$ | no |
-| reverse order | 1,700 | $-0.01$ | no |
-| budget 1,500, no 5-chunk limit | 1,300 | $-0.06$ | yes |
-| budget 6,000, no 5-chunk limit | 5,800 | +0.01 | no |
+| 基线：5 个节块，无重排器 | 1,700 | | |
+| 固定窗口 | 1,600 | $-0.09$ | 是 |
+| 改写 + 重排前 50（两处改动） | 1,700 | $-0.01$ | 否 |
+| 逆序 | 1,700 | $-0.01$ | 否 |
+| 预算 1,500，无五块上限 | 1,300 | $-0.06$ | 是 |
+| 预算 6,000，无五块上限 | 5,800 | +0.01 | 否 |
 
-Baseline ranking: BM25 and dense, fused by reciprocal ranks.
+基线排名：BM25 与稠密，按倒数排名融合。
 
 ::: {.d2l-note}
-As predicted for retrieval; and three times the text did not help the
-generator either.
+正如对检索的预测；三倍的文本也没有帮到生成器。
 :::
 :::
 
-::: {.slide title="The Cut, Not the Token Count, Cost Fixed Windows Their Accuracy"}
-[A control]{.kicker}
+::: {.slide title="让固定窗口损失准确率的是切分，不是词元数"}
+[一个对照]{.kicker}
 
-| arm | context tokens | accuracy − baseline |
+| 臂 | 上下文词元 | 准确率 − 基线 |
 |---|---|---|
-| fixed windows, up to the baseline's tokens | 1,600 | $-0.09$ |
-| control: windows just past the baseline's tokens | 1,800 | $-0.05$ |
+| 固定窗口，取到基线的词元数为止 | 1,600 | $-0.09$ |
+| 对照：窗口刚过基线的词元数 | 1,800 | $-0.05$ |
 
-- Coverage near these budgets trails by 0.02 to 0.05: worth at most
-  0.01 to 0.03 of accuracy.
-- Coverage counts half a span; a window can cut off the key fact.
+- 这些预算附近的覆盖率落后 0.02 到 0.05：至多值 0.01 到 0.03 的
+  准确率。
+- 覆盖率只数半个片段；窗口可能切掉关键事实。
 
 ::: {.d2l-note}
-Chunks that follow the text's structure give better answers.
+跟随文本结构的块给出更好的答案。
 :::
 :::
 
-::: {.slide title="Each Wrong Answer Is Blamed on the First Stage That Lost It"}
-[Failures by stage]{.kicker}
+::: {.slide title="每个错误答案都归咎于第一个丢掉它的环节"}
+[按环节归类的失败]{.kicker}
 
-| class | condition, checked in this order | of 21 | answer cites a relevant chunk |
+| 类别 | 条件，按此顺序检查 | 21 个中 | 答案引用了相关块 |
 |---|---|---|---|
-| false answer | unanswerable, yet answered | 1 | 0 |
-| not retrieved | no relevant chunk in the top 50 | 0 | 0 |
-| ranked low | in the top 50, not in the context | 5 | 0 |
-| false abstention | in the context, answer abstains | 0 | 0 |
-| ignored | in the context, faithful, misses a key fact | 8 | 5 |
-| unsupported | in the context, not faithful | 7 | 7 |
+| 错误作答 | 不可回答，却作答了 | 1 | 0 |
+| 未检索到 | 前 50 中没有相关块 | 0 | 0 |
+| 排名靠后 | 在前 50 中，不在上下文中 | 5 | 0 |
+| 错误弃答 | 在上下文中，答案弃答 | 0 | 0 |
+| 被忽略 | 在上下文中，忠实，漏掉关键事实 | 8 | 5 |
+| 无依据 | 在上下文中，不忠实 | 7 | 7 |
 
 ::: {.d2l-note}
-Ignored 0.38 [0.19, 0.57], unsupported 0.33 [0.14, 0.52]: 21 failures
-cannot rank the two.
+被忽略 0.38 [0.19, 0.57]，无依据 0.33 [0.14, 0.52]：21 个失败
+无法给两者排序。
 :::
 :::
 
-::: {.slide title="Fixes Are Written Down Before Any Failure Is Counted"}
-[Pre-registration]{.kicker}
+::: {.slide title="修复在任何失败被统计之前就已写下"}
+[预注册]{.kicker}
 
-| class | its fix |
+| 类别 | 它的修复 |
 |---|---|
-| not retrieved | rewritten query as a third ranking |
-| ranked low | rerank the top 100, pass 8 chunks |
-| ignored | quote, then answer; best passages at both ends; 500 new tokens |
-| unsupported | drop sentences their citations do not support |
-| false answer | abstain below a reranker score tuned on `train` |
-| false abstention | abstention rule after the passages |
+| 未检索到 | 改写的查询作为第三种排名 |
+| 排名靠后 | 重排前 100，传入 8 个块 |
+| 被忽略 | 先引用再作答；最优段落置两端；500 个新词元 |
+| 无依据 | 丢弃其引用不支撑的句子 |
+| 错误作答 | 低于在 `train` 上调好的重排器分数即弃答 |
+| 错误弃答 | 弃答规则置于段落之后 |
 
 ::: {.d2l-note}
-A rule picks the largest class and carries the largest stage gain to
-`test`, read once: with the earlier 8-bit judge, unsupported and reverse
-order.
+一条规则挑出最大的类别，并把最大的环节收益带到只读一次的 `test`：
+在早先的 8 位评审器下，是无依据与逆序。
 :::
 :::
 
-::: {.slide title="Check: The Largest Stage Gain on Dev Is Two Verdicts. What Will Test Show?"}
-[Check]{.kicker}
+::: {.slide title="检验：dev 上最大的环节收益只有两个判定。test 会显示什么？"}
+[检验]{.kicker}
 
-Reverse order led on `dev` by two verdicts of 240 under the 8-bit judge's
-verdicts. The rule carried it to `test`. Under the 4-bit judge's it is
-$-0.008$ and the 6,000-token budget leads instead.
+在 8 位评审器的判定下，逆序在 `dev` 上以 240 个判定中的两个领先。
+规则把它带到了 `test`。在 4 位评审器的判定下它是 $-0.008$，领先
+的换成了 6,000 词元预算。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** +0.004, interval $-0.03$ to +0.04: noise again. Picking the
-largest of near-equal numbers picks noise.
+**答案。** +0.004，区间 $-0.03$ 到 +0.04：又是噪声。挑近乎相等的
+数字中的最大者，挑中的是噪声。
 :::
 :::
 :::
 
-::: {.slide title="A Second Labeler Confirms Most Ignored Answers and Few Unsupported Ones"}
-[A second labeler]{.kicker}
+::: {.slide title="第二标注器确认大多数被忽略的答案，很少确认无依据的"}
+[第二标注器]{.kicker}
 
-Claude Opus 5.5 labeled the cards of the 21 failures.
+Claude Opus 5.5 为 21 个失败的卡片做了标注。
 
-| the labeler | failures |
+| 标注器 | 失败数 |
 |---|---|
-| agrees with the rule | 12 |
-| calls the answer correct | 4 |
-| blames another stage | 5 |
+| 与规则一致 | 12 |
+| 判答案正确 | 4 |
+| 归咎另一个环节 | 5 |
 
-Of the 4: in 3 the judge insists on a key fact the labeler finds stated; 1
-unanswerable question was declined in other words. The labeler confirms 6
-of 8 ignored answers, but only 2 of 7 unsupported ones.
+那 4 个中：3 个是评审器坚持标注器认为已陈述的关键事实；1 个不可
+回答的问题用别的话婉拒。标注器确认 8 个被忽略答案中的 6 个，
+7 个无依据答案中只确认 2 个。
 :::
 
-::: {.slide title="The Answering Passage Was Ranked First, and the Answer Ignored It"}
-[One failure]{.kicker}
+::: {.slide title="作答段落排名第一，答案却忽略了它"}
+[一个失败]{.kicker}
 
-**Q.** What happens to PyTorch modules kept in a plain Python list?
+**问.** 保存在普通 Python 列表中的 PyTorch 模块会怎样？
 
-- Passage [1] ends: "Modules in a plain list stay unregistered, without any
-  warning."
-- The answer cites [2] and [3] and never says that nothing warns.
+- 段落 [1] 结尾："Modules in a plain list stay unregistered, without
+  any warning."（普通列表中的模块不会被注册，且没有任何警告。）
+- 答案引用 [2] 与 [3]，却从未说没有任何警告。
 
 ::: {.d2l-note}
-Neither missing nor contradicted. Ignored, say the rule and the labeler;
-and the missing fact is the one a user needs.
+既不缺失，也未被反驳。规则与标注器都说是被忽略；而缺失的事实
+正是用户需要的那个。
 :::
 :::
 
-::: {.slide title="Both Fixes Chosen in Advance Lowered Accuracy"}
-[Quote first; check each cited sentence]{.kicker}
+::: {.slide title="两个事先选定的修复都降低了准确率"}
+[先引用；逐句检查所引之句]{.kicker}
 
-| accuracy − baseline | quote, then answer (ignored) | sentence check (unsupported) |
+| 准确率 − 基线 | 先引用再作答（被忽略） | 句子检查（无依据） |
 |---|---|---|
 | `dev` | $-0.08$ [$-0.14$, $-0.04$] | $-0.15$ [$-0.19$, $-0.10$] |
-| `test`, read once | not read | $-0.09$ [$-0.14$, $-0.04$] |
+| `test`，只读一次 | 未读 | $-0.09$ [$-0.14$, $-0.04$] |
 
-- Baseline: 0.91 on `dev`, 0.86 on `test`.
-- The sentence check raised citation precision (+0.02 `dev`, +0.04
-  `test`): it did what it was built for.
-- `test` was read once, with the earlier judge's choice; the rule's new
-  choice runs on `dev` only.
+- 基线：`dev` 上 0.91，`test` 上 0.86。
+- 句子检查提高了引用精确率（`dev` +0.02，`test` +0.04）：它做到了
+  为它设计的任务。
+- `test` 只读过一次，带着早先评审器的选择；规则的新选择只在
+  `dev` 上运行。
 :::
 
-::: {.slide title="Each Fix Filled Classes Other Than the One It Aimed At"}
-[Where the failures went]{.kicker}
+::: {.slide title="每个修复都填满了它目标之外的类别"}
+[失败去了哪里]{.kicker}
 
-| `dev` answers | baseline | quote first | sentence check |
+| `dev` 答案 | 基线 | 先引用 | 句子检查 |
 |---|---|---|---|
-| correct | 219 | 199 | 184 |
-| ranked low | 5 | 6 | 5 |
-| ignored | 8 | 17 | 31 |
-| unsupported | 7 | 5 | 6 |
-| false answer | 1 | 13 | 0 |
-| false abstention | 0 | 0 | 14 |
+| 正确 | 219 | 199 | 184 |
+| 排名靠后 | 5 | 6 | 5 |
+| 被忽略 | 8 | 17 | 31 |
+| 无依据 | 7 | 5 | 6 |
+| 错误作答 | 1 | 13 | 0 |
+| 错误弃答 | 0 | 0 | 14 |
 
-- Quote first: the aimed-at class doubled, and 13 of 20 unanswerable
-  questions were answered.
-- Sentence check: uncited sentences dropped unread; empty answers abstain.
+- 先引用：目标类别翻倍，20 个不可回答问题中有 13 个被作答了。
+- 句子检查：未引用的句子未经阅读就被丢弃；空答案即弃答。
 
 ::: {.d2l-note .rule}
-Test a fix's mechanism with the habits of the model it acts on. Never
-search for a better fix on the same data.
+用模型自己的习性来检验修复的机制。绝不在同一批数据上搜寻更好的
+修复。
 :::
 :::
 
-::: {.slide title="On Test, Every Difference from the Baseline Agrees with Dev"}
-[The results at a glance]{.kicker}
+::: {.slide title="在 test 上，与基线的每个差值都与 dev 一致"}
+[结果一览]{.kicker}
 
 @!rag-failure-plot
 
-Left: share of `dev` answers per class. Right: `dev` scores with 95%
-intervals; crosses are `test`, read once. Closed: no passages.
+左：每个类别的 `dev` 答案占比。右：`dev` 分数与 95% 区间；叉号是
+只读一次的 `test`。闭卷：没有段落。
 :::
 
-::: {.slide title="The Original RAG Treats the Retrieved Document as a Hidden Variable"}
-[From pipeline to model]{.kicker}
+::: {.slide title="原始 RAG 把检索到的文档当作隐藏变量"}
+[从流水线到模型]{.kicker}
 
-- Our pipeline: retrieve, concatenate, read. The retriever is never told
-  whether the generator could use a passage.
-- RAG: the generator reads one document $z$ at a time; the answer's
-  probability sums over documents, weighted by the retriever's
-  $p(z \mid x)$.
+- 我们的流水线：检索、拼接、阅读。生成器能否用上某个段落，检索器
+  从未被告知。
+- RAG：生成器一次读一个文档 $z$；答案的概率对各文档求和，按检索器
+  的 $p(z \mid x)$ 加权。
 
 ::: {.d2l-note}
-Then the answers alone give the retriever a gradient.
+于是仅凭答案就能给检索器一个梯度。
 :::
 :::
 
-::: {.slide title="Check: Which Is Larger, RAG-Sequence or RAG-Token?"}
-[Two marginalizations]{.kicker}
+::: {.slide title="检验：哪个更大，RAG-Sequence 还是 RAG-Token？"}
+[两种边缘化]{.kicker}
 
-Question $x$, answer $y_1 \ldots y_n$, document $z$ with retriever
-probability $p(z \mid x)$:
+问题 $x$，答案 $y_1 \ldots y_n$，文档 $z$，检索器概率
+$p(z \mid x)$：
 
 $$p_S = \sum_z p(z \mid x) \prod_t p(y_t \mid x, z, y_{<t})$$
 
 $$p_T = \prod_t \sum_z p(z \mid x)\, p(y_t \mid x, z, y_{<t})$$
 
-Two documents, $p(z \mid x) = (0.6, 0.4)$; token probabilities
-$(0.9, 0.2)$ and $(0.1, 0.8)$.
+两个文档，$p(z \mid x) = (0.6, 0.4)$；词元概率
+$(0.9, 0.2)$ 与 $(0.1, 0.8)$。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** $p_S = 0.140$, $p_T = 0.2552$: each document supports half the
-answer, and only RAG-Token combines the halves.
+**答案。** $p_S = 0.140$，$p_T = 0.2552$：每个文档支撑答案的一半，
+只有 RAG-Token 把两半结合起来。
 :::
 :::
 :::
 
-::: {.slide title="Keeping the Top k Documents Loses at Most the Mass Outside Them"}
-[Truncation]{.kicker}
+::: {.slide title="只保留前 k 个文档，至多损失它们之外的质量"}
+[截断]{.kicker}
 
-$L_z = p(y \mid x, z)$; $\mathcal{K}$: the $k$ documents of largest
-$p(z \mid x)$; $m_k$: their total probability.
+$L_z = p(y \mid x, z)$；$\mathcal{K}$：$p(z \mid x)$ 最大的 $k$ 个
+文档；$m_k$：它们的总概率。
 
 $$0 \le p_S - p_S^{(k)} \le (1 - m_k) \max_z L_z$$
 
-- Eight random documents, $k = 5$: lost 0.028, bound 0.037.
+- 八个随机文档，$k = 5$：损失 0.028，界为 0.037。
 
 ::: {.d2l-note}
-A peaked retriever loses little; one that spreads its mass can lose much,
-however good its ranking.
+分布尖锐的检索器损失很小；把质量摊开的检索器可能损失很大，无论
+排名多好。
 :::
 :::
 
-::: {.slide title="The Retriever Learns What the Generator Uses, Not What Is Relevant"}
-[Training signal]{.kicker}
+::: {.slide title="检索器学到的是生成器用什么，而不是什么相关"}
+[训练信号]{.kicker}
 
-With $p(z \mid x) = \mathrm{softmax}(\mathbf{s})_z$:
+在 $p(z \mid x) = \mathrm{softmax}(\mathbf{s})_z$ 下：
 
 $$\frac{\partial \log p_S}{\partial s_z} = \underbrace{\frac{p(z \mid x) L_z}{p_S}}_{\text{posterior}} - \underbrace{p(z \mid x)}_{\text{prior}}$$
 
-- Score rises if $L_z > p_S$, the average; falls otherwise. No relevance
-  label needed. Checked against autograd to within $10^{-16}$.
+- 若 $L_z > p_S$（平均值），分数上升；否则下降。不需要相关性
+  标签。与 autograd 核对到 $10^{-16}$ 以内。
 
 ::: {.d2l-note}
-Generator ignores every document: no signal. Ignores one relevant passage
-that others outdo: that passage is pushed down.
+生成器忽略每个文档：没有信号。忽略一个被其他段落胜过的相关
+段落：那个段落被压下去。
 :::
 :::
 
-::: {.slide title="First-Stage Retrieval Costs Milliseconds; Reranking and Long Prompts Cost Seconds"}
-[Cost]{.kicker}
+::: {.slide title="第一环节检索花毫秒；重排与长提示花秒"}
+[代价]{.kicker}
 
-| per question | prompt tokens | seconds |
+| 每个问题 | 提示词元 | 秒 |
 |---|---|---|
-| retrieval | | 0.03 |
-| rerank 50 chunks (not in the baseline) | | 0.5 |
-| closed book | 90 | 0.8 |
-| baseline | 1,900 | 1.2 |
-| budget 6,000 | 6,300 | 2.6 |
-| fix: check each sentence (answer only) | 1,900 | 1.2 |
+| 检索 | | 0.03 |
+| 重排 50 个块（基线不含） | | 0.5 |
+| 闭卷 | 90 | 0.8 |
+| 基线 | 1,900 | 1.2 |
+| 预算 6,000 | 6,300 | 2.6 |
+| 修复：逐句检查（仅作答） | 1,900 | 1.2 |
 
-Qwen3.5-9B on one RTX 4090, batches of 8 (4 at 6,000 tokens); retrieval
-and reranking one question at a time.
+Qwen3.5-9B 在一块 RTX 4090 上，批大小 8（6,000 词元时为
+4）；检索与重排逐个问题进行。
 :::
 
-::: {.slide title="Check: With 70% Hits, What Could a Perfect Retriever Add?"}
-[Check]{.kicker}
+::: {.slide title="检验：命中 70% 时，完美检索器能增加什么？"}
+[检验]{.kicker}
 
-Another collection: a relevant chunk reaches the context for 70% of the
-questions; accuracy 0.9 on hits, 0.2 on misses.
+另一个语料集：70% 的问题有相关块进入上下文；命中上准确率 0.9，
+未命中上 0.2。
 
 $$\text{accuracy} = h\, a_1 + (1 - h)\, a_0$$
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** $0.3 \times 0.7 = 0.21$, ten times our 0.02. There, fix
-retrieval first.
+**答案。** $0.3 \times 0.7 = 0.21$，是我们 0.02 的十倍。在那里，
+先修检索。
 :::
 :::
 :::
 
-::: {.slide title="Recap"}
-[Recap]{.kicker}
+::: {.slide title="回顾"}
+[回顾]{.kicker}
 
-- 213 of 220 hits: about 0.02 to gain; no stage change helped measurably.
-- Fixed windows $-0.09$, and $-0.05$ even with more tokens than the
-  baseline: the cut costs accuracy. Budget 1,500: $-0.06$.
-- Largest class: ignored, 8 of 21, beside unsupported, 7: too few to rank.
-- Both fixes chosen in advance lost: quoting $-0.08$ on `dev`; the
-  sentence check $-0.15$ on `dev` and $-0.09$ on `test`.
-- Gradient = posterior − prior: the retriever learns what the generator
-  uses.
+- 220 中命中 213：约 0.02 可得；没有环节改动带来可测量的帮助。
+- 固定窗口 $-0.09$，词元多于基线时仍 $-0.05$：切分损失准确率。
+  预算 1,500：$-0.06$。
+- 最大类别：被忽略，21 中 8，紧挨无依据 7：太少，无法排序。
+- 两个事先选定的修复都失败了：先引用在 `dev` 上 $-0.08$；句子
+  检查在 `dev` 上 $-0.15$、`test` 上 $-0.09$。
+- 梯度 = 后验 − 先验：检索器学到的是生成器用什么。
 :::
 
-::: {.slide title="Next: Whole Chapters in the Context, or Retrieval on Demand"}
-[Next]{.kicker}
+::: {.slide title="下一节：整章放进上下文，还是按需检索"}
+[下一节]{.kicker}
 
-Three times the context gained nothing measurable at twice the time.
-Would whole chapters in a 32,000-token context beat retrieval on
-questions that need several passages? Agents take a third path: they
-retrieve when they decide they need to.
+三倍的上下文以两倍的时间一无所获。32,000 词元上下文中的整章，
+能在需要多个段落的问题上胜过检索吗？智能体走第三条路：它们在
+判断需要时才检索。
 :::

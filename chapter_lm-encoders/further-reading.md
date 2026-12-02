@@ -1,367 +1,98 @@
-# Further Reading
+# 延伸阅读
 :label:`sec_lm_encoders_fr`
 
-The retrieval-augmented system of :numref:`sec_lm_rag` is plain on purpose.
-It scores passages with BM25 and with one vector per passage, fuses the two
-rankings, and hands the best five passages to a generator used as released.
-On this book the plain design worked well, and most of its wrong answers
-were made with the right passage already in the context
-(:numref:`sec_lm_rag_fixes`). A reader who builds such a system over other
-documents will soon want to change something. Should the index learn which
-words matter? Should a passage be more than one vector? Should the generator
-be trained for the job, or the context be so long that nothing needs
-retrieving? And once retrieval works, where should the effort go next, and
-how would one know that it helped?
+:numref:`sec_lm_rag` 中的检索增强系统是刻意做得朴素的。它用 BM25 和每个段落一个向量给段落打分，融合两份排名，再把最好的五个段落交给一个按原样发布的生成器。在本书上，这个朴素设计效果很好，它大多数错误回答发生时，正确的段落其实已经在上下文里了（:numref:`sec_lm_rag_fixes`）。在其他文档上搭建这样一个系统的读者，很快就会想改动点什么。索引是否该学习哪些词重要？一个段落是否该不止一个向量？生成器是否该为这项任务而训练，或者上下文是否该长到根本不需要检索？而一旦检索能用了，力气接下来该花到哪里，又怎么知道它真的有帮助？
 
-The literature has an answer to each of these questions, usually several.
-This notebook collects those that change one mechanism of the chapter. Each
-entry names the problem a method addresses, the one thing it changes, and
-what that change costs. The first half stays with the representation of
-passages; the second takes retrieval and generation together. A reader with
-a working system and little time should start with three entries. Context
-around a Chunk is the cheapest change to an index that already works.
-Improving the Pipeline sorts the many methods by the failure they repair, so
-that the failure counts of one's own system say which to try. And
-Evaluating the Pipeline is the reason to trust any of them.
+文献对这些问题每一个都有答案，通常还不止一个。本 notebook 收集那些改动本章某一个机制的条目。每一条都点明它针对的问题、它改动的唯一一处，以及这个改动的代价。前一半停留在段落的表示上；后一半把检索与生成放在一起。手头有一个能用的系统而时间不多的读者，应从三条开始。分块周围的上下文是对一个已经能用的索引最便宜的改动。改进管线按各方法所修复的失败给它们排序，于是自己系统上的失败计数就能说明该试哪一个。而评估管线则是信任其中任何一条的理由。
 
-## Representations of Passages
+## 段落的表示
 
-### Learned Sparse Vectors
+### 学习型稀疏向量
 
-BM25 (:numref:`sec_lm_retrieval`) scores a passage only by the words it
-shares with the question, with weights fixed by counts. A question that asks
-about a "container of layers" misses a passage that only ever says
-`nn.Sequential`. Dense vectors catch such paraphrases, but they need a
-nearest-neighbor index and can lose an exact identifier. SPLADE
-:cite:`Formal.Piwowarski.Clinchant.2021` keeps the inverted index and learns
-its weights.
+BM25（:numref:`sec_lm_retrieval`）只按一个段落与问题共享的词给它打分，权重由计数固定。一个问“层的容器”的问题会漏掉一个通篇只说 `nn.Sequential` 的段落。稠密向量能抓住这样的改写，但它们需要最近邻索引，而且可能弄丢一个精确标识符。SPLADE :cite:`Formal.Piwowarski.Clinchant.2021` 保留倒排索引，同时学习它的权重。
 
-Its encoder ends in a masked-token head like the one of
-:numref:`sec_lm_bert`, which gives, at every position $i$ of a text $t$, a
-logit $w_{ij}$ for every vocabulary entry $j$. The weight of entry $j$ for the
-whole text is
+它的编码器以一个掩码词元预测头结尾，类似 :numref:`sec_lm_bert` 中的那个：对文本 $t$ 的每个位置 $i$，它为词表中的每个条目 $j$ 给出一个 logit $w_{ij}$。整个文本中条目 $j$ 的权重是
 
 $$
 \phi_j(t) = \sum_{i \in t} \log\big(1 + \max(0, w_{ij})\big),
 $$
 
-and a passage $d$ is scored against a question $q$ by the sparse inner product
-$\sum_j \phi_j(q)\, \phi_j(d)$. The logarithm compresses a large logit, so
-that no single term dominates the vector. It is a soft cousin of BM25's
-saturation, but it acts on each position's weight, not on how often the term
-occurs. Because the head scores the whole vocabulary, a passage can receive
-weight on words it never contains. This is *document expansion*, the
-"expansion" of "sparse lexical and expansion model", which the name
-abbreviates.
+而段落 $d$ 与问题 $q$ 的得分由稀疏内积 $\sum_j \phi_j(q)\, \phi_j(d)$ 给出。对数压缩了很大的 logit，使没有哪一项能主导整个向量。它是 BM25 饱和机制的温和近亲，但作用于每个位置的权重，而不是词项出现的次数。由于该头对整个词表打分，一个段落可以在它从未包含的词上获得权重。这就是*文档扩展*——“稀疏词项与扩展模型”里的那个“扩展”，SPLADE 这个名字缩写的正是它。
 
-Training uses the contrastive loss of :numref:`sec_lm_text_embeddings` plus
-a penalty on the squared batch average of each $\phi_j$. A search does work
-for every term active in both the question and the passage, so its cost
-grows with the square of how often a term is active, and the penalty is a
-smooth estimate of that cost: it punishes a term active in many texts far
-more than one active in a few, and drives most weights to zero. Compared
-with BM25, it needs one encoder pass per question and per passage and a
-larger index. Pyserini, a retrieval toolkit built on Lucene, searches such
-models with the inverted index it uses for BM25, and `naver/splade-v3` is a
-released checkpoint, under a non-commercial licence.
+训练使用 :numref:`sec_lm_text_embeddings` 的对比损失，外加对每个 $\phi_j$ 批均值平方的惩罚。一次搜索要为问题与段落中同时活跃的每个词项做功，因此其代价随词项活跃频率的平方增长，而这项惩罚正是该代价的一个平滑估计：它对在许多文本中活跃的词项惩罚远重于只在少数文本中活跃的词项，并把大多数权重驱赶到零。与 BM25 相比，它需要对每个问题和每个段落各做一遍编码器前向，并需要一个更大的索引。Pyserini 是一个构建在 Lucene 之上的检索工具包，用它为 BM25 使用的倒排索引来搜索这类模型；`naver/splade-v3` 是一个已发布的 checkpoint，采用非商业许可。
 
-### Late Interaction
+### 后期交互
 
-The single vector of Qwen3-Embedding-0.6B compresses a passage of hundreds of
-tokens into 1,024 numbers before any question is known. The reranker of
-:numref:`sec_lm_retrieval` avoids the compression by reading question and
-passage together, at the cost of a forward pass per pair, which made it by
-far the slowest stage of retrieval. ColBERT :cite:`Khattab.Zaharia.2020` sits
-between the two. It encodes every passage offline into one short vector per
-token, $\mathbf{v}_1, \ldots, \mathbf{v}_{L_d}$, encodes the question at
-query time into $\mathbf{u}_1, \ldots, \mathbf{u}_{L_q}$, and lets each
-question token find its best match in the passage:
+Qwen3-Embedding-0.6B 的单个向量在任何问题都还不知道的时候，就把一个几百词元的段落压缩成 1,024 个数。:numref:`sec_lm_retrieval` 的重排器通过把问题与段落放在一起阅读来避免这种压缩，代价是每对样本一次前向传播，这使它成为检索中迄今最慢的阶段。ColBERT :cite:`Khattab.Zaharia.2020` 处在两者之间。它把每个段落离线编码成每个词元一个短向量 $\mathbf{v}_1, \ldots, \mathbf{v}_{L_d}$，在查询时把问题编码成 $\mathbf{u}_1, \ldots, \mathbf{u}_{L_q}$，并让问题中的每个词元在段落中找到自己的最佳匹配：
 
 $$
 s(q, d) = \sum_{i=1}^{L_q} \max_{1 \le j \le L_d} \mathbf{u}_i^\top \mathbf{v}_j.
 $$
 
-Question and passage meet only in this sum of maxima, called *MaxSim*, after
-both were encoded separately. This is the "late" interaction, and it lets the
-passage vectors be computed once. Storage grows instead. At 128 coordinates
-per token, a passage of 500 tokens needs 64,000 numbers, about sixty times
-the single vector. ColBERTv2 :cite:`Santhanam.Khattab.SaadFalcon.ea.2022`
-clusters all token vectors and stores each one as the index of its nearest
-centroid plus the residual, coded with one or two bits per coordinate. That
-is the coarse centroid of IVF from :numref:`sec_lm_retrieval`, applied to
-tokens, with a scalar code for the residual, a simpler relative of product
-quantization; the paper reports an index six to ten times smaller.
-`lightonai/GTE-ModernColBERT-v1` is a released ColBERT model built on
-ModernBERT, the encoder family of :numref:`sec_lm_bert`.
+问题与段落只在这个最大值之和中相遇，它称为 *MaxSim*，得名于两者都是分别编码之后才求和。这就是“后期”交互，它让段落向量只需计算一次。代价转到存储上。每词元 128 个坐标时，一个 500 词元的段落需要 64,000 个数，约为单个向量的六十倍。ColBERTv2 :cite:`Santhanam.Khattab.SaadFalcon.ea.2022` 把所有词元向量聚类，把每个存为其最近质心的索引加上残差，残差以每坐标一到两比特编码。这正是 :numref:`sec_lm_retrieval` 中 IVF 的粗质心用到词元上，残差用一个标量码，是乘积量化的一个更简单的近亲；论文报告索引缩小了六到十倍。`lightonai/GTE-ModernColBERT-v1` 是一个已发布的 ColBERT 模型，构建在 ModernBERT 之上，也就是 :numref:`sec_lm_bert` 的编码器家族。
 
-On this book, where one vector per passage already finds nearly every
-answer, late interaction has little left to find. Its extra storage is
-worth having where a single vector is too coarse, a limit that the last entry of this
-half makes precise.
+在本书上，每个段落一个向量已经能找到几乎全部答案，后期交互几乎没有剩下什么可找的。当单个向量过于粗糙时，它多出的存储才值得付出——这一局限由本部分的最后一条说得精确。
 
-### From a Decoder to an Embedder
+### 从解码器到嵌入器
 
-Many of the strongest released embedders, Qwen3-Embedding among them, start
-from a pretrained decoder rather than an encoder. Such a decoder has
-usually read far more text, but its causal attention lets a token see only what comes before it,
-so only the last position has seen the whole text.
-:numref:`sec_lm_text_embeddings` took the simplest way out and pooled the
-last token. Three recipes show what else can change.
-E5-Mistral :cite:`Wang.Yang.Huang.ea.2024` keeps the decoder as it is and
-pools its last token too. It fine-tunes a model of seven billion parameters
-for a short time with the contrastive loss, on labeled pairs and on pairs
-that a stronger model wrote for many tasks and languages. LLM2Vec
-:cite:`BehnamGhader.Adlakha.Mosbach.ea.2024` removes the causal mask, so
-that every token attends in both directions, and first teaches the model to
-use that freedom by predicting hidden tokens from both sides, as an encoder
-does, before contrastive training. NV-Embed :cite:`Lee.Roy.Xu.ea.2025` also
-removes the mask, and it pools with a small attention layer in which a
-trainable set of vectors reads the token vectors, in place of a mean or the
-last token. All three are large models: a decoder of seven billion
-parameters spends more than ten times the operations per token of
-Qwen3-Embedding-0.6B, on every passage of the collection.
+许多最强的已发布嵌入器——Qwen3-Embedding 就在其中——从一个预训练解码器而非编码器出发。这样的解码器通常读过远为更多的文本，但它的因果注意力让一个词元只能看到排在它之前的内容，因此只有最后一个位置看到过整段文本。:numref:`sec_lm_text_embeddings` 选了最简单的出路，汇聚最后一个词元。下面三个做法展示还有什么可以改变。E5-Mistral :cite:`Wang.Yang.Huang.ea.2024` 保持解码器原样，也汇聚它的最后一个词元。它用对比损失对一个七十亿参数的模型做短时间微调，训练数据是标注过的成对样本，以及一个更强模型为许多任务与语言写下的成对样本。LLM2Vec :cite:`BehnamGhader.Adlakha.Mosbach.ea.2024` 移除因果掩码，使每个词元可以双向注意，并在对比训练之前，先像编码器那样通过从两侧预测被遮蔽的词元，教会模型使用这种自由。NV-Embed :cite:`Lee.Roy.Xu.ea.2025` 也移除掩码，它用一个小型注意力层做汇聚，其中一组可训练的向量去读词元向量，取代均值或最后一个词元。三者都是大模型：一个七十亿参数的解码器，在语料集的每个段落上，每个词元的运算量都超过 Qwen3-Embedding-0.6B 的十倍。
 
-### Context around a Chunk
+### 分块周围的上下文
 
-A chunk cut from the middle of a section often leans on what came before it:
-"this layer", "the loss above". The chunks of :numref:`sec_lm_retrieval` are
-indexed with their heading path, "Chapter > Section > Subsection", which is a
-context header written by a rule. Two methods give a chunk more of its
-surroundings.
+从一节中间切出的一个分块常常依赖它前面的内容：“这一层”、“上面的损失”。:numref:`sec_lm_retrieval` 的分块连同其标题路径一起建索引，即“章 > 节 > 小节”，这是一个由规则写下的上下文头。有两种方法给一个分块更多的周围环境。
 
-*Contextual retrieval* :cite:`Anthropic.2024` shows a language model the
-whole document and one of its chunks, asks for a sentence or two (50 to 100
-tokens) that situate the chunk, and prepends the answer before both embedding
-and BM25 indexing. On the authors' collections of code, fiction, arXiv papers
-and science papers, the share of questions whose relevant chunk was missing
-from the top 20 fell by about half when both the embeddings and BM25 saw the
-prepended context, and a reranker on top lowered it further. The cost is one
-generation per chunk at indexing time, each with the whole document in its
-prompt, which prompt caching makes affordable, and another run whenever a
-document changes.
+*上下文检索*（contextual retrieval） :cite:`Anthropic.2024` 把整篇文档和它的一个分块展示给语言模型，要求写出一两句（50 到 100 词元）定位该分块的话，并把答案前置到嵌入与 BM25 索引之前。在作者们的代码、小说、arXiv 论文与科学论文语料集上，当嵌入与 BM25 都看到这段前置上下文时，相关分块未进入前 20 的问题占比下降约一半，其上再加一个重排器还能进一步降低。代价是索引时每个分块生成一次，每次提示里都装着整篇文档——提示缓存使其代价可行——以及文档每变一次就要再跑一遍。
 
-*Late chunking* :cite:`Gunther.Mohr.Williams.ea.2024` needs no generation. A
-long-context embedder reads the whole document once, and each chunk's vector
-is the mean of the token vectors inside the chunk's span. Every token vector
-has attended to the whole document, so the chunk vector carries what its
-neighbors say, without any further training. Two costs come with it: the
-attention work grows with the square of the document's length, and every
-chunk of a document must be encoded again when one paragraph changes. The method
-needs bidirectional attention and an embedder trained with mean pooling.
-Qwen3-Embedding-0.6B has neither; the ModernBERT encoder that
-:numref:`sec_lm_text_embeddings` trained has both, but it saw only short
-passages in training, so whether its vectors of long documents hold up is
-the first thing to measure.
+*后期分块*（late chunking） :cite:`Gunther.Mohr.Williams.ea.2024` 不需要生成。一个长上下文嵌入器把整篇文档读一遍，每个分块的向量是该分块跨度内词元向量的均值。每个词元向量都注意过整篇文档，因此分块向量承载了它的邻居所说的内容，无需任何进一步训练。它带来两项代价：注意力的开销随文档长度的平方增长；文档中一个段落改变时，该文档的每个分块都必须重新编码。该方法需要双向注意力和一个用均值汇聚训练的嵌入器。Qwen3-Embedding-0.6B 两者都没有；:numref:`sec_lm_text_embeddings` 训练的 ModernBERT 编码器两者都有，但它训练时只见过短段落，因此它的长文档向量是否站得住，是要测量的第一件事。
 
-### Limits of a Single Vector
+### 单个向量的局限
 
-How many different answers can one vector per document give? The smallest
-case shows the problem. Embed every document as a single number $x_i$ and
-the question as a number $q$. The score $q x_i$ ranks the documents by $x_i$
-when $q > 0$ and by $-x_i$ when $q < 0$, so however many documents there
-are, only two top-$k$ sets can ever be returned: the $k$ largest and the $k$
-smallest. In two dimensions the ranking of $n$ documents changes only where
-the direction of $\mathbf{q}$ crosses a line perpendicular to some difference
-$\mathbf{x}_i - \mathbf{x}_j$, at most $n(n-1)$ times around the circle. That
-allows at most $n(n-1)$ rankings, while the number of possible top-$k$ sets,
-$\binom{n}{k}$, grows like $n^k$.
+每个文档一个向量能给出多少种不同的答案？最小的情形就显示了问题。把每个文档嵌入成一个数 $x_i$，把问题嵌入成一个数 $q$。分数 $q x_i$ 在 $q > 0$ 时按 $x_i$、在 $q < 0$ 时按 $-x_i$ 给文档排名，所以无论有多少个文档，能返回的 top-$k$ 集合只有两个：最大的 $k$ 个与最小的 $k$ 个。在二维中，$n$ 个文档的排名只在 $\mathbf{q}$ 的方向越过某条垂直于某个差 $\mathbf{x}_i - \mathbf{x}_j$ 的直线时改变，绕圆周至多 $n(n-1)$ 次。这至多允许 $n(n-1)$ 种排名，而可能的 top-$k$ 集合数 $\binom{n}{k}$ 的增长形如 $n^k$。
 
-:citet:`Weller.Boratko.Naim.ea.2026` prove a bound of this kind for any
-dimension, with results from learning theory. For embeddings of dimension
-$d$, the number of distinct top-$k$ sets of documents that some query can
-return is limited by $d$. The limit shows already for top-two results, and
-even when free vectors are optimized directly on the test queries. On their
-LIMIT dataset, built from very simple queries, state-of-the-art embedders
-fail. The result concerns one vector per document compared by an inner
-product. Learned sparse vectors are single vectors too, but with the
-vocabulary's tens of thousands of dimensions, so the bound bites far later.
-Late interaction keeps a vector per token and is not covered by the
-argument. On this book, where every retriever of :numref:`sec_lm_retrieval`
-finds nearly every answer within ten, the bound is not what limits
-retrieval.
+:citet:`Weller.Boratko.Naim.ea.2026` 借助学习理论的结果，对任意维度证明了这样一种界。对维度为 $d$ 的嵌入，某个查询能返回的不同文档 top-$k$ 集合数受 $d$ 限制。这一限制在 top-2 结果上就已经显现，即便自由向量直接在测试查询上优化也一样。在他们用非常简单的查询构建的 LIMIT 数据集上，最先进的嵌入器失败了。该结果针对的是以内积比较的每文档一个向量。学习型稀疏向量也是单个向量，但带着词表的数万个维度，因此这个界要晚得多才起作用。后期交互为每个词元保留一个向量，不在该论证的覆盖范围内。在本书上，:numref:`sec_lm_retrieval` 的每个检索器都能在十个之内找到几乎全部答案，限制检索的并不是这个界。
 
-## Retrieval and Generation
+## 检索与生成
 
-### Training for Retrieval-Augmented Generation
+### 面向检索增强生成的训练
 
-In :numref:`sec_lm_rag_fixes` the generator and both retrievers stay frozen.
-The marginalization derived there says what training would change: when the
-answer's probability is a mixture over retrieved documents, the gradient
-with respect to a document's score is its posterior weight given the answer
-minus its prior weight (:eqref:`eq_lm_rag_grad`). A document gains score
-when it explains the answer better than the retriever expected, and loses
-score otherwise. Two lines of work train the retriever through this
-gradient. Two others leave the retriever alone and train the generator to
-use what it is given.
+在 :numref:`sec_lm_rag_fixes` 中，生成器与两个检索器都保持冻结。那里推导出的边缘化说明了训练会改变什么：当答案的概率是检索到的文档上的一个混合时，关于某个文档分数的梯度，等于给定答案下它的后验权重减去它的先验权重（:eqref:`eq_lm_rag_grad`）。一个文档若比检索器预期的更能解释答案就得分，否则就失分。有两条研究路线通过这个梯度训练检索器；另两条不动检索器，转而训练生成器去用好给它的内容。
 
-**Joint training.** RAG :cite:`Lewis.Perez.Piktus.ea.2020` trains the query
-encoder and a sequence-to-sequence generator together on question answering
-by this marginal likelihood. The passage encoder and its index stay fixed:
-re-encoding the passages during training is costly, and the authors found
-it unnecessary for strong performance.
+**联合训练。** RAG :cite:`Lewis.Perez.Piktus.ea.2020` 用这个边缘似然，在问答上一起训练查询编码器与序列到序列生成器。段落编码器及其索引保持固定：训练期间重新编码段落代价高昂，而作者们发现这对强性能并非必要。
 
-**Retrieval in pretraining.** REALM :cite:`Guu.Lee.Tung.ea.2020` moves
-retrieval into masked-token pretraining: the model retrieves a passage
-before it fills in a blank. The retrieved passage is a latent variable, and
-the retriever is trained by the same gradient. REALM updates the passage
-encoder too, so its index goes stale and is rebuilt asynchronously every few
-hundred steps.
+**预训练中的检索。** REALM :cite:`Guu.Lee.Tung.ea.2020` 把检索移进掩码词元预训练：模型先检索一个段落，再去填空。检索到的段落是一个潜变量，检索器由同一个梯度训练。REALM 也更新段落编码器，因此它的索引会过期，每隔几百步异步重建一次。
 
-**Distractors.** RAFT :cite:`Zhang.Patil.Jain.ea.2024` fine-tunes the
-generator on questions shown with the relevant document among distractors,
-toward chain-of-thought answers that quote the relevant passage. It targets
-the `ignored` failures of :numref:`sec_lm_rag_fixes`, where a relevant
-passage was in the context and the answer missed it. The fix written down
-in advance for that class asks for the same quoting by prompt alone. RAFT
-trains the quoting into the weights instead, at the cost of a fine-tuning
-run per domain, with distractors drawn from one's own retriever. Its
-training examples without the relevant document still target the answer,
-which teaches answering from memory rather than abstaining, so whether
-RAFT keeps the abstentions intact is a question for the procedure of
-:numref:`sec_lm_rag_fixes`.
+**干扰项。** RAFT :cite:`Zhang.Patil.Jain.ea.2024` 微调生成器：问题呈现时，相关文档混在干扰项中，目标是写出引用相关段落的思维链答案。它针对 :numref:`sec_lm_rag_fixes` 的 `ignored` 类失败——相关段落就在上下文里，答案却漏掉了它。为这一类事先写下的修复，只要求仅凭提示做出同样的引用。RAFT 则把这种引用训练进权重，代价是每个领域一次微调，干扰项取自自己的检索器。它那些不含相关文档的训练样本仍以答案为目标，这教的是凭记忆作答而非弃答，因此 RAFT 是否保住了弃答，是 :numref:`sec_lm_rag_fixes` 的流程要回答的问题。
 
-**Reflection tokens.** Self-RAG :cite:`Asai.Wu.Wang.ea.2024` trains the
-generator to emit special tokens that decide whether to retrieve, judge
-whether a passage is relevant, and judge whether the generator's own sentence
-is supported. A critic model labels the training data with these tokens
-offline. At inference their probabilities rank candidate continuations, so
-each answer costs several candidate generations.
+**反思词元。** Self-RAG :cite:`Asai.Wu.Wang.ea.2024` 训练生成器发出特殊词元：决定是否检索、判断一个段落是否相关、判断生成器自己的句子是否被支撑。一个评判模型离线用这些词元标注训练数据。推断时，它们的概率给候选续写排名，因此每个答案要付出几次候选生成的代价。
 
-### Long Context and Retrieval
+### 长上下文与检索
 
-If a model can read a million tokens, why retrieve at all? Three findings
-argue against dropping retrieval. First, every question re-reads its whole
-context, and more context did not give better answers: in
-:numref:`sec_lm_rag_fixes` about three times the baseline's context gained
-nothing measurable and doubled the time per answer. Second, accepting a
-length is not using it. Models use the start and the end of a long context
-better than its middle :cite:`Liu.Lin.Hewitt.ea.2024`, and an exercise of
-:numref:`sec_lm_rag` measures this effect on the book. How much of its
-window a model actually uses, its effective context
-:cite:`Hsieh.Sun.Kriman.ea.2024`, is measured in
-:numref:`sec_lm_long_context`. Third, :citet:`Jin.Yoon.Han.ea.2025` find
-that for many long-context models the quality of answers first rises and
-then falls as more retrieved passages are added. They name retrieved hard
-negatives, passages that look relevant and are not, as a main cause. When
-many passages are retrieved, placing the highest-scoring ones at both ends
-of the context recovers part of the loss without training (the `edges`
-order of `d2l.RAGPipeline` does this), and fine-tuning on retrieved contexts
-recovers more.
+假如一个模型能读一百万个词元，为什么还要检索？有三条发现反对放弃检索。第一，每个问题都要重读它的整个上下文，而更多的上下文并没有给出更好的答案：在 :numref:`sec_lm_rag_fixes` 中，约为基线三倍的上下文没有带来任何可测量的收益，却把每个答案的时间翻了一番。第二，接受一个长度不等于用好它。模型对长上下文的开头和结尾用得比中间好 :cite:`Liu.Lin.Hewitt.ea.2024`，而 :numref:`sec_lm_rag` 的一道练习在本书上测量了这一效应。一个模型实际用到其窗口的多少，即它的有效上下文 :cite:`Hsieh.Sun.Kriman.ea.2024`，在 :numref:`sec_lm_long_context` 中测量。第三，:citet:`Jin.Yoon.Han.ea.2025` 发现，对许多长上下文模型，随着检索到的段落增多，答案质量先升后降。他们把检索到的硬负例——看起来相关其实不相关的段落——列为主因。当检索到许多段落时，把得分最高的那些放在上下文的两端，无需训练就能挽回一部分损失（`d2l.RAGPipeline` 的 `edges` 顺序正是如此），而在检索到的上下文上微调能挽回更多。
 
-Long context wins in two cases: a small collection read by many questions,
-whose shared prefix can be cached, and a question that needs a whole document
-at once, such as a summary of its themes. Everywhere else retrieval stays,
-because a model's knowledge is fixed when it is trained
-:cite:`Husain.Clavie.2025`. A collection that changes after training, or
-that is larger than any window, has to be searched.
+长上下文在两种情形下取胜：被许多问题阅读的小语料集——它的共享前缀可以缓存——以及需要一次读完整篇文档的问题，比如概括其主题。其他任何地方检索都保留下来，因为模型的知识在训练时就固定了 :cite:`Husain.Clavie.2025`。训练之后会变化的语料集，或比任何窗口都大的语料集，必须被搜索。
 
-### Improving the Pipeline
+### 改进管线
 
-Each stage of :numref:`sec_lm_rag` can be improved, and the failure classes
-of :numref:`sec_lm_rag_fixes` say where to start. On the book no wrong
-answer lacked a relevant chunk in the ranking, a few had it ranked too low
-to enter the context, and most had it in the context and still went wrong.
-Methods aimed at the query have little to fix on such a collection, and
-methods aimed at the context and the generator have more. On a collection
-where retrieval is harder the balance can reverse, and the same counts
-would show it.
+:numref:`sec_lm_rag` 的每个阶段都可以改进，而 :numref:`sec_lm_rag_fixes` 的失败类别说明了从哪里开始。在本书上，没有哪个错误回答的排名里缺少相关分块；少数几个是它排名太低进不了上下文；大多数是它就在上下文里，答案还是错了。面向查询的方法在这样的语料集上没什么可修的，面向上下文与生成器的方法可修的更多。在检索更难的语料集上，这种平衡可能反转，而同样的计数会把它显示出来。
 
-**The query.** HyDE :cite:`Gao.Ma.Lin.ea.2023` asks the generator for a
-hypothetical answer passage and embeds that instead of the question, so the
-dense side compares a passage with passages. RAG-Fusion
-:cite:`Rackauckas.2024` asks the generator for several rewrites of the
-question and fuses their rankings with the reciprocal-rank fusion of
-:numref:`sec_lm_retrieval`. Step-back prompting
-:cite:`Zheng.Mishra.Chen.ea.2024` retrieves for a more general version of
-the question as well as for the question itself. And decomposition, as in
-least-to-most prompting :cite:`zhou2023least`, splits a question into
-sub-questions, each of which retrieves separately. All four target relevant
-chunks that were not retrieved or were ranked too low. Each costs a
-generation before retrieval and one more search per extra query.
-`d2l.RAGPipeline` has HyDE and a two-question decomposition built in
-(`hyde=True`, `decompose=True`), which :numref:`sec_lm_rag` leaves
-unmeasured.
+**查询。** HyDE :cite:`Gao.Ma.Lin.ea.2023` 要生成器写一个假设性的答案段落，嵌入的是它而不是问题，于是稠密一侧拿段落与段落比较。RAG-Fusion :cite:`Rackauckas.2024` 要生成器把问题改写几遍，再用 :numref:`sec_lm_retrieval` 的倒数排名融合把它们的排名融合起来。后退式提示 :cite:`Zheng.Mishra.Chen.ea.2024` 既为问题本身、也为一个更一般版本的问题检索。而分解——如最少到最多提示 :cite:`zhou2023least`——把一个问题拆成子问题，每个子问题分别检索。四者针对的都是未被检索到或排名太低的相关分块。每个都要在检索前付出一次生成，每多一个查询就多一次搜索。`d2l.RAGPipeline` 内置了 HyDE 与双问题分解（`hyde=True`、`decompose=True`），而 :numref:`sec_lm_rag` 没有测量它们。
 
-**Several rounds of retrieval.** A multi-hop question needs a second passage
-that only the first one reveals. The multi-passage (`multihop`) dev
-questions of :numref:`sec_lm_rag` are where a reader can try these methods
-on the book. The methods differ in what decides that another search is
-needed. In Self-Ask :cite:`Press.Zhang.Min.ea.2023` it is the model's own
-follow-up question, answered with a search. In IRCoT
-:cite:`Trivedi.Balasubramanian.Khot.ea.2023` it is every step of a chain of
-thought, each new sentence serving as the next query. FLARE
-:cite:`Jiang.Xu.Gao.ea.2023` drafts the next sentence and retrieves only
-when the draft contains tokens of low probability. Adaptive-RAG
-:cite:`Jeong.Baek.Cho.ea.2024` routes each question in advance to no
-retrieval, one round or several, and CRAG :cite:`Yan.Gu.Zhu.ea.2024` scores
-the retrieved documents afterwards and searches again when the score is
-low. These
-methods target passages that one search misses, and their latency grows
-with the number of rounds. In Search-R1 :cite:`Jin.Zeng.Yue.ea.2025` and
-ReSearch :cite:`Chen.Sun.Li.ea.2025` the decision is a policy learned by
-reinforcement learning from the correctness of the final answer, with no
-labeled search steps, so the model itself decides when and what to search.
-At that point the pipeline has become an agent with a search tool, the
-subject of :numref:`chap_lm_agents`.
+**多轮检索。** 一个多跳问题需要第二个段落，而只有第一个段落能揭示它。:numref:`sec_lm_rag` 的多段落（`multihop`）开发问题，正是读者可以在本书上试这些方法的地方。这些方法的不同在于，由什么决定还需要一次搜索。在 Self-Ask :cite:`Press.Zhang.Min.ea.2023` 中，那是模型自己的后续问题，用一次搜索来回答。在 IRCoT :cite:`Trivedi.Balasubramanian.Khot.ea.2023` 中，那是思维链的每一步，每个新句子充当下一个查询。FLARE :cite:`Jiang.Xu.Gao.ea.2023` 起草下一个句子，只在草稿含有低概率词元时才检索。Adaptive-RAG :cite:`Jeong.Baek.Cho.ea.2024` 提前把每个问题路由到不检索、一轮或几轮，而 CRAG :cite:`Yan.Gu.Zhu.ea.2024` 事后给检索到的文档打分，分数低时再搜一次。这些方法针对的是一次搜索会漏掉的段落，其延迟随轮数增长。在 Search-R1 :cite:`Jin.Zeng.Yue.ea.2025` 与 ReSearch :cite:`Chen.Sun.Li.ea.2025` 中，这个决定是一个由强化学习从最终答案的正确性学到的策略，没有带标注的搜索步骤，于是模型自己决定何时搜、搜什么。到那一步，管线已经变成一个带搜索工具的智能体，即 :numref:`chap_lm_agents` 的主题。
 
-**The context.** RECOMP :cite:`Xu.Shi.Choi.2024` trains an extractive
-compressor that keeps the useful sentences and an abstractive one that
-summarizes several documents. Both learn from whether the generator then
-answers well, and either may return nothing when retrieval did not help.
-LongLLMLingua :cite:`Jiang.Wu.Luo.ea.2024` deletes the tokens a small
-language model judges unnecessary for the question. Both target the
-`ignored` class and the cost of long contexts; the risk is deleting the one
-sentence that held the answer.
+**上下文。** RECOMP :cite:`Xu.Shi.Choi.2024` 训练一个保留有用句子的抽取式压缩器，以及一个概括多篇文档的生成式压缩器。两者都从生成器随后答得好不好中学习，而且当检索没有帮助时，两者都可能什么都不返回。LongLLMLingua :cite:`Jiang.Wu.Luo.ea.2024` 删除一个小语言模型判定对问题不必要的词元。两者针对的都是 `ignored` 类与长上下文的代价；风险是删掉那个握有答案的句子。
 
-**The index.** Some questions are answered by no single chunk: what a whole
-chapter covers, or which themes run through a collection. RAPTOR
-:cite:`Sarthi.Abdullah.Tuli.ea.2024` clusters chunk vectors, has a language
-model summarize each cluster, and repeats on the summaries, so that retrieval
-can choose among the levels of a tree. GraphRAG
-:cite:`Edge.Trinh.Cheng.ea.2024` has a language model extract a graph of
-entities and their relations, summarizes groups of closely related entities
-in advance, and answers a global question from those summaries. Both need
-language-model calls over the whole collection at indexing time, repeated
-when it changes. This book already has both structures, written by its
-authors: a tree of headings and a graph of cross-references. The chunks of
-:numref:`sec_lm_retrieval` use only the tree, as headers.
+**索引。** 有些问题没有单个分块能回答：整章讲了什么，或哪些主题贯穿一个语料集。RAPTOR :cite:`Sarthi.Abdullah.Tuli.ea.2024` 对分块向量聚类，让语言模型概括每个簇，再对概括做概括，于是检索可以在一棵树的各层之间选择。GraphRAG :cite:`Edge.Trinh.Cheng.ea.2024` 让语言模型抽取一张实体及其关系的图，提前概括关系紧密的实体组，再从这些概括回答全局问题。两者都需要在索引时对整个语料集调用语言模型，语料集变化时还要重复。这本书已经有了作者写下的两种结构：一棵标题之树与一张交叉引用之图。:numref:`sec_lm_retrieval` 的分块只用了那棵树，作为标题。
 
-### Evaluating the Pipeline
+### 评估管线
 
-:numref:`sec_lm_rag` grades answers against reference answers with a judge
-model, checks the judge against labels before reading any accuracy, and
-finds it about as reliable as a third labeler. Those labels were written by
-two frontier language models, not by people, so a blind spot that labelers
-and judge share goes undetected.
+:numref:`sec_lm_rag` 用一个裁判模型把答案与参考答案对照评分，在读取任何准确率之前先用标签检验裁判，发现它大约与第三位标注者一样可靠。那些标签由两个前沿语言模型写下，而不是人写的，因此标注者与裁判共有的一个盲点不会被发现。
 
-Three other approaches each change one thing. RAGAS
-:cite:`Es.James.EspinosaAnke.ea.2024` needs no reference answers. A language
-model splits the answer into statements and checks each against the context
-(faithfulness), and it generates questions back from the answer to compare
-with the original one (answer relevance). These scores measure what the
-context supports, not whether the answer is right. ARES
-:cite:`SaadFalcon.Khattab.Potts.ea.2024` fine-tunes small judges on synthetic
-data and then corrects their estimates with a small set of labels written
-by people, through prediction-powered inference. With $f(x)$ the judge's
-verdict on an answer $x$ and $y_i$ the label of a labeled one, the judge's
-average over all $N$ answers is corrected by its average error on the $n$
-labeled answers,
+另有三种方法各改动一处。RAGAS :cite:`Es.James.EspinosaAnke.ea.2024` 不需要参考答案。一个语言模型把答案拆成陈述，逐条对照上下文检验（忠实度），并从答案反向生成问题，与原问题比较（答案相关性）。这些分数测量的是上下文支撑了什么，而不是答案对不对。ARES :cite:`SaadFalcon.Khattab.Potts.ea.2024` 在合成数据上微调小裁判，然后用预测驱动推断，以一小批人写的标签修正它们的估计。设 $f(x)$ 为裁判对答案 $x$ 的判定、$y_i$ 为一个有标签样本的标签，则裁判在全部 $N$ 个答案上的平均，由它在那 $n$ 个有标签答案上的平均误差修正为
 
 $$
 \hat\theta = \frac{1}{N}\sum_{j=1}^{N} f(x_j) - \frac{1}{n}\sum_{i=1}^{n} \big(f(x_i) - y_i\big),
 $$
 
-so the estimate stays unbiased however wrong the judge is, and its interval
-widens with the judge's errors. :numref:`sec_lm_rag` uses its labeled set
-only to measure the judge's agreement, and its labels come from models.
-ALCE :cite:`Gao.Yen.Yu.ea.2023` scores citations with an entailment model,
-the kind of classifier that :numref:`sec_lm_bert` fine-tunes on MNLI: the
-passages cited for a statement must together entail it (recall), and each
-cited passage must contribute (precision). :numref:`sec_lm_rag` computes
-citation precision from gold chunk ids instead, which counts a correct
-citation of a passage outside the gold set as an error.
+于是无论裁判错得多离谱，估计都保持无偏，而它的区间随裁判的误差变宽。:numref:`sec_lm_rag` 只用它的有标签集测量裁判的一致性，而它的标签来自模型。ALCE :cite:`Gao.Yen.Yu.ea.2023` 用一个蕴含模型给引用打分，正是 :numref:`sec_lm_bert` 在 MNLI 上微调的那类分类器：为一个陈述引用的那些段落必须合起来蕴含它（召回率），而每个被引用的段落都必须有所贡献（精确率）。:numref:`sec_lm_rag` 则改从金标准分块 id 计算引用精确率，这会把对金标准集合之外段落的一次正确引用算作错误。
 
-Every grader in this subsection, the judge of :numref:`sec_lm_rag`
-included, is a model, trusted only as far as it was checked against labels
-from people or from stronger models. How to grade a pipeline on a new
-collection when neither is at hand is an open problem.
+本小节里的每个评分器——包括 :numref:`sec_lm_rag` 的裁判——都是一个模型，只有在用来自人或更强模型的标签检验过的范围内才被信任。当手头既没有人工标签也没有更强模型时，如何在一个新语料集上给一条管线评分，仍是一个开放问题。
