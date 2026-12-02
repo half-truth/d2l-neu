@@ -1,45 +1,14 @@
 # Quality Filtering
 :label:`sec_lm_quality_filtering`
 
-The previous section turned a quarter of one Common Crawl archive file into
-3,288 English documents and ended on a puzzle: about seven in ten of them are
-not in FineWeb, although FineWeb was built from the same file. Something
-judged them not worth keeping. Anyone who has looked through a crawl will not
-need convincing that such a judgment is necessary. Next to manuals and news
-articles sit product catalogues, lists of links, pages of keywords written for
-search engines, articles run through a program that swaps words for synonyms,
-and advertisements for love spells. A model trained on all of it learns all of
-it.
+上一节把一个 Common Crawl 存档文件的四分之一变成了 3,288 篇英文文档，并以一个谜题收尾：其中约七成并未进入 FineWeb，尽管 FineWeb 正是从同一个文件构建的。是某种判断认为它们不值得保留。任何翻过爬取数据的人都不难相信这样的判断是必要的。在手册和新闻报道旁边，摆着商品目录、链接列表、专为搜索引擎堆砌的关键词页面、被程序替换成同义词的改写文章，以及爱情咒语广告。在其上训练模型，就会学到这一切。
 
-Two kinds of filter make the judgment. The older kind is a set of rules,
-written by people who had read many bad pages: too few words, too many
-repeated lines, too few lines that end in a full stop. The newer kind is a
-classifier. A large language model reads a sample of a few hundred thousand
-pages and scores each one under a written rubric, a small model learns to
-predict the score, and a threshold on the prediction decides for the billions
-of pages that no large model will ever read. FineWeb-Edu
-:cite:`Penedo.Kydlicek.BenAllal.ea.2024` was built this way, with a rubric
-that asks how useful a page would be for teaching at school. Other open
-corpora of the same years also select with a cheap classifier, though not
-always one trained on a large model's scores: DCLM's learns to tell
-instruction data from random web pages, and Nemotron-CC combines several.
+做出这一判断的是两类过滤器。较老的一类是一组规则，由读过大量劣质页面的人写成：词太少、重复行太多、以句号结尾的行太少。较新的一类是分类器。一个大型语言模型阅读几十万页的样本，并按照一份写明的评分标准（rubric）给每一页打分；一个小模型学习预测这个分数；预测上的一个阈值替那些永远不会被大模型读到的数十亿页面做出决定。FineWeb-Edu
+:cite:`Penedo.Kydlicek.BenAllal.ea.2024` 就是这样构建的，其评分标准问的是：一页内容在学校教学中有多有用。同期的其他开放语料也用廉价的分类器来筛选，只是不一定是在大模型打分上训练的：DCLM 的分类器学会区分指令数据与随机网页，Nemotron-CC 则组合了若干个。
 
-Both kinds of filter remove most of the web, and both apply a definition of
-quality that somebody wrote down. The rules define it by surface statistics.
-The classifier inherits it from a rubric and from the model that applied the
-rubric, that model's taste included. The two pages printed below show both
-definitions at work. One advertises "death spells" and passes every rule we
-implement. The other is a software company's guide to hiring engineers, plain
-and informative, and our classifier removes it. Faced with the second page,
-the natural instinct is to adjust the threshold. The better question is what
-the filter means by quality, and whose pages it removes.
+两类过滤器都剔除了网页的大半，也都应用了某个人写下的质量定义。规则用表层统计量来定义它；分类器则从评分标准以及应用该标准的模型中继承了它，连同那个模型的口味。下面印出的两页展示了两种定义各自如何运作。一页在宣传"死亡咒语"（death spells），却通过了我们实现的每一条规则；另一页是一家软件公司招聘工程师的指南，平实而翔实，却会被我们的分类器剔除。面对第二页，直觉反应是去调整阈值。更好的问题是：这个过滤器所说的质量到底是什么，它剔除了谁写的页面。
 
-This section builds both kinds of filter, trains a classifier on labels
-written by Qwen3.8-27B, chooses its threshold, and audits what it removes by
-country, kind of site and language. It ends where the audit points: a filter
-keeps what its annotator likes, and only training runs, of the kind that
-:numref:`sec_lm_data_mixtures` sets up, can say whether that is what a model
-needs.
+本节构建这两类过滤器，用 Qwen3.8-27B 写下的标签训练一个分类器，为它选择阈值，并按国家、网站类型和语言审计它剔除了什么。审计把我们带到本节末尾：一个过滤器保留的是其标注者喜欢的东西，而只有训练运行—— :numref:`sec_lm_data_mixtures` 所设定的那种——才能说明这是否正是模型所需要的。
 
 ```{.python .input #quality-filtering-imports}
 %%tab pytorch
@@ -71,18 +40,7 @@ import transformers
 from sentence_transformers import SentenceTransformer
 ```
 
-Most of what this notebook computes is cheap: the rules run on eight CPU
-processes, a 0.6B-parameter model scores perplexity, an embedder encodes the
-crawl documents, and linear classifiers train in seconds, so a build takes a
-few minutes on one GPU. Two steps are expensive, and a build reads their
-results from registered files: labelling 22,000 documents with Qwen3.8-27B
-took about an hour on four GPUs, and the review of 200 removed documents a few
-minutes more. The vectors of the labelled documents and of the audit stream
-are registered too, with the released FineWeb-Edu classifier's scores.
-Without a GPU the notebook reads every registered result and scores
-perplexity on a small sample only. Setting `D2L_RERUN` to names from `ARTIFACTS` regenerates those files under
-new names, and the last cell compares whatever this run computed with the
-registered results.
+这个 notebook 计算的大部分都很便宜：规则跑在八个 CPU 进程上，一个 0.6B 参数的模型给困惑度打分，一个嵌入模型编码爬取文档，线性分类器几秒钟就能训完，所以一次构建在一块 GPU 上只需几分钟。有两步很昂贵，构建会从已注册文件中读取它们的结果：用 Qwen3.8-27B 标注 22,000 篇文档在四块 GPU 上花了约一小时，审查 200 篇被剔除的文档又要多花几分钟。标注文档的向量与审计流的向量同样已注册，连同已发布的 FineWeb-Edu 分类器的分数。没有 GPU 时，notebook 会读取每一项已注册结果，只在小样本上计算困惑度。把 `D2L_RERUN` 设为 `ARTIFACTS` 中的名字，就会在新名下重新生成这些文件，最后一个单元格会把本次运行计算出的结果与已注册结果做比较。
 
 ```{.python .input #quality-filtering-config}
 %%tab pytorch
@@ -132,13 +90,7 @@ for m, rev in pins.items():
     print(f'  {m}@{rev[:8]}')
 ```
 
-The registry adds seven files. The 22,000 labelled documents and the audit
-stream are FineWeb text, which its ODC-By licence lets us host with
-attribution, and every cell that prints their text prints the attribution
-too. Nothing derived from our own crawl text is hosted. The flags of the crawl
-documents hold ids, reason codes and scores; their vectors, computed from text
-we may not redistribute, are cached on the machine that computed them; and the
-review file holds document ids and the judge's one-sentence rationales.
+注册表新增了七个文件。22,000 篇标注文档和审计流是 FineWeb 的文本，其 ODC-By 许可证允许我们在注明来源的前提下托管它们，因此每个打印这些文本的单元格也都会打印来源声明。由我们自己的爬取文本派生的任何内容都不托管。爬取文档的标记（flags）只含 id、原因码（reason codes）与分数；它们的向量由我们无权再分发的文本计算得出，缓存在完成计算的机器上；审查文件则保存文档 id 与裁判的一句话理由。
 
 <!-- Registrations: the audit stream (2026-11-20) and the six artifacts of the 2026-11-21 regeneration (four RTX 4090s, vLLM 0.33.0, RedHatAI/Qwen3.8-27B-INT4 at 71dface3); a new regeneration writes new versions (-v2) and never overwrites these. -->
 
@@ -182,13 +134,7 @@ say('registered:', ', '.join(k for k in QUALITY_KEYS if k in d2l.DATA_HUB)
         k for k in QUALITY_KEYS if k not in d2l.DATA_HUB) or 'none')
 ```
 
-The first cell computes how much of this dump FineWeb-Edu keeps, from the row
-counts of the two datasets, and prints the two pages. Both come from the audit
-stream, a sample of FineWeb's output introduced below, and both are chosen by
-rule, not by us. The first is the page with the lowest score from our
-classifier among the pages that pass every rule and have at least 1,500
-characters. The second is the page with the lowest score among those our
-classifier removes and the review at the end of the section would keep.
+第一个单元格根据两个数据集各自的行数，算出 FineWeb-Edu 保留了这个转储（dump）的多少，并打印出那两页。两页都来自审计流——下面会介绍的 FineWeb 输出的一个样本——而且都由规则选出，不是我们挑的。第一页是通过全部规则、至少有 1,500 个字符、且被我们的分类器打得最低分的那一页。第二页是我们的分类器剔除、而本节末尾的审查会保留的那些页面中得分最低的一页。
 
 ```{.python .input #quality-filtering-opening}
 %%tab pytorch
@@ -224,69 +170,30 @@ else:
     print('\n' + ATTRIBUTION)
 ```
 
-FineWeb-Edu keeps about one FineWeb document in fourteen. The first page shows
-why rules alone cannot make that cut. It is long, its sentences end in full
-stops, it uses enough common English words and repeats no line, so it passes
-every rule; only a reader, human or model, notices that it sells spells and
-prints a phone number twice (masked here). The second page shows the opposite
-failure. It opens with a sales pitch for an interview platform and then turns
-into a guide to hiring software engineers, coherent and useful to the right
-reader. A rubric that asks for material to teach schoolchildren gives it
-almost nothing, and the classifier that learned the rubric removes it. Keep
-both pages in mind. Everything below is a way of deciding between pages like
-these, at the scale of billions.
+FineWeb-Edu 大约只保留 FineWeb 十四分之一的文档。第一页说明了为什么单靠规则无法做出这道筛：它很长，句子以句号结尾，用够了常见英文单词，也不重复任何一行，于是通过每一条规则；只有读者——无论人还是模型——才会注意到它卖的是咒语，而且把一个电话号码印了两遍（此处已打码）。第二页展示了相反的失败。它开头是对一个面试平台的推销，随后变成一份招聘软件工程师的指南，对合适的读者而言连贯而有用。一份要求"适合教小学生"的材料标准的评分标准几乎给不了它什么分，而学会这份评分标准的分类器就会把它剔除。记住这两页。下面的一切，都是在数十亿的规模上，在这样的页面之间做取舍的一种方法。
 
-## Filters Without Labels
+## 无需标签的过滤器
 :label:`subsec_lm_quality_rules`
 
-The oldest filters need no labelled data at all. Either people write down what
-a bad page looks like, or a language model of clean text says how surprising a
-page is.
+最老的过滤器完全不需要带标签的数据。要么由人写下劣质页面是什么样的，要么由一个干净文本的语言模型来评估一页有多出乎意料。
 
-### Heuristic Rules
+### 启发式规则
 
-Rules came first because they cost almost nothing and say why they fired.
-DeepMind's Gopher models were trained on text filtered by two families of
-them :cite:`rae2021scaling`. The *quality* rules bound simple statistics of a
-document: between 50 and 100,000 words, a mean word length between 3 and 10
-characters, few `#` symbols and ellipses, at most 90% of lines starting with a
-bullet and at most 30% ending with an ellipsis, at least 80% of words
-containing a letter, and at least two of eight common English words such as
-*the*, *of* and *with*. The *repetition* rules catch pages that say the same
-thing many times: duplicated lines and paragraphs, and too many characters
-inside the most frequent 2-, 3- and 4-grams or inside 5- to 10-grams that occur
-more than once. C4 :cite:`raffel2020exploring` added a rule about sentences:
-once short lines, JavaScript warnings and cookie notices are set aside, a
-document needs at least five sentences, and none of its lines may contain
-"lorem ipsum" or a curly brace.
+规则出现得最早，因为几乎不花钱，而且能说清它为何触发。DeepMind 的 Gopher 模型就用两族规则过滤过的文本训练 :cite:`rae2021scaling`。*质量*（quality）规则约束文档的简单统计量：词数介于 50 到 100,000 之间，平均词长在 3 到 10 个字符之间，`#` 符号和省略号很少，最多 90% 的行以项目符号开头、最多 30% 的行以省略号结尾，至少 80% 的词含字母，以及八个常见英文词（如 *the*、*of*、*with*）中至少出现两个。*重复*（repetition）规则捕捉反复说同一件事的页面：重复的行和段落，以及过多字符集中于最高频的 2-、3-、4-gram，或集中在出现不止一次的 5- 到 10-gram 中。C4 :cite:`raffel2020exploring` 还加了一条关于句子的规则：剔除短行、JavaScript 警告和 cookie 提示之后，文档至少要有五个句子，且任何一行都不得包含 "lorem ipsum" 或花括号。
 
-FineWeb :cite:`Penedo.Kydlicek.BenAllal.ea.2024` kept both families and added
-rules of its own, chosen by training small models on the output of each
-candidate filter: too few lines ending in terminal punctuation, too many lines
-under 30 characters, too many characters in duplicated lines, and too many
-line breaks per word. Its paper reports that the first three together remove
-about 22% of the tokens and that it dropped C4's rule that removes every line
-without terminal punctuation, which alone removed about 30%. Our thresholds
-are those of datatrove, the code that produced the corpus, and
-:numref:`tab_lm_quality_rules` lists the fifteen rules with their reason
-codes.
+FineWeb :cite:`Penedo.Kydlicek.BenAllal.ea.2024` 保留了这两族规则并加入了自己的规则，选择方式是分别用一个候选过滤器输出的文本训练小模型：结尾没有终止标点的行太少、短于 30 个字符的行太多、重复行中的字符太多、每词换行数太多。其论文报告说，前三条合在一起能去掉约 22% 的 token，并且它删掉了 C4 那条剔除所有没有终止标点的行的规则——那条规则单独就会去掉约 30%。我们的阈值采用 datatrove（产出该语料的代码）的取值，:numref:`tab_lm_quality_rules` 列出了十五条规则及其原因码。
 
-:The heuristic rules, in the order `heuristic_filters` applies them. The thresholds are those of datatrove 0.10.1, the code FineWeb ran.
+:`heuristic_filters` 按此顺序应用的启发式规则。阈值为 datatrove 0.10.1（FineWeb 实际运行的代码）的取值。
 :label:`tab_lm_quality_rules`
 
-| family | source | reason codes | what it catches |
+| 族 | 来源 | 原因码 | 捕捉什么 |
 |:--|:--|:--|:--|
-| Gopher repetition | Rae et al. (2021), Table A1 | `gopher_dup_text`, `gopher_top_ngram`, `gopher_dup_ngram` | repeated lines and paragraphs; text dominated by one phrase or by repeated 5- to 10-grams |
-| Gopher quality | Rae et al. (2021) | `gopher_words`, `gopher_word_len`, `gopher_symbols`, `gopher_bullets`, `gopher_ellipsis`, `gopher_alpha`, `gopher_stop_words` | fragments and walls of text, keyword lists, tables of numbers, hashtag clouds, text without English function words |
-| C4 | Raffel et al. (2020), as FineWeb ran it | `c4_quality` | fewer than five sentences, placeholder text, code |
-| FineWeb | Penedo et al. (2024) | `fw_line_punct`, `fw_short_lines`, `fw_dup_chars`, `fw_list_ratio` | menus, lists of links, navigation, repeated lines |
+| Gopher 重复 | Rae et al. (2021), Table A1 | `gopher_dup_text`, `gopher_top_ngram`, `gopher_dup_ngram` | 重复的行与段落；被单一短语或重复的 5- 到 10-gram 主导的文本 |
+| Gopher 质量 | Rae et al. (2021) | `gopher_words`, `gopher_word_len`, `gopher_symbols`, `gopher_bullets`, `gopher_ellipsis`, `gopher_alpha`, `gopher_stop_words` | 残片与成墙的文字、关键词列表、数字表格、话题标签云、没有英文功能词的文本 |
+| C4 | Raffel et al. (2020), as FineWeb ran it | `c4_quality` | 少于五个句子、占位文本、代码 |
+| FineWeb | Penedo et al. (2024) | `fw_line_punct`, `fw_short_lines`, `fw_dup_chars`, `fw_list_ratio` | 菜单、链接列表、导航、重复的行 |
 
-Each rule has a stable reason code, and `heuristic_filters` returns, in this
-order, the codes of every rule that fires; an empty list keeps the document.
-A stage that removes documents charges each one to the first rule that fires,
-the charging rule of :numref:`sec_lm_crawl`, so the manifest can say how many
-documents each rule removed while the cells can still count every rule that
-fired.
+每条规则都有一个稳定的原因码，`heuristic_filters` 按下表顺序返回每条触发规则的代码；空列表则保留该文档。剔除文档的阶段会把每一篇记到第一条触发的规则头上——这正是 :numref:`sec_lm_crawl` 中的记费规则——于是清单可以说清每条规则剔除了多少文档，而单元格仍能统计每条规则的触发次数。
 
 ```{.python .input #quality-filtering-rules-def}
 %%tab pytorch
@@ -367,12 +274,7 @@ def heuristic_filters(text, cfg=None):
     return [code for code, c in cfg.items() if checks[code](c)]
 ```
 
-Each rule comes with a fixture, a short hand-written document that fires that
-rule and no other. A plain paragraph about a river valley fires nothing, and
-each fixture changes it just enough to break one rule: a sentence repeated
-four times, every sentence turned into a bullet, a run of year numbers
-inserted. A threshold that drifts, or a new rule that overlaps an old one,
-fails this table at once.
+每条规则都配一个测试用例（fixture），一段手工写成的短文档，它只触发这一条规则。写河谷的一段平铺直叙的段落什么也不触发，而每个用例只对它做刚好够打破一条规则的改动：把一个句子重复四次、把每个句子都变成项目符号、插入一串年份数字。阈值一旦漂移，或新规则与旧规则重叠，这张表立刻就会失败。
 
 ```{.python .input #quality-filtering-rules-fixtures}
 %%tab pytorch
@@ -481,10 +383,7 @@ assert all(r['ok'] for r in rows), 'a fixture fires another rule'
 assert set(d2l.QUALITY_FIXTURES) - {'keep'} == set(d2l.GOPHER_CFG)
 ```
 
-Our rules are a reimplementation, and the code FineWeb actually ran is
-datatrove's. A table computed once with datatrove 0.10.1, in an environment of
-its own, compares the two on 2,000 of our crawl documents, for each family of
-filters and for the whole sequence as FineWeb ran it.
+我们的规则是一次重新实现，FineWeb 实际运行的代码则是 datatrove 的。这张表用 datatrove 0.10.1 在它自己的环境中算过一次，把两种实现在我们 2,000 篇爬取文档上做比较——按每一族过滤器，也按 FineWeb 实际运行的整个序列。
 
 ```{.python .input #quality-filtering-rules-parity}
 %%tab pytorch
@@ -509,29 +408,9 @@ else:
         print(f'  {count:4d}  {reason}')
 ```
 
-The two implementations decide alike on more than 99% of the documents for
-the repetition, C4 and FineWeb families, and on about 96% for the Gopher
-quality rules and for the whole sequence. The disagreements have ordinary
-causes. The largest, 58 documents that datatrove removes for too few
-alphabetic words and we keep, comes from the word tokenizer: datatrove and our
-regular expression split text into words differently, so a document near the
-80% threshold can fall on either side. C4's 11 come from sentence splitting,
-which datatrove does with NLTK's sentence splitter and we do at a full stop
-followed by a space. In the sequence, 27 documents fail our line-punctuation
-rule and pass datatrove's, because datatrove's C4 filter deletes lines before
-FineWeb's rules see the text, and because datatrove accepts many more
-characters as terminal punctuation. We keep our implementation, which is short
-enough to read, and the table records where it departs from FineWeb's.
+对重复、C4 和 FineWeb 三族而言，两种实现在超过 99% 的文档上做出相同判断；对 Gopher 质量规则乃至整个序列而言，这一比例约为 96%。分歧都有寻常的原因。最大的一批——58 篇因含字母的词太少而被 datatrove 剔除、却被我们保留的文档——来自词元化器：datatrove 与我们的正则表达式按不同方式切分文本，所以一份文档落在 80% 阈值的哪一边都可能。C4 的 11 篇来自句子切分：datatrove 用 NLTK 的句子切分器，我们则按"句号加空格"切分。在整个序列中，27 篇文档触发了我们的行标点规则却通过 datatrove 的，原因是 datatrove 的 C4 过滤器在 FineWeb 的规则看到文本之前就删除了行，而且 datatrove 把多得多的字符都当作终止标点。我们保留自己的实现——它短到可以读完——而这张表记录了它与 FineWeb 在哪里分道扬镳。
 
-Now the rules on two corpora. The first is c0, the crawl documents of
-:numref:`sec_lm_crawl`, which no quality filter has touched. The second is the
-*audit stream*: 20,000 documents of FineWeb's output for the same dump, every
-45th row of one of its files, without the rows of our archive file. FineWeb has
-already applied these rules to the stream, so a rule that still fires there
-marks a place where our implementation and FineWeb's disagree. The cell also
-applies the rules to 500 documents in each of six languages from FineWeb-2,
-FineWeb's multilingual successor, which filtered each language with rules
-adapted to it.
+现在把规则用到两个语料上。第一个是 c0，即 :numref:`sec_lm_crawl` 的爬取文档，没有任何质量过滤器碰过它们。第二个是*审计流*：同一转储的 FineWeb 输出的 20,000 篇文档，取自其某个文件的每第 45 行，不含我们存档文件的那些行。FineWeb 已经把这些规则应用到了流上，所以一条规则若在流上仍然触发，就标出了我们的实现与 FineWeb 出现分歧的地方。这个单元格还会把规则应用到 FineWeb-2 的六种语言各 500 篇文档上——FineWeb-2 是 FineWeb 的多语后继者，它为每种语言用各自适配的规则做了过滤。
 
 ```{.python .input #quality-filtering-rules-run}
 %%tab pytorch
@@ -597,54 +476,17 @@ R['rules'] = dict(hist=hist.reset_index().to_dict('list'),
                   languages=LANG_TABLE.to_dict('records'))
 ```
 
-On c0 the rules remove 2,256 of 3,288 documents, about 69%; on the stream they
-remove 317 of 20,000, or 1.6%. The column `first` says which rule each removal
-is charged to: duplicated text leads with 571 documents, followed by too few
-alphabetic words (403) and too few words (322). The column `fired` tells a
-different story. The line-punctuation rule fires on 1,150 documents and the
-duplicated-character rule on 937, but both come late in the order, so their
-documents are usually charged to an earlier rule. The pairs that fire together
-most often, alphabetic words with line punctuation and line punctuation with
-short lines, describe one kind of page: a column of short lines without full
-stops, such as a menu, a list of links or a table of products. The drop
-counts of a manifest therefore depend on the order of the rules, while the set
-of documents kept does not.
+在 c0 上，规则剔除了 2,256 篇中的 3,288 篇，约 69%；在流上剔除了 20,000 篇中的 317 篇，即 1.6%。`first` 列说明每篇被剔除的文档记到哪条规则头上：重复文本以 571 篇领先，其次是含字母的词太少（403 篇）和词数太少（322 篇）。`fired` 列讲的则是另一个故事。行标点规则在 1,150 篇上触发，重复字符规则在 937 篇上触发，但两者都排在序列靠后位置，所以它们的文档通常被记到更早的规则头上。最常一起触发的规则对——含字母的词与行标点、行标点与短行——描述的是同一类页面：一列没有句号的短行，比如菜单、链接列表或商品表。因此清单中的剔除计数取决于规则的顺序，而保留下来的文档集合则不然。
 
-On the stream, FineWeb's four rules never fire, which is what a faithful
-reimplementation should give. What does fire are the word-based Gopher rules
-(alphabetic words 108 times, word count 104), the same rules on which the
-parity table found differences: most of the stream's 1.6% are documents near a
-word-count threshold that the two tokenizers count differently.
+在流上，FineWeb 的四条规则一次也不触发，这正是一次忠实实现应有的结果。真正触发的是词方面的 Gopher 规则（含字母的词 108 次、词数 104 次）——一致性表恰在这些规则上发现差异：流上那 1.6% 的大部分是落在词数阈值附近的文档，而两种分词器对它们的计数并不一致。
 
-The six languages show what English rules do elsewhere. German and Swahili
-lose 96% and 93% of their documents, almost all to the stop-word rule, which
-asks for two of eight English function words; without that rule they would
-lose 28% and 16%. Chinese, Japanese and Thai lose every document. These
-scripts do not separate words with spaces, so a run of characters between two
-punctuation marks counts as one "word", a page has few long words and many
-punctuation tokens, and the word-count or alphabetic-word rule fires on every
-page. Hindi does put spaces between words and loses every document too, but
-the cause lies in our code, not in the rules. Our word pattern uses Python's
-`\w`, which does not count the vowel signs of Devanagari as word characters,
-so each word breaks into fragments of one or two letters and the mean word
-length falls below 3. Datatrove's word tokenizer keeps the signs with their
-letters, so the 100% for Hindi measures our reimplementation, not the rules as
-FineWeb ran them. Every one of these documents had already passed FineWeb-2's
-own filters for its language. A removal rate of 100% on Thai measures the
-rules, not the Thai web.
+六种语言展示了英文规则在他处会怎样。德语和斯瓦希里语丢了 96% 和 93% 的文档，几乎全部归于停用词规则——它要求八个英文功能词中出现两个；去掉这条规则，它们只会丢掉 28% 和 16%。中文、日文和泰文则丢了每一篇文档。这些文字不用空格分词，于是两个标点之间的一串字符被算作一个"词"，一页就词数少、长词少而标点 token 多，词数规则或含字母词规则便在一页页上触发。印地语确实用空格分词，文档也丢光了，但原因在我们自己的代码，不在规则。我们的词模式用了 Python 的 `\w`，它不把天城文元音附标算作词字符，于是每个词碎成一两个字母的片段，平均词长掉到 3 以下。datatrove 的词元化器把附标和字母一起保留，所以印地语的 100% 度量的是我们的重新实现，而不是 FineWeb 实际运行的规则。这些文档每一篇都已经通过了 FineWeb-2 为其语言准备的自有过滤器。泰文上 100% 的剔除率度量的是规则，不是泰文网页。
 
-### Perplexity Filters
-:label:`subsec_lm_quality_ppl`
+### 困惑度过滤器
+:label:`subsec_lm_quality_ppl}
 
-A different cheap filter replaces the rules by a language model. CCNet
-(Wenzek et al., 2020) trained a small n-gram model on Wikipedia in each
-language, scored every crawled paragraph with it, and split the crawl into
-thirds of low, medium and high perplexity; the low third resembles Wikipedia
-most. The idea is appealing: a model of clean text should find clean text
-predictable. We test it with a small released decoder, Qwen3-0.6B-Base, as
-the model of clean text. The cell computes each document's mean negative
-log-likelihood per token over its first 512 tokens, for 3,000 stream
-documents, and prints the ten most and the ten least predictable.
+另一种廉价的过滤器用语言模型取代规则。CCNet
+（Wenzek et al., 2020）在每种语言的 Wikipedia 上训练一个小 n-gram 模型，用它给每个爬取段落打分，再按低、中、高困惑度把爬取切成三份；最低的那一份最像 Wikipedia。这个想法很有吸引力：干净文本的模型应当觉得干净文本是可以预测的。我们用一个小型已发布解码器 Qwen3-0.6B-Base 当作干净文本的模型来检验它。这个单元格计算 3,000 篇流文档各自前 512 个 token 上的平均负对数似然，并打印出十个最可预测和十个最难预测的。
 
 ```{.python .input #quality-filtering-ppl}
 %%tab pytorch
@@ -684,50 +526,14 @@ if not SMALL:
                     highest=order.id.tail(10).tolist())
 ```
 
-The median document costs about 2.9 nats per token. The most predictable
-documents are not the best ones. They are a forum's boilerplate ("Please be
-mindful of our community standards") and a run of fluent, generic explainers:
-"Operating systems are the software that manages ...", "In today's digital
-age, a strong online presence is crucial ...", "Greetings, readers! I am
-excited to delve into the topic of ...". Much of this reads as if a language
-model had written it, and a language model finds such text predictable for the
-obvious reason. The least predictable documents are mostly spun text ("As have
-a peek at these guys you can see regarding the a lot more than pokies"),
-together with a few honest informal pages, such as a comment on a garden blog
-and a site of railway photographs. Perplexity measures resemblance to the
-reference model's training data. Very low values flag boilerplate and
-machine-written prose, very high values flag spun text and also unusual but
-genuine writing, and neither end is a definition of quality.
+中位数文档每 token 约花 2.9 nats。最可预测的文档并不就是最好的那些。它们是一个论坛的样板文字（"Please be mindful of our community standards"），以及一连串流畅而平庸的科普："Operating systems are the software that manages ..."、"In today's digital age, a strong online presence is crucial ..."、"Greetings, readers! I am excited to delve into the topic of ..."。这些文字读起来很像语言模型写的，而语言模型觉得这样的文本可预测，原因显而易见。最难预测的文档大多是改写（spun）文本（"As have a peek at these guys you can see regarding the a lot more than pokies"），外加几页诚实的非正式页面，比如一条园艺博客的评论和一组铁路照片网站。困惑度度量的是与参照模型训练数据的相似度。极低的值指向样板文字和机器写的文章，极高的值指向改写文本，也指向不寻常但真实的写作，而两端都不是质量的定义。
 
-## Classifiers on Model Labels
+## 模型标签上的分类器
 :label:`subsec_lm_quality_classifier`
 
-The rules and the perplexity filter define quality by statistics that are easy
-to compute and far from what we care about. The classifier recipe moves the
-definition into words. Somebody writes a rubric, a large model applies it to a
-sample of documents, a small model learns to predict the large model's score
-from a document, and a threshold on the small model's prediction selects the
-corpus. The large model reads perhaps half a million documents; the small one
-reads billions. FineWeb-Edu is the best-known instance. Llama-3-70B-Instruct
-scored 450,000 FineWeb documents under an additive rubric, a regression head
-on a frozen encoder of 109M parameters learned the scores, and the corpus
-keeps the documents whose rounded prediction is at least 3. DCLM (Li et al.,
-2024) instead trained a fastText classifier to separate instruction-style text
-and well-rated answers from a forum of explanations from random web pages, and
-kept the top tenth of its pool by that classifier's score. Nemotron-CC (Su et
-al., 2024) combines several classifiers and sorts documents into quality
-buckets, which a mixture can weight separately instead of cutting at one
-threshold.
+规则和困惑度过滤器用易于计算却离我们在意的东西很远的统计量定义质量。分类器的配方则把定义搬进了文字。某人写下一份评分标准，一个大模型把它应用到一批文档的样本上，一个小模型学会从一个文档预测大模型的分数，小模型预测上的一个阈值从语料中选出文档。大模型大约读五十万篇文档；小模型读数十亿篇。FineWeb-Edu 是最有名的实例。Llama-3-70B-Instruct 在一份累加式评分标准下给 450,000 篇 FineWeb 文档打分，一个冻结的 109M 参数编码器上的回归头学会了这些分数，语料保留四舍五入预测至少为 3 的那些文档。DCLM（Li et al., 2024）则训练一个 fastText 分类器，把指令式文本和论坛里高质量的回答与随机网页区分开，并按该分类器的分数保留其池中前十分之一。Nemotron-CC（Su et al., 2024）组合若干分类器，把文档分进质量桶（quality buckets），供混合权重另行加权，而不是只在单一阈值上切割。
 
-The rubric is the definition. FineWeb-Edu's asks whether "the page has a high
-educational value and could be useful in an educational setting for teaching
-from primary school to grade school levels", and awards points one at a time:
-a first for "some basic information relevant to educational topics", a third
-if the extract "is appropriate for educational use and introduces key concepts
-relevant to school curricula", a fifth only if it "is outstanding in its
-educational value". A page about hiring engineers earns at most the first
-point, however well it is written. `EDU_RUBRIC` holds the released prompt word
-for word; the extract it scores is a document's first 1,500 characters.
+评分标准就是定义本身。FineWeb-Edu 的那份问的是"该页面是否具有很高的教育价值，并能在从小学到中学阶段的教育场景中用于教学"，并逐项给分：给"与教育主题相关的一些基础信息"一分；给"适合教育用途并引入与学校课程相关的关键概念"的摘录三分；只有"在其教育价值上出类拔萃"才给五分。招聘工程师的一页写得再好，至多得第一分。`EDU_RUBRIC` 一字不差地保存已发布的提示词；它打分的摘录是文档的前 1,500 个字符。
 
 ```{.python .input #quality-filtering-label-def}
 %%tab pytorch
@@ -824,34 +630,9 @@ def edu_label_scores(model, tokenizer, prompts, batch_size=16, *,
 
 ```
 
-The released protocol asks the model to write a justification of up to 100
-words and then "Educational score: N". Generating a hundred words per document
-is the slow part, and parsing them is fragile, so we skip it.
-`edu_label_scores` starts the model's answer with the text
-`Educational score: ` and reads, from one forward pass, the probabilities of
-the six digits as the next token. The label is the most probable digit, and
-the *expected score* $\sum_d d\,p(d) / \sum_d p(d)$ keeps the model's
-uncertainty as a number between 0 and 5. One detail matters more than it
-looks. The released format puts two spaces before the digit, so a model may
-write a second space and then the digit. With `extra_space` the probability
-of digit $d$ is $p(d) + p(\textrm{space})\, p(d \mid \textrm{space})$; for
-Qwen3.8-27B that second path holds about 15% of the probability, and ignoring
-it would change about one label in a hundred.
+已发布的流程要求模型先写一段最长 100 字的理由，再写"Educational score: N"。每篇文档生成一百个词是慢的部分，而解析它们又脆弱，于是我们跳过这一步。`edu_label_scores` 让模型的回答以 `Educational score: ` 开头，并通过一次前向传播读出六个数字作为下一个 token 的概率。标签是最可能的那个数字，而*期望分数* $\sum_d d\,p(d) / \sum_d p(d)$ 把模型的不确定性保留为一个 0 到 5 之间的数。一个细节比看上去更重要：已发布的格式在数字之前放两个空格，所以模型可能先写一个空格再写数字。启用 `extra_space` 后，数字 $d$ 的概率为 $p(d) + p(\textrm{space})\, p(d \mid \textrm{space})$；对 Qwen3.8-27B 而言这条第二路径约占 15% 的概率，忽略它会改变约百分之一的标签。
 
-The labeller is Qwen3.8-27B in RedHat's W4A16 build, with weights stored in 4
-bits and activations computed in 16 (:numref:`sec_lm_gptq`), which fits on
-one 24 GB RTX 4090 where the 54 GB of its bf16 weights would not. A vLLM
-server holds one copy per GPU, and `edu_label_scores_served` sends it the same
-token ids that `edu_label_scores` would feed a local model. Each server takes
-one request at a time. That is slower than it needs to be, and it is
-deliberate. A server that batches concurrent requests changes the order of its
-floating-point additions with the batch, so the probabilities of a prompt
-depend on which other prompts share its batch, and a near tie can flip its
-label. One request at a time, every server returns the same bits for the same
-prompt
-(:numref:`sec_lm_deterministic_inference` explains why). A build reads the
-labels, checks the provenance stored with them, and prints the pilot's check:
-32 prompts scored again on another server, in reverse order.
+标注模型是 Qwen3.8-27B 的 RedHat W4A16 构建版本，权重以 4 位存储、激活以 16 位计算（:numref:`sec_lm_gptq`），从而能放进一块 24 GB 的 RTX 4090，而它 54 GB 的 bf16 权重放不进去。每个 GPU 上由一台 vLLM 服务器持有一份，`edu_label_scores_served` 发给它的正是 `edu_label_scores` 本会喂给本地模型的那些 token id。每台服务器一次只接一个请求。这比需要的慢，而且是有意的。一台对并发请求做批处理的服务器会改变其浮点加法的顺序，于是某个提示词的概率取决于与它同批的其他提示词，接近的平票就可能翻转标签。一次一个请求，每台服务器对同一提示词都返回同样的比特（为什么这样做，:numref:`sec_lm_deterministic_inference` 有解释）。构建读取标签，校验随标签保存的来源信息，并打印试运行的核查：在另一台服务器上、以倒序对 32 个提示词重新打分。
 
 ```{.python .input #quality-filtering-label-live}
 %%tab pytorch
@@ -874,17 +655,7 @@ else:  # the labeller runs on four GPUs: a build reads its labels
           f'{np.mean(P1.argmax(1) == P.argmax(1)):.3f}')
 ```
 
-The check agrees to the last printed digit. The labels were made once, in
-three parts that `D2L_RERUN` can regenerate: `edu-label-pilot` labels the
-2,000 test rows, and `edu-label-0` and `edu-label-1` the 18,000 training and
-2,000 validation rows. Four servers, one per RTX 4090, labelled all 22,000
-rows in about an hour. The pilot does one more thing. It asks the model for a
-justification-first answer on each test row, under the released protocol, and
-counts what the model writes between the colon and the digit: 1,970 of the
-2,000 answers use one space and 30 use two, which fixed `SCORE_PREFIX` with
-one space and kept the correction for a second. The same answers are a second
-annotation of the test rows by the same model, which the label-noise ceiling
-below needs.
+核查 agreement 到打印出的最后一位。标签只做了一次，分成 `D2L_RERUN` 可以重新生成的三个部分：`edu-label-pilot` 标注 2,000 行测试行，`edu-label-0` 和 `edu-label-1` 标注 18,000 行训练行和 2,000 行验证行。四台服务器，每块 RTX 4090 一台，约一小时标完全部 22,000 行。试运行还多做了一件事：按已发布流程要求模型在每行测试行上先给理由再给分，并统计模型在冒号和数字之间写的内容：2,000 个回答中有 1,970 个用一个空格，30 个用两个，这把 `SCORE_PREFIX` 定为一个空格，同时保留对第二个空格的修正。这些回答还是同一模型对测试行的第二次标注，下面标签噪声上限一节需要它。
 
 ```{.python .input #quality-filtering-label-regen}
 %%tab pytorch
@@ -1005,15 +776,7 @@ if RERUN & set(LABEL_PARTS):
               f'{hashlib.sha1(open(ANNOT_FILE, "rb").read()).hexdigest()}')
 ```
 
-Our labels come from a newer model than FineWeb-Edu's. The 22,000 documents
-are a sample of the released annotations, so each one also carries the score
-that Llama-3-70B-Instruct gave it in 2024 under the same prompt. Comparing the
-two is easy and easy to misread. Agreement with one labeller cannot show which
-labels are better: where two labellers disagree, either may be wrong, and a
-third model would only add a third opinion. Here the comparison is
-descriptive. It tells us how the two models use the scale, and whether they
-order documents alike; exercise :exref:`ex_lm_quality-two-labellers` compares
-the filters that the two labellers produce.
+我们的标签来自比 FineWeb-Edu 更新的一款模型。这 22,000 篇文档是已发布标注的一个样本，所以每一篇也带着 Llama-3-70B-Instruct 在 2024 年用同一提示词给出的分数。比较两者很容易，也很容易误读。与一个标注者的 agreement 不能说明哪个标签更好：两个标注者分歧之处，谁都可能错，第三个模型只会再多一个意见。这里的比较是描述性的。它告诉我们两个模型如何使用评分尺度，以及它们是否对文档排序一致；练习 :exref:`ex_lm_quality-two-labellers` 比较两个标注者各自产出的过滤器。
 
 ```{.python .input #quality-filtering-agreement}
 %%tab pytorch
@@ -1119,28 +882,11 @@ R['agreement'] = dict(n=len(lab), exact=np.mean(q == l), qwk=qwk,
                       digit_mass=[np.median(mass), np.quantile(mass, 0.01)])
 ```
 
-The two models use the scale very differently. Llama-3-70B gives a score of 3
-or more to about 9% of the documents, Qwen3.8-27B to about 1.4%; at 2 or more
-the shares are 31% and 6%. The cross-tabulation shows a shift of about one
-point. Of the 1,610 documents that Llama scored 3, Qwen scored 837 as 1, 634
-as 2 and 138 as 3. Yet the two order documents alike: the Spearman
-correlation of Qwen's expected score with Llama's score is about 0.76, with a
-narrow interval. The binary agreement at the threshold, a Cohen's kappa of
-0.24, is low because the two cut their scales at different places; cutting
-Qwen's expected score so that it keeps Llama's share raises the kappa to 0.65.
-The disagreement is mostly one of scale, not of ranking.
+两个模型使用尺度的方式截然不同。Llama-3-70B 给约 9% 的文档打 3 分及以上，Qwen3.8-27B 只给约 1.4%；在 2 分及以上处，两比例分别为 31% 和 6%。交叉表显示约一分的整体偏移。Llama 打了 3 分的 1,610 篇文档中，Qwen 给 837 篇打 1 分、634 篇打 2 分、138 篇打 3 分。然而两个模型给文档排序的方式一致：Qwen 期望分数与 Llama 分数的 Spearman 相关约 0.76，区间很窄。阈值处的二元 agreement 只有 0.24 的 Cohen kappa，偏低是因为两者把尺度切在不同的位置；把 Qwen 的期望分数切到保留 Llama 比例的位置，kappa 就升到 0.65。分歧主要是尺度上的，而非排序上的。
 
-We keep the rubric's own cut, a score of 3 or more on Qwen's scale, as this
-section's definition of "educational". On the stricter scale that makes a
-stricter filter than FineWeb-Edu's, and the threshold cells below say how much
-it keeps.
+我们沿用评分标准自己的切法——Qwen 尺度上 3 分及以上——作为本节"教育性"的定义。在这个更严的尺度上，它比 FineWeb-Edu 的过滤器更严，下面的阈值单元格说明它保留多少。
 
-The second protocol measures something else, the stability of one model's
-labels. Asked to justify first, the same Qwen3.8-27B gives the same score on
-only half of the test rows, mostly by moving 1s to 0s, yet agrees on the
-binary decision at 3 with a kappa of 0.66. Its scores run lower: 1.05% of the
-rows reach 3, against 1.80% under the digit protocol. The next cell fixes
-Qwen's scores as the training labels and splits the rows.
+第二种流程度量的则是另一件事：单个模型标签的稳定性。同一台 Qwen3.8-27B 被要求先给理由时，只在一半的测试行上给出相同分数，主要是把 1 分改成 0 分，但在 3 分的二元判断上 agreement 达到 kappa 0.66。它的分数偏低：达到 3 分的行占 1.05%，而数字流程下为 1.80%。下一个单元格把 Qwen 的分数固定为训练标签并切分各行。
 
 ```{.python .input #quality-filtering-labels-choice}
 %%tab pytorch
@@ -1160,12 +906,7 @@ SPLIT = {k: ANNOT[ANNOT.split == k].reset_index(drop=True)
 print({k: len(v) for k, v in SPLIT.items()})
 ```
 
-The small model is a frozen embedder with a linear head. `embed_docs` encodes
-each document's first 512 tokens with Qwen3-Embedding-0.6B and pools as in
-:numref:`sec_lm_text_embeddings`: it takes the vector of the last token, pads
-on the left so that the last token is always a real one, and adds no
-instruction, which Qwen's embedders reserve for queries. The vectors have unit
-length and are stored in 16 bits.
+小模型是一个冻结的嵌入模型加一个线性头。`embed_docs` 用 Qwen3-Embedding-0.6B 编码每篇文档的前 512 个 token，并按 :numref:`sec_lm_text_embeddings` 的方式做池化：取最后一个 token 的向量，在左侧填充使最后一个 token 永远是真实的，并加上指令——那是 Qwen 的嵌入模型为查询保留的。向量长度为 1，以 16 位存储。
 
 ```{.python .input #quality-filtering-embed-def}
 %%tab pytorch
@@ -1190,13 +931,7 @@ def embed_docs(texts, model_id='Qwen/Qwen3-Embedding-0.6B', max_len=512,
     return Z.numpy().astype(np.float16)
 ```
 
-The vectors of the 22,000 labelled documents and the 20,000 stream documents
-are registered, together with the released classifier's scores for the same
-documents. The crawl documents' vectors cannot be hosted, so a build computes
-them once and caches them locally. Two live checks guard the registered
-vectors: 64 test documents are embedded again, by `embed_docs` and by the
-sentence-transformers library, and both must match the registered vectors to a
-cosine of 0.999.
+22,000 篇标注文档和 20,000 篇流文档的向量已注册，连同已发布分类器对同一批文档的分数。爬取文档的向量不能托管，所以构建时算一次并在本地缓存。两道实时校验守着这些已注册向量：64 篇测试文档分别由 `embed_docs` 和 sentence-transformers 库重新嵌入，两者的余弦都必须与已注册向量匹配到 0.999。
 
 ```{.python .input #quality-filtering-embed}
 %%tab pytorch
@@ -1274,21 +1009,9 @@ print('c0 vectors:', f'{len(C0):,} from the local cache or this run'
       'are read from the registered flags')
 ```
 
-Both match to a cosine of 0.9998 or better. The other line of the output
-matters as well: 29 of the 64 texts are longer than 512 tokens, so our
-classifier, like the released one, judges a long document by its beginning.
+两者都匹配到 0.9998 或更好。输出里的另一行同样重要：64 段文本中有 29 段超过 512 个 token，所以我们的分类器和已发布的一样，是用开头来判断一篇长文档的。
 
-On fixed vectors the classifier is a linear model and trains in seconds.
-`fit_quality_head` fits either a regression on the score, as the released
-classifier does, or a logistic regression on the binary label "score at least
-3", the two-class case of the softmax regression of :numref:`sec_softmax`.
-Both use full-batch AdamW, starting from zero weights and the best constant.
-`HashedBagClassifier` is the model of fastText (Joulin et al., 2017), the
-classifier that DCLM used, written in PyTorch. The word unigrams and bigrams of
-a document are hashed into a table of about a million embeddings, their
-vectors are averaged, and the average is mapped to a logit. It needs neither a
-GPU nor a pretrained model, which makes it the path for a reader without
-either.
+在固定的向量上，分类器就是一个线性模型，几秒即可训练完。`fit_quality_head` 既可拟合分数上的回归——和已发布分类器一样——也可拟合二元标签"分数至少为 3"上的逻辑回归，即 :numref:`sec_softmax` 中 softmax 回归的两类情形。两者都用全批量 AdamW，从零权重和最优常数开始。`HashedBagClassifier` 是 fastText（Joulin et al., 2017）的模型——DCLM 用过的那个分类器——用 PyTorch 写成。一篇文档的一元词和二元词被哈希进一张约一百万个嵌入的表，取向量的平均，再把平均值映射为一个 logit。它既不需要 GPU 也不需要预训练模型，这使它成为没有这两者的读者可走的那条路。
 
 ```{.python .input #quality-filtering-heads-def}
 %%tab pytorch
@@ -1357,15 +1080,7 @@ class HashedBagClassifier(nn.Module):
         return self.out(self.bag(ids, offsets))
 ```
 
-The next cell trains the two heads on the training rows and the bag on their
-texts, and reads the released classifier's registered scores. Each classifier
-gets its own threshold $t^*$, the one with the best F1 on the validation rows;
-the test rows serve only for the final numbers. Choosing the threshold on the
-test labels would report the best of 400 tries as if it were a single one. The
-validation and test rows are the released classifier's own hold-out, which we
-reproduced from its training code (a stratified 90/10 split with seed 42; the
-reproduced hold-out gives the confusion matrix on the classifier's card up to
-rounding), so the comparison is out of sample for the released classifier too.
+下一个单元格用训练行训练两个头，用它们的文本训练词袋，并读取已发布分类器已注册的分数。每个分类器都有自己的阈值 $t^*$，即在验证行上 F1 最好的那个；测试行只用于最终数字。在测试标签上选阈值会把 400 次尝试里最好的一次当成只有一次。验证行和测试行是已发布分类器自己的留出集，我们从它的训练代码复现而来（按种子 42 做分层 90/10 划分；复现的留出集给出的混淆矩阵与分类器卡片上的矩阵只差舍入），所以对已发布分类器而言这同样是样本外比较。
 
 ```{.python .input #quality-filtering-heads}
 %%tab pytorch
@@ -1450,21 +1165,9 @@ assert gap.max() < (0.05 if GPU else 0.1)
 R['thresholds'] = T_STAR
 ```
 
-The thresholds already say something. The regression head's $t^*$ is about
-1.6, far below the label's 3. Each document has one label, but a linear head
-on a frozen vector cannot tell every document apart, and under squared loss it
-predicts the mean score of the documents it confuses with one another. With
-only 1.4% of the labels at 3 or more, a group of such documents hardly ever
-has a mean near 3. The head's predictions bunch between 0 and 2, and its
-threshold has to be read on that scale. The released
-classifier, trained on Llama's more generous scale, gets a threshold of about
-2.9 against Qwen's labels. The last line checks the released classifier live
-on the 2,000 test rows: its scores differ from the registered ones by at most
-0.016.
+阈值本身已经说明了问题。回归头的 $t^*$ 约为 1.6，远低于标签的 3。每篇文档只有一个标签，但冻结向量上的线性头无法把每一篇都区分开，在平方损失下它预测的是被它混淆的那批文档的平均分数。既然只有 1.4% 的标签在 3 分及以上，这样一批文档的均值几乎不可能接近 3。头的预测集中在 0 到 2 之间，其阈值必须在这个尺度上读。已发布分类器在 Llama 更宽松的尺度上训练，面对 Qwen 的标签得到约 2.9 的阈值。最后一行在 2,000 行测试行上实时校验已发布分类器：其分数与已注册分数最多差 0.016。
 
-The table compares the four classifiers on the test rows. The second half of
-it has an F1 and an AUC against each labeller's binary label, and an
-interval for the F1 against Qwen's.
+这张表在测试行上比较四个分类器。表的后半部分给出对两个标注者各自二元标签的 F1 与 AUC，以及对 Qwen 标签的 F1 的区间。
 
 ```{.python .input #quality-filtering-clf-table}
 %%tab pytorch
@@ -1520,40 +1223,16 @@ R['classifiers'] = CLF.drop(columns='ms_per_doc').to_dict('records')
 R['f1_diff'] = [d_f1, lo, hi]
 ```
 
-The test rows hold only 36 positives among 2,000, so every F1 carries an
-interval about 0.12 wide on either side, and the table has to be read with
-it. Against Qwen's labels the regression head reaches an F1 of 0.44 and the
-logistic head 0.56; their intervals overlap, and we do not rank them. The
-hashed bag is clearly worse, at 0.26. The area under the ROC curve, which
-asks only whether positives score above negatives, is easier to read: the
-three embedding classifiers all reach about 0.98, the bag 0.90. The trained
-part of our heads is 1,025 numbers on top of a frozen 0.6B-parameter
-embedder; the bag's 67 million parameters are almost all its hash table; the
-released classifier's 109 million are a frozen encoder and a small head. The
-embedder is the slow part, a few milliseconds per document on a GPU and
-several times the released classifier's smaller encoder.
+2,000 行测试行中只有 36 个正例，所以每个 F1 都带一个约 ±0.12 的区间，读表时必须带着它看。对 Qwen 的标签，回归头达到 F1 0.44，逻辑头 0.56；两者区间重叠，我们不为之排序。词袋明显更差，为 0.26。ROC 曲线下面积（AUC），它只问正例是否排在负例之上，更好读：三个嵌入分类器都达到约 0.98，词袋为 0.90。我们两个头的可训练部分只是在冻结的 0.6B 参数嵌入模型之上加了 1,025 个数；词袋的 6,700 万参数几乎全在它的哈希表里；已发布分类器的 1.09 亿参数是一个冻结编码器加一个小头。嵌入模型是慢的部分，在 GPU 上每篇文档几毫秒，且数倍于已发布分类器那个更小的编码器。
 
-The comparison that matters is our head against the released classifier. The
-paired bootstrap over test rows gives an F1 difference of $-0.02$ with an
-interval from $-0.14$ to $+0.09$, and no difference in accuracy. On Qwen's
-labels, a classifier trained on Llama's labels does as well as one trained on
-Qwen's, which is what a shared ranking predicts: each threshold absorbs its
-labeller's scale. On Llama's labels the released classifier is ahead (an F1
-of 0.54 against 0.42), as it should be on the labels it learned.
+真正要紧的比较是我们这个头与已发布分类器。在测试行上的配对自助法给出 F1 差为 $-0.02$，区间从 $-0.14$ 到 $+0.09$，准确率上也无差异。在 Qwen 的标签上，用 Llama 标签训练的分类器与用 Qwen 标签训练的做得一样好——这正是共享排序所预测的：每个阈值吸收其标注者的尺度。在 Llama 的标签上，已发布分类器领先（F1 0.54 对 0.42），正如它在自己学过的标签上应有的表现。
 
-### Label Noise and the F1 Ceiling
+### 标签噪声与 F1 上限
 :label:`subsec_lm_quality_ceiling`
 
-How high could any classifier score on these labels? The labels are noisy, and
-a classifier that knew the truth would still be marked wrong wherever the
-labeller was. Two short derivations make this precise.
+在这些标签上，分类器最高能得多少分？标签带噪声，一个知道真相的分类器在标注者出错之处仍会被判错。两段简短的推导把这说清楚。
 
-Write $\pi$ for the share of positive labels, $\textrm{TPR}$ for the share of
-positives that the classifier keeps (its recall), and $\rho$ for the share of
-all documents it keeps, the *retained fraction*. The kept positives make up a
-share $\pi\,\textrm{TPR}$ of all documents, so the precision is
-$\pi\,\textrm{TPR}/\rho$, and the harmonic mean of precision $P$ and recall
-$R$ simplifies to
+记 $\pi$ 为正标签的比例，$\textrm{TPR}$ 为分类器保留的正例比例（即召回率），$\rho$ 为它保留的文档占全部文档的比例，即*保留比例*（retained fraction）。被保留的正例占全部文档的 $\pi\,\textrm{TPR}$，所以精确率为 $\pi\,\textrm{TPR}/\rho$，于是精确率 $P$ 与召回率 $R$ 的调和均值化简为
 
 $$
 \textrm{F1} = \frac{2PR}{P + R}
@@ -1562,17 +1241,9 @@ $$
 $$
 :eqlabel:`eq_lm_quality_f1_retention`
 
-The F1 depends on the threshold only through the recall and the retained
-fraction. At a fixed recall it falls as the filter keeps more, and the best a
-filter can do is to keep exactly the positives, $\rho = \pi$ with
-$\textrm{TPR} = 1$.
+F1 只通过召回率和保留比例依赖阈值。在固定召回率下，保留越多 F1 越低，而过滤器能做的最好情形就是恰好保留全部正例，即 $\rho = \pi$ 且 $\textrm{TPR} = 1$。
 
-Now let each document have a true label $y^*$, positive with probability
-$\pi^*$, and let the labeller flip it with probability $\eta$ in either
-direction, independently of the document. A classifier that predicts $y^*$
-perfectly keeps the true positives, and a share $1 - \eta$ of them carries a
-positive label, so its precision against the labels is $1 - \eta$. Its recall
-is the share of positive labels that belong to true positives:
+现在让每篇文档有一个真标签 $y^*$，以概率 $\pi^*$ 为正；标注者以概率 $\eta$ 把它翻转，方向任一，且与文档无关。一个完美预测 $y^*$ 的分类器保留全部真正例，其中 $1 - \eta$ 的份额带着正标签，所以它对标签而言的精确率是 $1 - \eta$。它的召回率是正标签中属于真正例的比例：
 
 $$
 R_{\max} = \frac{\pi^*(1-\eta)}{\pi^*(1-\eta) + (1-\pi^*)\,\eta},
@@ -1581,34 +1252,11 @@ R_{\max} = \frac{\pi^*(1-\eta)}{\pi^*(1-\eta) + (1-\pi^*)\,\eta},
 $$
 :eqlabel:`eq_lm_quality_f1_ceiling`
 
-No classifier does better against these labels: the flips do not depend on
-the document, so nothing in the document can predict them. The recall is
-where a rare class suffers. Its denominator adds the negatives flipped to
-positive, $(1-\pi^*)\eta$, to the true positives, $\pi^*(1-\eta)$, and when
-positives are 1% of the documents, a flip rate of 0.5% already makes a third
-of the positive labels flipped negatives that no classifier can find.
+在这些标签面前没有分类器能做得更好：翻转与文档无关，所以文档中的任何东西都无法预测翻转。召回率是稀有类别受害的地方。它的分母把翻成正例的负例 $(1-\pi^*)\eta$ 加到真正例 $\pi^*(1-\eta)$ 上；当正例只占文档的 1% 时，0.5% 的翻转率就已经让三分之一的正标签是任何分类器都找不到的翻转负例。
 
-To use the ceiling we need $\eta$. Two annotations of the same documents that
-flip independently, symmetrically and at the same rate disagree with
-probability $d = 2\eta(1-\eta)$, so $\eta = (1 - \sqrt{1 - 2d})/2$, and the
-observed share of positives, $\pi^*(1 - 2\eta) + \eta$, then gives $\pi^*$.
-The same model makes a prediction that can be checked before any estimate:
-both annotations have the same expected share of positives. We have two
-candidates for the second annotation, and the check applies to both. Llama's
-labels fail it by a wide margin, 9.1% positive against Qwen's 1.4%, a
-difference of scale rather than of noise. Qwen's own justification-first
-answers on the test rows fail it as well, less obviously: 1.05% positive
-against 1.80% under the digit protocol. The ceiling that the cell computes
-from them is therefore the value under a symmetric model that our data do not
-support, and we read it beside a number that needs no model of the noise: the
-F1 of one protocol scored against the other. The symmetric estimate is also
-optimistic. Errors that both protocols of one model share are invisible to it,
-so the true ceiling is lower. A classifier above the ceiling would therefore
-be a warning sign: it would mean that the flips do depend on the document, and
-that the classifier has learned its labeller's systematic errors.
+要用这个上限还需要 $\eta$。同一批文档的两次独立、对称、同翻转率的标注，其分歧概率为 $d = 2\eta(1-\eta)$，于是 $\eta = (1 - \sqrt{1 - 2d})/2$，再用观察到的正例比例 $\pi^*(1 - 2\eta) + \eta$ 便得到 $\pi^*$。同一模型做出的预测还有一个在任何估计之前就能检查的推论：两次标注的正例比例应当相同。第二次标注我们有两个候选，这个检查对两者都适用。Llama 的标签以巨大差距未通过检查：正例 9.1% 对 Qwen 的 1.4%，这是尺度之差，而非噪声之差。Qwen 自己在测试行上的先理由后打分的回答同样未通过，只是不那么明显：正例 1.05% 对数字流程下的 1.80%。因此这个单元格从它们算出的上限，是我们的数据并不支持的对称模型下的取值，我们要把它与一个不需要噪声模型的数字并排读：一种流程对另一种流程打分的 F1。对称估计本身还偏乐观：一个模型的两种流程共享的错误对它不可见，所以真实的上限更低。因此，高于上限的分类器是一个警报：它意味着翻转确实依赖于文档，且分类器学到了其标注者的系统性错误。
 
-The cell checks the identity at 50 thresholds and the ceiling against a
-simulation of a million documents, then estimates $\eta$ and the ceiling.
+单元格在 50 个阈值处检查该恒等式，并用一百万篇文档的模拟检查上限，然后估计 $\eta$ 和上限。
 
 ```{.python .input #quality-filtering-ceiling}
 %%tab pytorch
@@ -1692,41 +1340,12 @@ R['ceiling'] = dict(identity_gap=gap, simulation=rows,
                                                              .all()))
 ```
 
-The identity holds to rounding error, and the closed form agrees with the
-simulation at three noise levels. The two protocols disagree on 19 of the
-2,000 test rows, which under the symmetric model gives $\eta \approx 0.005$
-and a ceiling F1 of about 0.80, with an interval from 0.68 to 0.89. The
-disagreements themselves reject that model. In 17 of the 19, the digit
-protocol scores 3 or more and the justification-first protocol less; if the
-two directions were equally likely, a split at least this uneven would occur
-less than once in a thousand. The number that needs no noise model comes from
-the cross-tabulation of the two protocols printed earlier: 36 positives under
-the digit protocol, 21 under the justification-first protocol, 19 under both.
-One protocol scored against the other therefore reaches an F1 of
-$2 \cdot 19 / (36 + 21) \approx 0.67$, which says how well Qwen3.8-27B
-reproduces its own labels when it is asked a second way. All four classifiers
-are below the 0.80, and their F1 values, 0.26 to 0.56, are below the 0.67 as
-well, although the logistic head's interval, which reaches 0.68, does not
-exclude it. Label noise thus accounts for part of the classifiers' errors,
-and with 36 positives no estimate of it is precise. An exercise asks for the
-ceiling under asymmetric noise.
+恒等式在舍入误差内成立，闭式解与三种噪声水平下的模拟一致。两种流程在 2,000 行测试行上分歧 19 行，在对称模型下这给出 $\eta \approx 0.005$ 和约 0.80 的上限 F1，区间从 0.68 到 0.89。分歧本身否定了那个模型：19 个里有 17 个是数字流程给 3 分及以上而先理由流程给得更低；若两个方向同样可能，出现至少这么不均匀的划分的概率不足千分之一。不需要噪声模型的那个数字来自前面打印的两流程交叉表：数字流程下 36 个正例，先理由流程下 21 个，两者共有 19 个。于是一种流程对另一种打分的 F1 达到 $2 \cdot 19 / (36 + 21) \approx 0.67$，它说明 Qwen3.8-27B 换一种问法时能在多大程度上复现自己的标签。四个分类器都低于 0.80，它们的 F1 值 0.26 到 0.56 也低于 0.67，尽管逻辑头的区间（到达 0.68）并不排除它。标签噪声由此解释了分类器的一部分错误，而 36 个正例之下任何估计都不精确。一道练习要求推导非对称噪声下的上限。
 
-## Choosing a Threshold
+## 选择阈值
 :label:`subsec_lm_quality_threshold`
 
-A threshold turns a score into a decision, and the right one depends on what
-the corpus is for. On the validation rows, $t^*$ maximizes the F1, which
-weighs precision and recall alike. Read through
-:eqref:`eq_lm_quality_f1_retention`, every threshold is also a retained
-fraction, and the retained fraction is what a pretraining run cares about:
-multiplied by the size of the crawl, it gives the tokens left to train on. A
-run limited by data, which would otherwise repeat its tokens
-(:numref:`sec_lm_budgets`), should keep more and accept a lower precision. A
-run limited by compute, which will never read all of its data anyway, can
-afford a high threshold and spend its steps on the best documents. The cell
-plots precision, recall and F1 against the retained fraction on the test
-rows, converts each classifier's $t^*$ into the shares of stream documents
-and tokens it keeps, and sweeps the regression head's cut.
+阈值把分数变成决策，而正确的阈值取决于语料的用途。在验证行上，$t^*$ 最大化 F1，而 F1 同等看待精确率与召回率。通过 :eqref:`eq_lm_quality_f1_retention` 来读，每个阈值也对应一个保留比例，而保留比例正是预训练运行关心的：乘以爬取的规模，就是可供训练的 token 数。受数据限制的运行——否则就得重复自己的 token（:numref:`sec_lm_budgets`）——应当多保留一些、接受更低的精确率。受算力限制的运行反正永远不会读完自己的数据，可以承受高阈值，把步数花在最好的文档上。这个单元格在测试行上画出精确率、召回率与 F1 对保留比例的曲线，把每个分类器的 $t^*$ 换算成它保留的流文档与 token 的比例，并扫描回归头的切点。
 
 ```{.python .input #quality-filtering-threshold}
 %%tab pytorch
@@ -1789,53 +1408,18 @@ R['retention'] = RETAIN.to_dict('records')
 R['sweep'] = SWEEP.to_dict('records')
 ```
 
-Look at the retained shares first. FineWeb-Edu's own rule, the released
-classifier's rounded score at least 3, keeps 7.1% of our stream's documents
-and about 10% of its tokens, close to the 7.26% of documents that FineWeb-Edu
-kept of the whole dump. Our head at $t^*$ keeps about 3% of the documents and
-about 5% of the tokens, roughly half of FineWeb-Edu's tokens. This is the
-strict scale at work: a score of 3 is several times rarer on Qwen's scale than
-on Llama's, and a filter that looks for it keeps less. The token shares exceed
-the document shares because the kept documents are longer than average.
+先看保留比例。FineWeb-Edu 自己的规则——已发布分类器四舍五入后至少 3 分——保留了我们的流文档的 7.1%，token 的约 10%，接近 FineWeb-Edu 对整个转储保留的 7.26%。我们的头在 $t^*$ 处保留约 3% 的文档和约 5% 的 token，大约是 FineWeb-Edu token 的一半。这就是严格尺度在起作用：在 Qwen 的尺度上 3 分比在 Llama 的尺度上罕见好几倍，寻找它的过滤器便保留得更少。token 比例高于文档比例，因为被保留的文档比平均更长。
 
-The sweep shows the trade. A cut at 1.5 keeps 5% of the documents and finds
-92% of the educational test rows, at a precision of 0.27; $t^*$ keeps 3% at a
-recall of 0.67; a cut at 2.0 keeps 0.3% at a precision of 0.64 but finds only
-a fifth of the positives. At 2.5 and above the head keeps nothing at all, for
-the reason we met with $t^*$: its predictions never reach the label's own
-threshold. Of a trillion tokens of such a dump, $t^*$ keeps about 50 billion.
-A run that needs more tokens moves the cut down and accepts that most of what
-it adds is, by the rubric, not educational.
+扫描显示了这笔交易。切在 1.5 处保留 5% 的文档，并找到 92% 的教育性测试行，精确率 0.27；$t^*$ 保留 3%，召回率 0.67；切在 2.0 处保留 0.3%，精确率 0.64，却只找到五分之一的正例。在 2.5 及以上，头什么也不保留，原因就是 $t^*$ 处遇到过的：它的预测永远到不了标签自己的阈值。一个万亿 token 的这种转储，$t^*$ 保留约 500 亿。需要更多 token 的运行会把切点下移，并接受它新加进来的大部分按评分标准并非教育性的内容。
 
-The manifest therefore stores the score, not the decision. `lm-c1-docs-v1`
-records each crawl document's predicted score to three decimals, and the
-threshold is a parameter of its stage, so :numref:`sec_lm_data_mixtures` can
-weight bands of the score as separate sources without labelling anything
-again.
+因此清单存储的是分数而非决策。`lm-c1-docs-v1` 把每篇爬取文档的预测分数记到三位小数，阈值则是该阶段的参数，于是 :numref:`sec_lm_data_mixtures` 可以把分数的各段当作独立来源加权，而不必重新标注任何东西。
 
-## Auditing Removals
+## 审计剔除
 :label:`subsec_lm_quality_audit`
 
-A filter that removes 97% of the documents will remove some kinds of pages
-more than others, and an audit asks which. It has two parts, a table of
-removal rates by group, each with an interval, and a reading of removed
-documents. We form three groupings. The country-code domain (.uk, .au, .in and
-others, against .com) is a proxy for the variety of English, and a weak one:
-much British writing lives on .com, and a .in domain says where a site is
-registered, not who wrote it. The host class sorts hosts, by rules on their
-names, into edu_gov, wiki, forum, news, blog, shop and other. The six
-FineWeb-2 languages enter under the rules only, because the classifier was
-trained on English and has nothing to say about Thai. All of it is measured
-on FineWeb's output, so the audit cannot see what FineWeb's own filters and
-deduplication removed before the stream was drawn.
+一个剔除 97% 文档的过滤器，对不同类型的页面剔除得多少会不一样，审计要问的就是哪些类型。它有两部分：一张带区间的分组剔除率表，以及对被剔除文档的阅读。我们构造三种分组。国家码域（.uk、.au、.in 等，与 .com 相对）是英语多样性的一个代理，而且是个弱代理：大量英式写作也住在 .com 上，.in 域说明的是网站在哪里注册，而不是谁写的。主机类别（host class）按名称上的规则把主机分成 edu_gov、wiki、forum、news、blog、shop 和 other。六种 FineWeb-2 语言只进入规则部分，因为分类器是在英文上训练的，对泰文无话可说。这一切都在 FineWeb 的输出上度量，所以审计看不到 FineWeb 自己的过滤和去重在抽取流之前已经删掉了什么。
 
-The intervals need care. Documents from one site are alike: they share
-templates, authors and topics, and a filter tends to decide them alike. A
-bootstrap that resamples documents treats 3,000 pages of one site as 3,000
-samples and reports an interval far too narrow. `audit_removals` resamples
-whole registered domains within each group, a *cluster bootstrap*, and marks
-groups with fewer than 100 documents or fewer than 10 domains as too few to
-report.
+区间需要小心。同一站点的文档彼此相似：它们共享模板、作者和主题，过滤器也倾向于对它们做出相似的决定。一篇对文档重采样的自助法会把同一站点的 3,000 页当作 3,000 个独立样本，报告出一个远过窄的区间。`audit_removals` 在每个组内对整个注册域重采样——即*聚类自助法*（cluster bootstrap），并把少于 100 篇文档或少于 10 个域的组标记为样本太少而不报告。
 
 ```{.python .input #quality-filtering-audit-def}
 %%tab pytorch
@@ -1876,31 +1460,9 @@ def audit_removals(df, keep, by, ref=None, n_boot=2000, cluster=None,
     return out
 ```
 
-The cell applies three decisions to the stream: the rules alone, our
-classifier alone at $t^*$, and both. For each group it reports the removal
-rate and its difference to the reference group, .com for the country codes
-and "other" for the host classes, with a cluster-bootstrap interval. It
-repeats the audit on two halves of the stream, split by registered domain so
-that no site appears in both, and keeps a finding only if its sign is the same
-in both halves. The claim under test is the one an audit exists for: that the
-combined filter removes some group at a rate that differs from the reference
-by more than the interval, and that the classifier contributes to the
-difference beyond the rules. That second part is read from the classifier-alone
-arm. On FineWeb's output the rules remove so little that the classifier-alone
-and combined arms nearly coincide.
+单元格把三种决策应用到流上：仅规则、仅我们的分类器（在 $t^*$ 处），以及两者。对每个组，它报告剔除率及其相对参照组的差——国家码的参照是 .com，主机类别的参照是 "other"——都配聚类自助区间。它还在流的两半上重复审计，按注册域切分使得任何站点都不会同时出现在两半中，只有当某个发现的符号在两半中一致时才保留它。受检验的论断正是审计为之而存在的那个：组合过滤器对某组的剔除率与参照相差超过区间，并且分类器在规则之外对该差异有所贡献。后一半从"仅分类器"一臂读出。在 FineWeb 的输出上，规则剔除得如此之少，以至于仅分类器臂与组合臂几乎重合。
 
-Why should anyone care which groups lose more? A filter keyed on a
-classifier's score is a covariate shift by construction: it changes the
-distribution of the inputs a model trains on, in the direction of whatever the
-classifier was trained to prefer (:numref:`sec_environment-and-distribution-shift`).
-Gururangan et al. (2022) found that the filter used for GPT-3, a classifier
-trained to tell curated text from random web pages, preferred articles from
-the newspapers of American high schools in larger, wealthier and more urban
-areas. Dodge et al. (2021) found that C4's list of banned words removed
-disproportionately much text in African-American and Hispanic-aligned
-English, and text that mentions gay and lesbian people. Neither filter was
-designed to do this. Both did it because their notion of quality was learned
-from text that was not drawn evenly from the people who write.
+为什么要在意哪些组丢得更多？以分类器分数为关键的过滤器从构造上就是一次协变量偏移：它改变了模型训练输入的分布，方向朝着分类器被训练去偏好的东西（:numref:`sec_environment-and-distribution-shift`）。Gururangan et al. (2022) 发现 GPT-3 所用的过滤器——一个学会区分精选文本与随机网页的分类器——偏爱来自更大、更富裕、更城市化地区的美国高中报纸的文章。Dodge et al. (2021) 发现 C4 的禁词表剔除了不成比例多的非裔与拉丁裔英文文本，以及提及同性恋人群的文本。两个过滤器都不是被设计成这样做的。它们这样做，是因为各自的质量观念是从没有均匀取自全体写作人群的文本中学来的。
 
 ```{.python .input #quality-filtering-audit}
 %%tab pytorch
@@ -1979,42 +1541,9 @@ R['audit'] = dict(table=show[cols].to_dict('records'), too_few=few,
                   halves=S.half.value_counts().sort_index().to_dict())
 ```
 
-The overall rates frame everything else: the rules remove 1.6% of the stream,
-the classifier 97.2%. Two groups pass every test. The classifier removes .au
-pages at a rate 1.9 points higher than .com pages, with an interval from 0.9 to
-2.7 points and the same sign in both halves, and shop hosts at a rate 2.6
-points higher than other hosts. A difference of two points matters more than it
-seems, because what reaches the corpus is what the filter keeps: about 3% of
-.com pages against about 1% of .au pages, 6 of the 544, so Australian sites
-enter the corpus at roughly a third of the rate of .com sites. Six pages are
-few, so the third is a rough figure; the interval on the difference is the
-measured statement. The shops are the rubric working
-as written, since product pages teach little. The rules have one finding of
-their own: they remove news pages 1.4 points less often than other pages, in
-both halves. The other country codes show differences whose intervals include
-zero, and .ie, .ng, .ph and the wiki hosts are too few to report. These data
-cannot say why .au differs. The country code is a weak proxy, and the finding
-is a reason to read .au removals, not a conclusion about Australian English.
+总体比率是理解其余一切的前提：规则剔除流的 1.6%，分类器剔除 97.2%。两组通过了全部检验。分类器剔除 .au 页面的比率比 .com 页面高 1.9 个百分点，区间从 0.9 到 2.7 个百分点且两半符号一致；shop 主机比 other 主机高 2.6 个百分点。两三个点的差异比看上去更重要，因为进入语料的是过滤器留下的东西：.com 页面约留下 3%，.au 页面约留下 1%，即 544 中的 6，于是澳大利亚站点以大约 .com 站点三分之一的比率进入语料。6 页太少，所以"三分之一"只是个粗数；区间才是有测量意义的表述。shop 的结果是评分标准按字面生效，因为商品页面教不了什么。规则有一个自己的发现：它们剔除新闻页面的比率比其他页面低 1.4 个百分点，且两半一致。其余国家码的差异区间都包含零，.ie、.ng、.ph 和 wiki 主机因样本太少而不报告。这些数据说不出 .au 为何不同。国家码是个弱代理，这个发现是去读 .au 剔除内容的理由，而不是关于澳式英语的结论。
 
-Rates say how much each group loses, not whether the losses are mistakes. For
-that, someone has to read removed pages. We draw 100 documents that our
-classifier removed and the rules kept, all with a score within 0.3 of $t^*$,
-where a mistake is most likely, and 100 that the rules removed, whatever the
-classifier decided. The labels do not come from people. They come from
-Qwen3.8-27B again, this time as a judge with its reasoning switched on, under
-a two-line rubric that asks a different question from the training rubric:
-would a reader want this page in a general-purpose training corpus? The
-reasoning has no budget. A budget of, say, a thousand tokens can stop the
-model in mid-thought and force a verdict it has not reached, so each reply may
-use up to 12,000 tokens of the 16,384-token context; in practice the replies
-were short, and none was cut off. Unlike the labeller, the judge takes ten
-requests per server at a time, which makes the review faster but not
-reproducible to the bit: batching changes the arithmetic, as we saw above,
-so a regenerated review can change the verdicts of pages near a tie. The
-review is not independent of the filter it checks, since the same model wrote
-the training labels, and a human reading of the same 200 pages would be the
-stronger test. The cell reports the share of each arm labelled "drop", the
-*removal precision*, with a Wilson interval, and prints five of the pages.
+比率只说明每个组丢了多少，不说明丢失是否是错误。要回答后者，得有人去读被剔除的页面。我们抽出 100 篇被我们的分类器剔除而规则保留的文档——全部都落在 $t^*$ 的 0.3 之内，即错误最可能发生的地方——再抽 100 篇被规则剔除的文档，无论分类器如何决定。标签不来自人。它们又来自 Qwen3.8-27B，这次是作为开启推理的裁判，用一份两行评分标准问一个与训练评分标准不同的问题：一个普通读者会想要这页出现在通用训练语料中吗？推理不设预算。一千 token 之类的预算可能在模型思考到一半时把它截断，逼出一个它尚未得出的结论，所以每个回答最多可用 16,384 token 上下文中的 12,000 个；实际上回答都很短，没有一个被截断。与标注者不同，裁判每台服务器一次接十个请求，这让审查更快，但不再能复现到比特：批处理会改变算术——如我们在上面看到的——所以重新生成的审查可能改变接近平票的页面的结论。这次审查并不独立于它所检查的过滤器，因为训练标签也是同一个模型写的；让人类来读同样这 200 页会是更有力的检验。单元格报告每一臂被标为"剔除"（drop）的比例——即*剔除精确率*（removal precision），配 Wilson 区间——并打印其中五页。
 
 ```{.python .input #quality-filtering-review}
 %%tab pytorch
@@ -2136,22 +1665,9 @@ if R['review'] is not None:
                                      if len(kept) else None)
 ```
 
-The two arms differ sharply. Of the classifier's removals near its threshold,
-the judge would have dropped about 1 in 10 (interval 6 to 19 in 100); of the
-rules' removals, about 70% (interval 60% to 78%). Near its threshold the
-classifier mostly removes pages that a general corpus would keep, like the
-hiring guide that opened the section. The rules mostly remove pages that
-nobody would miss, such as the product description of a pair of jeans, though
-not always: an encyclopedia entry on Erisichthon of Greek mythology and a
-massage therapist's professional profile were removed by rules and judged
-worth keeping. The classifier is doing what it was trained to do. It looks for
-pages that teach schoolchildren, and by that rubric the pages it removes are
-removed correctly; the judge's rubric is broader. The gap between 0.11 and
-0.70 is the gap between two definitions of quality, and choosing between them
-is a decision about the corpus, not about the classifier.
+两臂的差别很尖锐。在分类器阈值附近的剔除中，裁判本会剔除约十分之一（区间为每 100 中 6 到 19）；在规则的剔除中，约 70%（区间 60% 到 78%）。在阈值附近，分类器剔除的大多是通用语料本会保留的页面，就像开篇那份招聘指南。规则剔除的大多是无人在意的页面，比如一条牛仔裤的商品描述，但也不总是：一条关于希腊神话厄里西克同（Erisichthon）的百科词条和一位按摩治疗师的职业档案被规则剔除，却被裁判判为值得保留。分类器在做它被训练去做的事：它寻找能教小学生的页面，按那份评分标准，它剔除的页面剔得没错；裁判的评分标准更宽。0.11 与 0.70 之间的差距就是两个质量定义之间的差距，在两者之间做选择是关于语料的决定，而不是关于分类器的决定。
 
-The last comparison puts our classifier and the released one side by side on
-the whole stream, each at its own threshold.
+最后一个比较把我们的分类器与已发布分类器并排放在整条流上，各自用自己的阈值。
 
 ```{.python .input #quality-filtering-agree-stream}
 %%tab pytorch
@@ -2165,22 +1681,12 @@ say(f'on the stream, {MAIN} and the released classifier keep '
 R['stream_kappa'] = [k, k_lo, k_hi]
 ```
 
-They keep 2.9% and 3.6% of the documents and agree on 96.7% of them, but most
-of that agreement is on documents both remove. Cohen's kappa, which discounts
-the agreement expected by chance, is about 0.47. Two classifiers with the same
-test F1 select noticeably different corpora.
+两者分别保留文档的 2.9% 和 3.6%，并在 96.7% 的文档上一致，但大部分一致发生在两者都剔除的文档上。剔除偶然可预期的 agreement 后，Cohen kappa 约为 0.47。测试 F1 相同的两个分类器，选出的语料却明显不同。
 
-## The Filter in the Pipeline
+## 流水线中的过滤器
 :label:`subsec_lm_quality_pipeline`
 
-The filters enter the corpus of :numref:`sec_lm_crawl` as two stages of its
-manifest. The `heuristics` stage removes documents and charges each one to the
-first rule that fires. The `edu_score` stage removes nothing. It attaches the
-score and records the threshold, the head's SHA-256 and the embedder's
-revision as parameters, so a later stage, or a reader, can apply any threshold
-and know exactly which model produced the scores. The flags file
-`lm-c1-docs-v1` holds, for each crawl document, its id, its reason codes and
-its score, and no text.
+过滤器作为清单（manifest）的两个阶段进入 :numref:`sec_lm_crawl` 的语料。`heuristics` 阶段剔除文档，并把每一篇记到第一条触发的规则头上。`edu_score` 阶段什么也不剔除。它附上分数，并把阈值、头的 SHA-256 和嵌入模型的修订版记录为参数，于是后面的阶段或读者可以应用任何阈值，并确切知道分数出自哪个模型。标记文件 `lm-c1-docs-v1` 为每篇爬取文档保存其 id、原因码与分数，不含文本。
 
 ```{.python .input #quality-filtering-c1}
 %%tab pytorch
@@ -2257,10 +1763,7 @@ elif C0_EMB is not None:  # GPU: live scores against the registered flags
 R['c1_manifest'] = m.to_dict()
 ```
 
-The rules keep 1,032 of the 3,288 crawl documents, and 20 of those score at or
-above $t^*$, about 2%, in line with the stream. The last cell compares every
-number this run computed with the registered results, and the manifest and the
-head's weights with their registered copies.
+规则保留了 3,288 篇爬取文档中的 1,032 篇，其中 20 篇得分达到或超过 $t^*$，约 2%，与流一致。最后一个单元格把本次运行算出的每个数字与已注册结果比较，并把清单和头的权重与它们的已注册副本比较。
 
 ```{.python .input #quality-filtering-results}
 %%tab pytorch
@@ -2310,128 +1813,53 @@ else:
     assert same and not bad and a['max_diff'] <= 0.005 and w_gap < 1e-5
 ```
 
-Every filter in this section removes documents because they differ from
-something: from English function words, from a reference model's training
-data, from what Llama or Qwen think a schoolteacher would use. What survives
-leans toward the annotator's taste. The audit can show where it leans, but
-not whether a model trained on the result is better or worse for it. That
-takes training runs with everything but the data held fixed, the method of
-:numref:`sec_lm_data_mixtures`, whose web text is FineWeb-Edu as released,
-filtered by the labels of Llama-3-70B.
+本节的每个过滤器剔除文档，都因为它们与某个东西不同：与英文功能词不同，与参照模型的训练数据不同，与 Llama 或 Qwen 认为教师会用到的内容不同。留存下来的东西偏向标注者的口味。审计能指出它偏向哪里，却说不清用它训练出的模型是变好还是变坏。那需要除数据外一切保持固定的训练运行，即 :numref:`sec_lm_data_mixtures` 的方法，其网络文本是按发布版保留的 FineWeb-Edu，由 Llama-3-70B 的标签过滤而来。
 
-## Summary
+## 小结
 
-A quality filter decides which part of the web a model learns from, and it
-follows a definition of quality that somebody wrote down: rules over surface
-statistics, or a rubric that a large model applies and a small classifier
-learns. The Gopher, C4 and FineWeb rules remove about two thirds of our crawl
-documents and match FineWeb's code on about 96% of them. They remove every
-Chinese, Japanese and Thai document, whose words are not separated by spaces,
-and our word pattern removes every Hindi one. The documents of lowest
-perplexity are boilerplate and machine-written prose. Qwen3.8-27B, scoring
-documents under FineWeb-Edu's rubric from its next-token probabilities, uses a
-far stricter scale than Llama-3-70B did (about 1.4% against 9% at 3 or more)
-yet orders documents alike. A linear head on a frozen embedder learns its
-labels about as well as the released classifier does. Both stay below the F1
-of about 0.67 at which Qwen reproduces its own labels when asked a second
-way. Since $\textrm{F1} = 2\pi\,\textrm{TPR}/(\pi + \rho)$, a threshold is a
-choice of retained fraction, here about 3% of the documents. An audit that
-resamples whole sites finds that the classifier removes Australian domains and
-shops more often, and near its threshold it mostly removes pages that a
-general corpus would keep.
+质量过滤器决定模型从网络的哪一部分学习，它遵循的也是某个人写下的质量定义：表层统计量上的规则，或由大模型应用、小分类器学习的评分标准。Gopher、C4 与 FineWeb 规则剔除我们爬取文档的约三分之二，并在约 96% 的文档上与 FineWeb 的代码一致。它们剔除每一篇中文、日文和泰文文档——那些词不以空格分隔——我们的词模式则剔除每一篇印地语文档。困惑度最低的文档是样板文字和机器写的文章。Qwen3.8-27B 按 FineWeb-Edu 的评分标准、从其下一 token 概率给文档打分，尺度比 Llama-3-70B 严格得多（3 分及以上约 1.4% 对 9%），排序却一致。冻结嵌入模型上的线性头学它的标签，与已发布分类器学得一样好。两者都停留在约 0.67 之下——那是 Qwen 换一种问法复现自己标签的 F1。既然 $\textrm{F1} = 2\pi\,\textrm{TPR}/(\pi + \rho)$，选阈值就是选保留比例，这里约为文档的 3%。对整站重采样的审计发现分类器更常剔除澳大利亚域名和商店，且在其阈值附近它剔除的大多是通用语料本会保留的页面。
 
-## Exercises
+## 练习
 
-1. **Two F1 scores on one card.** The released classifier's card reports an
-   F1 of 82% "when converted to a binary classifier using a score threshold of
-   3", and a classification report in which score 5 has an F1 of 0.02.
-    1. Explain why both can be true, and what each says about using the
-       classifier as a filter at 3.
-    1. The card's confusion matrix over its 46,867 hold-out rows has these
-       rows, true scores 0 to 5, and columns, predicted scores 0 to 5:
+1. **一张卡片上的两个 F1。** 已发布分类器的卡片报告了"使用分数阈值 3 转为二元分类器时"的 F1 为 82%，还有一份分类报告，其中 5 分这一类的 F1 只有 0.02。
+    1. 解释为什么两者可以同时为真，各自对在 3 处把分类器用作过滤器说了什么。
+    1. 卡片在其 46,867 行留出集上的混淆矩阵有这样的行（真实分数 0 到 5）和列（预测分数 0 到 5）：
        (2791, 2858, 45, 0, 0, 0), (919, 22343, 3180, 69, 1, 0),
        (3, 3225, 6330, 757, 7, 0), (1, 66, 1473, 1694, 173, 0),
-       (0, 4, 98, 420, 283, 2), (0, 0, 18, 85, 21, 1). Compute the F1 of the
-       positive class "score at least 3". Which average over the two classes
-       gives 82%?
-    1. [code] Our test rows are drawn from this hold-out. Compute the released
-       classifier's F1 against Llama's labels at its rounded score 3, and
-       compare it with the table's 0.54 at $t^*$. Why do the two differ?
+       (0, 4, 98, 420, 283, 2), (0, 0, 18, 85, 21, 1)。计算正类"分数至少为 3"的 F1。对两类取哪种平均会得到 82%？
+    1. [code] 我们的测试行正取自这个留出集。计算已发布分类器在四舍五入分数 3 处对 Llama 标签的 F1，并与表中 $t^*$ 处的 0.54 比较。两者为何不同？
    :exlabel:`ex_lm_quality-card`
 
-1. **Thresholds on a regression.**
-    1. Why is the F1 at the threshold that maximizes F1 on the test rows an
-       optimistic estimate of the F1 at deployment? Name two ways to avoid
-       the bias.
-    1. Among the documents that a head cannot tell apart, a share $q$ is
-       labelled 3 and the rest 1. Show that the prediction minimizing the
-       expected squared error on them is $1 + 2q$,
-       and find the $q$ at which it reaches 2.5. Use this to explain why our
-       regression head keeps nothing at a cut of 2.5.
-    1. Would the logistic head's probability have the same problem with a
-       cut at 0.5? Compare its $t^*$ with 0.5 and explain.
+1. **回归上的阈值。**
+    1. 在测试行上最大化 F1 的阈值处的 F1，为什么是对部署时 F1 的乐观估计？给出避免这一偏差的两种办法。
+    1. 在一个头无法区分的文档组里，比例 $q$ 被标为 3，其余标为 1。证明使这组上期望平方误差最小的预测是 $1 + 2q$，
+       并找出它达到 2.5 的 $q$。用这一点解释为什么我们的回归头在 2.5 的切点下一无所留。
+    1. 逻辑头的概率在 0.5 的切点下会有同样的问题吗？比较它的 $t^*$ 与 0.5，并解释。
    :exlabel:`ex_lm_quality-regression`
 
-1. **The cost of a false removal.** A crawl holds $T$ tokens in documents of
-   equal length, of which a share $\pi$ are labelled educational.
-    1. Using :eqref:`eq_lm_quality_f1_retention`, write the educational
-       tokens that a filter with retained fraction $\rho$ and score F1
-       removes, in terms of $T$, $\pi$, $\rho$ and F1.
-    1. Put in this section's numbers ($\pi \approx 0.014$, $\rho \approx
-       0.029$, $\textrm{F1} \approx 0.44$) for $T = 10^{12}$. How many
-       educational tokens does $t^*$ remove?
-    1. A classifier at the noise ceiling of
-       :eqref:`eq_lm_quality_f1_ceiling` keeps the same $\rho$. Bound the
-       educational tokens it removes, and say when your bound is vacuous.
-       Which part of the loss could a better classifier recover, and which
-       part is in the labels?
+1. **一次错误剔除的代价。** 一个爬取保有 $T$ 个 token 的等长文档，其中比例 $\pi$ 被标为教育性。
+    1. 用 :eqref:`eq_lm_quality_f1_retention`，写出保留比例为 $\rho$、分数为 F1 的过滤器剔除的教育性 token 数，用 $T$、$\pi$、$\rho$ 和 F1 表示。
+    1. 代入本节的数字（$\pi \approx 0.014$，$\rho \approx
+       0.029$，$\textrm{F1} \approx 0.44$），取 $T = 10^{12}$。$t^*$ 剔除了多少教育性 token？
+    1. 一个处于 :eqref:`eq_lm_quality_f1_ceiling` 噪声上限的分类器保留同样的 $\rho$。给它剔除的教育性 token 数一个界，并说明何时这个界是空洞的。损失中的哪部分更好的分类器能找回，哪部分在标签里？
    :exlabel:`ex_lm_quality-false-removal`
 
-1. **Asymmetric noise.** ● The labeller misses a true positive with
-   probability $\eta_1$ and invents a positive from a true negative with
-   probability $\eta_0$.
-    1. Derive the precision, recall and F1 against the labels of a perfect
-       classifier of the true label.
-    1. With $\pi^* = 0.0926$ and $\eta_1 = 0.02$, find the $\eta_0$ at which
-       this ceiling equals the symmetric ceiling at $\eta = 0.05$.
-    1. Our two protocols disagree on 19 test rows, 17 of them in one
-       direction. Can $\eta_0$ and $\eta_1$ of each protocol be estimated
-       from two annotations alone? What would a third annotation add?
+1. **非对称噪声。** ● 标注者以概率 $\eta_1$ 漏掉一个真正例，并以概率 $\eta_0$ 从真负例凭空造出正例。
+    1. 推导一个完美预测真标签的分类器对标签而言的精确率、召回率与 F1。
+    1. 取 $\pi^* = 0.0926$、$\eta_1 = 0.02$，求使该上限等于 $\eta = 0.05$ 时对称上限的 $\eta_0$。
+    1. 我们的两种流程在 19 行测试行上分歧，其中 17 行朝同一方向。仅凭两次标注能估计每种流程的 $\eta_0$ 和 $\eta_1$ 吗？第三次标注会增添什么？
    :exlabel:`ex_lm_quality-asymmetric`
 
-1. [code] **Two labellers, two filters.** Train a second regression head on
-   Llama's scores, choose its threshold on the validation rows against
-   Llama's labels, and apply both heads to the stream. Report the share each
-   keeps, their Cohen's kappa with an interval, and the host classes and
-   country codes where their decisions differ most. Then predict which of the
-   two filtered corpora would train the better model, and say how the proxy
-   runs of :numref:`sec_lm_data_mixtures` could test your prediction.
+1. [code] **两个标注者，两个过滤器。** 在 Llama 的分数上再训练一个回归头，在验证行上对 Llama 的标签选它的阈值，并把两个头都应用到流上。报告各自保留的比例、其 Cohen's kappa 及区间，以及两者决定分歧最大的主机类别与国家码。然后预测两者过滤出的语料哪个能训练出更好的模型，并说明 :numref:`sec_lm_data_mixtures` 的代理运行如何检验你的预测。
    :exlabel:`ex_lm_quality-two-labellers`
 
-1. [code] **How far behind is the bag?** Before measuring, state the largest
-   F1 gap between the hashed bag and the regression head that you would
-   accept for a filter that runs on a CPU. Measure the gap with a paired
-   bootstrap over the test rows. Then try to close it without a GPU: more
-   epochs, character n-grams, or training the bag on the score rather than
-   the binary label. Which change helps, and is the improvement larger than
-   its interval?
+1. [code] **词袋落后多远？** 在度量之前，先写下你愿意为一个跑在 CPU 上的过滤器接受的词袋与回归头之间最大的 F1 差距。用测试行上的配对自助法度量这个差距。然后尝试不用 GPU 缩小它：更多轮、字符 n-gram，或在分数而非二元标签上训练词袋。哪个改动有帮助，改进是否大于它的区间？
    :exlabel:`ex_lm_quality-bag`
 
-1. [code] **A human review.** Read the 200 reviewed documents yourself and
-   label each one under the two-line rubric of the review cell, without
-   looking at the judge's labels. Compute the removal precision of each arm
-   with its Wilson interval and Cohen's kappa between your labels and the
-   judge's. Do your labels change the conclusion about the two arms? Where you
-   and the judge disagree, which of you followed the rubric?
+1. [code] **一次人工审查。** 自己去读这 200 篇被审查的文档，按审查单元格的两行评分标准给每篇打标签，不看裁判的标签。计算每一臂的剔除精确率及其 Wilson 区间，以及你的标签与裁判标签之间的 Cohen's kappa。你的标签会改变关于两臂的结论吗？在你和裁判分歧之处，谁遵守了评分标准？
    :exlabel:`ex_lm_quality-human-review`
 
-1. [extended] **Quality or script?** Choose one of the six FineWeb-2
-   languages that you read. Draw 50 of its documents that the English rules
-   remove, label each as worth keeping or not, and record which rule fired
-   first. Are the removals quality or script artifacts? Rewrite the rules
-   that fire most so that they suit the language (a word tokenizer for the
-   script, stop words of the language), and report the removal rate and
-   your labels' precision again.
+1. [extended] **质量问题还是文字系统问题？** 从六种 FineWeb-2 语言中选一种你读得懂的。抽出其中被英文规则剔除的 50 篇文档，逐篇标注是否值得保留，并记录哪条规则先触发。这些剔除是质量问题还是文字系统造成的人为假象？改写触发最多的规则，使它们适配该语言（适配文字的词元化器、该语言的停用词），再次报告剔除率和你的标签的精确率。
    :exlabel:`ex_lm_quality-script`
 
 <!-- slides -->
@@ -2440,362 +1868,332 @@ general corpus would keep.
 ::: {.cover}
 [Dive into Deep Learning · §20.2]{.kicker}
 
-Quality Filtering<br>**heuristic rules · perplexity · classifiers on model labels · label noise · thresholds · audits**
+质量过滤<br>**启发式规则 · 困惑度 · 模型标签上的分类器 · 标签噪声 · 阈值 · 审计**
 :::
 :::
 
-::: {.slide title="A Spell-Selling Page Passes Every Rule; a Hiring Guide Fails the Classifier"}
-[The problem]{.kicker}
+::: {.slide title="卖死亡咒语的页面通过每一条规则；招聘指南却过不了分类器"}
+[问题]{.kicker}
 
-FineWeb-Edu keeps **7.26%** of FineWeb's 265,662,695 documents of one crawl.
+FineWeb-Edu 保留了 FineWeb 单个爬取中 265,662,695 篇文档的 **7.26%**。
 
-| page, from FineWeb's output | rules | our classifier |
+| 页面（来自 FineWeb 的输出） | 规则 | 我们的分类器 |
 |---|---|---|
-| "I NEED REVENGE DEATH SPELL … Call/WhatsApp ‹phone›", 1,500+ characters | keep | lowest score among such pages |
-| a company's guide to hiring software engineers, after a sales pitch | keep | remove |
+| "I NEED REVENGE DEATH SPELL … Call/WhatsApp ‹phone›"，1,500+ 个字符 | 保留 | 在此类页面中得分最低 |
+| 一份公司招聘软件工程师的指南（开头是推销） | 保留 | 剔除 |
 
 ::: {.d2l-note .warn}
-Before tuning a threshold: what does the filter mean by quality, and whose
-pages does it remove?
+在调阈值之前：这个过滤器所说的质量是什么，它剔除的是谁写的页面？
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="读完本套幻灯片你能做到什么"}
+[目标]{.kicker}
 
-- implement the Gopher, C4 and FineWeb rules with reason codes, and check them
-  against FineWeb's code;
-- say what perplexity measures, and what it does not;
-- label documents with a large model's next-token probabilities, and train a
-  linear head on a frozen embedder;
-- bound the attainable F1 under label noise;
-- turn a threshold into retained tokens, and audit removals with
-  site-level intervals.
+- 用原因码实现 Gopher、C4 与 FineWeb 规则，并与 FineWeb 的代码核对；
+- 说清困惑度度量什么、不度量什么；
+- 用大模型的下一 token 概率标注文档，并在冻结的嵌入模型上训练一个线性头；
+- 在标签噪声下界定可达的 F1 上限；
+- 把阈值换算为保留的 token，并做站点级区间的剔除审计。
 
-**Running example:** our 3,288 crawl documents (c0) and 20,000 documents of
-FineWeb's output for the same crawl (the *audit stream*).
+**贯穿例子：** 我们的 3,288 篇爬取文档（c0），以及同一爬取的 FineWeb 输出的 20,000 篇文档（*审计流*）。
 :::
 
-::: {.slide title="Six Steps From a Crawl Record to a Token on Disk"}
-[Where this fits]{.kicker}
+::: {.slide title="从爬取记录到磁盘上一个 token 的六步"}
+[本节的位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| step | section |
+| 步骤 | 章节 |
 |---|---|
-| get text | Document Extraction from Web Crawls |
-| choose text | **Quality Filtering** |
-| | Deduplication and Decontamination |
-| mix text | Data Mixtures |
-| | Synthetic and Rephrased Data |
-| cut text | Tokenizers at Scale |
+| 取得文本 | 从网络爬取中提取文档 |
+| 筛选文本 | **质量过滤** |
+| | 去重与污染 |
+| 混合文本 | 数据混合 |
+| | 合成与改写数据 |
+| 切分文本 | 大规模词元化器 |
 :::
 
 ::: {.col .narrow}
-- **Here:** c0 → rules → score → flags in the manifest (c1).
-- **Skips:** duplicates, mixtures, and whether the filter helps training.
+- **本节：** c0 → 规则 → 分数 → 标记（c1）。
+- **跳过：** 重复、混合，以及过滤器是否有助于训练。
 :::
 :::
 :::
 
-::: {.slide title="Fifteen Rules, Each With a Reason Code"}
-[Heuristic rules]{.kicker}
+::: {.slide title="十五条规则，每条带一个原因码"}
+[启发式规则]{.kicker}
 
-| family | catches | codes |
+| 族 | 捕捉 | 码数 |
 |---|---|---|
-| Gopher repetition | repeated lines, paragraphs, n-grams | 3 |
-| Gopher quality | 50 to 100,000 words; mean length 3 to 10; 80% of words with a letter; 2 of 8 stop words (*the, of, with, …*) | 7 |
-| C4 | fewer than 5 sentences, "lorem ipsum", `{` | 1 |
-| FineWeb | lines without terminal punctuation, short lines, duplicated characters, line breaks per word | 4 |
+| Gopher 重复 | 重复的行、段落、n-gram | 3 |
+| Gopher 质量 | 50 到 100,000 词；平均长度 3 到 10；80% 的词含字母；8 个停用词中 2 个（*the, of, with, …*） | 7 |
+| C4 | 少于 5 个句子、"lorem ipsum"、`{` | 1 |
+| FineWeb | 没有终止标点的行、短行、重复字符、每词换行数 | 4 |
 
-A document is charged to the **first** rule that fires.
-Thresholds: datatrove 0.10.1, the code that built FineWeb.
+一篇文档记到**第一条**触发的规则头上。
+阈值：datatrove 0.10.1，构建 FineWeb 的代码。
 :::
 
-::: {.slide title="The Rules Remove Two Thirds of Our Crawl and 1.6% of FineWeb's Output"}
-[The rules at work]{.kicker}
+::: {.slide title="规则剔除我们爬取文档的三分之二、FineWeb 输出的 1.6%"}
+[规则在起作用]{.kicker}
 
-| corpus | in | removed |
+| 语料 | 输入 | 剔除 |
 |---|---|---|
-| c0, our crawl documents | 3,288 | 2,256 (69%) |
-| audit stream, FineWeb's output | 20,000 | 317 (1.6%) |
+| c0，我们的爬取文档 | 3,288 | 2,256（69%） |
+| 审计流，FineWeb 的输出 | 20,000 | 317（1.6%） |
 
-- c0, first rule charged: duplicated text 571, alphabetic words 403, word
-  count 322.
-- Line punctuation *fires* on 1,150 c0 documents but comes late in the order.
-- Against datatrove on 2,000 c0 documents: same decision on 96% to 99.9%;
-  the gap is word and sentence splitting.
+- c0，记费规则：重复文本 571，含字母的词 403，词数 322。
+- 行标点规则在 1,150 篇 c0 文档上*触发*，但位置靠后。
+- 与 datatrove 在 2,000 篇 c0 文档上的比较：判定一致的比例为 96% 到 99.9%；差距来自词与句的切分。
 
 ::: {.d2l-note}
-On the stream, FineWeb's own four rules never fire.
+在流上，FineWeb 自己的四条规则一次也不触发。
 :::
 :::
 
-::: {.slide title="English Rules Remove Every Chinese, Japanese and Thai Page; Our Word Pattern Every Hindi Page"}
-[Other languages]{.kicker}
+::: {.slide title="英文规则剔除每一页中文、日文和泰文；我们的词模式剔除每一页印地文"}
+[其他语言]{.kicker}
 
-| FineWeb-2, 500 pages each | removed | first rule |
+| FineWeb-2，各 500 页 | 剔除 | 先触发的规则 |
 |---|---|---|
-| German | 96% | stop words |
-| Swahili | 93% | stop words |
-| Hindi | 100% | mean word length (our `\w`) |
-| Chinese, Thai | 100% | alphabetic words |
-| Japanese | 100% | word count |
+| 德语 | 96% | 停用词 |
+| 斯瓦希里语 | 93% | 停用词 |
+| 印地语 | 100% | 平均词长（我们的 `\w`） |
+| 中文、泰文 | 100% | 含字母的词 |
+| 日文 | 100% | 词数 |
 
-- Chinese, Japanese, Thai: no spaces, so one "word" per run between
-  punctuation marks.
-- Hindi has spaces, but our `\w` skips Devanagari vowel signs and words
-  shatter; datatrove's tokenizer keeps them. An artifact of our code.
+- 中文、日文、泰文：没有空格，两个标点之间的一串字符就是一个"词"。
+- 印地语有空格，但我们的 `\w` 跳过天城文元音附标，词被打碎；datatrove 的分词器保留它们。这是我们代码造成的人为假象。
 
 ::: {.d2l-note .warn}
-Every page had passed FineWeb-2's rules for its language.
+每一页都已经通过了 FineWeb-2 为其语言准备的规则。
 :::
 :::
 
-::: {.slide title="Check: Drop the Stop-Word Rule. How Much German Is Left?"}
-[Check]{.kicker}
+::: {.slide title="考考你：去掉停用词规则，还剩多少德文？"}
+[考考你]{.kicker}
 
-The rule asks for 2 of *the, be, to, of, and, that, have, with*.
-With it, German loses 96%.
+该规则要求 *the, be, to, of, and, that, have, with* 中出现 2 个。
+有它，德语丢掉 96%。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Without it German loses 28%, Swahili 16% instead of 93%. Chinese,
-Japanese, Thai and Hindi still lose 100%: their losses come from the word
-rules (for Hindi, from our word pattern), not from English vocabulary.
+**答案。** 去掉它，德语丢 28%，斯瓦希里语丢 16%（而不是 93%）。中文、日文、泰文和印地语仍丢 100%：它们的损失来自词规则（印地语来自我们的词模式），而不是英文词汇。
 :::
 :::
 :::
 
-::: {.slide title="The Most Predictable Pages Read as Machine-Written"}
-[Perplexity]{.kicker}
+::: {.slide title="最可预测的页面读起来像机器写的"}
+[困惑度]{.kicker}
 
-Mean NLL per token, first 512 tokens, Qwen3-0.6B-Base, 3,000 stream pages:
-median **2.9 nats**.
+每 token 平均 NLL，前 512 个 token，Qwen3-0.6B-Base，3,000 篇流页面：中位数 **2.9 nats**。
 
-| lowest NLL | highest NLL |
+| NLL 最低 | NLL 最高 |
 |---|---|
-| "Please be mindful of our community standards" | "As have a peek at these guys you can see regarding the …" |
-| "In today's digital age, a strong online presence is crucial …" | spun text about pokies, loans, Discord |
-| "Greetings, readers! I am excited to delve into …" | a garden-blog comment, a railway photo site |
+| "请留意我们的社区准则" | "如各位看一看这些家伙你可以看到关于……" |
+| "在当今数字时代，强大的线上形象至关重要……" | 关于老虎机、贷款、Discord 的改写文本 |
+| "读者们好！我很兴奋地深入探讨……" | 一条园艺博客评论、一个铁路照片网站 |
 
 ::: {.d2l-note}
-Low perplexity means resemblance to the model's training text, not quality.
+低困惑度意味着与模型训练文本的相似，而不是质量。
 :::
 :::
 
-::: {.slide title="A Large Model Labels a Sample; a Small Model Labels the Web"}
-[The recipe]{.kicker}
+::: {.slide title="大模型给样本打标签；小模型给网络打标签"}
+[配方]{.kicker}
 
-1. A rubric: "useful … for teaching from primary school to grade school".
-2. A large model scores a sample, 0 to 5 points, one criterion per point.
-3. A small model learns the score; a threshold selects.
+1. 一份评分标准："对从小学到中学阶段的教学有用……"。
+2. 一个大模型给样本打分，0 到 5 分，每条标准一分。
+3. 一个小模型学习这个分数；一个阈值做选择。
 
-| corpus | labeller | small model | rule |
+| 语料 | 标注者 | 小模型 | 规则 |
 |---|---|---|---|
-| FineWeb-Edu | Llama-3-70B, 450k pages | frozen 109M encoder + regression | rounded score ≥ 3 |
-| DCLM | instruction data and explanations vs web | fastText | top 10% |
-| Nemotron-CC | several classifiers | ensemble | quality buckets |
+| FineWeb-Edu | Llama-3-70B，45 万页 | 冻结的 1.09 亿参数编码器 + 回归 | 四舍五入分数 ≥ 3 |
+| DCLM | 指令数据与解释 vs 网页 | fastText | 前 10% |
+| Nemotron-CC | 多个分类器 | 集成 | 质量桶 |
 :::
 
-::: {.slide title="Read the Score From Six Next-Token Probabilities"}
-[Labelling]{.kicker}
+::: {.slide title="从六个下一 token 概率中读出分数"}
+[打标签]{.kicker}
 
-Answer prefix `Educational score: `; one forward pass:
+回答前缀 `Educational score: `；一次前向传播：
 
 $$p(d) \;+\; p(\textrm{space})\,p(d \mid \textrm{space}), \qquad d = 0, \ldots, 5$$
 
-- Label: $\arg\max_d$. Expected score: $\sum_d d\,p(d) / \sum_d p(d)$.
-- The second-space path holds about 15% of the probability.
-- Qwen3.8-27B, 4-bit weights, one copy per 24 GB GPU; 22,000 pages in about
-  an hour on four.
+- 标签：$\arg\max_d$。期望分数：$\sum_d d\,p(d) / \sum_d p(d)$。
+- 第二条"空格"路径约占 15% 的概率。
+- Qwen3.8-27B，4 位权重，每块 24 GB GPU 一份；四块上约一小时标完 22,000 页。
 
 ::: {.d2l-note .warn}
-Batching changes the arithmetic, and near ties flip. One request at a time:
-identical bits on any server.
+批处理会改变算术，接近平票的会翻转。一次一个请求：任何服务器上比特相同。
 :::
 :::
 
-::: {.slide title="Qwen Is About a Point Stricter Than Llama, but Ranks Pages Alike"}
-[Two labellers]{.kicker}
+::: {.slide title="Qwen 比 Llama 严约一分，但页面排序一致"}
+[两个标注者]{.kicker}
 
-| share of 22,000 pages | score ≥ 1 | ≥ 2 | ≥ 3 | ≥ 4 |
+| 22,000 页的占比 | 分数 ≥ 1 | ≥ 2 | ≥ 3 | ≥ 4 |
 |---|---|---|---|---|
-| Llama-3-70B (2024) | 0.88 | 0.31 | **0.091** | 0.018 |
+| Llama-3-70B（2024） | 0.88 | 0.31 | **0.091** | 0.018 |
 | Qwen3.8-27B | 0.82 | 0.064 | **0.014** | 0.0001 |
 
-- Spearman, Qwen's expected score vs Llama's score: **0.76**.
-- Kappa at ≥ 3: 0.24; with Qwen cut at Llama's share: 0.65.
+- Spearman，Qwen 的期望分数 vs Llama 的分数：**0.76**。
+- ≥ 3 处的 kappa：0.24；把 Qwen 切在 Llama 的占比处：0.65。
 
 ::: {.d2l-note}
-Agreement with one labeller cannot show which labels are better; training
-runs decide.
+与一个标注者的一致不能说明哪个标签更好；由训练运行来判定。
 :::
 :::
 
-::: {.slide title="A Linear Head Matches the Released Classifier on Qwen's Labels"}
-[Classifiers]{.kicker}
+::: {.slide title="线性头在 Qwen 的标签上匹敌已发布分类器"}
+[分类器]{.kicker}
 
-2,000 test rows, 36 positives (Qwen ≥ 3); $t^*$ from 2,000 validation rows.
+2,000 行测试行，36 个正例（Qwen ≥ 3）；$t^*$ 来自 2,000 行验证行。
 
-| classifier | trained parameters | F1 [95% interval] | AUC |
+| 分类器 | 可训练参数 | F1 [95% 区间] | AUC |
 |---|---|---|---|
-| regression head, frozen 0.6B embedder | 1,025 | 0.44 [0.32, 0.55] | 0.98 |
-| logistic head, same embedder | 1,025 | 0.56 [0.41, 0.68] | 0.98 |
-| hashed bag (fastText), CPU | 67M | 0.26 [0.17, 0.34] | 0.90 |
-| released, trained on Llama | head only | 0.47 [0.35, 0.57] | 0.98 |
+| 回归头，冻结的 0.6B 嵌入模型 | 1,025 | 0.44 [0.32, 0.55] | 0.98 |
+| 逻辑头，同一嵌入模型 | 1,025 | 0.56 [0.41, 0.68] | 0.98 |
+| 哈希词袋（fastText），CPU | 6,700 万 | 0.26 [0.17, 0.34] | 0.90 |
+| 已发布，在 Llama 上训练 | 仅头 | 0.47 [0.35, 0.57] | 0.98 |
 
-Paired: regression head − released F1 = −0.02 [−0.14, +0.09].
+配对比较：回归头 − 已发布 F1 = −0.02 [−0.14, +0.09]。
 :::
 
-::: {.slide title="Check: The Regression Head's Best Threshold Is 1.6. Why Not 3?"}
-[Check]{.kicker}
+::: {.slide title="考考你：回归头的最佳阈值是 1.6，为什么不是 3？"}
+[考考你]{.kicker}
 
-The label is "score ≥ 3"; the head fits the score by squared error.
+标签是"分数 ≥ 3"；头用平方误差拟合分数。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** A linear head on a frozen vector cannot tell every page apart;
-under squared error it predicts the mean score of the pages it confuses. Only
-1.4% of labels reach 3, so such a group hardly ever has a mean near 3: the
-predictions bunch between 0 and 2. A cut at 2.5 keeps nothing.
+**答案。** 冻结向量上的线性头无法把每一页都区分开；在平方误差下它预测被它混淆的那些页的平均分数。只有 1.4% 的标签达到 3，这样一群的均值几乎不会接近 3：预测集中在 0 到 2 之间。切在 2.5 处什么也留不下。
 :::
 :::
 :::
 
-::: {.slide title="F1 Depends on the Threshold Only Through Recall and Retention"}
-[An identity]{.kicker}
+::: {.slide title="F1 只通过召回率与保留依赖阈值"}
+[一个恒等式]{.kicker}
 
-$\pi$: share of positive labels; TPR: recall; $\rho$: share of documents kept.
+$\pi$：正标签的占比；TPR：召回率；$\rho$：保留文档的占比。
 
 $$\textrm{precision} = \frac{\pi\,\textrm{TPR}}{\rho}
 \quad\Rightarrow\quad
 \textrm{F1} = \frac{2PR}{P+R} = \frac{2\pi\,\textrm{TPR}}{\pi + \rho}$$
 
-- Best case: keep exactly the positives, $\rho = \pi$, TPR $= 1$.
-- At fixed recall, keeping more lowers F1.
-- Checked at 50 thresholds: largest gap $6 \times 10^{-17}$.
+- 最好情形：恰好保留正例，$\rho = \pi$，TPR $= 1$。
+- 固定召回率下，保留越多 F1 越低。
+- 在 50 个阈值处检验：最大差 $6 \times 10^{-17}$。
 :::
 
-::: {.slide title="Qwen Reproduces Its Own Labels at an F1 of About 0.67"}
-[Label noise]{.kicker}
+::: {.slide title="Qwen 以约 0.67 的 F1 复现自己的标签"}
+[标签噪声]{.kicker}
 
-If labels flip the true label $y^*$ with probability $\eta$ either way, a
-perfect classifier of $y^*$ scores
+若标签以概率 $\eta$ 双向翻转真标签 $y^*$，一个完美预测 $y^*$ 的分类器得分为
 
 $$P = 1 - \eta, \qquad R = \frac{\pi^*(1-\eta)}{\pi^*(1-\eta) + (1-\pi^*)\eta}$$
 
-- Two Qwen protocols disagree on 19 of 2,000 rows: $\eta \approx 0.005$,
-  ceiling **0.80** [0.68, 0.89], *if* the noise is symmetric.
-- It is not: 1.80% against 1.05% positive; 17 of the 19 go one way.
-- No model needed: one protocol against the other, 36 and 21 positives, 19
-  shared: F1 $= 2 \cdot 19/(36+21) \approx$ **0.67**.
-- Classifiers 0.26 to 0.56: below both (the logistic head's interval reaches
-  0.68).
+- 两种 Qwen 流程在 2,000 行中分歧 19 行：$\eta \approx 0.005$，上限 **0.80** [0.68, 0.89]——*前提*是噪声对称。
+- 并非如此：正例 1.80% 对 1.05%；19 个里 17 个朝同一方向。
+- 不需要噪声模型：一种流程对另一种，36 与 21 个正例，共有 19：F1 $= 2 \cdot 19/(36+21) \approx$ **0.67**。
+- 分类器 0.26 到 0.56：两者都低于（逻辑头的区间到达 0.68）。
 :::
 
-::: {.slide title="Cutting at the Label's Own 3 Keeps Nothing"}
-[The threshold]{.kicker}
+::: {.slide title="切在标签自己的 3 上一无所留"}
+[阈值]{.kicker}
 
-Regression head, stream shares and test precision and recall (Qwen ≥ 3):
+回归头，流上的占比与测试精确率、召回率（Qwen ≥ 3）：
 
-| cut | documents | tokens | precision | recall |
+| 切点 | 文档 | token | 精确率 | 召回率 |
 |---|---|---|---|---|
 | 1.5 | 5.1% | 8.0% | 0.27 | 0.92 |
 | $t^* = 1.61$ | 2.9% | 4.8% | 0.33 | 0.67 |
 | 2.0 | 0.3% | 0.5% | 0.64 | 0.19 |
 | 2.5, 3.0 | 0 | 0 | — | 0 |
 
-- FineWeb-Edu's rule on the same stream keeps 7.1% of documents, 9.9% of tokens.
-- Data-limited runs cut lower; compute-limited runs cut higher.
+- 同一条流上，FineWeb-Edu 的规则保留 7.1% 的文档、9.9% 的 token。
+- 受数据限制的运行切得更低；受算力限制的运行切得更高。
 :::
 
-::: {.slide title="Resample Sites, Not Pages, and Demand the Same Sign in Both Halves"}
-[The audit]{.kicker}
+::: {.slide title="重采样站点而非页面，并要求两半符号一致"}
+[审计]{.kicker}
 
-- Groups: country-code domain (a weak proxy for English variety), host class
-  by name rules, six languages (rules only).
-- Intervals: bootstrap over **registered domains**; 3,000 pages of one site
-  are not 3,000 samples.
-- Too few: under 100 documents or 10 domains.
-- Halves split by domain; a finding needs one sign in both.
+- 分组：国家码域（英语多样性的弱代理）、按名称规则划分的主机类别、六种语言（仅规则）。
+- 区间：在**注册域**上自助；一个站点的 3,000 页不是 3,000 个样本。
+- 样本太少：少于 100 篇文档或 10 个域。
+- 两半按域切分；发现需在两半中符号一致。
 
 ::: {.d2l-note}
-A filter keyed on a classifier's score is a covariate shift toward what the
-classifier prefers.
+以分类器分数为关键的过滤器是一次朝分类器偏好方向的协变量偏移。
 :::
 :::
 
-::: {.slide title="The Classifier Keeps .au Pages at a Third of the .com Rate"}
-[Audit results]{.kicker}
+::: {.slide title="分类器保留 .au 页面的比率只有 .com 的三分之一"}
+[审计结果]{.kicker}
 
-| group | arm | removal − reference | 95% interval |
+| 组 | 臂 | 剔除 − 参照 | 95% 区间 |
 |---|---|---|---|
-| .au vs .com | classifier | +1.9 points | [+0.9, +2.7] |
-| shop vs other | classifier | +2.6 points | [+1.9, +3.1] |
-| news vs other | rules | −1.4 points | [−1.7, −0.9] |
-| .uk, .ca, .in, .nz, .za | classifier | intervals include 0 | |
+| .au vs .com | 分类器 | +1.9 个百分点 | [+0.9, +2.7] |
+| shop vs other | 分类器 | +2.6 个百分点 | [+1.9, +3.1] |
+| news vs other | 规则 | −1.4 个百分点 | [−1.7, −0.9] |
+| .uk, .ca, .in, .nz, .za | 分类器 | 区间含 0 | |
 
-The classifier removes 97.2% of the stream: it keeps about 3% of .com pages
-and about 1% of .au pages (6 of 544), so the third is rough.
+分类器剔除流的 97.2%：它保留 .com 页面约 3%、.au 页面约 1%（544 中的 6），所以"三分之一"是粗数。
 :::
 
-::: {.slide title="Check: Removal Rates of 97.0% and 98.9%. A Small Difference?"}
-[Check]{.kicker}
+::: {.slide title="考考你：97.0% 与 98.9% 的剔除率，差异很小吗？"}
+[考考你]{.kicker}
 
-A filter removes 97.0% of group A and 98.9% of group B.
+一个过滤器剔除 A 组的 97.0%、B 组的 98.9%。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** No. The corpus receives what is kept: 3.0% of A and 1.1% of B,
-so B enters at about a third of A's rate. When a filter keeps little, compare
-retention, not removal.
+**答案。** 不小。语料收到的是留下的东西：A 的 3.0% 与 B 的 1.1%，于是 B 以约为 A 三分之一的比率进入。过滤器保留得少时，比的是保留率而非剔除率。
 :::
 :::
 :::
 
-::: {.slide title="Near Its Threshold the Classifier Mostly Removes Pages Worth Keeping"}
-[Reading removals]{.kicker}
+::: {.slide title="在阈值附近，分类器剔除的大多是值得保留的页面"}
+[阅读剔除]{.kicker}
 
-Judge: Qwen3.8-27B, reasoning on and uncapped, rubric "would a reader want
-this page in a general-purpose corpus?"
+裁判：Qwen3.8-27B，开启推理且不设上限，评分标准是"一个读者会想要这页出现在通用语料中吗？"
 
-| 100 removed pages each | judged "drop" | 95% interval |
+| 各 100 页被剔除的页面 | 判为"剔除" | 95% 区间 |
 |---|---|---|
-| classifier only, score within 0.3 of $t^*$ | 0.11 | [0.06, 0.19] |
-| rules | 0.70 | [0.60, 0.78] |
+| 仅分类器，分数在 $t^*$ 的 0.3 之内 | 0.11 | [0.06, 0.19] |
+| 规则 | 0.70 | [0.60, 0.78] |
 
-- Rules removed, judged keep: an entry on a figure of Greek mythology.
-- The judge also wrote the labels: not independent.
+- 被规则剔除、却判为保留：一条希腊神话人物的词条。
+- 裁判也写了标签：不独立。
 
 ::: {.d2l-note}
-The classifier follows its rubric; the gap is between two definitions of quality.
+分类器遵循它自己的评分标准；这个差距是两个质量定义之间的差距。
 :::
 :::
 
-::: {.slide title="The Manifest Stores the Score; the Threshold Is a Parameter"}
-[In the pipeline]{.kicker}
+::: {.slide title="清单存储分数；阈值是参数"}
+[在流水线中]{.kicker}
 
-| stage | in | out | recorded |
+| 阶段 | 输入 | 输出 | 记录 |
 |---|---|---|---|
-| `heuristics` | 3,288 | 1,032 | drops by first reason code |
-| `edu_score` | 1,032 | 1,032 | threshold 1.611, head SHA-256, embedder revision |
+| `heuristics` | 3,288 | 1,032 | 按首个原因码的剔除 |
+| `edu_score` | 1,032 | 1,032 | 阈值 1.611、头 SHA-256、嵌入模型修订版 |
 
-- Flags per c0 id: reason codes and score, no text.
-- 20 of the 1,032 score at or above $t^*$, about 2%.
-- Score bands can become mixture sources without relabelling.
+- 每个 c0 id 一条标记：原因码与分数，无文本。
+- 1,032 中有 20 篇分数达到或超过 $t^*$，约 2%。
+- 分数段可以成为混合来源，无需重新标注。
 :::
 
-::: {.slide title="Recap"}
-[Recap]{.kicker}
+::: {.slide title="回顾"}
+[回顾]{.kicker}
 
-- Rules: c0 loses 69%, FineWeb's output 1.6%; 96% agreement with datatrove;
-  100% loss on unspaced scripts, and on Hindi through our word pattern.
-- Lowest perplexity: boilerplate and machine-written prose.
-- Qwen: 1.4% at ≥ 3 against Llama's 9%; Spearman 0.76.
-- Head F1 0.44, released 0.47: no difference; Qwen against itself 0.67.
-- $t^*$ keeps about 3% of documents, 5% of tokens.
-- Audit: .au and shops removed more; near $t^*$ the judge keeps 89 in 100.
+- 规则：c0 丢 69%，FineWeb 输出丢 1.6%；与 datatrove 一致 96%；无空格文字丢 100%，印地语则丢在我们的词模式上。
+- 困惑度最低：样板文字与机器写的文章。
+- Qwen：≥ 3 处 1.4% 对 Llama 的 9%；Spearman 0.76。
+- 头 F1 0.44，已发布 0.47：无差异；Qwen 对自己 0.67。
+- $t^*$ 保留约 3% 的文档、5% 的 token。
+- 审计：.au 与 shop 剔除更多；$t^*$ 附近裁判 100 篇保留 89 篇。
 
-**Next:** the same page, or nearly the same, appears many times.
+**下一节：** 同一页——或几乎同一页——会出现很多次。
 :::

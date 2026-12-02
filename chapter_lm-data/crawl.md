@@ -1,28 +1,11 @@
-# Document Extraction from Web Crawls
+# 从网络爬取中提取文档
 :label:`sec_lm_crawl`
 
-Open a news article in a browser and you see the article. The page the
-server sent holds more: a navigation menu, a cookie banner, a column of
-related links, a footer of legal notices, and perhaps a table or a block of
-code inside the article itself. The models of :numref:`chap_lm_pretrained`
-were trained mostly on such pages, and the web does not arrive as text.
-Something has to decide which part of each page is the document.
+在浏览器中打开一篇新闻文章，你看到的是文章。服务器发送的页面包含更多内容：一个导航菜单、一个 cookie 横幅、一列相关链接、一个法律声明的页脚，以及文章中可能存在的表格或代码块。:numref:`chap_lm_pretrained` 的模型主要在这些页面上训练，而网络并不以文本形式出现。必须有什么东西来决定页面的哪一部分是文档。
 
-That something is an *extractor*, a program that turns a page's HTML into
-plain text, and its decision is final. A paragraph it drops is never seen by
-the model, however long we train. A menu it keeps is learned as if someone
-had written it as prose. Extraction decides what the model can ever learn,
-before any filter, deduplication or tokenizer has a say.
+那个东西是一个*提取器*（extractor），一个将页面的 HTML 转换为纯文本的程序，它的决定是最终的。它丢弃的段落，无论我们训练多久，模型都永远看不到。它保留的菜单，模型会当作有人以散文形式写出来的内容来学习。提取在任何过滤器、去重或分词器有发言权之前，就决定了模型能学到什么。
 
-This section follows one archive file of Common Crawl, the public crawl
-behind nearly every open pretraining corpus, from its raw bytes to documents
-with a manifest that lets anyone rebuild them. On the way we compare three
-extractors with the text Common Crawl ships beside its archives, and we
-identify the language, normalize the characters and remove the email
-addresses of every document that survives. Our reference is FineWeb
-:cite:`Penedo.Kydlicek.BenAllal.ea.2024`, a released corpus built from the
-same archive file, so every record we keep has a production pipeline's text
-beside ours.
+本节跟随 Common Crawl 的一个归档文件——几乎每个开放预训练语料库背后的公开爬取——从原始字节到有清单的文档，任何人都可以用清单重建它们。在这个过程中，我们将三个提取器与 Common Crawl 随其归档发布的文本进行比较，并对每个幸存的文档识别语言、规范化字符和移除电子邮件地址。我们的参考是 FineWeb :cite:`Penedo.Kydlicek.BenAllal.ea.2024`，一个从同一归档文件构建并发布语料库，因此我们保留的每条记录都有一个生产流水线的文本与我们的并列。
 
 ```{.python .input #crawl-imports}
 %%tab pytorch
@@ -55,11 +38,7 @@ import pandas as pd
 from warcio.archiveiterator import ArchiveIterator
 ```
 
-Everything below runs on a CPU in a few minutes; the first run also
-downloads 256 MiB of the archive and its 102 MB text file. Every step is
-deterministic given the pinned bytes and package versions, and the last cell
-checks every number against the registered copy. Setting `D2L_RERUN` makes
-a run write new copies of the named result files instead.
+下面所有步骤在 CPU 上几分钟内完成；首次运行还会下载 256 MiB 的归档文件及其 102 MB 的文本文件。在固定的字节和包版本下，每个步骤都是确定性的，最后一个单元格会核对每个数字与注册副本是否一致。设置 `D2L_RERUN` 可以让运行写入指定结果文件的新副本。
 
 ```{.python .input #crawl-config}
 %%tab pytorch
@@ -77,13 +56,7 @@ print(f'CRAWL_MIB={CRAWL_MIB}, LID_MIN={LID_MIN}, N_WORKERS={N_WORKERS}, '
       f'OFFLINE={OFFLINE}, writing: {", ".join(sorted(RERUN)) or "none"}')
 ```
 
-The registry holds no Common Crawl bytes. The entry `lm-cc-warc-256m-v1` is a
-*pin*: the archive's URL, the byte range we read and a SHA-256 hash for every
-16 MiB block of it. The bytes come from Common Crawl's servers and stay in a
-local cache: Common Crawl grants no licence for the pages it archives. The book publishes only FineWeb's text for the records of our
-range (under FineWeb's ODC-By licence) and files of counts, offsets and
-hashes. The second cell pins, by revision, the datasets and models of the
-whole chapter.
+注册表不包含任何 Common Crawl 的字节。条目 `lm-cc-warc-256m-v1` 是一个*固定引用*（pin）：归档的 URL、我们读取的字节范围，以及该范围内每个 16 MiB 块的 SHA-256 哈希值。这些字节来自 Common Crawl 的服务器并保留在本地缓存中：Common Crawl 不为它所归档的页面授予许可。本书仅发布我们范围内记录的 FineWeb 文本（在 FineWeb 的 ODC-By 许可下）以及计数、偏移量和哈希文件。第二个单元格按修订版本固定了整个章节的数据集和模型。
 
 ```{.python .input #crawl-data-hub}
 %%tab pytorch
@@ -132,36 +105,14 @@ LM_DATA_SOURCES = {  # name: (kind, Hub repository, revision, licence)
                                'apache-2.0')}
 ```
 
-## Crawl Archives
+## 爬取归档
 :label:`subsec_lm_crawl_warc`
 
-Since 2008 Common Crawl has crawled the web again and again, lately every
-month or two and a few billion pages at a time. It publishes each crawl as
-tens of thousands of archive files in the WARC format (Web ARChive, a
-standard of the web-archiving community). A WARC file is a sequence of
-*records*, and every fetch leaves three of them. A `request` record holds
-the HTTP request the crawler sent, a `response` record the server's whole
-reply, headers and body, and a `metadata` record what the crawler noted
-about the fetch. One `warcinfo` record at the
-start describes the crawl itself. Each record begins with a header that
-holds a unique record id, the URL, the date and the length of what follows.
+自 2008 年以来，Common Crawl 反复爬取网络，近期大约每两个月一次，每次数十亿个页面。它将每次爬取以数万份 WARC 格式（Web ARChive，网络归档社区的标准）的归档文件发布。一个 WARC 文件是一系列*记录*，每次抓取留下三条记录。`request` 记录保存爬虫发送的 HTTP 请求，`response` 记录保存服务器的完整回复（头部和正文），`metadata` 记录保存爬虫关于抓取的笔记。开头的一条 `warcinfo` 记录描述爬取本身。每条记录以一个头部开始，其中包含唯一的记录 id、URL、日期和后续内容的长度。
 
-From each WARC file Common Crawl derives two more. A WAT file holds the
-metadata and links of each page as JSON, and a WET file holds plain text in
-`conversion` records, each pointing back to its response through a
-`WARC-Refers-To` header. A WET file is about a tenth of the size of its WARC
-file, and it is the cheapest way to get text out of a crawl. Several early
-corpora used it. We will see what it keeps.
+Common Crawl 从每个 WARC 文件派生出另外两种。WAT 文件以 JSON 的形式保存每个页面的元数据和链接，WET 文件在 `conversion` 记录中保存纯文本，每条记录通过 `WARC-Refers-To` 头部指回其对应的 response。WET 文件的大小约为其 WARC 文件的十分之一，是从爬取中获取文本的最廉价方式。早期的一些语料库使用了它。我们将看到它保留了什么。
 
-One design decision makes the format easy to sample. Each record is
-compressed as its own gzip member, and a gzip file may be a concatenation of
-members, so decompression can start at any member boundary. A client that
-asks the server for the first $n$ bytes with an HTTP `Range` request gets a
-valid sequence of complete records followed by one member that the cut has
-split. That last member has to be counted and dropped, never parsed into half
-a record. `iter_warc` does this. It decompresses member by member, parses
-each record's WARC header and, for a response, the HTTP status line and
-headers, and counts every record type in `stats`.
+一个设计决策使该格式易于采样。每条记录压缩为其独立的 gzip 成员，而 gzip 文件可以是成员的拼接，因此解压可以在任意成员边界处开始。一个向服务器请求前 $n$ 字节的 HTTP `Range` 请求的客户端会获得一串完整的记录，随后是被截断的一个成员。该成员必须计数并丢弃，绝不解析为半条记录。`iter_warc` 执行此操作。它逐成员解压，解析每条记录的 WARC 头部（对于 response，则是 HTTP 状态行和头部），并在 `stats` 中计数每种记录类型。
 
 ```{.python .input #crawl-warc-def}
 %%tab pytorch
@@ -190,12 +141,7 @@ def iter_warc(source, n_bytes=None, types=('response',), *, stats=None):
             yield rec
 ```
 
-`fetch_warc_range` reads the pin, requests the bytes block by block, and
-checks each 16 MiB block against its hash before it writes the block to the
-cache. A shorter prefix can therefore be verified on its own, and an
-interrupted download resumes at the first missing block. With
-`D2L_OFFLINE=1` the function uses only a verified local copy and otherwise
-stops with instructions for fetching one.
+`fetch_warc_range` 读取固定引用，逐块请求字节，在将每个 16 MiB 块写入缓存前对照其哈希进行校验。因此较短的前缀可以独立校验，中断的下载从第一个缺失的块处恢复。在 `D2L_OFFLINE=1` 下，该函数仅使用已验证的本地副本，否则停止并给出获取指令。
 
 ```{.python .input #crawl-fetch-def}
 %%tab pytorch
@@ -239,13 +185,7 @@ def fetch_warc_range(pin='lm-cc-warc-256m-v1', n_bytes=None, cache_dir=None,
     return path
 ```
 
-We start with one record. The next cell parses the first 4 MiB of the range
-and picks, by a rule it prints, the first successful HTML response that holds
-a table or a block of preformatted text and that FineWeb kept. It shows the
-record three ways: the HTML as a skeleton of its first 25 elements, each run
-of text replaced by its length; the WET text as counts; and the text FineWeb
-extracted from the same record. We print no text of our own from the crawl,
-only FineWeb's, whose licence lets us show it.
+我们从一条记录开始。下一个单元格解析范围的前 4 MiB，并按照它打印的规则，选择第一个成功且包含表格或预格式化文本块、且被 FineWeb 保留的 HTML 响应。它以三种方式展示该记录：HTML 作为其前 25 个元素的结构骨架，每个文本运行替换为长度；WET 文本作为计数；以及 FineWeb 从同一记录中提取的文本。我们不打印爬取中自己的文本，只打印 FineWeb 的，其许可允许我们展示。
 
 ```{.python .input #crawl-opening}
 %%tab pytorch
@@ -305,31 +245,11 @@ print(textwrap.fill(repr(fw[:300]), 96, initial_indent='  ',
 print('(text: FineWeb, HuggingFaceFW/fineweb CC-MAIN-2025-05, ODC-By 1.0)')
 ```
 
-Before reading those three views, look at the record counts. The first 4 MiB
-hold 285 responses, and 572 records that are not documents at all: requests,
-metadata and the description of the crawl. A pipeline that counted records
-would overstate its corpus threefold.
+在阅读那三种视图之前，先看记录计数。前 4 MiB 中有 285 个 response，以及 572 条根本不是文档的记录：request、metadata 和爬取描述。一个按记录计数的流水线会将其语料夸大三倍。
 
-The record is a page of the Apache HTTP Server manual on security. Its URL
-contains `zh-cn`, yet its text is English, and FineWeb kept it as English: a
-URL is no guide to a page's language. The skeleton is the boilerplate made
-visible. The body opens with five short links (the manual's menu bar), a line
-of 30 characters, a logo and a trail of five more links (the breadcrumbs)
-before the first heading. The WET text shows the signature of that
-boilerplate. A third of its 127
-lines are shorter than 30 characters, with a run of six in a row, which is
-what a menu looks like once the layout is gone. FineWeb's text begins with
-the 30-character line, "Apache HTTP Server Version 2.4", and continues with
-the article. The menu, the breadcrumbs and, curiously, the heading "Security
-Tips" are gone. Our own trafilatura text agrees with FineWeb's to a
-character-5-gram F1 of 0.96, the harmonic mean of the shares of each text's
-five-character substrings found in the other. The WET text is about 3,000
-characters longer than FineWeb's.
+该记录是 Apache HTTP Server 关于安全的文档中的一页。其 URL 包含 `zh-cn`，但其文本为英语，FineWeb 将其保留为英语：URL 并不能指示页面的语言。骨架使样板文本可见。正文以五个短链接（文档的菜单栏）开始，接着是一行 30 字符、一个标志和五个链接的轨迹（面包屑导航），然后才是第一个标题。WET 文本显示了该样板的签名。其 127 行中有三分之一短于 30 字符，其中连续六行，这就是菜单在布局消失后的样子。FineWeb 的文本以 30 字符的行 "Apache HTTP Server Version 2.4" 开始，并继续正文内容。菜单、面包屑导航以及令人好奇的标题 "Security Tips" 都消失了。我们自己的 trafilatura 文本与 FineWeb 的文本一致，字符 5-gram F1 为 0.96，即每种文本的五字符子串在另一种中找到的份额的调和均值。WET 文本比 FineWeb 的文本长约 3,000 字符。
 
-Our reader is short enough to read and too new to trust. `warcio`, the
-library that web archives use, serves as the oracle: on the same 4 MiB both
-must yield the same records, with the same ids, types, offsets, lengths and
-body hashes.
+我们的读取器足够短可以阅读，又太新不可信任。`warcio`，网络归档使用的库，作为预言机：在相同的 4 MiB 上，两者必须产生相同的记录，具有相同的 id、类型、偏移量、长度和正文哈希。
 
 ```{.python .input #crawl-warcio-oracle}
 %%tab pytorch
@@ -356,12 +276,9 @@ assert same == len(mine) and len(theirs) - len(mine) == head_stats.get(
     'truncated', 0)
 ```
 
-All 857 complete records agree. The one difference is the member the cut has
-split: warcio hands it to the caller as a record, cut short, and a pipeline
-that trusted it would store half a page. `iter_warc` counts it as truncated
-instead.
+全部 857 条完整记录一致。唯一的差异是被截断分割的那个成员：warcio 将其作为一条不完整的记录交给调用者，而信任它的流水线会存储半页内容。`iter_warc` 将其计为被截断的记录。
 
-Now the whole range, 256 MiB, a little under a quarter of the file.
+现在看整个范围，256 MiB，约占文件的四分之一。
 
 ```{.python .input #crawl-scan}
 %%tab pytorch
@@ -389,79 +306,26 @@ print('\nfirst 12 records (type, offset, compressed length):')
 print(index[['type', 'offset', 'length']].head(12).to_string(index=False))
 ```
 
-The range holds 29,195 complete records, of which 9,731 are responses, and
-every response has status 200: Common Crawl keeps redirects and errors in
-separate files. Almost all, 9,591, are HTML pages, with a median body of
-about 71 KB. The first twelve records show the pattern of the file: one
-`warcinfo` record, then a request, a response and a metadata record for each
-fetch, each a separate member of a few hundred bytes to tens of kilobytes.
+该范围包含 29,195 条完整记录，其中 9,731 条是响应，且每个响应的状态均为 200：Common Crawl 将重定向和错误保存在单独的文件中。几乎所有 9,591 条都是 HTML 页面，中位数主体约 71 KB。前十二个记录显示了文件的模式：一个 `warcinfo` 记录，然后是每个抓取对应的一个请求、一个响应和一个元数据记录，每个都是一个从几百字节到几十 KB 的独立成员。
 
-The last line of arithmetic deserves suspicion. At 38 responses per MiB, the
-whole file would hold about 41,000 responses, but only if the range is
-representative of the file. The first 4 MiB already show why that is a real
-assumption: they held 285 responses, about 71 per MiB, and extrapolating from
-them would have predicted some 18,000 responses in the range, almost twice
-the number it holds.
+最后一行计算值得怀疑。在每 MiB 38 个响应下，整个文件将包含约 41,000 个响应，但前提是该范围能代表整个文件。前 4 MiB 已经表明为什么这是一个真实的假设：它们包含 285 个响应，每 MiB 约 71 个，从它们外推会预测范围内约 18,000 个响应，几乎是它实际包含数量的两倍。
 
-A crawl is not the web either. It samples URLs by the crawler's own
-priorities, it misses pages behind logins, paywalls and `robots.txt`
-exclusions, and it sees only the HTML a server sends, not what JavaScript
-adds later in the browser. In the terms of
-:numref:`sec_environment-and-distribution-shift`, a corpus built from it is
-a shifted sample of what people write.
+爬取也不等于网络。它按爬虫自身的优先级采样 URL，错过登录、付费墙和 `robots.txt` 排除背后的页面，且只看到服务器发送的 HTML，而不是 JavaScript 之后在浏览器中添加的内容。用 :numref:`sec_environment-and-distribution-shift` 的术语来说，从它构建的语料库是人们所写内容的偏移样本。
 
-### Charsets and Decoding
+### 字符集与解码
 :label:`subsec_lm_crawl_charset`
 
-A response body is bytes, and an extractor wants characters. Decoding every
-body as UTF-8 is the obvious choice and a silent mistake. A page served in
-Windows-1251 or Shift-JIS and decoded as UTF-8 turns into replacement
-characters (U+FFFD), and a UTF-8 page decoded as Latin-1 turns into the wrong
-letters without any error at all. Browsers settle the question with a chain
-of evidence, and so does `d2l.decode_body`. It tries, in order, the charset
-named in the HTTP `Content-Type` header, a `<meta charset>` declaration in
-the first 4 KiB of the page, and the statistical detector of the
-`charset_normalizer` package; only then does it fall back to UTF-8 with
-replacements. A declared charset is accepted if it decodes the body with at
-most one replacement character per thousand, because servers sometimes
-declare a charset that their pages do not use. The function returns which
-link of the chain decided, and every document's log records it. On our range
-(the extraction cell below prints the counts) the header decides for 8,606
-of the 9,591 HTML pages, the meta tag for 850 and the detector for 125;
-10 pages fall through to the fallback.
+响应体是字节，而提取器需要字符。将每个响应体都解码为 UTF-8 是显而易见的选择，却也是一个静默的错误。一个以 Windows-1251 或 Shift-JIS 提供的页面，以 UTF-8 解码会变成替换字符（U+FFFD），而一个 UTF-8 页面以 Latin-1 解码会变成错误的字母且完全没有报错。浏览器用证据链来解决这个问题，`d2l.decode_body` 也是如此。它依次尝试 HTTP `Content-Type` 头中指定的字符集、页面前 4 KiB 中的 `<meta charset>` 声明、以及 `charset_normalizer` 包的统计检测器；只有在这些之后才回退到带替换的 UTF-8。如果声明的字符集能以每千个字符最多一个替换字符解码响应体，则该声明被接受，因为服务器有时会声明其页面并不使用的字符集。该函数返回是证据链中的哪一环做出决定的，每个文档的日志都记录了这一点。在我们的范围内（下面的提取单元格打印计数），响应头为 9,591 个 HTML 页面中的 8,606 个做出了决定，meta 标签为 850 个，检测器为 125 个；10 个页面回落到了回退方案。
 
-## Main-Content Extraction
+## 主体内容提取
 :label:`subsec_lm_crawl_extract`
 
-Most of a page's text is not its content. Menus, breadcrumbs, cookie
-notices, share buttons, lists of related articles and footers make up the
-*boilerplate*, repeated on every page of a site, and a model trained on it
-learns to write menus. A main-content extractor tries to keep the article and
-drop the rest, and its only evidence is the page's structure: which blocks
-are long, which consist mostly of links, which tags and class names surround
-them. We compare four sources of text for every HTML page.
+页面的大部分文本不是它的内容。菜单、面包屑导航、cookie 通知、分享按钮、相关文章列表和页脚构成了*样板*（boilerplate），在站点的每个页面上重复出现，而在其上训练的模型学会写菜单。主体内容提取器试图保留文章并丢弃其余部分，它唯一的证据是页面的结构：哪些块很长、哪些块主要由链接构成、哪些标签和类名围绕它们。我们为每个 HTML 页面比较四种文本来源。
 
-- **WET**, Common Crawl's own conversion, keeps all visible text, one line
-  per block. It has no main-content detection at all.
-- **trafilatura** (Barbaresi, 2021) walks the document tree and scores
-  elements by their text length, their link density and their tag and class
-  names, falling back to older algorithms when its own result looks too
-  short. RefinedWeb :cite:`penedo2023refinedweb` and FineWeb extracted their
-  text with it.
-- **Resiliparse**, from the ChatNoir web search project, is written in C++
-  for speed. DCLM (Li and colleagues, 2024) compared it with trafilatura and
-  WET text by training models on each. Both libraries gave better models
-  than WET text, by similar margins, and DCLM chose Resiliparse because it is
-  much faster.
-- **naive** is our own, and it shows the mechanism in forty lines. It splits
-  the page into blocks at block-level tags, counts each block's characters
-  and the characters inside its links, and keeps a block with at least 40
-  characters of which at most a third is link text. A shorter block of at
-  least 15 characters that passes the same link test is kept too if it lies
-  within two blocks of a kept one, so that a short line between two
-  paragraphs survives. The rule follows the link-density heuristics of
-  earlier boilerplate removers such as jusText, and its thresholds are round
-  numbers chosen before any measurement, not tuned.
+- **WET**，Common Crawl 自己的转换，保留所有可见文本，每块一行。它完全没有主体内容检测。
+- **trafilatura**（Barbaresi, 2021）遍历文档树，按文本长度、链接密度以及标签和类名给元素打分，当自己的结果看起来太短时回退到更老的算法。RefinedWeb :cite:`penedo2023refinedweb` 和 FineWeb 用它提取文本。
+- **Resiliparse**，来自 ChatNoir 网络搜索项目，为速度而用 C++ 编写。DCLM（Li 等，2024）在各自上面训练模型，将它与 trafilatura 和 WET 文本比较。两个库训练出的模型都比 WET 文本好，幅度相近，DCLM 选择了 Resiliparse，因为它快得多。
+- **naive** 是我们自己的，用四十行展示机制。它在块级标签处将页面切分为块，统计每个块的字符数和链接内的字符数，保留至少 40 个字符、至多三分之一为链接文本的块。一个更短的、至少 15 个字符且通过同样链接测试的块，如果位于某个被保留块的两个块之内也会被保留，这样两个段落之间的短行也能存活。该规则遵循更早的样板移除器（如 jusText）的链接密度启发式，其阈值是任何测量之前选定的整数，而非调优的结果。
 
 ```{.python .input #crawl-extract-def}
 %%tab pytorch
@@ -533,11 +397,7 @@ def extract_text(html, method='trafilatura', url=None):
     return text if text and text.strip() else None
 ```
 
-Five hand-built pages pin down what the naive extractor keeps: an article
-with a menu and a sidebar, a forum thread, a table, a code block and an empty
-page. The table records a failure on purpose. Its cells are too short to be
-blocks, so the extractor keeps the sentence above the table and loses the
-table.
+五个手工构建的页面确定了朴素提取器所保留的内容：一篇带菜单和侧边栏的文章、一个论坛帖子、一个表格、一个代码块和一个空页面。表格故意记录了一个失败案例。其单元格太短，无法成为块，因此提取器保留了表格上方的句子，却丢失了表格本身。
 
 ```{.python .input #crawl-naive-fixtures}
 %%tab pytorch
@@ -590,14 +450,7 @@ for name, (page, want) in d2l.NAIVE_FIXTURES.items():
     assert got == want, (name, got)
 ```
 
-Now the real pages. The next cell runs the three extractors on every HTML
-response of the range in eight worker processes and joins the WET text by
-`WARC-Refers-To`. It also sorts each page into classes by markers in its
-HTML. A page is *code* if it has a `<pre>` or `<code>` block of at least
-three lines and *table* if a table has at least four cells. It is *math* if
-it holds TeX in MathML annotations, MathJax scripts or the alt text of
-images, and *prose* if it has none of these and at least 200 characters of
-paragraph text. A page may be in several classes.
+现在是真实页面。下一个单元格在八个 worker 进程中对范围内的每个 HTML 响应运行三个提取器，并通过 `WARC-Refers-To` 连接 WET 文本。它还根据 HTML 中的标记将每个页面分类：如果一个页面有至少三行的 `<pre>` 或 `<code>` 块，则为*代码*页；如果一个表格有至少四个单元格，则为*表格*页；如果它在 MathML 注释、MathJax 脚本或图像的替代文本中包含 TeX，则为*数学*页；如果它没有这些且至少有 200 个字符的段落文本，则为*散文*页。一个页面可能属于多个类别。
 
 ```{.python .input #crawl-extract}
 %%tab pytorch
@@ -635,46 +488,21 @@ print(pd.DataFrame({
 print(f'(WET has no conversion record for {len(pages) - len(wet):,} pages)')
 ```
 
-Two of the counts are worth a second look. WET has no conversion record for
-151 of the pages, so it is not only a cruder text of the same pages but a
-different set of pages; any comparison has to join by record id and count
-the missing ones. And mathematics is rare: 12 pages in 9,591, with code not
-much more common at 79. Tables, by contrast, appear on one page in six. The
-speeds differ by more than an order of magnitude: Resiliparse is more than
-ten times faster than trafilatura, and the naive extractor several times.
+两个计数值得再看一眼。WET 对 151 个页面没有转换记录，所以它不只是同一页面的更粗糙文本，而是不同的页面集合；任何比较都必须按记录 id 连接并计数缺失的部分。而且数学很罕见：9,591 个页面中只有 12 个，代码也不多见，只有 79 个。相比之下，表格出现在每六个页面中的一个上。速度差异超过一个数量级：Resiliparse 比 trafilatura 快十倍以上，而朴素提取器快数倍。
 
-### Code, Tables and Mathematics
+### 代码、表格与数学
 :label:`subsec_lm_crawl_structure`
 
-How do we score an extractor without a correct answer? Labelling the main
-content of thousands of pages by hand is out of reach, and using one
-extractor as the reference would crown it by definition. We therefore
-measure recall against strings read from the HTML alone, with no extractor
-involved (`d2l.structure_recall`):
+在没有正确答案的情况下如何给提取器评分？手工标注数千个页面的主要内容是不可行的，而使用一个提取器作为参考将从定义上使它成为赢家。因此我们针对仅从 HTML 读取的字符串衡量召回率，不涉及任何提取器（`d2l.structure_recall`）：
 
-- *code recall*: the share of the lines of the page's code blocks that
-  appear in the output;
-- *table recall*: the share of table cells (3 to 200 characters) found in the
-  output;
-- *math recall*: the share of the page's TeX strings found in the output;
-- *prose recall*: the share of the five-character substrings of the page's
-  paragraphs (`<p>` elements of at least 100 characters outside the
-  navigation, header, footer, aside and form elements) found in the output.
+- *代码召回率*：页面代码块中出现在输出中的行的份额；
+- *表格召回率*：在输出中找到的表格单元格（3 到 200 个字符）的份额；
+- *数学召回率*：在输出中找到的页面 TeX 字符串的份额；
+- *散文召回率*：在输出中找到的页面段落（导航、页眉、页脚、aside 和表单元素之外至少 100 个字符的 `<p>` 元素）的五字符子串的份额。
 
-Recall alone rewards keeping everything, so we add a *precision proxy*: the
-share of the output's characters on lines that occur in the page's content
-elements (paragraphs, code, tables, headings and list items that are not
-mostly links, all outside the navigation and its relatives). It is a
-generous proxy. A line counts as content if it appears anywhere in the
-content text, so a short menu entry such as "Home" can match by accident.
-The bias favors WET and the naive extractor, which keep the most such lines,
-so it can only flatter their scores.
+仅召回率奖励保留一切，所以我们添加一个*精确率代理*：输出中位于页面内容元素（段落、代码、表格、标题和列表项，这些不是主要由链接组成，全部在导航及其相关元素之外）的行上的字符份额。这是一个宽松的代理。一行只要出现在内容文本中的任何地方就算作内容，所以像 "Home" 这样的短菜单项可能偶然匹配。这种偏向有利于 WET 和朴素提取器，它们保留了最多的这类行，所以它只能美化它们的分数。
 
-One weakness should be stated plainly. The definitions above, the
-100-character paragraph, the 200-character prose page and the content
-elements behind the precision proxy, were settled while looking at pages of
-this same sample. They are not held out, and another sample might have
-suggested other thresholds.
+应该明确指出一个弱点。上述定义、100 字符的段落、200 字符的散文页面以及精确率代理背后的内容元素，是在查看同一样本的页面时确定的。它们不是保留的，另一个样本可能建议不同的阈值。
 
 ```{.python .input #crawl-metrics-def}
 %%tab pytorch
@@ -704,18 +532,7 @@ def structure_recall(html, text):
     return {k: (None if v is None else float(v)) for k, v in out.items()}
 ```
 
-The evaluation pages are chosen without consulting any extractor. We run the
-language identifier of :numref:`subsec_lm_crawl_lid` on the content text
-read from the HTML and keep the pages that are English with a score of at
-least 0.65. Choosing them by the language of trafilatura's output, as the
-corpus will later do, would drop exactly the pages on which trafilatura
-returns nothing. A missing or empty output scores 0 on every measure. Many
-pages come from one site and share its template, so the intervals come from
-the clustered bootstrap of :numref:`sec_lm_eval_suites` with the registered
-domain as the cluster: a site's hundred templated pages count as one draw,
-not a hundred. A class with fewer than 30 pages or 30 domains gets no
-interval. Since the extractors are deterministic, the bootstrap over pages
-and domains is the whole statement of noise.
+评估页面是在不咨询任何提取器的情况下选择的。我们在从 HTML 读取的内容文本上运行 :numref:`subsec_lm_crawl_lid` 的语言识别器，并保留英语分数至少为 0.65 的页面。如果像语料库后来那样按 trafilatura 输出的语言选择它们，会恰好丢弃 trafilatura 返回空内容的页面。缺失或空的输出在每个度量上都得 0 分。许多页面来自一个站点并共享其模板，所以区间来自 :numref:`sec_lm_eval_suites` 的聚类自助法，以注册域名为聚类：一个站点的百个模板页面算作一次抽样，而不是一百次。少于 30 个页面或 30 个域的类别没有区间。由于提取器是确定性的，对页面和域的自助法是噪声的全部陈述。
 
 ```{.python .input #crawl-recall}
 %%tab pytorch
@@ -797,43 +614,11 @@ fig.tight_layout()
 print(deltas.round(3).to_string(index=False))
 ```
 
-The left panel shows recall by page class, and the extractors differ most
-on tables. Resiliparse finds about 0.73 of the table cells and trafilatura
-about 0.61, a paired difference of $-0.12$ with an interval from $-0.18$ to
-$-0.06$. The naive extractor finds only 0.24, because cells are too short to
-be blocks, as the fixture predicted. On prose the two libraries do not
-differ: each recovers a little under 0.9 of the paragraph text, and the
-paired interval includes 0. On code, 44 English pages are too few to
-separate them. Mathematics we wanted to measure and could not, with 4
-English pages from 2 domains. A general crawl is the wrong place to study
-mathematical extraction; corpora such as FineMath start from pages selected
-for it.
+左图展示了按页面类别的召回率，提取器在表格上差异最大。Resiliparse 找到约 0.73 的表格单元格，trafilatura 约 0.61，配对差异的 $-0.12$，区间从 $-0.18$ 到 $-0.06$。朴素提取器只找到 0.24，因为单元格太短无法成为块，正如 fixture 所预测的。在散文上，两个库没有差异：各自恢复略低于 0.9 的段落文本，配对区间包含 0。在代码上，44 个英文页面太少无法区分。数学我们想测量却无法测量，只有 4 个英文页面来自 2 个域。一般性的爬取是研究数学提取的错误场所；FineMath 等语料库从为其选择的页面开始。
 
-WET recalls nearly everything, since it keeps everything, and the right
-panel shows what else it keeps. Its precision proxy is 0.44, against 0.60 to
-0.64 for the three extractors, so more than half of WET's characters sit on
-lines outside the content elements. The naive extractor is the surprise. It
-keeps more paragraph text than either library, about 0.1 more, because it
-has no notion of "the article" and keeps every dense paragraph, whether it
-belongs to the article or not. It loses the tables, and its precision proxy
-is the lowest of the three extractors. Between the two libraries the verdict
-is clear for this sample: Resiliparse is at least as good as trafilatura
-wherever we can tell them apart, and more than ten times faster.
-Trafilatura's lead on code (0.92 against 0.82) is within the noise of 44
-pages.
+WET 几乎召回了一切，因为它保留了一切，右图展示了它还保留了什么。其精确率代理为 0.44，而三个提取器为 0.60 到 0.64，因此 WET 超过一半的字符位于内容元素之外的行上。朴素提取器是意外。它比任何一个库保留更多的段落文本，约多 0.1，因为它没有"文章"的概念，而是保留每个密集段落，无论它是否属于文章。它丢失了表格，其精确率代理是三个提取器中最低的。在两个库之间，对于这个样本，结论很清楚：在我们能区分它们的地方，Resiliparse 至少和 trafilatura 一样好，而且快十倍以上。Trafilatura 在代码上的领先（0.92 对 0.82）在 44 个页面的噪声范围内。
 
-FineWeb's text for the same records offers a second view, and it must be
-read carefully. It is not ground truth. FineWeb extracted it with
-trafilatura, so agreement with it measures closeness to FineWeb's pipeline,
-and an extractor that copied trafilatura's mistakes would score perfectly.
-Even our trafilatura text is not FineWeb's. FineWeb ran trafilatura through
-the datatrove library, whose defaults favor precision, remove repeated lines
-and drop comments, while we call trafilatura with `favor_precision=False` and
-its own defaults, which keep comments. FineWeb also replaced email addresses
-and public IP addresses with fixed placeholders, so we mask addresses on both
-sides before comparing; otherwise every scrubbed address would count as a
-lost line. We join by record id, never by URL, because the same URL is
-fetched again in later crawls, with different content.
+FineWeb 对相同记录的文本提供了第二个视图，必须仔细阅读。它不是真值。FineWeb 用 trafilatura 提取了它，所以与它的 agreement 衡量的是与 FineWeb 流水线的接近程度，而一个复制 trafilatura 错误的提取器会得满分。即使我们自己的 trafilatura 文本也不是 FineWeb 的。FineWeb 通过 datatrove 库运行 trafilatura，其默认值偏向精确率，去除重复行并丢弃注释，而我们以 `favor_precision=False` 及其默认值调用 trafilatura，后者保留注释。FineWeb 还用固定占位符替换了电子邮件地址和公共 IP 地址，所以在比较前我们在两侧屏蔽地址；否则每个被清洗的地址都会被算作丢失的行。我们按记录 id 连接，绝不按 URL，因为同一个 URL 在后续爬取中会被重新获取，内容不同。
 
 ```{.python .input #crawl-fineweb-agree}
 %%tab pytorch
@@ -888,40 +673,14 @@ for m in ['naive', 'resiliparse', 'trafilatura']:
 print('(text: FineWeb, HuggingFaceFW/fineweb CC-MAIN-2025-05, ODC-By 1.0)')
 ```
 
-All 1,002 FineWeb rows of the range join by record id. They are the pages
-that FineWeb kept after all of its filters, about one HTML page in ten.
-Trafilatura agrees with them best, at an F1 of 0.92; the naive extractor and
-Resiliparse reach 0.76 to 0.78, and WET 0.63. The split by class says where
-the disagreement lies: between a third and three fifths of WET's
-five-character substrings, depending on the class, occur nowhere in
-FineWeb's text, against 0.08 for trafilatura on prose pages. The lines
-printed at the end are lines FineWeb kept and an extractor lost: a
-row of an app's specification table, lost by both the naive extractor and
-Resiliparse, and a line of an event listing, lost by our own trafilatura run.
-Here is the reason never to read agreement as accuracy. Resiliparse recalled
-more of the table text than trafilatura did, yet it agrees less with FineWeb,
-because FineWeb's text is trafilatura's.
+该范围内全部 1,002 行 FineWeb 数据按记录 id 连接。它们是 FineWeb 在其所有过滤器之后保留的页面，大约每十个 HTML 页面一个。Trafilatura 与它们最一致，F1 为 0.92；朴素提取器和 Resiliparse 达到 0.76 到 0.78，WET 为 0.63。按类别划分的差异显示了分歧所在：WET 的五字符子串中，三分之一到五分之三（取决于类别）在 FineWeb 的文本中完全没有出现，而 trafilatura 在散文页面上只有 0.08。末尾打印的行是 FineWeb 保留而提取器丢失的行：应用规格表的一行，朴素提取器和 Resiliparse 都丢失了；以及活动列表的一行，我们自己的 trafilatura 运行丢失了。这就是永远不要把一致读作准确率的原因。Resiliparse 召回的表格文本比 trafilatura 多，但它与 FineWeb 的一致度更低，因为 FineWeb 的文本就是 trafilatura 的。
 
-## Language Identification and Normalization
+## 语言识别与规范化
 :label:`subsec_lm_crawl_lid`
 
-Pretraining corpora are split by language before anything else, because
-every later rule, from quality filters to tokenizers, is tuned per language.
-The standard tool is the language identifier of fastText (Joulin and
-colleagues, 2017), which comes as a model of under 1 MB for 176 languages.
-It is about as simple as a classifier can be. The text is cut into words and
-their character n-grams, each is mapped to an embedding (the n-grams through
-a hash table of fixed size), the embeddings are averaged, and a linear layer
-with a softmax gives one score per language. Word order beyond the n-grams
-is ignored, which is why it is fast enough to run on billions of pages.
+预训练语料库在其他一切之前按语言划分，因为每条后续规则，从质量过滤器到分词器，都是按语言调优的。标准工具是 fastText（Joulin 等，2017）的语言识别器，它以不到 1 MB 的模型覆盖 176 种语言。它几乎像分类器可以做到的那样简单。文本被切分为单词及其字符 n-gram，每个映射到嵌入（n-gram 通过固定大小的哈希表），嵌入取平均，然后一个带 softmax 的线性层给出每种语言的一个分数。n-gram 之外的词序被忽略，这就是它快到可以在数十亿个页面上运行的原因。
 
-The score is a softmax output, and it is tempting to read it as the
-probability that a page is English. It is not. It is the model's preference
-for English over 175 other labels, and a page that is half navigation, half
-Python or half Spanish has no correct label among the 176. FineWeb keeps a
-page if its top label is English with a score of at least 0.65, and so do
-we. `detect_lang` replaces newlines by spaces first, since fastText reads a
-single line.
+分数是 softmax 的输出，很容易把它读作页面是英语的概率。它不是。它是模型在英语对 175 个其他标签上的偏好，而一个一半导航、一半 Python 或一半西班牙语的页面在 176 个标签中没有正确的标签。如果一个页面的顶级标签是英语且分数至少为 0.65，FineWeb 就保留它，我们也是如此。`detect_lang` 首先将换行符替换为空格，因为 fastText 读取单行。
 
 ```{.python .input #crawl-lid-def}
 %%tab pytorch
@@ -943,12 +702,7 @@ def detect_lang(text, k=1):
             for l, s in zip(labels, scores)]
 ```
 
-Common Crawl labels each WET record with the languages found by CLD2, the
-compact language detector of the Chrome browser, so we can check one
-identifier against another. The next cell crosses the two labels for the
-eight most common languages. It then sweeps the English threshold from 0.5 to
-0.9 and counts, at each value, the English documents we keep and how many of
-those FineWeb kept. Three short strings at the end probe what a score is not.
+Common Crawl 使用 CLD2（Chrome 浏览器的紧凑语言检测器）发现的语言标注每条 WET 记录，所以我们可以用一个识别器检查另一个。下一个单元格交叉八种最常见语言的两种标签。然后它扫描英语阈值从 0.5 到 0.9，并在每个值计数我们保留的英语文档以及其中 FineWeb 保留的数量。末尾的三个短字符串探查分数不是什么。
 
 ```{.python .input #crawl-lid}
 %%tab pytorch
@@ -987,55 +741,18 @@ for name, s in [
         s, k=2)])
 ```
 
-The two identifiers mostly agree: the diagonal dominates for every language.
-The largest disagreements are telling. On 40 pages CLD2 says Japanese and
-fastText Chinese, which share many characters, and on 25 pages CLD2 says
-Chinese and fastText English. On 82 pages that CLD2 calls English, fastText's
-top label is a language outside the eight.
+两个识别器大体一致：对角线在每种语言中占主导。最大的分歧很有启发性。在 40 个页面上 CLD2 说是日语而 fastText 说是中文，两者共享许多字符；在 25 个页面上 CLD2 说是中文而 fastText 说是英语。在 CLD2 称为英语的 82 个页面上，fastText 的顶级标签是八种之外的语言。
 
-At the threshold of 0.65 we keep 3,288 English documents, and FineWeb kept
-997 of them, about 30%. The rest fell to FineWeb's later stages, rules about
-what a good document looks like and deduplication against the rest of the
-crawl, the subjects of :numref:`sec_lm_quality_filtering` and
-:numref:`sec_lm_dedup`. The curve has a surprise of its own. Raising the
-threshold from 0.5 to 0.8 removes 857 of our English documents, but only 14
-of those FineWeb kept. A low language score tends to mark a page that the
-later filters remove anyway. Only above 0.8
-does the threshold start to cut pages that the full pipeline wanted.
+在 0.65 的阈值处我们保留 3,288 个英语文档，其中 FineWeb 保留了 997 个，约 30%。其余的落入了 FineWeb 的后续阶段：关于好文档长什么样的规则，以及针对爬取其余部分去重，这是 :numref:`sec_lm_quality_filtering` 和 :numref:`sec_lm_dedup` 的主题。曲线本身有一个惊喜。将阈值从 0.5 提高到 0.8 移除了我们的 857 个英语文档，但 FineWeb 保留的只有 14 个。低语言分数往往标记一个后续过滤器无论如何都会移除的页面。只有在 0.8 以上，阈值才开始削减完整流水线想要的页面。
 
-The three strings show what a score is not. A plain English sentence scores
-1.00. The same sentence as a comment in two lines of code still scores 0.98
-for English: the identifier sees English words and ignores the code, and a
-filter would call the snippet English prose. A sentence that switches from
-English to Spanish halfway gets one label, Spanish, at 0.90. A score measures
-confidence in the top label, not the share of the text written in that
-language.
+这三个字符串显示分数不是什么。一个普通的英语句子得 1.00。同一句子作为两行代码中的注释仍然为英语得 0.98：识别器看到英语单词并忽略代码，一个过滤器会把该片段称为英语散文。一个中途从英语切换到西班牙语的句子得到一个标签，西班牙语，0.90。分数衡量对顶级标签的信心，而不是用该语言写成的文本份额。
 
-### Unicode Normalization
+### Unicode 规范化
 :label:`subsec_lm_crawl_unicode`
 
-The same visible text can be different sequences of code points. The letter
-é is one code point, U+00E9, or two, `e` followed by the combining acute
-accent U+0301, and a page may use either. Unicode defines *normalization
-forms* that map such equivalent sequences to one representative (Unicode
-Standard Annex 15). NFC composes canonically equivalent sequences: é becomes
-one code point, Korean jamo become syllables, and nothing on the screen
-changes. NFKC goes further and also maps *compatibility* characters to plain
-ones: the ligature ﬁ to `fi`, the superscript of x² to `2`, the mathematical
-italic 𝑥 to `x`, full-width letters to ASCII. It reads like a cleanup, and
-that is its danger. Once x² has become x2, a formula or a variable name means
-something else.
+相同的可见文本可以是不同的码点序列。字母 é 是一个码点 U+00E9，或两个，`e` 后跟组合锐音符 U+0301，页面可能使用其中之一。Unicode 定义了*规范化形式*，将这样的等价序列映射到一个代表（Unicode 标准附录 15）。NFC 组合规范等价的序列：é 变成一个码点，韩文字母组合成音节，屏幕上没有任何变化。NFKC 更进一步，还将*兼容性*字符映射为普通字符：连字 ﬁ 映射为 `fi`，x² 的上标映射为 `2`，数学斜体 𝑥 映射为 `x`，全角字母映射为 ASCII。它看起来像一种清理，而这正是它的危险。一旦 x² 变成 x2，公式或变量名的含义就变了。
 
-Why normalize at all? Recall from :numref:`sec_text-sequence` that a
-byte-level tokenizer sees the UTF-8 bytes of a text, not its characters. A
-composed é is two bytes, `C3 A9`, and a decomposed one three, `65 CC 81`, so
-two documents that look identical give different token sequences.
-Bits per byte, the measure this chapter uses to compare data mixtures and
-tokenizers, would then be computed over different byte counts for the same
-text. The rule this book follows is short: apply NFC once, to every document,
-before any tokenizer sees it, and count bytes after it. The next cell
-measures what NFC and NFKC would change in the English documents of our
-range.
+为什么要规范化？回忆 :numref:`sec_text-sequence`，字节级分词器看到的是文本的 UTF-8 字节，而不是它的字符。组合形式的 é 是两个字节 `C3 A9`，分解形式的则是三个字节 `65 CC 81`，所以两个看起来相同的文档给出不同的词元序列。本章用来比较数据配比和分词器的度量"每字节比特数"就会对同一文本在不同的字节计数上计算。本书遵循的规则很短：在任何分词器看到之前，对每个文档应用一次 NFC，然后在它之后计数字节。下一个单元格测量 NFC 和 NFKC 会改变我们范围内英语文档的什么。
 
 ```{.python .input #crawl-unicode}
 %%tab pytorch
@@ -1070,38 +787,12 @@ for name, ch in [('U+FFFD replacement', '�'), ('U+00A0 NBSP', '\xa0'),
           f'{sum(s.count(ch) for s in docs_en):7,} times')
 ```
 
-NFC changes none of the 3,288 documents (and applying it twice changes
-nothing, as the assertion checks): the English text of this range is
-already composed. NFKC
-changes 619 of them, 19%, rewriting 7,911 code points. Most of the rewrites
-are harmless. No-break spaces become spaces and the ellipsis becomes three
-dots. Further down the list they are not. The double prime of inches and
-arc-seconds becomes two primes, ™ becomes the letters TM, and full-width
-colons and commas in Chinese text become ASCII punctuation. ½ and ¼ become
-digits around a fraction slash, and mathematical bold letters become plain
-ones, erasing what may be the only mark of a vector. No-break spaces occur in 292
-documents, and 6 documents still carry U+FFFD, decoding failures that the
-charset chain did not catch. This sample has no zero-width joiners, but a
-multilingual corpus does, and there they matter: in Devanagari the joiner
-selects a half-form of a consonant, and in emoji it joins a family into one
-symbol. A rule that strips "invisible" characters changes those texts. NFC,
-and nothing else, is the normalization of this chapter.
+NFC 没有改变 3,288 个文档中的任何一个（而且应用两次也不改变任何东西，如断言所检查的）：这个范围的英语文本已经是组合形式的。NFKC 改变了其中 619 个，占 19%，重写了 7,911 个码点。大多数重写是无害的。不换行空格变成空格，省略号变成三个点。列表的更下方它们就不是无害的了。英寸和角秒的双撇号变成两个单撇号，™ 变成字母 TM，中文文本中的全角冒号和逗号变成 ASCII 标点。½ 和 ¼ 变成分数斜杠两侧的数字，数学粗体字母变成普通字母，抹去了可能是向量唯一标记的东西。不换行空格出现在 292 个文档中，6 个文档仍携带 U+FFFD，这是字符集链没有捕获的解码失败。这个样本没有零宽连接符，但多语言语料库有，而且在那里它们很重要：在天城文中连接符选择辅音的半形式，在表情符号中它将一家人连接成一个符号。剥离"不可见"字符的规则会改变那些文本。NFC，别无其他，是本章的规范化。
 
-## Personal Data, Rights and the Manifest
+## 个人数据、权利与清单
 :label:`subsec_lm_crawl_rights`
 
-A crawl holds whatever people have put on public pages: their email
-addresses, phone numbers and home addresses, and, in forum threads, their
-health. A corpus repeats it, and a language model can memorize and reproduce
-text it has seen several times. Some of it can be removed by rule. An email
-address has a fixed shape, and so has an IP address, which can identify a
-household. FineWeb replaces both with placeholders, and so does `scrub_pii`,
-which parses every candidate IP address and keeps private, loopback,
-documentation and multicast addresses (192.168.1.1 identifies nobody). Names,
-street addresses and a sentence about someone's diagnosis have no fixed
-shape. No regular expression finds them, and model-based detectors find some
-of them along with many false alarms. We implement what rules can do,
-and it is the easy part.
+爬取保存了人们放在公共页面上的任何东西：他们的电子邮件地址、电话号码和家庭住址，以及在论坛帖子中他们的健康状况。语料库会重复这些内容，而语言模型可以记忆并重现它见过多次的文本。其中一些可以通过规则移除。电子邮件地址有固定的形状，IP 地址也一样，它可以识别一个家庭。FineWeb 用占位符替换两者，`scrub_pii` 也是如此，它解析每个候选 IP 地址，保留私有、回环、文档和组播地址（192.168.1.1 不识别任何人）。姓名、街道地址和关于某人诊断的句子没有固定形状。没有正则表达式能找到它们，而基于模型的检测器会找到其中一些，同时产生许多误报。我们实现规则能做到的部分，而这是容易的部分。
 
 ```{.python .input #crawl-pii-def}
 %%tab pytorch
@@ -1141,12 +832,7 @@ def scrub_pii(text):
     return d2l.PII_PATTERNS['ip'].sub(ip, text), counts
 ```
 
-How good are two regular expressions? The fixture below holds 60 strings with
-an address and 60 without, many of the latter chosen to look like one. We
-wrote it together with the rules (the case of an address at the end of a
-sentence came from it), so it is a specification of what the rules match and
-miss, not an estimate of their accuracy on web text. Its recall of 1.0 holds
-by construction.
+两个正则表达式有多好？下面的 fixture 包含 60 个含地址的字符串和 60 个不含地址的字符串，后者的许多被特意选择得看起来像一个。我们与规则一起编写了它（句子末尾地址的情况就来自它），所以它是对规则匹配与遗漏的规范说明，而不是对它们在网络文本上准确率的估计。它的 1.0 召回率由构造保证。
 
 ```{.python .input #crawl-pii}
 %%tab pytorch
@@ -1304,81 +990,32 @@ print(f'c0 ({len(en):,} English documents), rule matches (not checked by '
       f'{delta:+,}')
 ```
 
-The false positives are the interesting output. Four numbers below 256
-joined by dots parse as an address, and most such addresses are public, so
-version numbers, a kernel build, the section number of a standard and a
-puzzle score are all replaced. The
-names `logo@2x.png` and `icon@3x.webp`, which web designers give to images
-for high-resolution screens, look like email addresses, and so does the git
-address `git@github.com:org/repo.git`. Every one of them is code or
-documentation, exactly the text a model should learn character for
-character. On the 3,288 documents the rules match emails in 173 documents
-(421 replacements) and public IP addresses in 8 (27 replacements); these are
-rule matches, not checked by hand. The replacements shorten the corpus by
-6,625 UTF-8 bytes, one more reason to scrub before bytes are counted.
+误报是有趣的输出。四个以点连接的 256 以下数字被解析为地址，而大多数这样的地址是公网的，所以版本号、内核构建、标准的章节号和谜题分数都被替换了。`logo@2x.png` 和 `icon@3x.webp` 这些网页设计师为高分辨率屏幕上的图像起的名字看起来像电子邮件地址，git 地址 `git@github.com:org/repo.git` 也是。每一个都是代码或文档，正是模型应该逐字符学习的文本。在 3,288 个文档上，规则在 173 个文档中匹配到电子邮件（421 次替换），在 8 个文档中匹配到公共 IP 地址（27 次替换）；这些是规则匹配，未经人工检查。替换使语料库缩短了 6,625 个 UTF-8 字节，这是在计数字节之前先清洗的又一个理由。
 
-Personal data is one kind of right attached to a page; copyright and the
-site's terms are others. Common Crawl is an archive. It honors `robots.txt`
-when it crawls, but it grants no licence for what it stores, and a page's
-being public does not make its text free to copy. Site owners have noticed.
-*Consent in Crisis* (Longpre and colleagues, 2024) audited the `robots.txt`
-files and terms of service behind widely used corpora. Restrictions aimed at
-AI crawlers spread within a single year, most of all among the actively
-maintained sites that supply much of the useful text.
+个人数据是页面附带的权利之一；版权和站点条款是另一些。Common Crawl 是一个存档。它在爬取时遵守 `robots.txt`，但不为其存储的内容授予许可，页面是公开的并不意味着它的文本可以自由复制。站点所有者已经注意到了。*Consent in Crisis*（Longpre 等，2024）审计了广泛使用的语料库背后的 `robots.txt` 文件和服务条款。针对 AI 爬虫的限制在一年内蔓延，尤其在提供大量有用文本的活跃维护站点中。
 
-Rights therefore enter a pipeline as engineering inputs, like any other
-field. Each of our documents records where it came from: the WARC file, the
-byte offset and length of its record, the URL and the fetch date. A licence
-field, an opt-out list checked at build time and a log of removals make a
-request enforceable. The Stack v2 (Lozhkov and colleagues, 2024), a corpus of
-source code, records the licence of every file and removes the repositories
-of developers who opt out before each release. With byte offsets in every
-row, a takedown request is the deletion of one row, and the next rebuild no
-longer contains the page. This book applies the same rule to itself: it
-publishes no text extracted from the crawl, only pins, ids, offsets and
-hashes, and the notebook rebuilds the text from Common Crawl's servers. The
-crawl text it prints is FineWeb's, released by its authors under ODC-By.
-None of this is legal advice; the law differs between countries and is
-changing.
+因此，权利像任何其他字段一样，作为工程输入进入流水线。我们的每个文档记录它来自哪里：WARC 文件、其记录的字节偏移量和长度、URL 和抓取日期。许可字段、构建时检查的退出列表和移除日志使删除请求可执行。The Stack v2（Lozhkov 等，2024），一个源代码语料库，记录每个文件的许可，并在每次发布前移除选择退出的开发者的仓库。有了每一行中的字节偏移量，删除请求就是删除一行，下一次重建不再包含该页面。本书对自身应用同样的规则：它不发布从爬取中提取的文本，只发布固定引用、id、偏移量和哈希，笔记本从 Common Crawl 的服务器重建文本。它打印的爬取文本是 FineWeb 的，由其作者在 ODC-By 下发布。这些都不是法律建议；各国法律不同且在不断变化。
 
-Everything in this section was English, and that was a choice, not a
-necessity. FineWeb-2 (Penedo and colleagues, 2025) runs a pipeline of the
-same shape over Common Crawl for more than a thousand languages and finds
-that rules tuned for English fail elsewhere. Its language identifier covers
-far more languages than fastText's 176, its thresholds are set per language
-from the distribution of scores, and its filters and deduplication are
-adjusted per language as well. Its per-language pages return in
-:numref:`sec_lm_tokenizers`, where one tokenizer meets ten languages.
+本节中的一切都是英语的，而这是一个选择，不是必然。FineWeb-2（Penedo 等，2025）在 Common Crawl 上对超过一千种语言运行相同形状的流水线，发现为英语调优的规则在别处会失效。它的语言识别器覆盖的语言远多于 fastText 的 176 种，它的阈值按语言从分数分布设定，它的过滤器和去重也按语言调整。它的按语言页面将在 :numref:`sec_lm_tokenizers` 中出现，在那里一个分词器面对十种语言。
 
-### The Manifest
+### 清单
 :label:`subsec_lm_crawl_manifest`
 
-Every number in this section came from a decision: which bytes, which
-charset, which extractor at which version, which threshold. A corpus that
-does not record its decisions cannot be rebuilt, audited or corrected after a
-takedown. We record them at two levels. Each document is a `d2l.Doc` holding
-its text, id, URL, date, language and score, its source (`src`: the WARC
-file, offset and length) and a log of what was done to it. The corpus as a
-whole is described by a *manifest*, a JSON file in the schema
-`d2l-corpus/1` (:numref:`tab_lm_crawl_manifest_schema`), which the rest of
-the chapter extends: filters in :numref:`sec_lm_quality_filtering`,
-deduplication in :numref:`sec_lm_dedup`, and the tokenizer, shard format and
-splits in :numref:`sec_lm_tokenizers`.
+本节中的每个数字都来自一个决策：哪些字节、哪个字符集、哪个版本的哪个提取器、哪个阈值。不记录其决策的语料库无法在下架后重建、审计或修正。我们在两个层面记录它们。每个文档是一个 `d2l.Doc`，持有其文本、id、URL、日期、语言和分数，其来源（`src`：WARC 文件、偏移量和长度）以及对其所做操作的日志。语料库整体由一个*清单*（manifest）描述，一个 schema 为 `d2l-corpus/1` 的 JSON 文件（:numref:`tab_lm_crawl_manifest_schema`），本章其余部分扩展它：过滤器在 :numref:`sec_lm_quality_filtering`，去重在 :numref:`sec_lm_dedup`，分词器、分片格式和划分在 :numref:`sec_lm_tokenizers`。
 
-:The corpus manifest, schema `d2l-corpus/1`. This section fills the sources and four stages; later sections add stages and the last three fields.
+:语料库清单，schema `d2l-corpus/1`。本节填充来源和四个阶段；后面的章节添加更多阶段和最后三个字段。
 :label:`tab_lm_crawl_manifest_schema`
 
-| field | holds | example in this section |
+| 字段 | 内容 | 本节中的示例 |
 |:--|:--|:--|
-| `schema`, `name` | the schema version and the corpus name | `d2l-corpus/1`, `c0` |
-| `sources[]` | `id`, `uri`, `revision` (a content hash or commit), `license`, `n_docs`, `bytes` | the WARC file, its SHA-256, 9,731 responses, 268,435,456 bytes |
-| `stages[]` | `name`, `impl`, `version`, `params`, `n_in`, `n_out`, `drops` (reason: count), `in_hash`, `out_hash`, `tokens_out` | `extract` with trafilatura 2.1.0; `lang_id` with `min_score` 0.65 |
-| `tokenizer` | file, SHA-256, vocabulary size, special tokens | empty until :numref:`sec_lm_tokenizers` |
-| `format` | token dtype, end-of-document id, byte order | empty until :numref:`sec_lm_tokenizers` |
-| `splits` | per split: documents, tokens and shard files with their hashes | empty until :numref:`sec_lm_tokenizers` |
+| `schema`, `name` | schema 版本和语料库名称 | `d2l-corpus/1`、`c0` |
+| `sources[]` | `id`、`uri`、`revision`（内容哈希或提交）、`license`、`n_docs`、`bytes` | WARC 文件、其 SHA-256、9,731 个响应、268,435,456 字节 |
+| `stages[]` | `name`、`impl`、`version`、`params`、`n_in`、`n_out`、`drops`（原因: 计数）、`in_hash`、`out_hash`、`tokens_out` | 带有 trafilatura 2.1.0 的 `extract`；带有 `min_score` 0.65 的 `lang_id` |
+| `tokenizer` | 文件、SHA-256、词表大小、特殊词元 | 在 :numref:`sec_lm_tokenizers` 之前为空 |
+| `format` | 词元 dtype、文档结束 id、字节序 | 在 :numref:`sec_lm_tokenizers` 之前为空 |
+| `splits` | 每个划分：文档、词元和分片文件及其哈希 | 在 :numref:`sec_lm_tokenizers` 之前为空 |
 
-The documents are written as gzip-compressed JSON lines with sorted keys and
-no time stamp in the gzip header, so equal documents give equal bytes.
+文档以排序键、gzip 头部无时间戳的 gzip 压缩 JSON 行写入，因此相同的文档给出相同的字节。
 
 ```{.python .input #crawl-doc-def}
 %%tab pytorch
@@ -1425,23 +1062,11 @@ def docs_hash(docs):
     return h.hexdigest()
 ```
 
-Two rules make a manifest checkable. First, every stage balances: each
-document that enters either leaves or is charged to exactly one reason for
-dropping it,
+两条规则使清单可校验。第一，每个阶段收支平衡：进入的每个文档要么离开，要么被记入恰好一个丢弃原因，
 
 $$n_\textrm{in} = n_\textrm{out} + \sum_r \textrm{drops}_r,$$
 
-and a document that several rules would drop is charged to the first of them
-in the stage's order. The order is therefore a parameter of the stage, since
-it changes the counts. Second, the manifest has one canonical byte form:
-sorted keys, no spaces, floats rounded to four decimals, no time stamps and
-no absolute paths. Its SHA-256 then names the corpus, and two builds that
-made the same decisions produce the same hash on any machine. A time stamp or
-a path such as `/home/user/data` would make every build unique and the hash
-useless, which is why `canonical_json` refuses absolute paths. The content of
-a set of documents has a hash of its own, `docs_hash`: the SHA-256 over the
-sorted pairs of document id and text hash. It ignores the order of the
-documents and changes with any byte of any text.
+而一个会被多条规则丢弃的文档被记入阶段顺序中的第一条。因此顺序是该阶段的一个参数，因为它改变计数。第二，清单有一种规范字节形式：键已排序、无空格、浮点数四舍五入到四位小数、无时间戳且无绝对路径。它的 SHA-256 于是命名了语料库，任何机器上做出相同决策的两次构建产生相同的哈希。时间戳或像 `/home/user/data` 这样的路径会使每次构建都独一无二而哈希无用，这就是 `canonical_json` 拒绝绝对路径的原因。一组文档的内容有自己的哈希 `docs_hash`：对排序后的（文档 id，文本哈希）对的 SHA-256。它忽略文档的顺序，并随任何文本的任何字节而改变。
 
 ```{.python .input #crawl-manifest-def}
 %%tab pytorch
@@ -1560,12 +1185,7 @@ class CorpusManifest:
         return '\n'.join(lines) + '\n'
 ```
 
-We now write the manifest of *c0*, the chapter's first corpus: the English
-documents of the range after extraction with trafilatura (FineWeb's
-extractor), language identification at FineWeb's threshold, NFC and the
-scrubbing of addresses. The cell then tests the hashes. The manifest must
-survive a save and a load, and the document hash must survive a permutation
-of the documents and change when one character of one document changes.
+我们现在编写 *c0* 的清单，本章的第一个语料库：范围中经过 trafilatura（FineWeb 的提取器）提取、按 FineWeb 阈值进行语言识别、NFC 和地址清洗之后的英语文档。该单元格随后测试哈希。清单必须经受住保存和加载，文档哈希必须经受住文档的排列，并在任何一个文档改变一个字符时改变。
 
 ```{.python .input #crawl-c0}
 %%tab pytorch
@@ -1650,23 +1270,9 @@ else:
     assert same
 ```
 
-The funnel is steep. Of 9,731 responses, 9,286 yield text (140 are not HTML
-and 305 give empty output), and 3,288 of those are English at a score of at
-least 0.65: 5,448 have another top language and 550 score too low. Nearly
-three in five pages with text are in another language. NFC and the
-scrubber drop nothing; they only rewrite. Note that c0 is not the set of
-pages on which we compared extractors. c0 follows FineWeb's rule, the
-language of trafilatura's text, while the comparison chose pages by the
-language of their HTML; 2,810 pages are in both.
+漏斗很陡。9,731 个响应中，9,286 个产生文本（140 个不是 HTML，305 个给出空输出），其中 3,288 个以至少 0.65 的分数是英语：5,448 个的顶级语言是其他语言，550 个分数太低。有文本的页面中几乎五分之三是另一种语言。NFC 和清洗器不丢弃任何东西；它们只重写。注意 c0 不是我们比较提取器所用的页面集合。c0 遵循 FineWeb 的规则——trafilatura 文本的语言——而该比较按页面的 HTML 语言选择页面；2,810 个页面同时属于两者。
 
-The registered artifact `lm-c0-docs-v1` holds one row per c0 document with
-everything except the text: id, URL, date, source offsets, charset, language
-and score, extractor and version, character count, text hash and log.
-`rebuild_c0` turns the rows back into documents. It reads each record from
-the verified range by offset and length, runs the recorded stages again, and
-keeps a document only if its text hashes to the recorded value. A document
-that hashes differently, because a newer trafilatura extracts one more line,
-say, goes into `.mismatches` and is reported, never kept.
+已注册的工件 `lm-c0-docs-v1` 为每个 c0 文档保存一行，包含除文本之外的一切：id、URL、日期、来源偏移量、字符集、语言和分数、提取器和版本、字符数、文本哈希和日志。`rebuild_c0` 将这些行转换回文档。它按偏移量和长度从已验证的范围内读取每条记录，重新运行记录的阶段，只有当文本哈希等于记录值时才保留文档。一个哈希不同的文档，比如因为较新的 trafilatura 多提取了一行，会进入 `.mismatches` 并被报告，绝不保留。
 
 ```{.python .input #crawl-rebuild-def}
 %%tab pytorch
@@ -1727,33 +1333,18 @@ assert not rebuilt.mismatches
 assert d2l.docs_hash(rebuilt) == m.stages[-1]['out_hash']
 ```
 
-All 3,288 documents come back, with no mismatch and the manifest's output
-hash. Deleting a row from the manifest removes the page from every later
-build, and that is the whole takedown procedure.
+全部 3,288 个文档都回来了，没有不匹配，且与清单的输出哈希一致。从清单中删除一行会将该页面从每次后续构建中移除，这就是整个删除流程。
 
-*Datasheets for Datasets* :cite:`Gebru.Morgenstern.Vecchione.ea.2021` asks
-every dataset to answer questions about its motivation, composition,
-collection, preprocessing, uses, distribution and maintenance. Some of the
-answers are already in the manifest, and `to_card` writes them out as a
-Markdown dataset card in the format of the Hugging Face Hub.
+*Datasheets for Datasets* :cite:`Gebru.Morgenstern.Vecchione.ea.2021` 要求每个数据集回答关于其动机、组成、收集、预处理、用途、分发和维护的问题。其中一些答案已在清单中，`to_card` 将它们写成 Hugging Face Hub 格式的 Markdown 数据集卡。
 
 ```{.python .input #crawl-card}
 %%tab pytorch
 print(m.to_card())
 ```
 
-The card states the source, its licence status, every stage with its
-implementation and version, and every drop count. It cannot say why the
-corpus exists, whose writing is in it, what it should not be used for, or
-who answers a takedown request. A manifest records what was done, not why or
-for whom, and those parts of a datasheet have to be written by a person.
-Audits of released corpora, such as Dodge and colleagues' study of C4
-(2021), show how much of that only reading the documents reveals.
+该数据集卡说明了来源、其许可状态、每个阶段及其实现和版本，以及每个丢弃计数。它无法说明语料库为什么存在、其中是谁的写作、它不该用于什么，或谁来回应删除请求。清单记录做了什么，而不是为什么或为了谁，而数据表的那些部分必须由人来撰写。对已发布语料库的审计，如 Dodge 等对 C4（2021）的研究，显示了只有阅读文档才能揭示多少。
 
-The last cell gathers every value this section reports and compares it with
-the registered copy, `lm-data-crawl-results-v1`. Every step is deterministic
-given the pins, so the comparison expects equality, and a package update
-that changes a single count fails here.
+最后一个单元格收集本节报告的每个值，并将其与注册副本 `lm-data-crawl-results-v1` 比较。在给定固定引用下每一步都是确定性的，因此比较期望相等，而一个改变单个计数的包更新会在此失败。
 
 ```{.python .input #crawl-results}
 %%tab pytorch
@@ -1806,121 +1397,47 @@ if 'pin' in RERUN:  # a consistency check, not a new pin: fetch_warc_range
     print(f'pin {"identical to" if same else "DIFFERS from"} {P_KEY}')
 ```
 
-All values agree. The 3,288 documents of c0 are English, decoded, normalized,
-scrubbed and documented, and seven in ten of them are absent from FineWeb,
-which started from the same file with the same extractor and threshold. Its
-later stages removed them by judging what a good document is. What should
-"good" mean once the text is clean, and who checks what such a judgment
-throws away? :numref:`sec_lm_quality_filtering` takes up quality.
+所有值一致。c0 的 3,288 个文档是英语的，经过了解码、规范化、清洗和记录，而其中十分之七不在 FineWeb 中——FineWeb 从同一个文件、用相同的提取器和阈值开始。它的后续阶段通过判断什么是好文档而移除了它们。一旦文本干净，"好"应该意味着什么，谁又来检查这种判断丢弃了什么？:numref:`sec_lm_quality_filtering` 将接手质量问题。
 
-## Summary
+## 小结
 
-A web page is mostly not its content, and the extractor that turns its HTML
-into text decides what a model trained on it can ever learn. Because Common
-Crawl compresses each WARC record on its own, a byte range is a valid sample
-and a corpus can be published as pins and hashes instead of text. On 256 MiB
-of one archive file the extractors differed most on tables: Resiliparse
-found about 0.73 of the cells, trafilatura about 0.61 and our link-density
-extractor 0.24. Agreement with FineWeb measures closeness to its trafilatura
-pipeline, not accuracy. A language score is a preference among 176 labels,
-not the probability that a text is English. NFC is the one safe
-normalization, and the rules that remove email and IP addresses also remove
-version numbers. A manifest whose stages balance and whose canonical form
-has a hash makes the 3,288 documents of c0 rebuildable, auditable and
-removable row by row.
+一个网页大部分不是它的内容，而将其 HTML 转换为文本的提取器决定了在其上训练的模型能学到什么。由于 Common Crawl 独立压缩每个 WARC 记录，字节范围是一个有效样本，语料库可以以固定引用和哈希而非文本的形式发布。在一个归档文件的 256 MiB 上，提取器在表格上差异最大：Resiliparse 找到约 0.73 的单元格，trafilatura 约 0.61，我们的链接密度提取器 0.24。与 FineWeb 的 agreement 衡量的是与其 trafilatura 流水线的接近程度，而不是准确率。语言分数是 176 个标签中的一种偏好，不是文本是英语的概率。NFC 是唯一安全的规范化，而移除电子邮件和 IP 地址的规则也会移除版本号。一个阶段收支平衡且规范形式有哈希的清单使 c0 的 3,288 个文档可重建、可审计、可逐行移除。
 
-## Exercises
+## 练习
 
-1. **Prefixes of archives.**
-    1. Explain why a prefix of a WARC file can be parsed record by record
-       without the rest of the file, why the last record of a `Range`
-       request must be dropped, and why neither holds for a prefix of a
-       `.tar.gz` file.
-    1. [code] The first 4 MiB of the range held about 71 responses per MiB,
-       the whole range 38. Count the responses in each 16 MiB block of the
-       `index` table. Is the density stable after the first block? What
-       does your answer imply for the estimate of 41,000 responses in the
-       whole file, and how would you test it without downloading the file?
+1. **归档文件的前缀。**
+    1. 解释为什么 WARC 文件的前缀可以在不读取文件其余部分的情况下逐记录解析，为什么 `Range` 请求的最后一条记录必须被丢弃，以及为什么这两点对 `.tar.gz` 文件的前缀都不成立。
+    1. [code] 范围的前 4 MiB 每兆字节约有 71 个响应，整个范围是 38。统计 `index` 表中每个 16 MiB 块的响应数。第一个块之后密度是否稳定？你的答案对整个文件 41,000 个响应的估计意味着什么，以及你如何在不下载文件的情况下测试它？
    :exlabel:`ex_lm_crawl-prefix`
 
-1. **What normalization changes.** For each of `ﬁ` (U+FB01), `x²`, `é`
-   written as `e` followed by U+0301, `𝑥` (U+1D465) and the zero-width
-   joiner in `क्‍ष`, say whether NFC, NFKC, both or neither change it, and
-   check your answers with `unicodedata`. For each change made only by
-   NFKC, give one text in which it changes the meaning.
+1. **规范化改变什么。** 对于 `ﬁ`（U+FB01）、`x²`、写作 `e` 后跟 U+0301 的 `é`、`𝑥`（U+1D465）以及 `क्‍ष` 中的零宽连接符，说明 NFC、NFKC、两者还是都不改变它，并用 `unicodedata` 检查你的答案。对于每个只有 NFKC 做出的改变，给出一个它会改变含义的文本。
    :exlabel:`ex_lm_crawl-normalize`
 
-1. **The order of the rules.** A stage drops documents by the ordered rules
-   $R_1, \ldots, R_m$, and a document is charged to the first rule that
-   fires. Rule $R_j$ fires on a document with probability $p_j$,
-   independently of the others, and costs $c_j$ to evaluate; evaluation stops
-   at the first rule that fires.
-    1. Show that the expected fraction charged to $R_j$ is
-       $p_j \prod_{i<j}(1 - p_i)$, so the drop counts of the manifest depend
-       on the order, while $n_\textrm{out}$ does not.
-    1. Show that the expected cost per document is smallest when the rules
-       are sorted by increasing $c_j / p_j$. (Hint: swap two adjacent rules.)
-    1. [code] The `lang_id` stage charges `not_en` (the top label is not
-       English) before `low_score` (the top label's score is below 0.65,
-       whatever the label). Write the two counts of the other order in
-       terms of the funnel's 5,448 and 550 and one number that the funnel
-       does not give. Name that number and compute it from the c0 rows of
-       `pages`, which record every page's top label and score.
+1. **规则的顺序。** 一个阶段按有序规则 $R_1, \ldots, R_m$ 丢弃文档，一个文档被记入第一条触发的规则。规则 $R_j$ 以概率 $p_j$ 独立于其他规则触发，评估代价为 $c_j$；评估在第一条触发的规则处停止。
+    1. 证明记入 $R_j$ 的期望比例是 $p_j \prod_{i<j}(1 - p_i)$，所以清单的丢弃计数依赖于顺序，而 $n_\textrm{out}$ 不依赖。
+    1. 证明当规则按 $c_j / p_j$ 递增排序时，每个文档的期望代价最小。（提示：交换两条相邻规则。）
+    1. [code] `lang_id` 阶段将 `not_en`（顶级标签不是英语）排在 `low_score`（顶级标签的分数低于 0.65，无论标签是什么）之前。用漏斗的 5,448 和 550 以及一个漏斗未给出的数字写出另一种顺序的两个计数。说出那个数字并从 `pages` 的 c0 行计算它，这些行记录了每个页面的顶级标签和分数。
    :exlabel:`ex_lm_crawl-rule-order`
 
-1. **A threshold for purity.** ● A corpus holds $N_\ell$ documents in each
-   language $\ell$. An identifier gives an English document the label `en`
-   with probability $a$ and a score at least $t$ with probability $F_1(t)$,
-   decreasing in $t$; a document in language $\ell \neq$ English is labelled
-   `en` with probability $e_\ell$ and then scores at least $t$ with
-   probability $F_\ell(t)$.
-    1. Write the expected numbers of English and non-English documents kept
-       at threshold $t$, and the purity of the kept set.
-    1. Find the threshold that keeps the most English documents subject to a
-       purity of at least $1 - \epsilon$, and show that it is the smallest
-       $t$ at which the purity constraint holds when the purity increases
-       with $t$.
-    1. Take $N_\textrm{en} = 3{,}800$ and 5,500 other documents, $a = 0.97$,
-       $e_\ell = 0.01$ for all other languages, $F_1(t) = 1 - t^4$ and
-       $F_\ell(t) = 1 - t$. Compute the best threshold for $\epsilon = 0.01$
-       and compare it with 0.65.
+1. **纯度阈值。** ● 一个语料库对每种语言 $\ell$ 持有 $N_\ell$ 个文档。识别器以概率 $a$ 给英语文档标签 `en`，并以概率 $F_1(t)$ 给出至少 $t$ 的分数，$F_1(t)$ 随 $t$ 递减；一个语言 $\ell \neq$ 英语的文档以概率 $e_\ell$ 被标记为 `en`，然后以概率 $F_\ell(t)$ 得到至少 $t$ 的分数。
+    1. 写出阈值 $t$ 下保留的英语和非英语文档的期望数量，以及保留集合的纯度。
+    1. 找到在纯度至少为 $1 - \epsilon$ 的约束下保留最多英语文档的阈值，并证明当纯度随 $t$ 递增时，它是纯度约束成立的最小 $t$。
+    1. 取 $N_\textrm{en} = 3{,}800$ 和 5,500 个其他文档，$a = 0.97$，$e_\ell = 0.01$ 对所有其他语言，$F_1(t) = 1 - t^4$ 和 $F_\ell(t) = 1 - t$。计算 $\epsilon = 0.01$ 的最佳阈值并与 0.65 比较。
    :exlabel:`ex_lm_crawl-lid-threshold`
 
-1. **What the document hash detects.** `docs_hash` hashes the sorted pairs
-   of id and text hash.
-    1. Show that it does not depend on the order of the documents and that
-       it changes when one byte of one text changes, and check both on c0.
-    1. What happens when two documents share an id, or when a document is
-       duplicated? Would the exclusive or of per-document hashes, which is
-       also independent of order, detect a duplicated document?
-    1. Construct a change to the corpus that leaves `docs_hash` unchanged but
-       changes what a tokenizer reads. What must the manifest record
-       besides the hash to rule it out?
+1. **文档哈希检测什么。** `docs_hash` 对排序后的（id，文本哈希）对做哈希。
+    1. 证明它不依赖文档的顺序，并且当任何文本改变一个字节时它会改变，并在 c0 上检查两者。
+    1. 当两个文档共享一个 id，或一个文档被复制时会发生什么？每个文档哈希的异或——同样不依赖顺序——能检测到被复制的文档吗？
+    1. 构造一个对语料库的修改，使 `docs_hash` 保持不变但改变分词器读取的内容。清单除了哈希之外还必须记录什么才能排除它？
    :exlabel:`ex_lm_crawl-docs-hash`
 
-1. [code] **FineWeb's settings.** Our trafilatura text agrees with FineWeb's
-   at an F1 of 0.92, and the text blamed the gap on settings. Predict how
-   the F1, the table recall and the precision proxy change, then rerun
-   trafilatura on the 1,002 joined pages with datatrove's settings
-   (`favor_precision=True`, `deduplicate=True`, `include_comments=False`)
-   and measure them with domain-clustered intervals. Which part of the gap
-   remains, and what could explain it?
+1. [code] **FineWeb 的设置。** 我们的 trafilatura 文本与 FineWeb 的以 F1 0.92 一致，该文本将差距归咎于设置。预测 F1、表格召回率和精确率代理如何变化，然后用 datatrove 的设置（`favor_precision=True`、`deduplicate=True`、`include_comments=False`）对 1,002 个连接的页面重新运行 trafilatura，并用域聚类区间测量它们。差距的哪部分仍然存在，什么可以解释它？
    :exlabel:`ex_lm_crawl-fineweb-settings`
 
-1. [code] **Loss on one class, by hand.** Pick one page class (tables, code,
-   or a class of your own such as recipes or forum threads) and draw 20
-   pages of it from the range at random. For each page, mark by hand which
-   parts of the rendered page are content, and measure each extractor's
-   recall and precision against your labels. Do your labels agree with the
-   automatic measures of this section? Where they disagree, which measure is
-   wrong?
+1. [code] **手工标注一个类别的损失。** 选择一个页面类别（表格、代码，或你自己的类别，如食谱或论坛帖子），并从范围中随机抽取 20 个页面。对每个页面，手工标记渲染页面的哪些部分是内容，并对照你的标签测量每个提取器的召回率和精确率。你的标签与本节的自动度量一致吗？在不一致之处，哪个度量是错的？
    :exlabel:`ex_lm_crawl-hand-labels`
 
-1. [extended] **A card from the manifest alone.** Write a full dataset card
-   for c0 in the order of *Datasheets for Datasets*, using only the manifest
-   and the c0 rows. List every question of the datasheet that you could not
-   answer, and for each say what would have to be added to the manifest, or
-   which documents someone would have to read, to answer it.
+1. [extended] **仅从清单生成的数据集卡。** 按 *Datasheets for Datasets* 的顺序，仅使用清单和 c0 行为 c0 编写一份完整的数据集卡。列出数据表中你无法回答的每个问题，并针对每个问题说明必须向清单添加什么，或者必须阅读哪些文档才能回答它。
    :exlabel:`ex_lm_crawl-card`
 
 <!-- slides -->
@@ -1929,69 +1446,66 @@ removable row by row.
 ::: {.cover}
 [Dive into Deep Learning · §20.1]{.kicker}
 
-Document Extraction from Web Crawls<br>**WARC records · charsets · main-content extraction · language identification · Unicode normalization · personal data · the manifest**
+从网络爬取中提取文档<br>**WARC 记录 · 字符集 · 主体内容提取 · 语言识别 · Unicode 规范化 · 个人数据 · 清单**
 :::
 :::
 
-::: {.slide title="One Page, Three Texts: WET Keeps 3,000 More Characters Than FineWeb"}
-[The problem]{.kicker}
+::: {.slide title="一页三种文本：WET 比 FineWeb 多保留 3,000 个字符"}
+[问题]{.kicker}
 
-A page of the Apache HTTP Server manual, crawled in January 2025:
+2025 年 1 月爬取的 Apache HTTP Server 手册的一页：
 
-| view of the same record | size |
+| 同一条记录的三种视图 | 大小 |
 |---|---|
-| HTML | 27,385 bytes; a menu bar of 5 links and a breadcrumb trail of 5 before the heading |
-| WET, Common Crawl's text | 14,217 characters; 34% of its 127 lines under 30 characters |
-| FineWeb's text | 11,159 characters; menu and breadcrumbs gone |
-| our trafilatura text | 12,658 characters; character-5-gram F1 0.96 against FineWeb |
+| HTML | 27,385 字节；标题前有 5 个链接的菜单栏和 5 个面包屑导航 |
+| WET，Common Crawl 的文本 | 14,217 字符；127 行中的 34% 短于 30 字符 |
+| FineWeb 的文本 | 11,159 字符；菜单和面包屑导航消失 |
+| 我们的 trafilatura 文本 | 12,658 字符；对 FineWeb 的字符 5-gram F1 0.96 |
 
 ::: {.d2l-note .warn}
-What the extractor drops, the model never sees; what it keeps, the model learns.
+提取器丢弃的，模型永远看不到；它保留的，模型就学进去。
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="读完本讲你将能够"}
+[目标]{.kicker}
 
-- read a WARC file record by record from a byte range, and check the reader;
-- decode a page by a logged chain of charset evidence;
-- measure what an extractor loses on prose, code and tables, without a
-  reference extractor;
-- set a language threshold, and say what its score is not;
-- choose a Unicode normalization and a PII rule, and name their failures;
-- write a manifest whose hash names the corpus.
+- 从字节范围逐记录读取 WARC 文件，并校验读取器；
+- 按有日志记录的字符集证据链解码页面；
+- 在没有参考提取器的情况下测量提取器在散文、代码和表格上丢失了什么；
+- 设定语言阈值，并说明分数不是什么；
+- 选择 Unicode 规范化和 PII 规则，并说出它们的失败之处；
+- 编写一个哈希能命名语料库的清单。
 
-**Running example:** the first 256 MiB of one Common Crawl archive file of
-January 2025, and FineWeb's text for the same records.
+**运行示例：** Common Crawl 2025 年 1 月一份归档文件的前 256 MiB，以及 FineWeb 对相同记录的文本。
 :::
 
-::: {.slide title="Six Steps From a Crawl Record to a Token on Disk"}
-[Where this fits]{.kicker}
+::: {.slide title="从爬取记录到磁盘词元的六个步骤"}
+[本讲的定位]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| step | section |
+| 步骤 | 章节 |
 |---|---|
-| get text | **Document Extraction from Web Crawls** |
-| choose text | Quality Filtering |
-| | Deduplication and Decontamination |
-| mix text | Data Mixtures |
-| | Synthetic and Rephrased Data |
-| cut text | Tokenizers at Scale |
+| 取得文本 | **从网络爬取中提取文档** |
+| 选择文本 | 质量过滤 |
+| | 去重与去污染 |
+| 混合文本 | 数据配比 |
+| | 合成与改写数据 |
+| 切分文本 | 大规模分词器 |
 :::
 
 ::: {.col .narrow}
-- **Here:** bytes → records → characters → text → English → NFC → scrubbed,
-  each step in one manifest.
-- **Skips:** quality, duplicates, tokenization.
+- **本讲：** 字节 → 记录 → 字符 → 文本 → 英语 → NFC → 清洗，每一步都记录在同一份清单中。
+- **跳过：** 质量、重复、分词。
 :::
 :::
 :::
 
-::: {.slide title="Each Record Is Its Own Gzip Member, So Any Byte Prefix Is a Valid Sample"}
+::: {.slide title="每条记录是独立的 gzip 成员，因此任何字节前缀都是有效样本"}
 [WARC]{.kicker}
 
-| type | offset | compressed bytes |
+| 类型 | 偏移量 | 压缩字节数 |
 |---|---|---|
 | warcinfo | 0 | 471 |
 | request | 471 | 432 |
@@ -1999,309 +1513,280 @@ January 2025, and FineWeb's text for the same records.
 | metadata | 2,806 | 424 |
 | request, response, metadata, … | 3,230 | … |
 
-- An HTTP `Range` request for bytes $0..n-1$ returns complete members plus
-  one that the cut splits: count it, drop it.
-- `iter_warc` against `warcio` on 4 MiB: 857 of 857 records identical.
+- 对字节 $0..n-1$ 的 HTTP `Range` 请求返回完整成员加上一个被截断分割的成员：计数它，丢弃它。
+- `iter_warc` 与 `warcio` 在 4 MiB 上对比：857 条记录中 857 条一致。
 
 ::: {.d2l-note .warn}
-`warcio` yields the split member as a record, cut short.
+`warcio` 将被分割的成员作为一条不完整的记录返回。
 :::
 :::
 
-::: {.slide title="Two Records in Three Are Not Documents"}
-[The range]{.kicker}
+::: {.slide title="三分之二的记录不是文档"}
+[该范围]{.kicker}
 
-| 256 MiB of a 1.14 GB file | records |
+| 1.14 GB 文件的 256 MiB | 记录数 |
 |---|---|
 | request | 9,732 |
-| response, all HTTP 200 | 9,731 |
+| response，全部 HTTP 200 | 9,731 |
 | metadata | 9,731 |
 | warcinfo | 1 |
-| truncated member at the cut | 1 |
+| 截断处的成员 | 1 |
 
-Responses: 9,591 HTML (median body 71 KB), 67 PDF.
-WET, Common Crawl's text of the same file: 102 MB, one `conversion` record
-per HTML page, but none for 151 of ours.
+响应：9,591 个 HTML（中位数主体 71 KB），67 个 PDF。
+WET，Common Crawl 对同一文件的文本：102 MB，每个 HTML 页面一条 `conversion` 记录，但我们的页面中有 151 个没有。
 :::
 
-::: {.slide title="Check: 285 Responses in the First 4 MiB. How Many in 256 MiB?"}
-[Check]{.kicker}
+::: {.slide title="检验：前 4 MiB 有 285 个响应。256 MiB 有多少个？"}
+[检验]{.kicker}
 
-Same file, same crawl, 64 times the bytes.
+同一文件，同一爬取，64 倍的字节。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Proportion says $285 \times 64 = 18{,}240$. Measured: 9,731.
-The first 4 MiB hold 71 responses per MiB, the range 38. A prefix is a
-valid sample of records, not a representative one; the 41,000 for the whole
-file is an extrapolation of the same kind.
+**答案。** 按比例应为 $285 \times 64 = 18{,}240$。实测：9,731。
+前 4 MiB 每兆字节 71 个响应，整个范围 38。前缀是记录的有效样本，不是有代表性的样本；整个文件 41,000 的数字是同类外推。
 :::
 :::
 :::
 
-::: {.slide title="Decode by Evidence, Not by Assuming UTF-8"}
-[Charsets]{.kicker}
+::: {.slide title="按证据解码，而不是假设 UTF-8"}
+[字符集]{.kicker}
 
-| link of the chain | HTML pages decided |
+| 证据链的一环 | 决定的 HTML 页面数 |
 |---|---|
-| `Content-Type` header | 8,606 |
-| `<meta charset>` in the first 4 KiB | 850 |
-| statistical detector (`charset_normalizer`) | 125 |
-| UTF-8 with replacements | 10 |
+| `Content-Type` 头 | 8,606 |
+| 前 4 KiB 中的 `<meta charset>` | 850 |
+| 统计检测器（`charset_normalizer`） | 125 |
+| 带替换的 UTF-8 | 10 |
 
-- A declared charset counts only if it decodes with at most 1 U+FFFD per
-  1,000 characters.
-- UTF-8 read as Latin-1: wrong letters, no error.
+- 声明的字符集只有在每 1,000 个字符最多 1 个 U+FFFD 的情况下才被采纳。
+- UTF-8 按 Latin-1 读取：字母错误，但不报错。
 
 ::: {.d2l-note}
-Each document's log records which link decided.
+每个文档的日志记录了哪一环做出了决定。
 :::
 :::
 
-::: {.slide title="Four Texts per Page: One Keeps Everything, Three Guess the Article"}
-[Extractors]{.kicker}
+::: {.slide title="每页四种文本：一个保留一切，三个猜测文章"}
+[提取器]{.kicker}
 
-| source | mechanism | speed |
+| 来源 | 机制 | 速度 |
 |---|---|---|
-| WET | all visible text, one line per block | precomputed |
-| trafilatura | scores the document tree; FineWeb's extractor | 1× |
-| Resiliparse | C++, main-content rules; DCLM's extractor | more than 10× |
-| naive, ours | dense blocks with few links | several × |
+| WET | 所有可见文本，每块一行 | 预计算 |
+| trafilatura | 给文档树打分；FineWeb 的提取器 | 1× |
+| Resiliparse | C++，主体内容规则；DCLM 的提取器 | 超过 10× |
+| naive，我们的 | 链接少的密集块 | 数倍 × |
 
-Naive rule, block of $t$ characters with $l$ in links: keep if $t \ge 40$
-and $l \le t/3$; keep neighbors within 2 blocks if $t \ge 15$ and
-$l \le t/3$.
+朴素规则，$t$ 个字符、其中 $l$ 个在链接中的块：若 $t \ge 40$ 且 $l \le t/3$ 则保留；若 $t \ge 15$ 且 $l \le t/3$，则保留两个块以内的邻居。
 
-*DCLM: both libraries trained better models than WET text.*
+*DCLM：两个库训练出的模型都比 WET 文本好。*
 :::
 
-::: {.slide title="Score Extractors Against Strings Read From the HTML, Not Against Another Extractor"}
-[Measures]{.kicker}
+::: {.slide title="用从 HTML 读出的字符串给提取器评分，而不是用另一个提取器"}
+[度量]{.kicker}
 
-| measure | share found in the output |
+| 度量 | 在输出中找到的份额 |
 |---|---|
-| code recall | lines of `<pre>`/`<code>` blocks of 3+ lines |
-| table recall | cells of 3 to 200 characters |
-| math recall | TeX strings |
-| prose recall | 5-grams of `<p>` text, 100+ characters, outside menus |
-| precision proxy | output characters on lines of the content elements |
+| 代码召回率 | 3 行以上 `<pre>`/`<code>` 块的行 |
+| 表格召回率 | 3 到 200 个字符的单元格 |
+| 数学召回率 | TeX 字符串 |
+| 散文召回率 | `<p>` 文本（100+ 字符，菜单之外）的 5-gram |
+| 精确率代理 | 输出中位于内容元素行上的字符 |
 
-- Pages: English by their HTML, score $\ge 0.65$; no extractor chooses them.
-- Intervals: bootstrap over registered domains (one site counts once).
+- 页面：按其 HTML 为英语，分数 $\ge 0.65$；没有提取器参与选择。
+- 区间：对注册域名的自助法（一个站点只算一次）。
 
 ::: {.d2l-note .warn}
-Thresholds were set while looking at this sample: not held out.
+阈值是在查看这个样本时设定的：不是保留集。
 :::
 :::
 
-::: {.slide title="Extractors Differ Most on Tables; on Prose the Two Libraries Agree"}
-[Recall by page class]{.kicker}
+::: {.slide title="提取器在表格上差异最大；在散文上两个库一致"}
+[按页面类别的召回率]{.kicker}
 
-| class (pages) | WET | naive | trafilatura | Resiliparse |
+| 类别（页面数） | WET | naive | trafilatura | Resiliparse |
 |---|---|---|---|---|
 | prose (1,434) | 0.99 | 0.96 | 0.87 | 0.86 |
 | code (44) | 0.99 | 0.95 | 0.92 | 0.82 |
 | table (391) | 1.00 | 0.24 | 0.61 | 0.73 |
-| math (4) | too few | | | |
-| precision proxy | **0.44** | 0.60 | 0.64 | 0.63 |
+| math (4) | 太少 | | | |
+| 精确率代理 | **0.44** | 0.60 | 0.64 | 0.63 |
 
-Paired, trafilatura − Resiliparse: tables −0.12 [−0.18, −0.06]; prose +0.01,
-interval includes 0; code too few pages to separate.
+配对，trafilatura − Resiliparse：表格 −0.12 [−0.18, −0.06]；prose +0.01，区间包含 0；code 页面太少无法区分。
 
 ::: {.d2l-note}
-WET recalls everything and keeps the menus: more than half of its characters
-lie outside the content elements.
+WET 召回一切并保留菜单：超过一半的字符位于内容元素之外。
 :::
 :::
 
-::: {.slide title="Agreement With FineWeb Is Closeness to Its Pipeline, Not Accuracy"}
-[A second view]{.kicker}
+::: {.slide title="与 FineWeb 的一致是与其流水线的接近，不是准确率"}
+[第二个视角]{.kicker}
 
-1,002 FineWeb rows of the range, joined by **record id**, never by URL.
+该范围的 1,002 行 FineWeb 数据，按**记录 id** 连接，绝不按 URL。
 
-| extractor | character-5-gram F1 against FineWeb |
+| 提取器 | 对 FineWeb 的字符 5-gram F1 |
 |---|---|
 | WET | 0.63 |
 | naive | 0.78 |
 | trafilatura | **0.92** |
 | Resiliparse | 0.76 |
 
-- FineWeb's text is trafilatura's, with other settings (precision first, no
-  comments) and addresses replaced: mask both sides before comparing.
+- FineWeb 的文本是 trafilatura 的，带不同设置（精确率优先，无注释）且地址已替换：比较前先在两侧屏蔽地址。
 
 ::: {.d2l-note .warn}
-Resiliparse finds more table cells yet agrees less: the reference is
-trafilatura.
+Resiliparse 找到更多表格单元格却与 FineWeb 一致得更差：参考是 trafilatura。
 :::
 :::
 
-::: {.slide title="fastText's Score Is a Preference Among 176 Labels, Not P(English)"}
-[Language identification]{.kicker}
+::: {.slide title="fastText 的分数是 176 个标签中的偏好，不是 P(英语)"}
+[语言识别]{.kicker}
 
-Words and character n-grams → embeddings (n-grams hashed) → mean → linear
-layer → softmax over 176 languages. FineWeb keeps `en` $\ge 0.65$.
+单词与字符 n-gram → 嵌入（n-gram 哈希）→ 取平均 → 线性层 → 176 种语言上的 softmax。FineWeb 保留 `en` $\ge 0.65$。
 
-| text | top labels |
+| 文本 | 顶级标签 |
 |---|---|
-| an English sentence | en 1.00 |
-| the same sentence as a code comment | en 0.98 |
-| half English, half Spanish | es 0.90 |
+| 一个英语句子 | en 1.00 |
+| 同一句子作为代码注释 | en 0.98 |
+| 一半英语一半西班牙语 | es 0.90 |
 
-Against Common Crawl's CLD2 labels: mostly diagonal; 40 pages Japanese → Chinese.
+与 Common Crawl 的 CLD2 标签对比：大多在对角线上；40 个页面日语 → 中文。
 :::
 
-::: {.slide title="Check: Your Filter Keeps en ≥ 0.65. What Happens to a Python File?"}
-[Check]{.kicker}
+::: {.slide title="检验：你的过滤器保留 en ≥ 0.65。一个 Python 文件会怎样？"}
+[检验]{.kicker}
 
-Two lines of code with an English comment.
+带英语注释的两行代码。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** It is kept as English, at 0.98. The identifier sees English
-words and ignores the code; a score says how sure it is of the top label,
-not how much of the text is in that language.
+**答案。** 它以 0.98 被保留为英语。识别器看到英语单词并忽略代码；分数说明它对顶级标签有多确定，而不是文本中有多少是那种语言。
 :::
 :::
 :::
 
-::: {.slide title="Raising the Threshold to 0.8 Removes 857 Documents, 14 of Which FineWeb Kept"}
-[The threshold]{.kicker}
+::: {.slide title="把阈值提高到 0.8 移除了 857 个文档，其中 FineWeb 保留了 14 个"}
+[阈值]{.kicker}
 
-| threshold on `en` | 0.50 | 0.65 | 0.80 | 0.90 |
+| `en` 上的阈值 | 0.50 | 0.65 | 0.80 | 0.90 |
 |---|---|---|---|---|
-| English documents kept | 3,546 | 3,288 | 2,689 | 1,941 |
-| of them in FineWeb | 999 | 997 | 985 | 866 |
+| 保留的英语文档 | 3,546 | 3,288 | 2,689 | 1,941 |
+| 其中在 FineWeb 中 | 999 | 997 | 985 | 866 |
 
-- At 0.65: 30% of our English documents are in FineWeb; quality filters
-  and deduplication removed the rest.
-- A low score tends to mark pages that later filters drop anyway.
+- 在 0.65：我们的英语文档有 30% 在 FineWeb 中；质量过滤和去重移除了其余的。
+- 低分数往往标记那些后续过滤器无论如何都会丢弃的页面。
 :::
 
-::: {.slide title="NFC Changes No Document; NFKC Rewrites One in Five"}
+::: {.slide title="NFC 不改变任何文档；NFKC 重写五分之一"}
 [Unicode]{.kicker}
 
-| on 3,288 English documents | NFC | NFKC |
+| 在 3,288 个英语文档上 | NFC | NFKC |
 |---|---|---|
-| documents changed | 0 | 619 (19%) |
-| code points rewritten | 0 | 7,911 |
+| 改变的文档数 | 0 | 619 (19%) |
+| 重写的码点数 | 0 | 7,911 |
 
-| NFKC rewrites | becomes | count |
+| NFKC 重写 | 变为 | 计数 |
 |---|---|---|
-| no-break space, ellipsis | space, `...` | 6,245, 949 |
-| ″ (double prime), ™ | ′′, `TM` | 200, 103 |
-| ½, mathematical bold 𝐚 | 1⁄2, `a` | 15, 11 |
+| 不换行空格、省略号 | 空格、`...` | 6,245, 949 |
+| ″（双撇号）、™ | ′′、`TM` | 200, 103 |
+| ½、数学粗体 𝐚 | 1⁄2、`a` | 15, 11 |
 
 ::: {.d2l-note .warn}
-x² → x2: NFKC changes formulas and code.
+x² → x2：NFKC 会改变公式和代码。
 :::
 :::
 
-::: {.slide title="Normalize Once, With NFC, Before Any Tokenizer; Count Bytes After It"}
-[The rule]{.kicker}
+::: {.slide title="在任何分词器之前用 NFC 规范化一次；在它之后计数字节"}
+[规则]{.kicker}
 
-| é written as | code points | UTF-8 bytes |
+| é 写作 | 码点数 | UTF-8 字节 |
 |---|---|---|
 | U+00E9 | 1 | `C3 A9` |
 | `e` + U+0301 | 2 | `65 CC 81` |
 
-- A byte-level tokenizer sees bytes: two identical-looking documents give
-  different tokens.
-- Bits per byte divides by the byte count, so it must be the count of the
-  normalized text, the same for every tokenizer compared.
-- Keep the zero-width joiner: in Devanagari it selects a half-form.
+- 字节级分词器看到的是字节：两个看起来相同的文档给出不同的词元。
+- 每字节比特数要除以字节计数，所以它必须基于规范化后的文本计数，对每个被比较的分词器都相同。
+- 保留零宽连接符：在天城文中它选择半形式。
 :::
 
-::: {.slide title="Two Regular Expressions Remove Addresses, and Also Version Numbers"}
-[Personal data]{.kicker}
+::: {.slide title="两个正则表达式移除地址，也移除版本号"}
+[个人数据]{.kicker}
 
-| pattern, 120-string fixture | precision | false positives |
+| 模式，120 字符串 fixture | 精确率 | 误报 |
 |---|---|---|
-| email | 0.91 | `logo@2x.png`, `icon@3x.webp`, `git@github.com:…` |
-| public IP address | 0.83 | `4.2.1.0`, kernel build `5.15.0.91`, section `3.4.1.2` |
+| email | 0.91 | `logo@2x.png`、`icon@3x.webp`、`git@github.com:…` |
+| 公共 IP 地址 | 0.83 | `4.2.1.0`、内核构建 `5.15.0.91`、章节号 `3.4.1.2` |
 
-- Recall 1.0 by construction: the fixture was written with the rules.
-- On c0, unchecked rule matches: emails in 173 documents, IPs in 8.
-- No rule finds names, street addresses or a diagnosis in prose.
+- 召回率由构造保证为 1.0：fixture 是与规则一起编写的。
+- 在 c0 上，未人工检查的规则匹配：173 个文档中有电子邮件，8 个有 IP。
+- 没有规则能找到散文中的姓名、街道地址或诊断。
 :::
 
-::: {.slide title="Common Crawl Is an Archive, Not a Licence"}
-[Rights]{.kicker}
+::: {.slide title="Common Crawl 是存档，不是许可"}
+[权利]{.kicker}
 
-- Public is not permitted: copyright and site terms still apply.
-- *Consent in Crisis* (2024): restrictions on AI crawlers spread within a
-  year, most among actively maintained sites.
-- The Stack v2: a licence per file, opt-out repositories removed before
-  each release.
-- This book ships a pin (URL, range, SHA-256 per 16 MiB), ids, offsets and
-  hashes; the text is rebuilt from Common Crawl.
+- 公开不等于许可：版权和站点条款仍然适用。
+- *Consent in Crisis*（2024）：对 AI 爬虫的限制在一年内蔓延，大多在活跃维护的站点中。
+- The Stack v2：每个文件一个许可，每次发布前移除退出仓库。
+- 本书发布一个固定引用（URL、范围、每 16 MiB 的 SHA-256）、id、偏移量和哈希；文本从 Common Crawl 重建。
 
 ::: {.d2l-note}
-With a byte offset in every row, a takedown is the deletion of one row.
+有了每行中的字节偏移量，下架就是删除一行。
 :::
 :::
 
-::: {.slide title="Every Stage Balances: 9,731 Responses Become 3,288 Documents"}
-[The manifest]{.kicker}
+::: {.slide title="每个阶段收支平衡：9,731 个响应变成 3,288 个文档"}
+[清单]{.kicker}
 
 $$n_\textrm{in} = n_\textrm{out} + \sum_r \textrm{drops}_r \quad\text{(first rule that fires is charged)}$$
 
-| stage | in | out | dropped |
+| 阶段 | 输入 | 输出 | 丢弃 |
 |---|---|---|---|
-| extract (trafilatura 2.1.0) | 9,731 | 9,286 | not HTML 140, empty 305 |
-| lang_id (`en` $\ge 0.65$) | 9,286 | 3,288 | other language 5,448, low score 550 |
+| extract（trafilatura 2.1.0） | 9,731 | 9,286 | 非 HTML 140，空 305 |
+| lang_id（`en` $\ge 0.65$） | 9,286 | 3,288 | 其他语言 5,448，低分数 550 |
 | nfc | 3,288 | 3,288 | — |
 | pii | 3,288 | 3,288 | — |
 
-Canonical JSON: sorted keys, floats to 4 decimals, no time stamps, no
-absolute paths.
+规范 JSON：键已排序，浮点数保留 4 位小数，无时间戳，无绝对路径。
 :::
 
-::: {.slide title="A Hash Names the Corpus: Same Decisions, Same Hash, on Any Machine"}
-[Round trip]{.kicker}
+::: {.slide title="哈希命名语料库：相同决策，相同哈希，任何机器都一样"}
+[往返]{.kicker}
 
-`docs_hash`: SHA-256 over the sorted pairs (id, SHA-256 of the text).
+`docs_hash`：对排序后的（id，文本的 SHA-256）对的 SHA-256。
 
-| test | result |
+| 测试 | 结果 |
 |---|---|
-| manifest saved and loaded | hash unchanged |
-| documents permuted | `docs_hash` unchanged |
-| one character edited | `docs_hash` changed |
-| 3,288 documents rebuilt from rows without text | 0 mismatches, same hash |
+| 清单保存并加载 | 哈希不变 |
+| 文档排列 | `docs_hash` 不变 |
+| 改变一个字符 | `docs_hash` 改变 |
+| 无文本从行重建 3,288 个文档 | 0 个不匹配，同一个哈希 |
 
 ::: {.d2l-note}
-A dataset card from the manifest states sources, stages and counts; it
-cannot say why the corpus exists or whose writing is in it.
+清单生成的数据集卡说明来源、阶段和计数；它无法说明语料库为什么存在或其中是谁的写作。
 :::
 :::
 
-::: {.slide title="Check: Swap the Order of Two Drop Rules. What Changes?"}
-[Check]{.kicker}
+::: {.slide title="检验：交换两个丢弃规则的顺序。会发生什么变化？"}
+[检验]{.kicker}
 
-A filter stage drops by `too_short`, then `low_quality`; 100 documents
-fire both rules. Swap the order.
+一个过滤阶段先按 `too_short` 丢弃，再按 `low_quality`；有 100 个文档同时触发两条规则。交换顺序。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** The documents kept, $n_\textrm{out}$ and `out_hash` stay the
-same; 100 drops move from `too_short` to `low_quality`, and the manifest's
-hash changes. The order is part of the stage's parameters.
+**答案。** 保留的文档、$n_\textrm{out}$ 和 `out_hash` 保持不变；100 个丢弃从 `too_short` 移到 `low_quality`，清单的哈希改变。顺序是阶段参数的一部分。
 :::
 :::
 :::
 
-::: {.slide title="Recap"}
-[Recap]{.kicker}
+::: {.slide title="小结"}
+[小结]{.kicker}
 
-- 256 MiB: 29,195 records, 9,731 responses; `iter_warc` matches `warcio` on
-  857 of 857.
-- Tables separate the extractors (Resiliparse 0.73, trafilatura 0.61, naive
-  0.24); prose does not; WET's precision proxy 0.44.
-- Agreement with FineWeb: trafilatura 0.92, the others 0.63 to 0.78, closeness
-  to a pipeline, not accuracy.
-- At `en` $\ge 0.65$: 3,288 documents, 30% of them in FineWeb.
-- NFC changes none, NFKC 19%; the PII rules also hit version numbers.
-- The manifest balances every stage and rebuilds c0 with 0 mismatches.
+- 256 MiB：29,195 条记录，9,731 个响应；`iter_warc` 与 `warcio` 在 857 条中的 857 条上一致。
+- 表格区分提取器（Resiliparse 0.73、trafilatura 0.61、naive 0.24）；散文不能；WET 的精确率代理 0.44。
+- 与 FineWeb 的一致：trafilatura 0.92，其他 0.63 到 0.78，是与流水线的接近，不是准确率。
+- 在 `en` $\ge 0.65$：3,288 个文档，其中 30% 在 FineWeb 中。
+- NFC 不改变任何文档，NFKC 改变 19%；PII 规则也命中版本号。
+- 清单使每个阶段收支平衡，并以 0 个不匹配重建 c0。
 
-**Next:** which of the 3,288 documents are worth training on, and who checks
-what a quality filter removes.
+**下一步：** 这 3,288 个文档中哪些值得训练，谁来检查质量过滤器丢弃了什么。
 :::
