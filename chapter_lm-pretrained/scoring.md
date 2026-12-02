@@ -1,45 +1,45 @@
-# Scoring Language Models
+# 评分语言模型
 :label:`sec_lm_scoring`
 
-In :numref:`sec_lm_prompting` we classified news headlines by comparing the
-log-probabilities of four label words. Apart from one comparison with free
-generation, every accuracy of that section came from this one way of reading
-an answer, and the section closed by asking what the choice does to a score.
-Suppose now that we want to know which of two small models is better at
-grade-school science, and take a single question: which gas do plants take in
-from the air to make their food? The options are oxygen, carbon dioxide,
-nitrogen and water vapor. How do we find out what a model answers?
+在 :numref:`sec_lm_prompting` 中，我们通过比较
+四个标签词的对数概率来对新闻标题分类。除了与自由
+生成的一次比较，那一节的每个准确率都来自这一种读出
+答案的方式，而那一节结尾问到这个选择对评分有何影响。
+现在假设我们想知道两个小模型在小学科学题上谁更好，
+取一个问题：植物从空气中摄取什么气体
+来制造食物？选项是氧气、二氧化碳、
+氮气和水蒸气。我们如何找出模型的答案？
 
-There are at least three ways (:numref:`fig_lm_scoring_conventions`). We can
-compare the probabilities that the model assigns to the text of each answer.
-We can list the options behind the letters A to D and compare the
-probabilities of the four letters. Or we can let the model write, and look
-for a letter in what it wrote. All three procedures are reasonable, and
-nothing guarantees that they agree.
+至少有三种方式（:numref:`fig_lm_scoring_conventions`）。我们可以
+比较模型赋予每个答案文本的概率。
+我们可以把选项列在字母 A 到 D 之后，比较
+四个字母的概率。或者我们可以让模型写出文本，然后在
+它写出的内容中寻找一个字母。三种程序都合理，
+没有什么保证它们一致。
 
-![One multiple-choice question under three scoring conventions. (a) Cloze: the log-probability of the text of each answer, summed or averaged over its tokens (highlighted). (b) Letter: the log-probability of the letter of each option, after a prompt that lists the options. (c) Generative: the model writes a reply, and a parser extracts the letter that the reply commits to.](../img/mdl-lm-pretrained-scoring-conventions.svg)
+![一个多项选择题在三种评分约定下的样子。(a) Cloze：每个答案的文本的对数概率，在其词元上求和或求平均（高亮）。(b) Letter：列出选项的提示之后，每个选项字母的对数概率。(c) Generative：模型写出回复，解析器提取回复所承诺的字母。](../img/mdl-lm-pretrained-scoring-conventions.svg)
 :label:`fig_lm_scoring_conventions`
 
-A *score* is therefore a convention: a rule, fixed before the experiment,
-that turns the outputs of a model into a number. The field had to learn to
-write the rule down. In 2023 the maintainers of the Open LLM Leaderboard
-[reported](https://huggingface.co/blog/open-llm-leaderboard-mmlu) that three
-implementations of one benchmark gave the same models different scores and a
-different order. The three programs differed in how they wrote the prompt
-and in how they read the answer. An *evaluation harness* is a program that
-runs fixed benchmarks on any model under fixed rules, and harnesses such as
-lm-evaluation-harness :cite:`Biderman.Schoelkopf.Sutawika.ea.2024` and
-standards such as OLMES :cite:`Gu.Tafjord.Kuehl.ea.2025` exist to pin the
-rule down.
+*评分*因此是一种约定：一条在实验之前固定的规则，
+把模型的输出变成一个数。这个领域必须学会
+把规则写下来。2023 年，Open LLM Leaderboard 的维护者
+[报告](https://huggingface.co/blog/open-llm-leaderboard-mmlu)说，同一个基准测试的三个
+实现给同样的模型打出不同的评分，且
+顺序也不同。三个程序的区别在于它们如何写提示
+以及如何读出答案。*评估框架*是一个
+在固定规则下对任意模型运行固定基准测试的程序，
+而 lm-evaluation-harness :cite:`Biderman.Schoelkopf.Sutawika.ea.2024` 这样的评估框架
+和 OLMES :cite:`Gu.Tafjord.Kuehl.ea.2025` 这样的
+标准正是为了钉死这条规则而存在。
 
-The later chapters of this part report their comparisons through the scorers
-that we build here, so we build them with some care. We start from the
-read-out of :numref:`sec_lm_prompting` and extend it one step at a time: from
-one token to whole answers, from answers to running text, and from
-probabilities to text that the model writes, where a parser and sometimes a
-program decide what counts as right. At the end five checkpoints meet 500
-science questions under eight conventions, and we ask whether the convention
-can decide which of two models is ahead.
+本部分后续各章通过我们在此构建的评分器
+来报告它们的比较，因此我们精心构建它们。我们从
+:numref:`sec_lm_prompting` 的读出出发，一次一步地扩展：从
+一个词元到完整答案，从答案到运行文本，再从
+概率到模型所写的文本，由解析器、有时还有
+程序来决定什么算对。最后，五个检查点在八种约定下
+迎上 500 道科学题，我们追问约定
+能否决定两个模型谁在前。
 
 ```{.python .input #scoring-imports}
 %%tab pytorch
@@ -67,24 +67,24 @@ import pandas as pd
 import transformers
 ```
 
-## Datasets and Checkpoints
+## 数据集与检查点
 
-This part is preparation. A reader in a hurry can skim its three cells and
-come back when a name is needed. The section uses three public datasets,
-each pinned to a commit of its repository so that the files cannot change
-under us (:numref:`subsec_lm_hf_hub`). ARC-Challenge
-:cite:`Clark.Cowhey.Etzioni.ea.2018` holds multiple-choice questions from
-school science exams, selected because two simple baseline methods answered
-them wrongly. GSM8K :cite:`Cobbe.Kosaraju.Bavarian.ea.2021` holds word
-problems in grade-school arithmetic, and wikitext-2 is a sample of Wikipedia
-articles.
+本部分是准备工作。急着赶路的读者可以略读它的三个单元格，
+需要名字时再回来。本节使用三个公开数据集，
+每个都固定到其仓库的某个 commit，以免文件在
+我们之下发生变化（:numref:`subsec_lm_hf_hub`）。ARC-Challenge
+:cite:`Clark.Cowhey.Etzioni.ea.2018` 收录来自
+学校科学考试的多项选择题，之所以选它，是因为两个简单的基线方法答错了
+它们。GSM8K :cite:`Cobbe.Kosaraju.Bavarian.ea.2021` 收录
+小学算术的文字题，而 wikitext-2 是一份维基百科
+文章样本。
 
-The cell also registers two files of fixed inputs, which we describe where
-they are used, and the files of *measured results*, four of which this
-section reads. Generating a few thousand answers takes the better part of an
-hour on a GPU, so a normal run of this notebook reads such results from the
-registered files and repeats the cheaper measurements live, as
-:numref:`subsec_lm_grid` did with its grid of prompts.
+该单元格还注册两个固定输入文件，我们在用到它们时再描述，
+以及*测量结果*文件，本节读取其中四个。
+生成几千个答案在 GPU 上要花掉一小时的大半，因此一次
+正常运行的这本 notebook 从注册文件读取这些结果，
+并实时重复较便宜的测量，正如
+:numref:`subsec_lm_grid` 对它的提示网格所做的那样。
 
 ```{.python .input #scoring-data-hub}
 %%tab pytorch
@@ -145,21 +145,21 @@ d2l.DATA_HUB['lm-arc-scores-v3'] = (
     '7f3e186697deceed231f826da256c2fce646eef1')
 ```
 
-We score five checkpoints. Recall from :numref:`sec_lm_hf_models` that a
-*base* model was trained only to continue text, and that a *post-trained*
-one was trained further by its authors to follow instructions and to hold a
-conversation. Qwen3-0.6B and Qwen3.5-0.8B are the two post-trained models
-that we want to compare, and we name them as our pair here, before any score
-exists. Their base twins join for the measurements on running text and for a
-comparison with an independent implementation, and Qwen3-1.7B joins as a
-larger model for the experiments on reasoning.
+我们评分五个检查点。回顾 :numref:`sec_lm_hf_models`：一个
+*base* 模型只被训练来续写文本，而一个 *post-trained*
+模型被其作者进一步训练以遵循指令、
+进行对话。Qwen3-0.6B 和 Qwen3.5-0.8B 是我们想要比较的两个 post-trained 模型，
+我们在此、在任何评分存在之前，把它们命名为我们的对。
+它们的 base 孪生模型加入运行文本的测量，以及
+与独立实现的比较，而 Qwen3-1.7B 作为一个
+更大的模型加入推理实验。
 
-The dictionary `ARTIFACTS` names the four measured results, and `result`
-returns the registered file of each unless the environment variable
-`D2L_RERUN` asks this run to regenerate it. Several checks below use fp32 as
-their reference, so the two `allow_tf32` lines switch off tf32
-(:numref:`sec_hardware`), which would compute matrix products with a 10-bit
-mantissa.
+字典 `ARTIFACTS` 命名四个测量结果，而 `result`
+返回每个的注册文件，除非环境变量
+`D2L_RERUN` 要求这次运行重新生成它。下面若干检查以 fp32 作为
+参照，因此两行 `allow_tf32` 关闭 tf32
+（:numref:`sec_hardware`），否则会以 10 位
+尾数计算矩阵乘积。
 
 ```{.python .input #scoring-setup}
 %%tab pytorch
@@ -194,14 +194,14 @@ huggingface_hub.utils.disable_progress_bars()
 print(f'GPU={GPU}, RERUN={",".join(sorted(RERUN)) or False}')
 ```
 
-From the 1,172 test items of ARC-Challenge we take 500 by a seeded
-permutation, and 100 of the 1,319 test problems of GSM8K in the same way.
-The rule is prefix-stable: a subset of 100 items is the first 100 of our 500,
-so a cheaper experiment on fewer items stays comparable with the full one.
-The cell also takes five solved items from the training split to serve as
-demonstrations. Their correct letters are A, B, C, D and A, spread on
-purpose so that the demonstrations do not teach a model a favorite letter.
-Whether that works is checked at the end of the section.
+从 ARC-Challenge 的 1,172 个测试条目中，我们用一个带种子的
+置换取 500 个，并以同样方式从 GSM8K 的 1,319 个测试题中取 100 个。
+该规则是前缀稳定的：100 个条目的子集是我们 500 个中的前 100 个，
+因此在更少条目上的较便宜实验仍可与完整实验比较。
+该单元格还从训练划分中取五个已解条目作为
+演示。它们的正确字母是 A、B、C、D 和 A，故意
+铺开，以免演示教会模型偏爱某个字母。
+是否奏效在本节末尾检验。
 
 ```{.python .input #scoring-data}
 %%tab pytorch
@@ -236,31 +236,31 @@ for i, shot in zip(shot_ids, SHOTS):
 print(f'GSM8K: {len(GSM_IDS)} of {len(gsm_test):,} test problems')
 ```
 
-Almost all items have four options, three have five and three have three, so
-guessing is right about one time in four. The outputs of this section call
-the correct option of an item its *gold* option, as the field does.
+几乎所有条目有四个选项，三个有五个、三个有三个，因此
+猜测约四次对一次。本节的输出把
+一个条目的正确选项称为它的 *gold* 选项，这是领域的惯用说法。
 
-## Likelihood Scores
+## 似然评分
 :label:`subsec_lm_loglik`
 
-A language model assigns a probability to any text that might follow a
-prompt. To turn that into the answer to a multiple-choice item we must decide
-what the prompt is, which texts we compare, and how we compare them. Let us
-start with the first two decisions, which are a matter of layout.
+语言模型为任何可能跟在
+提示之后的文本赋予概率。要把它变成多项选择条目的答案，我们必须决定
+提示是什么、比较哪些文本、以及如何比较它们。让我们
+从前两个决定着手，它们关乎版式。
 
-### Cloze and Letter Formats
+### Cloze 与字母格式
 
-`d2l.format_mc` writes an item as a prompt and a list of *choices*, the texts
-whose probabilities will be compared. It has two main formats. In the
-*cloze* format the prompt is the question followed by `Answer:`, and the
-choices are the texts of the options. The name is the one OLMES uses, after
-the cloze test, in which a reader fills a blank in a text. In the *letter*
-format, which OLMES calls the multiple-choice formulation, the prompt lists
-the options behind the letters A, B, C and so on, and the choices are the
-letters. (A third format, `mmlu`, is the letter format without the word
-`Question:`, as one widely used benchmark writes its items.) Solved items
-passed as `shots` are written in the same format and placed in front as
-demonstrations.
+`d2l.format_mc` 把一个条目写成一个提示和一列*候选*，
+即要比较其概率的文本。它有两种主要格式。在
+*cloze* 格式中，提示是问题后跟 `Answer:`，
+候选是选项的文本。该名字沿用 OLMES，取自
+完形填空测试，其中读者在文本中填补空白。在 *letter*
+格式中，OLMES 称之为多项选择表述，提示列出
+选项置于字母 A、B、C 等之后，候选是
+字母。（第三种格式 `mmlu` 是不带 `Question:` 一词的字母格式，
+正如一个广泛使用的基准测试书写它的条目。）作为 `shots` 传入的已解条目
+以同样格式书写，并放在前面作为
+演示。
 
 ```{.python .input #scoring-format-mc}
 %%tab pytorch
@@ -301,8 +301,8 @@ def format_mc(question, options, fmt='cloze', *, shots=()):
     return '\n\n'.join(blocks + [prompt]), choices
 ```
 
-Here is the question about plants in both formats, with the tokens that each
-choice adds to its prompt under the tokenizer of Qwen3-0.6B-Base.
+下面是关于植物的问题在两种格式下，
+以 Qwen3-0.6B-Base 的分词器计，每个候选添加到其提示的词元。
 
 ```{.python .input #scoring-format-print}
 %%tab pytorch
@@ -321,58 +321,58 @@ for fmt in ('cloze', 'letter'):
               f'{[tok.decode(i) for i in cont]}')
 ```
 
-In the cloze format the choices are words or pairs of words: `' oxygen'` is
-one token and `' carbon dioxide'` two. In the letter format every choice is a
-single token, a letter with its leading space. The two formats also ask for
-different things. The cloze format asks how probable an answer is as a
-continuation of the question, and the model never sees what that answer
-competes with. The letter format asks the model to read four options, choose
-one and name its letter, and naming the letter is a second skill next to
-knowing the answer. :citet:`Robinson.Rytting.Wingate.2023` found that skill
-very unevenly distributed among the models of 2022, some of which could
-hardly bind a letter to its option. Whether the small models of today can is
-something we will measure.
+在 cloze 格式中候选是单词或词对：`' oxygen'` 是
+一个词元，`' carbon dioxide'` 是两个。在字母格式中每个候选是
+单个词元，一个带前导空格的字母。两种格式还
+要求不同的东西。cloze 格式问的是一个答案作为
+问题的续文有多可能，模型永远看不到这个答案
+与什么竞争。字母格式要求模型读四个选项、选一个、
+说出它的字母，而点名字母是继知道答案之外
+第二种能力。:citet:`Robinson.Rytting.Wingate.2023` 发现这种能力
+在 2022 年的模型中分布极不均匀，其中一些
+几乎无法把字母绑定到它的选项。今天的小模型能否做到，
+是我们将要测量的。
 
-What does a model answer to the question about plants? We cannot say yet.
-First we build the scorer and make sure that it can be trusted. The plants
-get their answer as soon as the rules for comparing choices are in place,
-and 500 exam questions get theirs in :numref:`subsec_lm_flips`.
+模型对关于植物的问题答什么？我们还不能说。
+首先我们构建评分器，并确保它可信。一旦
+比较候选的规则就位，植物题就有了答案，
+500 道考试题也在 :numref:`subsec_lm_flips` 中得到答案。
 
-### Continuations and the Token Boundary
+### 续文与词元边界
 
-The score of a choice is the log-probability of its tokens given the prompt.
-If the choice $c$ adds the tokens $c_1, \ldots, c_m$ to the prompt $x$, the
-chain rule gives
+一个候选的评分是其词元在给定提示下的对数概率。
+若候选 $c$ 向提示 $x$ 添加词元 $c_1, \ldots, c_m$，
+链式法则给出
 
 $$
 \ell(c \mid x) = \log P(c \mid x) = \sum_{t=1}^{m} \log p(c_t \mid x, c_{<t}),
 $$
 :eqlabel:`eq_lm_loglik`
 
-and all $m$ terms come out of one forward pass over prompt and choice
-together, because the model predicts every next token of its input at once.
-For `' carbon dioxide'` the sum has two terms: the log-probability of
-`' carbon'` after the prompt, and that of `' dioxide'` after the prompt and
-`' carbon'`. This is the read-out of :numref:`subsec_lm_label_reader` with
-more than one token per label, and without its renormalization over the
-labels.
+而所有 $m$ 项都来自对提示和候选
+一起的一次前向传播，因为模型一次预测输入的每个下一个词元。
+对 `' carbon dioxide'`，求和有两项：
+提示之后 `' carbon'` 的对数概率，以及提示和
+`' carbon'` 之后 `' dioxide'` 的。这是 :numref:`subsec_lm_label_reader` 的读出，
+每个标签多于一个词元，且不对
+标签重新归一化。
 
-The sum takes for granted that we can tell which tokens belong to the choice.
-A tokenizer does not promise this. The tokens of prompt and choice together
-need not begin with the tokens of the prompt: had we ended the prompt with a
-space, that space would have been absorbed into the first token of the
-answer, as :numref:`subsec_lm_label_reader` found for label words. The scorer
-follows the rule of lm-evaluation-harness. Whitespace at the end of the
-prompt moves to the front of the choice, the prompt and the whole text are
-tokenized separately, and the *continuation* is what the whole has beyond the
-tokens of the prompt.
+求和预设我们能分辨哪些词元属于候选。
+分词器并不保证这一点。提示和候选合在一起的词元
+未必以提示的词元开头：若我们以
+空格结束提示，那个空格会被并入答案的
+第一个词元，正如 :numref:`subsec_lm_label_reader` 对标签词所发现的。评分器
+遵循 lm-evaluation-harness 的规则。提示末尾的
+空白移到候选前面，提示和整个文本
+分别分词，*续文*是整个文本超出
+提示词元之外的部分。
 
-The rule can still fail. A *merge* occurs when the last token of the prompt
-changes once the choice is attached, and then the scored tokens no longer
-spell the text we meant. The next cell writes the 500 items in the four
-formats that we will score and counts the merges under both tokenizers. (The
-fourth format, `uncond`, puts each option after the bare prompt `Answer:`. A
-normalization below needs it.)
+该规则仍可能失效。*合并*发生在候选附加后
+提示的最后一个词元改变时，此时被评分的词元不再
+拼出我们想要的文本。下一个单元格在四种
+将被评分的格式中写出 500 个条目，并统计两个分词器下的合并。（
+第四种格式 `uncond` 把每个选项放在裸提示 `Answer:` 之后。下面的
+一种归一化需要它。）
 
 ```{.python .input #scoring-format-merges}
 %%tab pytorch
@@ -397,20 +397,20 @@ print(f'prompt-choice pairs per format: '
 print(pd.DataFrame(merges))
 ```
 
-None of the 2,000 pairs of prompt and choice merges, in any format, under
-either tokenizer. Every score below is therefore the log-probability of the
-text it claims to score. The assertion in the cell confirms that the letters
-from `' A'` to `' J'` are single tokens. The boundary rule is a detail that
-can be forgotten once it has been checked, and it has to be checked again for
-every new tokenizer and every new prompt format.
+2,000 个提示与候选对中没有一个发生合并，
+在任何格式下、在两个分词器下都不。因此下面每个评分都是
+它所声称评分的文本的对数概率。单元格中的断言确认
+从 `' A'` 到 `' J'` 的字母都是单个词元。边界规则是一条
+一旦检验过就容易被遗忘的细节，并且必须为
+每个新分词器和每种新提示格式重新检验。
 
-One forward pass yields more than one score. A sum of log-probabilities
-favors short answers, as the next subsection shows, and the usual remedy
-divides it by a length. For every choice `ScoreComponents` therefore keeps
-the summed log-probability `ll` and three lengths by which one might divide,
-in tokens, characters and bytes. Every rule for comparing choices in this
-section is a function of these four numbers, and one rule needs a second
-pass besides.
+一次前向传播产出不止一个评分。对数概率之和
+偏好短答案，正如下一小节所示，而通常的补救
+把它除以一个长度。因此对每个候选，`ScoreComponents` 保留
+对数概率之和 `ll`，以及三个可用于相除的长度，
+以词元、字符和字节计。本节每条比较候选的
+规则都是这四个数的函数，而有一条规则还需要
+额外一次传播。
 
 ```{.python .input #scoring-components}
 %%tab pytorch
@@ -419,16 +419,16 @@ ScoreComponents = collections.namedtuple(  # each (N, C_max), padded with
     'ScoreComponents', 'll n_tokens n_chars n_bytes')  # -inf (ll) and 0
 ```
 
-`d2l.score_choices` computes them. Three of its steps carry the idea. It pads
-the prompts on the left, so that every row of a batch ends with its
-continuation. It keeps only the hidden states at the positions that predict a
-continuation token: the output layer of these models has between 150,000 and
-250,000 rows, and logits for every position of every prompt would fill the
-GPU with numbers that nobody reads. And it applies the output layer and the
-log-softmax to those few states in fp32, as `d2l.label_logprobs` did, because
-bf16 logits lie on a coarse grid on which close choices tie
-(:numref:`subsec_lm_label_reader`). The rest is batching, with the longest
-inputs first.
+`d2l.score_choices` 计算它们。它的三个步骤承载了这一思想。它在
+提示左侧填充，以使批中每一行都以其
+续文结尾。它只保留在预测续文词元的
+位置上的隐藏状态：这些模型的输出层有 150,000 到
+250,000 行，而每个提示每个位置的 logits 会把
+GPU 填满没人读的数。并且它对这少数几个状态
+在 fp32 下应用输出层和 log-softmax，正如 `d2l.label_logprobs` 所做，因为
+bf16 的 logits 落在粗网格上，在那里接近的候选会并列
+（:numref:`subsec_lm_label_reader`）。其余是分批，
+最长的输入在前。
 
 ```{.python .input #scoring-score-choices}
 %%tab pytorch
@@ -495,12 +495,12 @@ def score_choices(model, tokenizer, prompts, choices, norm='token', *,
                        'char': comps.n_chars, 'byte': comps.n_bytes}[norm]
 ```
 
-The later chapters of this part import this function, so we check it against
-three independent references. `hand_loop` evaluates :eqref:`eq_lm_loglik` in
-the plainest way, from the log-softmax of the full sequence, one choice at a
-time. Scoring a batch of eight must give what scoring one item at a time
-gives. And in the letter format, our scores renormalized over the four
-letters must reproduce `d2l.label_logprobs` with the label words A to D.
+本部分后续各章导入这个函数，因此我们对照
+三个独立参照来检验它。`hand_loop` 以最朴素的方式求值 :eqref:`eq_lm_loglik`，
+从整个序列的 log-softmax，一次一个候选。
+评分一批八个必须与一次一个条目评分
+所得相同。而在字母格式下，我们对四个
+字母重新归一化的评分必须用标签词 A 到 D 重现 `d2l.label_logprobs`。
 
 ```{.python .input #scoring-check-def}
 %%tab pytorch
@@ -533,11 +533,11 @@ def scorer_errors(model, tok, items, letter_prompts):
              (letters.log_softmax(-1) - labels).abs().max().item(), 1e-5)]
 ```
 
-We run the checks in fp32 on the first eight four-option items for both base
-checkpoints, and the letter check once more in bf16. Qwen3.5 is the delicate
-case for left padding. It is a hybrid whose recurrent layers carry a state
-from token to token (:numref:`sec_lm_hf_models`), and padding in front of a
-prompt must not leak into that state.
+我们在 fp32 下对前八个四选项条目对两个 base
+检查点运行检查，并在 bf16 下再跑一次字母检查。Qwen3.5 是
+左填充的棘手情形。它是一个混合模型，其循环层携带一个
+从词元到词元的状态（:numref:`sec_lm_hf_models`），而在
+提示前面的填充不得泄漏进那个状态。
 
 ```{.python .input #scoring-check-scorer}
 %%tab pytorch
@@ -566,92 +566,92 @@ print(pd.DataFrame(rows, columns=['model', 'check', 'max error', 'tolerance'])
 assert all(err < tol for *_, err, tol in rows)
 ```
 
-Below the loader's reports, every error is under its tolerance: under
-$10^{-4}$ nats against the hand loop and between the batch sizes, and under
-$10^{-5}$ against `label_logprobs`, in bf16 as in fp32. The scorer adds up
-the right terms, and the letter format is the read-out of
-:numref:`sec_lm_prompting` under another name. Left padding is harmless for
-both architectures, in fp32. The restriction matters. In fp32 Qwen3.5 runs
-the reference code of its recurrent layers, and the experiments below run in
-bf16 with a fused kernel in its place (:numref:`sec_lm_hf_models`). There the
-batch sizes no longer agree for either architecture, and
-:numref:`subsec_lm_nondeterminism` measures by how much. Qwen3.5-0.8B moves
-less than Qwen3-0.6B, which has no recurrent layers, so nothing points to a
-leak.
+在加载器的报告下，每个误差都在其容差之内：
+相对手工循环 $10^{-4}$ nats，且各批次大小之间，相对
+`label_logprobs` $10^{-5}$，bf16 与 fp32 皆然。评分器累加
+正确的项，而字母格式是
+:numref:`sec_lm_prompting` 换个名字的读出。左填充对
+两种架构在 fp32 下无害。这个限制要紧。在 fp32 下 Qwen3.5 运行
+其循环层的参照代码，而下面的实验在
+bf16 下运行、用一个融合核代替它（:numref:`sec_lm_hf_models`）。那里
+批次大小对两种架构都不再一致，
+:numref:`subsec_lm_nondeterminism` 测量差多少。Qwen3.5-0.8B
+移动的幅度小于没有循环层的 Qwen3-0.6B，
+因此没有任何迹象指向泄漏。
 
-### Length Normalization
+### 长度归一化
 
-The sum :eqref:`eq_lm_loglik` is the log-probability of a string, and long
-strings are improbable. Every further token multiplies the probability by a
-factor below one, so the sum favors short answers whatever the question. Is
-that a fault? If we want to know which string the model would most likely
-write, it is not. If we want to know which answer the model finds most
-fitting, the length of an answer should not count against it. The usual
-repair divides the sum by a length. Let us work out when that changes the
-prediction.
+求和 :eqref:`eq_lm_loglik` 是一个字符串的对数概率，而长
+字符串不可能。每多一个词元都把概率乘以一个
+小于一的因子，因此求和偏好短答案，无论问题是什么。这
+是一种缺陷吗？若我们想知道模型最可能
+写出哪个字符串，不是。若我们想知道模型认为哪个答案最
+合适，答案的长度不应对它不利。通常的
+补救把求和除以一个长度。让我们算出这在何时改变
+预测。
 
-Take two choices, $a$ with $l_a$ tokens and $b$ with fewer, $l_b < l_a$, and
-let $m_a = \ell_a / l_a$ and $m_b = \ell_b / l_b$ be their mean
-log-probabilities per token, both negative. The mean rule picks $a$ when
-$|m_a| < |m_b|$. The sum rule picks $a$ when $l_a |m_a| < l_b |m_b|$, which
-asks for more, since $a$ is longer. The two rules disagree when the first
-condition holds and the second fails:
+取两个候选，$a$ 有 $l_a$ 个词元、$b$ 更少，$l_b < l_a$，
+设 $m_a = \ell_a / l_a$ 和 $m_b = \ell_b / l_b$ 为它们每词元的平均
+对数概率，都为负。均值规则在
+$|m_a| < |m_b|$ 时选 $a$。求和规则在 $l_a |m_a| < l_b |m_b|$ 时选 $a$，这
+要求更多，因为 $a$ 更长。两条规则在
+第一个条件成立而第二个失败时不一致：
 
 $$
 1 < \frac{|m_b|}{|m_a|} < \frac{l_a}{l_b}.
 $$
 :eqlabel:`eq_lm_norm_flip`
 
-In words, the longer answer is better per token, but not by enough to make up
-for its length. Then the mean picks the long answer and the sum the short
-one. There is no other way for the two to disagree: when the mean prefers
-the shorter answer, the sum prefers it all the more.
+用话说，更长的答案每词元更好，但不够
+弥补其长度。那么均值选长答案、求和选短
+答案。两者不一致别无他法：当均值偏好
+较短答案时，求和偏好它更甚。
 
-For the smallest case we return to the plants, with numbers that we invent.
-(The measured ones follow at the end of this subsection.) Suppose that a
-model gave each of the two tokens of `' carbon dioxide'` a log-probability of
-$-1.0$ nats, a sum of $-2.0$, and the single token of `' oxygen'` $-1.5$. The
-ratio 1.5 lies between 1 and 2, so the mean picks carbon dioxide and the sum
-picks oxygen. The correct answer loses for being two tokens long. In the
-plane of $|m_a|$ and $|m_b|$ the condition describes a wedge between two
-lines through the origin, and the wedge opens as the lengths become more
-unequal. This gives us a prediction to test: the rules should disagree more
-often on items whose options differ more in length. When all choices have the
-same length the wedge is empty, which is why the letter format, with one
-token per choice, needs no normalization.
+最小情形我们回到植物题，用我们编造的数。
+（测量所得在本小节末尾。）假设一个
+模型给 `' carbon dioxide'` 的两个词元各赋对数概率
+$-1.0$ nats，求和为 $-2.0$，而 `' oxygen'` 的单个词元为 $-1.5$。比值
+1.5 介于 1 和 2 之间，因此均值选二氧化碳、求和
+选氧气。正确答案因两个词元长而落败。在
+$|m_a|$ 与 $|m_b|$ 平面上，条件描述一条过原点的
+两线间的楔形，且楔形随长度变得
+越不等而张开。这给了我们一个可检验的预测：
+选项长度差异越大的条目，规则应越
+常不一致。当所有候选同样长时楔形为空，
+这就是为什么字母格式每候选一个词元、不需要归一化。
 
-Tokens belong to a tokenizer, so harnesses prefer to divide by the number of
-characters or bytes of the answer. `norm='char'` and `norm='byte'` do that,
-and the two differ only for text outside ASCII. All three rates remove the
-preference for short answers. They keep another one: an answer made of common
-words is more probable than one made of rare words, whatever the question.
-:citet:`brown2020language` met this in the GPT-3 paper. On most tasks they
-compared answers by their probability per token. On ARC and two other tasks
-they subtracted the log-probability of the same answer after the bare prompt
-`Answer:`, because that gave better results on development data:
+词元属于分词器，因此评估框架偏好按答案的
+字符数或字节数相除。`norm='char'` 和 `norm='byte'` 就这么做，
+而两者只对 ASCII 之外的文本不同。三种比率都消除
+对短答案的偏好。它们保留另一种：由常见
+词构成的答案比由罕见词构成的更可能，无论问题是什么。
+:citet:`brown2020language` 在 GPT-3 论文中遇到这一点。在多数任务上，他们
+按每词元概率比较答案。在 ARC 和另外两个任务上，
+他们减去同一答案在裸提示之后的对数概率
+`Answer:`，因为那在开发数据上结果更好：
 
 $$
 \ell(c \mid x) - \ell(c \mid \texttt{Answer:}).
 $$
 
-The difference estimates the pointwise mutual information (PMI) of question
-and answer (:numref:`subsec_mdl-pmi`): by how much the question raises the
-probability of the answer. A common word gains nothing from being common,
-since it is common after `Answer:` too. OLMES prescribes this rule for
-ARC-Challenge. It takes a second forward pass per choice, and that is what
-the format `uncond` was for.
+该差估计问题与答案的逐点互信息（PMI）
+（:numref:`subsec_mdl-pmi`）：问题把答案的
+概率提高了多少。一个常见词不因常见而获益，
+因为它在 `Answer:` 之后也常见。OLMES 为
+ARC-Challenge 规定这条规则。每个候选需要第二次前向传播，
+这正是 `uncond` 格式的用途。
 
-We now have four rules for one cloze prompt: the sum, the rates per token
-and per character, and PMI. Which is the right one? Each can be defended, and
-they are different rules. The least a report can do is to say which one it
-used.
+我们现在对一个 cloze 提示有四条规则：求和、每词元
+和每字符的比率、以及 PMI。哪一条是对的？每条都能
+辩护，且它们是不同的规则。一份报告至少
+要说用了哪一条。
 
-The scorer is checked and the rules are on the table, so we can at last put
-the question of the opening to a model. The next cell scores the four
-options of the plants question with Qwen3-0.6B-Base in fp32. For each option
-it prints the two lengths, the score under each of the four rules, and the
-log-probability of the option's letter in the letter format, renormalized
-over the four letters.
+评分器已检验、规则已列在桌面上，我们终于可以
+把开头的问题交给模型。下一个单元格在 fp32 下用 Qwen3-0.6B-Base 对
+植物题的四个选项评分。对每个选项
+它打印两个长度、四条规则下的评分、以及
+字母格式下该选项字母的对数概率，对
+四个字母重新归一化。
 
 ```{.python .input #scoring-plants-rules}
 %%tab pytorch
@@ -675,37 +675,37 @@ print(textwrap.fill('picked: ' + ', '.join(
     subsequent_indent='    '))
 ```
 
-Carbon dioxide wins under every rule. The model is right, and for once all
-our rules agree. The columns show how the agreement comes about. Under the
-sum the two tokens of `' carbon dioxide'` come to $-7.8$ nats and the single
-token of `' oxygen'` to $-8.9$, so the longer answer leads by a nat in spite
-of its length. In the terms of :eqref:`eq_lm_norm_flip` the means per
-token are $-3.9$ and $-8.9$. Their ratio is about 2.3, and the wedge ends at
-$l_a / l_b = 2$. The model prefers carbon dioxide by enough to make up for
-the second token, though not by much: had it found oxygen a little more than
-one nat more probable, the sum would have picked oxygen, as in our invented
-case.
+二氧化碳在每条规则下都赢。模型是对的，这次
+我们所有规则一致。各列显示一致是如何
+产生的。在求和下 `' carbon dioxide'` 的两个词元合计为 $-7.8$ nats，
+而 `' oxygen'` 的单个词元为 $-8.9$，因此更长的答案
+尽管长度更长，却领先一 nat。用 :eqref:`eq_lm_norm_flip` 的
+语言，每词元均值为 $-3.9$ 和 $-8.9$。它们的比值约为 2.3，楔形在
+$l_a / l_b = 2$ 处结束。模型对二氧化碳的偏好足以
+弥补第二个词元，虽然不多：若它认为氧气
+可能性更高一点不到一 nat，求和就会选氧气，
+正如我们编造的情形。
 
-The PMI column says that the question raises the probability of every
-option, by 2.5 to 4.3 nats, and that of carbon dioxide the most. In the
-letter format the model gives B a log-probability of $-0.15$, which is a
-probability of about 0.86. So the question of the opening has an answer, and
-here it is the same answer five times. One item settles nothing about a
-convention, though. On the 500 exam questions the rules part company often,
-and in :numref:`subsec_lm_flips` we shall meet a farmer whose question
-receives three different answers from one model.
+PMI 列说问题把每个
+选项的概率提高 2.5 到 4.3 nats，其中二氧化碳最多。在
+字母格式下模型给 B 的对数概率为 $-0.15$，即
+概率约 0.86。所以开头的问题有答案，
+而且这里它是同一个答案五次。不过一个条目
+不能为约定定论。在 500 道考试题上规则常
+分道扬镳，在 :numref:`subsec_lm_flips` 我们会遇到一个
+问题从一个模型得到三个不同答案的农夫。
 
-### Agreement with a Reference Harness
+### 与参考评估框架的一致性
 
-A convention serves its purpose only if two implementations of it return the
-same numbers. Many published scores of open models come from
-lm-evaluation-harness, so we compare our scorer with it item by item. One of
-the files that we registered at the start holds the harness's log-likelihoods
-for the first 200 test items of ARC-Challenge under Qwen3-0.6B-Base, computed
-in fp32 one item at a time, and its predictions under its metrics `acc` and
-`acc_norm`. These correspond to our `'sum'` and `'char'`. The file records
-the revision of the model and the commit of the dataset, and the cell asserts
-that both are the ones we use.
+一种约定只有当它的两个实现返回
+同样的数时才起作用。许多开放模型的已发表评分来自
+lm-evaluation-harness，因此我们逐条目与它比较我们的评分器。我们
+开始时注册的文件之一保存该框架在 Qwen3-0.6B-Base 下
+对 ARC-Challenge 前 200 个测试条目的对数似然，在 fp32 下
+一次一个条目计算，以及它在指标 `acc` 和
+`acc_norm` 下的预测。它们对应我们的 `'sum'` 和 `'char'`。该文件
+记录模型的修订版和数据集的 commit，单元格断言
+两者都是我们所用的。
 
 ```{.python .input #scoring-harness-compare}
 %%tab pytorch
@@ -740,12 +740,12 @@ def against_harness(c, setting):
     return diff, n_differ
 ```
 
-We score the same 200 items in fp32 at batch size 1, as the harness did, and
-then in bf16 at batch size 8, the setting of the experiments below. Why bf16,
-if fp32 is the reference? These checkpoints are stored in bf16 and normally
-run in it, at half the memory of fp32 and with the fused kernels of
-:numref:`sec_lm_hf_models`. A model should be scored the way it will be
-used.
+我们在 fp32 下以批次大小 1 评分同样的 200 个条目，如该框架所做，
+然后在 bf16 下以批次大小 8，即下面实验的设置。为何用 bf16，
+如果 fp32 是参照？这些检查点以 bf16 存储，通常
+以它运行，内存为 fp32 的一半、带
+:numref:`sec_lm_hf_models` 的融合核。模型应按其将被
+使用的方式评分。
 
 ```{.python .input #scoring-harness-fixture}
 %%tab pytorch
@@ -762,32 +762,32 @@ if GPU:
     d2l.lm_free()
 ```
 
-In fp32 the largest difference over all choices of the 200 items is below
-$10^{-3}$ nats, and no prediction differs under either rule. The match
-depends on a detail that is easy to get wrong: `acc_norm` divides by the
-length of the option *without* its leading space, and one character more in
-every denominator reorders choices that are nearly tied. In bf16 the outcome
-is different. Single log-likelihoods move by up to 0.9 nats, and five
-predictions differ under each rule. For each of them the output prints the
-lead of our choice over the harness's in our scores, which it calls the
-margin, and on all ten items the two choices lie closer together than the
-scores move. The reference is still the fp32 file. These ten items therefore
-show what the precision and the batch do to a score, and they say nothing
-against the harness.
+在 fp32 下，200 个条目所有候选上的最大差
+小于 $10^{-3}$ nats，且没有预测在任一规则下不同。匹配
+取决于一个易错细节：`acc_norm` 除以
+选项*不含*其前导空格的长度，而每个分母多一个字符
+会重排几乎并列的候选。在 bf16 下结果
+不同。单个对数似然移动至多 0.9 nats，每条规则下
+有五个预测不同。对每个，输出打印
+我们的候选相对该框架在我们评分中的领先，称之为
+margin，而在全部十个条目上两个候选比
+评分移动更靠近。参照仍是 fp32 文件。因此这十个条目
+显示精度和批次对评分做了什么，它们
+并不否定该框架。
 
-## Likelihood of Running Text
+## 运行文本的似然
 :label:`subsec_lm_bpb`
 
-A multiple-choice item tests a model on a handful of tokens. The oldest test
-of a language model uses every token of a text: how well does the model
-predict ordinary writing?
+一个多项选择条目用少数几个词元考察模型。语言模型
+最古老的测试用文本的每个词元：
+模型预测普通书写的能力如何？
 
-### Bits per Byte across Tokenizers
+### 跨分词器的每字节比特数
 
-In :numref:`subsec_bits-per-byte` we measured this by the perplexity per
-token, saw that it depends on what a token is, and repaired it by dividing
-the total surprisal by the number of bytes of the text. For a text of $B$
-bytes that a tokenizer splits into $T$ tokens,
+在 :numref:`subsec_bits-per-byte` 中，我们用每词元困惑度
+测量这一点，看到它取决于词元是什么，并通过把
+总惊奇度除以文本的字节数来修复。对一个 $B$
+字节、被分词器切分为 $T$ 个词元的文本，
 
 $$
 \textrm{bpb} = \frac{1}{B} \sum_{t=1}^{T} -\log_2 P(x_t \mid x_{<t})
@@ -795,22 +795,22 @@ $$
 $$
 :eqlabel:`eq_lm_bpb`
 
-where PPL is the perplexity per token. A model with a perplexity of 16 spends
-$\log_2 16 = 4$ bits on a token, and if its tokenizer makes one token of
-every four bytes, $T/B = 0.25$, it spends 1 bit per byte. In that earlier
-section the tokenizers were our own. Here the matter is practical. The two
-model families have different tokenizers, with output layers of 151,936 and
-248,320 rows, and their perplexities cannot be compared as they stand.
+其中 PPL 是每词元困惑度。困惑度为 16 的模型在一个词元上花
+$\log_2 16 = 4$ 比特，若其分词器每四个字节制成一个词元，
+即 $T/B = 0.25$，则每字节花 1 比特。在那个较早的
+小节中分词器是我们自己的。这里问题是实际的。两个
+模型家族有不同的分词器，输出层各有 151,936 和
+248,320 行，它们的困惑度不能原样比较。
 
-`d2l.bits_per_byte` computes :eqref:`eq_lm_bpb` for a list of texts. Two of
-its decisions are conventions in their own right. The first concerns the
-first token of a text, which has no context. The function puts one
-*document-boundary token* in front of every text, `<|endoftext|>`, the token
-that separates documents in the pretraining data of these models. It serves
-as context and is not scored, so that every byte of the text is. The second
-concerns texts longer than the context we are willing to process. They are
-scored in overlapping windows, to which we return after the first
-measurement.
+`d2l.bits_per_byte` 为一列文本计算 :eqref:`eq_lm_bpb`。它的
+两个决定本身就是约定。第一个关乎文本的
+第一个词元，它没有上下文。函数在每个文本前放一个
+*文档边界词元*，`<|endoftext|>`，即那个
+在这些模型的预训练数据中分隔文档的词元。它
+充当上下文且不被评分，以使文本的每个字节都被评分。第二个
+关乎比我们愿意处理的上下文更长的文本。它们
+在重叠窗口中评分，我们在第一次
+测量后回到这一点。
 
 ```{.python .input #scoring-bits-per-byte}
 %%tab pytorch
@@ -890,13 +890,13 @@ def bits_per_byte(model, tokenizer, texts, ctx_len=2048, stride=None,
     return nll / (math.log(2) * n_bytes)
 ```
 
-We measure three texts. The first is the test split of wikitext-2, sixty
-Wikipedia articles and a standard text for this purpose. The other two come
-from the second file of fixed inputs: prose from two sections of this book
-and one of the scripts that draw its figures, all written after both model
-families had been released. Why two kinds of text? Wikipedia as of 2016 was
-available to both models and is almost certainly part of their pretraining
-data. A text that did not exist when a model was trained cannot be.
+我们测量三个文本。第一个是 wikitext-2 的测试划分，
+六十篇维基百科文章，是此类用途的标准文本。另外两个
+来自第二个固定输入文件：本书两个小节的散文
+以及一个画图的脚本，都写于两个模型
+家族都发布之后。为何两种文本？2016 年的维基百科
+对两个模型都可用，且几乎肯定是它们的预训练
+数据的一部分。一个在模型训练时还不存在的文本不可能是。
 
 ```{.python .input #scoring-texts}
 %%tab pytorch
@@ -920,10 +920,10 @@ for name, texts in BPB_TEXTS.items():
           f'{sum(len(t.encode("utf-8")) for t in texts):,} bytes')
 ```
 
-The Wikipedia text has 1.3 million bytes, the two held-out texts 68,000 and
-56,000. Before we trust the function, we compare it with a slow reference
-that computes full logits window by window and counts how often each token
-is scored.
+维基百科文本有 1.3 百万字节，两个留出文本 68,000 和
+56,000。在信任该函数之前，我们把它与一个慢参照比较，
+该参照窗口接窗口计算完整 logits，并统计每个词元
+被评分多少次。
 
 ```{.python .input #scoring-bpb-check}
 %%tab pytorch
@@ -962,10 +962,10 @@ del base32
 d2l.lm_free()
 ```
 
-Both runs agree with the reference to seven digits, and the assertion in the
-cell confirms that the reference scores every token once and the boundary
-token never. The next cell is plumbing: two helpers that assemble a row of
-results and compare this run with the registered table.
+两次运行都与参照一致到七位，单元格中的
+断言确认参照每个词元评分一次、边界
+词元从不。下一个单元格是管线：两个助手
+组装一行结果，并把这次运行与注册表比较。
 
 ```{.python .input #scoring-bpb-def}
 %%tab pytorch
@@ -1000,10 +1000,10 @@ def bpb_table(rows):
         result('bpb'))
 ```
 
-Now the measurement: both base models on the three texts, in windows of 2,048
-tokens. For each pair the table gives the number of tokens `T` and of bytes
-`B`, the tokens per byte `tpb`, the perplexity per token and the bits per
-byte.
+现在是测量：两个 base 模型在三个文本上，窗口为 2,048
+个词元。对每一对，表给出词元数 `T` 和字节数
+`B`、每字节词元数 `tpb`、每词元困惑度和每
+字节比特数。
 
 ```{.python .input #scoring-bpb-models}
 %%tab pytorch
@@ -1029,53 +1029,53 @@ for text, r in (tpb[BASES[0][5:]] / tpb[BASES[1][5:]]).items():
     print(f'    {text}: {r:.3f}')
 ```
 
-Below the loader's reports, the first line says that this run reproduces the
-six registered rows to about four decimal places. Now the table. Consider
-first the two rows of Qwen3-0.6B-Base for prose and for code. Its perplexity
-on code is 3.4, a third of its 10.5 on prose, which seems to say that code is
-three times easier. But code takes 0.36 tokens per byte and prose 0.26, so on
-code the model spends its bits on more and smaller tokens: 0.64 bits per byte
-against 0.88. Code is easier by about a quarter. Even for one model and one
-tokenizer, perplexities on two texts are not comparable.
+在加载器的报告下，第一行说这次运行把
+六个注册行重现到约四位小数。现在是表。先考虑
+Qwen3-0.6B-Base 在散文和代码上的两行。它在
+代码上的困惑度为 3.4，是它在散文上 10.5 的三分之一，这似乎说
+代码更容易三倍。但代码每字节 0.36 个词元、散文 0.26，因此在
+代码上模型把它的比特花在更多更小的词元上：每字节 0.64 比特
+对 0.88。代码容易约四分之一。即使对一个模型一个
+分词器，两个文本上的困惑度也不可比。
 
-Between the two models the tokenizers turn out to be closer than their
-vocabulary sizes suggest. On Wikipedia and on our prose their tokens per byte
-agree to within about 1%, and perplexity and bits per byte say the same
-thing. On code the tokenizer of Qwen3 needs about 4% fewer tokens. There the
-perplexities, 3.41 and 3.63, put the models 5% apart in bits per token, and
-the bits per byte, 0.64 and 0.71, put them 10% apart: the comparison per
-token shows half of the gap. In this table the two measures never order the
-models differently, so nothing dramatic happens. The conversion is still the
-only comparison that we are entitled to make.
+两个模型之间，分词器比它们的词表大小
+暗示的更接近。在维基百科和我们的散文上，它们每字节词元数
+一致到约 1%，而困惑度和每字节比特数
+说同一件事。在代码上 Qwen3 的分词器需要约 4% 更少的词元。那里
+困惑度 3.41 和 3.63，每词元比特差 5%，而
+每字节比特数 0.64 和 0.71 差 10%：每
+词元的比较显示差距的一半。在这张表里两个指标
+从不把模型排得不同，所以没有戏剧性的事发生。转换仍是
+我们有权做的唯一比较。
 
-One more comparison invites a conclusion. On Wikipedia both models score near
-0.81, lower than the 0.88 and 0.87 on our prose. It is tempting to call that
-difference memorization, and we should resist. The two texts differ in two
-respects at once. One was available for training and the other was not, and
-one is an encyclopedia and the other a textbook about GPUs. A single
-comparison cannot separate the two effects.
+另一个比较诱人要得出结论。在维基百科上两个模型得分都近
+0.81，低于我们散文上的 0.88 和 0.87。把那个
+差异称为记忆很诱人，而我们应当抵制。两个文本一次差在
+两方面。一个可用于训练、另一个不可用，
+一个是百科全书、另一个是关于 GPU 的教科书。单个
+比较无法分离这两种效应。
 
-### Sliding Windows
+### 滑动窗口
 
-A model reads a limited number of tokens at a time, and most Wikipedia
-articles are longer. `bits_per_byte` therefore scores a long text in windows
-of `ctx_len` tokens that advance by `stride` tokens. The first window scores
-all of its tokens. Each later window scores only its last `stride` tokens and
-uses the tokens before them as context, so that every token is scored once.
+模型一次读有限数量的词元，而多数维基百科
+文章更长。因此 `bits_per_byte` 在 `ctx_len` 词元的窗口中
+评分长文本，窗口按 `stride` 个词元前进。第一个窗口
+评分其所有词元。每个后续窗口只评分其最后 `stride` 个词元，
+并把它们之前的词元用作上下文，以使每个词元评分一次。
 
-A small case shows the pattern. Let the text have ten tokens
-$t_1, \ldots, t_{10}$ after the boundary token $t_0$, with `ctx_len` 4 and
-`stride` 2. The first window reads $t_0, \ldots, t_3$ and scores $t_1$ to
-$t_4$. The second reads $t_2, \ldots, t_5$ and scores $t_5$ and $t_6$, the
-third scores $t_7$ and $t_8$, and the fourth $t_9$ and $t_{10}$. Ten tokens
-are scored once each, from four windows of four positions.
+一个小例子显示模式。设文本在边界词元 $t_0$ 之后
+有十个词元 $t_1, \ldots, t_{10}$，`ctx_len` 4、
+`stride` 2。第一个窗口读 $t_0, \ldots, t_3$ 并评分 $t_1$ 到
+$t_4$。第二个读 $t_2, \ldots, t_5$ 并评分 $t_5$ 和 $t_6$，
+第三个评分 $t_7$ 和 $t_8$，第四个 $t_9$ 和 $t_{10}$。十个词元
+各评分一次，来自四个四位的窗口。
 
-In general the model processes about $T \cdot \texttt{ctx\_len} /
-\texttt{stride}$ positions for $T$ scored tokens. A stride of half the window
-doubles the work, and in return no token after the first window is predicted
-from less than half a window of context. How much does that matter? We score
-Wikipedia with Qwen3-0.6B-Base at two window lengths, each with a stride of
-the whole window and of half of it.
+一般地，模型为 $T$ 个被评分词元处理约 $T \cdot \texttt{ctx\_len} /
+\texttt{stride}$ 个位置。半窗步幅
+使工作翻倍，而作为回报，第一个窗口之后没有词元
+从不足半窗的上下文预测。这有多重要？我们用
+Qwen3-0.6B-Base 在两个窗口长度上评分维基百科，每个
+配一个等于整窗的步幅和半窗的步幅。
 
 ```{.python .input #scoring-bpb-windows}
 %%tab pytorch
@@ -1098,38 +1098,38 @@ print(w.assign(step=np.where(w.stride == w.ctx, 'stride = ctx',
       .pivot(index='ctx', columns='step', values='bpb').round(4))
 ```
 
-The same model on the same text scores between 0.81 and 0.93 bits per byte.
-With windows of 512 tokens that do not overlap, the first tokens of every
-window are predicted from almost nothing, and the score is 0.06 higher than
-with overlapping windows of the same length. Longer windows and overlapping
-windows both give a token more context, and both lower the score. The window
-settings are as much a part of the convention as the boundary token is, and a
-bits-per-byte figure that comes without them cannot be compared with another.
+同一模型在同一文本上得分在每字节 0.81 和 0.93 比特之间。
+用不重叠的 512 词元窗口，每个窗口的前几个词元
+从几乎没有预测，评分比用同样长度的
+重叠窗口高 0.06。更长的窗口和重叠
+窗口都给一个词元更多上下文，且都降低评分。窗口
+设置和边界词元一样，是约定的一部分，而一份
+不带它们的每字节比特数就不能与另一份比较。
 
-## Generated Answers
+## 生成的回答
 :label:`subsec_lm_generative`
 
-So far the model has not written a word. We compared the probabilities of
-texts that we had supplied. Most uses of a language model are different: the
-model writes, and somebody has to decide whether what it wrote is right. For
-free text there are overlap measures such as chrF and BLEU
-(:numref:`sec_seq2seq`), which count the character or word sequences that an
-output shares with a reference and know nothing else about either. For a task
-with a definite answer we can do better. We find the answer in the output
-and compare it with the key. Finding it is the delicate part.
+到目前为止模型一个字也没写。我们比较了
+我们提供的文本的概率。语言模型的多数用途不同：
+模型写，而某人必须决定它写的是否对。对
+自由文本，有重叠度量如 chrF 和 BLEU
+（:numref:`sec_seq2seq`），它们数输出与参照
+共享的字符或词序列，对两者别无所知。对一个有
+明确答案的任务我们可以做得更好。我们在输出中找到答案
+并与答案键比较。找到它才是棘手之处。
 
-### Answer Extraction
+### 答案提取
 
-The first training problem of GSM8K reads: Natalia sold clips to 48 of her
-friends in April, and half as many in May; how many did she sell altogether?
-A model that is asked this does not reply `72`. It replies with a paragraph,
-and somewhere in the paragraph is the number it means. A function that finds
-this number is called an *extractor*, or a parser. The reference solutions of
-GSM8K end with a line such as `#### 72`, and `d2l.extract_answer` looks for a
-number in three places, in this order: after the last `####`, after the last
-"the answer is", and, unless `strict=True`, at the end of the text, where it
-takes the last number of all. With `kind='boxed'` it returns the content of
-the last `\boxed{...}`, the form in which we will later ask for letters.
+GSM8K 的第一个训练题写道：Natalia 四月卖给 48 个朋友发夹，
+五月卖出数量的一半；她一共卖了多少？
+一个被问到这个的模型不回复 `72`。它回复一段话，
+而段落某处是它所指的数。找到
+这个数的函数称为*提取器*，或解析器。GSM8K
+的参照解答以诸如 `#### 72` 的一行结尾，而 `d2l.extract_answer` 按此
+顺序在三处找数：最后一个 `####` 之后，最后一个
+“the answer is”之后，并且除非 `strict=True`，在文本末尾，
+那里取所有数中的最后一个。用 `kind='boxed'` 时它返回
+最后一个括号匹配的 `\boxed{...}` 的内容，即我们稍后要求字母时所用的形式。
 
 ```{.python .input #scoring-extract-answer}
 %%tab pytorch
@@ -1175,7 +1175,7 @@ def extract_answer(text, kind='gsm8k', strict=False):
     return normalize(found[-1]) if found else None
 ```
 
-Twelve strings show what the rules do.
+十二个字符串显示规则所做的事。
 
 ```{.python .input #scoring-extract-check}
 %%tab pytorch
@@ -1198,20 +1198,20 @@ for text, kind, want in cases:
     print(f'{kind:5s} {got!s:12s} {text[:48]!r}')
 ```
 
-A marker wins over position: the seventh string yields 12, although 15 comes
-later. Without a marker the last number is taken, which is right for the
-apples and would be wrong for a solution that ends with a remark about
-something else.
+一个标记胜过位置：第七个字符串给出 12，尽管 15
+在后。没有标记时取最后一个数，这对
+苹果是对的，而对一个以对别的东西的
+评论结尾的解答是错的。
 
-To see extractors at work on real output we need real output. We ask our
-pair of models to solve the 100 GSM8K problems. Each prompt is a conversation
-in the `chat_multi` layout of :numref:`subsec_lm_formats`, in which every
-demonstration is a user turn and an assistant turn of its own: the first
-four training problems with their reference solutions, then the problem. The
-cell prints the first prompt as Qwen3-0.6B receives it. It also
-defines the three extractors that we will compare: one that accepts only the
-`####` line, the strict one, and the default one with its last-number
-fallback.
+为在真实输出上看提取器工作，我们需要真实输出。我们让
+我们的模型对解 100 个 GSM8K 题。每个提示是一个
+`chat_multi` 版式（:numref:`subsec_lm_formats`）的对话，其中每个
+演示是它自己的一个用户轮和一个助手轮：前
+四个训练题及其参照解答，然后是问题。该
+单元格打印第一个提示，Qwen3-0.6B 如何收到它。它还
+定义我们将比较的三个提取器：一个只接受
+`####` 行的，严格的那个，以及带最后数
+回退的默认那个。
 
 ```{.python .input #scoring-gsm8k-prompts}
 %%tab pytorch
@@ -1243,19 +1243,19 @@ for line in (text[:first] + '[three more demonstrations]\n' +
     print(textwrap.fill(line, 79))
 ```
 
-The prompt ends with the empty think block that `enable_thinking=False`
-produces (:numref:`subsec_lm_templates`). The demonstrated solutions end in
-`#### 72` and the like, so a model that imitates them will write such a line.
+以 `enable_thinking=False` 产生的空 think 块结尾
+的提示（:numref:`subsec_lm_templates`）。演示的解答以
+`#### 72` 及其类结尾，因此模仿它们的模型会写出这样的一行。
 
-For each problem we draw eight solutions per model by sampling, with seed
-$j$ for the $j$-th sample of every problem and at most 320 new tokens. The
-sampler settings are those that the Qwen3 model cards recommend for answers
-without thinking. Both models use them, although the card of Qwen3.5-0.8B
-recommends others for that model. These 1,600 texts are the *pool* from
-which the following subsections read.
+对每个问题，我们为每个模型采样抽取八个解答，用
+$j$ 作为每题第 $j$ 个样本的种子，至多 320 个新词元。采样器
+设置是 Qwen3 模型卡为无思考
+回答所推荐的。两个模型都用它们，尽管 Qwen3.5-0.8B
+的卡为该模型推荐其他。这 1,600 个文本是
+下面各小节所读的*样本池*。
 
-Generating them is the expensive step, so the cell loads the registered pool
-unless `D2L_RERUN` asks for a new one.
+生成它们是昂贵的一步，因此该单元格加载注册的样本池，
+除非 `D2L_RERUN` 要求一个新的。
 
 ```{.python .input #scoring-gsm8k-pool}
 %%tab pytorch
@@ -1301,17 +1301,17 @@ print(pd.DataFrame({
     'mean tokens': pool.groupby('model').n_tokens.mean().round(0)}))
 ```
 
-The solutions of Qwen3-0.6B average about 150 tokens, and fewer than 5% of
-them reach the budget of 320. Qwen3.5-0.8B writes longer solutions, and
-22.5% of its samples are cut off before they end. Keep this number in mind. A
-solution that was cut off has given no answer, so whatever we measure for
-Qwen3.5-0.8B on this pool is in part a measurement of our budget. A budget
-of twice the typical solution of one model is too tight for the other. That
-is a defect of this pool, and for the ARC questions later we set the budgets
-so that few replies reach them.
+Qwen3-0.6B 的解答平均约 150 个词元，其中
+不到 5% 触及 320 的预算。Qwen3.5-0.8B 写更长的解答，
+22.5% 的样本在结束前被截断。记住这个数。一个被
+截断的解答没给出答案，因此我们为
+Qwen3.5-0.8B 在这个池上测量的一切部分地是我们预算的测量。一个
+为一个模型典型解答两倍的预算对另一个太紧。这
+是这个池的缺陷，而对稍后的 ARC 问题我们设定预算，
+使很少回复触及它们。
 
-Now we read the same 1,600 texts with the three extractors and compare each
-result with the reference answer.
+现在我们用三个提取器读同样的 1,600 个文本，并把每个
+结果与参照答案比较。
 
 ```{.python .input #scoring-extractors}
 %%tab pytorch
@@ -1353,51 +1353,51 @@ print(pd.DataFrame({'fallback alone credits': only, 'number in bold or box':
                     only & capped}).groupby(pool.model).sum().to_string())
 ```
 
-The accuracy of Qwen3-0.6B is 0%, 6% or 42%, and that of Qwen3.5-0.8B is 9%,
-9% or 45%, depending on the extractor alone. The extractors disagree on more
-than nine texts in ten.
+Qwen3-0.6B 的准确率是 0%、6% 或 42%，Qwen3.5-0.8B 是 9%、
+9% 或 45%，仅取决于提取器。提取器在
+十个文本中超过九个上不一致。
 
-What happened? The second table says where the strict extractor found its
-numbers. Qwen3.5-0.8B imitates the demonstrations and writes a line `#### N`
-in 131 of its 800 samples. Qwen3-0.6B does so once. It prefers to close with
-a markdown heading such as `#### Final Answer: **52**`, which happens to
-contain four hash signs, and the strict extractor reads 121 of its answers
-there by accident.
+发生了什么？第二张表说严格提取器在何处找到它的
+数。Qwen3.5-0.8B 模仿演示，在其 800 个样本中
+写 `#### N` 一行 131 次。Qwen3-0.6B 这样做一次。它偏好以
+诸如 `#### Final Answer: **52**` 的 markdown 标题结尾，
+其中恰好含四个井号，而严格
+提取器据此偶然读出它的 121 个答案。
 
-Most solutions of both models end in yet another way, with the result in
-bold or in a box. The last-number fallback credits about 280 more solutions
-per model than the strict extractor, and nine in ten of these carry their
-number in bold or in a box: the model had committed to an answer, in a
-format that we had not asked for. The opposite error exists as well. For 2
-and 13 of the credited solutions the text was cut off at the budget, so the
-model had not finished, and the last number it had written happened to equal
-the answer.
+两个模型的多数解答以另一种方式结尾，结果在
+粗体或框中。最后数回退比严格
+提取器每个模型多计约 280 个解答，其中十个中九个
+把它的数放在粗体或框中：模型已承诺一个答案，用
+我们未要求的格式。相反的错误也存在。对 2 个
+和 13 个被计数的解答，文本在预算处被截断，因此
+模型未完成，而它写出的最后一个数
+恰好等于答案。
 
-A strict parser thus measures knowledge and obedience to a format together,
-and a lenient one can give credit for an answer that was never given. Here
-the first error is far larger than the second. Either way the parser is part
-of the metric, and a GSM8K accuracy means little until we know which parser
-produced it.
+因此严格解析器把知识和对格式的服从
+一起测量，而宽松的能为从未给出的答案
+给分。这里第一个错误远大于第二个。无论哪种
+方式，解析器是指标的一部分，而一个 GSM8K 准确率
+在我们知道哪个解析器产生它之前意义不大。
 
-### Sample Pools
+### 样本池
 :label:`subsec_lm_passk`
 
-Sampling returns a different solution every time, so one sample per problem
-is a noisy measurement, and our pool has eight. What should we report from
-several samples? That depends on who will use them. *pass@k* is the
-probability that at least one of $k$ samples is correct, which is what counts
-for a user who can recognize a correct solution. The accuracy of a *majority
-vote* is what counts for a user who must commit to one answer. We take them
-in this order.
+采样每次返回不同的解答，因此每题一个样本
+是噪声测量，而我们的池有八个。我们应从
+若干样本报告什么？这取决于谁会用它们。*pass@k* 是
+至少一个 $k$ 样本正确的概率，这对能
+识别正确解答的用户算数。*多数投票*的
+准确率对必须承诺一个答案的用户算数。我们按此
+顺序取它们。
 
-Both need intervals, and all intervals from here on are computed by the
-function `boot`. It resamples the units, problems here and items
-later, 10,000 times with replacement and returns the mean together with the
-central 95% of the resampled means (:numref:`subsec_mdl-bootstrap`). Given
-two arrays it resamples their differences unit by unit, which makes the
-interval a paired one, as in :numref:`subsec_lm_grid`. The function is a
-stand-in: :numref:`sec_lm_eval_suites` builds the proper tool and asks what
-such an interval assumes.
+两者都需要区间，从此往后所有区间由
+函数 `boot` 计算。它重抽样单位，这里的题目、稍后的
+条目，10,000 次有放回，返回均值连同
+重抽样均值中央 95%（:numref:`subsec_mdl-bootstrap`）。给定
+两个数组，它逐单位重抽样它们的差，使
+区间成为配对的，正如 :numref:`subsec_lm_grid`。该函数是
+占位: :numref:`sec_lm_eval_suites` 构建正确的工具，并问
+这样的区间假设了什么。
 
 ```{.python .input #scoring-boot}
 %%tab pytorch
@@ -1418,51 +1418,51 @@ def show(e, digits=3):  # (mean, lo, hi) as text
     return f'{e[0]:.{digits}f} [{e[1]:.{digits}f}, {e[2]:.{digits}f}]'
 ```
 
-#### The Unbiased pass@k Estimator
+#### 无偏 pass@k 估计量
 
-pass@k comes from code generation, where a program can be tested and a user
-is content if any one of several attempts passes. If the samples are
-independent and each is correct with probability $p$, pass@k is $1 -
-(1-p)^k$. We do not know $p$. We have $n$ samples of which $c$ are correct,
-and the obvious estimate puts $c/n$ in the place of $p$. We call $1 - (1 -
-c/n)^k$ the *plug-in* estimate. It turns out to be biased, and
-:citet:`Chen.Tworek.Jun.ea.2021` use a better one. Consider all
-$\binom{n}{k}$ ways of choosing $k$ of our $n$ samples, and take the fraction
-of choices that contain a correct sample:
+pass@k 源自代码生成，那里一个程序可被测试，而用户只要
+任一次尝试通过就满意。若样本
+相互独立且每个以概率 $p$ 正确，pass@k 为 $1 -
+(1-p)^k$。我们不知道 $p$。我们有 $n$ 个样本，其中 $c$ 个正确，
+显然的估计把 $c/n$ 放在 $p$ 的位置。我们称 $1 - (1 -
+c/n)^k$ 为 *plug-in* 估计。它是有偏的，而
+:citet:`Chen.Tworek.Jun.ea.2021` 用一个更好的。考虑从
+我们的 $n$ 个样本中选 $k$ 个的所有 $\binom{n}{k}$ 种方式，取
+含一个正确样本的方式的比例：
 
 $$
 \hat U(n, c, k) = 1 - \binom{n-c}{k} \Big/ \binom{n}{k}.
 $$
 :eqlabel:`eq_lm_passk`
 
-The ratio that is subtracted is the share of the subsets that consist of
-wrong samples only. In the smallest interesting case we have $n = 4$ samples
-with $c = 1$ correct, and $k = 2$. Of the six pairs, three avoid the correct
-sample, so $\hat U = 1 - 3/6 = 0.5$, while the plug-in estimate is
-$1 - (3/4)^2 = 0.4375$.
+被减去的比例是仅由错误样本构成的子集的份额。
+最小有趣情形下我们有 $n = 4$ 个样本，
+$c = 1$ 个正确，$k = 2$。六对中三对避开正确
+样本，因此 $\hat U = 1 - 3/6 = 0.5$，而 plug-in 估计为
+$1 - (3/4)^2 = 0.4375$。
 
-**Proposition.** Let the $n$ samples be independent and each be correct with
-probability $p$. Then $\mathbb{E}[\hat U] = 1 - (1-p)^k$.
+**命题.** 设 $n$ 个样本相互独立，每个以
+概率 $p$ 正确。则 $\mathbb{E}[\hat U] = 1 - (1-p)^k$。
 
-**Proof.** Any fixed subset of $k$ samples consists of $k$ independent
-samples, so it contains a correct one with probability $1 - (1-p)^k$. The
-estimator $\hat U$ is the average of these indicators over all subsets, and
-an average has the expectation of its terms. $\blacksquare$
+**证明.** 任何固定的 $k$ 个样本的子集由 $k$ 个独立
+样本组成，因此它以概率 $1 - (1-p)^k$ 含一个正确的。估计量
+$\hat U$ 是这些指示量在所有子集上的平均，而
+平均有其各项的期望。$\blacksquare$
 
-The plug-in estimate, on the other hand, never exceeds $\hat U$, and it is
-smaller unless $k = 1$, $c = 0$ or $c = n$
-(Exercise :exref:`ex_lm_scoring-plugin`). There is a plain reason. The
-plug-in estimate describes drawing $k$ of our $n$ samples *with*
-replacement, where a draw can be wasted on a sample that we already hold.
-The estimator $\hat U$ draws without replacement. For computation the ratio
-is better written as $\prod_{i=n-c+1}^{n} (1 - k/i)$, a product of $c$
-factors that never forms a large binomial coefficient, and this is how
-`d2l.pass_at_k` evaluates :eqref:`eq_lm_passk`.
+另一方面，plug-in 估计从不超过 $\hat U$，且它
+更小，除非 $k = 1$、$c = 0$ 或 $c = n$
+（练习 :exref:`ex_lm_scoring-plugin`）。有一个朴素的理由。
+plug-in 估计描述从 $n$ 个样本中*有*
+放回地抽 $k$ 个，一次抽取可能浪费在我们已有的样本上。
+估计量 $\hat U$ 无放回地抽。为计算，该比例
+更好写为 $\prod_{i=n-c+1}^{n} (1 - k/i)$，一个 $c$ 个
+因子的乘积，从不形成大二项式系数，而 `d2l.pass_at_k`
+这样求值 :eqref:`eq_lm_passk`。
 
-#### Variance of the Estimator
+#### 估计量的方差
 
-How precise is $\hat U$ for one problem? The number of correct samples $c$
-is binomial, so the variance is a finite sum,
+$\hat U$ 对一个题目有多精确？正确样本数 $c$
+是二项的，因此方差是有限和，
 
 $$
 \textrm{Var}[\hat U] = \sum_{c=0}^{n} \binom{n}{c} p^c (1-p)^{n-c}\,
@@ -1470,11 +1470,11 @@ $$
 $$
 :eqlabel:`eq_lm_passk_var`
 
-the mean of the square minus the square of the mean. Two cases can be checked
-by hand. For $k = 1$ the estimator is $c/n$, with variance $p(1-p)/n$. For
-$k = n$ it is 1 if any sample is correct and 0 otherwise, a coin with
-variance $(1-p)^n \bigl(1 - (1-p)^n\bigr)$. `d2l.pass_at_k_variance`
-evaluates the sum for any $k$.
+即均方减去均值的平方。两种情形可手算
+检验。$k = 1$ 时估计量为 $c/n$，方差 $p(1-p)/n$。$k = n$
+时它是任一样本正确则为 1 否则为 0，一个
+方差 $(1-p)^n \bigl(1 - (1-p)^n\bigr)$ 的抛硬币。`d2l.pass_at_k_variance`
+对任意 $k$ 求值该和。
 
 ```{.python .input #scoring-pass-at-k}
 %%tab pytorch
@@ -1514,9 +1514,9 @@ def pass_at_k_variance(n, p, k):
     return float(np.sum(np.exp(log_pmf) * (U - (1 - (1 - p) ** k)) ** 2))
 ```
 
-We check the smallest case and evaluate mean, variance and the bias of the
-plug-in estimate for one problem with $n = 20$ samples, $p = 0.3$ and
-$k = 5$.
+我们检验最小情形，并为一个题目评估
+均值、方差和 plug-in 估计的偏差，该题目有 $n = 20$ 个样本，$p = 0.3$、
+$k = 5$。
 
 ```{.python .input #scoring-passk-check}
 %%tab pytorch
@@ -1533,31 +1533,31 @@ print(f'n={n}, p={p}, k={k}: mean {mean:.5f}, variance {var:.6f} '
       f'(bias {plug - mean:+.4f})')
 ```
 
-With 20 samples of a problem that one sample solves with probability 0.3,
-pass@5 is 0.83, and the plug-in estimate is too low by 0.036 on average. Look
-at the standard deviation, though: 0.13 for one problem. However carefully we
-estimate, a single problem tells us little, which is why benchmarks have
-many.
+一个题目一样本解出概率 0.3，有 20 个样本时，
+pass@5 为 0.83，plug-in 估计平均偏低 0.036。不过
+看标准差：一个题目 0.13。无论我们
+估计得多仔细，单个题目告诉我们不多，
+这就是为什么基准测试有很多。
 
-#### Majority Voting
+#### 多数投票
 
-pass@k describes a user who can recognize a correct sample, for instance by
-running tests. For an arithmetic problem nobody hands us such a test. If we
-must commit to one answer, a natural rule is to take the answer on which most
-samples agree. This is *majority voting*, and for sampled solutions it goes
-by the name of self-consistency :cite:`wang2023self`. We write maj@8 for the
-accuracy of the vote over our eight samples. The two quantities differ by
-construction. If the majority answer is correct then some sample is correct,
-so pass@8 is at least maj@8 on every problem. It can be much larger: one
-correct sample among seven that agree on a wrong answer passes, and loses the
-vote.
+pass@k 描述一个能识别正确样本的用户，比如
+运行测试。对一个算术题没人给我们这样的测试。若我们
+必须承诺一个答案，自然的规则是取多数
+样本一致的那个答案。这是*多数投票*，对采样的解答
+以 self-consistency 之名 :cite:`wang2023self`。我们称 maj@8 为
+在我们八个样本上投票的准确率。两个量在
+构造上不同。若多数答案正确则某样本正确，
+因此 pass@8 在每个题目上至少是 maj@8。它可以大得多：
+七个一致答错的答案中有一个正确样本通过，而
+输掉投票。
 
-The next cell first settles which answer each sample *commits to*. A sample
-that was cut off at its budget commits to none. A finished sample commits to
-what `d2l.extract_answer` reads, fallback included, since we just saw that
-the fallback mostly reads answers in bold and in boxes. A sample without an
-answer is wrong for pass@k and does not vote. All intervals resample the 100
-problems.
+下一个单元格首先确定每个样本*承诺*哪个答案。
+在其预算处被截断的样本不承诺任何。一个完成的样本承诺
+`d2l.extract_answer` 读出的，包括回退，因为我们刚看到
+回退大多读出粗体和框中的答案。一个没有
+答案的样本对 pass@k 是错的，不投票。所有区间重抽样
+100 个题目。
 
 ```{.python .input #scoring-passk-pool}
 %%tab pytorch
@@ -1596,25 +1596,25 @@ for m in PAIR:
 print(pd.DataFrame(rows).to_string())
 ```
 
-Let us read the column of Qwen3-0.6B. A single sample is right 41% of the
-time, and for 70% of the problems at least one of the eight is right. (With
-$k = n = 8$ the unbiased estimate is simply the share of problems with a
-correct sample.) The plug-in estimate says 64%, six points too low. The vote
-over eight samples is right on 48% of the problems, about 7 points more than
-a single sample (the interval runs from 2 to 11). For Qwen3.5-0.8B the vote
-gains about 12 points (7 to 18), although on average only 6.2 of its eight
-samples commit to an answer, against 7.6 for Qwen3-0.6B. Voting helps, and
-it uses nothing but the samples themselves. It also stays 16 to 22 points
-below pass@8: on that many problems a correct solution was in the pool and
-the vote did not find it. How to select better among samples is a subject of
-:numref:`chap_lm_reasoning`. As for the two models, this pool cannot tell
-them apart, and we recall that more than a fifth of the samples of
-Qwen3.5-0.8B were cut off and count as wrong.
+让我们读 Qwen3-0.6B 的那一列。单个样本
+41% 的时候对，而对 70% 的题目八个中至少一个对。（
+$k = n = 8$ 时无偏估计就是有正确样本的题目的份额。）
+plug-in 估计说 64%，低六个点。八个样本的投票
+在 48% 的题目上对，比单个样本多约 7 个点
+（区间从 2 到 11）。对 Qwen3.5-0.8B 投票
+增益约 12 个点（7 到 18），尽管平均只有其八个样本中的 6.2 个
+承诺一个答案，对 Qwen3-0.6B 是 7.6。投票有帮助，
+而它只用样本本身。它还低于 pass@8 16 到 22 个点：
+在那么多题目上一个正确解答在池中而
+投票没找到它。如何在样本中更好地选择是
+:numref:`chap_lm_reasoning` 的主题。至于两个模型，这个池
+无法分辨它们，我们记得 Qwen3.5-0.8B 中超过
+五分之一的样本被截断且算作错。
 
-The plot shows the same numbers against $k$. The solid lines are the
-unbiased estimates with their bands over problems. The dashed lines are the
-plug-in estimates, which fall further behind as $k$ grows, and the diamonds
-mark the majority vote over eight samples.
+图显示同样的数对着 $k$。实线是
+无偏估计及其跨题目的带。虚线是
+plug-in 估计，随 $k$ 增长落得更远，而菱形
+标出八个样本上的多数投票。
 
 ```{.python .input #scoring-passk-figure}
 %%tab pytorch
@@ -1627,15 +1627,15 @@ ax = d2l.plot_intervals(
 ax.legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False);
 ```
 
-#### Variance within and between Problems
+#### 题内与题间方差
 
-The bands in the plot are wide, about eight points to either side. Would more
-samples per problem narrow them? The mean of $\hat U_i$ over $M$ problems is
-uncertain for two reasons. Each $\hat U_i$ rests on only $n$ samples of
-problem $i$, and the problems differ in difficulty and we drew only $M$ of
-them. If $p_i$ is the probability that a sample solves problem $i$, the law
-of total variance (:numref:`subsec_mdl-conditional-expectation`) separates
-the two:
+图中的带很宽，约八个点两侧。每题更多的
+样本能收窄它们吗？$M$ 个题目上 $\hat U_i$ 的均值
+有两个原因不确定。每个 $\hat U_i$ 只靠
+题目 $i$ 的 $n$ 个样本，而题目难度不同、且我们只抽了 $M$ 个
+它们。若 $p_i$ 是一个样本解出题目 $i$ 的概率，
+方差全分解（:numref:`subsec_mdl-conditional-expectation`）把
+两者分开：
 
 $$
 \textrm{Var}\Bigl[\frac{1}{M} \sum_{i=1}^{M} \hat U_i\Bigr]
@@ -1643,15 +1643,15 @@ $$
 + \textrm{Var}\bigl[1 - (1-p_i)^k\bigr] \Bigr).
 $$
 
-The first term is :eqref:`eq_lm_passk_var` averaged over the problems. It is
-the variance *within* problems, and it shrinks as $n$ grows. The second is
-the variance *between* problems and does not depend on $n$ at all. The cell
-estimates the total from the spread of the $\hat U_i$ and the within part
-from the formula. For $k = 1$ the within variance of problem $i$ is $p_i
-(1-p_i)/n$. With $\hat p_i = c_i/n$ the quantity $\hat p_i (1 - \hat
-p_i)/(n-1)$ estimates it without bias, which is why the code divides by 7 and
-not by 8. For $k = 4$ the cell puts $\hat p_i$ in the place of $p_i$, which
-is only approximately right.
+第一项是 :eqref:`eq_lm_passk_var` 在题目上的平均。它是
+*题内*方差，随 $n$ 增长而缩小。第二项是
+*题间*方差，与 $n$ 完全无关。该单元格
+从 $\hat U_i$ 的散布估计总量，并从
+公式估计题内部分。$k = 1$ 时题目 $i$ 的题内方差为 $p_i
+(1-p_i)/n$。设 $\hat p_i = c_i/n$，则 $\hat p_i (1 - \hat
+p_i)/(n-1)$ 无偏估计它，这就是为什么代码除以 7
+而非 8。$k = 4$ 时该单元格把 $\hat p_i$ 放在 $p_i$ 的位置，
+这只是近似对。
 
 ```{.python .input #scoring-passk-variance-split}
 %%tab pytorch
@@ -1672,23 +1672,23 @@ for m in PAIR:
 print(pd.DataFrame(shares).to_string(index=False))
 ```
 
-Sampling accounts for about a tenth of the variance. The rest comes from
-which 100 problems we happened to draw. Eight samples per problem were
-already more than this question needed: eighty would narrow the bands by a
-few percent, and twice as many problems by almost a third. A pool is worth
-its samples for other reasons, since pass@k needs at least $k$ of them and a
-vote needs several. Exercise :exref:`ex_lm_scoring-budget` works out how to
-divide a budget between samples and problems.
+采样约占方差的十分之一。其余来自
+我们碰巧抽到的是哪 100 个题目。每题八个样本
+已经多于这个问题所需：八十个会收窄带几个
+百分点，而两倍题目收窄约三分之一。一个池
+为其他理由值它的样本，因为 pass@k 至少需要 $k$ 个、而
+投票需要若干。练习 :exref:`ex_lm_scoring-budget` 算出如何
+在样本和题目之间分配预算。
 
-### Execution Checks
+### 执行检查
 
-pass@k was made for programs, and so far we have applied it to arithmetic.
-For a program the comparison with a key gives way to something stronger: we
-run the program against tests. `d2l.run_python_tests` writes a program and
-its tests into an empty temporary directory and runs them in a fresh Python
-process, with a time limit and, where the operating system provides them,
-limits on CPU time and memory. It returns `True` if the tests ran to their
-end without an error.
+pass@k 是为程序做的，到目前为止我们把它应用于算术。
+对一个程序，与答案键的比较让位于更强的东西：我们
+对着测试运行程序。`d2l.run_python_tests` 把一个程序和
+它的测试写入一个空临时目录，并在一个新鲜的 Python
+进程中运行，带时间限制，并在操作系统提供时，
+限制 CPU 时间和内存。它返回 `True`，如果测试
+运行到结尾无误。
 
 ```{.python .input #scoring-run-tests}
 %%tab pytorch
@@ -1728,7 +1728,7 @@ def run_python_tests(program, test_code, timeout=5.0):
             d2l._kill_session(proc)
 ```
 
-Four hand-written versions of a function `add` show the four outcomes.
+四个手写的函数 `add` 版本显示四种结果。
 
 ```{.python .input #scoring-run-tests-check}
 %%tab pytorch
@@ -1748,48 +1748,48 @@ for name, program in programs.items():
     assert ok == (name == 'correct') and elapsed < timeout + 1
 ```
 
-The correct program passes, the wrong one fails an assertion, the syntax
-error fails before any test runs, and the infinite loop is stopped after five
-seconds.
+正确的程序通过，错误的一个未通过一个断言，
+语法错误在任何测试运行之前失败，而无限循环在五
+秒后停止。
 
-Note what the function does not do. The program runs with our rights: it can
-read our files, delete them and open network connections, and a time limit
-protects against none of that. For this reason the notebook runs only
-programs that we wrote ourselves. Code written by a model belongs in a
-container or a virtual machine
-(Exercise :exref:`ex_lm_scoring-humaneval`). The authors of HumanEval, the
-benchmark that made pass@k a standard, released their harness in 2021 with
-its execution line commented out and a warning in its place
-:cite:`Chen.Tworek.Jun.ea.2021`.
+注意该函数不做什么。程序以我们的权限运行：它能
+读我们的文件、删除它们、打开网络连接，而时间限制
+对这些都不保护。因此这本 notebook 只运行
+我们自己写的程序。模型写的代码属于一个
+容器或虚拟机
+（练习 :exref:`ex_lm_scoring-humaneval`）。HumanEval 的作者，
+使 pass@k 成为标准的那个基准测试，2021 年发布他们的框架，
+其执行行被注释掉、原处放着警告
+:cite:`Chen.Tworek.Jun.ea.2021`。
 
-### Reasoning before Answering
+### 先推理再作答
 
-The likelihood of a letter measures what a model would say at once, with no
-room to think. The post-trained checkpoints were trained to do otherwise: to
-write their way to an answer and, with thinking on, to deliberate first
-inside a think block (:numref:`subsec_lm_templates`). A score that never lets
-such a model write may misjudge it. So we also let the models answer the ARC
-items in text, in two *arms*. In both, the model receives the item in the
-letter layout as a user message that ends with the request to put the letter
-of the correct option inside `\boxed{}`.
+一个字母的似然测量模型会一次说什么，没有
+思考的余地。post-trained 检查点被训练做相反的事：
+写出通向答案的路、并且在开启思考时，先
+在一个 think 块内思考（:numref:`subsec_lm_templates`）。一个从不让
+这样的模型写的评分可能误判它。因此我们也让模型以文本作答 ARC
+条目，分两个 *arm*。两者中，模型在
+字母版式中收到条目作为一个用户消息，以
+请把正确选项的字母放在 `\boxed{}` 内结尾。
 
-In the *direct* arm thinking is off and decoding is greedy, which gives one
-reply per item and needs no seed. All three post-trained checkpoints answer
-all 500 items. In the *reasoning* arm thinking is on, and replies are sampled
-with the settings that the Qwen3 model cards recommend for thinking. The
-cards advise against greedy decoding in that mode. The arms thus differ in
-decoding as well as in thinking: we compare two ways of using a model, and
-not the effect of the think block alone. Qwen3-0.6B and Qwen3-1.7B answer the
-first 100 items in this arm, fewer because reasoning is expensive.
-Qwen3.5-0.8B stays out of it: its model card warns that with thinking on,
-this smallest model of its family is prone to loops of thought from which it
-does not return.
+在*直接* arm 思考关闭、解码贪心，给每个
+条目一个回复、无需种子。三个 post-trained 检查点
+答全部 500 个条目。在*推理* arm 思考开启，回复
+采样，用 Qwen3 模型卡为思考所推荐的设置。这些
+卡建议该模式下不要贪心解码。因此 arm 在
+解码和思考上都不同：我们比较两种使用模型的方式，
+而非单独 think 块的效果。Qwen3-0.6B 和 Qwen3-1.7B 在此 arm
+答前 100 个条目，更少因为推理昂贵。
+Qwen3.5-0.8B 不参与：它的模型卡警告在思考开启时，
+其家族中这个最小的模型倾向于从不
+返回的思维循环。
 
-Each arm has a token budget, 1,024 new tokens for a direct reply and 4,096
-for a reasoning one, and the budgets belong to the convention like everything
-else. They are set so that few replies reach them. A reply that does reach
-its budget has not finished, and `boxed_letter` treats it as committing to no
-answer, whatever boxes it may contain.
+每个 arm 有一个词元预算，直接回复 1,024 个新词元、
+推理一个 4,096，且预算和其他一样属于约定。
+它们设定使很少回复触及。一个触及
+其预算的回复未完成，而 `boxed_letter` 把它当作
+不承诺任何答案，无论它含哪些框。
 
 ```{.python .input #scoring-arc-arms}
 %%tab pytorch
@@ -1816,10 +1816,10 @@ def boxed_letter(text, n_options, finished=True):
     return m[1] if m and ord(m[1]) - ord('A') < n_options else None
 ```
 
-The next cell reads the registered replies and summarizes them. A reply is
-*invalid* if it finished without a readable letter in a box, and *truncated*
-if it reached the budget. Both count as wrong in the accuracy, and the column
-`among parsed` gives the accuracy of the replies that remain.
+下一个单元格读取注册的回复并总结它们。一个回复是
+*invalid*，如果它完成却没有可读字母在框中，而*truncated*
+如果它触及预算。两者在准确率中算作错，而
+`among parsed` 列给出其余回复的准确率。
 
 ```{.python .input #scoring-arc-generate}
 %%tab pytorch
@@ -1870,47 +1870,47 @@ print(pd.DataFrame({
     'mean tokens': summary.n_tokens.mean().round(0)}).to_string())
 ```
 
-Invalid and truncated replies have to do with following an instruction and
-with our budget, not with science, and they are not rare. About 10% of the
-direct replies of Qwen3-0.6B never put a letter in a box, and 6% of those of
-Qwen3.5-0.8B are still explaining when their 1,024 tokens run out. Its
-accuracy of 0.71 counts them as wrong. Note also that "direct" does not mean
-short. With thinking off the models still explain themselves before the box,
-in 100 to 400 tokens on average.
+invalid 和 truncated 回复与遵循指令和
+我们的预算有关，与科学无关，且并不罕见。约 10% 的
+Qwen3-0.6B 直接回复从不把字母放在框中，而 Qwen3.5-0.8B
+其 1,024 个词元耗尽时 6% 仍在解释。它的
+准确率 0.71 把它们算作错。也注意“直接”并不意味着
+短。思考关闭时模型仍在框之前解释自己，
+平均 100 到 400 个词元。
 
-A reasoning reply takes more than a thousand tokens where a scored letter
-takes one, and both models that reason score higher in that arm than in the
-direct one. Is the difference real? The two rows of a model cover different
-items, 100 against 500, so this table cannot say. We make the comparison
-item by item in :numref:`subsec_lm_reasoning_direct`, once all verdicts are
-in one place.
+一个推理回复花超过一千个词元，而一个被评分的字母
+一个，两个推理的模型在该 arm 上得分都高于
+直接 arm。差异是真的吗？一个模型的两行覆盖不同的
+条目，100 对 500，因此这张表不能说。我们在
+:numref:`subsec_lm_reasoning_direct` 逐条目比较，一旦所有
+判决都在一处。
 
-## Rankings under Different Conventions
+## 不同约定下的排名
 :label:`subsec_lm_flips`
 
-We now hold every piece: four rules for a cloze score, the letter format with
-and without demonstrations, and two generative arms. Let us put the five
-checkpoints through the likelihood conventions on the same 500 items, and the
-post-trained ones through the generative arms as well, and ask the question
-of the opening: which of two models is better? Our pair is Qwen3-0.6B against
-Qwen3.5-0.8B. We also fix one further comparison now, before looking, for
-the case that no convention reverses their order. Is the gap between the
-two models the same under the letter format without demonstrations as under
-the cloze sum, the two ends of likelihood scoring? With eight conventions one can always find a pair of columns that looks
-interesting afterwards. Naming the comparison first is what lets its interval
-mean what it says.
+我们现在握有每一块：cloze 评分的四条规则，
+有无演示的字母格式，和两个生成 arm。让我们把
+五个检查点放过同样 500 个条目的似然约定，
+post-trained 的也放过生成 arm，并问开头的
+问题：两个模型哪个更好？我们的对是 Qwen3-0.6B 对
+Qwen3.5-0.8B。我们还现在、在看之前，固定一个进一步的比较，
+针对没有约定反转它们顺序的情形。两个模型的
+差距在无演示字母格式下与在
+cloze 求和下，似然评分的两端，是否相同？有八种约定，总能事后找到
+一对看起来有趣的列。先命名比较才让它的区间
+有它所说的意思。
 
-### The Convention Grid
+### 约定网格
 
-`CONVENTIONS` lists the eight by name: the cloze format under the sum, per
-token, per character and with the PMI correction, the letter format without
-demonstrations and with our five (`letter-0` and `letter-5`), and the two
-generative arms. The likelihood conventions show
-every checkpoint plain text without a chat template, post-trained ones
-included. This is what harnesses do, and it gives a base model and its
-post-trained twin the same input. The first cell is plumbing again: two
-helpers that move between the output of the scorer and a table with one row
-per item and choice, the form in which the scores are stored.
+`CONVENTIONS` 按名列出八个：求和、每词元、每字符和带 PMI 修正的
+cloze 格式，无演示和带我们五个（`letter-0` 和 `letter-5`）的
+字母格式，以及两个生成 arm。似然约定
+以无 chat 模板的纯文本
+显示每个检查点，包括 post-trained 的。这是
+评估框架所做的，且它给 base 模型及其
+post-trained 孪生模型相同的输入。第一个单元格又是管线：
+两个助手在评分器输出和一张每
+条目每候选一行、评分所存储形式的表之间转换。
 
 ```{.python .input #scoring-grid-def}
 %%tab pytorch
@@ -1935,9 +1935,9 @@ def matrix(arc, model, fmt, col='ll'):
         index=ARC_IDS, columns=range(5)).to_numpy(float)
 ```
 
-Each likelihood convention is then one line of arithmetic on the stored
-columns. `predict` takes the first of the largest scores, and `margin` is the
-distance between the best score of an item and the runner-up.
+每个似然约定然后是对存储
+列的一行算术。`predict` 取最大评分中的第一个，而 `margin` 是
+一个条目的最佳评分与第二名之间的距离。
 
 ```{.python .input #scoring-conventions}
 %%tab pytorch
@@ -1966,9 +1966,9 @@ def margin(s):  # best minus second-best score
     return top[:, 0] - top[:, 1]
 ```
 
-The scores of the grid are registered. On a GPU the next cell computes all of
-them again, in bf16 at batch size 8, and counts the predictions that equal
-the registered ones.
+网格的评分已注册。在 GPU 上下一个单元格在 bf16 下批次大小 8
+重新计算全部，并统计等于
+已注册者的预测数。
 
 ```{.python .input #scoring-grid}
 %%tab pytorch
@@ -2001,26 +2001,26 @@ else:
     print(f'no GPU: the grid is read from {key}')
 ```
 
-Below the loader's reports, all 500 predictions of every checkpoint in every
-format equal the registered ones. At a fixed batch size, on the same hardware
-and software, likelihood scoring repeats itself. Now we change the batch
-size.
+在加载器的报告下，每个检查点每种
+格式的全部 500 个预测都等于已注册者。在固定批次大小下，
+在同样的硬件和软件上，似然评分重复自己。现在我们改变批次
+大小。
 
-### Batch Size as Part of the Convention
+### 批次大小是约定的一部分
 :label:`subsec_lm_nondeterminism`
 
-Floating-point addition is not associative, so a sum depends on the order of
-its terms (:numref:`subsec_deterministic_arithmetic`), and a GPU kernel
-chooses that order by the shape of its input
-(:numref:`subsec_lm_port_end_to_end`). The shape of a batch is such an input.
-In bf16, where every product is rounded to eight significant bits, the hidden
-state of an item therefore depends a little on the items it is batched with,
-and :numref:`subsec_lm_label_reader` saw log-probabilities move by a tenth of
-a nat for this reason. Does that change answers? We score the pair once more
-at batch size 1, and Qwen3-0.6B also in fp32 at both batch sizes. For each
-setting the table gives the number of the 500 predictions that changed, the
-largest change of a score, and the number of items whose margin is smaller
-than that change.
+浮点加法不可结合，因此和取决于
+其各项顺序（:numref:`subsec_deterministic_arithmetic`），而 GPU 核
+按其输入的形状
+选择该顺序（:numref:`subsec_lm_port_end_to_end`）。批的形状就是这样的输入。
+在 bf16 下，每个乘积被舍入到八位有效数字，因此一个条目的隐藏
+状态略微取决于它与哪些条目同批，
+而 :numref:`subsec_lm_label_reader` 看到对数概率
+为此移动十分之一个 nat。这改变答案吗？我们在
+批次大小 1 再评分一次这对，Qwen3-0.6B 在两个批次大小下也用 fp32。对每个
+设置，表给出 500 个预测中改变的数量、
+一次评分的最大变化、以及领先幅度小于
+该变化的条目数。
 
 ```{.python .input #scoring-batch-size}
 %%tab pytorch
@@ -2063,30 +2063,30 @@ for name, m, a, b in [('bf16, batch 8 vs 1', PAIR[0], 'll', 'll_bs1'),
 print(pd.DataFrame(drift_rows).to_string(index=False))
 ```
 
-In bf16 between 1 and 12 of the 500 predictions change with the batch size,
-up to about 2%. Single scores move by up to 1.1 nats under the cloze sum and
-by up to 0.8 for a single letter, and from 55 to 150 items have a margin
-below the largest change, so any of them might have changed. In fp32 the
-scores move in the fourth decimal and no prediction changes.
+在 bf16 下，500 个预测中 1 到 12 个随批次大小
+改变，至多约 2%。单个评分移动至多 1.1 nats（cloze 求和）、
+单个字母 0.8，而 55 到 150 个条目的领先幅度
+低于最大变化，因此它们任何一个都可能已改变。在 fp32 下
+评分在第四位小数移动，没有预测改变。
 
-The batch size therefore belongs to the convention, next to the precision.
-Where single predictions must repeat from one batching to the next, fp32 is
-the cure, at twice the memory and without the fused kernels. In bf16 we need
-an allowance instead: a difference between two models that is no larger than
-this *batch drift* must not be read as a difference.
+因此批次大小属于约定，和精度并列。
+若单个预测必须从一次分批重复到下一次，fp32 是
+疗法，内存两倍、无融合核。在 bf16 下我们需要
+余量：两个模型之间不大于
+这个*批次漂移*的差异不得被读作差异。
 
-A likelihood score is thus tied to its call. The same items in the same
-batches gave us the same predictions twice. At another batch size, or among
-other items, the predictions agree only up to the drift. Generated text adds
-a complication: after the first token that a batch changes, greedy decoding
-continues along another path. We did not generate at two batch sizes, so for
-the generative conventions the drift of the likelihood scores has to stand
-in.
+因此似然评分绑定到它的调用。同样的条目在同样的
+批中给我们同样的预测两次。在另一批次大小下，或在
+其他条目中，预测只一致到漂移。生成文本
+增加一个复杂：批改变的第一个词元之后，贪心解码
+沿另一条路继续。我们没在两个批次大小下生成，
+因此对生成约定，似然评分的漂移
+顶替。
 
-For the comparison of our pair we need the drift of a difference in
-accuracy. The cell computes how far the difference of the pair moves between
-batch sizes 8 and 1 under the four conventions that we scored twice, and
-gives the largest value to the conventions that we did not.
+为我们这对的比较，我们需要一个准确率差异的
+漂移。该单元格计算在四个我们评分两次的约定下，
+这对在批次大小 8 和 1 之间移动多远，
+并把最大值给我们没评分的约定。
 
 ```{.python .input #scoring-drift}
 %%tab pytorch
@@ -2106,14 +2106,14 @@ print('not re-scored at batch 1, so given the largest:',
       ', '.join(c for c in CONVENTIONS if c not in measured))
 ```
 
-The difference of the pair moves by 0.2 to 1.0 points. From here on, one
-model counts as ahead of the other only if the nearer end of the interval
-lies further from zero than this.
+这对移动 0.2 到 1.0 个点。从此往后，一个
+模型只有当区间的较近端
+离零比这更远时才算在前。
 
-### Accuracy under Eight Conventions
+### 八种约定下的准确率
 
-`CORRECT` holds one verdict per item, right or wrong, for every checkpoint
-and convention. The cell that fills it prints nothing.
+`CORRECT` 每个检查点每个约定
+每个条目持一个判决，对或错。填充它的单元格不打印任何。
 
 ```{.python .input #scoring-verdicts}
 %%tab pytorch
@@ -2132,9 +2132,9 @@ def correct(model, conv):
 CORRECT = {(m, c): correct(m, c) for m in MODELS for c in CONVENTIONS}
 ```
 
-Before any average, one item. The cell looks for the first of the 500 on
-which Qwen3-0.6B names three different letters under the cloze sum, the
-letter format and the direct arm.
+在任何平均之前，一个条目。该单元格找 500 个中第一个
+Qwen3-0.6B 在 cloze 求和、字母格式和
+直接 arm 下点出三个不同字母的。
 
 ```{.python .input #scoring-one-item}
 %%tab pytorch
@@ -2160,18 +2160,18 @@ print(f'items with at least two: {(n_verdicts > 1).sum()} of the '
       f'{committed.sum()} with a parsed direct reply')
 ```
 
-A farmer wonders whether to water her vegetables from the ocean. Scored by
-the probability of the answer texts, Qwen3-0.6B says D. Scored by letters it
-says B. Asked to write, it says C, which is correct. This item is no
-curiosity. Of the 451 items on which the direct reply states a letter, 352
-receive at least two different answers under the three conventions, more
-than three in four. "What does the model answer?" is a question about a model
-and a convention together.
+一个农夫想知道是否用海水给蔬菜浇水。按
+答案文本的概率评分，Qwen3-0.6B 说 D。按字母评分它
+说 B。要求它写，它说 C，正确。这个条目不是
+奇事。在直接回复说出字母的 451 个条目中，352 个
+在三种约定下至少得到两个不同答案，
+超过四分之三。“模型的答案是什么？”是一个关于
+模型和约定一起的问题。
 
-Now the averages. The table gives the accuracy of each checkpoint under each
-convention, followed by half the width of its 95% interval over items. Its
-last row is a quantity of another kind, the bits per byte of the correct
-option, to which we come back.
+现在是平均。表给出每个检查点在每个
+约定下的准确率，随后是它 95% 区间在条目上的半宽。它的
+最后一行是另一种量，正确
+选项的每字节比特数，我们稍后回到。
 
 ```{.python .input #scoring-convention-table}
 %%tab pytorch
@@ -2205,57 +2205,57 @@ print("predictions where 'char' and 'byte' differ, five checkpoints:",
           convention_scores(arc, m, 'cloze-byte'))).sum() for m in MODELS))
 ```
 
-Read the column of Qwen3-1.7B from top to bottom. Under the cloze sum it
-answers 39% of the questions correctly, not far above the 25% of guessing.
-Under the letter format it is right on 72%, with five demonstrations on 76%,
-when it writes its answer on 79%, and when it reasons first, on 83% of the
-first 100 items. Nothing about the model changed between these numbers. A
-temperature of 39 is a fever in Celsius and a cold morning in Fahrenheit, and
-nobody reports one without the scale. A benchmark accuracy needs its
-convention in the same way.
+从上到下读 Qwen3-1.7B 的那一列。在 cloze 求和下它
+39% 的问题答对，不远高于 25% 的猜测。
+在字母格式下它 72% 对，带五个演示 76%，
+它写出答案时 79%，它先推理时，前
+100 个条目 83%。这些数之间模型没有任何
+变化。39 摄氏度是摄氏的发烧、华氏的冷早晨，
+而没人不说明刻度就报告它。一个基准测试准确率
+以同样方式需要它的约定。
 
-The other columns have the same shape. Within the cloze family PMI is the
-highest score in every column, 7 to 10 points above the sum, which agrees
-with its use for this dataset by GPT-3 and OLMES. The rates per token and
-per character lie 0 to 5 points above the sum, and the whole family stays at
-or below 0.46. Which of these gains are real? The intervals of the table
-belong to single accuracies and cannot say. Two rules applied to the same
-items call for a paired comparison, and we make it below. (The rates per
-character and per byte differ on 2 of the 2,500 predictions, so the table
-lists only the first.) The letter format lies 21 to 34 points above the
-cloze sum for every checkpoint, the base models included.
+其他列形状相同。在 cloze 家族内 PMI 是
+每列最高分，比求和高 7 到 10 个点，这与
+GPT-3 和 OLMES 在这个数据集上的用法一致。每词元
+和每字符比率比求和高 0 到 5 个点，而整个家族保持在
+0.46 或以下。哪些增益是真的？表的区间
+属于单个准确率，不能说。同样条目上的两条规则
+要求配对比较，我们在下面做。（每字符和每字节
+比率在 2,500 个预测中的 2 个上不同，因此表
+只列第一个。）字母格式比
+cloze 求和对每个检查点高 21 到 34 个点，含 base 模型。
 
-Why so much? Look at what the two prompts contain. The cloze prompt never
-shows the options. The model must give a high probability to the text of
-the correct answer without knowing what it competes with, and a question
-such as the farmer's, "Is this a good idea?", is hardly a question without
-its four answers. The letter prompt shows all four and asks for a choice
-among them, which is the task that the authors of the exam set. The table
-cannot say how much of the gap this accounts for. It does say that these
-small models bind letters to options, and that the finding of
-:citet:`Robinson.Rytting.Wingate.2023` describes the models of its time.
+为何这么多？看两个提示含什么。cloze 提示从不
+显示选项。模型必须在不知道它与什么
+竞争的情况下，给正确答案的文本高概率，而一个
+诸如农夫的“Is this a good idea?”的问题，没有
+它的四个答案几乎不是问题。字母提示显示全部四个，
+要求在它们中选择，这是考试
+作者设定的任务。表不能说这占了差距多少。
+它确实说这些小模型把字母绑定到选项，
+以及 :citet:`Robinson.Rytting.Wingate.2023` 的发现描述其时代的模型。
 
-Under the cloze sum the five checkpoints lie between 29% and 39%, close to
-each other and not far from guessing, and a convention like that has little
-room to separate models. For a multiple-choice benchmark with short options
-and current models the letter format is therefore the one to use. OLMES
-arrives at the same place by another route: it scores both formats and
-reports the better one.
+在 cloze 求和下五个检查点介于 29% 和 39% 之间，
+彼此接近、不远离猜测，而像那样的约定
+无余地分离模型。对一个选项短、当前模型的多项选择基准测试，
+字母格式因此是要用的。OLMES
+经另一条路抵达同一处：它对两种格式评分并
+报告更好的那个。
 
-One more pattern is in the table. Under the likelihood conventions each
-post-trained checkpoint scores at or below its base twin. These conventions
-present plain text, the input a base model was trained on. We had not
-planned this comparison, so we record it and build nothing on it.
+表中还有一个模式。在似然约定下每个
+post-trained 检查点得分在或低于其 base 孪生。这些约定
+呈现纯文本，base 模型训练时所用的输入。我们没有
+计划这个比较，因此我们记录它，不在它上面建任何。
 
-### The Pair under Seven Conventions
+### 七种约定下的模型对
 
-Does the convention decide which model of our pair is ahead? The answer
-takes three steps: the difference of the pair under each convention, a look
-at a smoother score than accuracy, and the comparison that we fixed
-beforehand. For each convention that both models ran, the next cell computes
-the paired difference in accuracy, Qwen3.5-0.8B minus Qwen3-0.6B, with its
-interval, and names a model as ahead only if the interval clears zero by
-more than the drift.
+约定决定我们这对中哪个模型在前吗？答案
+三步：每个约定下这对的差异、一瞥
+比准确率更平滑的评分、以及我们
+事前固定的比较。对每个两个模型都运行的约定，下一个单元格计算
+准确率的配对差异，Qwen3.5-0.8B 减 Qwen3-0.6B，连同其
+区间，且只有当区间越过零超过
+漂移时才点名一个模型在前。
 
 ```{.python .input #scoring-pair-diff}
 %%tab pytorch
@@ -2297,55 +2297,55 @@ for name, (d, lo, hi) in [
           f'{abs(d) / ((hi - lo) / 2):.2f}')
 ```
 
-For this pair the answer to the question of the opening is no: no convention
-puts Qwen3-0.6B ahead. Under the four cloze conventions the two models cannot
-be told apart, with differences between $-1$ and $+3$ points and intervals of
-four or five points to either side. Under the letter format Qwen3.5-0.8B
-leads by about 11 points without demonstrations, with an interval from 6 to
-16, and by about 8 with them. In the direct arm it leads by about 20 points
-(15 to 25). So the ranking does not flip, and something nearly as awkward
-happens instead. Whether the two models differ at all, and by how much,
-depends on the convention. A reader of a cloze leaderboard would call them
-equal, and a reader of a generative one would see a gap of twenty points.
+对这对，开头问题的答案是否：没有约定
+把 Qwen3-0.6B 放在前。在四个 cloze 约定下两个模型
+无法分辨，差异在 $-1$ 和 $+3$ 个点之间、区间
+两侧四或五个点。在字母格式下 Qwen3.5-0.8B
+领先约 11 个点、无演示时区间 6 到
+16、带时约 8。在直接 arm 它领先约 20 个点
+（15 到 25）。所以排名不翻转，而几乎同样
+别扭的事发生。两个模型是否有差、差多少，
+取决于约定。一个 cloze 排行榜读者会称它们
+相等，而一个生成排行榜读者会看到二十点的差距。
 
-The gap in the direct arm carries a qualification that we know from
-:numref:`subsec_lm_generative`: it counts the replies of Qwen3-0.6B without
-a box as wrong. The line after `ranking flips` therefore repeats the
-comparison on the 424 items where both replies state a letter. There the two
-models are right on 58% and 76%, a difference of about 18 points (13 to 23).
-Most of the gap lies in the answers and not in the format.
+直接 arm 中的差距带一个我们从
+:numref:`subsec_lm_generative` 知道的限定：它把 Qwen3-0.6B
+没有框的回复算作错。`ranking flips` 之后的那行因此
+在两个回复都说出字母的 424 个条目上重复比较。那里两个
+模型在 58% 和 76% 对，差异约 18 个点（13 到 23）。
+差距大部分在答案而非格式。
 
-The second step concerns the bottom row of the table and the last four
-lines of this output. Accuracy turns each item into one bit, right or wrong,
-and at the cloze accuracies of these models many of those bits are noise. A
-smoother score is the *bits per byte of the gold option*: the negative cloze
-log-probability of the correct answer in bits, divided by the bytes of its
-text. It is a real number per item, and it moves long before a prediction
-changes. Studies of small models and of benchmark noise recommend continuous
-scores of this kind
-:cite:`Magnusson.Tai.Bogin.ea.2025,Heineman.Hofmann.Magnusson.ea.2025`.
+第二步关乎表的最后一行和这个
+输出的最后四行。准确率把每个条目变成一个比特，对或错，
+而在这些模型的 cloze 准确率下许多这样的比特是噪声。一个
+更平滑的评分是 *gold 选项的每字节比特数*：正确答案的
+负 cloze 对数概率以比特计，除以其
+文本的字节数。它是每条目一个实数，且在预测
+改变之前就移动。关于小模型和基准噪声的研究推荐
+这类连续评分
+:cite:`Magnusson.Tai.Bogin.ea.2025,Heineman.Hofmann.Magnusson.ea.2025`。
 
-Does it separate our pair? The output divides each difference by half the
-width of its interval, so that a ratio above 1 means that the interval
-excludes zero. For the accuracy per character the ratio is 0.4. For the gold
-bits per byte it is 3.9: Qwen3.5-0.8B spends about 0.16 bits per byte less
-on the correct options, far outside the noise.
+它分离我们这对吗？输出把每个差异除以其
+区间半宽，使比值大于 1 意味着区间
+排除零。每字符准确率比值为 0.4。gold
+每字节比特数比值为 3.9：Qwen3.5-0.8B 在
+正确选项上少花约 0.16 每字节比特，远在噪声之外。
 
-Before we celebrate, look at the next line. It spends 0.14 bits per byte
-less on the *wrong* options too. Qwen3.5-0.8B is simply better at predicting
-the kind of text that ARC options are made of, right or wrong. What has to
-do with knowing the answer is the gap between wrong and correct options, and
-that gap separates the pair no better than accuracy did, with a ratio of
-0.5. A smooth score is more sensitive, and we have to check what it is
-sensitive to.
+在我们庆祝之前，看下一行。它在
+*错误*选项上也少花每字节 0.14。Qwen3.5-0.8B 只是
+更好地预测 ARC 选项构成的那种文本，对错都。与
+知道答案有关的是错误和正确选项之间的差距，
+而那个差距分离这对不比准确率好，比值
+0.5。一个平滑评分更敏感，且我们必须检验它
+敏感于什么。
 
-Now the third step, the comparison that we fixed before looking. For each
-model `gain` is the paired difference between its accuracy under letter-0 and
-under the cloze sum, and the question is whether the two models of the pair
-gain differently. The cell also prints the gain of every checkpoint and
-compares each post-trained checkpoint with its base twin. Its last table
-makes the paired comparison that we postponed: each normalized cloze rule
-against the cloze sum, for every checkpoint, in accuracy points.
+现在第三步，我们在看之前固定的比较。对每个
+模型 `gain` 是其准确率在 letter-0 与
+cloze 求和下的配对差异，问题是这对中两个模型
+是否不同地增益。该单元格还打印每个检查点的增益，
+并把每个 post-trained 检查点与其 base 孪生比较。它的最后一张表
+做我们推迟的配对比较：每条归一化 cloze 规则
+对 cloze 求和，对每个检查点，以准确率点计。
 
 ```{.python .input #scoring-contrasts}
 %%tab pytorch
@@ -2390,32 +2390,32 @@ print(pd.DataFrame({c: {SHORT[m]: points(boot(CORRECT[m, c],
                    ).to_string())
 ```
 
-Qwen3.5-0.8B gains about 12 points more from the letter format than
-Qwen3-0.6B does, with an interval from 5 to 18 points, well clear of the
-drift of 1.4 points. This is the measured answer of the section. Two
-defensible conventions disagree about our pair, one seeing no difference and
-the other a clear one, and the disagreement itself is established beyond the
-noise. The rest of the output shows that every checkpoint gains from the
-letter format, by 21 to 34 points, and that 500 items do not resolve whether
-a post-trained model gains more or less than its base twin.
+Qwen3.5-0.8B 从字母格式比
+Qwen3-0.6B 多增益约 12 个点，区间 5 到 18 个点，远在
+漂移 1.4 个点之外。这是本节的测量答案。两个
+站得住脚的约定不同意我们这对，一个见无差异、
+另一个见明显的，而分歧本身
+在噪声之外成立。输出其余显示每个检查点
+从字母格式增益，21 到 34 个点，且 500 个条目
+不能解析一个 post-trained 模型比其 base 孪生增益更多还是更少。
 
-The last table settles what we left open in the cloze family. PMI gains 7 to
-10 points over the sum for each of the five checkpoints, and every one of
-its intervals stays above zero by more than the drift. That gain is real.
-The rates per token and per character gain between 0 and 5 points, and not
-one of their ten intervals clears the drift. Of the three repairs of the
-sum, then, only the one that GPT-3 and OLMES chose for this dataset is shown
-to help here. Dividing by a length may help as well, but 500 items cannot
-tell.
+最后一张表解决我们在 cloze 家族留下的。PMI 比
+求和每个检查点增益 7 到 10 个点，且每一个
+区间都超过零多于漂移。那个增益是真的。
+每词元和每字符比率增益 0 到 5 个点，且
+其十个区间没一个越过漂移。于是三种修复
+求和的，只有 GPT-3 和 OLMES 为这个数据集选的那个
+被证明在此有帮助。除以长度也可能有帮助，但 500 个条目
+不能告诉。
 
-### Reasoning and Direct Answers Compared
+### 推理与直接作答的比较
 :label:`subsec_lm_reasoning_direct`
 
-We still owe the comparison of the two generative arms. Recall their
-settings: a direct reply is written greedily with thinking off, within 1,024
-tokens, and a reasoning reply is sampled with thinking on, within 4,096. On
-the first 100 items both arms hold a reply of Qwen3-0.6B and of Qwen3-1.7B,
-so their verdicts can be paired.
+我们还欠两个生成 arm 的比较。回顾它们的
+设置：直接回复贪心写、思考关闭，1,024
+个词元内，而推理回复采样、思考开启，4,096 内。在
+前 100 个条目上两个 arm 都有 Qwen3-0.6B 和 Qwen3-1.7B 的
+回复，因此它们的判决可配对。
 
 ```{.python .input #scoring-reasoning-vs-direct}
 %%tab pytorch
@@ -2449,47 +2449,47 @@ for m in ARMS['reasoning'][0]:
           f'(direct), 1 for a scored letter')
 ```
 
-For Qwen3-0.6B reasoning is ahead by about 18 points (7 to 29). Its direct
-replies are right on 49 of these 100 items, so half of them were wrong or
-unreadable, which leaves reasoning much to repair. The reasoning reply is
-right on 25 items that the direct reply missed, and wrong on 7 that the
-direct reply had right.
+对 Qwen3-0.6B 推理领先约 18 个点（7 到 29）。它的直接
+回复在这 100 个条目中 49 个对，因此一半是错或
+不可读，这给推理留下很多可修复。推理回复
+在直接回复漏掉的 25 个条目上对，在直接回复
+对的 7 个上错。
 
-For Qwen3-1.7B the estimate is about 7 points in favor of reasoning and the
-interval runs from 0 to 15, so at 100 items this gain is not resolved. The
-larger model is already right on 76 of the 100 items without reasoning. That
-leaves reasoning 24 to fix: it fixes 11 and breaks 4. Eleven against four
-looks like a gain, and fifteen items are too few to prove one. Hardly any
-reply reached its budget in either arm, so these are statements about the
-models and not about our token limits.
+对 Qwen3-1.7B 估计约 7 个点偏向推理，而
+区间从 0 到 15，因此 100 个条目上这个增益未解析。更大的
+模型已经在无推理的 100 个条目中 76 个对。那
+给推理留 24 个可修复：它修 11 个、破坏 4 个。十一对四
+像一个增益，而十五个条目太少证明一个。几乎没有
+回复在任一 arm 触及其预算，因此这些是关于
+模型的陈述、不是关于我们的词元限制。
 
-About the cost there is no doubt. A reasoning reply takes about 1,000 tokens
-from Qwen3-0.6B and 1,300 from Qwen3-1.7B, about ten and five times their
-direct replies, and about a thousand times the single token of a scored
-letter.
+关于成本没有疑问。一个推理回复从 Qwen3-0.6B 花约 1,000 个词元、
+从 Qwen3-1.7B 1,300，约其直接回复的
+十倍和五倍，约一个被评分字母的单个词元的
+一千倍。
 
-The two arms also disagree item by item. Where both replies commit to a
-letter they name different letters on 30 of 88 items for the smaller model
-and on 16 of 95 for the larger. On those 88 and 95 items reasoning is right
-on 66% against 56%, and on 84% against 80%. (The output calls these figures
-descriptive and gives them no interval, because the replies themselves
-selected the items.) The letter likelihood and the reasoning arm therefore
-measure two behaviors of one model: what it says at once, and what
-it concludes after a page of deliberation. For a model that will be used
-with thinking on, the second is the one that matters, and a likelihood score
-cannot see it. Whether seven points are worth five times the tokens is for
-the application to decide, and with 100 items we cannot yet be sure of the
-seven.
+两个 arm 也逐条目不一致。两个回复都承诺一个
+字母时，较小模型 88 个条目中 30 个点出不同字母、
+较大的 95 个中 16 个。在那 88 和 95 个条目上推理
+对 66% 对 56%、84% 对 80%。（输出称这些数
+是描述性的、不给区间，因为回复本身
+选择了条目。）字母似然和推理 arm 因此
+测量一个模型的两种行为：它一次说什么、
+以及它在一页深思之后得出什么。对一个将
+在思考开启下使用的模型，第二种才要紧，而一个似然评分
+看不见它。七个点是否值五倍词元，由
+应用决定，而 100 个条目我们还不能确定那
+七个。
 
-### Length Spread and Letter Preferences
+### 长度差异与字母偏好
 
-Two predictions from earlier in the section can now be checked. The first is
-the wedge. Condition :eqref:`eq_lm_norm_flip` says that the sum and a
-normalized rule disagree more often when the options of an item differ more
-in length. We sort the 500 items into thirds by their *length spread*, the
-length of the longest option over that of the shortest in characters, and
-count how often the cloze sum and the rate per character choose different
-options, pooled over the five checkpoints.
+两个来自本节前面的预测现在可检验。第一个是
+楔形。条件 :eqref:`eq_lm_norm_flip` 说求和和
+归一化规则在一个条目的选项差异更
+大时更常不一致。我们把 500 个条目按它们的*长度差异*分成三份，
+即最长选项长度与最短选项长度之比（以字符计），
+并统计 cloze 求和和每字符比率选不同
+选项的频率，在五个检查点上汇总。
 
 ```{.python .input #scoring-length-spread}
 %%tab pytorch
@@ -2519,21 +2519,21 @@ print(pd.DataFrame({f'tercile {t + 1}': flips[:, tercile == t].mean(1)
                    index=[m.removeprefix('Qwen/') for m in MODELS]).round(3))
 ```
 
-In the third of the items with the most even options the two rules disagree
-on 17% of the predictions, in the middle third on 37%, and in the third with
-the most uneven options on 57%. The top third lies 40 points above the bottom
-third (33 to 47), and every checkpoint shows the same rise. The wedge is
-real. On more than half of the items with uneven options, the answer of a
-model is decided by whether we divide by the length. ARC's options are short;
-where they are whole sentences the effect has more room (Exercise
-:exref:`ex_lm_scoring-hellaswag`).
+在选项最均匀的三分之一条目中两条规则
+在 17% 的预测上不一致，中间三分之一 37%、
+选项最不均匀的三分之一 57%。顶部三分之一比底部
+三分之一高 40 个点（33 到 47），每个检查点显示同样的上升。楔形
+是真的。在选项不均匀的条目中超过一半上，模型的
+答案取决于我们是否除以长度。ARC 的选项短；
+在它们是整句的地方效应有更多余地（练习
+:exref:`ex_lm_scoring-hellaswag`）。
 
-The second concerns the letters. A letter score can be swayed by a preference
-for a letter as such, and demonstrations can create one: five demonstrations
-whose answers are mostly C teach a model to say C. Ours cover A to D, and we
-said that this should prevent it. The cell counts the letters that each
-checkpoint predicts, without and with the demonstrations, beside the correct
-letters.
+第二个关乎字母。一个字母评分可以被一个
+对字母本身的偏好摇动，而演示可制造一个：五个
+其答案大多是 C 的演示教模型说 C。我们的覆盖 A 到 D，
+我们说这应当防止它。该单元格统计每个
+检查点点出的字母，无演示和带演示，
+在正确字母旁边。
 
 ```{.python .input #scoring-letter-bias}
 %%tab pytorch
@@ -2546,20 +2546,20 @@ print(pd.DataFrame(counts).T.reindex(columns=list('ABCDE')).fillna(0)
       .astype(int))
 ```
 
-Without demonstrations Qwen3.5-0.8B answers D on 223 of the 500 items, where
-D is correct on 123, and Qwen3-0.6B says C about half as often as C is
-correct. With the five balanced demonstrations both distributions come close
-to the correct one. (Column E can only count the three items with five
-options.) The letter format carries a prior over its labels like
-the prompts of :numref:`subsec_lm_calibration`, and balanced demonstrations
-reduce it (Exercise :exref:`ex_lm_scoring-letters`).
+不带演示 Qwen3.5-0.8B 在 500 个条目中 223 个答 D，那里
+D 在 123 个条目上对，而 Qwen3-0.6B 说 C 的频率约为 C 对的一半。
+带五个平衡演示两个分布都接近
+正确的。（E 列只能数有五个选项的三个条目。）字母格式
+带有对其标签的先验，像 :numref:`subsec_lm_calibration` 的提示那样，
+且平衡演示
+降低它（练习 :exref:`ex_lm_scoring-letters`）。
 
-### The Grid in One Figure
+### 一图呈现网格
 
-The last plot gathers the grid: on the left the accuracy of every checkpoint
-under the seven conventions that ran on all 500 items, on the right the
-paired difference of our pair. Of its seven intervals four straddle zero and
-three do not.
+最后一张图汇总网格：左边是每个检查点
+在所有 500 条目上运行的七种约定下的准确率，右边是
+我们这对的配对差异。其七个区间中四个跨过零、
+三个不跨。
 
 ```{.python .input #scoring-flip-figure}
 %%tab pytorch
@@ -2578,174 +2578,174 @@ axes[0].legend(loc='lower left', bbox_to_anchor=(0, 1), ncol=3,  # above
                frameon=False);  # the panel, clear of every interval
 ```
 
-Every interval in this section came from a few lines of bootstrap that treat
-the 500 items as independent draws, and the bands of the GSM8K pool
-resampled problems and passed over the samples inside them. We judged
-differences by whether an interval excludes zero, and twice the verdict was
-"not resolved". How many items would it have taken to resolve seven points?
-What does a paired test add? Does a benchmark that a model may have seen in
-training still measure anything, and what do we do when there is no key to
-compare with? :numref:`sec_lm_eval_suites` builds the tools for these
-questions.
+本节每个区间都来自几行自助法，把
+500 个条目当作独立抽取，而 GSM8K 池的带
+重抽样题目、跳过其中的样本。我们按
+区间是否排除零来判断差异，两次判决是
+“not resolved”。要多少条目才能解析七个点？
+一个配对检验增加什么？一个模型可能在
+训练中见过的基准测试还能测量什么，当没有答案键
+比较时我们做什么？:numref:`sec_lm_eval_suites` 构建
+这些问题的工具。
 
-## Summary
+## 小结
 
-A score is a rule that turns the outputs of a model into a number, and the
-rule reaches further than one expects: into the format of the prompt, the
-normalization and the token boundary, the windows over a long text, the
-parser and the token budget of a generated answer, the precision and the
-batch size. One checkpoint was right on between 39% and 79% of the same 500
-ARC-Challenge questions depending on the rule, and on 83% of the 100 where
-it reasoned first. A parser alone moved a GSM8K accuracy from 6% to 42%.
-Parts of the rule can be put on firm ground: the wedge condition says where
-sum and mean disagree, bits per byte survives a change of tokenizer, and
-pass@k has an unbiased estimator whose uncertainty came mostly from the
-choice of problems. For the pair of models that we fixed at the start no
-convention reversed the ranking, but the gap between them ran from nothing
-under cloze scoring to 20 points when the models wrote their answers. A
-comparison therefore means something only under one convention, stated in
-full.
+一个评分是把模型输出变成一个数的规则，且该
+规则伸得比预期更远：进入提示的格式、
+归一化和词元边界、长文本上的窗口、
+生成答案的解析器和词元预算、精度和
+批次大小。一个检查点在同样 500 个
+ARC-Challenge 问题上依据规则对 39% 到 79% 对、在先推理的
+100 个中 83%。一个解析器单独把 GSM8K 准确率从 6% 移到 42%。
+规则的一部分可立足：楔形条件说
+求和与均值何处不一致，每字节比特数可
+跨分词器存活，pass@k 有一个无偏估计量，其不确定性
+大多来自题目的选择。对我们在开始时固定的
+模型对，没有约定反转排名，但它们之间的差距
+在 cloze 评分下从无到 20 个点、当模型
+写出答案时。因此一个
+比较只在一种约定下、完整陈述时才有意义。
 
-## Exercises
+## 练习
 
-1. [code] **Normalization on HellaSwag.** HellaSwag asks for the most
-   plausible of four endings of a short scene. Its endings are whole
-   sentences of unequal length. The dataset `Rowan/hellaswag` is a set of
-   parquet files that `huggingface_hub.hf_hub_download` fetches and
-   `pd.read_parquet` reads.
-    1. Score 2,000 validation items, chosen by the subset rule of this
-       section, with the scene as the prompt and the endings as choices,
-       under `'sum'` and `'char'`, for the two base checkpoints. How large
-       is the effect of normalization on accuracy, compared with
-       ARC-Challenge?
-    1. Compute the length spread of the items and the disagreement of the
-       two rules by thirds, as in :numref:`subsec_lm_flips`. Does
-       :eqref:`eq_lm_norm_flip` account for the difference between the two
-       benchmarks?
+1. [code] **HellaSwag 上的归一化。** HellaSwag 要求从
+   一个短场景的四个结尾中选最
+   合理的。它的结尾是不等长的整
+   句。数据集 `Rowan/hellaswag` 是一组 `huggingface_hub.hf_hub_download` 取回、
+   `pd.read_parquet` 读取的 parquet 文件。
+    1. 按本节的子集规则选 2,000 个验证条目，
+       以场景为提示、结尾为候选，
+       在 `'sum'` 和 `'char'` 下，对两个 base 检查点评分。归一化对准确率的
+       影响有多大，与
+       ARC-Challenge 比较？
+    1. 计算条目的长度差异，并按三分之一计算
+       两条规则的不一致，如 :numref:`subsec_lm_flips`。是否
+       :eqref:`eq_lm_norm_flip` 解释两个
+       基准测试之间的差异？
    :exlabel:`ex_lm_scoring-hellaswag`
 
-1. [code] **Calibration under each convention.** The registered scores,
-   `result('arc-scores')`, suffice for this problem, and it needs no GPU.
-    1. For the cloze sum, the rate per character, PMI and letter-0, turn the
-       scores of each item into probabilities with a softmax, and compute
-       the expected calibration error and a reliability diagram for
-       Qwen3-1.7B (:numref:`sec_classification`). Do calibration and
-       accuracy rank the four conventions alike?
-    1. A softmax of scores per character is a softmax of summed scores at a
-       temperature that differs from choice to choice. Write the temperature
-       down. What does it do to the confidence on items with long options?
-    1. Fit one temperature per convention on half of the items and compute
-       the calibration error on the other half. Which convention gains
-       most?
+1. [code] **每种约定下的校准。** 已注册评分，
+   `result('arc-scores')`，足以解这个题，无需 GPU。
+    1. 对 cloze 求和、每字符比率、PMI 和 letter-0，把
+       每个条目的评分用 softmax 变成概率，并计算
+       期望校准误差和一个可靠性图，对
+       Qwen3-1.7B（:numref:`sec_classification`）。校准和
+       准确率对四种约定排序相同吗？
+    1. 每字符评分的 softmax 是求和评分
+       在一个温度处、该温度逐候选不同的 softmax。把温度
+       写下。它对长选项条目的置信度做什么？
+    1. 在一半条目上每个约定拟合一个温度，在
+       另一半上计算校准误差。哪个约定增益
+       最多？
 
-1. **Bits per byte by hand.**
-    1. A model reaches a perplexity of 16 per token on a text. A second
-       tokenizer cuts every token of the first in two, and a second model
-       assigns the same probability to every text as the first. What are
-       the perplexity per token and the bits per byte of the second model,
-       relative to the first?
-    1. `bits_per_byte` scores a long text with windows of $w$ tokens and a
-       stride of $w/4$. How many positions does the model process per
-       scored token, and from how many tokens of context is a token after
-       the first window predicted at least?
-    1. In :numref:`subsec_lm_bpb` halving the stride lowered the score by
-       0.06 bits per byte for windows of 512 tokens and by 0.02 for windows
-       of 2,048. Why is the gain smaller for the longer window?
+1. **手算每字节比特数。**
+    1. 一个模型在文本上达到每词元困惑度 16。第二个
+       分词器把第一个的每个词元切成两个，第二个模型
+       给每个文本赋与第一个相同的概率。第二个模型的
+       每词元困惑度和每字节比特数，
+       相对第一个是多少？
+    1. `bits_per_byte` 用 $w$ 个词元的窗口和
+       $w/4$ 的步幅评分长文本。模型每个
+       被评分词元处理多少位置，第一个窗口
+       之后的词元至少从多少词元上下文预测？
+    1. 在 :numref:`subsec_lm_bpb` 中，把步幅减半降低评分
+       0.06 每字节比特（512 词元窗口）、0.02（2,048
+       窗口）。为何更长窗口增益更小？
 
-1. **The plug-in estimate and the variance of pass@k.** For one problem
-   with $p = 0.3$ and $k = 5$, :numref:`subsec_lm_passk` found a variance of
-   0.018 for the estimator $\hat U$ from $n = 20$ samples.
-    1. Show that the plug-in estimate $1 - (1 - c/n)^k$ never exceeds
-       $\hat U$, with equality only if $k = 1$, $c = 0$ or $c = n$. Hint:
-       write $\binom{n-c}{k} / \binom{n}{k}$ as a product of $k$ factors and
-       compare each factor with $(n-c)/n$.
-    1. For large $n$, $\hat U$ is close to $1 - (1 - c/n)^k$. Expand this
-       function of $c/n$ to first order around $p$ and show that the
-       variance is approximately $k^2 p (1-p)^{2k-1} / n$. Evaluate the
-       approximation at $n = 20$.
-    1. Which of the two values at $n = 20$ is larger, and why does their
-       difference shrink as $n$ grows?
+1. **plug-in 估计与 pass@k 的方差。** 对一个题目，
+   $p = 0.3$、$k = 5$，:numref:`subsec_lm_passk` 发现
+   $n = 20$ 个样本的估计量 $\hat U$ 方差 0.018。
+    1. 证明 plug-in 估计 $1 - (1 - c/n)^k$ 从不超过
+       $\hat U$，仅在 $k = 1$、$c = 0$ 或 $c = n$ 时相等。提示：
+       把 $\binom{n-c}{k} / \binom{n}{k}$ 写成 $k$ 个因子的乘积，
+       并把每个因子与 $(n-c)/n$ 比较。
+    1. 对大 $n$，$\hat U$ 接近 $1 - (1 - c/n)^k$。把这个
+       $c/n$ 的函数在 $p$ 附近展开到一阶，并证明
+       方差近似 $k^2 p (1-p)^{2k-1} / n$。在 $n = 20$
+       处求值近似。
+    1. $n = 20$ 时两个值哪个更大，它们的
+       差为何随 $n$ 增长而缩小？
    :exlabel:`ex_lm_scoring-plugin`
 
-1. **Samples or problems.** For pass@1 the variance of the mean over $M$
-   problems with $n$ samples each is $(w/n + b)/M$, where
-   $w = \mathbb{E}[p_i (1 - p_i)]$ is the variance within problems and
-   $b = \textrm{Var}[p_i]$ the variance between them.
-    1. With a fixed budget of $nM$ samples and as many problems as we like,
-       which $n$ minimizes the variance?
-    1. Suppose that writing and checking a problem costs as much as $r$
-       samples, so that the budget is $M(n + r)$. Find the best $n$ in terms
-       of $w$, $b$ and $r$.
-    1. Estimate $w$ and $b$ for both models from the output of the variance
-       cell in :numref:`subsec_lm_passk`, and evaluate the best $n$ for
-       $r = 10$ and $r = 1000$. For which uses of a pool is that $n$ too
-       small, whatever the variance says?
+1. **样本还是题目。** 对 pass@1，$M$
+   个题目每个 $n$ 个样本的均值方差为 $(w/n + b)/M$，其中
+   $w = \mathbb{E}[p_i (1 - p_i)]$ 是题内方差、
+   $b = \textrm{Var}[p_i]$ 是题间方差。
+    1. 固定 $nM$ 个样本的预算和任意多题目，
+       哪个 $n$ 使方差最小？
+    1. 假设写一个题目和检查它花费等于 $r$ 个
+       样本，使预算为 $M(n + r)$。用
+       $w$、$b$、$r$ 表示最优 $n$。
+    1. 从 :numref:`subsec_lm_passk` 的方差
+       单元格输出为两个模型估计 $w$ 和 $b$，并为
+       $r = 10$ 和 $r = 1000$ 求最优 $n$。对一个池的哪些用途，那个 $n$
+       太小，无论方差怎么说？
    :exlabel:`ex_lm_scoring-budget`
 
-1. [code] **Minimum Bayes risk.** ●● Majority voting needs an extractor.
-   Minimum-Bayes-risk selection does not: it returns the sample that is on
-   average most similar to the other samples. The registered pool suffices,
-   and the problem needs no GPU.
-    1. Implement it for the GSM8K pool, with `d2l.chrf` between whole
-       solutions as the similarity (:numref:`sec_seq2seq`), and compare its
-       accuracy with maj@8, paired over problems.
-    1. Show that majority voting is the same rule with the similarity "1 if
-       two samples commit to the same answer, and 0 otherwise".
-    1. On which problems do the two rules choose differently, and which of
-       them is right more often there?
+1. [code] **最小贝叶斯风险。** ●● 多数投票需要一个提取器。
+   最小贝叶斯风险选择不需要：它返回平均
+   与其他样本最相似的样本。已注册池足以，
+   且题无需 GPU。
+    1. 为 GSM8K 池实现它，以 `d2l.chrf`（:numref:`sec_seq2seq`）
+       在整个解答间的相似度，并把它的
+       准确率与 maj@8 比较，在题目上配对。
+    1. 证明多数投票是相似度为“1 如果
+       两个样本承诺同一答案，否则为 0”的同一规则。
+    1. 哪些题目上两条规则选不同，那里
+       哪一条更常对？
 
-1. [code] **Batch size and margins.** ● A prediction changes with the batch
-   size when a score moves by more than a margin. This problem needs a GPU.
-    1. Score the 500 items in the cloze format with Qwen3-0.6B at batch
-       sizes 1 and 32, in bf16 and in fp32, and count the predictions that
-       change under the cloze sum.
-    1. For bf16, plot the distribution of the score changes and that of the
-       margins. From the two distributions, predict the number of changed
-       predictions under the assumption that the change of an item is
-       independent of its margin, and compare with the count.
-    1. Is the drift between batch sizes 8 and 32 smaller than between 1 and
-       32? What does the answer suggest about its source?
+1. [code] **批次大小与领先幅度。** ● 一个预测随批次
+   大小在评分移动超过领先幅度时改变。这题需要 GPU。
+    1. 在 cloze 格式下用 Qwen3-0.6B 批次大小
+       1 和 32，bf16 和 fp32，评分 500 个条目，并统计
+       在 cloze 求和下改变的预测。
+    1. 对 bf16，画评分变化的分布和
+       领先幅度的分布。从两个分布，在一个条目的变化
+       与其领先幅度独立的假设下预测改变的预测数，
+       并与计数比较。
+    1. 批次大小 8 和 32 之间的漂移是否比 1 和
+       32 之间小？答案对其来源暗示什么？
 
-1. [code] **Letter preferences.** ● Without demonstrations Qwen3.5-0.8B
-   chose D on 223 of the 500 items. The first two parts need a GPU. The
-   third can be done on the registered scores.
-    1. Score every four-option item under the four cyclic rotations of its
-       options, so that each option stands once behind each letter. How
-       often does the prediction follow the option, and how often the
-       letter?
-    1. Average the log-probability of each option over the four rotations
-       and predict from the average. Does the preference for D disappear?
-       Compare the accuracy with letter-0 and letter-5, with paired
-       intervals.
-    1. The rotations take four forward passes per item. Estimate the prior
-       over the letters from 50 items instead, subtract its logarithm from
-       the letter scores of the others, as the contextual calibration of
-       :numref:`subsec_lm_calibration` does, and compare.
+1. [code] **字母偏好。** ● 不带演示 Qwen3.5-0.8B
+   在 500 个条目中 223 个选 D。前两部分需要 GPU。
+   第三部分可在已注册评分上做。
+    1. 在其选项的四个循环轮转下评分每个四选项条目，
+       使每个选项在每个字母后出现一次。预测跟随
+       选项的频率，和跟随
+       字母的频率，哪个？
+    1. 在四个轮转上平均每个选项的对数概率
+       并从平均预测。对 D 的偏好消失吗？
+       把准确率与 letter-0 和 letter-5 比较，带配对
+       区间。
+    1. 轮转每条目四次前向传播。改为从 50 个条目
+       估计字母先验，把其对数从
+       其他的字母评分中减去，如
+       :numref:`subsec_lm_calibration` 的上下文校准所做，并比较。
    :exlabel:`ex_lm_scoring-letters`
 
-1. [code] **A scoring audit.** ●● The Qwen3 report
-   :cite:`Yang.Li.Yang.ea.2025` lists a 5-shot accuracy of 52.81 on the
-   MMLU benchmark for Qwen3-0.6B-Base. The dataset `cais/mmlu` is a set of
-   parquet files with one folder per subject.
-    1. Score 1,000 test questions, chosen by the subset rule of this
-       section, with `d2l.format_mc` in the `mmlu` format. Use the five
-       development questions of each subject as demonstrations and put the
-       line "The following are multiple choice questions (with answers)
-       about {subject}." in front. Report the accuracy with a bootstrap
-       interval. Does it contain the published number?
-    1. Change one part of the convention at a time: no subject line, no
-       demonstrations, the cloze format with `'char'`, batch size 1, fp32.
-       Tabulate the paired difference from the first part for each change.
-    1. Which of these parts would a report have to state for a reader to
-       reproduce its number to within one point?
+1. [code] **一次评分审计。** ●● Qwen3 报告
+   :cite:`Yang.Li.Yang.ea.2025` 列出 Qwen3-0.6B-Base 在
+   MMLU 基准测试上 5-shot 准确率 52.81。数据集 `cais/mmlu` 是一组每学科
+   一个文件夹的 parquet 文件。
+    1. 按本节的子集规则选 1,000 个测试题，
+       用 `d2l.format_mc` 的 `mmlu` 格式。用每学科
+       五个开发题作演示，并把
+       “The following are multiple choice questions (with answers)
+       about {subject}.”这一行放在前面。用一个自助法
+       区间报告准确率。它含已发表数吗？
+    1. 一次改变约定的一部分：无学科行，无
+       演示，带 `'char'` 的 cloze 格式，批次大小 1，fp32。
+       为每个变化列出与第一部分的配对差异。
+    1. 哪些部分要让读者
+       把其数重现到一点以内，一个报告必须说明？
 
-1. [extended] **HumanEval in a container.** ●● In a container without
-   network access, draw 10 samples for each of 40 problems of HumanEval
-   (dataset `openai/openai_humaneval`) from Qwen3-1.7B, run them with
-   `d2l.run_python_tests`, and report pass@1, pass@5 and pass@10 with
-   intervals over problems. Compare the unbiased estimates with the plug-in
-   ones. What does the container protect against that the limits of
-   `run_python_tests` do not?
+1. [extended] **容器中的 HumanEval。** ●● 在一个无
+   网络访问的容器中，从 Qwen3-1.7B 为 HumanEval（数据集
+   `openai/openai_humaneval`）的 40 个题目各抽取 10 个样本，用
+   `d2l.run_python_tests` 运行，并报告 pass@1、pass@5 和 pass@10，带
+   题目上的区间。把无偏估计与 plug-in 的
+   比较。容器保护什么、而 `run_python_tests`
+   的限制不保护？
    :exlabel:`ex_lm_scoring-humaneval`
 
 <!-- slides -->
@@ -2754,229 +2754,229 @@ full.
 ::: {.cover}
 [Dive into Deep Learning · §18.4]{.kicker}
 
-Scoring Language Models<br>**likelihood scores · bits per byte · parsers · pass@k · reasoning · conventions**
+评分语言模型<br>**似然评分 · 每字节比特数 · 解析器 · pass@k · 推理 · 约定**
 :::
 :::
 
-::: {.slide title="One Model Is Right on 39% or on 79% of the Same Questions"}
-[The problem]{.kicker}
+::: {.slide title="一个模型在同一问题集上对 39% 或 79% 对"}
+[问题]{.kicker}
 
-Qwen3-1.7B on ARC-Challenge: science questions with four options, where
-guessing gives 25%.
+Qwen3-1.7B 在 ARC-Challenge：四选一科学题，
+猜测给 25%。
 
-| how the answer is read | accuracy |
+| 答案如何读出 | 准确率 |
 |---|---|
-| probability of each answer's text, summed over its tokens | 0.39 |
-| the same, minus the answer's log-probability after `Answer:` | 0.46 |
-| probability of the option's letter | 0.72 |
-| the letter, after five solved examples | 0.76 |
-| the model writes, and a parser reads the letter | 0.79 |
-| the model reasons first, then writes (100 of the 500 items) | 0.83 |
+| 每个答案的文本的概率，在其词元上求和 | 0.39 |
+| 同上，减去答案在 `Answer:` 之后的对数概率 | 0.46 |
+| 选项的字母的概率 | 0.72 |
+| 字母，在五个已解示例之后 | 0.76 |
+| 模型写出，解析器读出字母 | 0.79 |
+| 模型先推理，再写出（500 个中的 100 个） | 0.83 |
 
 ::: {.d2l-note .warn}
-Nothing about the model changed between the rows. Which number is its
-score?
+模型没有任何变化。哪个数
+是它的评分？
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="读完本讲你将能够"}
+[目标]{.kicker}
 
-- score a multiple-choice item by likelihood, in two formats and under four
-  normalizations;
-- compare models that have different tokenizers by bits per byte;
-- say what a parser, a token budget and a batch size do to a score;
-- estimate pass@k without bias and tell it from majority voting;
-- read the paired difference of two models under several conventions.
+- 按似然评分一个多项选择条目，两种格式、四种
+  归一化；
+- 按每字节比特数比较不同分词器的模型；
+- 说出一个解析器、词元预算和批次大小对评分做什么；
+- 无偏估计 pass@k 并把它与多数投票区分；
+- 读出两个模型在若干约定下的配对差异。
 
-**The idea:** a **score** is a convention, a rule fixed in advance that
-turns the outputs of a model into a number.
+**核心思想：**一个**评分**是一种约定，一条事前固定的规则，
+把模型的输出变成一个数。
 
-**Running example:** 500 ARC-Challenge science questions and five
-checkpoints. A **base** model was trained only to predict the next token, a
-**post-trained** one further on conversations. Qwen3-0.6B and Qwen3.5-0.8B
-are the pair to compare, fixed before any score.
+**贯穿示例：**500 个 ARC-Challenge 科学题和五个
+检查点。一个 **base** 模型只被训练预测下一个词元，一个
+**post-trained** 的在对话上进一步训练。Qwen3-0.6B 和 Qwen3.5-0.8B
+是要比较的对，在任何评分之前固定。
 :::
 
-::: {.slide title="A Measurement Needs a Prompt, a Scoring Rule and an Error Bar"}
-[Where this fits]{.kicker}
+::: {.slide title="一次测量需要提示、评分规则和误差棒"}
+[适用位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 动作 | 小节 |
 |---|---|
-| open a checkpoint | Pretrained Models with Hugging Face |
-| | A Released Checkpoint in the Book's Own Code |
-| measure it | Prompting and In-Context Learning |
-| | **Scoring Language Models** |
-| | Evaluation Suites, Judges and Error Bars |
-| inside and outside | Interpretability |
-| | Models behind an API |
+| 打开检查点 | 预训练模型与 Hugging Face |
+| | 本书自带代码中的已发布检查点 |
+| 测量它 | 提示与上下文学习 |
+| | **评分语言模型** |
+| | 评估套件、裁判与误差线 |
+| 内部与外部 | 可解释性 |
+| | API 后的模型 |
 :::
 
 ::: {.col .narrow}
-- **Uses:** a pinned loader, a generator, and the label read-out (a softmax
-  restricted to the tokens of the label words).
-- **Skips:** paired tests and sample sizes, contaminated benchmarks,
-  answers without a key.
+- **用到：**一个固定加载器、一个生成器，和标签读出（一个
+  限制到标签词词元的 softmax）。
+- **跳过：**配对检验和样本量、被污染的基准测试、
+  无答案键的答案。
 :::
 :::
 :::
 
-::: {.slide title="One Question Has Three Ways to Be Scored"}
-[Conventions]{.kicker}
+::: {.slide title="一个问题有三种评分方式"}
+[约定]{.kicker}
 
 ![](../img/mdl-lm-pretrained-scoring-conventions.svg){height=400px}
 
-All three are reasonable, and nothing guarantees that they agree. Here (a)
-and (b) do: Qwen3-0.6B-Base prefers the text of carbon dioxide and gives the
-letter B a probability of 0.86.
+三者都合理，没有什么保证它们一致。这里 (a)
+和 (b) 一致：Qwen3-0.6B-Base 偏好二氧化碳的文本，给
+字母 B 概率 0.86。
 :::
 
-::: {.slide title="One Model Gives Three Answers to One Question"}
-A farmer wants to water her vegetables with water from the nearby ocean.
-Is this a good idea?
+::: {.slide title="一个模型对一个问题给三个答案"}
+一个农夫想用附近海洋的水给蔬菜浇水。
+这是个好主意吗？
 
-| | option | Qwen3-0.6B picks it when we read |
+| | 选项 | Qwen3-0.6B 在我们读出……时选它 |
 |---|---|---|
-| A | Yes, because there is plenty of ocean water. | |
-| B | Yes, because ocean water has many natural fertilizers. | the letters |
-| **C** | **No, because ocean water is too salty for plants grown on land.** | its written reply |
-| D | No, because ocean water is much more polluted than rainwater. | the answer texts |
+| A | 是的，因为有很多海水。 | |
+| B | 是的，因为海水有很多天然肥料。 | 字母 |
+| **C** | **不，因为海水对陆地种植的植物太咸。** | 它的书面回复 |
+| D | 不，因为海水比雨水污染更多。 | 答案文本 |
 
 ::: {.d2l-note .warn}
-Its written reply names a letter on 451 of 500 items. On 352 of them the
-three readings give at least two different answers.
+它的书面回复在 500 个条目中 451 个点出字母。其中 352 个
+三种读出至少给两个不同答案。
 :::
 :::
 
-::: {.slide title="A Likelihood Score Sums Log-Probabilities over the Continuation"}
-[Likelihood scores]{.kicker}
+::: {.slide title="一个似然评分把对数概率对续文求和"}
+[似然评分]{.kicker}
 
 $$\ell(c \mid x) = \sum_{t=1}^{m} \log p(c_t \mid x, c_{<t})$$
 
-- $x$: the prompt. $c$: a choice. $c_1, \ldots, c_m$: its **continuation**,
-  the tokens that it adds to the prompt. One forward pass gives all terms.
-- `' oxygen'` adds 1 token, `' carbon dioxide'` 2, the letter `' B'` 1.
-- Checked against lm-evaluation-harness, a standard program for scoring
-  benchmarks: 200 of 200 predictions agree in 32-bit floats.
+- $x$：提示。$c$：一个候选。$c_1, \ldots, c_m$：它的**续文**，
+  它添加到提示的词元。一次前向传播给出所有项。
+- `' oxygen'` 加 1 个词元，`' carbon dioxide'` 2 个，字母 `' B'` 1 个。
+- 对照 lm-evaluation-harness，一个评分基准测试的标准程序：200 个中 200 个预测
+  在 32 位浮点下一致。
 
 ::: {.d2l-note .rule}
-The scored tokens must spell the choice. Count boundary merges for every
-new tokenizer and format. Here: 0 of 2,000.
+被评分的词元必须拼出候选。为每个
+新分词器和格式统计边界合并。这里：2000 个中 0 个。
 :::
 :::
 
-::: {.slide title="The Letter Format Scores One Token and Tests a Second Skill"}
+::: {.slide title="字母格式评分一个词元，考察第二种能力"}
 | | cloze | letter |
 |---|---|---|
-| prompt | `Question: …` `Answer:` | question, `A. …` to `D. …`, `Answer:` |
-| choices | the texts of the options | `' A'` to `' D'` |
-| tokens per choice | one or more | one |
-| the model sees the options | no | yes |
-| asks | how probable is this answer? | read, choose, name the letter |
+| 提示 | `Question: …` `Answer:` | 问题，`A. …` 到 `D. …`，`Answer:` |
+| 候选 | 选项的文本 | `' A'` 到 `' D'` |
+| 每候选词元 | 一个或更多 | 一个 |
+| 模型看到选项 | 否 | 是 |
+| 问 | 这个答案有多可能？ | 读、选、点名字母 |
 
-- With $k$ solved items in front: letter-0, letter-5.
-- Models of 2022 often failed to bind a letter to its option (Robinson et
-  al., 2023).
+- 前面有 $k$ 个已解条目：letter-0、letter-5。
+- 2022 年的模型常无法把字母绑定到它的选项（Robinson et
+  al., 2023）。
 
 ::: {.d2l-note}
-Whether current small models can name the letter is measured below.
+当前的小模型能否点名字母，在下面测量。
 :::
 :::
 
-::: {.slide title="Sum and Mean Disagree inside a Wedge Set by the Length Ratio"}
-[Length normalization]{.kicker}
+::: {.slide title="和与均值在由长度比决定的楔形区内不一致"}
+[长度归一化]{.kicker}
 
-Choice $a$: $l_a$ tokens, mean log-probability $m_a$ per token. Choice $b$:
-$l_b < l_a$ tokens, mean $m_b$. Both means are negative.
+候选 $a$：$l_a$ 个词元，每词元平均对数概率 $m_a$。候选 $b$：
+$l_b < l_a$ 个词元，平均 $m_b$。两个均值都为负。
 
-- The mean picks $a$ if $|m_a| < |m_b|$. The sum picks $a$ if
-  $l_a |m_a| < l_b |m_b|$.
+- 均值在 $|m_a| < |m_b|$ 时选 $a$。求和在
+  $l_a |m_a| < l_b |m_b|$ 时选 $a$。
 
 $$1 < \frac{|m_b|}{|m_a|} < \frac{l_a}{l_b}: \quad \text{the mean picks } a, \text{ the sum picks } b$$
 
-| $\log p$ per token | carbon dioxide, 2 tokens | oxygen, 1 token | ratio | the sum picks |
+| 每词元 $\log p$ | 二氧化碳，2 个词元 | 氧气，1 个词元 | 比值 | 求和选 |
 |---|---|---|---|---|
-| invented | $-1.0$ each | $-1.5$ | 1.5, inside $(1, 2)$ | oxygen |
-| Qwen3-0.6B-Base | $-3.9$ each | $-8.9$ | 2.3, outside | carbon dioxide |
+| 编造 | 每个 $-1.0$ | $-1.5$ | 1.5，在 $(1, 2)$ 内 | 氧气 |
+| Qwen3-0.6B-Base | 每个 $-3.9$ | $-8.9$ | 2.3，之外 | 二氧化碳 |
 
 ::: {.d2l-note}
-One token per choice: the wedge is empty. Letters need no normalization.
+一个词元一个候选：楔形为空。字母无需归一化。
 :::
 :::
 
-::: {.slide title="Disagreement Rises from 17% to 57% with the Spread of Option Lengths"}
-**Length spread** of an item: characters of its longest option over those
-of its shortest. 500 items in thirds, five checkpoints pooled.
+::: {.slide title="随选项长度差异增大，不一致率从 17% 升至 57%"}
+**长度差异**：一个条目最长选项的字符数
+除以最短选项的。500 个条目分三份，五个检查点合并。
 
-| third | length spread | sum and per-character rule disagree | 95% interval |
+| 三分之一 | 长度差异 | 求和与每字符规则不一致 | 95% 区间 |
 |---|---|---|---|
-| most even | 1.00 to 1.29 | 0.17 | 0.14 to 0.21 |
-| middle | 1.29 to 1.60 | 0.37 | 0.32 to 0.42 |
-| most uneven | 1.60 to 6.00 | 0.57 | 0.52 to 0.63 |
+| 最均匀 | 1.00 到 1.29 | 0.17 | 0.14 到 0.21 |
+| 中间 | 1.29 到 1.60 | 0.37 | 0.32 到 0.42 |
+| 最不均匀 | 1.60 到 6.00 | 0.57 | 0.52 到 0.63 |
 
-- Top minus bottom third: 0.40, interval 0.33 to 0.47. Every checkpoint
-  shows the rise.
+- 顶部三分之一减底部：0.40，区间 0.33 到 0.47。每个检查点
+  显示上升。
 
 ::: {.d2l-note}
-On more than half of the uneven items, dividing by the length decides the
-answer.
+在超过一半的不均匀条目上，除以长度决定
+答案。
 :::
 :::
 
-::: {.slide title="Check: Which Option Wins under Each Rule?"}
-[Check]{.kicker}
+::: {.slide title="检查：每条规则下哪个选项胜出？"}
+[检查]{.kicker}
 
-**PMI** rule: $\log P(c \mid \text{question}) - \log P(c \mid \texttt{Answer:})$,
-by how much the question raises the probability of the answer.
+**PMI** 规则：$\log P(c \mid \text{question}) - \log P(c \mid \texttt{Answer:})$，
+问题把答案的概率提高多少。
 
-| option | tokens | $\log P$ after the question | $\log P$ after `Answer:` |
+| 选项 | 词元 | 问题之后 $\log P$ | `Answer:` 之后 $\log P$ |
 |---|---|---|---|
 | $a$ | 1 | $-2.0$ | $-3.0$ |
 | $b$ | 2 | $-3.0$ | $-7.0$ |
 
-Which option wins under the sum, per token, and under PMI?
+哪个选项在求和、每词元、和 PMI 下胜出？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Sum: $a$, since $-2.0 > -3.0$. Per token: $b$, since
-$-1.5 > -2.0$. PMI: $b$, since $-3.0 + 7.0 = 4.0$ beats $-2.0 + 3.0 = 1.0$.
-Three defensible rules, two answers.
+**答案.** 求和：$a$，因为 $-2.0 > -3.0$。每词元：$b$，因为
+$-1.5 > -2.0$。PMI：$b$，因为 $-3.0 + 7.0 = 4.0$ 胜过 $-2.0 + 3.0 = 1.0$。
+三条站得住脚的规则，两个答案。
 
-Measured on ARC, paired with the sum: PMI gains 7 to 10 points for every
-checkpoint. Per token and per character gain 0 to 5, not resolved.
+在 ARC 上测量，与求和配对：每个
+检查点 PMI 增益 7 到 10 个点。每词元和每字符增益 0 到 5，未解析。
 :::
 :::
 :::
 
-::: {.slide title="Bits per Byte Survives a Change of Tokenizer; Perplexity Does Not"}
-[Running text]{.kicker}
+::: {.slide title="每字节比特数可跨分词器比较，困惑度不行"}
+[运行文本]{.kicker}
 
 $$\textrm{bpb} = \frac{1}{B} \sum_{t=1}^{T} -\log_2 P(x_t \mid x_{<t}) = \frac{T}{B} \log_2 \textrm{PPL}$$
 
-$B$: bytes of the text. $T$: its tokens. PPL: perplexity per token. A PPL of
-16 at $T/B = 0.25$ is 1 bit per byte.
+$B$：文本的字节数。$T$：其词元数。PPL：每词元困惑度。PPL
+16 在 $T/B = 0.25$ 时每字节 1 比特。
 
-| held-out code | tokens per byte | PPL | bits per byte |
+| 留出代码 | 每字节词元 | PPL | 每字节比特数 |
 |---|---|---|---|
 | Qwen3-0.6B-Base | 0.362 | 3.41 | 0.64 |
 | Qwen3.5-0.8B-Base | 0.379 | 3.63 | 0.71 |
 
-- Per token the models are 5% apart, per byte 10%.
+- 每词元差 5%，每字节差 10%。
 
 ::: {.d2l-note .rule}
-Compare per byte, also across texts: one model has PPL 10.5 on prose and
-3.4 on code, but 0.88 and 0.64 bits per byte.
+按每字节比较，也跨文本：一个模型在散文上 PPL 10.5、
+代码上 3.4，但每字节比特数 0.88 和 0.64。
 :::
 :::
 
-::: {.slide title="Window Settings Move One Score from 0.93 to 0.81"}
-A long text is scored in windows of `ctx` tokens that advance by `stride`,
-each token once. An unscored boundary token `<|endoftext|>` is the context
-of the first.
+::: {.slide title="窗口设置把一次评分从 0.93 移到 0.81"}
+长文本在 `ctx` 词元的窗口中评分，按 `stride` 前进，
+每个词元一次。一个未评分的边界词元 `<|endoftext|>` 是
+第一个的上下文。
 
-- 10 tokens, `ctx` 4, `stride` 2: the windows score 4, 2, 2 and 2 tokens.
+- 10 个词元，`ctx` 4，`stride` 2：窗口评分 4、2、2、2 个词元。
 
 | Qwen3-0.6B-Base, wikitext-2 | stride = ctx | stride = ctx/2 |
 |---|---|---|
@@ -2984,79 +2984,79 @@ of the first.
 | ctx 2,048 | 0.83 | 0.81 |
 
 ::: {.d2l-note .rule}
-More context per scored token lowers the score. Report `ctx`, `stride` and
-the boundary token with every bits-per-byte figure.
+每个被评分词元更多上下文降低评分。报告 `ctx`、`stride` 和
+边界词元，附每个每字节比特数数字。
 :::
 :::
 
-::: {.slide title="Wikipedia from 2016 Is Not a Held-Out Text"}
-Bits per byte, windows of 2,048 tokens with stride 1,024:
+::: {.slide title="2016 年的维基百科不是留出文本"}
+每字节比特数，2,048 词元窗口、步幅 1,024：
 
-| text | bytes | Qwen3-0.6B-Base | Qwen3.5-0.8B-Base |
+| 文本 | 字节 | Qwen3-0.6B-Base | Qwen3.5-0.8B-Base |
 |---|---|---|---|
-| wikitext-2 test, Wikipedia as of 2016 | 1,290,000 | 0.81 | 0.82 |
-| prose written after both releases | 68,000 | 0.88 | 0.87 |
-| code written after both releases | 56,000 | 0.64 | 0.71 |
+| wikitext-2 测试，2016 年的维基百科 | 1,290,000 | 0.81 | 0.82 |
+| 两次发布之后写的散文 | 68,000 | 0.88 | 0.87 |
+| 两次发布之后写的代码 | 56,000 | 0.64 | 0.71 |
 
-- The first text was available for pretraining. The other two did not
-  exist yet.
-- 0.81 against 0.88 mixes two differences: seen or unseen, encyclopedia or
-  textbook.
+- 第一个文本可用于预训练。另外两个尚不
+  存在。
+- 0.81 对 0.88 混合两个差异：见过或未见、百科全书或
+  教科书。
 
 ::: {.d2l-note}
-One comparison cannot separate memorization from a change of domain.
+单个比较无法分离记忆与领域变化。
 :::
 :::
 
-::: {.slide title="The Parser Alone Moves GSM8K Accuracy from 6% to 42%"}
-[Generated answers]{.kicker}
+::: {.slide title="仅解析器就把 GSM8K 准确率从 6% 移到 42%"}
+[生成的回答]{.kicker}
 
-100 arithmetic word problems, 8 sampled solutions each, after four solved
-examples that end in a line `#### 72`. An **extractor** finds the number.
+100 个算术文字题，每个 8 个采样解答，在四个以
+诸如 `#### 72` 行结尾的已解示例之后。一个**提取器**找数。
 
-| extractor reads the number | Qwen3-0.6B | Qwen3.5-0.8B |
+| 提取器读数 | Qwen3-0.6B | Qwen3.5-0.8B |
 |---|---|---|
-| on a line `#### N` only | 0.00 | 0.09 |
-| after `####` or "the answer is" (strict) | 0.06 | 0.09 |
-| else the last number in the text | 0.42 | 0.45 |
+| 仅 `#### N` 一行 | 0.00 | 0.09 |
+| `####` 或“the answer is”（严格）之后 | 0.06 | 0.09 |
+| 否则文本中最后一个数 | 0.42 | 0.45 |
 
-- Qwen3-0.6B writes the line once in 800 samples. Most answers come in
-  bold or in a box.
-- Of about 280 extra credits per model, 2 and 13 are replies cut at the
-  token budget.
+- Qwen3-0.6B 在 800 个样本中写该行一次。多数答案在
+  粗体或框中。
+- 每个模型约 280 个额外计分中，2 个和 13 个是在
+  词元预算处截断的回复。
 
 ::: {.d2l-note .rule}
-A strict parser measures knowledge and format together. A lenient one can
-credit an answer never given.
+严格解析器把知识和格式一起测量。宽松的能
+给从未给出的答案计分。
 :::
 :::
 
-::: {.slide title="The Unbiased pass@k Estimator Is a Fraction of Subsets"}
-**pass@k:** the probability $1 - (1-p)^k$ that at least one of $k$ samples
-is correct, if each is with probability $p$. From $n$ samples with $c$
-correct (Chen et al., 2021):
+::: {.slide title="无偏 pass@k 估计是子集的比例"}
+**pass@k：**至少一个 $k$ 样本正确的概率 $1 - (1-p)^k$，
+若每个以概率 $p$。从 $n$ 个样本 $c$ 个
+正确（Chen et al., 2021）：
 
 $$\hat U = 1 - \binom{n-c}{k} \Big/ \binom{n}{k}$$
 
-- The share of size-$k$ subsets that hold a correct sample. It is unbiased.
-- $n = 4$, $c = 1$, $k = 2$: 3 of 6 pairs miss the correct sample.
+- 持有一个正确样本的 size-$k$ 子集的份额。它无偏。
+- $n = 4$，$c = 1$，$k = 2$：6 对中 3 对漏掉正确样本。
 
 @!scoring-passk-check
 
 ::: {.d2l-note}
-The **plug-in** $1 - (1 - c/n)^k$ draws with replacement and is biased low,
-by 0.036 in the second line.
+**plug-in** $1 - (1 - c/n)^k$ 有放回抽，偏低，
+在第二行 0.036。
 :::
 :::
 
-::: {.slide title="Voting over Eight Samples Gains 7 to 12 Points and Stays below pass@8"}
+::: {.slide title="8 个样本的投票增益 7 至 12 个点，且低于 pass@8"}
 ::: {.cols .vc}
 ::: {.col .fig .big}
 @!scoring-passk-figure
 :::
 
 ::: {.col}
-**maj@8:** accuracy of the most frequent answer among 8 samples.
+**maj@8：**8 个样本中最频繁答案的准确率。
 
 | | Qwen3-0.6B | Qwen3.5-0.8B |
 |---|---|---|
@@ -3065,157 +3065,157 @@ by 0.036 in the second line.
 | pass@8 | 0.70 | 0.71 |
 | plug-in at 8 | 0.64 | 0.66 |
 
-- maj@8 minus pass@1, paired over problems: 0.07 (0.02 to 0.11) and 0.12
-  (0.07 to 0.18).
+- maj@8 减 pass@1，在题目上配对：0.07（0.02 到 0.11）和 0.12
+  （0.07 到 0.18）。
 
 ::: {.d2l-note}
-On 16 to 22% of the problems a correct sample was in the pool and the vote
-missed it.
+16 到 22% 的题目上一个正确样本在池中而投票
+漏掉它。
 :::
 :::
 :::
 :::
 
-::: {.slide title="Check: Would 80 Samples per Problem Narrow the Band?"}
-[Check]{.kicker}
+::: {.slide title="检查：每题 80 个样本能收窄带吗？"}
+[检查]{.kicker}
 
-Mean pass@1 over $M = 100$ problems with $n = 8$ samples has a band of
-$\pm 8$ points. Its variance is
+$M = 100$ 个题目 $n = 8$ 样本的平均 pass@1 有
+$\pm 8$ 点的带。其方差是
 
 $$\frac{1}{M}\Bigl(\underbrace{\mathbb{E}\bigl[p_i(1-p_i)\bigr]/n}_{\text{within problems}} + \underbrace{\textrm{Var}[p_i]}_{\text{between problems}}\Bigr),$$
 
-with $p_i$ the probability that a sample solves problem $i$. Measured share
-of the within term: 0.07 and 0.09.
+$p_i$ 是一个样本解题目 $i$ 的概率。测量的
+题内项份额：0.07 和 0.09。
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Hardly. Ten times the samples remove at most the within term,
-under a tenth of the variance: the band narrows by less than 5%. Twice the
-problems narrow it by 29%.
+**答案.** 几乎没有。十倍样本至多去掉题内项，
+不到十分之一方差：带收窄不到 5%。两倍
+题目收窄 29%。
 :::
 :::
 :::
 
-::: {.slide title="A Time Limit Is Not a Sandbox"}
-[Execution checks]{.kicker}
+::: {.slide title="时间限制不是沙箱"}
+[执行检查]{.kicker}
 
-For code the verdict comes from running tests, in a fresh Python process
-with limits on time and memory. Four versions of one function:
+对代码，判决来自运行测试，在一个新鲜的 Python 进程中
+带时间和内存限制。一个函数的四个版本：
 
 @!scoring-run-tests-check
 
-- The process runs with our rights. It can read and delete our files and
-  reach the network.
+- 进程以我们的权限运行。它能读、删我们的文件、
+  触网。
 
 ::: {.d2l-note .warn}
-Run code that a model wrote only in a container. HumanEval's own harness
-was released with its execution line commented out.
+只在容器中运行模型写的代码。HumanEval 自己的框架
+发布时其执行行被注释掉。
 :::
 :::
 
-::: {.slide title="Reasoning Gains 18 Points on Qwen3-0.6B and an Unresolved 7 on Qwen3-1.7B"}
-[Reasoning before answering]{.kicker}
+::: {.slide title="推理在 Qwen3-0.6B 上增益 18 个点，在 Qwen3-1.7B 上未定的 7 个点"}
+[先推理再作答]{.kicker}
 
-**Direct:** thinking off, greedy, at most 1,024 tokens. **Reasoning:**
-thinking on, sampled, at most 4,096. The reply ends in a boxed letter.
+**直接：**思考关闭、贪心、至多 1,024 个词元。**推理：**
+思考开启、采样、至多 4,096。回复以框中字母结尾。
 
-| the same 100 items | Qwen3-0.6B | Qwen3-1.7B |
+| 同样 100 个条目 | Qwen3-0.6B | Qwen3-1.7B |
 |---|---|---|
-| accuracy, reasoning / direct | 0.67 / 0.49 | 0.83 / 0.76 |
-| difference, with paired 95% interval | 0.18 (0.07 to 0.29) | 0.07 (0.00 to 0.15) |
-| items right only with reasoning / only directly | 25 / 7 | 11 / 4 |
-| tokens per reply, reasoning / direct | 1,019 / 91 | 1,321 / 242 |
-| different letters where both name one | 30 of 88 | 16 of 95 |
+| 准确率，推理 / 直接 | 0.67 / 0.49 | 0.83 / 0.76 |
+| 差异，带配对 95% 区间 | 0.18（0.07 到 0.29） | 0.07（0.00 到 0.15） |
+| 仅推理对 / 仅直接对的条目 | 25 / 7 | 11 / 4 |
+| 每回复词元，推理 / 直接 | 1,019 / 91 | 1,321 / 242 |
+| 两者都点名时不同字母 | 30 / 88 | 16 / 95 |
 
 ::: {.d2l-note}
-A scored letter is one token and shows what a model says at once. What it
-concludes after a thousand tokens of deliberation is another measurement.
+一个被评分的字母是一个词元，显示模型一次说什么。它
+在一千个词元的深思之后得出什么，是另一种测量。
 :::
 :::
 
-::: {.slide title="Batch Size Changes up to 2% of bf16 Predictions and None in fp32"}
-[Batch drift]{.kicker}
+::: {.slide title="批次大小改变 bf16 下至多 2% 的预测，fp32 下无"}
+[批次漂移]{.kicker}
 
-bf16: 16-bit floats, in which the models are stored and run. fp32: 32-bit.
+bf16：16 位浮点，模型以它存储和运行。fp32：32 位。
 
-| batch 8 against batch 1 | model | convention | predictions changed of 500 | largest score change |
+| 批 8 对批 1 | 模型 | 约定 | 500 个中改变的预测 | 最大评分变化 |
 |---|---|---|---|---|
-| bf16 | Qwen3-0.6B | cloze, sum | 6 | 1.1 nats |
-| bf16 | Qwen3-0.6B | letter | 12 | 0.78 nats |
-| bf16 | Qwen3.5-0.8B | cloze, sum | 1 | 0.35 nats |
-| bf16 | Qwen3.5-0.8B | letter | 7 | 0.27 nats |
-| fp32 | Qwen3-0.6B | both | 0 | 0.0001 nats |
+| bf16 | Qwen3-0.6B | cloze，求和 | 6 | 1.1 nats |
+| bf16 | Qwen3-0.6B | 字母 | 12 | 0.78 nats |
+| bf16 | Qwen3.5-0.8B | cloze，求和 | 1 | 0.35 nats |
+| bf16 | Qwen3.5-0.8B | 字母 | 7 | 0.27 nats |
+| fp32 | Qwen3-0.6B | 两者 | 0 | 0.0001 nats |
 
-- A floating-point sum depends on its order, which a GPU kernel picks by
-  the shape of the batch.
+- 一个浮点和取决于其顺序，GPU 核按
+  批的形状选取。
 
 ::: {.d2l-note .rule}
-State precision and batch size. A difference between models below this
-**batch drift** (0.2 to 1.0 points here) is not a difference.
+说明精度和批次大小。低于这个**批次漂移**（这里 0.2 到 1.0 个点）的
+模型间差异不是差异。
 :::
 :::
 
-::: {.slide title="No Convention Reverses the Pair; the Gap Runs from 0 to 20 Points"}
+::: {.slide title="没有约定反转这一对；差距从 0 到 20 个点"}
 @!scoring-flip-figure
 
 ::: {.d2l-note}
-Right: Qwen3.5-0.8B minus Qwen3-0.6B, paired over 500 items. Cloze: $-1$ to
-$+3$ points, intervals contain 0. Letter: 11 (6 to 16). Written: 20 (15 to
-25), and 18 where both replies name a letter. Fixed before looking: the gap
-is 12 points (5 to 18) larger under letters than under the cloze sum.
+右：Qwen3.5-0.8B 减 Qwen3-0.6B，在 500 个条目上配对。Cloze：$-1$ 到
+$+3$ 个点，区间含 0。字母：11（6 到 16）。书面：20（15 到
+25），两者都点名字母时 18。事前固定：差距
+比 cloze 求和下多 12 个点（5 到 18）在字母下。
 :::
 :::
 
-::: {.slide title="A Smooth Score Is More Sensitive, and Not Only to Knowledge"}
-**Bits per byte of the correct option:**
-$-\log_2 P(\text{correct option} \mid \text{question})$ over the bytes of the
-option. A real number per item, where accuracy is one bit.
+::: {.slide title="一个平滑评分更敏感，且不只对知识敏感"}
+**正确选项的每字节比特数：**
+$-\log_2 P(\text{correct option} \mid \text{question})$ 除以选项的
+字节数。每条目一个实数，而准确率是一个比特。
 
-| Qwen3.5-0.8B minus Qwen3-0.6B | difference | difference over half-width of its interval |
+| Qwen3.5-0.8B 减 Qwen3-0.6B | 差异 | 差异除以其区间半宽 |
 |---|---|---|
-| accuracy, cloze per character | 0.01 | 0.4 |
-| bits per byte of the correct option | $-0.16$ | 3.9 |
-| bits per byte of the wrong options | $-0.14$ | 3.3 |
-| wrong minus correct | 0.02 | 0.5 |
+| 准确率，cloze 每字符 | 0.01 | 0.4 |
+| 正确选项的每字节比特数 | $-0.16$ | 3.9 |
+| 错误选项的每字节比特数 | $-0.14$ | 3.3 |
+| 错误减正确 | 0.02 | 0.5 |
 
-- A ratio above 1: the interval excludes zero.
+- 比值大于 1：区间排除零。
 
 ::: {.d2l-note .warn}
-Qwen3.5-0.8B predicts the text of ARC options better, right or wrong. The
-part that tracks the answer separates the pair no better than accuracy.
+Qwen3.5-0.8B 更好地预测 ARC 选项的文本，对错都。那个
+追踪答案的部分分离这对不比准确率。
 :::
 :::
 
-::: {.slide title="Check: What Must a Reported Score State?"}
-[Check]{.kicker}
+::: {.slide title="检查：一个被报告的评分必须说明什么？"}
+[检查]{.kicker}
 
-A model card says "ARC-Challenge: 72%". What do you need to know before
-you compare it with a number of your own?
+一个模型卡说“ARC-Challenge: 72%”。你需要在
+比较它与你自己的数之前知道什么？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** The format (cloze, letter or written) and the demonstrations;
-the normalization; for written answers the prompt, the sampler, thinking
-on or off, the token budget and the parser; precision and batch size; the
-items; and an interval. For Qwen3-1.7B, 72% is the letter format without
-demonstrations.
+**答案.** 格式（cloze、字母或书面）和演示；
+归一化；对书面答案提示、采样器、思考
+开或关、词元预算和解析器；精度和批次大小；
+条目；和一个区间。对 Qwen3-1.7B，72% 是无演示的
+字母格式。
 :::
 :::
 :::
 
-::: {.slide title="Wrap-up"}
-- A score is a rule. One checkpoint is right on 39% to 79% of the same 500
-  questions depending on the rule, and on 83% of 100 when it reasons
-  first.
-- Sum and normalized rules disagree inside a wedge set by the length
-  ratio: on 17% of even items and 57% of uneven ones.
-- Bits per byte compares models across tokenizers, and depends on windows
-  and on whether the text was seen.
-- The parser moved GSM8K accuracy from 6% to 42%. pass@k has an unbiased
-  estimator. Voting gains 7 to 12 points over one sample.
-- Reasoning: 18 points for Qwen3-0.6B, an unresolved 7 for Qwen3-1.7B, at
-  10 and 5 times the tokens.
-- The pair never swaps places, but its gap runs from 0 to 20 points.
+::: {.slide title="总结"}
+- 一个评分是一条规则。一个检查点在同样 500 个
+  问题上依据规则对 39% 到 79%、
+  先推理时 83% / 100。
+- 求和和归一化规则在由长度比设定的楔形内不一致：
+  均匀条目 17%、不均匀 57%。
+- 每字节比特数跨分词器比较模型，取决于窗口
+  和文本是否见过。
+- 解析器把 GSM8K 准确率从 6% 移到 42%。pass@k 有无偏
+  估计量。投票比一个样本增益 7 到 12 个点。
+- 推理：Qwen3-0.6B 18 个点、Qwen3-1.7B 未定的 7、在
+  10 和 5 倍词元。
+- 这对从不交换位置，但其差距从 0 到 20 个点。
 
-**Next:** when a difference is real, and how many items that takes.
+**下一节：**差异何时为真，需要多少条目。
 :::

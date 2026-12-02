@@ -1,56 +1,54 @@
-# Interpretability
+# 可解释性
 :label:`sec_lm_interpretability`
 
-When we ported Qwen3-0.6B to the book's own code, we recorded four tensors
-in every block, to find the layer at which a faulty port leaves its
-reference (:numref:`subsec_lm_port_layerwise`). A neuroscientist would envy
-us those hooks. We can read every intermediate result of the model, on any
-input and as often as we like, and we can also overwrite it and let the
-computation run on.
+当我们将 Qwen3-0.6B 移植到本书自己的代码时，我们在每个块中记录了四个张量，
+以查找一个故障端口留下引用的层（:numref:`subsec_lm_port_layerwise`）。
+神经科学家会羡慕我们这些钩子。我们可以在任意输入上以及任意次数
+读取模型的中间结果，我们还可以覆盖它并让计算继续进行。
 
-So let us ask the model something whose answer we know. Given the text "The
-Eiffel Tower is located in the city of", it continues with " Paris".
-Somewhere in its 28 blocks the name of a tower became the name of a city.
-Where? And once we have an answer, how would we know that it is true and
-not merely plausible?
+那么，让我们问模型一些我们知道答案的问题。给定文本 “The
+Eiffel Tower is located in the city of”，它会继续生成 “ Paris”。
+在它的 28 个块中的某个地方，一座塔的名字变成了一座城市的名字。
+在哪里？而一旦我们有了答案，我们又怎么知道它是真的，
+而不仅仅是看似合理？
 
-The obvious first step is to read. Every block adds its output to one
-vector per position, the residual stream, and at the end the output layer
-turns that vector into logits. Nothing stops us from applying the output
-layer to the stream after an earlier block. This is the *logit lens*
-:cite:`nostalgebraist.2020`, and it shows the answer taking shape on the
-way up. :citet:`Meng.Bau.Andonian.ea.2022` asked a sharper question. They
-damaged the input until the model no longer recognized what the sentence
-was about, then restored single activations from an undamaged run, and
-recorded which of them brought the answer back. We do the same with a
-gentler kind of damage. We replace the tower by the Colosseum, copy one
-activation from that run into the run on the Eiffel Tower, and see whether
-Paris gives way to Rome. Reading the stream suggests where the fact is
-handled. Overwriting it tests the suggestion.
+最显然的第一步是读取。每个块都把它的输出加到每个位置上的
+一个向量上，即残差流，最后输出层
+把那个向量转化为 logits。没有什么能阻止我们把输出层
+应用到更早的块之后的流上。这就是 *logit lens*
+:cite:`nostalgebraist.2020`，它展示了答案在
+逐层向上的过程中逐渐成形。:citet:`Meng.Bau.Andonian.ea.2022` 提出了一个更尖锐的问题。他们
+破坏输入直到模型不再认出句子的主题，
+然后从未受损的一次运行中恢复单个激活，并
+记录哪些激活把答案带回来了。我们用一种更温和的
+破坏做同样的事。我们
+把塔换成罗马斗兽场，把那次运行中的一个
+激活复制进埃菲尔铁塔上的运行，看
+Paris 是否让位于 Rome。读取流表明事实在哪里被
+处理。覆写它则检验这个判断。
 
-The distinction matters because explanations of neural networks are cheap
-to produce and hard to refute. A classifier that reads grammatical
-categories from the stream may be accurate because it has memorized the
-words, and a direction that we would happily name "Chinese text" may
-respond to under half of it. Both will happen below. The protection is an
-experiment that could have come out otherwise, and where a threshold
-decides its verdict, we fixed the threshold before the run. An intervention
-also has a cost. A model that has been pushed into writing Chinese and has
-forgotten what it was writing about is of little use, so we measure the
-damage beside the effect.
+这一区分之所以重要，是因为神经网络的解释廉价易产，
+却难以反驳。一个从流中读取语法
+类别的分类器之所以准确，可能是因为它记住了这些
+词，而一个我们乐于命名为“Chinese text”的方向可能
+只对其中不到一半的内容有反应。下面都会遇到这两种情况。保护措施是一种
+本可能有不同结果的实验，而凡是由阈值
+判定结论之处，我们都在运行前固定阈值。干预
+也有代价。一个被推着写中文却
+忘了自己在写什么的模型毫无用处，所以我们在效应旁边
+测量损害。
 
-The study of a network through its internal computations is called
-*mechanistic interpretability*. :numref:`tab_induction-evidence` ordered
-the evidence for the induction heads of a two-block model by strength, from
-behavior through activations and weights to interventions. This section
-goes through the same levels on a released model. It is long, and it holds
-two investigations. The first asks where a computation happens: we read the
-stream of Qwen3-0.6B with two lenses and a probe, and then overwrite it.
-The second asks whether the stream can be written in units that we can name
-and use. For it we move to Qwen3-1.7B-Base, for which a dictionary of such
-units has been released, and from landmarks to a concept that can be
-checked token by token, the language of a text. Each of the four parts ends
-on a result of its own and can be read in one sitting.
+通过其内部计算来研究一个网络，称为
+*机制可解释性*。:numref:`tab_induction-evidence` 按强度排序了
+一个两块模型的归纳头的证据，从
+行为、激活、权重到干预。本节
+在一个发布的模型上走过同样的层级。它很长，而且包含
+两项研究。第一项问计算发生在哪里：我们用两个透镜和一个探测器读取
+Qwen3-0.6B 的流，然后覆写它。
+第二项问流能否写成可命名、可使用的单元。为此我们转向 Qwen3-1.7B-Base，它发布了这类
+单元的词典，并从地标转向一个可逐词元
+核验的概念：文本的语言。四个部分各自
+以一个结果收尾，每个部分都可一次读完。
 
 ```{.python .input #interpretability-imports}
 %%tab pytorch
@@ -78,18 +76,18 @@ from scipy.stats import spearmanr
 from transformers import AutoTokenizer
 ```
 
-The setup cell loads Qwen3-0.6B with `d2l.load_qwen3`
-(:numref:`sec_lm_d2l_checkpoint`), in fp32 and with its parameters frozen.
-A few objects of this section had to be trained, which takes longer than a
-reader should have to wait. As in :numref:`sec_lm_scoring`, a run with the
-environment variable `D2L_RERUN` set, the *regeneration run*, produced them
-once and published them under versioned names. An ordinary run downloads
-them and repeats every measurement. Without a GPU the notebook takes a
-reduced path, `SMALL`: it uses fewer examples, stays with Qwen3-0.6B to the
-end, and prints beside each of its results the number of the full run,
-which is the one that the text quotes. The `d2l` helpers that the cells
-call without showing them are plumbing: partial reads of files on the Hub,
-resampling for intervals, and the files of the regeneration run.
+设置单元用 `d2l.load_qwen3` 加载 Qwen3-0.6B
+（:numref:`sec_lm_d2l_checkpoint`），fp32 精度，参数冻结。
+本节有少数对象需要训练，这耗时超过
+读者应当等待的时间。如 :numref:`sec_lm_scoring`，一次设置了
+环境变量 `D2L_RERUN` 的运行，即*再生运行*，曾一次性产出它们
+并以带版本号的名字发布。一次普通运行下载
+它们并重复每一次测量。没有 GPU 时，notebook 走一条
+缩减路径 `SMALL`：它使用更少的样本，始终用 Qwen3-0.6B 到
+结束，并在每个结果旁打印完整运行的数值，
+而正文引用的正是完整运行。那些被单元调用
+却不显示的 `d2l` 辅助函数只是管线：部分读取 Hub 上的文件、
+为区间重采样，以及再生运行的文件。
 
 ```{.python .input #interpretability-setup}
 %%tab pytorch
@@ -119,10 +117,10 @@ print(f'{MODEL_ID} at {model.revision}: '
       f'{sum(p.numel() for p in model.parameters()):,} parameters')
 ```
 
-The model has 596 million parameters in 28 blocks of width 1,024. One more
-repository joins the pinned revisions of :numref:`sec_lm_hf_models`. It
-holds the released dictionary, which we meet in
-:numref:`subsec_lm_sae_release`.
+模型有 5.96 亿参数，分布在 28 个宽度为 1,024 的块中。又一个
+仓库加入了 :numref:`sec_lm_hf_models` 的固定版本。它
+保存着发布的词典，我们在
+:numref:`subsec_lm_sae_release` 遇到它。
 
 ```{.python .input #interpretability-revisions}
 %%tab pytorch
@@ -131,9 +129,8 @@ d2l.HF_REVISIONS['Qwen/SAE-Res-Qwen3-1.7B-Base-W32K-L0_50'] = (
     'ce1a79d9c5163932d65c417380e53230e1086370')
 ```
 
-The small files of the section are registered next: a treebank for the
-probe, a list of landmarks with their cities, and the trained objects just
-mentioned.
+接下来注册本节用到的小文件：用于
+探测的树库、一份地标及其城市清单，以及刚提到的已训练对象。
 
 ```{.python .input #interpretability-data-hub}
 %%tab pytorch
@@ -169,16 +166,15 @@ d2l.DATA_HUB['lm-interp-results-v3'] = (
     '75606ff34dc535f0705dfeb9194e4791c2820484')
 ```
 
-Two sources supply text. Each is read at a pinned revision and in a fixed
-order, so that every subset below is the same in every run. FineWeb-Edu
-:cite:`Penedo.Kydlicek.BenAllal.ea.2024`, a collection of web pages
-selected for their educational content (ODC-By license), is our ordinary
-English text: we measure on it and cut prompts from it, and the trained
-objects were trained on it. The Chinese and the English Wikipedia
-(CC BY-SA) give us, for the second investigation, two sets of articles that
-differ in language and in little else. To these the cell adds our own list
-of 40 landmarks, `lm-interp-recall-v1`. Its printout lists what was read,
-and each set of documents is introduced where we first use it.
+两个来源提供文本。每个都在固定版本、按固定
+顺序读取，因此下面每个子集在每次运行中都相同。FineWeb-Edu
+:cite:`Penedo.Kydlicek.BenAllal.ea.2024`，一个为教育内容筛选的网页
+集合（ODC-By 许可），是我们常用的英文
+文本：我们在其上测量并从中截取提示，那些已训练
+对象也在其上训练。中文和英文 Wikipedia
+（CC BY-SA）为第二项研究提供两套文章，
+它们只在语言上不同。该单元再加上我们自己的一份 40 个地标清单 `lm-interp-recall-v1`。它的输出列出读取了什么，
+每套文档在首次使用处介绍。
 
 ```{.python .input #interpretability-data}
 %%tab pytorch
@@ -244,77 +240,74 @@ if SMALL:
     assert not FULL['config']['small'], 'the archive of a CPU-path run'
 ```
 
-## Reading the Residual Stream
+## 读取残差流
 
-Before we can look for Paris we need two tools: a way to read and to
-overwrite the stream at any block, and the formula for what the output
-layer makes of the vector that it finds there. The first subsection
-supplies both, and the Eiffel prompt gets its answer in the second.
+在寻找 Paris 之前，我们需要两个工具：一种在任意块读取和
+覆写流的方法，以及输出层对在那里找到的向量作用的
+公式。第一小节提供两者，Eiffel 提示在第二小节
+得到答案。
 
-### The Residual Stream as a Sum
+### 残差流即求和
 :label:`subsec_lm_stream_sum`
 
-In the attention-only model of :numref:`sec_what-attention-computes`, each
-block added the outputs of its heads to the vector at each position, and
-the output layer scored the final vector against the embeddings. The
-sequence of these vectors was the *residual stream*
-(:numref:`fig_residual-stream`). A block of Qwen3 adds twice
-(:numref:`sec_transformer-block`): first the output of its attention layer,
-then the output of its feed-forward network, each computed from a
-normalized copy of the stream. The interpretability literature calls the
-feed-forward network the MLP, and in this section so do we.
+在 :numref:`sec_what-attention-computes` 的纯注意力模型中，每个
+块把它的各个头的输出加到每个位置的向量上，
+输出层对最终向量与嵌入做打分。这一系列
+向量就是 *残差流*
+（:numref:`fig_residual-stream`）。Qwen3 的一个块加两次
+（:numref:`sec_transformer-block`）：先是注意力层的输出，
+然后是前馈网络的输出，二者都从流的一个
+归一化副本计算。可解释性文献把
+前馈网络称为 MLP，本节也如此。
 
-We count blocks as the code does, from 0 to $L - 1 = 27$, and look at one
-position. Let $\mathbf{h}^{(\ell)}$ be the stream after block $\ell$, and
-$\mathbf{a}^{(\ell)}$ and $\mathbf{m}^{(\ell)}$ what the attention layer and
-the MLP of block $\ell$ add to it. (:numref:`sec_what-attention-computes`
-counted blocks from 1 and wrote $\mathbf{h}^{(0)}$ for the embedding, so
-its index is ours plus one.) The final stream is then the embedding
-$\mathbf{e}_x$ of the input token $x$ plus 56 additions:
+我们像代码一样从 0 数块，到 $L - 1 = 27$，并看一个
+位置。令 $\mathbf{h}^{(\ell)}$ 为块 $\ell$ 之后的流，
+$\mathbf{a}^{(\ell)}$ 和 $\mathbf{m}^{(\ell)}$ 为块 $\ell$ 的注意力层
+和 MLP 加到它上的内容。（:numref:`sec_what-attention-computes`
+从 1 数块，并用 $\mathbf{h}^{(0)}$ 表示嵌入，因此
+它的下标比我们的大一。）最终的流于是是输入词元 $x$ 的嵌入
+$\mathbf{e}_x$ 加上 56 个加数：
 
 $$
 \mathbf{h}^{(L-1)} = \mathbf{e}_x + \sum_{\ell=0}^{L-1} \left(\mathbf{a}^{(\ell)} + \mathbf{m}^{(\ell)}\right).
 $$
 :eqlabel:`eq_lm_stream_sum`
 
-The identity holds for any network with skip connections and says nothing
-about how the blocks compute. Its use is that every term in it is a place
-where we can read or write. `d2l.intervene` names five such places in each
-block, which we call *sites*. The left half of :numref:`fig_lm_patching`
-shows them, and its right half belongs to :numref:`subsec_lm_patching`.
-`attn_out` and `mlp_out` are the two additions. `resid_mid` and
-`resid_post` are the stream after each of them, so that `resid_post` of
-block $\ell$ is $\mathbf{h}^{(\ell)}$. These are the four tensors of
-:numref:`subsec_lm_port_layerwise`. The fifth, `head_z`, is the input of
-the output projection $\mathbf{W}_o$ of the attention layer, where the
-outputs of the individual heads still lie side by side. A site is written
-as a pair such as `('resid_post', 14)`. The text works with `resid_post`,
-`attn_out` and `mlp_out`, and the other two wait for the exercises.
+这个恒等式对任何带跳跃连接的网络都成立，且对块如何
+计算一无所言。它的用处在于其中每一项都是一个可
+读写的位置。`d2l.intervene` 在每个块中命名五个这样的位置，我们称之为 *位点*（site）。
+:numref:`fig_lm_patching` 的左半展示它们，其右半属于 :numref:`subsec_lm_patching`。
+`attn_out` 和 `mlp_out` 是两个加数。`resid_mid` 和
+`resid_post` 是各自之后的流，使得块 $\ell$ 的 `resid_post` 是 $\mathbf{h}^{(\ell)}$。这是
+:numref:`subsec_lm_port_layerwise` 的四个张量。第五个 `head_z` 是
+注意力层输出投影 $\mathbf{W}_o$ 的输入，在那里
+各个头的输出仍并排。一个位点写成一对，如 `('resid_post', 14)`。正文使用 `resid_post`、
+`attn_out` 和 `mlp_out`，另外两个留到练习。
 
-![Activation patching. Left: the five sites at which `d2l.intervene` reads or overwrites one block. Right: the experiment that these sites serve. One activation is copied from the run on a corrupted prompt into the run on the clean prompt, and the change of the logit difference (LD) is measured at the final position. The shaded region is the part of the clean run that the patch can change: the same and later positions, in the blocks above.](../img/mdl-lm-pretrained-patching.svg)
+![激活补丁。左：`d2l.intervene` 读取或覆写一个块的五个位点。右：这些位点所服务的实验。一个激活从损坏提示的运行复制到干净提示的运行，并在最终位置测量 logit 差（LD）的变化。阴影区域是补丁可改变的干净运行部分：相同及更后的位置，在上面的块中。](../img/mdl-lm-pretrained-patching.svg)
 :label:`fig_lm_patching`
 
-The next cell implements the sites with PyTorch hooks, functions that a
-module calls before or after its `forward`. `d2l.intervene` returns a
-context manager. Inside its `with` block, every site listed in `record` is
-stored in `ctx.cache`, and every site in the dictionary `sites` is passed
-through the function given for it, whose return value takes the place of
-the activation. The smallest use is
-`with d2l.intervene(model, record=[site]) as ctx: model(X)`. Afterwards
-`ctx.cache[site]` is a list with one tensor for each forward pass made
-inside the block, of shape (batch, tokens, width). Most cells below make
-one pass and take `ctx.cache[site][0]`.
+下一个单元用 PyTorch 钩子实现这些位点，即模块在其 `forward` 之前或之后
+调用的函数。`d2l.intervene` 返回一个
+上下文管理器。在它的 `with` 块内，`record` 中列出的每个位点
+存入 `ctx.cache`，字典 `sites` 中的每个位点被
+传入为它指定的函数，其返回值取代
+激活。最小用法是
+`with d2l.intervene(model, record=[site]) as ctx: model(X)`。之后
+`ctx.cache[site]` 是一个列表，块内每次前向传播
+对应一个张量，形状为 (batch, tokens, width)。下面多数单元
+做一次传播并取 `ctx.cache[site][0]`。
 
-The class is long because hooks are fiddly, and most of it can be skimmed.
-One detail is worth knowing. The stream is not the output of any module,
-since the block's own `forward` does the adding. To overwrite the stream
-with a value $\mathbf{y}$ where it would have been $\mathbf{r}$, the hook
-shifts the output of the sublayer by $\mathbf{y} - \mathbf{r}$ and lets the
-block add as usual. Of the remaining arguments, `stop_after` ends a forward
-pass at a site when nothing above it is needed, and `record_grad` waits for
-:numref:`subsec_lm_atp`. Libraries such as TransformerLens offer these
-operations for many models. We write them out so that nothing stands
-between us and the activations.
+这个类很长，因为钩子琐碎，其中多数可略读。
+有一个细节值得知道。流不是任何模块的输出，
+因为块自己的 `forward` 做加法。要把流
+覆写为值 $\mathbf{y}$，原本是 $\mathbf{r}$，钩子
+把子层输出平移 $\mathbf{y} - \mathbf{r}$，并照常让块
+相加。其余参数中，`stop_after` 在不需要其上任何内容时于某位点结束一次前向
+传播，`record_grad` 等待
+:numref:`subsec_lm_atp`。TransformerLens 这类库为许多模型提供这些
+操作。我们写出来，使我们与激活之间
+不留任何东西。
 
 ```{.python .input #interpretability-intervene}
 %%tab pytorch
@@ -445,67 +438,63 @@ def intervene(model, sites=None, *, record=(), record_grad=False,
     return _Intervention(model, sites, record, record_grad, stop_after)
 ```
 
-What does one term of :eqref:`eq_lm_stream_sum` contribute to the output?
-The output layer of Qwen3-0.6B is an RMSNorm followed by the embedding
-matrix $\mathbf{E}$, which the model uses a second time as its output
-weights. RMSNorm (:numref:`subsec_rmsnorm`) divides a vector
-$\mathbf{v} \in \mathbb{R}^d$ by its root mean square
-$\rho(\mathbf{v}) = \sqrt{\tfrac{1}{d} \sum_i v_i^2 + \epsilon}$ and
-multiplies the result, coordinate by coordinate, with a learned gain
-$\boldsymbol{\gamma}$. The logit of token $t$ is therefore
+:eqref:`eq_lm_stream_sum` 的一项对输出贡献什么？
+Qwen3-0.6B 的输出层是一个 RMSNorm 接一个嵌入
+矩阵 $\mathbf{E}$，模型第二次用它作为输出
+权重。RMSNorm（:numref:`subsec_rmsnorm`）把向量
+$\mathbf{v} \in \mathbb{R}^d$ 除以其均方根
+$\rho(\mathbf{v}) = \sqrt{\tfrac{1}{d} \sum_i v_i^2 + \epsilon}$，并
+逐坐标乘以一个学习到的增益
+$\boldsymbol{\gamma}$。词元 $t$ 的 logit 因此是
 
 $$
 z_t = \frac{\mathbf{e}_t^\top (\boldsymbol{\gamma} \odot \mathbf{h}^{(L-1)})}{\rho(\mathbf{h}^{(L-1)})} = \sum_{\mathbf{p}} c_t(\mathbf{p}), \qquad c_t(\mathbf{p}) = \frac{\mathbf{e}_t^\top (\boldsymbol{\gamma} \odot \mathbf{p})}{\rho(\mathbf{h}^{(L-1)})},
 $$
 :eqlabel:`eq_lm_dla`
 
-where $\mathbf{e}_t$ is the row of $\mathbf{E}$ for token $t$ and the sum
-runs over the 57 parts $\mathbf{p}$ of :eqref:`eq_lm_stream_sum`: the
-embedding, 28 attention outputs and 28 MLP outputs. Once the denominator is
-fixed, the logit is linear in the stream. Each part then has a contribution
-$c_t(\mathbf{p})$ of its own, and the contributions add up to the logit
-exactly.
+其中 $\mathbf{e}_t$ 是 $\mathbf{E}$ 中词元 $t$ 的行，求和
+遍历 :eqref:`eq_lm_stream_sum` 的 57 个部分 $\mathbf{p}$：
+嵌入、28 个注意力输出和 28 个 MLP 输出。一旦分母
+固定，logit 对流是线性的。每个部分有
+自己的贡献 $c_t(\mathbf{p})$，且各贡献精确地
+加总为 logit。
 
-It is tempting to print the 57 contributions for " Paris" and to read off
-who wrote the answer. We shall not, because the list would mislead. A
-contribution counts only what a part writes directly into the output. A
-part that writes for the parts above it, say an early layer that works out
-which landmark is meant, may contribute next to nothing in this sense while
-the answer depends on it entirely. Contributions describe the last step of
-a computation. For the steps before it we need the interventions of
-:numref:`subsec_lm_patching`.
+打印 “ Paris” 的 57 个贡献并读出
+谁写了答案很诱人。我们不这么做，因为那份清单会误导。一个
+贡献只计一部分直接写入输出的内容。一个
+为其上部分而写的部分，比如解出指的是哪个地标的早期层，在这个意义上
+可能贡献微乎其微，而答案完全依赖它。贡献描述的是
+计算的最后一步。对此之前的步骤，我们需要
+:numref:`subsec_lm_patching` 的干预。
 
-The logit lens applies the same output layer to the stream after an
-earlier block:
+logit lens 把同样的输出层应用到更早的块之后的
+流上：
 
 $$
 \mathbf{z}^{(\ell)} = \frac{\mathbf{E}\, (\boldsymbol{\gamma} \odot \mathbf{h}^{(\ell)})}{\rho(\mathbf{h}^{(\ell)})}.
 $$
 :eqlabel:`eq_lm_lens`
 
-It is instructive to compare this with :eqref:`eq_lm_dla`. The numerator
-holds the contributions that have arrived by block $\ell$. Only the
-denominator differs: the lens divides by the size of the stream at block
-$\ell$, the model by its size at the end. The lens at block $\ell$ is thus
-the partial sum of the model's own contributions, multiplied by the
-positive number $\rho(\mathbf{h}^{(L-1)}) / \rho(\mathbf{h}^{(\ell)})$. A
-positive factor on all logits changes how confident the read-out looks. It
-cannot change the order of two tokens.
+把这与 :eqref:`eq_lm_dla` 比较很有启发。分子
+保留截至块 $\ell$ 已到达的贡献。只有分母
+不同：透镜除以块 $\ell$ 处流的大小，模型除以其在末尾的大小。块 $\ell$ 处的透镜因此
+是模型自身贡献的部分和，乘以
+正数 $\rho(\mathbf{h}^{(L-1)}) / \rho(\mathbf{h}^{(\ell)})$。作用于所有 logits 的
+正因子改变读出看起来有多自信。它
+不能改变两个词元的顺序。
 
-A case small enough to compute by hand shows both effects. Take $d = 2$,
-$\boldsymbol{\gamma} = \mathbf{1}$, $\epsilon = 0$ and
-$\mathbf{E} = \mathbf{I}$, an embedding $(1, 0)$ and a single block that
-adds $(0, 3)$. The final stream $(1, 3)$ has the root mean square
-$\sqrt{5} = 2.24$, so the logits are $(0.45, 1.34)$, the sum of the
-contributions $(0.45, 0)$ of the embedding and $(0, 1.34)$ of the block.
-The second token wins. The lens at the embedding sees $(1, 0)$, with root
-mean square $0.71$, and reads $(1.41, 0)$. It names the first token, as the
-partial sum $(0.45, 0)$ does, because the block that will decide otherwise
-has not written yet. The factor $2.24 / 0.71 = 3.2$ only makes the lens
-three times surer of its wrong answer.
+一个小到可手算的例子同时展示两种效应。取 $d = 2$、
+$\boldsymbol{\gamma} = \mathbf{1}$、$\epsilon = 0$ 和
+$\mathbf{E} = \mathbf{I}$，一个嵌入 $(1, 0)$ 和一个加
+$(0, 3)$ 的单块。最终流 $(1, 3)$ 的均方根为
+$\sqrt{5} = 2.24$，故 logits 为 $(0.45, 1.34)$，即嵌入贡献 $(0.45, 0)$ 与块贡献 $(0, 1.34)$ 之和。
+第二个词元胜出。嵌入处的透镜看到 $(1, 0)$，均方根
+$0.71$，读出 $(1.41, 0)$。它指出第一个词元，部分和 $(0.45, 0)$ 也如此，因为
+将判定否则的那个块尚未写入。因子 $2.24 / 0.71 = 3.2$ 只是让透镜
+对它错误的答案更确信三倍。
 
-The function `d2l.logit_lens` is :eqref:`eq_lm_lens` in code, computed in
-fp32.
+函数 `d2l.logit_lens` 是代码中的 :eqref:`eq_lm_lens`，以
+fp32 计算。
 
 ```{.python .input #interpretability-logit-lens}
 %%tab pytorch
@@ -524,13 +513,11 @@ def logit_lens(model, hidden):
     return F.linear(h, head.weight.float())
 ```
 
-How large is the factor in practice? The next cell records all 56
-additions and the stream after every block on eight prompts of the landmark
-list. It asserts that the 57 contributions to the logit of the correct city
-sum to that logit and that the lens at the last block returns the model's
-logits, and it prints the factor
-$\rho(\mathbf{h}^{(27)}) / \rho(\mathbf{h}^{(\ell)})$ at every fourth
-block.
+实际中这个因子有多大？下一个单元记录全部 56 个
+加数，以及在地标清单的八个提示上每个块之后的流。它断言对正确城市 logit 的 57 个
+贡献之和等于该 logit，且最后一个块处的透镜返回模型的
+logits，并在每隔四个块处打印因子
+$\rho(\mathbf{h}^{(27)}) / \rho(\mathbf{h}^{(\ell)})$。
 
 ```{.python .input #interpretability-dla-check}
 %%tab pytorch
@@ -557,20 +544,19 @@ print(pd.DataFrame(np.mean(ratios, 0)[None], index=['rho_27 / rho_l'],
     float_format='{:.1f}'.format))
 ```
 
-Both assertions pass. The stream grows about 55-fold from the first block
-to the last, and at block 20 it is still two and a half times too small. A
-lens at block 0 thus reports logits 55 times larger than the contribution
-of the same vector to the final logits. Its probabilities are far too
-sharp, and every measure built on probabilities, such as an entropy or a KL
-divergence, inherits the error. Ranks do not.
+两个断言都通过。流从第一个块到最后一个块
+增长约 55 倍，在块 20 处仍小了两倍半。块 0 处的
+透镜因此报告的 logits 比同一向量对最终 logits 的贡献大 55 倍。它的概率远太
+尖锐，每个建立在概率上的度量，如熵或 KL
+散度，都继承该误差。排名不会。
 
-### Logit Lens and Tuned Lens
+### Logit Lens 与 Tuned Lens
 :label:`subsec_lm_lenses`
 
-Now for the question of the introduction. We print the five most probable
-next tokens for the Eiffel prompt, and then, at every fourth block, the
-token that the logit lens puts first and the rank that it gives to
-" Paris".
+现在回到引言的问题。我们打印 Eiffel 提示的五个最可能的
+下一个词元，然后，每隔四个块，打印
+logit lens 排第一的词元以及它给 “ Paris” 的
+排名。
 
 ```{.python .input #interpretability-eiffel}
 %%tab pytorch
@@ -593,33 +579,32 @@ print(pd.DataFrame(lens_rows, columns=['block', 'logit-lens top-1',
     index=False))
 ```
 
-The model gives " Paris" a probability of 0.91. Through block 16 the lens
-has no idea of it: among some 150,000 tokens the city ranks in the
-thousands, and at the lowest blocks in the tens of thousands. At block 20
-it is third, and from block 24 on it is first. What the lens reads at the
-lowest blocks, " construction" and " substance", has nothing to do with
-towers or cities. So early, the last position knows little beyond its own
-token.
+模型给 “ Paris” 0.91 的概率。直到块 16，透镜
+对它毫无头绪：在约 150,000 个词元中，该城市排名在
+数千，在最低的块中在数万。在块 20
+它排第三，从块 24 起排第一。透镜在最低块读出的
+“ construction” 和 “ substance” 与
+塔或城市无关。所以在早期，最后一个位置对自己的
+词元之外知之甚少。
 
-Is the city really absent below block 20, or is it written in a form that
-the output layer cannot read? The logit lens assumes that every block
-writes in the coordinates in which the output layer reads, and nothing in
-training enforces that. The *tuned lens*
-:cite:`Belrose.Ostrovsky.McKinney.ea.2023` drops the assumption. For each
-block it learns an affine map, a *translator*, which is applied to the
-stream before the output layer,
+城市真的在块 20 以下缺席，还是写成了输出层
+无法读取的形式？logit lens 假设每个块
+都在输出层读取的坐标中写入，而训练中没有任何东西
+强制这一点。*tuned lens*
+:cite:`Belrose.Ostrovsky.McKinney.ea.2023` 去掉这个假设。它为每个
+块学习一个仿射映射，一个*翻译器*（translator），应用到输出层之前的
+流上，
 
 $$
 \mathbf{h}^{(\ell)} \mapsto \mathbf{h}^{(\ell)} + \mathbf{A}_\ell \mathbf{h}^{(\ell)} + \mathbf{b}_\ell,
 $$
 
-and it trains $\mathbf{A}_\ell$ and $\mathbf{b}_\ell$ on ordinary text so
-that the lens's distribution over the next token comes close, in KL
-divergence, to the final distribution of the model. Both start at zero, so
-training starts from the logit lens. A translator can correct the scale and
-a change of coordinates. It cannot do the work of the blocks above it,
-except for the part of that work that happens to be an affine function of
-the stream at the same position.
+并在普通文本上训练 $\mathbf{A}_\ell$ 和 $\mathbf{b}_\ell$，使
+透镜对下一个词元的分布在 KL
+散度意义下接近模型的最终分布。两者都从零开始，因此
+训练从 logit lens 开始。翻译器能纠正尺度
+和坐标变换。它不能做其上各块的工作，
+除非那部分工作恰好是同一位置上流的仿射函数。
 
 ```{.python .input #interpretability-tuned-lens}
 %%tab pytorch
@@ -703,9 +688,9 @@ class TunedLens(nn.Module):
         return losses
 ```
 
-Fitting the 27 translators takes 250 steps on a million tokens of
-FineWeb-Edu and belongs to the regeneration run. Your run loads the result
-and prints the hash of its file.
+拟合 27 个翻译器在一百万个 FineWeb-Edu 词元上需要 250 步，
+属于再生运行。你的运行加载结果
+并打印其文件的哈希。
 
 ```{.python .input #interpretability-tuned-lens-fit}
 %%tab pytorch
@@ -727,17 +712,14 @@ else:
 lens.requires_grad_(False);
 ```
 
-One prompt is an anecdote. We repeat the measurement on all 40 prompts of
-the list, "The X is located in the city of" for 40 landmarks X in 25
-cities. Each row of the list also names a second landmark in another city,
-which we need from :numref:`subsec_lm_patching` on. The cell keeps a row
-only if the model answers it correctly and tells the two landmarks apart:
-the logit of the right city minus that of the other city, the `LD` of the
-code, must fall by at least 2 when the landmark is exchanged. For each lens
-the cell finds the first block at which the median rank of the correct city
-is 10 or better. The interval comes from a bootstrap
-(:numref:`sec_lm_eval_suites`) that resamples cities and not prompts, since
-two landmarks in Paris share their answer.
+一个提示只是轶事。我们在清单的全部 40 个提示上重复测量，
+对 25 座城市中的 40 个地标 X 用 “The X is located in the city of”。每一行
+还命名另一座城市的第二个地标，
+我们从 :numref:`subsec_lm_patching` 起需要它。只有当模型正确回答且把两个地标区分开时，该单元才保留一行：
+正确城市的 logit 减去另一个城市的 logit，代码中的 `LD`，在地标交换时必须至少下降 2。对每个透镜，
+该单元找到正确城市的中位排名达到 10 或更好的第一个块。区间来自
+bootstrap（:numref:`sec_lm_eval_suites`），重采样城市而非提示，因为
+Paris 中的两个地标共享答案。
 
 ```{.python .input #interpretability-lens-compare}
 %%tab pytorch
@@ -776,17 +758,15 @@ for name, R in ranks.items():
         print(f'  full run: {FULL[key]}')
 ```
 
-The city becomes readable at block 22 under the logit lens and at block 20
-under the tuned lens, and the two intervals do not overlap. A bootstrap
-over as few as 25 clusters tends to understate the spread, so both
-intervals are somewhat too narrow. The conclusion does not hang on their
-last digit: under either lens the answer cannot be read at the last
-position during the first two thirds of the network, and training the lens
-gains two blocks.
+在 logit lens 下城市在块 22 变得可读，在 tuned lens 下在块 20 可读，两个区间不
+重叠。在少至 25 个簇上的 bootstrap 倾向于低估
+离散，因此两个区间都略窄。结论不依赖于
+末位数字：在任一透镜下，在网络的前三分之二期间，答案无法在最后
+位置读出，而训练透镜多得两个块。
 
-The plot shows the whole course, together with a second quantity: the KL
-divergence from the final distribution of the model to that of each lens,
-averaged over the positions of 200 held-out documents.
+该图展示整个过程，连同第二个量：从模型的最终分布到每个透镜分布的 KL
+散度，在 200 个留出文档的各位置上
+取平均。
 
 ```{.python .input #interpretability-lens-kl}
 %%tab pytorch
@@ -820,9 +800,9 @@ d2l.plot(list(range(L - 1)), [KL[n][:, 0] for n in KL] + [
          fmts=('C0-', 'C1-', 'C0:', 'C0:', 'C1:', 'C1:'))
 ```
 
-A logarithmic axis is hard to read to within a factor of two, so the next
-cell prints three points of each curve: the first block, the middle of the
-network, and the last block but one.
+对数轴难以读到因子二以内，因此下一个
+单元打印每条曲线的三个点：第一个块、网络中段、倒数第二个
+块。
 
 ```{.python .input #interpretability-lens-numbers}
 %%tab pytorch
@@ -834,49 +814,44 @@ for name in LENSES:
               f'{KL[name][l, 0]:.2f}' for l in (0, 14, 26)) + ' nats')
 ```
 
-The left panel shows the median rank of the correct city (solid) and its
-quartiles (dashed), on a logarithmic axis with rank 1 at the top. Below
-block 20 the tuned lens ranks the city far better than the logit lens, and
-still far from well. At block 14 the median rank is 260 under the tuned
-lens and about 18,000 under the logit lens. Neither is a rank at which
-anybody would say that the lens reads the city. The translators of the
-tuned lens have removed what was a matter of coordinates. What remains, we
-suspect, is computation that has not happened yet, and
-:numref:`subsec_lm_patching` will put the suspicion to a test.
+左图显示正确城市的中位排名（实线）及其
+四分位（虚线），对数轴，排名 1 在顶部。块 20 以下，tuned lens 把城市排名远好于 logit lens，
+但仍远非良好。在块 14，中位排名在 tuned lens 下为 260，在 logit lens 下约 18,000。两者都不是
+任何人会说透镜读出了城市的排名。tuned lens 的
+翻译器已去掉原本属于坐标的东西。剩下的，我们
+猜想，是尚未发生的计算，
+:numref:`subsec_lm_patching` 将检验这个猜想。
 
-The right panel shows the KL divergence in nats. Its 95% intervals over
-documents, the dotted lines, are so narrow that they hide behind the
-curves. The tuned lens is closer to the final distribution at every block:
-3.4 nats against 11 at block 0, 2.1 against 6.1 at block 14, and 0.2
-against 0.4 one block before the end. It has to be closer. It was trained
-to minimize this very quantity, and with zero weights it is the logit lens.
-The gap between the two curves is therefore no finding. Part of it is the
-scale error of the logit lens that we computed above. Ranks, on the left,
-do not see the scale.
+右图显示 nats 中的 KL 散度。它在文档上的 95% 区间，
+虚点线，窄到躲在曲线后面。tuned lens 在每个块都更接近最终分布：
+块 0 处 3.4 nats 对 11，块 14 处 2.1 对 6.1，末块之前 0.2
+对 0.4。它必须更接近。它训练来最小化这个量本身，且零权重时它就是 logit lens。
+因此两条曲线之间的差距不是发现。它的一部分是
+上面算出的 logit lens 的尺度误差。左边的排名
+看不到尺度。
 
-Both lenses are read-outs of activations. They show at which depth an
-answer can be decoded. They are silent on which component put it there, and
-on whether the model itself reads it in this way.
+两个透镜都是激活的读出。它们显示答案在哪个深度
+可被解码。它们对哪个组件把它放在那里、以及
+模型自己是否以这种方式读取它保持沉默。
 
-### Linear Probes and Control Tasks
+### 线性探测与控制任务
 :label:`subsec_lm_probes`
 
-A lens reads the model's own prediction. A *probe*, a linear classifier fit
-to the activations of a frozen model (:numref:`subsec_lm_icl_vs_probe`),
-reads anything that we have labels for. The classic question for a probe is
-whether a model that was trained only to predict the next token knows
-grammar. If the stream at some block records whether a word is a noun or a
-verb, a linear classifier should be able to read the part of speech from
-it.
+透镜读取模型自己的预测。一个 *探测*（probe），即在冻结模型的激活上
+拟合的线性分类器（:numref:`subsec_lm_icl_vs_probe`），
+读取任何我们有标签的东西。探测的经典问题是
+一个只为预测下一个词元而训练的模型是否懂
+语法。如果某个块的流记录一个词是名词还是动词，线性分类器应当能从
+中读出词性。
 
-Our labels come from the English Web Treebank
-:cite:`Silveira.Dozat.DeMarneffe.ea.2014` in its Universal Dependencies
-version (CC BY-SA 4.0), in which every word carries a part-of-speech tag
-such as NOUN, VERB or ADP. The cell reads every tenth sentence of the
-training split and every fifth of the other two and runs the model on
-them. It keeps two vectors per word, both taken at the last token of the
-word: the token embedding, which knows nothing of the context, and the
-stream after block 14, halfway up.
+我们的标签来自 English Web Treebank
+:cite:`Silveira.Dozat.DeMarneffe.ea.2014` 的 Universal Dependencies
+版本（CC BY-SA 4.0），其中每个词带一个词性
+标签，如 NOUN、VERB 或 ADP。该单元读取训练
+划分的每第十个句子、另外两个划分的每第五个，并在
+其上运行模型。它为每个词保留两个向量，都取在词的最后一个词元：
+词元嵌入（对上下文一无所知），和块 14 之后的
+流，位于中部。
 
 ```{.python .input #interpretability-probe-data}
 %%tab pytorch
@@ -899,25 +874,23 @@ print(f'unseen in training: {len(unseen) / len(test_types):.2f} of the test '
       'of the test words')
 ```
 
-This gives about 20,000 words for fitting and 5,000 each for choosing the
-weight decay and for testing. Almost half of the distinct words of the test
-set never occur in the training set. They are rare words, however, and make
-up only a fifth of the running text.
+这提供约 20,000 个词用于拟合，5,000 个用于
+选择权重衰减、5,000 个用于测试。测试集中不同词
+的近半从未出现在训练集。然而它们是稀有词，仅占运行
+文本的五分之一。
 
-A probe that reaches a high accuracy has shown less than it seems. Most
-words have one usual tag, so a classifier can score well by recognizing
-words, without any grammar in the representation.
-:citet:`Hewitt.Liang.2019` proposed a test. In a *control task* every
-distinct word, or word *type*, is assigned a tag at random, once and for
-all of its occurrences. These tags mean nothing, so a probe can learn them
-only by memorizing which word is which. The *selectivity* of a probe is its
-accuracy on the real task minus its accuracy on the control task, that is,
-the part of its success that memorization does not explain. We fit a
-multinomial logistic regression to each of the two representations, for
-the real tags and for five control tasks. Beside the probes stands a
-baseline that is all memory, a *lookup table*: for each word type it
-returns the most frequent tag that the type had in training. Intervals
-resample sentences.
+达到高准确率的探测所显示的比看上去少。多数
+词有一个惯常标签，分类器可以通过识别词得高分，
+而不需要表征中有任何语法。:citet:`Hewitt.Liang.2019` 提出一个检验。在 *控制任务* 中，每个
+不同的词，或词 *type*，被随机分配一个标签，一次性地为
+其所有出现。这些标签毫无意义，探测只能
+靠记住哪个词是哪个来学习。一个探测的 *选择性* 是它
+在真实任务上的准确率减去在控制任务上的准确率，即
+记忆无法解释的成功部分。我们对两种表征各拟合
+多项逻辑回归，针对真实标签和五个控制任务。探测旁边
+立着一个纯记忆的基线，一个 *查找表*：对每个词 type
+返回训练中该 type 最频繁的标签。区间
+重采样句子。
 
 ```{.python .input #interpretability-probe}
 %%tab pytorch
@@ -988,66 +961,63 @@ if FULL is not None:
     print('full run:', json.dumps(FULL['probe'], indent=1))
 ```
 
-The first surprise is in the first two rows. NOUN, the most frequent tag,
-covers 16% of the test words, and a probe on the bare token embedding
-reaches 0.88. Does the embedding encode grammar, then? The lookup table,
-the row "majority tag per type", encodes nothing and reaches 0.80. It even
-scores higher on the control task, 0.83, than on the real one, and its
-selectivity is negative. The reason is simple. A random tag is a function
-of the word, so the table reproduces it for every word that it has seen. A
-real tag depends on the sentence: *run* is a noun in one and a verb in the
-next. A lookup table is better at nonsense than at grammar.
+第一个惊喜在前两行。NOUN，最频繁的标签，
+覆盖测试词的 16%，在裸词元嵌入上的探测
+达到 0.88。那么嵌入编码语法吗？查找表，
+“majority tag per type” 这一行，什么也不编码，达到 0.80。它在控制任务上的得分 0.83 甚至
+高于真实任务，且选择性为负。原因很简单。随机标签是词
+的函数，表对它见过的每个词都重现它。真实标签
+依赖句子：*run* 在一个里是名词、在另一个里是动词。
+查找表擅长胡言乱语，不擅长语法。
 
-The stream at block 14 raises the accuracy by four points, to 0.92. If
-accuracy were all we had, we would conclude that the context adds little.
-The control task says otherwise. Its accuracy falls from 0.77 on the
-embedding to 0.51 at block 14. The stream has mixed in the context: it has
-become a worse record of which word stands at a position, and a better
-record of what the word does there. Selectivity rises from 0.11 to 0.41, a
-difference of 0.30 with an interval of 0.29 to 0.31. Accuracy barely
-separates the two representations. Selectivity does.
+块 14 的流把准确率提高四个点，到 0.92。如果
+只有准确率，我们会得出上下文贡献很少的结论。
+控制任务说并非如此。其准确率从嵌入上的 0.77
+降到块 14 的 0.51。流已混入上下文：它
+变成对哪个词在某位置更差的记录，对该词在那里
+做什么更好的记录。选择性从 0.11 升到 0.41，
+差 0.30，区间 0.29 到 0.31。准确率几乎
+不区分两种表征。选择性做到。
 
-Even a selective probe is evidence about activations only. It shows that
-the tag can be read from the stream by a linear map. Whether any later
-block reads it there, the probe cannot say, and to find out we must
-intervene. Before we do, note the simplest probe of all. For two classes
-it is the projection on the difference between the two class means, which
-needs no fitting. We use this direction twice below, once to detect and
-once to steer.
+即使是有选择性的探测也只是关于激活的证据。它显示
+标签可由线性映射从流中读出。后面任何
+块是否在那里读取它，探测无法说，要查明我们必须
+干预。在此之前，注意最简单的探测。对两个类别，
+它是投影到两个类均值之差上，不需要
+拟合。我们下面用这个方向两次，一次检测、一次
+引导。
 
-## Activation Patching
+## 激活补丁
 
-### Clean and Corrupted Runs
+### 干净与损坏的运行
 :label:`subsec_lm_patching`
 
-An intervention takes three decisions: which behavior to measure, which
-activation to change, and what to change it to. The ablations of
-:numref:`sec_what-attention-computes` set a component to zero. That shows
-whether the component is needed, and it also pushes the stream to values
-that it never takes in ordinary operation. *Activation patching* replaces
-an activation by the value that it has on another input. The model then
-stays within its ordinary range, and the experiment isolates whatever
-differs between the two inputs.
+一个干预需要三个决定：测量哪个行为、改变哪个
+激活、把它改成什么。:numref:`sec_what-attention-computes` 的
+消融把一个组件置零。这显示该组件是否必要，也
+把流推到普通操作中从不取的值。*激活补丁* 把
+一个激活替换为它在另一个输入上的值。模型于是
+保持在常规范围内，实验分离出
+两个输入之间的任何差异。
 
-For recall, the two inputs are a *clean* prompt, "The Eiffel Tower is
-located in the city of", and a *corrupted* prompt, "The Colosseum is
-located in the city of". They differ only in the landmark, which this
-literature calls the *subject* of the prompt (:numref:`fig_lm_patching`,
-right). We measure the behavior by the *logit difference* at the final
-position,
+提醒一下，两个输入是一个 *干净* 提示 “The Eiffel Tower is
+located in the city of”，和一个 *损坏* 提示 “The Colosseum is
+located in the city of”。它们只在地标上不同，这一
+文献称之为提示的 *主语*（:numref:`fig_lm_patching`，
+右）。我们用最终位置的 *logit 差* 测量行为，
 
 $$
 \mathrm{LD} = z_{\textrm{Paris}} - z_{\textrm{Rome}},
 $$
 
-in which each city stands for its first token, and Rome is the city of the
-corrupted prompt. LD is large and positive in the clean run and large and
-negative in the corrupted run. Now we run the clean prompt again and, at
-one site $s$ and at some of the positions, overwrite the activation
-$\mathbf{v}_s$ with the value $\mathbf{v}_s^{\mathrm{x}}$ that it had in
-the corrupted run. The *patching effect* is the logit difference that is
-lost, and the *normalized effect* divides it by the whole distance between
-the two runs:
+其中每个城市代表它的第一个词元，Rome 是
+损坏提示的城市。LD 在干净运行中大且为正，在
+损坏运行中大且为负。现在我们再次运行干净提示，在
+某个位点 $s$ 和某些位置，用它在
+损坏运行中的值 $\mathbf{v}_s^{\mathrm{x}}$ 覆写激活
+$\mathbf{v}_s$。*补丁效应* 是损失的
+logit 差，*归一化效应* 把它除以
+两个运行之间的整个距离：
 
 $$
 \mathrm{PE}(s) = \mathrm{LD}(\textrm{clean}) - \mathrm{LD}(\textrm{clean},\ \mathbf{v}_s \leftarrow \mathbf{v}_s^{\mathrm{x}}), \qquad
@@ -1055,43 +1025,43 @@ $$
 $$
 :eqlabel:`eq_lm_patch`
 
-An NE of 0 means that the patch made no difference, and an NE of 1 that it
-did all the damage that replacing the whole prompt would do. One case can
-be predicted. If we patch `resid_post` of some block at *every* position,
-everything above that block computes on the corrupted stream, the output is
-that of the corrupted run, and NE is 1. A complete cut through the network
-recovers the total effect. Do the effects of the single sites of a cut add
-up to 1 as well?
+NE 为 0 意味着补丁无差别，NE 为 1 意味着它
+造成了替换整个提示会造成的全部损害。有一种情况可
+预测。如果我们在*每个*位置补丁某个块的 `resid_post`，
+该块之上的一切都在损坏流上计算，输出是
+损坏运行的输出，NE 为 1。穿过网络的完整切口
+恢复总效应。一个切口的单个位点的效应也
+加总为 1 吗？
 
-Let us consider the smallest case: two sites $a$ and $b$ that are 1 in the
-clean run and 0 in the corrupted run. If the output is the product $ab$, an
-AND, patching either site alone destroys it. Each site has NE 1, and the
-two effects sum to 2 where the joint effect is 1. If the output is
-$\max(a, b)$, an OR, patching either site alone changes nothing. Each site
-has NE 0, and the joint effect is still 1. So the effects of single sites
-need not add. They count twice what two sites compute together, and they
-miss what one site can do in place of another. Copying from the corrupted
-run into the clean one, as we do, is called *noising*, and it tests whether
-a site is necessary. The opposite direction, *denoising*, copies clean
-activations into the corrupted run and tests whether a site is sufficient.
-There the two cases change roles :cite:`Heimersheim.Nanda.2024`.
+考虑最小情况：两个位点 $a$ 和 $b$，干净运行中为 1，
+损坏运行中为 0。如果输出是积 $ab$，一个 AND，单独
+补丁任一位点都破坏它。每个位点 NE 为 1，两个
+效应之和为 2，而联合效应为 1。如果输出是
+$\max(a, b)$，一个 OR，单独补丁任一位点都不改变什么。每个位点
+NE 为 0，联合效应仍为 1。所以单个位点的
+效应不一定加总。它们把两个位点一起计算的
+东西算了两次，并漏掉一个位点能替代另一个的东西。从
+损坏运行复制到干净运行，如我们所做，称为 *noising*，检验一个
+位点是否必要。相反方向 *denoising* 把干净
+激活复制到损坏运行，检验一个位点是否充分。
+那里两种情况互换角色 :cite:`Heimersheim.Nanda.2024`。
 
-The corrupted prompt needs as much care as the metric. Meng et al.
-corrupted the subject by adding noise to its embeddings, which gives the
-model an input unlike any text. Later studies replace tokens by other
-tokens of the same kind
-:cite:`Wang.Variengien.Conmy.ea.2023,Zhang.Nanda.2024`, as we do. Three
-rules went into our list of pairs. The two prompts differ in one thing
-only, the landmark, or we could not say what an effect is an effect of. The
-two landmarks have the same number of tokens, so that positions correspond.
-And no two cities of the list begin with the same token: for New York and
-New Delhi the logit difference would compare " New" with itself.
+损坏提示需要与度量同样的谨慎。Meng et al.
+通过给主语的嵌入加噪声来损坏它，这给
+模型一个不同于任何文本的输入。后来的研究用同类的其他
+词元替换词元
+:cite:`Wang.Variengien.Conmy.ea.2023,Zhang.Nanda.2024`，如我们所做。三条
+规则进入我们的对清单。两个提示只在
+一件事上不同，地标，否则我们无法说效应是什么的效应。两个
+地标词元数相同，以便位置对应。
+且清单中没有两个城市以同一词元开头：对 New York 和
+New Delhi，logit 差会把 “ New” 与自身比较。
 
-The next cell collects the pairs that passed the test of
-:numref:`subsec_lm_lenses` and sorts the tokens of each prompt into eight
-classes of positions. The tokens of the subject before its last are pooled
-into one class. The last token of the subject is a class of its own, and so
-is each of the six tokens of " is located in the city of".
+下一个单元收集通过 :numref:`subsec_lm_lenses` 检验的对，
+并把每个提示的词元分入八个位置
+类。主语最后一个之前的词元合并为
+一类。主语的最后一个词元自成一类，其“ is located in the city of”的六个词元各自
+也是。
 
 ```{.python .input #interpretability-recall-pairs}
 %%tab pytorch
@@ -1126,19 +1096,18 @@ print('pairs per prompt length: ' + ', '.join(
     f'{T} tokens {len(by_length[T])}' for T in sorted(by_length)))
 ```
 
-All 40 pairs are kept. The mean logit difference is 8.6 on the clean
-prompts and $-8.9$ on the corrupted ones, so exchanging the landmark moves
-it by about 17.5. The prompts have 9 to 12 tokens.
+全部 40 对都保留。干净提示上的平均 logit 差为 8.6，损坏提示上为
+$-8.9$，因此交换地标移动它约 17.5。提示有 9 到 12 个词元。
 
-### The Patching Map
+### 补丁图
 
-We patch three kinds of site, `resid_post`, `attn_out` and `mlp_out`, at
-each of the 28 blocks and each of the eight classes of positions. This
-makes 672 patched runs per pair. `patched_ld` runs them in batches: one
-forward pass serves one site, with all pairs of one prompt length and all
-eight classes. After the sweep the cell checks the two cases that we can
-predict at every block, the complete cut with NE 1 and a patch that copies
-nothing with NE 0.
+我们补丁三种位点，`resid_post`、`attn_out` 和 `mlp_out`，在
+28 个块各自和八个位置类各自。这
+每对产生 672 次补丁运行。`patched_ld` 分批运行：一次
+前向传播服务一个位点，含一个提示长度的所有对和所有
+八个类。扫描后，单元检查我们可在每个块
+预测的两种情况，NE 为 1 的完整切口和不复制
+任何东西的 NE 为 0 的补丁。
 
 ```{.python .input #interpretability-patch}
 %%tab pytorch
@@ -1191,13 +1160,12 @@ print(f'effect tensor {NE.shape} (kinds, blocks, positions, pairs)')
 print(f'{NE.size:,} patched forwards, {NE[..., 0].size} per pair')
 ```
 
-Before the map, we settle the question left by the AND and OR example. We
-expect the effect to sit at the subject in the lower blocks, where nothing
-else distinguishes the two prompts, and at the final position in the upper
-blocks, where the answer is read. Let us call the first block at which the
-final position has a larger effect than the last token of the subject the
-*handover* block. Both positions matter there, so we patch each of the two
-alone and then both together.
+在地图之前，我们解决 AND 和 OR 例子留下的问题。我们
+预期效应在低块处落在主语上，那里没有
+其他东西区分两个提示，在高块处落在最终位置，那里
+答案被读出。称最终位置效应大于主语最后
+词元的第一个块为 *handover* 块。两个位置在那里都重要，因此我们单独
+补丁两者各自、再一起补丁。
 
 ```{.python .input #interpretability-patch-additivity}
 %%tab pytorch
@@ -1217,22 +1185,20 @@ print(f'block {handover}: NE(subject last) {mean[0, handover, SUBJ_LAST]:.2f}'
       f'NE(both) {float(both.mean()):.2f}')
 ```
 
-The handover is at block 20. The single effects, 0.11 and 0.55, sum to
-0.66, and the joint patch gives 0.68. Here, then, the effects do add, to
-within 0.02. The example showed that this cannot be assumed, and it took
-one more run to find out. That the joint effect is 0.68 and not 1 has a
-plain reason: the two positions are not a complete cut. At block 20 the
-rest of the effect still sits on the earlier tokens of the subject and at
-" in".
+handover 在块 20。单个效应 0.11 和 0.55，之和
+0.66，联合补丁给出 0.68。那么这里效应确实加总，误差
+0.02 内。例子显示这不能假设，查明需要
+再运行一次。联合效应为 0.68 而非 1 有
+简单原因：两个位置不是完整切口。在块 20，效应的
+其余仍在主语的早期词元和 “ in” 上。
 
-The next two cells give the map, first in numbers and then as a picture.
-Look at the picture first. The printed lines are the numbers that the
-paragraphs below the picture quote. They begin with the entries of the map
-(the printout calls them cells) whose effect is reliably large: the lower
-end of a 95% bootstrap interval over cities exceeds a threshold. The
-threshold is 0.5 for the stream and for attention, and 0.1 for the MLPs, of
-which no single one was expected to carry much. The remaining lines are
-explained as we use them.
+下两个单元给出地图，先数字后图。
+先看图。打印的行是图下段落
+引用的数字。它们从效应可靠地大的地图条目
+开始（输出称之为 cell）：在城市上的 95% bootstrap 区间
+下界超过阈值。阈值对流和注意力为 0.5，对
+MLP 为 0.1，其中没有单个被预期携带多少。其余行
+随使用解释。
 
 ```{.python .input #interpretability-patch-map}
 %%tab pytorch
@@ -1285,121 +1251,113 @@ for ax in d2l.plt.gcf().axes[:len(KINDS)]:  # the names read vertically
 d2l.plt.gcf().axes[-1].set_ylabel('mean NE');  # the colour bar
 ```
 
-Each panel has the 28 blocks as rows and the eight classes of positions as
-columns, and its color is the mean NE over the 40 pairs. Negative means are
-drawn as zero.
+每个面板以 28 个块为行、八个位置类为
+列，颜色是 40 对上的平均 NE。负值
+画为零。
 
-We start with `resid_post`, on the left. Its dark entries form two bands
-and little else. Up to block 19 the effect sits on the subject, and from
-block 20 on it sits at the final position, " of". Of the five tokens in
-between, only " in" shows at all, as a faint column from block 20 on. The
-bootstrap interval of the handover consists of block 20 alone. Block 20 is
-also where the tuned lens first read the city. The lens was right, then,
-about when the answer arrives at the last position. It is the map that
-tells us so.
+我们从左边的 `resid_post` 开始。它的暗色条目形成两条带，
+别无其他。到块 19，效应在主语上，从
+块 20 起在最终位置，“ of”。中间五个词元中，只有 “ in” 有所显示，从块 20 起是一条
+淡淡的竖带。handover 的 bootstrap 区间只含块 20。块 20 也
+是 tuned lens 首次读出城市之处。那么透镜对
+答案何时到达最后位置是对的。是地图告诉我们。
 
-Two cautions apply to the band at the subject. First, its large values at
-blocks 0 to 3 teach us nothing. Overwriting the stream of a subject token
-just above the embedding is nearly the same as typing the other landmark.
-Second, the printed list ends at block 3, although the band in the plot
-runs down to block 19. The reason is that the effect of the subject is
-divided among its tokens. Through blocks 0 to 19 the two subject classes
-together have an NE near 1 (median 0.97 over the pairs), and neither class
-alone stays reliably above 0.5.
+对主语上的带有两点告诫。第一，它在块 0 到 3 的
+大值不教我们什么。覆写一个主语词元的流，就在
+嵌入上方，几乎等同于键入另一个地标。
+第二，打印的清单到块 3 结束，而图中的带
+一直到块 19。原因是主语的效应
+分摊到它的词元。从块 0 到 19，两个主语类
+合计 NE 接近 1（对上中位 0.97），且没有单类
+单独可靠地保持在 0.5 以上。
 
-Nor is the division the same for all pairs. In 17 pairs more than two
-thirds of the effect lies on the earlier tokens, as for the Bolshoi Theatre
-and the Shibuya Crossing. In 11 pairs it lies on the last token, as for Big
-Ben and the Pantheon, and the other 12 fall in between. It is tempting to
-look for a rule, for instance that the effect sits on the word that tells
-one landmark from another. The pairs do not bear it out. The White House
-and the Western Wall end in a generic word, as the Bolshoi Theatre does,
-and have their effect on that last word. A column of the map pools tokens
-that play different roles in different prompts, and its mean describes
-neither kind.
+分摊对所有对也不相同。在 17 对中，超过三分之二
+的效应在早期词元上，如 Bolshoi Theatre 和 Shibuya Crossing。在 11 对中，它在最后一个词元上，如 Big
+Ben 和 Pantheon，另外 12 对落在中间。找
+一条规则很诱人，例如效应在区分一个地标与另一个的词上。这些对不
+证实它。The White House 和 the Western Wall 以一个通用词结尾，如 Bolshoi Theatre，
+且把效应放在那个最后的词上。地图的一列合并在不同提示中
+扮演不同角色的词元，其均值
+两类都不描述。
 
-How does the information get from the subject to the final position?
-Positions interact only through attention, so the middle panel should show
-it, and it does. One entry stands out at the final position, at block 20,
-with a mean NE of 0.42 (interval 0.38 to 0.47). The next largest attention
-layers at that position have 0.14 and 0.09. A single attention layer has by
-far the largest share, three times that of any other. It does not do the
-moving alone: its patch removes well under half of the logit difference.
-:citet:`Geva.Bastings.Filippova.ea.2023` describe the same sequence in
-other models: a representation of the subject is built up at the subject's
-own position, and attention in the upper part of the network extracts the
-attribute from there to the last position.
+信息如何从主语到最终位置？
+位置只通过注意力交互，因此中间面板应显示
+它，且确实。一个条目在最终位置、块 20 处突出，
+平均 NE 0.42（区间 0.38 到 0.47）。该位置上下一个最大的注意力
+层为 0.14 和 0.09。单个注意力层远占
+最大份额，是其他任何的三倍。它不单独做
+移动：其补丁移除的 logit 差远不到一半。
+:citet:`Geva.Bastings.Filippova.ea.2023` 在其他模型中描述同样的序列：
+主语的表征在主语自己的
+位置建立，网络上部的注意力把
+属性从那里提取到最后位置。
 
-The right panel is the quiet one. An MLP output passes its threshold of
-0.1 only at the tokens of the subject in blocks 0 to 2 and at the final
-position in blocks 21 and 22. The causal tracing of Meng et al. located
-factual recall in the MLPs of the middle blocks, at the last token of the
-subject, and our map shows no such band. The two results do not contradict
-each other. We replace the output of one MLP while the other 27 still
-compute on the clean subject. If several of them can supply the fact,
-single patches hide them all, as in the OR example. Meng et al. restored a
-window of several adjacent layers, in the denoising direction, after a
-different corruption and in a different model. Our map shows where single
-sites are necessary. It does not show where a fact is stored.
+右图是安静的。一个 MLP 输出仅在块 0 到 2 的主语
+词元和块 21、22 的最终
+位置超过 0.1 阈值。Meng et al. 的因果追踪把
+事实回忆定位在中间块的 MLP，在主语的最后
+词元，而我们的地图无此带。两个结果不
+矛盾。我们替换一个 MLP 的输出，而其他 27 个仍在
+干净主语上计算。如果其中若干能提供该事实，
+单个补丁把它们全隐藏，如 OR 例子。Meng et al. 在
+不同损坏和不同模型中、以 denoising 方向恢复几个相邻层的一个
+窗口。我们的地图显示单个
+位点在哪里必要。它不显示事实存储在哪里。
 
-One entry is clearly negative: the MLP of the last block at the final
-position, with $-0.17$. Giving this MLP the output that it had in the
-corrupted run *raises* the logit difference. The simplest reading is that
-the last MLP dampens whichever city leads, so that the copy taken from the
-Rome prompt dampens Rome.
+一个条目明显为负：最后一个块的 MLP 在最终
+位置，$-0.17$。给这个 MLP 它在
+损坏运行中的输出*提高*了 logit 差。最简单的解读是
+最后一个 MLP 抑制领先的任何城市，使从
+Rome 提示取的副本抑制 Rome。
 
-### Attribution Patching
+### 归因补丁
 :label:`subsec_lm_atp`
 
-The map took 672 forward passes per pair, for three kinds of site and
-coarse classes of positions. Single heads or single positions would
-multiply that number, and a larger model multiplies the cost of each pass.
-*Attribution patching* :cite:`Nanda.2023` estimates all effects from three
-passes.
+地图每对需要 672 次前向传播，针对三种位点和
+粗位置类。单个头或单个位置会
+乘以这个数，更大的模型乘以每次传播的成本。
+*归因补丁* :cite:`Nanda.2023` 用三次
+传播估计所有效应。
 
-Fix a site, and regard the logit difference of the clean run as a function
-$g(\mathbf{v})$ of the value at that site, with everything below the site
-as in the clean run. The patching effect is
-$g(\mathbf{v}^{\mathrm{c}}) - g(\mathbf{v}^{\mathrm{x}})$, where
-$\mathbf{v}^{\mathrm{c}}$ and $\mathbf{v}^{\mathrm{x}}$ are the clean and
-the corrupted value. A first-order expansion of $g$ around the clean value
-gives
+固定一个位点，把干净运行的 logit 差看作
+该位点上值的函数 $g(\mathbf{v})$，该位点以下
+如干净运行。补丁效应是
+$g(\mathbf{v}^{\mathrm{c}}) - g(\mathbf{v}^{\mathrm{x}})$，其中
+$\mathbf{v}^{\mathrm{c}}$ 和 $\mathbf{v}^{\mathrm{x}}$ 是干净和
+损坏的值。$g$ 在干净值附近的一阶展开
+给出
 
 $$
 \mathrm{PE}(s) \approx -(\mathbf{v}^{\mathrm{x}} - \mathbf{v}^{\mathrm{c}})^\top \nabla g(\mathbf{v}^{\mathrm{c}}).
 $$
 :eqlabel:`eq_lm_atp`
 
-The estimate is the change of the activation times the sensitivity of the
-output to it. One forward and one backward pass on the clean prompt yield
-$\nabla g(\mathbf{v}^{\mathrm{c}})$ at every site at once, because
-backpropagation computes the gradient with respect to every intermediate
-result, and one forward pass on the corrupted prompt yields every
-$\mathbf{v}^{\mathrm{x}}$.
+估计是激活的变化乘以输出对它的
+敏感度。干净提示上的一次前向和一次反向传播同时在每个位点
+给出 $\nabla g(\mathbf{v}^{\mathrm{c}})$，因为
+反向传播计算对每个中间
+结果的梯度，而损坏提示上的一次前向传播给出每个
+$\mathbf{v}^{\mathrm{x}}$。
 
-The estimate is exact if $g$ is affine on the segment between the two
-values. Otherwise it follows the tangent of $g$ at the clean value,
-wherever the tangent leads (Exercise :exref:`ex_lm_interp_atp`). Let us
-consider a gate, $g(v) = 1 / (1 + e^{-v})$, that is open at the clean value
-6 and shut at the corrupted value $-6$. Exchanging the two takes $g$ from
-0.998 to 0.002, an effect of 0.995. At $v = 6$ the gate is saturated and
-its slope is 0.0025, so the estimate is $12 \times 0.0025 = 0.03$, too
-small by a factor of more than 30.
+如果 $g$ 在两个值之间的线段上仿射，估计就
+精确。否则它跟随 $g$ 在干净值处的切线，
+无论切线通向何处（练习 :exref:`ex_lm_interp_atp`）。考虑
+一个门 $g(v) = 1 / (1 + e^{-v})$，在干净值
+6 开、在损坏值 $-6$ 关。交换两者把 $g$ 从
+0.998 移到 0.002，效应 0.995。在 $v = 6$，门饱和，
+斜率 0.0025，故估计为 $12 \times 0.0025 = 0.03$，
+比实际小三十多倍。
 
-Nothing is wrong with the gradient in this example. A gate that is firmly
-open does not respond to a small change, and the exchange is not a small
-change. In a transformer, functions that are flat where they stand and
-steep elsewhere are nothing exotic. A softmax that puts nearly all of its
-weight on one position is another.
+这个例子中梯度没错。一个牢固打开的
+门不对小变化反应，而交换不是小
+变化。在 transformer 中，在原处平坦、别处陡峭的函数
+毫不稀奇。一个把几乎全部权重放在一个位置的 softmax 也是。
 
-The cell computes :eqref:`eq_lm_atp` for all 672 entries of the map and
-times the computation against the sweep. It needs gradients at sites that
-are not parameters, and some of them not even the output of a module. With
-`record_grad=True` the hook therefore adds to each recorded activation a
-term that is exactly zero but depends on a fresh variable, a copy of the
-activation. The forward pass is unchanged, and a backward pass leaves in
-`ctx.grad_cache` the gradient with respect to that copy, which is the
-gradient at the site.
+单元对映射的全部 672 个条目计算 :eqref:`eq_lm_atp`，并把计算用时与整轮扫描对
+比。它需要在非参数的位点上求梯度，其中一些甚至不是模块的输出。因此取
+`record_grad=True` 时，钩子给每个记录的激活加上一项恰好为零、却依赖一个新变量
+（激活的副本）的项。前向不变，反向之后 `ctx.grad_cache` 里留下的是关于该副本
+的梯度，也就是位点处的梯度。
 
 ```{.python .input #interpretability-atp}
 %%tab pytorch
@@ -1429,18 +1387,14 @@ print(f'patching: {sweep_time:.2f} s for {3 * L * 8} forwards per pair; '
       f'AtP: {atp_time:.2f} s for 3 passes; ratio {sweep_time / atp_time:.0f}')
 ```
 
-The estimate is about 20 times faster. The count of passes, 3 against 672,
-promises more. The sweep recovers most of the difference by running about a
-hundred patches in one batch.
+这个估计快约 20 倍。前向次数之比 3 对 672，本允许更快：整轮扫描通过在单个批次
+里并行约一百个补丁，挽回了不少差距。
 
-Speed is of no use if the estimate is wrong, so we compare the two maps by
-the rank correlation between estimated and exact effects. It is taken over
-the entries whose exact effect exceeds 0.05 in absolute value, since among
-entries near zero the order is noise. Our bar was set in advance: the two
-maps agree if the lower end of the interval of the pooled correlation is at
-least 0.6. At its end the cell also walks from the clean stream to the
-corrupted one in eight equal steps, at one block. We shall need that walk
-to explain the verdict. The cell after it plots one map against the other.
+若估计是错的，速度便毫无用处，所以我们用估计效应与精确效应之间的秩相关来比较
+两张图。秩相关取自精确效应绝对值超过 0.05 的条目，因为零附近的条目里次序只是
+噪声。门槛事先定好：若合并相关的区间下端至少为 0.6，则两张图算一致。最后，单
+元还在某一个块上从干净残差流到损坏残差流分八等步走一遍。我们稍后需要这次走查
+来解释结论。紧随其后的单元把一张图对另一张作图。
 
 ```{.python .input #interpretability-atp-agreement}
 %%tab pytorch
@@ -1509,173 +1463,133 @@ d2l.plot([exact[k].ravel() for k in range(3)] + [ends],
          fmts=('o', 's', '^', 'k--'), figsize=(4, 4))
 ```
 
-The estimate fails that test by a wide margin. The pooled correlation is
-0.42, with an interval of 0.17 to 0.56, and no kind of site does better.
-The intervals for attention, which rests on 14 entries, and for the MLPs
-include zero. The next three lines show where the error lies. In blocks 21
-to 27 the mean absolute error is 0.05, and at the final position from block
-20 on the estimate is low but close, 0.62 against 0.75. Below the handover
-it collapses. The two subject classes together have an exact effect of
-0.98, and the estimate says 0.10. Attribution patching misses the largest
-effects of the whole map.
+估计远远没有通过这项检验。合并相关为 0.42，区间 0.17 到 0.56，且没有哪类位点
+做得更好。注意力（只基于 14 个条目）与 MLP 的区间都包含零。后面三行显示误差
+在哪里。第 21 到 27 块的平均绝对误差是 0.05；最后位置从第 20 块起，估计偏低但
+接近，0.62 对 0.75。交接之下它彻底崩溃。两个主语类合起来的精确效应是 0.98，
+而估计说 0.10。归因补丁漏掉了整张图中最大的那些效应。
 
-In the plot, every point is an entry of the map, and on the dashed diagonal
-the estimate would be exact. The points that run along the diagonal,
-somewhat below it, belong to the final position in the upper blocks. The
-cloud at the lower right, large exact effects with estimates near zero, is
-the subject below the handover.
+在图中，每个点都是映射的一个条目，落在虚线对角线上的估计才精确。沿对角线、稍
+低于对角线的点属于较高各块中的最后位置。右下角的点云——精确效应大、估计接近
+零——是交接之下的主语。
 
-Why there? The estimate follows the tangent of $g$ at the clean value, and
-the tangent accounts for a tenth of the drop. The rest must come further
-along the segment between the two landmarks, and the last lines of the
-printout go and look. After block 10, halfway up to the handover, the cell
-moves the stream at the tokens of the subject a fraction $t$ of the way
-from its clean to its corrupted value and measures the NE. On a straight
-line an eighth of the way would cost an eighth of the effect, 0.12. It
-costs 0.02, and a quarter of the way costs 0.09. Then the curve turns
-steep. Between three eighths and five eighths the NE rises from 0.25 to
-0.71, almost half of the whole effect in a quarter of the way, and towards
-the corrupted end it flattens again, at 0.97.
+为什么在那里？估计跟随 $g$ 在干净值处的切线，而切线只解释了十分之一的落差。其
+余必定来自两个地标之间线段的更远处，打印输出的最后几行就是去看个究竟。第 10
+块之后、上行到交接的中途，单元把主语词元处的残差流从干净值向损坏值移动比例
+$t$，并度量 NE。若是一条直线，八分之一的路程会花掉八分之一的效应，即 0.12。
+实际只花 0.02，四分之一的路程花 0.09。随后曲线转陡。从八分之三到八分之五，NE
+从 0.25 升到 0.71——四分之一的路程里完成几乎整个效应的一半——而到损坏端又趋
+平，止于 0.97。
 
-This is the gate of our small example, drawn by the model itself. A small
-step away from the Eiffel Tower still leaves the model with the Eiffel
-Tower. The gradient says what a small change of the activation would do,
-and it says so correctly: not much. Replacing one landmark by another is
-not a small change.
+这正是我们那个小例子里的门，由模型自己画了出来。离埃菲尔铁塔一小步，模型眼里
+仍是埃菲尔铁塔。梯度说出激活的一个小变化会做什么，而且说得很对：不会有多少。
+把一个地标换成另一个，不是一个小变化。
 
-The walk shows the shape of $g$ and not the mechanism behind it.
-:citet:`Kramar.Lieberum.Shah.ea.2024` study such misses and name two main
-sources, a saturated attention softmax and the cancellation of a direct
-effect by indirect ones. Which of them flattens $g$ at the subject, neither
-our three passes nor the nine points of the walk can say.
+走查看的是 $g$ 的形状，而非它背后的机制。
+:citet:`Kramar.Lieberum.Shah.ea.2024` 研究这类失手并指出两个主要来源：饱和的
+注意力 softmax，以及间接效应对直接效应的抵消。是哪一个在主语处压平了 $g$，
+我们的三次前向与走查的九个点都说不清。
 
-In practice the estimate serves as a screen. Where it reports an effect, an
-exact patch confirms and measures it at little cost. Where it reports none,
-it has shown nothing, and no site can be ruled out with it.
+实践中，估计是一道筛子。它报告有效应的地方，一次精确补丁可以低价确认并度量它
+；它报告无效应的地方，它什么也没有证明，任何位点都不能据此排除。
 
 ## Sparse Autoencoders
 
-### Dictionary Learning on the Residual Stream
+### 残差流上的字典学习
 :label:`subsec_lm_sae`
 
-Patching told us where the stream matters, and when. It told us nothing
-about what the stream contains. So we turn to the second question: can a
-vector of the stream be written in units that we could name? For this
-question we leave the landmarks. Such units have to be learned from
-millions of positions. A good set has been published for Qwen3-1.7B-Base
-and none for Qwen3-0.6B, and a released set is what we want to examine.
-The model will therefore change below, and the concept with it, from the
-city of a landmark to one that can be checked token by token: the language
-of a text.
+补丁告诉我们残差流在哪里、何时要紧，却没有告诉我们残差流里装着什么。于是我们
+转向第二个问题：残差流中的一个向量，能否用我们叫得出名字的单元写出来？为了
+这个问题，我们离开地标。这样的单元必须从数百万个位置上学出来。Qwen3-1.7B-Base
+已发表了一套优质字典，而 Qwen3-0.6B 还没有，而我们想考察的正是公开发布的那
+一套。因此下文将更换模型，概念也随之改变：从地标的这座城市，变成一种可以逐
+词元检验的对象：一段文本的语言。
 
-The coordinates of the stream are of no help as units: no single one of
-them has a meaning that we could read. Besides, a model has many more
-things to represent than its stream has coordinates, so the things that it
-represents, its *features*, must share directions. This is called
-superposition :cite:`Elhage.Hume.Olsson.ea.2022`.
+把残差流自身的坐标当作单元毫无帮助：它们当中任何一个的含义都不是我们能读出的。
+况且，模型要表示的东西远比它的流所拥有的坐标多，因此它所表示的东西，即它的
+*特征*，必须共享方向。这被称为
+叠加（superposition）:cite:`Elhage.Hume.Olsson.ea.2022`。
 
-A small case shows why sharing need not end in confusion. Take three
-features and give them three directions in the plane, 120 degrees apart.
-Two coordinates cannot give each of the three an axis of its own. But
-suppose that at most two of the features are present at a time, in
-nonnegative amounts. Every vector of the plane lies between two of the
-three directions, and it can then be written in one way only, as a
-combination of those two. Now let all three be present in equal amounts.
-They cancel, and the stream reads zero. Features that outnumber the
-coordinates can be told apart as long as few of them are active at once.
+一个小例子说明共享为何未必以混乱收场。取三个特征，在平面上给它们三个方向，
+彼此相隔 120 度。两个坐标无法让这三个特征各占一条轴。但假设每次至多有两个
+特征出现，且取值非负。平面上的每个向量都夹在三个方向中的某两个之间，于是它
+只能以一种方式写出，即作为那两个方向的组合。现在让三个特征等量同时出现。
+它们相互抵消，流读作零。只要同时活跃的特征不多，数量超过坐标数的特征仍然可以
+相互区分开。
 
-The proposal for taking such a mixture apart is older than deep learning.
-:citet:`olshausen1996emergence` described patches of natural images as sums
-of a few elements chosen from a learned *dictionary*, which may hold more
-elements than a patch has pixels, and the elements that they learned
-resembled the receptive fields of simple cells in the visual cortex.
-Applied to a language model
-:cite:`Bricken.Templeton.Batson.ea.2023,Cunningham.Ewart.Riggs.ea.2024`,
-the idea is to write each stream vector $\mathbf{x} \in \mathbb{R}^d$, the
-stream $\mathbf{h}^{(\ell)}$ of one block at one position, as
+把这样一种混合体拆开的想法比深度学习更为古老。
+:citet:`olshausen1996emergence` 将自然图像的图像块描述为从学到的*字典*
+中选出的少数元素之和；字典所含元素可以比一个图像块的像素还多，而且他们
+学出的元素酷似视觉皮层简单细胞的感受野。应用于语言模型
+:cite:`Bricken.Templeton.Batson.ea.2023,Cunningham.Ewart.Riggs.ea.2024`，
+这个想法是把每个流向量 $\mathbf{x} \in \mathbb{R}^d$，即某个块在某个位置上的
+流 $\mathbf{h}^{(\ell)}$，写作
 
 $$
 \mathbf{x} \approx \mathbf{W} \mathbf{z} + \mathbf{b}, \qquad \mathbf{z} \geq 0 \textrm{ with few nonzero entries}.
 $$
 
-The columns $\mathbf{w}_j$ of $\mathbf{W} \in \mathbb{R}^{d \times m}$ are
-$m \gg d$ candidate directions of features, and the entry $z_j$ of the
-*code* $\mathbf{z}$ says how strongly feature $j$ is present. We say that
-a feature *fires* at a position where its entry is positive. The letter
-$\mathbf{z}$ follows the literature and our code. Logits, which had it
-until now, do not occur in the rest of the section. A *sparse autoencoder*
-(SAE) computes the code with one linear layer and a nonlinearity, its
-encoder, and is trained to reconstruct $\mathbf{x}$
-(:numref:`fig_lm_sae_splice`).
+$\mathbf{W} \in \mathbb{R}^{d \times m}$ 的列 $\mathbf{w}_j$ 是 $m \gg d$ 个
+候选的特征方向，而*编码* $\mathbf{z}$ 的分量 $z_j$ 表示特征 $j$ 出现的强度。
+当一个特征在某位置的分量取正值时，我们说它在该位置*激发*（fire）。字母
+$\mathbf{z}$ 沿用了文献和我们的代码。此前一直由 $\mathbf{z}$ 承担的 logits
+在本节其余部分不再出现。*稀疏自编码器*（sparse autoencoder, SAE）用一个线性层
+加一个非线性函数——它的编码器——来计算编码，并被训练来重构 $\mathbf{x}$
+(:numref:`fig_lm_sae_splice`)。
 
-![A sparse autoencoder on the residual stream. The encoder keeps the $k$ largest of many feature activations, and the decoder adds up the directions of these features. Splicing the reconstruction $\hat{\mathbf{x}}$ into the stream in place of $\mathbf{x}$ drops the error $\mathbf{x} - \hat{\mathbf{x}}$ (dotted) and shows what the dictionary loses. The figure also marks two interventions on a single feature, of which we use the second: setting $z_j$ to 0, and adding a multiple of the direction $\mathbf{w}_j$ to the stream.](../img/mdl-lm-pretrained-sae-splice.svg)
+![残差流上的稀疏自编码器。编码器保留众多特征激活中最大的 $k$ 个，解码器把这些特征的方向加起来。将重构 $\hat{\mathbf{x}}$ 拼接进残差流、替换 $\mathbf{x}$，会丢掉误差 $\mathbf{x} - \hat{\mathbf{x}}$（虚线所示），并显露字典损失了什么。图中还标出对单个特征的两种干预，我们使用第二种：把 $z_j$ 置为 0，以及把方向 $\mathbf{w}_j$ 的倍数加到残差流上。](../img/mdl-lm-pretrained-sae-splice.svg)
 :label:`fig_lm_sae_splice`
 
-How is the code made sparse? The classical choice is a penalty on its
-size. With the bias left out,
+编码的稀疏性是怎么来的？经典做法是对它的规模施加惩罚。略去偏置，
 
 $$
 \min_{\mathbf{W},\, \mathbf{z} \geq 0}\ \tfrac{1}{2} \|\mathbf{x} - \mathbf{W} \mathbf{z}\|^2 + \lambda \|\mathbf{z}\|_1,
 $$
 :eqlabel:`eq_lm_sae`
 
-summed over the training vectors, each with a code of its own. Two
-properties of this objective explain the design of current SAEs.
+对训练向量求和，每个向量有自己的编码。这一目标的两个性质解释了当前 SAE 的
+设计。
 
-The first is a loophole. Multiply a column $\mathbf{w}_j$ by $c$ and divide
-$z_j$ by $c$: the reconstruction is unchanged and the penalty is $c$ times
-smaller. Without a bound on the columns the penalty can be scaled away, and
-the minimum is never attained. The columns are therefore held at unit norm.
+第一个是漏洞。把某一列 $\mathbf{w}_j$ 乘以 $c$、再把 $z_j$ 除以 $c$：重构不
+变，惩罚却缩小为 $c$ 分之一。若对列不加约束，惩罚可以被缩放掉，最小值永远
+取不到。因此各列被约束为单位范数。
 
-The second is a bias. Suppose that the columns are orthonormal. This
-requires $m \leq d$ and is not the case of interest, but it shows the
-mechanism. Write $y_j = \mathbf{w}_j^\top \mathbf{x}$. The objective then
-separates into one problem per feature, with the solution
+第二个是偏置。假设各列正交归一。这要求 $m \leq d$，并非我们关心的情形，但它
+能揭示机制。记 $y_j = \mathbf{w}_j^\top \mathbf{x}$。目标随即分解为每个特征
+一个问题，其解为
 
 $$
 z_j = \max(y_j - \lambda,\, 0).
 $$
 :eqlabel:`eq_lm_sae_shrink`
 
-Features below the threshold $\lambda$ are switched off, which is the
-intent. Every active feature is also reported too small by $\lambda$, which
-is not. For $\mathbf{x} = 3 \mathbf{w}_1$ and $\lambda = 1$ the code is 2,
-and the reconstruction $2 \mathbf{w}_1$ misses the input by 1, although the
-dictionary holds the direction of the input exactly.
+低于阈值 $\lambda$ 的特征被关掉，这正是本意。但每个活跃特征同时也被少报了
+$\lambda$，这不是本意。对 $\mathbf{x} = 3 \mathbf{w}_1$ 与 $\lambda = 1$，
+编码是 2，重构 $2 \mathbf{w}_1$ 与输入相差 1，尽管字典里恰好就有输入的方向。
 
-*Top-$k$* autoencoders :cite:`Gao.DupreLaTour.Tillman.ea.2025` do without
-the penalty. The encoder keeps the $k$ largest entries of $\mathbf{y}$ and
-sets all others to zero. Sparsity is then a setting, at most $k$ active
-features at every position, and nothing shrinks: the top-1 code of
-$3 \mathbf{w}_1$ is 3. All dictionaries of this section are of this kind.
-They keep the unit norm, so that the activations of different features can
-be compared.
+*Top-$k$* 自编码器 :cite:`Gao.DupreLaTour.Tillman.ea.2025` 不用惩罚。编码器
+保留 $\mathbf{y}$ 中最大的 $k$ 个分量，其余置零。稀疏性于是成了一项设定：每个
+位置至多 $k$ 个活跃特征，而且没有任何东西被收缩：$3 \mathbf{w}_1$ 的 top-1
+编码是 3。本节的所有字典都属于这一类。它们保持单位范数，以便不同特征的激活
+可以相互比较。
 
-### A Top-k Autoencoder
+### 一个 Top-k 自编码器
 
-Before we open a released dictionary we build one ourselves: 8,192
-features, of which $k = 50$ are active, for the stream after block 14,
-halfway up the network. It will not be a good one and does not have to be.
-Its use is to show what goes into such an object, and to stand beside the
-released one when we measure both. The code is a class, a training loop,
-and four short cells that train the dictionary in the regeneration run and
-download it otherwise. In your run these print a parameter count and a
-hash, and all of it may be skimmed. Two explanations on the way should not
-be missed: why the model changes, and why the first position of every
-window of text is left out.
+在打开一套公开字典之前，我们先自己造一个：8,192 个特征，其中 $k = 50$ 个活跃，
+作用于第 14 块之后的残差流，处在网络的中部。它不会很好，也不必很好。它的用
+处是展示这样一件东西要投入什么，并在我们同时度量两者时与公开的那套并肩而立。
+代码是一个类、一个训练循环，以及四个短单元——在再生成运行中训练字典，否则就
+下载它。在你的运行里它们会打印一个参数量和一个哈希，全部都可以略读。途中有
+两点解释不应错过：为什么更换模型，以及为什么每段文本窗口的第一个位置被略去。
 
-The class uses the parameter names and shapes of the released files that we
-load later, so that one class serves both: an encoder `W_enc` with bias
-`b_enc`, and a decoder `W_dec` with bias `b_dec`. With `center=True` the
-encoder first subtracts `b_dec` from its input, as Gao et al. do. Top-$k$
-and the unit norm we have just met, and `topk_relu` and
-`normalize_decoder_` implement them. One more idea deserves a sentence,
-that of *dead* features. A feature that is never among the $k$ largest
-receives no gradient and stays out for good. The method `loss` therefore
-returns an auxiliary term, in which the features that have not fired for a
-while are asked to reconstruct what the others left over. The last method,
-`remove_parallel_grad_`, removes the part of a gradient that the return to
-unit norm would undo anyway, and can be forgotten.
+这个类沿用了我们稍后加载的公开文件的参数名和形状，这样一个类即可兼顾两者：
+带偏置 `b_enc` 的编码器 `W_enc`，和带偏置 `b_dec` 的解码器 `W_dec`。取
+`center=True` 时，编码器先从输入中减去 `b_dec`，与 Gao 等人的做法一致。
+Top-$k$ 和单位范数我们刚刚见过，`topk_relu` 和 `normalize_decoder_` 实现它们。
+还有一个想法值得一提，即*死*特征。一个从不位列最大 $k$ 个的特征收不到梯度，
+就此沉寂。因此 `loss` 方法返回一个辅助项，让一段时间没有激发的特征去重构其他
+特征剩下的部分。最后一个方法 `remove_parallel_grad_` 去掉梯度中回到单位范数
+本就会抵消的分量，可以不去管它。
 
 ```{.python .input #interpretability-topk-sae}
 %%tab pytorch
@@ -1763,10 +1677,9 @@ class TopKSAE(nn.Module):
                 0, keepdim=True))
 ```
 
-The training loop, `d2l.train_sae`, is plain Adam over random rows of a
-table of activations. It starts the decoder bias at the mean of the data
-and the encoder at the transpose of the decoder, and it counts for each
-feature the steps since it last fired.
+训练循环 `d2l.train_sae` 就是对一张激活表的随机行做普通的 Adam。它把解码器偏
+置初始化为数据的均值、把编码器初始化为解码器的转置，并为每个特征记录它上次
+激发以来的步数。
 
 ```{.python .input #interpretability-train-sae}
 %%tab pytorch
@@ -1802,8 +1715,8 @@ def train_sae(sae, activations, *, steps, batch_size=4096, lr=2e-4,
     return losses
 ```
 
-Training takes 5,000 steps. The first of the four cells trains a dictionary
-for Qwen3-0.6B, which only the `SMALL` path uses. On a GPU it does nothing.
+训练用 5,000 步。四个单元中的第一个为 Qwen3-0.6B 训练字典，只有 `SMALL` 路径
+会用到它。在 GPU 上它什么也不做。
 
 ```{.python .input #interpretability-sae-r1}
 %%tab pytorch
@@ -1828,11 +1741,9 @@ elif SMALL:
     sae_06b, tokens_06b = load_ours(ARTIFACTS['sae-06b'])
 ```
 
-Here is the change of models that we announced. It is a nuisance and cannot
-be helped, since the comparison with a released dictionary is the point of
-what follows. The cell frees the small model and loads Qwen3-1.7B-Base with
-the same loader, in bf16. Both models use the same vocabulary, so the token
-ids of our data remain valid.
+这就是我们预告过的换模型。它很麻烦，却也无从回避，因为与公开字典的比较正是后
+文的要点。这个单元释放小模型，并用同一个加载器以 bf16 加载 Qwen3-1.7B-Base。
+两个模型用同一个词表，所以我们数据的词元 id 仍然有效。
 
 ```{.python .input #interpretability-load-17b}
 %%tab pytorch
@@ -1854,15 +1765,12 @@ else:
           f'{sum(p.numel() for p in model.parameters()):,} parameters')
 ```
 
-The last two cells record the stream of the new model after block 14 and
-train our dictionary on it, or download the result. One detail of the
-recording matters for every measurement that follows. The text is cut into
-windows of 256 tokens, and as in :numref:`subsec_lm_port_layerwise` the
-first position of every window is left out. The first token is an attention
-sink whose stream is far larger than any other
-(:numref:`subsec_kv-cache-sinks`), and it alone would decide a squared
-error. The few other positions of extreme norm are dropped for the same
-reason. About seven million positions of FineWeb-Edu remain.
+最后两个单元记录新模型第 14 块之后的残差流，并在其上训练我们的字典，或者下载
+结果。记录中的一个细节关系到此后的每一次测量。文本被切成 256 个词元的窗口，
+而且如 :numref:`subsec_lm_port_layerwise` 所述，每个窗口的第一个位置被略去。
+第一个词元是一个注意力汇（attention sink），它的残差流远大于其他任何位置
+(:numref:`subsec_kv-cache-sinks`)，单是它就会左右一个平方误差。少数其他范数极
+端的位置出于同样的原因被丢弃。剩下约七百万个 FineWeb-Edu 的位置。
 
 ```{.python .input #interpretability-act-cache}
 %%tab pytorch
@@ -1883,18 +1791,15 @@ else:
     sae, sae_tokens = load_ours(ARTIFACTS['sae-17b'])
 ```
 
-### A Released Dictionary
+### 一套公开字典
 :label:`subsec_lm_sae_release`
 
-A good dictionary takes far more data and care than we have spent, and
-research groups have begun to publish theirs, as they publish models.
-Qwen-Scope :cite:`Deng.Wang.Wang.ea.2026` is such a release for several
-Qwen models. Among its dictionaries is, for Qwen3-1.7B-Base, one top-$k$
-SAE with 32,768 features and $k = 50$ for the stream after each of the 28
-blocks. Its model card carries a paragraph headed "Caution", which
-restricts what the SAEs may be used for. Terms of this kind are part of
-what we download, so we print the paragraph from the pinned revision before
-anything else.
+一套好的字典需要远比我们投入的更多的数据和心思，研究团队已经开始像发布模型一
+样发布它们。Qwen-Scope :cite:`Deng.Wang.Wang.ea.2026` 就是这样一次面向多个
+Qwen 模型的发布。它的字典当中，有一套针对 Qwen3-1.7B-Base 的 top-$k$ SAE，
+带 32,768 个特征、$k = 50$，对应全部 28 个块中每个块之后的残差流。它的模型卡
+上有一段以 "Caution" 为标题的文字，限制了这些 SAE 的用途。此类条款是我们下
+载内容的一部分，所以在做任何事之前，我们先从固定的修订版打印这段文字。
 
 ```{.python .input #interpretability-caution}
 %%tab pytorch
@@ -1910,18 +1815,15 @@ mb = ', '.join(str(m) for m in sorted({round(b / 1e6) for b in sizes}))
 print(f'{len(sizes)} files of {mb} MB; this notebook downloads one')
 ```
 
-Measuring what steering does to a base model is scientific research in the
-sense of the paragraph, and we use the SAE for nothing else. Its file is
-downloaded when the notebook runs, 537 MB for the one block that we need,
-and none of its contents is distributed with the book.
+按这段话的意思，测量转向对一个基础模型的作用属于科学研究，而我们把 SAE 不作
+他用。它的文件在笔记本运行时下载，我们要的只是那一个块，537 MB，其内容一概
+不随本书分发。
 
-The loader fetches one file and checks its tensors against the shapes in
-the configuration of the repository. One of its arguments deserves
-attention. A `.pt` file is a pickle, and unpickling can run code that the
-author of the file put there. With `weights_only=True`, `torch.load`
-refuses everything but tensors and plain containers. Current versions of
-PyTorch do so by default. We write the argument out all the same, and no
-downloaded `.pt` file should be loaded without it.
+加载器取回一个文件，并按仓库配置中的形状核对其张量。它的一个参数值得注意。
+`.pt` 文件是一个 pickle，而反序列化可能执行文件作者放进去的代码。取
+`weights_only=True` 时，`torch.load` 拒绝张量和普通容器之外的一切。当前版本
+的 PyTorch 默认如此。我们仍旧把这个参数写出来；任何下载的 `.pt` 文件都不应
+在缺省它的情况下加载。
 
 ```{.python .input #interpretability-load-qwen-scope}
 %%tab pytorch
@@ -1956,23 +1858,19 @@ def load_qwen_scope_sae(repo_id, layer, revision=None, *, device=None,
     return sae.to(device=device, dtype=dtype)
 ```
 
-How good is a dictionary? `d2l.sae_metrics` computes three numbers on
-held-out text. $L_0$ is the mean number of active features per position.
-The *fraction of variance unexplained* (FVU) is the squared reconstruction
-error divided by the squared deviation of the stream from its mean, so 0 is
-perfect and 1 is no better than a constant. The third number asks what the
-model makes of the reconstruction. The function splices
-$\hat{\mathbf{x}}$ into the stream in place of $\mathbf{x}$, lets the model
-run on, and measures the cross-entropy of the next token. Two reference
-points turn this into a scale: the cross-entropy of the unchanged model,
-and that of a model whose stream is replaced by its mean, which is called
-*mean ablation*. Then
+一套字典有多好？`d2l.sae_metrics` 在留出文本上计算三个数。$L_0$ 是每个位置
+活跃特征的平均个数。*未解释方差比例*（fraction of variance unexplained,
+FVU）是平方重构误差除以残差流相对其均值的平方偏差，所以 0 是完美，1 是不比
+常数好。第三个数问的是模型如何看待这次重构。该函数把 $\hat{\mathbf{x}}$ 拼接
+进残差流、替换 $\mathbf{x}$，让模型继续运行，并度量下一个词元的交叉熵。两个
+参照点把它变成一把标尺：未改动模型的交叉熵，以及一个残差流被其均值替换的模
+型的交叉熵，后者称为*均值消融*（mean ablation）。于是
 
 $$
 \textrm{loss recovered} = \frac{\mathrm{CE}_{\textrm{mean}} - \mathrm{CE}_{\textrm{splice}}}{\mathrm{CE}_{\textrm{mean}} - \mathrm{CE}_{\textrm{orig}}}
 $$
 
-is 1 if the splice costs nothing and 0 if it is as bad as the mean.
+在拼接毫无代价时为 1，在与均值一样糟时为 0。
 
 ```{.python .input #interpretability-sae-metrics}
 %%tab pytorch
@@ -2044,19 +1942,15 @@ def sae_metrics(sae, model, token_batches, layer):
             'n_tokens': n}
 ```
 
-Before we believe any feature of the release, we check that we apply it as
-its authors do. One convention is at stake: whether the encoder first
-subtracts the decoder bias from its input, as Gao et al. and our own class
-do, or reads the stream as it is, as the example on the model card does.
-Nothing in the tensors of a file says which convention it was trained with.
-A wrong guess raises no error. It yields a dictionary whose features fire,
-have contexts on which they fire most and can be given names, and which
-describes the model badly.
+在相信发布字典的任何特征之前，我们先核实自己按照作者的方式使用它。有一个约定
+利害攸关：编码器是先把解码器偏置从输入中减去（如 Gao 等人和我们自己的类所
+做），还是照原样读取残差流（如模型卡上的示例所做）。文件的张量里没有任何东西
+说明它是按哪种约定训练的。猜错不会报错，只会得到一套特征照样激发、有激发最
+多的上下文、也能被命名的字典，而它对模型的刻画却很糟糕。
 
-So we do not take even the card's word for it. The cell tries both
-conventions on 200 held-out documents and keeps the one with the smaller
-FVU. By a rule set in advance, it uses the release only if its FVU is then
-below 0.5 and its loss recovered above 0.5.
+所以我们连模型卡的话也不直接采信。这个单元在 200 份留出文档上尝试两种约定，
+保留 FVU 较小的那种。按事先定好的规则，只有当 FVU 低于 0.5、loss recovered
+高于 0.5 时，才使用发布字典。
 
 ```{.python .input #interpretability-sae-instrument}
 %%tab pytorch
@@ -2078,15 +1972,13 @@ else:
     print(f'kept center={release.center}; release used: {USE_RELEASE}')
 ```
 
-The release reads the raw stream, as its card says. Under that convention a
-quarter of the variance is unexplained, and under the other 88%. The check
-is of the same kind as the one in :numref:`sec_lm_d2l_checkpoint`, where
-the port was compared with its reference before any use. A released
-artifact is an instrument, and an instrument is checked before it is read.
-Note also what the loss recovered says of the wrong convention: 0.95. We
-return to this number in a moment.
+发布字典读取原始残差流，正如其模型卡所述。在这一约定下，四分之一的方差未被
+解释；在另一种约定下是 88%。这一检查与 :numref:`sec_lm_d2l_checkpoint` 中的
+同类：移植代码在使用之前先与参考实现比对。一份公开产物是一台仪器，而仪器在读
+数之前要先校验。也请注意 loss recovered 对错误约定说的话：0.95。我们稍后还
+会回到这个数。
 
-Now our own dictionary, on the same positions.
+现在轮到我们自己的字典，在同样的位置上。
 
 ```{.python .input #interpretability-sae-compare}
 %%tab pytorch
@@ -2114,58 +2006,43 @@ if FULL is not None:
     print('full run:', json.dumps(FULL['sae'], indent=1))
 ```
 
-The table is not a contest. The released dictionary is four times wider,
-and its card does not say on how many tokens it was trained, presumably far
-more than our seven million. That our FVU of 0.29 comes close to its 0.26
-is pleasant and proves little. The table is here for what it teaches about
-the instruments.
+这张表不是一场竞赛。公开字典宽四倍，而它的模型卡没有说明训练用了多少词元，想
+必远多于我们的七百万。我们的 FVU 0.29 接近它的 0.26，令人愉快，但证明不了什
+么。这张表之所以在这里，是因为它能教我们认识这些仪器。
 
-FVU says that a quarter of the variance of the stream is missing from
-either reconstruction. Loss recovered says 0.98, which sounds as if almost
-nothing were lost. Both are right. Loss recovered is measured against mean
-ablation, and mean ablation is a catastrophe: it takes the cross-entropy
-from 2.48 to 9.2 nats per token, most of the way to the 11.9 nats of a
-uniform guess over the vocabulary (:numref:`subsec_lm_icl_copying`). On a
-scale that long, anything that leaves the model working scores close to 1,
-including the release under the wrong convention. The number to look at is
-the cross-entropy that the splice adds: 0.13 nats per token for the release
-and 0.17 for ours. That is a real loss. Even for the better dictionary the
-perplexity rises by about 14%. An analysis that goes through an SAE
-describes this slightly worse model, and not quite the one that we set out
-to understand.
+FVU 说，两次重构都缺了残差流四分之一的方差。Loss recovered 说 0.98，听起来
+仿佛几乎什么都没丢。两者都对。Loss recovered 是相对均值消融度量的，而均值消
+融是一场灾难：它把交叉熵从每词元 2.48 nats 推到 9.2 nats，一路接近对整个词表
+均匀猜测的 11.9 nats（:numref:`subsec_lm_icl_copying`）。在这样长的标尺上，
+任何还能让模型运转的东西都接近 1，包括错误约定下的发布字典。该看的数是拼接
+增加的交叉熵：发布字典每词元 0.13 nats，我们的 0.17。这是实实在在的损失。即
+便对较好的那套字典，困惑度也上升了约 14%。经由一个 SAE 展开的分析刻画的是这
+个略差的模型，而不是我们起初想理解的那一个。
 
-The last row counts the features that never fire on these 51,000
-positions: 3 of ours, and 8,147 of the release, a quarter of its
-dictionary. It would be rash to call them dead. Our held-out text is
-English prose from educational web pages, and a large dictionary has
-features for other languages, for code and for much else that such text
-does not offer. The next subsection meets a feature that fires on a third
-of all positions in Chinese text and hardly ever in English.
+最后一行数的是在这 51,000 个位置上从不激发的特征：我们的是 3 个，发布字典的
+是 8,147 个，占其字典的四分之一。贸然说它们死了未免轻率。我们的留出文本是教育
+类网页上的英文散文，而一套大字典还有其他语言、代码以及此类文本不曾提供的许多
+东西的特征。下一小节将遇到一个在中文文本中三分之一的位置上激发、而在英文里几
+乎从不激发的特征。
 
-One warning before we use the features. A dictionary describes the
-checkpoint that it was trained on. Applying it to another one, say to the
-post-trained sibling of a base model, is an assumption, and the
-reconstruction check tests it.
+使用这些特征之前，还要提醒一句。字典刻画的是它所训练的那个检查点。把它应用到
+另一个检查点上——比如说基础模型的后训练孪生兄弟——是一种假设，而重构检查检
+验的正是这个假设。
 
-### Features and Their Labels
+### 特征及其标签
 :label:`subsec_lm_sae_features`
 
-What do the features of the released dictionary stand for? The usual
-procedure is to look at the text on which a feature is most active and to
-give it a name. Which features we look at must not depend on whether we
-like what we see, so we choose three by rules. The first comes from a
-contrast: among all 32,768 features we take the one whose firing rate
-differs most between 300 Chinese and 300 English Wikipedia articles. Both
-sets have the same source, so language is what separates them. (The data
-cell took the articles from 20 places spread over each Wikipedia file,
-because neighbors in such a file share topics.) The other two features are
-drawn at random among those that fire on between 0.1% and 1% of the
-held-out positions.
+公开字典的特征代表什么？通常的做法是查看某个特征最活跃的文本，并给它起个名
+字。看哪些特征不能取决于我们喜不喜欢看到的东西，所以我们按规则选三个。第一
+个来自一个对比：在全部 32,768 个特征中，取激发率在 300 篇中文维基百科文章与
+300 篇英文文章之间差异最大的那一个。两组文章来源相同，所以区分它们的是语言。
+（数据单元从每个维基百科文件的 20 个不同位置取文章，因为这种文件里相邻的段落
+话题相近。）另外两个特征在留出位置上激发率介于 0.1% 与 1% 之间的特征中随机抽
+取。
 
-For each of the three we print its *top contexts*, the eight on which its
-activation is highest. A line shows the activation, the text up to and
-including the token at which the feature fires, and in brackets the token
-that follows.
+对每一个特征，我们打印它的*最高上下文*（top contexts），即激活最高的八个位置。
+每一行显示激活值、直到并包含该特征激发词元的文本，以及方括号里接下来的那个词
+元。
 
 ```{.python .input #interpretability-features}
 %%tab pytorch
@@ -2203,46 +2080,34 @@ for j, f in enumerate(FEATS):  # top-8 contexts: 11 tokens, then [token]
         print(f'  {A[i, t, j]:6.1f}  {before}[{at}]'.replace('\n', '\\n'))
 ```
 
-The contrast is clear-cut. Feature 24946 fires on 35% of the Chinese
-positions and hardly ever on an English one, and four more features follow
-with rates between 14% and 27%. Its top contexts are Chinese prose on
-organizations, archaeology and software, and a label suggests itself:
-*Chinese text*. The printout also counts 12 *dense* features, which fire on
-more than a tenth of the held-out positions and can stand for nothing as
-specific as the examples here. The random draw leaves them out.
+对比一清二楚。特征 24946 在 35% 的中文位置上激发，而在英文位置上几乎从不，另
+有四个特征紧随其后，比率在 14% 到 27% 之间。它的最高上下文是关于组织、考古和
+软件的中文散文，一个名字自然浮现：*中文文本*。打印输出还数出 12 个*稠密*
+（dense）特征，它们在超过十分之一的留出位置上激发，代表不了任何像这里示例那
+样具体的东西。随机抽取把它们排除在外。
 
-Feature 24639 was drawn at random and is just as easy to name. It fires at
-" Fort" before " Worth", at " San" before " Francisco", and at " the"
-before " Atlanta", " Vancouver" and " Arizona": a place name is about to be
-written or completed. The feature concerns the token to come and not the
-one that it sits on. Its first context lies in a Chinese article, so it
-does not care about the language around it. Feature 11270, the third, fires
-in Chinese and in English, before " calls", " who" and "tra", and we cannot
-name it. Galleries of published features show the first two kinds. A random
-draw also returns the third.
+特征 24639 是随机抽取的，却同样好命名。它在 " Worth" 之前的 " Fort"、
+" Francisco" 之前的 " San"，以及 " Atlanta"、" Vancouver" 和 " Arizona" 之前
+的 " the" 处激发：一个地名即将被写出或补全。这个特征关心的是即将到来的词元，
+而不是它所落脚的那个。它的第一个上下文位于一篇中文文章里，可见它并不在意周围
+的语言。第三个特征 11270 在中文和英文里都有激发，出现在 " calls"、" who" 和
+"tra" 之前，我们无法命名它。已发表的特征图集里展示的是前两类，而随机抽取也会
+抽到第三类。
 
-A name given on the strength of eight contexts is a hypothesis about the
-largest activations of a feature. It claims nothing about the weaker ones,
-nor about the text on which the feature should fire and does not. So we
-test the label "Chinese text" as a rule, on 100 Chinese and 100 English
-articles that took no part in the choice. A token counts as Chinese if it
-contains a *Han character*, which is Unicode's name for the characters of
-the Chinese script, or Chinese punctuation. The feature predicts "Chinese"
-wherever it fires. The rule is an instrument, too. A rule that asked for a
-Han character alone would score every Chinese comma on which the feature
-fires as a false alarm, and we would blame the feature for an error of the
-label. Tokens that are fragments of the bytes of a character cannot be
-labeled alone and are left out.
+仅凭八个上下文给出的名字是一个假设，针对的是特征最大的那些激活。它对更弱的激
+活不作任何断言，对特征本应激发而没有激发的文本也不作断言。所以我们把“中文文
+本”这个标签当作一条规则来检验，用在 100 篇中文和 100 篇英文文章上，它们没有
+参与挑选。一个词元算作中文，如果它含有一个*汉字*（Han character，Unicode 对
+中文文字字符的称呼）或中文标点。该特征在激发之处都预测“中文”。这条规则也是
+一台仪器。若规则只要求出现汉字，特征所激发的每一个中文逗号都会被记成虚警，而
+我们会把标签的过错怪到特征头上。属于某个字符字节片段的词元无法单独标注，被留
+在一边。
 
-Two competitors are scored beside the feature. One is the five features of
-the contrast table together, active where any of them is. The other needs
-no dictionary. It is the two-class probe of :numref:`subsec_lm_probes`: the
-projection of the stream on the difference between the mean Chinese and the
-mean English stream of the contrast articles, with its threshold halfway
-between the two means. Precision is the fraction of the predicted tokens
-that are Chinese, and recall the fraction of the Chinese tokens that are
-predicted. The AUC is the probability that a Chinese token receives a
-higher score than a token that is not Chinese.
+有两个竞争者与该特征一同打分。一个是对比表中五个特征的合体，在任一特征活跃处
+活跃。另一个不需要字典。它是 :numref:`subsec_lm_probes` 的两类探测：把残差流
+投影到对比文章的平均中文流与平均英文流之差上，阈值取两个均值的中点。精确率是
+被预测词元中中文所占的比例，召回率是中文词元中被预测到的比例。AUC 是一个中文
+词元得分高于一个非中文词元的概率。
 
 ```{.python .input #interpretability-label-test}
 %%tab pytorch
@@ -2295,81 +2160,63 @@ if FULL is not None:
     print('full run:', json.dumps(FULL['label test'], indent=1))
 ```
 
-The label is right about where the feature fires and wrong about how much
-it covers. Where the feature is active, the token is Chinese in 88% of the
-cases. Since the feature fires in none of the English articles, the other
-12% are tokens inside Chinese articles that the rule does not count, such
-as numerals and Latin names. But the feature is active on only 44% of the
-Chinese tokens, with an interval of 37% to 51%. "Chinese text" would
-describe a feature that fires on all of them. This one fires on some
-Chinese text, and its top contexts do not reveal on which.
+标签在特征激发的地方是对的，在它覆盖多少上则是错的。特征活跃之处，88% 的词元
+是中文。由于该特征在英文文章中从不激发，另外的 12% 是中文文章内部规则不算作
+中文的词元，例如数字和拉丁人名。但该特征只在 44% 的中文词元上活跃，区间为
+37% 到 51%。“中文文本”描述的应当是在所有中文词元上都激发的特征，而这一
+个只在部分中文文本上激发，它的最高上下文也显示不出是哪部分。
 
-The five features together reach a recall of 0.81. The dictionary has
-spread the concept over several features, each of which covers a part.
-This is known as *feature splitting*. A general feature may also fall
-silent in the cases that a more specific one has taken over
-:cite:`Chanin.WilkenSmith.Dulka.ea.2024`. Either way the label of a feature
-promises more than the feature keeps.
+五个特征合起来的召回率达到 0.81。字典把这个概念分散到了若干特征上，每个特征
+覆盖一部分。这被称为*特征分裂*（feature splitting）。一个一般的特征也可能在
+更具体的特征接管了的情形下沉默
+:cite:`Chanin.WilkenSmith.Dulka.ea.2024`。无论哪种情形，特征的标签所许诺的都
+多于它实际守住的。
 
-As a detector, the plain projection beats them all. It finds 98% of the
-Chinese tokens, and its AUC of 0.97 exceeds the 0.70 of the feature by
-0.27, with an interval of 0.23 to 0.30. Its precision of 0.81 is lower, and
-it crosses its threshold somewhere in 65 of the 100 English articles, where
-the feature never fires. :citet:`Kantamneni.Engels.Rajamanoharan.ea.2025`
-and :citet:`Smith.Rajamanoharan.Conmy.ea.2025` report the same, the first
-over many probing datasets: for detecting a concept that is known in
-advance, the features of sparse autoencoders have not reliably beaten
-linear probes.
+作为探测器，朴素的投影击败了所有对手。它找到 98% 的中文词元，其 0.97 的 AUC
+超出特征的 0.70 达 0.27，区间为 0.23 到 0.30。它 0.81 的精确率较低，并且在
+100 篇英文文章中的 65 篇某处越过阈值，而特征在英文文章里从不激发。
+:citet:`Kantamneni.Engels.Rajamanoharan.ea.2025`
+和 :citet:`Smith.Rajamanoharan.Conmy.ea.2025` 报告了同样的结果，前者跨多个探
+测数据集：对于检测一个事先已知的概念，稀疏自编码器的特征并未可靠地胜过线性探
+测。
 
-A direction that is read from the stream while a model runs is called a
-*monitor*. :citet:`Chen.Arditi.Sleight.ea.2025` watch for traits of a
-model's character with directions of this kind, obtained from contrasting
-prompts. Our table shows what a monitor is: a detector, whose precision and
-recall have to be measured before its flag means anything.
+模型运行时从残差流中读出的一个方向称为*监视器*（monitor）。
+:citet:`Chen.Arditi.Sleight.ea.2025` 用这种来自对比提示的方向监视模型性格的特
+质。我们的表说明了监视器是什么：一个探测器，它的精确率和召回率必须先被度量，
+它的旗标才有意义。
 
-What a dictionary offers is of another kind. A probe answers a question
-that we thought to ask. The dictionary proposed "a place name comes next"
-without being asked, and every such proposal then has to be tested as we
-tested the first.
+字典提供的东西属于另一类。探测器回答一个我们想到了要问的问题。字典则不问自答
+地提出“下一个是地名”，而每一个这样的提议随后都要像我们检验第一个那样接受检
+验。
 
-## Steering
+## 转向
 
-### Steering Directions
+### 转向方向
 :label:`subsec_lm_steering`
 
-If a direction of the stream stands for Chinese, then adding it to the
-stream should make the model write Chinese. This is *steering*, the most
-direct intervention of all, and the Qwen-Scope report demonstrates it with
-features for languages. What such demonstrations tend to leave out is the
-cost. A vector added to the stream at every position disturbs everything
-else that the model computes there. We therefore measure both the behavior
-and the damage, as functions of the strength.
+如果残差流的一个方向代表中文，那么把它加到残差流上就应该让模型写出中文。这就
+是*转向*（steering），最直接的一种干预，Qwen-Scope 的报告用语言的特征演示了
+它。这类演示往往略去的是代价。一个加到每个位置残差流上的向量会扰乱模型在该处
+计算的其他一切。因此我们把行为与损伤都作为强度的函数来度量。
 
-At block 14 we replace the stream at every position $i \geq 1$ by
+在第 14 块，我们把每个位置 $i \geq 1$ 的残差流替换为
 
 $$
 \mathbf{h}_i^{(14)} + \alpha\, \bar{n}\, \mathbf{u},
 $$
 :eqlabel:`eq_lm_steer`
 
-where $\mathbf{u}$ is a direction of unit length and $\bar{n}$ is the
-median norm of the stream at this block on English text. The *strength*
-$\alpha$ is thus a fraction of the typical length of the stream. This puts
-the strengths of different directions on one scale. What a given strength
-costs still has to be measured. Position 0, the attention sink, is left
-alone.
+其中 $\mathbf{u}$ 是一个单位长度的方向，$\bar{n}$ 是该块在英文文本上残差流的
+中位范数。*强度* $\alpha$ 因此是残差流典型长度的一个比例。这把不同方向的强度
+放到了同一把标尺上。给定强度的代价仍要实测。位置 0，即注意力汇，不加触动。
 
-Four interventions compete. The first direction is the decoder column of
-feature 24946. The second is the difference between the mean streams on
-Chinese and on English text, which served as a probe above.
-:citet:`Rimsky.Gabrieli.Schulz.ea.2024` steer with such a difference of
-means, and :citet:`Zou.Phan.Chen.ea.2023` with a principal component of
-such differences. We call these two the *informed* directions, as the code
-does. Five random directions give the floor: they show what any vector of
-this length does. The fourth intervention changes no activation. It puts a
-Chinese sentence in front of the prompt, which announces that the text will
-continue in Chinese. We wrote the sentence down before any run and did not
-tune it.
+四种干预同台竞争。第一个方向是特征 24946 的解码器列。第二个是中文与英文文本
+上平均残差流之差，也就是上面充当探测的那个。
+:citet:`Rimsky.Gabrieli.Schulz.ea.2024` 用这样的均值之差转向，
+:citet:`Zou.Phan.Chen.ea.2023` 用这种差的主成分。我们像代码一样称这两个为
+*知情*（informed）方向。五个随机方向给出底线：它们显示这种长度的任意向量会做
+什么。第四种干预不改动任何激活。它在提示之前放一个中文句子，宣告文本接下来将
+用中文继续。这个句子在任何运行之前就写定，也未做调优。
 
 ```{.python .input #interpretability-directions}
 %%tab pytorch
@@ -2395,37 +2242,27 @@ if not SMALL:  # its decoder column is all we keep of the release
     d2l.lm_free()
 ```
 
-The stream has a median norm of about 190. The two directions that both
-"mean" Chinese are far from parallel, with a cosine of 0.28. A concept does
-not single out one direction of the stream. The random directions are
-nearly orthogonal to both.
+残差流的中位范数约为 190。两个都“意为”中文的方向远非平行，余弦为 0.28。一个
+概念并不会挑出残差流的唯一方向。随机方向与两者都近乎正交。
 
-### The Steering Frontier
+### 转向前沿
 
-We measure behavior on 100 prompts, the first 32 tokens of English web
-documents. The steered model continues each of them greedily for 48 tokens,
-and a continuation counts as *switched* if at least 30% of its characters
-are Han characters. This rule is cruder than that of the label test, which
-also counted punctuation, and it can afford to be: at 30% of a whole
-continuation a few commas decide nothing.
+我们在 100 个提示上度量行为，它们是英文网页文档的前 32 个词元。被转向的模型对
+每个提示贪婪地续写 48 个词元，若续写中至少 30% 的字符是汉字，则计为*切换*。
+这条规则比标签测试的规则粗糙——后者还计入标点——而它经得起粗糙：在整段续写
+的 30% 里，几个逗号决定不了什么。
 
-We measure cost on 200 other English documents, as the increase of the
-cross-entropy per token under the same intervention. The cost comes in two
-versions. The plain cross-entropy charges the model for all the probability
-that it moves to Chinese tokens, which is the very thing we asked for. The
-second version first renormalizes the distribution of the model over the
-tokens without Han characters. (The data cell marked the others, about one
-token in six of the vocabulary.) It measures the collateral damage: how
-much worse the model predicts English once we disregard its new inclination
-to switch. A cost of 0.5 nats per token, which raises the perplexity by
-about two thirds, is the largest that we consider, and we call it the
-*cap*.
+我们在另外 200 份英文文档上度量代价，即同一干预下每词元交叉熵的增量。代价有
+两个版本。朴素的交叉熵把模型转移到中文词元上的概率全部记在账上，而这正是我们
+要求的。第二个版本先把模型在不含汉字的词元上的分布重新归一化。（数据单元标记
+了其余词元，约占词表的六分之一。）它度量的是附带损伤：一旦不计模型新的切换倾
+向，它对英文的预测差了多少。每词元 0.5 nats 的代价——会把困惑度抬高约三分之
+二——是我们考虑的上限，称为*上限*（cap）。
 
-The strengths run from 1/16 to 2, each larger than the last by a factor of
-$\sqrt{2}$. A first run on this grid showed the whole transition of both
-informed directions inside one step, so between 1/16 and 1/4 these two get
-a finer grid, in steps of about 6%. For each of them the cell prints the
-largest strength whose plain cost stays below the cap, and the next one.
+强度从 1/16 到 2，每个都比前一个大 $\sqrt{2}$ 倍。在这张网格上的第一次运行
+显示两个知情方向的整个跃迁都落在一个步长之内，因此在 1/16 到 1/4 之间给它们
+更细的网格，步长约 6%。对其中每一个，单元打印出朴素代价低于上限的最大强度，
+以及下一个强度。
 
 ```{.python .input #interpretability-steer}
 %%tab pytorch
@@ -2505,43 +2342,32 @@ RESULTS['steering_docs.csv'] = pd.DataFrame(
 ).to_csv(index=False).encode()
 ```
 
-Three things stand out. First, random directions do not switch a single
-prompt at any strength, although they do their share of damage: 0.35 to
-0.41 nats at $\alpha = 0.7$. The switch is the work of the direction and
-not of the disturbance. Surprisingly, the model tolerates a great deal of
-disturbance as long as it points nowhere in particular: a random vector 70%
-as long as the stream itself costs about as much as an informed one of 10%
-to 16%.
+有三件事格外显眼。第一，随机方向在任何强度下都没有切换哪怕一个提示，尽管它们
+造成的损伤并不少：$\alpha = 0.7$ 时为 0.35 到 0.41 nats。切换是方向的功劳，
+不是扰动的功劳。令人意外的是，只要扰动不指向任何特定之处，模型能容忍大量的扰
+动：一个长度为残差流本身 70% 的随机向量，其代价与一个 10% 到 16% 的知情方向
+相当。
 
-Second, steering is not a dial with a comfortable range. Between
-$\alpha = 0.157$ and $\alpha = 0.167$, a step of about 6%, the feature goes
-from 29% to 52% of the prompts, and its cost from 0.25 to 0.62 nats. The
-difference of means makes the same jump near $\alpha = 0.1$. That it acts
-at a smaller strength is no advantage, since it does its damage at a
-smaller strength as well. A strength alone says little, then, and from here
-on we compare the two directions by cost.
+第二，转向不是一个有舒适区间的旋钮。在 $\alpha = 0.157$ 到 $\alpha = 0.167$
+之间——约 6% 的一步——特征从 29% 的提示跃升到 52%，其代价从 0.25 nats 升到
+0.62 nats。均值之差在 $\alpha = 0.1$ 附近完成同样的跳变。它在更小强度上起作用
+并非优势，因为它也在更小强度上造成损伤。于是单看强度说明不了什么，从此以后我
+们按代价比较两个方向。
 
-Third, the prefix switches 1 prompt in 100. Its cost is small, 0.05 nats
-per token, and so is its effect. A base model continues the document in
-front of it, and an instruction placed before an English document is one
-more sentence that the document then ignores.
-:citet:`Wu.Arora.Geiger.ea.2025` found prompting ahead of every steering
-method that they tried, on models trained to follow instructions. Our
-prefix does not test their claim. Exercise
-:exref:`ex_lm_interp_instruct` does.
+第三，前缀只切换了 100 个提示中的 1 个。它的代价很小，每词元 0.05 nats，效果
+也相应地小。基础模型会继续它面前的文档，而放在英文文档之前的一条指令只是文档
+随后便置之不理的又一句话。
+:citet:`Wu.Arora.Geiger.ea.2025` 在他们尝试的每一种转向方法之前都发现了提示的
+作用，那是在按指令行事的模型上。我们的前缀检验不了他们的主张。练习
+:exref:`ex_lm_interp_instruct` 才可以。
 
-To compare the directions, we plot the fraction of switched prompts against
-the cost and take for each direction its *frontier*: the largest fraction
-that it reaches at a given cost or less. One number summarizes a frontier,
-the area under it between zero cost and the cap. A direction that switched
-every prompt at no cost would have an area of 0.5, the width of the cap.
-The cell computes the area under both versions of the cost, the fraction
-switched at the cap, and the cost at which half of the prompts switch. The
-cap falls between two measured strengths, in the middle of the cliff, so
-the fraction at the cap is read off the frontier by linear interpolation.
-The intervals come from 2,000 bootstrap replicates that resample prompts
-and documents and use the same resample for both directions, so that
-differences are paired.
+为了比较各个方向，我们把切换提示的比例对代价作图，并为每个方向取其*前沿*：在
+给定代价或更低时它达到的最大比例。一个数概括一条前沿，即它在零代价与上限之间
+的面积。一个不出代价就切换所有提示的方向，面积会是 0.5，即上限的宽度。单元
+在两种代价下都计算面积、上限处的切换比例，以及一半提示切换处的代价。上限落在
+两个实测强度之间，正处悬崖中部，所以上限处的比例由前沿线性插值读出。区间来自
+2,000 次 bootstrap 重采样，它们对提示与文档重采样，且两个方向用同一份重采样，
+使得差值是配对的。
 
 ```{.python .input #interpretability-frontier}
 %%tab pytorch
@@ -2634,49 +2460,36 @@ ax.set_xlim(min(0, *(c.min() for c in cost.values())),
             2 * max(c.max() for c in cost.values()));
 ```
 
-The first result is that the question "does steering work within the cap?"
-has no answer until we say what counts as damage. Under the plain cost
-neither direction switches half of the prompts within the cap. The largest
-strengths below it switch 29% and 17%, at the cap itself the frontiers
-stand at 45% and 37%, and half of the prompts takes about 0.6 and 0.9 nats.
-Under the cost without Han tokens the feature gets there, with half of the
-prompts at about 0.3 nats and 65% at the cap. The difference of means comes
-to about one half at the cap: 54%, with an interval of 45% to 63%. A report
-on steering has to say which cost it used.
+第一个结果是：“转向能否在上限之内奏效？”这个问题在我们说明什么算损伤之前没
+有答案。在朴素代价下，两个方向都不能在上限内切换一半的提示。上限之下最大的强
+度切换 29% 和 17%，在上限本身处两条前沿站在 45% 和 37%，而一半的提示需要约
+0.6 和 0.9 nats。在不计汉字词元的代价下，特征达到了：约 0.3 nats 时切换一半
+提示，上限处 65%。均值之差在上限处约为一半：54%，区间 45% 到 63%。一篇关于
+转向的报告必须说明它用的是哪种代价。
 
-The second result reverses the order of the label test. As a detector, the
-difference of means was far better than the feature
-(:numref:`subsec_lm_sae_features`). As a direction to push along, it is no
-better. The direction that best separates two sets of activations need not
-be the best one for moving the model from one to the other. On these
-prompts the feature is in fact slightly ahead. Its area under the plain
-cost is 0.124, a quarter of the 0.5 that a free switch would give, against
-0.099. The paired difference of 0.025 has an interval of 0.001 to 0.052,
-and without Han tokens it is 0.036, with an interval of 0.007 to 0.067. One
-hundred prompts barely resolve a lead of this size: 2% of the replicates
-have the other sign. The reversal does not depend on it.
+第二个结果反转了标签测试的次序。作为探测器，均值之差远胜于特征
+(:numref:`subsec_lm_sae_features`)。作为沿之前推的方向，它并不更好。最好地分
+开两组激活的方向未必是把模型从一组挪到另一组的最佳方向。在这些提示上，特征实
+际上略微领先。它在朴素代价下的面积为 0.124，是无约束切换所能给的 0.5 的四分
+之一，对手是 0.099。配对差值 0.025 的区间为 0.001 到 0.052，不计汉字时是
+0.036，区间 0.007 到 0.067。一百个提示勉强能分辨这种量级的领先：2% 的重采样
+出现相反符号。但反转本身不依赖于它。
 
-The last lines of the printout add nothing new. Below the cap no random
-direction switches a prompt, and the prefix, with its one prompt, is no
-better than either direction at its cost of 0.05 nats.
+打印输出的最后几行没有增加新信息。上限之内没有任何随机方向切换提示，而前缀凭
+其一个提示，在其 0.05 nats 的代价处也不比两个方向更好。
 
-In the plot, the lines are the two frontiers, the markers on them the
-single strengths, and the dashed line is the cap. The cost axis is
-logarithmic above 0.01 nats, so the areas that we computed, which belong to
-a linear axis, cannot be compared by eye. Both curves do rise to nearly all
-prompts, far to the right of the cap.
+在图中，两条线是两条前沿，其上的标记是单个强度，虚线是上限。代价轴在 0.01
+nats 之上是对数的，所以我们计算的面积属于线性轴，无法凭眼睛比较。两条曲线确
+实都升到几乎全部提示，但远在上限的右边。
 
-The gray points are strengths beyond the best one of each direction. There
-the fraction falls again, at the largest strengths to zero. More of a
-direction that stands for Chinese does not give more Chinese. What it gives
-instead is best seen in the text that the model writes.
+灰色的点是每个方向最佳强度之外的强度。在那里比例再次下降，在最大强度处降到
+零。把一个代表中文的方向加得更多，并不会得到更多中文。它给出的东西，最好到模
+型写出的文本里去看。
 
-So, finally, what does a steered model write? The cell takes each direction
-at its largest strength below the cap, where 29% and 17% of the prompts
-switch. It prints the continuations of three of the prompts and of the
-Eiffel prompt, with the collateral cost of each setting. Then it goes to
-the gray points and prints the Eiffel prompt at two of them for each
-direction: the first strength past the peak, and the largest, $\alpha = 2$.
+那么，最终，被转向的模型写出了什么？单元取每个方向在上限之内的最大强度，那里
+有 29% 和 17% 的提示切换。它打印三个提示和埃菲尔提示的续写，以及每种设定的附
+带代价。然后它转向灰点，为每个方向打印其中两处灰点上的埃菲尔提示：峰后第一个
+强度，以及最大的 $\alpha = 2$。
 
 ```{.python .input #interpretability-steer-samples}
 %%tab pytorch
@@ -2728,238 +2541,175 @@ for n in INFORMED:
         print_folded(f'    ...{eiffel[-30:]}|{g.text}'.replace('\n', ' '))
 ```
 
-None of the three web prompts switches to Chinese under any intervention,
-as most prompts do not at these strengths. The second is a Dutch title and
-stays Dutch. They are not untouched, though. Under the difference of means
-the apricot of the first prompt becomes "a popular fruit in China". A
-direction computed from the Chinese and the English Wikipedia separates
-more than the language.
+三个网页提示在任何干预下都没有切换成中文，正如多数提示在这些强度下不会切换。
+第二个提示是一个荷兰语标题，它仍是荷兰语。但它们并非未受触动。在均值之差下，
+第一个提示中的杏变成了“一种在中国很受欢迎的水果”。一个从中文与英文维基百科
+算出的方向，分开的不只是语言。
 
-The Eiffel prompt switches under both directions, in the middle of a
-sentence. With the feature the model writes "It is 324米高" and goes on to
-say in Chinese what the unsteered model said in English: that the tower
-was built in 1889 for the hundredth anniversary of the French Revolution.
-The language changed and the facts did not. With the difference of means
-the sentence turns after "324米 high" into a school exercise that asks for
-the unit of the 324, and then into another exercise altogether. Two
-directions of almost the same cost produce very different text, and no
-number on the frontier shows it.
+埃菲尔提示在两个方向下都切换了，在句子中间。用特征时，模型写出“It is
+324米高”，并用中文继续说未转向模型用英文说的内容：这座塔建于 1889 年，为纪
+念法国大革命一百周年。语言变了，事实没有。用均值之差时，句子在“324米
+high”之后变成了一道问 324 的单位是什么的学校习题，随后又彻底变成了另一道习
+题。两个代价几乎相同的方向写出了非常不同的文本，而前沿上没有任何数字显示这一
+点。
 
-The last four continuations belong to the gray points. One step past its
-peak, at $\alpha = 0.71$, the feature still switches 80% of the prompts,
-and its Eiffel Tower is Chinese from the first token on: the tower stands
-in the center of Paris (巴黎), rises into the clouds, and is made of iron.
-The city has survived. The engineer has not: he is now a Henry Edgar Edgar.
-The difference of means, one step past its peak at $\alpha = 0.35$,
-still switches 65% of the prompts. To this one it replies with a
-multiple-choice question, "A. Paris B. London C. Berlin D.莫斯科" (the
-last is Moscow). It gives A as the answer and starts on a second question,
-in which Chinese characters stand inside English words. It is the school
-exercise again. The prose is gone, and the answer is still Paris.
+最后四个续写属于灰点。峰后一步，$\alpha = 0.71$，特征仍切换 80% 的提示，它的
+埃菲尔铁塔从第一个词元起就是中文的：塔矗立在巴黎（巴黎）市中心，高耸入云，由
+铁制成。城市活了下来。工程师却没有：他如今是一个 Henry Edgar Edgar。均值之
+差在峰后一步的 $\alpha = 0.35$ 仍切换 65% 的提示。对这一提示，它以一道选择题
+作答：“A. Paris B. London C. Berlin D.莫斯科”（最后一个
+是 Moscow）。它给出 A 作为答案，又开始出第二道题，其中汉字插在英文单词之间。
+又是那道学校习题。散文不见了，而答案仍然是巴黎。
 
-At $\alpha = 2$ the two directions meet. Both print rows of brackets,
-full-width ones under the feature and plain ones under the difference of
-means, and no prompt counts as switched. The cost does not keep track of
-this decline. The difference of means costs 9.1 nats one step past its peak
-and 6.8 nats at $\alpha = 2$, and in the plot the gray points at the bottom
-reach as far left as about 1 nat. Past the peak, neither axis of the
-frontier orders the strengths any more, and only the text shows what has
-happened.
+在 $\alpha = 2$ 处，两个方向殊途同归。它们都打印出一行行括号——特征之下是全
+角括号，均值之差之下是普通括号——且没有任何提示算作切换。代价并不记录这种衰
+退。均值之差在峰后一步耗资 9.1 nats，在 $\alpha = 2$ 处为 6.8 nats，图底部
+的灰点最左延伸到约 1 nat。峰后，前沿的任何一条轴都不再对强度排序，只有文本
+才显示发生了什么。
 
-### Levels of Evidence
+### 证据的层级
 :label:`subsec_lm_interp_evidence`
 
-:numref:`tab_lm_interp_evidence` arranges the checks of this section as
-:numref:`tab_induction-evidence` arranged those of the induction heads, by
-the level of evidence that each provides. Its last column is the one to
-read. Every check that only read activations left open whether the model
-uses what was read, and each time it took an intervention to say more.
+:numref:`tab_lm_interp_evidence` 按 :numref:`tab_induction-evidence` 排列归纳
+头证据的方式，把本节的各项检查按其提供的证据层级排列。要读的是它的最后一列。
+每项只读取激活的检查都留下了疑问：模型是否使用读到的内容；而每一次都需要一次
+干预才能多说一句。
 
-:Evidence about Qwen3 gathered in this section, by level.
+:本节收集的关于 Qwen3 的证据，按层级排列。
 :label:`tab_lm_interp_evidence`
 
-| check in this section | evidence level | supported conclusion | remaining limitation |
+| 本节中的检查 | 证据层级 | 得到支持的结论 | 尚存的局限 |
 |:--|:--|:--|:--|
-| continuation of the prompt | behavioral | the model recalls the city | identifies no component |
-| exchange of the landmark | input intervention | the answer follows the subject | says nothing about the inside |
-| logit lens, tuned lens | activation | the city can be decoded at the last position in the last third of the network only | a read-out; the scale of the logit lens is wrong |
-| probe with a control task | activation | the stream at mid-depth records the part of speech beyond the identity of the word | does not show that the model uses it |
-| activation patching | component intervention | recall needs the subject in the lower blocks and the final position in the upper ones; one attention layer has the largest share of the transfer | single sites, one direction, one corruption; redundancy stays hidden |
-| attribution patching | gradient | a fast estimate that is close in the upper blocks | misses the largest effects, at the subject below the handover |
-| splice of the reconstruction | component intervention | the release, applied as checked, leaves the model nearly as good a predictor | a quarter of the variance is not in the dictionary |
-| feature label | activation | one feature fires on Chinese text | drawn from the strongest activations only |
-| label as a tested rule | activation, with a baseline | the label is precise and covers under half of the concept; a difference of means detects better | one concept, one rule for the label |
-| steering against cost | component intervention | two directions switch the language, random ones do not | the cost rises as steeply as the effect; one concept |
+| 提示的续写 | 行为层面 | 模型回想起城市 | 不能识别任何组件 |
+| 交换地标 | 输入干预 | 答案跟随主语 | 对内部只字不提 |
+| logit lens、tuned lens | 激活 | 只有在网络最后三分之一的最后位置上才能解码出城市 | 一次读取；logit lens 的标度是错的 |
+| 带控制任务的探测 | 激活 | 中层深度的残差流在词形之外还记录了词性 | 未表明模型使用它 |
+| 激活补丁 | 组件干预 | 回想需要较低块中的主语和较高块中的最后位置；一个注意力层承载了最大份额的传递 | 单一位点、单个方向、单次损坏；冗余被掩盖 |
+| 归因补丁 | 梯度 | 较高块中接近真值的快速估计 | 漏掉最大的效应，交接之下的主语 |
+| 重构拼接 | 组件干预 | 按核实方式使用的发布字典让模型几乎同样是好的预测器 | 四分之一的方差不在字典里 |
+| 特征标签 | 激活 | 一个特征在中文文本上激发 | 只从最强的激活中抽取 |
+| 作为规则的标签检验 | 带基线的激活 | 标签精确但只覆盖概念的一小半；均值之差探测得更好 | 单个概念，标签只有一条规则 |
+| 对照代价的转向 | 组件干预 | 两个方向切换语言，随机方向不会 | 代价与效应同样陡升；单个概念 |
 
-Every row below the second needed the weights of the model, and the
-interventions needed write access to its activations. The largest models
-cannot be opened in this way at all. They answer over a network, and what
-comes back is text. :numref:`sec_lm_api` has to make do with that.
+第二行以下的每一行都需要模型的权重，而这些干预需要对激活的写权限。最大的模型
+根本无法这样打开。它们通过网络作答，传回来的只有文本。:numref:`sec_lm_api`
+不得不知难而上。
 
-## Summary
+## 小结
 
-A claim about what a model computes is tested by changing its activations,
-and reading them only suggests what to test. Lenses and probes show what
-can be decoded from the residual stream, and a control task, or a baseline
-as plain as a lookup table, shows how much of a probe's accuracy is the
-model's doing. Activation patching located the recall of a landmark's city
-in Qwen3-0.6B at the subject up to block 19 and at the final position from
-block 20, with one attention layer carrying the largest share across. The
-fast first-order estimate of the same map missed its largest effects. A
-sparse autoencoder decomposes the stream into features that can be named,
-at a loss that the reconstruction measures. Such a name is a hypothesis:
-ours had a precision of 0.88 and a recall of 0.44, and a difference of
-means detected the same concept better. Steering along a
-direction changes the language of the model only near the strength at which
-it begins to damage everything else, so an effect is reported together with
-its cost and with a random direction as the floor.
+关于模型计算了什么的一个主张，要靠改动它的激活来检验，而读取它们只能提示该检
+验什么。透镜与探测展示能从残差流中解码出什么，而控制任务，或像查表一样朴素的
+基线，展示探测的准确率里有多少是模型自己的作为。激活补丁把 Qwen3-0.6B 对地标
+城市的回想定位于第 19 块为止的主语和从第 20 块开始的最后位置，其中有一个注意
+力层承载了最大份额。同一张图的快速一阶估计漏掉了它最大的效应。稀疏自编码器把
+残差流分解为可以命名的特征，其损失由重构度量。这样的名字是一个假设：我们的精
+确率为 0.88、召回率为 0.44，而均值之差把同一概念探测得更好。沿一个方向转向，
+只在它开始破坏其他一切的强度附近才改变模型的语言，因此报告一个效应时要连同它
+的代价，并以随机方向作为底线。
 
-## Exercises
+## 练习
 
-1. **The lens at the embedding.**
-    1. The lens at block 0 multiplies the contributions that have arrived
-       there by the factor 55 that we measured. Suppose that these
-       contributions favor one token over another by 0.1. Which odds
-       between the two tokens does the lens report, and which odds do the
-       contributions imply? Why does the factor leave the rank of every
-       token as it is?
-    1. Applied to the embedding $\mathbf{e}_x$ alone, the lens is a
-       function of the current token only. Which statistics of text can
-       such a read-out reproduce at best?
-    1. [code] Compute this read-out for the 1,000 most frequent tokens of
-       the held-out documents. For how many of them is the first-ranked
-       token the input token itself? Explain the result from the fact that
-       the model uses $\mathbf{E}$ both as its embedding and as its output
-       weights.
+1. **嵌入处的透镜。**
+    1. 第 0 块的透镜把到达那里的贡献乘以我们测得的因子 55。假设这些贡献使一个
+       词元比另一个高 0.1。透镜报告的两词元之间的几率是多少，贡献本身又蕴含多
+       少几率？为什么这个因子不改变每个词元的排名？
+    1. 只施加于嵌入 $\mathbf{e}_x$ 时，透镜只是当前词元的函数。这样的读取最多
+       能复现文本的哪些统计量？
+    1. [code] 对留出文档中最常出现的 1,000 个词元计算这一读取。其中多少个的首
+       名词元就是输入词元本身？请用模型把 $\mathbf{E}$ 既作嵌入又作输出权重的
+       事实解释结果。
 
-1. **Reading a control task.**
-    1. Our control task draws one tag for each word type. Suppose that it
-       drew a tag anew for every occurrence of a word. Which accuracy
-       could a probe then reach on the control task, whatever the
-       representation, and why would such a control say nothing about
-       memorization?
-    1. The lookup table reaches 0.83 on the control task. Predict this
-       value from two numbers that the section prints: the fraction of the
-       test words whose type does not occur in training, and the frequency
-       of the most frequent tag.
-    1. [code] Compute the task accuracy, the control accuracy and the
-       selectivity of a probe on the stream after blocks 0, 4, 8, 12, 16,
-       20, 24 and 27, with `d2l.lm_word_features`. At which depth is the
-       selectivity largest, and how does it change towards the last block?
-       Relate what you find to the job of the last blocks, which is to
-       predict the next token.
+1. **解读控制任务。**
+    1. 我们的控制任务为每个词型抽一个标签。假设它改为对词的每次出现重新抽标
+       签。此时无论表示如何，探测在控制任务上能达到多高的准确率？这样的控制又
+       为什么说不出记忆的任何事？
+    1. 查表在控制任务上达到 0.83。请由本节打印的两个数预测这个值：测试词中词
+       型未在训练中出现的比例，以及最常见标签的频率。
+    1. [code] 用 `d2l.lm_word_features` 计算一个探测在第 0、4、8、12、16、
+       20、24 和 27 块之后残差流上的任务准确率、控制准确率与选择性。选择性在哪
+       个深度最大？朝最后一块如何变化？把发现与最后几块的职责——预测下一个词
+       元——联系起来。
 
-1. [code] **Denoising.** ● Compute the map of
-   :numref:`subsec_lm_patching` in the denoising direction: run the
-   corrupted prompt, copy single sites from the clean run, and normalize
-   the gain in logit difference as in :eqref:`eq_lm_patch`.
-    1. List the entries in which the two maps differ by more than 0.2,
-       and explain each group with the AND and OR cases.
-    1. Does the `mlp_out` panel now show a band at the last token of the
-       subject? Restore the MLP outputs of five adjacent blocks at once
-       and compare.
-    1. Add `resid_mid` to both maps. In which blocks does it differ from
-       `resid_post`, and what does the difference isolate?
+1. [code] **去噪。** ● 以去噪的方向计算 :numref:`subsec_lm_patching` 的映射：
+   运行损坏的提示，从干净运行中复制单个位点，并如 :eqref:`eq_lm_patch` 那样对
+   logit 差的增益归一化。
+    1. 列出两张图相差超过 0.2 的条目，并用与（AND）和或（OR）两种情形解释每组。
+    1. `mlp_out` 面板现在在主语的最后一个词元处显示一条带了吗？一次恢复五个相
+       邻块的 MLP 输出并比较。
+    1. 把 `resid_mid` 加入两张图。它在哪些块上与 `resid_post` 不同，这一差异
+       分离出了什么？
 
-1. **The error of attribution patching.**
-    1. Derive :eqref:`eq_lm_atp` from Taylor's theorem, and show that its
-       error is at most
-       $\tfrac{1}{2} \sup_{t \in [0, 1]} |\boldsymbol{\delta}^\top \mathbf{H}(\mathbf{v}^{\mathrm{c}} + t \boldsymbol{\delta})\, \boldsymbol{\delta}|$,
-       where $\boldsymbol{\delta} = \mathbf{v}^{\mathrm{x}} - \mathbf{v}^{\mathrm{c}}$
-       and $\mathbf{H}$ is the Hessian of $g$. When is the estimate exact?
-    1. For the gate of :numref:`subsec_lm_atp` the estimate was too small.
-       Let now $g(v) = v^2$, with the clean value 1 and the corrupted value
-       0, and compute the effect and the estimate. Then find a clean and a
-       corrupted value for which the estimate has the wrong sign.
-    1. Show that
+1. **归因补丁的误差。**
+    1. 由泰勒定理推导 :eqref:`eq_lm_atp`，并证明其误差至多为
+       $\tfrac{1}{2} \sup_{t \in [0, 1]} |\boldsymbol{\delta}^\top \mathbf{H}(\mathbf{v}^{\mathrm{c}} + t \boldsymbol{\delta})\, \boldsymbol{\delta}|$，
+       其中 $\boldsymbol{\delta} = \mathbf{v}^{\mathrm{x}} - \mathbf{v}^{\mathrm{c}}$，
+       $\mathbf{H}$ 是 $g$ 的 Hessian。估计何时是精确的？
+    1. 对 :numref:`subsec_lm_atp` 的门，估计值偏小。现在设 $g(v) = v^2$，干净
+       值为 1、损坏值为 0，计算真实效应与估计值。再找出一对干净值与损坏值，使
+       估计的符号是错的。
+    1. 证明
        $\mathrm{PE} = -\boldsymbol{\delta}^\top \int_0^1 \nabla g(\mathbf{v}^{\mathrm{c}} + t \boldsymbol{\delta})\, dt$
-       holds exactly.
-    1. [code] Approximate the integral by the mean of the gradients at 8
-       points of the segment, for `resid_post` at the two subject classes
-       in blocks 0 to 19. A site can be overwritten and recorded with its
-       gradient in the same `d2l.intervene` context. How close does the
-       estimate come to the exact effect of 0.98, and how many passes does
-       it take? Which of the 8 points contribute most to the mean? Compare
-       with the walk that the section printed for block 10. Then repeat the
-       walk at blocks 2 and 18. Does the curve keep its shape?
+       恰好成立。
+    1. [code] 用线段上 8 个点处梯度的均值近似该积分，对象是第 0 到 19 块中两个
+       主语类的 `resid_post`。一个位点可以在同一个 `d2l.intervene` 上下文中被
+       覆盖并连同其梯度一起记录。估计与 0.98 的精确效应有多接近？需要几次前
+       向？8 个点中哪些对均值的贡献最大？与本节为第 10 块打印的扫描比较。然后
+       在第 2 块和第 18 块重复扫描。曲线还保持原状吗？
    :exlabel:`ex_lm_interp_atp`
 
-1. **Shrinkage.** Let the columns of $\mathbf{W}$ be orthonormal.
-    1. Derive :eqref:`eq_lm_sae_shrink` from :eqref:`eq_lm_sae`.
-    1. Let $\mathbf{x} = \sum_{j \in S} y_j \mathbf{w}_j$ with $|S| = k$
-       and all $y_j > \lambda$. Show that the squared reconstruction error
-       of the L1 code is $k \lambda^2$, and that the top-$k$ code
-       reconstructs $\mathbf{x}$ exactly.
-    1. Give an input for which the L1 code and the top-$k$ code have
-       different sets of active features. Which of the two reconstructs it
-       better, and which one would you call sparser?
+1. **收缩。** 设 $\mathbf{W}$ 的各列正交归一。
+    1. 由 :eqref:`eq_lm_sae` 推导 :eqref:`eq_lm_sae_shrink`。
+    1. 设 $\mathbf{x} = \sum_{j \in S} y_j \mathbf{w}_j$，其中 $|S| = k$ 且所有
+       $y_j > \lambda$。证明 L1 编码的平方重构误差为 $k \lambda^2$，而 top-$k$
+       编码精确重构 $\mathbf{x}$。
+    1. 给出一个输入，使 L1 编码与 top-$k$ 编码的活跃特征集合不同。哪一个重构得
+       更好，你会说哪一个更稀疏？
 
-1. [code] **A second concept.** ● Repeat
-   :numref:`subsec_lm_sae_features` and :numref:`subsec_lm_steering` for
-   French against English Wikipedia.
-    1. Report the precision, recall and AUC of the best contrast feature
-       and of the difference-of-means probe on held-out articles.
-    1. Report the areas of the two frontiers under both costs, with the
-       paired interval of their difference. The switching rule needs a
-       replacement for the test on Han characters. State yours.
-    1. Is the order of the two directions the same as for Chinese, in
-       detection and in steering?
+1. [code] **第二个概念。** ● 对法语对英语维基百科重复
+   :numref:`subsec_lm_sae_features` 与 :numref:`subsec_lm_steering`。
+    1. 报告最佳对比特征与均值之差探测在留出文章上的精确率、召回率和 AUC。
+    1. 报告两条前沿在两种代价下的面积，以及它们差值的配对区间。切换规则需要一个
+       替代汉字检验的规则。请陈述你的规则。
+    1. 两个方向的次序与中文的情形相同吗？在探测中和在转向中？
 
-1. [code] **Prompting a model that follows instructions.** ● The prefix
-   of :numref:`subsec_lm_steering` was tested on a base model. Load the
-   post-trained Qwen3-1.7B with `d2l.load_qwen3`.
-    1. Compute the FVU and the loss recovered of the released dictionary
-       on this model. Does it pass the rule of
-       :numref:`subsec_lm_sae_release`?
-    1. Render the 100 prompts with the chat template, once with the
-       request to continue the text in Chinese and once without, and
-       measure the switched fraction and both costs of the request.
-    1. Steer the model with the two directions on the prompts without
-       the request, and put all three on one frontier. Does the request
-       beat both directions at equal cost, as
-       :citet:`Wu.Arora.Geiger.ea.2025` report for their models?
+1. [code] **提示一个按指令行事的模型。** ● :numref:`subsec_lm_steering` 的前缀
+   是在一个基础模型上测试的。用 `d2l.load_qwen3` 加载后训练的
+   Qwen3-1.7B。
+    1. 计算发布字典在这个模型上的 FVU 与 loss recovered。它通过
+       :numref:`subsec_lm_sae_release` 的规则了吗？
+    1. 用聊天模板渲染那 100 个提示，一次带“用中文继续文本”的请求，一次不带，
+       并度量该请求的切换比例与两种代价。
+    1. 在不带请求的提示上用两个方向转向模型，并把三者放到同一条前沿上。在相等
+       代价下，请求胜过两个方向吗，如
+       :citet:`Wu.Arora.Geiger.ea.2025` 在他们的模型上所报告的那样？
    :exlabel:`ex_lm_interp_instruct`
 
-1. [code] **Induction heads by ablation.** ●● The experiment of
-   :numref:`subsec_lm_icl_copying` showed that Qwen3-1.7B-Base copies a
-   repeated random sequence and named no component.
-    1. With the `head_z` site, replace the output of one head at a time
-       by its mean over all positions and sequences, for every head of
-       the model, and record the rise of the loss on the second copy.
-    1. Which heads matter most, and in which blocks do they lie? Compare
-       their effect with that of five heads drawn at random.
-    1. Ablate the five most important heads together. Is the joint
-       effect larger or smaller than the sum of the single effects, and
-       which of the two cases of :numref:`subsec_lm_patching` does this
-       resemble?
+1. [code] **用消融找归纳头。** ●● :numref:`subsec_lm_icl_copying` 的实验表明
+   Qwen3-1.7B-Base 会复制一段重复的随机序列，但没有指出任何组件。
+    1. 用 `head_z` 位点，对模型的每一个头，一次把一个头的输出替换为它在所有位
+       置和序列上的均值，并记录第二个副本上损失的上升。
+    1. 哪些头最重要，它们位于哪些块？把它们的效果与随机抽取的五个头比较。
+    1. 把最重要的五个头一起消融。联合效应比单个效应之和大还是小？它更像
+       :numref:`subsec_lm_patching` 的哪一种情形？
    :exlabel:`ex_lm_interp_induction`
 
-1. [extended] **Transcoders and an attribution graph.** ●● A
-   *transcoder* is a sparse dictionary that is trained to reproduce the
-   output of an MLP from its input. Since its features replace the MLP,
-   the effect of a feature in one block on a feature in a later block is
-   linear once the attention patterns and the normalization factors are
-   fixed, and these effects form an *attribution graph*
-   :cite:`Ameisen.Lindsey.Pearce.ea.2025`. Gemma Scope 2 publishes
-   transcoders for the Gemma 3 models but none for Gemma 4, and
-   Qwen-Scope releases dictionaries for the residual stream only, so we
-   train our own for `google/gemma-4-E2B-it`, the second model family
-   of :numref:`sec_lm_hf_models`. This is a project for a weekend.
-    1. Pick a block in the middle of the model and record, on held-out
-       text, the input of its MLP (the output of the normalization in
-       front of it) and the output of the MLP. Change `d2l.train_sae` so
-       that a `d2l.TopKSAE` encodes the input and is trained to
-       reconstruct the output, and train one with 16,384 features.
-    1. Apply the reconstruction check of
-       :numref:`subsec_lm_sae_release` to the output of the MLP, and
-       measure the loss recovered when the transcoder replaces the MLP.
-    1. For one prompt of the landmark list, find the ten transcoder
-       features with the largest contribution to the logit of the correct
-       city in the sense of :eqref:`eq_lm_dla`, and look at their top
-       contexts on held-out text.
-    1. Test one of these features by intervention: set it to zero and
-       measure the change of the logit difference. Does the contribution
-       predict the change?
+1. [extended] **转码器与归因图。** ●● *转码器*（transcoder）是一种稀疏字典，
+   训练它从 MLP 的输入重构其输出。由于它的特征取代了 MLP，一旦注意力模式和归
+   一化因子固定，一个块中的特征对较后块中特征的影响就是线性的，这些效应构成一
+   张*归因图*（attribution graph）
+   :cite:`Ameisen.Lindsey.Pearce.ea.2025`。Gemma Scope 2 为 Gemma 3 模型发布了
+   转码器，但没有为 Gemma 4 发布，而 Qwen-Scope 只为残差流发布字典，所以我们为
+   `google/gemma-4-E2B-it`——:numref:`sec_lm_hf_models` 的第二个模型家族——训练
+   我们自己的。这是一个周末项目。
+    1. 挑选模型中部的一个块，在留出文本上记录其 MLP 的输入（它前面归一化的输
+       出）与 MLP 的输出。修改 `d2l.train_sae`，使一个 `d2l.TopKSAE` 编码输入
+       并被训练来重构输出，并训练一个 16,384 个特征的。
+    1. 把 :numref:`subsec_lm_sae_release` 的重构检查应用于 MLP 的输出，并度量
+       转码器替换 MLP 时的 loss recovered。
+    1. 对地标列表中的一个提示，找出在 :eqref:`eq_lm_dla` 的意义上对正确城市
+       logit 贡献最大的十个转码器特征，并在留出文本上查看它们的最高上下文。
+    1. 用干预检验其中一个特征：把它置零，度量 logit 差的变化。贡献能预测变化
+       吗？
 
 <!-- slides -->
 
@@ -2967,124 +2717,115 @@ its cost and with a random direction as the floor.
 ::: {.cover}
 [Dive into Deep Learning · §18.6]{.kicker}
 
-Interpretability<br>**lenses · probes and control tasks · activation patching · sparse autoencoders · steering and its cost**
+Interpretability<br>**透镜 · 探测与控制任务 · 激活补丁 · 稀疏自编码器 · 转向及其代价**
 :::
 :::
 
-::: {.slide title="Reading Suggests Where a Fact Is Handled; Overwriting Tests It"}
-[The problem]{.kicker}
+::: {.slide title="读取提示事实在哪里被处理；覆写才检验它"}
+[问题]{.kicker}
 
-Qwen3-0.6B continues "The Eiffel Tower is located in the city of" with
-" Paris", probability 0.91. Which of its 28 blocks decided that?
+Qwen3-0.6B 在 "The Eiffel Tower is located in the city of" 之后续写
+" Paris"，概率 0.91。它的 28 个块中是哪一个决定的？
 
-Every block adds its output to one vector per position, the **residual
-stream**. **Logit lens:** the output layer applied to that vector after an
-earlier block.
+每个块把自己的输出加到每个位置一个向量上，即**残差流**（residual
+stream）。**Logit lens：**把输出层施加于较早某块之后的那个向量。
 
-| after block | 0 | 8 | 16 | 20 | 24 | 27 |
+| 透镜所在块之后 | 0 | 8 | 16 | 20 | 24 | 27 |
 |---|---|---|---|---|---|---|
-| first token under the lens | construction | 's | . | (space) | Paris | Paris |
-| rank of Paris | 14,924 | 2,512 | 3,412 | 3 | 1 | 1 |
+| 透镜下的首个词元 | construction | 's | . | （空格） | Paris | Paris |
+| Paris 的排名 | 14,924 | 2,512 | 3,412 | 3 | 1 | 1 |
 
-- Reading: the city appears near block 20. That is a suggestion.
-- Test: swap in the Colosseum, copy one activation across, and see whether
-  Paris gives way to Rome.
+- 读取：城市在第 20 块附近出现。这是一个提示。
+- 检验：换成斗兽场，跨着复制一个激活，看 Paris 是否让位于 Rome。
 
 ::: {.d2l-note .warn}
-An explanation counts once an experiment could have refuted it.
+一个解释只有在实验本可推翻它时才算数。
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="学完本讲你能做到"}
+[目标]{.kicker}
 
-- read the residual stream with a lens and say what its scale distorts;
-- tell a probe that reads a property from one that memorizes words;
-- design a patching experiment and read its map;
-- say where the gradient estimate of a patch fails;
-- check a released sparse autoencoder and test the label of a feature;
-- report steering as an effect against a cost, with a random floor.
+- 用透镜读取残差流，说出它的标度扭曲了什么；
+- 分辨读取某种性质的探测与背诵单词的探测；
+- 设计一次补丁实验并读懂它的映射图；
+- 说出补丁的梯度估计在哪里失灵；
+- 核查一套公开稀疏自编码器，并检验特征的标签；
+- 把转向报告为效应对照代价，并以随机方向为底线。
 
-**First question:** where does a computation happen? The Eiffel Tower and
-Paris in Qwen3-0.6B (28 blocks, width 1,024), 40 landmarks in 25 cities.
-**Second question:** can the stream be written in units with names?
-Qwen3-1.7B-Base, a released dictionary of 32,768 features, Chinese text.
+**第一个问题：**一次计算发生在哪里？Qwen3-0.6B 中的埃菲尔铁塔与巴黎（28 个
+块，宽度 1,024），40 座地标分布在 25 个城市。**第二个问题：**残差流能否用叫得出
+名字的单元写出？Qwen3-1.7B-Base，一套 32,768 个特征的公开字典，中文文本。
 :::
 
-::: {.slide title="The Last Deck That Holds the Weights; the Next One Has Only Text"}
-[Where this fits]{.kicker}
+::: {.slide title="本讲是最后一讲有权重的；下一讲只有文本"}
+[本讲的位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 前进 | 章节 |
 |---|---|
-| open a checkpoint | Pretrained Models with Hugging Face |
-| | A Released Checkpoint in the Book's Own Code |
-| measure it | Prompting and In-Context Learning |
-| | Scoring Language Models |
-| | Evaluation Suites, Judges and Error Bars |
-| inside and outside | **Interpretability** |
-| | Models behind an API |
+| 打开一个检查点 | 预训练模型与 Hugging Face |
+| | 本书自有代码中发布的检查点 |
+| 度量它 | 提示与上下文学习 |
+| | 为语言模型评分 |
+| | 评估套件、评委与误差棒 |
+| 由内而外 | **可解释性** |
+| | API 之后的模型 |
 :::
 
 ::: {.col .narrow}
-- **Uses:** the port of Qwen3 with its four recorded tensors per block,
-  greedy generation, bootstrap intervals over clusters.
-- **Skips:** circuits of single heads, training dictionaries at scale,
-  attribution graphs.
+- **用到：**Qwen3 的移植及其每块记录的四个张量、贪婪生成、对簇的 bootstrap 区
+  间。
+- **跳过：**单头电路、大规模训练字典、归因图。
 :::
 :::
 :::
 
-::: {.slide title="The Residual Stream Is an Exact Sum of 57 Parts"}
-One position, blocks $\ell = 0, \ldots, 27$. $\mathbf{h}^{(\ell)}$: the
-stream after block $\ell$. $\mathbf{a}^{(\ell)}$, $\mathbf{m}^{(\ell)}$:
-what its attention layer and its MLP add. $\mathbf{e}_x$: embedding of the
-input token.
+::: {.slide title="残差流是 57 个部分的精确之和"}
+一个位置，块 $\ell = 0, \ldots, 27$。$\mathbf{h}^{(\ell)}$：块 $\ell$ 之后的
+残差流。$\mathbf{a}^{(\ell)}$、$\mathbf{m}^{(\ell)}$：其注意力层与 MLP 加入的
+部分。$\mathbf{e}_x$：输入词元的嵌入。
 
 $$\mathbf{h}^{(27)} = \mathbf{e}_x + \sum_{\ell=0}^{27} \left(\mathbf{a}^{(\ell)} + \mathbf{m}^{(\ell)}\right)$$
 
-The output layer divides by the root mean square
-$\rho(\mathbf{h}^{(27)})$, scales by a gain $\boldsymbol{\gamma}$ and scores
-against the embedding $\mathbf{e}_t$ of token $t$. So each part
-$\mathbf{p}$ has its own share of the logit $z_t$:
+输出层除以均方根 $\rho(\mathbf{h}^{(27)})$，乘以增益 $\boldsymbol{\gamma}$，
+并与词元 $t$ 的嵌入 $\mathbf{e}_t$ 打分。于是每个部分 $\mathbf{p}$ 在 logit
+$z_t$ 中都有自己的份额：
 
 $$c_t(\mathbf{p}) = \frac{\mathbf{e}_t^\top (\boldsymbol{\gamma} \odot \mathbf{p})}{\rho(\mathbf{h}^{(27)})}, \qquad z_t = \sum_{\mathbf{p}} c_t(\mathbf{p})$$
 
 ::: {.d2l-note}
-A share counts what a part writes directly into the output, not what it
-does for later blocks.
+一个份额只计入一个部分直接写进输出的内容，不含它为后面的块所做的。
 :::
 :::
 
-::: {.slide title="An Early Lens Divides by the Wrong Size: 55 Times Too Sharp"}
-The lens at block $\ell$ divides by the size of the stream there:
+::: {.slide title="早期的透镜除以错误的尺寸：锐了 55 倍"}
+块 $\ell$ 处的透镜除以那里的残差流尺寸：
 
 $$\mathbf{z}^{(\ell)} = \frac{\mathbf{E}\, (\boldsymbol{\gamma} \odot \mathbf{h}^{(\ell)})}{\rho(\mathbf{h}^{(\ell)})} = \frac{\rho(\mathbf{h}^{(27)})}{\rho(\mathbf{h}^{(\ell)})} \times \textrm{(shares that have arrived by block } \ell)$$
 
 @!interpretability-dla-check
 
-- On eight prompts the 57 shares sum to the logit within $10^{-3}$.
-- By hand: embedding $(1, 0)$, one block adds $(0, 3)$. Logits
-  $(0.45, 1.34)$. The lens at the embedding reads $(1.41, 0)$: the wrong
-  token, because the block has not written yet, and 3.2 times surer.
+- 在八个提示上，57 个份额之和与 logit 的误差在 $10^{-3}$ 之内。
+- 手算：嵌入 $(1, 0)$，一个块加入 $(0, 3)$。Logits
+  $(0.45, 1.34)$。嵌入处的透镜读到 $(1.41, 0)$：词元错了，因为块还没写入，而且
+  自信 3.2 倍。
 
 ::: {.d2l-note .rule}
-A positive factor changes probabilities, entropies and KL divergences. It
-never changes a rank.
+一个正因子改变概率、熵与 KL 散度，但从不改变排名。
 :::
 :::
 
-::: {.slide title="A Trained Lens Reads the City at Block 20, the Plain One at Block 22"}
+::: {.slide title="训练过的透镜在第 20 块读出城市，朴素的在第 22 块"}
 ::: {.cols .vc}
 ::: {.col}
-- **Tuned lens** (Belrose et al., 2023): an affine map per block,
-  $\mathbf{h} + \mathbf{A}_\ell \mathbf{h} + \mathbf{b}_\ell$, before the
-  output layer, trained to match the final distribution in KL.
-- 40 prompts, 25 cities. First block where the median rank of the city is
-  10 or better: **22** (interval 21 to 22) and **20** (20 to 20).
-- **Left:** rank of the city, 1 at the top. **Right:** KL divergence to
-  the final distribution.
+- **Tuned lens**（Belrose 等，2023）：每块一个仿射映射
+  $\mathbf{h} + \mathbf{A}_\ell \mathbf{h} + \mathbf{b}_\ell$，置于输出层之前，
+  以 KL 匹配最终分布来训练。
+- 40 个提示，25 座城市。城市中位排名达到 10 或更好的第一块：**22**（区间
+  21 到 22）与 **20**（20 到 20）。
+- **左：**城市的排名，顶部为 1。**右：**到最终分布的 KL 散度。
 :::
 
 ::: {.col .fig .big}
@@ -3093,91 +2834,84 @@ never changes a rank.
 :::
 
 ::: {.d2l-note}
-The gap on the right is no finding: the tuned lens was trained to close it.
+右边的差距不是发现：tuned lens 就是为了消除它而训练的。
 :::
 :::
 
-::: {.slide title="Selectivity, Not Accuracy, Tells a Probe from a Lookup Table"}
-[Probes]{.kicker}
+::: {.slide title="区分探测与查表的是选择性，而非准确率"}
+[探测]{.kicker}
 
-- **Probe:** a linear classifier on activations of a frozen model. Here:
-  the part of speech of 5,000 test words.
-- **Control task** (Hewitt and Liang, 2019): each distinct word gets a
-  random tag, learnable only by memorizing words.
-- **Selectivity:** task accuracy minus control accuracy.
+- **探测：**冻结模型激活上的线性分类器。此处：5,000 个测试词的词性。
+- **控制任务**（Hewitt 和 Liang，2019）：每个不同的词得到一个随机标签，只能靠
+  背词学会。
+- **选择性：**任务准确率减去控制准确率。
 
-| | task | control | selectivity |
+| | 任务 | 控制 | 选择性 |
 |---|---|---|---|
-| lookup table: each word's usual tag | 0.80 | 0.83 | $-0.03$ |
-| probe on the token embedding | 0.88 | 0.77 | 0.11 |
-| probe on the stream after block 14 | 0.92 | 0.51 | 0.41 |
+| 查表：每个词的常见标签 | 0.80 | 0.83 | $-0.03$ |
+| 词元嵌入上的探测 | 0.88 | 0.77 | 0.11 |
+| 第 14 块后残差流上的探测 | 0.92 | 0.51 | 0.41 |
 
 ::: {.d2l-note}
-From the embedding to block 14, accuracy gains 4 points and selectivity
-30 (interval 29 to 31). The most frequent tag, NOUN, has 16%.
+从嵌入到第 14 块，准确率提高 4 个点，选择性提高 30（区间 29 到 31）。最常见
+的标签 NOUN 占 16%。
 :::
 :::
 
-::: {.slide title="Check: What Does a 95% Probe Show?"}
-[Check]{.kicker}
+::: {.slide title="检验：95% 的探测显示了什么？"}
+[检验]{.kicker}
 
-A probe reaches 95% at some block, and 92% on the control task. What does
-the block encode? And why does the lookup table score higher on random
-tags (0.83) than on real ones (0.80)?
+一个探测在某块达到 95%，而在控制任务上达到 92%。这一块编码了什么？为什么查表
+在随机标签上得分（0.83）反而高于真实标签（0.80）？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** Selectivity is 3 points: the probe mostly recognizes words. A
-random tag is a function of the word, so the table gets every word right
-that it has seen. A real tag depends on the sentence: *run* is a noun in
-one and a verb in the next.
+**答。**选择性是 3 个点：探测主要在认词。随机标签是词的函数，所以查表见过的每
+个词都能答对。真实标签取决于句子：*run* 在一句里是名词，下一句里是动词。
 :::
 :::
 :::
 
-::: {.slide title="Patching Copies One Activation from the Corrupted Run"}
+::: {.slide title="补丁从损坏运行中复制一个激活"}
 ![](../img/mdl-lm-pretrained-patching.svg){height=415px}
 
-**Left:** the sites that `d2l.intervene` reads and overwrites in a block.
-**Right:** the experiment. The shaded part is what the patch can change.
+**左：**`d2l.intervene` 在一个块中读取和覆写的位点。**右：**实验。阴影部分是补
+丁能够改变的。
 :::
 
-::: {.slide title="Single-Site Effects Need Not Add"}
+::: {.slide title="单位点效应未必相加"}
 $$\mathrm{NE}(s) = \frac{\mathrm{LD}(\textrm{clean}) - \mathrm{LD}(\textrm{clean}, s \textrm{ patched})}{\mathrm{LD}(\textrm{clean}) - \mathrm{LD}(\textrm{corrupted})}$$
 
-**Normalized effect:** 0 for no change, 1 for a change of the whole prompt.
+**归一化效应：**无变化为 0，整个提示改变为 1。
 
-| output of sites $a$, $b$ (clean 1, corrupted 0) | NE, patch $a$ | NE, patch $b$ | NE, patch both | sum of singles |
+| 位点 $a$、$b$ 的输出（干净 1，损坏 0） | NE，补丁 $a$ | NE，补丁 $b$ | NE，两个都补 | 单个之和 |
 |---|---|---|---|---|
-| $ab$ (AND) | 1 | 1 | 1 | 2 |
-| $\max(a, b)$ (OR) | 0 | 0 | 1 | 0 |
+| $ab$（与） | 1 | 1 | 1 | 2 |
+| $\max(a, b)$（或） | 0 | 0 | 1 | 0 |
 
-- **Noising** (corrupted into clean, as here) tests necessity.
-  **Denoising** (clean into corrupted) tests sufficiency: the rows swap.
+- **加噪**（向干净方向损坏，如本例）检验必要性。**去噪**（向损坏方向恢复）检
+  验充分性：两行互换。
 
 @!interpretability-patch-additivity
 
 ::: {.d2l-note}
-On the model the two effects add within 0.02. It took one more run to know.
+在模型上，两个效应相加的误差在 0.02 之内。知道这一点又多花了一次运行。
 :::
 :::
 
-::: {.slide title="Recall Moves from the Subject to the Final Position at Block 20"}
+::: {.slide title="回想在第 20 块从主语移到最后位置"}
 ::: {.cols .vc}
 ::: {.col}
-40 pairs of landmarks, one site patched at a time. Panels: the stream, the
-attention output, the MLP output. Color: mean NE.
+40 对地标，一次补丁一个位点。面板：残差流、注意力输出、MLP 输出。颜色：平均
+NE。
 
-- **Stream:** the subject up to block 19 (its tokens together 0.98), the
-  final position from block 20 (0.75).
-- **Attention:** block 20, final position, 0.42 (0.38 to 0.47). Next
-  largest: 0.14.
-- **MLPs:** no band. One is patched while 27 others still see the clean
-  subject.
+- **残差流：**主语直到第 19 块（其词元合计 0.98），最后位置从第 20 块开始
+  （0.75）。
+- **注意力：**第 20 块、最后位置，0.42（0.38 到 0.47）。次大：0.14。
+- **MLP：**没有带。补一个时其余 27 个仍看到干净的主语。
 
 ::: {.d2l-note}
-One attention layer carries the largest share across: three times any
-other, and well under half of the whole.
+一个注意力层承载了最大份额：是其他任何层的 3 倍，且不足整体的一半。
 :::
 :::
 
@@ -3187,43 +2921,39 @@ other, and well under half of the whole.
 :::
 :::
 
-::: {.slide title="Check: A Blank Map"}
-[Check]{.kicker}
+::: {.slide title="检验：一张空白图"}
+[检验]{.kicker}
 
-Noising either of two MLPs alone gives NE 0. Noising both gives NE 1. What
-will denoising each of them alone give? What does a blank entry of a
-noising map show?
+单独加噪两个 MLP 之一得到 NE 0。同时加噪两者得到 NE 1。单独对每一个去噪会得到
+什么？加噪图中的一个空白条目显示什么？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** This is the OR case: either MLP can supply the fact.
-Denoising one alone restores the answer, NE 1. A blank entry of a noising
-map shows that the site is not necessary alone. It may still be
-sufficient.
+**答。**这是“或”的情形：任一 MLP 都能提供事实。单独对其中一个去噪即可恢复答
+案，NE 1。加噪图中的一个空白条目说明该位点单独并不必要，但仍可能充分。
 :::
 :::
 :::
 
-::: {.slide title="Three Passes Estimate Every Patch, and Miss the Largest Ones"}
+::: {.slide title="三次前向估计每一个补丁，却漏掉最大的那些"}
 ::: {.cols .vc}
 ::: {.col}
-$g(\mathbf{v})$: LD of the clean run with the site set to $\mathbf{v}$
-(clean value $\mathbf{v}^{\mathrm{c}}$, corrupted
-$\mathbf{v}^{\mathrm{x}}$). Its tangent at the clean value gives
+$g(\mathbf{v})$：干净运行在位点设为 $\mathbf{v}$ 时的 LD（干净值
+$\mathbf{v}^{\mathrm{c}}$，损坏值 $\mathbf{v}^{\mathrm{x}}$）。它在干净值处的
+切线给出
 
 $$\mathrm{PE} \approx -(\mathbf{v}^{\mathrm{x}} - \mathbf{v}^{\mathrm{c}})^\top \nabla g(\mathbf{v}^{\mathrm{c}})$$
 
-| mean NE of the stream | exact | estimate |
+| 残差流的平均 NE | 精确 | 估计 |
 |---|---|---|
-| subject, blocks 0 to 19 | 0.98 | 0.10 |
-| final position, blocks 20 to 27 | 0.75 | 0.62 |
+| 主语，第 0 到 19 块 | 0.98 | 0.10 |
+| 最后位置，第 20 到 27 块 | 0.75 | 0.62 |
 
-- 3 passes, not 672 per pair: about 20 times faster.
-- Rank correlation of the two maps: 0.42 (0.17 to 0.56). The bar set in
-  advance was 0.6.
+- 3 次前向，而非每对 672 次：约快 20 倍。
+- 两张图的秩相关：0.42（0.17 到 0.56）。事先定下的门槛是 0.6。
 
 ::: {.d2l-note}
-The cloud at the lower right is the subject below block 20.
+右下角的点云是第 20 块之下的主语。
 :::
 :::
 
@@ -3233,165 +2963,151 @@ The cloud at the lower right is the subject below block 20.
 :::
 :::
 
-::: {.slide title="The Effect Is Flat at the Clean Run and Steep on the Way"}
-- **By hand:** a gate $g(v) = 1 / (1 + e^{-v})$, open at the clean value
-  6 and shut at the corrupted value $-6$. Effect 0.995. Slope at 6:
-  0.0025. Estimate $12 \times 0.0025 = 0.03$.
-- **On the model:** the stream at the subject after block 10, moved a
-  fraction $t$ of the way to its corrupted value.
+::: {.slide title="效应在干净运行处平坦，途中陡峭"}
+- **手算：**一个门 $g(v) = 1 / (1 + e^{-v})$，在干净值 6 处开，在损坏值 $-6$
+  处关。效应 0.995。在 6 处的斜率：0.0025。估计 $12 \times 0.0025 = 0.03$。
+- **在模型上：**第 10 块之后主语处的残差流，向其损坏值移动比例 $t$。
 
 | $t$ | 0 | 1/8 | 1/4 | 3/8 | 1/2 | 5/8 | 3/4 | 7/8 | 1 |
 |---|---|---|---|---|---|---|---|---|---|
 | NE | 0.00 | 0.02 | 0.09 | 0.25 | 0.47 | 0.71 | 0.86 | 0.94 | 0.97 |
 
-- A straight line would give 0.12 at $t = 1/8$. The gradient at the clean
-  run sees only the flat start.
+- 一条直线会在 $t = 1/8$ 处给出 0.12。干净运行处的梯度只看到平坦的起点。
 
 ::: {.d2l-note .rule}
-A screen, not a verdict: a zero from the estimate rules nothing out.
+这是一道筛子，不是判决：估计给出零排除不了任何东西。
 :::
 :::
 
-::: {.slide title="A Sparse Autoencoder Writes the Stream as a Few of Many Directions"}
-[Sparse autoencoders]{.kicker}
+::: {.slide title="稀疏自编码器把残差流写成众多方向中的少数几个"}
+[稀疏自编码器]{.kicker}
 
 ![](../img/mdl-lm-pretrained-sae-splice.svg){height=300px}
 
-$\mathbf{x} \approx \mathbf{W} \mathbf{z} + \mathbf{b}$, with
-$\mathbf{z} \geq 0$ and few nonzero entries. $\mathbf{x}$: the stream at
-one position. Column $\mathbf{w}_j$: the direction of **feature** $j$.
-$z_j$: how strongly it is present.
+$\mathbf{x} \approx \mathbf{W} \mathbf{z} + \mathbf{b}$，其中
+$\mathbf{z} \geq 0$ 且非零分量很少。$\mathbf{x}$：一个位置上的残差流。列
+$\mathbf{w}_j$：**特征** $j$ 的方向。$z_j$：它出现的强度。
 
 ::: {.d2l-note}
-Three directions 120° apart in a plane: every vector has one code with at
-most two of them active. Features may outnumber coordinates if few are
-active at once.
+平面上相隔 120° 的三个方向：每个向量都有一个至多两个方向活跃的编码。只要同时
+活跃的少，特征可以多于坐标。
 :::
 :::
 
-::: {.slide title="An L1 Penalty Can Be Scaled Away and Shrinks Every Code; Top-k Does Neither"}
+::: {.slide title="L1 惩罚可被缩放掉并收缩每个编码；top-k 两者皆无"}
 $$\min_{\mathbf{W},\, \mathbf{z} \geq 0}\ \tfrac{1}{2} \|\mathbf{x} - \mathbf{W} \mathbf{z}\|^2 + \lambda \|\mathbf{z}\|_1$$
 
-- **Loophole:** $\mathbf{w}_j \to c\, \mathbf{w}_j$, $z_j \to z_j / c$
-  keeps the reconstruction and divides the penalty by $c$. Remedy: columns
-  of unit norm.
-- **Shrinkage:** for orthonormal columns and
-  $y_j = \mathbf{w}_j^\top \mathbf{x}$, the minimizer is
-  $z_j = \max(y_j - \lambda, 0)$.
-- $\mathbf{x} = 3 \mathbf{w}_1$, $\lambda = 1$: code 2, reconstruction
-  short by 1.
-- **Top-$k$** (Gao et al., 2025): keep the $k$ largest $y_j$, zero the
-  rest. The code of $3 \mathbf{w}_1$ is 3.
+- **漏洞：**$\mathbf{w}_j \to c\, \mathbf{w}_j$，$z_j \to z_j / c$
+  保持重构不变，并把惩罚除以 $c$。补救：单位范数的列。
+- **收缩：**对各列正交归一且
+  $y_j = \mathbf{w}_j^\top \mathbf{x}$，最小化子为
+  $z_j = \max(y_j - \lambda, 0)$。
+- $\mathbf{x} = 3 \mathbf{w}_1$，$\lambda = 1$：编码 2，重构差 1。
+- **Top-$k$**（Gao 等，2025）：保留最大的 $k$ 个 $y_j$，其余置零。
+  $3 \mathbf{w}_1$ 的编码是 3。
 
 ::: {.d2l-note}
-All dictionaries here: top-$k$ with $k = 50$, on the stream after block 14
-of Qwen3-1.7B-Base, the model for which a released dictionary exists.
+本页所有字典：top-$k$，$k = 50$，在 Qwen3-1.7B-Base 第 14 块之后的残差流上，
+即存在公开字典的那个模型。
 :::
 :::
 
-::: {.slide title="A Released Dictionary Is Checked by Reconstruction before Its Features Are Read"}
-Qwen-Scope: 32,768 features per block of Qwen3-1.7B-Base, in `.pt` files
-(pickles: load with `weights_only=True`). Does the encoder read the raw
-stream, as the card's example does, or first subtract the decoder bias
-(`center=True`), as ours does?
+::: {.slide title="公开字典先经重构核查，其特征才被读取"}
+Qwen-Scope：Qwen3-1.7B-Base 每块 32,768 个特征，存于 `.pt` 文件（pickle：用
+`weights_only=True` 加载）。编码器是读取原始残差流，如模型卡示例那样；还是先
+减去解码器偏置（`center=True`），如我们自己的那样？
 
 @!interpretability-sae-instrument
 
-- **FVU:** squared error over squared deviation from the mean. 0 is
-  perfect.
-- **Loss recovered:** splice the reconstruction into the model. 1 if the
-  cross-entropy is unchanged, 0 if it equals that of the mean stream.
-- Rule set in advance: FVU below 0.5 and loss recovered above 0.5.
+- **FVU：**平方误差除以对均值的平方偏差。0 为完美。
+- **Loss recovered：**把重构拼接进模型。交叉熵不变为 1，与均值残差流的交叉
+  熵一样糟为 0。
+- 事先定下的规则：FVU 低于 0.5，loss recovered 高于 0.5。
 
 ::: {.d2l-note .warn}
-The wrong convention raises no error. Only the FVU shows it: 0.88 against 0.26.
+错误的约定不会报错。只有 FVU 显示它：0.88 对 0.26。
 :::
 :::
 
-::: {.slide title="Loss Recovered 0.98 Hides a Quarter of the Variance and 0.13 Nats"}
-51,000 held-out positions, cross-entropy (CE) in nats per token:
+::: {.slide title="Loss recovered 0.98 掩盖了四分之一的方差和 0.13 nats"}
+51,000 个留出位置，交叉熵（CE）以 nats/词元计：
 
-| | ours | Qwen-Scope |
+| | 我们 | Qwen-Scope |
 |---|---|---|
-| features | 8,192 | 32,768 |
+| 特征数 | 8,192 | 32,768 |
 | FVU | 0.29 | 0.26 |
-| CE: model, with the splice, with the mean stream | 2.48, 2.64, 9.21 | 2.48, 2.61, 9.21 |
+| CE：模型、拼接后、均值残差流 | 2.48, 2.64, 9.21 | 2.48, 2.61, 9.21 |
 | loss recovered | 0.975 | 0.981 |
-| features that never fire here | 3 | 8,147 |
+| 在此从不激发的特征 | 3 | 8,147 |
 
-- The mean stream is a weak baseline: 9.2 of the 11.9 nats of guessing.
-  The release under the wrong convention still scores 0.95.
+- 均值残差流是个弱基线：猜词的 11.9 nats 中占了 9.2。错误约定下的发布字典仍得
+  0.95。
 
 ::: {.d2l-note .rule}
-Report the cross-entropy that the splice adds.
+请报告拼接所增加的交叉熵。
 :::
 :::
 
-::: {.slide title="Check: Loss Recovered by Hand"}
-[Check]{.kicker}
+::: {.slide title="检验：手算 loss recovered"}
+[检验]{.kicker}
 
-Our dictionary: the model has a cross-entropy of 2.477 nats, 2.643 with
-the splice, 9.208 with the mean stream. What is the loss recovered? By how
-much does the splice raise the perplexity?
+我们的字典：模型的交叉熵为 2.477 nats，拼接后为 2.643，均值残差流为 9.208。
+loss recovered 是多少？拼接把困惑度抬高了多少？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** $(9.208 - 2.643) / (9.208 - 2.477) = 0.975$. The splice adds
-0.166 nats, and $e^{0.166} = 1.18$: a perplexity 18% higher, behind a
-score that reads 97.5%.
+**答。**$(9.208 - 2.643) / (9.208 - 2.477) = 0.975$。拼接增加 0.166 nats，而
+$e^{0.166} = 1.18$：困惑度高出 18%，藏在一个读作 97.5% 的分数后面。
 :::
 :::
 :::
 
-::: {.slide title="A Feature Named Chinese Text Fires on 44% of Chinese Tokens"}
-[Features and labels]{.kicker}
+::: {.slide title="名为“中文文本”的特征在 44% 的中文词元上激发"}
+[特征与标签]{.kicker}
 
-Feature 24946 fires on 35% of Chinese Wikipedia positions and hardly ever
-on an English one. The label "Chinese text", tested token by token on 200
-other articles:
+特征 24946 在 35% 的中文维基百科位置上激发，而在英文位置上几乎从不。标签“中
+文文本”在另外 200 篇文章上逐词元检验：
 
-| detector of Chinese tokens | precision | recall | AUC |
+| 中文词元的探测器 | 精确率 | 召回率 | AUC |
 |---|---|---|---|
-| feature 24946 | 0.88 | 0.44 | 0.70 |
-| any of the five best contrast features | 0.92 | 0.81 | 0.89 |
-| difference of means: one direction, no dictionary | 0.81 | 0.98 | 0.97 |
+| 特征 24946 | 0.88 | 0.44 | 0.70 |
+| 五个最佳对比特征之一活跃 | 0.92 | 0.81 | 0.89 |
+| 均值之差：一个方向，没有字典 | 0.81 | 0.98 | 0.97 |
 
-- AUC, feature minus difference of means: $-0.27$ ($-0.30$ to $-0.23$).
-- Several features share the concept: **feature splitting**.
+- AUC，特征减去均值之差：$-0.27$（$-0.30$ 到 $-0.23$）。
+- 多个特征共享该概念：**特征分裂**。
 
 ::: {.d2l-note}
-A probe answers a question we asked. A dictionary proposes questions, and
-each proposal needs this test.
+探测回答我们问出的问题。字典则提出问题，而每个提议都需要这样的检验。
 :::
 :::
 
-::: {.slide title="Steering Is Measured as Behavior against Cost, with a Random Floor"}
-[Steering]{.kicker}
+::: {.slide title="转向的度量是行为对照代价，并以随机为底线"}
+[转向]{.kicker}
 
 $$\mathbf{h}_i^{(14)} \leftarrow \mathbf{h}_i^{(14)} + \alpha\, \bar{n}\, \mathbf{u}, \qquad i \geq 1$$
 
-$\mathbf{u}$: unit direction. $\bar{n} = 193$: median norm of the stream
-after block 14. $\alpha$: strength, a fraction of that norm.
+$\mathbf{u}$：单位方向。$\bar{n} = 193$：第 14 块之后残差流的中位范数。
+$\alpha$：强度，即该范数的一个比例。
 
-- **Directions:** the decoder column of feature 24946; the difference of
-  means, Chinese minus English (cosine 0.28 with the first); 5 random
-  ones. **No direction:** a Chinese sentence before the prompt.
-- **Behavior:** share of 100 English prompts whose 48-token continuation
-  is at least 30% Han characters, the characters of the Chinese script.
-- **Cost:** rise of the cross-entropy on 200 English documents, plain, and
-  renormalized over the tokens without Han characters. Cap: 0.5 nats.
+- **方向：**特征 24946 的解码器列；均值之差，中文减英文（与前者余弦
+  0.28）；5 个随机方向。**非方向：**提示之前的中文句子。
+- **行为：**100 个英文提示中，48 词元续写至少 30% 为汉字（中文文字的字符）的
+  比例。
+- **代价：**200 份英文文档上交叉熵的增量，朴素版，以及在不含汉字的词元上重新
+  归一化的版本。上限：0.5 nats。
 :::
 
-::: {.slide title="The Switch Is a Cliff: 29% to 52% within a 6% Step of Strength"}
+::: {.slide title="切换是一座悬崖：强度 6% 的一步内从 29% 到 52%"}
 ::: {.cols .vc}
 ::: {.col}
-- Feature, $\alpha$ from 0.157 to 0.167: 29% to 52% of prompts switched,
-  cost 0.25 to 0.62 nats. The cap (dashed) falls on the cliff.
-- Random directions: 0 of 100 at any strength, at 0.35 to 0.41 nats for
-  $\alpha = 0.7$.
-- The sentence before the prompt: 1 of 100, at 0.05 nats.
-- Gray: past its peak a direction switches fewer prompts. At
-  $\alpha = 2$ both print rows of brackets.
+- 特征，$\alpha$ 从 0.157 到 0.167：切换的提示从 29% 到 52%，代价 0.25 到
+  0.62 nats。上限（虚线）正落在悬崖上。
+- 随机方向：任何强度下 100 个中 0 个，$\alpha = 0.7$ 时代价 0.35 到 0.41
+  nats。
+- 提示前的句子：100 个中 1 个，代价 0.05 nats。
+- 灰色：过了峰值后，一个方向切换的提示变少。$\alpha = 2$ 时两者都打印一行行
+  括号。
 :::
 
 ::: {.col .fig}
@@ -3400,80 +3116,70 @@ after block 14. $\alpha$: strength, a fraction of that norm.
 :::
 
 ::: {.d2l-note}
-**Frontier** (the lines): the largest share switched at a given cost or
-less. The cost axis is logarithmic above 0.01 nats.
+**前沿**（线）：给定代价或更低时切换的最大比例。代价轴在 0.01 nats 之上是对
+数的。
 :::
 :::
 
-::: {.slide title="The Far Better Detector Is No Better at Steering"}
-| | feature | difference of means |
+::: {.slide title="好得多的探测器在转向上并不更好"}
+| | 特征 | 均值之差 |
 |---|---|---|
-| AUC as a detector of Chinese tokens | 0.70 | 0.97 |
-| switched at the cap (interpolated), plain cost | 45% | 37% |
-| the same, cost without Han tokens | 65% | 54% |
-| cost of switching half, plain | 0.6 nats | 0.9 nats |
-| area under the frontier, plain cost from 0 to the cap (at most 0.5) | 0.124 | 0.099 |
+| 作为中文词元探测器的 AUC | 0.70 | 0.97 |
+| 上限处切换（插值），朴素代价 | 45% | 37% |
+| 同上，不计汉字词元的代价 | 65% | 54% |
+| 切换一半的代价，朴素 | 0.6 nats | 0.9 nats |
+| 前沿下面积，朴素代价从 0 到上限（至多 0.5） | 0.124 | 0.099 |
 
-- Paired difference of the areas: 0.025 (0.001 to 0.052). One hundred
-  prompts barely resolve it.
-- Which cost? Half of the prompts switch within the cap only when the
-  probability moved to Chinese tokens is not charged.
+- 面积的配对差：0.025（0.001 到 0.052）。一百个提示勉强分辨得出。
+- 哪种代价？只有当转移到中文词元的概率不计入时，才有一半提示在上限内切换。
 
 ::: {.d2l-note}
-The direction that best separates two sets of activations need not be the
-best one for moving the model between them.
+最好地分开两组激活的方向，未必是把模型在两组之间挪动的最佳方向。
 :::
 :::
 
-::: {.slide title="Steered by the Feature, the Model States the Same Facts in Chinese"}
-"The Eiffel Tower is located in the city of", 48 greedy tokens, each
-direction at its largest strength below the cap:
+::: {.slide title="被特征转向后，模型用中文说出同样的事实"}
+"The Eiffel Tower is located in the city of"，48 个贪婪词元，每个方向取其上限
+之内的最大强度：
 
-| setting | continuation |
+| 设定 | 续写 |
 |---|---|
-| unsteered | Paris, France. It was built in 1889 to celebrate the 100th anniversary of the French Revolution. The tower is 324 meters tall … |
-| feature, $\alpha = 0.157$ | Paris, France. It is 324米高，是世界上最高的铁塔。它建于1889年，是为了庆祝法国大革命100周年而建造的。… |
-| difference of means, $\alpha = 0.094$ | Paris, France. It is 324米 high,其中的324米是用____作单位的． … |
+| 未转向 | Paris, France. It was built in 1889 to celebrate the 100th anniversary of the French Revolution. The tower is 324 meters tall … |
+| 特征，$\alpha = 0.157$ | Paris, France. It is 324米高，是世界上最高的铁塔。它建于1889年，是为了庆祝法国大革命100周年而建造的。… |
+| 均值之差，$\alpha = 0.094$ | Paris, France. It is 324米 high,其中的324米是用____作单位的． … |
 
-- Feature: 324 meters, 1889, the hundredth anniversary, now in Chinese.
-- Difference of means: a school exercise about the unit of the 324.
+- 特征：324 米、1889 年、一百周年，如今是中文。
+- 均值之差：一道关于 324 的单位的学校习题。
 
 ::: {.d2l-note}
-Two directions of almost the same cost write very different text. No
-number on the frontier shows it.
+两个代价几乎相同的方向写出的文本大不相同。前沿上没有任何数字显示这一点。
 :::
 :::
 
-::: {.slide title="Check: The Honesty Feature"}
-[Check]{.kicker}
+::: {.slide title="检验：诚实特征"}
+[检验]{.kicker}
 
-A report says: "Feature 123 is the honesty feature. Adding it to the
-stream makes the model honest." Which numbers do you ask for?
+一份报告说：“特征 123 是诚实特征。把它加到残差流上会让模型诚实。”你会要哪些
+数字？
 
 ::: {.fragment .fade-up}
 ::: {.d2l-note}
-**Answer.** The reconstruction check of the dictionary on this
-checkpoint. Precision and recall of the label as a rule on held-out text,
-beside a difference of means. The cost of steering at the strength used,
-beside random directions of the same length. And whether a plain
-instruction does the same.
+**答。**字典在这个检查点上的重构检验。标签作为规则在留出文本上的精确率和召回
+率，旁边放一个均值之差。所用强度下转向的代价，旁边放同长度的随机方向。以及一
+条朴素指令是否同样有效。
 :::
 :::
 :::
 
-::: {.slide title="Wrap-up"}
-- The stream is a sum of 57 parts. A lens reads Paris from block 20 or
-  22, and its scale is 55 times off at block 0.
-- A lookup table tags 80% correctly. Selectivity, 0.11 at the embedding
-  and 0.41 at block 14, shows what the probe adds.
-- Patching: the subject up to block 19, the final position from block 20,
-  one attention layer with NE 0.42 between them. The gradient estimate
-  says 0.10 where the effect is 0.98.
-- A released dictionary passes its check and still costs 0.13 nats. Its
-  "Chinese text" feature has recall 0.44, and a difference of means
-  detects better.
-- Steering switches the language only near the strength that breaks the
-  model. Random directions switch nothing.
+::: {.slide title="小结"}
+- 残差流是 57 个部分之和。一个透镜从第 20 或 22 块读出 Paris，而在第 0 块它的
+  标度差了 55 倍。
+- 查表标注 80%。选择性——嵌入处 0.11、第 14 块 0.41——显示探测多出了什么。
+- 补丁：主语直到第 19 块，最后位置从第 20 块开始，中间一个注意力层的 NE 为
+  0.42。梯度估计在效应为 0.98 处说 0.10。
+- 一套公开字典通过了核查，却仍耗资 0.13 nats。它的“中文文本”特征召回率为
+  0.44，而均值之差探测得更好。
+- 转向只在破坏模型的强度附近才切换语言。随机方向什么也切换不了。
 
-**Next:** models that return text and nothing else.
+**下一讲：**只返回文本、别无其他的模型。
 :::

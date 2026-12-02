@@ -1,46 +1,37 @@
-# Pretrained Models with Hugging Face
+# 预训练模型 与 Hugging Face
 :label:`sec_lm_hf_models`
 
-The last time we ran weights that somebody else had trained, we wrote the
-loader ourselves: a constructor call for our `GPT` class and a hand-written
-map from the tensor names of the GPT-2 release to ours
-(:numref:`subsec_gpt-loading`). Ask that model a question and it does what
-it was trained to do: it continues the page. The models released today
-answer the question, and nobody writes a loader for each of them any more. A
-few lines of the Transformers library download a current open model and run
-it.
+上次我们运行了别人训练好的权重，我们自己写了
+加载器：我们 `GPT` 类的构造函数调用，以及手工编写的
+从 GPT-2 发行版的张量名称到 ours 的映射
+(:numref:`subsec_gpt-loading`). 问该模型一个问题它做什么
+它做它被训练的事情：继续这一页。如今发布的模型
+回答问题，没人再为每个模型写加载器了。A
+Transformers 库的几行代码下载当前开放的模型并运行
+它。
 
-Convenience of this kind answers none of the questions that this book has
-taught us to ask. What did those lines download? How much memory will the
-model need for a long prompt, or for many prompts at once? How fast can it
-write? And will the same lines load the same model next month?
+这种便利并未回答这本书教导我们去问的任何问题
+教导我们去问的。那些行代码下载了什么？模型对于长提示或
+许多提示需要多少内存？它的写入速度有多快？并且，同样的行代码
+下个月是否仍能加载同一个模型？
 
-Since 2019 the Transformers library :cite:`Wolf.Debut.Sanh.ea.2020` has put
-many architectures behind one loading interface. Its companion, the Hugging
-Face Hub, stores each model as a git repository that holds a configuration
-file, a tokenizer and the tensors. The code that runs the model is part of
-the library, and the configuration tells the library which code to run and
-with which shapes. The configuration is therefore the blueprint of the
-model: every shape follows from it.
+自 2019 年起，Transformers 库 :cite:`Wolf.Debut.Sanh.ea.2020` 将许多架构
+置于单一加载接口之下。其 companion，Hugging Face Hub，以 git 仓库的形式
+存储每个模型，其中包含配置文件、分词器和张量。运行模型的代码是库的一部分，
+配置告诉库运行哪段代码以及以何种形状运行。因此，配置是模型的蓝图：
+每个形状均源自它。
 
-Later chapters of this part load such a *checkpoint*, as a released set of
-weights is called, again and again, and the first questions are always
-whether it fits on the GPU and how fast it runs. The configuration goes a
-long way towards both answers before a single tensor is downloaded. It gives
-the bytes of the weights and of the cache exactly, it lets us estimate the
-rest of the memory, and it puts a lower bound on the time per token.
+本书其后各章加载此类*检查点*（即发布的权重集），反复进行，首先关心的
+总是它是否适配 GPU 以及运行速度。配置在单张张量下载之前即给出权重的字节
+数和缓存的精确字节，让我们估算剩余内存，并对每个 词元 的时间设定下界。
 
-We read the repositories of two current models, Qwen3.5-2B from Alibaba and
-Gemma 4 E2B from Google. Both are small enough to run on one consumer GPU,
-and neither is a plain transformer, which is the reason to read both. We
-read until every field of their configurations points to something we built
-earlier in this book and to a number of bytes. Then we put the models on one
-GPU, an RTX 4090 with 24 GB of memory, and measure how well those numbers
-predict memory and speed. The section is long. Its first half reads, and its
-second half measures.
+我们读取 Alibaba 的 Qwen3.5-2B 和 Google 的 Gemma 4 E2B 两个仓库。两者都足
+以在单张消费级 GPU 上运行，且均非纯Transformer，这也是阅读两者的原因。我们逐
+一核对其配置中的每个字段，确认指向本书前文构建的内容以及一系列字节数。随
+后我们将模型放置在一张 RTX 4090（24 GB 显存）上，评估这些数值预测内存和
+速度的效果。本书这一部分很长，前半部分是阅读，后半部分是测量。
 
-One line has to come before the imports, an option of PyTorch's memory
-allocator.
+PyTorch 内存分配器之前需要一行设置。
 
 ```{.python .input #hf-models-setup}
 %%tab pytorch
@@ -79,16 +70,14 @@ from transformers import (AutoConfig, AutoModelForCausalLM, AutoTokenizer,
                           GenerationConfig)
 ```
 
-## A First Load
+## 初次加载
 
-The next cell names the two models, a third whose tokenizer we will compare
-with theirs, and the question we will ask. Without a GPU it replaces
-Qwen3.5-2B by its smallest sibling in fp32, and the measurements of the
-second half are skipped. One line of setup, `d2l.bind_hf_kernels()`, chooses
-the GPU code that runs the models, a matter for the second half. The cell
-prints the versions of the libraries, which belong to the record of any
-result: the modeling code lives in the library, so another version may run
-the same tensors along a different path.
+下一个单元命名了两个模型、第三个我们将与之比较分词器的模型，
+以及我们要问的问题。没有 GPU 时，它将 Qwen3.5-2B 替换为其 fp32 的
+最小同系列模型，并跳过后半部分的测量。一行设置 `d2l.bind_hf_kernels()` 选择
+运行模型的 GPU 代码，这是后半部分要讨论的问题。该单元
+打印库的版本，这些版本属于任何结果记录的一部分：建模代码驻留在库中，
+因此另一个版本可能沿不同路径运行相同的张量。
 
 ```{.python .input #hf-models-settings}
 %%tab pytorch
@@ -113,8 +102,7 @@ for module in (torch, transformers, huggingface_hub, accelerate):
     print(f'{module.__name__} {module.__version__}')
 ```
 
-First the model we already have. GPT-2 gets the question in a form that a
-web page might use and writes 32 tokens greedily.
+首先我们已经有的模型。GPT-2 用网页格式提问并贪婪地写入32个词元。
 
 ```{.python .input #hf-models-gpt2-question}
 %%tab pytorch
@@ -124,16 +112,14 @@ d2l.print_wrapped(enc.decode(out))
 del gpt2
 ```
 
-GPT-2 writes fluent text about the nearest topic it knows, databases, and
-begins to repeat itself. Now a current model. Three functions do the work,
-and the rest of the cell is formatting. `from_pretrained` loads the
-tokenizer and the model, each by the name of its repository and a
-`revision`, which fixes the version of the files. Its argument `dtype` asks
-for bf16, the 16-bit format of :numref:`sec_memory_precision` with half the
-bytes of fp32, and `device_map` says where the weights go.
-`apply_chat_template` wraps the question in the format the model was trained
-to answer, and with `add_generation_prompt` the prompt ends where the
-model's reply begins. `generate` then writes 64 tokens greedily.
+GPT-2 关于最熟悉的主题（数据库）写出流畅的文本，以及
+开始自我重复。再来看现在的模型。三个函数调用完成了主要工作，
+其余都是格式化。`from_pretrained` 按仓库名称加载分词器和模型，
+并以 `revision` 固定其文件版本。其参数 `dtype` 请求 bf16，即
+:numref:`sec_memory_precision` 中的 16 位格式，字节数只有 fp32 的一半，
+而 `device_map` 决定权重放在哪里。`apply_chat_template` 将问题包装成
+模型训练时用于回答的格式，`add_generation_prompt` 则打开模型回复开始
+的位置。随后 `generate` 贪婪地写入 64 个词元。
 
 ```{.python .input #hf-models-three-lines}
 %%tab pytorch
@@ -151,33 +137,29 @@ d2l.print_wrapped(tokenizer.decode(reply[0, n_prompt:],
 print(f'{type(model).__name__}: {model.num_parameters():,} parameters')
 ```
 
-This reply has the form of an answer. It addresses the question and starts a
-list of reasons before its 64 tokens run out. Whether its content is right
-is another matter (a key-value cache is not "often called a context
-window"), and judging content takes the tools of later sections. Here we
-care about what we loaded, and the last line gives us a number to start
-from: the model called Qwen3.5-2B has 1.88 billion parameters.
+此回复具有答案形式。它针对问题并列出
+64个词元前的原因。其内容是否正确是另一回事（key-value cache并非常称为"context
+window"），以及后续章节中的内容评判需要工具。这里关注我们加载了什么，最后一行给出数字：自Qwen3.5-2B模型拥有1.88亿参数。
+这一行列出模型的总参数数量，这是从配置中推导出来的精确计数，与手动计数完全一致，这验证了每个张量形状都被正确解释了。
 
-## Checkpoints on the Hub
+这是一个关键验证点：配方中的每一项都对应文件中的具体张量，没有遗漏也没有多余计数。
+
+## Hugging Face 检查点
 :label:`subsec_lm_hf_hub`
 
-To say what we loaded, we have to open the repository behind the model id
-`Qwen/Qwen3.5-2B`. Its files can change under the same name, so we first fix
-its contents. Then we look at what it contains and at what a load takes from
-it.
+为了说明我们加载了什么，我们必须打开标识为 `Qwen/Qwen3.5-2B` 的仓库。
+同一名称下的文件可能发生变化，所以我们首先固定其内容。随后我们查看
+其中包含了什么，以及加载过程从中获取了什么。
 
-### Revisions and Licenses
+### 修订版本与许可证
 
-A model id names a repository, and the files of a repository change: authors
-correct a chat template, replace a tokenizer file, or upload new weights
-under the old name. The hardest of these to notice is the corrected
-template. The tensors stay the same, the model reads a different prompt, and
-last month's score cannot be reproduced. A *revision* names one commit by
-its 40-digit hash, and a commit never changes
-(:numref:`sec_software_ecosystem`). The load above passed the same revision
-to the model and to the tokenizer, whose files include the chat template.
-`HF_REVISIONS` pins every model of this chapter to the commit it was written
-against, in November 2026. Later sections add their own entries.
+模型标识命名的是一个仓库，而仓库中的文件会变化：作者可能更正聊天模板、
+替换分词器文件，或在旧名称下上传新权重。最难注意的是模板的更正：
+张量保持不变，模型读取的提示却不同，上个月的评分也无法复现。一个
+*修订版本*（revision）由某次提交的 40 位哈希值命名，而提交一旦创建就不会改变
+（:numref:`sec_software_ecosystem`）。上面的加载将同一个修订版本同时传给了模型和分词器，
+因为其文件中包含聊天模板。
+`HF_REVISIONS` 在 2026 年 11 月将每个模型固定到编写本节时的提交。后续章节会添加各自的条目。
 
 ```{.python .input #hf-models-revisions}
 %%tab pytorch
@@ -196,8 +178,7 @@ HF_REVISIONS = {
     'google/gemma-4-E2B-it': '4adf15748de9e1a0097b6274cee9c15836c41c37'}
 ```
 
-For each pin, the Hub reports the license at that commit and the size of the
-weight files.
+对于每个pin，Hugging Face Hub报告该commit的许可证和权重文件的大小。
 
 ```{.python .input #hf-models-pins}
 %%tab pytorch
@@ -209,25 +190,19 @@ for m, rev in HF_REVISIONS.items():  # licence and weights at each pin
           f'{size / 1e9:5.2f} GB')
 ```
 
-All eleven repositories carry the Apache 2.0 license at their pins, which
-allows use and redistribution, commercial use included. A repository can
-change its license from one revision to the next, so the license belongs in
-the record next to the commit. None of the eleven is *gated* either: a gated
-repository serves its files only to an account that has accepted its terms.
+这十一家仓库在所固定的提交处都带有 Apache 2.0 许可证，允许使用和再分发，包括商业用途。
+仓库可以在不同修订版本之间更改许可证，因此许可证应与提交一并记录。
+这十一家中没有任何一家是受访问限制的（gated）：受限仓库只向已接受其条款的账户提供文件。
 
-Names that end in `-Base` are *base* models, trained only to continue text.
-The others were *post-trained* by their authors to follow instructions and
-to hold a conversation.
+名称以 `-Base` 结尾的是*基础*（base）模型，只用于续写文本。其他模型则由作者在事后训练为遵循指令并进行对话。
 
-The last column holds a puzzle. Our load of Qwen3.5-2B reported 1.88 billion
-parameters, which are 3.76 GB at two bytes each, and the weight file takes
-4.55 GB. Gemma 4 E2B carries the same "2B" in its name, and its file takes
-10.25 GB. We will account for both down to the last tensor.
+最后一列是一个谜题。我们加载的 Qwen3.5-2B 报告了 18.8 亿个参数，
+按每两个字节一个数算是 3.76 GB，而权重文件大小为 4.55 GB。Gemma 4 E2B 的名称中也带着
+“2B”，其文件大小却为 10.25 GB。我们会把每一个张量都算清楚。
 
-The book's own data files are pinned in the same way: they are published at
-`LM_DATA_URL` under names that carry a version, and `DATA_HUB` records the
-SHA-1 hash of each. The first entry holds the data of this section's last
-plot, so that a reader without a GPU can still draw it.
+本书自己的数据文件也以相同方式固定版本：它们发布在 `LM_DATA_URL` 下，
+文件名带有版本号，`DATA_HUB` 记录每个文件的 SHA-1 哈希值。第一个条目保存了
+本节最后一幅图的数据，以便没有 GPU 的读者仍然可以绘制它。
 
 ```{.python .input #hf-models-lm-data-url}
 %%tab pytorch
@@ -243,9 +218,9 @@ d2l.DATA_HUB['lm-hf-memory-speed-v2'] = (  # fused kernels (fla, flex_sdpa)
     'e1a6407448d04a3aef8cc6fff5ed39cfea549f0b')
 ```
 
-### Repository Anatomy
+### 仓库结构
 
-Let us look inside the pinned commit of Qwen3.5-2B.
+我们来看看 Qwen3.5-2B 固定提交的内部。
 
 ```{.python .input #hf-models-repo-files}
 %%tab pytorch
@@ -256,36 +231,18 @@ for file in info.siblings:
 print(f'safetensors: {info.safetensors.total:,} elements')
 ```
 
-One of the thirteen files is more than 99% of the repository. `config.json`
-holds the shapes. `README.md` is the *model card*, the authors' description
-of the model, of its intended use and of its benchmark results.
-`tokenizer.json` and `tokenizer_config.json` define the tokenizer
-(`vocab.json` and `merges.txt` repeat it in the older format of GPT-2),
-`chat_template.jinja` wrapped our question, and the two preprocessor files
-describe image and video inputs: this model also reads pictures. The weights
-are in a single *shard*, a safetensors file, next to an index that maps
-tensor names to shards. Larger models have several shards. One file is
-absent: many repositories carry a `generation_config.json` with default
-sampling settings, and this one has none. :numref:`fig_lm_hub_repo` shows
-which part of the library reads which file.
+这十三个文件中，有一个占据了仓库 99% 以上的体积。`config.json`
+保存形状。`README.md` 是**模型卡**（model card），即作者对模型的描述、预期用途和基准测试结果。
+`tokenizer.json` 和 `tokenizer_config.json` 定义分词器（`vocab.json` 和 `merges.txt` 以旧格式重复它，适用于 GPT-2）。
+`chat_template.jinja` 包装了我们的问题，两个预处理器文件描述图像和视频输入：这个模型也能读取图像。权重位于单个*分片*（shard）中，即一个 safetensors 文件，旁边还有一个将张量名称映射到分片的索引。较大的模型有多个分片。缺失的是：许多仓库带有一个 `generation_config.json`，其中包含默认采样设置，而这里没有。:numref:`fig_lm_hub_repo` 展示了库的哪个部分读取哪个文件。
 
-![What the repository of Qwen3.5-2B holds at one commit, and which loader reads each file. The dashed file is optional and absent here. The modeling code is part of the library, not of the repository. Reading the header of a shard takes two small range requests and no tensor data.](../img/mdl-lm-pretrained-hub-repo.svg)
+![Qwen3.5-2B 在一次提交中仓库所包含的内容，以及哪个加载器读取哪个文件。虚线文件是可选的，此处不存在。建模代码是库的一部分，而不是仓库的一部分。读取分片的头部只需要两个小的范围请求，且不传输任何张量数据。](../img/mdl-lm-pretrained-hub-repo.svg)
 :label:`fig_lm_hub_repo`
 
-The last line of the output counts 2,274,069,824 elements. At two bytes each
-they take 4,548 MB, the size of the shard, so the file holds 16-bit numbers
-and little else. Which tensors do they form? The answer does not need the
-file, which is welcome for a model that we have not downloaded yet. A
-safetensors file starts with an 8-byte integer, the length of a JSON header
-that lists the name, dtype, shape and byte range of every tensor
-(:numref:`sec_read_write`). An HTTP *range request* asks a server for a span
-of bytes of a file, so two of them per shard return every shape and no
-tensor data. `safetensors_header` does this for a pinned repository. The
-format is all in its last loop: eight bytes give the length of the header,
-and that many bytes of JSON follow. The lines before the loop deal with
-access to sharded and to gated repositories, and
-`huggingface_hub.get_safetensors_metadata` does the same job in production
-code.
+输出的最后一行统计出 2,274,069,824 个元素。按每个数两个字节算，就是 4,548 MB，
+也就是分片的大小，因此文件中保存的是 16 位数值，没有别的。这些张量是什么？
+答案不需要下载文件——对于要下载这个模型的读者来说，这是个好消息（:numref:`sec_read_write`）。safetensors 文件以
+一个 8 字节整数开头，它给出 JSON 头的长度；该头列出每个张量的名称、dtype、形状和字节范围。对每个分片发出两个 HTTP *范围请求*（range request），就能得到每个张量的形状而无需获取张量数据。`safetensors_header` 正是通过范围请求完成这件事。在生产环境中，`huggingface_hub.get_safetensors_metadata` 完成同样的工作。格式全部体现在最后一个循环里：8 个字节给出头的长度，随后是那么多个字节的 JSON。循环之前的几行处理分片和受访问限制的仓库。
 
 ```{.python .input #hf-models-safetensors-header}
 %%tab pytorch
@@ -343,8 +300,7 @@ def safetensors_header(model_id, revision=None, timeout=30):
     return tensors
 ```
 
-We read the header of Qwen3.5-2B, group its tensors by the first part of
-their names, and count the elements of each group.
+我们读取 Qwen3.5-2B 的 header，按张量名的第一部分对其进行分组，并统计每组的元素数量。
 
 ```{.python .input #hf-models-header-read}
 %%tab pytorch
@@ -363,60 +319,43 @@ for prefix, n in elements.items():
 assert sum(elements.values()) == info.safetensors.total
 ```
 
-The file holds three things. The language model has the 1,881,825,088
-elements that the first load reported as parameters. A *vision tower*, as an
-encoder for images attached to a language model is called, has 331 million
-parameters. A head of 61 million (`mtp`) serves multi-token prediction, the
-prediction of tokens beyond the next one
-:cite:`Gloeckle.Idrissi.Roziere.ea.2024`. Serving engines, the programs that
-run a model for many users at once, can use it to draft several tokens in
-one step, and `generate` ignores it. All but 36 small tensors are stored in
-bf16. So the "2B" of the name counts neither what the file holds, 2.27
-billion elements, nor what a text model loads. A model card rounds. The
-header does not.
+该文件包含三部分。语言模型有 1,881,825,088 个元素，也就是首次加载时报告的参数数量。一个*视觉塔*（vision tower），即附加到语言模型上的图像编码器，有 3.31 亿个参数。一个 6100 万参数的头（`mtp`）用于预测下一个词元之外的词元（:cite:`Gloeckle.Idrissi.Roziere.ea.2024`）。服务引擎——即为多个用户运行模型的程序——可以用它在一步中草拟多个词元，而 `generate` 会忽略它。除 36 个小张量外，其余张量都以 bf16 存储。因此，名称中的 “2B” 既不计算文件中保存的全部内容（22.7 亿个元素），也不计算文本模型实际加载的内容。模型卡会四舍五入，而头部不会。
 
-### Pinned Loading and the Text Model
+### 固定版本加载与文本模型
 
-We want the language model alone, and loading a part of a checkpoint can
-fail silently. A loader that finds no tensor for a module warns and leaves
-the module at its random initialization, and the parameter count looks right
-all the same. A *multimodal* file, one that also holds models for images or
-sound, invites this accident. Let us see how.
+我们只想要语言模型本身，而加载检查点的一部分可能会静默失败。加载器如果找不到某个模块对应的张量，
+只会发出警告，并让该模块保持随机初始化状态，而参数总数看起来仍然正确。
+一个*多模态*（multimodal）文件——也就是同时保存图像或声音模型的文件——很容易引发这种事故。我们来看看原因。
 
-The classes of Transformers whose names begin with `Auto` pick the class to
-build from the field `model_type` of the configuration. Asked for a causal
-language model, they build the text model for Qwen3.5, which is why the
-first load printed `Qwen3_5ForCausalLM`. For Gemma 4 they build the whole
-multimodal model, towers included. To get its text model alone, we have to
-hand them the configuration of the language model by itself
-(`get_text_config`). Now the names no longer match. In the file, the tensors
-of the language model carry a prefix, `model.language_model`, that a text
-model does not expect. For Qwen3.5 the library translates the names by
-itself. For Gemma 4 it does not, and the text model would find none of its
-tensors.
+Transformers 中名称以 `Auto` 开头的类会根据配置中的 `model_type` 字段选择要
+构建的类。要求加载因果语言模型时，它们会为 Qwen3.5 构建文本模型，这就是为什么
+第一次加载打印出 `Qwen3_5ForCausalLM`。对于 Gemma 4，它们会构建整个
+多模态模型，包括各个塔。要只得到它的文本模型，我们必须
+把语言模型自身的配置交给它们
+（`get_text_config`）。现在名称不再匹配了。在文件中，语言模型的张量
+带有前缀 `model.language_model`，而文本模型并不期望这个前缀。对于 Qwen3.5，库会自行
+转换名称。
+对于 Gemma 4，它不会这样做，因此文本模型将找不到任何
+张量。
 
-The function `load_hf` wraps the loading call for the rest of this part, and
-its first job is to rule this accident out. It passes the configuration of
-the language model, so that the towers stay on disk, and the translation of
-names where the file needs one (`key_mapping`). Then it raises an error if
-any tensor of the model is still missing. If one line of the function is to
-be remembered, it is that one.
+函数 `load_hf` 封装了本节后续的加载调用，它的
+第一项工作就是排除这种事故。它传入语言模型的配置，让各个塔留在磁盘上，
+并在文件需要时提供名称转换（`key_mapping`）。然后，如果模型的任何张量仍然缺失，
+它就会抛出错误。如果这个函数里有一行值得记住，
+那就是这一行。
 
-The other guards are quickly told. `load_hf` passes the revision from
-`HF_REVISIONS` to the configuration, the model and the tokenizer. It refuses
-repositories that bring their own Python (`trust_remote_code=False`) and
-weights in pickle format, which can execute code when they are loaded
-(`use_safetensors=True`, :numref:`sec_software_ecosystem`). On a machine
-with one GPU it places every module there, because a model spread over the
-GPU and the CPU runs without an error, and very slowly. And it completes the
-list of tokens at which `generate` stops, for a reason that
-:numref:`subsec_lm_hf_generate` gives.
+其他防护措施可以很快说清。`load_hf` 将 `HF_REVISIONS` 中的修订版本
+传递给配置、模型和分词器。它拒绝带有自有 Python 代码的仓库
+（`trust_remote_code=False`），以及可执行的 pickle 格式权重（`use_safetensors=True`，
+:numref:`sec_software_ecosystem`）。在单 GPU 机器上，它把每个模块都放到那块 GPU 上，
+因为把模型拆分到 GPU 和 CPU 之间不会报错，但运行会非常慢。它还会补全 `generate` 停止的
+词元列表，原因见 :numref:`subsec_lm_hf_generate`。
 
-The function ends with a *load report* of three items: the class that was
-built and its stop tokens, the tensors of the file that the model ignored,
-and the GPU programs, called *kernels*, that the model runs. We define the
-function here, next to the accident it prevents, and read its first report
-when we load Gemma 4 E2B, the model that needs it.
+该函数以一份*加载报告*（load report）结束，包含三项：所构建的类及其停止词元、
+文件中被模型忽略的张量，
+以及模型运行的 GPU 程序，即*内核*（kernel）。我们在这里定义这个函数，
+紧挨着它所防止的事故，并将在加载 Gemma 4 E2B 时读取它的第一份报告，
+那正是需要它的模型。
 
 ```{.python .input #hf-models-load-hf}
 %%tab pytorch
@@ -486,13 +425,10 @@ def load_hf(model_id, revision=None, dtype=torch.bfloat16, device_map='auto',
     return model.eval(), tokenizer
 ```
 
-Qwen3.5-2B is already in memory, loaded by the plain call of our first load,
-and we do not load it a second time. We check that load against the pin
-instead, with two questions. Does the model on the GPU hold the tensors of
-the pinned file? And does every tensor of the model have a counterpart in
-that file? The first is a spot check. It compares the two places where we
-wrote the hash, and one tensor on the GPU with its copy in the file. The
-second is the accident just described.
+Qwen3.5-2B 已经驻留在内存中，由最初的加载完成，我们不再第二次加载它。
+相反，我们对该加载进行检查，有两个问题：GPU上的模型是否持有 pinned文件的张量？
+模型的每个张量是否都在该文件中有对应？第一个是一个 spot check。它比较了我们写入hash的两个位置之一，
+以及GPU上张量与文件中张量的对应。第二个就是前面描述的意外情况。
 
 ```{.python .input #hf-models-pinned-check}
 %%tab pytorch
@@ -526,30 +462,25 @@ print(f'{loaded:,} parameters loaded, {in_file:,} elements in the file, '
       f'{in_file - loaded:,} left on disk')
 ```
 
-Yes to both. The tensor read from the cache folder of the pinned commit
-equals the one on the GPU, and every tensor of the model has its counterpart
-in the file under the prefix `model.language_model`, except the output
-layer, which shares the embedding matrix. What stays on disk is the vision
-tower and the head for multi-token prediction, 392 million elements. At two
-bytes each they are the 0.8 GB that separated the file from the model.
+两个问题的答案都是肯定的。从固定提交的缓存文件夹读取的张量
+与 GPU 上的张量相等，而且模型的每个张量都在文件中有对应项，
+位于 `model.language_model` 前缀下，除了输出层——它与嵌入矩阵共享权重。
+留在磁盘上的是视觉塔和多词元预测头，共 3.92 亿个元素。按每个两个
+字节计算，它们正是把文件大小与模型大小拉开 0.8 GB 的那部分。
 
-## Tokenizers and Generation
+## 分词器与生成
 :label:`subsec_lm_hf_generate`
 
-Between the text we type and the tensors we loaded stand two more files of
-the repository, the tokenizer and the chat template. Between the logits and
-the text the model writes stand the arguments of `generate`.
+在我们键入的文本与加载的张量之间，隔着仓库中的另外两个文件：分词器和聊天模板。
+在 logits 与模型写出的文本之间，隔着 `generate` 的参数。
 
-### Tokenizers and Chat Templates
+### 分词器与聊天模板
 
-The same text costs a different number of tokens in every vocabulary. We
-compare four tokenizers: that of GPT-2, those of our two models, and that of
-Qwen3-0.6B, from the family before Qwen3.5, which later sections use. All
-four split text into subword tokens, like the byte-pair encoding of
-:numref:`sec_text-sequence`. For each we count the vocabulary and the tokens
-it spends per character on the opening of *The Time Machine*, on the first
-20,000 characters of this book's library, and on a Chinese paragraph about
-the key-value cache.
+同一段文本在不同词表中花费的词元数不同。我们比较四种分词器：
+GPT-2 的分词器、我们两个模型的分词器，以及后面章节会用到的 Qwen3.5 之前家族的 Qwen3-0.6B 分词器。
+这四种分词器都像 :numref:`sec_text-sequence` 中的字节对编码那样把文本拆分成子词词元。
+对于每一种，我们统计词表大小，以及它在《时间机器》开头、本书库前 20,000 个字符、
+以及一段关于键值缓存的中文段落上每个字符花费的词元数。
 
 ```{.python .input #hf-models-tokenizers}
 %%tab pytorch
@@ -585,27 +516,19 @@ table = pd.DataFrame(table).T.astype({'vocabulary': int,
 print(table.round(2).to_string())
 ```
 
-On English prose the four agree: about a quarter of a token per character.
-On other text they part. GPT-2 spends one and a half to two times as many
-tokens on Python code as the newer tokenizers do, and more than two tokens
-per Chinese character on average, where the others need about two thirds of
-one. The vocabulary column says why. GPT-2 built its 50,257 tokens from
-English web text. It spends one token on every space of an indentation, and
-a Chinese character, three bytes in UTF-8, falls apart into pieces. The
-newer vocabularies are three to five times as large, with tokens for runs
-of spaces and for the characters of many languages. The ratio matters
-because it converts every per-token quantity of this section, bytes of cache
-or milliseconds of decoding, into a quantity per character of text.
+四种分词器在英文段落上一致：约每字符0.25个词元。在其他文本上它们的表现不同。
+GPT-2每字符消耗1.5到2个词元，而较新的分词器每字符约需要0.66个词元。
+词汇表列说理。GPT-2的50,257个词元源自英文网页文本。每缩进空格占一个词元，
+三字节的UTF-8 Chinese字符会碎片化。较新的词汇量大3到5倍，包含空格运行和许多语言的字符。
+之所以重要，是因为它将本书中每个词元的成本（缓存的字节、每一步的毫秒数）
+转换为text的每字符成本。
 
-One detail of the table enters the counts below. The embedding matrices of
-the Qwen models have a few hundred more rows than their tokenizers have
-tokens, spare rows that no token maps to. The number of rows, `vocab_size`,
-is what a parameter count needs.
+表中有一个细节会影响下面的计数。Qwen 模型的嵌入矩阵比其分词器的
+词元数多出几百行，这些是没有任何词元映射到的空闲行。参数计数需要的是行数，
+即 `vocab_size`。
 
-What did Qwen3.5-2B read when we asked it our question? Not the question
-alone: `apply_chat_template` renders the conversation with the template in
-`chat_template.jinja`. We print the result and the ids of its last nine
-tokens.
+当我们提问时，Qwen3.5-2B读到的不只是问题：`apply_chat_template`
+用聊天模板渲染了对话。我们打印了结果和其最后9个词元的ids。
 
 ```{.python .input #hf-models-chat-template}
 %%tab pytorch
@@ -621,48 +544,40 @@ print(tail)
 print(tokenizers[QWEN].convert_ids_to_tokens(tail))
 ```
 
-The markers `<|im_start|>` and `<|im_end|>` open and close a turn, each as a
-single token (`Ċ` displays a newline). The prompt ends inside the
-assistant's turn, which is why the model answers the question and does not
-continue it. More exactly, it ends after an empty `<think>` block. Qwen
-models can write out reasoning before they answer, and the template, not the
-weights, switches this on and off: with `enable_thinking=False` the template
-closes the block itself. The default differs between checkpoints, even
-within one family, so every helper in this part passes `enable_thinking`
-explicitly. Templates, roles and the difference between base and
-post-trained checkpoints are the subject of :numref:`sec_lm_prompting`.
+标记 `<|im_start|>` 和 `<|im_end|>` 分别开启和关闭一轮对话，各自是一个
+单独的词元（`Ċ` 表示换行）。提示在助手一轮的内部结束，
+这就是模型回答问题而不是续写问题的原因。更准确地说，它结束于一个空的 `<think>` 块之后。
+Qwen 模型可以在回答前写出推理过程，而用 `enable_thinking=False` 闭合这个块的是
+模板，而不是权重。即使在同一家族内部，不同检查点的默认值也不同；
+因此本节的每个辅助函数都会显式传递
+`enable_thinking`。模板、角色，以及基础模型与训练后检查点之间的差异是
+:numref:`sec_lm_prompting` 的主题。
 
-### Generation Arguments and Defaults
+### 生成参数与默认值
 
-`generate` is the loop of :numref:`sec_decoding`: compute the logits of the
-next token, choose a token, append it, and stop at a *stop token*, which is
-any token on a list that comes with the model. Its arguments are the
-settings of our `sample_next` under other names
-(:numref:`tab_lm_hf_sampling_map`).
+`generate` 就是 :numref:`sec_decoding` 中的循环：计算下一个词元的 logits，
+选择一个词元，追加它，并在*停止词元*（stop 词元）处停止——停止词元是模型自带列表中的任意词元。
+它的参数就是我们 `sample_next` 中那些设置的另一套名称
+（:numref:`tab_lm_hf_sampling_map`）。
 
-:The sampling arguments of `generate` in Transformers and their counterparts in the sampler of :numref:`sec_decoding`.
+:Transformers 中 `generate` 的采样参数及其与 :numref:`sec_decoding` 中采样器的对应关系。
 :label:`tab_lm_hf_sampling_map`
 
 | `generate` | `sample_next` | effect |
 |---|---|---|
-| `do_sample=False` | `temperature=0` | greedy: take the most probable token |
-| `temperature` | `temperature` | divide the logits before the softmax |
-| `top_k` | `k` | keep the $k$ most probable tokens |
-| `top_p` | `p` | keep the smallest set of most probable tokens whose total probability reaches $p$ |
-| `min_p` | `min_p` | keep tokens with at least this fraction of the top probability |
+| `do_sample=False` | `temperature=0` | 贪婪：选取概率最高的词元 |
+| `temperature` | `temperature` | 在 softmax 前除以温度 |
+| `top_k` | `k` | 保留概率最高的 $k$ 个词元 |
+| `top_p` | `p` | 保留总概率达到 $p$ 的最小高概率词元集合 |
+| `min_p` | `min_p` | 保留概率至少为最高概率该比例的词元 |
 
-The two samplers differ where truncations combine. Transformers applies each
-truncation to the renormalized distribution that the previous one left,
-whereas `sample_next` computes every cutoff on the full distribution, so
-Transformers can keep fewer tokens.
+两个采样器在截断处的处理不同。Transformers 对每次截断都对重新归一化后的分布应用截断，
+而 `sample_next` 在完整分布上计算每个阈值，因此 Transformers 可以保留更少的词元。
 
-Is `generate` the loop we think it is? We compare 32 greedy tokens from
-`generate` with a four-line argmax loop over the model's forward pass, both
-without a cache. (In the loop, `logits_to_keep=1` asks the forward pass for
-the logits of the last position only.) Then we time 32 new tokens after
-1,024 and after 8,192 tokens of *The Time Machine*, once with that loop,
-which reads the whole prefix again at every step, and once with `generate`
-and its cache.
+`generate` 真的是我们以为的循环吗？我们将 `generate` 产生的32个贪婪词元
+与一个无四线参数的argmax循环对比（在循环中，`logits_to_keep=1` 请求正向传递
+仅获取最后一个位置的logits）。然后我们在1,024和8,192个*The Time Machine*词元上计时，
+一次使用该循环（每一步都再次读取整个前缀），一次使用 `generate` 及其缓存。
 
 ```{.python .input #hf-models-greedy-check}
 %%tab pytorch
@@ -693,21 +608,18 @@ with torch.inference_mode():
                   f'tokens after {n:,} prompt tokens')
 ```
 
-The tokens are identical. With its cache, `generate` takes about a second
-for 32 tokens after either prompt. The loop without a cache takes about 1.5
-times as long after 1,024 tokens and about 8 times as long after 8,192. The
-saving grows with the prompt, as it must (:numref:`sec_kv-cache`). But two
-of these numbers are suspicious. Without a cache, every step processes 1,024
-tokens where the cached step processes one, and yet it takes only half as
-long again. And the cached time amounts to roughly 30 ms per token. The
-model has 3.8 GB of weights, and a GPU that moves about 1 TB per second
-between its memory and its arithmetic units reads them in about 4 ms. Where
-does the rest of the time go? We will find it in
-:numref:`subsec_lm_hf_decode`.
+词元完全相同。有了缓存之后，`generate` 在任一提示后生成 32 个词元都只需大约一秒。
+没有缓存的循环在 1024 个词元之后大约慢 1.5 倍，在 8192 个词元之后大约慢 8 倍。
+节省的时间随提示长度增长，这是必然的（:numref:`sec_kv-cache`）。但这里有两个
+数字很可疑。没有缓存时，每一步都要处理 1024 个
+词元，而有缓存的步骤只处理一个词元，但前者只慢了
+一半多一点。而且有缓存的时间大约是每个词元 30 ms。
+模型有 3.8 GB 的权重，而一块每秒能在内存与算术单元之间移动大约 1 TB 数据的 GPU，
+读取这些权重只需要大约 4 ms。剩下的时间去哪了？我们将在
+:numref:`subsec_lm_hf_decode` 中找到答案。
 
-Which settings does `generate` use when we pass none? It takes them from
-`generation_config.json` if the repository has one, and from defaults of the
-library otherwise. We print what our two models would get.
+当我们不传任何参数时，`generate` 使用哪些设置？如果仓库有 `generation_config.json`，
+它就从那里获取；否则就使用库的默认值。我们打印两个模型各自会得到什么。
 
 ```{.python .input #hf-models-generation-defaults}
 %%tab pytorch
@@ -727,38 +639,35 @@ for m in (QWEN, GEMMA):
           f'stop tokens {gen.eos_token_id}')
 ```
 
-Qwen3.5-2B ships no such file, so its defaults are greedy, and its only stop
-token is 248044, the *end-of-text* token of the configuration, which closes
-a document. A chat turn closes with a different token, `<|im_end|>`, number
-248046 in the template above, so a plain call of `generate` does not stop at
-the end of the assistant's turn. Our first load made such a call. It came to
-no harm, because its 64 tokens ran out before the turn ended. Left to run,
-Qwen3.5-2B happens to follow its turn with a newline and the end-of-text
-token, and stops two tokens late. A model that does not do so writes on
-until its token limit. This is the list that `load_hf` completes: it adds
-the token that the tokenizer names as its end token, here `<|im_end|>`, to
-the stop tokens.
+Qwen3.5-2B 不附带这样的文件，因此它的默认值是贪婪的，而它唯一的停止词元是 248044，即配置中的*文本结束*（end-of-text）词元，用于结束
+一篇文档。而一轮聊天以另一个词元 `<|im_end|>` 结束，也就是上面模板中的编号
+248046，因此直接调用 `generate` 不会在
+助手一轮结束时停止。我们第一次加载时就是这样调用的。它没有造成问题，
+因为 64 个词元在这一轮结束前就用完了。如果任其继续运行，
+Qwen3.5-2B 恰好会在它的回复后面接一个换行和文本结束
+词元，因此会晚停两个词元。而不这样做的模型会一直写下去，
+直到达到词元上限。这正是 `load_hf` 要补全的列表：它把分词器命名为结束词元的那个词元，
+这里是 `<|im_end|>`，加入停止词元中。
 
-Gemma 4 E2B ships the file and asks for sampling at temperature 1 with a
-top-$k$ of 64 and a top-$p$ of 0.95, so two calls with the same prompt
-usually return two different replies. These defaults combine two
-truncations, the case in which the two samplers differ, and an exercise
-measures how often they do. A comparison that leaves defaults in place
-compares a greedy model with a sampling one. In this book, every call that
-generates text passes its sampling arguments explicitly, except for one call
-later in this section that shows Gemma's defaults at work.
+Gemma 4 E2B 自带这个文件，并要求在温度为 1、top-$k$ 为 64、top-$p$ 为 0.95 的条件下采样，
+因此对同一个提示调用两次，通常会得到两个不同的回复。这些默认值同时使用了两种
+截断方式，也正是两种采样器行为不同的情形；一个练习会测量它们出现差异的频率。
+如果比较时保留默认值不变，
+就会把一个贪婪模型和一个采样模型拿来比较。在本书中，每一次
+生成文本的调用都会显式传入采样参数，只有本节后面一个展示 Gemma 默认值的调用
+例外。
 
-## Reading a Configuration
+## 读取配置
 :label:`subsec_lm_hf_config`
 
-We now read `config.json` itself, for both models side by side. No field
-should remain a mystery: each should point to a layer we have built and to a
-number of parameters.
+现在我们并排读取两个模型的 `config.json` 本身。任何字段都不应该是谜：
+每个字段都应该指向我们已经构建过的某一层，以及一个
+参数数量。
 
-### Fields and Layer Patterns
+### 字段与层模式
 
-Let us print the fields of the two language models, the repeating pattern of
-their layer types, and the settings of their rotary position embeddings.
+我们打印两个语言模型的字段、它们层类型的重复模式，
+以及旋转位置嵌入的设置。
 
 ```{.python .input #hf-models-config-fields}
 %%tab pytorch
@@ -799,133 +708,128 @@ for m, t in text_configs.items():
             f'{k} {v}' for k, v in p.items()))
 ```
 
-The table is long, and four things in it are worth reading first: the width
-`hidden_size`, the number of layers, the head fields, and the pattern of
-layer types in the lines below the table. :numref:`fig_lm_hf_layer_layout`
-draws the two patterns, and the next two paragraphs read them against it.
+这张表很长，有四样东西值得先读：宽度 `hidden_size`、层数、头部字段，
+以及表下方各行中的层类型模式。:numref:`fig_lm_hf_layer_layout`
+画出了这两种模式，下面两段会对照它来读。
 
-![The layers of Qwen3.5-2B and of Gemma 4 E2B with the memory each keeps per sequence. Qwen3.5-2B keeps a cache that grows with the context in 6 of its 24 layers and a state of fixed size in the others. Gemma 4 E2B keeps a cache in 15 of its 35 layers, capped at the window in the sliding ones, and its last 20 layers reuse the keys and values of layers 13 and 14.](../img/mdl-lm-pretrained-layer-layout.svg)
+![Qwen3.5-2B 和 Gemma 4 E2B 的层，以及每层为每条序列保留的内存。Qwen3.5-2B 在 24 层中的 6 层保留随上下文增长的缓存，在其余层保留固定大小的状态。Gemma 4 E2B 在 35 层中的 15 层保留缓存，滑动层的缓存受窗口限制，最后 20 层复用第 13 和 14 层的键和值。](../img/mdl-lm-pretrained-layer-layout.svg)
 :label:`fig_lm_hf_layer_layout`
 
-Qwen3.5-2B has 24 layers of width 2,048 in a pattern of three
-`linear_attention` layers and one `full_attention` layer, six times over.
-Linear attention is the configuration's name for a layer that runs the Gated
-DeltaNet of :numref:`sec_deltanet`. Such a layer is recurrent, and from here
-on we call it a *recurrent layer*. Each of its heads keeps a matrix of fixed
-size that maps keys to values. For every token, the head shrinks the matrix
-by a decay, erases a fraction of what is stored under the token's key, and
-writes the same fraction of the token's value there. This update is the
-*delta rule*, and the fraction is its write strength. The matrix is the
-*state* of the head. One more part matters for memory: the layer first
-passes its queries, keys and values through a short causal convolution, so
-it keeps its last few inputs as well. None of this grows with the text. The
-model is therefore a *hybrid* in the sense of :numref:`sec_hybrids`, a mix
-of recurrent and attention layers, and only its six full-attention layers
-keep a cache that grows. The 36 tensors that the header listed in fp32
-belong to the 18 recurrent layers, two small ones to each.
+Qwen3.5-2B 有 24 个宽度为 2048 的层，模式为三个
+`linear_attention` 层和一个 `full_attention` 层，重复六次。
+线性注意力是配置中对运行 :numref:`sec_deltanet` 中 Gated DeltaNet 的层的称呼。
+这样的层是循环的，从这里开始我们称它为*循环层*（recurrent layer）。它的每个头都保存一个固定大小的矩阵，
+将键映射到值。对于每个词元，头会按一个衰减系数收缩该矩阵，
+擦除该词元键下存储内容的一部分，
+并在那里写入同样比例的该词元的值。这个更新就是
+*delta 规则*，而这个比例就是它的写入强度。这个矩阵就是
+头的*状态*（state）。还有一个部分对内存很重要：该层首先
+将它的查询、键和值通过一个短因果卷积，因此
+它也会保留最近的几个输入。这些都不会随文本增长。因此，该
+模型是 :numref:`sec_hybrids` 意义上的*混合体*（hybrid），即
+循环层和注意力层的混合，只有它的六个全注意力层
+保留会增长的缓存。头部列为 fp32 的 36 个张量
+属于 18 个循环层，每层两个小张量。
 
-Gemma 4 E2B has 35 layers of width 1,536, four `sliding_attention` layers
-followed by one `full_attention` layer, seven times over. A sliding layer
-attends to the last 512 positions only (:numref:`sec_windowed-linear-attention`).
-The last 20 layers do something we have not met. They compute no keys and
-values and attend to those of an earlier layer. That leaves 15 layers with a
-cache of their own, 3 full and 12 sliding, and these two numbers enter every
-count of Gemma's memory below.
+Gemma 4 E2B 有 35 个宽度为 1536 的层，模式为四个 `sliding_attention` 层
+后接一个 `full_attention` 层，重复七次。滑动层
+只关注最近的 512 个位置（:numref:`sec_windowed-linear-attention`）。
+最后 20 层做了一件我们还没见过的事：它们不计算键和
+值，而是关注更早某一层的键和值。这就留下了 15 个拥有自己缓存的层，
+3 个全注意力层和 12 个滑动层，这两个数字会进入下面 Gemma 内存的每一次计数。
 
-Every printed field has its meaning, and the symbol that the formulas below
-use, in :numref:`tab_lm_hf_config`. It is a table to look things up in, and
-the rows we have not discussed can wait until a formula needs them.
+打印出的每个字段都有其含义，以及下面公式中使用的符号，
+见 :numref:`tab_lm_hf_config`。这是一张供查阅的表，
+我们尚未讨论的行可以等到公式需要它们时再看。
 
-:The configuration fields printed above, their symbols in this section, and where the book builds what they describe.
+:上面打印出的配置字段、本节使用的符号，以及本书在何处构建了它们所描述的内容。
 :label:`tab_lm_hf_config`
 
 | field | symbol | meaning |
 |---|---|---|
-| `hidden_size` | $d$ | width of the residual stream (:numref:`sec_transformer-block`) |
-| `num_hidden_layers` | $L$ | layers; `layer_types` gives the kind of each |
-| `num_attention_heads`, `num_key_value_heads`, `head_dim` | $H$, $H_\textrm{kv}$, $d_h$ | query heads, key--value heads and head width of grouped-query attention (:numref:`sec_kv-cache-reduction`) |
-| `attn_output_gate` | | a sigmoid gate on the output of each head, the remedy for attention sinks of :numref:`subsec_kv-cache-sinks` |
-| `sliding_window` | $w$ | positions that a sliding layer attends to |
-| `linear_num_key_heads`, `linear_key_head_dim` | $H_k$, $d_k$ | key heads of a recurrent layer and their width |
-| `linear_num_value_heads`, `linear_value_head_dim` | $H_v$, $d_v$ | value heads and their width; each head keeps a $d_k \times d_v$ state |
-| `linear_conv_kernel_dim` | $k_c$ | width of a recurrent layer's causal convolution over queries, keys and values |
-| `mamba_ssm_dtype` | | dtype of the recurrent state |
-| `num_kv_shared_layers` | | last layers, which reuse earlier keys and values |
-| `use_double_wide_mlp` | | twice the MLP width on those layers |
-| `hidden_size_per_layer_input` | | width of a second embedding with one vector per token and layer |
-| `intermediate_size` | $f$ | width of the gated MLP (:numref:`sec_transformer-block`); `hidden_act` names its activation |
-| `vocab_size`, `tie_word_embeddings` | $V$ | rows of the embedding matrix, which the output layer shares |
-| `final_logit_softcapping` | | the logits $z$ are squashed to $30 \tanh(z / 30)$ |
-| `mtp_num_hidden_layers` | | blocks of the head for multi-token prediction |
-| `max_position_embeddings` | | the longest context the model was built for |
+| `hidden_size` | $d$ | 残差流的宽度（:numref:`sec_transformer-block`） |
+| `num_hidden_layers` | $L$ | 层数；`layer_types` 给出每一层的类型 |
+| `num_attention_heads`, `num_key_value_heads`, `head_dim` | $H$, $H_\textrm{kv}$, $d_h$ | 分组查询注意力的查询头数、键值头数和头宽度（:numref:`sec_kv-cache-reduction`） |
+| `attn_output_gate` | | 每个头输出上的 sigmoid 门，是 :numref:`subsec_kv-cache-sinks` 中注意力汇聚点的补救措施 |
+| `sliding_window` | $w$ | 滑动层关注的位置数 |
+| `linear_num_key_heads`, `linear_key_head_dim` | $H_k$, $d_k$ | 循环层的键头数及其宽度 |
+| `linear_num_value_heads`, `linear_value_head_dim` | $H_v$, $d_v$ | 值头数及其宽度；每个头保存一个 $d_k \times d_v$ 的状态 |
+| `linear_conv_kernel_dim` | $k_c$ | 循环层对查询、键和值做因果卷积的宽度 |
+| `mamba_ssm_dtype` | | 循环状态的 dtype |
+| `num_kv_shared_layers` | | 复用更早层键和值的最后几层 |
+| `use_double_wide_mlp` | | 这些层使用双倍 MLP 宽度 |
+| `hidden_size_per_layer_input` | | 第二个嵌入的宽度，每个词元、每层一个向量 |
+| `intermediate_size` | $f$ | 门控 MLP 的宽度（:numref:`sec_transformer-block`）；`hidden_act` 指定其激活函数 |
+| `vocab_size`, `tie_word_embeddings` | $V$ | 嵌入矩阵的行数，输出层与之共享 |
+| `final_logit_softcapping` | | 将 logits $z$ 压缩为 $30 \tanh(z / 30)$ |
+| `mtp_num_hidden_layers` | | 多词元预测头的块数 |
+| `max_position_embeddings` | | 模型构建时支持的最长上下文 |
 
-Both models use grouped-query attention with 8 query heads and 2 or 1
-key--value heads. The lines on rotary position embeddings
-(:numref:`sec_positional-information`) can be read quickly. Qwen3.5 rotates
-a quarter of each head's dimensions, and its `mrope` entries concern
-positions inside images. Gemma 4 chooses base and fraction per kind of
-layer. Rotations have no weights, so none of this enters a count below.
+两个模型都使用分组查询注意力，带有 8 个查询头和 2 个或 1 个
+键值头。关于旋转位置嵌入的那些行
+（:numref:`sec_positional-information`）可以很快读懂。Qwen3.5 只旋转
+每个头维度的四分之一，它的 `mrope` 条目涉及
+图像内部的位置。Gemma 4 则按层类型选择基数和比例。
+旋转没有权重，所以这些都不会进入下面的计数。
 
-The other Qwen3.5 models pinned in `HF_REVISIONS` carry the same fields and
-the same pattern of three recurrent layers to one full-attention layer, with
-other widths, depths and head counts, so what we read here is read for the
-family.
+`HF_REVISIONS` 中固定的其他 Qwen3.5 模型带有相同的字段和
+相同的“三个循环层配一个全注意力层”模式，只是
+宽度、深度和头数不同，因此这里读到的内容对整个
+家族都适用。
 
-### Parameters of Qwen3.5-2B
+### Qwen3.5-2B 的参数
 
-Can we predict the 1,881,825,088 parameters of Qwen3.5-2B from these fields?
-Take $V$ embedding rows of width $d$ with a tied output layer, $L_f$
-full-attention layers and $L_l$ recurrent layers. Each layer has a part that
-moves information between positions, attention in the one kind and Gated
-DeltaNet in the other, with $A_f$ or $A_l$ parameters. It also has a gated
-MLP of three matrices between the widths $d$ and $f$, and two normalizations
-of $d$ weights each. With a final normalization, the model has
+我们能从这些字段预测出 Qwen3.5-2B 的 1,881,825,088 个参数吗？
+取 $V$ 行宽度为 $d$ 的嵌入（输出层与之共享权重）、$L_f$ 个
+全注意力层和 $L_l$ 个循环层。每一层都有一个在位置之间移动信息的部分：
+一种是注意力，另一种是 Gated DeltaNet，分别有 $A_f$ 或 $A_l$ 个参数。
+它还有一个门控 MLP，由宽度 $d$ 和 $f$ 之间的三个矩阵组成，以及两个
+各含 $d$ 个权重的归一化。加上最后的归一化，模型共有
 
 $$
 P = Vd + L_f\,(A_f + 3df + 2d) + L_l\,(A_l + 3df + 2d) + d
 $$
 :eqlabel:`eq_lm_hf_params`
 
-parameters. :numref:`tab_lm_hf_mixer` counts $A_f$ and $A_l$ part by part,
-so that every line can be checked by hand. Two widths in it are new. A
-recurrent layer projects its input to queries and keys for $H_k$ heads of
-width $d_k$ and to values for $H_v$ heads of width $d_v$, which together
-have the width $C = 2 H_k d_k + H_v d_v = 6{,}144$. It also projects its
-input to an output gate as wide as the values, $U = H_v d_v = 2{,}048$.
+个参数。:numref:`tab_lm_hf_mixer` 逐项统计 $A_f$ 和 $A_l$，
+这样每一行都可以手工核对。其中有两个宽度是新的。
+循环层将其输入投影到 $H_k$ 个宽度为 $d_k$ 的头的查询和键，
+以及 $H_v$ 个宽度为 $d_v$ 的头的值，它们合起来
+的宽度为 $C = 2 H_k d_k + H_v d_v = 6{,}144$。它还将输入投影到
+一个与值一样宽的输出门，$U = H_v d_v = 2{,}048$。
 
-:The parameters of the attention part of a full-attention layer and of the Gated DeltaNet part of a recurrent layer, in the symbols of :numref:`tab_lm_hf_config` and as numbers for Qwen3.5-2B.
+:全注意力层的注意力部分和循环层的 Gated DeltaNet 部分的参数，使用 :numref:`tab_lm_hf_config` 中的符号，并给出 Qwen3.5-2B 的具体数值。
 :label:`tab_lm_hf_mixer`
 
-| part | parameters | Qwen3.5-2B |
+| 部分 | 参数 | Qwen3.5-2B |
 |---|---|---|
-| query projection, with the output gate | $2\,d H d_h$ | 8,388,608 |
-| key and value projections | $2\,d H_\textrm{kv} d_h$ | 2,097,152 |
-| output projection | $H d_h d$ | 4,194,304 |
-| normalization of queries and of keys | $2 d_h$ | 512 |
-| **attention, $A_f$** | | **14,680,576** |
-| projections to queries, keys and values | $d C$ | 12,582,912 |
-| projection to the output gate | $d U$ | 4,194,304 |
-| short convolution over queries, keys and values | $C k_c$ | 24,576 |
-| decay and write strength of each value head | $2\,d H_v$ | 65,536 |
-| output projection | $U d$ | 4,194,304 |
-| two constants per head, one normalization | $2 H_v + d_v$ | 160 |
-| **Gated DeltaNet, $A_l$** | | **21,061,792** |
+| 查询投影，含输出门 | $2\,d H d_h$ | 8,388,608 |
+| 键和值投影 | $2\,d H_\textrm{kv} d_h$ | 2,097,152 |
+| 输出投影 | $H d_h d$ | 4,194,304 |
+| 查询和键的归一化 | $2 d_h$ | 512 |
+| **注意力，$A_f$** | | **14,680,576** |
+| 到查询、键和值的投影 | $d C$ | 12,582,912 |
+| 到输出门的投影 | $d U$ | 4,194,304 |
+| 对查询、键和值的短卷积 | $C k_c$ | 24,576 |
+| 每个值头的衰减和写入强度 | $2\,d H_v$ | 65,536 |
+| 输出投影 | $U d$ | 4,194,304 |
+| 每个头两个常数，一个归一化 | $2 H_v + d_v$ | 160 |
+| **Gated DeltaNet，$A_l$** | | **21,061,792** |
 
-One entry needs a word. The query projection of a full-attention layer is
-twice as wide as usual, because it also produces the output gate. Even so, a
-recurrent layer of this model has more parameters than a full-attention
-layer. Neither part is the largest of its layer, though. The MLP has
-$3 \cdot 2048 \cdot 6144 = 37{,}748{,}736$ parameters, which is 72% of the
-52,433,408 of a full-attention layer. Most of a transformer's weights are in
-its MLPs.
+其中一项需要说明。全注意力层的查询投影是
+通常宽度的两倍，因为它还产生输出门。即便如此，这个模型的
+循环层参数仍然比全注意力层多。
+不过，这两部分都不是各自层中最大的。MLP 有
+$3 \cdot 2048 \cdot 6144 = 37{,}748{,}736$ 个参数，占
+全注意力层 52,433,408 个参数的 72%。Transformer 的大部分权重都在
+它的 MLP 中。
 
-`config_params` is :eqref:`eq_lm_hf_params` in code. The equation is the
-loop over `_hf_layers`: the inner function `attention` returns $A_f$, and
-the branch for `linear_attention` adds $A_l$. Everything else extends the
-count to the fields of Gemma 4, to the head for multi-token prediction and
-to the vision tower, and can be skipped at a first reading. The function
-refuses a configuration whose layout it does not know, such as a mixture of
-experts, because a plausible wrong count is worse than an error.
+`config_params` 是 :eqref:`eq_lm_hf_params` 的代码形式。这个等式就是
+对 `_hf_layers` 的循环：内部函数 `attention` 返回 $A_f$，
+`linear_attention` 分支则加上 $A_l$。其余部分将计数扩展到 Gemma 4 的字段、
+多词元预测头以及
+视觉塔，初读时可以跳过。该函数会拒绝它不认识布局的配置，
+例如专家混合模型，因为一个看似合理却错误的计数比报错更糟糕。
 
 ```{.python .input #hf-models-config-params}
 %%tab pytorch
@@ -1026,8 +930,7 @@ def config_params(config, include_vision=False, include_mtp=False,
     return g if by_group else sum(g.values())
 ```
 
-Now the test. We compare the count with the three groups of the header and
-print the terms of :eqref:`eq_lm_hf_params`.
+现在来检验。我们将计数与头部的三组进行比较，并打印 :eqref:`eq_lm_hf_params` 的各项。
 
 ```{.python .input #hf-models-reconcile}
 %%tab pytorch
@@ -1054,20 +957,15 @@ print(f'embedding {groups["embed"]:,}; one layer: full attention '
       f'{one_layer("linear_attention"):,}')
 ```
 
-It turns out that the configuration reproduces the file to the last element
-in each group. The printed terms let us check the language model by hand:
-$508{,}559{,}360 + 6 \cdot 52{,}433{,}408 + 18 \cdot 58{,}814{,}624 + 2{,}048 = 1{,}881{,}825{,}088$.
-An exact match says more than it may seem to. Anyone who has counted
-parameters by hand expects to be off by a bias vector or two. But a count
-that is off by one normalization vector means that we have misread the
-architecture somewhere. A count that agrees in all ten digits means that
-every shape in the file is accounted for.
+结果表明，配置将文件逐元素地复现了，每一组都一致。打印出的各项让我们可以手工核对语言模型：
+$508{,}559{,}360 + 6 \cdot 52{,}433{,}408 + 18 \cdot 58{,}814{,}624 + 2{,}048 = 1{,}881{,}825{,}088$。
+精确匹配的意义比看上去更大。任何手工数过参数的人都预料会差一两个偏置向量。
+但如果差了一个归一化向量，就意味着我们在某处读错了架构。
+十位数字全部一致，意味着文件中的每个形状都已交代清楚。
 
-### Parameters of Gemma 4 E2B
+### Gemma 4 E2B 的参数
 
-The same derivation counts Gemma 4 E2B, with different fields. We count its
-layers by kind and head width, print the parameter groups, and compare their
-sum with the text tensors of the file.
+同样的推导也适用于 Gemma 4 E2B，只是字段不同。我们按类型和头宽度统计它的层，打印参数分组，并将它们的总和与文件中的文本张量比较。
 
 ```{.python .input #hf-models-gemma-config}
 %%tab pytorch
@@ -1108,73 +1006,59 @@ print(f'parameters read per token: '
       f'{sum(gemma_groups.values()) - gemma_groups["per_layer_embed"]:,}')
 ```
 
-Three things here have no counterpart in the models we have built. The first
-is the group `per_layer_embed`, a second embedding table that holds, for
-every token, a vector of width 256 for each of the 35 layers. To this vector
-the model adds a projection of the token's ordinary embedding. Each layer
-multiplies the sum with a gate, which a second projection computes from the
-residual stream, and a third projection adds the product to the stream. The
-matrices of these three projections form the group `per_layer_proj`. The
-table has $262{,}144 \times 35 \times 256 = 2{,}348{,}810{,}240$ parameters.
-Surprisingly, that is half of the text model. It is looked up, not
-multiplied: a forward pass reads one row of it per token. The model card
-gives the motive: on a phone, a table that is only looked up adds capacity
-without adding arithmetic.
+这里有三件事是我们构建过的模型中没有对应物的。第一件是 `per_layer_embed` 组，
+这是第二个嵌入表，为每个词元在 35 层中的每一层保存一个宽度为 256 的向量。
+模型会把该词元普通嵌入的一个投影加到这个向量上。每一层用一个门对这个和做乘法，
+这个门由第二个投影从残差流计算得到，第三个投影再把乘积加回到流中。
+这三个投影的矩阵构成 `per_layer_proj` 组。这个表有
+$262{,}144 \times 35 \times 256 = 2{,}348{,}810{,}240$ 个参数。
+令人惊讶的是，这占了文本模型的一半。它只被查找，不被
+相乘：一次前向传递每个词元只读取它的一行。模型卡给出了动机：
+在手机上，一个只被查找的表可以增加容量
+而不增加算术运算。
 
-The second is the sharing of keys and values. Among the last 20 layers, a
-sliding layer attends to the keys and values of layer 13, the last sliding
-layer that computes its own, and a full layer to those of layer 14. Each of
-the 20 has an MLP twice as wide. The file nevertheless stores projections
-for these layers, 18,880,512 elements that the library never builds.
-Together with 35 scalars, one per layer, which the library does not count as
-parameters, they account for the whole difference between the file and our
-count. Sharing across layers is a way of shrinking a cache that
-:numref:`sec_kv-cache-reduction` did not list. It reduces the number of layers that
-keep one, here from 35 to 15.
+第二件是键和值的共享。在最后 20 层中，滑动层关注第 13 层（最后一个计算自己键值的滑动层）的键和值，
+而全注意力层关注第 14 层的键和值。这 20 层中的每一层都有一个两倍宽的 MLP。
+尽管如此，文件仍然为这些层存储了投影，
+共 18,880,512 个元素，而库从不构建它们。
+再加上 35 个标量（每层一个），库不把它们算作
+参数，它们就解释了文件与我们计数之间的全部差异。跨层共享是一种缩减缓存的方式，
+:numref:`sec_kv-cache-reduction` 没有列出这种方式。它减少了保留缓存的层数，
+这里从 35 层减少到 15 层。
 
-The third is the head width: the seven full-attention layers override
-`head_dim` with heads of width 512. With its single key--value head, a full
-layer of Gemma 4 therefore stores $2 \cdot 512$ numbers of keys and values
-per token, as many as a full layer of Qwen3.5-2B with its two heads of
-width 256.
+第三件是头宽度：七个全注意力层用宽度为 512 的头覆盖了
+`head_dim`。由于只有一个键值头，Gemma 4 的一个全注意力层
+因此每个词元存储 $2 \cdot 512$ 个键和值数字，
+与 Qwen3.5-2B 中拥有两个宽度为 256 的头的全注意力层一样多。
 
-Of Gemma's 4,628,569,344 parameters, then, a forward pass multiplies
-2,279,759,104, everything except the per-layer table. This is the
-"effective" size that the E in the model's name refers to. At two bytes
-each, all the parameters together take 9.3 GB of the file's 10.25 GB, and
-the last gigabyte will appear when we load the model. The model occupies
-memory like one of 4.6 billion parameters, and we will see that it computes
-like one of 2.3 billion.
+因此，在 Gemma 的 4,628,569,344 个参数中，一次前向传递会相乘
+2,279,759,104 个，也就是除逐层嵌入表之外的全部参数。这就是
+模型名称中 E 所指的“有效”大小。按每个两个字节计算，
+所有参数合计占文件 10.25 GB 中的 9.3 GB，
+最后那 1 GB 会在我们加载模型时出现。这个模型占用的
+内存像一个 46 亿参数的模型，而我们将看到它的计算量
+像一个 23 亿参数的模型。
 
-## Memory and Speed
+## 内存与速度
 :label:`subsec_lm_hf_memory`
 
-The parameter count gives the bytes of the weights. A running model needs
-memory for three more things: what it remembers of each sequence, the
-activations of a forward pass, and the logits. All of them follow from the
-same fields. We derive them and test the derivation on Qwen3.5-2B. Then we
-exchange the model on the GPU for Gemma 4 E2B, so that each model is
-measured with the GPU to itself. The speed of both models comes last.
+参数数量给出了权重的字节数。一个正在运行的模型还需要
+三样东西的内存：它对每个序列记住的内容、一次前向传递的激活值，
+以及 logits。所有这些都由同样的字段决定。我们推导它们，并在 Qwen3.5-2B 上检验推导。
+然后我们把 GPU 上的模型换成 Gemma 4 E2B，让每个模型都
+在独占 GPU 的情况下测量。两个模型的速度放在最后。
 
-A reader who starts here, on a second evening, needs a handful of numbers
-from the first half. Qwen3.5-2B has 1.88 billion parameters in 6
-full-attention layers, which keep a cache that grows with the context, and
-18 recurrent layers, which keep a state of fixed size. Gemma 4 E2B has 4.63
-billion parameters, of which a forward pass multiplies 2.28 billion. Of its
-35 layers, 15 keep a cache: 3 full ones and 12 sliding ones, which attend to
-a window of 512 positions. Both models run in bf16, at two bytes per number.
+如果读者在第二个晚上从这里开始阅读，只需要记住前半部分的几个数字。
+Qwen3.5-2B 有 18.8 亿个参数，包含 6 个全注意力层（保留随上下文增长的缓存）和
+18 个循环层（保留固定大小的状态）。Gemma 4 E2B 有 46.3 亿个参数，
+其中一次前向传递会相乘 22.8 亿个。在它的
+35 层中，有 15 层保留缓存：3 个全注意力层和 12 个滑动层，后者关注
+512 个位置的窗口。两个模型都以 bf16 运行，每个数两个字节。
 
-### Weights, Caches and State
+### 权重、缓存与状态
 
-Each attention layer caches one key and one value vector of
-$H_\textrm{kv} d_h$ numbers per token (:numref:`sec_kv-cache`). The smallest
-case is one full-attention layer of Qwen3.5-2B: 2 key--value heads of width
-256 at $b = 2$ bytes per number cache
-$2 \cdot 2 \cdot 256 \cdot 2 = 2{,}048$ bytes per token. A sliding layer
-caches by the same rule, but only for the positions in its window. A
-recurrent layer caches nothing per token. It keeps a state of $H_v d_k d_v$
-numbers and the last inputs of its convolution. For $B$ sequences of $n$
-tokens the model then needs
+每个注意力层为每个词元缓存一个键向量和一个值向量，共 $H_\textrm{kv} d_h$ 个数（:numref:`sec_kv-cache`）。最小的情况是 Qwen3.5-2B 的一个全注意力层：2 个宽度为 256 的键值头，在每个数 $b = 2$ 字节时缓存
+$2 \cdot 2 \cdot 256 \cdot 2 = 2{,}048$ 字节/词元。滑动层按同样规则缓存，但只缓存窗口内的位置。循环层不为每个词元缓存任何东西。它保留一个 $H_v d_k d_v$ 个数的状态以及卷积的最近输入。对于 $B$ 条 $n$ 个词元的序列，模型因此需要
 
 $$
 \begin{aligned}
@@ -1186,30 +1070,26 @@ M(n, B) = bP &+ B \Big[ \sum_{\textrm{full}} 2 H_\textrm{kv} d_h\, b\, n
 $$
 :eqlabel:`eq_lm_hf_memory`
 
-bytes. The formula is long, and each of its terms is simple. The first term
-is the weights, $P$ parameters at $b$ bytes each. The bracket is the memory
-of one sequence, and it has three parts. The first two are the caches of the
-full and of the sliding layers that keep one. The third is what each of the
-$L_l$ recurrent layers remembers: its state, at $s$ bytes per number, and
-the last $k_c$ inputs of its convolution, each of the width $C$ of queries,
-keys and values together. $\textrm{Act}$ stands for the activations of a
-forward pass, and the last term for the logits of the $n_\textrm{out}$
-positions that are kept, over a vocabulary of $V$ entries. Two constants
-follow the library, and both can be forgotten once they are in the formula.
-A window of $w = 512$ covers the current token and 511 earlier ones, so
-$w_c = w - 1$ positions are cached. And although a causal convolution of
-width 4 needs three earlier inputs, all $k_c = 4$ are kept.
+字节。这个公式很长，但每一项都很简单。第一项是权重，
+即 $P$ 个参数，每个 $b$ 字节。方括号里是一条序列的内存，它有三部分。
+前两部分是保留缓存的全注意力层和滑动层的缓存。第三部分是 $L_l$ 个循环层各自记住的内容：
+它的状态，每个数 $s$ 字节，以及
+它卷积的最近 $k_c$ 个输入，每个输入的宽度都是查询、键和值加在一起的 $C$。
+$\textrm{Act}$ 表示一次前向传递的激活值，
+最后一项是保留的 $n_\textrm{out}$ 个位置的 logits，
+词表大小为 $V$。有两个常数沿用了库的约定，一旦写进公式就可以忘掉。
+窗口 $w = 512$ 覆盖当前词元和前面 511 个词元，因此
+缓存 $w_c = w - 1$ 个位置。虽然宽度为 4 的因果卷积只需要三个早先的输入，
+但全部 $k_c = 4$ 个都会保留。
 
-`config_memory` returns these terms one by one, with the bracket split into
-cache and state. Its loop over `_hf_layers` is the bracket of
-:eqref:`eq_lm_hf_memory`: the first branch adds the state of a recurrent
-layer, and the last lines add the cache of an attention layer that keeps
-one. The quantity `mixer` belongs to the activation term, which counts the
-residual stream and the tensors of the widest layer while a prompt is
-processed. For Qwen3.5-2B the widest layer is a recurrent one, and the count
-comes to about 38,000 numbers per token. Of all the terms this one deserves
-the least trust. It is an estimate assembled from the tensors that the
-kernels allocate, and it has to be tested.
+`config_memory` 逐项返回这些项，并把方括号拆分为缓存和状态。
+它对 `_hf_layers` 的循环就是 :eqref:`eq_lm_hf_memory` 中的方括号：
+第一个分支加上循环层的状态，
+最后几行加上保留缓存的注意力层的缓存。
+量 `mixer` 属于激活值项，它统计处理提示时
+残差流和最宽层的张量。对于 Qwen3.5-2B，最宽的层是循环层，
+计数大约是每个词元 38,000 个数。在所有项中，这一项最不值得信任。
+它是根据内核分配的张量拼出来的估计，必须经过检验。
 
 ```{.python .input #hf-models-config-memory}
 %%tab pytorch
@@ -1281,26 +1161,12 @@ def config_memory(config, seq_len, batch_size, dtype_bytes=2, *,
     return memory
 ```
 
-A formula of this length is best met with numbers. The next cell tabulates
-its terms for one sequence, up to the maximum context of each model. A word
-on units first. Memory that the allocator hands out is counted in GiB and
-MiB, $2^{30}$ and $2^{20}$ bytes, as PyTorch reports it. File sizes and
-bytes moved per second are counted in GB and MB, $10^9$ and $10^6$ bytes, as
-the Hub and the datasheets report them. A GiB is 7% more than a GB, so the
-3.8 GB of Qwen's weights appear in the table as 3.505 GiB.
+这么长的公式最好用数字来说明。下一个单元将它的各项制成表格，针对一条序列，直到每个模型的最大上下文。先说一下单位。分配器分配的内存用 GiB 和 MiB（$2^{30}$ 和 $2^{20}$ 字节）计量，和 PyTorch 报告的一样。文件大小和每秒移动的字节用 GB 和 MB（$10^9$ 和 $10^6$ 字节）计量，和 Hub 与数据手册报告的一样。1 GiB 比 1 GB 多 7%，所以 Qwen 权重的 3.8 GB 在表中显示为 3.505 GiB。
 
-The last column of the table is the cache of an imagined model of the same
-shape in which every layer keeps its own keys and values at every position.
-For Qwen3.5-2B we can predict where the real model falls below it. Six
-full-attention layers cache $6 \cdot 2{,}048 = 12{,}288$ bytes per token.
-Each of the 18 recurrent layers holds 16 states of $128 \times 128$ numbers
-at $s = 4$ bytes, since the field `mamba_ssm_dtype` asks for a state in
-fp32, and four convolution inputs of 6,144 numbers in bf16. Together they
-hold
+表的最后一列是一个假想模型的缓存：它形状相同，但每一层都在每个位置保留自己的键和值。对于 Qwen3.5-2B，我们可以预测真实模型在何处低于它。六个全注意力层每个词元缓存 $6 \cdot 2{,}048 = 12{,}288$ 字节。18 个循环层中的每一个都保存 16 个 $128 \times 128$ 数的状态（$s = 4$ 字节，因为字段 `mamba_ssm_dtype` 要求 fp32 状态），以及四个 6144 数的 bf16 卷积输入。它们合计在任何上下文下都占
 $18\,(16 \cdot 128 \cdot 128 \cdot 4 + 6{,}144 \cdot 4 \cdot 2) = 19{,}759{,}104$
-bytes at any context. And 24 full-attention layers would cache 49,152 bytes
-per token. The two are equal when
-$12{,}288\,n + 19{,}759{,}104 = 49{,}152\,n$, at $n = 536$.
+字节。而 24 个全注意力层每个词元会缓存 49,152 字节。两者相等时
+$12{,}288\,n + 19{,}759{,}104 = 49{,}152\,n$，即 $n = 536$。
 
 ```{.python .input #hf-models-memory-table}
 %%tab pytorch
@@ -1362,45 +1228,16 @@ logits = config_memory(configs[QWEN], 16384, 1, logits_to_keep=None)
 print(f'logits of all 16,384 positions: {logits["logits"] / 1e9:.1f} GB')
 ```
 
-Read one row across first, that of Qwen3.5-2B at 4,096 tokens: the weights
-take 3.5 GiB and everything else 0.36 GiB. For one user with a short prompt,
-the weights are nearly all there is. Then read down the columns `kv_cache`
-and `activations`, which grow in proportion to the context.
+先横着读一行，Qwen3.5-2B 在 4096 个词元处：权重占 3.5 GiB，其余一切占 0.36 GiB。对于一个短提示的用户来说，权重几乎就是全部。然后向下读 `kv_cache` 和 `activations` 列，它们与上下文成正比增长。
 
-The lines under the table say that the memory of a hybrid per sequence is a
-slope plus a constant (:numref:`fig_hy-cache`). Below 536 tokens Qwen3.5-2B
-holds more memory per sequence than a transformer of its shape would. At
-16,384 tokens it holds 0.27 of it, on the way to the quarter that its share
-of full-attention layers predicts. Gemma 4 E2B has the same form: a slope
-from the three full-attention layers that keep a cache, and a constant from
-the twelve sliding ones, both of which an exercise derives. At 16,384 tokens
-it holds 0.15 of its all-attention counterpart.
+表下方的几行说明，混合模型每条序列的内存是斜率加常数（:numref:`fig_hy-cache`）。在 536 个词元以下，Qwen3.5-2B 每条序列占用的内存比同形状的 Transformer 还多。在 16,384 个词元处，它只占后者的 0.27，趋近于其全注意力层比例所预测的四分之一。Gemma 4 E2B 也有同样的形式：斜率来自保留缓存的三个全注意力层，常数来自十二个滑动层，两者都留作练习推导。在 16,384 个词元处，它只占全注意力对应模型的 0.15。
 
-Two terms are larger than the caches, and the first may come as a surprise
-to a reader who has learned to watch the cache. Processing a prompt in one
-pass holds about 76,000 bytes of activations per token for Qwen3.5-2B, the
-38,000 numbers of the estimate at two bytes each. That is six times its
-cache per token, so a long prompt may not fit in one pass although its cache
-would. At the maximum context of 262,144 tokens the cache takes 3 GiB and
-the activations 18.5 GiB. The second is the logits. Their column shows zero
-only because the table, like `generate`, keeps the logits of one position. A
-forward pass returns logits for every position unless told otherwise, and
-those of 16,384 positions over 248,320 vocabulary entries take 8.1 GB, or
-7.6 GiB, more than twice the weights. Generation needs the last position
-alone, which is what `logits_to_keep=1` computes.
+有两项比缓存更大，第一项可能会让习惯盯着缓存的读者吃惊。一次性处理提示时，Qwen3.5-2B 每个词元要保留大约 76,000 字节的激活值，也就是估计的 38,000 个数乘以每个两个字节。这是它每词元缓存的六倍，所以一个长提示即使缓存放得下，也可能无法一次性处理。在 262,144 个词元的最大上下文处，缓存占 3 GiB，激活值占 18.5 GiB。第二项是 logits。它那一列显示为零，只是因为表和 `generate` 一样只保留一个位置的 logits。一次前向传递默认返回每个位置的 logits，而 16,384 个位置、248,320 个词表项的 logits 占 8.1 GB，即 7.6 GiB，是权重的两倍多。生成只需要最后一个位置，这正是 `logits_to_keep=1` 计算的内容。
 
-### Measured Memory
+### 实测内存
 :label:`subsec_lm_hf_measured`
 
-We now test the formula on the GPU. For the purposes of this section, two
-numbers describe that GPU. One is its memory, 24 GB. The other is its memory
-bandwidth $\beta$, the rate at which it moves bytes between its memory and
-its arithmetic units (:numref:`sec_hardware`). We measure the second now,
-because the *decode steps* that are timed along with the memory, each of
-which produces one token from the cache, will be judged against it. To
-measure it we double an array of about a gigabyte, which reads the array
-once and writes one of the same size, and divide the bytes moved by the
-time.
+现在我们在 GPU 上检验这个公式。就本节而言，两个数字描述这块 GPU。一个是它的显存，24 GB。另一个是它的内存带宽 $\beta$，即它在内存和算术单元之间移动字节的速率（:numref:`sec_hardware`）。我们现在测量后者，因为与内存一起计时的*解码步骤*（每一步从缓存生成一个词元）将以它为参照。为了测量它，我们把一个大约 1 GB 的数组翻倍——这会读取一次数组并写入一个同样大小的数组——然后用移动的字节数除以时间。
 
 ```{.python .input #hf-models-bandwidth}
 %%tab pytorch
@@ -1413,27 +1250,17 @@ if GPU:
           f'(datasheet {BETA_DATASHEET / 1e12:.1f} TB/s)')
 ```
 
-This GPU moves about 0.9 TB/s, a little less than the 1.0 TB/s of its
-datasheet (:numref:`tab_gpu_specs`).
+这块 GPU 的移动速度大约是 0.9 TB/s，比数据手册中的 1.0 TB/s 略低（:numref:`tab_gpu_specs`）。
 
-Now the memory. We process a prompt in one pass and measure three things,
-and each can catch an error that the other two would miss.
+现在来看内存。我们一次性处理一个提示并测量三件事，每一件都能捕捉另外两件会漏掉的错误。
 
-The first is the cache itself. `cache_bytes` walks every tensor that can be
-reached from the cache object and adds up the bytes by dtype, and we compare
-the sum with the bracket of :eqref:`eq_lm_hf_memory`. Only this count sees
-the dtype of each tensor. The second is the growth of the allocator from
-before the pass to after it, compared with the bracket plus the logits that
-are kept. Only the allocator sees memory that the pass left behind without
-a reference from the cache object. The third is the allocator's peak during
-the pass, compared with the whole formula. Only the peak tests the
-activation estimate.
+第一件是缓存本身。`cache_bytes` 遍历从缓存对象可达的每个张量，按 dtype 累加字节数，然后我们将总和与 :eqref:`eq_lm_hf_memory` 的方括号比较。只有这个计数能看到每个张量的 dtype。第二件是分配器从传递前到传递后的增长，与方括号加上保留的 logits 比较。只有分配器能看到传递留下但缓存对象没有引用的内存。第三件是传递期间分配器的峰值，与整个公式比较。只有峰值能检验激活值估计。
 
-`cache_bytes` returns two counts. Its *logical* bytes count every distinct
-tensor once, and its *resident* bytes count every underlying block of memory
-once. The two differ when a small view keeps a large block alive. The tables
-below report their ratio in the column `held`, and a cache that occupies
-only what it uses has a `held` of 1.
+`cache_bytes` 返回两个计数。它的*逻辑*（logical）字节数把每个不同的
+张量计一次，而*驻留*（resident）字节数把每一块底层内存
+计一次。当一个小视图让一整块大内存保持存活时，两者就会不同。下面的表
+在 `held` 列中报告它们的比值；一个只占用自身所需内存的缓存，
+其 `held` 为 1。
 
 ```{.python .input #hf-models-cache-bytes}
 %%tab pytorch
@@ -1466,25 +1293,24 @@ def cache_bytes(cache):
     return logical, resident
 ```
 
-Processing a prompt in one pass and keeping its cache is called a *prefill*
-(:numref:`sec_kv-cache`). The helper `d2l.hf_measure` prefills the first
-256, 1,024, 4,096 and 16,384 tokens of *The Time Machine*, takes the three
-measurements, times the decode steps, and asserts that the bytes found by
-`cache_bytes` equal the formula's. It is one of about ten measurement
-helpers that this section calls without showing their code: timers,
-profilers and searches over batch sizes, whose source is in the book's
-library. `d2l.hf_memory_table` prints the rows with these columns:
+将提示一次性处理并保留其缓存的过程称为*预填充*（prefill）
+（:numref:`sec_kv-cache`）。辅助函数 `d2l.hf_measure` 对 *The Time Machine* 的前
+256、1,024、4,096 和 16,384 个词元执行预填充，完成上述三项测量，
+为解码步骤计时，并断言 `cache_bytes` 找到的字节数等于公式给出的值。
+它是本节调用但不展示代码的约十个测量辅助函数之一：计时器、
+分析器以及批量大小搜索，它们的源码都在本书的库中。
+`d2l.hf_memory_table` 打印的每一行包含以下列：
 
-- `walker MiB`, `formula MiB`: the cache as `cache_bytes` finds it, and as
-  the bracket of :eqref:`eq_lm_hf_memory` gives it;
-- `growth`, `after step`: the growth of the allocator over the prefill, and
-  after one more decode step, each divided by its derived value;
-- `peak`: the allocator's peak during the prefill, divided by the formula's;
-- `held`: resident bytes divided by logical bytes.
+- `walker MiB`、`formula MiB`：`cache_bytes` 找到的缓存字节数，以及
+  :eqref:`eq_lm_hf_memory` 中方括号给出的字节数；
+- `growth`、`after step`：预填充期间分配器的增长，以及再经过一步解码后的增长，
+  都除以各自推导得到的值；
+- `peak`：预填充期间分配器的峰值，除以公式给出的值；
+- `held`：驻留字节数除以逻辑字节数。
 
-Every column after the first two is a ratio that should read 1. At 256
-tokens we expect $12{,}288 \cdot 256 + 19{,}759{,}104$ bytes of cache and
-state, or 21.84 MiB.
+前两列之后的每一列都是一个比值，应当读作 1。在 256 个
+词元处，我们预期缓存和状态占用 $12{,}288 \cdot 256 + 19{,}759{,}104$ 字节，
+即 21.84 MiB。
 
 ```{.python .input #hf-models-run-qwen}
 %%tab pytorch
@@ -1501,29 +1327,29 @@ if GPU:
         assert close(row['peak'], row['peak_formula'], 0.1)
 ```
 
-`cache_bytes` finds the bytes of the formula at every context, to the byte.
-The first two lines of the output confirm what the field `mamba_ssm_dtype`
-announced: the model runs in bf16 and keeps its recurrent state in fp32, the
-$s = 4$ of the formula. The allocator grows by what the formula derives, the
-cache and the logits of one position, after the prefill and again after one
-decode step, and the cache keeps no block alive that it does not use (`held`
-is 1). The peak is 0.98 of the estimate. This agreement is the least
-impressive of the three. We assembled the activation term from the tensors
-that these kernels allocate, so it confirms that the list is complete, not
-that we could have predicted it.
+`cache_bytes` 在每个上下文长度上都逐字节地找到了公式给出的字节数。
+输出的前两行证实了 `mamba_ssm_dtype` 字段所宣告的内容：
+模型以 bf16 运行，并将其循环状态保持为 fp32，也就是公式中的
+$s = 4$。预填充之后以及再经过一步解码之后，分配器的增长都等于公式推导出的值，
+即缓存加上一个位置的 logits，
+并且缓存没有让任何未使用的内存块保持存活（`held`
+为 1）。峰值是估计值的 0.98。这种吻合在三者中最不
+令人意外。我们是从这些内核分配的张量中拼出激活值项的，
+所以它证实的是清单完整，而不是
+我们本可以事先预测出来。
 
-Two more checks. A prefill that keeps the logits of all 4,096 positions
-should grow by $4{,}096 \cdot 248{,}320 \cdot 2 = 2{,}034{,}237{,}440$ bytes
-beyond the cache. And the formula should tell us what fits into a budget of
-15 GiB, a slot of our 24 GB that is about what a GPU with 16 GB offers. We
-search for the largest batch of 4,096-token prompts and, in powers of two,
-for the longest single prompt that a prefill survives. The table of terms
-predicts both. Its total at 4,096 tokens is 3.860 GiB, of which the weights
-are 3.505 GiB, so each sequence adds 0.355 GiB. Then
-$(15 - 3.505) / 0.355 = 32.4$, and 32 sequences should fit. For a single
-prompt the total is 8.9 GiB at 65,536 tokens. The cache and the activations
-double with the length, which gives about 14.3 GiB at 131,072 tokens, just
-inside the budget.
+再做两项检查。保留全部 4,096 个位置 logits 的一次预填充，
+其增长应当比缓存多出 $4{,}096 \cdot 248{,}320 \cdot 2 = 2{,}034{,}237{,}440$ 字节。
+此外，公式还应当告诉我们 15 GiB 预算能装下多少内容——
+15 GiB 是我们 24 GB 中的一块，大约相当于一张 16 GB GPU 能提供的容量。我们
+搜索 4,096 个词元提示能容纳的最大批量，以及（按 2 的幂）
+一次预填充能撑住的最长单条提示。各项表格对两者都给出了预测。
+它在 4,096 个词元处的总计为 3.860 GiB，其中权重
+占 3.505 GiB，因此每条序列增加 0.355 GiB。那么
+$(15 - 3.505) / 0.355 = 32.4$，应当能放下 32 条序列。对于单条
+提示，在 65,536 个词元处总计为 8.9 GiB。缓存和激活值
+随长度翻倍，因此在 131,072 个词元处大约为 14.3 GiB，刚好
+落在预算之内。
 
 ```{.python .input #hf-models-qwen-capacity}
 %%tab pytorch
@@ -1550,62 +1376,59 @@ if GPU:
     capacity(model, configs[QWEN], book_ids)
 ```
 
-The logits term is exact, and the search finds a batch of 32 and a context
-of 131,072 tokens, as predicted. Once the activation term is known for the
-kernels in use, a configuration file and a page of arithmetic tell us what
-this model can serve. The counts of parameters and of the cache carry over
-to its siblings. Whether the activation estimate does is a separate
-question, and an exercise puts it to Qwen3.5-4B, a model that had no part in
-building it.
+logits 项是精确的，而搜索也如预测那样找到了批量 32 和上下文
+131,072 个词元。一旦所用内核的激活值项已知，一份配置文件加上一页算术
+就能告诉我们这个模型能服务多少负载。参数计数和缓存计数可以直接
+套用到它的同系列模型上。激活值估计是否也能套用则是另一个
+问题，一个练习会把它用到 Qwen3.5-4B 上——那个模型在构建这个估计时
+完全没有参与。
 
-This agreement is owed to the allocator setting in the first cell of the
-section. The formula counts the bytes that tensors request, and an allocator
-can hold many more. PyTorch's allocator obtains memory in large segments and
-reuses freed blocks inside them (:numref:`fig_bg_allocator`). Unfortunately,
-a tensor larger than every free block then needs a new segment, so a batch
-can run out of memory while gigabytes are free in pieces. With
-`expandable_segments` a segment grows in place, the allocator holds only 167
-MiB beyond what the tensors request, and the search arrives where the
-formula does.
+这种吻合归功于本节第一个单元格里的分配器设置。
+公式统计的是张量请求的字节数，而分配器可能会持有多得多的内存。
+PyTorch 的分配器以大段的方式获取内存，并在段内复用已释放的块（:numref:`fig_bg_allocator`）。
+不幸的是，一个比所有空闲块都大的张量就需要一个新段，于是即使还有若干 GiB 以碎片形式空着，
+批量也可能耗尽内存。开启
+`expandable_segments` 后，段可以就地增长，分配器只比张量请求多持有 167 MiB，
+搜索结果也就落在了公式预测的位置上。
 
-### Fused Kernels
+### 融合内核
 :label:`subsec_lm_hf_kernels`
 
-So far we have taken the code that runs the model as given. But the same
-tensors can be run by different GPU programs, and the choice changes how
-much memory a prompt needs and how long it takes.
+到目前为止，我们一直把运行模型的代码视为给定的。但同样的
+张量可以由不同的 GPU 程序来运行，而这种选择会改变
+一个提示需要多少内存、以及需要多长时间。
 
-Every PyTorch operation on a GPU tensor launches a kernel, a compiled GPU
-program that reads its inputs from the memory of the GPU and writes its
-result back. Each launch costs the *host*, the CPU that runs our Python, 5
-to 15 µs (:numref:`subsec_comp-overhead`), and every intermediate result
-between two kernels occupies memory and is written and read once more. A
-*fused* kernel performs a chain of operations in one launch and keeps the
-intermediate values in registers (:numref:`subsec_comp-fusion`). The
-modeling code of Transformers is written to be read, as a sequence of
-PyTorch operations. We call it the *reference* code. For two operations of
-our models fused kernels exist. The setup line `d2l.bind_hf_kernels()` and
-`load_hf` select them wherever they can run, so they are what every
-measurement above has run. The first of the two operations is the delta
-rule.
+在 GPU 张量上的每一个 PyTorch 操作都会启动一个内核（kernel），也就是一段编译好的 GPU
+程序，它从 GPU 内存中读取输入，并将结果
+写回。每次启动都会让*主机*（host），也就是运行我们 Python 的 CPU，付出 5
+到 15 µs 的代价（:numref:`subsec_comp-overhead`），而且两个内核之间的每个中间结果
+都会占用内存，并被多写一次、多读一次。
+*融合*（fused）内核在一次启动中完成一串操作，并把
+中间值留在寄存器里（:numref:`subsec_comp-fusion`）。
+Transformers 的建模代码是为了可读性而写的，表现为一连串
+PyTorch 操作。我们称之为*参考*（reference）代码。对于我们这些模型中的两种操作，
+存在融合内核。设置行 `d2l.bind_hf_kernels()` 和
+`load_hf` 会在一切可运行的地方选用它们，因此上面的每一次
+测量运行的都是它们。这两种操作中的第一种是 delta
+规则。
 
-The recurrent layers of Qwen3.5 do not apply the delta rule token by token
-when they read a prompt. They take 64 tokens at a time, and one triangular
-solve per chunk stands in for the 64 updates (:numref:`sec_deltanet`). The
-reference code is generous with memory here. It copies its inputs to fp32,
-builds every intermediate matrix for all chunks at once in the memory of the
-GPU, and then visits the chunks in a Python loop, with several launches per
-chunk and layer. The package `flash-linear-attention` (`fla`) replaces all
-of this by a few fused kernels per layer. They read the bf16 inputs and keep
-their fp32 intermediates inside the kernel. To the memory of the GPU they
-write little more than the solutions, one state per chunk and the output.
-These kernels need a GPU, and `load_hf` uses them for 16-bit inputs only.
+Qwen3.5 的循环层在读取提示时，并不会逐个词元地应用 delta 规则。
+它们一次处理 64 个词元，用一次三角
+求解代替每个块的 64 次更新（:numref:`sec_deltanet`）。
+参考代码在这里对内存很大方。它把输入复制为 fp32，
+在 GPU 内存中一次性构建所有块的每一个中间矩阵，
+然后在一个 Python 循环里逐块访问，每个块、每一层都要启动好几次。
+`flash-linear-attention`（`fla`）包把这一切替换为
+每层几个融合内核。它们读取 bf16 输入，并把
+fp32 中间结果留在内核内部。它们向 GPU 内存
+写出的东西几乎只有解，也就是每个块一个状态以及输出。
+这些内核需要 GPU，而且 `load_hf` 只在 16 位输入上使用它们。
 
-To see what the fused kernels save, we prefill three prompt lengths in both
-ways. `d2l.reference_kernels` switches a model to the reference code inside
-a `with` block. The columns give the peak above the weights in GiB, as
-:eqref:`eq_lm_hf_memory` estimates it and as measured, and the times of the
-prefill and of a decode step.
+为了看清融合内核节省了什么，我们用两种方式预填充三种提示长度。
+`d2l.reference_kernels` 在一个 `with` 块内把模型切换到参考代码。
+各列给出超过权重的峰值（GiB），
+分别是 :eqref:`eq_lm_hf_memory` 的估计值和实测值，以及
+预填充和一步解码的时间。
 
 ```{.python .input #hf-models-kernel-compare}
 %%tab pytorch
@@ -1617,40 +1440,40 @@ if GPU:  # the opening's model, routed by d2l.bind_hf_kernels
     print(qwen_compare.to_string(index=False, na_rep=''))
 ```
 
-The first line names what the model runs: PyTorch's fused attention (`sdpa`,
-the FlashAttention of :numref:`sec_attention-at-scale`), `fla` for the delta
-rule, and plain PyTorch for the short convolution. The fused prefill needs
-about two thirds of the reference's memory and about half its time at every
-length. A prompt of 65,536 tokens takes 5.3 GiB above the weights, where the
-reference takes 8.2 GiB. A decode step gains less, about 26 ms against about
-30 ms.
+第一行给出了模型运行的内核：PyTorch 的融合注意力（`sdpa`，
+即 :numref:`sec_attention-at-scale` 中的 FlashAttention）、delta 规则用 `fla`，
+短卷积用普通 PyTorch。融合预填充在每个长度上
+大约只需要参考代码三分之二的内存和一半的时间。
+65,536 个词元的提示在权重之上占用 5.3 GiB，而
+参考代码需要 8.2 GiB。一步解码的收益较小，大约 26 ms 对
+30 ms。
 
-The column `formula` shows a limit of :eqref:`eq_lm_hf_memory`. It holds one
-estimate for both rows of a length, and the reference code needs half as
-much again. The activation term describes the kernels it was assembled from
-and no others.
+`formula` 列显示的是 :eqref:`eq_lm_hf_memory` 给出的一个下限。它对同一长度的两行
+给出同一个估计值，而参考代码还要再多出
+一半。激活值项描述的是它所依据的那些内核，
+而不是别的内核。
 
-Do the two compute the same function? Not bit for bit, because they add the
-same bf16 numbers in a different order. The last two columns compare the
-logits at the last 64 positions of each prompt, and the most probable next
-token agrees at 97% to 100% of them. Is 97% good or bad? The row `ref.,
-batch 2` gives the scale. It compares the reference code with itself at a
-batch size of 2 instead of 1, and that agreement is 98%. At 4,096 tokens,
-switching kernels moves the logits about as much as changing the batch size
-does. In bf16, near-ties flip, which is worth remembering whenever two runs
-of a model disagree about a token. (The column `max |diff|`, the largest
-difference between two logits at those positions, is of the same size in
-both rows.)
+两者计算的是同一个函数吗？逐比特来看不是，因为它们以不同顺序
+相加相同的 bf16 数。最后两列比较了每个提示
+最后 64 个位置的 logits，最可能的下一个
+词元在其中 97% 到 100% 的位置上一致。97% 是好是坏？`ref.,
+batch 2` 行给出了参照。它把参考代码与自身在
+批量 2 而非批量 1 时的结果比较，一致率是 98%。在 4,096 个词元处，
+切换内核对 logits 的改变，大约和改变批量大小
+一样大。在 bf16 中，接近相等的值会翻转，这一点值得记住——每当两次运行
+对某个词元给出不同结果时。（`max |diff|` 列，即这些位置上两个 logits
+之间的最大差值，在两行中的量级
+相同。）
 
-### Load and Memory of Gemma 4 E2B
+### Gemma 4 E2B 的加载与内存
 
-Gemma 4 E2B has waited since the configurations were read, and three open
-items have waited with it. We have not seen a load report of `load_hf`. We
-have not run the sampling defaults of Gemma's repository. And the memory
-formula has been tested on one architecture only. We free Qwen3.5-2B first
-and check that its memory was returned. `load_hf` then loads the text model,
-and the cell generates three times: twice with the defaults of the
-repository, and once greedily on our question.
+自从读完配置以来，Gemma 4 E2B 就一直在等着，还有三件悬而未决的事
+也跟着它一起等。我们还没见过 `load_hf` 的加载报告。我们
+还没有运行 Gemma 仓库的采样默认值。而且内存
+公式也只在一种架构上检验过。我们先释放 Qwen3.5-2B，
+并检查它的内存已归还。随后 `load_hf` 加载文本模型，
+这个单元格生成三次：两次使用仓库的默认值，
+一次在我们的问题上贪婪生成。
 
 ```{.python .input #hf-models-load-gemma}
 %%tab pytorch
@@ -1681,28 +1504,28 @@ if GPU:
         greedy[0, question['input_ids'].shape[1]:], skip_special_tokens=True))
 ```
 
-The load report reads as it should. The class is the text model
-`Gemma4ForCausalLM`, and no tensor is missing. This is the accident of
-:numref:`subsec_lm_hf_hub` avoided: without the translation of names, every
-tensor of this model would have been missing. The stop tokens are the
-repository's own, so `load_hf` had nothing to add. For Qwen3.5-2B it would
-have added 248046.
+加载报告一切正常。类是文本模型
+`Gemma4ForCausalLM`，没有任何张量缺失。这正是 :numref:`subsec_lm_hf_hub` 中
+避免的那种事故：如果没有名称翻译，这个模型的每一个
+张量都会缺失。停止词元是
+仓库自带的，因此 `load_hf` 无需添加。对于 Qwen3.5-2B，它会
+添加 248046。
 
-The 1,400 ignored tensors belong to an audio tower and a vision tower with
-their embedding layers. They are the gigabyte that was still missing from
-the 10.25 GB of the file, next to the 9.3 GB of the text model, and they
-close the puzzle of the two sizes. The model has the 4,628,569,344
-parameters that its configuration predicted. The last line of the report
-names a kernel, `flex_sdpa`, that the next subsection explains.
+被忽略的 1,400 个张量属于一个音频塔和一个视觉塔及其
+嵌入层。它们正是文件 10.25 GB 中、除了文本模型的 9.3 GB 之外
+仍然缺失的那 1 GB，
+解开了两个大小之间的谜题。模型拥有 4,628,569,344 个
+参数，与配置预测一致。报告的最后一行
+给出了一个内核名 `flex_sdpa`，下一小节会解释它。
 
-With the defaults of the repository the same prompt gave two different
-sentences about the sea, because those defaults sample. The greedy reply to
-our question reaches the right reason before its 64 tokens run out: text is
-generated one token at a time, and each token is predicted from all the
-tokens before it.
+使用仓库的默认值，同一个提示给出了两句不同的
+关于大海的句子，因为这些默认值会采样。对我们问题的贪婪回复
+在 64 个词元用完之前就给出了正确的原因：文本是
+一次生成一个词元的，而每个词元都是根据它之前的所有
+词元预测出来的。
 
-That leaves the third item, the memory formula. We repeat the measurements
-on this architecture.
+还剩第三件事：内存公式。我们重复这些测量，
+这次在这个架构上。
 
 ```{.python .input #hf-models-run-gemma}
 %%tab pytorch
@@ -1718,54 +1541,54 @@ if GPU:
     capacity(gemma, configs[GEMMA], gemma_ids)
 ```
 
-The cache again matches the formula to the byte, and the growth of the
-allocator and the peak of the prefill match within 3%. The column to watch
-is `held`. Transformers implements the window by keeping a view of the last
-511 positions of each sliding layer's keys and values, and after a prefill
-this view keeps those of the whole prompt alive. At 16,384 tokens the cache
-occupies 2.8 times the bytes it uses. The first decode step copies the
-window and releases the rest. The two growth columns are counted
-accordingly. Right after the prefill the allocator holds the keys and values
-of every position, and `growth` is measured against that count. After one
-decode step it holds the window, and `after step` is measured against the
-formula. Both read 1.
+缓存再次与公式逐字节吻合，分配器的增长
+和预填充峰值都在 3% 以内吻合。需要关注的列
+是 `held`。Transformers 通过保留每个滑动层键和值最后
+511 个位置的视图来实现窗口，因此在预填充之后，
+这个视图会让整个提示的那些张量都保持存活。在 16,384 个词元处，缓存
+占用的字节数是其实际使用的 2.8 倍。第一步解码会复制
+窗口并释放其余部分。两个增长列也据此
+分别计算。预填充刚结束时，分配器持有每个位置的键和值，
+因此 `growth` 是相对于这个计数来衡量的。经过一步
+解码后，它只持有窗口，因此 `after step` 是相对于
+公式来衡量的。两者都读作 1。
 
-A capacity plan has to count the same way. From the table of terms, one
-sequence of 4,096 tokens adds $9.048 - 8.621 = 0.427$ GiB to Gemma's
-weights, and $(15 - 8.621) / 0.427 = 14.9$ would promise 14 sequences. But
-during the prefill each of the twelve sliding layers holds all 4,096
-positions and not 511, at 1,024 bytes per position for the keys and values
-of its one head of width 256. That is another 0.04 GiB and makes 0.467 GiB
-per sequence. Then $(15 - 8.621) / 0.467 = 13.7$, and the search finds 13
-sequences, or a single one of 32,768 tokens. So the model with the smaller
-cache serves fewer sequences than Qwen3.5-2B. There are two reasons: its
-weights take 8.6 GiB of the budget against 3.5, and each of its sequences
-needs 0.47 GiB during a prefill against 0.36.
+容量规划也必须用同样的方式计算。根据各项表格，一条
+4,096 个词元的序列会在 Gemma 的权重之上增加 $9.048 - 8.621 = 0.427$ GiB，
+而 $(15 - 8.621) / 0.427 = 14.9$ 似乎意味着能放下 14 条序列。但
+在预填充期间，十二个滑动层中的每一层都会持有全部 4,096 个
+位置而不是 511 个，每个位置的键和值占 1,024 字节，
+对应其一个宽度为 256 的头。这又增加了 0.04 GiB，使每条序列达到 0.467 GiB。
+于是 $(15 - 8.621) / 0.467 = 13.7$，搜索结果是 13
+条序列，或单条 32,768 个词元的序列。所以缓存更小的这个模型
+能服务的序列反而比 Qwen3.5-2B 更少。原因有两个：它的
+权重占用了预算中的 8.6 GiB，而 Qwen3.5-2B 只占 3.5 GiB；并且它的每条序列
+在预填充期间需要 0.47 GiB，而 Qwen3.5-2B 只需要 0.36 GiB。
 
-### Sliding Windows and Flex Attention
+### 滑动窗口与 Flex Attention
 
-The second operation with a fused kernel is attention under a sliding
-window, which Qwen3.5 does not have and Gemma 4 does. In a sliding layer a
-position attends to itself and to the 511 positions before it. PyTorch's
-fused attention has a switch for the plain causal rule, but a rule such as
-this one it accepts only as a *mask*, a tensor that marks the allowed pairs
-of positions. The reference code builds that tensor: one byte for every
-pair, or $n^2$ bytes, which is 0.25 GiB at 16,384 tokens and 4 GiB at
-65,536. The quadratic memory that fused attention had removed
-(:numref:`subsec_attn-counting-memory`) comes back through the mask.
+第二种带有融合内核的操作是滑动窗口下的注意力，
+Qwen3.5 没有它，而 Gemma 4 有。在滑动层中，一个
+位置只关注自身以及它前面的 511 个位置。PyTorch 的
+融合注意力为普通因果规则提供了开关，但像这样一种规则，
+它只接受*掩码*（mask）形式——一个标记允许的位置对的张量。
+参考代码会构建这个张量：每一对位置一个字节，
+也就是 $n^2$ 字节，在 16,384 个词元处为 0.25 GiB，在
+65,536 个词元处为 4 GiB。融合注意力曾经消除的二次内存
+（:numref:`subsec_attn-counting-memory`）又通过掩码回来了。
 
-*Flex attention*, a newer interface of PyTorch, takes the mask as a function
-and compiles it into the kernel, with a small table that marks each tile of
-the score matrix as empty, full or mixed. Empty tiles are skipped, so a
-sliding layer works in proportion to $n$ times the window. For one decode
-token nothing can be skipped, and the plain kernel is faster. The
-`flex_sdpa` of the load report is our name for the combination: flex
-attention on a prompt and `sdpa` on a single token.
+*Flex attention* 是 PyTorch 较新的一个接口，它把掩码作为函数
+编译进内核，并用一张小表把分数矩阵的每个 tile 标记为
+空、满或混合。空 tile 会被跳过，因此
+滑动层的工作量与 $n$ 乘以窗口大小成正比。对于单个解码
+词元，没有任何东西可以跳过，普通内核反而更快。
+加载报告中的 `flex_sdpa` 是我们对这种组合的称呼：提示上用 flex
+attention，单个词元上用 `sdpa`。
 
-If the mask were the whole cost, the reference code would need $n^2$ bytes
-more than the fused kernel. We prefill four prompt lengths both ways, and
-the cell ends by dividing the difference between the two peaks by $n^2$
-bytes. A ratio of 1 is the mask and nothing else.
+如果掩码就是全部代价，那么参考代码会比融合内核多需要 $n^2$ 字节。
+我们用两种方式预填充四种提示长度，
+并在单元格末尾把两个峰值的差除以 $n^2$
+字节。比值为 1 就意味着代价只有掩码本身。
 
 ```{.python .input #hf-models-gemma-compare}
 %%tab pytorch
@@ -1780,63 +1603,63 @@ if GPU:
           + ', '.join(f'{v / n**2:.2f} at {n:,}' for n, v in excess.items()))
 ```
 
-Up to 16,384 tokens the prediction holds. The ratio is 0.96 at 4,096
-tokens, where the mask is only 16 MiB and the shortfall less than 1 MiB, and
-1.00 at 16,384, where the mask is 0.25 GiB. At 32,768 tokens it is 1.15: the
-reference needs 15% more than the mask. At 65,536 tokens the fused prefill
-peaks at 7.7 GiB above the weights, and the reference runs out of memory on
-the 24 GB of this GPU. The mask by itself does not explain that failure,
-since 4 GiB of mask next to 7.7 GiB of prefill and 8.6 GiB of weights would
-still fit.
+直到 16,384 个词元，这个预测都成立。比值在 4,096 个词元处为 0.96，
+此时掩码只有 16 MiB，不足部分不到 1 MiB；
+在 16,384 个词元处为 1.00，此时掩码为 0.25 GiB。在 32,768 个词元处为 1.15：
+参考代码比掩码本身还多需要 15%。在 65,536 个词元处，融合预填充
+在权重之上峰值为 7.7 GiB，而参考代码在这块 24 GB GPU 上
+耗尽了内存。光凭掩码本身解释不了这次失败，
+因为 4 GiB 的掩码加上 7.7 GiB 的预填充和 8.6 GiB 的权重，本来
+还是放得下的。
 
-The rest is in how the kernel uses the mask. On every call, PyTorch's fused
-attention turns a Boolean mask into an additive one in the dtype of the
-queries, which takes two more bytes per pair in bf16. The mask is held for
-the whole pass, and this copy only while a sliding layer attends. The pass
-reaches its peak elsewhere, in the double-wide MLPs, and at the shorter
-lengths the copy stays below that peak, so the excess is the mask alone. At
-32,768 tokens the three bytes per pair come to 3 GiB, the attention has
-become the peak of the pass, and the excess rises above the mask. At 65,536
-tokens they come to 12 GiB, which no longer fits next to the weights and the
-layer's own tensors.
+剩下的代价来自内核使用掩码的方式。每次调用时，PyTorch 的融合
+注意力都会把布尔掩码转换成与查询 dtype 相同的加性掩码，
+在 bf16 下每一对位置又要多占 2 个字节。掩码会在
+整个传递过程中一直持有，而这个副本只在滑动层做注意力时存在。传递的
+峰值出现在别处，也就是双倍宽度的 MLP 中；在较短的
+长度下，这个副本始终低于那个峰值，所以多出来的只有掩码本身。在
+32,768 个词元处，每对位置 3 个字节合计 3 GiB，注意力已经
+成为整次传递的峰值，多出的部分也超过了掩码本身。在 65,536
+个词元处，它们合计 12 GiB，已经无法与权重和
+层自身的张量同时放下了。
 
-The fused prefill is also faster, and the more so the longer the prompt: 1.3
-times at 4,096 tokens, about 2 times at 16,384 and 2.5 times at 32,768.
-Decode steps take the same time either way, to within a few percent, as they
-run the same kernel. The most probable next token agrees at 95% to 100% of
-the last 64 positions.
+融合预填充也更快，而且提示越长优势越大：4,096 个词元处
+1.3 倍，16,384 个词元处约 2 倍，32,768 个词元处 2.5 倍。
+解码步骤两种方式耗时相同，相差在几个百分点以内，因为它们
+运行的是同一个内核。最可能的下一个词元在最后 64 个位置中的
+95% 到 100% 上一致。
 
-In practice, find out which kernels a model runs before you trust a number
-about it. The load report prints them, and `d2l.hf_kernels(model)` returns
-them. On a CPU both models run the reference code. So do the recurrent
-layers in fp32, and so do the sliding windows on GPUs that predate the A100
-and the RTX 30 series, such as the T4. The numbers of these comparisons then
-do not apply. When a model card quotes the memory or the speed of a long
-prompt, the kernel is part of the claim.
+在实践中，在信任某个数字之前，先弄清楚模型运行的是哪些内核。
+加载报告会打印它们，`d2l.hf_kernels(model)` 也会返回
+它们。在 CPU 上，两个模型都运行参考代码。fp32 的循环层也是如此，
+早于 A100 和 RTX 30 系列的 GPU（例如 T4）上的滑动窗口也是如此。
+在这些情况下，这里的比较数字就
+不适用了。当模型卡片引用长提示的内存或速度时，
+内核也是这项声明的一部分。
 
-### Decode Throughput
+### 解码吞吐量
 :label:`subsec_lm_hf_decode`
 
-What remains is the speed of writing. A decode step produces one token, and
-:numref:`sec_hardware` bounded its time from below. The step reads every
-weight once and does very little arithmetic on each byte, about one
-floating-point operation, so the arithmetic units wait for memory. The step
-cannot finish faster than the bandwidth $\beta$ delivers its bytes. One step
-of our models reads
+剩下的是写入速度。一步解码产生一个词元，而
+:numref:`sec_hardware` 已经给出了它的时间下界。这一步会把每个
+权重读一遍，而且对每个字节只做很少的算术运算，大约一个
+浮点运算，因此算术单元在等待内存。这一步的完成时间
+不可能快于带宽 $\beta$ 交付这些字节的速度。我们模型的一步
+读取的字节数为
 
 $$
 R(n) = b\,(P - P_g) + \textrm{KV}_\textrm{read}(n) + 2S
 $$
 :eqlabel:`eq_lm_hf_decode_bytes`
 
-bytes and takes at least $R(n) / \beta$. Here $P_g$ counts the parameters
-that are gathered, that is, looked up and not multiplied, which is Gemma's
-per-layer table. (The ordinary embedding is looked up as well, but it is
-read in full as the output layer.) $\textrm{KV}_\textrm{read}$ is the cache
-that the layers attend to. For Gemma it includes the 20 sharing layers,
-which read the caches of layers 13 and 14 again. $S$ is the recurrent state
-in bytes, read and written once per step. `bytes_read` evaluates the
-formula.
+字节，耗时至少为 $R(n) / \beta$。这里 $P_g$ 统计的是那些被*收集*（gather）的参数，
+也就是被查找而不是被相乘的参数，即 Gemma 的
+逐层嵌入表。（普通嵌入也会被查找，但它作为输出层时
+会被完整读入。）$\textrm{KV}_\textrm{read}$ 是各层参与注意力时读取的缓存。
+对于 Gemma，它包括 20 个共享层，
+这些层会再次读取第 13 和 14 层的缓存。$S$ 是循环状态
+的字节数，每一步读写一次。`bytes_read` 计算这个
+公式。
 
 ```{.python .input #hf-models-bytes-read}
 %%tab pytorch
@@ -1853,21 +1676,21 @@ def bytes_read(config, n, b=2):
             + mem['kv_cache'] + 2 * mem['recurrent_state'])
 ```
 
-How close do the models come to this bound? `d2l.hf_measure` has already
-timed the decode steps, 64 greedy steps at each context, repeated ten times.
-`d2l.hf_profile_steps` now profiles single steps of both models and records
-the time the GPU spends in each kernel. The cell loads Qwen3.5-2B again for
-this. It prints one table per model, in ms per decode step, with these
-columns:
+模型离这个下界有多近？`d2l.hf_measure` 已经
+为解码步骤计过时：每个上下文 64 个贪婪步骤，重复十次。
+`d2l.hf_profile_steps` 现在对两个模型的单步解码进行剖析，并记录
+GPU 在每个内核上花费的时间。这个单元格为此重新加载 Qwen3.5-2B。
+它为每个模型打印一张表，单位为毫秒/解码步，包含以下
+列：
 
-- `wall`, `q1`, `q3`: the median time of a step on the clock, and its
-  quartiles;
-- `busy`: the time for which the GPU was working (profilers call the GPU the
-  *device*, and the printed lines follow them);
-- `matmul`: the part of `busy` spent in matrix products;
-- `launches`: the number of kernel launches in a step;
-- `R/beta`: the bound $R(n) / \beta$, for the bandwidth of the datasheet and
-  for the measured one.
+- `wall`、`q1`、`q3`：一步的墙钟时间中位数及其
+  四分位数；
+- `busy`：GPU 工作的时间（剖析器把 GPU 称为
+  *设备*（device），打印的行也沿用这一叫法）；
+- `matmul`：`busy` 中花在矩阵乘法上的部分；
+- `launches`：一步中的内核启动次数；
+- `R/beta`：下界 $R(n) / \beta$，分别使用数据手册带宽
+  和实测带宽。
 
 ```{.python .input #hf-models-profile-compare}
 %%tab pytorch
@@ -1889,20 +1712,20 @@ if GPU:  # profiling comes after every timed decode step
                 d2l.show_kernels(kernels[n])
 ```
 
-Read the last column of the two tables first. One step of Qwen3.5-2B reads
-3.8 GB, which takes a little over 4 ms at the measured bandwidth, and one
-step of Gemma 4 E2B reads 4.6 GB, or 5 ms. If the bound decided, the models
-would write about 240 and 200 tokens per second. The wall times are far from
-it: about 26 ms for Qwen3.5-2B, six times its bound, and 44 to 49 ms for
-Gemma 4 E2B, about nine times its bound. The quartiles lie within two
-milliseconds of the median, so the gap is no accident of timing. The column
-`busy` says where the time is not. The GPU works for about 6 ms of Qwen's 26
-and for 10 to 20 ms of Gemma's 44 to 49, and waits for the rest.
+先读两张表的最后一列。Qwen3.5-2B 的一步读取
+3.8 GB，在实测带宽下略多于 4 ms，而 Gemma 4 E2B 的一步
+读取 4.6 GB，即 5 ms。如果由下界决定，两个模型
+将分别以大约每秒 240 和 200 个词元的速度写入。墙钟时间远不止
+如此：Qwen3.5-2B 大约 26 ms，是其下界的六倍；Gemma 4 E2B 大约 44 到 49 ms，
+大约是其下界的九倍。四分位数与中位数相差不到两
+毫秒，因此这个差距不是计时偶然。`busy` 列
+说明了时间没有花在哪里。Qwen 的 26 ms 中 GPU 只工作了大约 6 ms，
+Gemma 的 44 到 49 ms 中只工作了 10 到 20 ms，其余时间都在等待。
 
-The lists under the tables carry the compiler's names for kernels. Only two
-of them matter here: `gemvx` multiplies a matrix by a vector, and `fmha` is
-attention. The next cell turns the columns into the ratios behind three
-findings, and asserts each.
+表下方的列表给出了编译器为内核起的名字。这里只有两个
+重要：`gemvx` 做矩阵乘向量，`fmha` 是
+注意力。下一个单元格把这些列换算成三个发现背后的比值，
+并逐一断言。
 
 ```{.python .input #hf-models-ratios}
 %%tab pytorch
@@ -1941,56 +1764,56 @@ if GPU:
         assert at[m]['matmul_ms'] <= 2 * weights_ms
 ```
 
-*The host sets the pace.* The GPU is busy for a fifth to a quarter of a
-step, and for up to about 40% of Gemma's at 16,384 tokens. For the rest of
-the step, a GPU that can draw 450 watts waits for one CPU core to work its
-way through Python. A step launches about 1,500 kernels for Qwen3.5-2B and
-about 3,200 for Gemma 4 E2B, and the wall time divided by the launches is
-about 15 µs for both (14 to 18). That is the cost of issuing one operation
-from Python (:numref:`subsec_comp-overhead`), with the library's own Python
-around it. Gemma's steps take longer because they launch twice as many
-kernels, and the size of the model has little to do with it.
+*主机设定节奏。* GPU 只在一步的五分之一到四分之一时间内忙碌，
+一步中，而 Gemma 在 16,384 个词元处最多也只有约 40%。在这一步的其余时间里，
+一块功耗可达 450 W 的 GPU 在等待一个 CPU 核心慢慢跑完
+Python。Qwen3.5-2B 的一步启动大约 1,500 个内核，
+Gemma 4 E2B 大约 3,200 个，墙钟时间除以启动次数
+两者都在 15 µs 左右（14 到 18）。这就是从 Python 发出一次操作的代价
+（:numref:`subsec_comp-overhead`），其中还包括库自身的 Python
+开销。Gemma 的一步更长，是因为它启动的内核数量是两倍，
+而这与模型大小关系不大。
 
-This also explains the 30 ms per token of the cached `generate` that looked
-suspicious earlier. The cache removed most of the GPU's work, and the GPU's
-work was not what we were waiting for. For the same reason the loop without
-a cache lost so little at 1,024 tokens. These shares belong to this host and
-to an *eager* loop, in which Python issues every operation as it comes to
-it: a faster CPU would shorten the wall time and leave the GPU time where it
-is. Transformers, then, is the reference implementation of these models and
-not the fast path. The 20 ms and more that every step spends on the host are
-what compiled decode loops and serving engines remove, by taking Python out
-of the loop as the CUDA graphs of :numref:`subsec_comp-overhead` did.
+这也解释了前面看起来可疑的、带缓存 `generate` 的每词元 30 ms。
+缓存消除了 GPU 的大部分工作，而 GPU 的工作
+本来就不是我们在等的东西。出于同样的原因，没有缓存的循环
+在 1,024 个词元处损失才那么小。这些占比属于这台主机和
+一个*即时执行*（eager）循环，也就是 Python 按顺序逐个发出每个操作：
+更快的 CPU 会缩短墙钟时间，但 GPU 时间会保持不变。
+因此，Transformers 是这些模型的参考实现，
+而不是快速路径。每一步花在主机上的 20 ms 甚至更多，
+正是编译后的解码循环和服务引擎要消除的东西，做法是把 Python 从循环中拿掉，
+就像 :numref:`subsec_comp-overhead` 中的 CUDA 图那样。
 
-*Matrix products run at the speed of memory.* At batch size 1 every linear
-layer multiplies a matrix by one vector and reads the matrix once. These
-kernels take about 4.3 ms for Qwen3.5-2B, against 4.1 ms for reading its
-weights at the measured bandwidth, and 5.5 ms against 5.0 ms for Gemma 4
-E2B: within about 10% of the bound. Gemma's matrix products take about 1.3
-times as long as Qwen's. This is close to the ratio of the bytes the two
-models read, 1.2, and far from the ratio of the bytes they hold, 2.5. Half
-of Gemma's parameters cost memory and no time. One line of Gemma's profile
-shows the bound at work on a single group of matrices. The second `gemvx`
-entry runs the matrices that map the double-wide MLPs of the 20 sharing
-layers back to the width of the model: $20 \times 12{,}288 \times 1{,}536$
-numbers in bf16, or 755 MB. It takes 0.9 ms, and reading those matrices once
-at the measured bandwidth takes 0.8 ms.
+*矩阵乘法以内存速度运行。* 在批量大小为 1 时，每个线性层
+都把一个矩阵乘以一个向量，并把矩阵读一遍。这些
+内核在 Qwen3.5-2B 上大约耗时 4.3 ms，而以实测带宽读完其
+权重需要 4.1 ms；Gemma 4 E2B 上是 5.5 ms 对 5.0 ms：
+都在下界的 10% 以内。Gemma 的矩阵乘法耗时大约是 Qwen 的 1.3 倍。
+这接近两个模型读取字节数的比值 1.2，
+而远离它们持有字节数的比值 2.5。Gemma 有一半的
+参数只占内存、不花时间。Gemma 剖析中的一行
+展示了这个下界在一组矩阵上的具体体现。第二个 `gemvx`
+条目运行的是这样一些矩阵：它们把 20 个共享层的双倍宽度 MLP
+映射回模型宽度，大小为 $20 \times 12{,}288 \times 1{,}536$，
+bf16 下共 755 MB。它耗时 0.9 ms，而以实测带宽把这些矩阵读一遍
+需要 0.8 ms。
 
-*The context barely matters, with one exception.* From 256 to 16,384 tokens
-the bytes read grow by 5% for both models, and the wall time stays nearly
-flat, within a few percent. Qwen's GPU time grows by 10%, mostly in the
-kernel `CatArrayBatchedCopy`, which copies each full-attention layer's whole
-cache at every step in order to append one token. The exception is Gemma 4
-E2B, whose GPU time doubles. Its seven full-attention layers read about 0.2
-GB of cache at 16,384 tokens, a quarter of a millisecond at this bandwidth.
-Yet PyTorch's attention kernel for this case, a single query against a long
-cache of wide heads, takes 10 ms. This is a fault of the kernel and no
-property of the model, and the wall time hides it, since the host is slower
-still.
+*上下文几乎无关紧要，但有一个例外。* 从 256 到 16,384 个词元，
+两个模型读取的字节数都只增长 5%，墙钟时间也几乎
+持平，相差在几个百分点以内。Qwen 的 GPU 时间增长 10%，主要来自
+`CatArrayBatchedCopy` 内核，它会在每一步复制每个全注意力层的整个
+缓存，只为了追加一个词元。例外是 Gemma 4 E2B，
+它的 GPU 时间翻了一倍。它的七个全注意力层在 16,384 个词元处读取大约 0.2 GB
+缓存，在这个带宽下只要四分之一毫秒。
+然而 PyTorch 用于这种情况的注意力内核——单个查询对上一个又长、头又宽的缓存——
+却要 10 ms。这是内核的缺陷，而不是
+模型的性质；墙钟时间把它掩盖了，因为主机
+本身还更慢。
 
-A last plot collects the measurements of both models. The cell before it
-stores the measured rows, and without a GPU the plot reads the published
-copy.
+最后一张图汇总了两个模型的测量结果。它前面的单元格
+保存了实测行；没有 GPU 时，这张图会读取已发布的
+副本。
 
 ```{.python .input #hf-models-save-table}
 %%tab pytorch
@@ -2048,177 +1871,169 @@ for ax, panel, ylabel, xlim, ylim, solid, styles in (  # both axes log
                  axes=ax, legend_loc='upper left')
 ```
 
-Both panels have logarithmic axes, so equal distances on them are equal
-ratios. On the left, the measured points lie on the lines derived from the
-configuration. The hybrid starts nearly flat, just above its 18.8 MiB of
-state, and crosses below its dashed all-attention line at 536 tokens. On the
-right, the three curves of each model keep one order at every context: the
-dotted bound $R(n) / \beta$ lies below the dashed GPU time, and the GPU time
-below the solid wall time. For Qwen3.5-2B all three are level, at about 4, 6
-and 26 ms, and the widest gap is the one between the GPU and the clock. Only
-one curve of the panel bends. Gemma's GPU time doubles towards 16,384
-tokens, and the wall time above it does not notice.
+两块面板都使用对数坐标，因此相等的距离表示相等的
+比值。左图中，实测点落在由配置推导出的
+曲线上。混合模型起初几乎水平，刚好在其 18.8 MiB 的
+状态之上，并在 536 个词元处穿到虚线所示的全注意力线下方。右图中，
+每个模型的三条曲线在所有上下文长度上都保持同一顺序：
+点线的下界 $R(n) / \beta$ 位于虚线的 GPU 时间之下，而 GPU 时间
+又位于实线的墙钟时间之下。对于 Qwen3.5-2B，三条线都近乎水平，大约分别为 4、6
+和 26 ms，最宽的间隔在 GPU 与时钟之间。整个面板中只有
+一条曲线发生弯折。Gemma 的 GPU 时间朝 16,384 个词元
+翻了一倍，而它上方的墙钟时间却毫无察觉。
 
-Everything in this section ran on modeling code that we did not write and
-have not read. Qwen3, the family before Qwen3.5, has attention in every
-layer and differs from the transformer block of this book in a short list of
-places. That invites a test: would its released tensors run in the book's
-own code, and agree with Transformers layer by layer
-(:numref:`sec_lm_d2l_checkpoint`)?
+本节的所有内容都运行在我们没有编写、也没有阅读过的建模代码上。
+Qwen3.5 之前的 Qwen3 家族，每一层都是注意力，
+与本书的 Transformer 块只有少数几处不同。
+这就引出了一个测试：它发布的张量能否在本书自己的代码中运行，
+并与 Transformers 逐层一致
+（:numref:`sec_lm_d2l_checkpoint`）？
 
-## Summary
+## 小结
 
-A released model is one commit of a repository: a configuration, a tokenizer
-with its chat template, and tensors, run by code that lives in the library.
-A load that can be repeated therefore pins the commit, checks which tensors
-were loaded, and passes its sampling arguments explicitly. The configuration
-fixes every shape, and from its fields we counted, before any download, the
-parameters, the memory of each sequence as a slope per token plus a
-constant, and the bytes that a decode step must read. The activations of a
-prefill, the largest term for a long prompt, we could only estimate, and
-only for the kernels in use. With fused kernels and an allocator that does
-not fragment, the GPU confirmed the memory to within a few percent. For the
-speed of writing the configuration gives only a bound, 4 to 5 ms per token
-here. The eager loop of Transformers takes 26 ms for Qwen3.5-2B and 44 to
-49 ms for Gemma 4 E2B, because the host spends about 15 µs on each of
-thousands of kernel launches.
+一个发布的模型就是仓库的一次提交：一个配置、一个带聊天模板的分词器，
+以及由库中代码运行的张量。
+因此，可重复的加载会固定提交、检查加载了哪些张量，
+并显式传入采样参数。配置确定了每一个形状，从它的字段中，
+我们在任何下载之前就能数出
+参数、每个序列的内存（每个词元一个斜率加上一个
+常数），以及一步解码必须读取的字节数。预填充的激活值
+是长提示中最大的一项，我们只能估计，
+而且只能针对所使用的内核估计。使用融合内核和不产生碎片的分配器时，
+GPU 将内存确认在几个百分点以内。对于
+写入速度，配置只能给出一个下界，这里是每个词元 4 到 5 ms。
+Transformers 的即时执行循环在 Qwen3.5-2B 上需要 26 ms，在 Gemma 4 E2B 上需要 44 到
+49 ms，因为主机在数千次内核启动的每一次上
+都要花大约 15 µs。
 
-## Exercises
+## 练习
 
-1. [code] **Two files for one architecture.** The post-trained Qwen3-0.6B
-   and its base model have the same architecture, yet the weight files
-   listed in :numref:`subsec_lm_hf_hub` differ by a quarter in size.
-    1. Read both headers with `d2l.safetensors_header` and find the tensor
-       that accounts for the difference.
-    1. Predict what `model.num_parameters()` and `len(model.state_dict())`
-       return for each of the two models after `d2l.load_hf`, then check.
-       Which of the two counts a tied tensor twice?
+1. [code] **同一架构的两个文件。** 训练后的 Qwen3-0.6B
+   与它的基础模型具有相同的架构，但权重文件
+   在 :numref:`subsec_lm_hf_hub` 中列出的大小相差四分之一。
+    1. 用 `d2l.safetensors_header` 读取两个头部，找出
+       造成差异的那个张量。
+    1. 预测在 `d2l.load_hf` 之后，两个模型各自的
+       `model.num_parameters()` 和 `len(model.state_dict())` 会返回什么，然后验证。
+       哪一个计数会把共享张量算两次？
 
-1. [code] **The end of a turn.** Load Qwen3.5-2B with `d2l.load_hf` and ask
-   it a question that has a short answer
-   (:numref:`subsec_lm_hf_generate`).
-    1. Render the question with `add_generation_prompt=False`. Predict from
-       the last tokens of this prompt what the model will write first, then
-       generate and check.
-    1. The text says that without the stop token that `d2l.load_hf` adds,
-       this model stops two tokens after its turn. Remove token 248046 from
-       `model.generation_config.eos_token_id`, generate greedily with a
-       limit of 200 new tokens, and decode the reply with
-       `skip_special_tokens=False`. Then sample twenty replies at
-       temperature 1 and twenty at temperature 1.5. Among the replies that
-       reach `<|im_end|>`, does every one stop two tokens later? What
-       happened to the others?
+1. [code] **一轮对话的结束。** 用 `d2l.load_hf` 加载 Qwen3.5-2B，并向它提一个
+   答案很短的问题
+   （:numref:`subsec_lm_hf_generate`）。
+    1. 用 `add_generation_prompt=False` 渲染这个问题。根据
+       这个提示的最后几个词元预测模型首先会写什么，然后
+       生成并验证。
+    1. 文中说，如果没有 `d2l.load_hf` 添加的停止词元，
+       这个模型会在它的回复结束后晚停两个词元。从
+       `model.generation_config.eos_token_id` 中移除词元 248046，以
+       200 个新词元的上限贪婪生成，并用
+       `skip_special_tokens=False` 解码回复。然后在
+       温度 1 下采样二十个回复，在温度 1.5 下再采样二十个。在
+       到达 `<|im_end|>` 的回复中，是否每一个都晚停两个词元？
+       其他回复发生了什么？
 
-1. [code] **Two rules for combined truncation.** Transformers applies
-   top-$k$ and then applies top-$p$ to the renormalized distribution. The
-   `sample_next` function of :numref:`sec_decoding` computes both cutoffs on
-   the full distribution and keeps the smaller count.
-    1. For the probabilities $(0.4, 0.3, 0.2, 0.1)$, a top-$k$ of 3 and a
-       top-$p$ of 0.75, how many tokens does each rule keep? Show that the
-       sequential rule never keeps more tokens than the other one. For
-       which distributions do the two keep the same set?
-    1. Collect the next-token distributions of Qwen3.5-2B at 1,000
-       positions of *The Time Machine*. With Gemma's defaults, a top-$k$ of
-       64 followed by a top-$p$ of 0.95, at how many positions do the two
-       rules keep different sets (Transformers' `TopKLogitsWarper` and
-       `TopPLogitsWarper` implement the sequential one)? How much
-       probability does the sequential rule discard at those positions?
+1. [code] **组合截断的两种规则。** Transformers 先应用
+   top-$k$，再对重新归一化后的分布应用 top-$p$。
+   :numref:`sec_decoding` 中的 `sample_next` 函数在
+   完整分布上计算两个截断点，并保留较小的计数。
+    1. 对于概率 $(0.4, 0.3, 0.2, 0.1)$、top-$k$ 为 3、
+       top-$p$ 为 0.75，每条规则保留多少个词元？证明
+       顺序规则保留的词元数从不超过另一条规则。对于
+       哪些分布，两者保留相同的集合？
+    1. 收集 Qwen3.5-2B 在 *The Time Machine* 的 1,000 个
+       位置上的下一个词元分布。使用 Gemma 的默认值，即 top-$k$ 为
+       64、随后 top-$p$ 为 0.95，在多少个位置上两条规则
+       保留不同的集合（Transformers 的 `TopKLogitsWarper` 和
+       `TopPLogitsWarper` 实现顺序规则）？在这些位置上，
+       顺序规则丢弃了多少概率？
 
-1. **The cache of Gemma 4 E2B.** Use the fields of the configuration
-   printed in :numref:`subsec_lm_hf_config`.
-    1. Derive the cache bytes per token of Gemma 4 E2B in bf16 for contexts
-       beyond its window, and the constant that its sliding layers add.
-       Check both against the line that the cell of the memory table prints
-       for this model in :numref:`subsec_lm_hf_memory`.
-    1. At which context would the cache of one sequence equal the bytes of
-       the per-layer embedding table? Compare the answer with the model's
-       maximum context.
-    1. At the maximum context, how many sequences does it take for their
-       caches to outweigh the table? Which term dominates the memory of
-       this model when it serves one user, and which when it serves many?
+1. **Gemma 4 E2B 的缓存。** 使用
+   :numref:`subsec_lm_hf_config` 中打印出的配置字段。
+    1. 推导 Gemma 4 E2B 在 bf16 下、超过窗口后的每词元缓存字节数，
+       以及它的滑动层增加的常数。
+       将两者与 :numref:`subsec_lm_hf_memory` 中内存表单元格为该模型打印的行
+       进行核对。
+    1. 在什么上下文长度下，一条序列的缓存会等于
+       逐层嵌入表的字节数？将答案与模型的
+       最大上下文比较。
+    1. 在最大上下文下，需要多少条序列的缓存才能超过该表？
+       当这个模型服务一个用户时，哪个项主导内存，
+       当它服务很多用户时呢？
 
-1. **Crossover contexts.** ● The cache and state of Qwen3.5-2B fall below
-   the cache of an all-attention model beyond 536 tokens.
-    1. Express the crossover context $n^*$ through the symbols of
-       :numref:`tab_lm_hf_config` for a hybrid in which one layer in $r$ is
-       full attention. Which fields move $n^*$, and in which direction?
-    1. Compute $n^*$ from the configuration of Qwen3.5-4B with
-       `d2l.config_memory`.
-    1. The recurrent state is read and written at every decode step, and
-       the cache need only be read. For many long requests on one GPU,
-       which limit does a hybrid reach first, the memory of the GPU or the
-       bytes it can move per step? (The exercise on batched decoding below
-       measures the second.)
+1. **交叉点上下文。** ● Qwen3.5-2B 的缓存和状态在
+   536 个词元之后会低于全注意力模型的缓存。
+    1. 对于每 $r$ 层中有一层是全注意力的混合模型，用
+       :numref:`tab_lm_hf_config` 中的符号表示交叉点上下文 $n^*$。
+       哪些字段会移动 $n^*$，方向如何？
+    1. 用 `d2l.config_memory` 根据 Qwen3.5-4B 的配置计算 $n^*$。
+    1. 循环状态在每一步解码时都会被读写，而
+       缓存只需要被读取。对于一块 GPU 上的许多长请求，
+       混合模型会先达到哪个限制：GPU 的内存，还是
+       它每步能移动的字节数？（下面关于批量解码的练习会测量后者。）
 
-1. [code] **Prediction before the download.** Qwen3.5-4B had no part in
-   this section's formulas. Do not load it until the last part.
-    1. Count its parameters by hand from its configuration, with
-       :eqref:`eq_lm_hf_params` and :numref:`tab_lm_hf_mixer`, and compare
-       with `d2l.config_params`. Read the head fields with care: they do
-       not repeat the pattern of Qwen3.5-2B.
-    1. Use `d2l.config_memory` to predict the memory of a prefill of 1 to
-       4 sequences of 32,768 tokens. How many fit a budget of 15 GiB, and
-       how many a GPU with 24 GB?
-    1. Load the model with `d2l.load_hf` and prefill the largest number of
-       such sequences that your prediction allows on a GPU with 24 GB.
-       Compare the parameters, the cache and the peak above the weights,
-       measured as in :numref:`subsec_lm_hf_measured`, with your
-       prediction. If the largest batch runs out of memory although the
-       formula's total stays below the memory the device reports, find out
-       what holds the difference: which memory on the card belongs to no
-       tensor of the model, and how much room should a prediction leave
-       for it?
+1. [code] **下载前的预测。** Qwen3.5-4B 没有参与
+   本节的任何公式。直到最后一部分再加载它。
+    1. 根据它的配置，用
+       :eqref:`eq_lm_hf_params` 和 :numref:`tab_lm_hf_mixer` 手工数出它的参数，并与
+       `d2l.config_params` 比较。仔细阅读头部字段：它们不重复
+       Qwen3.5-2B 的模式。
+    1. 用 `d2l.config_memory` 预测 1 到
+       4 条 32,768 词元序列的预填充内存。在 15 GiB 的预算内能放下多少条，
+       在 24 GB 的 GPU 上能放下多少条？
+    1. 用 `d2l.load_hf` 加载模型，并在 24 GB GPU 上预填充
+       你的预测允许的最大序列数。
+       将参数、缓存以及权重之上的峰值，
+       按 :numref:`subsec_lm_hf_measured` 测量，与你的
+       预测比较。如果最大批量虽然公式总量低于设备报告的内存却仍然耗尽内存，找出
+       差异来自哪里：显卡上哪些内存不属于
+       模型的任何张量，预测应该为它留出多少余量？
 
-1. [code] **Batched decoding of a hybrid.** A decode step of $B$ sequences
-   reads the weights once and the cache and state of every sequence
-   (:numref:`subsec_kv-cache-batching`).
-    1. From :eqref:`eq_lm_hf_decode_bytes`, derive the batch size $B^*(n)$
-       at which the caches and states of the batch equal the weights in
-       bytes read, for Qwen3.5-2B and for its all-attention counterpart.
-       Evaluate both at $n = 1{,}024$ and at $n = 16{,}384$.
-    1. Measure the time of a decode step of Qwen3.5-2B for batch sizes from
-       1 to 32 at a context of 1,024 tokens. Where does the time per step
-       begin to grow? Explain the result with the share of the step for
-       which the GPU is busy and the launch count of
-       :numref:`subsec_lm_hf_decode`, and compare it with $B^*$.
+1. [code] **混合模型的批量解码。** $B$ 条序列的一步解码
+   只读取一次权重，但要读取每条序列的缓存和状态
+   （:numref:`subsec_kv-cache-batching`）。
+    1. 根据 :eqref:`eq_lm_hf_decode_bytes`，推导批量大小 $B^*(n)$，
+       使得该批量的缓存和状态读取字节数等于权重读取字节数，
+       分别对 Qwen3.5-2B 和它的全注意力对应模型计算。
+       分别在 $n = 1{,}024$ 和 $n = 16{,}384$ 处求值。
+    1. 在上下文为 1,024 个词元时，测量 Qwen3.5-2B 在批量大小从
+       1 到 32 时的一步解码时间。每步时间从哪里开始增长？
+       用 GPU 忙碌的时间占比和
+       :numref:`subsec_lm_hf_decode` 中的启动次数来解释结果，并与 $B^*$ 比较。
 
-1. [code] **A table on the host.** ● The per-layer embedding table of
-   Gemma 4 E2B is looked up, never multiplied.
-    1. Predict the GPU memory that is saved by keeping the table in host
-       memory, and the bytes that then cross from the host to the GPU at
-       every decode step and for a prompt of 4,096 tokens.
-    1. Move the module `gemma.get_per_layer_input_embeddings()` to the CPU.
-       Give it a forward pre-hook that moves the token ids to the CPU and a
-       forward hook that moves the rows it returns to the GPU. Measure the
-       memory and the time of a prefill and of a decode step. Was time lost
-       where you predicted it?
+1. [code] **主机上的表。** ● Gemma 4 E2B 的逐层嵌入表
+   只被查找，从不被相乘。
+    1. 预测把该表保留在主机内存中可以节省多少 GPU 内存，
+       以及每一步解码和一次 4,096 词元提示的预填充会从主机向 GPU 传输多少字节。
+    1. 将模块 `gemma.get_per_layer_input_embeddings()` 移到 CPU。
+       给它一个前向预钩子，把词元 id 移到 CPU，再给它一个
+       前向钩子，把它返回的行移到 GPU。测量
+       预填充和一步解码的内存与时间。时间损失出现在
+       你预测的位置了吗？
 
-1. [code] **The cost of a mask.** The text claims that a Boolean mask of
-   $n^2$ bytes costs $3n^2$ bytes while PyTorch's fused attention uses it.
-    1. Call `F.scaled_dot_product_attention` on random bf16 queries, keys
-       and values with 8 heads of width 256 at $n = 4{,}096$, $8{,}192$ and
-       $16{,}384$ positions, once with `is_causal=True` and once with the
-       causal rule as a Boolean mask of shape $(n, n)$. Measure the peak
-       memory of each call and fit the difference to $c_2 n^2 + c_1 n$
-       bytes. Is $c_2$ the two bytes per pair of the text?
-    1. For a prefill of Gemma 4 E2B, the comparison in the text prints the
-       reference's peak minus the fused one as 1.00 $n^2$ bytes at 16,384
-       tokens and as 1.15 $n^2$ at 32,768. The text explains the step by
-       the place of the peak: a double-wide MLP at the shorter length, the
-       attention of a sliding layer at the longer. Check this inside
-       `d2l.reference_kernels` with forward hooks that record the peak
-       memory within each attention module and each MLP, at 16,384, 24,576
-       and 32,768 tokens. On which side of the step does 24,576 fall?
-    1. Predict the longest prompt that the reference code can prefill on a
-       GPU with 24 GB, then find it by a search in steps of 4,096 tokens.
+1. [code] **掩码的代价。** 文中声称，一个 $n^2$ 字节的布尔掩码
+   在 PyTorch 融合注意力使用它时要花费 $3n^2$ 字节。
+    1. 在 $n = 4{,}096$、$8{,}192$ 和
+       $16{,}384$ 个位置上，对 8 个头、头宽 256 的随机 bf16 查询、键和值
+       调用 `F.scaled_dot_product_attention`，一次使用 `is_causal=True`，一次将
+       因果规则作为形状为 $(n, n)$ 的布尔掩码传入。测量每次调用的峰值
+       内存，并将差值拟合为 $c_2 n^2 + c_1 n$
+       字节。$c_2$ 是文中说的每对两个字节吗？
+    1. 对于 Gemma 4 E2B 的预填充，文中的比较打印出
+       参考实现峰值减去融合实现峰值在 16,384 个词元处为 1.00 $n^2$ 字节，
+       在 32,768 个词元处为 1.15 $n^2$ 字节。文中用峰值出现的位置解释了这个台阶：
+       较短长度时是双宽 MLP，较长长度时是滑动层的注意力。在
+       `d2l.reference_kernels` 内部用前向钩子记录
+       每个注意力模块和每个 MLP 内的峰值内存，在 16,384、24,576
+       和 32,768 个词元处检查。24,576 落在台阶的哪一边？
+    1. 预测参考代码在 24 GB GPU 上能预填充的最长提示，
+       然后以 4,096 词元为步长搜索找到它。
 
-1. [extended] **A model passport.** ●● Write a function that takes a model
-   id and prints, from `config.json` and the safetensors headers alone: the
-   parameters by group, the bytes of weights, of cache and of state for a
-   workload of your choice, the license and whether the repository is
-   gated, and every field of the configuration that your function does not
-   understand. Run it on five recent models of different families. Which
-   fields break it, and which of them change the memory?
+1. [extended] **模型护照。** ●● 编写一个函数，接受一个模型
+   id，并且只从 `config.json` 和 safetensors 头部打印：
+   按组划分的参数、你选择的工作负载下的权重/缓存/状态字节数、
+   许可证以及仓库是否受访问限制，还有你的函数不理解的
+   每个配置字段。在五个不同家族的近期模型上运行它。哪些
+   字段会让它出错，哪些字段会改变内存？
 
 <!-- slides -->
 
@@ -2226,88 +2041,83 @@ thousands of kernel launches.
 ::: {.cover}
 [Dive into Deep Learning · §18.1]{.kicker}
 
-Pretrained Models with Hugging Face<br>
-**repositories and pins · templates and sampling defaults · configurations · memory · fused kernels · decode speed**
+使用 Hugging Face 的预训练模型<br>
+**仓库与固定版本 · 模板与采样默认值 · 配置 · 内存 · 融合内核 · 解码速度**
 :::
 :::
 
-::: {.slide title="The Name Says 2B, the File Holds 2.27B, the Model Loads 1.88B"}
-[The problem]{.kicker}
+::: {.slide title="名字写着 2B，文件里有 2.27B，模型加载了 1.88B"}
+[问题]{.kicker}
 
-A few library calls download Qwen3.5-2B and it answers a question.
+几次库调用就能下载 Qwen3.5-2B，并让它回答一个问题。
 
-- The weight file holds 2,274,069,824 numbers in 4.55 GB. The loaded model
-  has 1,881,825,088 parameters.
-- Will a prompt of 16,384 tokens fit next to it? How many prompts at once?
-- How fast can it write on a GPU that moves 1 TB/s?
+- 权重文件在 4.55 GB 中保存了 2,274,069,824 个数。加载后的模型
+  有 1,881,825,088 个参数。
+- 一个 16,384 个词元的提示能和它一起放进显存吗？一次能放多少个提示？
+- 在一块每秒移动 1 TB 数据的 GPU 上，它写入的速度有多快？
 
 ::: {.d2l-note}
-A released model is **a configuration file plus tensors**. Its memory and a
-lower bound on its decode time follow from the configuration, before any
-download.
+一个发布的模型就是**一个配置文件加上张量**。它的内存占用以及
+解码时间的下界，都可以在任何下载之前从配置中得出。
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="本节结束时，你将能够"}
+[目标]{.kicker}
 
-- read every tensor's shape from a repository without downloading weights;
-- pin a load so that it returns the same model next month;
-- count a model's parameters from its configuration, to the last one;
-- derive the memory per sequence and the largest batch within a budget;
-- bound the time of a decode step and find where an eager step spends it.
+- 在不下载权重的情况下，从仓库中读取每个张量的形状；
+- 固定一次加载，使它下个月返回同一个模型；
+- 从配置中把模型的参数数到最后一个；
+- 推导每条序列的内存，以及预算内最大的批量；
+- 给出一步解码时间的下界，并找出即时执行步骤把时间花在了哪里。
 
-**Running example:** Qwen3.5-2B in 16-bit floats on one RTX 4090 (24 GB
-of memory, read at 1.0 TB/s): 24 layers of width 2,048. Second model:
-Gemma 4 E2B.
+**贯穿示例：** 在一块 RTX 4090（24 GB 显存，读取速度 1.0 TB/s）上以 16 位浮点运行的 Qwen3.5-2B：
+24 层，宽度 2048。第二个模型：Gemma 4 E2B。
 :::
 
-::: {.slide title="First Open a Checkpoint, Then Measure It"}
-[Where this fits]{.kicker}
+::: {.slide title="先打开检查点，再测量它"}
+[本节定位]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 动作 | 章节 |
 |---|---|
-| open a checkpoint | **Pretrained Models with Hugging Face** |
-| | A Released Checkpoint in the Book's Own Code |
-| measure it | Prompting and In-Context Learning |
-| | Scoring Language Models |
-| | Evaluation Suites, Judges and Error Bars |
-| inside and outside | Interpretability |
-| | Models behind an API |
+| 打开检查点 | **使用 Hugging Face 的预训练模型** |
+| | 用本书自己的代码加载发布的检查点 |
+| 测量它 | 提示与上下文学习 |
+| | 语言模型评分 |
+| | 评测套件、评判器与误差条 |
+| 内部与外部 | 可解释性 |
+| | API 背后的模型 |
 :::
 
 ::: {.col .narrow}
-- **Uses:** `d2l.GPT` with GPT-2's weights, the KV cache, hybrids, the
-  bandwidth bound on decoding.
-- **Skips:** fine-tuning, serving engines, licenses in depth (Tools
-  appendix).
+- **用到：** 带 GPT-2 权重的 `d2l.GPT`、KV 缓存、混合模型、解码的带宽下界。
+- **跳过：** 微调、服务引擎、许可证细节（工具附录）。
 :::
 :::
 :::
 
-::: {.slide title="GPT-2 Continues the Question; a Current Model Answers It"}
-GPT-2 (2019), 32 greedy tokens:
+::: {.slide title="GPT-2 续写问题；现在的模型回答问题"}
+GPT-2（2019），32 个贪婪词元：
 
 @!hf-models-gpt2-question
 
-Qwen3.5-2B, 64 greedy tokens after `apply_chat_template`:
+Qwen3.5-2B，在 `apply_chat_template` 之后生成 64 个贪婪词元：
 
 @!hf-models-three-lines
 
-The same question, wrapped in the chat format this model was trained to
-answer.
+同一个问题，被包装成这个模型训练时用于回答的聊天格式。
 :::
 
-::: {.slide title="A Repository Is One Commit of Configuration, Tokenizer and Tensors"}
+::: {.slide title="仓库是配置、分词器和张量的一次提交"}
 ::: {.cols .vc}
 ::: {.col}
-- `config.json`: every shape.
-- Tokenizer files and `chat_template.jinja`: text to token ids.
-- One safetensors *shard*: 4,548 MB of 4,571 MB.
-- `generation_config.json`: optional, absent here.
-- The modeling code is **in the library**, selected by `model_type`.
+- `config.json`：每一个形状。
+- 分词器文件和 `chat_template.jinja`：文本到词元 id。
+- 一个 safetensors *分片*：4571 MB 中的 4548 MB。
+- `generation_config.json`：可选，这里不存在。
+- 建模代码**在库中**，由 `model_type` 选择。
 :::
 
 ::: {.col .fig .big}
@@ -2316,299 +2126,244 @@ answer.
 :::
 :::
 
-::: {.slide title="Two Range Requests Read Every Tensor's Shape"}
-| bytes of a safetensors file | content |
+::: {.slide title="两个范围请求读取每个张量的形状"}
+| safetensors 文件的字节 | 内容 |
 |---|---|
-| 0 to 7 | length $m$ of the header, an integer |
-| 8 to $7 + m$ | JSON: name, dtype, shape and byte range of each tensor |
-| the rest | tensor data, 4.5 GB |
+| 0 到 7 | 头部长度 $m$，一个整数 |
+| 8 到 $7 + m$ | JSON：每个张量的名称、dtype、形状和字节范围 |
+| 其余部分 | 张量数据，4.5 GB |
 
 @!hf-models-header-read
 
-The file holds a language model, a vision tower and a head for multi-token
-prediction (`mtp`). A text model loads only the first.
+该文件包含一个语言模型、一个视觉塔和一个多词元预测头（`mtp`）。文本模型只加载第一部分。
 :::
 
-::: {.slide title="Check: What Does the File Store?"}
-[Check]{.kicker}
+::: {.slide title="检查：文件里存了什么？"}
+[检查]{.kicker}
 
-The weight file of Qwen3.5-2B takes 4,548 MB and holds 2,274,069,824
-numbers. Which dtype is that? A text model loads 1,881,825,088 of them: how
-many GiB ($2^{30}$ bytes) of GPU memory?
+Qwen3.5-2B 的权重文件占 4548 MB，保存了 2,274,069,824 个数。这是哪种 dtype？文本模型加载其中 1,881,825,088 个：需要多少 GiB（$2^{30}$ 字节）的 GPU 显存？
 
 ::: {.fragment .fade-up}
-- $4{,}548 \cdot 10^6 / 2{,}274{,}069{,}824 = 2$ bytes per number:
-  **16-bit floats (bf16).**
-- $1{,}881{,}825{,}088 \cdot 2$ bytes $= 3.76$ GB $=$ **3.5 GiB** of
-  weights.
-- The other 392 million numbers, 0.8 GB, stay on disk.
+- $4{,}548 \cdot 10^6 / 2{,}274{,}069{,}824 = 2$ 字节/数：
+  **16 位浮点（bf16）。**
+- $1{,}881{,}825{,}088 \cdot 2$ 字节 $= 3.76$ GB $=$ **3.5 GiB**
+  权重。
+- 另外 3.92 亿个数，即 0.8 GB，留在磁盘上。
 :::
 :::
 
-::: {.slide title="A Pin Fixes the Files; an Error on Missing Tensors Checks the Load"}
-| risk | guard in `d2l.load_hf` |
+::: {.slide title="固定版本锁定文件；缺失张量报错检查加载"}
+| 风险 | `d2l.load_hf` 中的防护 |
 |---|---|
-| the repository changes | `revision=` one commit hash, for model **and** tokenizer |
-| code in the repository | `trust_remote_code=False`, `use_safetensors=True` |
-| a module finds no tensor and stays random | error on any missing tensor |
-| the file also holds image and audio models | build the text model only; list the tensors left on disk |
+| 仓库发生变化 | `revision=` 一个提交哈希，同时用于模型**和**分词器 |
+| 仓库中带有代码 | `trust_remote_code=False`，`use_safetensors=True` |
+| 模块找不到张量而保持随机初始化 | 任何缺失张量都报错 |
+| 文件还包含图像和音频模型 | 只构建文本模型；列出留在磁盘上的张量 |
 
 ::: {.d2l-note .warn}
-A loader that finds no tensor for a module **only warns**: the model has
-the right parameter count and random weights.
+找不到模块张量的加载器**只会发出警告**：模型参数数量看起来正确，但权重是随机的。
 :::
 :::
 
-::: {.slide title="GPT-2 Spends Three Times as Many Tokens on Chinese"}
-Tokens per character of three texts, for four tokenizers:
+::: {.slide title="GPT-2 在中文上花费三倍的词元"}
+四种分词器在三段文本上每个字符的词元数：
 
 @!hf-models-tokenizers
 
-- English: about 4 characters per token for all four.
-- GPT-2 (50,257 tokens from English web text) spends a token on every
-  indentation space and breaks a Chinese character into pieces.
+- 英文：四种分词器都大约是每 4 个字符一个词元。
+- GPT-2（来自英文网页文本的 50,257 个词元）会为每个缩进空格花费一个词元，并把中文字符拆碎。
 
 ::: {.d2l-note}
-This ratio turns every cost **per token** (bytes of cache, ms per step)
-into a cost **per character** of text.
+这个比率把每个**每词元**成本（缓存字节数、每步毫秒数）
+转换成文本的**每字符**成本。
 :::
 :::
 
-::: {.slide title="The Model Reads the Rendered Template, Not the Question"}
+::: {.slide title="模型读取的是渲染后的模板，而不是问题本身"}
 @!hf-models-chat-template
 
-- The markers that open and close a turn are one token each (248045 and
-  248046).
-- The prompt ends inside the assistant's turn, so the model answers.
-- Qwen can reason in a `<think>` block first. `enable_thinking=False`: the
-  **template** closes the block. Defaults differ by checkpoint: pass it.
+- 开启和关闭一轮对话的标记各是一个词元（248045 和 248046）。
+- 提示在助手一轮的内部结束，因此模型会回答。
+- Qwen 可以先在 `<think>` 块中推理。`enable_thinking=False`：由**模板**关闭这个块。不同检查点的默认值不同：要显式传入。
 :::
 
-::: {.slide title="A Cached Step Takes About 30 ms; Reading the Weights Takes 4 ms"}
-`generate` loops: logits of the next token, choose, append, stop at a stop
-token.
+::: {.slide title="一步有缓存的解码大约 30 ms；读取权重只要 4 ms"}
+`generate` 循环：计算下一个词元的 logits，选择，追加，在停止词元处停止。
 
 @!hf-models-greedy-check
 
-- A four-line argmax loop without a cache writes the same 32 tokens, about
-  1.5 times slower after 1,024 tokens and about 8 times after 8,192.
-- With the cache: about 1 s for 32 tokens, roughly 30 ms each. Reading
-  3.8 GB of weights at 1 TB/s takes 4 ms. **Where is the rest?**
+- 一个没有缓存的四行 argmax 循环写出同样的 32 个词元，在 1024 个词元后大约慢 1.5 倍，在 8192 个词元后大约慢 8 倍。
+- 有缓存时：32 个词元大约 1 秒，每个大约 30 ms。以 1 TB/s 读取 3.8 GB 权重只需要 4 ms。**剩下的时间去哪了？**
 :::
 
-::: {.slide title="Sampling Defaults Hide in the Repository"}
+::: {.slide title="采样默认值藏在仓库里"}
 @!hf-models-generation-defaults
 
-- No `generation_config.json`: greedy, and the only stop token is not the
-  one that ends a chat turn.
-- With one: Gemma samples, so two calls usually give two different
-  replies.
+- 没有 `generation_config.json`：贪婪，而且唯一的停止词元不是结束一轮聊天的那个。
+- 有这个文件：Gemma 会采样，因此两次调用通常会给出两个不同的回复。
 
 ::: {.d2l-note .rule}
-Pass every sampling argument explicitly. Otherwise a comparison sets a
-greedy model against a sampling one.
+显式传入每个采样参数。否则比较就会把贪婪模型和采样模型放在一起。
 :::
 :::
 
-::: {.slide title="Check: Top-k and Top-p Together"}
-[Check]{.kicker}
+::: {.slide title="检查：Top-k 与 Top-p 同时使用"}
+[检查]{.kicker}
 
-Next-token probabilities $(0.4, 0.3, 0.2, 0.1)$. Top-$k$ = 3 keeps the 3
-most probable tokens; top-$p$ = 0.75 keeps the smallest set that reaches
-probability 0.75. How many tokens can be sampled if (a) each cutoff is
-computed on the full distribution and the smaller count wins, (b) top-$p$
-is applied to the renormalized top-$k$ distribution?
+下一个词元的概率为 $(0.4, 0.3, 0.2, 0.1)$。Top-$k$ = 3 保留 3 个最可能的词元；top-$p$ = 0.75 保留达到概率 0.75 的最小集合。如果 (a) 每个截断点都在完整分布上计算并取较小计数，(b) top-$p$ 应用于重新归一化后的 top-$k$ 分布，那么可以采样多少个词元？
 
 ::: {.fragment .fade-up}
-- Rule (a): top-$k$ keeps 3; top-$p$ needs 3, since two tokens hold only
-  0.7. **Three tokens.**
-- Rule (b), as in Transformers: drop the fourth, renormalize to
-  $(0.44, 0.33, 0.22)$; two tokens hold 0.78. **Two tokens.**
+- 规则 (a)：top-$k$ 保留 3 个；top-$p$ 需要 3 个，因为两个词元只占 0.7。**三个词元。**
+- 规则 (b)，如 Transformers 中那样：丢弃第四个，重新归一化为 $(0.44, 0.33, 0.22)$；两个词元就占 0.78。**两个词元。**
 :::
 :::
 
-::: {.slide title="Few Layers Keep a Growing Cache: 6 of 24, and 3 of 35"}
+::: {.slide title="只有少数层保留增长的缓存：24 层中的 6 层，35 层中的 3 层"}
 ![](../img/mdl-lm-pretrained-layer-layout.svg){width=92%}
 
-- Qwen3.5-2B, a *hybrid*: (3 *recurrent* layers, 1 full-attention layer)
-  × 6. Recurrent (`linear_attention`): a head keeps a *state* of fixed
-  size, which the *delta rule* decays and partly overwrites per token.
-- Gemma 4 E2B: (4 *sliding* layers, window 512, 1 full layer) × 7. The last
-  20 reuse the keys and values of layers 13 and 14, so 15 layers keep a
-  cache: 3 full, 12 sliding.
+- Qwen3.5-2B，一个*混合体*（hybrid）：（3 个*循环*层，1 个全注意力层）× 6。循环层（`linear_attention`）：每个头保存一个固定大小的*状态*，*delta 规则*会对它衰减并按词元部分覆盖。
+- Gemma 4 E2B：（4 个*滑动*层，窗口 512，1 个全注意力层）× 7。最后 20 层复用第 13 和 14 层的键和值，因此 15 层保留缓存：3 个全注意力层，12 个滑动层。
 :::
 
-::: {.slide title="The Configuration Counts the Parameters to the Last One"}
+::: {.slide title="配置把参数数到了最后一个"}
 $$P = Vd + L_f\,(A_f + 3df + 2d) + L_l\,(A_l + 3df + 2d) + d$$
 
-$V$ vocabulary rows, $d$ width, $f$ MLP width; $L_f$ full-attention layers
-with $A_f$ attention parameters each, $L_l$ recurrent layers with $A_l$
-each.
+$V$ 行词表，$d$ 宽度，$f$ 为 MLP 宽度；$L_f$ 个全注意力层各有 $A_f$ 个注意力参数，$L_l$ 个循环层各有 $A_l$ 个参数。
 
 @!hf-models-reconcile
 
 $508{,}559{,}360 + 6 \cdot 52{,}433{,}408 + 18 \cdot 58{,}814{,}624 +
-2{,}048 = 1{,}881{,}825{,}088$. The MLP, $3df$, is 72% of a full-attention
-layer.
+2{,}048 = 1{,}881{,}825{,}088$。MLP（$3df$）占一个全注意力层的 72%。
 :::
 
-::: {.slide title="Half of Gemma 4 E2B Is a Table Read One Row per Token"}
-| group | parameters |
+::: {.slide title="Gemma 4 E2B 的一半是每个词元只读一行的表"}
+| 组 | 参数 |
 |---|---|
-| per-layer embedding, $262{,}144 \times 35 \times 256$ | 2,348,810,240 |
-| embedding, shared with the output layer | 402,653,184 |
-| attention, MLPs, projections and norms of 35 layers | 1,877,105,920 |
-| **loaded text model** | **4,628,569,344** |
-| multiplied in a forward pass | 2,279,759,104 |
+| 逐层嵌入，$262{,}144 \times 35 \times 256$ | 2,348,810,240 |
+| 嵌入，与输出层共享 | 402,653,184 |
+| 35 层的注意力、MLP、投影与归一化 | 1,877,105,920 |
+| **加载的文本模型** | **4,628,569,344** |
+| 一次前向传递中参与相乘的参数 | 2,279,759,104 |
 
-- The table is looked up: it takes memory, not time.
-- The file stores 18,880,512 more numbers: key and value projections of
-  the 20 sharing layers, which the library never builds.
+- 该表只被查找：它占用内存，但不占用时间。
+- 文件还多存了 18,880,512 个数：20 个共享层的键和值投影，库从不构建它们。
 :::
 
-::: {.slide title="A Hybrid's Memory per Sequence Is a Slope Plus a Constant"}
-Bytes per sequence at context $n$, in bf16, with an fp32 state:
+::: {.slide title="混合模型每条序列的内存是斜率加常数"}
+在 bf16 下、状态为 fp32 时，上下文 $n$ 处每条序列的字节数：
 
-| | per token | constant |
+| | 每词元 | 常数 |
 |---|---|---|
-| Qwen3.5-2B: 6 full-attention layers, 18 states | $6 \cdot 2{,}048 = 12{,}288$ | 19,759,104 |
-| the same shape, 24 full-attention layers | 49,152 | 0 |
-| Gemma 4 E2B: 3 full, 12 sliding layers | 6,144 | at most 6,279,168 |
-| the same shape, 35 caches, no window | 43,008 | 0 |
+| Qwen3.5-2B：6 个全注意力层，18 个状态 | $6 \cdot 2{,}048 = 12{,}288$ | 19,759,104 |
+| 相同形状，24 个全注意力层 | 49,152 | 0 |
+| Gemma 4 E2B：3 个全注意力层，12 个滑动层 | 6,144 | 至多 6,279,168 |
+| 相同形状，35 个缓存，无窗口 | 43,008 | 0 |
 
-- One full-attention layer: 2 (keys, values) × 2 heads × 256 × 2 bytes =
-  2,048 bytes per token.
+- 一个全注意力层：2（键、值）× 2 个头 × 256 × 2 字节 = 每个词元 2048 字节。
 
 ::: {.d2l-note}
-$12{,}288\,n + 19{,}759{,}104 = 49{,}152\,n$ at $n = 536$. Beyond it the
-hybrid holds less: **0.27** of the all-attention cache at 16,384 tokens.
+$12{,}288\,n + 19{,}759{,}104 = 49{,}152\,n$ 在 $n = 536$ 时相等。超过这个点，混合模型占用更少：在 16,384 个词元时只有全注意力缓存的 **0.27**。
 :::
 :::
 
-::: {.slide title="The Live Cache Matches the Slope and the Constant to the Byte"}
+::: {.slide title="实际缓存与斜率和常数逐字节吻合"}
 @!hf-models-run-qwen
 
-- *Prefill*: one pass over the prompt that keeps its cache. `walker`: bytes
-  of the tensors in the cache. Later columns: measured over derived.
-- A prefill of 4,096 tokens: weights 3.505 GiB, cache 0.047, state 0.018,
-  **activations 0.289**, the tensors of the pass itself. Six times the
-  cache.
-- All logits of 16,384 positions would add 8.1 GB, twice the weights:
-  keep one position.
+- *预填充*（prefill）：对提示的一次遍历，并保留其缓存。`walker`：缓存中张量的字节数。后面的列：实测值除以推导值。
+- 4096 个词元的预填充：权重 3.505 GiB，缓存 0.047，状态 0.018，**激活值 0.289**，也就是这次传递本身的张量。是缓存的六倍。
+- 16,384 个位置的全部 logits 会再增加 8.1 GB，是权重的两倍：只保留一个位置。
 :::
 
-::: {.slide title="Check: How Many Prompts Fit in 15 GiB?"}
-[Check]{.kicker}
+::: {.slide title="检查：15 GiB 能放下多少提示？"}
+[检查]{.kicker}
 
-Qwen3.5-2B: weights 3.505 GiB. A prefill of 4,096 tokens needs 0.355 GiB
-per sequence (cache, state, activations). How many sequences fit a budget
-of 15 GiB? And for Gemma 4 E2B, with 8.621 GiB and 0.467 GiB?
+Qwen3.5-2B：权重 3.505 GiB。4096 个词元的预填充每条序列需要 0.355 GiB（缓存、状态、激活值）。15 GiB 预算能放下多少条序列？Gemma 4 E2B 呢，它是 8.621 GiB 和 0.467 GiB？
 
 ::: {.fragment .fade-up}
-- $(15 - 3.505) / 0.355 = 32.4$: **32 sequences.** Measured: 32.
-- Gemma: $(15 - 8.621) / 0.467 = 13.7$: **13.** Measured: 13. A prefill
-  holds every position of the sliding layers, not the window.
-- Only with an allocator that does not fragment
-  (`expandable_segments:True`); its overhead is then 167 MiB.
+- $(15 - 3.505) / 0.355 = 32.4$：**32 条序列。** 实测：32。
+- Gemma：$(15 - 8.621) / 0.467 = 13.7$：**13 条。** 实测：13。预填充会保留滑动层的每一个位置，而不是窗口。
+- 前提是使用不会产生碎片的分配器（`expandable_segments:True`）；此时其开销为 167 MiB。
 :::
 :::
 
-::: {.slide title="A Fused Kernel Takes Two Thirds of the Memory and Half the Time"}
+::: {.slide title="融合内核只用三分之二内存和一半时间"}
 @!hf-models-kernel-compare
 
-- *Kernel*: a compiled GPU program. A launch costs the CPU (the *host*) 5
-  to 15 µs, and results between kernels pass through memory.
-- *Reference* code: a kernel per operation, fp32 copies, a Python loop.
-  *Fused* (`fla`, for the recurrent layers): a few kernels per layer.
-- Same top token at 97% to 100% of positions; batch 2 against 1: 98%.
+- *内核*（kernel）：编译后的 GPU 程序。一次启动让 CPU（*主机*）花费 5 到 15 µs，内核之间的结果要经过内存。
+- *参考*代码：每个操作一个内核，fp32 副本，一个 Python 循环。*融合*（`fla`，用于循环层）：每层几个内核。
+- 在 97% 到 100% 的位置上最高概率词元相同；批量 2 对批量 1：98%。
 :::
 
-::: {.slide title="A Window Mask Takes n² Bytes; Flex Attention Compiles It Away"}
-Gemma 4 E2B, peak memory of a prefill above the weights, in GiB:
+::: {.slide title="窗口掩码占用 n² 字节；Flex Attention 把它编译掉"}
+Gemma 4 E2B，预填充峰值内存超出权重的部分，单位 GiB：
 
-| prompt tokens $n$ | fused | reference | difference / $n^2$ bytes | fused is faster by |
+| 提示词元数 $n$ | 融合 | 参考 | 差值 / $n^2$ 字节 | 融合快多少 |
 |---|---|---|---|---|
 | 4,096 | 0.48 | 0.49 | 0.96 | 1.3× |
 | 16,384 | 1.9 | 2.2 | 1.00 | 1.9× |
 | 32,768 | 3.8 | 5.0 | 1.15 | 2.5× |
-| 65,536 | 7.7 | out of memory | | |
+| 65,536 | 7.7 | 内存不足 | | |
 
-- Reference: a mask tensor, one byte per pair of positions. Up to 16,384
-  tokens the difference is the mask alone.
-- In each call the attention kernel adds a copy at 2 bytes per pair:
-  $3n^2$ bytes, 12 GiB at 65,536 tokens. Out of memory on 24 GB.
-- Flex attention: the mask is a function inside the kernel; empty tiles
-  are skipped.
+- 参考实现：一个掩码张量，每对位置一个字节。到 16,384 个词元为止，差异只有掩码本身。
+- 每次调用时，注意力内核都会再加一个副本，每对位置 2 字节：共 $3n^2$ 字节，在 65,536 个词元时为 12 GiB。在 24 GB 上会耗尽内存。
+- Flex attention：掩码是内核内部的一个函数；空块会被跳过。
 :::
 
-::: {.slide title="A Decode Step Reads the Weights Once: at Least 4 ms"}
+::: {.slide title="一步解码读取一次权重：至少 4 ms"}
 $$R(n) = b\,(P - P_g) + \textrm{KV}_\textrm{read}(n) + 2S, \qquad
 t_\textrm{step} \ge R(n) / \beta$$
 
-$b$ bytes per number, $P$ parameters, $P_g$ of them looked up, not
-multiplied; cache read; state $S$ read and written; $\beta$ bandwidth.
+$b$ 为每个数的字节数，$P$ 个参数，其中 $P_g$ 个只查找不相乘；读取缓存；状态 $S$ 读写一次；$\beta$ 为带宽。
 
-| | bytes held | bytes read per step | $R / \beta$ at 0.92 TB/s |
+| | 持有字节数 | 每步读取字节数 | 0.92 TB/s 下的 $R / \beta$ |
 |---|---|---|---|
 | Qwen3.5-2B | 3.8 GB | 3.8 GB | 4.1 ms |
 | Gemma 4 E2B | 9.3 GB | 4.6 GB | 5.0 ms |
-| ratio | 2.46 | 1.20 | |
+| 比值 | 2.46 | 1.20 | |
 :::
 
-::: {.slide title="An Eager Decode Step Spends Three Quarters of Its Time on the Host"}
+::: {.slide title="即时执行的解码步骤把四分之三的时间花在主机上"}
 ::: {.cols .vc}
 ::: {.col .fig .big}
 @!hf-models-plot
 :::
 
 ::: {.col}
-- Left: the measured points lie on the derived lines.
-- Right, on a log scale: wall time (solid), GPU (the *device*) busy
-  (dashed), bytes read / $\beta$ (dotted). Qwen3.5-2B: about 26, 6 and
-  4 ms.
-- *Eager*: Python on the host issues every operation, about 1,500 and
-  3,200 launches per step, some 15 µs each.
+- 左图：实测点落在推导出的线上。
+- 右图，对数刻度：墙钟时间（实线）、GPU（*设备*）忙碌时间（虚线）、读取字节数 / $\beta$（点线）。Qwen3.5-2B：大约 26、6 和 4 ms。
+- *即时执行*（eager）：主机上的 Python 发出每一个操作，每步大约 1500 次和 3200 次启动，每次约 15 µs。
 :::
 :::
 :::
 
-::: {.slide title="Matrix Products Follow Bytes Read: 1.3 Times, Not 2.5"}
+::: {.slide title="矩阵乘法跟随读取字节数：1.3 倍，而不是 2.5 倍"}
 @!hf-models-ratios
 
-- Matrix products run within about 10% of the bandwidth bound.
-- Gemma 4 E2B holds 2.5 times the bytes and reads 1.2 times: half of its
-  parameters take memory and no time.
-- Outside the bound: Gemma's attention kernel for one query takes 10 ms at
-  16,384 tokens.
+- 矩阵乘法在带宽下界的 10% 以内运行。
+- Gemma 4 E2B 占用 2.5 倍字节，但只读取 1.2 倍：它一半的参数占内存却不花时间。
+- 超出下界的情况：Gemma 在 16,384 个词元处对单个查询的注意力内核需要 10 ms。
 :::
 
-::: {.slide title="Check: The Bound and the Clock"}
-[Check]{.kicker}
+::: {.slide title="检查：下界与时钟"}
+[检查]{.kicker}
 
-Qwen3.5-2B at batch 1 reads 3.8 GB per decode step at 0.92 TB/s, and a
-step launches about 1,500 kernels at about 17 µs of wall time each. What
-does the bound allow, and what does the clock show?
+Qwen3.5-2B 在批量为 1 时，每一步解码以 0.92 TB/s 读取 3.8 GB，一步启动大约 1500 个内核，每次约 17 µs 墙钟时间。下界允许多少，时钟显示多少？
 
 ::: {.fragment .fade-up}
-- Bound: $3.8 / 0.92 \approx 4.1$ ms, about 240 tokens per second.
-- Clock: $1{,}500 \times 17$ µs $\approx$ 26 ms, about 40 tokens per
-  second.
-- A compiled decode loop removes the launches, not the 4 ms.
+- 下界：$3.8 / 0.92 \approx 4.1$ ms，大约每秒 240 个词元。
+- 时钟：$1{,}500 \times 17$ µs $\approx$ 26 ms，大约每秒 40 个词元。
+- 编译后的解码循环能消除启动开销，但消除不了那 4 ms。
 :::
 :::
 
-::: {.slide title="Wrap-up"}
-[Wrap-up]{.kicker}
+::: {.slide title="总结"}
+[总结]{.kicker}
 
-- A checkpoint is a pinned commit: configuration, tokenizer, template,
-  tensors. The code is in the library.
-- The configuration of Qwen3.5-2B gives its 1,881,825,088 parameters
-  exactly, and its memory per sequence: 12,288 bytes per token plus
-  18.8 MiB.
-- Within 15 GiB: 32 prompts of 4,096 tokens, as derived.
-- Fused kernels: two thirds of the memory, half the prefill time.
-- Decode: bound 4 ms, matrix products within 10% of it, wall time 26 ms.
+- 检查点是一次固定的提交：配置、分词器、模板、张量。代码在库中。
+- Qwen3.5-2B 的配置精确给出它的 1,881,825,088 个参数，以及每条序列的内存：每个词元 12,288 字节加上 18.8 MiB。
+- 在 15 GiB 内：32 条 4096 词元的提示，与推导一致。
+- 融合内核：三分之二的内存，一半的预填充时间。
+- 解码：下界 4 ms，矩阵乘法在其 10% 以内，墙钟时间 26 ms。
 
-**Next:** the same kind of tensors in the book's own code, checked layer by
-layer.
+**下一步：** 用本书自己的代码运行同类张量，并逐层核对。
 :::

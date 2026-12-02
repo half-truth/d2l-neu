@@ -1,42 +1,26 @@
-# A Released Checkpoint in the Book's Own Code
+# 在书中自有代码里使用一个已发布的检查点
 :label:`sec_lm_d2l_checkpoint`
 
-When we loaded GPT-2 into our own `GPT` class, two checks satisfied us: the
-model gave an English sentence a plausible probability, and it wrote fluent
-text (:numref:`subsec_gpt-loading`). We asked for nothing stricter. In
-:numref:`sec_lm_hf_models` the Transformers library then ran a current model
-for us, and we took its modeling code on trust. Would such a model also run
-in the code we wrote ourselves? And if it ran, how would we know that it ran
-*correctly*: the same as what, and to which precision?
+当我们把 GPT-2 加载到自己写的 `GPT` 类里时，我们只做了两项检查：模型给一句英语赋予了合理的概率，
+并且生成了流畅的文本（:numref:`subsec_gpt-loading`）。我们没有提出更严格的要求。随后在
+:numref:`sec_lm_hf_models` 中，Transformers 库替我们运行了一个当下的模型，我们也默认相信它的建模代码。
+这样的模型能否在我们自己写的代码里也运行起来？若能运行，我们又该如何知道它运行得
+*正确*：与什么相同，以及达到什么精度？
 
-Running released weights in an independent implementation is called
-*porting*. Inference engines and from-scratch reimplementations
-:cite:`Raschka.2024` do it for every architecture they support. A port has
-two parts. The first is a list of the ways in which the released block
-differs from a block we already have. For our example, Qwen3-0.6B
-:cite:`Yang.Li.Yang.ea.2025`, the list is short: a wider attention head, a
-normalization of queries and keys, another convention for rotary positions,
-and a few constants. The second is a comparison with the *reference
-implementation*, the code that the weights were released with, here
-Transformers. The comparison should be as tight as rounding allows and no
-tighter: two correct programs do not agree to the last bit, and a wrong one
-may well agree to the third digit.
+在独立实现中运行已发布的权重，称为*移植*。推理引擎和从零开始的重新实现
+:cite:`Raschka.2024` 会为它们支持的每一种架构做这件事。一次移植分为两部分。第一部分是一份清单：
+列出已发布的模块与我们已有的模块在何处不同。以我们的例子 Qwen3-0.6B
+:cite:`Yang.Li.Yang.ea.2025` 为例，这份清单很短：注意力头更宽、查询和键会被归一化、旋转位置的另一种约定，
+以及一些常数。第二部分是与*参考实现*对比：也就是权重发布时所附带的代码，在这里就是
+Transformers。对比应尽可能紧（在舍入允许的范围内），也不必更紧：两个正确的程序并不会在最后一位上也一致，而一个错误的程序反而很可能在第三位小数上仍然一致。
 
-The second part is where the care goes. Later chapters fine-tune, quantize,
-serve and take apart models of this family in the code of this section. A
-wrong constant that moves the logits by a fraction of a percent does not
-show in a sample of text, but it shifts every measurement built on the
-model. In this section we write Qwen3-0.6B as subclasses of `d2l.GPT`, map
-its weights, and compare the result with Transformers in its logits, in the
-text it generates, and layer by layer. We port Qwen3 and not the Qwen3.5 of
-the previous section because Qwen3.5 mixes attention layers with the linear
-recurrences of :numref:`chap_modern_rnn`;
-:numref:`sec_lm_hybrids_at_scale` ports those. The section ends with a
-porting bug that a comparison of half-precision logits accepts, although
-half precision is how the weights are shipped and usually run. A reader who
-only wants to use the model can stop once the weights are loaded, at the end
-of :numref:`subsec_lm_port_name_map`. Whether the loaded model can be
-trusted is the subject of the second and longer half.
+第二部分才是最需要用心的地方。后面的章节会在本节的代码中对这一类模型进行微调、量化、服务化和拆解分析。
+一个让 logits 偏移百分之零点几的错误常数，在一段生成文本中看不出来，却会改变所有建立在该模型之上的测量。
+本节中，我们把 Qwen3-0.6B 写成 `d2l.GPT` 的子类，建立其权重映射，并把结果与 Transformers 在 logits、
+生成文本以及逐层输出上进行对比。我们移植的是 Qwen3 而不是上一节中的 Qwen3.5，因为 Qwen3.5 把注意力层与
+:numref:`chap_modern_rnn` 中的线性递归混在了一起；:numref:`sec_lm_hybrids_at_scale` 会移植那些部分。
+本节最后会展示一个移植 bug：即便半精度 logits 的对比也能通过，尽管权重正是以半精度发布且通常也以半精度运行。
+只想使用该模型的读者，读到 :numref:`subsec_lm_port_name_map` 末尾完成权重加载后即可停止。后半部分（更长）讨论的则是：加载后的模型是否值得信任。
 
 ```{.python .input #d2l-checkpoint-imports}
 %%tab pytorch
@@ -61,8 +45,7 @@ import transformers
 from safetensors.torch import load_file
 ```
 
-Every comparison below runs on the same fixed inputs, stored as token ids
-in a file that the next cell registers.
+下面所有对比都在同一组固定输入上进行，这些输入以词元 id 的形式存储在下一个单元格注册的文件中。
 
 ```{.python .input #d2l-checkpoint-data-hub}
 %%tab pytorch
@@ -72,14 +55,10 @@ d2l.DATA_HUB['lm-qwen3-port-prompts-v1'] = (
     'b5840fad4ad3d8d1897c12d522def18f6eb8fa06')
 ```
 
-The file holds 32 prompts of 64 tokens and one prompt of 4,096 tokens. The
-short prompts come in eight groups of four: English prose, Python code,
-Chinese, LaTeX, lines of arithmetic, four further languages, 32 random
-tokens followed by their own repetition (which a model can continue only by
-copying), and questions rendered by a chat template. A port that is wrong
-only for rare tokens, or only inside a chat turn, should not pass for lack
-of such inputs. Without a GPU, the notebook shrinks to three prompts of 32
-tokens.
+该文件包含 32 个长度为 64 个词元的提示以及一个长度为 4,096 个词元的提示。短提示分为 8 组，每组 4 条：
+英文散文、Python 代码、中文、LaTeX、算式行、另外四种语言、32 个随机词元后跟其自身的重复（模型只能通过复制来续写），
+以及由聊天模板渲染的问题。如果某个移植只在罕见词元上出错，或只在一次聊天轮次内部出错，却因为缺少这些输入而“通过”，
+那就不应被放过。在没有 GPU 的情况下，笔记本会缩减为 3 个长度为 32 个词元的提示。
 
 ```{.python .input #d2l-checkpoint-setup}
 %%tab pytorch
@@ -113,24 +92,19 @@ print(f'{len(ids)} prompts of {ids.shape[1]} tokens, {len(texts)} of them '
       f'{"none" if long_ids is None else f"{len(long_ids):,} tokens"}')
 ```
 
-## The Qwen3 Block as a Diff
+## Qwen3 模块的差异视角
 :label:`subsec_lm_port_recipe_gaps`
 
-:numref:`tab_modern-recipe` describes Qwen3 by its ingredients:
-grouped-query attention, RMSNorm before each sublayer, QK-norm, RoPE, and a
-SwiGLU feed-forward network. Except for QK-norm, `d2l.GPT` has them all. A
-list of ingredients does not give shapes, however, and a checkpoint loads
-only if every shape fits.
+:numref:`tab_modern-recipe` 用“配方”的方式描述了 Qwen3：分组查询注意力、每个子层前的 RMSNorm、QK 归一化（QK-norm）、
+RoPE，以及一个 SwiGLU 前馈网络。除了 QK-norm 外，`d2l.GPT` 都已具备。然而，一份配方并不能给出具体形状，
+而检查点只有在所有形状都匹配时才能加载。
 
-### Differences from the Book's GPT
+### 与书中 GPT 的差异
 
-We build the book's `GPT` with the widths of Qwen3-0.6B (28 blocks of width
-1,024 with 16 query heads and 8 key--value heads) and set its tensors next
-to those of the released file. No weights are downloaded and no memory is
-allocated for this. The model is built on PyTorch's meta device, which
-records shapes and holds no data (:numref:`subsec_count_without_alloc`), and
-`d2l.safetensors_header` of :numref:`sec_lm_hf_models` reads names and
-shapes from the header of the file.
+我们用 Qwen3-0.6B 的宽度构建书中的 `GPT`（28 个块，宽度 1,024，16 个查询头和 8 个键—值头），
+然后把它的张量与已发布文件中的张量并排比较。这里不会下载任何权重，也不会分配真实内存。
+该模型在 PyTorch 的 meta 设备上构建，只记录形状而不保存数据（:numref:`subsec_count_without_alloc`），
+而 :numref:`sec_lm_hf_models` 中的 `d2l.safetensors_header` 则从文件头读取名称和形状。
 
 ```{.python .input #d2l-checkpoint-recipe-diff}
 %%tab pytorch
@@ -159,75 +133,55 @@ for role, gpt_names, qwen_names in roles:
         print(f'{role if i == 0 else "":19}{a:21}{b}')
 ```
 
-A shape reads (outputs, inputs), and only the two block norms fit. The first
-row looks like a match and is not one. The 2,048 rows of our `W_qkv` are
-three matrices stacked: 1,024 rows for the queries and 512 each for the keys
-and the values, whose 8 heads are 64 wide. In the released file the queries
-alone fill 2,048 rows, twice the width of the model, because each of the 16
-heads is 128 wide, against 64 in ours. The output projection `o_proj`
-reads 2,048 columns for the same reason. Keys and values have matrices of
-their own, of 1,024 rows each. The two vectors of 128 gains, `q_norm` and
-`k_norm`, have no counterpart: they are the QK-norm of
-:numref:`subsec_qk-norm`, which our block left to an exercise. And the
-feed-forward network is 3,072 wide, three times the width of the model. Our
-SwiGLU takes eight thirds of the width, which rounds to 2,731.
+形状按（输出，输入）来读，只有两个块归一化层的形状能对上。第一行看起来像是对应，其实并不是。
+我们 `W_qkv` 的 2,048 行是三个矩阵堆叠而成：1,024 行给查询，另外各 512 行给键和值，
+其中 8 个头、每个头宽 64。在已发布文件里，查询本身就占满 2,048 行，是模型宽度的两倍，
+因为 16 个头、每个头宽 128，而我们这里是 64。输出投影 `o_proj` 由于同样的原因读作 2,048 列。
+键和值各自有独立的矩阵，都是 1,024 行。两个长度为 128 的增益向量 `q_norm` 和 `k_norm` 没有对应：
+它们正是 :numref:`subsec_qk-norm` 中的 QK 归一化，而我们的块把它留作了练习。
+前馈网络的宽度则是 3,072，是模型宽度的三倍。我们的 SwiGLU 取宽度的八分之三再四舍五入，得到 2,731。
 
-Other differences are settings that no shape reveals. Some are fields of
-the configuration file: the RoPE base, the $\epsilon$ of the norms, and
-whether the output layer is tied to the embedding. Two can be learned only
-from the source code of the reference implementation: where QK-norm is
-applied, and which coordinates RoPE rotates together.
-:numref:`tab_lm_qwen3_gaps` lists both kinds. Here $d$ is the width of the
-model, $H$ the number of query heads, $d_h$ the width of one head, and
-$\theta$ the base of the RoPE frequencies $\omega_i = \theta^{-2i/d_h}$.
+另一些差异是形状无法揭示的设置。部分来自配置文件：RoPE 的基数 $\theta$、归一化的 $\epsilon$，
+以及输出层是否与嵌入层绑定。还有两项只能从参考实现的源代码中得知：QK 归一化应用在何处，
+以及 RoPE 把哪些坐标配对在一起。:numref:`tab_lm_qwen3_gaps` 列出了这两类。
+其中 $d$ 是模型宽度，$H$ 是查询头数量，$d_h$ 是单个头的宽度，$\theta$ 是 RoPE 频率 $\omega_i = \theta^{-2i/d_h}$ 的基数。
 
-:Settings in which Qwen3-0.6B differs from `d2l.GPT` built at the same width, depth and number of heads. The last row differs within the Qwen3 family.
+:Qwen3-0.6B 相对同等宽度、深度和头数的 `d2l.GPT` 所不同的设置。最后一行在 Qwen3 系列内部也有差异。
 :label:`tab_lm_qwen3_gaps`
 
-| setting | `d2l.GPT` | Qwen3-0.6B |
+| 设置 | `d2l.GPT` | Qwen3-0.6B |
 |:--|:--|:--|
-| head width $d_h$ | $d/H = 64$ | 128 |
-| query width $H d_h$ | 1,024 | 2,048 |
-| projections | one fused `W_qkv` | `q_proj`, `k_proj`, `v_proj` |
-| QK-norm | none | RMSNorm per head, before RoPE |
-| RoPE base $\theta$ | $10^4$ | $10^6$ |
-| RoPE coordinate pairs | $(2i, 2i+1)$ | $(i, i + d_h/2)$ |
-| feed-forward width | $\mathrm{round}(8d/3) = 2{,}731$ | 3,072 |
+| 头宽 $d_h$ | $d/H = 64$ | 128 |
+| 查询宽度 $H d_h$ | 1,024 | 2,048 |
+| 投影 | 单个融合的 `W_qkv` | `q_proj`、`k_proj`、`v_proj` |
+| QK 归一化 | 无 | 每个头一个 RMSNorm，施加在 RoPE 之前 |
+| RoPE 基数 $\theta$ | $10^4$ | $10^6$ |
+| RoPE 坐标配对 | $(2i, 2i+1)$ | $(i, i + d_h/2)$ |
+| 前馈宽度 | $\mathrm{round}(8d/3) = 2{,}731$ | 3,072 |
 | RMSNorm $\epsilon$ | $10^{-5}$ | $10^{-6}$ |
-| output layer | tied to the embedding | tied; untied in Qwen3-8B |
+| 输出层 | 与嵌入层绑定 | 绑定；Qwen3-8B 中不绑定 |
 
-None of the nine rows changes what a transformer block is, and most become
-constructor arguments below. The pairing of RoPE coordinates is the
-exception. It is a property of how the weights are stored, and
-:numref:`subsec_lm_port_name_map` deals with it.
+这九行设置里，没有一行改变了 Transformer 块的本质；其中大多数会在下面成为构造函数参数。
+唯一的例外是 RoPE 坐标的配对方式。这是权重存储方式所决定的属性，
+:numref:`subsec_lm_port_name_map` 会处理它。
 
-### Attention with QK-Norm and a Wider Head
+### 带 QK 归一化和更宽头的注意力
 
-`Qwen3Attention` is the book's `CausalAttention` (:numref:`sec_gpt`) with
-its projections replaced. It keeps the parent's `forward`, which calls `qkv`
-and hands the result to the fused attention kernel
-`F.scaled_dot_product_attention`, and it changes what `qkv` computes. The
-fourteen lines of `qkv` hold the idea of the port's model code, and the
-constructor around them is plumbing. Three matrices `W_q`, `W_k` and `W_v`
-produce $H$ query heads and $H_\textrm{kv}$ key and value heads of an
-explicit width `head_dim`, so the query width $H d_h$ need not equal the
-width of the model. With `qk_norm`, the query and the key of each head pass
-through an RMSNorm before they are rotated, which keeps the attention logits
-from growing with the weights. One vector of $d_h$ gains serves all heads.
+`Qwen3Attention` 是书中 `CausalAttention`（:numref:`sec_gpt`）的变体，只替换了投影部分。
+它保留父类的 `forward`（调用 `qkv` 并把结果交给融合注意力核 `F.scaled_dot_product_attention`），
+只改变 `qkv` 的计算方式。`qkv` 的 14 行代码承载了该移植模型代码的核心思想，其余构造函数部分是“管道工程”。
+三个矩阵 `W_q`、`W_k`、`W_v` 分别产生 $H$ 个查询头和 $H_\textrm{kv}$ 个键/值头，
+每个头的宽度由显式参数 `head_dim` 给出，因此查询宽度 $H d_h$ 不必等于模型宽度。
+当启用 `qk_norm` 时，每个头的查询和键在被旋转之前会经过一个 RMSNorm，这可以防止注意力 logits 随权重增长而变大。
+所有头共享同一个长度为 $d_h$ 的增益向量。
 
-A second method, `forward_step`, serves generation with a KV cache as in
-:numref:`subsec_kv-cache-cached-forward`: it writes the keys and values of
-the new tokens into preallocated buffers and attends over everything
-stored so far.
+第二个方法 `forward_step` 用于带 KV 缓存的生成，和 :numref:`subsec_kv-cache-cached-forward` 中一样：
+它把新词元的键和值写入预分配的缓冲区，并对迄今存储的全部内容进行注意力计算。
 
-One function precedes the class, and it looks superfluous.
-`qwen3_rope_tables` is the port's table of rotation angles. It differs from
-the book's `d2l.rope_tables` in one expression: the frequencies are computed
-as $1/\theta^{2i/d_h}$, the way Transformers computes them, and not as the
-book's $\theta^{-2i/d_h}$. On paper the two are the same number, and to keep
-a second function for the sake of this difference looks like pedantry.
-:numref:`subsec_lm_port_end_to_end` measures what the difference does in
-fp32.
+类之前还有一个函数，看起来似乎多余。`qwen3_rope_tables` 是该移植使用的旋转角表。
+它与书中的 `d2l.rope_tables` 只差一个表达式：频率按 $1/\theta^{2i/d_h}$ 计算，
+也就是 Transformers 的计算方式，而不是书中用的 $\theta^{-2i/d_h}$。在数学上两者是同一个数，
+仅仅为了这点差别再保留一个函数似乎有些吹毛求疵。但 :numref:`subsec_lm_port_end_to_end` 会测量这种差别在 fp32 中造成的影响。
 
 ```{.python .input #d2l-checkpoint-qwen3-attention}
 %%tab pytorch
@@ -298,18 +252,15 @@ class Qwen3Attention(d2l.CausalAttention):
         return self.W_o(Y.transpose(1, 2).flatten(2))
 ```
 
-### The Feed-Forward Width and the Assembled Model
+### 前馈宽度与组装后的模型
 
-`SwiGLU` is the book's `FeedForward` with the width as an argument.
-`Qwen3GPT` assembles the model through two openings that `d2l.GPT` has had
-since :numref:`sec_gpt`. One is its argument `ffn_factory`. The other is its
-class attribute `CausalAttention`, which a subclass may replace. Ours
-replaces it by a method that returns a `Qwen3Attention`. Once the parent's
-constructor has built the blocks, the subclass sets $\epsilon$ in every norm
-and, for an untied checkpoint, adds an output layer `lm_head`. Its `forward`
-can apply the output layer to the last positions only (`logits_to_keep`).
-With 151,936 tokens in the vocabulary, the logits of a 4,096-token prompt
-would otherwise fill 2.5 GB in fp32.
+`SwiGLU` 是书中 `FeedForward` 的变体，只是把宽度作为参数传入。
+`Qwen3GPT` 通过 `d2l.GPT` 自 :numref:`sec_gpt` 起就有的两个“开放点”来组装模型。其一是参数 `ffn_factory`；
+其二是类属性 `CausalAttention`，子类可以替换它。我们在这里用一个返回 `Qwen3Attention` 的方法来替换它。
+父类构造函数建好各个块之后，子类会把每个归一化层的 $\epsilon$ 设置好；
+若检查点是未绑定（untied）的输出层，则再增加一个输出层 `lm_head`。其 `forward` 可以只对最后若干位置
+应用输出层（`logits_to_keep`）。当词表有 151,936 个词元时，若对 4,096 个词元的整段提示都计算 logits，
+在 fp32 下会占用 2.5 GB。
 
 ```{.python .input #d2l-checkpoint-swiglu-gpt}
 %%tab pytorch
@@ -371,16 +322,13 @@ class Qwen3GPT(d2l.GPT):
         return F.linear(H, self.token_emb.weight)
 ```
 
-Three further methods form the cached path, and they hold nothing new: they
-are the cache of :numref:`sec_kv-cache`, written again for the new
-attention. `init_cache` allocates keys and values for every block,
-`forward_cached` runs new tokens through the blocks with `forward_step`, and
-`generate_cached` runs the loop of that section from one prompt given as
-token ids. It draws each token with `d2l.sample_logits`, the sampler that
-this section defines further down, and it is the counterpart of the parent's
-`generate`, against which we test it next. The interface for text and for
-batches of prompts, `d2l.generate`, is built on `forward_cached` later in
-this section.
+另外三个方法构成带缓存的路径，它们并没有新东西：本质上就是 :numref:`sec_kv-cache` 中的缓存，
+只是针对新的注意力实现重写了一遍。`init_cache` 为每个块分配键和值，
+`forward_cached` 用 `forward_step` 把新词元送过各个块，
+`generate_cached` 则从给定的词元 id 提示出发，运行该小节中的循环。
+它用 `d2l.sample_logits`（本节后面定义的采样器）抽取每个词元，
+并与父类的 `generate` 相对应，我们接下来会用它来做测试。面向文本和批量提示的接口 `d2l.generate`
+会在本节后面基于 `forward_cached` 构建。
 
 ```{.python .input #d2l-checkpoint-cached-path}
 %%tab pytorch
@@ -430,17 +378,13 @@ def generate_cached(self, prefix, num_tokens, temperature=1.0, top_k=None):
     return list(prefix) + torch.cat(tokens).tolist()
 ```
 
-Does the subclass still compute what `d2l.GPT` computes? Let us start with
-the one case that we can check exactly, before anything is downloaded: with
-every Qwen3 setting switched off, the subclass should be the book's model.
-The cell copies the weights of a small `d2l.GPT` into a `Qwen3GPT` with the
-book's settings, splitting the fused `W_qkv` by rows. It then makes three
-comparisons: the logits of the two models, the cached path of the port
-against its full forward pass, and the greedy continuations that the two
-models write. For the logits we expect agreement to rounding or better: the
-products by `W_q`, `W_k` and `W_v` are row blocks of the product by `W_qkv`,
-and every other operation is the same. The cached path evaluates attention
-in another order, so rounding error is the most we can ask of it.
+这个子类是否仍然计算 `d2l.GPT` 所计算的函数？让我们从唯一可以精确检验的情形开始，
+在下载任何东西之前：当关闭所有 Qwen3 特有的设置时，该子类应当就是书中的模型。
+单元格把一个小型 `d2l.GPT` 的权重复制到具有书中设置的 `Qwen3GPT` 中，
+并按行拆分融合的 `W_qkv`。然后进行三项对比：两个模型的 logits、移植版带缓存路径与完整前向的对比，
+以及两个模型写出的贪心续写。对于 logits，我们期望达到舍入误差级别或更好：
+按 `W_q`、`W_k`、`W_v` 乘法得到的结果正是按 `W_qkv` 乘法得到结果的行块，其他运算都相同。
+带缓存路径中注意力的求值顺序不同，因此最多只能要求舍入误差量级的一致。
 
 ```{.python .input #d2l-checkpoint-generalization}
 %%tab pytorch
@@ -475,17 +419,12 @@ print(f'same greedy tokens: {same_greedy}')
 assert full <= 1e-5 and cached <= 1e-5 and same_greedy
 ```
 
-The logits agree to the last bit, the cached path to better than a
-millionth of a logit, and both models write the same tokens. `Qwen3GPT`
-generalizes the book's model and does not replace it: code written for
-`d2l.GPT` in earlier chapters runs on it.
+logits 达到了逐位一致，带缓存路径与完整前向的偏差小于百万分之一的 logit，并且两个模型写出的词元完全相同。
+`Qwen3GPT` 是对书中模型的推广，而不是替代：先前章节为 `d2l.GPT` 编写的代码仍可在其上运行。
 
-The arguments of the constructor come from the configuration file of the
-checkpoint. `qwen3_gpt_kwargs` translates its field names into ours. Just as
-important, it refuses what the port does not implement: settings that
-Qwen3-0.6B does not use, such as a sliding window or attention biases, and
-the mixture-of-experts and Qwen3.5 members of the family. A port that
-ignores a field it does not know is wrong without notice.
+构造函数的参数来自检查点的配置文件。`qwen3_gpt_kwargs` 把其字段名翻译成我们使用的名称。
+同样重要的是，它会拒绝本移植尚未实现的设置：例如 Qwen3-0.6B 不使用的滑动窗口或注意力偏置，
+以及该家族中的混合专家（MoE）版本和 Qwen3.5 系列成员。一个忽略未知字段的移植，很可能在不知不觉中出错。
 
 ```{.python .input #d2l-checkpoint-gpt-kwargs}
 %%tab pytorch
@@ -525,12 +464,10 @@ def qwen3_gpt_kwargs(cfg):
         max_len=c['max_position_embeddings'], bias=False)
 ```
 
-The first test against the release is the parameter count, and we can
-obtain it in three ways. We count the parameters of the port. We compute
-the count from the configuration, with the `d2l.config_params` of
-:numref:`sec_lm_hf_models`. And we sum the shapes that the file header
-lists. The file of Qwen3-0.6B stores its output layer as a copy of the
-embedding, which we subtract. Qwen3-8B has an output layer of its own.
+与已发布版本的第一次对照是参数数量，我们可以用三种方式得到它。首先计算移植模型的参数数量；
+其次用 :numref:`sec_lm_hf_models` 中的 `d2l.config_params` 从配置计算数量；
+再者对文件头中列出的各张量形状求和。Qwen3-0.6B 的文件把输出层存成了嵌入层的副本，我们要把它减去；
+Qwen3-8B 则有独立的输出层。
 
 ```{.python .input #d2l-checkpoint-param-count}
 %%tab pytorch
@@ -557,46 +494,35 @@ for name, c, hdr in (('0.6B', cfg, header), ('8B', cfg_8b, header_8b)):
     assert counts[0] == counts[1] == counts[2]
 ```
 
-The three counts agree to the last parameter for both checkpoints. This is
-a weaker statement than it sounds, since a matrix and its transpose count
-alike. Whether every tensor has the right shape, and whether the right
-numbers reach the right places, is the business of the weight map.
+两种检查点上，这三种计数都一致到最后一个参数。但这句话听起来比实际更强：因为一个矩阵和它的转置计数是一样的。
+每个张量的形状是否都正确、正确的数值是否进入了正确的位置，才是权重映射要解决的问题。
 
-## The Weight Map
+## 权重映射
 :label:`subsec_lm_port_name_map`
 
-For GPT-2, the map from the released file to our model was a dictionary of
-names and one rule, a transpose (:numref:`subsec_gpt-loading`). Qwen3 needs
-a dictionary of names and a permutation of four tensors per layer.
-:numref:`fig_lm_weight_map` shows both. Most of its lines are plain
-renames. The four marked tensors are the hard part of the port, because
-getting them wrong produces no error message.
+对于 GPT-2，从发布文件到我们模型的映射只是一个名称字典加上一条规则（转置）（:numref:`subsec_gpt-loading`）。
+Qwen3 则需要一个名称字典，以及每层对四个张量进行的置换。:numref:`fig_lm_weight_map` 展示了这两部分。
+其中大多数是直接重命名，四个标记的张量才是移植中最棘手的部分，因为弄错它们不会产生任何报错信息。
 
 ![The weight map from the checkpoint of Qwen3-0.6B (left) to `d2l.Qwen3GPT` (right). Most tensors are renamed. The rows of `q_proj` and `k_proj` and the gains of `q_norm` and `k_norm` are also permuted within each head (P), because Transformers rotates the coordinate pairs $(i, i + d_h/2)$ and the book rotates the pairs $(2i, 2i+1)$. The inset shows the permutation for one head of width $d_h = 8$.](../img/mdl-lm-pretrained-weight-map.svg)
 :label:`fig_lm_weight_map`
 
-### The RoPE Pairing Convention
+### RoPE 的配对约定
 
-RoPE rotates pairs of coordinates of each query and key by an angle
-proportional to the position (:numref:`subsec_pos-rope`). Which coordinates
-form a pair is a convention, and a model's weights are trained under one of
-them. The book pairs neighbors: its rotation $\mathbf{R}_t$ at position $t$
-turns the pair $(x_{2i}, x_{2i+1})$ by the angle $t\,\omega_i$. Transformers
-pairs the two halves of the vector: its rotation $\mathbf{R}'_t$ turns
-$(x_i, x_{i+d_h/2})$ by the same angle. Weights trained under one convention
-and run under the other have the wrong coordinates rotated together, and
-every shape still fits.
+RoPE 会把每个查询和键的坐标配对，并按与位置成比例的角度旋转（:numref:`subsec_pos-rope`）。
+哪些坐标组成一对是一种约定，而模型的权重是在某一种约定下训练出来的。
+书中采用相邻配对：在位置 $t$ 处的旋转 $\mathbf{R}_t$ 把 $(x_{2i}, x_{2i+1})$ 这一对旋转角度 $t\,\omega_i$。
+Transformers 则把向量的前后两半配对：其旋转 $\mathbf{R}'_t$ 把 $(x_i, x_{i+d_h/2})$ 这一对旋转同样的角度。
+在一种约定下训练的权重若在另一种约定下使用，就会把错误的坐标配对在一起旋转，而所有形状依然“看起来”都对。
 
-The remedy is to reorder the coordinates once, in the weights. Let
-$\mathbf{P}$ be the permutation that moves the two members of each
-Transformers pair next to each other, $(\mathbf{P}\mathbf{x})_{2i} = x_i$
-and $(\mathbf{P}\mathbf{x})_{2i+1} = x_{i+d_h/2}$. For $d_h = 4$ it sends
-$(x_0, x_1, x_2, x_3)$ to $(x_0, x_2, x_1, x_3)$: the Transformers pairs
-$(x_0, x_2)$ and $(x_1, x_3)$ now sit where the book expects its pairs.
-Rotating in the book's way after the permutation is then the same as
-rotating in Transformers' way before it. Since a permutation matrix is
-orthogonal, the score of a query $\mathbf{q}$ at position $s$ and a key
-$\mathbf{k}$ at position $t$ is preserved:
+补救的办法是在权重中一次性重排坐标。设 $\mathbf{P}$ 为把 Transformers
+配对的两员移到相邻位置的置换，即 $(\mathbf{P}\mathbf{x})_{2i} = x_i$
+且 $(\mathbf{P}\mathbf{x})_{2i+1} = x_{i+d_h/2}$。当 $d_h = 4$ 时，它把
+$(x_0, x_1, x_2, x_3)$ 变为 $(x_0, x_2, x_1, x_3)$：Transformers 的配对
+$(x_0, x_2)$ 和 $(x_1, x_3)$ 落到了书中期望的位置。
+置换之后按书中方式旋转，就等价于置换之前按 Transformers 的方式旋转。
+由于置换矩阵是正交的，位置 $s$ 处的查询 $\mathbf{q}$ 与位置 $t$ 处的键
+$\mathbf{k}$ 的分数保持不变：
 
 $$
 \mathbf{R}_t \mathbf{P} = \mathbf{P} \mathbf{R}'_t,
@@ -607,25 +533,24 @@ $$
 $$
 :eqlabel:`eq_lm_rope_layout`
 
-Permuted queries and keys under the book's rotation thus give the attention
-scores that Transformers computes. Since
-$\mathbf{P}\mathbf{q} = (\mathbf{P}\mathbf{W}_q)\mathbf{x}$, we obtain them
-by permuting the rows of `q_proj` and `k_proj` within each head.
+置换后的查询和键在书中的旋转下，得到的正是 Transformers
+计算的注意力分数。由于
+$\mathbf{P}\mathbf{q} = (\mathbf{P}\mathbf{W}_q)\mathbf{x}$，我们只需在
+每个头内置换 `q_proj` 与 `k_proj` 的行即可。
 
-One operation stands between the projection and the rotation, namely
-QK-norm. RMSNorm divides its input by the root mean square of the
-coordinates, which no permutation changes, and multiplies each coordinate
-by its own gain. It commutes with $\mathbf{P}$ only if the gains
-$\boldsymbol{\gamma}$ move with their coordinates,
+在投影与旋转之间还隔着一个操作，即 QK-norm。RMSNorm 将输入除以
+坐标的均方根（任何置换都不改变它），并把每个坐标乘以各自的增益。
+它仅当增益 $\boldsymbol{\gamma}$ 随坐标一起移动时才与 $\mathbf{P}$
+可交换：
 $\mathbf{P}\,\mathrm{RMSNorm}_{\boldsymbol{\gamma}}(\mathbf{x}) =
-\mathrm{RMSNorm}_{\mathbf{P}\boldsymbol{\gamma}}(\mathbf{P}\mathbf{x})$,
-so the gains of `q_norm` and `k_norm` must be permuted as well. Values are
-never rotated, and `v_proj` and `o_proj` stay as they are.
+\mathrm{RMSNorm}_{\mathbf{P}\boldsymbol{\gamma}}(\mathbf{P}\mathbf{x})$，
+因此 `q_norm` 与 `k_norm` 的增益也必须被置换。值永远不会被旋转，
+`v_proj` 与 `o_proj` 保持原样。
 
-The cell defines the index of the permutation and tests
-:eqref:`eq_lm_rope_layout` on random queries and keys with a random gain,
-against Transformers' rotation written out in four lines. As a control, the
-test is repeated with the gain left in the order of the file.
+该单元定义了置换的索引，并在带随机增益的随机查询和键上，对照
+逐行写出的 Transformers 旋转，检验了 :eqref:`eq_lm_rope_layout`。
+作为对照，
+实验还会在增益保持文件原序的情况下重复一次。
 
 ```{.python .input #d2l-checkpoint-rope-permutation}
 %%tab pytorch
@@ -664,45 +589,40 @@ print(f'max |score difference| / max |score|: rows and gain permuted '
 assert with_p <= 1e-5 and without > 1e-2
 ```
 
-The first line of the output is the index for a head of width 8, the case
-drawn in the inset of :numref:`fig_lm_weight_map`: rows 0 and 4 of the file
-become rows 0 and 1 of the port. With rows and gains permuted, the scores
-agree to fp32 rounding. With the gains forgotten, the largest difference is
-about 80% of the largest score. It is an easy mistake to make, since a
-vector of 128 gains has the same shape in either order.
+输出的第一行是头宽为 8 时的索引，即 :numref:`fig_lm_weight_map` 插图
+所画的情况：文件的第 0 和 4 行成为移植的第 0 和 1 行。行与增益都被
+置换后，分数在 fp32 舍入意义下一致。若忘记置换增益，最大差异约为
+最大分数的 80%。这是一个容易犯的错误，因为由 128 个增益组成的
+向量在两种顺序下形状相同。
 
-One consequence will matter when later chapters look inside a head. The
-query and key coordinates of the port are in the book's interleaved order,
-so they must be permuted back before they are compared with activations
-recorded from Transformers.
+后面的章节深入观察注意力头时，会用到这样一个推论。移植的查询和键
+坐标采用的是书中的交错顺序，因此在与从 Transformers 记录的激活
+比较之前，必须先把它们置换回去。
 
-### Strict Accounting and Loading
+### 严格核对与加载
 
-`map_qwen3_state_dict` turns the tensors read from the file into a state
-dictionary for `Qwen3GPT`. Its core is the table `layer`, which pairs each
-released name with ours and with a function, `keep` or `permute`. After
-applying the table, the function checks its work in both directions, and a
-`KeyError` names whatever is left over on either side. The one tensor the
-function may drop is a stored copy of the embedding named `lm_head.weight`,
-and only after verifying that it is a copy.
+`map_qwen3_state_dict` 把从文件中读出的张量变成 `Qwen3GPT` 的
+状态字典。其核心是表 `layer`，它把每个已发布的名称与我们的名称
+以及一个函数（`keep` 或 `permute`）配对。应用该表之后，函数会在
+两个方向上核对自己的工作，任何一侧剩下的东西都会以 `KeyError`
+点名。函数唯一可以丢弃的张量，是名为 `lm_head.weight` 的嵌入层
+存储副本，而且只在验证它确实是副本之后才丢弃。
 
-A PyTorch user will ask why `load_state_dict(strict=True)` does not
-suffice. It takes three comparisons to account for a checkpoint, and the
-strict load makes only the last of them.
+PyTorch 用户会问，为什么 `load_state_dict(strict=True)` 不够用。
+要对一个检查点做到心中有数，需要三组比较，而严格加载只是其中
+最后一组。
 
-1. *The file against the table: no tensor is left over.* Suppose we had
-   forgotten QK-norm in the model and in the table alike. The strict load
-   would succeed in silence. Only this check sees the two tensors per layer
-   that nobody asked for.
-1. *The table against the file: no name stays unfilled.* This catches a
-   tensor that the file lacks, as the test below shows.
-1. *The names produced against the parameters of the model.* This is the
-   strict load. The mapper cannot make this comparison itself, since it
-   builds its table from the configuration and never sees the model.
+1. *文件对表：不剩任何张量。* 假如我们在模型和表中同样忘记了
+QK-norm，严格加载仍会悄无声息地成功。只有这项检查能看见每层
+两个无人索要的张量。
+1. *表对文件：没有名称留空。* 它能抓住文件缺失的张量，如下面的
+测试所示。
+1. *生成的名称对模型的参数。* 这才是严格加载。映射器自己无法做
+这项比较，因为它根据配置构建自己的表，从不接触模型。
 
-We call the three together *strict accounting*. It is cheap, and it catches
-the commonest porting mistakes (a renamed tensor, a forgotten module, a
-layer too many) before a single number is computed.
+我们把这三者合称为*严格核对*。它代价低廉，能在算出任何一个数
+之前就抓住最常见的移植错误（重命名的张量、被遗忘的模块、
+多出的一层）。
 
 ```{.python .input #d2l-checkpoint-map-load}
 %%tab pytorch
@@ -760,16 +680,14 @@ def map_qwen3_state_dict(hf_state, cfg, rope_layout='permute'):
     return state
 ```
 
-`load_qwen3` reads the configuration and the weight files of a pinned
-revision (the library function `d2l._qwen3_files` downloads them), builds
-the model, maps the weights, and returns the model in evaluation mode. Two
-details keep it from allocating the model twice. It builds `Qwen3GPT` on
-the meta device, so the constructor initializes no weights that the next
-line would overwrite. And it loads with `assign=True`, which makes each
-parameter *be* the mapped tensor. The default would copy into the existing
-parameter, and a meta tensor has no storage to copy into. For the 8 billion
-parameters of Qwen3-8B, this avoids filling 32 GB with random numbers
-first.
+`load_qwen3` 读取固定修订版的配置和权重文件（库函数
+`d2l._qwen3_files` 负责下载），构建模型，映射权重，并返回处于
+评估模式的模型。两处细节使它不必为模型分配两次内存。它在 meta
+设备上构建 `Qwen3GPT`，因此构造函数不会初始化那些马上要被下一行
+覆盖的权重。并且它以 `assign=True` 加载，使每个参数直接*就是*
+映射后的张量。默认方式会向已有参数中拷贝，而 meta 张量没有可
+拷入的存储。对拥有 80 亿参数的 Qwen3-8B 来说，这避免了先用
+32 GB 随机数填充。
 
 ```{.python .input #d2l-checkpoint-load-qwen3}
 %%tab pytorch
@@ -805,8 +723,8 @@ def load_qwen3(model_id='Qwen/Qwen3-0.6B', revision=None, *,
     return model.eval()
 ```
 
-Before loading a model, we run the mapper on the released file of
-Qwen3-0.6B, and once more after deleting one tensor.
+在加载模型之前，我们先对 Qwen3-0.6B 的发布文件运行映射器，
+并在删除一个张量后再运行一次。
 
 ```{.python .input #d2l-checkpoint-strict-accounting}
 %%tab pytorch
@@ -826,55 +744,49 @@ except KeyError as e:
 del hf_state, state
 ```
 
-The file holds 311 tensors: 11 for each of the 28 layers, the embedding, the
-final norm, and the stored copy of the embedding, which the mapper verified
-and dropped. That leaves the 310 tensors that the port expects. With one
-`k_norm` removed, the error names the parameter that could not be filled,
-under our name and under the file's.
+文件共含 311 个张量：28 层每层 11 个、嵌入层、最终归一化层，以及
+映射器验证并丢弃的嵌入层存储副本。剩下的是移植所期望的 310 个
+张量。删去一个 `k_norm` 后，报错会点出无法填充的参数，既给出
+我们的名称，也给出文件的名称。
 
-## End-to-End Agreement
+## 端到端的一致性
 :label:`subsec_lm_port_end_to_end`
 
-The model loads. Does it compute the function that Transformers computes
-from the same file? A plausible loss and fluent text cannot tell us, since
-a port that is slightly wrong has both. So we compare logits.
+模型加载成功了。它计算的函数与 Transformers 从同一文件算出的
+函数相同吗？貌似合理的损失和流畅的文本都说明不了问题，因为
+稍有偏差的移植同样两者兼备。所以我们比较 logits。
 
-This is the longest part of the section, and three of its six steps form the
-main line. We settle what "equal" should mean and turn the answer into a
-rule, apply the rule in fp32, where rounding is small, and apply it in half
-precision, in which the weights are usually run. The other three are side
-trips. One long prompt settles the question of the two angle formulas that
-we left open, generated text is compared, and two larger models are loaded.
+这是本节最长的部分，其六个步骤中有三个构成主线。我们先确定
+“相同”应当意味着什么，并把答案化为一条规则，然后在小舍入的
+fp32 下、在权重通常运行的单精度下分别应用该规则。其余三步是
+支线：一条长提示解决了悬而未决的两种角度公式之争，接着对比
+生成的文本，并加载两个更大的模型。
 
-### A Reference and a Tolerance
+### 一个参考与一个容差
 
-Two correct implementations of one model do not produce the same
-floating-point numbers. They add in a different order, fuse different
-operations, and round in different places. The obvious check, to subtract
-the port's logits from Transformers' and to allow a small tolerance, thus
-needs a number, and a number picked by hand will not do. Take $10^{-3}$,
-which Transformers' own guide for contributors asks of a newly added model.
-We shall see that it is far too loose for fp32 and too tight for bf16. So we
-measure the tolerance instead, against a run in higher precision.
+同一模型的两个正确实现不会产生相同的浮点数。它们以不同的顺序
+相加、融合不同的操作、在不同的位置舍入。最直觉的检查——用
+Transformers 的 logits 减去移植的并允许一个小容差——因此需要一个
+数值，而手工挑的数值是站不住的。取 $10^{-3}$，这是 Transformers
+自己的贡献者指南对新加入模型的要求。我们会看到它对 fp32 过松、
+对 bf16 过紧。所以我们改为在更高精度下运行，实测这个容差。
 
-Three models, loaded from the same file, have one role each, and we keep
-their names fixed from here on. The port is our `Qwen3GPT`. The *fp64
-reference* is Transformers run in fp64, that is in double precision, with 53
-significant bits against the 24 of fp32. Its results stand in for the exact
-ones. And Transformers at the working precision, fp32 or bf16, is the
-yardstick: it shows how far a correct program may be from the fp64
-reference.
+从同一文件加载的三个模型各司一职，从现在起我们固定它们的
+名称。移植是我们的 `Qwen3GPT`。
+*fp64 参考*是以 fp64（即双精度，53 个有效位，而 fp32 是
+24 个）运行的 Transformers，其结果充当精确值的替身。
+而以工作精度（fp32 或 bf16）运行的 Transformers 则是那把
+标尺：它展示了一个正确的程序离 fp64 参考可以有多远。
 
-The yardstick needs one decision. Transformers has several implementations
-of attention, and two of them matter here. Its *eager* attention writes out
-the score matrix, the softmax and the weighted sum as separate tensor
-operations. The other is called SDPA after the function it calls,
-`F.scaled_dot_product_attention`, the fused kernel
-(:numref:`subsec_lm_hf_kernels`) that our port uses too. For the yardstick
-we take eager attention, and one reason is enough to remember: it shares no
-attention code with the port. Where the choice matters, in bf16, we print
-the result for SDPA as well. The fp64 reference alone uses SDPA, because the
-eager code computes its softmax in fp32 at any precision.
+标尺需要一个决定。Transformers 有多种注意力实现，其中两种在此
+至关重要。它的 *eager* 注意力把分数矩阵、softmax 和加权和写成
+一个个独立的张量操作。另一种因其调用的函数而得名 SDPA，即
+`F.scaled_dot_product_attention`，是移植同样使用的融合核
+（:numref:`subsec_lm_hf_kernels`）。作为标尺我们选择 eager
+注意力，一个理由就足以记住：它与移植不共享任何注意力代码。
+在这个选择至关重要的 bf16 中，我们也打印 SDPA 的结果。只有
+fp64 参考使用 SDPA，因为 eager 代码在任何精度下都以 fp32 计算
+其 softmax。
 
 ```{.python .input #d2l-checkpoint-load-models}
 %%tab pytorch
@@ -892,13 +804,13 @@ print(f'port: {d2l.num_params(ours32):,} parameters, a d2l.GPT: '
 assert d2l.num_params(ours32) == hf32.num_parameters() == 596_049_920
 ```
 
-The load reports name the attention code of each Transformers model, and
-the port has the 596,049,920 parameters that Transformers counts.
+加载报告点出了每个 Transformers 模型所用的注意力代码，移植的
+参数量与 Transformers 统计的 596,049,920 一致。
 
-Let $\mathbf{L}^{64}$ be the logits of the fp64 reference. For a working
-precision $b$, 32 for fp32 and 16 for bf16, we measure how far Transformers
-itself (subscript HF, for Hugging Face) is from them, and how far our port
-is:
+设 $\mathbf{L}^{64}$ 为 fp64 参考的 logits。对工作精度 $b$（fp32 为
+32，bf16 为 16），我们测量 Transformers 自己（下标 HF，代表
+Hugging Face）离它们有多远，
+以及我们的移植离它们有多远：
 
 $$
 e^b_\textrm{HF} = \textrm{mean}\,\bigl|\mathbf{L}^b_\textrm{HF} - \mathbf{L}^{64}\bigr|,
@@ -909,23 +821,21 @@ e^b_\textrm{ours} = \textrm{mean}\,\bigl|\mathbf{L}^b_\textrm{ours} - \mathbf{L}
 $$
 :eqlabel:`eq_lm_port_rule`
 
-The means run over all positions of a prompt and the whole vocabulary. The
-rule asks that the port be no further from the fp64 reference than
-Transformers is at the same precision, up to a factor. The factor 1.5 is a
-convention, as 5% is for significance tests.
+均值遍历一条提示的所有位置和整个词表。该规则要求：在同精度下，
+移植离 fp64 参考的距离不得超过 Transformers，最多容许一个因子。
+因子 1.5 是一个约定，正如显著性检验中的 5%。
 
-The 32 prompts are a sample, and other prompts would give another ratio
-$e^b_\textrm{ours} / e^b_\textrm{HF}$. How different could it be? We have no
-second sample, so we draw new ones from the first: 32 of our prompts, with
-replacement, 2,000 times, each time taking the same prompts for both errors.
-The central 95% of the resulting ratios is our interval. The procedure is
-called the *bootstrap* (:numref:`subsec_mdl-bootstrap`). Keeping the pairs
-together matters: both errors are large on the same prompts, and their ratio
-varies less than either (:numref:`subsec_mdl-paired-comparisons`). The rule
-*passes* only if the whole interval lies at or below 1.5, and *fails* only
-if all of it lies above. The function below is provisional;
-:numref:`sec_lm_eval_suites` treats the bootstrap properly and builds the
-version that the rest of this part uses.
+这 32 条提示是一个样本，换一批提示会给出另一个比值
+$e^b_\textrm{ours} / e^b_\textrm{HF}$。它能差多少？我们没有第二个
+样本，于是从第一个样本中重抽：对我们的 32 条提示有放回地抽取
+2,000 次，每次两个误差使用相同的提示。所得比值的中央 95% 就是
+我们的区间。这一做法称为*自助法*（bootstrap，
+:numref:`subsec_mdl-bootstrap`）。保持配对很重要：两个误差都在
+同一些提示上偏大，其比值的波动小于其中任何一个
+（:numref:`subsec_mdl-paired-comparisons`）。只有整个区间不高于
+1.5 时规则才*通过*，只有整个区间都高于它时才*失败*。下面的函数
+只是临时版本；:numref:`sec_lm_eval_suites` 会正式处理自助法，并
+构建本部分其余章节所用的版本。
 
 ```{.python .input #d2l-checkpoint-ratio-interval}
 %%tab pytorch
@@ -953,11 +863,11 @@ def rule_text(rule):
     return f'{rule.ratio:.2g} [{rule.lo:.2g}, {rule.hi:.2g}] {rule.verdict}'
 ```
 
-Four small helpers do the measuring. `logits` reads the logits of either
-kind of model, and `cached_logits` those of a Transformers model through its
-cache, a chunk of the prompt at a time. `mean_abs` computes the error of
-:eqref:`eq_lm_port_rule` for each prompt, and `batched_errors` applies it at
-a given batch size.
+四个小助手完成测量。`logits` 读取两类模型中任一类的 logits，
+`cached_logits` 则通过缓存读取 Transformers 模型的 logits，一次
+一段提示。`mean_abs` 对每条提示计算 :eqref:`eq_lm_port_rule` 的
+误差，
+`batched_errors` 在给定的批大小下应用它。
 
 ```{.python .input #d2l-checkpoint-read-logits}
 %%tab pytorch
@@ -992,12 +902,11 @@ def batched_errors(model, ref, ids, batch_size):
     return np.concatenate(e)
 ```
 
-Now the fp32 check, on the 32 prompts in batches of four. If the port is
-right, the ratio should be near 1. The cell also prints the worst single
-logit and tests whether two runs on one batch give the same bits. Then comes
-a control. How far does the ratio move under a change that leaves the model
-alone? To find out, the cell repeats the rule with the port in batches of 1,
-4 and 16.
+现在是 fp32 检验，对 32 条提示以每批四条运行。若移植正确，比值
+应接近 1。该单元还打印最差的单个 logit，并测试同一批上两次运行
+是否给出相同的比特。接下来是一个对照实验：在一个不触动模型的
+改变下，比值会移动多少？为此，该单元以批大小 1、4 和 16 重复该
+规则。
 
 ```{.python .input #d2l-checkpoint-fp32-check}
 %%tab pytorch
@@ -1034,69 +943,62 @@ if not SMALL:
                for r in rules)
 ```
 
-Both implementations are about $4\times10^{-6}$ from the fp64 reference on
-average. In the worst case a single fp32 logit of Transformers is about
-$10^{-4}$ from its fp64 value, and the largest difference between a logit
-of the port and the same logit of Transformers is of that size as well. The
-port passes, and it is deterministic: two runs on the same batch give the
-same bits.
+两种实现平均都在 fp64 参考的 $4\times10^{-6}$ 之内。最坏情况下，
+Transformers 的单个 fp32 logit 距其 fp64 值约 $10^{-4}$，移植的
+logit 与 Transformers 同一 logit 的最大差异也是这个量级。移植
+通过了检验，而且是确定性的：在同一批上运行两次，得到的
+是相同的比特。
 
-The table answers the question about batching, and the answer is a warning.
-Its left column changes only how the port's prompts are batched, with
-Transformers kept in batches of four, and the ratio moves from about 0.8 to
-about 1.2, although the model is the same. A matrix product of another shape
-is carried out by another sequence of additions, and its rounding errors
-differ :cite:`He.2025`. Here even their size differs: the port's error is
-about a fifth smaller with one prompt at a time than with four, and about a
-fifth larger with sixteen, for reasons that we have not traced. The
-intervals in that column are a few hundredths wide. They could not have
-warned us, because they were built from the choice of prompts. An interval
-answers the question it was built for and no other.
+表格回答了批处理的问题，而答案是一个警告。它的左列只改变移植
+提示的分批方式，Transformers 仍保持每批四条，比值却从约 0.8
+移动到约 1.2，尽管模型是同一个。形状不同的矩阵乘积由不同的
+加法序列执行，其舍入误差各不相同 :cite:`He.2025`。这里连误差的
+大小都不同：一次一条提示时移植的误差比四条时小约五分之一，
+十六条时则大约五分之一，原因我们尚未查明。那一列的区间只有
+百分之几宽。它们本警告不了我们，因为它们是由提示的选取构造的。
+区间只回答它为之构造的问题，别的什么也回答不了。
 
-In the right column both implementations are batched alike, and the ratio
-is about 1 at every batch size: whatever the shape of a batch does to the
-port's rounding, it does to Transformers' as well. This is how the rule
-should be applied, and how we apply it in the rest of the section. The
-factor of 1.5 then leaves ample room, whereas a correct port at 1.2 or 1.3
-would come uncomfortably close to it. Either way, the second digit of a
-ratio means little.
+在右列中，两种实现以相同方式分批，
+每个批大小下比值都约为 1：批的形状对移植的舍入做了什么，
+对 Transformers 的也同样如此。
+规则本应这样应用，本节其余部分也都是这样应用的。这样
+因子 1.5 就留有充裕余地，而一个比值为 1.2 或 1.3 的正确
+移植会逼近到令人不安的程度。
+无论如何，比值的第二位数字说明不了什么。
 
-### Rotary Angles at Long Range
+### 长距离下的旋转角度
 
-The port computes its rotary frequencies with Transformers' expression
-$1/\theta^{2i/d_h}$ and not with the book's $\theta^{-2i/d_h}$. We called
-this pedantry and promised a measurement. In fp32 the two expressions need
-not round alike, and an angle is a frequency times a position, so a
-difference in the last bit of a frequency grows with the position. The
-short prompts end at position 63. To see the effect we need the prompt of
-4,096 tokens.
+移植用 Transformers 的表达式 $1/\theta^{2i/d_h}$ 计算旋转频率，
+而不是书中的 $\theta^{-2i/d_h}$。我们曾把这称为学究气，并许诺
+要实测一次。在 fp32 中，两个表达式的舍入未必相同，
+而角度等于频率乘以位置，因此频率最后一位的差异会随位置
+增长。短提示止于位置 63。
+要看到这个效应，我们需要那条 4,096 个词元的
+长提示。
 
-The cell first counts the frequencies that differ and prints the largest
-difference in angle at three positions. It then runs the long prompt through
-the port three times, with three tables of angles. The row `transformers` of
-its output is the port as built, with Transformers' formula. The row `book`
-uses the book's formula. The row `exact` computes the angles and their
-cosines and sines in fp64 and rounds only the two finished tables to fp32.
-One would expect the most accurate angles to do best.
+该单元先统计不同的频率个数，并打印三个位置上最大的角度差。
+然后用三张不同的角度表，把长提示在移植中运行三次。输出的
+`transformers` 一行是按原样构建的移植，使用 Transformers 的
+公式；`book` 一行使用书中的公式；`exact` 一行以 fp64 计算角度
+及其正弦余弦，只在两张表算完之后才舍入到 fp32。按常理，最
+精确的角度应当表现最好。
 
-The measurement differs from that on the short prompts in two ways. First,
-there is only one long prompt, so the bootstrap cannot resample prompts. The
-rule is applied to the logits of the last 256 positions, and the items are
-16 blocks of 16 consecutive positions: blocks and not single positions,
-since the errors at neighboring positions are not independent.
+这项测量与短提示上的有两点不同。首先，
+长提示只有一条，自助法无法对提示重采样。规则应用于
+最后 256 个位置上的 logits，其条目是 16 个由 16 个连续位置
+组成的块：以块而非单个位置为单位，
+因为相邻位置的误差并不独立。
 
-Second, each variant is judged twice, and the reason is a detail of
-Transformers' Qwen3 code: it computes its rotary angles, and its RMSNorm as
-well, in fp32 whatever the precision of the model. The norm we can forget,
-since it rounds a vector in the same way at every position. The angles we
-cannot. The fp64 reference carries fp32 angles, so the first column of
-ratios measures all errors against the fp64 reference as it is, and the
-second against the same model given fp64 angles.
+其次，每个变体被评判两次，原因在于 Transformers 的 Qwen3 代码的
+一个细节：无论模型是什么精度，它的旋转角度以及它的 RMSNorm 都
+以 fp32 计算。归一化可以不管——它在每个位置上以同样的方式舍入
+一个向量；角度却不能。fp64 参考携带的是 fp32 角度，所以第一列
+比值以原样的 fp64 参考为基准测量所有误差，第二列则以同一模型
+但给定 fp64 角度为基准。
 
-One thing stays as it was. The port and Transformers in fp32 each read the
-prompt in one pass, so the two are batched alike. Only the fp64 reference
-reads it through its cache, a chunk at a time, and both errors are measured
-against that one reference, so the chunks favor neither program.
+有一点与之前一样。fp32 下的移植和 Transformers 都一次性读入
+提示，因此两者分批方式相同。只有 fp64 参考经其缓存逐段读取，
+而两个误差都以这同一个参考为基准，所以分段并不偏袒任何一方。
 
 ```{.python .input #d2l-checkpoint-long-prompt}
 %%tab pytorch
@@ -1145,48 +1047,44 @@ if long_ids is not None:  # the last 256 of 4,096 positions, 16 blocks
     del L_ours, L_hf, L64, L64_exact
 ```
 
-Of the 64 frequencies, 24 differ in the last bit. At the end of a 64-token
-prompt the angles then differ by a few millionths of a radian, which is why
-the short prompts could not tell the formulas apart. At position 4,095 the
-difference is $2.4\times10^{-4}$, and at 32,767, still inside the context of
-this model, $2\times10^{-3}$.
+64 个频率中有 24 个在最后一位上不同。
+于是在 64 个词元的提示末尾，角度只差百万分之几弧度，
+这就是短提示区分不开两个公式的原因。在位置 4,095 处差
+$2.4\times10^{-4}$；在 32,767 处——仍在此模型的上下文之内
+——差 $2\times10^{-3}$。
 
-The first column of the table is the verdict of our rule, and it turns the
-expectation upside down. With Transformers' formula the port passes at a
-ratio of about 1, as it did on the short prompts. With the book's formula it
-fails at about 2, and with the most accurate angles of the three it fails at
-about 4.5.
+表格的第一列是我们规则的判决，它把预期整个颠倒过来。用
+Transformers 的公式，移植以约 1 的比值通过，与短提示上一样。
+用书中的公式，它在约 2 处失败；而用三者中最精确的角度，它在
+约 4.5 处失败。
 
-The second column explains this odd ranking. Once the fp64 reference has
-exact angles, all three variants pass: the two formulas at a ratio of about
-1, the exact angles at about a quarter. Transformers' own fp32 error tells
-the same story from the other side. It is about $7\times10^{-6}$ against
-the fp64 reference as it is, and about $3\times10^{-5}$, more than four
-times as much, against the reference with exact angles. At 4,096 tokens,
-then, the rounding of the angles is the largest error of Transformers' fp32
-computation. The fp64 reference shares that error, so our rule cannot see
-it. And a port with any other angles, better ones included, is charged the
-whole difference as if it were a mistake of its own.
+第二列解释了这一古怪的排名。一旦 fp64 参考拥有了精确角度，三个
+变体全部通过：两个公式的比值约为 1，精确角度约为四分之一。
+Transformers 自己的 fp32 误差从另一面讲述了同一个故事。对照
+原样的 fp64 参考它约为 $7\times10^{-6}$；对照给定精确角度的
+参考则约为 $3\times10^{-5}$，是前者的四倍多。可见在 4,096 个
+词元处，角度的舍入是 Transformers fp32 计算中最大的误差。fp64
+参考分享着这一误差，所以我们的规则看不见它。而任何携带其他
+角度的移植——包括更优的角度——都会被记上这整笔差额，仿佛
+那是它自己的错误。
 
-The second function was not pedantry, then. The book's formula is no less
-accurate than Transformers'; it rounds differently. And the rule measures
-agreement with a reference implementation, its rounding habits included,
-which is not the same as accuracy. For a port, agreement is the right
-target, because any remaining difference then points to a mistake. So
-compute a port's constants with the expressions of the reference
-implementation and in its precision, however innocent a rewriting looks, and
-decide separately whether its arithmetic is the one you want.
+由此可见，第二个函数并不是学究气。书中的公式不比 Transformers
+的精确度差，只是舍入的方式不同。而规则度量的是与参考实现的
+一致性——连同其舍入习惯——这与精确度不是一回事。对移植而言，
+一致性才是正确的目标，因为如此一来，任何残余的差异都指向一个
+错误。所以要用参考实现的表达式、在其精度下计算移植的常数，
+无论一次改写看起来多么无害；至于算术方式是否如你所愿，则另行
+决定。
 
-### Half Precision
+### 半精度
 
-Released weights are stored in bf16 and usually run in bf16, so this is the
-precision in which a port must hold up. The rule is the same, with $b = 16$,
-and we should expect much larger errors, since bf16 keeps 8 significant bits
-and fp32 keeps 24 (:numref:`sec_numerics`). The cell answers three side
-questions as well. Could Transformers' fp32 logits serve in the place of the
-fp64 reference, which would spare us the fp64 run of a larger model? How far
-does batching move the ratio now? And what changes when Transformers uses
-SDPA, its default?
+已发布的权重以 bf16 存储并通常以 bf16 运行，所以移植必须经得起
+这种精度的考验。规则不变，取 $b = 16$，而且误差应当大得多，因为
+bf16 只保留 8 个有效位，而 fp32 保留 24 个
+（:numref:`sec_numerics`）。该单元还回答三个支线问题。
+Transformers 的 fp32 logits 能否代替 fp64 参考，从而省去对更大
+模型的 fp64 运行？现在批处理会使比值移动多少？当 Transformers
+使用其默认的 SDPA 时，又会有什么变化？
 
 ```{.python .input #d2l-checkpoint-bf16-check}
 %%tab pytorch
@@ -1224,53 +1122,48 @@ if not SMALL:
     assert rule16.verdict == 'passes'
 ```
 
-The errors are now a few hundredths of a logit, four orders of magnitude
-above those of fp32, and the port passes. This settles the account of the
-hand-picked tolerance of $10^{-3}$. In fp32 the worst logit of Transformers
-was ten times closer to its fp64 value than that. Here its average logit is
-fifty times further away.
+如今的误差是百分之几个 logit，比 fp32 的高出四个数量级，移植
+通过了。这一下算清了手工挑选的容差 $10^{-3}$ 的账：在 fp32 中
+Transformers 最差的 logit 距其 fp64 值比它近十倍；而在这里，其
+平均 logit 距它五十倍之远。
 
-The first side question has a plain answer. Against errors of this size,
-Transformers' fp32 logits can stand in for the fp64 reference: the port's
-error changes in the seventh digit. We use this below for a larger model.
+第一个支线问题的答案很直白。面对这种量级的误差，Transformers
+的 fp32 logits 可以顶替 fp64 参考：移植的误差只在第七位数字上
+变化。下面对更大的模型我们正是利用了这一点。
 
-The ratio is about 0.7, and batching moves it by a few hundredths. A ratio
-below 1 is no merit of the port. It shows where the two programs round.
-Eager attention writes its scores and its attention weights to memory as
-bf16 tensors, one rounding each, which a fused kernel need not do. With the
-fused kernel on both sides, that is against Transformers with SDPA, the
-ratio rises to about 0.9, so most of the distance from 1 belonged to the
-attention code. A second difference lies in RMSNorm. PyTorch's `nn.RMSNorm`
-rounds its result to bf16 once. Transformers' norm rounds the normalized
-vector and, after multiplying by the gain, rounds again. Each program is a
-legitimate bf16 evaluation of the same weights, which is why the rule is
-one-sided: it bounds how much further from the fp64 reference a port may be,
-and asks nothing of a port that is closer.
+比值约为 0.7，批处理使它移动百分之几。低于 1 的比值并不是移植
+的优点，它反映的是两个程序在哪里舍入。eager 注意力把它的分数和
+注意力权重各自舍入成 bf16 张量写入内存，而融合核不必如此。
+若两侧都用融合核，即对照使用 SDPA 的 Transformers，比值升到约
+0.9，可见距 1 的距离大半属于注意力代码。第二个差异在 RMSNorm。
+PyTorch 的 `nn.RMSNorm` 把结果舍入到 bf16 一次；Transformers 的
+归一化先舍入归一化后的向量，乘以增益之后再舍入一次。两个程序
+都是对同一组权重的合法 bf16 求值，这正是规则只设单侧的原因：
+它约束移植离 fp64 参考可以远多少，对更近的移植则不置一词。
 
-### One Decoding Loop for Every Model
+### 一个解码循环通用于所有模型
 
-Logits are compared number by number. To compare what two implementations
-*write*, one decoding loop must drive them both, or a difference in the text
-could come from the sampler and not from the model. `d2l.generate` is that
-loop. It serves the port, a Transformers model, and any module that maps
-token ids to logits, and the later sections of this chapter take their text
-from it. Prompts go in as strings, and one `Generation` record per prompt
-comes out.
+logits 是逐个数比较的。要比较两个实现*写出*的文本，就必须用
+同一个解码循环驱动它们，否则文本差异可能来自采样器而非
+模型。`d2l.generate` 就是这个循环。它服务于移植、
+Transformers 模型，以及任何把词元 id 映射到 logits 的模块，
+本章后面的各节都从这里取文本。提示以字符串传入，
+每条提示各输出一条
+`Generation` 记录。
 
-The next five cells are library code and print nothing. Only two of them
-hold an idea: a function `step` that hides how a model obtains its next
-logits, and the numbering of positions when prompts are padded on the left.
-A reader who is following the verification may pass on to the greedy
-comparison of the next subsection and come back when a later section calls
-`d2l.generate`.
+接下来五个单元是库代码，不打印任何东西。
+其中只有两处包含思想：一个隐藏模型如何取得下一步 logits 的
+函数 `step`，以及当提示被左侧填充时位置的编号方式。
+跟着验证走的读者可以先跳到下一小节的贪心对比，
+等到后面的章节再次调用 `d2l.generate` 时，
+再回过头来读它们。
 
-The sampler comes first. `truncated_probs` and `sample_logits` apply the
-temperature, top-$k$, top-$p$ and min-$p$ rules of :numref:`sec_decoding` to
-a batch of logit rows. In one respect they follow Transformers and not our
-`sample_next`. Where top-$k$ and top-$p$ are combined, top-$p$ counts
-probability mass within the top $k$ (:numref:`subsec_lm_hf_generate`),
-because the sampling settings that ship with a checkpoint are written for
-that convention.
+先看采样器。`truncated_probs` 与 `sample_logits` 把
+:numref:`sec_decoding` 的温度、top-$k$、top-$p$ 和 min-$p$ 规则
+应用于一批 logit 行。在一点上它们跟随 Transformers 而非我们的
+`sample_next`：当 top-$k$ 与 top-$p$ 组合使用时，top-$p$ 在前
+$k$ 名之内计量概率质量（:numref:`subsec_lm_hf_generate`），因为
+随检查点附带的采样设置就是按这一约定写成的。
 
 ```{.python .input #d2l-checkpoint-sampler}
 %%tab pytorch
@@ -1323,13 +1216,12 @@ def sample_logits(logits, strategy='greedy', temperature=1.0, k=None,
     return torch.searchsorted(cdf, u, right=True)[:, 0]
 ```
 
-Models differ in how the next row of logits is obtained. Each of the next
-three functions returns the logits after the prompt and a function `step`
-that maps the chosen tokens to the next logits. For our port,
-`_lm_cached_steps` fills the KV cache with the prompt and then feeds one
-token at a time. For any other module that maps token ids to logits,
-`d2l.GPT` included, `_lm_recompute_steps` runs the whole sequence again at
-every step.
+模型在如何取得下一行 logits 上各不相同。接下来三个函数各自
+返回提示之后的 logits，以及一个把所选词元映射到下一步 logits
+的函数 `step`。对我们的移植，`_lm_cached_steps` 先用提示填满
+KV 缓存，然后一次喂入一个词元。对任何其他把词元 id 映射到
+logits 的模块——包括 `d2l.GPT`——`_lm_recompute_steps` 在每一步
+都重新运行整个序列。
 
 ```{.python .input #d2l-checkpoint-generate-paths}
 %%tab pytorch
@@ -1362,12 +1254,11 @@ def _lm_recompute_steps(model, ids):
     return model(X)[:, -1], step
 ```
 
-A Transformers model brings its own cache and, unlike ours, an attention
-mask, so prompts of different lengths can share a batch. `_lm_hf_steps`
-pads them on the left, which keeps the last position of every row the one
-to predict from. Rotary positions must not shift with the padding, so the
-function numbers the positions of each row from its first real token, as
-the running count of the mask.
+Transformers 模型自带缓存，并且与我们不同，还带一个注意力掩码，
+因此不同长度的提示可以共享一个批。`_lm_hf_steps` 把它们在左侧
+填充，这使每行的最后一个位置始终是预测的位置。旋转位置不能随
+填充移动，所以该函数从每行第一个真实词元起对位置编号——即
+掩码的累计计数。
 
 ```{.python .input #d2l-checkpoint-generate-hf}
 %%tab pytorch
@@ -1398,12 +1289,10 @@ def _lm_hf_steps(model, ids, pad_id):
     return run(X), step
 ```
 
-The last two cells end a row and run the loop. `_lm_finish` records why a
-row ended. `generate` chooses the path, groups the prompts into batches (by
-equal length for a model without a mask), and runs the loop: sample,
-record, step. Library helpers that we do not show supply the defaults of
-its arguments, render chat prompts through the tokenizer's template, and
-set up the random streams.
+最后两个单元为一行收尾并驱动循环。`_lm_finish` 记录一行结束的
+原因。`generate` 选择路径，把提示分批（对不带掩码的模型按等长
+分组），并运行循环：采样、记录、前进一步。未展示的库助手提供
+其参数的默认值，经分词器的模板渲染对话提示，并设置随机流。
 
 ```{.python .input #d2l-checkpoint-finish}
 %%tab pytorch
@@ -1487,23 +1376,22 @@ def generate(model, tokenizer, prompts, max_new_tokens=None, *,
     return out
 ```
 
-### Greedy Agreement and Near-Ties
+### 贪心一致性与毫厘之差
 
-What can a comparison of greedy text add to a comparison of logits? It is
-unforgiving, since one different token changes everything after it. It is
-not sensitive, however: a token changes only where the two best candidates
-are nearly equal, and a port can be wrong without that happening often. We
-use it for two narrower purposes, to test our decoding loop against
-Transformers' own `generate` method, and to see what rounding alone does to
-a text.
+与 logits 的比较相比，贪心文本的比较还能增加什么？它毫不留情，
+因为一个不同的词元会改变其后的所有内容。但它并不灵敏：词元
+只在两个最优候选几乎相等的地方才会改变，而移植完全可能
+在它很少发生的情况下出错。
+我们用它达成两个更窄的目的：
+以 Transformers 自己的 `generate` 方法检验我们的解码循环，
+并看看单凭舍入会对文本造成什么。
 
-We generate 64 tokens from each of the 28 prompts that are text with four
-models, the port and Transformers in fp32 and in bf16. Where two
-continuations differ, the cell looks up the gap between the two largest of
-Transformers' fp32 logits at the first differing token. If the port is
-right, a difference can arise only at a *near-tie*, where this gap is of the
-size of the rounding error. In fp32 that is a gap below about $10^{-4}$,
-which is rare. In bf16 it is a gap of around 0.05, which is common.
+我们对 28 条文本提示，用四个模型——fp32 与 bf16 下的移植和
+Transformers——各生成 64 个词元。在两段续写出现分歧的地方，该
+单元查出第一个分歧词元处 Transformers 最大的两个 fp32 logits
+之间的差距。若移植正确，差异只可能出现在*毫厘之差*（near-tie）
+处，即该差距与舍入误差同一量级。在 fp32 中这是低于约 $10^{-4}$
+的差距，很少见；在 bf16 中是 0.05 左右的差距，很常见。
 
 ```{.python .input #d2l-checkpoint-greedy}
 %%tab pytorch
@@ -1560,27 +1448,25 @@ for name in ('ours32', 'ours16', 'hf16'):
         assert all(g < 10 * delta32 for g in gaps)
 ```
 
-Our loop reproduces Transformers' greedy loop on all 28 prompts, and in fp32
-the port writes the same 64 tokens as Transformers on every one. In bf16
-about half of the continuations part from the fp32 text somewhere along the
-way, for the port and for Transformers alike, and of those that part, half
-have done so within the first twenty tokens. The two counts depend on the
-batching and do not rank the implementations. What matters is the gap at the
-parting. In more than half of the cases it is smaller than the mean bf16
-logit error of 0.05, and it is never above about 0.2. A single logit can err
-by far more than the mean, as the fp32 run showed. This is the nature of
-bf16 inference: the same model, with rounding left to decide wherever two
-tokens are nearly tied. Whoever compares two bf16 runs token by token, be it
-two libraries, two batch sizes or two GPUs, should look at the gap before
-suspecting a bug.
+我们的循环在全部 28 条提示上复现了 Transformers 的贪心循环，
+且在 fp32 下移植在每一条上写出的 64 个词元都与 Transformers
+相同。在 bf16 下，约一半的续写会在中途偏离 fp32 文本，移植与
+Transformers 皆是如此，而分道的续写中又有一半在前二十个词元内
+就已分道。这两个计数取决于批处理，并不能给实现排出高下。要紧
+的是分道处的差距：在超过一半的情况中它小于 0.05 的平均 bf16
+logit 误差，且从不超过约 0.2。正如 fp32 的运行所示，单个 logit
+的误差可以远大于均值。这就是 bf16 推断的本性：同一个模型，凡
+两个词元几乎打平之处都交由舍入决断。凡逐词元比较两次 bf16
+运行的人——无论是两个库、两种批大小还是两块 GPU——都应当
+先看看差距，再去怀疑有 bug。
 
-With agreement established, we let the port answer two questions through the
-chat template, with the template's thinking mode switched off
-(:numref:`sec_lm_hf_models`). The model card recommends one set of sampling
-settings for replies with thinking and another for replies without. The
-defaults in the checkpoint's `generation_config.json` are the first set, so
-the cell passes the second itself: a temperature of 0.7, a top-$k$ of 20
-and a top-$p$ of 0.8.
+一致性确立之后，我们让移植通过对话模板回答两个问题，并关闭
+模板的思考模式（:numref:`sec_lm_hf_models`）。模型卡为带
+思考与不带思考的回复各推荐一组采样设置。检查点的
+`generation_config.json` 中的默认值是第一组，
+因此该单元自己传入第二组：
+温度 0.7、top-$k$ 为 20，
+top-$p$ 为 0.8。
 
 ```{.python .input #d2l-checkpoint-chat}
 %%tab pytorch
@@ -1597,20 +1483,19 @@ for q, g in zip(questions, generate(  # the card's settings without thinking
     print(f'  ({g.finish_reason})')
 ```
 
-The replies are fluent, and the first answers a question that we did not
-ask. Nothing tells a model of this size that we mean the cache of
-:numref:`sec_kv-cache` and not a key--value store, and a correct port
-reproduces a model's misconceptions as faithfully as its abilities.
+回答很流畅，而第一个回答其实答非所问。没有任何东西告诉这个
+规模的模型，我们指的是 :numref:`sec_kv-cache` 的缓存而非键值
+存储；而一个正确的移植，会把模型的误解连同其能力一样忠实地
+复现出来。
 
-### Larger Checkpoints
+### 更大的检查点
 
-The same loader serves other members of the family. For Qwen3-1.7B-Base we
-repeat the bf16 rule with Transformers' fp32 logits in the place of the
-fp64 reference, which the bf16 result above permits. Qwen3-8B, with 16 GB
-of bf16 weights, is more than we want to load here, but its structure can
-be tested without its values. We create meta tensors with the shapes that
-the file headers list, map them, and assign them to a `Qwen3GPT` built from
-its configuration.
+同一个加载器也服务于这个家族的其他成员。对 Qwen3-1.7B-Base，
+我们用 Transformers 的 fp32 logits 代替 fp64 参考来重复 bf16
+规则——上面的 bf16 结果允许这样做。Qwen3-8B 带有 16 GB 的
+bf16 权重，超出了我们想在此加载的规模，但它的结构可以在不碰其
+数值的情况下接受检验。我们按文件头列出的形状创建 meta 张量，
+映射它们，并把它们赋给一个由其配置构建的 `Qwen3GPT`。
 
 ```{.python .input #d2l-checkpoint-ladder}
 %%tab pytorch
@@ -1648,48 +1533,41 @@ print(f'Qwen3-8B dry run: {len(meta)} tensors consumed, {len(state_8b)} '
 assert len(meta) == len(state_8b) and hasattr(port_8b, 'lm_head')
 ```
 
-The 1.7B model passes at a ratio of about 0.9 against eager attention. For
-the 0.6B model the same comparison gave about 0.7. We have not pursued the
-difference; the rule is one-sided and does not ask. The dry run of the 8B
-model consumes all 399 tensors, its separate output layer among them. A dry
-run proves that names and shapes fit. It proves nothing about values, and a
-forgotten permutation would pass it.
+1.7B 模型以约 0.9 的比值通过了对照 eager 注意力的检验。对 0.6B
+模型，同样的对比给出约 0.7。我们未曾深究这一差异；规则是单侧
+的，它不会追问。8B 模型的干运行消费了全部 399 个张量，其独立的
+输出层也包括在内。干运行能证明名称与形状都吻合，却证明不了
+任何关于数值的事，一个被遗忘的置换也能通过它。
 
-## Localizing a Failing Port
+## 定位一个失败的移植
 :label:`subsec_lm_port_layerwise`
 
-Suppose the logit rule had failed. It would have told us that something is
-wrong, somewhere among 310 tensors and a dozen settings. A transformer is a
-sequence of layers, however, and an error cannot appear before the layer
-that causes it. Comparing the intermediate results of the port with those
-of the fp64 reference, in the order of execution, finds that layer.
+假设 logit 规则失败了。它只能告诉我们有问题，藏在 310 个张量和
+十几项设置的某处。然而 transformer 是一个层序列，误差不可能在
+造成它的那一层之前出现。按执行顺序把移植的中间结果与 fp64
+参考的相比较，就能找出那个层。
 
-### Relative Error per Layer
+### 每层的相对误差
 
-We record four tensors in every block, in the order in which they are
-computed: the output of attention (`attn_out`), the residual stream once
-that output has been added (`resid_mid`), the output of the feed-forward
-network (`mlp_out`), and the stream after the block (`resid_post`).
-`collect_hiddens` captures them with forward hooks, and `layer_errors`
-computes the relative error $\|\mathbf{A} - \mathbf{A}^{64}\|_F /
-\|\mathbf{A}^{64}\|_F$ of each captured tensor $\mathbf{A}$ against the fp64
-reference $\mathbf{A}^{64}$, for every prompt, layer and capture point. The
-measure is relative because the stream grows by orders of magnitude from the
-first block to the last.
+我们在每个块中按计算顺序记录四个张量：注意力的输出
+（`attn_out`）、加上该输出之后的残差流（`resid_mid`）、前馈网络
+的输出（`mlp_out`），以及块之后的流（`resid_post`）。
+`collect_hiddens` 用前向钩子捕获它们，`layer_errors` 对每条提示、
+每个层和每个捕获点，计算每个被捕获张量 $\mathbf{A}$ 相对 fp64
+参考 $\mathbf{A}^{64}$ 的相对误差 $\|\mathbf{A} - \mathbf{A}^{64}\|_F /
+\|\mathbf{A}^{64}\|_F$。这一度量是相对的，因为流从第一个块到最后
+一个块会增长几个数量级。
 
-The norm runs over positions 1 to $T-1$. Position 0 is left out for two
-reasons. First, the first token is the attention sink of
-:numref:`subsec_kv-cache-sinks`, the position on which heads place their
-weight when they find nothing to read, and in this model its hidden state
-is, in most blocks, so much larger than every other that it alone would
-decide the Frobenius norm. Second, the first token attends only to itself,
-so its attention output does not depend on queries or keys, and a bug in
-either leaves it exact.
+范数在位置 1 到 $T-1$ 上取。位置 0 被排除，有两个原因。其一，
+第一个词元是 :numref:`subsec_kv-cache-sinks` 所说的注意力汇
+（attention sink），是各头在无物可读时倾注其权重的位置，在这个
+模型的大多数块中，它的隐藏状态远大于其他所有位置，单凭它就能
+左右 Frobenius 范数。其二，第一个词元只注意它自己，其注意力
+输出不依赖查询或键，二者之中任何一处的 bug 都不会影响它。
 
-One definition remains, and it is the one to remember. `first_divergence`
-returns the first layer and capture point, in execution order, at which the
-median error over the prompts exceeds ten times a *floor*: the error that a
-correct implementation has at the same point and the same precision.
+还剩一个定义，也是最该记住的一个。`first_divergence` 返回执行
+顺序中第一个使提示上的中位误差超过某个*地板*十倍的层和捕获点：
+地板即正确实现在同一点、同精度下的误差。
 
 ```{.python .input #d2l-checkpoint-hooks}
 %%tab pytorch
@@ -1757,15 +1635,13 @@ def first_divergence(errors, floor, factor=10.0):
     return int(layer), _HIDDEN_POINTS[point]
 ```
 
-For the correct port we expect no divergence: its error should be of the
-size of Transformers' own at every layer. The cell measures both
-implementations at both precisions. It prints the error of the stream after
-five of the 28 blocks, and then the range, over all layers and capture
-points, of the ratio between the port's median error and that of
-Transformers. Where the ratio leaves the band from 0.5 to 2, a factor of two
-either way, the line names the layers and the side on which they fall. As
-before, the port is also run in batches of 1 and 16 and, in bf16, compared
-with Transformers with SDPA.
+对正确的移植，我们预期没有发散：它的误差应当在每一层都与
+Transformers 自身的相当。该单元在两种精度下测量两个实现。它
+打印 28 个块中五个块之后的流的误差，然后打印所有层和捕获点上
+移植中位误差与 Transformers 中位误差之比的范围。凡比值离开
+0.5 到 2 这个带（上下各两倍）之处，该行会点名这些层及其偏向的
+一侧。与之前一样，移植也以批 1 和 16 运行，并在 bf16 下与使用
+SDPA 的 Transformers 比较。
 
 ```{.python .input #d2l-checkpoint-layer-errors}
 %%tab pytorch
@@ -1822,50 +1698,43 @@ print('bf16, Transformers with SDPA:   '
       + ratio_range(err['ours16'], err_sdpa16))
 ```
 
-In fp32 both implementations stay near $10^{-6}$ from the first block to
-the last, and their ratio stays inside the band at every layer, capture
-point and batch size. The port agrees with Transformers all the way
-through.
+在 fp32 下，两种实现从第一个块到最后一个块都保持在 $10^{-6}$
+附近，其比值在每一层、每个捕获点和每个批大小下都待在带内。
+移植自始至终与 Transformers 一致。
 
-In bf16 the errors are near $10^{-2}$, and at every layer the port's error
-is the smaller one: about half of that of Transformers' eager code in the
-first layers, at some capture points just under half, and about three
-quarters in the last. The first layers are thus the ones that the output
-lists as below 0.5. The list is no alarm. In these layers the port is
-closer to the fp64 reference than eager attention is, as it was in the bf16
-logits, and for the same reasons. Against Transformers with SDPA, every
-ratio lies between about 0.85 and 0.95. At every layer, then, the bf16 port
-is no further from the fp64 reference than either of Transformers' two
-implementations of attention.
+在 bf16 下误差接近 $10^{-2}$，且在每一层都是移植的误差更小：
+前几层约为 Transformers eager 代码的一半，某些捕获点略低于
+一半，最后一层约为四分之三。输出把它列为低于 0.5 的，正是这些
+前几层。这个清单并不是警报。在这些层中，移植比 eager 注意力更
+接近 fp64 参考，正如 bf16 logits 中那样，原因也相同。对照使用
+SDPA 的 Transformers，每个比值都落在约 0.85 到 0.95 之间。于是
+在每一层，bf16 移植离 fp64 参考都不比 Transformers 的两种注意力
+实现更远。
 
-The fp32 lines of the output do a second job, and for what follows it is
-the more important one. Whoever holds a failing port has no correct port on
-which to measure a floor. Luckily, Transformers in fp32 is at hand, and at
-every layer and capture point its error against the fp64 reference is
-within a factor of two of the correct port's, however the prompts are
-batched. Transformers itself can serve as the floor.
+输出的 fp32 各行还承担第二项工作，而对后文来说它是更重要的一
+项。手握失败移植的人，并没有正确的移植可用来测量地板。所幸
+fp32 下的 Transformers 触手可及，而且无论提示如何分批，它在每
+一层、每个捕获点上对照 fp64 参考的误差都在正确移植的两倍
+之内。Transformers 自己就可以充当地板。
 
-### Five Porting Bugs
+### 五个移植 bug
 
-To see the method at work we need ports that fail. We make five, each by
-one small change that a tired programmer could make, and each chosen so
-that strict accounting cannot see it. Every tensor is still consumed, and
-every shape still fits.
+要看这种方法如何工作，我们需要会失败的移植。我们制造五个，每个
+只靠一个疲惫的程序员可能犯下的小改动，且每一个都选得让严格
+核对看不出来。每个张量仍被消费，每个形状仍然吻合。
 
-- **B1** skips the RoPE permutation of :eqref:`eq_lm_rope_layout`.
-- **B2** leaves the RoPE base at the book's $10^4$.
-- **B3** swaps the gate and up projections of every feed-forward network,
-  two matrices of the same shape.
-- **B4** enumerates the layers in the order in which their names sort as
-  strings, so that `layers.10` follows `layers.1` and block 2 receives the
-  weights of layer 10.
-- **B5** leaves $\epsilon$ at the book's $10^{-5}$ in every norm.
+- **B1** 跳过 :eqref:`eq_lm_rope_layout` 的 RoPE 置换。
+- **B2** 把 RoPE 基数留在书中的 $10^4$。
+- **B3** 互换每个前馈网络的门控和上投影，
+两个形状相同的矩阵。
+- **B4** 按名称按字符串排序的顺序枚举各层，于是 `layers.10` 跟在
+`layers.1` 之后，块 2 得到的是层 10 的权重。
+- **B5** 在每个归一化层中把 $\epsilon$ 留在书中的 $10^{-5}$。
 
-Forgetting QK-norm altogether is not on the list, because accounting
-rejects it at once, as we saw: the gains of `q_norm` and `k_norm` would be
-left unconsumed. The cell builds each variant as a state dictionary and a
-set of changed constructor arguments, next to the correct port, which the
-tables call *clean*.
+彻底忘记 QK-norm 不在清单之内，因为正如所见，核对会立刻拒绝
+它：`q_norm` 与 `k_norm` 的增益会留在那里无人消费。该单元把每个
+变体构建为一个状态字典加一组改动后的构造参数，与正确移植
+并列；表格把后者称为*干净的*（clean）。
 
 ```{.python .input #d2l-checkpoint-bug-states}
 %%tab pytorch
@@ -1909,22 +1778,19 @@ bugs = {  # name: (state dict, changed arguments of Qwen3GPT)
 del hf_state
 ```
 
-Where should each bug first show? B1 and B2 act in the first attention
-layer, and B5 in the norm just before it, so all three should diverge at
-the attention output of block 0, the first point that we capture. B3 leaves
-attention alone, so it should first diverge at the third capture point of
-block 0, the output of the feed-forward network. B4 is the instructive one:
-blocks 0 and 1 hold the right weights, so this port should be clean to the
-last bit until the attention of block 2.
+每个 bug 应当最先在哪里显形？B1 和 B2 作用于第一个注意力层，
+B5 作用于其前的归一化层，因此三者都应当在第 0 块的注意力输出
+处发散，那是我们捕获的第一个点。B3 不碰注意力，所以它应当最先
+在第 0 块的第三个捕获点——前馈网络的输出——处发散。B4 是最有
+启发性的：块 0 和 1 持有正确的权重，因此这个移植应当精确到最后
+一位，直到块 2 的注意力为止。
 
-For each variant the cell reports the first divergence and the error there
-as a multiple of the floor. We do own a correct port, so the cell takes its
-fp32 error as the floor. A porter would take that of Transformers, so the
-cell repeats the search with that floor and counts the ports for which the
-answer stays the same. The table adds the verdicts of the two logit rules.
-Its last column answers a question of its own: at how many of the 2,048
-positions of the 32 prompts is the variant's most likely next token that of
-the fp64 reference?
+对每个变体，该单元报告首次发散的位置及该处误差相对地板的
+倍数。我们确实拥有一个正确的移植，所以该单元取它的 fp32 误差
+作为地板。移植者则会取 Transformers 的，因此该单元以那个地板
+重复搜索，并统计答案保持不变的移植个数。表格附上两条 logit
+规则的判决。它的最后一列自问一问：在 32 条提示的 2,048 个位置
+中，变体的最可能下一词元与 fp64 参考一致的有多少个？
 
 ```{.python .input #d2l-checkpoint-bugs}
 %%tab pytorch
@@ -1979,44 +1845,41 @@ if not SMALL:  # the clean port passes both logit rules, B1-B4 fail both
                if name[:2] in ('B1', 'B2', 'B3', 'B4') for r in f['rules'])
 ```
 
-Every prediction holds. Each bug first diverges where it first acts, and its
-error at that point is four to six orders of magnitude above the clean
-port's. Neither the threshold of ten nor the floor is therefore a delicate
-choice. In particular, the floor that a porter has serves as well: with
-Transformers in fp32 in the place of the clean port, the output reports the
-same first divergence for all six ports, the clean port's "none" among
-them. It could hardly be otherwise. Transformers in fp32 was within a factor
-of two of the clean port at every layer, and a factor of two cannot matter
-against four orders of magnitude. The first four bugs also fail both logit
-rules, the fp32 rule at ratios above $10^5$ and the bf16 rule at ratios from
-11 to 77.
+每个预言都成立。每个 bug 都在它首次起作用之处最先发散，且其
+误差在该处比干净移植高四到六个数量级。因此，无论是十倍这个
+阈值还是地板，都不是微妙的选择。尤其移植者手头那个地板同样
+好用：以 fp32 下的 Transformers 代替干净移植，输出为全部六个
+移植——包括干净移植的“无处”——报告了相同的首次发散位置。事情
+不可能不是这样：fp32 下的 Transformers 在每一层都在干净移植的
+两倍之内，而面对四个数量级，两倍根本无关紧要。前四个 bug 也
+在两条 logit 规则上双双失败，fp32 规则下比值高于 $10^5$，bf16
+规则下比值在 11 到 77 之间。
 
-The last column shows how little a text can prove. With the wrong RoPE base,
-B2 still agrees with the fp64 reference on the most likely next token at
-four positions in five. Judged by a handful of sampled sentences, such a
-port could easily pass. B5 disagrees at fewer than ten of the 2,048
-positions, hardly more often than the clean port. Fluent text shows that
-most of a port is right, and a port has to be right in all of it.
+最后一列显示了文本能证明的东西何其少。带着错误的 RoPE 基数，
+B2 在五分之四的位置上，其最可能下一词元仍与 fp64 参考一致。
+若只凭少数采样句子评判，这样的移植很容易通过。B5 在 2,048 个
+位置中只有不到十个不一致，几乎不比干净移植更频繁。流畅的文本
+表明移植的大部分是对的，而移植必须处处都对。
 
-### Limits of a Logit Check
+### Logit 检验的局限
 
-B5 differs from the other bugs. The fp32 rule rejects it at a ratio of
-about 2,000. The bf16 rule accepts it at a ratio of 0.77, next to the 0.73
-of the clean port. Why is a wrong $\epsilon$ invisible in bf16, and why
-does it matter at all, given that $\epsilon$ is a small number added for
-numerical safety?
+B5 与其他 bug 不同。fp32 规则在约 2,000 的比值处拒绝它。bf16
+规则在 0.77 的比值处接受它，旁边是干净移植的 0.73。为什么错误
+的 $\epsilon$ 在 bf16 中不可见？既然 $\epsilon$ 只是为数值安全
+而加的一个小数，它又为什么重要？
 
-RMSNorm divides its input $\mathbf{x}$ by $\sqrt{m + \epsilon}$, where $m$
-is the mean square of the coordinates of $\mathbf{x}$. Replacing $\epsilon$
-by $\epsilon'$ rescales the output by
-$\sqrt{(m + \epsilon)/(m + \epsilon')}$. For $m \gg \epsilon'$ this is a
-relative change of about
+RMSNorm 将输入 $\mathbf{x}$ 除以 $\sqrt{m + \epsilon}$，其中 $m$
+是 $\mathbf{x}$ 各坐标的均方。把 $\epsilon$ 换成 $\epsilon'$ 会把
+输出按 $\sqrt{(m + \epsilon)/(m + \epsilon')}$ 重新缩放。当
+$m \gg \epsilon'$ 时，这是一个约为
 
 $$\frac{\epsilon' - \epsilon}{2m}.$$
 
-A wrong $\epsilon$ is harmless where the input is large and matters where
-it is small. The cell prints $m$ at the input of every norm of the first
-and the last block, and with it the numbers needed to judge B5.
+的相对变化。
+
+错误的 $\epsilon$ 在输入大的地方无害，在输入小的地方要紧。该
+单元打印第一个和最后一个块中每个归一化层输入处的 $m$，以及
+评判 B5 所需的那些数字。
 
 ```{.python .input #d2l-checkpoint-b5}
 %%tab pytorch
@@ -2053,33 +1916,29 @@ print(f"B5's bf16 logit error against the clean port's: {ratio - 1:+.0%} "
       f'[{lo - 1:+.0%}, {hi - 1:+.0%}]')
 ```
 
-The first norm of the model reads token embeddings, whose mean square is
-$7.3\times10^{-4}$. There the formula gives
-$4.5\times10^{-6} / 7.3\times10^{-4} \approx 0.6\%$, and the measured error
-of the stream after block 0 is 0.45%, of the size predicted. In the last
-block, $m$ is a few hundred and the formula gives about $10^{-8}$, less
-than one fp32 rounding. The wrong $\epsilon$ does its damage at the
-entrance of the network, where the stream is still small, and the later
-blocks carry the damage along. This is where the comparison layer by layer
-had found it: B5 first diverges at the attention output of block 0, the
-first point that we capture after `norm1`.
+模型的第一个归一化层读入的是词元嵌入，其均方为
+$7.3\times10^{-4}$。在那里公式给出
+$4.5\times10^{-6} / 7.3\times10^{-4} \approx 0.6\%$，而实测的块 0
+之后流的误差是 0.45%，与预测的量级相符。在最后一个块中，$m$ 是
+几百的量级，公式给出约 $10^{-8}$，不足一次 fp32 舍入。错误的
+$\epsilon$ 在网络的入口——流还很小的地方——造成伤害，其后的块
+则把这份伤害带了下去。逐层比较正是在这里发现它的：B5 最先在
+块 0 的注意力输出处发散，那是我们在 `norm1` 之后捕获的
+第一个点。
 
-Now compare with rounding. One bf16 rounding changes a number by up to
-$2^{-8} \approx 0.4\%$, and the clean port in bf16 is 0.5% from the fp64
-reference after block 0 and 1% after block 27. The error of B5 is as large
-as that at the first block and smaller at the last. In its bf16 logits, B5
-is about 6% further from the fp64 reference than the clean port, with an
-interval that excludes zero. The bug can thus be detected in bf16, but only
-by someone who already owns a correct port to compare with, and such a
-person has no bug to find. Against Transformers, batching alone moved a
-correct port between 0.71 and 0.76, and a ratio of 0.77 raises no
-suspicion. We said that the second digit of a ratio means little. Here it
-would have to carry the whole verdict.
+现在与舍入比较。一次 bf16 舍入至多把一个数改变
+$2^{-8} \approx 0.4\%$，而 bf16 下的干净移植在块 0 之后距 fp64
+参考 0.5%，块 27 之后 1%。B5 的误差在第一个块与此相当，在最后
+一个块则更小。在其 bf16 logits 中，B5 距 fp64 参考比干净移植远
+约 6%，且区间不含零。因此这个 bug 在 bf16 中是可检出的，但只对
+已经拥有一个正确移植可资比较的人而言——而这样的人手里没有
+bug 可找。对照 Transformers 时，仅批处理就能让一个正确移植在
+0.71 与 0.76 之间移动，0.77 的比值引不起怀疑。我们说过，比值的
+第二位数字说明不了什么。在这里，它却要独自扛起整个判决。
 
-Where do the six ports lie between the fp32 error and the bf16 error of a
-correct implementation? The last cell draws the error of the stream after
-each block, for the two precisions on the left and for the bugs on the
-right, on one scale.
+六个移植分布在正确实现的 fp32 误差与 bf16 之间的什么位置？最后
+一个单元在同一尺度下画出每个块之后流的误差，左边是两种精度，
+右边是各个 bug。
 
 ```{.python .input #d2l-checkpoint-divergence-plot}
 %%tab pytorch
@@ -2108,193 +1967,87 @@ with d2l.plt.rc_context({'legend.fontsize': 'small'}):
                   handlelength=1.3)  # above the panel, clear of the curves
 ```
 
-Black curves belong to a correct implementation in fp32 and gray ones to a
-correct implementation in bf16, in both panels. On the left, the port
-(solid) and Transformers with eager attention (dashed) coincide in fp32 and
-lie close together in bf16. On the right, the black and the gray curve are
-the clean port once more, and the bugs are in color. B1, B2 and B3 are far
-above both from the first block on, and B3 ends above 100. The stream it
-produces is by then more than a hundred times larger than the one it should
-reproduce. B4 follows the black curve for two blocks and then leaves it. B5
-runs nearly flat, thousands of times above the black curve. The gray curve
-is the one to compare it with. B5 starts at its height and ends about five
-times below it: at no depth does the wrong $\epsilon$ rise above the
-rounding error of a correct bf16 run.
+黑色曲线属于 fp32 下的正确实现，灰色曲线属于 bf16 下的正确
+实现，两幅图皆然。左图中，移植（实线）与使用 eager 注意力的
+Transformers（虚线）在 fp32 下重合，在 bf16 下也相距不远。右图
+中，黑色与灰色曲线再次是干净移植，各 bug 以彩色绘出。B1、B2
+和 B3 从第一个块起就远高于两者，B3 最终高于 100。到那时，它
+产生的流比它本应复现的流大一百倍以上。B4 沿黑色曲线走了两个
+块然后离开。B5 几乎走平，高出黑色曲线数千倍。要与之比较的是
+灰色曲线：B5 起点在它的高度，终点约在它下方五倍处——在任何
+深度上，错误的 $\epsilon$ 都不会超过一次正确的 bf16 运行的舍入
+误差。
 
-Should we care about an error that is no larger than the rounding of a
-correct run? A reader who only samples text in bf16 need hardly care, and it
-would be wrong to pretend otherwise. But rounding has no preferred
-direction, and the wrong $\epsilon$ has one: it shortens the output of the
-first norm for every token and in every run, by about half a percent.
-Whoever runs the weights in fp32 carries an error 2,000 times that of a
-correct port. And whoever averages over many prompts to measure a small
-effect, say what quantization costs a model, averages much of the rounding
-away and keeps the bias. The cell on B5 did just that when it resolved a
-difference of 6% beneath rounding many times larger. So check a port in fp32
-against fp64, even a port that will only ever run in bf16. Half precision is
-good enough to run a model and too coarse to check one.
+一个不大于正确运行之舍入的误差，我们该在意吗？只在 bf16 下采样
+文本的读者几乎不必在意，装作在意反而是错的。但舍入没有偏好的
+方向，而错误的 $\epsilon$ 有：它在每一次运行中都把第一个归一化
+层的输出缩短约半个百分点，对每个词元皆然。以 fp32 运行权重的
+人背负的误差是一个正确移植的 2,000 倍。而想测量某个小效应——
+比如量化给模型带来多大代价——而在许多提示上取平均的人，会把
+大部分舍入平均掉，却把偏差留下来。B5 那个单元正是这样做的：
+它在多次放大的舍入之下分辨出了一个 6% 的差异。所以要用 fp32
+对照 fp64 来检验移植，哪怕它将只在 bf16 下运行。半精度足以运行
+一个模型，却不足以检验一个模型。
 
-With the port verified, the model holds no more surprises of our own
-making. What it writes is decided by its weights and by the tokens it is
-given to read. How much of what we would call a model's ability is decided
-by the latter, the prompt, is the next question.
+移植验证完毕之后，这个模型不再有来自我们自己这边的意外。它
+写出什么，由它的权重和交给它读的词元决定。我们所谓模型能力中
+有多大份额由后者——提示——决定，是下一个问题。
 
-## Summary
+## 小结
 
-Later chapters fine-tune, quantize and take apart Qwen3 models inside the
-book's own code, so this section made sure that the code computes the
-released model and not a near relative of it. A port is a list of
-differences from `d2l.GPT`, turned into subclasses, and a weight map with
-strict accounting. For Qwen3 the map includes a permutation between two
-pairings of rotary coordinates. Whether the port computes the right function
-is decided against Transformers in fp64. The port may be no further from
-this reference than 1.5 times the error of Transformers at the working
-precision, with both programs batched alike. Matching a reference
-implementation includes matching its rounding, down to the expression for
-the rotary frequencies. Qwen3-0.6B passes in fp32 and in bf16, in its logits
-and at every layer. Its greedy text in fp32 is that of Transformers on all
-28 prompts, and in bf16 the texts part where two tokens are nearly tied. A
-failing port is localized by the first layer at which its error leaves that
-of a correct implementation. A comparison of logits in bf16, the precision
-in which released weights are usually run, cannot see an error of the size
-of bf16 rounding, such as a wrong $\epsilon$. The fp32 check rejects it, and
-the comparison layer by layer finds it in the first block. So check a port
-in fp32 against fp64, whatever precision it will run in.
+后面的章节会在本书自有代码中对 Qwen3 模型进行微调、量化和拆解分析，因此本节确保了这些代码计算的是已发布的模型，
+而不是某个“近亲”。一次移植包括：从 `d2l.GPT` 出发列出差异并转化为子类，以及带有严格核对的权重映射。
+对于 Qwen3，该映射还包含在两种旋转坐标配对方式之间的置换。移植是否计算了正确的函数，由与 fp64 下的 Transformers
+对比来裁定：在工作精度下，移植相对该参考的误差不得超过 Transformers 自身误差的 1.5 倍，并且两者必须使用相同的批处理方式。
+匹配参考实现还包括匹配其舍入行为，甚至细致到旋转频率的表达式形式。Qwen3-0.6B 在 fp32 和 bf16 下均通过检验，
+无论是在 logits 上还是在逐层输出上都如此。它在 fp32 下的贪心文本与 Transformers 在全部 28 条提示上完全一致，
+而在 bf16 下，文本会在两个词元几乎并列时分道扬镳。对于失败的移植，可以通过“误差首次偏离正确实现”的那一层来定位。
+在 bf16（发布权重通常运行的精度）下对比 logits，无法看见与 bf16 舍入量级相当的错误，例如错误的 $\epsilon$。
+fp32 检查会拒绝它，而逐层对比则能在第一个块中找到它。因此，无论最终运行在什么精度，都应当在 fp32 下对比 fp64 来检查移植。
 
-## Exercises
+## 练习
 
-1. [code] **The untied output layer.** Qwen3-8B has an output layer of its
-   own, and the section tested the port's handling of it on shapes alone.
-    1. From the headers of Qwen3-0.6B and Qwen3-8B
-       (`d2l.safetensors_header`), compute the share of the parameters that
-       the embedding and the output layer hold in each model, counting a
-       tied layer once. What would untying add to the 0.6B model, in
-       parameters and in bytes of bf16? Why can a large model afford an
-       output layer of its own more easily than a small one?
-    1. Optional, for a GPU with more than 20 GB of free memory and about
-       40 GB of main memory: compute Transformers' fp32 logits of Qwen3-8B
-       for eight prompts on the CPU, then load `d2l.load_qwen3(QWEN_8B)`
-       and Transformers in bf16 one after the other and apply the bf16
-       rule. This is the only test of the untied output layer with real
-       weights.
-    1. Name a mistake in the handling of `lm_head.weight` that the dry run
-       of the section accepts and that a test with real weights rejects.
-       You need not have run the previous part to answer.
+1. [code] **未绑定的输出层。** Qwen3-8B 有自己独立的输出层，本节只在形状层面检验了移植对它的处理。
+    1. 根据 Qwen3-0.6B 和 Qwen3-8B 的文件头（`d2l.safetensors_header`），计算嵌入层和输出层在各模型中参数所占比例，并把绑定的层只计一次。对 0.6B 模型来说，若改为不绑定，参数数量和 bf16 下的字节数会各增加多少？为什么大模型比小模型更容易“负担得起”独立的输出层？
+    1. 可选：在有 20 GB 以上空闲显存和约 40 GB 主内存的 GPU 上，在 CPU 上为 8 条提示计算 Qwen3-8B 的 Transformers fp32 logits，然后依次加载 `d2l.load_qwen3(QWEN_8B)` 和 bf16 下的 Transformers，并应用 bf16 规则。这是唯一一次用真实权重检验未绑定输出层。
+    1. 举出一种对 `lm_head.weight` 的错误处理方式：本节的干运行可以接受它，但用真实权重的测试会拒绝它。你不必实际运行上一小问也能回答。
 
-1. **The permutation for a head of width 4.** Let $d_h = 4$ and let the
-   two frequencies be $\omega_0$ and $\omega_1$.
-    1. Write the book's rotation $\mathbf{R}_t$, Transformers' rotation
-       $\mathbf{R}'_t$, and the permutation $\mathbf{P}$ as $4 \times 4$
-       matrices, and verify
-       $\mathbf{R}_t \mathbf{P} = \mathbf{P} \mathbf{R}'_t$.
-    1. Suppose the rows of `q_proj` are permuted and those of `k_proj` are
-       not. Show that the score of a query $\mathbf{q}$ at position $s$
-       and a key $\mathbf{k}$ at position $t$ still depends on the
-       positions only through $t - s$, but equals
-       $\mathbf{q}^\top \mathbf{P}^\top \mathbf{R}_{t-s}\, \mathbf{k}$
-       where the correct port computes
-       $\mathbf{q}^\top \mathbf{P}^\top \mathbf{R}_{t-s}\, \mathbf{P}\mathbf{k}$.
-       Already for $s = t$ the score is wrong. Which coordinates of the
-       query and the key does it multiply together?
-    1. Explain why `v_proj` and `o_proj` need no permutation, and why a
-       port that permutes the rows of `v_proj` and the columns of `o_proj`
-       consistently would also be correct.
+1. **头宽为 4 时的置换。** 设 $d_h = 4$，两个频率为 $\omega_0$ 和 $\omega_1$。
+    1. 把书中的旋转 $\mathbf{R}_t$、Transformers 的旋转 $\mathbf{R}'_t$ 以及置换 $\mathbf{P}$ 写成 $4\times 4$ 矩阵，并验证 $\mathbf{R}_t \mathbf{P} = \mathbf{P} \mathbf{R}'_t$。
+    1. 假设 `q_proj` 的行被置换了，但 `k_proj` 的行没有。说明查询 $\mathbf{q}$（在位置 $s$）与键 $\mathbf{k}$（在位置 $t$）的分数仍然只通过 $t-s$ 依赖位置，但等于 $\mathbf{q}^\top \mathbf{P}^\top \mathbf{R}_{t-s}\, \mathbf{k}$，而正确的移植应计算 $\mathbf{q}^\top \mathbf{P}^\top \mathbf{R}_{t-s}\, \mathbf{P}\mathbf{k}$。即使 $s=t$ 分数也是错误的。它会把查询和键的哪些坐标相乘？
+    1. 解释为什么 `v_proj` 和 `o_proj` 不需要置换，以及为什么若一致地对 `v_proj` 的行和 `o_proj` 的列做置换，该移植仍然是正确的。
 
-1. **The size of a wrong $\epsilon$.**
-    1. Derive the relative change $(\epsilon' - \epsilon)/(2m)$ of the
-       output of RMSNorm. The section evaluated it for the first norm of
-       the model. Evaluate it for the other seven values of $m$ that the
-       cell on B5 prints. By which factor does the first norm exceed the
-       next largest? Estimate from this the error of a port whose
-       $\epsilon$ is wrong in every norm but the first.
-    1. For which $m$ does the change from $\epsilon = 10^{-6}$ to
-       $\epsilon' = 10^{-5}$ equal one fp32 rounding of $2^{-24}$, and for
-       which $m$ one bf16 rounding of $2^{-8}$? Use the second value to
-       explain why B5 is borderline in bf16 at the first block.
-    1. The output of `norm1` in block 0 is too small by the factor
-       $1 - \delta$. Show that, with QK-norm, the attention weights hardly
-       change and the attention output changes by the same factor
-       $1 - \delta$ to first order. Compare $\delta$ with the median error
-       of B5 at `attn_out` of block 0, which you can read from `found`.
+1. **错误 $\epsilon$ 的影响大小。**
+    1. 推导 RMSNorm 输出的相对变化 $(\epsilon' - \epsilon)/(2m)$。本节已对模型的第一个归一化层做了评估。请对 B5 单元格打印出的其余七个 $m$ 值进行评估。第一个归一化层比次大的那个大多少倍？据此估计一个在除第一个归一化层外其余都用了错误 $\epsilon$ 的移植会有多大误差。
+    1. 对于什么样的 $m$，把 $\epsilon = 10^{-6}$ 改为 $\epsilon' = 10^{-5}$ 会等于一次 fp32 舍入（$2^{-24}$），对于什么样的 $m$ 会等于一次 bf16 舍入（$2^{-8}$）？用第二个值解释为什么 B5 在第一个块处于 bf16 下处于“临界”状态。
+    1. 块 0 中 `norm1` 的输出偏小了因子 $1-\delta$。说明在有 QK 归一化的情况下，注意力权重几乎不变，且注意力输出在一阶近似下也按同样的因子 $1-\delta$ 变化。把 $\delta$ 与你从 `found` 中读到的 B5 在块 0 的 `attn_out` 处的中位误差做比较。
 
-1. [code] **A wrong pairing as a function of position.** Build bug B1 with
-   `map_qwen3_state_dict(..., rope_layout='none')` and run it in fp32 on a
-   512-token passage of the long prompt.
-    1. Plot the mean absolute difference between its logits and those of
-       the correct port against the position. Explain why position 0 is
-       exact.
-    1. Describe how the error depends on the position beyond the first
-       few tokens. Use the largest frequency $\omega_0 = 1$ to explain why
-       a wrong pairing, unlike the differently rounded frequencies of the
-       long-prompt experiment, needs no long range to do its damage.
+1. [code] **错误配对随位置的变化。** 用 `map_qwen3_state_dict(..., rope_layout='none')` 构建 bug B1，并在 fp32 下对长提示的一个 512 词元片段运行它。
+    1. 绘制它的 logits 与正确移植 logits 之间的平均绝对差随位置的变化图。解释为什么位置 0 是精确的。
+    1. 描述在前几个词元之后，误差如何依赖位置。用最大频率 $\omega_0 = 1$ 解释：为什么错误配对不像长提示实验中那种因舍入方式不同而产生的误差那样，需要很长的范围才会造成伤害。
 
-1. [code] **Prompts in groups.** The 32 prompts are eight groups of four
-   of the same kind (rows $4c$ to $4c+3$ form group $c$), and
-   `ratio_interval` resamples them as if they were independent.
-    1. Rewrite `ratio_interval` to resample whole groups, and apply it to
-       `e32_ours` and `e32_hf` and to `e16_ours` and `e16_hf`. Do the
-       intervals widen, and do the verdicts of the rule change?
-    1. Print the mean bf16 error of each group for the port and for
-       Transformers. Which kinds of prompt have the largest errors, and is
-       the ratio of the two errors more stable across groups than either
-       error?
+1. [code] **分组提示。** 32 条提示分为 8 组、每组 4 条同类提示（第 $4c$ 到 $4c+3$ 行构成第 $c$ 组），而 `ratio_interval` 像处理独立样本一样对它们重采样。
+    1. 把 `ratio_interval` 改为按整组重采样，并应用于 `e32_ours` 与 `e32_hf` 以及 `e16_ours` 与 `e16_hf`。区间会变宽吗？规则的结论会改变吗？
+    1. 打印移植和 Transformers 在每组上的平均 bf16 误差。哪些类型的提示误差最大？两种误差的比值在各组之间是否比任一单独误差更稳定？
 
-1. [code] **Sampling and rounding.** Call `d2l.generate` with
-   `strategy='sample'`, `p=0.95`, `batch_size=1` and one seed per prompt.
-    1. Generate 64 tokens for the 28 text prompts with the fp32 port and
-       with the fp32 Transformers model. On how many prompts do the two
-       produce the same text? Repeat with the two bf16 models.
-    1. Now run the bf16 Transformers model alone, once with
-       `batch_size=1` and once with `batch_size=8`. All 28 prompts have 64
-       tokens, so nothing is padded in either run. Explain why the samples
-       of some prompts change although their random numbers are the same
-       and the sampler is correct.
-    1. Do sampled texts part earlier or later than the greedy texts of
-       the section? Explain your finding with the size of the bf16 logit
-       error.
+1. [code] **采样与舍入。** 用 `strategy='sample'`、`p=0.95`、`batch_size=1` 且每条提示各自一个种子调用 `d2l.generate`。
+    1. 用 fp32 移植和 fp32 Transformers 模型为 28 条文本提示各生成 64 个词元。两者生成相同文本的提示有多少条？对两个 bf16 模型重复此实验。
+    1. 现在单独运行 bf16 Transformers 模型，分别用 `batch_size=1` 和 `batch_size=8`。28 条提示都只有 64 个词元，因此两次运行都没有填充。解释为什么某些提示的采样结果会改变，尽管随机数相同且采样器正确。
+    1. 采样文本比本节中的贪心文本更早还是更晚分道扬镳？用 bf16 logits 误差的大小来解释你的发现。
 
-1. [code] **The floor that a porter has.** A porter owns no correct port
-   and takes the floor of `first_divergence` from Transformers in fp32,
-   `err['hf32']`. With this floor and the factor of ten, the section found
-   the same first divergence for all six ports as with the floor of the
-   correct port.
-    1. How small can the factor be made before a correct port, run in
-       batches of 1, 4 or 16 (`err['ours32']` and `err_batch`), is reported
-       against this floor? Compare with the smallest multiple of the floor
-       at which one of the five bugs diverged. How much room does the
-       factor of ten leave on either side?
-    1. Predict from the numbers of the section whether the comparison
-       layer by layer would report B5 if both the port and the floor ran in
-       bf16. Then check: reload the fp64 reference, build B5 in bf16 from
-       its entry in `bugs`, and use `err['hf16']` as the floor.
+1. [code] **移植者所拥有的“地板”。** 移植者没有正确的移植，只能用 Transformers 的 fp32 误差 `err['hf32']` 作为 `first_divergence` 的地板。本节用该地板和因子 10，对全部六个移植都得到了与用正确移植的地板相同的首次发散位置。
+    1. 把因子调到多小，才会把一个用批量 1、4 或 16 运行的正确移植（`err['ours32']` 与 `err_batch`）误判为“发散”？与五个 bug 中最早发散所需的地板倍数相比如何？因子 10 在两侧各留出了多少余量？
+    1. 根据本节中的数值预测：若移植和地板都运行在 bf16 下，逐层比较是否会报告 B5？然后检验：重新加载 fp64 参考，从 `bugs` 中取出 B5 的 bf16 版本，并使用 `err['hf16']` 作为地板。
 
-1. [code] **Two roundings in RMSNorm.** ● The section attributes part of
-   the bf16 ratio of 0.9 against Transformers' fused kernel to the order of
-   rounding in RMSNorm. Test this explanation.
-    1. Write a module with the interface of `nn.RMSNorm` that normalizes
-       in fp32, rounds to the input's precision, and then multiplies by
-       the gain, and compare its error on random bf16 inputs with that of
-       `nn.RMSNorm`, taking an fp64 computation as the truth.
-    1. Replace every norm of the bf16 port by your module and repeat the
-       bf16 rule against Transformers with SDPA attention. How much of
-       the distance of the ratio from 1 does the norm explain?
-    1. Does `first_divergence`, with the clean bf16 port as the floor,
-       report your modified port? Say what a factor of ten can and cannot
-       localize.
+1. [code] **RMSNorm 中的两次舍入。** ● 本节将 bf16 下相对 Transformers 融合核约 0.9 的比值部分归因于 RMSNorm 的舍入顺序。请检验这一解释。
+    1. 写一个接口与 `nn.RMSNorm` 相同的模块：在 fp32 中归一化，舍入到输入精度，再乘以增益；在随机 bf16 输入上与 `nn.RMSNorm` 比较误差，以 fp64 计算为真值。
+    1. 把 bf16 移植中的每个归一化层替换为你的模块，并在带 SDPA 注意力的 Transformers 上重复 bf16 规则。该比值偏离 1 的部分有多大由归一化解释？
+    1. 用干净的 bf16 移植作为地板运行 `first_divergence`，会报告你修改后的移植吗？说明因子 10 能定位什么、不能定位什么。
 
-1. [extended] **Another family.** ●● Choose a dense model family of
-   :numref:`tab_modern-recipe` other than Qwen3 whose files you can
-   access, and read the configuration and the file header of its smallest
-   released checkpoint.
-    1. In the format of :numref:`tab_lm_qwen3_gaps`, list its differences
-       from `d2l.GPT`. Which rows are covered by the arguments of
-       `Qwen3Attention` and `Qwen3GPT`, and which need a new argument or a
-       new subclass?
-    1. Write the weight map with strict accounting, and decide from the
-       code of the reference implementation whether the RoPE pairing needs
-       a permutation.
-    1. Apply the fp32 rule and the layer comparison. If the rule fails,
-       report the first divergence and what it led you to.
+1. [extended] **另一个模型家族。** ●● 选择 :numref:`tab_modern-recipe` 中除 Qwen3 外你能访问文件的一个稠密模型家族，读取其最小已发布检查点的配置和文件头。
+    1. 按 :numref:`tab_lm_qwen3_gaps` 的格式列出它相对 `d2l.GPT` 的差异。哪些行可由 `Qwen3Attention` 和 `Qwen3GPT` 的参数覆盖，哪些需要新参数或新子类？
+    1. 编写带严格核对的权重映射，并根据参考实现的代码判断 RoPE 配对是否需要置换。
+    1. 应用 fp32 规则和逐层比较。若规则失败，报告首次发散位置以及由此引出的结论。
 
 <!-- slides -->
 
@@ -2302,112 +2055,100 @@ in fp32 against fp64, whatever precision it will run in.
 ::: {.cover}
 [Dive into Deep Learning · §18.2]{.kicker}
 
-A Released Checkpoint in the Book's Own Code<br>
-**the block as a diff · a strict weight map · one tolerance rule at two precisions · localizing a failing port**
+在书中自有代码里使用一个已发布的检查点<br>
+**模块差异清单 · 严格权重映射 · 两种精度下的容差规则 · 定位失败的移植**
 :::
 :::
 
-::: {.slide title="A Port Can Load, Write Fluent Text, and Still Be Wrong"}
-[The problem]{.kicker}
+::: {.slide title="一个能加载、能写出流畅文本的移植也可能是错的"}
+[问题]{.kicker}
 
-Qwen3-0.6B is 596,049,920 numbers, released with the Transformers library.
-We load them into our own `d2l.GPT` code, and every shape fits. Two wrong
-constants, and how often the most likely next token is still that of
-Transformers:
+Qwen3-0.6B 有 596,049,920 个数，随 Transformers 库一起发布。我们把它们加载到自己的 `d2l.GPT` 代码中，所有形状都能对上。两个错误的常数，却能让“最可能的下一个词元”有多大比例仍然与 Transformers 相同：
 
-| constant | wrong | right | top token kept |
+| 常数 | 错误值 | 正确值 | 保持最可能词元不变的比例 |
 |:--|:--|:--|:--|
-| RoPE base | $10^4$ | $10^6$ | at 4 positions in 5 |
-| RMSNorm $\epsilon$ | $10^{-5}$ | $10^{-6}$ | at more than 99% |
+| RoPE 基数 | $10^4$ | $10^6$ | 五次中有四次位置 |
+| RMSNorm $\epsilon$ | $10^{-5}$ | $10^{-6}$ | 超过 99% |
 
 ::: {.d2l-note .warn}
-Correct means the same as **what**, and to **which precision**?
+“正确”指与什么相同，以及达到什么精度？
 :::
 :::
 
-::: {.slide title="By the End of This Deck You Can"}
-[Goals]{.kicker}
+::: {.slide title="读完本节你应当能做到"}
+[目标]{.kicker}
 
-- list how a released block differs from `d2l.GPT` and turn the list into
-  subclasses;
-- write a weight map that accounts for every tensor, with the permutation
-  between two RoPE layouts;
-- decide agreement by a measured tolerance, not one picked by hand;
-- localize a failing port to the first layer that diverges;
-- say what a bf16 logit check cannot see, and what to run instead.
+- 列出已发布模块相对 `d2l.GPT` 的差异，并把清单转化为子类；
+- 编写能核对每个张量的权重映射，并处理两种 RoPE 布局之间的置换；
+- 用实测容差而非拍脑袋决定是否一致；
+- 把失败的移植定位到首次发散的那一层；
+- 说明 bf16 下的 logits 检查看不到什么，以及应改用什么方法。
 
-**Running example:** Qwen3-0.6B (28 blocks of width 1,024, 16 heads of
-width 128, 8 key--value heads) on 32 prompts of 64 tokens.
+**运行示例：** Qwen3-0.6B（28 个块，宽度 1,024，16 个头宽 128，8 个键—值头），在 32 条长度为 64 的提示上。
 :::
 
-::: {.slide title="Later Sections Measure on This Model, So We Check It First"}
-[Where this fits]{.kicker}
+::: {.slide title="后续章节在该模型上做测量，因此我们先把它检查清楚"}
+[在全书中的位置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-| movement | section |
+| 流程 | 章节 |
 |---|---|
-| open a checkpoint | Pretrained Models with Hugging Face |
-| | **A Released Checkpoint in the Book's Own Code** |
-| measure it | Prompting and In-Context Learning |
-| | Scoring Language Models |
-| | Evaluation Suites, Judges and Error Bars |
-| inside and outside | Interpretability |
-| | Models behind an API |
+| 打开一个检查点 | 使用 Hugging Face 的预训练模型 |
+| | **在书中自有代码里使用一个已发布的检查点** |
+| 测量它 | 提示与上下文学习 |
+| | 为语言模型打分 |
+| | 评测套件、评判器与误差条 |
+| 从内到外拆解 | 可解释性 |
+| | API 背后的模型 |
 :::
 
 ::: {.col .narrow}
-- **Uses:** `d2l.GPT`, RoPE, the KV cache, GPT-2's name map, safetensors
-  headers.
-- **Skips:** Qwen3.5 and other hybrids, whose recurrent layers are ported
-  in the architectures chapter.
-- **Why now:** a constant that is off by a fraction of a percent shifts
-  every later measurement.
+- **用到：** `d2l.GPT`、RoPE、KV 缓存、GPT-2 的名称映射、safetensors 文件头。
+- **跳过：** Qwen3.5 等混合模型，其循环层在架构章节中移植。
+- **为什么现在做：** 一个偏差百分之零点几的常数会改变后续所有测量。
 :::
 :::
 :::
 
-::: {.slide title="At Qwen3's Size, Only the Norms of the Book's Block Fit"}
-`d2l.GPT` built with the widths of Qwen3-0.6B, against layer 0 of the
-released file. Shapes read (outputs, inputs).
+::: {.slide title="在 Qwen3 这个规模下，书中模块只有归一化层能对上"}
+用 Qwen3-0.6B 的宽度构建的 `d2l.GPT`，与已发布文件的第 0 层对比。形状写为（输出，输入）。
 
-| role | `d2l.GPT` | Qwen3-0.6B |
+| 角色 | `d2l.GPT` | Qwen3-0.6B |
 |:--|:--|:--|
-| query, key, value | `W_qkv` (2048, 1024) | `q_proj` (2048, 1024), `k_proj`, `v_proj` (1024, 1024) |
-| attention output | `W_o` (1024, 1024) | `o_proj` (1024, 2048) |
-| query, key norms | none | `q_norm`, `k_norm` (128) |
-| FFN gate, up | `W_g`, `W_1` (2731, 1024) | `gate_proj`, `up_proj` (3072, 1024) |
-| FFN down | `W_2` (1024, 2731) | `down_proj` (1024, 3072) |
-| block norms | `norm1`, `norm2` (1024) | two norms (1024) |
+| 查询、键、值 | `W_qkv` (2048, 1024) | `q_proj` (2048, 1024)、`k_proj`、`v_proj` (1024, 1024) |
+| 注意力输出 | `W_o` (1024, 1024) | `o_proj` (1024, 2048) |
+| 查询、键归一化 | 无 | `q_norm`、`k_norm` (128) |
+| FFN 门控、上投影 | `W_g`、`W_1` (2731, 1024) | `gate_proj`、`up_proj` (3072, 1024) |
+| FFN 下投影 | `W_2` (1024, 2731) | `down_proj` (1024, 3072) |
+| 块归一化 | `norm1`、`norm2` (1024) | 两个归一化层 (1024) |
 
-**Check:** `W_qkv` and `q_proj` are both (2048, 1024). Do they fit?
+**检查：** `W_qkv` 和 `q_proj` 都是 (2048, 1024)。它们能对应吗？
 
 ::: {.fragment .fade-up}
-No. `W_qkv` stacks 1,024 query rows on 512 key rows and 512 value rows.
-`q_proj` holds queries alone: 16 heads of width 128.
+不能。`W_qkv` 把 1,024 行查询堆在 512 行键和 512 行值之上；`q_proj` 只装查询：16 个头、每个头宽 128。
 :::
 :::
 
-::: {.slide title="Nine Settings Separate the Two Models"}
-| setting | `d2l.GPT` | Qwen3-0.6B |
+::: {.slide title="九项设置把两个模型区分开来"}
+| 设置 | `d2l.GPT` | Qwen3-0.6B |
 |:--|:--|:--|
-| head width $d_h$ | 1,024 / 16 = 64 | 128 |
-| query width, 16 heads | 1,024 | 2,048 |
-| projections | fused `W_qkv` | `q_proj`, `k_proj`, `v_proj` |
-| QK-norm | none | RMSNorm per head, before RoPE |
-| RoPE base $\theta$ | $10^4$ | $10^6$ |
-| RoPE pairs | $(2i, 2i+1)$ | $(i, i + d_h/2)$ |
-| FFN width | 2,731 | 3,072 |
+| 头宽 $d_h$ | 1,024 / 16 = 64 | 128 |
+| 查询宽度，16 个头 | 1,024 | 2,048 |
+| 投影 | 融合的 `W_qkv` | `q_proj`、`k_proj`、`v_proj` |
+| QK 归一化 | 无 | 每个头一个 RMSNorm，施加在 RoPE 之前 |
+| RoPE 基数 $\theta$ | $10^4$ | $10^6$ |
+| RoPE 配对 | $(2i, 2i+1)$ | $(i, i + d_h/2)$ |
+| FFN 宽度 | 2,731 | 3,072 |
 | RMSNorm $\epsilon$ | $10^{-5}$ | $10^{-6}$ |
-| output layer | tied | tied; untied in Qwen3-8B |
+| 输出层 | 绑定 | 绑定；Qwen3-8B 中不绑定 |
 
 ::: {.d2l-note}
-Eight rows are settings of two subclasses. The RoPE pairs are a property of
-the stored weights, and the weight map handles them.
+前八行是两个子类的设置；RoPE 配对是权重存储的属性，由权重映射处理。
 :::
 :::
 
-::: {.slide title="QK-Norm and a Wider Head Are One Attention Subclass"}
+::: {.slide title="QK 归一化和更宽的头构成一个注意力子类"}
 ```{.python #d2l-checkpoint-exercises-1}
 def qkv(self, X, offset=0, tables=None):
     B, T, _ = X.shape
@@ -2420,182 +2161,150 @@ def qkv(self, X, offset=0, tables=None):
     return q, k, v                          # (B, heads, T, d_h)
 ```
 
-- QK-norm: an RMSNorm on the query and the key of each head, before the
-  rotation. It keeps attention logits from growing with the weights.
-- `head_dim` = 128 is an argument: 16 heads give queries of width 2,048.
-- The fused attention kernel is inherited from `d2l.CausalAttention`.
+- QK 归一化：在旋转之前，对每个头的查询和键各做一次 RMSNorm，防止注意力 logits 随权重增长。
+- `head_dim` = 128 是一个参数：16 个头给出宽度为 2,048 的查询。
+- 融合注意力核继承自 `d2l.CausalAttention`。
 :::
 
-::: {.slide title="With Its Features Off, the Subclass Is the Book's GPT"}
-@!d2l-checkpoint-generalization
+::: {.slide title="关闭这些特性后，该子类就是书中的 GPT"}
+@!d2l-检查点-generalization
 
-- `Qwen3GPT(d2l.GPT)` replaces the parent's `CausalAttention`, passes its
-  SwiGLU through `ffn_factory`, sets $\epsilon$, and adds `lm_head` if
-  untied.
-- Test: the weights of a small `d2l.GPT` in a `Qwen3GPT` without QK-norm
-  and with the book's constants. Line 1 compares the logits, line 2 the
-  KV-cache path with the full forward pass.
+- `Qwen3GPT(d2l.GPT)` 替换父类的 `CausalAttention`，通过 `ffn_factory` 传入 SwiGLU，设置 $\epsilon$，若不绑定则加入 `lm_head`。
+- 测试：把一个小型 `d2l.GPT` 的权重放进关闭 QK 归一化且使用书中常数的 `Qwen3GPT`。第 1 行比较 logits，第 2 行比较带缓存路径与完整前向。
 
 ::: {.d2l-note}
-The subclass generalizes the book's model: code written for `d2l.GPT` runs
-on it.
+该子类是对书中模型的推广：为 `d2l.GPT` 编写的代码仍可运行。
 :::
 :::
 
-::: {.slide title="A Strict Map Accounts for Every Tensor"}
-@!d2l-checkpoint-strict-accounting
+::: {.slide title="严格映射会核对每一个张量"}
+@!d2l-检查点-strict-accounting
 
-- 311 = 28 layers $\times$ 11 tensors + embedding + final norm + a stored
-  copy of the embedding (verified, dropped).
-- **Strict accounting:** no tensor left over, no name unfilled (here one
-  `k_norm` was deleted), then a strict load.
-- Port, configuration and file header each count 596,049,920 parameters.
+- 311 = 28 层 × 11 个张量 + 嵌入层 + 最终归一化层 + 一份嵌入层的存储副本（已验证并丢弃）。
+- **严格核对：** 不留未消费的张量、不留未填充的名称（此处删除了一个 `k_norm`），然后再做严格加载。
+- 移植、配置和文件头各自计得 596,049,920 个参数。
 
 ::: {.d2l-note .warn}
-`load_state_dict(strict=True)` sees the model's side only. A port without
-QK-norm loads strictly and leaves two tensors per layer in the file.
+`load_state_dict(strict=True)` 只看模型一侧。没有 QK 归一化的移植会严格加载成功，却把每层的两个张量留在文件里。
 :::
 :::
 
-::: {.slide title="The Two RoPE Layouts Differ by a Permutation of Four Tensors"}
+::: {.slide title="两种 RoPE 布局由四个张量的置换区分"}
 ::: {.cols .vc}
 ::: {.col .fig .big}
 ![](../img/mdl-lm-pretrained-weight-map.svg){height=520px}
 :::
 
 ::: {.col}
-- Transformers rotates the pairs $(i, i + d_h/2)$, the book the pairs
-  $(2i, 2i+1)$, by the same angles.
-- Orange: rows of `q_proj`, `k_proj` and gains of `q_norm`, `k_norm` are
-  permuted within each head.
-- Everything else is renamed.
+- Transformers 旋转 $(i, i + d_h/2)$ 配对；书中旋转 $(2i, 2i+1)$ 配对，角度相同。
+- 橙色：`q_proj`、`k_proj` 的行以及 `q_norm`、`k_norm` 的增益在每个头内被置换。
+- 其余全部是重命名。
 :::
 :::
 :::
 
-::: {.slide title="Permuted Queries and Keys Reproduce Transformers' Scores"}
+::: {.slide title="置换后的查询和键可复现 Transformers 的分数"}
 $$\mathbf{R}_t \mathbf{P} = \mathbf{P} \mathbf{R}'_t
 \;\Longrightarrow\;
 (\mathbf{R}_s \mathbf{P}\mathbf{q})^\top (\mathbf{R}_t \mathbf{P}\mathbf{k})
 = (\mathbf{R}'_s \mathbf{q})^\top (\mathbf{R}'_t \mathbf{k})$$
 
-$\mathbf{R}_t$, $\mathbf{R}'_t$: the book's and Transformers' rotation at
-position $t$. $\mathbf{P}$: $(\mathbf{P}\mathbf{x})_{2i} = x_i$,
-$(\mathbf{P}\mathbf{x})_{2i+1} = x_{i + d_h/2}$, with
-$\mathbf{P}^\top \mathbf{P} = \mathbf{I}$.
+$\mathbf{R}_t$、$\mathbf{R}'_t$：书中与 Transformers 在位置 $t$ 的旋转。$\mathbf{P}$：$(\mathbf{P}\mathbf{x})_{2i} = x_i$、$(\mathbf{P}\mathbf{x})_{2i+1} = x_{i + d_h/2}$，且 $\mathbf{P}^\top \mathbf{P} = \mathbf{I}$。
 
-- Rows of `q_proj`, `k_proj` and both gains permuted: scores agree with
-  Transformers' to fp32 rounding.
-- Gain of QK-norm not permuted: largest difference 80% of the largest
-  score.
+- 同时置换 `q_proj`、`k_proj` 的行和两者的增益后，分数与 Transformers 在 fp32 舍入意义下一致。
+- 若不置换 QK 归一化的增益，最大差异可达最大分数的 80%。
 
 ::: {.d2l-note .warn}
-QK-norm sits between projection and rotation, so its gain must move with
-the coordinates. Forgetting it changes no shape.
+QK 归一化位于投影与旋转之间，因此其增益必须随坐标一起移动。忘记置换不会改变任何形状。
 :::
 :::
 
-::: {.slide title="Check: The Permutation for a Head of Width 4"}
-[Check]{.kicker}
+::: {.slide title="检查：头宽为 4 时的置换"}
+[检查]{.kicker}
 
-$d_h = 4$. Transformers rotates the pairs $(x_0, x_2)$ and $(x_1, x_3)$;
-the book rotates coordinates $(0, 1)$ and $(2, 3)$. Which index `idx`
-reorders the rows of `q_proj`? Must `v_proj` be permuted as well?
+$d_h = 4$。Transformers 旋转 $(x_0,x_2)$ 和 $(x_1,x_3)$ 配对；书中旋转坐标 $(0,1)$ 与 $(2,3)$。应使用哪个索引 `idx` 重排 `q_proj` 的行？`v_proj` 也需要置换吗？
 
 ::: {.fragment .fade-up}
-- `idx = [0, 2, 1, 3]`: row $j$ of the port is row `idx[j]` of the file.
-- No. Values are never rotated, so `v_proj` and `o_proj` keep their order.
+- `idx = [0, 2, 1, 3]`：移植中的第 $j$ 行是文件中的第 `idx[j]` 行。
+- 不需要。值永远不会被旋转，因此 `v_proj` 和 `o_proj` 保持原顺序。
 :::
 :::
 
-::: {.slide title="The Rule: No Further from fp64 Than Transformers Itself"}
+::: {.slide title="规则：与 fp64 的偏差不超过 Transformers 自身的 1.5 倍"}
 $$e^b_\textrm{ours} \le 1.5\, e^b_\textrm{HF},
 \qquad e^b = \textrm{mean}\,\bigl|\mathbf{L}^b - \mathbf{L}^{64}\bigr|$$
 
-$\mathbf{L}^{64}$: logits of Transformers in fp64 (double precision), the
-fp64 reference. $b$: the working precision, 32 (fp32) or 16 (bf16). HF:
-Transformers with attention written out operation by operation (eager).
-Ours: the port.
+$\mathbf{L}^{64}$：fp64 下 Transformers 的 logits，作为 fp64 参考。$b$：工作精度，32（fp32）或 16（bf16）。HF：按操作逐步写出的注意力（eager）下的 Transformers。ours：移植。
 
-- Two correct programs differ by rounding, so the tolerance is measured.
-- Interval of the ratio: resample the 32 prompts in pairs, 2,000 times
-  (the bootstrap). Pass only if the whole 95% interval is at most 1.5.
+- 两个正确程序因舍入而不同，因此容差需要实测。
+- 比值的区间：对 32 条提示成对重采样 2,000 次（自举法）。仅当整个 95% 区间不超过 1.5 时通过。
 :::
 
-::: {.slide title="In fp32 the Port Is as Close to fp64 as Transformers Is"}
-@!d2l-checkpoint-fp32-check
+::: {.slide title="在 fp32 下，移植与 fp64 的接近程度与 Transformers 相当"}
+@!d2l-检查点-fp32-check
 
-- Both errors about $4 \times 10^{-6}$; no logit differs by more than
-  about $10^{-4}$; two runs give the same bits.
-- Left column: only the port's batch size changes, and the ratio moves
-  from 0.8 to 1.2. Right column: equal batches, ratio about 1.
+- 两者误差约 $4\times 10^{-6}$；没有 logits 偏差超过约 $10^{-4}$；两次运行得到相同的比特。
+- 左列：仅改变移植的批大小，比值从 0.8 变到 1.2。右列：批处理相同，比值约为 1。
 
 ::: {.d2l-note .warn}
-An interval over prompts says nothing about batching. Apply the rule with
-both programs batched alike.
+只对提示做重采样的区间不能说明批处理的影响。应用规则时，两边都应使用相同的批处理方式。
 :::
 :::
 
-::: {.slide title="Matching a Reference Includes Its Rounding of the Angles"}
-One prompt of 4,096 tokens, and three ways to compute the frequency of RoPE
-pair $i$ in the port. Ratio of the rule against two fp64 references:
+::: {.slide title="匹配参考实现也包括匹配其角度的舍入方式"}
+对一条 4,096 词元的长提示，用三种方式计算移植中 RoPE 配对 $i$ 的频率。相对两种 fp64 参考的规则比值：
 
-| the port's frequencies | Transformers in fp64 as it is (fp32 angles) | the same with fp64 angles |
+| 移植的频率计算方式 | fp32 角度下的 fp64 Transformers | 带 fp64 角度的同一参考 |
 |:--|:--|:--|
-| $1/\theta^{2i/d_h}$, as Transformers | about 1, passes | about 1, passes |
-| $\theta^{-2i/d_h}$, as the book | about 2, **fails** | about 1, passes |
-| angles and tables in fp64 | about 4.5, **fails** | about 0.25, passes |
+| $1/\theta^{2i/d_h}$，与 Transformers 相同 | 约 1，通过 | 约 1，通过 |
+| $\theta^{-2i/d_h}$，与书中相同 | 约 2，**失败** | 约 1，通过 |
+| 角度与表都用 fp64 计算 | 约 4.5，**失败** | 约 0.25，通过 |
 
-- In fp32, 24 of the 64 frequencies differ in the last bit. At position
-  4,095 the angles differ by $2.4 \times 10^{-4}$.
-- The rule measures agreement with Transformers, its rounding included.
+- 在 fp32 中，64 个频率里有 24 个在最后一位不同；位置 4,095 处角度差约 $2.4\times 10^{-4}$。
+- 该规则衡量的是与 Transformers 的一致性，包括其舍入方式。
 
 ::: {.d2l-note}
-Compute a port's constants with the expressions of the reference
-implementation, in its precision.
+移植的常数应按参考实现的表达式、在其精度下计算。
 :::
 :::
 
-::: {.slide title="In bf16 the Errors Are 10,000 Times Larger, and the Port Passes"}
-Mean logit error against the fp64 reference in bf16, 32 prompts:
+::: {.slide title="在 bf16 下误差大 10,000 倍，但移植仍然通过"}
+在 32 条提示上，bf16 下相对 fp64 参考的平均 logits 误差：
 
-| attention in Transformers | its error | the port's error | ratio |
+| Transformers 的注意力实现 | 其误差 | 移植误差 | 比值 |
 |:--|:--|:--|:--|
-| written out (eager) | 0.05 | 0.035 | about 0.7, passes |
-| fused kernel (SDPA, its default) | 0.04 | 0.035 | about 0.9, passes |
+| 逐操作写出（eager） | 0.05 | 0.035 | 约 0.7，通过 |
+| 融合核（SDPA，默认） | 0.04 | 0.035 | 约 0.9，通过 |
 
-- In fp32 both errors were $4 \times 10^{-6}$.
-- The programs round in different places. A ratio below 1 is no merit of
-  the port.
-- Batching moves the ratio between 0.71 and 0.76.
+- 在 fp32 下两者误差都约为 $4\times 10^{-6}$。
+- 两边在不同位置舍入，比值小于 1 并非移植的优点。
+- 批处理会使比值在 0.71 到 0.76 之间变化。
 
 ::: {.d2l-note .warn}
-A tolerance fixed at $10^{-3}$ fits neither precision: the worst fp32 logit
-is 10 times inside it, the average bf16 logit 50 times outside.
+固定为 $10^{-3}$ 的容差对两种精度都不合适：fp32 最差 logits 仍比它小 10 倍，bf16 平均 logits 却比它大 50 倍。
 :::
 :::
 
-::: {.slide title="Check: Can Rounding Flip a Greedy Token?"}
-[Check]{.kicker}
+::: {.slide title="检查：舍入能否翻转一个贪心词元？"}
+[检查]{.kicker}
 
-In fp32 no logit is off by more than about $10^{-4}$. In bf16 the mean logit
-error is 0.05. At one step the two best tokens are 0.01 apart. In which
-precision can port and Transformers choose differently, and what follows
-for a greedy continuation of 64 tokens?
+在 fp32 下没有哪个 logits 的偏差超过约 $10^{-4}$。在 bf16 下平均 logits 误差
+为 0.05。在某一步，两个最优词元仅相差 0.01。在哪种精度下移植和
+Transformers 会做出不同选择，这对 64 个词元的贪心续写意味着什么？
 
 ::: {.fragment .fade-up}
-- Only in bf16. One different token changes all later ones.
-- fp32: identical text unless a gap falls below $10^{-4}$. bf16: texts
-  part at such near-ties.
+- 仅在 bf16 下。一个不同的词元会改变其后的所有词元。
+- fp32：除非差距低于 $10^{-4}$，否则文本相同。bf16：文本正是在这种
+毫厘之差处分道扬镳。
 :::
 :::
 
-::: {.slide title="One Decoding Loop Drives the Port, Transformers, and Any Module"}
-| model | next logits from | batches |
+::: {.slide title="一个解码循环同时驱动移植、Transformers 和任何模块"}
+| 模型 | 下一步 logits 来自 | 批 |
 |:--|:--|:--|
-| `Qwen3GPT` | its KV cache | prompts of equal length |
-| Transformers | its own cache, left padding, positions counted from the mask | any lengths |
-| any `ids -> logits` module | full recomputation | prompts of equal length |
+| `Qwen3GPT` | 它的 KV 缓存 | 等长的提示 |
+| Transformers | 它自己的缓存、左侧填充、位置从掩码起计 | 任意长度 |
+| 任意 `ids -> logits` 模块 | 完整重算 | 等长的提示 |
 
 ```{.python #d2l-checkpoint-exercises-2}
 logits, step = start(prompt_ids)          # logits after the prompt
@@ -2604,163 +2313,157 @@ for n in range(max_new_tokens):
     logits = step(nxt)                    # one new token per row
 ```
 
-`d2l.generate`: strings in, one record per prompt out (text, token ids,
-log-probabilities, finish reason). One loop for both implementations, so a
-difference in text comes from the model and not from the sampler.
+`d2l.generate`：输入词元字符串，每条提示输出一条记录（文本、词元 id、
+对数概率、结束原因）。两种实现共用一个循环，因此文本差异来自模型
+而非采样器。
 :::
 
-::: {.slide title="Greedy Text Is Identical in fp32 and Parts at Near-Ties in bf16"}
-28 text prompts, 64 new tokens each, all through `d2l.generate`.
-Continuations identical to those of Transformers in fp32:
+::: {.slide title="贪心文本在 fp32 下完全一致，在 bf16 下于毫厘之差处分道扬镳"}
+28 条文本提示，各生成 64 个新词元，全部经过 `d2l.generate`。
+与 fp32 下 Transformers 相同的续写：
 
-| model | identical | the others |
+| 模型 | 一致 | 分道扬镳者 |
 |:--|:--|:--|
-| Transformers in fp32, its own `generate` | 28 of 28 | |
-| port in fp32 | 28 of 28 | |
-| port in bf16 | about half | half part within 20 tokens |
-| Transformers in bf16 | about half | half part within 20 tokens |
+| fp32 下 Transformers 用自己的 `generate` | 28 条中的 28 条 | |
+| fp32 下的移植 | 28 条中的 28 条 | |
+| bf16 下的移植 | 约一半 | 一半在 20 个词元内分道 |
+| bf16 下的 Transformers | 约一半 | 一半在 20 个词元内分道 |
 
-- Gap between the two best fp32 logits at the parting: $4 \times 10^{-4}$
-  to 0.2, mostly below the mean bf16 logit error of 0.05.
-- The bf16 counts shift with batching and do not rank the two programs.
-
-::: {.d2l-note}
-Before suspecting a bug in a comparison of two bf16 runs, look at the gap.
-:::
-:::
-
-::: {.slide title="An Error Cannot Appear Before the Layer That Causes It"}
-Record four tensors per block, in execution order, in the port and in
-Transformers in fp64:
-
-| capture point | tensor |
-|:--|:--|
-| `attn_out` | output of attention |
-| `resid_mid` | residual stream after attention |
-| `mlp_out` | output of the feed-forward network |
-| `resid_post` | residual stream after the block |
-
-- Error of a tensor $\mathbf{A}$ against its fp64 value $\mathbf{A}^{64}$:
-  $\|\mathbf{A} - \mathbf{A}^{64}\|_F / \|\mathbf{A}^{64}\|_F$, median of
-  32 prompts.
-- Floor: the error of a correct implementation at the same point.
-  Divergence: the first point above 10 times the floor.
+- 分道处两个最优 fp32 logits 的差距：$4 \times 10^{-4}$ 到 0.2，
+大多低于 0.05 的平均 bf16 logits 误差。
+- bf16 的计数随批处理而变，并不能给两个程序排出高下。
 
 ::: {.d2l-note}
-A porter has no correct port for the floor. Transformers in fp32 serves: it
-stays within a factor of 2 of the correct port at every point.
+在怀疑两个 bf16 运行的对比中有 bug 之前，先看看差距。
 :::
 :::
 
-::: {.slide title="Check: Five One-Line Bugs That Pass Strict Accounting"}
-[Check]{.kicker}
+::: {.slide title="误差不会出现在造成它的那一层之前"}
+按执行顺序在每个块中记录四个张量，对移植和 fp64 下的 Transformers 做比较：
 
-Every tensor is consumed and every shape fits. Where does each port first
-leave the correct one?
-
-| bug | the one change |
+| 记录点 | 张量 |
 |:--|:--|
-| B1 | RoPE permutation skipped |
-| B2 | RoPE base left at $10^4$ |
-| B3 | gate and up projections of every FFN swapped |
-| B4 | layers taken in string order, so block 2 gets layer 10 |
-| B5 | $\epsilon = 10^{-5}$ in every norm |
+| `attn_out` | 注意力输出 |
+| `resid_mid` | 注意力后的残差流 |
+| `mlp_out` | 前馈网络输出 |
+| `resid_post` | 块后的残差流 |
+
+- 张量 $\mathbf{A}$ 相对其 fp64 值 $\mathbf{A}^{64}$ 的误差：$\|\mathbf{A}-\mathbf{A}^{64}\|_F/\|\mathbf{A}^{64}\|_F$，对 32 条提示取中位数。
+- 地板：正确实现该点的误差。发散：首次超过地板 10 倍的点。
+
+::: {.d2l-note}
+移植者没有正确的移植可作地板；Transformers fp32 可以：它在每个点都与正确移植的误差相差不到 2 倍。
+:::
+:::
+
+::: {.slide title="检查：五个通过严格核对的一行 bug"}
+[检查]{.kicker}
+
+每个张量都被消费，每个形状都吻合。每个移植最初在哪一步
+偏离了正确的那个？
+
+| bug | 唯一改动 |
+|:--|:--|
+| B1 | 跳过了 RoPE 置换 |
+| B2 | RoPE 基数留在 $10^4$ |
+| B3 | 每个 FFN 的门控和上投影被互换 |
+| B4 | 按字符串顺序取层，块 2 拿到了层 10 |
+| B5 | 每个归一化层中 $\epsilon = 10^{-5}$ |
 
 ::: {.fragment .fade-up}
-B1, B2, B5: `attn_out` of block 0. B3: `mlp_out` of block 0. B4:
-`attn_out` of block 2, with blocks 0 and 1 exact to the last bit.
+B1、B2、B5：块 0 的 `attn_out`。B3：块 0 的 `mlp_out`。B4：
+块 2 的 `attn_out`，块 0 和 1 精确到最后一位。
 :::
 :::
 
-::: {.slide title="Each Bug First Diverges Where It First Acts"}
-| port | diverges at block, point | error / floor | fp32 rule | bf16 rule | top token kept |
+::: {.slide title="每个 bug 首次在它起作用之处发散"}
+| 移植 | 发散的块与记录点 | 误差/地板 | fp32 规则 | bf16 规则 | 最优词元保留 |
 |:--|:--|:--|:--|:--|:--|
-| correct | nowhere | | passes | passes | 99.9% |
-| B1 | 0, `attn_out` | $10^6$ | fails | fails | 1 in 3 |
-| B2 | 0, `attn_out` | $10^5$ | fails | fails | 4 in 5 |
-| B3 | 0, `mlp_out` | $10^6$ | fails | fails | never |
-| B4 | 2, `attn_out` | $10^6$ | fails | fails | 1 in 25 |
-| B5 | 0, `attn_out` | $10^4$ | fails | **passes** | 99.7% |
+| 正确 | 无处 | | 通过 | 通过 | 99.9% |
+| B1 | 0, `attn_out` | $10^6$ | 失败 | 失败 | 3 中 1 |
+| B2 | 0, `attn_out` | $10^5$ | 失败 | 失败 | 5 中 1 |
+| B3 | 0, `mlp_out` | $10^6$ | 失败 | 失败 | 从不 |
+| B4 | 2, `attn_out` | $10^6$ | 失败 | 失败 | 25 中 1 |
+| B5 | 0, `attn_out` | $10^4$ | 失败 | **通过** | 99.7% |
 
-- Floor: the correct port's fp32 error. Transformers in fp32, within a
-  factor of 2 of it, gives the same six answers.
-- Top token kept: share of 2,048 positions with the fp64 reference's most
-  likely next token. B2 would pass a reading of sampled sentences.
+- 地板：正确移植的 fp32 误差。fp32 下的 Transformers 与它相差
+不到 2 倍，给出相同的六个答案。
+- 最优词元保留：2,048 个位置中，下一个词元与 fp64 参考的
+最可能词元一致的比例。B2 会通过基于采样句子的检验。
 :::
 
-::: {.slide title="Check: The Size of a Wrong Epsilon"}
-[Check]{.kicker}
+::: {.slide title="检查：错误的 epsilon 有多大"}
+[检查]{.kicker}
 
-RMSNorm divides by $\sqrt{m + \epsilon}$, with $m$ the mean square of its
-input. Using $\epsilon' = 10^{-5}$ for $\epsilon = 10^{-6}$ changes the
-output by about $(\epsilon' - \epsilon)/(2m)$. Evaluate this for the token
-embeddings, $m = 7.3 \times 10^{-4}$, and for the last block,
-$m \approx 350$. One rounding is $2^{-8} \approx 0.4\%$ in bf16 and
-$2^{-24} \approx 6 \times 10^{-8}$ in fp32.
+RMSNorm 除以 $\sqrt{m + \epsilon}$，其中 $m$ 是输入的均方。用
+$\epsilon' = 10^{-5}$ 代替 $\epsilon = 10^{-6}$ 会使输出改变约
+$(\epsilon' - \epsilon)/(2m)$。对词元嵌入评估它，$m = 7.3 \times 10^{-4}$；
+对最后一个块，$m \approx 350$。一次舍入在 bf16 中是
+$2^{-8} \approx 0.4\%$，在 fp32 中是 $2^{-24} \approx 6 \times 10^{-8}$。
 
 ::: {.fragment .fade-up}
-- Embeddings: $4.5 \times 10^{-6} / 7.3 \times 10^{-4} \approx 0.6\%$,
-  about one bf16 rounding.
-- Last block: about $10^{-8}$, less than one fp32 rounding.
+- 嵌入层：$4.5 \times 10^{-6} / 7.3 \times 10^{-4} \approx 0.6\%$，
+约一次 bf16 舍入。
+- 最后一个块：约 $10^{-8}$，不足一次 fp32 舍入。
 :::
 :::
 
-::: {.slide title="A Wrong Epsilon Passes the bf16 Logit Check and Fails the fp32 One"}
-Relative error of the residual stream against Transformers in fp64:
+::: {.slide title="错误的 epsilon 通过 bf16 logits 检验，却在 fp32 下失败"}
+残差流相对 fp64 下 Transformers 的相对误差：
 
-| port | after block 0 | after block 27 |
+| 移植 | 块 0 之后 | 块 27 之后 |
 |:--|:--|:--|
-| correct, fp32 | $10^{-6}$ | $10^{-6}$ |
-| B5 (wrong $\epsilon$), fp32 | 0.45% | 0.2% |
-| correct, bf16 | 0.5% | 1% |
+| 正确，fp32 | $10^{-6}$ | $10^{-6}$ |
+| B5（错误的 $\epsilon$），fp32 | 0.45% | 0.2% |
+| 正确，bf16 | 0.5% | 1% |
 
-- fp32 rule: B5 fails at a ratio of about 2,000, against a limit of 1.5.
-- bf16 rule: B5 passes at 0.77, beside 0.73 for the correct port. Batching
-  alone moves the correct port from 0.71 to 0.76.
-- Only next to a correct port does the bug show in bf16: its logit error
-  is about 6% larger.
+- fp32 规则：B5 在约 2,000 的比值处失败，而限值是 1.5。
+- bf16 规则：B5 以 0.77 通过，正确移植为 0.73。仅批处理本身
+就会使正确移植的比值在 0.71 到 0.76 之间变动。
+- 只有在正确移植旁边，bug 才会在 bf16 中显形：它的 logits 误差
+大约大 6%。
 
 ::: {.d2l-note .warn}
-The error of a wrong $\epsilon$ is one bf16 rounding where it is made, and
-less at every later layer.
+错误 $\epsilon$ 的误差在其产生之处是一次 bf16 舍入，
+在其后的每一层都更小。
 :::
 :::
 
-::: {.slide title="At No Depth Does a Wrong Epsilon Rise above bf16 Rounding"}
+::: {.slide title="在任何深度，错误的 epsilon 都不会超过 bf16 舍入"}
 ::: {.cols .vc}
 ::: {.col .fig .big}
-@!d2l-checkpoint-divergence-plot
+@!d2l-检查点-divergence-plot
 :::
 
 ::: {.col}
-- Relative error of the residual stream after each block, median of 32
-  prompts.
-- Black: correct in fp32. Gray: correct in bf16. Left: the port (solid)
-  on Transformers (dashed).
-- Right: B1, B2, B3 leave the correct port in block 0, B4 in block 2. B5
-  runs flat, from the gray curve to five times below it.
+- 每个块之后残差流的相对误差，32 条提示的中位数。
+- 黑色：fp32 下正确。灰色：bf16 下正确。左图：移植（实线）
+叠于 Transformers（虚线）之上。
+- 右图：B1、B2、B3 在块 0 偏离正确移植，B4 在块 2。B5
+走平，从灰色曲线到其下方 5 倍处。
 :::
 :::
 
 ::: {.d2l-note .warn}
-Rounding has no direction; a wrong $\epsilon$ shifts every token the same
-way. Check a port in fp32 against fp64, even one that will only run in bf16.
+舍入没有方向；错误的 $\epsilon$ 以同样的方式偏移每个词元。
+用 fp32 对照 fp64 检验移植，哪怕它只会在 bf16 下运行。
 :::
 :::
 
-::: {.slide title="Wrap-up"}
-[Wrap-up]{.kicker}
+::: {.slide title="小结"}
+[小结]{.kicker}
 
-- **Port:** nine settings in two subclasses of `d2l.GPT`, a strict map of
-  311 tensors, one permutation of four tensors per layer.
-- **Rule:** at most 1.5 times Transformers' own error against fp64, both
-  batched alike. Qwen3-0.6B: about 1 in fp32, about 0.7 in bf16.
-- **Constants:** computed as the reference implementation computes them.
-  The book's angle formula fails at about 2 on 4,096 tokens.
-- **A failing port:** find the first divergence, with Transformers in
-  fp32 as the floor. Five bugs diverge where they first act.
-- **Precision:** check in fp32. A wrong $\epsilon$ fails there at about
-  2,000 and passes in bf16 at 0.77.
+- **移植：** `d2l.GPT` 的两个子类中的九项设置，对 311 个张量
+的严格映射，每层一个四张量的置换。
+- **规则：** 在相同批处理下，与 fp64 相比至多为 Transformers 自身
+误差的 1.5 倍。Qwen3-0.6B：fp32 下约 1，bf16 下约 0.7。
+- **常数：** 按参考实现计算它们的方式计算。书中的角度公式在
+4,096 个词元处比值约为 2，失败。
+- **失败的移植：** 以 fp32 下的 Transformers 为地板，找到首次
+发散之处。五个 bug 都在首次起作用之处发散。
+- **精度：** 在 fp32 下检验。错误的 $\epsilon$ 在那里于约 2,000 处
+失败，在 bf16 下以 0.77 通过。
 
-**Next:** how much of a model's behavior the prompt decides.
+**下一步：** 提示在多大程度上决定了一个模型的行为。
 :::
+
