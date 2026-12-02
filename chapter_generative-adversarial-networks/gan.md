@@ -1070,7 +1070,7 @@ $$D_{\textrm{KL}}(q \,\|\, p) - 2\,\mathrm{JS}(p, q) = 2\,D_{\textrm{KL}}(m \,\|
 :::
 
 ::: {.slide title="实现交替的评论家与生成器步（续）" layout="tight"}
-[Framework Implementation]{.kicker}
+[框架实现]{.kicker}
 
 @gan-the-update-rules-2
 

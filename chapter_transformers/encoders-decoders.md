@@ -695,7 +695,7 @@ class PerceiverEncoder(nnx.Module):
 
 同一个 `TransformerBlock` 可以接成**双向编码器**（`is_causal=False`）、**因果解码器**（`is_causal=True`），或**交叉注意力的编码器--解码器**（:numref:`fig_three-wirings`）。因为无掩码的自注意力会让每个位置在下一词元预测下读到自己的目标，双向编码器改用**掩码语言建模（MLM）**训练（:eqref:`eq_mlm`），从而在窗口上产生一条对称的 U 形 `loss_by_position` 曲线。在**编码器--解码器**中，每个 `DecoderBlock` 把因果的目标自注意力与**交叉注意力**（解码器查询关注编码器键和值）以及逐位置 FFN 交错起来，于是编码器在源上运行一次，而解码器逐步自回归推进。更一般地，用 $M \ll N$ 个学习查询向量做交叉注意力（`PerceiverEncoder`）能在 $O(M N d + L M^2 d)$ 时间内把 $N$ 词元输入压缩为一个 $M$ 词元的隐瓶颈（:numref:`fig_latent-bottleneck`）。
 
-## Exercises
+## 练习
 
 1. **BERT 的 80 / 10 / 10 掩码策略。** `mask_tokens` 把每个被选中的位置（$15\%$ 的字节）替换为 `<mask>`。因为 `<mask>` 在微调或推断时从不出现，:citet:`Devlin.Chang.Lee.ea.2018` 以 $80\%$ 的概率把选中的词元替换为 `<mask>`、以 $10\%$ 的概率替换为词表中均匀随机抽取的词元、并以 $10\%$ 的概率保持原词元不变。在 `mask_tokens` 中实现这个 80 / 10 / 10 规则，并解释为什么保留 $10\%$ 不掩码、$10\%$ 随机，会迫使编码器在*未掩码*词元上——而不仅在 `<mask>` 词元上——也维持准确的表示。
    :exlabel:`ex_encdec-masking-recipe`

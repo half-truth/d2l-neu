@@ -1,4 +1,4 @@
-# Pretrained Encoders
+# 预训练编码器
 :label:`sec_lm_bert`
 
 上一章通过提示解码器来为新闻标题分类
@@ -1238,7 +1238,7 @@ print(pd.DataFrame({'token': tok.convert_ids_to_tokens(x),
 携带 `I-PER` 的 `ĠBlack` 和不计分的
 `burn`。
 
-### Span F1
+### 跨度 F1
 
 逐词准确率会是一个糟糕的度量。大多数词在任何名称之外，
 一个处处回答 `O` 的标注器反而会显得很好。共享任务
@@ -1997,7 +1997,7 @@ Qwen3-1.7B，ModernBERT-base 在约 1,000 个带标注配对时于推理上追�
 微调的编码器适合有数千标注、许多条目的
 固定任务。
 
-## Exercises
+## 习题
 
 1. [code] **峰值内存与批大小。** 在 4,000 个配对上以批大小 8、16、32 和 64 微调
    MNLI 分类器一个 epoch。把每个批都填充到 128 个词元，使长度不变化，并记录
@@ -2266,7 +2266,7 @@ Qwen3-1.7B，在 MNLI（配对）、SST-2（情感）和 CoNLL-2003（名称）�
 :::
 :::
 
-::: {.slide title="Alternating Attention Scores 37% of the Pairs at 8,192 Tokens"}
+::: {.slide title="交替注意力在 8,192 个词元时只给 37% 的位置对计分"}
 $$s(T) = \frac{n_g T^2 + n_l T w}{(n_g + n_l) T^2} = \frac{n_g T + n_l w}{(n_g + n_l) T}$$
 
 $s$：被评分的位置对数，占全注意力的比例。$T$：输入词元数。$n_g = 8$ 个全局层、$n_l = 14$ 个局部层，窗口 $w = 128$。位置对按布尔掩码计数：
@@ -2308,7 +2308,7 @@ $s$：被评分的位置对数，占全注意力的比例。$T$：输入词元�
 :::
 :::
 
-::: {.slide title="Our Pooled Head Reproduces the Library's Logits"}
+::: {.slide title="我们池化后的头复现了库的 logits"}
 $$\bar{\mathbf{h}} = \frac{1}{T}\sum_{t=1}^{T} \mathbf{h}_t, \qquad \mathbf{z} = \mathbf{W}_\textrm{c}\, \textrm{LN}\big(\textrm{GELU}(\mathbf{W}_\textrm{d}\bar{\mathbf{h}})\big) + \mathbf{b}_\textrm{c}$$
 
 $\mathbf{h}_t$：$T$ 个词元中第 $t$ 个的最终向量，不计填充。

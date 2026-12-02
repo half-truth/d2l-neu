@@ -442,50 +442,50 @@ $$\frac{1}{2\pi}\int_0^{2\pi} \bigl(\sin(a + 0.01\,k) - \sin a\bigr)^2 \, da
 
 自回归模型把序列建模表述为有监督预测：用前驱估计每个条目，要么使用最近 $m$ 个观测的固定窗口（$n$-gram 背后的原理），要么使用概括整个过去的有界大小潜状态（循环网络背后的原理）。由概率的链式法则，把一步条件分布相乘就得到序列的完整概率模型，既能给序列打分也能生成序列。在所有时间步上拟合单一模型依赖于平稳性——即由历史生成每个条目的条件规则不随时间改变的假设。最后，强的单步精度并不能确保强的多步预报，因为单步训练只奖励短程特征：在我们的含噪正弦波上，一个取平均的线性模型逼近单步噪声地板，却在向前 64 步时产生四到六倍于单步的误差，这还没算上那些在推演中误差被放大的模型所遭受的复合漂移。
 
-## Exercises
+## 习题
 
-1. [code] **Window length.** `Data` supplies `m=4` lag features and
-   `d2l.LinearRegression` fits them.
-    1. Increase `m` and retrain. How many past observations are needed
-       before the validation error stops improving?
-    1. Remove the noise term in `Data` and fit `m=2`. Compare the two
-       weights with $2\cos(0.01)$ and $-1$, and roll the model out. Then
-       restore the noise at standard deviations between $0.001$ and $0.2$.
-       At what noise level do the weights give up the curvature and turn
-       to averaging?
+1. [code] **窗口长度。** `Data` 提供 `m=4` 个滞后特征，
+   `d2l.LinearRegression` 拟合它们。
+    1. 增大 `m` 并重新训练。需要多少个过去观测，
+       验证误差才会停止改善？
+    1. 去掉 `Data` 中的噪声项并拟合 `m=2`。把两个
+       权重与 $2\cos(0.01)$ 和 $-1$ 比较，并推演模型。然后
+       把噪声恢复到标准差介于 $0.001$ 与 $0.2$ 之间。
+       在哪个噪声水平下权重放弃曲率、转而
+       取平均？
    :exlabel:`ex_sequence-window-length`
 
-1. [code] **Nonlinear autoregressor.** Replace `d2l.LinearRegression` by a
-   small MLP on the same four lag features and retrain, possibly for more
-   epochs. How do the one-step and the multistep predictions change?
+1. [code] **非线性自回归器。** 用一个
+   在同样四个滞后特征上的小 MLP 取代 `d2l.LinearRegression` 并重新训练，也许多训几
+   轮。单步与多步预测会有什么变化？
 
-1. [code] **Error growth with the horizon.** For each $k$, the last entry
-   of the list that `k_step_pred(model, data.x, data.m, k)` returns holds
-   the $k$-step-ahead predictions of `data.x[data.m+k-1:]`.
-    1. For $k \in \{1, 2, 4, \ldots, 256\}$, plot the mean squared
-       $k$-step error against $k$ on a logarithmic axis. Where does the
-       curve bend upward, and how does the bend relate to the damping of
-       the 16-step and 64-step forecasts?
-    1. Find the smallest $k$ at which the mean squared $k$-step error
-       exceeds the variance of the series. What does a forecast beyond
-       this horizon offer over the constant forecast?
+1. [code] **误差随地平线增长。** 对每个 $k$，
+   `k_step_pred(model, data.x, data.m, k)` 返回列表的最后一项保存
+   `data.x[data.m+k-1:]` 的 $k$ 步前预测。
+    1. 对 $k \in \{1, 2, 4, \ldots, 256\}$，把均方
+       $k$ 步误差对 $k$ 画在对数轴上。曲线在何处
+       向上弯，弯折与
+       16 步与 64 步预报的阻尼有何关系？
+    1. 找出均方 $k$ 步误差
+       超过序列方差的最小 $k$。超出
+       这个地平线的预报相比常数预报有什么用？
 
-1. [code] **Dilated and averaged lags.** ● Keep four features for
-   `d2l.LinearRegression` but let them reach further back: once as the
-   lags $x_{t-1}, x_{t-2}, x_{t-4}, x_{t-8}$, and once as the four block
-   means $\frac{1}{4}\sum_{i=0}^{3} x_{t-4j+i}$ for $j = 1, \ldots, 4$.
-   Compare their validation errors with those for $m = 4$ and
-   $m = 16$. Which construction helps, and why?
+1. [code] **膨胀与平均的滞后。** ● 保留四个特征供
+   `d2l.LinearRegression` 使用，但让它们回溯更远：一次取
+   滞后 $x_{t-1}, x_{t-2}, x_{t-4}, x_{t-8}$，另一次取四个块
+   均值 $\frac{1}{4}\sum_{i=0}^{3} x_{t-4j+i}$，$j = 1, \ldots, 4$。
+   把它们的验证误差与 $m = 4$ 和
+   $m = 16$ 的比较。哪种构造有帮助，为什么？
 
-1. [code] **Regime switching.** ● Replace the single sine in `Data` by a
-   series that alternates between $\sin(0.01\,t)$ and $\sin(0.05\,t)$
-   every 200 time steps, and keep the additive noise. Both regimes then
-   occur among the training examples and among the validation examples.
-   The switching series violates the stationarity assumption
-   of :numref:`subsec_stationarity`. Does one linear model with $m = 4$
-   nevertheless fit both regimes, and why? Report training and validation
-   error for each regime separately and locate the positions along the
-   series where the fit is worst.
+1. [code] **体制切换。** ● 用一个
+   在 $\sin(0.01\,t)$ 与 $\sin(0.05\,t)$ 之间每 200 个时间步交替的
+   序列取代 `Data` 中的单一正弦，并保留加性噪声。这样两个体制都会
+   出现在训练样本与验证样本之中。
+   切换序列违反了
+   :numref:`subsec_stationarity` 的平稳性假设。一个 $m = 4$ 的线性模型能否
+   仍然拟合两个体制，为什么？分别报告每个体制的训练与验证
+   误差，并标出
+   序列上拟合最差的位置。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/113)

@@ -104,11 +104,11 @@ text = data._preprocess(raw_text)
 text[:60]
 ```
 
-## Characters, Words, and Bytes
+## 字符、词与字节
 
-### Characters and Words
+### 字符与词
 
-Because a sequence model processes one token per time step, the two most
+由于序列模型每个时间步处理一个 token，
 token 的两种自然选择是单个字符和整词。让我们先考察字符。
 
 ```{.python .input #text-sequence-tokenization}
@@ -182,9 +182,9 @@ class Vocab:  #@save
         return self.token_to_idx['<unk>']
 ```
 
-To test `Vocab`, we build a vocabulary over our character `tokens`, map the
-first ten characters to integer `indices`, and invert them with
-`vocab.to_tokens`.
+为了测试 `Vocab`，我们在字符 `tokens` 上构建一个词表，把
+前十个字符映射为整数 `indices`，并用
+`vocab.to_tokens` 反查。
 
 ```{.python .input #text-sequence-vocabulary-2}
 vocab = Vocab(tokens)
@@ -193,9 +193,9 @@ print('indices:', indices)
 print('tokens:', vocab.to_tokens(indices))
 ```
 
-The `build` convenience method packages this entire classical
-pipeline (preprocessing, tokenizing, and indexing) into a single call that
-returns the corpus of integer indices alongside its vocabulary.
+`build` 便捷方法把整条经典
+流水线（预处理、分词与索引）打包成一次调用，
+并连同其词表返回整数下标语料。
 
 ```{.python .input #text-sequence-putting-it-all-together}
 @d2l.add_to_class(TimeMachine)  #@save
@@ -209,23 +209,23 @@ corpus, vocab = data.build(raw_text)
 len(corpus), len(vocab)
 ```
 
-### Text as Bytes
+### 文本即字节
 
-To interpolate smoothly between characters and words, we first need a base
-alphabet capable of representing every possible string. Characters themselves
-are surprisingly ill-suited for this role: Unicode defines roughly 150,000
-characters across scripts, diacritics, mathematical symbols, and emoji, so a
-character-level vocabulary ceases to be small as soon as we step beyond plain
-English. Modern tokenizers drop one level lower. Every string stored on a
-computer is ultimately represented as a sequence of *bytes* under a character
-encoding, almost universally UTF-8. Because a single byte takes one of only
-$2^8 = 256$ values, a byte-level base vocabulary contains just 256 symbols and
-can *never* encounter an out-of-vocabulary input: any string, in any language,
-complete with punctuation, code, or typos, decomposes cleanly into bytes.
+为了在字符与词之间平滑插值，我们首先需要一个
+能表示任意字符串的基础字母表。字符本身
+出人意料地不适合这个角色：Unicode 约定义了 150,000
+个字符，涵盖各文字系统、变音符号、数学符号与 emoji，于是
+只要我们走出纯
+英语，字符级词表就不再算小。现代分词器再降一级。计算机上存储的每个字符串
+最终都以字符
+编码下的 *字节* 序列表示，几乎一律是 UTF-8。由于一个字节只取
+$2^8 = 256$ 个值，字节级基础字母表只含 256 个符号，
+因而 *永远不会* 遇到词表外输入：任何语言的任何字符串，
+连同标点、代码或拼写错误，都能干净地分解为字节。
 
-UTF-8 achieves this universality through a variable-length encoding that uses
-one byte for standard ASCII characters and up to four bytes for less common
-scripts and symbols.
+UTF-8 通过变长编码实现这种通用性：对标准 ASCII 字符用一个字节，
+对较不常见的
+文字系统与符号最多用四个字节。
 
 ```{.python .input #text-sequence-text-as-bytes}
 s = 'Hello, naïve café: 你好 🚀'
@@ -327,12 +327,12 @@ class BPETokenizer:  #@save
             self.pattern, text)
 ```
 
-Both training and encoding depend on a single core operation: replacing every
-occurrence of a target pair of adjacent ids with the id of their merged token.
-The helper `_merge` scans left to right, writing `new_id` and advancing by two
-whenever `pair` matches, and copying one id otherwise. Consequently, on the
-string `aaa`, the pair (`a`, `a`) is replaced once on the left rather than
-overlappingly.
+训练与编码都依赖同一个核心操作：把
+目标相邻 id 对的每次出现替换为它们合并后的 token 的 id。
+辅助函数 `_merge` 从左到右扫描，写出 `new_id` 并前进两个
+位（`pair` 匹配时），否则复制一个 id。因此，在
+字符串 `aaa` 上，对 (`a`, `a`) 只在左侧替换一次，而非
+重叠地替换。
 
 ```{.python .input #text-sequence-implementation-3}
 @d2l.add_to_class(BPETokenizer)  #@save
@@ -349,16 +349,16 @@ def _merge(self, ids, pair, new_id):
     return out
 ```
 
-Training repeats the same loop we traced by hand: count all adjacent pairs,
-merge the most frequent pair everywhere, and record the resulting rule. Just
-as in the trace, ties are broken in favor of whichever pair was seen first—the
-exact behavior of Python's `max`. One practical optimization is that identical
-text chunks are stored only once, with their pair counts weighted by the
-chunk's frequency in the corpus. Before pre-tokenization, the entire corpus is
-a single chunk with weight 1; once pre-tokenization breaks text into words, a
-common word is processed once instead of thousands of times. Production BPE
-trainers go further by updating pair counts incrementally around each merge;
-here we simply recount after each step, trading speed for clarity.
+训练重复我们手工追踪的同一循环：统计所有相邻对，
+到处合并最频繁的对，并记录所得规则。与
+追踪中一样，平局偏向先出现的那个对——这正是 Python 的
+`max` 的确切行为。一个实用的优化是：相同的
+文本块只存一次，其相邻对计数按该
+块在语料中的频次加权。预分词之前，整份语料是
+一个权重为 1 的块；预分词把文本切成词后，
+一个常用词只处理一次而非数千次。生产级 BPE
+训练器更进一步，在每次合并周围增量更新相邻对计数；
+这里每步重新统计一次，以速度换清晰。
 
 ```{.python .input #text-sequence-implementation-4}
 @d2l.add_to_class(BPETokenizer)  #@save
@@ -379,9 +379,9 @@ def train(self, text):
         seqs = [self._merge(seq, pair, new_id) for seq in seqs]
 ```
 
-Training `BPETokenizer` for three merges (`vocab_size=256 + 3`) on our toy
-corpus and inspecting `toy_tok.merges` reproduces the three merge steps from
-our hand trace above:
+在我们的玩具
+语料上训练 `BPETokenizer` 三次合并（`vocab_size=256 + 3`），并检视 `toy_tok.merges`，复现了
+上面手工追踪的三次合并步骤：
 
 ```{.python .input #text-sequence-implementation-2}
 toy_tok = BPETokenizer(vocab_size=256 + 3)
@@ -391,20 +391,20 @@ for (a, b), new_id in toy_tok.merges.items():
           f'{toy_tok.vocab[new_id]}')
 ```
 
-### Encoding and Decoding
+### 编码与解码
 
-Training produces a merge table. To *encode* new text, we start from its raw
-UTF-8 bytes and repeatedly merge the adjacent pair with the lowest merge rank
-until no adjacent pair appears in the table. Notice that encoding consults
-only the merge ranks—never corpus counts—so it is a pure function of the
-learned table: **the tokenizer is completely defined by its merge ranks**.
-Applying the lowest-ranked merge first faithfully retraces training, because
-each training merge was learned on text where all earlier merges had already
-been applied (a property formalized in the exercises). Decoding is simpler
-still: every token id maps directly to a byte sequence, so we concatenate the
-bytes and decode them as UTF-8, using `errors='replace'` so that any partial
-or malformed byte sequence emitted by a generative model degrades gracefully
-instead of raising an exception.
+训练产出一张合并表。要 *编码* 新文本，我们从其原始
+UTF-8 字节出发，反复合并合并秩最低的相邻对，
+直到表中不再出现任何相邻对。注意编码只查阅
+合并秩——从不查阅语料计数——因此它是
+所学表的纯函数：**分词器完全由其合并秩定义**。
+先应用最低秩的合并能忠实重走训练过程，因为
+每次训练合并都是在更早合并都已
+被应用的文本上学会的（这一性质在习题中形式化）。解码则更简单
+：每个 token id 直接对应一个字节序列，所以我们把
+字节拼接并按 UTF-8 解码，使用 `errors='replace'`，使任何残缺
+或畸形的字节序列（由生成模型吐出）都能优雅降级，
+而不抛异常。
 
 ```{.python .input #text-sequence-encoding-and-decoding-1}
 @d2l.add_to_class(BPETokenizer)  #@save
@@ -830,17 +830,17 @@ From Text to Tokens<br>**字符对比词 · UTF-8 字节 · 字节对编码（BP
 :::
 :::
 
-::: {.slide title="Hierarchical Merge Trees and Byte Fallback"}
-[Subword Generalization]{.kicker}
+::: {.slide title="层次化的合并树与字节回退"}
+[子词泛化]{.kicker}
 
-Because later merges combine tokens created by earlier merges (`'h'` + `'ug'` $\to$ `'hug'`), a trained BPE vocabulary defines a collection of binary **merge trees** rooted at the 256 raw bytes:
+由于后来的合并组合的是更早合并所创建的 token（`'h'` + `'ug'` $\to$ `'hug'`），一个训练好的 BPE 词表定义了一族以 256 个原始字节为根的二元 **合并树**：
 
 ::: {.cols .vc}
 ::: {.col}
 @text-sequence-implementation-2
 
-- **Morphological composition:** On unseen or inflected text, `"hugs"` replays merge 1 (`u`+`g` $\to$ `ug`) and merge 2 (`h`+`ug` $\to$ `hug`), segmenting cleanly into stem + suffix `[b'hug', b's']`.
-- **Graceful byte fallback:** The rare word `"bun"` shares no learned merges, so it remains three individual byte tokens `[b'b', b'u', b'n']` rather than collapsing to `<unk>`.
+- **形态组合：** 在未见或屈折变化的文本上，`"hugs"` 重放合并 1（`u`+`g` $\to$ `ug`）与合并 2（`h`+`ug` $\to$ `hug`），干净地切分为词干加后缀 `[b'hug', b's']`。
+- **优雅的字节回退：** 稀有词 `"bun"` 不共享任何已学合并，于是保持为三个独立的字节 token `[b'b', b'u', b'n']`，而非坍缩为 `<unk>`。
 :::
 
 ::: {.col .fig}
@@ -849,31 +849,31 @@ Because later merges combine tokens created by earlier merges (`'h'` + `'ug'` $\
 :::
 :::
 
-::: {.slide title="Implementing the Left-to-Right Pair Merge Step"}
-[From-Scratch Implementation]{.kicker}
+::: {.slide title="实现从左到右的相邻对合并步骤"}
+[从零实现]{.kicker}
 
-BPE training and encoding share one primitive, `_merge(ids, pair, new_id)`:
+BPE 训练与编码共享一个原语，`_merge(ids, pair, new_id)`:
 
 @text-sequence-implementation-3
 
-- **Left-to-right non-overlapping semantics:** Whenever `(ids[i], ids[i + 1]) == pair`, we append `new_id` and advance by `i += 2`; thus on `[a, a, a]`, merging `(a, a)` yields `[aa, a]` rather than overlapping pairs.
-- **State layout in `BPETokenizer`:** `self.vocab` maps each ID `0..vocab_size-1` to its raw `bytes` sequence (`vocab[new_id] = vocab[pair[0]] + vocab[pair[1]]`), while `self.merges` maps `(id_a, id_b) -> new_id`.
+- **从左到右且不重叠的语义：** 每当 `(ids[i], ids[i + 1]) == pair`，我们追加 `new_id` 并按 `i += 2` 前进；于是在 `[a, a, a]` 上，合并 `(a, a)` 得到 `[aa, a]` 而非重叠的对。
+- **`BPETokenizer` 的状态布局：** `self.vocab` 把每个 ID `0..vocab_size-1` 映射到其原始 `bytes` 序列（`vocab[new_id] = vocab[pair[0]] + vocab[pair[1]]`），而 `self.merges` 把 `(id_a, id_b)` 映射到 `new_id`。
 :::
 
-::: {.slide title="Training BPE with Frequency-Weighted Chunks"}
-[From-Scratch Implementation]{.kicker}
+::: {.slide title="用按频次加权的块训练 BPE"}
+[从零实现]{.kicker}
 
-To train `vocab_size - 256` merges, we tally unique pre-tokenized chunks once via `collections.Counter` and weight each adjacent pair inside a chunk by that chunk's corpus frequency `w`:
+为训练 `vocab_size - 256` 次合并，我们用 `collections.Counter` 只统计一次各不相同的预分词块，并按该块在语料中的频次 `w` 为块内每个相邻对加权：
 
 @text-sequence-implementation-4
 
 ::: {.d2l-note}
-**Why Deduplicate Chunks?** Once regex pre-tokenization splits a corpus into word chunks, a frequent word like `" the"` appears thousands of times; weighting pair counts by chunk frequency `w` processes `" the"` once per iteration instead of thousands of times.
+**为什么去重块？** 正则预分词把语料切成词块后，像 `" the"` 这样的常用词出现数千次；按块频次 `w` 加权相邻对计数，使每轮迭代只处理一次 `" the"` 而非数千次。
 :::
 :::
 
-::: {.slide title="Encoding New Text Strictly by Merge Rank Order"}
-[Encoding & Decoding Mechanics]{.kicker}
+::: {.slide title="严格按合并秩顺序编码新文本"}
+[编码与解码机制]{.kicker}
 
 @-text-sequence-encoding-and-decoding-1
 :::

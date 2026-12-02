@@ -54,7 +54,7 @@ $$
 
 SSM 层通过为 $d$ 维输入序列的每个坐标（*通道*）独立运行一个这样的 $N$ 状态系统来处理输入，总层状态为 $d \times N$ 个数——是宽度为 $d$ 的 minGRU 的 $N$ 倍。
 
-### Discretization
+### 离散化
 :label:`subsec_zoh`
 
 为了把 :eqref:`eq_ssm_cont` 应用到离散的词元序列，我们以步长 $\Delta$ 为间隔对系统采样，即第 $t$ 步对应连续时间 $t\Delta$。假设输入在区间 $((t-1)\Delta, t\Delta]$ 上保持为 $x_t$ 不变（即*零阶保持*，ZOH 假设），我们便能精确积分 :eqref:`eq_ssm_scalar`。由于 $\frac{\textrm{d}}{\textrm{d}t}(h + x_t/\lambda) = \lambda(h + x_t/\lambda)$，平移后的状态 $h + x_t/\lambda$ 在一步内按 $e^{\Delta\lambda}$ 衰减：$h_t + x_t/\lambda = e^{\Delta\lambda}(h_{t-1} + x_t/\lambda)$。整理后便得到精确的离散线性递推：

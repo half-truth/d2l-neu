@@ -77,8 +77,6 @@ from d2l import jax as d2l
 import mxnet as mx
 ```
 
-## The Modernization Roadmap
-
 ## 现代化路线图
 
 :numref:`tab_convnext_roadmap` 走完了 :citet:`liu2022convnet` 检验过的确切改动顺序。
@@ -316,7 +314,7 @@ class ConvNeXtBlock(nnx.Module):
                                  self.drop_prob, not self.deterministic)
 ```
 
-### The Full Network
+### 完整网络
 
 与 VGG（:numref:`sec_vgg`）一样，完整架构遍历一个 `(depth, channels)` 的 stage 规
 格元组，以 patch 化 stem 加层归一化开场，在 stage 之间插入独立的下采样层，body 中
@@ -885,7 +883,7 @@ ConvNeXt 虽然表明纯卷积网络在配方匹配的监督分类中能匹敌�
 
 从标准 ResNet-50 出发，ConvNeXt 一次施加一个受 Swin 启发的升级：300-epoch 现代配方（+2.7 个百分点）、$1{:}1{:}3{:}1$ 的 stage 比例、$4 \times 4$ 步幅 4 的 patch 化 stem、领衔 $4\times$ 倒置瓶颈的 $7 \times 7$ 逐通道卷积、每块单个 GELU 和 LayerNorm、层缩放，以及独立的 $2 \times 2$ 步幅 2 下采样层。这些改动合在一起，在不用注意力的情况下达到 ImageNet 82.0%。在 $64 \times 64$ 的 Fashion-MNIST 上，ConvNeXt 的 body 与 LayerNorm 追平参数匹配的 ResNet-18（约 94%），而粗糙的 $4 \times 4$ patch 化 stem 损失约 2 个百分点。
 
-## Exercises
+## 练习
 
 1. **逐通道前移与核扩大的算术。** 在 :numref:`tab_convnext_roadmap` 中，紧邻"大核"一行之前，每个块先用 $1 \times 1$ 卷积扩展 $c \to 4c$，再用 $3 \times 3$ 逐通道卷积滤波这 $4c$ 个通道，最后用第二个 $1 \times 1$ 卷积投影 $4c \to c$。"大核"一步先把这个逐通道卷积挪到块的*最前面*（使它作用于 $c$ 个通道而非 $4c$ 个），再把核扩大到 $7 \times 7$。
     1. 分别数一数移动前（$4c$ 上的 $3 \times 3$）、移动后（$c$ 上的 $3 \times 3$）以及扩大到 $7 \times 7$ 后（$c$ 上）逐通道层在每个空间像素上的乘加数。把净变化与*原地*在 $4c$ 通道上扩大到 $7 \times 7$ 的代价相比。
@@ -914,7 +912,7 @@ ConvNeXt 虽然表明纯卷积网络在配方匹配的监督分类中能匹敌�
 ::: {.cover}
 [Dive into Deep Learning · §7.7]{.kicker}
 
-ConvNeXt: Modernizing a ResNet Step by Step<br>**controlled ablation vs. Swin-T · $7\times 7$ depthwise + $4\times$ inverted bottleneck · single GELU/LayerNorm · patchify stem pitfall**
+ConvNeXt：一步一步现代化 ResNet<br>**对照消融 vs. Swin-T · $7\times 7$ depthwise + $4\times$ 倒置瓶颈 · 单一 GELU/LayerNorm · patch 化 stem 的陷阱**
 :::
 :::
 

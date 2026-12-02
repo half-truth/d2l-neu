@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# AlexNet and Learned Image Representations
+# AlexNet 与学到的图像表示
 :label:`sec_alexnet`
 
 在 :numref:`sec_lenet` 中，LeNet 的流水线——从卷积滤波器到最终分类器——都从原始像素出发端到端地训练。然而在 LeCun 1989 年的结果之后的二十年间，主流计算机视觉把特征提取与分类分离开来：SIFT :cite:`Lowe.2004`、SURF :cite:`Bay.Tuytelaars.Van-Gool.2006`、HOG :cite:`Dalal.Triggs.2005` 以及视觉词袋 :cite:`Sivic.Zisserman.2003` 等手工设计的描述子把像素映射成固定的特征向量，再喂给线性或核分类器。由于训练损失只更新分类器而从不更新特征，进步依赖于人类特征工程。
@@ -49,7 +49,7 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Learned Features, Data, and Hardware
+## 学到的特征、数据与硬件
 
 反向传播在 ImageNet 上发现了手工描述子错过了什么？:numref:`fig_filters` 展示了 AlexNet 第一个卷积层学到的 96 个 $11 \times 11$ 卷积核：定向边缘与频率检测器，以及颜色对立的色块——它们纯粹通过最小化分类损失而得，并被更深的层组合成纹理、部件与物体类别。
 
@@ -57,7 +57,7 @@ from d2l import jax as d2l
 :width:`400px`
 :label:`fig_filters`
 
-### Data and Hardware
+### 数据与硬件
 
 带 6000 万参数的模型很快就会记住 PASCAL VOC（约 $10^4$ 张图像）这类小型基准。2012 年的 ImageNet 训练划分 :cite:`Deng.Dong.Socher.ea.2009,russakovsky2015imagenet` 提供了横跨 1,000 个类别的 120 万张带标注照片，而 AlexNet 通过数据增广放大有效样本多样性——从 $256 \times 256$ 图像中抽取随机的 $224 \times 224$ 裁剪与水平反射（每张照片最多 $32 \cdot 32 \cdot 2 = 2{,}048$ 个视图）。
 
@@ -67,14 +67,14 @@ $$10^9 \cdot 3 \cdot 2 \cdot 1.2 \times 10^6 \cdot 90 \approx 6.5 \times 10^{17}
 
 ——用 Krizhevsky 的定制 CUDA 内核（[cuda-convnet](https://code.google.com/archive/p/cuda-convnet/)）在两块 GTX 580 上需要五到六天，而在 CPU 上则远超一个月。
 
-## The AlexNet Architecture
+## AlexNet 架构
 
 :numref:`fig_alexnet` 把 LeNet（:numref:`sec_lenet`）与下文我们在 Fashion-MNIST 上训练的 AlexNet 变体并排比较。二者遵循同一高层设计——一摞卷积阶段馈入稠密分类头——但 AlexNet 把每个维度都放大，并现代化了三个关键组件：激活函数、池化与正则化。
 
 ![:numref:`sec_lenet` 中构建的 LeNet（左）与本节构建的 AlexNet（右），都面向单通道 Fashion-MNIST 图像与十个类别；输入在底部。AlexNet更深更宽，使用 ReLU 激活与最大池化，并用 dropout 正则化其稠密层。](../img/arch-alexnet.svg)
 :label:`fig_alexnet`
 
-### Depth, Width, ReLU, and Dropout
+### 深度、宽度、ReLU 与 Dropout
 
 AlexNet 把 LeNet 从五个参数化层扩展到八层——五个卷积层与三个稠密层（:numref:`fig_alexnet`）。由于 $224 \times 224$ 的输入比 $28 \times 28` 的缩略图宽八倍，第 1 层使用步幅为 4 的 `$11 \times 11` 卷积核，第 2 层使用 `$5 \times 5` 卷积核，第 3--5 层使用 `$3 \times 3` 卷积核，并在第 1、2、5 个卷积之后配以重叠的 `$3 \times 3$ 步幅 2 最大池化。通道宽度从 96 增长到 384（LeNet 为 6 和 16），两个隐藏稠密层各自加宽到 4096 个单元（LeNet 为 120 和 84）。我们的实现省去了 2012 年的两个历史产物：把层拆分到两块 3 GB GPU 上，以及局部响应归一化（已被 :numref:`sec_batch_norm` 的批归一化取代）。
 
@@ -85,26 +85,26 @@ AlexNet 把 LeNet 从五个参数化层扩展到八层——五个卷积层与�
 3. **He 初始化：** AlexNet 的权重抽自固定标准差 0.01 的高斯分布。我们改用三年后 :citet:`He.Zhang.Ren.ea.2015` 为 ReLU 网络推导的初始化。由于 ReLU 会把约一半输入置零，我们从 $\mathcal{N}(0, 2/n_{\textrm{in}})$ 中抽取权重（:numref:`subsec_he_init`，对卷积 $n_{\textrm{in}} = c_{\textrm{i}} k^2$），并把偏置初始化为零。
 
 :begin_tab:`mxnet`
-`init.MSRAPrelu('in', 0)` draws normal weights with variance
-$2/n_\textrm{in}$, He initialization for a ReLU (a PReLU with slope 0).
-The network is a `HybridSequential`, and `hybridize()` compiles it into a
-single graph.
+`init.MSRAPrelu('in', 0)` 以方差 $2/n_\textrm{in}$ 抽取正态权重，
+即针对 ReLU 的 He 初始化（斜率为 0 的 PReLU）。
+该网络是一个 `HybridSequential`，而 `hybridize()` 会把它
+编译成单一的计算图。
 :end_tab:
 
 :begin_tab:`pytorch`
-The lazy layers have no weights until the first minibatch fixes their shapes.
-As for LeNet, the `Trainer` then calls the model's `weight_init` on every
-layer.
+与 LeNet 一样，惰性层在第一个小批次确定其形状之前没有权重。
+随后 `Trainer` 会对每一层调用模型的 `weight_init`，
+如同 LeNet 的做法。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Every layer receives its own initializer, since an unseeded Keras initializer
-returns the same values on every call.
+每一层都接收自己的初始化器，因为未设种子的 Keras 初始化器
+在每次调用时都会返回相同的值。
 :end_tab:
 
 :begin_tab:`jax`
-NNX layers draw their weights in the constructor, so every layer receives the
-initializer.
+NNX 层在构造函数中抽取权重，因此每一层都接收
+该初始化器。
 :end_tab:
 
 ```{.python .input #alexnet-capacity-control-and-preprocessing-1  n=5}
@@ -223,9 +223,9 @@ class AlexNet(d2l.Classifier):
             nnx.Linear(4096, num_classes, **init))
 ```
 
-To verify that our code matches :numref:`fig_alexnet`, we feed a single-channel
-$224 \times 224$ dummy image through `layer_summary` and inspect each output
-tensor shape.
+为验证我们的代码与 :numref:`fig_alexnet` 一致，我们把一张单通道的
+$224 \times 224$ 虚构图像喂给 `layer_summary`，并逐一检查每个输出
+张量的形状。
 
 ```{.python .input #alexnet-capacity-control-and-preprocessing-2  n=6}
 %%tab mxnet, pytorch
@@ -237,27 +237,26 @@ AlexNet().layer_summary((1, 1, 224, 224))
 AlexNet().layer_summary((1, 224, 224, 1))
 ```
 
-Every dimension matches the formulas of :numref:`sec_padding`. The initial
-stride-4 convolution maps 224 to $\lfloor (224 - 11)/4 \rfloor + 1 = 54$, and
-each overlapping $3 \times 3$ max-pooling layer with stride 2 maps $n$ to
-$\lfloor (n - 3)/2 \rfloor + 1$ ($54 \to 26 \to 12 \to 5$). Because the
-intermediate padded convolutions preserve spatial dimensions, the final
-convolutional stage flattens into a $256 \times 5 \times 5 = 6400$-element
-vector for the dense classifier head.
+每一个维度都与 :numref:`sec_padding` 的公式相符。最初的
+步幅 4 卷积把 224 映射为 $\lfloor (224 - 11)/4 \rfloor + 1 = 54$，而
+每个步幅为 2 的重叠 $3 \times 3$ 最大池化层把 $n$ 映射为
+$\lfloor (n - 3)/2 \rfloor + 1$（$54 \to 26 \to 12 \to 5$）。由于中间的
+带填充卷积保持空间维度不变，最后的
+卷积阶段被展平成供稠密分类头使用的 $256 \times 5 \times 5 = 6400$ 元素
+向量。
 
-### Parameters and Multiply-Adds
+### 参数与乘加次数
 
-With the layer shapes confirmed, we can tally parameters and arithmetic cost
-just as we did for LeNet (:numref:`sec_lenet`): a convolutional layer reuses
-each of its $c_\textrm{i} c_\textrm{o} k^2$ weights at every spatial output
-position, whereas a fully connected layer multiplies each weight once per
-example. :numref:`tab_alexnet_cost` summarizes the results for our
-single-channel, ten-class AlexNet.
+层形状确认之后，我们就可以像对 LeNet（:numref:`sec_lenet`）那样
+统计参数量与算术开销了：卷积层的每一个 $c_\textrm{i} c_\textrm{o} k^2$ 权重会在每个空间输出
+位置被复用，而全连接层的每个权重对每个
+样本只用一次。:numref:`tab_alexnet_cost` 汇总了我们的
+单通道、十类别 AlexNet 的结果。
 
 :AlexNet 各层每示例的参数与乘加次数，针对单通道 $224 \times 224$ 图像与十个类别。池化、激活与 dropout 层没有参数。
 :label:`tab_alexnet_cost`
 
-| layer | output | parameters | multiply-adds |
+| 层 | 输出 | 参数量 | 乘加次数 |
 |:--|:--|--:|--:|
 | $11\times11$ 卷积，1 到 96，步幅 4 | 96@54×54 | $11{,}712$ | $33.9$M |
 | $5\times5$ 卷积，96 到 256 | 256@26×26 | $614{,}656$ | $415.3$M |
@@ -271,13 +270,13 @@ single-channel, ten-class AlexNet.
 
 参数与计算的分配比 LeNet 中更加失衡。五个卷积层只占 AlexNet 4700 万参数的 8%，却执行其 95% 的乘加。与此同时，三个全连接层消耗 92% 的参数（32 位浮点下约 170 MB），却只执行 5% 的算术。与 LeNet 的 61,706 个参数和每图 416,520 次乘加相比，AlexNet 把参数放大约 $760\times$，算术放大约 $2{,}250\times$。在 ImageNet 上（3 个 RGB 通道与 1000 个类别），完整模型达到约 6000 万参数，仍然高度集中于同样的稠密层。
 
-## Training on Fashion-MNIST
+## 在 Fashion-MNIST 上训练
 
 在 ImageNet 上训练 AlexNet 在现代 GPU 上需要数小时，而且需要约 150 GB 的数据集与快速的输入流水线来喂饱 GPU。因此我们在 Fashion-MNIST 上训练它，以保持实验的交互性。由于 Fashion-MNIST 原生的 $28 \times 28$ 图像太小，经不起 $11 \times 11` 步幅 4 的第一层与三个池化阶段，我们经由 `d2l.FashionMNIST` 的 `resize` 参数把它们上采样到 `$224 \times 224`。在实际应用中，64 倍的上采样在放大计算的同时不增加任何视觉信息；这里我们接受这一开销，纯粹是为了能够不加修改地运行 AlexNet 架构。
 
 我们用小批次 SGD 训练 10 个周期（LeNet 30 个的三分之一），批次大小为 128。多亏 ReLU 激活，梯度流动不再受 sigmoid 衰减，因此远小于 LeNet 的 2.0 的学习率即可顺利工作。
 
-### Learning-Rate Schedule
+### 学习率调度
 
 固定学习率在训练的两端都很少是最优的。训练早期权重还是随机的，过于激进的步长会破坏优化的稳定性；临近结束时，大步长会让参数围绕极小值弹跳而无法安顿下来。AlexNet 的原作者手工处理衰减：每当验证错误率停滞就把学习率除以 10。我们改为采用一个平滑、无需看管的调度——它已成为现代标准，并且本章余下部分复用这同一调度，以便干净地比较所有模型。具体而言，线性*预热*（warmup）在前 $t_\textrm{w}$ 步内把学习率从 0 提升到峰值 $\eta_0`，随后以半余弦衰减到在最后一步 `$T$ 处为 0：
 
@@ -323,9 +322,9 @@ def cosine_warmup(t, num_steps, warmup_steps):  #@save
     return warmup * 0.5 * (1 + jnp.cos(jnp.pi * progress))
 ```
 
-`AlexNet` updates this schedule after every minibatch: `num_steps` specifies
-the total step count $T$ across the run, and warmup spans the first tenth of
-training (one epoch out of ten).
+`AlexNet` 在每个小批次之后更新这一调度：`num_steps` 指定
+整个运行的总步数 $T$，预热覆盖训练的前十分之一
+（十个周期中的一个）。
 
 ```{.python .input #alexnet-training-on-fashion-mnist-2}
 %%tab mxnet
@@ -365,7 +364,7 @@ def configure_optimizers(self):
         t, self.num_steps, self.num_steps // 10))
 ```
 
-### Comparison with LeNet
+### 与 LeNet 的比较
 
 在运行训练循环之前，先校准期望是有帮助的。Fashion-MNIST 既没有让 AlexNet 的 4700 万参数施展的数据规模，也没有相应的视觉复杂度，因此我们应当预期相对 LeNet 只有适度的准确率提升——这里的意义在于验证实现、检查其计算概况，并考察第一层学到了什么。为了让这种考察成为可能，我们在训练开始前对最初的 96 个第一层卷积核做快照，以便精确度量优化如何修改它们。
 
@@ -428,7 +427,7 @@ trainer.fit(model, data)
 
 10 个周期后，AlexNet 达到约 91% 的验证准确率，训练损失接近 0.22，验证损失接近 0.25。由于余弦调度在最后几个周期把学习率退火到零，准确率在结尾的波动不足一个百分点，使最后一个周期能可靠地概括整个运行。与 LeNet 30 个周期后的约 88--90% 相比，AlexNet 用三分之一的周期数领先一两个百分点，代价是每图约 $2{,}250\times$ 的算术——而且即便这点增益，也与其说来自更大的容量，不如说同样来自它的 ReLU 激活、He 初始化与学习率调度。
 
-### The Learned First Layer
+### 学到的第一层
 
 LeNet 的 $5 \times 5$ 卷积核太小，难以用肉眼解读（:numref:`sec_lenet`），而 AlexNet 的 96 个 $11 \times 11$ 卷积核则大到可以直接当作小图像来解读，正如我们在 :numref:`fig_filters` 的 ImageNet 上看到的。为了看清我们的模型在 Fashion-MNIST 上学到了什么，我们用训练好的第一层卷积核减去初始随机权重 `K0`，并把每个权重差画在各自的灰度范围上。
 
@@ -439,26 +438,15 @@ print(f'mean size of the change: {np.abs(change).mean() / np.abs(K0).mean():.3f}
       ' of the mean size of the initial weights')
 ```
 
-Ten epochs shift the first-layer weights by only about 4% of their initial
-magnitude, so plotting the raw trained kernels would still look mostly like
-initial random noise. The *weight updates* themselves, however, are distinctly
-structured: smooth brightness gradients and broad oriented bars—low-frequency
-counterparts of the crisp ImageNet edge filters in :numref:`fig_filters`. Both
-missing ingredients (fine high-frequency edges and color blobs) follow
-directly from the input data: our images are grayscale, and eightfold
-upsampling leaves no genuine detail finer than roughly eight pixels, which an
-$11 \times 11$ kernel perceives as a gentle gradient. In short, the first
-layer adapts faithfully to the spatial statistics of its dataset.
-
 10 个周期只把第一层权重挪动了其初始幅值的大约 4%，因此直接画训练后的卷积核看起来多半仍是初始的随机噪声。但*权重更新量*本身结构分明：平滑的亮度梯度和宽阔的定向条带——它们是 :numref:`fig_filters` 中清晰的 ImageNet 边缘滤波器的低频对应物。缺失的两样东西（精细的高频边缘与颜色色块）都直接源于输入数据：我们的图像是灰度的，而且八倍上采样之后不存在比约八个像素更细的真实细节，$11 \times 11$ 卷积核只能把它感知为平缓的梯度。简言之，第一层忠实地适应了其数据集的空间统计特性。
 
 最后，回想 :numref:`tab_alexnet_cost`：AlexNet 92% 的参数位于其庞大的全连接头部中——它贡献的算术很少，却需要重度 dropout 来抑制记忆。下一节中，我们将追问如何用可复用的块系统性地构建深层架构——以及那个巨大的稠密头部究竟是否必要。
 
-## Summary
+## 小结
 
 端到端学习的视觉表示在 2012 年三个因素汇聚时超越了手工特征流水线：大规模带标注数据集（ImageNet）、能在数天内训练数千万参数的大规模并行 GPU，以及现代训练组件（ReLU 激活、dropout 与数据增强）。用这些工具放大 LeNet 的基本模板后，AlexNet 的参赛作品把 ImageNet top-5 错误率从 26.2% 砍到 15.3%。清点其各层揭示出显著的不对称性：卷积主干执行 95% 的算术，而稠密头部握有 92% 的参数。在无法利用如此巨大容量的 Fashion-MNIST 上，AlexNet 用三分之一的周期数领先 LeNet 一到两个百分点，代价是每图约 $2{,}250\times$ 的算术。
 
-## Exercises
+## 练习
 
 1. **Memory and compute ledger.** 把 :numref:`tab_alexnet_cost` 扩展到 `AlexNet` 以 32 位浮点所需的内存。
     1. 逐层计算一张 $224 \times 224$ 图像的前向传播所存储的激活数量，计入每个卷积层、池化层与全连接层的输出。激活内存集中在哪里，参数内存又集中在哪里？
@@ -499,18 +487,18 @@ layer adapts faithfully to the spatial statistics of its dataset.
 ::: {.cover}
 [Dive into Deep Learning · §7.1]{.kicker}
 
-AlexNet and Learned Image Representations<br>**end-to-end features · data & GPUs · ReLU & dropout · parameter vs. compute ledger · cosine warmup**
+AlexNet 与学到的图像表示<br>**端到端特征 · 数据与 GPU · ReLU 与 dropout · 参数与算术清点 · 余弦预热**
 :::
 :::
 
 ::: {.slide title="Hand-Crafted Vision Pipelines Stalled on ImageNet"}
-[Motivation & Historical Bottleneck]{.kicker}
+[动机与历史瓶颈]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Static descriptors (1990s–2011):** SIFT/HOG + SVM updated only the linear classifier, freezing features and plateauing at **26.2% top-5 error** on ImageNet.
-- **2012 AlexNet breakthrough:** Trained 8 layers end-to-end from pixels across 1.2M images, cutting top-5 error to **15.3%** (seven-network ensemble; one network $\approx 18\%$).
-- **Three catalysts:** Million-image data, GPU parallelism, and non-saturating ReLU optimization.
+- **静态描述子（1990s–2011）：** SIFT/HOG + SVM 只更新线性分类器，特征被冻结，在 ImageNet 上停滞于 **26.2% top-5 错误率**。
+- **2012 年 AlexNet 突破：** 在 120 万张图像上从像素端到端训练 8 层网络，把 top-5 错误率降到 **15.3%**（七网络集成；单网络 $\approx 18\%$）。
+- **三大催化剂：** 百万级图像数据、GPU 并行，以及非饱和的 ReLU 优化。
 :::
 
 ::: {.col .fig .big}
@@ -520,15 +508,15 @@ AlexNet and Learned Image Representations<br>**end-to-end features · data & GPU
 :::
 
 ::: {.slide title="Backpropagation Discovers Oriented Edges and Color Blobs"}
-[Learned Representations]{.kicker}
+[学到的表示]{.kicker}
 
-Minimizing cross-entropy loss alone forces early convolutional layers to learn spatial filters that mirror biological vision and classical wavelets:
+仅最小化交叉熵损失，就会迫使早期的卷积层学出与生物视觉及经典小波相呼应的空间滤波器：
 
 ::: {.cols .vc}
 ::: {.col}
-- **First-layer filters ($11\times 11$):** The 96 learned kernels split naturally into oriented Gabor-like edge/frequency detectors and color-opponent blobs.
-- **Hierarchical composition:** Deeper layers compose these local primitives into textures (layer 2), object parts (layers 3–4), and whole category templates (layer 5).
-- **Task-adaptive features:** Unlike SIFT, every filter weight adapts jointly with the classifier to separate the dataset's specific class boundaries.
+- **第一层滤波器（$11\times 11$）：** 学到的 96 个卷积核自然分为定向的类 Gabor 边缘/频率检测器与颜色拮抗色块。
+- **层级组合：** 更深的层把这些局部基元组合成纹理（第 2 层）、物体部件（第 3–4 层）与整类模板（第 5 层）。
+- **任务自适应特征：** 与 SIFT 不同，每个滤波器权重都与分类器联合调整，以分开数据集特定的类别边界。
 :::
 
 ::: {.col .fig}
@@ -538,7 +526,7 @@ Minimizing cross-entropy loss alone forces early convolutional layers to learn s
 :::
 
 ::: {.slide title="Catalyst 1: ImageNet Scale and On-the-Fly Augmentation"}
-[Data vs. Capacity]{.kicker}
+[数据与容量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -619,24 +607,24 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 
 ::: {.slide title="Implementing AlexNet in Code"}
-[Model Definition]{.kicker}
+[模型定义]{.kicker}
 
-Five conv layers, three overlapping max-pools, and two dropout-regularized dense layers:
+五个卷积层、三个重叠的最大池化层，以及两个带 dropout 正则化的稠密层：
 
 @alexnet-capacity-control-and-preprocessing-1
 :::
 
 ::: {.slide title="Tracing Spatial Shapes Through the Encoder" layout="tall-output"}
-[Shape Verification]{.kicker}
+[形状验证]{.kicker}
 
-Passing a dummy $(1, 1, 224, 224)$ tensor through `layer_summary` confirms how spatial dimensions contract while channels expand:
+把一个 $(1, 1, 224, 224)$ 的哑张量送入 `layer_summary`，即可确认空间维度如何收缩、通道数如何扩张：
 
 ::: {.cols}
 ::: {.col}
-- **Stride-4 stem:** Maps $224 \to \lfloor(224 - 11)/4\rfloor + 1 = 54$, producing $96 \times 54 \times 54$.
-- **Overlapping $3\times 3$ stride-2 pools:** Each pool maps side $n \to \lfloor(n - 3)/2\rfloor + 1$, stepping resolution down via $54$ $\to$ $26$ $\to$ $12$ $\to$ $5$.
-- **Padded convolutions:** Padding $p = (k-1)/2$ ($p=2$ for $5\times 5$, $p=1$ for $3\times 3$) preserves spatial dimensions between pools.
-- **Flatten boundary:** The final $256 \times 5 \times 5$ map flattens into $6{,}400$ features per image.
+- **步幅 4 的 stem：** 把 $224 \to \lfloor(224 - 11)/4\rfloor + 1 = 54$，产生 $96 \times 54 \times 54$。
+- **重叠的 $3\times 3$ 步幅 2 池化：** 每个池化把边长 $n \to \lfloor(n - 3)/2\rfloor + 1$，分辨率经 $54$ $\to$ $26$ $\to$ $12$ $\to$ $5$ 逐级下降。
+- **带填充的卷积：** 填充 $p = (k-1)/2$（$5\times 5$ 时 $p=2$，$3\times 3$ 时 $p=1$）在池化之间保持空间维度不变。
+- **展平边界：** 最后的 $256 \times 5 \times 5$ 特征图展平为每张图像 $6{,}400$ 个特征。
 :::
 
 ::: {.col .fig}
@@ -646,11 +634,11 @@ Passing a dummy $(1, 1, 224, 224)$ tensor through `layer_summary` confirms how s
 :::
 
 ::: {.slide title="Layer-by-Layer Parameter and Compute Ledger"}
-[Resource Accounting]{.kicker}
+[资源清点]{.kicker}
 
 一个卷积层把它的 $c_{\textrm{i}} c_{\textrm{o}} k^2$ 个权重在全部 $h_{\textrm{o}} w_{\textrm{o}}$ 个输出像素上复用，而稠密层的每个权重每张图像只用一次：
 
-| Layer | Output Shape | Parameters ($c_{\textrm{i}} c_{\textrm{o}} k^2 + c_{\textrm{o}}$) | Multiply-Adds ($h_{\textrm{o}} w_{\textrm{o}} c_{\textrm{i}} c_{\textrm{o}} k^2$) |
+| 层 | 输出形状 | 参数量（$c_{\textrm{i}} c_{\textrm{o}} k^2 + c_{\textrm{o}}$） | 乘加次数（$h_{\textrm{o}} w_{\textrm{o}} c_{\textrm{i}} c_{\textrm{o}} k^2$） |
 |:--|:--|--:|--:|
 | Conv1 ($11\times 11$, $1\to 96$, $s=4$) | $96 \times 54 \times 54$ | $11{,}712$ | $33.9\text{M}$ |
 | Conv2 ($5\times 5$, $96\to 256$, $p=2$) | $256 \times 26 \times 26$ | $614{,}656$ | $415.3\text{M}$ |
@@ -659,7 +647,7 @@ Passing a dummy $(1, 1, 224, 224)$ tensor through `layer_summary` confirms how s
 | Conv5 ($3\times 3$, $384\to 256$, $p=1$) | $256 \times 12 \times 12$ | $884{,}992$ | $127.4\text{M}$ |
 | Dense1 ($6400 \to 4096$) + Dense2 ($4096 \to 4096$) | $4096 \to 4096$ | $26.22\text{M} + 16.78\text{M}$ | $26.2\text{M} + 16.8\text{M}$ |
 | Dense3 ($4096 \to 10$) | $10$ | $40{,}970$ | $0.04\text{M}$ |
-| **Total** | | **$46{,}764{,}746$** | **$938.1\text{M}$** |
+| **合计** | | **$46{,}764{,}746$** | **$938.1\text{M}$** |
 :::
 
 ::: {.slide title="The Stark Parameter vs. Compute Asymmetry"}
@@ -695,14 +683,14 @@ Passing a dummy $(1, 1, 224, 224)$ tensor through `layer_summary` confirms how s
 :::
 
 ::: {.slide title="Cosine Learning-Rate Schedule with Linear Warmup"}
-[Optimization Schedule]{.kicker}
+[优化调度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @alexnet-training-on-fashion-mnist-1
 
-- **Warmup ($t < t_\textrm{w}$):** Linearly ramps $0 \to \eta_0$ over $T/10$ steps.
-- **Half-cosine decay:** Smoothly anneals $\eta_t \to 0$ at step $T$.
+- **预热（$t < t_\textrm{w}$）：** 在 $T/10$ 步内把学习率线性地从 $0$ 提升到 $\eta_0$。
+- **半余弦衰减：** 在第 $T$ 步把 $\eta_t$ 平滑退火到 $0$。
 :::
 
 ::: {.col .fig}
@@ -761,10 +749,10 @@ Passing a dummy $(1, 1, 224, 224)$ tensor through `layer_summary` confirms how s
 ::: {.slide title="Concept Check: Receptive Fields & Memory Ledger"}
 [概念检测]{.kicker}
 
-Work out these two systems and architectural questions:
+完成下面两道系统与架构问题：
 
-1. **First-layer arithmetic intensity:** Conv1 has $11{,}712$ float32 parameters ($46.8\text{ KB}$) and performs $33.9\text{M}$ multiply-adds per image; Dense1 has $26.22\text{M}$ float32 parameters ($104.9\text{ MB}$) and performs $26.22\text{M}$ multiply-adds. What is the ratio of multiply-adds per byte of weights read for Conv1 vs. Dense1 at batch size $B=1$?
-2. **Spatial output calculation:** If we fed a $227\times 227$ RGB image (as in full ImageNet AlexNet) into Conv1 ($11\times 11$, stride 4, padding 0), what spatial grid enters the first max-pooling layer, and what is the flattened vector size after the third max-pooling layer?
+1. **第一层算术强度：** Conv1 有 $11{,}712$ 个 float32 参数（$46.8\text{ KB}$），每张图像执行 $33.9\text{M}$ 次乘加；Dense1 有 $26.22\text{M}$ 个 float32 参数（$104.9\text{ MB}$），执行 $26.22\text{M}$ 次乘加。在批次大小 $B=1$ 时，Conv1 与 Dense1 每读取一字节权重的乘加次数之比是多少？
+2. **空间输出计算：** 若把一张 $227\times 227$ 的 RGB 图像（如完整 ImageNet 版 AlexNet）送入 Conv1（$11\times 11$、步幅 4、填充 0），进入第一个最大池化层的空间网格是什么？第三个最大池化层之后的展平向量大小又是多少？
 
 ::: {.d2l-note .fragment .fade-up}
 **答案：**

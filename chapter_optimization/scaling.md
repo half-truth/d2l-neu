@@ -1,4 +1,4 @@
-# Scaling Up
+# 扩大规模
 :label:`sec_scaling`
 
 神经网络往往在小规模下开发、在大规模下部署。由于数十亿参数规模的预训练无法负担对学习率的网格搜索，从业者会在同一架构家族的小型**代理模型（proxy model）**上调参，再把超参数迁移到目标规模。
@@ -449,7 +449,7 @@ $$
 :::
 
 ::: {.slide title="网络加宽时，为什么代理模型的学习率失效"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -464,7 +464,7 @@ $$
 :::
 
 ::: {.slide title="网络宽度中的 fan-in 与 fan-out 增长"}
-[Layer Taxonomy]{.kicker}
+[层的分类]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -483,7 +483,7 @@ $$
 :::
 
 ::: {.slide title="SP 下：最优学习率下移 16–32×"}
-[Measuring SP Drift]{.kicker}
+[度量 SP 漂移]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -500,7 +500,7 @@ $$
 :::
 
 ::: {.slide title="为什么初始化是 Θ(1)，而第一个 Adam 步是 Θ(ηn)"}
-[Coherent vs. Incoherent Sums]{.kicker}
+[相干和与不相干和]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -516,7 +516,7 @@ $$
 :::
 
 ::: {.slide title="fan-in 法则：一个 Adam 步使输出偏移 Θ(ηn)"}
-[Quantitative Scaling Breakdown]{.kicker}
+[缩放的定量分解]{.kicker}
 
 由于全部 $n$ 项 $|h_j| > 0$ 同号相加，相对于初始的 $\Theta(1)$ 尺度，单个 Adam 步会把隐藏单元的预激活改变 $\Theta(\eta n)$：
 
@@ -533,7 +533,7 @@ $$
 :::
 
 ::: {.slide title="Adam 的最大更新参数化（μP）规则"}
-[Three Per-Layer Rules]{.kicker}
+[三条逐层规则]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -550,7 +550,7 @@ $$
 :::
 
 ::: {.slide title="为什么输出层必须按 1/n 平均，以及基础宽度"}
-[Output Scaling & Reference Anchor]{.kicker}
+[输出缩放与基准锚点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -566,7 +566,7 @@ $$
 :::
 
 ::: {.slide title="用 15 行代码实现 μP"}
-[Subclassing Standard Parametrization]{.kicker}
+[通过继承标准参数化实现]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -583,7 +583,7 @@ $$
 :::
 
 ::: {.slide title="单步坐标检查：SP 膨胀为 O(n³)"}
-[Verifying Scaling Before Training]{.kicker}
+[训练前验证缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -602,7 +602,7 @@ $$
 :::
 
 ::: {.slide title="μP 下，每层的坐标检查都平坦"}
-[Width-Invariant Feature Updates]{.kicker}
+[宽度不变的特征更新]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -619,7 +619,7 @@ $$
 :::
 
 ::: {.slide title="μP 下跨宽度的零样本学习率迁移"}
-[Aligned Optima Across a 64× Width Range]{.kicker}
+[64× 宽度范围内的对齐最优值]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -636,7 +636,7 @@ $$
 :::
 
 ::: {.slide title="迁移代价的量化：SP 对 μP"}
-[Cost of Proxy-to-Target Transfer]{.kicker}
+[代理到目标迁移的代价]{.kicker}
 
 - 当我们用在小 $1{,}000\times$ 的宽度-$128$ 代理上调好的学习率，而不是在宽度 $8{,}192$ 处重新调参时，在宽度 $8{,}192$ 处要付出多少损失？
   - **在 SP 下：** 损失 **$0.09\text{--}0.15$ nats**（$\approx 0.34$ 对 $\approx 0.23$），不比狭窄的宽度-$128$ 代理本身更好。
@@ -647,7 +647,7 @@ $$
 :::
 
 ::: {.slide title="把 μP 扩展到 Transformer：1/d_k 的 attention 规则"}
-[Transformer Parameterization]{.kicker}
+[Transformer 参数化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -664,7 +664,7 @@ $$
 :::
 
 ::: {.slide title="谱条件：||ΔW||₂ = Θ(√(d_out/d_in))"}
-[Operator-Norm Unification]{.kicker}
+[算子范数的统一]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -680,7 +680,7 @@ $$
 :::
 
 ::: {.slide title="谱优化器的宽度缩放（Muon 对 AdamW）"}
-[Comparing Update Spectral Norms]{.kicker}
+[比较更新的谱范数]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -697,7 +697,7 @@ $$
 :::
 
 ::: {.slide title="概念检查：相干求和、坐标检查与 μP"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 用三道具体问题检验你对宽度参数化的掌握：
 
@@ -713,7 +713,7 @@ $$
 :::
 
 ::: {.slide title="概念检查：随宽度缩放隐藏层学习率"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 3. **从 $n = 128$ 把学习率缩到 $n = 2{,}048$（$m = 16$）：** 在 (a) 带 $\mu\text{P}$ 的 Adam、(b) 带 $0.2\sqrt{\max(m,n)}$ 因子的 Muon、(c) 带 $\sqrt{d_{\text{out}}/d_{\text{in}}}$ 因子的 Muon 之下，把宽度加宽 $16\times$ 时，隐藏矩阵的学习率必须除以多少倍？
 
@@ -725,7 +725,7 @@ $$
 :::
 
 ::: {.slide title="小结：宽度参数化与 μP 缩放"}
-[Key Takeaways]{.kicker}
+[要点回顾]{.kicker}
 
 | 概念 / 规则 | 数学机制 | 随宽度 $n$ 的缩放行为（$m = n/n_{\text{base}}$） | 实际工程作用 |
 | :--- | :--- | :--- | :--- |

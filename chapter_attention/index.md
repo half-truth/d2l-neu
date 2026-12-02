@@ -34,7 +34,7 @@ further-reading
 ::: {.cover}
 [Dive into Deep Learning · §10]{.kicker}
 
-Attention Mechanisms: Differentiable Content-Based Retrieval<br>**查询、键与值 · 缩放点积 · 多头与 GQA · RoPE 与 ALiBi · FlashAttention · 线性注意力 · 电路**
+注意力机制：可微的基于内容的检索<br>**查询、键与值 · 缩放点积 · 多头与 GQA · RoPE 与 ALiBi · FlashAttention · 线性注意力 · 电路**
 :::
 :::
 
@@ -66,7 +66,7 @@ Attention Mechanisms: Differentiable Content-Based Retrieval<br>**查询、键�
 :::
 
 ::: {.col .fig}
-![Soft lookup scores a query against keys and returns a convex combination of values.](../img/mdl-attention-soft-lookup.svg){.nostretch width=100%}
+![软查找将查询与各键计算得分，并返回值的凸组合。](../img/mdl-attention-soft-lookup.svg){.nostretch width=100%}
 :::
 :::
 :::

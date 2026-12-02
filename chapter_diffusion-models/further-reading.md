@@ -72,9 +72,9 @@
 
 ## 少步生成
 
-**渐进与引导蒸馀.** Progressive distillation :cite:`Salimans.Ho.2022` 迭代地减半教师的步数，并为低 SNR 下的数值稳定引入了 $\mathbf{v}$-预测。:citet:`Meng.Rombach.Gao.ea.2023` 把分类器自由引导蒸馀为一个以引导尺度 $\gamma$ 为条件的单步过程。
+**渐进与引导蒸馏.** Progressive distillation :cite:`Salimans.Ho.2022` 迭代地减半教师的步数，并为低 SNR 下的数值稳定引入了 $\mathbf{v}$-预测。:citet:`Meng.Rombach.Gao.ea.2023` 把分类器自由引导蒸馏为一个以引导尺度 $\gamma$ 为条件的单步过程。
 
-**一致性与流映射的规模.** 改进的一致性训练（iCT）:cite:`Song.Dhariwal.2024` 在离散时间中移除教师，而 sCM :cite:`Lu.Song.2025` 使用三角路径与切线归一化，在 ImageNet 规模上稳定连续时间的一致性训练。改进的 MeanFlow :cite:`Geng.Lu.Wu.ea.2026` 直接对瞬时速度进行回归，而 :citet:`Boffi.Albergo.VandenEijnden.2025` 分析了欧拉、拉格朗日与组合流映射恒等式的自蒸馀。
+**一致性与流映射的规模.** 改进的一致性训练（iCT）:cite:`Song.Dhariwal.2024` 在离散时间中移除教师，而 sCM :cite:`Lu.Song.2025` 使用三角路径与切线归一化，在 ImageNet 规模上稳定连续时间的一致性训练。改进的 MeanFlow :cite:`Geng.Lu.Wu.ea.2026` 直接对瞬时速度进行回归，而 :citet:`Boffi.Albergo.VandenEijnden.2025` 分析了欧拉、拉格朗日与组合流映射恒等式的自蒸馏。
 
 ## 离散扩散
 

@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Probability and Statistics
+# 概率与统计
 :label:`sec_prob`
 
 机器学习全在于不确定性下的推理：预测病人心脏病发作的可能性、判断一个传感器读数是否异常，或者分辨准确率从 $0.90$（$230/256$ 张测试图像）到下一个小批次的 $0.87$ 是真实变化还是随机的抽样波动。
@@ -68,9 +68,9 @@ import random
 from tensorflow_probability import distributions as tfd
 ```
 
-## Sampling
+## 采样
 
-### Simulated Coin Tosses
+### 模拟抛硬币
 
 对一枚*公平的*硬币，正反面的对称性意味着 $P(\textrm{heads}) = 0.5$。从随机过程中抽取实现值称为*采样*（sampling）：下面我们模拟 $100$ 次投掷——先通过检测 $[0, 1)$ 上的均匀抽样是否超过 $0.5$，再用框架的*多项分布*采样器（$n = 100$，概率 $(0.5, 0.5)$）：
 
@@ -82,7 +82,7 @@ print("heads, tails: ", [heads, tails])
 ```
 
 :begin_tab:`jax`
-In JAX, we split an explicit PRNG key seeded from `random` so each run produces fresh counts.
+在 JAX 中，我们把以 `random` 为种子显式创建的 PRNG 密钥拆分，使每次运行都产生新的计数。
 :end_tab:
 
 ```{.python .input #probability-a-simple-example-tossing-coins-2}
@@ -111,7 +111,7 @@ fair_probs = jnp.array([0.5, 0.5])
 jax.random.multinomial(subkey, 100, fair_probs)
 ```
 
-### Frequencies and Probabilities
+### 频率与概率
 
 把观测到的计数除以 $n$，得到经验*频率* $\hat{p}$，它是真实概率 $p = P(\textrm{heads}) = 0.5$ 的一个*估计量*。同时重复五次 100 次投掷的实验，会得到一个 $5 \times 2$ 的经验频率矩阵，它们在 $0.5$ 附近明显波动：
 
@@ -205,9 +205,9 @@ d2l.plot(jnp.arange(1, n + 1), [estimates, jnp.full(n, 0.5)], 'tosses',
 
 要知道 $\hat{p}$ *多快*稳定下来——以及 $56/100$ 是否可疑——我们现在把随机变量及其离散程度形式化。
 
-## Events and Random Variables
+## 事件与随机变量
 
-### Sample Spaces and Events
+### 样本空间与事件
 
 随机实验的所有可能结果组成的集合是它的*样本空间* $\mathcal{S}$（掷一次骰子，$\mathcal{S} = \{1, 2, 3, 4, 5, 6\}$）。*事件*是任一子集 $\mathcal{A} \subseteq \mathcal{S}$（例如"掷出偶数"，$\mathcal{A} = \{2, 4, 6\}$，或"至少 $5$"，$\mathcal{B} = \{5, 6\}$）。*概率*函数 $P` 给每个事件 `$\mathcal{A} \subseteq \mathcal{S}$ 指派一个实数，并受柯尔莫哥洛夫三条公理约束 :cite:`Kolmogorov.1933`：
 
@@ -222,21 +222,21 @@ $$P(\mathcal{A} \cup \mathcal{B}) = P(\mathcal{A}) + P(\mathcal{B}) - P(\mathcal
 ![样本空间 $\mathcal{S}$ 中的两个事件 $\mathcal{A}$ 与 $\mathcal{B}$。和 $P(\mathcal{A}) + P(\mathcal{B})$ 把重叠部分 $\mathcal{A} \cap \mathcal{B}$ 计算了两次。](../img/probability-venn.svg)
 :label:`fig_prob_venn`
 
-### Random Variables and Distributions
+### 随机变量与分布
 
 *随机变量* $X$ 把 $\mathcal{S}$ 中的结果映射为数值（例如，$100$ 次投掷中的正面次数把 $2^{100}$ 个序列映射到 $\{0, \ldots, 100\}$）。*离散*随机变量给每个值 $v$ 分派概率质量 $P(X = v)$（即其*分布* $P(X)$）。*连续*随机变量（如一个人的精确身高）则由*概率密度* $p(x)$ 描述（:numref:`fig_prob_density`），落在 $[a, b]$ 内的概率是密度曲线下的面积，$P(a \leq X \leq b) = \int_a^b p(x)\,dx$（:numref:`sec_mdl-random_variables`）。
 
 ![离散随机变量把概率放在单个值上（左）。连续随机变量有密度，区间的概率是密度下的面积（右）。](../img/probability-density.svg)
 :label:`fig_prob_density`
 
-### Joint, Marginal, and Independent Distributions
+### 联合、边缘与独立分布
 
 两个随机变量的*联合分布* $P(X = x, Y = y)$ 给出 $X = x$ 与 $Y = y$ 同时发生的概率。例如，某一天下雨（$X$）与带伞（$Y$）的联合分布：
 
-| $P(X, Y)$ | umbrella | no umbrella |
+| $P(X, Y)$ | 带伞 | 不带伞 |
 |:--|--:|--:|
-| rain | 0.25 | 0.05 |
-| no rain | 0.10 | 0.60 |
+| 下雨 | 0.25 | 0.05 |
+| 不下雨 | 0.10 | 0.60 |
 
 把一个变量求和消去，即可恢复另一个变量的*边缘分布*（*边缘化*，:numref:`fig_prob_joint`）：
 
@@ -253,9 +253,9 @@ $$P(X, Y) = P(X) P(Y).$$
 
 相继的抛硬币是独立的，而下雨与带伞则不是（$0.25 \neq 0.30 \cdot 0.35 = 0.105$）。
 
-## Expectation and Variance
+## 期望与方差
 
-### Expectation
+### 期望
 
 离散随机变量 $X$ 的*期望*（或*均值*）是其按概率加权的平均：
 
@@ -265,7 +265,7 @@ $$\mathbb{E}[X] = \sum_x x \, P(X = x),$$
 
 期望总是*线性的*：无论 $X$ 与 $Y$ 是否独立，$\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y]$ 都成立。因此，样本频率 $\hat{p} = \frac{1}{n}\sum_{i=1}^n X_i$ 满足 $\mathbb{E}[\hat{p}] = \frac{1}{n}\sum_{i=1}^n \mathbb{E}[X_i] = p$，即 $\hat{p}$ 是 $p` 的*无偏*估计量。
 
-### Variance and Sums of Independent Variables
+### 方差与独立变量之和
 
 为度量围绕 $\mu = \mathbb{E}[X]$ 的离散程度，*方差*对偏差的平方求平均，而*标准差* $\sigma = \sqrt{\textrm{Var}(X)}$ 恢复原始单位：
 
@@ -293,9 +293,9 @@ $$\textrm{Var}(X + Y) = \textrm{Var}(X) + \textrm{Var}(Y).$$
 
 但零协方差并不意味着独立：若 $X$ 以等概率取 $-1, 0, +1`，且 `$Y = X^2$，则 $Y$ 完全由 $X$ 决定，但由对称性 $\mathbb{E}[X] = 0$、$\mathbb{E}[XY] = \mathbb{E}[X^3] = 0$，故 $\textrm{Cov}(X, Y) = 0$。
 
-## Estimation Error
+## 估计误差
 
-### The Standard Error of a Frequency
+### 频率的标准误差
 
 由于 $n$ 次独立抛硬币各具方差 $p(1 - p)$，其和的方差为 $np(1 - p)$，而除以 $n$ 使方差缩为 $1/n^2$ 倍：
 
@@ -346,7 +346,7 @@ d2l.plot(ns, [stds, [0.5 / n ** 0.5 for n in ns]], 'tosses n',
          xscale='log', yscale='log', fmts=('o', '-'))
 ```
 
-### Testing for Bias and Uncertainty
+### 检验有偏性与不确定性
 
 现在我们可以回答硬币问题了。在 $100$ 次投掷中，$\hat{p} = 0.56$ 距 $0.5$ 有 $0.06 / 0.05 = 1.2$ 个标准误差；在 $10{,}000$ 次投掷中，同样的频率 $\hat{p} = 0.56$（$5{,}600$ 次正面）则相差 $0.06 / 0.005 = 12$ 个标准误差。模拟 $1000$ 次公平硬币实验可以显示公平硬币偏离这么远的频率（估计 *p 值*）：
 
@@ -400,9 +400,9 @@ fraction_as_far(k1, 56, 100), fraction_as_far(k2, 5600, 10000)
 
 最后注意：收集更多数据会缩小*认知不确定性*（关于模型参数 $p$ 的不确定性，按 $1/\sqrt{n}$ 衰减），但永远不会减少*偶然不确定性*（下一次抛硬币本身固有的 50/50 随机性，或一张本质上有歧义的图像）:cite:`Der-Kiureghian.Ditlevsen.2009`。
 
-## Conditional Probability
+## 条件概率
 
-### Conditioning, Bayes' Theorem, and Conditional Independence
+### 条件化、贝叶斯定理与条件独立
 
 把注意力限制在 $X = x$（$P(X = x) > 0$）的结果上并重新归一化，即定义了在 $X = x$ 条件下 $Y = y$ 的*条件概率*：
 
@@ -419,7 +419,7 @@ $$P(X \mid Y) = \frac{P(Y \mid X) P(X)}{P(Y)}.$$
 ![条件化改变依赖关系。共同原因 $Z$ 使 $X$ 与 $Y$ 相关，观测 $Z$ 后这种相关性消失。在链中，给定 $Y$ 时 $X$ 与 $Z$ 独立。共同结果 $Z$ 一旦被观测，就使其独立的原因相互关联。](../img/probability-explaining-away.svg)
 :label:`fig_prob_explaining_away`
 
-### Example: Diagnostic Testing
+### 示例：诊断测试
 :label:`subsec_probability_hiv_app`
 
 设想一位病人接受 HIV 筛查测试 $D_1 \in \{0, 1\}$，其真实 HIV 状态为 $H \in \{0, 1\}$。该测试灵敏度为 $100\%$，假阳性率为 $1\%$：
@@ -485,36 +485,36 @@ D2 = jax.random.uniform(k3, (n,)) < jnp.where(H, 0.98, 0.03)
 H[D1 & D2].mean()  # Exact value: 0.8307
 ```
 
-## Summary
+## 小结
 
 概率从模型出发向前推理结果的似然，而统计从观测数据出发向后推理以推断底层过程的性质。以柯尔莫哥洛夫三条公理为基础，联合分布 $P(X, Y)$ 通过对变量求和做边缘化，并在变量独立时分解为 $P(X)P(Y)$。期望 $\mathbb{E}[X]$ 总是线性的，而方差 $\textrm{Var}(X) = \mathbb{E}[(X-\mu)^2]$ 对独立变量相加，从而 $n$ 个独立抽样的平均具有标准误差 $\sigma/\sqrt{n}$：以标准误差为单位度量偏差，就能看出为什么 $56/100$ 次正面（$1.2$ 个标准误差）只是寻常的偶然，而 $5{,}600/10{,}000$（$12$ 个标准误差）是决定性的，以及为什么收集更多数据按 $1/\sqrt{n}$ 缩小*认知*不确定性而*偶然*不确定性不变。最后，贝叶斯定理 $P(H \mid D) = P(D \mid H)P(H)/P(D)$ 依据证据更新先验信念，解释了为什么对一种罕见疾病（患病率 $0.15\%$、假阳性率 $1\%$）的单次阳性检测只给出 $13.1\%$ 的后验，直到第二次条件独立的检测把它提高到 $83.1\%$。
 
-## Exercises
+## 练习
 
-1. **Portfolio return and risk.** 假设你管理一个由 $n$ 只股票组成的投资组合，其收益 $\mathbf{s} \in \mathbb{R}^n$ 是随机的，均值为 $\boldsymbol{\mu} = \mathbb{E}[\mathbf{s}]$，协方差矩阵为 $\boldsymbol{\Sigma}$。你把资本的比例 $\alpha_i \geq 0$ 投资于第 $i$ 只股票，且 $\sum_i \alpha_i = 1$。
+1. **投资组合的收益与风险。** 假设你管理一个由 $n$ 只股票组成的投资组合，其收益 $\mathbf{s} \in \mathbb{R}^n$ 是随机的，均值为 $\boldsymbol{\mu} = \mathbb{E}[\mathbf{s}]$，协方差矩阵为 $\boldsymbol{\Sigma}$。你把资本的比例 $\alpha_i \geq 0$ 投资于第 $i$ 只股票，且 $\sum_i \alpha_i = 1$。
     1. 计算组合 $\boldsymbol{\alpha}$ 的期望收益与收益方差。
     1. 假设每只股票的方差为 $\sigma^2$，且每对不同的股票之间的相关系数为 $\rho \geq 0`。计算等权组合 `$\alpha_i = 1/n$ 的方差及其在 $n \to \infty$ 时的极限。把 $\rho = 0$ 的情形与 :eqref:`eq_prob_var_phat` 比较。
     1. （选做。）把"在方差约束于上界的前提下最大化期望收益"表述为一个优化问题。这就是 [Markowitz 投资组合](https://en.wikipedia.org/wiki/Markowitz_model)问题 :cite:`Markowitz.1952`。此类约束问题的方法见 :numref:`sec_mdl-constrained-optimization-duality`。
 
-1. [code] **Chebyshev for the coin-toss estimator.**
+1. [code] **抛硬币估计量的切比雪夫界。**
    :eqref:`eq_prob_var_phat` 给出 $n$ 次投掷后正面频率 $\hat{p}$ 的方差。
     1. 对公平硬币与 $n = 100$，用切比雪夫不等式给出 $P(|\hat{p} - p| \geq 0.1)$ 的界。
     1. 通过模拟 $10{,}000$ 次重复的 100 次投掷估计同一概率，与该界比较，并解释差距。
     1. 确定切比雪夫不等式需要多少次投掷才能对公平硬币保证 $P(|\hat{p} - p| \geq 0.01) \leq 0.05$，并与标准误差 $\sqrt{p(1-p)/n}$ 本身等于 $0.01$ 时的 $n$ 比较。
 
-1. **Comparing two classifiers.** ● 两个分类器在同一个 $n = 10{,}000$ 张图像的测试集上评估。分类器 A 正确标注了 9,050 张，分类器 B 正确标注了 9,000 张。把测试图像视为独立抽样。
+1. **比较两个分类器。** ● 两个分类器在同一个 $n = 10{,}000$ 张图像的测试集上评估。分类器 A 正确标注了 9,050 张，分类器 B 正确标注了 9,000 张。把测试图像视为独立抽样。
     1. 计算各自准确率的标准误差。
     1. 假设两个准确率相互独立，计算它们之差的标准误差。$0.005$ 的差异与噪声相比大吗？
     1. 两个准确率是在同一批图像上度量的，因此并不独立。假设两个分类器在 300 张图像上不一致，其中 A 对 175 张、B 对 125 张。对图像 $i$，令 $Z_i = 1$（只有 A 对）、$Z_i = -1$（只有 B 对）、否则 $Z_i = 0`，于是准确率之差就是 `$Z_i$ 的平均。计算该平均的标准误差，并与上一问的答案比较。
     1. 用 $\textrm{Var}(X - Y) = \textrm{Var}(X) + \textrm{Var}(Y) - 2\,\textrm{Cov}(X, Y)$解释这一差异。两个分类器在同一图像上的正确性之间的协方差取什么符号，为什么？
 
-1. **Factorizing a chain.** 设 $X$、$Y$、$Z$ 为随机变量，且 $Z$ 在给定 $Y$ 时与 $X` 条件独立，如 :numref:`fig_prob_explaining_away` 的链式结构。
+1. **分解一条链。** 设 $X$、$Y$、$Z$ 为随机变量，且 $Z$ 在给定 $Y$ 时与 $X` 条件独立，如 :numref:`fig_prob_explaining_away` 的链式结构。
     1. 把联合概率 $P(X, Y, Z)$ 写成每个因子至多涉及两个变量的乘积。
     1. 推广到序列 $X_1, \ldots, X_T$，其中每个 $X_t$ 只通过 $X_{t-1}$ 依赖更早的变量。若每个 $X_t$ 取 $k$ 个值，与 $T$ 个此类变量的任意联合分布相比，指定该联合分布需要多少个数？
 
-1. **Conditioning on a common effect.** 抛两枚独立的公平硬币，令 $X, Y \in \{0, 1\}$ 分别指示各自正面朝上。令 $Z = \max(X, Y)$ 指示至少一枚正面朝上。计算 $P(X = 1)$、$P(X = 1 \mid Z = 1)$ 与 $P(X = 1 \mid Z = 1, Y = 1)$。用这些值判断 $X$ 与 $Y` 在给定 `$Z = 1` 时是否条件独立，并把第二个值到第三个值的变化与 :numref:`fig_prob_explaining_away` 联系起来。
+1. **以共同结果为条件。** 抛两枚独立的公平硬币，令 $X, Y \in \{0, 1\}$ 分别指示各自正面朝上。令 $Z = \max(X, Y)$ 指示至少一枚正面朝上。计算 $P(X = 1)$、$P(X = 1 \mid Z = 1)$ 与 $P(X = 1 \mid Z = 1, Y = 1)$。用这些值判断 $X$ 与 $Y` 在给定 `$Z = 1` 时是否条件独立，并把第二个值到第三个值的变化与 :numref:`fig_prob_explaining_away` 联系起来。
 
-1. **A second, correlated test.** ● 重新审视 :numref:`subsec_probability_hiv_app`，这次有两个新检测，它们对 HIV 感染者条件独立，但对健康人不是。任一检测单独的假阳性率为 10%、假阴性率为 1%：
+1. **第二次相关的检测。** ● 重新审视 :numref:`subsec_probability_hiv_app`，这次有两个新检测，它们对 HIV 感染者条件独立，但对健康人不是。任一检测单独的假阳性率为 10%、假阴性率为 1%：
 
    $$P(D_i = 1 \mid H = 0) = 0.1, \quad P(D_i = 0 \mid H = 1) = 0.01 \quad \textrm{for } i = 1, 2.$$
 
@@ -524,13 +524,13 @@ H[D1 & D2].mean()  # Exact value: 0.8307
     1. 在两次检测都为阳性之后，推导病人患有 HIV 的概率。
     1. 对在给定 $H = 0$ 时也条件独立的检测重复上述计算，并解释两个后验为何不同。
 
-1. **A defense lawyer's statistics.** 一名嫌疑人曾有虐待其现已遇害妻子的记录。他的律师辩称，统计上每一千名虐待妻子者中只有一人后来谋杀妻子，因此虐待记录是微弱的证据，陪审团应判无罪。记 $M$ 为"嫌疑人谋杀了妻子"、$K` 为"其妻子被杀"、`$B$ 为"他有虐待她的记录"。
+1. **辩护律师的统计。** 一名嫌疑人曾有虐待其现已遇害妻子的记录。他的律师辩称，统计上每一千名虐待妻子者中只有一人后来谋杀妻子，因此虐待记录是微弱的证据，陪审团应判无罪。记 $M$ 为"嫌疑人谋杀了妻子"、$K` 为"其妻子被杀"、`$B$ 为"他有虐待她的记录"。
     1. 用这些记号表达律师的"千分之一"数字与有罪的后验概率，并指出律师把哪个概率混淆成了哪个。
     1. 假设在律师统计所涵盖的时间跨度内，一名被虐待的妻子以概率 $10^{-5}$ 被其丈夫以外的人谋杀。计算有罪的后验概率，并与律师的数字比较。
 
-    *Adapted from MIT 18.05,
-    [problem set 7](https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_pset07_sol.pdf),
-    Problem 4.*
+    *改编自 MIT 18.05
+    [习题集 7](https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_pset07_sol.pdf)
+    第 4 题。*
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/36)
@@ -554,18 +554,18 @@ H[D1 & D2].mean()  # Exact value: 0.8307
 ::: {.cover}
 [Dive into Deep Learning · §1.6]{.kicker}
 
-Probability and Statistics: Reasoning Under Uncertainty in Machine Learning<br>**偶然 vs. 认知不确定性 · 分布与条件化 · 贝叶斯定理 · 期望与协方差 · $\sigma/\sqrt{n}$ 误差线**
+概率与统计：机器学习中不确定性下的推理<br>**偶然 vs. 认知不确定性 · 分布与条件化 · 贝叶斯定理 · 期望与协方差 · $\sigma/\sqrt{n}$ 误差线**
 :::
 :::
 
-::: {.slide title="Why Probability and Statistics Are the Language of Machine Learning"}
-[Motivation]{.kicker}
+::: {.slide title="为什么概率与统计是机器学习的语言"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Calibrated predictions & losses:** Softmax outputs $P(Y \mid \mathbf{x})$ quantify predictive risk; cross-entropy and MSE arise directly from maximum likelihood $P(\mathcal{D} \mid \mathbf{w})$.
-- **Monte Carlo training & evaluation:** Minibatch SGD estimates $\nabla \mathbb{E}[\ell]$ from $B = 256$ examples, while standard errors $\sigma/\sqrt{n}$ separate true gains from test-set noise.
-- **Forward vs. inverse duality:** Probability predicts data from known $\boldsymbol{\theta}$; statistics infers $\hat{\boldsymbol{\theta}}$ and error bars from data $\mathcal{D}$.
+- **校准的预测与损失：** Softmax 输出 $P(Y \mid \mathbf{x})$ 量化预测风险；交叉熵与 MSE 直接由最大似然 $P(\mathcal{D} \mid \mathbf{w})$ 产生。
+- **蒙特卡洛训练与评估：** 小批量 SGD 从 $B = 256$ 个样本估计 $\nabla \mathbb{E}[\ell]$，而标准误差 $\sigma/\sqrt{n}$ 把真实提升与测试集噪声区分开。
+- **正向与逆向的对偶：** 概率由已知 $\boldsymbol{\theta}$ 预测数据；统计从数据 $\mathcal{D}$ 推断 $\hat{\boldsymbol{\theta}}$ 与误差线。
 :::
 
 ::: {.col .fig .big}
@@ -574,16 +574,16 @@ Probability and Statistics: Reasoning Under Uncertainty in Machine Learning<br>*
 :::
 :::
 
-::: {.slide title="Two Sources of Uncertainty: Aleatoric vs. Epistemic"}
-[Taxonomy of Uncertainty]{.kicker}
+::: {.slide title="不确定性的两个来源：偶然 vs. 认知"}
+[不确定性的分类]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Data (aleatoric) uncertainty — *irreducible*:** Intrinsic randomness or ambiguity in the observation itself.
-  - Even when we know a coin is fair ($p = 0.5$), the next toss is still 50/50.
-  - A blurry $28 \times 28$ Fashion-MNIST image that humans split 60/40 between *pullover* and *coat* stays ambiguous no matter how many training images we collect.
-- **Model (epistemic) uncertainty — *reducible*:** Ignorance about true parameters ($p$ or weights $\mathbf{w}$) due to finite sample size $n$.
-  - Shrinks at rate **$1/\sqrt{n}$** as we collect more data.
+- **数据（偶然）不确定性 —— *不可约*：** 观测本身固有的随机性或歧义。
+  - 即使我们知道硬币是公平的（$p = 0.5$），下一次投掷仍是 50/50。
+  - 一张 $28 \times 28$ 的模糊 Fashion-MNIST 图像，人类在 *pullover* 与 *coat* 之间以 60/40 的比例分歧，无论收集多少训练图像都依然有歧义。
+- **模型（认知）不确定性 —— *可约*：** 因样本量 $n$ 有限而对真实参数（$p$ 或权重 $\mathbf{w}$）无知。
+  - 随着收集更多数据，按 **$1/\sqrt{n}$** 的速率缩小。
 :::
 
 ::: {.col .fig .big}
@@ -592,38 +592,38 @@ Probability and Statistics: Reasoning Under Uncertainty in Machine Learning<br>*
 :::
 :::
 
-::: {.slide title="Sampling and Empirical Frequencies"}
-[From Models to Data]{.kicker}
+::: {.slide title="采样与经验频率"}
+[从模型到数据]{.kicker}
 
-Drawing realizations from a distribution $P$ is called **sampling**. For $n$ independent tosses of a fair coin with $P = (0.5, 0.5)$, the count vector follows a **multinomial distribution**:
+从分布 $P$ 中抽取实现值称为**采样**。对公平硬币的 $n$ 次独立投掷（$P = (0.5, 0.5)$），计数向量服从**多项分布**：
 
 ::: {.cols .vc}
 ::: {.col}
-- Dividing observed counts by $n$ gives the empirical **frequency** $\hat{P}_n = \textrm{counts}/n$, an estimator of the true probability $P = (0.5, 0.5)$.
-- In a single $100$-toss trial, counts routinely deviate from $(50, 50)$ by several heads:
+- 把观测到的计数除以 $n$，得到经验**频率** $\hat{P}_n = \textrm{counts}/n$，它是真实概率 $P = (0.5, 0.5)$ 的一个估计量。
+- 在单次 $100$ 次投掷的实验中，计数通常会偏离 $(50, 50)$ 好几个正面：
 
 @probability-a-simple-example-tossing-coins-2
 :::
 
 ::: {.col}
-- Across five independent $100$-toss experiments, $\hat{p}_n$ fluctuates noticeably around $0.50$ (whereas at $n = 10{,}000$, fluctuations tighten tenfold to $\approx \pm 0.005$):
+- 在五个独立的 $100$ 次投掷实验中，$\hat{p}_n$ 在 $0.50$ 附近明显波动（而当 $n = 10{,}000$ 时，波动收窄十倍到 $\approx \pm 0.005$）：
 
 @probability-a-simple-example-tossing-coins-3
 :::
 :::
 :::
 
-::: {.slide title="The Law of Large Numbers: Convergence of Running Frequencies"}
-[Asymptotic Consistency]{.kicker}
+::: {.slide title="大数定律：滚动频率的收敛"}
+[渐近一致性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Tracking the running frequency $\hat{p}_n = \frac{1}{n}\sum_{i=1}^n X_i$ after every toss $n = 1, 2, \ldots, 10{,}000$ via `cumsum` illustrates the **Law of Large Numbers (LLN)**:
+- 通过 `cumsum` 跟踪每次投掷后 $n = 1, 2, \ldots, 10{,}000$ 的滚动频率 $\hat{p}_n = \frac{1}{n}\sum_{i=1}^n X_i$，可直观展示**大数定律（LLN）**：
   $$\hat{p}_n = \frac{1}{n}\sum_{i=1}^n X_i \xrightarrow{n \to \infty} p = 0.5$$
-- Early swings at $n < 100$ are wide, but as $n \to 10{,}000$, the empirical curve locks onto $P(\textrm{heads}) = 0.5$.
+- 早期 $n < 100$ 时摆动很大，但当 $n \to 10{,}000$ 时，经验曲线锁定到 $P(\textrm{heads}) = 0.5$。
 
 ::: {.d2l-note}
-**The missing piece:** The LLN guarantees *eventual* convergence as $n \to \infty$, but does not tell us **how fast** estimation error shrinks at finite $n$.
+**缺失的一环：** 大数定律保证 $n \to \infty$ 时*最终*收敛，但不告诉我们有限 $n$ 时估计误差**多快**缩小。
 :::
 :::
 
@@ -633,17 +633,17 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="How Fast Do Empirical Estimates Converge? The 1/√n Envelope"}
-[Rate of Convergence]{.kicker}
+::: {.slide title="经验估计收敛多快？1/√n 包络"}
+[收敛速率]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Simulating $1{,}000$ experiments at each sample size $n \in \{10, 100, 1{,}000, 10{,}000\}$ reveals a straight line of **slope $-1/2$** on a log–log plot:
+- 在每个样本量 $n \in \{10, 100, 1{,}000, 10{,}000\}$ 处模拟 $1{,}000$ 次实验，在 log–log 图上揭示出一条**斜率 $-1/2$** 的直线：
   $$\textrm{std}(\hat{p}_n) = \frac{0.5}{\sqrt{n}}$$
-- **The quadratic cost of precision:**
-  - Shrinking error by **$2\times$** requires **$4\times$** more evaluation examples.
-  - Shrinking error by **$10\times$** requires **$100\times$** more examples ($n = 100 \to \pm 5\%$; $n = 10{,}000 \to \pm 0.5\%$).
-- To derive this $1/\sqrt{n}$ law from first principles, we formalize events, random variables, expectation, and variance.
+- **精度的二次代价：**
+  - 把误差缩小 **$2\times$** 需要 **$4\times$** 的评估样本。
+  - 把误差缩小 **$10\times$** 需要 **$100\times$** 的样本（$n = 100 \to \pm 5\%$；$n = 10{,}000 \to \pm 0.5\%$）。
+- 要从第一性原理推导这条 $1/\sqrt{n}$ 定律，我们需要形式化事件、随机变量、期望与方差。
 :::
 
 ::: {.col .fig .big}
@@ -652,7 +652,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Sample Spaces, Events, and Kolmogorov's Axioms"}
+::: {.slide title="样本空间、事件与柯尔莫哥洛夫公理"}
 [概率的基础]{.kicker}
 
 ::: {.cols .vc}
@@ -674,7 +674,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Discrete vs. Continuous Random Variables"}
+::: {.slide title="离散 vs. 连续随机变量"}
 [随机变量与分布]{.kicker}
 
 ::: {.cols .vc}
@@ -692,7 +692,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Joint, Marginal, and Conditional Probability"}
+::: {.slide title="联合、边缘与条件概率"}
 [和法则与乘积法则]{.kicker}
 
 ::: {.cols .vc}
@@ -711,7 +711,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Bayes' Theorem: Reversing Conditioning"}
+::: {.slide title="贝叶斯定理：反转条件化"}
 [逆概率]{.kicker}
 
 ::: {.cols .vc}
@@ -728,7 +728,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Dependence, Independence, and 'Explaining Away'"}
+::: {.slide title="依赖、独立与“解释掉”"}
 [图结构与条件化]{.kicker}
 
 ::: {.cols .vc}
@@ -746,7 +746,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Expectation: Center of Mass and Unbiased Estimators"}
+::: {.slide title="期望：重心与无偏估计量"}
 [一阶矩]{.kicker}
 
 ::: {.cols .vc}
@@ -765,7 +765,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Variance and Standard Deviation: Measuring Spread"}
+::: {.slide title="方差与标准差：度量离散程度"}
 [二阶中心矩]{.kicker}
 
 ::: {.cols .vc}
@@ -783,7 +783,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Covariance, Correlation, and the Variance of an Average"}
+::: {.slide title="协方差、相关系数与均值的方差"}
 [协同变动与 $1/\sqrt{n}$ 缩放]{.kicker}
 
 ::: {.cols .vc}
@@ -802,7 +802,7 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Chebyshev's Inequality, the Central Limit Theorem, and Bias Testing"}
+::: {.slide title="切比雪夫不等式、中心极限定理与有偏性检验"}
 [统计显著性]{.kicker}
 
 ::: {.cols .vc}
@@ -820,15 +820,15 @@ Drawing realizations from a distribution $P$ is called **sampling**. For $n$ ind
 :::
 :::
 
-::: {.slide title="Evaluating Classifiers: Minibatch Noise vs. Paired Comparisons"}
+::: {.slide title="评估分类器：小批量噪声 vs. 配对比较"}
 [机器学习评估与误差线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}$:
+每个测试预测都是伯努利变量，$\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}$：
 
-- **Minibatch ($n = 256$) vs. test set ($n = 10{,}000$) at $p = 0.90$:** Minibatch $\mathrm{SE} \approx \mathbf{1.9\%}$ (a $3\%$ dip is normal noise), whereas test-set $\mathrm{SE} = \mathbf{0.30\%}$.
-- **Why paired evaluation on the *same* test set wins:** On $10{,}000$ shared images, $9{,}700$ agreements cancel ($\mathrm{Cov} > 0$), cutting $\mathrm{SE}(\hat{p}_A - \hat{p}_B)$ from $0.42\%$ to **$\mathbf{0.17\%}$** ($+0.5\%$ gain $= 2.9\,\mathrm{SE}$).
+- **小批次（$n = 256$）vs. 测试集（$n = 10{,}000$），$p = 0.90$ 时：** 小批次 $\mathrm{SE} \approx \mathbf{1.9\%}$（$3\%$ 的下滑是普通噪声），而测试集 $\mathrm{SE} = \mathbf{0.30\%}$。
+- **为什么在*同一*测试集上配对评估更好：** 在 $10{,}000$ 张共享图像上，$9{,}700$ 张的一致部分相抵（$\mathrm{Cov} > 0$），把 $\mathrm{SE}(\hat{p}_A - \hat{p}_B)$ 从 $0.42\%$ 降到 **$\mathbf{0.17\%}$**（$+0.5\%$ 的提升 $= 2.9\,\mathrm{SE}$）。
 :::
 
 ::: {.col .fig}
@@ -837,7 +837,7 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 :::
 
-::: {.slide title="Worked Example: Base-Rate Neglect in Medical & Anomaly Screening"}
+::: {.slide title="实战示例：医学与异常筛查中的基率忽视"}
 [贝叶斯定理实战]{.kicker}
 
 ::: {.cols .vc}
@@ -854,7 +854,7 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 :::
 
-::: {.slide title="Sequential Bayesian Updating and Correlated Evidence"}
+::: {.slide title="序贯贝叶斯更新与相关证据"}
 [两阶段筛查与蒙特卡洛]{.kicker}
 
 ::: {.cols .vc}
@@ -872,7 +872,7 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 :::
 
-::: {.slide title="Concept Check: Standard Errors & Bayesian Updating"}
+::: {.slide title="概念检验：标准误差与贝叶斯更新"}
 [检验理解]{.kicker}
 
 用三个实际的机器学习设计问题检验你的直觉：
@@ -890,7 +890,7 @@ Each test prediction is Bernoulli with $\mathrm{SE}(\hat{p}_n) = \sqrt{p(1-p)/n}
 :::
 :::
 
-::: {.slide title="Summary: Probabilistic Tools and Their Deep Learning Roles"}
+::: {.slide title="小结：概率工具及其深度学习角色"}
 [要点回顾]{.kicker}
 
 | 概念 / 法则 | 数学形式 | 缩放 / 行为 | 主要深度学习角色 |

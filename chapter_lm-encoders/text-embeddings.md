@@ -224,7 +224,7 @@ def embed_texts(model, tokenizer, texts, pooling='mean', batch_size=64,
 
 ### 书本上的原始向量
 
-我们的语料就是本书本身（不含 Language Models 部分），沿小节边界切成
+我们的语料就是本书本身（不含语言模型部分），沿小节边界切成
 每段至多 512 个 Qwen3 分词器词元的段落。:numref:`sec_lm_retrieval`
 描述了这种切法，它还构造了基于词计数的排序器 BM25，作为我们的地板
 （floor）。问题来自本书的习题集，像任何基准测试一样按文档切分为

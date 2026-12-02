@@ -856,7 +856,7 @@ NFNets 不归一化激活值，而是直接标准化每个卷积核的权重，�
 富有启发性的证据：当信号尺度通过权重而不是激活值来控制时，深度卷积网络同样训练
 良好——这有力地支持了这样一种观点，即尺度控制才是归一化层的核心职责。
 
-## Summary
+## 小结
 
 批归一化使用当前小批量的均值和方差，对全连接层的每个特征或卷积层的每个通道进行
 标准化，然后施加可学习的缩放和平移。通过让前向信号和反向梯度保持恰当的尺度，并
@@ -867,7 +867,7 @@ NFNets 不归一化激活值，而是直接标准化每个卷积核的权重，�
 同时消除了批量大小敏感性和训练--测试模式的分裂。在下一节中，我们将把批归一化与
 残差连接结合起来，把网络深度推过一百层。
 
-## Exercises
+## 练习
 
 1. **批归一化之前的偏置。** `BNLeNet` 构建它的四个归一化层时不带偏置。从
     :eqref:`eq_batchnorm` 出发证明：在批归一化之前加入偏置 $\mathbf{b}$ 既不改变
@@ -1185,7 +1185,7 @@ $$\hat{W}_{o,i,k} = \gamma \cdot \frac{W_{o,i,k} - \mu_{W_o}}{\sqrt{N_{\text{in}
 3. **$N=1$ 时的训练模式：** 如果不小心以批量 $N=1$ 在训练模式下评估一个 1D 批归一化的全连接网络，会发生什么？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
 1. **(a) BatchNorm：** 沿 $(N, H, W)$ 汇集 $\implies 16 \cdot 32 \cdot 32 = 16{,}384$ 个元素。**(b) GroupNorm($G=16$)：** 沿 $(C/G, H, W) = (4, 32, 32)$ 汇集 $\implies 4{,}096$ 个元素。**(c) 逐像素 LayerNorm：** 沿 $C$ 汇集 $\implies 64$ 个元素。
 2. **128 个可训练参数**（$\gamma, \beta \in \mathbb{R}^{64}$）和 **128 个不可训练缓冲区**（`moving_mean`、`moving_var` $\in \mathbb{R}^{64}$）。
@@ -1194,13 +1194,13 @@ $$\hat{W}_{o,i,k} = \gamma \cdot \frac{W_{o,i,k} - \mu_{W_o}}{\sqrt{N_{\text{in}
 :::
 
 ::: {.slide title="Summary: Key Takeaways on Normalization Layers"}
-[Summary]{.kicker}
+[小结]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **BatchNorm (BN):** Pools $(N, H, W)$ per channel $C$; uses running stats $(\hat{\mu}, \hat{\sigma}^2)$ at eval and folds into conv weights ($N \ge 16$).
-- **GroupNorm (GN, $G=32$):** Pools $(C/G, H, W)$ per example $N$; batch-size independent for detection/segmentation ($N=1\text{--}2$).
-- **Per-Pixel LN & InstanceNorm:** LN pools $(C,)$ per token/pixel (ViT, ConvNeXt); IN pools $(H, W)$ per channel (style transfer).
+- **BatchNorm (BN)：** 沿通道 $C$ 汇集 $(N, H, W)$；推断时使用滑动统计量 $(\hat{\mu}, \hat{\sigma}^2)$，并可折叠进卷积权重（$N \ge 16$）。
+- **GroupNorm (GN, $G=32$)：** 沿样本 $N$ 汇集 $(C/G, H, W)$；与批量大小无关，适合检测/分割任务（$N=1\text{--}2$）。
+- **逐像素 LN 与 InstanceNorm：** LN 对每个 token/像素汇集 $(C,)$（ViT、ConvNeXt）；IN 沿通道汇集 $(H, W)$（风格迁移）。
 :::
 
 ::: {.col .fig .big}

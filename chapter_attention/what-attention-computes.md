@@ -72,42 +72,42 @@ $$
 
 ### 二元组、跳三元组与单层的极限
 
-Expanding :eqref:`eq_stream-update` by depth reveals what functions $N$
-attention layers can express:
+按深度展开 :eqref:`eq_stream-update`，可揭示 $N$
+个注意力层能表达哪些函数：
 
-* **Zero blocks ($N = 0$):** $\mathbf{z}_i = \mathbf{E}\,\mathbf{e}_{x_i}$,
-  modeling only constrained token-bigram logits via the symmetric, positive
-  semidefinite Gram matrix $\mathbf{E}\mathbf{E}^\top$ (Exercise :exref:`ex_what-attention-computes-tied-bigrams`).
-* **One block ($N = 1$):**
+* **零块（$N = 0$）：** $\mathbf{z}_i = \mathbf{E}\,\mathbf{e}_{x_i}$，
+  仅通过对称半正定的 Gram 矩阵
+  $\mathbf{E}\mathbf{E}^\top$ 建模受限的 token 二元组 logit（习题 :exref:`ex_what-attention-computes-tied-bigrams`）。
+* **一块（$N = 1$）：**
 
   $$
   \mathbf{z}_i = \mathbf{E}\,\mathbf{e}_{x_i} + \sum_{m=1}^{H} \sum_{j \leq i} \alpha_{ij}^{m}\; \mathbf{E}\,\mathbf{W}_{\mathrm{OV}}^{m}\,\mathbf{e}_{x_j}.
   $$
   :eqlabel:`eq_one-layer-paths`
 
-  Each head term implements a *skip-trigram* rule of the form $x_j \ldots
-  x_i \to x_{\textrm{next}}$ (e.g., attending from *"in"* to an earlier
-  *"keep"* and boosting *"mind"*, or *copying* by boosting $x_j$ itself).
-* **Two blocks ($N = 2$) and the induction head:** Suppose a context contains
-  $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}]$ and the model must predict
-  $[\mathrm{B}]$ by in-context lookup. A one-block model cannot do this by
-  content matching: to copy $[\mathrm{B}]$ from position $j$, a head must
-  attend to position $j$, but in :eqref:`eq_one-layer-paths` the key at
-  position $j$ depends only on $\mathbf{e}_{x_j} = \mathbf{e}_{[\mathrm{B}]}$
-  and knows nothing about its predecessor $x_{j-1} = [\mathrm{A}]$.
+  每个头项实现形如 $x_j \ldots
+  x_i \to x_{\textrm{next}}$ 的*跳三元组*规则（例如从 *“in”* 关注更早的
+  *“keep”* 并提拉 *“mind”*，或通过提拉 $x_j$ 本身来*复制*）。
+* **两块（$N = 2$）与归纳头：** 假设一个上下文含有
+  $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}]$，而模型必须经上下文查找预测
+  $[\mathrm{B}]$。单块模型无法靠内容匹配做到这一点：
+  要从位置 $j$ 复制 $[\mathrm{B}]$，一个头必须关注位置 $j$，
+  但在 :eqref:`eq_one-layer-paths` 中，位置 $j$ 的键
+  只依赖于 $\mathbf{e}_{x_j} = \mathbf{e}_{[\mathrm{B}]}$，
+  对其前驱 $x_{j-1} = [\mathrm{A}]$ 一无所知。
 
-  Two blocks solve this via *K-composition* (:numref:`fig_induction-circuit`,
-  Exercise :exref:`ex_what-attention-computes-paths`): in block 1, a
-  *previous-token head* attends to offset $-1$ and writes $x_{j-1} =
-  [\mathrm{A}]$ into the residual stream $\mathbf{h}_j^{(1)}$ at position $j$;
-  in block 2, an *induction head* matches its query $[\mathrm{A}]$ against
-  that key feature in $\mathbf{h}_j^{(1)}$ and uses its OV circuit to copy
-  $x_j = [\mathrm{B}]$ into the prediction logits.
+  两块通过 *K-组合*解决这一问题（:numref:`fig_induction-circuit`，
+  习题 :exref:`ex_what-attention-computes-paths`）：在块 1 中，一个
+  *前驱 token 头*关注偏移 $-1$，并把 $x_{j-1} =
+  [\mathrm{A}]$ 写入位置 $j$ 处的残差流 $\mathbf{h}_j^{(1)}$；
+  在块 2 中，一个*归纳头*把其查询 $[\mathrm{A}]$ 与
+  $\mathbf{h}_j^{(1)}$ 中的该键特征匹配，并用其 OV 电路把
+  $x_j = [\mathrm{B}]$ 复制进预测 logit。
 
-![The induction circuit spans two layers. In layer 1 a previous-token head writes each token's predecessor into its stream, so the key at B's position can announce "follows A". In layer 2 the induction head's QK circuit matches the current A against that announcement, and its OV circuit copies B into the prediction.](../img/mdl-attention-induction-circuit.svg)
+![归纳电路跨越两层。层 1 中前驱 token 头把每个 token 的前驱写入其流，使 B 位置的键能宣告“跟在 A 之后”。层 2 中归纳头的 QK 电路把当前 A 与该宣告匹配，其 OV 电路把 B 复制进预测。](../img/mdl-attention-induction-circuit.svg)
 :label:`fig_induction-circuit`
 
-## Copying and Induction
+## 复制与归纳
 
 ### 重复序列任务
 
@@ -227,7 +227,7 @@ def drop_step(hist, eval_every=50):
                  if rep < 1), None)
 ```
 
-### A Fixed-Offset Solution
+### 固定偏移解
 :label:`subsec_fixed-offset-shortcut`
 
 在测试变周期之前，先设模式周期固定为 $L = 32$。*单块*模型（`num_blks=1, bias=True`）轻松达到 $100\%$ 的第二份拷贝精度：
@@ -322,11 +322,11 @@ for num_blks, model, hist in runs:
 ```
 
 三个双层运行都达到超过 $90\%$ 的之后拷贝精度（损失为
-roughly $0.2$--$0.4$ nats), whereas the one-block model stalls above $3$ nats
-($\sim 10\%$ accuracy, only boosting the unigram set of tokens present in the
-context). The first-copy loss ends slightly *above* the chance value $\log 64$
+大约 $0.2$--$0.4$ nats），而单块模型停滞在 $3$ nats
+以上（精度 $\sim 10\%$，只提拉上下文中
+出现过的 token 的一元集合）。第一份拷贝损失最终略*高于*机会值 $\log 64$
 每一次运行都是如此。全部四个模型都已学会偏爱上下文中已经出现过的 token，而在第一个周期这种偏爱是错的：当某个 token 碰巧在那里重复时，双层模型预测它的更早后继。此外，训练曲线呈现一个陡然的相变
-after an initial plateau:
+，它出现在初始平台期之后：
 
 ```{.python .input #what-attention-computes-two-blocks-learn-to-look-things-up-2}
 %%tab pytorch, jax
@@ -338,18 +338,18 @@ d2l.plot(steps, [[h[1] for h in hist_two], [h[1] for h in hist_one],
                  'first copy, 2 blocks', 'log 64'], figsize=(5, 3))
 ```
 
-## Evidence for the Circuit
+## 电路的证据
 
-To verify whether `model_two` actually implements the two-step induction
-circuit of :numref:`fig_induction-circuit`, we inspect (1) its attention maps,
-(2) its OV copy matrices, and (3) head ablations.
+为验证 `model_two` 是否真的实现了
+:numref:`fig_induction-circuit` 的两步归纳电路，我们检视（1）它的注意力热力图，
+（2）它的 OV 复制矩阵，（3）头消融。
 
-### Attention Patterns of the Learned Heads
+### 学到的头的注意力模式
 
-On a test sequence of period $L = 24$, our circuit predicts that at least one
-block-1 head should attend one position back ($j = i - 1$), and block-2 heads
-should attend to the induction target $j = i + 1 - L = i - 23$ once $i \ge
-24$:
+在周期 $L = 24$ 的测试序列上，我们的电路预测至少一个
+块 1 的头应回看一个位置（$j = i - 1$），块 2 的头则应在
+关注归纳目标 $j = i + 1 - L = i - 23$，前提是 $i \ge
+24$：
 
 ```{.python .input #what-attention-computes-the-heads-caught-in-the-act-1}
 %%tab pytorch
@@ -502,7 +502,7 @@ def diagonal_share(C):
     return float((C.argmax(-1) == jnp.arange(len(C))).mean())
 ```
 
-Evaluating `diagonal_share(copy_matrix(...))` across all three two-block training runs (both on the mean block-1 residual stream $\bar{\mathbf{h}}_a$ and on raw token embeddings $\mathbf{e}_a$) as well as on the one-block control model shows that the OV circuit forms a near-diagonal copying matrix:
+在全部三个双层训练运行（既对块 1 平均残差流 $\bar{\mathbf{h}}_a$，也对原始 token 嵌入 $\mathbf{e}_a$）以及单块对照模型上求值 `diagonal_share(copy_matrix(...))`，结果表明 OV 电路形成了近乎对角的复制矩阵：
 
 ```{.python .input #what-attention-computes-the-circuit-is-in-the-weights}
 %%tab pytorch
@@ -639,9 +639,9 @@ d2l.plot([jnp.arange(1, 64), [24, 24]], [acc, [0, 1]],
          'target position', 'accuracy', fmts=('-', 'k:'))
 ```
 
-Accuracy jumps from $1/64$ on the first copy (and at the restart boundary
-$t = 24$, where content matching has not yet seen a repeated token) to
-about $0.8$ at position $25$ and above $0.9$ a few positions later.
+精度从第一份拷贝上的 $1/64$（以及重启边界
+$t = 24$ 处，那里内容匹配尚未见到重复 token）跃升到
+位置 $25$ 处的约 $0.8$，并在之后几个位置超过 $0.9$。
 
 重启之后剩余的误差由什么解释？当某个 token 在 $L$-token 模式内出现 $K > 1$ 次且后继不同时，只按当前 token 匹配就有歧义：在 $K$ 个出现处均匀选择的成功概率为 $1/K$。对 $L = 24$、$p = 1/64$，token 在模式中重复的概率为 $1 - (63/64)^{23} \approx 0.30$，均匀单 token 匹配预测的整体精度为
 
@@ -704,22 +704,22 @@ for name, row in rows.items():
 
 :numref:`tab_induction-evidence` 汇总了用于验证归纳电路的证据层级。
 
-:Evidence for the induction-head interpretation, by level.
+:按层级划分的归纳头解释证据。
 :label:`tab_induction-evidence`
 
-| check in this section | evidence level | supported conclusion | remaining limitation |
+| 本节的检验 | 证据层级 | 支持的结论 | 剩余局限 |
 |:--|:--|:--|:--|
-| later-copy loss | behavioral | two blocks solve the repeated-token task, one does not | identifies no component |
-| period change | input intervention | the fixed-period model uses position, not content | changes the task as well as the input |
-| head scores | activation | heads attend with the predicted offsets | omits the value transformation |
-| copy matrix | weights and mean activations | block 2's OV circuits copy tokens | also present in a model that does not retrieve |
-| head ablation | component intervention | later-copy prediction needs all of block 1, not only its previous-token heads, and block 2's induction heads | zeroing moves the stream off its training distribution |
+| 之后拷贝损失 | 行为 | 双块解决重复 token 任务，单块不能 | 不指认任何组件 |
+| 周期改变 | 输入干预 | 固定周期模型用的是位置而非内容 | 同时也改变了任务 |
+| 头得分 | 激活 | 头按预测的偏移关注 | 略去了值变换 |
+| 复制矩阵 | 权重与平均激活 | 块 2 的 OV 电路复制 token | 在不检索的模型中同样存在 |
+| 头消融 | 组件干预 | 之后拷贝预测需要整个块 1（不仅是其前驱 token 头），以及块 2 的归纳头 | 清零把流移出训练分布 |
 
 ## 小结
 
 每个注意力头通过两个秩至多 $d_h$ 的矩阵作用于残差流：**QK 电路** $\mathbf{W}_q^\top \mathbf{W}_k$ 支配它关注哪里，**OV 电路** $\mathbf{W}_o \mathbf{W}_v$ 支配它写入目标位置的什么向量。单层注意力可表示二元组与跳三元组（含单 token 复制），而补全新颖的上下文模式 $[\mathrm{A}][\mathrm{B}] \ldots [\mathrm{A}] \to [\mathrm{B}]$ 至少需要两层，使**前驱 token 头**与匹配--复制的**归纳头**能经残差流组合。在变周期重复随机模式上训练的双层模型经历一个陡相变达到超过 $90\%$ 的上下文精度，而固定周期使单块模型得以利用脆弱的定位捷径。因此，确定一个头实际计算什么，需要把注意力模式探测、OV 权重检视与因果头消融结合起来。
 
-## Exercises
+## 练习
 
 1. **绑定的二元组。** 零块时，token $a$ 之后 token $b$ 的 logit 为 $\mathbf{e}_b^\top \mathbf{e}_a$，因此仅嵌入的几何就固定了模型偏好哪个后继。当 $\mathbf{e}_b^\top \mathbf{e}_a$ 是该行的最大 logit 时，称 $b$ 为 $a$ 的*最优先继*（假设无并列）。
     1. 证明：若所有嵌入范数相同，每个 token 的最优先继都是它自身。
@@ -752,84 +752,84 @@ for name, row in rows.items():
     1. 均值消融消除了 :numref:`tab_induction-evidence` 的哪些局限，哪些仍保留？
    :exlabel:`ex_what-attention-computes-circuit-ablation`
 
-1. [code] **K-composition in the weights.** ● The match of the induction
-   head works because the QK circuit of block 2 reads what the OV circuit
-   of block 1 wrote into the stream.
-    1. For every pair of head $m$ of block 1 and head $m'$ of block 2 of
-       `model_two`, compute the $64 \times 64$ matrix
+1. [code] **权重中的 K-组合。** ● 归纳头的匹配之所以
+   成立，是因为块 2 的 QK 电路读取了块 1 的 OV 电路
+   写入流的内容。
+    1. 对块 1 头 $m$ 与块 2 头 $m'$ 的每一对（取自
+       `model_two`），计算 $64 \times 64$ 矩阵
        $$\mathbf{E}\, \mathbf{W}_{\mathrm{QK}}^{2m'}\, \mathbf{W}_{\mathrm{OV}}^{1m}\, \mathbf{E}^\top,$$
-       whose entry $(a, b)$ scores a query token $a$ against a key whose
-       predecessor was $b$. Measure the fraction of rows whose largest
-       entry lies on the diagonal, as the copy test of
-       :eqref:`eq_copy-matrix` does for copying.
-    1. Compare with the direct path $\mathbf{E}\,
-       \mathbf{W}_{\mathrm{QK}}^{2m'}\, \mathbf{E}^\top$ of the same block-2
-       heads. Which pairs of heads carry the match, and do they agree with
-       the attention-based scores of `head_scores`?
-    1. The computation ignores the rotation that RoPE applies inside the QK
-       circuit. Include the relative rotation $\mathbf{R}_{j-i}$ for a
-       fixed offset, and check whether doing so at offset $-23$ changes
-       the ranking of the pairs.
+       其条目 $(a, b)$ 给查询 token $a$ 与前驱为
+       $b$ 的键打分。度量那些最大
+       条目落在对角线上的行所占的比例，就像
+       :eqref:`eq_copy-matrix` 的复制检验对复制所做的那样。
+    1. 与同一批块 2 头的直连路径 $\mathbf{E}\,
+       \mathbf{W}_{\mathrm{QK}}^{2m'}\, \mathbf{E}^\top$ 做比较。
+       哪些头对承载了匹配？它们与
+       `head_scores` 基于注意力的得分一致吗？
+    1. 上述计算忽略了 RoPE 在 QK
+       电路内部施加的旋转。纳入固定偏移的相对旋转 $\mathbf{R}_{j-i}$，
+       并检验在偏移 $-23$ 处这样做是否会改变
+       头对的排序。
    :exlabel:`ex_what-attention-computes-k-composition`
 
-1. [code] **A head that takes a gradient step.** ● Induction heads learn
-   from the context by copying. A model can also infer a rule from labeled
-   examples in its context. Let a sequence hold pairs $(\mathbf{x}_i,
-   y_i)$, $i = 1, \ldots, n$, with standard normal $\mathbf{x}_i \in
-   \mathbb{R}^p$ and $y_i = \mathbf{w}^\top \mathbf{x}_i$ for a vector
-   $\mathbf{w}$ drawn afresh for every sequence, followed by a query
-   $\mathbf{x}_q$ whose label is to be predicted.
-    1. Show that one step of gradient descent on $\frac{1}{2}\sum_i (y_i -
-       \mathbf{w}^\top \mathbf{x}_i)^2$, started at $\mathbf{w} =
-       \mathbf{0}$ with learning rate $\eta$, predicts $\hat{y}_q = \eta
-       \sum_i y_i\, \mathbf{x}_i^\top \mathbf{x}_q$. Read this as
-       attention without a softmax: what plays the query, the keys, and the
-       values? Compare it with the linear attention of
-       :numref:`sec_windowed-linear-attention` with feature map
-       $\phi(\mathbf{x}) = \mathbf{x}$.
-    1. Give each example the token $\mathbf{z}_i = [\mathbf{x}_i; y_i] \in
-       \mathbb{R}^{p+1}$ and the query the token $\mathbf{z}_q =
-       [\mathbf{x}_q; 0]$. Choose the query, key, and value maps of one
-       head without a softmax so that its output at the query token is
-       $\hat{y}_q$. Why does it not matter that the query token also
-       attends to itself? Implement the head and check it against the
-       gradient step. Do the head's weights depend on $\mathbf{w}$?
-    1. With $\eta = 1/n$, show that the step gives $\mathbf{w}_1 =
+1. [code] **做梯度步的头。** ● 归纳头通过复制从上下文
+   中学习。模型也能从上下文中的带标签示例推断规则。
+   设一个序列含有配对 $(\mathbf{x}_i,
+   y_i)$，$i = 1, \ldots, n$，其中 $\mathbf{x}_i \in
+   \mathbb{R}^p$ 为标准正态，$y_i = \mathbf{w}^\top \mathbf{x}_i$，
+   $\mathbf{w}$ 对每条序列重新抽取，序列末尾接一个查询
+   $\mathbf{x}_q$，其标签待预测。
+    1. 证明对 $\frac{1}{2}\sum_i (y_i -
+       \mathbf{w}^\top \mathbf{x}_i)^2$ 做一步梯度下降，从 $\mathbf{w} =
+       \mathbf{0}$ 出发、学习率为 $\eta$，可预测出 $\hat{y}_q = \eta
+       \sum_i y_i\, \mathbf{x}_i^\top \mathbf{x}_q$。把这读作
+       不带 softmax 的注意力：什么扮演查询、键与
+       值？把它与
+       :numref:`sec_windowed-linear-attention` 在特征映射
+       $\phi(\mathbf{x}) = \mathbf{x}$ 下的线性注意力做比较。
+    1. 给每个样本以 token $\mathbf{z}_i = [\mathbf{x}_i; y_i] \in
+       \mathbb{R}^{p+1}$，给查询以 token $\mathbf{z}_q =
+       [\mathbf{x}_q; 0]$。选取一个
+       不带 softmax 的头的查询、键与值映射，使其在查询 token 处的输出为
+       $\hat{y}_q$。查询 token 同时
+       关注自身为何无关紧要？实现该头并与
+       梯度步对照检验。头的权重依赖 $\mathbf{w}$ 吗？
+    1. 取 $\eta = 1/n$，证明该步给出 $\mathbf{w}_1 =
        \big(\frac{1}{n}\sum_i \mathbf{x}_i \mathbf{x}_i^\top\big)
-       \mathbf{w}$ and that $\mathbb{E}\,\|\mathbf{w}_1 - \mathbf{w}\|^2 =
-       \frac{p+1}{n}\|\mathbf{w}\|^2$. Hint: for a standard normal
-       $\mathbf{x}$, $\mathbb{E}[(\mathbf{x}^\top \mathbf{w})^2
-       \|\mathbf{x}\|^2] = (p+2)\|\mathbf{w}\|^2$. Conclude that the
-       expected squared error of $\hat{y}_q$, relative to the variance of
-       $y_q$, is $(p+1)/n$.
-    1. For $p = 8$, measure the relative error over 500 sequences at $n =
-       10$, 100, and 1000 and compare it with the prediction $9/n$. At $n =
-       10$, how does the head compare with always predicting zero?
+       \mathbf{w}$，且 $\mathbb{E}\,\|\mathbf{w}_1 - \mathbf{w}\|^2 =
+       \frac{p+1}{n}\|\mathbf{w}\|^2$。提示：对标准正态
+       $\mathbf{x}$，$\mathbb{E}[(\mathbf{x}^\top \mathbf{w})^2
+       \|\mathbf{x}\|^2] = (p+2)\|\mathbf{w}\|^2$。由此得出
+       $\hat{y}_q$ 的期望平方误差相对
+       $y_q$ 的方差为 $(p+1)/n$。
+    1. 取 $p = 8$，在 $n =
+       10$、100 与 1000 时在 500 条序列上度量相对误差，与预测 $9/n$ 比较。在 $n =
+       10$ 时，该头与总是预测零相比如何？
    :exlabel:`ex_what-attention-computes-in-context-regression`
 
-1. [extended] **Induction heads in text.** ●●
-   :citet:`Olsson.Elhage.Nanda.ea.2022` tie the formation of induction
-   heads in language models to an abrupt gain in in-context learning,
-   measured as the drop in loss from early to late positions of the
-   context. Test this on the byte-level model
-   of :numref:`subsec_pos-experiment`.
-    1. Train `d2l.TinyCharLM` with `pos='rope'` on the WikiText-103 bytes
-       of :numref:`subsec_pos-experiment` in 30 rounds of 100 steps of
-       `d2l.train_steps`. After each round, record two quantities. The
-       first is the largest induction-target score of a block-2 head on
-       repeated random sequences over the text vocabulary with pattern
-       lengths 16 to 32, computed with `head_scores`. The second is the
-       in-context gain, the validation loss at target positions 0 to 15
-       minus that at positions 96 to 127.
-    1. Plot both quantities against the training step. Do the induction
-       score and the in-context gain rise in the same window?
-    1. After training, remove the block-2 heads with the highest induction
-       scores with `ablate`, and measure the in-context gain and the
-       validation loss again. How much of the gain do these heads carry?
-    1. The repeated random sequences contain no structure besides
-       repetition, while text repeats words and phrases at irregular
-       distances. Which of your results would change if the text contained
-       no repeated words, and why?
+1. [extended] **文本中的归纳头。** ●●
+   :citet:`Olsson.Elhage.Nanda.ea.2022` 把语言模型中归纳
+   头的形成与上下文学习的陡增联系起来，后者
+   以上下文早期位置到晚期位置的损失下降来
+   度量。在 :numref:`subsec_pos-experiment` 的字节级
+   模型上检验这一点。
+    1. 用 `d2l.TinyCharLM`（`pos='rope'`）在
+       :numref:`subsec_pos-experiment` 的 WikiText-103 字节上，用
+       `d2l.train_steps` 训练 30 轮、每轮 100 步。每轮后记录两个量。第
+       一个是块 2 的头在重复随机序列上的最大归纳目标得分，这些
+       序列取自文本词表、模式长度 16 到 32，由
+       `head_scores` 计算。第二个是上下文增益，即
+       目标位置 0 到 15 的验证损失减去
+       位置 96 到 127 的验证损失。
+    1. 把两个量对训练步数作图。归纳
+       得分与上下文增益是否在同一窗口上升？
+    1. 训练后，移除归纳得分最高的
+       块 2 头（用 `ablate`），再次度量上下文增益与
+       验证损失。这些头承载了多少增益？
+    1. 重复随机序列除重复外不含任何结构，
+       而文本以不规则的间隔重复词与短语。若文本
+       不含重复的词，你的哪些结果会改变，
+       为什么？
    :exlabel:`ex_what-attention-computes-text`
 
 [Discussions](https://d2l.discourse.group/t/36773)
@@ -840,7 +840,7 @@ for name, row in rows.items():
 ::: {.cover}
 [Dive into Deep Learning · §10.7]{.kicker}
 
-Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Heads<br>**residual stream · QK & OV circuits · skip-trigrams · two-layer induction heads · causal head ablation · in-context learning**
+注意力电路：残差流、QK/OV 分解与归纳头<br>**残差流 · QK 与 OV 电路 · 跳三元组 · 双层归纳头 · 因果头消融 · 上下文学习**
 :::
 :::
 
@@ -903,7 +903,7 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 
 ::: {.col .fig}
-![Each head reads earlier residual streams via its QK circuit and writes additively via its OV circuit.](../img/mdl-attention-residual-stream.svg){.nostretch width=100%}
+![每个头经由其 QK 电路读取此前的残差流，并经由其 OV 电路以相加方式写回。](../img/mdl-attention-residual-stream.svg){.nostretch width=100%}
 :::
 :::
 :::
@@ -936,7 +936,7 @@ Attention Circuits: The Residual Stream, QK/OV Decomposition, and Induction Head
 :::
 
 ::: {.col .fig}
-![A two-layer induction circuit composes a layer-1 previous-token head with a layer-2 match-and-copy head.](../img/mdl-attention-induction-circuit.svg){.nostretch width=100%}
+![一个两层的归纳电路由第 1 层的前一词源头与第 2 层的匹配并复制的头组合而成。](../img/mdl-attention-induction-circuit.svg){.nostretch width=100%}
 :::
 :::
 :::

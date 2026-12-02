@@ -460,7 +460,7 @@ print(f'select with one, evaluate with the other: '
 ![带噪估计的最大值有上偏。左：同一真值零的四个独立估计中最大者的分布，与单个估计的分布相对照；最大值带有 $1.03$ 的实测偏差。右：单估计器的偏差随动作数增长，而独立双估计器——一组估计选动作、另一组独立估计给它打分——的偏差自始至终与零难以区分。](../img/mdl-rl-max-bias.svg)
 :label:`fig_rl_max_bias`
 
-### Double DQN
+### Double DQN：双估计器
 :label:`subsec_dqn-double-dqn`
 
 双估计器需要两个价值估计，而 DQN 已经有两个网络。Double DQN :cite:`Hasselt.Guez.Silver.2016` 用在线网络选择动作，用目标网络评估它：
@@ -835,7 +835,7 @@ $$y = r + \gamma\, \big(1 - \mathbf{1}(s' \textrm{ terminal})\big) \max_{a'} Q_w
 :::
 
 ::: {.slide title="Double DQN：把选择与评估解耦"}
-[Double DQN]{.kicker}
+[Double DQN：双估计器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}

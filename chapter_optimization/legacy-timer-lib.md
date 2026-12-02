@@ -39,7 +39,7 @@ Two things remain to be done, neither in a chapter-9 pass:
 `build_lib.py`'s `find_section_label` writes the same "Defined in
 :numref:`…`" docstring suffix that the classes carried at their original
 home. -->
-:label:`sec_minibatch_sgd`
+:label:`subsec_linear-regression-minibatch-sgd`
 
 ```{.python .input}
 %%tab tensorflow, mxnet

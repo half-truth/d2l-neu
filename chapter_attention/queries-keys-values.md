@@ -75,25 +75,25 @@ $$\mathbf{o} = 0.67\,(1, 3) + 0.24\,(0, 0) + 0.09\,(4, 1) \approx (1.0, 2.1).$$
 
 $$K(\mathbf{q}, \mathbf{k}) = \exp\left(-\frac{\|\mathbf{q} - \mathbf{k}\|^2}{2\sigma^2}\right),$$
 
-normalizing across keys yields the *Nadaraya--Watson estimator*:
+跨键归一化后即得 *Nadaraya--Watson 估计量*：
 
 $$f(\mathbf{q}) = \sum_i \mathbf{v}_i \frac{K(\mathbf{q}, \mathbf{k}_i)}{\sum_j K(\mathbf{q}, \mathbf{k}_j)}.$$
 :eqlabel:`eq_nadaraya-watson`
 
-For any strictly positive kernel, :eqref:`eq_nadaraya-watson` is softmax
-attention :eqref:`eq_softmax_attention` with score $a(\mathbf{q}, \mathbf{k})
-= \log K(\mathbf{q}, \mathbf{k})$. For the Gaussian kernel, $a(\mathbf{q},
-\mathbf{k}) = -\|\mathbf{q} - \mathbf{k}\|^2 / (2\sigma^2)$, which recovers
-our opening example when $2\sigma^2 = 1$. Under regularity conditions on the
-density and target function, as $m \to \infty$ and $\sigma \to 0$ at an
-appropriate rate, $f(\mathbf{q})$ converges to the conditional expectation
-$\mathbb{E}[y \mid \mathbf{q}]$ :cite:`mack1982weak`.
+对任意严格正的核，:eqref:`eq_nadaraya-watson` 就是
+:eqref:`eq_softmax_attention` 中打分函数取 $a(\mathbf{q}, \mathbf{k})
+= \log K(\mathbf{q}, \mathbf{k})$ 的 softmax 注意力。对于高斯核，
+$a(\mathbf{q},
+\mathbf{k}) = -\|\mathbf{q} - \mathbf{k}\|^2 / (2\sigma^2)$，当 $2\sigma^2 = 1$ 时
+便回到了开篇的例子。在对密度与目标函数的正则性条件下，当 $m \to \infty$ 且
+$\sigma$ 以适当速率 $\to 0$ 时，$f(\mathbf{q})$ 收敛到条件期望
+$\mathbb{E}[y \mid \mathbf{q}]$ :cite:`mack1982weak`。
 
-### The Bandwidth
+### 带宽
 
-To see how the bandwidth $\sigma$ controls the estimator, we draw $n = 40$
-noisy training observations from $y = 2\sin(x) + x + \epsilon$ with $\epsilon
-\sim \mathcal{N}(0, 1)$ on $[0, 5)$ and evaluate predictions on a dense grid.
+为了直观展示带宽 $\sigma$ 如何控制估计量，我们在 $[0, 5)$ 上从
+$y = 2\sin(x) + x + \epsilon$（其中 $\epsilon
+\sim \mathcal{N}(0, 1)$）抽取 $n = 40$ 个带噪声的训练观测，并在密集网格上评估预测。
 
 ```{.python .input #queries-keys-values-nadaraya-watson-regression-in-action-1}
 %%tab pytorch
@@ -168,7 +168,7 @@ d2l.show_heatmaps(d2l.stack([w_narrow, w_wide])[None],
 
 注意力池化计算值向量的凸组合 $\sum_i \alpha(\mathbf{q}, \mathbf{k}_i)\mathbf{v}_i$，其 softmax 权重 $\alpha(\mathbf{q}, \mathbf{k}_i)$ 在精确字典查找与均匀平均池化之间平滑插值。与固定大小的循环状态不同，注意力用一条与对数量 $m$ 无关的规则直接访问全部存储的键--值对，而工作内存随 $m$ 线性增长。Nadaraya–Watson 核回归对应于固定欧几里得相似度核的注意力池化，其带宽 $\sigma$ 作为 softmax 温度支配偏差--方差权衡。尽管注意力热力图可视化查询--键对齐，但要超越固定输入空间距离，仍需要可训练投影与学到的打分函数。
 
-## Exercises
+## 练习
 
 1. **两个值的平均。** 设键 $\mathbf{k}_1, \ldots, \mathbf{k}_m$ 标准正交，得分 $a(\mathbf{q}, \mathbf{k}) = \mathbf{q}^\top \mathbf{k}$，权重取 :eqref:`eq_softmax_attention`。
     1. 对查询 $\mathbf{q} = c\,(\mathbf{k}_a + \mathbf{k}_b)$（$c > 0$），算出全部 $m$ 个权重，并证明当 $c \to \infty$ 时输出趋于 $\tfrac{1}{2}(\mathbf{v}_a + \mathbf{v}_b)$。
@@ -184,49 +184,49 @@ d2l.show_heatmaps(d2l.stack([w_narrow, w_wide])[None],
     1. 设值 $y_i = g(x_i) + \epsilon_i$，噪声独立、方差 $s^2$，键固定。证明 :eqref:`eq_nadaraya-watson` 在 $q$ 处的估计方差为 $s^2 / n_{\textrm{eff}}(q)$。
     1. 从 `nadaraya_watson` 返回的权重，对 `sigmas` 中每个带宽算出 `x_val` 中每个查询的 $n_{\textrm{eff}}$，并绘制三条曲线。再在 `x_train` 固定下把 `y_train` 的噪声重画 200 次，把每个查询处估计的标准差与 $1 / \sqrt{n_{\textrm{eff}}(q)}$ 比较。
 
-1. [code] **The gradient of attention.** ● Suppose that $a(\mathbf{q},
-   \mathbf{k}_i) = \mathbf{q}^\top \mathbf{k}_i$ and that $\mathbf{k}_i =
-   \mathbf{v}_i$ for $i = 1, \ldots, m$. Denote by $p(\mathbf{k}_i;
-   \mathbf{q})$ the distribution over keys defined by the softmax
-   normalization :eqref:`eq_softmax_attention`.
-    1. Prove that
+1. [code] **注意力的梯度。** ● 设 $a(\mathbf{q},
+   \mathbf{k}_i) = \mathbf{q}^\top \mathbf{k}_i$ 且 $\mathbf{k}_i =
+   \mathbf{v}_i$，其中 $i = 1, \ldots, m$。记 $p(\mathbf{k}_i;
+   \mathbf{q})$ 为由 softmax 归一化
+   :eqref:`eq_softmax_attention` 定义的键上的分布。
+    1. 证明
        $$\nabla_{\mathbf{q}} \mathop{\textrm{Attention}}(\mathbf{q}, \mathcal{D}) = \textrm{Cov}_{p(\mathbf{k}_i; \mathbf{q})}[\mathbf{k}_i].$$
-    1. Conclude that this Jacobian is positive semidefinite, and determine
-       for which databases it is the zero matrix.
-    1. Let $\mathbf{q} = c\,\mathbf{u}$ for a fixed direction $\mathbf{u}$
-       for which exactly one key attains the largest score
-       $\mathbf{u}^\top \mathbf{k}_i$. Find the limit of the Jacobian as
-       $c \to \infty$, and state what it implies for training the query by
-       gradient descent.
-    1. Verify the identity and the limit with automatic differentiation on
-       a random database with $m = 8$ and $d = 4$.
+    1. 由此得出该 Jacobian 是半正定的，并确定
+       对哪些数据库它是零矩阵。
+    1. 设 $\mathbf{q} = c\,\mathbf{u}$，其中 $\mathbf{u}$ 是固定方向，
+       且恰好有一个键取得最大分数
+       $\mathbf{u}^\top \mathbf{k}_i$。求 $c \to \infty$ 时 Jacobian
+       的极限，并说明它对按梯度下降训练查询意味着什么。
+    1. 在 $m = 8$、$d = 4$ 的随机数据库上用自动微分验证
+       该恒等式与该极限。
 
-1. [code] **Soft lookup as retrieval.** ● Build a database of $m$ keys
-   drawn uniformly from the unit sphere in $\mathbb{R}^{16}$, with value
-   $\mathbf{v}_i$ the one-hot indicator of index $i$, and weight them with
-   the Gaussian kernel of bandwidth $\sigma$ normalized as
-   in :eqref:`eq_nadaraya-watson`, so that the output is the vector of
-   weights. Query with a noisy copy $\mathbf{q} = \mathbf{k}_i +
-   \boldsymbol{\epsilon}$ of a stored key, with $\boldsymbol{\epsilon} \sim
-   \mathcal{N}(\mathbf{0}, \tau^2 \mathbf{I})$.
-    1. Show that the largest weight goes to the key nearest the query for
-       every $\sigma > 0$, so the bandwidth does not affect which index
-       wins. It does affect how much of the weight the winner takes.
-    1. Without noise, the weight on the correct key is
+1. [code] **作为检索的软查找。** ● 构建一个由 $m$ 个键组成的数据库，键从
+   $\mathbb{R}^{16}$ 中的单位球面上均匀抽取，值 $\mathbf{v}_i$ 取下标 $i$ 的
+   one-hot 指示向量，并用带宽为 $\sigma$ 的高斯核加权，归一化方式
+   与 :eqref:`eq_nadaraya-watson` 相同，使输出就是权重
+   向量。用一个存储键的
+   加噪副本 $\mathbf{q} = \mathbf{k}_i +
+   \boldsymbol{\epsilon}$ 作为查询，其中 $\boldsymbol{\epsilon} \sim
+   \mathcal{N}(\mathbf{0}, \tau^2 \mathbf{I})$。
+    1. 证明对每个 $\sigma > 0$，最大权重都给离查询最近的键，因此带宽不影响
+       哪个下标胜出。
+       它确实影响胜者拿走
+       多大的权重份额。
+    1. 无噪声时，正确键上的权重为
        $$\alpha_i = \frac{1}{1 + \sum_{j \neq i} \exp\big(-\|\mathbf{k}_i - \mathbf{k}_j\|^2 / 2\sigma^2\big)}.$$
-       Approximate $\mathbf{k}_i^\top \mathbf{k}_j \approx 0$ for random
-       unit vectors, so that $\|\mathbf{k}_i - \mathbf{k}_j\|^2 \approx 2$,
-       and derive the bandwidth at which $\alpha_i$ falls to $0.9$ for
-       $m = 20$ and for $m = 200$. How must $\sigma$ shrink as $m$ grows?
-    1. A lookup whose output the next layer can use needs most of the
-       weight on one key, not merely the largest share. Call the query
-       retrieved when $\alpha_i \geq 0.5$. Sweep $\tau$ from $0$ to $1$ at
-       $m = 20$ and $m = 200$, with the bandwidth from (b) for each $m$,
-       and plot the retrieval accuracy against $\tau$. Compute the weights as the softmax
-       :eqref:`eq_softmax_attention` of the scores
-       $-\|\mathbf{q} - \mathbf{k}_j\|^2 / 2\sigma^2$. Explain why a larger
-       $m$ lowers the accuracy at fixed $\tau$ although the distance from
-       the query to the correct key is unchanged.
+       对随机的单位向量近似 $\mathbf{k}_i^\top \mathbf{k}_j \approx 0$，从而
+       $\|\mathbf{k}_i - \mathbf{k}_j\|^2 \approx 2$，据此推导使 $\alpha_i$ 降到
+       $0.9$ 的带宽，分别取 $m = 20$ 与 $m = 200$。随着 $m$ 增大，$\sigma$
+       必须以怎样的速度收缩？
+    1. 输出要能被下一层使用的查找，需要大部分权重集中在一个键上，而不仅仅是
+       最大的份额。当 $\alpha_i \geq 0.5$ 时称该查询被检索。在
+       $m = 20$ 与 $m = 200$ 下把 $\tau$ 从 $0$ 扫到 $1$，带宽取每个 $m$
+       对应的 (b) 中的值，并绘制检索准确率随 $\tau$ 变化的曲线。
+       把权重计算为分数
+       $-\|\mathbf{q} - \mathbf{k}_j\|^2 / 2\sigma^2$ 的 softmax
+       :eqref:`eq_softmax_attention`。解释为什么在固定 $\tau$ 下更大的
+       $m$ 会降低准确率，尽管查询到正确键的距离
+       并未改变。
 
 1. [extended] **学到的度量。** ● 带学习距离的核回归 :cite:`Weinberger.Tesauro.2007` 用学到的相似度取代 :eqref:`eq_nadaraya-watson` 的固定相似度。从 $[0, 5]^5$ 均匀抽取 $n = 200$ 个输入 $\mathbf{x}_i$，标签 $y_i = 2\sin(x_{i1}) + x_{i1} + \epsilon_i$ 带标准高斯噪声，使只有第一个坐标起作用。用
    $$a(\mathbf{q}, \mathbf{k}) = -\tfrac{1}{2} \|\mathbf{W}(\mathbf{q} - \mathbf{k})\|^2, \qquad \mathbf{W} = \textrm{diag}(w_1, \ldots, w_5),$$
@@ -245,7 +245,7 @@ d2l.show_heatmaps(d2l.stack([w_narrow, w_wide])[None],
 ::: {.cover}
 [Dive into Deep Learning · §10.1]{.kicker}
 
-Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differentiable lookup · convex combinations · Nadaraya–Watson kernel regression · bandwidth as temperature**
+查询、键与值：从非参数平滑到注意力<br>**可微查找 · 凸组合 · Nadaraya–Watson 核回归 · 带宽即温度**
 :::
 :::
 
@@ -360,7 +360,7 @@ Queries, Keys, and Values: From Nonparametric Smoothing to Attention<br>**differ
 :::
 
 ::: {.col .fig}
-![Soft lookup maps scores to simplex weights and outputs a point inside the triangle of values.](../img/mdl-attention-soft-lookup.svg){.nostretch width=100%}
+![软查找把分数映射为单纯形上的权重，并输出值三角形内部的一点。](../img/mdl-attention-soft-lookup.svg){.nostretch width=100%}
 :::
 :::
 :::

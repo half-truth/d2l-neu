@@ -1,4 +1,4 @@
-# Preliminaries
+# 预备知识
 :label:`chap_preliminaries`
 
 在深入学习深度学习之前，你需要掌握几项基本的生存技能：(i) 在内存中存储和操作多维数据的技术（:numref:`sec_ndarray`）；(ii) 从原始文件中摄取并清洗表格数据的工具，这些数据可能带有缺失项和分类文本字段（:numref:`sec_pandas`）；(iii) 熟练掌握线性代数运算，以变换高维表示并度量其规模（:numref:`sec_linear-algebra`）；(iv) 微分学，用于确定应该朝哪个方向调整每个参数以降低损失函数（:numref:`sec_calculus`）；(v) 自动微分，让框架替你处理跨越数百万个参数的链式法则（:numref:`sec_autograd`）；(vi) 对概率与统计的切实理解——它们是我们在不确定性下进行推理、区分真实信号与抽样噪声的主要语言（:numref:`sec_prob`）。
@@ -24,7 +24,7 @@ probability
 ::: {.cover}
 [Dive into Deep Learning · §1]{.kicker}
 
-Mathematical Foundations and Software Pillars of Deep Learning<br>**张量 · 数据预处理 · 线性代数 · 微积分 · 自动微分 · 概率**
+深度学习的数学基础与软件支柱<br>**张量 · 数据预处理 · 线性代数 · 微积分 · 自动微分 · 概率**
 :::
 :::
 

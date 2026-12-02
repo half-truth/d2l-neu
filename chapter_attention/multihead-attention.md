@@ -51,10 +51,10 @@ $$
 
 | 角色 | 查询 | 键 |
 |:--|:--|:--|
-| person（Alice、Bob） | $(1, -1)$ | $(1, 1)$ |
-| action（*gave*） | $(1, 1)$ | $(1, -1)$ |
-| thing（book） | $(1, -1)$ | $(1, 1)$ |
-| function word（"the"） | $(0, 0)$ | $(0, 0)$ |
+| 人物（Alice、Bob） | $(1, -1)$ | $(1, 1)$ |
+| 动作（*gave*） | $(1, 1)$ | $(1, -1)$ |
+| 物体（book） | $(1, -1)$ | $(1, 1)$ |
+| 功能词（"the"） | $(0, 0)$ | $(0, 0)$ |
 
 ```{.python .input #multihead-attention-self-attention}
 %%tab pytorch, jax
@@ -519,7 +519,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="为什么一个序列必须以多种方式查询自身"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -535,7 +535,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="自注意力：每个词元的三个可学习投影"}
-[Self-Attention Formulation]{.kicker}
+[自注意力公式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -552,7 +552,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="为什么查询和键需要分开的矩阵"}
-[Asymmetry of Lookup]{.kicker}
+[查找的非对称性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -569,7 +569,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="实例：一个头在一个五词句子上"}
-[Tracing Self-Attention]{.kicker}
+[追踪自注意力]{.kicker}
 
 用 $9\text{D}$ 向量表示 *"Alice gave Bob the book"* 中的每个词元：它由 $4\text{D}$ 独热语法角色和 $5\text{D}$ 独热词标识拼接而成，头宽 $d_h = 2$：
 
@@ -577,10 +577,10 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 ::: {.col}
 | 词元 | 语法角色 | 查询 $\mathbf{x}_i\mathbf{W}_q$ | 键 $\mathbf{x}_i\mathbf{W}_k$ |
 | :--- | :--- | :---: | :---: |
-| *Alice, Bob* | Person | $(1, -1)$ | $(1, 1)$ |
-| *gave* | Action（动词） | $(1, 1)$ | $(1, -1)$ |
-| *book* | Thing | $(1, -1)$ | $(1, 1)$ |
-| *the* | Function word | $(0, 0)$ | $(0, 0)$ |
+| *Alice, Bob* | 人物 | $(1, -1)$ | $(1, 1)$ |
+| *gave* | 动作（动词） | $(1, 1)$ | $(1, -1)$ |
+| *book* | 物体 | $(1, -1)$ | $(1, 1)$ |
+| *the* | 功能词 | $(0, 0)$ | $(0, 0)$ |
 :::
 
 ::: {.col}
@@ -591,19 +591,19 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="可视化 'Alice gave Bob the book' 上的一个头"}
-[Geometry & Causal Masking]{.kicker}
+[几何与因果掩蔽]{.kicker}
 
 ![一个自注意力头对 "gave" 与全部五个词元打分的示意图。](../img/mdl-attention-self-attention.svg){.nostretch width=90%}
 :::
 
 ::: {.slide title="计算 'Alice gave Bob the book' 上的一个头"}
-[Geometry & Causal Masking]{.kicker}
+[几何与因果掩蔽]{.kicker}
 
 @!multihead-attention-self-attention-1
 :::
 
 ::: {.slide title="单头瓶颈：双重拷贝任务"}
-[Information-Theoretic Limit]{.kicker}
+[信息论极限]{.kicker}
 
 在我们的句子中，*gave* 收到了等权混合 $0.29\,\mathbf{v}_{\textrm{Alice}} + 0.29\,\mathbf{v}_{\textrm{Bob}} + 0.29\,\mathbf{v}_{\textrm{book}}$。为量化为什么一个头无法解耦多个论元，定义**双重拷贝任务**：
 
@@ -620,7 +620,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="定理：任何单个头都损失一半方差"}
-[Lower Bound Proof]{.kicker}
+[下界证明]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -636,7 +636,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="两个头把混合反解到机器精度"}
-[Empirical Verification]{.kicker}
+[实验验证]{.kicker}
 
 两个具有不同权重的头（即使是软的，如 $(0.88, 0.12)$ 和 $(0.12, 0.88)$）提供两个线性独立的混合 $[\mathbf{m}_1; \mathbf{m}_2] \in \mathbb{R}^{2d_v}$，线性读出可把它们反解到 `float32` 精度：
 
@@ -648,7 +648,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="多头注意力：并行子空间查找"}
-[Multi-Head Architecture]{.kicker}
+[多头架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -665,7 +665,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="参数量与 FLOP 计数不依赖于 H"}
-[Computational Complexity]{.kicker}
+[计算复杂度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -682,7 +682,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="比较卷积、循环与注意力"}
-[Sequence Layer Taxonomy]{.kicker}
+[序列层分类]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -702,7 +702,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="通过张量重塑与转置把头向量化"}
-[Batched Head Axis]{.kicker}
+[批处理头轴]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -718,7 +718,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="实现 MultiHeadAttention"}
-[Module Implementation]{.kicker}
+[模块实现]{.kicker}
 
 一个模块同时覆盖多头（`num_kv_heads = num_heads`）和分组查询注意力（`num_kv_heads < num_heads`）。构造函数为 `num_kv_heads` 设定键和值投影的宽度：
 
@@ -726,7 +726,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="实现 MultiHeadAttention（续）"}
-[Module Implementation]{.kicker}
+[模块实现]{.kicker}
 
 前向传播把头切分、把每个键--值头在其查询组内重复，并做注意力计算：
 
@@ -734,7 +734,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="陷阱：直接重塑为 (B, H, n, d_h)"}
-[Silent Tensor Bug]{.kicker}
+[隐蔽张量错误]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -752,7 +752,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="双重拷贝任务上训练好的多头层"}
-[Empirical Verification]{.kicker}
+[实验验证]{.kicker}
 
 我们在双重拷贝任务上训练 `MultiHeadAttention`（$d = 16$，值 $d_v = 8$ 填充到 $16$，所有模型都有 $4 \times 16^2 = 1{,}024$ 个参数），并进行 $2{,}000$ 步 Adam 优化：
 
@@ -763,7 +763,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="分组查询（GQA）与多查询注意力（MQA）"}
-[Key–Value Head Sharing]{.kicker}
+[键–值头共享]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -779,7 +779,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="在双重拷贝任务上测试键—值头共享"}
-[GQA & MQA Experiments]{.kicker}
+[GQA 与 MQA 实验]{.kicker}
 
 对 $d = 16$、$d_v = 8$ 评估 $(H, H_{\textrm{kv}}) \in \{(2, 1), (4, 2), (4, 1)\}$，验证子空间容量阈值 $H_{\textrm{kv}} d_h \ge d_v$：
 
@@ -790,7 +790,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="自注意力 vs. 交叉注意力"}
-[Input Routing]{.kicker}
+[输入路由]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -806,7 +806,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="概念检查：头、FLOP 与 GQA 容量"}
-[Check Your Understanding]{.kicker}
+[检查你的理解]{.kicker}
 
 检验你对多头缩放与容量界的理解：
 
@@ -824,7 +824,7 @@ for num_heads, num_kv_heads in ((2, 1), (4, 2), (4, 1)):
 :::
 
 ::: {.slide title="总结：自注意力与多头"}
-[Key Takeaways]{.kicker}
+[关键要点]{.kicker}
 
 | 概念 / 变体 | 数学形式 / 维度 | 参数与 FLOPs | 关键能力 / 瓶颈 |
 | :--- | :--- | :--- | :--- |

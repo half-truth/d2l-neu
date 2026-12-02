@@ -253,7 +253,7 @@ d2l.plot(list(range(1, 33)), [s['grad_q'] for s in stats.values()],
 
 在 `pre-norm` 中，$\partial \mathbf{X}^{(L)} / \partial \mathbf{X}^{(\ell)} = I + \cdots$ 里的恒等项 $I$ 把梯度从损失带到每个模块。其查询梯度也并非均匀：随词元离散度缓慢衰减，它在整个堆栈上下降约 30 倍。但在 post-norm 损失超过六个数量级之处，它仍保持在 $10^{-3}$ 以上。:citet:`xiong2020layer` 分析了 post-norm Transformer 在初始化时的另一种失衡——靠近输出的参数梯度过大——并证明这正是 post-norm 训练依赖学习率预热、而 pre-norm 无需预热的原因。
 
-### RMSNorm
+### 均方根归一化（RMSNorm）
 :label:`subsec_rmsnorm`
 
 标准 LayerNorm（:numref:`sec_batch_norm`）按均值 $\mu = \frac{1}{d}\sum_j x_j$ 对每个词元向量 $\mathbf{x} \in \mathbb{R}^d$ 做中心化，除以其标准差，并施加可学习的增益 $\boldsymbol{\gamma}$ 与偏置 $\boldsymbol{\beta}$。:citet:`Zhang.Sennrich.2019` 表明，均值中心化与加性偏置对训练稳定性的贡献甚微：真正重要的是对均方根幅度做归一化。去掉 $\mu$ 与 $\boldsymbol{\beta}$ 便得到 **RMSNorm**：

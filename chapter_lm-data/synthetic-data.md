@@ -1,4 +1,4 @@
-# Synthetic and Rephrased Data
+# 合成与改写数据
 :label:`sec_lm_synthetic_data`
 
 <!-- For maintainers. Plan: docs/llm/language_models_part_plan.md, "3.5
@@ -463,7 +463,7 @@ def distinct_n(texts, n=4):
 
 现在看开篇示例。来源是训练集 S1 中至少含三个数
 字、至多 200 个词元的第一个分块。各集
-从:numref:`sec_lm_data_mixtures`的
+从 :numref:`sec_lm_data_mixtures` 的
 FineWeb-Edu 网络池中切出：
 S1 与 S2 各持 $2^{21}$ 个分块词元供
 训练，第三个集持 $2^{19}$ 个词元，取自
@@ -810,7 +810,7 @@ Jaccard 相似度在小数点后三位上为零。三种设
 它，核验其文件确实是本 notebook 会写出的产物，并
 提出在规模化时真正要紧的问题：有多少改写被丢弃，原因是什
 么？数字保留的频率如何？改写之间互相比来源之间更重复吗？生成
-器已知会退回到同样的措辞，:numref:`sec_lm_dedup`的
+器已知会退回到同样的措辞，:numref:`sec_lm_dedup` 的
 MinHash 能找出 shingle
 集合 Jaccard 相似度高于 0.8 的分块对；对 128
 个哈希值，我们采用适合该阈值的带与行，
@@ -1065,7 +1065,7 @@ elif RERUN & set(PARTS):
 字，却仍改掉一个名称，或添加一条来源从未有过主张，而任何
 字符串检查都看不到这一点。第二个模型能做到，但代价不菲。
 我们的评审是 Qwen3.8-27B，即
-:numref:`sec_lm_quality_filtering`中
+:numref:`sec_lm_quality_filtering` 中
 给文档标注等级的模型，以 4-bit 构建由 vLLM
 提供服务，每个 GPU 一台服务器。它比改写器大得多且彼
 此不同，因此不会给自己的文字打分；不过两者同属一家族，值

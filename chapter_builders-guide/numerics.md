@@ -1015,19 +1015,7 @@ total16, total32
 2. **溢出时的损失缩放。** 在动态损失缩放（:numref:`subsec_loss_scaling`）下，未缩放梯度含 `inf` 或 NaN 的一步会被跳过、缩放因子减半；连续 $N$ 步干净后翻倍。
     1. 被跳过的一步必须让 Adam 的滚动平均原封不动。解释：若该步改用非有限梯度更新它们会出什么问题；若把非有限条目换成零再更新又会出什么问题。
     1. 解释为什么缩放因子在一串干净步之后必须重新增长，而不是只收缩。
-    1. 假设缩放因子超过某个固定阈值时每步都溢出、低于它则无一步溢出。缩放因子稳定后，被跳过的步占多大比例（$N$ 的函数）？若放弃固定阈值的假设，更大的 $N$ 代价是什么？ is halved. After $N$
-   consecutive clean steps, the scale is doubled.
-    1. A skipped step must leave Adam's running averages untouched. Explain
-       what would go wrong if the step instead updated them with the
-       non-finite gradient, and what would go wrong if it updated them with
-       the non-finite entries replaced by zeros.
-    1. Explain why the scale must grow again after a run of clean steps
-       instead of only shrinking.
-    1. Suppose that every step overflows when the scale is above a fixed
-       threshold and that no step overflows below it. Once the scale has
-       settled, what fraction of steps is skipped as a function of $N$?
-       Without the assumption of a fixed threshold, what does a larger $N$
-       cost?
+    1. 假设缩放因子超过某个固定阈值时每步都溢出、低于它则无一步溢出。缩放因子稳定后，被跳过的步占多大比例（$N$ 的函数）？若放弃固定阈值的假设，更大的 $N$ 代价是什么？
 
 3. [code] **fp16 中的归一化。** 混合精度配方让归一化层以 fp32 运行。为看清原因，考虑增益设为 1 的 RMSNorm（:numref:`sec_custom_layer` 以模块实现了它）。它把宽 $d$ 的输入行 $\mathbf{x}$ 按其均方根重缩放，
 

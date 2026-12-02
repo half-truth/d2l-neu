@@ -1,4 +1,4 @@
-# Adam and AdamW
+# Adam 与 AdamW
 :label:`sec_adam`
 
 在 :numref:`sec_test_models` 中，普通的小批量 SGD 在 `TinyLM` 上需要 $\eta = 0.5$ 的学习率才能达到约 $2.1$ nats/byte 的损失；而 $\eta = 3 \times 10^{-3}$（小了一百多倍的学习率）的 Adam 在同样 $2{,}000$ 步内就达到了 $1.59$ nats/byte，下面我们将实测这一点。为何一个名义学习率小一百倍的优化器反而训练更快？为什么它是 Transformers 的通用默认选择？
@@ -34,9 +34,9 @@ import copy
 import random
 ```
 
-## Per-Coordinate Adaptive Learning Rates
+## 逐坐标自适应学习率
 
-### AdaGrad and RMSProp
+### AdaGrad 与 RMSProp
 
 在特征稀疏或异质的模型（如词元嵌入中，常见词元出现在每个小批量里，而罕见词元只是偶尔出现）中，单一的全局学习率无法照顾所有坐标。**AdaGrad** :cite:`Duchi.Hazan.Singer.2011` 按元素累加平方梯度的运行和 $\mathbf{s}_t$，并把每个坐标的步长按 $\sqrt{\mathbf{s}_t + \epsilon}$ 的倒数缩放：
 
@@ -90,7 +90,7 @@ d2l.show_trace_2d(d2l.f_valley, d2l.train_2d(rmsprop_2d, d2l.valley_grad))
 1. **早期步长放大、无偏差校正：** 由于 $\mathbf{v}_0 = \mathbf{0}$，第一步有 $\mathbf{v}_1 = (1 - \beta_2)\mathbf{g}_1^2$，在 $\beta_2 = 0.9$ 时造成幅度 $\eta/\sqrt{1-\beta_2} \approx 3.16\,\eta$ 的过大初始跳变（$\beta_2 = 0.999$ 时则为 $31.6\,\eta$）。
 2. **归一化步长：** 当某坐标的梯度幅度大致稳定时，$\sqrt{v_t} \approx |g_t|$，更新幅度 $\approx \eta$，与 $|g_t|$ 有多小无关。因此在最小值附近，恒定速率的自适应方法会在 $O(\eta)$ 的邻域内振荡，直到 $\eta$ 被调度（:numref:`sec_scheduler`）衰减。
 
-### Adam and Bias Correction
+### Adam 与偏差校正
 
 **Adam** :cite:`Kingma.Ba.2014` 把一阶矩（动量，$\mathbf{m}_t$）的 EMA 与未中心化二阶矩（$\mathbf{v}_t$）的 EMA 相结合，并对两个估计量施加精确的**偏差校正**。从 $\mathbf{v}_0 = \mathbf{0}$ 展开 $\mathbf{v}_t = (1-\beta_2)\sum_{s=1}^t \beta_2^{t-s}\mathbf{g}_s^2$ 可知，其权重之和为 $1 - \beta_2^t$ 而非 $1$。除以 $1 - \beta_1^t$ 和 $1 - \beta_2^t$ 得到无偏矩估计量 $\hat{\mathbf{m}}_t$ 与 $\hat{\mathbf{v}}_t$：
 
@@ -578,47 +578,47 @@ n = sum(int(p.size) for p in jax.tree.leaves(params))
 print(f'decayed: {n_decay} of {n} parameters')
 ```
 
-### Optimizer State Memory
+### 优化器状态内存
 :label:`subsec_adamw-memory`
 
 最后，维护两个逐参数缓冲区 $(\mathbf{m}_t, \mathbf{v}_t)$ 使静态参数内存占用翻倍。在 32 位浮点（每标量 $4$ 字节）下，每个可训练参数需要 **$16$ 字节**设备内存：参数 $\mathbf{x}$ 占 $4$ 字节、梯度 $\mathbf{g}$ 占 $4$ 字节、AdamW 状态 $(\mathbf{m}, \mathbf{v})$ 占 $8$ 字节（:numref:`sec_memory_precision`）。对 $10^9$ 参数的模型，仅优化器状态就在存储任何激活之前消耗 $8\text{ GB}$。冻结参数（不把它们纳入优化器）或量化/分解 $(\mathbf{m}, \mathbf{v})$ 可直接消除或压缩这每参数 $8$ 字节的开销。
 
 AdamW 独立归一化每个权重条目，而二维权重矩阵对激活向量是线性算子。:numref:`sec_muon` 追问：能否把每个二维权重矩阵作为整体算子（而非逐条目）归一化其更新，做得比这更好？
 
-## Summary
+## 小结
 
-**AdaGrad** scales each coordinate inversely by the root of its cumulative squared gradients, **RMSProp** replaces that unbounded sum with a leaky exponential moving average $\mathbf{v}_t$, and **Adam** adds first-moment momentum $\mathbf{m}_t$ together with bias corrections $1 - \beta_1^t$ and $1 - \beta_2^t$. Dividing $\hat{\mathbf{m}}_t$ by $\sqrt{\hat{\mathbf{v}}_t}$ makes Adam invariant to diagonal rescaling of the gradient, turning $\eta$ into a direct coordinate step length in parameter space and equalizing update magnitudes across Transformer parameter groups whose raw gradients differ by $15\text{--}40\times$. **AdamW** decouples weight decay $\mathbf{x}_{t+1} = (1 - \eta\lambda)\mathbf{x}_t - \eta\hat{\mathbf{m}}_t/(\sqrt{\hat{\mathbf{v}}_t}+\epsilon)$ from the adaptive preconditioner, establishing a uniform decay timescale $\tau = 1/(\eta\lambda)$, an equilibrium weight RMS proportional to $\sqrt{\eta/(2\lambda)}$, and a steady relative angular step proportional to $\sqrt{2\eta\lambda}$. Standard recipes decay only 2D weight matrices while exempting 1D biases and normalization parameters (and, following OLMo 2, embedding tables), with $(\mathbf{m}_t, \mathbf{v}_t)$ accounting for $8$ of the $16$ bytes per trainable parameter in `float32`.
+**AdaGrad** 按累积平方梯度的根对每个坐标取倒数缩放，**RMSProp** 用带泄漏的指数加权移动平均 $\mathbf{v}_t$ 取代这个无界的和，而 **Adam** 在此之上加入一阶矩动量 $\mathbf{m}_t$ 以及偏差校正 $1 - \beta_1^t$ 与 $1 - \beta_2^t$。将 $\hat{\mathbf{m}}_t$ 除以 $\sqrt{\hat{\mathbf{v}}_t}$ 使 Adam 对梯度的对角重缩放不变，让 $\eta$ 成为参数空间中直接的坐标步长，并使原始梯度相差 $15\text{--}40\times$ 的各 Transformer 参数组获得相当的更新幅度。**AdamW** 把权重衰减 $\mathbf{x}_{t+1} = (1 - \eta\lambda)\mathbf{x}_t - \eta\hat{\mathbf{m}}_t/(\sqrt{\hat{\mathbf{v}}_t}+\epsilon)$ 与自适应预条件器解耦，确立了一致的衰减时间尺度 $\tau = 1/(\eta\lambda)$、正比于 $\sqrt{\eta/(2\lambda)}$ 的平衡权重 RMS，以及正比于 $\sqrt{2\eta\lambda}$ 的稳定相对角步长。标准配方只衰减二维权重矩阵，而豁免一维偏置与归一化参数（并且遵照 OLMo 2，也豁免嵌入表），其中 $(\mathbf{m}_t, \mathbf{v}_t)$ 占 `float32` 下每个可训练参数 $16$ 字节中的 $8$ 字节。
 
-## Exercises
+## 练习
 
-1. [code] **Coordinate rotation vs. diagonal scale invariance.**
-    1. Verify with `adam_2d` on `d2l.f_valley` that Adam is invariant to rescaling the objective by $c > 0$ (for $c \gg \epsilon$) and to changing $\lambda_2$ from $4$ to $400$.
-    1. Rotate the valley by $45^\circ$ via $f(\mathbf{x}) = 0.05(x_1 + x_2)^2 + (x_1 - x_2)^2$. Run `adagrad_2d`, `rmsprop_2d`, and `adam_2d` at $\eta = 0.4$ for $2{,}000$ steps on the unrotated and rotated valleys (and with $\lambda_2 = 400$), and explain why rotating the eigenbasis away from the coordinate axes restores ill-conditioning for diagonal preconditioners.
+1. [code] **坐标旋转与对角尺度不变性。**
+    1. 用 `adam_2d` 在 `d2l.f_valley` 上验证：Adam 对目标函数乘以 $c > 0$（$c \gg \epsilon$ 时）以及把 $\lambda_2$ 从 $4$ 改为 $400$ 均保持不变。
+    1. 通过 $f(\mathbf{x}) = 0.05(x_1 + x_2)^2 + (x_1 - x_2)^2$ 把谷地旋转 $45^\circ$。在未旋转与旋转后的谷地上（以及 $\lambda_2 = 400$ 时）以 $\eta = 0.4$ 运行 `adagrad_2d`、`rmsprop_2d` 与 `adam_2d` 各 $2{,}000$ 步，并解释为什么把特征基旋离坐标轴会让对角预条件器重新面对病态问题。
    :exlabel:`ex_adam-rotation`
 
-1. [code] **Constant-rate limit cycles and AMSGrad.** ●
-    1. Show that if a 1D coordinate alternates as $x_t = (-1)^t a$ on $f(x) = \frac{\lambda}{2}x^2$ under Adam, its amplitude is $a = \frac{1-\beta_1}{1+\beta_1}\frac{\eta}{2}$ independent of $\lambda$.
-    1. Run `adam_2d` on `f_valley` for $20{,}000$ steps and explain why the iterate approaches within $10^{-40}$ of the origin while $\hat{v}_t$ remembers the initial gradients, then gets ejected once $\hat{v}_t$ decays below the momentum stability threshold. Verify that replacing $\hat{v}_t$ with $\max_{s \le t} \hat{v}_s$ (AMSGrad) prevents the ejection.
+1. [code] **恒定速率的极限环与 AMSGrad。** ●
+    1. 证明：在 $f(x) = \frac{\lambda}{2}x^2$ 上，若一维坐标在 Adam 下按 $x_t = (-1)^t a$ 交替，则其幅度 $a = \frac{1-\beta_1}{1+\beta_1}\frac{\eta}{2}$ 与 $\lambda$ 无关。
+    1. 在 `f_valley` 上运行 `adam_2d` $20{,}000$ 步，解释为什么迭代点会逼近到距原点 $10^{-40}$ 以内（此时 $\hat{v}_t$ 仍记得初始梯度），随后在 $\hat{v}_t$ 衰减到低于动量稳定性阈值时被弹射出去。验证把 $\hat{v}_t$ 换成 $\max_{s \le t} \hat{v}_s$（AMSGrad）可阻止这种弹射。
    :exlabel:`ex_adam-constant-rate`
 
-1. [extended] **Frequent and rare tokens and per-group learning rates.**
-    1. Following :citet:`Kunstner.Yadav.Milligan.ea.2024`, partition the $256$ byte values of `WikiText103` into frequent ($\ge 0.1\%$) and rare ($< 0.1\%$) tokens, and compare validation loss on each group under tuned SGD with momentum, Adam, and sign descent with momentum ($\eta\,\operatorname{sign}(\mathbf{m}_t)$).
+1. [extended] **高频与低频词元及分组学习率。**
+    1. 按 :citet:`Kunstner.Yadav.Milligan.ea.2024`，把 `WikiText103` 的 $256$ 个字节值划分为高频（$\ge 0.1\%$）与低频（$< 0.1\%$）词元，并在调优后的带动量 SGD、Adam 以及带动量的符号下降（$\eta\,\operatorname{sign}(\mathbf{m}_t)$）下比较各组上的验证损失。
        :exlabel:`ex_adam-frequent-and-rare-tokens`
-    1. Assign separate learning rates to the three parameter groups of `TinyLM` (embeddings, 2D matrices, 1D vectors) under SGD with momentum, and measure how much of the SGD–Adam gap is closed by group-level versus coordinate-level scaling.
+    1. 在带动量的 SGD 下为 `TinyLM` 的三个参数组（嵌入、二维矩阵、一维向量）分配不同的学习率，并测量组级缩放与坐标级缩放各自能弥合 SGD–Adam 差距的多大一部分。
        :exlabel:`ex_adam-per-group-learning-rates`
 
-1. [code] **Adversarial periodic gradients and second-moment repairs.** On the 3-periodic sequence $f_t(x) = 4x$ ($t \equiv 1 \pmod 3$) and $f_t(x) = -x$ otherwise on $x \in [-1, 1]$ :cite:`Reddi.Kale.Kumar.2019`, run Adam with $\beta_1 = 0, \beta_2 = 1/17, \eta_t = 0.5/\sqrt{t}$ and compare it against AMSGrad and Yogi :cite:`Zaheer.Reddi.Sachan.ea.2018`.
+1. [code] **对抗性周期梯度与二阶矩修补。** 在 $x \in [-1, 1]$ 上的 3-周期序列 $f_t(x) = 4x$（$t \equiv 1 \pmod 3$）与其他时刻的 $f_t(x) = -x$ 上 :cite:`Reddi.Kale.Kumar.2019`，以 $\beta_1 = 0, \beta_2 = 1/17, \eta_t = 0.5/\sqrt{t}$ 运行 Adam，并将其与 AMSGrad 及 Yogi :cite:`Zaheer.Reddi.Sachan.ea.2018` 对比。
    :exlabel:`ex_adam-two-repairs-variance-estimate`
 
-1. **Two limits of AdamW and rotational equilibrium.**
+1. **AdamW 的两个极限与旋转平衡。**
    :exlabel:`ex_adamw-two-limits`
-    1. For $x_{t+1} = (1 - \eta\lambda)x_t - \eta n_t$, derive the deterministic equilibrium $|x_\infty| = 1/\lambda$ when $n_t = -1$ is constant, the zero-mean noise equilibrium $\mathbb{E}[x_\infty^2] \approx \eta/(2\lambda)$ when $n_t$ is i.i.d. with $\mathbb{E}[n_t]=0, \mathbb{E}[n_t^2]=1$, and the mixed equilibrium $\mathbb{E}[x_\infty^2] \approx \bar{n}^2/\lambda^2 + \eta/(2\lambda)$ when $n_t = \bar{n} + \xi_t$.
-    1. Simulate $\mathbf{x}_{t+1} = (1 - \eta\lambda)\mathbf{x}_t - \eta\mathbf{u}_t$ in $\mathbb{R}^{1000}$ with $\mathbf{u}_t \perp \mathbf{x}_t$ :cite:`Kosson.Messmer.Jaggi.2024` to verify that the equilibrium RMS matches $\sqrt{\eta/(2\lambda)}$ and the per-step rotation angle matches $\sqrt{2\eta\lambda}$.
+    1. 对于 $x_{t+1} = (1 - \eta\lambda)x_t - \eta n_t$，推导：$n_t = -1$ 恒定时的确定性平衡 $|x_\infty| = 1/\lambda$；$n_t$ 为独立同分布且 $\mathbb{E}[n_t]=0, \mathbb{E}[n_t^2]=1$ 时的零均值噪声平衡 $\mathbb{E}[x_\infty^2] \approx \eta/(2\lambda)$；以及 $n_t = \bar{n} + \xi_t$ 时的混合平衡 $\mathbb{E}[x_\infty^2] \approx \bar{n}^2/\lambda^2 + \eta/(2\lambda)$。
+    1. 在 $\mathbb{R}^{1000}$ 中以 $\mathbf{u}_t \perp \mathbf{x}_t$ 模拟 $\mathbf{x}_{t+1} = (1 - \eta\lambda)\mathbf{x}_t - \eta\mathbf{u}_t$ :cite:`Kosson.Messmer.Jaggi.2024`，验证平衡 RMS 与 $\sqrt{\eta/(2\lambda)}$ 相符，且每步旋转角与 $\sqrt{2\eta\lambda}$ 相符。
 
-1. [code] **Joint $(\eta, \lambda)$ search and parameter-group exemptions.** ●
-    1. Train `TinyLM` on $8{,}000$ overlapping windows of `d2l.TimeMachine` for $800$ steps across a grid of $\eta \in \{10^{-3}, 3 \times 10^{-3}, 10^{-2}\}$ and $\lambda$, comparing parametrization by $\lambda$ versus per-step shrinkage $s = \eta\lambda$.
+1. [code] **$(\eta, \lambda)$ 联合搜索与参数组豁免。** ●
+    1. 在 `d2l.TimeMachine` 的 $8{,}000$ 个重叠窗口上以 $800$ 步训练 `TinyLM`，网格遍历 $\eta \in \{10^{-3}, 3 \times 10^{-3}, 10^{-2}\}$ 与 $\lambda$，比较以 $\lambda$ 参数化与以每步收缩量 $s = \eta\lambda$ 参数化两种方式。
        :exlabel:`ex_adamw-joint-search`
-    1. Compare validation perplexity on `WikiText103` at $\lambda \in \{0.5, 1.0\}$ when decaying all parameters versus decaying only 2D weight matrices (:numref:`subsec_adamw-what-not-to-decay`), and identify whether exempting embeddings or 1D vectors accounts for most of the gain.
+    1. 在 $\lambda \in \{0.5, 1.0\}$ 下比较 `WikiText103` 上的验证困惑度：衰减全部参数与只衰减二维权重矩阵（:numref:`subsec_adamw-what-not-to-decay`），并判断豁免嵌入与豁免一维向量哪个贡献了大部分收益。
        :exlabel:`ex_adamw-exemptions`
 
 :begin_tab:`pytorch`
@@ -635,17 +635,17 @@ AdamW 独立归一化每个权重条目，而二维权重矩阵对激活向量�
 ::: {.cover}
 [Dive into Deep Learning · §9.5]{.kicker}
 
-Adaptive Learning-Rate Methods: AdaGrad, RMSProp, Adam, and AdamW<br>**per-coordinate RMS scaling · bias correction · step-length invariance · decoupled weight decay · timescale & equilibrium norm**
+自适应学习率方法：AdaGrad、RMSProp、Adam 与 AdamW<br>**逐坐标 RMS 缩放 · 偏差校正 · 步长不变性 · 解耦权重衰减 · 时间尺度与平衡范数**
 :::
 :::
 
-::: {.slide title="Why Transformers Need Per-Coordinate Learning Rates"}
-[Motivation]{.kicker}
+::: {.slide title="为什么 Transformers 需要逐坐标学习率"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **40× cross-layer gradient disparity:** In a Transformer, raw gradient magnitudes differ by $15\text{--}40\times$ across token embeddings, attention projections, MLP layers, and LayerNorm parameters—starving embeddings under any scalar SGD step size.
-- **Adaptive RMS preconditioning:** Dividing each coordinate's update by its historical RMS gradient scale turns $\eta$ into a **direct coordinate step length in parameter space** ($\eta^\star \approx 3 \times 10^{-3}$ vs. $0.5$ for SGD) and requires **decoupling weight decay** (AdamW).
+- **40 倍的跨层梯度差异：** 在 Transformer 中，词元嵌入、注意力投影、MLP 层与 LayerNorm 参数的原始梯度幅度相差 $15\text{--}40\times$——在任何标量 SGD 步长下嵌入都会“饥饿”。
+- **自适应 RMS 预条件：** 把每个坐标的更新除以其历史 RMS 梯度尺度，使 $\eta$ 成为**参数空间中直接的坐标步长**（$\eta^\star \approx 3 \times 10^{-3}$，而 SGD 为 $0.5$），并要求**解耦权重衰减**（AdamW）。
 :::
 
 ::: {.col .fig .big}
@@ -654,17 +654,17 @@ Adaptive Learning-Rate Methods: AdaGrad, RMSProp, Adam, and AdamW<br>**per-coord
 :::
 :::
 
-::: {.slide title="AdaGrad: Cumulative Squared-Gradient Preconditioning"}
-[Per-Coordinate Scaling]{.kicker}
+::: {.slide title="AdaGrad：累积平方梯度预条件"}
+[逐坐标缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-**AdaGrad** (Duchi et al., 2011) accumulates the running elementwise sum of squared gradients $\mathbf{s}_t = \mathbf{s}_{t-1} + \mathbf{g}_t^2$ from $\mathbf{s}_0 = \mathbf{0}$ and scales each coordinate inversely by $\sqrt{\mathbf{s}_t + \epsilon}$:
+**AdaGrad**（Duchi 等，2011）从 $\mathbf{s}_0 = \mathbf{0}$ 出发累加平方梯度的按元素运行和 $\mathbf{s}_t = \mathbf{s}_{t-1} + \mathbf{g}_t^2$，并按 $\sqrt{\mathbf{s}_t + \epsilon}$ 的倒数缩放每个坐标：
 
 $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} \odot \mathbf{g}_t$$
 
-- **Rare vs. frequent features:** Infrequently updated coordinates (e.g., rare token embeddings) keep a small denominator $\sqrt{s_{t,i}}$ and take full steps whenever their feature appears.
-- **Automatic axis-aligned preconditioning:** Because $|g_i| = \lambda_i |x_i|$ is proportional to curvature, dividing by $\sqrt{s_{t,i}}$ cancels the $\kappa = 20$ disparity between $x_1$ and $x_2$ on the valley.
+- **稀有与常见特征：** 更新不频繁的坐标（如稀有词元嵌入）保持较小的分母 $\sqrt{s_{t,i}}$，只要其特征出现就走满步。
+- **自动的轴向对齐预条件：** 由于 $|g_i| = \lambda_i |x_i|$ 与曲率成正比，除以 $\sqrt{s_{t,i}}$ 抵消了谷地上 $x_1$ 与 $x_2$ 之间 $\kappa = 20$ 的差异。
 
 @!adam-per-coordinate-learning-rates-1[out=1]
 :::
@@ -675,15 +675,15 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="RMSProp: Leaky Moving Averages of Squared Gradients"}
-[Forgetting Ancient Gradients]{.kicker}
+::: {.slide title="RMSProp：平方梯度的泄漏移动平均"}
+[遗忘古老梯度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why AdaGrad stalls on deep networks:** Because $\mathbf{s}_t = \sum_{s=1}^t \mathbf{g}_s^2$ grows monotonically without bound ($\mathbf{s}_t \propto t$), AdaGrad's effective step size decays as $O(t^{-1/2})$ and prematurely halts learning.
-- **RMSProp** (Tieleman & Hinton, 2012) replaces the cumulative sum with an exponential moving average (EMA) over a memory window of $\tau_2 = \frac{1}{1-\beta_2}$ steps:
+- **AdaGrad 为何在深层网络上停滞：** 因为 $\mathbf{s}_t = \sum_{s=1}^t \mathbf{g}_s^2$ 单调无界增长（$\mathbf{s}_t \propto t$），AdaGrad 的有效步长按 $O(t^{-1/2})$ 衰减，过早地终止了学习。
+- **RMSProp**（Tieleman 与 Hinton，2012）用 $\tau_2 = \frac{1}{1-\beta_2}$ 步记忆窗口上的指数加权移动平均（EMA）取代累积和：
   $$\mathbf{v}_t = \beta_2\,\mathbf{v}_{t-1} + (1 - \beta_2)\,\mathbf{g}_t^2$$
-- By forgetting ancient gradients ($\beta_2 = 0.9 \implies 10$-step window), RMSProp maintains a non-vanishing step size and converges rapidly on the valley at $\eta = 0.4$.
+- 通过遗忘古老梯度（$\beta_2 = 0.9 \implies 10$ 步窗口），RMSProp 保持了不消失的步长，并在 $\eta = 0.4$ 的谷地上快速收敛。
 
 @!adam-rmsprop-forgetting-on-purpose-1[out=1]
 :::
@@ -694,13 +694,13 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="Two Consequences of Uncorrected RMS Normalization"}
-[Early Jumps & Late Oscillation]{.kicker}
+::: {.slide title="未校正 RMS 归一化的两个后果"}
+[早期跳变与后期振荡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Cold-start step amplification:** From $\mathbf{v}_0 = \mathbf{0}$, step 1 evaluates $\mathbf{v}_1 = (1-\beta_2)\mathbf{g}_1^2$, producing an oversized jump $|\Delta x_{1,i}| = \frac{\eta}{\sqrt{1-\beta_2}}$ ($3.16\,\eta$ at $\beta_2=0.9$; **$31.6\,\eta$** at $\beta_2=0.999$).
-- **2. Non-vanishing late-stage steps:** Near a minimum where $|g_t|$ is locally steady, $\sqrt{v_t} \approx |g_t|$ and the update becomes $-\eta\,\operatorname{sign}(g_t)$ of fixed length $\eta$, hopping within $\pm\eta/2$ until $\eta_t \to 0$ (§{sec_scheduler}).
+- **1. 冷启动的步长放大：** 由 $\mathbf{v}_0 = \mathbf{0}$ 出发，第 1 步算得 $\mathbf{v}_1 = (1-\beta_2)\mathbf{g}_1^2$，产生过大的跳变 $|\Delta x_{1,i}| = \frac{\eta}{\sqrt{1-\beta_2}}$（$\beta_2=0.9$ 时为 $3.16\,\eta$；$\beta_2=0.999$ 时为 **$31.6\,\eta$**）。
+- **2. 后期不消失的步长：** 在 $|g_t|$ 局部稳定的最小值附近，$\sqrt{v_t} \approx |g_t|$，更新变为固定长度 $\eta$ 的 $-\eta\,\operatorname{sign}(g_t)$，在 $\pm\eta/2$ 内跳跃，直到 $\eta_t \to 0$（§{sec_scheduler}）。
 :::
 
 ::: {.col .fig .big}
@@ -709,16 +709,16 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="Adam: First and Second Moments with Bias Correction"}
-[Adaptive Moment Estimation]{.kicker}
+::: {.slide title="Adam：带偏差校正的一阶矩与二阶矩"}
+[自适应矩估计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Dual moving averages ($\mathbf{m}_0 = \mathbf{v}_0 = \mathbf{0}$):**
+- **双移动平均（$\mathbf{m}_0 = \mathbf{v}_0 = \mathbf{0}$）：**
   $$\mathbf{m}_t = \beta_1\mathbf{m}_{t-1} + (1-\beta_1)\mathbf{g}_t, \quad \mathbf{v}_t = \beta_2\mathbf{v}_{t-1} + (1-\beta_2)\mathbf{g}_t^2$$
-- **Bias-corrected update:**
+- **偏差校正后的更新：**
   $$\hat{\mathbf{m}}_t = \frac{\mathbf{m}_t}{1-\beta_1^t}, \quad \hat{\mathbf{v}}_t = \frac{\mathbf{v}_t}{1-\beta_2^t}, \quad \mathbf{x}_{t+1} = \mathbf{x}_t - \eta\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t}+\epsilon}$$
-- Dividing by $1 - \beta^t$ normalizes the geometric weights at every step $t \ge 1$ (defaults: $\beta_1 = 0.9, \beta_2 \in \{0.95, 0.999\}, \epsilon = 10^{-8}$).
+- 除以 $1 - \beta^t$ 在每一步 $t \ge 1$ 归一化几何权重（默认值：$\beta_1 = 0.9, \beta_2 \in \{0.95, 0.999\}, \epsilon = 10^{-8}$）。
 :::
 
 ::: {.col .fig}
@@ -727,16 +727,16 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="Scale Invariance: η Is a Direct Coordinate Step Length"}
-[Geometry of Adam]{.kicker}
+::: {.slide title="尺度不变性：η 是直接的坐标步长"}
+[Adam 的几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact step-1 magnitude:** At $t = 1$, $\hat{\mathbf{m}}_1 = \mathbf{g}_1$ and $\hat{\mathbf{v}}_1 = \mathbf{g}_1^2$, so for $\sqrt{\hat{v}_{1,i}} \gg \epsilon$:
+- **第 1 步的精确幅度：** 在 $t = 1$ 时，$\hat{\mathbf{m}}_1 = \mathbf{g}_1$ 且 $\hat{\mathbf{v}}_1 = \mathbf{g}_1^2$，故当 $\sqrt{\hat{v}_{1,i}} \gg \epsilon$ 时：
   $$\Delta x_{1,i} = -\eta\,\frac{g_{1,i}}{|g_{1,i}|} = -\eta\,\operatorname{sign}(g_{1,i})$$
-  Every coordinate moves by **$\pm\eta$** on step 1 ($45^\circ$ diagonal on the valley).
-- **Diagonal scale invariance:** Multiplying the loss or rescaling coordinate $i$ by $c > 0$ scales $g_{t,i} \to c\,g_{t,i}$, $\hat{m}_{t,i} \to c\,\hat{m}_{t,i}$, and $\sqrt{\hat{v}_{t,i}} \to c\sqrt{\hat{v}_{t,i}}$, canceling $c$ from the ratio.
-- **Step-length bounds:** Persistent gradients step by $\approx \eta$; zero-mean noise steps by $\approx \eta\sqrt{\frac{1-\beta_1}{1+\beta_1}} \approx 0.23\,\eta$.
+  第 1 步每个坐标移动 **$\pm\eta$**（谷地上的 $45^\circ$ 对角线）。
+- **对角尺度不变性：** 把损失乘以 $c > 0$，或把坐标 $i$ 按同一比例重缩放，会使 $g_{t,i} \to c\,g_{t,i}$、$\hat{m}_{t,i} \to c\,\hat{m}_{t,i}$、$\sqrt{\hat{v}_{t,i}} \to c\sqrt{\hat{v}_{t,i}}$，从而在比值中消去 $c$。
+- **步长界限：** 持续梯度每步迈 $\approx \eta$；零均值噪声每步迈 $\approx \eta\sqrt{\frac{1-\beta_1}{1+\beta_1}} \approx 0.23\,\eta$。
 :::
 
 ::: {.col .fig}
@@ -745,44 +745,44 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="Implementing Adam from Scratch"}
-[Code Implementation]{.kicker}
+::: {.slide title="从零实现 Adam"}
+[代码实现]{.kicker}
 
 每个可训练参数张量保存一个步计数器 $t$ 和与其形状相同的两个缓冲区 $(\mathbf{m}, \mathbf{v})$：
 
 @-adam-adam-both-moments-debiased-1
 :::
 
-::: {.slide title="40× Gradient Disparity vs. 2× Adam Step Disparity"}
-[Gradient Scales in TinyLM]{.kicker}
+::: {.slide title="40 倍梯度差异 vs. 2 倍 Adam 步长差异"}
+[TinyLM 中的梯度尺度]{.kicker}
 
-- Measuring the RMS gradient magnitude across $10$ minibatches for all $8$ functional parameter groups of `TinyLM` reveals why scalar-LR SGD struggles:
-  - **At step 0:** Raw gradient RMS spans a **$40\times$ range** (from $2 \times 10^{-4}$ on `token_emb` to $7 \times 10^{-3}$ on `biases`).
-  - **At step 500:** Gradient RMS still spans a **$15\times$ range**.
-- **Adam's equalization:** Dividing by $\sqrt{\hat{\mathbf{v}}_t}$ compresses the actual RMS parameter update $\|\Delta\mathbf{x}\|_{\text{RMS}}/\eta$ across all $8$ groups into a tight **$2\times$ band ($0.12\text{--}0.28\,\eta$)**.
+- 在 $10$ 个小批量上测量 `TinyLM` 全部 $8$ 个功能参数组的 RMS 梯度幅度，揭示了标量学习率 SGD 吃力的原因：
+  - **第 0 步：** 原始梯度 RMS 跨越 **$40\times$ 的范围**（从 `token_emb` 的 $2 \times 10^{-4}$ 到 `biases` 的 $7 \times 10^{-3}$）。
+  - **第 500 步：** 梯度 RMS 仍跨越 **$15\times$ 的范围**。
+- **Adam 的均衡化：** 除以 $\sqrt{\hat{\mathbf{v}}_t}$ 把全部 $8$ 个组的实际 RMS 参数更新 $\|\Delta\mathbf{x}\|_{\text{RMS}}/\eta$ 压缩到一个紧凑的 **$2\times$ 区间（$0.12\text{--}0.28\,\eta$）**。
 
 @!adam-gradient-scales-in-a-network-2
 :::
 
-::: {.slide title="Learning-Rate Sweep: Adam vs. SGD with Momentum" layout="tall-output"}
-[3-Seed Grid Comparison]{.kicker}
+::: {.slide title="学习率扫描：Adam 与带动量的 SGD 对比" layout="tall-output"}
+[3 个种子的网格对比]{.kicker}
 
-- We sweep SGD with momentum ($\beta = 0.9$) across $\eta \in \{0.1, 0.3, 0.5, 1.0\}$ and Adam across $\eta \in \{3{\times}10^{-4}, 10^{-3}, 3{\times}10^{-3}, 10^{-2}, 3{\times}10^{-2}\}$ over $3$ seeds ($2{,}000$ steps on `TinyLM`):
-  - **100× nominal scale shift:** SGD's best rate is $\eta = 0.3$, whereas Adam's is $\eta = 3 \times 10^{-3}$ ($\approx 0.1 \times \frac{0.3}{\text{scale}}$).
-  - **Graceful high-LR degradation:** SGD mostly diverges to `inf` at $\eta = 0.5$ (less than $2\times$ above its optimum), whereas Adam remains finite even at $\eta = 3 \times 10^{-2}$ ($10\times$ above its optimum) because its step length is bounded by $\eta$.
+- 我们在 $3$ 个种子上（`TinyLM` 上 $2{,}000$ 步）对带动量的 SGD（$\beta = 0.9$）扫描 $\eta \in \{0.1, 0.3, 0.5, 1.0\}$，对 Adam 扫描 $\eta \in \{3{\times}10^{-4}, 10^{-3}, 3{\times}10^{-3}, 10^{-2}, 3{\times}10^{-2}\}$：
+  - **100 倍的名义尺度偏移：** SGD 的最佳学习率是 $\eta = 0.3$，而 Adam 的是 $\eta = 3 \times 10^{-3}$（$\approx 0.1 \times \frac{0.3}{\text{scale}}$）。
+  - **高学习率下的温和退化：** SGD 在 $\eta = 0.5$ 时大多发散到 `inf`（仅比其最优值高不到 $2\times$），而 Adam 即使在 $\eta = 3 \times 10^{-2}$（比其最优值高 $10\times$）时仍保持有限，因为其步长以 $\eta$ 为界。
 
 @!adam-the-race-on-the-language-model-2
 :::
 
-::: {.slide title="Adam Reaches Target Loss in Half the Steps of SGD"}
-[Speed, Range, and Stability]{.kicker}
+::: {.slide title="Adam 用 SGD 一半的步数达到目标损失"}
+[速度、范围与稳定性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Comparing the $3$ runs at each optimizer's best learning rate shows three decisive advantages for Adam on `TinyLM`:
-  1. **Convergence speed:** Reaches $1.8$ nats in **$650\text{--}775$ steps** vs. $1{,}125\text{--}1{,}550+$ steps for SGD+momentum.
-  2. **Usable LR window (within $+0.15$ nats):** **$10\times$ range** ($10^{-3}$ to $10^{-2}$) vs. one or two grid points ($0.1$--$0.3$) for SGD.
-  3. **Spike resilience:** Worst single-step loss rise stays at about $0.2$ nats under Adam in every run vs. up to $1\text{--}1.7$ nats under SGD.
+- 在每个优化器的最佳学习率下比较 $3$ 次运行，可以看出 Adam 在 `TinyLM` 上有三个决定性优势：
+  1. **收敛速度：** **$650\text{--}775$ 步**内达到 $1.8$ nats，而 SGD+动量需要 $1{,}125\text{--}1{,}550+$ 步。
+  2. **可用学习率窗口（$+0.15$ nats 以内）：** **$10\times$ 的范围**（$10^{-3}$ 到 $10^{-2}$），而 SGD 只有一两个网格点（$0.1$--$0.3$）。
+  3. **抗尖峰能力：** Adam 下每次运行的最差单步损失上升约 $0.2$ nats，而 SGD 下高达 $1\text{--}1.7$ nats。
 :::
 
 ::: {.col .fig}
@@ -793,14 +793,14 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 @!adam-the-race-on-the-language-model-3[out=1]
 :::
 
-::: {.slide title="Sign Descent, Role of ε, and Small-β₂ Pathologies"}
-[Mechanics & Edge Cases]{.kicker}
+::: {.slide title="符号下降、ε 的作用与小 β₂ 病态"}
+[机制与边界情形]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Adam as smoothed sign descent:** Setting $\beta_1 = \beta_2 = 0, \epsilon = 0$ gives $\mathbf{x}_{t+1} = \mathbf{x}_t - \eta\,\operatorname{sign}(\mathbf{g}_t)$; adding momentum matches Adam's lead over SGD on Transformers (Kunstner et al., 2023).
-- **$\epsilon$ as a maximum-LR cap:** $\frac{\eta}{\sqrt{\hat{v}_{t,i}} + \epsilon} \le \frac{\eta}{\epsilon}$; for $\epsilon \gg \sqrt{\hat{v}_{t,i}}$, Adam reduces to SGD with momentum at rate $(1-\beta_1)\eta/\epsilon$.
-- **Why $\beta_2$ must not be too small (Reddi et al., 2018):** A short-memory $\beta_2$ lets rare large gradients inflate $\sqrt{v_t}$ while small opposite gradients step further; keeping $\beta_2 \in [0.95, 0.999]$ prevents this.
+- **作为平滑符号下降的 Adam：** 取 $\beta_1 = \beta_2 = 0, \epsilon = 0$ 得 $\mathbf{x}_{t+1} = \mathbf{x}_t - \eta\,\operatorname{sign}(\mathbf{g}_t)$；再加入动量，即可复现 Adam 在 Transformer 上对 SGD 的领先（Kunstner 等，2023）。
+- **$\epsilon$ 作为学习率上限：** $\frac{\eta}{\sqrt{\hat{v}_{t,i}} + \epsilon} \le \frac{\eta}{\epsilon}$；当 $\epsilon \gg \sqrt{\hat{v}_{t,i}}$ 时，Adam 退化为速率为 $(1-\beta_1)\eta/\epsilon$ 的带动量 SGD。
+- **为何 $\beta_2$ 不能太小（Reddi 等，2018）：** 记忆过短的 $\beta_2$ 会让罕见的大梯度抬高 $\sqrt{v_t}$，而小且反向的梯度却走得更远；保持 $\beta_2 \in [0.95, 0.999]$ 即可避免这一点。
 :::
 
 ::: {.col .fig .big}
@@ -809,14 +809,14 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="Why Standard ℓ₂ Regularization Breaks Under Adam"}
-[Coupled vs. Decoupled Decay]{.kicker}
+::: {.slide title="为何标准 ℓ₂ 正则化在 Adam 下失效"}
+[耦合与解耦衰减]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Coupled $\ell_2$ penalty inside Adam ($\mathbf{g}_t \leftarrow \mathbf{g}_t + \lambda\mathbf{x}_t$):** Divides the decay penalty by each coordinate's preconditioner:
+- **Adam 内部的耦合 $\ell_2$ 惩罚（$\mathbf{g}_t \leftarrow \mathbf{g}_t + \lambda\mathbf{x}_t$）：** 衰减惩罚被每个坐标的预条件器相除：
   $$\Delta x_{t,i}^{\text{decay}} = -\frac{\eta\,\lambda}{\sqrt{\hat{v}_{t,i}} + \epsilon}\; x_{t,i}$$
-- **Pathology:** Weights with small loss gradients are decayed up to $10^3\times$ more harshly than active weights—or normalize the penalty by itself to collapse $x_{t,i} \to 0$ at speed $\eta$/step.
+- **病态：** 损失梯度小的权重所受的衰减比活跃权重严苛至多 $10^3\times$——或者惩罚项被自我归一化，使 $x_{t,i} \to 0$ 以每步 $\eta$ 的速度塌缩。
 :::
 
 ::: {.col .fig}
@@ -825,25 +825,25 @@ $$\mathbf{x}_{t+1} = \mathbf{x}_t - \frac{\eta}{\sqrt{\mathbf{s}_t + \epsilon}} 
 :::
 :::
 
-::: {.slide title="AdamW: Decoupling Weight Decay from the Preconditioner"}
-[Loshchilov & Hutter (2019)]{.kicker}
+::: {.slide title="AdamW：把权重衰减与预条件器解耦"}
+[Loshchilov 与 Hutter（2019）]{.kicker}
 
-**AdamW** computes $\hat{\mathbf{m}}_t$ and $\hat{\mathbf{v}}_t$ purely from the data loss gradient $\mathbf{g}_t$ and applies uniform multiplicative shrinkage $(1 - \eta\lambda)$ directly to the weights:
+**AdamW** 仅从数据损失梯度 $\mathbf{g}_t$ 计算 $\hat{\mathbf{m}}_t$ 与 $\hat{\mathbf{v}}_t$，并把统一的乘性收缩 $(1 - \eta\lambda)$ 直接作用于权重：
 
 $$\mathbf{x}_{t+1} = (1 - \eta\lambda)\,\mathbf{x}_t - \eta\,\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon}$$
 
 @-adamw-adamw-from-scratch-1
 :::
 
-::: {.slide title="Coupled ℓ₂ Collapses Weight Matrices; AdamW Trains"}
-[1,000-Step Comparison at λ = 0.1]{.kicker}
+::: {.slide title="耦合 ℓ₂ 使权重矩阵塌缩；AdamW 正常训练"}
+[λ = 0.1 时 1,000 步的对比]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Training `TinyLM` for $1{,}000$ steps at $\eta = 3 \times 10^{-3}$ and $\lambda = 0.1$ from identical initial weights (initial matrix RMS $= 0.0447$):
-  - **No decay ($\lambda = 0$):** Final loss **$\approx 1.74$ nats**; matrix RMS grows to $0.108\text{--}0.110$.
-  - **Decoupled `AdamW` ($\lambda = 0.1$):** Final loss **$1.72\text{--}1.74$ nats**; matrix RMS bounded at $0.097\text{--}0.100$.
-  - **Coupled `Adam + ℓ2` ($\lambda = 0.1$):** Collapses matrix RMS $16\times$ down to **$0.0027\text{--}0.0028$**, erasing internal representations so the model stalls at **$3.15\text{--}3.16$ nats** (unigram byte frequency entropy $3.18$).
+- 在 $\eta = 3 \times 10^{-3}$、$\lambda = 0.1$ 下从相同初始权重（初始矩阵 RMS $= 0.0447$）训练 `TinyLM` $1{,}000$ 步：
+  - **无衰减（$\lambda = 0$）：** 最终损失 **$\approx 1.74$ nats**；矩阵 RMS 增长到 $0.108\text{--}0.110$。
+  - **解耦的 `AdamW`（$\lambda = 0.1$）：** 最终损失 **$1.72\text{--}1.74$ nats**；矩阵 RMS 有界于 $0.097\text{--}0.100$。
+  - **耦合的 `Adam + ℓ2`（$\lambda = 0.1$）：** 矩阵 RMS 塌缩 $16\times$ 至 **$0.0027\text{--}0.0028$**，抹去内部表示，使模型停滞在 **$3.15\text{--}3.16$ nats**（一元字节频率熵为 $3.18$）。
 :::
 
 ::: {.col .fig}
@@ -854,15 +854,15 @@ $$\mathbf{x}_{t+1} = (1 - \eta\lambda)\,\mathbf{x}_t - \eta\,\frac{\hat{\mathbf{
 @!adamw-one-number-two-meanings[out=1]
 :::
 
-::: {.slide title="Unrolling AdamW: The Decay Timescale τ = 1/(ηλ)"}
-[Weights as an EMA of Updates]{.kicker}
+::: {.slide title="展开 AdamW：衰减时间尺度 τ = 1/(ηλ)"}
+[作为更新 EMA 的权重]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unrolled EMA of normalized updates $\mathbf{u}_s = \frac{\hat{\mathbf{m}}_s}{\sqrt{\hat{\mathbf{v}}_s}+\epsilon}$ (Wang & Aitchison, 2025):**
+- **归一化更新 $\mathbf{u}_s = \frac{\hat{\mathbf{m}}_s}{\sqrt{\hat{\mathbf{v}}_s}+\epsilon}$ 的展开 EMA（Wang 与 Aitchison，2025）：**
   $$\mathbf{x}_t = (1 - \eta\lambda)^t\,\mathbf{x}_0 - \eta\sum_{s=0}^{t-1} (1 - \eta\lambda)^{t-1-s}\,\mathbf{u}_s$$
-- **Weight-decay timescale:** $\tau = \frac{1}{\eta\lambda}$ steps ($3{,}333$ steps at $\eta = 3 \times 10^{-3}, \lambda = 0.1$).
-- **Hyperparameter decoupling:** When sweeping $\eta$, hold per-step shrinkage $s = \eta\lambda = 1/\tau$ fixed ($\lambda = s/\eta$).
+- **权重衰减时间尺度：** $\tau = \frac{1}{\eta\lambda}$ 步（$\eta = 3 \times 10^{-3}, \lambda = 0.1$ 时为 $3{,}333$ 步）。
+- **超参数解耦：** 扫描 $\eta$ 时保持每步收缩量 $s = \eta\lambda = 1/\tau$ 固定（$\lambda = s/\eta$）。
 :::
 
 ::: {.col .fig}
@@ -871,15 +871,15 @@ $$\mathbf{x}_{t+1} = (1 - \eta\lambda)\,\mathbf{x}_t - \eta\,\frac{\hat{\mathbf{
 :::
 :::
 
-::: {.slide title="Equilibrium Weight Norm and Rotational Equilibrium"}
-[Steady-State Weight Dynamics]{.kicker}
+::: {.slide title="平衡权重范数与旋转平衡"}
+[稳态权重动力学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Stochastic norm equilibrium ($t \gtrsim 2\tau$):** Balancing decay $(1-\eta\lambda)x_t$ against unit-RMS steps $-\eta n_t$ gives:
+- **随机范数平衡（$t \gtrsim 2\tau$）：** 让衰减 $(1-\eta\lambda)x_t$ 与单位 RMS 的步长 $-\eta n_t$ 相抵：
   $$\text{RMS}(\mathbf{x}_\infty) \approx \sqrt{\frac{\eta}{2\lambda}}$$
-- **Why $\lambda = 0$ slows angular learning:** Without decay, $\text{RMS}(\mathbf{x}_t) \propto \eta\sqrt{t}$ grows via random walk, shrinking the relative angular step across scale-invariant LayerNorm sublayers as $1/\sqrt{t}$.
-- **Rotational equilibrium (Kosson et al., 2024):** Under AdamW, $\frac{\eta}{\text{RMS}(\mathbf{x}_\infty)} \approx \sqrt{2\eta\lambda}$ stays constant across layers.
+- **为何 $\lambda = 0$ 减慢角向学习：** 没有衰减时，$\text{RMS}(\mathbf{x}_t) \propto \eta\sqrt{t}$ 经随机游走增长，把跨尺度不变 LayerNorm 子层的相对角步长按 $1/\sqrt{t}$ 缩小。
+- **旋转平衡（Kosson 等，2024）：** 在 AdamW 下，$\frac{\eta}{\text{RMS}(\mathbf{x}_\infty)} \approx \sqrt{2\eta\lambda}$ 跨层保持恒定。
 :::
 
 ::: {.col .fig}
@@ -888,15 +888,15 @@ $$\mathbf{x}_{t+1} = (1 - \eta\lambda)\,\mathbf{x}_t - \eta\,\frac{\hat{\mathbf{
 :::
 :::
 
-::: {.slide title="Parameters Exempt from Weight Decay and State Memory"}
-[Parameter Groups & 16-Byte Footprint]{.kicker}
+::: {.slide title="豁免权重衰减的参数与状态内存"}
+[参数组与 16 字节占用]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Decay only 2D internal projection matrices ($90\%$ of `TinyLM`):** the first exemption is standard, the second follows OLMo 2.
-  - **Exempt 1D biases & LayerNorm scales/shifts ($\lambda = 0$):** LayerNorm gains control feature variance directly around $1.0$; decaying them distorts activations.
-  - **Exempt token & positional embeddings ($\lambda = 0$):** Rare token rows receive gradients only when sampled, so every-step decay collapses rare embeddings and inflates downstream LayerNorm gradients (OLMo 2, 2025).
-- **16 bytes per parameter in `float32`:** Weight ($4\text{ B}$) $+$ Gradient ($4\text{ B}$) $+$ AdamW state $\mathbf{m}, \mathbf{v}$ ($8\text{ B}$) $= 16\text{ B}$ ($8\text{ GB}$ of optimizer state alone for a $1\text{B}$-parameter model).
+- **只衰减二维内部投影矩阵（`TinyLM` 的 $90\%$）：** 第一条豁免是标准做法，第二条遵照 OLMo 2。
+  - **豁免一维偏置与 LayerNorm 缩放/平移（$\lambda = 0$）：** LayerNorm 增益直接在 $1.0$ 附近控制特征方差；衰减它们会扭曲激活。
+  - **豁免词元与位置嵌入（$\lambda = 0$）：** 稀有词元行只在被采样时才收到梯度，因此每步衰减会使稀有嵌入塌缩并抬高下游 LayerNorm 的梯度（OLMo 2，2025）。
+- **`float32` 下每参数 16 字节：** 权重（$4\text{ B}$）$+$ 梯度（$4\text{ B}$）$+$ AdamW 状态 $\mathbf{m}, \mathbf{v}$（$8\text{ B}$）$= 16\text{ B}$（对 $1\text{B}$ 参数的模型，仅优化器状态就占 $8\text{ GB}$）。
 :::
 
 ::: {.col .fig}
@@ -905,33 +905,33 @@ $$\mathbf{x}_{t+1} = (1 - \eta\lambda)\,\mathbf{x}_t - \eta\,\frac{\hat{\mathbf{
 :::
 :::
 
-::: {.slide title="Concept Check: Bias Correction, Timescales, and VRAM"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：偏差校正、时间尺度与 VRAM"}
+[检验你的理解]{.kicker}
 
 用三个具体计算检验你的理解：
 
-1. **Missing bias correction:** If you run Adam with $\beta_1 = 0.9, \beta_2 = 0.999, \eta = 10^{-3}$ *without* bias correction, what is the magnitude of the parameter update $|\Delta x_{1,i}|$ on step $t = 1$ compared to corrected Adam?
-2. **Timescale & relative step invariance:** A run uses AdamW at $\eta = 3 \times 10^{-3}$ and $\lambda = 0.5$. If you halve the learning rate to $\eta = 1.5 \times 10^{-3}$ and double weight decay to $\lambda = 1.0$, how do the decay timescale $\tau$, the equilibrium weight RMS, and the relative angular step $\eta / \text{RMS}$ change?
-3. **VRAM accounting:** You train a $7$-billion-parameter Transformer with AdamW keeping master weights, gradients, and $(\mathbf{m}, \mathbf{v})$ in `float32`. How many gigabytes do these static buffers occupy before activations?
+1. **缺失偏差校正：** 若以 $\beta_1 = 0.9, \beta_2 = 0.999, \eta = 10^{-3}$ 运行 Adam 而*不做*偏差校正，第 $t = 1$ 步的参数更新幅度 $|\Delta x_{1,i}|$ 相比校正后的 Adam 是多少？
+2. **时间尺度与相对步长不变性：** 某次运行使用 $\eta = 3 \times 10^{-3}$、$\lambda = 0.5$ 的 AdamW。若把学习率减半到 $\eta = 1.5 \times 10^{-3}$、把权重衰减加倍到 $\lambda = 1.0$，衰减时间尺度 $\tau$、平衡权重 RMS 和相对角步长 $\eta / \text{RMS}$ 各如何变化？
+3. **VRAM 计算：** 你用 AdamW 训练一个 $7$ 十亿参数的 Transformer，主权重、梯度与 $(\mathbf{m}, \mathbf{v})$ 都以 `float32` 保存。在激活之前，这些静态缓冲区占用多少 GB？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Without bias correction, $|\Delta x_{1,i}| = \eta\frac{1 - \beta_1}{\sqrt{1 - \beta_2}} = \eta\frac{0.1}{\sqrt{0.001}} \approx$ **$3.16\,\eta = 3.16 \times 10^{-3}$** ($3.16\times$ larger than corrected Adam's exact step length $\eta = 10^{-3}$).
-2. Because $\eta\lambda = 1.5 \times 10^{-3}$ is invariant, both the **timescale $\tau = \frac{1}{\eta\lambda} \approx 667$ steps** and the **relative angular step $\sqrt{2\eta\lambda} \approx 0.055$** stay **unchanged**, while the equilibrium norm $\sqrt{\eta/(2\lambda)}$ **halves** (which scale-invariant LayerNorm sublayers ignore).
-3. At $16\text{ bytes/parameter}$, static memory is $7 \times 10^9 \times 16\text{ B} =$ **$112\text{ GB}$**, of which **$56\text{ GB}$ ($50\%$)** is the AdamW state $(\mathbf{m}, \mathbf{v})$.
+1. 无偏差校正时，$|\Delta x_{1,i}| = \eta\frac{1 - \beta_1}{\sqrt{1 - \beta_2}} = \eta\frac{0.1}{\sqrt{0.001}} \approx$ **$3.16\,\eta = 3.16 \times 10^{-3}$**（比校正后 Adam 精确的步长 $\eta = 10^{-3}$ 大 $3.16\times$）。
+2. 由于 $\eta\lambda = 1.5 \times 10^{-3}$ 不变，**时间尺度 $\tau = \frac{1}{\eta\lambda} \approx 667$ 步**与**相对角步长 $\sqrt{2\eta\lambda} \approx 0.055$** 都**保持不变**，而平衡范数 $\sqrt{\eta/(2\lambda)}$ **减半**（尺度不变的 LayerNorm 子层对此不敏感）。
+3. 在 $16\text{ bytes/parameter}$ 下，静态内存为 $7 \times 10^9 \times 16\text{ B} =$ **$112\text{ GB}$**，其中 **$56\text{ GB}$（$50\%$）**是 AdamW 状态 $(\mathbf{m}, \mathbf{v})$。
 :::
 :::
 
-::: {.slide title="Summary: Adaptive Coordinate Methods and AdamW"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：自适应坐标方法与 AdamW"}
+[要点回顾]{.kicker}
 
-| Optimizer / Concept | Mathematical Update / Invariant | Memory & Timescale | Deep Learning Role |
+| 优化器/概念 | 数学更新/不变量 | 内存与时间尺度 | 深度学习中的角色 |
 | :--- | :--- | :--- | :--- |
-| **AdaGrad** | $\mathbf{s}_t = \mathbf{s}_{t-1} + \mathbf{g}_t^2,\; \Delta\mathbf{x}_t = -\frac{\eta}{\sqrt{\mathbf{s}_t+\epsilon}}\odot\mathbf{g}_t$ | $1$ buffer ($4\text{ B}$/param); step decays as $O(t^{-1/2})$ | Sparse convex features; stalls on deep non-convex networks |
-| **RMSProp** | $\mathbf{v}_t = \beta_2\mathbf{v}_{t-1} + (1-\beta_2)\mathbf{g}_t^2$ | $1$ buffer; scale window $\tau_2 = \frac{1}{1-\beta_2}$ | Non-vanishing adaptive steps; lacks momentum & bias correction |
-| **Adam** | $\hat{\mathbf{m}}_t = \frac{\mathbf{m}_t}{1-\beta_1^t},\; \hat{\mathbf{v}}_t = \frac{\mathbf{v}_t}{1-\beta_2^t},\; \Delta\mathbf{x}_t = -\eta\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t}+\epsilon}$ | $2$ buffers ($8\text{ B}$/param); $\tau_1 = 10, \tau_2 = 1{,}000$ | Invariant to diagonal rescaling; equalizes $40\times$ layer gradient spread |
-| **AdamW** | $\mathbf{x}_{t+1} = (1 - \eta\lambda)\mathbf{x}_t - \eta\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t}+\epsilon}$ | Decay timescale $\tau = \frac{1}{\eta\lambda}$ | Bypasses $\sqrt{\hat{v}_t}$ scaling; decay 2D weight matrices only |
-| **Equilibrium Norm** | $\text{RMS}(\mathbf{x}_\infty) \approx \sqrt{\frac{\eta}{2\lambda}},\quad \frac{\eta}{\text{RMS}(\mathbf{x}_\infty)} \approx \sqrt{2\eta\lambda}$ | Settles after $\sim 2\tau = \frac{2}{\eta\lambda}$ steps | Prevents $\sqrt{t}$ weight growth and $1/\sqrt{t}$ effective LR decay |
+| **AdaGrad** | $\mathbf{s}_t = \mathbf{s}_{t-1} + \mathbf{g}_t^2,\; \Delta\mathbf{x}_t = -\frac{\eta}{\sqrt{\mathbf{s}_t+\epsilon}}\odot\mathbf{g}_t$ | $1$ 个缓冲区（每参数 $4\text{ B}$）；步长按 $O(t^{-1/2})$ 衰减 | 稀疏凸特征；在深层非凸网络上停滞 |
+| **RMSProp** | $\mathbf{v}_t = \beta_2\mathbf{v}_{t-1} + (1-\beta_2)\mathbf{g}_t^2$ | $1$ 个缓冲区；尺度窗口 $\tau_2 = \frac{1}{1-\beta_2}$ | 不消失的自适应步长；缺乏动量与偏差校正 |
+| **Adam** | $\hat{\mathbf{m}}_t = \frac{\mathbf{m}_t}{1-\beta_1^t},\; \hat{\mathbf{v}}_t = \frac{\mathbf{v}_t}{1-\beta_2^t},\; \Delta\mathbf{x}_t = -\eta\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t}+\epsilon}$ | $2$ 个缓冲区（每参数 $8\text{ B}$）；$\tau_1 = 10, \tau_2 = 1{,}000$ | 对对角重缩放不变；均衡 $40\times$ 的层间梯度差异 |
+| **AdamW** | $\mathbf{x}_{t+1} = (1 - \eta\lambda)\mathbf{x}_t - \eta\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t}+\epsilon}$ | 衰减时间尺度 $\tau = \frac{1}{\eta\lambda}$ | 绕过 $\sqrt{\hat{v}_t}$ 缩放；只衰减二维权重矩阵 |
+| **平衡范数** | $\text{RMS}(\mathbf{x}_\infty) \approx \sqrt{\frac{\eta}{2\lambda}},\quad \frac{\eta}{\text{RMS}(\mathbf{x}_\infty)} \approx \sqrt{2\eta\lambda}$ | 在 $\sim 2\tau = \frac{2}{\eta\lambda}$ 步后稳定 | 防止 $\sqrt{t}$ 的权重增长与 $1/\sqrt{t}$ 的有效学习率衰减 |
 :::
 

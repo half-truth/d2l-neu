@@ -413,23 +413,23 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(nesterov_2d, valley_grad, eta=0.3,
 
 符号翻转模式 $x_t \propto (-1)^t$ 经历的步长被抑制为 $\frac{\eta}{1+\beta}$，因此稳定性阈值 $\frac{\eta}{1+\beta}\lambda < 2$ 按 $1 + \beta$ 的因子抬升：
 
-| Optimizer | Sign-Flipping Step Size | Stability Ceiling for Curvature $\lambda$ | Ceiling on Valley ($\lambda_{\max} = 4$) | Maximum Stable Floor Step $\eta_{\text{eff}}$ |
+| 优化器 | 符号翻转步长 | 曲率 $\lambda$ 的稳定性上限 | 谷底上的上限（$\lambda_{\max} = 4$） | 最大稳定谷底步长 $\eta_{\text{eff}}$ |
 | :--- | :---: | :---: | :---: | :---: |
-| **Plain Gradient Descent ($\beta = 0$)** | $\eta$ | $\eta\lambda < 2$ | $\eta < 0.50$ | $0.50$ |
-| **Heavy-Ball Momentum ($\beta$)** | $\frac{\eta}{1 + \beta}$ | **$\eta\lambda < 2(1 + \beta)$** | $\eta < 0.75$ (at $\beta = 0.5$) | **$\frac{2(1+\beta)}{(1-\beta)\lambda_{\max}} = 1.50$** (at $\beta = 0.5$) |
+| **普通梯度下降（$\beta = 0$）** | $\eta$ | $\eta\lambda < 2$ | $\eta < 0.50$ | $0.50$ |
+| **Heavy-Ball 动量（$\beta$）** | $\frac{\eta}{1 + \beta}$ | **$\eta\lambda < 2(1 + \beta)$** | $\eta < 0.75$（$\beta = 0.5$ 时） | **$\frac{2(1+\beta)}{(1-\beta)\lambda_{\max}} = 1.50$**（$\beta = 0.5$ 时） |
 
-- At $\beta = 0.5$, momentum can take an effective step along the valley floor up to $\frac{1+\beta}{1-\beta} = 3\times$ larger than the maximum stable step of plain gradient descent.
+- 在 $\beta = 0.5$ 时，动量沿谷底可迈出的有效步长最大可达普通梯度下降最大稳定步长的 $\frac{1+\beta}{1-\beta} = 3\times$ 倍。
 :::
 
-::: {.slide title="The Memory Timescale and Half-Life of β"}
-[Exponential Horizon]{.kicker}
+::: {.slide title="记忆时间尺度与 β 的半衰期"}
+[指数视野]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Because the geometric weights $1, \beta, \beta^2, \ldots$ sum to $\frac{1}{1-\beta}$, the velocity averages gradients over a characteristic **memory window**:
+- 由于几何权重 $1, \beta, \beta^2, \ldots$ 之和为 $\frac{1}{1-\beta}$，速度在一个特征性的**记忆窗口**上对梯度取平均：
   $$\tau = \frac{1}{1 - \beta} \text{ steps}$$
-- **Half-life:** A gradient's weight $\beta^k$ drops to $0.5$ after $k_{1/2} = \frac{\ln 0.5}{\ln\beta} \approx 0.693\,\tau$ steps, and the first $\tau$ steps always capture $1 - \beta^{1/(1-\beta)} \approx 1 - e^{-1} \approx 63\text{--}75\%$ of the total weight.
-- Shifting $\beta$ from $0.9 \to 0.99$ expands both $\tau$ and $\eta_{\text{eff}}$ **tenfold** ($10 \to 100$ steps).
+- **半衰期：** 一个梯度的权重 $\beta^k$ 在 $k_{1/2} = \frac{\ln 0.5}{\ln\beta} \approx 0.693\,\tau$ 步后降至 $0.5$，且前 $\tau$ 步总是捕获总权重的 $1 - \beta^{1/(1-\beta)} \approx 1 - e^{-1} \approx 63\text{--}75\%$。
+- 把 $\beta$ 从 $0.9 \to 0.99$ 会使 $\tau$ 和 $\eta_{\text{eff}}$ 都**扩大十倍**（$10 \to 100$ 步）。
 :::
 
 ::: {.col .fig}
@@ -438,15 +438,15 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(nesterov_2d, valley_grad, eta=0.3,
 :::
 :::
 
-::: {.slide title="Momentum Under Minibatch Noise: Same Noise Floor"}
-[Interaction with Stochastic Noise]{.kicker}
+::: {.slide title="小批量噪声下的动量：相同的噪声底"}
+[与随机噪声的相互作用]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Integrated impulse of a single noise kick $\boldsymbol{\xi}_t$:** Persists in $\mathbf{v}_{t+k}$ with weight $\beta^k$, contributing total cumulative displacement:
+- **单个噪声冲击 $\boldsymbol{\xi}_t$ 的积分脉冲：** 以权重 $\beta^k$ 持续存在于 $\mathbf{v}_{t+k}$ 中，贡献的总累计位移为：
   $$-\eta\,(1 + \beta + \beta^2 + \cdots)\,\boldsymbol{\xi}_t = -\frac{\eta}{1 - \beta}\,\boldsymbol{\xi}_t = -\eta_{\text{eff}}\,\boldsymbol{\xi}_t$$
-- **No free noise-ball reduction at matched $\eta_{\text{eff}}$:** Momentum spreads each noise kick across $\tau = \frac{1}{1-\beta}$ steps, settling into the same stationary variance as plain SGD at step size $\eta_{\text{eff}}$.
-- **Tuning rule:** When enabling $\beta = 0.9$ in a noise-limited run, scale $\eta$ down by $1 - \beta = 0.1$.
+- **在相同 $\eta_{\text{eff}}$ 下没有免费的噪声球缩减：** 动量把每次噪声冲击分散到 $\tau = \frac{1}{1-\beta}$ 步上，最终达到与步长为 $\eta_{\text{eff}}$ 的普通 SGD 相同的平稳方差。
+- **调参规则：** 在噪声受限的运行中启用 $\beta = 0.9$ 时，把 $\eta$ 缩小为原来的 $1 - \beta = 0.1$。
 :::
 
 ::: {.col .fig}
@@ -455,15 +455,15 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(nesterov_2d, valley_grad, eta=0.3,
 :::
 :::
 
-::: {.slide title="Optimal Quadratic Acceleration: From O(κ) to O(√κ)"}
-[Polyak's Acceleration Law]{.kicker}
+::: {.slide title="最优二次加速：从 O(κ) 到 O(√κ)"}
+[Polyak 加速定律]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Polyak's optimal tuning (1964):**
+- **Polyak 最优调参（1964）：**
   $$\eta^\star = \frac{4}{\left(\sqrt{\lambda_{\max}} + \sqrt{\lambda_{\min}}\right)^2}, \qquad \beta^\star = \left(\frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}\right)^2$$
-- **From $O(\kappa)$ to $O(\sqrt{\kappa})$ steps:** Contraction improves from $\frac{\kappa-1}{\kappa+1} \approx 1 - \frac{2}{\kappa}$ (plain GD) to **$\sqrt{\beta^\star} = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1} \approx 1 - \frac{2}{\sqrt{\kappa}}$** ($37\times$ fewer steps at $\kappa = 1{,}400$).
-- **Why $\sqrt{\beta}$?** For $\beta \ge \beta_{\text{c}}(\lambda) = (1-\sqrt{\eta\lambda})^2$, characteristic roots $z_1, z_2$ are complex conjugates with $z_1 z_2 = \beta \implies |z| = \sqrt{\beta}$.
+- **从 $O(\kappa)$ 到 $O(\sqrt{\kappa})$ 步：** 收缩率从 $\frac{\kappa-1}{\kappa+1} \approx 1 - \frac{2}{\kappa}$（普通 GD）改进到 **$\sqrt{\beta^\star} = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1} \approx 1 - \frac{2}{\sqrt{\kappa}}$**（$\kappa = 1{,}400$ 时步数减少 $37\times$）。
+- **为什么是 $\sqrt{\beta}$？** 当 $\beta \ge \beta_{\text{c}}(\lambda) = (1-\sqrt{\eta\lambda})^2$ 时，特征根 $z_1, z_2$ 是共轭复数，且 $z_1 z_2 = \beta \implies |z| = \sqrt{\beta}$。
 :::
 
 ::: {.col .fig}
@@ -472,28 +472,28 @@ d2l.show_trace_2d(f_valley, d2l.train_2d(nesterov_2d, valley_grad, eta=0.3,
 :::
 :::
 
-::: {.slide title="Second-Order Recurrence and the √β Complex-Root Law"}
-[Why Contraction Equals √β]{.kicker}
+::: {.slide title="二阶递推与 √β 复根定律"}
+[为什么收缩率等于 √β]{.kicker}
 
-Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\beta^\star}$ independent of their curvature $\lambda$?
+为什么*全部*中间特征模态都以与曲率 $\lambda$ 无关的完全相同的速率 $\sqrt{\beta^\star}$ 收缩？
 
-- Along an eigenvector of curvature $\lambda$ ($g_t = \lambda x_t$), substituting $\eta v_{t-1} = x_{t-1} - x_t$ into $x_{t+1} = x_t - \eta(\beta v_{t-1} + \lambda x_t)$ yields a second-order linear recurrence:
+- 沿曲率为 $\lambda$ 的特征向量（$g_t = \lambda x_t$），把 $\eta v_{t-1} = x_{t-1} - x_t$ 代入 $x_{t+1} = x_t - \eta(\beta v_{t-1} + \lambda x_t)$，得到一个二阶线性递推：
   $$x_{t+1} - (1 + \beta - \eta\lambda)\,x_t + \beta\,x_{t-1} = 0$$
-- **Characteristic polynomial:** Trying $x_t = z^t$ gives $z^2 - (1 + \beta - \eta\lambda)z + \beta = 0$, whose two roots satisfy Vieta's product formula **$z_1 z_2 = \beta$**.
-- **The complex-conjugate regime:** Whenever the discriminant $\Delta = (1 + \beta - \eta\lambda)^2 - 4\beta \le 0$ (which holds for all $\beta \ge \beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2$), the roots $z_1, z_2 = z_1^*$ are complex conjugates with identical modulus:
+- **特征多项式：** 代入 $x_t = z^t$ 得 $z^2 - (1 + \beta - \eta\lambda)z + \beta = 0$，其两根满足 Vieta 乘积公式 **$z_1 z_2 = \beta$**。
+- **共轭复数区域：** 只要判别式 $\Delta = (1 + \beta - \eta\lambda)^2 - 4\beta \le 0$（对所有 $\beta \ge \beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2$ 成立），根 $z_1, z_2 = z_1^*$ 就是模长相同的共轭复数：
   $$|z_1| = |z_2| = \sqrt{z_1 z_2} = \sqrt{\beta}$$
 :::
 
-::: {.slide title="Overdamped, Critically Damped, and Underdamped Modes"}
-[Critical Damping Geometry]{.kicker}
+::: {.slide title="过阻尼、临界阻尼与欠阻尼模态"}
+[临界阻尼几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Three damping regimes for a mode of curvature $\lambda$:**
-  - **Overdamped ($\beta < \beta_{\text{c}}$):** Two distinct real roots; the larger root creeps slowly toward zero without oscillating.
-  - **Critically damped ($\beta = \beta_{\text{c}} = (1 - \sqrt{\eta\lambda})^2$):** Roots collide at $z_1 = z_2 = \sqrt{\beta_{\text{c}}}$, giving the fastest possible contraction for that mode.
-  - **Underdamped ($\beta > \beta_{\text{c}}$):** Complex roots oscillate and decay at envelope rate $\sqrt{\beta}$.
-- **Polyak's optimal tuning $(\eta^\star, \beta^\star)$** equates the critical thresholds of $\lambda_{\min}$ and $\lambda_{\max}$: $(1 - \sqrt{\eta^\star\lambda_{\min}})^2 = (\sqrt{\eta^\star\lambda_{\max}} - 1)^2 = \beta^\star$.
+- **曲率为 $\lambda$ 的模态的三种阻尼区域：**
+  - **过阻尼（$\beta < \beta_{\text{c}}$）：** 两个不同的实根；较大的根缓慢爬向零，不发生振荡。
+  - **临界阻尼（$\beta = \beta_{\text{c}} = (1 - \sqrt{\eta\lambda})^2$）：** 两根在 $z_1 = z_2 = \sqrt{\beta_{\text{c}}}$ 处重合，给出该模态可能的最快收缩。
+  - **欠阻尼（$\beta > \beta_{\text{c}}$）：** 复根发生振荡，并以 $\sqrt{\beta}$ 的包络速率衰减。
+- **Polyak 最优调参 $(\eta^\star, \beta^\star)$** 使 $\lambda_{\min}$ 与 $\lambda_{\max}$ 的临界阈值相等：$(1 - \sqrt{\eta^\star\lambda_{\min}})^2 = (\sqrt{\eta^\star\lambda_{\max}} - 1)^2 = \beta^\star$。
 :::
 
 ::: {.col .fig}
@@ -502,15 +502,15 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 :::
 :::
 
-::: {.slide title="Quantitative Verification on the κ = 20 Valley"}
-[40 Steps vs. 139 Steps]{.kicker}
+::: {.slide title="在 κ = 20 谷底上的定量验证"}
+[40 步对 139 步]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- On our valley ($\lambda_1 = 0.2, \lambda_2 = 4.0, \kappa = 20$):
-  - Optimal tuning gives $\eta^\star \approx 0.668$ and $\beta^\star \approx 0.403$.
-  - The per-step contraction factor drops from $0.905$ (plain GD) to $\sqrt{\beta^\star} \approx 0.635$.
-  - Steps to reach $10^{-6}$ relative error fall **$3.5\times$** from **$139$ steps to $40$ steps**.
+- 在我们的谷底（$\lambda_1 = 0.2, \lambda_2 = 4.0, \kappa = 20$）上：
+  - 最优调参给出 $\eta^\star \approx 0.668$ 和 $\beta^\star \approx 0.403$。
+  - 每步收缩因子从 $0.905$（普通 GD）降至 $\sqrt{\beta^\star} \approx 0.635$。
+  - 达到 $10^{-6}$ 相对误差所需的步数**降低 $3.5\times$**，从 **$139$ 步降到 $40$ 步**。
 :::
 
 ::: {.col .fig}
@@ -519,14 +519,14 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 :::
 :::
 
-::: {.slide title="Underdamped Ringing When β Exceeds Critical Damping"}
-[Overshoot Hazard]{.kicker}
+::: {.slide title="β 超过临界阻尼时的欠阻尼振铃"}
+[过冲风险]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- What happens if we set $\beta = 0.8$ at $\eta = 0.3$—well above the critical damping thresholds of both coordinates ($\beta_{\text{c}}(\lambda_1) = 0.57, \beta_{\text{c}}(\lambda_2) = 0.01$)?
-- Both coordinates lie deep in the underdamped complex-root regime with modulus $\sqrt{0.8} \approx 0.894$ (barely faster than plain GD's $0.905$).
-- Because the velocity remembers $\tau = \frac{1}{1-0.8} = 5$ steps of downhill push, the iterate overshoots the origin and rings back and forth along both axes.
+- 如果在 $\eta = 0.3$ 时设 $\beta = 0.8$——远高于两个坐标的临界阻尼阈值（$\beta_{\text{c}}(\lambda_1) = 0.57, \beta_{\text{c}}(\lambda_2) = 0.01$）——会发生什么？
+- 两个坐标都深入欠阻尼复根区域，模长为 $\sqrt{0.8} \approx 0.894$（仅比普通 GD 的 $0.905$ 略快）。
+- 由于速度记住了 $\tau = \frac{1}{1-0.8} = 5$ 步的下坡推力，迭代点会冲过原点，并沿两个轴来回振铃。
 :::
 
 ::: {.col .fig}
@@ -535,15 +535,15 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 :::
 :::
 
-::: {.slide title="Two Regimes on Real Data: Curvature vs. Noise"}
-[Empirical Test on Fashion-MNIST]{.kicker}
+::: {.slide title="真实数据上的两种区域：曲率 vs. 噪声"}
+[Fashion-MNIST 上的实证检验]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 我们的理论预测，在 Fashion-MNIST 上比较 $\beta = 0$ 与 $\beta = 0.9$ 时会出现两种相反的结果：
 
-- **1. Curvature-limited (full-batch softmax regression, $b = 60{,}000$):** Exact gradients, ill-conditioned pixel covariance. Adding $\beta = 0.9$ raises the optimal effective step $32\times$ ($\eta_{\text{eff}}: 0.125 \to 4.0$) and cuts steps to loss $0.5$ by **$6.25\times$** ($625 \to 100$ steps).
-- **2. Noise-limited (`FashionCNN`, small batch $b = 32$):** Optimal $\eta$ drops by $\sim 10\times$ ($0.2 \to 0.02$) to preserve $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$, finishing at comparable step counts and losses.
+- **1. 曲率受限（全批量 softmax 回归，$b = 60{,}000$）：** 梯度精确，像素协方差病态。加入 $\beta = 0.9$ 使最优有效步长提升 $32\times$（$\eta_{\text{eff}}: 0.125 \to 4.0$），并把达到损失 $0.5$ 的步数**削减 $6.25\times$**（$625 \to 100$ 步）。
+- **2. 噪声受限（`FashionCNN`，小批量 $b = 32$）：** 最优 $\eta$ 下降 $\sim 10\times$（$0.2 \to 0.02$）以保持 $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$，最终步数与损失相近。
 :::
 
 ::: {.col .fig}
@@ -552,15 +552,15 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 :::
 :::
 
-::: {.slide title="Nesterov Accelerated Gradient: Look-Ahead Correction"}
-[Anticipatory Damping]{.kicker}
+::: {.slide title="Nesterov 加速梯度：前瞻校正"}
+[预判性阻尼]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Why did underdamped heavy-ball momentum overshoot? Because it evaluated $\nabla f(\mathbf{x}_t)$ at the current position rather than where the momentum step $-\eta\beta\mathbf{v}_{t-1}$ was about to carry it.
-- **Nesterov momentum (1983)** evaluates the gradient at the **look-ahead point** $\tilde{\mathbf{x}}_t = \mathbf{x}_t - \eta\beta\,\mathbf{v}_{t-1}$:
+- 欠阻尼的 heavy-ball 动量为什么会过冲？因为它在当前位置计算 $\nabla f(\mathbf{x}_t)$，而不是在动量步 $-\eta\beta\mathbf{v}_{t-1}$ 即将到达的位置。
+- **Nesterov 动量（1983）** 在**前瞻点** $\tilde{\mathbf{x}}_t = \mathbf{x}_t - \eta\beta\,\mathbf{v}_{t-1}$ 处计算梯度：
   $$\mathbf{v}_t = \beta\,\mathbf{v}_{t-1} + \nabla f(\mathbf{x}_t - \eta\beta\,\mathbf{v}_{t-1})$$
-- Look-ahead curvature evaluation brakes the velocity *before* the overshoot occurs and, with the schedule $\beta_t = (t-1)/(t+2)$, achieves the optimal $O(1/t^2)$ rate on general smooth convex functions.
+- 前瞻的曲率评估在过冲发生*之前*就为速度刹车，并且在日程 $\beta_t = (t-1)/(t+2)$ 下，在一般光滑凸函数上达到最优的 $O(1/t^2)$ 速率。
 :::
 
 ::: {.col .fig}
@@ -569,15 +569,15 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 :::
 :::
 
-::: {.slide title="Nesterov Look-Ahead Suppresses Underdamped Ringing"}
-[Heavy-Ball vs. Nesterov]{.kicker}
+::: {.slide title="Nesterov 前瞻抑制欠阻尼振铃"}
+[Heavy-Ball 对比 Nesterov]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Running Nesterov momentum at the exact same underdamped hyperparameters ($\eta = 0.3, \beta = 0.8$) on the valley demonstrates immediate anticipatory damping:
-  - Steep wall oscillation along $x_2$ decays below $|x_2| < 10^{-4}$ within $20$ steps (versus $-0.25$ under heavy-ball).
-  - Longitudinal overshoot along $x_1$ is reduced by nearly half.
-- In practice, $\beta = 0.9$ (with heavy-ball or Nesterov look-ahead) is a standard default, tuned via $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$.
+- 在谷底上以完全相同的欠阻尼超参数（$\eta = 0.3, \beta = 0.8$）运行 Nesterov 动量，立刻表现出预判性阻尼：
+  - 沿 $x_2$ 的陡壁振荡在 $20$ 步内衰减到 $|x_2| < 10^{-4}$ 以下（heavy-ball 下为 $-0.25$）。
+  - 沿 $x_1$ 的纵向过冲几乎减半。
+- 实践中，$\beta = 0.9$（配合 heavy-ball 或 Nesterov 前瞻）是标准默认值，通过 $\eta_{\text{eff}} = \frac{\eta}{1-\beta}$ 调节。
 :::
 
 ::: {.col .fig}
@@ -586,36 +586,36 @@ Why do *all* intermediate eigenmodes contract at the exact same rate $\sqrt{\bet
 :::
 :::
 
-::: {.slide title="Concept Check: Effective Step, Timescales, and √κ"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：有效步长、时间尺度与 √κ"}
+[检验你的理解]{.kicker}
 
 算出每个动量场景下的定量答案：
 
-1. **Adjusting $\eta$ when changing $\beta$:** A minibatch SGD run trains well at $\eta = 0.02$ with $\beta = 0.9$. If you increase momentum to $\beta = 0.98$, what learning rate $\eta$ preserves the effective step size $\eta_{\text{eff}}$ and stationary noise ball, and how does the memory window $\tau$ change?
-2. **$\sqrt{\kappa}$ acceleration:** For a quadratic with condition number $\kappa = 10{,}000$, what is the optimal momentum $\beta^\star$, and by what factor does optimal momentum reduce the steps needed to shrink error by $10^{-2}$ compared to optimal plain gradient descent?
-3. **Batch size transition:** Why did adding $\beta = 0.9$ cut the step count by $6\times$ on full-batch softmax regression ($b = 60{,}000$) but not on `FashionCNN` at $b = 32$?
+1. **改变 $\beta$ 时调整 $\eta$：** 一个小批量 SGD 运行在 $\eta = 0.02$、$\beta = 0.9$ 下训练良好。若把动量提高到 $\beta = 0.98$，什么样的学习率 $\eta$ 能保持有效步长 $\eta_{\text{eff}}$ 和平稳噪声球不变？记忆窗口 $\tau$ 会如何变化？
+2. **$\sqrt{\kappa}$ 加速：** 对于条件数为 $\kappa = 10{,}000$ 的二次问题，最优动量 $\beta^\star$ 是多少？与最优普通梯度下降相比，最优动量把误差缩小 $10^{-2}$ 所需的步数降低了多少倍？
+3. **批大小转变：** 为什么加入 $\beta = 0.9$ 在全批量 softmax 回归（$b = 60{,}000$）上把步数削减了 $6\times$，而在 $b = 32$ 的 `FashionCNN` 上却没有？
 :::
 
-::: {.slide title="Concept Check: Effective Step, Timescales, and √κ (answers)"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：有效步长、时间尺度与 √κ（答案）"}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. At $\beta = 0.9$, $\eta_{\text{eff}} = \frac{0.02}{1 - 0.9} = 0.2$ and $\tau = 10$ steps. At $\beta = 0.98$ ($1 - \beta = 0.02$), keeping $\eta_{\text{eff}} = 0.2$ requires **$\eta = 0.2 \times 0.02 = 0.004$** ($5\times$ smaller), while the memory window expands **$5\times$ from $10 \to 50$ steps**.
-2. Since $\sqrt{\kappa} = 100$, **$\beta^\star = (99/101)^2 \approx 0.9608$**, reducing the required step count by **$\frac{\kappa}{\sqrt{\kappa}} = \sqrt{\kappa} = 100\times$** ($\approx 230$ steps vs. $23{,}000$ steps).
-3. At $b = 32$, training is **noise-limited** ($b \ll b_{\text{crit}}$), so $\eta_{\text{eff}}$ is capped by the noise ball; at full batch ($b = 60{,}000$), gradient noise is zero and training is **curvature-limited**, unlocking momentum's $32\times$ larger $\eta_{\text{eff}}$.
+1. 在 $\beta = 0.9$ 时，$\eta_{\text{eff}} = \frac{0.02}{1 - 0.9} = 0.2$，$\tau = 10$ 步。在 $\beta = 0.98$（$1 - \beta = 0.02$）时，保持 $\eta_{\text{eff}} = 0.2$ 需要 **$\eta = 0.2 \times 0.02 = 0.004$**（缩小 $5\times$），而记忆窗口**扩大 $5\times$，从 $10 \to 50$ 步**。
+2. 由于 $\sqrt{\kappa} = 100$，**$\beta^\star = (99/101)^2 \approx 0.9608$**，所需步数降低 **$\frac{\kappa}{\sqrt{\kappa}} = \sqrt{\kappa} = 100\times$**（$\approx 230$ 步对 $23{,}000$ 步）。
+3. 在 $b = 32$ 时，训练是**噪声受限**的（$b \ll b_{\text{crit}}$），$\eta_{\text{eff}}$ 受噪声球限制；在全批量（$b = 60{,}000$）时梯度噪声为零，训练是**曲率受限**的，动量 $32\times$ 更大的 $\eta_{\text{eff}}$ 得以解锁。
 :::
 :::
 
-::: {.slide title="Summary: Heavy-Ball and Nesterov Momentum"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：Heavy-Ball 与 Nesterov 动量"}
+[要点]{.kicker}
 
-| Concept / Rule | Mathematical Expression | Key Property | Practical Guideline |
+| 概念 / 规则 | 数学表达 | 关键性质 | 实践指南 |
 | :--- | :--- | :--- | :--- |
-| **Heavy-Ball Velocity** | $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t,\; \mathbf{x}_{t+1} = \mathbf{x}_t - \eta\mathbf{v}_t$ | Unrolls to $\sum_{k=0}^{t-1} \beta^k \mathbf{g}_{t-k}$ | Default $\beta = 0.9$; adds 1 state buffer per parameter |
-| **Effective Step & Window** | $\eta_{\text{eff}} = \frac{\eta}{1-\beta},\quad \tau = \frac{1}{1-\beta}$ | Damps alternating steps to $\frac{\eta}{1+\beta}$; ceiling $\eta\lambda < 2(1+\beta)$ | Scale $\eta \propto (1-\beta)$ when changing $\beta$ under noise |
-| **Critical Damping & $\sqrt{\kappa}$** | $\beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2,\; \rho^\star = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1}$ | Complex roots for $\beta \ge \beta_{\text{c}}$ have modulus $|z| = \sqrt{\beta}$ | Cuts curvature-limited step complexity from $O(\kappa)$ to $O(\sqrt{\kappa})$ |
-| **Nesterov Look-Ahead** | $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \nabla f(\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1})$ | Evaluates curvature at predicted position $\tilde{\mathbf{x}}_t$ | Suppresses underdamped ringing; forms the base of Muon (§{sec_muon}) |
+| **Heavy-Ball 速度** | $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t,\; \mathbf{x}_{t+1} = \mathbf{x}_t - \eta\mathbf{v}_t$ | 展开为 $\sum_{k=0}^{t-1} \beta^k \mathbf{g}_{t-k}$ | 默认 $\beta = 0.9$；每个参数增加 1 个状态缓冲 |
+| **有效步长与窗口** | $\eta_{\text{eff}} = \frac{\eta}{1-\beta},\quad \tau = \frac{1}{1-\beta}$ | 把交替步长阻尼为 $\frac{\eta}{1+\beta}$；上限 $\eta\lambda < 2(1+\beta)$ | 噪声下改变 $\beta$ 时按 $\eta \propto (1-\beta)$ 缩放 |
+| **临界阻尼与 $\sqrt{\kappa}$** | $\beta_{\text{c}}(\lambda) = (1 - \sqrt{\eta\lambda})^2,\; \rho^\star = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1}$ | $\beta \ge \beta_{\text{c}}$ 的复根模长为 $|z| = \sqrt{\beta}$ | 把曲率受限的步数复杂度从 $O(\kappa)$ 降到 $O(\sqrt{\kappa})$ |
+| **Nesterov 前瞻** | $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \nabla f(\mathbf{x}_t - \eta\beta\mathbf{v}_{t-1})$ | 在预测位置 $\tilde{\mathbf{x}}_t$ 处评估曲率 | 抑制欠阻尼振铃；是 Muon 的基础（§{sec_muon}） |
 :::
 

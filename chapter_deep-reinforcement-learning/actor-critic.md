@@ -567,7 +567,7 @@ $$
 
 actor-critic 方法用学到的评价函数的 TD 误差、而不是采样回报来为策略梯度加权。评价函数精确时，TD 误差是优势的无偏单转移样本；评价函数是学到的时，它用评价函数的偏置换取采样尾部的方差，而评价函数自身的更新是采样策略评估的半梯度步。在评价函数预算相同的 CartPole 上，蒙特卡洛权重用更少的环境步到达天花板，因为年轻评价函数的偏置比它消除的方差危害更大；自举持久的优势在于更新不需要跑完的片段。$n$ 步回报与 $\lambda$-回报在两种权重之间插值，GAE 则把 $\lambda$-回报算成 TD 误差的反向扫描。在冻结策略下误差在 $\lambda = 0.9$ 到 $0.95$ 附近最小；评价函数精确时会在 $\lambda = 0$ 处最小，所以内部最优度量的是评价函数的误差。
 
-## Exercises
+## 习题
 
 1. **自举权重的偏差。** :numref:`sec_baselines` 的条件零均值恒等式允许把
    当前状态的任意函数 $b(s_t)$ 从得分的权重中减去，
@@ -669,7 +669,7 @@ actor-critic 方法用学到的评价函数的 TD 误差、而不是采样回报
 
    *改编自 Richard S. Sutton and Andrew G. Barto,
    [Reinforcement Learning: An Introduction](http://incompleteideas.net/book/RLbook2020.pdf)，
-   Exercises 12.1 and 12.2。*
+   习题 12.1 和 12.2。*
    :exlabel:`ex_actor-critic-lambda-return-recursion`
 1. [extended] **完全在线。** ● 更新 :eqref:`eq_actor_critic` 可以
    在每次转移后应用，完全不用批次：评价函数朝单一目标

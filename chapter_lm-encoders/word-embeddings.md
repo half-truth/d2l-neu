@@ -1,4 +1,4 @@
-# Word Embeddings
+# 词嵌入
 :label:`sec_lm_word_embeddings`
 
 :numref:`sec_gpt` 的语言模型以一张表开头：词表中的每个词元都在表中占
@@ -2037,8 +2037,8 @@ $\mathbf{he} - \mathbf{she}$ 单位向量上的投影，然后去掉该投影：
 
 | | homemaker | nurse | captain | manager |
 |---|---|---|---|---|
-| projection before | −0.37 | −0.28 | 0.21 | 0.28 |
-| top-10 neighbors kept | 5 | 9 | 8 | 8 |
+| 投影前 | −0.37 | −0.28 | 0.21 | 0.28 |
+| 保留的前 10 个邻居 | 5 | 9 | 8 | 8 |
 
 - 去除之后每个投影都是 0；
   中位职业保住 10 个邻居中的 9 个。

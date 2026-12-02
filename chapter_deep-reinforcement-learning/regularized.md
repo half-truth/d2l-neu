@@ -534,7 +534,7 @@ KL 正则化策略优化与奖励劫持<br>**Bradley–Terry 偏好 · 势函数
 :::
 
 ::: {.slide title="当奖励必须从比较中学习"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -549,7 +549,7 @@ KL 正则化策略优化与奖励劫持<br>**Bradley–Terry 偏好 · 势函数
 :::
 
 ::: {.slide title="带隐藏真实奖励的 4x4 网格世界基准"}
-[Experimental Benchmark]{.kicker}
+[实验基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -565,7 +565,7 @@ KL 正则化策略优化与奖励劫持<br>**Bradley–Terry 偏好 · 势函数
 :::
 
 ::: {.slide title="用 Bradley–Terry 回归拟合奖励模型"}
-[Preference Learning]{.kicker}
+[偏好学习]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -582,7 +582,7 @@ $$P(\tau \succ \tau') = \sigma\big(r(\tau) - r(\tau')\big) = \frac{1}{1 + e^{-(r
 :::
 
 ::: {.slide title="拟合奖励在何处准确、何处失效"}
-[Support Coverage]{.kicker}
+[支撑集覆盖]{.kicker}
 
 考察全部 64 个状态-动作对上的拟合奖励 $\hat{r}$，可见采样充分区域与稀疏区域之间界限分明：
 
@@ -594,7 +594,7 @@ $$P(\tau \succ \tau') = \sigma\big(r(\tau) - r(\tau')\big) = \frac{1}{1 + e^{-(r
 :::
 
 ::: {.slide title="为什么比较看不到基于势函数的塑形"}
-[Identifiability & Shaping]{.kicker}
+[可辨识性与塑形]{.kicker}
 
 为什么 46 个高频访问的 `core` 状态-动作对上 RMS 误差高达 $0.193$，而普通单步代价只有 $0.04$？
 
@@ -607,7 +607,7 @@ $$P(\tau \succ \tau') = \sigma\big(r(\tau) - r(\tau')\big) = \frac{1}{1 + e^{-(r
 :::
 
 ::: {.slide title="奖励劫持的实例：穿过危险格"}
-[Goodhart's Law]{.kicker}
+[古德哈特定律]{.kicker}
 
 当我们在拟合奖励 $\hat{r}$ 上运行精确价值迭代（`plan`），并分别在 $\hat{r}$ 与隐藏的真实奖励 $r^*$ 下评估所得确定性策略时：
 
@@ -618,7 +618,7 @@ $$P(\tau \succ \tau') = \sigma\big(r(\tau) - r(\tau')\big) = \frac{1}{1 + e^{-(r
 :::
 
 ::: {.slide title="单步决策的 KL 正则化目标"}
-[KL Regularization]{.kicker}
+[KL 正则化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -652,7 +652,7 @@ $$\max_{\pi}\ \mathbb{E}_{a \sim \pi}\big[r(a)\big] - \beta\, D_{\textrm{KL}}\bi
 :::
 
 ::: {.slide title="对照指数梯度法的数值验证"}
-[Verification]{.kicker}
+[验证]{.kicker}
 
 运行迭代指数梯度上升 $\pi \leftarrow \pi \odot \exp\big(\eta(r - \beta \log(\pi/\pi_{\textrm{ref}}))\big)$，可在机器精度内确认闭式解 $\pi^\star$ 与对数配分值 $\beta \log Z$：
 
@@ -662,7 +662,7 @@ $$\max_{\pi}\ \mathbb{E}_{a \sim \pi}\big[r(a)\big] - \beta\, D_{\textrm{KL}}\bi
 :::
 
 ::: {.slide title="闭式解的四个结构性推论"}
-[Unifying Properties]{.kicker}
+[统一性质]{.kicker}
 
 | 性质 / 极限 | $\pi^\star(a) = \pi_{\textrm{ref}}(a) e^{r(a)/\beta} / Z$ 的数学特化 | 对强化学习的含义 |
 | :--- | :--- | :--- |
@@ -673,7 +673,7 @@ $$\max_{\pi}\ \mathbb{E}_{a \sim \pi}\big[r(a)\big] - \beta\, D_{\textrm{KL}}\bi
 :::
 
 ::: {.slide title="凹的奖励-散度前沿"}
-[Pareto Frontier]{.kicker}
+[帕累托前沿]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -689,7 +689,7 @@ $$\max_{\pi}\ \mathbb{E}_{a \sim \pi}\big[r(a)\big] - \beta\, D_{\textrm{KL}}\bi
 :::
 
 ::: {.slide title="信赖域与固定参考惩罚及 KL 方向"}
-[Critical Distinctions]{.kicker}
+[关键区别]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -731,7 +731,7 @@ $$V_\beta(s) = \beta \log \sum_a \pi_{\textrm{ref}}(a \mid s)\, e^{Q_\beta(s, a)
 :::
 
 ::: {.slide title="不同 KL 预算下的真实回报与拟合回报"}
-[Overoptimization Curve]{.kicker}
+[过度优化曲线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -765,7 +765,7 @@ $$V_\beta(s) = \beta \log \sum_a \pi_{\textrm{ref}}(a \mid s)\, e^{Q_\beta(s, a)
 :::
 
 ::: {.slide title="小结：KL 正则化与偏好优化"}
-[Key Takeaways]{.kicker}
+[要点]{.kicker}
 
 | 概念 / 组件 | 数学形式 | 主要作用与实际行为 |
 | :--- | :--- | :--- |

@@ -493,7 +493,7 @@ for name, lr, vals in [('AdamW', best_adamw, adamw_val),
 :::
 
 ::: {.slide title="权重矩阵是线性算子，而非扁平向量"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -509,7 +509,7 @@ for name, lr, vals in [('AdamW', best_adamw, adamw_val),
 :::
 
 ::: {.slide title="最速下降取决于范数球"}
-[Geometry of Steepest Descent]{.kicker}
+[最速下降的几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -528,7 +528,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="用谱算子范数衡量矩阵步长"}
-[Matrix Operator Geometry]{.kicker}
+[矩阵算子几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -544,7 +544,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="在谱范数下，最速下降即 UVᵀ"}
-[The Orthogonalized Gradient]{.kicker}
+[正交化梯度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -560,7 +560,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="为什么逐元素符号下降会塌缩到秩 1"}
-[Entrywise vs. Spectral Equalization]{.kicker}
+[逐元素均衡与谱均衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -577,7 +577,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="三种范数几何及与 Shampoo 的联系"}
-[Unifying Preconditioners]{.kicker}
+[统一的预条件器]{.kicker}
 
 | 更新的范数约束 | 最速方向 | 线性化下降 | 适合的参数组 |
 | :--- | :--- | :--- | :--- |
@@ -590,7 +590,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="不用 SVD 的正交化：奇矩阵多项式"}
-[Newton–Schulz Iteration]{.kicker}
+[Newton–Schulz 迭代]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -608,7 +608,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="Jordan 等的调参五次 Newton–Schulz 多项式"}
-[Trading Exact Asymptotics for 5-Step Speed]{.kicker}
+[以精确渐近性换取 5 步速度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -625,7 +625,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="实现 Newton–Schulz 及其 FLOP 开销"}
-[Fast GPU Orthogonalization]{.kicker}
+[GPU 上的快速正交化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -642,7 +642,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="Newton–Schulz 下的奇异值谱塌缩"}
-[Spectrum Flattening]{.kicker}
+[谱压平]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -660,7 +660,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="完整的 Muon 更新与逐元素 RMS 对齐"}
-[Matching AdamW's Learning Rate]{.kicker}
+[对齐 AdamW 的学习率]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -677,7 +677,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="从零实现 Muon"}
-[Code Implementation]{.kicker}
+[代码实现]{.kicker}
 
 `Muon` 为**每个参数保留一个动量缓冲（`buf`）**，是 AdamW 优化器状态的一半：
 
@@ -685,7 +685,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="划分参数：Muon + AdamW 混合"}
-[Hybrid Architecture]{.kicker}
+[混合架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -702,7 +702,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="在 TinyLM 上基准测试 Muon + AdamW 与 AdamW"}
-[Training & Validation Trajectories]{.kicker}
+[训练与验证轨迹]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -720,7 +720,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="高学习率下的稳定性：Muon+AdamW 在 3× 更高的 LR 下训练"}
-[Usable Learning-Rate Window]{.kicker}
+[可用学习率区间]{.kicker}
 
 ::: {.cols}
 ::: {.col}
@@ -740,7 +740,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="把 Muon 扩展到长预训练与 QK-Clip"}
-[Long-Horizon Pretraining Caveats]{.kicker}
+[长程预训练的注意事项]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -756,7 +756,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="概念检查：谱范数、五次多项式与 RMS 缩放"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 算出每个 Muon 设计问题的精确数值答案：
 
@@ -766,7 +766,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="概念检查：谱范数、五次多项式与 RMS 缩放（答案）"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
 **答案：**
@@ -778,7 +778,7 @@ $$\mathbf{d}^\star = \operatorname*{argmin}_{\|\mathbf{d}\| \le \eta}\; \langle\
 :::
 
 ::: {.slide title="总结：范数球、Newton–Schulz 与 Muon"}
-[Key Takeaways]{.kicker}
+[要点]{.kicker}
 
 | 概念 / 组件 | 数学公式 | 计算 / 内存属性 | 深度学习作用 |
 | :--- | :--- | :--- | :--- |

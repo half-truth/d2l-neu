@@ -814,7 +814,7 @@ $1 - (1 - p)^K$，正是用于评估代码与推理模型的
 ::: {.cover}
 [Dive into Deep Learning · §14.4]{.kicker}
 
-Multi-Armed Bandits and Exploration<br>**累积遗憾 · 贪心与 epsilon 贪心 · UCB 与乐观 · Thompson 采样 · Lai-Robbins 界 · MDP 深度探索 · pass@K**
+多臂老虎机与探索<br>**累积遗憾 · 贪心与 epsilon 贪心 · UCB 与乐观 · Thompson 采样 · Lai-Robbins 界 · MDP 深度探索 · pass@K**
 :::
 :::
 

@@ -663,7 +663,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="从可解的二次函数到神经网络基准"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -681,7 +681,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="基准 1：在单遍 WikiText-103 字节上训练 TinyLM"}
-[Language Modeling Benchmark]{.kicker}
+[语言建模基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -699,7 +699,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="深入 TinyLM：仅解码器 Transformer 架构"}
-[Transformer Structure]{.kicker}
+[Transformer 结构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -717,7 +717,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="TinyLM 的参数普查：三个结构组"}
-[Where the Parameters Live]{.kicker}
+[参数分布在哪里]{.kicker}
 
 对优化器而言，`TinyLM` 的 $470{,}784$ 个参数分成三个不同的结构组：
 
@@ -727,7 +727,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="TinyLM 的参数普查：三个结构组（续）" layout="tall-output"}
-[Where the Parameters Live]{.kicker}
+[参数分布在哪里]{.kicker}
 
 普查列出每个参数张量的形状与大小，然后给出三个分组的合计：
 
@@ -735,7 +735,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="基准 2：在 Fashion-MNIST 图像上训练 FashionCNN"}
-[Convolutional Classifier]{.kicker}
+[卷积分类器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -754,7 +754,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="并排比较我们的两个神经网络基准"}
-[Complementary Regimes]{.kicker}
+[互补的训练情形]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -772,7 +772,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="共享的训练框架与评估工具"}
-[Experimental Infrastructure]{.kicker}
+[实验基础设施]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -788,7 +788,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="任何训练之前的信息论地标"}
-[Calibrating the Loss Scale]{.kicker}
+[校准损失尺度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -805,7 +805,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="TinyLM 上跨三种速率的基线小批量 SGD"}
-[Three Canonical Regimes]{.kicker}
+[三种典型情形]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -822,7 +822,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="从损失曲线诊断学习率的失效模式"}
-[Reading Training Logs]{.kicker}
+[解读训练日志]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -838,7 +838,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="FashionCNN 上的基线小批量 SGD"}
-[Classification Baseline]{.kicker}
+[分类基线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -855,7 +855,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="公平比较：nuisance 参数协议"}
-[Experimental Design]{.kicker}
+[实验设计]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -871,7 +871,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="同时报告峰值性能与可用 LR 范围"}
-[Robustness vs. Peak Score]{.kicker}
+[稳健性 vs. 峰值分数]{.kicker}
 
 在对对数间隔网格（例如约 $3\times$ 的因子）上评估学习率扫描 `lr_sweep` 时，我们为每个优化器提取两个不同的指标：
 
@@ -882,7 +882,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="多种子离散度与 $3\times$ 显著性阈值"}
-[Statistical Rigor]{.kicker}
+[统计严谨性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -900,7 +900,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="概念检查：地标、曲线诊断与种子"}
-[Check Your Understanding]{.kicker}
+[概念检查]{.kicker}
 
 把本节的实验协议应用到三个具体问题上：
 
@@ -910,7 +910,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="概念检查：地标、曲线诊断与种子（答案）"}
-[Check Your Understanding]{.kicker}
+[概念检查]{.kicker}
 
 ::: {.d2l-note}
 **答案：**
@@ -922,7 +922,7 @@ cnn_sgd, _ = lr_sweep(FashionCNN, sgd, fashion, lrs=[0.3], seed=new_seed(),
 :::
 
 ::: {.slide title="小结：测试模型、地标与调优协议"}
-[Key Takeaways]{.kicker}
+[关键要点]{.kicker}
 
 | 组件 | 规格 | 需要记住的关键数字 | 教学作用 |
 | :--- | :--- | :--- | :--- |

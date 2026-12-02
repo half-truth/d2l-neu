@@ -884,13 +884,13 @@ trainer.history['val_acc'][-1]
 
 从 2015 年到 2020 年代早期，卷积网络的训练配方在每个维度上都发生了演化：带解耦权重衰减的自适应优化器（AdamW、LAMB）、余弦预热调度、RandAugment/Mixup/CutMix、标签平滑、随机深度、更长的训练周期，以及 EMA 权重平均。其中一个配方（LAMB、余弦调度、带 Mixup 与 CutMix 的 RandAugment、随机深度、600 个 epoch、无权重平均）把一个未改动的 ResNet-50 从 ImageNet 上的 76.1% 提升到 80.4%。每个要素都只需几行代码，而一个精简的子集就能稳定地改进 `FashionMNIST10k` 上的 ResNet-18。接下来，:numref:`sec_convnext` 将固定现代配方，一步一步地对 ResNet 架构本身进行现代化改造。
 
-## Exercises
+## 练习
 
 1. **二值交叉熵与 Mixup。** :citet:`wightman2021resnet` 用二值交叉熵（把 $K$ 个类别各自当作独立的 sigmoid 二分类任务）而非 $K$ 路 softmax 交叉熵来训练 ImageNet 分类器。解释当一张混合图像同时包含两个不同类别的物体时，为什么独立的 sigmoid 输出与 Mixup 和 CutMix 天然契合。
 
-1. [code] **CutMix.** CutMix :cite:`yun2019cutmix` samples $\lambda \sim \mathrm{Beta}(1, 1) = \mathrm{Uniform}(0, 1)$ and pastes a random rectangular patch from a shuffled partner image covering a target area fraction $1 - \lambda$. Implement `cutmix` as a drop-in variant of `mixup`, mixing the one-hot labels using the *exact* fraction of pixels kept after clipping the rectangle to the image borders. Train `ModernRecipe` on `FashionMNIST10k` once with CutMix in place of Mixup and once alternating randomly between Mixup and CutMix each minibatch, and compare validation accuracy against :numref:`tab_recipe_results`.
+1. [code] **CutMix.** CutMix :cite:`yun2019cutmix` 采样 $\lambda \sim \mathrm{Beta}(1, 1) = \mathrm{Uniform}(0, 1)$，并从一张随机打乱的搭档图像上粘贴一个覆盖目标面积比例 $1 - \lambda$ 的随机矩形块。把 `cutmix` 实现为 `mixup` 的即插即用变体：在把矩形裁剪到图像边界之后，用*精确*保留的像素比例来混合 one-hot 标签。在 `FashionMNIST10k` 上用 `ModernRecipe` 训练两次——一次用 CutMix 替代 Mixup，一次在每个小批量中随机交替使用 Mixup 与 CutMix——并与 :numref:`tab_recipe_results` 比较验证准确率。
 
-1. [code] **Weight averaging horizon (EMA).** Integrate the `EMA` class into `ModernRecipe` by updating the shadow weights after every optimizer step and evaluating validation accuracy with the shadow parameters. Sweep the decay $\rho \in \{0.9, 0.99, 0.999\}$ in :eqref:`eq_ema`. Relate the best-performing $\rho$ to the effective horizon $1/(1-\rho)$ and the total number of steps ($45 \times 79 = 3{,}555$), and explain how batch-normalization running statistics should be handled when evaluating EMA weights.
+1. [code] **权重平均的时间范围（EMA）。** 将 `EMA` 类集成到 `ModernRecipe` 中：在每次优化器步之后更新影子权重，并用影子参数评估验证准确率。在 :eqref:`eq_ema` 中扫描衰减率 $\rho \in \{0.9, 0.99, 0.999\}$。把表现最好的 $\rho$ 与有效时间范围 $1/(1-\rho)$ 以及总步数（$45 \times 79 = 3{,}555$）联系起来，并解释在评估 EMA 权重时应如何处理批归一化的滑动统计量。
 
 1. [code] **逐项配方消融。** ● 在 :numref:`tab_recipe_results` 中，`ModernRecipe` 在五个要素同时改变时比 `ClassicRecipe` 高 0.5--1.5 个百分点。
     1. 把 `ClassicRecipe` 和 `ModernRecipe` 各在 `FashionMNIST10k` 上运行五次，估计验证精度的运行间标准差。
@@ -1164,7 +1164,7 @@ $$\mathbf{x}_{\ell+1} = \mathbf{x}_\ell + \frac{b}{1 - p_\ell}\,f(\mathbf{x}_\el
 3. **EMA + BatchNorm 陷阱：** 评估时换入 EMA 影子权重 $\bar{\boldsymbol{\theta}}$ 后，为什么 BatchNorm 的滑动统计量 $(\hat{\mu}, \hat{\sigma}^2)$ 可能轻微失配？如何修复？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
 1. $p_y^* = 1 - 0.1 + 0.1/10 = 0.91$，其余 9 个类各 $p_k^* = 0.1/10 = 0.01$。最优 logit 差为 $\log(0.91 / 0.01) = \log(91) \approx \mathbf{4.51}$（无平滑时为 $\infty$）。
 2. 有效窗口为 $1/(1 - 0.999) = 1{,}000$ 步 $\approx \mathbf{12.7\text{ 个 epoch}}$（超过整个 45-epoch 运行的三分之一），会把平均拉回训练不足的早期权重。

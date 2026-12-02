@@ -1815,7 +1815,7 @@ $\kappa \approx (0.84 - 0.82)/0.18 \approx 0.1$（实测：0.12）。仅略高�
 
 > **系统：**只用带编号的段落回答关于 *Dive into Deep Learning* 的问题；每条陈述之后给出引用，如 [2]；否则恰好回复：*I cannot answer this from the provided passages.*
 >
-> **用户：**Passages: [1] heading path, text ... Question: ... Answer in at most four sentences.
+> **用户：**段落：[1] 标题路径、正文……问题：……用至多四句话回答。
 
 - Qwen3.5-9B：关闭思考、贪心、bf16、批大小 8、左侧填充。
 - 闭卷：同样设置，不给段落。

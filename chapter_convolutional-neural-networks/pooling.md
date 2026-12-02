@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Pooling
+# 汇聚
 :label:`sec_pooling`
 
 卷积层回答的是局部问题（像素 $(i, j)$ 处是否有边缘），而分类器必须回答关于整幅图像的全局问题。从局部特征图跨越到全局预测，既需要宽的空间覆盖（:numref:`subsec_stride_rf`），也需要对微小空间平移的鲁棒性，使一像素的相机抖动不至于改变预测。
@@ -53,7 +53,7 @@ from d2l import jax as d2l
 from functools import partial
 ```
 
-## Maximum Pooling and Average Pooling
+## 最大池化与平均池化
 
 与卷积层一样，池化算子在其输入上滑动一个固定形状的窗口（*池化窗口*），并在每个位置计算单个标量输出。不过与卷积不同，池化层没有可学习的核权重：它对窗口内的元素施加固定的确定性归约。*最大池化*（简称 *max-pooling*）返回窗口中最大的条目，而*平均池化*返回它们的算术平均。
 
@@ -129,7 +129,7 @@ pool2d(X, (2, 2))
 pool2d(X, (2, 2), 'avg')
 ```
 
-## Tolerance to Small Shifts
+## 对小平移的容忍
 
 池化到底能吸收多大的空间平移？让我们检验最简单的设定。步幅为 2 的 $2\times2$ 池化层把输入划分为不重叠的 $2\times2$ 块，并用单个值汇总每块。设想一张 $4\times4$ 特征图，其中只有一个值为 1 的非零响应（如同在孤立边缘处激发的边缘检测器），并让该响应在行 1 上每次移动一个像素。下面我们在三个连续的列位置上比较最大池化与平均池化的输出。
 
@@ -157,7 +157,7 @@ for j in range(3):
 
 从历史上看，平移容忍正是池化的最初动机。Fukushima 的 Neocognitron :cite:`Fukushima.1980` 让每一层特征检测细胞与类似池化的细胞配对——只要特征出现在局部邻域的任何位置，后者就激发。最大池化的早期版本出现在语音识别中 :cite:`Yamaguchi.Sakamoto.Akabane.ea.1990`，随后最大池化在计算神经科学中被提出，作为视觉皮层层级式证据聚合的模型 :cite:`Riesenhuber.Poggio.1999`。
 
-## Global Pooling
+## 全局池化
 
 我们在 :numref:`sec_why-conv` 中想要的、判断哇蜘是否出现在图像*任何地方*的完整平移不变性又如何？正如刚才所见，小的固定窗口无法保证这一点。把池化窗口扩大到覆盖每张特征图的*全部*空间范围就可以：无论响应位于何处，所有空间位置上的最大值或均值都给出完全相同的标量（:numref:`fig_pooling_shift` 的底行）。这一操作称为*全局池化*（global pooling），它把每个通道压缩成一个数。
 
@@ -166,7 +166,7 @@ for j in range(3):
 
 在 :numref:`chap_modern_cnn` 的现代架构中，池化的两种角色常常被分开。中间的空间下采样常由步幅为 2 的卷积处理——它们学习如何为每个窗口加权，而非固守固定的最大或平均——而网络在最终的线性分类器之前以*全局平均池化*收尾 :cite:`Lin.Chen.Yan.2013`。我们将在下一节构建的经典架构 LeNet 则早于这两种惯例。
 
-## Padding and Stride
+## 填充与步幅
 
 由于池化以与卷积完全相同的方式在空间网格上滑动窗口，深度学习框架用同样的窗口形状、填充与步幅参数来配置池化层，且输出形状服从与 :numref:`sec_padding` 完全相同的公式：对长度为 $n$ 的轴以窗口大小 $k$、步幅 $s$、每侧填充 $p$ 个像素，得到该轴上 $\lfloor(n+2p-k)/s\rfloor+1$ 个输出。唯一微妙的差别是*什么值*填充边框。为了用内置池化层演示这些行为，我们先构造一个四维张量，其中有一张条目为 0 到 15 的 $4\times4$ 特征图。
 
@@ -214,9 +214,9 @@ pool(X)
 nnx.max_pool(X, window_shape=(3, 3), strides=(3, 3))
 ```
 
-We can override these defaults whenever we want overlapping windows or
-explicit padding. Setting padding to 1 and stride to 2 produces an output of
-size $\lfloor(4+2-3)/2\rfloor+1 = 2$ along both height and width.
+我们可以随时覆盖这些默认值，以便使用重叠窗口或显式
+填充。将填充设为 1、步幅设为 2，在高度和宽度两个方向
+上都产生大小为 $\lfloor(4+2-3)/2\rfloor+1 = 2$ 的输出。
 
 ```{.python .input #pooling-padding-and-stride-3}
 %%tab mxnet
@@ -255,33 +255,33 @@ $\{1, 2, 3\}$，得到 5、7、13、15。用 $-\infty$ 填充还保持了*值*�
 pool(X - 16)
 ```
 
-Every output decreases by exactly 16, as expected. Had the layer padded with
-zeros instead, the three windows touching the border would have returned 0,
-corrupting the result simply because 0 happens to be larger than all negative
-inputs.
+正如预期，每个输出都恰好减少了 16。假如该层改用零来
+填充，那么触及边界的三个窗口就会返回 0，
+仅仅因为 0 恰好比所有负数输入大，
+结果便被破坏了。
 
-Average pooling has no analogous neutral constant. Including padded zeros in
-the denominator biases border averages toward 0; the cleaner alternative is to
-divide only by the count of real input entries falling inside each window.
+平均池化没有类似的中性常数。把填充的零计入
+分母会使边界处的平均偏向 0；更干净的做法是只按落入每个窗口的
+真实输入条目计数来做除法。
 
 :begin_tab:`mxnet, pytorch, jax`
-Average pooling here counts the padded zeros by default
-(`count_include_pad=True`); `count_include_pad=False` averages only the real
-entries.
+这里的平均池化默认会把填充的零计入
+（`count_include_pad=True`）；`count_include_pad=False` 则只对真实
+条目求平均。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`tf.keras.layers.AvgPool2D` with `padding='same'` averages only the real
-entries under each window.
+使用 `padding='same'` 的 `tf.keras.layers.AvgPool2D` 只对每个窗口
+之下的真实条目求平均。
 :end_tab:
 
-## Multiple Channels
+## 多通道
 
-Whereas a convolutional layer mixes information across all input channels by
-summing over them (:numref:`sec_channels`), a pooling layer operates
-independently on each channel. Consequently, the output always has the exact
-same number of channels as the input. To verify this behavior, we concatenate
-`X` and `X + 1` along the channel axis to create a two-channel tensor.
+卷积层通过对所有输入通道求和来混合它们之间的信息
+（:numref:`sec_channels`），而池化层则在每个通道上独立
+运行。因此，输出的通道数总是与输入完全相同。为了验证
+这一行为，我们把
+`X` 和 `X + 1` 沿通道轴拼接，得到一个双通道张量。
 
 ```{.python .input #pooling-multiple-channels-1}
 %%tab mxnet, pytorch
@@ -295,33 +295,33 @@ X = d2l.concat([X, X + 1], 3)  # the channel axis is last
 X
 ```
 
-Applying our earlier pooling operation (padding 1, stride 2) yields two output
-channels: the first reproduces 5, 7, 13, and 15, while the second returns the
-same values incremented by 1.
+应用我们先前的池化运算（填充 1、步幅 2）会得到两个输出
+通道：第一个重现 5、7、13、15，第二个则返回相同的值
+再加 1。
 
 ```{.python .input #pooling-multiple-channels-2}
 pool(X)
 ```
 
 :begin_tab:`tensorflow, jax`
-The result is in the channels-last layout, so the two channels appear side
-by side in the last axis.
+结果处于 channels-last 布局，因此两个通道
+在最后一个轴上并排出现。
 :end_tab:
 
-Because pooling has no learnable weights, it discovers no patterns on its
-own; it can only summarize the features detected by preceding convolutional
-layers. With convolutions, padding, stride, dilation, multi-channel feature
-maps, and pooling all in hand, we now have every building block needed to
-assemble and train a complete convolutional neural network and compare it
-directly against our earlier MLPs.
+由于池化没有可学习权重，它自己无法发现任何
+模式；它只能汇总前置卷积层检测到的特征。
+有了卷积、填充、步幅、空洞与多通道特征图，
+再加上池化，我们如今已经拥有了组装并训练
+一个完整卷积神经网络所需的全部构件，可以把它
+与我们先前的 MLP 直接比较。
 
-## Summary
+## 小结
 
 池化层用最大值或平均值汇总输入特征图的每个空间窗口。它们不引入任何可学习参数，独立处理每个通道，并遵循与卷积完全相同的填充与步幅输出形状规则；最大池化用 $-\infty$ 填充边框，使填充位置永远不影响最大值。步幅为 2 的 $2\times2$ 池化层沿每个轴把空间分辨率减半，并吸收停留在小块内部的小平移，但当响应跨越块边界时仍会跳变。最大池化保留邻域内的峰值激活，而平均池化把孤立峰值在整个窗口内稀释。最后，全局池化把每张完整的特征图压缩成单个标量。在步幅为 1 的层之上，它对内部图案给出完整的平移不变性（在填充边框附近为近似不变）；配合带步幅的层，则只有步幅乘积整数倍的平移才严格不变。
 
-## Exercises
+## 练习
 
-1. **Pooling alternatives.**
+1. **池化的替代方案。**
     1. 我们需要单独的最小池化层吗，还是可以用本节已有的运算来表达它？
     1. 温度为 $\tau > 0$ 的*softmax 池化*把窗口条目 $x_1, \ldots, x_m$ 替换为它们的 softmax 加权平均
        $$\sum_{i=1}^m x_i \frac{\exp(x_i / \tau)}{\sum_{j=1}^m \exp(x_j / \tau)}.$$
@@ -336,9 +336,9 @@ directly against our earlier MLPs.
 
 3. [code] **Backward pass of max-pooling.** 推导二维最大池化关于其输入的梯度（$k_\textrm{h} \times k_\textrm{w}$ 窗口，步幅等于窗口大小），并在不用自动微分的情况下实现它。在小随机张量上、以低于 $10^{-4}$ 的相对误差，与自动微分经由本节内置最大池化运算算出的梯度核对。
 
-    *Adapted from Stanford CS231n,
-    [Assignment 2](https://cs231n.github.io/assignments2024/assignment2/),
-    ConvolutionalNetworks, naive max-pooling backward pass.*
+    *改编自 Stanford CS231n，
+    [Assignment 2](https://cs231n.github.io/assignments2024/assignment2/)，
+    ConvolutionalNetworks 的朴素最大池化反向传播一题。*
 
 4. **Max-pooling via ReLU.** ● 卷积是线性的，因此它自己无法计算最大值。
     1. 仅用仿射运算与 $\textrm{ReLU}(x) = \max(0, x)$ 表达 $\max(a, b)$。
@@ -367,11 +367,11 @@ directly against our earlier MLPs.
 ::: {.cover}
 [Dive into Deep Learning · §6.5]{.kicker}
 
-Pooling Layers<br>**最大与平均池化 · 局部平移容忍 · 混叠 · 全局池化 · 用 −∞ 填充**
+池化层<br>**最大与平均池化 · 局部平移容忍 · 混叠 · 全局池化 · 用 −∞ 填充**
 :::
 :::
 
-::: {.slide title="Why Equivariant Feature Maps Need Spatial Aggregation"}
+::: {.slide title="为什么等变特征图需要空间汇总"}
 [动机与平移敏感性问题]{.kicker}
 
 ::: {.cols .vc}
@@ -387,7 +387,7 @@ Pooling Layers<br>**最大与平均池化 · 局部平移容忍 · 混叠 · 全
 :::
 :::
 
-::: {.slide title="Maximum Pooling and Average Pooling"}
+::: {.slide title="最大池化与平均池化"}
 [确定性的滑动窗口归约]{.kicker}
 
 $k_\textrm{h} \times k_\textrm{w}$ 的池化窗口像 `corr2d` 一样滑过输入网格，但施加固定的归约（`max` 或 `mean`）而非加权内积：
@@ -410,7 +410,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Implementing 2D Pooling from Scratch"}
+::: {.slide title="从零实现二维池化"}
 [把核内积换成最大值或均值]{.kicker}
 
 函数 `pool2d` 与 `corr2d` 一一对应：以 `stride` 步进左上角，并用 `.max()` 或 `.mean()` 归约每个 $k_\textrm{h} \times k_\textrm{w}$ 窗口：
@@ -418,7 +418,7 @@ $$\begin{aligned}
 @pooling-maximum-pooling-and-average-pooling-1
 :::
 
-::: {.slide title="Comparing Max-Pooling vs. Average Pooling Outputs"}
+::: {.slide title="对比最大池化与平均池化的输出"}
 [峰值激活保留 vs. 空间平均]{.kicker}
 
 ::: {.cols .vc}
@@ -434,7 +434,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Testing Shift Tolerance on a Moving Impulse"}
+::: {.slide title="用移动脉冲检验平移容忍"}
 [2×2 步幅 2 的池化如何响应 1 像素平移]{.kicker}
 
 ::: {.cols .vc}
@@ -451,7 +451,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Local Shift Tolerance vs. Global Invariance"}
+::: {.slide title="局部平移容忍 vs. 全局不变性"}
 [为什么局部池化能吸收一半的 1 像素平移]{.kicker}
 
 在 $4 \times 4$ 网格的全部四列上追踪该脉冲，对比局部 $2 \times 2$ 步幅 2 的池化（中）与整张网格上的全局池化（下）：
@@ -462,7 +462,7 @@ $$\begin{aligned}
 - **最大 vs. 平均的信号强度：** 最大池化在块内任何位置都保留完整的脉冲幅值（$1.0$）（*"特征是否出现？"*），而平均池化把孤立响应稀释为 $1/k^2 = 0.25$（*"它覆盖了块的几分之几？"*）。
 :::
 
-::: {.slide title="Signal-Processing Pitfall: Subsampling & Aliasing"}
+::: {.slide title="信号处理陷阱：下采样与混叠"}
 [为什么步幅 2 的下采样会翻转高频信号]{.kicker}
 
 ::: {.cols .vc}
@@ -477,7 +477,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Global Pooling and Boundary Caveats"}
+::: {.slide title="全局池化与边界注意事项"}
 [把每张特征图压缩为单个标量]{.kicker}
 
 ::: {.cols .vc}
@@ -493,7 +493,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Built-In Pooling Layers: Default Non-Overlapping Stride"}
+::: {.slide title="内置池化层：默认不重叠步幅"}
 [框架默认值与 4D 输入张量]{.kicker}
 
 ::: {.cols .vc}
@@ -509,7 +509,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Custom Padding and Stride in Pooling Layers"}
+::: {.slide title="池化层中的自定义填充与步幅"}
 [使用与卷积完全相同的输出形状公式]{.kicker}
 
 在 $3 \times 3$ 窗口上以 `padding=1`、`stride=2` 覆盖默认值，产生大小为 $\lfloor (n + 2p - k)/s \rfloor + 1 = \lfloor (4 + 2 - 3)/2 \rfloor + 1 = 2 \times 2$ 的输出：
@@ -517,7 +517,7 @@ $$\begin{aligned}
 @pooling-padding-and-stride-3
 :::
 
-::: {.slide title="Systems Pitfall: Why Max-Pooling Pads Borders with −∞"}
+::: {.slide title="系统陷阱：为什么最大池化用 −∞ 填充边界"}
 [中性元素与激活值上的平移等变]{.kicker}
 
 ::: {.cols .vc}
@@ -534,7 +534,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Channel Independence in Pooling Layers"}
+::: {.slide title="池化层中的通道独立性"}
 [每通道一次空间归约，零跨通道混合]{.kicker}
 
 ::: {.cols .vc}
@@ -550,7 +550,7 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Modern Evolution: Strided Convs & Global Avg Pool"}
+::: {.slide title="现代演化：步幅卷积与全局平均池化"}
 [当代架构如何把下采样与不变性分离]{.kicker}
 
 ::: {.cols .vc}
@@ -565,14 +565,14 @@ $$\begin{aligned}
 :::
 :::
 
-::: {.slide title="Concept Check: Pooling Mechanics & Invariance"}
+::: {.slide title="概念检测：池化机制与不变性"}
 [概念检测]{.kicker}
 
-Test your understanding of pooling shapes, compute cost, and shift tolerance:
+检验一下你对池化输出形状、计算开销与平移容忍的理解：
 
-1. **LeNet first pooling layer:** Takes a feature map of shape $6 \times 28 \times 28$ and applies $2 \times 2$ pooling with stride $2$ and padding $0$. What are the output shape, parameter count, and total number of pairwise comparisons (for max-pooling)?
-2. **Shift-absorption probability:** An isolated peak activation sits at a uniformly random pixel $(i, j)$ in a large feature map and shifts by $+1$ row and $+1$ column (diagonally). What fraction of starting positions leave the output of a $3 \times 3$, stride-3 max-pooling layer unchanged?
-3. **Expressing min-pooling and softmax pooling:** How can you compute minimum pooling $\min_{x \in W} x$ using only max-pooling, and what do the temperature limits $\tau \to 0^+$ and $\tau \to \infty$ of softmax pooling $\sum_i x_i e^{x_i/\tau} / \sum_j e^{x_j/\tau}$ recover?
+1. **LeNet 的第一个池化层：** 输入形状为 $6 \times 28 \times 28$ 的特征图，施加步幅 $2$、填充 $0$ 的 $2 \times 2$ 池化。输出形状、参数量以及两两比较的总次数（最大池化）各是多少？
+2. **平移吸收概率：** 一个孤立的峰值激活位于大特征图中均匀随机的像素 $(i, j)$ 处，并沿对角线平移 $+1$ 行和 $+1$ 列。有多少比例的起始位置能使 $3 \times 3$、步幅 3 的最大池化层输出保持不变？
+3. **表达最小池化与 softmax 池化：** 如何仅用最大池化计算最小池化 $\min_{x \in W} x$？softmax 池化 $\sum_i x_i e^{x_i/\tau} / \sum_j e^{x_j/\tau}$ 在温度极限 $\tau \to 0^+$ 与 $\tau \to \infty$ 下分别退化为什么？
 
 ::: {.d2l-note .fragment .fade-up}
 **答案：**
@@ -582,7 +582,7 @@ Test your understanding of pooling shapes, compute cost, and shift tolerance:
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
+::: {.slide title="小结与要点"}
 [小节综合]{.kicker}
 
 | 池化变体 | 窗口归约 | 填充规则 | 参数与通道规则 | 架构角色 |

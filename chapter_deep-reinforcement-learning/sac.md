@@ -1,4 +1,4 @@
-# Soft Actor-Critic
+# 软演员–评论家（Soft Actor-Critic）
 :label:`sec_sac`
 
 在 :numref:`sec_deeprl` 的末尾，一个策略网络学会了把单摆甩起并保持平衡，但那是在数十万个环境步之后。每批 1,600 步只驱动一次更新，随后便被丢弃。模拟器让这样的步骤变得廉价，机械臂则不然：每一步都要耗费真实时间、磨损硬件，还有损坏器件的风险。本节要问的是：智能体如何才能从几千步中学到同样的控制器。
@@ -908,7 +908,7 @@ SAC 用离策略的演员-评论家最大化奖励加熵。软策略评估在评
 
     *改编自 Berkeley CS 285,
     [Assignment 3](https://rail.eecs.berkeley.edu/deeprlcourse/static/homeworks/hw3.pdf),
-    Section 3.3。*
+    第 3.3 节。*
    :exlabel:`ex_sac-squashed-entropy`
 
 1. **没有比率的离策略。** `train_sac` 的缓冲保存一次运行的全部转移，包括 $1{,}000$ 个均匀随机的预热动作，而 :eqref:`eq_sac_target` 与 :eqref:`eq_sac_actor` 都从当前策略抽取新鲜动作。

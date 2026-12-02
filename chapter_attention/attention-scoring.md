@@ -543,6 +543,7 @@ d2l.show_heatmaps(attention.attention_weights[None], xlabel='keys',
    （在训练好的语言模型中，初始词元常把这些未使用的质量吸收为*注意力汇聚*，:cite:`Xiao.Tian.Chen.ea.2024`）。
 
 ## 注意力作为学得的对齐
+:label:`subsec_learned-alignment`
 
 学得的注意力起源于神经机器翻译
 :cite:`Bahdanau.Cho.Bengio.2014`，用以缓解序列到序列 RNN 的固定向量瓶颈
@@ -813,7 +814,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="可训练注意力层的两个要求"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -830,7 +831,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="从高斯距离到点积分数"}
-[Deriving the Score]{.kicker}
+[推导打分]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -848,7 +849,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="加性（MLP）打分与点积打分"}
-[Hardware Efficiency]{.kicker}
+[硬件效率]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -865,7 +866,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="为什么未缩放的点积按 $\sqrt{d}$ 增长"}
-[Variance Calibration]{.kicker}
+[方差校准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -882,7 +883,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="手算示例：缩放点积逐步推演"}
-[Step-by-Step Trace]{.kicker}
+[逐步推演]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -899,7 +900,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="softmax 饱和与 softmax 雅可比"}
-[Gradient Dynamics]{.kicker}
+[梯度动力学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -918,7 +919,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="跨头宽测量熵坍缩"}
-[Empirical Verification]{.kicker}
+[实证检验]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -935,7 +936,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="最大权重与雅可比范数随维度 $d$ 的变化"}
-[Quantitative Diagnostics]{.kicker}
+[定量诊断]{.kicker}
 
 比较平均最大权重 $\max_i \alpha_i$ 与平均 Frobenius 范数 $\|\mathrm{diag}(\boldsymbol{\alpha}) - \boldsymbol{\alpha}\boldsymbol{\alpha}^\top\|_F$，
 可以确认 $1/\sqrt{d}$ 如何稳定梯度：
@@ -950,7 +951,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="为什么序列模型需要布尔注意力掩码"}
-[Attention Masking]{.kicker}
+[注意力掩码]{.kicker}
 
 稠密的 GPU 矩阵乘法一次性评估全部 $n \times m$ 个查询—键对，因此结构约束通过在 softmax 归一化之前
 掩掉被禁的对来强制施行：
@@ -971,7 +972,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="陷阱：为带掩码 softmax 选择填充值"}
-[Floating-Point Hazards]{.kicker}
+[浮点数隐患]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -989,7 +990,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="实现安全的带掩码 softmax 与填充掩码"}
-[Implementation]{.kicker}
+[实现]{.kicker}
 
 `masked_softmax` 用 `finfo(X.dtype).min` 填充被排除的条目，并显式置零任何没有有效键的查询行：
 
@@ -999,7 +1000,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="通过布尔代数（逻辑与）组合掩码"}
-[Mask Composition]{.kicker}
+[掩码复合]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1015,7 +1016,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="可视化组合后的填充—因果掩码"}
-[Mask Heatmaps]{.kicker}
+[掩码热力图]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1030,7 +1031,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="可视化打包文档的掩码"}
-[Mask Heatmaps]{.kicker}
+[掩码热力图]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1045,7 +1046,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="批量注意力即两次矩阵乘法"}
-[Matrix Formulation]{.kicker}
+[矩阵表述]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1063,7 +1064,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="DotProductAttention 模块"}
-[Module Implementation]{.kicker}
+[模块实现]{.kicker}
 
 `DotProductAttention` 在最后两个轴上工作，并携带任何前导的批量与头轴：
 
@@ -1071,7 +1072,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="在代码中验证手算结果"}
-[Sanity Check]{.kicker}
+[合理性检查]{.kicker}
 
 把手算示例中的两个 $4\text{D}$ 查询和三个 $4\text{D}$ 键传入 `DotProductAttention`，
 即可复现我们精确手算的权重与输出：
@@ -1084,7 +1085,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="仅靠内容匹配能做什么、不能做什么"}
-[Content-Only Lookup]{.kicker}
+[仅内容查找]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1102,7 +1103,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="端到端学习序列对齐"}
-[Learned Alignment]{.kicker}
+[学得的对齐]{.kicker}
 
 仅凭输出监督，梯度下降能发现词的重排吗？在 `ToyAligner` 中，输出位置 $j$ 必须复制源词元 $\pi(j)$，
 其中 $\pi = (0, 1, 2, 4, 3, 5, 6, 7)$ 交换位置 $3$ 与 $4$：
@@ -1114,7 +1115,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="端到端学习序列对齐（续）"}
-[Learned Alignment]{.kicker}
+[学得的对齐]{.kicker}
 
 `ToyAligner` 构造带位置的键，并让 `DotProductAttention` 读出 one-hot 值：
 
@@ -1122,7 +1123,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="ToyAligner 中置换矩阵的出现"}
-[Training Results]{.kicker}
+[训练结果]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1139,7 +1140,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="概念检查：缩放、掩码与变换不变性"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 检验你对缩放点积打分与布尔掩码的理解：
 
@@ -1162,7 +1163,7 @@ d2l.show_heatmaps(maps[None], xlabel='source', ylabel='target',
 :::
 
 ::: {.slide title="小结：注意力打分与掩码"}
-[Key Takeaways]{.kicker}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}

@@ -308,7 +308,7 @@ print(X.shape, X.dtype, y.shape, y.dtype)
 ```
 
 
-At $64 \times 28 \times 28 \times 4 \approx 200\textrm{ KB}$ per minibatch (and $\sim 190\textrm{ MB}$ for all $60{,}000$ float32 training images), the entire dataset fits comfortably in RAM. Still, benchmarking the data loader by itself—timing one complete pass over `train_dataloader()` with no model attached—is a vital habit, because no training epoch can run faster than its data pipeline.
+每个小批量约 $64 \times 28 \times 28 \times 4 \approx 200\textrm{ KB}$（全部 $60{,}000$ 张 float32 训练图像约 $\sim 190\textrm{ MB}$），整个数据集可以轻松装入内存。尽管如此，单独对数据加载器做基准测试——即在不挂载模型的情况下，对 `train_dataloader()` 完整跑一遍并计时——是一个重要的习惯，因为任何训练轮次都不可能快过它的数据流水线。
 
 ```{.python .input #image-classification-dataset-reading-a-minibatch-3}
 tic = time.time()

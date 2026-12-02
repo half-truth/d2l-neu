@@ -1,4 +1,4 @@
-# Transformer
+# Transformer（转换器）
 :label:`chap_transformers`
 
 :numref:`chap_attention` 发展了多头注意力层、位置编码，以及可扩展到长上下文的各类注意力变体。然而，注意力本身只是一个词元混合算子：若没有逐词元的非线性变换、残差连接与归一化，单纯堆叠注意力层并不能得到一个可训练的深层网络。本章把注意力组装成完整的 **Transformer** 架构 :cite:`Vaswani.Shazeer.Parmar.ea.2017`，并研究它们如何被训练、服务与扩展。

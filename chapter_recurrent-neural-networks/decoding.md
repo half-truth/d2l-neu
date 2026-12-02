@@ -526,26 +526,21 @@ for name, decode in decoders.items():
 1. **温度下的截断。** `sample_next` 把每个截断都施加于 :eqref:`eq_temperature` 的温度缩放分布 $P_\tau$。把 min-$p$ 条件 $P_\tau(x \mid x_{<t}) \geq p_{\min} \max_{x'} P_\tau(x' \mid x_{<t})$ 写成关于未加温度概率的条件。对五 token 分布 0.45、0.25、0.15、0.10、0.05，算出在 $\tau = 2$ 时 $k = 2$ 的 top-$k$、$p = 0.85$ 的 top-$p$、$p_{\min} = 0.5$ 的 min-$p$ 各保留哪些集合。三条规则中哪一条在每个温度下保留相同的集合？
 
 1. [code] **Top-$p$ 对比 min-$p$。** ● 在 $\tau = 1.5$、一组取值网格上分别扫描 top-$p$ 的 $p$ 与 min-$p$ 的 $p_{\min}$。对每个设置，为你选定的五个前缀各生成 50 token 的续写，并在生成 token 上记录两个平均值：规则保留的 token 数，以及所抽 token 在未加温度模型下的对数概率。把第二个平均值对第一个作图，每条规则一条曲线。在保留 token 的平均数相同时，哪条规则抽到的 token 更可能？把你的发现与 :citet:`Nguyen.Baker.Neo.ea.2025` 的结论比较。
-   of tokens the rule keeps, and the log-probability of the drawn token
-   under the untempered model. Plot the second average against the
-   first, one curve per rule. Which rule draws more probable tokens at
-   the same average number of kept tokens? Compare your finding with
-   those of :citet:`Nguyen.Baker.Neo.ea.2025`.
 
-1. [code] **Constant cost per token.** ● `step_fn` re-runs the network over
-   the entire prefix for every generated token, so a $T$-token
-   continuation costs $O(T^2)$ cell
-   updates (:numref:`subsec_cost-of-generation`).
-    1. Write a stateful replacement for `step_fn` that keeps the hidden
-       state of `model.rnn` and consumes only the newest token, so that
-       each call performs one cell update. Verify that `generate` produces
-       the same greedy continuation with both versions.
-    1. Time `generate` for 50, 200, and 800 tokens with both versions.
-       Estimate from the ratios how each time grows with the number of
-       tokens, and explain any departure from the quadratic and linear
-       growth that the count of cell updates predicts.
-    1. Why does the same replacement not carry over directly to
-       `beam_search`, and what bookkeeping would make it work?
+1. [code] **每个 token 的常量代价。** ● `step_fn` 为每个生成的 token 在整个前缀上重跑网络，
+   因此一个 $T$ token 的
+   续写要花 $O(T^2)$ 次单元
+   更新（:numref:`subsec_cost-of-generation`）。
+    1. 写一个有状态的 `step_fn` 替代实现，保留
+       `model.rnn` 的隐状态并只消费最新 token，使
+       每次调用只做一次单元更新。验证 `generate` 用两个版本
+       产出相同的贪心续写。
+    1. 对两个版本分别计时 `generate` 生成 50、200 与 800 token 的续写。
+       从比值估计各自的时间如何随
+       token 数增长，并解释与单元更新次数所预测的二次与线性
+       增长之间的任何偏离。
+    1. 为什么同样的替换不能直接迁移到
+       `beam_search`，什么簿记能让它工作？
 
 [Discussions](https://d2l.discourse.group/t/338)
 
@@ -748,11 +743,11 @@ $$P_\tau(x \mid x_{<t}) = \frac{\exp(o_x / \tau)}{\sum_{x' \in \mathcal{V}} \exp
 
 ::: {.cols .vc}
 ::: {.col}
-- **Head vs. tail structure:** Probabilities decay gently across ranks $1\text{--}100$ ($\approx 0.1 \to 10^{-3}$) before plunging into a 900-token noise tail.
-- **Vertical vs. horizontal cutoffs:**
-  - **Top-$k$ ($k = 20$, magenta dashed):** Fixed vertical wall at rank 20.
-  - **Top-$p$ ($p = 0.9$, green):** Vertical wall placed dynamically where cumulative area reaches $90\%$.
-  - **Min-$p$ ($p_{\min} = 0.05$, red):** Horizontal floor at $5\%$ of the rank-1 peak ($0.05\,P(x_{(1)})$); everything below the bar is pruned.
+- **头与尾的结构：** 概率在名次 $1\text{--}100$ 之间温和衰减（$\approx 0.1 \to 10^{-3}$），随后坠入一个 900 token 的噪声尾部。
+- **竖切对比横切：**
+  - **Top-$k$（$k = 20$，品红虚线）：** 名次 20 处的固定竖墙。
+  - **Top-$p$（$p = 0.9$，绿色）：** 在累积面积达到 $90\%$ 的名次处动态放置竖墙。
+  - **Min-$p$（$p_{\min} = 0.05$，红色）：** 位于第 1 名峰值 $5\%$ 处的水平底线（$0.05\,P(x_{(1)})$）；横线之下的一切都被剪掉。
 :::
 
 ::: {.col .fig}

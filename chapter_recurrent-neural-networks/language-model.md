@@ -321,7 +321,7 @@ for n, model in models.items():
 
 这些数字暴露了拉普拉斯平滑的两个核心缺陷。第一，它把概率质量平均分配给所有未见的后继，忽略每个词在一般意义上有多合理。第二，它不会回退到更短的上下文：一个未见三元组获得的平坦估计，与它最后两个词构成高频二元组还是不合理词对无关。
 
-### Kneser--Ney Smoothing
+### Kneser--Ney 平滑
 :label:`subsec_kneser-ney`
 
 Kneser--Ney 平滑 :cite:`Kneser.Ney.1995`（采用 :citet:`Chen.Goodman.1999` 的插值形式）同时解决了两个缺陷，并称霸基于计数的语言模型二十年。记 $u$ 为 $n-1$ 个 token 的上下文，$w$ 为下一个 token，$u'$ 为丢弃 $u$ 中最旧 token 所得到的更短上下文。该方法结合三个环环相扣的思想。
@@ -713,14 +713,14 @@ $$\textrm{PPL} = \exp\left(-\frac{1}{T}\sum_{t=1}^T \log P(x_t \mid x_{<t})\righ
 ::: {.slide title="拉普拉斯（add-α）平滑及其失效模式"}
 [经典计数平滑]{.kicker}
 
-**Laplace (add-$\alpha$) smoothing** eliminates zero probabilities by adding a pseudocount $\alpha > 0$ to every $n$-gram numerator and $\alpha|\mathcal{V}|$ to the context denominator:
+**拉普拉斯（add-$\alpha$）平滑** 通过给每个 $n$-gram 分子加伪计数 $\alpha > 0$、给上下文分母加 $\alpha|\mathcal{V}|$ 来消除零概率：
 
 $$\hat{P}_\alpha(x_t \mid x_{t-n+1}, \ldots, x_{t-1}) = \frac{N(x_{t-n+1}, \ldots, x_t) + \alpha}{N(x_{t-n+1}, \ldots, x_{t-1}) + \alpha |\mathcal{V}|}$$
 
 @!language-model-perplexity
 
-- **The fluency-versus-perplexity paradox:** Under Laplace smoothing ($\alpha = 0.01$), the trigram, whose generated samples looked most like Wells, suffers the **worst held-out perplexity ($2{,}481.4$ vs. $753.6$ for the bigram)**.
-- **Why Laplace smoothing fails at $n = 3$:** Because $87\%$ of validation trigrams are unseen, Laplace smoothing gives most test positions a near-uniform guess (exactly $1/|\mathcal{V}|$ wherever the two-word context itself is unseen, about half of them), ignoring both general word frequency and the observed bigram context $(x_{t-1})$.
+- **流畅性对比困惑度的悖论：** 在拉普拉斯平滑（$\alpha = 0.01$）下，生成样本最像 Wells 的三元模型却遭受**最差的留出困惑度（三元 $2{,}481.4$ 对比二元 $753.6$）**。
+- **为什么拉普拉斯平滑在 $n = 3$ 失效：** 由于 $87\%$ 的验证三元组未见，拉普拉斯平滑给多数测试位置一个近乎均匀的猜测（凡两词上下文本身未见之处恰为 $1/|\mathcal{V}|$，约占一半），既忽略一般词频也忽略已观测的二元上下文 $(x_{t-1})$。
 :::
 
 ::: {.slide title="插值式 Kneser–Ney：折扣与回退"}

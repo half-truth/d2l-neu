@@ -80,7 +80,7 @@ $$
 
 （$r = 5, w = 1{,}024$ 时在 $n = 8{,}192$ 处约 $27\%$、渐近 $1/6$）。
 
-### Tiles in a Fused Kernel
+### 融合核中的 tile
 
 在稠密 $n \times n$ 矩阵乘法内施加 `window_mask` 仍会计算全部 $n^2$ 个分数。要实现 $O(nw)$ 的时间与内存，实现必须只求值活跃带——例如把查询分组成大小 $w$ 的块、只关注当前与紧邻的前一个键块（共 $2nw$ 个分数）：
 
@@ -147,19 +147,19 @@ print(f'causal:  {tiles_visited(d2l.causal_mask(n), b):.1%} of tiles')
 print(f'window:  {tiles_visited(window_mask(n, w), b):.1%} of tiles')
 ```
 
-![Tiles visited by a fused kernel, for $T = 16$ tile rows. Solid entries are allowed scores, and the faint remainder of a square marks a tile that the mask cuts but the kernel must still visit. The causal mask (left) visits $T(T+1)/2 = 136$ tiles and cuts only the $16$ on the diagonal. The window of width $w = b$ (right) visits the diagonal tile and its left neighbor in each row, $2T - 1 = 31$ tiles, and cuts every one of them.](../img/mdl-attention-window-tiles.svg)
+![融合核访问的 tile，$T = 16$ 个 tile 行。实心条目是允许的分数，方块的浅色余部标记被掩码切开但核仍必须访问的 tile。因果掩码（左）访问 $T(T+1)/2 = 136$ 个 tile，且只切开对角线上的 $16$ 个。宽度 $w = b$ 的滑窗（右）在每一行访问对角 tile 及其左邻，共 $2T - 1 = 31$ 个 tile，且每个都被切开。](../img/mdl-attention-window-tiles.svg)
 :label:`fig_window-tiles`
 
-Both `windowed_attention` and the framework's fused sliding-window kernel
-match the
-dense masked definition up to float32 round-off:
+`windowed_attention` 与框架的融合滑窗核
+的匹配精度都达到
+稠密掩码定义在 float32 舍入误差内的水平：
 
 :begin_tab:`pytorch`
-The fused kernel is `flex_attention` with `create_block_mask`.
+该融合核是带 `create_block_mask` 的 `flex_attention`。
 :end_tab:
 
 :begin_tab:`jax`
-The fused kernel is `dot_product_attention` with `local_window_size=(w - 1, 0)`.
+该融合核是 `dot_product_attention`，取 `local_window_size=(w - 1, 0)`。
 :end_tab:
 
 ```{.python .input #attention-at-scale-a-linear-cost-implementation-2}
@@ -199,13 +199,13 @@ with jax.default_matmul_precision('highest'):
               f'{float(jnp.abs(O - reference).max()):.2e}')
 ```
 
-### Windowed and Dense Kernels Compared
+### 滑窗核与稠密核的对比
 
-With $T = n / 128$ tile rows, the ratio of active causal tiles to active
-windowed tiles ($w = b = 128$) is $T(T + 1) / (2(2T - 1)) \approx T/4$,
-predicting a $64\times$ theoretical tile reduction at $n = 32{,}768$ ($T =
-256$). We benchmark both masks inside the same fused bfloat16 kernel across
-$n \in [512, 32{,}768]$ ($H = 32$ heads, $d_h = 64$):
+取 $T = n / 128$ 个 tile 行，活跃因果 tile 与活跃
+滑窗 tile 的比值（$w = b = 128$）为 $T(T + 1) / (2(2T - 1)) \approx T/4$，
+预示在 $n = 32{,}768$（$T =
+256$）处有 $64\times$ 的理论 tile 削减。我们在同一个融合 bfloat16 核内对两种掩码做基准测试，
+$n \in [512, 32{,}768]$（$H = 32$ 个头，$d_h = 64$）：
 
 ```{.python .input #attention-at-scale-the-price-of-attention-measured}
 %%tab pytorch
@@ -277,10 +277,10 @@ $$
 = \phi(\mathbf{Q})\,\bigl(\phi(\mathbf{K})^\top \mathbf{V}\bigr),
 $$
 
-avoiding the $n \times n$ matrix $\phi(\mathbf{Q})\phi(\mathbf{K})^\top$ in
-favor of a $d_h \times d_v$ summary matrix. Under a causal mask ($s \le t$),
-factoring $\phi(\mathbf{q}_t)^\top$ out of the numerator and denominator sums
-yields
+从而避免 $n \times n$ 矩阵 $\phi(\mathbf{Q})\phi(\mathbf{K})^\top$，
+改用 $d_h \times d_v$ 的摘要矩阵。在因果掩码下（$s \le t$），
+把 $\phi(\mathbf{q}_t)^\top$ 从分子与分母的和式中
+提出来，得到
 
 $$
 \begin{aligned}
@@ -297,10 +297,10 @@ $$
 $$
 :eqlabel:`eq_linear-attn`
 
-Following :citet:`Katharopoulos.Vyas.Pappas.ea.2020`, we choose $\phi(x) =
-\mathrm{elu}(x) + 1 > 0$ elementwise (with a small $\epsilon = 10^{-6}$ in
-the denominator against float32 underflow). The prefix sums $(\mathbf{S}_t,
-\mathbf{z}_t)$ satisfy the linear recurrence
+遵循 :citet:`Katharopoulos.Vyas.Pappas.ea.2020`，我们逐元素地取 $\phi(x) =
+\mathrm{elu}(x) + 1 > 0$（分母中加一个小的 $\epsilon = 10^{-6}$，
+防止 float32 下溢）。前缀和 $(\mathbf{S}_t,
+\mathbf{z}_t)$ 满足线性递推
 
 $$
 \begin{aligned}
@@ -378,9 +378,9 @@ $$
 $$
 :eqlabel:`eq_linear-attn-chunked`
 
-so both intra-chunk attention ($c \times c$) and inter-chunk state propagation
-use dense matrix multiplications in $O(nc(d_h + d_v) + n d_h d_v)$ FLOPs and
-store only $n/c$ chunk states:
+于是块内注意力（$c \times c$）与块间状态传播
+都在 $O(nc(d_h + d_v) + n d_h d_v)$ FLOPs 内使用稠密矩阵乘法，
+且只存储 $n/c$ 个分块状态：
 
 ```{.python .input #attention-at-scale-chunked-computation-1}
 %%tab pytorch
@@ -548,91 +548,91 @@ Softmax 注意力在任何 $N$ 都找到这对。窗口只在配对位于最近 
 
 滑窗注意力把每个查询限制在最近的 $w$ 个键上，把算术降到 $O(nw)$、缓存内存降到 $O(w)$，同时把有效感受野跨 $L$ 层扩展到 $1 + L(w - 1)$ 个 token；现代长上下文模型把这些局部层与周期性全局注意力层交错，以保留单跳检索。在 GPU 上，分块核通过跳过完全被掩码的 $b \times b$ 分数 tile（至多加上边界掩码开销）实现这一加速。线性注意力则走代数路线，用分解相似度核 $\phi(\mathbf{q})^\top \phi(\mathbf{k})$ 取代指数得分，把因果注意力坍缩成固定 $d_h \times d_v$ 矩阵状态上的 $O(n)$ 递推、可并行分块训练。由于固定大小状态配非负特征无法经查询缩放锐化权重、也无法无串扰地存储超过 $O(d_h)$ 个正交键，实用线性注意力架构引入了数据相关的衰减门与混合 softmax 层。
 
-## Exercises
+## 习题
 
-1. [code] **Tiles of a fused kernel.** A fused kernel works on tiles of
-   $b \times b$ scores and skips a tile only if the mask excludes all of it.
-   Let $T = n/b$.
-    1. Show that a causal mask leaves $T(T+1)/2$ of the $T^2$ tiles, and
-       that a window of width $w = kb$, for a whole number $k < T$, leaves
-       $T(k + 1) - k(k + 1)/2$. Check both counts with `tiles_visited`.
-       How does the count change when $w$ is not a multiple of $b$?
-    1. Several documents are packed into one sequence of $n = 2048$ tokens,
-       and the mask combines causality with "same document" as in the
-       masks of :numref:`sec_attention-scoring-functions`. Using
-       `tiles_visited` with $b = 128$, compare four documents of 512 tokens
-       with documents of 1,000, 600, 300, and 148 tokens. Explain why
-       documents whose boundaries do not fall on tile boundaries cost more
-       tiles.
+1. [code] **融合核的 tile。** 融合核以 tile 为单位处理
+   $b \times b$ 的分数，只在掩码把整个 tile 都排除时才跳过它。
+   令 $T = n/b$。
+    1. 证明因果掩码在 $T^2$ 个 tile 中留下 $T(T+1)/2$ 个，且
+       宽度 $w = kb$（$k$ 为小于 $T$ 的整数）的窗口留下
+       $T(k + 1) - k(k + 1)/2$ 个。用 `tiles_visited` 验证这两个计数。
+       当 $w$ 不是 $b$ 的倍数时，计数如何变化？
+    1. 多个文档被打包进同一个长为 $n = 2048$ 个 token 的序列，
+       掩码把因果性与“同一文档”约束结合起来，如同
+       :numref:`sec_attention-scoring-functions` 中的掩码那样。使用
+       `tiles_visited`（$b = 128$），比较四个各 512 token 的文档
+       与长度为 1,000、600、300 和 148 个 token 的文档。解释为什么
+       边界不落在 tile 边界上的文档会耗费更多
+       tile。
 
-1. [code] **The feature map.** The feature map $\phi(x) =
-   \mathrm{elu}(x) + 1$ in `phi` is one choice among many. Compare it with
-   $\phi(x) = \mathrm{relu}(x)$ and $\phi(x) = \exp(x)$, both applied
-   elementwise, on $n = 512$ random queries and keys of width `d_h`.
-    1. For each map, compute the causal linear-attention weight matrix
-       with entries
+1. [code] **特征映射。** 特征映射 $\phi(x) =
+   \mathrm{elu}(x) + 1$（`phi`）只是众多选择之一。将它与
+   $\phi(x) = \mathrm{relu}(x)$ 和 $\phi(x) = \exp(x)$（均按元素
+   应用）在 $n = 512$ 个宽度为 `d_h` 的随机查询和键上比较。
+    1. 对每个特征映射，计算具有如下条目的
+       因果线性注意力权重矩阵
        $$\frac{\phi(\mathbf{q}_t)^\top \phi(\mathbf{k}_s)}{\sum_{s' \leq t} \phi(\mathbf{q}_t)^\top \phi(\mathbf{k}_{s'})}, \qquad s \leq t,$$
-       and measure its maximum absolute difference from the causal softmax
-       weight matrix `d2l.masked_softmax(Q @ K.T / math.sqrt(d_h),
-       d2l.causal_mask(n))`, and the mean entropy of its rows.
-    1. Under which condition on $\mathbf{q}_t$ and the keys
-       $\mathbf{k}_1, \ldots, \mathbf{k}_t$ does the ReLU map produce an
-       undefined row? Derive the probability of this event for row $t$
-       when all entries are independent standard normal, and evaluate it
-       for $t = 1$ at width $64$ and at width $4$.
-    1. The section scaled the queries by $\beta \in \{1, 4, 16\}$ and
-       watched the largest weight. Do the same for the ReLU and exponential
-       maps, measuring the mean row entropy instead. Derive, for each of
-       the three maps, the limit of the normalized weights as
-       $\beta \to \infty$, and explain why none of them becomes one-hot
-       where softmax does.
+       并度量它与因果 softmax 权重矩阵
+       `d2l.masked_softmax(Q @ K.T / math.sqrt(d_h),
+       d2l.causal_mask(n))` 的最大绝对差，以及其各行熵的均值。
+    1. 在 $\mathbf{q}_t$ 与键
+       $\mathbf{k}_1, \ldots, \mathbf{k}_t$ 的什么条件下，ReLU 映射会产生一个
+       未定义的行？推导当所有条目相互独立且服从标准正态分布时，第 $t$ 行
+       发生该事件的概率，并对宽度 $64$ 和宽度 $4$ 在 $t = 1$ 时
+       求出它的值。
+    1. 本节用 $\beta \in \{1, 4, 16\}$ 对查询进行缩放，并观察
+       最大权重的变化。对 ReLU 映射和指数映射做同样的实验，
+       改为度量行熵的均值。对这三种映射，分别推导其
+       归一化权重在 $\beta \to \infty$ 时的极限，并解释为什么
+       它们中没有一个像 softmax 那样
+       变成 one-hot。
    :exlabel:`ex_attention-at-scale-feature-map`
 
-1. **An exact feature map.** ● The softmax kernel $K(\mathbf{q},
-   \mathbf{k}) = \exp(\mathbf{q}^\top \mathbf{k} / \sqrt{d_h})$ also
-   factorizes, but only with infinitely many features.
-    1. Expand $K$ in its Taylor series, and show that the degree-$p$
-       term equals $\phi_p(\mathbf{q})^\top \phi_p(\mathbf{k})$ for a
-       feature map $\phi_p$ of dimension $d_h^p$ built from the $p$-fold
-       tensor product of its argument.
-    1. Truncate the series after degree $2$. Show that the truncated kernel
-       is positive for every pair of $\mathbf{q}$ and $\mathbf{k}$, so the
-       normalizer of :eqref:`eq_linear-attn` cannot vanish, and give the
-       dimension of the feature map that concatenates $\phi_0$, $\phi_1$,
-       and $\phi_2$. For $d_h = 64$ and values of width $64$, compute the
-       size of the state $(\mathbf{S}, \mathbf{z})$ in single precision and
-       the length $n$ at which the key--value cache of a softmax head
-       reaches the same size. A truncation of this kind is the feature map
-       of Based :cite:`Arora.Eyuboglu.Zhang.ea.2024`.
-    1. Take as given that the $n \times n$ matrix with entries
-       $K(\mathbf{x}_i, \mathbf{x}_j)$ is positive definite for
-       distinct $\mathbf{x}_1, \ldots, \mathbf{x}_n$. Show that no feature
-       map of dimension $D < n$ reproduces $K$ exactly on these points
-       when queries and keys coincide.
+1. **一个精确的特征映射。** ● softmax 核 $K(\mathbf{q},
+   \mathbf{k}) = \exp(\mathbf{q}^\top \mathbf{k} / \sqrt{d_h})$ 也可以
+   分解，但需要无穷多个特征。
+    1. 将 $K$ 展开为 Taylor 级数，并证明次数为 $p$
+       的项等于 $\phi_p(\mathbf{q})^\top \phi_p(\mathbf{k})$，其中特征映射
+       $\phi_p$ 的维数为 $d_h^p$，由其参数的 $p$ 重
+       张量积构成。
+    1. 在次数 $2$ 之后截断该级数。证明截断后的核
+       对每一对 $\mathbf{q}$ 和 $\mathbf{k}$ 都是正的，所以
+       :eqref:`eq_linear-attn` 的归一化子不会消失，并给出拼接 $\phi_0$、$\phi_1$、
+       和 $\phi_2$ 所得特征映射的维数。取 $d_h = 64$、值的宽度为 $64$，计算
+       单精度下状态 $(\mathbf{S}, \mathbf{z})$ 的大小，以及
+       softmax 头的键--值缓存达到同样大小时
+       的长度 $n$。这类截断
+       正是
+       Based :cite:`Arora.Eyuboglu.Zhang.ea.2024` 的特征映射。
+    1. 设由元素 $K(\mathbf{x}_i, \mathbf{x}_j)$ 组成的 $n \times n$ 矩阵在
+       $\mathbf{x}_1, \ldots, \mathbf{x}_n$ 互不相同时为正定矩阵，
+       将其作为已知条件。证明当查询与键重合时，
+       没有任何维数 $D < n$ 的特征
+       映射能在这些点上精确再现 $K$。
 
-1. [code] **A decaying state.** ● Give the state of
-   :eqref:`eq_linear-attn-recurrence` a scalar decay $\gamma \in (0, 1)$,
+1. [code] **衰减状态。** ● 给
+   :eqref:`eq_linear-attn-recurrence` 的状态加上标量衰减 $\gamma \in (0, 1)$，
    $$\mathbf{S}_t = \gamma\, \mathbf{S}_{t-1} + \phi(\mathbf{k}_t)\,\mathbf{v}_t^\top, \qquad \mathbf{z}_t = \gamma\, \mathbf{z}_{t-1} + \phi(\mathbf{k}_t).$$
-    1. Show that the parallel form now weights the contribution of position
-       $s$ to the output at $t$ by $\gamma^{t-s}$, and implement it by
-       rescaling the cumulative sums of `linear_attention_parallel` with
-       powers of $\gamma$.
-    1. Add the decay to `linear_attention_recurrent`, and verify that the
-       two forms agree for $n = 512$ and $\gamma = 0.99$.
-    1. The rescaling multiplies position $s$ by $\gamma^{-s}$ before the
-       cumulative sum. For which $n$ does this overflow single precision at
-       $\gamma = 0.9$ and at $\gamma = 0.5$?
-    1. Add the decay to `linear_attention_chunked`: rescale each position
-       relative to the start of its chunk, and carry the state from one
-       chunk to the next with the decayed recurrence. Show that no factor
-       larger than $\gamma^{-c}$ appears, run the result for $\gamma = 0.5$,
-       $n = 512$, and $c = 64$, and compare it with the recurrent form.
-    1. Compute the lag at which the weight $\gamma^{t-s}$ falls below
-       $0.01$ for $\gamma = 0.99$. A task requires recalling one token
-       from $2000$ positions back, while the tokens in between are filler.
-       Explain why no fixed $\gamma$ serves both that token and the
-       filler, and what a decay computed from each token's own input could
-       do instead.
+    1. 证明并行形式现在把位置 $s$ 对 $t$ 处输出的贡献
+       按 $\gamma^{t-s}$ 加权，并通过把 `linear_attention_parallel` 的累积和
+       按 $\gamma$ 的幂
+       重新缩放来实现它。
+    1. 把衰减加进 `linear_attention_recurrent`，并验证当 $n = 512$ 与
+       $\gamma = 0.99$ 时两种形式的结果一致。
+    1. 这种重新缩放在累积求和之前把位置 $s$ 乘上 $\gamma^{-s}$。在
+       $\gamma = 0.9$ 与 $\gamma = 0.5$ 时，$n$ 取多少会使
+       单精度溢出？
+    1. 把衰减加进 `linear_attention_chunked`：将每个位置相对于其分块
+       起点重新缩放，并用带衰减的递推把状态从一个
+       分块带到下一个分块。证明不会出现大于 $\gamma^{-c}$ 的因子，在
+       $\gamma = 0.5$、
+       $n = 512$、$c = 64$ 下运行结果，并与循环形式比较。
+    1. 计算当 $\gamma = 0.99$ 时权重 $\gamma^{t-s}$ 跌破
+       $0.01$ 的滞后量。某任务需要回想 $2000$ 个位置之前的一个词元，
+       而中间的词元都是填充。
+       解释为什么没有任何固定 $\gamma$ 能同时兼顾该词元与
+       填充词元，以及由每个词元自身的输入计算出的衰减
+       可以做什么。
    :exlabel:`ex_attention-at-scale-decaying-state`
 
 [Discussions](https://d2l.discourse.group/t/36882)
@@ -643,7 +643,7 @@ Softmax 注意力在任何 $N$ 都找到这对。窗口只在配对位于最近 
 ::: {.cover}
 [Dive into Deep Learning · §10.6]{.kicker}
 
-Windowed, Sparse, and Linear Attention<br>**滑窗掩码 · 多跳感受野 · tile 稀疏性 · 核化线性注意力 · 循环与分块形式**
+滑窗、稀疏与线性注意力<br>**滑窗掩码 · 多跳感受野 · tile 稀疏性 · 核化线性注意力 · 循环与分块形式**
 :::
 :::
 

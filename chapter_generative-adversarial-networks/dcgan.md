@@ -233,7 +233,7 @@ X = net_G(jnp.zeros((2, 100)))
 print(X.shape, net_D(X).shape)
 ```
 
-### Training with the Classic Loss
+### 经典损失下的训练
 
 :numref:`sec_basic_gan` 中的循环 `d2l.train_gan` 交替进行评价器的 logistic 回归步骤与生成器的非饱和步骤，可直接用于图像而无须改动。我们采用 DCGAN 设置，但使用更大的小批量，即 256 张图像而非论文中的 128 张：学习率 $2 \cdot 10^{-4}$，$\beta_1 = 0.5$，卷积核从 $\mathcal{N}(0, 0.02^2)$ 中抽取。批量归一化的缩放从 $\mathcal{N}(1, 0.02^2)$ 开始，偏置从零开始，与作者发布的代码一致。
 
@@ -1164,7 +1164,7 @@ DCGAN 通过转置卷积和带步幅的卷积、批量归一化、小方差权�
 ::: {.cover}
 [Dive into Deep Learning · §16.5]{.kicker}
 
-Deep Convolutional GANs and Architectural Stabilization<br>**转置卷积 · DCGAN 约定 · EMA 与批量归一化重校准 · 无归一化 R3GAN 骨干网络 · FID、KID 与精确率/召回率**
+深度卷积 GAN 与架构稳定化<br>**转置卷积 · DCGAN 约定 · EMA 与批量归一化重校准 · 无归一化 R3GAN 骨干网络 · FID、KID 与精确率/召回率**
 :::
 :::
 

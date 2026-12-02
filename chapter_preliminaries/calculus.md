@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Calculus
+# 微积分
 :label:`sec_calculus`
 
 在古希腊，阿基米德通过内接边数 $n \to \infty$ 的正多边形来计算圆的面积（:numref:`fig_circle_area`）：当三角形越来越薄时，其高趋近于 $r$，其底边之和趋近于周长 $2\pi r$，从而面积为 $\frac{1}{2} r (2\pi r) = \pi r^2$。在小步长的极限下用简单的线性片段逼近弯曲的量，正是积分计算与*微分计算*共同的源头。
@@ -54,9 +54,9 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Derivatives
+## 导数
 
-### The Derivative as a Limit
+### 作为极限的导数
 
 设想一个单参数模型对每个样本都预测常数 $w$，我们在标签为 $1$、$1$、$0$ 的三个训练样本上评估它。对平方误差求和得到
 
@@ -91,7 +91,7 @@ $$f'(x) = \lim_{h \rightarrow 0} \frac{f(x+h) - f(x)}{h}.$$
 ![0–1 误差（预测错为 $1$，对为 $0$）与一条平滑的代理损失，横轴是分数 $z$，分类器正确时 $z$ 为正。0–1 误差在其跳变两侧都平坦，斜率毫无信息；代理损失处处下斜，告诉参数该往哪个方向移动。](../img/calculus-surrogate-loss.svg)
 :label:`fig_calc_surrogate`
 
-### Rules of Differentiation
+### 求导法则
 
 给定 $y = f(x)$，我们记 $f'(x) = y' = \frac{dy}{dx} = \frac{df}{dx} = \frac{d}{dx} f(x) = Df(x)$。常用的初等导数有
 
@@ -116,7 +116,7 @@ $$
 ![矩形面积视角下的乘积法则。当 $x$ 增大 $h$ 时，边 $f(x)$ 与 $g(x)$ 分别增大约 $f'(x) h$ 与 $g'(x) h$，面积增加了两条细带和一个面积为 $f'(x) g'(x) h^2$ 的角，后者在 $h$ 很小时可以忽略。](../img/calculus-product-rule.svg)
 :label:`fig_calc_product_rule`
 
-### First-Order Linear Approximation and Minima
+### 一阶线性近似与极小点
 
 把 $\frac{f(x+h) - f(x)}{h} \approx f'(x)$ 两边乘以 $h$，得到*一阶线性近似*
 
@@ -131,10 +131,10 @@ d2l.plot(w, [loss(w), 2 * w - 1], 'w', 'L(w)',
          legend=['L(w)', 'tangent at w = 1'])
 ```
 
-## Partial Derivatives and Gradients
+## 偏导数与梯度
 :label:`subsec_calculus-grad`
 
-### Partial Derivatives
+### 偏导数
 
 现在给三样本问题配上标量输入 $0$、$1$、$2$，标签为 $1$、$1$、$0$，并拟合仿射线 $w_1 + w_2 \cdot \textrm{input}$：
 
@@ -181,7 +181,7 @@ numerical_gradient(line_loss, w)
 
 注意 `numerical_gradient` 对 $n$ 个参数需要额外求值 $n$ 次 $f$，当 $n = 10^8$ 时代价将难以承受。
 
-### Numerical Precision Limits of Finite Differences
+### 有限差分的数值精度极限
 
 当 $h$ 太小时，有限差分还会受到浮点抵消的影响。在有限精度下（`float64` 的机器精度 $\epsilon \approx 2.2 \times 10^{-16}$，`float32` 的 $\epsilon \approx 1.2 \times 10^{-7}$），相减两个近乎相等的数 $f(x+h) - f(x)$ 会抵消掉前导有效数字（*灾难性抵消*），并把约 $\epsilon$ 的舍入残差除以 $h$。于是*截断误差*（$\propto h$）与*舍入误差*（$\propto \epsilon / h$）相互竞争：
 
@@ -227,7 +227,7 @@ d2l.plot(h, [quotient_error(loss, 1, 2, h), quotient_error(loss, 1, 2, h32),
 
 平衡 $3h \approx \epsilon / h$ 把最优步长放在 $h^* \approx \sqrt{\epsilon / 3}$，损失一半的有效数字（`float64` 下在 $h \approx 10^{-8}$ 处最佳误差约 $10^{-8}$；`float32` 下在 $h \approx 10^{-4}$ 处约 $10^{-4}$）。经由链式法则的解析求导同时避开了 $O(n)$ 的开销和 $\sqrt{\epsilon}$ 的精度损失；`float64` 有限差分只留给单元测试中的梯度检查。
 
-### The Gradient and Steepest Descent
+### 梯度与最陡下降
 
 把 $f: \mathbb{R}^n \to \mathbb{R}$ 的全部 $n$ 个偏导数拼接起来，就构成*梯度*向量 $\nabla_{\mathbf{x}} f(\mathbf{x}) = (\frac{\partial f}{\partial x_1}, \ldots, \frac{\partial f}{\partial x_n})^\top$（与 $\mathbf{x}$ 同形），它把 :eqref:`eq_calculus-linear-1d` 推广到同时扰动 $\mathbf{h} \in \mathbb{R}^n$ 的情形：
 
@@ -241,7 +241,7 @@ $$f(\mathbf{x} + \mathbf{h}) \approx f(\mathbf{x}) + \nabla f(\mathbf{x})^\top \
 
 这就引出了*梯度下降* $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$：从 $\mathbf{w} = (1, 0)$、学习率 $\eta = 0.1$ 出发，一步移到 $(1, 0) - 0.1(2, 4) = (0.8, -0.4)$，损失从 $1.0$ 降到 $0.4$。为什么最陡下降在 :numref:`fig_calc_gradient_field` 中跨越山谷锯齿前进，而不是直指全局极小点 $\mathbf{w}^* = (7/6, -1/2)$？因为"最陡"是按单位欧氏步长 $\|\mathbf{h}\|_2$ 度量的，而它依赖于每个坐标的单位：拉伸某一特征轴会使其等高线变平，并使 $-\nabla L$ 偏离极小点——这正是实践中特征标准化（:numref:`sec_pandas`）与曲率预处理（:numref:`chap_optimization`）如此重要的原因。
 
-### Matrix Calculus Identities
+### 矩阵微积分恒等式
 
 三条向量梯度恒等式（:numref:`sec_mdl-matrix-calculus`）让我们无需展开坐标即可对向量表达式求导：
 
@@ -260,7 +260,7 @@ $$\nabla L(\mathbf{w}) = 2\mathbf{X}^\top \mathbf{X} \mathbf{w} - 2\mathbf{X}^\t
 
 换言之，梯度的每个分量是 $\mathbf{X}$ 的对应特征列与残差向量 $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ 的点积的两倍；在最优值 $\nabla L(\mathbf{w}^*) = \mathbf{0}$ 处，预测误差与每个特征都正交。
 
-## The Chain Rule
+## 链式法则
 :label:`subsec_calculus-chain-rule`
 
 深度网络组合许多嵌套的层 $y = f_L(f_{L-1}(\cdots f_1(\mathbf{x})\cdots))$；对复合函数求导而不展开它们，靠的是*链式法则*。
@@ -286,29 +286,29 @@ X.T @ grad_r     # backward: gradient with respect to w
 
 *前向传播*计算 $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y}$ 与 $L = \mathbf{r}^\top\mathbf{r}$；*反向传播*（*backpropagation*）把 $2\mathbf{r}$ 乘以 $\mathbf{X}^\top$，以约一次前向求值的代价计算出关于所有参数的精确梯度。在 :numref:`sec_autograd` 中，我们将把这个机械的反向传播交给框架的自动微分引擎。
 
-## Summary
+## 小结
 
 导数 $f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}$ 给出切线的斜率和局部线性近似 $f(x+h) \approx f(x) + f'(x)h$。对 $f: \mathbb{R}^n \to \mathbb{R}$，梯度 $\nabla_{\mathbf{x}} f(\mathbf{x})$ 汇集全部偏导数，满足 $f(\mathbf{x}+\mathbf{h}) \approx f(\mathbf{x}) + \nabla f(\mathbf{x})^\top \mathbf{h}$，并指向最陡上升方向（垂直于水平集），由此引出梯度下降 $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$。与需要 $O(n)$ 次求值、且因灾难性抵消损失精度（约 $\sqrt{\epsilon}$）的有限差分不同，多变量链式法则 $\nabla_{\mathbf{x}} z = \mathbf{J}^\top \nabla_{\mathbf{u}} z$ 在单次反向传播中把精确梯度从损失一路传播到所有参数（*反向传播*）。
 
-## Exercises
+## 练习
 
-1. **Differentiating $x^x$ when both base and exponent vary.** For $x > 0$, consider the function $f(x) = x^x$, in which $x$ appears in both the base and the exponent.
-    1. Explain why applying the power rule alone (treating the exponent as constant to get $x \cdot x^{x-1} = x^x$) and applying the exponential rule alone (treating the base as constant to get $x^x \log x$) are both incorrect.
-    1. Rewrite $x^x = e^{x \log x}$ and apply the chain rule and product rule to find $f'(x)$. Notice that the true derivative is the *sum* of the two naive answers from Part 1; explain why this happens using the two-variable chain rule applied to $g(u, v) = u^v$ along $u = x, v = x$.
+1. **对 $x^x$ 求导：底数与指数同时变化。** 对 $x > 0$，考虑函数 $f(x) = x^x$，其中 $x$ 同时出现在底数与指数中。
+    1. 解释为什么单独使用幂法则（把指数视为常数，得到 $x \cdot x^{x-1} = x^x$）与单独使用指数法则（把底数视为常数，得到 $x^x \log x$）都不正确。
+    1. 改写 $x^x = e^{x \log x}$，并应用链式法则与乘积法则求出 $f'(x)$。注意，真正的导数是第 1 小问中两个朴素答案的*和*；把二变量链式法则沿 $u = x, v = x$ 应用到 $g(u, v) = u^v$，解释为什么会出现这种情况。
 
-1. **Why squared error yields the mean and absolute error yields the median.** Suppose a single-parameter model predicts the constant value $w \in \mathbb{R}$ for $n$ training examples with scalar labels $y_1, \ldots, y_n$.
-    1. Differentiate the sum of squared errors $L_2(w) = \sum_{i=1}^n (w - y_i)^2$ with respect to $w$, set the derivative to zero, and prove that the unique minimizer is the sample *mean* $w^* = \frac{1}{n}\sum_{i=1}^n y_i$.
+1. **为什么平方误差给出均值而绝对误差给出中位数。** 设单参数模型对 $n$ 个训练样本预测常数值 $w \in \mathbb{R}$，其标量标签为 $y_1, \ldots, y_n$。
+    1. 对平方误差之和 $L_2(w) = \sum_{i=1}^n (w - y_i)^2$ 关于 $w$ 求导，令导数为零，证明唯一极小点是样本*均值* $w^* = \frac{1}{n}\sum_{i=1}^n y_i$。
     1. 现在考虑绝对误差之和 $L_1(w) = \sum_{i=1}^n |w - y_i|$。证明在任一不等于标签 $y_i$ 的点 $w$ 处，导数 $L_1'(w)$ 等于严格小于 $w$ 的标签个数减去严格大于 $w$ 的标签个数。$L_1'(w)$ 在哪些 $w$ 值处不存在？由此得出结论：$L_1(w)$ 被 $\{y_1, \ldots, y_n\}$ 的任一样本*中位数*最小化。
     1. 对四个标签 $\{1, 1, 0, 10\}$，计算 $L_2$ 极小点（均值）与 $L_1$ 极小点（中位数）。若离群标签 $10$ 被污染为 $100$，两个极小点各发生什么变化？
 
-1. **Gradient of the Euclidean norm.** 对任意非零向量 $\mathbf{x} \neq \mathbf{0}$，计算未平方的欧氏范数 $f(\mathbf{x}) = \|\mathbf{x}\|_2 = \sqrt{\sum_{i=1}^n x_i^2}$ 的梯度 $\nabla_{\mathbf{x}} f(\mathbf{x})$，并验证在其存在的每一点处 $\|\nabla_{\mathbf{x}} f(\mathbf{x})\|_2 = 1$。在原点 $\mathbf{x} = \mathbf{0}$ 处梯度发生了什么，为什么？
+1. **欧氏范数的梯度。** 对任意非零向量 $\mathbf{x} \neq \mathbf{0}$，计算未平方的欧氏范数 $f(\mathbf{x}) = \|\mathbf{x}\|_2 = \sqrt{\sum_{i=1}^n x_i^2}$ 的梯度 $\nabla_{\mathbf{x}} f(\mathbf{x})$，并验证在其存在的每一点处 $\|\nabla_{\mathbf{x}} f(\mathbf{x})\|_2 = 1$。在原点 $\mathbf{x} = \mathbf{0}$ 处梯度发生了什么，为什么？
 
-1. **Step-size stability of gradient descent.** 考虑用梯度下降更新 $\mathbf{x}_{k+1} = \mathbf{x}_k - \eta \nabla f(\mathbf{x}_k)$（学习率 $\eta > 0$）来最小化各向同性的二次碗 $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$。
+1. **梯度下降的步长稳定性。** 考虑用梯度下降更新 $\mathbf{x}_{k+1} = \mathbf{x}_k - \eta \nabla f(\mathbf{x}_k)$（学习率 $\eta > 0$）来最小化各向同性的二次碗 $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$。
     1. 从 $\mathbf{x}_0 = (1, 1)^\top$ 出发，对三种学习率 $\eta = 0.1$、$\eta = 1.0$、$\eta = 2.0$，分别计算一步后的 $\mathbf{x}_1$ 与新的目标值 $f(\mathbf{x}_1)$。
     1. 用 $\mathbf{x}_k$ 与 $\eta$ 写出 $\mathbf{x}_{k+1}$ 的闭式表达。对哪些学习率 $\eta > 0$，梯度下降一步能从任意非零起点 $\mathbf{x}_k \neq \mathbf{0}$ 严格降低 $f(\mathbf{x})$？哪个特殊的 $\eta$ 值能一步直接跳到全局极小点 $\mathbf{x}^* = \mathbf{0}$？当 $\eta > 1$ 时会发生什么？
     1. 刻画梯度下降一步后参数向量不变（$\mathbf{x}_{k+1} = \mathbf{x}_k$）的驻点 $\mathbf{x}$——既对 $f(\mathbf{x}) = \|\mathbf{x}\|_2^2$，也对一般可微目标 $f$。
 
-1. [code] **Central differences versus forward differences.** ● 本节分析的单侧*前向差分* $\frac{f(x+h) - f(x)}{h}$ 的截断误差为 $O(h)$。对称的*中心差分*
+1. [code] **中心差分与前向差分。** ● 本节分析的单侧*前向差分* $\frac{f(x+h) - f(x)}{h}$ 的截断误差为 $O(h)$。对称的*中心差分*
 
    $$\frac{f(x+h) - f(x-h)}{2h}$$
 
@@ -316,7 +316,7 @@ X.T @ grad_r     # backward: gradient with respect to w
     1. 对 $w = 1$ 处的二次损失 $L(w) = 3w^2 - 4w + 2`，在同一组 log–log 坐标轴上画出前向差分与中心差分的误差曲线。为什么在二次函数上，即使 $h = 10^{-1}$ 很大，中心差分的误差也直接降到机器精度（约 $10^{-16}$）？
     1. 现在在非二次函数 $f(x) = e^x$（在 $x = 0$ 处，$f'(0) = 1$）上重复这一比较。比较中心差分曲线在大 $h$ 处截断段的斜率与斜率为 1 的前向差分段，指出每种方法的最优步长 $h^*$ 与可达到的最小误差，并利用泰勒展开 $e^{\pm h} = 1 \pm h + \frac{h^2}{2} \pm \frac{h^3}{6} + \cdots$ 解释二者。
 
-1. [code] **Gradient checking in `float64` versus `float32`.** ● 尽管有限差分对训练而言太慢，中心有限差分却是单元测试手推梯度或自定义核函数梯度的黄金标准。
+1. [code] **`float64` 与 `float32` 中的梯度检查。** ● 尽管有限差分对训练而言太慢，中心有限差分却是单元测试手推梯度或自定义核函数梯度的黄金标准。
     1. 编写函数 `central_gradient(f, x, h=1e-5)`，用中心差分估计 $f: \mathbb{R}^n \to \mathbb{R}$ 的 $\nabla f(\mathbf{x})$。在 `float64` 下，用它在随机*非对称* $5 \times 5$ 矩阵 $\mathbf{A}$ 和随机向量 $\mathbf{x} \in \mathbb{R}^5$ 上检验二次型梯度恒等式 $\nabla_{\mathbf{x}}(\mathbf{x}^\top \mathbf{A} \mathbf{x}) = (\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$，并报告五个坐标上的最大相对误差。
     1. 现在用*有 bug 的*公式 $2\mathbf{A}\mathbf{x}$（忘记 $\mathbf{A}$ 不对称时的常见错误）重复同一检验。此时相对误差有多大？
     1. 最后，用框架张量在 32 位 `float32` 下、对 $h \in \{10^{-1}, 10^{-2}, \ldots, 10^{-6}\}$ 重复正确公式 $(\mathbf{A} + \mathbf{A}^\top)\mathbf{x}$ 的检验。哪个 $h$ 在 `float32` 下达到最小相对误差？它为何不同于前向差分的最优值 $h^* \approx 10^{-4}$？在 `float32` 下，哪个相对误差阈值能干净地区分正确与有 bug 的梯度实现？
@@ -343,11 +343,11 @@ X.T @ grad_r     # backward: gradient with respect to w
 ::: {.cover}
 [Dive into Deep Learning · §1.4]{.kicker}
 
-Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>**局部线性近似 · 切线斜率 · 最陡下降 · 计算图 · 有限差分的极限**
+微分：导数、梯度、雅可比与链式法则<br>**局部线性近似 · 切线斜率 · 最陡下降 · 计算图 · 有限差分的极限**
 :::
 :::
 
-::: {.slide title="Why Calculus Drives Learning: The Compass of Optimization"}
+::: {.slide title="微积分为何驱动学习：优化的罗盘"}
 [动机]{.kicker}
 
 ::: {.cols .vc}
@@ -362,7 +362,7 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 :::
 
-::: {.slide title="From Secant Slopes to the Derivative"}
+::: {.slide title="从割线斜率到导数"}
 [单变量微积分]{.kicker}
 
 ::: {.cols .vc}
@@ -380,7 +380,7 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 :::
 
-::: {.slide title="Visualizing the Tangent Line as a Local Linear Approximation"}
+::: {.slide title="把切线可视化为局部线性近似"}
 [局部线性]{.kicker}
 
 ::: {.cols .vc}
@@ -399,7 +399,7 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 :::
 
-::: {.slide title="Elementary Differentiation Rules and the Product Rule"}
+::: {.slide title="基本求导法则与乘积法则"}
 [解析求导]{.kicker}
 
 ::: {.cols .vc}
@@ -420,7 +420,7 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 :::
 
-::: {.slide title="Partial Derivatives: Slicing a Multivariate Surface"}
+::: {.slide title="偏导数：切分多变量曲面"}
 [多变量微积分]{.kicker}
 
 ::: {.cols .vc}
@@ -438,7 +438,7 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 :::
 
-::: {.slide title="The Gradient Vector: Steepest Ascent, Descent, and Level Curves"}
+::: {.slide title="梯度向量：最陡上升、下降与水平曲线"}
 [梯度几何]{.kicker}
 
 ::: {.cols .vc}
@@ -456,7 +456,7 @@ Differential Calculus: Derivatives, Gradients, Jacobians, and the Chain Rule<br>
 :::
 :::
 
-::: {.slide title="Multivariate Linear Approximation and the Gradient Descent Step"}
+::: {.slide title="多变量线性近似与梯度下降步"}
 [一阶优化]{.kicker}
 
 同时扰动全部 $n$ 个坐标 $\boldsymbol{\epsilon} \in \mathbb{R}^n$，把每个轴上的线性变化加总起来：
@@ -478,7 +478,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="The Multivariate Chain Rule and Computation DAGs"}
+::: {.slide title="多变量链式法则与计算 DAG"}
 [复合与 DAG]{.kicker}
 
 ::: {.cols .vc}
@@ -496,7 +496,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="Worked Example: Summing Parallel Paths on a Computation DAG"}
+::: {.slide title="实战示例：在计算 DAG 上累加并行路径"}
 [多变量链式法则实战]{.kicker}
 
 ::: {.cols .vc}
@@ -515,7 +515,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="Matrix Calculus Identities and Vector-Valued Jacobians"}
+::: {.slide title="矩阵微积分恒等式与向量值雅可比"}
 [向量与矩阵微积分]{.kicker}
 
 | 表达式 | 函数 $f(\mathbf{x})$ | 梯度 / 雅可比 | 深度学习应用 |
@@ -531,7 +531,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="From Chain Rule to Backpropagation: Vector–Jacobian Products"}
+::: {.slide title="从链式法则到反向传播：向量–雅可比积"}
 [前向与反向传播]{.kicker}
 
 ::: {.cols .vc}
@@ -548,7 +548,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="Why Not Just Use Numerical Finite Differences?"}
+::: {.slide title="为什么不直接用数值有限差分？"}
 [数值 vs. 解析微分]{.kicker}
 
 ::: {.cols .vc}
@@ -567,7 +567,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="Concept Check: Gradients, Level Curves, and the Chain Rule"}
+::: {.slide title="概念检验：梯度、水平曲线与链式法则"}
 [检验理解]{.kicker}
 
 1. **梯度几何：** 在 $\mathbf{x} = (1, 2)$ 处 $\nabla f(\mathbf{x}) = [3, -4]^\top`。**最陡下降**的单位向量 $\mathbf{u}^*$、变化率 $D_{\mathbf{u}^*} f(\mathbf{x})$ 以及与水平曲线相切的向量分别是什么？
@@ -583,7 +583,7 @@ $$f(\mathbf{x} + \boldsymbol{\epsilon}) \approx f(\mathbf{x}) + \nabla_{\mathbf{
 :::
 :::
 
-::: {.slide title="Summary: Calculus Objects, Shapes, Geometry, and Optimization Roles"}
+::: {.slide title="小结：微积分对象、形状、几何与优化角色"}
 [要点回顾]{.kicker}
 
 | 微积分对象 | 公式 | 形状 | 几何意义 | 深度学习角色 |

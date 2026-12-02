@@ -1,11 +1,11 @@
-# From Fully Connected Layers to Convolutions
+# 从全连接层到卷积
 :label:`sec_why-conv`
 
 :numref:`chap_perceptrons` 中的多层感知机把每张图像展平成无序的数字向量：这对表格数据是合适的，但对图像却是浪费，因为展平丢弃了"哪些像素相邻"的信息。在一张一百万像素（$1000 \times 1000$）的灰度照片上，即使一个不起眼的 1,000 单元隐藏层也需要 $10^6 \times 10^3 = 10^9$ 个权重（fp32 下 4 GB），而一幅全分辨率的 $1000 \times 1000$ 隐藏映射则需求 $10^{12}$ 个权重。然而，自然图像与任意的百万维向量毫无相似之处：相邻像素高度相关（*局部性*），而且胡须这类视觉特征无论出现在画面何处，含义都相同（*平移等变性*）。
 
 如果我们把这两条几何原则直接施加在把二维像素网格映射到二维隐藏网格的稠密层上，会发生什么？仅平移等变性就能把 $10^{12}$ 个权重削减到约 $4 \times 10^6$，再把每个隐藏单元限制在小的局部邻域内，权重进一步降到几百个。同时经受住这两条约束的，正是一个*卷积层*。
 
-## Equivariance and Invariance
+## 等变性与不变性
 
 儿童游戏"找哇蜘"（:numref:`img_waldo`）恰好刻画了视觉感知的挑战。每个热闹的场景都充满干扰，哇蜘藏在某个出乎意料的地方，然而*哇蜘长什么样*并不取决于*他站在哪里*。因此我们可以让一个哇蜘检测器在整幅图像上滑动，在每一个位置用完全相同的规则给每个小窗口打分。现代目标检测
 :cite:`Girshick.Donahue.Darrell.ea.2014` 与语义分割
@@ -37,7 +37,7 @@ $$
 注意这种清晰的分工：*等变性*保留模式*出现的位置*，而*不变性*丢弃位置。哇蜘检测器应当是等变的，使其得分图在场景中追踪哇蜘；而回答"这张图里有没有哇蜘"的是非问题应当是不变的，这可以在最后通过对等变映射做空间聚合（例如取最大值）来实现。
 
 
-## Constraints on the Fully Connected Layer
+## 全连接层的约束
 
 在一维情形下两条约束变得一目了然，因为整个权重矩阵都画得出来。考虑一个八样本信号 $x_0, \ldots, x_7$，由全连接层映射到八个隐藏单元，
 $h_i = u_i + \sum_k W_{i,k} x_k$。其 $8 \times 8$ 权重矩阵有 64 个独立条目，如 :numref:`fig_why_conv_weight_sharing` 的面板 (a) 所示。
@@ -60,29 +60,29 @@ $$[\mathbf{H}]_{i, j} = [\mathbf{U}]_{i, j} + \sum_a \sum_b [\mathsf{V}]_{i, j, 
 
 这里 $a$ 与 $b$ 取遍正负偏移。这次重新标记纯属记法上的：我们只是沿着对角线读取 $\mathsf{W}$，还没有削减参数。在 $1000 \times 1000$ 图像映射到 $1000 \times 1000$ 隐藏网格时，这一层仍然需要 $10^6 \times 10^6 = 10^{12}$ 个权重。
 
-### Translation Equivariance
+### 平移等变性
 
-Just as in one dimension, a layer of the form :eqref:`eq_mlp_fourth_order` is
-translation equivariant if and only if its weights and bias are independent of
-location $(i, j)$. Checking that shared weights yield equivariance takes one
-line; the converse is what makes convolution unavoidable, since equivariance leaves no
-other linear option.
+与一维情形一样，:eqref:`eq_mlp_fourth_order` 形式的层是
+平移等变的，当且仅当其权重与偏置与位置
+$(i, j)$ 无关。验证共享权重给出等变性只需
+一行；而逆命题正是卷积不可避免的原因，因为等变性不留下
+任何其他线性选择。
 
-To handle boundaries cleanly (where a shift pushes pixels off the edge of a
-finite frame), we embed the image on an infinite grid padded with zeros outside
-its support so no information ever leaves the grid. On finite images,
-equivariance holds strictly away from borders, a detail we address in
+为了干净地处理边界（平移会把像素推到
+有限画面的边缘之外），我们把图像嵌入一个无限网格，在其
+支撑集之外以零填充，这样信息永远不会离开网格。在有限图像上，
+等变性严格来说只在远离边界处成立，这个细节留待
 :numref:`sec_padding`.
 
-**Proposition.** Let the input (with finitely many nonzero pixels) and the
-hidden representation live on the infinite grid. The layer
-:eqref:`eq_mlp_fourth_order` is translation equivariant for every shift $v$ if
-and only if there exist a scalar $u$ and a matrix $\mathbf{K}$ such that
-$[\mathbf{U}]_{i,j} = u$ and $[\mathsf{V}]_{i,j,a,b} = [\mathbf{K}]_{a,b}$ for
-all $i, j, a, b$.
+**命题。** 设输入（只有有限个非零像素）与
+隐藏表示都定义在无限网格上。层
+:eqref:`eq_mlp_fourth_order` 对每个平移 $v$ 都是平移等变的，当且仅当
+存在标量 $u$ 与矩阵 $\mathbf{K}$，使得
+$[\mathbf{U}]_{i,j} = u$ 且 $[\mathsf{V}]_{i,j,a,b} = [\mathbf{K}]_{a,b}$ 对
+所有 $i, j, a, b$ 成立。
 
-**Proof.** If neither weights nor bias depend on $(i, j)$, then shifting the
-input by $v$ directly shifts the output by $v$:
+**证明。** 若权重与偏置都不依赖于 $(i, j)$，则把
+输入平移 $v$ 会把输出也平移 $v$：
 
 $$
 \begin{aligned}
@@ -91,96 +91,96 @@ $$
 \end{aligned}
 $$
 
-Conversely, assume the layer is equivariant. The all-zero image is invariant
-under every shift and maps to $\mathbf{U}$, forcing $\mathbf{U} = T_v \mathbf{U}$
-for all $v$, so the bias must be a constant $u$. Subtracting $u$ from both sides
-shows that the linear part alone is also equivariant. Feed in an image with a
-single 1 at $(k, l)$ and zeros elsewhere: its response at $(i, j)$ is
-$[\mathsf{W}]_{i,j,k,l}$. Shifting that impulse by $v$ moves it to
-$(k + v_1, l + v_2)$, and equivariance requires
+反过来，设该层是等变的。全零图像在每个平移下
+都不变，并映射到 $\mathbf{U}$，迫使 $\mathbf{U} = T_v \mathbf{U}$
+对所有 $v$ 成立，因此偏置必须是常数 $u$。从两边减去 $u$
+可知线性部分本身也是等变的。送入一幅在
+$(k, l)$ 处为单个 1、其余为零的图像：它在 $(i, j)$ 处的响应是
+$[\mathsf{W}]_{i,j,k,l}$。把该脉冲平移 $v$ 会把它移到
+$(k + v_1, l + v_2)$，而等变性要求
 $[\mathsf{W}]_{i, j, k+v_1, l+v_2} = [\mathsf{W}]_{i-v_1, j-v_2, k, l}$.
-Setting $(k, l) = (a, b)$ and $v = (i, j)$ yields
-$[\mathsf{V}]_{i,j,a,b} = [\mathsf{W}]_{i,j,i+a,j+b} = [\mathsf{W}]_{0,0,a,b}$,
-which is independent of $(i, j)$. $\blacksquare$
+取 $(k, l) = (a, b)$ 与 $v = (i, j)$ 得到
+$[\mathsf{V}]_{i,j,a,b} = [\mathsf{W}]_{i,j,i+a,j+b} = [\mathsf{W}]_{0,0,a,b}$，
+它与 $(i, j)$ 无关。$\blacksquare$
 
-In short, probing the layer with a single bright pixel forces every location to
-share the exact same weights, collapsing the layer to
+简言之，用单个明亮像素探测该层，迫使每个位置都
+共享完全相同的权重，把该层坍缩为
 
 $$[\mathbf{H}]_{i, j} = u + \sum_a\sum_b [\mathbf{K}]_{a, b}  [\mathbf{X}]_{i+a, j+b}.$$
 
-Every hidden unit now applies the same pattern $\mathbf{K}$ centered at its own
-coordinates. On a $1000 \times 1000$ zero-padded image, only offsets
-$a, b \in [-999, 999]$ ever touch a nonzero pixel, slashing $10^{12}$ weights
-down to $1999^2 \approx 4 \times 10^6$.
+现在每个隐藏单元都把同一个模式 $\mathbf{K}$ 以自身坐标为中心
+来应用。在 $1000 \times 1000$ 的零填充图像上，只有偏移
+$a, b \in [-999, 999]$ 才可能碰到非零像素，把 $10^{12}$ 个权重
+削减到 $1999^2 \approx 4 \times 10^6$。
 
-### Locality
+### 局部性
 
-Four million weights for a single filter is still far too many, and most of
-those weights link a hidden unit to pixels clear across the image. Enforcing
-*locality* (requiring $[\mathbf{H}]_{i,j}$ to depend only on pixels within
-distance $\Delta$ along each axis) sets $[\mathbf{K}]_{a, b} = 0$ whenever
-$|a| > \Delta$ or $|b| > \Delta$, giving
+单个滤波器四百万个权重依然太多，而且其中
+大多数权重把隐藏单元连到图像另一头的像素上。施加
+*局部性*（要求 $[\mathbf{H}]_{i,j}$ 只依赖于沿每个轴
+距离 $\Delta$ 以内的像素）即令 $[\mathbf{K}]_{a, b} = 0$：每当
+$|a| > \Delta$ 或 $|b| > \Delta$ 时，给出
 
 $$[\mathbf{H}]_{i, j} = u + \sum_{a = -\Delta}^{\Delta} \sum_{b = -\Delta}^{\Delta} [\mathbf{K}]_{a, b}  [\mathbf{X}]_{i+a, j+b}.$$
 :eqlabel:`eq_conv-layer`
 
-Each hidden unit now computes a weighted sum over a
-$(2\Delta+1) \times (2\Delta+1)$ local window centered at $(i, j)$, using just
-$(2\Delta+1)^2$ shared weights and one bias: 9 weights for $\Delta = 1$ (a
-$3 \times 3$ window), or 121 for $\Delta = 5$. Because $\Delta$ is typically
-well below 10, a few dozen or hundred weights replace $4 \times 10^6$ while
-preserving the full spatial resolution of the hidden map.
+现在每个隐藏单元都在一个
+$(2\Delta+1) \times (2\Delta+1)$ 的局部窗口上计算加权和，窗口以 $(i, j)$ 为中心，只用
+$(2\Delta+1)^2$ 个共享权重与一个偏置：$\Delta = 1$ 时 9 个权重（
+$3 \times 3$ 窗口），$\Delta = 5$ 时 121 个。由于 $\Delta$ 通常
+远小于 10，几十或一百来个权重就取代了 $4 \times 10^6$ 个，同时
+保留了隐藏映射完整的空间分辨率。
 
-Equation :eqref:`eq_conv-layer` defines a *convolutional layer*, the building
-block of *convolutional neural networks* (CNNs). The shared matrix $\mathbf{K}$
-is called the *convolution kernel* or *filter*. Early pioneers of spatial and
-temporal weight sharing included time-delay neural networks for speech
-recognition :cite:`Waibel.Hanazawa.Hinton.ea.1989` and the shift-invariant
-networks of :citet:`Zhang.ea.1988`.
+式 :eqref:`eq_conv-layer` 定义了*卷积层*，它就是
+*卷积神经网络*（CNN）的基本构件。共享的矩阵 $\mathbf{K}$
+称为*卷积核*或*滤波器*。在空间与时间上
+共享权重的早期先驱包括用于语音识别的
+时延神经网络 :cite:`Waibel.Hanazawa.Hinton.ea.1989`，以及平移不变的
+网络 :citet:`Zhang.ea.1988`。
 
-Crucially, the parameter count shrank from $10^{12}$ to $(2\Delta + 1)^2$ by
-restricting the hypothesis class to local, translation-equivariant mappings.
-This built-in *inductive bias* (:numref:`sec_generalization_deep`) dramatically
-improves sample efficiency whenever features are local and position-independent
-(such as edges and textures), though a single layer cannot distinguish identical
-patches by absolute position alone (e.g., an eye near the top of a passport
-photo versus a nostril lower down). Stacking multiple layers with nonlinearities
-allows deeper units to integrate context across progressively wider regions.
+关键是，参数量从 $10^{12}$ 缩减到 $(2\Delta + 1)^2$，靠的是
+把假设类限制为局部的、平移等变的映射。
+这种内置的*归纳偏置*（:numref:`sec_generalization_deep`）在特征局部且
+与位置无关（例如边缘与纹理）时能极大提升
+样本效率；不过单层无法仅凭绝对位置区分两个相同
+的小块（例如护照照片顶部附近的眼睛与
+下方的鼻孔）。堆叠多个带非线性的层，
+能让更深的单元在越来越宽的区域上整合上下文。
 
-## Convolution and Cross-Correlation
+## 卷积与互相关
 
-Strictly speaking, the name "convolution" in deep learning is a slight misnomer.
-In mathematics, the discrete *convolution* of two 1D functions is
-$(f * g)(i) = \sum_a f(a) g(i-a)$ (with an integral on $\mathbb{R}^d$),
-measuring the overlap between $f$ and a *flipped*, shifted copy of $g$. In two
-dimensions,
+严格来说，深度学习中“卷积”这个名字其实不太准确。
+在数学中，两个一维函数的离散*卷积*是
+$(f * g)(i) = \sum_a f(a) g(i-a)$（在 $\mathbb{R}^d$ 上则取积分），
+它度量 $f$ 与 $g$ 的*翻转*平移副本之间的重叠。在二维
+情形下，
 
 $$(f * g)(i, j) = \sum_a\sum_b f(a, b) g(i-a, j-b).$$
 :eqlabel:`eq_2d-conv-discrete`
 
-Compare this with :eqref:`eq_conv-layer`, which indexes $\mathbf{X}$ at
-$(i + a, j + b)$ rather than $(i - a, j - b)$. Substituting $-a$ for $a$ and
-$-b$ for $b$ reveals that :eqref:`eq_conv-layer` is the mathematical
-convolution of $\mathbf{X}$ with the flipped kernel
-$[\mathbf{K}']_{a,b} = [\mathbf{K}]_{-a,-b}$:
+把它与 :eqref:`eq_conv-layer` 对比：后者索引 $\mathbf{X}$ 用的是
+$(i + a, j + b)$ 而非 $(i - a, j - b)$。用 $-a$ 替换 $a$、
+用 $-b$ 替换 $b$ 就会看到 :eqref:`eq_conv-layer` 正是
+$\mathbf{X}$ 与翻转卷积核的数学卷积
+$[\mathbf{K}']_{a,b} = [\mathbf{K}]_{-a,-b}$：
 
 $$\sum_{a}\sum_{b} [\mathbf{K}]_{a, b}  [\mathbf{X}]_{i+a, j+b} = \sum_{a}\sum_{b} [\mathbf{K}']_{a, b}  [\mathbf{X}]_{i-a, j-b} = (\mathbf{K}' * \mathbf{X})(i, j).$$
 
-Flipping reverses the kernel along both axes, so that its top-left weight
-becomes the bottom-right one (:numref:`fig_conv_flipped_kernel`).
+翻转把卷积核沿两个轴都反转，于是其左上角的权重
+变到右下角（:numref:`fig_conv_flipped_kernel`）。
 
 ![一个 $3 \times 3$ 卷积核 $\mathbf{K}$ 及其翻转副本 $\mathbf{K}'$，行和列由偏移 $a$ 与 $b$ 标记。翻转把两个轴都反过来：两个带阴影的权重从偏移 $(-1, -1)$ 与 $(-1, 0)$ 移到 $(1, 1)$ 与 $(1, 0)$。与 $\mathbf{K}$ 的互相关就是与 $\mathbf{K}'$ 的卷积。](../img/conv-flipped-kernel.svg)
 :label:`fig_conv_flipped_kernel`
 
-The unflipped operation is properly called *cross-correlation*. Because CNN
-kernels are learned from data, the distinction has no effect on expressive
-power: a layer that cross-correlates with $\mathbf{K}$ learns the exact same
-family of functions as one that convolves with $\mathbf{K}'$. Deep learning
-frameworks compute cross-correlation and call it convolution, and we follow
-that standard convention throughout this book.
+未翻转的运算严格来说应称为*互相关*。由于 CNN
+的卷积核是从数据中学到的，这一区别对表达能力
+没有影响：与 $\mathbf{K}$ 做互相关的层学到的函数族，与
+跟 $\mathbf{K}'$ 做卷积的层完全相同。深度学习框架
+实际计算的是互相关，却称之为卷积；本书
+通篇沿用这一标准约定。
 
 
-## Channels
+## 通道
 :label:`subsec_why-conv-channels`
 
 到目前为止，我们把输入和隐藏映射都当作单一灰度网格。真实的彩色照片每个像素有三个强度值（红、绿、蓝），因此图像是形状为
@@ -203,16 +203,16 @@ $$[\mathsf{H}]_{o,i,j} = u_o + \sum_c \sum_{a = -\Delta}^{\Delta} \sum_{b = -\De
 
 :eqref:`eq_conv-layer-channels` 是本章余下内容的基础。因为它是在理想化的无限网格上推导的，还剩三个实际问题：处理有限的图像边界、扩展更深层单元能看到的范围，以及把空间特征图聚合为单幅图像层面的决策（比如哇蜘是否出现在场景的*任何地方*）。不过首先，我们在代码中让 :eqref:`eq_conv-layer` 落地。
 
-## Summary
+## 小结
 
 把图像展平成无结构的向量会使稠密层大到不可行（把一百万像素的图像映射到等大的隐藏网格需要 $10^{12}$ 个权重）。关于图像的两条自然假设把这个数字压缩到几百个：*平移等变性*迫使每个空间位置共享一个卷积核（已在无限网格上证明），*局部性*则把该核限制在很小的窗口内。由此得到的层计算互相关（在深度学习中普遍被称为卷积），而堆叠多个输入与输出通道让单层同时检测多种视觉模式，同时保持参数量与图像尺寸无关。这些收益直接来自归纳偏置：卷积层以放弃任意的、依赖位置的映射为代价，换取在空间结构化数据上的强泛化。
 
-## Exercises
+## 练习
 
 1. **Weight sharing on a ring.** 把 :numref:`fig_why_conv_weight_sharing` 的论证重做一遍，这次针对周期网格上的四样本信号——最后一个样本之后又回到第一个样本，因此平移不丢失任何东西。
     1. 依次给该层送入单个 1（每个样本一次），写出一个平移等变层的 $4 \times 4$ 权重矩阵。它有多少个自由权重？与四周补零的四个样本的 $2 \cdot 4 - 1 = 7$ 个偏移比较。
     1. 施加偏移为 $-1$、$0$、$1$ 的局部性。矩阵的哪些条目非零？其中哪些在图的面板 (c) 中没有对应物？
-2. **Commutativity of convolution.**
+2. **卷积的交换律。**
     1. 证明 :eqref:`eq_2d-conv-discrete` 的卷积满足交换律，即 $f * g = g * f$。
     1. 定义互相关 $(f \star g)(i, j) = \sum_a \sum_b f(i+a, j+b)\, g(a, b)$，即 :eqref:`eq_conv-layer` 以 $f$ 为输入、$g$ 为卷积核的运算。用 $f \star g$ 的值表示 $(g \star f)(i, j)$，并据此判断互相关是否可交换。
 3. **Convolutions for audio.** 音频数据常被表示为一维的样本序列。
@@ -238,18 +238,18 @@ $$[\mathsf{H}]_{o,i,j} = u_o + \sum_c \sum_{a = -\Delta}^{\Delta} \sum_{b = -\De
 ::: {.cover}
 [Dive into Deep Learning · §6.1]{.kicker}
 
-From Fully Connected Layers to Convolutions<br>**translation equivariance · locality · weight sharing · cross-correlation · channels**
+从全连接层到卷积<br>**平移等变性 · 局部性 · 权重共享 · 互相关 · 通道**
 :::
 :::
 
-::: {.slide title="Why Dense Layers Fail on High-Resolution Images"}
-[The Scaling Bottleneck]{.kicker}
+::: {.slide title="为什么稠密层在高分辨率图像上失效"}
+[缩放瓶颈]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **All-to-all quadratic explosion:** Mapping a $1000 \times 1000$ image to an equal-sized hidden grid needs $10^{12}$ weights (**4 TB** grayscale, **36 TB** RGB).
-- **Even narrow projections fail:** Projecting a 1MP RGB frame to just 300 hidden units demands $9 \times 10^8$ weights (**3.6 GB**).
-- **Root cause:** Dense layers assign separate weights to every input–output coordinate pair and ignore 2D spatial proximity.
+- **全连接的二次爆炸：** 把 $1000 \times 1000$ 图像映射到等大的隐藏网格需要 $10^{12}$ 个权重（灰度下 **4 TB**，RGB 下 **36 TB**）。
+- **窄投影也不行：** 把 100 万像素的 RGB 帧投影到仅仅 300 个隐藏单元，就需要 $9 \times 10^8$ 个权重（**3.6 GB**）。
+- **根本原因：** 稠密层为每一对输入—输出坐标分配独立的权重，完全无视二维空间上的邻近性。
 :::
 
 ::: {.col .fig .big}
@@ -258,16 +258,16 @@ From Fully Connected Layers to Convolutions<br>**translation equivariance · loc
 :::
 :::
 
-::: {.slide title="Visual Perception Relies on Two Spatial Symmetries"}
-[The "Where's Waldo" Intuition]{.kicker}
+::: {.slide title="视觉感知依赖两条空间对称性"}
+[“找哇蜘”的直觉]{.kicker}
 
-Finding a target pattern in a cluttered visual scene illustrates the two geometric principles that govern early vision layers:
+在杂乱的视觉场景中寻找目标模式，恰好说明了支配早期视觉层的两条几何原则：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Position-independent appearance:** What Waldo looks like does not depend on where he stands, so a single local template can sweep across every patch of the scene.
-- **Translation equivariance:** Shifting the input image shifts the detector's response map by the exact same offset.
-- **Locality:** Early feature detectors need only inspect a small neighborhood around each pixel, leaving deeper layers to aggregate global context.
+- **外观与位置无关：** 哇蜘长什么样并不取决于他站在哪里，因此单个局部模板就能扫过场景的每一个小块。
+- **平移等变性：** 平移输入图像，检测器的响应图就以完全相同的偏移随之平移。
+- **局部性：** 早期的特征检测器只需检查每个像素周围的小邻域，把全局上下文的聚合留给更深的层。
 :::
 
 ::: {.col .fig}
@@ -276,14 +276,14 @@ Finding a target pattern in a cluttered visual scene illustrates the two geometr
 :::
 :::
 
-::: {.slide title="Translation Equivariance vs. Translation Invariance"}
-[Formalizing Spatial Symmetries]{.kicker}
+::: {.slide title="平移等变性与平移不变性"}
+[空间对称性的形式化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Shift operator $T_v$:** Translates an image by $v = (v_1, v_2)$ so $[T_v \mathbf{X}]_{i,j} = [\mathbf{X}]_{i-v_1, j-v_2}$.
-- **Equivariance ($f(T_v \mathbf{X}) = T_v f(\mathbf{X})$):** Feature maps shift with the input, preserving *where* patterns occur for localization.
-- **Invariance ($f(T_v \mathbf{X}) = f(\mathbf{X})$):** Whole-image classifiers pool equivariant maps across space so the final label is shift-independent.
+- **平移算子 $T_v$：** 把图像平移 $v = (v_1, v_2)$，使得 $[T_v \mathbf{X}]_{i,j} = [\mathbf{X}]_{i-v_1, j-v_2}$。
+- **等变性（$f(T_v \mathbf{X}) = T_v f(\mathbf{X})$）：** 特征图随输入一起平移，保留模式*出现的位置*，便于定位。
+- **不变性（$f(T_v \mathbf{X}) = f(\mathbf{X})$）：** 整图分类器在空间上汇聚等变的映射，使最终标签与平移无关。
 :::
 
 ::: {.col .fig .big}
@@ -292,10 +292,10 @@ Finding a target pattern in a cluttered visual scene illustrates the two geometr
 :::
 :::
 
-::: {.slide title="Equivariance as a Commuting Diagram"}
-[Shift Then Filter Equals Filter Then Shift]{.kicker}
+::: {.slide title="等变性即交换图"}
+[先平移再滤波等于先滤波再平移]{.kicker}
 
-When $f$ scores every $2 \times 2$ window against a $2 \times 2$ patch of ones, both paths around the diagram produce the identical output grid:
+当 $f$ 把每个 $2 \times 2$ 窗口与一个 $2 \times 2$ 的全 1 小块比对打分时，绕交换图的两条路径走下来得到完全相同的输出网格：
 
 ::: {.cols .vc}
 ::: {.col .fig}
@@ -304,26 +304,26 @@ When $f$ scores every $2 \times 2$ window against a $2 \times 2$ patch of ones, 
 
 ::: {.col}
 ::: {.d2l-note .rule}
-**Commutation invariant:** Shifting the input by $v = (3, 2)$ and then applying the filter $f$ (bottom path) yields the exact same response map as applying $f$ first and shifting the output by $v$ (right path).
+**交换不变：** 把输入平移 $v = (3, 2)$ 再应用滤波器 $f$（下行路径），得到的响应图与先应用 $f$、再把输出平移 $v$（右列路径）完全相同。
 :::
 :::
 :::
 :::
 
-::: {.slide title="1D Intuition: From 64 Weights to 15, Then to 3"}
-[Toeplitz Structure & Locality in 1D]{.kicker}
+::: {.slide title="一维直觉：从 64 个权重到 15 个，再到 3 个"}
+[一维中的 Toeplitz 结构与局部性]{.kicker}
 
-On an 8-sample 1D signal mapped to 8 hidden units ($h_i = u_i + \sum_k W_{i,k} x_k$), each geometric constraint prunes the $8 \times 8$ weight matrix $\mathbf{W}$:
+在一个映射到 8 个隐藏单元的 8 样本一维信号（$h_i = u_i + \sum_k W_{i,k} x_k$）上，每条几何约束都对 $8 \times 8$ 的权重矩阵 $\mathbf{W}$ 修剪一番：
 
 ![](../img/why-conv-weight-sharing.svg){.nostretch width=46% fig-align="center"}
 
-- **(a) Fully connected (64 weights):** Every entry $W_{i,k}$ is independent.
-- **(b) Equivariant / Toeplitz (15 weights):** Shifting a unit impulse at $k$ to $k+1$ shifts the output down one row ($W_{i+1,k+1} = W_{i,k}$), making $\mathbf{W}$ constant along each diagonal $a = k - i \in \{-7,\dots,7\}$.
-- **(c) Equivariant + Local (3 weights):** Restricting each unit to neighbors within distance $\Delta = 1$ zeroes out all diagonals with $|a| > 1$, leaving one 3-tap kernel swept across every row.
+- **(a) 全连接（64 个权重）：** 每个条目 $W_{i,k}$ 都相互独立。
+- **(b) 等变 / Toeplitz（15 个权重）：** 把 $k$ 处的单位脉冲移到 $k+1$，输出就下移一行（$W_{i+1,k+1} = W_{i,k}$），于是 $\mathbf{W}$ 沿每条对角线 $a = k - i \in \{-7,\dots,7\}$ 为常数。
+- **(c) 等变 + 局部（3 个权重）：** 把每个单元限制在距离 $\Delta = 1$ 以内的邻居，就把 $|a| > 1$ 的所有对角线清零，只剩一个 3 抽头的卷积核扫过每一行。
 :::
 
-::: {.slide title="Re-Indexing a 2D Dense Layer by Relative Offsets"}
-[From 4D Weight Tensors to Spatial Offsets]{.kicker}
+::: {.slide title="按相对偏移重新索引二维稠密层"}
+[从四阶权重张量到空间偏移]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -339,7 +339,7 @@ $$[\mathbf{H}]_{i, j} = [\mathbf{U}]_{i, j} + \sum_a \sum_b [\mathsf{V}]_{i, j, 
 :::
 :::
 
-::: {.slide title="Proposition: Shared Weights Yield Equivariance"}
+::: {.slide title="命题：共享权重给出等变性"}
 [无限网格上的充分性证明]{.kicker}
 
 ::: {.cols .vc}
@@ -356,7 +356,7 @@ $$[f(T_v \mathbf{X})]_{i,j} = u + \sum_{a,b} [\mathbf{K}]_{a,b} [\mathbf{X}]_{i 
 :::
 :::
 
-::: {.slide title="Converse Proof: Equivariance Forces Weight Sharing"}
+::: {.slide title="逆命题证明：等变性迫使权重共享"}
 [经由单位脉冲探测的必要性证明]{.kicker}
 
 ::: {.cols .vc}
@@ -372,7 +372,7 @@ $$[f(T_v \mathbf{X})]_{i,j} = u + \sum_{a,b} [\mathbf{K}]_{a,b} [\mathbf{X}]_{i 
 :::
 :::
 
-::: {.slide title="Enforcing Locality Yields the Convolutional Layer"}
+::: {.slide title="施加局部性得到卷积层"}
 [把远处偏移裁剪成 $(2\Delta+1) \times (2\Delta+1)$ 窗口]{.kicker}
 
 ::: {.cols .vc}
@@ -389,7 +389,7 @@ $$[\mathbf{H}]_{i, j} = u + \sum_{a = -\Delta}^{\Delta} \sum_{b = -\Delta}^{\Del
 :::
 :::
 
-::: {.slide title="Inductive Bias: Sample Efficiency vs. Expressivity"}
+::: {.slide title="归纳偏置：样本效率与表达能力的取舍"}
 [我们得到了什么、又放弃了什么]{.kicker}
 
 ::: {.cols .vc}
@@ -405,7 +405,7 @@ $$[\mathbf{H}]_{i, j} = u + \sum_{a = -\Delta}^{\Delta} \sum_{b = -\Delta}^{\Del
 :::
 :::
 
-::: {.slide title="Mathematical Convolution vs. Cross-Correlation"}
+::: {.slide title="数学卷积与互相关"}
 [为什么深度学习库省去了卷积核翻转]{.kicker}
 
 ::: {.cols .vc}
@@ -422,7 +422,7 @@ $$\sum_{a,b} [\mathbf{K}]_{a, b} [\mathbf{X}]_{i+a, j+b} = (\mathbf{K}' * \mathb
 :::
 :::
 
-::: {.slide title="From Grayscale Grids to 3D Channel Tensors"}
+::: {.slide title="从灰度网格到三阶通道张量"}
 [多通道输入与特征图]{.kicker}
 
 真实图像每个像素携带多个值（如红、绿、蓝），而隐藏层必须并行检测几十种不同的视觉模式：
@@ -440,15 +440,15 @@ $$\sum_{a,b} [\mathbf{K}]_{a, b} [\mathbf{X}]_{i+a, j+b} = (\mathbf{K}' * \mathb
 :::
 :::
 
-::: {.slide title="The 4D Convolutional Kernel and Parameter Count"}
-[All-to-All Channel Wiring with Spatial Weight Sharing]{.kicker}
+::: {.slide title="四阶卷积核与参数量"}
+[全连接的通道连线与空间权重共享]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$[\mathsf{H}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} \sum_{a = -\Delta}^{\Delta} \sum_{b = -\Delta}^{\Delta} [\mathsf{K}]_{o, c, a, b} [\mathsf{X}]_{c, i+a, j+b}$$
 
-- **4D kernel $\mathsf{K} \in \mathbb{R}^{c_\textrm{o} \times c_\textrm{i} \times k_\textrm{h} \times k_\textrm{w}}$:** Total parameters $= c_\textrm{o} c_\textrm{i} k_\textrm{h} k_\textrm{w} + c_\textrm{o}$.
-- **Resolution independence:** A $3 \times 3$ RGB-to-64 layer uses $1{,}792$ parameters on both $28 \times 28$ and $4000 \times 4000$ images.
+- **四阶卷积核 $\mathsf{K} \in \mathbb{R}^{c_\textrm{o} \times c_\textrm{i} \times k_\textrm{h} \times k_\textrm{w}}$：** 参数总量 $= c_\textrm{o} c_\textrm{i} k_\textrm{h} k_\textrm{w} + c_\textrm{o}$。
+- **与分辨率无关：** 一个把 RGB 映射到 64 通道的 $3 \times 3$ 层使用 $1{,}792$ 个参数，在 $28 \times 28$ 与 $4000 \times 4000$ 图像上都一样。
 :::
 
 ::: {.col .fig}
@@ -457,7 +457,7 @@ $$[\mathsf{H}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} \sum_{a = -\Delta}^{\
 :::
 :::
 
-::: {.slide title="Convolutions Beyond 2D Images: 1D, 2D, and 3D"}
+::: {.slide title="二维图像之外的卷积：一维、二维与三维"}
 [跨模态的同一对称性原理]{.kicker}
 
 ::: {.cols .vc}
@@ -472,7 +472,7 @@ $$[\mathsf{H}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} \sum_{a = -\Delta}^{\
 :::
 :::
 
-::: {.slide title="Concept Check: Deriving and Counting Convolutions"}
+::: {.slide title="概念检测：推导与计数卷积"}
 [概念检测]{.kicker}
 
 从第一性原理推演以下三个问题：
@@ -489,7 +489,7 @@ $$[\mathsf{H}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} \sum_{a = -\Delta}^{\
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
+::: {.slide title="小结与关键要点"}
 [小节综合]{.kicker}
 
 | 原理 / 机制 | 数学形式 | 参数量（$c_\textrm{i} \to c_\textrm{o}$，网格 $H \times W$） | 深度学习角色 |

@@ -1148,8 +1148,8 @@ $$J(\theta) - J(\theta_{\textrm{old}}) = \frac{1}{1-\gamma} \sum_s d^{\pi_\theta
 :::
 :::
 
-::: {.slide title="Summary: Policy Optimization From REINFORCE to PPO"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：从 REINFORCE 到 PPO 的策略优化"}
+[要点]{.kicker}
 
 | 方法 | 每批数据复用 | 步长约束机制 | 优化代价 | CartPole 上的表现（$50\text{k}$ 预算） |
 | :--- | :--- | :--- | :--- | :--- |

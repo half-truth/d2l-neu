@@ -2602,9 +2602,7 @@ class SuccessiveHalvingScheduler(d2l.HPOScheduler):
         return [x[0] for x in sorted_rung[:n]]
 
 class Timer:
-    """Record multiple running times.
-
-    Defined in :numref:`sec_minibatch_sgd`"""
+    """Record multiple running times."""
     def __init__(self):
         self.times = []
         self.start()

@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Linear Algebra
+# 线性代数
 :label:`sec_linear-algebra`
 
 把图像小批次除以 $255$ 是对每个像素的孤立重缩放，而预测模型必须把成百上千个输入特征组合成一个决策。*线性代数*正是这类加权组合的数学语言：它让我们用一个紧凑的等式表达整个层在小批次上的前向传播，并提前读出输出形状和浮点运算开销。
@@ -42,11 +42,11 @@ import jax
 from jax import numpy as jnp
 ```
 
-## Scalars, Vectors, Matrices, and Tensors
+## 标量、向量、矩阵和张量
 
 我们在 :numref:`sec_ndarray` 中已经创建并重塑过零阶、一阶、二阶和四阶数组；这里我们把每个阶（代码中的 `ndim`）与其标准数学名称和记号配对。
 
-### Scalars
+### 标量
 
 单个数称为*标量*（scalar），用普通的小写斜体字母表示（$x, y, z$）。写作 $x \in \mathbb{R}$ 表示 $x$ 是一个实数。在代码中，标量是形状为空 `()` 的零阶张量：
 
@@ -74,7 +74,7 @@ x = jnp.array(3.0)
 x, x.shape
 ```
 
-### Vectors
+### 向量
 
 *向量*（vector）是由标量构成其*元素*（或*分量*）的定长一维数组，用粗体小写字母表示（$\mathbf{x}, \mathbf{y}, \mathbf{w}$）。我们写 $\mathbf{x} \in \mathbb{R}^n$ 表示 $n$ 维实向量，默认视为*列向量*：
 
@@ -119,9 +119,9 @@ x[2]
 len(x), x.shape
 ```
 
-To prevent confusion when "dimension" is used informally, we reserve *order* (`ndim`) for the number of axes of a tensor and *dimensionality* for the number of components of a vector.
+为免“维度”一词在日常语境中引起混淆，我们专门用*阶*（`ndim`）表示张量的轴数，用*维数*表示向量分量的个数。
 
-### Matrices
+### 矩阵
 
 *矩阵*（matrix）是二阶张量，用粗体大写字母表示（$\mathbf{A}, \mathbf{X}, \mathbf{W}$）。写作 $\mathbf{A} \in \mathbb{R}^{m \times n}$ 表示 $m$ 行 $n$ 列（当 $m = n$ 时，$\mathbf{A}$ 是*方阵*），位于第 $i$ 行第 $j$ 列的条目记作 $a_{ij}$：
 
@@ -196,7 +196,7 @@ S = jnp.array([[2.0, 1.0], [1.0, 2.0]])
 (S == S.T).all()
 ```
 
-### Higher-Order Tensors
+### 高阶张量
 
 具有三个或更多轴的张量用无衬线大写字母表示（$\mathsf{X}, \mathsf{Y}, \mathsf{Z}$）。下面我们生成一个形状为 $(256, 1, 28, 28)$、条目在 $[0, 1]$ 内的合成 4D 图像小批次 `images`，并把每幅图像展平，构成二维矩阵 $\mathbf{X} \in \mathbb{R}^{256 \times 784}$：
 
@@ -230,9 +230,9 @@ X = images.reshape(256, -1)  # One row of 784 pixels per image
 images.shape, X.shape
 ```
 
-## Elementwise Operations and Reductions
+## 逐元素运算与归约
 
-### Elementwise Operations and the Hadamard Product
+### 逐元素运算与 Hadamard 积
 
 两个同形矩阵 $\mathbf{A}, \mathbf{B} \in \mathbb{R}^{m \times n}$ 的逐元素乘积称为它们的 *Hadamard 积* $\mathbf{A} \odot \mathbf{B}$，其条目为 $[\mathbf{A} \odot \mathbf{B}]_{ij} = a_{ij} b_{ij}$，在代码中用 `*` 计算：
 
@@ -240,7 +240,7 @@ images.shape, X.shape
 A * A
 ```
 
-### Reductions Along Axes
+### 沿轴归约
 :label:`subsec_lin-alg-reduction`
 
 给 `.sum()` 传入 `axis=0` 表示沿行方向求和，得到各列之和组成的向量（$\sum_{i=1}^m a_{ij}$）；`axis=1` 则沿列方向求和，得到各行之和组成的向量（$\sum_{j=1}^n a_{ij}$）；省略 `axis` 则对所有条目求和（:numref:`fig_la_reduce`）：
@@ -258,7 +258,7 @@ A.sum(), A.sum(axis=0), A.sum(axis=1)
 tf.reduce_sum(A), tf.reduce_sum(A, axis=0), tf.reduce_sum(A, axis=1)
 ```
 
-### Keeping the Reduced Axis for Broadcasting
+### 保留被归约的轴以便广播
 :label:`subsec_lin-alg-non-reduction`
 
 要以行和对 `A`（形状 `(2, 3)`）的每一行做归一化，`A.sum(axis=1)`（形状 `(2,)`）无法与 `(2, 3)` 广播，因为末尾维度 $2$ 与 $3$ 冲突。传入 `keepdims=True` 可让被归约的轴以长度 $1$ 保留，使 `sum_A` 的形状为 `(2, 1)`：
@@ -307,9 +307,9 @@ col_means.shape, row_means.shape, (X - row_means).shape
 
 当心：如果 $\mathbf{X}$ 恰好是方阵（$784 \times 784$），`X - X.mean(axis=1)` 中省略 `keepdims=True` 不会报错，而是悄悄把图像 $j$ 的均值从每幅图像的第 $j$ 列中减去（习题 :exref:`ex_linear-algebra-shape-prediction`）。
 
-## Products
+## 乘积
 
-### Dot Products
+### 点积
 
 给定两个向量 $\mathbf{x}, \mathbf{y} \in \mathbb{R}^d$，它们的*点积*（或*内积*）$\mathbf{x}^\top \mathbf{y}$（也写作 $\langle \mathbf{x}, \mathbf{y} \rangle$）是对应条目乘积之和：
 
@@ -367,7 +367,7 @@ tf.reduce_sum(x * y)
 jnp.sum(x * y)
 ```
 
-### Matrix--Vector Products
+### 矩阵–向量积
 
 把 $\mathbf{A} \in \mathbb{R}^{m \times n}$ 按其 $m$ 个行向量 $\mathbf{a}_1^\top, \ldots, \mathbf{a}_m^\top \in \mathbb{R}^n$ 分块，*矩阵–向量积* $\mathbf{A}\mathbf{x}$（其中 $\mathbf{x} \in \mathbb{R}^n$）就是各行点积组成的 $m$ 维向量（:numref:`fig_la_matvec`）：
 
@@ -411,7 +411,7 @@ A.shape, x.shape, tf.linalg.matvec(A, x).numpy()
 ![$2 \times 2$ 矩阵把单位正方形（虚线）映射到由其列 $\mathbf{A}\mathbf{e}_1$ 与 $\mathbf{A}\mathbf{e}_2$ 张成的平行四边形上。从左到右：旋转 $90^\circ$、沿 $\mathbf{e}_1$ 缩放 2 且沿 $\mathbf{e}_2$ 缩放 $1/2$，以及一个剪切。](../img/mdl-prelim-linear-maps.svg)
 :label:`fig_la_maps`
 
-### Matrix--Matrix Products
+### 矩阵–矩阵积
 
 给定 $\mathbf{A} \in \mathbb{R}^{m \times k}$ 与 $\mathbf{B} \in \mathbb{R}^{k \times n}$，其矩阵乘积 $\mathbf{C} = \mathbf{A}\mathbf{B} \in \mathbb{R}^{m \times n}$ 的 $(i, j)$ 条目等于 $\mathbf{A}$ 的第 $i$ 行与 $\mathbf{B}$ 的第 $j$ 列的点积：
 
@@ -511,12 +511,12 @@ C.shape, (jnp.einsum('bil,lj->bij', As, B) == C).all()
 
 结果中包含三个 $2 \times 4$ 乘积，堆叠中的每个矩阵一个，且 `einsum` 与 `@` 在每个条目上都一致。
 
-## Norms
+## 范数
 :label:`subsec_lin-algebra-norms`
 
 *范数*（norm）度量向量或矩阵的大小，在机器学习中既充当*损失函数*（度量预测误差 $\hat{\mathbf{y}} - \mathbf{y}$），也充当*正则化惩罚*（约束权重大小）。
 
-### Euclidean Length and Angle
+### 欧氏长度与夹角
 
 $\mathbf{x} \in \mathbb{R}^n$ 的*$\ell_2$ 范数*（或*欧氏范数*）为
 
@@ -579,7 +579,7 @@ x, y = jnp.array([1.0, 1, 1, 1]), jnp.array([1.0, 1, 1, -1])
 cosine(x, y), cosine(2 * x, y), jnp.arccos(cosine(x, y))
 ```
 
-### The $\ell_1$, $\ell_p$, and Frobenius Norms
+### $\ell_1$、$\ell_p$ 与 Frobenius 范数
 
 *$\ell_1$ 范数*（或*曼哈顿距离*）对各分量的绝对值求和（:numref:`fig_la_norms`）：
 
@@ -642,7 +642,7 @@ jnp.linalg.norm(jnp.ones((4, 9)))
 PyTorch 把 `torch.linalg.vector_norm` 与 `torch.linalg.matrix_norm` 分开；后者把三维张量视为一批二维矩阵。
 :end_tab:
 
-## Eigenvectors and Eigenvalues
+## 特征向量与特征值
 :label:`subsec_lin-alg-eigenvalues`
 
 当一个 50 层的网络把输入向量 $\mathbf{x}$ 反复乘以矩阵时会发生什么？若 $\mathbf{A} \in \mathbb{R}^{n \times n}$ 乘以非零向量 $\mathbf{v} \neq \mathbf{0}$ 只是缩放 $\mathbf{v}$ 而不旋转它，则 $\mathbf{v}$ 称为 $\mathbf{A}$ 的*特征向量*，对应的标量 $\lambda$ 称为*特征值*：
@@ -807,18 +807,18 @@ A = jnp.array([[0.0, 2.0], [0.0, 0.0]])  # Both eigenvalues are 0
 
 除非每层的权重矩阵把向量长度的平均值保持在 $1$ 附近，否则激活值和梯度会随深度*爆炸*或*消失*（:numref:`sec_numerical_stability`）。
 
-## Summary
+## 小结
 
 线性代数以紧凑的方式表达整批模型：把 $256$ 张展平图像堆成 $\mathbf{X} \in \mathbb{R}^{256 \times 784}$，即可用 $\mathbf{O} = \mathbf{X}\mathbf{W} + \mathbf{b}$ 一次算出全部 $2{,}560$ 个类别得分。归约沿指定的轴聚合（`keepdims=True` 把该轴保留为长度 $1$ 以便广播）。点积 $\mathbf{x}^\top\mathbf{y} = \sum_i x_i y_i$ 构成矩阵–向量积 $\mathbf{A}\mathbf{x}$ 和矩阵–矩阵积 $\mathbf{A}\mathbf{B}$（开销约 $2mkn$ FLOPs）。范数（$\ell_2$、$\ell_1$、$\ell_p$、Frobenius 与谱范数）度量向量和矩阵的大小，归一化的点积给出余弦相似度 $\cos\theta = \mathbf{x}^\top\mathbf{y}/(\|\mathbf{x}\|\|\mathbf{y}\|)$，而特征向量（$\mathbf{A}\mathbf{v} = \lambda\mathbf{v}$）解释了为什么反复矩阵相乘会把分量按 $\lambda^k$ 缩放。对不对称的矩阵，奇异值度量拉伸程度，其中最大者即谱范数。
 
-## Exercises
+## 练习
 
-1. **Transposes and matrix products.** 证明下列代数恒等式：
+1. **转置与矩阵乘积。** 证明下列代数恒等式：
     1. 证明矩阵乘积的转置会颠倒因子的顺序：只要 $\mathbf{A}\mathbf{B}$ 有定义，就有 $(\mathbf{A}\mathbf{B})^\top = \mathbf{B}^\top\mathbf{A}^\top$。（用 :eqref:`eq_matmul` 写出两边的 $(i, j)$ 条目。）
     1. 证明对*任意*矩形矩阵 $\mathbf{X} \in \mathbb{R}^{m \times n}$，乘积 $\mathbf{X}\mathbf{X}^\top$ 总是方阵且对称（$\mathbf{X}^\top\mathbf{X}$ 同理）。对我们的 $256 \times 784$ 图像小批次 $\mathbf{X}$，$\mathbf{X}\mathbf{X}^\top$ 的形状是什么？它的 $(i, j)$ 条目度量什么？
 
 :begin_tab:`mxnet, pytorch, jax`
-2. [code] **Predicting reduction and broadcasting shapes.** 在不运行任何代码的情况下，预测下列表达式对形状为 $(256, 1, 28, 28)$ 的 `images` 和形状为 $(256, 784)$ 的 `X` 的输出形状（或报错），然后用代码验证：
+2. [code] **预测归约与广播的形状。** 在不运行任何代码的情况下，预测下列表达式对形状为 $(256, 1, 28, 28)$ 的 `images` 和形状为 $(256, 784)$ 的 `X` 的输出形状（或报错），然后用代码验证：
     1. `len(images)` 返回什么？`images.sum(axis=(2, 3))` 在 `keepdims=False` 与 `keepdims=True` 时的形状各是什么？哪一个能通过广播直接除 `images`？`images / images.sum(axis=(2, 3), keepdims=True)` 计算的是什么？
     1. 在我们的 $256 \times 784$ 矩阵 `X` 上求值 `X - X.mean(axis=1)` 会发生什么？`keepdims=True` 如何修复它？
     1. 现在假设小批次恰好包含 $n = 784$ 幅图像，`X` 是 $784 \times 784$ 的方阵。证明 `X - X.mean(axis=1)` *不抛出任何错误地*执行完毕。写出 `X - X.mean(axis=1)` 的条目 $(i, j)$ 实际上用 `X` 的哪些条目计算，并解释为什么方阵上的无声广播 bug 远比形状错误危险。
@@ -826,33 +826,33 @@ A = jnp.array([[0.0, 2.0], [0.0, 0.0]])  # Both eigenvalues are 0
 :end_tab:
 
 :begin_tab:`tensorflow`
-2. [code] **Predicting reduction and broadcasting shapes.** 在不运行任何代码的情况下，预测下列表达式对形状为 $(256, 1, 28, 28)$（先转成 `float32`）的 `images` 和形状为 $(256, 784)$ 的 `X` 的输出形状（或报错），然后用代码验证：
+2. [code] **预测归约与广播的形状。** 在不运行任何代码的情况下，预测下列表达式对形状为 $(256, 1, 28, 28)$（先转成 `float32`）的 `images` 和形状为 $(256, 784)$ 的 `X` 的输出形状（或报错），然后用代码验证：
     1. `len(images)` 返回什么？`tf.reduce_sum(images, axis=(2, 3))` 在 `keepdims=False` 与 `keepdims=True` 时的形状各是什么？哪一个能通过广播直接除 `images`？`images / tf.reduce_sum(images, axis=(2, 3), keepdims=True)` 计算的是什么？
     1. 在我们的 $256 \times 784$ 矩阵 `X` 上求值 `X - tf.reduce_mean(X, axis=1)` 会发生什么？`keepdims=True` 如何修复它？
     1. 现在假设小批次恰好包含 $n = 784$ 幅图像，`X` 是 $784 \times 784$ 的方阵。证明 `X - tf.reduce_mean(X, axis=1)` *不抛出任何错误地*执行完毕。写出 `X - tf.reduce_mean(X, axis=1)` 的条目 $(i, j)$ 实际上用 `X` 的哪些条目计算，并解释为什么方阵上的无声广播 bug 远比形状错误危险。
    :exlabel:`ex_linear-algebra-shape-prediction`
 :end_tab:
 
-3. **How mutually obtuse can a set of vectors be?** 以下问题探讨 $k$ 个向量之间的两两点积能同时有多"负"。
+3. **一组向量能彼此多“钝”？** 以下问题探讨 $k$ 个向量之间的两两点积能同时有多"负"。
     1. 平面中的三个向量 $\mathbf{u}, \mathbf{v}, \mathbf{w} \in \mathbb{R}^2$ 能否同时满足 $\mathbf{u}^\top\mathbf{v} < 0$、$\mathbf{v}^\top\mathbf{w} < 0$ 且 $\mathbf{u}^\top\mathbf{w} < 0$？给出一个具体的数值例子，或证明不存在。
     1. 设 $k \geq 2$ 个单位向量 $\mathbf{u}_1, \ldots, \mathbf{u}_k \in \mathbb{R}^d$（$d \geq k - 1$）对称地排列，使每个不同的对都有完全相同的点积：对所有 $i \neq j$，$\mathbf{u}_i^\top\mathbf{u}_j = c$。通过展开 $0 \leq \|\mathbf{u}_1 + \cdots + \mathbf{u}_k\|_2^2$，证明 $c \geq -\frac{1}{k - 1}$。当十分类器中的 $10$ 个单位长度类别模板彼此等角分开时，这个界对它们的两两余弦相似度意味着什么？
 
-    *Adapted from MIT 18.06, [Problem Set 1](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/22297c2a6dcf06d82e93ee4af115e91a_MIT18_06S10_pset1_s10_soln.pdf), Section 1.2, Problem 28.*
+    *改编自 MIT 18.06，[习题集 1](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/22297c2a6dcf06d82e93ee4af115e91a_MIT18_06S10_pset1_s10_soln.pdf)，第 1.2 节第 28 题。*
 
-1. [code] **Norms across multiple parameter tensors.** 本节介绍的向量范数例程同样可以作用于高阶张量。
+1. [code] **跨多个参数张量的范数。** 本节介绍的向量范数例程同样可以作用于高阶张量。
     1. 在形状为 $(2, 3, 4)$ 的三维张量上用默认参数求向量范数，用文字说明它计算的是什么数学公式，并通过手动平方、求和、开方验证你的答案。
     1. 深度神经网络把可学习参数存放在一系列阶数和形状各异的权重与偏置张量中。在监控训练或裁剪梯度时（:numref:`sec_rnn-scratch`），我们常常需要把所有参数拼接成一个巨型向量后的全局 $\ell_2$ 范数。不展平、不拼接张量，用各张量的范数表示这个全局 $\ell_2$ 范数，并在形状为 $(3, 4)$、$(4,)$、$(2, 3, 5)$ 的三个张量上用代码验证你的公式。
 
-1. **Associativity of matrix multiplication and computational cost.** 虽然矩阵乘法满足结合律，即数学上 $(\mathbf{A}\mathbf{B})\mathbf{C} = \mathbf{A}(\mathbf{B}\mathbf{C})$，但为矩阵乘积链加括号的顺序不同，其计算开销可能相差数量级。给定 $\mathbf{A} \in \mathbb{R}^{1000 \times 50000}$、$\mathbf{B} \in \mathbb{R}^{50000 \times 20}$、$\mathbf{C} \in \mathbb{R}^{20 \times 10000}$，分别计算 $(\mathbf{A}\mathbf{B})\mathbf{C}$ 与 $\mathbf{A}(\mathbf{B}\mathbf{C})$ 两种括号方式的总 FLOP 数以及中间乘积矩阵的条目数。两种求值顺序在算术工作量和中间内存上相差多少倍？
+1. **矩阵乘法的结合律与计算开销。** 虽然矩阵乘法满足结合律，即数学上 $(\mathbf{A}\mathbf{B})\mathbf{C} = \mathbf{A}(\mathbf{B}\mathbf{C})$，但为矩阵乘积链加括号的顺序不同，其计算开销可能相差数量级。给定 $\mathbf{A} \in \mathbb{R}^{1000 \times 50000}$、$\mathbf{B} \in \mathbb{R}^{50000 \times 20}$、$\mathbf{C} \in \mathbb{R}^{20 \times 10000}$，分别计算 $(\mathbf{A}\mathbf{B})\mathbf{C}$ 与 $\mathbf{A}(\mathbf{B}\mathbf{C})$ 两种括号方式的总 FLOP 数以及中间乘积矩阵的条目数。两种求值顺序在算术工作量和中间内存上相差多少倍？
 
-1. [code] **All-pairs Euclidean distance matrix without loops.** ● 给定 $\mathbb{R}^8$ 中的两组各 $50$ 个向量，按行堆叠为 $\mathbf{X} \in \mathbb{R}^{50 \times 8}$ 与 $\mathbf{Y} \in \mathbb{R}^{50 \times 8}$，我们希望不用 Python 循环计算 $50 \times 50$ 的平方欧氏距离矩阵 $\mathbf{D}$，其中 $D_{ij} = \|\mathbf{x}_i - \mathbf{y}_j\|_2^2$：
+1. [code] **不用循环的全对欧氏距离矩阵。** ● 给定 $\mathbb{R}^8$ 中的两组各 $50$ 个向量，按行堆叠为 $\mathbf{X} \in \mathbb{R}^{50 \times 8}$ 与 $\mathbf{Y} \in \mathbb{R}^{50 \times 8}$，我们希望不用 Python 循环计算 $50 \times 50$ 的平方欧氏距离矩阵 $\mathbf{D}$，其中 $D_{ij} = \|\mathbf{x}_i - \mathbf{y}_j\|_2^2$：
     1. 先用三维广播计算 $\mathbf{D}$：把 $\mathbf{X}$ 重塑为 $(50, 1, 8)$、$\mathbf{Y}$ 重塑为 $(1, 50, 8)$，相减、平方、沿最后一轴求和。其次，用二次展开 $\|\mathbf{x}_i - \mathbf{y}_j\|_2^2 = \|\mathbf{x}_i\|_2^2 + \|\mathbf{y}_j\|_2^2 - 2\mathbf{x}_i^\top\mathbf{y}_j$ 计算 $\mathbf{D}$，它只需要行范数归约、二维广播和一次矩阵乘法 $\mathbf{X}\mathbf{Y}^\top$。验证两个结果在浮点精度内一致。
     1. 当 $\mathbf{X}$ 和 $\mathbf{Y}$ 各含 $\mathbb{R}^{128}$ 中的 $10{,}000$ 个向量时，三维广播方法要比矩阵乘法方法多分配多少个中间浮点数？在大规模场景下你应使用哪种方法？
     1. 解释为什么当 $\mathbf{x}_i = \mathbf{y}_j$ 时，$\|\mathbf{x}_i\|_2^2 + \|\mathbf{y}_j\|_2^2 - 2\mathbf{x}_i^\top\mathbf{y}_j$ 的浮点舍入偶尔会产生微小的负数（如 $-10^{-7}$），并展示如何在开平方前对输出做钳位。
 
-    *Adapted from Stanford CS231n, [Assignment 1](https://cs231n.github.io/assignments2026/assignment1/) ($k$-nearest-neighbor distances), and fast.ai, [Deep Learning from the Foundations](https://github.com/fastai/course-v3/blob/master/files/dl-2019/notes/notes-2-8.md), Lesson 8.*
+    *改编自 Stanford CS231n，[作业 1](https://cs231n.github.io/assignments2026/assignment1/)（$k$ 近邻距离），以及 fast.ai，[Deep Learning from the Foundations](https://github.com/fastai/course-v3/blob/master/files/dl-2019/notes/notes-2-8.md)，第 8 课。*
 
-1. [code] **Power iteration and convergence rate.** ● 在 $3 \times 3$ 对称矩阵
+1. [code] **幂迭代与收敛速度。** ● 在 $3 \times 3$ 对称矩阵
 
    $$\mathbf{A} = \begin{bmatrix} 1 & 2 & 3 \\ 2 & 0 & 4 \\ 3 & 4 & 5 \end{bmatrix}$$
 
@@ -862,7 +862,7 @@ A = jnp.array([[0.0, 2.0], [0.0, 0.0]])  # Both eigenvalues are 0
     1. 每步度量 $\mathbf{v}_k$ 与真实主特征向量 $\mathbf{u}_{\max}$ 夹角的正弦 $\sin\theta_k = \sqrt{1 - (\mathbf{v}_k^\top \mathbf{u}_{\max})^2}$，并计算每步收缩比 $\sin\theta_{k+1} / \sin\theta_k$。利用 :eqref:`eq_matrix_power` 用 $\mathbf{A}$ 的特征值表示这个渐近比值，并用它解释为什么幂迭代这么快就收敛了。
     1. 现在在平移后的矩阵 $\mathbf{B} = \mathbf{A} - 9\mathbf{I}$ 上运行幂迭代。此时幂迭代收敛到 $\mathbf{A}$ 的哪个特征值和特征向量？相邻迭代 $\mathbf{v}_k$ 与 $\mathbf{v}_{k+1}$ 的符号发生了什么，为什么？
 
-    *Adapted from MIT 18.06, [Problem Set 1](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/22297c2a6dcf06d82e93ee4af115e91a_MIT18_06S10_pset1_s10_soln.pdf), Section 2.1, Problems 29–30.*
+    *改编自 MIT 18.06，[习题集 1](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/22297c2a6dcf06d82e93ee4af115e91a_MIT18_06S10_pset1_s10_soln.pdf)，第 2.1 节第 29–30 题。*
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/30)
@@ -886,11 +886,11 @@ A = jnp.array([[0.0, 2.0], [0.0, 0.0]])  # Both eigenvalues are 0
 ::: {.cover}
 [Dive into Deep Learning · §1.3]{.kicker}
 
-Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称性 · 按轴归约 · 投影与矩阵乘积 · 范数 · 谱动力学**
+线性代数：深度学习的计算引擎<br>**张量与对称性 · 按轴归约 · 投影与矩阵乘积 · 范数 · 谱动力学**
 :::
 :::
 
-::: {.slide title="Why Linear Algebra Powers Deep Learning"}
+::: {.slide title="线性代数何以驱动深度学习"}
 [动机]{.kicker}
 
 ::: {.cols .vc}
@@ -906,7 +906,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Scalars, Vectors, and Dimensionality vs. Tensor Order"}
+::: {.slide title="标量、向量：维数与张量阶之辨"}
 [基本构件]{.kicker}
 
 ::: {.cols .vc}
@@ -926,7 +926,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Matrices, Transposition, and Symmetry"}
+::: {.slide title="矩阵、转置与对称性"}
 [二维表示]{.kicker}
 
 ::: {.cols .vc}
@@ -944,7 +944,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Higher-Order Tensors and Elementwise (Hadamard) Arithmetic"}
+::: {.slide title="高阶张量与逐元素（Hadamard）运算"}
 [张量与 Hadamard 积]{.kicker}
 
 ::: {.cols .vc}
@@ -961,7 +961,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Axis Reductions: Collapsing Dimensions"}
+::: {.slide title="按轴归约：折叠维度"}
 [归约]{.kicker}
 
 ::: {.cols .vc}
@@ -980,7 +980,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Non-Reduction Sums (keepdims=True) and Broadcasting Normalization"}
+::: {.slide title="非归约求和（keepdims=True）与广播归一化"}
 [归约 + 广播]{.kicker}
 
 ::: {.cols .vc}
@@ -998,7 +998,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="The Dot Product: Weighted Sums and Geometric Projection"}
+::: {.slide title="点积：加权和与几何投影"}
 [内积]{.kicker}
 
 ::: {.cols .vc}
@@ -1018,7 +1018,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Cosine Similarity and the Cauchy–Schwarz Inequality"}
+::: {.slide title="余弦相似度与柯西–施瓦茨不等式"}
 [高维空间中的夹角]{.kicker}
 
 ::: {.cols .vc}
@@ -1037,7 +1037,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Matrix–Vector Products: Linear Maps on Feature Spaces"}
+::: {.slide title="矩阵–向量积：特征空间上的线性映射"}
 [矩阵–向量积]{.kicker}
 
 ::: {.cols .vc}
@@ -1055,8 +1055,8 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Geometric View: How Matrices Transform Space"}
-[Linear Geometry]{.kicker}
+::: {.slide title="几何视角：矩阵如何变换空间"}
+[线性几何]{.kicker}
 
 ![](../img/mdl-prelim-linear-maps.svg){.nostretch width=95% fig-align="center"}
 
@@ -1065,7 +1065,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
   - 在神经网络的各层之间，每个权重矩阵 $\mathbf{W}$ 对特征空间做旋转、拉伸与投影，使纠缠的类别变得线性可分。
 :::
 
-::: {.slide title="Matrix–Matrix Multiplication: Batching Linear Layers"}
+::: {.slide title="矩阵–矩阵乘法：线性层的批处理"}
 [矩阵–矩阵积]{.kicker}
 
 ::: {.cols .vc}
@@ -1085,7 +1085,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Computational Complexity and Arithmetic Intensity of Matmul"}
+::: {.slide title="矩阵乘法的计算复杂度与算术强度"}
 [系统与 FLOPs]{.kicker}
 
 ::: {.cols .vc}
@@ -1101,7 +1101,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Concept Check: Predicting Reduction, Broadcast, and Matmul Shapes"}
+::: {.slide title="概念检验：预测归约、广播与矩阵乘法的形状"}
 [检验理解]{.kicker}
 
 给定形状为 `(256, 784)` 的展平小批次 `X` 与按行存储、形状为 `(10, 784)` 的权重矩阵 `W_T`：
@@ -1119,7 +1119,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Vector and Matrix Norms: Measuring Magnitude"}
+::: {.slide title="向量与矩阵范数：度量大小"}
 [范数]{.kicker}
 
 ::: {.cols .vc}
@@ -1140,7 +1140,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Why Choice of Norm Matters: Outliers, Weight Decay, and Sparsity"}
+::: {.slide title="范数选择为何重要：离群值、权重衰减与稀疏性"}
 [机器学习中的范数]{.kicker}
 
 ::: {.cols .vc}
@@ -1156,7 +1156,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Eigendecomposition: Invariant Directions and the Spectral Theorem"}
+::: {.slide title="特征分解：不变方向与谱定理"}
 [特征分解]{.kicker}
 
 ::: {.cols .vc}
@@ -1173,7 +1173,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Power Iteration and the Spectral Norm"}
+::: {.slide title="幂迭代与谱范数"}
 [重复矩阵相乘]{.kicker}
 
 ::: {.cols .vc}
@@ -1190,7 +1190,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Spectral Dynamics in Deep Networks: Exploding and Vanishing Signals"}
+::: {.slide title="深度网络中的谱动力学：信号的爆炸与消失"}
 [为什么初始化与归一化至关重要]{.kicker}
 
 ::: {.cols .vc}
@@ -1207,7 +1207,7 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 :::
 :::
 
-::: {.slide title="Summary: Linear Algebra Operations, Shapes, and Roles"}
+::: {.slide title="小结：线性代数运算、形状与角色"}
 [要点回顾]{.kicker}
 
 | 运算 | 形式 | 形状规则 | FLOPs | 深度学习角色 |
@@ -1218,5 +1218,5 @@ Linear Algebra: The Computational Engine of Deep Learning<br>**张量与对称�
 | **矩阵–向量** | $\mathbf{A}\mathbf{x}$（`A @ x`） | $(m, n) \times (n,) \to (m,)$ | $2mn$ | 单样本线性映射 |
 | **矩阵–矩阵** | $\mathbf{C} = \mathbf{X}\mathbf{W}$（`X @ W`） | $(n, k) \times (k, m) \to (n, m)$ | $2nkm$ | 批量全连接层与注意力层 |
 | **范数（$\ell_2, \ell_1, \textrm{F}$）** | $\|\mathbf{x}\|_2, \|\mathbf{x}\|_1, \|\mathbf{W}\|_\textrm{F}$ | 任意张量 $\to ()$ | $2N$ | MSE/MAE 损失、权重衰减、梯度裁剪 |
-| **Eigendecomposition** | $\mathbf{A}\mathbf{v} = \lambda\mathbf{v} \Rightarrow \mathbf{A}^k\mathbf{v} = \lambda^k\mathbf{v}$ | $(n, n) \to (\lambda_i, \mathbf{v}_i)$ | $O(n^3)$ | Exploding/vanishing signals, curvature |
+| **特征分解** | $\mathbf{A}\mathbf{v} = \lambda\mathbf{v} \Rightarrow \mathbf{A}^k\mathbf{v} = \lambda^k\mathbf{v}$ | $(n, n) \to (\lambda_i, \mathbf{v}_i)$ | $O(n^3)$ | 信号的爆炸/消失、曲率 |
 :::

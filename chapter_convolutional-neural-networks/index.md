@@ -1,4 +1,4 @@
-# Convolutional Neural Networks
+# 卷积神经网络
 :label:`chap_cnn`
 
 到目前为止，我们构建的每个图像分类器都忽略了图像的空间几何，把二维像素网格展平成一维向量。:numref:`chap_perceptrons` 中的 MLP 把一张 $28 \times 28$ 的 Fashion-MNIST 照片当作 784 个数的无序列表：如果我们对每张图像的像素施加同一个固定的随机置换并重新训练，MLP 会得到完全相同的准确率——尽管打乱后的图像在人眼看来是纯粹的雪花噪声。人类通过轮廓和纹理识别一只运动鞋，而这些是由*相邻*像素构成的模式，并且无论轮廓出现在画面中的哪个位置，其含义都相同。
@@ -30,7 +30,7 @@ pooling
 lenet
 ```
 
-## Resources and Further Reading {.unnumbered}
+## 资源与延伸阅读 {.unnumbered}
 
 以下资源配合本章各节使用；每条都注明了对应的节。除非特别说明，全部可在线免费获取。
 
@@ -67,11 +67,11 @@ lenet
 ::: {.cover}
 [Dive into Deep Learning · §6]{.kicker}
 
-Convolutional Neural Networks: Geometry-Aware Vision Layers<br>**局部性 · 平移等变性 · 互相关 · 填充 · 通道 · 池化 · LeNet**
+卷积神经网络：几何感知的视觉层<br>**局部性 · 平移等变性 · 互相关 · 填充 · 通道 · 池化 · LeNet**
 :::
 :::
 
-::: {.slide title="Flattening Images Destroys Spatial Geometry"}
+::: {.slide title="展平图像摧毁空间几何"}
 [动机与归纳偏置]{.kicker}
 
 ::: {.cols .vc}
@@ -87,7 +87,7 @@ Convolutional Neural Networks: Geometry-Aware Vision Layers<br>**局部性 · �
 :::
 :::
 
-::: {.slide title="Receptive Fields in Biological and Silicon Vision"}
+::: {.slide title="生物学与硅基视觉中的感受野"}
 [从视觉皮层到卷积网络]{.kicker}
 
 Hubel 和 Wiesel 发现早期视觉皮层神经元会对局部*感受野*内的定向边缘做出响应，这启发了在空间中滑动的层级滤波器组：
@@ -104,7 +104,7 @@ Hubel 和 Wiesel 发现早期视觉皮层神经元会对局部*感受野*内的�
 :::
 :::
 
-::: {.slide title="Mathematical and Architectural Roadmap of Chapter §{num:chap_cnn}"}
+::: {.slide title="第 §{num:chap_cnn} 章的数学与架构路线图"}
 [本章架构]{.kicker}
 
 ::: {.cols .vc}
@@ -120,7 +120,7 @@ Hubel 和 Wiesel 发现早期视觉皮层神经元会对局部*感受野*内的�
 :::
 :::
 
-::: {.slide title="Concrete Benchmarks Across Chapter §{num:chap_cnn}"}
+::: {.slide title="第 §{num:chap_cnn} 章的具体量化基准"}
 [量化锚点]{.kicker}
 
 ::: {.cols .vc}
@@ -136,7 +136,7 @@ Hubel 和 Wiesel 发现早期视觉皮层神经元会对局部*感受野*内的�
 :::
 :::
 
-::: {.slide title="Concept Check & Chapter Study Strategy"}
+::: {.slide title="概念自检与本章学习策略"}
 [检验与综合]{.kicker}
 
 ::: {.cols .vc}

@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Automatic Differentiation
+# 自动微分
 :label:`sec_autograd`
 
 在 :numref:`sec_calculus` 中，手工推导两参数线形模型的梯度 $\nabla_{\mathbf{w}} L = \mathbf{X}^\top (2\mathbf{r}) = (2, 4)$ 还算直接；但要跨几十层、数十亿个参数这样做就毫无希望了。现代深度学习框架通过*自动微分*（*autograd*）将其自动化：当程序计算出一个标量损失时，框架会把基本运算追踪进一张*计算图*，并反向遍历该图（*反向传播*），机械地应用链式法则。值得注意的是，无论模型有两个参数还是十亿个参数，一次反向扫描都能以仅约为前向传播开销的常数倍，计算出关于*全部*参数的精确梯度。
@@ -30,9 +30,9 @@ import jax
 from jax import numpy as jnp
 ```
 
-## Computing Gradients
+## 计算梯度
 
-### The Forward Pass
+### 前向传播
 
 我们先沿用 :numref:`sec_calculus` 的线形模型 $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$，在 $\mathbf{w} = (1, 0)$ 处用框架张量搭建它，只写前向传播：
 
@@ -158,7 +158,7 @@ loss(w)
 ![$L = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ 在 $\mathbf{w} = (1, 0)$ 处的计算图，$\mathbf{w}$ 及由它算出的每个值各有一个节点；常数 $\mathbf{X}$ 与 $\mathbf{y}$ 不画出，$\mathbf{r} \odot \mathbf{r}$ 即逐元素平方。每个节点显示其值（黑色）和 $L$ 对它的梯度（红色）。前向传播（蓝色）从左到右；反向传播（红色）从 $L$ 处的 $1$ 出发，自右向左应用每个运算的局部法则。](../img/autograd-comp-graph.svg)
 :label:`fig_autograd_graph`
 
-### The Backward Pass
+### 反向传播
 
 触发反向传播会把敏感度从输出端的 $\partial L/\partial L = 1$ 出发，经由每个节点的局部求导规则传回 $\mathbf{w}$，
 
@@ -205,7 +205,7 @@ jax.grad(loss)(w)
 ![穿过输出为 $\mathbf{h}_1, \ldots, \mathbf{h}_4$ 的四层时前向传播的内存占用。(a) 跟踪梯度时，每个输出都被保留，因为反向传播（红色）会用到它。(b) 不跟踪时（如推理期间），一旦下一层用完某个输出，就可以立即释放。](../img/autograd-activation-memory.svg)
 :label:`fig_autograd_memory`
 
-### Repeated Backward Passes
+### 重复的反向传播
 
 在同一个参数向量 $\mathbf{w}$ 上第二次求值梯度会发生什么？
 
@@ -247,7 +247,7 @@ MXNet 默认在每次新的反向传播时覆写 `w.grad`，再次返回 `(2, 4)
 `t.gradient(L, w)` 返回一个新张量而不在 `w` 上存储状态，因此再次得到 `(2, 4)`；若要跨微批次累积梯度，请显式把返回的张量相加。
 :end_tab:
 
-### Vector-Valued Functions
+### 向量值函数
 
 当某个运算从 $n$ 个输入 $\mathbf{x} \in \mathbb{R}^n$ 产生 $m$ 个输出 $\mathbf{u} \in \mathbb{R}^m$（雅可比为 $m \times n$ 的 $\mathbf{J}$）时，以权重向量 $\mathbf{v} \in \mathbb{R}^m$ 播种的逆向传播会计算转置的*向量–雅可比积* $\mathbf{J}^\top \mathbf{v} = \nabla_{\mathbf{x}}(\mathbf{v}^\top \mathbf{u})$，而无需实际生成 $\mathbf{J}$。在逐样本平方误差 $(r_1^2, r_2^2, r_3^2)$ 上传入 $\mathbf{v} = \mathbf{1}$，即对其求和求导：
 
@@ -299,9 +299,9 @@ _, vjp = jax.vjp(losses, w)  # vjp maps v to J^T v
 vjp(jnp.ones(3))[0]  # v = 1
 ```
 
-## Controlling the Graph
+## 控制计算图
 
-### Detaching Values
+### 分离值
 
 *分离*（detach）一个张量会得到数值相同、但与计算图中祖先断开链接的视图或副本，因此反向传播会把它当作常数处理。考虑在 $\mathbf{x} = (0, 1, 2, 3)$ 上的 $u = x^2$ 与 $z = u x$（:numref:`fig_autograd_detach`）：当 $u$ 保持连接时，梯度沿两条路径流动，给出 $\partial z/\partial x = 3x^2`；当 $u` 被分离为 `c` 时，对 $z = c x$ 求导会把 `c` 当作常数，得到 $\partial z/\partial x = c = x^2$（当网络计算自己的自举目标时——如深度 Q 学习（:numref:`sec_dqn`）——这一点至关重要）。
 
@@ -396,7 +396,7 @@ t.gradient(z, x)
 jax.grad(lambda x: (x * x * x).sum())(x)
 ```
 
-### Disabling Gradient Tracking
+### 关闭梯度跟踪
 
 在验证、推理或参数更新 $\mathbf{w} \leftarrow \mathbf{w} - \eta \nabla L(\mathbf{w})$ 期间，我们关闭梯度跟踪，使这些运算不被记录到损失的计算图中：
 
@@ -444,11 +444,11 @@ w = w - 0.1 * jax.grad(loss)(w)
 w, loss(w)
 ```
 
-As in :numref:`sec_calculus`, one step with $\eta = 0.1$ moves $\mathbf{w}$ from $(1, 0)$ to $(0.8, -0.4)$ and lowers the loss from $1$ to $0.4$.
+与 :numref:`sec_calculus` 中一样，一步 $\eta = 0.1$ 的更新把 $\mathbf{w}$ 从 $(1, 0)$ 移到 $(0.8, -0.4)$，把损失从 $1$ 降到 $0.4$。
 
-## Differentiating Programs
+## 对程序求导
 
-### Control Flow
+### 控制流
 :label:`subsec_autograd_control_flow`
 
 自动微分记录的是在给定输入上*实际执行的*基本运算序列，因此它可以直接对包含数据相关的 `while` 循环和 `if`/`else` 分支的 Python 函数求导：
@@ -547,20 +547,20 @@ for value in (0.3, -0.75):
           f'gradient = {jax.grad(f)(a):6.0f}')
 ```
 
-![The graphs recorded by `f` for two inputs. For $a = 0.3$, `f` doubles $a$ $12$ times and the first branch runs; for $a = -0.75$, it doubles $a$ $11$ times and the second branch runs. Each graph is linear in $a$, with its own slope.](../img/autograd-dynamic.svg)
+![`f` 为两个输入记录的计算图。对 $a = 0.3$，`f` 将 $a$ 翻倍 $12$ 次并走第一个分支；对 $a = -0.75$，它将 $a$ 翻倍 $11$ 次并走第二个分支。每个图对 $a$ 都是线性的，且各有自己的斜率。](../img/autograd-dynamic.svg)
 :label:`fig_autograd_dynamic`
 
 请记住，自动微分求导的是*实际执行的轨迹*而非抽象的数学函数：在循环次数跳变的阈值点上，$f(a)$ 是不连续的，而自动微分返回的只是实际运行的那个分支的斜率。
 
-## Forward and Reverse Mode
+## 正向模式与反向模式
 :label:`subsec_autograd_fwd_rev`
 
 对于以 $m \times n$ 雅可比 $\mathbf{J}$ 定义的映射 $\mathbf{f} : \mathbb{R}^n \to \mathbb{R}^m$，链式法则可以沿任一方向遍历（:numref:`fig_autograd_fwd_rev`；见 :citet:`Wengert.1964,Linnainmaa.1970` 与 :numref:`sec_mdl-matrix-calculus-autodiff`）：
 
-* **Reverse mode (vector--Jacobian product, VJP):** A reverse sweep seeded with $\mathbf{v} \in \mathbb{R}^m$ at the outputs computes $\mathbf{J}^\top \mathbf{v}$; seeding with the $j^\textrm{th}$ standard basis vector $\mathbf{v} = \mathbf{e}_j$ extracts row $j$ of $\mathbf{J}$ ($m$ sweeps for the full Jacobian).
-* **Forward mode (Jacobian--vector product, JVP):** A forward sweep seeded with a tangent $\mathbf{d} \in \mathbb{R}^n$ at the inputs propagates derivatives forward alongside values to compute $\mathbf{J}\mathbf{d}$; seeding with $\mathbf{d} = \mathbf{e}_i$ extracts column $i$ of $\mathbf{J}$ ($n$ sweeps for the full Jacobian, with constant $2\times$ memory overhead).
+* **反向模式（向量–雅可比积，VJP）：** 从输出端以 $\mathbf{v} \in \mathbb{R}^m$ 播种的逆向扫描计算 $\mathbf{J}^\top \mathbf{v}$；以第 $j^\textrm{th}$ 个标准基向量 $\mathbf{v} = \mathbf{e}_j$ 播种即提取 $\mathbf{J}$ 的第 $j$ 行（完整雅可比需 $m$ 次扫描）。
+* **正向模式（雅可比–向量积，JVP）：** 从输入端以切向量 $\mathbf{d} \in \mathbb{R}^n$ 播种的正向扫描让导数随值一起向前传播，计算 $\mathbf{J}\mathbf{d}$；以 $\mathbf{d} = \mathbf{e}_i$ 播种即提取 $\mathbf{J}$ 的第 $i$ 列（完整雅可比需 $n$ 次扫描，且有常数 $2\times$ 的内存开销）。
 
-![Two ways to fill the $m \times n$ Jacobian $\mathbf{J}$ of a function with $n$ inputs and $m$ outputs: (a) forward mode, $n$ sweeps in all; (b) reverse mode, $m$ sweeps in all.](../img/autograd-fwd-vs-rev.svg)
+![填满一个有 $n$ 个输入、$m$ 个输出的函数的 $m \times n$ 雅可比 $\mathbf{J}$ 的两种方式：(a) 正向模式，共 $n$ 次扫描；(b) 反向模式，共 $m$ 次扫描。](../img/autograd-fwd-vs-rev.svg)
 :label:`fig_autograd_fwd_rev`
 
 :begin_tab:`mxnet`
@@ -581,21 +581,21 @@ JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
 
 标量损失函数有 $m = 1$ 个输出和 $n$ 个参数，其雅可比是单行 $\nabla_{\mathbf{w}} L^\top$。反向模式（*反向传播*）在*一次扫描*中算出梯度的全部 $n$ 个分量，而正向模式需要 $n$ 次扫描——这解释了为什么反向模式在训练深度网络中如此普遍。
 
-## Summary
+## 小结
 
 自动微分把前向传播的基本运算追踪进计算图，并反向应用局部求导规则来计算精确梯度，在无需手写导数代码的情况下在我们的线形模型上复现出 $\nabla_{\mathbf{w}} L = (2, 4)$。分离中间值会切断其历史，使反向传播把它当作常数；关闭梯度跟踪则让参数更新和推理求值不进入计算图，并避免缓存前向激活。由于计算图记录的是在给定输入上实际执行的运算，自动微分可以无缝地对 Python 循环和条件分支求导。最后，一次正向模式扫描计算雅可比–向量积 $\mathbf{J}\mathbf{d}$（每个基种子一列），而一次反向模式扫描计算向量–雅可比积 $\mathbf{J}^\top\mathbf{v}$（每个基种子一行），因此对标量损失（$m = 1$），单次反向扫描即得整个 $n$ 参数梯度。
 
-## Exercises
+## 练习
 
 :begin_tab:`mxnet`
-1. [code] **Detached intermediates.** 设 `u = x * x`、`c = u.detach()`，
+1. [code] **分离的中间值。** 设 `u = x * x`、`c = u.detach()`，
    并考虑 `z = c * c`、`z = u * c` 与 `z = u * u`。对每个 `z`，
    在 `autograd.record()` 作用域内重新计算 `u`、`c`、`z`，
    并调用 `z.backward()`。在运行任何代码之前，预测每次调用的结果，
    包括得到的 `x.grad`。核对预测，并解释
    `z = u * c` 与 `z = u * u` 的梯度之比。
 
-2. [code] **Manual parameter updates.** 把本节的梯度步改写为
+2. [code] **手动更新参数。** 把本节的梯度步改写为
    `w = w - 0.1 * w.grad`（而非 `w[:] = w - 0.1 * w.grad`），
    并检查 `w.grad`。解释重新绑定对 `attach_grad` 分配的
    缓冲区做了什么，预测第二次记录前向传播加
@@ -603,14 +603,14 @@ JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
 :end_tab:
 
 :begin_tab:`pytorch`
-1. [code] **Detached intermediates.** 设 `u = x * x`、`c = u.detach()`，
+1. [code] **分离的中间值。** 设 `u = x * x`、`c = u.detach()`，
    并考虑 `z = c * c`、`z = u * c` 与 `z = u * u`。对每个 `z`，
    重算 `u` 与 `c`，重置 `x.grad`，并对 `z` 的条目之和
    调用 `backward`。在运行任何代码之前，预测每次调用的结果，
    包括得到的 `x.grad`。核对预测，并解释
    `z = u * c` 与 `z = u * u` 的梯度之比。
 
-2. [code] **Manual parameter updates.** 把本节的梯度步写为
+2. [code] **手动更新参数。** 把本节的梯度步写为
    `w = w - 0.1 * w.grad`（放在 `torch.no_grad()` 之外），并检查
    `w.requires_grad`、`w.grad_fn`、`w.is_leaf` 与 `w.grad`。解释这次更新
    对计算图做了什么，预测第二次前向与反向传播后 `w.grad` 中
@@ -618,14 +618,14 @@ JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-1. [code] **Detached intermediates.** 在持久的 `tf.GradientTape` `t` 内设
+1. [code] **分离的中间值。** 在持久的 `tf.GradientTape` `t` 内设
    `u = x * x` 与 `c = tf.stop_gradient(u)`。
    在运行任何代码之前，对在 `t` 内计算的
    `z = c * c`、`z = u * c` 与 `z = u * u` 分别预测 `t.gradient(z, x)`。
    核对预测，并解释 `z = u * c` 与
    `z = u * u` 的结果之比。
 
-2. [code] **Manual parameter updates.** 把本节的梯度步写为
+2. [code] **手动更新参数。** 把本节的梯度步写为
    `w = w - 0.1 * g`（`g` 是带子返回的梯度），而非用 `assign_sub`，
    并检查 `type(w)`。预测在新带子下对第二次前向传播调用
    `gradient` 的返回值，核对，并解释为什么训练循环要用
@@ -633,13 +633,13 @@ JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
 :end_tab:
 
 :begin_tab:`jax`
-1. [code] **Detached intermediates.** 编写三个关于 `x` 的函数，计算
+1. [code] **分离的中间值。** 编写三个关于 `x` 的函数，计算
    `u = x * x` 与 `c = jax.lax.stop_gradient(u)`，分别返回
    `c * c`、`u * c` 与 `u * u`。在运行任何代码之前，
    预测每个结果的条目之和关于 `x` 的梯度。用 `jax.grad`
    核对预测，并解释 `u * c` 与 `u * u` 的结果之比。
 
-2. [code] **Manual parameter updates.** 设 `w = jnp.arange(4.0)` 与
+2. [code] **手动更新参数。** 设 `w = jnp.arange(4.0)` 与
    `g = lambda x: (w * x).sum()`，它从外围作用域读取 `w`。
    预测 `jax.grad(g)(x)`，核对，并说明 `jax.grad` 关于哪个数组求导。
    然后改写 `g`，使 `jax.grad` 返回 `(w * x).sum()` 关于 `w` 的梯度，
@@ -647,16 +647,16 @@ JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
    把参数传给损失函数的方式意味着什么。
 :end_tab:
 
-3. [code] **From scalar to vector input.** 把 :numref:`subsec_autograd_control_flow` 中定义的函数 `f` 的标量输入 `a` 换成长为 5 的随机向量，并对 `fa = f(a)` 的条目之和关于 `a` 求导。
+3. [code] **从标量到向量输入。** 把 :numref:`subsec_autograd_control_flow` 中定义的函数 `f` 的标量输入 `a` 换成长为 5 的随机向量，并对 `fa = f(a)` 的条目之和关于 `a` 求导。
     1. 用 `a` 表示 `f(a)`，并给出 `f` 在 `a` 处的雅可比以及 `fa` 条目之和的梯度。
     1. 用自动微分计算该梯度，并检查它是否仍在逐元素意义上等于 `fa / a`。
     1. 描述 `f` 发生跳变的输入 `a` 的集合。该集合的哪一部分在标量输入下没有对应物？
 
-1. [code] **Programs versus functions.** 自动微分求导的是程序执行的运算，而非程序计算的函数。
+1. [code] **程序与函数。** 自动微分求导的是程序执行的运算，而非程序计算的函数。
     1. 函数 $|x|$ 与 $\sqrt{x^2}$ 相等。用自动微分、以框架的绝对值和平方根分别计算二者在 $x = 0$ 处的导数。从所涉运算的局部导数解释两个结果。两个函数在 $0$ 处都没有导数；哪个结果在训练中危害更大，为什么？
     1. 编写一个对每个输入 $x` 都返回 `$x^2`、但在 `$x = 0` 处的自动导数是 `$1` 而非 `$0$ 的程序。解释为什么自动微分无法察觉这种差别。
 
-1. **Cost of second derivatives.** ● :numref:`subsec_autograd_fwd_rev` 中的计数论证把含 $n$ 个参数的标量损失的梯度代价定为一次反向扫描。用同一论证估计完整 Hessian（$n \times n$ 的二阶导数矩阵）的代价以及单个 Hessian–向量积的代价（以函数求值次数为单位）。解释两种代价的差异。
+1. **二阶导数的代价。** ● :numref:`subsec_autograd_fwd_rev` 中的计数论证把含 $n$ 个参数的标量损失的梯度代价定为一次反向扫描。用同一论证估计完整 Hessian（$n \times n$ 的二阶导数矩阵）的代价以及单个 Hessian–向量积的代价（以函数求值次数为单位）。解释两种代价的差异。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/34)
@@ -680,18 +680,18 @@ JAX 提供 `jax.vjp`、`jax.jvp`、`jax.jacrev` 与 `jax.jacfwd`。
 ::: {.cover}
 [Dive into Deep Learning · §1.5]{.kicker}
 
-Automatic Differentiation: Computational Graphs, Reverse-Mode AD, and Dynamic Programs<br>**正向与反向模式 · 计算图 · VJP · 分离与内存控制 · 动态控制流**
+自动微分：计算图、反向模式 AD 与动态程序<br>**正向与反向模式 · 计算图 · VJP · 分离与内存控制 · 动态控制流**
 :::
 :::
 
-::: {.slide title="Three Ways to Differentiate Code: Why Deep Learning Needs Autograd"}
-[Motivation]{.kicker}
+::: {.slide title="对代码求导的三种方式：深度学习为何需要自动微分"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Symbolic algebra:** Exponential expression swell; fails on Python loops and branches.
-- **Numerical finite differences:** Costs $O(n)$ forward evaluations ($10^9$ per step) and loses half of `float32` precision to subtraction cancellation.
-- **Reverse-mode autograd:** Applies exact local VJP rules along the execution trace to compute $\nabla_{\mathbf{w}} L \in \mathbb{R}^n$ in **one backward sweep**.
+- **符号代数：** 表达式指数级膨胀；无法处理 Python 循环和分支。
+- **数值有限差分：** 每步需要 $O(n)$ 次前向求值（$10^9$ 次），且相减相消会损失 `float32` 的一半精度。
+- **反向模式自动微分：** 沿执行轨迹应用精确的局部 VJP 规则，**一次反向扫描**即算出 $\nabla_{\mathbf{w}} L \in \mathbb{R}^n$。
 :::
 
 ::: {.col .fig .big}
@@ -700,16 +700,16 @@ Automatic Differentiation: Computational Graphs, Reverse-Mode AD, and Dynamic Pr
 :::
 :::
 
-::: {.slide title="Forward-Mode vs. Reverse-Mode AD: The n ≫ m Asymmetry"}
-[Jacobians & Sweeps]{.kicker}
+::: {.slide title="正向模式 vs. 反向模式 AD：n ≫ m 的不对称性"}
+[雅可比与扫描]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mathbf{J}$ ($J_{ji} = \partial f_j / \partial x_i$):
+对带有 $m \times n$ 雅可比 $\mathbf{J}$（$J_{ji} = \partial f_j / \partial x_i$）的 $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$：
 
-- **Forward mode (JVP, $\mathbf{d} \mapsto \mathbf{J}\mathbf{d}$):** Seeds input tangent $\dot{\mathbf{x}} = \mathbf{e}_i$ and propagates forward, computing **one column of $\mathbf{J}$** per sweep ($n$ sweeps).
-- **Reverse mode (VJP, $\mathbf{v} \mapsto \mathbf{J}^\top \mathbf{v}$):** Seeds output adjoint $\bar{\mathbf{y}} = \mathbf{e}_j$ and propagates backward, computing **one row of $\mathbf{J}$** per sweep ($m$ sweeps).
-- **Why backprop scales:** A scalar loss has $m = 1 \ll n$, so reverse mode computes all $n$ components of $\nabla_{\mathbf{w}} L$ in **one backward pass**.
+- **正向模式（JVP，$\mathbf{d} \mapsto \mathbf{J}\mathbf{d}$）：** 在输入端播种切向量 $\dot{\mathbf{x}} = \mathbf{e}_i$ 并向前传播，每次扫描计算 $\mathbf{J}$ 的**一列**（$n$ 次扫描）。
+- **反向模式（VJP，$\mathbf{v} \mapsto \mathbf{J}^\top \mathbf{v}$）：** 在输出端播种伴随向量 $\bar{\mathbf{y}} = \mathbf{e}_j$ 并向后传播，每次扫描计算 $\mathbf{J}$ 的**一行**（$m$ 次扫描）。
+- **反向传播为何可扩展：** 标量损失有 $m = 1 \ll n$，因此反向模式在**一次反向传播**中算出 $\nabla_{\mathbf{w}} L$ 的全部 $n$ 个分量。
 :::
 
 ::: {.col .fig}
@@ -718,14 +718,14 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Defining the Forward Pass: From Mathematical Loss to Code"}
-[Forward Trace]{.kicker}
+::: {.slide title="定义前向传播：从数学损失到代码"}
+[前向轨迹]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- In deep learning frameworks, we write **only the forward pass**; no hand-written derivative formula ever appears in model code.
-- **Running example (§{sec_calculus}):** Our linear model $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$ with design matrix $\mathbf{X} \in \mathbb{R}^{3 \times 2}$ and targets $\mathbf{y} = [1, 1, 0]^\top$, evaluated at $\mathbf{w} = [1, 0]^\top$.
-- Each primitive operator in `loss(w)` (matrix--vector product, subtraction, elementwise square, and sum) carries its own local backward VJP rule.
+- 在深度学习框架中，我们**只写前向传播**；模型代码中从不出现手写的导数公式。
+- **运行示例（§{sec_calculus}）：** 我们的线形模型 $L(\mathbf{w}) = \|\mathbf{X}\mathbf{w} - \mathbf{y}\|^2$，设计矩阵 $\mathbf{X} \in \mathbb{R}^{3 \times 2}$，目标 $\mathbf{y} = [1, 1, 0]^\top$，在 $\mathbf{w} = [1, 0]^\top$ 处求值。
+- `loss(w)` 中的每个基本运算（矩阵–向量积、减法、逐元素平方、求和）都带有自己的局部反向 VJP 规则。
 :::
 
 ::: {.col}
@@ -734,12 +734,12 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Opting In to Gradient Tracking and Recording the Forward Trace" except="jax"}
-[Graph Construction]{.kicker}
+::: {.slide title="选择加入梯度跟踪并记录前向轨迹" except="jax"}
+[计算图构建]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Explicit opt-in saves VRAM:** Frameworks only record DAG nodes for parameters explicitly marked for gradient tracking.
+- **显式选择加入节省显存：** 框架只为显式标记进行梯度跟踪的参数记录 DAG 节点。
 
 @autograd-a-simple-function-2
 
@@ -752,12 +752,12 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Functional Differentiation with jax.grad: Pure Functions, No Mutable State" only="jax"}
-[Graph Construction]{.kicker}
+::: {.slide title="用 jax.grad 进行函数式求导：纯函数、无可变状态" only="jax"}
+[计算图构建]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Pure functional transform:** JAX arrays carry no `.grad` state; `jax.grad(loss)` transforms `loss(w)` into a pure function returning $\nabla_{\mathbf{w}} L(\mathbf{w}) = [2, 4]^\top$.
+- **纯函数式变换：** JAX 数组不携带 `.grad` 状态；`jax.grad(loss)` 将 `loss(w)` 变换为返回 $\nabla_{\mathbf{w}} L(\mathbf{w}) = [2, 4]^\top$ 的纯函数。
 
 @autograd-a-simple-function-3
 
@@ -770,35 +770,35 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Inside the Computational Graph: Forward Values and Backward Adjoints"}
-[How Backpropagation Works]{.kicker}
+::: {.slide title="计算图内部：前向值与反向伴随值"}
+[反向传播如何工作]{.kicker}
 
 @fig:autograd-comp-graph
 
 ::: {.cols}
 ::: {.col}
-- **Forward pass (blue, left $\to$ right):** Evaluates and caches intermediate activations at $\mathbf{w} = (1, 0)$:
+- **前向传播（蓝色，左 $\to$ 右）：** 在 $\mathbf{w} = (1, 0)$ 处求值并缓存中间激活：
   - $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w} = (1,1,1)$ $\to$ $\mathbf{r} = \hat{\mathbf{y}} - \mathbf{y} = (0,0,1)$
   - $\mathbf{s} = \mathbf{r}^{\odot 2} = (0,0,1)$ $\to$ $L = \sum_i s_i = 1$
 :::
 
 ::: {.col}
-- **Backward pass (red, right $\to$ left):** Seeds $\bar{L} = 1$ and applies each node's local VJP rule:
+- **反向传播（红色，右 $\to$ 左）：** 播种 $\bar{L} = 1$ 并应用每个节点的局部 VJP 规则：
   - $\bar{L}=1$ $\to$ $\bar{\mathbf{s}}=(1,1,1)$ $\to$ $\bar{\mathbf{r}} = 2\mathbf{r} \odot \bar{\mathbf{s}} = (0,0,2)$
   - $\bar{\hat{\mathbf{y}}} = \bar{\mathbf{r}} = (0,0,2)$ $\to$ $\bar{\mathbf{w}} = \mathbf{X}^\top \bar{\hat{\mathbf{y}}} = (2,4)$
 :::
 :::
 :::
 
-::: {.slide title="Executing the Backward Pass and Verifying Analytical Gradients"}
-[Backward Pass]{.kicker}
+::: {.slide title="执行反向传播并验证解析梯度"}
+[反向传播]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Triggering the backward pass traverses the graph in reverse topological order and recovers the exact analytical gradient $\nabla_{\mathbf{w}} L = \mathbf{X}^\top(2\mathbf{r}) = [2, 4]^\top$.
-- **Hand verification at $\mathbf{w} = [1, 0]^\top$:**
-  - **Residuals:** $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y} = [1, 1, 1]^\top - [1, 1, 0]^\top = [0, 0, 1]^\top$.
-  - **Backward VJP:** $\mathbf{X}^\top(2\mathbf{r}) = \begin{bmatrix} 1 & 1 & 1 \\ 0 & 1 & 2 \end{bmatrix} \begin{bmatrix} 0 \\ 0 \\ 2 \end{bmatrix} = \begin{bmatrix} 2 \\ 4 \end{bmatrix}$.
+- 触发反向传播会以逆拓扑序遍历计算图，恢复出精确的解析梯度 $\nabla_{\mathbf{w}} L = \mathbf{X}^\top(2\mathbf{r}) = [2, 4]^\top$。
+- **在 $\mathbf{w} = [1, 0]^\top$ 处手工验证：**
+  - **残差：** $\mathbf{r} = \mathbf{X}\mathbf{w} - \mathbf{y} = [1, 1, 1]^\top - [1, 1, 0]^\top = [0, 0, 1]^\top$。
+  - **反向 VJP：** $\mathbf{X}^\top(2\mathbf{r}) = \begin{bmatrix} 1 & 1 & 1 \\ 0 & 1 & 2 \end{bmatrix} \begin{bmatrix} 0 \\ 0 \\ 2 \end{bmatrix} = \begin{bmatrix} 2 \\ 4 \end{bmatrix}$.
 :::
 
 ::: {.col}
@@ -807,13 +807,13 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Gradient Accumulation: Why PyTorch Adds into .grad by Default" only="pytorch"}
-[Stateful Buffers]{.kicker}
+::: {.slide title="梯度累积：PyTorch 为何默认累加进 .grad" only="pytorch"}
+[有状态缓冲区]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Accumulation by default (`w.grad += g`):** Enables summing gradients across micro-batches when a full batch exceeds GPU memory.
-- **Classic bug:** Forgetting `w.grad.zero_()` before the next step adds onto stale gradients (`(2, 4) + (2, 4) = (4, 8)`).
+- **默认累积（`w.grad += g`）：** 当完整批次超出 GPU 显存时，可以对各微批次的梯度求和。
+- **经典 bug：** 在下一步之前忘记 `w.grad.zero_()`，会把新梯度加到陈旧梯度上（`(2, 4) + (2, 4) = (4, 8)`）。
 
 @autograd-a-simple-function-6
 :::
@@ -824,33 +824,33 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="A Second Backward Pass Returns a Fresh Gradient" only="tensorflow,mxnet"}
-[Stateless Gradients]{.kicker}
+::: {.slide title="第二次反向传播返回一个全新梯度" only="tensorflow,mxnet"}
+[无状态梯度]{.kicker}
 
-- **No accumulation by default:** Each backward pass yields the gradient of the current loss alone, so a second pass gives $(2, 4)$ again rather than $(4, 8)$.
-- **Accumulating over micro-batches** therefore means summing the returned gradients yourself.
+- **默认不累积：** 每次反向传播只给出当前损失的梯度，因此第二次传播得到的仍是 $(2, 4)$ 而非 $(4, 8)$。
+- 因此**跨微批次累积**意味着需要自己把返回的梯度加起来。
 
 @autograd-a-simple-function-6
 :::
 
-::: {.slide title="Gradient Accumulation vs. Pure Functional Gradients in JAX" only="jax"}
-[Stateless Gradients]{.kicker}
+::: {.slide title="JAX 中的梯度累积 vs. 纯函数式梯度" only="jax"}
+[无状态梯度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **No stored gradient state:** `jax.grad(loss)(w)` returns a fresh array every call, so there is no buffer to reset and no stale gradient to corrupt the next step.
+- **无存储的梯度状态：** `jax.grad(loss)(w)` 每次调用都返回全新数组，因此没有需要重置的缓冲区，也没有会污染下一步的陈旧梯度。
 
 @autograd-a-simple-function-4
 :::
 :::
 :::
 
-::: {.slide title="Backward for Non-Scalar Outputs: Vector–Jacobian Products (VJPs)"}
-[Vector Outputs]{.kicker}
+::: {.slide title="非标量输出的反向传播：向量–雅可比积（VJP）"}
+[向量输出]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Differentiating $\mathbf{u}(\mathbf{w}) \in \mathbb{R}^m$ never forms an $m \times n$ Jacobian; a backward pass seeded with $\mathbf{v} \in \mathbb{R}^m$ computes $\mathbf{J}^\top \mathbf{v} = \nabla_{\mathbf{w}}(\mathbf{v}^\top \mathbf{u})$ ($\mathbf{v} = \mathbf{1}$ sums per-example gradients).
+- 对 $\mathbf{u}(\mathbf{w}) \in \mathbb{R}^m$ 求导从不显式生成 $m \times n$ 雅可比；以 $\mathbf{v} \in \mathbb{R}^m$ 播种的反向传播计算 $\mathbf{J}^\top \mathbf{v} = \nabla_{\mathbf{w}}(\mathbf{v}^\top \mathbf{u})$（$\mathbf{v} = \mathbf{1}$ 即对逐样本梯度求和）。
 
 @autograd-backward-for-non-scalar-variables
 :::
@@ -861,15 +861,15 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Detaching Subgraphs with detach and stop_gradient"}
-[Graph Surgery]{.kicker}
+::: {.slide title="用 detach 与 stop_gradient 分离子计算图"}
+[计算图手术]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For $u = x^2$ and $z = u \cdot x = x^3$:
-  - **Attached (a):** Gradients flow through both paths $\implies \frac{\partial z}{\partial x} = 2x^2 + x^2 = 3x^2$.
-  - **Detached (b):** `c = u.detach()` (`stop_gradient(u)`) freezes $u$ as constant $x^2 \implies \frac{\partial z}{\partial x}\big|_c = c = x^2$.
-- **ML use cases:** DQN target networks, BYOL/SimSiam teacher branches, and GAN discriminator updates.
+- 设 $u = x^2$ 与 $z = u \cdot x = x^3$：
+  - **连接（a）：** 梯度沿两条路径流动 $\implies \frac{\partial z}{\partial x} = 2x^2 + x^2 = 3x^2$。
+  - **分离（b）：** `c = u.detach()`（`stop_gradient(u)`）把 $u$ 冻结为常数 $x^2 \implies \frac{\partial z}{\partial x}\big|_c = c = x^2$。
+- **ML 应用场景：** DQN 目标网络、BYOL/SimSiam 教师分支，以及 GAN 判别器更新。
 :::
 
 ::: {.col .fig .big}
@@ -878,13 +878,13 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Detaching in Code: Comparing Attached (3x²) vs. Detached (x²) Gradients"}
-[Detaching in Practice]{.kicker}
+::: {.slide title="代码中的分离：比较连接（3x²）与分离（x²）的梯度"}
+[分离实践]{.kicker}
 
 ::: {.cols}
 ::: {.col}
-- **With `detach()` / `stop_gradient()` (`z = c * x`):**
-  At $\mathbf{x} = [0, 1, 2, 3]^\top$, $c = \mathbf{x}^2 = [0, 1, 4, 9]^\top$ acts as a constant, yielding $\nabla_{\mathbf{x}} \sum_i z_i = \mathbf{x}^2 = [0, 1, 4, 9]^\top$:
+- **使用 `detach()` / `stop_gradient()`（`z = c * x`）：**
+  在 $\mathbf{x} = [0, 1, 2, 3]^\top$ 处，$c = \mathbf{x}^2 = [0, 1, 4, 9]^\top$ 充当常数，给出 $\nabla_{\mathbf{x}} \sum_i z_i = \mathbf{x}^2 = [0, 1, 4, 9]^\top$：
 
 @autograd-detaching-computation-1
 :::
@@ -898,13 +898,13 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Activation Memory and Disabling Gradient Tracking"}
-[Memory & Inference]{.kicker}
+::: {.slide title="激活内存与关闭梯度跟踪"}
+[内存与推理]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Training caches $O(L)$ activations:** Backward VJPs need forward intermediates ($\mathbf{r}$ for $2\mathbf{r}$, $\mathbf{X}$ for $\mathbf{X}^\top$), pinning every layer's activations in HBM until the backward pass.
-- **Inference with tracking off:** Frees each layer buffer immediately ($O(1)$ depth memory) and keeps SGD steps off the tape.
+- **训练缓存 $O(L)$ 个激活：** 反向 VJP 需要前向中间值（$2\mathbf{r}$ 需要 $\mathbf{r}$，$\mathbf{X}^\top$ 需要 $\mathbf{X}$），把每层的激活都钉在 HBM 里直到反向传播。
+- **关闭跟踪的推理：** 立即释放每层的缓冲区（$O(1)$ 深度内存），并让 SGD 步进不进入带子。
 
 @autograd-turning-off-gradient-tracking-1
 :::
@@ -915,16 +915,16 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Dynamic Control Flow: Differentiating Through Python Loops and Branches"}
-[Differentiable Programs]{.kicker}
+::: {.slide title="动态控制流：对 Python 循环与分支求导"}
+[可微程序]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Define-by-run tracing:** Every forward evaluation records the exact sequence of primitive tensor operations that *actually ran* on that concrete input.
-- Consider `f(a)`:
-  1. Repeatedly doubles `b` inside a data-dependent `while` loop until $\|\mathbf{b}\|_2 \ge 1000$ ($k$ doublings in total).
-  2. Branches on `b.sum() > 0` to return either `b` or `100 * b`.
-- For any scalar input $a \neq 0$, the executed trace is a chain of multiplications $f(a) = m \cdot 2^k \cdot a$ with $m \in \{1, 100\}$.
+- **按运行定义的追踪：** 每次前向求值都记录在该具体输入上*实际执行的*基本张量运算的精确序列。
+- 考虑 `f(a)`：
+  1. 在数据相关的 `while` 循环中反复将 `b` 翻倍，直到 $\|\mathbf{b}\|_2 \ge 1000$（共 $k$ 次翻倍）。
+  2. 根据 `b.sum() > 0` 分支，返回 `b` 或 `100 * b`。
+- 对任意非零标量输入 $a \neq 0$，执行的轨迹是一串乘法 $f(a) = m \cdot 2^k \cdot a$，其中 $m \in \{1, 100\}$。
 :::
 
 ::: {.col}
@@ -933,15 +933,15 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Each Execution Trace Builds Its Own Graph and Recovers Its Exact Slope"}
-[Trace vs. Function]{.kicker}
+::: {.slide title="每条执行轨迹构建自己的计算图并恢复精确斜率"}
+[轨迹 vs. 函数]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Since $f(a) = k \cdot a$ is piecewise linear along each execution path, its derivative equals the exact slope $k = f(a) / a$:
-  - $a = 0.3 > 0$: $12$ doublings (`if` branch) $\implies k = 2^{12} = 4096$.
-  - $a = -0.75 < 0$: $11$ doublings (`else` branch) $\implies k = 100 \cdot 2^{11} = 204{,}800$.
-- **Caveat:** Autograd differentiates the *executed trace*—at jump thresholds where loop iterations change, it returns the slope of the branch that ran.
+- 由于 $f(a) = k \cdot a$ 沿每条执行路径都是分段线性的，其导数等于精确斜率 $k = f(a) / a$：
+  - $a = 0.3 > 0$：翻倍 $12$ 次（`if` 分支）$\implies k = 2^{12} = 4096$。
+  - $a = -0.75 < 0$：翻倍 $11$ 次（`else` 分支）$\implies k = 100 \cdot 2^{11} = 204{,}800$。
+- **注意：** 自动微分求导的是*实际执行的轨迹*——在循环次数跳变的阈值处，它返回实际运行的那个分支的斜率。
 :::
 
 ::: {.col .fig .big}
@@ -952,14 +952,14 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Concept Check: Activation Memory, Detach, and Accumulation Bugs" only="pytorch"}
+::: {.slide title="概念检验：激活内存、分离与累积 bug" only="pytorch"}
 [检验理解]{.kicker}
 
 预测每种情形下的行为与梯度结果：
 
-1. **Missing reset:** You evaluate 3 micro-batches and call `L.backward()` on each without calling `w.grad.zero_()`. What does `w.grad` hold?
-2. **Detached branches:** Let `u = x * x` and `c = u.detach()` (or `stop_gradient(u)`). What is $\nabla_{\mathbf{x}} \sum_i z_i$ for (a) `z = u * u`, (b) `z = u * c`, and (c) `z = c * c`?
-3. **Forward vs. reverse sweeps:** A physics simulator maps $n = 3$ wing-shape parameters to $m = 10^6$ mesh pressures. Which AD mode computes the full $10^6 \times 3$ Jacobian faster, and in how many sweeps?
+1. **忘记重置：** 你评估 3 个微批次并各自调用 `L.backward()`，却没有调用 `w.grad.zero_()`。此时 `w.grad` 中是什么？
+2. **分离的分支：** 设 `u = x * x` 与 `c = u.detach()`（或 `stop_gradient(u)`）。对 (a) `z = u * u`、(b) `z = u * c` 与 (c) `z = c * c`，$\nabla_{\mathbf{x}} \sum_i z_i$ 分别是什么？
+3. **正向 vs. 反向扫描：** 某物理模拟器把 $n = 3$ 个机翼形状参数映射到 $m = 10^6$ 个网格压力。哪种 AD 模式能更快算出完整的 $10^6 \times 3$ 雅可比，需要多少次扫描？
 
 ::: {.d2l-note .fragment .fade-up}
 **答案：**
@@ -970,68 +970,68 @@ For $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$ with $m \times n$ Jacobian $\mat
 :::
 :::
 
-::: {.slide title="Concept Check: Activation Memory, Detach, and Accumulation Bugs" except="pytorch"}
+::: {.slide title="概念检验：激活内存、分离与累积 bug" except="pytorch"}
 [检验理解]{.kicker}
 
 预测每种情形下的行为与梯度结果：
 
-1. **Micro-batches:** You run the backward pass on 3 micro-batches in a row. What does the last gradient hold, and how do you accumulate all three?
-2. **Detached branches:** Let `u = x * x` and `c = u.detach()` (or `stop_gradient(u)`). What is $\nabla_{\mathbf{x}} \sum_i z_i$ for (a) `z = u * u`, (b) `z = u * c`, and (c) `z = c * c`?
-3. **Forward vs. reverse sweeps:** A physics simulator maps $n = 3$ wing-shape parameters to $m = 10^6$ mesh pressures. Which AD mode computes the full $10^6 \times 3$ Jacobian faster, and in how many sweeps?
+1. **微批次：** 你连续对 3 个微批次运行反向传播。最后一个梯度里是什么？如何把三个梯度都累积起来？
+2. **分离的分支：** 设 `u = x * x` 与 `c = u.detach()`（或 `stop_gradient(u)`）。对 (a) `z = u * u`、(b) `z = u * c` 与 (c) `z = c * c`，$\nabla_{\mathbf{x}} \sum_i z_i$ 分别是什么？
+3. **正向 vs. 反向扫描：** 某物理模拟器把 $n = 3$ 个机翼形状参数映射到 $m = 10^6$ 个网格压力。哪种 AD 模式能更快算出完整的 $10^6 \times 3$ 雅可比，需要多少次扫描？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **Only the third micro-batch's gradient** $\nabla_{\mathbf{w}} L_3$: nothing is added to earlier results, so you sum the three returned gradients yourself.
-2. (a) `z = u * u = x^4` $\implies$ **$4\mathbf{x}^3$**; (b) `z = u * c = c * x^2` $\implies$ **$2c\mathbf{x} = 2\mathbf{x}^3$** (half of $4\mathbf{x}^3$, since one factor is frozen); (c) `z = c * c` has no active path to `x` $\implies$ **$0$** (or no `grad_fn`).
-3. **Forward mode (JVP)** needs only **$n = 3$ sweeps** (one per column), whereas reverse mode needs $m = 10^6$ sweeps (one per row).
+1. **只有第三个微批次的梯度** $\nabla_{\mathbf{w}} L_3$：更早的结果没有被累加，所以需要你自己把三个返回的梯度加起来。
+2. (a) `z = u * u = x^4` $\implies$ **$4\mathbf{x}^3$**；(b) `z = u * c = c * x^2` $\implies$ **$2c\mathbf{x} = 2\mathbf{x}^3$**（是 $4\mathbf{x}^3$ 的一半，因为一个因子被冻结）；(c) `z = c * c` 到 `x` 没有活跃路径 $\implies$ **$0$**（或没有 `grad_fn`）。
+3. **正向模式（JVP）** 只需 **$n = 3$ 次扫描**（每列一次），而反向模式需要 $m = 10^6$ 次扫描（每行一次）。
 :::
 :::
 
-::: {.slide title="Summary: Autograd Primitives, Memory Effects, and ML Use Cases" only="pytorch"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：自动微分原语、内存效应与 ML 应用场景" only="pytorch"}
+[核心要点]{.kicker}
 
-| Operation / Concept | API | Graph & Memory Behavior | Primary Deep Learning Role |
+| 运算 / 概念 | API | 计算图与内存行为 | 主要深度学习用途 |
 | :--- | :--- | :--- | :--- |
-| **Opt-in / Trace** | `w.requires_grad_(True)` | Caches forward activations in VRAM for backward VJPs | Standard neural network training ($O(1)$ reverse sweep) |
-| **Reverse Sweep (VJP)** | `L.backward()` or `u.backward(v)` | Frees activation buffers after computing $\mathbf{J}^\top \mathbf{v}$ | Backpropagation of scalar loss ($m = 1$) or upstream vector $\mathbf{v}$ |
-| **Reset / Accumulate** | `w.grad.zero_()` (adds `+=` by default) | Decides whether a new gradient adds to or replaces the last one | Micro-batch gradient accumulation vs. fresh optimizer step |
-| **Detach Subgraph** | `u.detach()` | Zero-copy constant view; cuts backward edge | RL target networks, BYOL/SimSiam teacher branch, GAN steps |
-| **Inference / No-Grad** | `with torch.no_grad():` | Skips graph construction & activation caching ($3\text{--}10\times$ less VRAM) | Validation loops, production inference, parameter updates |
+| **选择加入 / 追踪** | `w.requires_grad_(True)` | 为反向 VJP 在显存中缓存前向激活 | 标准神经网络训练（$O(1)$ 反向扫描） |
+| **反向扫描（VJP）** | `L.backward()` or `u.backward(v)` | 算出 $\mathbf{J}^\top \mathbf{v}$ 后释放激活缓冲区 | 对标量损失（$m = 1$）或上游向量 $\mathbf{v}$ 做反向传播 |
+| **重置 / 累积** | `w.grad.zero_()` (adds `+=` by default) | 决定新梯度是累加到上一个梯度还是替换它 | 微批次梯度累积 vs. 全新的优化器步进 |
+| **分离子计算图** | `u.detach()` | 零拷贝常数视图；切断反向边 | RL 目标网络、BYOL/SimSiam 教师分支、GAN 步进 |
+| **推理 / No-Grad** | `with torch.no_grad():` | 跳过计算图构建与激活缓存（省 $3\text{--}10\times$ 显存） | 验证循环、生产推理、参数更新 |
 :::
 
-::: {.slide title="Summary: Autograd Primitives, Memory Effects, and ML Use Cases" only="tensorflow"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：自动微分原语、内存效应与 ML 应用场景" only="tensorflow"}
+[核心要点]{.kicker}
 
-| Operation / Concept | API | Graph & Memory Behavior | Primary Deep Learning Role |
+| 运算 / 概念 | API | 计算图与内存行为 | 主要深度学习用途 |
 | :--- | :--- | :--- | :--- |
-| **Opt-in / Trace** | `tf.Variable` + `tf.GradientTape()` | Caches forward activations in VRAM for backward VJPs | Standard neural network training ($O(1)$ reverse sweep) |
-| **Reverse Sweep (VJP)** | `t.gradient(L, w)` or `t.gradient(u, w, output_gradients=v)` | Frees activation buffers after computing $\mathbf{J}^\top \mathbf{v}$ | Backpropagation of scalar loss ($m = 1$) or upstream vector $\mathbf{v}$ |
-| **Reset / Accumulate** | None: returns a fresh tensor per call | Decides whether a new gradient adds to or replaces the last one | Micro-batch gradient accumulation vs. fresh optimizer step |
-| **Detach Subgraph** | `tf.stop_gradient(u)` | Zero-copy constant view; cuts backward edge | RL target networks, BYOL/SimSiam teacher branch, GAN steps |
-| **Inference / No-Grad** | Outside `GradientTape` | Skips graph construction & activation caching ($3\text{--}10\times$ less VRAM) | Validation loops, production inference, parameter updates |
+| **选择加入 / 追踪** | `tf.Variable` + `tf.GradientTape()` | 为反向 VJP 在显存中缓存前向激活 | 标准神经网络训练（$O(1)$ 反向扫描） |
+| **反向扫描（VJP）** | `t.gradient(L, w)` or `t.gradient(u, w, output_gradients=v)` | 算出 $\mathbf{J}^\top \mathbf{v}$ 后释放激活缓冲区 | 对标量损失（$m = 1$）或上游向量 $\mathbf{v}$ 做反向传播 |
+| **重置 / 累积** | 无：每次调用返回全新张量 | 决定新梯度是累加到上一个梯度还是替换它 | 微批次梯度累积 vs. 全新的优化器步进 |
+| **分离子计算图** | `tf.stop_gradient(u)` | 零拷贝常数视图；切断反向边 | RL 目标网络、BYOL/SimSiam 教师分支、GAN 步进 |
+| **推理 / No-Grad** | Outside `GradientTape` | 跳过计算图构建与激活缓存（省 $3\text{--}10\times$ 显存） | 验证循环、生产推理、参数更新 |
 :::
 
-::: {.slide title="Summary: Autograd Primitives, Memory Effects, and ML Use Cases" only="jax"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：自动微分原语、内存效应与 ML 应用场景" only="jax"}
+[核心要点]{.kicker}
 
-| Operation / Concept | API | Graph & Memory Behavior | Primary Deep Learning Role |
+| 运算 / 概念 | API | 计算图与内存行为 | 主要深度学习用途 |
 | :--- | :--- | :--- | :--- |
-| **Opt-in / Trace** | `jax.grad(f)` | Caches forward activations in VRAM for backward VJPs | Standard neural network training ($O(1)$ reverse sweep) |
-| **Reverse Sweep (VJP)** | `jax.grad(loss)(w)` or `jax.vjp(f, w)` | Frees activation buffers after computing $\mathbf{J}^\top \mathbf{v}$ | Backpropagation of scalar loss ($m = 1$) or upstream vector $\mathbf{v}$ |
-| **Reset / Accumulate** | None: returns a fresh array per call | Decides whether a new gradient adds to or replaces the last one | Micro-batch gradient accumulation vs. fresh optimizer step |
-| **Detach Subgraph** | `jax.lax.stop_gradient(u)` | Zero-copy constant view; cuts backward edge | RL target networks, BYOL/SimSiam teacher branch, GAN steps |
-| **Inference / No-Grad** | Outside `jax.grad` | Skips graph construction & activation caching ($3\text{--}10\times$ less VRAM) | Validation loops, production inference, parameter updates |
+| **选择加入 / 追踪** | `jax.grad(f)` | 为反向 VJP 在显存中缓存前向激活 | 标准神经网络训练（$O(1)$ 反向扫描） |
+| **反向扫描（VJP）** | `jax.grad(loss)(w)` or `jax.vjp(f, w)` | 算出 $\mathbf{J}^\top \mathbf{v}$ 后释放激活缓冲区 | 对标量损失（$m = 1$）或上游向量 $\mathbf{v}$ 做反向传播 |
+| **重置 / 累积** | 无：每次调用返回全新数组 | 决定新梯度是累加到上一个梯度还是替换它 | 微批次梯度累积 vs. 全新的优化器步进 |
+| **分离子计算图** | `jax.lax.stop_gradient(u)` | 零拷贝常数视图；切断反向边 | RL 目标网络、BYOL/SimSiam 教师分支、GAN 步进 |
+| **推理 / No-Grad** | Outside `jax.grad` | 跳过计算图构建与激活缓存（省 $3\text{--}10\times$ 显存） | 验证循环、生产推理、参数更新 |
 :::
 
-::: {.slide title="Summary: Autograd Primitives, Memory Effects, and ML Use Cases" only="mxnet"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：自动微分原语、内存效应与 ML 应用场景" only="mxnet"}
+[核心要点]{.kicker}
 
-| Operation / Concept | API | Graph & Memory Behavior | Primary Deep Learning Role |
+| 运算 / 概念 | API | 计算图与内存行为 | 主要深度学习用途 |
 | :--- | :--- | :--- | :--- |
-| **Opt-in / Trace** | `w.attach_grad()` + `autograd.record()` | Caches forward activations in VRAM for backward VJPs | Standard neural network training ($O(1)$ reverse sweep) |
-| **Reverse Sweep (VJP)** | `L.backward()` or `u.backward(v)` | Frees activation buffers after computing $\mathbf{J}^\top \mathbf{v}$ | Backpropagation of scalar loss ($m = 1$) or upstream vector $\mathbf{v}$ |
-| **Reset / Accumulate** | None: overwrites `w.grad` by default | Decides whether a new gradient adds to or replaces the last one | Micro-batch gradient accumulation vs. fresh optimizer step |
-| **Detach Subgraph** | `u.detach()` | Zero-copy constant view; cuts backward edge | RL target networks, BYOL/SimSiam teacher branch, GAN steps |
-| **Inference / No-Grad** | Outside `autograd.record()` | Skips graph construction & activation caching ($3\text{--}10\times$ less VRAM) | Validation loops, production inference, parameter updates |
+| **选择加入 / 追踪** | `w.attach_grad()` + `autograd.record()` | 为反向 VJP 在显存中缓存前向激活 | 标准神经网络训练（$O(1)$ 反向扫描） |
+| **反向扫描（VJP）** | `L.backward()` or `u.backward(v)` | 算出 $\mathbf{J}^\top \mathbf{v}$ 后释放激活缓冲区 | 对标量损失（$m = 1$）或上游向量 $\mathbf{v}$ 做反向传播 |
+| **重置 / 累积** | 无：默认覆写 `w.grad` | 决定新梯度是累加到上一个梯度还是替换它 | 微批次梯度累积 vs. 全新的优化器步进 |
+| **分离子计算图** | `u.detach()` | 零拷贝常数视图；切断反向边 | RL 目标网络、BYOL/SimSiam 教师分支、GAN 步进 |
+| **推理 / No-Grad** | Outside `autograd.record()` | 跳过计算图构建与激活缓存（省 $3\text{--}10\times$ 显存） | 验证循环、生产推理、参数更新 |
 :::

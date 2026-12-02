@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Multiple Input and Multiple Output Channels
+# 多输入多输出通道
 :label:`sec_channels`
 
 到目前为止，我们的卷积都是把单个二维网格映射到单个二维网格。真实的图像和隐藏表示在两侧都有多个*通道*：一张 RGB 照片是 $3 \times h \times w$ 张量（需要跨通道的比较才能检测出亮度相同的红底绿字边界），而隐藏层会并行提取几十上百种不同的特征图。
@@ -48,7 +48,7 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Multiple Input Channels
+## 多输入通道
 
 让我们从输入一侧开始。当输入包含 $c_\textrm{i}$
 个通道时，卷积核必须为每个输入通道提供一个 $k_\textrm{h}\times k_\textrm{w}$ 的滤波器，从而得到形状为
@@ -85,7 +85,7 @@ K = d2l.tensor([[[0.0, 1.0], [2.0, 3.0]], [[1.0, 2.0], [3.0, 4.0]]])
 corr2d_multi_in(X, K)
 ```
 
-## Multiple Output Channels
+## 多输出通道
 :label:`subsec_multi-output-channels`
 
 无论读取多少个输入通道，单个多输入卷积核只产生一张二维*特征图*（:numref:`subsec_why-conv-channels`）。要同时提取 $c_\textrm{o}$ 张不同的特征图，卷积层要维护 $c_\textrm{o}$ 个这样的卷积核，每个形状为
@@ -97,7 +97,7 @@ $$\mathbf{Y}_o = \sum_{c=1}^{c_\textrm{i}} \mathbf{X}_c \star \mathbf{K}_{o,c}, 
 给出。注意，每个输出通道经由自己的 $k_\textrm{h}\times k_\textrm{w}$ 切片 $\mathbf{K}_{o,c}$ 连接到*每一个*输入通道；这种密集的全连接通道连线是这一层计算开销的主要来源。给每个输出通道加上标量偏置 $u_o$，就恢复了 :numref:`sec_why-conv` 中推导的多通道卷积层。在典型的 CNN 架构中，通道数随着空间分辨率经由步幅或池化收缩而增长，用细粒度的空间布局换取每个位置上更丰富、联合学习的特征描述。
 
 :begin_tab:`mxnet`
-Gluon stores kernels channels-first as $(c_\textrm{o}, c_\textrm{i}, k_\textrm{h}, k_\textrm{w})$.
+Gluon 以通道优先的方式存储卷积核：$(c_\textrm{o}, c_\textrm{i}, k_\textrm{h}, k_\textrm{w})$。
 :end_tab:
 
 :begin_tab:`pytorch`
@@ -127,9 +127,9 @@ K = d2l.stack((K, K + 1, K + 2), 0)
 K.shape
 ```
 
-Applying `corr2d_multi_in_out` to our two-channel input `X` and the stacked
-$3 \times 2 \times 2 \times 2$ kernel `K` produces a three-channel output
-tensor of shape $(3, 2, 2)$.
+把 `corr2d_multi_in_out` 应用于双通道输入 `X` 与堆叠的
+$3 \times 2 \times 2 \times 2$ 卷积核 `K`，会得到三通道输出
+张量，其形状为 $(3, 2, 2)$。
 
 ```{.python .input #channels-multiple-output-channels-3}
 corr2d_multi_in_out(X, K)
@@ -137,7 +137,7 @@ corr2d_multi_in_out(X, K)
 
 第一个输出通道与先前的结果一致，因为它的卷积核就是原来的 `K`。我们可以用口算验证第二个通道：给每个核权重加 1，会使每个输出条目增大（两个输入通道中）其感受窗口内全部元素之和。对左上角的窗口，该和为 20，因此第二个通道从 $56 + 20 = 76$ 开始。
 
-### Parameters and Cost
+### 参数与开销
 
 增加通道给网络带来表达力，但也让内存与计算迅速膨胀。计上每个输出通道一个标量偏置，一个卷积层含有
 
@@ -159,7 +159,7 @@ $h_\textrm{o} w_\textrm{o}$ 缩放。
 $h_\textrm{o} w_\textrm{o} c_\textrm{o}$ 个数（:numref:`subsec_memory_during_training`）。与参数内存不同，激活内存最大的地方是*最早*的层——那里空间分辨率最高，尽管参数量很小。例如，一个产生 $224\times 224$ 输出的 3-to-64 层必须为每个样本缓存
 $224^2\cdot 64 \approx 3.2\times 10^6$ 个激活，约是其 1,792 个参数的两千倍。
 
-## The $1\times 1$ Convolution
+## $1\times 1$ 卷积
 :label:`subsec_1x1`
 
 乍看之下，$1\times 1$ 卷积（$k_\textrm{h} = k_\textrm{w} = 1$）似乎毫无意义：因为它的空间窗口只覆盖单个像素，无法检测边缘、角点或任何跨越相邻位置的模式。然而当存在多个通道时，它执行的操作非常有用，正如前面红减绿的颜色滤波器一样。在每个空间坐标 $(i, j)$ 处，$1\times 1$ 卷积把
@@ -220,7 +220,7 @@ $16{,}384 + 36{,}864 + 16{,}384 = 69{,}632$ 个权重而非 $589{,}824`，参数
 
 注意，仅凭通道并没有改变一个基本性质：只要输入平移，卷积输出仍逐像素平移。在 :numref:`sec_pooling` 中，我们将引入池化层来汇总局部邻域，从而建立对小空间平移的容忍度。
 
-## Summary
+## 小结
 
 为处理多通道输入，卷积层把每个输入通道与它自己的空间卷积核做互相关并求和，使单个滤波器得以整合颜色等跨通道的线索。为产生 $c_\textrm{o}$ 张输出特征图，该层把 $c_\textrm{o}$ 个这样的多输入卷积核堆叠成形状为
 $c_\textrm{o}\times c_\textrm{i}\times k_\textrm{h}\times k_\textrm{w}$ 的张量，产生 $c_\textrm{o} c_\textrm{i} k_\textrm{h} k_\textrm{w} + c_\textrm{o}$
@@ -228,7 +228,7 @@ $c_\textrm{o}\times c_\textrm{i}\times k_\textrm{h}\times k_\textrm{w}$ 的张�
 $h_\textrm{o} w_\textrm{o} c_\textrm{o} c_\textrm{i} k_\textrm{h} k_\textrm{w}$
 次乘加（都与 $c_\textrm{i} c_\textrm{o}$ 成正比），同时训练还必须为每个样本存储 $h_\textrm{o} w_\textrm{o} c_\textrm{o}$ 个激活。$1\times 1$ 卷积相当于在每个像素上共享的全连接层，让架构得以混合通道并构建参数与计算都高效的瓶颈。
 
-## Exercises
+## 练习
 
 1. **Composition of convolutions.** 两个步幅为 1、无填充、其间无非线性的卷积层，卷积核形状分别为
    $c_\textrm{m} \times c_\textrm{i} \times k_1 \times k_1$ 与
@@ -247,9 +247,9 @@ $h_\textrm{o} w_\textrm{o} c_\textrm{o} c_\textrm{i} k_\textrm{h} k_\textrm{w}$
    $c_\textrm{i} k_\textrm{h} k_\textrm{w} \times c_\textrm{o}$ 的核矩阵，其行遵循同样的顺序。确认二者的乘积在重排成输出形状后复现
    `corr2d_multi_in_out(X, K)`。
 
-    *Adapted from Simon Prince,
-    [Understanding Deep Learning](https://udlbook.github.io/udlbook/),
-    Problems 10.6 and 10.7.*
+    *改编自 Simon Prince、
+    [Understanding Deep Learning](https://udlbook.github.io/udlbook/)，
+    习题 10.6 与 10.7。*
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/69)
@@ -271,11 +271,11 @@ $h_\textrm{o} w_\textrm{o} c_\textrm{o} c_\textrm{i} k_\textrm{h} k_\textrm{w}$
 
 ::: {.slide}
 ::: {.cover}
-Multiple Input and Multiple Output Channels<br>**多通道卷积核 · 特征图 · 计算与内存缩放 · 1×1 瓶颈**
+多输入多输出通道<br>**多通道卷积核 · 特征图 · 计算与内存缩放 · 1×1 瓶颈**
 :::
 :::
 
-::: {.slide title="Why Vision Networks Need Multi-Channel Tensors"}
+::: {.slide title="为什么视觉网络需要多通道张量"}
 [动机与二次方的通道扩展墙]{.kicker}
 
 ::: {.cols .vc}
@@ -291,7 +291,7 @@ Multiple Input and Multiple Output Channels<br>**多通道卷积核 · 特征图
 :::
 :::
 
-::: {.slide title="Cross-Correlation with Multiple Input Channels"}
+::: {.slide title="多输入通道的互相关"}
 [每个输入通道一个空间滤波切片，然后求和]{.kicker}
 
 当输入 $\mathsf{X}$ 具有形状 $(c_\textrm{i}, n_\textrm{h}, n_\textrm{w})$ 的 $c_\textrm{i}$ 个通道时，单个输出通道的卷积核 $\mathsf{K}$ 必须具有形状 $(c_\textrm{i}, k_\textrm{h}, k_\textrm{w})$。我们把每个通道 $\mathbf{X}_c$ 与其滤波切片 $\mathbf{K}_c` 做互相关，并在全部 `$c_\textrm{i}$ 个通道上求和：
@@ -313,7 +313,7 @@ $$\mathbf{Y} = \sum_{c=1}^{c_\textrm{i}} \mathbf{X}_c \star \mathbf{K}_c$$
 :::
 :::
 
-::: {.slide title="How Cross-Channel Summation Detects Color Opponency"}
+::: {.slide title="跨通道求和如何检测颜色对立性"}
 [为什么纯空间滤波看不见等亮度边缘]{.kicker}
 
 ::: {.cols .vc}
@@ -330,7 +330,7 @@ $$[\mathbf{Y}]_{i,j} = [\mathbf{X}_{\textrm{R}}]_{i,j} - [\mathbf{X}_{\textrm{G}
 :::
 :::
 
-::: {.slide title="Implementing Multi-Input Cross-Correlation in Code"}
+::: {.slide title="在代码中实现多输入互相关"}
 [沿通道轴对 2D 互相关求和]{.kicker}
 
 在 Python 中，`corr2d_multi_in` 把 `X` 与 `K` 的通道切片配对，对每对调用 `d2l.corr2d(x, k)`，并把得到的 2D 网格相加：
@@ -340,7 +340,7 @@ $$[\mathbf{Y}]_{i,j} = [\mathbf{X}_{\textrm{R}}]_{i,j} - [\mathbf{X}_{\textrm{G}
 @channels-multiple-input-channels-2
 :::
 
-::: {.slide title="Multiple Output Channels: The 4D Kernel Tensor"}
+::: {.slide title="多输出通道：4D 卷积核张量"}
 [提取 c_o 张并行特征图]{.kicker}
 
 ::: {.cols .vc}
@@ -357,10 +357,10 @@ $$\mathbf{Y}_o = u_o + \sum_{c=1}^{c_\textrm{i}} \mathbf{X}_c \star \mathbf{K}_{
 :::
 :::
 
-::: {.slide title="Implementing Multi-Input, Multi-Output Convolution"}
+::: {.slide title="实现多输入多输出卷积"}
 [沿轴 0 堆叠输出特征图]{.kicker}
 
-Iterating `corr2d_multi_in(X, k)` over each 3D kernel `k` in the 4D tensor `K` and stacking along axis 0 produces the 3D output tensor $(c_\textrm{o}, h_\textrm{o}, w_\textrm{o})$:
+遍历 4D 张量 `K` 中的每个 3D 卷积核 `k`，对每个调用 `corr2d_multi_in(X, k)` 并沿轴 0 堆叠，即得到 3D 输出张量 $(c_\textrm{o}, h_\textrm{o}, w_\textrm{o})$：
 
 @channels-multiple-output-channels-1
 
@@ -375,7 +375,7 @@ Iterating `corr2d_multi_in(X, k)` over each 3D kernel `k` in the 4D tensor `K` a
 :::
 :::
 
-::: {.slide title="Mental-Math Verification of Multi-Channel Outputs"}
+::: {.slide title="多通道输出的口算验证"}
 [为什么给全部卷积核权重加 +1 会在位置 (0,0) 上加 20]{.kicker}
 
 ::: {.cols .vc}
@@ -391,7 +391,7 @@ Iterating `corr2d_multi_in(X, k)` over each 3D kernel `k` in the 4D tensor `K` a
 :::
 :::
 
-::: {.slide title="Three Distinct Resource Costs of a Convolutional Layer"}
+::: {.slide title="卷积层的三项不同资源开销"}
 [参数、乘加（MAC）与激活内存]{.kicker}
 
 ::: {.cols .vc}
@@ -407,7 +407,7 @@ Iterating `corr2d_multi_in(X, k)` over each 3D kernel `k` in the 4D tensor `K` a
 :::
 :::
 
-::: {.slide title="Systems Pitfall: Where Memory and Compute Actually Live"}
+::: {.slide title="系统陷阱：内存与计算究竟在哪里"}
 [早期起始层 vs. 深层高通道层]{.kicker}
 
 ::: {.cols .vc}
@@ -423,7 +423,7 @@ Iterating `corr2d_multi_in(X, k)` over each 3D kernel `k` in the 4D tensor `K` a
 :::
 :::
 
-::: {.slide title="The 1×1 Convolution: A Per-Pixel Channel MLP"}
+::: {.slide title="1×1 卷积：逐像素的通道 MLP"}
 [不聚合空间的通道混合]{.kicker}
 
 在 $k_\textrm{h} = k_\textrm{w} = 1$ 时，空间窗口只覆盖单个像素 $(i, j)$——那么 $1 \times 1$ 卷积究竟计算了什么？
@@ -442,8 +442,8 @@ $$[\mathsf{Y}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} [\mathbf{K}]_{o, c}\,
 :::
 :::
 
-::: {.slide title="Implementing 1×1 Convolution as One Matrix Product"}
-[Reshaping (c_i, H, W) to (c_i, H*W) Without im2col Duplication]{.kicker}
+::: {.slide title="把 1×1 卷积实现为一次矩阵乘法"}
+[把 (c_i, H, W) 重塑为 (c_i, H*W) 而无需 im2col 复制]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -458,7 +458,7 @@ $$[\mathsf{Y}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} [\mathbf{K}]_{o, c}\,
 :::
 :::
 
-::: {.slide title="1×1 Bottlenecks: 8.5× Fewer Parameters & MACs"}
+::: {.slide title="1×1 瓶颈：参数与乘加缩减 8.5×"}
 [打破宽 3×3 卷积的 c_i * c_o 开销]{.kicker}
 
 ::: {.cols .vc}
@@ -474,7 +474,7 @@ $$[\mathsf{Y}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} [\mathbf{K}]_{o, c}\,
 :::
 :::
 
-::: {.slide title="Beyond 1×1 Bottlenecks: Grouped & Depthwise Convs"}
+::: {.slide title="超越 1×1 瓶颈：分组卷积与深度可分离卷积"}
 [分解现代 CNN 中的全连接通道接线]{.kicker}
 
 ::: {.cols .vc}
@@ -489,14 +489,14 @@ $$[\mathsf{Y}]_{o, i, j} = u_o + \sum_{c=1}^{c_\textrm{i}} [\mathbf{K}]_{o, c}\,
 :::
 :::
 
-::: {.slide title="Concept Check: Multi-Channel Arithmetic & Scaling"}
+::: {.slide title="概念检测：多通道算术与缩放"}
 [概念检测]{.kicker}
 
-Work out these three calculations:
+请完成下面三道计算：
 
-1. **Hand cross-correlation:** For the two-channel $3 \times 3$ input and $2 \times 2$ kernel in our earlier worked example, we found $[\mathbf{Y}]_{0,0} = 19 + 37 = 56$. Compute the first-row, second-column entry $[\mathbf{Y}]_{0,1}$.
-2. **LeNet's second conv layer:** Maps $c_\textrm{i} = 6$ to $c_\textrm{o} = 16$ channels with unpadded $5 \times 5$ kernels on a $14 \times 14$ input. What are the output shape, parameter count, and multiply-adds?
-3. **Resolution doubling test:** If you double input image resolution from $224 \times 224$ to $448 \times 448$, by what exact factor do a convolutional layer's (a) parameters, (b) multiply-adds, and (c) activation memory change?
+1. **手算互相关：** 在前面的算例中，对双通道 $3 \times 3$ 输入与 $2 \times 2$ 卷积核，我们求得 $[\mathbf{Y}]_{0,0} = 19 + 37 = 56$。请计算第一行第二列的条目 $[\mathbf{Y}]_{0,1}$。
+2. **LeNet 的第二个卷积层：** 在 $14 \times 14$ 输入上用无填充的 $5 \times 5$ 卷积核把 $c_\textrm{i} = 6$ 映射到 $c_\textrm{o} = 16$ 个通道。输出形状、参数量与乘加次数各是多少？
+3. **分辨率加倍测试：** 若把输入图像分辨率从 $224 \times 224$ 加倍到 $448 \times 448$，某卷积层的 (a) 参数量、(b) 乘加次数、(c) 激活内存各恰好变化多少倍？
 
 ::: {.d2l-note .fragment .fade-up}
 **答案：**
@@ -506,7 +506,7 @@ Work out these three calculations:
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
+::: {.slide title="小结与要点"}
 [小节综合]{.kicker}
 
 | 概念 / 机制 | 数学 / 张量形式 | 缩放开销 | 架构角色 |

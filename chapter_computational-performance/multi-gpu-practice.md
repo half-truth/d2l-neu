@@ -178,7 +178,7 @@ XLA 将梯度 allreduce 合并到 30 MiB 的阈值
 （`--xla_gpu_all_reduce_combine_threshold_bytes`），把 ResNet-18 的 45 MB
 梯度打包成两对异步的 `all-reduce-start` / `all-reduce-done`，
 与反向传播计算并发调度。
-:end_tab
+:end_tab:
 
 ### 训练步骤
 
@@ -239,11 +239,10 @@ def resnet18(num_classes, in_channels=1, *, rngs):  #@save
 接下来，我们加载 Fashion-MNIST，并计算 ResNet-18 的
 参数量 `num_params` 与 fp32 梯度量 `S`：
 
-:end_tab:
 :begin_tab:`pytorch`
 我们还计算 DDP 在启动 allreduce
 前打包出的逆序 1 MiB 与 25 MiB 梯度 `buckets`。
-:end_tab
+:end_tab:
 
 ```{.python .input #multi-gpu-practice-the-training-step-1}
 %%tab pytorch
@@ -279,17 +278,15 @@ print(f'{num_params / 1e6:.1f}M parameters, S = {S / 1e6:.0f} MB')
 现在我们在 $64 \times 64$ 的 Fashion-MNIST
 图像上定义数据并行训练步骤：
 
-:end_tab:
 :begin_tab:`pytorch`
 `TRAIN_DDP` 将 `resnet18` 包装进 `DDP`，并跨进程对 `train_step` 计时
 （可选 `model.no_sync()` 与内核剖析）。
-:end_tab
-
 :end_tab:
+
 :begin_tab:`jax`
 `setup` 在 `'data'` 网格上复制模型与数据集，
 `train_step` 在分片的小批量索引 `idx` 上运行经过 jit 的 SGD 更新。
-:end_tab
+:end_tab:
 
 ```{.python .input #multi-gpu-practice-ddp-really-run-2}
 %%tab pytorch
@@ -458,16 +455,14 @@ print(f'largest update {max(np.abs(u).max() for u in two):.1e}\n'
       f'{gap(halves):.1e}')
 ```
 
-:end_tab:
 :begin_tab:`pytorch`
 默认情况下，PyTorch DDP 用每个 GPU 自己的本地分片
 统计量对其分片做归一化——与两个累加的半批匹配到约 $10^{-7}$，
 而与全批统计量相差百分之几（转换成
 `nn.SyncBatchNorm` 可以同步全局统计量，代价是额外的
 集合通信；习题 :exref:`ex_mgp-syncbn`）。
-:end_tab
-
 :end_tab:
+
 :begin_tab:`jax`
 因为批维度在 `Auto`
 模式下沿 `'data'` 网格轴分片，
@@ -475,7 +470,7 @@ XLA 的划分器会在整个小批量上全局计算批归一化的均值与方�
 ——与单 GPU 的 256 样本步骤相匹配，并在两个大梯度缓冲区之外，
 为每通道的批归一化统计量
 插入小的 allreduce：
-:end_tab
+:end_tab:
 
 ```{.python .input #multi-gpu-practice-a-one-step-check-1}
 %%tab jax
@@ -494,12 +489,11 @@ def allreduce_megabytes(compiled):  #@save
     return sizes
 ```
 
-:end_tab:
 :begin_tab:`jax`
 在多 GPU 网格上编译 `train_step` 并应用 `allreduce_megabytes`，
 可以看到两个大的梯度 allreduce（`big`，最后一个缓冲区记录为
 `last_bucket`），以及每通道批归一化的小 allreduce：
-:end_tab
+:end_tab:
 
 ```{.python .input #multi-gpu-practice-jax-annotate-the-layout-the-compiler-writes-the-collectives-3}
 %%tab jax
@@ -741,10 +735,9 @@ NCCL 用自己的 GPU SM 内核通过主机内存复制数据，
 存在于 NCCL 2.28–2.30 中）在纯微基准测试中可以把这些经主机内存的复制
 卸载到 GPU 的 DMA 复制引擎：
 
-:end_tab:
 :begin_tab:`pytorch`
 当 DDP 的 allreduce 与反向传播计算重叠时，同一标志会使 DDP 死锁。
-:end_tab
+:end_tab:
 
 ```{.python .input #multi-gpu-practice-ddp-really-run-6}
 %%tab pytorch, jax
@@ -780,7 +773,6 @@ if d2l.num_gpus() >= 2:
 
 ## 习题
 
-:end_tab:
 :begin_tab:`pytorch`
 1. [code] **切分数据。** 在 `TRAIN_DDP` 中，秩 $r$ 从共享的随机排列中取
    第 $s$ 步起始于 $(sk + r)b$ 的切片。
@@ -791,9 +783,8 @@ if d2l.num_gpus() >= 2:
        哪个性质丢失了？
     1. 提出一个轻量的运行时断言，在第一步就发现各秩之间
        完全相同的数据分片。
-:end_tab
-
 :end_tab:
+
 :begin_tab:`jax`
 1. [code] **切分数据。** 在 `minibatches` 中，索引用
    `P('data')` 放置。
@@ -805,13 +796,12 @@ if d2l.num_gpus() >= 2:
        `NamedSharding(mesh, P(None, 'data'))`，把图像高度划分到
        各 GPU。对一个 $3 \times 3$ 卷积，相邻 GPU 必须交换哪些边界值，
        编译后的 HLO 中又会出现哪种集合通信？
-:end_tab
+:end_tab:
 
 2. **弱扩展外推。** 假设 $k$ 块 GPU 上的一步耗时为单 GPU 时间 $t_1$ 加上与环形流量 $2(k-1)S/k$ 成正比的暴露通信。
     1. 用单个常数表示弱扩展效率 $E(k) = t_1 / t_{\textrm{step}}(k)$，用实测的 $E(2)$ 校准它，并将其对 $E(4)$ 的预测与 :numref:`subsec_mgp-scaling` 中的实测值比较。
     1. 若在每 GPU 256 个样本的 $a$ 个微批次上做梯度累加（只在最后一个微批次通信），求使 $E(4)$ 升到 95% 的最小 $a$，并说明全局批量如何变化。
 
-:end_tab:
 :begin_tab:`pytorch`
 3. [code] **桶大小。** ● 对桶重叠建模（:numref:`fig_ddp_overlap`）
    ：假设时长为 $t_b$ 的反向传播在时刻 $i\,t_b/n$
@@ -835,9 +825,8 @@ if d2l.num_gpus() >= 2:
        $k = 4$ 时的 `step_time`，并解释为什么其时间超过
        其字节数乘以 $\beta_\textrm{link}$。
    :exlabel:`ex_mgp-syncbn`
-:end_tab
-
 :end_tab:
+
 :begin_tab:`jax`
 3. [code] **桶大小。** ● 对桶重叠建模（:numref:`fig_ddp_overlap`）
    ：假设时长为 $t_b$ 的反向传播在时刻 $i\,t_b/n$
@@ -862,7 +851,7 @@ if d2l.num_gpus() >= 2:
        批统计量，验证小 allreduce 消失，并
        测量它们在 $k = 1, 2, 4$ 时消耗的步时。
    :exlabel:`ex_mgp-syncbn`
-:end_tab
+:end_tab:
 
 [Discussions](https://d2l.discourse.group/t/36792)
 
@@ -937,7 +926,7 @@ if d2l.num_gpus() >= 2:
 :::
 
 ::: {.slide title="生产级 DDP 如何修复手写循环" only="pytorch"}
-[PyTorch DDP]{.kicker}
+[PyTorch 分布式数据并行（DDP）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1268,4 +1257,3 @@ PyTorch DDP 在 $1\text{ MiB}$ 处关闭第一个桶（使通信几乎立即开�
 :::
 :::
 
-:end_tab:

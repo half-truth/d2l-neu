@@ -1,4 +1,4 @@
-# Stochastic and Minibatch Gradient Descent
+# 随机梯度下降与小批量梯度下降
 :label:`sec_sgd`
 
 在 :numref:`sec_gd` 中，每次参数更新都使用了目标函数的精确梯度，这要求每一步都要在整个训练集上评估损失。在深度学习中，全批量梯度下降的计算代价高得难以承受：在 ImageNet 的 $1.28$ 百万张图片上以 $256$ 张图片的小批量训练 ResNet-50 共 $90$ 个 epoch，只需 $450{,}000$ 次更新 :cite:`Goyal.Dollar.Girshick.ea.2017`，而 $450{,}000$ 次全批量步骤则需要对数据集进行 $450{,}000$ 次完整遍历——计算量是前者的 $5{,}000$ 倍。
@@ -328,23 +328,23 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 
 小批量 SGD 从 $b$ 个样本估计梯度，把采样方差降到 $\operatorname{tr}(\boldsymbol{\Sigma})/b$（无放回采样时再乘以 $(n-b)/(n-1)$），同时把每步的调度开销和内存带宽成本摊销到整个小批量上。在恒定学习率 $\eta$ 下，迭代点收敛到一个稳定的**噪声球**，其在曲率 $\lambda$ 方向上的坐标方差为 $\frac{\eta\sigma^2}{b\lambda(2 - \eta\lambda)} \approx \frac{\eta\sigma^2}{2\lambda b}$，在沿最平坦方向上最宽。把所有模式上的二次损失贡献求和后 $\lambda$ 被抵消，剩下的期望稳定**超额损失**为 $\mathbb{E}[f(\mathbf{x}_\infty)] - f(\mathbf{x}^\star) \approx \frac{\eta\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)}{4b}$，只有当模型在最优解处插值了每个训练样本时才消失。只要 $\eta L \ll 1$，每样本的瞬态进展和稳定的噪声下界都只通过比值 $\eta/b$ 依赖于 $\eta$ 和 $b$；但当以 $\eta \propto b$ 增大 $b$ 接近确定性曲率上界 $\eta < 2/L$ 时，这一关系不再成立。
 
-## Exercises
+## 练习
 
 1. **噪声即随机数据集。** 证明在 $f(\mathbf{x}) = 0.1 x_1^2 + 2x_2^2$ 上、带单位方差高斯梯度噪声的 `sgd_2d`，等价于在 $f(\mathbf{x}, \mathbf{w}) = 0.1 (x_1 - w_1)^2 + 2 (x_2 - w_2)^2$ 上、带 $\mathbf{w} \sim \mathcal{N}(\mathbf{0}, \mathbf{C})$ 的单样本 SGD，并求出协方差 $\mathbf{C}$。
    :exlabel:`ex_sgd-noise-dataset`
 
-1. [code] **The constant of a $1/t$ schedule.** ● For a 1D quadratic of curvature $\lambda$ under gradient noise of variance $\sigma^2$ and learning rate $\eta_t = c / (t + t_0)$:
+1. [code] **$1/t$ 调度中的常数。** ● 对于曲率为 $\lambda$、梯度噪声方差为 $\sigma^2$、学习率为 $\eta_t = c / (t + t_0)$ 的一维二次函数：
    :exlabel:`ex_sgd-one-over-t`
     1. 写出 $e_t = \mathbb{E}[x_t^2]$ 的精确递推式，并代入渐近假设 $e_t \approx A/t$，证明只要 $c > 1/(2\lambda)$，就有 $A = c^2 \sigma^2 / (2 c \lambda - 1)$。哪个 $c$ 使 $A$ 最小？
     1. 在 $\lambda = 0.2, \sigma = 1$、$e_0 = 25$、$t_0 = 20$ 且 $c \in \{1, 2.5, 5, 10\}$ 下，对 $e_t$ 的确定性递推迭代到 $t = 10^6$，在双对数坐标上绘制 $t\,e_t$ 对 $t$ 的曲线，并解释为什么没有一个 $c$ 能同时对 $\lambda_1 = 0.2$ 和 $\lambda_2 = 4$ 都最优。
 
-1. [code] **The finite-population factor and reshuffling.**
+1. [code] **有限总体因子与重洗牌。**
     1. 设 $\mathbf{e}_i = \nabla f_i(\mathbf{x}) - \nabla f(\mathbf{x})$。利用 $\sum_{i=1}^n \mathbf{e}_i = \mathbf{0}$，证明 $\mathbb{E}_{i \neq j}[\mathbf{e}_i^\top \mathbf{e}_j] = -\operatorname{tr}\boldsymbol{\Sigma}/(n - 1)$，并推导 :eqref:`eq_sgd-finite-population`。在翼型数据集的每样本梯度 `G` 上，对有放回与无放回抽取的 $b \in \{10, 100, 500, 1000\}$ 用经验方法验证该公式。
        :exlabel:`ex_sgd-finite-population`
     1. 从练习 :exref:`ex_sgd-noise-dataset` 的分布中抽取 $n = 100$ 个向量 $\mathbf{w}_i$，并在 $\eta \in \{0.1, 0.01\}$ 下比较 20 个 epoch 的 SGD 轨迹：有放回采样 vs. 每 epoch 重洗牌。
        :exlabel:`ex_sgd-reshuffling`
 
-1. [code] **Gradient variance during training.** ●
+1. [code] **训练期间的梯度方差。** ●
    :exlabel:`ex_sgd-variance-training`
     1. 在翼型线性模型上，比较 $\mathbf{w} = \mathbf{0}$ 与 $\mathbf{w} = \mathbf{w}^\star$ 处的 $\operatorname{tr}\boldsymbol{\Sigma}$。
     1. 在翼型数据上训练一个两层 ReLU MLP（$64$ 个隐藏单元）共 $10$ 个 epoch（$b = 10, \eta = 0.05$），并比较训练前与训练后 $\operatorname{tr}\boldsymbol{\Sigma}$（按 `W1`、`b1`、`W2`、`b2` 细分）。
@@ -371,7 +371,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="为什么全批量梯度下降代价高昂"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -387,7 +387,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="无偏采样梯度与噪声分解"}
-[Stochastic Gradients]{.kicker}
+[随机梯度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -404,7 +404,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="山谷上的 SGD：瞬态下降进入噪声云"}
-[Valley Simulation]{.kicker}
+[山谷模拟]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -422,7 +422,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="推导噪声球的稳定方差"}
-[Second-Moment Recursion]{.kicker}
+[二阶矩递推]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -439,7 +439,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="支配稳定噪声球的三条定律"}
-[Geometric Interpretation]{.kicker}
+[几何解释]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -455,7 +455,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="模拟 10,000 次运行证实噪声球公式"}
-[Empirical Verification]{.kicker}
+[实证验证]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -471,7 +471,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="消除噪声下界：Robbins–Monro 条件"}
-[Decaying Step Sizes]{.kicker}
+[衰减步长]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -488,7 +488,7 @@ d2l.plot([b * np.arange(1, len(losses) + 1) for b, losses in runs.items()],
 :::
 
 ::: {.slide title="小批量平均与 $1/b$ 方差缩减定律"}
-[Minibatch SGD]{.kicker}
+[小批量 SGD]{.kicker}
 
 小批量 SGD 对第 $t$ 步抽取的 $b$ 个样本 $\mathcal{B}_t$ 上的梯度取平均：
 
@@ -501,7 +501,7 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 
 ::: {.slide title="稳定超额损失：为什么曲率会相互抵消"}
-[Where Training Stalls]{.kicker}
+[训练停滞之处]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -518,7 +518,7 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 
 ::: {.slide title="在 NASA 翼型数据集上检验超额损失"}
-[Exact Data Measurements]{.kicker}
+[精确的数据测量]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -534,7 +534,7 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 
 ::: {.slide title="数据上实测超额损失与 η tr Σ / (4b) 吻合"}
-[Theory vs. Experiment]{.kicker}
+[理论与实验]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -551,7 +551,7 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 
 ::: {.slide title="插值区间 vs. 噪声受限区间"}
-[When Does the Noise Ball Vanish?]{.kicker}
+[噪声球何时消失？]{.kicker}
 
 超额损失公式 $\mathbb{E}[f(\mathbf{x}_\infty)] - f(\mathbf{x}^\star) \approx \frac{\eta\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)}{4b}$ 揭示出两种根本不同的训练区间，取决于样本在 $\mathbf{x}^\star$ 处是否一致：
 
@@ -562,24 +562,24 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 
 ::: {.slide title="无放回采样与随机重洗牌"}
-[Practical Data Loaders]{.kicker}
+[实用的数据加载器]{.kicker}
 
 真实数据加载器并不按有放回方式抽取小批量；它们每个 epoch 随机打乱 $n$ 个样本，再切分成大小为 $b$ 的互不相交的小批量：
 
-- **Finite-population variance correction:** Because the $n$ per-example gradient errors sum to zero ($\sum_{i=1}^n (\nabla f_i(\mathbf{x}) - \nabla f(\mathbf{x})) = \mathbf{0}$), distinct examples in a minibatch are slightly negatively correlated ($\mathbb{E}_{i \neq j}[\mathbf{e}_i^\top \mathbf{e}_j] = -\frac{\operatorname{tr}\boldsymbol{\Sigma}}{n-1}$), scaling the variance by:
+- **有限总体方差校正：** 由于 $n$ 个逐样本梯度误差之和为零（$\sum_{i=1}^n (\nabla f_i(\mathbf{x}) - \nabla f(\mathbf{x})) = \mathbf{0}$），小批量中不同的样本之间呈轻微负相关（$\mathbb{E}_{i \neq j}[\mathbf{e}_i^\top \mathbf{e}_j] = -\frac{\operatorname{tr}\boldsymbol{\Sigma}}{n-1}$），使方差按以下比例缩减：
   $$\mathbb{E}\big\|\mathbf{g}_t - \nabla f(\mathbf{x}_t)\big\|^2 = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}\cdot\frac{n - b}{n - 1}$$
-- **Limiting checks:** At $b = 10, n = 1{,}500$, the factor is $0.994 \approx 1$; at $b = n$, the variance vanishes ($0$) as required for full-batch gradient descent.
-- **Epoch-level cancellation:** Across one full pass of $n/b$ steps, random reshuffling forces the first-order gradient errors to sum to zero over the epoch, shrinking the stationary noise ball further at small $\eta$ (Mishchenko et al., 2020).
+- **极限情形检验：** 当 $b = 10, n = 1{,}500$ 时，该因子为 $0.994 \approx 1$；当 $b = n$ 时，方差消失（$0$），这正是全批量梯度下降所要求的。
+- **轮级别的抵消：** 在 $n/b$ 步的一整轮中，随机重洗牌迫使一阶梯度误差在整个轮次上求和为零，从而在小的 $\eta$ 下进一步缩小稳定的噪声球（Mishchenko et al., 2020）。
 :::
 
-::: {.slide title="Hardware Amortization: 100 Examples Cost the Same as 1"}
-[Throughput Benchmark]{.kicker}
+::: {.slide title="硬件摊销：100 个样本的代价与 1 个相同"}
+[吞吐量基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Every optimizer update pays fixed Python dispatch, autograd graph, and kernel-launch overhead plus weight memory reads independent of $b$.
-- On the $1{,}500$-example airfoil dataset at fixed $\eta / b = 0.005$:
-  - $b = 1$ ($1{,}500$ updates/epoch) and $b = 100$ ($15$ updates/epoch) both take about a millisecond *per update*, making $b = 100$ **$50\text{--}100\times$ faster per epoch**.
+- 每次优化器更新都要支付固定的 Python 分发、自动微分图构建和内核启动开销，外加与 $b$ 无关的权重内存读取。
+- 在 $1{,}500$ 个样本的翼型数据集上，固定 $\eta / b = 0.005$：
+  - $b = 1$（每轮 $1{,}500$ 次更新）与 $b = 100$（每轮 $15$ 次更新）每次更新都只需约一毫秒，使得 $b = 100$ **每轮快 $50\text{--}100\times$**。
 :::
 
 ::: {.col .fig}
@@ -588,15 +588,15 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 :::
 
-::: {.slide title="Sample Efficiency and Where Linear Scaling η ∝ b Breaks"}
-[Progress per Example]{.kicker}
+::: {.slide title="样本效率与线性缩放 η ∝ b 失效之处"}
+[每个样本的进展]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why small-batch curves overlap:** At fixed $\eta / b = 0.005$ and $\eta\lambda \ll 1$, $b$ steps at rate $\eta/b$ contract by $(1 - \eta\lambda/b)^b \approx 1 - \eta\lambda$, matching one step of size $\eta$ per example processed.
-- **Breakdown near the curvature ceiling $2/L$:**
-  - At $b = 100$, $\eta = 0.5$ gives $\eta L = 0.5 \times 2.10 = 1.05$, inflating the noise-ball denominator $(2 - \eta L)^{-1}$ and raising the last-epoch loss slightly ($0.248$ vs. $0.246$).
-  - Beyond $b_{\max} = \frac{2/L}{0.005} \approx 190$, linear scaling violates $\eta < 2/L \approx 0.95$ and diverges.
+- **为什么小批量曲线重合：** 在固定 $\eta / b = 0.005$ 且 $\eta\lambda \ll 1$ 时，以速率 $\eta/b$ 进行的 $b$ 步收缩为 $(1 - \eta\lambda/b)^b \approx 1 - \eta\lambda$，与每处理一个样本、步长为 $\eta$ 的一步相当。
+- **在曲率上界 $2/L$ 附近失效：**
+  - 当 $b = 100$ 时，$\eta = 0.5$ 给出 $\eta L = 0.5 \times 2.10 = 1.05$，膨胀了噪声球分母 $(2 - \eta L)^{-1}$，使最后一轮损失略有上升（$0.248$ 对比 $0.246$）。
+  - 超过 $b_{\max} = \frac{2/L}{0.005} \approx 190$ 后，线性缩放违反 $\eta < 2/L \approx 0.95$ 并发散。
 :::
 
 ::: {.col .fig}
@@ -605,37 +605,37 @@ $$\mathbf{g}_t = \frac{1}{b}\sum_{i \in \mathcal{B}_t} \nabla f_i(\mathbf{x}_t)$
 :::
 :::
 
-::: {.slide title="Concept Check: Noise Ball, Excess Loss, and Batch Size"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：噪声球、超额损失与批量大小"}
+[检验你的理解]{.kicker}
 
 算出每个小批量 SGD 场景下的结果：
 
-1. **Quadrupling the batch size:** In the small-step regime ($\eta\lambda \ll 1$), if you increase the batch size from $b = 16$ to $b = 64$ while holding $\eta$ fixed, by what factor does the stationary excess loss change? What if you also scale $\eta$ by $4\times$?
-2. **Anisotropic noise ball vs. isotropic excess loss:** On the valley ($\lambda_1 = 0.2, \lambda_2 = 4.0$) with equal gradient noise variance $\sigma_1^2 = \sigma_2^2 = 1$, what is the ratio of stationary coordinate variances $\mathbb{E}[x_{\infty,1}^2] / \mathbb{E}[x_{\infty,2}^2]$ for small $\eta$, and what is the ratio of their contributions to the excess loss?
-3. **Linear scaling ceiling:** If a loss surface has maximum curvature $L = 5.0$ and you tune $\eta = 0.02$ at $b = 8$ ($\eta/b = 0.0025$), at what batch size $b$ does linear scaling $\eta = 0.0025\,b$ hit the deterministic stability limit $2/L$?
+1. **批量大小翻两番：** 在小步长区域（$\eta\lambda \ll 1$）中，若在保持 $\eta$ 不变的情况下把批量大小从 $b = 16$ 增大到 $b = 64$，稳定超额损失会变化多少倍？如果同时把 $\eta$ 放大 $4\times$ 呢？
+2. **各向异性噪声球与各向同性超额损失：** 在山谷（$\lambda_1 = 0.2, \lambda_2 = 4.0$）上、梯度噪声方差相等 $\sigma_1^2 = \sigma_2^2 = 1$ 时，对于小的 $\eta$，稳定坐标方差之比 $\mathbb{E}[x_{\infty,1}^2] / \mathbb{E}[x_{\infty,2}^2]$ 是多少？它们对超额损失的贡献之比又是多少？
+3. **线性缩放的上限：** 若损失面的最大曲率为 $L = 5.0$，你在 $b = 8$（$\eta/b = 0.0025$）下调得 $\eta = 0.02$，那么在多大的批量大小 $b$ 处，线性缩放 $\eta = 0.0025\,b$ 会触及确定性稳定性极限 $2/L$？
 :::
 
-::: {.slide title="Concept Check: Noise Ball, Excess Loss, and Batch Size (answers)"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：噪声球、超额损失与批量大小（答案）"}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. Holding $\eta$ fixed reduces the excess loss $\frac{\eta\operatorname{tr}\boldsymbol{\Sigma}}{4b}$ by **$4\times$**; scaling $\eta$ by $4\times$ keeps $\eta / b$ constant, leaving the excess loss **unchanged** (while reaching the floor in $4\times$ fewer updates).
-2. Coordinate variance scales as $1/\lambda$, so $\mathbb{E}[x_{\infty,1}^2]/\mathbb{E}[x_{\infty,2}^2] \approx 4.0 / 0.2 =$ **$20\times$ wider** along $x_1$; in the excess loss $\frac{1}{2}\lambda_k \mathbb{E}[x_{\infty,k}^2] \approx \frac{\eta\sigma_k^2}{4b}$, $\lambda_k$ cancels and both axes contribute **equally ($1:1$)**.
-3. The stability limit is $2/L = 2/5.0 = 0.4$, which linear scaling reaches at **$b = 0.4 / 0.0025 = 160$ examples**.
+1. 保持 $\eta$ 不变会使超额损失 $\frac{\eta\operatorname{tr}\boldsymbol{\Sigma}}{4b}$ 缩小 **$4\times$**；把 $\eta$ 放大 $4\times$ 则保持 $\eta / b$ 不变，超额损失**不变**（且只需 $4\times$ 更少的更新就能到达下界）。
+2. 坐标方差按 $1/\lambda$ 缩放，因此 $\mathbb{E}[x_{\infty,1}^2]/\mathbb{E}[x_{\infty,2}^2] \approx 4.0 / 0.2 =$ **$20\times$ 更宽**（沿 $x_1$）；在超额损失 $\frac{1}{2}\lambda_k \mathbb{E}[x_{\infty,k}^2] \approx \frac{\eta\sigma_k^2}{4b}$ 中 $\lambda_k$ 被抵消，两个轴的贡献**相等（$1:1$）**。
+3. 稳定性极限为 $2/L = 2/5.0 = 0.4$，线性缩放在 **$b = 0.4 / 0.0025 = 160$ 个样本**处达到它。
 :::
 :::
 
-::: {.slide title="Summary: Stochastic and Minibatch Gradient Descent"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：随机梯度下降与小批量梯度下降"}
+[要点]{.kicker}
 
-| Quantity / Law | Mathematical Formula | Scaling Dependence | Practical Implication |
+| 量 / 定律 | 数学公式 | 缩放关系 | 实践含义 |
 | :--- | :--- | :--- | :--- |
-| **Minibatch Gradient Variance** | $\mathbb{E}\|\mathbf{g}_t - \nabla f\|^2 = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}\frac{n-b}{n-1}$ | Variance $\propto 1/b$; standard deviation $\propto 1/\sqrt{b}$ | $100\times$ larger batch cuts gradient error std by $10\times$ |
-| **Stationary Noise Ball** | $\mathbb{E}[x_\infty^2] = \frac{\eta\sigma^2}{b\lambda(2 - \eta\lambda)} \approx \frac{\eta\sigma^2}{2\lambda b}$ | Scales with ratio $\eta/b$ and inversely with curvature $\lambda$ | Flat directions fluctuate over the widest parameter radius |
-| **Stationary Excess Loss** | $\mathbb{E}[f(\mathbf{x}_\infty)] - f(\mathbf{x}^\star) \approx \frac{\eta\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)}{4b}$ | Curvature $\lambda_k$ cancels; proportional to $\eta/b$ and $\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)$ | Vanishes in interpolating models ($\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)=0$); requires LR decay otherwise |
-| **Robbins–Monro Conditions** | $\sum_t \eta_t = \infty,\; \sum_t \eta_t^2 < \infty$ | $\eta_t = c/(t+t_0)$ gives $\mathbb{E}\|\mathbf{x}_t - \mathbf{x}^\star\|^2 = O(1/t)$ | Infinite travel budget + finite cumulative noise variance |
-| **Linear Scaling Regime** | $\eta(b) \propto b$ for $\eta L \ll 2$ | Same progress per example and same noise floor at fixed $\eta/b$ | Amortizes per-step overhead across parallel hardware up to $b_{\text{crit}}$ (§{sec_batch_size}) |
+| **小批量梯度方差** | $\mathbb{E}\|\mathbf{g}_t - \nabla f\|^2 = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}\frac{n-b}{n-1}$ | 方差 $\propto 1/b$；标准差 $\propto 1/\sqrt{b}$ | 批量增大 $100\times$ 使梯度误差标准差缩小 $10\times$ |
+| **稳定噪声球** | $\mathbb{E}[x_\infty^2] = \frac{\eta\sigma^2}{b\lambda(2 - \eta\lambda)} \approx \frac{\eta\sigma^2}{2\lambda b}$ | 按比值 $\eta/b$ 缩放，与曲率 $\lambda$ 成反比 | 平坦方向在最大的参数半径上波动 |
+| **稳定超额损失** | $\mathbb{E}[f(\mathbf{x}_\infty)] - f(\mathbf{x}^\star) \approx \frac{\eta\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)}{4b}$ | 曲率 $\lambda_k$ 被抵消；正比于 $\eta/b$ 和 $\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)$ | 在插值模型（$\operatorname{tr}\boldsymbol{\Sigma}(\mathbf{x}^\star)=0$）中为零；否则需要学习率衰减 |
+| **Robbins–Monro 条件** | $\sum_t \eta_t = \infty,\; \sum_t \eta_t^2 < \infty$ | $\eta_t = c/(t+t_0)$ 给出 $\mathbb{E}\|\mathbf{x}_t - \mathbf{x}^\star\|^2 = O(1/t)$ | 无穷的行程预算 + 有限的累计噪声方差 |
+| **线性缩放区域** | $\eta(b) \propto b$ for $\eta L \ll 2$ | 固定 $\eta/b$ 时每样本进展相同、噪声下界相同 | 把每步开销摊销到并行硬件上，直至 $b_{\text{crit}}$（§{sec_batch_size}） |
 :::
 

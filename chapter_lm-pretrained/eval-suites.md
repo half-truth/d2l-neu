@@ -349,9 +349,6 @@ $$
 \textrm{Var}(\bar a - \bar b)
 = \frac{v_a + v_b -
 2c}{n}.
-
-
-
 $$
 :eqlabel:`eq_lm_paired_var`
 

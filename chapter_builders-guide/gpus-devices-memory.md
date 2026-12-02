@@ -403,19 +403,19 @@ print(f'time until they all finished:     {time.perf_counter() - t:.4f} sec')
 ```
 
 :begin_tab:`mxnet`
-MXNet dispatches asynchronously on CPU and GPU alike; `npx.waitall()` blocks until computation completes.
+MXNet 在 CPU 与 GPU 上都异步分发；`npx.waitall()` 阻塞直到计算完成。
 :end_tab:
 
 :begin_tab:`jax`
-JAX dispatches asynchronously on CPU and GPU alike; `B.block_until_ready()` blocks until computation completes.
+JAX 在 CPU 与 GPU 上都异步分发；`B.block_until_ready()` 阻塞直到计算完成。
 :end_tab:
 
 :begin_tab:`pytorch`
-GPU kernels run asynchronously while CPU operations run synchronously; `torch.cuda.synchronize()` waits for all queued GPU work to finish.
+GPU 内核异步运行，而 CPU 运算同步运行；`torch.cuda.synchronize()` 等待所有排队的 GPU 工作完成。
 :end_tab:
 
 :begin_tab:`tensorflow`
-GPU kernels run asynchronously while CPU operations run synchronously; `tf.test.experimental.sync_devices()` waits for all queued GPU work to finish.
+GPU 内核异步运行，而 CPU 运算同步运行；`tf.test.experimental.sync_devices()` 等待所有排队的 GPU 工作完成。
 :end_tab:
 Python 在远小于实际计算的时间里就把全部 32 次矩阵乘法排完了队。CPU 何时才真正阻塞等待？只在 Python 需要一个具体数值回到主机时——打印张量、把标量转成 Python 浮点、转换为 NumPy、或在 `if` 语句里依张量分支。每个这样的*同步点*都会卡住 Python，直到 GPU 把队列清空到该值为止，Python 跟上来时 GPU 在空转（:numref:`fig_bg_async_queue`）。每个小批量之后都用 Python 数字记录损失，会在每一步插入一个同步气泡——这正是我们的 `Trainer` 把损失留在设备内的 `d2l.Averager` 里、每 epoch 才转成 Python 浮点一次的原因（:numref:`sec_oo-design`）。
 
@@ -581,17 +581,17 @@ else:
 ```
 
 :begin_tab:`mxnet`
-MXNet uses tf32 for fp32 matrix products by default. Its matrix product does
-not accept bf16, so the 16-bit product here is in fp16, which runs on the
-same tensor cores at the same rate.
+MXNet 默认在 fp32 矩阵乘积上使用 tf32。它的矩阵乘积
+不接受 bf16，因此这里的 16 位乘积是 fp16，它以相同速率
+跑在同一批张量核心上。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow uses tf32 for fp32 matrix products by default.
+TensorFlow 默认在 fp32 矩阵乘积上使用 tf32。
 :end_tab:
 
 :begin_tab:`jax`
-JAX's default matrix-product precision chooses tf32 on this GPU.
+JAX 默认的矩阵乘积精度在这块 GPU 上选择 tf32。
 :end_tab:
 
 在现代 GPU 上，$4096 \times 4096$ 乘积在 2 ms 内完成，而 CPU 需要约 100 ms 到 2 s（大约 $100\times$ 到 $1000\times$ 的加速，取决于 CPU 核心数）。降到 16 位精度又把 GPU 时间砍掉近半，兑现了 :numref:`sec_numerics` 承诺的张量核心加速。

@@ -317,7 +317,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 
 稠密自注意力每层需要 $8nd^2 + 4n^2d$ FLOPs，因此其二次的分数与混合开销一旦 $n > 2d$ 就会超过线性投影。更糟的是，物化 $n \times n$ 的分数与权重矩阵会在 float32 下为每个头分配 $8n^2$ 字节，使朴素注意力在现代 GPU 上受内存带宽限制。在线 softmax 通过按块处理键、并在每步维护运行最大值 $m$、归一化因子 $s$ 与值累加器 $\mathbf{o}$（每当 $m$ 增大，其部分和就按 $e^{m - m'}$ 重新缩放），在不引入近似的前提下消除了两个 $n \times n$ 缓冲。FlashAttention 把这个分块递推融合进快速的片上 SRAM，把片外内存降到 $O(n)$，在保持精确注意力及其 $\Theta(n^2 d)$ 算术量的同时取得数倍的墙钟加速。
 
-## Exercises
+## 练习
 
 1. **手算在线 softmax。** 一个查询在两个各含两个键的块中与四个键相遇。第一块的分数为 $(0, 2)$，第二块为 $(1, 3)$；第一块的值是数字 $1, 2$，第二块是 $3, 4$。
     1. 从 $m = -\infty$、$s = 0$ 和 $o = 0$ 出发，按块应用 :eqref:`eq_online-softmax`。记录每块之后的 $m$、$s$ 和 $o$，再相除得到输出。
@@ -361,7 +361,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="为什么长上下文注意力会撞上内存墙"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -377,7 +377,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="计算 FLOPs：分数何时超过投影"}
-[Arithmetic Scaling]{.kicker}
+[算术缩放]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -394,7 +394,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="计算内存：$8n^2$ 字节的临时占用"}
-[Memory Allocation]{.kicker}
+[内存分配]{.kicker}
 
 为什么朴素注意力在 `float32` 下每个头要分配 $8n^2$ 字节的临时内存？
 
@@ -411,7 +411,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="在 GPU 上测量二次的内存与运行时间"}
-[Empirical Benchmarks]{.kicker}
+[实证基准]{.kicker}
 
 在单个 `float32` 头（$d_h = 64$）上测量峰值临时内存（`d2l.peak_memory`）与墙钟执行时间（`d2l.Benchmark`），证实了精确的 $8n^2$ 字节占用，以及 $n \ge 8{,}192$ 后每翻一倍 $n$ 就出现 $4\times$ 的时间跃升：
 
@@ -421,7 +421,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="为什么朴素 softmax 看似需要两遍"}
-[The Two-Pass Bottleneck]{.kicker}
+[两遍遍历的瓶颈]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -437,7 +437,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="推导分块在线 softmax"}
-[Online Softmax Recurrence]{.kicker}
+[在线 softmax 递推]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -455,7 +455,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="实例演示：跨两个块的在线 softmax"}
-[Step-by-Step Numerical Trace]{.kicker}
+[逐步数值演算]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -471,7 +471,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="可视化条带化的在线 softmax 内存"}
-[Linear Working Memory]{.kicker}
+[线性工作内存]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -487,7 +487,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="实现分块的因果注意力"}
-[Code Implementation]{.kicker}
+[代码实现]{.kicker}
 
 参考实现 `causal_attention` 物化完整的 $n \times n$ 分数矩阵；它是每个更快的核都必须对齐的基线：
 
@@ -495,7 +495,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="实现分块的因果注意力（续）"}
-[Code Implementation]{.kicker}
+[代码实现]{.kicker}
 
 用 `finfo(dtype).min` 而非 $-\infty$ 做屏蔽，可让整块被屏蔽的块免于 $-\infty - (-\infty) = \mathrm{NaN}$：
 
@@ -503,7 +503,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="验证精确性与线性内存增长"}
-[Chunked vs. Full-Matrix Benchmark]{.kicker}
+[分块与全矩阵基准对比]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -521,7 +521,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="硬件瓶颈：GPU HBM 与片上 SRAM"}
-[GPU Memory Hierarchy]{.kicker}
+[GPU 内存层级]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -537,7 +537,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="朴素注意力的算术强度"}
-[Roofline Analysis]{.kicker}
+[屋顶线分析]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -554,7 +554,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="FlashAttention：在 SRAM 中对查询与键分块"}
-[IO-Aware Kernel Fusion]{.kicker}
+[IO 感知的核融合]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -570,7 +570,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="基准测试：融合的 FlashAttention vs. 朴素注意力" except="jax"}
-[Code & Wall-Clock Speedup]{.kicker}
+[代码与墙钟加速比]{.kicker}
 
 在 $B = 2$ 条序列、$H = 8$ 个头、$d_h = 64$、$n = 8{,}192$、`float16` 下，把 `causal_attention` 与框架的融合 FlashAttention 核做基准：
 
@@ -578,7 +578,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="基准测试：融合的 FlashAttention vs. 朴素注意力" only="jax"}
-[Code & Wall-Clock Speedup]{.kicker}
+[代码与墙钟加速比]{.kicker}
 
 我们把 `causal_attention` 与框架的融合 FlashAttention 核做基准。融合的 cuDNN 核要求 (batch, length, heads, width) 的布局，因此包装函数在进出时交换轴：
 
@@ -586,7 +586,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="基准测试：融合的 FlashAttention vs. 朴素注意力（续）" only="jax"}
-[Code & Wall-Clock Speedup]{.kicker}
+[代码与墙钟加速比]{.kicker}
 
 在 $B = 2$ 条序列、$H = 8$ 个头、$d_h = 64$、$n = 8{,}192$、`float16` 下对三者计时：
 
@@ -594,7 +594,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="分析融合核的加速与因果跳过"}
-[Dissecting the Benchmark]{.kicker}
+[基准结果剖析]{.kicker}
 
 比较 `naive`、`fused`（因果）与 `fused, no mask`，可以把两种不同的加速来源分开：
 
@@ -604,7 +604,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="融合核解决了什么——以及什么仍是 $O(n^2)$"}
-[Architectural Perspective]{.kicker}
+[架构视角]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -619,7 +619,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="概念检查：在线 softmax 与内存流量"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 逐一推演这三个系统与算法问题：
 
@@ -629,7 +629,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="概念检查：在线 softmax 与内存流量（答案）"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
 **答案：**
@@ -641,7 +641,7 @@ for name, f in [('naive', causal_attention), ('fused', fused_attention),
 :::
 
 ::: {.slide title="小结：注意力的计算代价"}
-[Key Takeaways]{.kicker}
+[要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}

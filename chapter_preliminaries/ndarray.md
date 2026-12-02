@@ -3,7 +3,7 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Data Manipulation
+# 数据操作
 :label:`sec_ndarray`
 
 要在机器学习中做成任何事，我们需要一种在内存中高效存储和操作数据的方式。我们从 $n$ 维数组开始，它在深度学习中被称为*张量*（tensor）。
@@ -54,16 +54,16 @@ import jax
 from jax import numpy as jnp
 ```
 
-## Tensor Creation
+## 创建张量
 
-### Shape
+### 形状
 
-A tensor arranges numerical values along one or more *axes*. A tensor with one axis is a *vector*, with two axes a *matrix*, and with $k > 2$ axes a $k^\textrm{th}$-*order tensor* (its number of axes is its *order*, exposed in code as `ndim`). Our running minibatch of grayscale images is a $4^\textrm{th}$-order tensor of shape $(256, 1, 28, 28)$: axis $0$ indexes the image in the batch, axis $1$ the color channel ($1$ for grayscale, $3$ for RGB), axis $2$ the vertical pixel row, and axis $3$ the horizontal pixel column.
+张量沿一个或多个*轴*组织数值。具有一个轴的张量是*向量*，两个轴是*矩阵*，$k > 2$ 个轴则是 $k^\textrm{th}$-*阶张量*（轴的数量是它的*阶*，在代码中体现为 `ndim`）。我们贯穿全书的灰度图像小批次就是一个形状为 $(256, 1, 28, 28)$ 的 $4^\textrm{th}$ 阶张量：轴 $0$ 索引小批次中的图像，轴 $1$ 是颜色通道（灰度为 $1$，RGB 为 $3$），轴 $2$ 是竖直的像素行，轴 $3$ 是水平的像素列。
 
-Calling `arange(n)` creates a 1D vector of evenly spaced values from $0$ (included) to $n$ (excluded). Newly created tensors reside in main memory for CPU computation by default; here we request 32-bit floating-point values (`float32`):
+调用 `arange(n)` 会创建一个一维向量，其元素是从 $0$（含）到 $n$（不含）的等距值。新建的张量默认驻留在主存中供 CPU 计算；这里我们请求 32 位浮点值（`float32`）：
 
 :begin_tab:`tensorflow`
-In TensorFlow, this function is named `tf.range`.
+在 TensorFlow 中，这个函数名为 `tf.range`。
 :end_tab:
 
 ```{.python .input #ndarray-getting-started-2}
@@ -90,10 +90,10 @@ x = jnp.arange(12, dtype=jnp.float32)
 x
 ```
 
-Each value in a tensor is an *element*. We can query the total number of elements in `x` (its *size*):
+张量中的每个值都是一个*元素*。我们可以查询 `x` 中元素的总数（即它的*大小*）：
 
 :begin_tab:`pytorch`
-In PyTorch, the total element count is returned by `numel()`.
+在 PyTorch 中，元素总数由 `numel()` 返回。
 :end_tab:
 
 ```{.python .input #ndarray-getting-started-3}
@@ -111,7 +111,7 @@ x.numel()
 tf.size(x)
 ```
 
-Next, we inspect the tensor's *shape* tuple via `x.shape`, which lists its length along each axis (here a 1-tuple `(12,)` for our 12-element vector):
+接下来，我们通过 `x.shape` 查看张量的*形状*元组，它列出张量沿每个轴的长度（这里对我们的 12 元素向量是一个 1 元组 `(12,)`）：
 
 ```{.python .input #ndarray-getting-started-4}
 x.shape
@@ -122,7 +122,7 @@ x.shape
 ![具有零、一、二、三个轴的张量。形状（shape）列出每个轴的长度，大小（size）是这些长度的乘积：1、4、12 和 24 个元素。](../img/ndarray-rank-ladder.svg)
 :label:`fig_ndarray_shapes`
 
-### Data Types
+### 数据类型
 
 每个张量都带有*数据类型*（`dtype`），指明每个元素的二进制表示。深度学习模型的大部分算术使用 32 位浮点（`float32`，每个元素 $4$ 字节，约 $7$ 位十进制精度）或 16 位格式（`float16` / `bfloat16`，每个元素 $2$ 字节；见 :numref:`sec_numerics`）。原始图像像素通常存为 8 位无符号整数（`uint8`，每像素 $1$ 字节，取值 $\{0, \ldots, 255\}$），因此我们这个 $200{,}704$ 像素的小批次按 `uint8` 存储占 $0.2\textrm{ MB}$，按 `float32` 占 $0.8\textrm{ MB}$。
 
@@ -142,7 +142,7 @@ MXNet 默认使用 `float32`；用 `x.astype('int32')` 进行类型转换。
 对整数参数，`jnp.arange` 默认返回 `int32`；用 `x.astype(jnp.int32)` 进行类型转换。
 :end_tab:
 
-### Initial Values
+### 初始值
 
 函数 `zeros` 和 `ones` 构造任意形状的、全为 $0$ 或全为 $1$ 的张量（常用作偏置或缓冲区）：
 
@@ -303,9 +303,9 @@ images = jax.random.randint(subkey, (256, 1, 28, 28), 0, 256,
 images.shape, images.dtype
 ```
 
-## Reshaping and Indexing
+## 重塑与索引
 
-### Reshaping
+### 重塑
 
 调用 `reshape` 会重新配置张量的各个轴，同时保持元素总数和内存中的行主序不变（:numref:`fig_ndarray_reshape`）。这里我们把 12 元素的向量 `x` 重塑为 $3 \times 4$ 矩阵 `X`：
 
@@ -389,7 +389,7 @@ tf.transpose(images, (0, 2, 3, 1)).shape, tf.reshape(X, (4, 3)), tf.transpose(X)
 
 两个矩阵都是 $4 \times 3$，但重塑的结果仍按行依次读作 $0, 1, 2, \ldots$，而转置把 `X` 的行变成了列。由于形状一致，把该写转置的地方写成重塑不会报错——它只是把正确的数字送到了错误的位置上，交给下一层。
 
-### Indexing and Slicing
+### 索引与切片
 
 元素和子张量通过从 $0$ 开始的整数索引（负索引从末尾倒数）和半开区间切片 `start:stop`（含 `start`，不含 `stop`）访问，多个轴之间用逗号分隔：
 
@@ -476,7 +476,7 @@ jnp.where(mask, X, 0)
 ![从 $3 \times 4$ 矩阵 `X` 中选取元素。(a) 索引张量 `rows = (0, 1, 2)` 与 `cols = (3, 0, 2)` 从每行各选一个条目。(b) 掩码 `(X > 2) & (X < 8)` 把 $2$ 到 $8$ 之间的五个条目提取为向量，而 `where` 保持 `X` 的形状、其余位置写 $0$。](../img/ndarray-gather-mask.svg)
 :label:`fig_ndarray_gather_mask`
 
-### Writing Elements
+### 写入元素
 
 张量能否被就地覆写取决于框架的设计：
 
@@ -543,9 +543,9 @@ X_new = X_new.at[:2, :].set(12)
 X_new
 ```
 
-## Operations
+## 运算
 
-### Elementwise Operations
+### 逐元素运算
 
 标准的二元算术运算符（`+`、`-`、`*`、`/`、`**`）把标量算术提升为对两个同形张量 `x` 与 `y` 的每一对对应元素独立执行：
 
@@ -628,7 +628,7 @@ x.sum(), (x == y).sum()
 tf.reduce_sum(x), tf.reduce_sum(tf.cast(x == y, tf.int32))
 ```
 
-### Broadcasting
+### 广播
 :label:`subsec_broadcasting`
 
 很多时候我们组合的是*不同*形状的张量，例如把一个 4 元素的偏置向量 `v` 加到 $3 \times 4$ 矩阵 `X` 的每一行上：
@@ -754,7 +754,7 @@ except Exception as e:
 ![没有报错的广播。(a) 形状为 $(3, 1)$ 的预测 `y_hat` 减去形状为 $(3,)$ 的标签 `y`，给出全部九个两两之差；只有对角线（实线）才是我们想要的三个误差。(b) 把 `y` 重塑为 $(3, 1)$ 后，同样的减法只返回那三个误差。](../img/ndarray-broadcast-bug.svg)
 :label:`fig_ndarray_broadcast_bug`
 
-### Concatenation
+### 连接
 
 `concatenate`（或 `cat` / `concat`）沿*已有*的轴把张量首尾相接（其余各轴的长度必须一致）：把两个 $3 \times 4$ 矩阵 `X` 和 `Y` 沿 `axis=0` 连接，会把它们的行堆叠成 `(6, 4)`；而 `axis=1` 则把它们的列连接成 `(3, 8)`：
 
@@ -808,9 +808,9 @@ tf.stack([X, Y]).shape, tf.stack([X, Y], axis=2).shape
 jnp.stack((X, Y)).shape, jnp.stack((X, Y), axis=2).shape
 ```
 
-## Memory and Conversion
+## 内存与转换
 
-### Allocation and In-Place Updates
+### 分配与就地更新
 :label:`subsec_saving_memory`
 
 像 `Y = Y + X` 这样的标准表达式会分配一个新缓冲区，并把 `Y` 重新绑定到新地址，用 Python 的 `id()` 即可验证：
@@ -875,7 +875,7 @@ id(X) == before
 由于 `X` 是不可变张量，`id(X) == before` 为 `False`。
 :end_tab:
 
-### Conversion to Other Python Objects
+### 转换为其他 Python 对象
 
 在框架张量与 NumPy 数组之间转换，是在绘图或数据类库的边界上的常规操作，但各框架在转换时是共享内存还是复制上有所不同：
 
@@ -923,7 +923,7 @@ B = jax.device_put(A)
 type(A), type(B)
 ```
 
-We can verify whether `A`, `B`, and `X` share memory by overwriting `A[0, 0] = 100` in the NumPy array and inspecting `X[0, 0]` and `B[0, 0]`:
+我们可以通过在 NumPy 数组中覆写 `A[0, 0] = 100`，再检查 `X[0, 0]` 与 `B[0, 0]`，来验证 `A`、`B` 和 `X` 是否共享内存：
 
 ```{.python .input #ndarray-conversion-to-other-python-objects-3}
 %%tab mxnet
@@ -985,57 +985,57 @@ a, a.item(), float(a), int(a)
 
 > **提示：探索框架 API。** 每当遇到陌生的模块或函数时，用 `dir(obj)`（或 Tab 补全）列出可用属性，用 `help(fn)` 或 Jupyter 中的 `fn?` 查看其签名和文档字符串（`fn??` 可查看其 Python 源码），并用一个你能手工预测输出的小型测试输入来验证自己的理解。
 
-## Summary
+## 小结
 
 张量以 `shape` 和 `dtype` 刻画的 $n$ 维数组的形式存储输入、参数、激活值和梯度。深度学习代码一次性表达对整个张量的计算，例如用单个编译好的运算（`images / 255`）重新缩变小批次的全部 $200{,}704$ 个像素。我们用 `reshape` 重配轴，用整数索引、切片和布尔掩码（`where`）提取或修改子集，用 `concatenate` 和 `stack` 连接张量，并通过*广播*（从右对齐形状、拉伸单例轴）组合不同形状的张量。最后，在张量可变的地方，就地更新（`Z[:] = ...`、`X += Y`）能复用内存；否则由可变容器或编译器承担这一角色。
 
-## Exercises
+## 练习
 
-1. [code] **Inferred reshape axes.** 假设一个由 $n$ 张 $28 \times 28$ 分辨率灰度图像组成的小批次以形状 $(n, 1, 28, 28)$ 的张量到达，每幅图像需被展平为含 $784$ 个像素值的行向量。请在代码中验证下面的每个预测：
+1. [code] **推断重塑的轴。** 假设一个由 $n$ 张 $28 \times 28$ 分辨率灰度图像组成的小批次以形状 $(n, 1, 28, 28)$ 的张量到达，每幅图像需被展平为含 $784$ 个像素值的行向量。请在代码中验证下面的每个预测：
     1. 分别预测把小批次重塑为 `(-1, 784)` 与 `(256, -1)` 时的输出形状：先取完整小批次 $n = 256$，再取某个 epoch 末尾较小的 $n = 100$ 的小批次。两个目标形状中，哪一个能对*任意*批次大小 $n$ 都可靠？
     1. 假设图像被误按 3 通道 RGB 格式加载，形状为 $(n, 3, 28, 28)$。把这个张量重塑为 `(-1, 784)` 会发生什么？`reshape(-1, 784)` 能捕获通道数的错误，还是会悄悄打乱批次维度？
 
 :begin_tab:`mxnet, pytorch, jax`
-2. [code] **Broadcasting shapes and silent bugs.** 广播从右侧对齐两个形状元组。
+2. [code] **广播的形状与无声 bug。** 广播从右侧对齐两个形状元组。
     1. 构造两个三阶张量 `a` 和 `b`，要求它们在每个轴上长度都不同、却又广播兼容。手工预测 `a + b` 的形状，然后运行代码验证你的预测。
     1. 一个回归模型对五个样本输出形状为 $(5, 1)$ 的预测列 `y_hat`，其真值目标 `y` 以形状为 $(5,)` 的一维向量存储。预测残差 `y_hat - y` 的形状。接着，令 `y` 为 `[0.0, 1.0, 2.0, 3.0, 4.0]`，并设 `y_hat = y.reshape(5, 1)`，使每个预测都恒等于其真值标签。计算 `y_hat - y` 各元素的平方的均值，解释为什么预测完美无缺时这个“均方误差”却不为零，并说明应如何重塑 `y`（或 `y_hat`）才能让每个预测只与自己的标签比较。
 :end_tab:
 
 :begin_tab:`tensorflow`
-2. [code] **Broadcasting shapes and silent bugs.** 广播从右侧对齐两个形状元组。
+2. [code] **广播的形状与无声 bug。** 广播从右侧对齐两个形状元组。
     1. 构造两个三阶张量 `a` 和 `b`，要求它们在每个轴上长度都不同、却又广播兼容。手工预测 `a + b` 的形状，然后运行代码验证你的预测。
     1. 一个回归模型对五个样本输出形状为 $(5, 1)$ 的预测列 `y_hat`，其真值目标 `y` 以形状为 $(5,)` 的一维向量存储。预测残差 `y_hat - y` 的形状。接着，令 `y` 为 `[0.0, 1.0, 2.0, 3.0, 4.0]`，并设 `y_hat = tf.reshape(y, (5, 1))`，使每个预测都恒等于其真值标签。计算 `y_hat - y` 各元素的平方的均值，解释为什么预测完美无缺时这个“均方误差”却不为零，并说明应如何重塑 `y`（或 `y_hat`）才能让每个预测只与自己的标签比较。
 :end_tab:
 
-3. [code] **Arithmetic limits of data types.** `images` 中的原始像素以 8 位无符号整数（`uint8`）存储，而神经网络层以浮点（`float32`）计算。
+3. [code] **数据类型的算术极限。** `images` 中的原始像素以 8 位无符号整数（`uint8`）存储，而神经网络层以浮点（`float32`）计算。
     1. 预测把 `100` 加到一个值为 `200` 的 `uint8` 张量元素上的数值结果，并在代码中验证。解释为什么会出现这种回绕（wrap-around），并说明如何在不发生整数溢出的前提下把 `images` 的第一幅图像提亮 $100$ 个亮度级（钳位或提升类型均可）。
     1. IEEE 754 `float32` 数分配了 $24$ 位的尾数精度。解释为什么 `float32` 能精确表示直到 $2^{24} = 16{,}777{,}216$ 的每个连续整数，并在代码中验证 `float32(2**24) + float32(1)` 的结果仍停留在 $16{,}777{,}216$。如果训练循环用一个 `float32` 标量计数器（每次加 $1$）累计已处理的样本数或词元数，那么处理多少个样本后计数器将完全不再增长？应该改用什么数据类型？
 
 :begin_tab:`pytorch`
-4. [code] **In-place composition.** ● 对两个同形的 `float32` 张量 `A` 和 `B`，*在不分配任何中间张量的前提下*求值 `(A + B) * (-A / 2)`，只允许使用 PyTorch 的就地方法（`add_`、`div_`、`neg_`、`mul_`）或 `out=` 关键字参数。确认 `A.data_ptr()` 与 `B.data_ptr()` 保持不变，且最终结果与脱离原地的表达式 `(A + B) * (-A / 2)` 一致。解释为什么写 `A[:] = A + B` 并*不*满足零临时分配的要求。
+4. [code] **就地组合。** ● 对两个同形的 `float32` 张量 `A` 和 `B`，*在不分配任何中间张量的前提下*求值 `(A + B) * (-A / 2)`，只允许使用 PyTorch 的就地方法（`add_`、`div_`、`neg_`、`mul_`）或 `out=` 关键字参数。确认 `A.data_ptr()` 与 `B.data_ptr()` 保持不变，且最终结果与脱离原地的表达式 `(A + B) * (-A / 2)` 一致。解释为什么写 `A[:] = A + B` 并*不*满足零临时分配的要求。
 
-    *Adapted from Nicolas P. Rougier, [100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md), problem 35.*
+    *改编自 Nicolas P. Rougier，[100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md)，习题 35。*
 :end_tab:
 
 :begin_tab:`mxnet`
-4. [code] **In-place composition.** ● 对两个同形的 `float32` 数组 `A` 和 `B`，*在不分配任何中间数组的前提下*求值 `(A + B) * (-A / 2)`，只使用增广赋值运算符 `+=`、`*=` 和 `/=`。确认最终结果与脱离原地的表达式 `(A + B) * (-A / 2)` 一致，并解释为什么写 `A[:] = A + B` 并*不*满足零临时分配的要求。
+4. [code] **就地组合。** ● 对两个同形的 `float32` 数组 `A` 和 `B`，*在不分配任何中间数组的前提下*求值 `(A + B) * (-A / 2)`，只使用增广赋值运算符 `+=`、`*=` 和 `/=`。确认最终结果与脱离原地的表达式 `(A + B) * (-A / 2)` 一致，并解释为什么写 `A[:] = A + B` 并*不*满足零临时分配的要求。
 
-    *Adapted from Nicolas P. Rougier, [100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md), problem 35.*
+    *改编自 Nicolas P. Rougier，[100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md)，习题 35。*
 :end_tab:
 
 :begin_tab:`tensorflow`
-4. [code] **In-place composition.** ● 由于普通的 TensorFlow 张量不可变，每个算术运算符都会分配新张量。把两个同形的 `float32` 张量 `A` 和 `B` 包进 `tf.Variable` 容器，并用 `assign`、`assign_add` 及相关变量方法计算 `(A + B) * (-A / 2)`，使最终结果保存在两个变量之一里。列出计算的每一步，指出在急切执行下哪些步骤仍会分配临时 `Tensor`，并解释为什么急切执行在不使用 `@tf.function` 图编译时无法消除这些临时量。
+4. [code] **就地组合。** ● 由于普通的 TensorFlow 张量不可变，每个算术运算符都会分配新张量。把两个同形的 `float32` 张量 `A` 和 `B` 包进 `tf.Variable` 容器，并用 `assign`、`assign_add` 及相关变量方法计算 `(A + B) * (-A / 2)`，使最终结果保存在两个变量之一里。列出计算的每一步，指出在急切执行下哪些步骤仍会分配临时 `Tensor`，并解释为什么急切执行在不使用 `@tf.function` 图编译时无法消除这些临时量。
 
-    *Adapted from Nicolas P. Rougier, [100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md), problem 35.*
+    *改编自 Nicolas P. Rougier，[100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md)，习题 35。*
 :end_tab:
 
 :begin_tab:`jax`
-4. [code] **In-place composition and compiler fusion.** ● 由于 JAX 数组不可变，每个急切算术运算都会分配新数组。把 `(A + B) * (-A / 2)` 写进一个 Python 函数 `f(A, B)`，并数出急切求值会创建多少个中间数组。然后用 `jax.jit(f)` 编译 `f`，并通过 `jax.jit(f).lower(A, B).compile().as_text()` 检查下沉后的 HLO 程序，看还剩多少个融合核。把这次编译执行与覆写 `A` 的可变 NumPy 就地实现比较：`jax.jit` 自动消除了哪些急切的中间分配？编译后的函数在什么情况下仍会分配输出缓冲区（除非指定 `donate_argnums`）？
+4. [code] **就地组合与编译器融合。** ● 由于 JAX 数组不可变，每个急切算术运算都会分配新数组。把 `(A + B) * (-A / 2)` 写进一个 Python 函数 `f(A, B)`，并数出急切求值会创建多少个中间数组。然后用 `jax.jit(f)` 编译 `f`，并通过 `jax.jit(f).lower(A, B).compile().as_text()` 检查下沉后的 HLO 程序，看还剩多少个融合核。把这次编译执行与覆写 `A` 的可变 NumPy 就地实现比较：`jax.jit` 自动消除了哪些急切的中间分配？编译后的函数在什么情况下仍会分配输出缓冲区（除非指定 `donate_argnums`）？
 
-    *Adapted from Nicolas P. Rougier, [100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md), problem 35.*
+    *改编自 Nicolas P. Rougier，[100 numpy exercises](https://github.com/rougier/numpy-100/blob/master/100_Numpy_exercises.md)，习题 35。*
 :end_tab:
 
-5. [code] **Python loops versus broadcasting.** ● 给定一个含 $200$ 个元素的一维向量 `a` 和一个含 $300$ 个元素的一维向量 `b`，我们要计算 $200 \times 300$ 的两两绝对差矩阵 $D$，其元素为 $d_{ij} = |a_i - b_j|$。
+5. [code] **Python 循环与广播。** ● 给定一个含 $200$ 个元素的一维向量 `a` 和一个含 $300$ 个元素的一维向量 `b`，我们要计算 $200 \times 300$ 的两两绝对差矩阵 $D$，其元素为 $d_{ij} = |a_i - b_j|$。
     1. 先用两层嵌套的 Python `for` 循环计算 $D$，再把 `a` 重塑为 `(200, 1)`、`b` 重塑为 `(1, 300)` 后用单次广播减法计算。验证两个矩阵数值一致，分别测量两种方法的实际执行时间，并报告加速倍数。
     1. 尽管广播避免了复制输入 `a` 和 `b`，输出矩阵 $D$ 仍必须在内存中实际生成。若 `a` 和 `b` 各含 $10{,}000$ 个元素，`float32` 类型的 $D$ 占用多少兆字节？关于广播式外积运算的峰值内存占用，这给你什么教训？
 
@@ -1061,18 +1061,18 @@ a, a.item(), float(a), int(a)
 ::: {.cover}
 [Dive into Deep Learning · §1.1]{.kicker}
 
-Tensors as Contiguous Memory, Geometric Views, and Parallel Compute<br>**存储缓冲区 · 形状与 dtype · 零拷贝视图 · 广播 · 内存控制**
+张量即连续内存、几何视角与并行计算<br>**存储缓冲区 · 形状与 dtype · 零拷贝视图 · 广播 · 内存控制**
 :::
 :::
 
-::: {.slide title="Why Tensors? From Python Pointers to Parallel Kernels"}
-[Motivation]{.kicker}
+::: {.slide title="为什么选择张量？从 Python 指针到并行核函数"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Batch scale:** One 256-image Fashion-MNIST batch ($28 \times 28$) holds $200{,}704$ pixels; modern networks update billions of parameters per step.
-- **Python lists (`PyObject*`):** Chasing 8-byte pointers to scattered 24-byte heap boxes causes cache misses and interpreter loop overhead.
-- **Contiguous tensor buffers:** Unboxed values (`uint8`, `float32`, `bfloat16`) sit back-to-back in RAM/HBM, feeding one vectorized CPU/GPU kernel + autograd.
+- **批量规模：** 一个 256 张图像的 Fashion-MNIST 小批次（$28 \times 28$）含 $200{,}704$ 个像素；现代网络每步更新数十亿个参数。
+- **Python 列表（`PyObject*`）：** 追踪 8 字节指针指向散落的 24 字节堆块，会带来缓存未命中和解释器循环开销。
+- **连续张量缓冲区：** 未装箱的值（`uint8`、`float32`、`bfloat16`）在 RAM/HBM 中首尾相接，共同喂给单个向量化 CPU/GPU 核函数与自动微分。
 :::
 
 ::: {.col .fig .big}
@@ -1081,17 +1081,17 @@ Tensors as Contiguous Memory, Geometric Views, and Parallel Compute<br>**存储�
 :::
 :::
 
-::: {.slide title="The Unifying Mental Model: Storage Buffer + Metadata Header"}
-[Systems View]{.kicker}
+::: {.slide title="统一的心智模型：存储缓冲区 + 元数据头"}
+[系统视角]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Every tensor pairs a **1D contiguous storage buffer** with a small **metadata header** (`shape`, `strides`, `offset`, `dtype`):
+每个张量都将**一维连续存储缓冲区**与一个小的**元数据头**（`shape`、`strides`、`offset`、`dtype`）配对：
 
 $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r s_r$$
 
-- **$O(1)$ strided views** (slices `X[1:3]`, transpose, broadcasting $s_r = 0$, and contiguous `reshape` where views are supported) create a new header over the *same* buffer.
-- **$O(N)$ allocations** (`X + Y`, gather, mask, `cat`) write a brand-new buffer.
+- **$O(1)$ 带步幅视图**（切片 `X[1:3]`、转置、广播 $s_r = 0$，以及后端支持视图时的连续 `reshape`）在*同一*缓冲区上创建新头部。
+- **$O(N)$ 分配**（`X + Y`、gather、掩码、`cat`）写入一个全新的缓冲区。
 :::
 
 ::: {.col .fig}
@@ -1100,8 +1100,8 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Axes, Order (Rank), and Shape"}
-[Geometry]{.kicker}
+::: {.slide title="轴、阶（秩）与形状"}
+[几何]{.kicker}
 
 @fig:ndarray-rank-ladder
 
@@ -1110,7 +1110,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
   - **4D 图像批次 `(N, C, H, W)`：** 贯穿全书的 Fashion-MNIST 小批次 `(256, 1, 28, 28)` 含 $256 \times 1 \times 28 \times 28 = 200{,}704$ 个像素。
 :::
 
-::: {.slide title="Creating a Tensor and Inspecting Its Metadata"}
+::: {.slide title="创建张量并检查其元数据"}
 [入门]{.kicker}
 
 ::: {.cols}
@@ -1129,7 +1129,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Data Types Control Precision, Range, and Memory Footprint"}
+::: {.slide title="数据类型控制精度、范围与内存占用"}
 [数据类型]{.kicker}
 
 ::: {.cols .vc}
@@ -1147,7 +1147,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Deterministic Construction vs. Random Weight Initialization"}
+::: {.slide title="确定性构造与随机权重初始化"}
 [初始化]{.kicker}
 
 ::: {.cols .vc}
@@ -1164,7 +1164,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Reproducible Randomness: Seeds and PRNG State" except="jax"}
+::: {.slide title="可复现的随机性：种子与 PRNG 状态" except="jax"}
 [可复现性]{.kicker}
 
 ::: {.cols .vc}
@@ -1180,7 +1180,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Reproducible Randomness: Seeds and PRNG State" only="jax"}
+::: {.slide title="可复现的随机性：种子与 PRNG 状态" only="jax"}
 [可复现性]{.kicker}
 
 ::: {.cols .vc}
@@ -1196,7 +1196,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Reshaping Reinterprets Axes in Row-Major Order"}
+::: {.slide title="重塑按行主序重新解释各轴"}
 [重塑]{.kicker}
 
 ::: {.cols .vc}
@@ -1213,7 +1213,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Automatic Dimension Inference (-1) and Singleton Axes"}
+::: {.slide title="自动维度推断（-1）与单例轴"}
 [流水线中的重塑]{.kicker}
 
 ::: {.cols .vc}
@@ -1230,7 +1230,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Indexing vs. Slicing: Rank Reduction vs. Rank Preservation"}
+::: {.slide title="索引与切片：降阶与保阶"}
 [子集选取]{.kicker}
 
 ::: {.cols .vc}
@@ -1247,14 +1247,14 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Concept Check: Predicting Shapes and Zero-Copy Views"}
+::: {.slide title="检验理解：预测形状与零拷贝视图"}
 [检验理解]{.kicker}
 
 给定形状为 `(256, 1, 28, 28)` 的 `images`，预测每个表达式的输出形状与内存行为：
 
-1. `images[5]` versus `images[5:6]`
+1. `images[5]` 与 `images[5:6]`
 2. `images[:64, :, ::2, ::2]`
-3. `images.reshape(256, -1)` versus `images.reshape(-1, 784)` on a final epoch batch of 100 images `(100, 1, 28, 28)`
+3. `images.reshape(256, -1)` 与末批 100 幅图像 `(100, 1, 28, 28)` 时的 `images.reshape(-1, 784)`
 
 ::: {.d2l-note .fragment .fade-up}
 **答案：**
@@ -1265,7 +1265,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Integer Gather and Boolean Masking in Machine Learning"}
+::: {.slide title="机器学习中的整数 gather 与布尔掩码"}
 [选择性索引]{.kicker}
 
 ::: {.cols .vc}
@@ -1282,7 +1282,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Views and Mutability: Writing Through a Reshaped Tensor" only="pytorch"}
+::: {.slide title="视图与可变性：通过重塑后的张量写入" only="pytorch"}
 [视图与可变性]{.kicker}
 
 ::: {.cols .vc}
@@ -1300,7 +1300,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="In-Place Assignment on Mutable Tensors" only="mxnet"}
+::: {.slide title="可变张量上的就地赋值" only="mxnet"}
 [视图与变更]{.kicker}
 
 ::: {.cols .vc}
@@ -1318,7 +1318,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Functional Purity: Immutable Arrays and .at[].set() in JAX" only="jax"}
+::: {.slide title="函数式纯粹性：JAX 的不可变数组与 .at[].set()" only="jax"}
 [视图与变更]{.kicker}
 
 ::: {.cols .vc}
@@ -1336,7 +1336,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Immutable Tensors vs. Mutable tf.Variable State" only="tensorflow"}
+::: {.slide title="不可变张量与可变的 tf.Variable 状态" only="tensorflow"}
 [视图与变更]{.kicker}
 
 ::: {.cols .vc}
@@ -1352,7 +1352,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Vectorized Elementwise Operations and Type Promotion" except="tensorflow"}
+::: {.slide title="向量化逐元素运算与类型提升" except="tensorflow"}
 [逐元素计算]{.kicker}
 
 ::: {.cols}
@@ -1370,7 +1370,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Vectorized Elementwise Operations and Type Promotion" only="tensorflow"}
+::: {.slide title="向量化逐元素运算与类型提升" only="tensorflow"}
 [逐元素计算]{.kicker}
 
 - 标量运算符（`+`、`-`、`*`、`/`、`**`、`exp`）逐元素作用：$c_i = f(x_i, y_i)$。注意 `x * y` 是 **Hadamard 积** $\mathbf{x} \odot \mathbf{y}$，不是矩阵乘积。
@@ -1378,7 +1378,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 @ndarray-operations-2
 :::
 
-::: {.slide title="Vectorized Elementwise Operations and Type Promotion (cont.)" only="tensorflow"}
+::: {.slide title="向量化逐元素运算与类型提升（续）" only="tensorflow"}
 [逐元素计算]{.kicker}
 
 - **类型提升：** 把 `uint8` 像素 `images` 除以 `255`，输出会被提升为 $[0, 1]$ 内的 `float32`（$0.8\text{ MB}$），随时可用于梯度计算。
@@ -1386,7 +1386,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 @ndarray-elementwise-operations-1
 :::
 
-::: {.slide title="Boolean Comparisons and Axis Reductions"}
+::: {.slide title="布尔比较与沿轴归约"}
 [比较与归约]{.kicker}
 
 ::: {.cols .vc}
@@ -1404,7 +1404,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Broadcasting: Virtual Replication Without Copying Memory"}
+::: {.slide title="广播：不复制内存的虚拟复制"}
 [广播]{.kicker}
 
 ::: {.cols .vc}
@@ -1427,7 +1427,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="When Broadcasting Fails and When It Creates Silent Bugs"}
+::: {.slide title="广播何时失败、何时造成无声 bug"}
 [广播的陷阱]{.kicker}
 
 ::: {.cols .vc}
@@ -1444,7 +1444,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Joining Tensors: Concatenation vs. Stacking"}
+::: {.slide title="组合张量：拼接与堆叠"}
 [组合张量]{.kicker}
 
 ::: {.cols .vc}
@@ -1463,7 +1463,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Controlling Memory Allocation: Rebinding vs. In-Place Updates" except="jax,tensorflow"}
+::: {.slide title="控制内存分配：重新绑定与就地更新" except="jax,tensorflow"}
 [内存效率]{.kicker}
 
 ::: {.cols .vc}
@@ -1480,7 +1480,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Controlling Memory Allocation: Variables vs. Immutable Tensors" only="tensorflow"}
+::: {.slide title="控制内存分配：变量与不可变张量" only="tensorflow"}
 [内存效率]{.kicker}
 
 ::: {.cols .vc}
@@ -1497,7 +1497,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Controlling Memory Allocation: Immutable Arrays and XLA Buffer Reuse" only="jax"}
+::: {.slide title="控制内存分配：不可变数组与 XLA 缓冲区复用" only="jax"}
 [内存效率]{.kicker}
 
 ::: {.cols .vc}
@@ -1514,7 +1514,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Zero-Copy Interoperability with NumPy and Python Scalars" only="pytorch"}
+::: {.slide title="与 NumPy 和 Python 标量的零拷贝互操作" only="pytorch"}
 [生态桥接]{.kicker}
 
 ::: {.cols .vc}
@@ -1533,7 +1533,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Crossing the Framework–NumPy Boundary and Scalar Extraction" only="mxnet,tensorflow"}
+::: {.slide title="跨越框架与 NumPy 的边界及标量提取" only="mxnet,tensorflow"}
 [生态桥接]{.kicker}
 
 ::: {.cols .vc}
@@ -1552,7 +1552,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Zero-Copy Read-Only NumPy Views and Scalar Extraction in JAX" only="jax"}
+::: {.slide title="JAX 中的零拷贝只读 NumPy 视图与标量提取" only="jax"}
 [生态桥接]{.kicker}
 
 ::: {.cols .vc}
@@ -1571,7 +1571,7 @@ $$\textrm{index}(i_0, \ldots, i_{k-1}) = \textrm{offset} + \sum_{r=0}^{k-1} i_r 
 :::
 :::
 
-::: {.slide title="Summary: Metadata Views vs. Memory Allocations"}
+::: {.slide title="小结：元数据视图与内存分配"}
 [要点回顾]{.kicker}
 
 | 运算 | 示例 | 输出形状 | 内存行为 | 主要深度学习用途 |

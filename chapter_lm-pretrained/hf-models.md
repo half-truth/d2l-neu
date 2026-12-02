@@ -3,10 +3,10 @@
 
 上次我们运行了别人训练好的权重，我们自己写了
 加载器：我们 `GPT` 类的构造函数调用，以及手工编写的
-从 GPT-2 发行版的张量名称到 ours 的映射
+从 GPT-2 发行版的张量名称到我们的映射
 (:numref:`subsec_gpt-loading`). 问该模型一个问题它做什么
 它做它被训练的事情：继续这一页。如今发布的模型
-回答问题，没人再为每个模型写加载器了。A
+回答问题，没人再为每个模型写加载器了。
 Transformers 库的几行代码下载当前开放的模型并运行
 它。
 
@@ -16,7 +16,7 @@ Transformers 库的几行代码下载当前开放的模型并运行
 下个月是否仍能加载同一个模型？
 
 自 2019 年起，Transformers 库 :cite:`Wolf.Debut.Sanh.ea.2020` 将许多架构
-置于单一加载接口之下。其 companion，Hugging Face Hub，以 git 仓库的形式
+置于单一加载接口之下。其配套工具 Hugging Face Hub 以 git 仓库的形式
 存储每个模型，其中包含配置文件、分词器和张量。运行模型的代码是库的一部分，
 配置告诉库运行哪段代码以及以何种形状运行。因此，配置是模型的蓝图：
 每个形状均源自它。
@@ -563,7 +563,7 @@ Qwen 模型可以在回答前写出推理过程，而用 `enable_thinking=False`
 :Transformers 中 `generate` 的采样参数及其与 :numref:`sec_decoding` 中采样器的对应关系。
 :label:`tab_lm_hf_sampling_map`
 
-| `generate` | `sample_next` | effect |
+| `generate` | `sample_next` | 作用 |
 |---|---|---|
 | `do_sample=False` | `temperature=0` | 贪婪：选取概率最高的词元 |
 | `temperature` | `temperature` | 在 softmax 前除以温度 |
@@ -745,7 +745,7 @@ Gemma 4 E2B 有 35 个宽度为 1536 的层，模式为四个 `sliding_attention
 :上面打印出的配置字段、本节使用的符号，以及本书在何处构建了它们所描述的内容。
 :label:`tab_lm_hf_config`
 
-| field | symbol | meaning |
+| 字段 | 符号 | 含义 |
 |---|---|---|
 | `hidden_size` | $d$ | 残差流的宽度（:numref:`sec_transformer-block`） |
 | `num_hidden_layers` | $L$ | 层数；`layer_types` 给出每一层的类型 |

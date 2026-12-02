@@ -65,7 +65,7 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Vanishing and Exploding Gradients
+## 梯度消失与爆炸
 :label:`subsec_bptt_analysis`
 
 考虑一个沿 $T$ 步展开、共享循环参数、平均序列损失为 $L = \frac{1}{T}\sum_{t=1}^T l(\mathbf{y}_t, \mathbf{o}_t)$ 的 RNN。反向传播通过把权重矩阵出现的每个时间步的局部梯度贡献求和来处理权重共享。为了透明地看清反向传播的结构，取 :numref:`sec_rnn` 的 RNN，并暂时去掉偏置和 $\tanh$ 非线性（我们随后立即恢复 $\tanh$）。对一个 $b$ 条序列、步输入为 $\mathbf{X}_t \in \mathbb{R}^{b\times d}$ 的小批量，线性 RNN 计算

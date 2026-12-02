@@ -2167,7 +2167,7 @@ def qkv(self, X, offset=0, tables=None):
 :::
 
 ::: {.slide title="关闭这些特性后，该子类就是书中的 GPT"}
-@!d2l-检查点-generalization
+@!d2l-checkpoint-generalization
 
 - `Qwen3GPT(d2l.GPT)` 替换父类的 `CausalAttention`，通过 `ffn_factory` 传入 SwiGLU，设置 $\epsilon$，若不绑定则加入 `lm_head`。
 - 测试：把一个小型 `d2l.GPT` 的权重放进关闭 QK 归一化且使用书中常数的 `Qwen3GPT`。第 1 行比较 logits，第 2 行比较带缓存路径与完整前向。
@@ -2178,7 +2178,7 @@ def qkv(self, X, offset=0, tables=None):
 :::
 
 ::: {.slide title="严格映射会核对每一个张量"}
-@!d2l-检查点-strict-accounting
+@!d2l-checkpoint-strict-accounting
 
 - 311 = 28 层 × 11 个张量 + 嵌入层 + 最终归一化层 + 一份嵌入层的存储副本（已验证并丢弃）。
 - **严格核对：** 不留未消费的张量、不留未填充的名称（此处删除了一个 `k_norm`），然后再做严格加载。
@@ -2241,7 +2241,7 @@ $\mathbf{L}^{64}$：fp64 下 Transformers 的 logits，作为 fp64 参考。$b$�
 :::
 
 ::: {.slide title="在 fp32 下，移植与 fp64 的接近程度与 Transformers 相当"}
-@!d2l-检查点-fp32-check
+@!d2l-checkpoint-fp32-check
 
 - 两者误差约 $4\times 10^{-6}$；没有 logits 偏差超过约 $10^{-4}$；两次运行得到相同的比特。
 - 左列：仅改变移植的批大小，比值从 0.8 变到 1.2。右列：批处理相同，比值约为 1。
@@ -2432,7 +2432,7 @@ $2^{-8} \approx 0.4\%$，在 fp32 中是 $2^{-24} \approx 6 \times 10^{-8}$。
 ::: {.slide title="在任何深度，错误的 epsilon 都不会超过 bf16 舍入"}
 ::: {.cols .vc}
 ::: {.col .fig .big}
-@!d2l-检查点-divergence-plot
+@!d2l-checkpoint-divergence-plot
 :::
 
 ::: {.col}

@@ -2576,9 +2576,7 @@ class CTRDataset(gluon.data.Dataset):
         return feat + self.offsets, mnp.array(self.data[idx]['y'])
 
 class Timer:
-    """Record multiple running times.
-
-    Defined in :numref:`sec_minibatch_sgd`"""
+    """Record multiple running times."""
     def __init__(self):
         self.times = []
         self.start()

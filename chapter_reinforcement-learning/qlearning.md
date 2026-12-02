@@ -412,7 +412,7 @@ for budget in [500, 2000]:
 
 Q-learning 用一次观测到的转移替换贝尔曼回溯中的期望，并把被访问的表项沿时序差分误差 $\delta$ 移动一步 $\alpha$。期望步是一次阻尼的价值迭代步，并且由于贝尔曼算子收缩，当每一对都被尝试无穷多次且步长满足 Robbins–Monro 条件时，表格型 Q-learning 收敛到 $Q^*$。它是一种半梯度方法：在转移随机时，对平方时序差分误差做梯度下降会收敛到别处，即双采样问题。在湿滑湖面上，它的贪心表在典型运行中是最优的，步长日程决定它多快到达，而目标中的最大值使它成为离策略的，并在估计带噪时把它们向上偏。统计同样的转移并在估计模型中规划，可以从同样的数据得到更准确的价值，代价是存储和求解模型。
 
-## Exercises
+## 练习
 
 1. **批量 TD 与蒙特卡洛。** 马尔可夫奖励过程是一个没有
    动作的 MDP：每个状态在奖励与后继状态上都有固定的
@@ -621,7 +621,7 @@ Q-learning 用一次观测到的转移替换贝尔曼回溯中的期望，并把
 :::
 :::
 
-::: {.slide title="Learning to Act Without the Transition Table P"}
+::: {.slide title="在没有转移表的情况下学习行动"}
 [动机与思维模型]{.kicker}
 
 动态规划利用已知的张量 $P(s' \mid s, a)$ 对所有可能的滑动求和，而被放到未知湖面上的智能体每一步只观测到一个已实现的转移：
@@ -638,7 +638,7 @@ Q-learning 用一次观测到的转移替换贝尔曼回溯中的期望，并把
 :::
 :::
 
-::: {.slide title="Why Model-Free Control Learns Action Values Q"}
+::: {.slide title="无模型控制为何学出动作价值 Q"}
 [状态价值与动作价值]{.kicker}
 
 ::: {.cols .vc}
@@ -655,7 +655,7 @@ $$(\mathcal{T}Q)(s, a) = r(s, a) + \gamma \sum_{s' \in \mathcal{S}} P(s' \mid s,
 :::
 :::
 
-::: {.slide title="From Exact Bellman Backups to Sampled Targets"}
+::: {.slide title="从精确 Bellman 回溯到采样目标"}
 [Q-learning 回溯]{.kicker}
 
 面板 (c) 与面板 (d) 的对比展示了 Q-learning 如何用单个观测转移替换环境平均，同时保留下一个状态 $s'$ 处的贪心最大化：
@@ -667,7 +667,7 @@ $$\delta_t = r_t + \gamma \max_{a' \in \mathcal{A}} Q(s_{t+1}, a') - Q(s_t, a_t)
 - **时序差分（TD）误差 $\delta_t$：** 度量一步自举目标 $y_t = r_t + \gamma \max_{a'} Q(s_{t+1}, a')$ 与当前估计 $Q(s_t, a_t)$ 之间的差距。
 :::
 
-::: {.slide title="Bootstrapping vs. Monte Carlo Estimation"}
+::: {.slide title="自举与蒙特卡洛估计"}
 [价值目标的偏差-方差权衡]{.kicker}
 
 ::: {.cols .vc}
@@ -682,7 +682,7 @@ $$\delta_t = r_t + \gamma \max_{a' \in \mathcal{A}} Q(s_{t+1}, a') - Q(s_t, a_t)
 :::
 :::
 
-::: {.slide title="Tracing Backward Value Flow Across Visits"}
+::: {.slide title="追踪跨访问的反向价值流"}
 [手工演算示例]{.kicker}
 
 ::: {.cols .vc}
@@ -698,7 +698,7 @@ $$\delta_t = r_t + \gamma \max_{a' \in \mathcal{A}} Q(s_{t+1}, a') - Q(s_t, a_t)
 :::
 :::
 
-::: {.slide title="Why Q-Learning Is Semi-Gradient, Not Least Squares"}
+::: {.slide title="Q-Learning 为何是半梯度而非最小二乘"}
 [双采样问题]{.kicker}
 
 ::: {.cols .vc}
@@ -715,7 +715,7 @@ $$L(Q) = \mathbb{E}_d\big[(Q - \mathcal{T}Q)^2\big] + \mathbb{E}_d\big[\textrm{V
 :::
 :::
 
-::: {.slide title="Robbins-Monro Step Sizes and Convergence"}
+::: {.slide title="Robbins-Monro 步长与收敛"}
 [平均掉转移噪声]{.kicker}
 
 在对 $(s, a)$ 的第 $n$ 次访问时，取 $\alpha_n = 1/n$ 计算的是目标的精确样本均值；更一般地，Robbins 与 Monro（1951）要求：
@@ -727,7 +727,7 @@ $$\sum_{n=1}^{\infty} \alpha_n = \infty, \qquad \sum_{n=1}^{\infty} \alpha_n^2 <
 - **多项式权重的默认值：** 我们的日程 $\alpha_n = 1/(1 + 0.1\,n)$ 满足 Robbins-Monro 条件，同时让第 $k$ 个目标的权重正比于 $\approx k^9$，从而迅速遗忘早期那些零目标。
 :::
 
-::: {.slide title="Masking Bootstraps on Termination Only"}
+::: {.slide title="仅在终止时遮蔽自举"}
 [正确处理回合结束]{.kicker}
 
 当一步落在 $s'$ 时，我们必须在物理终止（`terminated=True`）时把自举项 $\max_{a'} Q(s', a')$ 置零，但在时钟截断（`truncated=True`）时保留它：
@@ -746,7 +746,7 @@ $$\delta = r + \gamma\big(1 - \mathbf{1}(s'\text{ terminal})\big)\max_{a'} Q(s',
 :::
 :::
 
-::: {.slide title="Epsilon-Greedy Behavior Policy with Tie-Breaking"}
+::: {.slide title="带平局打破的 epsilon 贪心行为策略"}
 [确保每一对都被尝试]{.kicker}
 
 为了防止贪心选择卡在未访问的零表上，或永久忽略某个被低估的动作，行为策略 $\pi_e$ 以概率 $\epsilon$ 进行探索：
@@ -758,7 +758,7 @@ $$\pi_e(a \mid s) = \begin{cases} 1 - \epsilon + \epsilon / |\mathcal{A}| & \tex
 - **为什么随机打破平局必不可少：** 在全零表上，`np.argmax` 会确定性地返回索引 `0`（*左*），而均匀地打破平局则即使在 $\epsilon$ 很小时也能探索。
 :::
 
-::: {.slide title="The Tabular Q-Learning Training Loop"}
+::: {.slide title="表格型 Q-Learning 训练循环"}
 [NumPy 实现]{.kicker}
 
 `q_learning` 在训练的前一半把 $\epsilon$ 从 $1.0$ 线性衰减到 $0.05$，并按每一对的访问计数 `visits[s, a]` 缩放其步长：
@@ -778,7 +778,7 @@ for episode in range(num_episodes):
 - **纯索引运算：** 每个环境步只更新一个表项 `Q[s, a]`，使用 `(s, a, r, s_next, terminated)` 在 $O(|\mathcal{A}|)$ 时间内完成。
 :::
 
-::: {.slide title="Why the Training Curve Plateaus Near 0.50"}
+::: {.slide title="训练曲线为何在 0.50 附近停滞"}
 [行为回报与贪心评估]{.kicker}
 
 在湿滑 FrozenLake 上，跨 5 个种子、每个 $4{,}000$ 个回合，训练回报的 200 回合移动平均上升并在 $0.50$ 附近趋平：
@@ -795,7 +795,7 @@ for episode in range(num_episodes):
 :::
 :::
 
-::: {.slide title="Grading Learned Tables Against Exact V* and Q*"}
+::: {.slide title="用精确 V* 与 Q* 评估学到的表"}
 [精确模型评估]{.kicker}
 
 以 $\epsilon = 0$ 通过精确策略评估来评估学到的贪心策略 $\mathrm{argmax}_a \hat{Q}(s, a)$，结果显示每个种子都恢复出了最优策略：
@@ -806,7 +806,7 @@ for episode in range(num_episodes):
 - **不对称的误差：** 状态价值 $\max_a \hat{Q}(s, a)$ 与 $V^*$ 的差距在 $0.03$ 以内，而次优动作表项的误差更大（$0.05$–$0.17$），因为这些表项只在随机探索步中被访问。
 :::
 
-::: {.slide title="Learned Q-Table vs. Exact Value Iteration"}
+::: {.slide title="学到的 Q 表与精确价值迭代"}
 [可视化贪心策略]{.kicker}
 
 把种子 0 学到的价值 $\max_a \hat{Q}(s, a)$ 和它的贪心指令与精确价值迭代相对照，印证了考虑滑动的最优策略：
@@ -816,7 +816,7 @@ for episode in range(num_episodes):
 - **格子 6 处的精确平局判定：** 种子 0 在格子 6 处发出*右*（`>`），而价值迭代选择了*左*（`<`）；两个动作的 $Q^*(6, \textrm{left}) = Q^*(6, \textrm{right})$ 完全相同，掉入冰洞的风险也都是 $1/3$。
 :::
 
-::: {.slide title="Step-Size Schedules on Calm vs. Slippery Ice" layout="tight"}
+::: {.slide title="平静与湿滑冰面上的步长日程" layout="tight"}
 [有限预算下的收敛动力学]{.kicker}
 
 ::: {.cols .vc}
@@ -836,7 +836,7 @@ for episode in range(num_episodes):
 @!qlearning-reading-the-curve-honestly-4[out=1]
 :::
 
-::: {.slide title="Off-Policy Q-Learning vs. On-Policy SARSA"}
+::: {.slide title="离策略 Q-Learning 与同策略 SARSA"}
 [目标策略与行为策略]{.kicker}
 
 ::: {.cols .vc}
@@ -854,7 +854,7 @@ $$\delta_{\textrm{SARSA}} = r + \gamma\,Q(s', a') - Q(s, a)$$
 :::
 :::
 
-::: {.slide title="Maximization Bias and Double Q-Learning"}
+::: {.slide title="最大化偏差与双 Q-Learning"}
 [为什么带噪的最大值会过冲]{.kicker}
 
 在上面 $Q(s_0, \textrm{left})$ 的步长轨迹中，从零出发的精确回溯从下方单调逼近 $0.180$，而 Q-learning 却在第 500 与 1,500 个回合之间过冲到 $0.22$–$0.33$：
@@ -865,7 +865,7 @@ $$\mathbb{E}\Big[\max_{a' \in \mathcal{A}} \hat{Q}(s', a')\Big] \geq \max_{a' \i
 - **双 Q-learning（van Hasselt, 2010）：** 维护两个独立的表 $\hat{Q}_A$ 与 $\hat{Q}_B$，用 $\hat{Q}_A$ 选出 $a^* = \mathrm{argmax}_{a'} \hat{Q}_A(s', a')$，用 $\hat{Q}_B(s', a^*)$ 评估其目标，从而消除向上的最大化偏差。
 :::
 
-::: {.slide title="Certainty-Equivalent Planning in a Learned Model"}
+::: {.slide title="在学习到的模型中的确定性等价规划"}
 [样本效率：无模型与基于模型]{.kicker}
 
 与其在一次 TD 步之后丢弃每个转移 $(s, a, r, s')$，我们可以把经验转移计数 $N(s, a, s')$ 汇总成 $\hat{P}(s' \mid s, a) = N(s, a, s')/N(s, a)$，并在 $(\hat{P}, \hat{r})$ 上做价值迭代：
@@ -875,7 +875,7 @@ $$\mathbb{E}\Big[\max_{a' \in \mathcal{A}} \hat{Q}(s', a')\Big] \geq \max_{a' \i
 - **全局与局部传播：** 在 500 个回合（约 $10{,}000$ 步）时，在 $\hat{P}$ 中规划的中位成功率为 $63.9\%$，而 Q-learning 为 $48.6\%$，因为价值迭代同时把奖励扫过所有已记录的转移。
 :::
 
-::: {.slide title="Concept Check: Temporal-Difference Control"}
+::: {.slide title="概念检查：时序差分控制"}
 [检验你的理解]{.kicker}
 
 检验你对 TD 更新、步长和经验模型的理解：
@@ -893,7 +893,7 @@ $$\mathbb{E}\Big[\max_{a' \in \mathcal{A}} \hat{Q}(s', a')\Big] \geq \max_{a' \i
 :::
 :::
 
-::: {.slide title="Summary: Model-Free and Model-Based Tabular Control"}
+::: {.slide title="小结：无模型与基于模型的表格控制"}
 [要点回顾]{.kicker}
 
 | 方法 | 目标 / 更新规则 | 策略类型与关键性质 |

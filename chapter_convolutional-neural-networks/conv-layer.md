@@ -3,13 +3,13 @@
 tab.interact_select('mxnet', 'pytorch', 'tensorflow', 'jax')
 ```
 
-# Convolutions for Images
+# 图像的卷积
 :label:`sec_conv_layer`
 
-In :numref:`sec_why-conv`, we derived the convolutional layer on paper from two
-geometric principles: translation equivariance and locality. Now we see what
-that formula actually computes on an image, and whether gradient descent can
-discover useful kernels automatically from data.
+在 :numref:`sec_why-conv` 中，我们从两条几何原理——平移等变性与局部性——在纸面上推导了
+卷积层。现在我们来看这个公式在图像上
+究竟计算了什么，以及梯度下降能否自动从数据中
+发现有用的卷积核。
 
 考虑定位亮区域与暗区域交界处的竖直边缘。把每个像素与其右侧邻居相减（$[\mathbf{X}]_{i,j} - [\mathbf{X}]_{i,j+1}$），在均匀区域内得到零，在白变黑处得到 $+1$，在黑变白处得到 $-1$。让这个只有两个权重的检测器 $(1, -1)` 扫过每个有效的图像位置，就得到一张*边缘图*。在本节中，我们实现二维互相关，测试这个手工设计的边缘检测器，让梯度下降直接从数据中*学出* `$(1, -1)$，展示卷积如何变成一次矩阵乘法（*im2col*），并推导堆叠层如何拓宽单元的感受野。
 ```{.python .input #conv-layer-convolutions-for-images}
@@ -51,9 +51,9 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Cross-Correlation
+## 互相关
 
-### The Operation
+### 运算
 
 暂且把通道放在一边，设输入 $\mathbf{X}$ 为 $n_\textrm{h} \times n_\textrm{w}$ 矩阵，卷积核 $\mathbf{K}$ 为 $k_\textrm{h} \times k_\textrm{w}$ 矩阵。卷积核定义了一个形状为 $k_\textrm{h} \times k_\textrm{w}$ 的滑动*窗口*。把窗口的左上角放在 $(i, j)$ 处，将覆盖到的输入小块与 $\mathbf{K}$ 逐元素相乘并求和，得到输出在 $(i, j)$ 处的条目：
 
@@ -82,7 +82,7 @@ $$(n_\textrm{h}-k_\textrm{h}+1) \times (n_\textrm{w}-k_\textrm{w}+1).$$
 
 于是 $3 \times 3$ 输入配 $2 \times 2$ 卷积核得到 $2 \times 2$；$6 \times 8$ 图像配 $1 \times 2$ 卷积核得到 $6 \times 7$；$28 \times 28$ 的 Fashion-MNIST 图像配 $5 \times 5$ 卷积核得到 $24 \times 24$。每当想保持空间尺寸时，我们就用一圈零（*填充*）包住输入；我们将在 :numref:`sec_padding` 中连同步幅与扩张一起讨论。
 
-### Implementation
+### 实现
 
 我们用一对遍历每个输出坐标的循环，在 `corr2d` 中直接实现 :eqref:`eq_corr2d`。
 
@@ -134,9 +134,9 @@ def corr2d(X, K):  #@save
     return Y
 ```
 
-To verify `corr2d` against our hand calculation in :numref:`fig_correlation`,
-we construct the $3 \times 3$ input tensor `X` and $2 \times 2$ kernel `K` and
-evaluate `corr2d(X, K)`.
+为了对照 :numref:`fig_correlation` 中的手工计算来验证 `corr2d`，我们构造
+$3 \times 3$ 的输入张量 `X` 与 $2 \times 2$ 的卷积核 `K`，并求值
+`corr2d(X, K)`。
 
 ```{.python .input #conv-layer-the-cross-correlation-operation-2}
 X = d2l.tensor([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]])
@@ -144,22 +144,22 @@ K = d2l.tensor([[0.0, 1.0], [2.0, 3.0]])
 corr2d(X, K)
 ```
 
-The output reproduces :numref:`fig_correlation` entry for entry (and as shown in
-:numref:`sec_why-conv`, strict mathematical convolution with a flipped kernel
-$\mathbf{K}'$ learns the exact same family of layers, so we follow standard
-deep learning terminology and call cross-correlation "convolution").
+输出逐条目地复现了 :numref:`fig_correlation`（而且如
+:numref:`sec_why-conv` 所示，带翻转核的严格数学卷积
+$\mathbf{K}'$ 学到的是完全同一族层，因此我们遵循深度
+学习的标准术语，把互相关称作“卷积”）。
 
 
-## Convolutional Layers
+## 卷积层
 
-### The Layer
+### 层
 
-A two-dimensional convolutional layer cross-correlates its input with a learned
-kernel and adds a scalar bias. Just like our MLP weights in
-:numref:`chap_perceptrons`, we initialize the kernel from
-$\mathcal{N}(0, 0.01^2)$ and the bias to zero. Below, `Conv2D` registers both
-parameters and invokes `corr2d` in its forward pass; a layer with a kernel of
-height $h$ and width $w$ is called an $h \times w$ convolutional layer.
+二维卷积层用学习到的卷积核对输入做互相关，并加上一个标量偏置。初始化
+方式与 MLP 权重一样（见
+:numref:`chap_perceptrons`）：我们把卷积核从
+$\mathcal{N}(0, 0.01^2)$ 初始化、偏置初始化为零。下面，`Conv2D` 注册了
+这两个参数，并在其前向传播中调用 `corr2d`；一个卷积核高
+为 $h$、宽为 $w$ 的层称为 $h \times w$ 卷积层。
 
 ```{.python .input #conv-layer-convolutional-layers}
 %%tab mxnet
@@ -228,7 +228,7 @@ layer = Conv2D((2, 2))
 layer(X).shape, layer(d2l.ones((6, 8))).shape
 ```
 
-### Edge Detection
+### 边缘检测
 :label:`subsec_edge_detection`
 
 我们现在在一幅 $6 \times 8$ 的合成图像上检验引言中的竖直边缘检测器：中间四列为黑（`0`），外侧各列为白（`1`）。
@@ -280,7 +280,7 @@ corr2d(d2l.transpose(X), K)
 
 显然，`[1, -1]` 只对竖直边缘有响应。检测水平边缘、对角线、角点或纹理则需要完全不同的卷积核。
 
-### Learning a Kernel
+### 学习卷积核
 :label:`subsec_learning_kernel`
 
 当我们确切知道想要的特征时，手工构造 `[1, -1]` 很容易，但没有工程师能手工指定深度网络中的数千个中间滤波器。梯度 descent 能仅凭输入–输出对 `(X, Y)` 恢复出核 `[1, -1]` 吗？我们用各框架内置的 2D 卷积层（省略偏置，权重以 $\mathcal{N}(0, 0.01^2)$ 初始化）来测试：在 $42$ 个输出条目上以平方误差之和为损失，学习率 $0.03`，训练 `$10$ 个梯度步。由于内置层期望包含批次与通道轴的 4D 张量（:numref:`sec_channels`），我们对 `X` 与 `Y` 相应地重塑。
@@ -387,7 +387,7 @@ conv2d.kernel[...].reshape((1, 2))
 两个条目都落在 `[1, -1]` 附近约 0.02 之内。这个循环中没有任何东西知道"边缘"：给定一个损失信号，梯度下降自己发现了这个滤波器。这里我们用 `Y` 直接监督这一个层；在深度 CNN 中，反向传播仅凭最终任务损失就端到端地学出每一层的卷积核。
 
 
-## Convolution as Matrix Multiplication
+## 作为矩阵乘法的卷积
 :label:`subsec_conv_matmul`
 
 虽然 `corr2d` 中的嵌套循环让数学一目了然，但在 Python 中每次访问一个输出像素对真实的工作负载来说太慢了。一个经典补救办法——也是库至今仍会从候选算法中挑选的一个——是把互相关改写成一次大型矩阵乘法，这正是 GPU 以峰值速度执行的运算。注意 :numref:`fig_correlation` 中的每个输出条目就是展平的 $k_\textrm{h} k_\textrm{w}$ 元素卷积核与对应的展平输入窗口的点积。取出全部
@@ -413,11 +413,11 @@ Y_mat, d2l.reduce_sum(d2l.abs(Y_mat - corr2d(X, K)))
 
 等价地，我们也可以把*卷积核*（而非输入）展开成一个稀疏的带状矩阵 $\mathbf{W}$，与展平的图像相乘——这正是 :numref:`fig_why_conv_weight_sharing` 面板 (c) 的二维版本，其中每一行重复同样的一小撮核权重。把卷积看作结构化的稠密层，让我们回到 :numref:`sec_why-conv` 的推导（习题将显式地构造 $\mathbf{W}$）。
 
-## Feature Maps and Receptive Fields
+## 特征图与感受野
 
 单个卷积层只能看到与核同样大小的小块，而识别完整物体需要整合宽得多的上下文。回想 :numref:`subsec_why-conv-channels`：卷积层的输出被称为*特征图*（如我们的竖直边缘图 `Y`）。对特征图中的任意元素 $x$，其*感受野*是前向传播中取值能够影响 $x$ 的输入图像（或更早一层）的区域——这个术语借自 :numref:`field_visual` 的神经生理学。
 
-### Stacked Layers
+### 堆叠层
 
 在 :numref:`fig_correlation` 中，带阴影的输出 `19` 有一个覆盖 $\mathbf{X}$ 左上四个像素的 $2 \times 2$ 感受野。现在在 $2 \times 2$ 输出 $\mathbf{Y}$ 之上堆叠*第二个* $2 \times 2$ 卷积层，产生单个标量 $z$：$z$ 依赖于 $\mathbf{Y}$ 的全部四个元素，而这四个元素合起来又依赖于 $\mathbf{X}$ 的全部九个元素。堆叠层随深度平滑地扩大感受野。
 
@@ -430,7 +430,7 @@ $$r = 1 + \sum_{i=1}^{L} (k_i - 1).$$
 ![核大小为 3 的三个一维层之后单个单元的感受野。带阴影的格子是顶部单元所依赖的单元，连线把它们各自与其输入相连。每层把感受野加宽 2，达到 7 个输入。](../img/conv-receptive-field.svg)
 :label:`fig_conv_receptive_field`
 
-### Effective Receptive Fields
+### 有效感受野
 
 请记住，$r$ 度量的是*理论*感受野（任何具有通向输出单元路径的输入像素），并没有说明每个像素实际贡献的强弱。:citet:`Luo.Li.Urtasun.ea.2016` 通过直接度量输入梯度发现，*有效*感受野从中心向外以近似高斯钟形急剧衰减，无论网络是否经过训练。深层单元理论上能看到图像的远处，但其敏感性强烈集中在中心附近。
 
@@ -439,24 +439,24 @@ $$r = 1 + \sum_{i=1}^{L} (k_i - 1).$$
 ![从每个单元到 :numref:`fig_conv_receptive_field` 顶部单元（核大小为 3 的三个一维层）的路径数。每个计数是其下游各单元计数之和。同一层中较深的格子比其他格子路径更多，条形图重复输入行的计数：1, 3, 6, 7, 6, 3, 1。](../img/conv-rf-paths.svg)
 :label:`fig_conv_rf_paths`
 
-Two practical gaps remain in our basic layer: every unpadded convolution shrinks
-spatial dimensions while under-sampling border pixels, and a single kernel
-detects only one pattern. We address spatial sizing and borders next in
-:numref:`sec_padding`, and multi-channel feature maps in :numref:`sec_channels`.
+我们的基础层还留下两个实践上的缺口：每一次不填充的卷积都会收缩空间
+维度并对边界像素欠采样，而单个卷积核只能检测一种模式。接下来我们
+将在下面两节处理它们：空间尺寸与边界问题见
+:numref:`sec_padding`，多通道特征图见 :numref:`sec_channels`。
 
-## Summary
+## 小结
 
-A convolutional layer applies two-dimensional cross-correlation with a learned
-kernel plus a scalar bias, sliding the kernel across every valid window of the
-input. A simple $1 \times 2$ finite-difference kernel `[1, -1]` detects vertical
-edges anywhere in an image, and gradient descent recovers those exact weights
-from input–output data alone, just as deep CNNs learn entire hierarchies of
-filters end to end. Mathematical convolution flips the kernel, making no
-difference once kernels are learned. A convolution can be evaluated as a single
-matrix multiplication (*im2col*), and stacking $L$ convolutional
-layers widens each unit's receptive field linearly by $k_i - 1$ per layer.
+卷积层使用学习到的卷积核加一个标量偏置做二维互相关，把卷积核滑过输入的
+每一个有效窗口。一个简单的
+$1 \times 2$ 有限差分核 `[1, -1]` 能检测图像中任意位置的竖直边缘，而梯度下降仅凭输入–输出数据
+就能恢复出这些精确的权重，正如深度 CNN 端到端地学习整个滤波器层次。
+数学上的卷积会翻转卷积核，但一旦核是学出来的，这便没有区别。
+卷积可以按一次矩阵乘法（*im2col*）来求值，
+而堆叠
+$L$ 个卷积层
+会让每个单元的感受野按每层 $k_i - 1$ 线性加宽。
 
-## Exercises
+## 练习
 
 1. [code] **Hand-designed kernels.** 手工设计一些卷积核。
     1. 给定方向向量 $\mathbf{v} = (v_1, v_2)$，推导一个检测与 $\mathbf{v}` 正交的边缘（即方向为 `$(v_2, -v_1)$ 的边缘）的边缘检测核。
@@ -465,9 +465,9 @@ layers widens each unit's receptive field linearly by $k_i - 1$ per layer.
     1. 你会如何设计一个模糊核？为什么可能想要使用这样的核？
     1. 加载一张照片，转成单通道，下采样到约 $100 \times 100$ 像素（`corr2d` 在 Python 中循环）。应用边缘检测器、模糊核以及"两倍单位阵减模糊"的锐化核，并把每个结果与原图并排显示。照片的边缘图显示了黑条边缘图无法显示的什么内容？
 
-    *Adapted from Stanford CS231n,
-    [Assignment 2](https://cs231n.github.io/assignments2024/assignment2/),
-    ConvolutionalNetworks notebook.*
+    *改编自 Stanford CS231n，
+    [作业 2](https://cs231n.github.io/assignments2024/assignment2/)，
+    ConvolutionalNetworks notebook。*
 
 2. [code] **Convolution as a banded matrix.** :numref:`subsec_conv_matmul` 的小块矩阵把输入展开。相反的构造则把卷积核展开。设 $\mathbf{X}$ 为 $4 \times 4$ 输入，$\mathbf{K}$ 为 $3 \times 3$ 卷积核，$\textrm{vec}(\cdot)$ 为逐行展平。
     1. 构造满足 $\mathbf{W}\,\textrm{vec}(\mathbf{X}) = \textrm{vec}(\mathbf{Y})$ 的 $4 \times 16$ 矩阵 $\mathbf{W}$，其中 $\mathbf{Y}` 是 `$\mathbf{X}$ 与 $\mathbf{K}$ 的互相关。$\mathbf{W}$ 的每一行有多少个非零条目？$\mathbf{W}$ 中出现了多少个不同的值？
@@ -477,56 +477,56 @@ layers widens each unit's receptive field linearly by $k_i - 1$ per layer.
        $[\mathbf{H}]_{i,j} = [\mathbf{U}]_{i,j} + \sum_{a,b} [\mathsf{V}]_{i,j,a,b}[\mathbf{X}]_{i+a,j+b}$ 中，
        并在平移等变性绑定权重之前限制于偏移 $(a, b)$ 的 $k \times k$ 窗口内。对 $n \times n$ 输入，统计这一层、同输入输出形状的全连接层以及卷积各自的参数量。
 
-    *Adapted from CMU 11-785,
-    [Homework 2 Part 1](https://deeplearning.cs.cmu.edu/S21/index.html).*
+    *改编自 CMU 11-785，
+    [作业 2 第一部分](https://deeplearning.cs.cmu.edu/S21/index.html)。*
 
-3. [code] **Effective receptive field.** ● The theoretical receptive
-   field $r$ of this section bounds which inputs *can* influence an
-   output; the effective receptive field measures how much
-   they actually do :cite:`Luo.Li.Urtasun.ea.2016`. Build a stack of $L$
-   single-channel $3 \times 3$ convolutional layers with no
-   padding, no bias, and no nonlinearity on a $32 \times 32$ input, using
-   the built-in layer of :numref:`subsec_learning_kernel`. Draw every
-   kernel entry independently from a standard normal distribution.
-    1. For $L = 3$ and a single draw of the kernels, backpropagate a unit
-       gradient from an output unit near the center of the last layer to
-       the input and plot the magnitude of the input gradient. Compare its
-       support with the $7 \times 7$ theoretical receptive field, and say
-       where the magnitude is largest.
-    1. Average the squared input gradient over 500 draws of the kernels,
-       for $L = 3$ and for $L = 10$. Sum each averaged map over its rows
-       and normalize the resulting column profile to sum to one. How does
-       the ratio of the profile's standard deviation to the theoretical
-       side length $2L + 1$ change with depth?
-    1. :numref:`fig_conv_rf_paths` counts the paths for $L = 3$ in one
-       dimension. Show that for general $L$ the expected squared input
-       gradient, summed over rows, is proportional to the convolution of
-       $L$ copies of the vector $(1, 1, 1)$. Derive how the standard
-       deviation of the normalized profile grows with $L$.
+3. [code] **有效感受野。** ● 本节的理论感受野
+   $r$ 界定了哪些输入*能够*影响一个输出；有效感受野度量的则是它们实际
+   影响的程度
+   :cite:`Luo.Li.Urtasun.ea.2016`。构建 $L$ 个
+   单通道 $3 \times 3$ 卷积层的堆叠，无填充、无偏置、无非线性，输入为
+   $32 \times 32$，使用
+   :numref:`subsec_learning_kernel` 的内置层。卷积核的每个条目都独立地
+   取自标准正态分布。
+    1. 取 $L = 3$ 并只抽取一次卷积核，从最后一层靠近中心的输出单元向
+       输入反向传播单位梯度，并画出输入梯度的幅值。将其支撑集与
+       理论感受野
+       $7 \times 7$ 比较，并说明
+       幅值在哪里最大。
+    1. 对 500 次卷积核抽取取输入梯度平方的平均，
+       分别取 $L = 3$ 与 $L = 10$。把每个平均后的图沿行求和，
+       并将得到的列轮廓归一化为和为一。轮廓的标准差与理论
+       边长
+       $2L + 1$ 的比值如何随深度变化？
+    1. :numref:`fig_conv_rf_paths` 数的是一维、$L = 3$ 时的路径数。证明对一般的
+       $L$，沿行求和的期望输入梯度平方正比于
+       向量
+       $L$ 份 $(1, 1, 1)$ 的卷积。推导归一化轮廓的标准差随
+       $L$ 的增长规律。
 
-4. [code] **Backward pass of a convolution.** ● Let $\mathbf{Y}$ be the
-   single-channel cross-correlation of an input $\mathbf{X}$ with a kernel
-   $\mathbf{K}$, as computed by `corr2d`, and let $\ell$ be a scalar loss
-   that depends on $\mathbf{X}$ and $\mathbf{K}$ only through $\mathbf{Y}$.
-    1. Derive $\partial \ell/\partial \mathbf{K}$ and
-       $\partial \ell/\partial \mathbf{X}$ in terms of
-       $\partial \ell/\partial \mathbf{Y}$, in the style of the
-       backpropagation equations of :numref:`sec_backprop`.
-    1. Implement your expression for $\partial \ell/\partial \mathbf{K}$
-       without automatic differentiation for the loss
-       $\ell = \sum_{i,j} G_{ij} Y_{ij}$, where $\mathbf{G}$ is a fixed
-       random matrix of the shape of $\mathbf{Y}$. Compare it with a
-       centered finite-difference gradient with step size $10^{-2}$ on a
-       small random `X` and `K`, and report the largest relative error.
-    1. Check your expression for $\partial \ell/\partial \mathbf{K}$
-       against the kernel gradient that automatic differentiation
-       computes in the experiment of :numref:`subsec_learning_kernel`.
+4. [code] **卷积的反向传播。** ● 设 $\mathbf{Y}$ 为
+   输入 $\mathbf{X}$ 与卷积核
+   $\mathbf{K}$ 按 `corr2d` 计算的单通道互相关，并设 $\ell$ 为标量损失，
+   它仅通过 $\mathbf{Y}$ 依赖于 $\mathbf{X}$ 与 $\mathbf{K}$。
+    1. 推导 $\partial \ell/\partial \mathbf{K}$ 与
+       $\partial \ell/\partial \mathbf{X}$（用
+       $\partial \ell/\partial \mathbf{Y}$ 表示），风格仿照
+       :numref:`sec_backprop` 的反向传播方程。
+    1. 不用自动微分实现你的 $\partial \ell/\partial \mathbf{K}$ 表达式，针对损失
+       函数
+       $\ell = \sum_{i,j} G_{ij} Y_{ij}$，其中 $\mathbf{G}$ 是与
+       $\mathbf{Y}$ 同形状的固定随机矩阵。将其与
+       中心差分梯度（步长 $10^{-2}$）在随机的小型
+       `X` 与 `K` 上比较，并报告最大相对误差。
+    1. 将你的 $\partial \ell/\partial \mathbf{K}$ 表达式
+       与自动微分在
+       :numref:`subsec_learning_kernel` 实验中计算出的卷积核梯度进行核对。
 
-    *Adapted from Michael Nielsen,
-    [Neural Networks and Deep Learning](http://neuralnetworksanddeeplearning.com/chap6.html),
-    Chapter 6, and Stanford CS231n,
-    [Assignment 2](https://cs231n.github.io/assignments2024/assignment2/),
-    ConvolutionalNetworks notebook.*
+    *改编自 Michael Nielsen，
+    [Neural Networks and Deep Learning](http://neuralnetworksanddeeplearning.com/chap6.html)
+    第 6 章，以及 Stanford CS231n，
+    [作业 2](https://cs231n.github.io/assignments2024/assignment2/)，
+    ConvolutionalNetworks notebook。*
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/65)
@@ -550,18 +550,18 @@ layers widens each unit's receptive field linearly by $k_i - 1$ per layer.
 ::: {.cover}
 [Dive into Deep Learning · §6.2]{.kicker}
 
-Convolutions for Images<br>**2D cross-correlation · edge detection · learned kernels · im2col · receptive fields**
+图像的卷积<br>**二维互相关 · 边缘检测 · 学习到的卷积核 · im2col · 感受野**
 :::
 :::
 
-::: {.slide title="Detecting Local Edges Across an Image"}
-[Motivation & Core Mental Model]{.kicker}
+::: {.slide title="在整幅图像上检测局部边缘"}
+[动机与核心心智模型]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Synthetic $6 \times 8$ test image:** White outer columns (`1`) surrounding a 4-column black vertical band (`0`).
-- **Horizontal finite difference:** Sweeping $\mathbf{K} = [1, -1]$ computes $[\mathbf{X}]_{i,j} - [\mathbf{X}]_{i,j+1}$, firing `+1` at white-to-black and `-1` at black-to-white edges.
-- **Learning vs. hand-crafting:** Deep CNNs discover thousands of such kernels automatically via gradient descent.
+- **合成的 $6 \times 8$ 测试图像：** 外侧列为白（`1`），围绕中间四列黑色竖直条带（`0`）。
+- **水平有限差分：** 扫过 $\mathbf{K} = [1, -1]$ 计算 $[\mathbf{X}]_{i,j} - [\mathbf{X}]_{i,j+1}$，在白变黑处输出 `+1`，在黑变白处输出 `-1`。
+- **学习与手工设计：** 深度 CNN 经梯度下降自动发现成千上万个这样的卷积核。
 :::
 
 ::: {.col .fig .big}
@@ -570,17 +570,17 @@ Convolutions for Images<br>**2D cross-correlation · edge detection · learned k
 :::
 :::
 
-::: {.slide title="The 2D Cross-Correlation Operation"}
-[Sliding-Window Inner Products]{.kicker}
+::: {.slide title="二维互相关运算"}
+[滑动窗口内积]{.kicker}
 
-Given an $n_\textrm{h} \times n_\textrm{w}$ input matrix $\mathbf{X}$ and a $k_\textrm{h} \times k_\textrm{w}$ kernel $\mathbf{K}$, the 2D cross-correlation $\mathbf{Y} = \mathbf{X} \star \mathbf{K}$ places the window's top-left corner at $(i, j)$ and sums elementwise products:
+给定 $n_\textrm{h} \times n_\textrm{w}$ 的输入矩阵 $\mathbf{X}$ 与 $k_\textrm{h} \times k_\textrm{w}$ 的卷积核 $\mathbf{K}$，二维互相关 $\mathbf{Y} = \mathbf{X} \star \mathbf{K}$ 把窗口左上角放在 $(i, j)$ 处并对逐元素乘积求和：
 
 ::: {.cols .vc}
 ::: {.col}
 $$[\mathbf{Y}]_{i, j} = \sum_{a=0}^{k_\textrm{h}-1} \sum_{b=0}^{k_\textrm{w}-1} [\mathbf{K}]_{a, b}\, [\mathbf{X}]_{i+a, j+b}$$
 
-- **Top-left anchor:** Zero-based indices $a, b \ge 0$ match array indexing in code and handle even-sized kernels (like $2 \times 2$ or $1 \times 2$) cleanly.
-- **Shaded top-left output $(0,0)$:**
+- **左上角锚定：** 从零开始的下标 $a, b \ge 0$ 与代码中的数组下标一致，并自然地处理偶数尺寸卷积核（如 $2 \times 2$ 或 $1 \times 2$）。
+- **带阴影的左上角输出 $(0,0)$：**
   $0\cdot 0 + 1\cdot 1 + 3\cdot 2 + 4\cdot 3 = 19$.
 :::
 
@@ -590,15 +590,15 @@ $$[\mathbf{Y}]_{i, j} = \sum_{a=0}^{k_\textrm{h}-1} \sum_{b=0}^{k_\textrm{w}-1} 
 :::
 :::
 
-::: {.slide title="Valid Window Positions and Output Spatial Shape"}
-[Why Unpadded Convolutions Shrink the Grid]{.kicker}
+::: {.slide title="有效窗口位置与输出空间形状"}
+[为什么未填充的卷积会收缩网格]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\textrm{Output shape} = (n_\textrm{h} - k_\textrm{h} + 1) \times (n_\textrm{w} - k_\textrm{w} + 1)$$
 
-- **Valid window placements:** A $k_\textrm{h} \times k_\textrm{w}$ window fits inside an $n_\textrm{h} \times n_\textrm{w}$ grid at $n - k + 1$ positions per axis.
-- **Shape examples:** $3 \times 3 \star 2 \times 2 \to 2 \times 2$ ($19, 25, 37, 43$); $28 \times 28 \star 5 \times 5 \to 24 \times 24$.
+- **有效窗口放置：** $k_\textrm{h} \times k_\textrm{w}$ 窗口在 $n_\textrm{h} \times n_\textrm{w}$ 网格内每个轴上有 $n - k + 1$ 个位置。
+- **形状示例：** $3 \times 3 \star 2 \times 2 \to 2 \times 2$（$19, 25, 37, 43$）；$28 \times 28 \star 5 \times 5 \to 24 \times 24$。
 :::
 
 ::: {.col .fig}
@@ -607,27 +607,27 @@ $$\textrm{Output shape} = (n_\textrm{h} - k_\textrm{h} + 1) \times (n_\textrm{w}
 :::
 :::
 
-::: {.slide title="Implementing 2D Cross-Correlation in Code"}
-[Direct Nested-Loop Implementation]{.kicker}
+::: {.slide title="在代码中实现二维互相关"}
+[直接嵌套循环实现]{.kicker}
 
-The function `corr2d` allocates the $(n_\textrm{h} - k_\textrm{h} + 1) \times (n_\textrm{w} - k_\textrm{w} + 1)$ output tensor and computes each entry as the sum of `X[i:i+h, j:j+w] * K`:
+函数 `corr2d` 分配 $(n_\textrm{h} - k_\textrm{h} + 1) \times (n_\textrm{w} - k_\textrm{w} + 1)$ 的输出张量，并把每个条目计算为 `X[i:i+h, j:j+w] * K` 的和：
 
 @conv-layer-the-cross-correlation-operation-1
 
 ::: {.d2l-note}
-Each iteration slices a $k_\textrm{h} \times k_\textrm{w}$ sub-window of `X`, multiplies elementwise with `K`, and reduces via `sum`.
+每次迭代取出 `X` 的一个 $k_\textrm{h} \times k_\textrm{w}$ 子窗口，与 `K` 逐元素相乘，再经 `sum` 归约。
 :::
 :::
 
-::: {.slide title="Verifying corr2d and the Flipped-Kernel Equivalence"}
-[Cross-Correlation vs. Mathematical Convolution]{.kicker}
+::: {.slide title="验证 corr2d 与翻转核等价性"}
+[互相关与数学卷积]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @conv-layer-the-cross-correlation-operation-2
 
-- **180° flipped kernel $\mathbf{K}'$:** Cross-correlating with $\mathbf{K}$ equals convolving with $[\mathbf{K}']_{a,b} = [\mathbf{K}]_{-a,-b}$.
-- **Identical learned class:** Frameworks compute cross-correlation and call it convolution.
+- **180° 翻转的核 $\mathbf{K}'$：** 与 $\mathbf{K}$ 做互相关等价于与 $[\mathbf{K}']_{a,b} = [\mathbf{K}]_{-a,-b}$ 做卷积。
+- **相同的可学类：** 各框架计算的都是互相关，却把它称作卷积。
 :::
 
 ::: {.col .fig}
@@ -636,22 +636,22 @@ Each iteration slices a $k_\textrm{h} \times k_\textrm{w}$ sub-window of `X`, mu
 :::
 :::
 
-::: {.slide title="Building a 2D Convolutional Layer Module"}
-[Learnable Kernel Weights Plus Scalar Bias]{.kicker}
+::: {.slide title="构建二维卷积层模块"}
+[可学习的卷积核权重加标量偏置]{.kicker}
 
-A convolutional layer wraps `corr2d` with a learnable $k_\textrm{h} \times k_\textrm{w}$ weight parameter (initialized from $\mathcal{N}(0, 0.01^2)$) and a scalar bias (initialized to $0$):
+卷积层把 `corr2d` 包装起来，配一个可学习的 $k_\textrm{h} \times k_\textrm{w}$ 权重参数（初始化自 $\mathcal{N}(0, 0.01^2)$）和一个标量偏置（初始化为 $0$）：
 
 @conv-layer-convolutional-layers
 :::
 
-::: {.slide title="Resolution Independence of Convolutional Layers"}
-[Fixed Parameters Across Arbitrary Input Sizes]{.kicker}
+::: {.slide title="卷积层的分辨率无关性"}
+[参数固定，适配任意输入尺寸]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @conv-layer-the-layer-1
 
-- **Decoupled from $H \times W$:** The exact same 5 parameters ($2 \times 2$ kernel + 1 bias) process $3 \times 3$, $6 \times 8$, or megapixel inputs without reshaping weights.
+- **与 $H \times W$ 解耦：** 完全相同的 5 个参数（$2 \times 2$ 核 + 1 偏置）无需改变权重形状，即可处理 $3 \times 3$、$6 \times 8$ 或百万像素的输入。
 :::
 
 ::: {.col .fig}
@@ -660,17 +660,17 @@ A convolutional layer wraps `corr2d` with a learnable $k_\textrm{h} \times k_\te
 :::
 :::
 
-::: {.slide title="Constructing a Synthetic Vertical-Edge Image"}
-[A 6×8 Binary Test Pattern]{.kicker}
+::: {.slide title="构造合成的竖直边缘图像"}
+[6×8 二值测试图案]{.kicker}
 
-We construct the $6 \times 8$ test image `X` with ones on the left and right borders and zeros across the middle four columns (`X[:, 2:6] = 0`):
+我们构造 $6 \times 8$ 测试图像 `X`，左右边界为 1，中间四列为 0（`X[:, 2:6] = 0`）：
 
 @conv-layer-object-edge-detection-in-images-1
 
-- **Piecewise-constant columns:** Intensity is constant (`1` or `0`) within columns $0\text{--}1$, $2\text{--}5$, and $6\text{--}7$, jumping only between columns $1 \to 2$ and $5 \to 6$.
+- **分段恒定的列：** 在列 $0\text{--}1$、$2\text{--}5$ 和 $6\text{--}7$ 内部亮度恒定（`1` 或 `0`），仅在列 $1 \to 2$ 与 $5 \to 6$ 之间跳变。
 :::
 
-::: {.slide title="Applying the Horizontal Finite-Difference Kernel"}
+::: {.slide title="应用水平有限差分核"}
 [用 K = [1, -1] 检测竖直边缘]{.kicker}
 
 把 `X` 与 $1 \times 2$ 卷积核 $\mathbf{K} = \begin{bmatrix} 1 & -1 \end{bmatrix}$ 做互相关，在每个水平相邻对上计算 $[\mathbf{Y}]_{i,j} = [\mathbf{X}]_{i,j} - [\mathbf{X}]_{i,j+1}$：
@@ -682,7 +682,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 - **带符号的边缘图：** 第 1 列输出 `+1`（白变黑），第 5 列输出 `-1`（黑变白），所有恒定的内部列均为 `0`。
 :::
 
-::: {.slide title="Orientation Selectivity of Edge Kernels"}
+::: {.slide title="边缘核的方向选择性"}
 [为什么一个核无法检测所有方向]{.kicker}
 
 ::: {.cols .vc}
@@ -699,7 +699,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Learning an Edge Detector via Gradient Descent"}
+::: {.slide title="用梯度下降学习边缘检测器"}
 [在内置卷积层上用 (X, Y) 做监督]{.kicker}
 
 ::: {.cols .vc}
@@ -716,7 +716,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Inspecting the Learned Kernel Weights"}
+::: {.slide title="检查学到的卷积核权重"}
 [为什么初始损失是 12、卷积核收敛到 [1, -1]]{.kicker}
 
 ::: {.cols .vc}
@@ -733,7 +733,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Fast Execution: Convolution via Matrix Multiplication"}
+::: {.slide title="快速执行：以矩阵乘法实现卷积"}
 [im2col（图像到列）变换]{.kicker}
 
 ::: {.cols .vc}
@@ -751,7 +751,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Dual View: Unrolling the Kernel into a Banded Matrix"}
+::: {.slide title="对偶视角：把卷积核展开为带状矩阵"}
 [Toeplitz 权重矩阵乘法]{.kicker}
 
 与其把输入图像展开成重复的小块，我们可以把*卷积核*展开成稀疏带状矩阵 $\mathbf{W}$，与展平的输入向量 $\textrm{vec}(\mathbf{X})$ 相乘：
@@ -762,7 +762,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 - **与 §{sec_why-conv} 及反向传播的联系：** $\mathbf{W}$ 的每一行都是同样的 $k_\textrm{h} k_\textrm{w}$ 个核条目沿列平移（面板 c），使得关于 $\mathbf{X}$ 的反向传播就是乘以 $\mathbf{W}^\top$（一个转置卷积）。
 :::
 
-::: {.slide title="Feature Maps and Receptive Fields Across Depth"}
+::: {.slide title="跨深度的特征图与感受野"}
 [堆叠层中感受野的线性增长]{.kicker}
 
 单元的**感受野**是原始输入图像中其像素能在前向传播中影响该单元激活的区域：
@@ -781,7 +781,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Why Deep Stacks of 3×3 Kernels Beat One Large Kernel"}
+::: {.slide title="为什么深层堆叠的 3×3 核胜过一个大核"}
 [参数效率与非线性的表达能力]{.kicker}
 
 ::: {.cols .vc}
@@ -797,7 +797,7 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Theoretical vs. Effective Receptive Fields"}
+::: {.slide title="理论感受野与有效感受野"}
 [敏感性随中心呈高斯衰减]{.kicker}
 
 ::: {.cols .vc}
@@ -813,14 +813,14 @@ We construct the $6 \times 8$ test image `X` with ones on the left and right bor
 :::
 :::
 
-::: {.slide title="Concept Check: Cross-Correlation & Receptive Fields"}
+::: {.slide title="概念检测：互相关与感受野"}
 [概念检测]{.kicker}
 
-Test your understanding of output shapes, `im2col`, and receptive-field arithmetic:
+测试一下你对输出形状、`im2col` 与感受野运算的理解：
 
-1. **im2col matrix dimensions:** You apply an unpadded $3 \times 3$ single-channel kernel to a $10 \times 10$ image via `im2col`. What is the output spatial shape, and what are the exact dimensions of the `patches` matrix and flattened kernel vector?
-2. **Depth to span Fashion-MNIST:** At stride 1, how many stacked $3 \times 3$ layers are required so a single unit's theoretical receptive field spans an entire $28 \times 28$ image? How many with $5 \times 5$ layers?
-3. **Edge-loss boundary shift:** In our $6 \times 8$ vertical-edge learning experiment, why did the loss start at $\approx 12$, and what would the initial loss be if the black band extended all the way to the right edge (`X[:, 2:8] = 0`)?
+1. **im2col 矩阵的维度：** 你在一个 $10 \times 10$ 图像上用 `im2col` 应用无填充的单通道 $3 \times 3$ 卷积核。输出的空间形状是什么？`patches` 矩阵与展平的核向量的确切维度各是多少？
+2. **覆盖 Fashion-MNIST 所需的深度：** 在步幅为 1 时，需要堆叠多少个 $3 \times 3$ 层，才能让单个单元的理论感受野覆盖整幅 $28 \times 28$ 图像？换成 $5 \times 5$ 层呢？
+3. **边缘损失的边界偏移：** 在我们的 $6 \times 8$ 竖直边缘学习实验中，损失为何从 $\approx 12$ 开始？如果黑色条带一直延伸到右边界（`X[:, 2:8] = 0`），初始损失又是多少？
 
 ::: {.d2l-note .fragment .fade-up}
 **答案：**
@@ -830,7 +830,7 @@ Test your understanding of output shapes, `im2col`, and receptive-field arithmet
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways"}
+::: {.slide title="小结与要点"}
 [小节综合]{.kicker}
 
 ::: {.cols .vc}

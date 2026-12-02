@@ -389,18 +389,6 @@ for lr in [0.003, 0.03, 0.3, 3]:
     print(f'lr = {lr:<6} validation loss: {val_loss:.1e}')
 ```
 
-The results match our theory across the board. At $\eta = 0.003$, the error
-contracts by only $0.997$ per step, leaving the loss around $2$ to $3$ after ten
-epochs (right near $16.6 \times 0.997^{640} \approx 2.4$). At $\eta = 0.3$, the
-model rockets down to the noise floor within the very first epoch. And at
-$\eta = 3$, every update roughly doubles the error with alternating sign, quickly
-overflowing to `nan`. Keep in mind that the stability ceiling of $2$ is a property
-of our *data scaling*, not a universal constant of SGD: it arises because our
-features have unit variance. Scaling a feature by $s > 1$ increases the loss
-curvature along that weight by $s^2$ and shrinks the maximum stable learning rate
-to roughly $2 / s^2$—a major practical reason why we standardize input features
-before training (:numref:`sec_pandas`).
-
 结果与我们的理论全面吻合。$\eta = 0.003$ 时，误差每步只收缩 $0.997$，十个 epoch 后损失仍在 $2$ 到 $3$ 之间（恰如 $16.6 \times 0.997^{640} \approx 2.4$）。$\eta = 0.3$ 时，模型在第一个 epoch 内就直落噪声底。而 $\eta = 3$ 时，每次更新都把误差以交替符号约放大一倍，迅速溢出为 `nan`。请记住，稳定性上限 $2$ 是我们*数据缩放*的性质，不是 SGD 的普适常数：它源于我们的特征具有单位方差。把某个特征乘以 $s > 1$，沿该权重的损失曲率就增大 $s^2$ 倍，最大稳定学习率缩到约 $2 / s^2$——这正是我们训练前对输入特征做标准化的一个重要实际原因（:numref:`sec_pandas`）。
 
 接下来，:numref:`sec_oo-design` 把我们刚搭好的训练机器打包成可复用的面向对象类（`Module`、`DataModule` 和 `Trainer`），:numref:`sec_linear_concise` 则展示如何把手写的张量、损失和更新器换成现成的框架组件。

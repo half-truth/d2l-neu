@@ -1,4 +1,4 @@
-# Modern Convolutional Neural Networks
+# 现代卷积神经网络
 :label:`chap_modern_cnn`
 
 掌握了卷积层的机制与 LeNet（:numref:`chap_cnn`）之后，我们现在追溯十年间的卷积架构设计——从 2012 年 AlexNet 在 ImageNet 上的突破，到 2020 年代初卷积网络与视觉 Transformer 的对话。我们不把每个里程碑式的模型当作孤立的产物，而是追问是什么瓶颈催生了每一次设计步骤，并在整章中携带一套不断累积的工具箱。

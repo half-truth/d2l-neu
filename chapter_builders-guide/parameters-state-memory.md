@@ -212,15 +212,15 @@ list(net.state_dict()) == [name for name, _ in net.named_parameters()]
 
 这类持久的、不可训练的张量通常称为*缓冲*（buffer），每个框架都允许我们注册它们，使检查点与设备迁移包含它们，而优化器跳过它们。由此得到层内每个张量的三分法规则：若优化器应更新它，注册为*参数*；若检查点与设备迁移需要它而不需要梯度，注册为*缓冲*；若它只活一次前向/反向传播（如 :numref:`sec_backprop` 中反向传播缓存的中间激活），就留作普通局部变量。层宽之类的架构常数仍是普通 Python 属性。:numref:`tab_bg_tensor_kinds` 汇总了这些规则以备后查。
 
-:The four kinds of value in a layer, and what the optimizer, a checkpoint and a device move do with each.
+:层内四类取值，以及优化器、检查点与设备迁移分别对它们做什么。
 :label:`tab_bg_tensor_kinds`
 
-| Kind | Example | Updated by the optimizer | Saved in checkpoints | Moved with the model |
+| 类别 | 示例 | 优化器是否更新 | 是否存入检查点 | 是否随模型迁移 |
 |---|---|---|---|---|
-| parameter | weights, biases | yes | yes | yes |
-| buffer | input statistics, BatchNorm running means | no | yes | yes |
-| plain attribute | layer widths | no | no | no |
-| local variable | intermediate activations | no | no | no |
+| 参数 | 权重、偏置 | 是 | 是 | 是 |
+| 缓冲 | 输入统计量、BatchNorm 滚动均值 | 否 | 是 | 是 |
+| 普通属性 | 层宽 | 否 | 否 | 否 |
+| 局部变量 | 中间激活 | 否 | 否 | 否 |
 
 为作说明，我们构建一个 `Standardizer` 模块：先用预计算的逐特征均值与标准差把输入归一化，再施加一个线性层。
 
@@ -349,13 +349,13 @@ standardizer = Standardizer(sample.mean(0), sample.std(0), rngs=rngs)
 
 训练我们的残差 MLP 要多少内存？只看模型与优化器状态，内存随三个逐参数分量伸缩：参数本身、它的梯度、以及任何逐参数的优化器状态。普通的小批量 SGD 不保留状态，因此在 32 位浮点（fp32，每数 4 字节）下它每参数消耗 8 字节。Adam 为每个参数增加两个 fp32 张量：梯度与平方梯度的指数滑动平均。由于几乎所有大规模训练都跑 Adam 或其近亲，16 字节这个数字就是实际的基线：
 
-| Training state                       | Precision | Bytes per parameter |
+| 训练状态 | 精度 | 每参数字节数 |
 |--------------------------------------|-----------|---------------------|
-| Weights                              | fp32      | 4                   |
-| Gradients                            | fp32      | 4                   |
-| Adam's average of the gradients      | fp32      | 4                   |
-| Adam's average of their squares      | fp32      | 4                   |
-| Total                                |           | 16                  |
+| 权重 | fp32 | 4 |
+| 梯度 | fp32 | 4 |
+| Adam 对梯度的指数滑动平均 | fp32 | 4 |
+| Adam 对平方梯度的指数滑动平均 | fp32 | 4 |
+| 合计 |  | 16 |
 
 这每参数 16 字节是一条严格的下限。它不包含前向传播为反向传播而保存的中间*激活*（随批量与序列长度增长）、临时的内核工作区，以及分配器的碎片——这些都在 :numref:`sec_use_gpu` 中直接在 GPU 上测量。对我们的残差 MLP，该基线算出来是：
 

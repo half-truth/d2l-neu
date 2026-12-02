@@ -599,14 +599,14 @@ d2l.plot(adam_lrs, [adam_small, adam_big], 'learning rate', 'final loss',
 :::
 :::
 
-::: {.slide title="How b_noise Grows Over Training on TinyLM"}
-[Dynamic Evolution of the Noise Scale]{.kicker}
+::: {.slide title="训练中 b_noise 在 TinyLM 上的增长"}
+[噪声尺度的动态演化]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Measuring `noise_scale` on `TinyLM` ($b_{\text{s}} = 8, b_{\text{l}} = 256$ sequences) before and after $500$ steps of Adam ($\eta = 3 \times 10^{-3}$):
-  - **At initialization (step 0):** $b_{\text{noise}} \approx 2$ sequences. Because every untrained window demands the same global byte-frequency shift, the coherent signal $\|\nabla f\|^2$ is huge.
-  - **After 500 steps:** $b_{\text{noise}}$ grows **$>30\times$ to $\sim 50\text{--}150$ sequences** as $\|\nabla f\|^2$ falls while inter-sequence disagreement $\operatorname{tr}\boldsymbol{\Sigma}$ persists.
+- 在 `TinyLM`（$b_{\text{s}} = 8, b_{\text{l}} = 256$ 序列）上，测量 Adam（$\eta = 3 \times 10^{-3}$）$500$ 步前后的 `noise_scale`：
+  - **初始化时（第 0 步）：** $b_{\text{noise}} \approx 2$ 序列。因为每个未训练窗口都要求同样的全局字节频移，相干信号 $\|\nabla f\|^2$ 非常大。
+  - **500 步之后：** 当 $\|\nabla f\|^2$ 下降而序列间分歧 $\operatorname{tr}\boldsymbol{\Sigma}$ 持续存在时，$b_{\text{noise}}$ 增长 **$>30\times$，达 $\sim 50\text{--}150$ 序列**。
 :::
 
 ::: {.col .fig}
@@ -615,16 +615,16 @@ d2l.plot(adam_lrs, [adam_small, adam_big], 'learning rate', 'final loss',
 :::
 :::
 
-::: {.slide title="Optimal Step Size and Single-Step Progress Under Noise"}
-[The Noisy Descent Bound]{.kicker}
+::: {.slide title="噪声下的最优步长与单步进展"}
+[含噪声的下降界]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Noisy $L$-smooth descent bound:**
+- **带噪声的 $L$-光滑下降界：**
   $$\mathbb{E}[f(\mathbf{x} - \eta\hat{\mathbf{g}}_b)] - f(\mathbf{x}) \le -\eta\|\nabla f\|^2 + \frac{L}{2}\eta^2\|\nabla f\|^2\Big(1 + \frac{b_{\text{noise}}}{b}\Big)$$
-- **Optimal step size & single-step drop:**
+- **最优步长与单步下降量：**
   $$\eta_{\text{opt}}(b) = \frac{1}{L\,(1 + b_{\text{noise}}/b)}, \quad \Delta f_{\text{opt}}(b) = \frac{\|\nabla f\|^2}{2L\,(1 + b_{\text{noise}}/b)}$$
-- At $b = b_{\text{noise}}$, both $\eta_{\text{opt}}$ and $\Delta f_{\text{opt}}$ equal **exactly half** of their full-batch ($b \to \infty$) values.
+- 在 $b = b_{\text{noise}}$ 处，$\eta_{\text{opt}}$ 与 $\Delta f_{\text{opt}}$ 都恰好等于全批（$b \to \infty$）取值的**一半**。
 :::
 
 ::: {.col .fig}
@@ -633,16 +633,16 @@ d2l.plot(adam_lrs, [adam_small, adam_big], 'learning rate', 'final loss',
 :::
 :::
 
-::: {.slide title="The Step–Data Pareto Frontier and Critical Batch Size"}
-[Universal Trade-Off Law]{.kicker}
+::: {.slide title="步数–数据量帕累托前沿与临界批量大小"}
+[通用权衡定律]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Steps $S(b)$ vs. examples $E(b) = b\,S(b)$ ($E_{\min} = b_{\text{crit}}S_{\min}$):**
+- **步数 $S(b)$ 与样本数 $E(b) = b\,S(b)$（$E_{\min} = b_{\text{crit}}S_{\min}$）：**
   $$\frac{S(b)}{S_{\min}} = 1 + \frac{b_{\text{crit}}}{b}, \qquad \frac{E(b)}{E_{\min}} = 1 + \frac{b}{b_{\text{crit}}}$$
-- **Small batch ($b = 0.1\,b_{\text{crit}}$):** $11\,S_{\min}$ steps, only $1.10\,E_{\min}$ data.
-- **Critical knee ($b = b_{\text{crit}}$):** Balanced **$2\,S_{\min}$ steps and $2\,E_{\min}$ data**.
-- **Oversized ($b = 10\,b_{\text{crit}}$):** Saves $<50\%$ steps vs. $b_{\text{crit}}$ at $5.5\times$ the data bill ($11\,E_{\min}$).
+- **小批量（$b = 0.1\,b_{\text{crit}}$）：** $11\,S_{\min}$ 步，仅需 $1.10\,E_{\min}$ 数据。
+- **临界拐点（$b = b_{\text{crit}}$）：** 平衡点——**$2\,S_{\min}$ 步与 $2\,E_{\min}$ 数据**。
+- **超大批量（$b = 10\,b_{\text{crit}}$）：** 相比 $b_{\text{crit}}$ 只省下 $<50\%$ 的步数，数据开销却是 $5.5\times$（$11\,E_{\min}$）。
 :::
 
 ::: {.col .fig}
@@ -651,15 +651,15 @@ d2l.plot(adam_lrs, [adam_small, adam_big], 'learning rate', 'final loss',
 :::
 :::
 
-::: {.slide title="Why SGD Uses Linear LR Scaling (η ∝ b) Below b_crit"}
-[Linear Scaling Rule for Unnormalized Optimizers]{.kicker}
+::: {.slide title="SGD 为何在 b_crit 以下用线性学习率缩放（η ∝ b）"}
+[非自适应优化器的线性缩放规则]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Small-batch limit ($b \ll b_{\text{noise}}$):**
+- **小批量极限（$b \ll b_{\text{noise}}$）：**
   $$\eta_{\text{opt}}(b) = \frac{1}{L\,(1 + b_{\text{noise}}/b)} \approx \frac{b}{L\,b_{\text{noise}}} \implies \eta(b) = \frac{b}{b_0}\eta_0$$
-- **Trajectory & noise-floor equivalence (Goyal et al., 2017):** $k = b/b_0$ small steps at $(\eta_0, b_0)$ equal one step at $(k\eta_0, kb_0)$ while holding $\eta/b$ (and excess loss $\frac{\eta\operatorname{tr}\boldsymbol{\Sigma}}{4b}$) constant.
-- **Saturation past $b_{\text{crit}}$:** For $b \gg b_{\text{crit}}$, $\eta_{\text{opt}} \to 1/L$; linear scaling past $b_{\text{crit}}$ violates $\eta < 2/L$.
+- **轨迹与噪声底的等价（Goyal et al., 2017）：** 在 $(\eta_0, b_0)$ 下走 $k = b/b_0$ 个小步，等价于在 $(k\eta_0, kb_0)$ 下走一步，同时保持 $\eta/b$（以及超额损失 $\frac{\eta\operatorname{tr}\boldsymbol{\Sigma}}{4b}$）不变。
+- **越过 $b_{\text{crit}}$ 后的饱和：** 当 $b \gg b_{\text{crit}}$ 时，$\eta_{\text{opt}} \to 1/L$；越过 $b_{\text{crit}}$ 继续线性缩放会违反 $\eta < 2/L$。
 :::
 
 ::: {.col .fig}
@@ -668,26 +668,26 @@ d2l.plot(adam_lrs, [adam_small, adam_big], 'learning rate', 'final loss',
 :::
 :::
 
-::: {.slide title="Why Adam Uses Square-Root Scaling (η ∝ √b) Below b_crit"}
-[Square-Root Scaling Rule for Adaptive Optimizers]{.kicker}
+::: {.slide title="Adam 为何在 b_crit 以下用平方根缩放（η ∝ √b）"}
+[自适应优化器的平方根缩放规则]{.kicker}
 
-Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0}\,\eta_0$ instead of linear scaling in the noise-dominated regime (Malladi et al., 2022)?
+在噪声主导区（Malladi et al., 2022），为什么 **Adam / AdamW** 要求**平方根缩放** $\eta(b) = \sqrt{b/b_0}\,\eta_0$ 而不是线性缩放？
 
-- Consider a coordinate whose minibatch gradient has true mean $\bar{g}$ and sampling noise $z\,\frac{\sigma}{\sqrt{b}}$ ($z \sim \mathcal{N}(0, 1)$) with $\frac{\sigma}{\sqrt{b}} \gg |\bar{g}|$.
-- **Adam's denominator already scales with $\sqrt{b}$:** Because $\sqrt{\hat{v}_t} \approx \sqrt{\bar{g}^2 + \sigma^2/b} \approx \frac{\sigma}{\sqrt{b}}$, dividing by $\sqrt{\hat{v}_t}$ automatically amplifies the signal drift by $\sqrt{b}$:
+- 考虑一个坐标，其小批量梯度具有真实均值 $\bar{g}$ 和采样噪声 $z\,\frac{\sigma}{\sqrt{b}}$（$z \sim \mathcal{N}(0, 1)$），且 $\frac{\sigma}{\sqrt{b}} \gg |\bar{g}|$。
+- **Adam 的分母已经随 $\sqrt{b}$ 缩放：** 由于 $\sqrt{\hat{v}_t} \approx \sqrt{\bar{g}^2 + \sigma^2/b} \approx \frac{\sigma}{\sqrt{b}}$，除以 $\sqrt{\hat{v}_t}$ 会自动把信号漂移放大 $\sqrt{b}$ 倍：
   $$\Delta x_t \approx -\eta\,\frac{\bar{g} + z\,\sigma/\sqrt{b}}{\sigma/\sqrt{b}} = \underbrace{-\eta\,\frac{\sqrt{b}}{\sigma}\,\bar{g}}_{\text{Deterministic drift}} \;-\; \underbrace{\eta\,z}_{\text{Unit-variance step noise}}$$
-- **Matching $k = b/b_0$ small steps in $1$ large step:** Over $k$ small steps at $(\eta_0, b_0)$, cumulative drift is $k \cdot \eta_0\frac{\sqrt{b_0}}{\sigma}\bar{g}$ and cumulative noise variance is $k\,\eta_0^2$. A single step at batch size $b = k b_0$ matches **both** the cumulative drift and cumulative variance when:
+- **$k = b/b_0$ 个小步匹配 $1$ 个大步：** 在 $(\eta_0, b_0)$ 下经过 $k$ 个小步，累计漂移为 $k \cdot \eta_0\frac{\sqrt{b_0}}{\sigma}\bar{g}$，累计噪声方差为 $k\,\eta_0^2$。当批量大小 $b = k b_0$ 时，单步要**同时**匹配累计漂移与累计方差，需要：
   $$\eta(b) = \sqrt{k}\,\eta_0 = \sqrt{\frac{b}{b_0}}\;\eta_0$$
 :::
 
-::: {.slide title="Empirical Step-to-Target Scaling on TinyLM"}
-[Language Model Sweep]{.kicker}
+::: {.slide title="TinyLM 上步数到目标的经验缩放"}
+[语言模型扫描]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Training `TinyLM` with Adam ($\eta = 0.003\sqrt{b/64}$) to a held-out validation loss of $1.9$ nats across $b \in \{4, 16, 64, 256\}$ sequences:
-  - **$b = 4 \to 16$ ($4\times$):** Steps drop about **$3\times$** ($\approx 4{,}000 \to 1{,}200$), closely tracking the dashed perfect-scaling line ($S \propto 1/b$).
-  - **$b = 64 \to 256$ ($4\times$):** Steps drop by only about **$2\times$** ($\approx 430 \to 215$), doubling the total sequences processed ($\approx 27{,}000 \to 55{,}000$) as $b$ crosses $b_{\text{crit}} \sim 100$.
+- 用 Adam 训练 `TinyLM`（$\eta = 0.003\sqrt{b/64}$），在 $b \in \{4, 16, 64, 256\}$ 序列下训练到留出验证损失 $1.9$ nats：
+  - **$b = 4 \to 16$（$4\times$）：** 步数约下降 **$3\times$**（$\approx 4{,}000 \to 1{,}200$），紧贴虚线的完美缩放线（$S \propto 1/b$）。
+  - **$b = 64 \to 256$（$4\times$）：** 步数只下降约 **$2\times$**（$\approx 430 \to 215$），总处理序列数翻倍（$\approx 27{,}000 \to 55{,}000$），此时 $b$ 越过了 $b_{\text{crit}} \sim 100$。
 :::
 
 ::: {.col .fig}
@@ -696,14 +696,14 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Empirical Step-to-Target Scaling on FashionCNN"}
-[Image Classifier Sweep]{.kicker}
+::: {.slide title="FashionCNN 上步数到目标的经验缩放"}
+[图像分类器扫描]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Training `FashionCNN` with Adam to loss $0.35$ across $b \in \{8, 32, 128, 512, 2048\}$ images:
-  - **$b = 8 \to 32 \to 128$:** Near-linear step reductions (from $2{,}300\text{--}3{,}000$ steps to about $700$ and then about $240$) with slowly rising total example cost ($\sim 19{,}000\text{--}32{,}000$ images).
-  - **$b = 512 \to 2{,}048$ ($4\times$):** Saves only about a third of the steps ($\approx 120 \to 80$) while nearly tripling the data bill to $163{,}840$ images.
+- 用 Adam 训练 `FashionCNN`，在 $b \in \{8, 32, 128, 512, 2048\}$ 张图像下训练到损失 $0.35$：
+  - **$b = 8 \to 32 \to 128$：** 步数近乎线性地减少（从 $2{,}300\text{--}3{,}000$ 步降到约 $700$ 步、再降到约 $240$ 步），总样本开销缓慢上升（$\sim 19{,}000\text{--}32{,}000$ 张图像）。
+  - **$b = 512 \to 2{,}048$（$4\times$）：** 只省下约三分之一的步数（$\approx 120 \to 80$），而数据开销几乎增至三倍，达到 $163{,}840$ 张图像。
 :::
 
 ::: {.col .fig}
@@ -712,15 +712,15 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Fitting S_min and b_crit by Least Squares in 1/b"}
-[Extracting the Critical Batch Size]{.kicker}
+::: {.slide title="在 1/b 上用最小二乘拟合 S_min 与 b_crit"}
+[提取临界批量大小]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Because $S(b) = S_{\min}\!\left(1 + \frac{b_{\text{crit}}}{b}\right) = S_{\min} + (S_{\min}b_{\text{crit}})\frac{1}{b}$ is linear in $1/b$, weighted linear regression extracts both asymptotes directly from the step counts:
-  - **Intercept:** Minimum full-batch step floor $S_{\min}$.
-  - **Slope / Intercept:** Empirical critical batch size $b_{\text{crit}}$.
-- The fitted values ($b_{\text{crit}} \sim 80\text{--}110$ sequences on `TinyLM` and $b_{\text{crit}} \sim 200\text{--}350$ images on `FashionCNN`) match the order of magnitude of our two-batch gradient-noise estimator $b_{\text{noise}}$.
+- 由于 $S(b) = S_{\min}\!\left(1 + \frac{b_{\text{crit}}}{b}\right) = S_{\min} + (S_{\min}b_{\text{crit}})\frac{1}{b}$ 在 $1/b$ 下是线性的，加权线性回归可以直接从步数中提取两条渐近线：
+  - **截距：** 全批步数下限的最小值 $S_{\min}$。
+  - **斜率 / 截距：** 经验临界批量大小 $b_{\text{crit}}$。
+- 拟合值（`TinyLM` 上 $b_{\text{crit}} \sim 80\text{--}110$ 序列，`FashionCNN` 上 $b_{\text{crit}} \sim 200\text{--}350$ 图像）与我们的两批梯度噪声估计器 $b_{\text{noise}}$ 在数量级上一致。
 :::
 
 ::: {.col .fig}
@@ -729,17 +729,17 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Collapse onto the Universal Normalized Pareto Curve"}
-[Steps vs. Examples Frontier]{.kicker}
+::: {.slide title="坍缩到统一的归一化帕累托曲线"}
+[步数与数据量的前沿]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Eliminating $b / b_{\text{crit}}$ between $\frac{S(b)}{S_{\min}} = 1 + \frac{b_{\text{crit}}}{b}$ and $\frac{E(b)}{E_{\min}} = 1 + \frac{b}{b_{\text{crit}}}$ (where $E_{\min} = b_{\text{crit}}S_{\min}$) yields an architecture-independent hyperbola:
+- 在 $\frac{S(b)}{S_{\min}} = 1 + \frac{b_{\text{crit}}}{b}$ 与 $\frac{E(b)}{E_{\min}} = 1 + \frac{b}{b_{\text{crit}}}$ 之间消去 $b / b_{\text{crit}}$（其中 $E_{\min} = b_{\text{crit}}S_{\min}$），得到一条与架构无关的双曲线：
   $$\left(\frac{E}{E_{\min}} - 1\right)\left(\frac{S}{S_{\min}} - 1\right) = 1$$
-- Rescaling `TinyLM` and `FashionCNN` by their fitted $(S_{\min}, E_{\min})$ collapses both models onto this single curve:
-  - **Upper-left arm ($b \ll b_{\text{crit}}$):** Data-efficient ($E \approx E_{\min}$), many serial steps.
-  - **Knee ($b = b_{\text{crit}}$):** $(2E_{\min}, 2S_{\min})$.
-  - **Lower-right arm ($b \gg b_{\text{crit}}$):** Step count saturates ($S \approx S_{\min}$) while data cost explodes.
+- 用拟合得到的 $(S_{\min}, E_{\min})$ 对 `TinyLM` 和 `FashionCNN` 重标度后，两个模型都坍缩到这条单一曲线上：
+  - **左上臂（$b \ll b_{\text{crit}}$）：** 数据高效（$E \approx E_{\min}$），串行步数很多。
+  - **膝点（$b = b_{\text{crit}}$）：** $(2E_{\min}, 2S_{\min})$。
+  - **右下臂（$b \gg b_{\text{crit}}$）：** 步数饱和（$S \approx S_{\min}$），而数据开销爆炸式增长。
 :::
 
 ::: {.col .fig}
@@ -748,14 +748,14 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Verifying the Linear Scaling Rule (η ∝ b) for SGD"}
-[SGD with Momentum on FashionCNN]{.kicker}
+::: {.slide title="验证 SGD 的线性缩放规则（η ∝ b）"}
+[带动量的 SGD 在 FashionCNN 上]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- At a fixed data budget of $E = 12{,}800$ images ($1/5$ epoch), we sweep SGD with momentum ($\beta = 0.9$) across a factor-of-$2$ learning-rate grid at $b = 8$ ($1{,}600$ steps) and $b = 64$ ($200$ steps):
-  - Increasing the batch size by **$8\times$ ($8 \to 64$)** shifts the U-shaped loss curve and its optimal learning rate rightward by **$4\text{--}8\times$** ($0.0125 \to 0.05\text{--}0.10$).
-  - Leaving $\eta$ unscaled at $0.0125$ when moving to $b = 64$ severely under-budgets the $200$-step run.
+- 在固定的数据预算 $E = 12{,}800$ 张图像（$1/5$ 轮）下，我们在 $b = 8$（$1{,}600$ 步）和 $b = 64$（$200$ 步）处，对带动量的 SGD（$\beta = 0.9$）扫过一个步长为 $2$ 倍的学习率网格：
+  - 将批量大小增大 **$8\times$（$8 \to 64$）** 会使 U 形损失曲线及其最优学习率右移 **$4\text{--}8\times$**（$0.0125 \to 0.05\text{--}0.10$）。
+  - 换到 $b = 64$ 时若把 $\eta$ 保持在 $0.0125$ 不缩放，会严重低估 $200$ 步训练所需的量。
 :::
 
 ::: {.col .fig}
@@ -764,15 +764,15 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Verifying the Square-Root Rule (η ∝ √b) for Adam"}
-[Adam on FashionCNN Across a 64× Batch Increase]{.kicker}
+::: {.slide title="验证 Adam 的平方根规则（η ∝ √b）"}
+[Adam 在批量增大 64× 的 FashionCNN 上]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- At the same $12{,}800$-image budget, we increase the batch size by **$64\times$ ($b = 2 \to 128$)** under Adam across a $13$-point factor-of-$2$ grid:
-  - **No scaling ($1\times$):** $\eta$ is $4\text{--}8\times$ too small at $b = 128$, losing roughly $0.1$ nats.
-  - **Square-root rule ($\sqrt{64} = 8\times = 2^3$, $+3$ grid steps):** Lands at the empirical optimum ($\eta = 0.0064$) or within one grid step of it.
-  - **Linear rule ($64\times = 2^6$, $+6$ grid steps):** Overshoots onto the unstable right wall: the loss is the worst of the three, and at this rate or one grid step above it the loss stays at $\log 10 \approx 2.3$, so the network learns nothing.
+- 在同样的 $12{,}800$ 张图像预算下，我们在 Adam 下将批量大小增大 **$64\times$（$b = 2 \to 128$）**，扫过一个 $13$ 点、步长为 $2$ 倍的学习率网格：
+  - **不缩放（$1\times$）：** 在 $b = 128$ 处 $\eta$ 小了 $4\text{--}8\times$，损失约 $0.1$ nats。
+  - **平方根规则（$\sqrt{64} = 8\times = 2^3$，$+3$ 格）：** 落在经验最优点（$\eta = 0.0064$）或与其相差一格之内。
+  - **线性规则（$64\times = 2^6$，$+6$ 格）：** 过冲到不稳定的右墙：三者中损失最差，且在这个学习率或再高一格处，损失一直停在 $\log 10 \approx 2.3$，网络什么也学不到。
 :::
 
 ::: {.col .fig .narrow}
@@ -781,17 +781,17 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Dynamic Batch Size Ramps and Practical Selection Recipe"}
-[Engineering Playbook]{.kicker}
+::: {.slide title="动态批量大小爬坡与实用选择配方"}
+[工程实战手册]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why ramp $b$ over training?** Because $b_{\text{noise}}$ can grow $10\text{--}100\times$ from step 0 to mid-training, frontier runs ramp $b$ up dynamically (e.g., Llama 3: $4\text{M} \to 16\text{M}$ tokens).
-- **Four-step selection protocol:**
-  1. Set $b \ge b_{\text{sat}}$ so GPU tensor cores saturate.
-  2. Measure post-warmup $b_{\text{noise}}$ at step $300\text{--}500$.
-  3. Choose $b \lesssim 0.3\,b_{\text{crit}}$ (compute-bound) or $b \approx b_{\text{crit}}$ (wall-clock bound).
-  4. Scale $\eta \propto b$ (SGD) or $\eta \propto \sqrt{b}$ (AdamW) with linear warmup.
+- **为什么要在训练中爬升 $b$？** 因为 $b_{\text{noise}}$ 从第 0 步到训练中期可以增长 $10\text{--}100\times$，前沿的大规模训练会动态上调 $b$（例如 Llama 3：$4\text{M} \to 16\text{M}$ token）。
+- **四步选择流程：**
+  1. 设 $b \ge b_{\text{sat}}$，让 GPU 张量核心饱和。
+  2. 在步 $300\text{--}500$ 处测量预热后的 $b_{\text{noise}}$。
+  3. 选择 $b \lesssim 0.3\,b_{\text{crit}}$（算力受限）或 $b \approx b_{\text{crit}}$（墙钟时间受限）。
+  4. 按 $\eta \propto b$（SGD）或 $\eta \propto \sqrt{b}$（AdamW）缩放学习率，并配合线性预热。
 :::
 
 ::: {.col .fig .big}
@@ -800,33 +800,33 @@ Why does **Adam / AdamW** require **square-root scaling** $\eta(b) = \sqrt{b/b_0
 :::
 :::
 
-::: {.slide title="Concept Check: Two-Batch Estimator and Scaling Rules"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检验：两批估计器与缩放规则"}
+[检验你的理解]{.kicker}
 
 算出每个批量大小场景下的定量预测：
 
-1. **Two-batch estimator:** At step $500$, measuring mean squared gradient norms at $b_{\text{s}} = 10$ and $b_{\text{l}} = 100$ gives $N_{10} = 1.0$ and $N_{100} = 0.19$. What are $\operatorname{tr}\boldsymbol{\Sigma}$, $\|\nabla f\|^2$, and $b_{\text{noise}}$?
-2. **Adding GPUs near $b_{\text{crit}}$:** `TinyLM` trains with AdamW at $b = 64$ and $\eta = 3 \times 10^{-3}$ where $b_{\text{crit}} = 100$. If you double the batch size to $b = 128$ across two GPUs, what learning rate does the square-root rule recommend, by what factor does the step count $S(b)$ fall, and by what factor does total data $E(b)$ increase?
-3. **Why warmup is mandatory at large $b$:** If $b_{\text{crit}} = 256$ in mid-training, why can't we apply the $\sqrt{256/16} = 4\times$ scaled-up learning rate at step $t = 1$ without warmup?
+1. **两批估计器：** 在步 $500$ 处，测得 $b_{\text{s}} = 10$ 和 $b_{\text{l}} = 100$ 下的平均平方梯度范数为 $N_{10} = 1.0$ 和 $N_{100} = 0.19$。$\operatorname{tr}\boldsymbol{\Sigma}$、$\|\nabla f\|^2$ 和 $b_{\text{noise}}$ 各是多少？
+2. **在 $b_{\text{crit}}$ 附近增加 GPU：** `TinyLM` 以 AdamW 在 $b = 64$、$\eta = 3 \times 10^{-3}$ 下训练，其中 $b_{\text{crit}} = 100$。如果跨两块 GPU 把批量大小翻倍到 $b = 128$，平方根规则建议用什么学习率？步数 $S(b)$ 下降为原来的多少分之一？总数据量 $E(b)$ 增加为原来的多少倍？
+3. **为什么大 $b$ 下预热必不可少：** 若训练中期 $b_{\text{crit}} = 256$，为什么不能在步 $t = 1$ 就直接使用放大 $\sqrt{256/16} = 4\times$ 的学习率而不加预热？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $\operatorname{tr}\boldsymbol{\Sigma} = \frac{1.0 - 0.19}{1/10 - 1/100} = \frac{0.81}{0.09} =$ **$9.0$**; $\|\nabla f\|^2 = 0.19 - \frac{9.0}{100} =$ **$0.10$**; and **$b_{\text{noise}} = \frac{9.0}{0.10} = 90$**.
-2. Square-root scaling gives **$\eta = \sqrt{2} \times 3 \times 10^{-3} \approx 4.24 \times 10^{-3}$**. Step count drops by $\frac{1 + 100/64}{1 + 100/128} = \frac{2.5625}{1.78125} \approx$ **$1.44\times$** (taking $69\%$ of wall-clock time across 2 GPUs), while total data processed rises by $\frac{1 + 128/100}{1 + 64/100} = \frac{2.28}{1.64} \approx$ **$1.39\times$ ($+39\%$ data)**.
-3. At step $t = 0$, $b_{\text{noise}}(0) \approx 2 \ll 256$, so $b = 256$ is initially deep in the curvature-dominated regime ($b \gg b_{\text{noise}}(0)$) where a $4\times$ scaled-up learning rate exceeds the initial stability ceiling.
+1. $\operatorname{tr}\boldsymbol{\Sigma} = \frac{1.0 - 0.19}{1/10 - 1/100} = \frac{0.81}{0.09} =$ **$9.0$**；$\|\nabla f\|^2 = 0.19 - \frac{9.0}{100} =$ **$0.10$**；以及 **$b_{\text{noise}} = \frac{9.0}{0.10} = 90$**。
+2. 平方根缩放给出 **$\eta = \sqrt{2} \times 3 \times 10^{-3} \approx 4.24 \times 10^{-3}$**。步数下降为 $\frac{1 + 100/64}{1 + 100/128} = \frac{2.5625}{1.78125} \approx$ **$1.44\times$**（在 2 块 GPU 上占 $69\%$ 的实际耗时），而处理的总数据量上升为 $\frac{1 + 128/100}{1 + 64/100} = \frac{2.28}{1.64} \approx$ **$1.39\times$（数据 $+39\%$）**。
+3. 在步 $t = 0$ 时，$b_{\text{noise}}(0) \approx 2 \ll 256$，因此 $b = 256$ 起初深陷曲率主导区（$b \gg b_{\text{noise}}(0)$），此时放大 $4\times$ 的学习率已超过初始稳定性上限。
 :::
 :::
 
-::: {.slide title="Summary: Gradient-Noise Scale and Critical Batch Size"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：梯度噪声尺度与临界批量大小"}
+[要点回顾]{.kicker}
 
-| Quantity / Law | Mathematical Formula | Regime / Scaling Behavior | Practical Implication |
+| 量 / 定律 | 数学公式 | 区制 / 缩放行为 | 实践含义 |
 | :--- | :--- | :--- | :--- |
-| **Minibatch Squared Norm** | $\mathbb{E}\|\hat{\mathbf{g}}_b\|^2 = \|\nabla f\|^2 + \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}$ | Signal power $+\; 1/b$ noise power | Allows estimating $\operatorname{tr}\boldsymbol{\Sigma}$ and $\|\nabla f\|^2$ from two batch sizes $b_{\text{s}} < b_{\text{l}}$ |
-| **Gradient-Noise Scale** | $b_{\text{noise}} = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{\|\nabla f\|^2}$ | Can grow $10\text{--}100\times$ during training as $\|\nabla f\|^2$ drops | Hessian-free predictor of the critical batch size $b_{\text{crit}}$ |
-| **Step–Data Pareto Curve** | $\frac{S(b)}{S_{\min}} = 1 + \frac{b_{\text{crit}}}{b},\; \frac{E(b)}{E_{\min}} = 1 + \frac{b}{b_{\text{crit}}}$ | Universal hyperbola $(E/E_{\min}-1)(S/S_{\min}-1) = 1$ | At $b = b_{\text{crit}}$, $S = 2S_{\min}$ and $E = 2E_{\min}$; diminishing returns above $b_{\text{crit}}$ |
-| **SGD LR Scaling** | $\eta(b) = \frac{b}{b_0}\,\eta_0$ ($b \ll b_{\text{crit}}$) | Linear growth up to $b_{\text{crit}}$, then saturates at $1/L$ | Matches $k$ small steps to $1$ large step at constant noise floor $\eta/b$ |
-| **AdamW LR Scaling** | $\eta(b) = \sqrt{\frac{b}{b_0}}\,\eta_0$ ($b \ll b_{\text{crit}}$) | Square-root growth because $\sqrt{\hat{v}_t} \approx \sigma/\sqrt{b}$ supplies $\sqrt{b}$ | Pair with linear warmup (or batch-size ramp) to handle small initial $b_{\text{noise}}(0)$ |
+| **小批量平方范数** | $\mathbb{E}\|\hat{\mathbf{g}}_b\|^2 = \|\nabla f\|^2 + \frac{\operatorname{tr}\boldsymbol{\Sigma}}{b}$ | 信号功率 $+\; 1/b$ 噪声功率 | 允许从两个批量大小 $b_{\text{s}} < b_{\text{l}}$ 估计 $\operatorname{tr}\boldsymbol{\Sigma}$ 与 $\|\nabla f\|^2$ |
+| **梯度噪声尺度** | $b_{\text{noise}} = \frac{\operatorname{tr}\boldsymbol{\Sigma}}{\|\nabla f\|^2}$ | 训练过程中可增长 $10\text{--}100\times$，同时 $\|\nabla f\|^2$ 下降 | 无需 Hessian 即可预测临界批量大小 $b_{\text{crit}}$ |
+| **步数–数据量帕累托曲线** | $\frac{S(b)}{S_{\min}} = 1 + \frac{b_{\text{crit}}}{b},\; \frac{E(b)}{E_{\min}} = 1 + \frac{b}{b_{\text{crit}}}$ | 通用双曲线 $(E/E_{\min}-1)(S/S_{\min}-1) = 1$ | 在 $b = b_{\text{crit}}$ 处，$S = 2S_{\min}$ 且 $E = 2E_{\min}$；超过 $b_{\text{crit}}$ 后收益递减 |
+| **SGD 学习率缩放** | $\eta(b) = \frac{b}{b_0}\,\eta_0$ ($b \ll b_{\text{crit}}$) | 线性增长直至 $b_{\text{crit}}$，随后在 $1/L$ 处饱和 | 在噪声底 $\eta/b$ 恒定的条件下，把 $k$ 个小步等价为 $1$ 个大步 |
+| **AdamW 学习率缩放** | $\eta(b) = \sqrt{\frac{b}{b_0}}\,\eta_0$ ($b \ll b_{\text{crit}}$) | 平方根增长，因为 $\sqrt{\hat{v}_t} \approx \sigma/\sqrt{b}$ 自带 $\sqrt{b}$ | 与线性预热（或批量大小爬坡）搭配，以应对较小的初始 $b_{\text{noise}}(0)$ |
 :::
 

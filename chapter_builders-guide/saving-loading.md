@@ -301,16 +301,16 @@ for name, entry in sorted(header.items(), key=lambda e: e[1]['data_offsets']):
           f"bytes {entry['data_offsets']}")
 ```
 
-Every byte interval equals the tensor's element count times 4 bytes (`F32` =
-float32): the 256-entry hidden bias occupies the first 1,024 bytes, the
-$256 \times 20 = 5{,}120$-entry hidden weight occupies the next 20,480 bytes,
-and each block begins immediately where the previous one ends—pure tensor data
-with zero hidden code.
+每个字节区间等于该张量的元素个数乘 4 字节（`F32` =
+float32）：256 项的隐藏偏置占据最前的 1,024 字节，
+$256 \times 20 = 5{,}120$ 项的隐藏权重占据接下来的 20,480 字节，
+而每一块都紧接着前一块的结尾开始——纯张量数据，
+不带任何隐藏代码。
 
-For private scratch checkpoints on your own machine, native framework formats
-are perfectly fine. Whenever weights cross a trust boundary—published to users
-or downloaded from the web—use a code-free format like safetensors paired with a
-cryptographic checksum so recipients can verify integrity.
+对于自己机器上的私有临时检查点，原生框架格式
+完全够用。一旦权重跨越信任边界——发布给用户
+或从网上下载——就用像 safetensors 这样不含代码的格式，再配上
+密码学校验和，让接收方能够验证完整性。
 
 ## 训练检查点
 

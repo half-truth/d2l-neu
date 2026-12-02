@@ -57,7 +57,7 @@ $$
 * **稳定上限（陡方向）：** 陡坐标 $x_2$ 收敛当且仅当 $|1 - 4\eta| < 1$，由此给出硬性稳定上限 $\eta < 0.5$。
 * **收敛速度（平方向）：** 对任何稳定步长 $\eta < 0.5$，平方向收缩因子满足 $1 - 0.2\eta > 0.9$，意味着每步只消除 $x_1$ 方向剩余误差不到 $10\%$。
 
-We save the valley objective `f_valley`, its gradient `valley_grad`, a two-dimensional trajectory runner `train_2d` starting from $(-5, -2)$, and the plain gradient descent step `gd_2d` in `d2l` so that subsequent sections can benchmark every optimizer on the exact same surface.
+我们把山谷目标函数 `f_valley`、其梯度 `valley_grad`、一个从 $(-5, -2)$ 出发的二维轨迹运行器 `train_2d`，以及普通的梯度下降步 `gd_2d` 保存到 `d2l` 中，以便后续各节能在完全相同的表面上对每个优化器进行基准测试。
 
 ```{.python .input #gd-multivariate-gradient-descent-4}
 %%tab pytorch, jax
@@ -91,7 +91,7 @@ def gd_2d(x1, x2, s1, s2, f_grad, eta):  #@save
     return x1 - eta * g1, x2 - eta * g2, 0, 0
 ```
 
-At $\eta = 0.45$, just below the stability ceiling, the steep multiplier is $1 - 4(0.45) = -0.8$, so $x_2$ overshoots the valley floor and flips sign on every step while shrinking by $20\%$ in magnitude. Meanwhile, the flat multiplier is $1 - 0.2(0.45) = 0.91$, so after $30$ steps from $(-5, -2)$ the flat coordinate still remains near $-5 \times 0.91^{30} \approx -0.3$.
+在 $\eta = 0.45$（略低于稳定上限）时，陡峭方向的乘子是 $1 - 4(0.45) = -0.8$，因此 $x_2$ 会越过谷底并每步翻转符号，同时幅度每步缩小 $20\%$。与此同时，平坦方向的乘子是 $1 - 0.2(0.45) = 0.91$，因此从 $(-5, -2)$ 出发 $30$ 步后，平坦坐标仍接近 $-5 \times 0.91^{30} \approx -0.3$。
 
 ```{.python .input #optimization-intro-an-ill-conditioned-valley}
 %%tab pytorch, jax
@@ -109,7 +109,7 @@ d2l.plot(np.arange(31), [xs[:, 0], xs[:, 1]], 'step', 'coordinate',
          legend=['$x_1$', '$x_2$'])
 ```
 
-Sweeping $\eta$ across $(0, 0.5]$ shows how the overall convergence time (measured by the number of steps required to bring both coordinates within $1\%$ of their initial distance from the origin) depends on balancing these two factors:
+把 $\eta$ 在 $(0, 0.5]$ 上扫描，可以看出整体收敛时间（以把两个坐标都带到其初始位置与原点距离的 $1\%$ 之内所需的步数来度量）如何取决于这两个因素之间的权衡：
 
 ```{.python .input #optimization-intro-an-ill-conditioned-valley-1}
 %%tab pytorch, jax
@@ -149,7 +149,7 @@ $$t \approx \frac{\kappa}{2} \log \frac{1}{\epsilon}$$
 
 * **局部极小值：** 全部 $d$ 个特征值严格为正（$\mathbf{H} \succ \mathbf{0}$）。
 * **局部极大值：** 全部 $d$ 个特征值严格为负（$\mathbf{H} \prec \mathbf{0}$）。
-* **鞍点：** $\mathbf{H}$ 同时有正特征值与负特征值，沿某些特征向量向上弯曲、沿另一些向下弯曲，如原点处的 $f(x, y) = x^2 - y^2$（:numref:`fig_mdl-opt-saddle`）。
+* **鞍点：** $\mathbf{H}$ 同时有正特征值与负特征值，沿某些特征向量向上弯曲、沿另一些向下弯曲，如原点处的 $f(x, y) = x^2 - y^2$（图见数学附录 §35.1）。
 * **退化临界点：** $\mathbf{H}$ 有零特征值且无异号特征值，更高阶导数决定该点是极值（如 $x^4$）还是拐点（如 $x^3$）。
 
 在高维中，鞍点数远多于局部极小值。一个临界点成为局部极小值，要求 $d$ 个 Hessian 特征值全部为正；在简单的随机符号启发下，全部 $d$ 个特征值为正的概率是 $2^{-d}$（随机矩阵理论也确认，对称随机矩阵的特征值在基线损失很低之前均等地分布在零的两侧；见习题 :exref:`ex_optimization-intro-eigenvalues-symmetric-random-matrices`）。神经网络上 Hessian 的实测确认：高损失处的临界点绝大多数是带很多负特征值的鞍点，只有当损失降到很低时负特征值占比才趋近于零 :cite:`Dauphin.Pascanu.Gulcehre.ea.2014`。
@@ -219,7 +219,7 @@ def show_trace(f, *runs, legend=None):
              '$x$', '$f(x)$', legend=legend, fmts=['-', '-o', '-s'])
 ```
 
-Next we define $f(x) = x\cos(0.15\pi x)$ along with its first derivative `f_cos_grad` and second derivative `f_cos_hess`:
+接下来我们定义 $f(x) = x\cos(0.15\pi x)$，以及它的一阶导数 `f_cos_grad` 和二阶导数 `f_cos_hess`：
 
 ```{.python .input #gd-local-minima-1}
 %%tab pytorch, jax
@@ -235,7 +235,7 @@ def f_cos_hess(x):  # Its second derivative
     return -2 * c * d2l.sin(c * x) - c**2 * x * d2l.cos(c * x)
 ```
 
-Evaluating `f_cos_hess` at the two local minima and running `gd` from $x = 10$ at $\eta \in \{0.5, 2\}$ demonstrates how the stability ceiling $2/\eta$ selects between the deep sharp minimum and the shallow flat minimum:
+在两个局部极小值处计算 `f_cos_hess`，并从 $x = 10$ 分别以 $\eta \in \{0.5, 2\}$ 运行 `gd`，可以看到稳定上限 $2/\eta$ 如何在深而尖的极小值与浅而平的极小值之间做出选择：
 
 ```{.python .input #gd-local-minima}
 %%tab pytorch, jax
@@ -249,9 +249,9 @@ show_trace(f_cos, *[xs[:11] for xs in runs.values()],
            legend=['$f$', r'$\eta = 0.5$', r'$\eta = 2$'])
 ```
 
-Starting from $x = 10$, the run with $\eta = 0.5$ ($2/\eta = 4 > 1.81$) converges rapidly into the deep minimum at $x = 7.269$. At $\eta = 2$ ($2/\eta = 1 < 1.81$), the deep minimum is unstable ($1 - \eta f'' = -2.62$), and the iterate settles instead into the flatter minimum near $x = -1.83$, where $f'' = 0.98 < 2/\eta$.
+从 $x = 10$ 出发，$\eta = 0.5$ 的运行（$2/\eta = 4 > 1.81$）迅速收敛到 $x = 7.269$ 处的深极小值。而 $\eta = 2$ 时（$2/\eta = 1 < 1.81$），深极小值是不稳定的（$1 - \eta f'' = -2.62$），迭代改为落定在 $x = -1.83$ 附近更平缓的极小值处，那里 $f'' = 0.98 < 2/\eta$。
 
-## The Edge of Stability
+## 稳定边缘
 :label:`subsec_gd-edge-of-stability`
 
 在神经网络训练中，尖锐度 $\lambda_{\max}$ 与稳定上限 $2/\eta$ 之间的关系变成动态的。:citet:`Cohen.Kaur.Li.ea.2021` 证明，在全批量梯度下降下，Hessian 尖锐度 $\lambda_{\max}(\nabla^2 f(\mathbf{x}_t))$ 随损失下降而**稳步增大**（**渐进尖锐化**），直到达到稳定阈值 $2/\eta$。尖锐度并不发散，而是在训练余下时间徘徊在 $2/\eta$ 附近，同时损失继续非单调地下降。这一运行区间称为**稳定边缘**。
@@ -517,10 +517,10 @@ Landscapes and Gradient Descent<br>**病态山谷 · 条件数 κ · 鞍点与�
 
 ::: {.cols .vc}
 ::: {.col}
-- Convergence requires *both* coordinates to shrink below $1\%$ of their initial distance:
+- 收敛要求*两个*坐标都缩小到其初始距离的 $1\%$ 以下：
   $$1 - \lambda_1 \eta^\star = -(1 - \lambda_2 \eta^\star)$$
-- Solving gives $\eta^\star = \frac{2}{\lambda_1 + \lambda_2} = \frac{2}{4.2} \approx 0.476$, where both multipliers have magnitude $0.905$ and reach $1\%$ in **$47$ steps**.
-- **Sharp cliff above $\eta^\star$:** Dropping slightly below to $\eta = 0.45$ costs only $2$ extra steps ($49$), whereas pushing slightly above to $\eta = 0.49$ more than doubles the step count ($113$ steps).
+- 求解得 $\eta^\star = \frac{2}{\lambda_1 + \lambda_2} = \frac{2}{4.2} \approx 0.476$，此时两个乘子的幅度都是 $0.905$，并在**$47$ 步**内达到 $1\%$。
+- **$\eta^\star$ 上方的尖锐悬崖：** 略降到 $\eta = 0.45$ 只多花 $2$ 步（$49$ 步），而略升到 $\eta = 0.49$ 则使步数翻一倍还多（$113$ 步）。
 :::
 
 ::: {.col .fig}

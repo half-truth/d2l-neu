@@ -1,4 +1,12 @@
-# D2L-Neu Project Context
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# Project Rules (d2l-neu)
+
+> 本文件由 `~/.claude/CLAUDE.project-template.md` 于 2026-12-01 实例化（checklist 已按
+> 模板核对全部通过，见文末记录）。原则性、语言无关的规则见 `~/.claude/CLAUDE.md`
+> （自动全局加载，本文件无需重复）。
 
 Rebuild of "Dive into Deep Learning" (d2l.ai) using Quarto.
 
@@ -8,6 +16,126 @@ changes, new sections, full rebuild, locks, PDFs, publishing, a failing
 freshness gate). Reference: `docs/build-system.md` (store, freshness, targets,
 pitfalls), `docs/notebook-scheduler.md` (execution), `docs/architecture.md`
 (what each tool is).
+
+Repository map: chapter sources live in `chapter_*/` (source `.md` files are
+the single source of truth; `.qmd` and `_notebooks/` are regenerated); the
+d2l library is `d2l/` (per-framework modules, `#@save`-exported functions);
+notebook outputs are committed under `outputs/<fw>/…`; illustrative figures
+are pre-generated SVGs in `img/`; tooling is `tools/` + `make/*.mk`.
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 原指令保留 -->
+## 1. 固定基础设施
+
+- **代码托管**：GitHub（本项目即 d2l.ai 的 Quarto 重建）。
+- **部署/发布**：无 Vercel 类平台集成；发布走 `make deploy`（构建已提交
+  store 后上传 Cloudflare R2 + 更新 Colab orphan 分支，见 `make/deploy.mk`）。
+- **本地环境**：macOS / zsh / git；渲染路径仅需 Python 3.12+ 与 Quarto
+  （`.venv-build`），无需 GPU、无需框架 venv。
+- **开发语言**：Python 3.12+（书内容 + 构建工具链），Make ≥ 4.3（macOS 上
+  为 `gmake`），Quarto + XeLaTeX + rsvg-convert（PDF/幻灯片路径）。
+
+---
+
+## 2. 应用层技术选型原则
+
+- **稳健优先于新潮**：构建工具链已锁定（`uv.lock` + Makefile targets），
+  沿用现状，不顺手换成"认为更好"的方案。
+- **遵循既有选型**：四框架 venv 体系（`.venv-pytorch/-tensorflow/-jax/-mxnet`）
+  + `.venv-build` + `.venv-lm` 是既定架构；PyTorch 与 JAX extras 互斥
+  （CUDA 包冲突），不要试图合并。
+- **趋势判断要现查**：涉及"当前哪个方案更主流/更稳"必须 web 搜索确认，
+  不依赖可能过时的内部认知。
+- **技术选型变更视为架构决策**：换框架/换构建后端等须走 ADR 流程（见
+  `~/.claude/CLAUDE.md` 3.2），追加到本文件 `## Decision Log (ADR)` 区段。
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 本项目不使用数据库，本节按模板规则删除并在此注明 -->
+（本节"数据库连接策略"不适用：d2l-neu 是文档/ notebook 构建项目，无数据库。
+数据文件在 `data/`（`make clean` 保留、`make veryclean` 删除），经
+`d2l.utils.DATA_HUB` 以 URL+哈希缓存。）
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 部署平台替换为 make deploy 发布流水线 -->
+## 4. 发布与 Runtime 准则（make deploy）
+
+- 发布 = `make deploy`（`make/deploy.mk`）：从已提交的 `outputs/` store 构建，
+  上传 Cloudflare R2，并同步 Colab orphan 分支。**触发真实发布，必须先获得
+  用户明确同意**（对应全局红线 10）。
+- 纯净发布用 `make clean && make deploy`；deploy 自身会校验各子步骤并在
+  失败时非零退出（`logs/deploy-*.log` 记录发布阶段）。
+- 本地预览：`make html` 后 `python3 -m http.server 8000 -d _book`。
+- 任何会触发 `make deploy` 或推送发布分支的操作，执行前必须单独征询确认。
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 验证命令替换为本书构建工具链 -->
+## 5. 验证命令（对应 `~/.claude/CLAUDE.md` 3.3 "强验证器约束"）
+
+- **改源 `.md` 后必跑**：`python3 tools/lint_source.py <files…>`（语法/引用/
+  数学模式 tripwires；VS Code 保存时自动触发）。
+- **改生成图 SVG 后必跑**：`python3 tools/lint_figures.py`。
+- **改生成器后**：重跑 `make figures`（byte-idempotent），并**目视检查**
+  PNG（`rsvg-convert` + montage 网格），不许凭读代码猜标签位置。
+- **渲染级验证**：`make html`（任何主机）；改代码/库后按
+  `docs/build-guide.md` §4.3/§4.4 刷新对应 notebook outputs 并 `make audit-outputs`。
+- **PDF 级验证**（涉 LaTeX 改动时）：`make pdfs`。
+- **上下文建图对应命令**：`make help`（targets 分散在 `make/*.mk`，
+  `grep '^target:' Makefile` 找不到）；`grep -rn '^target:' make/` 列 target。
+- 本项目无单元测试框架：**构建本身即验证器**；lint + render 通过才算完成。
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 权限清单替换为本书命令集 -->
+## 6. 命令执行权限分级（具体清单）
+
+- **绿灯（可自主执行）**：`ls`、`git status`、`git diff`、`git log`、
+  `make html`、`make all-quick`、`make detect`、`make audit-outputs`、
+  `tools/lint_source.py`、`tools/lint_figures.py`、`make figures`、
+  `make venv-<fw>`（本地装环境）、`make kernels`。
+- **黄灯（可执行，须提前在计划中说明并在完成后重点汇报）**：创建新文件/
+  新章节、批量文件移动（章节重组）、`make refresh-stale` / 单 notebook
+  刷新（会写 `_notebooks/` 与 `outputs/`）、`make rerun-locked`（重跑昂贵
+  notebook，计算量大）。
+- **红灯（执行前必须获得明确同意）**：`git commit`、`git push`（尤其
+  `main`）、`make deploy`（真实发布）、新增依赖（改 `pyproject.toml` +
+  `uv sync`）、任何改写历史/强推操作。
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 红线替换为本书技术栈对应项 -->
+## 7. 技术栈具体红线
+
+1. **依赖管理**：Python 只用 `uv`（`uv sync --extra <fw>` / `--extra build` /
+   `--extra lm`），锁文件 `uv.lock`。禁止 `pip install` 污染 venv；依赖版本
+   冲突立即停下汇报，禁止 `--force` 绕过。
+2. **torch 版本锁**：`torch==2.11.0` / `torchvision==0.26.0`（pytorch 与 lm
+   两个 extra 都改）；升 2.12 必须同步改 `pyproject.toml` **并**重采 store。
+3. **MXNet wheel**：自定义 CUDA 13 wheel `2.0.0+cu133.bw.zombie.1` 已 pin；
+   不要"顺手"换新 wheel（换 wheel = 重采全部 outputs）。
+4. **密钥/凭证**：`make deploy` 的 R2/Colab 凭证在环境（不入库）；新增任何
+   环境变量必须同步示例配置文件并提醒多环境同步。本项目无硬编码密钥容忍度。
+5. **分支与生产发布**：push 到 `main` 不会自动部署（发布是显式 `make deploy`），
+   但任何 push 仍需征得同意；发布一律先问。
+6. **无数据库**：不存在 DDL/迁移场景；`data/` 是只读缓存（哈希校验），
+   任何删除 `data/` 的操作只允许 `make veryclean` 且须确认。
+
+---
+
+<!-- STACK-SPECIFIC [instantiated 2026-12-01]: 工作流补充替换为本书验证闭环 -->
+## 8. 标准工作流补充（对应 `~/.claude/CLAUDE.md` 第 6 条 Step 5）
+
+- Step 5.1：改源文件 → `tools/lint_source.py`；改图 → `lint_figures.py` +
+  重生成 + 目视。
+- Step 5.2：涉渲染/LaTeX → `make html` / `make pdfs` 编译级验证。
+- Step 5.3：失败进入最多 3 次自动修复循环，第 3 次仍失败停下汇报。
+- Step 7.2：commit message 按全局语言分区表走英文，动词开头，仅描述本次
+  原子变更（翻译工作流除外：commit message 为章节号，见下文）。
+
+---
 
 ## Getting started
 
@@ -51,33 +179,6 @@ nothing — use `make help` or `grep -rn '^target:' make/`. Lint/format is not a
 make target: run `python3 tools/lint_source.py <file.md>` on changed sources
 and `python3 tools/lint_figures.py` on generated figure SVGs. Agent skills live
 in `.claude/skills/` (`mdl-figure`, `figure-style-audit`).
-
-## Translation (zh) workflow
-
-The Chinese translation is an ongoing, process-heavy task: resume from
-`docs/translation-progress.zh.md` (per-chapter checkboxes, next chapter) using
-`docs/translation-glossary.zh.md` for terms. Translate prose, captions, tables
-and slides only — code, formulas, cell IDs and `:label:`/`:numref:`/`:cite:`
-stay byte-identical; slide kickers stay English. Lint every file, then run
-`git add <files>` and `git commit -m "<chapter number>"` as **separate**
-commands (the message is just the chapter number, no `docs:`/`style:` prefix),
-push separately, and do not delegate to subagents. Afterwards grep for residual
-English paragraphs: `edit_file` can leave the original in place when it appends
-a translation.
-
-## Maintenance of this file
-
-When project structure, build/test commands, architecture boundaries,
-development conventions, or other facts documented here change, update this
-file in the same change. Replace stale statements with current facts instead
-of appending a history of each change. Keep detailed incident reports,
-benchmark tables, experimental transcripts, and completed migration stories
-in linked docs (e.g. `docs/build-history.md`,
-`docs/mxnet-runtime-diagnostics.md`) — read those only when relevant. Keep
-current rules, commands and boundaries here; never truncate active rules to
-meet a size target. `GEMINI.md` (Gemini sessions, must stay < 24,000 bytes)
-repeats a subset of these gates — keep the two consistent when a shared rule
-changes.
 
 ## Rules
 
@@ -155,7 +256,7 @@ shape on the **preliminaries** and **linear-neural-networks** chapters.
   generator's shared style). Do not mix hand-drawn SVGs, inline matplotlib, and
   generated plots in the same chapter — reproduce stragglers in the chosen style.
 - **Figure house style — the checklist every generated figure must pass.**
-  These rules are distilled from repeated review feedback; apply them to *every*
+  These rules are distilled from repeated review feedback; apply them to *every
   panel of *every* figure:
   1. **Black coordinate axes and text labels.** Pass `color="black"` to
      `axis_cross(...)`; recolor any grey `axhline`/`axvline` that acts as a
@@ -240,6 +341,19 @@ shape on the **preliminaries** and **linear-neural-networks** chapters.
   in HTML; pandoc emits the `psmallmatrix` the PDF preamble's `mathtools`
   defines). These are PDF-build tripwires — see `docs/build-system.md` §6.6.
 
+## Translation (zh) workflow
+
+The Chinese translation is an ongoing, process-heavy task: resume from
+`docs/translation-progress.zh.md` (per-chapter checkboxes, next chapter) using
+`docs/translation-glossary.zh.md` for terms. Translate prose, captions, tables
+and slides only — code, formulas, cell IDs and `:label:`/`:numref:`/`:cite:`
+stay byte-identical; slide kickers stay English. Lint every file, then run
+`git add <files>` and `git commit -m "<chapter number>"` as **separate**
+commands (the message is just the chapter number, no `docs:`/`style:` prefix),
+push separately, and do not delegate to subagents. Afterwards grep for residual
+English paragraphs: `edit_file` can leave the original in place when it appends
+a translation.
+
 ## Landing-page university adopters
 
 The "Adopted at universities worldwide" grid on the landing page is data-driven.
@@ -247,8 +361,8 @@ The "Adopted at universities worldwide" grid on the landing page is data-driven.
 - **Single source of truth:** `tools/universities.json` — one entry per
   institution with `slug`, `name`, `country`, `logo` (filename in
   `static/landing/universities/`, or `null` if no logo yet), and an
-  `evidence` list of `{url, year, course, instructor}` (course and
-  instructor optional) pointing at a course/syllabus page that cites d2l.ai or
+  `evidence` list of `{url, year, course, instructor}` (course and instructor
+  optional) pointing at a course/syllabus page that cites d2l.ai or
   the Zhang/Lipton/Li/Smola textbook. An entry with `"evidence": []` and an
   `evidence_note` is a real adopter whose link died; it is shown unlinked.
 - **Evidence of record is in this repo:** `docs/university_courses_instructors.json`
@@ -294,8 +408,8 @@ when that directory is missing.
   (round-trips notebook saves to source via `tools/sync_back.py`),
   command palette, status bar.
 - Lint changed source `.md` files before committing:
-  `python3 tools/lint_source.py <files…>` (VS Code surfaces it in the
-  problems pane on save; figure SVGs have a separate
+  `python3 tools/lint_source.py <files…>` (VS Code surfaces it in
+  the problems pane on save; figure SVGs have a separate
   `tools/lint_figures.py`).
 - `tools/watch_slides.py --fw <fw> --file <chapter/file.md>` drives
   the live slide preview.
@@ -365,8 +479,7 @@ when that directory is missing.
   Bayesian-optimization background HPO builds on). The two NLP
   Pretraining/Applications chapters were deleted on 2026-11-14 (PR #188):
   ch. 19 (`chapter_lm-encoders`) replaces them, and their `seq2seq.md` moved
-  to ch. 12 as §12.2 with its labels (kept mainly for history; the ch. 12
-  pass will likely cut most of it). The Attic moved to the very end, after Tools, on
+  to ch. 12 as §12.2 with its labels (kept mainly for history; the ch. 12 pass will likely cut most of it). The Attic moved to the very end, after Tools, on
   2026-11-11; the PDFs number every chapter as the HTML does (no appendix
   lettering), on one 7×10 in, 10pt page (`gen_pdf.py`), and `make pdf-parts`
   cuts per-part PyTorch PDFs from the full book (`docs/build-system.md`
@@ -420,3 +533,43 @@ when that directory is missing.
 - syne_tune: updated PythonBackend import path
 - pandas 3.0: `select_dtypes(include='number')` instead of `dtypes!='object'`
 - wikitext-2: updated DATA_HUB URL and hash in bert-dataset.md
+
+## Maintenance of this file
+
+When project structure, build/test commands, architecture boundaries,
+development conventions, or other facts documented here change, update this
+file in the same change. Replace stale statements with current facts instead
+of appending a history of each change. Keep detailed incident reports,
+benchmark tables, experimental transcripts, and completed migration stories
+in linked docs (e.g. `docs/build-history.md`,
+`docs/mxnet-runtime-diagnostics.md`) — read those only when relevant. Keep
+current rules, commands and boundaries here; never truncate active rules to
+meet a size target. `GEMINI.md` (Gemini sessions, must stay < 24,000 bytes)
+repeats a subset of these gates — keep the two consistent when a shared rule
+changes.
+
+## Decision Log (ADR)
+（记录项目内的非显而易见技术决策；只能追加，不得修改或删除既有条目。
+每条遵循以下格式，**单条不超过 10 行**，禁止粘贴代码块或长段叙事；
+若决策产生了新的项目级规则，规则条目同步追加到 `## Appended Rules` 区段。）
+
+### YYYY-MM-DD - 决策标题
+- **背景**：为什么需要决策（1-2 句）
+- **决策**：选了什么、放弃了什么
+- **后果**：带来的约束/技术债/后续注意点（1-2 句）
+
+## Appended Rules
+（以下为本项目运行中新增的规则，按时间顺序追加；只能追加，不得修改或删除既有条目）
+
+> 实例化完成于 2026-12-01（checklist 已按 ~/.claude/CLAUDE.project-template.md
+> 核对全部通过）：标题改为 "Project Rules (d2l-neu)"；§1 基础设施 = GitHub +
+> make deploy 发布 + macOS/zsh + Python 3.12/Make/Quarto；§3 数据库不适用
+> （文档构建项目，已注明）；§4 部署平台替换为 make deploy（R2 + Colab）；
+> §5 验证命令 = lint_source/lint_figures + make html/pdfs（构建即验证器，
+> 无单测框架）；§6 权限分级按本书命令集实例化；§7 红线替换为 uv/torch pin/
+> MXNet wheel/发布审批；§8 工作流补充按本书验证闭环；模板区段骨架全部保留，
+> STACK-SPECIFIC 注释按格式更新未删除；Decision Log 与 Appended Rules 区段
+> 为新建（此前不存在），既有条目无（无从保留）。原 CLAUDE.md 的全部操作规则
+> 与约定（Getting started/Rules/Source conventions/Content authoring/
+> Translation/Universities/VS Code/Environment/Current status/Maintenance）
+> 原样保留，仅重组到模板结构中。

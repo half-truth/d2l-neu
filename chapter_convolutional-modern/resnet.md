@@ -1156,7 +1156,7 @@ $\mathbf{x} + g(\mathbf{x})$ 解决了这个退化问题：恒等映射现在位
 差连接已成为几乎所有现代架构不可或缺的骨干，包括 :numref:`chap_transformers` 的
 Transformer。
 
-## Exercises
+## 练习
 
 1. **Inception 块对比残差块。** 在 GoogLeNet 的 `arch`（:numref:`sec_googlenet`）中，中间 stage 的第二个块各分支宽度为 $c_1 = 160$、$c_2 = (112, 224)$、$c_3 = (24, 64)$、$c_4 = 64$，把 512 个输入通道映射到 512 个输出通道。将它与一个带恒等捷径的 512 通道 `Residual` 块作比较：
     1. 数一数两个块各自每个输出像素的卷积权重数和乘加次数（忽略偏置和批归一化参数）。
@@ -1318,7 +1318,7 @@ ResNet 基础的 `Residual` 块堆叠两个不带偏置的 $3\times 3$ 卷积（
 :::
 
 ::: {.slide title="Verifying Shape Preservation and Stride-2 Downsampling"}
-[Block Shape Checks]{.kicker}
+[块形状检查]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1495,7 +1495,7 @@ ResNet 基础的 `Residual` 块堆叠两个不带偏置的 $3\times 3$ 卷积（
 3. **DenseNet 通道增长：** 某密集块接收 $c = 64$ 个通道，运行 $n = 4$ 层、增长率 $r = 32$。输出有多少个通道？全部 4 个卷积读取的输入通道总数是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
 1. 步幅 2 的 $1\times 1$ 核只采样偶数行和偶数列——**$1/4$（25%）的空间像素**，丢弃其余 $75\%$。ResNet-D 在步幅 1 的 $1\times 1$ 卷积前加一个无参数的 $2\times 2$ 步幅 2 平均池化层，使所有像素都有贡献。
 2. **ResNet-50：** $2(512)(128) + 9(128^2) = 131{,}072 + 147{,}456 = 278{,}528$ 个权重。**ResNeXt-50：** $2(512)(256) + 9(256^2)/32 = 262{,}144 + 18{,}432 = 280{,}576$ 个权重（差距 $<0.8\%$，bottleneck 宽度却翻倍）。

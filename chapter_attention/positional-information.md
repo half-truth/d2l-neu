@@ -902,7 +902,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="为什么单靠自注意力对词序是盲的"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -918,7 +918,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="定理：未掩码自注意力是等变的"}
-[Permutation Symmetry]{.kicker}
+[置换对称性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -935,7 +935,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="在代码中验证置换等变性"}
-[Empirical Check]{.kicker}
+[经验验证]{.kicker}
 
 把 $8$ 个随机词元向量先经过随机置换、再通过一个 $4$ 头的 `MultiHeadAttention` 层，输出与置换前一致（至多 `float32` 舍入误差）：
 
@@ -947,7 +947,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="绝对位置嵌入：可学习表"}
-[Absolute Encodings]{.kicker}
+[绝对位置编码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -964,7 +964,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="跨频率的正弦位置编码"}
-[Deterministic Absolute Codes]{.kicker}
+[确定性绝对编码]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -981,7 +981,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="正弦波：连续的二进制计数器"}
-[Multi-Scale Geometry]{.kicker}
+[多尺度几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -997,7 +997,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="位置平移即 2×2 平面旋转"}
-[Trigonometric Shift Identity]{.kicker}
+[三角平移恒等式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1013,7 +1013,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="为什么加位置向量会污染分数"}
-[The Four-Term Expansion]{.kicker}
+[四项展开]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1029,7 +1029,7 @@ sinusoidal）在输入处打破这一对称性，但引入了与绝对索引绑�
 :::
 
 ::: {.slide title="由相对偏移不变性推导 RoPE"}
-[Rotary Position Embeddings (RoPE)]{.kicker}
+[旋转位置编码（RoPE）]{.kicker}
 
 不再把 $\mathbf{p}_i$ 加到 $\mathbf{x}_i$ 上，**旋转位置编码**（Su 等人，2021）通过矩阵 $\mathbf{R}_i$ *乘性*地变换查询和键，使每个内积只取决于 $j - i$：
 
@@ -1041,7 +1041,7 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 
 ::: {.slide title="RoPE：块对角 2×2 平面旋转"}
-[Geometry of RoPE]{.kicker}
+[RoPE 的几何]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1058,7 +1058,7 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 
 ::: {.slide title="实现 RoPE 并检验平移不变性"}
-[Code & Verification]{.kicker}
+[代码与验证]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1073,7 +1073,7 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 
 ::: {.slide title="距离惩罚（ALiBi）与仅掩码（NoPE）"}
-[Alternative Schemes]{.kicker}
+[替代方案]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1090,7 +1090,7 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 
 ::: {.slide title="TinyCharLM 中的五种位置方案"}
-[Experimental Architecture]{.kicker}
+[实验架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1106,7 +1106,7 @@ $$(\mathbf{R}_i \mathbf{q})^\top (\mathbf{R}_j \mathbf{k}) = \mathbf{q}^\top (\m
 :::
 
 ::: {.slide title="实现 embed、alibi 与 attend"}
-[TinyCharLM Implementation]{.kicker}
+[TinyCharLM 实现]{.kicker}
 
 RoPE 在每个块中旋转 `q` 与 `k`；ALiBi 把偏置 `-m_h * (i - j)` 加到分数上：
 
@@ -1114,7 +1114,7 @@ RoPE 在每个块中旋转 `q` 与 `k`；ALiBi 把偏置 `-m_h * (i - j)` 加到
 :::
 
 ::: {.slide title="短训练（128），长测试（128、256、512）"}
-[Extrapolation Benchmark]{.kicker}
+[外推基准]{.kicker}
 
 对每种方案训练 $3$ 个随机种子、上下文 $n = 128$ 下各 $3{,}000$ 步 AdamW 后，我们在相同的 WikiText-103 字节上评估验证字节困惑度，这些字节被重新组合成 $n \in \{128, 256, 512\}$ 的窗口：
 
@@ -1124,7 +1124,7 @@ RoPE 在每个块中旋转 `q` 与 `k`；ALiBi 把偏置 `-m_h * (i - j)` 加到
 :::
 
 ::: {.slide title="分析范围内与范围外的困惑度"}
-[Why Extrapolation Fails]{.kicker}
+[外推失效的原因]{.kicker}
 
 由于因果掩码保证位置 $0 \ldots 127$ 无论总窗口长度都计算相同的 logits，$n \in \{256, 512\}$ 的每次困惑度上升都来自位置 $\ge 128$：
 
@@ -1134,7 +1134,7 @@ RoPE 在每个块中旋转 `q` 与 `k`；ALiBi 把偏置 `-m_h * (i - j)` 加到
 :::
 
 ::: {.slide title="陷阱：平坦困惑度意味着用到长程信息吗？"}
-[Probing ALiBi Beyond the Window]{.kicker}
+[窗口外探测 ALiBi]{.kicker}
 
 ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 9.9$。ALiBi 真的从 $\ge 128$ 个位置之前的字节中提取有用的信息，还是干脆忽略它们？
 
@@ -1148,7 +1148,7 @@ ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 
 :::
 
 ::: {.slide title="RoPE 为何失灵：快速对与慢速对"}
-[Frequency Decomposition]{.kicker}
+[频率分解]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1164,7 +1164,7 @@ ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 
 :::
 
 ::: {.slide title="通过对慢速对缩放做零样本上下文扩展"}
-[Selective Interpolation]{.kicker}
+[选择性插值]{.kicker}
 
 保持 $6$ 个快速对不动（`scale = 1.0`），并只把 $10$ 个慢速对乘以 $128/512 = 0.25$，
 即可把长度 512 的困惑度从 $\approx 27$ 修复到 $\approx 9$，**而不更新任何模型权重**：
@@ -1177,7 +1177,7 @@ ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 
 :::
 
 ::: {.slide title="生产配方：YaRN 与 NTK 感知缩放"}
-[Long-Context LLM Engineering]{.kicker}
+[长上下文 LLM 工程实践]{.kicker}
 
 现代开放权重语言模型用两种密切相关的频率缩放技术把 RoPE 上下文从 $4\text{K}$/$8\text{K}$ 扩展到 $128\text{K}+$：
 
@@ -1188,7 +1188,7 @@ ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 
 :::
 
 ::: {.slide title="概念检查：对称性、RoPE 与外推"}
-[Check Your Understanding]{.kicker}
+[概念检查]{.kicker}
 
 用三道具体问题检验你对位置编码与上下文扩展的掌握：
 
@@ -1206,7 +1206,7 @@ ALiBi 的困惑度从 $n = 128$ 到 $n = 512$ 完全平坦地保持在 $\approx 
 :::
 
 ::: {.slide title="小结：注意力中的位置信息"}
-[Key Takeaways]{.kicker}
+[关键要点]{.kicker}
 
 | 方案 | 注入规则 | 相对偏移不变？ | 范围内困惑度（$128$） | 外推困惑度（$512$） | 主要优势与局限 |
 | :----- | :---------------- | :-------: | :-------: | :--------: | :--------------------- |

@@ -676,7 +676,7 @@ $$\textrm{Bytes in flight} \;=\; \beta \times \textrm{latency} \;\approx\; 250\t
 :::
 
 ::: {.slide title="从 SM、频率与 Tensor Core 推导峰值 FLOP/s"}
-[Tensor Core]{.kicker}
+[张量核心（Tensor Core）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -792,7 +792,7 @@ $$\textrm{Prefill ($n$ prompt tokens): } I \approx n \;\textrm{(compute-bound)},
 | 硬件原理/指标 | 规律/公式 | RTX 4090 / 工作站 | 实际系统后果 |
 | :--- | :--- | :--- | :--- |
 | **连线带宽定律** | $\beta = \textrm{wires} \times \textrm{rate/wire}$ | $1.0\text{ TB/s}$ DRAM 对 $23\text{ GB/s}$ PCIe | 每离开芯片一跳，连线数和带宽就减少约 $\sim 10\text{--}40\times$ |
-| **海岸线与能耗** | Compute $\propto L^2$，I/O $\propto L$ | $1\text{ 次 DRAM 读取} \approx 500\text{ FLOPs}$ | 脊点（$117\text{--}295\text{ FLOP/B}$）随世代上升 |
+| **海岸线与能耗** | 计算 $\propto L^2$，I/O $\propto L$ | $1\text{ 次 DRAM 读取} \approx 500\text{ FLOPs}$ | 脊点（$117\text{--}295\text{ FLOP/B}$）随世代上升 |
 | **扇区与行访问** | $t(n) = \alpha + n/\beta$，32 B 扇区 | 随机 gather 慢 $\sim 10\times$ | 合并内存读取；磁盘数据按 $\ge 1\text{ MB}$ 分块混洗 |
 | **Little 定律（SM）** | $\textrm{In-flight} = \beta \times \textrm{latency}$ | $\approx 250\text{ KB}$（$128$ 个 SM） | 核函数必须暴露足够的线程束来隐藏 $250\text{ ns}$ 的 DRAM 延迟 |
 | **精度收窄** | $\textrm{Bytes} \div 2$，Tensor Core $P \times 2$ | `tf32` $83\text{ TF/s} \to$ `bf16` $165\text{ TF/s}$ | 同时加速带宽受限与计算受限的核函数 |

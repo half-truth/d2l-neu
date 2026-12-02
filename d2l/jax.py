@@ -1301,7 +1301,7 @@ d2l.DATA_HUB['airfoil'] = (d2l.DATA_URL + 'airfoil_self_noise.dat',
 def get_airfoil(batch_size=10, n=1500):
     """Load the standardized airfoil self-noise data as minibatches.
 
-    Defined in :numref:`sec_minibatch_sgd`"""
+    Defined in :numref:`sec_sgd`"""
     data = np.genfromtxt(d2l.download('airfoil'),
                          dtype=np.float32, delimiter='\t')
     data = (data - data.mean(axis=0)) / data.std(axis=0)
@@ -6202,9 +6202,7 @@ class SuccessiveHalvingScheduler(d2l.HPOScheduler):
         return [x[0] for x in sorted_rung[:n]]
 
 class Timer:
-    """Record multiple running times.
-
-    Defined in :numref:`sec_minibatch_sgd`"""
+    """Record multiple running times."""
     def __init__(self):
         self.times = []
         self.start()

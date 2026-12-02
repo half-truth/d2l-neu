@@ -53,7 +53,7 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The LeNet Architecture
+## LeNet 的架构
 
 概括地说，LeNet 干净地分为两个阶段，如 :numref:`img_lenet` 所示：一个由两个卷积块组成的*卷积编码器*，后接由三个全连接层组成的*稠密分类头*。
 
@@ -184,7 +184,7 @@ class LeNet(d2l.Classifier):  #@save
             nnx.Linear(84, num_classes, kernel_init=kernel_init, rngs=rngs))
 ```
 
-## Layer Shapes
+## 层的形状
 
 由于一个填错的填充值或一个被遗忘的展平层会改变所有下游张量的形状，在开始训练之前先验证中间形状是良好的实践。:numref:`img_lenet_vert` 以压缩记法绘制了 LeNet，并标出每个边界处预期的张量形状。为了检查实现与该图一致，我们把一个单通道 $28 \times 28$ 的哑张量传入模型，并打印每层之后的输出形状。我们把这一诊断打包为 `d2l.Classifier` 上的 `layer_summary` 方法，以便下一章在更深的架构中复用。
 
@@ -236,7 +236,7 @@ model.layer_summary((1, 28, 28, 1))
 
 打印出的形状与 :numref:`img_lenet_vert` 完全一致，并遵循 :numref:`sec_padding` 的输出形状规则。无填充的 $5\times5$ 卷积核会把高度和宽度各减 4：我们的第一个卷积层每侧加 2 像素填充以保持 $28\times28$ 的分辨率，而第二个不用填充，把 $14\times14` 缩到 `$10\times10$。每个 $2\times2$ 平均池化层把两个空间维度都减半（$28 \to 14$ 与 $10 \to 5$）。与此同时，通道深度从 1 到 6 再到 16 逐层扩展——编码器以空间分辨率换取更丰富的特征表示。展平最后的 $16 \times 5 \times 5$ 张量得到 400 维向量，稠密块把它逐步压缩到 10 个类别 logits。
 
-## Parameters and Multiply-Adds
+## 参数与乘加次数
 
 在验证了每层的输出形状之后，我们可以把参数内存与算术开销一并清点。回想 :numref:`subsec_multi-output-channels`：有 $c_\textrm{i}$ 个输入通道、$c_\textrm{o}$ 个输出通道、$k\times k$ 卷积核的卷积层存储 $c_\textrm{i} c_\textrm{o} k^2$
 个权重外加 $c_\textrm{o}$ 个偏置，并且每个权重在每个输出空间位置上被复用一次。相比之下，全连接层的每个权重在每个示例上只用一次。:numref:`tab_lenet_cost` 在 LeNet 上分解了这些数字。
@@ -255,7 +255,7 @@ model.layer_summary((1, 28, 28, 1))
 
 这份分解凸显了贯穿 CNN 设计的内存与计算的显著分工。两个卷积层只占 LeNet 参数的 4%，却执行了 86% 的乘加，因为每个核权重都要在整张空间网格上求值。反过来，仅第一个全连接层就握有 78% 的参数，却只贡献 12% 的算术。与我们先前的 Fashion-MNIST MLP（203,530 个参数、每图约 203,000 次乘加）相比，LeNet 用的参数不到其三分之一，而计算量约为其两倍。
 
-## Training
+## 训练
 
 与 MLP 一样，我们用小批次 SGD 最小化交叉熵损失来训练 LeNet，共 30 个周期，小批次大小为 128（MLP 的 256 的一半）。但有一个超参数必须大幅调整：学习率。由于 sigmoid 激活的导数从不超过 $1/4$（:numref:`subsec_activation-functions`），流向第一个卷积层的梯度会被四个相继的 sigmoid 衰减。在 MLP 的 0.1 学习率下，训练步履维艰：验证准确率在头两到四个周期里徘徊在随机水平附近，10 个周期后也只爬升到约 73%。因此我们把学习率提高到 2.0（经验调节的二十倍系数，反映了更小的梯度量级）。
 
@@ -272,7 +272,7 @@ trainer.fit(model, data)
 
 请也仔细观察训练曲线的起始段。完全取决于随机初始化，准确率有时立即攀升，而在另一些运行中，它会停留在随机水平（10%），损失钉在 $\ln 10 \approx 2.3$ 附近几个周期后才突然起飞。在那段初始平台期，网络对每张图像都预测几乎相同的均匀概率：经过四层 sigmoid 之后，logits 中依赖输入的变化起初太小，无法区分类别。我们将在下面的习题中量化这种信号消失效应，并将在像素打乱实验中看到同样的平台再次出现。
 
-### The Learned Features
+### 学到的特征
 
 对 softmax 回归，我们可以把每个类别的权重直接可视化为 $28\times28$ 的模板图像（:numref:`sec_softmax_scratch`）；类似地，MLP 的每个隐藏单元加权固定的像素位置（:numref:`sec_mlp-implementation`）。相比之下，卷积核不绑定任何特定像素：它只是 $5\times5$ 的一小片权重，孤立地看很难解读。要理解第一个卷积层发现了什么，我们先从验证小批次中取出一只运动鞋（类别 7）和一件衬衫（类别 6），组成两张图像的张量 `X`。
 
@@ -329,7 +329,7 @@ axes[0].set_visible(False)  # No kernel above the input images
 
 在多次训练运行中，稳定地出现两类特征图。一些通道充当局部亮度或前景检测器，复现服装的填充剪影（或亮底暗形，或其反转）。其余通道则沿服装轮廓选择性地亮起，尤其是其左右边界。检查它们的 $5\times5$ 卷积核可以揭示其原理：明列与暗列并列，构成了 :numref:`subsec_edge_detection` 中手工设计的 $(1, -1)$ 竖直边缘核的、学出来的多行亲戚。此前，我们必须提供显式的目标边缘图，梯度下降才能学出边缘滤波器；而在这里，只给定原始服装像素和类别标签，LeNet 就自己发现边缘与剪影是视觉分类的有用构件。（六个通道之间的具体角色分配随运行而异。）
 
-### Shuffled Pixels
+### 打乱的像素
 
 我们应该给"比 MLP 高 1--3 个百分点"的增益多大权重？单看这个差距可能有噪声：MLP 的验证准确率逐周期波动约一个点（:numref:`sec_mlp-implementation`），而 LeNet 在深度、激活函数与学习率上也不同。一个更干净的受控实验是剥除只有卷积才能利用的那一条信息：空间邻接。回到本章引言的思想实验，我们抽取 784 个像素位置的一个固定随机置换，并把这一完全相同的重排应用到每一张训练与验证图像上。
 
@@ -394,13 +394,13 @@ for name, acc in curves.items():  # A single epoch can land a point low
 
 综合来看，我们的两个实验表明：CNN 能够以不到三分之一的参数追平并超越 MLP，这恰恰是因为权重共享让每个卷积核只需学一次局部视觉模式，就能在网格的任何位置检测它。在微小的 $28\times28$ 图像上，这种效率只是适度的好处；而在 :numref:`sec_why-conv` 讨论的百万像素照片上——单个稠密层就要十亿个权重——同一原则决定了一个模型究竟能不能建出来。让深度卷积网络在规模上*易于训练*是下一个挑战，而 LeNet 的四层 sigmoid 收敛之缓慢与反复无常已经暗示了为什么现代架构必须远远超越 1998 年。
 
-## Summary
+## 小结
 
 LeNet 把卷积编码器（以空间分辨率逐层换取更深的通道表示）与三层的全连接分类头配对。它的卷积层只占参数的 4%，却执行 86% 的乘加，而仅第一个稠密层就占参数的 78%。在与 :numref:`sec_mlp-implementation` 的 MLP 相同的 30 周期 SGD 设置下训练，LeNet 在 Fashion-MNIST 上达到约 88--90% 的验证准确率（MLP 约 87%），而参数不到其三分之一，仅凭类别标签就自动学出剪影与竖直边缘滤波器。打乱像素位置会抹掉这一增益，从而把空间局部性分离为其来源。与此同时，让梯度穿过四层 sigmoid 迫使学习率大幅提高（2.0 而非 0.1），并造成不可预测的早期训练平台。
 
 虽然"编码器加头部"的整体蓝图仍是基础，但 LeNet 的几乎每个组件此后都已被现代化：ReLU 取代了 sigmoid，最大池化与带步幅卷积取代了平均池化，全局平均池化加单个线性层取代了沉重的稠密头部，归一化层稳定了深层训练。下一章从 AlexNet（:numref:`sec_alexnet`）开始，我们将随着网络在深度、宽度与分辨率上的扩展逐一追踪这些架构进步。
 
-## Exercises
+## 练习
 
 1. [code] **Modern components.** 按以下改动重训 `LeNet`（使用本节的训练设置），并在 30 个周期后比较各变体与 `LeNet` 的验证准确率。
     1. 把平均池化换成最大池化。
@@ -422,17 +422,17 @@ LeNet 把卷积编码器（以空间分辨率逐层换取更深的通道表示�
     1. 把每张验证图像向右平移一、二、四个像素，空出的列填零，并度量训练好的 `LeNet` 在每个平移集合上的验证准确率。网络容忍哪些平移？把你发现的现象与两个池化层及稠密头部联系起来。
     1. 解释为什么在训练图像的平移副本上训练 `LeNet` 能提高其在平移验证图像上的准确率，即使其卷积层在所有位置上共享权重。
 
-    *Adapted from Michael Nielsen,
+    *改编自 Michael Nielsen,
     [Neural Networks and Deep Learning](http://neuralnetworksanddeeplearning.com/chap6.html),
-    Chapter 6.*
+    第 6 章。*
 
 5. [code] **The dense head.** ● :numref:`tab_lenet_cost` 表明第一个全连接层握有 LeNet 78% 的参数。
     1. 把从展平到输出层的整个稠密头部替换为全局平均池化加一个从 16 到 10 个单元的线性层。网络现在有多少参数？训练之前，先预测验证准确率相对 `LeNet` 的变化是否超过一个百分点；然后重训并比较。
     1. 或者，把展平后的 400 维卷积输出直接接到一个十路线性输出层。这个网络有多少参数？重训，并把两个精简头部的准确率相互比较、与你的预测比较。这一比较对 LeNet 的容量用在哪里有何启示？
 
-    *Adapted from Michael Nielsen,
+    *改编自 Michael Nielsen,
     [Neural Networks and Deep Learning](http://neuralnetworksanddeeplearning.com/chap6.html),
-    Chapter 6.*
+    第 6 章。*
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/73)
@@ -456,11 +456,11 @@ LeNet 把卷积编码器（以空间分辨率逐层换取更深的通道表示�
 ::: {.cover}
 [Dive into Deep Learning · §6.6]{.kicker}
 
-Convolutional Neural Networks (LeNet)<br>**卷积编码器 · 稠密头部 · 参数与 FLOP 分布 · 学到的滤波器 · 像素打乱测试**
+卷积神经网络（LeNet）<br>**卷积编码器 · 稠密头部 · 参数与 FLOP 分布 · 学到的滤波器 · 像素打乱测试**
 :::
 :::
 
-::: {.slide title="Pitting a Spatial CNN Against Our Flattened MLP"}
+::: {.slide title="空间 CNN 与展平 MLP 的对决"}
 [动机与 Fashion-MNIST 基准]{.kicker}
 
 ::: {.cols .vc}
@@ -476,7 +476,7 @@ Convolutional Neural Networks (LeNet)<br>**卷积编码器 · 稠密头部 · �
 :::
 :::
 
-::: {.slide title="The LeNet Architecture: Encoder Plus Dense Head"}
+::: {.slide title="LeNet 的架构：编码器加稠密头部"}
 [两个卷积块后接三个稠密层]{.kicker}
 
 LeNet 分为**卷积编码器**（以空间分辨率 $28 \to 14 \to 10 \to 5$ 换取通道深度 $1 \to 6 \to 16$）与**稠密分类头**（$400 \to 120 \to 84 \to 10$）：
@@ -488,7 +488,7 @@ LeNet 分为**卷积编码器**（以空间分辨率 $28 \to 14 \to 10 \to 5$ �
 - **稠密头部：** Flatten（$16 \times 5 \times 5 = 400$）$\to$ Dense（$120$）$\to$ Sigmoid $\to$ Dense（$84$）$\to$ Sigmoid $\to$ Dense（$10$）。
 :::
 
-::: {.slide title="Historical LeNet-5 (1998) vs. Our Pedagogical LeNet"}
+::: {.slide title="历史 LeNet-5（1998）与教学版 LeNet"}
 [为什么第一层在 28×28 图像上用填充 p = 2]{.kicker}
 
 ::: {.cols .vc}
@@ -503,16 +503,16 @@ LeNet 分为**卷积编码器**（以空间分辨率 $28 \to 14 \to 10 \to 5$ �
 :::
 :::
 
-::: {.slide title="Implementing LeNet as a Sequential Module"}
-[Xavier Uniform Weight Initialization and Sequential Layer Stack]{.kicker}
+::: {.slide title="用 Sequential 模块实现 LeNet"}
+[Xavier 均匀初始化与 Sequential 层堆叠]{.kicker}
 
-We Xavier-initialize all weights and stack the encoder and dense head in one `Sequential`:
+我们将所有权重用 Xavier 均匀初始化，并把编码器与稠密头部堆叠在一个 `Sequential` 中：
 
 @lenet-2
 :::
 
-::: {.slide title="Tracing Tensor Shapes Through LeNet" layout="tall-output"}
-[Spatial Shrinkage and Channel Expansion, Layer by Layer]{.kicker}
+::: {.slide title="追踪 LeNet 中的张量形状" layout="tall-output"}
+[逐层的空间收缩与通道扩张]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -525,13 +525,13 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Where Parameters Live vs. Where FLOPs Happen"}
-[The Fundamental Memory–Compute Asymmetry of CNNs]{.kicker}
+::: {.slide title="参数在哪里 vs. 计算在哪里"}
+[CNN 根本性的内存–计算不对称]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Convolutions ($4.2\%$ params, $85.9\%$ MACs):** Conv1 ($156$ params) and Conv2 ($2{,}416$ params) reuse each weight across $784$ and $100$ spatial positions ($357{,}600$ MACs).
-- **Dense head ($95.8\%$ params, $14.1\%$ MACs):** `Dense1` ($400 \to 120$) holds **$78\%$ of all weights** ($48{,}120$) but executes only once per image.
+- **卷积（$4.2\%$ 参数，$85.9\%$ 乘加）：** Conv1（$156$ 个参数）与 Conv2（$2{,}416$ 个参数）让每个权重在 $784$ 与 $100$ 个空间位置上复用（$357{,}600$ 次乘加）。
+- **稠密头部（$95.8\%$ 参数，$14.1\%$ 乘加）：** `Dense1`（$400 \to 120$）握有 **$78\%$ 的全部权重**（$48{,}120$），但每张图像只执行一次。
 :::
 
 ::: {.col .fig .big}
@@ -540,14 +540,14 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Pitfall: Four Sigmoids and Vanishing Gradients"}
-[Why LeNet Needs Learning Rate 2.0 Instead of the MLP's 0.1]{.kicker}
+::: {.slide title="陷阱：四个 sigmoid 与梯度消失"}
+[为什么 LeNet 需要学习率 2.0 而非 MLP 的 0.1]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Derivative ceiling $\sigma'(x) \le \tfrac{1}{4}$:** The Conv1 gradient carries four $\sigma'$ factors, whose product is at most $(1/4)^4 = 1/256$.
-- **Initial $\ln 10 \approx 2.30$ plateau:** Sigmoids cluster near $0.5$, crushing logit variance at start of training.
-- **Compensation:** Classical LeNet requires $\eta = 2.0$ ($20\times$ higher than the ReLU MLP's $\eta = 0.1$).
+- **导数上限 $\sigma'(x) \le \tfrac{1}{4}$：** Conv1 的梯度携带四个 $\sigma'$ 因子，其乘积至多为 $(1/4)^4 = 1/256$。
+- **初始 $\ln 10 \approx 2.30$ 平台：** sigmoid 输出聚集在 $0.5$ 附近，在训练开始时压垮 logit 方差。
+- **补偿：** 经典 LeNet 要求 $\eta = 2.0$（比 ReLU MLP 的 $\eta = 0.1$ 高 $20\times$）。
 :::
 
 ::: {.col .fig .big}
@@ -556,14 +556,14 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Training LeNet on Fashion-MNIST"}
-[30 Epochs of Minibatch SGD (Batch Size 128, lr = 2.0)]{.kicker}
+::: {.slide title="在 Fashion-MNIST 上训练 LeNet"}
+[30 个周期的小批次 SGD（批次大小 128，lr = 2.0）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @lenet-training
 
-- **Trajectory:** After an initialization-dependent plateau at $\mathcal{L} \approx 2.30$ (none to a few epochs), validation accuracy reaches **$\approx 88\text{--}90\%$** ($3.3\times$ fewer parameters than the MLP).
+- **轨迹：** 在 $\mathcal{L} \approx 2.30$ 处经历依赖初始化的平台期（0 到几个周期）后，验证准确率达到 **$\approx 88\text{--}90\%$**（参数比 MLP 少 $3.3\times$）。
 :::
 
 ::: {.col .fig}
@@ -572,7 +572,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Extracting First-Layer Kernels and Feature Maps"}
+::: {.slide title="提取第一层卷积核与特征图"}
 [在验证集的运动鞋与衬衫上探查 Conv1]{.kicker}
 
 与稠密层的 $28 \times 28$ 全局模板不同，Conv1 学到六个 $5 \times 5$ 的局部卷积核。为看清每个通道检测什么，我们在一张运动鞋与一件衬衫上提取 $6` 个学到的 `$5 \times 5$ 卷积核，以及它们 sigmoid 后的 $28 \times 28$ 特征图：
@@ -582,7 +582,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 @lenet-the-learned-features-2
 :::
 
-::: {.slide title="Visualizing LeNet's Learned Edge & Silhouette Filters"}
+::: {.slide title="可视化 LeNet 学到的边缘与剪影滤波器"}
 [仅凭类别标签涌现的定向边缘检测器]{.kicker}
 
 ::: {.cols .vc}
@@ -596,7 +596,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Controlled Experiment: The Pixel-Shuffling Test"}
+::: {.slide title="受控实验：像素打乱测试"}
 [用一个固定随机置换摧毁空间邻接]{.kicker}
 
 ::: {.cols .vc}
@@ -615,7 +615,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Visualizing Pixel-Shuffled Fashion-MNIST Garments"}
+::: {.slide title="可视化像素打乱后的 Fashion-MNIST 服装"}
 [相同的信息量，零局部几何]{.kicker}
 
 每张置换后的图像仍以一致的坐标顺序包含完全相同的 784 个像素强度，但在人类视觉看来如同纯白噪声：
@@ -623,13 +623,13 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 @lenet-shuffled-pixels-3
 :::
 
-::: {.slide title="Ordered vs. Shuffled Pixels: The Spatial Prior"}
+::: {.slide title="有序像素 vs. 打乱像素：空间先验"}
 [在打乱的 Fashion-MNIST 上重训 LeNet]{.kicker}
 
 @-lenet-shuffled-pixels-4
 :::
 
-::: {.slide title="Ordered vs. Shuffled Pixels: The Spatial Prior (cont.)"}
+::: {.slide title="有序像素 vs. 打乱像素：空间先验（续）"}
 [在打乱的 Fashion-MNIST 上重训 LeNet]{.kicker}
 
 ::: {.cols .vc}
@@ -645,7 +645,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Where LeNet Falls Short of Shift Invariance"}
+::: {.slide title="LeNet 在平移不变性上的不足"}
 [边界效应、局部池化块与稠密展平头部]{.kicker}
 
 ::: {.cols .vc}
@@ -661,7 +661,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Thirty Years of Evolution: LeNet to Modern CNNs"}
+::: {.slide title="三十年演进：从 LeNet 到现代 CNN"}
 [同一"编码器加头部"蓝图，现代化的组件]{.kicker}
 
 ::: {.cols .vc}
@@ -676,7 +676,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Concept Check: LeNet Architecture & Cost"}
+::: {.slide title="概念检测：LeNet 架构与开销"}
 [概念检测]{.kicker}
 
 ::: {.cols .vc}
@@ -691,7 +691,7 @@ We Xavier-initialize all weights and stack the encoder and dense head in one `Se
 :::
 :::
 
-::: {.slide title="Summary & Key Takeaways: MLP vs. LeNet"}
+::: {.slide title="小结与要点：MLP vs. LeNet"}
 [小节与本章综合]{.kicker}
 
 | 指标 / 组件 | 章节 §{num:chap_perceptrons} 的 MLP（$784 \to 256 \to 10$） | 经典 LeNet（1998 布局） | 现代 CNN（章节 §{num:chap_modern_cnn} 预览） |

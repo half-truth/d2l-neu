@@ -21,7 +21,7 @@
 ### 平坦极小值与尖锐度感知最小化（SAM）
 :label:`subsec_optimization-fr-flat-minima`
 
-受"更平坦的极小值泛化更好"假设驱动，**尖锐度感知最小化（SAM）** :cite:`Foret.Klerer.Mobahi.ea.2021` 在当前权重周围 $\ell_2$ 球内最小化最坏情况损失——先取一步梯度上升扰动，再评估下降梯度（每次更新梯度代价 $2\times$）。但注意，原始 Hessian 尖锐度对逐层重参数化并非不变 :cite:`Dinh.Pascanu.Bengio.ea.2017`。
+受"更平坦的极小值泛化更好"假设驱动，**尖锐度感知最小化（SAM）** :cite:`Foret.Kleiner.Mobahi.ea.2021` 在当前权重周围 $\ell_2$ 球内最小化最坏情况损失——先取一步梯度上升扰动，再评估下降梯度（每次更新梯度代价 $2\times$）。但注意，原始 Hessian 尖锐度对逐层重参数化并非不变 :cite:`Dinh.Pascanu.Bengio.ea.2017`。
 
 ## 经典二阶方法与方差缩减方法
 

@@ -1118,7 +1118,7 @@ float(jnp.abs(Y - nnx.relu(fused(X))).max())
 
 高效卷积网络把延迟、内存和能耗提升为与精度并列的一等设计目标。深度可分卷积把空间滤波与通道混合分解开，把每层代价裁剪到稠密卷积的 $1/c_\textrm{o} + 1/k^2$；MobileNetV2 的倒置 bottleneck保持残差主干狭窄，使峰值激活内存最小化。在 Fashion-MNIST 上，`MiniMobileNet` 落后参数匹配的稠密网络约两个百分点，同时执行少 $7.7\times$ 的乘加，却只快 $2\text{--}3.5\times$，因为低强度的逐通道层受内存带宽限制；而且，把稠密网络收窄到相同算术预算后，在这个小任务上精度和速度都胜过 `MiniMobileNet`。除了层分解之外，复合缩放和时延感知的架构搜索在各 stage 之间分配深度、宽度和分辨率，squeeze-and-excitation 门以可忽略的算术代价增加全局通道重加权，而结构重参数化训练多分支块、在推断时折叠成快速的朴素卷积（融合后的量化需要额外小心）。在手工考察了效率、也用单模型搜索考察了效率之后，我们接下来转向训练配方、系统化的 ResNet 现代化改造以及族群级的架构设计空间。
 
-## Exercises
+## 练习
 
 1. **组间的通道置换（ShuffleNet）。** ● 分组卷积可以不用稠密的 $1 \times 1$ 权重就实现混合 :cite:`Zhang.Zhou.Lin.ea.2018`。在一个分组的 $k \times k$ 卷积（$c_\textrm{i} \to c_\textrm{o}$ 通道，$g$ 组）之后，接一个对 $c_\textrm{o}$ 个中间通道的固定置换，再接第二个分组卷积（$c_\textrm{o} \to c_\textrm{o}$，$g$ 组）。找出使置换能让第二层的每个输出通道都依赖全部 $c_\textrm{i}$ 个输入通道的 $g$ 与 $c_\textrm{o}$ 之间的条件，并显式构造出该置换。
 
@@ -1403,7 +1403,7 @@ $$\text{MACs} \propto d \cdot w^2 \cdot r^2$$
 3. **手工 BN 折叠：** 某无偏置卷积通道（$b_o = 0$）的核为 $\mathbf{W}_o$，后接 BatchNorm：滑动均值 $\mu_o = 0.5$、滑动方差 $\sigma_o^2 + \epsilon = 0.25$、缩放 $\gamma_o = 1$、平移 $\beta_o = 0$。折叠后的核 $\hat{\mathbf{W}}_o$ 和偏置 $\hat{b}_o$ 是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
 1. 缩减比：$1/c_{\textrm{o}} + 1/k^2 = 1/96 + 1/49 \approx 0.0308$，即**便宜 $32.4\times$**（随 $c_{\textrm{o}}$ 增大逼近 $49\times$）。
 2. **SE 门：** $2 c^2 / r = 2(256^2)/4 = 32{,}768$ 次乘加（作用于 $1\times 1$ 池化后的向量）。**稠密 $3\times 3$ 卷积：** $14^2 \cdot 9 \cdot 256^2 \approx 115.6\text{M}$ 次乘加。SE 门只增加 **$0.028\%$** 的算术开销。

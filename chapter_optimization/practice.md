@@ -1,4 +1,4 @@
-# Practice
+# 实践
 :label:`sec_practice`
 
 在我们迄今为止的小实验中，每次训练只需几秒钟，因此我们可以扫描学习率的网格，并在更新发散时随时重跑。生产环境的训练则不同：当单次训练需要数天甚至数周时，大多数设置必须事先固定，任何一次不受约束的梯度尖峰都可能毁掉数小时的进展，而最终检查点绝不能取决于最后一个 minibatch 的运气。
@@ -37,7 +37,7 @@ from d2l import jax as d2l
 import random
 ```
 
-## Gradient Clipping and Spike Recovery
+## 梯度裁剪与尖峰恢复
 
 如 :numref:`sec_rnn-scratch` 中为循环网络所介绍的，全局范数 **梯度裁剪** 将所有参数拼接后的梯度视为单一向量 $\mathbf{g}$，并在它的欧几里得范数 $\|\mathbf{g}\|_2$ 超过阈值 $\theta$ 时对其进行重缩放：
 
@@ -85,7 +85,7 @@ def clipped(tx, num_steps, max_norm=1.0):
                        optax.clip_by_global_norm(max_norm), tx)
 ```
 
-### Clipping as a Guard vs. a Constant Brake
+### 裁剪：护栏还是恒定刹车
 :label:`subsec_practice-nan`
 
 在 :numref:`sec_adam` 中，`TinyLM` 上动量为 $0.9$ 的 SGD 在前 $20$ 步内于 $\eta = 1.0$ 处发散到 `inf`。$\eta = 1.0$ 对整个损失面来说都太大，还是仅仅在新近初始化的权重产生大梯度的初始瞬态步骤中太大？我们首先加载 `WikiText103` 数据流（$b = 64$，窗口长度 $64$）：
@@ -148,14 +148,14 @@ for seed in seeds:
 
 在 $\eta = 1.0$ 时，$\theta = 1.0$ 处的裁剪仅在前几十步触发（全部在步 $50$ 之前），且在剩下的 $1{,}950$ 步中再未触发（此时梯度范数中位数约为 $\sim 0.25$），把这次运行从 `inf` 挽救到约 $1.61\text{--}1.64$ nats。这里裁剪扮演的是 **护栏** 的角色：它只在 $<2\%$ 的步上介入，以防止早期瞬态爆炸（并处理重尾梯度噪声 :cite:`Zhang.Karimireddy.Veit.ea.2020`）。相比之下，在 $\eta = 3.0$ 时，只要梯度范数保持有限，裁剪就在每一步都触发，而运行仍然无法训练（其损失停滞在 $100\text{--}200$ nats 或溢出到 `inf`）：当裁剪持续作为 **刹车** 生效时，学习率 $\eta$ 就是太大了 :cite:`Godbole.Dahl.Gilmer.ea.2023`。实践中，将 $\theta$ 设在稳态梯度范数中位数的约 $3\text{--}5\times$ 之上（通常 $\theta = 1.0$），并监控裁剪比例。
 
-### Clipping Under AdamW and Operational Spike Recovery
+### AdamW 下的裁剪与运维尖峰恢复
 :label:`subsec_practice-spikes`
 
 在 AdamW (:numref:`sec_adam`) 下，单个异常梯度 $g \gg \sqrt{v_{t-1}}$ 就已经产生一个有界的步长，最多不超过 $\eta(1-\beta_1)/\sqrt{1-\beta_2}$（在 $\beta_2 = 0.999$ 时约为 $3.2\,\eta$，在 $\beta_2 = 0.95$ 时为 $0.45\,\eta$）。**AdamW 下的裁剪保护的不是立即的步长，而是二阶矩状态 $\mathbf{v}_t$**：一次未经裁剪的 $100\times$ 梯度尖峰会把 $(1-\beta_2) \times 10^4$ 倍的正常平方梯度注入 $v_t$，膨胀分母 $\sqrt{\hat{v}_t}$，并在接下来的约 $1/(1-\beta_2)$ 步中使学习瘫痪（在 $\beta_2 = 0.999$ 时为 $1{,}000$ 步；在 $\beta_2 = 0.95$ 时为 $20$ 步）。
 
 即使存在梯度裁剪（以及 PaLM 的 $z$-损失 $10^{-4}\log^2(\sum_j e^{o_j})$ 这类辅助 logit 正则项；练习 :exref:`ex_practice-logit-drift`），当发生突发损失尖峰时，标准运维对策 :cite:`chowdhery2022palm,zhang2022opt` 是 **回退到尖峰前约 $100$ 步保存的检查点，并跳过尖峰触发点周围 $200\text{--}500$ 个 minibatch**，这要求按固定间隔检查点化模型权重、优化器矩 $(\mathbf{m}_t, \mathbf{v}_t)$、调度器步数计数器和数据流游标。
 
-## Weight Averaging (EMA)
+## 权重平均（EMA）
 :label:`subsec_practice-weight-averaging`
 
 在恒定或非零学习率下，随机迭代在噪声球 (:numref:`sec_sgd`) 内围绕最优解持续波动，其中曲率为 $\lambda_{\text{curv}}$ 的模式的自相关时间约为 $1/(\eta\lambda_{\text{curv}})$ 步。以衰减系数 $\alpha \in [0.99, 0.9999]$ :cite:`Polyak.Juditsky.1992` 维护活跃参数 $\mathbf{x}_t$ 的 **指数移动平均（EMA）** $\bar{\mathbf{x}}_t$，
@@ -296,7 +296,7 @@ d2l.plot(list(range(1, num_epochs + 1)), [live, avg, decayed], 'epoch',
 
 在恒定学习率下，活跃权重在最后五个 epoch 的测试准确率带上抖动几个百分点，单个 epoch 表现很差时甚至抖动得更厉害，而它们的 EMA 则沿带的上缘平滑上升到约 $91\%$——在不降低学习率的情况下就达到了余弦衰减运行的最终准确率。因此，在 WSD 调度的恒定平台期，权重 EMA 是冷却分支 (:numref:`subsec_scheduler-branching`) 的一种廉价近似：它不耗费额外步数。但它并非完全替代品。在语言模型上，沿平台期做平均只能恢复部分而非全部的冷却收益 :cite:`Hagele.Bakouch.Kosson.ea.2024`。
 
-## A Worked End-to-End Configuration
+## 端到端配置实例
 
 我们现在综合本章内容，为一个未经调优的 $4$ 块、宽 $256$、$4$ 头 `TinyLM`（$3.3$ 百万参数）配置一次 $3{,}000$ 步的训练运行。:numref:`tab_practice_recipes` 汇总了四个前沿预训练运行的已发表优化器配置，而 :numref:`tab_practice_symptoms` 提供了一张诊断速查表，将训练日志中的症状映射到对应的对策。
 
@@ -448,11 +448,11 @@ print(f'spread between the seeds: configured {abs(c1 - c2):.3f}, '
       f'baseline {abs(b1 - b2):.3f}')
 ```
 
-## Summary
+## 小结
 
 **全局范数梯度裁剪**（$\mathbf{g} \leftarrow \min(1, \theta/\|\mathbf{g}\|_2)\mathbf{g}$）当它只在早期或异常步的小比例（$<5\%$）上触发时充当 **护栏**：防止 SGD 下的初始爆炸，并保护 AdamW 的二阶矩缓冲区 $\mathbf{v}_t$ 免受梯度尖峰影响；而持续触发则表明 $\eta$ 太大，裁剪已沦为 **刹车**。模型权重的 **指数移动平均（EMA）**（$\bar{\mathbf{x}}_t = \alpha\bar{\mathbf{x}}_{t-1} + (1-\alpha)\mathbf{x}_t$）在不改变活跃轨迹的情况下平滑稳态噪声球波动，在恒定学习率运行上达到与完整余弦衰减相同的准确率。可靠的大规模训练结合了：饱和硬件吞吐量的批量（接近 $b_{\text{noise}}$）、$(\beta_1, \beta_2) = (0.9, 0.95)$ 且解耦权重衰减 $\lambda = 0.1$ 仅限于二维权重矩阵的 AdamW、$\theta = 1.0$ 的全局范数裁剪、短视野峰值学习率校准，以及线性预热后接余弦或 WSD 冷却。
 
-## Exercises
+## 练习
 
 1. [code] **裁剪模式：护栏还是刹车。** 在 `TinyLM` 上以 `run` 在 $\eta = 1.0$ 处扫描 $\theta \in \{0.01, 0.1, 0.5, 1.0, 4.0, \infty\}$，记录最终损失与裁剪比例，并将裁剪与用 $20$ 步或 $100$ 步线性预热替代裁剪进行比较。
    :exlabel:`ex_practice-clipping-regimes`
@@ -479,7 +479,7 @@ print(f'spread between the seeds: configured {abs(c1 - c2):.3f}, '
 :::
 
 ::: {.slide title="生产预训练运行的三大支柱"}
-[Motivation]{.kicker}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -495,7 +495,7 @@ print(f'spread between the seeds: configured {abs(c1 - c2):.3f}, '
 :::
 
 ::: {.slide title="全局范数梯度裁剪：保方向的封顶"}
-[Clipping Mechanics]{.kicker}
+[裁剪机制]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -514,7 +514,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="检验 SGD 在 η = 1.0 处发散的两种假设"}
-[Guard vs. Brake Experiment]{.kicker}
+[护栏与刹车实验]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -530,7 +530,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="裁剪在 <2% 的步上触发并挽救 η = 1.0"}
-[Empirical Clipping Diagnostics on TinyLM]{.kicker}
+[TinyLM 上的实证裁剪诊断]{.kicker}
 
 - 在两个种子上运行 $(\eta, \theta) \in \{(1.0, \infty), (1.0, 1.0), (0.3, \infty), (3.0, 1.0)\}$ 的 $2{,}000$ 步，在 $\eta = 1.0$ 处证实了 **假设 A**：
   - **当 $\eta = 1.0, \theta = \infty$：** 在 $20$ 步内发散到 `inf`。
@@ -541,7 +541,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="从训练日志中区分护栏与刹车"}
-[Setting the Clipping Threshold θ]{.kicker}
+[设置裁剪阈值 θ]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -559,7 +559,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="为什么 AdamW 下的裁剪保护二阶矩 v_t"}
-[AdamW Spike Dynamics]{.kicker}
+[AdamW 下的尖峰动力学]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -576,7 +576,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="运维尖峰恢复与 Softmax z-损失"}
-[Surviving Mid-Run Instabilities]{.kicker}
+[熬过训练中段的不稳定性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -594,7 +594,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="权重平均（EMA）：平滑噪声球"}
-[Polyak–Ruppert Iterate Averaging]{.kicker}
+[Polyak–Ruppert 迭代平均]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -612,7 +612,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="FashionCNN 上恒定学习率的权重 EMA 与活跃权重"}
-[Eliminating Epoch-to-Epoch Jitter]{.kicker}
+[消除 epoch 间的抖动]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -628,7 +628,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="权重 EMA 在不降低 η 的情况下追平余弦衰减"}
-[Two-Seed Quantitative Comparison]{.kicker}
+[双种子定量比较]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -645,7 +645,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="已发表的前沿预训练配方：共识之处"}
-[Industry Reference Configurations]{.kicker}
+[业界参考配置]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -663,7 +663,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="诊断手册：从日志中读出失败签名"}
-[From Telemetry to Action]{.kicker}
+[从遥测到行动]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -681,7 +681,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="案例研究：配置 3.3M 参数的 TinyLM"}
-[Putting All 10 Sections Together]{.kicker}
+[将全部 10 节整合起来]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -700,7 +700,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="峰值学习率与噪声尺度的 300 步代理校准"}
-[10%-Horizon Calibration]{.kicker}
+[10% 视野校准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -718,7 +718,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="跨种子的完整 3,000 步验证"}
-[Configured Recipe vs. Constant-Rate Baseline]{.kicker}
+[配置方案与恒定学习率基线]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
@@ -735,7 +735,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="概念检查：裁剪、尖峰恢复与权重 EMA"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 诊断并求解每个实际训练场景：
 
@@ -745,7 +745,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="概念检查：裁剪、尖峰恢复与权重 EMA（答案）"}
-[Check Your Understanding]{.kicker}
+[检验你的理解]{.kicker}
 
 ::: {.d2l-note}
 **答案：**
@@ -757,7 +757,7 @@ $$\mathbf{g} \leftarrow \min\!\left(1,\; \frac{\theta}{\|\mathbf{g}\|_2}\right)\
 :::
 
 ::: {.slide title="总结：实践优化诊断与配方"}
-[Key Takeaways]{.kicker}
+[要点]{.kicker}
 
 | 运维支柱 | 数学规则 / 机制 | 健康遥测目标 | 生产角色 |
 | :--- | :--- | :--- | :--- |

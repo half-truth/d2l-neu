@@ -2541,7 +2541,7 @@ $E$ 的最小不同？
 :::
 
 ::: {.slide title="不相似的 bulk 决定代价"}
-[At scale]{.kicker}
+[规模化]{.kicker}
 
 $$\mathbb{E}[\#\textrm{candidates}] = \sum_{i<j} P(s_{ij})$$
 
