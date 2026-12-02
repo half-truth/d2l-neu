@@ -1,14 +1,14 @@
-# Adversarial Image Generation
+# 对抗式图像生成
 :label:`sec_dcgan`
 
-The multilayer perceptron in :numref:`sec_basic_gan` generated recognizable $28 \times 28$ Fashion-MNIST silhouettes, but its textures were grainy because fully connected layers ignore spatial locality. Generating a $64 \times 64$ RGB image requires producing $12{,}288$ pixel values from a 100-dimensional latent vector. Two questions arise:
+:numref:`sec_basic_gan` 中的多层感知机生成了可辨认的 $28 \times 28$ Fashion-MNIST 剪影，但由于全连接层忽略空间局部性，其纹理较为粗糙。生成一幅 $64 \times 64$ 的 RGB 图像需要从 100 维潜向量产生 $12{,}288$ 个像素值。由此产生两个问题：
 
-1. What convolutional architectures train stably for adversarial image generation?
-2. How can we evaluate and compare image generators quantitatively when no likelihood is available?
+1. 什么样的卷积架构能在对抗式图像生成中稳定训练？
+2. 在没有似然可用的情况下，如何定量地评估和比较图像生成器？
 
-Convolutional generators and discriminators first scaled GANs to natural images with the Deep Convolutional GAN (DCGAN) of :citet:`Radford.Metz.Chintala.2015`. While diffusion models (:numref:`chap_diffusion`) have since become the primary method for general-purpose image synthesis, convolutional discriminators and feature-space evaluation metrics remain central to modern image tokenizers and one-step distilled generators (:numref:`sec_gan_beyond`).
+卷积生成器与判别器借助 :citet:`Radford.Metz.Chintala.2015` 提出的深度卷积 GAN（DCGAN）首次将 GAN 扩展到自然图像。虽然扩散模型（:numref:`chap_diffusion`）此后已成为通用图像合成的主流方法，但卷积判别器和特征空间评估指标仍然是现代图像分词器与一步蒸馏生成器的核心（:numref:`sec_gan_beyond`）。
 
-In this section, we train on a dataset of 40,597 $64 \times 64$ Pokémon sprites. We first implement the classic 2015 DCGAN architecture, and then construct a minimalist normalization-free convolutional backbone inspired by R3GAN :cite:`Huang.Gokaslan.Kuleshov.ea.2024`. By training this normalization-free backbone under three objectives (unpenalized classic logistic loss, classic logistic loss with $R_1 + R_2$ penalties, and relativistic pairing loss with $R_1 + R_2$ penalties), we test whether zero-centered gradient penalties (:numref:`sec_gan_convergence`) replace batch normalization and other architectural heuristics. We then implement the standard feature-space evaluation metrics, namely Fréchet Distance (FID), Kernel Inception Distance (KID), and $k$-NN precision and recall, and examine latent space interpolation and discriminator overfitting.
+在本节中，我们在包含 40,597 个 $64 \times 64$ 宝可梦精灵图的数据集上训练。我们首先实现经典的 2015 年 DCGAN 架构，然后构建一个受 R3GAN :cite:`Huang.Gokaslan.Kuleshov.ea.2024` 启发的极简无归一化卷积骨干网络。通过在三种目标下训练该无归一化骨干网络（无惩罚的经典 logistic 损失、带 $R_1 + R_2$ 惩罚的经典 logistic 损失，以及带 $R_1 + R_2$ 惩罚的相对论配对损失），我们检验零中心梯度惩罚（:numref:`sec_gan_convergence`）能否取代批量归一化和其他架构性启发式方法。随后我们实现标准的特征空间评估指标，即 Fréchet 距离（FID）、Kernel Inception 距离（KID）以及 $k$-NN 精确率与召回率，并考察潜空间插值与判别器过拟合。
 
 ```{.python .input #dcgan-setup}
 %%tab jax
@@ -44,18 +44,18 @@ from d2l import jax as d2l
 import torchvision
 ```
 
-## The DCGAN Architecture
+## DCGAN 架构
 
-DCGAN :cite:`Radford.Metz.Chintala.2015` retains the classic non-saturating logistic objective of :numref:`sec_basic_gan` and stabilizes convolutional training through a set of architectural conventions:
+DCGAN :cite:`Radford.Metz.Chintala.2015` 保留了 :numref:`sec_basic_gan` 中经典的非饱和 logistic 目标，并通过一组架构约定来稳定卷积训练：
 
-- Spatial upsampling in the generator uses *transposed convolutions* (fractional-strided convolutions), while downsampling in the discriminator uses strided convolutions instead of pooling layers.
-- *Batch normalization* is applied after every convolution except the generator output layer and the discriminator input layer.
-- The generator uses ReLU hidden activations and a $\tanh$ output activation (matching pixel values in $[-1, 1]$), whereas the discriminator uses leaky ReLU ($\text{slope} = 0.2$) throughout to prevent zero-gradient dead zones.
-- Weights are initialized from $\mathcal{N}(0, 0.02^2)$, and Adam uses reduced momentum $\beta_1 = 0.5$.
+- 生成器中的空间上采样使用*转置卷积*（分数步幅卷积），而判别器中的下采样使用带步幅的卷积而非汇聚层。
+- 除生成器输出层和判别器输入层之外，每次卷积之后都应用*批量归一化*。
+- 生成器使用 ReLU 隐藏激活和 $\tanh$ 输出激活（对应 $[-1, 1]$ 中的像素值），而判别器全程使用 leaky ReLU（$\text{slope} = 0.2$）以避免零梯度死区。
+- 权重从 $\mathcal{N}(0, 0.02^2)$ 初始化，Adam 使用减小的动量 $\beta_1 = 0.5$。
 
-### The Pokémon Sprite Dataset
+### 宝可梦精灵图数据集
 
-Our dataset consists of 40,597 RGB sprites of 721 Pokémon species from [pokemondb.net](https://pokemondb.net/sprites), resized to $64 \times 64$ and scaled to $[-1, 1]$. Because the entire dataset fits in memory, `load_pokemon` decodes it into a single tensor.
+我们的数据集包含来自 [pokemondb.net](https://pokemondb.net/sprites) 的 721 种宝可梦共 40,597 张 RGB 精灵图，缩放到 $64 \times 64$ 并缩放至 $[-1, 1]$。由于整个数据集可以放入内存，`load_pokemon` 会将其解码为单个张量。
 
 ```{.python .input #dcgan-the-pokemon-sprites-1}
 %%tab pytorch
@@ -109,7 +109,7 @@ images = load_pokemon()
 images.shape
 ```
 
-A fixed permutation sets aside one tenth of the images, which are never used for training. They are the real sample against which generated images are scored, and they show whether the critic scores its training images higher than unseen ones. The split is by image, not by species, so variants of one species can fall on both sides, and a generator that copies a training sprite may land close to a held-out variant of it.
+一个固定的排列将十分之一的图像留出，它们从不用于训练。它们是给生成图像打分所用的真实样本，并能显示评价器对其训练图像的评分是否高于未见过的图像。划分按图像进行而非按物种进行，因此同一物种的不同形态可能分处两侧，而复制训练精灵图的生成器也可能恰好落在其某个保留形态附近。
 
 ```{.python .input #dcgan-the-pokemon-sprites-2}
 %%tab pytorch
@@ -134,17 +134,17 @@ d2l.show_images(np.asarray(train_imgs[:20]) / 2 + 0.5,
                 num_rows=4, num_cols=5);
 ```
 
-### Transposed Convolutions and Batch Normalization
+### 转置卷积与批量归一化
 
-To upsample a $1 \times 1$ feature map with 100 channels into a $64 \times 64$ image, DCGAN uses *transposed convolutions* (:numref:`sec_transposed_conv`). A transposed convolution with kernel size $k$, stride $s$, and padding $p$ maps an $n \times n$ spatial grid to an output of side
+为了将 100 通道的 $1 \times 1$ 特征图上采样为 $64 \times 64$ 的图像，DCGAN 使用*转置卷积*（:numref:`sec_transposed_conv`）。卷积核大小为 $k$、步幅为 $s$、填充为 $p$ 的转置卷积将 $n \times n$ 的空间网格映射为边长如下的输出
 
 $$s(n - 1) + k - 2p.$$
 
-With $k = 4, s = 2, p = 1$, each layer doubles the spatial resolution ($n \to 2n$); for the initial layer ($k = 4, s = 1, p = 0$), a $1 \times 1$ input expands to $4 \times 4$. Conversely, a strided convolution with $k = 4, s = 2, p = 1$ halves the spatial resolution.
+当 $k = 4, s = 2, p = 1$ 时，每层将空间分辨率加倍（$n \to 2n$）；对于初始层（$k = 4, s = 1, p = 0$），$1 \times 1$ 的输入扩展为 $4 \times 4$。反过来，$k = 4, s = 2, p = 1$ 的带步幅卷积将空间分辨率减半。
 
-As shown in :numref:`fig_gan_dcgan`, the DCGAN generator chains five transposed convolutions across resolutions $1 \to 4 \to 8 \to 16 \to 32 \to 64$, halving the channel width at each stage before outputting 3 RGB channels. The discriminator mirrors this hierarchy with strided convolutions down to a single $1 \times 1$ logit.
+如 :numref:`fig_gan_dcgan` 所示，DCGAN 生成器在 $1 \to 4 \to 8 \to 16 \to 32 \to 64$ 的分辨率上串联五个转置卷积，在每个阶段将通道宽度减半，最后输出 3 个 RGB 通道。判别器用带步幅的卷积镜像这一层级结构，直至单个 $1 \times 1$ 的 logit。
 
-![The DCGAN architecture :cite:`Radford.Metz.Chintala.2015` (at base channel width 512 and $4 \times 4$ kernels). The generator maps a 100D latent vector through transposed convolutions to a $64 \times 64$ RGB image; the critic reverses the hierarchy with strided convolutions. Batch normalization is used in every block except the generator output layer and critic input block.](../img/mdl-gan-dcgan.svg)
+![DCGAN 架构 :cite:`Radford.Metz.Chintala.2015`（基准通道宽度 512，$4 \times 4$ 卷积核）。生成器通过转置卷积将 100 维潜向量映射为 $64 \times 64$ 的 RGB 图像；评价器用带步幅的卷积逆转这一层级。除生成器输出层和评价器输入块外，每个块都使用批量归一化。](../img/mdl-gan-dcgan.svg)
 :label:`fig_gan_dcgan`
 
 ```{.python .input #dcgan-generator-1}
@@ -191,10 +191,10 @@ def D_block(c_in, c_out, rngs, norm=True):
         lambda x: nnx.leaky_relu(x, 0.2))
 ```
 
-Stacking four `G_block` stages with a final transposed convolution and `tanh`
-forms `net_G`, while four `D_block` stages (omitting batch normalization in the
-first block) and a $4 \times 4$ convolution form `net_D`; a forward pass on two
-100-dimensional latent vectors verifies their output shapes:
+堆叠四个 `G_block` 阶段，再加上一个转置卷积和 `tanh`，
+便构成 `net_G`；而四个 `D_block` 阶段（第一个块省略批量归一化）
+加一个 $4 \times 4$ 卷积构成 `net_D`；在两个 100 维潜向量上执行
+一次前向传播即可验证它们的输出形状：
 
 ```{.python .input #dcgan-generator-3}
 %%tab pytorch
@@ -235,7 +235,7 @@ print(X.shape, net_D(X).shape)
 
 ### Training with the Classic Loss
 
-The loop `d2l.train_gan` of :numref:`sec_basic_gan`, which alternates a logistic-regression step of the critic with a non-saturating step of the generator, applies to images unchanged. We use the DCGAN settings with a larger minibatch, 256 images instead of the paper's 128: learning rate $2 \cdot 10^{-4}$, $\beta_1 = 0.5$, and convolution kernels drawn from $\mathcal{N}(0, 0.02^2)$. Batch-normalization scales start from $\mathcal{N}(1, 0.02^2)$ and offsets at zero, as in the authors' released code.
+:numref:`sec_basic_gan` 中的循环 `d2l.train_gan` 交替进行评价器的 logistic 回归步骤与生成器的非饱和步骤，可直接用于图像而无须改动。我们采用 DCGAN 设置，但使用更大的小批量，即 256 张图像而非论文中的 128 张：学习率 $2 \cdot 10^{-4}$，$\beta_1 = 0.5$，卷积核从 $\mathcal{N}(0, 0.02^2)$ 中抽取。批量归一化的缩放从 $\mathcal{N}(1, 0.02^2)$ 开始，偏置从零开始，与作者发布的代码一致。
 
 ```{.python .input #dcgan-training-with-the-classic-loss-1}
 %%tab pytorch
@@ -264,11 +264,11 @@ data_iter = d2l.ArrayLoader((images[perm[n_holdout:]],), 256, shuffle=True,
                             drop_last=True, key=jax.random.key(3))
 ```
 
-We sample from an average of the generator's recent weights rather than from its last ones. `EMA` keeps an exponential moving average of the parameters, updated after every step as
+我们从生成器近期权重的平均值而非其最终权重进行采样。`EMA` 维护参数的指数加权移动平均，每一步之后按如下方式更新
 
 $$\bar\theta \leftarrow \beta\, \bar\theta + (1 - \beta)\, \theta, \qquad \beta = 2^{-1/n_{1/2}},$$
 
-so that the weight of a past step halves every $n_{1/2}$ steps, the *half-life*. The iterates of the game rotate around the equilibrium (:numref:`sec_gan_convergence`), so their average sits closer to it than they do. Batch-normalization statistics are not parameters, and the average copies them from the live network. The copies belong to the live weights, not to the averaged ones, so after training we re-estimate them.
+从而每隔 $n_{1/2}$ 步，过去某一步的权重就减半，这就是*半衰期*。博弈的迭代点围绕均衡点旋转（:numref:`sec_gan_convergence`），因此它们的平均值比迭代点本身更接近均衡点。批量归一化统计量不是参数，平均值会从在线网络复制它们。这些副本属于在线权重而非平均权重，所以训练结束后我们要重新估计它们。
 
 ```{.python .input #dcgan-training-with-the-classic-loss-4}
 %%tab pytorch
@@ -315,9 +315,9 @@ class EMA:
         nnx.update(avg, params, nnx.state(model, nnx.Not(nnx.Param)))
 ```
 
-The later runs of this section average over 32,000 images, a half-life of 500 steps at batch size 64. At batch size 256 the same 32,000 images take 125 steps, under a twentieth of this run's 2,840 steps (20 epochs of 142).
+本节后面的运行对 32,000 张图像求平均，在批量大小 64 下对应 500 步的半衰期。在批量大小 256 下，同样的 32,000 张图像只需 125 步，不足本次运行 2,840 步（20 轮、每轮 142 步）的二十分之一。
 
-The printed critic loss is the sum of the two batch means of :numref:`sec_basic_gan`, which equals $2 \log 2 \approx 1.39$ at the equilibrium; the generator's loss would equal $\log 2 \approx 0.69$ there.
+打印出的评价器损失是 :numref:`sec_basic_gan` 中两个批量均值之和，在均衡点等于 $2 \log 2 \approx 1.39$；此时生成器的损失应为 $\log 2 \approx 0.69$。
 
 ```{.python .input #dcgan-training-with-the-classic-loss-2}
 %%tab pytorch
@@ -339,7 +339,7 @@ loss_D, loss_G = history[-1]
 print(f'last epoch: loss_D {loss_D:.3f}, loss_G {loss_G:.3f}')
 ```
 
-The next cell re-estimates the batch-normalization statistics of the average by running the averaged generator in training mode on 100 fresh batches of latent codes. The running averages forget at rate 0.1 per batch, so the copied values keep a weight of $0.9^{100} \approx 3 \cdot 10^{-5}$, which is to say none.
+下一个单元在训练模式下用 100 个新采样的潜码批次运行平均后的生成器，重新估计其批量归一化统计量。运行平均值每个批次以 0.1 的速率遗忘，因此复制的值只保留 $0.9^{100} \approx 3 \cdot 10^{-5}$ 的权重，也就是说几乎为零。
 
 ```{.python .input #dcgan-training-with-the-classic-loss-5}
 %%tab pytorch
@@ -359,7 +359,7 @@ for key in jax.random.split(jax.random.key(4), 100):
 ema.model.eval()
 ```
 
-We sample in evaluation mode, so that each image depends only on its own latent code.
+我们在评估模式下采样，使每张图像只取决于其自身的潜码。
 
 ```{.python .input #dcgan-training-with-the-classic-loss-3}
 %%tab pytorch
@@ -375,25 +375,25 @@ fake = ema.model(jax.random.normal(jax.random.key(2), (20, 100)))
 d2l.show_images(np.asarray(fake) / 2 + 0.5, num_rows=4, num_cols=5);
 ```
 
-The generated sprites show diverse silhouettes and color palettes on white backgrounds, though with somewhat blotchy textures. Notice that the discriminator loss ($\sim 0.25\text{--}0.45$) remains well below $2\log 2 \approx 1.39$ without causing mode collapse.
+生成的精灵图在白色背景上展现出多样的轮廓和配色，不过纹理略显斑驳。值得注意的是，判别器损失（$\sim 0.25\text{--}0.45$）始终远低于 $2\log 2 \approx 1.39$，而没有引发模式塌缩。
 
-## A Normalization-Free Backbone
+## 无归一化骨干网络
 :label:`subsec_gan_r3gan_principles`
 
-Over the years following DCGAN, large-scale image GANs accumulated numerous architectural stabilizers (StyleGAN2 :cite:`Karras.Laine.Aittala.ea.2020` combined ten distinct techniques). R3GAN :cite:`Huang.Gokaslan.Kuleshov.ea.2024` demonstrated that once the objective is regularized with $R_1 + R_2$ gradient penalties and the relativistic pairing loss, those ad-hoc architectural devices can be removed. In particular, omitting batch normalization from the discriminator is essential when using $R_1$ and $R_2$, because batch normalization couples samples across a minibatch and invalidates per-sample input-gradient computation.
+在 DCGAN 之后的岁月里，大规模图像 GAN 积累了众多架构性稳定器（StyleGAN2 :cite:`Karras.Laine.Aittala.ea.2020` 组合了十种不同的技术）。R3GAN :cite:`Huang.Gokaslan.Kuleshov.ea.2024` 证明，一旦目标用 $R_1 + R_2$ 梯度惩罚和相对论配对损失加以正则化，那些特设的架构手段便可以去除。尤其是，使用 $R_1$ 和 $R_2$ 时省略判别器中的批量归一化至关重要，因为批量归一化会在小批量内耦合样本，使逐样本的输入梯度计算失效。
 
-### Architecture and Fan-In Initialization
+### 架构与扇入初始化
 
-We build a minimalist convolutional backbone (:numref:`fig_gan_backbone`) without normalization layers or output $\tanh$:
+我们构建一个极简的卷积骨干网络（:numref:`fig_gan_backbone`），不使用归一化层，也没有输出 $\tanh$：
 
-- The generator concatenates a learned $4 \times 4 \times 128$ constant tensor with a linear projection of $z$ ($4 \times 4 \times 100$, plus optional extra channels used for class conditioning in :numref:`sec_gan_conditional`) and upsamples four times ($4 \to 8 \to 16 \to 32 \to 64$) via bilinear interpolation followed by a $3 \times 3$ convolution and leaky ReLU ($\text{slope} = 0.2$). Bilinear upsampling followed by a $3 \times 3$ convolution avoids the checkerboard artifacts caused by uneven transposed-convolution overlap (:numref:`fig_gan_transposed_overlap`) :cite:`Odena.Dumoulin.Olah.2016`.
-- The critic mirrors this structure with $3 \times 3$ convolutions, leaky ReLU, and bilinear downsampling down to a $4 \times 4$ feature map $\phi(x)$ followed by a linear head.
-- To preserve activation variance across layers without batch normalization, all weights use He fan-in initialization :cite:`He.Zhang.Ren.ea.2015` scaled for leaky ReLU of slope $0.2$: variance $2 / ((1 + 0.2^2)\,n_{\mathrm{in}})$.
+- 生成器将一个可学习的 $4 \times 4 \times 128$ 常量张量与 $z$ 的线性投影（$4 \times 4 \times 100$，外加在 :numref:`sec_gan_conditional` 中用于类别条件生成的可选额外通道）拼接，并通过双线性插值后接 $3 \times 3$ 卷积和 leaky ReLU（$\text{slope} = 0.2$）进行四次上采样（$4 \to 8 \to 16 \to 32 \to 64$）。双线性上采样后接 $3 \times 3$ 卷积可避免转置卷积重叠不均导致的棋盘伪影（:numref:`fig_gan_transposed_overlap`）:cite:`Odena.Dumoulin.Olah.2016`。
+- 评价器用 $3 \times 3$ 卷积、leaky ReLU 和双线性下采样镜像这一结构，降至 $4 \times 4$ 的特征图 $\phi(x)$，后接一个线性头。
+- 为了在不使用批量归一化的情况下在各层间保持激活方差，所有权重采用针对斜率 $0.2$ 的 leaky ReLU 缩放的 He 扇入初始化 :cite:`He.Zhang.Ren.ea.2015`：方差为 $2 / ((1 + 0.2^2)\,n_{\mathrm{in}})$。
 
-![The normalization-free convolutional backbone. The generator combines a learned $4 \times 4 \times 128$ constant with a projected latent vector, then applies four stages of bilinear upsampling, $3 \times 3$ convolution, and leaky ReLU. The critic mirrors this hierarchy with bilinear downsampling to a linear head.](../img/mdl-gan-backbone.svg)
+![无归一化卷积骨干网络。生成器将可学习的 $4 \times 4 \times 128$ 常量与投影后的潜向量组合，然后经过四个阶段的双线性上采样、$3 \times 3$ 卷积和 leaky ReLU。评价器用双线性下采样镜像这一层级，最后接线性头。](../img/mdl-gan-backbone.svg)
 :label:`fig_gan_backbone`
 
-![Overlap counts of a transposed convolution with stride 2. Each input pixel stamps one copy of the kernel onto the output, and each number counts the stamps that cover that output pixel, away from the borders. Two neighboring stamps are outlined. With a $3 \times 3$ kernel (left) the counts alternate between 4, 2 and 1, so even constant weights paint a checkerboard. With a $4 \times 4$ kernel (right), whose size is a multiple of the stride, every pixel is covered four times.](../img/mdl-gan-transposed-overlap.svg)
+![步幅为 2 的转置卷积的重叠计数。每个输入像素在输出上盖下一份卷积核，每个数字统计覆盖该输出像素的印记份数（远离边界处）。图中勾出了两个相邻的印记。使用 $3 \times 3$ 卷积核（左）时，计数在 4、2 和 1 之间交替，因此即使是常量权重也会画出棋盘。使用 $4 \times 4$ 卷积核（右）时，其大小是步幅的倍数，每个像素恰好被覆盖四次。](../img/mdl-gan-transposed-overlap.svg)
 :label:`fig_gan_transposed_overlap`
 
 ```{.python .input #dcgan-a-modern-minimal-backbone-1}
@@ -480,7 +480,7 @@ class Generator(nnx.Module):
         return self.to_rgb(x)                        # no tanh: raw output
 ```
 
-The critic mirrors the generator. Four stages of convolution, leaky ReLU, and bilinear downsampling take a $64 \times 64$ image to $4 \times 4$, and a mixing convolution and a linear head return one score.
+评价器与生成器互为镜像。四个阶段的卷积、leaky ReLU 和双线性下采样将 $64 \times 64$ 的图像降至 $4 \times 4$，再由一个混合卷积和一个线性头返回单个分数。
 
 ```{.python .input #dcgan-a-modern-minimal-backbone-2}
 %%tab pytorch
@@ -551,25 +551,25 @@ for net in (Generator(100, 64, 512, rngs=nnx.Rngs(0)),
     print(f'{type(net).__name__}: {d2l.num_params(net)} parameters')
 ```
 
-The generator has $\sim 2.8\text{M}$ parameters and the critic $\sim 1.6\text{M}$ parameters.
+生成器有 $\sim 2.8\text{M}$ 个参数，评价器有 $\sim 1.6\text{M}$ 个参数。
 
-## A Controlled Loss Comparison
+## 受控的损失对比
 
-### Three Experimental Arms
+### 三组实验分支
 
-We train the normalization-free backbone three times from identical initial weights using Adam ($\beta_1 = 0, \beta_2 = 0.99, \text{lr} = 2 \times 10^{-4}$), batch size 64, random horizontal flips, and EMA ($\text{half-life} = 500$ steps), varying only the training objective:
+我们用相同的初始权重将无归一化骨干网络训练三次，采用 Adam（$\beta_1 = 0, \beta_2 = 0.99, \text{lr} = 2 \times 10^{-4}$）、批量大小 64、随机水平翻转以及 EMA（$\text{half-life} = 500$ 步），仅改变训练目标：
 
 $$L(D) + \frac{\gamma}{2}\Big(\mathbb{E}_x\big[\|\nabla_x D(x)\|^2\big] + \mathbb{E}_{x'}\big[\|\nabla_{x'} D(x')\|^2\big]\Big),$$
 
-where $L(D)$ is either the classic logistic loss (`d2l.gan_loss_D`) or the relativistic pairing loss (`d2l.rpgan_loss_D`), and the generator uses the corresponding non-saturating loss:
+其中 $L(D)$ 为经典 logistic 损失（`d2l.gan_loss_D`）或相对论配对损失（`d2l.rpgan_loss_D`），生成器使用相应的非饱和损失：
 
-| arm | critic loss | gradient penalty | steps |
+| 分支 | 评价器损失 | 梯度惩罚 | 步数 |
 |:--|:--|:--|--:|
-| `NS` | classic logistic | $\gamma = 0$ (none) | 6,000 |
-| `NS + R1 + R2` | classic logistic | $\gamma = 10$ | 12,000 |
-| `RpGAN + R1 + R2` | relativistic pairing | $\gamma = 10$ | 12,000 |
+| `NS` | 经典 logistic | $\gamma = 0$（无） | 6,000 |
+| `NS + R1 + R2` | 经典 logistic | $\gamma = 10$ | 12,000 |
+| `RpGAN + R1 + R2` | 相对论配对 | $\gamma = 10$ | 12,000 |
 
-Comparing the first two arms isolates the effect of the $R_1 + R_2$ gradient penalty (the unpenalized arm is stopped at 6,000 steps because it collapses well before then); comparing the second and third arms isolates the effect of pairwise ranking (Exercise :exref:`ex_dcgan-penalty-weight-resolution` analyzes how $\gamma$ scales with image resolution). Two saved helpers support the training loop: `sample_real` draws random minibatches with horizontal flips, and `pair_stats` computes pairwise ranking accuracy $\hat P(D(x) > D(x'))$ and the mean relativistic rank weight $w_{\mathrm{Rp}} = \mathbb{E}[\sigma(D(x') - D(x))]$.
+对比前两个分支可以分离出 $R_1 + R_2$ 梯度惩罚的作用（无惩罚分支在 6,000 步停止，因为它在此之前早已塌缩）；对比第二、三个分支可以分离出成对排序的作用（练习 :exref:`ex_dcgan-penalty-weight-resolution` 分析了 $\gamma$ 如何随图像分辨率缩放）。两个已保存的辅助函数支撑训练循环：`sample_real` 抽取带水平翻转的随机小批量，`pair_stats` 计算成对排序准确率 $\hat P(D(x) > D(x'))$ 和平均相对论排序权重 $w_{\mathrm{Rp}} = \mathbb{E}[\sigma(D(x') - D(x))]$。
 
 ```{.python .input #dcgan-a-modern-minimal-backbone-3}
 %%tab pytorch
@@ -618,8 +618,8 @@ def pair_stats(net_D, real, fake, y=None):
 ```
 
 :begin_tab:`jax`
-In JAX, we first compile `r3gan_step` to combine `d2l.critic_step` and
-`d2l.generator_step` into a single jitted call per training iteration:
+在 JAX 中，我们先编译 `r3gan_step`，把 `d2l.critic_step` 与
+`d2l.generator_step` 合并为每次训练迭代中的单次 jit 调用：
 :end_tab:
 
 ```{.python .input #dcgan-three-arms}
@@ -637,7 +637,7 @@ def r3gan_step(net_G, net_D, opt_G, opt_D, loss_D, loss_G, gamma,
     return loss_d, r1, r2, loss_g
 ```
 
-The saved loop `train_r3gan` alternates `d2l.critic_step` and `d2l.generator_step` of :numref:`sec_gan_convergence` on flipped real batches and updates the EMA generator after every step. The critic step returns the batch means of $R_1$ and $R_2$, so the critic's steepness on real images, $\mathbb{E}_x\|\nabla_x D(x)\|^2$, is logged in every arm (with weight $\gamma = 0$ in the first). Every 250 steps the loop also applies `pair_stats` to 256 fresh pairs:
+已保存的循环 `train_r3gan` 在翻转后的真实批次上交替调用 :numref:`sec_gan_convergence` 中的 `d2l.critic_step` 和 `d2l.generator_step`，并在每一步之后更新 EMA 生成器。评价器步骤返回 $R_1$ 和 $R_2$ 的批量均值，因此评价器在真实图像上的陡峭程度 $\mathbb{E}_x\|\nabla_x D(x)\|^2$ 在每个分支中都会被记录（第一个分支权重为 $\gamma = 0$）。循环每 250 步还会对 256 个新样本对应用 `pair_stats`：
 
 ```{.python .input #dcgan-loss-a-b-on-one-backbone-1}
 %%tab pytorch
@@ -724,7 +724,7 @@ def train_r3gan(net_G, net_D, loss_D, loss_G, gamma, num_steps, images,
     return ema.model, {k: np.array(v) for k, v in history.items()}
 ```
 
-`train_arm` builds the two networks from the same seed in every arm, trains them, and returns the critic's train--holdout gap: the difference between its mean score on 1,024 training images and on 1,024 held-out images.
+`train_arm` 在每个分支中用相同种子构建两个网络，训练它们，并返回评价器的训练--保留差距：其在 1,024 张训练图像上的平均得分与在 1,024 张保留图像上的平均得分之差。
 
 ```{.python .input #dcgan-three-arms-1}
 %%tab pytorch
@@ -753,7 +753,7 @@ def train_arm(loss_D, loss_G, gamma, num_steps):
     return ema_G, history, float(gap)
 ```
 
-A penalized step costs more than an unpenalized one, because the penalty differentiates the critic's input gradient a second time. After each run we print the critic's loss and penalty, averaged over the eight checks of the last 2,000 steps, and the train--holdout gap.
+带惩罚的步骤比无惩罚的步骤开销更大，因为惩罚要对评价器的输入梯度再求一次导。每次运行结束后，我们打印评价器的损失与惩罚（取最后 2,000 步中八次检查的平均值）以及训练--保留差距。
 
 ```{.python .input #dcgan-loss-a-b-on-one-backbone-2}
 %%tab pytorch, jax
@@ -770,11 +770,11 @@ for name, (loss_D, loss_G, gamma, num_steps) in arms.items():
           f'penalty {gamma / 2 * (r1 + r2):.3f}, train-holdout gap {gap:+.2f}')
 ```
 
-Both penalized critics settle moderately below their equilibrium values ($1.04$ vs. $2\log 2 \approx 1.39$ for classic logistic; $0.47\text{--}0.51$ vs. $\log 2 \approx 0.69$ for pairing), whereas the unpenalized critic drops to $0.57\text{--}0.58$.
+两个带惩罚的评价器都稳定在略低于其均衡值的位置（经典 logistic 为 $1.04$，而均衡值为 $2\log 2 \approx 1.39$；配对损失为 $0.47\text{--}0.51$，而均衡值为 $\log 2 \approx 0.69$），而无惩罚的评价器则降至 $0.57\text{--}0.58$。
 
-### Training Traces and Generated Samples
+### 训练轨迹与生成样本
 
-Plotting the critic's squared input gradient $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$, the pairwise ranking accuracy $\hat P(D(x) > D(x'))$, and the relativistic rank weight $w_{\mathrm{Rp}} = \mathbb{E}[\sigma(D(x') - D(x))]$ every 250 steps shows how the gradient penalty stabilizes training:
+每 250 步绘制评价器的平方输入梯度 $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$、成对排序准确率 $\hat P(D(x) > D(x'))$ 以及相对论排序权重 $w_{\mathrm{Rp}} = \mathbb{E}[\sigma(D(x') - D(x))]$，可以展示梯度惩罚如何稳定训练：
 
 ```{.python .input #dcgan-loss-a-b-on-one-backbone-4}
 %%tab pytorch, jax
@@ -791,10 +791,10 @@ axes[0].legend(list(runs), loc='center right')
 fig.tight_layout()
 ```
 
-Without $R_1 + R_2$, the critic's squared gradient norm climbs by two orders of magnitude (reaching $1\text{--}8$ vs. $\sim 0.01$ for the penalized critics). While all three critics order $> 90\%$ of pairs correctly, the penalized critics maintain a small score margin ($w_{\mathrm{Rp}} \in [0.25, 0.40]$, corresponding to a median logit difference around $0.7$), whereas the unpenalized critic drives $w_{\mathrm{Rp}}$ below $0.15$.
+没有 $R_1 + R_2$ 时，评价器的平方梯度范数攀升两个数量级（达到 $1\text{--}8$，而带惩罚的评价器约为 $\sim 0.01$）。虽然三个评价器都能正确排序 $> 90\%$ 的样本对，但带惩罚的评价器维持较小的分差（$w_{\mathrm{Rp}} \in [0.25, 0.40]$，对应约 $0.7$ 的中位 logit 差），而无惩罚的评价器则把 $w_{\mathrm{Rp}}$ 压到 $0.15$ 以下。
 
-To compare sample quality visually, we first define a helper `tile_images` that
-arranges a batch of images in $[-1, 1]$ into a single $[0, 1]$ grid:
+为了直观比较样本质量，我们首先定义辅助函数 `tile_images`，将
+$[-1, 1]$ 中的一批图像排成单个 $[0, 1]$ 的网格：
 
 ```{.python .input #dcgan-samples-of-the-three-arms-1}
 %%tab pytorch
@@ -822,9 +822,9 @@ def tile_images(imgs, num_rows):
     return np.asarray(grid.reshape(num_rows * h, -1, c))
 ```
 
-We now evaluate all four EMA generators—DCGAN and the three normalization-free
-arms—on the same 64 latent vectors `z_show` and tile their outputs into
-$8 \times 8$ grids:
+现在我们在相同的 64 个潜向量 `z_show` 上评估全部四个 EMA 生成器——
+DCGAN 和三个无归一化分支——并把它们的输出拼成
+$8 \times 8$ 的网格：
 
 ```{.python .input #dcgan-loss-a-b-on-one-backbone-3}
 %%tab pytorch
@@ -846,15 +846,15 @@ grids = [tile_images(G(z_show), 8) for G in gens.values()]
 d2l.show_images(grids, 1, 4, titles=list(gens), scale=3.4);
 ```
 
-Without batch normalization or gradient penalties, the `NS` arm suffers complete mode collapse (producing a uniform gray texture across all 64 latent codes; see Exercise :exref:`ex_dcgan-rerun-arm-classic-loss`). Adding $R_1 + R_2$ (`NS + R1 + R2` and `RpGAN + R1 + R2`) prevents collapse and produces diverse, centered sprite silhouettes on clean white backgrounds.
+没有批量归一化或梯度惩罚时，`NS` 分支发生完全的模式塌缩（在全部 64 个潜码上产生均匀的灰色纹理；参见练习 :exref:`ex_dcgan-rerun-arm-classic-loss`）。加入 $R_1 + R_2$（`NS + R1 + R2` 和 `RpGAN + R1 + R2`）可以防止塌缩，在干净的白色背景上生成多样且居中的精灵图轮廓。
 
-## Quantitative Evaluation Metrics
+## 定量评估指标
 
-Visual inspection easily spots catastrophic collapse, but comparing two working generators requires quantitative metrics. Standard GAN evaluation embeds $n$ real images and $n$ generated images through a pretrained feature extractor $\phi(x) \in \mathbb{R}^d$ and measures the discrepancy between the two empirical feature distributions using closed-form distances from :numref:`sec_gan_objectives`.
+目视检查容易发现灾难性的塌缩，但要比较两个正常工作的生成器则需要定量指标。标准的 GAN 评估将 $n$ 张真实图像和 $n$ 张生成图像通过预训练的特征提取器 $\phi(x) \in \mathbb{R}^d$ 嵌入，并使用 :numref:`sec_gan_objectives` 中的闭式距离来度量两个经验特征分布之间的差异。
 
-### FID and KID
+### FID 与 KID
 
-1. **Fréchet Inception Distance (FID)** :cite:`Heusel.Ramsauer.Unterthiner.ea.2017` fits multivariate Gaussians $\mathcal{N}(\mu_p, \Sigma_p)$ and $\mathcal{N}(\mu_q, \Sigma_q)$ to the real and generated feature clouds and computes the squared Wasserstein-2 distance between them :cite:`Dowson.Landau.1982,Givens.Shortt.1984`:
+1. **Fréchet Inception 距离（FID）** :cite:`Heusel.Ramsauer.Unterthiner.ea.2017` 对真实与生成特征云分别拟合多元高斯分布 $\mathcal{N}(\mu_p, \Sigma_p)$ 和 $\mathcal{N}(\mu_q, \Sigma_q)$，并计算它们之间的 Wasserstein-2 平方距离 :cite:`Dowson.Landau.1982,Givens.Shortt.1984`：
 
    $$
    \begin{aligned}
@@ -866,9 +866,9 @@ Visual inspection easily spots catastrophic collapse, but comparing two working 
    $$
    :eqlabel:`eq_gan_fid`
 
-   FID depends only on the first two moments of the feature distribution, and its plug-in sample covariance estimator has a positive $O(1/n)$ bias at finite sample sizes (Exercise :exref:`ex_dcgan-measure-finite-sample-bias`).
+   FID 只取决于特征分布的前两阶矩，其代入式样本协方差估计量在有限样本量下具有 $O(1/n)$ 的正偏差（练习 :exref:`ex_dcgan-measure-finite-sample-bias`）。
 
-2. **Kernel Inception Distance (KID)** :cite:`Binkowski.Sutherland.Arbel.ea.2018` computes the unbiased squared Maximum Mean Discrepancy (`d2l.mmd2_unbiased`, :numref:`sec_gan_objectives`) using the cubic polynomial kernel $k(u, v) = (u^\top v / d + 1)^3$, which compares feature moments up to order three (Exercise :exref:`ex_dcgan-moments-fid-kid`):
+2. **Kernel Inception 距离（KID）** :cite:`Binkowski.Sutherland.Arbel.ea.2018` 使用三次多项式核 $k(u, v) = (u^\top v / d + 1)^3$ 计算无偏的最大均值差异平方（`d2l.mmd2_unbiased`，:numref:`sec_gan_objectives`），比较至三阶的特征矩（练习 :exref:`ex_dcgan-moments-fid-kid`）：
 
    $$
    \begin{aligned}
@@ -906,9 +906,9 @@ def kid_score(feat_p, feat_q):
                              kernel(feat_p, feat_q))
 ```
 
-### A Feature Network
+### 特征网络
 
-Standard benchmarks compute FID and KID using 2,048D features from an ImageNet-pretrained Inception-v3 network or self-supervised DINOv2 features :cite:`Stein.Cresswell.Hosseinzadeh.ea.2023,Oquab.Darcet.Moutakanni.ea.2024`. To keep this notebook self-contained, we train a lightweight 3-block CIFAR-10 classifier `d2l.FeatureCNN` (:numref:`subsec_utils_feature_cnn`) at $32 \times 32$ resolution for 15 epochs and use its 128D penultimate layer as $\phi$ (downsampling the $64 \times 64$ sprites to $32 \times 32$ via $2 \times 2$ average pooling).
+标准基准使用 ImageNet 预训练 Inception-v3 网络的 2,048 维特征或自监督 DINOv2 特征 :cite:`Stein.Cresswell.Hosseinzadeh.ea.2023,Oquab.Darcet.Moutakanni.ea.2024` 来计算 FID 和 KID。为了保持本 notebook 的自包含性，我们在 $32 \times 32$ 分辨率下训练一个轻量的 3 块 CIFAR-10 分类器 `d2l.FeatureCNN`（:numref:`subsec_utils_feature_cnn`）15 轮，并将其 128 维的倒数第二层作为 $\phi$（通过 $2 \times 2$ 平均汇聚将 $64 \times 64$ 的精灵图下采样到 $32 \times 32$）。
 
 ```{.python .input #dcgan-a-feature-network-1}
 %%tab pytorch
@@ -928,9 +928,9 @@ def batched(f, X, batch_size=1000):
                             for i in range(0, len(X), batch_size)])
 ```
 
-Using `batched` for memory-safe evaluation, we load CIFAR-10, train
-`d2l.FeatureCNN` at $32 \times 32$ resolution with random 4-pixel shifts, and
-verify its test-set classification accuracy:
+使用 `batched` 进行内存安全的评估，我们加载 CIFAR-10，在 $32 \times 32$ 分辨率下
+以随机 4 像素平移训练 `d2l.FeatureCNN`，并验证其
+测试集分类准确率：
 
 ```{.python .input #dcgan-a-feature-network-trained-in-the-notebook-2}
 %%tab pytorch
@@ -951,10 +951,10 @@ pred = batched(cnn, test_X).argmax(1)
 print(f'CIFAR-10 test accuracy: {float((pred == test_y).mean()):.3f}')
 ```
 
-### Precision and Recall
+### 精确率与召回率
 :label:`subsec_gan_precision_recall`
 
-A single distance like FID or KID conflates two distinct failure modes: *poor fidelity* (generating unrealistic images outside the support of $p$) and *poor coverage* (mode dropping, failing to cover parts of $p$). :citet:`Kynkaanniemi.Karras.Laine.ea.2019` separate them using $K$-nearest-neighbor balls in feature space. Around each real feature $\phi(x_i)$, let $B(\phi(x_i), r_i)$ be the Euclidean ball reaching its $K$-th nearest real neighbor; define $B(\phi(x'_j), r'_j)$ analogously among the generated features (we use $K = 3$). Then:
+FID 或 KID 这样的单一距离混淆了两种不同的失败模式：*保真度差*（在 $p$ 的支撑之外生成不真实的图像）和*覆盖差*（模式丢失，未能覆盖 $p$ 的某些部分）。:citet:`Kynkaanniemi.Karras.Laine.ea.2019` 用特征空间中的 $K$ 近邻球将二者分开。在每个真实特征 $\phi(x_i)$ 周围，令 $B(\phi(x_i), r_i)$ 为到达其第 $K$ 个最近真实邻居的欧氏球；并在生成特征中类似地定义 $B(\phi(x'_j), r'_j)$（我们取 $K = 3$）。于是：
 
 $$
 \begin{aligned}
@@ -963,7 +963,7 @@ $$
 \end{aligned}
 $$
 
-*Precision* is the fraction of generated samples that fall within the estimated real feature support, while *recall* is the fraction of real samples covered by the estimated generated feature support. When a generator collapses to a single output, its $K$-NN radii $r'_j$ shrink to zero, driving recall to $0$.
+*精确率*是落在估计的真实特征支撑内的生成样本比例，而*召回率*是被估计的生成特征支撑覆盖的真实样本比例。当生成器塌缩到单一输出时，其 $K$-NN 半径 $r'_j$ 收缩为零，使召回率趋于 $0$。
 
 ```{.python .input #dcgan-precision-and-recall}
 %%tab pytorch, jax
@@ -989,9 +989,9 @@ def precision_recall(feat_real, feat_gen, k=3, chunk=1000):
             float(covered(P, Q, radii(Q)).mean()))
 ```
 
-### Scoring the Runs
+### 为各次运行打分
 
-We score $n = 4{,}059$ samples of each generator, taken from its moving average, against all 4,059 held-out sprites. Each generator is scored on two draws of latent codes, so the second row shows how much a score moves when only the samples change. As a floor we score two disjoint sets of 4,059 training images against each other: any distance between them is estimator noise and, for FD, finite-sample bias. Because the feature network is our own, we call the scores FD and $\mathrm{MMD}^2$ rather than FID and KID; they cannot be compared with published values, which also use twelve times as many samples. The backbone has no tanh, so we clamp its outputs before scoring; the last two columns report the fractions of raw pixel values above $+1$ and below $-1$.
+我们从每个生成器的移动平均中取 $n = 4{,}059$ 个样本，与全部 4,059 张保留精灵图对比打分。每个生成器在两批抽样的潜码上打分，因此第二行显示当只有样本变化时分数会移动多少。作为下界，我们将两个互不相交的 4,059 张训练图像集合相互对比打分：它们之间的任何距离都是估计量噪声，对 FD 而言还包括有限样本偏差。由于特征网络是我们自己的，我们把分数称为 FD 和 $\mathrm{MMD}^2$ 而非 FID 和 KID；它们无法与已发表的数值比较，后者使用的样本量还是我们的十二倍。骨干网络没有 tanh，因此打分前我们对其输出做截断；最后两列报告原始像素值高于 $+1$ 和低于 $-1$ 的比例。
 
 ```{.python .input #dcgan-scoring-the-runs-1}
 %%tab pytorch
@@ -1035,7 +1035,7 @@ feat_a, feat_b = features(train_imgs[:n]), features(train_imgs[n:2 * n])
 white = float((holdout_imgs == 1).mean())
 ```
 
-Each feature set is compared with that of the held-out sprites; the first row is the floor.
+每个特征集都与保留精灵图的特征集比较；第一行是下界。
 
 ```{.python .input #dcgan-scoring-the-two-runs}
 %%tab pytorch, jax
@@ -1051,17 +1051,17 @@ for key, (ref, feat) in scored.items():
 print(f'real pixel values equal to +1: {white:.0%}')
 ```
 
-The table highlights several key lessons:
+表格凸显了几个关键结论：
 
-1. **Real-versus-real baseline floor:** Two disjoint sets of $4{,}059$ real sprites score $\text{FD} \approx 0.2$ (due to finite-sample covariance bias), $\widehat{\mathrm{MMD}}^2 \approx 0.000$, and precision/recall of $0.95$. Evaluating a second draw of latent codes changes FD by $\leq 0.2$.
-2. **Collapse vs. penalized training:** The collapsed unpenalized `NS` arm scores $\text{FD} \approx 64\text{--}72$ with $\text{recall} = 0.00$ and $\text{precision} \leq 0.07$. Adding $R_1 + R_2$ reduces FD by an order of magnitude ($\sim 3.5\text{--}5.5$) and raises precision to $\sim 0.35\text{--}0.4$ and recall to $\sim 0.4$.
-3. **Feature-space sensitivity (DCGAN vs. penalized backbone):** Even though the penalized backbone produces cleaner visual outlines and white backgrounds at $64 \times 64$, the 2015 DCGAN achieves a lower FD ($\sim 2$) and $\widehat{\mathrm{MMD}}^2$ in our $32 \times 32$ CIFAR-10 classifier features, where $2 \times 2$ downsampling smooths out DCGAN's high-frequency blotches. Feature-space metrics always reflect the invariance and resolution of their underlying feature network.
+1. **真实对真实的基线下界：** 两个互不相交的 $4{,}059$ 张真实精灵图集合得分为 $\text{FD} \approx 0.2$（由有限样本协方差偏差导致）、$\widehat{\mathrm{MMD}}^2 \approx 0.000$、精确率/召回率 $0.95$。换用第二批潜码评估会使 FD 变化 $\leq 0.2$。
+2. **塌缩与带惩罚训练的对比：** 塌缩的无惩罚 `NS` 分支得分为 $\text{FD} \approx 64\text{--}72$、$\text{recall} = 0.00$、$\text{precision} \leq 0.07$。加入 $R_1 + R_2$ 使 FD 降低一个数量级（$\sim 3.5\text{--}5.5$），精确率升至 $\sim 0.35\text{--}0.4$，召回率升至 $\sim 0.4$。
+3. **特征空间敏感性（DCGAN 与带惩罚骨干网络的对比）：** 尽管带惩罚的骨干网络在 $64 \times 64$ 下产生更干净的视觉轮廓和白色背景，但在我们 $32 \times 32$ 的 CIFAR-10 分类器特征下，2015 年的 DCGAN 取得了更低的 FD（$\sim 2$）和 $\widehat{\mathrm{MMD}}^2$，因为 $2 \times 2$ 下采样抹平了 DCGAN 的高频斑块。特征空间指标始终反映其底层特征网络的不变性与分辨率。
 
-## Latent Interpolation and Critic Overfitting
+## 潜空间插值与评价器过拟合
 
-### Latent Space Interpolation
+### 潜空间插值
 
-To check that the generator has learned a smooth mapping from latent codes to images rather than memorizing discrete templates, we linearly interpolate between 64 pairs of latent vectors, $z_t = (1 - t)z_0 + t z_1$ for $t \in [0, 1]$, and compare the generated images $G(z_t)$ against pixelwise cross-fades $(1 - t)G(z_0) + t G(z_1)$.
+为了检验生成器学到的是从潜码到图像的平滑映射而非记忆离散模板，我们在 64 对潜向量之间线性插值，即 $t \in [0, 1]$ 时的 $z_t = (1 - t)z_0 + t z_1$，并将生成的图像 $G(z_t)$ 与逐像素交叉淡入 $(1 - t)G(z_0) + t G(z_1)$ 比较。
 
 ```{.python .input #dcgan-latent-interpolation}
 %%tab pytorch
@@ -1099,25 +1099,25 @@ d2l.show_images([tile_images(x[:8].reshape(-1, 64, 64, 3), 8)
                 1, 2, titles=['latent walk', 'pixel cross-fade'], scale=4.5);
 ```
 
-The intermediate latent interpolants maintain the same feature precision ($\sim 0.35\text{--}0.38$) as random generator draws and transition smoothly in shape and color, whereas pixelwise cross-fades produce ghosted double exposures whose precision drops in half ($\sim 0.18\text{--}0.21$).
+中间的潜空间插值保持与随机生成抽样相同的特征精确率（$\sim 0.35\text{--}0.38$），并在形状和颜色上平滑过渡；而逐像素交叉淡入产生重影式的双重曝光，其精确率减半（$\sim 0.18\text{--}0.21$）。
 
-### Critic Overfitting and Non-Leaking Augmentation
+### 评价器过拟合与无泄漏增广
 
-With $1.6\text{M}$ parameters and $36{,}538$ training sprites, the critic sees each training image roughly 20 times over 12,000 steps. The penalized critics exhibit a very small train–holdout score gap ($+0.02$ to $+0.05$ compared to a real-versus-fake margin of $\sim 0.7$; Exercise :exref:`ex_dcgan-scale-free-overfitting-statistic`). On smaller datasets or longer runs, however, discriminator memorization can degrade FID :cite:`Karras.Aittala.Hellsten.ea.2020`. The standard remedy, Adaptive Discriminator Augmentation (ADA, :citet:`Karras.Aittala.Hellsten.ea.2020`) and DiffAugment :cite:`Zhao.Liu.Lin.ea.2020`, applies invertible, *non-leaking* augmentations to both real and generated images inside the gradient path (whereas augmenting only real images, like our horizontal flips, trains the generator to match the augmented distribution; Exercise :exref:`ex_dcgan-augmentation-leaks`).
+评价器有 $1.6\text{M}$ 个参数，训练精灵图有 $36{,}538$ 张，在 12,000 步中它大约把每张训练图像看 20 遍。带惩罚的评价器表现出非常小的训练–保留分数差距（$+0.02$ 到 $+0.05$，而真实对生成的分差约为 $\sim 0.7$；练习 :exref:`ex_dcgan-scale-free-overfitting-statistic`）。然而在更小的数据集或更长的训练中，判别器的记忆化会使 FID 变差 :cite:`Karras.Aittala.Hellsten.ea.2020`。标准补救措施——自适应判别器增广（ADA，:citet:`Karras.Aittala.Hellsten.ea.2020`）与 DiffAugment :cite:`Zhao.Liu.Lin.ea.2020`——在梯度路径内对真实和生成图像同时施加可逆的*无泄漏*增广（而只增广真实图像——如我们的水平翻转——会训练生成器去匹配增广后的分布；练习 :exref:`ex_dcgan-augmentation-leaks`）。
 
-## Summary
+## 小结
 
-DCGAN stabilizes convolutional adversarial training under the classic logistic loss through transposed and strided convolutions, batch normalization, small weight initialization ($\sigma = 0.02$), and Adam with $\beta_1 = 0.5$. Removing batch normalization and architectural stabilizers causes the unpenalized logistic loss to collapse completely, whereas adding zero-centered gradient penalties ($R_1 + R_2$) damps critic gradients by two orders of magnitude and allows a minimalist bilinear-resampling backbone to train reliably. Exponential moving averaging of the generator weights damps minimax oscillations further, provided batch-normalization running statistics are recalibrated when present. Finally, quantitative image evaluation compares real and generated feature clouds via Fréchet Distance (:eqref:`eq_gan_fid`), Kernel Inception Distance (:eqref:`eq_gan_kid`), and $K$-NN precision and recall, always calibrated against a real-versus-real finite-sample floor.
+DCGAN 通过转置卷积和带步幅的卷积、批量归一化、小方差权重初始化（$\sigma = 0.02$）以及 $\beta_1 = 0.5$ 的 Adam，在经典 logistic 损失下稳定了卷积对抗训练。去掉批量归一化和架构性稳定器会使无惩罚的 logistic 损失完全塌缩，而加入零中心梯度惩罚（$R_1 + R_2$）可将评价器梯度抑制两个数量级，使极简的双线性重采样骨干网络能够可靠训练。对生成器权重做指数加权移动平均可进一步抑制极小极大振荡，前提是在存在批量归一化时重新校准其运行统计量。最后，定量图像评估通过 Fréchet 距离（:eqref:`eq_gan_fid`）、Kernel Inception 距离（:eqref:`eq_gan_kid`）和 $K$-NN 精确率与召回率比较真实与生成的特征云，并始终以真实对真实的有限样本下界进行校准。
 
-## Exercises
+## 练习题
 
-1. **Gradient penalty weight and image resolution.** Because $\nabla_x D(x)$ has units of inverse length, the penalty weight $\gamma$ depends on image resolution and pixel scaling.
-    1. Let $U$ upsample a $64 \times 64$ image $x$ to $128 \times 128$ by replicating each pixel into a $2 \times 2$ block, and let $A$ average each $2 \times 2$ block so that $D' = D \circ A$ satisfies $D'(Ux) = D(x)$. Express $\|\nabla D'(Ux)\|^2$ in terms of $\|\nabla D(x)\|^2$, and find the penalty weight $\gamma'$ that makes the $128 \times 128$ penalty equal to the $64 \times 64$ penalty.
-    1. How must $\gamma$ be rescaled if pixel values are normalized to $[0, 1]$ instead of $[-1, 1]$?
-    1. Relate your result in (a) to the heuristic $\gamma \propto r^2 / B$ (for resolution $r$ and batch size $B$) used in StyleGAN2-ADA :cite:`Karras.Aittala.Hellsten.ea.2020`.
+1. **梯度惩罚权重与图像分辨率。** 由于 $\nabla_x D(x)$ 的量纲是长度的倒数，惩罚权重 $\gamma$ 取决于图像分辨率和像素缩放。
+    1. 设 $U$ 通过把每个像素复制成 $2 \times 2$ 块，将 $64 \times 64$ 图像 $x$ 上采样到 $128 \times 128$，并设 $A$ 对每个 $2 \times 2$ 块取平均，使 $D' = D \circ A$ 满足 $D'(Ux) = D(x)$。用 $\|\nabla D(x)\|^2$ 表示 $\|\nabla D'(Ux)\|^2$，并求使 $128 \times 128$ 惩罚等于 $64 \times 64$ 惩罚的惩罚权重 $\gamma'$。
+    1. 如果像素值归一化到 $[0, 1]$ 而非 $[-1, 1]$，$\gamma$ 应如何重新缩放？
+    1. 将你在 (a) 中得到的结果与 StyleGAN2-ADA :cite:`Karras.Aittala.Hellsten.ea.2020` 中使用的启发式 $\gamma \propto r^2 / B$（分辨率 $r$、批量大小 $B$）联系起来。
    :exlabel:`ex_dcgan-penalty-weight-resolution`
 
-1. [code] **Scale-free critic overfitting statistics.** To compare critic memorization across objectives with different score scales, :citet:`Karras.Aittala.Hellsten.ea.2020` define
+1. [code] **无尺度评价器过拟合统计量。** 为了在不同分数尺度的目标之间比较评价器的记忆化程度，:citet:`Karras.Aittala.Hellsten.ea.2020` 定义
 
    $$
    \begin{aligned}
@@ -1126,34 +1126,34 @@ DCGAN stabilizes convolutional adversarial training under the classic logistic l
    \end{aligned}
    $$
 
-    1. Show that $r_v$ is invariant to positive affine transformations $D \mapsto aD + c$ ($a > 0$), whereas the raw gap $\mathbb{E}[D_{\textrm{train}}] - \mathbb{E}[D_{\textrm{holdout}}]$ scales with $a$ and $r_t$ depends on the shift $c$.
-    1. For a shift-invariant pairing critic, under what transformations of $D$ is $\mathbb{E}[\operatorname{sign}(D_{\textrm{train}} - D_{\textrm{holdout}})]$ invariant, and what value does it take when training and held-out scores have identical distributions?
-    1. Modify `train_arm` to return `net_D` and compute $r_v$ and $\mathbb{E}[\operatorname{sign}(D_{\textrm{train}} - D_{\textrm{holdout}})]$ across 1,024 images for each of the three arms.
+    1. 证明 $r_v$ 对正仿射变换 $D \mapsto aD + c$（$a > 0$）不变，而原始差距 $\mathbb{E}[D_{\textrm{train}}] - \mathbb{E}[D_{\textrm{holdout}}]$ 随 $a$ 缩放，$r_t$ 依赖于平移量 $c$。
+    1. 对于平移不变的配对评价器，$\mathbb{E}[\operatorname{sign}(D_{\textrm{train}} - D_{\textrm{holdout}})]$ 在 $D$ 的哪些变换下不变？当训练分数与保留分数具有完全相同的分布时它取什么值？
+    1. 修改 `train_arm` 使其返回 `net_D`，并在 1,024 张图像上为三个分支分别计算 $r_v$ 和 $\mathbb{E}[\operatorname{sign}(D_{\textrm{train}} - D_{\textrm{holdout}})]$。
    :exlabel:`ex_dcgan-scale-free-overfitting-statistic`
 
-1. [code] **Finite-sample bias of FID versus KID.**
-    1. Compute the real-versus-real FD and $\widehat{\mathrm{MMD}}^2$ between two disjoint sets of $n$ training sprites for $n \in \{250, 500, 1000, 2000, 4059\}$ across five random splits each.
-    1. Fit a linear regression of FD against $1/n$ and extrapolate to $1/n \to 0$ (:citet:`Chong.Forsyth.2020`). How large is the finite-sample bias at $n = 500$ and $n = 4{,}059$?
-    1. Repeat the $1/n$ linear fit for the `RpGAN + R1 + R2` generator against held-out sprites. Because the $1/n$ slope depends on the generator's feature covariance, explain how finite-sample bias at small $n$ can reverse the ranking of two generators.
+1. [code] **FID 与 KID 的有限样本偏差。**
+    1. 对 $n \in \{250, 500, 1000, 2000, 4059\}$，在五个随机划分上分别计算两个互不相交的 $n$ 张训练精灵图集合之间的真实对真实 FD 和 $\widehat{\mathrm{MMD}}^2$。
+    1. 将 FD 对 $1/n$ 做线性回归并外推到 $1/n \to 0$（:citet:`Chong.Forsyth.2020`）。$n = 500$ 和 $n = 4{,}059$ 时的有限样本偏差有多大？
+    1. 对 `RpGAN + R1 + R2` 生成器相对保留精灵图重复 $1/n$ 线性拟合。由于 $1/n$ 斜率取决于生成器的特征协方差，解释小 $n$ 时的有限样本偏差如何逆转两个生成器的排序。
    :exlabel:`ex_dcgan-measure-finite-sample-bias`
 
-1. [code] **Weight initialization and mode collapse.** ● Define sample diversity as the mean pairwise feature distance of generated images on `z_show` divided by the mean pairwise feature distance of 64 held-out sprites.
-    1. Log sample diversity and $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$ every 500 steps over 5,000 steps for the unpenalized `NS` arm under He fan-in initialization and under $\mathcal{N}(0, \sigma^2)$ initialization with $\sigma \in \{0.01, 0.02, 0.05\}$. Does the spike in critic gradient norm precede the drop in diversity?
-    1. Repeat the fan-in run across three seeds and measure how much the collapse step varies from seed to seed.
+1. [code] **权重初始化与模式塌缩。** ● 将样本多样性定义为 `z_show` 上生成图像的平均成对特征距离除以 64 张保留精灵图的平均成对特征距离。
+    1. 对无惩罚 `NS` 分支，在 He 扇入初始化以及 $\sigma \in \{0.01, 0.02, 0.05\}$ 的 $\mathcal{N}(0, \sigma^2)$ 初始化下，在 5,000 步内每 500 步记录一次样本多样性和 $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$。评价器梯度范数的尖峰是否先于多样性的下降出现？
+    1. 在三个种子上重复扇入初始化的运行，测量塌缩发生的步数在种子之间变化多大。
    :exlabel:`ex_dcgan-rerun-arm-classic-loss`
 
-1. **Moments captured by FID and KID.** ●
-    1. Expand the cubic KID kernel $k(u, v) = (u^\top v / d + 1)^3$ via the binomial theorem to show that the population $\mathrm{MMD}^2(p, q)$ equals
+1. **FID 与 KID 捕获的矩。** ●
+    1. 用二项式定理展开 KID 的三次核 $k(u, v) = (u^\top v / d + 1)^3$，证明总体 $\mathrm{MMD}^2(p, q)$ 等于
 
        $$\sum_{j=1}^{3} \binom{3}{j} d^{-j}\, \big\| \mathbb{E}_p[u^{\otimes j}] - \mathbb{E}_q[u^{\otimes j}] \big\|_F^2,$$
 
-       and thus compares the first three moments of the feature distribution.
-    1. In 1D ($d = 1$), compute the population FID and cubic-kernel $\mathrm{MMD}^2$ between $p = \mathcal{N}(0, 1)$ and (i) a shifted exponential distribution $X - 1$ with $X \sim \textrm{Exp}(1)$ (mean $0$, variance $1$, skewness $2$), and (ii) the symmetric mixture $\tfrac12\mathcal{N}(-a, 1 - a^2) + \tfrac12\mathcal{N}(a, 1 - a^2)$ ($0 < a < 1$).
+       从而比较了特征分布的前三阶矩。
+    1. 在一维（$d = 1$）情形下，计算 $p = \mathcal{N}(0, 1)$ 与以下分布之间的总体 FID 和三次核 $\mathrm{MMD}^2$：(i) 平移指数分布 $X - 1$，其中 $X \sim \textrm{Exp}(1)$（均值 $0$、方差 $1$、偏度 $2$）；(ii) 对称混合分布 $\tfrac12\mathcal{N}(-a, 1 - a^2) + \tfrac12\mathcal{N}(a, 1 - a^2)$（$0 < a < 1$）。
    :exlabel:`ex_dcgan-moments-fid-kid`
 
-1. **Non-leaking data augmentations.** ● Let $F$ be the horizontal flip operator and $T_\rho r = (1 - \rho)r + \rho\,F_\# r$ be the distribution obtained by flipping samples from $r$ with probability $\rho$.
-    1. When only real images are flipped with $\rho = \tfrac12$ (as in `sample_real`), the generator is trained toward $T_{1/2} p$. If a fraction $\alpha$ of true sprites face left without a right-facing counterpart, what fraction of samples from an optimal generator will face right?
-    1. When $T_\rho$ is applied to both real and generated images inside the critic, use $F^2 = I$ to show that $T_\rho q = T_\rho p \implies q = p$ whenever $\rho \neq \tfrac12$ (*non-leaking*, :citet:`Karras.Aittala.Hellsten.ea.2020`), whereas at $\rho = \tfrac12$ any distribution sharing the flip-symmetrized density of $p$ is indistinguishable from $p$.
+1. **无泄漏数据增广。** ● 设 $F$ 为水平翻转算子，$T_\rho r = (1 - \rho)r + \rho\,F_\# r$ 为以概率 $\rho$ 翻转 $r$ 中样本所得到的分布。
+    1. 当只以 $\rho = \tfrac12$ 翻转真实图像时（如 `sample_real` 中那样），生成器会朝 $T_{1/2} p$ 训练。如果比例为 $\alpha$ 的真实精灵图朝左且没有朝右的对应图，那么最优生成器的样本中朝右的比例是多少？
+    1. 当 $T_\rho$ 在评价器内部同时作用于真实和生成图像时，利用 $F^2 = I$ 证明：只要 $\rho \neq \tfrac12$，就有 $T_\rho q = T_\rho p \implies q = p$（*无泄漏*，:citet:`Karras.Aittala.Hellsten.ea.2020`）；而在 $\rho = \tfrac12$ 时，任何共享 $p$ 的翻转对称化密度的分布都与 $p$ 不可区分。
    :exlabel:`ex_dcgan-augmentation-leaks`
 
 [Discussions](https://d2l.discourse.group/t/36812)
@@ -1164,20 +1164,20 @@ DCGAN stabilizes convolutional adversarial training under the classic logistic l
 ::: {.cover}
 [Dive into Deep Learning · §16.5]{.kicker}
 
-Deep Convolutional GANs and Architectural Stabilization<br>**transposed convolutions · DCGAN conventions · EMA & BatchNorm recalibration · normalization-free R3GAN backbone · FID, KID & precision/recall**
+Deep Convolutional GANs and Architectural Stabilization<br>**转置卷积 · DCGAN 约定 · EMA 与批量归一化重校准 · 无归一化 R3GAN 骨干网络 · FID、KID 与精确率/召回率**
 :::
 :::
 
-::: {.slide title="Scaling from Flat Vectors to 64×64 RGB Images"}
-[Motivation]{.kicker}
+::: {.slide title="从扁平向量到 64×64 RGB 图像的扩展"}
+[动机]{.kicker}
 
-Dense MLP generators (§{sec_basic_gan}) ignore 2D locality and gave grainy $28 \times 28$ silhouettes; $64 \times 64$ RGB is harder:
+稠密 MLP 生成器（§{sec_basic_gan}）忽略二维局部性，给出了粗糙的 $28 \times 28$ 剪影；$64 \times 64$ RGB 更难：
 
 ::: {.cols .vc}
 ::: {.col}
-- **High-dimensional spatial synthesis:** A $64 \times 64$ RGB image contains $3 \times 64 \times 64 = 12{,}288$ correlated pixel values generated from a $100$-dimensional latent draw $z \sim \mathcal{N}(0, I_{100})$.
-- **Benchmark dataset ($40{,}597$ Pokémon sprites):** Resized to $64 \times 64$ and scaled to $[-1, 1]$, split into $36{,}538$ training sprites and $4{,}059$ held-out test sprites for quantitative evaluation.
-- **Two guiding questions:** (1) Do zero-centered gradient penalties ($R_1 + R_2$) replace BatchNorm and architectural stabilizers? (2) How do we score image fidelity and mode coverage without a likelihood?
+- **高维空间合成：** 一幅 $64 \times 64$ RGB 图像包含由 $100$ 维潜抽样 $z \sim \mathcal{N}(0, I_{100})$ 生成的 $3 \times 64 \times 64 = 12{,}288$ 个相关像素值。
+- **基准数据集（$40{,}597$ 张宝可梦精灵图）：** 缩放到 $64 \times 64$ 并归一化到 $[-1, 1]$，划分为 $36{,}538$ 张训练精灵图和 $4{,}059$ 张保留测试精灵图，用于定量评估。
+- **两个引导性问题：** (1) 零中心梯度惩罚（$R_1 + R_2$）能否取代批量归一化和架构性稳定器？(2) 在没有似然的情况下，如何为图像保真度和模式覆盖率打分？
 :::
 
 ::: {.col .fig}
@@ -1186,15 +1186,15 @@ Dense MLP generators (§{sec_basic_gan}) ignore 2D locality and gave grainy $28 
 :::
 :::
 
-::: {.slide title="Spatial Upsampling via Transposed Convolutions"}
-[Resolution Doubling]{.kicker}
+::: {.slide title="用转置卷积进行空间上采样"}
+[分辨率加倍]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$n_{\textrm{out}} = s(n - 1) + k - 2p$$
 
-- **Resolution doubling hierarchy:** Stage 1 ($k = 4, s = 1, p = 0$) projects $1 \times 1 \to 4 \times 4$; Stages 2–5 ($k = 4, s = 2, p = 1$) double spatial width across $4 \to 8 \to 16 \to 32 \to 64$.
-- **Checkerboard overlap pitfall (Odena et al., 2016):** When kernel size $k$ is not divisible by stride $s$ (e.g., $k = 3, s = 2$), adjacent output pixels receive alternating overlap counts ($2, 1, 2, 1$), imprinting checkerboard artifacts.
+- **分辨率加倍层级：** 阶段 1（$k = 4, s = 1, p = 0$）将 $1 \times 1$ 投影为 $4 \times 4$；阶段 2–5（$k = 4, s = 2, p = 1$）在 $4 \to 8 \to 16 \to 32 \to 64$ 上将空间宽度加倍。
+- **棋盘重叠陷阱（Odena 等，2016）：** 当卷积核大小 $k$ 不被步幅 $s$ 整除时（如 $k = 3, s = 2$），相邻输出像素获得交替的重叠计数（$2, 1, 2, 1$），留下棋盘状伪影。
 :::
 
 ::: {.col .fig}
@@ -1203,16 +1203,16 @@ $$n_{\textrm{out}} = s(n - 1) + k - 2p$$
 :::
 :::
 
-::: {.slide title="The 2015 DCGAN Architecture and Stabilizers"}
-[Architectural Conventions]{.kicker}
+::: {.slide title="2015 年 DCGAN 架构与稳定器"}
+[架构约定]{.kicker}
 
-Radford, Metz, and Chintala (2015) stabilized the unpenalized non-saturating logistic loss via five architectural conventions:
+Radford、Metz 和 Chintala（2015）通过五条架构约定稳定了无惩罚的非饱和 logistic 损失：
 
 ::: {.cols .vc}
 ::: {.col}
-1. **All-convolutional hierarchy:** Replace all pooling and fully connected layers with transposed convolutions in $G$ ($512 \to 256 \to 128 \to 64 \to 3$) and strided convolutions in $D$.
-2. **Batch normalization:** Normalize activations after every convolution *except* the generator output layer and the discriminator input block.
-3. **Activations, initialization & Adam:** ReLU + output $\tanh$ in $G$; leaky ReLU ($\text{slope} = 0.2$) throughout $D$; weights drawn from $\mathcal{N}(0, 0.02^2)$; Adam with reduced momentum $\beta_1 = 0.5$.
+1. **全卷积层级：** 在 $G$ 中用转置卷积（$512 \to 256 \to 128 \to 64 \to 3$）、在 $D$ 中用带步幅的卷积取代所有汇聚层和全连接层。
+2. **批量归一化：** 在每次卷积之后归一化激活，*但*生成器输出层和判别器输入块除外。
+3. **激活、初始化与 Adam：** $G$ 中用 ReLU + 输出 $\tanh$；$D$ 中全程用 leaky ReLU（$\text{slope} = 0.2$）；权重取自 $\mathcal{N}(0, 0.02^2)$；Adam 使用减小的动量 $\beta_1 = 0.5$。
 :::
 
 ::: {.col .fig .big}
@@ -1221,8 +1221,8 @@ Radford, Metz, and Chintala (2015) stabilized the unpenalized non-saturating log
 :::
 :::
 
-::: {.slide title="Implementing DCGAN Generator and Critic Blocks" only="pytorch"}
-[Code Construction]{.kicker}
+::: {.slide title="实现 DCGAN 生成器与评价器块" only="pytorch"}
+[代码构建]{.kicker}
 
 ::: {.cols}
 ::: {.col}
@@ -1235,41 +1235,41 @@ Radford, Metz, and Chintala (2015) stabilized the unpenalized non-saturating log
 :::
 :::
 
-::: {.slide title="Implementing DCGAN Generator and Critic Blocks" only="jax"}
-[Code Construction]{.kicker}
+::: {.slide title="实现 DCGAN 生成器与评价器块" only="jax"}
+[代码构建]{.kicker}
 
-DCGAN's initialization: kernels from $\mathcal{N}(0, 0.02^2)$, BatchNorm scales from $\mathcal{N}(1, 0.02^2)$, and running averages that decay at $0.9$:
+DCGAN 的初始化：卷积核取自 $\mathcal{N}(0, 0.02^2)$，批量归一化缩放取自 $\mathcal{N}(1, 0.02^2)$，运行平均以 $0.9$ 衰减：
 
 @-dcgan-generator-1[1-9]
 :::
 
-::: {.slide title="Implementing DCGAN Generator and Critic Blocks (cont.)" only="jax"}
-[Code Construction]{.kicker}
+::: {.slide title="实现 DCGAN 生成器与评价器块（续）" only="jax"}
+[代码构建]{.kicker}
 
-The generator block upsamples with a transposed convolution; the critic block downsamples with a strided one:
+生成器块用转置卷积上采样；评价器块用带步幅的卷积下采样：
 
 @-dcgan-generator-1[11-]
 :::
 
-::: {.slide title="Implementing DCGAN Generator and Critic Blocks (networks)" only="jax"}
-[Code Construction]{.kicker}
+::: {.slide title="实现 DCGAN 生成器与评价器块（网络）" only="jax"}
+[代码构建]{.kicker}
 
-Stacking the blocks maps a 100-dimensional latent to a $64 \times 64$ RGB image and back to a single score:
+堆叠这些块将 100 维潜向量映射为 $64 \times 64$ 的 RGB 图像，并映射回单个分数：
 
 @dcgan-generator-3
 :::
 
-::: {.slide title="EMA Weight Averaging and BatchNorm Recalibration" only="pytorch"}
-[Damping Rotational Orbits]{.kicker}
+::: {.slide title="EMA 权重平均与批量归一化重校准" only="pytorch"}
+[阻尼旋转轨道]{.kicker}
 
-Because minimax gradient iterates orbit around equilibrium (§{sec_gan_convergence}), their center of mass sits closer to the solution than the last iterate. We therefore sample from an **exponential moving average (EMA)** of the generator parameters:
+由于极小极大梯度迭代围绕均衡点旋转（§{sec_gan_convergence}），它们的质心比最后一次迭代更靠近解。因此我们从生成器参数的**指数加权移动平均（EMA）**中采样：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Half-life parameterization ($n_{1/2}$ steps, $\beta = 2^{-1/n_{1/2}}$):**
+- **半衰期参数化（$n_{1/2}$ 步，$\beta = 2^{-1/n_{1/2}}$）：**
   $$\bar{\theta} \leftarrow \beta\,\bar{\theta} + (1 - \beta)\,\theta$$
-  We set the half-life to $32{,}000$ images ($n_{1/2} = 125$ steps at batch size $256$; $500$ steps at batch size $64$).
-- **Pitfall: Stale BatchNorm statistics:** Copying running mean/variance buffers from the live network mismatches the averaged weights $\bar{\theta}$. After training, we run $100$ fresh forward batches in `train()` mode ($0.9^{100} \approx 3 \times 10^{-5}$) to recalibrate BatchNorm buffers for $\bar{\theta}$.
+  我们将半衰期设为 $32{,}000$ 张图像（批量大小 $256$ 时为 $n_{1/2} = 125$ 步；批量大小 $64$ 时为 $500$ 步）。
+- **陷阱：陈旧的批量归一化统计量：** 从在线网络复制运行均值/方差缓冲区会与平均后的权重 $\bar{\theta}$ 不匹配。训练结束后，我们在 `train()` 模式下运行 $100$ 个新的前向批次（$0.9^{100} \approx 3 \times 10^{-5}$），为 $\bar{\theta}$ 重校准批量归一化缓冲区。
 :::
 
 ::: {.col .fig}
@@ -1278,17 +1278,17 @@ Because minimax gradient iterates orbit around equilibrium (§{sec_gan_convergen
 :::
 :::
 
-::: {.slide title="EMA Weight Averaging and BatchNorm Recalibration" only="jax"}
-[Damping Rotational Orbits]{.kicker}
+::: {.slide title="EMA 权重平均与批量归一化重校准" only="jax"}
+[阻尼旋转轨道]{.kicker}
 
-Because minimax gradient iterates orbit around equilibrium (§{sec_gan_convergence}), their center of mass sits closer to the solution than the last iterate. We therefore sample from an **exponential moving average (EMA)** of the generator parameters:
+由于极小极大梯度迭代围绕均衡点旋转（§{sec_gan_convergence}），它们的质心比最后一次迭代更靠近解。因此我们从生成器参数的**指数加权移动平均（EMA）**中采样：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Half-life parameterization ($n_{1/2}$ steps, $\beta = 2^{-1/n_{1/2}}$):**
+- **半衰期参数化（$n_{1/2}$ 步，$\beta = 2^{-1/n_{1/2}}$）：**
   $$\bar{\theta} \leftarrow \beta\,\bar{\theta} + (1 - \beta)\,\theta$$
-  We set the half-life to $32{,}000$ images ($n_{1/2} = 125$ steps at batch size $256$; $500$ steps at batch size $64$).
-- **Pitfall: Stale BatchNorm statistics:** Copying running mean/variance buffers from the live network mismatches the averaged weights $\bar{\theta}$. After training, we run $100$ fresh forward batches in `train()` mode ($0.9^{100} \approx 3 \times 10^{-5}$) to recalibrate BatchNorm buffers for $\bar{\theta}$.
+  我们将半衰期设为 $32{,}000$ 张图像（批量大小 $256$ 时为 $n_{1/2} = 125$ 步；批量大小 $64$ 时为 $500$ 步）。
+- **陷阱：陈旧的批量归一化统计量：** 从在线网络复制运行均值/方差缓冲区会与平均后的权重 $\bar{\theta}$ 不匹配。训练结束后，我们在 `train()` 模式下运行 $100$ 个新的前向批次（$0.9^{100} \approx 3 \times 10^{-5}$），为 $\bar{\theta}$ 重校准批量归一化缓冲区。
 :::
 
 ::: {.col .fig}
@@ -1297,25 +1297,25 @@ Because minimax gradient iterates orbit around equilibrium (§{sec_gan_convergen
 :::
 :::
 
-::: {.slide title="EMA Weight Averaging and BatchNorm Recalibration (cont.)" only="jax"}
-[Damping Rotational Orbits]{.kicker}
+::: {.slide title="EMA 权重平均与批量归一化重校准（续）" only="jax"}
+[阻尼旋转轨道]{.kicker}
 
-`average` is one compiled update: it moves every parameter of the copy toward the live model and copies the other state, such as BatchNorm statistics:
+`average` 是一次编译后的更新：它把副本的每个参数移向在线模型，并复制其他状态，例如批量归一化统计量：
 
 @dcgan-training-with-the-classic-loss-4[13-]
 :::
 
-::: {.slide title="DCGAN Training Results on Pokémon Sprites"}
-[20-Epoch Baseline]{.kicker}
+::: {.slide title="DCGAN 在宝可梦精灵图上的训练结果"}
+[20 轮基线]{.kicker}
 
-Training DCGAN for $20$ epochs ($2{,}840$ steps at batch size $256$, $\text{lr} = 2 \times 10^{-4}, \beta_1 = 0.5$) with the classic non-saturating logistic loss produces recognizable, diverse sprites:
+用经典非饱和 logistic 损失将 DCGAN 训练 $20$ 轮（批量大小 $256$ 下共 $2{,}840$ 步，$\text{lr} = 2 \times 10^{-4}, \beta_1 = 0.5$）得到可辨认、多样的精灵图：
 
 ::: {.cols .vc}
 ::: {.col}
 @!dcgan-training-with-the-classic-loss-2
 
-- **Visual inspection:** Generated sprites exhibit diverse silhouettes and color palettes on white backgrounds, though with high-frequency blotchy textures.
-- **Sub-equilibrium critic loss:** Even though `loss_D` ($\sim 0.25\text{--}0.45$) remains well below the random-guessing level $2\log 2 \approx 1.39$, batch normalization and $\mathcal{N}(0, 0.02^2)$ initialization prevent mode collapse.
+- **目视检查：** 生成的精灵图在白色背景上呈现多样的轮廓与配色，不过纹理带有高频斑块。
+- **低于均衡的评价器损失：** 尽管 `loss_D`（$\sim 0.25\text{--}0.45$）始终远低于随机猜测水平 $2\log 2 \approx 1.39$，批量归一化和 $\mathcal{N}(0, 0.02^2)$ 初始化防止了模式塌缩。
 :::
 
 ::: {.col .fig}
@@ -1324,15 +1324,15 @@ Training DCGAN for $20$ epochs ($2{,}840$ steps at batch size $256$, $\text{lr} 
 :::
 :::
 
-::: {.slide title="Why Strip BatchNorm? The R3GAN Minimalist Backbone"}
-[From Heuristics to Penalized Objectives]{.kicker}
+::: {.slide title="为什么去掉批量归一化？R3GAN 极简骨干网络"}
+[从启发式到带惩罚的目标]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why remove BatchNorm for $R_1 + R_2$?** Batch normalization couples all samples in a minibatch, which invalidates the independent per-sample input gradients $\nabla_{x_i} D(x_i)$ penalized by $R_1$ and $R_2$.
-- **Minimalist normalization-free architecture (inspired by R3GAN, Huang et al., 2024):**
-  - **Bilinear resampling + $3 \times 3$ convolutions:** Replaces $4 \times 4$ transposed/strided convolutions to avoid checkerboard artifacts.
-  - **No normalization layers & no output $\tanh$:** Both $G$ ($2.8\text{M}$ params, starting from a learned $4 \times 4 \times 128$ constant + projected $z$) and $D$ ($1.6\text{M}$ params) use leaky ReLU ($\text{slope} = 0.2$) with He fan-in initialization $\mathrm{Var}(w) = \frac{2}{(1 + 0.2^2)\,n_{\mathrm{in}}}$.
+- **为什么 $R_1 + R_2$ 要移除批量归一化？** 批量归一化耦合小批量中的所有样本，使 $R_1$ 和 $R_2$ 惩罚的独立逐样本输入梯度 $\nabla_{x_i} D(x_i)$ 失效。
+- **极简无归一化架构（受 R3GAN 启发，Huang 等，2024）：**
+  - **双线性重采样 + $3 \times 3$ 卷积：** 取代 $4 \times 4$ 转置/带步幅卷积，避免棋盘伪影。
+  - **无归一化层且无输出 $\tanh$：** $G$（$2.8\text{M}$ 参数，从可学习的 $4 \times 4 \times 128$ 常量 + 投影后的 $z$ 出发）和 $D$（$1.6\text{M}$ 参数）均使用斜率 $0.2$ 的 leaky ReLU，配合 He 扇入初始化 $\mathrm{Var}(w) = \frac{2}{(1 + 0.2^2)\,n_{\mathrm{in}}}$。
 :::
 
 ::: {.col .fig}
@@ -1341,12 +1341,12 @@ Training DCGAN for $20$ epochs ($2{,}840$ steps at batch size $256$, $\text{lr} 
 :::
 :::
 
-::: {.slide title="Implementing the Normalization-Free Generator" layout="tight"}
-[Code Architecture]{.kicker}
+::: {.slide title="实现无归一化生成器" layout="tight"}
+[代码架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **4×4 stem + 4 bilinear stages:** Concatenates a learned $4 \times 4 \times 128$ constant tensor with a projected latent vector and upsamples via bilinear resampling + $3 \times 3$ convolutions + leaky ReLU:
+- **4×4 主干 + 4 个双线性阶段：** 将可学习的 $4 \times 4 \times 128$ 常量张量与投影后的潜向量拼接，并通过双线性重采样 + $3 \times 3$ 卷积 + leaky ReLU 进行上采样：
 
 :::
 
@@ -1356,19 +1356,19 @@ Training DCGAN for $20$ epochs ($2{,}840$ steps at batch size $256$, $\text{lr} 
 :::
 :::
 
-::: {.slide title="Implementing the Normalization-Free Generator (Code)" layout="tight"}
-[Code Architecture]{.kicker}
+::: {.slide title="实现无归一化生成器（代码）" layout="tight"}
+[代码架构]{.kicker}
 
 @dcgan-a-modern-minimal-backbone-1
 
 :::
 
-::: {.slide title="Implementing the Normalization-Free Critic" layout="tight"}
-[Code Architecture]{.kicker}
+::: {.slide title="实现无归一化评价器" layout="tight"}
+[代码架构]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Independent batch rows:** Mirrors $G$ with four stages of $3 \times 3$ convolution, leaky ReLU, and bilinear downsampling down to a $4 \times 4$ feature map $\phi(x)$ without BatchNorm:
+- **独立的批量行：** 镜像 $G$ 的结构，使用四个 $3 \times 3$ 卷积、leaky ReLU 与双线性下采样阶段，在不使用 BatchNorm 的情况下降到 $4 \times 4$ 特征图 $\phi(x)$：
 
 :::
 
@@ -1378,36 +1378,36 @@ Training DCGAN for $20$ epochs ($2{,}840$ steps at batch size $256$, $\text{lr} 
 :::
 :::
 
-::: {.slide title="Implementing the Normalization-Free Critic (Code)" layout="tight"}
-[Code Architecture]{.kicker}
+::: {.slide title="实现无归一化评价器（代码）" layout="tight"}
+[代码架构]{.kicker}
 
 @-dcgan-a-modern-minimal-backbone-2
 
 :::
 
-::: {.slide title="A Controlled Three-Arm Objective Ablation"}
-[Experimental Design]{.kicker}
+::: {.slide title="受控的三臂目标消融"}
+[实验设计]{.kicker}
 
-We train the normalization-free backbone three times from identical initial weights (Adam $\beta_1 = 0$, $\beta_2 = 0.99$, $\text{lr} = 2 \times 10^{-4}$, batch size $64$, horizontal flips, EMA half-life $500$ steps), changing one objective ingredient at a time:
+我们从相同的初始权重出发，将无归一化骨干网络训练三次（Adam $\beta_1 = 0$、$\beta_2 = 0.99$、$\text{lr} = 2 \times 10^{-4}$、批量大小 $64$、水平翻转、EMA 半衰期 $500$ 步），每次只改变一个目标函数成分：
 
-| Experimental Arm | Critic Loss $L(D)$ | Gradient Penalty $\frac{\gamma}{2}(R_1 + R_2)$ | Training Steps | Hypothesis Tested |
+| 实验臂 | 评价器损失 $L(D)$ | 梯度惩罚 $\frac{\gamma}{2}(R_1 + R_2)$ | 训练步数 | 检验的假设 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`NS`** | Classic logistic (`gan_loss_D`) | $\gamma = 0$ (none) | $6{,}000$ | Does the plain backbone train without BatchNorm or penalties? |
-| **`NS + R1 + R2`** | Classic logistic (`gan_loss_D`) | $\gamma = 10$ | $12{,}000$ | Do zero-centered penalties $R_1 + R_2$ replace BatchNorm? |
-| **`RpGAN + R1 + R2`** | Relativistic pairing (`rpgan_loss_D`) | $\gamma = 10$ | $12{,}000$ | Does pairwise ranking improve upon penalized classic log loss? |
+| **`NS`** | 经典 logistic（`gan_loss_D`） | $\gamma = 0$（无） | $6{,}000$ | 普通骨干网络能否在没有 BatchNorm 或惩罚的情况下训练？ |
+| **`NS + R1 + R2`** | 经典 logistic（`gan_loss_D`） | $\gamma = 10$ | $12{,}000$ | 零中心惩罚 $R_1 + R_2$ 能否取代 BatchNorm？ |
+| **`RpGAN + R1 + R2`** | 相对配对（`rpgan_loss_D`） | $\gamma = 10$ | $12{,}000$ | 成对排序能否优于带惩罚的经典 log 损失？ |
 
 @!dcgan-loss-a-b-on-one-backbone-2
 :::
 
-::: {.slide title="Critic Steepness, Pair Accuracy, and Rank Weights" layout="tight"}
-[Training Dynamics Traces]{.kicker}
+::: {.slide title="评价器陡峭度、成对准确率与排序权重" layout="tight"}
+[训练动态轨迹]{.kicker}
 
-Logging $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$, pairwise ranking accuracy $\hat{P}(D(x) > D(x'))$, and the relativistic rank weight $w_{\mathrm{Rp}} = \mathbb{E}[\sigma(D(x') - D(x))]$ every $250$ steps explains why the unpenalized run collapses:
+每隔 $250$ 步记录 $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$、成对排序准确率 $\hat{P}(D(x) > D(x'))$ 以及相对排序权重 $w_{\mathrm{Rp}} = \mathbb{E}[\sigma(D(x') - D(x))]$，可以解释无惩罚训练为何塌缩：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Critic steepness ($\mathbb{E}_x\|\nabla_x D\|^2$, left):** Without $R_1 + R_2$, critic gradient norm climbs $100\times$ higher ($1\text{--}8$ vs. $\sim 0.01$ for both penalized arms).
-- **Accuracy vs. rank weight (middle & right):** All three critics order $> 90\%$ of pairs correctly, so ranking accuracy alone does not warn of collapse. However, the unpenalized critic drives $w_{\mathrm{Rp}}$ below $0.15$, whereas penalized critics maintain a small logit margin ($w_{\mathrm{Rp}} \in [0.25, 0.40]$, median difference $\approx 0.7$).
+- **评价器陡峭度（$\mathbb{E}_x\|\nabla_x D\|^2$，左）：** 没有 $R_1 + R_2$ 时，评价器梯度范数高出 $100\times$（$1\text{--}8$，而两个带惩罚实验臂均约为 $\sim 0.01$）。
+- **准确率与排序权重（中、右）：** 三个评价器都能正确排序超过 $90\%$ 的样本对，因此单看排序准确率无法预警塌缩。然而，无惩罚评价器把 $w_{\mathrm{Rp}}$ 压到 $0.15$ 以下，而带惩罚评价器维持较小的 logit 间隔（$w_{\mathrm{Rp}} \in [0.25, 0.40]$，中位差 $\approx 0.7$）。
 :::
 
 ::: {.col}
@@ -1416,78 +1416,78 @@ Logging $\mathbb{E}_x[\|\nabla_x D(x)\|^2]$, pairwise ranking accuracy $\hat{P}(
 :::
 :::
 
-::: {.slide title="Visual Comparison: Penalties Prevent Collapse"}
-[Generated Sprite Grids]{.kicker}
+::: {.slide title="视觉对比：惩罚防止塌缩"}
+[生成的精灵图网格]{.kicker}
 
-Evaluating all four EMA generators on the same $64$ latent vectors `z_show`:
+在相同的 $64$ 个潜向量 `z_show` 上评估全部四个 EMA 生成器：
 
 @!dcgan-loss-a-b-on-one-backbone-3
 
-- Without BatchNorm or $R_1 + R_2$, the unpenalized `NS` arm collapses completely to a uniform gray texture, whereas both penalized arms (`NS + R1 + R2` and `RpGAN + R1 + R2`) produce crisp, diverse sprite silhouettes on clean white backgrounds.
+- 没有 BatchNorm 或 $R_1 + R_2$ 时，无惩罚的 `NS` 实验臂完全塌缩为均匀的灰色纹理，而两个带惩罚实验臂（`NS + R1 + R2` 与 `RpGAN + R1 + R2`）在干净的白色背景上生成清晰、多样的精灵轮廓。
 :::
 
-::: {.slide title="Feature-Space Evaluation: FID and KID" layout="tight"}
-[Quantitative Quality Metrics]{.kicker}
+::: {.slide title="特征空间评估：FID 与 KID" layout="tight"}
+[定量质量指标]{.kicker}
 
-To compare generators quantitatively, we embed real and generated images through a pretrained feature extractor $\phi(x) \in \mathbb{R}^d$ and compute closed-form distances between the feature distributions:
+为了定量比较生成器，我们通过预训练特征提取器 $\phi(x) \in \mathbb{R}^d$ 嵌入真实图像与生成图像，并计算特征分布之间的闭式距离：
 
-- **Fréchet Inception Distance (FID; Heusel et al., 2017):** Fits Gaussians $\mathcal{N}(\mu_p, \Sigma_p)$ and $\mathcal{N}(\mu_q, \Sigma_q)$ to the real and generated features and computes their squared $W_2$ distance:
+- **Fréchet Inception Distance（FID；Heusel 等，2017）：** 对真实特征与生成特征分别拟合高斯 $\mathcal{N}(\mu_p, \Sigma_p)$ 与 $\mathcal{N}(\mu_q, \Sigma_q)$，并计算其平方 $W_2$ 距离：
   $$\mathrm{FID} = \|\mu_p - \mu_q\|^2 + \operatorname{tr}\!\Big(\Sigma_p + \Sigma_q - 2\big(\Sigma_p^{1/2}\Sigma_q\Sigma_p^{1/2}\big)^{1/2}\Big)$$
-  Captures first two moments; exhibits positive $O(1/n)$ finite-sample covariance bias.
-- **Kernel Inception Distance (KID; Bińkowski et al., 2018):** Unbiased $\widehat{\mathrm{MMD}}^2$ with cubic polynomial kernel $k(u, v) = (u^\top v / d + 1)^3$ (compares up to 3rd moments; unbiased at any sample size $n$).
+  捕获前两阶矩；存在正的 $O(1/n)$ 有限样本协方差偏差。
+- **Kernel Inception Distance（KID；Bińkowski 等，2018）：** 使用三次多项式核 $k(u, v) = (u^\top v / d + 1)^3$ 的无偏 $\widehat{\mathrm{MMD}}^2$（比较至三阶矩；对任意样本量 $n$ 均无偏）。
 :::
 
-::: {.slide title="Feature-Space Evaluation: FID and KID (Code)" layout="tight"}
-[Quantitative Quality Metrics]{.kicker}
+::: {.slide title="特征空间评估：FID 与 KID（代码）" layout="tight"}
+[定量质量指标]{.kicker}
 
 @dcgan-measuring-sample-quality
 
 :::
 
-::: {.slide title="Fidelity vs. Coverage: k-NN Precision and Recall" layout="tight"}
-[k-NN Support Estimation]{.kicker}
+::: {.slide title="保真度与覆盖度：k-NN 精确率与召回率" layout="tight"}
+[k-NN 支撑集估计]{.kicker}
 
-A single distance like FID or KID conflates **poor sample fidelity** (unrealistic artifacts) with **poor mode coverage** (mode dropping). Kynkäänniemi et al. (2019) separate them using $K$-nearest-neighbor balls ($K = 3$) in feature space:
+诸如 FID 或 KID 的单一距离会把**样本保真度差**（不真实的伪影）与**模式覆盖度差**（模式丢弃）混为一谈。Kynkäänniemi 等（2019）在特征空间中使用 $K$ 近邻球（$K = 3$）将两者分开：
 
-- Around each real feature $\phi(x_i)$, draw the Euclidean ball $B(\phi(x_i), r_i)$ reaching its $K$-th nearest real neighbor; define $B(\phi(x'_j), r'_j)$ analogously among generated features:
+- 对每个真实特征 $\phi(x_i)$，画出到达其 $K$ 个最近真实邻居的欧氏球 $B(\phi(x_i), r_i)$；在生成特征中类似地定义 $B(\phi(x'_j), r'_j)$：
   $$\mathrm{precision} = \frac{1}{n_q}\sum_{j=1}^{n_q}\mathbb{1}\!\left[\phi(x'_j) \in \bigcup_i B\big(\phi(x_i), r_i\big)\right]$$
   $$\mathrm{recall} = \frac{1}{n_p}\sum_{i=1}^{n_p}\mathbb{1}\!\left[\phi(x_i) \in \bigcup_j B\big(\phi(x'_j), r'_j\big)\right]$$
-- When a generator collapses to one output, its radii $r'_j \to 0$, driving **$\mathrm{recall} \to 0$**.
+- 当生成器塌缩为单一输出时，其半径 $r'_j \to 0$，导致 **$\mathrm{recall} \to 0$**。
 :::
 
-::: {.slide title="Fidelity vs. Coverage: k-NN Precision and Recall (Code)" layout="tight"}
-[k-NN Support Estimation]{.kicker}
+::: {.slide title="保真度与覆盖度：k-NN 精确率与召回率（代码）" layout="tight"}
+[k-NN 支撑集估计]{.kicker}
 
 @dcgan-precision-and-recall
 
 :::
 
-::: {.slide title="Scoring Runs Against a Real-vs.-Real Floor" layout="tall-output"}
-[Scoring 4,059 Sprites]{.kicker}
+::: {.slide title="以真-真基线为参照评分训练结果" layout="tall-output"}
+[为 4,059 张精灵图评分]{.kicker}
 
-Using 128D features from our 3-block CIFAR-10 classifier `FeatureCNN` ($64 \times 64$ sprites average-pooled to $32 \times 32$), we score $n = 4{,}059$ generated samples against the $4{,}059$ held-out sprites across two independent latent draws:
+使用 3 块 CIFAR-10 分类器 `FeatureCNN` 的 128 维特征（$64 \times 64$ 精灵图平均池化到 $32 \times 32$），我们在两次独立的潜抽样中，用 $n = 4{,}059$ 个生成样本对 $4{,}059$ 张保留精灵图评分：
 
 @!dcgan-scoring-the-two-runs
 
-- **1. Real-vs.-real floor:** Two disjoint real sets score $\mathrm{FD} \approx 0.18$ (finite-sample covariance bias), $\widehat{\mathrm{MMD}}^2 \approx 0.000$, and precision/recall $0.95$.
+- **1. 真-真基线：** 两个不相交的真实集合评分为 $\mathrm{FD} \approx 0.18$（有限样本协方差偏差）、$\widehat{\mathrm{MMD}}^2 \approx 0.000$，精确率/召回率为 $0.95$。
 :::
 
-::: {.slide title="Scoring Runs Against a Real-vs.-Real Floor (cont.)"}
-[Scoring 4,059 Sprites]{.kicker}
+::: {.slide title="以真-真基线为参照评分训练结果（续）"}
+[为 4,059 张精灵图评分]{.kicker}
 
-- **2. Collapse vs. penalized arms:** Unpenalized `NS` scores $\mathrm{FD} \approx 64\text{--}72$ with $\mathrm{recall} = 0.00$; adding $R_1 + R_2$ reduces FD tenfold ($\sim 3.5\text{--}5.5$) and restores precision to $\sim 0.35\text{--}0.4$ and recall to $\sim 0.4$.
-- **3. Feature-network invariance:** Because $2 \times 2$ pooling into $32 \times 32$ `FeatureCNN` smooths out DCGAN's high-frequency blotches, DCGAN achieves the lowest FD ($\sim 2.0$) despite looking blotchier at $64 \times 64$.
+- **2. 塌缩与带惩罚实验臂：** 无惩罚的 `NS` 评分为 $\mathrm{FD} \approx 64\text{--}72$，$\mathrm{recall} = 0.00$；加入 $R_1 + R_2$ 后 FD 降低十倍（$\sim 3.5\text{--}5.5$），精确率恢复到 $\sim 0.35\text{--}0.4$，召回率恢复到 $\sim 0.4$。
+- **3. 特征网络不变性：** 由于 $2 \times 2$ 池化到 $32 \times 32$ 的 `FeatureCNN` 抹平了 DCGAN 的高频斑块，DCGAN 尽管在 $64 \times 64$ 下看起来斑块更多，却取得最低的 FD（$\sim 2.0$）。
 :::
 
-::: {.slide title="Latent Space Interpolation vs. Pixel Cross-Fades"}
-[Testing Manifold Smoothness]{.kicker}
+::: {.slide title="潜空间插值与像素交叉渐变"}
+[检验流形平滑性]{.kicker}
 
-To check that `RpGAN + R1 + R2` learns a smooth image manifold rather than memorizing discrete templates, we linearly interpolate between $64$ pairs of latent codes, $z_t = (1 - t)z_0 + t z_1$ ($t \in [0, 1]$), and compare $G(z_t)$ against pixelwise cross-fades $(1 - t)G(z_0) + t G(z_1)$:
+为检验 `RpGAN + R1 + R2` 学到的是平滑的图像流形而非记忆离散模板，我们在 $64$ 对潜编码之间线性插值，$z_t = (1 - t)z_0 + t z_1$（$t \in [0, 1]$），并将 $G(z_t)$ 与逐像素交叉渐变 $(1 - t)G(z_0) + t G(z_1)$ 比较：
 
 ::: {.cols .vc}
 ::: {.col}
-- **On-manifold transitions:** Intermediate latent steps maintain the generator's full 3-NN feature precision ($\sim 0.35\text{--}0.38$) and transition smoothly in shape and color without discrete jumps.
-- **Off-manifold cross-fades:** Pixelwise blends create ghosted double exposures whose feature precision drops in half ($\sim 0.18\text{--}0.21$).
+- **流形内过渡：** 中间潜步保持生成器的完整 3-NN 特征精确率（$\sim 0.35\text{--}0.38$），并在形状与颜色上平滑过渡，没有离散跳变。
+- **流形外交叉渐变：** 逐像素混合会产生重影式双重曝光，其特征精确率减半（$\sim 0.18\text{--}0.21$）。
 :::
 
 ::: {.col .fig .big}
@@ -1496,14 +1496,14 @@ To check that `RpGAN + R1 + R2` learns a smooth image manifold rather than memor
 :::
 :::
 
-::: {.slide title="Critic Overfitting and Non-Leaking Augmentation"}
-[Small-Data Generalization Pitfall]{.kicker}
+::: {.slide title="评价器过拟合与非泄漏增强"}
+[小数据泛化陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Small-dataset overfitting hazard:** Under $R_1 + R_2$, the train–holdout critic gap stays tiny ($+0.02\text{--}0.05$) on $36{,}538$ sprites, but smaller datasets require data augmentation to prevent critic memorization.
-- **Why augmenting only real images leaks:** Applying a random flip $T_\rho$ only to real images trains $G$ to match $T_\rho p$ (generating right-facing copies of strictly left-facing sprites).
-- **Non-leaking augmentation (ADA / DiffAugment):** Apply invertible $T_\rho$ ($\rho \neq \frac{1}{2}$) to **both** real and generated images inside $D$ so $T_\rho q = T_\rho p \implies q = p$.
+- **小数据集过拟合风险：** 在 $R_1 + R_2$ 下，$36{,}538$ 张精灵图上的训练-保留评价器差距保持很小（$+0.02\text{--}0.05$），但更小的数据集需要数据增强来防止评价器记忆。
+- **为何只增强真实图像会泄漏：** 仅对真实图像施加随机翻转 $T_\rho$，会训练 $G$ 去匹配 $T_\rho p$（生成严格朝左精灵图的朝右副本）。
+- **非泄漏增强（ADA / DiffAugment）：** 在 $D$ 内部对**真实与生成**图像都施加可逆的 $T_\rho$（$\rho \neq \frac{1}{2}$），使得 $T_\rho q = T_\rho p \implies q = p$。
 :::
 
 ::: {.col .fig .big}
@@ -1512,42 +1512,42 @@ To check that `RpGAN + R1 + R2` learns a smooth image manifold rather than memor
 :::
 :::
 
-::: {.slide title="Concept Check: Convolutions, Metrics, and Flips"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：卷积、指标与翻转"}
+[检验你的理解]{.kicker}
 
-Test your understanding of convolutional GAN architectures and evaluation metrics:
+检验你对卷积 GAN 架构与评估指标的理解：
 
-1. **Resolution scaling of $\gamma$:** Suppose a $64 \times 64$ image $x$ is upsampled to $128 \times 128$ by replicating each pixel into a $2 \times 2$ block ($Ux$), and a $128 \times 128$ critic $D'(Ux) = D(x)$ averages each $2 \times 2$ block back. How does $\|\nabla D'(Ux)\|^2$ compare to $\|\nabla D(x)\|^2$, and how must $\gamma'$ scale with resolution $r$ to keep the penalty invariant?
-2. **Diagnosing failure modes from Precision and Recall:** Generator A achieves $(\text{precision}, \text{recall}) = (0.78, 0.01)$, whereas Generator B achieves $(\text{precision}, \text{recall}) = (0.12, 0.68)$. Which failure mode does each generator exhibit?
-
-::: {.d2l-note .fragment .fade-up}
-**Answers:**
-
-1. Because each pixel of $x$ is split across $4$ pixels of $Ux$ with weight $\frac{1}{4}$ each, $\|\nabla D'(Ux)\|^2 = 4 \cdot \frac{1}{16}\|\nabla D(x)\|^2$ $= \mathbf{\frac{1}{4}\|\nabla D(x)\|^2}$. To keep the penalty invariant when resolution doubles, the weight must quadruple: **$\gamma' = 4\gamma \propto r^2$**.
-2. **Generator A** has high precision but near-zero recall: it suffers from **mode collapse** (emitting realistic samples from only one or a few modes). **Generator B** has low precision but high recall: it covers the data support broadly but produces many **low-fidelity / noisy outlier images**.
-:::
-:::
-
-::: {.slide title="Concept Check: Convolutions, Metrics, and Flips (cont.)"}
-[Check Your Understanding]{.kicker}
-
-3. **Leaking horizontal flips:** Suppose a fraction $\alpha$ of true sprites face left with no right-facing counterpart, while all other sprites are mirror-symmetric. If only real training images are flipped with probability $\frac{1}{2}$, what fraction of generated samples from an optimal generator will face right?
+1. **$\gamma$ 的分辨率缩放：** 假设把 $64 \times 64$ 图像 $x$ 通过将每个像素复制为 $2 \times 2$ 块的方式上采样到 $128 \times 128$（$Ux$），且 $128 \times 128$ 评价器 $D'(Ux) = D(x)$ 将每个 $2 \times 2$ 块平均回原样。$\|\nabla D'(Ux)\|^2$ 与 $\|\nabla D(x)\|^2$ 相比如何？为保持惩罚不变，$\gamma'$ 必须如何随分辨率 $r$ 缩放？
+2. **从精确率与召回率诊断失败模式：** 生成器 A 的 $(\text{precision}, \text{recall}) = (0.78, 0.01)$，而生成器 B 的 $(\text{precision}, \text{recall}) = (0.12, 0.68)$。两个生成器各自表现出哪种失败模式？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answer:**
+**答案：**
 
-3. The generator matches the flip-symmetrized distribution $T_{1/2}p$, in which half of the asymmetric left-facing mass $\alpha$ is flipped to face right—so a fraction **$\alpha / 2$** of generated samples will face right.
+1. 由于 $x$ 的每个像素以各 $\frac{1}{4}$ 的权重分散到 $Ux$ 的 $4$ 个像素中，$\|\nabla D'(Ux)\|^2 = 4 \cdot \frac{1}{16}\|\nabla D(x)\|^2$ $= \mathbf{\frac{1}{4}\|\nabla D(x)\|^2}$。当分辨率翻倍时，为保持惩罚不变，权重必须变为四倍：**$\gamma' = 4\gamma \propto r^2$**。
+2. **生成器 A** 精确率高但召回率接近零：它遭受**模式塌缩**（只从一个或少数几个模式中生成逼真样本）。**生成器 B** 精确率低但召回率高：它广泛覆盖数据支撑集，但产生许多**低保真 / 含噪离群图像**。
 :::
 :::
 
-::: {.slide title="Summary: Convolutional GANs and Image Evaluation"}
-[Key Takeaways]{.kicker}
+::: {.slide title="概念检查：卷积、指标与翻转（续）"}
+[检验你的理解]{.kicker}
+
+3. **水平翻转泄漏：** 假设比例为 $\alpha$ 的真实精灵图朝左且没有朝右的对应物，而其他所有精灵图都是镜像对称的。如果仅对真实训练图像以概率 $\frac{1}{2}$ 翻转，那么最优生成器生成的样本中有多大比例会朝右？
+
+::: {.d2l-note .fragment .fade-up}
+**答案：**
+
+3. 生成器匹配翻转对称化后的分布 $T_{1/2}p$，其中朝左的非对称质量 $\alpha$ 有一半被翻转为朝右——因此生成样本中有 **$\alpha / 2$** 的比例朝右。
+:::
+:::
+
+::: {.slide title="小结：卷积 GAN 与图像评估"}
+[核心要点]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **From DCGAN heuristics to R3GAN:** Bilinear resampling + $3 \times 3$ convolutions eliminate transposed-conv checkerboards, while removing BatchNorm keeps batch rows independent for exact per-sample $R_1 + R_2$ gradient penalties.
-- **EMA weight averaging:** Smooths out rotational minimax orbits ($\bar{\theta} \leftarrow \beta\bar{\theta} + (1-\beta)\theta$); requires $100$ fresh `train()` passes to recalibrate BatchNorm buffers when BatchNorm is present.
-- **Complementary feature metrics:** Calibrate **FID** against the $+O(1/n)$ real-vs.-real floor, use **KID** for unbiased finite-$n$ comparisons, and report **$K$-NN precision and recall** to separate fidelity from mode coverage.
+- **从 DCGAN 启发式到 R3GAN：** 双线性重采样 + $3 \times 3$ 卷积消除了转置卷积棋盘伪影，而去掉 BatchNorm 使批量行保持独立，从而实现精确的逐样本 $R_1 + R_2$ 梯度惩罚。
+- **EMA 权重平均：** 平滑旋转式极小极大轨道（$\bar{\theta} \leftarrow \beta\bar{\theta} + (1-\beta)\theta$）；存在 BatchNorm 时，需要 $100$ 个新的 `train()` 前向批次来重校准 BatchNorm 缓冲区。
+- **互补的特征指标：** 以 $+O(1/n)$ 的真-真基线校准 **FID**，使用 **KID** 进行无偏的有限 $n$ 比较，并报告 **$K$-NN 精确率与召回率**，以区分保真度与模式覆盖度。
 :::
 
 ::: {.col .fig}

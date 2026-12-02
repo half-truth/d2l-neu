@@ -26,8 +26,9 @@
 - 第 13 章 computational-performance：11 文件全部译完、lint 通过（提交 `13`，2026-12-01 本地提交；multi-gpu-practice 幻灯片区曾遭结构性误删，已从 HEAD 提取重译并修复 tab 配对）
 - 第 14 章 reinforcement-learning：10 文件全部译完、lint 通过（提交 `14`，2026-12-01 本地提交；exploration/value-iter 曾因 atomcode 中途死亡损坏，已从 HEAD 恢复重译并人工补完幻灯片区）
 - 第 15 章 deep-reinforcement-learning：10 文件全部译完、lint 通过（提交 `15`；actor-critic/ppo/sac/model-based/offline-rl/regularized 于 2026-12-01 续补；opencode 免费额度耗尽后按 opencode→atomcode→subagent 优先级降级，regularized 幻灯片区由主 Agent 手工补译）
+- 第 16 章 generative-adversarial-networks：10 文件全部译完、lint 通过（提交 `16`，2026-12-02；convergence-lib 注释块、regularized 类幻灯片区由主 Agent 手工补译，convergence/dcgan 残尾由 subagent 收尾）
 
-## 下一步：第 16 章 generative-adversarial-networks
+## 下一步：第 17 章 diffusion-models
 
 后续按章节号 = 提交号推进（见下方章节顺序）。用户要求 subagent 每批最多 2–3 个并行（后放宽至 5，atomcode 与 opencode 免费额度轮换）。
 

@@ -1,15 +1,15 @@
-# Conditional Generation
+# 条件生成
 :label:`sec_gan_conditional`
 
-The generators in :numref:`sec_basic_gan` and :numref:`sec_dcgan` are *unconditional*: they draw random samples from the marginal data distribution $p(x)$ without any way to specify a desired class, text prompt, or input image. Shortly after the original GAN paper, :citet:`Mirza.Osindero.2014` introduced *conditional GANs* (cGANs) by feeding a conditioning variable $c$ to both the generator $G(z, c)$ and the discriminator $D(x, c)$.
+:numref:`sec_basic_gan` 和 :numref:`sec_dcgan` 中的生成器是*无条件*的：它们从边际数据分布 $p(x)$ 中抽取随机样本，却没有任何途径指定想要的类别、文本提示或输入图像。在原始 GAN 论文发表后不久，:citet:`Mirza.Osindero.2014` 便通过向生成器 $G(z, c)$ 和判别器 $D(x, c)$ 同时输入条件变量 $c$，提出了*条件 GAN*（conditional GAN，cGAN）。
 
-In this section, we address three questions:
+在本节中，我们回答三个问题：
 
-1. What objective does the conditional formulation optimize, and what does its optimal critic estimate?
-2. How should the conditioning variable $c$ be incorporated into the generator and discriminator architectures?
-3. How do we evaluate a conditional generator separately for condition alignment, sample fidelity, and within-class diversity?
+1. 条件化形式优化的目标是什么？它的最优评论者（critic）估计的是什么？
+2. 条件变量 $c$ 应该如何融入生成器和判别器的架构？
+3. 我们应当如何在条件对齐、样本保真度和类内多样性三方面分别评估一个条件生成器？
 
-We illustrate these concepts by training and evaluating a class-conditional generator on the 10 classes of CIFAR-10.
+我们在 CIFAR-10 的 10 个类别上训练并评估一个类条件生成器，以此说明这些概念。
 
 ```{.python .input #conditional-conditional-generation}
 %%tab pytorch
@@ -32,11 +32,11 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The Conditional Objective
+## 条件化目标
 
-### The Optimal Conditional Critic
+### 最优条件评论者
 
-Let data–condition pairs $(x, c) \sim p(x, c)$ be drawn from the joint data distribution, where $c$ may be a discrete class label, a text embedding, or an image. To match the condition marginal $p(c)$, we sample $c \sim p(c)$ from the real data and generate $x' = G(z, c) \sim q(\cdot \mid c)$, inducing the generated joint distribution $q(x, c) = p(c)\,q(x \mid c)$. The conditional log-loss objective applies the classic binary log-loss formulation (:numref:`sec_basic_gan`) to the pairs $(x, c)$:
+设数据–条件对 $(x, c) \sim p(x, c)$ 取自联合数据分布，其中 $c$ 可以是离散的类别标签、文本嵌入或图像。为了匹配条件边际分布 $p(c)$，我们从真实数据中采样 $c \sim p(c)$，并生成 $x' = G(z, c) \sim q(\cdot \mid c)$，从而诱导出生成的联合分布 $q(x, c) = p(c)\,q(x \mid c)$。条件化对数损失目标就是把经典的二元对数损失形式（:numref:`sec_basic_gan`）应用于对 $(x, c)$：
 
 $$
 \begin{aligned}
@@ -46,7 +46,7 @@ V(D) &= \mathbb{E}_{(x, c) \sim p}\big[\log \sigma(D(x, c))\big] \\
 $$
 :eqlabel:`eq_gan_cond_V`
 
-Because the pointwise optimization over $D(x, c)$ is identical to the unconditional derivation on the product space $\mathcal{X} \times \mathcal{C}$, the optimal conditional critic is the log ratio of the joint densities, from which the shared marginal $p(c)$ cancels:
+由于对 $D(x, c)$ 的逐点优化与乘积空间 $\mathcal{X} \times \mathcal{C}$ 上无条件情形的推导完全相同，最优条件评论者就是联合密度的对数比值，其中共享的边际分布 $p(c)$ 相互抵消：
 
 $$
 \begin{aligned}
@@ -58,7 +58,7 @@ D^\star(x, c)
 $$
 :eqlabel:`eq_gan_cond_dstar`
 
-Thus, for each condition $c$, the optimal critic computes the log density ratio between the conditional distributions $p(\cdot \mid c)$ and $q(\cdot \mid c)$. Substituting $D^\star(x, c)$ back into :eqref:`eq_gan_cond_V` yields the expected conditional Jensen–Shannon divergence:
+因此，对每个条件 $c$，最优评论者计算的是条件分布 $p(\cdot \mid c)$ 与 $q(\cdot \mid c)$ 之间的对数密度比。将 $D^\star(x, c)$ 代回 :eqref:`eq_gan_cond_V`，便得到期望条件 Jensen–Shannon 散度：
 
 $$
 \begin{aligned}
@@ -68,28 +68,28 @@ $$
 $$
 :eqlabel:`eq_gan_cond_value`
 
-This attains its global minimum $-2\log 2$ if and only if $q(\cdot \mid c) = p(\cdot \mid c)$ for every condition $c$ with $p(c) > 0$.
+当且仅当对每个满足 $p(c) > 0$ 的条件 $c$ 都有 $q(\cdot \mid c) = p(\cdot \mid c)$ 时，它才取得全局最小值 $-2\log 2$。
 
-### Conditional versus Marginal Matching
+### 条件匹配与边际匹配
 
-Matching every conditional slice $q(\cdot \mid c) = p(\cdot \mid c)$ is strictly stronger than matching the marginal image distribution $q(x) = p(x)$. For example, suppose a CIFAR-10 generator produces realistic images but shifts all class labels cyclically ($q(\cdot \mid c) = p(\cdot \mid c + 1)$). Because all 10 classes have equal prior probability $p(c) = 1/10$, its marginal image distribution $q(x)$ matches $p(x)$ exactly, achieving the minimum unconditional divergence $\mathrm{JS}(p(x), q(x)) = 0$. In the conditional objective :eqref:`eq_gan_cond_value`, however, every slice is compared against a mismatched class ($\mathrm{JS}(p(\cdot \mid c), p(\cdot \mid c+1)) \approx \log 2$), yielding a near-maximal conditional divergence (Exercise :exref:`ex_conditional-verify-decomposition-eqref-eq`).
+让每个条件切片都满足 $q(\cdot \mid c) = p(\cdot \mid c)$，严格强于匹配边际图像分布 $q(x) = p(x)$。例如，假设某个 CIFAR-10 生成器能产生逼真的图像，却把所有类别标签循环移位（$q(\cdot \mid c) = p(\cdot \mid c + 1)$）。由于 10 个类别的先验概率相等，均为 $p(c) = 1/10$，它的边际图像分布 $q(x)$ 与 $p(x)$ 完全吻合，达到了无条件散度的最小值 $\mathrm{JS}(p(x), q(x)) = 0$。然而在条件化目标 :eqref:`eq_gan_cond_value` 中，每个切片都在与错误的类别比较（$\mathrm{JS}(p(\cdot \mid c), p(\cdot \mid c+1)) \approx \log 2$），从而产生接近最大值的条件散度（练习 :exref:`ex_conditional-verify-decomposition-eqref-eq`）。
 
-Conversely, note that each condition $c$ is weighted by its prior frequency $p(c)$ in :eqref:`eq_gan_cond_value`: a rare condition with probability $p(c) = \epsilon$ contributes at most $2\epsilon \log 2$ to the objective, so imbalanced datasets often require class-balanced sampling to prevent the generator from ignoring rare classes.
+反过来，值得注意的是，在 :eqref:`eq_gan_cond_value` 中每个条件 $c$ 都按其先验频率 $p(c)$ 加权：概率为 $p(c) = \epsilon$ 的稀有条件对目标的贡献至多为 $2\epsilon \log 2$，因此类别不平衡的数据集往往需要类别均衡的采样，以防止生成器忽略稀有类别。
 
-## Conditioning Architectures
+## 条件化架构
 
-### Three Conditioning Mechanisms
+### 三种条件化机制
 
-:numref:`fig_gan_conditioning` illustrates the three primary ways to feed a condition $c$ into a generator or discriminator:
+:numref:`fig_gan_conditioning` 展示了将条件 $c$ 输入生成器或判别器的三种主要方式：
 
-1. *Concatenation* :cite:`Mirza.Osindero.2014` embeds $c$ into a vector $e_c$ and concatenates it with the latent vector $z$ (or broadcasts and concatenates it with spatial feature maps).
-2. *Feature modulation* scales and shifts each channel of an intermediate feature map $h$ via learned functions of $c$: $a(c) \odot h + b(c)$. When $h$ is normalized first, this is *conditional batch normalization* :cite:`De-Vries.Strub.Mary.ea.2017,Brock.Donahue.Simonyan.2019` (or AdaIN / FiLM), injecting the condition at every resolution of the generator.
-3. *Projection discriminator head* :cite:`Miyato.Koyama.2018` takes the inner product of a class embedding $e_c$ with the discriminator's pooled feature vector $\phi(x)$ and adds an unconditional score $\psi_0(x)$.
+1. *拼接*：:cite:`Mirza.Osindero.2014` 将 $c$ 嵌入为向量 $e_c$，并与隐向量 $z$ 拼接（或在空间特征图上广播后拼接）。
+2. *特征调制*：通过 $c$ 的可学习函数对中间特征图 $h$ 的每个通道进行缩放和平移：$a(c) \odot h + b(c)$。当 $h$ 先经过归一化时，这就是*条件批量归一化* :cite:`De-Vries.Strub.Mary.ea.2017,Brock.Donahue.Simonyan.2019`（或 AdaIN / FiLM），在生成器的每个分辨率上注入条件。
+3. *投影判别器头部*：:cite:`Miyato.Koyama.2018` 取类别嵌入 $e_c$ 与判别器池化特征向量 $\phi(x)$ 的内积，再加上一个无条件分数 $\psi_0(x)$。
 
-![Three conditioning mechanisms for GANs. Left: concatenation appends an embedding $e_c$ to the input or feature map. Middle: feature modulation applies a condition-dependent channelwise scale and shift $a(c) \odot h + b(c)$. Right: the projection discriminator head computes $e_c^\top \phi(x) + \psi_0(x)$.](../img/mdl-gan-conditioning.svg)
+![GAN 的三种条件化机制。左：拼接把嵌入 $e_c$ 附加到输入或特征图上。中：特征调制施加依赖于条件的逐通道缩放和平移 $a(c) \odot h + b(c)$。右：投影判别器头部计算 $e_c^\top \phi(x) + \psi_0(x)$。](../img/mdl-gan-conditioning.svg)
 :label:`fig_gan_conditioning`
 
-Below, we implement `Modulate` with per-class scale and shift embedding tables initialized to $a(c) = 1$ and $b(c) = 0$ (the identity mapping), and verify that a gradient step on class 3 updates only row 3 of the embedding tables.
+下面我们实现 `Modulate`，它使用初始化为 $a(c) = 1$、$b(c) = 0$（即恒等映射）的逐类别缩放和平移嵌入表，并验证对类别 3 的一次梯度更新只修改嵌入表的第 3 行。
 
 ```{.python .input #conditional-three-ways-in-1}
 %%tab pytorch
@@ -121,7 +121,7 @@ class Modulate(nnx.Module):
         return self.a(c)[:, None, None, :] * h + self.b(c)[:, None, None, :]
 ```
 
-Before running the layer, we can predict two things. At initialization the output must equal the input, whatever the class. And a gradient step on a batch that requests only class 3 (cat, in the CIFAR-10 order used below) must change row 3 of each table and no other, because an embedding lookup passes gradient only to the rows it read. The check takes one such step toward the toy target $2h + 1$.
+在运行该层之前，我们可以预测两件事。初始化时，无论类别是什么，输出都必须等于输入。而对一个只请求类别 3（按下文使用的 CIFAR-10 顺序为 cat）的批次做一次梯度更新，必须且只会改变每张表的第 3 行，因为嵌入查找只把梯度传给它读取过的行。这个检查朝着玩具目标 $2h + 1$ 做一步。
 
 ```{.python .input #conditional-three-ways-in-2}
 %%tab pytorch
@@ -157,9 +157,9 @@ print('after one step on class 3: rows changed in a',
       rows(mod.b.embedding[...], b0))
 ```
 
-### Deriving the Projection Head via Bayes' Rule
+### 用贝叶斯法则推导投影头部
 
-Applying Bayes' rule $p(x \mid c) = p(c \mid x)p(x)/p(c)$ to the numerator and denominator of :eqref:`eq_gan_cond_dstar` (with shared prior $p(c)$) decomposes the optimal conditional critic into two terms:
+将贝叶斯法则 $p(x \mid c) = p(c \mid x)p(x)/p(c)$ 应用于 :eqref:`eq_gan_cond_dstar` 的分子和分母（共享先验 $p(c)$），可以把最优条件评论者分解为两项：
 
 $$
 \log \frac{p(x \mid c)}{q(x \mid c)}
@@ -167,16 +167,16 @@ $$
 $$
 :eqlabel:`eq_gan_cond_bayes`
 
-The first term measures *class alignment* (the log ratio of the real and generated class posteriors at $x$), while the second measures *unconditional sample realism*. If we model both class posteriors as softmax classifiers over a shared feature representation $\phi(x)$, namely $p(c \mid x) \propto \exp(u_c^\top \phi(x))$ and $q(c \mid x) \propto \exp(w_c^\top \phi(x))$, their log ratio is $(u_c - w_c)^\top \phi(x)$ plus a $c$-independent log-partition difference. Absorbing the log-partition difference and $\log(p(x)/q(x))$ into a single scalar head $\psi_0(x)$ and setting $e_c = u_c - w_c$ yields the *projection discriminator* of :citet:`Miyato.Koyama.2018` (Exercise :exref:`ex_conditional-projection-derivation-modeled-both`; compare with the auxiliary classifier GAN in Exercise :exref:`ex_conditional-auxiliary-classifier-bias`):
+第一项度量*类别对齐*（即 $x$ 处真实类别后验与生成类别后验的对数比），第二项度量*无条件样本真实性*。如果我们把两个类别后验都建模为共享特征表示 $\phi(x)$ 上的 softmax 分类器，即 $p(c \mid x) \propto \exp(u_c^\top \phi(x))$、$q(c \mid x) \propto \exp(w_c^\top \phi(x))$，那么它们的对数比就是 $(u_c - w_c)^\top \phi(x)$ 加上一个与 $c$ 无关的对数配分函数差。把对数配分函数差和 $\log(p(x)/q(x))$ 吸收进单个标量头部 $\psi_0(x)$，并令 $e_c = u_c - w_c$，就得到 :citet:`Miyato.Koyama.2018` 的*投影判别器*（练习 :exref:`ex_conditional-projection-derivation-modeled-both`；并与练习 :exref:`ex_conditional-auxiliary-classifier-bias` 中的辅助分类器 GAN 比较）：
 
 $$
 D(x, c) \;=\; e_c^\top \phi(x) + \psi_0(x).
 $$
 :eqlabel:`eq_gan_cond_projection`
 
-## Class-Conditional Generation on CIFAR-10
+## 在 CIFAR-10 上进行类条件生成
 
-We now train a class-conditional generator on the 50,000 labeled $32 \times 32$ training images of CIFAR-10 (5,000 per class, loaded via `d2l.load_cifar10_arrays`).
+我们现在在 CIFAR-10 的 50,000 张带标签 $32 \times 32$ 训练图像（每类 5,000 张，通过 `d2l.load_cifar10_arrays` 加载）上训练一个类条件生成器。
 
 ```{.python .input #conditional-class-conditional-cifar-10}
 %%tab pytorch
@@ -199,12 +199,12 @@ d2l.show_images(np.asarray(train_X[np.array(first)]) / 2 + 0.5,
                 num_rows=2, num_cols=5, titles=classes);
 ```
 
-### Conditional Generator and Projection Critic
+### 条件生成器与投影评论者
 
-We extend `d2l.Generator` and `d2l.Discriminator` (:numref:`sec_dcgan`) at $32 \times 32$ resolution:
+我们在 $32 \times 32$ 分辨率下扩展 `d2l.Generator` 和 `d2l.Discriminator`（:numref:`sec_dcgan`）：
 
-- `CondGenerator` passes a 64D unit-variance class embedding broadcast to $4 \times 4 \times 64$ into the generator's `extra` input slot (Exercise :exref:`ex_conditional-modulated-generator` compares this input concatenation with per-block `Modulate` layers).
-- `ProjectionCritic` sums the $4 \times 4$ feature map `self.phi(x)` spatially to obtain $\phi(x)$ and evaluates $e_c^\top \phi(x) + \psi_0(\phi(x))$ (:eqref:`eq_gan_cond_projection`), initializing $e_c = 0$ so the critic starts as an unconditional discriminator.
+- `CondGenerator` 把一个广播到 $4 \times 4 \times 64$ 的 64 维单位方差类别嵌入传入生成器的 `extra` 输入槽（练习 :exref:`ex_conditional-modulated-generator` 将这种输入拼接方式与逐块的 `Modulate` 层进行比较）。
+- `ProjectionCritic` 将 $4 \times 4$ 特征图 `self.phi(x)` 沿空间求和得到 $\phi(x)$，并计算 $e_c^\top \phi(x) + \psi_0(\phi(x))$（:eqref:`eq_gan_cond_projection`），同时把 $e_c$ 初始化为 0，使评论者起步时是一个无条件判别器。
 
 ```{.python .input #conditional-a-conditional-backbone-at-32-by-32-1}
 %%tab pytorch
@@ -238,10 +238,10 @@ class CondGenerator(d2l.Generator):
 ```
 
 :begin_tab:`jax`
-The default initializer of `nnx.Embed` draws entries with a standard deviation of one over the square root of the embedding width, an eighth here, so the code asks for unit variance explicitly.
+`nnx.Embed` 的默认初始化器以嵌入宽度的平方根的倒数（此处为八分之一）为标准差抽取条目，因此代码显式要求单位方差。
 :end_tab:
 
-`ProjectionCritic` implements :eqref:`eq_gan_cond_projection`. The base class's `phi` returns the $4 \times 4$ feature map after the mixing convolution; summing it over positions gives $\phi(x)$. A linear head on $\phi(x)$ gives $\psi_0(x)$ and replaces the base head, which reads the flattened map, and a table holds one embedding $e_c$ per class. The table starts at zero, so the critic begins as an unconditional critic and learns the label term from the data.
+`ProjectionCritic` 实现了 :eqref:`eq_gan_cond_projection`。基类的 `phi` 返回混合卷积之后的 $4 \times 4$ 特征图；沿空间位置求和便得到 $\phi(x)$。在 $\phi(x)$ 上的线性头部给出 $\psi_0(x)$，它替换了读取展平特征图的基类头部；另有一张表为每个类别保存一个嵌入 $e_c$。该表从零开始，因此评论者起步时是一个无条件评论者，并从数据中学习标签项。
 
 ```{.python .input #conditional-a-conditional-backbone-at-32-by-32-2}
 %%tab pytorch
@@ -287,9 +287,9 @@ print(net_G(jnp.zeros((2, 100)), jnp.zeros(2, dtype=jnp.int32)).shape)
 print(net_D(jnp.zeros((2, 32, 32, 3)), jnp.zeros(2, dtype=jnp.int32)).shape)
 ```
 
-### Training with Same-Class Pairs
+### 使用同类配对训练
 
-We train with `d2l.train_r3gan` (:numref:`sec_dcgan`) for 15,000 steps using batch size 128 and gradient penalty weight $\gamma = 0.5$. In each minibatch, the generated images are conditioned on the exact class labels $y$ of the real minibatch, so the relativistic pairing loss $\log \sigma(D(x, c) - D(x', c))$ always compares a real image and a generated image of the *same* class $c$. Note that because comparisons are purely within-class, $D(x, c)$ is shift-invariant up to an independent additive constant $\zeta_c$ per class (Exercise :exref:`ex_conditional-critic-classifier`); the logged held-out pairwise ranking accuracy $\hat P(D(x, c) > D(x', c))$ on 512 test pairs is invariant to these per-class shifts.
+我们使用 `d2l.train_r3gan`（:numref:`sec_dcgan`）训练 15,000 步，批大小为 128，梯度惩罚权重 $\gamma = 0.5$。在每个小批量中，生成图像都以真实小批量的精确类别标签 $y$ 为条件，因此相对论配对损失 $\log \sigma(D(x, c) - D(x', c))$ 总是在比较*同*一类别 $c$ 的真实图像和生成图像。值得注意的是，由于比较完全发生在类别内部，$D(x, c)$ 在每个类别独立附加常数 $\zeta_c$ 的意义下是平移不变的（练习 :exref:`ex_conditional-critic-classifier`）；在 512 个测试对上记录的留出配对排序准确率 $\hat P(D(x, c) > D(x', c))$ 对这些逐类别平移不敏感。
 
 ```{.python .input #conditional-training-with-the-chapter-s-loss-2}
 %%tab pytorch
@@ -315,7 +315,7 @@ ema_G, history = d2l.train_r3gan(
     batch_size=128, seed=1)
 ```
 
-We average the logs over the last 5,000 steps, and the pair accuracy also over the first 2,000.
+我们对最后 5,000 步的日志取平均，配对准确率还对最初 2,000 步取平均。
 
 ```{.python .input #conditional-training-with-the-chapter-s-loss-3}
 %%tab pytorch, jax
@@ -329,9 +329,9 @@ print(f'last 5,000 steps: critic loss {loss_D:.2f} (+ penalty '
 print(f'first 2,000 steps: pair accuracy {acc_early:.2f}')
 ```
 
-Plotting the full trajectories of `loss_D`, `loss_G`, and held-out `accuracy`
-across all 15,000 steps shows how quickly the projection critic and conditional
-generator settle into a steady game:
+绘制 `loss_D`、`loss_G` 和留出 `accuracy` 在全部
+15,000 步上的完整轨迹，可以看出投影评论者和条件
+生成器多快就进入了一个稳定的博弈：
 
 ```{.python .input #conditional-training-with-the-chapter-s-loss-4}
 %%tab pytorch, jax
@@ -346,11 +346,11 @@ d2l.plot(steps, [history['accuracy'], np.full_like(steps, 0.5)], 'step',
          axes=axes[1]);
 ```
 
-After an initial transient, the critic's pairing loss stabilizes near $0.52$ (below $\log 2 \approx 0.69$) and held-out same-class pair ranking accuracy settles around $0.80$.
+经历最初的暂态之后，评论者的配对损失稳定在 $0.52$ 附近（低于 $\log 2 \approx 0.69$），留出同类配对排序准确率则稳定在 $0.80$ 左右。
 
-### Class-Conditioned Samples
+### 类条件样本
 
-Below, we generate 9 samples for each of the 10 CIFAR-10 classes from `ema_G`.
+下面我们从 `ema_G` 为 CIFAR-10 的 10 个类别各生成 9 个样本。
 
 ```{.python .input #conditional-training-with-the-chapter-s-loss-5}
 %%tab pytorch
@@ -372,30 +372,30 @@ panels = [d2l.tile_images(imgs[9 * c:9 * (c + 1)], 3) for c in range(10)]
 d2l.show_images(panels, 2, 5, titles=classes, scale=2);
 ```
 
-Each $3 \times 3$ panel reflects the visual characteristics of its requested class (e.g., blue skies and water for airplanes and ships, green foliage for frogs and deer, road backgrounds for automobiles and trucks) while varying pose and color across the 9 latent draws.
+每个 $3 \times 3$ 面板都体现了其请求类别的视觉特征（例如飞机和轮船有蓝天与水面，青蛙和鹿有绿色枝叶，汽车和卡车有道路背景），同时在 9 个隐变量采样之间姿态和颜色各不相同。
 
-## Evaluating a Conditional Generator
+## 评估条件生成器
 
-A conditional generator can fail along three distinct axes:
+一个条件生成器可能在三个不同的维度上失败：
 
-1. *Wrong class* (poor condition alignment),
-2. *Unrealistic images* (poor sample fidelity), or
-3. *Lack of within-class diversity* (mode dropping within each class).
+1. *类别错误*（条件对齐差），
+2. *图像不真实*（样本保真度差），或
+3. *缺乏类内多样性*（每个类别内部的模式丢失）。
 
-As summarized in :numref:`tab_gan_cond_failures`, no single metric captures all three failure modes. We therefore combine a *referee classifier* (measuring class alignment) with marginal feature distances (FD and $\mathrm{MMD}^2$) and *per-class* $K$-NN precision and recall.
+如 :numref:`tab_gan_cond_failures` 所总结，没有任何单一指标能覆盖全部三种失败模式。因此我们组合使用一个*裁判分类器*（度量类别对齐）、边际特征距离（FD 和 $\mathrm{MMD}^2$）以及*逐类别*的 $K$-NN 精确率和召回率。
 
-:Sensitivity of evaluation metrics to conditional generation failure modes.
+:评估指标对条件生成失败模式的敏感性。
 :label:`tab_gan_cond_failures`
 
-| failure mode | class alignment | marginal FD, $\mathrm{MMD}^2$ | per-class precision | per-class recall |
+| 失败模式 | 类别对齐 | 边际 FD、$\mathrm{MMD}^2$ | 逐类别精确率 | 逐类别召回率 |
 |:--|:--|:--|:--|:--|
-| wrong class | detects | blind | detects | detects |
-| poor image fidelity | partial | detects | detects | partial |
-| low within-class diversity | blind (may reward) | detects | blind (may reward) | detects |
+| 类别错误 | 能检测 | 盲区 | 能检测 | 能检测 |
+| 图像保真度差 | 部分检测 | 能检测 | 能检测 | 部分检测 |
+| 类内多样性低 | 盲区（可能奖励） | 能检测 | 盲区（可能奖励） | 能检测 |
 
-### Referee Classifier and Class Alignment
+### 裁判分类器与类别对齐
 
-We train the 3-block CIFAR-10 classifier `d2l.FeatureCNN` (:numref:`sec_dcgan`) for 15 epochs as our independent referee (achieving $\sim 78\%$ test accuracy) and use both its class predictions and its 128D penultimate feature layer.
+我们训练 3 块结构的 CIFAR-10 分类器 `d2l.FeatureCNN`（:numref:`sec_dcgan`）15 轮，作为独立的裁判（测试准确率约 $78\%$），并同时使用它的类别预测和 128 维倒数第二层特征。
 
 ```{.python .input #conditional-measuring-condition-alignment-1}
 %%tab pytorch
@@ -417,7 +417,7 @@ cls_acc = [float((pred[test_y == c] == c).mean()) for c in range(10)]
 print(f'CIFAR-10 test accuracy: {float((pred == test_y).mean()):.3f}')
 ```
 
-We generate 500 images per class from `ema_G` and compare the referee's classification accuracy on generated images (*alignment*) against its accuracy on real test images of each class.
+我们从 `ema_G` 为每个类别生成 500 张图像，把裁判在生成图像上的分类准确率（*对齐度*）与它在每个类别的真实测试图像上的准确率进行比较。
 
 ```{.python .input #conditional-alignment-per-class-1}
 %%tab pytorch
@@ -453,9 +453,9 @@ pred_gen = np.asarray(d2l.batched(cnn, gen).argmax(1))
 align = [float((pred_gen[yg == c] == c).mean()) for c in range(10)]
 ```
 
-Tabulating `align` alongside the referee's accuracy `cls_acc` on real test
-images for each of the 10 classes shows how well `ema_G` respects the requested
-class label:
+把 `align` 与裁判在 10 个类别真实测试
+图像上的准确率 `cls_acc` 并排列表，可以看出
+`ema_G` 对请求的类别标签遵循得如何：
 
 ```{.python .input #conditional-measuring-condition-alignment-2}
 %%tab pytorch, jax
@@ -465,11 +465,11 @@ for name, a, r in zip(classes + ['mean'], align + [np.mean(align)],
     print(f'{name:12s}{a:11.2f}{r:7.2f}{a - r:+7.2f}')
 ```
 
-Mean class alignment across the 10 classes is $0.72\text{--}0.74$, only $4\text{--}6$ percentage points below the referee's accuracy on real CIFAR-10 test images ($0.78$).
+10 个类别上的平均类别对齐度为 $0.72\text{--}0.74$，只比裁判在真实 CIFAR-10 测试图像上的准确率（$0.78$）低 $4\text{--}6$ 个百分点。
 
-### Fidelity and Within-Class Diversity
+### 保真度与类内多样性
 
-Next, we split the 1,000 test images per class into a 500-image reference set (`f_real`) and a 500-image real floor set (`f_real2`), and compute marginal FD and $\mathrm{MMD}^2$ (`d2l.fid_score`, `d2l.kid_score`) as well as per-class $K$-NN precision and recall (`d2l.precision_recall` with $K = 3$).
+接下来，我们把每个类别的 1,000 张测试图像划分为 500 张图像的参考集（`f_real`）和 500 张图像的真实底线集（`f_real2`），计算边际 FD 和 $\mathrm{MMD}^2$（`d2l.fid_score`、`d2l.kid_score`），以及逐类别的 $K$-NN 精确率和召回率（$K = 3$ 时的 `d2l.precision_recall`）。
 
 ```{.python .input #conditional-fidelity-and-within-class-diversity-1}
 %%tab pytorch
@@ -495,10 +495,10 @@ f_gen2 = features(jnp.clip(generate(8), -1, 1))      # a second draw
 idx, pred_real = np.asarray(idx), np.asarray(pred)
 ```
 
-We now compare the marginal feature distance (`d2l.fid_score`) and squared MMD
-(`d2l.kid_score`) against the reference set `f_real` for the real test floor
-`f_real2` and both generated draws (`f_gen`, `f_gen2`), and check the fraction
-of raw pixel values `out_of_range`:
+现在我们针对参考集 `f_real`，比较真实测试底线 `f_real2` 与两组生成样本
+（`f_gen`、`f_gen2`）的边际特征距离（`d2l.fid_score`）和 MMD
+平方（`d2l.kid_score`），并检查原始像素值越界比例
+`out_of_range`：
 
 ```{.python .input #conditional-measuring-condition-alignment-4}
 %%tab pytorch, jax
@@ -512,9 +512,9 @@ for name, f in draws.items():
 print(f'generated values outside [-1, 1]: {out_of_range:.3f}')
 ```
 
-In FD the generated set lies ten to twelve times as far from the reference as the floor does, and the second draw moves FD by less than a tenth, so the distance belongs to the generator, not to the draw. In $\mathrm{MMD}^2$ the floor sits at zero within its noise and the generated set at about 0.11. About one raw value in a hundred lies outside $[-1, 1]$ before the clamp, so the clamp changes few pixels and hides little.
+在 FD 上，生成集离参考集的距离是底线集的十到十二倍，且第二次采样对 FD 的改变不足十分之一，因此这个距离属于生成器本身，而非某一次采样。在 $\mathrm{MMD}^2$ 上，底线集在其噪声范围内位于零点，生成集约为 0.11。在截断之前，约百分之一的原始值落在 $[-1, 1]$ 之外，因此截断只改变很少的像素，也掩盖不了什么。
 
-The distances fold every difference into one number. Per-class precision and recall separate two kinds of difference: generated images unlike any real image of their class, and real images unlike any generated one. Around each feature vector, draw a ball that reaches to its third-nearest neighbor in its own set (:numref:`subsec_gan_precision_recall`). *Precision* is the fraction of generated images of class $c$ that fall inside some real ball of class $c$, and *recall* is the fraction of real images of class $c$ that fall inside some generated ball. The cell computes both for each class against the reference, prints their means over classes and the worst class, and ends with the within-class feature variance, the variance of the features within each class averaged over features and classes.
+这些距离把所有差异压缩成一个数字。逐类别的精确率和召回率则区分两类差异：与该类别任何真实图像都不像的生成图像，以及与任何生成图像都不像的真实图像。围绕每个特征向量，画一个延伸到其所在集合中第三近邻的球（:numref:`subsec_gan_precision_recall`）。*精确率*是落入某个类别 $c$ 的真实球内的类别 $c$ 生成图像的比例，*召回率*是落入某个生成球内的类别 $c$ 真实图像的比例。代码单元针对参考集为每个类别计算这两者，打印它们在各类别上的均值和最差类别，最后给出类内特征方差——每个类别内部特征方差在特征和类别上的平均。
 
 ```{.python .input #conditional-fidelity-and-within-class-diversity-2}
 %%tab pytorch, jax
@@ -539,11 +539,11 @@ print(f'within-class feature variance: generated {cvar(f_gen):.3f}, '
       f'real {cvar(f_real):.3f}, the floor {cvar(f_real2):.3f}')
 ```
 
-Per-class precision is actually *higher* for generated images ($0.90$) than for the real floor ($0.85$), indicating that generated features lie well inside the real class clusters, whereas per-class recall is substantially lower ($0.58$ vs. $0.83$, accompanied by a ~20% lower within-class feature variance), showing that the generator concentrates near the modes of each class rather than covering their full diversity.
+逐类别精确率对生成图像（$0.90$）实际上*高于*真实底线集（$0.85$），说明生成特征很好地落在真实类别簇内部；而逐类别召回率则明显更低（$0.58$ 对 $0.83$，并伴有约低 20% 的类内特征方差），表明生成器集中在每个类别的众数附近，而没有覆盖它们的全部多样性。
 
-### A Centroid-Prototype Baseline
+### 质心–原型基线
 
-To see why high alignment and high precision can mask a lack of diversity, we construct a *prototype baseline* by selecting the 100 real floor images per class whose features lie closest to their class centroid, and compare them against 100 random real floor images and 100 generated images per class.
+为了看清高对齐度和高精确率为何能掩盖多样性的缺失，我们构造一个*原型基线*：选取特征离各自类别质心最近的每类 100 张真实底线图像，并把它们与每类 100 张随机选取的真实底线图像和 100 张生成图像进行比较。
 
 ```{.python .input #conditional-a-prototype-baseline}
 %%tab pytorch, jax
@@ -567,49 +567,49 @@ for name, (f, p) in sets.items():
           f'{prec:10.2f}{rec:8.2f}')
 ```
 
-As predicted in :numref:`tab_gan_cond_failures`, the nearest-centroid prototypes achieve near-perfect alignment (about $0.9$, higher than random real images) and precision (about $0.97$), but suffer from severely degraded recall (under $0.4$ vs. about $0.85$) and worse FD (about $3$ vs. $0.43$) because their feature covariance is artificially contracted. BigGAN's *truncation trick* deliberately trades recall for higher precision and alignment by truncating the latent distribution $z$ toward zero (Exercise :exref:`ex_conditional-biggan-s-truncation-trick`).
+正如 :numref:`tab_gan_cond_failures` 所预测的，最近质心原型获得了近乎完美的对齐度（约 $0.9$，高于随机真实图像）和精确率（约 $0.97$），但召回率严重退化（不足 $0.4$，对约 $0.85$），FD 也更差（约 $3$ 对 $0.43$），因为它们的特征协方差被人为收缩了。BigGAN 的*截断技巧*正是通过把隐分布 $z$ 向零截断，故意用召回率换取更高的精确率和对齐度（练习 :exref:`ex_conditional-biggan-s-truncation-trick`）。
 
-## Summary
+## 小结
 
-Conditioning both the generator $G(z, c)$ and critic $D(x, c)$ on $c \sim p(c)$ yields the optimal slice-wise critic $D^\star(x, c) = \log(p(x \mid c)/q(x \mid c))$ and minimizes the expected conditional divergence $\mathbb{E}_{c \sim p(c)}[2\,\mathrm{JS}(p(\cdot \mid c), q(\cdot \mid c))] - 2\log 2$. Applying Bayes' rule decomposes $D^\star(x, c)$ into a class-alignment term $\log(p(c \mid x)/q(c \mid x))$ and an unconditional realism term $\log(p(x)/q(x))$, motivating the projection discriminator head $D(x, c) = e_c^\top \phi(x) + \psi_0(x)$ :cite:`Miyato.Koyama.2018`. Evaluating a conditional generator requires separating condition alignment (via an independent referee classifier), sample fidelity (per-class precision), and within-class diversity (per-class recall and feature distances). Without a recall metric, a generator that emits only canonical class prototypes can achieve high classifier alignment and high precision while collapsing intra-class diversity.
+以 $c \sim p(c)$ 同时条件化生成器 $G(z, c)$ 和评论者 $D(x, c)$，得到最优的逐切片评论者 $D^\star(x, c) = \log(p(x \mid c)/q(x \mid c))$，并把期望条件散度最小化到 $\mathbb{E}_{c \sim p(c)}[2\,\mathrm{JS}(p(\cdot \mid c), q(\cdot \mid c))] - 2\log 2$。应用贝叶斯法则可把 $D^\star(x, c)$ 分解为类别对齐项 $\log(p(c \mid x)/q(c \mid x))$ 与无条件真实性项 $\log(p(x)/q(x))$，由此引出投影判别器头部 $D(x, c) = e_c^\top \phi(x) + \psi_0(x)$ :cite:`Miyato.Koyama.2018`。评估条件生成器需要把条件对齐（通过独立的裁判分类器）、样本保真度（逐类别精确率）和类内多样性（逐类别召回率与特征距离）分开衡量。缺少召回率指标时，一个只输出经典类别原型的生成器也能获得很高的分类器对齐度和精确率，同时却让类内多样性坍缩。
 
-## Exercises
+## 练习
 
-1. [code] **Two Gaussian slices with known densities.** Let $c \in \{1, 2\}$ be equiprobable with $p(\cdot \mid 1) = \mathcal{N}(-2, 1)$ and $p(\cdot \mid 2) = \mathcal{N}(2, 1)$, and suppose $q(\cdot \mid 1) = \mathcal{N}(0, 1)$ while $q(\cdot \mid 2) = \mathcal{N}(2, 1)$.
-    1. Compute the theoretical value :eqref:`eq_gan_cond_value` by 1D numerical quadrature.
-    1. Train a small MLP critic on $(x, \text{one\_hot}(c))$ to maximize :eqref:`eq_gan_cond_V`, verify that its converged objective matches (a), and plot $D(x, c)$ against the exact log density ratio :eqref:`eq_gan_cond_dstar` for both slices.
-    1. Now suppose the generator swaps the two classes: $q(\cdot \mid 1) = \mathcal{N}(2, 1)$ and $q(\cdot \mid 2) = \mathcal{N}(-2, 1)$. Compute both the conditional value :eqref:`eq_gan_cond_value` and the marginal unconditional value (ignoring $c$), and verify by training.
+1. [code] **密度已知的高斯切片。** 设 $c \in \{1, 2\}$ 等概率，$p(\cdot \mid 1) = \mathcal{N}(-2, 1)$，$p(\cdot \mid 2) = \mathcal{N}(2, 1)$，且 $q(\cdot \mid 1) = \mathcal{N}(0, 1)$，$q(\cdot \mid 2) = \mathcal{N}(2, 1)$。
+    1. 用一维数值积分计算 :eqref:`eq_gan_cond_value` 的理论值。
+    1. 在 $(x, \text{one\_hot}(c))$ 上训练一个小的 MLP 评论者以最大化 :eqref:`eq_gan_cond_V`，验证其收敛后的目标值与 (a) 吻合，并对两个切片分别绘制 $D(x, c)$ 与精确对数密度比 :eqref:`eq_gan_cond_dstar` 的对比。
+    1. 现在假设生成器把两个类别调换了：$q(\cdot \mid 1) = \mathcal{N}(2, 1)$，$q(\cdot \mid 2) = \mathcal{N}(-2, 1)$。同时计算条件化的值 :eqref:`eq_gan_cond_value` 与边际无条件值（忽略 $c$），并通过训练加以验证。
    :exlabel:`ex_conditional-verify-decomposition-eqref-eq`
 
-1. **Expressiveness of the projection discriminator head.** The derivation of :eqref:`eq_gan_cond_projection` assumed a shared feature map $\phi(x)$ for both $p(c \mid x)$ and $q(c \mid x)$.
-    1. If $p(c \mid x) \propto \exp(u_c^\top \phi_p(x))$ and $q(c \mid x) \propto \exp(w_c^\top \phi_q(x))$ use distinct feature maps, show that the resulting optimal critic still has the projection form :eqref:`eq_gan_cond_projection` over the concatenated feature vector $(\phi_p(x), \phi_q(x))$.
-    1. For $K$ discrete classes, show that *any* function $D(x, c)$ can be written in the form $e_c^\top \phi(x) + \psi_0(x)$ whenever $\dim(\phi(x)) \geq K$.
+1. **投影判别器头部的表达能力。** :eqref:`eq_gan_cond_projection` 的推导假设了 $p(c \mid x)$ 与 $q(c \mid x)$ 共享同一个特征映射 $\phi(x)$。
+    1. 若 $p(c \mid x) \propto \exp(u_c^\top \phi_p(x))$ 与 $q(c \mid x) \propto \exp(w_c^\top \phi_q(x))$ 使用不同的特征映射，证明所得的最优评论者在拼接特征向量 $(\phi_p(x), \phi_q(x))$ 上仍具有 :eqref:`eq_gan_cond_projection` 的投影形式。
+    1. 对 $K$ 个离散类别，证明只要 $\dim(\phi(x)) \geq K$，*任意*函数 $D(x, c)$ 都可以写成 $e_c^\top \phi(x) + \psi_0(x)$ 的形式。
    :exlabel:`ex_conditional-projection-derivation-modeled-both`
 
-1. [short-code] **Using the projection critic as a classifier.** The trained projection critic `net_D` assigns ten scores $S_{ic} = D(x_i, c)$ to each image $x_i$.
-    1. Use :eqref:`eq_gan_cond_bayes` to express $D^\star(x, c) - D^\star(x, c')$ in terms of $p(c \mid x)$ and $q(c \mid x)$. Why does $\arg\max_c D^\star(x, c)$ differ from the Bayes classifier $\arg\max_c p(c \mid x)$?
-    1. Because same-class pairing leaves an arbitrary per-class shift $\zeta_c$ in $D(x, c)$, estimate $\hat\zeta_c$ as the mean critic score on generated images of class $c$, and compare the classification accuracy on `test_X` of raw $\arg\max_c S_{ic}$ versus shift-corrected $\arg\max_c (S_{ic} - \hat\zeta_c)$.
-    1. Why must the shift-corrected critic accuracy approach random guessing ($1/10$) as $q(\cdot \mid c) \to p(\cdot \mid c)$?
+1. [short-code] **把投影评论者当作分类器使用。** 训练好的投影评论者 `net_D` 为每张图像 $x_i$ 给出十个分数 $S_{ic} = D(x_i, c)$。
+    1. 利用 :eqref:`eq_gan_cond_bayes` 把 $D^\star(x, c) - D^\star(x, c')$ 用 $p(c \mid x)$ 和 $q(c \mid x)$ 表示。为什么 $\arg\max_c D^\star(x, c)$ 不同于贝叶斯分类器 $\arg\max_c p(c \mid x)$？
+    1. 由于同类配对会在 $D(x, c)$ 中留下任意逐类别平移 $\zeta_c$，将 $\hat\zeta_c$ 估计为类别 $c$ 的生成图像上的平均评论者分数，并比较原始 $\arg\max_c S_{ic}$ 与平移校正后的 $\arg\max_c (S_{ic} - \hat\zeta_c)$ 在 `test_X` 上的分类准确率。
+    1. 为什么随着 $q(\cdot \mid c) \to p(\cdot \mid c)$，平移校正后的评论者准确率必须趋近随机猜测水平（$1/10$）？
    :exlabel:`ex_conditional-critic-classifier`
 
-1. [code] **Modulated generator versus input concatenation.** ● Build a conditional generator in which class information enters via a `Modulate` layer after every convolution block rather than input concatenation.
-    1. At initialization ($a(c) = 1, b(c) = 0$), the modulated generator's output is independent of $c$. Trace how nonzero gradients with respect to $a(c)$ and $b(c)$ arise on the first generator step from the projection critic.
-    1. Train both the modulated generator and `CondGenerator` for 4,000 steps across two seeds each, and compare their mean class alignment and per-class recall.
+1. [code] **调制生成器与输入拼接的比较。** ● 构建一个条件生成器，让类别信息通过每个卷积块之后的 `Modulate` 层进入，而不是通过输入拼接。
+    1. 在初始化时（$a(c) = 1, b(c) = 0$），调制生成器的输出与 $c$ 无关。追踪第一次生成器更新中，来自投影评论者的关于 $a(c)$ 和 $b(c)$ 的非零梯度是如何产生的。
+    1. 将调制生成器与 `CondGenerator` 各在两个随机种子下训练 4,000 步，并比较它们的平均类别对齐度和逐类别召回率。
    :exlabel:`ex_conditional-modulated-generator`
 
-1. [code] **The truncation trick and the precision–recall trade-off.** The truncation trick :cite:`Brock.Donahue.Simonyan.2019` samples each latent coordinate from a standard normal distribution truncated to $[-\tau, \tau]$.
-    1. For a 100D latent vector and $\tau \in \{0.5, 1, 2\}$, compute the expected squared norm $\mathbb{E}[\|z\|^2]$ under truncated sampling and compare it with $\mathbb{E}[\|z\|^2] = 100$ during training.
-    1. Evaluate `ema_G` under truncated sampling for $\tau \in \{0.5, 1, 2, \infty\}$ and report class alignment, per-class precision and recall, and FD against `f_real`. Verify that decreasing $\tau$ trades recall for higher alignment and precision, moving the generator toward the centroid-prototype regime.
+1. [code] **截断技巧与精确率–召回率权衡。** 截断技巧 :cite:`Brock.Donahue.Simonyan.2019` 让每个隐坐标从截断到 $[-\tau, \tau]$ 的标准正态分布中采样。
+    1. 对 100 维隐向量和 $\tau \in \{0.5, 1, 2\}$，计算截断采样下的期望平方范数 $\mathbb{E}[\|z\|^2]$，并与训练时的 $\mathbb{E}[\|z\|^2] = 100$ 比较。
+    1. 在截断采样 $\tau \in \{0.5, 1, 2, \infty\}$ 下评估 `ema_G`，报告类别对齐度、逐类别精确率和召回率，以及相对 `f_real` 的 FD。验证减小 $\tau$ 会以召回率换取更高的对齐度和精确率，使生成器移向质心–原型状态。
 
-   *Adapted from Simon Prince, [Understanding Deep Learning](https://udlbook.github.io/udlbook/), Problem 15.6.*
+   *改编自 Simon Prince, [Understanding Deep Learning](https://udlbook.github.io/udlbook/), Problem 15.6。*
    :exlabel:`ex_conditional-biggan-s-truncation-trick`
 
-1. **Auxiliary Classifier GAN (AC-GAN) bias.** ● An AC-GAN :cite:`Odena.Olah.Shlens.2017` trains an auxiliary classifier $C(c \mid x)$ and adds the cross-entropy $-\mathbb{E}_{c \sim p(c), x \sim q(\cdot \mid c)}[\log C(c \mid x)]$ to the generator loss.
-    1. Show that this auxiliary generator loss equals
+1. **辅助分类器 GAN（AC-GAN）的偏差。** ● AC-GAN :cite:`Odena.Olah.Shlens.2017` 训练一个辅助分类器 $C(c \mid x)$，并把交叉熵 $-\mathbb{E}_{c \sim p(c), x \sim q(\cdot \mid c)}[\log C(c \mid x)]$ 加入生成器损失。
+    1. 证明这个辅助生成器损失等于
 
        $$\mathbb{E}_{x \sim q}\Big[H\big(q(\cdot \mid x)\big) + D_{\textrm{KL}}\big(q(\cdot \mid x) \,\|\, C(\cdot \mid x)\big)\Big].$$
 
-    1. When $C(c \mid x) = p(c \mid x)$ and classes overlap ($H(p(\cdot \mid x)) > 0$), explain why minimizing this term encourages the generator to avoid overlapping regions of the data distribution, reducing within-class diversity compared to the projection discriminator (:eqref:`eq_gan_cond_bayes`).
+    1. 当 $C(c \mid x) = p(c \mid x)$ 且类别相互重叠（$H(p(\cdot \mid x)) > 0$）时，解释为什么最小化这一项会促使生成器避开数据分布中类别重叠的区域，从而相对投影判别器（:eqref:`eq_gan_cond_bayes`）降低类内多样性。
    :exlabel:`ex_conditional-auxiliary-classifier-bias`
 
 [Discussions](https://d2l.discourse.group/t/36813)
@@ -620,20 +620,20 @@ Conditioning both the generator $G(z, c)$ and critic $D(x, c)$ on $c \sim p(c)$ 
 ::: {.cover}
 [Dive into Deep Learning · §16.6]{.kicker}
 
-Conditional Generation and Projection Discriminators<br>**conditional minimax game · slice-wise JS divergence · feature modulation · Miyato–Koyama projection head · alignment vs. diversity evaluation**
+条件生成与投影判别器<br>**条件极小极大博弈 · 逐切片 JS 散度 · 特征调制 · Miyato–Koyama 投影头部 · 对齐 vs 多样性评估**
 :::
 :::
 
-::: {.slide title="Why Unconditional GANs Cannot Obey Class Requests"}
-[Motivation]{.kicker}
+::: {.slide title="为什么无条件 GAN 无法服从类别请求"}
+[动机]{.kicker}
 
-Unconditional generators draw random samples from the marginal image distribution $p(x)$ without any mechanism to request a specific class $c$ (e.g., *"bird"* or *"ship"*), text caption, or source image:
+无条件生成器从边际图像分布 $p(x)$ 中抽取随机样本，没有任何机制来请求特定类别 $c$（例如*“鸟”*或*“轮船”*）、文本说明或源图像：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Marginal matching $\neq$ conditional alignment:** Suppose a 10-class CIFAR-10 generator produces realistic images but shifts every label cyclically: $q(x \mid c) = p(x \mid c + 1 \bmod 10)$.
-- Because all $10$ classes have equal prior $p(c) = \frac{1}{10}$, its marginal distribution $q(x) = \sum_c p(c)q(x \mid c) = p(x)$ matches the data **perfectly** ($\mathrm{JS}(p(x), q(x)) = 0$), even though every class request returns the wrong object.
-- **Solution (Mirza & Osindero, 2014):** Feed the condition $c$ to **both** the generator $G(z, c)$ and the discriminator $D(x, c)$.
+- **边际匹配 $\neq$ 条件对齐：** 假设一个 10 类 CIFAR-10 生成器能产生逼真图像，却把每个标签循环移位：$q(x \mid c) = p(x \mid c + 1 \bmod 10)$。
+- 由于所有 $10$ 个类别的先验相等，均为 $p(c) = \frac{1}{10}$，其边际分布 $q(x) = \sum_c p(c)q(x \mid c) = p(x)$ **完美**匹配数据（$\mathrm{JS}(p(x), q(x)) = 0$），尽管每次类别请求返回的都是错误的对象。
+- **解决方案（Mirza & Osindero，2014）：** 把条件 $c$ 同时输入生成器 $G(z, c)$ **和**判别器 $D(x, c)$。
 :::
 
 ::: {.col .fig}
@@ -642,15 +642,15 @@ Unconditional generators draw random samples from the marginal image distributio
 :::
 :::
 
-::: {.slide title="The Conditional Minimax Game on (x, c) Pairs"}
-[Formulation & Optimal Critic]{.kicker}
+::: {.slide title="(x, c) 对上的条件极小极大博弈"}
+[形式化与最优评论者]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$D^\star(x, c) = \log \frac{p(x, c)}{q(x, c)} = \log \frac{p(c)\,p(x \mid c)}{p(c)\,q(x \mid c)} = \log \frac{p(x \mid c)}{q(x \mid c)}$$
 
-- **Joint real vs. generated pairs:** Compare real pairs $(x, c) \sim p(x, c)$ against generated pairs where $c \sim p(c)$ is drawn from the real marginal and $x' = G(z, c) \sim q(\cdot \mid c)$.
-- **Cancellation of the shared prior $p(c)$:** Pointwise optimization on $\mathcal{X} \times \mathcal{C}$ cancels $p(c)$ in numerator and denominator, recovering the exact slice-wise log density ratio.
+- **真实的联合对 vs 生成的对：** 把真实对 $(x, c) \sim p(x, c)$ 与生成对进行比较，后者中 $c \sim p(c)$ 取自真实边际分布，$x' = G(z, c) \sim q(\cdot \mid c)$。
+- **共享先验 $p(c)$ 的抵消：** 在 $\mathcal{X} \times \mathcal{C}$ 上逐点优化会在分子和分母中同时消去 $p(c)$，从而恢复出精确的逐切片对数密度比。
 :::
 
 ::: {.col .fig}
@@ -659,15 +659,15 @@ $$D^\star(x, c) = \log \frac{p(x, c)}{q(x, c)} = \log \frac{p(c)\,p(x \mid c)}{p
 :::
 :::
 
-::: {.slide title="Expected Conditional JS Divergence and Rare Classes"}
-[Population Value & Class Imbalance]{.kicker}
+::: {.slide title="期望条件 JS 散度与稀有类别"}
+[总体值与类别不平衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\max_D V(D) = \mathbb{E}_{c \sim p(c)}\Big[2\,\mathrm{JS}\big(p(\cdot \mid c),\; q(\cdot \mid c)\big)\Big] - 2\log 2$$
 
-- **Independent game per condition slice $c$:** Attains global minimum $-2\log 2$ iff $q(\cdot \mid c) = p(\cdot \mid c)$ for every $c$ with $p(c) > 0$ (detecting cyclic label shifts immediately).
-- **Rare-class pitfall:** Because slice $c$ is weighted by $p(c)$, a rare class with $p(c) = 10^{-3}$ contributes at most $0.0014$ nats—motivating class-balanced minibatch sampling.
+- **每个条件切片 $c$ 上的独立博弈：** 当且仅当对每个 $p(c) > 0$ 的 $c$ 都有 $q(\cdot \mid c) = p(\cdot \mid c)$ 时取得全局最小值 $-2\log 2$（会立即检测出循环标签移位）。
+- **稀有类别的陷阱：** 由于切片 $c$ 按 $p(c)$ 加权，$p(c) = 10^{-3}$ 的稀有类别贡献至多 $0.0014$ nats——这促使我们使用类别均衡的小批量采样。
 :::
 
 ::: {.col .fig}
@@ -676,20 +676,20 @@ $$\max_D V(D) = \mathbb{E}_{c \sim p(c)}\Big[2\,\mathrm{JS}\big(p(\cdot \mid c),
 :::
 :::
 
-::: {.slide title="Three Architectural Mechanisms for Conditioning"}
-[Generator & Critic Conditioning]{.kicker}
+::: {.slide title="三种条件化的架构机制"}
+[生成器与评论者的条件化]{.kicker}
 
 ![](../img/mdl-gan-conditioning.svg){.nostretch width=88%}
 
-1. **Concatenation (Mirza & Osindero, 2014):** Embed $c \mapsto e_c$ and concatenate with the latent vector $z$ or broadcast across spatial feature maps (e.g., $4 \times 4 \times d_e$).
-2. **Feature modulation (Conditional BatchNorm / AdaIN / FiLM):** Apply a condition-dependent channelwise scale and shift $a(c) \odot h + b(c)$ after convolutions across the generator.
-3. **Projection discriminator head (Miyato & Koyama, 2018):** Compute the inner product $e_c^\top \phi(x) + \psi_0(x)$ between a class embedding $e_c$ and the critic's pooled feature vector $\phi(x)$.
+1. **拼接（Mirza & Osindero，2014）：** 将 $c \mapsto e_c$ 嵌入，并与隐向量 $z$ 拼接，或在空间特征图上广播（例如 $4 \times 4 \times d_e$）。
+2. **特征调制（Conditional BatchNorm / AdaIN / FiLM）：** 在生成器各处的卷积之后施加依赖于条件的逐通道缩放和平移 $a(c) \odot h + b(c)$。
+3. **投影判别器头部（Miyato & Koyama，2018）：** 计算类别嵌入 $e_c$ 与评论者池化特征向量 $\phi(x)$ 的内积 $e_c^\top \phi(x) + \psi_0(x)$。
 :::
 
-::: {.slide title="Channelwise Feature Modulation Layer"}
-[Identity Init & Sparse Gradients]{.kicker}
+::: {.slide title="逐通道特征调制层"}
+[恒等初始化与稀疏梯度]{.kicker}
 
-`Modulate` stores per-class scale $a(c)$ and shift $b(c)$ embedding tables initialized to the identity transform $a(c) = \mathbf{1}, b(c) = \mathbf{0}$. Because an embedding lookup backpropagates gradients only to the rows read in the minibatch, a step on class $3$ updates only row $3$:
+`Modulate` 保存逐类别的缩放 $a(c)$ 和平移 $b(c)$ 嵌入表，并初始化为恒等变换 $a(c) = \mathbf{1}, b(c) = \mathbf{0}$。由于嵌入查找只把梯度反向传播到小批量中读取过的行，对类别 $3$ 的一次更新只会修改第 $3$ 行：
 
 ::: {.cols}
 ::: {.col}
@@ -702,15 +702,15 @@ $$\max_D V(D) = \mathbb{E}_{c \sim p(c)}\Big[2\,\mathrm{JS}\big(p(\cdot \mid c),
 :::
 :::
 
-::: {.slide title="Deriving the Projection Head via Bayes' Rule"}
-[Miyato & Koyama Decomposition]{.kicker}
+::: {.slide title="用贝叶斯法则推导投影头部"}
+[Miyato & Koyama 分解]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\log \frac{p(x \mid c)}{q(x \mid c)} = \log \frac{p(c \mid x)}{q(c \mid x)} + \log \frac{p(x)}{q(x)} \implies D(x, c) = e_c^\top \phi(x) + \psi_0(x)$$
 
-- **Additive decomposition:** Bayes' rule splits the conditional log-ratio into **class alignment** $\log(p(c \mid x)/q(c \mid x))$ plus **unconditional realism** $\log(p(x)/q(x))$.
-- **Inner-product head (Miyato & Koyama, 2018):** Modeling $p(c \mid x)$ and $q(c \mid x)$ as softmax classifiers over critic features $\phi(x)$ makes their log-ratio linear in $\phi(x)$ with class embedding $e_c = u_c - w_c$.
+- **加性分解：** 贝叶斯法则把条件对数比拆分为**类别对齐** $\log(p(c \mid x)/q(c \mid x))$ 加上**无条件真实性** $\log(p(x)/q(x))$。
+- **内积头部（Miyato & Koyama，2018）：** 把 $p(c \mid x)$ 和 $q(c \mid x)$ 建模为评论者特征 $\phi(x)$ 上的 softmax 分类器，使它们的对数比对 $\phi(x)$ 呈线性，类别嵌入为 $e_c = u_c - w_c$。
 :::
 
 ::: {.col .fig}
@@ -719,15 +719,15 @@ $$\log \frac{p(x \mid c)}{q(x \mid c)} = \log \frac{p(c \mid x)}{q(c \mid x)} + 
 :::
 :::
 
-::: {.slide title="Projection Discriminator vs. Auxiliary Classifier"}
-[Why Not Force Low Class Entropy?]{.kicker}
+::: {.slide title="投影判别器 vs 辅助分类器"}
+[为什么要强压类别熵？]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$-\mathbb{E}_{c, x'}\big[\log C(c \mid x')\big] = \mathbb{E}_{x' \sim q}\Big[H\big(q(\cdot \mid x')\big) + D_{\textrm{KL}}\big(q(\cdot \mid x') \,\|\, C(\cdot \mid x')\big)\Big]$$
 
-- **Entropy-reduction bias of AC-GAN (Odena et al., 2017):** Minimizing $H(q(\cdot \mid x'))$ penalizes the generator for placing samples where true classes overlap ($H(p(\cdot \mid x)) > 0$), collapsing intra-class diversity toward exaggerated canonical prototypes.
-- **Unbiased projection critic:** Estimates $\log(p(c \mid x)/q(c \mid x))$, which vanishes at $q(\cdot \mid c) = p(\cdot \mid c)$ without forcing conditional entropy to zero.
+- **AC-GAN 的熵压缩偏差（Odena et al.，2017）：** 最小化 $H(q(\cdot \mid x'))$ 会惩罚把样本放在真实类别重叠处的生成器（$H(p(\cdot \mid x)) > 0$），使类内多样性坍缩为夸张的经典原型。
+- **无偏的投影评论者：** 估计 $\log(p(c \mid x)/q(c \mid x))$，它在 $q(\cdot \mid c) = p(\cdot \mid c)$ 处为零，而不强迫条件熵归零。
 :::
 
 ::: {.col .fig}
@@ -736,8 +736,8 @@ $$-\mathbb{E}_{c, x'}\big[\log C(c \mid x')\big] = \mathbb{E}_{x' \sim q}\Big[H\
 :::
 :::
 
-::: {.slide title="Implementing CondGenerator and ProjectionCritic"}
-[32×32 CIFAR-10 Backbone]{.kicker}
+::: {.slide title="实现 CondGenerator 与 ProjectionCritic"}
+[32×32 CIFAR-10 骨干]{.kicker}
 
 ::: {.cols}
 ::: {.col}
@@ -750,25 +750,25 @@ $$-\mathbb{E}_{c, x'}\big[\log C(c \mid x')\big] = \mathbb{E}_{x' \sim q}\Big[H\
 :::
 :::
 
-::: {.slide title="Implementing CondGenerator and ProjectionCritic (cont.)"}
-[32×32 CIFAR-10 Backbone]{.kicker}
+::: {.slide title="实现 CondGenerator 与 ProjectionCritic（续）"}
+[32×32 CIFAR-10 骨干]{.kicker}
 
-A shape check: the generator maps 100-dimensional latents and labels to $32 \times 32$ RGB images, and the critic returns one score per image:
+一次形状检查：生成器把 100 维隐变量和标签映射为 $32 \times 32$ 的 RGB 图像，评论者对每张图像返回一个分数：
 
 @conditional-a-conditional-backbone-at-32-by-32-2[15-]
 :::
 
-::: {.slide title="Same-Class Relativistic Pairing on CIFAR-10"}
-[Training Protocol & Shift Invariance]{.kicker}
+::: {.slide title="CIFAR-10 上的同类相对论配对"}
+[训练协议与平移不变性]{.kicker}
 
-We train `CondGenerator` and `ProjectionCritic` on $50{,}000$ CIFAR-10 images ($32 \times 32$) for $15{,}000$ steps via `train_r3gan` (batch size $128$, $\gamma = 0.5$), pairing each real image with a generated image of the **same class $c$**:
+我们在 $50{,}000$ 张 CIFAR-10 图像（$32 \times 32$）上通过 `train_r3gan`（批大小 $128$，$\gamma = 0.5$）训练 `CondGenerator` 和 `ProjectionCritic` $15{,}000$ 步，把每张真实图像与**同一类别 $c$** 的生成图像配对：
 
 ::: {.cols .vc}
 ::: {.col}
 @!conditional-training-with-the-chapter-s-loss-3
 
-- **Same-class pairing loss:** $-\mathbb{E}_{c}[\log \sigma(D(x, c) - D(x', c))]$ stabilizes near $0.52$ (below $\log 2 \approx 0.69$), with held-out same-class ranking accuracy settling around $0.80$.
-- **Per-class shift invariance:** Because comparisons occur only within each class $c$, shifting $D(x, c) \mapsto D(x, c) + \zeta_c$ by an arbitrary class-dependent constant $\zeta_c$ leaves the pairing loss unchanged.
+- **同类配对损失：** $-\mathbb{E}_{c}[\log \sigma(D(x, c) - D(x', c))]$ 稳定在 $0.52$ 附近（低于 $\log 2 \approx 0.69$），留出同类排序准确率稳定在 $0.80$ 左右。
+- **逐类别平移不变性：** 由于比较只发生在每个类别 $c$ 内部，把 $D(x, c) \mapsto D(x, c) + \zeta_c$ 平移任意依赖类别的常数 $\zeta_c$ 不会改变配对损失。
 :::
 
 ::: {.col .fig}
@@ -777,22 +777,22 @@ We train `CondGenerator` and `ProjectionCritic` on $50{,}000$ CIFAR-10 images ($
 :::
 :::
 
-::: {.slide title="Class-Conditioned CIFAR-10 Samples"}
-[Visualizing 10 Requested Classes]{.kicker}
+::: {.slide title="类条件的 CIFAR-10 样本"}
+[可视化 10 个请求类别]{.kicker}
 
-Generating $9$ random latent draws for each of the $10$ requested CIFAR-10 classes from the EMA generator `ema_G`:
+从 EMA 生成器 `ema_G` 为 $10$ 个请求的 CIFAR-10 类别各生成 $9$ 个随机隐变量采样：
 
 @!conditional-training-with-the-chapter-s-loss-5
 :::
 
-::: {.slide title="Three Orthogonal Failure Axes in Evaluation"}
-[Evaluation Taxonomy]{.kicker}
+::: {.slide title="评估中的三个正交失败维度"}
+[评估分类体系]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Axis 1: Wrong class ($q(\cdot \mid c) = p(\cdot \mid c')$):** Detected immediately by an independent **referee classifier**, whereas marginal FD and $\mathrm{MMD}^2$ are completely blind if the marginal mixture matches.
-- **Axis 2: Poor sample fidelity (blur/artifacts):** Detected by **marginal FD** and **per-class $K$-NN precision**.
-- **Axis 3: Low intra-class diversity (prototype collapse):** Referee accuracy and precision actually *reward* canonical prototypes; **per-class $K$-NN recall** is required to catch mode dropping within class $c$.
+- **维度 1：类别错误（$q(\cdot \mid c) = p(\cdot \mid c')$）：** 会被独立的**裁判分类器**立即检测出来，而只要边际混合分布吻合，边际 FD 和 $\mathrm{MMD}^2$ 就会完全失明。
+- **维度 2：样本保真度差（模糊/伪影）：** 由**边际 FD** 和**逐类别 $K$-NN 精确率**检测。
+- **维度 3：类内多样性低（原型坍缩）：** 裁判准确率和精确率反而会*奖励*经典原型；必须依靠**逐类别 $K$-NN 召回率**来捕捉类别 $c$ 内部的模式丢失。
 :::
 
 ::: {.col .fig .big}
@@ -801,17 +801,17 @@ Generating $9$ random latent draws for each of the $10$ requested CIFAR-10 class
 :::
 :::
 
-::: {.slide title="Measuring Class Alignment with a Referee CNN" layout="tall-output"}
-[Axis 1: Condition Alignment]{.kicker}
+::: {.slide title="用裁判 CNN 度量类别对齐" layout="tall-output"}
+[维度 1：条件对齐]{.kicker}
 
-We train our 3-block CIFAR-10 classifier `FeatureCNN` (with horizontal flips and 4-pixel shifts) for $15$ epochs as an independent referee ($78\%$ test accuracy) and evaluate its accuracy on $500$ generated images per class:
+我们训练 3 块结构的 CIFAR-10 分类器 `FeatureCNN`（带水平翻转和 4 像素平移）$15$ 轮作为独立裁判（测试准确率 $78\%$），并评估它在每类 $500$ 张生成图像上的准确率：
 
 ::: {.cols .vc}
 ::: {.col}
 @!conditional-measuring-condition-alignment-1
 
-- **Close match to real photographs:** Mean class alignment across the $10$ classes is **$0.72\text{--}0.74$**, only $4\text{--}6$ percentage points below the referee's accuracy on real CIFAR-10 test images ($0.78$).
-- Both real and generated images find *cat* ($0.51\text{--}0.58$) hardest and *automobile/ship/truck* ($\ge 0.79$) easiest.
+- **与真实照片非常接近：** $10$ 个类别上的平均类别对齐度为 **$0.72\text{--}0.74$**，只比裁判在真实 CIFAR-10 测试图像上的准确率（$0.78$）低 $4\text{--}6$ 个百分点。
+- 真实图像和生成图像都认为 *cat*（$0.51\text{--}0.58$）最难，*automobile/ship/truck*（$\ge 0.79$）最容易。
 :::
 
 ::: {.col}
@@ -820,76 +820,76 @@ We train our 3-block CIFAR-10 classifier `FeatureCNN` (with horizontal flips and
 :::
 :::
 
-::: {.slide title="Marginal Feature Distances vs. Real Test Floor"}
-[Axis 2: Marginal Distribution Match]{.kicker}
+::: {.slide title="边际特征距离 vs 真实测试底线"}
+[维度 2：边际分布匹配]{.kicker}
 
-Splitting the $10{,}000$ CIFAR-10 test images into a $5{,}000$-image reference set (`f_real`, $500$ per class) and a $5{,}000$-image real floor (`f_real2`, $500$ per class) benchmarks our $5{,}000$ generated images in the referee's 128D feature space:
+把 $10{,}000$ 张 CIFAR-10 测试图像划分为 $5{,}000$ 张图像的参考集（`f_real`，每类 $500$ 张）和 $5{,}000$ 张图像的真实底线（`f_real2`，每类 $500$ 张），在裁判的 128 维特征空间中对我们的 $5{,}000$ 张生成图像进行基准测试：
 
 @!conditional-measuring-condition-alignment-4
 
-- The generated set scores $\mathrm{FD} \approx 1.6\text{--}2.0$ ($10\text{--}12\times$ the finite-sample real floor of $\approx 0.15$) and $\mathrm{MMD}^2 \approx 0.11$, with a second latent draw shifting FD by $< 0.1$. Less than $1\%$ of raw generator outputs fall outside $[-1, 1]$ before clamping.
+- 生成集的 $\mathrm{FD} \approx 1.6\text{--}2.0$（是有限样本真实底线 $\approx 0.15$ 的 $10\text{--}12\times$），$\mathrm{MMD}^2 \approx 0.11$，而第二次隐变量采样对 FD 的改变 $< 0.1$。截断前不足 $1\%$ 的生成器原始输出落在 $[-1, 1]$ 之外。
 :::
 
-::: {.slide title="Per-Class Precision and Recall on CIFAR-10"}
-[Axis 3: Within-Class Coverage]{.kicker}
+::: {.slide title="CIFAR-10 上的逐类别精确率与召回率"}
+[维度 3：类内覆盖]{.kicker}
 
-Computing 3-NN precision and recall **separately within each class $c$** against the $500$ reference test images of class $c$ separates sample realism from within-class diversity:
+针对类别 $c$ 的 $500$ 张参考测试图像，**在每个类别 $c$ 内部分别**计算 3-NN 精确率和召回率，从而把样本真实性与类内多样性区分开来：
 
 @!conditional-fidelity-and-within-class-diversity-2
 
-- **Higher precision than the real floor ($0.90$ vs. $0.85$):** Generated features lie well inside the high-density core of each real class cluster.
-- **Lower recall ($0.58$ vs. $0.83$) and $20\%$ lower intra-class variance:** Roughly $42\%$ of real test images have no generated neighbor within their 3-NN ball—showing that the generator concentrates near canonical class modes rather than covering the full diversity of each class.
+- **精确率高于真实底线（$0.90$ vs. $0.85$）：** 生成特征很好地落在每个真实类别簇的高密度核心内部。
+- **召回率更低（$0.58$ vs. $0.83$）且类内方差低 $20\%$：** 约有 $42\%$ 的真实测试图像在其 3-NN 球内没有任何生成近邻——表明生成器集中在经典类别众数附近，而没有覆盖每个类别的全部多样性。
 :::
 
-::: {.slide title="The Prototype Trap: Alignment Rewards Collapse"}
-[Centroid-Prototype Baseline]{.kicker}
+::: {.slide title="原型陷阱：对齐会奖励坍缩"}
+[质心–原型基线]{.kicker}
 
-To prove that high classifier alignment and high precision can mask a collapse in diversity, we construct a **prototype baseline** by selecting the $100$ real floor images per class nearest their class feature centroid:
+为了证明高分类器对齐度和高精确率能够掩盖多样性的坍缩，我们构造一个**原型基线**：选取每个类别中特征最接近其类别特征质心的 $100$ 张真实底线图像：
 
 @!conditional-a-prototype-baseline
 
 ::: {.d2l-note .warn}
-**The prototype paradox:** Selecting only the $100$ most canonical real images per class boosts **class alignment** to $\approx 0.9$ (beating random real images at $\approx 0.8$) and **precision** to $\approx 0.97$, while collapsing **recall** from $\approx 0.85 \to \approx 0.37$ and worsening **FD** sevenfold ($0.43 \to \approx 3$). BigGAN's *truncation trick* deliberately exploits this trade-off by truncating $z \in [-\tau, \tau]$.
+**原型悖论：** 只选取每类 $100$ 张最经典的真实图像，会把**类别对齐度**推高到 $\approx 0.9$（超过随机真实图像的 $\approx 0.8$），**精确率**推高到 $\approx 0.97$，却让**召回率**从 $\approx 0.85 \to \approx 0.37$ 坍缩，并使 **FD** 恶化七倍（$0.43 \to \approx 3$）。BigGAN 的*截断技巧*正是通过截断 $z \in [-\tau, \tau]$ 蓄意利用这种权衡。
 :::
 :::
 
-::: {.slide title="Concept Check: Conditional Critics and Metrics"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自测：条件评论者与指标"}
+[检验你的理解]{.kicker}
 
-Test your understanding of conditional GAN architectures and evaluation:
+测试你对条件 GAN 架构与评估的理解：
 
-1. **Comparing critic scores across classes:** After same-class RpGAN training on CIFAR-10, your projection critic has mean score $+4.2$ on real cats and $-1.5$ on real trucks. Does this mean the critic finds cats more realistic than trucks?
-2. **Effect of latent truncation ($\tau \downarrow$):** BigGAN's truncation trick samples each latent coordinate from a standard normal truncated to $[-\tau, \tau]$. As $\tau$ decreases from $\infty$ toward $0.5$, in which direction will class alignment, per-class precision, per-class recall, and FD move?
+1. **跨类别比较评论者分数：** 在 CIFAR-10 上完成同类 RpGAN 训练后，你的投影评论者对真实 cat 的平均分数为 $+4.2$，对真实 truck 为 $-1.5$。这是否意味着评论者认为 cat 比 truck 更真实？
+2. **隐变量截断的影响（$\tau \downarrow$）：** BigGAN 的截断技巧让每个隐坐标从截断到 $[-\tau, \tau]$ 的标准正态分布中采样。当 $\tau$ 从 $\infty$ 降到 $0.5$ 时，类别对齐度、逐类别精确率、逐类别召回率和 FD 会分别朝哪个方向移动？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **No.** Because same-class pairing only ever evaluates differences $D(x, c) - D(x', c)$ within the same class $c$, adding an arbitrary per-class offset $\zeta_c$ leaves the objective unchanged. Scores across different classes are not on a shared scale.
-2. Truncating $z$ pulls generated samples toward the high-density centroid of each class, mimicking the **nearest-centroid prototype baseline**: **class alignment and precision increase**, while **per-class recall drops** and **FD worsens (increases)**.
+1. **不是。** 由于同类配对只在同一类别 $c$ 内部求差 $D(x, c) - D(x', c)$，加上任意逐类别偏移 $\zeta_c$ 不会改变目标。不同类别的分数不在同一把标尺上。
+2. 截断 $z$ 会把生成样本拉向每个类别的高密度质心，模仿**最近质心原型基线**：**类别对齐度和精确率上升**，而**逐类别召回率下降**、**FD 恶化（增大）**。
 :::
 :::
 
-::: {.slide title="Concept Check: Conditional Critics and Metrics (cont.)"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念自测：条件评论者与指标（续）"}
+[检验你的理解]{.kicker}
 
-3. **Using the critic as a post-hoc classifier:** Why must a shift-corrected optimal conditional critic $D^\star(x, c) = \log(p(x \mid c)/q(x \mid c))$ drop to random-guessing classification accuracy ($1/10$) as the generator converges ($q(\cdot \mid c) \to p(\cdot \mid c)$)?
+3. **把评论者用作事后分类器：** 为什么随着生成器收敛（$q(\cdot \mid c) \to p(\cdot \mid c)$），平移校正后的最优条件评论者 $D^\star(x, c) = \log(p(x \mid c)/q(x \mid c))$ 的分类准确率必须降到随机猜测水平（$1/10$）？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answer:**
+**答案：**
 
-3. By Bayes' rule, $D^\star(x, c) - D^\star(x, c')$ $= \log \frac{p(c \mid x)}{p(c' \mid x)} - \log \frac{q(c \mid x)}{q(c' \mid x)}$. As $q(\cdot \mid c) \to p(\cdot \mid c)$, the generated posterior matches the true posterior and $D^\star(x, c) \to 0$ for every class $c$.
+3. 由贝叶斯法则，$D^\star(x, c) - D^\star(x, c')$ $= \log \frac{p(c \mid x)}{p(c' \mid x)} - \log \frac{q(c \mid x)}{q(c' \mid x)}$。当 $q(\cdot \mid c) \to p(\cdot \mid c)$ 时，生成的后验与真实后验一致，$D^\star(x, c) \to 0$ 对每个类别 $c$ 成立。
 :::
 :::
 
-::: {.slide title="Summary: Conditional GANs and Evaluation"}
-[Key Takeaways]{.kicker}
+::: {.slide title="总结：条件 GAN 与评估"}
+[要点回顾]{.kicker}
 
-| Component / Metric | Mathematical Form | Key Invariant or Blind Spot | Practical Role in Conditional GANs |
+| 组件 / 指标 | 数学形式 | 关键不变量或盲区 | 在条件 GAN 中的作用 |
 | :--- | :--- | :--- | :--- |
-| **Conditional Log-Loss Game** | $\max_D V = \mathbb{E}_c[2\,\mathrm{JS}(p(\cdot \mid c), q(\cdot \mid c))] - 2\log 2$ | Optimal critic $D^\star(x, c) = \log \frac{p(x \mid c)}{q(x \mid c)}$ | Matches every conditional slice $q(\cdot \mid c) = p(\cdot \mid c)$ |
-| **Feature Modulation Layer** | $\mathrm{Modulate}(h, c) = a(c) \odot h + b(c)$ | Init $a = \mathbf{1}, b = \mathbf{0}$ (identity); sparse row grads | Injects class/caption/timestep at every generator block |
-| **Projection Critic Head** | $D(x, c) = e_c^\top \phi(x) + \psi_0(x)$, $\;e_c = u_c - w_c$ | Derived from $\log\frac{p(c \mid x)}{q(c \mid x)} + \log\frac{p(x)}{q(x)}$ | Unbiased conditional critic (avoids AC-GAN entropy bias) |
-| **Same-Class RpGAN Pairing** | $-\mathbb{E}_c[\log\sigma(D(x, c) - D(x', c))]$ | Invariant to per-class shifts $D(x, c) + \zeta_c$ | Monitor held-out within-class pair accuracy $\hat{P}(D(x,c) > D(x',c))$ |
-| **Referee Alignment & Precision** | $\hat{P}(\text{referee}(G(z, c)) = c)$ & 3-NN real-ball coverage | Blind to intra-class collapse (rewards prototypes) | Measures class obedience and per-sample realism |
-| **Per-Class 3-NN Recall & FD** | Fraction of real class-$c$ test set in generated balls | Sensitive to sample set size $n$ | Detects intra-class mode dropping and prototype collapse |
+| **条件对数损失博弈** | $\max_D V = \mathbb{E}_c[2\,\mathrm{JS}(p(\cdot \mid c), q(\cdot \mid c))] - 2\log 2$ | 最优评论者 $D^\star(x, c) = \log \frac{p(x \mid c)}{q(x \mid c)}$ | 匹配每个条件切片 $q(\cdot \mid c) = p(\cdot \mid c)$ |
+| **特征调制层** | $\mathrm{Modulate}(h, c) = a(c) \odot h + b(c)$ | 初始化 $a = \mathbf{1}, b = \mathbf{0}$（恒等）；行梯度稀疏 | 在生成器的每个块中注入类别/说明/时间步 |
+| **投影评论者头部** | $D(x, c) = e_c^\top \phi(x) + \psi_0(x)$，$\;e_c = u_c - w_c$ | 由 $\log\frac{p(c \mid x)}{q(c \mid x)} + \log\frac{p(x)}{q(x)}$ 推出 | 无偏的条件评论者（避免 AC-GAN 熵偏差） |
+| **同类 RpGAN 配对** | $-\mathbb{E}_c[\log\sigma(D(x, c) - D(x', c))]$ | 对逐类别平移 $D(x, c) + \zeta_c$ 不变 | 监控留出的类内配对准确率 $\hat{P}(D(x,c) > D(x',c))$ |
+| **裁判对齐与精确率** | $\hat{P}(\text{referee}(G(z, c)) = c)$ 与 3-NN 真实球覆盖率 | 对类内坍缩失明（会奖励原型） | 度量类别服从度与逐样本真实性 |
+| **逐类别 3-NN 召回率与 FD** | 真实类别-$c$ 测试集落入生成球的比例 | 对样本集大小 $n$ 敏感 | 检测类内模式丢失与原型坍缩 |
 :::

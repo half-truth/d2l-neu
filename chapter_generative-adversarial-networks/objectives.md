@@ -1,9 +1,9 @@
-# Adversarial Objectives and Divergences
+# 对抗目标函数与散度
 :label:`sec_gan_objectives`
 
-Most GAN implementations offer several interchangeable training objectives: non-saturating logistic loss, least squares (LSGAN), hinge loss, and Wasserstein loss. :numref:`sec_basic_gan` analyzed the logistic objective, showing that its optimal discriminator recovers the log density ratio $\lambda(x) = \log(p(x)/q(x))$ and its minimax value is the Jensen–Shannon divergence—a quantity that saturates once the supports of $p$ and $q$ cease to overlap. What divergences do the other objectives measure? And when generated samples lie far from the data, does a vanishing gradient stem from the loss function, the critic architecture, or the underlying divergence?
+大多数 GAN 实现都提供了几种可互换的训练目标函数：非饱和 logistic 损失、最小二乘（LSGAN）、hinge 损失和 Wasserstein 损失。:numref:`sec_basic_gan` 分析了 logistic 目标函数，表明其最优判别器恢复了对数密度比 $\lambda(x) = \log(p(x)/q(x))$，且其极小极大值是 Jensen–Shannon 散度——一旦 $p$ 与 $q$ 的支撑不再重叠，这个量就会饱和。其他目标函数度量的是什么散度？当生成的样本远离数据时，梯度消失究竟是源于损失函数、判别器的结构，还是底层的散度？
 
-Every objective in this family modifies either the scoring functions applied to the critic's outputs or the function class $\mathcal{T}$ over which the critic optimizes. Unconstrained critics paired with classification losses evaluate $f$-divergences, which depend only on the pointwise density ratio $p(x)/q(x)$. Constraining the critic to a smooth function class with linear payoffs instead yields *integral probability metrics* (IPMs), such as Maximum Mean Discrepancy (MMD) and the Wasserstein-1 distance ($W_1$), which remain sensitive to spatial distances even when supports are disjoint. Below, we derive both families and compare their behavior on separated 1D Gaussians and a 2D Gaussian mixture.
+这一族中的每个目标函数要么修改作用于判别器输出的打分函数，要么修改判别器在其上优化的函数类 $\mathcal{T}$。将无约束的判别器与分类损失配对，得到的是 $f$-散度，它只依赖于逐点密度比 $p(x)/q(x)$。若将判别器约束在带线性收益的光滑函数类上，则得到*积分概率度量*（IPM），如最大均值差异（MMD）和 Wasserstein-1 距离（$W_1$），即使支撑不相交，它们对空间距离仍然敏感。下面我们推导这两族目标函数，并在分离的一维高斯分布和二维高斯混合上比较它们的行为。
 
 ```{.python .input #objectives-setup}
 %%tab jax
@@ -44,9 +44,9 @@ from torch.nn.functional import relu, softplus
 from jax.nn import relu, softplus
 ```
 
-## A General Template
+## 一般模板
 
-In :numref:`sec_basic_gan`, the critic received $\log \sigma(D(x))$ on real samples $x \sim p$ and $\log \sigma(-D(x'))$ on generated samples $x' \sim q$. Replacing these log-likelihood terms with general payoff functions $\ell_p$ and $\ell_q$ over a critic class $\mathcal{T}$ yields the general adversarial discrepancy:
+在 :numref:`sec_basic_gan` 中，判别器在真实样本 $x \sim p$ 上得到 $\log \sigma(D(x))$，在生成样本 $x' \sim q$ 上得到 $\log \sigma(-D(x'))$。将这些对数似然项替换为判别器类 $\mathcal{T}$ 上的一般收益函数 $\ell_p$ 和 $\ell_q$，便得到一般的对抗差异：
 
 $$
 \begin{aligned}
@@ -56,62 +56,62 @@ d(p, q) &= \sup_{T \in \mathcal{T}} \Big\{ \mathbb{E}_{x \sim p}\big[\ell_p(T(x)
 $$
 :eqlabel:`eq_gan_template`
 
-Setting $\ell_p(t) = \log \sigma(t)$ and $\ell_q(t) = \log \sigma(-t)$ with $\mathcal{T}$ unconstrained recovers $2\,\mathrm{JS}(p, q) - 2\log 2$. Throughout this section, the critic maximizes the sum of expected payoffs (equivalently, minimizes the negative payoffs, which we refer to as the critic loss).
+取 $\ell_p(t) = \log \sigma(t)$ 和 $\ell_q(t) = \log \sigma(-t)$ 且 $\mathcal{T}$ 不受约束时，恢复出 $2\,\mathrm{JS}(p, q) - 2\log 2$。在本节中，判别器最大化期望收益之和（等价地，最小化负收益，我们称之为判别器损失）。
 
-:numref:`tab_gan_objective_families` organizes the chapter's objectives along two axes: whether the critic scores individual samples or real–generated pairs, and whether the critic class $\mathcal{T}$ is unconstrained or regularized.
+:numref:`tab_gan_objective_families` 沿两个维度组织本章的目标函数：判别器是对单个样本打分还是对真实–生成样本对打分，以及判别器类 $\mathcal{T}$ 是无约束的还是经过正则化的。
 
-:Taxonomy of adversarial objectives by critic input and function-class constraint.
+:按判别器输入与函数类约束对对抗目标函数分类。
 :label:`tab_gan_objective_families`
 
-| | unconstrained critic | constrained or penalized critic |
+| | 无约束判别器 | 受约束或受惩罚的判别器 |
 |:---|:---|:---|
-| **single-sample critic** | classification losses (logistic, least squares, hinge) $\to$ $f$-divergences of $p/q$ | linear payoffs on an RKHS ball (MMD) or Lipschitz ball ($W_1$); hinge loss with spectral normalization |
-| **pairwise critic** | relativistic pairing loss (RpGAN, :numref:`sec_gan_relativistic`) | pairing loss with zero-centered gradient penalties $R_1 + R_2$ (R3GAN, :numref:`sec_gan_convergence`, :numref:`sec_dcgan`) |
+| **单样本判别器** | 分类损失（logistic、最小二乘、hinge）$\to$ $p/q$ 的 $f$-散度 | RKHS 球上的线性收益（MMD）或 Lipschitz 球（$W_1$）；带谱归一化的 hinge 损失 |
+| **成对判别器** | 相对论配对损失（RpGAN，:numref:`sec_gan_relativistic`） | 带零中心梯度惩罚 $R_1 + R_2$ 的配对损失（R3GAN，:numref:`sec_gan_convergence`、:numref:`sec_dcgan`） |
 
-Note that for any fixed critic $T$, the expectation inside :eqref:`eq_gan_template` is linear in the distribution $q$. Because the supremum of a family of linear functionals is convex, $d(p, q)$ is always convex in the probability measure $q$ for fixed $p$. However, because the set of distributions $\{q_\theta\}$ parameterized by a neural network $G_\theta$ is not convex, convexity in distribution space does not imply convexity in the generator parameters $\theta$ (Exercise :exref:`ex_objectives-convexity-parameterization`).
+值得注意的是，对任意固定的判别器 $T$，:eqref:`eq_gan_template` 中的期望关于分布 $q$ 是线性的。由于一族线性泛函的上确界是凸的，故对固定的 $p$，$d(p, q)$ 关于概率测度 $q$ 总是凸的。然而，由神经网络 $G_\theta$ 参数化的分布集合 $\{q_\theta\}$ 不是凸集，因此分布空间中的凸性并不意味着关于生成器参数 $\theta$ 的凸性（练习 :exref:`ex_objectives-convexity-parameterization`）。
 
-## Classification Losses and $f$-Divergences
+## 分类损失与 $f$-散度
 
-### A Two-Outcome Example
+### 一个两结果示例
 
-Consider a binary outcome space (heads and tails) with data distribution $p = (\tfrac34, \tfrac14)$ and generator distribution $q = (\tfrac14, \tfrac34)$, sampled with equal prior probability $\tfrac12$. Given an outcome, the Bayes posterior probability that it came from $p$ is $\eta = p/(p + q)$, which equals $\tfrac34$ for heads and $\tfrac14$ for tails. A blind prediction ($D = 0$) predicts $\tfrac12$ regardless of the outcome. The reduction in expected loss from observing the outcome depends on the classification loss:
+考虑一个二值结果空间（正面和反面），数据分布为 $p = (\tfrac34, \tfrac14)$，生成器分布为 $q = (\tfrac14, \tfrac34)$，两者以相同的先验概率 $\tfrac12$ 被采样。给定一个结果，它来自 $p$ 的贝叶斯后验概率为 $\eta = p/(p + q)$，对正面等于 $\tfrac34$，对反面等于 $\tfrac14$。盲预测（$D = 0$）无论结果如何都预测 $\tfrac12$。观测到结果所带来的期望损失下降量取决于分类损失：
 
-- *Log loss*: the optimal prediction $\eta$ achieves binary entropy $H_b(\tfrac34) = 0.562$ nats versus $\log 2 = 0.693$ nats for a blind guess, saving $0.131\text{ nats} = \mathrm{JS}(p, q)$.
-- *Squared error* on probabilities: predicting $\eta$ achieves expected loss $\tfrac34 \cdot \tfrac14 = \tfrac{3}{16}$ versus $\tfrac14$ for predicting $\tfrac12$, saving $\tfrac{1}{16}$.
-- *Hinge loss* on a score $t$: the optimal scores $t = +1$ (heads) and $t = -1$ (tails) achieve expected loss $2 \cdot \tfrac14 = \tfrac12$ versus $1$ at $t = 0$, saving $\tfrac12 = \mathrm{TV}(p, q) = \tfrac12 \sum |p - q|$.
+- *对数损失*：最优预测 $\eta$ 达到二元熵 $H_b(\tfrac34) = 0.562$ nats，而盲猜为 $\log 2 = 0.693$ nats，节省了 $0.131\text{ nats} = \mathrm{JS}(p, q)$。
+- 概率上的*平方误差*：预测 $\eta$ 的期望损失为 $\tfrac34 \cdot \tfrac14 = \tfrac{3}{16}$，而预测 $\tfrac12$ 为 $\tfrac14$，节省 $\tfrac{1}{16}$。
+- 打分 $t$ 上的 *hinge 损失*：最优打分 $t = +1$（正面）和 $t = -1$（反面）的期望损失为 $2 \cdot \tfrac14 = \tfrac12$，而 $t = 0$ 时为 $1$，节省 $\tfrac12 = \mathrm{TV}(p, q) = \tfrac12 \sum |p - q|$。
 
-Each loss assigns a different nonnegative divergence to the same pair $(p, q)$ based on the same posterior $\eta$. We now show that every margin-based classification loss defines an $f$-divergence.
+基于同一个后验 $\eta$，每种损失都给同一对 $(p, q)$ 指派了一个不同的非负散度。下面我们证明，每种基于边际（margin）的分类损失都定义了一个 $f$-散度。
 
-### The Bayes-Risk Gap
+### 贝叶斯风险差距
 
-Symmetric classification losses apply a single margin payoff $\ell$ to $D(x)$ on real samples and to $-D(x')$ on generated samples ($\ell_p(t) = \ell(t)$, $\ell_q(t) = \ell(-t)$):
+对称分类损失将同一个边际收益 $\ell$ 作用于真实样本上的 $D(x)$ 和生成样本上的 $-D(x')$（$\ell_p(t) = \ell(t)$，$\ell_q(t) = \ell(-t)$）：
 
 $$
 V_\ell(D) \;=\; \mathbb{E}_{x \sim p}\big[\ell(D(x))\big] + \mathbb{E}_{x' \sim q}\big[\ell(-D(x'))\big].
 $$
 :eqlabel:`eq_gan_margin`
 
-Here the signed score $t$ ($+D(x)$ on real data, $-D(x')$ on generated data) is the classification *margin*. At each point $x$, $p(x)\ell(t) + q(x)\ell(-t) = 2m(x)\big[\eta(x)\ell(t) + (1 - \eta(x))\ell(-t)\big]$, where $m = (p+q)/2$ and $\eta(x) = p(x)/(p(x)+q(x))$. The minimum pointwise expected loss at posterior $\eta$ is the *conditional Bayes risk*:
+这里带符号的打分 $t$（真实数据上为 $+D(x)$，生成数据上为 $-D(x')$）就是分类*边际*。在每个点 $x$ 处，$p(x)\ell(t) + q(x)\ell(-t) = 2m(x)\big[\eta(x)\ell(t) + (1 - \eta(x))\ell(-t)\big]$，其中 $m = (p+q)/2$，$\eta(x) = p(x)/(p(x)+q(x))$。后验为 $\eta$ 时的最小逐点期望损失称为*条件贝叶斯风险*：
 
 $$
 L(\eta) \;=\; \inf_{t} \Big\{ \eta \, \big({-\ell(t)}\big) + (1 - \eta)\, \big({-\ell(-t)}\big) \Big\}.
 $$
 :eqlabel:`eq_gan_bayes_risk`
 
-As an infimum of affine functions of $\eta$, $L(\eta)$ is concave on $[0, 1]$. A constant critic ($t = 0$) achieves risk $L(\tfrac12)$. The reduction in risk from observing $x$ is the *Bayes-risk gap*:
+作为 $\eta$ 的仿射函数的下确界，$L(\eta)$ 在 $[0, 1]$ 上是凹的。常数判别器（$t = 0$）达到风险 $L(\tfrac12)$。观测到 $x$ 带来的风险下降量就是*贝叶斯风险差距*：
 
 $$
 \Delta_\ell(p, q) \;=\; L(\tfrac12) - \mathbb{E}_{x \sim m}\big[L(\eta(x))\big],
 $$
 :eqlabel:`eq_gan_bayes_gap`
 
-which determines the optimal value $\sup_D V_\ell(D) = 2\Delta_\ell(p, q) - 2L(\tfrac12)$. By Jensen's inequality and $\mathbb{E}_m[\eta] = \tfrac12$, $\Delta_\ell(p, q) \geq 0$.
+它决定了最优值 $\sup_D V_\ell(D) = 2\Delta_\ell(p, q) - 2L(\tfrac12)$。由 Jensen 不等式和 $\mathbb{E}_m[\eta] = \tfrac12$ 可知 $\Delta_\ell(p, q) \geq 0$。
 
-### Bayes-Risk Gaps as $f$-Divergences
+### 作为 $f$-散度的贝叶斯风险差距
 
-Recall from :numref:`sec_mdl-f-divergences` that an $f$-divergence averages a convex function $f$ (with $f(1) = 0$) of the density ratio $\rho(x) = p(x)/q(x)$ under $q$: $D_f(p \,\|\, q) = \mathbb{E}_{x \sim q}[f(\rho(x))]$.
+回顾 :numref:`sec_mdl-f-divergences`：$f$-散度是在 $q$ 下对密度比 $\rho(x) = p(x)/q(x)$ 的凸函数 $f$（满足 $f(1) = 0$）取平均：$D_f(p \,\|\, q) = \mathbb{E}_{x \sim q}[f(\rho(x))]$。
 
-**Proposition.** *If the conditional Bayes risk $L$ is finite on $[0, 1]$, then*
+**命题。** *若条件贝叶斯风险 $L$ 在 $[0, 1]$ 上有限，则*
 
 $$
 \begin{aligned}
@@ -120,51 +120,51 @@ $$
 \end{aligned}
 $$
 
-*where $f$ is convex on $[0, \infty)$ with $f(1) = 0$.*
+*其中 $f$ 在 $[0, \infty)$ 上是凸的，且 $f(1) = 0$。*
 
-**Proof.** Substituting $u = \rho = p/q$ gives $m = q\,(u+1)/2$ and $\eta = u/(u+1)$, so
+**证明。** 代入 $u = \rho = p/q$ 得 $m = q\,(u+1)/2$ 和 $\eta = u/(u+1)$，于是
 
 $$
 \mathbb{E}_{x \sim m}\big[L(\eta(x))\big] = \int q \, \frac{u+1}{2}\, L\!\left(\frac{u}{u+1}\right),
 $$
 
-and moving $L(\tfrac12) = \int q\, L(\tfrac12)$ inside the integral yields $\Delta_\ell(p, q) = \mathbb{E}_q[f(\rho)]$. Writing the concave function $L(v) = \inf_j \{\alpha_j v + \beta_j\}$ as the lower envelope of its tangent lines shows that $(u+1)L(u/(u+1)) = \inf_j \{\alpha_j u + \beta_j(u+1)\}$ is concave in $u$; hence $f(u)$ is convex, and $f(1) = L(\tfrac12) - L(\tfrac12) = 0$. $\blacksquare$
+并将 $L(\tfrac12) = \int q\, L(\tfrac12)$ 移入积分内，便得 $\Delta_\ell(p, q) = \mathbb{E}_q[f(\rho)]$。把凹函数 $L(v) = \inf_j \{\alpha_j v + \beta_j\}$ 写成其切线的下包络，可知 $(u+1)L(u/(u+1)) = \inf_j \{\alpha_j u + \beta_j(u+1)\}$ 关于 $u$ 是凹的；因此 $f(u)$ 是凸的，且 $f(1) = L(\tfrac12) - L(\tfrac12) = 0$。 $\blacksquare$
 
-Thus, every symmetric classification loss with an unconstrained critic evaluates an $f$-divergence, and its optimal critic $D^\star(x)$ is a monotone *link function* of the log density ratio $\lambda(x) = \log(p(x)/q(x))$.
+因此，每种带无约束判别器的对称分类损失都在计算某个 $f$-散度，且其最优判别器 $D^\star(x)$ 是对数密度比 $\lambda(x) = \log(p(x)/q(x))$ 的单调*链接函数*。
 
-### Divergences of Common Classification Losses
+### 常见分类损失的散度
 
-:numref:`tab_gan_loss_divergences` summarizes four standard classification losses, their conditional Bayes risks $L(\eta)$, Bayes-risk gaps $\Delta_\ell(p, q)$, optimal critic links $D^\star(\lambda)$, and the practical generator losses used with them.
+:numref:`tab_gan_loss_divergences` 总结了四种标准分类损失、它们的条件贝叶斯风险 $L(\eta)$、贝叶斯风险差距 $\Delta_\ell(p, q)$、最优判别器链接 $D^\star(\lambda)$，以及与它们搭配使用的实用生成器损失。
 
-:Classification losses with an unconstrained critic: margin loss $-\ell(t)$, Bayes risk $L(\eta)$, Bayes-risk gap $\Delta_\ell(p, q)$, optimal critic link $D^\star(\lambda)$, and practical generator loss on $D = D(x')$.
+:带无约束判别器的分类损失：边际损失 $-\ell(t)$、贝叶斯风险 $L(\eta)$、贝叶斯风险差距 $\Delta_\ell(p, q)$、最优判别器链接 $D^\star(\lambda)$，以及在 $D = D(x')$ 上的实用生成器损失。
 :label:`tab_gan_loss_divergences`
 
-| loss | margin loss $-\ell(t)$ | Bayes risk $L(\eta)$ | gap $\Delta_\ell(p,q)$ | optimal critic link | generator loss |
+| 损失 | 边际损失 $-\ell(t)$ | 贝叶斯风险 $L(\eta)$ | 差距 $\Delta_\ell(p,q)$ | 最优判别器链接 | 生成器损失 |
 |:---|:---|:---|:---|:---|:---|
 | logistic | $\log(1 + e^{-t})$ | $H_b(\eta)$ | $\mathrm{JS}(p,q)$ | $\lambda$ | $-\log \sigma(D)$ |
-| least squares (LSGAN) | $\tfrac14 (1 - t)^2$, $t = 2D - 1$ | $\eta(1-\eta)$ | $\tfrac{1}{8}\int \frac{(p-q)^2}{p+q}$ | $\sigma(\lambda)$ | $\tfrac12 (D - 1)^2$ |
-| squared hinge | $\max(0, 1 - t)^2$ | $4\eta(1-\eta)$ | $\tfrac{1}{2}\int \frac{(p-q)^2}{p+q}$ | $\tanh(\lambda/2)$ | $-D$ |
+| 最小二乘（LSGAN） | $\tfrac14 (1 - t)^2$, $t = 2D - 1$ | $\eta(1-\eta)$ | $\tfrac{1}{8}\int \frac{(p-q)^2}{p+q}$ | $\sigma(\lambda)$ | $\tfrac12 (D - 1)^2$ |
+| 平方 hinge | $\max(0, 1 - t)^2$ | $4\eta(1-\eta)$ | $\tfrac{1}{2}\int \frac{(p-q)^2}{p+q}$ | $\tanh(\lambda/2)$ | $-D$ |
 | hinge | $\max(0, 1 - t)$ | $2\min(\eta, 1-\eta)$ | $\mathrm{TV}(p,q)$ | $\operatorname{sign} \lambda$ | $-D$ |
 
-In LSGAN :cite:`Mao.Li.Xie.ea.2017`, the critic regresses onto targets $1$ (real) and $0$ (fake), which under $t = 2D - 1$ corresponds to squared margin loss $\tfrac14(1 - t)^2$ and evaluates one-quarter of the Vincze–Le Cam divergence $\chi^2(p \,\|\, m) = \tfrac12 \int (p-q)^2/(p+q)$. The hinge loss :cite:`Lim.Ye.2017` evaluates total variation $\mathrm{TV}(p, q) = \tfrac12 \int |p - q|$, and its optimal critic outputs $\operatorname{sign} \lambda$ (with any value in $[-1, 1]$ optimal at $\eta = \tfrac12$). The squared hinge loss shares the hinge margin and generator objective $-D(x')$, but its smooth link $\tanh(\lambda/2)$ preserves the magnitude of $\lambda$. In practice, each loss uses a non-saturating generator objective (final column) that shares the equilibrium $q = p$.
+在 LSGAN :cite:`Mao.Li.Xie.ea.2017` 中，判别器向目标 $1$（真实）和 $0$（生成）做回归，在 $t = 2D - 1$ 下这对应于平方边际损失 $\tfrac14(1 - t)^2$，计算的是 Vincze–Le Cam 散度的四分之一：$\chi^2(p \,\|\, m) = \tfrac12 \int (p-q)^2/(p+q)$。hinge 损失 :cite:`Lim.Ye.2017` 计算的是全变差 $\mathrm{TV}(p, q) = \tfrac12 \int |p - q|$，其最优判别器输出 $\operatorname{sign} \lambda$（在 $\eta = \tfrac12$ 时，$[-1, 1]$ 中任何值都是最优的）。平方 hinge 损失与 hinge 损失共享边际和生成器目标 $-D(x')$，但其光滑链接 $\tanh(\lambda/2)$ 保留了 $\lambda$ 的幅值。实践中，每种损失都使用一个共享平衡点 $q = p$ 的非饱和生成器目标（最后一列）。
 
-### The Fenchel–Young Variational Bound ($f$-GAN)
+### Fenchel–Young 变分界（$f$-GAN）
 
-Because :eqref:`eq_gan_margin` applies the same payoff to $D$ and $-D$, its Bayes risk satisfies $L(\eta) = L(1 - \eta)$, so every classification gap $\Delta_\ell(p, q)$ is symmetric in $p$ and $q$ and bounded above by $L(\tfrac12)$ (Exercise :exref:`ex_objectives-divergences-a-loss-can-reach`). Reaching asymmetric or unbounded $f$-divergences such as the forward KL divergence $D_{\textrm{KL}}(p \,\|\, q)$ requires asymmetric payoffs $\ell_p \neq \ell_q$.
+由于 :eqref:`eq_gan_margin` 对 $D$ 和 $-D$ 施加相同的收益，其贝叶斯风险满足 $L(\eta) = L(1 - \eta)$，因此每个分类差距 $\Delta_\ell(p, q)$ 关于 $p$ 和 $q$ 对称，并以 $L(\tfrac12)$ 为上界（练习 :exref:`ex_objectives-divergences-a-loss-can-reach`）。要得到如前向 KL 散度 $D_{\textrm{KL}}(p \,\|\, q)$ 这类非对称或无界的 $f$-散度，就需要非对称的收益 $\ell_p \neq \ell_q$。
 
-Let $f^*(t) = \sup_u \{ut - f(u)\}$ be the *convex conjugate* of a convex divergence function $f$. By the Fenchel–Young inequality, $f(u) \geq ut - f^*(t)$ for all $u, t$, with equality when $t = f'(u)$. Setting $u = \rho(x) = p(x)/q(x)$ and $t = T(x)$ and taking the expectation under $q$ (using $\mathbb{E}_q[\rho\, T] = \mathbb{E}_p[T]$) yields the variational lower bound of $f$-GAN :cite:`Nowozin.Cseke.Tomioka.2016` (:numref:`sec_mdl-f-gan-dual`):
+设 $f^*(t) = \sup_u \{ut - f(u)\}$ 为凸散度函数 $f$ 的*共轭凸函数*。由 Fenchel–Young 不等式，对所有 $u, t$ 有 $f(u) \geq ut - f^*(t)$，当 $t = f'(u)$ 时取等号。取 $u = \rho(x) = p(x)/q(x)$、$t = T(x)$ 并在 $q$ 下取期望（利用 $\mathbb{E}_q[\rho\, T] = \mathbb{E}_p[T]$），便得到 $f$-GAN :cite:`Nowozin.Cseke.Tomioka.2016` 的变分下界（:numref:`sec_mdl-f-gan-dual`）：
 
 $$
 D_f(p \,\|\, q) \;\geq\; \mathbb{E}_{x \sim p}\big[T(x)\big] - \mathbb{E}_{x' \sim q}\big[f^*(T(x'))\big].
 $$
 :eqlabel:`eq_gan_fgan_bound`
 
-This matches our template :eqref:`eq_gan_template` with $\ell_p(t) = t$ and $\ell_q(t) = -f^*(t)$, and is tight at the optimal critic $T^\star(x) = f'(\rho(x))$ (Exercise :exref:`ex_objectives-variational-bound-eqref-eq`). For the forward KL divergence, $f(u) = u \log u$ has conjugate $f^*(t) = e^{t-1}$ and optimal critic $T^\star(x) = 1 + \log \rho(x) = 1 + \lambda(x)$.
+它在 $\ell_p(t) = t$、$\ell_q(t) = -f^*(t)$ 时与我们的模板 :eqref:`eq_gan_template` 相符，且在最优判别器 $T^\star(x) = f'(\rho(x))$ 处取等（练习 :exref:`ex_objectives-variational-bound-eqref-eq`）。对前向 KL 散度而言，$f(u) = u \log u$ 的共轭是 $f^*(t) = e^{t-1}$，最优判别器为 $T^\star(x) = 1 + \log \rho(x) = 1 + \lambda(x)$。
 
-### Verifying Critic Link Functions Empirically
+### 实证验证判别器链接函数
 :label:`subsec_gan_objectives_critics`
 
-We now verify that critics trained under the logistic, least-squares, hinge, and forward-KL objectives learn their respective theoretical link functions of $\lambda(x)$: $\lambda$, $\sigma(\lambda)$, $\operatorname{sign} \lambda$, and $1 + \lambda$. We define $p$ as a uniform mixture of three 2D Gaussians and construct a perturbed 3-component mixture $q$ so that $\lambda(x)$ is known analytically everywhere.
+我们现在验证：在 logistic、最小二乘、hinge 和前向 KL 目标下训练的判别器，学到的正是各自理论上的 $\lambda(x)$ 链接函数：$\lambda$、$\sigma(\lambda)$、$\operatorname{sign} \lambda$ 和 $1 + \lambda$。我们将 $p$ 定义为三个二维高斯的均匀混合，并构造一个扰动的三分量混合 $q$，使得 $\lambda(x)$ 处处有解析表达。
 
 ```{.python .input #objectives-one-testbed-four-losses-1}
 %%tab pytorch, jax
@@ -195,7 +195,7 @@ def sample_mixture(n, mus, As, rng):
     return np.einsum('ni,nij->nj', z, As[k]) + mus[k]
 ```
 
-On a fixed grid, quadrature gives $\mathrm{JS}(p, q)$ for any mixture $q$ of this form. Later in the section the same function scores a trained generator after every step.
+在固定网格上，数值求积可以给出这种形式的任意混合 $q$ 对应的 $\mathrm{JS}(p, q)$。在本节后面，同一函数将在每一步之后为训练中的生成器打分。
 
 ```{.python .input #objectives-js-by-quadrature}
 %%tab pytorch, jax
@@ -217,7 +217,7 @@ def js_mixtures(mus_q, As_q, mus_p=mu_p, As_p=A_p):
 print(f'JS(p, q) for the hand-set q: {js_mixtures(mu_q, A_q):.3f} nats')
 ```
 
-The hand-set $q$ is a few hundredths of a nat from the data, a mismatch of the size a generator meets late in training. The critic is a small leaky-ReLU network with two hidden layers of 64 units.
+手工设定的 $q$ 与数据相差百分之几 nat，这是生成器在训练后期会遇到的失配量级。判别器是一个小型 leaky-ReLU 网络，含两个各有 64 个单元的隐藏层。
 
 ```{.python .input #objectives-one-testbed-four-losses-3}
 %%tab pytorch
@@ -247,7 +247,7 @@ def make_critic(rngs):
                           nnx.Linear(64, 1, rngs=rngs))
 ```
 
-Each loss is stored as a pair, the critic's loss and the generator's loss of :numref:`tab_gan_loss_divergences`, both written on the critic's scores `r` of a real batch and `f` of a generated one.
+每种损失都以一个二元组存储：:numref:`tab_gan_loss_divergences` 中的判别器损失和生成器损失，两者都写作关于判别器对真实批的打分 `r` 和对生成批的打分 `f` 的函数。
 
 ```{.python .input #objectives-loss-pairs}
 %%tab pytorch, jax
@@ -263,7 +263,7 @@ losses = {  # name: (critic loss, generator loss), both on the scores r, f
 }
 ```
 
-A link describes the best response to a fixed $q$, so we train a fresh critic against the hand-set $q$ under three of the losses, and a fourth to maximize the forward-KL bound $\mathbb{E}_p[T] - \mathbb{E}_q[e^{T-1}]$.
+链接描述的是对固定 $q$ 的最优响应，因此我们针对手工设定的 $q$，在其中的三种损失下各训练一个全新的判别器，再训练第四个以最大化前向 KL 界 $\mathbb{E}_p[T] - \mathbb{E}_q[e^{T-1}]$。
 
 ```{.python .input #objectives-what-each-critic-estimates}
 %%tab pytorch
@@ -313,7 +313,7 @@ critics = {name: best_response(losses[name][0])
 critics['forward KL'] = best_response(kl_dual)
 ```
 
-We evaluate each trained critic at 300 points from $p$ and 300 from $q$, plotting its output against the true log density ratio $\lambda(x)$ alongside the theoretical link function (dashed curve).
+我们在来自 $p$ 的 300 个点和来自 $q$ 的 300 个点上评估每个训练好的判别器，把它的输出对真实对数密度比 $\lambda(x)$ 作图，并同画出理论链接函数（虚线）。
 
 ```{.python .input #objectives-critic-links-1}
 %%tab pytorch, jax
@@ -336,22 +336,22 @@ axes[0].set_ylabel('critic output')
 fig.tight_layout()
 ```
 
-All four networks track their predicted theoretical links of $\lambda(x)$: the identity $\lambda$, the sigmoid $\sigma(\lambda)$, the step function $\operatorname{sign} \lambda$, and the shifted identity $1 + \lambda$. Note the wider scatter of the hinge critic near $\lambda = 0$, where any output in $[-1, 1]$ achieves the minimum conditional risk.
+四个网络都跟住了各自理论上的 $\lambda(x)$ 链接：恒等映射 $\lambda$、sigmoid $\sigma(\lambda)$、阶跃函数 $\operatorname{sign} \lambda$，以及平移后的恒等映射 $1 + \lambda$。注意 hinge 判别器在 $\lambda = 0$ 附近散布更宽，在那里 $[-1, 1]$ 中的任何输出都能达到最小条件风险。
 
-## Integral Probability Metrics
+## 积分概率度量
 
-Whereas $f$-divergences pair an unconstrained critic with nonlinear payoffs, *integral probability metrics* (IPMs) use linear payoffs $\ell_p(t) = t$ and $\ell_q(t) = -t$ while restricting the critic to a symmetric function class $\mathcal{F}$ (:numref:`sec_mdl-ipm-mmd`):
+$f$-散度将无约束判别器与非线性收益配对，而*积分概率度量*（IPM）则使用线性收益 $\ell_p(t) = t$ 和 $\ell_q(t) = -t$，同时把判别器限制在对称函数类 $\mathcal{F}$ 中（:numref:`sec_mdl-ipm-mmd`）：
 
 $$
 d_{\mathcal{F}}(p, q) \;=\; \sup_{T \in \mathcal{F}} \Big\{ \mathbb{E}_{x \sim p}\big[T(x)\big] - \mathbb{E}_{x' \sim q}\big[T(x')\big] \Big\}.
 $$
 :eqlabel:`eq_gan_ipm`
 
-Without a constraint on $\mathcal{F}$, scaling $T$ by an arbitrary positive constant would send the difference of expectations to $+\infty$ whenever $p \neq q$. When $\mathcal{F}$ consists of smooth functions, $d_{\mathcal{F}}(p, q)$ depends on the spatial geometry of $\mathcal{X}$ rather than just the pointwise ratio $p(x)/q(x)$.
+若对 $\mathcal{F}$ 不加约束，只要 $p \neq q$，将 $T$ 乘以任意正常数就能让期望之差趋于 $+\infty$。当 $\mathcal{F}$ 由光滑函数构成时，$d_{\mathcal{F}}(p, q)$ 依赖于 $\mathcal{X}$ 的空间几何，而不仅仅是逐点比 $p(x)/q(x)$。
 
-### Maximum Mean Discrepancy (MMD)
+### 最大均值差异（MMD）
 
-Given a positive-definite kernel $k(x, x')$, such as the Gaussian RBF kernel $k(x, x') = \exp(-\|x - x'\|^2/(2s^2))$ with bandwidth $s$, choosing $\mathcal{F}$ to be the unit ball of the reproducing kernel Hilbert space (RKHS) associated with $k$ yields the *Maximum Mean Discrepancy* :cite:`Gretton.Borgwardt.Rasch.ea.2012` (:numref:`sec_mdl-ipm-mmd`), whose squared value has a closed form in terms of pairwise kernel expectations:
+给定一个正定核 $k(x, x')$，例如带宽为 $s$ 的高斯 RBF 核 $k(x, x') = \exp(-\|x - x'\|^2/(2s^2))$，若取 $\mathcal{F}$ 为与 $k$ 相关联的再生核希尔伯特空间（RKHS）的单位球，就得到*最大均值差异* :cite:`Gretton.Borgwardt.Rasch.ea.2012`（:numref:`sec_mdl-ipm-mmd`），其平方值有一个用成对核期望表示的闭式：
 
 $$
 \begin{aligned}
@@ -362,7 +362,7 @@ $$
 $$
 :eqlabel:`eq_gan_mmd2`
 
-The optimal test function (up to scaling) is the *witness function* $w(x) = \mathbb{E}_{\tilde x \sim p}[k(x, \tilde x)] - \mathbb{E}_{\tilde x' \sim q}[k(x, \tilde x')]$, which measures the difference between a point's average similarity to $p$ and its average similarity to $q$. Because :eqref:`eq_gan_mmd2` requires no critic network, a generator can minimize the unbiased finite-sample estimator `mmd2_unbiased` directly (also used in :numref:`sec_dcgan` to compute KID).
+最优检验函数（在相差一个缩放的意义下）是*见证函数* $w(x) = \mathbb{E}_{\tilde x \sim p}[k(x, \tilde x)] - \mathbb{E}_{\tilde x' \sim q}[k(x, \tilde x')]$，它度量一个点与 $p$ 的平均相似度同它与 $q$ 的平均相似度之差。由于 :eqref:`eq_gan_mmd2` 不需要判别器网络，生成器可以直接最小化无偏有限样本估计量 `mmd2_unbiased`（它也在 :numref:`sec_dcgan` 中用于计算 KID）。
 
 ```{.python .input #objectives-maximum-mean-discrepancy}
 %%tab pytorch, jax
@@ -376,43 +376,43 @@ def mmd2_unbiased(K_pp, K_qq, K_pq):
             - 2 * K_pq.mean())
 ```
 
-### Wasserstein-1 Distance ($W_1$)
+### Wasserstein-1 距离（$W_1$）
 
-Choosing $\mathcal{F}$ to be the class of *1-Lipschitz* functions ($|T(x) - T(y)| \leq \|x - y\|$ for all $x, y$) yields the *Wasserstein-1* (or *Earth Mover's*) distance via Kantorovich–Rubinstein duality (:numref:`sec_mdl-optimal-transport`):
+取 $\mathcal{F}$ 为 *1-Lipschitz* 函数类（对所有 $x, y$ 有 $|T(x) - T(y)| \leq \|x - y\|$），便通过 Kantorovich–Rubinstein 对偶得到 *Wasserstein-1*（即*推土机*）距离（:numref:`sec_mdl-optimal-transport`）：
 
 $$
 W_1(p, q) \;=\; \inf_{\pi \in \Pi(p, q)} \mathbb{E}_{(x, x') \sim \pi}\big[\|x - x'\|\big],
 $$
 
-where $\Pi(p, q)$ is the set of joint transport plans with marginals $p$ and $q$. An optimal 1-Lipschitz critic (a *Kantorovich potential*) has unit gradient norm along the optimal transport rays from $q$ to $p$. In 1D, $W_1(p, q) = \int_{-\infty}^\infty |F_p(t) - F_q(t)|\,dt$, so shifting a distribution by $\mu$ gives $W_1(p, q) = |\mu|$ with constant unit slope at any separation.
+其中 $\Pi(p, q)$ 是边缘分布为 $p$ 和 $q$ 的联合运输方案集合。最优的 1-Lipschitz 判别器（一个 *Kantorovich 势函数*）在从 $q$ 到 $p$ 的最优运输射线上梯度范数为 1。在一维中，$W_1(p, q) = \int_{-\infty}^\infty |F_p(t) - F_q(t)|\,dt$，因此将分布平移 $\mu$ 得到 $W_1(p, q) = |\mu|$，在任何分离程度下斜率恒为 1。
 
-In higher dimensions, Wasserstein GANs (WGANs) approximate the 1-Lipschitz constraint on a neural network critic $T$ via three main mechanisms:
+在更高维中，Wasserstein GAN（WGAN）通过三种主要机制来近似神经网络判别器 $T$ 上的 1-Lipschitz 约束：
 
-1. *Weight clipping* :cite:`Arjovsky.Chintala.Bottou.2017` clamps weights to $[-c, c]$, enforcing $\kappa$-Lipschitzness for an architecture-dependent constant $\kappa$ at the cost of restricting capacity.
-2. *Gradient penalty* (WGAN-GP) :cite:`Gulrajani.Ahmed.Arjovsky.ea.2017` adds $\gamma\,\mathbb{E}[(\|\nabla_x T(\tilde x)\| - 1)^2]$ at random interpolants $\tilde x = u x + (1-u)x'$ between real and generated samples.
-3. *Spectral normalization* :cite:`Miyato.Kataoka.Koyama.ea.2018` normalizes each weight matrix by its largest singular value $\sigma_{\max}(W)$, bounding the Lipschitz constant of every linear layer by $1$.
+1. *权重裁剪* :cite:`Arjovsky.Chintala.Bottou.2017` 将权重截断到 $[-c, c]$，以限制容量为代价，强制得到架构相关常数 $\kappa$ 下的 $\kappa$-Lipschitz 性。
+2. *梯度惩罚*（WGAN-GP）:cite:`Gulrajani.Ahmed.Arjovsky.ea.2017` 在真实样本与生成样本之间的随机插值点 $\tilde x = u x + (1-u)x'$ 处添加 $\gamma\,\mathbb{E}[(\|\nabla_x T(\tilde x)\| - 1)^2]$。
+3. *谱归一化* :cite:`Miyato.Kataoka.Koyama.ea.2018` 用最大奇异值 $\sigma_{\max}(W)$ 归一化每个权重矩阵，将每个线性层的 Lipschitz 常数限制在 $1$ 以内。
 
-Notice that the hinge loss bridges the two families: when $|D(x)| \leq 1$, its payoffs are linear, so an unconstrained hinge critic corresponds to the IPM over functions bounded by $|D(x)| \leq 1$ (evaluating $2\,\mathrm{TV}(p, q) - 2$). Combining the hinge loss with spectral normalization (making $D$ both bounded and $\kappa$-Lipschitz, as in SAGAN and BigGAN) yields a critic whose value grows linearly like $\kappa\,W_1$ up to separation $2/\kappa$ before saturating.
+注意 hinge 损失恰好架起了两族之间的桥梁：当 $|D(x)| \leq 1$ 时其收益是线性的，因此无约束的 hinge 判别器对应于在 $|D(x)| \leq 1$ 范围内有界函数上的 IPM（计算 $2\,\mathrm{TV}(p, q) - 2$）。将 hinge 损失与谱归一化结合（如 SAGAN 和 BigGAN 中那样，使 $D$ 既有界又 $\kappa$-Lipschitz），得到的判别器取值在分离度达到 $2/\kappa$ 之前像 $\kappa\,W_1$ 一样线性增长，随后饱和。
 
-### Sample Complexity in High Dimensions
+### 高维中的样本复杂度
 :label:`subsec_gan_objectives_estimation`
 
-Fixed-kernel MMD and empirical $W_1$ differ sharply in sample complexity: the unbiased $\mathrm{MMD}^2$ estimator converges at the dimension-independent rate $O(n^{-1/2})$ :cite:`Gretton.Borgwardt.Rasch.ea.2012` (although the quantity being estimated, the $\mathrm{MMD}^2$ of a given shift under a fixed kernel, can itself shrink as the dimension grows :cite:`Ramdas.Reddi.Poczos.ea.2015`), whereas the plug-in empirical $W_1$ distance in dimension $d_x > 2$ suffers from the curse of dimensionality at rate $O(n^{-1/d_x})$ :cite:`Weed.Bach.2019`. Meanwhile, variational $f$-divergence estimators can suffer from high variance when $\rho = p/q$ is large: for example, in the forward-KL dual bound, the variance of $e^{T^\star(x') - 1} = \rho(x')$ under $q$ equals $\chi^2(p \,\|\, q)$, which can diverge even when $D_{\textrm{KL}}(p \,\|\, q) < \infty$ (Exercise :exref:`ex_objectives-estimation-and-dimension`).
+固定核的 MMD 与经验 $W_1$ 在样本复杂度上差异显著：无偏 $\mathrm{MMD}^2$ 估计量以与维数无关的速率 $O(n^{-1/2})$ 收敛 :cite:`Gretton.Borgwardt.Rasch.ea.2012`（尽管被估计的量——固定核下给定偏移的 $\mathrm{MMD}^2$——本身可能随维数增长而缩小 :cite:`Ramdas.Reddi.Poczos.ea.2015`），而维数 $d_x > 2$ 时的插件式经验 $W_1$ 距离则以 $O(n^{-1/d_x})$ 的速率受维数灾难困扰 :cite:`Weed.Bach.2019`。另一方面，变分 $f$-散度估计量在 $\rho = p/q$ 很大时可能方差很高：例如在前向 KL 对偶界中，$e^{T^\star(x') - 1} = \rho(x')$ 在 $q$ 下的方差等于 $\chi^2(p \,\|\, q)$，即便 $D_{\textrm{KL}}(p \,\|\, q) < \infty$，它也可能发散（练习 :exref:`ex_objectives-estimation-and-dimension`）。
 
-## Gradients Far from and Near the Data
+## 远离数据处与靠近数据处的梯度
 :label:`subsec_gan_objectives_gradients`
 
-### Divergence Slope versus Separation
+### 散度斜率与分离程度
 :label:`subsec_gan_objectives_separation`
 
-To see how the population divergences behave as two distributions separate, consider $p = \mathcal{N}(0, 1)$ and $q = \mathcal{N}(\mu, 1)$ as a function of the separation $\mu > 0$. Here $W_1(p, q) = \mu$ has constant derivative $1$, $\mathrm{JS}(p, q)$ can be integrated numerically, and $\mathrm{MMD}^2(p, q)$ under the Gaussian RBF kernel of bandwidth $s$ has the exact Gaussian integral:
+为了观察两个分布逐渐分离时总体散度的行为，考虑 $p = \mathcal{N}(0, 1)$ 和 $q = \mathcal{N}(\mu, 1)$ 关于分离度 $\mu > 0$ 的函数。这里 $W_1(p, q) = \mu$ 的导数恒为 $1$，$\mathrm{JS}(p, q)$ 可以数值积分，而带宽为 $s$ 的高斯 RBF 核下的 $\mathrm{MMD}^2(p, q)$ 有精确的高斯积分：
 
 $$
 \mathrm{MMD}^2(p, q) \;=\; \frac{2s}{\sqrt{s^2 + 2}} \left( 1 - \exp\!\left( -\frac{\mu^2}{2(s^2 + 2)} \right) \right),
 $$
 :eqlabel:`eq_gan_mmd_gauss`
 
-whose derivative with respect to $\mu$ peaks at $\mu = \sqrt{s^2 + 2}$ ($\approx 4.2$ for $s = 4$) before decaying as $e^{-\mu^2/(2(s^2+2))}$.
+它关于 $\mu$ 的导数在 $\mu = \sqrt{s^2 + 2}$（$s = 4$ 时 $\approx 4.2$）处达到峰值，随后按 $e^{-\mu^2/(2(s^2+2))}$ 衰减。
 
 ```{.python .input #objectives-divergence-against-separation}
 %%tab pytorch, jax
@@ -452,15 +452,15 @@ d2l.plot(mus, slopes, xlabel=r'separation $\mu$', ylabel='slope',
          legend=['JS', 'MMD$^2$', '$W_1$'], yscale='log', figsize=(5, 3))
 ```
 
-As shown in the plot and :numref:`fig_gan_critics_separated`, the derivative of $\mathrm{JS}(p, q)$ drops by over two orders of magnitude by $\mu = 7$ ($0.0013$ vs. $0.20$ at $\mu = 1$) and reaches $1.5 \times 10^{-22}$ at $\mu = 20$. By contrast, $W_1$ maintains unit slope at every distance, and $\mathrm{MMD}^2$ maintains a strong gradient up to separations on the order of the kernel bandwidth $s$.
+如图中和 :numref:`fig_gan_critics_separated` 所示，$\mathrm{JS}(p, q)$ 的导数到 $\mu = 7$ 时下降了两个多数量级（$0.0013$，而 $\mu = 1$ 时为 $0.20$），在 $\mu = 20$ 时达到 $1.5 \times 10^{-22}$。相比之下，$W_1$ 在每个距离上都保持单位斜率，而 $\mathrm{MMD}^2$ 在达到核带宽 $s$ 量级的分离度之前都保持较强的梯度。
 
-![Optimal critics when $p$ (blue) and $q$ (orange) have disjoint supports. Left: the JS optimal critic $\log(p/q)$ takes values $+\infty$ on $\operatorname{supp}(p)$ and $-\infty$ on $\operatorname{supp}(q)$, with zero slope on both. Middle: the $W_1$ Kantorovich potential is a linear ramp of unit slope. Right: the MMD witness $\mathbb{E}_p[k(x, \cdot)] - \mathbb{E}_q[k(x, \cdot)]$ is a smooth difference of kernel bumps whose tail slopes toward $p$.](../img/mdl-gan-critics-separated.svg)
+![当 $p$（蓝色）与 $q$（橙色）支撑不相交时的最优判别器。左：JS 最优判别器 $\log(p/q)$ 在 $\operatorname{supp}(p)$ 上取值 $+\infty$，在 $\operatorname{supp}(q)$ 上取值 $-\infty$，且在两者上斜率均为零。中：$W_1$ 的 Kantorovich 势函数是单位斜率的线性斜坡。右：MMD 的见证函数 $\mathbb{E}_p[k(x, \cdot)] - \mathbb{E}_q[k(x, \cdot)]$ 是核凸起的光滑差，其尾部朝 $p$ 倾斜。](../img/mdl-gan-critics-separated.svg)
 :label:`fig_gan_critics_separated`
 
-### Trained Critics from a Separated Start
+### 从分离起点训练的判别器
 :label:`subsec_gan_objectives_separated_start`
 
-Theoretical divergence curves assume an optimal critic over all measurable functions. In practice, the critic is a finite neural network trained for a few steps per generator update. To test how trained critics behave from a distant initialization, we fit a 1D location generator $q_\theta = \mathcal{N}(\theta, 1)$ ($x' = \theta + z$) starting at $\theta_0 = 6$ to $p = \mathcal{N}(0, 1)$, updating $\theta$ by vanilla SGD (so step sizes directly reflect gradient magnitudes) against a 2-hidden-layer ReLU critic updated 5 times per generator step.
+理论上的散度曲线假设判别器在全部可测函数上最优。实践中，判别器是一个有限神经网络，每次生成器更新只训练几步。为了检验训练得到的判别器从很远的初始化出发时的行为，我们用起点 $\theta_0 = 6$ 的一维位置生成器 $q_\theta = \mathcal{N}(\theta, 1)$（$x' = \theta + z$）拟合 $p = \mathcal{N}(0, 1)$，用普通 SGD 更新 $\theta$（因此步长直接反映梯度大小），对手则是每个生成器步更新 5 次的 2 隐藏层 ReLU 判别器。
 
 ```{.python .input #objectives-separated-start-losses}
 %%tab pytorch
@@ -512,7 +512,7 @@ def gradient_penalty(D, X, fake, u, one_sided=False):
     return ((jnp.maximum(excess, 0) if one_sided else excess) ** 2).mean()
 ```
 
-`train_shift` gives the critic five Adam steps for every generator step, which keeps it near its best response. The generator takes plain gradient steps with learning rate $0.01$: Adam would rescale every step to about its learning rate and hide the size of the gradient, which is what we want to see. The function records $\theta$ and the generator's gradient at every step. A positive `gp` adds the gradient penalty to the critic loss, and `one_sided=True` charges only slopes steeper than one, $\max(0, |T'| - 1)^2$; with `critic_loss` set to `None`, the generator minimizes `gen_loss` of the two batches.
+`train_shift` 每次生成器步给判别器五次 Adam 步，使其保持在对最优响应附近。生成器则以学习率 $0.01$ 走普通梯度步：Adam 会把每一步重新缩放到约等于其学习率，掩盖梯度的大小，而这正是我们想观察的东西。该函数在每一步记录 $\theta$ 和生成器的梯度。正的 `gp` 将梯度惩罚加到判别器损失上，`one_sided=True` 只对陡于 1 的斜率收费 $\max(0, |T'| - 1)^2$；将 `critic_loss` 设为 `None` 时，生成器最小化两个批上的 `gen_loss`。
 
 ```{.python .input #objectives-separated-start-train}
 %%tab pytorch
@@ -622,7 +622,7 @@ def train_shift(critic_loss, gen_loss, seed, gp=0.0, one_sided=False,
     return np.asarray(jnp.stack(thetas)), np.asarray(jnp.stack(grads)), D
 ```
 
-We compare six configurations across three seeds each: saturating logistic, non-saturating logistic, hinge, WGAN-GP ($\gamma = 10$, two-sided penalty $(|T'| - 1)^2$), WGAN-GP with a one-sided penalty $\max(0, |T'| - 1)^2$, and median-bandwidth MMD. For each run we report the median generator gradient magnitude over the first 100 steps, the trajectory of $\theta$, the *arrival* step (first step where $|\theta| < 0.5$), and the *farthest* excursion $\max |\theta|$ after arrival.
+我们在每个三条随机种子上比较六种配置：饱和 logistic、非饱和 logistic、hinge、WGAN-GP（$\gamma = 10$，双侧惩罚 $(|T'| - 1)^2$）、带单侧惩罚 $\max(0, |T'| - 1)^2$ 的 WGAN-GP，以及中位数带宽 MMD。对每次运行，我们报告前 100 步生成器梯度大小的中位数、$\theta$ 的轨迹、*到达*步（首次 $|\theta| < 0.5$ 的步）以及到达后的*最远*偏移 $\max |\theta|$。
 
 ```{.python .input #objectives-separated-start-runs}
 %%tab pytorch, jax
@@ -649,12 +649,12 @@ for name, (critic_loss, gen_loss, kwargs) in arms.items():
                  if len(hit) else '  not reached'))
 ```
 
-The results clarify how practical neural critics differ from unconstrained theoretical optima:
+这些结果澄清了实用的神经判别器与无约束的理论最优之间的差别：
 
-- **Saturating vs. non-saturating logistic:** As in :numref:`sec_basic_gan`, the saturating generator gradient is tiny ($\sim 0.01$) and $\theta$ barely moves from $6.0$ to $5.76$, whereas the non-saturating generator receives a strong gradient ($\sim 3$) and reaches the target before step 400.
-- **Hinge critic:** Although the theoretical optimal hinge critic $\operatorname{sign} \lambda$ has zero slope inside both clouds, a finite ReLU MLP interpolates smoothly across the gap with slope $1.1\text{--}1.7$, driving the generator to the target by steps $700\text{--}950$.
-- **Median-bandwidth MMD:** Besides the saturating arm, this is the only one that has not arrived by step 1,500, where $\theta \approx 1.3$. The generator is slow here, but it has not stalled. Because the median heuristic keeps the bandwidth comparable to the separation, the gradient never vanishes. At $\sim 0.2$ it is about six times smaller than the slope of the $W_1$ critics in the next item, and plain gradient steps of size $0.01$ need correspondingly longer.
-- **Two-sided vs. one-sided WGAN-GP:** Both $W_1$ arms pull the generator inward at slope $\approx 1.26$ (minimizing $-ad + 10(a-1)^2$ gives $a = 1 + d/20$) and arrive near step 500. After arrival, however, every two-sided `W1 + GP` run overshoots heavily (`farthest` $> 1$, up to $> 7$), whereas no one-sided run ever moves farther out than its arrival point (`farthest` $\le 0.5$), and by step 1,000 every one is within $0.06$ of the origin. Why? Once $\theta$ crosses $0$, the critic must reverse its slope from negative to positive. Because the two-sided penalty $(|T'| - 1)^2$ penalizes a flat critic ($T' = 0$) by $\gamma$, it creates a potential barrier at zero slope that traps the critic on the old slope sign ($1 - d/20$) or causes all ReLU units to die, as confirmed by inspecting the critic slopes and active ReLU counts at step 1,500 below:
+- **饱和与非饱和 logistic 对比：**如 :numref:`sec_basic_gan` 所述，饱和的生成器梯度极小（$\sim 0.01$），$\theta$ 几乎不动，只从 $6.0$ 移到 $5.76$；而非饱和的生成器收到强梯度（$\sim 3$），在第 400 步之前就到达目标。
+- **hinge 判别器：**尽管理论最优的 hinge 判别器 $\operatorname{sign} \lambda$ 在两团数据内部斜率为零，有限的 ReLU MLP 仍会以 $1.1\text{--}1.7$ 的斜率在间隙上平滑插值，在第 $700\text{--}950$ 步把生成器送到目标。
+- **中位数带宽 MMD：**除饱和臂外，这是唯一在第 1,500 步仍未到达的配置，此时 $\theta \approx 1.3$。生成器在这里很慢，但并未停滞。由于中位数启发式使带宽与分离度相当，梯度从不消失。其大小约 $0.2$，比下一项中 $W_1$ 判别器的斜率大约小六倍，大小为 $0.01$ 的普通梯度步相应地需要更长时间。
+- **双侧与单侧 WGAN-GP 对比：**两条 $W_1$ 臂都以 $\approx 1.26$ 的斜率把生成器向内拉（最小化 $-ad + 10(a-1)^2$ 给出 $a = 1 + d/20$），并在第 500 步附近到达。然而到达之后，每次双侧 `W1 + GP` 运行都严重过冲（`farthest` $> 1$，最高 $> 7$），而单侧运行从不越过其到达点（`farthest` $\le 0.5$），且到第 1,000 步时都在距原点 $0.06$ 以内。为什么？一旦 $\theta$ 越过 $0$，判别器必须把斜率从负反转为正。由于双侧惩罚 $(|T'| - 1)^2$ 对平坦判别器（$T' = 0$）收取 $\gamma$ 的代价，它在零斜率处制造了一道势垒，把判别器困在旧的斜率符号上（$1 - d/20$），或者让所有 ReLU 单元死亡——检查第 1,500 步时判别器斜率与活跃 ReLU 数目的结果证实了这一点：
 
 ```{.python .input #objectives-separated-start-w1-critics}
 %%tab pytorch
@@ -699,12 +699,12 @@ for name, seed, theta, D in w1_runs:
           f'{s_0:9.2f}{a_0[0]:5d}{a_0[1]:3d}')
 ```
 
-The one-sided penalty $\max(0, |T'| - 1)^2$ imposes no penalty when $|T'| \leq 1$, allowing the critic to pass freely through zero slope as $\theta$ reaches the data. :numref:`sec_gan_convergence` analyzes zero-centered penalties ($R_1$ and $R_2$) that actively pull the critic slope to zero at equilibrium.
+单侧惩罚 $\max(0, |T'| - 1)^2$ 在 $|T'| \leq 1$ 时不施加任何代价，允许判别器在 $\theta$ 接近数据时自由穿过零斜率。:numref:`sec_gan_convergence` 分析了在平衡点主动把判别器斜率拉向零的零中心惩罚（$R_1$ 和 $R_2$）。
 
-### Comparing Five Objectives on a 2D Gaussian Mixture
+### 在二维高斯混合上比较五种目标函数
 :label:`subsec_gan_objectives_testbed`
 
-Next, we compare five objectives when the generator and data supports overlap: non-saturating logistic, least squares, hinge, squared hinge, and multi-bandwidth MMD ($s \in \{0.5, 1.0, 2.0\}$). The generator `MixtureGenerator` parameterizes a 3-component Gaussian mixture initialized with displaced means `mu_0` and narrower scales `A_0 = 0.4 * I` ($\mathrm{JS}(p, q_0) \approx 0.53$ nats).
+接下来，我们在生成器与数据支撑重叠时比较五种目标函数：非饱和 logistic、最小二乘、hinge、平方 hinge，以及多带宽 MMD（$s \in \{0.5, 1.0, 2.0\}$）。生成器 `MixtureGenerator` 参数化一个三分量高斯混合，初始均值取偏移后的 `mu_0`，尺度取更窄的 `A_0 = 0.4 * I`（$\mathrm{JS}(p, q_0) \approx 0.53$ nats）。
 
 ```{.python .input #objectives-five-losses-on-a-gaussian-mixture-1}
 %%tab pytorch, jax
@@ -715,7 +715,7 @@ A_0 = np.stack([0.4 * np.eye(2)] * 3)      # below the data's scale of 0.7
 print(f'JS(p, q) at the start: {js_mixtures(mu_0, A_0):.3f} nats')
 ```
 
-The start is about half a nat from the data. The MMD arm minimizes the unbiased minibatch $\mathrm{MMD}^2$ under the sum of three RBF kernels with bandwidths $0.5$, $1$ and $2$, a kernel sensitive at several scales.
+起点离数据约半个 nat。MMD 臂最小化三个带宽分别为 $0.5$、$1$ 和 $2$ 的 RBF 核之和下的无偏小批量 $\mathrm{MMD}^2$，这个核在多个尺度上都是敏感的。
 
 ```{.python .input #objectives-one-testbed-four-losses-2}
 %%tab pytorch
@@ -755,7 +755,7 @@ class MixtureGenerator(nnx.Module):
 losses['MMD'] = (None, mmd2_loss)   # no critic: MMD^2 to the real batch
 ```
 
-`train_toy` takes the two losses as arguments and alternates one critic step with one generator step. The MMD arm, stored with the critic loss `None`, takes only the generator step, on `mmd2_loss(X, fake)` instead of the critic's scores. Every 200 steps it records the exact $\mathrm{JS}(p, q_t)$.
+`train_toy` 把两个损失作为参数，交替进行一次判别器步和一次生成器步。MMD 臂以判别器损失 `None` 存储，只走生成器步，作用于 `mmd2_loss(X, fake)` 而不是判别器的打分。每 200 步记录一次精确的 $\mathrm{JS}(p, q_t)$。
 
 ```{.python .input #objectives-one-testbed-four-losses-4}
 %%tab pytorch
@@ -826,7 +826,7 @@ def train_toy(critic_loss, gen_loss, seed=0, steps=6000, batch=256, lr=1e-3):
     return np.array(trace)
 ```
 
-For each of three seeds per objective, we report the median $\mathrm{JS}(p, q_t)$ over the final 2,000 steps and the first step reaching $\mathrm{JS}(p, q_t) < 0.1$ and $< 0.01$ nats.
+对每个目标的三条随机种子，我们报告最后 2,000 步上 $\mathrm{JS}(p, q_t)$ 的中位数，以及首次达到 $\mathrm{JS}(p, q_t) < 0.1$ 和 $< 0.01$ nats 的步数。
 
 ```{.python .input #objectives-one-testbed-four-losses-6}
 %%tab pytorch, jax
@@ -849,45 +849,45 @@ d2l.plot(np.arange(len(runs['logistic'][0])) * 200,
          ylabel='JS(p, q_t)', yscale='log', legend=list(runs), figsize=(5, 3))
 ```
 
-All five objectives reduce $\mathrm{JS}(p, q_t)$ from $0.53$ nats to a few thousandths of a nat or less. Direct MMD minimization (which does not track a moving critic) achieves the tightest final fit ($0.0001$ nats), while the hinge loss settles slightly higher ($0.003\text{--}0.007$ nats) than the smooth-link objectives (logistic, least squares, and squared hinge, all $\leq 0.0024$ nats; Exercise :exref:`ex_objectives-plateaus-lag`). Next, :numref:`sec_gan_relativistic` examines critics that compare real and generated samples in pairs rather than scoring each sample in isolation.
+五种目标函数都把 $\mathrm{JS}(p, q_t)$ 从 $0.53$ nats 降到千分之几 nat 或更低。直接最小化 MMD（不跟踪移动的判别器）取得了最紧的最终拟合（$0.0001$ nats），而 hinge 损失的收敛值略高于光滑链接的目标函数（logistic、最小二乘和平方 hinge，全部 $\leq 0.0024$ nats；练习 :exref:`ex_objectives-plateaus-lag`）。接下来，:numref:`sec_gan_relativistic` 将考察成对比较真实与生成样本而非逐个打分的判别器。
 
-## Summary
+## 小结
 
-Every single-sample adversarial objective takes a supremum of expected payoffs over a critic class $\mathcal{T}$ (:eqref:`eq_gan_template`), making it convex in the distribution $q$ even though it remains nonconvex in the generator parameters $\theta$. With an unconstrained critic, symmetric margin classification losses evaluate the $f$-divergence determined by their Bayes-risk gap $\Delta_\ell(p, q)$ (:numref:`tab_gan_loss_divergences`), with optimal critics outputting monotone links of $\lambda = \log(p/q)$, while the Fenchel–Young variational bound (:eqref:`eq_gan_fgan_bound`) extends this duality to asymmetric $f$-divergences. Replacing nonlinear payoffs with linear expectations over a constrained function class $\mathcal{F}$ instead defines integral probability metrics, notably Maximum Mean Discrepancy over an RKHS unit ball and Wasserstein-1 over 1-Lipschitz functions. When supports separate, $f$-divergences saturate whereas $W_1$ maintains unit slope and $\mathrm{MMD}^2$ provides informative gradients up to the kernel bandwidth; in practice, finite neural critics interpolate smoothly across gaps whenever paired with a non-saturating generator loss.
+每个单样本对抗目标函数都在判别器类 $\mathcal{T}$ 上取期望收益的上确界（:eqref:`eq_gan_template`），这使它关于分布 $q$ 是凸的，尽管关于生成器参数 $\theta$ 仍然非凸。在无约束判别器下，对称边际分类损失计算由其贝叶斯风险差距 $\Delta_\ell(p, q)$ 确定的 $f$-散度（:numref:`tab_gan_loss_divergences`），最优判别器输出 $\lambda = \log(p/q)$ 的单调链接；而 Fenchel–Young 变分界（:eqref:`eq_gan_fgan_bound`）把这种对偶推广到非对称的 $f$-散度。若用受限函数类 $\mathcal{F}$ 上的线性期望取代非线性收益，则定义了积分概率度量，尤其是 RKHS 单位球上的最大均值差异和 1-Lipschitz 函数上的 Wasserstein-1 距离。当支撑分离时，$f$-散度会饱和，而 $W_1$ 保持单位斜率，$\mathrm{MMD}^2$ 在达到核带宽之前提供有效梯度；实践中，只要与非饱和生成器损失搭配，有限的神经判别器总能在间隙上平滑插值。
 
-## Exercises
+## 练习
 
-1. [code] **Convexity in distribution space versus parameter space.** Every objective of the form :eqref:`eq_gan_template` is convex in $q$, but a parametric generator varies $\theta$ rather than $q$ directly. Use `normal_pdf`, `js_1d`, and `xs`.
-    1. Let $p = \mathcal{N}(0, 1)$ and $q_0 = \mathcal{N}(8, 1)$. Verify via second differences that $\mathrm{JS}(p, q_t)$ is convex in $t \in [0, 1]$ along the linear mixture path $q_t = (1 - t)\, q_0 + t\, p$.
-    1. Now let $p = 0.7\, \mathcal{N}(-4, 1) + 0.3\, \mathcal{N}(4, 1)$ and $q_\theta = \mathcal{N}(\theta, 1)$. Plot $\mathrm{JS}(p, q_\theta)$ for $\theta \in [-6, 6]$ and identify its local minima and maxima.
-    1. Why do these nonconvex features in $\theta$ not contradict convexity in $q$?
+1. [code] **分布空间与参数空间中的凸性。**形如 :eqref:`eq_gan_template` 的每个目标函数都关于 $q$ 凸，但参数化生成器改变的是 $\theta$ 而非直接的 $q$。使用 `normal_pdf`、`js_1d` 和 `xs`。
+    1. 取 $p = \mathcal{N}(0, 1)$、$q_0 = \mathcal{N}(8, 1)$。沿线性混合路径 $q_t = (1 - t)\, q_0 + t\, p$，用二阶差分验证 $\mathrm{JS}(p, q_t)$ 关于 $t \in [0, 1]$ 是凸的。
+    1. 再取 $p = 0.7\, \mathcal{N}(-4, 1) + 0.3\, \mathcal{N}(4, 1)$ 和 $q_\theta = \mathcal{N}(\theta, 1)$。对 $\theta \in [-6, 6]$ 画出 $\mathrm{JS}(p, q_\theta)$，并找出其局部最小值和最大值。
+    1. 为什么这些 $\theta$ 中的非凸特征与 $q$ 中的凸性并不矛盾？
    :exlabel:`ex_objectives-convexity-parameterization`
 
-1. **Jensen–Shannon convex conjugate.** Twice the Jensen–Shannon divergence corresponds to the divergence function $f(u) = u \log u - (u + 1) \log \frac{u + 1}{2}$.
-    1. Derive its convex conjugate $f^*(t) = -\log(2 - e^t)$ with domain $t < \log 2$.
-    1. Show that under the reparameterization $T(x) = \log(2 \sigma(D(x)))$, the optimal critic $T^\star = f'(\rho)$ corresponds to $D^\star = \lambda$, and the variational bound :eqref:`eq_gan_fgan_bound` becomes $2 \log 2 + V(D)$, where $V(D)$ is the classic log-loss GAN objective of :numref:`sec_basic_gan`.
+1. **Jensen–Shannon 共轭。**两倍的 Jensen–Shannon 散度对应于散度函数 $f(u) = u \log u - (u + 1) \log \frac{u + 1}{2}$。
+    1. 推导其共轭凸函数 $f^*(t) = -\log(2 - e^t)$ 及其定义域 $t < \log 2$。
+    1. 证明：在重参数化 $T(x) = \log(2 \sigma(D(x)))$ 下，最优判别器 $T^\star = f'(\rho)$ 对应于 $D^\star = \lambda$，且变分界 :eqref:`eq_gan_fgan_bound` 变为 $2 \log 2 + V(D)$，其中 $V(D)$ 是 :numref:`sec_basic_gan` 中经典的对数损失 GAN 目标函数。
    :exlabel:`ex_objectives-variational-bound-eqref-eq`
 
-1. [code] **Generator weights and critic lag on the Gaussian mixture.** ● Use `train_toy` and the five objectives of :numref:`subsec_gan_objectives_testbed`.
-    1. Pair the logistic critic loss with the linear generator loss $-D(x')$ (weight $w = 1$) and compare it with the non-saturating loss $-\log \sigma(D(x'))$ across three seeds by the first step at which $\mathrm{JS}(p, q_t) < 0.1$ nats. Explain the difference using their per-sample weights.
-    1. Test whether the slightly higher final $\mathrm{JS}$ of the hinge loss is due to critic lag or minibatch noise by running two controls over three seeds: (i) 5 critic updates per generator update, and (ii) $4\times$ larger critic batch size.
+1. [code] **高斯混合上的生成器权重与判别器滞后。**●使用 `train_toy` 和 :numref:`subsec_gan_objectives_testbed` 中的五种目标函数。
+    1. 将 logistic 判别器损失与线性生成器损失 $-D(x')$（权重 $w = 1$）配对，在三条随机种子上按 $\mathrm{JS}(p, q_t) < 0.1$ nats 的首次到达步数与非饱和损失 $-\log \sigma(D(x'))$ 比较。用它们的逐样本权重解释差异。
+    1. 通过在三条种子上运行两个对照实验，检验 hinge 损失略高的最终 $\mathrm{JS}$ 究竟是源于判别器滞后还是小批量噪声：(i) 每次生成器更新做 5 次判别器更新；(ii) 判别器批大小增大 $4\times$。
    :exlabel:`ex_objectives-plateaus-lag`
 
-1. [code] **Sample complexity and dimension.** ● Let $p = \mathcal{N}(\mathbf{0}, \mathbf{I}_{d_x})$ and $q = \mathcal{N}(\boldsymbol{\mu}, \mathbf{I}_{d_x})$ with $\|\boldsymbol{\mu}\| = 1$, so $W_1(p, q) = 1$ in every dimension $d_x$.
-    1. Estimate $W_1$ from two samples of size $n$ via optimal linear assignment (`scipy.optimize.linear_sum_assignment`) for $d_x \in \{1, 2, 10, 50\}$ and $n \in \{100, 400, 1600\}$, and plot the relative error against $n$ on log–log axes. Compare with the unbiased $\mathrm{MMD}^2$ estimator using an RBF kernel of bandwidth $s = \sqrt{d_x}$.
-    1. Measure the empirical $W_1$ distance between two independent samples of size $n = 256$ drawn from the *same* distribution $p$ in dimension $d_x = 50$.
-    1. Evaluate the forward-KL variational bound :eqref:`eq_gan_fgan_bound` for `critics['forward KL']` by quadrature on `grid_2d` and compare it with the true $D_{\textrm{KL}}(p \,\|\, q) \approx 0.16$ nats and with minibatch estimates of size 512. Why can a finite minibatch from $q$ overestimate the bound when $T(x')$ overshoots $1 + \lambda(x')$ in regions where $q(x')$ is small?
+1. [code] **样本复杂度与维数。**●取 $p = \mathcal{N}(\mathbf{0}, \mathbf{I}_{d_x})$ 和 $q = \mathcal{N}(\boldsymbol{\mu}, \mathbf{I}_{d_x})$，其中 $\|\boldsymbol{\mu}\| = 1$，则在任何维数 $d_x$ 下都有 $W_1(p, q) = 1$。
+    1. 用最优线性指派（`scipy.optimize.linear_sum_assignment`）从两个大小为 $n$ 的样本估计 $W_1$，取 $d_x \in \{1, 2, 10, 50\}$ 和 $n \in \{100, 400, 1600\}$，并在双对数坐标上画出相对误差对 $n$ 的曲线。与使用带宽 $s = \sqrt{d_x}$ 的 RBF 核的无偏 $\mathrm{MMD}^2$ 估计量比较。
+    1. 在维数 $d_x = 50$ 下，测量来自*同一*分布 $p$ 的两个大小为 $n = 256$ 的独立样本之间的经验 $W_1$ 距离。
+    1. 通过对 `grid_2d` 求积，评估 `critics['forward KL']` 的前向 KL 变分界 :eqref:`eq_gan_fgan_bound`，并与真实值 $D_{\textrm{KL}}(p \,\|\, q) \approx 0.16$ nats 及大小为 512 的小批量估计比较。当 $T(x')$ 在 $q(x')$ 很小的区域超过 $1 + \lambda(x')$ 时，为什么来自 $q$ 的有限小批量会高估该界？
    :exlabel:`ex_objectives-estimation-and-dimension`
 
-1. **Symmetric $f$-divergences from classification losses.** ●● Every margin classification loss :eqref:`eq_gan_margin` has a symmetric Bayes risk $L(\eta) = L(1 - \eta)$ and thus evaluates a symmetric $f$-divergence. Conversely (:citet:`Nguyen.Wainwright.Jordan.2009`, Corollary 3), let $f$ be convex on $(0, \infty)$ with $f(1) = 0$, $f(u) = u f(1/u)$, and $f(0) = \lim_{u \to 0} f(u) < \infty$, and define
+1. **由分类损失得到的对称 $f$-散度。**●●每种边际分类损失 :eqref:`eq_gan_margin` 都有对称的贝叶斯风险 $L(\eta) = L(1 - \eta)$，因而计算一个对称的 $f$-散度。反之（:citet:`Nguyen.Wainwright.Jordan.2009`，推论 3），设 $f$ 在 $(0, \infty)$ 上是凸的，$f(1) = 0$，$f(u) = u f(1/u)$，$f(0) = \lim_{u \to 0} f(u) < \infty$，并定义
 
    $$
    L(\eta) = 2 f(0) - 2 (1 - \eta)\, f\!\left( \frac{\eta}{1 - \eta} \right), \qquad 0 < \eta < 1.
    $$
 
-    1. Show that $L(\eta)$ is concave, symmetric about $\tfrac12$, vanishes as $\eta \to 0$ or $1$, and has Bayes-risk gap $\Delta_\ell(p, q) = D_f(p \,\|\, q)$.
-    1. For differentiable $L$ and $\hat\eta = \sigma(t)$, define the real-sample loss $-\ell(t) = L(\hat\eta) + (1 - \hat\eta) L'(\hat\eta)$. Show that $-\ell(-t) = L(\hat\eta) - \hat\eta L'(\hat\eta)$, that the conditional risk is minimized at $\hat\eta = \eta$ with value $L(\eta)$, and that $-\ell(t) \geq 0$.
-    1. Verify that applying this construction to the Jensen–Shannon divergence recovers the logistic loss.
+    1. 证明 $L(\eta)$ 是凹的、关于 $\tfrac12$ 对称、在 $\eta \to 0$ 或 $1$ 时趋于零，且贝叶斯风险差距 $\Delta_\ell(p, q) = D_f(p \,\|\, q)$。
+    1. 对可微的 $L$ 和 $\hat\eta = \sigma(t)$，定义真实样本损失 $-\ell(t) = L(\hat\eta) + (1 - \hat\eta) L'(\hat\eta)$。证明 $-\ell(-t) = L(\hat\eta) - \hat\eta L'(\hat\eta)$，条件风险在 $\hat\eta = \eta$ 处取得最小值 $L(\eta)$，且 $-\ell(t) \geq 0$。
+    1. 验证把这一构造应用于 Jensen–Shannon 散度可恢复出 logistic 损失。
    :exlabel:`ex_objectives-divergences-a-loss-can-reach`
 
 [Discussions](https://d2l.discourse.group/t/36809)
@@ -898,18 +898,18 @@ Every single-sample adversarial objective takes a supremum of expected payoffs o
 ::: {.cover}
 [Dive into Deep Learning · §16.2]{.kicker}
 
-Adversarial Objectives and Divergences<br>**classification payoffs & $f$-divergences · optimal critic links · Fenchel–Young $f$-GAN dual · MMD & Wasserstein-1 IPMs · gradients on separated supports**
+对抗目标函数与散度<br>**分类收益与 $f$-散度 · 最优判别器链接 · Fenchel–Young $f$-GAN 对偶 · MMD 与 Wasserstein-1 IPM · 分离支撑上的梯度**
 :::
 :::
 
-::: {.slide title="Why GAN Codebases Offer a Menu of Objectives"}
-[Motivation]{.kicker}
+::: {.slide title="为什么 GAN 代码库提供一组可选的目标函数"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Population divergence saturation:** When supports separate (e.g., $\mathcal{N}(0, 1)$ vs. $\mathcal{N}(7, 1)$), $\mathrm{JS}(p, q)$ sits within $0.1\%$ of $\log 2$ with derivative $0.0013$.
-- **2. Critic function-class geometry ($\mathcal{T}$):** Does the critic $D \in \mathcal{T}$ jump discontinuously between supports, or maintain a nonzero spatial gradient $\nabla_x D(x')$ across the empty gap?
-- **3. Generator loss weighting:** Does the generator loss transmit $\nabla_x D(x')$ (`w_ns ≈ 1`) or multiply it by an exponentially vanishing weight (`w_sat ≈ e^D → 0`)?
+- **1. 总体散度饱和：**当支撑分离时（如 $\mathcal{N}(0, 1)$ vs. $\mathcal{N}(7, 1)$），$\mathrm{JS}(p, q)$ 与 $\log 2$ 相差不足 $0.1\%$，导数仅 $0.0013$。
+- **2. 判别器函数类几何（$\mathcal{T}$）：**判别器 $D \in \mathcal{T}$ 是在两个支撑之间不连续地跳变，还是在空隙间维持非零的空间梯度 $\nabla_x D(x')$？
+- **3. 生成器损失加权：**生成器损失是传递 $\nabla_x D(x')$（`w_ns ≈ 1`），还是将其乘以指数消失的权重（`w_sat ≈ e^D → 0`）？
 :::
 
 ::: {.col .fig .big}
@@ -918,16 +918,16 @@ Adversarial Objectives and Divergences<br>**classification payoffs & $f$-diverge
 :::
 :::
 
-::: {.slide title="A General Template for Adversarial Discrepancies"}
-[Unifying Formulation]{.kicker}
+::: {.slide title="对抗差异的一般模板"}
+[统一表述]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$d(p, q) = \sup_{T \in \mathcal{T}} \Big\{ \mathbb{E}_{x \sim p}\big[\ell_p(T(x))\big] + \mathbb{E}_{x' \sim q}\big[\ell_q(T(x'))\big] \Big\}$$
 
-- **Classification payoffs ($\mathcal{T}$ unconstrained):** Nonlinear margin losses $(\ell_p, \ell_q)$ estimate monotone links of $\lambda(x) = \log(p/q)$ and evaluate **$f$-divergences** (or product-space JS under pairing).
-- **Integral probability metrics ($\mathcal{T}$ constrained):** Linear payoffs $\ell_p(t) = t, \ell_q(t) = -t$ on an RKHS ball (**MMD**) or 1-Lipschitz ball (**$W_1$**).
-- **Convexity in measure space:** As a supremum of linear expectations in $q$, $d(p, q)$ is always convex in $q$ (though nonconvex in generator weights $\theta$).
+- **分类收益（$\mathcal{T}$ 无约束）：**非线性边际损失 $(\ell_p, \ell_q)$ 估计 $\lambda(x) = \log(p/q)$ 的单调链接，并计算 **$f$-散度**（配对下为乘积空间上的 JS）。
+- **积分概率度量（$\mathcal{T}$ 受限）：**RKHS 球（**MMD**）或 1-Lipschitz 球（**$W_1$**）上的线性收益 $\ell_p(t) = t, \ell_q(t) = -t$。
+- **测度空间中的凸性：**作为关于 $q$ 的线性期望的上确界，$d(p, q)$ 关于 $q$ 总是凸的（尽管关于生成器权重 $\theta$ 非凸）。
 :::
 
 ::: {.col .fig}
@@ -936,16 +936,16 @@ $$d(p, q) = \sup_{T \in \mathcal{T}} \Big\{ \mathbb{E}_{x \sim p}\big[\ell_p(T(x
 :::
 :::
 
-::: {.slide title="From Posterior Probability to Bayes-Risk Gaps"}
-[Two-Outcome Intuition]{.kicker}
+::: {.slide title="从后验概率到贝叶斯风险差距"}
+[两结果直觉]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Two-state example ($p = (\frac{3}{4}, \frac{1}{4}), q = (\frac{1}{4}, \frac{3}{4})$):** Every classification loss scores the exact same Bayes posterior $\eta(x) = \frac{p(x)}{p(x) + q(x)}$ ($\frac{3}{4}$ on heads, $\frac{1}{4}$ on tails) against the blind-guess baseline $\eta = \frac{1}{2}$.
-- **Induced divergences from the Bayes-risk gap $\Delta_\ell = L(\frac{1}{2}) - \mathbb{E}_m[L(\eta)]$:**
-  - **Logistic:** $\log 2 - H_b(\frac{3}{4}) \approx 0.131\text{ nats} = \mathrm{JS}(p, q)$.
-  - **Squared (LSGAN):** $\frac{1}{4} - \frac{3}{16} = \frac{1}{16} = \frac{1}{4}\chi^2(p \,\|\, m)$.
-  - **Hinge:** $1 - \frac{1}{2} = \frac{1}{2} = \mathrm{TV}(p, q)$.
+- **两状态示例（$p = (\frac{3}{4}, \frac{1}{4}), q = (\frac{1}{4}, \frac{3}{4})$）：**每种分类损失都在同一贝叶斯后验 $\eta(x) = \frac{p(x)}{p(x) + q(x)}$（正面 $\frac{3}{4}$，反面 $\frac{1}{4}$）与盲猜基线 $\eta = \frac{1}{2}$ 之间比较。
+- **由贝叶斯风险差距 $\Delta_\ell = L(\frac{1}{2}) - \mathbb{E}_m[L(\eta)]$ 导出的散度：**
+  - **Logistic：**$\log 2 - H_b(\frac{3}{4}) \approx 0.131\text{ nats} = \mathrm{JS}(p, q)$。
+  - **平方（LSGAN）：**$\frac{1}{4} - \frac{3}{16} = \frac{1}{16} = \frac{1}{4}\chi^2(p \,\|\, m)$。
+  - **Hinge：**$1 - \frac{1}{2} = \frac{1}{2} = \mathrm{TV}(p, q)$。
 :::
 
 ::: {.col .fig .big}
@@ -954,16 +954,16 @@ $$d(p, q) = \sup_{T \in \mathcal{T}} \Big\{ \mathbb{E}_{x \sim p}\big[\ell_p(T(x
 :::
 :::
 
-::: {.slide title="Theorem: Every Classification Loss Is an f-Divergence"}
-[The Bayes-Risk Gap]{.kicker}
+::: {.slide title="定理：每种分类损失都是一个 f-散度"}
+[贝叶斯风险差距]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\Delta_\ell(p, q) = D_f(p \,\|\, q), \qquad f(u) = L(\tfrac{1}{2}) - \frac{u + 1}{2}\,L\!\left(\frac{u}{u + 1}\right)$$
 
-- **Concave conditional Bayes risk:** $L(\eta) = \inf_t \{-\eta\,\ell(t) - (1 - \eta)\,\ell(-t)\}$ is concave on $[0, 1]$ as an infimum of affine functions of $\eta$.
-- **Convex $f$-divergence generator:** Changing to the density ratio $u = p(x)/q(x)$ (where $\eta = u/(u+1)$) makes $f(u)$ convex on $[0, \infty)$ with $f(1) = 0$.
-- **Monotone critic link $D^\star(\lambda)$:** The pointwise optimal critic is a monotone function of the log density ratio $\lambda = \log(p/q)$.
+- **凹的条件贝叶斯风险：**$L(\eta) = \inf_t \{-\eta\,\ell(t) - (1 - \eta)\,\ell(-t)\}$ 作为 $\eta$ 的仿射函数的下确界，在 $[0, 1]$ 上是凹的。
+- **凸的 $f$-散度生成元：**换元为密度比 $u = p(x)/q(x)$（此时 $\eta = u/(u+1)$）后，$f(u)$ 在 $[0, \infty)$ 上是凸的且 $f(1) = 0$。
+- **单调判别器链接 $D^\star(\lambda)$：**逐点最优的判别器是对数密度比 $\lambda = \log(p/q)$ 的单调函数。
 :::
 
 ::: {.col .fig}
@@ -972,30 +972,30 @@ $$\Delta_\ell(p, q) = D_f(p \,\|\, q), \qquad f(u) = L(\tfrac{1}{2}) - \frac{u +
 :::
 :::
 
-::: {.slide title="Standard Classification Losses and Critic Links"}
-[Taxonomy of Margin Losses]{.kicker}
+::: {.slide title="标准分类损失与判别器链接"}
+[边际损失分类]{.kicker}
 
-Each margin loss gives a divergence gap $\Delta_\ell$ and an optimal critic $D^\star$, a monotone **link** of $\lambda = \log(p/q)$:
+每种边际损失给出一个散度差距 $\Delta_\ell$ 和一个最优判别器 $D^\star$，后者是 $\lambda = \log(p/q)$ 的单调**链接**：
 
-| Objective | Margin Loss $-\ell(t)$ | Bayes Risk $L(\eta)$ | Gap $\Delta_\ell(p, q)$ | Optimal Link $D^\star(\lambda)$ | Practical $G$ Loss |
+| 目标函数 | 边际损失 $-\ell(t)$ | 贝叶斯风险 $L(\eta)$ | 差距 $\Delta_\ell(p, q)$ | 最优链接 $D^\star(\lambda)$ | 实用 $G$ 损失 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Logistic** | $\log(1 + e^{-t})$ | $H_b(\eta)$ | $\mathrm{JS}(p, q)$ | $\lambda$ | $-\log \sigma(D)$ |
-| **Least squares** | $\tfrac{1}{4}(1 - t)^2$ ($t = 2D - 1$) | $\eta(1 - \eta)$ | $\tfrac{1}{8}\int \frac{(p-q)^2}{p+q}$ | $\sigma(\lambda)$ | $\tfrac{1}{2}(D - 1)^2$ |
-| **Squared hinge** | $\max(0, 1 - t)^2$ | $4\eta(1 - \eta)$ | $\tfrac{1}{2}\int \frac{(p-q)^2}{p+q}$ | $\tanh(\lambda / 2)$ | $-D$ |
+| **最小二乘** | $\tfrac{1}{4}(1 - t)^2$ ($t = 2D - 1$) | $\eta(1 - \eta)$ | $\tfrac{1}{8}\int \frac{(p-q)^2}{p+q}$ | $\sigma(\lambda)$ | $\tfrac{1}{2}(D - 1)^2$ |
+| **平方 hinge** | $\max(0, 1 - t)^2$ | $4\eta(1 - \eta)$ | $\tfrac{1}{2}\int \frac{(p-q)^2}{p+q}$ | $\tanh(\lambda / 2)$ | $-D$ |
 | **Hinge** | $\max(0, 1 - t)$ | $2\min(\eta, 1 - \eta)$ | $\mathrm{TV}(p, q)$ | $\operatorname{sign}(\lambda)$ | $-D$ |
 
 @objectives-loss-pairs
 :::
 
-::: {.slide title="The Fenchel–Young Variational Bound (f-GAN)"}
-[Asymmetric & Unbounded Divergences]{.kicker}
+::: {.slide title="Fenchel–Young 变分界（f-GAN）"}
+[非对称与无界散度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$D_f(p \,\|\, q) \ge \mathbb{E}_{x \sim p}\big[T(x)\big] - \mathbb{E}_{x' \sim q}\big[f^*(T(x'))\big]$$
 
-- **Why asymmetric payoffs $\ell_p \neq \ell_q$ are needed:** Any symmetric margin loss has bounded gap $\Delta_\ell \le L(\frac{1}{2})$ and cannot represent unbounded asymmetric divergences like forward KL $D_{\textrm{KL}}(p \,\|\, q)$.
-- **Fenchel conjugate $f^*(t) = \sup_u \{ut - f(u)\}$:** Tight at $T^\star(x) = f'(p(x)/q(x))$; for forward KL ($f(u) = u\log u$), $f^*(t) = e^{t-1}$ and $T^\star(x) = 1 + \lambda(x)$.
+- **为何需要非对称收益 $\ell_p \neq \ell_q$：**任何对称边际损失的差距有界（$\Delta_\ell \le L(\frac{1}{2})$），无法表示如前向 KL $D_{\textrm{KL}}(p \,\|\, q)$ 这样的无界非对称散度。
+- **Fenchel 共轭 $f^*(t) = \sup_u \{ut - f(u)\}$：**在 $T^\star(x) = f'(p(x)/q(x))$ 处取等；对前向 KL（$f(u) = u\log u$），$f^*(t) = e^{t-1}$，$T^\star(x) = 1 + \lambda(x)$。
 :::
 
 ::: {.col .fig}
@@ -1004,18 +1004,18 @@ $$D_f(p \,\|\, q) \ge \mathbb{E}_{x \sim p}\big[T(x)\big] - \mathbb{E}_{x' \sim 
 :::
 :::
 
-::: {.slide title="Empirical Verification of Critic Link Functions"}
-[2D Gaussian Mixture Benchmark]{.kicker}
+::: {.slide title="判别器链接函数的实证验证"}
+[二维高斯混合基准]{.kicker}
 
-We train fresh 3-layer leaky-ReLU MLP critics ($2 \to 64 \to 64 \to 1$) for $3{,}000$ steps against a fixed 3-component 2D Gaussian mixture $q$ ($\mathrm{JS}(p, q) = 0.033$ nats) where $\lambda(x) = \log(p(x)/q(x))$ is known in closed form:
+我们针对固定的三分量二维高斯混合 $q$（$\mathrm{JS}(p, q) = 0.033$ nats，其中 $\lambda(x) = \log(p(x)/q(x))$ 处处有解析表达），从头训练三层 leaky-ReLU MLP 判别器（$2 \to 64 \to 64 \to 1$）$3{,}000$ 步：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact link recovery:** Evaluated on $300$ real and $300$ generated draws, all four trained networks track their theoretical link functions of $\lambda$:
-  - **Logistic:** Identity $D^\star(\lambda) = \lambda$
-  - **Least squares:** Sigmoid $D^\star(\lambda) = \sigma(\lambda)$
-  - **Hinge:** Step function $D^\star(\lambda) = \operatorname{sign}(\lambda)$ (with wider scatter near $\lambda = 0$, where any $D \in [-1, 1]$ achieves optimal risk)
-  - **Forward KL:** Shifted line $T^\star(\lambda) = 1 + \lambda$
+- **精确恢复链接：**在 $300$ 个真实样本和 $300$ 个生成样本上评估，四个训练好的网络都跟住了各自理论上的 $\lambda$ 链接函数：
+  - **Logistic：**恒等映射 $D^\star(\lambda) = \lambda$
+  - **最小二乘：**sigmoid $D^\star(\lambda) = \sigma(\lambda)$
+  - **Hinge：**阶跃函数 $D^\star(\lambda) = \operatorname{sign}(\lambda)$（在 $\lambda = 0$ 附近散布更宽，那里任何 $D \in [-1, 1]$ 都达到最优风险）
+  - **前向 KL：**平移直线 $T^\star(\lambda) = 1 + \lambda$
 :::
 
 ::: {.col .fig .big}
@@ -1024,16 +1024,16 @@ We train fresh 3-layer leaky-ReLU MLP critics ($2 \to 64 \to 64 \to 1$) for $3{,
 :::
 :::
 
-::: {.slide title="Integral Probability Metrics (IPMs) and MMD"}
-[Constraining the Critic Class]{.kicker}
+::: {.slide title="积分概率度量（IPM）与 MMD"}
+[约束判别器类]{.kicker}
 
-Whereas $f$-divergences pair an unconstrained critic with nonlinear payoffs, **integral probability metrics (IPMs)** use linear payoffs $\ell_p(t) = t$ and $\ell_q(t) = -t$ over a constrained symmetric function class $\mathcal{F}$:
+$f$-散度将无约束判别器与非线性收益配对，而**积分概率度量（IPM）**则在受限的对称函数类 $\mathcal{F}$ 上使用线性收益 $\ell_p(t) = t$ 和 $\ell_q(t) = -t$：
 
 ::: {.cols .vc}
 ::: {.col}
-- **IPM definition:**
+- **IPM 定义：**
   $$d_{\mathcal{F}}(p, q) = \sup_{T \in \mathcal{F}} \Big\{ \mathbb{E}_{x \sim p}\big[T(x)\big] - \mathbb{E}_{x' \sim q}\big[T(x')\big] \Big\}$$
-- **Maximum Mean Discrepancy (MMD; Gretton et al., 2012):** Choosing $\mathcal{F}$ as the unit ball of an RKHS with positive-definite kernel $k(x, x')$ (e.g., Gaussian RBF $e^{-\|x - x'\|^2 / (2s^2)}$) yields a closed-form squared distance requiring no critic network:
+- **最大均值差异（MMD；Gretton 等，2012）：**取 $\mathcal{F}$ 为带正定核 $k(x, x')$（如高斯 RBF $e^{-\|x - x'\|^2 / (2s^2)}$）的 RKHS 单位球，得到无需判别器网络的闭式平方距离：
   $$\mathrm{MMD}^2(p, q) = \mathbb{E}_{p,p}[k(x, \tilde{x})] + \mathbb{E}_{q,q}[k(x', \tilde{x}')] - 2\mathbb{E}_{p,q}[k(x, x')]$$
 :::
 
@@ -1043,15 +1043,15 @@ Whereas $f$-divergences pair an unconstrained critic with nonlinear payoffs, **i
 :::
 :::
 
-::: {.slide title="Wasserstein-1 Distance and Lipschitz Critics"}
-[Optimal Transport Duality]{.kicker}
+::: {.slide title="Wasserstein-1 距离与 Lipschitz 判别器"}
+[最优传输对偶]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$W_1(p, q) = \sup_{\|T\|_{\mathrm{Lip}} \le 1} \Big\{ \mathbb{E}_{x \sim p}\big[T(x)\big] - \mathbb{E}_{x' \sim q}\big[T(x')\big] \Big\}$$
 
-- **Kantorovich–Rubinstein duality:** Constraining the IPM witness class $\mathcal{F}$ to **1-Lipschitz functions** ($|T(x) - T(y)| \le \|x - y\|$) recovers the Earth Mover's distance $W_1(p, q)$.
-- **Three neural enforcement mechanisms:** Weight clipping (restricts capacity), WGAN-GP ray gradient penalty (two-sided unit-slope target creates a barrier at $q = p$), and spectral normalization ($W \leftarrow W/\sigma_{\max}(W)$).
+- **Kantorovich–Rubinstein 对偶：**把 IPM 见证类 $\mathcal{F}$ 限制在 **1-Lipschitz 函数**（$|T(x) - T(y)| \le \|x - y\|$）上，恢复出推土机距离 $W_1(p, q)$。
+- **三种神经实现机制：**权重裁剪（限制容量）、WGAN-GP 射线梯度惩罚（双侧的单位斜率目标在 $q = p$ 处制造势垒），以及谱归一化（$W \leftarrow W/\sigma_{\max}(W)$）。
 :::
 
 ::: {.col .fig}
@@ -1060,14 +1060,14 @@ $$W_1(p, q) = \sup_{\|T\|_{\mathrm{Lip}} \le 1} \Big\{ \mathbb{E}_{x \sim p}\big
 :::
 :::
 
-::: {.slide title="Sample Complexity in High Dimensions: MMD vs. W₁"}
-[Statistical Scaling Pitfalls]{.kicker}
+::: {.slide title="高维中的样本复杂度：MMD 与 W₁"}
+[统计缩放陷阱]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Fixed-kernel MMD ($O(n^{-1/2})$ in any dimension):** The unbiased U-statistic estimator `mmd2_unbiased` converges at the parametric rate $O(n^{-1/2})$ independent of $d_x$.
-- **Empirical $W_1$ ($O(n^{-1/d_x})$ for $d_x > 2$):** True empirical optimal transport suffers from the curse of dimensionality (Weed & Bach, 2019); WGAN works in practice because its smooth neural architecture acts as a parametric witness.
-- **Variational $f$-GAN variance explosion:** In the forward-KL dual, $e^{T^\star(x')-1} = p(x')/q(x')$ has variance $\chi^2(p \,\|\, q)$, which can diverge even when $D_{\textrm{KL}}(p \,\|\, q) < \infty$.
+- **固定核 MMD（任何维数下 $O(n^{-1/2})$）：**无偏 U 统计量估计量 `mmd2_unbiased` 以与 $d_x$ 无关的参数化速率 $O(n^{-1/2})$ 收敛。
+- **经验 $W_1$（$d_x > 2$ 时 $O(n^{-1/d_x})$）：**真正的经验最优传输受维数灾难之困（Weed & Bach, 2019）；WGAN 在实践中可行，是因为其光滑的神经架构充当了参数化的见证函数。
+- **变分 $f$-GAN 的方差爆炸：**在前向 KL 对偶中，$e^{T^\star(x')-1} = p(x')/q(x')$ 的方差为 $\chi^2(p \,\|\, q)$，即便 $D_{\textrm{KL}}(p \,\|\, q) < \infty$ 它也可能发散。
 :::
 
 ::: {.col .fig .big}
@@ -1076,18 +1076,18 @@ $$W_1(p, q) = \sup_{\|T\|_{\mathrm{Lip}} \le 1} \Big\{ \mathbb{E}_{x \sim p}\big
 :::
 :::
 
-::: {.slide title="Population Divergence Slope vs. Separation" layout="tight"}
-[Gradients Far from the Data]{.kicker}
+::: {.slide title="总体散度斜率与分离程度" layout="tight"}
+[远离数据处的梯度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Comparing 1D unit-variance Gaussians $p = \mathcal{N}(0, 1)$ and $q = \mathcal{N}(\mu, 1)$ across separation $\mu > 0$ shows how each population divergence responds when distributions separate:
+比较一维单位方差高斯分布 $p = \mathcal{N}(0, 1)$ 与 $q = \mathcal{N}(\mu, 1)$ 在分离度 $\mu > 0$ 下的表现，可以看出每个总体散度在分布分离时的响应：
 
-- **Wasserstein-1 ($W_1(p, q) = \mu$):** Maintains a constant unit derivative $\frac{d}{d\mu}W_1 = 1$ at every separation $\mu$.
-- **Gaussian-kernel $\mathrm{MMD}^2$ (bandwidth $s = 4$):**
+- **Wasserstein-1（$W_1(p, q) = \mu$）：**在每个分离度 $\mu$ 下导数都恒为 $\frac{d}{d\mu}W_1 = 1$。
+- **高斯核 $\mathrm{MMD}^2$（带宽 $s = 4$）：**
   $$\mathrm{MMD}^2(\mu) = \frac{2s}{\sqrt{s^2 + 2}}\!\left(1 - \exp\!\left(-\frac{\mu^2}{2(s^2 + 2)}\right)\right)$$
-  Its slope peaks at $\mu = \sqrt{s^2 + 2} \approx 4.2$ before decaying in the Gaussian tail.
-- **Jensen–Shannon $\mathrm{JS}(p, q)$:** Its slope drops from $0.20$ at $\mu = 1$ to $0.0013$ at $\mu = 7$ and $1.5 \times 10^{-22}$ at $\mu = 20$.
+  其斜率在 $\mu = \sqrt{s^2 + 2} \approx 4.2$ 处达到峰值，随后按高斯尾部衰减。
+- **Jensen–Shannon $\mathrm{JS}(p, q)$：**斜率从 $\mu = 1$ 时的 $0.20$ 降到 $\mu = 7$ 时的 $0.0013$，以及 $\mu = 20$ 时的 $1.5 \times 10^{-22}$。
 :::
 
 ::: {.col}
@@ -1096,65 +1096,65 @@ Comparing 1D unit-variance Gaussians $p = \mathcal{N}(0, 1)$ and $q = \mathcal{N
 :::
 :::
 
-::: {.slide title="Geometry of Optimal Critics on Disjoint Supports"}
-[Why Smooth Critics Provide Gradients]{.kicker}
+::: {.slide title="支撑不相交时最优判别器的几何"}
+[光滑判别器为何能提供梯度]{.kicker}
 
 ![](../img/mdl-gan-critics-separated.svg){.nostretch width=82%}
 
-- **Left (Unconstrained JS critic $\log(p/q)$):** Evaluates to $+\infty$ on $\operatorname{supp}(p)$ and $-\infty$ on $\operatorname{supp}(q)$, with zero spatial slope on both clouds.
-- **Middle ($W_1$ Kantorovich potential):** A linear ramp of unit slope connecting $q$ to $p$, providing a constant restoring gradient across the gap.
-- **Right (MMD witness $w(x) = \mathbb{E}_p[k(x, \cdot)] - \mathbb{E}_q[k(x, \cdot)]$):** A smooth difference of kernel bumps whose tail slopes toward $p$ over distances comparable to the bandwidth $s$.
+- **左（无约束 JS 判别器 $\log(p/q)$）：**在 $\operatorname{supp}(p)$ 上取值 $+\infty$，在 $\operatorname{supp}(q)$ 上取值 $-\infty$，在两团数据上空间斜率均为零。
+- **中（$W_1$ Kantorovich 势函数）：**连接 $q$ 与 $p$ 的单位斜率线性斜坡，在整个间隙上提供恒定的回复梯度。
+- **右（MMD 见证函数 $w(x) = \mathbb{E}_p[k(x, \cdot)] - \mathbb{E}_q[k(x, \cdot)]$）：**核凸起的光滑差，其尾部在与带宽 $s$ 相当的距离上朝 $p$ 倾斜。
 :::
 
-::: {.slide title="Implementing MMD and WGAN-GP Gradient Penalties" layout="tight"}
-[Code Primitives]{.kicker}
+::: {.slide title="实现 MMD 与 WGAN-GP 梯度惩罚" layout="tight"}
+[代码原语]{.kicker}
 
-`mmd2_loss` sums RBF kernels over several bandwidths; `mmd2_median` sets one bandwidth to the median pairwise distance of the pooled minibatch:
+`mmd2_loss` 对多个带宽上的 RBF 核求和；`mmd2_median` 把一个带宽设为合并后小批量的成对距离中位数：
 
 @-objectives-separated-start-losses[1-14]
 :::
 
-::: {.slide title="Implementing MMD and WGAN-GP Gradient Penalties (cont.)" layout="tight"}
-[Code Primitives]{.kicker}
+::: {.slide title="实现 MMD 与 WGAN-GP 梯度惩罚（续）" layout="tight"}
+[代码原语]{.kicker}
 
-`gradient_penalty` evaluates either the two-sided WGAN-GP penalty $(|D'(x)| - 1)^2$ or the one-sided Lipschitz penalty $\max(0, |D'(x)| - 1)^2$ at random interpolants $\tilde{x} = uX + (1 - u)X'$:
+`gradient_penalty` 在随机插值点 $\tilde{x} = uX + (1 - u)X'$ 处计算双侧 WGAN-GP 惩罚 $(|D'(x)| - 1)^2$ 或单侧 Lipschitz 惩罚 $\max(0, |D'(x)| - 1)^2$：
 
 @objectives-separated-start-losses[15-]
 :::
 
-::: {.slide title="Trained Neural Critics from a Separated Start" layout="code"}
-[Theory vs. Neural Practice]{.kicker}
+::: {.slide title="从分离起点训练的神经判别器" layout="code"}
+[理论与神经实践]{.kicker}
 
-We fit a 1D location generator $q_\theta = \mathcal{N}(\theta, 1)$ ($x' = \theta + z$) starting at $\theta_0 = 6.0$ to $p = \mathcal{N}(0, 1)$ using vanilla SGD on $\theta$ (so step sizes directly reflect gradient magnitudes) against a 2-layer ReLU MLP critic updated $5$ times per generator step:
+我们用起点 $\theta_0 = 6.0$ 的一维位置生成器 $q_\theta = \mathcal{N}(\theta, 1)$（$x' = \theta + z$）拟合 $p = \mathcal{N}(0, 1)$，对 $\theta$ 使用普通 SGD（因此步长直接反映梯度大小），对手是每次生成器步更新 $5$ 次的 2 层 ReLU MLP 判别器：
 
 @!objectives-separated-start-runs
 
 ::: {.d2l-note}
-**Why finite neural critics move even under logistic and hinge loss:** Although the *unconstrained* optimal hinge critic $\operatorname{sign}(\lambda)$ is flat on both clouds, a finite ReLU MLP interpolates linearly across the gap with slope $1.1\text{--}1.7$. A distant generator moves whenever its trained critic has a nonzero slope at $x'$ **and** the generator loss does not saturate (`logistic, NS` arrives before step $400$; `logistic, sat.` stalls at $5.76$).
+**为什么有限的神经判别器在 logistic 与 hinge 损失下也能移动：**尽管*无约束*的最优 hinge 判别器 $\operatorname{sign}(\lambda)$ 在两团数据上都是平的，有限的 ReLU MLP 仍会以 $1.1\text{--}1.7$ 的斜率在间隙上线性插值。只要训练出的判别器在 $x'$ 处斜率非零**且**生成器损失不饱和，远处的生成器就会移动（`logistic, NS` 在第 $400$ 步前到达；`logistic, sat.` 停滞在 $5.76$）。
 :::
 :::
 
-::: {.slide title="Why Two-Sided WGAN-GP Overshoots at Equilibrium"}
-[The Unit-Slope Barrier Pitfall]{.kicker}
+::: {.slide title="为什么双侧 WGAN-GP 在平衡点过冲"}
+[单位斜率势垒陷阱]{.kicker}
 
-Both $W_1$ arms pull the generator to $|\theta| < 0.5$ near step $500$, yet every two-sided `W1 + GP` run subsequently overshoots ($|\theta| > 1.1$, up to $> 7$), whereas every one-sided `W1 + 1-sided GP` run settles within $0.06$ of the origin:
+两条 $W_1$ 臂都在第 $500$ 步附近把生成器拉到 $|\theta| < 0.5$，但每次双侧 `W1 + GP` 运行随后都会过冲（$|\theta| > 1.1$，最高 $> 7$），而每次单侧 `W1 + 1-sided GP` 运行都稳定在距原点 $0.06$ 以内：
 
 @!objectives-separated-start-w1-critics
 
-- **The zero-slope barrier:** Once $\theta$ crosses $0$, the critic must reverse its slope $D'$ from negative to positive. Because the two-sided penalty $\gamma(|D'| - 1)^2$ charges $\gamma$ at $D' = 0$, the critic either remains trapped on its old slope sign (pushing $\theta$ outward) or kills all hidden ReLU units (`active = 0`).
-- **One-sided remedy:** Penalizing $\gamma\max(0, |D'| - 1)^2$ charges nothing when $|D'| \le 1$, allowing the critic slope to pass freely through zero as $q$ reaches $p$.
+- **零斜率势垒：**一旦 $\theta$ 越过 $0$，判别器必须把斜率 $D'$ 从负反转为正。由于双侧惩罚 $\gamma(|D'| - 1)^2$ 在 $D' = 0$ 处收取 $\gamma$ 的代价，判别器要么被困在旧的斜率符号上（把 $\theta$ 推向外），要么让所有隐藏 ReLU 单元死亡（`active = 0`）。
+- **单侧补救：**惩罚 $\gamma\max(0, |D'| - 1)^2$ 在 $|D'| \le 1$ 时不收取任何代价，允许判别器斜率在 $q$ 逼近 $p$ 时自由穿过零。
 :::
 
-::: {.slide title="Comparing Five Objectives on a 2D Gaussian Mixture" layout="tight"}
-[Overlapping Supports Benchmark]{.kicker}
+::: {.slide title="在二维高斯混合上比较五种目标函数" layout="tight"}
+[支撑重叠基准]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When the initial generator already overlaps the data ($\mathrm{JS}(p, q_0) = 0.529$ nats on our 3-component 2D Gaussian mixture), we compare five objectives over $6{,}000$ alternating steps across three seeds each:
+当初始生成器已经与数据重叠时（在我们的三分量二维高斯混合上 $\mathrm{JS}(p, q_0) = 0.529$ nats），我们在三条随机种子上比较五种目标函数各 $6{,}000$ 步交替训练：
 
-- **All five non-saturating objectives converge:** Every arm reduces $\mathrm{JS}(p, q_t)$ from $0.529$ nats to a few thousandths of a nat or less.
-- **Direct multi-bandwidth MMD ($s \in \{0.5, 1, 2\}$):** Needs no critic network and achieves the tightest final fit ($0.0001$ nats).
-- **Smooth links vs. hinge step link:** Logistic, least squares, and squared hinge all reach $\le 0.0024$ nats, whereas the discontinuous hinge link ($\operatorname{sign}\lambda$) plateaus slightly higher ($0.003\text{--}0.007$ nats).
+- **五个非饱和目标全部收敛：**每条臂都把 $\mathrm{JS}(p, q_t)$ 从 $0.529$ nats 降到千分之几 nat 或更低。
+- **直接多带宽 MMD（$s \in \{0.5, 1, 2\}$）：**无需判别器网络，取得最紧的最终拟合（$0.0001$ nats）。
+- **光滑链接与 hinge 阶跃链接：**logistic、最小二乘和平方 hinge 都达到 $\le 0.0024$ nats，而不连续的 hinge 链接（$\operatorname{sign}\lambda$）平台略高（$0.003\text{--}0.007$ nats）。
 :::
 
 ::: {.col}
@@ -1163,58 +1163,58 @@ When the initial generator already overlaps the data ($\mathrm{JS}(p, q_0) = 0.5
 :::
 :::
 
-::: {.slide title="Comparing Five Objectives on a 2D Gaussian Mixture (cont.)"}
-[Overlapping Supports Benchmark]{.kicker}
+::: {.slide title="在二维高斯混合上比较五种目标函数（续）"}
+[支撑重叠基准]{.kicker}
 
-For each objective and seed, the median JS over the last 2,000 steps and the first steps at which JS drops below $0.1$ and $0.01$:
+对每个目标和每条种子，最后 2,000 步上 JS 的中位数，以及 JS 首次降到 $0.1$ 和 $0.01$ 以下的步数：
 
 @!objectives-one-testbed-four-losses-6[out=1]
 :::
 
-::: {.slide title="Concept Check: Divergences, Links, and Critics"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：散度、链接与判别器"}
+[检验你的理解]{.kicker}
 
-Test your understanding of adversarial objectives and integral probability metrics:
+检验你对对抗目标函数与积分概率度量的理解：
 
-1. **Zero–one loss vs. forward KL:** The $0\text{--}1$ classification loss has conditional Bayes risk $L(\eta) = \min(\eta, 1 - \eta)$. What is its Bayes-risk gap $\Delta_\ell(p, q)$, and why can no symmetric nonnegative classification loss evaluate the forward KL divergence $D_{\textrm{KL}}(p \,\|\, q)$?
-2. **Peak MMD gradient distance:** For 1D unit Gaussians $p = \mathcal{N}(0, 1)$ and $q = \mathcal{N}(\mu, 1)$ under a Gaussian RBF kernel of bandwidth $s = 4$, at what separation $\mu$ is the gradient $\frac{d}{d\mu}\mathrm{MMD}^2(p, q)$ largest?
-
-::: {.d2l-note .fragment .fade-up}
-**Answers:**
-
-1. $L(\frac{1}{2}) - \mathbb{E}_m[\min(\eta, 1 - \eta)]$ $= \frac{1}{2}\int |p - q|\,\frac{dx}{2}$ $= \mathbf{\frac{1}{2}\mathrm{TV}(p, q)}$ (half the hinge gap). Any nonnegative loss has $L(\eta) \ge 0$, so its gap is bounded above by $\Delta_\ell(p, q) \le L(\frac{1}{2}) < \infty$, whereas $D_{\textrm{KL}}(p \,\|\, q)$ is unbounded and asymmetric.
-2. Differentiating $1 - \exp(-\mu^2 / (2(s^2 + 2)))$ with respect to $\mu$ yields $\propto \mu\exp(-\mu^2 / (2(s^2 + 2)))$, which peaks at $\mu = \sqrt{s^2 + 2} = \sqrt{18} \approx \mathbf{4.24}$.
-:::
-:::
-
-::: {.slide title="Concept Check: Divergences, Links, and Critics (cont.)"}
-[Check Your Understanding]{.kicker}
-
-3. **Why hinge critics still move a separated generator:** At the theoretical optimum $D^\star(x) = \operatorname{sign}(\lambda(x))$, the hinge critic has derivative $0$ everywhere except on the decision boundary. Why did our trained hinge critic still drive $\theta_0 = 6 \to 0$?
+1. **零一损失与前向 KL：**零一分类损失的条件贝叶斯风险为 $L(\eta) = \min(\eta, 1 - \eta)$。它的贝叶斯风险差距 $\Delta_\ell(p, q)$ 是多少？为什么任何对称的非负分类损失都无法计算前向 KL 散度 $D_{\textrm{KL}}(p \,\|\, q)$？
+2. **MMD 梯度峰值距离：**对一维单位方差高斯分布 $p = \mathcal{N}(0, 1)$ 和 $q = \mathcal{N}(\mu, 1)$，在带宽 $s = 4$ 的高斯 RBF 核下，梯度 $\frac{d}{d\mu}\mathrm{MMD}^2(p, q)$ 在什么分离度 $\mu$ 处最大？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answer:**
+**答案：**
 
-3. A finite piecewise-linear ReLU network trained with finite steps does not jump discontinuously from $+1$ to $-1$; it interpolates linearly across the gap between the two clouds with slope $\approx 1.1\text{--}1.7$, and the linear generator loss $-D(x')$ passes that slope directly to $\theta$.
+1. $L(\frac{1}{2}) - \mathbb{E}_m[\min(\eta, 1 - \eta)]$ $= \frac{1}{2}\int |p - q|\,\frac{dx}{2}$ $= \mathbf{\frac{1}{2}\mathrm{TV}(p, q)}$（hinge 差距的一半）。任何非负损失都有 $L(\eta) \ge 0$，故其差距有上界 $\Delta_\ell(p, q) \le L(\frac{1}{2}) < \infty$，而 $D_{\textrm{KL}}(p \,\|\, q)$ 无界且非对称。
+2. 对 $1 - \exp(-\mu^2 / (2(s^2 + 2)))$ 关于 $\mu$ 求导得 $\propto \mu\exp(-\mu^2 / (2(s^2 + 2)))$，在 $\mu = \sqrt{s^2 + 2} = \sqrt{18} \approx \mathbf{4.24}$ 处最大。
 :::
 :::
 
-::: {.slide title="Summary: Adversarial Objectives and Divergences"}
-[Key Takeaways]{.kicker}
+::: {.slide title="概念检查：散度、链接与判别器（续）"}
+[检验你的理解]{.kicker}
 
-| Objective Family | Critic Loss / Constraint | Population Discrepancy | Optimal Critic $D^\star$ | Behavior on Separated Supports |
+3. **为什么 hinge 判别器仍能移动分离的生成器：**在理论最优点 $D^\star(x) = \operatorname{sign}(\lambda(x))$ 处，hinge 判别器除决策边界外处处导数为 $0$。为什么我们训练出的 hinge 判别器仍把 $\theta_0 = 6$ 推到了 $0$？
+
+::: {.d2l-note .fragment .fade-up}
+**答案：**
+
+3. 用有限步数训练的有限分段线性 ReLU 网络不会从 $+1$ 不连续地跳到 $-1$；它以 $\approx 1.1\text{--}1.7$ 的斜率在两团数据间的空隙上线性插值，而线性生成器损失 $-D(x')$ 把这个斜率直接传给 $\theta$。
+:::
+:::
+
+::: {.slide title="小结：对抗目标函数与散度"}
+[要点]{.kicker}
+
+| 目标函数族 | 判别器损失 / 约束 | 总体差异 | 最优判别器 $D^\star$ | 分离支撑上的行为 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Logistic (Non-Sat.)** | $\operatorname{softplus}(-D(x)) + \operatorname{softplus}(D(x'))$ | $\mathrm{JS}(p, q)$ ($G$ descends $2\,D_{\textrm{KL}}(m \,\|\, p)$) | $\lambda(x) = \log \frac{p(x)}{q(x)}$ | Population $\mathrm{JS}$ saturates; neural critic + $w_{\textrm{ns}}$ moves $G$ |
-| **Least Squares (LSGAN)** | $\frac{1}{2}(D(x) - 1)^2 + \frac{1}{2}D(x')^2$ | $\frac{1}{8}\int \frac{(p - q)^2}{p + q}$ ($\frac{1}{4}\chi^2(p \,\|\, m)$) | $\sigma(\lambda(x)) = \frac{p(x)}{p(x) + q(x)}$ | Bounded link $\sigma(\lambda) \in (0, 1)$ flattens far in tails |
-| **Hinge / Squared Hinge** | $\max(0, 1 - D(x)) + \max(0, 1 + D(x'))$ | $\mathrm{TV}(p, q)$ (or $\chi^2(p \,\|\, m)$ for sq. hinge) | $\operatorname{sign}(\lambda(x))$ (or $\tanh \frac{\lambda}{2}$) | Linear slope out to $2/\kappa$ when paired with $\kappa$-Lipschitz critic |
+| **Logistic（非饱和）** | $\operatorname{softplus}(-D(x)) + \operatorname{softplus}(D(x'))$ | $\mathrm{JS}(p, q)$（$G$ 下降 $2\,D_{\textrm{KL}}(m \,\|\, p)$） | $\lambda(x) = \log \frac{p(x)}{q(x)}$ | 总体 $\mathrm{JS}$ 饱和；神经判别器 + $w_{\textrm{ns}}$ 仍能移动 $G$ |
+| **最小二乘（LSGAN）** | $\frac{1}{2}(D(x) - 1)^2 + \frac{1}{2}D(x')^2$ | $\frac{1}{8}\int \frac{(p - q)^2}{p + q}$（$\frac{1}{4}\chi^2(p \,\|\, m)$） | $\sigma(\lambda(x)) = \frac{p(x)}{p(x) + q(x)}$ | 有界链接 $\sigma(\lambda) \in (0, 1)$ 在远处尾部变平 |
+| **Hinge / 平方 Hinge** | $\max(0, 1 - D(x)) + \max(0, 1 + D(x'))$ | $\mathrm{TV}(p, q)$（平方 hinge 为 $\chi^2(p \,\|\, m)$） | $\operatorname{sign}(\lambda(x))$（或 $\tanh \frac{\lambda}{2}$） | 配以 $\kappa$-Lipschitz 判别器时线性斜率延伸到 $2/\kappa$ |
 :::
 
-::: {.slide title="Summary: Adversarial Objectives and Divergences (cont.)"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：对抗目标函数与散度（续）"}
+[要点]{.kicker}
 
-| Objective Family | Critic Loss / Constraint | Population Discrepancy | Optimal Critic $D^\star$ | Behavior on Separated Supports |
+| 目标函数族 | 判别器损失 / 约束 | 总体差异 | 最优判别器 $D^\star$ | 分离支撑上的行为 |
 | :--- | :--- | :--- | :--- | :--- |
-| **$f$-GAN Dual Bound** | $-\mathbb{E}_p[T(x)] + \mathbb{E}_q[f^*(T(x'))]$ | Any $f$-divergence $D_f(p \,\|\, q)$ | $f'(p(x)/q(x))$ | Can target forward KL ($1 + \lambda$), but high estimator variance |
-| **Kernel MMD** | Closed-form U-statistic (no critic net) | $\mathrm{MMD}^2(p, q)$ in RKHS ball | Witness $\mathbb{E}_p[k(x, \cdot)] - \mathbb{E}_q[k(x, \cdot)]$ | $O(n^{-1/2})$ in any dimension; strong slope up to bandwidth $s$ |
-| **Wasserstein-1 ($W_1$)** | $\mathbb{E}_q[T(x')] - \mathbb{E}_p[T(x)]$ + Lipschitz reg. | $W_1(p, q)$ (Earth Mover's distance) | Kantorovich potential ($\|\nabla T^\star\| = 1$) | Unit slope at all distances; two-sided GP overshoots at $q = p$ |
+| **$f$-GAN 对偶界** | $-\mathbb{E}_p[T(x)] + \mathbb{E}_q[f^*(T(x'))]$ | 任意 $f$-散度 $D_f(p \,\|\, q)$ | $f'(p(x)/q(x))$ | 可针对前向 KL（$1 + \lambda$），但估计量方差高 |
+| **核 MMD** | 闭式 U 统计量（无判别器网络） | RKHS 球中的 $\mathrm{MMD}^2(p, q)$ | 见证函数 $\mathbb{E}_p[k(x, \cdot)] - \mathbb{E}_q[k(x, \cdot)]$ | 任何维数下 $O(n^{-1/2})$；在带宽 $s$ 内斜率强 |
+| **Wasserstein-1（$W_1$）** | $\mathbb{E}_q[T(x')] - \mathbb{E}_p[T(x)]$ + Lipschitz 正则 | $W_1(p, q)$（推土机距离） | Kantorovich 势函数（$\|\nabla T^\star\| = 1$） | 所有距离上单位斜率；双侧 GP 在 $q = p$ 处过冲 |
 :::
