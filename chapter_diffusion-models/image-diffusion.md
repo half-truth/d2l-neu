@@ -1,14 +1,14 @@
-# Diffusion for Images
+# 图像扩散
 :label:`sec_diffusion-images`
 
-The velocity regression, probability-flow ODE, and ancestral chain of :numref:`sec_diffusion-gaussian-paths` and :numref:`sec_diffusion-integration` apply in any dimension $d$. Scaling from the plane ($d = 2$) to $28 \times 28$ Fashion-MNIST images ($d = 784$) introduces four practical components:
+:numref:`sec_diffusion-gaussian-paths` 与 :numref:`sec_diffusion-integration` 中的速度回归、概率流 ODE 和祖先链适用于任意维度 $d$。从平面（$d = 2$）扩展到 $28 \times 28$ 的 Fashion-MNIST 图像（$d = 784$）会引入四个实际组件：
 
-1. **Architecture:** A multi-resolution U-Net :cite:`Ronneberger.Fischer.Brox.2015,ho2020denoising` that combines a coarse $7 \times 7$ bottleneck for global image structure with full-resolution skip connections for fine spatial detail, conditioned on time and class embeddings in every residual block.
-2. **Training recipe:** Exponential moving averaging (EMA) of the model parameters and random *label dropout* during training so a single network learns both conditional and unconditional velocity fields.
-3. **Evaluation:** The Fréchet distance (FD) :cite:`Heusel.Ramsauer.Unterthiner.ea.2017` between real and generated feature distributions extracted by a domain classifier, calibrated against its finite-sample reference floor.
-4. **Guidance:** *Classifier-free guidance* (CFG) :cite:`Dhariwal.Nichol.2021,Ho.Salimans.2022`, which extrapolates along the difference between the conditional and unconditional predictions to trade sample diversity for class typicality.
+1. **架构：** 一个多分辨率 U-Net :cite:`Ronneberger.Fischer.Brox.2015,ho2020denoising`，它将用于全局图像结构的粗糙 $7 \times 7$ 瓶颈与用于精细空间细节的全分辨率跳跃连接结合起来，并在每个残差块中以时间和类别嵌入为条件。
+2. **训练配方：** 对模型参数做指数移动平均（EMA），并在训练时进行随机*标签丢弃*（label dropout），从而让单个网络同时学习条件速度场和无条件速度场。
+3. **评估：** 由领域分类器提取的真实与生成特征分布之间的 Fréchet 距离（FD）:cite:`Heusel.Ramsauer.Unterthiner.ea.2017`，并以其有限样本参考下限进行校准。
+4. **引导：** *无分类器引导*（classifier-free guidance，CFG）:cite:`Dhariwal.Nichol.2021,Ho.Salimans.2022`，它沿着条件预测与无条件预测之差进行外推，从而在样本多样性与类别典型性之间做权衡。
 
-We implement and measure all four components on Fashion-MNIST using a 1.2M-parameter U-Net trainable on a single GPU.
+我们在 Fashion-MNIST 上实现并度量所有这四个组件，使用的是一个可在单块 GPU 上训练的 120 万参数 U-Net。
 
 ```{.python .input #image-diffusion-diffusion-models-for-images}
 %%tab pytorch
@@ -36,57 +36,53 @@ from d2l import jax as d2l
 torch.set_float32_matmul_precision('high')  # tf32 matmuls on tensor cores
 ```
 
-## The Denoising U-Net
+## 去噪 U-Net
 
-### Skips, Resolutions and the Time Embedding
+### 跳跃连接、分辨率与时间嵌入
 
-The network of :numref:`sec_diffusion-gaussian-paths`, `TimeMLP`, took a
-point and a time and returned a point of the same size. An image network
-keeps this contract: a noisy image $\mathbf{x}_t$ and the time $t$ in, a
-prediction of the same shape out, here the velocity. Convolutions suit
-images, but a stack of $3 \times 3$ convolutions at full resolution makes
-each output pixel depend on a small window of the input, while at high noise
-the network must decide from the whole image whether a blurred blob is a
-shoe or a bag.
+:numref:`sec_diffusion-gaussian-paths` 中的网络 `TimeMLP` 接收一个
+点和一个时间，并返回同样大小的一个点。图像网络保持这一契约：输入
+带噪图像 $\mathbf{x}_t$ 和时间 $t$，输出同样形状的预测，在这里是速度。卷积适合
+图像，但在全分辨率下一叠 $3 \times 3$ 卷积会使
+每个输出像素只依赖于输入的一个小窗口，而在高噪声下
+网络必须根据整张图像来判断一个模糊的斑块是一只
+鞋还是一个包。
 
-The U-Net works at several resolutions. An encoder halves the resolution
-twice, from $28 \times 28$ to $14 \times 14$ to $7 \times 7$, and doubles the
-channels once, from 64 to 128, so that a $3 \times 3$ convolution at the
-bottom sees most of the image; a decoder upsamples back to $28 \times 28$.
-The bottleneck alone would lose fine detail, the edge of a sleeve or the
-stripes on a sneaker, so the decoder at each resolution also receives the
-encoder's features at that resolution, concatenated to its own. These *skip
-connections* give the network its U shape (:numref:`fig_diffusion-unet`).
-Ronneberger et al. designed it to segment structures in microscope images,
-a task that asks for one label per pixel: an output of the size of the input
-that depends both on the whole image and on the detail at each pixel. A
-denoiser asks for the same.
+U-Net 在多个分辨率上工作。编码器将分辨率
+减半两次，从 $28 \times 28$ 到 $14 \times 14$ 再到 $7 \times 7$，并将
+通道数翻倍一次，从 64 到 128，从而使底部的一个 $3 \times 3$ 卷积
+能够看到图像的大部分；解码器再上采样回 $28 \times 28$。
+仅有瓶颈会丢失精细细节，例如袖子的边缘或运动鞋上的
+条纹，因此每个分辨率上的解码器还会接收
+编码器在该分辨率上的特征，并与自己的特征拼接。这些*跳跃
+连接*（skip connections）赋予了网络 U 形结构（:numref:`fig_diffusion-unet`）。
+Ronneberger 等人设计它是为了分割显微镜图像中的结构，
+这项任务要求为每个像素给出一个标签：输出与输入大小相同，
+并且既依赖于整张图像，也依赖于每个像素处的细节。去噪器
+所要求的正是同一件事。
 
-![The U-Net of this section. Two down-sampling stages, a bottleneck at $7 \times 7$, and two up-sampling stages, with skip connections that concatenate encoder features to decoder features at the same resolution. The time and the class label are embedded, passed through a small MLP, and added inside every block.](../img/mdl-diffusion-unet.svg)
+![本节的 U-Net。两个下采样阶段、一个 $7 \times 7$ 的瓶颈，以及两个上采样阶段，其中跳跃连接将编码器特征与相同分辨率的解码器特征拼接。时间和类别标签被嵌入，通过一个小型 MLP，再加到每个块中。](../img/mdl-diffusion-unet.svg)
 :label:`fig_diffusion-unet`
 
-One network denoises at every noise level, and the best prediction changes
-with the level: near $t = 0$ the clean image is almost the input, at $t = 1$
-it can only be guessed as an average over many images. The time therefore
-enters every block. `d2l.time_embedding` of :numref:`sec_diffusion-denoising`
-maps $t$ to sines and cosines at 64 frequencies, spaced geometrically from 1
-to 64 radians per unit of time. This is the construction of the positional
-encodings of :numref:`sec_positional-information`, with frequencies chosen
-for times between 0 and 1 instead of positions up to thousands, so that
-nearby noise levels get clearly different features. A two-layer MLP turns
-them into one vector, and each block adds a learned projection of that
-vector to its feature maps, one bias per channel.
+同一个网络要在每个噪声水平上去噪，而最优预测会随
+水平变化：在 $t = 0$ 附近，干净图像几乎就是输入；在 $t = 1$
+时，它只能被猜测为许多图像的平均。因此时间
+进入每个块。:numref:`sec_diffusion-denoising` 中的 `d2l.time_embedding`
+将 $t$ 映射为 64 个频率的正弦和余弦，这些频率从 1
+到每单位时间 64 弧度按几何级数分布。这与 :numref:`sec_positional-information` 中位置
+编码的构造相同，只是频率是为 0 到 1 之间的时间选择的，
+而不是为上千个位置选择的，从而使
+相近的噪声水平获得明显不同的特征。一个两层 MLP 将
+它们变成一个向量，每个块再把该
+向量的一个可学习投影加到它的特征图上，即每个通道一个偏置。
 
-Each block applies two $3 \times 3$ convolutions with group normalization,
-adds a projection of the conditioning embedding between them, and keeps a
-residual connection around both. Group normalization computes its statistics
-over groups of channels within one image, so unlike batch normalization it
-does not mix the statistics of images at different noise levels.
+每个块应用两次带组归一化的 $3 \times 3$ 卷积，
+在它们之间加入条件嵌入的一个投影，并在两者周围保留一个
+残差连接。组归一化在单张图像内按通道组计算统计量，
+因此与批量归一化不同，它不会混合不同噪声水平图像的统计量。
 
 :begin_tab:`jax`
-`d2l.Conv` is `nnx.Conv` with weights and biases drawn from $U(-a, a)$,
-$a = 1/\sqrt{\textrm{fan-in}}$, as `d2l.Linear` does for dense layers, in
-place of Flax's default of LeCun-normal weights and zero biases.
+`d2l.Conv` 是 `nnx.Conv`，其权重和偏置取自 $U(-a, a)$，$a = 1/\sqrt{\textrm{fan-in}}$，与 `d2l.Linear` 对稠密层所做的相同，取代了 Flax 默认的 LeCun 正态权重和零偏置。
 :end_tab:
 
 ```{.python .input #image-diffusion-skips-resolutions-and-the-time-embedding-1}
@@ -144,8 +140,8 @@ class UNetBlock(nnx.Module):  #@save
         return h + (x if self.skip is None else self.skip(x))
 ```
 
-The U-Net goes down to $7 \times 7$ with two stride-2 convolutions and back
-up by nearest-neighbor up-sampling to the size of each skip.
+U-Net 通过两次步幅为 2 的卷积下采样到 $7 \times 7$，再通过
+最近邻上采样回到每个跳跃连接的大小。
 
 ```{.python .input #image-diffusion-skips-resolutions-and-the-time-embedding-2}
 %%tab pytorch
@@ -240,11 +236,11 @@ class UNet(nnx.Module):  #@save
         return self.outc(nnx.silu(self.norm(h)))
 ```
 
-Where does such a network keep its parameters, and where does it compute?
-A $3 \times 3$ convolution has the same weights at any resolution but runs
-once per pixel, so the same layer costs sixteen times as much at
-$28 \times 28$ as at $7 \times 7$. We build the network with 64 channels
-at full resolution and ten classes, and count both at each resolution.
+这样一个网络把参数存在哪里，又把计算花在哪里？
+$3 \times 3$ 卷积在任何分辨率下都有相同的权重，但会
+在每个像素上运行一次，因此同一层在
+$28 \times 28$ 上的代价是在 $7 \times 7$ 上的十六倍。我们构建一个在全分辨率下有 64 个通道、
+十个类别的网络，并在每个分辨率上统计参数量和计算量。
 
 ```{.python .input #image-diffusion-skips-resolutions-and-the-time-embedding-3}
 %%tab pytorch
@@ -275,51 +271,50 @@ for side, names in levels.items():  # the blocks whose output has each size
 print(f'total: {d2l.num_params(net):,} parameters')
 ```
 
-The two lower levels hold four fifths of the parameters and cost two fifths
-of the arithmetic; the full-resolution level holds a sixth of the parameters
-and costs more than half. At $7 \times 7$ the bottleneck has 38% of the
-weights for 8% of the multiply-adds. Depth at low resolution is cheap, which
-is why a U-Net puts its widest layers at the bottom. One evaluation of the
-network costs about a quarter of a billion multiply-adds, a number to keep
-in mind when we count how many evaluations a sample takes.
+较低的两个层级拥有五分之四的参数，却只花费五分之二的
+算术运算；全分辨率层级拥有六分之一的参数，
+却花费了一半以上的算术运算。在 $7 \times 7$ 处，瓶颈以 8% 的
+乘加运算占用了 38% 的权重。低分辨率下的深度是廉价的，这
+也是 U-Net 把最宽的层放在底部的原因。对网络进行一次求值
+大约花费四分之一个十亿次乘加运算，在统计生成一个样本需要多少次求值时，
+这个数字值得记住。
 
-This is a deliberately bare U-Net. Its 1.2 million parameters are a
-thirtieth of the 35.7 million of the CIFAR-10 model of
-:citet:`ho2020denoising`. That model works at four resolutions with two
-residual blocks at each and adds self-attention at $16 \times 16$ and
-dropout; its released code also sets the last convolution of every block to
-zero at initialization, so that each block starts as its skip path. We use
-none of these, and the samples below are still recognizable garments. Since
-2024, most new large image generators have replaced the U-Net by a
-transformer on patches of a compressed image, conditioned on a text prompt
-rather than a class (:numref:`sec_diffusion-latent`); the rest of this
-section carries over unchanged.
+这是一个刻意做得很简洁的 U-Net。它的 120 万参数只有
+:citet:`ho2020denoising` 的 CIFAR-10 模型 3570 万参数的
+三十分之一。那个模型在四个分辨率上工作，每个分辨率有两个
+残差块，并在 $16 \times 16$ 处加入自注意力和
+dropout；其发布的代码还在初始化时把每个块的最后一个卷积
+设为零，使每个块从其跳跃路径开始。我们
+这些都没有使用，但下面的样本仍然是可辨认的服装。自
+2024 年以来，大多数新的大型图像生成器已将 U-Net 替换为在压缩图像的图块上工作的
+Transformer，并以文本提示而不是类别为条件
+（:numref:`sec_diffusion-latent`）；本节的其余部分
+保持不变。
 
-### Conditioning on a Class
+### 以类别为条件
 
-A class label is one more input, and the U-Net already has a place for such
-inputs: the embedding that every block adds to its features. A table with
-one learned vector per class supplies the label's vector, which is added to
-the time features before the MLP. The table has one extra row, the *null
-label* $\varnothing$ (index 10 here), which stands for "no class given".
+类别标签是又一个输入，而 U-Net 已经为这类
+输入留好了位置：每个块加到其特征上的那个嵌入。一个
+每个类别对应一个可学习向量的表提供标签的向量，它在 MLP 之前被加到
+时间特征上。这个表多了一行，即*空
+标签* $\varnothing$（这里索引为 10），它表示“未给定类别”。
 
-During training we replace each label by the null label with probability
-$0.1$, a step called *label dropout*. The one network then learns two
-predictions: $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, c)$, the
-velocity of the images of class $c$, and
-$\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, \varnothing)$, the
-velocity of all of Fashion-MNIST, trained on one example in ten. Why teach
-a network to ignore the label it is given? Guidance, at the end of this
-section (:numref:`subsec_diffusion-images-guided`), needs the prediction
-without a label as a baseline for the one with it, and label dropout
-supplies it in the same network at almost no cost.
-:citet:`Ho.Salimans.2022` found dropout rates of $0.1$ and $0.2$ to work
-better than $0.5$: a baseline needs less data than the predictions it
-serves.
+在训练期间，我们以
+$0.1$ 的概率将每个标签替换为空标签，这一步称为*标签丢弃*。这样同一个网络就学会了两个
+预测：$\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, c)$，即
+类别 $c$ 图像的速度，以及
+$\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, \varnothing)$，即
+整个 Fashion-MNIST 的速度，它在十分之一的样本上训练。为什么要教
+网络忽略给它的标签？本节末尾的引导
+（:numref:`subsec_diffusion-images-guided`）需要无标签的预测作为有标签预测的基线，而标签丢弃
+几乎不费代价地在同一个网络中提供了它。
+:citet:`Ho.Salimans.2022` 发现 $0.1$ 和 $0.2$ 的丢弃率比 $0.5$ 更
+有效：基线所需的数据比它所服务的预测
+更少。
 
-A sampler integrates a field of $(\mathbf{x}, t)$ alone. `conditional` fixes
-the labels $c$ of a batch and turns the network into the field
-$(\mathbf{x}, t) \mapsto \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t, c)$.
+采样器只对 $(\mathbf{x}, t)$ 的场进行积分。`conditional` 固定
+一个批次的标签 $c$，并将网络变成场
+$(\mathbf{x}, t) \mapsto \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t, c)$。
 
 ```{.python .input #image-diffusion-conditioning-on-a-class}
 %%tab pytorch, jax
@@ -328,18 +323,18 @@ def conditional(net, c):  #@save
     return lambda x, t: net(x, t, c)
 ```
 
-## Training and Sampling
+## 训练与采样
 
-### The Loss and the Cost
+### 损失与代价
 
-The loss is that of :numref:`sec_diffusion-gaussian-paths` with images in
-place of points. We draw a clean image $\mathbf{x}_0$ in $[-1, 1]$ with its
-label, a time $t$ uniform on $[0, 1]$ and noise $\boldsymbol{\epsilon}$,
-and form $\mathbf{x}_t = (1 - t)\, \mathbf{x}_0 + t\, \boldsymbol{\epsilon}$
-on the linear path. The network's output is regressed onto the conditional
-velocity $\boldsymbol{\epsilon} - \mathbf{x}_0$, with the squared error
-averaged over the pixels. The only addition is label dropout, which
-`batch_fn` applies to each batch of 128 images.
+损失与 :numref:`sec_diffusion-gaussian-paths` 中的相同，只是把点换成了图像。
+我们抽取 $[-1, 1]$ 中带有标签的干净图像 $\mathbf{x}_0$、在 $[0, 1]$ 上均匀分布的
+时间 $t$ 以及噪声 $\boldsymbol{\epsilon}$，
+并在线性路径上构造 $\mathbf{x}_t = (1 - t)\, \mathbf{x}_0 + t\, \boldsymbol{\epsilon}$。
+网络的输出被回归到条件
+速度 $\boldsymbol{\epsilon} - \mathbf{x}_0$ 上，平方误差
+在像素上取平均。唯一新增的是标签丢弃，由
+`batch_fn` 对每个 128 张图像的批次施加。
 
 ```{.python .input #image-diffusion-one-trainer-1}
 %%tab pytorch
@@ -377,22 +372,21 @@ def loss_fn(net, batch, key):
     return ((net(x_t, t, c) - path.target('velocity', x0, eps, t)) ** 2).mean()
 ```
 
-`d2l.train_regression` of :numref:`sec_diffusion-denoising` runs Adam on
-this loss and returns the trained network, a moving average of its weights
-and the losses. We use a constant learning rate of $10^{-3}$ for 15,000
-updates; :citet:`ho2020denoising` trained with $2 \cdot 10^{-4}$ for 800,000
-updates, more than fifty times as many.
+:numref:`sec_diffusion-denoising` 中的 `d2l.train_regression` 在
+这个损失上运行 Adam，并返回训练好的网络、其权重的移动平均
+以及损失。我们使用 $10^{-3}$ 的恒定学习率进行 15,000 次
+更新；:citet:`ho2020denoising` 使用 $2 \cdot 10^{-4}$ 训练了 800,000 次
+更新，是这里的五十多倍。
 
-Training is the cheaper part of this section. It passes $15{,}000 \times 128
-\approx 1.9$ million images forward and backward through the network. The
-samples we draw below, some with a thousand steps each, take about 20 million
-evaluations: three and a half times the arithmetic of training, counting a
-backward pass as two forward ones. Drawing samples from a diffusion model can
-cost more than teaching it to draw them, and much of the rest of this chapter
-is about cutting that cost. On an RTX 4090 the section runs in less than an
-hour; on a CPU it would take many hours. A reader without a GPU can score
-1,000 samples instead of 5,000 and read the result against the reference
-value at 1,000 images, which we compute below.
+训练是本节中较便宜的部分。它将 $15{,}000 \times 128
+\approx 1.9$ 百万张图像在网络中前向和反向传播。我们
+下面抽取的样本，其中一些每个有一千步，大约需要 2000 万次
+求值：如果把一次反向传播算作两次前向传播，这相当于训练算术量的三倍半。从扩散模型中抽取样本的代价可能
+比教会它生成样本还要高，而本章其余的大部分内容
+都在讨论如何降低这一代价。在 RTX 4090 上，本节运行不到一
+小时；在 CPU 上则需要很多小时。没有 GPU 的读者可以只评估
+1,000 个样本而不是 5,000 个，并将结果与我们下面计算的
+1,000 张图像时的参考值进行对照。
 
 ```{.python .input #image-diffusion-one-trainer-2}
 %%tab pytorch
@@ -411,22 +405,22 @@ d2l.plot(jnp.arange(100, num_steps + 1, 100),
          losses.reshape(-1, 100).mean(1), 'update', 'loss', yscale='log')
 ```
 
-The loss per pixel, averaged over blocks of 100 updates, falls from about
-0.5 to about 0.2, most of the way within the first thousand updates. It
-levels off well above zero because its floor is the conditional variance of
-the velocity target (:numref:`sec_diffusion-gaussian-paths`): at large $t$
-many clean images are consistent with one noisy image.
+每像素损失在 100 次更新的块上取平均后，从大约
+0.5 降到大约 0.2，其中大部分下降发生在前一千次更新内。它
+稳定在远高于零的位置，因为它的下限是
+速度目标的条件方差（:numref:`sec_diffusion-gaussian-paths`）：在较大的 $t$
+处，许多干净图像都与同一张带噪图像相容。
 
-### Samples and Predictions
+### 样本与预测
 
-To sample, `d2l.make_pred` of :numref:`sec_diffusion-integration` turns a
-field into a predictor of the clean image and the noise, and
-`d2l.ode_sample` integrates the probability-flow ODE from $t = 1$ to $t = 0$,
-here with 50 Euler steps. `generate` takes the field as an argument,
-`conditional` by default; guidance will pass another. It draws $n$ images,
-the $i$-th of class $i \bmod 10$, in chunks. Its initial noise comes from a
-seed, 0 unless we say otherwise, so two calls with the same seed differ only
-in what we change between them.
+为了采样，:numref:`sec_diffusion-integration` 中的 `d2l.make_pred` 将一个
+场转化为干净图像和噪声的预测器，而
+`d2l.ode_sample` 将概率流 ODE 从 $t = 1$ 积分到 $t = 0$，
+这里使用 50 个欧拉步。`generate` 将场作为参数，
+默认是 `conditional`；引导稍后会传入另一个场。它分块抽取 $n$ 张图像，
+第 $i$ 张属于类别 $i \bmod 10$。它的初始噪声来自一个
+种子，除非另有说明否则为 0，因此使用相同种子的两次调用只会在
+我们在其间改变的部分上有所不同。
 
 ```{.python .input #image-diffusion-one-trainer-3}
 %%tab pytorch
@@ -470,29 +464,27 @@ names = d2l.FashionMNIST().text_labels(range(10))
 d2l.show_gray(generate(ema, n=40), 4, 10, titles=names + [''] * 30);
 ```
 
-Each column holds four samples of one class. Most are recognizable members
-of the requested class, with varied shapes, prints and shades; some are
-malformed, and shirts, pullovers and coats are hard to tell apart, as among
-real images.
+每一列包含同一类别的四个样本。大多数都是所请求类别的可辨认成员，
+具有不同的形状、图案和深浅；有些样本是畸形的，而衬衫、套头衫和外套很难区分，
+真实图像中也是如此。
 
-A sampler asks the network the same question at every level of noise: which
-clean image lies behind this one? To see what it can still answer at each
-level, the first row below noises one test image, an ankle boot, at six
-times on the linear path. The second row shows the clean image
-$\hat{\mathbf{x}}_0 = \mathbf{x}_t - t\, \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, c)$
-that the network implies at each of them, given the label. We can predict
-both ends of the second row. At $t = 0$ the input is the image. At $t = 1$
-it is pure noise, and a network trained with squared error predicts the
-posterior mean (:numref:`sec_diffusion-denoising`) given what is left, the
-label: the average training image of the class. The first two printed rows
-give the root-mean-square distance per pixel of each $\hat{\mathbf{x}}_0$
-from the image and from that average.
+采样器在每个噪声水平上都向网络提出同一个问题：这张图像背后
+是哪张干净图像？为了看看它在每个水平上还能回答什么，
+下面第一行将一张测试图像（一只短靴）在线性路径上的六个
+时间点加噪。第二行显示网络在给定标签的情况下，
+在每个时间点所隐含的干净图像
+$\hat{\mathbf{x}}_0 = \mathbf{x}_t - t\, \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, c)$。
+我们可以预测第二行的两端。在 $t = 0$ 时，输入就是图像本身。在 $t = 1$
+时，它是纯噪声，而用平方误差训练的网络会预测
+在剩余信息（即标签）条件下的后验均值（:numref:`sec_diffusion-denoising`）：
+该类别的平均训练图像。前两行打印输出给出了每个 $\hat{\mathbf{x}}_0$
+与原图像以及与该平均图像之间的逐像素均方根距离。
 
-The third row turns to the sampler itself. It starts from fresh noise and
-takes the 50 Euler steps of `euler50` toward an ankle boot, and at
-$t = 1, 0.8, \ldots, 0.2$ it records the clean image that the network
-implies along the way. The column $t = 0$ holds the finished sample, and the
-last printed row gives the distance of each prediction from it.
+第三行转向采样器本身。它从新鲜噪声出发，
+沿着 `euler50` 的 50 个欧拉步朝一只短靴前进，并在
+$t = 1, 0.8, \ldots, 0.2$ 处记录网络
+沿途所隐含的干净图像。$t = 0$ 列包含完成的样本，而
+最后一行打印输出给出了每个预测与它的距离。
 
 ```{.python .input #image-diffusion-one-trainer-4}
 %%tab pytorch
@@ -543,81 +535,81 @@ d2l.show_gray(jnp.concatenate([x_t, x0_hat, traj]), 3, 6,
               titles=[f't = {t:.1f}' for t in ts.tolist()] + [''] * 12);
 ```
 
-Both ends come out as predicted: at $t = 1$ the prediction lies within 0.07
-of the average ankle boot and more than 0.4 from the image. In between, the
-network sees better than our eyes. At $t = 0.6$ the boot is hard to find in
-the noise, yet the prediction still has its outline and lies less than 0.2
-from this boot against more than 0.4 from the average one. Detail
-disappears first and the outline last.
+两端都如预期所示：在 $t = 1$ 时，预测距离平均短靴在 0.07
+以内，而距离原图像超过 0.4。在两者之间，
+网络看得比我们的眼睛更好。在 $t = 0.6$ 时，靴子在
+噪声中很难找到，但预测仍然保有它的轮廓，并且距离这只靴子不到 0.2，
+而距离平均靴子超过 0.4。细节
+最先消失，轮廓最后消失。
 
-A sampler visits the levels in the opposite order, and the third row shows
-what that order does. At $t = 1$ the prediction is the blurred average boot,
-0.3 to 0.4 away from the sample it will become. By $t = 0.6$ it lies within
-0.12 to 0.14 of that sample and already has its final outline, while the
-image it is computed from is still six parts noise to four parts boot. The
-remaining steps sharpen the edges and add shading and texture. A sample
-settles its shape early and its surface late; Exercise
-:exref:`ex_image-diffusion-guidance-interval` puts this to use.
+采样器以相反的顺序访问这些水平，第三行展示了
+这一顺序带来的效果。在 $t = 1$ 时，预测是模糊的平均靴子，
+距离它最终将成为的样本 0.3 到 0.4。到 $t = 0.6$ 时，它距离那个样本已经在
+0.12 到 0.14 以内，并且已经有了最终轮廓，而
+用于计算它的图像仍然是六成噪声、四成靴子。
+剩余的步骤会锐化边缘，并加入明暗和纹理。一个样本
+很早就确定形状，很晚才确定表面；练习
+:exref:`ex_image-diffusion-guidance-interval` 将利用这一点。
 
-### The Moving Average
+### 移动平均
 
-We sampled from `ema`, a moving average of the weights, not from the weights
-of the last update. With a constant learning rate the iterates of Adam do
-not settle: each update carries the noise of its minibatch, so the iterates
-wander in a cloud around a good region, and an average of recent iterates
-lies nearer its center :cite:`Polyak.Juditsky.1992`. `d2l.EMA` of
-:numref:`sec_dcgan` keeps an exponential moving average. After every update
-it moves the average a small step toward the current weights,
+我们从 `ema`（即权重的移动平均）中采样，而不是从
+最后一次更新的权重中采样。在恒定学习率下，Adam 的迭代不会
+稳定下来：每次更新都带着其小批量的噪声，因此迭代
+会在一个好区域周围的云中游走，而近期迭代的平均值
+更靠近其中心 :cite:`Polyak.Juditsky.1992`。:numref:`sec_dcgan` 中的 `d2l.EMA`
+维护一个指数移动平均。在每次更新后，
+它将平均值向当前权重移动一小步，
 
 $$\bar{\boldsymbol{\theta}} \leftarrow \bar{\boldsymbol{\theta}} + \big(1 - 2^{-1/n_{1/2}}\big)\, (\boldsymbol{\theta} - \bar{\boldsymbol{\theta}}),$$
 
-so that the weights of $n_{1/2}$ updates ago count half as much as the
-current ones; $n_{1/2}$ is the *half-life*. We use $n_{1/2} = 1000$, which
-closes 0.07% of the gap at each update. Papers and libraries specify the
-*decay* $2^{-1/n_{1/2}}$ instead, here 0.9993, so it helps to translate.
+使得 $n_{1/2}$ 次更新之前的权重的权重只有
+当前权重的一半；$n_{1/2}$ 是*半衰期*。我们使用 $n_{1/2} = 1000$，这
+会在每次更新时缩小 0.07% 的差距。论文和库通常指定
+*衰减率* $2^{-1/n_{1/2}}$，这里是 0.9993，因此做一下换算会有帮助。
 
-The half-life has to suit the run. Too short, and the average keeps the
-noise of the last steps; too long, and it reaches back to early weights
-still far from the good region. :citet:`ho2020denoising` use a decay of
-0.9999, a half-life of about 7,000 updates in a run of 800,000. How much the
-average helps is the first thing we measure once we have a measure.
+半衰期必须与训练过程相匹配。太短，平均值会保留
+最后几步的噪声；太长，它又会回溯到仍然远离
+好区域的早期权重。:citet:`ho2020denoising` 使用 0.9999 的衰减率，
+在 800,000 次更新的训练中对应大约 7,000 次更新的半衰期。一旦我们有了度量标准，
+平均值究竟有多大帮助就是我们要测量的第一件事。
 
-## Measuring Sample Quality
+## 衡量样本质量
 
-### Fréchet Distance in Learned Features
+### 学习特征中的 Fréchet 距离
 
-A grid of forty samples shows whether samples look plausible. It cannot tell
-whether 5,000 of them have the right variety, whether there are too many
-bags and too few sandals, or which of two models that both look fine is
-better. For that we need a number that compares the distribution of the
-samples with that of real images.
+四十个样本组成的网格可以显示样本看起来是否合理。它无法判断
+其中 5,000 个样本是否具有正确的多样性，是否包太多而
+凉鞋太少，也无法判断两个看起来都不错的模型哪个
+更好。为此，我们需要一个数值来比较
+样本分布与真实图像分布。
 
-Pixels are the wrong space for such a comparison: shifting a sneaker by two
-pixels moves the image far in Euclidean distance without changing what it
-shows. We therefore compare images in the feature space of a classifier,
-where images of similar content lie close together. The *Fréchet distance*
-(FD) of :citet:`Heusel.Ramsauer.Unterthiner.ea.2017` fits Gaussians
-$\mathcal{N}(\boldsymbol{\mu}_p, \boldsymbol{\Sigma}_p)$ and
-$\mathcal{N}(\boldsymbol{\mu}_q, \boldsymbol{\Sigma}_q)$ to the features of
-real and generated images and reports the squared Wasserstein-2 distance
-between them, given in :numref:`sec_dcgan`:
+像素是进行这种比较的错误空间：将一只运动鞋移动两个
+像素会使图像在欧氏距离上相距甚远，却没有改变它所
+显示的内容。因此，我们在分类器的特征空间中比较图像，
+在这个空间里，内容相似的图像彼此靠近。:citet:`Heusel.Ramsauer.Unterthiner.ea.2017` 提出的 *Fréchet 距离*
+（FD）将高斯分布
+$\mathcal{N}(\boldsymbol{\mu}_p, \boldsymbol{\Sigma}_p)$ 和
+$\mathcal{N}(\boldsymbol{\mu}_q, \boldsymbol{\Sigma}_q)$ 拟合到
+真实图像和生成图像的特征上，并报告它们之间的平方 Wasserstein-2 距离，
+如 :numref:`sec_dcgan` 中所给出：
 
 $$\mathrm{FD} = \|\boldsymbol{\mu}_p - \boldsymbol{\mu}_q\|^2 + \mathrm{tr}\Big(\boldsymbol{\Sigma}_p + \boldsymbol{\Sigma}_q - 2\big(\boldsymbol{\Sigma}_p^{1/2} \boldsymbol{\Sigma}_q \boldsymbol{\Sigma}_p^{1/2}\big)^{1/2}\Big).$$
 :eqlabel:`eq_diffusion-fd`
 
-The first term grows when the average sample differs from the average real
-image, for example when one class is generated too often; the second when
-the spread differs, for example when all generated coats look alike. Both
-vanish only if the two Gaussians coincide.
+当平均样本与平均真实图像不同时，第一项会增大，
+例如当某个类别生成得过多时；当分布的散布不同时，第二项会增大，
+例如当所有生成的外套看起来都一样时。只有当两个高斯分布重合时，
+两项才会都消失。
 
-Published scores, called FID, use the features of an Inception network
-trained on ImageNet. As in :numref:`sec_dcgan`, we train our own instead:
-`d2l.FeatureCNN` (:numref:`subsec_utils_feature_cnn`), a small convolutional
-classifier with 128 features, trained on Fashion-MNIST for 15 epochs with
-the gray channel repeated three times. Because the feature network is our
-own, we call the score FD and never compare it with published values.
-`fashion_feature_cnn` trains it, and `fd_features` computes the features of
-images, 1,000 at a time; the network's head assigns each image a class.
+已发表的分数称为 FID，使用的是在 ImageNet 上训练的 Inception 网络的
+特征。与 :numref:`sec_dcgan` 中一样，我们转而训练自己的网络：
+`d2l.FeatureCNN`（:numref:`subsec_utils_feature_cnn`），一个带有 128 个特征的小型卷积
+分类器，在 Fashion-MNIST 上训练 15 个轮次，并将
+灰度通道重复三次。因为特征网络是我们
+自己的，所以我们把这个分数称为 FD，并且绝不将它与已发表的数值比较。
+`fashion_feature_cnn` 训练它，而 `fd_features` 计算
+图像的特征，每次 1,000 张；网络的头部为每张图像分配一个类别。
 
 ```{.python .input #image-diffusion-fr-chet-distance-in-learned-features-1}
 %%tab pytorch
@@ -661,12 +653,12 @@ c_test = cnn.head(f_test).argmax(1)
 print(f'test accuracy {(c_test == y_test).mean():.3f}')
 ```
 
-The feature network classifies about 93% of the test images correctly, so
-its features separate the classes. `fd_and_agreement` computes the FD of a
-set of samples against reference features, together with their *class
-agreement*, the fraction of samples that the feature network assigns to the
-requested class. We score 5,000 samples against the first 5,000 test
-images.
+该特征网络能正确分类大约 93% 的测试图像，因此
+它的特征能够区分各个类别。`fd_and_agreement` 计算一组
+样本相对于参考特征的 FD，以及它们的*类别
+一致率*，即特征网络将样本分配给
+所请求类别的比例。我们用 5,000 个样本对前 5,000 张测试
+图像进行评分。
 
 ```{.python .input #image-diffusion-fr-chet-distance-in-learned-features-2}
 %%tab pytorch
@@ -695,27 +687,25 @@ fd_ema, agree_ema = fd_and_agreement(cnn, generate(ema), f_test[:5000])
 print(f'5,000 samples: FD {fd_ema:.2f}, class agreement {agree_ema:.3f}')
 ```
 
-The samples score an FD of about 0.8, and the feature network assigns
-nearly 90% of them to the class they asked for. Is an FD of 0.8 good? The
-number depends on the feature network and on the number of images, and by
-itself it says nothing; the next subsection supplies a scale.
+这些样本的 FD 大约为 0.8，特征网络将其中
+近 90% 分配给了它们所请求的类别。FD 为 0.8 好吗？这个
+数值取决于特征网络和图像数量，
+它本身说明不了什么；下一小节将提供一个尺度。
 
-### A Reference Value for the Fréchet Distance
+### Fréchet 距离的参考值
 :label:`subsec_diffusion-fd-reference`
 
-Two sets of real images also have a positive FD. Their sample means and
-covariances differ by chance, and the plug-in estimate of
-:eqref:`eq_diffusion-fd` is biased upward, mostly in the trace term, by an
-amount roughly proportional to $1/n$ for $n$ images per set. To see how
-large this is, we score five disjoint sets of real training images against
-the first $n$ test images, the reference set of the samples, at
-$n = 1{,}000$ and at $n = 5{,}000$. We call the result the *reference value*
-of the FD at that size. If the bias goes as $1/n$, the value at 5,000 images
-should be about a fifth of that at 1,000. Next to it we print the kernel
-inception distance (KID) of :citet:`Binkowski.Sutherland.Arbel.ea.2018`,
-an unbiased estimate of the squared maximum mean discrepancy with a cubic
-kernel on the same features (:numref:`sec_dcgan`), whose expected value for
-two sets of real images is zero at every $n$.
+两组真实图像之间也有正的 FD。它们的样本均值和
+协方差会因偶然而不同，并且
+:eqref:`eq_diffusion-fd` 的插件估计是向上有偏的，主要体现在迹项中，偏差大小
+对于每组 $n$ 张图像大致与 $1/n$ 成正比。为了看看这
+有多大，我们在 $n = 1{,}000$ 和 $n = 5{,}000$ 时，将五组互不相交的真实训练图像与
+前 $n$ 张测试图像（即样本的参考集）进行评分。我们把结果称为该大小下 FD 的*参考值*。
+如果偏差按 $1/n$ 变化，那么 5,000 张图像时的值
+应该大约是 1,000 张时的五分之一。在它旁边，我们打印 :citet:`Binkowski.Sutherland.Arbel.ea.2018` 提出的核
+Inception 距离（KID），
+它是在相同特征上使用三次核的平方最大均值差异的无偏估计（:numref:`sec_dcgan`），对于
+两组真实图像，它在每个 $n$ 下的期望值都为零。
 
 ```{.python .input #image-diffusion-reading-the-number-1}
 %%tab pytorch, jax
@@ -729,34 +719,33 @@ for n in (1000, 5000):
           f'({kid.min():.4f} to {kid.max():.4f})')
 ```
 
-The prediction holds: the reference value is a little under 0.9 at 1,000
-images and about 0.17 at 5,000, five times smaller. KID has no such bias,
-but it is noisy: at 1,000 images its five values spread over a few
-hundredths on both sides of zero, so that one value alone says little, and
-at 5,000 over a few thousandths. Papers report the FD, so this chapter does
-too, and corrects for its bias by comparison rather than by formula.
+预测成立：参考值在 1,000 张
+图像时略低于 0.9，在 5,000 张时约为 0.17，小了五倍。KID 没有这样的偏差，
+但它有噪声：在 1,000 张图像时，它的五个值分布在零的两侧相差几个
+百分点，因此单个值说明不了什么；而在
+5,000 张时则分布在几个千分点之内。论文报告的是 FD，因此本章也
+如此，并通过比较而不是公式来校正其偏差。
 
-The rest of the chapter compares FDs only at the same number of images and
-with the same feature network. It treats two FDs of 5,000 images that differ
-by less than about 0.05, the spread of the five real sets, as equal; at
-1,000 images that spread is 0.15 to 0.2. Later sections print the reference
-value beside their scores as the *floor*, the score that a perfect generator
-would reach on average.
+本章其余部分只在相同图像数量和
+相同特征网络下比较 FD。它将 5,000 张图像的两个相差
+不到约 0.05（即五组真实集合的散布）的 FD 视为相等；在
+1,000 张图像时，这一散布是 0.15 到 0.2。后面的章节会在分数旁边打印参考
+值，称为*下限*，即完美生成器
+平均能达到的分数。
 
-Our samples, at about 0.8, lie about five times above the reference value
-at 5,000 images; the gap is the error of our model. Yet two sets of 1,000
-real images score about as much against each other. A Fréchet distance
-without its number of images is meaningless.
+我们的样本约为 0.8，在 5,000 张图像时大约比参考值高出
+五倍；这个差距就是我们模型的误差。然而两组 1,000 张
+真实图像彼此评分也差不多这么高。没有图像数量的 Fréchet 距离
+毫无意义。
 
-With a scale in hand we can ask how much the moving average helps, and
-whether a thousand-step sampler beats fifty Euler steps. The thousand-step
-sampler is the ancestral chain of :numref:`sec_diffusion-integration`, run
-on the variance-preserving path of :citet:`ho2020denoising`. Our network
-was trained on the linear path, but that does not matter: `make_pred` finds
-the time on the network's own path with the same signal-to-noise ratio and
-rescales, so any trained network serves any path. The comparison is paired:
-all three samplers start from the same initial noise, so differences between
-noise draws do not enter it, and we repeat it for three draws.
+有了尺度，我们就可以问移动平均有多大帮助，以及
+一千步采样器是否胜过五十个欧拉步。这个一千步
+采样器是 :numref:`sec_diffusion-integration` 中的祖先链，运行在
+:citet:`ho2020denoising` 的方差保持路径上。我们的网络
+在线性路径上训练，但这并不重要：`make_pred` 会在网络自己的路径上找到
+具有相同信噪比的时间并进行重缩放，因此任何训练好的网络都可以服务于任何路径。这个比较是配对的：
+三个采样器都从相同的初始噪声出发，因此不同噪声抽取之间的
+差异不会进入比较，我们将其重复三次抽取。
 
 ```{.python .input #image-diffusion-reading-the-number-2}
 %%tab pytorch
@@ -771,10 +760,10 @@ ancestral1000 = lambda pred, x, key: d2l.ancestral_sample(pred, x, vp, 1000,
                                                           key)
 ```
 
-Across three shared initial-noise seeds, we now generate 5,000 images from the
-EMA weights with `euler50`, the raw final weights `net` with `euler50`, and the
-EMA weights with `ancestral1000`, comparing their Fréchet distances against
-`f_test[:5000]`:
+在三个共享的初始噪声种子上，我们现在分别从
+EMA 权重用 `euler50`、从原始最终权重 `net` 用 `euler50`，以及从
+EMA 权重用 `ancestral1000` 生成 5,000 张图像，并将它们的 Fréchet 距离与
+`f_test[:5000]` 进行比较：
 
 ```{.python .input #image-diffusion-reading-the-number-3}
 %%tab pytorch, jax
@@ -788,87 +777,86 @@ for seed in range(3):  # three draws of the initial noise
           f'{fd[2]:.2f} ({fd[2] - fd[0]:+.2f})')
 ```
 
-On this network the weights of the last update are worse than their average in
-every draw, by 0.4 to 0.6, while the FD of the average moves by only a few
-hundredths between draws. How much worse depends on where the last update
-happened to land in its cloud, and another training run would land elsewhere.
-An average over the last few thousand updates depends much less on such luck,
-which is the reason to sample from it. The thousand-step chain scores 0.1 to
-0.2 lower than fifty Euler steps, again in every draw. It changes the path,
-the sampler and the number of steps at once, so it measures the combination,
-not any one of the three. That is a modest gain for twenty times the
-evaluations, and from here on we measure with fifty Euler steps.
+在这个网络上，最后一次更新的权重在
+每次抽取中都比它们的平均值差 0.4 到 0.6，而平均值的 FD 在不同抽取之间只移动几个
+百分点。差多少取决于最后一次更新
+恰好落在其云中的什么位置，而另一次训练运行会落在别处。
+对最近几千次更新取平均则远不那么依赖这种运气，
+这也是从它采样的原因。一千步链的得分比五十个欧拉步低 0.1 到
+0.2，同样是在每次抽取中。它同时改变了路径、
+采样器和步数，因此它衡量的是这个组合，
+而不是三者中的任何一个。对于二十倍的求值来说，这是一个适度的收益，
+从这里开始我们用五十个欧拉步进行度量。
 
-## Guidance
+## 引导
 
-### Bayes' Rule on Scores
+### 分数上的贝叶斯法则
 
-Our conditional samples already belong to their classes nearly 90% of the
-time. Some do not: shirts, pullovers and coats were hard to tell apart. The
-slider of the introduction asks for more, a sampler that follows the label
-more closely than the trained network does. To see where such a sampler could
-come from, let us look at what a label does to a score. Bayes' rule at time
-$t$ reads $p_t(\mathbf{x} \mid c) = p_t(\mathbf{x})\, p_t(c \mid \mathbf{x})
-/ p(c)$, where $p_t(c \mid \mathbf{x})$ is the probability that a noisy image
-$\mathbf{x}$ at time $t$ came from a clean image of class $c$, and $p(c)$
-drops out of the gradient of the logarithm:
+我们的条件样本已经有近 90% 的时间属于它们的类别。
+有些则不然：衬衫、套头衫和外套很难区分。引言中的
+滑块要求更多：一个比训练好的网络更紧密地遵循标签的采样器。要看这样的采样器从何而来，
+让我们先看看标签对分数做了什么。时间
+$t$ 处的贝叶斯法则写作 $p_t(\mathbf{x} \mid c) = p_t(\mathbf{x})\, p_t(c \mid \mathbf{x})
+/ p(c)$，其中 $p_t(c \mid \mathbf{x})$ 是时间 $t$ 处的带噪图像
+$\mathbf{x}$ 来自类别 $c$ 的干净图像的概率，而 $p(c)$
+在对数的梯度中消掉了：
 
 $$\nabla_{\mathbf{x}} \log p_t(\mathbf{x} \mid c) = \nabla_{\mathbf{x}} \log p_t(\mathbf{x}) + \nabla_{\mathbf{x}} \log p_t(c \mid \mathbf{x}).$$
 :eqlabel:`eq_diffusion-bayes-score`
 
-The score of the class is the score of all the data plus the gradient of a
-classifier's log-probability. *Classifier guidance*
-:cite:`Dhariwal.Nichol.2021` supplies the second term with a separate
-classifier $p_{\boldsymbol{\phi}}(c \mid \mathbf{x}, t)$ and multiplies it
-by a *guidance scale* $\gamma$:
+类别的分数是全部数据的分数加上
+分类器对数概率的梯度。*分类器引导*
+:cite:`Dhariwal.Nichol.2021` 用一个单独的
+分类器 $p_{\boldsymbol{\phi}}(c \mid \mathbf{x}, t)$ 提供第二项，并将其乘以
+一个*引导尺度* $\gamma$：
 
 $$\tilde{\mathbf{s}}(\mathbf{x}, t) = \nabla_{\mathbf{x}} \log p_t(\mathbf{x}) + \gamma\, \nabla_{\mathbf{x}} \log p_{\boldsymbol{\phi}}(c \mid \mathbf{x}, t).$$
 :eqlabel:`eq_diffusion-classifier-guidance`
 
-With $\gamma = 1$ this is Bayes' rule; :citet:`Dhariwal.Nichol.2021` found
-that samples matched their classes much better with $\gamma > 1$. The
-classifier must be trained on noisy images, since the sampler evaluates its
-gradient at $\mathbf{x}_t$, where a classifier of clean images gives
-meaningless gradients. The appendix treats the rule on a one-dimensional
-mixture (:numref:`sec_mdl-ddim-guidance`); Exercise
-:exref:`ex_image-diffusion-clean-classifier-guide` runs it on our images.
+当 $\gamma = 1$ 时，这就是贝叶斯法则；:citet:`Dhariwal.Nichol.2021` 发现
+当 $\gamma > 1$ 时，样本与其类别的匹配程度要好得多。
+分类器必须在带噪图像上训练，因为采样器在 $\mathbf{x}_t$ 处评估它的
+梯度，而干净图像分类器在此处给出的梯度
+毫无意义。附录在一个一维混合上处理了这条规则
+（:numref:`sec_mdl-ddim-guidance`）；练习
+:exref:`ex_image-diffusion-clean-classifier-guide` 在我们的图像上运行它。
 
-### Classifier-Free Guidance
+### 无分类器引导
 :label:`subsec_diffusion-images-guided`
 
-Classifier guidance needs a second network trained on noisy images, with
-its own errors. :citet:`Ho.Salimans.2022` read
-:eqref:`eq_diffusion-bayes-score` from right to left instead:
+分类器引导需要第二个在带噪图像上训练的网络，它有
+自己的误差。:citet:`Ho.Salimans.2022` 转而从右到左阅读
+:eqref:`eq_diffusion-bayes-score`：
 
 $$\nabla_{\mathbf{x}} \log p_t(c \mid \mathbf{x}) = \nabla_{\mathbf{x}} \log p_t(\mathbf{x} \mid c) - \nabla_{\mathbf{x}} \log p_t(\mathbf{x}).$$
 
-The classifier's gradient is the difference between the conditional and the
-unconditional score, and a network trained with label dropout provides both.
-Substituting its two scores $\mathbf{s}_c$ and $\mathbf{s}_\varnothing$ into
-:eqref:`eq_diffusion-classifier-guidance` gives the guided score
+分类器的梯度是条件分数与
+无条件分数之差，而用标签丢弃训练的网络同时提供两者。
+将它的两个分数 $\mathbf{s}_c$ 和 $\mathbf{s}_\varnothing$ 代入
+:eqref:`eq_diffusion-classifier-guidance`，得到引导后的分数
 $\tilde{\mathbf{s}} = \mathbf{s}_\varnothing + \gamma(\mathbf{s}_c -
-\mathbf{s}_\varnothing)$: classifier guidance with the classifier implicit
-in the network.
+\mathbf{s}_\varnothing)$：这就是分类器隐含在网络中的
+分类器引导。
 
-Our network predicts velocities, not scores, but at a fixed point
-$(\mathbf{x}, t)$ the velocity is an affine function of the score. On the
-linear path the dictionary of :numref:`sec_diffusion-gaussian-paths` gives
+我们的网络预测的是速度而不是分数，但在固定点
+$(\mathbf{x}, t)$ 处，速度是分数的仿射函数。在
+线性路径上，:numref:`sec_diffusion-gaussian-paths` 的词典给出
 
 $$\mathbf{u}_t(\mathbf{x}) = -\frac{\mathbf{x} + t\, \nabla_{\mathbf{x}} \log p_t(\mathbf{x})}{1 - t}.$$
 
-The term $-\mathbf{x}/(1-t)$ does not depend on the label, and the weights
-$1 - \gamma$ and $\gamma$ sum to one, so it passes through the combination
-unchanged, and the guided velocity is the same combination of the two
-velocities:
+项 $-\mathbf{x}/(1-t)$ 不依赖于标签，并且权重
+$1 - \gamma$ 和 $\gamma$ 之和为一，因此它在组合中
+不变地通过，于是引导后的速度就是两个
+速度的同一组合：
 
 $$\tilde{\mathbf{u}}(\mathbf{x}, t) = \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t, \varnothing) + \gamma \big(\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t, c) - \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t, \varnothing)\big).$$
 :eqlabel:`eq_diffusion-cfg`
 
-`cfg` computes this rule. It evaluates the network on one doubled batch,
-the images once with their labels and once with the null label, so a guided
-sample costs two evaluations per step. At $\gamma = 1$ the rule reduces to
-the conditional field, and `cfg` returns `conditional(net, c)` without the
-second half of the batch.
+`cfg` 计算这条规则。它在一个加倍的批次上评估网络，
+即同一批图像一次带标签、一次带空标签，因此一个引导
+样本每步花费两次求值。在 $\gamma = 1$ 时，该规则退化为
+条件场，`cfg` 返回 `conditional(net, c)`，而不计算
+批次的后半部分。
 
 ```{.python .input #image-diffusion-classifier-free-guidance}
 %%tab pytorch
@@ -903,21 +891,19 @@ def cfg(net, c, gamma):  #@save
     return guided
 ```
 
-The affine argument holds for every target of the dictionary (Exercise
-:exref:`ex_image-diffusion-equivalent-guidance`). :citet:`Ho.Salimans.2022`
-write the rule as $(1 + w)\, \mathbf{u}_c - w\, \mathbf{u}_\varnothing$, so
-their $w$ is our $\gamma - 1$. :numref:`fig_diffusion-guidance` draws the
-rule on the running example: for $\gamma > 1$ the guided prediction lies on
-the line through the unconditional and the conditional one, beyond the
-conditional one.
+仿射论证对词典中的每个目标都成立（练习
+:exref:`ex_image-diffusion-equivalent-guidance`）。:citet:`Ho.Salimans.2022`
+将这条规则写为 $(1 + w)\, \mathbf{u}_c - w\, \mathbf{u}_\varnothing$，因此
+他们的 $w$ 就是我们的 $\gamma - 1$。:numref:`fig_diffusion-guidance` 在贯穿例子上画出了这条
+规则：对于 $\gamma > 1$，引导后的预测位于穿过无条件预测和条件预测的直线上，
+且在条件预测的更远处。
 
-![Classifier-free guidance on the three-mode mixture at one noise level. From a noisy point $\mathbf{x}_t$, arrows point to the posterior mean $\hat{\mathbf{x}}_0^{\varnothing}$ of all the data, to the posterior mean $\hat{\mathbf{x}}_0^{c}$ given the top mode, and to the guided prediction $\hat{\mathbf{x}}_0^{\varnothing} + \gamma(\hat{\mathbf{x}}_0^{c} - \hat{\mathbf{x}}_0^{\varnothing})$ at $\gamma = 2$, beyond $\hat{\mathbf{x}}_0^{c}$. Contours show the noised density and the noised density of the top mode.](../img/mdl-diffusion-guidance.svg)
+![一个噪声水平下三模态混合上的无分类器引导。从带噪点 $\mathbf{x}_t$ 出发，箭头分别指向全部数据的后验均值 $\hat{\mathbf{x}}_0^{\varnothing}$、给定顶部模态时的后验均值 $\hat{\mathbf{x}}_0^{c}$，以及 $\gamma = 2$ 时的引导预测 $\hat{\mathbf{x}}_0^{\varnothing} + \gamma(\hat{\mathbf{x}}_0^{c} - \hat{\mathbf{x}}_0^{\varnothing})$，它位于 $\hat{\mathbf{x}}_0^{c}$ 的更远处。等高线显示了加噪后的密度以及顶部模态加噪后的密度。](../img/mdl-diffusion-guidance.svg)
 :label:`fig_diffusion-guidance`
 
-To see what $\gamma$ does to the samples, we generate 5,000 samples at each
-of seven scales from the same noise. The FD measures how well they cover the
-distribution of real images, the class agreement how well they follow their
-labels.
+为了看看 $\gamma$ 对样本做了什么，我们从相同的噪声在七个尺度上各生成 5,000 个样本。FD 衡量它们覆盖
+真实图像分布的程度，类别一致率衡量它们遵循
+标签的程度。
 
 ```{.python .input #image-diffusion-classifier-free-guidance-1}
 %%tab pytorch, jax
@@ -929,7 +915,7 @@ for gamma, imgs in samples.items():
     print(f'gamma {gamma:.2f}: FD {fd:5.2f}, class agreement {agree:.3f}')
 ```
 
-Without class conditioning ($\gamma = 0$), the class agreement is $10\%$ (chance) and the FD rises to $2.7$–$2.8$, more than three times the conditional FD at $\gamma = 1$ ($\approx 0.8$, with nearly $90\%$ class agreement). To separate how much of the $\gamma = 0$ FD increase comes from skewed class proportions versus degraded image quality within each class, the next cell compares the mean term $\|\boldsymbol{\mu}_p - \boldsymbol{\mu}_q\|^2$ of :eqref:`eq_diffusion-fd`, inspects the generated class histogram, and computes the FD of 5,000 real training images resampled to match the $\gamma = 0$ class proportions.
+没有类别条件（$\gamma = 0$）时，类别一致率为 $10\%$（随机水平），FD 上升到 $2.7$–$2.8$，是 $\gamma = 1$ 时条件 FD（$\approx 0.8$，类别一致率接近 $90\%$）的三倍多。为了分离 $\gamma = 0$ 时 FD 增加中有多少来自偏斜的类别比例，又有多少来自每个类别内部图像质量的下降，下一个单元比较 :eqref:`eq_diffusion-fd` 的均值项 $\|\boldsymbol{\mu}_p - \boldsymbol{\mu}_q\|^2$，检查生成的类别直方图，并计算按 $\gamma = 0$ 类别比例重采样的 5,000 张真实训练图像的 FD。
 
 ```{.python .input #image-diffusion-classifier-free-guidance-3}
 %%tab pytorch
@@ -973,9 +959,9 @@ for name, f in (('uniform', f_real[:5000]), ('gamma 0', f_real[mixed])):
           f'{d2l.fid_score(f, f_test[:5000]):.2f}')
 ```
 
-Although the unconditional sampler overproduces pullovers ($13\%$–$14\%$) and underproduces sandals ($6\%$–$7\%$), imposing this same class skew on real images raises the FD by only $0.2$–$0.3$ (from $0.19$ to $0.4$–$0.5$), accounting for less than a sixth of the $1.9$ FD gap between $\gamma = 1$ and $\gamma = 0$. The remaining gap arises because the unconditional field $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, \varnothing)$, trained on only $10\%$ of the minibatches across all ten classes simultaneously, produces more malformed or ambiguous garments. Because :eqref:`eq_diffusion-cfg` can be written as $\mathbf{u}_c + (\gamma - 1)(\mathbf{u}_c - \mathbf{u}_\varnothing)$, any error in the unconditional baseline $\mathbf{u}_\varnothing$ enters guided samples with weight $1 - \gamma$.
+尽管无条件采样器多生产了套头衫（$13\%$–$14\%$）而少生产了凉鞋（$6\%$–$7\%$），但把同样的类别偏斜施加到真实图像上，FD 仅上升 $0.2$–$0.3$（从 $0.19$ 到 $0.4$–$0.5$），只占 $\gamma = 1$ 与 $\gamma = 0$ 之间 $1.9$ 的 FD 差距不到六分之一。剩余的差距来自这样一个事实：在十个类别同时训练时，无条件场 $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, \varnothing)$ 只在 $10\%$ 的小批次上训练，因而产生了更多畸形或模糊的服装。由于 :eqref:`eq_diffusion-cfg` 可以写成 $\mathbf{u}_c + (\gamma - 1)(\mathbf{u}_c - \mathbf{u}_\varnothing)$，无条件基线 $\mathbf{u}_\varnothing$ 中的任何误差都会以权重 $1 - \gamma$ 进入引导样本。
 
-Increasing $\gamma$ beyond $1$ illustrates the diversity–typicality trade-off. Mild guidance ($\gamma = 1.25$) raises class agreement by about five percentage points (to $93\%$–$94\%$) without increasing the FD beyond run-to-run noise. For $\gamma \ge 1.5$, class agreement climbs past $96\%$ (exceeding $99\%$ at $\gamma = 3$ and $4$, higher than the classifier's accuracy on real test images), while the FD rises steadily to $5.5$–$6$ as within-class diversity collapses onto high-contrast canonical prototypes:
+$\gamma$ 超过 $1$ 体现了多样性与典型性之间的权衡。温和的引导（$\gamma = 1.25$）将类别一致率提高约五个百分点（到 $93\%$–$94\%$），而不使 FD 超出运行到运行的噪声。对于 $\gamma \ge 1.5$，类别一致率攀升超过 $96\%$（在 $\gamma = 3$ 和 $4$ 时超过 $99\%$，高于分类器在真实测试图像上的准确率），同时 FD 稳步上升到 $5.5$–$6$，类内多样性坍缩到高对比度的规范原型：
 
 ```{.python .input #image-diffusion-classifier-free-guidance-2}
 %%tab pytorch, jax
@@ -984,212 +970,81 @@ for gamma in (0.0, 4.0):
                   titles=names + [''] * 30)
 ```
 
-In practice, text-to-image systems use strong guidance scales because a human user evaluates individual images for prompt adherence and visual clarity rather than evaluating the covariance of a 5,000-sample batch.
+在实践中，文本到图像系统使用强引导尺度，因为人类用户评估的是单张图像对提示词的遵循程度和视觉清晰度，而不是评估 5,000 张样本批次的协方差。
 
-### The Distribution a Guided Sampler Follows
+### 引导采样器所遵循的分布
 
-At $\gamma = 1$ the sampler draws from the class and at $\gamma = 0$ from
-all images; at any other scale the rule of :eqref:`eq_diffusion-cfg` was
-never derived from a distribution. Let us look for one anyway. The guided
-score $\nabla \log p_t(\mathbf{x}) + \gamma\, \nabla \log p_t(c \mid \mathbf{x})$
-is the gradient of the logarithm of the *tilted* density
+在 $\gamma = 1$ 时采样器从类别中抽取，在 $\gamma = 0$ 时从全部图像中抽取；在任何其他尺度上，:eqref:`eq_diffusion-cfg` 的规则从未从某个分布推导而来。让我们仍然去找一个。引导分数 $\nabla \log p_t(\mathbf{x}) + \gamma\, \nabla \log p_t(c \mid \mathbf{x})$ 是 *倾斜* 密度的对数梯度：
 
 $$\tilde{p}_t(\mathbf{x}) \propto p_t(\mathbf{x})\, p_t(c \mid \mathbf{x})^{\gamma} \propto p_t(\mathbf{x})^{1 - \gamma}\, p_t(\mathbf{x} \mid c)^{\gamma}.$$
 
-For $\gamma > 1$ the classifier's probability is raised to a power, which
-shifts mass toward the images about which the classifier is most certain;
-equivalently, part of the unconditional density is divided out, which pushes
-samples away from regions that the class shares with the others.
+对于 $\gamma > 1$，分类器的概率被提升到一个幂，从而把质量移向分类器最有把握的图像；等价地说，一部分无条件密度被除掉了，从而把样本推离该类别与其他类别共享的区域。
 
-How large is this effect? The smallest case answers it in closed form. Let
-the images of class $c$ be distributed as
-$\mathcal{N}(\boldsymbol{\mu}_c, s^2\mathbf{I})$, and caricature all images
-together by one broader Gaussian $\mathcal{N}(\mathbf{0}, S^2\mathbf{I})$,
-$S^2 > s^2$. This is the boldest assumption of the section, since a mixture
-of ten classes is no Gaussian; it is also the one that makes every answer
-exact. The logarithm of a Gaussian is a quadratic, so the tilt of the
-clean images, $\gamma \log p(\mathbf{x} \mid c) + (1 - \gamma) \log
-p(\mathbf{x})$ up to a constant, is again the logarithm of a Gaussian.
-Collecting its quadratic and linear terms gives the inverse variance $1/v$
-and the mean,
+这个效应有多大？最小的情形用闭式给出答案。设类别 $c$ 的图像服从
+$\mathcal{N}(\boldsymbol{\mu}_c, s^2\mathbf{I})$，并用一个更宽的高斯 $\mathcal{N}(\mathbf{0}, S^2\mathbf{I})$ 来概括所有图像，
+$S^2 > s^2$。这是本节最大胆的假设，因为十个类别的混合并非高斯分布；但它也是唯一能让每个答案都精确成立的一个假设。高斯的对数是二次型，因此干净图像的倾斜，$\gamma \log p(\mathbf{x} \mid c) + (1 - \gamma) \log p(\mathbf{x})$ 忽略常数项，又是高斯的对数。收集其二次项和线性项得到逆方差 $1/v$ 和均值，
 
 $$\frac{1}{v} = \frac{\gamma}{s^2} - \frac{\gamma - 1}{S^2}, \qquad \textrm{mean} = \frac{\gamma v}{s^2}\, \boldsymbol{\mu}_c.$$
 
-The class's inverse variance is counted $\gamma$ times and that of all images
-subtracted $\gamma - 1$ times. For $\gamma > 1$ the result exceeds $1/s^2$ by
-$(\gamma - 1)(1/s^2 - 1/S^2) > 0$, and the factor in front of
-$\boldsymbol{\mu}_c$ exceeds one: guidance narrows the class and pushes it
-away from the mean of all images. In one dimension, with $\mu_c = 1$,
-$s = 0.5$ and $S^2 = 2$, the scale $\gamma = 4$ shrinks the standard
-deviation of the class from 0.5 to 0.26 and moves its mean from 1 to 1.10.
-This is the trade of variety for typicality, in a formula.
+类别的逆方差被计入 $\gamma$ 次，而所有图像的逆方差被减去 $\gamma - 1$ 次。对于 $\gamma > 1$，结果比 $1/s^2$ 多出
+$(\gamma - 1)(1/s^2 - 1/S^2) > 0$，而 $\boldsymbol{\mu}_c$ 前的因子大于一：引导使类别变窄，并把它推离所有图像的均值。在一维情形，$\mu_c = 1$、$s = 0.5$、$S^2 = 2$，尺度 $\gamma = 4$ 把类标准差从 0.5 缩小到 0.26，并把均值从 1 移到 1.10。这就是以公式表达的多样性换典型性。
 
-Does the guided sampler at least end at this narrower Gaussian? No, and the
-difference is large. In one dimension the guided velocity of this example
-is affine in $x$ at every $t$, so the probability-flow ODE carries a
-Gaussian to a Gaussian, and its mean and variance can be integrated exactly.
-It turns out that the sampler overshoots the tilt itself: started from pure
-noise at $\gamma = 4$, it ends with mean 1.23 and standard deviation 0.02,
-a class shrunk more than twentyfold, to less than a tenth of the width of
-the tilted Gaussian.
+引导采样器至少会终止于这个更窄的高斯吗？不会，而且差异很大。在一维情形，本例的引导速度在每个 $t$ 处都是 $x$ 的仿射函数，因此概率流 ODE 把高斯映成高斯，其均值和方差可以精确积分。结果采样器甚至越过了倾斜本身本身：在 $\gamma = 4$ 下从纯噪声出发，它结束于均值 1.23、标准差 0.02——一个缩小二十多倍的类，宽度不到倾斜高斯宽度的十分之一。
 
-The tilt at $t = 0$ is not the distribution the sampler follows, because the
-tilted densities at $t > 0$ are not the noised versions of it, nor of any
-other clean distribution. A density obtained by adding Gaussian noise of
-variance $\sigma_t^2$ cannot curve more sharply than the noise itself: no
-eigenvalue of $-\nabla^2 \log p_t$ exceeds $1/\sigma_t^2$
-(:numref:`sec_mdl-denoising-score-matching` has the proof). On the linear
-path $\sigma_t = t$, and the two Gaussians stay Gaussian, with variances
-$(1 - t)^2 s^2 + t^2$ and $(1 - t)^2 S^2 + t^2$. The same calculation as at
-$t = 0$ shows that the tilt breaks the bound near $t = 1$ whenever
-$\gamma > S^2/(S^2 - s^2)$, which is $8/7$ in our example. At
-$\gamma = 1.5$ it does so for every $t$ above 0.47, and at $\gamma = 4$ for
-every $t$ above 0.24 (Exercise :exref:`ex_image-diffusion-gaussian-guidance`).
-Over much of its path the guided sampler follows fields that pull harder
-than any noised distribution can, and their pull compounds from step to
-step. The appendix finds the same for two classes in one dimension
-(:numref:`sec_mdl-ddim-guidance`).
+$t = 0$ 处的倾斜不是采样器所遵循的分布，因为 $t > 0$ 处的倾斜密度既不是它的加噪版本，也不是任何其他干净分布的加噪版本。加了方差为 $\sigma_t^2$ 的高斯噪声得到的密度不可能比噪声本身弯得更陡：$-\nabla^2 \log p_t$ 的任何特征值都不超过 $1/\sigma_t^2$（证明见 :numref:`sec_mdl-denoising-score-matching`）。在线性路径上 $\sigma_t = t$，两个高斯保持高斯，方差为 $(1 - t)^2 s^2 + t^2$ 和 $(1 - t)^2 S^2 + t^2$。与 $t = 0$ 处相同的计算显示，只要 $\gamma > S^2/(S^2 - s^2)$，倾斜在 $t = 1$ 附近就会破坏这一界限，在我们的例子中是 $8/7$。在 $\gamma = 1.5$ 时它在每个高于 0.47 的 $t$ 上都如此，在 $\gamma = 4$ 时在每个高于 0.24 的 $t$ 上都如此（练习 :exref:`ex_image-diffusion-gaussian-guidance`）。在其路径的很大一部分上，引导采样器所遵循的场比任何加噪分布都拉得更紧，且这种拉力逐步累积。附录在一维两类别情形中发现了同样的事（:numref:`sec_mdl-ddim-guidance`）。
 
-Since the trouble lies at high noise,
-:citet:`Kynkaanniemi.Aittala.Karras.ea.2024` switch guidance off there and
-guide only in a middle range of noise levels, which keeps most of the gain
-in agreement at a smaller loss of variety; Exercise
-:exref:`ex_image-diffusion-guidance-interval` tries it on our model.
-:citet:`Karras.Aittala.Kynkaanniemi.ea.2024` change the base instead:
-they replace the unconditional prediction by a smaller or less trained
-version of the conditional model, whose errors resemble those of the model
-being guided, so that extrapolating away from it removes errors rather than
-variety.
+由于问题出现在高噪声处，
+:citet:`Kynkaanniemi.Aittala.Karras.ea.2024` 在那里关闭引导，只在一个中间的噪声范围上引导，从而在多样性损失较小的情况下保留大部分一致率的增益；练习 :exref:`ex_image-diffusion-guidance-interval` 在我们的模型上尝试它。:citet:`Karras.Aittala.Kynkaanniemi.ea.2024` 改变基线：他们用条件模型更小或训练更少的版本替代无条件预测，其误差类似于被引导模型的误差，从而外推远离它时消除的是误差而非多样性。
 
-All of this is expensive. Each guided sample above cost a hundred network
-evaluations, fifty steps of a doubled batch, and the thousand-step chain did
-only a little better than fifty steps. How few evaluations are enough is
-the question of :numref:`sec_diffusion-samplers`.
+这一切代价不菲。上面的每个引导样本都花费一百次网络求值——五十步加倍批次——而一千步链只比五十步好一点点。多少次求值才够用，这是 :numref:`sec_diffusion-samplers` 的问题。
 
 ## Summary
 
-A denoising U-Net pairs low-resolution bottleneck layers, which capture global context with most of the parameters and a fraction of the arithmetic, with full-resolution skip connections that preserve sharp spatial edges, injecting time and class embeddings into every residual block. Sampling from an exponential moving average (EMA) of the weights substantially reduces the Fréchet distance compared with using the final Adam iterate, while the Fréchet distance itself carries a positive $O(1/n)$ finite-sample bias and must always be read against the reference floor between disjoint real sets of the same size $n$. Finally, random label dropout trains conditional and unconditional fields inside a single network so that classifier-free guidance $\tilde{\mathbf{u}} = \mathbf{u}_\varnothing + \gamma(\mathbf{u}_c - \mathbf{u}_\varnothing)$ can steer generation: mild scales ($\gamma \approx 1.25$) raise class agreement without hurting FD, whereas larger scales ($\gamma > 1.5$) trade sample diversity for typicality because high-noise tilted scores contract variance more sharply than any Gaussian-convolved density.
+去噪 U-Net 把低分辨率瓶颈层（以大部分参数和一小部分算术捕获全局上下文）与保留锐利空间边缘的全分辨率跳跃连接配对，并把时间和类别嵌入注入每个残差块。从权重的指数移动平均（EMA）中采样，与使用最后的 Adam 迭代相比大幅降低了 Fréchet 距离，而 Fréchet 距离本身带有正的 $O(1/n)$ 有限样本偏差，必须始终与同等大小 $n$ 的不相交真实集合之间的参考下限对照阅读。最后，随机标签丢弃在一个网络内部同时训练条件场和无条件场，使无分类器引导 $\tilde{\mathbf{u}} = \mathbf{u}_\varnothing + \gamma(\mathbf{u}_c - \mathbf{u}_\varnothing)$ 可以操控生成：温和的尺度（$\gamma \approx 1.25$）在不损害 FD 的情况下提高类别一致率，而更大的尺度（$\gamma > 1.5$）则以样本多样性换典型性，因为高噪声下的倾斜分数收缩方差比任何高斯卷积密度都更陡。
 
 ## Exercises
 
-1. **Equivalent guidance rules.** Suppose that the network's two velocities
-   are exact, so that, by the dictionary of
-   :numref:`sec_diffusion-gaussian-paths`, they are affine functions of the
-   scores $\nabla \log p_t(\mathbf{x} \mid c)$ and
-   $\nabla \log p_t(\mathbf{x})$, and that the classifier is the exact class
-   posterior $p_t(c \mid \mathbf{x})$ of the noisy images.
-    1. Show that classifier guidance
-       :eqref:`eq_diffusion-classifier-guidance` at scale $\gamma$ and
-       classifier-free guidance :eqref:`eq_diffusion-cfg` at the same
-       $\gamma$ produce the same guided velocity.
-    1. Every target of the dictionary (the noise, the clean image, the score,
-       $\mathbf{v}$ and the velocity) is, at a fixed $(\mathbf{x}, t)$, an
-       affine function $a(\mathbf{x}, t) + b(t)\, \hat{\mathbf{x}}_0$ of the
-       posterior mean $\hat{\mathbf{x}}_0$. Show that applying the rule to
-       any one target and converting gives the same guided prediction as
-       applying it to any other. Which property of the weights $1 - \gamma$
-       and $\gamma$ does the argument use?
-    1. Would the rule still be the same for every target if a network
-       predicted $\hat{\mathbf{x}}_0$ clipped to $[-1, 1]$?
+1. **等价的引导规则。** 设网络的两个速度都是精确的，从而由
+   :numref:`sec_diffusion-gaussian-paths` 的词典，它们是分数
+   $\nabla \log p_t(\mathbf{x} \mid c)$ 和
+   $\nabla \log p_t(\mathbf{x})$ 的仿射函数，并且分类器是带噪图像的精确类别
+   后验 $p_t(c \mid \mathbf{x})$。
+    1. 证明分类器引导 :eqref:`eq_diffusion-classifier-guidance` 在尺度 $\gamma$ 下，与无分类器引导 :eqref:`eq_diffusion-cfg` 在相同 $\gamma$ 下产生相同的引导速度。
+    1. 词典中的每个目标（噪声、干净图像、分数、
+   $\mathbf{v}$ 和速度）在固定的 $(\mathbf{x}, t)$ 处都是后验均值 $\hat{\mathbf{x}}_0$ 的仿射函数 $a(\mathbf{x}, t) + b(t)\, \hat{\mathbf{x}}_0$。证明把规则应用于任何一个目标并换算，与把它应用于任何其他目标得到相同的引导预测。该论证用到了权重 $1 - \gamma$ 和 $\gamma$ 的什么性质？
+    1. 如果网络预测的是被裁剪到 $[-1, 1]$ 的 $\hat{\mathbf{x}}_0$，该规则对每个目标仍然相同吗？
    :exlabel:`ex_image-diffusion-equivalent-guidance`
-1. [code] **A clean classifier as guide.** ● Classifier guidance needs a
-   classifier of noisy images, but one can also steer with a classifier of
-   clean images applied to the network's estimate of the clean image.
-    1. Report the accuracy of the feature network `cnn` on test images noised
-       to $\mathbf{x}_t$ at $t \in \{0.25, 0.5, 0.75\}$ of the linear path.
-       How do these accuracies explain why the text asks for a classifier
-       trained on noisy images?
-    1. Use the posterior mean $\hat{\mathbf{x}}_0(\mathbf{x}_t)$ of the
-       unconditional prediction (`cfg(ema, c, 0.0)`) as the classifier's
-       input instead, and add
+1. [code] **用干净图像分类器做引导。** ● 分类器引导需要一个带噪图像分类器，但也可以用一个作用于网络对干净图像估计的干净图像分类器来操控。
+    1. 报告特征网络 `cnn` 在线性路径上 $t \in \{0.25, 0.5, 0.75\}$ 加噪到 $\mathbf{x}_t$ 的测试图像上的准确率。这些准确率如何解释为什么正文要求一个在带噪图像上训练的分类器？
+    1. 改用无条件预测（`cfg(ema, c, 0.0)`）的后验均值 $\hat{\mathbf{x}}_0(\mathbf{x}_t)$ 作为分类器的输入，并加上
        $\gamma\, \nabla_{\mathbf{x}_t} \log p_{\textrm{cnn}}(c \mid \hat{\mathbf{x}}_0(\mathbf{x}_t))$
-       to the unconditional score, converted to a velocity with the
-       dictionary. Sample 1,000 images at $\gamma \in \{1, 3, 10\}$ with
-       50 Euler steps.
-    1. Score the samples with `fd_and_agreement`. The class agreement is
-       now measured by the same network that steered the sampler. Train a
-       second `d2l.FeatureCNN` with another seed and score the samples with
-       it as well. What does the comparison say about using a classifier
-       both to guide and to evaluate?
+       到无条件分数上，用词典换算成速度。在 $\gamma \in \{1, 3, 10\}$ 下用 50 个欧拉步采样 1,000 张图像。
+    1. 用 `fd_and_agreement` 给样本评分。类别一致率现在由引导采样器的同一个网络来衡量。用另一个种子再训练一个 `d2l.FeatureCNN`，并用它给样本评分也做一次。两者的比较说明了什么：用同一个分类器既引导又评估？
    :exlabel:`ex_image-diffusion-clean-classifier-guide`
-1. [code] **Guidance in a limited interval.**
-   :citet:`Kynkaanniemi.Aittala.Karras.ea.2024` apply guidance only within
-   an interval of noise levels and use $\gamma = 1$ elsewhere. They measure
-   the noise level by $\bar\sigma_t = \sigma_t / \alpha_t$ and found
-   $0.28 < \bar\sigma_t \leq 2.9$ best for one of their ImageNet models.
-    1. Find the times $t$ of the linear path at which $\bar\sigma_t$ equals
-       $0.28$ and $2.9$.
-    1. Write a version of `cfg` that applies the scale $\gamma$ only for
-       $t$ in a given interval. At $\gamma = 4$, compute the FD and the class
-       agreement of 5,000 samples for guidance in the high-noise interval,
-       the middle interval and the low-noise interval, and compare with
-       guidance at every step and with $\gamma = 1$.
-    1. Which interval accounts for most of the gain in agreement, and which
-       for most of the rise in FD? Relate the answer to the time at which a
-       sample commits to its class, Exercise
-       :exref:`ex_gaussian-paths-commitment-time` of
-       :numref:`sec_diffusion-integration`, and to the third row of the
-       strip of predictions in this section. Exercise
-       :exref:`ex_mdl-score-matching-diffusion-flow-guidance-levels` of
-       :numref:`sec_mdl-score-matching-diffusion-flow` asks the same question
-       for two classes in one dimension.
+1. [code] **在有限区间内引导。**
+   :citet:`Kynkaanniemi.Aittala.Karras.ea.2024` 只在一个噪声水平的区间内施加引导，在其他地方使用 $\gamma = 1$。他们用 $\bar\sigma_t = \sigma_t / \alpha_t$ 度量噪声水平，并发现对其中一个 ImageNet 模型 $0.28 < \bar\sigma_t \leq 2.9$ 最好。
+    1. 求线性路径上 $\bar\sigma_t$ 等于 $0.28$ 和 $2.9$ 的时刻 $t$。
+    1. 写一个只对给定区间内的 $t$ 施加尺度 $\gamma$ 的 `cfg` 版本。在 $\gamma = 4$ 下，计算高噪声区间、中区间和低噪声区间内 5,000 个样本的 FD 和类别一致率，并与每步引导及 $\gamma = 1$ 比较。
+    1. 哪个区间贡献了一致率的大部分增益，哪个区间贡献了 FD 的大部分上升？把答案与样本确定其类别的时刻联系起来——:numref:`sec_diffusion-integration` 中的练习 :exref:`ex_gaussian-paths-commitment-time`——以及与本节预测条带的第三行。:numref:`sec_mdl-score-matching-diffusion-flow` 中的练习 :exref:`ex_mdl-score-matching-diffusion-flow-guidance-levels` 对一维两类别情形问同样的问题。
    :exlabel:`ex_image-diffusion-guidance-interval`
-1. [code] **Skip connections.** Write a variant of `UNet` without its two
-   skip connections, in which `up1` and `up0` receive only the upsampled
-   features, so that their input widths shrink to `2 * ch` and `ch`.
-    1. Before training, predict at which times $t$ the skip connections
-       matter most and at which they hardly matter.
-    1. Train both networks for 5,000 updates. For 1,000 test images,
-       compute the squared error of the clean image implied by each
-       network's velocity, $\hat{\mathbf{x}}_0 = \mathbf{x}_t - t\, \hat{\mathbf{u}}$,
-       at $t \in \{0.1, 0.3, 0.5, 0.7, 0.9\}$, and plot both curves.
-    1. Compare the FD of 5,000 samples of each network. Does the error
-       curve of (b) predict the difference?
+1. [code] **跳跃连接。** 写一个没有两个跳跃连接的 `UNet` 变体，其中 `up1` 和 `up0` 只接收上采样特征，使其输入宽度缩小到 `2 * ch` 和 `ch`。
+    1. 训练之前，预测在哪些时刻 $t$ 跳跃连接最重要，在哪些时刻几乎不重要。
+    1. 对两个网络各训练 5,000 次更新。对 1,000 张测试图像，计算每个网络速度隐含的干净图像的平方误差，$\hat{\mathbf{x}}_0 = \mathbf{x}_t - t\, \hat{\mathbf{u}}$，在 $t \in \{0.1, 0.3, 0.5, 0.7, 0.9\}$ 处，并画出两条曲线。
+    1. 比较每个网络 5,000 个样本的 FD。(b) 的误差曲线能预测这个差异吗？
    :exlabel:`ex_image-diffusion-skip-connections`
-1. [code] **Thresholding the predicted image.** ● The guided velocity implies a
-   clean image $\hat{\mathbf{x}}_0 = \mathbf{x}_t - t\, \tilde{\mathbf{u}}$
-   on the linear path. :citet:`saharia2022photorealistic` trace the
-   saturated samples of large guidance scales to predictions
-   $\hat{\mathbf{x}}_0$ outside the range of the data.
-    1. For $\gamma \in \{1, 4, 16\}$, record at every Euler step the fraction
-       of pixels of $\hat{\mathbf{x}}_0$ outside $[-1, 1]$ and plot it
-       against $t$. Where along the path does the prediction leave the
-       range, and how does $\gamma$ change this?
-    1. *Static thresholding* clips $\hat{\mathbf{x}}_0$ to $[-1, 1]$ before
-       the step; *dynamic thresholding* sets, for each image, $m$ to the
-       larger of $1$ and the 99.5th percentile of $|\hat{\mathbf{x}}_0|$,
-       clips to $[-m, m]$ and divides by $m$. Rewrite the Euler step to form
-       the velocity from a thresholded $\hat{\mathbf{x}}_0$, and implement
-       both.
-    1. Define the *saturation* of a set of images as the fraction of its
-       pixels equal to $1$ after clamping. Compare saturation, FD and class
-       agreement of the three samplers at $\gamma \in \{4, 8, 16\}$.
+1. [code] **对预测图像做阈值处理。** ● 引导速度在线性路径上隐含一个干净图像 $\hat{\mathbf{x}}_0 = \mathbf{x}_t - t\, \tilde{\mathbf{u}}$。:citet:`saharia2022photorealistic` 把大引导尺度下的饱和样本追溯到数据范围之外的预测 $\hat{\mathbf{x}}_0$。
+    1. 对 $\gamma \in \{1, 4, 16\}$，记录每个欧拉步上 $\hat{\mathbf{x}}_0$ 落在 $[-1, 1]$ 之外的像素比例，并把它对 $t$ 作图。预测在哪里离开范围，$\gamma$ 如何改变这一点？
+    1. *静态阈值处理*在步之前把 $\hat{\mathbf{x}}_0$ 裁剪到 $[-1, 1]$；*动态阈值处理*对每个图像把 $m$ 取为 $1$ 和 $|\hat{\mathbf{x}}_0|$ 的 99.5 百分位中较大者，裁剪到 $[-m, m]$ 并除以 $m$。改写欧拉步以从阈值处理过的 $\hat{\mathbf{x}}_0$ 形成速度，并实现两者。
+    1. 把一组图像的 *饱和度* 定义为裁剪后等于其 $1$ 的像素比例。比较 $\gamma \in \{4, 8, 16\}$ 下三个采样器的饱和度、FD 和类别一致率。
    :exlabel:`ex_image-diffusion-thresholding`
-1. **Guidance on Gaussian classes.** ● Take the Gaussian classes of this
-   section: class $c$ distributed as
-   $\mathcal{N}(\boldsymbol{\mu}_c, s^2 \mathbf{I})$ and all images as
-   $\mathcal{N}(\mathbf{0}, S^2 \mathbf{I})$ with $S^2 > s^2$, noised on the
-   linear path.
-    1. Derive the inverse variance and the mean of the tilted Gaussian at
-       $t = 0$ given in the text. Then show that at every $t$ the guided
-       score $\gamma \nabla \log p_t(\mathbf{x} \mid c) + (1 - \gamma) \nabla \log p_t(\mathbf{x})$
-       is the score of a Gaussian, find its variance, and show that it falls
-       below $t^2$ near $t = 1$ exactly when $\gamma > S^2/(S^2 - s^2)$.
-    1. In one dimension, with $\mu_c = 1$, $s^2 = 0.25$ and $S^2 = 2$, the
-       guided velocity is affine in $x$ at every $t$. Write down the ODEs
-       for the mean and the variance, integrate them from
-       $\mathcal{N}(0, 1)$ at $t = 0.999$ to $t = 0$ for
-       $\gamma \in \{1, 2, 4\}$, and check the text's endpoint at
-       $\gamma = 4$ (mean 1.23, standard deviation 0.02). Compare each
-       endpoint with the tilted Gaussian at $t = 0$, and explain the
-       difference with the bound of the text.
-    1. The truncation trick of Exercise
-       :exref:`ex_conditional-biggan-s-truncation-trick` of
-       :numref:`sec_gan_conditional`, applied to the
-       generator $\boldsymbol{\mu}_c + s \mathbf{z}$, and sampling from
-       $p(\mathbf{x} \mid c)^{1/T}$ at a temperature $T < 1$ also narrow the
-       class. Which of the three methods moves the class mean as well, and
-       why?
+1. **高斯类别上的引导。** ● 取本节的高斯类别：类别 $c$ 服从
+   $\mathcal{N}(\boldsymbol{\mu}_c, s^2 \mathbf{I})$，所有图像服从
+   $\mathcal{N}(\mathbf{0}, S^2 \mathbf{I})$ 且 $S^2 > s^2$，在线性路径上加噪。
+    1. 推导正文中 $t = 0$ 处倾斜高斯的逆方差和均值。然后证明在每个 $t$ 处引导分数
+       $\gamma \nabla \log p_t(\mathbf{x} \mid c) + (1 - \gamma) \nabla \log p_t(\mathbf{x})$
+       是某个高斯的分数，求出其方差，并证明它恰好在 $\gamma > S^2/(S^2 - s^2)$ 时在 $t = 1$ 附近降到 $t^2$ 以下。
+    1. 在一维情形，$\mu_c = 1$、$s^2 = 0.25$、$S^2 = 2$，引导速度在每个 $t$ 处都是 $x$ 的仿射函数。写出均值和方差的 ODE，从 $t = 0.999$ 处的 $\mathcal{N}(0, 1)$ 积分到 $t = 0$，$\gamma \in \{1, 2, 4\}$，并核对正文在 $\gamma = 4$ 处的端点（均值 1.23，标准差 0.02）。把每个端点与 $t = 0$ 处的倾斜高斯比较，并用正文中的界限解释差异。
+    1. :numref:`sec_gan_conditional` 中练习 :exref:`ex_conditional-biggan-s-truncation-trick` 的截断技巧，应用于生成器 $\boldsymbol{\mu}_c + s \mathbf{z}$，以及在温度 $T < 1$ 下从 $p(\mathbf{x} \mid c)^{1/T}$ 采样，也会使类别变窄。三个方法中哪个同样移动了类别均值，为什么？
    :exlabel:`ex_image-diffusion-gaussian-guidance`
 
 [Discussions](https://d2l.discourse.group/t/36822)
@@ -1200,18 +1055,18 @@ A denoising U-Net pairs low-resolution bottleneck layers, which capture global c
 ::: {.cover}
 [Dive into Deep Learning · §17.4]{.kicker}
 
-Image Diffusion Architectures, Evaluation, and Guidance<br>**multi-scale U-Net · time & class conditioning · EMA weights · Fréchet distance & 1/n floor · classifier-free guidance (CFG)**
+图像扩散：架构、评估与引导<br>**多尺度 U-Net · 时间与类别条件 · EMA 权重 · Fréchet 距离与 1/n 下限 · 无分类器引导（CFG)**
 :::
 :::
 
-::: {.slide title="Scaling Diffusion from the 2D Plane to 784-D Images"}
-[Motivation]{.kicker}
+::: {.slide title="把扩散从二维平面缩放到 784 维图像"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Multi-resolution U-Net:** Global $28 \times 28$ receptive field at high noise ($t \to 1$) and full-resolution skip connections at low noise ($t \to 0$).
-- **2. Weight EMA & label dropout:** EMA damps minibatch SGD noise; $10\%$ random label dropout trains conditional and unconditional fields in one network.
-- **3. Calibrated FD & Classifier-Free Guidance (CFG):** Benchmark $5{,}000$ samples against the $1/n$ real-vs.-real floor, and extrapolate from $\mathbf{u}_\varnothing$ to $\mathbf{u}_c$ at scale $\gamma$.
+- **1. 多分辨率 U-Net：** 高噪声（$t \to 1$）下的全局 $28 \times 28$ 感受野，低噪声（$t \to 0$）下的全分辨率跳跃连接。
+- **2. 权重 EMA 与标签丢弃：** EMA 抑制小批量 SGD 噪声；$10\%$ 随机标签丢弃在一个网络中同时训练条件场和无条件场。
+- **3. 校准的 FD 与无分类器引导（CFG）：** 把 $5{,}000$ 个样本与 $1/n$ 的真实对真实下限对照，并在尺度 $\gamma$ 下从 $\mathbf{u}_\varnothing$ 外推到 $\mathbf{u}_c$。
 :::
 
 ::: {.col .fig .big}
@@ -1220,16 +1075,16 @@ Image Diffusion Architectures, Evaluation, and Guidance<br>**multi-scale U-Net �
 :::
 :::
 
-::: {.slide title="The Time- and Class-Conditioned Denoising U-Net"}
-[Multi-Resolution Backbone]{.kicker}
+::: {.slide title="以时间和类别为条件的去噪 U-Net"}
+[多分辨率骨干]{.kicker}
 
-A stack of full-resolution $3 \times 3$ convolutions would need $14$ layers just for one pixel's receptive field to span $28$ pixels. The **U-Net** (Ronneberger et al., 2015; Ho et al., 2020) combines coarse global context with fine spatial skip connections:
+一叠全分辨率 $3 \times 3$ 卷积需要 $14$ 层才能让一个像素的感受野覆盖 $28$ 像素。**U-Net**（Ronneberger 等人，2015；Ho 等人，2020）把粗糙的全局上下文与精细的空间跳跃连接结合起来：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Encoder–decoder hierarchy:** Two stride-2 convolutions halve resolution twice ($28 \times 28 \to 14 \times 14 \to 7 \times 7$) while doubling channels ($64 \to 128$), so a $3 \times 3$ kernel at the bottleneck sees most of the image.
-- **Full-resolution skip connections:** Concatenating encoder feature maps to decoder stages preserves sharp edges that the $7 \times 7$ bottleneck would blur.
-- **Per-block conditioning (`UNetBlock`):** GroupNorm (8 groups, avoiding cross-noise-level batch mixing) + SiLU + $3 \times 3$ conv, adding a linear projection of the time-plus-label embedding as a per-channel bias.
+- **编码器–解码器层次结构：** 两个步幅为 2 的卷积把分辨率减半两次（$28 \times 28 \to 14 \times 14 \to 7 \times 7$），同时把通道数翻倍（$64 \to 128$），从而使瓶颈处的 $3 \times 3$ 核能看到图像的大部分。
+- **全分辨率跳跃连接：** 把编码器特征图拼接给解码器各阶段，保留 $7 \times 7$ 瓶颈会模糊的锐利边缘。
+- **逐块条件（`UNetBlock`）：** GroupNorm（8 组，避免跨噪声水平批混合）+ SiLU + $3 \times 3$ 卷积，把时间加标签嵌入的线性投影作为每通道偏置加入。
 :::
 
 ::: {.col .fig}
@@ -1238,14 +1093,14 @@ A stack of full-resolution $3 \times 3$ convolutions would need $14$ layers just
 :::
 :::
 
-::: {.slide title="Where Parameters Live vs. Where FLOPs Are Spent" layout="tight"}
-[Systems Profile of the U-Net]{.kicker}
+::: {.slide title="参数在哪里 vs 计算花在哪里" layout="tight"}
+[U-Net 的系统画像]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 
-- **Low resolution holds the capacity:** The $14 \times 14$ and $7 \times 7$ stages hold **$80\%$ of the $1.20\text{M}$ parameters** ($38\%$ in the $7 \times 7$ bottleneck for just $8\%$ of the compute).
-- **Full resolution dominates the arithmetic:** The $28 \times 28$ blocks hold $18\%$ of the weights but consume **$57\%$ of the $266\text{M}$ MACs** (about $15\times$ more compute per weight than $7 \times 7$).
+- **低分辨率承载容量：** $14 \times 14$ 和 $7 \times 7$ 阶段持有 **$1.20\text{M}$ 参数的 $80\%$**（$7 \times 7$ 瓶颈占 $38\%$，却只占 $8\%$ 的计算量）。
+- **全分辨率主导算术：** $28 \times 28$ 块持有 $18\%$ 的权重，却消耗 **$266\text{M}$ MACs 的 $57\%$**（每单位权重的计算量约为 $7 \times 7$ 的 $15$ 倍）。
 :::
 
 ::: {.col .fig}
@@ -1254,22 +1109,22 @@ A stack of full-resolution $3 \times 3$ convolutions would need $14$ layers just
 :::
 :::
 
-::: {.slide title="Where Parameters Live vs. Where FLOPs Are Spent (Code)" layout="tight"}
-[Systems Profile of the U-Net]{.kicker}
+::: {.slide title="参数在哪里 vs 计算花在哪里（代码）" layout="tight"}
+[U-Net 的系统画像]{.kicker}
 
 @image-diffusion-skips-resolutions-and-the-time-embedding-3
 
 :::
 
-::: {.slide title="Joint Conditioning via Random Label Dropout"}
-[One Network, Two Vector Fields]{.kicker}
+::: {.slide title="经随机标签丢弃的联合条件化"}
+[一个网络，两个向量场]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathcal{L}(\boldsymbol\theta) = \mathbb{E}_{\mathbf{x}_0, c, t, \boldsymbol\epsilon}\Big[\big\|\mathbf{u}_{\boldsymbol\theta}\big((1-t)\mathbf{x}_0 + t\boldsymbol\epsilon,\; t,\; \tilde{c}\big) - (\boldsymbol\epsilon - \mathbf{x}_0)\big\|^2\Big]$$
 
-- **Null label token ($\varnothing = 10$):** In every minibatch of $128$ images, $10\%$ of class labels are randomly replaced with $\varnothing = 10$, row 11 of an $11 \times$ `emb_dim` label-embedding table.
-- **Shared representation:** One U-Net learns both the class-conditional velocity $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, c)$ ($90\%$) and unconditional velocity $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, \varnothing)$ ($10\%$) with zero parameter overhead.
+- **空标签记号（$\varnothing = 10$）：** 在每批 $128$ 张图像中，$10\%$ 的类别标签被随机替换为 $\varnothing = 10$，即 $11 \times$ `emb_dim` 标签嵌入表的第 11 行。
+- **共享表示：** 一个 U-Net 同时学习类别条件速度 $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, c)$（$90\%$）和无条件速度 $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, \varnothing)$（$10\%$），零参数开销。
 :::
 
 ::: {.col .fig}
@@ -1278,15 +1133,15 @@ $$\mathcal{L}(\boldsymbol\theta) = \mathbb{E}_{\mathbf{x}_0, c, t, \boldsymbol\e
 :::
 :::
 
-::: {.slide title="Training Cost vs. Sampling Cost in Image Diffusion"}
-[Training Dynamics & Compute Budget]{.kicker}
+::: {.slide title="图像扩散中的训练代价 vs 采样代价"}
+[训练动态与计算预算]{.kicker}
 
-We train our $1.2\text{M}$-parameter U-Net with Adam ($\text{lr} = 10^{-3}$, batch size $128$, EMA half-life $1{,}000$) for $15{,}000$ updates:
+我们用 Adam 训练 $1.2\text{M}$ 参数的 U-Net（$\text{lr} = 10^{-3}$，批量 $128$，EMA 半衰期 $1{,}000$），共 $15{,}000$ 次更新：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Rapid convergence to the velocity floor:** Per-pixel velocity MSE drops from $\approx 0.50$ to $\approx 0.20$ within the first $1{,}000$ steps and plateaus at the conditional variance floor.
-- **Why sampling can cost more than training:** $15{,}000$ updates process $1.92\text{M}$ training images ($\approx 5.8\text{M}$ forward-equivalent passes), whereas generating the $5{,}000$-image evaluation suites in this section takes **$\approx 20\text{M}$ U-Net evaluations** ($3.5\times$ the training arithmetic).
+- **快速收敛到速度下限：** 每像素速度 MSE 在前 $1{,}000$ 步内从 $\approx 0.50$ 降到 $\approx 0.20$，并在条件方差下限处平台化。
+- **为什么采样可能比训练更贵：** $15{,}000$ 次更新处理 $1.92\text{M}$ 张训练图像（$\approx 5.8\text{M}$ 次前向等价传播），而生成本节 $5{,}000$ 张图像的评估集需要 **$\approx 20\text{M}$ 次 U-Net 求值**（约为训练算术量的 $3.5$ 倍）。
 :::
 
 ::: {.col .fig}
@@ -1295,24 +1150,24 @@ We train our $1.2\text{M}$-parameter U-Net with Adam ($\text{lr} = 10^{-3}$, bat
 :::
 :::
 
-::: {.slide title="Class-Conditional Garment Generation in 50 Steps"}
-[Euler ODE Samples]{.kicker}
+::: {.slide title="50 步生成类别条件的服装"}
+[欧拉 ODE 采样]{.kicker}
 
-Integrating the EMA U-Net velocity field with $50$ Euler steps (`ode_sample` on the linear path) generates $40$ class-conditioned garments (one class per column):
+用 $50$ 个欧拉步（线性路径上的 `ode_sample`）积分 EMA U-Net 速度场，生成 $40$ 张类别条件的服装（每列一个类别）：
 
 @!image-diffusion-one-trainer-3
 :::
 
-::: {.slide title="Coarse-to-Fine Trajectory: Shape Early, Detail Late"}
-[Inspecting the Implied Clean Image Along Time]{.kicker}
+::: {.slide title="由粗到细的轨迹：形状早、细节晚"}
+[沿时间检查隐含的干净图像]{.kicker}
 
-The velocity implies a clean-image posterior mean $\hat{\mathbf{x}}_0(\mathbf{x}_t) = \mathbf{x}_t - t\,\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, c)$; forward noising (rows 1–2) vs. a 50-step reverse trajectory (row 3) shows when structure forms:
+速度隐含一个干净图像的后验均值 $\hat{\mathbf{x}}_0(\mathbf{x}_t) = \mathbf{x}_t - t\,\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, c)$；前向加噪（第 1–2 行）与 50 步反向轨迹（第 3 行）的对比显示了结构何时形成：
 
 ::: {.cols .vc}
 ::: {.col}
-- **At pure noise ($t = 1.0$):** Knowing only the label *"Ankle boot"*, the MSE-optimal prediction $\hat{\mathbf{x}}_0$ is the blurred class-mean boot ($\textrm{RMS} = 0.07$ from class mean).
-- **Outline commits by $t = 0.6$:** Even when the state $\mathbf{x}_{0.6}$ is $60\%$ Gaussian noise, $\hat{\mathbf{x}}_0$ has already locked onto the final sample's silhouette ($\textrm{RMS} \le 0.14$ from the finished $t = 0$ sample).
-- **Late steps ($t < 0.4$):** Refine high-frequency edges, shading, and texture.
+- **在纯噪声（$t = 1.0$）：** 只知标签 *"Ankle boot"* 时，MSE 最优的预测 $\hat{\mathbf{x}}_0$ 是模糊的类别均值短靴（$\textrm{RMS} = 0.07$，相对类别均值）。
+- **轮廓在 $t = 0.6$ 前定形：** 即使状态 $\mathbf{x}_{0.6}$ 有 $60\%$ 高斯噪声，$\hat{\mathbf{x}}_0$ 已经锁定最终样本的轮廓（$\textrm{RMS} \le 0.14$，相对完成的 $t = 0$ 样本）。
+- **后段步（$t < 0.4$）：** 精修高频边缘、明暗和纹理。
 :::
 
 ::: {.col .fig}
@@ -1321,15 +1176,15 @@ The velocity implies a clean-image posterior mean $\hat{\mathbf{x}}_0(\mathbf{x}
 :::
 :::
 
-::: {.slide title="Exponential Moving Average (EMA) of Model Weights"}
-[Stabilizing Stochastic Gradient Iterates]{.kicker}
+::: {.slide title="模型权重的指数移动平均（EMA）"}
+[稳定随机梯度迭代]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\bar{\boldsymbol\theta}_k = \beta_{\textrm{EMA}}\,\bar{\boldsymbol\theta}_{k-1} + (1 - \beta_{\textrm{EMA}})\,\boldsymbol\theta_k, \qquad \beta_{\textrm{EMA}} = 2^{-1 / n_{1/2}}$$
 
-- **Half-life parameterization ($n_{1/2} = 1{,}000$):** Weights from $1{,}000$ updates ago carry half the weight of the current iterate ($\beta_{\textrm{EMA}} \approx 0.9993$), damping random minibatch $(t, \boldsymbol\epsilon)$ jitter.
-- **Sizing $n_{1/2}$ to the budget:** Too short retains SGD noise; too long drags in underfit early weights.
+- **半衰期参数化（$n_{1/2} = 1{,}000$）：** $1{,}000$ 次更新之前的权重只带当前迭代一半权重（$\beta_{\textrm{EMA}} \approx 0.9993$），从而抑制随机小批次 $(t, \boldsymbol\epsilon)$ 的抖动。
+- **把 $n_{1/2}$ 与预算匹配：** 太短保留 SGD 噪声；太长则拖入欠拟合的早期权重。
 :::
 
 ::: {.col .fig}
@@ -1338,24 +1193,24 @@ $$\bar{\boldsymbol\theta}_k = \beta_{\textrm{EMA}}\,\bar{\boldsymbol\theta}_{k-1
 :::
 :::
 
-::: {.slide title="Evaluating Sample Distributions: Fréchet Distance"}
-[Wasserstein-2 Distance in Classifier Features]{.kicker}
+::: {.slide title="评估样本分布：Fréchet 距离"}
+[分类器特征中的 Wasserstein-2 距离]{.kicker}
 
-Pixel-space Euclidean distance fails to measure perceptual quality (shifting a sneaker by 2 pixels produces a huge $L_2$ error). The **Fréchet distance (FD)** (Heusel et al., 2017) fits Gaussians $\mathcal{N}(\boldsymbol\mu_p, \boldsymbol\Sigma_p)$ and $\mathcal{N}(\boldsymbol\mu_q, \boldsymbol\Sigma_q)$ to $128$-D features extracted by a domain classifier (`FeatureCNN`, about $93\%$ test accuracy):
+像素空间的欧氏距离无法度量感知质量（把一只运动鞋移动 2 像素就产生巨大的 $L_2$ 误差）。**Fréchet 距离（FD）**（Heusel 等人，2017）把高斯分布 $\mathcal{N}(\boldsymbol\mu_p, \boldsymbol\Sigma_p)$ 和 $\mathcal{N}(\boldsymbol\mu_q, \boldsymbol\Sigma_q)$ 拟合到领域分类器（`FeatureCNN`，约 $93\%$ 测试准确率）提取的 $128$ 维特征上：
 
 $$\mathrm{FD}(p, q) = \underbrace{\|\boldsymbol\mu_p - \boldsymbol\mu_q\|^2}_{\text{mean shift (e.g., class skew)}} + \underbrace{\operatorname{tr}\!\Big(\boldsymbol\Sigma_p + \boldsymbol\Sigma_q - 2\big(\boldsymbol\Sigma_p^{1/2}\boldsymbol\Sigma_q\boldsymbol\Sigma_p^{1/2}\big)^{1/2}\Big)}_{\text{covariance mismatch (e.g., mode collapse or blur)}}$$
 
 @image-diffusion-fr-chet-distance-in-learned-features-2
 :::
 
-::: {.slide title="Calibrating FD: The 1/n Finite-Sample Floor" layout="tight"}
-[Why Raw FD Numbers Require a Reference Scale]{.kicker}
+::: {.slide title="校准 FD：1/n 有限样本下限" layout="tight"}
+[为什么原始 FD 数值需要参考尺度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 
-- **Why disjoint real sets score $> 0$:** Sample covariances fluctuate by $O(1/\sqrt{n})$, creating an upward $+O(1/n)$ bias through $(\boldsymbol\Sigma_p^{1/2}\boldsymbol\Sigma_q\boldsymbol\Sigma_p^{1/2})^{1/2}$.
-- **Two iron laws:** (1) Never compare FD across different sample sizes $n$ (real floor drops $5\times$ from $0.87$ at $n = 1{,}000$ to $0.17$ at $n = 5{,}000$); (2) ignore differences smaller than the multi-seed noise floor ($\pm 0.05$ at $n = 5{,}000$).
+- **为什么不相交的真实集合得分 $> 0$：** 样本协方差波动 $O(1/\sqrt{n})$，通过 $(\boldsymbol\Sigma_p^{1/2}\boldsymbol\Sigma_q\boldsymbol\Sigma_p^{1/2})^{1/2}$ 产生向上的 $+O(1/n)$ 偏差。
+- **两条铁律：** (1) 绝不在不同样本数 $n$ 之间比较 FD（真实下限从 $n = 1{,}000$ 的 $0.87$ 降到 $n = 5{,}000$ 的 $0.17$，下降 $5$ 倍）；(2) 忽略小于多随机种子噪声下限（$\pm 0.05$，$n = 5{,}000$）的差异。
 :::
 
 ::: {.col .fig}
@@ -1364,45 +1219,45 @@ $$\mathrm{FD}(p, q) = \underbrace{\|\boldsymbol\mu_p - \boldsymbol\mu_q\|^2}_{\t
 :::
 :::
 
-::: {.slide title="Calibrating FD: The 1/n Finite-Sample Floor (Code)" layout="tight"}
-[Why Raw FD Numbers Require a Reference Scale]{.kicker}
+::: {.slide title="校准 FD：1/n 有限样本下限（代码）" layout="tight"}
+[为什么原始 FD 数值需要参考尺度]{.kicker}
 
 @image-diffusion-reading-the-number-1
 
 :::
 
-::: {.slide title="Paired Ablation: EMA Weights vs. 1,000-Step Chain"}
-[Measuring EMA and Step Count on Shared Noise]{.kicker}
+::: {.slide title="配对消融：EMA 权重 vs 1,000 步链"}
+[在共享噪声上度量 EMA 与步数]{.kicker}
 
-On three shared draws of $5{,}000$ noise tensors: 50 Euler steps on the EMA weights (`ema`) and on the raw final iterate (`net`), and 1,000 ancestral VP steps (via `make_pred`):
+在三次共享抽取的 $5{,}000$ 个噪声张量上：EMA 权重（`ema`）和原始最终迭代（`net`）各用 50 个欧拉步，以及 1,000 步祖先 VP 步（经 `make_pred`）：
 
 @image-diffusion-reading-the-number-3
 
-- **EMA provides a massive $\approx +0.5$ FD win:** In every draw, raw final weights score $\approx 1.3$–$1.5$ vs. $\approx 0.8$ for EMA, while EMA varies by only $\pm 0.02$ across noise seeds.
-- **1,000-step ancestral chain gains $\approx 0.15$ FD:** Achieves $\approx 0.65$ FD at **$20\times$ the compute cost** of 50 Euler steps (motivating the fast higher-order solvers of §{sec_diffusion-samplers}).
+- **EMA 提供约 $+0.5$ FD 的巨大增益：** 每次抽取中，原始最终权重得分约 $1.3$–$1.5$，而 EMA 约 $0.8$；EMA 在不同噪声种子间仅变动 $\pm 0.02$。
+- **1,000 步祖先链增益约 $0.15$ FD：** 以 **50 个欧拉步计算量的 $20$ 倍** 达到约 $0.65$ FD（由此引出 §{sec_diffusion-samplers} 中的快速高阶求解器）。
 :::
 
-::: {.slide title="Bayes' Rule on Scores and Classifier Guidance"}
-[Steering Generation Toward a Class]{.kicker}
+::: {.slide title="分数上的贝叶斯法则与分类器引导"}
+[把生成推向某个类别]{.kicker}
 
-How can we push samples more strongly toward class $c$ than the standard conditional distribution $p_t(\mathbf{x} \mid c)$? Writing Bayes' rule at noise level $t$, $p_t(\mathbf{x} \mid c) = p_t(\mathbf{x})\,p_t(c \mid \mathbf{x}) / p(c)$, and taking $\nabla_{\mathbf{x}} \log(\cdot)$ eliminates the prior $p(c)$:
+我们如何比标准条件分布 $p_t(\mathbf{x} \mid c)$ 更强地把样本推向类别 $c$？在噪声水平 $t$ 处写出贝叶斯法则，$p_t(\mathbf{x} \mid c) = p_t(\mathbf{x})\,p_t(c \mid \mathbf{x}) / p(c)$，再取 $\nabla_{\mathbf{x}} \log(\cdot)$，先验 $p(c)$ 就被消掉了：
 
 $$\nabla_{\mathbf{x}} \log p_t(\mathbf{x} \mid c) = \nabla_{\mathbf{x}} \log p_t(\mathbf{x}) + \nabla_{\mathbf{x}} \log p_t(c \mid \mathbf{x})$$
 
-- **Classifier guidance (Dhariwal & Nichol, 2021):** Amplifies the log-likelihood gradient of an external noise-aware classifier $p_{\boldsymbol\phi}(c \mid \mathbf{x}, t)$ by a **guidance scale** $\gamma \ge 0$:
+- **分类器引导（Dhariwal & Nichol, 2021）：** 用一个**引导尺度** $\gamma \ge 0$ 放大外部噪声感知分类器 $p_{\boldsymbol\phi}(c \mid \mathbf{x}, t)$ 的对数似然梯度：
   $$\tilde{\mathbf{s}}(\mathbf{x}, t, c) = \nabla_{\mathbf{x}} \log p_t(\mathbf{x}) + \gamma\,\nabla_{\mathbf{x}} \log p_{\boldsymbol\phi}(c \mid \mathbf{x}, t)$$
-- **Drawback of external classifier guidance:** Requires training a separate noise-conditioned classifier $p_{\boldsymbol\phi}(c \mid \mathbf{x}_t, t)$ across all $t \in [0, 1]$, and ascending $\nabla_{\mathbf{x}} \log p_{\boldsymbol\phi}$ can exploit adversarial classifier directions.
+- **外部分类器引导的缺点：** 需要在所有 $t \in [0, 1]$ 上训练一个单独的条件于噪声的分类器 $p_{\boldsymbol\phi}(c \mid \mathbf{x}_t, t)$，且上升 $\nabla_{\mathbf{x}} \log p_{\boldsymbol\phi}$ 可能利用对抗性分类器方向。
 :::
 
-::: {.slide title="Classifier-Free Guidance (CFG): Implicit Steering"}
-[Eliminating the External Classifier]{.kicker}
+::: {.slide title="无分类器引导（CFG）：隐式操控"}
+[消除外部分类器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\tilde{\mathbf{u}}(\mathbf{x}, t, c) = \mathbf{u}_{\boldsymbol\theta}(\mathbf{x}, t, \varnothing) + \gamma\,\big(\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}, t, c) - \mathbf{u}_{\boldsymbol\theta}(\mathbf{x}, t, \varnothing)\big)$$
 
-- **Implicit Bayes classifier gradient (Ho & Salimans, 2022):** Inverts Bayes' rule so $\nabla_{\mathbf{x}}\log p_t(c \mid \mathbf{x}) = \mathbf{s}_c(\mathbf{x}, t) - \mathbf{s}_\varnothing(\mathbf{x}, t)$.
-- **Universal dictionary invariance:** Because $(1 - \gamma) + \gamma = 1$, the exact same linear extrapolation applies identically to $\hat{\mathbf{x}}_0$, $\hat{\boldsymbol\epsilon}$, $\hat{\mathbf{v}}$, score, and velocity predictions.
+- **隐式的贝叶斯分类器梯度（Ho & Salimans, 2022）：** 逆转贝叶斯法则，使 $\nabla_{\mathbf{x}}\log p_t(c \mid \mathbf{x}) = \mathbf{s}_c(\mathbf{x}, t) - \mathbf{s}_\varnothing(\mathbf{x}, t)$。
+- **普适的词典不变性：** 因为 $(1 - \gamma) + \gamma = 1$，完全相同的线性外推到 $\hat{\mathbf{x}}_0$、$\hat{\boldsymbol\epsilon}$、$\hat{\mathbf{v}}$、分数和速度预测。
 :::
 
 ::: {.col .fig}
@@ -1411,16 +1266,16 @@ $$\tilde{\mathbf{u}}(\mathbf{x}, t, c) = \mathbf{u}_{\boldsymbol\theta}(\mathbf{
 :::
 :::
 
-::: {.slide title="Geometry and Batched Implementation of CFG"}
-[Extrapolating Beyond the Conditional Mean]{.kicker}
+::: {.slide title="CFG 的几何与批量实现"}
+[外推到条件均值之外]{.kicker}
 
-For $\gamma > 1$, $\hat{\mathbf{x}}_0^\gamma = \hat{\mathbf{x}}_0^\varnothing + \gamma(\hat{\mathbf{x}}_0^c - \hat{\mathbf{x}}_0^\varnothing)$ extrapolates past the class posterior mean:
+对于 $\gamma > 1$，$\hat{\mathbf{x}}_0^\gamma = \hat{\mathbf{x}}_0^\varnothing + \gamma(\hat{\mathbf{x}}_0^c - \hat{\mathbf{x}}_0^\varnothing)$ 外推到类别后验均值之外：
 
 ::: {.cols .vc}
 ::: {.col}
 @image-diffusion-classifier-free-guidance
 
-- **Doubled batch per step:** For $\gamma \neq 1$, `cfg` concatenates $[\mathbf{x}, \mathbf{x}]$ with labels $[c, \varnothing]$, doubling per-step compute ($100$ U-Net passes for $50$ Euler steps).
+- **每步加倍批次：** 对于 $\gamma \neq 1$，`cfg` 把 $[\mathbf{x}, \mathbf{x}]$ 与标签 $[c, \varnothing]$ 拼接，使每步计算量加倍（50 个欧拉步共 $100$ 次 U-Net 前向）。
 :::
 
 ::: {.col .narrow}
@@ -1429,10 +1284,10 @@ For $\gamma > 1$, $\hat{\mathbf{x}}_0^\gamma = \hat{\mathbf{x}}_0^\varnothing + 
 :::
 :::
 
-::: {.slide title="The Guidance Trade-Off: Diversity vs. Typicality"}
-[5,000 samples per guidance scale γ, shared noise]{.kicker}
+::: {.slide title="引导的权衡：多样性 vs 典型性"}
+[每个引导尺度 γ 5,000 个样本，共享噪声]{.kicker}
 
-Guidance trades coverage (FD) for class adherence:
+引导以覆盖（FD）换类别遵循：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -1440,17 +1295,17 @@ Guidance trades coverage (FD) for class adherence:
 :::
 
 ::: {.col}
-- **$\gamma = 0$:** agreement at chance (10%), FD near $2.7$.
-- **$\gamma \approx 1$:** lowest FD (about $0.8$); agreement near $90\%$, close to the feature network's $93\%$ on real test images.
-- **$\gamma \ge 3$:** agreement above $99\%$, but FD rises to $4$–$6$ as samples collapse onto class prototypes.
+- **$\gamma = 0$：** 一致率在随机水平（10%），FD 接近 $2.7$。
+- **$\gamma \approx 1$：** FD 最低（约 $0.8$）；一致率接近 $90\%$，接近特征网络在真实测试图像上的 $93\%$。
+- **$\gamma \ge 3$：** 一致率超过 $99\%$，但 FD 升到 $4$–$6$，样本坍缩到类别原型上。
 :::
 :::
 :::
 
-::: {.slide title="Visualizing Unconditional (γ = 0) vs. Guided (γ = 4)" layout="tight"}
-[Canonical Prototypes vs. Ambiguous Samples]{.kicker}
+::: {.slide title="可视化无条件（γ = 0）与引导（γ = 4）" layout="tight"}
+[规范原型与模糊样本]{.kicker}
 
-The same $40$ initial noises at $\gamma = 0$ (left) and $\gamma = 4$ (right) show why people often prefer high $\gamma$ despite its worse FD:
+$\gamma = 0$（左）与 $\gamma = 4$（右）下相同的 $40$ 个初始噪声，说明了为什么人们尽管 FD 更差仍常偏好高 $\gamma$：
 
 ::: {.cols}
 ::: {.col .fig}
@@ -1463,27 +1318,27 @@ The same $40$ initial noises at $\gamma = 0$ (left) and $\gamma = 4$ (right) sho
 :::
 :::
 
-::: {.slide title="Diagnosing the Unconditional (γ = 0) FD Degradation" layout="code"}
-[Class Skew vs. Within-Class Sample Quality]{.kicker}
+::: {.slide title="诊断无条件（γ = 0）FD 恶化" layout="code"}
+[类别偏斜与类内样本质量]{.kicker}
 
-Why is the unconditional FD ($\gamma = 0$, $\mathrm{FD} \approx 2.75$) more than three times higher than the conditional FD ($\gamma = 1$, $\mathrm{FD} \approx 0.82$)? We test whether skewed class proportions explain the gap:
+为什么无条件 FD（$\gamma = 0$，$\mathrm{FD} \approx 2.75$）比条件 FD（$\gamma = 1$，$\mathrm{FD} \approx 0.82$）高三倍多？我们检验偏斜的类别比例能否解释这一差距：
 
 @!image-diffusion-classifier-free-guidance-3
 
-- **Class skew accounts for less than a sixth of the gap:** Although $\gamma = 0$ overproduces pullovers ($13\%$–$14\%$) and underproduces sandals ($6\%$–$7\%$), resampling $5{,}000$ real images to that exact skewed histogram raises real FD by only $0.2$–$0.3$ (from $0.19$ to $0.4$–$0.5$).
-- **The true cause (more than five sixths of the gap):** Trained on only $10\%$ of minibatches without class hints, $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, \varnothing)$ produces more ambiguous, blended garments—and its errors enter every guided step with weight $(1 - \gamma)$.
+- **类别偏斜只占差距不到六分之一：** 尽管 $\gamma = 0$ 多生产套头衫（$13\%$–$14\%$）而少生产凉鞋（$6\%$–$7\%$），把 $5{,}000$ 张真实图像按该偏斜直方图重采样，真实 FD 只上升 $0.2$–$0.3$（从 $0.19$ 到 $0.4$–$0.5$）。
+- **真正的原因（差距的六分之五以上）：** 只在 $10\%$ 的小批次上训练、没有类别提示的 $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t, \varnothing)$ 产生更多模糊、混合的服装——且其误差以权重 $(1 - \gamma)$ 进入每个引导步。
 :::
 
-::: {.slide title="Theory: Why Guided ODE Trajectories Overshoot the Tilt"}
-[Exact Analysis on Gaussian Classes]{.kicker}
+::: {.slide title="理论：为什么引导 ODE 轨迹越过倾斜"}
+[高斯类别上的精确分析]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\frac{1}{v} = \frac{\gamma}{s^2} - \frac{\gamma - 1}{S^2} > \frac{1}{s^2}, \qquad \boldsymbol\mu_{\textrm{tilt}} = \frac{\gamma v}{s^2}\,\boldsymbol\mu_c$$
 
-- **Static tilt vs. dynamic ODE overshoot ($\mu_c = 1, s = 0.5, S^2 = 2, \gamma = 4$):**
-  - Static $t = 0$ tilted density $\tilde{p}_0 \propto p_0^{1-\gamma}p_0(\cdot \mid c)^\gamma$ narrows width $2\times$ ($0.50 \to 0.26$) and shifts mean to $1.10$.
-  - Integrating the guided ODE from $t = 1 \to 0$ shrinks width **about $23\times$ to $0.02$** and shifts the mean to $1.23$.
+- **静态倾斜与动态 ODE 越冲（$\mu_c = 1, s = 0.5, S^2 = 2, \gamma = 4$）：**
+  - 静态 $t = 0$ 倾斜密度 $\tilde{p}_0 \propto p_0^{1-\gamma}p_0(\cdot \mid c)^\gamma$ 把宽度缩小 $2\times$（$0.50 \to 0.26$），均值移到 $1.10$。
+  - 从 $t = 1 \to 0$ 积分引导 ODE 把宽度缩小 **约 $23\times$ 到 $0.02$**，均值移到 $1.23$。
 :::
 
 ::: {.col .fig}
@@ -1492,14 +1347,14 @@ $$\frac{1}{v} = \frac{\gamma}{s^2} - \frac{\gamma - 1}{S^2} > \frac{1}{s^2}, \qq
 :::
 :::
 
-::: {.slide title="Why High-Noise Guidance Breaks the Curvature Bound"}
-[Path Inconsistency & Modern Remedies]{.kicker}
+::: {.slide title="为什么高噪声引导破坏曲率界限"}
+[路径不一致与现代补救]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Gaussian convolution curvature ceiling:** Any valid marginal density $p_t = p_0 * \mathcal{N}(\mathbf{0}, \sigma_t^2\mathbf{I})$ obeys $-\nabla^2\log p_t(\mathbf{x}) \preceq (1/\sigma_t^2)\mathbf{I}$.
-- **Violation at high noise:** For $\gamma > S^2/(S^2 - s^2) = 8/7$, the guided precision $1/v_t$ exceeds $1/t^2$ near $t = 1$ (violating the bound across $t \in (0.24, 1]$ at $\gamma = 4$).
-- **Modern remedies:** Apply $\gamma > 1$ only in a middle **guidance interval** (Kynkäänniemi et al., 2024) or use **autoguidance** against a weaker conditional model (Karras et al., 2024).
+- **高斯卷积曲率上限：** 任何有效的边际密度 $p_t = p_0 * \mathcal{N}(\mathbf{0}, \sigma_t^2\mathbf{I})$ 都满足 $-\nabla^2\log p_t(\mathbf{x}) \preceq (1/\sigma_t^2)\mathbf{I}$。
+- **高噪声处的违反：** 当 $\gamma > S^2/(S^2 - s^2) = 8/7$ 时，引导精度 $1/v_t$ 在 $t = 1$ 附近超过 $1/t^2$（在 $\gamma = 4$ 时于 $t \in (0.24, 1]$ 上违反界限）。
+- **现代补救：** 只在中间 **引导区间** 内施加 $\gamma > 1$（Kynkäänniemi 等人，2024），或对一个更弱的条件模型使用 **autoguidance**（Karras 等人，2024）。
 :::
 
 ::: {.col .fig .big}
@@ -1508,32 +1363,32 @@ $$\frac{1}{v} = \frac{\gamma}{s^2} - \frac{\gamma - 1}{S^2} > \frac{1}{s^2}, \qq
 :::
 :::
 
-::: {.slide title="Concept Check: Receptive Fields, FD Floors & CFG"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：感受野、FD 下限与 CFG"}
+[检查你的理解]{.kicker}
 
-Test your grasp of U-Net design, Fréchet distance calibration, and classifier-free guidance:
+检验你对 U-Net 设计、Fréchet 距离校准和无分类器引导的掌握：
 
-1. **U-Net downsampling vs. receptive field:** Each $3 \times 3$ convolution expands a pixel's receptive field by $2$ pixels ($1 + 2k$ after $k$ layers). How many layers $k$ are needed to span $28$ pixels at full resolution vs. the $7 \times 7$ bottleneck?
-2. **Comparing FDs across sample sizes:** Model A achieves $\mathrm{FD} = 0.85$ evaluated on $n = 1{,}000$ images; Model B achieves $\mathrm{FD} = 0.80$ evaluated on $n = 5{,}000$ images (using the same `FeatureCNN`). Which model is closer to the real distribution?
-3. **Gaussian guidance calculation:** For class $\mathcal{N}(1, 0.5^2)$ inside $\mathcal{N}(0, 2)$ at guidance scale $\gamma = 2$, what are the static tilted variance $v$, standard deviation $\sqrt{v}$, and mean?
+1. **U-Net 下采样与感受野：** 每个 $3 \times 3$ 卷积把像素的感受野扩大 $2$ 像素（$k$ 层后为 $1 + 2k$）。全分辨率覆盖 $28$ 像素、以及在 $7 \times 7$ 瓶颈处，各需要多少层 $k$？
+2. **跨样本数的 FD 比较：** 模型 A 在 $n = 1{,}000$ 张图像上得 $\mathrm{FD} = 0.85$；模型 B 在 $n = 5{,}000$ 张图像上得 $\mathrm{FD} = 0.80$（使用同一个 `FeatureCNN`）。哪个模型更接近真实分布？
+3. **高斯引导计算：** 在引导尺度 $\gamma = 2$ 下，类别 $\mathcal{N}(1, 0.5^2)$ 位于 $\mathcal{N}(0, 2)$ 内，静态倾斜方差 $v$、标准差 $\sqrt{v}$ 和均值各是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. At $28 \times 28$, $1 + 2k \ge 28 \implies \mathbf{k = 14}$ layers. At $7 \times 7$ (where each site covers a $4 \times 4$ patch), $1 + 2k \ge 7 \implies \mathbf{k = 3}$ layers.
-2. **Model A is much better:** At $n = 1{,}000$, the real-vs.-real reference floor is $\approx 0.87$, so Model A ($0.85$) is indistinguishable from real data. At $n = 5{,}000$, the real floor is $\approx 0.17$, so Model B ($0.80$) is nearly $5\times$ above the floor.
-3. $1/v = \gamma/s^2 - (\gamma - 1)/S^2 = 2/0.25 - 1/2 = 7.5 \implies v = 2/15 \approx 0.133$ (**width $\sqrt{v} \approx \mathbf{0.37} < 0.5$**), and **$\text{mean} = \gamma v / s^2 = 2(2/15)/0.25 \approx \mathbf{1.07} > 1$**.
+1. 在 $28 \times 28$ 处，$1 + 2k \ge 28 \implies \mathbf{k = 14}$ 层。在 $7 \times 7$ 处（每站点覆盖一个 $4 \times 4$ 块），$1 + 2k \ge 7 \implies \mathbf{k = 3}$ 层。
+2. **模型 A 好得多：** 在 $n = 1{,}000$ 时，真实对真实的参考下限约 $0.87$，故模型 A（$0.85$）与真实数据无异。在 $n = 5{,}000$ 时，真实下限约 $0.17$，故模型 B（$0.80$）几乎高出下限 $5$ 倍。
+3. $1/v = \gamma/s^2 - (\gamma - 1)/S^2 = 2/0.25 - 1/2 = 7.5 \implies v = 2/15 \approx 0.133$（**宽度 $\sqrt{v} \approx \mathbf{0.37} < 0.5$**），且 **$\text{mean} = \gamma v / s^2 = 2(2/15)/0.25 \approx \mathbf{1.07} > 1$**。
 :::
 :::
 
-::: {.slide title="Summary: Image Diffusion, Evaluation, and Guidance"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：图像扩散、评估与引导"}
+[要点]{.kicker}
 
-| Component | Mechanism / Formula | Quantitative Finding on Fashion-MNIST | Best-Practice Guideline |
+| 组件 | 机制 / 公式 | 在 Fashion-MNIST 上的量化发现 | 最佳实践准则 |
 | :--- | :--- | :--- | :--- |
-| **Denoising U-Net** | $28 \to 14 \to 7$ encoder–decoder + skips | $80\%$ params at low res; $57\%$ MACs at $28 \times 28$ | Put channel capacity at low resolution; use GroupNorm |
-| **Weight EMA** | $\bar{\boldsymbol\theta} \leftarrow \bar{\boldsymbol\theta} + (1 - 2^{-1/n_{1/2}})(\boldsymbol\theta - \bar{\boldsymbol\theta})$ | Lowers FD by **$0.4$–$0.6$** vs. final iterate | Always sample from EMA weights ($n_{1/2} \approx 10^3$–$10^4$) |
-| **Fréchet Distance (FD)** | $\|\boldsymbol\mu_p - \boldsymbol\mu_q\|^2 + \operatorname{tr}(\boldsymbol\Sigma_p + \boldsymbol\Sigma_q - 2(\boldsymbol\Sigma_p^{1/2}\boldsymbol\Sigma_q\boldsymbol\Sigma_p^{1/2})^{1/2})$ | Real floor drops $5\times$ from $0.87$ ($1\text{k}$) to $0.17$ ($5\text{k}$) | Always report sample size $n$ and real-vs.-real floor |
-| **Label Dropout** | Replace label $c \leftarrow \varnothing$ with $p_{\textrm{drop}} = 0.1$ | Trains $\mathbf{u}_c$ ($90\%$) and $\mathbf{u}_\varnothing$ ($10\%$) jointly | $p_{\textrm{drop}} \in [0.1, 0.2]$ suffices for the unconditional baseline |
-| **Classifier-Free Guidance** | $\tilde{\mathbf{u}} = \mathbf{u}_\varnothing + \gamma(\mathbf{u}_c - \mathbf{u}_\varnothing)$ | $\gamma = 1.25$ lifts agreement $89\% \to 94\%$ at flat FD | Mild $\gamma \approx 1.25$ for distribution FD; $\gamma > 2$ for typicality |
+| **去噪 U-Net** | $28 \to 14 \to 7$ 编码器–解码器 + 跳跃连接 | 低分辨率占 $80\%$ 参数；$28 \times 28$ 占 $57\%$ MACs | 把通道容量放在低分辨率；使用 GroupNorm |
+| **权重 EMA** | $\bar{\boldsymbol\theta} \leftarrow \bar{\boldsymbol\theta} + (1 - 2^{-1/n_{1/2}})(\boldsymbol\theta - \bar{\boldsymbol\theta})$ | 相对最终迭代 **降低 FD $0.4$–$0.6$** | 始终从 EMA 权重采样（$n_{1/2} \approx 10^3$–$10^4$） |
+| **Fréchet 距离（FD）** | $\|\boldsymbol\mu_p - \boldsymbol\mu_q\|^2 + \operatorname{tr}(\boldsymbol\Sigma_p + \boldsymbol\Sigma_q - 2(\boldsymbol\Sigma_p^{1/2}\boldsymbol\Sigma_q\boldsymbol\Sigma_p^{1/2})^{1/2})$ | 真实下限从 $0.87$（$1\text{k}$）降到 $0.17$（$5\text{k}$），降 $5$ 倍 | 始终报告样本数 $n$ 与真实对真实下限 |
+| **标签丢弃** | 把标签 $c \leftarrow \varnothing$，概率 $p_{\textrm{drop}} = 0.1$ | 联合训练 $\mathbf{u}_c$（$90\%$）与 $\mathbf{u}_\varnothing$（$10\%$） | $p_{\textrm{drop}} \in [0.1, 0.2]$ 即可提供无条件基线 |
+| **无分类器引导** | $\tilde{\mathbf{u}} = \mathbf{u}_\varnothing + \gamma(\mathbf{u}_c - \mathbf{u}_\varnothing)$ | $\gamma = 1.25$ 在 FD 持平下把一致率 $89\% \to 94\%$ | 分布 FD 用温和 $\gamma \approx 1.25$；典型性用 $\gamma > 2$ |
 :::

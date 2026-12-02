@@ -1,91 +1,91 @@
-# Further Reading
+# 延伸阅读
 :label:`sec_diffusion-further-reading`
 
-This section collects monographs, tutorials, reference implementations, and primary literature extending the methods developed in this chapter.
+本节收录本章方法延伸出的专著、教程、参考实现与原始文献。
 
-## Monographs, Courses and Code
+## 专著、课程与代码
 
-- [*The Principles of Diffusion Models*](https://arxiv.org/abs/2510.21890) :cite:`Lai.Song.Kim.ea.2025` derives diffusion models along the variational, score-based, and flow-based routes and shows where they meet.
-- The [notes, lectures, and labs](https://diffusion.csail.mit.edu/) of MIT's course 6.S184 :cite:`Holderrieth.Erives.2025` cover flow matching, latent diffusion transformers, and discrete diffusion.
-- [*Diffusion Meets Flow Matching*](https://diffusionflow.github.io/) :cite:`Gao.Hoogeboom.Heek.ea.2024` illustrates with interactive figures that DDIM and the Euler flow-matching sampler are equivalent under a schedule rescaling.
-- The [*Flow Matching Guide and Code*](https://arxiv.org/abs/2412.06264) :cite:`Lipman.Havasi.Holderrieth.ea.2024` and its [library](https://github.com/facebookresearch/flow_matching) provide full proofs and reference code for :numref:`sec_diffusion-gaussian-paths`.
-- [*Step-by-Step Diffusion*](https://arxiv.org/abs/2406.08929) :cite:`Nakkiran.Bradley.Zhou.ea.2025` derives deterministic and stochastic samplers (:numref:`sec_diffusion-integration` and :numref:`sec_diffusion-samplers`) from elementary probability without stochastic calculus.
-- Sander Dieleman's [blog](https://sander.ai/) examines frequency-space denoising :cite:`Dieleman.2024`, latent representations :cite:`Dieleman.2025`, flow maps :cite:`Dieleman.2026`, and continuous versus discrete diffusion for language :cite:`Dieleman.2026b`.
-- Reference implementations include the [official DDPM repository](https://github.com/hojonathanho/diffusion) :cite:`ho2020denoising`, the [Score SDE repository](https://github.com/yang-song/score_sde_pytorch) :cite:`song2021score`, and the [MDLM repository](https://github.com/kuleshov-group/mdlm) :cite:`Sahoo.Arriola.Schiff.ea.2024`.
-- The [*Deep Generative Models* course](https://kuleshov-group.github.io/dgm-website/) :cite:`Kuleshov.2023`, Yang Song's [score-based tutorial](https://yang-song.net/blog/2021/score/) :cite:`Song.2021`, Lilian Weng's [*What Are Diffusion Models?*](https://lilianweng.github.io/posts/2021-07-11-diffusion-models/) :cite:`Weng.2021`, and :citet:`Luo.2022` provide accessible reviews of score matching and variational diffusion.
+- [*The Principles of Diffusion Models*](https://arxiv.org/abs/2510.21890) :cite:`Lai.Song.Kim.ea.2025` 沿着变分、基于得分与基于流的路线推导扩散模型，并说明各路线在何处相遇。
+- MIT 6.S184 课程的 [笔记、讲义与实验](https://diffusion.csail.mit.edu/) :cite:`Holderrieth.Erives.2025` 介绍了流匹配、潜扩散 Transformer 与离散扩散。
+- [*Diffusion Meets Flow Matching*](https://diffusionflow.github.io/) :cite:`Gao.Hoogeboom.Heek.ea.2024` 用交互式图形说明 DDIM 与欧拉流匹配采样器在调度重新缩放下等价。
+- [*The Flow Matching Guide and Code*](https://arxiv.org/abs/2412.06264) :cite:`Lipman.Havasi.Holderrieth.ea.2024` 及其 [库](https://github.com/facebookresearch/flow_matching) 提供了 :numref:`sec_diffusion-gaussian-paths` 的完整证明与参考代码。
+- [*Step-by-Step Diffusion*](https://arxiv.org/abs/2406.08929) :cite:`Nakkiran.Bradley.Zhou.ea.2025` 从初等概率出发推导确定性与随机采样器 (:numref:`sec_diffusion-integration` 与 :numref:`sec_diffusion-samplers`)，而无需随机微积分。
+- Sander Dieleman's [博客](https://sander.ai/) 考察了频率空间的去噪 :cite:`Dieleman.2024`，潜变量表示 :cite:`Dieleman.2025`，流映射 :cite:`Dieleman.2026`，以及用于语言的连续扩散与离散扩散 :cite:`Dieleman.2026b`。
+- 参考实现包括 [官方 DDPM 仓库](https://github.com/hojonathanho/diffusion) :cite:`ho2020denoising`，[Score SDE 仓库](https://github.com/yang-song/score_sde_pytorch) :cite:`song2021score`，以及 [MDLM 仓库](https://github.com/kuleshov-group/mdlm) :cite:`Sahoo.Arriola.Schiff.ea.2024`。
+- [*Deep Generative Models* course](https://kuleshov-group.github.io/dgm-website/) :cite:`Kuleshov.2023`，Yang Song 的 [score-based 教程](https://yang-song.net/blog/2021/score/) :cite:`Song.2021`，Lilian Weng 的 [*What Are Diffusion Models?*](https://lilianweng.github.io/posts/2021-07-11-diffusion-models/) :cite:`Weng.2021`，以及 :citet:`Luo.2022` 提供了对得分匹配与变分扩散的易懂评述。
 
-Five primary papers are particularly foundational: :citet:`Karras.Aittala.Aila.ea.2022` (EDM) disentangle the sampler, preconditioning, and noise schedule; :citet:`Esser.Kulal.Blattmann.ea.2024` (Stable Diffusion 3) combine rectified flow with multimodal diffusion transformers; :citet:`Lu.Zhou.Bao.ea.2025` (DPM-Solver++) analyze high-order solvers under guidance; :citet:`Lu.Song.2025` (sCM) stabilize continuous-time consistency models at scale; and :citet:`Sahoo.Arriola.Schiff.ea.2024` (MDLM) give a clean formulation of masked discrete diffusion. Neighboring topics appear in :numref:`sec_gan-further-reading` (adversarial and distribution-matching distillation, FID evaluation) and :numref:`sec_mdl-dynamics-further-reading` (exponential integrators, score-error bounds, and Schrödinger bridges).
+五篇基础性论文尤其关键。:citet:`Karras.Aittala.Aila.ea.2022`（EDM）分离了采样器、先验条件化与噪声调度；:citet:`Esser.Kulal.Blattmann.ea.2024`（Stable Diffusion 3）把流匹配与多模态扩散 Transformer 结合起来；:citet:`Lu.Zhou.Bao.ea.2025`（DPM-Solver++）在引导下分析了高阶求解器；:citet:`Lu.Song.2025`（sCM）在规模上稳定了连续时间的一致性模型；而 :citet:`Sahoo.Arriola.Schiff.ea.2024`（MDLM）给出了掩码离散扩散的简洁表述。与此相邻的话题出现在 :numref:`sec_gan-further-reading`（对抗与分布匹配蒸馏、FID 评估）与 :numref:`sec_mdl-dynamics-further-reading`（指数积分器、得分误差界与 Schrödinger 桥）。
 
-## Energy-Based Models and Score Matching
+## 能量模型与得分匹配
 
-**Training energy-based models.** :citet:`Song.Kingma.2021` survey maximum-likelihood training for unnormalized densities. Contrastive divergence initializes short MCMC chains at the data :cite:`Hinton.2002`, which prevents mixing across separated modes (:numref:`sec_diffusion-denoising`), whereas persistent contrastive divergence maintains chain states across parameter updates :cite:`Tieleman.2008,Du.Mordatch.2019`.
+**训练能量模型.** :citet:`Song.Kingma.2021` 调查了未归一化密度上的最大似然训练。对比散度初始化了短的 MCMC 链在数据 :cite:`Hinton.2002` 处，从而防止模式分离（:numref:`sec_diffusion-denoising`）；而持续性对比散度在每次参数更新后保持链状态 :cite:`Tieleman.2008,Du.Mordatch.2019`。
 
-**Noise-contrastive estimation.** Rather than eliminating the normalizer by differentiation, :citet:`Gutmann.Hyvarinen.2012` treat it as a learnable parameter and train the model via logistic regression against a known noise distribution.
+**噪声对比估计.** 与其通过微分消除正规化因子，:citet:`Gutmann.Hyvarinen.2012` 把它当作可学习参数，并通过逻辑回归对已知噪声分布训练模型。
 
-**Limits of score matching.** The blindness of the Fisher divergence to mode weights across low-density valleys (:numref:`sec_diffusion-denoising`) is analyzed by :citet:`Wenliang.Kanagawa.2020`, and :citet:`Koehler.Heckett.Risteski.2022` bound the statistical efficiency of score matching via isoperimetric constants.
+**得分匹配的局限.** :citet:`Wenliang.Kanagawa.2020` 分析了 Fisher 散度对低密度谷（:numref:`sec_diffusion-denoising`）的盲目性，而 :citet:`Koehler.Heckett.Risteski.2022` 用等周常数界定了得分匹配的统计效率。
 
-**Noise-ladder heuristics.** :citet:`Song.Ermon.2020` gave four practical rules for geometric noise ladders (:numref:`sec_diffusion-gaussian-paths`): setting the maximum noise scale to the maximum pairwise training distance, choosing adjacent levels close enough that high-probability shells overlap (Exercise :exref:`ex_gaussian-paths-ladder-spacing` of :numref:`sec_diffusion-gaussian-paths`), tuning the Langevin step size, and applying an exponential moving average to the weights.
+**噪声阶梯启发式.** :citet:`Song.Ermon.2020` 给出了四条几何噪声阶梯的实用规则 (:numref:`sec_diffusion-gaussian-paths`): 把最大噪声尺度设为最大成对训练距离，选择相邻水平足够接近以使高概率壳重叠 (Exercise :exref:`ex_gaussian-paths-ladder-spacing` of :numref:`sec_diffusion-gaussian-paths`)，调优 Langevin 步长，并对权重应用指数移动平均。
 
-**Empirical Bayes.** Tweedie's formula originated in empirical Bayes estimation :cite:`Robbins.1956`, and :citet:`Efron.2011` popularized its use for correcting selection bias in high-dimensional estimation.
+**经验贝叶斯.** Tweedie 公式源于经验贝叶斯估计 :cite:`Robbins.1956`，而 :citet:`Efron.2011` 推广了它用于高维估计中的选择偏差校正。
 
-## Image Networks and Guidance
+## 图像网络与引导
 
-**U-Net architectures at scale.** :citet:`Dhariwal.Nichol.2021` (ADM) augmented the DDPM U-Net with multi-resolution attention, residual resampling, and adaptive group normalization. :citet:`Karras.Aittala.Lehtinen.ea.2024` (EDM2) redesigned the U-Net to preserve activation and weight magnitudes and introduced post-hoc EMA reconstruction from periodic checkpoints.
+**大规模 U-Net 架构.** :citet:`Dhariwal.Nichol.2021`（ADM）在 DDPM U-Net 上增加了多分辨率注意力、残差重采样与自适应组归一化。:citet:`Karras.Aittala.Lehtinen.ea.2024`（EDM2）重新设计了 U-Net，以保留激活与权重的幅度，并引入了周期检查点上的事后 EMA 重建。
 
-**Guidance without saturation.** Large guidance scales can saturate pixel intensities (Exercise :exref:`ex_image-diffusion-thresholding` of :numref:`sec_diffusion-images`). :citet:`Sadat.Hilliges.Weber.2025` decompose the guidance update into components parallel and orthogonal to the conditional prediction, damping the parallel component to prevent saturation.
+**无饱和的引导.** 大规模的引导尺度可能使像素强度饱和 (Exercise :exref:`ex_image-diffusion-thresholding` of :numref:`sec_diffusion-images`)。:citet:`Sadat.Hilliges.Weber.2025` 把引导更新分解为与条件预测平行与正交的分量，并抑制平行分量以防饱和。
 
-**Spatial conditioning.** ControlNet :cite:`Zhang.Rao.Agrawala.2023` conditions a pretrained text-to-image model on spatial maps (edges, depth, pose) using a trainable copy of the encoder connected via zero-initialized layers.
+**空间条件.** ControlNet :cite:`Zhang.Rao.Agrawala.2023` 利用可训练的编码器副本（通过零初始化层连接）对预训练的文本到图像模型施加空间映射（边缘、深度、姿态）的条件。
 
-## Evaluation, Memorization and Generalization
+## 评估、记忆化与泛化
 
-**Prompt alignment.** Because Fréchet distance measures distributional similarity rather than prompt adherence, CLIPScore :cite:`Hessel.Holtzman.Forbes.ea.2021` measures image-caption similarity in a joint embedding, while GenEval :cite:`Ghosh.Hajishirzi.Schmidt.2023` verifies object counts, positions, and attributes with an object detector.
+**提示对齐.** 因为 Fréchet 距离衡量的是分布相似性而非提示遵循，CLIPScore :cite:`Hessel.Holtzman.Forbes.ea.2021` 在联合嵌入中衡量图像与文本的相似性，而 GenEval :cite:`Ghosh.Hajishirzi.Schmidt.2023` 用目标检测器验证物体数量、位置与属性。
 
-**Memorization.** :citet:`Carlini.Hayes.Nasr.ea.2023` extract near-duplicates of training images from large text-to-image models, and :citet:`Biroli.Bonnaire.deBortoli.ea.2024` identify distinct dynamical regimes in the reverse process corresponding to class commitment (speciation) and training-point memorization (collapse).
+**记忆化.** :citet:`Carlini.Hayes.Nasr.ea.2023` 从大规模文本到图像模型中提取训练图像的近似重复，而 :citet:`Biroli.Bonnaire.deBortoli.ea.2024` 在反向过程中识别出对应类别承诺（speciation）与训练点记忆（collapse）的不同动力学状态。
 
-**Generalization of denoisers.** Although the exact empirical minimizer of the denoising objective memorizes a finite training set, :citet:`Bertrand.Gagneux.Massias.ea.2025` show that target noise alone does not explain generalization. Denoisers trained on disjoint subsets learn nearly identical score fields :cite:`Kadkhodaie.Guth.Simoncelli.ea.2024`, largely governed by convolutional locality and equivariance :cite:`Kamb.Ganguli.2025`; see :citet:`Massias.Bertrand.2026` for a survey.
+**去噪器的泛化.** 尽管去噪目标的精确经验最小解会记忆有限的训练集，:citet:`Bertrand.Gagneux.Massias.ea.2025` 表明仅靠目标噪声无法解释泛化。在不相交子集上训练的去噪器会学到几乎相同的得分场 :cite:`Kadkhodaie.Guth.Simoncelli.ea.2024`，这在很大程度上受卷积局部性与等变性 :cite:`Kamb.Ganguli.2025` 支配；另见 :citet:`Massias.Bertrand.2026` 的综述。
 
-## Samplers, Editing and Inverse Problems
+## 采样器、编辑与逆问题
 
-**Solvers for guided sampling.** Large guidance scales destabilize high-order noise-prediction solvers (Exercise :exref:`ex_samplers-dpm-solver` of :numref:`sec_diffusion-samplers`). DPM-Solver++ :cite:`Lu.Zhou.Bao.ea.2025` instead parameterizes multistep updates in terms of the clean-image estimate, and UniPC :cite:`Zhao.Bai.Rao.ea.2023` adds a zero-overhead corrector step.
+**引导采样求解器.** 大规模的引导尺度会使高阶噪声预测求解器不稳定 (Exercise :exref:`ex_samplers-dpm-solver` of :numref:`sec_diffusion-samplers`)。DPM-Solver++ :cite:`Lu.Zhou.Bao.ea.2025` 改为用干净图像估计来参数化多步更新，而 UniPC :cite:`Zhao.Bai.Rao.ea.2023` 增加了一个零开销的校正步骤。
 
-**Stochasticity in ODE solvers.** :citet:`Karras.Aittala.Aila.ea.2022` inject a small amount of noise before each Heun step, while Restart sampling :cite:`Xu.Deng.Cheng.ea.2023` alternates deterministic ODE integration with larger forward-noise jumps to contract accumulated discretization error.
+**ODE 求解器中的随机性.** :citet:`Karras.Aittala.Aila.ea.2022` 在每次 Heun 步骤前注入少量噪声，而 Restart 采样 :cite:`Xu.Deng.Cheng.ea.2023` 在确定性 ODE 积分与更大的前向噪声跳跃之间交替，以收紧累积的离散化误差。
 
-**Exact inversion.** Because DDIM inversion (:numref:`sec_diffusion-samplers`) accumulates discretization error under classifier-free guidance, null-text inversion :cite:`Mokady.Hertz.Aberman.ea.2023` optimizes the unconditional embedding around an unguided trajectory, while EDICT :cite:`Wallace.Gokul.Naik.2023` uses coupled affine transformations for exact invertibility.
+**精确反演.** 由于 DDIM 反演 (:numref:`sec_diffusion-samplers`) 在分类器自由引导下累积离散化误差，null-text 反演 :cite:`Mokady.Hertz.Aberman.ea.2023` 围绕无引导轨迹优化无条件嵌入，而 EDICT :cite:`Wallace.Gokul.Naik.2023` 使用耦合仿射变换实现精确可逆。
 
-**Inverse problems without retraining.** For linear inverse problems such as deblurring or super-resolution, Diffusion Posterior Sampling (DPS) :cite:`Chung.Kim.Mccann.ea.2023` approximates the measurement likelihood gradient at the posterior mean $\hat{\mathbf{x}}_0(\mathbf{x}_t)$, and DDRM :cite:`Kawar.Elad.Ermon.ea.2022` operates in the spectral domain of the measurement operator.
+**无需重新训练的逆问题.** 对于去模糊或超分辨率等线性逆问题，Diffusion Posterior Sampling (DPS) :cite:`Chung.Kim.Mccann.ea.2023` 在后验均值 $\hat{\mathbf{x}}_0(\mathbf{x}_t)$ 处近似测量似然梯度，而 DDRM :cite:`Kawar.Elad.Ermon.ea.2022` 在测量算子谱域中运行。
 
-## Schedules, Weighting and Likelihood
+## 调度、加权与似然
 
-**Learned reverse variances.** Alongside the cosine schedule (:numref:`sec_diffusion-gaussian-paths`), :citet:`Nichol.Dhariwal.2021` parameterize the reverse variance as a learned interpolation between $\tilde\beta_k$ and $\beta_k$ trained on the variational bound.
+**学习的逆方差.** 伴随余弦调度 (:numref:`sec_diffusion-gaussian-paths`), :citet:`Nichol.Dhariwal.2021` 把反向方差参数化为在变分下界上训练得到的 $\tilde\beta_k$ 与 $\beta_k$ 之间的学习插值。
 
-**Min-SNR weighting.** :citet:`Hang.Gu.Li.ea.2023` weight the clean-image squared error by $\min(\mathrm{SNR}_t, \gamma)$ (equivalently weighting the noise error by $\min(1, \gamma e^{-\lambda})$), preventing low-noise steps from dominating gradient updates.
+**Min-SNR 加权.** :citet:`Hang.Gu.Li.ea.2023` 用 $\min(\mathrm{SNR}_t, \gamma)$ 给干净图像平方误差加权（等价地，用 $\min(1, \gamma e^{-\lambda})$ 给噪声误差加权），以防止低噪声步骤主导梯度更新。
 
-**Likelihood optimization.** Variational diffusion models (VDM) :cite:`Kingma.Salimans.Poole.ea.2021` optimize the noise schedule to minimize the variance of the ELBO estimator; :citet:`Song.Durkan.Murray.ea.2021` derive the likelihood-weighting schedule for continuous-time score matching; and :citet:`Zheng.Lu.Chen.ea.2023` improve exact likelihood training and evaluation for the probability-flow ODE.
+**似然优化.** 变分扩散模型 (VDM) :cite:`Kingma.Salimans.Poole.ea.2021` 优化噪声调度以最小化 ELBO 估计器的方差；:citet:`Song.Durkan.Murray.ea.2021` 推导出连续时间得分匹配的似然加权调度；而 :citet:`Zheng.Lu.Chen.ea.2023` 改进了概率流 ODE 的精确似然训练与评估。
 
-## Latents, Text and Video
+## 潜变量、文本与视频
 
-**Text conditioning.** Large text-to-image models condition on frozen CLIP :cite:`radford2021learning` or T5 :cite:`raffel2020exploring` text encoders via cross-attention (:numref:`sec_diffusion-latent`) or joint image-text self-attention :cite:`Esser.Kulal.Blattmann.ea.2024`; :citet:`saharia2022photorealistic` showed that scaling the text encoder improves prompt alignment more than scaling the U-Net.
+**文本条件.** 大文本到图像模型通过交叉注意力 (:numref:`sec_diffusion-latent`) 或联合图像文本自注意力 :cite:`Esser.Kulal.Blattmann.ea.2024` 作用于冻结的 CLIP :cite:`radford2021learning` 或 T5 :cite:`raffel2020exploring` 文本编码器；:citet:`saharia2022photorealistic` 表明，缩放文本编码器比缩放 U-Net 更能提升提示对齐。
 
-**Representation alignment and autoencoders.** REPA :cite:`Yu.Kwak.Jang.ea.2025` accelerates latent DiT training by aligning intermediate hidden states with a pretrained vision encoder. Deep Compression Autoencoders (DC-AE) :cite:`Chen.Cai.Chen.ea.2025` increase spatial downsampling beyond $8\times$, while representation autoencoders :cite:`Zheng.Ma.Tong.ea.2026` pair a frozen semantic encoder (such as DINO) with a learned decoder.
+**表示对齐与自动编码器.** REPA :cite:`Yu.Kwak.Jang.ea.2025` 加速潜 DiT 的训练，方法是让中间隐藏状态与预训练视觉编码器对齐。Deep Compression Autoencoders（DC-AE）:cite:`Chen.Cai.Chen.ea.2025` 在空采样上实现了 $8\times$ 以上的下采样，而表示自动编码器 :cite:`Zheng.Ma.Tong.ea.2026` 将冻结的语义编码器（如 DINO）与学习解码器配对。
 
-**Video generation.** Video diffusion models apply 3D spatiotemporal autoencoders and factorized or joint attention over space and time :cite:`Ho.Salimans.Gritsenko.ea.2022,Blattmann.Dockhorn.Kulal.ea.2023,Polyak.Zohar.Brown.ea.2024`.
+**视频生成.** 视频扩散模型应用 3D 时空自编码器，并在空间与时间上使用因式分解或联合注意力 :cite:`Ho.Salimans.Gritsenko.ea.2022,Blattmann.Dockhorn.Kulal.ea.2023,Polyak.Zohar.Brown.ea.2024`。
 
-## Few-Step Generation
+## 少步生成
 
-**Progressive and guidance distillation.** Progressive distillation :cite:`Salimans.Ho.2022` iteratively halves the step count of a teacher and introduced $\mathbf{v}$-prediction for numerical stability at low SNR. :citet:`Meng.Rombach.Gao.ea.2023` distill classifier-free guidance into a single pass conditioned on the guidance scale $\gamma$.
+**渐进与引导蒸馀.** Progressive distillation :cite:`Salimans.Ho.2022` 迭代地减半教师的步数，并为低 SNR 下的数值稳定引入了 $\mathbf{v}$-预测。:citet:`Meng.Rombach.Gao.ea.2023` 把分类器自由引导蒸馀为一个以引导尺度 $\gamma$ 为条件的单步过程。
 
-**Consistency and flow maps at scale.** Improved consistency training (iCT) :cite:`Song.Dhariwal.2024` removes the teacher in discrete time, while sCM :cite:`Lu.Song.2025` stabilizes continuous-time consistency training at ImageNet scale using trigonometric paths and tangent normalization. Improved MeanFlow :cite:`Geng.Lu.Wu.ea.2026` regresses directly onto instantaneous velocities, and :citet:`Boffi.Albergo.VandenEijnden.2025` analyze self-distillation across Eulerian, Lagrangian, and compositional flow-map identities.
+**一致性与流映射的规模.** 改进的一致性训练（iCT）:cite:`Song.Dhariwal.2024` 在离散时间中移除教师，而 sCM :cite:`Lu.Song.2025` 使用三角路径与切线归一化，在 ImageNet 规模上稳定连续时间的一致性训练。改进的 MeanFlow :cite:`Geng.Lu.Wu.ea.2026` 直接对瞬时速度进行回归，而 :citet:`Boffi.Albergo.VandenEijnden.2025` 分析了欧拉、拉格朗日与组合流映射恒等式的自蒸馀。
 
-## Discrete Diffusion
+## 离散扩散
 
-**Alternative kernels and remasking.** Discrete flow matching :cite:`Gat.Remez.Shaul.ea.2024` formulates discrete generation via probability paths on the simplex. Uniform corruption kernels allow tokens to be revised at any step, and :citet:`Sahoo.Deschenaux.Gokaslan.ea.2025` connect uniform discrete diffusion to thresholded Gaussian diffusion. ReMDM :cite:`Wang.Schiff.Sahoo.ea.2025` introduces remasking into absorbing diffusion, and :citet:`Kim.Shah.Kontonis.ea.2025` demonstrate the strong effect of confidence-ordered unmasking on reasoning tasks such as Sudoku.
+**替代核与重新掩码.** 离散流匹配 :cite:`Gat.Remez.Shaul.ea.2024` 通过单纯形上的概率路径来形式化离散生成。均匀腐蚀核允许在任意步骤修订 token，而 :citet:`Sahoo.Deschenaux.Gokaslan.ea.2025` 把均匀离散扩散与阈值化高斯扩散联系起来。ReMDM :cite:`Wang.Schiff.Sahoo.ea.2025` 把重新掩码引入吸收扩散，而 :citet:`Kim.Shah.Kontonis.ea.2025` 演示了置信度有序未掩码化在数独等推理任务上的强效果。
 
-**Diffusion language models.** LLaDA :cite:`Nie.Zhu.You.ea.2025` trains an 8B masked diffusion language model from scratch, while Dream :cite:`Ye.Xie.Zheng.ea.2025` initializes from an autoregressive checkpoint. Block diffusion :cite:`Arriola.Gokaslan.Chiu.ea.2025` combines autoregressive generation across blocks with parallel diffusion within blocks, and Fast-dLLM :cite:`Wu.Zhang.Xue.ea.2026` adds KV-cache reuse (:numref:`sec_kv-cache`). :citet:`Zheng.Chen.Mao.ea.2025` caution that 32-bit Gumbel-max sampling artificially lowers the sampling temperature, which makes reported generative perplexity look better than it is, at the cost of sample entropy.
+**扩散语言模型.** LLaDA :cite:`Nie.Zhu.You.ea.2025` 从头训练一个 8B 的掩码扩散语言模型，而 Dream :cite:`Ye.Xie.Zheng.ea.2025` 从自回归检查点初始化。Block diffusion :cite:`Arriola.Gokaslan.Chiu.ea.2025` 把块跨块的自回归生成与块内的并行扩散结合，而 Fast-dLLM :cite:`Wu.Zhang.Xue.ea.2026` 增加了 KV-cache 复用（:numref:`sec_kv-cache`）。:citet:`Zheng.Chen.Mao.ea.2025` 警告，32 位 Gumbel-max 采样人为降低了采样温度，这让报告的生成困惑度看起来更好，却以样本熵为代价。
 
-## Post-Training and Applications Beyond Vision and Text
+## 后训练与视觉、文本之外的应用
 
-**Reinforcement learning and preference optimization.** DDPO :cite:`Black.Janner.Du.ea.2024` and Flow-GRPO :cite:`Liu.Liu.Liang.ea.2025` apply policy-gradient updates (:numref:`sec_rl_sequences`) to the stochastic reverse transitions of diffusion and flow models. Diffusion-DPO :cite:`Wallace.Dang.Rafailov.ea.2024` adapts direct preference optimization by substituting the diffusion ELBO for the intractable model log-likelihood.
+**强化学习与偏好优化.** DDPO :cite:`Black.Janner.Du.ea.2024` 与 Flow-GRPO :cite:`Liu.Liu.Liang.ea.2025` 将策略梯度更新（:numref:`sec_rl_sequences`）应用于扩散与流匹配模型的随机逆转变。Diffusion-DPO :cite:`Wallace.Dang.Rafailov.ea.2024` 用扩散的 ELBO 替换难处理的模型对数似然，从而适配直接偏好优化。
 
-**Audio, robotics and proteins.** DiffWave :cite:`Kong.Ping.Huang.ea.2021` applies diffusion to raw audio waveforms. Diffusion policies :cite:`Chi.Feng.Du.ea.2023` model multimodal robot action trajectories conditioned on visual observations, avoiding the mode-averaging failure of direct MSE policy regression. Multimodal protein models :cite:`Campbell.Yim.Barzilay.ea.2024` jointly diffuse continuous 3D atomic coordinates and discrete amino-acid sequences.
+**音频、机器人与蛋白质.** DiffWave :cite:`Kong.Ping.Huang.ea.2021` 将扩散应用于原始音频波形。扩散策略 :cite:`Chi.Feng.Du.ea.2023` 建模受视觉观察条件化的多模态机器人动作轨迹，避免直接 MSE 策略回归的模式平均失败。多模态蛋白模型 :cite:`Campbell.Yim.Barzilay.ea.2024` 联合扩散连续 3D 原子坐标与离散氨基酸序列。
 
 [Discussions](https://d2l.discourse.group/t/36894)

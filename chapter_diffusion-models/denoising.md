@@ -1,9 +1,9 @@
-# Denoising and the Score
+# 去噪与得分
 :label:`sec_diffusion-denoising`
 
-A network trained by squared error learns the conditional expectation of its target given its input (:numref:`sec_gan_beyond`). When we corrupt a clean data point $\mathbf{x}_0 \sim p$ with isotropic Gaussian noise $\sigma \boldsymbol\epsilon$ to form $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma \boldsymbol\epsilon$, the optimal least-squares denoiser is therefore the posterior mean $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$. By *Tweedie's formula* :cite:`Robbins.1956,Miyasawa.1961,Efron.2011`, this posterior mean is directly determined by the gradient of the log-density of the noised data, $\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$, known as the *score* function. Moreover, :citet:`Vincent.2011` showed that regressing a network onto the score of the Gaussian perturbation kernel fits $\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$ without requiring access to the underlying data density $p$.
+用平方误差训练的网络，学到的是给定输入时目标的条件期望（:numref:`sec_gan_beyond`）。当我们用各向同性高斯噪声 $\sigma \boldsymbol\epsilon$ 破坏干净数据点 $\mathbf{x}_0 \sim p$，得到 $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma \boldsymbol\epsilon$ 时，最优的最小二乘去噪器就是后验均值 $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$。由 *Tweedie 公式* :cite:`Robbins.1956,Miyasawa.1961,Efron.2011`，这个后验均值直接由含噪数据的对数密度梯度 $\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$ 决定，该梯度被称为*得分*函数。此外，:citet:`Vincent.2011` 证明，把网络回归到高斯扰动核的得分上，就能拟合 $\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$，而无需获知底层数据密度 $p$。
 
-Learning the score rather than the density itself sidesteps the intractable normalizing constant required by energy-based models, while still providing the vector field needed to generate samples via gradient-based MCMC such as Langevin dynamics. In this section, we first introduce a two-dimensional Gaussian mixture on which the density, score, and posterior mean are exact at every noise level. We use this benchmark to verify Tweedie's formula, examine why a score model trained at any single noise level $\sigma$ cannot simultaneously resolve local mode structure and global mode weights, and finally apply single-level denoising to Fashion-MNIST images.
+学习得分而非密度本身，绕开了基于能量的模型所必需的、难以处理的归一化常数，同时仍提供了通过基于梯度的 MCMC（如 Langevin 动力学）生成样本所需的向量场。本节先引入一个二维高斯混合模型，其密度、得分和后验均值在任意噪声水平下都有精确解。我们用这个基准验证 Tweedie 公式，考察为何在任一单一噪声水平 $\sigma$ 下训练的得分模型无法同时分辨局部模式结构与全局模式权重，最后把单水平去噪应用于 Fashion-MNIST 图像。
 
 ```{.python .input #denoising-denoising-score-matching}
 %%tab pytorch
@@ -31,11 +31,11 @@ from d2l import jax as d2l
 torch.set_float32_matmul_precision('high')  # tf32 matmuls on tensor cores
 ```
 
-## The Running Example
+## 贯穿全章的例子
 
-We want one distribution on which every quantity of the chapter is exact at every noise level, so that each learned field and sampler can be checked against the truth. A mixture of Gaussians in the plane will do. Ours has three components with means $(-2.5, -1.5)$, $(2.5, -1.5)$ and $(0, 2.5)$, mixture weights $\pi_k = 0.5, 0.3, 0.2$, and a common standard deviation $s = 0.5$ per coordinate. The modes are far apart compared with their width, so the density has deep valleys between them, and the unequal weights give a sampler something to get wrong.
+我们希望找一个分布，使本章的每个量在任意噪声水平下都精确可解，这样每个学出的场和采样器都能与真值对照检验。平面上的高斯混合就可以胜任。我们的混合有三个分量，均值分别为 $(-2.5, -1.5)$、$(2.5, -1.5)$ 和 $(0, 2.5)$，混合权重 $\pi_k = 0.5, 0.3, 0.2$，每个坐标上共同的标准差 $s = 0.5$。各模式之间的距离远大于其宽度，因此密度在模式之间形成深谷；而不相等的权重则给采样器提供了犯错的机会。
 
-The *score* of a density $p$ is the gradient of its logarithm, $\nabla \log p(\mathbf{x})$, a vector field that points in the direction in which the density grows fastest. For the mixture $p(\mathbf{x}) = \sum_k \pi_k\, \mathcal{N}(\mathbf{x}; \boldsymbol\mu_k, s^2\mathbf{I})$ it reads
+密度 $p$ 的*得分*是其对数的梯度 $\nabla \log p(\mathbf{x})$，这个向量场指向密度增长最快的方向。对于混合 $p(\mathbf{x}) = \sum_k \pi_k\, \mathcal{N}(\mathbf{x}; \boldsymbol\mu_k, s^2\mathbf{I})$，它写作
 
 $$
 \begin{aligned}
@@ -45,12 +45,12 @@ r_k(\mathbf{x}) &= \frac{\pi_k\, \mathcal{N}(\mathbf{x}; \boldsymbol\mu_k, s^2\m
 $$
 :eqlabel:`eq_diffusion-mixture-score`
 
-Each component pulls the point toward its own mean, and the pulls are averaged with the *responsibilities* $r_k(\mathbf{x})$, the posterior probabilities that $\mathbf{x}$ was drawn from component $k$ (:numref:`fig_diffusion-score-field`). The weights $\pi_k$ enter only through the responsibilities. Near a mode one responsibility is close to one whatever the weights are, so the weights change the score only in the valleys, where few points lie. The remark looks harmless, but it will decide what a score model can learn.
+每个分量都把点拉向自己的均值，这些拉力以*责任度* $r_k(\mathbf{x})$ 加权平均——即 $\mathbf{x}$ 来自分量 $k$ 的后验概率（:numref:`fig_diffusion-score-field`）。权重 $\pi_k$ 只通过责任度进入。在模式附近，无论权重如何，总有一个责任度接近 1，因此权重只在点迹稀少的谷地改变得分。这句话看似无关紧要，却决定了一个得分模型能学到什么。
 
-![The score is the gradient of the log-density. Left: a bimodal density in one dimension (top) and its score (bottom), zero at both modes and at the valley between them. Right: the running example, with its density as shaded contours and its score field as arrows that point toward the modes (arrow lengths clipped).](../img/mdl-diffusion-score-field.svg)
+![得分是对数密度的梯度。左：一维双峰密度（上）及其得分（下），在两个模式处以及它们之间的谷地处均为零。右：贯穿全章的例子，阴影等高线表示其密度，箭头表示其得分场并指向各模式（箭头长度经过截断）。](../img/mdl-diffusion-score-field.svg)
 :label:`fig_diffusion-score-field`
 
-Noise keeps a mixture of Gaussians a mixture of Gaussians. Adding Gaussian noise of standard deviation $\sigma$ to a draw adds $\sigma^2$ to the variance of each component, so $s^2$ becomes $s^2 + \sigma^2$, and the density, score and posterior mean have closed forms at every noise level. The class below evaluates all three; its argument `alpha`, a scale on the clean point, stays at one until the next section.
+噪声使高斯混合仍保持为高斯混合。给一个样本加上标准差为 $\sigma$ 的高斯噪声，会使每个分量的方差增加 $\sigma^2$，于是 $s^2$ 变为 $s^2 + \sigma^2$，密度、得分和后验均值在任意噪声水平下都有闭式解。下面的类计算这三者；其参数 `alpha` 是干净点上的缩放系数，直到下一节都保持为 1。
 
 ```{.python .input #denoising-the-running-example-1}
 %%tab pytorch
@@ -148,7 +148,7 @@ class GaussianMixture:  #@save
                 * (self.means + a * self.std ** 2 / var * r)).sum(1)
 ```
 
-Throughout the chapter, samplers on this mixture are judged by the same yardsticks: the mean negative log-likelihood of their points under the true density, and three numbers from `summary`. The *mode weights* count each point at its nearest mean. The *strays* are the fraction of points farther than $3s = 1.5$ from every mean. The *spread* is the mean squared distance of the remaining points to their nearest mean; since it ignores the strays, it can never exceed $(3s)^2 = 2.25$, and a sampler that is far too wide shows up mainly as strays.
+本章自始至终用同一套尺子评判这个混合上的采样器：其样本在真实密度下的平均负对数似然，以及 `summary` 给出的三个数。*模式权重*把每个点计入离它最近的均值。*离群点*是到所有均值的距离都超过 $3s = 1.5$ 的点的比例。*展布*是其余点到最近均值的均方距离；由于它忽略离群点，永远不会超过 $(3s)^2 = 2.25$，而过于分散的采样器主要表现为离群点。
 
 ```{.python .input #denoising-the-running-example-3}
 %%tab pytorch
@@ -188,9 +188,9 @@ def summary(self, x):
                 spread=round(float(near[inside].mean()), 3))
 ```
 
-To compare 2D point clouds visually alongside these numerical summaries,
-`scatter_panels` plots one or more sample sets side by side on shared axes
-(optionally overlaying a reference dataset `data` in light gray):
+为了把这些数值摘要与二维点云直观地并列比较，
+`scatter_panels` 在共享坐标轴上并排绘制一组或多组样本
+（可选地在上面叠加浅灰色的参考数据集 `data`）：
 
 ```{.python .input #denoising-the-running-example-2}
 %%tab pytorch, jax
@@ -209,7 +209,7 @@ def scatter_panels(samples, titles=None, data=None, lim=4.5,  #@save
     return axes[0]
 ```
 
-What should a perfect sampler print? The weights $0.5$, $0.3$ and $0.2$, up to sampling noise. In two dimensions the squared distance of a Gaussian draw from its mean is exponentially distributed with mean $2s^2 = 0.5$, so a fraction $e^{-(3s)^2/(2s^2)} = e^{-4.5} \approx 1\%$ of the points stray, and the spread of the rest is a little below $0.5$. We check this on 2,000 draws, the training set of the section's two-dimensional experiments.
+完美的采样器应该打印出什么？在抽样噪声允许的范围内，应当是 $0.5$、$0.3$ 和 $0.2$ 这几个权重。在二维中，高斯样本到其均值的平方距离服从均值为 $2s^2 = 0.5$ 的指数分布，因此有 $e^{-(3s)^2/(2s^2)} = e^{-4.5} \approx 1\%$ 的点成为离群点，其余点的展布略低于 $0.5$。我们在 2,000 个样本上验证这一点，它们正是本节二维实验的训练集。
 
 ```{.python .input #denoising-the-running-example-4}
 %%tab pytorch
@@ -228,17 +228,17 @@ print(mix.summary(data), f'NLL {mix.nll(data):.3f}')
 d2l.scatter_panels([data], ['2,000 draws']);
 ```
 
-The draws print what we predicted. These are the values every sampler on the mixture aims for. The negative log-likelihood needs a word of care. About $2.5$ nats per point is the entropy of the mixture: no density model scores fresh data lower on average, and the points of a correct sampler score about this much under $p$. For a sampler it is a target, not a bound to beat: points crowded at the modes score less, and points in the valleys more.
+样本打印出的结果正如我们预测。这就是这个混合上每个采样器追求的数值。负对数似然需要多说一句。每点约 $2.5$ nat 是该混合的熵：没有任何密度模型能让新数据的平均得分更低，而正确采样器的样本在 $p$ 下大约就是这样的得分。对采样器而言，这是一个要逼近的目标，而非需要超越的下界：挤在模式处的点得分更低，落在谷地的点得分更高。
 
-## The Optimal Denoiser
+## 最优去噪器
 
-The regression of the opening has two natural targets, the clean point and a vector that points to it. The identity that links their minimizers is the most important result of this section.
+开头的回归有两个自然的目标：干净点，以及指向它的向量。把二者的极小值联系起来的恒等式，是本节最重要的结果。
 
-### Noise and the Regression Target
+### 噪声与回归目标
 
-Pick a noise level $\sigma > 0$, draw a clean point $\mathbf{x}_0 \sim p$ and standard Gaussian noise $\boldsymbol\epsilon \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$, and form the noisy point $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma \boldsymbol\epsilon$. Its density $p_\sigma$ is the data density blurred by a Gaussian of width $\sigma$, positive and smooth everywhere even when $p$ is not. A denoiser $D$ is trained to minimize $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2$. Squared error is minimized by the conditional mean of the target given the input, the fact recalled at the start of this section (:numref:`sec_gan_beyond`), so the optimal denoiser is the *posterior mean* $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$: the average of the clean points that could have produced $\tilde{\mathbf{x}}$, each weighted by how likely it is to have done so.
+取一个噪声水平 $\sigma > 0$，抽取干净点 $\mathbf{x}_0 \sim p$ 和标准高斯噪声 $\boldsymbol\epsilon \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$，构成含噪点 $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma \boldsymbol\epsilon$。其密度 $p_\sigma$ 是数据密度被宽度为 $\sigma$ 的高斯模糊后的结果，即使 $p$ 不处处为正、不光滑，$p_\sigma$ 也处处为正且光滑。去噪器 $D$ 的训练目标是最小化 $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2$。平方误差由给定输入时目标的条件均值最小化——这是本节开头回顾的事实（:numref:`sec_gan_beyond`）——因此最优去噪器就是*后验均值* $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$：所有可能产生 $\tilde{\mathbf{x}}$ 的干净点的平均，每个点按其产生该含噪点的可能性加权。
 
-The same regression can aim at a different target. Given the clean point, the noisy point is Gaussian around it, and the score of this conditional density is
+同一个回归也可以瞄准另一个目标。给定干净点后，含噪点服从以它为中心的高斯分布，这个条件密度的得分为
 
 $$
 \nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0)
@@ -247,7 +247,7 @@ $$
 $$
 :eqlabel:`eq_diffusion-conditional-score`
 
-a vector pointing from the noisy point back to the clean one. *Denoising score matching* regresses a vector field $\mathbf{s}_{\boldsymbol\theta}$ onto it :cite:`Vincent.2011`:
+这是一个从含噪点指回干净点的向量。*去噪得分匹配*把向量场 $\mathbf{s}_{\boldsymbol\theta}$ 回归到它上面 :cite:`Vincent.2011`：
 
 $$
 \begin{aligned}
@@ -258,14 +258,14 @@ J_{\mathrm{DSM}}(\boldsymbol\theta)
 $$
 :eqlabel:`eq_diffusion-dsm`
 
-The minimizer is again a conditional mean, now of the conditional score, and Vincent's theorem identifies it: *the score of the noised data is the posterior mean of the conditional score*,
+极小值同样是一个条件均值，这次是条件得分的条件均值，Vincent 定理给出了它的身份：*含噪数据的得分就是条件得分的后验均值*，
 
 $$
 \mathbb{E}\Big[ -\frac{\boldsymbol\epsilon}{\sigma} \,\Big|\, \tilde{\mathbf{x}} \Big] = \nabla \log p_\sigma(\tilde{\mathbf{x}}).
 $$
 :eqlabel:`eq_diffusion-posterior-mean-score`
 
-The proof is two lines of Bayes' rule. The noisy density is the clean one blurred by the noise, $p_\sigma(\tilde{\mathbf{x}}) = \int p(\mathbf{x}_0)\, p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0)\, d\mathbf{x}_0$. Differentiate under the integral, write the gradient of the kernel as the kernel times the gradient of its logarithm, and divide by $p_\sigma(\tilde{\mathbf{x}})$:
+证明只需两行贝叶斯公式。含噪密度是干净密度被噪声模糊的结果，$p_\sigma(\tilde{\mathbf{x}}) = \int p(\mathbf{x}_0)\, p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0)\, d\mathbf{x}_0$。在积分号下求导，把核的梯度写成核乘以它的对数梯度，再除以 $p_\sigma(\tilde{\mathbf{x}})$：
 
 $$
 \begin{aligned}
@@ -274,20 +274,20 @@ $$
 \end{aligned}
 $$
 
-The fraction is Bayes' rule for the posterior $p(\mathbf{x}_0 \mid \tilde{\mathbf{x}})$, so the right-hand side is the posterior mean of the conditional score, which is :eqref:`eq_diffusion-posterior-mean-score`. Nothing in the two lines used that the noise is Gaussian; the conditions under which the gradient may move inside the integral are in :numref:`sec_mdl-denoising-score-matching`.
+这个分式正是后验 $p(\mathbf{x}_0 \mid \tilde{\mathbf{x}})$ 的贝叶斯公式，所以右边就是条件得分的后验均值，即 :eqref:`eq_diffusion-posterior-mean-score`。这两行都没有用到噪声是高斯的；梯度可以移入积分号的条件见 :numref:`sec_mdl-denoising-score-matching`。
 
-The regression on per-pair targets therefore fits the score of $p_\sigma$, which we never wrote down. This is the reason the chapter can train generators by regression at all: we cannot evaluate the score of the data, but we can evaluate the score of the noise we added ourselves.
+因此，对逐对目标的回归拟合出了我们从未写出的 $p_\sigma$ 的得分。这正是本章能够完全靠回归训练生成器的原因：我们无法计算数据的得分，但可以计算自己添加的噪声的得分。
 
-### Tweedie's Formula
+### Tweedie 公式
 
-The two regressions, onto the clean point and onto $-\boldsymbol\epsilon/\sigma$, have targets related by the map $\mathbf{x}_0 \mapsto (\mathbf{x}_0 - \tilde{\mathbf{x}})/\sigma^2$, which is affine once $\tilde{\mathbf{x}}$ is given, so their minimizers, two conditional means, are related by the same map. Solving for the posterior mean gives *Tweedie's formula* :cite:`Efron.2011`,
+两个回归的目标——干净点和 $-\boldsymbol\epsilon/\sigma$——由映射 $\mathbf{x}_0 \mapsto (\mathbf{x}_0 - \tilde{\mathbf{x}})/\sigma^2$ 联系；给定 $\tilde{\mathbf{x}}$ 后该映射是仿射的，所以两个极小值（两个条件均值）也由同一个映射联系。解出后验均值即得 *Tweedie 公式* :cite:`Efron.2011`，
 
 $$
 \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} + \sigma^2\, \nabla \log p_\sigma(\tilde{\mathbf{x}}).
 $$
 :eqlabel:`eq_diffusion-tweedie`
 
-The best denoiser takes one step of size $\sigma^2$ up the score of the noisy density (:numref:`fig_mdl-dyn-tweedie`). A denoiser, a score and a noise predictor are therefore three ways of writing one posterior mean:
+最优去噪器沿着含噪密度的得分向上迈出一步，步长为 $\sigma^2$（:numref:`fig_mdl-dyn-tweedie`）。因此，去噪器、得分和噪声预测器只是同一个后验均值的三种写法：
 
 $$
 \begin{aligned}
@@ -297,19 +297,19 @@ $$
 $$
 :eqlabel:`eq_diffusion-three-predictions`
 
-A network trained to output any one of the three gives the other two.
+训练一个网络输出其中任意一个，就得到了另外两个。
 
-The smallest case shows what the step does. Let the data be Gaussian, $\mathcal{N}(\boldsymbol\mu, v\mathbf{I})$. Then $p_\sigma = \mathcal{N}(\boldsymbol\mu, (v + \sigma^2)\mathbf{I})$ has the score $-(\tilde{\mathbf{x}} - \boldsymbol\mu)/(v + \sigma^2)$, and Tweedie's formula gives
+最简单的情形能说明这一步的作用。设数据服从高斯分布 $\mathcal{N}(\boldsymbol\mu, v\mathbf{I})$。此时 $p_\sigma = \mathcal{N}(\boldsymbol\mu, (v + \sigma^2)\mathbf{I})$ 的得分为 $-(\tilde{\mathbf{x}} - \boldsymbol\mu)/(v + \sigma^2)$，由 Tweedie 公式得
 
 $$
 \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \boldsymbol\mu + \frac{v}{v + \sigma^2}\, (\tilde{\mathbf{x}} - \boldsymbol\mu).
 $$
 
-The denoiser shrinks the noisy offset from the mean by the factor $v/(v + \sigma^2)$, and the posterior variance per coordinate is $v\sigma^2/(v + \sigma^2)$. With $v = s^2 = 0.25$ and $\sigma = 0.3$ the factor is $0.74$, and the squared error per coordinate falls from $\sigma^2 = 0.09$ to $0.066$. Away from the valleys the posterior mean of the running example is this shrinkage toward the nearest mean, so over the two coordinates of a point denoising should lower the squared error from $0.18$ to about $0.13$.
+去噪器把含噪点相对均值的偏移按因子 $v/(v + \sigma^2)$ 收缩，每个坐标上的后验方差为 $v\sigma^2/(v + \sigma^2)$。取 $v = s^2 = 0.25$、$\sigma = 0.3$ 时，该因子为 $0.74$，每个坐标的平方误差从 $\sigma^2 = 0.09$ 降到 $0.066$。在谷地之外，贯穿全章例子的后验均值正是这种朝最近均值的收缩，因此对一个点的两个坐标而言，去噪应把平方误差从 $0.18$ 降到约 $0.13$。
 
-### A Trained Score
+### 训练得到的得分
 
-Does a learned score reach this best denoiser? To find out we need a network, and the chapter uses one small MLP for all its two-dimensional experiments. Besides the point it reads sines and cosines of the noise level (from the next section on, of a time $t \in [0, 1]$ along a path from data to noise). Here the level is fixed and these features do nothing. From the next section on, one network serves every level and must tell nearby levels apart, so the frequencies run from 1 to 64 radians per unit of $t$, and the fastest features complete about ten periods on $[0, 1]$. The positional encodings of :numref:`sec_positional-information`, built for integer token positions in the thousands, would be nearly constant or linear on this interval. The few-step generators of :numref:`sec_diffusion-few-step` lower the frequencies again, for a reason given there.
+学出的得分能达到这个最优去噪器吗？为此需要一个网络，本章所有二维实验都用一个小型 MLP。除了点本身，它还读取噪声水平的正弦和余弦（从下一节起，读取的是沿数据到噪声路径上的时间 $t \in [0, 1]$）。这里噪声水平固定，这些特征不起作用。从下一节起，一个网络要服务所有水平，并区分相邻水平，因此频率范围从每单位 $t$ 1 到 64 弧度，最快的特征在 $[0, 1]$ 上完成约十个周期。:numref:`sec_positional-information` 的位置编码是为数千量级的整数词元位置设计的，在这个区间上几乎恒定或呈线性。:numref:`sec_diffusion-few-step` 的少步生成器又把频率降了下来，原因在那里给出。
 
 ```{.python .input #denoising-noise-and-the-regression-target}
 %%tab pytorch
@@ -366,7 +366,7 @@ class TimeMLP(nnx.Module):  #@save
         return self.body(self.inp(x) + self.embed(jnp.concatenate(feats, 1)))
 ```
 
-One training loop serves the whole chapter: Adam on a fresh minibatch with fresh noise at every step. It also keeps an exponential moving average (EMA) of the weights, which matters from :numref:`sec_diffusion-images` on; its docstring lists the other options.
+一个训练循环贯穿全章：每一步都在新的小批量上用新的噪声做 Adam 更新。它还维护权重的指数移动平均（EMA），从 :numref:`sec_diffusion-images` 起这一点变得重要；其他选项见其文档字符串。
 
 ```{.python .input #gaussian-paths-experiments-on-the-running-example}
 %%tab pytorch
@@ -440,7 +440,7 @@ def train_regression(model, loss_fn, batch_fn, num_steps, key, *,  #@save
     return model, ema.model, jnp.concatenate(losses)
 ```
 
-For the mixture, a network with two hidden layers of 128 units minimizes :eqref:`eq_diffusion-dsm` for 2,000 steps, each on 256 of the 2,000 training points with fresh noise, and we keep the trained score as a function of the point alone.
+对这个混合，一个含两层、每层 128 个单元隐藏层的网络在 :eqref:`eq_diffusion-dsm` 上训练 2,000 步，每步从 2,000 个训练点中取 256 个并重新加噪；我们保留训练好的得分，作为仅关于点的函数。
 
 ```{.python .input #denoising-noise-and-the-regression-target-1}
 %%tab pytorch
@@ -478,7 +478,7 @@ def fit_score(data, sigma, seed=1, num_steps=2000):
     return lambda x: net(x, jnp.full((len(x),), sigma))
 ```
 
-At $\sigma = 0.3$ we noise 20,000 fresh points and compare three guesses of the clean point: the noisy point itself, the exact posterior mean, and Tweedie's step with the trained score.
+在 $\sigma = 0.3$ 下，我们给 20,000 个新点加噪，并比较对干净点的三种猜测：含噪点本身、精确后验均值，以及用训练得分做的 Tweedie 步。
 
 ```{.python .input #denoising-tweedie-s-formula}
 %%tab pytorch
@@ -505,13 +505,13 @@ for name, x0_hat in (('noisy point', xt), ('posterior mean', exact),
     print(f'{name}: squared error {((x0_hat - x0) ** 2).sum(1).mean():.4f}')
 ```
 
-The exact posterior mean lowers the squared error from $0.18$ to about $0.13$, as the Gaussian case predicted, and Tweedie's step with the trained score comes within about one percent of it. After 2,000 steps on 2,000 points the network is a nearly optimal denoiser, and therefore a usable score.
+正如高斯情形所预测，精确后验均值把平方误差从 $0.18$ 降到约 $0.13$，而用训练得分做的 Tweedie 步与之相差约百分之一。在 2,000 个点上训练 2,000 步后，这个网络已接近最优去噪器，因而也是一个可用的得分。
 
-As a score it is a little less good than that sounds. The score enters the denoiser multiplied by $\sigma^2 = 0.09$, and in expectation the excess error of Tweedie's step over the posterior mean is exactly $\sigma^4$ times the mean squared error of the score; the cross term vanishes because the error of the posterior mean averages to zero given $\tilde{\mathbf{x}}$. The gap of about $0.001$ thus stands for a score error $\tfrac12\mathbb{E}\|\hat{\mathbf{s}} - \nabla \log p_\sigma\|^2$ of about $0.06$. A denoiser can look nearly perfect while its score is visibly off, and the score is what a sampler follows.
+但作为得分，它没有听上去那么好。得分进入去噪器时乘以 $\sigma^2 = 0.09$，而期望意义上，Tweedie 步相对于后验均值的额外误差恰好是得分均方误差的 $\sigma^4$ 倍；交叉项消失，是因为给定 $\tilde{\mathbf{x}}$ 后后验均值的误差均值为零。因此约 $0.001$ 的差距对应着约 $0.06$ 的得分误差 $\tfrac12\mathbb{E}\|\hat{\mathbf{s}} - \nabla \log p_\sigma\|^2$。去噪器看起来可以近乎完美，而其得分却明显有偏；采样器跟随的正是得分。
 
-### Scores and Normalizers
+### 得分与归一化项
 
-Why learn a score rather than a density? A network with a scalar output $E_{\boldsymbol\theta}$, called the *energy*, defines a density through an *energy-based model*,
+为什么要学习得分而不是密度？一个输出标量的网络 $E_{\boldsymbol\theta}$（称为*能量*）通过*基于能量的模型*定义一个密度：
 
 $$
 p_{\boldsymbol\theta}(\mathbf{x}) = \frac{\exp(-E_{\boldsymbol\theta}(\mathbf{x}))}{Z_{\boldsymbol\theta}},
@@ -520,28 +520,28 @@ Z_{\boldsymbol\theta} = \int \exp(-E_{\boldsymbol\theta}(\mathbf{x}))\, d\mathbf
 $$
 :eqlabel:`eq_diffusion-ebm`
 
-The normalizer is what makes learning meaningful: since the total mass is fixed, raising the density on the training points lowers it elsewhere. Unfortunately $Z_{\boldsymbol\theta}$ is an integral over the whole input space that changes with every update, and the gradient of the log-likelihood contains $\nabla_{\boldsymbol\theta} \log Z_{\boldsymbol\theta} = -\mathbb{E}_{p_{\boldsymbol\theta}}[\nabla_{\boldsymbol\theta} E_{\boldsymbol\theta}]$, an expectation that has to be estimated by sampling from the model, in practice with a Markov chain. The score does not see $Z_{\boldsymbol\theta}$ at all, because $Z_{\boldsymbol\theta}$ does not depend on $\mathbf{x}$: $\nabla_{\mathbf{x}} \log p_{\boldsymbol\theta} = -\nabla_{\mathbf{x}} E_{\boldsymbol\theta}$.
+归一化项使学习有了意义：总质量固定，因此在训练点上抬高密度就会降低其他地方的密度。遗憾的是，$Z_{\boldsymbol\theta}$ 是遍及整个输入空间的积分，每次更新都会变化，而对数似然的梯度含有 $\nabla_{\boldsymbol\theta} \log Z_{\boldsymbol\theta} = -\mathbb{E}_{p_{\boldsymbol\theta}}[\nabla_{\boldsymbol\theta} E_{\boldsymbol\theta}]$，这个期望必须通过对模型采样来估计，实践中要用马尔可夫链。得分则完全看不到 $Z_{\boldsymbol\theta}$，因为 $Z_{\boldsymbol\theta}$ 不依赖 $\mathbf{x}$：$\nabla_{\mathbf{x}} \log p_{\boldsymbol\theta} = -\nabla_{\mathbf{x}} E_{\boldsymbol\theta}$。
 
-A field $\mathbf{s}$ is compared with the data by the *Fisher divergence*, the mean squared distance between the two fields where the data lie:
+把场 $\mathbf{s}$ 与数据比较的指标是*Fisher 散度*，即数据所在处两个场之间的均方距离：
 
 $$
 D_{\mathrm{F}}(p, \mathbf{s}) = \tfrac12\, \mathbb{E}_{\mathbf{x} \sim p} \big\| \mathbf{s}(\mathbf{x}) - \nabla \log p(\mathbf{x}) \big\|^2.
 $$
 :eqlabel:`eq_diffusion-esm`
 
-It contains the unknown data score, which *Hyvärinen's identity* :cite:`Hyvarinen.2005` removes by integration by parts: up to a constant, $D_{\mathrm{F}}$ equals $\mathbb{E}_{p}[\tfrac12\|\mathbf{s}\|^2 + \nabla \cdot \mathbf{s}]$, an average over data with no normalizer and no chain (:numref:`sec_mdl-score-matching`). Its second term, $\nabla \cdot \mathbf{s}$, the trace of the Jacobian of $\mathbf{s}$, costs one backward pass per input dimension, too many for images. Denoising removes that cost as well: by Vincent's theorem, :eqref:`eq_diffusion-dsm` is the Fisher divergence to $p_\sigma$ up to a constant.
+它含有未知的数据得分，而 *Hyvärinen 恒等式* :cite:`Hyvarinen.2005` 通过分部积分把它消掉：相差一个常数，$D_{\mathrm{F}}$ 等于 $\mathbb{E}_{p}[\tfrac12\|\mathbf{s}\|^2 + \nabla \cdot \mathbf{s}]$，这是对数据求的平均，既不需要归一化项也不需要马尔可夫链（:numref:`sec_mdl-score-matching`）。其中第二项 $\nabla \cdot \mathbf{s}$ 是 $\mathbf{s}$ 的 Jacobian 的迹，每个输入维度要一次反向传播，对图像来说代价过高。去噪也消除了这一代价：由 Vincent 定理，:eqref:`eq_diffusion-dsm` 就是相差一个常数的、到 $p_\sigma$ 的 Fisher 散度。
 
-## Limits of a Single Noise Level
+## 单一噪声水平的局限
 
-A denoiser trained at one noise level gives the score of one blurred distribution, $p_\sigma$. To sample $p$ we want the score of $p$, so the first question is which $\sigma$ to choose.
+在单一噪声水平上训练的去噪器给出的是一个模糊分布 $p_\sigma$ 的得分。要从 $p$ 采样，我们需要 $p$ 的得分，所以第一个问题是该选哪个 $\sigma$。
 
-### Choosing the Noise Level
+### 噪声水平的选择
 
-A small noise level has two problems. The first is statistical. For data with a smooth density, such as the running example, the target $-\boldsymbol\epsilon/\sigma$ grows like $1/\sigma$ while the score it averages to stays bounded, so at small $\sigma$ the target is mostly noise and the network fits it poorly. Even the exact score leaves the variance of the target around its conditional mean in the loss, and in $d$ dimensions this floor grows like $d/\sigma^2$ as $\sigma$ shrinks (:numref:`sec_mdl-denoising-score-matching`). A denoising loss that levels off well above zero is therefore no sign of a bad network.
+噪声水平小有两个问题。第一个是统计上的。对于密度光滑的数据（如贯穿全章的例子），目标 $-\boldsymbol\epsilon/\sigma$ 按 $1/\sigma$ 增长，而它所平均到的得分却保持有界，因此在 $\sigma$ 很小时目标主要是噪声，网络拟合得很差。即使是精确得分，损失中仍留有目标围绕其条件均值的方差；在 $d$ 维中，随着 $\sigma$ 缩小，这个下界按 $d/\sigma^2$ 增长（:numref:`sec_mdl-denoising-score-matching`）。因此，去噪损失停在一个远高于零的水平，并不是网络不好的迹象。
 
-The second problem matters most for images, which are believed to lie near a low-dimensional set inside pixel space :cite:`Bengio.Courville.Vincent.2013`. Let us take the extreme case of data on a line in the plane. Noise thickens the line into a band across which $p_\sigma$ is a Gaussian of variance $\sigma^2$, so the score across the band is $-\tilde{x}_2/\sigma^2$ at distance $\tilde{x}_2$ from the line (Exercise :exref:`ex_denoising-data-on-a-line`). Its slope, $-1/\sigma^2$, grows without bound as $\sigma \to 0$. Across the band the target $-\epsilon_2/\sigma$ equals this score exactly, so the trouble is not noise there: the network must represent a field that turns into a cliff across the data set, while along it the targets are mostly noise.
+第二个问题对图像最为要紧：人们认为图像位于像素空间中一个低维集合附近 :cite:`Bengio.Courville.Vincent.2013`。考虑平面中数据落在一条直线上的极端情形。噪声把这条线加粗成一个带，带内的 $p_\sigma$ 是方差为 $\sigma^2$ 的高斯，因此在距直线 $\tilde{x}_2$ 处，跨带的得分为 $-\tilde{x}_2/\sigma^2$（练习 :exref:`ex_denoising-data-on-a-line`）。其斜率 $-1/\sigma^2$ 随 $\sigma \to 0$ 无界增长。在带内，目标 $-\epsilon_2/\sigma$ 恰好等于这个得分，所以麻烦不在噪声：网络必须表示一个在横穿数据集时变成悬崖的场，而沿数据集方向目标却主要是噪声。
 
-A large noise level has the opposite problem. The regression is well conditioned, but its answer is the score of $p_\sigma$, not of $p$. For one Gaussian component $\mathcal{N}(\boldsymbol\mu, s^2\mathbf{I})$ in $d$ dimensions the two scores are $-(\mathbf{x} - \boldsymbol\mu)/(s^2 + \sigma^2)$ and $-(\mathbf{x} - \boldsymbol\mu)/s^2$, and averaging the squared norm of their difference over $p$ gives the bias
+噪声水平大则问题相反。回归条件良好，但答案是 $p_\sigma$ 的得分，而不是 $p$ 的。对 $d$ 维中的单个高斯分量 $\mathcal{N}(\boldsymbol\mu, s^2\mathbf{I})$，两个得分分别是 $-(\mathbf{x} - \boldsymbol\mu)/(s^2 + \sigma^2)$ 和 $-(\mathbf{x} - \boldsymbol\mu)/s^2$，在 $p$ 下对两者之差的范数平方取平均，得到偏差
 
 $$
 \begin{aligned}
@@ -550,9 +550,9 @@ $$
 \end{aligned}
 $$
 
-The bias grows like $\sigma^4$ at first. For $s = 0.5$ and $d = 2$ it is $0.0004$ at $\sigma = 0.05$, $0.28$ at $\sigma = 0.3$ and $2.6$ at $\sigma = 1$, and the well-separated mixture has nearly the same values. Divided by the size of the clean score, $\tfrac12 \mathbb{E}_p\|\nabla \log p\|^2 = d/(2s^2)$, it becomes $(\sigma^2/(s^2 + \sigma^2))^2$, which depends only on $\sigma/s$. The smoothed score stays within $10\%$ of the clean one, in root-mean-square terms, while $\sigma < s/3 \approx 0.17$, so we should expect the bias to start to matter near there.
+偏差起初按 $\sigma^4$ 增长。对 $s = 0.5$、$d = 2$，在 $\sigma = 0.05$ 时为 $0.0004$，$\sigma = 0.3$ 时为 $0.28$，$\sigma = 1$ 时为 $2.6$；分离良好的混合也几乎取相同的值。除以干净得分的大小 $\tfrac12 \mathbb{E}_p\|\nabla \log p\|^2 = d/(2s^2)$ 后，它变成 $(\sigma^2/(s^2 + \sigma^2))^2$，只依赖于 $\sigma/s$。按均方根衡量，只要 $\sigma < s/3 \approx 0.17$，平滑后的得分与干净得分的差距就在 $10\%$ 以内，因此可以预期偏差大约在附近开始起作用。
 
-Between the two problems there should be a best level. We train a network at each of seven levels from $0.05$ to $1$, with two seeds, and estimate the Fisher divergence :eqref:`eq_diffusion-esm` of each from the clean score on 20,000 test points, next to the bias of the exact smoothed score.
+在这两个问题之间应当存在一个最佳水平。我们在 $0.05$ 到 $1$ 之间的七个水平上各训练一个网络，各用两个随机种子，并在 20,000 个测试点上估计每个网络相对于干净得分的 Fisher 散度 :eqref:`eq_diffusion-esm`，同时列出精确平滑得分的偏差。
 
 ```{.python .input #denoising-the-loss-floor-and-the-noise-level}
 %%tab pytorch
@@ -598,13 +598,13 @@ d2l.plot(sigmas, [*learned.values(), bias], 'sigma',
          + ['exact score of p_sigma'])
 ```
 
-The learned error traces a U. To the right it follows the bias line, within about $0.1$ from $\sigma = 0.5$ on: the networks fit their blurred targets well, and the targets are wrong. To the left it rises again although the bias vanishes, because the targets are mostly noise, and the second seed changes some errors there by half or more. The best level lies between $\sigma = 0.1$ and $0.2$, a fifth to two fifths of the component width and around the $s/3$ of the bias rule, at an error of about $0.15$ to $0.25$. That is the rule for a single level: measure $\sigma$ in units of the scale of the data, and take it as small as the network can still fit.
+学出的误差呈 U 形。右侧它沿着偏差线走，从 $\sigma = 0.5$ 起相差约 $0.1$ 以内：网络很好地拟合了模糊后的目标，而目标本身是错的。左侧偏差虽然消失，误差却再次上升，因为目标主要是噪声，第二个种子在那里的一些误差相差一半甚至更多。最佳水平位于 $\sigma = 0.1$ 与 $0.2$ 之间，相当于分量宽度的五分之一到五分之二，也在偏差法则给出的 $s/3$ 附近，误差约为 $0.15$ 到 $0.25$。这就是单一水平的经验法则：用数据尺度为单位度量 $\sigma$，并在网络仍能拟合的前提下尽量取小。
 
-### Blindness to Mode Weights
+### 对模式权重的盲视
 
-An error of $0.2$ in the Fisher divergence sounds small, but small compared with what? Compare the running example with its equal-weight copy. A model with these wrong weights loses $0.07$ nats of likelihood per point, their Kullback--Leibler divergence. Its score, however, differs from the true one only through the responsibilities in :eqref:`eq_diffusion-mixture-score`, which differ only in the valleys, where $p$ is nearly zero, so the Fisher divergence, an average under $p$, barely sees the difference.
+Fisher 散度中 $0.2$ 的误差听起来很小，但相对于什么算小？把贯穿全章的例子与它的等权重版本比较。权重错误的模型每点损失 $0.07$ nat 的似然，即二者的 Kullback--Leibler 散度。然而它的得分只有在 :eqref:`eq_diffusion-mixture-score` 中的责任度上与真实得分不同，而这些责任度只在 $p$ 近乎为零的谷地里有差别，所以作为 $p$ 下平均的 Fisher 散度几乎看不到差异。
 
-We compute both divergences by quadrature on a $721 \times 721$ grid rather than by sampling, because the Fisher integrand lives in the valleys, where few Monte Carlo draws land, and then repeat the comparison with both mixtures blurred by the same noise.
+我们在 $721 \times 721$ 网格上用数值积分而非采样来计算两种散度，因为 Fisher 散度的被积函数集中在谷地，而蒙特卡洛抽样很少落到那里；随后在两种混合都被同一噪声模糊的情况下重复这一比较。
 
 ```{.python .input #denoising-blindness-to-mode-weights}
 %%tab pytorch
@@ -636,16 +636,16 @@ for sigma in (0.0, 0.5, 1.0):
     print(f'sigma = {sigma}: Fisher divergence {fisher:.1e}, KL {kl:.3f} nats')
 ```
 
-Between the clean mixtures the Fisher divergence is about $10^{-5}$, four orders of magnitude below the errors of the trained networks, none of which fell below $0.1$, while the KL divergence is $0.07$ nats. A score model trained near the clean data therefore cannot learn the weights: a field with the wrong weights fits as well as one with the right weights (:numref:`sec_mdl-fisher-divergence`; Exercise :exref:`ex_mdl-divergences-distances-score-blindness` of :numref:`sec_mdl-scores`). A score can be excellent near the data and still know nothing about how often each mode occurs.
+在干净的混合之间，Fisher 散度约为 $10^{-5}$，比训练网络的误差低四个数量级——没有一个网络的误差低于 $0.1$——而 KL 散度为 $0.07$ nat。因此，在干净数据附近训练的得分模型学不到权重：权重错误的场与权重正确的场合合得一样好（:numref:`sec_mdl-fisher-divergence`；:numref:`sec_mdl-scores` 的练习 :exref:`ex_mdl-divergences-distances-score-blindness`）。一个得分可以在数据附近非常出色，却对每种模式出现的频率一无所知。
 
-Noise makes the weights visible. As $\sigma$ grows, the components spread into the valleys (:numref:`fig_diffusion-noise-ladder`), the responsibilities differ where $p_\sigma$ has mass, and the Fisher divergence rises to about $10^{-3}$ at $\sigma = 0.5$ and $10^{-2}$ at $\sigma = 1$, while the KL divergence barely changes. Even at $\sigma = 1$ this Fisher divergence is more than ten times smaller than any error in the sweep, so noise alone does not make the weights easy to learn. What it changes first is that chains can cross the valleys.
+噪声让权重变得可见。随着 $\sigma$ 增大，各分量向谷地扩散（:numref:`fig_diffusion-noise-ladder`），责任度在 $p_\sigma$ 有质量的地方出现差异，Fisher 散度在 $\sigma = 0.5$ 时升到约 $10^{-3}$，在 $\sigma = 1$ 时升到 $10^{-2}$，而 KL 散度几乎不变。即使在 $\sigma = 1$，这个 Fisher 散度仍比扫描中的任何误差小十倍以上，所以单靠噪声并不会让权重变得容易学。它首先改变的是：链可以跨越谷地了。
 
-![The running example blurred by Gaussian noise of growing standard deviation $\sigma$; crosses mark the component means. As $\sigma$ grows, the valleys between the modes fill in, until at $\sigma = 2$ a single broad bump remains.](../img/mdl-diffusion-noise-ladder.svg)
+![贯穿全章的例子被标准差不断增大的高斯噪声模糊后的结果；叉号标出各分量的均值。随着 $\sigma$ 增大，模式之间的谷地被填平，直到 $\sigma = 2$ 时只剩一个宽阔的鼓包。](../img/mdl-diffusion-noise-ladder.svg)
 :label:`fig_diffusion-noise-ladder`
 
-### Sampling with a Score
+### 用得分采样
 
-A score is enough to draw samples, and the simplest way to do it is more than a century old. Paul Langevin wrote down an equation of this kind in 1908 for a particle in a fluid, pushed by a force and kicked at random by the molecules around it. In discrete form, *Langevin dynamics* starts from any point and repeats
+仅凭得分就足以抽取样本，而最简单的做法已有一个多世纪的历史。Paul Langevin 在 1908 年为流体中的粒子写下了这样一类方程：粒子受到力的推动，又被周围分子随机踢动。以离散形式，*Langevin 动力学*从任意点出发，反复执行
 
 $$
 \mathbf{x} \leftarrow \mathbf{x} + \frac{h}{2}\, \mathbf{s}(\mathbf{x}) + \sqrt{h}\, \boldsymbol\xi,
@@ -653,7 +653,7 @@ $$
 $$
 :eqlabel:`eq_diffusion-langevin`
 
-with a small step size $h$. The drift moves the point up the log-density, and the noise keeps it from collapsing onto a mode. In the continuous-time limit, $p$ is the stationary distribution whenever $\mathbf{s} = \nabla \log p$ (:numref:`sec_mdl-langevin-sampling`), and a chain run long enough forgets its start. The discrete update is slightly off: for a Gaussian of variance $v$ its stationary variance is $v/(1 - h/(4v))$, a five percent excess for our components at $h = 0.05$. Nothing in the update refers to a density, so any vector field can drive it, including a trained one that is not the gradient of anything.
+其中步长 $h$ 很小。漂移把点沿对数密度向上推，噪声则防止它坍缩到某个模式上。在连续时间极限下，只要 $\mathbf{s} = \nabla \log p$，$p$ 就是平稳分布（:numref:`sec_mdl-langevin-sampling`），运行足够长的链会忘记起点。离散更新略有偏差：对方差为 $v$ 的高斯，其平稳方差为 $v/(1 - h/(4v))$，在我们的分量上取 $h = 0.05$ 时会多出约百分之五。更新式中没有任何地方涉及密度，因此任何向量场都能驱动它，包括一个并非任何函数梯度的训练所得场。
 
 ```{.python .input #denoising-sampling-with-a-score}
 %%tab pytorch
@@ -675,9 +675,9 @@ def langevin(score_fn, x, step, num_steps, key):  #@save
     return jax.lax.scan(move, x, jax.random.split(key, num_steps))[0]
 ```
 
-We start 2,000 chains from $\mathcal{N}(\mathbf{0}, 9\mathbf{I})$, so that each mode receives about a third of them, and run 2,000 steps at $h = 0.05$ with five fields: the exact score of $p$; the exact scores of $p_\sigma$ at $\sigma = 1$ and at $\sigma = 0.3$, printed as `p_1` and `p_0.3`; and the two networks of the sweep trained at $\sigma = 0.3$, used as if they were the score of $p$. The exact field at $0.3$ is the one the networks were trained to imitate, so it tells us which of their behavior is the noise level's and which is their own.
+我们从 $\mathcal{N}(\mathbf{0}, 9\mathbf{I})$ 出发启动 2,000 条链，使每个模式大约分到三分之一，然后用五个场在 $h = 0.05$ 下运行 2,000 步：$p$ 的精确得分；$\sigma = 1$ 和 $\sigma = 0.3$ 时 $p_\sigma$ 的精确得分，打印为 `p_1` 和 `p_0.3`；以及扫描中在 $\sigma = 0.3$ 训练的两个网络，把它们当作 $p$ 的得分来用。$0.3$ 处的精确场正是网络被训练去模仿的对象，因此它能告诉我们，网络的行为哪些来自噪声水平，哪些是它们自己的。
 
-With the exact score of $p$, should the chains end with the weights $0.5$, $0.3$ and $0.2$? They should, if 2,000 steps are long enough for a chain to forget its start. The chains at $\sigma = 1$ should sample $p_\sigma$, whose components have variance $s^2 + \sigma^2 = 1.25$ per coordinate, five times that of $p$. The calculation for the perfect sampler, with $2 \cdot 1.25$ in place of $2s^2$, predicts $e^{-2.25/2.5} \approx 41\%$ strays and a spread near $1$, only about twice the data's.
+用 $p$ 的精确得分，链最终是否应当得到 $0.5$、$0.3$、$0.2$ 的权重？如果 2,000 步足够让链忘记起点，就应当如此。$\sigma = 1$ 的链应当采样 $p_\sigma$，其分量每个坐标的方差为 $s^2 + \sigma^2 = 1.25$，是 $p$ 的五倍。把完美采样器的计算中的 $2s^2$ 换成 $2 \cdot 1.25$，可预测约 $e^{-2.25/2.5} \approx 41\%$ 的离群点和接近 $1$ 的展布，仅为数据的两倍左右。
 
 ```{.python .input #denoising-sampling-with-a-score-1}
 %%tab pytorch
@@ -714,15 +714,15 @@ for name, x in zip(fields, samples):
 d2l.scatter_panels(samples, list(fields), data=data, size=2.3);
 ```
 
-The exact score of $p$ drives every chain into a mode with the right local spread, but the mode weights remain at their initial values ($\approx 1/3$ each). Because the valleys between modes lie 10 to 12 nats above the modes in $-\log p$, the expected Kramers escape time is on the order of $10^6$ steps at $h = 0.05$ (Exercise :exref:`ex_denoising-escaping-mode`); 2,000 steps cannot mix across modes. Conversely, at $\sigma = 1$ the noise fills the valleys, allowing the chains to mix and recover the true weights ($0.5, 0.3, 0.2$), but they sample the wide distribution $p_1$ (with component variance $s^2 + \sigma^2 = 1.25$, yielding $\approx 41\%$ strays and a spread near $1$).
+$p$ 的精确得分把每条链都驱入某个模式，局部展布正确，但模式权重仍停留在初始值（各约 $1/3$）。因为在 $-\log p$ 下，模式之间的谷地比模式高 10 到 12 nat，在 $h = 0.05$ 时预期的 Kramers 逃逸时间约为 $10^6$ 步（练习 :exref:`ex_denoising-escaping-mode`）；2,000 步不足以实现跨模式混合。反过来，在 $\sigma = 1$ 时噪声填平了谷地，链得以混合并恢复真实权重（$0.5, 0.3, 0.2$），但它们采样的是宽分布 $p_1$（分量方差 $s^2 + \sigma^2 = 1.25$，产生约 $41\%$ 的离群点和接近 $1$ 的展布）。
 
-The networks trained at $\sigma = 0.3$ approximate the score of $p_{0.3}$ (component variance $0.34$, $\approx 4\%$ strays, and spread $\approx 0.6$). Although the exact score of $p_{0.3}$ barely mixes across its 7-to-9-nat barriers in 2,000 steps (shifting the heaviest mode by at most $0.03$), the learned networks move more mass between modes because their approximation errors in the data-sparse valleys create artificial drift channels.
+在 $\sigma = 0.3$ 训练的网络近似的是 $p_{0.3}$ 的得分（分量方差 $0.34$、约 $4\%$ 离群点、展布约 $0.6$）。虽然 $p_{0.3}$ 的精确得分在 2,000 步内几乎无法越过其 7 到 9 nat 的势垒（最重模式最多移动 $0.03$），但学出的网络在模式之间搬运了更多质量，因为它们在数据稀疏谷地中的逼近误差制造了人为的漂移通道。
 
-Thus, a single noise level faces a fundamental trade-off: small $\sigma$ preserves sharp modes but traps chains and leaves the Fisher divergence blind to mode weights, whereas large $\sigma$ mixes rapidly across modes but samples a heavily smoothed density. :numref:`sec_diffusion-gaussian-paths` resolves this by annealing across all noise levels from coarse to fine.
+因此，单一噪声水平面临根本性的权衡：小 $\sigma$ 保留尖锐的模式，却会困住链，并使 Fisher 散度对模式权重盲视；大 $\sigma$ 能快速跨模式混合，却只能采样高度平滑的密度。:numref:`sec_diffusion-gaussian-paths` 通过从粗到细地遍历所有噪声水平进行退火，解决了这一矛盾。
 
-## Denoising Images
+## 图像去噪
 
-Does any of this survive outside the plane? Nothing in the denoising loss depends on the dimension of the data, so it applies to images unchanged. What we lose is the yardstick: the posterior mean of images cannot be computed, so we compare the network with the best denoiser we can compute, a linear one. We use Fashion-MNIST (:numref:`sec_fashion_mnist`) with pixel values scaled to $[-1, 1]$, loaded and shown by two small helpers, and noise of standard deviation $\sigma = 0.5$. The network is four $3 \times 3$ convolutions with 32 channels and SiLU activations, trained by the same loop as the score network for 600 steps with minibatches of 128 images and fresh noise for each. We train it twice, from two seeds, so that whatever it achieves comes with a second run beside it. It predicts the noise $\boldsymbol\epsilon$, so by :eqref:`eq_diffusion-three-predictions` its output divided by $-\sigma$ is a score of the noisy images in $784$ dimensions, obtained without ever writing down a density, and $\tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon}$ is the denoised image.
+这些结论在平面之外还成立吗？去噪损失中没有任何东西依赖数据的维度，因此它原封不动地适用于图像。我们失去的是那把尺子：图像的后验均值无法计算，于是只能把网络与能算出的最优去噪器——线性去噪器——比较。我们使用 Fashion-MNIST（:numref:`sec_fashion_mnist`），像素值缩放到 $[-1, 1]$，由两个小辅助函数加载和显示，噪声标准差为 $\sigma = 0.5$。网络是四层 $3 \times 3$ 卷积，32 个通道，SiLU 激活，用与得分网络相同的循环训练 600 步，小批量为 128 张图像，每步重新加噪。我们用两个种子各训练一次，这样无论它取得什么结果，旁边都有第二次运行作对照。它预测噪声 $\boldsymbol\epsilon$，因此由 :eqref:`eq_diffusion-three-predictions`，其输出除以 $-\sigma$ 就是 $784$ 维中含噪图像的得分——整个过程从未写出密度——而 $\tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon}$ 即去噪后的图像。
 
 ```{.python .input #denoising-denoising-images}
 %%tab pytorch
@@ -763,10 +763,10 @@ def show_gray(imgs, num_rows, num_cols, titles=None, scale=1.0):  #@save
                            num_cols, titles, scale)
 ```
 
-With those helpers in place, we load the $[-1, 1]$ Fashion-MNIST images, define
-the noise-prediction objective `noise_loss` at $\sigma = 0.5$, and train two
-seeds of the four-layer convolutional denoiser for 600 steps with
-`d2l.train_regression`:
+有了这两个辅助函数，我们加载 $[-1, 1]$ 范围的 Fashion-MNIST 图像，定义
+$\sigma = 0.5$ 下的噪声预测目标 `noise_loss`，并训练两个种子的
+四层卷积去噪器，各 600 步，使用
+`d2l.train_regression`：
 
 ```{.python .input #denoising-denoising-images-1}
 %%tab pytorch
@@ -813,16 +813,16 @@ for seed in (0, 1):
     print(f'seed {seed}: last training loss {losses[-50:].mean():.3f}')
 ```
 
-The loss, the squared error of the predicted noise per pixel, levels off near $0.12$ for both seeds, far above zero. Times $\sigma^2 = 0.25$ it is the squared error of the denoised image, about $0.03$ per pixel; the test below confirms this on images the network has not seen.
+这个损失（每像素预测噪声的平方误差）在两个种子上都稳定在 $0.12$ 附近，远高于零。乘以 $\sigma^2 = 0.25$ 后，它就是去噪图像的平方误差，约每像素 $0.03$；下面的测试在网络未见过的图像上证实了这一点。
 
-Now the reference, the best *linear* denoiser. If the images were Gaussian with mean $\boldsymbol\mu$ and covariance $\boldsymbol\Sigma$, Tweedie's formula would give the shrinkage of the Gaussian case above, along each eigenvector of $\boldsymbol\Sigma$ with its own factor $\lambda/(\lambda + \sigma^2)$:
+现在来看参照物：最优的*线性*去噪器。如果图像服从均值为 $\boldsymbol\mu$、协方差为 $\boldsymbol\Sigma$ 的高斯分布，Tweedie 公式就会给出上文高斯情形的收缩，沿 $\boldsymbol\Sigma$ 的每个特征向量各用一个因子 $\lambda/(\lambda + \sigma^2)$：
 
 $$
 D_{\mathrm{lin}}(\tilde{\mathbf{x}}) = \boldsymbol\mu + \boldsymbol\Sigma (\boldsymbol\Sigma + \sigma^2 \mathbf{I})^{-1} (\tilde{\mathbf{x}} - \boldsymbol\mu).
 $$
 :eqlabel:`eq_diffusion-wiener`
 
-This *Wiener filter* keeps directions in which the images vary more than the noise and suppresses the others; it is the best affine denoiser for any distribution with this mean and covariance (Exercise :exref:`ex_denoising-linear-denoiser`). We estimate $\boldsymbol\mu$ and $\boldsymbol\Sigma$ from the 60,000 training images and compare the per-pixel squared error of the noisy input, the Wiener filter and both networks on 1,000 test images; beside each average the cell prints its standard error over the images. The rows of the figure show clean images, their noisy versions, the filter's output and that of the first network.
+这个*维纳滤波器*保留图像变化大于噪声的方向，抑制其余方向；对于任何具有该均值和协方差的分布，它都是最优仿射去噪器（练习 :exref:`ex_denoising-linear-denoiser`）。我们用 60,000 张训练图像估计 $\boldsymbol\mu$ 和 $\boldsymbol\Sigma$，并在 1,000 张测试图像上比较含噪输入、维纳滤波器和两个网络的每像素平方误差；该单元在每个平均值旁打印其跨图像的标准误。图中的各行依次显示干净图像、它们的含噪版本、滤波器的输出以及第一个网络的输出。
 
 ```{.python .input #denoising-denoising-images-2}
 %%tab pytorch
@@ -868,137 +868,137 @@ for name, xh in outputs.items():               # error of each of 1,000 images
 d2l.show_gray(jnp.concatenate([x[:8], xt[:8], x_lin[:8], x_net[0][:8]]), 4, 8);
 ```
 
-The noisy input has a per-pixel squared error of $\sigma^2 = 0.25$, the optimal linear (Wiener) filter achieves $\approx 0.045$, and both four-layer convolutional networks reach $\approx 0.031$ ($30\%$ lower error, separated by more than 20 standard errors). While the Wiener filter shrinks every image toward a single global linear subspace, leaving blurred edges and background grain, the convolutional network projects noisy points toward the nonlinear manifold of garment images (compare Exercise :exref:`ex_denoising-data-on-a-line`). Because the posterior mean averages over all clean images consistent with $\tilde{\mathbf{x}}$, however, fine high-frequency texture destroyed by the noise is still replaced by a smooth average. Turning a denoiser into a sharpness-preserving generator requires integrating across noise levels (:numref:`sec_diffusion-gaussian-paths` and :numref:`sec_diffusion-integration`).
+含噪输入的每像素平方误差为 $\sigma^2 = 0.25$，最优线性（维纳）滤波器约为 $0.045$，两个四层卷积网络都达到约 $0.031$（误差低 $30\%$，相差超过 20 个标准误）。维纳滤波器把每张图像都朝单一的全局线性子空间收缩，留下模糊的边缘和背景颗粒；卷积网络则把含噪点投影到衣物图像的非线性流形上（对比练习 :exref:`ex_denoising-data-on-a-line`）。然而，由于后验均值要对所有与 $\tilde{\mathbf{x}}$ 相符的干净图像求平均，被噪声破坏的精细高频纹理仍被平滑的平均值取代。要把去噪器变成保持锐度的生成器，需要跨噪声水平积分（:numref:`sec_diffusion-gaussian-paths` 和 :numref:`sec_diffusion-integration`）。
 
-## Summary
+## 小结
 
-Minimizing the squared denoising error $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2$ for $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\epsilon$ recovers the posterior mean $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$. By Vincent's theorem and Tweedie's formula, $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} + \sigma^2 \nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$, so predicting the clean point $\hat{\mathbf{x}}_0$, the noise $\hat{\boldsymbol\epsilon}$, and the score $\hat{\mathbf{s}} = -\hat{\boldsymbol\epsilon}/\sigma$ are affine reparameterizations of a single conditional expectation. Learning the score avoids both the intractable normalizing constant $Z_{\boldsymbol\theta}$ of energy-based models and the Jacobian trace $\nabla \cdot \mathbf{s}$ of explicit score matching. A single noise level $\sigma$, however, faces a sharp trade-off: small $\sigma$ produces high-variance targets, steep gradients near low-dimensional data manifolds, blindness of the Fisher divergence to mode weights, and non-mixing Langevin chains, whereas large $\sigma$ mixes rapidly and recovers mode weights but samples only the heavily smoothed density $p_\sigma$.
+对 $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\epsilon$ 最小化平方去噪误差 $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2$，得到的正是后验均值 $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$。由 Vincent 定理和 Tweedie 公式，$\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} + \sigma^2 \nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$，因此预测干净点 $\hat{\mathbf{x}}_0$、噪声 $\hat{\boldsymbol\epsilon}$ 和得分 $\hat{\mathbf{s}} = -\hat{\boldsymbol\epsilon}/\sigma$，只是同一个条件期望的仿射重参数化。学习得分既避开了基于能量的模型难以处理的归一化常数 $Z_{\boldsymbol\theta}$，也避开了显式得分匹配的 Jacobian 迹 $\nabla \cdot \mathbf{s}$。然而单一噪声水平 $\sigma$ 面临尖锐的权衡：小 $\sigma$ 带来高方差的目标、低维数据流形附近的陡峭梯度、Fisher 散度对模式权重的盲视以及无法混合的 Langevin 链；大 $\sigma$ 虽然快速混合并恢复模式权重，却只能采样高度平滑的密度 $p_\sigma$。
 
-## Exercises
+## 练习
 
-1. **Learning without normalization.** Consider the one-dimensional model
-   $\tilde{p}(x) = \exp(-E(x))$ with $E(x) = (x - \mu)^2 / (2 \tau^2)$,
-   fit to data $x_1, \ldots, x_n$ that take at least two distinct values.
-    1. Maximize $\sum_i \log \tilde{p}(x_i)$ over $\mu$ and $\tau$ without
-       normalizing. What does $\tilde{p}$ look like away from the data as the
-       objective approaches its supremum?
-    1. Repeat with the normalized model $\tilde{p} / Z$. Which term of the
-       objective prevents the failure of the first part, and what is the
-       maximizer?
-    1. A network energy usually ends in a linear layer with an output bias
-       $c$. Show that the normalized density :eqref:`eq_diffusion-ebm` does
-       not depend on $c$. What does gradient ascent on
-       $-\sum_i E_{\boldsymbol{\theta}}(\mathbf{x}_i)$ alone do to $c$?
+1. **不归一化的学习。** 考虑一维模型
+   $\tilde{p}(x) = \exp(-E(x))$，其中 $E(x) = (x - \mu)^2 / (2 \tau^2)$，
+   用至少取两个不同值的数据 $x_1, \ldots, x_n$ 拟合。
+     1. 对 $\mu$ 和 $\tau$ 最大化 $\sum_i \log \tilde{p}(x_i)$，但不做
+        归一化。当目标趋近其上确界时，远离数据处的
+        $\tilde{p}$ 是什么样子？
+     1. 用归一化模型 $\tilde{p} / Z$ 重复上述过程。目标中的哪一项
+        避免了第一部分出现的失败？
+        极大值点是什么？
+     1. 网络的能量通常以带输出偏置 $c$ 的线性层结束。
+        证明归一化密度 :eqref:`eq_diffusion-ebm` 不依赖于
+        $c$。如果只对 $-\sum_i E_{\boldsymbol{\theta}}(\mathbf{x}_i)$
+        做梯度上升，会对 $c$ 产生什么影响？
    :exlabel:`ex_denoising-learning-without-normalization`
-1. [code] **Estimating the normalizer.** A direct way to compute the
-   normalizer $Z = \int e^{-E(\mathbf{x})}\, d\mathbf{x}$ of an energy
-   is importance sampling (:numref:`sec_mdl-bayes-importance`): draw
-   $\mathbf{x}_1, \ldots, \mathbf{x}_n$ from a proposal $q$ and average the
-   weights $w_i = e^{-E(\mathbf{x}_i)} / q(\mathbf{x}_i)$, whose mean is
-   $Z$. Take $E(\mathbf{x}) = \|\mathbf{x} - \mathbf{m}\|^2 / 2$, so that
-   the target is $\mathcal{N}(\mathbf{m}, \mathbf{I})$ up to normalization,
-   and the proposal $q = \mathcal{N}(\mathbf{0}, \mathbf{I})$.
-    1. Derive
-       $w / Z = \exp(\mathbf{m}^\top \mathbf{x} - \|\mathbf{m}\|^2 / 2)$ and
-       show with the moment generating function of a Gaussian that
-       $\mathbb{E}_q[w / Z] = 1$ and
-       $\mathbb{E}_q[(w / Z)^2] = \exp(\|\mathbf{m}\|^2)$. Conclude that the
-       relative standard error of the $n$-sample estimate is
-       $\sqrt{(e^{\|\mathbf{m}\|^2} - 1) / n}$. How many samples give a
-       relative error of $0.1$ when $\|\mathbf{m}\|^2 = 20$?
-    1. Let $\mathbf{m}$ be the all-ones vector in $d$ dimensions, so that
-       the proposal is only one standard deviation off in each coordinate.
-       With $n = 10^5$, estimate $Z$ for $d \in \{2, 4, 8, 16, 32\}$, report
-       the ratio of the estimate to the true $Z = (2\pi)^{d/2}$ and the
-       *effective sample size* $(\sum_i w_i)^2 / \sum_i w_i^2$, and compare
-       both with the predictions of the first part (the effective sample size
-       should be close to $n\, e^{-\|\mathbf{m}\|^2}$). Why does it exceed its prediction once
-       $d$ is large, and what does this imply for it as a diagnostic?
-    1. An image has hundreds of thousands of coordinates. What do your
-       results say about estimating the normalizer of an energy-based model
-       of images, and about training one by maximum likelihood?
+1. [代码] **估计归一化项。** 计算某个能量的归一化项
+   $Z = \int e^{-E(\mathbf{x})}\, d\mathbf{x}$ 的一个直接方法是重要性采样
+   （:numref:`sec_mdl-bayes-importance`）：从提议分布 $q$ 中抽取
+   $\mathbf{x}_1, \ldots, \mathbf{x}_n$，并对权重
+   $w_i = e^{-E(\mathbf{x}_i)} / q(\mathbf{x}_i)$ 求平均，其均值为
+   $Z$。取 $E(\mathbf{x}) = \|\mathbf{x} - \mathbf{m}\|^2 / 2$，于是
+   目标分布除归一化常数外就是 $\mathcal{N}(\mathbf{m}, \mathbf{I})$，
+   提议分布取 $q = \mathcal{N}(\mathbf{0}, \mathbf{I})$。
+     1. 推导
+        $w / Z = \exp(\mathbf{m}^\top \mathbf{x} - \|\mathbf{m}\|^2 / 2)$，
+        并用高斯的矩生成函数证明
+        $\mathbb{E}_q[w / Z] = 1$ 与
+        $\mathbb{E}_q[(w / Z)^2] = \exp(\|\mathbf{m}\|^2)$。由此得出，
+        $n$ 样本估计的相对标准误为
+        $\sqrt{(e^{\|\mathbf{m}\|^2} - 1) / n}$。当 $\|\mathbf{m}\|^2 = 20$ 时，
+        需要多少样本才能得到 $0.1$ 的相对误差？
+     1. 令 $\mathbf{m}$ 为 $d$ 维全 1 向量，于是
+        提议分布在每个坐标上只偏离一个标准差。
+        取 $n = 10^5$，对 $d \in \{2, 4, 8, 16, 32\}$ 估计 $Z$，报告
+        估计值与真值 $Z = (2\pi)^{d/2}$ 的比值，以及
+        *有效样本量* $(\sum_i w_i)^2 / \sum_i w_i^2$，并把二者
+        与第一部分的预测比较（有效样本量
+        应接近 $n\, e^{-\|\mathbf{m}\|^2}$）。为什么当
+        $d$ 很大时它会超过预测值？这对其作为诊断指标意味着什么？
+     1. 一幅图像有数十万个坐标。你的结果
+        对估计图像基于能量的模型的归一化项，以及
+        用最大似然训练这样的模型，说明了什么？
    :exlabel:`ex_denoising-log-normal-weight`
-1. **Data on a line.** Let the data lie on the first coordinate axis of
-   $\mathbb{R}^2$, $\mathbf{x}_0 = (u, 0)$ with $u \sim q$ for a smooth positive
-   density $q$ on $\mathbb{R}$, so that $p$ has no density on $\mathbb{R}^2$.
-    1. Show that
+1. **直线上的数据。** 设数据位于
+   $\mathbb{R}^2$ 的第一条坐标轴上，$\mathbf{x}_0 = (u, 0)$，其中 $u \sim q$，$q$ 是
+   $\mathbb{R}$ 上的光滑正密度，因此 $p$ 在 $\mathbb{R}^2$ 上没有密度。
+     1. 证明
        $p_\sigma(\tilde{\mathbf{x}}) = q_\sigma(\tilde{x}_1)\, \mathcal{N}(\tilde{x}_2;\, 0, \sigma^2)$,
-       where $q_\sigma$ is $q$ blurred by $\mathcal{N}(0, \sigma^2)$, and
-       write the score $\nabla \log p_\sigma$.
-    1. Show that the second component of the score has mean square
-       $1 / \sigma^2$ under $p_\sigma$ and slope $-1 / \sigma^2$ in
-       $\tilde{x}_2$. What happens to both as $\sigma \to 0$, and what does
-       this mean for a network that must represent the score at a small noise
-       level?
-    1. Apply Tweedie's formula :eqref:`eq_diffusion-tweedie`. What does the
-       optimal denoiser do to each coordinate of $\tilde{\mathbf{x}}$, and
-       which geometric operation does it perform?
-    1. Let the data lie on a $k$-dimensional linear subspace of
-       $\mathbb{R}^d$ instead. Compute the mean square of the component of the
-       score orthogonal to the subspace.
+        其中 $q_\sigma$ 是 $q$ 被 $\mathcal{N}(0, \sigma^2)$ 模糊后的结果，并
+        写出得分 $\nabla \log p_\sigma$。
+     1. 证明得分的第二个分量在 $p_\sigma$ 下
+        的均方为 $1 / \sigma^2$，且关于 $\tilde{x}_2$ 的斜率为
+        $-1 / \sigma^2$。当 $\sigma \to 0$ 时二者会怎样？这对一个
+        必须在小噪声水平下表示得分的网络
+        意味着什么？
+     1. 应用 Tweedie 公式 :eqref:`eq_diffusion-tweedie`。最优去噪器
+        对 $\tilde{\mathbf{x}}$ 的每个坐标做了什么？
+        它执行的是哪种几何操作？
+     1. 设数据改为位于
+        $\mathbb{R}^d$ 的 $k$ 维线性子空间上。计算得分中
+        与子空间正交的分量的均方。
    :exlabel:`ex_denoising-data-on-a-line`
-1. **Two-point data and the loss floor.** Let
-   $p = \tfrac12 \delta_{-1} + \tfrac12 \delta_{+1}$ in one dimension,
-   noised at level $\sigma$.
-    1. Compute the posterior mean $\mathbb{E}[x_0 \mid \tilde{x}]$ by Bayes'
-       rule, and show that it equals
+1. **两点数据与损失下界。** 设
+   在一维中 $p = \tfrac12 \delta_{-1} + \tfrac12 \delta_{+1}$，
+   在水平 $\sigma$ 下加噪。
+     1. 用贝叶斯公式计算后验均值 $\mathbb{E}[x_0 \mid \tilde{x}]$，
+        并证明它等于
        $\tilde{x} + \sigma^2 \frac{d}{d\tilde{x}} \log p_\sigma(\tilde{x})$,
-       as Tweedie's formula :eqref:`eq_diffusion-tweedie` requires.
-    1. What does the optimal denoiser return for $\tilde{x} = 0$? Why is
-       this the best answer under squared error even though it is not a
-       possible clean value?
-    1. Write the minimum of :eqref:`eq_diffusion-dsm` as
+        正如 Tweedie 公式 :eqref:`eq_diffusion-tweedie` 所要求的那样。
+     1. 对 $\tilde{x} = 0$，最优去噪器返回什么？为什么
+        它不是一个可能的干净取值，却在平方误差下仍是
+        最好的答案？
+     1. 把 :eqref:`eq_diffusion-dsm` 的最小值写成
        $\frac{1}{2 \sigma^4}\, \mathbb{E}\big[\operatorname{tr} \textrm{Cov}(\mathbf{x}_0 \mid \tilde{\mathbf{x}})\big]$,
-       and show that it is positive for every data distribution that is not
-       concentrated on a single point.
-    1. For the two-point data, write the minimum as a one-dimensional
-       integral over $\tilde{x}$ and evaluate it by quadrature for
-       $\sigma \in \{0.25, 0.5, 1, 2\}$. Multiply each value by $2\sigma^2$ to
-       express it in the units of the noise-prediction loss. Explain why this
-       rescaled floor vanishes as $\sigma \to 0$, and why it also vanishes as
-       $\sigma \to \infty$.
+        并证明对任何不集中于单点的数据分布，
+        它都是正的。
+     1. 对两点数据，把最小值写成关于 $\tilde{x}$ 的一维积分，
+        并对 $\sigma \in \{0.25, 0.5, 1, 2\}$ 用数值积分求值。
+        把每个值乘以 $2\sigma^2$，
+        用噪声预测损失的单位表示。解释为什么这个
+        重标定后的下界在 $\sigma \to 0$ 时消失，以及为什么在
+        $\sigma \to \infty$ 时也消失。
    :exlabel:`ex_denoising-regression-identity`
-1. [code] **The best linear denoiser.**
-    1. Show that the Wiener filter :eqref:`eq_diffusion-wiener` minimizes
-       $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2$ among all affine
-       maps $D$ for every data distribution with mean $\boldsymbol{\mu}$ and
-       covariance $\boldsymbol{\Sigma}$, and that its squared error per pixel
-       is $\frac{1}{d} \sum_i \sigma^2 \lambda_i / (\lambda_i + \sigma^2)$,
-       where $\lambda_1, \ldots, \lambda_d$ are the eigenvalues of
-       $\boldsymbol{\Sigma}$.
-    1. Compute this prediction at $\sigma = 0.5$ from `Sigma` and compare it
-       with the printed error of `x_lin`.
-    1. Count the eigenvalues of `Sigma` above $\sigma^2$ for
-       $\sigma \in \{0.25, 0.5, 1\}$, and plot a few of the corresponding
-       eigenvectors as images. What does the filter keep at each noise level?
+1. [代码] **最优线性去噪器。**
+     1. 证明维纳滤波器 :eqref:`eq_diffusion-wiener` 在所有仿射
+        映射 $D$ 中最小化
+        $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2$——对均值为
+        $\boldsymbol{\mu}$、协方差为 $\boldsymbol{\Sigma}$ 的任何数据分布
+        都成立——且其每像素平方误差为
+        $\frac{1}{d} \sum_i \sigma^2 \lambda_i / (\lambda_i + \sigma^2)$，其中
+        $\lambda_1, \ldots, \lambda_d$ 是 $\boldsymbol{\Sigma}$ 的特征值。
+     1. 用 `Sigma` 在 $\sigma = 0.5$ 下计算这个预测值，并与
+        `x_lin` 打印出的误差比较。
+     1. 统计 $\sigma \in \{0.25, 0.5, 1\}$ 时 `Sigma` 中
+        大于 $\sigma^2$ 的特征值，并把几个对应的
+        特征向量画成图像。每个噪声水平下滤波器保留了什么？
    :exlabel:`ex_denoising-linear-denoiser`
-1. [code] **Escaping a mode.** ● Model the valley between the two lower modes
-   of the running example in one dimension by the equal mixture of
-   $\mathcal{N}(-2.5, 0.25)$ and $\mathcal{N}(2.5, 0.25)$, with potential
-   $U = -\log p$, wells at $a = \pm 2.5$, and the barrier at $b = 0$. When
-   the barrier height $\Delta U = U(b) - U(a)$ is large compared with one,
-   Kramers' formula :cite:`Kramers.1940` gives the expected time for the
-   diffusion $dX = -\tfrac12 U'(X)\, dt + dW$, the continuous-time limit of
-   :eqref:`eq_diffusion-langevin`, to pass from one well to the other:
+1. [代码] **逃离模式。** ● 把贯穿全章例子中两个较低模式之间的
+    谷地在一维中建模为
+    $\mathcal{N}(-2.5, 0.25)$ 与 $\mathcal{N}(2.5, 0.25)$ 的等权重混合，
+    势为 $U = -\log p$，势阱位于 $a = \pm 2.5$，势垒位于 $b = 0$。当
+    势垒高度 $\Delta U = U(b) - U(a)$ 远大于 1 时，
+    Kramers 公式 :cite:`Kramers.1940` 给出扩散
+    $dX = -\tfrac12 U'(X)\, dt + dW$（即 :eqref:`eq_diffusion-langevin` 的
+    连续时间极限）从一个势阱穿越到另一个的期望时间：
 
    $$
    \tau \approx \frac{4 \pi}{\sqrt{U''(a)\, |U''(b)|}}\, e^{\Delta U}.
    $$
 
-    1. Compute $\Delta U$, $U''(a)$ and $U''(b)$, and convert $\tau$ into a
-       number of Langevin steps at $h = 0.05$.
-    1. Mode 3 of the running example lies about $4.7$ from mode 1 (and from
-       mode 2), closer than the $5$ between the two lower modes. Evaluate $U = -\log p$ of the running example along the
-       segment between the two means, read off the barrier height, and
-       estimate the crossing time in the same way. How many of 2,000 chains
-       should cross from mode 1 to mode 3 in 2,000 steps?
-    1. Repeat the first part for $p_\sigma$ at $\sigma = 0.3$ and
-       $\sigma = 1$, treating the result as an order of magnitude where
-       $\Delta U$ is small, and use it to explain the weights of the
-       $\sigma = 1$ chains. How many of 2,000 chains should cross in 2,000
-       steps at $\sigma = 0.3$, and does the printed row of `p_0.3` agree?
-       The networks trained at $\sigma = 0.3$ move at least twice as much
-       mass. What does that say about the learned field between the modes?
+     1. 计算 $\Delta U$、$U''(a)$ 和 $U''(b)$，并把 $\tau$ 换算成
+        在 $h = 0.05$ 下的 Langevin 步数。
+     1. 贯穿全章例子的模式 3 距模式 1（以及模式 2）约
+        $4.7$，比两个较低模式之间的 $5$ 更近。沿
+        两个均值之间的线段计算该例子的 $U = -\log p$，读出势垒高度，
+        并以同样方式估计穿越时间。在 2,000 步中，2,000 条链里
+        有多少条应从模式 1 穿越到模式 3？
+     1. 对 $\sigma = 0.3$ 和 $\sigma = 1$ 的 $p_\sigma$ 重复第一部分，
+        在 $\Delta U$ 较小时把结果视为数量级估计，
+        并用它解释 $\sigma = 1$ 时链的权重。
+        在 $\sigma = 0.3$ 下，2,000 步中应有多少条链穿越？
+        `p_0.3` 打印的那一行是否吻合？
+        在 $\sigma = 0.3$ 训练的网络搬运的质量至少多一倍。
+        这说明模式之间学出的场有什么特点？
    :exlabel:`ex_denoising-escaping-mode`
 
 [Discussions](https://d2l.discourse.group/t/36818)
@@ -1009,20 +1009,20 @@ Minimizing the squared denoising error $\mathbb{E}\|D(\tilde{\mathbf{x}}) - \mat
 ::: {.cover}
 [Dive into Deep Learning · §17.1]{.kicker}
 
-Denoising and the Score Function<br>**posterior mean · denoising score matching · Tweedie's formula · Fisher divergence blindness · Langevin dynamics**
+去噪与得分函数<br>**后验均值 · 去噪得分匹配 · Tweedie 公式 · Fisher 散度盲视 · Langevin 动力学**
 :::
 :::
 
-::: {.slide title="Why Denoising Is the Gateway to Generative Modeling"}
-[Motivation]{.kicker}
+::: {.slide title="为什么去噪是通向生成建模的门户"}
+[动机]{.kicker}
 
-Removing Gaussian noise $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\epsilon$ by least squares teaches a network the data's local geometry:
+用最小二乘去除高斯噪声 $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\epsilon$，能让网络学到数据的局部几何：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Nonlinear manifold projection:** At noise level $\sigma = 0.5$ ($\textrm{MSE} = 0.25$ per pixel), a 4-layer convnet reduces Fashion-MNIST test error to **$0.031$**—beating the optimal $784 \times 784$ linear Wiener filter ($0.045$) by $30\%$.
-- **Denoising $\iff$ score estimation:** By Tweedie's formula, the optimal least-squares denoiser $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ equals $\tilde{\mathbf{x}} + \sigma^2\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$: its correction to $\tilde{\mathbf{x}}$ is $\sigma^2$ times the score.
-- **The single-level question:** If a denoiser implicitly learns the score vector field $\nabla \log p_\sigma$, can we generate fresh images by following that field uphill from noise?
+- **非线性流形投影：** 在噪声水平 $\sigma = 0.5$（每像素 $\textrm{MSE} = 0.25$）下，四层卷积网络把 Fashion-MNIST 测试误差降到 **$0.031$**——比最优的 $784 \times 784$ 线性维纳滤波器（$0.045$）低 $30\%$。
+- **去噪 $\iff$ 得分估计：** 由 Tweedie 公式，最优最小二乘去噪器 $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ 等于 $\tilde{\mathbf{x}} + \sigma^2\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$：它对 $\tilde{\mathbf{x}}$ 的修正量是得分的 $\sigma^2$ 倍。
+- **单一水平之问：** 如果去噪器隐式学到了得分向量场 $\nabla \log p_\sigma$，能否从噪声出发沿该场向上走，生成新的图像？
 :::
 
 ::: {.col .fig}
@@ -1031,17 +1031,17 @@ Removing Gaussian noise $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\e
 :::
 :::
 
-::: {.slide title="The Score Vector Field Points Uphill in Log-Density"}
-[Running Benchmark: 2D Gaussian Mixture]{.kicker}
+::: {.slide title="得分向量场指向对数密度的上坡方向"}
+[运行基准：二维高斯混合]{.kicker}
 
-To test learned denoisers and samplers against exact ground truth, we use a three-mode Gaussian mixture in $\mathbb{R}^2$ with means $(-2.5, -1.5)$, $(2.5, -1.5)$, $(0, 2.5)$, weights $\pi_k = (0.5, 0.3, 0.2)$, and width $s = 0.5$:
+为了用精确真值检验学出的去噪器和采样器，我们使用 $\mathbb{R}^2$ 中的三峰高斯混合，均值 $(-2.5, -1.5)$、$(2.5, -1.5)$、$(0, 2.5)$，权重 $\pi_k = (0.5, 0.3, 0.2)$，宽度 $s = 0.5$：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact score field:** The score $\nabla_{\mathbf{x}} \log p(\mathbf{x})$ weights each mode's restoring pull by its posterior responsibility $r_k(\mathbf{x}) = \pi_k \mathcal{N}(\mathbf{x}; \boldsymbol\mu_k, s^2\mathbf{I}) / p(\mathbf{x})$:
+- **精确得分场：** 得分 $\nabla_{\mathbf{x}} \log p(\mathbf{x})$ 用后验责任度 $r_k(\mathbf{x}) = \pi_k \mathcal{N}(\mathbf{x}; \boldsymbol\mu_k, s^2\mathbf{I}) / p(\mathbf{x})$ 对每个模式的回复拉力加权：
   $$\nabla_{\mathbf{x}} \log p(\mathbf{x}) = \sum_{k=1}^3 r_k(\mathbf{x})\,\frac{\boldsymbol\mu_k - \mathbf{x}}{s^2}$$
-- **Closed-form Gaussian convolution:** Adding isotropic noise $\sigma\boldsymbol\epsilon$ simply inflates each component variance from $s^2$ to $s^2 + \sigma^2$.
-- **Where mode weights live:** Near mode $k$, $r_k(\mathbf{x}) \approx 1$ regardless of $\pi_k$; the mixture weights alter the score *only* in the low-density valleys between modes.
+- **闭式高斯卷积：** 加入各向同性噪声 $\sigma\boldsymbol\epsilon$ 只是把每个分量的方差从 $s^2$ 扩大到 $s^2 + \sigma^2$。
+- **模式权重藏在哪里：** 在模式 $k$ 附近，无论 $\pi_k$ 如何，$r_k(\mathbf{x}) \approx 1$；混合权重*只*在模式之间的低密度谷地里改变得分。
 :::
 
 ::: {.col .fig}
@@ -1050,34 +1050,34 @@ To test learned denoisers and samplers against exact ground truth, we use a thre
 :::
 :::
 
-::: {.slide title="Quantitative Yardsticks on the Three-Mode Mixture" layout="tight"}
-[Evaluating 2D Samplers]{.kicker}
+::: {.slide title="三峰混合上的量化标尺" layout="tight"}
+[评估二维采样器]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mode weights (`weights`):** Fraction of points assigned to each mode by nearest mean; a calibrated sampler recovers $[0.500, 0.300, 0.200]$ within binomial error ($\pm 0.011$).
-- **Stray fraction (`stray`):** Points lying farther than $3s = 1.5$ from every mode center; for a 2D Gaussian, radial distance squared is exponential with tail $e^{-4.5} \approx 1.1\%$.
-- **Within-mode spread (`spread`):** Mean squared distance of non-stray points to their nearest mean ($\approx 2s^2 = 0.50$, capped at $2.25$).
-- **Negative log-likelihood (`NLL`):** True mixture entropy is $\approx 2.47$ nats/point (a target to match, since collapsing onto mode centers artificially lowers NLL).
+- **模式权重（`weights`）：** 按最近均值分配给每个模式的点的比例；校准良好的采样器能在二项误差（$\pm 0.011$）范围内恢复 $[0.500, 0.300, 0.200]$。
+- **离群点比例（`stray`）：** 到每个模式中心的距离都超过 $3s = 1.5$ 的点；对二维高斯，径向距离的平方服从指数分布，尾部为 $e^{-4.5} \approx 1.1\%$。
+- **模式内展布（`spread`）：** 非离群点到最近均值的均方距离（约 $2s^2 = 0.50$，上限 $2.25$）。
+- **负对数似然（`NLL`）：** 真实混合的熵约为每点 $2.47$ nat（这是要逼近的目标，因为坍缩到模式中心会人为降低 NLL）。
 :::
 
 ::: {.col}
-Every 2D experiment in this chapter evaluates generated point sets against four ground-truth benchmarks on $2{,}000$ draws:
+本章每个二维实验都用 $2{,}000$ 个样本，把生成的点集与四项真值基准对照：
 
 @!denoising-the-running-example-4
 :::
 :::
 :::
 
-::: {.slide title="Least-Squares Denoising Learns the Posterior Mean"}
-[Optimal Denoising]{.kicker}
+::: {.slide title="最小二乘去噪学到的是后验均值"}
+[最优去噪]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}\big[\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2 \,\big|\, \tilde{\mathbf{x}}\big] = \big\|D(\tilde{\mathbf{x}}) - \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]\big\|^2 + \operatorname{tr}\mathrm{Cov}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$$
 
-- **Orthogonal decomposition:** Conditioning on $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\epsilon$, the cross term vanishes by iterated expectation.
-- **Bayes-optimal denoiser:** Pointwise in $\tilde{\mathbf{x}}$, squared error is uniquely minimized by the **posterior mean** $D^\star(\tilde{\mathbf{x}}) = \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$.
+- **正交分解：** 以 $\tilde{\mathbf{x}} = \mathbf{x}_0 + \sigma\boldsymbol\epsilon$ 为条件，交叉项因迭代期望而消失。
+- **贝叶斯最优去噪器：** 对每个 $\tilde{\mathbf{x}}$，平方误差由**后验均值** $D^\star(\tilde{\mathbf{x}}) = \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ 唯一最小化。
 :::
 
 ::: {.col .fig}
@@ -1086,15 +1086,15 @@ $$\mathbb{E}\big[\|D(\tilde{\mathbf{x}}) - \mathbf{x}_0\|^2 \,\big|\, \tilde{\ma
 :::
 :::
 
-::: {.slide title="Denoising Score Matching: Vincent's Identity"}
-[From Conditional to Marginal Scores]{.kicker}
+::: {.slide title="去噪得分匹配：Vincent 恒等式"}
+[从条件得分到边缘得分]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$J_{\mathrm{DSM}}(\boldsymbol\theta) = \frac{1}{2}\mathbb{E}_{\mathbf{x}_0, \boldsymbol\epsilon}\!\left[\Big\|\mathbf{s}_{\boldsymbol\theta}(\mathbf{x}_0 + \sigma\boldsymbol\epsilon) + \frac{\boldsymbol\epsilon}{\sigma}\Big\|^2\right]$$
 
-- **Known conditional score:** For $p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0) = \mathcal{N}(\mathbf{x}_0, \sigma^2\mathbf{I})$, the conditional score is $\nabla_{\tilde{\mathbf{x}}}\log p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0) = (\mathbf{x}_0 - \tilde{\mathbf{x}})/\sigma^2 = -\boldsymbol\epsilon/\sigma$.
-- **Vincent's theorem (2011):** Differentiating $p_\sigma(\tilde{\mathbf{x}}) = \int p(\mathbf{x}_0)p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0)\,d\mathbf{x}_0$ shows $\nabla_{\tilde{\mathbf{x}}}\log p_\sigma(\tilde{\mathbf{x}}) = \mathbb{E}[-\boldsymbol\epsilon/\sigma \mid \tilde{\mathbf{x}}]$, so regressing onto $-\boldsymbol\epsilon/\sigma$ fits $\nabla\log p_\sigma$ exactly.
+- **已知的条件得分：** 对 $p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0) = \mathcal{N}(\mathbf{x}_0, \sigma^2\mathbf{I})$，条件得分为 $\nabla_{\tilde{\mathbf{x}}}\log p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0) = (\mathbf{x}_0 - \tilde{\mathbf{x}})/\sigma^2 = -\boldsymbol\epsilon/\sigma$。
+- **Vincent 定理（2011）：** 对 $p_\sigma(\tilde{\mathbf{x}}) = \int p(\mathbf{x}_0)p_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}_0)\,d\mathbf{x}_0$ 求导可得 $\nabla_{\tilde{\mathbf{x}}}\log p_\sigma(\tilde{\mathbf{x}}) = \mathbb{E}[-\boldsymbol\epsilon/\sigma \mid \tilde{\mathbf{x}}]$，因此回归到 $-\boldsymbol\epsilon/\sigma$ 上就能精确拟合 $\nabla\log p_\sigma$。
 :::
 
 ::: {.col .fig}
@@ -1103,17 +1103,17 @@ $$J_{\mathrm{DSM}}(\boldsymbol\theta) = \frac{1}{2}\mathbb{E}_{\mathbf{x}_0, \bo
 :::
 :::
 
-::: {.slide title="Tweedie's Formula and the Prediction Dictionary"}
-[Equivalence of Denoiser, Score, and Noise]{.kicker}
+::: {.slide title="Tweedie 公式与预测对照表"}
+[去噪器、得分与噪声的等价性]{.kicker}
 
-Because the conditional score $(\mathbf{x}_0 - \tilde{\mathbf{x}})/\sigma^2$ is an affine function of $\mathbf{x}_0$ at fixed $\tilde{\mathbf{x}}$, taking conditional expectations yields **Tweedie's formula**:
+由于条件得分 $(\mathbf{x}_0 - \tilde{\mathbf{x}})/\sigma^2$ 在给定 $\tilde{\mathbf{x}}$ 时是 $\mathbf{x}_0$ 的仿射函数，取条件期望即得 **Tweedie 公式**：
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} + \sigma^2 \nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}})$$
 
-- **Geometric interpretation:** The optimal denoiser takes one deterministic step of step size $\sigma^2$ uphill along the score of the blurred density $p_\sigma$.
-- **Three equivalent parameterizations:** Any trained predictor immediately determines the other two:
+- **几何解释：** 最优去噪器沿模糊密度 $p_\sigma$ 的得分向上走一步确定性的步子，步长为 $\sigma^2$。
+- **三种等价的参数化：** 训练好其中任意一个预测器，立刻就能得到另外两个：
   $$\hat{\mathbf{x}}_0(\tilde{\mathbf{x}}) = \tilde{\mathbf{x}} + \sigma^2 \hat{\mathbf{s}}(\tilde{\mathbf{x}}) = \tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon}(\tilde{\mathbf{x}})$$
 :::
 
@@ -1123,15 +1123,15 @@ $$\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} + \sigma
 :::
 :::
 
-::: {.slide title="Worked Example: Analytical Shrinkage on Gaussians"}
-[Tweedie's Formula in Closed Form]{.kicker}
+::: {.slide title="实例：高斯分布上的解析收缩"}
+[Tweedie 公式的闭式形式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} - \frac{\sigma^2}{v + \sigma^2}(\tilde{\mathbf{x}} - \boldsymbol\mu) = \boldsymbol\mu + \frac{v}{v + \sigma^2}(\tilde{\mathbf{x}} - \boldsymbol\mu)$$
 
-- **James–Stein / Wiener shrinkage:** For $\mathbf{x}_0 \sim \mathcal{N}(\boldsymbol\mu, v\mathbf{I})$, Tweedie's step shrinks noisy offsets toward the mode center $\boldsymbol\mu$ by the signal-to-total-variance ratio $v/(v + \sigma^2)$.
-- **Quantitative test ($v = s^2 = 0.25, \sigma = 0.3$):** Shrinkage factor is $0.25/0.34 = \mathbf{0.735}$, reducing 2D point MSE by $27\%$ from $2\sigma^2 = 0.180$ to $0.132$.
+- **James–Stein / 维纳收缩：** 对 $\mathbf{x}_0 \sim \mathcal{N}(\boldsymbol\mu, v\mathbf{I})$，Tweedie 步按信噪总方差比 $v/(v + \sigma^2)$ 把含噪偏移朝模式中心 $\boldsymbol\mu$ 收缩。
+- **定量检验（$v = s^2 = 0.25, \sigma = 0.3$）：** 收缩因子为 $0.25/0.34 = \mathbf{0.735}$，把二维点的 MSE 从 $2\sigma^2 = 0.180$ 降低 $27\%$ 至 $0.132$。
 :::
 
 ::: {.col .fig}
@@ -1140,29 +1140,29 @@ $$\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}] = \tilde{\mathbf{x}} - \frac{
 :::
 :::
 
-::: {.slide title="Verifying Tweedie's Step with a Trained Score MLP"}
-[Empirical Verification]{.kicker}
+::: {.slide title="用训练好的得分 MLP 验证 Tweedie 步"}
+[实验验证]{.kicker}
 
-We train a 2-layer MLP (`TimeMLP(128, 2)`) on $J_{\mathrm{DSM}}$ at $\sigma = 0.3$ for $2{,}000$ Adam steps and evaluate Tweedie's formula on $20{,}000$ fresh test draws:
+我们在 $\sigma = 0.3$ 下，用 $2{,}000$ 步 Adam 在 $J_{\mathrm{DSM}}$ 上训练一个两层 MLP（`TimeMLP(128, 2)`），并在 $20{,}000$ 个新测试样本上验证 Tweedie 公式：
 
 @denoising-tweedie-s-formula
 
 ::: {.d2l-note .warn}
-**Hidden amplification of score errors:** The excess denoising MSE over the exact posterior mean is $\mathbb{E}\|\sigma^2(\hat{\mathbf{s}} - \nabla \log p_\sigma)\|^2 = \sigma^4\,\mathbb{E}\|\hat{\mathbf{s}} - \nabla \log p_\sigma\|^2$. Because $\sigma^4 = 0.0081$, a tiny $0.001$ denoising gap masks a **$0.06$ Fisher score error**.
+**被掩盖的得分误差放大：** 相对于精确后验均值，去噪 MSE 的超出量为 $\mathbb{E}\|\sigma^2(\hat{\mathbf{s}} - \nabla \log p_\sigma)\|^2 = \sigma^4\,\mathbb{E}\|\hat{\mathbf{s}} - \nabla \log p_\sigma\|^2$。由于 $\sigma^4 = 0.0081$，仅 $0.001$ 的去噪差距就掩盖了 **$0.06$ 的 Fisher 得分误差**。
 :::
 :::
 
-::: {.slide title="Why Learn a Score Instead of an Energy Density?"}
-[Sidestepping the Partition Function]{.kicker}
+::: {.slide title="为什么学习得分而非能量密度？"}
+[绕开配分函数]{.kicker}
 
-An energy-based model (EBM) defines a density $p_{\boldsymbol\theta}(\mathbf{x}) = \exp(-E_{\boldsymbol\theta}(\mathbf{x})) / Z_{\boldsymbol\theta}$ using a scalar network $E_{\boldsymbol\theta}(\mathbf{x})$:
+基于能量的模型（EBM）用一个标量网络 $E_{\boldsymbol\theta}(\mathbf{x})$ 定义密度 $p_{\boldsymbol\theta}(\mathbf{x}) = \exp(-E_{\boldsymbol\theta}(\mathbf{x})) / Z_{\boldsymbol\theta}$：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Intractable normalizer $Z_{\boldsymbol\theta}$:** Ensuring total probability mass equals $1$ requires integrating over all of $\mathbb{R}^d$:
+- **难以处理的归一化项 $Z_{\boldsymbol\theta}$：** 要保证总概率质量为 $1$，就必须对整个 $\mathbb{R}^d$ 积分：
   $$Z_{\boldsymbol\theta} = \int \exp(-E_{\boldsymbol\theta}(\mathbf{x}))\,d\mathbf{x}$$
-- **Costly likelihood gradients:** Maximizing $\log p_{\boldsymbol\theta}(\mathbf{x})$ requires $\nabla_{\boldsymbol\theta} \log Z_{\boldsymbol\theta} = -\mathbb{E}_{p_{\boldsymbol\theta}}[\nabla_{\boldsymbol\theta} E_{\boldsymbol\theta}]$, which demands expensive MCMC sampling inside every gradient step.
-- **Score invariance:** Differentiating $\log p_{\boldsymbol\theta}(\mathbf{x})$ with respect to $\mathbf{x}$ eliminates $\log Z_{\boldsymbol\theta}$ completely: $\nabla_{\mathbf{x}} \log p_{\boldsymbol\theta}(\mathbf{x}) = -\nabla_{\mathbf{x}} E_{\boldsymbol\theta}(\mathbf{x})$.
+- **昂贵的似然梯度：** 最大化 $\log p_{\boldsymbol\theta}(\mathbf{x})$ 需要 $\nabla_{\boldsymbol\theta} \log Z_{\boldsymbol\theta} = -\mathbb{E}_{p_{\boldsymbol\theta}}[\nabla_{\boldsymbol\theta} E_{\boldsymbol\theta}]$，这要求在每个梯度步内做代价高昂的 MCMC 采样。
+- **得分的不变性：** 对 $\log p_{\boldsymbol\theta}(\mathbf{x})$ 关于 $\mathbf{x}$ 求导会完全消去 $\log Z_{\boldsymbol\theta}$：$\nabla_{\mathbf{x}} \log p_{\boldsymbol\theta}(\mathbf{x}) = -\nabla_{\mathbf{x}} E_{\boldsymbol\theta}(\mathbf{x})$。
 :::
 
 ::: {.col .fig}
@@ -1171,14 +1171,14 @@ An energy-based model (EBM) defines a density $p_{\boldsymbol\theta}(\mathbf{x})
 :::
 :::
 
-::: {.slide title="Three Score-Matching Objectives Compared"}
-[From Fisher Divergence to Denoising]{.kicker}
+::: {.slide title="三种得分匹配目标的比较"}
+[从 Fisher 散度到去噪]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact Fisher divergence $D_{\mathrm{F}}(p, \mathbf{s}_{\boldsymbol\theta}) = \frac{1}{2}\mathbb{E}_p[\|\mathbf{s}_{\boldsymbol\theta} - \nabla\log p\|^2]$:** Ideal objective, but intractable because the ground-truth data score $\nabla\log p(\mathbf{x})$ is unknown.
-- **Explicit Score Matching (Hyvärinen, 2005):** Eliminates $\nabla\log p$ via integration by parts, but the Jacobian divergence $\nabla \cdot \mathbf{s}_{\boldsymbol\theta}$ requires $O(d)$ backward passes.
-- **Denoising Score Matching (Vincent, 2011):** Fast $O(1)$ noise regression pass in any dimension $d$, trading the Jacobian trace for a controllable smoothing bias at scale $\sigma$.
+- **精确 Fisher 散度 $D_{\mathrm{F}}(p, \mathbf{s}_{\boldsymbol\theta}) = \frac{1}{2}\mathbb{E}_p[\|\mathbf{s}_{\boldsymbol\theta} - \nabla\log p\|^2]$：** 理想的目标，但难以处理，因为真值数据得分 $\nabla\log p(\mathbf{x})$ 未知。
+- **显式得分匹配（Hyvärinen，2005）：** 通过分部积分消去 $\nabla\log p$，但 Jacobian 散度 $\nabla \cdot \mathbf{s}_{\boldsymbol\theta}$ 需要 $O(d)$ 次反向传播。
+- **去噪得分匹配（Vincent，2011）：** 在任意维度 $d$ 下只需快速的 $O(1)$ 噪声回归，用尺度 $\sigma$ 上可控的平滑偏差换取不再计算 Jacobian 迹。
 :::
 
 ::: {.col .fig .big}
@@ -1187,15 +1187,15 @@ An energy-based model (EBM) defines a density $p_{\boldsymbol\theta}(\mathbf{x})
 :::
 :::
 
-::: {.slide title="The Single-Noise-Level Dilemma: Variance vs. Bias"}
-[Statistical Trade-Off in σ]{.kicker}
+::: {.slide title="单一噪声水平的两难：方差与偏差"}
+[σ 上的统计权衡]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\text{Bias}(\sigma) = \frac{1}{2}\mathbb{E}_p\big[\|\nabla \log p_\sigma - \nabla \log p\|^2\big] = \frac{d\,\sigma^4}{2s^2(s^2 + \sigma^2)^2}$$
 
-- **Small $\sigma$ (exploding target variance):** The conditional target $-\boldsymbol\epsilon/\sigma$ has variance $d/\sigma^2 \to \infty$ as $\sigma \to 0$, inflating estimator variance and trapping chains in local modes.
-- **Large $\sigma$ (smoothing bias):** Regression is well conditioned, but $\nabla\log p_\sigma$ underestimates the sharp clean score $\nabla\log p$ (bias climbs from $0.0004$ at $\sigma = 0.05$ to $2.6$ at $\sigma = 1.0$).
+- **小 $\sigma$（目标方差爆炸）：** 条件目标 $-\boldsymbol\epsilon/\sigma$ 的方差为 $d/\sigma^2$，随 $\sigma \to 0$ 趋于无穷，放大估计量方差，并把链困在局部模式中。
+- **大 $\sigma$（平滑偏差）：** 回归条件良好，但 $\nabla\log p_\sigma$ 低估了尖锐的干净得分 $\nabla\log p$（偏差从 $\sigma = 0.05$ 时的 $0.0004$ 攀升到 $\sigma = 1.0$ 时的 $2.6$）。
 :::
 
 ::: {.col .fig}
@@ -1204,15 +1204,15 @@ $$\text{Bias}(\sigma) = \frac{1}{2}\mathbb{E}_p\big[\|\nabla \log p_\sigma - \na
 :::
 :::
 
-::: {.slide title="Pathological Gradients Near Low-Dimensional Manifolds"}
-[Geometric Breakdown at Small σ]{.kicker}
+::: {.slide title="低维流形附近的病态梯度"}
+[小 σ 下的几何失效]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}}) = \begin{bmatrix} \partial_{\tilde{x}_1} \log q_\sigma(\tilde{x}_1) \\ -\tilde{x}_2 / \sigma^2 \end{bmatrix}$$
 
-- **Anisotropic Gaussian thickening:** For data supported on the 1D line $x_2 = 0$ inside $\mathbb{R}^2$, the tangential score $\partial_{\tilde{x}_1}\log q_\sigma$ is $O(1)$ while the normal score is $-\tilde{x}_2/\sigma^2$.
-- **Manifold cliff hazard:** As $\sigma \to 0$, a network must fit an infinitely steep normal cliff (slope $-1/\sigma^2$) while averaging out $O(1/\sigma)$ noise tangential to the manifold.
+- **各向异性的高斯加粗：** 对支集为 $\mathbb{R}^2$ 中一维直线 $x_2 = 0$ 的数据，切向得分 $\partial_{\tilde{x}_1}\log q_\sigma$ 为 $O(1)$，而法向得分为 $-\tilde{x}_2/\sigma^2$。
+- **流形悬崖的风险：** 当 $\sigma \to 0$ 时，网络必须拟合无限陡峭的法向悬崖（斜率 $-1/\sigma^2$），同时平均掉沿流形切向的 $O(1/\sigma)$ 噪声。
 :::
 
 ::: {.col .fig}
@@ -1221,16 +1221,16 @@ $$\nabla_{\tilde{\mathbf{x}}} \log p_\sigma(\tilde{\mathbf{x}}) = \begin{bmatrix
 :::
 :::
 
-::: {.slide title="The U-Curve of Score Estimation Error Across σ" layout="tight"}
-[Empirical Bias–Variance Sweep]{.kicker}
+::: {.slide title="得分估计误差随 σ 变化的 U 形曲线" layout="tight"}
+[经验偏差-方差扫描]{.kicker}
 
-Training `TimeMLP` models across seven noise levels $\sigma \in [0.05, 1.0]$ and evaluating their Fisher divergence against the clean score $\nabla \log p$ reveals a classic U-curve:
+在七个噪声水平 $\sigma \in [0.05, 1.0]$ 上训练 `TimeMLP` 模型，并以干净得分 $\nabla \log p$ 为参照评估其 Fisher 散度，呈现出一条经典的 U 形曲线：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Bias-dominated regime ($\sigma \ge 0.5$):** Both training seeds lie within about $0.1$ of the analytical smoothing bias curve—the network learns $\nabla \log p_\sigma$ accurately, but $p_\sigma \neq p$.
-- **Variance-dominated regime ($\sigma < 0.1$):** Smoothing bias vanishes, but $1/\sigma$ target noise causes test error to rebound sharply and vary widely across seeds.
-- **Single-level sweet spot:** Error is minimized near $\sigma \approx s/3 \in [0.1, 0.2]$ (around $0.15$–$0.25$).
+- **偏差主导区（$\sigma \ge 0.5$）：** 两个训练种子都与解析平滑偏差曲线相差约 $0.1$ 以内——网络准确学到了 $\nabla \log p_\sigma$，但 $p_\sigma \neq p$。
+- **方差主导区（$\sigma < 0.1$）：** 平滑偏差消失，但 $1/\sigma$ 的目标噪声使测试误差急剧反弹，且在不同种子间波动很大。
+- **单一水平的最佳点：** 误差在 $\sigma \approx s/3 \in [0.1, 0.2]$ 附近最小（约 $0.15$–$0.25$）。
 :::
 
 ::: {.col}
@@ -1239,17 +1239,17 @@ Training `TimeMLP` models across seven noise levels $\sigma \in [0.05, 1.0]$ and
 :::
 :::
 
-::: {.slide title="Why the Fisher Divergence Is Blind to Mode Weights"}
-[Structural Limit of Local Scores]{.kicker}
+::: {.slide title="为什么 Fisher 散度对模式权重盲视"}
+[局部得分的结构性局限]{.kicker}
 
-Compare our true mixture $\pi = (0.5, 0.3, 0.2)$ against an equal-weight mixture $\pi_{\textrm{eq}} = (1/3, 1/3, 1/3)$ by 2D numerical quadrature on a $721 \times 721$ grid:
+用 $721 \times 721$ 网格上的二维数值积分，把真实混合 $\pi = (0.5, 0.3, 0.2)$ 与等权重混合 $\pi_{\textrm{eq}} = (1/3, 1/3, 1/3)$ 比较：
 
 ::: {.cols .vc}
 ::: {.col}
 @!denoising-blindness-to-mode-weights
 
-- **Four orders of magnitude below network error:** At $\sigma = 0$, the KL divergence is $0.069$ nats, yet the Fisher divergence is only **$1.5 \times 10^{-5}$** (versus $\ge 0.15$ for our best trained MLP).
-- **Why:** Within each mode $k$, $\nabla \log p(\mathbf{x}) \approx (\boldsymbol\mu_k - \mathbf{x})/s^2$ is independent of $\pi_k$; the scores differ only in the empty valleys where $p(\mathbf{x}) \approx 0$.
+- **比网络误差低四个数量级：** 在 $\sigma = 0$ 时，KL 散度为 $0.069$ nat，而 Fisher 散度仅为 **$1.5 \times 10^{-5}$**（我们训练最好的 MLP 则为 $\ge 0.15$）。
+- **原因：** 在每个模式 $k$ 内，$\nabla \log p(\mathbf{x}) \approx (\boldsymbol\mu_k - \mathbf{x})/s^2$ 与 $\pi_k$ 无关；得分只在 $p(\mathbf{x}) \approx 0$ 的空谷地里有差异。
 :::
 
 ::: {.col .fig}
@@ -1258,15 +1258,15 @@ Compare our true mixture $\pi = (0.5, 0.3, 0.2)$ against an equal-weight mixture
 :::
 :::
 
-::: {.slide title="Langevin Dynamics: Sampling with Only a Score Field"}
-[Score-Based MCMC]{.kicker}
+::: {.slide title="Langevin 动力学：仅凭得分场采样"}
+[基于得分的 MCMC]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{x}_{k+1} = \mathbf{x}_k + \frac{h}{2}\,\mathbf{s}(\mathbf{x}_k) + \sqrt{h}\,\boldsymbol\xi_k, \qquad \boldsymbol\xi_k \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$$
 
-- **Stationary guarantee vs. step inflation:** As $h \to 0$ with $\mathbf{s} = \nabla\log p$, uphill drift balances Brownian noise to keep $p(\mathbf{x})$ invariant (while finite $h$ inflates variance to $v/(1 - h/4v)$).
-- **Kramers' barrier bottleneck:** Crossing a $\Delta U \approx 10\text{--}12$ nat valley between modes requires expected time $\tau \propto e^{\Delta U} \approx 10^6$ steps.
+- **平稳性保证与步长膨胀：** 当 $\mathbf{s} = \nabla\log p$ 且 $h \to 0$ 时，上坡漂移与布朗噪声平衡，使 $p(\mathbf{x})$ 保持不变（而有限的 $h$ 会把方差膨胀到 $v/(1 - h/4v)$）。
+- **Kramers 势垒瓶颈：** 跨越模式间 $\Delta U \approx 10\text{--}12$ nat 的谷地，需要约 $\tau \propto e^{\Delta U} \approx 10^6$ 步的期望时间。
 :::
 
 ::: {.col .fig}
@@ -1275,22 +1275,22 @@ $$\mathbf{x}_{k+1} = \mathbf{x}_k + \frac{h}{2}\,\mathbf{s}(\mathbf{x}_k) + \sqr
 :::
 :::
 
-::: {.slide title="Langevin Chains on Exact vs. Learned Score Fields"}
-[Empirical Mixing Test]{.kicker}
+::: {.slide title="精确得分场与学出得分场上的 Langevin 链"}
+[经验混合检验]{.kicker}
 
-Starting $2{,}000$ chains from $\mathcal{N}(\mathbf{0}, 9\mathbf{I})$ ($\approx 1/3$ per mode), we run $2{,}000$ Langevin steps ($h = 0.05$) across five score fields:
+从 $\mathcal{N}(\mathbf{0}, 9\mathbf{I})$ 出发启动 $2{,}000$ 条链（每个模式约 $1/3$），我们在五个得分场上各运行 $2{,}000$ 步 Langevin 更新（$h = 0.05$）：
 
 @!denoising-sampling-with-a-score-1
 :::
 
-::: {.slide title="Diagnosing the Single-Level Sampling Breakdown"}
-[Mixing vs. Sharpness]{.kicker}
+::: {.slide title="诊断单一水平采样的失效"}
+[混合与锐度]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact clean score ($\nabla\log p$):** Produces sharp modes ($\text{spread} \approx 0.50, \text{strays} = 1\text{--}2\%$), but $10\text{--}12$ nat valleys trap chains in their initial proportions of about a third each.
-- **Wide blurred score ($\nabla\log p_{1.0}$):** Fills valleys to recover weights near the true $[0.5, 0.3, 0.2]$, but doubles the within-mode spread to $\approx 0.97$ ($\text{strays} = 41\text{--}42\%$).
-- **Trained MLP scores ($\sigma = 0.3$):** Still blocked by $7\text{--}9$ nat barriers; the inter-mode drift presumably comes from approximation errors in the empty valleys.
+- **精确干净得分（$\nabla\log p$）：** 产生尖锐的模式（$\text{spread} \approx 0.50, \text{strays} = 1\text{--}2\%$），但 $10\text{--}12$ nat 的谷地把链困在初始的各约三分之一的比例中。
+- **宽模糊得分（$\nabla\log p_{1.0}$）：** 填平谷地，恢复接近真实 $[0.5, 0.3, 0.2]$ 的权重，但把模式内展布翻倍到 $\approx 0.97$（$\text{strays} = 41\text{--}42\%$）。
+- **训练得到的 MLP 得分（$\sigma = 0.3$）：** 仍被 $7\text{--}9$ nat 的势垒阻挡；模式间的漂移大概来自空谷地中的逼近误差。
 :::
 
 ::: {.col .fig .big}
@@ -1299,15 +1299,15 @@ Starting $2{,}000$ chains from $\mathcal{N}(\mathbf{0}, 9\mathbf{I})$ ($\approx 
 :::
 :::
 
-::: {.slide title="High-Dimensional Denoising: Convnets vs. Wiener"}
-[Scaling to 784-D Garment Images]{.kicker}
+::: {.slide title="高维去噪：卷积网络与维纳滤波器"}
+[扩展到 784 维衣物图像]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$D_{\mathrm{lin}}(\tilde{\mathbf{x}}) = \boldsymbol\mu + \boldsymbol\Sigma(\boldsymbol\Sigma + \sigma^2\mathbf{I})^{-1}(\tilde{\mathbf{x}} - \boldsymbol\mu)$$
 
-- **Linear subspace vs. curved manifold ($\sigma = 0.5$ on Fashion-MNIST):** The optimal $784 \times 784$ Wiener filter shrinks each PCA component by $\lambda_i/(\lambda_i + \sigma^2)$ ($\textrm{MSE} = 0.045$), whereas our 4-layer convnet projects onto the nonlinear garment manifold ($\textrm{MSE} \approx 0.031$, lower by more than 20 standard errors).
-- **Why one-step denoising is not generation:** At high noise, $\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ averages across compatible garments into a blur.
+- **线性子空间与弯曲流形（Fashion-MNIST 上 $\sigma = 0.5$）：** 最优 $784 \times 784$ 维纳滤波器按 $\lambda_i/(\lambda_i + \sigma^2)$ 收缩每个 PCA 分量（$\textrm{MSE} = 0.045$），而我们的四层卷积网络投影到非线性的衣物流形上（$\textrm{MSE} \approx 0.031$，低出 20 个以上的标准误）。
+- **为何单步去噪不是生成：** 在高噪声下，$\mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ 会把所有相符的衣物平均成一片模糊。
 :::
 
 ::: {.col .fig}
@@ -1316,33 +1316,33 @@ $$D_{\mathrm{lin}}(\tilde{\mathbf{x}}) = \boldsymbol\mu + \boldsymbol\Sigma(\bol
 :::
 :::
 
-::: {.slide title="Concept Check: Tweedie's Formula & Noise Scales"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：Tweedie 公式与噪声尺度"}
+[检查你的理解]{.kicker}
 
-Test your intuition on three foundational score-matching calculations:
+用三道基础的得分匹配计算题检验你的直觉：
 
-1. **Converting noise to score and clean point:** At noise level $\sigma = 0.5$, a noise-predicting network outputs $\hat{\boldsymbol\epsilon} = (0.6, -0.3)$ for noisy input $\tilde{\mathbf{x}} = (1.0, 1.0)$. What are the implied score $\hat{\mathbf{s}}(\tilde{\mathbf{x}})$ and Tweedie denoised estimate $\hat{\mathbf{x}}_0(\tilde{\mathbf{x}})$?
-2. **Computing smoothing bias:** For a 2D Gaussian component of width $s = 0.5$ ($d = 2$), what is the analytical Fisher bias $\frac{1}{2}\mathbb{E}_p\|\nabla \log p_\sigma - \nabla \log p\|^2$ at $\sigma = 0.5$, and what limit does it approach as $\sigma \to \infty$?
-3. **Single-level trade-off:** Why can no single noise level $\sigma$ simultaneously yield both accurate global mode weights and sharp local samples under Langevin dynamics?
+1. **把噪声换算成得分与干净点：** 在噪声水平 $\sigma = 0.5$ 下，一个噪声预测网络对含噪输入 $\tilde{\mathbf{x}} = (1.0, 1.0)$ 输出 $\hat{\boldsymbol\epsilon} = (0.6, -0.3)$。相应的得分 $\hat{\mathbf{s}}(\tilde{\mathbf{x}})$ 和 Tweedie 去噪估计 $\hat{\mathbf{x}}_0(\tilde{\mathbf{x}})$ 是什么？
+2. **计算平滑偏差：** 对宽度 $s = 0.5$ 的二维高斯分量（$d = 2$），在 $\sigma = 0.5$ 时解析的 Fisher 偏差 $\frac{1}{2}\mathbb{E}_p\|\nabla \log p_\sigma - \nabla \log p\|^2$ 是多少？当 $\sigma \to \infty$ 时它趋于什么极限？
+3. **单一水平的权衡：** 为什么没有任何单一噪声水平 $\sigma$ 能在 Langevin 动力学下同时给出准确的全局模式权重和尖锐的局部样本？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. **Score:** $\hat{\mathbf{s}} = -\hat{\boldsymbol\epsilon}/\sigma = \mathbf{(-1.2, 0.6)}$. **Denoised point:** $\hat{\mathbf{x}}_0 = \tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon} = \tilde{\mathbf{x}} + \sigma^2\hat{\mathbf{s}} = (1, 1) - (0.3, -0.15) = \mathbf{(0.7, 1.15)}$.
-2. **Bias at $\sigma = s = 0.5$:** $\frac{d\sigma^4}{2s^2(s^2+\sigma^2)^2} = \frac{2(0.0625)}{2(0.25)(0.5)^2} = \mathbf{1.0}$. As $\sigma \to \infty$, $\nabla \log p_\sigma \to \mathbf{0}$, so the bias saturates at the full clean score norm $d/(2s^2) = \mathbf{4.0}$.
-3. At small $\sigma$, low-density valleys isolate modes ($D_{\mathrm{F}}$ is blind to weights and Kramers escape takes $\sim 10^6$ steps); at large $\sigma$, valleys fill in so chains mix, but stationary samples follow the wide density $p_\sigma$.
+1. **得分：** $\hat{\mathbf{s}} = -\hat{\boldsymbol\epsilon}/\sigma = \mathbf{(-1.2, 0.6)}$。**去噪点：** $\hat{\mathbf{x}}_0 = \tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon} = \tilde{\mathbf{x}} + \sigma^2\hat{\mathbf{s}} = (1, 1) - (0.3, -0.15) = \mathbf{(0.7, 1.15)}$。
+2. **$\sigma = s = 0.5$ 时的偏差：** $\frac{d\sigma^4}{2s^2(s^2+\sigma^2)^2} = \frac{2(0.0625)}{2(0.25)(0.5)^2} = \mathbf{1.0}$。当 $\sigma \to \infty$ 时，$\nabla \log p_\sigma \to \mathbf{0}$，偏差饱和于干净得分的完整范数 $d/(2s^2) = \mathbf{4.0}$。
+3. 小 $\sigma$ 时，低密度谷地隔离了模式（$D_{\mathrm{F}}$ 对权重盲视，Kramers 逃逸需要 $\sim 10^6$ 步）；大 $\sigma$ 时谷地被填平，链得以混合，但平稳样本服从宽密度 $p_\sigma$。
 :::
 :::
 
-::: {.slide title="Summary: Denoising, Scores, and Single-Level Limits"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：去噪、得分与单一水平的局限"}
+[要点回顾]{.kicker}
 
-| Concept / Tool | Mathematical Form | Behavior / Complexity | Role in Generative Diffusion |
+| 概念 / 工具 | 数学形式 | 行为 / 复杂度 | 在生成扩散中的作用 |
 | :--- | :--- | :--- | :--- |
-| **Optimal MSE Denoiser** | $D^\star(\tilde{\mathbf{x}}) = \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ | Posterior average over clean points | Replaces adversarial game with direct regression |
-| **Denoising Score Matching** | $\frac{1}{2}\mathbb{E}\big[\|\mathbf{s}_{\boldsymbol\theta}(\mathbf{x}_0 + \sigma\boldsymbol\epsilon) + \boldsymbol\epsilon/\sigma\|^2\big]$ | $O(1)$ backprop pass; no $Z_{\boldsymbol\theta}$ or Jacobian trace | Fits blurred marginal score $\nabla \log p_\sigma(\tilde{\mathbf{x}})$ |
-| **Tweedie's Formula** | $\hat{\mathbf{x}}_0 = \tilde{\mathbf{x}} + \sigma^2\hat{\mathbf{s}} = \tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon}$ | Affine map linking $\hat{\mathbf{x}}_0$, $\hat{\mathbf{s}}$, and $\hat{\boldsymbol\epsilon}$ | Unifies denoising, noise, and score predictors |
-| **Small-$\sigma$ Regime** | Target $-\boldsymbol\epsilon/\sigma$, normal slope $-1/\sigma^2$ | Loss floor $\propto d/\sigma^2$; Kramers time $\propto e^{\Delta U}$ | Sharp local modes, but chains trap & miss weights |
-| **Large-$\sigma$ Regime** | Blurred density $p_\sigma = p * \mathcal{N}(\mathbf{0}, \sigma^2\mathbf{I})$ | Score bias $\propto \sigma^4$; mode variance $s^2 + \sigma^2$ | Fast global mode mixing, but heavily blurred samples |
-| **Next (§{sec_diffusion-gaussian-paths} Paths)** | $\mathbf{x}_t = \alpha_t\mathbf{x}_0 + \sigma_t\boldsymbol\epsilon$ ($t \in [0, 1]$) | Anneals from pure noise ($t=1$) to data ($t=0$) | Combines coarse-level mixing with fine-level sharpness |
+| **最优 MSE 去噪器** | $D^\star(\tilde{\mathbf{x}}) = \mathbb{E}[\mathbf{x}_0 \mid \tilde{\mathbf{x}}]$ | 对干净点的后验平均 | 用直接回归取代对抗博弈 |
+| **去噪得分匹配** | $\frac{1}{2}\mathbb{E}\big[\|\mathbf{s}_{\boldsymbol\theta}(\mathbf{x}_0 + \sigma\boldsymbol\epsilon) + \boldsymbol\epsilon/\sigma\|^2\big]$ | $O(1)$ 次反向传播；无需 $Z_{\boldsymbol\theta}$ 或 Jacobian 迹 | 拟合模糊后的边缘得分 $\nabla \log p_\sigma(\tilde{\mathbf{x}})$ |
+| **Tweedie 公式** | $\hat{\mathbf{x}}_0 = \tilde{\mathbf{x}} + \sigma^2\hat{\mathbf{s}} = \tilde{\mathbf{x}} - \sigma\hat{\boldsymbol\epsilon}$ | 联系 $\hat{\mathbf{x}}_0$、$\hat{\mathbf{s}}$ 与 $\hat{\boldsymbol\epsilon}$ 的仿射映射 | 统一去噪器、噪声与得分预测器 |
+| **小 $\sigma$ 区域** | 目标 $-\boldsymbol\epsilon/\sigma$，法向斜率 $-1/\sigma^2$ | 损失下界 $\propto d/\sigma^2$；Kramers 时间 $\propto e^{\Delta U}$ | 局部模式尖锐，但链被困住且丢失权重 |
+| **大 $\sigma$ 区域** | 模糊密度 $p_\sigma = p * \mathcal{N}(\mathbf{0}, \sigma^2\mathbf{I})$ | 得分偏差 $\propto \sigma^4$；模式方差 $s^2 + \sigma^2$ | 全局模式快速混合，但样本高度模糊 |
+| **下一步（§{sec_diffusion-gaussian-paths} 路径）** | $\mathbf{x}_t = \alpha_t\mathbf{x}_0 + \sigma_t\boldsymbol\epsilon$ ($t \in [0, 1]$) | 从纯噪声（$t=1$）退火到数据（$t=0$） | 结合粗尺度的混合与细尺度的锐度 |
 :::

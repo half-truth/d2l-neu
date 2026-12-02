@@ -1,31 +1,31 @@
-# Few-Step Generation
+# 少步生成
 :label:`sec_diffusion-few-step`
 
-A diffusion model draws a sample by calling its network again and again.
-The samplers of :numref:`sec_diffusion-samplers` brought the thousand calls
-of the ancestral chain down to about fifty, and the latent models of
-:numref:`sec_diffusion-latent` made each call cheaper, but fifty is still
-fifty, and the generator of a GAN (:numref:`chap_gans`) needed one. Why not
-take a single long step? It fails, and not for lack of a good network: even
-with the exact velocity field, one Euler step of the probability-flow ODE
-sends every start to the mean of the data
-(:numref:`sec_diffusion-integration`). For a mixture of three blobs that
-point lies between the blobs, where no data are.
+扩散模型通过反复调用网络来绘制样本。
+:numref:`sec_diffusion-samplers` 的采样器把祖先链的上千次调用
+降到了约五十次，:numref:`sec_diffusion-latent` 的潜变量模型让每次调用更便宜，但
+五十次仍然是五十次，而 GAN 的生成器（:numref:`chap_gans`）只需要一次。
+为什么不迈一大步？它行不通，而且不是网络不够好：即便
+有精确的速度场，概率流 ODE 的一步欧拉步也会
+把每个起点送到数据的均值
+（:numref:`sec_diffusion-integration`）。对三个团块的混合分布，
+那个点落在团块之间，
+而那里并没有数据。
 
-A velocity tells the sampler which way to move; one step needs to know
-where it will end up. So we let the network learn the solution of the ODE
-instead of its right-hand side, a map from a point at one time to where its
-trajectory is at an earlier time. :citet:`Song.Dhariwal.Chen.ea.2023`
-learned the jump to the data by distilling a trained diffusion model, the
-*teacher*, into a new network, the *student*, and called the student a
-*consistency model*. :citet:`Geng.Deng.Bai.ea.2025` learned jumps over any
-interval from data alone and called the method *MeanFlow*. Training remains
-a regression with one network, and the same noise always gives the same
-sample, so a student can be compared with its teacher image by image.
-:numref:`sec_gan_beyond` trained one-step generators against a critic
-instead; we return to that route at the end. First we see what one and a
-few Euler steps get wrong, then derive one loss for both methods and train
-students on the running example and on Fashion-MNIST.
+速度告诉采样器往哪个方向走；而一步还需要知道
+终点在哪。于是让网络学习 ODE 的解，
+而不是它的右端项——把某一时刻的点映射到其轨迹
+在更早时刻的位置。:citet:`Song.Dhariwal.Chen.ea.2023` 通过蒸馏
+一个已训练的扩散模型（即*教师*）到新网络（即*学生*），学会了直达数据的跳跃，
+并把学生称为*一致性模型*。:citet:`Geng.Deng.Bai.ea.2025` 仅从数据出发学习任意
+区间上的跳跃，并把该方法称为 *MeanFlow*。训练仍然是
+单个网络的回归，相同的噪声总是给出相同的
+样本，因此可以把学生与教师逐张图像比较。
+:numref:`sec_gan_beyond` 则转而用判别器训练一步生成器；
+我们在本章末尾回到这条路线。首先看看一步与
+少数几步欧拉步哪里出错，然后为两种方法推导同一个损失，并在
+贯穿全章的示例和 Fashion-MNIST 上
+训练学生。
 
 ```{.python .input #few-step-few-step-generation}
 %%tab pytorch
@@ -58,22 +58,22 @@ import copy
 torch.set_float32_matmul_precision('high')  # tf32 matmuls on tensor cores
 ```
 
-## Long Euler Steps
+## 长的欧拉步
 
-On an exact field a long Euler step makes one error: it follows the
-tangent while the trajectory bends. At $t = 1$ this error is as large as it
-can be: from every start the velocity points at the data mean, and a step
-of length one lands there (:numref:`sec_diffusion-integration`). Later steps start from points that have begun to commit to a mode
-and aim better, but each still cuts across the curve.
+在精确的速度场上，长欧拉步只犯一个错误：轨迹弯曲时它却沿着
+切线走。在 $t = 1$ 处这个错误达到最大：
+从每个起点出发，速度都指向数据均值，长度为 1 的一步
+就落在那里（:numref:`sec_diffusion-integration`）。后续的步从已经开始选定某个团块的点出发，瞄准得更准，
+但每一步仍然横切曲线。
 
-### Euler Steps on the Exact Field
+### 精确速度场上的欧拉步
 
-:numref:`sec_diffusion-integration` showed one, ten and a hundred steps;
-what do two and four leave? `mix.velocity` evaluates the exact field of the
-mixture, `d2l.make_pred` turns it into the predictor that `d2l.ode_sample`
-integrates, and we run Euler's method with 1, 2, 4 and 10 steps from the
-same 20,000 Gaussian starts. The rows for two and four steps are the
-baseline that the students of this section must beat.
+:numref:`sec_diffusion-integration` 展示了一步、十步和一百步；
+两步和四步又如何？`mix.velocity` 计算混合分布的精确速度场，
+`d2l.make_pred` 把它变成 `d2l.ode_sample` 所积分的预测器，
+我们从同样的 20,000 个高斯起点出发，用 1、2、4 和 10 步运行欧拉法。
+两步和四步这两行，是本节中学生必须超越的
+基准。
 
 ```{.python .input #few-step-the-average-where-the-data-are-not}
 %%tab pytorch
@@ -111,208 +111,208 @@ d2l.scatter_panels([x[:2000] for x in euler.values()],
                    data=mix.sample(jax.random.key(1), 2000), size=2.4);
 ```
 
-One step puts every sample on the mean $(-0.5, -0.7)$, which `summary`
-counts as stray and assigns to the nearest mode, the heaviest: hence the
-weights 1/0/0. Two steps reach the modes but leave about a quarter of the
-samples between them, with weights of about 0.64/0.22/0.14 instead of
-0.5/0.3/0.2. The first half-step still aims at the mean, which lies
-nearest to the heaviest mode, and that mode gains. Four steps still leave
-about 6.5% of the samples stray, and ten about 2%, against about 1% for
-the data themselves. With an exact field, the excess is the error of the
-step.
+一步把所有样本都放在均值 $(-0.5, -0.7)$ 上，`summary`
+将其计为游离样本并归入最近的团块，也就是最重的那个：
+因此权重为 1/0/0。两步能到达各团块，但仍有约四分之一
+的样本留在它们之间，权重约为 0.64/0.22/0.14，而非
+0.5/0.3/0.2。前半步仍然瞄准均值，而均值
+离最重的团块最近，于是那个团块得到增益。四步仍留下
+约 6.5% 的游离样本，十步约 2%，相比之下数据本身约 1%。
+在精确速度场上，多出来的这部分就是
+步长造成的误差。
 
-### Reflow
+### 重流（Reflow）
 
-Why do the trajectories bend at all? Each training example joins a data
-point to an independently drawn noise vector by a straight segment, but
-the segments of different examples cross. Where they cross, the field
-averages their directions, and the trajectories, which cannot cross, bend
-around each other (:numref:`sec_mdl-rectified-flow`). The curvature comes
-from the pairing of noise with data, not from the loss.
+轨迹究竟为什么会弯曲？每个训练样本用一条直线段把数据点
+与独立采样的噪声向量连起来，但
+不同样本的线段会相交。在交点处，速度场
+平均它们的方向，而不可相交的轨迹只好
+彼此绕行（:numref:`sec_mdl-rectified-flow`）。曲率来自
+噪声与数据的配对方式，而不是损失函数。
 
-*Reflow* :cite:`Liu.Gong.Liu.2022` changes the pairing. It pairs each noise
-vector with the sample that a trained model reaches from it and trains the
-network again on these pairs. Each new segment is the chord of one
-trajectory of the old model, and since those trajectories never cross,
-their chords rarely do. :numref:`subsec_mdl-reflow` proves that reflow
-with the exact field keeps the data distribution and never increases the
-transport cost, and on two-moons data one Euler step of the reflowed model
-scores as well as many steps of the original.
+*重流* :cite:`Liu.Gong.Liu.2022` 改变了配对方式：它把每个噪声
+向量与已训练模型从它出发到达的样本配对，
+然后在这些配对上重新训练网络。每条新线段
+都是旧模型一条轨迹的弦；由于那些轨迹从不交叉，
+它们的弦也很少交叉。:numref:`subsec_mdl-reflow` 证明，
+精确速度场下的重流保持数据分布，且从不增加输运代价；
+在双月数据上，重流后模型的一步欧拉步
+与原模型的多步得分相当。
 
-A trained field weakens the guarantee. The new pairs end at the model's
-samples, not at the data, so the reflowed model inherits the original's
-errors: on two moons it reproduces the original's samples, their flaws
-included (:numref:`subsec_mdl-reflow`), and an image model passes on
-every defect of its samples in the same way. Each round also costs a
-training run, and the best one-step results of :citet:`Liu.Gong.Liu.2022`
-still came from distilling the reflowed model. The rest of this section
-changes what the network outputs instead of how the data are paired.
+训练得到的速度场会削弱这一保证。新的配对终点是模型的
+样本而不是数据，因此重流后的模型继承了原模型的
+误差：在双月数据上它复现原模型的样本，连同其瑕疵
+（:numref:`subsec_mdl-reflow`）；图像模型也会以同样方式
+继承其样本的一切缺陷。每一轮还要付出一次
+训练的代价，而 :citet:`Liu.Gong.Liu.2022` 最好的一步结果
+仍来自对重流后模型的蒸馏。本节余下部分
+改变的是网络的输出，而不是数据的配对方式。
 
-## Flow Maps
+## 流映射
 
-A velocity model says which way a trajectory points; a flow map says where
-it arrives.
+速度模型描述轨迹指向何方；流映射则描述它
+最终到达何处。
 
-### The Integral of the Velocity
+### 速度的时间积分
 
-Run the probability-flow ODE $d\mathbf{x}_\tau / d\tau =
-\mathbf{u}_\tau(\mathbf{x}_\tau)$ from a point $\mathbf{x}$ at time $t$
-back to an earlier time $s \leq t$. The point where it arrives is the
-*flow map* $\Phi_{t \to s}(\mathbf{x})$. For a field that is Lipschitz in
-$\mathbf{x}$ the exact flow map is a bijection
-(:numref:`sec_mdl-vector-fields-trajectories`), and the sampler we want is
-$\Phi_{1 \to 0}$.
+把概率流 ODE $d\mathbf{x}_\tau / d\tau =
+\mathbf{u}_\tau(\mathbf{x}_\tau)$ 从时刻 $t$ 的点 $\mathbf{x}$
+反向积分到更早的时刻 $s \leq t$。它到达的点就是
+*流映射* $\Phi_{t \to s}(\mathbf{x})$。对关于 $\mathbf{x}$ 满足 Lipschitz 条件的
+速度场，精确流映射是双射
+（:numref:`sec_mdl-vector-fields-trajectories`），我们想要的采样器就是
+$\Phi_{1 \to 0}$。
 
-Integrating the ODE along the trajectory $\mathbf{x}_\tau$ through
-$\mathbf{x}_t$ writes the flow map as a displacement,
+沿经过 $\mathbf{x}_t$ 的轨迹 $\mathbf{x}_\tau$ 对 ODE 积分，
+可把流映射写成一段位移：
 
 $$\Phi_{t \to s}(\mathbf{x}_t) = \mathbf{x}_t - \int_s^t \mathbf{u}_\tau(\mathbf{x}_\tau)\, d\tau = \mathbf{x}_t - (t - s)\, \bar{\mathbf{u}}(\mathbf{x}_t, s, t),$$
 :eqlabel:`eq_diffusion-flow-map`
 
-where $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ is the *average velocity* along
-the trajectory between the two times. Euler's method replaces it by the
-velocity at the start, $\mathbf{u}_t(\mathbf{x}_t)$, with an error that
-grows with the step (:numref:`sec_mdl-euler-runge-kutta`). Over an interval
-of length zero the two agree, $\bar{\mathbf{u}}(\mathbf{x}, t, t) =
-\mathbf{u}_t(\mathbf{x})$, so a network for $\bar{\mathbf{u}}$ is a velocity
-model with one more input, the end time.
+其中 $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ 是两个时刻之间沿轨迹的*平均速度*。
+欧拉法用起点的速度 $\mathbf{u}_t(\mathbf{x}_t)$ 代替它，其误差
+随步长增大（:numref:`sec_mdl-euler-runge-kutta`）。在区间长度为零时
+两者一致，$\bar{\mathbf{u}}(\mathbf{x}, t, t) =
+\mathbf{u}_t(\mathbf{x})$，因此学习 $\bar{\mathbf{u}}$ 的网络就是
+多了一个输入（终点时刻）的
+速度模型。
 
-The smallest case shows what the average velocity knows that the velocity
-does not. Let the data be one-dimensional and Gaussian with mean $m$ and
-standard deviation $\varsigma$. Then $x_t$ is Gaussian with mean $(1 - t)\,
-m$ and standard deviation $k_t = \sqrt{(1 - t)^2 \varsigma^2 + t^2}$. In
-one dimension trajectories cannot pass each other, so the flow keeps each
-point's quantile, and for a Gaussian the quantile is fixed by the
-standardized position $(x - (1 - t) m) / k_t$. The flow map is therefore
-affine:
+最简单的情形能说明平均速度知道、而速度不知道的东西。
+设数据是一维高斯分布，均值 $m$、标准差 $\varsigma$。
+那么 $x_t$ 是均值 $(1 - t)\,
+m$、标准差 $k_t = \sqrt{(1 - t)^2 \varsigma^2 + t^2}$ 的高斯分布。在一维中
+轨迹不能互相超越，因此流保持每个
+点的分位数，而对高斯分布而言，分位数由
+标准化位置 $(x - (1 - t) m) / k_t$ 决定。于是流映射是
+仿射的：
 
 $$\Phi_{t \to s}(x) = (1 - s)\, m + \frac{k_s}{k_t} \big(x - (1 - t)\, m\big).$$
 
-With $m = 2$ and $\varsigma = 0.5$ the full jump $\Phi_{1 \to 0}(x) = 2 +
-0.5\, x$ sends standard Gaussian noise to the data $\mathcal{N}(2, 0.5^2)$,
-with average velocity $\bar{u}(x, 0, 1) = 0.5\, x - 2$. The velocity at the
-start is $u_1(x) = x - 2$, and its Euler step returns 2 for every $x$. The
-average velocity removes only half of the noise, because half of the
-noise's spread must survive as the spread of the data.
+取 $m = 2$、$\varsigma = 0.5$，完整跳跃 $\Phi_{1 \to 0}(x) = 2 +
+0.5\, x$ 把标准高斯噪声送到数据 $\mathcal{N}(2, 0.5^2)$，
+其平均速度为 $\bar{u}(x, 0, 1) = 0.5\, x - 2$。起点的
+速度为 $u_1(x) = x - 2$，它的欧拉步对每个 $x$ 都返回 2。
+平均速度只去掉了一半噪声，因为噪声展宽的一半
+必须保留为数据的展宽。
 
-How can a network learn $\Phi$ when nobody can tell it the values? Through
-an identity that only the true flow map satisfies, turned into a loss.
-There is one identity for each way of moving the two times along a
-trajectory (:numref:`fig_diffusion-flow-map`). Let $\mathbf{x}_\tau$ be the
-trajectory through $\mathbf{x}$ at time $t$, and $s \leq r \leq t$.
+如果没人能告诉网络 $\Phi$ 的取值，它怎么学习？借助
+一个只有真实流映射才满足的恒等式，把它变成损失。
+沿轨迹移动两个时刻的每种方式都对应一个恒等式
+（:numref:`fig_diffusion-flow-map`）。设 $\mathbf{x}_\tau$ 是经过时刻 $t$ 的
+$\mathbf{x}$ 的轨迹，且 $s \leq r \leq t$。
 
-The *compositional* identity says that two jumps make one,
-$\Phi_{r \to s}(\Phi_{t \to r}(\mathbf{x})) = \Phi_{t \to s}(\mathbf{x})$.
-A loss built on it needs no derivative, only the model at an intermediate
-time, and its target is as accurate as the shorter jumps it is built from.
-Progressive distillation :cite:`Salimans.Ho.2022` and shortcut models
-:cite:`Frans.Hafner.Levine.ea.2025` use it.
+*组合*恒等式说，两次跳跃合成一次，
+$\Phi_{r \to s}(\Phi_{t \to r}(\mathbf{x})) = \Phi_{t \to s}(\mathbf{x})$。
+基于它的损失不需要导数，只需要在中间时刻
+调用模型，其目标与构成它的较短跳跃一样准确。
+渐进蒸馏 :cite:`Salimans.Ho.2022` 与捷径模型
+:cite:`Frans.Hafner.Levine.ea.2025` 使用的正是它。
 
-The *Lagrangian* identity fixes the start and moves the end. The mapped
-point then moves with the field, like a particle,
-$\partial_s \Phi_{t \to s}(\mathbf{x}) = \mathbf{u}_s(\Phi_{t \to s}(\mathbf{x}))$.
-A loss built on it needs the velocity at the point where the jump lands. A
-training example gives its conditional velocity only at its own
-$\mathbf{x}_t$, so a teacher must supply the velocity there, or the flow
-map itself (Exercise :exref:`ex_few-step-lagrangian`).
+*拉格朗日*恒等式固定起点、移动终点。被映射的点
+于是像粒子一样随速度场运动，
+$\partial_s \Phi_{t \to s}(\mathbf{x}) = \mathbf{u}_s(\Phi_{t \to s}(\mathbf{x}))$。
+基于它的损失需要跳跃落点处的速度。而一个训练样本
+只在它自己的 $\mathbf{x}_t$ 处给出条件速度，因此必须由教师
+提供落点处的速度，或者提供流映射本身
+（练习 :exref:`ex_few-step-lagrangian`）。
 
-The *Eulerian* identity fixes the end and slides the start along the
-trajectory: every point of one trajectory maps to the same place,
+*欧拉*恒等式固定终点，让起点沿轨迹滑动：
+同一条轨迹上的每一点都映射到同一位置，
 
 $$\frac{d}{dt} \Phi_{t \to s}(\mathbf{x}_t) = \partial_t \Phi_{t \to s}(\mathbf{x}_t) + \nabla_{\mathbf{x}} \Phi_{t \to s}(\mathbf{x}_t)\, \mathbf{u}_t(\mathbf{x}_t) = \mathbf{0}.$$
 :eqlabel:`eq_diffusion-eulerian`
 
-A loss built on it needs one Jacobian-vector product and the velocity at
-the start, where the training example has one, and its target involves a
-single pair of times, with no intermediate time and no step size.
+基于它的损失需要一个雅可比--向量积以及起点处的速度——训练样本
+在起点处恰好有速度——而且其目标只涉及一对
+时刻，既没有中间时刻，也没有步长。
 
-In the Gaussian example all three can be checked by hand: the ratios
-$k_s / k_t$ compose; the point $\Phi_{t \to s}(x)$, followed as $s$ varies,
-keeps its standardized position and so moves as a point of the flow does;
-and the standardized position is constant along a trajectory.
+在高斯例子中，三者都可以手工验证：比值 $k_s / k_t$ 可以复合；
+点 $\Phi_{t \to s}(x)$ 随 $s$ 变化时
+保持其标准化位置，因而像流中的点一样运动；
+而标准化位置沿轨迹保持不变。
 
-![The flow map. Left: trajectories of the probability-flow ODE for a one-dimensional mixture of two Gaussians, from the noise at $t = 1$ (top) to the data at $t = 0$ (bottom); the chord from $(\mathbf{x}_t, t)$ to $(\mathbf{x}_s, s)$ is one jump of the flow map. Right, on one trajectory: two jumps through $r$ make one (compositional); the start fixed at $t$ and the end moving (Lagrangian); the end fixed at $s$ and the start moving (Eulerian).](../img/mdl-diffusion-flow-map.svg)
+![流映射。左：一维双高斯混合分布的概率流 ODE 轨迹，从 $t = 1$（上）的噪声到 $t = 0$（下）的数据；从 $(\mathbf{x}_t, t)$ 到 $(\mathbf{x}_s, s)$ 的弦就是流映射的一次跳跃。右：在同一条轨迹上，经过 $r$ 的两次跳跃合成一次（组合）；起点固定在 $t$、终点移动（拉格朗日）；终点固定在 $s$、起点移动（欧拉）。](../img/mdl-diffusion-flow-map.svg)
 :label:`fig_diffusion-flow-map`
 
-Together with the condition at $s = t$, where the map is the identity and
-its slope in $s$ is the velocity, each identity determines the flow map.
-They differ only in what a loss must compute. Composition is the simplest;
-the Eulerian identity is the only one that needs neither an intermediate
-time nor a velocity where the jump lands; it needs one Jacobian-vector
-product instead. Consistency models and MeanFlow both use the
-Eulerian identity; :citet:`Boffi.Albergo.VandenEijnden.2025` sort the
-few-step methods by the identity they enforce.
+再加上 $s = t$ 处的条件——此时映射是恒等映射，它关于 $s$ 的
+斜率就是速度——每个恒等式都能确定流映射。
+它们的区别只在于损失需要计算什么。组合最简单；
+欧拉恒等式是唯一既不需要中间时刻、也不需要跳跃落点处
+速度的恒等式；它改而需要一个雅可比--向量积。
+一致性模型和 MeanFlow 都使用
+欧拉恒等式；:citet:`Boffi.Albergo.VandenEijnden.2025` 按所强制的恒等式
+对少步方法做了分类。
 
-### Consistency Models
+### 一致性模型
 
-The first flow-map method kept only the jump to the data. A *consistency
-model* :cite:`Song.Dhariwal.Chen.ea.2023` is a network $f(\mathbf{x}, t)$
-trained to output $\Phi_{t \to 0}(\mathbf{x})$ at every time. Its training
-condition is that the output does not change as the input moves along a
-trajectory, $\frac{d}{dt} f(\mathbf{x}_t, t) = \mathbf{0}$ with
-$f(\mathbf{x}, 0) = \mathbf{x}$, the Eulerian identity
-:eqref:`eq_diffusion-eulerian` at $s = 0$.
+最早的流映射方法只保留直达数据的跳跃。*一致性
+模型* :cite:`Song.Dhariwal.Chen.ea.2023` 是一个网络 $f(\mathbf{x}, t)$，
+被训练成在任意时刻都输出 $\Phi_{t \to 0}(\mathbf{x})$。它的训练
+条件是：输入沿轨迹移动时输出不变，即
+$\frac{d}{dt} f(\mathbf{x}_t, t) = \mathbf{0}$，且
+$f(\mathbf{x}, 0) = \mathbf{x}$，也就是 $s = 0$ 处的
+欧拉恒等式 :eqref:`eq_diffusion-eulerian`。
 
-In *consistency distillation*, Song et al. let the teacher take one ODE
-step between neighboring times of a grid, and require the student's outputs at the two points to agree. The output at
-the earlier point serves as the target; it is held fixed and computed with
-a moving average of the student's weights. As the grid is refined the
-difference, divided by the step, becomes the derivative above, which
-:citet:`Lu.Song.2025` use directly. *Consistency training* needs no
-teacher: it replaces the teacher's velocity by the velocity
-$\boldsymbol\epsilon - \mathbf{x}_0$ of each training example's straight
-segment, the conditional velocity of flow matching.
+在*一致性蒸馏*中，Song 等人让教师在网格上相邻的两个时刻之间
+走一步 ODE，并要求学生在两点的输出一致。
+较早时刻的输出作为目标；它被固定住，并用学生权重的
+移动平均来计算。随着网格加密，两点之差
+除以步长就变成上面的导数，:citet:`Lu.Song.2025`
+直接使用了它。*一致性训练*不需要
+教师：它把教师的速度替换为每个训练样本直线段的
+速度 $\boldsymbol\epsilon - \mathbf{x}_0$，也就是流匹配的
+条件速度。
 
-One evaluation of a consistency model gives a sample. A second cannot jump
-from $t = 1$ to $t = 0.5$, because the model knows only where trajectories
-end. It *re-noises* instead: the sample is moved back to $t = 0.5$ with
-fresh noise, $\mathbf{x}_{0.5} = 0.5\, \mathbf{x}_0 + 0.5\,
-\boldsymbol\epsilon'$, and mapped to the data again, from a point where
-trajectories bend less. A flow map with both times needs no re-noising:
-two evaluations are two jumps along one trajectory, and the sample still
-depends on the starting noise alone.
+一致性模型的一次求值就给出一个样本。第二次求值无法从
+$t = 1$ 跳到 $t = 0.5$，因为模型只知道轨迹的终点。
+它改为*重新加噪*：用新噪声把样本移回 $t = 0.5$，
+$\mathbf{x}_{0.5} = 0.5\, \mathbf{x}_0 + 0.5\,
+\boldsymbol\epsilon'，再从一个轨迹弯曲较小的点
+重新映射到数据。同时接受两个时刻的流映射不需要重新加噪：
+两次求值就是沿同一条轨迹的两次跳跃，样本依然
+只取决于起始噪声。
 
-### Average Velocity and the MeanFlow Identity
+### 平均速度与 MeanFlow 恒等式
 
-Writing the flow map through the average velocity
-:eqref:`eq_diffusion-flow-map` turns the Eulerian identity into a
-regression target. Multiply the average velocity by the length of its
-interval, which gives the integral of the velocity, and differentiate in
-$t$ along the trajectory with $s$ held fixed:
+用平均速度来书写流映射
+:eqref:`eq_diffusion-flow-map`，就把欧拉恒等式变成了
+一个回归目标。把平均速度乘以区间长度，得到速度的积分，
+然后在固定 $s$ 的情况下沿轨迹对
+$t$ 求导：
 
 $$\frac{d}{dt} \Big[(t - s)\, \bar{\mathbf{u}}(\mathbf{x}_t, s, t)\Big] = \frac{d}{dt} \int_s^t \mathbf{u}_\tau(\mathbf{x}_\tau)\, d\tau = \mathbf{u}_t(\mathbf{x}_t).$$
 
-The product rule on the left gives the *MeanFlow identity* of
-:citet:`Geng.Deng.Bai.ea.2025`,
+对左边使用乘积法则，就得到 :citet:`Geng.Deng.Bai.ea.2025` 提出的
+*MeanFlow 恒等式*：
 
 $$\bar{\mathbf{u}}(\mathbf{x}_t, s, t) = \mathbf{u}_t(\mathbf{x}_t) - (t - s)\, \frac{d}{dt} \bar{\mathbf{u}}(\mathbf{x}_t, s, t).$$
 :eqlabel:`eq_diffusion-meanflow`
 
-The average velocity is the velocity at the start, corrected by how fast
-the average changes as the start slides along the trajectory. Substituting
-:eqref:`eq_diffusion-flow-map` into :eqref:`eq_diffusion-eulerian` shows
-that the two identities are the same. The total derivative is
+平均速度就是起点处的速度，再按起点沿轨迹滑动时
+平均值变化的快慢加以修正。把
+:eqref:`eq_diffusion-flow-map` 代入 :eqref:`eq_diffusion-eulerian` 可以看出，
+两个恒等式其实是同一个。其全导数为
 $\partial_t \bar{\mathbf{u}} + (\nabla_{\mathbf{x}} \bar{\mathbf{u}})\,
-\mathbf{u}_t$, the Jacobian-vector product of the network $(\mathbf{x}, t)
-\mapsto \bar{\mathbf{u}}(\mathbf{x}, s, t)$ with the tangent
-$(\mathbf{u}_t, 1)$, which forward-mode differentiation computes together
-with the output at about the cost of a backward pass. A training step
-thus costs about one backward pass more than a step of a velocity model,
-plus one evaluation of the teacher when there is a teacher.
+\mathbf{u}_t$，即网络 $(\mathbf{x}, t)
+\mapsto \bar{\mathbf{u}}(\mathbf{x}, s, t)$ 与切向量
+$(\mathbf{u}_t, 1)$ 的雅可比--向量积；前向模式微分在算出输出的
+同时算出它，代价大约相当于一次反向传播。因此一个训练步
+比速度模型的一步多花大约一次反向传播的代价，
+若有教师，还要再加上教师的一次求值。
 
-The identity becomes a loss by regressing the network onto its right-hand
-side, computed from the network itself and held fixed. The marginal
-velocity $\mathbf{u}_t$ is not available, but two substitutes are. A
-teacher provides its estimate $\hat{\mathbf{u}}$ of
-$\mathbf{u}_t(\mathbf{x}_t)$. Without one, the conditional velocity
-$\boldsymbol\epsilon - \mathbf{x}_0$ of the training example serves, for
-the reason that made flow matching work. The target is affine in the
-velocity, directly and through the tangent of the Jacobian-vector product.
-Averaged over the examples that could have produced $\mathbf{x}_t$, it is
-therefore the target with $\mathbf{u}_t(\mathbf{x}_t)$ in place of the
-conditional velocity, and squared error is minimized by that average.
-Writing $\mathbf{u}_{\textrm{ref}}$ for the velocity we use, the *reference
-velocity*, the loss at a training point is
+把网络回归到该恒等式的右端，就得到损失；
+右端由网络自身计算并固定住。边缘速度 $\mathbf{u}_t$ 不可得，
+但有两个替代物。教师给出它对 $\mathbf{u}_t(\mathbf{x}_t)$ 的
+估计 $\hat{\mathbf{u}}$。没有教师时，就用训练样本的
+条件速度 $\boldsymbol\epsilon - \mathbf{x}_0$，这正是流匹配
+奏效的原因。目标关于速度是仿射的——既直接体现，
+也通过雅可比--向量积的切向量体现。在所有
+可能生成 $\mathbf{x}_t$ 的样本上取平均后，目标就相当于
+把条件速度替换成 $\mathbf{u}_t(\mathbf{x}_t)$ 的目标，
+而平方误差由这个平均值最小化。把所用的
+速度记作 $\mathbf{u}_{\textrm{ref}}$，即*参考速度*，
+则训练点处的
+损失为
 
 $$
 \begin{aligned}
@@ -321,44 +321,44 @@ $$
 $$
 :eqlabel:`eq_diffusion-flow-map-loss`
 
-where $\mathrm{sg}$, the *stop-gradient*, marks a quantity treated as a
-constant when the loss is differentiated. It is required by the averaging
-argument just made, which holds only if the network enters the loss
-through the prediction alone. Differentiated through the target, the
-network could lower the loss by reshaping the Jacobian inside the target,
-which changes how much the target varies between examples, instead of by
-satisfying the identity (Exercise :exref:`ex_few-step-stop-gradient`). Of
-all the steps of the derivation this is the one a reimplementation most
-easily gets wrong, since the code with and without it differs by a single
-stop-gradient call.
+其中 $\mathrm{sg}$（*停止梯度*）标记在损失求导时被视为常数的量。
+它是上面取平均论证所必需的，该论证只有在网络
+仅通过预测进入损失时才成立。若梯度穿过目标，
+网络就能通过重塑目标内部的雅可比来降低损失，
+改变目标在样本间的变化幅度，而不是
+通过满足恒等式（练习 :exref:`ex_few-step-stop-gradient`）来降低。
+在整个推导的所有步骤中，这是重新实现时最容易
+出错的一步：加与不加它的代码
+只相差一次
+停止梯度调用。
 
 :begin_tab:`pytorch`
-The call is `.detach()`.
+调用是 `.detach()`。
 :end_tab:
 
 :begin_tab:`jax`
-The call is `jax.lax.stop_gradient`.
+调用是 `jax.lax.stop_gradient`。
 :end_tab:
 
-The loss leaves two choices: where $\mathbf{u}_{\textrm{ref}}$ comes from,
-and whether the end time $s$ is free or fixed at zero. The main methods
-fall into the four combinations, although some enforce the identity by
-other means than this loss, and each adds details of its own that
-:numref:`sec_diffusion-further-reading` describes.
+这个损失留下两个选择：$\mathbf{u}_{\textrm{ref}}$ 从何而来，
+以及终点时刻 $s$ 是自由的还是固定为零。主要方法
+落在这四种组合中，尽管有些方法通过此损失之外的
+手段来强制恒等式，而且每种方法还各有自己的细节，
+详见 :numref:`sec_diffusion-further-reading`。
 
-| velocity $\mathbf{u}_{\textrm{ref}}$ | one time, $s = 0$ | two times, $s \leq t$ |
+| 速度 $\mathbf{u}_{\textrm{ref}}$ | 单时刻，$s = 0$ | 双时刻，$s \leq t$ |
 |---|---|---|
-| a teacher's $\hat{\mathbf{u}}$ | consistency distillation | flow-map distillation :cite:`Kim.Lai.Liao.ea.2024` |
-| the example's $\boldsymbol\epsilon - \mathbf{x}_0$ | consistency training | MeanFlow |
+| 教师的 $\hat{\mathbf{u}}$ | 一致性蒸馏 | 流映射蒸馏 :cite:`Kim.Lai.Liao.ea.2024` |
+| 样本的 $\boldsymbol\epsilon - \mathbf{x}_0$ | 一致性训练 | MeanFlow |
 :label:`tab_diffusion-flow-map-methods`
 
-At $s = 0$, :eqref:`eq_diffusion-flow-map` reads $f(\mathbf{x}, t) =
-\mathbf{x} - t\, \bar{\mathbf{u}}(\mathbf{x}, 0, t)$, so the top-left cell
-is consistency distillation in the continuous-time form of
-:citet:`Lu.Song.2025`. `flow_map_error` implements
-:eqref:`eq_diffusion-flow-map-loss` per example on the linear path for all
-four: the network `u` computes $\bar{\mathbf{u}}$, `teacher=None` selects
-the conditional velocity, and the caller chooses the times and averages.
+当 $s = 0$ 时，:eqref:`eq_diffusion-flow-map` 写成 $f(\mathbf{x}, t) =
+\mathbf{x} - t\, \bar{\mathbf{u}}(\mathbf{x}, 0, t)$，因此左上角的格子
+就是 :citet:`Lu.Song.2025` 的连续时间形式的
+一致性蒸馏。`flow_map_error` 在线性路径上逐样本实现
+四种方法共用的 :eqref:`eq_diffusion-flow-map-loss`：
+网络 `u` 计算 $\bar{\mathbf{u}}$，`teacher=None` 选择
+条件速度，时刻的选择与平均由调用方完成。
 
 ```{.python .input #few-step-average-velocity-and-the-meanflow-identity}
 %%tab pytorch
@@ -393,21 +393,21 @@ def flow_map_error(u, teacher, x0, eps, s, t):  #@save
     return ((u_t - target) ** 2).reshape(x0.shape[0], -1).sum(1)
 ```
 
-The derivative in $t$ passes through the network's time features, which
-is why the flow maps use slower ones than the rest of the chapter. A
-feature $\sin(\omega t)$ has the derivative $\omega \cos(\omega t)$, so
-each feature enters the target multiplied by its frequency. The other
-networks see $t$ at frequencies up to 64 (:numref:`sec_diffusion-denoising`);
-the flow maps pass `time_freqs=slow`, frequencies from $10^{-4}$ to one,
-which the code below defines as `slow`. Large frequencies put large factors
-into the derivative (code that embeds $1000\, t$ multiplies it by up to a
-thousand), a source of instability that :citet:`Lu.Song.2025` report for
-consistency models.
+对 $t$ 的导数会穿过网络的时间特征，
+这就是流映射采用比本章其他网络更慢的时间特征的原因。
+特征 $\sin(\omega t)$ 的导数是 $\omega \cos(\omega t)$，
+因此每个特征进入目标时都乘以了自己的频率。其他网络
+看到 $t$ 的频率最高到 64（:numref:`sec_diffusion-denoising`）；
+流映射传入 `time_freqs=slow`，即频率从 $10^{-4}$ 到 1，
+下面的代码将其定义为 `slow`。大频率会在导数中放入
+很大的因子（嵌入 $1000\, t$ 的代码会把它放大至多一千倍），
+:citet:`Lu.Song.2025` 报告这是一致性模型
+不稳定的一个来源。
 
-A flow map takes $\mathbf{x}_t$ to $\mathbf{x}_s$ in one jump,
+流映射一次跳跃就把 $\mathbf{x}_t$ 送到 $\mathbf{x}_s$，
 $\mathbf{x}_s = \mathbf{x}_t - (t - s)\, \bar{\mathbf{u}}(\mathbf{x}_t, s,
-t)$, so a few-step sampler cuts $[0, 1]$ into equal intervals and jumps
-across each.
+t)$，因此少步采样器把 $[0, 1]$ 切成等长的区间，
+逐个跳过。
 
 ```{.python .input #few-step-average-velocity-and-the-meanflow-identity-1}
 %%tab pytorch
@@ -432,17 +432,17 @@ def flow_map_sample(u, x, steps, t_start=1.0):  #@save
     return jax.lax.scan(jump, x, (ts[:-1], ts[1:]))[0]
 ```
 
-With the velocity $\mathbf{u}_t$ in place of $\bar{\mathbf{u}}$, the same
-function is Euler's method, so one sampler serves the teacher and the
-student. The jumps go one way only: every loss of this section draws
-$s \leq t$, so inverting a sample, as :numref:`sec_diffusion-samplers`
-inverted the ODE, would need the map trained in the other direction too.
+把速度 $\mathbf{u}_t$ 放到 $\bar{\mathbf{u}}$ 的位置，同一个函数
+就是欧拉法，因此一个采样器同时服务于教师和学生。
+跳跃只能单向进行：本节每个损失都取
+$s \leq t$，所以要像 :numref:`sec_diffusion-samplers` 反转 ODE 那样
+反转样本，还需要训练反方向的映射。
 
-For the image experiment at the end of the next section, the student
-starts as a copy of the teacher's U-Net. The gap $t - s$ enters through
-its own time embedding and a linear map initialized at zero, added to the
-U-Net's embedding, so that at the start $\bar{\mathbf{u}}(\mathbf{x}, s, t)
-= \hat{\mathbf{u}}(\mathbf{x}, t)$, the teacher's velocity.
+在下一节末尾的图像实验中，学生以教师 U-Net 的一份拷贝
+作为起点。间隔 $t - s$ 通过它自己的时间嵌入
+和一个零初始化的线性映射进入，并加到 U-Net 的嵌入上，
+使得一开始 $\bar{\mathbf{u}}(\mathbf{x}, s, t) =
+\hat{\mathbf{u}}(\mathbf{x}, t)$，即教师的速度。
 
 ```{.python .input #few-step-average-velocity-and-the-meanflow-identity-2}
 %%tab pytorch
@@ -479,16 +479,16 @@ class UNetFlowMap(nnx.Module):  #@save
         return self.unet(x, t, cond=gap)
 ```
 
-## Training Flow Maps
+## 训练流映射
 
-### The Three-Mode Mixture
+### 三团块混合分布
 
-Does the loss work, and does it matter where the reference velocity comes
-from? The mixture can answer both, because its exact field tells us what a
-perfect sampler prints. The teacher is a velocity model trained as in
-:numref:`sec_diffusion-gaussian-paths`: a `TimeMLP`, which passes the point
-and sine features of $t$ through layers of width 256, here trained for
-20,000 steps.
+这个损失有效吗？参考速度的来源是否重要？
+这个混合分布能回答这两个问题，因为它的精确速度场
+告诉我们完美采样器会输出什么。教师是按
+:numref:`sec_diffusion-gaussian-paths` 训练的速度模型：`TimeMLP`
+把点和 $t$ 的正弦特征通过宽度为 256 的层，
+这里训练了 20,000 步。
 
 ```{.python .input #few-step-on-the-running-example}
 %%tab pytorch
@@ -506,23 +506,23 @@ _, teacher, _ = d2l.train_regression(
     20_000, jax.random.key(1), cosine=True)
 ```
 
-Three students fill three cells of :numref:`tab_diffusion-flow-map-methods`.
-All are `TimeMLP`s that see the start $t$ and the interval $t - s$,
-trained like the teacher, six times each (seeds 2 to 7), so that we can
-tell a property of a method from an accident of one run. The consistency
-student draws $t$ uniformly, fixes $s = 0$ and uses the teacher's
-velocity. The flow-map distillation student draws two uniform times, takes
-the smaller as $s$, and uses the teacher's velocity too; the MeanFlow
-student draws its times the same way and uses no teacher. The fourth cell,
-consistency training, needs no student of its own: its two choices, one
-time and the example's velocity, are each tested by another student.
+三个学生占据了 :numref:`tab_diffusion-flow-map-methods` 中的三个格子。
+它们都是 `TimeMLP`，输入起点 $t$ 和区间 $t - s$，
+像教师一样训练，每个各训练六次（随机种子 2 到 7），以便
+把方法的固有性质与单次运行的偶然结果区分开。一致性
+学生均匀采样 $t$，固定 $s = 0$，并使用教师的
+速度。流映射蒸馏学生均匀采样两个时刻，取
+较小者作为 $s$，同样使用教师的速度；MeanFlow
+学生用同样的方式采样时刻，但不使用教师。第四个格子
+一致性训练不需要专门的学生：它的两个选择——单时刻
+和样本的速度——已分别由另外的学生检验。
 
-What losses should we expect? A distilled student's target is a function
-of the point and the times, so its loss can approach zero. MeanFlow's
-target contains each example's own velocity twice, once as
-$\mathbf{u}_{\textrm{ref}}$ and once as the direction of the tangent, and
-its loss cannot fall below the variation of that target between examples
-at the same point and times.
+我们应该期待什么样的损失？蒸馏学生的目标是关于点和时刻的函数，
+因此其损失可以趋近于零。MeanFlow 的
+目标两次包含每个样本自身的速度：一次作为
+$\mathbf{u}_{\textrm{ref}}$，一次作为切向量的方向，
+因此其损失不可能低于在相同点和时刻下
+目标在样本之间的变化。
 
 ```{.python .input #few-step-on-the-running-example-1}
 %%tab pytorch
@@ -609,24 +609,24 @@ for name, loss in (('consistency', consistency_loss),
           f'{min(final):.3f} to {max(final):.3f}')
 ```
 
-The distilled students end near zero, about 0.03 for the two-time student
-and 0.06 to 0.08 for the consistency student. MeanFlow ends at 76 to 85
-over its six runs, about a thousand times the consistency student's loss.
-Most of that may be the floor, the disagreement between examples that no
-network can remove; the cell does not measure the floor, so the number
-says little about the student. MeanFlow runs are judged by their samples, not by their
-losses.
+蒸馏学生最终接近零：双时刻学生约 0.03，
+一致性学生约 0.06 到 0.08。MeanFlow 在六次运行中
+最终为 76 到 85，约为一致性学生损失的一千倍。
+其中大部分可能是下界——任何网络都无法消除的样本间
+分歧；这个格子并没有测量下界，因此该数字
+说明不了学生的优劣。MeanFlow 的运行要根据样本来评判，
+而不是根据损失。
 
-All models now start from the 20,000 points of the Euler experiment: the
-teacher with fifty Euler steps, the consistency student with one jump or
-two with re-noising at $t = 0.5$, the two-time students with one, two or
-four jumps. A fresh draw from the mixture shows what a perfect sampler
-would print. A row of the table gives the largest error in the three
-weights for each run, six for a student in the order of its seeds and one
-for the data and the teacher. It then gives, as a range over the runs, the
-strays, the samples farther than three standard deviations from every mode
-center, and the spread, the mean squared distance of the samples that do
-not stray to the center of their mode (:numref:`sec_diffusion-denoising`).
+现在所有模型都从欧拉实验的 20,000 个点出发：
+教师用五十步欧拉步，一致性学生用一次跳跃，
+或在 $t = 0.5$ 处重新加噪后走两步，双时刻学生用一、二或
+四次跳跃。从混合分布重新采样一次，显示完美采样器
+会输出什么。表中的一行给出每次运行三个权重的最大误差：
+学生有六行，按随机种子顺序排列，数据和教师各一行。
+随后给出各次运行范围内的游离样本比例——即与每个团块中心
+相距超过三个标准差的样本——以及展宽，即未游离样本
+到其团块中心的均方距离
+（:numref:`sec_diffusion-denoising`）。
 
 ```{.python .input #few-step-on-the-running-example-2}
 %%tab pytorch
@@ -716,64 +716,64 @@ d2l.scatter_panels([samples[k][0][:2000] for k in names], names,
                    data=mix.sample(jax.random.key(5), 2000), size=2.4);
 ```
 
-After one evaluation every run of every student puts its samples on the
-three modes with weights within 0.007 of 0.5/0.3/0.2. A fresh draw of
-20,000 points misses by 0.004 to 0.005, so one jump gets the weights right
-to within about the noise of sampling, and the distilled two-time student
-keeps them that close at two and four jumps. The fresh draw strays about 1%
-of the time, the tail of each Gaussian beyond three standard deviations,
-and the teacher with fifty steps about 1.5%. Both distilled students stray
-about 2% after one evaluation and keep the data's spread, 0.45 to 0.46
-against 0.47. A second evaluation brings their strays to the teacher's
-level or below, whether it re-noises (1.2% to 1.5%) or jumps again (1.0% to
-1.1%). On the mixture re-noising costs nothing these numbers can see; what
-the second jump keeps is the pairing of each sample with its noise.
-MeanFlow strays about 4% after one jump, and its panel shows a second
-defect: the modes are too tight, with a spread of 0.31 to 0.34 after one
-jump and 0.35 to 0.40 after two and four. That is also why its four jumps
-stray no more often than the data themselves.
+一次求值之后，每个学生的每次运行都把样本放到三个团块上，
+权重与 0.5/0.3/0.2 相差不超过 0.007。重新采样
+20,000 个点的误差为 0.004 到 0.005，因此一次跳跃把权重
+算准到了采样噪声的量级；蒸馏的双时刻学生在两次和四次跳跃时
+也保持这样的精度。重新采样约有 1% 的游离样本，
+即每个高斯分布超出三个标准差的尾部，
+五十步的教师约 1.5%。两个蒸馏学生一次求值后
+约有 2% 的游离样本，并保持数据的展宽，0.45 到 0.46
+对 0.47。第二次求值把它们的游离比例降到教师的水平或更低，
+无论是重新加噪（1.2% 到 1.5%）还是再跳一次（1.0% 到
+1.1%）。在混合分布上，这些数字看不出重新加噪的代价；
+第二次跳跃保留下来的是每个样本与其噪声的配对关系。
+MeanFlow 一次跳跃后约有 4% 的游离样本，而且它的面板还显示
+第二个缺陷：团块过于紧致，一次跳跃后的展宽为 0.31 到 0.34，
+两次和四次跳跃后为 0.35 到 0.40。这也是它四次跳跃的
+游离比例不高于数据本身的原因。
 
-The six runs also show where a single run would mislead. The distilled
-student's weights stay within 0.006 at two and four jumps in every run.
-MeanFlow's do not: after four jumps one or two runs in six end 0.013 to
-0.023 off, two to six times the miss of a fresh draw, while the others stay
-within 0.010. MeanFlow's weights after several jumps thus depend on the
-training run, and one run is no guide to them; the distilled student's do
-not.
+六次运行还表明单次运行会在哪里误导我们。蒸馏学生在每次运行的
+两次和四次跳跃中，权重始终保持在 0.006 以内。
+MeanFlow 则不然：四次跳跃后，六次运行中有一两次
+偏离 0.013 到 0.023，是重新采样误差的二到六倍，其余则
+保持在 0.010 以内。因此 MeanFlow 多次跳跃后的权重
+取决于训练运行，单次运行无法说明问题；蒸馏学生的权重
+则不是这样。
 
 :begin_tab:`pytorch`
-In this tab the drifting run is the one with seed 6, the fifth column of
-the table: 0.023 off after four jumps.
+在这个标签页中，漂移的是随机种子 6 的那次运行，即表中
+第五列：四次跳跃后偏离 0.023。
 :end_tab:
 
 :begin_tab:`jax`
-In this tab the drifting runs are those with seeds 3 and 6, the second and
-fifth columns of the table: 0.020 and 0.013 off after four jumps. The run
-with seed 3 is already 0.012 off after two.
+在这个标签页中，漂移的是随机种子 3 和 6 的运行，分别是表中
+第二列和第五列：四次跳跃后偏离 0.020 和 0.013。种子 3 的运行
+在两次跳跃后就已经偏离 0.012。
 :end_tab:
 
-The comparison locates the defect. The two-time students share the
-network, the time pairs and the updates and differ only in the velocity
-inside the target. Their spreads never overlap: every distilled run lies
-more than 0.1 above every MeanFlow run after one jump and at least 0.06
-above after two and four, while the six runs of one student span at most
-0.013 (distilled) and about 0.04 (MeanFlow). In this experiment, then, the
-contraction comes from training on the examples' velocities. Why a noisy
-target ends in a map that is too tight rather than a noisy one, the runs do
-not say. A student that has learned only part of the correction term of
-:eqref:`eq_diffusion-meanflow` is partly an Euler step, and Euler strides
-contract the modes in just this way (:numref:`sec_diffusion-samplers`), but
-that is a plausible reading, not a result. On the mixture a teacher is
-worth having: training from data alone saves the teacher's run but leaves
-the student a far noisier target to average.
+这个比较定位了缺陷所在。双时刻学生共享网络、时刻对
+和更新，唯一的区别是目标中的速度。
+它们的展宽从不重叠：一次跳跃后，每次蒸馏运行都比
+每次 MeanFlow 运行高出 0.1 以上，两次和四次跳跃后
+至少高出 0.06；而同一个学生的六次运行跨度最多为
+0.013（蒸馏）和约 0.04（MeanFlow）。因此在这个实验中，
+收缩来自用样本自身的速度进行训练。为什么带噪声的目标
+最终得到的是过于紧致的映射而不是带噪声的映射，这些运行
+并没有说明。一个只学到 :eqref:`eq_diffusion-meanflow` 修正项
+一部分的学生，部分上就是一个欧拉步，而欧拉大步
+正是这样收缩团块的（:numref:`sec_diffusion-samplers`）；但这只是
+一种看似合理的解读，不是结论。在混合分布上，有教师是
+值得的：仅从数据训练省去了教师的训练运行，但留给学生
+一个噪声大得多的目标去平均。
 
 ### Fashion-MNIST
 
-The image teacher is an unconditional velocity U-Net, `UNet(ch=64)` with
-about 1.2 million parameters, trained for 10,000 updates with the slow
-time features, since the student starts as a copy of it.
-`train_regression` returns a moving average of the weights along with the
-trained network, and that averaged network is the teacher.
+图像教师是一个无条件速度 U-Net，即 `UNet(ch=64)`，
+约 120 万参数，用较慢的时间特征训练了 10,000 次更新，
+因为学生最初是它的一份拷贝。
+`train_regression` 除了返回训练好的网络，还返回权重的
+移动平均，而那个平均后的网络就是教师。
 
 ```{.python .input #few-step-on-images}
 %%tab pytorch
@@ -800,11 +800,11 @@ _, teacher, _ = d2l.train_regression(  # the student copies these time features
     d2l.regression_loss(lin, 'velocity'), batch_fn, 10_000, jax.random.key(0))
 ```
 
-We score 1,000 samples by the Fréchet distance (FD) of
-:numref:`sec_diffusion-images` against 1,000 test images: the distance
-between Gaussians fitted to the features that a Fashion-MNIST classifier
-extracts from the two sets. It is read against the floor of two disjoint
-sets of 1,000 test images.
+我们用 :numref:`sec_diffusion-images` 中的弗雷歇距离（FD）
+对 1,000 个样本和 1,000 张测试图像打分：
+即分别拟合 Fashion-MNIST 分类器从两组图像中提取的特征所得
+高斯分布之间的距离。解读时要对照两组互不相交的
+各 1,000 张测试图像所给出的下界。
 
 ```{.python .input #few-step-on-images-1}
 %%tab pytorch
@@ -824,15 +824,15 @@ floor = d2l.fid_score(features(X_test[1000:2000]), f_test)
 print(f'floor, 1,000 real images against 1,000 others: FD {floor:.2f}')
 ```
 
-The student is `UNetFlowMap`, defined above, on a copy of the teacher,
-trained with the teacher's velocity and both times free. Half of the pairs
-have $s = t$, where the target is the teacher's velocity itself: the
-student starts as the teacher, and these pairs are meant to keep it from
-forgetting the velocity while it learns to jump. The other half draw
-$s < t$ as on the mixture. Starting from trained weights, the student
-learns at a rate of $2 \cdot 10^{-4}$ for 5,000 updates of 128 images,
-half the teacher's 10,000. We train two students from the same teacher,
-with seeds 2 and 3, to see how much of the result belongs to the run.
+学生是上面定义的 `UNetFlowMap`，建在教师的一份拷贝上，
+用教师的速度训练，两个时刻都自由。一半配对
+满足 $s = t$，此时目标就是教师的速度本身：
+学生从教师出发，这些配对旨在让它学习跳跃时
+不至于忘记速度。另一半则像混合分布实验中那样取
+$s < t$。学生从训练好的权重出发，以 $2 \cdot 10^{-4}$ 的
+学习率训练 5,000 次更新、每次 128 张图像，
+是教师 10,000 次的一半。我们从同一教师训练两个学生，
+随机种子为 2 和 3，以考察结果中有多少取决于运行。
 
 ```{.python .input #few-step-on-images-2}
 %%tab pytorch
@@ -872,11 +872,11 @@ for seed in (2, 3):
         ema_half_life=500)
 ```
 
-From the same 1,000 noise images, the teacher takes 1 to 50 Euler steps
-and each student 1, 2 or 4 jumps, and we plot FD against the number of
-network evaluations. The teacher's single step should land on the mean
-image, the pixel version of the mixture's failure, so its FD there should
-dwarf every other point.
+从同样的 1,000 张噪声图像出发，教师走 1 到 50 步欧拉步，
+每个学生跳 1、2 或 4 次，我们画出 FD 关于网络求值次数的曲线。
+教师的一步应当落在平均图像上，也就是混合分布失败情形的
+像素版本，因此那一点的 FD 应远大于
+其他所有点。
 
 ```{.python .input #few-step-on-images-3}
 %%tab pytorch
@@ -927,26 +927,26 @@ d2l.plot([ns_teacher, ns_student, ns_student, [1, 50]],
                  'floor'], legend_loc='upper right')
 ```
 
-The teacher's FD falls from about 145 to 170 at one Euler step and about
-80 at two, to about 7 at ten and about 2.6 at fifty, against a floor of
-about 0.8. The students lie far below this curve at small budgets: one jump
-scores 11 to 12, between four and five times the teacher's fifty-step FD,
-two jumps nearly twice it, and four 1.4 to 1.5 times, close to what the
-teacher reaches in twenty steps. Read across the plot, two jumps of a
-student land between the teacher's ten and twenty Euler steps, and one jump
-between its four and ten. The two students agree to within a tenth of
-their FD at every budget, so these readings hold for either of them.
+教师的 FD 从一步欧拉步时的约 145 到 170、两步时的约 80，
+降到十步时的约 7 和五十步时的约 2.6，而下界约为 0.8。
+在小预算下，学生远低于这条曲线：一次跳跃
+得 11 到 12，是教师五十步 FD 的四到五倍，
+两次跳跃接近它的两倍，四次跳跃为 1.4 到 1.5 倍，
+接近教师二十步的水平。从图上看，学生的两次跳跃
+落在教师十步与二十步欧拉步之间，一次跳跃
+落在四步与十步之间。两个学生在每个预算下的 FD
+相差不到 0.1，因此这些读数对两者都成立。
 
-A distilled student can at best reproduce its teacher's ODE, so its target
-is the FD of the teacher's exact ODE, which fifty Euler steps approach from
-above, not the floor. How much of the remaining gap is a matter of
-training, our runs do not tell. Each student saw 640,000 images; published
-students are trained on far more and come much closer to their teachers in
-one step :cite:`Song.Dhariwal.Chen.ea.2023,Lu.Song.2025`.
+蒸馏学生充其量只能复现教师的 ODE，因此它的目标是
+教师精确 ODE 的 FD——五十步欧拉步从上方逼近它——而不是下界。
+剩余差距中有多少源于训练，我们的运行无法说明。
+每个学生看过 640,000 张图像；已发表的学生用多得多的
+数据训练，一步就能更接近教师
+:cite:`Song.Dhariwal.Chen.ea.2023,Lu.Song.2025`。
 
-The rows below are drawn from the same eight noise images: the teacher
-with fifty and with two Euler steps, and the student with seed 2 with one
-and with two jumps.
+下面的几行来自同样的八张噪声图像：教师分别走五十步和两步
+欧拉步，随机种子为 2 的学生分别跳一次和
+两次。
 
 ```{.python .input #few-step-on-images-4}
 %%tab pytorch
@@ -961,34 +961,34 @@ d2l.show_gray(jnp.concatenate([images[r][:8].clip(-1, 1) for r in rows]),
               4, 8);
 ```
 
-The rows match column by column. Two Euler steps of the teacher draw gray
-averages of garments, the mixture's failure in pixels, and in some columns
-not even the kind of garment that fifty steps draw. The student, from the
-same noise, draws the teacher's garment in almost every column after a
-single evaluation. What one jump loses is detail: prints and stripes
-smudge, an outline turns ragged here and there, and a few blotches appear.
-A second jump brings most columns close to the teacher's fifty steps.
+各行逐列对应。教师的两步欧拉步画出衣物的灰色
+平均像，也就是混合分布失败情形的像素版本；在某些列中，
+甚至连五十步所画出的衣物种类都不是。学生从同样的噪声出发，
+一次求值后几乎每一列都画出了教师的衣物。
+一次跳跃丢失的是细节：印花和条纹变得模糊，
+轮廓这里那里变得参差不齐，还出现一些斑块。
+第二次跳跃让大多数列接近教师的五十步结果。
 
-## Distribution Matching
+## 分布匹配
 
-A flow map is bounded by the trajectories it learns from: a distilled
-student by its teacher's ODE, and a student trained from data alone by how
-well it learns the exact field, which on the mixture fell short in the
-spread.
+流映射受其学习所依据的轨迹的约束：蒸馏学生受
+教师 ODE 的约束，仅从数据训练的学生
+则受限于它对精确速度场的学习程度——在混合分布上，
+这体现在展宽上的不足。
 
-The other route trains a one-step generator
-$g_{\boldsymbol\theta}(\mathbf{z})$ to match a distribution instead of a
-trajectory. Fitted by squared error to a teacher's samples, such a
-generator draws averages: a network that cannot reproduce the teacher's
-long computation in one pass sees several noise vectors as alike, and
-squared error rewards the mean of their images (:numref:`sec_gan_beyond`).
-That section also gave two remedies: a critic against real images
-:cite:`Sauer.Lorenz.Blattmann.ea.2023`, and distribution matching
-distillation :cite:`Yin.Gharbi.Zhang.ea.2024`, which needs no critic. The
-latter noises the generator's samples, $\mathbf{x}_t = (1 - t)\,
-g_{\boldsymbol\theta}(\mathbf{z}) + t\, \boldsymbol\epsilon$, and lowers
-the Kullback-Leibler divergence of their law $q_{\boldsymbol\theta, t}$
-from the noised data $p_t$. Its gradient is
+另一条路线训练一步生成器
+$g_{\boldsymbol\theta}(\mathbf{z})$，让它匹配分布而不是轨迹。
+若用平方误差拟合教师的样本，这样的生成器只会画平均像：
+无法一次前向复现教师漫长计算的网络会把若干噪声向量
+看成相似，而平方误差奖励它们的图像均值
+（:numref:`sec_gan_beyond`）。那一节还给出两种补救办法：
+用针对真实图像的判别器
+:cite:`Sauer.Lorenz.Blattmann.ea.2023`，以及不需要判别器的
+分布匹配蒸馏 :cite:`Yin.Gharbi.Zhang.ea.2024`。后者给生成器的样本
+加噪，$\mathbf{x}_t = (1 - t)\,
+g_{\boldsymbol\theta}(\mathbf{z}) + t\, \boldsymbol\epsilon$，并降低
+其分布 $q_{\boldsymbol\theta, t}$ 与加噪数据 $p_t$ 之间的
+Kullback--Leibler 散度。其梯度为
 
 $$
 \begin{aligned}
@@ -998,154 +998,154 @@ $$
 $$
 :eqlabel:`eq_diffusion-dmd-gradient`
 
-The gradient is the student's score minus the teacher's, so a descent step
-moves each noised sample toward where the data have more mass than the
-student puts there. The teacher supplies $\nabla \log p_t$, since on the
-linear path the score is an affine function of the velocity
-(:numref:`sec_diffusion-gaussian-paths`), and a second diffusion model,
-trained alongside on the student's own samples, supplies
-$\nabla \log q_{\boldsymbol\theta, t}$
-(:numref:`fig_diffusion-dmd`). Such a student is bounded by
-its teacher's distribution rather than its trajectories; only a loss with
-real images in it, a critic as in adversarial distillation or added to
-distribution matching :cite:`Yin.Gharbi.Park.ea.2024`, lets a student
-surpass its teacher (:numref:`sec_gan-further-reading`). Neither variant
-is trained along trajectories of the ODE, so the generator's sample for a
-given noise vector need not be the teacher's, and inversion and editing
-through the ODE no longer apply.
+梯度等于学生的分数减去教师的分数，因此一次下降步
+会把每个加噪样本移向数据质量多于学生所放质量的地方。
+教师提供 $\nabla \log p_t$，因为在线性路径上分数是速度的
+仿射函数（:numref:`sec_diffusion-gaussian-paths`）；
+另一个扩散模型与学生一起在学生的样本上训练，
+提供 $\nabla \log q_{\boldsymbol\theta, t}$
+（:numref:`fig_diffusion-dmd`）。这样的学生受教师
+的分布而非轨迹所约束；只有包含真实图像的损失——
+对抗蒸馏中的判别器，或加到分布匹配中的判别器
+:cite:`Yin.Gharbi.Park.ea.2024`——才能让学生
+超越教师（:numref:`sec_gan-further-reading`）。两种变体
+都不沿 ODE 轨迹训练，因此给定噪声向量时，
+生成器的样本不必是教师的样本，而通过 ODE
+进行的反演和编辑
+也不再适用。
 
-![Distribution matching distillation. The student maps noise $\mathbf{z}$ to a sample in one step, and the sample is noised to a time $t$. The frozen teacher supplies the score $\nabla \log p_t$ of the noised data at $\mathbf{x}_t$. A second diffusion model, trained alongside on the student's samples (orange), supplies the score $\nabla \log q_{\boldsymbol\theta, t}$ of the noised samples. The difference of the two scores is the gradient that reaches the student (red).](../img/mdl-diffusion-dmd.svg)
+![分布匹配蒸馏。学生一步就把噪声 $\mathbf{z}$ 映射成样本，再把样本加噪到时刻 $t$。冻结的教师给出加噪数据在 $\mathbf{x}_t$ 处的分数 $\nabla \log p_t$。另一个与学生并行、在其样本（橙色）上训练的扩散模型给出加噪样本的分数 $\nabla \log q_{\boldsymbol\theta, t}$。两个分数之差就是传到学生的梯度（红色）。](../img/mdl-diffusion-dmd.svg)
 :label:`fig_diffusion-dmd`
 
-What to pick follows from the budget. At fifty evaluations a teacher with
-a good solver needs no second training run. When latency matters, distill
-a two-time flow map from the teacher: on Fashion-MNIST two of its jumps
-landed between the teacher's ten and twenty Euler steps. Without a teacher,
-MeanFlow trains a flow map from data alone, but on the mixture, with the
-plain squared error we used, it drew modes that are too tight; the
-published recipe reweights the loss
-(Exercise :exref:`ex_few-step-stop-gradient`). Distribution matching, with or without a critic,
-also reaches one step, but gives up the map from noise to sample that
-inversion and editing need.
+选哪种方法取决于预算。五十次求值时，只要教师配上好的求解器，
+就不需要第二次训练。当延迟重要时，从教师蒸馏一个
+双时刻流映射：在 Fashion-MNIST 上，它的两次跳跃
+落在教师十步与二十步欧拉步之间。没有教师时，
+MeanFlow 仅从数据训练流映射，但在混合分布上，用我们
+所用的普通平方误差，它画出的团块过于紧致；已发表的
+配方会对损失重新加权
+（练习 :exref:`ex_few-step-stop-gradient`）。无论有无判别器，分布匹配
+也能做到一步，但放弃了反演和编辑所需的
+从噪声到样本的映射。
 
-Both routes start from the same object: a continuous path along which a
-velocity or a score is defined. Neither exists when $\mathbf{x}$ is a
-sequence of tokens, the subject of :numref:`sec_diffusion-discrete`.
+两条路线都从同一个对象出发：一条连续路径，其上定义了速度或分数。
+当 $\mathbf{x}$ 是词元序列时，两者都不存在——这正是
+:numref:`sec_diffusion-discrete` 的主题。
 
-## Summary
+## 小结
 
-A single Euler step of the probability-flow ODE from $t = 1$ to $t = 0$ collapses every starting point onto the data mean $\mathbb{E}[\mathbf{x}_0]$ because it follows the initial tangent of a curved trajectory. A flow map $\Phi_{t \to s}(\mathbf{x}_t) = \mathbf{x}_t - (t - s)\, \bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ instead predicts the integrated displacement along the ODE trajectory via the average velocity $\bar{\mathbf{u}}$, and differentiating in $t$ yields the Eulerian or MeanFlow identity $\bar{\mathbf{u}} = \mathbf{u}_t - (t - s)\, \frac{d}{dt}\bar{\mathbf{u}}$, which can be trained with a single forward-mode Jacobian-vector product and a stop-gradient target. Pairing the choice of reference velocity $\mathbf{u}_{\textrm{ref}}$ (a pretrained teacher $\hat{\mathbf{u}}$ versus the conditional velocity $\boldsymbol\epsilon - \mathbf{x}_0$) with the time domain ($s = 0$ versus $s \le t$) unifies consistency distillation, consistency training, flow-map distillation, and MeanFlow. On the three-mode mixture and Fashion-MNIST, flow-map distillation from a teacher preserves within-mode spread and matches 10–20 teacher Euler steps in 2–4 student jumps, whereas teacher-free MeanFlow trained with plain squared error on noisy per-example velocities contracts the modes of the mixture.
+概率流 ODE 从 $t = 1$ 到 $t = 0$ 的单个欧拉步会把每个起点坍缩到数据均值 $\mathbb{E}[\mathbf{x}_0]$，因为它沿着弯曲轨迹的初始切线走。流映射 $\Phi_{t \to s}(\mathbf{x}_t) = \mathbf{x}_t - (t - s)\, \bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ 则通过平均速度 $\bar{\mathbf{u}}$ 预测沿 ODE 轨迹的积分位移；对 $t$ 求导得到欧拉恒等式即 MeanFlow 恒等式 $\bar{\mathbf{u}} = \mathbf{u}_t - (t - s)\, \frac{d}{dt}\bar{\mathbf{u}}$，它可以只用一次前向模式的雅可比--向量积和一个停止梯度目标来训练。把参考速度 $\mathbf{u}_{\textrm{ref}}$ 的选择（预训练教师 $\hat{\mathbf{u}}$ 或条件速度 $\boldsymbol\epsilon - \mathbf{x}_0$）与时间域（$s = 0$ 或 $s \le t$）配对，就统一了一致性蒸馏、一致性训练、流映射蒸馏和 MeanFlow。在三团块混合分布和 Fashion-MNIST 上，从教师蒸馏的流映射保留了团块内的展宽，用 2 到 4 次学生跳跃即可达到教师 10 到 20 步欧拉步的水平；而无教师、用普通平方误差在带噪声的逐样本速度上训练的 MeanFlow 会收缩混合分布的团块。
 
-## Exercises
+## 练习
 
-1. **One and two Euler steps.**
-    1. A single step of the deterministic sampler from pure noise to $t = 0$
-       returns $\mathbb{E}[\mathbf{x}_0]$ from every start, whatever the
-       path (:numref:`sec_diffusion-integration`). Does the same hold for
-       one Euler step in $t$, $\mathbf{x} - \mathbf{u}_1(\mathbf{x})$, on the
-       cosine path $\alpha_t = \cos\frac{\pi t}{2}$,
-       $\sigma_t = \sin\frac{\pi t}{2}$? What does that step return, and
-       why does an Euler step in $t$ depend on the path when a step in
-       $\bar\sigma$ does not?
-    1. Let the data be the two points $\pm a$ in one dimension, with equal
-       probability, on the linear path. Show that
-       $\mathbb{E}[x_0 \mid x_t = x] = a \tanh\big(a (1 - t) x / t^2\big)$
-       and that two Euler steps of length $\tfrac12$ map a start $x$ to
-       $a \tanh(a x)$. :numref:`subsec_mdl-fm-two-point` has the exact flow
-       of this example.
-    1. For $a = 2$, what fraction of the two-step samples lies within $0.1$
-       of a data point? Where does the exact flow map $\Phi_{1 \to 0}$ send
-       $x$?
+1. **一步与两步欧拉步。**
+    1. 确定性采样器从纯噪声到 $t = 0$ 的单步
+       无论什么路径，都从每个起点返回 $\mathbb{E}[\mathbf{x}_0]$，
+       （:numref:`sec_diffusion-integration`）。$t$ 上的一步欧拉步
+       $\mathbf{x} - \mathbf{u}_1(\mathbf{x})$，在余弦路径
+       $\alpha_t = \cos\frac{\pi t}{2}$、$\sigma_t = \sin\frac{\pi t}{2}$ 上
+       是否也是如此？那一步返回什么？为什么 $t$ 上的
+       欧拉步依赖路径，而 $\bar\sigma$ 上的步
+       不依赖？
+    1. 设数据是一维的两个点 $\pm a$，等概率，取线性路径。
+       证明
+       $\mathbb{E}[x_0 \mid x_t = x] = a \tanh\big(a (1 - t) x / t^2\big)$，
+       且长度为 $\tfrac12$ 的两步欧拉步把起点 $x$ 映射到
+       $a \tanh(a x)$。:numref:`subsec_mdl-fm-two-point` 给出了这个例子的
+       精确流。
+    1. 当 $a = 2$ 时，两步样本中有多少比例落在数据点的 $0.1$ 以内？
+       精确流映射 $\Phi_{1 \to 0}$ 把 $x$ 送到
+       哪里？
    :exlabel:`ex_few-step-one-step-mean`
-1. [code] **Reflow on the mixture.** ● Reflow :cite:`Liu.Gong.Liu.2022`
-   retrains a velocity model on pairs of a noise vector and the sample that
-   the current model produces from it.
-    1. Draw 20,000 noise vectors, integrate the teacher of this section with
-       fifty Euler steps, and train a new `TimeMLP` on the pairs with the
-       velocity loss and the teacher's settings.
-    1. Report the weights and strays of the new model at 1, 2, 4 and 10
-       Euler steps, and the mean distance of its fifty-step trajectories
-       from their chords, next to the same quantities for the teacher.
-    1. Which of the teacher's errors does reflow remove, which does it
-       inherit, and which does it add? What would a second round do to each?
+1. [代码] **混合分布上的重流。** ● 重流 :cite:`Liu.Gong.Liu.2022`
+   在一个噪声向量与当前模型从它生成的样本所组成的配对上
+   重新训练速度模型。
+    1. 采样 20,000 个噪声向量，用五十步欧拉步积分本节的教师，
+       然后在这些配对上用速度损失和教师的设置
+       训练一个新的 `TimeMLP`。
+    1. 报告新模型在 1、2、4 和 10 步欧拉步下的权重与游离比例，
+       以及其五十步轨迹与弦之间的平均距离，
+       并与教师的相同量并列。
+    1. 重流消除了教师的哪些误差，继承了哪些，又引入了哪些？
+       再做一轮对每个量会有什么影响？
    :exlabel:`ex_few-step-reflow`
-1. **The Lagrangian loss.** ● :citet:`Boffi.Albergo.VandenEijnden.2025`
-   train flow maps with the Lagrangian identity.
-    1. Substitute :eqref:`eq_diffusion-flow-map` into $\partial_s
-       \Phi_{t \to s}(\mathbf{x}) = \mathbf{u}_s(\Phi_{t \to s}(\mathbf{x}))$
-       and derive an identity for $\bar{\mathbf{u}}$ that involves the
-       velocity at the output of the jump.
-    1. Why can the conditional velocity $\boldsymbol\epsilon - \mathbf{x}_0$
-       not serve in this identity, so that a velocity model is needed? Show
-       that the flow map's own velocity $\bar{\mathbf{u}}(\cdot, s, s)$ can
-       serve, so that one network trains itself.
-    1. [code] Train such a student on the mixture and compare it with the
-       MeanFlow student in strays and in training cost per step.
+1. **拉格朗日损失。** ● :citet:`Boffi.Albergo.VandenEijnden.2025`
+   使用拉格朗日恒等式来训练流映射。
+    1. 把 :eqref:`eq_diffusion-flow-map` 代入 $\partial_s
+       \Phi_{t \to s}(\mathbf{x}) = \mathbf{u}_s(\Phi_{t \to s}(\mathbf{x}))$，
+       推导出一个关于 $\bar{\mathbf{u}}$ 的恒等式，
+       其中要涉及跳跃输出处的速度。
+    1. 为什么条件速度 $\boldsymbol\epsilon - \mathbf{x}_0$ 不能
+       用于这个恒等式，因而需要速度模型？证明流映射自身的
+       速度 $\bar{\mathbf{u}}(\cdot, s, s)$ 可以使用，
+       这样一个网络就能自我训练。
+    1. [代码] 在混合分布上训练这样一个学生，并与
+       MeanFlow 学生在游离比例和每步训练代价上进行比较。
    :exlabel:`ex_few-step-lagrangian`
-1. [code] **The stop-gradient and the weighting.** Two details of
-   :eqref:`eq_diffusion-flow-map-loss` decide what its minimizer is.
-    1. Copy `flow_map_error` into a cell and remove the stop-gradient on
-       the target. Train the MeanFlow student on the mixture with this loss
-       and report its one-step weights, strays and spread. Write out the
-       gradient of the loss with the target differentiated, and identify
-       the term that the stop-gradient removes. What can the network change
-       to lower this loss without satisfying :eqref:`eq_diffusion-meanflow`?
-    1. Song et al. compute the target with a moving average of the
-       student's weights instead. Implement this with `d2l.EMA` and compare.
-    1. MeanFlow's ImageNet recipe :cite:`Geng.Deng.Bai.ea.2025` divides
-       each example's squared error $e$ by $e + c$, held fixed, with a small
-       $c$, so that the gradient is that of $\log(e + c)$. Squared error is
-       minimized by the conditional mean of the target; near which value
-       does the weighted loss put its minimizer? Without a teacher the
-       targets at a noisy point of the mixture spread over the three modes:
-       predict the mode weights of one-jump samples, then train the MeanFlow
-       student with this weight and $c = 10^{-3}$ and check.
-    1. On a $28 \times 28$ image, $e$ sums 784 squared errors. Argue that
-       it then varies far less between examples at the same $(s, t)$ than
-       in two dimensions, so that the weight acts mostly as a weighting
-       across times. What does the experiment on the mixture tell you about
-       the recipe on images, and what does it not?
+1. [代码] **停止梯度与加权。** :eqref:`eq_diffusion-flow-map-loss`
+   的两个细节决定了它的极小值是什么。
+    1. 把 `flow_map_error` 复制到某个单元，去掉目标上的
+       停止梯度。用这个损失在混合分布上训练 MeanFlow 学生，
+       报告其一步的权重、游离比例和展宽。写出目标参与求导时
+       损失的梯度，指出停止梯度去掉的那一项。网络可以改变什么，
+       能在不满足 :eqref:`eq_diffusion-meanflow` 的情况下
+       降低这个损失？
+    1. Song 等人改用学生权重的移动平均来计算目标。
+       用 `d2l.EMA` 实现并比较。
+    1. MeanFlow 在 ImageNet 上的配方 :cite:`Geng.Deng.Bai.ea.2025` 把
+       每个样本的平方误差 $e$ 除以固定的 $e + c$，其中 $c$ 很小，
+       于是梯度就是 $\log(e + c)$ 的梯度。平方误差由目标的
+       条件均值最小化；加权后的损失会把极小值放在哪个值附近？
+       没有教师时，混合分布某个带噪点处的目标散布在三个团块上：
+       先预测一次跳跃样本的团块权重，再用这个权重和
+       $c = 10^{-3}$ 训练 MeanFlow 学生，
+       并加以验证。
+    1. 对于一张 $28 \times 28$ 图像，$e$ 是 784 个平方误差之和。
+       请论证：在相同 $(s, t)$ 下，它在样本之间的变化
+       比二维情形小得多，因此该权重主要起
+       跨时刻加权的作用。混合分布上的实验对图像上的这个
+       配方说明了什么，又没有说明什么？
    :exlabel:`ex_few-step-stop-gradient`
-1. [code] **A guided student.** ● Classifier-free guidance, as in
-   :numref:`subsec_diffusion-images-guided`, evaluates the network twice
-   per step. :citet:`Meng.Rombach.Gao.ea.2023` distill the guided velocity
-   into one network, which halves the cost of every step before the number
-   of steps is reduced. Train the class-conditional U-Net of
-   :numref:`sec_diffusion-images` with `time_freqs=slow`, as this section's
-   image teacher was trained, and distill it into a two-time student whose reference
-   velocity $\mathbf{u}_{\textrm{ref}}$ is the guided velocity
-   $\tilde{\mathbf{u}}$, `d2l.cfg(teacher, c, 2.0)`, for random labels $c$,
-   with the label as an input of the student.
-    1. Compare the FD and the agreement of the predicted class with the
-       requested one for the teacher with fifty guided Euler steps and the
-       student with one, two and four jumps.
-    1. How many network evaluations does each sample cost in each case?
-    1. Meng et al. also give the student the guidance strength as an input.
-       How would you draw the strengths during training, and what does the
-       student then offer that a student distilled at $\gamma = 2$ does not?
+1. [代码] **受引导的学生。** ● 如 :numref:`subsec_diffusion-images-guided`
+   中的无分类器引导，每步要对网络求值两次。
+   :citet:`Meng.Rombach.Gao.ea.2023` 把引导后的速度蒸馏到
+   一个网络中，在减少步数之前先让每步的代价减半。请训练
+   :numref:`sec_diffusion-images` 中按本节图像教师的方式、
+   用 `time_freqs=slow` 训练的类条件 U-Net，
+   并把它蒸馏成一个双时刻学生，其参考速度
+   $\mathbf{u}_{\textrm{ref}}$ 为引导速度
+   $\tilde{\mathbf{u}}$，即 `d2l.cfg(teacher, c, 2.0)`，其中 $c$ 为随机标签，
+   并把标签作为学生的一个输入。
+    1. 比较教师五十步引导欧拉步与学生一次、两次和
+       四次跳跃的 FD，以及预测类别与所要求类别的
+       一致程度。
+    1. 每种情况下每个样本需要多少次网络求值？
+    1. Meng 等人还把引导强度作为学生的输入。
+       训练时你会怎样采样引导强度？这样得到的学生
+       能提供什么在 $\gamma = 2$ 下蒸馏的学生做不到的能力？
    :exlabel:`ex_few-step-guided-student`
-1. **Matching noised distributions.** ● Distribution matching distillation
-   :cite:`Yin.Gharbi.Zhang.ea.2024` trains a one-step generator
-   $\mathbf{x} = g_{\boldsymbol\theta}(\mathbf{z})$ along the gradient
-   :eqref:`eq_diffusion-dmd-gradient`, where $q_{\boldsymbol\theta, t}$ is
-   the law of the noised samples $\mathbf{x}_t$.
-    1. Derive :eqref:`eq_diffusion-dmd-gradient`. Why does the term from
-       the dependence of $q_{\boldsymbol\theta, t}$ itself on
-       $\boldsymbol\theta$ vanish?
-    1. In one dimension, let the generator be $m + b z$ with $b > 0$ and
-       the data $\mathcal{N}(\mu, v)$. Write
-       $D_{\textrm{KL}}(q_t \,\|\, p_t)$ on the linear path in closed form,
-       and show that $m = \mu$, $b^2 = v$ is its only minimizer at every
-       $t < 1$.
-    1. Let the data be $\tfrac12 \mathcal{N}(-2, 0.25) + \tfrac12 \mathcal{N}(2, 0.25)$.
-       Evaluate $D_{\textrm{KL}}(q_t \,\|\, p_t)$ by quadrature on a grid of
-       $(m, b)$ at $t \in \{0.1, 0.3, 0.5, 0.9\}$, and locate the minimizer
-       at each $t$. Why is the minimum near $\log 2$ at small $t$? Relate the
-       result to mode dropping in GANs (:numref:`subsec_gan_mode_dropping`)
-       and to the merging of modes under noise (Exercise
-       :exref:`ex_mdl-fokker-planck-probability-flow-mode-merging` of :numref:`sec_mdl-fokker-planck-probability-flow`).
-       What does a weighting of the levels toward large $t$ gain for a
-       Gaussian generator, and what can no weighting gain for it?
+1. **匹配加噪分布。** ● 分布匹配蒸馏
+   :cite:`Yin.Gharbi.Zhang.ea.2024` 沿梯度
+   :eqref:`eq_diffusion-dmd-gradient` 训练一步生成器
+   $\mathbf{x} = g_{\boldsymbol\theta}(\mathbf{z})$，其中 $q_{\boldsymbol\theta, t}$ 是
+   加噪样本 $\mathbf{x}_t$ 的分布。
+    1. 推导 :eqref:`eq_diffusion-dmd-gradient`。为什么来自
+       $q_{\boldsymbol\theta, t}$ 自身对 $\boldsymbol\theta$ 的依赖的那一项
+       会消失？
+    1. 在一维中，设生成器为 $m + b z$（$b > 0$），数据为
+       $\mathcal{N}(\mu, v)$。写出线性路径上
+       $D_{\textrm{KL}}(q_t \,\|\, p_t)$ 的闭式表达式，
+       并证明对每个 $t < 1$，$m = \mu$、$b^2 = v$ 是其唯一
+       极小值点。
+    1. 设数据为 $\tfrac12 \mathcal{N}(-2, 0.25) + \tfrac12 \mathcal{N}(2, 0.25)$。
+       在 $t \in \{0.1, 0.3, 0.5, 0.9\}$ 下，对 $(m, b)$ 网格
+       用数值积分求 $D_{\textrm{KL}}(q_t \,\|\, p_t)$，
+       并找出每个 $t$ 处的极小值点。为什么 $t$ 很小时极小值接近 $\log 2$？把这个
+       结果与 GAN 中的模式坍塌（:numref:`subsec_gan_mode_dropping`）以及
+       噪声下模式的合并（练习
+       :exref:`ex_mdl-fokker-planck-probability-flow-mode-merging`，见 :numref:`sec_mdl-fokker-planck-probability-flow`）。
+       对高斯生成器而言，把各层加权偏向较大的 $t$ 有什么好处？
+       而不加权又无法获得什么？
    :exlabel:`ex_few-step-matching-noised`
 
 [Discussions](https://d2l.discourse.group/t/36893)
@@ -1156,18 +1156,18 @@ A single Euler step of the probability-flow ODE from $t = 1$ to $t = 0$ collapse
 ::: {.cover}
 [Dive into Deep Learning · §17.8]{.kicker}
 
-Few-Step Generation: Flow Maps, Consistency, and Distillation<br>**curved ODE trajectories · Rectified Flow & Reflow · flow maps & average velocity · MeanFlow identity · consistency models · DMD**
+少步生成：流映射、一致性与蒸馏<br>**弯曲的 ODE 轨迹 · 修正流与重流 · 流映射与平均速度 · MeanFlow 恒等式 · 一致性模型 · DMD**
 :::
 :::
 
-::: {.slide title="Why Can a Standard Diffusion Model Not Take One Step?"}
-[Motivation]{.kicker}
+::: {.slide title="为什么标准扩散模型不能只走一步？"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Velocity $\neq$ displacement:** A velocity network $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t)$ predicts the instantaneous tangent $d\mathbf{x}_t/dt$ at time $t$, not the chord to $t = 0$.
-- **Curved trajectories cause tangent overshoot:** Even with the exact field $\mathbf{u}_t$, a 1-step Euler jump from $t = 1$ follows $\mathbf{u}_1(\mathbf{x}_1) = \mathbf{x}_1 - \mathbb{E}[\mathbf{x}_0]$ and collapses all samples onto the global mean $\mathbb{E}[\mathbf{x}_0]$.
-- **Two routes to 1–4 steps:** Straighten or integrate trajectories via **Reflow / Flow Maps**, or match densities directly via **DMD / ADD**.
+- **速度 $\neq$ 位移：** 速度网络 $\mathbf{u}_{\boldsymbol\theta}(\mathbf{x}_t, t)$ 预测的是时刻 $t$ 的瞬时切线 $d\mathbf{x}_t/dt$，而不是通往 $t = 0$ 的弦。
+- **弯曲轨迹导致切线过冲：** 即使有精确速度场 $\mathbf{u}_t$，从 $t = 1$ 出发的一步欧拉跳跃也沿着 $\mathbf{u}_1(\mathbf{x}_1) = \mathbf{x}_1 - \mathbb{E}[\mathbf{x}_0]$，把所有样本坍缩到全局均值 $\mathbb{E}[\mathbf{x}_0]$。
+- **通往 1 到 4 步的两条路线：** 通过**重流 / 流映射**拉直或积分轨迹，或通过 **DMD / ADD** 直接匹配密度。
 :::
 
 ::: {.col .fig .big}
@@ -1176,16 +1176,16 @@ Few-Step Generation: Flow Maps, Consistency, and Distillation<br>**curved ODE tr
 :::
 :::
 
-::: {.slide title="Quantifying Few-Step Euler Failure on the Exact Field"}
-[1, 2, 4, and 10 Euler Steps on the 2D Mixture]{.kicker}
+::: {.slide title="量化精确速度场上少步欧拉步的失败"}
+[二维混合分布上的 1、2、4 和 10 步欧拉步]{.kicker}
 
-Running Euler's method on the exact mixture velocity `mix.velocity` from $20{,}000$ Gaussian starts establishes the baseline that few-step generators must beat:
+从 $20{,}000$ 个高斯起点出发，对精确的混合速度 `mix.velocity` 运行欧拉法，给出少步生成器必须超越的基准：
 
 ::: {.cols .vc}
 ::: {.col}
-- **1 Euler step:** Collapses $100\%$ of starts onto $(-0.5, -0.7)$ in the empty valley between modes (`weights` $[1, 0, 0]$, $100\%$ strays).
-- **2 Euler steps:** Separates into three clusters, but leaves **$\approx 25\%$ strays** and severely distorts mode weights to **$[0.64, 0.22, 0.14]$** (vs. $[0.50, 0.30, 0.20]$) because the first half-step pulls all points toward $(-0.5, -0.7)$, closest to mode 1.
-- **4 vs. 10 Euler steps:** Strays remain at $\approx 6.5\%$ at $4$ steps before dropping to $\approx 2\%$ at $10$ steps ($\approx 1\%$ in true data).
+- **1 步欧拉步：** 把 $100\%$ 的起点坍缩到团块之间空谷中的 $(-0.5, -0.7)$（`weights` 为 $[1, 0, 0]$，$100\%$ 游离）。
+- **2 步欧拉步：** 分成三簇，但留下**约 $25\%$ 的游离样本**，并把团块权重严重扭曲为 **$[0.64, 0.22, 0.14]$**（对比 $[0.50, 0.30, 0.20]$），因为前半步把所有点拉向离团块 1 最近的 $(-0.5, -0.7)$。
+- **4 步与 10 步欧拉步：** $4$ 步时游离比例仍约为 $6.5\%$，到 $10$ 步才降到约 $2\%$（真实数据约 $1\%$）。
 :::
 
 ::: {.col .fig}
@@ -1194,15 +1194,15 @@ Running Euler's method on the exact mixture velocity `mix.velocity` from $20{,}0
 :::
 :::
 
-::: {.slide title="Rectified Flow and Reflow: Straightening Trajectories"}
-[Re-Pairing Noise and Data Along ODE Chords]{.kicker}
+::: {.slide title="修正流与重流：拉直轨迹"}
+[沿 ODE 弦重新配对噪声与数据]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathcal{L}_{\textrm{Reflow}}(\boldsymbol\theta) = \mathbb{E}_{\mathbf{z}, t}\Big[\big\|\mathbf{u}_{\boldsymbol\theta}\big((1 - t)\hat{\mathbf{x}}_0 + t\mathbf{z},\; t\big) - (\mathbf{z} - \hat{\mathbf{x}}_0)\big\|^2\Big]$$
 
-- **Why independent chords curve the ODE:** Independently drawn segments $(1-t)\mathbf{x}_0 + t\boldsymbol\epsilon$ cross everywhere, forcing non-crossing marginal ODE trajectories to bend around intersections.
-- **Reflow (Liu, Gong & Liu, 2022):** Pairs noise $\mathbf{z}$ with teacher ODE endpoints $\hat{\mathbf{x}}_0 = \Phi_{1 \to 0}(\mathbf{z})$ to obtain nearly non-crossing chords, though it requires full synthetic dataset generation and inherits teacher errors.
+- **为什么独立的弦会让 ODE 弯曲：** 独立采样的线段 $(1-t)\mathbf{x}_0 + t\boldsymbol\epsilon$ 处处相交，迫使不能相交的边缘 ODE 轨迹绕过交点。
+- **重流（Liu、Gong 与 Liu，2022）：** 把噪声 $\mathbf{z}$ 与教师 ODE 的终点 $\hat{\mathbf{x}}_0 = \Phi_{1 \to 0}(\mathbf{z})$ 配对，得到几乎不相交的弦，但需要生成完整的合成数据集，并继承教师的误差。
 :::
 
 ::: {.col .fig}
@@ -1211,19 +1211,19 @@ $$\mathcal{L}_{\textrm{Reflow}}(\boldsymbol\theta) = \mathbb{E}_{\mathbf{z}, t}\
 :::
 :::
 
-::: {.slide title="Flow Maps and the Average Velocity Field"}
-[Learning the ODE Solution Instead of Its Derivative]{.kicker}
+::: {.slide title="流映射与平均速度场"}
+[学习 ODE 的解而非其导数]{.kicker}
 
-Instead of straightening trajectories by re-pairing data, we can train a network to output the **flow map** $\Phi_{t \to s}(\mathbf{x}_t)$—the exact point where the ODE trajectory through $(\mathbf{x}_t, t)$ arrives at time $s \le t$:
+除了通过重新配对数据来拉直轨迹，我们还可以训练网络输出**流映射** $\Phi_{t \to s}(\mathbf{x}_t)$——即经过 $(\mathbf{x}_t, t)$ 的 ODE 轨迹在时刻 $s \le t$ 到达的确切位置：
 
 ::: {.cols .vc}
 ::: {.col}
 $$\Phi_{t \to s}(\mathbf{x}_t) = \mathbf{x}_t - \int_s^t \mathbf{u}_\tau(\mathbf{x}_\tau)\,d\tau = \mathbf{x}_t - (t - s)\,\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$$
 
-- **Average velocity $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$:** The time-averaged velocity along the curved trajectory over $[s, t]$.
-- **Boundary condition at zero step ($s \to t$):** As $s \to t$, the average velocity collapses to the instantaneous velocity:
+- **平均速度 $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$：** 弯曲轨迹在 $[s, t]$ 上的时间平均速度。
+- **零步长处的边界条件（$s \to t$）：** 当 $s \to t$ 时，平均速度退化为瞬时速度：
   $$\bar{\mathbf{u}}(\mathbf{x}_t, t, t) = \mathbf{u}_t(\mathbf{x}_t)$$
-- **One-step & multi-step sampling:** A single evaluation $\mathbf{x}_1 - \bar{\mathbf{u}}(\mathbf{x}_1, 0, 1)$ jumps straight from noise to data.
+- **单步与多步采样：** 一次求值 $\mathbf{x}_1 - \bar{\mathbf{u}}(\mathbf{x}_1, 0, 1)$ 就从噪声直接跳到数据。
 :::
 
 ::: {.col .fig}
@@ -1232,16 +1232,16 @@ $$\Phi_{t \to s}(\mathbf{x}_t) = \mathbf{x}_t - \int_s^t \mathbf{u}_\tau(\mathbf
 :::
 :::
 
-::: {.slide title="Worked Example: Exact Flow Map on 1D Gaussian Data"}
-[Why Average Velocity Preserves Spread While Euler Collapses]{.kicker}
+::: {.slide title="实例：一维高斯数据上的精确流映射"}
+[为什么平均速度保留展宽而欧拉步会坍缩]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\Phi_{t \to s}(x) = (1 - s)\,m + \frac{k_s}{k_t}\big(x - (1 - t)\,m\big)$$
 
-- **Exact quantile preservation:** For $x_0 \sim \mathcal{N}(2, 0.5^2)$ with $k_t = \sqrt{0.25(1-t)^2 + t^2}$, the 1D ODE preserves the standardized z-score from $t=1$ ($k_1 = 1$) to $s=0$ ($k_0 = 0.5$).
-- **1-Step Euler jump ($u_1(x) = x - 2$):** Lands at $x - (x - 2) = \mathbf{2}$, collapsing variance to zero.
-- **1-Step Flow-Map jump ($\bar{u}(x, 0, 1) = 0.5x - 2$):** Lands at $x - (0.5x - 2) = \mathbf{2 + 0.5x} \sim \mathcal{N}(2, 0.5^2)$.
+- **精确的分位数保持：** 对 $x_0 \sim \mathcal{N}(2, 0.5^2)$，$k_t = \sqrt{0.25(1-t)^2 + t^2}$，一维 ODE 把标准化的 z 分数从 $t=1$（$k_1 = 1$）保持到 $s=0$（$k_0 = 0.5$）。
+- **一步欧拉跳跃（$u_1(x) = x - 2$）：** 落在 $x - (x - 2) = \mathbf{2}$，方差坍缩为零。
+- **一步流映射跳跃（$\bar{u}(x, 0, 1) = 0.5x - 2$）：** 落在 $x - (0.5x - 2) = \mathbf{2 + 0.5x} \sim \mathcal{N}(2, 0.5^2)$。
 :::
 
 ::: {.col .fig}
@@ -1250,14 +1250,14 @@ $$\Phi_{t \to s}(x) = (1 - s)\,m + \frac{k_s}{k_t}\big(x - (1 - t)\,m\big)$$
 :::
 :::
 
-::: {.slide title="Three Differential Identities Characterizing Flow Maps"}
-[Compositional, Lagrangian, and Eulerian Formulations]{.kicker}
+::: {.slide title="刻画流映射的三个微分恒等式"}
+[组合、拉格朗日与欧拉形式]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. Compositional (Semigroup):** $\Phi_{r \to s}(\Phi_{t \to r}(\mathbf{x}_t)) = \Phi_{t \to s}(\mathbf{x}_t)$, using two student passes at $r$ and no derivatives (Progressive Distillation, Shortcut Models).
-- **2. Lagrangian (Moving endpoint $s$):** $\partial_s \Phi_{t \to s}(\mathbf{x}_t) = \mathbf{u}_s(\Phi_{t \to s}(\mathbf{x}_t))$, evaluating velocity $\mathbf{u}_s$ at the landing point $\Phi_{t \to s}(\mathbf{x}_t)$.
-- **3. Eulerian (Moving start $t$):** $\partial_t \Phi_{t \to s} + (\nabla_{\mathbf{x}}\Phi_{t \to s})\mathbf{u}_t = \mathbf{0}$, evaluating velocity $\mathbf{u}_t$ at the start point $\mathbf{x}_t$ via 1 forward-mode JVP (Consistency Models, MeanFlow).
+- **1. 组合（半群）：** $\Phi_{r \to s}(\Phi_{t \to r}(\mathbf{x}_t)) = \Phi_{t \to s}(\mathbf{x}_t)$，使用在 $r$ 处的两次学生求值且不需要导数（渐进蒸馏、捷径模型）。
+- **2. 拉格朗日（移动终点 $s$）：** $\partial_s \Phi_{t \to s}(\mathbf{x}_t) = \mathbf{u}_s(\Phi_{t \to s}(\mathbf{x}_t))$，在落点 $\Phi_{t \to s}(\mathbf{x}_t)$ 处求值速度 $\mathbf{u}_s$。
+- **3. 欧拉（移动起点 $t$）：** $\partial_t \Phi_{t \to s} + (\nabla_{\mathbf{x}}\Phi_{t \to s})\mathbf{u}_t = \mathbf{0}$，通过一次前向模式 JVP 在起点 $\mathbf{x}_t$ 处求值速度 $\mathbf{u}_t$（一致性模型、MeanFlow）。
 :::
 
 ::: {.col .fig .big}
@@ -1266,15 +1266,15 @@ $$\Phi_{t \to s}(x) = (1 - s)\,m + \frac{k_s}{k_t}\big(x - (1 - t)\,m\big)$$
 :::
 :::
 
-::: {.slide title="Consistency Models: Learning the Jump to t = 0"}
-[Enforcing Invariance Along Trajectories]{.kicker}
+::: {.slide title="一致性模型：学习直达 t = 0 的跳跃"}
+[沿轨迹强制不变性]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\frac{d}{dt}f_{\boldsymbol\theta}(\mathbf{x}_t, t) = \partial_t f_{\boldsymbol\theta}(\mathbf{x}_t, t) + \big(\nabla_{\mathbf{x}} f_{\boldsymbol\theta}(\mathbf{x}_t, t)\big)\,\mathbf{u}_t(\mathbf{x}_t) = \mathbf{0}$$
 
-- **Fixed endpoint $s = 0$ (Song et al., 2023):** Enforces $f_{\boldsymbol\theta}(\mathbf{x}_t, t) = \Phi_{t \to 0}(\mathbf{x}_t)$ along every trajectory with boundary condition $f_{\boldsymbol\theta}(\mathbf{x}_0, 0) = \mathbf{x}_0$.
-- **Why multi-step sampling requires stochastic re-noising:** Because $f_{\boldsymbol\theta}$ only jumps to $s = 0$, a second step must re-corrupt $\hat{\mathbf{x}}_0$ to $t = 0.5$ with fresh noise $\boldsymbol\epsilon'$, losing the deterministic ODE bijection.
+- **固定终点 $s = 0$（Song 等人，2023）：** 在每条轨迹上强制 $f_{\boldsymbol\theta}(\mathbf{x}_t, t) = \Phi_{t \to 0}(\mathbf{x}_t)$，边界条件为 $f_{\boldsymbol\theta}(\mathbf{x}_0, 0) = \mathbf{x}_0$。
+- **为什么多步采样需要随机重新加噪：** 因为 $f_{\boldsymbol\theta}$ 只跳到 $s = 0$，第二步必须用新噪声 $\boldsymbol\epsilon'$ 把 $\hat{\mathbf{x}}_0$ 重新破坏到 $t = 0.5$，从而失去 ODE 的确定性双射。
 :::
 
 ::: {.col .fig}
@@ -1283,15 +1283,15 @@ $$\frac{d}{dt}f_{\boldsymbol\theta}(\mathbf{x}_t, t) = \partial_t f_{\boldsymbol
 :::
 :::
 
-::: {.slide title="Deriving the Two-Time MeanFlow Identity"}
-[Exact Regression Target for Average Velocity]{.kicker}
+::: {.slide title="推导双时刻 MeanFlow 恒等式"}
+[平均速度的精确回归目标]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\bar{\mathbf{u}}(\mathbf{x}_t, s, t) = \mathbf{u}_t(\mathbf{x}_t) - (t - s)\,\frac{d}{dt}\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$$
 
-- **Product-rule derivation (Geng et al., 2025):** Differentiating $(t - s)\,\bar{\mathbf{u}}(\mathbf{x}_t, s, t) = \int_s^t \mathbf{u}_\tau(\mathbf{x}_\tau)\,d\tau$ with respect to $t$ at fixed $s$ yields an explicit fixed-point target for $\bar{\mathbf{u}}$.
-- **Single forward-mode JVP:** Along $d\mathbf{x}_t/dt = \mathbf{u}_t$, the total derivative $\frac{d}{dt}\bar{\mathbf{u}} = \partial_t\bar{\mathbf{u}} + (\nabla_{\mathbf{x}}\bar{\mathbf{u}})\mathbf{u}_t$ is one JVP along tangent $(\mathbf{u}_t, 1)$.
+- **乘积法则推导（Geng 等人，2025）：** 在固定 $s$ 下对 $(t - s)\,\bar{\mathbf{u}}(\mathbf{x}_t, s, t) = \int_s^t \mathbf{u}_\tau(\mathbf{x}_\tau)\,d\tau$ 关于 $t$ 求导，得到 $\bar{\mathbf{u}}$ 的显式不动点目标。
+- **一次前向模式 JVP：** 沿 $d\mathbf{x}_t/dt = \mathbf{u}_t$，全导数 $\frac{d}{dt}\bar{\mathbf{u}} = \partial_t\bar{\mathbf{u}} + (\nabla_{\mathbf{x}}\bar{\mathbf{u}})\mathbf{u}_t$ 就是沿切向量 $(\mathbf{u}_t, 1)$ 的一次 JVP。
 :::
 
 ::: {.col .fig}
@@ -1300,15 +1300,15 @@ $$\bar{\mathbf{u}}(\mathbf{x}_t, s, t) = \mathbf{u}_t(\mathbf{x}_t) - (t - s)\,\
 :::
 :::
 
-::: {.slide title="The Unified Flow-Map Loss and Stop-Gradient Rule"}
-[Four Few-Step Methods in One Equation]{.kicker}
+::: {.slide title="统一的流映射损失与停止梯度规则"}
+[一个方程统一四种少步方法]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathcal{L}_{\textrm{FM}}(\boldsymbol\theta) = \mathbb{E}\!\left[\Big\|\bar{\mathbf{u}}_{\boldsymbol\theta}(\mathbf{x}_t, s, t) - \mathrm{sg}\!\Big[\mathbf{u}_{\textrm{ref}} - (t - s)\,\big(\partial_t\bar{\mathbf{u}}_{\boldsymbol\theta} + (\nabla_{\mathbf{x}}\bar{\mathbf{u}}_{\boldsymbol\theta})\mathbf{u}_{\textrm{ref}}\big)\Big]\Big\|^2\right]$$
 
-- **2×2 unification:** Choosing teacher $\hat{\mathbf{u}}_{\boldsymbol\phi}$ vs. conditional $\boldsymbol\epsilon - \mathbf{x}_0$ and $s = 0$ vs. $s \le t$ recovers **Consistency Distillation**, **Flow-Map Distillation**, **Consistency Training**, and **MeanFlow**.
-- **Mandatory stop-gradient $\mathrm{sg}[\cdot]$:** Freezing $\boldsymbol\theta$ inside the target prevents the student from minimizing variance by collapsing $\nabla_{\mathbf{x}}\bar{\mathbf{u}}_{\boldsymbol\theta}$.
+- **2×2 统一：** 在教师 $\hat{\mathbf{u}}_{\boldsymbol\phi}$ 与条件速度 $\boldsymbol\epsilon - \mathbf{x}_0$ 之间、以及 $s = 0$ 与 $s \le t$ 之间做出选择，就得到**一致性蒸馏**、**流映射蒸馏**、**一致性训练**和 **MeanFlow**。
+- **必需的停止梯度 $\mathrm{sg}[\cdot]$：** 把目标内的 $\boldsymbol\theta$ 冻结住，可以防止学生通过坍缩 $\nabla_{\mathbf{x}}\bar{\mathbf{u}}_{\boldsymbol\theta}$ 来最小化方差。
 :::
 
 ::: {.col .fig}
@@ -1317,97 +1317,97 @@ $$\mathcal{L}_{\textrm{FM}}(\boldsymbol\theta) = \mathbb{E}\!\left[\Big\|\bar{\m
 :::
 :::
 
-::: {.slide title="Implementing Flow-Map Error & Slow Time Embeddings" layout="tight"}
-[Avoiding JVP Instability in Time Features]{.kicker}
+::: {.slide title="实现流映射误差与慢时间嵌入" layout="tight"}
+[避免时间特征中的 JVP 不稳定]{.kicker}
 
-In code, `flow_map_error` evaluates $\bar{\mathbf{u}}_{\boldsymbol\theta}$ and its directional derivative $d\bar{\mathbf{u}}_{\boldsymbol\theta}/dt$ simultaneously in a single `jvp` call:
+在代码中，`flow_map_error` 在一次 `jvp` 调用里同时求出 $\bar{\mathbf{u}}_{\boldsymbol\theta}$ 及其方向导数 $d\bar{\mathbf{u}}_{\boldsymbol\theta}/dt$：
 
 @few-step-average-velocity-and-the-meanflow-identity
 
 :::
 
-::: {.slide title="Implementing Flow-Map Error & Slow Time Embeddings (cont.)" layout="tight"}
-[Avoiding JVP Instability in Time Features]{.kicker}
+::: {.slide title="实现流映射误差与慢时间嵌入（续）" layout="tight"}
+[避免时间特征中的 JVP 不稳定]{.kicker}
 
-- **Why flow maps use slow sinusoidal time frequencies (`slow = (1e-4, 1.0)`):**
-  - Differentiating $\sin(\omega t)$ with respect to $t$ multiplies the feature by its angular frequency: $\frac{d}{dt}\sin(\omega t) = \omega\cos(\omega t)$.
-  - Standard diffusion embeddings use $\omega$ up to $64$ or $1{,}000$, which amplifies JVP gradients inside the target by $64\times$ to $1{,}000\times$ and destabilizes consistency training (Lu & Song, 2025). Restricting $\omega \le 1.0$ keeps time derivatives $O(1)$.
+- **为什么流映射使用较慢的正弦时间频率（`slow = (1e-4, 1.0)`）：**
+  - 对 $\sin(\omega t)$ 关于 $t$ 求导，会把该特征乘上角频率：$\frac{d}{dt}\sin(\omega t) = \omega\cos(\omega t)$。
+  - 标准扩散嵌入使用的 $\omega$ 最高到 $64$ 或 $1{,}000$，会把目标内的 JVP 梯度放大 $64\times$ 到 $1{,}000\times$，使一致性训练不稳定（Lu 与 Song，2025）。把 $\omega$ 限制在 $\le 1.0$ 可让时间导数保持为 $O(1)$。
 :::
 
-::: {.slide title="Training Three Few-Step Students on the 2D Mixture"}
-[Comparing Distillation vs. Teacher-Free MeanFlow]{.kicker}
+::: {.slide title="在二维混合分布上训练三种少步学生"}
+[蒸馏与无教师 MeanFlow 的对比]{.kicker}
 
-Using a 20,000-step teacher `TimeMLP`, we train six random seeds (`seeds 2..7`) of three student types—`consistency` ($s = 0$, teacher), `distillation` ($s \le t$, teacher), and `MeanFlow` ($s \le t$, no teacher):
+用一个训练了 20,000 步的教师 `TimeMLP`，我们为三种学生类型各训练六个随机种子（`seeds 2..7`）——`consistency`（$s = 0$，有教师）、`distillation`（$s \le t$，有教师）和 `MeanFlow`（$s \le t$，无教师）：
 
 @!few-step-on-the-running-example-1
 
-- **Why distilled losses approach $0$ while MeanFlow plateaus at $\approx 80$:**
-  - Distilled students regress onto a deterministic function of $(\mathbf{x}_t, s, t)$ supplied by the teacher, reaching $\approx 0.03$–$0.08$.
-  - MeanFlow substitutes the noisy per-example conditional velocity $\boldsymbol\epsilon - \mathbf{x}_0$ into both $\mathbf{u}_{\textrm{ref}}$ and the JVP tangent $(\mathbf{u}_{\textrm{ref}}, 1)$, creating a large irreducible conditional variance floor ($\approx 76$–$85$).
+- **为什么蒸馏损失趋近 $0$，而 MeanFlow 停留在约 $80$：**
+  - 蒸馏学生回归到教师给出的 $(\mathbf{x}_t, s, t)$ 的确定性函数，达到约 $0.03$ 到 $0.08$。
+  - MeanFlow 把带噪声的逐样本条件速度 $\boldsymbol\epsilon - \mathbf{x}_0$ 同时代入 $\mathbf{u}_{\textrm{ref}}$ 和 JVP 切向量 $(\mathbf{u}_{\textrm{ref}}, 1)$，造成很大的不可约条件方差下界（约 $76$ 到 $85$）。
 :::
 
-::: {.slide title="Benchmarking Few-Step Students on the 2D Mixture"}
-[1, 2, and 4 Evaluations Across Six Training Seeds]{.kicker}
+::: {.slide title="在二维混合分布上对少步学生做基准测试"}
+[六个训练种子下的 1、2 和 4 次求值]{.kicker}
 
-We evaluate all 18 trained student networks on $20{,}000$ Gaussian starts against 50-step teacher Euler and true data:
+我们在 $20{,}000$ 个高斯起点上评估全部 18 个训练好的学生网络，并与教师的 50 步欧拉步和真实数据对比：
 
 @!few-step-on-the-running-example-2[out=2]
 :::
 
-::: {.slide title="Benchmarking Few-Step Students on the 2D Mixture (results)" layout="tall-output"}
-[1, 2, and 4 Evaluations Across Six Training Seeds]{.kicker}
+::: {.slide title="在二维混合分布上对少步学生做基准测试（结果）" layout="tall-output"}
+[六个训练种子下的 1、2 和 4 次求值]{.kicker}
 
-Mode-weight error for each of the six seeds, the fraction of stray samples between modes, and the within-mode spread:
+六个种子各自的团块权重误差、团块之间游离样本的比例，以及团块内的展宽：
 
 @!few-step-on-the-running-example-2[out=1]
 :::
 
-::: {.slide title="Analyzing the Teacher-Free Mode-Contraction Defect"}
-[Why a Pretrained Teacher Velocity Is Worth Having]{.kicker}
+::: {.slide title="分析无教师情形下的团块收缩缺陷"}
+[为什么预训练教师的速度值得拥有]{.kicker}
 
-Comparing the six independent seeds of two-time `distillation` against teacher-free `MeanFlow` isolates the exact effect of replacing the teacher's marginal velocity $\hat{\mathbf{u}}_t(\mathbf{x}_t)$ with $\boldsymbol\epsilon - \mathbf{x}_0$:
+把双时刻 `distillation` 的六个独立种子与无教师的 `MeanFlow` 比较，可以分离出用 $\boldsymbol\epsilon - \mathbf{x}_0$ 替换教师边缘速度 $\hat{\mathbf{u}}_t(\mathbf{x}_t)$ 的确切影响：
 
-| Method & Step Budget | Max Mode Weight Error (6 Seeds) | Stray Fraction ($>3s$) | Within-Mode Spread | Key Finding |
+| 方法与步数预算 | 团块权重最大误差（6 个种子） | 游离比例（$>3s$） | 团块内展宽 | 关键发现 |
 | :--- | :--- | :--- | :--- | :--- |
-| **True Mixture Data** | $0.005$ (sampling noise) | $1.1\%$ | **$0.474$** | *(Ground-truth target)* |
-| **Teacher (50 Euler steps)** | $0.003$ | $1.5\%$ | **$0.46$** | Matches data distribution closely |
-| **Consistency ($s=0$), 1 jump** | $0.002$–$0.006$ | $1.9\%$–$2.1\%$ | **$0.453$–$0.463$** | Accurate 1-step weights & spread |
-| **Distillation ($s \le t$), 1 / 2 / 4 jumps** | $0.001$–$0.006$ (all seeds) | $2.0\% \to \mathbf{1.0\%}$ | **$0.45$–$0.47$** | Preserves spread & deterministic map |
-| **MeanFlow (no teacher), 1 / 4 jumps** | $\le 0.007 \to$ up to $\mathbf{0.02}$ | $\approx 4\% \to \approx 1\%$ | **$0.31$–$0.34 \to 0.35$–$0.39$** | **Contracts mode spread by $\approx 30\%$ (1 jump), $15$–$25\%$ (4 jumps)** |
+| **真实混合数据** | $0.005$（采样噪声） | $1.1\%$ | **$0.474$** | *（真值目标）* |
+| **教师（50 步欧拉步）** | $0.003$ | $1.5\%$ | **$0.46$** | 与数据分布高度吻合 |
+| **一致性（$s=0$），1 次跳跃** | $0.002$–$0.006$ | $1.9\%$–$2.1\%$ | **$0.453$–$0.463$** | 一步的权重与展宽都很准确 |
+| **蒸馏（$s \le t$），1 / 2 / 4 次跳跃** | $0.001$–$0.006$（全部种子） | $2.0\% \to \mathbf{1.0\%}$ | **$0.45$–$0.47$** | 保持展宽与确定性映射 |
+| **MeanFlow（无教师），1 / 4 次跳跃** | $\le 0.007 \to$ 最高 $\mathbf{0.02}$ | $\approx 4\% \to \approx 1\%$ | **$0.31$–$0.34 \to 0.35$–$0.39$** | **团块展宽收缩约 $30\%$（1 次跳跃）、$15$–$25\%$（4 次跳跃）** |
 
 ::: {.d2l-note .warn}
-**Why noisy JVP tangents contract spread:** When $\boldsymbol\epsilon - \mathbf{x}_0$ drives the JVP tangent, high variance in the correction term $(t - s)\,d\bar{\mathbf{u}}/dt$ causes the student to under-fit the curvature correction—partially reverting toward a coarse Euler stride that shrinks mode variance.
+**为什么带噪声的 JVP 切向量会收缩展宽：** 当 $\boldsymbol\epsilon - \mathbf{x}_0$ 驱动 JVP 切向量时，修正项 $(t - s)\,d\bar{\mathbf{u}}/dt$ 的高方差使学生拟合不足曲率修正——部分退回到会缩小团块方差的粗糙欧拉大步。
 :::
 :::
 
-::: {.slide title="Distilling a Few-Step U-Net Student on Fashion-MNIST" layout="tight"}
-[Zero-Initialized Gap Conditioning]{.kicker}
+::: {.slide title="在 Fashion-MNIST 上蒸馏少步 U-Net 学生" layout="tight"}
+[零初始化的间隔条件注入]{.kicker}
 
-To distill our $1.2\text{M}$-parameter Fashion-MNIST velocity U-Net into a two-time flow map `UNetFlowMap`, we initialize the student as an exact copy of the teacher and inject the step gap $t - s$ through a **zero-initialized linear layer**:
+要把我们这个 $1.2\text{M}$ 参数的 Fashion-MNIST 速度 U-Net 蒸馏成双时刻流映射 `UNetFlowMap`，我们把学生初始化为教师的一份完全相同的拷贝，并通过一个**零初始化的线性层**注入步长间隔 $t - s$：
 
 @few-step-average-velocity-and-the-meanflow-identity-2
 
 :::
 
-::: {.slide title="Distilling a Few-Step U-Net Student on Fashion-MNIST (cont.)" layout="tight"}
-[Zero-Initialized Gap Conditioning]{.kicker}
+::: {.slide title="在 Fashion-MNIST 上蒸馏少步 U-Net 学生（续）" layout="tight"}
+[零初始化的间隔条件注入]{.kicker}
 
-- **Warm-starting at the teacher's velocity:** Because `self.gap` is initialized to zero, $\bar{\mathbf{u}}_{\boldsymbol\theta}(\mathbf{x}_t, s, t) = \hat{\mathbf{u}}_{\textrm{teacher}}(\mathbf{x}_t, t)$ at step $0$.
+- **以教师的速度作为热启动：** 因为 `self.gap` 初始化为零，在第 $0$ 步有 $\bar{\mathbf{u}}_{\boldsymbol\theta}(\mathbf{x}_t, s, t) = \hat{\mathbf{u}}_{\textrm{teacher}}(\mathbf{x}_t, t)$。
 
-- **50% diagonal anchor ($s = t$):** Half of each minibatch sets $s = t$ (where the target is simply the teacher's instantaneous velocity $\hat{\mathbf{u}}_{\textrm{teacher}}$) so the student never forgets the tangent field while learning long jumps $s < t$ over $5{,}000$ updates.
+- **50% 的对角锚点（$s = t$）：** 每个小批量中有一半设 $s = t$（此时目标就是教师的瞬时速度 $\hat{\mathbf{u}}_{\textrm{teacher}}$），使学生在 $5{,}000$ 次更新中学习长跳跃 $s < t$ 时不会忘记切向量场。
 
 :::
 
-::: {.slide title="Teacher Euler vs. Student Jumps on Fashion-MNIST" layout="tight"}
-[FD Scaling from 1 to 50 Evaluations]{.kicker}
+::: {.slide title="Fashion-MNIST 上教师欧拉步与学生跳跃的对比" layout="tight"}
+[1 到 50 次求值的 FD 变化]{.kicker}
 
-Evaluating the teacher ($1$ to $50$ Euler steps) and two distilled students (`seed 2, 3` at $1, 2, 4$ jumps) on $1{,}000$ shared noise images shows a massive few-step gain:
+在 $1{,}000$ 张共享的噪声图像上评估教师（$1$ 到 $50$ 步欧拉步）和两个蒸馏学生（`seed 2, 3`，跳 $1, 2, 4$ 次），显示出巨大的少步收益：
 
 ::: {.cols .vc}
 ::: {.col}
-- **1 evaluation:** Teacher Euler collapses onto the gray dataset mean ($\mathrm{FD} \approx 160$), whereas 1 student jump scores **$\mathrm{FD} \approx 11.5$** ($14\times$ lower).
-- **2 evaluations:** Teacher Euler scores $\mathrm{FD} \approx 80$, while 2 student jumps reach **$\mathrm{FD} \approx 4.5$ to $5$** (outperforming 10 teacher steps at about $7$).
-- **4 evaluations:** Student reaches **$\mathrm{FD} \approx 3.7$**, matching 20 teacher Euler steps ($3.5$ to $4$) and within $1.4\times$ of the 50-step teacher ($2.6$).
+- **1 次求值：** 教师的欧拉步坍缩到灰色数据集均值（$\mathrm{FD} \approx 160$），而学生 1 次跳跃得分 **$\mathrm{FD} \approx 11.5$**（低 $14\times$）。
+- **2 次求值：** 教师的欧拉步得 $\mathrm{FD} \approx 80$，而学生 2 次跳跃达到 **$\mathrm{FD} \approx 4.5$ 到 $5$**（优于教师 10 步的约 $7$）。
+- **4 次求值：** 学生达到 **$\mathrm{FD} \approx 3.7$**，与教师 20 步欧拉步（$3.5$ 到 $4$）相当，并在 50 步教师（$2.6$）的 $1.4\times$ 以内。
 :::
 
 ::: {.col}
@@ -1416,26 +1416,26 @@ Evaluating the teacher ($1$ to $50$ Euler steps) and two distilled students (`se
 :::
 :::
 
-::: {.slide title="Trajectory Preservation: Teacher Euler vs. Student"}
-[Comparing 50-Step Teacher, 2-Step Teacher, and 1–2 Student Jumps]{.kicker}
+::: {.slide title="轨迹保持：教师欧拉步与学生"}
+[对比 50 步教师、2 步教师与 1 到 2 次学生跳跃]{.kicker}
 
-`UNetFlowMap` follows the teacher's deterministic ODE, so each column starts from the same noise $\mathbf{z}_i$ and yields the **same garment**:
+`UNetFlowMap` 遵循教师的确定性 ODE，因此每一列都从相同的噪声 $\mathbf{z}_i$ 出发，得到**同一件衣物**：
 
 @!few-step-on-images-4
 
-- **Row 1 vs. Row 2 (Teacher 50 vs. 2 Euler steps):** Two Euler steps produce blurry, low-contrast ghosts that often fail to commit to the right garment category.
-- **Row 3 vs. Row 4 (Student 1 vs. 2 jumps):** Even a **single jump** (Row 3) recovers the 50-step teacher's garment silhouette and shade in almost every column; **two jumps** (Row 4) sharpen edges and textures to near-teacher quality.
+- **第 1 行与第 2 行（教师 50 步与 2 步欧拉步）：** 两步欧拉步产生模糊、低对比度的重影，常常连衣物的类别都认不出来。
+- **第 3 行与第 4 行（学生 1 次与 2 次跳跃）：** 即使**单次跳跃**（第 3 行）也在几乎每一列恢复了 50 步教师的衣物轮廓与色调；**两次跳跃**（第 4 行）让边缘和纹理接近教师的质量。
 :::
 
-::: {.slide title="Distribution Matching Distillation (DMD) and Critics"}
-[Matching Marginal Densities Instead of ODE Trajectories]{.kicker}
+::: {.slide title="分布匹配蒸馏（DMD）与判别器"}
+[匹配边缘密度而非 ODE 轨迹]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\nabla_{\boldsymbol\theta} D_{\textrm{KL}}\big(q_{\boldsymbol\theta, t} \,\|\, p_t\big) = \mathbb{E}_{\mathbf{z}, \boldsymbol\epsilon}\!\left[\big(\underbrace{\nabla \log q_{\boldsymbol\theta, t}(\mathbf{x}_t)}_{\text{online fake score}} - \underbrace{\nabla \log p_t(\mathbf{x}_t)}_{\text{frozen teacher score}}\big)^\top \frac{\partial \mathbf{x}_t}{\partial \boldsymbol\theta}\right]$$
 
-- **Distribution Matching Distillation (DMD; Yin et al., 2024):** Re-noises 1-step fake samples $\mathbf{x}_t = (1-t)g_{\boldsymbol\theta}(\mathbf{z}) + t\boldsymbol\epsilon$ and descends the reverse-KL score difference across noise levels $t$.
-- **Trade-off vs. Flow Maps:** Adding a real-image adversarial critic (ADD / DMD2) can surpass teacher FD in 1 step, but abandons the deterministic ODE trajectory bijection $\mathbf{z} \leftrightarrow \mathbf{x}_0$.
+- **分布匹配蒸馏（DMD；Yin 等人，2024）：** 对一步生成的伪样本 $\mathbf{x}_t = (1-t)g_{\boldsymbol\theta}(\mathbf{z}) + t\boldsymbol\epsilon$ 重新加噪，并在各噪声水平 $t$ 上沿反向 KL 分数差下降。
+- **与流映射的权衡：** 加入针对真实图像的对抗判别器（ADD / DMD2）可以在一步内超过教师的 FD，但放弃了 ODE 轨迹的确定性双射 $\mathbf{z} \leftrightarrow \mathbf{x}_0$。
 :::
 
 ::: {.col .fig}
@@ -1444,43 +1444,43 @@ $$\nabla_{\boldsymbol\theta} D_{\textrm{KL}}\big(q_{\boldsymbol\theta, t} \,\|\,
 :::
 :::
 
-::: {.slide title="Concept Check: Flow Maps, MeanFlow & Stop-Gradients"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：流映射、MeanFlow 与停止梯度"}
+[检验你的理解]{.kicker}
 
-Test your understanding of flow-map identities and few-step distillation:
+检验你对流映射恒等式与少步蒸馏的理解：
 
-1. **Verifying the MeanFlow identity on 1D Gaussians:** For $x_0 \sim \mathcal{N}(2, 0.5^2)$ at $s = 0, t = 1$, we found $\bar{u}(x, 0, 1) = 0.5x - 2$ and instantaneous velocity $u_1(x) = x - 2$. According to the MeanFlow identity $\bar{u} = u_1 - (1 - 0)\frac{d}{dt}\bar{u}$, what must the total derivative $\frac{d}{dt}\bar{u}(x_t, 0, t)$ equal at $t = 1$?
-2. **Why two-step mode weights skew toward the heaviest mode:** On our 2D mixture with weights $(0.5, 0.3, 0.2)$, why do 2 Euler steps on the exact velocity field assign weight $0.64$ to mode 1 instead of $0.50$?
-
-::: {.d2l-note .fragment .fade-up}
-**Answers:**
-
-1. By the MeanFlow identity, $\frac{d}{dt}\bar{u} = u_1(x) - \bar{u}(x, 0, 1) = (x - 2) - (0.5x - 2) = \mathbf{0.5\,x}$. (Directly: along a trajectory $\bar{u}(x_t, 0, t) = (x_t - x_0)/t$, so $\frac{d}{dt}\bar{u} = (u_t - \bar{u})/t = 0.5x$ at $t = 1$.)
-2. At $t = 1$, the first half-step aims every point toward the global data mean $\mathbb{E}[\mathbf{x}_0] = (-0.5, -0.7)$, which lies spatially closest to the heaviest mode $(-2.5, -1.5)$, pushing extra mass into mode 1's basin of attraction at $t = 0.5$.
-:::
-:::
-
-::: {.slide title="Concept Check: Flow Maps, MeanFlow & Stop-Gradients (cont.)"}
-[Check Your Understanding]{.kicker}
-
-3. **Preserving the noise-to-image pairing at 2 NFE:** Among a consistency model ($s = 0$), a two-time flow map ($s \le t$), and an adversarially distilled 1-step generator, which model produces a 2-evaluation sample that is still a purely deterministic function of the initial noise $\mathbf{z}$?
+1. **在一维高斯分布上验证 MeanFlow 恒等式：** 对 $x_0 \sim \mathcal{N}(2, 0.5^2)$，在 $s = 0, t = 1$ 时我们得到 $\bar{u}(x, 0, 1) = 0.5x - 2$ 与瞬时速度 $u_1(x) = x - 2$。根据 MeanFlow 恒等式 $\bar{u} = u_1 - (1 - 0)\frac{d}{dt}\bar{u}$，在 $t = 1$ 处全导数 $\frac{d}{dt}\bar{u}(x_t, 0, t)$ 必须等于多少？
+2. **为什么两步的团块权重偏向最重的团块：** 在权重为 $(0.5, 0.3, 0.2)$ 的二维混合分布上，为什么在精确速度场上走两步欧拉步会把 $0.64$ 的权重分给团块 1，而不是 $0.50$？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answer:**
+**答案：**
 
-3. **Only the two-time flow map ($\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$):** It composes two deterministic jumps $\Phi_{0.5 \to 0}(\Phi_{1 \to 0.5}(\mathbf{z}))$ along the same ODE trajectory, whereas consistency and 1-step generators must inject fresh random noise $\boldsymbol\epsilon'$ at $t = 0.5$.
+1. 由 MeanFlow 恒等式，$\frac{d}{dt}\bar{u} = u_1(x) - \bar{u}(x, 0, 1) = (x - 2) - (0.5x - 2) = \mathbf{0.5\,x}$。（直接地：沿轨迹 $\bar{u}(x_t, 0, t) = (x_t - x_0)/t$，所以在 $t = 1$ 处 $\frac{d}{dt}\bar{u} = (u_t - \bar{u})/t = 0.5x$。）
+2. 在 $t = 1$ 时，前半步把每个点都瞄准全局数据均值 $\mathbb{E}[\mathbf{x}_0] = (-0.5, -0.7)$，它在空间上离最重的团块 $(-2.5, -1.5)$ 最近，于是把更多质量推入 $t = 0.5$ 时团块 1 的吸引域。
 :::
 :::
 
-::: {.slide title="Summary: Few-Step Generation Paradigms"}
-[Key Takeaways]{.kicker}
+::: {.slide title="概念检查：流映射、MeanFlow 与停止梯度（续）"}
+[检验你的理解]{.kicker}
 
-| Method | Network Output & Domain | Training Requirement | Multi-Step Mechanism | Key Strength & Limitation |
+3. **在 2 次 NFE 下保持噪声到图像的配对：** 在一致性模型（$s = 0$）、双时刻流映射（$s \le t$）和对抗蒸馏的一步生成器中，哪种模型产生的两次求值样本仍是初始噪声 $\mathbf{z}$ 的纯确定性函数？
+
+::: {.d2l-note .fragment .fade-up}
+**答案：**
+
+3. **只有双时刻流映射（$\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$）：** 它沿同一条 ODE 轨迹把两次确定性跳跃 $\Phi_{0.5 \to 0}(\Phi_{1 \to 0.5}(\mathbf{z}))$ 复合起来，而一致性模型和一步生成器必须在 $t = 0.5$ 处注入新的随机噪声 $\boldsymbol\epsilon'$。
+:::
+:::
+
+::: {.slide title="小结：少步生成的范式"}
+[关键要点]{.kicker}
+
+| 方法 | 网络输出与定义域 | 训练要求 | 多步机制 | 主要优势与局限 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Euler ODE Solver** | Instantaneous $\mathbf{u}_t(\mathbf{x}_t)$ | Standard CFM regression | $K$ tangent steps | Collapses to $\mathbb{E}[\mathbf{x}_0]$ at $K = 1$; needs $20$–$50$ NFE |
-| **Reflow (Rectified Flow)** | Instantaneous $\mathbf{u}_t(\mathbf{x}_t)$ | Retrain on teacher pairs $(\hat{\mathbf{x}}_0, \mathbf{z})$ | Straightened Euler steps | Straightens chords, but inherits teacher sample errors |
-| **Consistency Distillation** | Endpoint $\Phi_{t \to 0}(\mathbf{x}_t)$ ($s = 0$) | Pretrained teacher + 1 JVP | Stochastic re-noising at $t'$ | Strong 1-step jump; 2nd step requires fresh noise $\boldsymbol\epsilon'$ |
-| **Flow-Map Distillation** | Average velocity $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ | Pretrained teacher + 1 JVP | Deterministic jumps $t \to r \to s$ | Preserves mode spread & noise-to-sample bijection ($2$ jumps $\approx 15$ Euler steps) |
-| **MeanFlow** | Average velocity $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ | Teacher-free ($\boldsymbol\epsilon - \mathbf{x}_0$) + 1 JVP | Deterministic jumps $t \to r \to s$ | No teacher training run, but noisy tangent contracts spread |
-| **DMD / Adversarial (ADD)** | 1-step generator $g_{\boldsymbol\theta}(\mathbf{z})$ | Teacher + fake score / critic | Re-noising if $>1$ step | Can match or beat teacher FD in 1 step; loses ODE invertibility |
+| **欧拉 ODE 求解器** | 瞬时速度 $\mathbf{u}_t(\mathbf{x}_t)$ | 标准 CFM 回归 | $K$ 次切线步 | $K = 1$ 时坍缩到 $\mathbb{E}[\mathbf{x}_0]$；需要 $20$ 到 $50$ 次 NFE |
+| **重流（修正流）** | 瞬时速度 $\mathbf{u}_t(\mathbf{x}_t)$ | 在教师配对 $(\hat{\mathbf{x}}_0, \mathbf{z})$ 上重训 | 拉直后的欧拉步 | 拉直了弦，但继承教师样本误差 |
+| **一致性蒸馏** | 终点 $\Phi_{t \to 0}(\mathbf{x}_t)$（$s = 0$） | 预训练教师 + 1 次 JVP | 在 $t'$ 处随机重新加噪 | 一步跳跃效果好；第二步需要新噪声 $\boldsymbol\epsilon'$ |
+| **流映射蒸馏** | 平均速度 $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ | 预训练教师 + 1 次 JVP | 确定性跳跃 $t \to r \to s$ | 保持团块展宽与噪声到样本的双射（$2$ 次跳跃 $\approx 15$ 步欧拉步） |
+| **MeanFlow** | 平均速度 $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$ | 无教师（$\boldsymbol\epsilon - \mathbf{x}_0$）+ 1 次 JVP | 确定性跳跃 $t \to r \to s$ | 省去教师训练，但带噪声的切向量会收缩展宽 |
+| **DMD / 对抗（ADD）** | 一步生成器 $g_{\boldsymbol\theta}(\mathbf{z})$ | 教师 + 伪分数 / 判别器 | 多于 1 步时重新加噪 | 一步即可匹配或超过教师的 FD；失去 ODE 可逆性 |
 :::

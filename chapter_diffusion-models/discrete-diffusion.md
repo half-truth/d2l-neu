@@ -1,9 +1,9 @@
-# Discrete Diffusion
+# 离散扩散
 :label:`sec_diffusion-discrete`
 
-Every model in the preceding sections relied on adding Gaussian noise to continuous vectors: points in $\mathbb{R}^2$, pixel intensities, or autoencoder latents. Discrete sequences such as text tokens, source code, or quantized image tokens cannot be perturbed by small additive real numbers. While autoregressive models (:numref:`sec_gpt`) generate $L$ tokens in $L$ sequential forward passes from left to right, discrete diffusion models generate multiple tokens in parallel per network evaluation with bidirectional context.
+前面各节的每个模型都依赖向连续向量添加高斯噪声：$\mathbb{R}^2$ 中的点、像素强度或自编码器潜变量。诸如文本词元、源代码或量化图像词元之类的离散序列，无法用小的加性实数来扰动。自回归模型（:numref:`sec_gpt`）需要从左至右经过 $L$ 次顺序前向传播生成 $L$ 个词元，而离散扩散模型每次网络求值可以并行生成多个词元，并享有双向上下文。
 
-To define diffusion on a finite vocabulary, :citet:`Hoogeboom.Nielsen.Jaini.ea.2021` and :citet:`Austin.Johnson.Ho.ea.2021` replaced Gaussian perturbation with a discrete-state Markov chain governed by transition matrices $\mathbf{Q}_t$. On text and discrete codes, the most effective corruption process is the *absorbing (masking) kernel*, which independently replaces tokens with a mask symbol $[\textrm{M}]$ until the sequence is completely erased. Under this absorbing chain, the variational lower bound of :numref:`sec_diffusion-design-space` simplifies to a weighted masked cross-entropy objective :cite:`Sahoo.Arriola.Schiff.ea.2024,Shi.Han.Wang.ea.2024`. In this section we derive the absorbing Markov chain and its variational bound, analyze the independence error incurred when unmasking multiple tokens in parallel on a quantized two-token version of the three-mode mixture and on binary Fashion-MNIST images, and connect masked diffusion to autoregressive and masked language models (:numref:`sec_transformer` and :numref:`sec_gpt`).
+为了在有限词表上定义扩散，:citet:`Hoogeboom.Nielsen.Jaini.ea.2021` 与 :citet:`Austin.Johnson.Ho.ea.2021` 用由转移矩阵 $\mathbf{Q}_t$ 控制的离散状态马尔可夫链取代了高斯扰动。在文本和离散编码上，最有效的破坏过程是*吸收（掩码）核*，它以独立方式把词元替换为掩码符号 $[\textrm{M}]$，直到序列被完全抹去。在这条吸收链下，:numref:`sec_diffusion-design-space` 的变分下界简化为一个带权重的掩码交叉熵目标 :cite:`Sahoo.Arriola.Schiff.ea.2024,Shi.Han.Wang.ea.2024`。本节推导吸收马尔可夫链及其变分界，在三峰混合的二词元量化版本和二值 Fashion-MNIST 图像上分析并行解掩多个词元所带来的独立性误差，并把掩码扩散与自回归模型及掩码语言模型联系起来（:numref:`sec_transformer` 与 :numref:`sec_gpt`）。
 
 ```{.python .input #discrete-diffusion}
 %%tab pytorch
@@ -36,40 +36,40 @@ from scipy.special import ndtr, xlogy
 torch.set_float32_matmul_precision('high')  # tf32 matmuls on tensor cores
 ```
 
-## Corrupting Tokens
+## 破坏词元
 
-We ask of a forward process for tokens what the Gaussian chain of
-:numref:`sec_diffusion-gaussian-paths` provided: marginals and posteriors
-in closed form, and an end state that carries no information about the
-data.
+我们期望词元的前向过程具备 :numref:`sec_diffusion-gaussian-paths` 中高斯链
+所提供的性质：闭式形式的边际分布与后验分布，
+以及一个不携带关于数据任何信息的
+终态。
 
-### Transition Matrices
+### 转移矩阵
 
-First a change of notation. To match the papers on discrete diffusion,
-$t = 1, \ldots, T$ is now an integer that counts steps, the role $k$
-played for the Gaussian chain. The network still receives $t/T$, the time
-on the chapter's clock.
+首先换一下记号。为了与离散扩散的论文保持一致，
+$t = 1, \ldots, T$ 现在是计数步数的整数，即高斯链中 $k$
+所扮演的角色。网络接收到的仍是 $t/T$，也就是本书
+时钟上的时间。
 
-Let a token take one of $K$ values, written as a one-hot row vector
-$\mathbf{x} \in \{0, 1\}^K$. Noise for a token is a random change of its
-value, given by *transition matrices* $\mathbf{Q}_t \in [0, 1]^{K \times K}$
-whose rows sum to one: $[\mathbf{Q}_t]_{ij}$ is the probability of moving
-from value $i$ to value $j$ at step $t$. These are
-the row-stochastic matrices of Markov chain Monte Carlo
-(:numref:`sec_mdl-bayes-mcmc`): a distribution is a row vector, multiplied
-by $\mathbf{Q}_t$ from the right. Hence
+设词元取 $K$ 个值之一，写作独热行向量
+$\mathbf{x} \in \{0, 1\}^K$。对词元施加噪声就是随机改变它的
+取值，由*转移矩阵* $\mathbf{Q}_t \in [0, 1]^{K \times K}$ 给出，
+其各行之和为一：$[\mathbf{Q}_t]_{ij}$ 是在第 $t$ 步从
+取值 $i$ 转移到取值 $j$ 的概率。这些正是
+马尔可夫链蒙特卡洛（:numref:`sec_mdl-bayes-mcmc`）中的
+行随机矩阵：分布是行向量，从右侧乘以
+$\mathbf{Q}_t$。因此
 
 $$
 q(\mathbf{x}_t \mid \mathbf{x}_{t-1}) = \mathrm{Cat}(\mathbf{x}_t;\ \mathbf{x}_{t-1} \mathbf{Q}_t),
 $$
 :eqlabel:`eq_diffusion-discrete-forward`
 
-where $\mathrm{Cat}(\mathbf{x}; \mathbf{p})$ is the categorical
-distribution with probability vector $\mathbf{p}$, here the row of
-$\mathbf{Q}_t$ selected by the current value. A sequence of $L$ tokens is
-corrupted by running the chain at every position independently. Composing
-two transitions multiplies their matrices, so by induction on $t$ the
-marginal after $t$ steps is
+其中 $\mathrm{Cat}(\mathbf{x}; \mathbf{p})$ 是以 $\mathbf{p}$ 为
+概率向量的分类分布，这里取 $\mathbf{Q}_t$ 中由当前值选中的那一行。
+长度为 $L$ 的词元序列，是在每个位置上独立运行该链来破坏的。
+两次转移复合就是矩阵相乘，因此对 $t$ 归纳可得，
+经过 $t$ 步之后的边际分布
+为
 
 $$
 q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathrm{Cat}(\mathbf{x}_t;\ \mathbf{x}_0 \bar{\mathbf{Q}}_t),
@@ -77,8 +77,8 @@ q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathrm{Cat}(\mathbf{x}_t;\ \mathbf{x}_0 \ba
 $$
 :eqlabel:`eq_diffusion-discrete-marginal`
 
-The posterior of one step given both of its ends follows from Bayes' rule
-and the Markov property,
+已知单步的两端时，该步的后验分布由贝叶斯公式
+与马尔可夫性质得出，
 
 $$
 \begin{aligned}
@@ -89,88 +89,88 @@ q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0)
 $$
 :eqlabel:`eq_diffusion-discrete-posterior`
 
-where $\odot$ is the elementwise product: each possible predecessor is
-weighted by its probability given the start and by its probability of
-leading to the observed $\mathbf{x}_t$.
+其中 $\odot$ 表示逐元素乘积：每个可能的前驱
+都按它在给定起点时的概率以及它导致观测到的
+$\mathbf{x}_t$ 的概率加权。
 
-A binary token that flips with probability $0.1$ at every step shows the
-posterior at work. Here
+每一步以概率 $0.1$ 翻转的二值词元可以展示后验的作用。
+这里
 $\mathbf{Q}_1 = \mathbf{Q}_2 = \left(\begin{smallmatrix} 0.9 & 0.1 \\ 0.1 & 0.9 \end{smallmatrix}\right)$.
-Start from the first value, $\mathbf{x}_0 = (1, 0)$, and suppose that
-after two steps the token shows the second value, $\mathbf{x}_2 = (0, 1)$.
-This happens with probability $0.9 \cdot 0.1 + 0.1 \cdot 0.9 = 0.18$, the
-denominator. For the middle state,
-$\mathbf{x}_2 \mathbf{Q}_2^\top = (0.1, 0.9)$ and
-$\mathbf{x}_0 \bar{\mathbf{Q}}_1 = (0.9, 0.1)$. Their elementwise product
-is $(0.09, 0.09)$, and dividing by $0.18$ gives $(1/2, 1/2)$. The token
-flipped once, and given both ends the flip is equally likely to have
-happened at the first step or at the second.
+从第一个取值 $\mathbf{x}_0 = (1, 0)$ 出发，假设两步之后
+该词元显示第二个取值 $\mathbf{x}_2 = (0, 1)$。
+这发生的概率为 $0.9 \cdot 0.1 + 0.1 \cdot 0.9 = 0.18$，也就是
+分母。对于中间状态，
+$\mathbf{x}_2 \mathbf{Q}_2^\top = (0.1, 0.9)$ 与
+$\mathbf{x}_0 \bar{\mathbf{Q}}_1 = (0.9, 0.1)$。它们的逐元素乘积
+为 $(0.09, 0.09)$，除以 $0.18$ 得到 $(1/2, 1/2)$。该词元
+翻转了一次，而在已知两端的情况下，这次翻转发生在
+第一步或第二步的可能性相同。
 
-### The Absorbing Kernel
+### 吸收核
 
-The bound needs a closed form for $\bar{\mathbf{Q}}_t$, and the sampler a
-known starting state. The *absorbing kernel* of
-:citet:`Austin.Johnson.Ho.ea.2021` provides both. It enlarges the vocabulary by
-one value, the *mask* $[\textrm{M}]$, and moves each token there with
-probability $\beta_t$ at step $t$; a masked token stays masked:
+变分界需要 $\bar{\mathbf{Q}}_t$ 的闭式形式，采样器则需要一个
+已知的起始状态。:citet:`Austin.Johnson.Ho.ea.2021` 的*吸收核*
+同时提供了这两者。它把词表扩大一个取值，即*掩码* $[\textrm{M}]$，
+并在第 $t$ 步以概率 $\beta_t$ 把每个词元移到该取值；
+已被掩码的词元保持掩码状态：
 
 $$
 \mathbf{Q}_t = (1 - \beta_t)\, \mathbf{I} + \beta_t\, \mathbf{1} \mathbf{e}_{\textrm{M}}^\top,
 $$
 :eqlabel:`eq_diffusion-absorbing-kernel`
 
-with $\mathbf{1}$ the all-ones column vector and $\mathbf{e}_{\textrm{M}}$
-the one-hot column vector of the mask, so that every row of
-$\mathbf{1} \mathbf{e}_{\textrm{M}}^\top$ puts all its mass on the mask.
+其中 $\mathbf{1}$ 是全 1 列向量，$\mathbf{e}_{\textrm{M}}$ 是掩码的
+独热列向量，因此 $\mathbf{1} \mathbf{e}_{\textrm{M}}^\top$ 的每一行
+都把全部概率质量放在掩码上。
 
-Products of such matrices collapse. Write
-$\mathbf{P} = \mathbf{1} \mathbf{e}_{\textrm{M}}^\top$. Since
-$\mathbf{e}_{\textrm{M}}^\top \mathbf{1} = 1$, we have
-$\mathbf{P}^2 = \mathbf{P}$, and therefore
+这类矩阵的乘积会塌缩。记
+$\mathbf{P} = \mathbf{1} \mathbf{e}_{\textrm{M}}^\top$。由于
+$\mathbf{e}_{\textrm{M}}^\top \mathbf{1} = 1$，有
+$\mathbf{P}^2 = \mathbf{P}$，因此
 $(a\mathbf{I} + b\mathbf{P})(c\mathbf{I} + d\mathbf{P}) = ac\, \mathbf{I} + (ad + bc + bd)\, \mathbf{P}$.
-When $a + b = c + d = 1$ the second coefficient equals $1 - ac$, so the
-coefficient of $\mathbf{I}$ multiplies along the chain. Let
-$\bar{\alpha}_t = \prod_{s \leq t} (1 - \beta_s)$, the same product as for
-the Gaussian chain of :numref:`sec_diffusion-gaussian-paths`. There it was
-the squared weight of the clean point; here it has a more direct meaning,
-the probability that a token survives $t$ steps without being masked. Then
+当 $a + b = c + d = 1$ 时，第二个系数等于 $1 - ac$，于是
+$\mathbf{I}$ 的系数沿链相乘。令
+$\bar{\alpha}_t = \prod_{s \leq t} (1 - \beta_s)$，这与
+:numref:`sec_diffusion-gaussian-paths` 中高斯链的乘积相同。
+在那里它是干净点权重的平方；这里它有更直接的含义，
+即词元经过 $t$ 步而未被掩码的概率。于是
 
 $$
 \bar{\mathbf{Q}}_t = \bar{\alpha}_t\, \mathbf{I} + (1 - \bar{\alpha}_t)\, \mathbf{1}\mathbf{e}_{\textrm{M}}^\top.
 $$
 :eqlabel:`eq_diffusion-discrete-qbar`
 
-The chain never confuses one token with another; it only erases. A
-schedule with $\bar{\alpha}_T = 0$ ends at the fully masked sequence
-(:numref:`fig_diffusion-masking`), which carries no information about the
-data, as the Gaussian chain ends at pure noise. The other common choice, the
-*uniform kernel*, resamples a token uniformly from the vocabulary
-:cite:`Hoogeboom.Nielsen.Jaini.ea.2021` (Exercise
-:exref:`ex_discrete-diffusion-uniform-kernel`).
+这条链从不把一个词元混淆为另一个；它只会擦除。
+满足 $\bar{\alpha}_T = 0$ 的调度终止于完全掩码的序列
+（:numref:`fig_diffusion-masking`），它不携带关于数据的
+任何信息，正如高斯链终止于纯噪声。另一种常见选择是*均匀核*，
+它从词表中均匀重采样一个词元
+:cite:`Hoogeboom.Nielsen.Jaini.ea.2021`（练习
+:exref:`ex_discrete-diffusion-uniform-kernel`）。
 
-![The absorbing chain on nine tokens. Forward, each token is independently replaced by the mask (drawn as ?) with probability $\beta_t$ per step and stays masked; after $T$ steps every token is masked. Reverse, the model predicts masked tokens from the partially masked sequence, and a revealed token is never changed.](../img/mdl-diffusion-masking.svg)
+![吸收链作用在九个词元上。前向过程中，每个词元在每一步以概率 $\beta_t$ 被独立替换为掩码（画成 ?）并保持掩码；经过 $T$ 步后所有词元都被掩码。反向过程中，模型从部分掩码的序列预测被掩码的词元，已揭示的词元不再改变。](../img/mdl-diffusion-masking.svg)
 :label:`fig_diffusion-masking`
 
-We use the absorbing kernel from now on. It gave the best likelihoods on
-text in the comparisons of Austin et al., and its posterior is as simple
-as a posterior can be. It also gives something up. In reverse the chain
-only reveals, so the sampler commits to every token it writes, just as a
-left-to-right model does. Chains that resample tokens, such as the uniform
-kernel, and samplers that mask revealed tokens again, such as ReMDM
-:cite:`Wang.Schiff.Sahoo.ea.2025`, can revise an early mistake
-(:numref:`sec_diffusion-further-reading`).
+从现在起我们使用吸收核。在 Austin 等人的比较中，它在文本上
+给出了最好的似然，而且它的后验简单得不能再简单。
+但它也有取舍。反向时这条链只做揭示，因此采样器一旦写出
+一个词元就不可更改，正如从左到右的模型那样。
+会对词元重采样的链（如均匀核），以及会把已揭示词元再次掩码的
+采样器（如 ReMDM :cite:`Wang.Schiff.Sahoo.ea.2025`），
+则可以修正早期的错误
+（:numref:`sec_diffusion-further-reading`）。
 
-## The Masked Bound
+## 掩码界
 
-To train a reverse chain we need a loss, and the variational bound of
-:numref:`sec_diffusion-design-space` offers one.
+要训练反向链，我们需要一个损失函数，而
+:numref:`sec_diffusion-design-space` 的变分界正好提供一个。
 
-### The Same Bound, a Different Target
+### 同一个界，不同的目标
 
-The reverse model is a Markov chain
-$p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$, started from
-the all-mask sequence. :numref:`sec_diffusion-design-space` bounded the
-negative log-likelihood of such a chain by
+反向模型是一条马尔可夫链
+$p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$，从全掩码
+序列出发。:numref:`sec_diffusion-design-space` 将这样一条链的
+负对数似然界定为
 
 $$
 \begin{aligned}
@@ -181,22 +181,22 @@ $$
 \end{aligned}
 $$
 
-This is the negative of the evidence lower bound of
-:numref:`sec_mdl-latent-em-elbo`, with the forward chain as the
-variational distribution. Its derivation used only the Markov property and Bayes' rule, so it holds for tokens as it stands.
+这就是 :numref:`sec_mdl-latent-em-elbo` 中证据下界的相反数，
+其中前向链充当变分分布。它的推导只用到马尔可夫性质与
+贝叶斯公式，因此原封不动地对词元也成立。
 
-What changes is the target. For Gaussian noise the network predicted the
-noise, the velocity or the clean point, each an affine function of one
-posterior mean $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t]$
-(:numref:`sec_diffusion-denoising`). For a one-hot token that posterior
-mean is the vector of probabilities of the values the clean token might
-have, so predicting that distribution is the discrete form of the
-denoiser the chapter started from. Following
-:citet:`Austin.Johnson.Ho.ea.2021`, the network outputs, for each position
-$i$, a distribution
-$p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_t)$ over the clean
-values given the whole corrupted sequence, and the reverse transition
-averages the true posterior over this prediction,
+变化的是目标。对于高斯噪声，网络预测的是噪声、速度或干净点，
+它们都是某个后验均值 $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t]$ 的
+仿射函数（:numref:`sec_diffusion-denoising`）。对于独热词元，
+该后验均值是干净词元可能取值的概率向量，
+因此预测这一分布就是本章开篇那个去噪器的
+离散形式。
+按照
+:citet:`Austin.Johnson.Ho.ea.2021`，网络对每个位置
+$i$ 输出一个分布
+$p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_t)$，给出在整条被破坏序列条件下
+干净取值的概率；反向转移则把真实后验在该预测上
+取平均，
 
 $$
 p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t)
@@ -204,21 +204,21 @@ p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t)
 $$
 :eqlabel:`eq_diffusion-x0-parameterization`
 
-position by position, with the prediction at an unmasked position taken
-to be the observed token. For a single token, a perfect prediction makes
-this the true reverse transition (Exercise
-:exref:`ex_discrete-diffusion-two-forms`a). For a sequence it falls short
-in one respect: positions that revert in the same step are drawn
-independently of one another, whereas the true reverse transition draws
-them jointly. Much of this section is about what that shortfall costs.
+逐位置地进行，其中未掩码位置上的预测
+取为观测到的词元。对于单个词元，完美的预测使
+它成为真实的反向转移（练习
+:exref:`ex_discrete-diffusion-two-forms`a）。对序列而言，它在
+一个方面有所欠缺：同一步中恢复的位置彼此独立抽取，
+而真实的反向转移则联合抽取它们。
+本节大半内容都在讨论这一欠缺的代价。
 
-### The Posterior of the Absorbing Chain
+### 吸收链的后验
 
-**Proposition (posterior of the absorbing chain).** *Under the absorbing
-kernel with $\beta_1 > 0$, so that $\bar{\alpha}_t < 1$ for every
-$t \geq 1$, consider one position with clean value $\mathbf{x}_0 \neq [\textrm{M}]$.
-If $\mathbf{x}_t = \mathbf{x}_0$, then $\mathbf{x}_{t-1} = \mathbf{x}_0$
-with probability one. If $\mathbf{x}_t = [\textrm{M}]$, then*
+**命题（吸收链的后验）。** *在 $\beta_1 > 0$ 的吸收核下，
+对每个 $t \geq 1$ 都有 $\bar{\alpha}_t < 1$。考虑一个干净值为
+$\mathbf{x}_0 \neq [\textrm{M}]$ 的位置。若 $\mathbf{x}_t = \mathbf{x}_0$，
+则 $\mathbf{x}_{t-1} = \mathbf{x}_0$ 的概率为 1。若 $\mathbf{x}_t = [\textrm{M}]$，
+则*
 
 $$
 \begin{aligned}
@@ -228,44 +228,44 @@ q(\mathbf{x}_{t-1} = [\textrm{M}] \mid \mathbf{x}_t = [\textrm{M}], \mathbf{x}_0
 $$
 :eqlabel:`eq_diffusion-masked-posterior`
 
-*and no other value has positive probability.*
+*其他任何取值都不具有正概率。*
 
-**Proof.** Evaluate :eqref:`eq_diffusion-discrete-posterior` with
-:eqref:`eq_diffusion-absorbing-kernel` and
-:eqref:`eq_diffusion-discrete-qbar`. The vector
-$\mathbf{x}_0 \bar{\mathbf{Q}}_{t-1}$ puts mass $\bar{\alpha}_{t-1}$ on
-$\mathbf{x}_0$ and $1 - \bar{\alpha}_{t-1}$ on the mask, so only these two
-predecessors are possible. If $\mathbf{x}_t = \mathbf{x}_0$, the vector
-$\mathbf{x}_t \mathbf{Q}_t^\top$ has the entry $1 - \beta_t$ at
-$\mathbf{x}_0$ and the entry $0$ at the mask, because a mask never returns
-to a token, and the posterior is a point mass. If
-$\mathbf{x}_t = [\textrm{M}]$, the entries are $\beta_t$ at
-$\mathbf{x}_0$ and $1$ at the mask, so the unnormalized posterior is
-$\bar{\alpha}_{t-1}\beta_t$ on $\mathbf{x}_0$ and $1 - \bar{\alpha}_{t-1}$
-on the mask. Their sum, $1 - \bar{\alpha}_{t-1}(1 - \beta_t) = 1 - \bar{\alpha}_t$,
-is the denominator $q(\mathbf{x}_t = [\textrm{M}] \mid \mathbf{x}_0)$, and
+**证明。** 用 :eqref:`eq_diffusion-absorbing-kernel` 和
+:eqref:`eq_diffusion-discrete-qbar` 代入 :eqref:`eq_diffusion-discrete-posterior`。
+向量 $\mathbf{x}_0 \bar{\mathbf{Q}}_{t-1}$ 在 $\mathbf{x}_0$ 上
+赋予质量 $\bar{\alpha}_{t-1}$，在掩码上赋予 $1 - \bar{\alpha}_{t-1}$，
+因此只有这两个前驱是可能的。若 $\mathbf{x}_t = \mathbf{x}_0$，
+向量 $\mathbf{x}_t \mathbf{Q}_t^\top$ 在 $\mathbf{x}_0$ 处
+的项为 $1 - \beta_t$，在掩码处的项为 $0$，因为掩码
+永远不会变回词元，此时后验是点质量。若
+$\mathbf{x}_t = [\textrm{M}]$，两项分别是 $\mathbf{x}_0$ 处的 $\beta_t$
+和掩码处的 $1$，故未归一化的后验在 $\mathbf{x}_0$ 上为
+$\bar{\alpha}_{t-1}\beta_t$，在掩码上为 $1 - \bar{\alpha}_{t-1}$。
+二者之和 $1 - \bar{\alpha}_{t-1}(1 - \beta_t) = 1 - \bar{\alpha}_t$
+就是分母 $q(\mathbf{x}_t = [\textrm{M}] \mid \mathbf{x}_0)$，
+而分子为
 $\bar{\alpha}_{t-1}\beta_t = \bar{\alpha}_{t-1} - \bar{\alpha}_t$.
 $\blacksquare$
 
-One step back, a masked token either stays masked or reverts to its clean
-value. The reverse model :eqref:`eq_diffusion-x0-parameterization`
-therefore copies the unmasked positions of $\mathbf{x}_t$ and replaces each
-masked one, independently, by a draw from
-$p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_t)$ with the
-probability of reverting.
+往回一步时，被掩码的词元要么保持掩码，要么恢复为干净
+取值。因此反向模型 :eqref:`eq_diffusion-x0-parameterization`
+复制 $\mathbf{x}_t$ 中未掩码的位置，并以恢复的概率
+独立地把每个被掩码的位置替换为从
+$p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_t)$ 中
+抽取的样本。
 
-### A Weighted Cross-Entropy
+### 带权重的交叉熵
 :label:`subsec_diffusion-masked-ce`
 
-The reverse model copies what is visible and fills only masks, so only the
-masked positions can cost anything in the bound. The next result, found in
-this form by :citet:`Sahoo.Arriola.Schiff.ea.2024` and
-:citet:`Shi.Han.Wang.ea.2024`, is the central one of the section: what
-they cost is a cross-entropy.
+反向模型复制可见的部分、只填充掩码，因此界中只有被掩码的位置
+会产生代价。:citet:`Sahoo.Arriola.Schiff.ea.2024` 与
+:citet:`Shi.Han.Wang.ea.2024` 以这种形式给出了下一个结论，
+它是本节的核心：这些位置付出的代价
+就是交叉熵。
 
-**Proposition (masked diffusion bound).** *For the absorbing kernel with
-$\bar{\alpha}_0 = 1$, $\bar{\alpha}_t < 1$ for $t \geq 1$, and
-$\bar{\alpha}_T = 0$, and the reverse model just described,*
+**命题（掩码扩散界）。** *对于满足 $\bar{\alpha}_0 = 1$、
+$\bar{\alpha}_t < 1$（$t \geq 1$）且 $\bar{\alpha}_T = 0$ 的吸收核，
+以及上述反向模型，*
 
 $$
 \begin{aligned}
@@ -276,19 +276,19 @@ L_{\textrm{VLB}}
 $$
 :eqlabel:`eq_diffusion-masked-loss`
 
-**Proof.** The prior term vanishes: $\bar{\alpha}_T = 0$ makes
-$q(\mathbf{x}_T \mid \mathbf{x}_0)$ the point mass on the all-mask
-sequence, which is also $p(\mathbf{x}_T)$. Both
-$q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0)$ and
-$p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$ factorize
-over positions, so each divergence is a sum of per-position divergences.
-At an unmasked position both distributions are the same point mass and
-the divergence is zero. At a masked position write
-$w_t = (\bar{\alpha}_{t-1} - \bar{\alpha}_t) / (1 - \bar{\alpha}_t)$. The
-true posterior puts $1 - w_t$ on the mask and $w_t$ on $\mathbf{x}_0^i$;
-the model puts $1 - w_t$ on the mask and
-$w_t\, p_{\boldsymbol{\theta}}(\cdot \mid \mathbf{x}_t)$ on the tokens;
-hence
+**证明。** 先验项消失：$\bar{\alpha}_T = 0$ 使
+$q(\mathbf{x}_T \mid \mathbf{x}_0)$ 成为全掩码序列上的点质量，
+而这也正是 $p(\mathbf{x}_T)$。
+$q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0)$ 与
+$p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$ 都按位置
+分解，因此每个散度都是各位置散度之和。
+在未掩码的位置，两者都是同一个点质量，散度为零。
+在被掩码的位置，记
+$w_t = (\bar{\alpha}_{t-1} - \bar{\alpha}_t) / (1 - \bar{\alpha}_t)$。
+真实后验把 $1 - w_t$ 放在掩码上、$w_t$ 放在 $\mathbf{x}_0^i$ 上；
+模型把 $1 - w_t$ 放在掩码上，把
+$w_t\, p_{\boldsymbol{\theta}}(\cdot \mid \mathbf{x}_t)$ 放在词元上；
+因此
 
 $$
 \begin{aligned}
@@ -299,84 +299,84 @@ D_{\textrm{KL}}
 \end{aligned}
 $$
 
-This accounts for $t = 2, \ldots, T$. The reconstruction term is
-$\mathbb{E}[-\log p_{\boldsymbol{\theta}}(\mathbf{x}_0 \mid \mathbf{x}_1)]$.
-Since $w_1 = (1 - \bar{\alpha}_1)/(1 - \bar{\alpha}_1) = 1$, the model
-replaces every position masked at step $1$ by a draw from
-$p_{\boldsymbol{\theta}}(\cdot \mid \mathbf{x}_1)$ and copies the rest, so
-this term equals the sum of
-$-\log p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_1)$ over the
-masked positions, which is the $t = 1$ term of the sum. $\blacksquare$
+这涵盖了 $t = 2, \ldots, T$。重构项是
+$\mathbb{E}[-\log p_{\boldsymbol{\theta}}(\mathbf{x}_0 \mid \mathbf{x}_1)]$。
+由于 $w_1 = (1 - \bar{\alpha}_1)/(1 - \bar{\alpha}_1) = 1$，模型
+把第 $1$ 步被掩码的每个位置替换为从
+$p_{\boldsymbol{\theta}}(\cdot \mid \mathbf{x}_1)$ 中抽取的样本，其余位置照抄，
+因此该项等于被掩码位置上
+$-\log p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_1)$ 的和，
+也就是求和式中的 $t = 1$ 项。$\blacksquare$
 
-This is the loss of a masked language model with two changes: the
-masking rate ranges over all levels from nothing to everything instead of
-staying at one value, and each level carries its own weight. Divided by
-$\log 2$ and the number of tokens, the bound is a code length in bits per
-token (:numref:`sec_mdl-coding-compression`), the unit in which we will
-read it on images.
+这就是掩码语言模型的损失，只是有两点变化：掩码率不再固定
+在一个取值，而是覆盖从全不掩到全掩的所有等级，
+且每个等级各有自己的权重。除以
+$\log 2$ 和词元数后，该界就是每词元比特数的码长
+（:numref:`sec_mdl-coding-compression`），也就是我们在图像上
+读取它时所用的单位。
 
-Under the *linear schedule* $\bar{\alpha}_t = 1 - t/T$, a fraction $t/T$
-of the tokens is masked at step $t$, and $w_t = (1/T)/(t/T) = 1/t$. An
-error on a heavily masked sequence counts less than the same error on a
-lightly masked one. Since the number of masked positions grows in
-proportion to $t$, every step carries the same expected weighted count of
-masked positions, $L/T$ for $L$ tokens; the steps differ only in how hard
-their masked tokens are to predict.
+在*线性调度* $\bar{\alpha}_t = 1 - t/T$ 下，第 $t$ 步有 $t/T$
+比例的词元被掩码，且 $w_t = (1/T)/(t/T) = 1/t$。
+在高度掩码序列上的错误，比在轻度掩码序列上同样的错误
+权重更低。由于被掩码位置的数量与 $t$ 成正比，
+每一步都承载相同的期望加权掩码位置数，
+对 $L$ 个词元为 $L/T$；各步的区别只在于
+它们的掩码词元有多难预测。
 
-The sum is also a Riemann sum. Write
-$\ell(\mathbf{x}_0, \mathbf{x})$ for the cross-entropy on the masked
-positions of $\mathbf{x}$, the inner sum of
-:eqref:`eq_diffusion-masked-loss`, and let $T \to \infty$ with
-$\bar{\alpha}_t = \bar{\alpha}(t/T)$ for a decreasing function on the
-chapter's clock, data at time $0$ and the all-mask sequence at time $1$.
-Since $t$ now counts steps, we write $\tau = t/T$ for the time. Then
-$w_t \approx -\bar{\alpha}'(\tau)/(T(1 - \bar{\alpha}(\tau)))$. Its factor
-$1/T$ is the width $d\tau$ of one step, so the bound tends to
+这个和也是一个黎曼和。记 $\ell(\mathbf{x}_0, \mathbf{x})$
+为 $\mathbf{x}$ 在掩码位置上的交叉熵，
+即 :eqref:`eq_diffusion-masked-loss` 的内层求和；令 $T \to \infty$，
+并令 $\bar{\alpha}_t = \bar{\alpha}(t/T)$，其中 $\bar{\alpha}$ 是本书时钟上
+的递减函数，时刻 $0$ 为数据，
+时刻 $1$ 为全掩码序列。
+由于 $t$ 现在计数步数，我们用 $\tau = t/T$ 表示时间。于是
+$w_t \approx -\bar{\alpha}'(\tau)/(T(1 - \bar{\alpha}(\tau)))$。其中因子
+$1/T$ 就是一步的宽度 $d\tau$，因此该界趋于
 
 $$
 \int_0^1 \frac{-\bar{\alpha}'(\tau)}{1 - \bar{\alpha}(\tau)}\, \mathbb{E}\big[\ell(\mathbf{x}_0, \mathbf{x}_\tau)\big]\, d\tau .
 $$
 
-Now substitute the masking probability $u = 1 - \bar{\alpha}(\tau)$ (in
-this section $u$ is a probability, not a velocity). Since
-$du = -\bar{\alpha}'(\tau)\, d\tau$, the integral becomes
+现在代入掩码概率 $u = 1 - \bar{\alpha}(\tau)$（本节中
+$u$ 是概率，不是速度）。由于
+$du = -\bar{\alpha}'(\tau)\, d\tau$，积分变为
 
 $$
 \int_0^1 \frac{1}{u}\, \mathbb{E}_u\big[\ell(\mathbf{x}_0, \mathbf{x})\big]\, du,
 $$
 
-where $\mathbb{E}_u$ masks each token independently with probability $u$.
-For a network told the masking probability rather than the time, the
-limit does not depend on the schedule, the discrete counterpart of the
-schedule invariance of the Gaussian bound
-(:numref:`sec_diffusion-design-space`)
-:cite:`Kingma.Salimans.Poole.ea.2021`.
+其中 $\mathbb{E}_u$ 表示以概率 $u$
+独立地掩码每个词元。对于一个被告知掩码概率
+而非时间的网络，该极限不依赖于调度，
+这是高斯界调度不变性的离散对应
+（:numref:`sec_diffusion-design-space`）
+:cite:`Kingma.Salimans.Poole.ea.2021`。
 
-In fact the best network needs neither. Which positions are masked is
-decided by coin flips that never look at the tokens. Once the input shows
-which positions are masked and what the others hold, the time adds nothing
-about the hidden tokens. The best prediction at a masked position, the
-conditional of its token given the visible ones, therefore does not depend
-on the time at all :cite:`Ou.Nie.Xue.ea.2025` (Exercise
-:exref:`ex_discrete-diffusion-time-agnostic`).
+事实上，最好的网络两者都不需要。哪些位置被掩码，
+是由从不查看词元的抛硬币决定的。一旦输入表明
+哪些位置被掩码、其他位置是什么，时间对于被隐藏的词元
+就不再提供任何信息。被掩码位置上的最佳预测，
+即给定可见词元后该词元的条件分布，因此完全
+不依赖时间 :cite:`Ou.Nie.Xue.ea.2025`（练习
+:exref:`ex_discrete-diffusion-time-agnostic`）。
 
-Readers of recent papers will meet this limit in another form: a
-*continuous-time Markov chain* that masks each surviving token at the rate
+近期论文的读者会以另一种形式遇到这个极限：一条
+*连续时间马尔可夫链*，它以速率
 $-\bar{\alpha}'(\tau)/\bar{\alpha}(\tau)$
-:cite:`Campbell.Benton.DeBortoli.ea.2022`, reversed with the help of ratios
-of probabilities between sequences that differ in one token
-:cite:`Lou.Meng.Ermon.2024`. For the absorbing kernel such a ratio is a
-known function of time times the clean conditional our network predicts
-:cite:`Ou.Nie.Xue.ea.2025`, so both views train the same object.
+掩码每个尚存的词元 :cite:`Campbell.Benton.DeBortoli.ea.2022`，
+反向过程则借助仅相差一个词元的两条序列之间的概率比
+:cite:`Lou.Meng.Ermon.2024`。对吸收核而言，这样的比值是
+时间的已知函数乘以我们网络预测的干净条件分布
+:cite:`Ou.Nie.Xue.ea.2025`，因此两种视角训练的是同一个对象。
 
-The function `masked_loss` estimates the bound with one step $t$ per
-sequence, given the schedule `alpha_bar` (the values
-$\bar{\alpha}_0, \ldots, \bar{\alpha}_T$) and the index `mask_id` of the mask; the
-factor $T$ makes a uniformly drawn step unbiased for the sum over steps.
-The sum runs over every axis after the first, so pairs of tokens and
-images share the function. Our networks still receive $t/T$, to keep the
-chapter's interfaces; Exercise :exref:`ex_discrete-diffusion-time-agnostic`
-measures how little the trained pair model uses it.
+函数 `masked_loss` 在给定调度 `alpha_bar`（即
+$\bar{\alpha}_0, \ldots, \bar{\alpha}_T$）和掩码索引 `mask_id` 时，
+每条序列只抽取一个步 $t$ 来估计该界；
+因子 $T$ 使均匀抽取的一步对步数之和无偏。
+求和覆盖第一个轴之后的所有轴，因此词元对和图像
+共用这个函数。我们的网络仍接收 $t/T$，以保持本章的接口；
+练习 :exref:`ex_discrete-diffusion-time-agnostic`
+衡量训练好的词元对模型实际上有多么少地使用它。
 
 ```{.python .input #discrete-diffusion-a-weighted-cross-entropy}
 %%tab pytorch
@@ -407,36 +407,36 @@ def masked_loss(model, x0, t, alpha_bar, mask_id, key):
     return (T * w.reshape(shape) * nll * masked).reshape(len(x0), -1).sum(1)
 ```
 
-## Sampling by Unmasking
+## 通过解掩采样
 
-A trained network gives a distribution at every masked position.
-Generation must decide which positions to fill, and when.
+训练好的网络在每个被掩码位置给出分布。
+生成时必须决定填充哪些位置，以及何时填充。
 
-### Parallel Reveals and the Independence Error
+### 并行揭示与独立性误差
 
-Generation starts from the all-mask sequence. At step $t$, one forward
-pass yields $p_{\boldsymbol{\theta}}(\cdot \mid \mathbf{x}_t)$ at every
-masked position; each masked position draws a candidate token and accepts
-it with probability $w_t$. As with the Gaussian samplers of
-:numref:`sec_diffusion-samplers`, we would rather not spend $T$ network
-evaluations, so we choose levels $T = t_0 > t_1 > \cdots > t_S = 0$ and
-jump between them. Skipping levels composes kernels, and by the collapse
-shown above a product of absorbing kernels is again absorbing. The coarser
-chain therefore has the marginals :eqref:`eq_diffusion-discrete-qbar` at
-its levels, and the proposition applies to it unchanged: the function
-`unmask` jumps from $t_k$ to $t_{k+1}$ by revealing each masked token
-with probability
+生成从全掩码序列开始。在第 $t$ 步，一次前向传播
+在每个被掩码位置产出 $p_{\boldsymbol{\theta}}(\cdot \mid \mathbf{x}_t)$；
+每个被掩码位置抽取一个候选词元，并以概率 $w_t$ 接受它。
+和 :numref:`sec_diffusion-samplers` 中的高斯采样器一样，
+我们不愿花费 $T$ 次网络求值，于是选取层级
+$T = t_0 > t_1 > \cdots > t_S = 0$ 并在它们之间跳跃。
+跳过层级就是复合核，而由上面的塌缩可知，吸收核的乘积
+仍是吸收核。因此这条较粗的链在其各层级上具有
+:eqref:`eq_diffusion-discrete-qbar` 的边际分布，上述命题
+原封不动地适用于它：函数 `unmask` 从 $t_k$ 跳到 $t_{k+1}$，
+揭示每个被掩码的词元，
+所用概率为
 $(\bar{\alpha}_{t_{k+1}} - \bar{\alpha}_{t_k}) / (1 - \bar{\alpha}_{t_k})$.
 
-The reveal decisions never look at the network, so we can say in advance
-when each token appears. The probabilities of staying masked,
-$(1 - \bar{\alpha}_{t_{k+1}})/(1 - \bar{\alpha}_{t_k})$, multiply along
-the jumps and telescope: a token is still masked at level $t_k$ with
-probability $1 - \bar{\alpha}_{t_k}$, as under the forward chain. It is
-therefore revealed in jump $k$, for $k = 0, \ldots, S - 1$, with
-probability
-$\Delta_k = \bar{\alpha}_{t_{k+1}} - \bar{\alpha}_{t_k}$, independently of
-the other positions.
+揭示决策从不查看网络，因此可以预先知道每个词元
+何时出现。保持掩码的概率
+$(1 - \bar{\alpha}_{t_{k+1}})/(1 - \bar{\alpha}_{t_k})$ 沿各次跳跃相乘后
+连锁相消：词元在层级 $t_k$ 上仍被掩码的概率为
+$1 - \bar{\alpha}_{t_k}$，与前向链一致。因此它在跳跃 $k$
+（$k = 0, \ldots, S - 1$）中被揭示的概率为
+（即
+$\Delta_k = \bar{\alpha}_{t_{k+1}} - \bar{\alpha}_{t_k}$，与其他位置
+相互独立。
 
 ```{.python .input #discrete-diffusion-parallel-reveals-and-the-independence-error}
 %%tab pytorch
@@ -476,51 +476,51 @@ def unmask(model, shape, steps, alpha_bar, mask_id, key):
     return z
 ```
 
-The network's prediction is a product over positions. Tokens revealed in
-the same jump are therefore drawn independently of one another, each from
-its own predicted distribution, while tokens revealed in different jumps
-are drawn one after another, each conditioned on those already revealed.
-What does this independence cost? Let us start with the smallest case in
-which it can cost anything: two tokens.
+网络的预测是各位置上的乘积。因此在同一次跳跃中揭示的词元
+彼此独立抽取，各自服从自己预测的分布；
+而在不同跳跃中揭示的词元则依次抽取，
+每个都以已经揭示的词元为条件。这种独立性代价几何？
+让我们从它可能产生代价的最小情形开始：
+两个词元。
 
-The chapter's running example supplies them. It is the mixture of three
-Gaussians in the plane with means $(-2.5, -1.5)$, $(2.5, -1.5)$ and
-$(0, 2.5)$, weights $0.5$, $0.3$ and $0.2$, and standard deviation $0.5$
-(:numref:`sec_diffusion-denoising`). Quantizing the plane onto a
-$32 \times 32$ grid over $[-5, 5]^2$ turns each sample into a pair of
-tokens, the indices of its cell along the two axes. The table $p$ of the
-pairs has three blobs, one per mode. Its marginals $p^1$ and $p^2$ have
-three bumps along the first axis but only two along the second, since two
-modes share a height. The product of the marginals, $p^1 \otimes p^2$,
-draws the two tokens independently and puts a blob at every crossing of a
-bump of one with a bump of the other: six blobs, three of them where no
-data lie.
+本章贯穿始终的例子提供了它们。那是平面上的三高斯混合，
+均值为 $(-2.5, -1.5)$、$(2.5, -1.5)$ 和
+$(0, 2.5)$，权重为 $0.5$、$0.3$ 和 $0.2$，标准差为 $0.5$
+（:numref:`sec_diffusion-denoising`）。把平面量化为 $[-5, 5]^2$ 上的
+$32 \times 32$ 网格后，每个样本变成一对
+词元，即其所在单元格沿两个轴的索引。词元对的表格 $p$
+有三个团块，每个模式一个。它的边际 $p^1$ 和 $p^2$
+在第一根轴上有三个峰，在第二根轴上只有两个，因为
+两个模式共享同一高度。边际的乘积 $p^1 \otimes p^2$
+独立抽取两个词元，并在一个边际的峰与另一个边际的峰
+每次相交处产生一个团块：共六个团块，其中三个
+位于没有数据的地方。
 
-Now take an *exact* network, whose prediction at each masked position is
-the true conditional of that token given the unmasked ones. With $S$
-equal jumps under the linear schedule, $\Delta_k = 1/S$ for every jump,
-so both tokens are revealed in the same jump with probability
-$S \cdot (1/S)^2 = 1/S$, and in that event the pair comes from
-$p^1 \otimes p^2$. Otherwise one token is drawn from its marginal and the
-other later from its conditional, and the pair comes from $p$. The
-sampler draws from the mixture
+现在取一个*精确*网络，它在每个被掩码位置的预测
+就是给定未掩码词元后该词元的真实条件分布。在线性调度下取 $S$
+次等间隔跳跃时，每次跳跃都有 $\Delta_k = 1/S$，
+因此两个词元在同一次跳跃中被揭示的概率为
+$S \cdot (1/S)^2 = 1/S$，此时该词元对来自
+$p^1 \otimes p^2$。否则，一个词元从边际抽取，另一个稍后
+从条件分布抽取，词元对来自 $p$。于是采样器
+从如下混合分布中抽取：
 
 $$
 \left(1 - \tfrac{1}{S}\right) p + \tfrac{1}{S}\, p^1 \otimes p^2 .
 $$
 
-In total variation, half the summed absolute difference of two
-probability tables, this mixture lies $\mathrm{TV}(p^1 \otimes p^2, p)/S$
-from $p$. The error falls as one over the number of steps and grows with
-the dependence between the tokens.
+以全变差——两张概率表逐项绝对差之和的一半——衡量，
+该混合分布与 $p$ 的距离为 $\mathrm{TV}(p^1 \otimes p^2, p)/S$。
+误差随步数倒数下降，并随词元之间的依赖性
+增大。
 
-We can predict the one-step error before computing anything. The three
-phantom blobs of the product receive
-$0.5 \cdot 0.2 + 0.3 \cdot 0.2 + 0.2 \cdot 0.8 = 0.32$ of the mass, and if
-no blobs overlapped this would be the total variation. Cell probabilities
-factorize into one-dimensional Gaussian integrals, so the cell below
-computes $p$ exactly, with its entropy, the mutual information of the two
-tokens, and the error of an exact network's sampler for four step counts.
+在任何计算之前，我们就能预测单步误差。乘积的三个
+幽灵团块获得的质量为
+$0.5 \cdot 0.2 + 0.3 \cdot 0.2 + 0.2 \cdot 0.8 = 0.32$；若
+团块互不重叠，这就是全变差。单元格概率可分解为一维
+高斯积分，因此下面的代码单元精确计算 $p$，
+并给出其熵、两个词元的互信息，以及精确网络采样器
+在四种步数下的误差。
 
 ```{.python .input #discrete-diffusion-parallel-reveals-and-the-independence-error-2}
 %%tab pytorch, jax
@@ -542,23 +542,23 @@ for S in (1, 2, 8, 32):
     print(f'{S:>2} steps, exact network: TV {tv(product, table) / S:.3f}')
 ```
 
-The one-step sampler misplaces $0.314$ of the mass, a little less than
-the predicted $0.32$ because neighboring blobs overlap slightly, and
-thirty-two steps bring the error down to $0.010$.
+单步采样器错放了 $0.314$ 的质量，略低于预测的 $0.32$，
+因为相邻团块略有重叠；三十二步则把误差降到
+$0.010$。
 
-### Confidence-Ordered Reveals
+### 按置信度排序的揭示
 
-Many practical samplers do not reveal at random. MaskGIT
-:cite:`Chang.Zhang.Jiang.ea.2022` and the diffusion language model LLaDA
-:cite:`Nie.Zhu.You.ea.2025` draw a candidate at every masked position,
-keep the candidates that are most probable under their own predicted
-distributions, and mask the others again. This *confidence remasking*
-chooses which tokens to reveal from the values it has drawn. Is that
-better than a random order? The two-token table answers without any
-training. For two tokens, confidence remasking draws both from their
-marginals, $A \sim p^1$ and $B \sim p^2$, keeps the draw that is more
-probable under its own marginal, and redraws the other from its
-conditional given the kept one. Its output table is
+许多实用采样器并不随机揭示。MaskGIT
+:cite:`Chang.Zhang.Jiang.ea.2022` 和扩散语言模型 LLaDA
+:cite:`Nie.Zhu.You.ea.2025` 在每个被掩码位置抽取候选词元，
+保留在各自预测分布下概率最高的候选，
+其余再次掩码。这种*置信度重掩码*
+根据抽到的取值决定揭示哪些词元。
+这比随机顺序更好吗？词元对表格无需任何训练就能回答。
+对两个词元，置信度重掩码从边际 $A \sim p^1$、$B \sim p^2$
+抽取两者，保留在其边际下概率较高的抽取，
+再从以保留值为条件的分布中重抽另一个。
+其输出表格为
 
 $$
 \begin{aligned}
@@ -567,10 +567,10 @@ q(a, b) &= p^1(a)\, P\big(p^2(B) \leq p^1(a)\big)\, p(b \mid a) \\
 \end{aligned}
 $$
 
-where the first term keeps the draw $a$ of the first token and the second
-keeps the draw $b$ of the second. The cell compares this table with those
-of one step, two random jumps, and a fixed order (first token from its
-marginal, second from its conditional).
+其中第一项保留第一个词元的抽取 $a$，第二项保留第二个的
+抽取 $b$。下面的代码单元把这张表与单步、两次随机跳跃
+以及固定顺序（第一个词元取自边际，第二个取自其条件分布）
+的表相比较。
 
 ```{.python .input #discrete-diffusion-diffusion-language-models-in-practice}
 %%tab pytorch, jax
@@ -590,34 +590,34 @@ for name, q in orders.items():
     print(f'{name:>16} {tv(q, table):6.3f} {H(q):8.3f}  {masses}')
 ```
 
-With exact conditionals, an order fixed before the tokens are drawn, left
-to right or random, is exact when it reveals one token per step, as the
-fixed order shows. Two random jumps reveal both tokens together half of
-the time and halve the one-step error. Surprisingly, confidence
-remasking, which also reveals one token per step but chooses its order
-from the values it draws, lands farther from $p$ than two random jumps,
-at $0.179$ against $0.157$. The formula shows why. A draw from a small
-mode has a small marginal probability, so it tends to lose the comparison
-and is the one redrawn, from a conditional given the winner that rarely
-leads back to the small mode. The sampler seeks modes: the smallest mode
-falls from $0.2$ to about $0.07$, and the entropy drops from $4.84$ to
-$4.41$ nats. On text, lower entropy often reads as fluency, and with an
-imperfect network it can help to reveal the easy positions first. But the
-bound does not describe this sampler and cannot detect its bias. It
-scores predictions under random masks, which is to say it describes the
-random-order sampler.
+在条件分布精确时，若每步只揭示一个词元，
+那么事先固定的顺序无论是从左到右还是随机，采样器都是精确的，
+固定顺序那一行正说明了这一点。两次随机跳跃有一半时间
+同时揭示两个词元，从而把单步误差减半。
+令人惊讶的是，置信度重掩码虽然也每步揭示一个词元，
+却根据抽到的值选择顺序，结果比两次随机跳跃离 $p$ 更远：
+$0.179$ 对 $0.157$。公式解释了原因。来自小模式的抽取
+边际概率较小，因此在比较中往往落败，成为被重抽的那个；
+而给定获胜者的条件分布很少能回到小模式。
+采样器追逐模式：最小模式的质量从 $0.2$ 降到约 $0.07$，
+熵从 $4.84$ 降到 $4.41$ nat。
+在文本上，更低的熵常被读作更流畅，
+而在网络不完美时，先揭示容易的位置可能确有裨益。
+但该界并不描述这个采样器，也无法察觉它的偏差。
+它在随机掩码下给预测打分，换言之，
+它描述的是随机顺序采样器。
 
-## Trained Denoisers
+## 训练去噪器
 
-So far every number came from an exact table. We now train networks,
-first on the pair, where every error can be attributed, then on images.
+到目前为止，所有数字都来自精确的表格。我们现在训练网络，
+先在词元对上（每个误差都可归因），再在图像上。
 
-### The Quantized Mixture
+### 量化混合
 
-The network for the pair takes the one-hot encoding of both tokens, with
-the mask as a thirty-third value at index $K$, together with the time
-$t/T$, and outputs logits over the $32$ clean values at each position. The
-schedule is linear with $T = 32$ steps.
+词元对的网络接收两个词元的独热编码，
+其中掩码为第 $K$ 个取值（索引 $K$），以及时间 $t/T$，
+并在每个位置输出 $32$ 个干净取值的 logits。
+调度为线性，$T = 32$ 步。
 
 ```{.python .input #discrete-diffusion-the-quantized-mixture}
 %%tab pytorch
@@ -659,10 +659,10 @@ def quantize(x):  # points in the plane to pairs of tokens in {0, ..., K - 1}
 alpha_bar = 1 - jnp.arange(T + 1) / T       # the linear schedule
 ```
 
-We train it with `d2l.train_regression`
-(:numref:`sec_diffusion-denoising`) on fresh draws from the mixture,
-512 pairs per batch, each with a uniformly drawn step, with a learning rate
-that decays along a cosine over 6,000 updates.
+我们用 `d2l.train_regression`
+（:numref:`sec_diffusion-denoising`）在混合分布的新样本上训练它，
+每批 512 个词元对，每对均匀抽取一个步，
+学习率在 6,000 次更新中按余弦衰减。
 
 ```{.python .input #discrete-diffusion-the-quantized-mixture-2}
 %%tab pytorch
@@ -688,40 +688,40 @@ _, pair_model, _ = d2l.train_regression(
     jax.random.key(0), cosine=True)
 ```
 
-With two positions, the expectation in the bound can be computed exactly.
-At each step there are three mask patterns with at least one mask. A
-pattern with $m$ masks has probability $u^m (1 - u)^{2 - m}$, where
-$u = 1 - \bar{\alpha}_t$, and the 1,024 pairs are weighted by the table.
-This average cannot fall below the entropy of the table, the smallest
-average negative log-likelihood any model attains
-(:numref:`sec_mdl-information_theory`). How close can a network come?
+只有两个位置时，界中的期望可以精确计算。
+每一步有三种至少含一个掩码的掩码模式。
+含 $m$ 个掩码的模式概率为 $u^m (1 - u)^{2 - m}$，其中
+$u = 1 - \bar{\alpha}_t$，且这 1,024 个词元对按表格加权。
+该平均值不可能低于表格的熵，即任何模型所能达到的
+最小平均负对数似然
+（:numref:`sec_mdl-information_theory`）。网络能有多接近？
 
-Let us work it out for an exact network, writing $X^1$ and $X^2$ for the
-two tokens of a pair drawn from the table. The bound scores each token at
-the step in which the reverse chain reveals it: the weight $w_t$ times the
-probability $1 - \bar{\alpha}_t$ that the token is masked at step $t$ is
-$\bar{\alpha}_{t-1} - \bar{\alpha}_t$, the probability that the reverse
-chain reveals it at step $t$. When the tokens are revealed in different
-steps, the first is predicted from its marginal and
-the second from its conditional given the first; together they cost
-$H(X^1) + H(X^2 \mid X^1) = H(X^1, X^2)$, nothing more. Two tokens
-revealed in the same step are predicted independently from their
-marginals and cost
-$H(X^1) + H(X^2)$ instead of $H(X^1, X^2)$, an excess of the mutual
-information $I(X^1; X^2)$ (:numref:`sec_mdl-mutual-information`). Under
-the linear schedule each token is revealed at a given step with
-probability $1/T$, so both are revealed in the same step with probability
-$T \cdot (1/T)^2 = 1/T$, and an exact network attains
+让我们对精确网络算一算，用 $X^1$ 和 $X^2$ 表示
+从表格中抽出的词元对的两个词元。该界在反向链揭示每个词元
+的那一步给它打分：权重 $w_t$ 乘以词元在第 $t$ 步
+被掩码的概率 $1 - \bar{\alpha}_t$，等于
+$\bar{\alpha}_{t-1} - \bar{\alpha}_t$，也就是反向链
+在第 $t$ 步揭示它的概率。当两个词元在不同步被揭示时，
+第一个由边际预测，第二个由以第一个为条件的分布预测；
+二者合计代价为
+$H(X^1) + H(X^2 \mid X^1) = H(X^1, X^2)$，不多不少。
+在同一步揭示的两个词元则独立地按各自边际预测，
+代价为
+$H(X^1) + H(X^2)$ 而非 $H(X^1, X^2)$，多出的正是
+互信息 $I(X^1; X^2)$（:numref:`sec_mdl-mutual-information`）。
+在线性调度下，每个词元在给定步被揭示的概率为 $1/T$，
+因此两者在同一步揭示的概率为
+$T \cdot (1/T)^2 = 1/T$，精确网络达到
 
 $$
 H(X^1, X^2) + \frac{I(X^1; X^2)}{T}
 $$
 
-(Exercise :exref:`ex_discrete-diffusion-revealed-together` turns this
-argument into a proof for every schedule). No network that predicts the
-positions independently can go below this floor,
-$4.840 + 0.479/32 \approx 4.855$ nats. As $T \to \infty$ no two tokens
-are revealed in the same step, and the floor falls to the entropy.
+（练习 :exref:`ex_discrete-diffusion-revealed-together` 把这个
+论证推广为适用于所有调度的证明）。任何独立预测各位置的网络
+都无法低于这个下界：$4.840 + 0.479/32 \approx 4.855$ nat。
+当 $T \to \infty$ 时，不再有两个词元在同一步被揭示，
+下界随之降到熵。
 
 ```{.python .input #discrete-diffusion-the-quantized-mixture-3}
 %%tab pytorch
@@ -770,23 +770,23 @@ print(f'exact bound {bound:.3f} nats; '
       f'entropy {H(table):.3f}, floor {H(table) + mutual / T:.3f}')
 ```
 
-The bound lies less than two hundredths of a nat above the entropy: the
-model has learned the marginal of each token and its conditional given the
-other. Almost all of the gap is the floor; the network's own excess over
-the floor is of the order of a thousandth of a nat. The floor is not just
-looseness of the bound: the thirty-two-step sampler of an exact network
-models $(1 - 1/32)\, p + (1/32)\, p^1 \otimes p^2$ rather than $p$. The
-bound and the sampler agree about what is lost.
+该界比熵高出不到百分之二 nat：模型学到了每个词元的边际
+以及给定另一个词元时的条件分布。
+差距几乎全部来自下界；网络自身超出下界的部分
+约为千分之一 nat。这个下界并不只是界的松弛：
+精确网络的三十二步采样器建模的是
+$(1 - 1/32)\, p + (1/32)\, p^1 \otimes p^2$ 而非 $p$。
+界与采样器对损失的判断一致。
 
-Does the trained sampler lose the same? With two tokens its output table
-can be summed instead of sampled. Each token is revealed in jump $k$ with
-probability $\Delta_k$ (`pi` in the code), independently of the other.
-Tokens revealed together are drawn from the network's two marginals at
-that level, and a token revealed later from its
-conditional given the first. `conditionals` reads these predictions from a
-pair model, and `sampler_table` sums over the jumps; fed the true
-marginals and conditionals, it must reproduce the exact network's errors
-printed earlier.
+训练好的采样器损失是否相同？只有两个词元时，其输出表格
+可以求和而不必采样。每个词元在跳跃 $k$ 中被揭示的概率
+为 $\Delta_k$（代码中的 `pi`），与其他词元独立。
+同时揭示的词元从该层级上网络的两个边际中抽取，
+较晚揭示的词元则从以先揭示者为条件的
+分布中抽取。`conditionals` 从词元对模型读取这些预测，
+`sampler_table` 则对跳跃求和；若喂给它真实的边际与
+条件分布，它必须重现前面打印出的精确网络
+误差。
 
 ```{.python .input #discrete-diffusion-the-quantized-mixture-4}
 %%tab pytorch
@@ -821,10 +821,10 @@ def conditionals(model, tau):
     return q[0, 0], q[0, 1], q[1:K + 1, 1], q[K + 1:, 0].T
 ```
 
-Given a function `cond` with the signature of `conditionals`, `sampler_table`
-sums over all jump combinations to form the exact output distribution of the
-$S$-step unmasking sampler, which we compare against the true joint `table` for
-both `pair_model` and `exact` across $S \in \{32, 8, 2, 1\}$:
+给定具有 `conditionals` 签名的函数 `cond`，`sampler_table`
+对所有跳跃组合求和，得到 $S$ 步解掩采样器的精确输出分布；
+我们在 $S \in \{32, 8, 2, 1\}$ 上把它与真实的联合 `table`
+相比较，对象包括 `pair_model` 和 `exact`：
 
 ```{.python .input #discrete-diffusion-the-quantized-mixture-1}
 %%tab pytorch, jax
@@ -851,17 +851,17 @@ for S in (32, 8, 2, 1):
           f'{tv(q_exact, table):.3f}, between {tv(q, q_exact):.3f}')
 ```
 
-The exact column reproduces $0.314/S$, and the trained sampler follows
-it at every step count. The network's own error, the distance between the
-trained and the exact table, is about $0.01$ for every $S$. This error
-doubles the distance at thirty-two steps, $0.020$ against $0.010$, and
-hardly matters at one or two. More steps cannot remove it; only a better
-network can.
+精确那一列重现了 $0.314/S$，训练好的采样器
+在每一种步数下都紧随其后。网络自身的误差，
+即训练表格与精确表格之间的距离，对每个 $S$ 约为 $0.01$。
+在三十二步时它使距离翻倍，达到 $0.020$ 对 $0.010$，
+而在一步或两步时几乎无关紧要。
+更多步数无法消除它，只有更好的网络才能。
 
-The panels below show 2,000 data pairs and 2,000 pairs from each sampler,
-drawn with `unmask`, each placed at random inside its cell. The one-step
-sampler fills the three phantom blobs, where the column of one mode
-crosses the row of another.
+下面各面板显示 2,000 个数据词元对，以及用 `unmask` 从每个采样器
+抽取的 2,000 个词元对，每个点在其单元格内随机放置。
+单步采样器填满了三个幽灵团块，即某一模式的列
+与另一模式的行相交之处。
 
 ```{.python .input #discrete-diffusion-the-quantized-mixture-5}
 %%tab pytorch
@@ -883,20 +883,20 @@ d2l.scatter_panels([decode(z, k) for z, k in zip(pairs, kc)],
                    ['data', '32 steps', '1 step']);
 ```
 
-### Images as Binary Tokens
+### 作为二值词元的图像
 :label:`subsec_diffusion-binary-images`
 
-Two tokens show the mechanism; an image shows it at scale. Masked
-diffusion for images works on the discrete codes of a learned tokenizer
-:cite:`Chang.Zhang.Jiang.ea.2022`. Binary pixels stand in for such codes
-here because they need no tokenizer. Thresholding Fashion-MNIST at half
-intensity makes every pixel a token with two values, and a masked pixel
-has a third. An image is then a sequence of 784 tokens on a grid, so the
-network can be the chapter's U-Net (:numref:`sec_diffusion-images`); it
-takes the one-hot encoding as three input channels and returns the logits
-of the clean pixel as two output channels.
-The loss and the sampler are those of the pair, with a linear schedule of
-$T = 100$ steps and the mask at index 2.
+两个词元展示了机制，图像则展示了它的规模。
+图像的掩码扩散作用在学得的分词器产生的离散编码上
+:cite:`Chang.Zhang.Jiang.ea.2022`。这里用二值像素代替这种编码，
+因为它无需分词器。把 Fashion-MNIST 在半强度处二值化，
+使每个像素成为有两个取值的词元，被掩码的像素则有第三个取值。
+于是图像就是网格上 784 个词元的序列，网络可以采用本章的
+U-Net（:numref:`sec_diffusion-images`）：
+它把独热编码作为三个输入通道，并以两个输出通道
+给出干净像素的 logits。
+损失和采样器与词元对相同，调度为线性，
+$T = 100$ 步，掩码索引为 2。
 
 ```{.python .input #discrete-diffusion-images-as-binary-tokens}
 %%tab pytorch
@@ -930,9 +930,9 @@ class MaskedUNet(nnx.Module):
         return self.unet(jax.nn.one_hot(z, 3), t)  # (n, 28, 28, 2)
 ```
 
-Training takes 6,000 updates on batches of 128 images, with a constant
-learning rate and a moving average of the weights with a half-life of
-1,000 updates.
+训练进行 6,000 次更新，每批 128 张图像，
+学习率恒定，并对权重使用半衰期为 1,000 次更新的
+移动平均。
 
 ```{.python .input #discrete-diffusion-images-as-binary-tokens-2}
 %%tab pytorch
@@ -960,10 +960,10 @@ _, unet, _ = d2l.train_regression(MaskedUNet(rngs=nnx.Rngs(2)), loss_fn,
                                   batch_fn, 6000, jax.random.key(2))
 ```
 
-We estimate the bound on 1,000 held-out images, with one random mask per
-image and level, and compare it with the cross-entropy of a model that
-treats pixels as independent, using the frequency of white at each
-position in the training set.
+我们在 1,000 张留出图像上估计该界，每张图像和每个层级
+各抽取一个随机掩码，并把它与把像素视为独立的模型的
+交叉熵相比较；后者使用训练集中每个位置上白色的
+出现频率。
 
 ```{.python .input #discrete-diffusion-images-as-binary-tokens-3}
 %%tab pytorch
@@ -992,21 +992,21 @@ bits = lambda nats: f'{nats / math.log(2) / (28 * 28):.3f} bits per pixel'
 print(f'bound {bits(bound)}, independent pixels {bits(indep.mean())}')
 ```
 
-The bound is about 0.17 bits per pixel, against about 0.70 for
-independent pixels: read as code lengths, about 135 bits for a held-out
-garment instead of about 550. Independent pixels are a weak yardstick,
-admittedly, since almost any model that looks at a pixel's neighbors beats
-them by a wide margin. What the run does establish is the size of the
-gap: a model of the dependence between pixels saves at least three
-quarters of the code length of independent pixels, and the network has
-learned enough of that dependence to do so. The fair rival would be a
-model of the same size that reveals the pixels one at a time in raster
-order. We do not train one here;
-:numref:`subsec_diffusion-autoregression` reports how masked diffusion
-and left-to-right models compare on text.
+该界约为每像素 0.17 比特，独立像素则约为
+每像素 0.70 比特：读作码长，一张留出衣物图像
+约需 135 比特，而非约 550 比特。诚然，独立像素
+是个较弱的参照，因为几乎任何查看像素邻域的模型
+都会大幅胜过它。这次运行确证的是差距的规模：
+刻画像素间依赖性的模型至少能节省独立像素码长的
+四分之三，而网络已学到足够的这种依赖性来做到这一点。
+公平的对手是同样大小、按光栅顺序一次揭示一个像素的
+模型。我们这里不训练这样的模型；
+:numref:`subsec_diffusion-autoregression` 报告了掩码扩散
+与从左到右模型在文本上的
+比较。
 
-The sampler draws 1,000 images in a hundred steps; the grid shows the
-first 48.
+采样器用一百步抽取 1,000 张图像；网格显示
+前 48 张。
 
 ```{.python .input #discrete-diffusion-images-as-binary-tokens-4}
 %%tab pytorch
@@ -1022,14 +1022,14 @@ z100 = unmask(unet, (1000, 28, 28), T_img, alpha_bar_img, mask_id=2,
 d2l.show_gray(z100[:48], 6, 8, scale=0.8);
 ```
 
-Most samples are recognizable binary garments, rougher than the
-gray-level samples of the earlier sections; about one in five is a
-fragment or nearly empty. Six thousand updates leave the U-Net
-undertrained, which is acceptable here: the experiment is about the bound
-and the number of steps, not about the best garment. Each of the hundred
-jumps reveals about eight pixels, drawn from predictions that see every
-pixel revealed in earlier jumps. The next grid uses four jumps of about
-200 pixels each.
+大多数样本都是可辨认的二值衣物，
+比前面几节的灰度样本更粗糙；约五分之一
+是残片或近乎空白。6,000 次更新使 U-Net 训练不足，
+这在此处可以接受：实验关注的是界和步数，
+而不是最好的衣物图像。这一百次跳跃每次揭示约八个像素，
+抽取依据是能看到先前跳跃中所有已揭示像素的预测。
+下一幅网格使用四次跳跃，
+每次约 200 个像素。
 
 ```{.python .input #discrete-diffusion-images-as-binary-tokens-6}
 %%tab pytorch
@@ -1044,23 +1044,23 @@ z4 = unmask(unet, (1000, 28, 28), 4, alpha_bar_img, mask_id=2,
 d2l.show_gray(z4[:48], 6, 8, scale=0.8);
 ```
 
-No garment survives. The first jump draws its pixels independently from
-predictions for an all-mask image, which know only where garments tend to
-be, and every later jump conditions on this noise. What remains is a
-garment's outline, more often an average garment's than any particular
-one's, filled with texture.
+没有一件衣物幸存。第一次跳跃独立地从全掩码图像的预测
+中抽取像素，而这些预测只知道衣物通常出现在哪里；
+之后每次跳跃都以这些噪声为条件。
+剩下的是衣物的轮廓，更像平均衣物而非任何一件具体衣物，
+其中填满纹理。
 
-To measure what four steps lose, we count *speckles*, pixels that differ
-from all four of their neighbors, in 1,000 images of each kind, and print
-each fraction with its standard error over the 1,000 images. A third
-batch takes 784 jumps, one pixel per jump on average, to show what a
-hundred steps still lose. The chain's hundred levels cannot carry that
-many jumps: `unmask` rounds its levels to the chain's, and a jump between
-two equal levels reveals nothing. These jumps therefore run on a linear
-schedule of 784 levels of their own. Most of their times $k/784$ fall
-between the hundred times the network was trained at (the last seven lie
-below the smallest), and the number of masked pixels tells it the time in
-any case.
+为了衡量四步损失的多少，我们统计*斑点*，
+即与四个邻像素都不同的像素：每种图像各取 1,000 张，
+打印该比例及其在 1,000 张图像上的标准误。
+第三批采用 784 次跳跃，平均每次跳跃一个像素，
+以显示一百步仍损失多少。这条链的一百个层级
+容不下这么多跳跃：`unmask` 会把自己的层级取整到链的层级，
+而两个相同层级之间的跳跃不揭示任何东西。
+因此这些跳跃运行在自己的 784 层线性调度上。
+它们的时间 $k/784$ 大多落在网络受训的一百个时刻之间
+（最后七个低于最小的一个），而且无论如何，
+被掩码像素的数量本身就告诉网络时间。
 
 ```{.python .input #discrete-diffusion-images-as-binary-tokens-7}
 %%tab pytorch
@@ -1099,353 +1099,353 @@ for name, z in (('data', X[:1000]), ('784 steps', z784), ('100 steps', z100),
           f'the 1,000 images {per_image.std(ddof=1) / len(z) ** 0.5:.5f}')
 ```
 
-The data have about four speckles per thousand interior pixels, and the
-four-step samples about nine times as many: the image counterpart of the
-phantom blobs of the one-step pair. The hundred-step samples have about
-twice the data's count, and there two causes mix: about eight pixels
-still appear per jump, and the network is imperfect after 6,000 updates.
-The 784-step row pulls them apart. More jumps shrink the independence
-error and leave the network's own error where it was, as on the pair, and
-one pixel per jump removes two thirds to three quarters of the
-hundred-step excess. Could the draw of the images alone produce that
-drop? Both rows come from the same network, so the 1,000 images of each
-are the only chance in the comparison. Each count is a mean over
-independent images, with a standard error of 0.00016 to 0.0002, and the
-difference of two such means has one of about 0.00026; the drop is about
-ten times that. Most of what a hundred steps lose is therefore the
-independence error, not the network. The rest, which leaves the 784-step
-samples with about 1.3 times the data's speckles, still about four
-standard errors of a difference above the data, is the network's own
-error plus what little independence remains when a pixel seldom shares
-its jump with a neighbor; Exercise
-:exref:`ex_discrete-diffusion-pairs-revealed`e separates the two.
+数据中每千个内部像素约有四个斑点，
+四步样本则约有九倍：这是单步词元对的幽灵团块
+在图像上的对应物。百步样本的斑点约为数据的两倍，
+其中两种原因交织：每次跳跃仍出现约八个像素，
+而且网络在 6,000 次更新后并不完美。
+784 步那一行把它们分开。更多跳跃缩小独立性误差，
+而网络自身的误差保持不变，词元对上也是如此；
+每次跳跃一个像素，消除了百步多余部分的
+三分之二到四分之三。仅凭图像抽取本身
+能否产生这样的下降？两行来自同一个网络，
+因此各自的 1,000 张图像是这次比较中唯一的随机机会。
+每个计数都是独立图像上的均值，标准误为 0.00016 至 0.0002，
+两个这样的均值之差的标准误约为 0.00026；
+下降幅度约为其十倍。因此百步所损失的大部分
+是独立性误差，而不是网络。剩下的部分使 784 步样本
+的斑点约为数据的 1.3 倍，仍高出数据约四个标准误；
+它是网络自身的误差，加上当像素很少与邻像素同跳时
+残留的那点独立性。练习
+:exref:`ex_discrete-diffusion-pairs-revealed`e
+把两者分开。
 
-## Neighbors and Retrospect
+## 邻近模型与回顾
 
-This section has treated masked diffusion on its own terms. Its
-neighbors in the book are the language models of :numref:`sec_gpt` and
-:numref:`sec_transformer`, and its ancestors are the earlier sections of
-this chapter.
+本节独立地讨论了掩码扩散。
+它在书中的近邻是 :numref:`sec_gpt` 与
+:numref:`sec_transformer` 的语言模型，其先驱则是本章
+前面的各节。
 
-### Diffusion and Autoregression
+### 扩散与自回归
 :label:`subsec_diffusion-autoregression`
 
-A reader who has trained the language model of :numref:`sec_gpt` will
-want to know how it relates to this one. The two-token tables answer, once
-we sort samplers by the number of tokens they reveal per step.
+训练过 :numref:`sec_gpt` 中语言模型的读者，
+会想知道它与本节的模型有何关系。只要按每步揭示的词元数
+给采样器排序，词元对表格就能回答。
 
-Reveal one token per step in a fixed order, left to right, and the
-sampler has the form of the language model of :numref:`sec_gpt`. Its
-conditionals are the network's predictions at inputs with an unmasked
-prefix and a masked rest.
-On the pair this is the fixed-order row of the table of four orders, at
-distance $0.000$ from $p$: with exact conditionals, a chain of one-token
-reveals is exact, and its loss is the entropy.
+按固定顺序从左到右每步揭示一个词元，采样器就具有
+:numref:`sec_gpt` 中语言模型的形式。它的条件分布
+就是网络在“前缀已解掩、其余被掩码”的输入上的预测。
+在词元对上，这是四种顺序表格中的固定顺序行，
+与 $p$ 的距离为 $0.000$：条件分布精确时，
+每次只揭示一个词元的链是精确的，
+其损失等于熵。
 
-Reveal one token per step in a uniformly random order, and the sampler is
-an *order-agnostic autoregressive model* :cite:`Uria.Murray.Larochelle.2014`,
-whose loss averages the negative log-likelihoods of all orders.
-:citet:`Hoogeboom.Gritsenko.Bastings.ea.2022` showed that this loss is the
-continuous-time bound of :numref:`subsec_diffusion-masked-ce` for a network
-that ignores the time (Exercise :exref:`ex_discrete-diffusion-order-agnostic`
-derives it with a Beta integral), and :citet:`Ou.Nie.Xue.ea.2025` that
-ignoring the time loses nothing, since the best prediction for a masked
-token depends only on the tokens already revealed. A masked diffusion model is thus trained as a
-language model over all orders at once. For an exact network every order
-gives the same joint likelihood, the entropy of the data, so its
-continuous-time bound is tight. This is the floor of the pair seen from
-the orders: as $T \to \infty$ no two tokens are revealed together, and
-the excess $I/T$ vanishes.
+按均匀随机顺序每步揭示一个词元，采样器就是
+*顺序无关的自回归模型* :cite:`Uria.Murray.Larochelle.2014`，
+其损失是所有顺序的负对数似然的平均值。
+:citet:`Hoogeboom.Gritsenko.Bastings.ea.2022` 证明，对忽略时间的网络而言，
+这个损失就是 :numref:`subsec_diffusion-masked-ce` 的连续时间界
+（练习 :exref:`ex_discrete-diffusion-order-agnostic`
+用 Beta 积分推导它）；:citet:`Ou.Nie.Xue.ea.2025` 则证明
+忽略时间毫无损失，因为被掩码词元的最佳预测
+只依赖于已经揭示的词元。因此掩码扩散模型
+是同时在所有顺序上训练的语言模型。对精确网络，
+每种顺序都给出相同的联合似然，即数据的熵，
+所以它的连续时间界是紧的。这就是从顺序视角看到的
+词元对下界：当 $T \to \infty$ 时没有两个词元同时揭示，
+多出的 $I/T$ 随之消失。
 
-Reveal several tokens per step, and the sampler incurs the independence
-error: on the pair, $S$ jumps draw $1/S$ of the mass from the product of
-the marginals, and a $T$-step bound rises by $I/T$. In exchange, $S$ network
-evaluations generate $L$ tokens, where a left-to-right model needs $L$.
+每步揭示多个词元，采样器就会招致独立性误差：
+在词元对上，$S$ 次跳跃使 $1/S$ 的质量来自边际的乘积，
+而 $T$ 步界上升 $I/T$。作为交换，$S$ 次网络求值
+生成 $L$ 个词元，而从左到右模型需要 $L$ 次。
 
-The two kinds of evaluation are not the same size, though. A left-to-right
-model that caches its keys and values (:numref:`sec_kv-cache`) processes
-one new token per step. The denoiser has no causal mask, so a revealed
-token changes the activations at every position, nothing can be cached,
-and each evaluation is a full pass over all $L$ positions. Counted in
-token passes the costs are about $L$ against $S L$. Parallel decoding
-therefore saves sequential steps, and with them latency, while its total
-arithmetic is typically higher. Fast-dLLM :cite:`Wu.Zhang.Xue.ea.2026`
-recovers part of it by reusing approximate caches across steps, and block
-diffusion :cite:`Arriola.Gokaslan.Chiu.ea.2025` by decoding block after
-block with an exact cache over the finished blocks.
+不过，两种求值的规模并不相同。缓存键和值的从左到右模型
+（:numref:`sec_kv-cache`）每步只处理一个新词元。
+去噪器没有因果掩码，因此一个已揭示的词元会改变
+所有位置的激活，什么都无法缓存，
+每次求值都是对全部 $L$ 个位置的完整一遍。
+按词元遍数计，代价约为 $L$ 对 $S L$。
+因此并行解码省下了顺序步数以及随之而来的延迟，
+但总算术量通常更高。Fast-dLLM :cite:`Wu.Zhang.Xue.ea.2026`
+通过跨步复用近似缓存找回其中一部分，
+块扩散 :cite:`Arriola.Gokaslan.Chiu.ea.2025`
+则对已完成块使用精确缓存，逐块解码。
 
-At the far end stands BERT :cite:`Devlin.Chang.Lee.ea.2018`, which hides
-15% of the tokens of a text and predicts them from both sides; the masked
-language model of :numref:`sec_transformer` does the same, masking each
-byte with probability 15%. Restricted to this single masking level, the
-loss :eqref:`eq_diffusion-masked-loss` becomes their masked-token
-objective, the summed negative log-likelihood of the hidden tokens, up to
-BERT's replacement of some masks by random or unchanged tokens. A masked
-language model is thus a discrete diffusion model with one step
-:cite:`Austin.Johnson.Ho.ea.2021`, though one that has seen a single
-masking level; a sampler starting from the all-mask sequence would show
-it inputs far from anything it was trained on.
+另一端是 BERT :cite:`Devlin.Chang.Lee.ea.2018`，
+它遮蔽文本中 15% 的词元并从两侧预测它们；
+:numref:`sec_transformer` 的掩码语言模型也是如此，
+以 15% 的概率掩码每个字节。限于这单一的掩码等级，
+损失 :eqref:`eq_diffusion-masked-loss` 就变成它们的
+掩码词元目标，即被隐藏词元的负对数似然之和；
+差别仅在于 BERT 会把部分掩码替换为随机或未改动的词元。
+因此掩码语言模型是只有一步的离散扩散模型
+:cite:`Austin.Johnson.Ho.ea.2021`，尽管它只见过单一掩码等级；
+从全掩码序列出发的采样器，会向它呈现
+与训练时见过的任何输入都相去甚远的输入。
 
-Between these extremes sit today's diffusion language models, whose
-denoiser is a transformer without the causal mask, with an extra
-vocabulary entry for $[\textrm{M}]$ and no time input
-:cite:`Nie.Zhu.You.ea.2025`. What do they gain? Not likelihood where data are plentiful: with fresh
-data throughout, masked diffusion needs a constant factor more compute
-than an autoregressive model to reach the same loss
-:cite:`Nie.Zhu.Du.ea.2025`. When data are scarce and repeated many times,
-it can come out ahead :cite:`Prabhudesai.Wu.Zadeh.ea.2025`, which the
-authors attribute to the random masks acting as data augmentation. The
-case for these models rests on parallel decoding, which writes many tokens
-per network evaluation and so needs fewer sequential steps, and on infilling, which conditions on text on
-both sides of a gap.
+介于这两个极端之间的是当今的扩散语言模型，
+其去噪器是没有因果掩码的 Transformer，
+为 $[\textrm{M}]$ 增加一个词表项，且不输入时间
+:cite:`Nie.Zhu.You.ea.2025`。它们得到了什么？在数据充足时
+并非似然：若自始至终使用新数据，掩码扩散要达到
+相同损失，需要常数倍于自回归模型的计算量
+:cite:`Nie.Zhu.Du.ea.2025`。当数据稀缺且被多次重复时，
+它可能反而占优 :cite:`Prabhudesai.Wu.Zadeh.ea.2025`，
+作者把这归因于随机掩码起到了数据增广的作用。
+支持这些模型的理由在于并行解码：每次网络求值写入
+多个词元，因而需要更少的顺序步数；以及填充：
+以缺口两侧的文本为条件。
 
-### Diffusion Models in Retrospect
+### 扩散模型回顾
 :label:`subsec_diffusion-retrospect`
 
-Apart from its further reading, the chapter ends here, and with it the
-Advanced part, so let us look back once. One idea carried every section:
-a network that predicts the clean point from a noisy one, at every noise
-level, is a generator, and a sampler turns its predictions into data by
-integrating them. For tokens the noisy point became a partly erased
-sequence, the prediction a distribution over the erased values and the
-integration a sequence of reveals; the bound carried over unchanged.
+除扩展阅读外，本章到此结束，进阶部分也随之结束，
+让我们回顾一下。有一个思想贯穿每一节：
+在每个噪声等级上从带噪点预测干净点的网络就是一个生成器，
+而采样器通过对其预测作积分把它们变成数据。
+对词元而言，带噪点变成了部分擦除的序列，
+预测变成对被擦除取值的分布，积分变成一系列揭示；
+而界则原封不动地沿用下来。
 
-Each part of that answer has a drawback, and a practitioner meets all of
-them. The density arrives as a bound, and the weighting that gives the
-best bound is not the one that gives the best samples
-(:numref:`sec_diffusion-design-space`). A regression replaces the
-adversarial game of :numref:`chap_gans`, but sampling calls the network
-many times: a thousand for the original DDPM chain, a few tens with a
-good solver (:numref:`sec_diffusion-samplers`), and a handful only after
-a second training run that distills a student
-(:numref:`sec_diffusion-few-step`). A latent space makes large images
-affordable but adds a second model, the autoencoder, trained first and
-then frozen (:numref:`sec_diffusion-latent`). And for text, many tokens
-per evaluation bring the independence error, and the sampler cannot take
-back what it wrote.
+这个答案的每一部分都有缺点，实践者都会遇到。
+密度以界的形式出现，而给出最佳界的权重
+并不是给出最佳样本的权重
+（:numref:`sec_diffusion-design-space`）。回归取代了
+:numref:`chap_gans` 的对抗博弈，但采样需要多次调用网络：
+最初的 DDPM 链要一千次，好的求解器只需几十次
+（:numref:`sec_diffusion-samplers`），而只有再训练一次
+蒸馏出学生模型后才能降到个位数
+（:numref:`sec_diffusion-few-step`）。潜空间让大图像
+变得可负担，却增加了第二个模型——自编码器，
+先训练再冻结（:numref:`sec_diffusion-latent`）。
+至于文本，每次求值多个词元带来独立性误差，
+而且采样器无法收回已经写出的内容。
 
-Several questions remain open. Few-step students trained along their
-teacher's trajectories still trail it. The students that match or pass
-their teachers add a critic to distribution matching, and give up the map
-from noise to sample (:numref:`sec_diffusion-few-step`). No single weighting is known to give both the best likelihood
-and the best samples. Whether the compute gap between masked diffusion
-and autoregression on text persists at the largest scales is being
-decided by experiments far larger than any in this book; the Language
-Models part returns to diffusion language models among the architectures
-it surveys (:numref:`sec_lm_architectures_fr`).
+仍有若干问题悬而未决。沿教师轨迹训练的少步学生
+仍落后于教师。那些追平或超过教师的学生，
+在分布匹配之外加入了评判器，并放弃了从噪声到样本的
+映射（:numref:`sec_diffusion-few-step`）。已知没有任何单一权重
+能同时给出最佳似然和最佳样本。掩码扩散与自回归在文本上的
+计算差距是否在最大规模上依然存在，正由远超本书规模的实验
+来裁决；语言模型部分在综述各种架构时
+会再次讨论扩散语言模型
+（:numref:`sec_lm_architectures_fr`）。
 
-## Summary
+## 小结
 
-Discrete diffusion corrupts categorical tokens via row-stochastic transition matrices $\mathbf{Q}_t$; under the absorbing kernel, each token survives $t$ steps with probability $\bar\alpha_t = \prod_{s \le t}(1 - \beta_s)$ and is otherwise replaced by $[\textrm{M}]$. Its variational bound on the negative log-likelihood simplifies to a weighted sum of masked-token cross-entropies with weight $w_t = (\bar\alpha_{t-1} - \bar\alpha_t)/(1 - \bar\alpha_t)$ ($1/t$ under a linear schedule) and continuous-time limit $\int_0^1 \frac{1}{u}\, \mathbb{E}_u[\ell]\, du$, where independent masking renders the optimal clean-token distribution at a masked position time-agnostic. Because the reverse model factorizes across positions within each step, unmasking multiple tokens simultaneously incurs an independence error: on a two-token distribution $p$, $S$ equal linear jumps sample from $(1 - 1/S)p + (1/S)p^1 \otimes p^2$ with total variation error proportional to $1/S$, and the $T$-step bound floor exceeds the entropy $H(X^1, X^2)$ by $I(X^1; X^2)/T$. Viewed across unmasking schedules, masked diffusion connects classical sequence models: revealing one token per step left to right recovers autoregressive modeling (:numref:`sec_gpt`), revealing one token per step in a random order recovers order-agnostic autoregression, and training at a single masking rate $u = 0.15$ recovers BERT (:numref:`sec_transformer`).
+离散扩散通过行随机转移矩阵 $\mathbf{Q}_t$ 破坏分类分布词元；在吸收核下，每个词元以概率 $\bar\alpha_t = \prod_{s \le t}(1 - \beta_s)$ 存活 $t$ 步，否则被替换为 $[\textrm{M}]$。其负对数似然的变分界简化为掩码词元交叉熵的加权和，权重 $w_t = (\bar\alpha_{t-1} - \bar\alpha_t)/(1 - \bar\alpha_t)$（线性调度下为 $1/t$），连续时间极限为 $\int_0^1 \frac{1}{u}\, \mathbb{E}_u[\ell]\, du$，其中独立掩码使掩码位置上最优干净词元分布与时间无关。由于反向模型在每步内按位置分解，同时解掩多个词元会带来独立性误差：在二词元分布 $p$ 上，$S$ 次等间隔线性跳跃从 $(1 - 1/S)p + (1/S)p^1 \otimes p^2$ 采样，全变差误差正比于 $1/S$，而 $T$ 步界的下界比熵 $H(X^1, X^2)$ 高出 $I(X^1; X^2)/T$。从解掩调度来看，掩码扩散连接了经典序列模型：每步从左到右揭示一个词元即恢复自回归建模（:numref:`sec_gpt`），每步按随机顺序揭示一个词元即恢复顺序无关的自回归，而以单一掩码率 $u = 0.15$ 训练则恢复 BERT（:numref:`sec_transformer`）。
 
-## Exercises
+## 练习
 
-1. **The uniform kernel.** Let the forward chain use the uniform kernel
+1. **均匀核。** 设前向链使用均匀核
    $\mathbf{Q}_t = (1 - \beta_t)\, \mathbf{I} + \beta_t\, \tfrac{1}{K}\mathbf{1}\mathbf{1}^\top$
-   with $\beta_t > 0$ at every step.
-    1. Show that
+   且每一步都有 $\beta_t > 0$。
+    1. 证明
        $\bar{\mathbf{Q}}_t = \bar{\alpha}_t\, \mathbf{I} + (1 - \bar{\alpha}_t)\, \tfrac{1}{K}\mathbf{1}\mathbf{1}^\top$
-       and that $\mathbf{x}_t = \mathbf{x}_0$ with probability
-       $\bar{\alpha}_t + (1 - \bar{\alpha}_t)/K$. A token that shows a
-       value at step $t$ may therefore have been resampled. Which question
-       about every position does a network have to answer under this
-       kernel but not under the absorbing kernel?
-    1. Derive the posterior
-       $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0)$ from
-       :eqref:`eq_diffusion-discrete-posterior`, treating the cases
-       $\mathbf{x}_t = \mathbf{x}_0$ and $\mathbf{x}_t \neq \mathbf{x}_0$
-       separately. Show that for $t \geq 2$ every one of the $K$ values
-       has positive probability, unlike under the two-point
-       posterior :eqref:`eq_diffusion-masked-posterior`.
-    1. The divergence terms of the bound compare this posterior with the
-       reverse model at every position. Why are they more expensive to
-       evaluate than the summand of :eqref:`eq_diffusion-masked-loss`?
+       且 $\mathbf{x}_t = \mathbf{x}_0$ 的概率为
+       $\bar{\alpha}_t + (1 - \bar{\alpha}_t)/K$。因此在第 $t$ 步
+       显示某个取值的词元可能曾被重采样。在此核下，网络
+       必须在每个位置回答一个在吸收核下无需回答的
+       问题，是什么？
+    1. 从
+       $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0)$ 由
+       :eqref:`eq_diffusion-discrete-posterior` 推导，分别讨论
+       $\mathbf{x}_t = \mathbf{x}_0$ 与 $\mathbf{x}_t \neq \mathbf{x}_0$
+       两种情形。证明当 $t \geq 2$ 时，$K$ 个取值中的每一个
+       都有正概率，这与两点后验
+       :eqref:`eq_diffusion-masked-posterior` 不同。
+    1. 界的散度项在每个位置比较该后验与反向模型。
+       为什么它们比 :eqref:`eq_diffusion-masked-loss` 中的
+       被加项更难计算？
    :exlabel:`ex_discrete-diffusion-uniform-kernel`
 
-1. [code] **Pairs revealed together.** Let the sampler use the levels
-   $T = t_0 > t_1 > \cdots > t_S = 0$ under a schedule with
-   $\bar{\alpha}_0 = 1$ and $\bar{\alpha}_T = 0$, and write
-   $\Delta_k = \bar{\alpha}_{t_{k+1}} - \bar{\alpha}_{t_k}$ for the
-   increase of $\bar{\alpha}$ in jump $k$, where $k = 0, \ldots, S - 1$.
-    1. In the coarser chain on the levels $t_k$, a token is
-       revealed in jump $k$ with probability $\Delta_k$, independently of
-       the other positions. Show that two tokens are revealed in the same
-       jump with probability $\rho = \sum_k \Delta_k^2$, and that, among
-       all $S$ increments that sum to one, equal increments
-       $\Delta_k = 1/S$ minimize $\rho$.
-    1. Show that with an exact network the sampler draws the two tokens
-       of the quantized mixture from
+1. [code] **同时揭示的词元对。** 设采样器使用如下层级
+   $T = t_0 > t_1 > \cdots > t_S = 0$，调度满足
+   $\bar{\alpha}_0 = 1$ 且 $\bar{\alpha}_T = 0$，并记
+   $\Delta_k = \bar{\alpha}_{t_{k+1}} - \bar{\alpha}_{t_k}$ 为跳跃 $k$ 中
+   $\bar{\alpha}$ 的增量，其中 $k = 0, \ldots, S - 1$。
+    1. 在层级 $t_k$ 上的较粗链中，词元以概率 $\Delta_k$
+       在跳跃 $k$ 中被揭示，且与其他位置独立。证明两个词元
+       在同一次跳跃中被揭示的概率为 $\rho = \sum_k \Delta_k^2$，
+       并在所有和为 1 的 $S$ 个增量中，
+       等增量
+       $\Delta_k = 1/S$ 使 $\rho$ 最小。
+    1. 证明精确网络下，采样器从量化混合中抽取的
+       两个词元服从
        $(1 - \rho)\, p + \rho\, p^1 \otimes p^2$.
-    1. For a sequence of $L$ tokens and equal increments, compute the
-       expected number of pairs of tokens revealed in the same jump. How
-       many steps keep it below one for $L = 1024$? Why does this count
-       overstate the error of the sampler on text?
-    1. A jump that reveals no token leaves the input of the next jump
-       unchanged. A sampler whose network ignores the time, as the exact
-       network does by Exercise :exref:`ex_discrete-diffusion-time-agnostic`a,
-       can therefore draw the reveal decisions first and evaluate the
-       network only in the jumps that reveal at least one token. Show that
-       with $S$ equal jumps under the linear schedule the expected number
-       of evaluations is $S\, (1 - (1 - 1/S)^L)$ for $L$ tokens. Evaluate
-       it for the pair with $S = 32$, for the binary images with $S = 100$
-       and $S = 784$, and for $L = S = 1024$.
-    1. The 784-step samples of :numref:`subsec_diffusion-binary-images`
-       keep a quarter to a third of the hundred-step excess of speckles.
-       Show that with $S$ equal jumps an interior pixel shares its jump
-       with at least one of its four neighbors with probability
-       $1 - (1 - 1/S)^4$, and evaluate it for $S = 4$, $100$ and $784$.
-       Then train `unet` for twice as many updates and count the speckles
-       at 100 and at 784 jumps again. Which count falls, and what does that
-       say about the share of the remaining excess that is the network's?
+    1. 对长度为 $L$ 的词元序列，在等增量下计算同一次跳跃中
+       被揭示的词元对的期望数量。当 $L = 1024$ 时多少步
+       能使其小于一？为什么这个计数高估了采样器
+       在文本上的误差？
+    1. 不揭示词元的跳跃不会改变下一次跳跃的输入。
+       若采样器的网络忽略时间（正如精确网络按练习
+       :exref:`ex_discrete-diffusion-time-agnostic`a 所做的那样），
+       它便可先决定揭示方案，只在至少揭示一个词元的跳跃中
+       求值网络。证明线性调度下 $S$ 次等间隔跳跃时，
+       对 $L$ 个词元的期望求值次数为
+       $S\, (1 - (1 - 1/S)^L)$。对词元对取 $S = 32$、
+       对二值图像取 $S = 100$ 和 $S = 784$，
+       以及 $L = S = 1024$，分别求值。
+    1. :numref:`subsec_diffusion-binary-images` 的 784 步样本
+       保留了百步多余斑点的四分之一到三分之一。
+       证明在 $S$ 次等间隔跳跃下，内部像素与四个邻像素中
+       至少一个同跳的概率为
+       $1 - (1 - 1/S)^4$，并对 $S = 4$、$100$ 和 $784$ 求值。
+       然后把 `unet` 的训练更新次数加倍，
+       再次统计 100 次和 784 次跳跃时的斑点。
+       哪个计数下降了？这说明剩余多余部分中网络的份额有多大？
    :exlabel:`ex_discrete-diffusion-pairs-revealed`
 
-1. **Two reverse parameterizations.** ● The reverse model
-   :eqref:`eq_diffusion-x0-parameterization` averages the posterior over
-   the network's prediction. :citet:`Austin.Johnson.Ho.ea.2021` instead
-   set
+1. **两种反向参数化。** ● 反向模型
+   :eqref:`eq_diffusion-x0-parameterization` 对网络的预测
+   求后验平均。:citet:`Austin.Johnson.Ho.ea.2021` 则改为设定
+   令
 
    $$p_{\boldsymbol{\theta}}(\mathbf{x}_{t-1} \mid \mathbf{x}_t) \propto \sum_{\hat{\mathbf{x}}_0} q(\mathbf{x}_{t-1}, \mathbf{x}_t \mid \hat{\mathbf{x}}_0)\, \tilde{p}_{\boldsymbol{\theta}}(\hat{\mathbf{x}}_0 \mid \mathbf{x}_t)$$
 
-   for a network output $\tilde{p}_{\boldsymbol{\theta}}$, which
-   reweights each candidate by $q(\mathbf{x}_t \mid \hat{\mathbf{x}}_0)$.
-   For most kernels the two forms differ.
-   Let $q(\mathbf{x}_0 \mid \mathbf{x}_t)$ and
-   $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$ denote the conditionals of the
-   forward process started from the data.
-    1. Take a single token. Show that if the prediction in
-       :eqref:`eq_diffusion-x0-parameterization` equals
-       $q(\mathbf{x}_0 \mid \mathbf{x}_t)$, the reverse model is the true
-       reverse transition $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$, for
-       every kernel.
-    1. Show that under the absorbing kernel the weight
-       $q(\mathbf{x}_t \mid \hat{\mathbf{x}}_0)$ is the same for every
-       candidate at a masked position, so that the two forms agree.
+   其中网络输出 $\tilde{p}_{\boldsymbol{\theta}}$，
+   它用 $q(\mathbf{x}_t \mid \hat{\mathbf{x}}_0)$ 对每个候选重新加权。
+   对大多数核，两种形式并不相同。
+   令 $q(\mathbf{x}_0 \mid \mathbf{x}_t)$ 与
+   $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$ 表示从数据出发的前向过程的
+   条件分布。
+    1. 取单个词元。证明若
+       :eqref:`eq_diffusion-x0-parameterization` 中的预测等于
+       $q(\mathbf{x}_0 \mid \mathbf{x}_t)$，则反向模型就是
+       真实的反向转移 $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$，
+       对任意核都成立。
+    1. 证明在吸收核下，权重
+       $q(\mathbf{x}_t \mid \hat{\mathbf{x}}_0)$ 对被掩码位置上的
+       每个候选都相同，因此两种形式一致。
    :exlabel:`ex_discrete-diffusion-two-forms`
 
-1. [code] **Time-agnostic predictions.** ● This section argued that under
-   the absorbing kernel the best prediction at a masked position does not
-   depend on $t$ :cite:`Ou.Nie.Xue.ea.2025`.
-    1. Write the argument as a short proof. Which property of the
-       absorbing forward process does it use? Does the same hold for the
-       uniform kernel?
-    1. The masked language model of :numref:`sec_transformer` masks each
-       token independently with probability 15%. By (a), its exact
-       predictions are those that the sampler needs at mask patterns of
-       that density. For sequences of $L = 512$ tokens, find the range of
-       masked fractions that such a model sees in training, say within
-       three standard deviations of 15%. What fraction of the steps of a run from the all-mask sequence,
-       with $S = 512$ equally spaced levels under the linear schedule, shows
-       the network a masked fraction in this range?
-    1. `MaskedMLP` receives the time as an input. Fix the pattern in which
-       the first token is masked and the second is observed, and compute
-       the predictions of `pair_model` for all 32 values of the second
-       token at $t \in \{1, 16, 31\}$, that is, at time inputs $t/32$. Then
-       compute two kinds of Kullback–Leibler divergence, each averaged over
-       the marginal of the second token: that of the predictions at
-       $t = 16$ and at $t = 31$ from those at $t = 1$, and that of the
-       predictions at each $t$ from the exact conditionals of `table`
-       (clamp probabilities at $10^{-12}$). What do the sizes of the two
-       kinds say about the use that the trained network makes of its time
-       input?
+1. [code] **时间无关预测。** ● 本节论证了在吸收核下
+   被掩码位置上的最佳预测不
+   依赖 $t$ :cite:`Ou.Nie.Xue.ea.2025`。
+    1. 把上述论证写成一段简短证明。它用了吸收前向过程的
+       什么性质？对均匀核是否同样
+       成立？
+    1. :numref:`sec_transformer` 的掩码语言模型以概率 15%
+       独立掩码每个词元。由 (a)，它的精确预测
+       正是采样器在这种密度的掩码模式下所需的预测。
+       对 $L = 512$ 个词元的序列，求模型在训练中见到的
+       掩码比例范围，取 15% 的三个标准差以内。
+       从全掩码序列出发、在线性调度下取 $S = 512$ 个
+       等间隔层级的运行，有多大比例的步会向网络
+       呈现这一范围内的掩码比例？
+    1. `MaskedMLP` 把时间作为输入。固定一种掩码模式：
+       第一个词元被掩码，第二个被观测。计算 `pair_model`
+       对第二个词元全部 32 个取值在 $t \in \{1, 16, 31\}$
+       时的预测，即时间输入为 $t/32$ 时的预测。
+       然后计算两种 Kullback–Leibler 散度，
+       各自按第二个词元的边际平均：一是 $t = 16$ 与 $t = 31$
+       的预测相对于 $t = 1$ 预测的散度，
+       二是每个 $t$ 的预测相对于 `table` 精确条件分布的散度
+       （概率截断在 $10^{-12}$）。
+       这两种散度的大小说明训练好的网络
+       在多大程度上使用了它的时间输入？
    :exlabel:`ex_discrete-diffusion-time-agnostic`
 
-1. [code] **Floor of an exact network.** ● Let a schedule with
-   $\bar{\alpha}_0 = 1$ and $\bar{\alpha}_T = 0$ have the increments
-   $\Delta_t = \bar{\alpha}_{t-1} - \bar{\alpha}_t$, and consider the two
-   tokens of the quantized mixture.
-    1. Show that the bound :eqref:`eq_diffusion-masked-loss` of an exact
-       network, averaged over the true table, is
+1. [code] **精确网络的下界。** ● 设一个满足 $\bar{\alpha}_0 = 1$
+   与 $\bar{\alpha}_T = 0$ 的调度具有增量
+   $\Delta_t = \bar{\alpha}_{t-1} - \bar{\alpha}_t$，考虑量化混合的
+   两个词元。
+    1. 证明精确网络的界
+       :eqref:`eq_diffusion-masked-loss` 在真实表格上平均后为
 
        $$H(X^1, X^2) + I(X^1; X^2) \sum_{t=1}^{T} \Delta_t^2.$$
 
-       Write the term of step $t$ with the three mask patterns and their
-       probabilities; a telescoping sum of $(1 - \bar{\alpha}_t)^2$
-       evaluates the sum over $t$. Check that the linear schedule gives
-       $H(X^1, X^2) + I(X^1; X^2)/T$.
-    1. Evaluate the sum for the schedule $\bar{\alpha}_t = 1 - (t/T)^2$ in
-       closed form and at $T = 32$, and compare the floor with that of the
-       linear schedule. Why does the choice of schedule cease to matter as
-       $T \to \infty$?
-    1. Write a function with the call signature of `MaskedMLP` that
-       returns the logarithms of the exact conditionals computed from
-       `table`, and of the marginals where both tokens are masked (clamp
-       probabilities at $10^{-12}$). Pass it to `exact_bound` with each of
-       the two schedules as `alpha_bar`.
-    1. Train `MaskedMLP` with `masked_loss` under the schedule of (b),
-       with the settings used for `pair_model`, and compare its exact bound
-       with its floor and with the exact bound of `pair_model`.
+       用三种掩码模式及其概率写出第 $t$ 步的项；
+       $(1 - \bar{\alpha}_t)^2$ 的连锁求和可计算对 $t$ 的和。
+       验证线性调度给出
+       $H(X^1, X^2) + I(X^1; X^2)/T$。
+    1. 对调度 $\bar{\alpha}_t = 1 - (t/T)^2$ 闭式求值该和，
+       并在 $T = 32$ 时求值，与线性调度的下界比较。
+       为什么当 $T \to \infty$ 时，调度的选择
+       不再重要？
+    1. 写一个具有 `MaskedMLP` 调用签名的函数，
+       返回由 `table` 计算出的精确条件分布的对数，
+       以及两词元都被掩码时的边际（概率截断在 $10^{-12}$）。
+       把它传给 `exact_bound`，两种调度分别作为
+       `alpha_bar`。
+    1. 用 (b) 的调度和训练 `pair_model` 的设置，
+       以 `masked_loss` 训练 `MaskedMLP`，把它的精确界
+       与下界及 `pair_model` 的精确界相比较。
    :exlabel:`ex_discrete-diffusion-revealed-together`
 
-1. **The order-agnostic bound.** ● Let a network ignore the time, as the
-   exact network does by Exercise
-   :exref:`ex_discrete-diffusion-time-agnostic`a, and write
-   $\ell(i, U) = -\log p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_0^U)$
-   for its loss at position $i$ when exactly the positions in the set $U$
-   are unmasked. The continuous-time limit of the bound in
-   :numref:`subsec_diffusion-masked-ce`, written as an integral over the
-   masking probability $u$, is then a weighted sum of the losses
-   $\ell(i, U)$ over $i \notin U$.
-   :citet:`Hoogeboom.Gritsenko.Bastings.ea.2022` and
-   :citet:`Ou.Nie.Xue.ea.2025` show that it equals the expected negative log-likelihood of an order-agnostic
-   autoregressive model :cite:`Uria.Murray.Larochelle.2014`,
+1. **顺序无关的界。** ● 设一个网络忽略时间，
+   正如精确网络按练习
+   :exref:`ex_discrete-diffusion-time-agnostic`a 所做的那样，
+   并记 $\ell(i, U) = -\log p_{\boldsymbol{\theta}}(\mathbf{x}_0^i \mid \mathbf{x}_0^U)$
+   为当且仅当集合 $U$ 中的位置未被掩码时它在位置 $i$ 的损失。
+   于是 :numref:`subsec_diffusion-masked-ce` 中界的连续时间极限
+   （写成对掩码概率 $u$ 的积分），就是
+   $\ell(i, U)$ 在 $i \notin U$ 上的
+   加权和。
+   :citet:`Hoogeboom.Gritsenko.Bastings.ea.2022` 与
+   :citet:`Ou.Nie.Xue.ea.2025` 证明它等于顺序无关
+   自回归模型 :cite:`Uria.Murray.Larochelle.2014` 的期望负对数似然，
 
    $$\mathbb{E}_{\sigma} \Big[ \sum_{k=1}^{L} -\log p_{\boldsymbol{\theta}}\big(\mathbf{x}_0^{\sigma(k)} \mid \mathbf{x}_0^{\sigma(1)}, \ldots, \mathbf{x}_0^{\sigma(k-1)}\big) \Big],$$
 
-   where $\sigma$ is a uniformly random permutation of the $L$ positions.
-    1. Find the weight of $\ell(i, U)$ in the integral when
-       $|U| = L - m$. The Beta integral
+   其中 $\sigma$ 是 $L$ 个位置上的均匀随机排列。
+    1. 当 $|U| = L - m$ 时，求积分中 $\ell(i, U)$ 的权重。
+       Beta 积分
        $\int_0^1 u^{m-1} (1 - u)^{L-m}\, du = (m-1)!\, (L-m)! / L!$
-       evaluates it.
-    1. Find the probability that a random order reveals the positions of
-       $U$ first and position $i$ next, and conclude that the two
-       expressions agree.
-    1. Every order gives the same value for an exact network. Which value
-       is it? Compare with Exercise
-       :exref:`ex_discrete-diffusion-revealed-together`a as
-       $T \to \infty$.
-    1. Use Jensen's inequality to show that the expression also bounds the
-       negative log-likelihood of the model that draws an order uniformly
-       at random and then samples the tokens in that order.
+       可计算它。
+    1. 求随机顺序先揭示 $U$ 中的位置、
+       接着揭示位置 $i$ 的概率，并断定两个
+       表达式一致。
+    1. 对精确网络，每种顺序都给出相同的值。是哪个值？
+       与当 $T \to \infty$ 时的练习
+       :exref:`ex_discrete-diffusion-revealed-together`a
+       相比较。
+    1. 用 Jensen 不等式证明，该表达式也界定了
+       随机均匀抽取顺序并按该顺序采样词元的模型的
+       负对数似然。
    :exlabel:`ex_discrete-diffusion-order-agnostic`
 
-1. [extended] **A masked diffusion language model.** ●●
-   :citet:`Prabhudesai.Wu.Zadeh.ea.2025` report that masked diffusion
-   models make better use of repeated data than autoregressive models.
-   This problem repeats the data on purpose. Use the character-level
-   windows `d2l.TimeMachine(batch_size=64, num_steps=128,
-   tokenization='char', num_train=100000, num_val=3000)` of
-   :numref:`sec_text-sequence`, whose 100,000 training windows start at
-   the first 100,000 positions of *The Time Machine*; 2,000 updates on
-   minibatches of 64 windows of 128 characters then pass over these
-   positions about 160 times.
-    1. Train the `GPT` of :numref:`sec_gpt` on these windows for 2,000
-       updates with its recipe, `LMOptimizer`, and record its training and
-       validation losses every 200 updates. At which update does the
-       validation loss reach its minimum, and what do the two losses do
-       after it?
-    1. Build the denoiser as a subclass of `d2l.GPT` with `vocab_size + 1`
-       tokens, the last one the mask, and a forward pass that accepts the
-       time and ignores it, as this section's argument allows. (Hint: to
-       drop the causal mask, override the nested class `CausalAttention`
-       and call the framework's fused attention without the mask.) Train
-       it with `masked_loss` and the linear `alpha_bar` of $T = 128$ steps
-       for 2,000 updates.
-    1. Every 200 updates, estimate its bound in bits per character on the
-       validation windows, with several masks per window. Plot it next to
-       the validation loss of `GPT` in bits per character. Compare the
-       best value of each curve and the update at which it is reached.
-       Expect the denoiser's bound to stay well above the loss of `GPT`
-       at every update before `GPT` begins to overfit: the gap is the
-       cost that the scaling studies measure, not a bug.
-    1. Continue training the denoiser to 8,000 updates if its bound still
-       falls at update 2,000. Which model begins to overfit later? How
-       does training on randomly masked windows change what the denoiser
-       can memorize from a window it has seen many times?
-    1. Sample windows with $S \in \{128, 32, 8\}$ steps and compare them
-       with samples of `GPT`. Where do the few-step samples fail? Relate
-       the failures to Exercise
-       :exref:`ex_discrete-diffusion-pairs-revealed`c.
-   :exlabel:`ex_discrete-diffusion-language-model`
+1. [extended] **掩码扩散语言模型。** ●●
+   :citet:`Prabhudesai.Wu.Zadeh.ea.2025` 报告称，
+   掩码扩散模型比自回归模型更好地利用重复数据。
+   本题故意重复数据。使用
+   字符级窗口 `d2l.TimeMachine(batch_size=64, num_steps=128,
+   tokenization='char', num_train=100000, num_val=3000)` 的
+   :numref:`sec_text-sequence`，其 100,000 个训练窗口始于
+   *The Time Machine* 的前 100,000 个位置；此后对 128 字符、
+   64 窗口的小批量进行 2,000 次更新，相当于在这些位置上
+   遍历约 160 次。
+    1. 用 :numref:`sec_gpt` 的配方和 `LMOptimizer` 在这些窗口上
+       训练 `GPT` 2,000 次更新，每 200 次更新记录其训练
+       损失和验证损失。验证损失在哪次更新达到最小？
+       此后两个损失
+       如何变化？
+    1. 把去噪器构建为 `d2l.GPT` 的子类，
+       词表大小为 `vocab_size + 1`（最后一个是掩码），
+       前向传播接受时间并忽略它（本节论证允许这样做）。
+       （提示：要去掉因果掩码，覆盖嵌套类 `CausalAttention`
+       并无掩码地调用框架的融合注意力。）用 `masked_loss`
+       和 $T = 128$ 步的线性 `alpha_bar`
+       训练 2,000 次更新。
+    1. 每 200 次更新，在验证窗口上以每窗口多个掩码
+       估计其界（单位：每字符比特），
+       与 `GPT` 的验证损失（每字符比特）画在一起。
+       找出每条曲线的最优值及达到它的更新次数。
+       预期在 `GPT` 开始过拟合之前，去噪器的界
+       在每次更新都远高于 `GPT` 的损失：这个差距是
+       缩放研究所衡量的代价，而非缺陷。
+    1. 若去噪器的界在第 2,000 次更新时仍在下降，
+       就继续训练到 8,000 次更新。哪个模型更晚开始过拟合？
+       在随机掩码窗口上训练，如何改变去噪器从
+       多次见过的窗口中能记住的内容？
+    1. 用 $S \in \{128, 32, 8\}$ 步采样窗口，
+       与 `GPT` 的样本比较。少步样本在哪里失败？
+       把失败与练习
+       :exref:`ex_discrete-diffusion-pairs-revealed`c
+       联系起来。
 
 [Discussions](https://d2l.discourse.group/t/36825)
 
@@ -1455,18 +1455,18 @@ Discrete diffusion corrupts categorical tokens via row-stochastic transition mat
 ::: {.cover}
 [Dive into Deep Learning · §17.9]{.kicker}
 
-Discrete and Masked Diffusion Models<br>**transition matrices Q_t · absorbing (masking) kernel · weighted cross-entropy ELBO · parallel unmasking & independence error · BERT vs. GPT**
+离散与掩码扩散模型<br>**转移矩阵 Q_t · 吸收（掩码）核 · 带权重的交叉熵 ELBO · 并行解掩与独立性误差 · BERT 与 GPT**
 :::
 :::
 
-::: {.slide title="Why Discrete Tokens Need a Non-Gaussian Corruption"}
-[Motivation]{.kicker}
+::: {.slide title="为什么离散词元需要非高斯破坏"}
+[动机]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **No continuous vector addition:** Adding $0.3\,\boldsymbol\epsilon$ to token index `412` (*"cat"*) is meaningless—categorical IDs have no Euclidean metric structure.
-- **Sequential bottleneck of GPT:** Autoregressive decoding of $L = 1{,}024$ tokens requires $1{,}024$ sequential calls, each a cached pass over one new token.
-- **Discrete diffusion (Austin et al., 2021; Sahoo et al., 2024):** Corrupt tokens into masks $[\textrm{M}]$ via a Markov chain and train a bidirectional denoiser to unmask tokens in parallel.
+- **没有连续的向量加法：** 给词元索引 `412`（*“猫”*）加上 $0.3\,\boldsymbol\epsilon$ 毫无意义——分类 ID 没有欧氏度量结构。
+- **GPT 的顺序瓶颈：** 自回归解码 $L = 1{,}024$ 个词元需要 $1{,}024$ 次顺序调用，每次都是对一个新词元的缓存前向。
+- **离散扩散（Austin 等，2021；Sahoo 等，2024）：** 通过马尔可夫链把词元破坏为掩码 $[\textrm{M}]$，并训练双向去噪器并行解掩词元。
 :::
 
 ::: {.col .fig .big}
@@ -1475,15 +1475,15 @@ Discrete and Masked Diffusion Models<br>**transition matrices Q_t · absorbing (
 :::
 :::
 
-::: {.slide title="Discrete Forward Chains via Transition Matrices"}
-[Markov Chains on a Finite Vocabulary]{.kicker}
+::: {.slide title="通过转移矩阵定义离散前向链"}
+[有限词表上的马尔可夫链]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathrm{Cat}\big(\mathbf{x}_t;\; \mathbf{x}_0\bar{\mathbf{Q}}_t\big), \qquad \bar{\mathbf{Q}}_t = \mathbf{Q}_1\mathbf{Q}_2\cdots\mathbf{Q}_t$$
 
-- **Row-stochastic transitions:** For one-hot row vector $\mathbf{x} \in \{0, 1\}^K$, $[\mathbf{Q}_t]_{ij} = P(i \to j)$ corrupts each position independently.
-- **Exact Bayes posterior:** Given $(\mathbf{x}_0, \mathbf{x}_t)$, the predecessor distribution is an elementwise product ($\odot$) of backward and forward probabilities:
+- **行随机转移：** 对独热行向量 $\mathbf{x} \in \{0, 1\}^K$，$[\mathbf{Q}_t]_{ij} = P(i \to j)$ 独立地破坏每个位置。
+- **精确的贝叶斯后验：** 给定 $(\mathbf{x}_0, \mathbf{x}_t)$，前驱分布是后向概率与前向概率的逐元素乘积（$\odot$）：
   $$q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0) = \mathrm{Cat}\!\left(\frac{\mathbf{x}_t\mathbf{Q}_t^\top \odot \mathbf{x}_0\bar{\mathbf{Q}}_{t-1}}{\mathbf{x}_0\bar{\mathbf{Q}}_t\mathbf{x}_t^\top}\right)$$
 :::
 
@@ -1493,14 +1493,14 @@ $$q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathrm{Cat}\big(\mathbf{x}_t;\; \mathbf{x
 :::
 :::
 
-::: {.slide title="Worked Example: Two-Step Binary Flip Posterior"}
-[Evaluating the Discrete Forward Posterior by Hand]{.kicker}
+::: {.slide title="实例演示：两步二值翻转的后验"}
+[手算离散前向后验]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Symmetric $10\%$ binary flip ($\mathbf{Q}_1 = \mathbf{Q}_2$):** Starting at $\mathbf{x}_0 = (1, 0)$ and observing $\mathbf{x}_2 = (0, 1)$ after two steps means exactly one flip occurred.
-- **Forward prior $\odot$ backward likelihood:** $\mathbf{x}_0\bar{\mathbf{Q}}_1 = (0.9, 0.1)$ and $\mathbf{x}_2\mathbf{Q}_2^\top = (0.1, 0.9)$ multiply elementwise to $(0.09, 0.09)$ with marginal evidence $0.18$.
-- **Normalized posterior $(0.50, 0.50)$:** The single flip is equally likely to have occurred at step 1 ($\mathbf{x}_1 = 1$) or step 2 ($\mathbf{x}_1 = 0$).
+- **对称 $10\%$ 二值翻转（$\mathbf{Q}_1 = \mathbf{Q}_2$）：** 从 $\mathbf{x}_0 = (1, 0)$ 出发，两步后观测到 $\mathbf{x}_2 = (0, 1)$，意味着恰好发生了一次翻转。
+- **前向先验 $\odot$ 后向似然：** $\mathbf{x}_0\bar{\mathbf{Q}}_1 = (0.9, 0.1)$ 与 $\mathbf{x}_2\mathbf{Q}_2^\top = (0.1, 0.9)$ 逐元素相乘得 $(0.09, 0.09)$，边缘证据为 $0.18$。
+- **归一化后验 $(0.50, 0.50)$：** 这一次翻转发生在第 1 步（$\mathbf{x}_1 = 1$）或第 2 步（$\mathbf{x}_1 = 0$）的可能性相同。
 :::
 
 ::: {.col .fig .big}
@@ -1509,18 +1509,18 @@ $$q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathrm{Cat}\big(\mathbf{x}_t;\; \mathbf{x
 :::
 :::
 
-::: {.slide title="The Absorbing (Masking) Kernel"}
-[Noise as Token Erasure]{.kicker}
+::: {.slide title="吸收（掩码）核"}
+[噪声即词元擦除]{.kicker}
 
-On text and discrete image codes, the **absorbing kernel** (Austin et al., 2021) augments the vocabulary with a mask token $[\textrm{M}]$ (index $K$). At step $t$, each unmasked token is independently replaced by $[\textrm{M}]$ with probability $\beta_t$, while masked tokens stay masked forever:
+在文本和离散图像编码上，**吸收核**（Austin 等，2021）给词表增加一个掩码词元 $[\textrm{M}]$（索引 $K$）。在第 $t$ 步，每个未掩码词元以概率 $\beta_t$ 被独立替换为 $[\textrm{M}]$，而已被掩码的词元永远保持掩码：
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{Q}_t = (1 - \beta_t)\,\mathbf{I} + \beta_t\,\mathbf{1}\mathbf{e}_{\textrm{M}}^\top$$
 
-- **Idempotent projection collapse:** Because $\mathbf{P} = \mathbf{1}\mathbf{e}_{\textrm{M}}^\top$ satisfies $\mathbf{P}^2 = \mathbf{P}$, the $t$-step product $\bar{\mathbf{Q}}_t$ collapses analytically with survival probability $\bar\alpha_t = \prod_{s=1}^t (1 - \beta_s)$:
+- **幂等投影的塌缩：** 因为 $\mathbf{P} = \mathbf{1}\mathbf{e}_{\textrm{M}}^\top$ 满足 $\mathbf{P}^2 = \mathbf{P}$，$t$ 步乘积 $\bar{\mathbf{Q}}_t$ 可解析塌缩，存活概率为 $\bar\alpha_t = \prod_{s=1}^t (1 - \beta_s)$：
   $$\bar{\mathbf{Q}}_t = \bar\alpha_t\,\mathbf{I} + (1 - \bar\alpha_t)\,\mathbf{1}\mathbf{e}_{\textrm{M}}^\top$$
-- **Pure-mask terminal state ($\bar\alpha_T = 0$):** At $t = T$, every token is $[\textrm{M}]$ with probability $1$.
+- **纯掩码终态（$\bar\alpha_T = 0$）：** 在 $t = T$ 时，每个词元以概率 $1$ 为 $[\textrm{M}]$。
 :::
 
 ::: {.col .fig}
@@ -1529,15 +1529,15 @@ $$\mathbf{Q}_t = (1 - \beta_t)\,\mathbf{I} + \beta_t\,\mathbf{1}\mathbf{e}_{\tex
 :::
 :::
 
-::: {.slide title="Two-Point Posterior of the Absorbing Chain"}
-[Why Visible Tokens Never Change in Reverse]{.kicker}
+::: {.slide title="吸收链的两点后验"}
+[为何反向过程中可见词元永不改变]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$q\big(\mathbf{x}_{t-1} = \mathbf{x}_0 \,\big|\, [\textrm{M}], \mathbf{x}_0\big) = \frac{\bar\alpha_{t-1} - \bar\alpha_t}{1 - \bar\alpha_t} =: w_t, \quad q\big(\mathbf{x}_{t-1} = [\textrm{M}] \,\big|\, [\textrm{M}], \mathbf{x}_0\big) = 1 - w_t$$
 
-- **If $\mathbf{x}_t^i \neq [\textrm{M}]$ (visible):** Never corrupted, so $\mathbf{x}_{t-1}^i = \mathbf{x}_t^i$ with probability $1$ (revealed tokens are never revised).
-- **If $\mathbf{x}_t^i = [\textrm{M}]$ (masked):** Only two predecessors exist—stay $[\textrm{M}]$ with probability $1 - w_t$, or unmask $\mathbf{x}_{t-1}^i \sim p_{\boldsymbol\theta}(\cdot \mid \mathbf{x}_t)$ with probability $w_t$.
+- **若 $\mathbf{x}_t^i \neq [\textrm{M}]$（可见）：** 从未被破坏，故 $\mathbf{x}_{t-1}^i = \mathbf{x}_t^i$ 的概率为 $1$（已揭示的词元不会被修改）。
+- **若 $\mathbf{x}_t^i = [\textrm{M}]$（被掩码）：** 只有两个前驱——以概率 $1 - w_t$ 保持 $[\textrm{M}]$，或以概率 $w_t$ 解掩为 $\mathbf{x}_{t-1}^i \sim p_{\boldsymbol\theta}(\cdot \mid \mathbf{x}_t)$。
 :::
 
 ::: {.col .fig}
@@ -1546,15 +1546,15 @@ $$q\big(\mathbf{x}_{t-1} = \mathbf{x}_0 \,\big|\, [\textrm{M}], \mathbf{x}_0\big
 :::
 :::
 
-::: {.slide title="The Masked Diffusion ELBO Is Weighted Cross-Entropy"}
-[Simplifying the Variational Bound (Sahoo et al., 2024; Shi et al., 2024)]{.kicker}
+::: {.slide title="掩码扩散 ELBO 即带权重的交叉熵"}
+[简化变分界（Sahoo 等，2024；Shi 等，2024）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$L_{\textrm{VLB}}(\mathbf{x}_0) = \sum_{t=1}^T w_t\;\mathbb{E}_{q(\mathbf{x}_t \mid \mathbf{x}_0)}\!\left[\sum_{i \,:\, \mathbf{x}_t^i = [\textrm{M}]} -\log p_{\boldsymbol\theta}\big(\mathbf{x}_0^i \mid \mathbf{x}_t\big)\right]$$
 
-- **Exact cancellation inside $D_{\textrm{KL}}$:** Unmasked divergences vanish ($0$), while $(1-w_t)\log\frac{1-w_t}{1-w_t} = 0$ leaves $-w_t\log p_{\boldsymbol\theta}(\mathbf{x}_0^i \mid \mathbf{x}_t)$ on masked sites.
-- **Linear schedule ($\bar\alpha_t = 1 - t/T$):** A fraction $t/T$ of tokens are masked with weight $w_t = 1/t$, giving constant expected weighted mask count $L/T$ at every step.
+- **$D_{\textrm{KL}}$ 内部的精确抵消：** 未掩码处的散度消失（$0$），而 $(1-w_t)\log\frac{1-w_t}{1-w_t} = 0$ 在掩码位置上留下 $-w_t\log p_{\boldsymbol\theta}(\mathbf{x}_0^i \mid \mathbf{x}_t)$。
+- **线性调度（$\bar\alpha_t = 1 - t/T$）：** 比例 $t/T$ 的词元被掩码，权重 $w_t = 1/t$，因此每步期望加权掩码数恒为 $L/T$。
 :::
 
 ::: {.col .fig}
@@ -1563,15 +1563,15 @@ $$L_{\textrm{VLB}}(\mathbf{x}_0) = \sum_{t=1}^T w_t\;\mathbb{E}_{q(\mathbf{x}_t 
 :::
 :::
 
-::: {.slide title="Schedule Invariance and Time-Agnostic Optimality"}
-[Continuous-Time CTMC Limit (T → ∞)]{.kicker}
+::: {.slide title="调度不变性与时间无关的最优性"}
+[连续时间 CTMC 极限（T → ∞）]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$L_{\textrm{VLB}}(\mathbf{x}_0) \xrightarrow{T \to \infty} \int_0^1 \frac{-\bar\alpha'(\tau)}{1 - \bar\alpha(\tau)}\,\mathbb{E}\big[\ell(\mathbf{x}_0, \mathbf{x}_\tau)\big]\,d\tau = \int_0^1 \frac{1}{u}\,\mathbb{E}_u\big[\ell(\mathbf{x}_0, \mathbf{x})\big]\,du$$
 
-- **Schedule invariance:** Changing variables to the masking rate $u(\tau) = 1 - \bar\alpha(\tau) \in [0, 1]$ eliminates the schedule $\bar\alpha(\tau)$ completely.
-- **Time-agnostic optimality (Ou et al., 2025):** Once $\mathbf{x}_t$ reveals which positions are masked, the step index $t$ carries zero extra information about $\mathbf{x}_0$, so $p^\star(\mathbf{x}_0^i \mid \mathbf{x}_t)$ does not need $t$.
+- **调度不变性：** 换元到掩码率 $u(\tau) = 1 - \bar\alpha(\tau) \in [0, 1]$ 后，调度 $\bar\alpha(\tau)$ 完全消失。
+- **时间无关最优性（Ou 等，2025）：** 一旦 $\mathbf{x}_t$ 显示哪些位置被掩码，步号 $t$ 对 $\mathbf{x}_0$ 就不再携带额外信息，故 $p^\star(\mathbf{x}_0^i \mid \mathbf{x}_t)$ 不需要 $t$。
 :::
 
 ::: {.col .fig}
@@ -1580,25 +1580,25 @@ $$L_{\textrm{VLB}}(\mathbf{x}_0) \xrightarrow{T \to \infty} \int_0^1 \frac{-\bar
 :::
 :::
 
-::: {.slide title="Implementing the Masked Diffusion Loss and Sampler"}
-[Vectorized Cross-Entropy and Jump Unmasking]{.kicker}
+::: {.slide title="实现掩码扩散损失与采样器"}
+[向量化交叉熵与跳跃解掩]{.kicker}
 
-Because composing absorbing kernels yields another absorbing kernel, `unmask` can jump across any coarse grid $T = t_0 > t_1 > \cdots > t_S = 0$ in $S$ evaluations by revealing each masked token with probability $(\bar\alpha_s - \bar\alpha_t)/(1 - \bar\alpha_t)$:
+由于复合吸收核仍得到吸收核，`unmask` 可以在 $S$ 次求值中跨越任意粗网格 $T = t_0 > t_1 > \cdots > t_S = 0$，以概率 $(\bar\alpha_s - \bar\alpha_t)/(1 - \bar\alpha_t)$ 揭示每个被掩码词元：
 
 @discrete-diffusion-a-weighted-cross-entropy
 
-- **Telescoping reveal probabilities:** Across $S$ jumps, each position $i$ is unmasked in jump $k$ with probability $\Delta_k = \bar\alpha_{t_{k+1}} - \bar\alpha_{t_k}$ ($1/S$ on an even linear grid), independently of all other positions.
+- **揭示概率的连锁相消：** 跨越 $S$ 次跳跃，每个位置 $i$ 在跳跃 $k$ 中以概率 $\Delta_k = \bar\alpha_{t_{k+1}} - \bar\alpha_{t_k}$（等间隔线性网格上为 $1/S$）被解掩，且与其他所有位置独立。
 :::
 
-::: {.slide title="The Parallel Independence Error on Two Tokens"}
-[Analytical Derivation on the Quantized 32×32 Mixture]{.kicker}
+::: {.slide title="两个词元上的并行独立性误差"}
+[量化 32×32 混合上的解析推导]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$q_S = \left(1 - \frac{1}{S}\right)p + \frac{1}{S}\,p^1 \otimes p^2 \quad \Longrightarrow \quad \mathrm{TV}(q_S, p) = \frac{\mathrm{TV}(p^1 \otimes p^2, p)}{S} = \frac{0.314}{S}$$
 
-- **Sequential reveal (prob $1 - 1/S$):** $X^1$ and $X^2$ unmask in different jumps (marginal then conditional), drawing an exact sample from $p$.
-- **Simultaneous collision (prob $S \cdot (1/S)^2 = 1/S$):** Both unmask in the same jump from $([\textrm{M}], [\textrm{M}])$, drawing independently from $p^1 \otimes p^2$ and creating phantom modes.
+- **顺序揭示（概率 $1 - 1/S$）：** $X^1$ 与 $X^2$ 在不同跳跃中解掩（先边际后条件），从 $p$ 抽出精确样本。
+- **同时碰撞（概率 $S \cdot (1/S)^2 = 1/S$）：** 两者在同一次跳跃中从 $([\textrm{M}], [\textrm{M}])$ 解掩，独立地从 $p^1 \otimes p^2$ 抽取，产生幽灵模式。
 :::
 
 ::: {.col .fig}
@@ -1607,49 +1607,49 @@ $$q_S = \left(1 - \frac{1}{S}\right)p + \frac{1}{S}\,p^1 \otimes p^2 \quad \Long
 :::
 :::
 
-::: {.slide title="Phantom Modes in the Product of Marginals"}
-[Verifying the 0.314 / S Total Variation Law]{.kicker}
+::: {.slide title="边际乘积中的幽灵模式"}
+[验证 0.314 / S 的全变差定律]{.kicker}
 
-Because two of our three Gaussian modes share the same vertical mean ($y = -1.5$), the marginal $p^1$ has $3$ peaks while $p^2$ has $2$ peaks—so the independent product $p^1 \otimes p^2$ creates **$3 \times 2 = 6$ blobs** ($3$ real modes + $3$ phantom modes carrying $0.32$ of the mass):
+因为三个高斯模式中有两个共享相同的纵向均值（$y = -1.5$），边际 $p^1$ 有 $3$ 个峰而 $p^2$ 有 $2$ 个峰——因此独立乘积 $p^1 \otimes p^2$ 产生 **$3 \times 2 = 6$ 个团块**（$3$ 个真实模式 + $3$ 个携带 $0.32$ 质量的幽灵模式）：
 
 @!discrete-diffusion-parallel-reveals-and-the-independence-error-2
 :::
 
-::: {.slide title="Random Order vs. Confidence-Ordered Remasking"}
-[Why MaskGIT / LLaDA Confidence Ordering Seeks Modes]{.kicker}
+::: {.slide title="随机顺序 vs. 按置信度重掩码"}
+[为何 MaskGIT / LLaDA 的置信度排序会追逐模式]{.kicker}
 
-In practice, MaskGIT (Chang et al., 2022) and LLaDA (Nie et al., 2025) draw candidate tokens at all masked sites and **keep the most confident draw** (highest predicted marginal probability), remasking the rest. Testing this on our exact 2-token table reveals a hidden bias:
+实践中，MaskGIT（Chang 等，2022）与 LLaDA（Nie 等，2025）在所有被掩码位置抽取候选词元，并**保留置信度最高的抽取**（预测边际概率最高者），其余重新掩码。在我们精确的二词元表格上测试，揭示出一种隐藏偏差：
 
 @!discrete-diffusion-diffusion-language-models-in-practice
 
-- **Fixed order (1 token/step):** Zero independence error ($\mathrm{TV} = 0.000$), recovering the exact entropy $4.840$ nats and mode weights $[0.500, 0.300, 0.200]$.
-- **Confidence remasking ($\mathrm{TV} = 0.179$, worse than 2 random jumps at $0.157$):** Because draws from the lightest mode ($\pi_3 = 0.20$) have lower marginal probability, they lose the confidence contest and get overwritten—collapsing mode 3's weight from **$0.200$ to $0.072$** and dropping entropy to $4.41$ nats.
+- **固定顺序（每步 1 个词元）：** 独立性误差为零（$\mathrm{TV} = 0.000$），恢复精确熵 $4.840$ nat 及模式权重 $[0.500, 0.300, 0.200]$。
+- **置信度重掩码（$\mathrm{TV} = 0.179$，差于两次随机跳跃的 $0.157$）：** 来自最轻模式（$\pi_3 = 0.20$）的抽取边际概率较低，在置信度比拼中落败而被覆盖——模式 3 的权重从 **$0.200$ 塌缩到 $0.072$**，熵降至 $4.41$ nat。
 :::
 
-::: {.slide title="The ELBO Floor of Any Factorized Denoiser"}
-[Why Finite-T Discrete ELBO Exceeds True Entropy by I / T]{.kicker}
+::: {.slide title="任意分解式去噪器的 ELBO 下界"}
+[为何有限 T 的离散 ELBO 比真实熵高出 I / T]{.kicker}
 
-We train `MaskedMLP` ($K = 32, T = 32$) for $6{,}000$ updates on quantized mixture pairs and evaluate the exact discrete ELBO summed over all $T = 32$ steps and mask patterns:
+我们在量化混合词元对上训练 `MaskedMLP`（$K = 32, T = 32$）$6{,}000$ 次更新，并对全部 $T = 32$ 步及掩码模式求和，评估精确离散 ELBO：
 
 @!discrete-diffusion-the-quantized-mixture-3
 
-- **Analytical derivation of the $H(X^1, X^2) + I(X^1; X^2)/T$ floor:**
-  - When $X^1$ and $X^2$ are unmasked at different steps (probability $1 - 1/T$), their expected cross-entropy is $H(X^1) + H(X^2 \mid X^1) = H(X^1, X^2)$.
-  - When both are unmasked in the same step (probability $1/T$), predicting them independently from $([\textrm{M}], [\textrm{M}])$ costs $H(X^1) + H(X^2) = H(X^1, X^2) + I(X^1; X^2)$.
-  - Thus no factorized reverse network can score below $H + I/T = 4.840 + 0.479/32 = \mathbf{4.855\text{ nats}}$ (our trained MLP hits **$4.856\text{ nats}$**, within $0.001$ nats of the theoretical floor).
+- **$H(X^1, X^2) + I(X^1; X^2)/T$ 下界的解析推导：**
+  - 当 $X^1$ 与 $X^2$ 在不同步解掩（概率 $1 - 1/T$），其期望交叉熵为 $H(X^1) + H(X^2 \mid X^1) = H(X^1, X^2)$。
+  - 当两者在同一步解掩（概率 $1/T$），从 $([\textrm{M}], [\textrm{M}])$ 独立预测它们的代价为 $H(X^1) + H(X^2) = H(X^1, X^2) + I(X^1; X^2)$。
+  - 因此没有任何分解式反向网络能低于 $H + I/T = 4.840 + 0.479/32 = \mathbf{4.855\text{ nats}}$（我们训练的 MLP 达到 **$4.856\text{ nats}$**，距理论下界不到 $0.001$ nat）。
 :::
 
-::: {.slide title="Trained vs. Exact Unmasking Across Step Budgets"}
-[Separating Parallel Independence Error from Network Error]{.kicker}
+::: {.slide title="不同步数预算下训练与精确解掩的对比"}
+[把并行独立性误差与网络误差分开]{.kicker}
 
-Summing the exact output distribution of `unmask` for our trained `pair_model` vs. the exact table oracle across $S \in \{32, 8, 2, 1\}$ steps separates the $1/S$ parallel error from the network's approximation error:
+把训练好的 `pair_model` 与精确表格神谕在 $S \in \{32, 8, 2, 1\}$ 步上的 `unmask` 精确输出分布求和对比，可把 $1/S$ 并行误差与网络的逼近误差分开：
 
 ::: {.cols .vc}
 ::: {.col}
 @!discrete-diffusion-the-quantized-mixture-1
 
-- **1 step ($\mathrm{TV} = 0.315$):** Dominated entirely by the parallel independence error ($0.314$); the scatter plot visibly populates the **three phantom modes** where mode columns and rows cross.
-- **32 steps ($\mathrm{TV} = 0.020$):** Parallel error drops $32\times$ to $0.010$, leaving the network's fixed $\approx 0.010$ approximation error.
+- **1 步（$\mathrm{TV} = 0.315$）：** 完全由并行独立性误差主导（$0.314$）；散点图明显填满了模式列与模式行相交处的**三个幽灵模式**。
+- **32 步（$\mathrm{TV} = 0.020$）：** 并行误差下降 $32\times$ 至 $0.010$，剩下网络固有的 $\approx 0.010$ 逼近误差。
 :::
 
 ::: {.col .fig}
@@ -1658,17 +1658,17 @@ Summing the exact output distribution of `unmask` for our trained `pair_model` v
 :::
 :::
 
-::: {.slide title="Scaling to 784-Token Binary Fashion-MNIST Garments"}
-[Bits-per-Pixel Bound and 100-Step Unmasking]{.kicker}
+::: {.slide title="扩展到 784 词元的二值 Fashion-MNIST 衣物"}
+[每像素比特界与 100 步解掩]{.kicker}
 
-Thresholding Fashion-MNIST to binary pixels $\{0, 1\}$ with mask token $[\textrm{M}] = 2$ turns each image into $L = 784$ tokens. We train a 3-channel-in, 2-channel-out `MaskedUNet` ($T = 100$) for $6{,}000$ updates:
+把 Fashion-MNIST 二值化为像素 $\{0, 1\}$、掩码词元 $[\textrm{M}] = 2$ 后，每张图像成为 $L = 784$ 个词元。我们训练一个 3 通道输入、2 通道输出的 `MaskedUNet`（$T = 100$）$6{,}000$ 次更新：
 
 ::: {.cols .vc}
 ::: {.col}
 @!discrete-diffusion-images-as-binary-tokens-3
 
-- **$4\times$ compression over independent pixels:** The variational bound reaches **$\approx 0.170\text{ bits/pixel}$** ($\approx 133$ bits per garment image) vs. $0.702\text{ bits/pixel}$ ($\approx 550$ bits) for independent pixel marginals.
-- **100-step generation ($\approx 8$ pixels unmasked per jump):** Produces coherent binary garment silhouettes.
+- **相对独立像素的 $4\times$ 压缩：** 变分界达到 **$\approx 0.170\text{ bits/pixel}$**（每张衣物图像约 $133$ 比特），而独立像素边际为 $0.702\text{ bits/pixel}$（约 $550$ 比特）。
+- **100 步生成（每次跳跃解掩 $\approx 8$ 个像素）：** 产生连贯的二值衣物轮廓。
 :::
 
 ::: {.col .fig}
@@ -1677,17 +1677,17 @@ Thresholding Fashion-MNIST to binary pixels $\{0, 1\}$ with mask token $[\textrm
 :::
 :::
 
-::: {.slide title="Diagnosing Parallel Unmasking Failure on Images"}
-[Why 4 Jumps Shatter Garments into Speckles]{.kicker}
+::: {.slide title="诊断图像上并行解掩的失败"}
+[为何 4 次跳跃把衣物打散成斑点]{.kicker}
 
-Unmasking $L = 784$ binary pixels in $S = 4$ jumps ($\approx 196$ per jump) vs. $S = 100$ or $784$ jumps ($\approx 1$ per jump):
+把 $L = 784$ 个二值像素在 $S = 4$ 次跳跃（每次 $\approx 196$ 个）中解掩，对比 $S = 100$ 或 $784$ 次（每次 $\approx 1$ 个）：
 
 ::: {.cols .vc}
 ::: {.col}
 @!discrete-diffusion-images-as-binary-tokens-7
 
-- **4 steps ($9\times$ more speckles than real data):** In jump 1, $\approx 196$ pixels are drawn independently from the all-mask marginal, creating uncorrelated salt-and-pepper noise that subsequent jumps cannot erase.
-- **100 vs. 784 steps ($10\,\mathrm{SE}$ drop in speckles):** Refining from $100$ to $784$ steps eliminates $70\%$ of the excess speckles using the *exact same trained U-Net*—proving the 100-step artifacts were parallel independence error.
+- **4 步（斑点比真实数据多 $9\times$）：** 第一次跳跃从全掩码边际独立抽取 $\approx 196$ 个像素，产生后续跳跃无法抹去的不相关椒盐噪声。
+- **100 步 vs. 784 步（斑点下降 $10\,\mathrm{SE}$）：** 用*完全相同的已训练 U-Net*，从 $100$ 步细化到 $784$ 步消除了 $70\%$ 的多余斑点——证明 100 步的伪影是并行独立性误差。
 :::
 
 ::: {.col .fig}
@@ -1696,14 +1696,14 @@ Unmasking $L = 784$ binary pixels in $S = 4$ jumps ($\approx 196$ per jump) vs. 
 :::
 :::
 
-::: {.slide title="Unifying GPT, Order-Agnostic AR, and BERT"}
-[Sequence Models as Special Cases of Masked Diffusion]{.kicker}
+::: {.slide title="统一 GPT、顺序无关自回归与 BERT"}
+[序列模型作为掩码扩散的特例]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Autoregressive (GPT) & Order-Agnostic AR:** Unmask $1$ token/call ($L$ calls total, $\mathrm{TV} = 0$) along either a causal left-to-right prefix or a random permutation $\sigma$ trained across $u \sim U(0, 1)$ with weight $1/u$.
-- **Masked Diffusion LM (MDLM / LLaDA):** Trained across $u \sim U(0, 1)$ with weight $1/u$, but reveals $\approx L/S$ tokens/call in parallel—trading $\propto 1/S$ independence error for $L/S\times$ fewer sequential calls (each a full pass over all $L$ positions, with no KV cache).
-- **Masked LM (BERT):** Single fixed masking slice $u = 0.15$; cannot generate from the $u = 1.0$ all-mask start.
+- **自回归（GPT）与顺序无关自回归：** 每次调用解掩 $1$ 个词元（共 $L$ 次，$\mathrm{TV} = 0$），沿因果从左到右前缀或随机排列 $\sigma$，以权重 $1/u$ 在 $u \sim U(0, 1)$ 上训练。
+- **掩码扩散语言模型（MDLM / LLaDA）：** 以权重 $1/u$ 在 $u \sim U(0, 1)$ 上训练，但每次调用并行揭示 $\approx L/S$ 个词元——用 $\propto 1/S$ 的独立性误差换取顺序调用次数减少 $L/S\times$（每次调用都是对全部 $L$ 个位置的完整一遍，没有 KV 缓存）。
+- **掩码语言模型（BERT）：** 单一固定掩码切片 $u = 0.15$；无法从 $u = 1.0$ 的全掩码起点生成。
 :::
 
 ::: {.col .fig .big}
@@ -1712,56 +1712,56 @@ Unmasking $L = 784$ binary pixels in $S = 4$ jumps ($\approx 196$ per jump) vs. 
 :::
 :::
 
-::: {.slide title="Chapter §{num:chap_diffusion} in Retrospect: Strengths and Open Frontiers"}
-[Comparing Diffusion & Flow Models Across the Design Space]{.kicker}
+::: {.slide title="本章 §{num:chap_diffusion} 回顾：优势与开放前沿"}
+[在设计空间里比较扩散模型与流模型]{.kicker}
 
-Across all nine sections, one principle drove every continuous and discrete generator—**regress onto the clean point across all corruption levels, then integrate backward from pure noise/mask**:
+在全部九节中，有一个原则驱动着每一个连续与离散生成器——**在所有破坏等级上回归干净点，然后从纯噪声/掩码反向积分**：
 
-| Generative Capability | How Diffusion / Flow Matching Achieves It | Inherent Engineering Trade-Off & Open Frontier |
+| 生成能力 | 扩散 / 流匹配如何实现 | 固有的工程权衡与开放前沿 |
 | :--- | :--- | :--- |
-| **Stable single-network training** | Least-squares regression onto $\hat{\mathbf{x}}_0, \hat{\boldsymbol\epsilon}, \mathbf{u}_t$, or $\log p(\mathbf{x}_0^i \mid \mathbf{x}_t)$ | Eliminates GAN minimax instability, but requires multi-step integration at inference |
-| **Exact likelihoods & mode coverage** | Continuous ELBO ($w(\lambda) \equiv 1$) and ODE change of variables | Best likelihood weighting ($w \equiv 1$) differs from best perceptual sample weighting ($e^{-\lambda/2}$) |
-| **Fast $20$–$50$ step ODE sampling** | Deterministic DDIM, 2nd-order Heun, and multistep solvers | Still $20$–$50\times$ slower than 1-step generators without secondary flow-map distillation |
-| **High-resolution scaling ($512^2+$)** | Latent diffusion (VAE) + `adaLN-Zero` Diffusion Transformers | Adds a two-stage pipeline where autoencoder modelability bottlenecks sample FD |
-| **Parallel discrete token generation** | Absorbing masked diffusion ($w_t = (\bar\alpha_{t-1}-\bar\alpha_t)/(1-\bar\alpha_t)$) | Simultaneous reveals incur $\propto 1/S$ independence error and cannot revise committed tokens |
+| **稳定的单网络训练** | 对 $\hat{\mathbf{x}}_0, \hat{\boldsymbol\epsilon}, \mathbf{u}_t$ 或 $\log p(\mathbf{x}_0^i \mid \mathbf{x}_t)$ 作最小二乘回归 | 消除了 GAN 的极小极大不稳定性，但推理时需要多步积分 |
+| **精确似然与模式覆盖** | 连续 ELBO（$w(\lambda) \equiv 1$）与 ODE 变量替换 | 最佳似然权重（$w \equiv 1$）不同于最佳感知样本权重（$e^{-\lambda/2}$） |
+| **快速的 $20$–$50$ 步 ODE 采样** | 确定性 DDIM、二阶 Heun 与多步求解器 | 若不进行二次流映射蒸馏，仍比单步生成器慢 $20$–$50\times$ |
+| **高分辨率扩展（$512^2+$）** | 潜扩散（VAE）+ `adaLN-Zero` Diffusion Transformer | 增加两阶段流水线，自编码器的可建模性成为样本 FD 的瓶颈 |
+| **并行离散词元生成** | 吸收掩码扩散（$w_t = (\bar\alpha_{t-1}-\bar\alpha_t)/(1-\bar\alpha_t)$） | 同时揭示带来 $\propto 1/S$ 的独立性误差，且无法修改已写出的词元 |
 :::
 
-::: {.slide title="Concept Check: Absorbing Posteriors & Parallel Error"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：吸收后验与并行误差"}
+[检查你的理解]{.kicker}
 
-Test your mastery of discrete and masked diffusion mechanics:
+检验你对离散与掩码扩散机制的掌握：
 
-1. **Absorbing vs. uniform kernel visibility:** Under a uniform corruption kernel $\mathbf{Q}_t = (1 - \beta_t)\mathbf{I} + (\beta_t/K)\mathbf{1}\mathbf{1}^\top$, every token value has positive posterior probability even at unmasked positions. What question must a network answer at every visible token under the uniform kernel that it never has to answer under the absorbing kernel?
-2. **Linear-schedule ELBO weights:** For a pair of tokens ($L = 2$) under a linear schedule $\bar\alpha_t = 1 - t/T$ with $T = 32$ steps, what are the step weights $w_1$ and $w_{32}$, and what is the expected weighted count of masked tokens at any step $t$?
+1. **吸收核 vs. 均匀核的可见性：** 在均匀破坏核 $\mathbf{Q}_t = (1 - \beta_t)\mathbf{I} + (\beta_t/K)\mathbf{1}\mathbf{1}^\top$ 下，即使未掩码位置，每个词元取值都有正后验概率。在均匀核下，网络必须在每个可见词元上回答一个在吸收核下永远无需回答的问题，是什么？
+2. **线性调度的 ELBO 权重：** 对两个词元（$L = 2$），在线性调度 $\bar\alpha_t = 1 - t/T$、$T = 32$ 步下，各步权重 $w_1$ 和 $w_{32}$ 是多少？任意步 $t$ 的期望加权掩码词元数是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Under the uniform kernel, the network must infer **whether each visible token is genuine clean data or was randomly resampled by noise**; under the absorbing kernel, any visible token ($\neq [\textrm{M}]$) is guaranteed to be $100\%$ clean.
-2. Since $w_t = 1/t$, we have **$w_1 = 1$** and **$w_{32} = 1/32$**. At step $t$, the expected number of masked tokens is $L(t/T) = 2t/32$, so the expected weighted count is $(2t/32) \cdot (1/t) = \mathbf{1/16 = L/T}$ at every step $t$.
+1. 在均匀核下，网络必须推断**每个可见词元是真正的干净数据，还是被噪声随机重采样所得**；在吸收核下，任何可见词元（$\neq [\textrm{M}]$）都保证是 $100\%$ 干净的。
+2. 由于 $w_t = 1/t$，有 **$w_1 = 1$**、**$w_{32} = 1/32$**。在第 $t$ 步，期望掩码词元数为 $L(t/T) = 2t/32$，故期望加权数为 $(2t/32) \cdot (1/t) = \mathbf{1/16 = L/T}$，对每一步 $t$ 都成立。
 :::
 :::
 
-::: {.slide title="Concept Check: Absorbing Posteriors & Parallel Error (cont.)"}
-[Check Your Understanding]{.kicker}
+::: {.slide title="概念检查：吸收后验与并行误差（续）"}
+[检查你的理解]{.kicker}
 
-3. **Splitting parallel error from network error:** On our quantized mixture pair, an exact oracle sampler has total variation error $0.314 / S$, while our trained `pair_model` has $\mathrm{TV} = 0.020$ at $S = 32$ steps. Will increasing the sampler budget to $S = 1{,}024$ steps push the trained network's TV error below $0.005$?
+3. **把并行误差与网络误差分开：** 在我们的量化混合词元对上，精确神谕采样器的全变差误差为 $0.314 / S$，而训练好的 `pair_model` 在 $S = 32$ 步时 $\mathrm{TV} = 0.020$。把采样器预算提高到 $S = 1{,}024$ 步，能否让训练网络的 TV 误差降到 $0.005$ 以下？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answer:**
+**答案：**
 
-3. **No:** At $S = 32$, the parallel independence error is $0.314/32 \approx 0.010$ and the trained network's own conditional approximation error is $\approx 0.010$. Taking $S = 1{,}024$ eliminates the $0.314/S$ term, but the $\approx 0.010$ network error remains fixed regardless of step count.
+3. **不能：** 在 $S = 32$ 时，并行独立性误差为 $0.314/32 \approx 0.010$，训练网络自身的条件逼近误差也 $\approx 0.010$。取 $S = 1{,}024$ 消除了 $0.314/S$ 项，但 $\approx 0.010$ 的网络误差不随步数变化。
 :::
 :::
 
-::: {.slide title="Summary: Discrete and Masked Diffusion Models"}
-[Key Takeaways]{.kicker}
+::: {.slide title="小结：离散与掩码扩散模型"}
+[关键要点]{.kicker}
 
-| Concept / Formula | Mathematical Expression | Key Property / Scaling | Role in Discrete Diffusion |
+| 概念 / 公式 | 数学表达 | 关键性质 / 缩放 | 在离散扩散中的作用 |
 | :--- | :--- | :--- | :--- |
-| **Absorbing Forward Chain** | $\bar{\mathbf{Q}}_t = \bar\alpha_t\mathbf{I} + (1 - \bar\alpha_t)\mathbf{1}\mathbf{e}_{\textrm{M}}^\top$ | Token survives $t$ steps with prob $\bar\alpha_t = \prod_{s \le t}(1-\beta_s)$ | Maps any sequence to all-mask $[\textrm{M}]^L$ at $\bar\alpha_T = 0$ |
-| **Absorbing Step Posterior** | $q(\mathbf{x}_{t-1} = \mathbf{x}_0 \mid [\textrm{M}], \mathbf{x}_0) = w_t = \frac{\bar\alpha_{t-1}-\bar\alpha_t}{1-\bar\alpha_t}$ | Unmasked tokens copy ($\mathbf{x}_t$); masks revert with prob $w_t$ | Concentrates all KL divergence onto masked positions |
-| **Masked Diffusion ELBO** | $\sum_{t=1}^T w_t\,\mathbb{E}_q\!\big[\sum_{i:\mathbf{x}_t^i=[\textrm{M}]} -\log p_{\boldsymbol\theta}(\mathbf{x}_0^i \mid \mathbf{x}_t)\big]$ | Continuous limit $\int_0^1 \frac{1}{u}\mathbb{E}_u[\ell]\,du$; $w_t = 1/t$ if linear | Schedule-invariant bound; optimal predictor is time-agnostic |
-| **Factorized ELBO Floor** | $H(X^1, X^2) + \frac{1}{T}I(X^1; X^2)$ | Excess over entropy vanishes as $1/T \to 0$ | Trained 2-token MLP matches theoretical floor within $0.001$ nats |
-| **Parallel Independence Error** | $q_S = (1 - \frac{1}{S})p + \frac{1}{S}p^1 \otimes p^2$ | $\mathrm{TV}(q_S, p) = \mathrm{TV}(p^1 \otimes p^2, p)/S \propto 1/S$ | Simultaneous reveals draw from product of marginals (speckles/phantoms) |
+| **吸收前向链** | $\bar{\mathbf{Q}}_t = \bar\alpha_t\mathbf{I} + (1 - \bar\alpha_t)\mathbf{1}\mathbf{e}_{\textrm{M}}^\top$ | 词元以概率 $\bar\alpha_t = \prod_{s \le t}(1-\beta_s)$ 存活 $t$ 步 | 当 $\bar\alpha_T = 0$ 时把任意序列映为全掩码 $[\textrm{M}]^L$ |
+| **吸收单步后验** | $q(\mathbf{x}_{t-1} = \mathbf{x}_0 \mid [\textrm{M}], \mathbf{x}_0) = w_t = \frac{\bar\alpha_{t-1}-\bar\alpha_t}{1-\bar\alpha_t}$ | 未掩码词元照抄（$\mathbf{x}_t$）；掩码以概率 $w_t$ 恢复 | 把全部 KL 散度集中到掩码位置 |
+| **掩码扩散 ELBO** | $\sum_{t=1}^T w_t\,\mathbb{E}_q\!\big[\sum_{i:\mathbf{x}_t^i=[\textrm{M}]} -\log p_{\boldsymbol\theta}(\mathbf{x}_0^i \mid \mathbf{x}_t)\big]$ | 连续极限 $\int_0^1 \frac{1}{u}\mathbb{E}_u[\ell]\,du$；线性时 $w_t = 1/t$ | 调度无关的界；最优预测器与时间无关 |
+| **分解式 ELBO 下界** | $H(X^1, X^2) + \frac{1}{T}I(X^1; X^2)$ | 超出熵的部分随 $1/T \to 0$ 消失 | 训练的二词元 MLP 与理论下界相差不到 $0.001$ nat |
+| **并行独立性误差** | $q_S = (1 - \frac{1}{S})p + \frac{1}{S}p^1 \otimes p^2$ | $\mathrm{TV}(q_S, p) = \mathrm{TV}(p^1 \otimes p^2, p)/S \propto 1/S$ | 同时揭示从边际乘积抽取（斑点 / 幽灵模式） |
 :::
