@@ -1,13 +1,13 @@
-# Information Theory and Divergences
+# 深入信息论
 :label:`chap_mdl-information-theory`
 
-Most models in this book are trained by minimizing a cross-entropy loss: it turns the informal goal of assigning high probability to observed outcomes into a smooth objective for gradient descent. Yet what does that loss number actually measure? When a language model reports 1.2 nats per character, how low could it possibly go, and what are we comparing when we replace cross-entropy with the KL penalty of a variational autoencoder or the critic of a generative adversarial network?
+本书中的大多数模型都是通过最小化交叉熵损失来训练的：它把"给观测到的结果赋予高概率"这一非正式目标，转化为一个可用于梯度下降的平滑目标函数。然而这个损失数值究竟度量了什么？当一个语言模型报告每字符 1.2 nats 时，它最低能降到多少？当我们把交叉熵替换为变分自编码器的 KL 惩罚项或生成对抗网络的判别器时，我们比较的又是什么？
 
-Claude Shannon answered these questions in 1948 while asking how efficiently a message can cross a noisy line. His measure of unpredictability, *entropy*, sets the hard floor below which no model's cross-entropy can fall (:numref:`subsec_info_theory_basics`). Three consequences run throughout deep learning. First, cross-entropy exceeds data entropy by the *KL divergence* from data to model, vanishing only when the two match. Second, a model's total loss in bits is literally a compressed file size up to two overhead bits, giving language-model perplexity (:numref:`subsec_perplexity`) a direct operational meaning. Third, learned critics provide only lower bounds on divergences and shared information: in contrastive learning, identifying one partner among $N$ candidates certifies at most $\log N$ nats, and weak adversarial critics (:numref:`sec_gan_objectives`) can make distant distributions appear close.
+Claude Shannon 在 1948 年回答了这些问题，当时他正在思考一条消息能以多高的效率穿过一条有噪声的线路。他提出的不可预测性度量——*熵*（entropy）——设定了一个硬性下界，任何模型的交叉熵都不会低于它（:numref:`subsec_info_theory_basics`）。三条推论贯穿整个深度学习。第一，交叉熵超出数据熵的部分等于数据到模型的*KL 散度*（KL divergence），只有当二者完全一致时才消失。第二，以比特计的模型总损失实际上就是一个压缩文件的大小（最多相差两个开销比特），这为语言模型的困惑度（:numref:`subsec_perplexity`）赋予了直接的操作性含义。第三，学习到的判别器只能给出散度和互信息的下界：在对比学习中，从 $N$ 个候选中识别出一个配对至多能证明 $\log N$ nats 的信息，而弱对抗判别器（:numref:`sec_gan_objectives`）可以让相距甚远的分布显得很接近。
 
-The chapter unfolds in three parts. The first develops entropy and cross-entropy (:numref:`sec_mdl-information_theory`) and connects log-loss directly to lossless compression and perplexity (:numref:`sec_mdl-coding-compression`). The second addresses a critical failure of density-ratio divergences (:numref:`sec_mdl-divergences-distances`): whenever model samples fail to overlap the data, KL diverges and bounded $f$-divergences saturate with zero gradient. Comparing expectations of smooth test functions or optimal transport costs (:numref:`sec_mdl-test-functions-transport`) restores informative gradients, while matching log-density slopes (:numref:`sec_mdl-scores`) compares unnormalized models without intractable partition functions. The third part studies pairs of random variables through mutual information, data processing, Fano's inequality, and the information bottleneck (:numref:`sec_mdl-mutual-information`), culminating in sample-based estimation and InfoNCE (:numref:`sec_mdl-mi-estimation`); these final two sections are self-contained after :numref:`sec_mdl-information_theory` if you wish to save transport and scores until :numref:`chap_gans` and :numref:`chap_diffusion`.
+本章分三部分展开。第一部分介绍熵与交叉熵（:numref:`sec_mdl-information_theory`），并把对数损失直接与无损压缩和困惑度联系起来（:numref:`sec_mdl-coding-compression`）。第二部分讨论密度比散度的一个关键失败模式（:numref:`sec_mdl-divergences-distances`）：当模型样本与数据不重叠时，KL 发散到无穷，而有界的 $f$-散度则以零梯度饱和。比较平滑检验函数的期望或最优传输代价（:numref:`sec_mdl-test-functions-transport`）可以恢复有信息量的梯度，而匹配对数密度斜率（:numref:`sec_mdl-scores`）则无需处理难解的配分函数即可比较未归一化的模型。第三部分通过互信息、数据处理不等式、Fano 不等式和信息瓶颈研究随机变量对（:numref:`sec_mdl-mutual-information`），最终落到基于样本的估计与 InfoNCE（:numref:`sec_mdl-mi-estimation`）；如果你想把传输和得分的内容留到 :numref:`chap_gans` 和 :numref:`chap_diffusion` 再学，最后两节在学完 :numref:`sec_mdl-information_theory` 之后是自成一体的。
 
-We assume familiarity with Jensen's inequality (:numref:`chap_mdl-optimization`), conditional distributions, and maximum likelihood (:numref:`chap_mdl-probability-statistics`). Error-correcting codes, Kolmogorov complexity, and information geometry are surveyed in :numref:`sec_mdl-information-theory-further-reading`.
+我们假设读者熟悉 Jensen 不等式（:numref:`chap_mdl-optimization`）、条件分布和最大似然（:numref:`chap_mdl-probability-statistics`）。纠错码、Kolmogorov 复杂度和信息几何在 :numref:`sec_mdl-information-theory-further-reading` 中概述。
 
 ```toc
 :maxdepth: 2
@@ -32,14 +32,14 @@ Information Theory and Divergences<br>**entropy · cross-entropy · source codin
 :::
 :::
 
-::: {.slide title="Why Do We Train Models with Cross-Entropy?"}
+::: {.slide title="为什么用交叉熵训练模型？"}
 [Central Questions of Chapter §{num:chap_mdl-information-theory}]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **What does a loss number measure?** Every cross-entropy loss splits into an irreducible data floor plus a non-negative divergence gap: $\textrm{CE}(P, Q) = H(P) + D_{\textrm{KL}}(P \| Q) \ge H(P)$.
-- **Why is log-loss literally a file size?** Arithmetic coding compresses $n$ symbols under $q(x_i \mid x_{<i})$ into $n\,\textrm{CE}_2(P, Q) + 2$ bits.
-- **What when KL blows up?** Optimal transport ($W_1$), kernel MMD, and score matching compare distributions from samples or slopes alone.
+- **损失数值度量了什么？** 每个交叉熵损失都可分解为一个不可约减的数据下界加上一个非负的散度间隙：$\textrm{CE}(P, Q) = H(P) + D_{\textrm{KL}}(P \| Q) \ge H(P)$。
+- **为什么对数损失实实在在是一个文件大小？** 算术编码可以把在 $q(x_i \mid x_{<i})$ 之下的 $n$ 个符号压缩到 $n\,\textrm{CE}_2(P, Q) + 2$ 比特。
+- **KL 爆炸了怎么办？** 最优传输（$W_1$）、核 MMD 和得分匹配仅凭样本或斜率就能比较分布。
 :::
 
 ::: {.col .fig .big}
@@ -48,14 +48,14 @@ Information Theory and Divergences<br>**entropy · cross-entropy · source codin
 :::
 :::
 
-::: {.slide title="Three Core Theorems Every Practitioner Needs"}
+::: {.slide title="每个实践者都需要的三条核心定理"}
 [Core Mathematical Pillars]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Gibbs' inequality (§{sec_mdl-information_theory}):** $D_{\textrm{KL}}(P \| Q) \ge 0$ ($= 0 \iff P = Q$), so no classifier can beat the conditional label entropy $H(Y \mid X)$.
-- **Source coding (§{sec_mdl-coding-compression}):** Kraft's inequality ($\sum_i 2^{-\ell_i} \le 1$) and arithmetic coding turn any causal LLM into a lossless compressor.
-- **Variational critics (§§{sec_mdl-divergences-distances}–§{num:sec_mdl-mi-estimation}):** $f$-GAN and InfoNCE lower-bound divergences and MI from samples; the InfoNCE bound is capped at $\log N$ nats for batch size $N$.
+- **Gibbs 不等式（§{sec_mdl-information_theory}）：** $D_{\textrm{KL}}(P \| Q) \ge 0$（$= 0 \iff P = Q$），因此任何分类器都无法超越条件标签熵 $H(Y \mid X)$。
+- **信源编码（§{sec_mdl-coding-compression}）：** Kraft 不等式（$\sum_i 2^{-\ell_i} \le 1$）与算术编码能把任何因果 LLM 变成无损压缩器。
+- **变分判别器（§§{sec_mdl-divergences-distances}–§{num:sec_mdl-mi-estimation}）：** $f$-GAN 与 InfoNCE 从样本出发给出散度和互信息的下界；InfoNCE 的界在批大小为 $N$ 时封顶于 $\log N$ nats。
 :::
 
 ::: {.col .fig .big}
@@ -64,14 +64,14 @@ Information Theory and Divergences<br>**entropy · cross-entropy · source codin
 :::
 :::
 
-::: {.slide title="Chapter §{num:chap_mdl-information-theory} Roadmap: Seven Connected Sections"}
+::: {.slide title="第 §{num:chap_mdl-information-theory} 章路线图：七个环环相扣的章节"}
 [Chapter Architecture]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Track 1: Log-Loss, Coding & Perplexity (§§{sec_mdl-information_theory}–§{num:sec_mdl-coding-compression}):** Surprisal, Shannon entropy, Gibbs' floor, label smoothing, distillation, Kraft's inequality, arithmetic coding, MDL, AEP, and perplexity.
-- **Track 2: Divergences, Transport & Scores (§§{sec_mdl-divergences-distances}–§{num:sec_mdl-scores}):** $f$-divergences, Pinsker's inequality, $f$-GAN, IPMs, kernel MMD, Wasserstein $W_1$, Sinkhorn OT, Stein's identity, score matching, and KSD.
-- **Track 3: Dependence & Contrastive Bounds (§§{sec_mdl-mutual-information}–§{num:sec_mdl-mi-estimation}):** Mutual information, DPI, Fano's inequality, Information Bottleneck, KSG neighbors, McAllester–Stratos ceiling, and InfoNCE.
+- **主线 1：对数损失、编码与困惑度（§§{sec_mdl-information_theory}–§{num:sec_mdl-coding-compression}）：** 惊奇度、Shannon 熵、Gibbs 下界、标签平滑、蒸馏、Kraft 不等式、算术编码、MDL、AEP 与困惑度。
+- **主线 2：散度、传输与得分（§§{sec_mdl-divergences-distances}–§{num:sec_mdl-scores}）：** $f$-散度、Pinsker 不等式、$f$-GAN、IPM、核 MMD、Wasserstein $W_1$、Sinkhorn 最优传输、Stein 恒等式、得分匹配与 KSD。
+- **主线 3：相关性与对比式界（§§{sec_mdl-mutual-information}–§{num:sec_mdl-mi-estimation}）：** 互信息、DPI、Fano 不等式、信息瓶颈、KSG 近邻、McAllester–Stratos 上限与 InfoNCE。
 :::
 
 ::: {.col .fig .big}
@@ -80,14 +80,14 @@ Information Theory and Divergences<br>**entropy · cross-entropy · source codin
 :::
 :::
 
-::: {.slide title="Choosing a Distribution Comparison by Access"}
+::: {.slide title="按可用的信息类型选择分布比较方法"}
 [Practical Decision Guide]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Normalized density $q_{\boldsymbol{\theta}}(\mathbf{x}) > 0$:** Minimize **forward KL** $D_{\textrm{KL}}(P \| Q_{\boldsymbol{\theta}})$ via maximum likelihood (mode-covering).
-- **Unnormalized target $\tilde{p}(\mathbf{z}, \mathbf{x})$ with tractable $q_{\boldsymbol{\theta}}$:** Minimize **reverse KL** $D_{\textrm{KL}}(Q_{\boldsymbol{\theta}} \| P)$ via variational inference / ELBO (mode-seeking).
-- **Implicit sample generator or EBM:** Use **kernel MMD** / **Wasserstein $W_1$** for sample-only generators, or **Fisher divergence** / **KSD** when only the score $-\nabla_{\mathbf{x}}E_{\boldsymbol{\theta}}$ is tractable.
+- **归一化密度 $q_{\boldsymbol{\theta}}(\mathbf{x}) > 0$：** 通过最大似然最小化**前向 KL** $D_{\textrm{KL}}(P \| Q_{\boldsymbol{\theta}})$（覆盖模式）。
+- **未归一化目标 $\tilde{p}(\mathbf{z}, \mathbf{x})$ 且 $q_{\boldsymbol{\theta}}$ 易处理：** 通过变分推断 / ELBO 最小化**反向 KL** $D_{\textrm{KL}}(Q_{\boldsymbol{\theta}} \| P)$（追寻模式）。
+- **隐式样本生成器或 EBM：** 仅凭样本的生成器使用**核 MMD** / **Wasserstein $W_1$**；当只有得分 $-\nabla_{\mathbf{x}}E_{\boldsymbol{\theta}}$ 易处理时，使用 **Fisher 散度** / **KSD**。
 :::
 
 ::: {.col .fig .big}
@@ -96,16 +96,15 @@ Information Theory and Divergences<br>**entropy · cross-entropy · source codin
 :::
 :::
 
-::: {.slide title="Running Benchmarks and Study Paths"}
+::: {.slide title="基准测试与学习路径"}
 [How to Navigate This Chapter]{.kicker}
 
-Every theoretical bound in this chapter is tested on concrete, reproducible benchmarks:
+本章中的每一个理论界都在具体、可复现的基准上检验过：
 
-- **Discrete benchmarks:** The dyadic source $(\tfrac12, \tfrac14, \tfrac18, \tfrac18)$, the asymmetric pair $P = (0.6, 0.3, 0.1)$ vs. $Q = (0.2, 0.5, 0.3)$, the flipped bit ($\delta = 0.1$), and character-level compression of *The Time Machine*.
-- **Continuous benchmarks:** Shifted and variance-scaled Gaussians $\mathcal{N}(0, 1)$ vs. $\mathcal{N}(d, \sigma^2)$, bimodal Gaussian mixtures ($70/30$ split), and the correlated bivariate Gaussian pair at $\rho = 0.9$ and $\rho = 0.99$.
-- **Three modular tracks:**
-  1. **Log-loss & language models (§§{sec_mdl-information_theory}–§{num:sec_mdl-coding-compression}):** Read straight through for supervised learning and perplexity.
-  2. **Generative modeling comparisons (§§{sec_mdl-divergences-distances}–§{num:sec_mdl-scores}):** Essential background for GANs, flow matching, and diffusion models.
-  3. **Dependence & contrastive learning (§§{sec_mdl-mutual-information}–§{num:sec_mdl-mi-estimation}):** Self-contained after §{sec_mdl-information_theory}; read directly for VAEs, SimCLR, and CLIP.
+- **离散基准：** 二进可分信源 $(\tfrac12, \tfrac14, \tfrac18, \tfrac18)$、非对称分布对 $P = (0.6, 0.3, 0.1)$ vs. $Q = (0.2, 0.5, 0.3)$、翻转比特（$\delta = 0.1$），以及 *The Time Machine* 的字符级压缩。
+- **连续基准：** 平移与方差缩放的高斯分布 $\mathcal{N}(0, 1)$ vs. $\mathcal{N}(d, \sigma^2)$、双峰高斯混合（$70/30$ 混合比），以及 $\rho = 0.9$ 和 $\rho = 0.99$ 的相关双变量高斯分布对。
+- **三条模块化学习路径：**
+  1. **对数损失与语言模型（§§{sec_mdl-information_theory}–§{num:sec_mdl-coding-compression}）：** 为监督学习和困惑度而读，可一路读到底。
+  2. **生成式建模比较（§§{sec_mdl-divergences-distances}–§{num:sec_mdl-scores}）：** GAN、流匹配和扩散模型的重要背景。
+  3. **相关性与对比学习（§§{sec_mdl-mutual-information}–§{num:sec_mdl-mi-estimation}）：** 在 §{sec_mdl-information_theory} 之后自成一体；为 VAE、SimCLR 和 CLIP 而读。
 :::
-

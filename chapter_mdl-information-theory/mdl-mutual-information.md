@@ -1,51 +1,36 @@
-# Mutual Information
+# 互信息
 :label:`sec_mdl-mutual-information`
 
-The previous sections compared two distributions over the same variable,
-such as a data distribution and a model. Many questions in deep learning
-concern a pair of variables instead: an image and its caption, two crops of
-the same photograph, or a sentence and its translation. How much does one
-variable tell us about the other?
+前面几节比较的是同一变量上的两个分布，例如数据分布与模型分布。深度学习中的许多问题
+关心的却是一对变量：一幅图像及其说明文字、同一张照片的两个裁剪、或一个句子及其翻译。
+一个变量能告诉我们多少关于另一个变量的信息？
 
-The standard measure of dependence, the correlation coefficient, detects only
-linear relationships. Consider $X\sim\mathcal N(0,1)$ and let
-$Y=X^2+0.3\,\epsilon$, where $\epsilon\sim\mathcal N(0,1)$ is independent
-noise. Because $X^3$ is symmetric around zero,
-$\textrm{Cov}(X,Y)=\mathbb{E}[X^3]=0$, so the correlation between $X$ and $Y$
-is zero. Yet $X$ nearly determines $Y$: once we know $X$, $Y$ varies only by
-noise of standard deviation $0.3$, whereas on its own $Y$ spreads roughly from
-$0$ to $9$. The quantity we define in this section captures this dependence
-readily—in fact, it credits this pair with more shared information than a
-bivariate Gaussian with correlation $0.9$.
+度量依赖关系的标准工具——相关系数——只能检测线性关系。设
+$X\sim\mathcal N(0,1)$，并令 $Y=X^2+0.3\,\epsilon$，其中
+$\epsilon\sim\mathcal N(0,1)$ 是独立噪声。因为 $X^3$ 关于零对称，
+$\textrm{Cov}(X,Y)=\mathbb{E}[X^3]=0$，所以 $X$ 与 $Y$ 之间的相关性为零。然而 $X$
+几乎决定了 $Y$：一旦知道 $X$，$Y$ 只在标准差为 $0.3$ 的噪声范围内变化，而 $Y$ 自身
+大致分布在 $0$ 到 $9$ 之间。本节要定义的量可以轻松捕捉这种依赖关系——事实上，它赋予
+这一对变量比相关系数为 $0.9$ 的二元高斯分布更多的共享信息。
 
-What we want is a measure that equals zero if and only if two variables are
-independent, grows as their dependence strengthens, and remains unchanged when
-either variable is re-expressed in different coordinates. We already have the
-exact tool needed to build it: the KL divergence $D_{\textrm{KL}}(P\|Q)$ from
-:numref:`sec_mdl-information_theory`, which by Gibbs' inequality is always
-nonnegative and vanishes only when $P=Q$. Taking $P$ to be the true joint
-distribution of the pair and $Q$ to be the product distribution the pair would
-follow if its components were independent gives the *mutual information*
-$I(X;Y)$.
+我们想要的是这样一种度量：当且仅当两个变量独立时它等于零，随依赖关系增强而增大，
+并且当任一变量用不同坐标重新表达时保持不变。构造它所需的精确工具我们已经有了：来自
+:numref:`sec_mdl-information_theory` 的 KL 散度 $D_{\textrm{KL}}(P\|Q)$，由 Gibbs
+不等式，它总是非负的，且仅在 $P=Q$ 时为零。取 $P$ 为这一对变量的真实联合分布，$Q$
+为若其各分量相互独立时这对变量应服从的乘积分布，就得到*互信息* $I(X;Y)$。
 
-Defining mutual information is straightforward; its real value lies in what
-follows from it. We establish three fundamental results. First, processing a
-variable cannot increase its mutual information with anything else, so no layer
-of a neural network carries more information about the input than the layer
-below it. Second, a classifier cannot reach a given error rate unless its input
-carries a minimum amount of information about the label. Third, the test loss
-of any probabilistic model directly certifies a lower bound on that
-information. We then turn to Shannon's two foundational questions (how much
-information a noisy channel can carry and how little a lossy compressor must
-keep) and a third question that grows out of compression: what should a learned
-representation keep? Throughout this section we assume the underlying
-distributions are known; estimating mutual information from samples alone is a
-harder problem that we take up in :numref:`sec_mdl-mi-estimation`.
+定义互信息并不难；它真正的价值在于由它推导出的种种结论。我们将建立三个基本结果。
+第一，对变量做处理不可能增加它与其他任何东西之间的互信息，因此神经网络的任何一层
+所携带的关于输入的信息都不会比它下面的一层更多。第二，分类器要想达到给定的错误率，
+其输入必须携带关于标签的最低限度的信息。第三，任何概率模型的测试损失都直接给出该
+信息量的一个下界。随后我们转向 Shannon 的两个基础问题（一条噪声信道能承载多少信息，
+以及有损压缩器最少必须保留多少信息）和由压缩衍生出的第三个问题：学习到的表示应当
+保留什么？本节通篇假设底层分布已知；仅凭样本估计互信息是一个更难的问题，我们将
+在 :numref:`sec_mdl-mi-estimation` 中讨论。
 
-As before, we work in nats, where $1$ bit $=\ln 2\approx0.693$ nats. All
-logarithms are natural; we write $\log$ in general formulas and $\ln$ when
-evaluating numerical values. We denote the binary entropy by
-$H_b(p)=-p\log p-(1-p)\log(1-p)$.
+与之前一样，我们在 nats 下工作，其中 $1$ bit $=\ln 2\approx0.693$ nats。所有对数
+均为自然对数；在一般公式中我们写 $\log$，在计算数值时写 $\ln$。二元熵记为
+$H_b(p)=-p\log p-(1-p)\log(1-p)$。
 
 ```{.python .input #mutual-information-imports}
 #@tab mxnet
@@ -86,149 +71,122 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Measures of Dependence
+## 依赖关系的度量
 :label:`sec_mdl-mi-recap`
 
-To keep every definition concrete, we evaluate each one first on a single
-$2 \times 2$ probability table, which will return as a running example
-throughout the section.
+为了让每个定义都具体可感，我们先在一个 $2 \times 2$ 概率表上逐一考察它们；这个表
+将作为贯穿全节的运行示例反复出现。
 
-### Joint and Conditional Entropy
+### 联合熵与条件熵
 
-Let $X$ be a fair bit, and let $Y$ be a copy of $X$ that is flipped with
-probability $\delta=0.1$. We can read $X$ as a bit sent over a noisy line and
-$Y$ as the bit received, or read $Y$ as a binary label and $X$ as a noisy
-feature that agrees with it $90\%$ of the time. Because the table is symmetric,
-nothing below depends on which interpretation we choose. With rows indexing
-$x\in\{0,1\}$ and columns indexing $y\in\{0,1\}$, the joint distribution is
+设 $X$ 是一个公平比特，$Y$ 是 $X$ 的一份以概率 $\delta=0.1$ 被翻转的副本。我们可以
+把 $X$ 读作通过一条噪声线路发送的比特、$Y$ 读作接收到的比特，也可以把 $Y$ 读作二元
+标签、$X$ 读作在 $90\%$ 的情况下与之一致的噪声特征。由于该表是对称的，下面的一切都
+不依赖于我们选择哪种解读。令行对应 $x\in\{0,1\}$、列对应 $y\in\{0,1\}$，联合分布为
 
 $$
 p_{X,Y}=\begin{pmatrix}0.45&0.05\\0.05&0.45\end{pmatrix},
 $$
 
-and summing rows and columns gives the marginals $p_X=p_Y=(\tfrac12,\tfrac12)$.
-We call this pair the *flipped bit*. Throughout, subscripts name the variables
-of a distribution, and we drop them when the arguments already make the
-distribution clear, as in the conditional $p(y\mid x)$.
+对行和列求和得到边缘分布 $p_X=p_Y=(\tfrac12,\tfrac12)$。我们把这一对变量称为
+*翻转比特*。通篇中，下标标明分布所涉及的变量；当自变量已经足以说明分布时，我们省略
+它们，例如条件分布 $p(y\mid x)$。
 
-Beyond the individual entropies $H(X)$ and $H(Y)$, a pair of random variables
-has two natural entropies, both introduced in
-:numref:`subsec_mdl-joint-conditional-entropy`. The *joint entropy* is the
-entropy of the pair viewed as a single random variable—here one with four
-outcomes:
+除了各自的熵 $H(X)$ 和 $H(Y)$ 之外，一对随机变量还有两个自然的熵，二者都已在
+:numref:`subsec_mdl-joint-conditional-entropy` 中引入。*联合熵*是把这一对变量看作
+单个随机变量时的熵——这里是具有四种结果的随机变量：
 
 $$H(X, Y) = -\mathbb{E}_{(x, y) \sim P_{X,Y}} [\log p_{X, Y}(x, y)].$$
 :eqlabel:`eq_mdl-joint_ent_def`
 
-For our table, $H(X,Y)=-2(0.45\ln0.45)-2(0.05\ln0.05)=1.018$ nats. That is
-larger than the $0.693$ nats of a single fair bit, but smaller than the $1.386$
-nats of two independent fair bits.
+对我们的表，$H(X,Y)=-2(0.45\ln0.45)-2(0.05\ln0.05)=1.018$ nats。它大于单个公平
+比特的 $0.693$ nats，但小于两个独立公平比特的 $1.386$ nats。
 
-The *conditional entropy* measures the surprise remaining in $Y$ once $X$ is
-known. It is the average entropy of the conditional rows
-$p(y\mid x)=p_{X,Y}(x,y)/p_X(x)$:
+*条件熵*度量的是在已知 $X$ 之后 $Y$ 中残留的意外程度。它是各条件行
+$p(y\mid x)=p_{X,Y}(x,y)/p_X(x)$ 的平均熵：
 
 $$H(Y \mid X) = - \mathbb{E}_{(x, y) \sim P_{X,Y}} [\log p(y \mid x)] = \sum_x p_X(x)\, H(Y \mid X = x).$$
 :eqlabel:`eq_mdl-cond_ent_def`
 
-For the flipped bit, the two rows are $(0.9,0.1)$ and $(0.1,0.9)$, each with
-entropy $H_b(0.1)=0.325$ nats, so $H(Y\mid X)=0.325$ nats. Even after observing
-$X$, $Y$ still retains $0.325$ of its original $0.693$ nats of surprise.
+对于翻转比特，两行分别是 $(0.9,0.1)$ 和 $(0.1,0.9)$，每行的熵都是
+$H_b(0.1)=0.325$ nats，因此 $H(Y\mid X)=0.325$ nats。即使观测了 $X$，$Y$ 仍保留其
+原有 $0.693$ nats 意外程度中的 $0.325$。
 
-Notice that the three numbers satisfy $1.018=0.693+0.325$. This is the chain
-rule $H(X,Y)=H(X)+H(Y\mid X)$ from
-:numref:`subsec_mdl-joint-conditional-entropy`: the surprise in the pair equals
-the surprise in $X$ plus the additional surprise in $Y$ once $X$ is known.
+注意这三个数满足 $1.018=0.693+0.325$。这正是来自
+:numref:`subsec_mdl-joint-conditional-entropy` 的链式法则
+$H(X,Y)=H(X)+H(Y\mid X)$：这一对变量的意外程度等于 $X$ 的意外程度加上已知 $X$ 之后
+$Y$ 的额外意外程度。
 
-### Mutual Information
+### 互信息
 
-Conditional entropy captures the part of the surprise in $Y$ that $X$ cannot
-explain. What we want now is the part the two variables share. If $X$ and $Y$
-were independent, their joint distribution would be the product of their
-marginals, $P_X \otimes P_Y$, placing $p_X(x)\,p_Y(y)$ in every cell. The
-*mutual information* is the KL divergence from the actual joint distribution to
-that independent product:
+条件熵捕捉的是 $Y$ 的意外程度中 $X$ 无法解释的部分。我们现在想要的是两个变量共享的
+那部分。若 $X$ 与 $Y$ 相互独立，它们的联合分布将是各自边缘分布的乘积
+$P_X \otimes P_Y$，在每个单元格放入 $p_X(x)\,p_Y(y)$。*互信息*就是从实际联合分布
+到该独立乘积的 KL 散度：
 
 $$I(X; Y) = D_{\textrm{KL}}\big(P_{X,Y} \,\|\, P_X \otimes P_Y\big) = \mathbb{E}_{(x, y) \sim P_{X,Y}} \left[ \log\frac{p_{X, Y}(x, y)}{p_X(x)\, p_Y(y)} \right].$$
 :eqlabel:`eq_mdl-mut_ent_def`
 
-For the flipped bit, the product of the marginals puts $0.25$ in every cell.
-The ratio of the joint probability to the independent product is therefore
-$0.45/0.25=1.8$ on the diagonal, where $X$ and $Y$ agree, and $0.05/0.25=0.2$
-off the diagonal, where they disagree. Averaging the log-ratios under the joint
-distribution gives
+对翻转比特，边缘分布的乘积在每个单元格放入 $0.25$。联合概率与独立乘积之比在对角线
+上（$X$ 与 $Y$ 一致处）为 $0.45/0.25=1.8$，在对角线外（不一致处）为
+$0.05/0.25=0.2$。在联合分布下对对数比取平均，得到
 
 $$
 I(X;Y)=0.9\ln1.8+0.1\ln0.2=0.529-0.161=0.368\textrm{ nats}.
 $$
 
-Agreements occur $1.8$ times as often as independence predicts, and
-disagreements one fifth as often; mutual information is simply the expected
-logarithm of this factor. Because a KL divergence also measures the extra code
-length incurred by using the wrong model (:numref:`sec_mdl-coding-compression`),
-$I(X;Y)$ is the number of nats per pair wasted by a code that treats $X$ and
-$Y$ as independent. We encounter this exact penalty in
-:numref:`sec_diffusion-discrete`, when a network predicts two masked tokens
-independently.
+一致情况出现的频率是独立性预测的 $1.8$ 倍，不一致情况只有五分之一；互信息不过是
+这个倍数的对数的期望。由于 KL 散度还度量因使用错误模型而产生的额外编码长度
+（:numref:`sec_mdl-coding-compression`），$I(X;Y)$ 就是把 $X$ 与 $Y$ 视为独立的
+编码在每一对变量上浪费的 nats 数。我们将在 :numref:`sec_diffusion-discrete` 中
+恰好遇到这一惩罚，届时一个网络要独立地预测两个被遮蔽的词元。
 
-We can also read :eqref:`eq_mdl-mut_ent_def` one row of the table at a time.
-Dividing numerator and denominator by $p_X(x)$ turns the ratio into
-$p(y\mid x)/p_Y(y)$, rewriting the expectation over pairs as an average over
-$x$ of the KL divergence between the conditional and marginal distributions of
-$Y$:
+我们还可以每次读一行表来理解 :eqref:`eq_mdl-mut_ent_def`。把分子和分母同除以
+$p_X(x)$，比值变为 $p(y\mid x)/p_Y(y)$，从而把对数对的期望改写为对 $x$ 取平均的
+KL 散度，即 $Y$ 的条件分布与其边缘分布之间的 KL 散度：
 
 $$I(X;Y)=\mathbb{E}_{x\sim P_X}\Big[D_{\textrm{KL}}\big(p(y\mid x)\,\|\,p_Y(y)\big)\Big].$$
 :eqlabel:`eq_mdl-mi-conditional-form`
 
-In this form, mutual information measures how far, on average, observing $x$
-shifts the distribution of $Y$ away from its marginal. For the flipped bit,
-each conditional row, $(0.9,0.1)$ or $(0.1,0.9)$, lies
-$0.9\ln1.8+0.1\ln0.2=0.368$ nats from the marginal $(0.5,0.5)$. This
-asymmetric perspective is especially natural when the two variables play
-different roles, such as an input and the output of a noisy encoder, and we
-will return to it in :numref:`sec_mdl-information-bottleneck`.
+在这种形式下，互信息度量的是平均而言观测 $x$ 把 $Y$ 的分布从其边缘分布推移了多远。
+对翻转比特，每个条件行 $(0.9,0.1)$ 或 $(0.1,0.9)$ 距边缘分布 $(0.5,0.5)$ 均为
+$0.9\ln1.8+0.1\ln0.2=0.368$ nats。当两个变量扮演不同角色时——例如一个输入与一个
+噪声编码器的输出——这种不对称的视角尤为自然，我们在
+:numref:`sec_mdl-information-bottleneck` 中还会回到它。
 
-**Proposition (properties of mutual information).** *For any pair $(X,Y)$,
-$I(X;Y)=I(Y;X)\ge0$, with equality if and only if $X$ and $Y$ are
-independent. When the entropies involved are finite,*
+**命题（互信息的性质）。** *对任意一对 $(X,Y)$，$I(X;Y)=I(Y;X)\ge0$，当且仅当 $X$
+与 $Y$ 相互独立时取等号。当所涉及的熵有限时，*
 
 $$
 I(X;Y)=H(X)+H(Y)-H(X,Y)=H(X)-H(X\mid Y)=H(Y)-H(Y\mid X).
 $$
 
-**Proof.** Swapping $X$ and $Y$ leaves the ratio in :eqref:`eq_mdl-mut_ent_def`
-unchanged, which proves symmetry. Nonnegativity and the equality condition
-follow immediately from Gibbs' inequality applied to $P_{X,Y}$ and
-$P_X \otimes P_Y$: the KL divergence is nonnegative and vanishes if and only if
-$p_{X,Y}(x,y) = p_X(x)\,p_Y(y)$ everywhere, which is the definition of
-independence. To obtain the entropy identities, split the logarithm of the
-ratio into three terms and take expectations:
+**证明。** 交换 $X$ 与 $Y$ 不改变 :eqref:`eq_mdl-mut_ent_def` 中的比值，这就证明了
+对称性。非负性与取等条件可直接由 Gibbs 不等式应用于 $P_{X,Y}$ 与
+$P_X \otimes P_Y$ 得到：KL 散度非负，且当且仅当
+$p_{X,Y}(x,y) = p_X(x)\,p_Y(y)$ 处处成立时为零，而后者正是独立性的定义。为得到熵
+恒等式，把比值的对数拆成三项并取期望：
 
 $$
 I(X; Y) = \mathbb{E}\left[\log p_{X,Y}(x,y)\right] - \mathbb{E}\left[\log p_X(x)\right] - \mathbb{E}\left[\log p_Y(y)\right] = -H(X,Y) + H(X) + H(Y).
 $$
 
-Substituting the chain rule in its two orders,
-$H(X,Y) = H(Y) + H(X \mid Y)=H(X)+H(Y\mid X)$, yields the remaining two forms.
+代入两种次序下的链式法则
+$H(X,Y) = H(Y) + H(X \mid Y)=H(X)+H(Y\mid X)$，即得其余两种形式。
 $\blacksquare$
 
-Thus $X$ says exactly as much about $Y$ as $Y$ says about $X$. The final
-identity interprets mutual information as a reduction in uncertainty: observing
-$X$ lowers the surprise in $Y$ from $H(Y)$ to $H(Y\mid X)$—for the flipped bit,
-from $0.693$ down to $0.325$ nats. Nonnegativity also implies the
-subadditivity bound $H(X,Y)\le H(X)+H(Y)$, with equality only at independence:
-a pair never carries more surprise than its components taken separately.
-:numref:`fig_mdl-mi-overlap` illustrates these relationships visually; each
-identity in the proposition is simply a different way of reading off the area
-of the overlap.
+因此 $X$ 关于 $Y$ 所说的，恰好与 $Y$ 关于 $X$ 所说的一样多。最后一个恒等式把互信息
+解释为不确定性的削减：观测 $X$ 把 $Y$ 的意外程度从 $H(Y)$ 降到 $H(Y\mid X)$——对
+翻转比特而言，从 $0.693$ 降到 $0.325$ nats。非负性还蕴含次可加性上界
+$H(X,Y)\le H(X)+H(Y)$，且仅在独立时取等号：一对变量所携带的意外程度从不超过其
+各分量单独的意外程度之和。:numref:`fig_mdl-mi-overlap` 直观地展示了这些关系；命题
+中的每个恒等式都只是读取重叠区域面积的不同方式。
 
-![Mutual information $I(X;Y)$ as the overlap of the entropies $H(X)$ and $H(Y)$: the crescents are the conditional entropies $H(X\mid Y)$ and $H(Y\mid X)$, the union is the joint entropy $H(X,Y)$, and the three equivalent expressions for $I(X;Y)$ follow by reading off the areas.](../img/mdl-it-mi-overlap.svg)
+![互信息 $I(X;Y)$ 是熵 $H(X)$ 与 $H(Y)$ 的重叠部分：两个月牙形分别是条件熵 $H(X\mid Y)$ 与 $H(Y\mid X)$，并集是联合熵 $H(X,Y)$，而 $I(X;Y)$ 的三种等价表达式都可以通过读取相应区域的面积得到。](../img/mdl-it-mi-overlap.svg)
 :label:`fig_mdl-mi-overlap`
 
-The function `mutual_information` below implements the divergence form for any
-discrete joint table, and we will reuse it throughout the section. The cell
-also checks the identity $I(X;Y) = H(Y) - H(Y\mid X)$ by averaging the row
-entropies.
+下面的 `mutual_information` 函数为任意离散联合表实现了散度形式，全节都会复用它。
+该单元还通过对各行的熵取平均，验证了恒等式 $I(X;Y) = H(Y) - H(Y\mid X)$。
 
 ```{.python .input #mutual-information-joint-conditional}
 p_xy = np.array([[0.45, 0.05],    # rows x, columns y: a fair bit X and
@@ -253,108 +211,84 @@ print(f'I(X;Y) = {I:.4f} nats (KL form) = {entropy(p_y) - H_rows:.4f} '
       f'(H(Y) - H(Y|X)) = {I / np.log(2):.3f} bits')
 ```
 
-Both expressions return $0.3681$ nats, or $0.531$ bits: a copy that flips one
-time in ten still conveys just over half a bit about the original.
+两个表达式都返回 $0.3681$ nats，即 $0.531$ bits：一个十次中翻转一次的副本，关于
+原比特仍恰好传递半比特多一点的信息。
 
-### The Gaussian Pair
+### 高斯对
 :label:`subsec_mdl-mi-gaussian`
 
-So far we have worked with discrete tables, whereas most variables in deep
-learning (activations, gradients, and embeddings) are continuous. One continuous
-case can be computed completely by hand: the bivariate Gaussian. It will serve
-as our second running example and form the foundation for both the
-rate–distortion curve and the information bottleneck later in this section. For
-continuous densities, discrete entropies are replaced by the differential
-entropies $h$ of :numref:`subsec_mdl-differential-entropy`, which can be
-negative and depend on the units of measurement. The KL definition of mutual
-information suffers from neither drawback. Because the chain-rule algebra never
-relied on discreteness, $I(X;Y)=h(X)+h(Y)-h(X,Y)=h(Y)-h(Y\mid X)$ whenever
-these quantities are finite, where $h(Y\mid X)$ denotes the differential
-entropy of the conditional density $p(y\mid x)$, averaged over $x$.
+到目前为止我们处理的是离散表，而深度学习中的大多数变量（激活、梯度和嵌入）是连续
+的。有一个连续情形可以完全手工算出：二元高斯分布。它将作为我们的第二个运行示例，
+并为本节后面的率–失真曲线和信息瓶颈奠定基础。对连续密度而言，离散熵被
+:numref:`subsec_mdl-differential-entropy` 中的微分熵 $h$ 取代，后者可以为负，且依赖
+于度量单位。互信息的 KL 定义则不受这两个缺点的困扰。由于链式法则的代数推导从未依赖
+离散性，只要这些量有限，就有
+$I(X;Y)=h(X)+h(Y)-h(X,Y)=h(Y)-h(Y\mid X)$，其中 $h(Y\mid X)$ 表示条件密度
+$p(y\mid x)$ 的微分熵在 $x$ 上的平均。
 
-**Proposition (Gaussian mutual information).** *If $(X, Y)$ is bivariate
-Gaussian with variances $\sigma_X^2,\sigma_Y^2>0$ and correlation coefficient
-$\rho$, $\rho^2<1$, then*
+**命题（高斯互信息）。** *若 $(X, Y)$ 是方差为 $\sigma_X^2,\sigma_Y^2>0$、相关系数
+为 $\rho$（$\rho^2<1$）的二元高斯分布，则*
 
 $$I(X; Y) = -\tfrac{1}{2} \log\left(1 - \rho^2\right).$$
 :eqlabel:`eq_mdl-gaussian_mi`
 
-**Proof.** We use $I(X;Y)=h(Y)-h(Y\mid X)$. A Gaussian variable with variance
-$\sigma^2$ has differential entropy $\tfrac12\log(2\pi e\sigma^2)$
-(:numref:`subsec_mdl-gaussian-max-entropy`), so
-$h(Y)=\tfrac12\log(2\pi e\sigma_Y^2)$. Conditioned on $X=x$, $Y$ remains
-Gaussian with variance $\sigma_Y^2(1-\rho^2)$, regardless of $x$. This is the
-variance of the residual left after subtracting the best linear prediction of
-$Y$ from $X$, and for a bivariate Gaussian that residual is independent of $X$
-(:numref:`subsec_mdl-mvn-conditioning`). Hence
-$h(Y\mid X)=\tfrac12\log\big(2\pi e\sigma_Y^2(1-\rho^2)\big)$, and subtracting
-gives $-\tfrac12\log(1-\rho^2)$. $\blacksquare$
+**证明。** 我们使用 $I(X;Y)=h(Y)-h(Y\mid X)$。方差为 $\sigma^2$ 的高斯变量的微分熵
+为 $\tfrac12\log(2\pi e\sigma^2)$（:numref:`subsec_mdl-gaussian-max-entropy`），故
+$h(Y)=\tfrac12\log(2\pi e\sigma_Y^2)$。在 $X=x$ 条件下，$Y$ 仍是高斯变量，方差为
+$\sigma_Y^2(1-\rho^2)$，与 $x$ 无关。这是从 $X$ 对 $Y$ 的最佳线性预测中减去后所得
+残差的方差，而对二元高斯分布而言该残差与 $X$ 独立
+（:numref:`subsec_mdl-mvn-conditioning`）。于是
+$h(Y\mid X)=\tfrac12\log\big(2\pi e\sigma_Y^2(1-\rho^2)\big)$，相减即得
+$-\tfrac12\log(1-\rho^2)$。$\blacksquare$
 
-The result depends solely on $1-\rho^2$, the fraction of $Y$'s variance left
-unexplained by $X$. Notice that the units of $Y$ have cancelled out—our first
-glimpse of the coordinate invariance proved in
-:numref:`sec_mdl-mi-nonlinear-correlation`.
+结果只依赖于 $1-\rho^2$，即 $Y$ 的方差中未被 $X$ 解释的部分。注意 $Y$ 的单位已经
+消去——这是 :numref:`sec_mdl-mi-nonlinear-correlation` 中将证明的坐标不变性的第一次
+亮相。
 
-When $\rho = 0$, the variables are independent and $I(X;Y) = 0$. As
-$\rho \to \pm 1$, the joint density collapses onto a straight line and
-$I(X;Y) \to \infty$. Between those extremes, $\rho = 0.5$ yields $0.144$ nats,
-$\rho = 0.9$ yields $0.830$ nats, and $\rho = 0.99$ yields $1.959$ nats. The
-bivariate Gaussian with standard normal marginals and $\rho=0.9$ will reappear
-throughout this section; we refer to it as the *Gaussian pair at $\rho=0.9$*.
+当 $\rho = 0$ 时，两变量独立，$I(X;Y) = 0$。当 $\rho \to \pm 1$ 时，联合密度坍缩到
+一条直线上，$I(X;Y) \to \infty$。在两个极端之间，$\rho = 0.5$ 给出 $0.144$ nats，
+$\rho = 0.9$ 给出 $0.830$ nats，$\rho = 0.99$ 给出 $1.959$ nats。边缘为标准正态、
+$\rho=0.9$ 的二元高斯分布将贯穿本节反复出现；我们称之为*$\rho=0.9$ 的高斯对*。
 
-As the limit $\rho \to \pm 1$ shows, mutual information can indeed be infinite.
-This phenomenon will come up twice later—for deterministic layers of a neural
-network and for the encoder of the information bottleneck. If $Y=X$ for a
-continuous random variable $X$, knowing $X$ pins down $Y$ to infinitely many
-decimal places, and the same holds whenever $Y$ is a deterministic function of
-$X$ that takes no single value with positive probability. By contrast, infinite
-mutual information is impossible when $Y$ is discrete with finite entropy: then
-$I(X;Y)=H(Y)-H(Y\mid X)\le H(Y)$ regardless of $X$, where $H(Y\mid X)$ averages
-the entropy of $p(\cdot\mid x)$ over $x$. For a standard normal $X$, for
-instance, the sign of $X$ carries exactly $\ln 2$ nats. This same ceiling caps
-the Jensen–Shannon divergence of :numref:`sec_basic_gan` at $\ln 2$: as shown
-there, it equals the mutual information between a sample and the binary label
-identifying its source.
+正如极限 $\rho \to \pm 1$ 所示，互信息确实可以为无穷大。这一现象后面还会出现两次——
+一次针对神经网络中的确定性层，一次针对信息瓶颈的编码器。若对连续随机变量 $X$ 有
+$Y=X$，知道 $X$ 就把 $Y$ 确定到无穷多位小数；只要 $Y$ 是 $X$ 的、不以正概率取任何
+单一值的确定函数，情况亦然。相比之下，当 $Y$ 是熵有限的离散变量时，无穷互信息是不
+可能的：此时无论 $X$ 如何，$I(X;Y)=H(Y)-H(Y\mid X)\le H(Y)$，其中 $H(Y\mid X)$ 是
+$p(\cdot\mid x)$ 的熵在 $x$ 上的平均。例如对一个标准正态的 $X$，$X$ 的符号恰好携带
+$\ln 2$ nats。同样的上限把 :numref:`sec_basic_gan` 中的 Jensen–Shannon 散度限制在
+$\ln 2$：正如那里所示，它等于样本与标识其来源的二元标签之间的互信息。
 
-### Pointwise Mutual Information
+### 逐点互信息
 :label:`subsec_mdl-pmi`
 
-Mutual information averages over all pairs of outcomes, which hides which
-specific pairs drive the dependence. Often a single pair is what we care about:
-does seeing the word *new* make the next word *york* much more likely than
-chance? The summand inside :eqref:`eq_mdl-mut_ent_def` answers this directly.
-It is the *pointwise mutual information*,
+互信息对所有结果对取平均，这掩盖了是哪些具体的结果对在驱动依赖关系。通常我们关心的
+正是单个结果对：看到单词 *new* 会让下一个词 *york* 远比随机情况下更可能出现吗？
+:eqref:`eq_mdl-mut_ent_def` 中的被加项直接回答了这个问题。它就是*逐点互信息*，
 
 $$\textrm{pmi}(x, y) = \log\frac{p_{X, Y}(x, y)}{p_X(x)\, p_Y(y)},$$
 :eqlabel:`eq_mdl-pmi_def`
 
-which compares how often the specific pair $(x, y)$ occurs with how often it
-would occur if $X$ and $Y$ were independent. A positive pmi indicates that the
-two outcomes attract (they co-occur more often than chance predicts), a
-negative pmi indicates that they repel, and
-$I(X;Y) = \mathbb{E}_{(x,y) \sim P_{X,Y}}[\textrm{pmi}(x,y)]$ is their average
-attraction. For the flipped bit, the pmi is $\ln1.8=+0.588$ on the two agreeing
-cells and $\ln0.2=-1.609$ on the two disagreeing cells—the exact logarithms we
-averaged earlier.
+它比较的是特定对 $(x, y)$ 实际出现的频率与 $X$、$Y$ 相互独立时应出现的频率。正的
+pmi 表示两个结果相互吸引（它们的共现比随机预测的更频繁），负的 pmi 表示相互排斥，
+而 $I(X;Y) = \mathbb{E}_{(x,y) \sim P_{X,Y}}[\textrm{pmi}(x,y)]$ 是平均吸引力。对
+翻转比特，pmi 在两个一致单元格上为 $\ln1.8=+0.588$，在两个不一致单元格上为
+$\ln0.2=-1.609$——正是我们前面取平均的那几个对数。
 
-Pointwise mutual information is a classic tool in natural language processing
-:cite:`Church.Hanks.1990`, where it separates *collocations*, word pairs that
-naturally belong together, from words that co-occur simply because both are
-common. Suppose we count consecutive word pairs (bigrams) in a small corpus and
-tally how often each of *new*, *machine*, and *the* is followed by *york*,
-*learning*, or *day*:
+逐点互信息是自然语言处理中的经典工具 :cite:`Church.Hanks.1990`，它把真正搭配在一起的
+词对（*collocation*，搭配）与仅仅因为各自常见而共现的词区分开来。假设我们在一个小
+语料库中统计相邻词对（二元组），并记录 *new*、*machine*、*the* 后面接 *york*、
+*learning*、*day* 的频次：
 
-| count | york | learning | day |
+| 计数 | york | learning | day |
 | :-- | --: | --: | --: |
 | **new** | 38 | 3 | 9 |
 | **machine** | 1 | 46 | 3 |
 | **the** | 11 | 21 | 168 |
 
-Raw counts are misleading here. "The day" is by far the most frequent pair
-($168$ occurrences versus $38$ for "new york") simply because *the* and *day*
-are both high-frequency words. The code below divides each joint frequency by
-the product of its two marginal word frequencies, prints the resulting pmi for
-four pairs, and reports the mutual information of the full table.
+原始计数在这里是有误导性的。"the day" 是迄今最常见的词对（$168$ 次对 "new york" 的
+$38$ 次），原因仅仅是 *the* 与 *day* 都属高频词。下面的代码把每个联合频率除以两个
+边缘词频的乘积，打印四个词对的 pmi，并报告整张表的互信息。
 
 ```{.python .input #mutual-information-pmi-corpus}
 counts = np.array([[38., 3., 9.],      # new york / new learning / new day
@@ -370,45 +304,36 @@ for (i, j) in [(0, 0), (1, 1), (2, 2), (2, 0)]:
 print(f'I(first; second) = {float((p * pmi).sum()):.4f} nats')
 ```
 
-Once we correct for the marginals, the true collocations rise to the top:
-"new york" scores $1.52$ nats and "machine learning" scores $1.37$, whereas the
-frequent pair "the day" reaches only $0.34$. Meanwhile, "the york" is negative
-at $-1.11$ nats, occurring roughly three times less often than independence
-would predict. The mutual information of the table, $0.41$ nats, summarizes how
-strongly the first word constrains the second on average. This same marginal
-correction reappears in learned word embeddings
-([:numref:`sec_word2vec`]{.content-hidden when-profile="staging"}[:numref:`sec_lm_word_embeddings`]{.content-visible when-profile="staging"}): by training a skip-gram model to
-distinguish observed pairs of neighboring words from $K$ random pairs, we
-implicitly factorize the matrix of shifted pointwise mutual informations,
-$\textrm{pmi}(x,y)-\log K$ :cite:`Levy.Goldberg.2014`, as Exercise
-:exref:`ex_mdl-mutual-information-negative-sampling-pmi` of
-:numref:`sec_mdl-mi-estimation` derives.
+一旦对边缘频率做了校正，真正的搭配便脱颖而出："new york" 得 $1.52$ nats，
+"machine learning" 得 $1.37$，而高频词对 "the day" 只达到 $0.34$。与此同时，
+"the york" 为负，$-1.11$ nats，其出现频率比独立性预测低约三倍。这张表的互信息
+$0.41$ nats 概括了第一个词平均而言对第二个词的约束有多强。同样的边缘校正在学习到的
+词嵌入中重现（[:numref:`sec_word2vec`]{.content-hidden when-profile="staging"}[:numref:`sec_lm_word_embeddings`]{.content-visible when-profile="staging"}）：通过训练一个
+skip-gram 模型来区分观测到的相邻词对与 $K$ 个随机词对，我们隐式地对平移后的逐点互
+信息矩阵 $\textrm{pmi}(x,y)-\log K$ 做了因子分解 :cite:`Levy.Goldberg.2014`，这正是
+:numref:`sec_mdl-mi-estimation` 的习题
+:exref:`ex_mdl-mutual-information-negative-sampling-pmi` 所推导的。
 
-### Mutual Information and Correlation
+### 互信息与相关性
 :label:`sec_mdl-mi-nonlinear-correlation`
 
-The correlation coefficient $\rho(X,Y)=\textrm{Cov}(X,Y)/(\sigma_X\sigma_Y)$ of
-:numref:`sec_mdl-joint-distributions` detects only linear dependence: having
-$\rho(X,Y)=0$ does not imply independence. Mutual information, by contrast,
-vanishes if and only if the variables are independent. Returning to our opening
-example makes this difference concrete.
+:numref:`sec_mdl-joint-distributions` 的相关系数
+$\rho(X,Y)=\textrm{Cov}(X,Y)/(\sigma_X\sigma_Y)$ 只能检测线性依赖：$\rho(X,Y)=0$
+并不意味着独立。相比之下，互信息当且仅当两变量独立时才为零。回到开头的例子可以把
+这一差别变得具体。
 
-Let $X \sim \mathcal{N}(0, 1)$ and $Y = X^2 + 0.3\,\epsilon$ with independent
-$\epsilon \sim \mathcal{N}(0,1)$, a pair whose correlation is $\rho=0$. Writing
-$I(X;Y)=h(Y)-h(Y\mid X)$ lets us evaluate the mutual information using
-one-dimensional integrals. Conditioned on $X=x$, the only randomness left in
-$Y$ is the additive noise, and shifting a distribution by the known constant
-$x^2$ leaves differential entropy unchanged, so
-$h(Y\mid X)=h(0.3\,\epsilon)=\tfrac12\ln(2\pi e\cdot0.09)=0.215$ nats. Before
-computing $h(Y)$ numerically, we can bound it analytically: $Y$ has variance
-$\textrm{Var}(X^2)+0.09=2.09$, and among all densities with a given variance
-the Gaussian maximizes differential entropy
-(:numref:`subsec_mdl-gaussian-max-entropy`), giving
-$h(Y)\le\tfrac12\ln(2\pi e\cdot2.09)=1.79$ nats and thus
-$I(X;Y)\le1.79-0.215=1.57$ nats. Because the marginal density of $Y$ is a
-continuous mixture over $x$,
-$p_Y(y)=\int\mathcal N(x;0,1)\,\mathcal N(y;x^2,0.09)\,dx$, with no closed
-form, we integrate it numerically to obtain $h(Y)$.
+设 $X \sim \mathcal{N}(0, 1)$，$Y = X^2 + 0.3\,\epsilon$，其中
+$\epsilon \sim \mathcal{N}(0,1)$ 独立，这一对变量的相关性 $\rho=0$。写出
+$I(X;Y)=h(Y)-h(Y\mid X)$ 使我们可以用一维积分求出互信息。在 $X=x$ 条件下，$Y$ 中
+剩下的随机性只有加性噪声，而把分布平移已知常数 $x^2$ 不改变微分熵，故
+$h(Y\mid X)=h(0.3\,\epsilon)=\tfrac12\ln(2\pi e\cdot0.09)=0.215$ nats。在数值计算
+$h(Y)$ 之前，我们可以先解析地给出上界：$Y$ 的方差为
+$\textrm{Var}(X^2)+0.09=2.09$，而在所有给定方差的密度中，高斯分布使微分熵最大
+（:numref:`subsec_mdl-gaussian-max-entropy`），于是
+$h(Y)\le\tfrac12\ln(2\pi e\cdot2.09)=1.79$ nats，从而
+$I(X;Y)\le1.79-0.215=1.57$ nats。由于 $Y$ 的边缘密度是关于 $x$ 的连续混合，
+$p_Y(y)=\int\mathcal N(x;0,1)\,\mathcal N(y;x^2,0.09)\,dx$，没有闭式解，我们数值
+积分求出 $h(Y)$。
 
 ```{.python .input #mdl-mutual-information-mutual-information-as-nonlinear-correlation-1}
 normal = lambda t, var: np.exp(-t**2 / (2 * var)) / np.sqrt(2 * np.pi * var)
@@ -424,164 +349,126 @@ print(f'h(Y) = {h_Y:.3f}, h(Y|X) = {h_noise:.3f}, '
       f'I(X;Y) = h(Y) - h(Y|X) = {h_Y - h_noise:.3f} nats')
 ```
 
-The pair shares $1.141$ nats. This sits well below our Gaussian upper bound of
-$1.57$ nats because the density of $Y$—concentrated near zero with a long right
-tail—is far from Gaussian. At the same time, it exceeds the $0.830$ nats of the
-Gaussian pair at $\rho=0.9$, even though its linear correlation is zero.
-:numref:`fig_mdl-mi-corr-vs-mi` compares all three cases side by side.
+这一对变量共享 $1.141$ nats。这远低于我们 $1.57$ nats 的高斯上界，因为 $Y$ 的密度
+——集中在零附近并带有长长的右尾——与高斯相差甚远。与此同时，它又超过了
+$\rho=0.9$ 的高斯对的 $0.830$ nats，尽管其线性相关性为零。
+:numref:`fig_mdl-mi-corr-vs-mi` 将三种情形并排比较。
 
-![Three pairs compared by correlation and by mutual information. (a) A Gaussian pair with correlation $0.9$. (b) $Y=X^2+0.3\epsilon$, whose correlation vanishes by symmetry even though $X$ nearly determines $Y$; note the different vertical scale in (b). (c) An independent pair. Correlation cannot distinguish (b) from (c), whereas mutual information ranks (b) above (a).](../img/mdl-it-mi-corr-vs-mi.svg)
+![按相关性与按互信息比较的三对变量。(a) 相关系数为 $0.9$ 的高斯对。(b) $Y=X^2+0.3\epsilon$，由对称性其相关性为零，尽管 $X$ 几乎决定了 $Y$；注意 (b) 的纵轴刻度不同。(c) 独立的一对。相关性无法区分 (b) 与 (c)，而互信息把 (b) 排在 (a) 之上。](../img/mdl-it-mi-corr-vs-mi.svg)
 :label:`fig_mdl-mi-corr-vs-mi`
 
-Correlation and mutual information differ in a second fundamental way: their
-behavior under changes of coordinates. Measuring temperature in Fahrenheit
-instead of Celsius, or recording a price on a logarithmic scale, changes
-nothing about how informative that variable is about anything else, so a
-principled measure of dependence should remain invariant.
+相关性与互信息在第二个根本方面也不同：它们在坐标变换下的行为。把温度从摄氏改为
+华氏，或把价格记录在对数尺度上，都不会改变该变量对其他任何事物的信息量，因此一个
+有原则的依赖性度量应当保持不变。
 
-**Proposition (reparameterization invariance).** *Let $\phi$ and $\psi$ be
-invertible maps of the values of $X$ and of $Y$. Then
-$I(\phi(X);\psi(Y))=I(X;Y)$.*
+**命题（重参数化不变性）。** *设 $\phi$ 与 $\psi$ 分别是 $X$ 与 $Y$ 取值上的可逆
+映射。则 $I(\phi(X);\psi(Y))=I(X;Y)$。*
 
-**Proof.** For discrete variables, invertible maps simply relabel the outcomes:
-the joint distribution of $(\phi(X), \psi(Y))$ assigns the same probabilities
-as that of $(X, Y)$ to the relabeled outcomes, leaving the sum in
-:eqref:`eq_mdl-mut_ent_def` unchanged. For continuous variables, we prove the
-smooth case here to show the mechanism; :numref:`subsec_mdl-dpi` removes the
-smoothness assumption. Suppose $\phi$ and $\psi$ are continuously
-differentiable with continuously differentiable inverses, and change variables
-via $(x, y) \mapsto (\phi(x), \psi(y))$. The joint density of the transformed
-pair at $(\phi(x),\psi(y))$ is
-$p_{X,Y}(x,y)\,|\det D\phi(x)|^{-1}|\det D\psi(y)|^{-1}$, while the two
-marginal densities pick up the factors $|\det D\phi(x)|^{-1}$ and
-$|\det D\psi(y)|^{-1}$. Those Jacobian factors cancel in the density ratio, so
-the integrand of :eqref:`eq_mdl-mut_ent_def` takes the same value at
-corresponding points, and its expectation is unchanged. A set of exceptional
-points of probability zero, such as the origin for $x\mapsto x^3$, does not
-affect the integral. $\blacksquare$
+**证明。** 对离散变量，可逆映射只是给结果重新贴标签：$(\phi(X), \psi(Y))$ 的联合
+分布对重标后的结果赋予与 $(X, Y)$ 相同的概率，:eqref:`eq_mdl-mut_ent_def` 中的
+求和不变。对连续变量，我们在此证明光滑情形以展示机制；
+:numref:`subsec_mdl-dpi` 会去掉光滑性假设。设 $\phi$ 与 $\psi$ 连续可微且逆映射
+连续可微，并用 $(x, y) \mapsto (\phi(x), \psi(y))$ 换元。变换后的一对变量在
+$(\phi(x),\psi(y))$ 处的联合密度为
+$p_{X,Y}(x,y)\,|\det D\phi(x)|^{-1}|\det D\psi(y)|^{-1}$，而两个边缘密度各获得因子
+$|\det D\phi(x)|^{-1}$ 与 $|\det D\psi(y)|^{-1}$。这些雅可比因子在密度比中相消，因此
+:eqref:`eq_mdl-mut_ent_def` 的被积函数在对应点取相同值，期望不变。概率为零的例外点
+集（例如 $x\mapsto x^3$ 的原点）不影响积分。$\blacksquare$
 
-Differential entropy lacks this invariance because its Jacobian factor has
-nothing to cancel against, which is why $h$ depends on units. Correlation is
-preserved only by affine transformations (up to sign). Applying the invertible
-map $x\mapsto x^3$ to the first coordinate of the Gaussian pair at $\rho=0.9$,
-for example, leaves mutual information fixed at $0.830$ nats, while the
-correlation drops from $0.9$ to $3\rho/\sqrt{15}=0.697$ (since
-$\mathbb{E}[X^3Y]=3\rho$ and $\textrm{Var}(X^3)=15$ for standard normal $X$).
-Mutual information asks whether two variables carry information about each
-other in *any* coordinates, not whether they happen to lie along a straight
-line.
+微分熵不具备这种不变性，因为其雅可比因子没有与之相消的对象，这正是 $h$ 依赖于单位
+的原因。相关性只在仿射变换（至多差一个符号）下保持。例如，对 $\rho=0.9$ 的高斯对的
+第一个坐标施加可逆映射 $x\mapsto x^3$，互信息保持 $0.830$ nats 不变，而相关性从
+$0.9$ 降到 $3\rho/\sqrt{15}=0.697$（因为对标准正态的 $X$ 有
+$\mathbb{E}[X^3Y]=3\rho$ 与 $\textrm{Var}(X^3)=15$）。互信息问的是两个变量在*任何*
+坐标下是否相互携带信息，而不是它们是否恰好落在一条直线上。
 
-## Processing and Prediction
+## 处理与预测
 
-We now establish the three results promised in the introduction. The first two
-are fundamental limits: processing data cannot create information, and
-accurate prediction requires a minimum amount of it. Both follow from a single
-identity, the chain rule for mutual information. The third result turns the
-cross-entropy loss of any probabilistic model into a direct lower bound on the
-information carried by its input.
+现在我们来建立引言中承诺的三个结果。前两个是基本极限：处理数据不可能创造信息，而
+准确的预测则要求最低限度的信息。二者都源于同一个恒等式——互信息的链式法则。第三个
+结果把任何概率模型的交叉熵损失转化为其输入所携带信息量的直接下界。
 
-### Conditional Mutual Information and the Chain Rule
+### 条件互信息与链式法则
 
-Let us extend the flipped bit by one step. Suppose $Z$ is produced by flipping
-$Y$ once more, independently, with probability $0.2$—a fair bit sent over two
-noisy lines in series, or a label followed by a noisy feature and a noisy copy
-of that feature (:numref:`fig_mdl-it-bsc-chain`). Two flips in series act as a
-single flip: the bit arrives inverted if and only if exactly one of the two
-lines flips it, which happens with probability $0.1\cdot0.8+0.9\cdot0.2=0.26$.
-The pair $(X,Z)$ is therefore a flipped bit with $\delta=0.26$, giving
-$I(X;Z)=\ln2-H_b(0.26)=0.120$ nats. The second noisy line has wiped out two
-thirds of the $0.368$ nats that $Y$ carried.
+让我们把翻转比特再延长一步。设 $Z$ 由 $Y$ 再以概率 $0.2$ 独立地翻转一次得到——这是
+一个经过两条串联噪声线路的公平比特，或者一个标签后面跟着一个噪声特征以及该特征的
+一个带噪副本（:numref:`fig_mdl-it-bsc-chain`）。串联的两次翻转等效于一次翻转：当且仅
+当两条线路中恰好一条翻转了该比特时，它到达时是反的，这发生的概率为
+$0.1\cdot0.8+0.9\cdot0.2=0.26$。因此 $(X,Z)$ 是一个 $\delta=0.26$ 的翻转比特，给出
+$I(X;Z)=\ln2-H_b(0.26)=0.120$ nats。第二条噪声线路抹去了 $Y$ 所携带的 $0.368$ nats
+中的三分之二。
 
-![Two flips in series: a fair bit $X$ is flipped with probability $0.1$ to give $Y$, and $Y$ is flipped with probability $0.2$ to give $Z$; the two flips compose to a single flip with probability $0.26$. The second flip removes two thirds of the information, and $I(X;Z\mid Y)=0$ expresses that $Z$ knows nothing about $X$ that $Y$ does not already know.](../img/mdl-it-bsc-chain.svg)
+![两次串联的翻转：公平比特 $X$ 以概率 $0.1$ 翻转得到 $Y$，$Y$ 再以概率 $0.2$ 翻转得到 $Z$；两次翻转合成为概率 $0.26$ 的一次翻转。第二次翻转抹去了三分之二的信息，而 $I(X;Z\mid Y)=0$ 表示 $Z$ 关于 $X$ 不含任何 $Y$ 尚不知道的东西。](../img/mdl-it-bsc-chain.svg)
 :label:`fig_mdl-it-bsc-chain`
 
-With three variables, a new question arises: how much information do $X$ and
-$Y$ share once $Z$ is already known? Just as entropy has a conditional version,
-so does mutual information:
+有了三个变量，一个新问题出现了：在 $Z$ 已知之后，$X$ 与 $Y$ 还共享多少信息？正如
+熵有条件版本，互信息也有：
 
 $$I(X; Y \mid Z) = H(X \mid Z) - H(X \mid Y, Z),$$
 :eqlabel:`eq_mdl-cond_mi_def`
 
-where $H(X\mid Y,Z)$ is the conditional entropy of $X$ given the pair $(Y,Z)$.
-Writing each conditional entropy as an expectation and combining the logarithms
-yields the divergence form
-$I(X; Y \mid Z) = \mathbb{E}_{z}\big[D_{\textrm{KL}}(P_{X,Y \mid z}\,\|\, P_{X \mid z} \otimes P_{Y \mid z})\big]$,
-which is simply the ordinary mutual information averaged over the conditional
-distributions for each value of $z$. Because it is an expectation of KL
-divergences, $I(X; Y \mid Z)$ is always nonnegative, and it equals zero if and
-only if $X$ and $Y$ are conditionally independent given $Z$.
+其中 $H(X\mid Y,Z)$ 是给定数对 $(Y,Z)$ 时 $X$ 的条件熵。把每个条件熵写成期望并合并
+对数，就得到散度形式
+$I(X; Y \mid Z) = \mathbb{E}_{z}\big[D_{\textrm{KL}}(P_{X,Y \mid z}\,\|\, P_{X \mid z} \otimes P_{Y \mid z})\big]$，
+它就是普通的互信息在 $z$ 的每个取值的条件分布上的平均。由于它是 KL 散度的期望，
+$I(X; Y \mid Z)$ 总是非负，且当且仅当 $X$ 与 $Y$ 在给定 $Z$ 下条件独立时为零。
 
-This definition lets us split the information that the pair $(Y,Z)$ carries
-about $X$ into two pieces. Subtracting and adding $H(X\mid Z)$ inside
-$I(X;Y,Z)=H(X)-H(X\mid Y,Z)$ gives
+这个定义让我们能把 $(Y,Z)$ 关于 $X$ 携带的信息拆成两块。在
+$I(X;Y,Z)=H(X)-H(X\mid Y,Z)$ 中减去再加上 $H(X\mid Z)$，得到
 
 $$
 I(X; Y, Z) = \underbrace{H(X) - H(X \mid Z)}_{I(X;\, Z)}
 + \underbrace{H(X \mid Z) - H(X \mid Y, Z)}_{I(X;\, Y \mid Z)}.
 $$
 
-This identity is the *chain rule for mutual information*, and it holds in full
-generality when each term is written in KL form. In words, what $(Y,Z)$ tells
-us about $X$ equals what $Z$ tells us plus what $Y$ adds once $Z$ is known. We
-can equally well condition on $Y$ first. For our two flips in series, the two
-orderings decompose the same total in two ways. Because $Z$ is generated from
-$Y$ and independent noise, once $Y$ is known $Z$ adds nothing further about
-$X$: $I(X;Z\mid Y)=0$, so putting $Y$ first gives
-$I(X;Y,Z)=I(X;Y)+0=0.368$ nats. Putting $Z$ first splits the same $0.368$ nats
-as $I(X;Z)+I(X;Y\mid Z)=0.120+I(X;Y\mid Z)$, leaving $I(X;Y\mid Z)=0.248$ nats.
-Here conditioning on $Z$ reduced what $Y$ reveals about $X$, because $Z$
-already holds part of that information. As we will see in the next subsection,
-however, conditioning can also *increase* mutual information.
+这个恒等式就是*互信息的链式法则*，当每一项都以 KL 形式书写时，它在完全一般的意义
+下成立。用语言说，$(Y,Z)$ 告诉我们的关于 $X$ 的东西，等于 $Z$ 告诉我们的加上已知
+$Z$ 后 $Y$ 再补充的。我们同样可以先以 $Y$ 为条件。对我们串联的两次翻转，两种次序以
+两种方式分解同一个总量。由于 $Z$ 由 $Y$ 和独立噪声生成，一旦知道 $Y$，$Z$ 对 $X$
+不再补充任何东西：$I(X;Z\mid Y)=0$，因此把 $Y$ 放在前给出
+$I(X;Y,Z)=I(X;Y)+0=0.368$ nats。把 $Z$ 放在前，则把同样的 $0.368$ nats 分解为
+$I(X;Z)+I(X;Y\mid Z)=0.120+I(X;Y\mid Z)$，留下 $I(X;Y\mid Z)=0.248$ nats。这里以
+$Z$ 为条件削弱了 $Y$ 关于 $X$ 所揭示的内容，因为 $Z$ 已经掌握了其中一部分。但正如
+下一小节将看到的，条件作用也可能*增大*互信息。
 
-### The Data-Processing Inequality
+### 数据处理不等式
 :label:`subsec_mdl-dpi`
 
-In a neural network, each hidden layer is computed from the layer below it,
-which in turn is computed from the input. Can such processing ever create
-information about the input that the earlier layer did not already contain? For
-the two noisy lines the answer was no, and the reason has nothing to do with
-bits in particular.
+在神经网络中，每个隐藏层由它下面的一层计算而来，而那一层又由输入计算而来。这样的
+处理有可能创造出前一层本不包含的关于输入的信息吗？对两条噪声线路而言答案是否定的，
+而其原因与比特这个特例毫无关系。
 
-Three random variables $X, Y, Z$ form a *Markov chain*, written $X \to Y \to Z$,
-when $Z$ depends on $(X, Y)$ solely through $Y$, meaning
-$p(z \mid x, y) = p(z \mid y)$. This captures the exact structure of sequential
-processing: $Y$ is produced from $X$ (a measurement, feature map, or hidden
-layer), and $Z$ is then computed from $Y$ alone, possibly with fresh
-randomness. Equivalently, $X$ and $Z$ are conditionally independent given $Y$,
-so $I(X; Z \mid Y) = 0$.
+三个随机变量 $X, Y, Z$ 构成*马尔可夫链*（记作 $X \to Y \to Z$），当 $Z$ 对 $(X, Y)$
+的依赖仅通过 $Y$ 实现，即 $p(z \mid x, y) = p(z \mid y)$。这恰好刻画了顺序处理的结构：
+$Y$ 由 $X$ 产生（一次测量、一个特征图或一个隐藏层），而 $Z$ 随后仅由 $Y$ 计算，可能
+还带有新的随机性。等价地，$X$ 与 $Z$ 在给定 $Y$ 下条件独立，故 $I(X; Z \mid Y) = 0$。
 
-**Proposition (data-processing inequality).** *If $X \to Y \to Z$ is a
-Markov chain and the entropies involved are finite, then*
+**命题（数据处理不等式）。** *若 $X \to Y \to Z$ 是马尔可夫链且所涉及的熵有限，则*
 
 $$
 I(X; Z) \leq I(X; Y),
 $$
 
-*with equality if and only if $I(X; Y \mid Z) = 0$, that is, if and only if
-$X \to Z \to Y$ is also a Markov chain* :cite:`Cover.Thomas.1999`.
+*当且仅当 $I(X; Y \mid Z) = 0$，即当且仅当 $X \to Z \to Y$ 也是马尔可夫链时取等号*
+:cite:`Cover.Thomas.1999`。
 
-**Proof.** Expand $I(X; Y, Z)$ by the chain rule in both orders:
+**证明。** 用两种次序按链式法则展开 $I(X; Y, Z)$：
 
 $$
 I(X; Z) + I(X; Y \mid Z) = I(X; Y, Z) = I(X; Y) + I(X; Z \mid Y).
 $$
 
-By the Markov property the last term vanishes, leaving
-$I(X; Z) = I(X; Y) - I(X; Y \mid Z) \leq I(X; Y)$, since conditional mutual
-information is nonnegative. Equality holds if and only if
-$I(X; Y \mid Z) = 0$. $\blacksquare$
+由马尔可夫性最后一项为零，留下
+$I(X; Z) = I(X; Y) - I(X; Y \mid Z) \leq I(X; Y)$，因为条件互信息非负。当且仅当
+$I(X; Y \mid Z) = 0$ 时取等号。$\blacksquare$
 
-No processing of $Y$, whether deterministic or randomized, can increase the
-information it carries about $X$. For our two flips in series, the inequality
-simply reads $0.120 \le 0.368$.
+对 $Y$ 的任何处理——无论确定性还是随机化——都不能增加它所携带的关于 $X$ 的信息。
+对我们串联的两次翻转，该不等式就是简单的 $0.120 \le 0.368$。
 
-Notice that this inequality relies strictly on the Markov chain structure, not
-on conditioning in general: outside a Markov chain, conditioning can create
-dependence where none existed. Suppose $X$ and $Y$ are independent fair bits
-and $Z = X \oplus Y$ is their exclusive or. Marginally $X$ and $Y$ share zero
-information, yet once $Z$ is revealed, $Y$ determines $X$ completely. The
-code below computes the mutual informations for both the two flips in series
-and this XOR triple.
+注意这个不等式严格依赖马尔可夫链结构，而非一般的条件作用：在马尔可夫链之外，条件
+作用可以在原本无依赖之处制造依赖。设 $X$ 与 $Y$ 是独立的公平比特，$Z = X \oplus Y$
+是它们的异或。边缘上 $X$ 与 $Y$ 不共享任何信息，但一旦揭示 $Z$，$Y$ 就完全决定了
+$X$。下面的代码计算串联两次翻转与这个 XOR 三元组的互信息。
 
 ```{.python .input #mutual-information-dpi-check}
 def cond_mi(p_abc):
@@ -606,135 +493,102 @@ print(f'XOR: I(X;Y) = {mutual_information(p_xor.sum(2)):.4f}, '
       f'I(X;Y|Z) = {cond_mi(p_xor):.4f} nats')
 ```
 
-For the two flips, $I(X; Z \mid Y) = 0$ confirms the Markov property
-numerically, and both chain-rule decompositions of $I(X; Y, Z)$ yield $0.3681$
-nats. For the exclusive or, conditioning on $Z$ boosts the mutual information
-between $X$ and $Y$ from $0$ to the full $\ln2=0.693$ nats of a bit.
+对两次翻转，$I(X; Z \mid Y) = 0$ 从数值上印证了马尔可夫性，且 $I(X; Y, Z)$ 的两种
+链式分解都得到 $0.368$ nats。对异或而言，以 $Z$ 为条件把 $X$ 与 $Y$ 之间的互信息
+从 $0$ 推高到一个比特的完整值 $\ln2=0.693$ nats。
 
-When does processing lose no information at all? By the proposition, equality
-holds if and only if $X\to Z\to Y$ is also a Markov chain, meaning $Z$ retains
-everything $Y$ tells us about $X$. An invertible transformation $Z=g(Y)$
-certainly achieves this, since $Y$ can be recovered from $Z$. Yet a map can
-also discard part of $Y$ without losing information about $X$, as long as
-whatever it discards is unrelated to $X$. For example, the total number of
-heads in a sequence of coin flips preserves everything the sequence says about
-the coin's bias, because the order of the flips carries no information about
-that bias. Any summary $T(Y)$ with this property (so that $p(x \mid y)$ depends
-on $y$ only through $T(y)$, and therefore $I(X;T(Y))=I(X;Y)$) is called a
-*sufficient statistic*. The sufficient statistics of an exponential family
-(:numref:`sec_mdl-exponential-family`) are precisely summaries of this kind,
-with $Y$ playing the role of the data and $X$ the parameter $\theta$ (equipped
-with a prior so that $I(\theta;Y)$ is well defined).
+处理何时会完全不损失信息？由命题可知，当且仅当 $X\to Z\to Y$ 也是马尔可夫链时取
+等号，即 $Z$ 保留了 $Y$ 告诉我们的关于 $X$ 的一切。可逆变换 $Z=g(Y)$ 当然满足，
+因为 $Y$ 可以从 $Z$ 恢复。然而一个映射也可以丢弃 $Y$ 的一部分而不损失关于 $X$ 的
+信息，只要它丢弃的部分与 $X$ 无关。例如，一列抛硬币结果中正面的总数保留了该序列
+关于硬币偏差所说的一切，因为抛掷的顺序不携带关于偏差的任何信息。任何具有这种性质的
+摘要 $T(Y)$（使得 $p(x \mid y)$ 仅通过 $T(y)$ 依赖于 $y$，从而
+$I(X;T(Y))=I(X;Y)$）称为*充分统计量*。指数族
+（:numref:`sec_mdl-exponential-family`）的充分统计量正是这类摘要，其中 $Y$ 扮演数据
+的角色，$X$ 扮演参数 $\theta$ 的角色（配一个先验以使 $I(\theta;Y)$ 有定义）。
 
-The data-processing inequality itself requires neither finite entropies nor
-densities. Because mutual information is a KL divergence, and no map of the
-data, random or deterministic, can increase a KL divergence
-(:numref:`subsec_mdl-f-div-data-processing` proves this for countable sets, and
-it holds in full generality), Exercise
-:exref:`ex_mdl-mutual-information-dpi-from-f-divergence` turns that fact into a
-general proof of the inequality. Applying the inequality once to an invertible
-map and once to its inverse also yields the reparameterization invariance of
-:numref:`sec_mdl-mi-nonlinear-correlation` without needing smoothness.
+数据处理不等式本身既不需要有限熵也不需要密度。由于互信息是 KL 散度，而对数据的任何
+映射——随机或确定性的——都不能增大 KL 散度
+（:numref:`subsec_mdl-f-div-data-processing` 对可数集证明了这一点，且它在完全一般的
+情形下成立），习题 :exref:`ex_mdl-mutual-information-dpi-from-f-divergence` 把这一
+事实转化为该不等式的一般证明。把该不等式先用在一个可逆映射上、再用在其逆上，也
+无需光滑性即可得到 :numref:`sec_mdl-mi-nonlinear-correlation` 的重参数化不变性。
 
-When applied to deep networks, the data-processing inequality is easy to
-misread. The layers of a network form a Markov chain
-$X \to Z_1 \to Z_2 \to \cdots$, so $I(X; Z_\ell)$ cannot increase with depth
-$\ell$. From here to the end of this part, let $Y$ denote a prediction label
-rather than the middle variable of a chain. Whatever a network knows about the
-label must pass through the input, so $Y \to X \to Z_1 \to Z_2 \to \cdots$ is
-also a Markov chain, and $I(Y; Z_\ell)$ cannot increase with $\ell$ either. No
-architecture can conjure up label information that was absent from the input,
-and no later layer can recover information that an earlier layer threw away.
+应用到深度网络时，数据处理不等式很容易被误读。网络的各层构成马尔可夫链
+$X \to Z_1 \to Z_2 \to \cdots$，因此 $I(X; Z_\ell)$ 不可能随深度 $\ell$ 增加。从
+这里到本部分末尾，令 $Y$ 表示预测标签而非链的中间变量。网络关于标签所知道的一切都
+必须经由输入而来，因此 $Y \to X \to Z_1 \to Z_2 \to \cdots$ 也是马尔可夫链，
+$I(Y; Z_\ell)$ 同样不能随 $\ell$ 增加。任何架构都无法凭空召唤输入中不存在的标签
+信息，任何后一层也无法恢复前一层已经丢弃的信息。
 
-This does *not* mean depth is unhelpful. Hidden layers do not add information
-about the label; rather, they reorganize existing information so that a simple
-final layer can read it out. Suppose the label $Y$ is a fair bit, and the input
-$X \in \mathbb{R}^2$ is uniform on the circle of radius $1$ when $Y=0$ and on
-the circle of radius $2$ when $Y=1$. The input determines the label exactly, so
-$I(Y;X)=\ln2$, yet no straight line separates two concentric circles. The best
-linear classifier places its decision boundary tangent to the inner circle: it
-classifies the entire inner circle correctly, along with the one third of the
-outer circle that lies beyond the line, achieving an accuracy of $2/3$. Now
-apply a single nonlinear feature $Z=\|X\|^2$, which takes only the values $1$
-and $4$. A simple threshold between them classifies every point perfectly, even
-though $I(Y;Z)=\ln2$ is no larger than $I(Y;X)$. The transformation added no
-information, yet made all of it linearly readable. Exercise
-:exref:`ex_mdl-mutual-information-usable-information` formalizes a notion of
-usable information that counts only what a restricted family of classifiers can
-extract.
+这并*不*意味着深度没有用处。隐藏层并不增添关于标签的信息；它们做的是把已有信息
+重新组织，使得一个简单的最终层能够把它读取出来。设标签 $Y$ 是一个公平比特，输入
+$X \in \mathbb{R}^2$ 在 $Y=0$ 时均匀分布在半径 $1$ 的圆上，在 $Y=1$ 时均匀分布在
+半径 $2$ 的圆上。输入完全决定了标签，故 $I(Y;X)=\ln2$，但没有任何直线能分开这两个
+同心圆。最佳线性分类器把决策边界置于与内圆相切的位置：它把整个内圆以及位于直线之外的
+三分之一外圆正确分类，达到 $2/3$ 的准确率。现在施加一个非线性特征 $Z=\|X\|^2$，
+它只取 $1$ 和 $4$ 两个值。它们之间的一个简单阈值就能完美分类每个点，尽管
+$I(Y;Z)=\ln2$ 并不比 $I(Y;X)$ 大。这一变换没有增添任何信息，却让所有信息变得线性
+可读。习题 :exref:`ex_mdl-mutual-information-usable-information` 形式化了“可用
+信息”的概念，它只统计受限的一族分类器能够提取的信息。
 
-One final caution applies to the input chain $X \to Z_1 \to Z_2 \to \cdots$.
-For a deterministic layer, $H(Z_\ell\mid X)=0$. If the representation is
-discrete or quantized, $I(X;Z_\ell)$ simply reduces to the entropy
-$H(Z_\ell)$; if it is continuous, $I(X;Z_\ell)$ is typically infinite
-(:numref:`subsec_mdl-mi-gaussian`). As a measure of how much a layer retains
-about its input, $I(X;Z_\ell)$ is therefore meaningful only when the layer
-injects noise or produces a discrete output.
+关于输入链 $X \to Z_1 \to Z_2 \to \cdots$ 还有一个最后的提醒。对确定性层，
+$H(Z_\ell\mid X)=0$。若表示是离散或量化的，$I(X;Z_\ell)$ 就简单地退化为熵
+$H(Z_\ell)$；若它是连续的，$I(X;Z_\ell)$ 通常为无穷
+（:numref:`subsec_mdl-mi-gaussian`）。因此，作为“一层保留了多少关于其输入的信息”的
+度量，$I(X;Z_\ell)$ 只有在该层注入噪声或产生离散输出时才有意义。
 
-### Fano's Inequality
+### Fano 不等式
 :label:`subsec_mdl-fano`
 
-Accurate prediction demands mutual information. A classifier that achieves
-$5\%$ error across $1{,}000$ classes must receive an input carrying most of the
-label's entropy, and Fano's inequality tells us exactly how much.
+准确预测需要互信息。一个在 $1{,}000$ 个类别上达到 $5\%$ 错误率的分类器，其输入必须
+携带标签熵的大部分，而 Fano 不等式恰好告诉我们需要多少。
 
-**Proposition (Fano's inequality).** *Let $Y$ take values in a set of $k$
-elements, let $\hat Y=g(X)$ be any estimate of $Y$ computed from $X$ and
-taking values in the same set, and let $P_e=P(\hat Y\ne Y)$ be its error
-probability. Then*
+**命题（Fano 不等式）。** *设 $Y$ 取值于一个含 $k$ 个元素的集合，$\hat Y=g(X)$ 是
+由 $X$ 计算的 $Y$ 的任意估计，取值于同一集合，并设 $P_e=P(\hat Y\ne Y)$ 为其错误
+概率。则*
 
 $$H_b(P_e) + P_e \log(k - 1) \geq H(Y \mid X) = H(Y) - I(X; Y).$$
 :eqlabel:`eq_mdl-fano`
 
-The left-hand side has a clean coding interpretation as the cost of repairing
-the estimate $\hat Y$: it takes $H_b(P_e)$ nats to specify whether $\hat Y$ is
-wrong, and whenever it is wrong (with probability $P_e$), at most $\log(k-1)$
-nats to specify which of the remaining $k-1$ labels is correct. Anyone who has
-both the estimate and the repair knows $Y$ exactly, so the repair cannot cost
-less than the uncertainty about $Y$ left by $\hat Y$—which, by data
-processing, is at least the uncertainty left by $X$.
+不等式左边有一个清晰的编码解释，即修复估计 $\hat Y$ 的代价：指定 $\hat Y$ 是否出错
+需要 $H_b(P_e)$ nats，而每当它出错时（概率 $P_e$），指定其余 $k-1$ 个标签中哪个正确
+至多需要 $\log(k-1)$ nats。同时拿到估计和修复信息的人就完全知道 $Y$，因此修复的
+代价不会低于 $\hat Y$ 关于 $Y$ 留下的不确定性——而由数据处理不等式，它至少是 $X$
+留下的不确定性。
 
-The proof turns this intuition into an exact bound using a single device: an
-indicator variable for whether an error occurred. The rest is just the chain
-rule.
+证明用一个单一装置把这一直觉变成精确的界：一个指示是否发生了错误的指示变量。其余
+的只是链式法则。
 
-**Proof.** Let $W = \mathbf{1}\{\hat Y \neq Y\}$ be the error indicator. We
-expand $H(W, Y \mid \hat Y)$, the remaining uncertainty about both the error and
-the true label given the estimate, in two ways. First, $W$ is completely
-determined by $(Y,\hat Y)$ and therefore adds no entropy, so
-$H(W, Y \mid \hat Y) = H(Y \mid \hat Y)$. Second, the chain rule gives
-$H(W, Y \mid \hat Y) = H(W \mid \hat Y) + H(Y \mid W, \hat Y)$, and we bound
-each term separately:
+**证明。** 令 $W = \mathbf{1}\{\hat Y \neq Y\}$ 为错误指示变量。我们用两种方式展开
+$H(W, Y \mid \hat Y)$，即在给定估计时关于错误与真实标签的剩余不确定性。首先，$W$
+由 $(Y,\hat Y)$ 完全决定，因而不增添熵，故
+$H(W, Y \mid \hat Y) = H(Y \mid \hat Y)$。其次，链式法则给出
+$H(W, Y \mid \hat Y) = H(W \mid \hat Y) + H(Y \mid W, \hat Y)$，我们对两项分别
+界定：
 
-* Conditioning cannot increase entropy, since
-  $H(W)-H(W\mid\hat Y)=I(W;\hat Y)\ge0$. Therefore
-  $H(W \mid \hat Y) \leq H(W) = H_b(P_e)$.
-* When $W=0$, the label equals $\hat Y$ and has zero uncertainty. When $W=1$
-  (which happens with probability $P_e$), the label must be one of the $k-1$
-  values other than $\hat Y$, so its entropy is at most $\log(k-1)$. Averaging
-  over $W$ gives $H(Y \mid W, \hat Y) \leq P_e \log(k-1)$.
+* 条件作用不能增加熵，因为 $H(W)-H(W\mid\hat Y)=I(W;\hat Y)\ge0$。因此
+  $H(W \mid \hat Y) \leq H(W) = H_b(P_e)$。
+* 当 $W=0$ 时，标签等于 $\hat Y$，不确定性为零。当 $W=1$（概率为 $P_e$）时，标签
+  必是除 $\hat Y$ 之外的 $k-1$ 个值之一，故其熵至多为 $\log(k-1)$。对 $W$ 取平均
+  得 $H(Y \mid W, \hat Y) \leq P_e \log(k-1)$。
 
-Combining both bounds yields $H(Y\mid\hat Y)\le H_b(P_e)+P_e\log(k-1)$.
-Finally, because $\hat Y$ is computed solely from $X$, the triple
-$Y \to X \to \hat Y$ forms a Markov chain, and the data-processing inequality
-gives $I(Y; \hat Y) \leq I(Y; X)$, or equivalently
-$H(Y \mid \hat Y) \geq H(Y \mid X)$. $\blacksquare$
+把两个界合并得 $H(Y\mid\hat Y)\le H_b(P_e)+P_e\log(k-1)$。最后，由于 $\hat Y$ 仅由
+$X$ 计算，三元组 $Y \to X \to \hat Y$ 构成马尔可夫链，数据处理不等式给出
+$I(Y; \hat Y) \leq I(Y; X)$，等价地 $H(Y \mid \hat Y) \geq H(Y \mid X)$。
+$\blacksquare$
 
-Notice that the count of $k-1$ remaining labels in the second step relies on
-$\hat Y$ taking values inside the same label set. If the classifier is allowed
-to answer "abstain", then $\log k$ must replace $\log(k-1)$, and the stated
-inequality breaks down: for a fair bit $Y$ independent of $X$ and a classifier
-that always abstains, $P_e=1$ and the left-hand side becomes $H_b(1)+\ln1=0$,
-which lies below $H(Y\mid X)=\ln2$.
+注意第二步中“其余 $k-1$ 个标签”的计数依赖 $\hat Y$ 在同一标签集内取值。若允许
+分类器“弃权”，则 $\log k$ 必须取代 $\log(k-1)$，所述不等式随之失效：对独立于 $X$
+的公平比特 $Y$ 和总是弃权的分类器，$P_e=1$，左边变为 $H_b(1)+\ln1=0$，低于
+$H(Y\mid X)=\ln2$。
 
-In the simplest case, Fano's bound is exact. For the flipped bit with the
-estimate $\hat Y=X$, we have $P_e=0.1$ and $k=2$, so the left-hand side equals
-$H_b(0.1)+0.1\ln1=0.325$, matching $H(Y\mid X)$ exactly.
+在最简单的情形下，Fano 的界是紧的。对估计 $\hat Y=X$ 的翻转比特，$P_e=0.1$，
+$k=2$，左边等于 $H_b(0.1)+0.1\ln1=0.325$，与 $H(Y\mid X)$ 恰好吻合。
 
-No classifier, regardless of architecture or training procedure, can beat
-Fano's bound. For $1{,}000$ balanced classes, $H(Y)=\ln1000=6.91$ nats;
-rearranging :eqref:`eq_mdl-fano` for $I(X;Y)$ shows the minimum mutual
-information required to achieve each target error rate.
+无论架构或训练方法如何，任何分类器都无法打破 Fano 的界。对 $1{,}000$ 个均衡类别，
+$H(Y)=\ln1000=6.91$ nats；对 :eqref:`eq_mdl-fano` 关于 $I(X;Y)$ 求解，即可得到达到
+每个目标错误率所需的最低互信息。
 
 ```{.python .input #mutual-information-fano}
 H_b = lambda p: -p * np.log(p) - (1 - p) * np.log(1 - p)   # binary entropy
@@ -744,52 +598,40 @@ for p_e in (0.01, 0.05, 0.2, 0.5):
     print(f'P_e = {p_e:4.2f}: I(X;Y) >= {need:.3f} of log k = {np.log(k):.3f} nats')
 ```
 
-Reaching $5\%$ error requires at least $6.36$ of the $6.91$ nats of label
-entropy ($92\%$ of the total), and even a classifier that is wrong half the time
-needs $2.76$ nats, or two fifths of the total.
+要达到 $5\%$ 的错误率，至少需要标签 $6.91$ nats 熵中的 $6.36$ nats（占总量的
+$92\%$）；而即便是错一半时间的分类器也需要 $2.76$ nats，即总量的五分之二。
 
-### The Loss Certificate
+### 损失证书
 :label:`subsec_mdl-loss-certificate`
 
-Fano's inequality turns a classification error rate into a lower bound on
-mutual information. A language model, however, is not evaluated by hard error
-rate; like almost every model trained by maximum likelihood, it reports a
-cross-entropy loss instead. That loss yields a lower bound on mutual
-information as well, and the proof takes only three lines.
+Fano 不等式把分类错误率转化为互信息的下界。然而语言模型并不是用硬错误率来评估的；
+与几乎所有用最大似然训练的模型一样，它报告的是交叉熵损失。该损失同样给出互信息的
+下界，而且证明只需三行。
 
-**Proposition (a loss certifies information).** *Let $q(y\mid x)$ be any
-model of the label given the input, with cross-entropy loss
-$L=\mathbb{E}[-\log q(Y\mid X)]$ under $P_{X,Y}$. Then*
+**命题（损失给出信息证书）。** *设 $q(y\mid x)$ 是给定输入时标签的任意模型，在
+$P_{X,Y}$ 下交叉熵损失为 $L=\mathbb{E}[-\log q(Y\mid X)]$。则*
 
 $$I(X;Y)\;\ge\;H(Y)-L,$$
 :eqlabel:`eq_mdl-info-certificate`
 
-*and for $k$ balanced classes, $I(X;Y)\ge\log k-L$.*
+*且对 $k$ 个均衡类别，$I(X;Y)\ge\log k-L$。*
 
-**Proof.** By definition, $I(X;Y)=H(Y)-H(Y\mid X)$. For each $x$, the
-cross-entropy of $q(\cdot\mid x)$ under $p(\cdot\mid x)$ exceeds the true
-conditional entropy of $p(\cdot\mid x)$ by
+**证明。** 由定义，$I(X;Y)=H(Y)-H(Y\mid X)$。对每个 $x$，$q(\cdot\mid x)$ 在
+$p(\cdot\mid x)$ 下的交叉熵比 $p(\cdot\mid x)$ 的真实条件熵多出
 $D_{\textrm{KL}}(p(\cdot\mid x)\,\|\,q(\cdot\mid x))\ge0$
-(:numref:`sec_mdl-information_theory`). Averaging over $x$ yields
-$H(Y\mid X)\le L$, and subtracting from $H(Y)$ completes the proof.
-$\blacksquare$
+（:numref:`sec_mdl-information_theory`）。对 $x$ 取平均得 $H(Y\mid X)\le L$，用
+$H(Y)$ 减去即完成证明。$\blacksquare$
 
-Because held-out test loss estimates $L$, the test loss of any classifier or
-language model directly certifies a lower bound on the information its input
-carries. For example, a $10$-class classifier on balanced labels with a test
-loss of $0.3$ nats certifies that its input carries at least
-$\ln10-0.3=2.0$ of the label's $2.30$ nats. The bound holds even if the model
-is poorly calibrated or badly trained; a weaker model simply certifies a
-smaller lower bound. This is the variational bound of
-:citet:`Barber.Agakov.2003` with a classifier acting as the decoder, and
-:numref:`sec_mdl-mi-variational-bounds` develops it into a broader family of
-mutual information estimators.
+由于留出测试损失估计的是 $L$，任何分类器或语言模型的测试损失都直接给出其输入所携带
+信息量的下界。例如，一个均衡标签上的 $10$ 类分类器，若测试损失为 $0.3$ nats，则其
+输入在标签的 $2.30$ nats 中至少携带 $\ln10-0.3=2.0$ nats。即使模型校准很差或训练得
+很糟，该界依然成立；较弱的模型只是给出较小的下界。这就是
+:citet:`Barber.Agakov.2003` 的变分界（以分类器作为解码器），而
+:numref:`sec_mdl-mi-variational-bounds` 将把它发展为更广的一族互信息估计器。
 
-The certificate is tight if and only if $q(y\mid x)$ matches the true
-conditional distribution $p(y\mid x)$. On the flipped bit, a model that
-predicts $\hat Y=X$ with confidence $c$ has expected loss
-$L=-0.9\log c-0.1\log(1-c)$, which we evaluate below across four confidence
-levels.
+该证书当且仅当 $q(y\mid x)$ 与真实条件分布 $p(y\mid x)$ 吻合时才是紧的。在翻转比特
+上，以置信度 $c$ 预测 $\hat Y=X$ 的模型的期望损失为
+$L=-0.9\log c-0.1\log(1-c)$，我们在下面评估四个置信度水平。
 
 ```{.python .input #mdl-mutual-information-fano-s-inequality-1}
 for c in (0.6, 0.8, 0.9, 0.99):
@@ -798,75 +640,58 @@ for c in (0.6, 0.8, 0.9, 0.99):
           f'certifies I(X;Y) >= {np.log(2) - L:.4f} nats')
 ```
 
-Only the calibrated model ($c=0.9$) certifies the full $0.368$ nats. An
-overconfident model ($c=0.99$) pays a steep penalty whenever it errs and
-certifies only $0.22$ nats, while an underconfident one ($c=0.6$) certifies
-$0.14$ nats. Yet all four models make identical hard predictions and err $10\%$
-of the time, so Fano's inequality, which sees only the error rate, certifies the
-full $0.368$ nats for every one of them. Cross-entropy loss sees the predicted
-probabilities as well, and penalizes miscalibration. Both results upper-bound
-the same conditional entropy $H(Y\mid X)$ (Fano via an error rate and the
-certificate via a loss), turning each upper bound into a lower bound on $I(X;Y)$.
-In fact, the two are even more closely connected than they appear: Exercise
-:exref:`ex_mdl-mutual-information-certificate-and-fano` shows that Fano's bound
-is itself the loss certificate of one specific model, and that a well-calibrated
-classifier that knows when it is uncertain can certify strictly more.
+只有校准良好的模型（$c=0.9$）给出完整的 $0.368$ nats。过度自信的模型（$c=0.99$）
+一旦出错就付出高昂代价，只能给出 $0.22$ nats；而欠自信的模型（$c=0.6$）给出
+$0.14$ nats。然而这四个模型做出的硬预测完全相同，出错率也都是 $10\%$，因此只看
+错误率的 Fano 不等式对每一个都给出完整的 $0.368$ nats。交叉熵损失还看到了预测的
+概率，并惩罚校准不良。两个结果上界的是同一个条件熵 $H(Y\mid X)$（Fano 通过错误率，
+证书通过损失），从而各自把该上界转化为 $I(X;Y)$ 的下界。事实上，二者的联系比表面
+看起来还要紧密：习题 :exref:`ex_mdl-mutual-information-certificate-and-fano` 表明
+Fano 的界本身正是某个特定模型的损失证书，而一个知道何时不确定、校准良好的分类器
+可以给出严格更多的证书。
 
-## Communication and Compression
+## 通信与压缩
 
-Shannon posed two foundational engineering questions whose answers turn out to
-be a maximum and a minimum of mutual information: how much information a noisy
-channel can reliably carry, and how little information a lossy compressor must
-keep. Readers focused on representation learning may skim channel capacity on a
-first pass, whereas rate–distortion theory is essential because the final part
-of this section builds directly on it.
+Shannon 提出了两个基础工程问题，其答案恰好是互信息的一个最大值和一个最小值：一条
+噪声信道能可靠承载多少信息，以及一个有损压缩器最少必须保留多少信息。关注表示学习的
+读者初读时可以略过信道容量，而率–失真理论则是必不可少的，因为本节最后的部分直接
+建立在它之上。
 
-### Channel Capacity
+### 信道容量
 :label:`subsec_mdl-channel-capacity`
 
-How much information can survive a communication line that flips each bit
-independently with probability $\delta$? A memoryless *channel* is specified by
-a conditional distribution $p(y\mid x)$ applied independently to each input
-symbol, with each transmitted symbol counting as one use of the channel. Our
-flipped bit is exactly such a channel, with input $X$ and output $Y$. Although
-the channel noise is fixed, the sender is free to choose the input distribution
-$p(x)$. The *capacity* of the channel is the maximum mutual information
-achievable over all choices of input distribution, measured in nats per use:
+一条以概率 $\delta$ 独立翻转每个比特的通信线路能保留多少信息？无记忆*信道*由一个
+条件分布 $p(y\mid x)$ 描述，它独立地作用于每个输入符号，每个被传输的符号记作一次
+信道使用。我们的翻转比特正是这样一个信道，输入为 $X$、输出为 $Y$。虽然信道噪声
+是固定的，发送方却可以自由选择输入分布 $p(x)$。信道的*容量*是所有输入分布下可达到
+的最大互信息，以每次使用多少 nats 来度量：
 
 $$
 C=\max_{p(x)} I(X;Y).
 $$
 :eqlabel:`eq_mdl-channel-capacity`
 
-A sender who transmits mostly zeros underuses the channel, since such an input
-carries little entropy to begin with. Shannon's channel coding theorem gives
-this quantity its operational meaning. Defining the *rate* of a code as the
-number of nats of message it delivers per channel use, Shannon showed that by
-encoding long blocks of symbols one can transmit reliably—with error
-probability as small as desired—at any rate below $C$, whereas reliable
-communication is impossible at any rate above $C$
-:cite:`Shannon.1948,Cover.Thomas.1999`. We state this theorem without proof.
+主要传输零的发送方没有充分利用信道，因为这样的输入本携带的熵就少。Shannon 的信道
+编码定理赋予这个量操作上的含义。把一个码的*速率*定义为每次信道使用传递的消息 nats
+数，Shannon 证明：通过编码长符号块，可以在任何低于 $C$ 的速率下可靠传输——错误概率
+可以任意小——而在任何高于 $C$ 的速率下可靠通信是不可能的
+:cite:`Shannon.1948,Cover.Thomas.1999`。我们不加证明地陈述这一定理。
 
-For the bit-flipping channel, known as the *binary symmetric channel*,
-computing the capacity takes a single line. Write $I(X;Y)=H(Y)-H(Y\mid X)$.
-Every row of $p(y\mid x)$ is $(1-\delta,\delta)$ up to ordering, so
-$H(Y\mid X)=H_b(\delta)$ regardless of the input distribution. Meanwhile,
-$H(Y)\le\ln2$, with equality if and only if $Y$ is uniform. Because
-$P(Y=1)=\delta+P(X=1)(1-2\delta)$, whenever $\delta\ne\tfrac12$ the output is
-uniform if and only if the input is uniform. Hence
+对翻转比特信道（称为*二元对称信道*）而言，计算容量只需一行。写
+$I(X;Y)=H(Y)-H(Y\mid X)$。$p(y\mid x)$ 的每一行无论次序如何都是 $(1-\delta,\delta)$，
+故无论输入分布如何，$H(Y\mid X)=H_b(\delta)$。同时 $H(Y)\le\ln2$，当且仅当 $Y$
+均匀时取等号。由于 $P(Y=1)=\delta+P(X=1)(1-2\delta)$，只要 $\delta\ne\tfrac12$，
+输出均匀当且仅当输入均匀。因此
 
 $$C=\ln 2-H_b(\delta)\quad\textrm{nats per use},$$
 :eqlabel:`eq_mdl-bsc-capacity`
 
-achieved by the uniform input. At $\delta=0.1$, this recovers the $0.368$ nats
-of our flipped bit (whose input was already uniform); for the two lines in
-series ($\delta=0.26$), capacity drops to $0.120$ nats. At $\delta=\tfrac12$,
-the output is independent of the input and capacity vanishes. At $\delta=1$,
-capacity returns to the full $\ln2$ nats, since a receiver who knows every bit
-is inverted can simply flip it back: noise destroys information only to the
-extent that the receiver cannot predict it. The code below first sweeps the
-input distribution for the $\delta=0.1$ channel, and then sweeps the flip
-probability $\delta$ under a uniform input.
+由均匀输入达到。在 $\delta=0.1$ 处，这恢复了我们的翻转比特的 $0.368$ nats（其输入
+本就是均匀的）；对串联的两条线路（$\delta=0.26$），容量降至 $0.120$ nats。在
+$\delta=\tfrac12$ 处，输出与输入无关，容量为零。在 $\delta=1$ 处，容量恢复到完整的
+$\ln2$ nats，因为知道每个比特都被翻转的接收者只需把它翻回来即可：噪声破坏信息的
+程度，仅限于接收者无法预测它的程度。下面的代码先对 $\delta=0.1$ 的信道扫描输入
+分布，然后在均匀输入下扫描翻转概率 $\delta$。
 
 ```{.python .input #mdl-mutual-information-channel-capacity}
 inputs = (0.1, 0.3, 0.5, 0.7, 0.9)
@@ -879,56 +704,44 @@ print('delta: ', '  '.join(f'{d:6.2f}' for d in deltas))
 print('C:     ', '  '.join(f'{c:6.4f}' for c in C))
 ```
 
-An input that sends a $1$ only $10\%$ of the time has only $H_b(0.1)=0.325$
-nats to offer and gets $0.146$ of them through—two fifths of what the uniform
-input achieves. The left panel of :numref:`fig_mdl-it-capacity-rd` plots the
-capacity as a function of $\delta$. Neural networks contain channels of their
-own: dropout erases a feature with probability $\alpha$ and passes it through
-otherwise, and Exercise :exref:`ex_mdl-information-theory-binary-channels`
-shows that a binary feature can push at most $(1-\alpha)\ln2$ nats through it.
+只在 $10\%$ 的时间里发送 $1$ 的输入只有 $H_b(0.1)=0.325$ nats 可供传输，而且只有
+$0.146$ nats 传了出去——是均匀输入所达到的五分之二。:numref:`fig_mdl-it-capacity-rd`
+的左图画出容量随 $\delta$ 变化的曲线。神经网络本身就含有信道：dropout 以概率
+$\alpha$ 抹去一个特征、否则让它通过，而习题
+:exref:`ex_mdl-information-theory-binary-channels` 表明一个二元特征至多能让
+$(1-\alpha)\ln2$ nats 通过它。
 
-![Shannon's two operational curves, in nats. Left: the capacity $C=\ln2-H_b(\delta)$ of the binary symmetric channel, with the flipped bit ($\delta=0.1$) and the two flips in series ($\delta=0.26$) marked; a channel that flips with probability $1/2$ carries nothing, while one that always flips carries the full $\ln2$. Right: the Gaussian rate–distortion function for a source of variance $\sigma_X^2=1$; the rate diverges as $D\to0$ and reaches zero once $D$ meets the source variance.](../img/mdl-it-capacity-rd.svg)
+![Shannon 的两条操作曲线，以 nats 计。左：二元对称信道的容量 $C=\ln2-H_b(\delta)$，标出了翻转比特（$\delta=0.1$）与串联的两次翻转（$\delta=0.26$）；以概率 $1/2$ 翻转的信道不携带任何东西，而总是翻转的信道携带完整的 $\ln2$。右：方差 $\sigma_X^2=1$ 的信源的高斯率–失真函数；速率随 $D\to0$ 发散，并在 $D$ 达到信源方差时降为零。](../img/mdl-it-capacity-rd.svg)
 :label:`fig_mdl-it-capacity-rd`
 
-### Rate–Distortion
+### 率–失真
 :label:`subsec_mdl-rate-distortion`
 
-Lossless compression requires $H(X)$ nats per symbol
-(:numref:`sec_mdl-coding-compression`), which means an exact lossless code for
-a continuous source would require infinitely many nats. In practice, an
-approximate reconstruction is usually all we need: an image codec may perturb
-pixels slightly, and a learned representation may deliberately discard
-irrelevant detail. Suppose we choose a nonnegative *distortion* measure
-$d(x,\hat x)\ge0$ scoring how well $\hat x$ reconstructs $x$, and allow an
-average distortion of at most $D$. How few nats per sample are required? The
-*rate–distortion function* answers this as the minimum mutual information an
-encoder $p(\hat x\mid x)$ must retain to stay within the distortion budget:
+无损压缩需要每符号 $H(X)$ nats（:numref:`sec_mdl-coding-compression`），这意味着对
+连续信源的无损精确编码将需要无穷多 nats。实践中，近似重构通常就足够了：图像编解码器
+可以轻微扰动像素，学习到的表示也可以有意丢弃无关细节。设我们选定一个非负的*失真*
+度量 $d(x,\hat x)\ge0$ 来给 $\hat x$ 重构 $x$ 的好坏打分，并允许平均失真至多为
+$D$。每样本最少需要多少 nats？*率–失真函数*把它回答为编码器 $p(\hat x\mid x)$ 为
+保持在失真预算内必须保留的最低互信息：
 
 $$
 R(D)=\inf_{p(\hat x\mid x):\;\mathbb{E}[d(X,\hat X)]\le D} I(X;\hat X).
 $$
 :eqlabel:`eq_mdl-rate-distortion`
 
-A tighter distortion budget demands more information. Shannon's rate–distortion
-theorem mirrors the channel coding theorem, with the rate now measuring the
-nats a code spends per source sample: block codes operating at any rate above
-$R(D)$ can achieve average distortion $D$, whereas no code below $R(D)$ can
-:cite:`Shannon.1959`.
+越紧的失真预算要求越多的信息。Shannon 的率–失真定理与信道编码定理互为镜像，只是
+速率现在度量一个码在每个信源样本上花费的 nats：以任何高于 $R(D)$ 的速率运行的分组码
+可以达到平均失真 $D$，而低于 $R(D)$ 的码则不能 :cite:`Shannon.1959`。
 
-In practice, it is usually easier to replace the hard distortion constraint
-with a penalty, minimizing $I(X;\hat X)+\lambda\,\mathbb{E}[d(X,\hat X)]$ over
-all encoders for a multiplier $\lambda>0$. Every encoder corresponds to a point
-in the distortion–rate plane lying on or above the curve $R(D)$, and the
-penalized objective is constant along straight lines of slope $-\lambda$.
-Because $R(D)$ is convex, the minimum occurs where a line of slope $-\lambda$
-touches the curve from below: larger $\lambda$ selects lower distortion at a
-higher rate. The information bottleneck of
-:numref:`sec_mdl-information-bottleneck` is formulated in exactly this
-Lagrangian form.
+实践中，通常更容易的做法是用一个惩罚项取代硬性的失真约束，即对某个乘子 $\lambda>0$，
+在所有编码器上最小化 $I(X;\hat X)+\lambda\,\mathbb{E}[d(X,\hat X)]$。每个编码器对应
+失真–速率平面中落在 $R(D)$ 曲线上或其上方的一点，而带惩罚的目标函数沿斜率为
+$-\lambda$ 的直线是常数。由于 $R(D)$ 是凸的，最小值出现在斜率为 $-\lambda$ 的直线
+从下方与曲线相切之处：$\lambda$ 越大，选取的失真越低、速率越高。
+:numref:`sec_mdl-information-bottleneck` 的信息瓶颈正是以这种拉格朗日形式表述的。
 
-**Proposition (Gaussian rate–distortion).** *For a source
-$X\sim\mathcal N(0,\sigma_X^2)$ under squared error
-$d(x,\hat x)=(x-\hat x)^2$,*
+**命题（高斯率–失真）。** *对信源 $X\sim\mathcal N(0,\sigma_X^2)$ 与平方误差
+$d(x,\hat x)=(x-\hat x)^2$，*
 
 $$
 R(D)=\frac12\log\frac{\sigma_X^2}{D}
@@ -937,15 +750,13 @@ R(D)=\frac12\log\frac{\sigma_X^2}{D}
 $$
 :eqlabel:`eq_mdl-gaussian-rd`
 
-Inverting this formula for distortion gives $D=\sigma_X^2 e^{-2R}$: every
-additional bit of rate ($\ln2$ nats) cuts the squared error by a factor of
-four.
+对该公式就失真求逆得 $D=\sigma_X^2 e^{-2R}$：速率每增加一比特（$\ln2$ nats），平方
+误差就缩小为四分之一。
 
-**Proof.** The lower bound is the main step, and it rests on a single fact from
-:numref:`subsec_mdl-gaussian-max-entropy`: among all densities with variance
-$s^2$, the Gaussian maximizes differential entropy at $\tfrac12\log(2\pi e s^2)$,
-which increases with $s^2$. Take any encoder satisfying
-$\mathbb{E}[(X-\hat X)^2]\le D$. Then
+**证明。** 下界是主要步骤，它依赖于 :numref:`subsec_mdl-gaussian-max-entropy` 的一个
+事实：在所有方差为 $s^2$ 的密度中，高斯分布使微分熵最大，为
+$\tfrac12\log(2\pi e s^2)$，且它随 $s^2$ 递增。取任一满足
+$\mathbb{E}[(X-\hat X)^2]\le D$ 的编码器。则
 
 $$
 \begin{aligned}
@@ -955,43 +766,34 @@ I(X;\hat X)&=h(X)-h(X\mid\hat X)=h(X)-h(X-\hat X\mid\hat X)\\
 \end{aligned}
 $$
 
-The second equality holds because subtracting the known value $\hat X$ merely
-shifts the conditional density without changing its entropy. The first
-inequality uses the fact that conditioning cannot increase entropy, and the
-second applies the Gaussian maximum-entropy bound, since the reconstruction
-error $X-\hat X$ has variance at most $\mathbb{E}[(X-\hat X)^2]\le D$. When
-$D\ge\sigma_X^2$, a constant encoder that transmits nothing and always outputs
-the mean $0$ already meets the budget, so $R(D)=0$.
+第二个等号成立，是因为减去已知值 $\hat X$ 只是平移条件密度而不改变其熵。第一个不
+等式用了条件作用不能增加熵这一事实，第二个不等式应用了高斯最大熵界，因为重构误差
+$X-\hat X$ 的方差至多为 $\mathbb{E}[(X-\hat X)^2]\le D$。当 $D\ge\sigma_X^2$ 时，
+一个不传输任何信息、总是输出均值 $0$ 的常数编码器就已满足预算，故 $R(D)=0$。
 
-It remains to construct an encoder that achieves this bound for $D<\sigma_X^2$.
-Set $\sigma_X^2=1$ and add independent Gaussian noise: $Z=X+\sigma\epsilon$
-with $\epsilon\sim\mathcal N(0,1)$ and $\sigma>0$. Then
-$\textrm{Cov}(X,Z)=1$ and $\textrm{Var}(Z)=1+\sigma^2$, giving squared
-correlation $\rho_{XZ}^2=1/(1+\sigma^2)$. Applying :eqref:`eq_mdl-gaussian_mi`
-gives the mutual information retained by this encoder:
+剩下要构造一个在 $D<\sigma_X^2$ 时达到该界的编码器。取 $\sigma_X^2=1$ 并加入独立
+高斯噪声：$Z=X+\sigma\epsilon$，其中 $\epsilon\sim\mathcal N(0,1)$，$\sigma>0$。
+则 $\textrm{Cov}(X,Z)=1$，$\textrm{Var}(Z)=1+\sigma^2$，平方相关为
+$\rho_{XZ}^2=1/(1+\sigma^2)$。应用 :eqref:`eq_mdl-gaussian_mi` 得到该编码器保留的
+互信息：
 
 $$I(X;X+\sigma\epsilon)=\tfrac12\log\left(1+\sigma^{-2}\right).$$
 :eqlabel:`eq_mdl-gaussian-channel`
 
-Now reconstruct $X$ using the conditional mean
-$\hat X=\mathbb{E}[X\mid Z]=Z/(1+\sigma^2)$, the optimal linear regression of
-$X$ on $Z$ with slope $\textrm{Cov}(X,Z)/\textrm{Var}(Z)$. Its mean squared
-error is the conditional variance $D=1-1/(1+\sigma^2)=\sigma^2/(1+\sigma^2)$,
-which sweeps across the entire interval $(0,1)$ as $\sigma$ varies. Because
-$\hat X$ is an invertible rescaling of $Z$, we have
-$I(X;\hat X)=\tfrac12\log(1+\sigma^{-2})=\tfrac12\log(1/D)$. For a general
-variance $\sigma_X^2$, simply rescale $X$ and $\hat X$. $\blacksquare$
+现在用条件均值 $\hat X=\mathbb{E}[X\mid Z]=Z/(1+\sigma^2)$ 重构 $X$，这是 $X$ 对
+$Z$ 的最优线性回归，斜率为 $\textrm{Cov}(X,Z)/\textrm{Var}(Z)$。其均方误差为条件
+方差 $D=1-1/(1+\sigma^2)=\sigma^2/(1+\sigma^2)$，它随 $\sigma$ 的变化扫过整个区间
+$(0,1)$。由于 $\hat X$ 是 $Z$ 的可逆变尺度，故
+$I(X;\hat X)=\tfrac12\log(1+\sigma^{-2})=\tfrac12\log(1/D)$。对一般方差
+$\sigma_X^2$，只需对 $X$ 与 $\hat X$ 做尺度缩放。$\blacksquare$
 
-The encoder used in this proof—a signal corrupted by independent Gaussian
-noise—is known as a *Gaussian channel* with signal-to-noise ratio
-$\sigma^{-2}$, and :eqref:`eq_mdl-gaussian-channel` is its capacity (Exercise
-:exref:`ex_mdl-mutual-information-gaussian-channel`). The forward noising
-process of a diffusion model (:numref:`chap_diffusion`) is precisely such a
-channel: regardless of the data distribution, a coordinate noised to
-signal-to-noise ratio $s$ carries at most $\tfrac12\log(1+s)$ nats about its
-clean value. The code below simulates this encoder on one million samples at
-$\sigma^2=1/9$, $1$, and $3$ (corresponding to $D=0.1$, $0.5$, and $0.75$) and
-verifies its squared error.
+这个证明中使用的编码器——一个被独立高斯噪声污染的信号——被称为信噪比为
+$\sigma^{-2}$ 的*高斯信道*，而 :eqref:`eq_mdl-gaussian-channel` 就是它的容量（习题
+:exref:`ex_mdl-mutual-information-gaussian-channel`）。扩散模型的正向加噪过程
+（:numref:`chap_diffusion`）恰恰就是这样一个信道：无论数据分布如何，被加噪到信噪比
+$s$ 的坐标关于其干净值至多携带 $\tfrac12\log(1+s)$ nats。下面的代码在
+$\sigma^2=1/9$、$1$ 和 $3$（对应 $D=0.1$、$0.5$ 和 $0.75$）下在一百万个样本上
+模拟这个编码器，并验证其平方误差。
 
 ```{.python .input #mdl-mutual-information-rate-distortion}
 rng = np.random.default_rng()
@@ -1005,119 +807,93 @@ for s2 in (1 / 9, 1.0, 3.0):                              # sigma^2
           f'I(X;Z) = R(D) = {0.5 * np.log(1 + 1 / s2):.3f} nats')
 ```
 
-The empirical squared errors match $D$ to within a few thousandths: a
-distortion of $D=0.1$ costs $1.15$ nats per sample, $D=0.5$ costs $0.35$ nats
-(half a bit), and $D=0.75$ costs $0.14$ nats.
+经验平方误差与 $D$ 的偏差在千分之几以内：失真 $D=0.1$ 花费每样本 $1.15$ nats，
+$D=0.5$ 花费 $0.35$ nats（半比特），$D=0.75$ 花费 $0.14$ nats。
 
-Keep in mind that this noisy encoder achieves $R(D)$ as a mutual information,
-not yet as an actual file size. A practical code must map samples to discrete
-bit strings, and it approaches the rate–distortion curve only by coding long
-blocks of samples jointly. Any scalar code that quantizes one sample at a time
-stays strictly above the curve. The simplest example keeps only the sign of
-$X$: it spends $\ln2=0.693$ nats and reconstructs $\pm\sqrt{2/\pi}$ (the mean
-of $|X|$), incurring squared error $1-2/\pi=0.363$, whereas the
-rate–distortion curve asks only $0.506$ nats for that distortion.
+请记住，这个噪声编码器是以互信息、而非以实际文件大小的形式达到 $R(D)$ 的。实用的
+码必须把样本映射到离散的比特串，而且只有联合编码长块样本才可能逼近率–失真曲线。
+任何一次量化一个样本的标量码都严格位于曲线之上。最简单的例子只保留 $X$ 的符号：它
+花费 $\ln2=0.693$ nats，重构 $\pm\sqrt{2/\pi}$（$|X|$ 的均值），产生平方误差
+$1-2/\pi=0.363$，而率–失真曲线对这一失真只要求 $0.506$ nats。
 
-The right panel of :numref:`fig_mdl-it-capacity-rd` shows the full curve. As
-$D\to0$, the required rate climbs without bound—reflecting the infinite
-information in an exact copy of a continuous variable—and drops to $0$ once
-$D$ reaches $\sigma_X^2$. That steep climb near $D=0$ explains why modern image
-generators compress images before modeling them: the finest, nearly
-imperceptible pixel details consume the vast majority of the bits, so
-:numref:`sec_diffusion-latent` delegates them to an autoencoder.
+:numref:`fig_mdl-it-capacity-rd` 的右图画出完整的曲线。当 $D\to0$ 时，所需速率无界
+攀升——反映了一个连续变量的精确副本所含的无穷信息——并在 $D$ 达到 $\sigma_X^2$ 时
+降为 $0$。$D=0$ 附近的陡峭攀升解释了为什么现代图像生成器在建模之前先压缩图像：最
+精细、几乎不可察觉的像素细节消耗了绝大多数比特，因此
+:numref:`sec_diffusion-latent` 把它们交给自编码器处理。
 
-## The Information Bottleneck
+## 信息瓶颈
 :label:`sec_mdl-information-bottleneck`
 
-A good representation should keep what predicts the label and discard the rest.
-At first glance, discarding anything might seem counterproductive, since the
-data-processing inequality tells us that throwing away information can never
-improve the Bayes-optimal predictor. In practice, however, irrelevant details
-carry a real cost. A photograph of a dog also encodes the lighting, the lawn,
-and where in the frame the dog happens to stand. Storing all of those nuances
-costs extra nats, and a classifier trained on finitely many images can easily
-mistake them for genuine cues to the label. The information bottleneck
-formalizes this trade-off using two mutual informations: it is a
-rate–distortion problem in which the label itself defines the distortion.
+一个好的表示应当保留能预测标签的部分，丢弃其余。乍看之下，丢弃任何东西似乎都与目标
+背道而驰，因为数据处理不等式告诉我们，丢弃信息永远无法改进贝叶斯最优预测器。然而在
+实践中，无关细节是有实际代价的。一张狗的照片还编码了光照、草坪，以及狗恰好站在画面
+中的位置。存储所有这些细节需要额外的 nats，而用有限张图像训练的分类器很容易把它们
+误认为指向标签的真实线索。信息瓶颈用两个互信息将这一权衡形式化：它是一个率–失真
+问题，只不过失真由标签本身来定义。
 
-### The Bottleneck Objective
+### 瓶颈目标函数
 
-Let $Z$ be a representation of an input $X$ generated by a stochastic encoder
-$p(z\mid x)$, and let $Y$ be the target label. When $Z$ is continuous, the
-encoder must be stochastic, because a deterministic map would typically yield
-$I(X;Z)=\infty$ (:numref:`subsec_mdl-mi-gaussian`). The *information
-bottleneck* :cite:`Tishby.Pereira.Bialek.1999` seeks a representation $Z$ that
-retains as little of $X$ as possible while preserving as much about $Y$ as
-possible:
+设 $Z$ 是由随机编码器 $p(z\mid x)$ 生成的输入 $X$ 的表示，$Y$ 是目标标签。当 $Z$
+连续时，编码器必须是随机的，因为确定性映射通常会导致 $I(X;Z)=\infty$
+（:numref:`subsec_mdl-mi-gaussian`）。*信息瓶颈*
+:cite:`Tishby.Pereira.Bialek.1999` 寻找一个表示 $Z$，使其尽可能少地保留 $X$，同时
+尽可能多地保留关于 $Y$ 的信息：
 
 $$\min_{p(z \mid x)}\; I(X; Z) - \beta\, I(Y; Z).$$
 :eqlabel:`eq_mdl-ib_lagrangian`
 
-Here $I(X;Z)$ is the rate—how much information the representation keeps about
-the input—while $I(Y;Z)$, weighted by $\beta>0$, is the information it keeps
-about the label. Because the encoder sees only $X$, the variables form a Markov
-chain $Y\to X\to Z$, and the data-processing inequality constrains
-$I(Y; Z) \leq \min\{I(X; Y),\, I(X; Z)\}$. A representation can never know more
-about the label than the input does, nor can it predict well without keeping
-input information.
+这里 $I(X;Z)$ 是速率——表示保留了关于输入的多少信息——而加权 $\beta>0$ 的
+$I(Y;Z)$ 是它保留的关于标签的信息。由于编码器只能看到 $X$，变量构成马尔可夫链
+$Y\to X\to Z$，数据处理不等式约束 $I(Y; Z) \leq \min\{I(X; Y),\, I(X; Z)\}$。
+表示对标签的了解永远不可能超过输入，而不保留输入信息它也不可能预测得好。
 
-The multiplier $\beta$ governs the trade-off, and its two extremes are easy to
-understand. Whenever $\beta\le1$, keeping nothing is optimal: by the inequality
-above, $I(X;Z)-\beta I(Y;Z)\ge(1-\beta)\,I(X;Z)\ge0$, and a constant encoder
-that ignores $X$ completely achieves $I(X;Z)=I(Y;Z)=0$. When the constant
-encoder is optimal, we say the bottleneck *collapses*. Conversely, as $\beta$
-grows large, the label term dominates and the encoder preserves whatever helps
-predict $Y$. In that limit, $I(Y;Z)$ approaches its ceiling $I(X;Y)$, and the
-representation approaches a *minimal sufficient statistic*: the coarsest
-summary of $X$ that still predicts $Y$ as well as $X$ itself. Of course, when
-the encoder is restricted to a parametric family—as every neural network
-is—it may stop short of that ceiling.
+乘子 $\beta$ 控制权衡，它的两个极端很容易理解。只要 $\beta\le1$，什么都不保留就是
+最优的：由上面的不等式，
+$I(X;Z)-\beta I(Y;Z)\ge(1-\beta)\,I(X;Z)\ge0$，而完全忽略 $X$ 的常数编码器达到
+$I(X;Z)=I(Y;Z)=0$。当常数编码器为最优时，我们说瓶颈*坍缩*。反之，当 $\beta$ 变大
+时，标签项占主导，编码器会保留一切有助于预测 $Y$ 的东西。在那个极限下，$I(Y;Z)$
+趋近其上限 $I(X;Y)$，表示趋近一个*最小充分统计量*：$X$ 的最粗略的、但仍能像 $X$
+本身一样好地预测 $Y$ 的摘要。当然，当编码器被限制在参数族内时——每个神经网络都是
+如此——它可能达不到这个上限。
 
-**Proposition (the bottleneck as a rate–distortion problem).** *If
-$Y\to X\to Z$ is a Markov chain, then*
+**命题（作为率–失真问题的瓶颈）。** *若 $Y\to X\to Z$ 是马尔可夫链，则*
 
 $$
 I(Y;Z)=I(X;Y)-\mathbb{E}_{(x,z)\sim P_{X,Z}}\Big[D_{\textrm{KL}}\big(p(y\mid x)\,\|\,p(y\mid z)\big)\Big].
 $$
 :eqlabel:`eq_mdl-ib-as-rd`
 
-**Proof.** Expand $I(Y;X,Z)$ via the chain rule in both orders:
-$I(Y;Z)+I(Y;X\mid Z)=I(Y;X)+I(Y;Z\mid X)$. The Markov property gives
-$I(Y;Z\mid X)=0$. Writing the remaining conditional mutual information in KL
-form yields
-$I(Y;X\mid Z)=\mathbb{E}_{(x,z)}\big[D_{\textrm{KL}}(p(y\mid x,z)\,\|\,p(y\mid z))\big]$,
-and the Markov property simplifies $p(y\mid x,z)$ to $p(y\mid x)$.
-$\blacksquare$
+**证明。** 用两种次序按链式法则展开 $I(Y;X,Z)$：
+$I(Y;Z)+I(Y;X\mid Z)=I(Y;X)+I(Y;Z\mid X)$。马尔可夫性给出 $I(Y;Z\mid X)=0$。把剩下
+的条件互信息写成 KL 形式得
+$I(Y;X\mid Z)=\mathbb{E}_{(x,z)}\big[D_{\textrm{KL}}(p(y\mid x,z)\,\|\,p(y\mid z))\big]$，
+而马尔可夫性把 $p(y\mid x,z)$ 简化为 $p(y\mid x)$。$\blacksquare$
 
-Substituting :eqref:`eq_mdl-ib-as-rd` into the objective turns
-:eqref:`eq_mdl-ib_lagrangian` into
-$I(X;Z)+\beta\,\mathbb{E}[d(X,Z)]-\beta I(X;Y)$, with distortion
-$d(x,z)=D_{\textrm{KL}}(p(y\mid x)\,\|\,p(y\mid z))$. Since the final term
-$\beta I(X;Y)$ does not depend on the encoder, the information bottleneck is
-precisely the Lagrangian form of a rate–distortion problem. Instead of asking a
-designer to hand-craft a distortion metric, the label supplies it
-automatically: a code $z$ is a faithful representation of $x$ whenever it
-predicts $Y$ just as accurately as $x$ does. Unlike ordinary rate–distortion,
-however, this distortion depends on the encoder itself through $p(y\mid z)$,
-making optimization considerably harder.
+把 :eqref:`eq_mdl-ib-as-rd` 代入目标函数，:eqref:`eq_mdl-ib_lagrangian` 变为
+$I(X;Z)+\beta\,\mathbb{E}[d(X,Z)]-\beta I(X;Y)$，其中失真为
+$d(x,z)=D_{\textrm{KL}}(p(y\mid x)\,\|\,p(y\mid z))$。由于最后一项 $\beta I(X;Y)$
+不依赖于编码器，信息瓶颈恰是某个率–失真问题的拉格朗日形式。它不要求设计者手工构造
+失真度量，而是由标签自动提供：只要码 $z$ 预测 $Y$ 与 $x$ 一样准确，它就是 $x$ 的
+忠实表示。然而与普通的率–失真不同，这个失真通过 $p(y\mid z)$ 依赖于编码器本身，
+使优化难度大大增加。
 
-### The Gaussian Information Bottleneck
+### 高斯信息瓶颈
 :label:`subsec_mdl-gaussian-bottleneck`
 
-In one special setting, every quantity in the information bottleneck can be
-solved in closed form :cite:`Chechik.Globerson.Tishby.ea.2005`. Take $(X, Y)$
-to be our Gaussian pair at $\rho = 0.9$, for which $I(X; Y) = 0.830$ nats, and
-use the additive-noise encoder from :numref:`subsec_mdl-rate-distortion`:
+在一个特殊的情形里，信息瓶颈中的每个量都可以闭式求解
+:cite:`Chechik.Globerson.Tishby.ea.2005`。取 $(X, Y)$ 为我们的 $\rho = 0.9$ 高斯对，
+其 $I(X; Y) = 0.830$ nats，并使用来自 :numref:`subsec_mdl-rate-distortion` 的加性
+噪声编码器：
 
 $$
 Z = X + \sigma\, \epsilon, \qquad \epsilon \sim \mathcal{N}(0, 1),
 $$
 
-parameterized solely by the noise scale $\sigma$. The rate $I(X;Z)$ is already
-given by :eqref:`eq_mdl-gaussian-channel`. For the label,
-$\textrm{Cov}(Y,Z)=\textrm{Cov}(Y,X)=\rho$ and $\textrm{Var}(Z)=1+\sigma^2$,
-so $\rho_{YZ}^2=\rho^2/(1+\sigma^2)$. Applying :eqref:`eq_mdl-gaussian_mi`
-gives both mutual informations:
+它仅由噪声尺度 $\sigma$ 参数化。速率 $I(X;Z)$ 已由
+:eqref:`eq_mdl-gaussian-channel` 给出。对标签而言，
+$\textrm{Cov}(Y,Z)=\textrm{Cov}(Y,X)=\rho$，$\textrm{Var}(Z)=1+\sigma^2$，故
+$\rho_{YZ}^2=\rho^2/(1+\sigma^2)$。应用 :eqref:`eq_mdl-gaussian_mi` 给出两个互信息：
 
 $$
 I(X; Z) = \tfrac{1}{2}\log\left(1 + \sigma^{-2}\right), \qquad
@@ -1125,72 +901,57 @@ I(Y; Z) = -\tfrac{1}{2}\log\left(1 - \frac{\rho^2}{1 + \sigma^2}\right).
 $$
 :eqlabel:`eq_mdl-gaussian-ib-info`
 
-As $\sigma$ decreases from $\infty$ to $0$, the representation moves smoothly
-from knowing nothing about $X$ to knowing $X$ exactly, and its label
-information rises from $0$ to the data-processing ceiling of $0.830$ nats.
+当 $\sigma$ 从 $\infty$ 降到 $0$ 时，表示从对 $X$ 一无所知平滑地过渡到完全知道
+$X$，其标签信息从 $0$ 上升到数据处理上限 $0.830$ nats。
 
-To visualize this trade-off directly, write $u=I(X;Z)$ for the rate (reserving
-$R$ for the rate–distortion function $R(D)$). Inverting
-:eqref:`eq_mdl-gaussian-ib-info` gives $\sigma^{-2}=e^{2u}-1$, hence
-$1/(1+\sigma^2)=1-e^{-2u}$, expressing label information directly as a function
-of rate:
+为了直接可视化这一权衡，令 $u=I(X;Z)$ 为速率（把 $R$ 留给率–失真函数 $R(D)$）。
+对 :eqref:`eq_mdl-gaussian-ib-info` 求逆得 $\sigma^{-2}=e^{2u}-1$，于是
+$1/(1+\sigma^2)=1-e^{-2u}$，从而把标签信息直接表示为速率的函数：
 
 $$
 I(Y;Z)=-\tfrac12\log\big(1-\rho^2(1-e^{-2u})\big),\qquad
 \frac{d\,I(Y;Z)}{du}=\frac{\rho^2}{\rho^2+(1-\rho^2)\,e^{2u}}.
 $$
 
-The derivative decreases monotonically from $\rho^2$ at $u=0$ toward $0$, so
-the curve is strictly concave. Leaving the origin with slope $\rho^2=0.81$, the
-first nat of input information buys at most $0.81$ nats of label information,
-and each subsequent nat yields diminishing returns as $I(Y;Z)$ approaches
-$I(X;Y)$. :citet:`Chechik.Globerson.Tishby.ea.2005` proved that for a Gaussian
-pair no encoder, linear or nonlinear, can surpass this curve, making it the exact
-optimal frontier; we use that result without proof. For any chosen $\beta$, the
-minimizer of the Lagrangian selects a single *operating point* along this
-frontier.
+该导数从 $u=0$ 处的 $\rho^2$ 单调递减趋于 $0$，因此曲线是严格凹的。曲线以斜率
+$\rho^2=0.81$ 离开原点：第一 nat 的输入信息至多买到 $0.81$ nats 的标签信息，而随着
+$I(Y;Z)$ 趋近 $I(X;Y)$，之后每一 nat 的收益都在递减。
+:citet:`Chechik.Globerson.Tishby.ea.2005` 证明了对高斯对而言，任何编码器——线性或
+非线性——都无法超越这条曲线，因此它正是最优前沿；我们不加证明地使用该结果。对任意
+选定的 $\beta$，拉格朗日函数的最小值在这条前沿上选取一个唯一的*工作点*。
 
-**Proposition (operating point and collapse).** *In the Gaussian bottleneck
-with $\rho^2<1$, the Lagrangian $u-\beta\,I(Y;Z)$ is convex in $u$, with
-derivative $1-\beta\rho^2$ at $u=0$. For $\beta\le1/\rho^2$ its minimum is
-$u=0$, the constant encoder. For $\beta>1/\rho^2$ the minimizer and its label
-information are*
+**命题（工作点与坍缩）。** *在 $\rho^2<1$ 的高斯瓶颈中，拉格朗日函数
+$u-\beta\,I(Y;Z)$ 是 $u$ 的凸函数，在 $u=0$ 处导数为 $1-\beta\rho^2$。当
+$\beta\le1/\rho^2$ 时，其最小值在 $u=0$，即常数编码器。当 $\beta>1/\rho^2$ 时，
+最小值点及其标签信息为*
 
 $$
 u^*=\frac12\log\frac{\rho^2(\beta-1)}{1-\rho^2},\qquad I(Y;Z)^*=\frac12\log\frac{\beta-1}{\beta(1-\rho^2)}.
 $$
 :eqlabel:`eq_mdl-ib-threshold`
 
-**Proof.** Because $I(Y;Z)$ is concave in $u$, the Lagrangian $u-\beta I(Y;Z)$
-is convex, with derivative $1-\beta\rho^2/(\rho^2+(1-\rho^2)e^{2u})$. At $u=0$,
-this derivative equals $1-\beta\rho^2$. Whenever $\beta\rho^2\le1$, the
-derivative is nonnegative at $u=0$ and strictly increasing, so the minimum over
-$u\ge0$ occurs at $u=0$. Otherwise, setting the derivative to zero gives
-$\rho^2+(1-\rho^2)e^{2u}=\beta\rho^2$, or
-$e^{2u}=\rho^2(\beta-1)/(1-\rho^2)$. Substituting
-$\rho^2e^{-2u}=(1-\rho^2)/(\beta-1)$ into
-$I(Y;Z)=-\tfrac12\log(1-\rho^2+\rho^2e^{-2u})$ yields the second expression.
-$\blacksquare$
+**证明。** 由于 $I(Y;Z)$ 关于 $u$ 是凹的，拉格朗日函数 $u-\beta I(Y;Z)$ 是凸的，
+导数为 $1-\beta\rho^2/(\rho^2+(1-\rho^2)e^{2u})$。在 $u=0$ 处该导数等于
+$1-\beta\rho^2$。只要 $\beta\rho^2\le1$，导数在 $u=0$ 处非负且严格递增，故在
+$u\ge0$ 上的最小值出现在 $u=0$。否则，令导数为零得
+$\rho^2+(1-\rho^2)e^{2u}=\beta\rho^2$，即
+$e^{2u}=\rho^2(\beta-1)/(1-\rho^2)$。把 $\rho^2e^{-2u}=(1-\rho^2)/(\beta-1)$ 代入
+$I(Y;Z)=-\tfrac12\log(1-\rho^2+\rho^2e^{-2u})$ 即得第二个表达式。$\blacksquare$
 
-Earlier, the general data-processing argument guaranteed collapse for
-$\beta\le1$. For the Gaussian pair at $\rho=0.9$, collapse actually extends all
-the way to $\beta\le1/\rho^2=1.235$. Below that threshold, every nat of rate
-adds $1$ to the objective while reducing it by at most $\beta\rho^2\le1$,
-because the frontier's slope never exceeds its initial value $\rho^2$. Above
-the threshold, increasing $\beta$ slides the operating point up the frontier
-toward the ceiling: $\beta=2$ gives $u^*=\tfrac12\ln(0.81/0.19)=0.725$ nats of
-rate and $0.484$ nats of label information, while $\beta=16$ reaches $2.079$
-and $0.798$ nats. :numref:`fig_mdl-ib-tradeoff` plots this frontier and its
-operating points in the *information plane*, with rate $I(X;Z)$ on the
-horizontal axis and label information $I(Y;Z)$ on the vertical axis.
+前面一般性的数据处理论证只保证 $\beta\le1$ 时坍缩。对 $\rho=0.9$ 的高斯对，坍缩
+实际延伸到 $\beta\le1/\rho^2=1.235$。低于该阈值时，每一 nat 的速率给目标函数增加
+$1$，同时至多使其减少 $\beta\rho^2\le1$，因为前沿的斜率从不超过其初始值 $\rho^2$。
+高于阈值时，增大 $\beta$ 把工作点沿前沿滑向上限：$\beta=2$ 给出
+$u^*=\tfrac12\ln(0.81/0.19)=0.725$ nats 的速率与 $0.484$ nats 的标签信息，而
+$\beta=16$ 达到 $2.079$ 与 $0.798$ nats。:numref:`fig_mdl-ib-tradeoff` 在*信息平面*
+中画出这条前沿及其工作点，横轴为速率 $I(X;Z)$，纵轴为标签信息 $I(Y;Z)$。
 
-![The information plane of the Gaussian bottleneck with $\rho = 0.9$. The concave frontier traces the largest attainable $I(Y;Z)$ at each rate $I(X;Z)$; the shaded region above it is infeasible, and the dashed ceiling is the data-processing limit $I(X;Y) = -\tfrac{1}{2}\log(1-\rho^2) \approx 0.830$ nats. The frontier leaves the origin with slope $\rho^2$, and the multiplier selects the point where the slope equals $1/\beta$; for $\beta\le1/\rho^2\approx1.23$ that point collapses to the origin.](../img/mdl-it-ib-tradeoff.svg)
+![$\rho = 0.9$ 的高斯瓶颈的信息平面。凹的前沿刻画了在每个速率 $I(X;Z)$ 下可达到的最大 $I(Y;Z)$；其上方的阴影区域不可行，虚线上限是数据处理极限 $I(X;Y) = -\tfrac{1}{2}\log(1-\rho^2) \approx 0.830$ nats。前沿以斜率 $\rho^2$ 离开原点，乘子选取斜率等于 $1/\beta$ 的点；当 $\beta\le1/\rho^2\approx1.23$ 时该点坍缩到原点。](../img/mdl-it-ib-tradeoff.svg)
 :label:`fig_mdl-ib-tradeoff`
 
-A phase transition this sharp is worth checking numerically: the proposition
-predicts that the optimal encoder keeps nothing at $\beta=1.2$ yet retains
-information at $\beta=1.25$. Below, we minimize the Lagrangian directly over a
-grid of $4{,}001$ noise scales without invoking the closed-form solution.
+如此尖锐的相变值得数值验证：命题预测最优编码器在 $\beta=1.2$ 时什么都不保留，而在
+$\beta=1.25$ 时却保留信息。下面我们直接在 $4{,}001$ 个噪声尺度的网格上最小化拉格朗
+日函数，而不借助闭式解。
 
 ```{.python .input #mutual-information-ib-plane}
 rho = 0.9
@@ -1205,280 +966,222 @@ for beta in (1.2, 1.25, 1.5, 2, 4, 16):
           f' I(Y;Z) = {I_yz[i]:.3f}')
 ```
 
-The grid search and the closed-form solution agree to a thousandth of a nat,
-confirming the collapse threshold right where the proposition predicts: at
-$\beta=1.2$ the constant encoder is optimal, whereas by $\beta=1.25$ the
-encoder already retains $0.032$ nats. Notice that this exact same encoder with
-noise scale $\sigma$ also achieves the rate–distortion curve $R(D)$ for squared
-error at $D=\sigma^2/(1+\sigma^2)$. Rate–distortion judges the encoder by how
-well it reconstructs $X$, whereas the information bottleneck judges it by how
-well it predicts $Y$.
+网格搜索与闭式解吻合到千分之一 nat 以内，恰好印证了命题预测的坍缩阈值：$\beta=1.2$
+时常数编码器最优，而到 $\beta=1.25$ 时编码器已保留 $0.032$ nats。注意，这个带噪声
+尺度 $\sigma$ 的编码器同样在 $D=\sigma^2/(1+\sigma^2)$ 处达到平方误差的率–失真曲线
+$R(D)$。率–失真按重构 $X$ 的好坏评价编码器，而信息瓶颈按预测 $Y$ 的好坏评价它。
 
-### The Variational Information Bottleneck
+### 变分信息瓶颈
 :label:`subsec_mdl-variational-bottleneck`
 
-For a Gaussian pair we could compute both mutual informations in the bottleneck
-objective analytically. On real data we can compute neither, because the true
-joint distribution is unknown: all we observe are samples $(x,y)$ paired with
-an encoder $p(z\mid x)$ that we choose. The *variational information
-bottleneck* :cite:`Alemi.Fischer.Dillon.ea.2017` makes the objective trainable
-by replacing each mutual information with a tractable bound that can be
-estimated from samples.
+对高斯对，我们可以解析地计算瓶颈目标函数中的两个互信息。在真实数据上我们一个也算
+不出来，因为真实的联合分布未知：我们观测到的只是样本 $(x,y)$ 与一个我们选择的编码器
+$p(z\mid x)$ 的配对。*变分信息瓶颈*
+:cite:`Alemi.Fischer.Dillon.ea.2017` 通过把每个互信息替换为可由样本估计的易处理
+上界或下界，使目标函数变得可训练。
 
-For the label term, we already have the needed bound. Introduce a decoder
-$q(y\mid z)$ (a classifier predicting the label from the representation) with
-cross-entropy loss $L_Z=\mathbb{E}[-\log q(Y\mid Z)]$. Applying the loss
-certificate :eqref:`eq_mdl-info-certificate` to the pair $(Z,Y)$ immediately
-gives $I(Y;Z)\ge H(Y)-L_Z$.
+对标签项，我们已经有了所需的界。引入一个解码器 $q(y\mid z)$（从表示预测标签的
+分类器），其交叉熵损失为 $L_Z=\mathbb{E}[-\log q(Y\mid Z)]$。把损失证书
+:eqref:`eq_mdl-info-certificate` 应用于数对 $(Z,Y)$ 立即给出 $I(Y;Z)\ge H(Y)-L_Z$。
 
-Because we want to *minimize* the rate $I(X;Z)$, we need an upper bound on it
-instead. Write the rate in the conditional form
-:eqref:`eq_mdl-mi-conditional-form`,
-$I(X;Z)=\mathbb{E}_x\big[D_{\textrm{KL}}(p(z\mid x)\,\|\,p(z))\big]$. While
-the encoder $p(z\mid x)$ is known, the aggregated marginal $p(z)$ is not, since
-it averages $p(z\mid x)$ over the unknown data distribution. Replace $p(z)$ by
-any fixed prior density $r(z)$ of our choice, such as a standard normal. Using
-the identity
+由于我们想要*最小化*速率 $I(X;Z)$，我们需要的是它的上界。把速率写成条件形式
+:eqref:`eq_mdl-mi-conditional-form`，
+$I(X;Z)=\mathbb{E}_x\big[D_{\textrm{KL}}(p(z\mid x)\,\|\,p(z))\big]$。编码器
+$p(z\mid x)$ 是已知的，但聚合边缘 $p(z)$ 未知，因为它要在未知的数据分布上对
+$p(z\mid x)$ 取平均。用我们选定的任意固定先验密度 $r(z)$（例如标准正态）替换
+$p(z)$。利用恒等式
 $\log\frac{p(z\mid x)}{r(z)}=\log\frac{p(z\mid x)}{p(z)}+\log\frac{p(z)}{r(z)}$
-and taking expectations over $x$ and $z$ gives
+并对 $x$ 与 $z$ 取期望，得
 
 $$\mathbb{E}_x\Big[D_{\textrm{KL}}\big(p(z\mid x)\,\|\,r(z)\big)\Big]=I(X;Z)+D_{\textrm{KL}}\big(p(z)\,\|\,r(z)\big)\;\ge\;I(X;Z).$$
 :eqlabel:`eq_mdl-vib-rate-bound`
 
-Any mismatch between our chosen prior $r$ and the true marginal $p(z)$ can only
-inflate the rate bound; Exercise :exref:`ex_mdl-mutual-information-vae-rate`
-calculates this gap explicitly for a Gaussian encoder. Combining both bounds
-shows that the KL term on the left-hand side of :eqref:`eq_mdl-vib-rate-bound`
-plus $\beta L_Z$ upper-bounds the bottleneck objective
-:eqref:`eq_mdl-ib_lagrangian` up to the constant $\beta H(Y)$. Because both
-terms are simple expectations over training examples, a neural network can
-minimize this bound directly with stochastic gradient descent.
+我们选定的先验 $r$ 与真实边缘 $p(z)$ 之间的任何失配只会抬高速率界；习题
+:exref:`ex_mdl-mutual-information-vae-rate` 对高斯编码器显式计算了这一差距。把两个
+界合并可知，:eqref:`eq_mdl-vib-rate-bound` 左边的 KL 项加上 $\beta L_Z$，在相差
+常数 $\beta H(Y)$ 的意义上是瓶颈目标函数 :eqref:`eq_mdl-ib_lagrangian` 的上界。
+由于两项都是训练样本上简单的期望，神经网络可以用随机梯度下降直接最小化这个界。
 
-Anyone who has trained a variational autoencoder will recognize the left-hand
-side of :eqref:`eq_mdl-vib-rate-bound` immediately. A variational autoencoder
-(:numref:`sec_diffusion-latent`) is precisely this same construction with the
-input serving as its own label: an encoder $p(z\mid x)$, a fixed prior $r(z)$,
-and a decoder that reconstructs $x$ from $z$ instead of predicting a separate
-class label. Its training loss is the reconstruction error plus a weighted KL
-penalty. Viewed through our lens, that KL penalty is an upper bound on the
-rate, capping how many nats the latent code can store about the input, while the
-reconstruction error plays the role of distortion. Only the placement of the
-trade-off weight differs: :eqref:`eq_mdl-ib_lagrangian` multiplies the
-preserved information by $\beta$, whereas a variational autoencoder places its
-weight on the KL rate term, so a large KL weight there corresponds to a small
-$\beta$ here.
+任何训练过变分自编码器的人都会立刻认出 :eqref:`eq_mdl-vib-rate-bound` 的左边。
+变分自编码器（:numref:`sec_diffusion-latent`）恰恰是同一个构造，只不过输入本身就是
+自己的标签：一个编码器 $p(z\mid x)$、一个固定先验 $r(z)$，以及一个从 $z$ 重构
+$x$ 而非预测独立类别标签的解码器。它的训练损失是重构误差加一个加权的 KL 惩罚。
+透过我们的视角看，那个 KL 惩罚是速率的上界，限制了潜在编码能存储多少关于输入的
+nats，而重构误差扮演失真的角色。只有权衡权重的摆放位置不同：
+:eqref:`eq_mdl-ib_lagrangian` 把保留的信息乘以 $\beta$，而变分自编码器把权重放在
+KL 速率项上，因此那里的大 KL 权重对应这里的小 $\beta$。
 
-The decoder's cross-entropy loss and the KL divergence to a prior are the only
-quantities in this section that can be evaluated from samples alone—giving a
-lower bound on one mutual information and an upper bound on another. Every
-other number we computed relied on knowing the joint distribution, which we
-never have for real images or text. In :numref:`sec_mdl-mi-estimation`, we ask
-how much about mutual information can be estimated from samples alone.
+解码器的交叉熵损失与到先验的 KL 散度是本节仅有的两个可以仅凭样本计算的量——前者
+给出一个互信息的下界，后者给出另一个的上界。我们计算过的所有其他数都依赖于知道联合
+分布，而对真实图像或文本来说我们从不掌握它。在 :numref:`sec_mdl-mi-estimation` 中，
+我们将追问：仅凭样本究竟能估计出多少互信息。
 
-## Summary
+## 小结
 
-Mutual information is the KL divergence between a joint distribution and the
-product of its marginals,
-$I(X;Y)=D_{\textrm{KL}}(P_{X,Y}\,\|\,P_X\otimes P_Y)$; it vanishes if and only
-if $X$ and $Y$ are independent and is invariant under invertible
-reparameterizations of either variable. Unlike linear correlation, it detects
-nonlinear dependence—assigning $1.14$ nats to $X$ and $Y=X^2+0.3\epsilon$ even
-though their correlation is zero. By the data-processing inequality, sequential
-processing cannot create information, though neural network layers can
-rearrange existing information to make it easier for a classifier to read.
-Fano's inequality turns any target error rate into a minimum requirement on
-mutual information, and the cross-entropy loss $L$ of any probabilistic model
-certifies $I(X;Y)\ge H(Y)-L$. Shannon's channel capacity and rate–distortion
-function arise as the maximum of mutual information over inputs and its minimum
-over lossy encoders. Finally, the information bottleneck
-$\min I(X;Z)-\beta I(Y;Z)$ casts representation learning as a rate–distortion
-problem whose distortion is supplied by the label: for a Gaussian pair it
-collapses until $\beta$ exceeds $1/\rho^2$, and in its variational form its
-rate penalty becomes the familiar KL regularizer of a variational autoencoder.
+互信息是一个联合分布与其边缘分布乘积之间的 KL 散度，
+$I(X;Y)=D_{\textrm{KL}}(P_{X,Y}\,\|\,P_X\otimes P_Y)$；它当且仅当 $X$ 与 $Y$ 相互
+独立时为零，并且在任一变量的可逆重参数化下不变。与线性相关性不同，它能检测非线性的
+依赖——尽管 $X$ 与 $Y=X^2+0.3\epsilon$ 的相关性为零，它仍赋予这一对变量 $1.14$
+nats。由数据处理不等式，顺序处理不能创造信息，但神经网络层可以重新组织已有信息，
+使分类器更容易读取。Fano 不等式把任何目标错误率转化为对互信息的最低要求，而任何
+概率模型的交叉熵损失 $L$ 给出证书 $I(X;Y)\ge H(Y)-L$。Shannon 的信道容量与率–失真
+函数分别是互信息在输入上的最大值与在有损编码器上的最小值。最后，信息瓶颈
+$\min I(X;Z)-\beta I(Y;Z)$ 把表示学习转化为一个失真由标签提供的率–失真问题：对
+高斯对，它在 $\beta$ 超过 $1/\rho^2$ 之前一直坍缩，而在其变分形式中，速率惩罚变成
+变分自编码器里熟悉的 KL 正则项。
 
-## Exercises
+## 习题
 
-1. [code] **Rare pairs and PMI.** Pointwise mutual information
-   :eqref:`eq_mdl-pmi_def` corrects co-occurrence counts for the frequencies
-   of the two words (:numref:`subsec_mdl-pmi`).
-    1. Show that
-       $\textrm{pmi}(x, y) \leq \min\{-\log p_X(x), -\log p_Y(y)\}$. When is
-       each of the two bounds attained?
-    1. Extend `counts` by a fourth first word *sri* and a fourth second word
-       *lanka* that occur only in the bigram "sri lanka", with count $2$.
-       Recompute the pmi of "new york", "machine learning", "the day", and
-       "sri lanka", and repeat with count $1$. Zero counts give
-       $\textrm{pmi} = -\infty$ and make `(p * pmi).sum()` return `nan`, so
-       restrict sums to the nonzero cells, as `mutual_information` does.
-    1. Compare the contributions $p_{X,Y}(x, y)\,\textrm{pmi}(x, y)$ of "new
-       york" and "sri lanka" to $I(X;Y)$. Then add $1$ to every count and
-       recompute both pmi values. Which of these scores would you use to rank
-       collocations, and why?
+1. [code] **稀有词对与 PMI。** 逐点互信息
+   :eqref:`eq_mdl-pmi_def` 对两个词的频率校正共现计数
+   （:numref:`subsec_mdl-pmi`）。
+    1. 证明
+       $\textrm{pmi}(x, y) \leq \min\{-\log p_X(x), -\log p_Y(y)\}$。这两个界各在
+       何时取到？
+    1. 给 `counts` 增加第四个第一词 *sri* 与第四个第二词 *lanka*，它们只出现在
+       二元组 "sri lanka" 中，计数为 $2$。重新计算 "new york"、"machine
+       learning"、"the day" 与 "sri lanka" 的 pmi，再把计数改为 $1$ 重算一遍。零
+       计数给出 $\textrm{pmi} = -\infty$，并使 `(p * pmi).sum()` 返回 `nan`，因此
+       要把求和限制在非零单元格上，正如 `mutual_information` 所做的那样。
+    1. 比较 "new york" 与 "sri lanka" 对 $I(X;Y)$ 的贡献
+       $p_{X,Y}(x, y)\,\textrm{pmi}(x, y)$。然后给每个计数加 $1$ 并重新计算两个
+       pmi 值。你会用哪个分数来给搭配排序，为什么？
    :exlabel:`ex_mdl-mutual-information-rare-pairs`
 
-1. **Information versus usable information.** A label $Y$ is a fair bit.
-   Given $Y = 0$ the input $X \in \mathbb{R}^2$ is uniform on the circle of
-   radius $1$, and given $Y = 1$ it is uniform on the circle of radius $2$.
-   A representation computes $Z = \|X\|^2$.
-    1. Show that $I(Y;Z) = I(Y;X) = \ln 2$, although $x \mapsto \|x\|^2$ is
-       not invertible. Which condition for equality in the data-processing
-       inequality of :numref:`subsec_mdl-dpi` holds?
-    1. Show that no linear classifier
-       $\hat y = \mathbf{1}(\mathbf{w}^\top \mathbf{x} + b > 0)$ classifies
-       every input correctly, whereas a threshold on $Z$ does.
-    1. The layers of a network form a Markov chain
-       $X \to Z_1 \to Z_2 \to \cdots$. Show that the error of the best
-       classifier of any kind that reads $Z_\ell$ cannot fall as $\ell$
-       grows. The accuracy of a linear classifier fit to $Z_\ell$ often
-       rises with $\ell$ all the same. Why is there no contradiction?
-    1. :citet:`Xu.Zhao.Song.ea.2020` measure the information that a family
-       $\mathcal{V}$ of predictors $q(y \mid x)$ can extract. Let
-       $H_{\mathcal{V}}(Y \mid X) = \inf_{q \in \mathcal{V}} \mathbb{E}[-\log q(Y \mid X)]$,
-       and let $H_{\mathcal{V}}(Y)$ be the same infimum over the predictors
-       in $\mathcal{V}$ that ignore their input. The *usable information* is
+1. **信息与可用信息。** 标签 $Y$ 是一个公平比特。给定 $Y = 0$，输入
+   $X \in \mathbb{R}^2$ 均匀分布在半径 $1$ 的圆上；给定 $Y = 1$，它均匀分布在半径
+   $2$ 的圆上。一个表示计算 $Z = \|X\|^2$。
+    1. 证明 $I(Y;Z) = I(Y;X) = \ln 2$，尽管 $x \mapsto \|x\|^2$ 不可逆。
+       :numref:`subsec_mdl-dpi` 的数据处理不等式中等号成立的哪个条件被满足了？
+    1. 证明没有线性分类器
+       $\hat y = \mathbf{1}(\mathbf{w}^\top \mathbf{x} + b > 0)$ 能正确分类每个
+       输入，而 $Z$ 上的一个阈值却可以。
+    1. 网络的各层构成马尔可夫链
+       $X \to Z_1 \to Z_2 \to \cdots$。证明读取 $Z_\ell$ 的任何类型最佳分类器的
+       错误率不会随 $\ell$ 增大而下降。然而拟合到 $Z_\ell$ 的线性分类器的准确率
+       却常常随 $\ell$ 上升。为什么没有矛盾？
+    1. :citet:`Xu.Zhao.Song.ea.2020` 度量一族预测器 $q(y \mid x)$，即
+       $\mathcal{V}$，所能提取的信息。令
+       $H_{\mathcal{V}}(Y \mid X) = \inf_{q \in \mathcal{V}} \mathbb{E}[-\log q(Y \mid X)]$，
+       并令 $H_{\mathcal{V}}(Y)$ 为 $\mathcal{V}$ 中忽略输入的预测器上的同一
+       下确界。*可用信息*定义为
 
        $$I_{\mathcal{V}}(X \to Y) = H_{\mathcal{V}}(Y) - H_{\mathcal{V}}(Y \mid X).$$
 
-       Let $\mathcal{V}$ be logistic regression on the given input. Show that
-       $I_{\mathcal{V}}(X \to Y) = 0$ and $I_{\mathcal{V}}(Z \to Y) = \ln 2$.
-       For $X$, use that the expected logistic loss is convex in
-       $(\mathbf{w}, b)$ and unchanged when $\mathbf{w}$ is rotated. Which
-       inequality of :numref:`subsec_mdl-dpi` does $I_{\mathcal{V}}$ violate?
+       设 $\mathcal{V}$ 是给定输入上的逻辑回归。证明
+       $I_{\mathcal{V}}(X \to Y) = 0$ 且 $I_{\mathcal{V}}(Z \to Y) = \ln 2$。
+       对 $X$，利用期望逻辑损失关于 $(\mathbf{w}, b)$ 是凸的、且在 $\mathbf{w}$
+       旋转时不变这一事实。$I_{\mathcal{V}}$ 违反了 :numref:`subsec_mdl-dpi` 的哪个
+       不等式？
    :exlabel:`ex_mdl-mutual-information-usable-information`
 
-1. **Synergy and the Venn diagram.** Let $X$ and $Y$ be independent fair
-   bits and $Z = X \oplus Y$ their exclusive or, for which the section
-   computed $I(X;Y) = 0$ and $I(X;Y \mid Z) = \ln 2$.
-    1. Which of the Markov chains $X \to Z \to Y$, $X \to Y \to Z$, and
-       $Y \to X \to Z$ hold? What does the data-processing inequality
-       therefore say about this triple?
-    1. In a three-variable version of :numref:`fig_mdl-mi-overlap`, the
-       area common to all three disks would be the *interaction information*
-       $I(X;Y;Z) = I(X;Y) - I(X;Y \mid Z)$. Prove that
-       $I(X;Y;Z) = H(X) + H(Y) + H(Z) - H(X,Y) - H(X,Z) - H(Y,Z) + H(X,Y,Z)$,
-       and conclude that $I(X;Y;Z)$ is symmetric in its three arguments.
-    1. Evaluate $I(X;Y;Z)$ for the triple of (a) and for three copies
-       $X = Y = Z$ of one fair bit. What do the two values imply for a
-       three-disk diagram of entropies?
+1. **协同作用与维恩图。** 设 $X$ 与 $Y$ 是独立的公平比特，$Z = X \oplus Y$ 是它们
+   的异或，本节已算得 $I(X;Y) = 0$ 与 $I(X;Y \mid Z) = \ln 2$。
+    1. 三个马尔可夫链 $X \to Z \to Y$、$X \to Y \to Z$ 与 $Y \to X \to Z$ 中哪些
+       成立？数据处理不等式因此对这个三元组说了什么？
+    1. 在 :numref:`fig_mdl-mi-overlap` 的三变量版本中，三个圆盘共同拥有的区域将是
+       *交互信息*
+       $I(X;Y;Z) = I(X;Y) - I(X;Y \mid Z)$。证明
+       $I(X;Y;Z) = H(X) + H(Y) + H(Z) - H(X,Y) - H(X,Z) - H(Y,Z) + H(X,Y,Z)$，
+       并得出结论：$I(X;Y;Z)$ 关于其三个自变量是对称的。
+    1. 对 (a) 中的三元组以及一个公平比特的三份副本 $X = Y = Z$，分别求
+       $I(X;Y;Z)$。这两个值对三圆盘熵图意味着什么？
 
-   *Adapted from Thomas M. Cover and Joy A. Thomas,
+   *改编自 Thomas M. Cover 与 Joy A. Thomas,
    [Elements of Information Theory, 2nd ed.](https://www.wiley.com/en-us/Elements+of+Information+Theory%2C+2nd+Edition-p-9780471241959),
-   Exercise 2.25, and David J. C. MacKay,
+   Exercise 2.25，以及 David J. C. MacKay,
    [Information Theory, Inference, and Learning Algorithms](https://www.inference.org.uk/itprnn/book.pdf),
-   Exercise 8.8.*
+   Exercise 8.8。*
    :exlabel:`ex_mdl-mutual-information-synergy-conditioning-can-create`
 
-1. [code] **Data processing from $f$-divergences.** For any channel
-   $\kappa$ that maps an input to a random output, and any two
-   distributions $P$ and $Q$ of the input, the output distributions satisfy
-   $D_f(P\kappa\,\|\,Q\kappa)\le D_f(P\,\|\,Q)$ for every $f$-divergence
-   (:numref:`subsec_mdl-f-div-data-processing`). The KL divergence and
-   $\chi^2(P\|Q)=\sum_x p(x)^2/q(x)-1$ are two of them.
-    1. Let $X\to Y\to Z$ be a Markov chain. Take $P=P_{X,Y}$,
-       $Q=P_X\otimes P_Y$, and the channel $\kappa$ that maps $(x,y)$ to
-       $(x,z)$ with $z\sim p(z\mid y)$. Show that $P\kappa=P_{X,Z}$ and
-       $Q\kappa=P_X\otimes P_Z$, and conclude that $I(X;Z)\le I(X;Y)$.
-    1. Which part of the section's data-processing proposition does this
-       route not deliver?
-    1. For the two flips in series, with probabilities $0.1$ and $0.2$,
-       compute the KL divergence and the $\chi^2$ divergence of each joint
-       table from the product of its marginals, before and after the second
-       flip.
-    1. Show that for a fair input through the flip channel with probability
-       $\delta$, $\chi^2(P_{X,Y}\,\|\,P_X\otimes P_Y)=(1-2\delta)^2$, and
-       check your numbers from (c). Conclude that a further flip with
-       probability $\delta'$ multiplies this divergence by
-       $(1-2\delta')^2$, here by $0.36$. Is the ratio $I(X;Z)/I(X;Y)$ from
-       (c) the same factor?
+1. [code] **来自 $f$-散度的数据处理。** 对把输入映射到随机输出的任意信道
+   $\kappa$，以及输入的任意两个分布 $P$ 与 $Q$，输出分布满足：对每个 $f$-散度有
+   $D_f(P\kappa\,\|\,Q\kappa)\le D_f(P\,\|\,Q)$
+   （:numref:`subsec_mdl-f-div-data-processing`）。KL 散度与
+   $\chi^2(P\|Q)=\sum_x p(x)^2/q(x)-1$ 都是其中之一。
+    1. 设 $X\to Y\to Z$ 是马尔可夫链。取 $P=P_{X,Y}$、$Q=P_X\otimes P_Y$，以及把
+       $(x,y)$ 映到 $(x,z)$（其中 $z\sim p(z\mid y)$）的信道 $\kappa$。证明
+       $P\kappa=P_{X,Z}$ 与 $Q\kappa=P_X\otimes P_Z$，并得出结论
+       $I(X;Z)\le I(X;Y)$。
+    1. 本节的数据处理命题中，哪一部分是这条路线没有给出的？
+    1. 对概率为 $0.1$ 与 $0.2$ 的串联两次翻转，计算每个联合表与其边缘乘积之间的
+       KL 散度与 $\chi^2$ 散度，包括第二次翻转之前与之后。
+    1. 证明对经翻转概率为 $\delta$ 的信道的公平输入，
+       $\chi^2(P_{X,Y}\,\|\,P_X\otimes P_Y)=(1-2\delta)^2$，并用 (c) 中的数字
+       验证。由此得出结论：再经过一次概率为 $\delta'$ 的翻转会把该散度乘以
+       $(1-2\delta')^2$，此处即乘以 $0.36$。来自 (c) 的比值
+       $I(X;Z)/I(X;Y)$ 是同一个因子吗？
    :exlabel:`ex_mdl-mutual-information-dpi-from-f-divergence`
 
-1. **Fano and a converse.** ● Fano's inequality :eqref:`eq_mdl-fano` bounds
-   from below the error of any estimate $\hat Y = g(X)$ of a label $Y$ with
-   $k$ values.
-    1. Let $\hat Y(x) = \arg\max_y p(y \mid x)$ be the most probable label.
-       Show that its error satisfies $P_e \leq 1 - e^{-H(Y \mid X)}$. Bound
-       $\max_y p(y \mid x)$ from below by
-       $\sum_y p(y \mid x)^2=\mathbb{E}[p(Y\mid X)\mid X=x]$, then apply
-       Jensen's inequality once, to
-       $\mathbb{E}[p(Y\mid X)]=\mathbb{E}\big[e^{\log p(Y\mid X)}\big]$.
-    1. An observation $X$ carries $I(X;Y) = 9$ nats about a balanced
-       $10{,}000$-class label $Y$. Use :eqref:`eq_mdl-fano` and (a) to
-       bracket the error of the best classifier. The inequality
-       :eqref:`eq_mdl-fano` has no closed-form solution for $P_e$, so solve
-       it numerically. What does the width of this interval say about
-       predicting a downstream error rate from a mutual information?
+1. **Fano 与逆问题。** ● Fano 不等式 :eqref:`eq_mdl-fano` 给出有 $k$ 个取值的标签
+   $Y$ 的任何估计 $\hat Y = g(X)$ 的错误率下界。
+    1. 设 $\hat Y(x) = \arg\max_y p(y \mid x)$ 为最可能的标签。证明其错误率满足
+       $P_e \leq 1 - e^{-H(Y \mid X)}$。提示：用
+       $\sum_y p(y \mid x)^2=\mathbb{E}[p(Y\mid X)\mid X=x]$ 给
+       $\max_y p(y \mid x)$ 提供下界，然后对
+       $\mathbb{E}[p(Y\mid X)]=\mathbb{E}\big[e^{\log p(Y\mid X)}\big]$ 应用一次
+       Jensen 不等式。
+    1. 一次观测 $X$ 关于均衡的 $10{,}000$ 类标签 $Y$ 携带 $I(X;Y) = 9$ nats。用
+       :eqref:`eq_mdl-fano` 与 (a) 给最佳分类器的错误率夹出一个区间。不等式
+       :eqref:`eq_mdl-fano` 关于 $P_e$ 没有闭式解，因此要数值求解。这个区间的宽度
+       对“从互信息预测下游错误率”说明了什么？
    :exlabel:`ex_mdl-mutual-information-fano-converse`
 
-1. **The loss certificate and Fano.** A classifier of $k=10$ balanced
-   classes has test error $P_e=0.08$ and test loss $L=0.30$ nats.
-    1. How many nats of $I(X;Y)$ does Fano's inequality :eqref:`eq_mdl-fano`
-       certify, and how many does the loss certificate
-       :eqref:`eq_mdl-info-certificate`?
-    1. For any estimate $\hat Y=g(X)$ with error probability $P_e$, let the
-       model $q(y\mid x)$ put probability $1-P_e$ on $y=g(x)$ and spread
-       $P_e$ evenly over the other $k-1$ labels. Show that its cross-entropy
-       loss is $H_b(P_e)+P_e\log(k-1)$, and conclude that Fano's inequality
-       is the loss certificate of this model. Which of the four models
-       evaluated in :numref:`subsec_mdl-loss-certificate` is it?
-    1. The classifier of (a) reports a smaller loss than the model that (b)
-       builds from its decisions. What must its confidences do for that to
-       happen? Give a pair $(X,Y)$ with a binary label and a model with
-       error rate $P_e$ that certifies more than Fano's inequality does.
+1. **损失证书与 Fano。** 一个 $k=10$ 个均衡类别的分类器测试错误率
+   $P_e=0.08$，测试损失 $L=0.30$ nats。
+    1. Fano 不等式 :eqref:`eq_mdl-fano` 给出的 $I(X;Y)$ 是多少 nats？损失证书
+       :eqref:`eq_mdl-info-certificate` 又给出多少？
+    1. 对错误概率为 $P_e$ 的任意估计 $\hat Y=g(X)$，令模型 $q(y\mid x)$ 把概率
+       $1-P_e$ 放在 $y=g(x)$ 上，并把 $P_e$ 均匀摊到其余 $k-1$ 个标签上。证明其
+       交叉熵损失为 $H_b(P_e)+P_e\log(k-1)$，并得出结论：Fano 不等式正是这个模型
+       的损失证书。它是 :numref:`subsec_mdl-loss-certificate` 中评估的四个模型里的
+       哪一个？
+    1. (a) 的分类器报告的损失比 (b) 由其决策构造的模型更小。它的置信度必须如何才能
+       做到这一点？给出一对带二元标签的 $(X,Y)$ 和一个错误率为 $P_e$ 的模型，使其
+       给出的证书严格多于 Fano 不等式。
    :exlabel:`ex_mdl-mutual-information-certificate-and-fano`
 
-1. **Binary channels.** ● Work in nats with the binary entropy $H_b$.
-    1. A *Z-channel* passes a $0$ unchanged and turns a $1$ into a $0$ with
-       probability $\tfrac12$. Compute $I(X;Y)=H(Y)-H(Y\mid X)$ as a function
-       of $a=P(X=1)$, and show that it is largest at $a=\tfrac25$, where it
-       equals $\ln\tfrac54$ nats. Why does the best input send the unreliable
-       symbol less than half the time, and why not never?
-    1. A feature takes the values $\pm 1$ and passes through dropout with
-       rate $\alpha$, which replaces it by $0$ with probability $\alpha$
-       and rescales it otherwise. Show that this *binary erasure channel*
-       has capacity $(1 - \alpha)\ln2$ nats.
-    1. Find the flip probability $\delta$ at which the binary symmetric
-       channel has the same capacity as dropout with $\alpha = 0.5$. Why
-       does a flipped bit cost more capacity than an erased one?
+1. **二元信道。** ● 以 nats 为单位计算，使用二元熵 $H_b$。
+    1. 一个 *Z 信道*让 $0$ 原样通过，并以概率 $\tfrac12$ 把 $1$ 变成 $0$。把
+       $I(X;Y)=H(Y)-H(Y\mid X)$ 表示为 $a=P(X=1)$ 的函数，并证明它在 $a=\tfrac25$
+       处最大，值为 $\ln\tfrac54$ nats。为什么最佳输入让不可靠符号的出现时间少于
+       一半，又为什么不是从不发送？
+    1. 一个特征取值 $\pm 1$，并经过率为 $\alpha$ 的 dropout：它以概率 $\alpha$ 被
+       替换为 $0$，否则被重新缩放。证明这个*二元擦除信道*的容量为
+       $(1 - \alpha)\ln2$ nats。
+    1. 求出二元对称信道的翻转概率 $\delta$，使其容量与 $\alpha = 0.5$ 的 dropout
+       相同。为什么被翻转的比特比被擦除的比特花费更多容量？
    :exlabel:`ex_mdl-information-theory-binary-channels`
 
-1. **The Gaussian channel.** Let $Y=X+N$ with noise
-   $N\sim\mathcal N(0,\sigma_N^2)$ independent of $X$, and let the input
-   obey the power constraint $\mathbb{E}[X^2]\le P$.
-    1. Show that $I(X;Y)=h(Y)-h(N)$ for any input with a density.
-    1. Among densities with variance $s^2$, the Gaussian has the largest
-       differential entropy, $\tfrac12\log(2\pi e s^2)$. Use this to show
-       $h(Y)\le\tfrac12\log\big(2\pi e(P+\sigma_N^2)\big)$, and conclude that
-       the capacity is $C=\tfrac12\log(1+P/\sigma_N^2)$, attained by a
-       Gaussian input.
-    1. Evaluate $C$ at signal-to-noise ratios $P/\sigma_N^2=1,10,100$, in
-       nats and in bits. Show that at high signal-to-noise ratio each
-       doubling of $P$ adds about $\tfrac12\ln2$ nats, half a bit.
-    1. A diffusion model replaces a coordinate $X$ of the data, scaled so
-       that $\mathbb{E}[X^2]=1$, by $\sqrt{a}\,X+\sqrt{1-a}\,\epsilon$ with
-       $0<a<1$ and independent $\epsilon\sim\mathcal N(0,1)$. Show that the
-       noised coordinate carries at most $\tfrac12\log\frac{1}{1-a}$ nats
-       about $X$, whatever the distribution of $X$, and evaluate the bound at
-       $a=0.5$ and $a=0.01$. For which data is it attained?
+1. **高斯信道。** 设 $Y=X+N$，噪声 $N\sim\mathcal N(0,\sigma_N^2)$ 独立于 $X$，且
+   输入满足功率约束 $\mathbb{E}[X^2]\le P$。
+    1. 证明对任何有密度的输入都有 $I(X;Y)=h(Y)-h(N)$。
+    1. 在方差为 $s^2$ 的密度中，高斯分布的微分熵最大，为
+       $\tfrac12\log(2\pi e s^2)$。用它证明
+       $h(Y)\le\tfrac12\log\big(2\pi e(P+\sigma_N^2)\big)$，并得出结论：容量为
+       $C=\tfrac12\log(1+P/\sigma_N^2)$，由高斯输入达到。
+    1. 在信噪比 $P/\sigma_N^2=1,10,100$ 处求 $C$，分别以 nats 与 bits 表示。证明
+       在高信噪比下，$P$ 每翻一倍约增加 $\tfrac12\ln2$ nats，即半比特。
+    1. 扩散模型把数据的一个坐标 $X$（经缩放使 $\mathbb{E}[X^2]=1$）替换为
+       $\sqrt{a}\,X+\sqrt{1-a}\,\epsilon$，其中 $0<a<1$，
+       $\epsilon\sim\mathcal N(0,1)$ 独立。证明无论 $X$ 的分布如何，加噪后的坐标
+       关于 $X$ 至多携带 $\tfrac12\log\frac{1}{1-a}$ nats，并在 $a=0.5$ 与
+       $a=0.01$ 处求该界的值。对什么样的数据该界取到？
    :exlabel:`ex_mdl-mutual-information-gaussian-channel`
 
-1. **The rate bound of a variational autoencoder.** Let
-   $X\sim\mathcal N(0,1)$, let the encoder be $Z=X+\sigma\epsilon$ as in
-   :numref:`subsec_mdl-gaussian-bottleneck`, so that
-   $p(z\mid x)=\mathcal N(z;x,\sigma^2)$, and let the prior be
-   $r=\mathcal N(0,1)$. Use
-   $D_{\textrm{KL}}\big(\mathcal N(\mu,s^2)\,\|\,\mathcal N(0,1)\big)=\tfrac12(\mu^2+s^2-1-\log s^2)$.
-    1. Compute the three terms of :eqref:`eq_mdl-vib-rate-bound` and check
-       the identity. By how many nats does the KL penalty overstate the rate
-       at $\sigma=1$?
-    1. Rescale the code to $Z'=Z/\sqrt{1+\sigma^2}$. Show that
-       $I(X;Z')=I(X;Z)$ and that the bound is now an equality.
-    1. The rate does not depend on the units of the code, and the bound does.
-       Which prior $r$ makes the bound an equality for a given encoder? What
-       does minimizing the KL penalty therefore do to the code, besides
-       lowering its rate?
+1. **变分自编码器的速率界。** 设 $X\sim\mathcal N(0,1)$，编码器为
+   $Z=X+\sigma\epsilon$（如 :numref:`subsec_mdl-gaussian-bottleneck` 中那样），故
+   $p(z\mid x)=\mathcal N(z;x,\sigma^2)$，先验为 $r=\mathcal N(0,1)$。使用
+   $D_{\textrm{KL}}\big(\mathcal N(\mu,s^2)\,\|\,\mathcal N(0,1)\big)=\tfrac12(\mu^2+s^2-1-\log s^2)$。
+    1. 计算 :eqref:`eq_mdl-vib-rate-bound` 的三项并验证恒等式。在 $\sigma=1$ 处，
+       KL 惩罚把速率高估了多少 nats？
+    1. 把编码重新缩放为 $Z'=Z/\sqrt{1+\sigma^2}$。证明 $I(X;Z')=I(X;Z)$，且此时
+       界变为等式。
+    1. 速率不依赖于编码的单位，而界依赖。对给定的编码器，哪个先验 $r$ 使界成为
+       等式？因此，最小化 KL 惩罚除了降低速率之外，还对编码做了什么？
    :exlabel:`ex_mdl-mutual-information-vae-rate`
 
-[Discussions](https://d2l.discourse.group/t/36836)
+[讨论](https://d2l.discourse.group/t/36836)
 
 <!-- slides -->
 
@@ -1486,30 +1189,30 @@ rate penalty becomes the familiar KL regularizer of a variational autoencoder.
 ::: {.cover}
 [Dive into Deep Learning · §37.6]{.kicker}
 
-Mutual Information and the Information Bottleneck<br>**dependence · PMI · data processing · Fano's inequality · channel capacity · rate–distortion · IB**
+互信息与信息瓶颈<br>**dependence · PMI · data processing · Fano's inequality · channel capacity · rate–distortion · IB**
 :::
 :::
 
-::: {.slide title="Why Correlation Misses Nonlinear Dependence"}
+::: {.slide title="为什么相关性错过了非线性依赖"}
 [Motivation: Zero Correlation, High Information]{.kicker}
 
-Linear correlation $\rho(X, Y) = \frac{\textrm{Cov}(X, Y)}{\sigma_X \sigma_Y}$ detects only straight-line relationships. Consider $X \sim \mathcal{N}(0, 1)$ and the noisy parabola $Y = X^2 + 0.3\epsilon$ with $\epsilon \sim \mathcal{N}(0, 1)$:
+线性相关性 $\rho(X, Y) = \frac{\textrm{Cov}(X, Y)}{\sigma_X \sigma_Y}$ 只能检测直线关系。设 $X \sim \mathcal{N}(0, 1)$，带噪抛物线 $Y = X^2 + 0.3\epsilon$（$\epsilon \sim \mathcal{N}(0, 1)$）：
 
 ![](../img/mdl-it-mi-corr-vs-mi.svg){width=100%}
 
-- Because $X^3$ is symmetric around zero, $\textrm{Cov}(X, Y) = \mathbb{E}[X^3] = 0$ $\implies$ $\rho(X, Y) = 0$, yet knowing $X$ pins down $Y$ to within standard deviation $0.3$ and shares **$1.14\text{ nats}$**—more than the bivariate Gaussian at $\rho = 0.9$ ($0.83\text{ nats}$).
+- 由于 $X^3$ 关于零对称，$\textrm{Cov}(X, Y) = \mathbb{E}[X^3] = 0$ $\implies$ $\rho(X, Y) = 0$，然而知道 $X$ 就把 $Y$ 确定到标准差 $0.3$ 之内，且共享 **$1.14\text{ nats}$**——多于 $\rho = 0.9$ 的二元高斯（$0.83\text{ nats}$）。
 :::
 
-::: {.slide title="Joint and Conditional Entropy on the Flipped Bit"}
+::: {.slide title="翻转比特上的联合熵与条件熵"}
 [Running Benchmark: Binary Symmetric Channel]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Let $X \in \{0, 1\}$ be a fair bit ($H(X) = \ln 2 \approx 0.693\text{ nats}$) flipped with probability $\delta = 0.1$ to produce $Y$:
+设 $X \in \{0, 1\}$ 是公平比特（$H(X) = \ln 2 \approx 0.693\text{ nats}$），以概率 $\delta = 0.1$ 翻转得到 $Y$：
 
 $$p_{X,Y} = \begin{pmatrix} 0.45 & 0.05 \\ 0.05 & 0.45 \end{pmatrix}, \qquad H(X, Y) = H(X) + H(Y \mid X)$$
 
-- **Conditional & joint entropy:** Each row has $H(Y \mid X = x) = H_b(0.1) = 0.325\text{ nats}$, so $H(X, Y) = 0.693 + 0.325 = 1.018\text{ nats}$ and $I(X; Y) = 0.693 - 0.325 = 0.368\text{ nats}$.
+- **条件熵与联合熵：** 每行的 $H(Y \mid X = x) = H_b(0.1) = 0.325\text{ nats}$，故 $H(X, Y) = 0.693 + 0.325 = 1.018\text{ nats}$，而 $I(X; Y) = 0.693 - 0.325 = 0.368\text{ nats}$。
 :::
 
 ::: {.col .fig}
@@ -1518,30 +1221,30 @@ $$p_{X,Y} = \begin{pmatrix} 0.45 & 0.05 \\ 0.05 & 0.45 \end{pmatrix}, \qquad H(X
 :::
 :::
 
-::: {.slide title="Mutual Information: KL Divergence from Independence"}
+::: {.slide title="互信息：独立性的 KL 散度"}
 [Core Definition]{.kicker}
 
-If $X$ and $Y$ were independent, their joint distribution would be the product of their marginals $P_X \otimes P_Y$. **Mutual information** is the KL divergence from the true joint distribution to the independent product:
+若 $X$ 与 $Y$ 相互独立，它们的联合分布将是边缘分布的乘积 $P_X \otimes P_Y$。**互信息**是从真实联合分布到独立乘积的 KL 散度：
 
 $$I(X; Y) = D_{\textrm{KL}}\big(P_{X,Y} \,\|\, P_X \otimes P_Y\big) = \mathbb{E}_{(x, y) \sim P_{X,Y}}\!\left[\log\frac{p_{X,Y}(x, y)}{p_X(x)\,p_Y(y)}\right]$$
 
-- **Calculation on the flipped bit ($\delta = 0.1$):** The independent product places $0.25$ in every cell, so $p_{X,Y}/(p_X p_Y)$ equals $0.45/0.25 = 1.8$ on the agreeing diagonal (weight $0.9$) and $0.05/0.25 = 0.2$ off the diagonal (weight $0.1$):
+- **在翻转比特上的计算（$\delta = 0.1$）：** 独立乘积在每个单元格放入 $0.25$，故 $p_{X,Y}/(p_X p_Y)$ 在一致对角线上等于 $0.45/0.25 = 1.8$（权重 $0.9$），在非对角线上等于 $0.05/0.25 = 0.2$（权重 $0.1$）：
   $$I(X; Y) = 0.9\ln 1.8 + 0.1\ln 0.2 = 0.529 - 0.161 = 0.368\text{ nats} \approx 0.531\text{ bits}$$
-- **Conditional KL view (row-by-row):** Since $\frac{p_{X,Y}(x, y)}{p_X(x)p_Y(y)} = \frac{p(y \mid x)}{p_Y(y)}$, $I(X; Y) = \mathbb{E}_{x \sim P_X}\big[D_{\textrm{KL}}(p(y \mid x) \,\|\, p_Y(y))\big]$ measures how far observing $x$ shifts $Y$ away from its marginal prior $p_Y$.
+- **条件 KL 视角（逐行）：** 由于 $\frac{p_{X,Y}(x, y)}{p_X(x)p_Y(y)} = \frac{p(y \mid x)}{p_Y(y)}$，$I(X; Y) = \mathbb{E}_{x \sim P_X}\big[D_{\textrm{KL}}(p(y \mid x) \,\|\, p_Y(y))\big]$ 度量观测 $x$ 把 $Y$ 从其边缘先验 $p_Y$ 推移了多远。
 :::
 
-::: {.slide title="Symmetry, Non-Negativity, and Entropy Overlap"}
+::: {.slide title="对称性、非负性与熵的重叠"}
 [Fundamental Identities]{.kicker}
 
-How does mutual information connect to individual, joint, and conditional entropies?
+互信息如何与单个熵、联合熵和条件熵相联系？
 
 ::: {.cols .vc}
 ::: {.col}
-- **Non-negativity & independence:** By Gibbs' inequality, $I(X; Y) = I(Y; X) \ge 0$, and $I(X; Y) = 0 \iff P_{X,Y} = P_X \otimes P_Y$ ($X$ and $Y$ are independent).
-- **Three equivalent entropy decompositions:** Expanding $\log\frac{p(x,y)}{p(x)p(y)}$ yields:
+- **非负性与独立性：** 由 Gibbs 不等式，$I(X; Y) = I(Y; X) \ge 0$，且 $I(X; Y) = 0 \iff P_{X,Y} = P_X \otimes P_Y$（$X$ 与 $Y$ 独立）。
+- **三种等价的熵分解：** 展开 $\log\frac{p(x,y)}{p(x)p(y)}$ 得：
   $$I(X; Y) = H(X) + H(Y) - H(X, Y)$$
   $$I(X; Y) = H(X) - H(X \mid Y) = H(Y) - H(Y \mid X)$$
-- **Uncertainty reduction:** On the flipped bit, observing $X$ cuts the uncertainty of $Y$ by $0.693 - 0.325 = 0.368\text{ nats}$.
+- **不确定性的削减：** 在翻转比特上，观测 $X$ 把 $Y$ 的不确定性削减 $0.693 - 0.325 = 0.368\text{ nats}$。
 :::
 
 ::: {.col .fig}
@@ -1550,32 +1253,32 @@ How does mutual information connect to individual, joint, and conditional entrop
 :::
 :::
 
-::: {.slide title="Verifying Discrete Mutual Information in Code"}
+::: {.slide title="用代码验证离散互信息"}
 [KL Form vs. Entropy Reduction]{.kicker}
 
-Evaluating both the KL divergence formula and the conditional entropy reduction $H(Y) - H(Y \mid X)$ on the $2 \times 2$ flipped-bit table confirms $I(X; Y) = 0.3681\text{ nats}$ ($0.531\text{ bits}$):
+在 $2 \times 2$ 翻转比特表上同时计算 KL 散度公式与条件熵削减 $H(Y) - H(Y \mid X)$，确认 $I(X; Y) = 0.3681\text{ nats}$（$0.531\text{ bits}$）：
 
 @-mutual-information-joint-conditional[1-14]
 :::
 
-::: {.slide title="Verifying Discrete Mutual Information in Code (cont.)"}
+::: {.slide title="用代码验证离散互信息（续）"}
 [KL Form vs. Entropy Reduction]{.kicker}
 
-With the joint table and both helpers in place, the marginals give $H(Y \mid X)$, and the two routes to $I(X; Y)$ agree:
+有了联合表和两个辅助函数，边缘分布给出 $H(Y \mid X)$，通往 $I(X; Y)$ 的两条路径吻合：
 
 @mutual-information-joint-conditional[16-]
 :::
 
-::: {.slide title="Mutual Information of a Bivariate Gaussian Pair"}
+::: {.slide title="二元高斯对的互信息"}
 [Exact Closed Form in Continuous Space]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-For a bivariate Gaussian pair $(X, Y)$ with correlation $\rho \in (-1, 1)$, conditioning on $X$ cuts the variance of $Y$ from $\sigma_Y^2$ to $\sigma_Y^2(1 - \rho^2)$:
+对相关系数 $\rho \in (-1, 1)$ 的二元高斯对 $(X, Y)$，以 $X$ 为条件把 $Y$ 的方差从 $\sigma_Y^2$ 削减到 $\sigma_Y^2(1 - \rho^2)$：
 
 $$I(X; Y) = h(Y) - h(Y \mid X) = -\frac{1}{2}\log(1 - \rho^2)$$
 
-- **Unexplained variance law:** Depends solely on $1 - \rho^2$ ($0$ nats at $\rho = 0$, $0.830$ nats at $\rho = 0.9$, $1.959$ nats at $\rho = 0.99$, and $\infty$ as $\rho \to \pm 1$).
+- **未解释方差定律：** 只依赖于 $1 - \rho^2$（$\rho = 0$ 时 $0$ nats，$\rho = 0.9$ 时 $0.830$ nats，$\rho = 0.99$ 时 $1.959$ nats，$\rho \to \pm 1$ 时 $\infty$）。
 :::
 
 ::: {.col .fig}
@@ -1584,50 +1287,50 @@ $$I(X; Y) = h(Y) - h(Y \mid X) = -\frac{1}{2}\log(1 - \rho^2)$$
 :::
 :::
 
-::: {.slide title="Pointwise Mutual Information and Collocations"}
+::: {.slide title="逐点互信息与搭配"}
 [Local Attraction vs. Repulsion]{.kicker}
 
-While $I(X; Y)$ averages over all outcome pairs, the log-ratio for a single pair $(x, y)$ is the **pointwise mutual information**:
+$I(X; Y)$ 对所有结果对取平均，而单个对 $(x, y)$ 的对数比就是**逐点互信息**：
 
 $$\textrm{pmi}(x, y) = \log\frac{p_{X,Y}(x, y)}{p_X(x)\,p_Y(y)}, \qquad I(X; Y) = \mathbb{E}_{(x, y) \sim P_{X,Y}}\big[\textrm{pmi}(x, y)\big]$$
 
-- Dividing by the marginal frequencies $p_X(x)p_Y(y)$ separates genuine word collocations (*new york*, *machine learning*) from words that co-occur merely because both are common (*the day*):
+- 除以边缘频率 $p_X(x)p_Y(y)$ 把真正的词搭配（*new york*、*machine learning*）与仅仅因为各自常见而共现的词对（*the day*）区分开来：
 
 @!mutual-information-pmi-corpus
 :::
 
-::: {.slide title="Evaluating Nonlinear MI on the Noisy Parabola"}
+::: {.slide title="在带噪抛物线上评估非线性互信息"}
 [1D Quadrature vs. Gaussian Upper Bound]{.kicker}
 
-For $X \sim \mathcal{N}(0, 1)$ and $Y = X^2 + 0.3\epsilon$ ($\rho = 0$), conditioning on $X = x$ leaves only the additive Gaussian noise $0.3\epsilon$, so $h(Y \mid X) = \tfrac12\ln(2\pi e \cdot 0.09) = 0.215\text{ nats}$, while 1D numerical quadrature of $p_Y(y)$ gives $h(Y) = 1.356\text{ nats}$ and $I(X; Y) = 1.141\text{ nats}$:
+对 $X \sim \mathcal{N}(0, 1)$ 与 $Y = X^2 + 0.3\epsilon$（$\rho = 0$），以 $X = x$ 为条件后只剩加性高斯噪声 $0.3\epsilon$，故 $h(Y \mid X) = \tfrac12\ln(2\pi e \cdot 0.09) = 0.215\text{ nats}$，而 $p_Y(y)$ 的一维数值积分给出 $h(Y) = 1.356\text{ nats}$ 与 $I(X; Y) = 1.141\text{ nats}$：
 
 @!mdl-mutual-information-mutual-information-as-nonlinear-correlation-1
 :::
 
-::: {.slide title="Reparameterization Invariance Under Bijections"}
+::: {.slide title="双射下的重参数化不变性"}
 [Coordinate Independence]{.kicker}
 
-Unlike differential entropy $h(X)$ (which shifts with units) or linear correlation $\rho(X, Y)$ (which changes under nonlinear stretches), mutual information is invariant under any invertible transformation of the variables:
+与微分熵 $h(X)$（随单位平移）和线性相关性 $\rho(X, Y)$（在非线性拉伸下改变）不同，互信息在变量的任何可逆变换下不变：
 
 $$I\big(\phi(X); \psi(Y)\big) = I(X; Y) \quad \text{for all bijections } \phi, \psi$$
 
-- **Why Jacobians cancel:** For smooth bijections $\tilde{x} = \phi(x)$ and $\tilde{y} = \psi(y)$, the joint density transforms as $p_{\tilde{X},\tilde{Y}}(\tilde{x}, \tilde{y}) = p_{X,Y}(x, y)|\det D\phi(x)|^{-1}|\det D\psi(y)|^{-1}$, and the product of marginals $p_{\tilde{X}}(\tilde{x})p_{\tilde{Y}}(\tilde{y})$ picks up the exact same two Jacobian factors, which cancel in the ratio $\frac{p_{\tilde{X},\tilde{Y}}}{p_{\tilde{X}}p_{\tilde{Y}}}$.
-- **Concrete demonstration on the $\rho = 0.9$ Gaussian pair:** Applying the cubic bijection $X \mapsto X^3$ leaves $I(X^3; Y) = I(X; Y) = 0.830\text{ nats}$ completely unchanged, whereas the linear correlation drops from $\rho = 0.900$ to $\frac{\mathbb{E}[X^3 Y]}{\sqrt{\textrm{Var}(X^3)\textrm{Var}(Y)}} = \frac{3\rho}{\sqrt{15}} = 0.697$.
+- **为什么雅可比因子相消：** 对光滑双射 $\tilde{x} = \phi(x)$ 与 $\tilde{y} = \psi(y)$，联合密度按 $p_{\tilde{X},\tilde{Y}}(\tilde{x}, \tilde{y}) = p_{X,Y}(x, y)|\det D\phi(x)|^{-1}|\det D\psi(y)|^{-1}$ 变换，而边缘乘积 $p_{\tilde{X}}(\tilde{x})p_{\tilde{Y}}(\tilde{y})$ 获得完全相同的两个雅可比因子，它们在比值 $\frac{p_{\tilde{X},\tilde{Y}}}{p_{\tilde{X}}p_{\tilde{Y}}}$ 中相消。
+- **$\rho = 0.9$ 高斯对上的具体演示：** 施加立方双射 $X \mapsto X^3$ 后，$I(X^3; Y) = I(X; Y) = 0.830\text{ nats}$ 完全不变，而线性相关性从 $\rho = 0.900$ 降到 $\frac{\mathbb{E}[X^3 Y]}{\sqrt{\textrm{Var}(X^3)\textrm{Var}(Y)}} = \frac{3\rho}{\sqrt{15}} = 0.697$。
 :::
 
-::: {.slide title="Conditional Mutual Information and the Chain Rule"}
+::: {.slide title="条件互信息与链式法则"}
 [Three-Variable Decompositions]{.kicker}
 
-How much information do $X$ and $Y$ share once a third variable $Z$ is observed?
+一旦观测到第三个变量 $Z$，$X$ 与 $Y$ 还共享多少信息？
 
 ::: {.cols .vc}
 ::: {.col}
-- **Conditional mutual information:**
+- **条件互信息：**
   $$I(X; Y \mid Z) = H(X \mid Z) - H(X \mid Y, Z) \ge 0$$
-  which equals $\mathbb{E}_z[D_{\textrm{KL}}(P_{X,Y\mid z} \| P_{X\mid z}\otimes P_{Y\mid z})]$ and vanishes if and only if $X \perp Y \mid Z$.
-- **Chain rule for mutual information:**
+  它等于 $\mathbb{E}_z[D_{\textrm{KL}}(P_{X,Y\mid z} \| P_{X\mid z}\otimes P_{Y\mid z})]$，当且仅当 $X \perp Y \mid Z$ 时为零。
+- **互信息的链式法则：**
   $$I(X; Y, Z) = I(X; Z) + I(X; Y \mid Z) = I(X; Y) + I(X; Z \mid Y)$$
-- **Two flips in series ($\delta_1 = 0.1, \delta_2 = 0.2 \implies \delta = 0.26$):** $I(X; Y, Z) = 0.368 = 0.120 + 0.248\text{ nats}$.
+- **串联的两次翻转（$\delta_1 = 0.1, \delta_2 = 0.2 \implies \delta = 0.26$）：** $I(X; Y, Z) = 0.368 = 0.120 + 0.248\text{ nats}$。
 :::
 
 ::: {.col .fig}
@@ -1636,40 +1339,40 @@ How much information do $X$ and $Y$ share once a third variable $Z$ is observed?
 :::
 :::
 
-::: {.slide title="The Data-Processing Inequality (DPI)"}
+::: {.slide title="数据处理不等式（DPI）"}
 [Sequential Processing Cannot Create Information]{.kicker}
 
-Three variables form a **Markov chain** $X \to Y \to Z$ if $Z$ depends on $(X, Y)$ solely through $Y$ ($p(z \mid x, y) = p(z \mid y)$, or equivalently $I(X; Z \mid Y) = 0$).
+若 $Z$ 对 $(X, Y)$ 的依赖仅通过 $Y$ 实现（$p(z \mid x, y) = p(z \mid y)$，等价地 $I(X; Z \mid Y) = 0$），则三个变量构成**马尔可夫链** $X \to Y \to Z$。
 
 ::: {.d2l-note .rule}
-**Theorem (Data-Processing Inequality):** If $X \to Y \to Z$ is a Markov chain, then
+**定理（数据处理不等式）：** 若 $X \to Y \to Z$ 是马尔可夫链，则
 $$I(X; Z) \le I(X; Y)$$
-with equality if and only if $I(X; Y \mid Z) = 0$ (meaning $X \to Z \to Y$ is also a Markov chain).
+当且仅当 $I(X; Y \mid Z) = 0$（即 $X \to Z \to Y$ 也是马尔可夫链）时取等号。
 :::
 
-- **Two-line proof from the chain rule:** Expand $I(X; Y, Z)$ in both orders:
+- **链式法则的两行证明：** 用两种次序展开 $I(X; Y, Z)$：
   $$\begin{aligned} I(X; Z) + I(X; Y \mid Z) &= I(X; Y, Z) = I(X; Y) + \underbrace{I(X; Z \mid Y)}_{= 0 \text{ (Markov)}} \\ \implies I(X; Z) &= I(X; Y) - \underbrace{I(X; Y \mid Z)}_{\ge 0} \le I(X; Y) \quad \blacksquare \end{aligned}$$
-- **Sufficient statistics:** Equality $I(X; T(Y)) = I(X; Y)$ holds if and only if $T(Y)$ retains everything $Y$ reveals about $X$ ($p(x \mid y) = p(x \mid T(y))$, e.g., the total head count for a coin's bias).
+- **充分统计量：** 等式 $I(X; T(Y)) = I(X; Y)$ 成立，当且仅当 $T(Y)$ 保留了 $Y$ 关于 $X$ 所揭示的一切（$p(x \mid y) = p(x \mid T(y))$，例如抛硬币序列中正面总数之于硬币偏差）。
 :::
 
-::: {.slide title="Conditioning Is Not Processing: The XOR Synergy"}
+::: {.slide title="条件作用不是处理：XOR 的协同作用"}
 [When Conditioning Increases MI]{.kicker}
 
-The inequality $I(X; Y \mid Z) \le I(X; Y)$ holds inside a Markov chain $X \to Y \to Z$, but *not* in general. If $X, Y$ are independent fair bits and $Z = X \oplus Y$, observing $Z$ jumps their shared information from $0$ to $\ln 2 = 0.693\text{ nats}$:
+不等式 $I(X; Y \mid Z) \le I(X; Y)$ 在马尔可夫链 $X \to Y \to Z$ 内成立，但一般并*不*成立。若 $X, Y$ 是独立的公平比特且 $Z = X \oplus Y$，观测 $Z$ 会把二者共享的信息从 $0$ 跳到 $\ln 2 = 0.693\text{ nats}$：
 
 @!mutual-information-dpi-check
 :::
 
-::: {.slide title="What Deep Network Layers Do: Usable Information"}
+::: {.slide title="深度网络层做什么：可用信息"}
 [Interpreting DPI in Deep Learning]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Along a feed-forward network $Y \to X \to Z_1 \to Z_2 \to \cdots$, the Data-Processing Inequality guarantees:
+沿着前馈网络 $Y \to X \to Z_1 \to Z_2 \to \cdots$，数据处理不等式保证：
 
 $$I(Y; Z_\ell) \le \cdots \le I(Y; Z_1) \le I(Y; X)$$
 
-- **Why depth helps:** Hidden layers cannot create new Shannon information, but they untangle concentric manifolds (e.g., $Z_1 = \|X\|_2^2 \in \{1, 4\}$) so a restricted linear readout $\mathcal{V}$ can extract all $\ln 2$ nats (**usable information**).
+- **为什么深度有帮助：** 隐藏层不能创造新的 Shannon 信息，但它们把同心流形解开（例如 $Z_1 = \|X\|_2^2 \in \{1, 4\}$），使得受限的线性读取 $\mathcal{V}$ 能提取全部 $\ln 2$ nats（**可用信息**）。
 :::
 
 ::: {.col .fig}
@@ -1678,88 +1381,88 @@ $$I(Y; Z_\ell) \le \cdots \le I(Y; Z_1) \le I(Y; X)$$
 :::
 :::
 
-::: {.slide title="Fano's Inequality: Prediction Requires Information"}
+::: {.slide title="Fano 不等式：预测需要信息"}
 [Lower-Bounding Classification Error]{.kicker}
 
-How much mutual information $I(X; Y)$ must an input $X$ carry about a $k$-class label $Y$ for *any* classifier $\hat{Y} = g(X) \in \{1, \ldots, k\}$ to achieve error probability $P_e = \Pr(\hat{Y} \neq Y)$?
+为了让*任何*分类器 $\hat{Y} = g(X) \in \{1, \ldots, k\}$ 达到错误概率 $P_e = \Pr(\hat{Y} \neq Y)$，输入 $X$ 必须携带多少关于 $k$ 类标签 $Y$ 的互信息 $I(X; Y)$？
 
 ::: {.d2l-note .rule}
-**Theorem (Fano's Inequality):** For any $k$-class target $Y$ and any estimator $\hat{Y} = g(X) \in \{1, \ldots, k\}$ with error rate $P_e = \Pr(\hat{Y} \neq Y)$,
+**定理（Fano 不等式）：** 对任意 $k$ 类目标 $Y$ 和错误率为 $P_e = \Pr(\hat{Y} \neq Y)$ 的任意估计 $\hat{Y} = g(X) \in \{1, \ldots, k\}$，
 $$H_b(P_e) + P_e \log(k - 1) \ge H(Y \mid X) = H(Y) - I(X; Y)$$
 :::
 
-- **Coding intuition (repairing $\hat{Y}$):** To reconstruct $Y$ from $\hat{Y}$, we send $H_b(P_e)$ nats saying whether $\hat{Y}$ erred, plus at most $\log(k-1)$ nats naming which of the other $k-1$ classes occurred whenever it erred (probability $P_e$).
+- **编码直觉（修复 $\hat{Y}$）：** 要从 $\hat{Y}$ 重构 $Y$，我们发送 $H_b(P_e)$ nats 说明 $\hat{Y}$ 是否出错，再加上至多 $\log(k-1)$ nats，在它出错时（概率 $P_e$）指明其余 $k-1$ 个类别中哪个出现。
 
 @!mutual-information-fano
 :::
 
-::: {.slide title="Three-Step Proof of Fano's Inequality"}
+::: {.slide title="Fano 不等式的三步证明"}
 [Error Indicator & Chain Rule]{.kicker}
 
-Let $W = \mathbf{1}\{\hat{Y} \neq Y\} \in \{0, 1\}$ be the binary error indicator ($P(W = 1) = P_e$). Expand the conditional entropy $H(W, Y \mid \hat{Y})$ in two orders:
+令 $W = \mathbf{1}\{\hat{Y} \neq Y\} \in \{0, 1\}$ 为二元错误指示变量（$P(W = 1) = P_e$）。用两种次序展开条件熵 $H(W, Y \mid \hat{Y})$：
 
-- **Step 1 ($W$ is a deterministic function of $Y$ and $\hat{Y}$):**
+- **第 1 步（$W$ 是 $Y$ 与 $\hat{Y}$ 的确定函数）：**
   $$H(W, Y \mid \hat{Y}) = H(Y \mid \hat{Y}) + \underbrace{H(W \mid Y, \hat{Y})}_{= 0} = H(Y \mid \hat{Y})$$
-- **Step 2 (Expand with $W$ first and bound both terms):**
+- **第 2 步（先展开 $W$ 并分别界定两项）：**
   $$H(W, Y \mid \hat{Y}) = \underbrace{H(W \mid \hat{Y})}_{\le H(W) = H_b(P_e)} + \underbrace{H(Y \mid W, \hat{Y})}_{= (1-P_e)\cdot 0 + P_e H(Y \mid W=1, \hat{Y}) \le P_e \log(k-1)}$$
-- **Step 3 (Apply data processing to $Y \to X \to \hat{Y}$):** Because $I(Y; \hat{Y}) \le I(Y; X)$, we have $H(Y \mid X) \le H(Y \mid \hat{Y}) \le H_b(P_e) + P_e \log(k - 1)$. $\blacksquare$
+- **第 3 步（对 $Y \to X \to \hat{Y}$ 应用数据处理）：** 因为 $I(Y; \hat{Y}) \le I(Y; X)$，我们有 $H(Y \mid X) \le H(Y \mid \hat{Y}) \le H_b(P_e) + P_e \log(k - 1)$。$\blacksquare$
 :::
 
-::: {.slide title="The Test-Loss Certificate: I(X; Y) ≥ H(Y) − L"}
+::: {.slide title="测试损失证书：I(X; Y) ≥ H(Y) − L"}
 [Barber–Agakov Variational Certificate]{.kicker}
 
-While Fano's inequality uses hard error rate $P_e$, any probabilistic predictor $q(y \mid x)$ with held-out cross-entropy loss $L = \mathbb{E}_{(x,y) \sim P_{X,Y}}[-\log q(y \mid x)]$ directly certifies a lower bound on $I(X; Y)$:
+Fano 不等式使用硬错误率 $P_e$，而任何带留出交叉熵损失 $L = \mathbb{E}_{(x,y) \sim P_{X,Y}}[-\log q(y \mid x)]$ 的概率预测器 $q(y \mid x)$ 都直接给出 $I(X; Y)$ 的下界：
 
 $$I(X; Y) = H(Y) - H(Y \mid X) \ge H(Y) - L \quad \Big(\text{with gap } \mathbb{E}_x\big[D_{\textrm{KL}}(p(\cdot \mid x) \,\|\, q(\cdot \mid x))\big] \ge 0\Big)$$
 
 @!mdl-mutual-information-fano-s-inequality-1
 :::
 
-::: {.slide title="Shannon's Two Curves: Capacity & Rate–Distortion"}
+::: {.slide title="Shannon 的两条曲线：容量与率–失真"}
 [Extremizing Mutual Information]{.kicker}
 
-Shannon's two fundamental operational limits of communication and lossy compression are dual extremum problems over mutual information:
+通信与有损压缩的两个基本操作极限是互信息上的对偶极值问题：
 
 ![](../img/mdl-it-capacity-rd.svg){width=100%}
 
-- **Channel Capacity (Left):** Fix the noisy channel $p(y \mid x)$ and *maximize* over the sender's input distribution: $C = \max_{p(x)} I(X; Y)$.
-- **Rate–Distortion (Right):** Fix the source $p(x)$ and *minimize* over the lossy encoder $p(\hat{x} \mid x)$ subject to distortion budget $D$: $R(D) = \inf_{p(\hat{x} \mid x): \mathbb{E}[d(X, \hat{X})] \le D} I(X; \hat{X})$.
+- **信道容量（左）：** 固定噪声信道 $p(y \mid x)$，对发送方的输入分布*最大化*：$C = \max_{p(x)} I(X; Y)$。
+- **率–失真（右）：** 固定信源 $p(x)$，在失真预算 $D$ 下对有损编码器 $p(\hat{x} \mid x)$*最小化*：$R(D) = \inf_{p(\hat{x} \mid x): \mathbb{E}[d(X, \hat{X})] \le D} I(X; \hat{X})$。
 :::
 
-::: {.slide title="Capacity of the Binary Symmetric Channel"}
+::: {.slide title="二元对称信道的容量"}
 [Maximizing Over Input Distributions]{.kicker}
 
-For a binary symmetric channel that flips each transmitted bit independently with probability $\delta \in [0, 1]$, every row of $p(y \mid x)$ has entropy $H_b(\delta)$, so $I(X; Y) = H(Y) - H_b(\delta)$ is maximized when $Y$ (and therefore $X$) is uniform ($\tfrac12, \tfrac12$):
+对以概率 $\delta \in [0, 1]$ 独立翻转每个传输比特的二元对称信道，$p(y \mid x)$ 的每一行熵为 $H_b(\delta)$，故 $I(X; Y) = H(Y) - H_b(\delta)$ 在 $Y$（从而 $X$）均匀（$\tfrac12, \tfrac12$）时最大：
 
 $$C(\delta) = \max_{p(x)} I(X; Y) = \ln 2 - H_b(\delta)\text{ nats per channel use}$$
 
 @!mdl-mutual-information-channel-capacity
 :::
 
-::: {.slide title="Gaussian Rate–Distortion: 1 Bit Halves RMS Error"}
+::: {.slide title="高斯率–失真：1 比特使 RMS 误差减半"}
 [Minimizing Over Lossy Encoders]{.kicker}
 
-For a Gaussian source $X \sim \mathcal{N}(0, \sigma_X^2)$ under squared-error distortion $\mathbb{E}[(X - \hat{X})^2] \le D < \sigma_X^2$, the rate–distortion function is:
+对高斯信源 $X \sim \mathcal{N}(0, \sigma_X^2)$ 与平方误差失真 $\mathbb{E}[(X - \hat{X})^2] \le D < \sigma_X^2$，率–失真函数为：
 
 $$R(D) = \frac{1}{2}\log\frac{\sigma_X^2}{D} \iff D(R) = \sigma_X^2 e^{-2R} \quad \text{(each extra bit } \ln 2\text{ nats cuts MSE by } 4\times\text{)}$$
 
-- **Lower bound proof:**
+- **下界证明：**
   $$\begin{aligned} I(X; \hat{X}) &= h(X) - h(X - \hat{X} \mid \hat{X}) \ge h(X) - h(X - \hat{X}) \\ &\ge \tfrac12\log(2\pi e\sigma_X^2) - \tfrac12\log(2\pi e D) = \tfrac12\log(\sigma_X^2/D). \end{aligned}$$
-- **Attaining the bound via the additive Gaussian channel:** Encode $Z = X + \sigma\epsilon$ and reconstruct the posterior mean $\hat{X} = \mathbb{E}[X \mid Z] = \frac{\sigma_X^2}{\sigma_X^2 + \sigma^2}Z$:
+- **经由加性高斯信道达到该界：** 编码 $Z = X + \sigma\epsilon$ 并以后验均值 $\hat{X} = \mathbb{E}[X \mid Z] = \frac{\sigma_X^2}{\sigma_X^2 + \sigma^2}Z$ 重构：
 
 @!mdl-mutual-information-rate-distortion
 :::
 
-::: {.slide title="The Information Bottleneck as Rate–Distortion"}
+::: {.slide title="作为率–失真问题的信息瓶颈"}
 [Task-Relevant Representation Learning]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Along $Y \to X \to Z$, the **Information Bottleneck** (Tishby et al., 1999) trades compression rate against preserved label information:
+沿 $Y \to X \to Z$，**信息瓶颈**（Tishby et al., 1999）在压缩速率与保留的标签信息之间权衡：
 
 $$\min_{p(z \mid x)}\; I(X; Z) - \beta\,I(Y; Z) \qquad (\beta > 0)$$
 
-- **Rate–distortion identity:** $I(Y; Z) = I(X; Y) - \mathbb{E}[D_{\textrm{KL}}(p(y \mid x) \| p(y \mid z))]$, and the encoder always collapses ($I(X; Z) = 0$) whenever $\beta \le 1$.
+- **率–失真恒等式：** $I(Y; Z) = I(X; Y) - \mathbb{E}[D_{\textrm{KL}}(p(y \mid x) \| p(y \mid z))]$，且只要 $\beta \le 1$，编码器总会坍缩（$I(X; Z) = 0$）。
 :::
 
 ::: {.col .fig}
@@ -1768,17 +1471,17 @@ $$\min_{p(z \mid x)}\; I(X; Z) - \beta\,I(Y; Z) \qquad (\beta > 0)$$
 :::
 :::
 
-::: {.slide title="Closed-Form Solution of the Gaussian Bottleneck"}
+::: {.slide title="高斯瓶颈的闭式解"}
 [Concave Frontier & Phase Transition]{.kicker}
 
-For the bivariate Gaussian pair $(X, Y)$ with correlation $\rho = 0.9$ ($I(X; Y) = 0.830\text{ nats}$) and additive encoder $Z = X + \sigma\epsilon$, writing rate $u = I(X; Z) = \tfrac12\log(1 + \sigma^{-2})$ yields the exact optimal frontier:
+对相关系数 $\rho = 0.9$（$I(X; Y) = 0.830\text{ nats}$）的二元高斯对与加性编码器 $Z = X + \sigma\epsilon$，记速率 $u = I(X; Z) = \tfrac12\log(1 + \sigma^{-2})$，即得精确的最优前沿：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Concave information-plane curve:**
+- **凹的信息平面曲线：**
   $$I(Y; Z) = -\frac{1}{2}\log\Big(1 - \rho^2\big(1 - e^{-2u}\big)\Big)$$
-- **Phase transition at $\beta_c = 1/\rho^2$:** The frontier leaves $(0, 0)$ with slope $\frac{dI(Y;Z)}{du}\big|_{u=0} = \rho^2 = 0.81$. For all $\beta \le 1/\rho^2 \approx 1.235$, the optimal encoder **collapses** ($u^* = 0$).
-- **Operating point for $\beta > 1/\rho^2$:**
+- **$\beta_c = 1/\rho^2$ 处的相变：** 前沿以斜率 $\frac{dI(Y;Z)}{du}\big|_{u=0} = \rho^2 = 0.81$ 离开 $(0, 0)$。对所有 $\beta \le 1/\rho^2 \approx 1.235$，最优编码器**坍缩**（$u^* = 0$）。
+- **$\beta > 1/\rho^2$ 的工作点：**
   $$u^* = \frac{1}{2}\log\frac{\rho^2(\beta - 1)}{1 - \rho^2}$$
 :::
 
@@ -1788,49 +1491,54 @@ For the bivariate Gaussian pair $(X, Y)$ with correlation $\rho = 0.9$ ($I(X; Y)
 :::
 :::
 
-::: {.slide title="Verifying the Bottleneck Phase Transition & VIB"}
+::: {.slide title="验证瓶颈相变与 VIB"}
 [Grid Search & Variational Autoencoders]{.kicker}
 
-Grid search over $4{,}001$ noise scales $\sigma$ confirms collapse at $\beta = 1.20$ and turn-on at $\beta = 1.25$:
+在 $4{,}001$ 个噪声尺度 $\sigma$ 上的网格搜索确认了 $\beta = 1.20$ 时的坍缩与 $\beta = 1.25$ 时的开启：
 
 @!mutual-information-ib-plane
 
-- **Variational Information Bottleneck (VIB) and VAEs:** When $p(z)$ is unknown, replacing it with a prior $r(z) = \mathcal{N}(0, I)$ upper-bounds the rate via $\mathbb{E}_x[D_{\textrm{KL}}(p(z \mid x) \| r(z))] = I(X; Z) + D_{\textrm{KL}}(p(z) \| r(z)) \ge I(X; Z)$—the exact KL regularizer of a Variational Autoencoder.
+- **变分信息瓶颈（VIB）与 VAE：** 当 $p(z)$ 未知时，用先验 $r(z) = \mathcal{N}(0, I)$ 替换它经由 $\mathbb{E}_x[D_{\textrm{KL}}(p(z \mid x) \| r(z))] = I(X; Z) + D_{\textrm{KL}}(p(z) \| r(z)) \ge I(X; Z)$ 给出速率的上界——这正是变分自编码器的 KL 正则项。
 :::
 
-::: {.slide title="Concept Check: Cascaded Channels, Capacity, IB"}
+::: {.slide title="概念自测：级联信道、容量与 IB"}
 [Check Your Understanding]{.kicker}
 
-Work through these three problems:
+完成以下三道题：
 
-1. **Two noisy lines in series:** A fair bit $X$ passes through a flip channel with $\delta_1 = 0.1$ to produce $Y$, and $Y$ passes through an independent flip channel with $\delta_2 = 0.2$ to produce $Z$. What are $I(X; Y)$, $I(X; Z)$, $I(X; Z \mid Y)$, and $I(X; Y \mid Z)$?
-2. **Binary symmetric channel capacity:** Why does a BSC with flip probability $\delta = 1.0$ have the same capacity ($\ln 2\text{ nats}$) as a noiseless channel ($\delta = 0$), whereas $\delta = 0.5$ has capacity $0$?
-3. **Gaussian bottleneck operating point:** For the Gaussian pair at $\rho = 0.9$ ($\rho^2 = 0.81$), compute the optimal rate $u^* = I(X; Z)^*$ and preserved label information $I(Y; Z)^*$ at trade-off multiplier $\beta = 2$.
+1. **串联的两条噪声线路：** 公平比特 $X$ 经过 $\delta_1 = 0.1$ 的翻转信道得到 $Y$，$Y$ 再经过独立的 $\delta_2 = 0.2$ 翻转信道得到 $Z$。$I(X; Y)$、$I(X; Z)$、$I(X; Z \mid Y)$ 与 $I(X; Y \mid Z)$ 各是多少？
+2. **二元对称信道容量：** 为什么翻转概率 $\delta = 1.0$ 的 BSC 与无噪信道（$\delta = 0$）容量相同（$\ln 2\text{ nats}$），而 $\delta = 0.5$ 的容量为 $0$？
+3. **高斯瓶颈的工作点：** 对 $\rho = 0.9$（$\rho^2 = 0.81$）的高斯对，计算权衡乘子 $\beta = 2$ 时的最优速率 $u^* = I(X; Z)^*$ 与保留的标签信息 $I(Y; Z)^*$。
 :::
 
-::: {.slide title="Concept Check: Cascaded Channels, Capacity, IB (cont.)"}
+::: {.slide title="概念自测：级联信道、容量与 IB（续）"}
 [Check Your Understanding]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. **Cascaded flips:** $I(X; Y) = \ln 2 - H_b(0.1) = 0.368\text{ nats}$. The composite flip probability is $0.1(0.8) + 0.9(0.2) = 0.26$, so $I(X; Z) = \ln 2 - H_b(0.26) = 0.120\text{ nats}$. By the Markov chain $X \to Y \to Z$, $I(X; Z \mid Y) = 0$, and the chain rule gives $I(X; Y \mid Z) = 0.368 - 0.120 = 0.248\text{ nats}$.
-2. **BSC capacity:** $C(\delta) = \ln 2 - H_b(\delta)$. At $\delta = 1$, every bit is deterministically inverted ($H_b(1) = 0$) and the receiver simply flips it back; at $\delta = 0.5$, the output is a fair coin independent of the input ($H_b(0.5) = \ln 2 \implies C = 0$).
-3. **Gaussian IB at $\beta = 2$:** Since $\beta = 2 > 1/0.81 = 1.235$, $u^* = \tfrac12\ln\frac{0.81(1)}{0.19} = 0.725\text{ nats}$, and $I(Y; Z)^* = \tfrac12\ln\frac{1}{2(0.19)} = 0.484\text{ nats}$.
+1. **级联翻转：** $I(X; Y) = \ln 2 - H_b(0.1) = 0.368\text{ nats}$。复合翻转概率为 $0.1(0.8) + 0.9(0.2) = 0.26$，故 $I(X; Z) = \ln 2 - H_b(0.26) = 0.120\text{ nats}$。由马尔可夫链 $X \to Y \to Z$，$I(X; Z \mid Y) = 0$，链式法则给出 $I(X; Y \mid Z) = 0.368 - 0.120 = 0.248\text{ nats}$。
+2. **BSC 容量：** $C(\delta) = \ln 2 - H_b(\delta)$。在 $\delta = 1$ 处，每个比特都被确定性地翻转（$H_b(1) = 0$），接收者只需把它翻回来；在 $\delta = 0.5$ 处，输出是独立于输入的公平硬币（$H_b(0.5) = \ln 2 \implies C = 0$）。
+3. **$\beta = 2$ 的高斯 IB：** 由于 $\beta = 2 > 1/0.81 = 1.235$，$u^* = \tfrac12\ln\frac{0.81(1)}{0.19} = 0.725\text{ nats}$，而 $I(Y; Z)^* = \tfrac12\ln\frac{1}{2(0.19)} = 0.484\text{ nats}$。
 :::
 :::
 
-::: {.slide title="Summary: Mutual Information and Bottlenecks"}
+::: {.slide title="小结：互信息与瓶颈"}
 [Key Takeaways]{.kicker}
 
-| Concept / Theorem | Mathematical Formula | Key Invariance / Bound | Deep Learning Role |
+| 概念 / 定理 | 数学公式 | 关键不变性 / 界 | 深度学习角色 |
 |:--|:---|:---|:---|
-| **Mutual Information** | $I(X; Y) = D_{\textrm{KL}}(P_{X,Y} \| P_X \otimes P_Y)$ | $I(\phi(X); \psi(Y)) = I(X; Y)$ for bijections | Measures arbitrary nonlinear dependence in nats |
-| **Gaussian MI** | $I(X; Y) = -\tfrac12\log(1 - \rho^2)$ | Depends only on unexplained variance $1-\rho^2$ | Exact benchmark; diverges as $\rho \to \pm 1$ ($Y = X$) |
-| **Pointwise MI (PMI)** | $\textrm{pmi}(x, y) = \log\frac{p(x,y)}{p(x)p(y)}$ | $\mathbb{E}_{P_{X,Y}}[\textrm{pmi}] = I(X; Y)$; $\mathbb{E}_{P_X\otimes P_Y}[e^{\textrm{pmi}}] = 1$ | NLP collocation ranking; Word2Vec & InfoNCE optimal critic |
-| **Data Processing (DPI)** | $X \to Y \to Z \implies I(X; Z) \le I(X; Y)$ | Gap is $I(X; Y \mid Z) \ge 0$ (0 iff sufficient stat) | Layers cannot create label info; they make it linearly readable |
-| **Fano & Loss Certificate** | $H_b(P_e) + P_e\log(k-1) \ge H(Y \mid X)$; $I \ge H(Y) - L$ | Holds for any classifier $\hat{Y} = g(X)$ or model $q(y \mid x)$ | Certifies minimum input information from test accuracy or NLL |
-| **Capacity & Rate–Distortion** | $C = \max_{p(x)} I(X; Y)$; $R(D) = \min_{\mathbb{E}d \le D} I(X; \hat{X})$ | BSC: $\ln 2 - H_b(\delta)$; Gaussian RD: $\tfrac12\log(\sigma_X^2/D)$ | Fundamental limits of noisy channels & lossy autoencoders |
-| **Information Bottleneck** | $\min_{p(z\mid x)} I(X; Z) - \beta I(Y; Z)$ | Gaussian collapse for $\beta \le 1/\rho^2$; VIB rate $\le \mathbb{E}[D_{\textrm{KL}}(p \| r)]$ | Task-specific compression; explains the VAE KL regularizer |
+| **互信息** | $I(X; Y) = D_{\textrm{KL}}(P_{X,Y} \| P_X \otimes P_Y)$ | $I(\phi(X); \psi(Y)) = I(X; Y)$ for bijections | 以 nats 度量任意非线性依赖 |
+| **高斯互信息** | $I(X; Y) = -\tfrac12\log(1 - \rho^2)$ | 只依赖未解释方差 $1-\rho^2$ | 精确基准；$\rho \to \pm 1$ 时发散（$Y = X$） |
+| **逐点互信息（PMI）** | $\textrm{pmi}(x, y) = \log\frac{p(x,y)}{p(x)p(y)}$ | $\mathbb{E}_{P_{X,Y}}[\textrm{pmi}] = I(X; Y)$; $\mathbb{E}_{P_X\otimes P_Y}[e^{\textrm{pmi}}] = 1$ | NLP 搭配排序；Word2Vec 与 InfoNCE 的最优判别器 |
+| **数据处理（DPI）** | $X \to Y \to Z \implies I(X; Z) \le I(X; Y)$ | 差距为 $I(X; Y \mid Z) \ge 0$（充分统计量时为 0） | 层不能创造标签信息；只是让它线性可读 |
+| **Fano 与损失证书** | $H_b(P_e) + P_e\log(k-1) \ge H(Y \mid X)$; $I \ge H(Y) - L$ | 对任何分类器 $\hat{Y} = g(X)$ 或模型 $q(y \mid x)$ 成立 | 从测试准确率或 NLL 认证最低输入信息 |
+| **容量与率–失真** | $C = \max_{p(x)} I(X; Y)$; $R(D) = \min_{\mathbb{E}d \le D} I(X; \hat{X})$ | BSC: $\ln 2 - H_b(\delta)$；高斯 RD: $\tfrac12\log(\sigma_X^2/D)$ | 噪声信道与有损自编码器的基本极限 |
+| **信息瓶颈** | $\min_{p(z\mid x)} I(X; Z) - \beta I(Y; Z)$ | $\beta \le 1/\rho^2$ 时高斯坍缩；VIB 速率 $\le \mathbb{E}[D_{\textrm{KL}}(p \| r)]$ | 任务相关的压缩；解释 VAE 的 KL 正则项 |
 :::
+
+
+
+
+
 
