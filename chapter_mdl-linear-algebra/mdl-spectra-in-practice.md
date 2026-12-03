@@ -1,44 +1,11 @@
-# Spectra in Practice
+# 实践中的谱分析
 :label:`sec_mdl-spectra-in-practice`
 
-In :numref:`sec_mdl-eigendecompositions`, our matrices were small enough to
-factor by hand, and their eigenvalues delivered on every promise: the surfer's
-error shrank by $1/4$ at every click, just as the second eigenvalue predicted.
-Outside textbook examples, both comforts vanish. The link matrix of the web
-has billions of rows, so nobody writes down its characteristic polynomial or
-computes a full eigendecomposition. Even when eigenvalues are known, they
-promise less than they appear to. A Jordan block whose eigenvalues are both
-$0.99$ still grew to norm 37 before decaying (:numref:`subsec_mdl-jordan`),
-and backpropagation through a recurrent network multiplies a gradient by fifty
-*different* matrices rather than applying one matrix fifty times.
+在 :numref:`sec_mdl-eigendecompositions` 中，我们的矩阵足够小，可以手工分解，且它们的特征值实现了每一个承诺：冲浪者的误差每次点击缩小 $1/4$，正如第二个特征值所预言的。脱离教科书例子，这两种便利都不再存在。网络的链接矩阵有数十亿行，没有人会写下它的特征多项式或计算完整的特征值分解。即使特征值已知，其承诺也看似而非实际。一个两个特征值均为 $0.99$ 的 Jordan 块在衰减前仍增长到范数 37（:numref:`subsec_mdl-jordan`），而循环网络的反向传播会用五十个*不同*的矩阵乘以梯度，而不是把同一个矩阵应用五十次。
 
-This section takes up those two problems in turn. First, what can we learn
-about the eigenvalues of a matrix that is far too large to factor?
-Surprisingly much: the entries alone confine all eigenvalues to a few discs in
-the complex plane, and repeated matrix--vector multiplication, the one
-operation that remains cheap at scale, finds the largest eigenvalue and its
-eigenvector. That is how PageRank was originally computed. Second, what do
-eigenvalues leave unsaid about a finite number of steps, or about a product of
-changing matrices? Here the answer is sobering. Eigenvalues govern the
-long-run behavior of powers of a single matrix; for anything else we need
-matrix norms, and ultimately the singular values of
-:numref:`sec_mdl-svd-low-rank`.
+本节逐一处理这两个问题。首先，对于一个太大而无法分解的矩阵，我们能了解哪些关于其特征值的信息？出乎意料的是，很多：仅凭矩阵条目，就能将所有特征值限制在复平面内的几个圆盘之中；而重复的矩阵—向量乘法——在规模上仍廉价的唯一运算——能找到最大特征值及其特征向量。PageRank 最初正是这样计算的。其次，特征值对有限步内的行为，或对变化矩阵的乘积，未曾说明什么？这里的答案令人沮丧。特征值支配单个矩阵幂的长期行为；对任何其他情况，我们需要矩阵范数，并最终需要 :numref:`sec_mdl-svd-low-rank` 中的奇异值。
 
-Not every topic below carries the same weight in deep learning, and it helps
-to know where to focus. Three ideas recur throughout the book. Power iteration
-(:numref:`subsec_mdl-power-iteration`) estimates the largest stretch of a
-layer, which is the workhorse behind spectral normalization
-(:numref:`subsec_mdl-spectrum-control`). Transient growth and products of
-Jacobians (:numref:`subsec_mdl-transient-growth`,
-:numref:`subsec_mdl-jacobian-products`) supply the mathematics behind the
-exploding and vanishing gradients of :numref:`sec_bptt`. And the random
-matrices of :numref:`subsec_mdl-random-matrices` model the weight matrices of
-:numref:`sec_numerical_stability` at initialization. Gershgorin's theorem and
-PageRank are classical highlights that appear less often in deep learning, so
-a reader in a hurry may skim both; pseudospectra
-(:numref:`subsec_mdl-pseudospectra`) are a specialized diagnostic that can
-likewise be skipped on a first reading. All numerical examples below use
-NumPy.
+下述并非每个主题在深度学习中都同等重要，了解侧重点有所帮助。三个思想贯穿全书。幂迭代（:numref:`subsec_mdl-power-iteration`）估计一层的最大伸展，是谱归一化（:numref:`subsec_mdl-spectrum-control`）的核心。暂态增长与雅可比乘积（:numref:`subsec_mdl-transient-growth`、:numref:`subsec_mdl-jacobian-products`）为 :numref:`sec_bptt` 中的梯度爆炸与消失提供了数学基础。而 :numref:`subsec_mdl-random-matrices` 中的随机矩阵则模拟 :numref:`sec_numerical_stability` 中初始化时的权重矩阵。格肖加林定理和 PageRank 是经典亮点，在深度学习中出现较少，读者若赶时间可略过两者；伪谱（:numref:`subsec_mdl-pseudospectra`）是专门诊断工具，初读时也可跳过。下列所有数值示例均使用 NumPy。
 
 ```{.python .input #mdl-spectra-in-practice-imports}
 #@tab mxnet
@@ -60,29 +27,16 @@ import numpy as np
 import numpy as np
 ```
 
-## Locating and Computing Eigenvalues
+## 定位与计算特征值
 
-### Gershgorin Discs
+### 格肖加林圆盘
 :label:`subsec_mdl-gershgorin`
 
-Can we tell roughly where the eigenvalues of a matrix lie without ever
-computing them? For a diagonal matrix, the eigenvalues are simply the diagonal
-entries. Intuition suggests that if the off-diagonal entries are small, the
-eigenvalues should stay close to those diagonal entries. The following theorem
-makes that intuition exact, and its proof takes only three lines.
+能不计算特征值，就大致判断矩阵的特征值位于何处吗？对角矩阵中，特征值就是对角线条目。直觉表明，若非对角线条目较小，特征值应停留在对角线条目附近。以下定理使该直觉精确化，且证明只需三行。
 
-**Theorem (Gershgorin** :cite:`Gershgorin.1931`**).** *Let
-$\mathbf{A}=(a_{ij})$ be any $n\times n$ matrix, and for each row $i$ let
-$r_i=\sum_{j\neq i}|a_{ij}|$ be the sum of the absolute values of its
-off-diagonal entries. Let $\mathcal{D}_i$ be the closed disc in the complex
-plane with centre $a_{ii}$ and radius $r_i$. Then every eigenvalue of
-$\mathbf{A}$ lies in the union $\bigcup_i\mathcal{D}_i$.*
+**定理（格肖加林** :cite:`Gershgorin.1931`**）** *令 $\mathbf{A}=(a_{ij})$ 为任意 $n\times n$ 矩阵，对每一行 $i$，令 $r_i=\sum_{j\neq i}|a_{ij}|$ 为其非对角线条目绝对值之和。令 $\mathcal{D}_i$ 为复平面内以 $a_{ii}$ 为圆心、$r_i$ 为半径的闭圆盘。则 $\mathbf{A}$ 的每个特征值都位于并集 $\bigcup_i\mathcal{D}_i$ 中。*
 
-**Proof.** Suppose $\mathbf{A}\mathbf{v}=\lambda\mathbf{v}$ with
-$\mathbf{v}\neq\mathbf 0$, and pick an index $i$ where $\mathbf{v}$ has its
-largest entry in magnitude, so that $|v_i|\ge|v_j|$ for all $j$ and
-$v_i\neq0$. Reading off row $i$ of $\mathbf{A}\mathbf{v}=\lambda\mathbf{v}$
-gives
+**证明。** 假 $\mathbf{A}\mathbf{v}=\lambda\mathbf{v}$ 且 $\mathbf{v}\neq\mathbf 0$，选取一个索引 $i$，使 $\mathbf v$ 在该位置的条目模最大，即对所有 $j$ 都有 $|v_i|\ge|v_j|$ 且 $v_i\neq0$。从 $\mathbf{A}\mathbf{v}=\lambda\mathbf{v}$ 的第 $i$ 行读出
 
 $$
 \sum_j a_{ij}v_j = \lambda v_i
@@ -90,8 +44,7 @@ $$
 (\lambda - a_{ii})\,v_i = \sum_{j\neq i} a_{ij} v_j .
 $$
 
-Dividing both sides by $v_i$ and taking absolute values, we use the fact that
-$|v_j/v_i|\le 1$ for every $j$:
+两边同时除以 $v_i$ 并取绝对值，利用每个 $j$ 都有 $|v_j/v_i|\le 1$：
 
 $$
 |\lambda - a_{ii}|
@@ -99,38 +52,21 @@ $$
   \le \sum_{j\neq i} |a_{ij}| = r_i ,
 $$
 
-which says that $\lambda\in\mathcal{D}_i$. $\blacksquare$
+即 $\lambda\in\mathcal{D}_i$。$\blacksquare$
 
-Notice what the proof actually tells us: each eigenvalue falls into the disc
-of the row where its eigenvector is largest. Because we do not know that row
-in advance, the theorem guarantees only that every eigenvalue lies somewhere
-in the union of all $n$ discs. To see this in action, consider the
-non-symmetric matrix
+请注意证明实际告诉我们的：每个特征值落入其特征向量条目最大的那一行的圆盘。由于我们事先不知道那一行，定理只保证每个特征值位于所有 $n$ 个圆盘的并集的某处。为直观理解，考虑非对称矩阵
 
 $$
 \mathbf A=\begin{pmatrix}4&1&0\\-1&4&0.5\\0.5&0&1\end{pmatrix}.
 $$
 :eqlabel:`eq_mdl-gershgorin-example`
 
-Its three discs have centres $4$, $4$, and $1$, with radii $1$, $1.5$, and
-$0.5$. The two discs centred at $4$ overlap (in fact, one sits inside the
-other), whereas the disc centred at $1$ is completely separated from them,
-because $|4-1|=3>1.5+0.5$. The actual eigenvalues are $3.99\pm0.96i$ and
-$1.03$: the complex conjugate pair sits inside the two discs centred at $4$,
-and the real eigenvalue sits inside the isolated disc centred at $1$.
-:numref:`fig_mdl-la-gershgorin` displays the discs alongside the eigenvalues.
+其三个圆盘圆心分别为 $4$、$4$、$1$，半径分别为 $1$、$1.5$、$0.5$。以 $4$ 为圆心的两个圆盘重叠（事实上，一个位于另一个内部），而以 $1$ 为圆心的圆盘与它们完全分离，因为 $|4-1|=3>1.5+0.5$。实际特征值为 $3.99\pm0.96i$ 与 $1.03$：共轭复对位于以 $4$ 为圆心的两个圆盘内，实特征值位于以 $1$ 为圆心的孤立圆盘内。:numref:`fig_mdl-la-gershgorin` 将圆盘与特征值一并展示。
 
-![Gershgorin discs of the $3\times3$ matrix in the text (centres at the diagonal entries, radii given by the sums of the absolute off-diagonal entries in each row) and its eigenvalues (crosses). The two overlapping discs centred at 4 together hold two eigenvalues, the complex pair; the disjoint disc centred at 1 holds the third.](../img/mdl-la-gershgorin.svg)
+![$3\times3$ 矩阵的格肖加林圆盘（圆心位于对角线条目，半径为每行非对角线条目绝对值之和）及其特征值（叉号）。以 4 为圆心的两个重叠圆盘共同容纳两个特征值，即复数对；以 1 为圆心的不相交圆盘容纳第三个。](../img/mdl-la-gershgorin.svg)
 :label:`fig_mdl-la-gershgorin`
 
-That split, with two eigenvalues in the overlapping pair and one in the
-isolated disc, is no accident. *If a union of $m$ discs is connected and disjoint from
-all the remaining discs, it contains exactly $m$ eigenvalues*, counted with
-multiplicity. The reason is continuity: as we scale the off-diagonal entries
-from zero up to their actual values, the eigenvalues start at the diagonal
-entries and move continuously, so they can never jump across the empty gap
-between separated groups of discs :cite:`Horn.Johnson.2012`. Let us verify the
-centres, radii, and eigenvalues numerically.
+这种分割——重叠圆盘对中有两个特征值，孤立圆盘中有一个——并非偶然。*若 $m$ 个圆盘的并集相连，且与其余所有圆盘不相交，则它恰包含 $m$ 个特征值（按重数计）*。原因在于连续性：当我们将非对角线条目从零逐渐增大到实际值时，特征值从对角线条目出发连续移动，因此永远无法跨越分离的圆盘组之间的空隙 :cite:`Horn.Johnson.2012`。让我们数值上验证圆心、半径和特征值。
 
 ```{.python .input #eigendecomposition-gershgorin-circle-theorem}
 A = np.array([[4.0, 1.0, 0.0],
@@ -144,35 +80,16 @@ for z in np.linalg.eigvals(A):
           f'{np.abs(z - centres).round(2)}')
 ```
 
-Here the complex pair sits at distance $0.96$ from $4$, right near the rim of
-the inner disc of radius $1$, showing that Gershgorin's bound can be nearly
-tight.
+这里复数对位于 $4$ 处距离 $0.96$ 处，正好贴近半径为 1 的内圆盘边缘，表明格肖加林的界几乎可以取得。
 
-One immediate corollary requires no computation at all. If $\mathbf{A}$ is
-*strictly diagonally dominant* with positive diagonal entries, meaning
-$a_{ii}>r_i$ for every $i$, then every disc lies strictly in the open right
-half-plane. Zero cannot be an eigenvalue, so $\mathbf{A}$ is automatically
-invertible. If $\mathbf{A}$ is also symmetric, its eigenvalues are real and
-strictly positive, which makes it positive definite.
+无需任何计算即可得到一个直接推论。若 $\mathbf A$ 为*严格对角占优*且对角线条目为正，即对每个 $i$ 都 $a_{ii}>r_i$，则每个圆盘严格位于开右半平面内。零不能是特征值，所以 $\mathbf A$ 自动可逆。若 $\mathbf A$ 还为对称矩阵，其特征值为实数且严格为正，因而它为正定。
 
-### Power Iteration
+### 幂迭代
 :label:`subsec_mdl-power-iteration`
 
-Gershgorin discs locate eigenvalues only roughly. What if we want an accurate
-eigenvalue of a matrix with a billion rows? Factoring such a matrix is out of
-the question, yet if it is sparse we can still multiply it by a vector cheaply.
-What happens if we start with a vector $\mathbf{v}_0$ and simply multiply by
-$\mathbf{A}$ over and over again?
+格肖加林圆盘只能粗略定位特征值。若想获得一个有数十亿行的矩阵的精确特征值，分解它不现实，但若它稀疏，我们仍可廉价地将其乘以向量。若从向量 $\mathbf{v}_0$ 开始，反复乘以 $\mathbf A$，会发生什么？
 
-The power expansion $\mathbf{A}^k\mathbf{x} = \sum_i c_i\lambda_i^k\mathbf{v}_i$
-of :numref:`subsec_mdl-diagonalization` gives the answer.
-Suppose $\mathbf{A}$ is diagonalizable with eigenvectors $\mathbf{v}_i$,
-ordered by the magnitude of their eigenvalues, and suppose the largest
-eigenvalue is *strictly dominant*, meaning
-$|\lambda_1|>|\lambda_2|\ge\cdots\ge|\lambda_n|$. (When $\mathbf{A}$ is real,
-strict dominance forces $\lambda_1$ to be real as well, because a complex
-eigenvalue would share its modulus with its complex conjugate.) Expanding
-$\mathbf{v}_0=\sum_i c_i\mathbf{v}_i$ and factoring out $\lambda_1^k$ yields
+:numref:`subsec_mdl-diagonalization` 的幂展开 $\mathbf{A}^k\mathbf{x} = \sum_i c_i\lambda_i^k\mathbf{v}_i$ 给出了答案。假设 $\mathbf A$ 可对角化，特征向量为 $\mathbf{v}_i$，按特征值模长排序，且最大特征值*严格占优*，即 $|\lambda_1|>|\lambda_2|\ge\cdots\ge|\lambda_n|$。（当 $\mathbf A$ 为实矩阵时，严格占优也迫使 $\lambda_1$ 为实数，因为一个复特征值会与其共轭共享模长。）将 $\mathbf{v}_0=\sum_i c_i\mathbf{v}_i$ 展开并提取 $\lambda_1^k$ 得
 
 $$
 \mathbf{A}^k\mathbf{v}_0
@@ -182,29 +99,9 @@ $$
 $$
 :eqlabel:`eq_mdl-power-iter`
 
-Every ratio $|\lambda_i/\lambda_1|$ for $i\ge 2$ is strictly less than $1$,
-so every trailing term vanishes as $k$ grows. Provided $c_1\neq 0$, the
-bracket converges to $c_1\mathbf{v}_1$. Thus the direction of
-$\mathbf{A}^k\mathbf{v}_0$ approaches the dominant eigenvector $\mathbf{v}_1$
-with an error decaying like $|\lambda_2/\lambda_1|^k$, while its length
-scales by a factor approaching $|\lambda_1|$ at each step. To keep the entries
-from overflowing or underflowing, we normalize the vector back to unit length
-after every multiplication; this simple loop is *power iteration*
-:cite:`Golub.Van-Loan.1996`. When $\mathbf{A}$ is symmetric, we can do even
-better for the eigenvalue itself: the Rayleigh quotient of the current iterate
-converges to $\lambda_1$ at the squared rate $|\lambda_2/\lambda_1|^{2k}$.
-Because the eigenvectors of a symmetric matrix are orthogonal, a directional
-misalignment of size $\delta$ shifts the Rayleigh quotient only by
-$O(\delta^2)$ (Exercise
-:exref:`ex_mdl-eigendecomposition-power-iteration-rates`).
+对每个 $i\ge 2$，比率 $|\lambda_i/\lambda_1|$ 严格小于 1，因此每一项后项随 $k$ 增大而消失。只要 $c_1\neq0$，括号内会收敛到 $c_1\mathbf{v}_1$。于是 $\mathbf{A}^k\mathbf{v}_0$ 的方向趋近于主特征向量 $\mathbf{v}_1$，误差以 $|\lambda_2/\lambda_1|^k$ 衰减，而其长度每步以趋近于 $|\lambda_1|$ 的因子缩放。为避免条目溢出或下溢，我们在每次乘法后将向量归一化回单位长度；这个简单循环就是 *幂迭代*（power iteration）:cite:`Golub.Van-Loan.1996`。当 $\mathbf A$ 为对称矩阵时，我们对特征值本身能做得更好：当前迭代的 Rayleigh 商以平方速率 $|\lambda_2/\lambda_1|^{2k}$ 收敛到 $\lambda_1$。因为对称矩阵的特征向量正交，方向错配大小为 $\delta$ 时，Rayleigh 商仅移动 $O(\delta^2)$（练习 :exref:`ex_mdl-eigendecomposition-power-iteration-rates`）。
 
-We can see both rates in a concrete $2\times 2$ example. In
-:numref:`sec_linear-algebra`, we computed the iterates of
-$\mathbf{S}=\left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$
-starting from $\mathbf{e}_1$: $(2,1)$, $(5,4)$, $(14,13)$, and in general
-$\bigl((3^k+1)/2,\,(3^k-1)/2\bigr)$. In terms of the unit eigenvectors
-$\mathbf{v}_1=(1,1)/\sqrt2$ and $\mathbf{v}_2=(1,-1)/\sqrt2$, we have
-$\mathbf{e}_1=(\mathbf{v}_1+\mathbf{v}_2)/\sqrt2$, so
+我们在一个具体的 $2\times2$ 示例中看到两种速率。在 :numref:`sec_linear-algebra` 中，我们从 $\mathbf e_1$ 出发计算了 $\mathbf{S}=\left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$ 的迭代：$(2,1)$、$(5,4)$、$(14,13)$，一般而言 $\bigl((3^k+1)/2,\,(3^k-1)/2\bigr)$。用单位特征向量 $\mathbf{v}_1=(1,1)/\sqrt2$ 和 $\mathbf{v}_2=(1,-1)/\sqrt2$ 表示，我们有 $\mathbf{e}_1=(\mathbf{v}_1+\mathbf{v}_2)/\sqrt2$，所以
 
 $$
 \mathbf S^k\mathbf e_1=\frac{3^k\mathbf v_1+\mathbf v_2}{\sqrt2},
@@ -214,32 +111,14 @@ $$
 3-R(\mathbf S^k\mathbf e_1)=\frac{2}{9^k+1}.
 $$
 
-With $|\lambda_2/\lambda_1|=1/3$, the directional error drops by a factor of
-$3$ at every step: the sine of the angle to $\mathbf{v}_1$ is $0.316$,
-$0.110$, and $0.037$ for $k=1,2,3$. Meanwhile the Rayleigh-quotient error
-drops by a factor of $9$ per step: $0.2$, $0.024$, and $0.0027$.
-:numref:`fig_mdl-la-power-iter` plots both curves on a logarithmic scale.
+由于 $|\lambda_2/\lambda_1|=1/3$，方向误差每步缩小 3 倍：$\angle(\mathbf S^k\mathbf e_1,\mathbf v_1)$ 的正弦值对 $k=1,2,3$ 分别为 $0.316$、$0.110$、$0.037$。同时 Rayleigh 商误差每步缩小 9 倍：$0.2$、$0.024$、$0.0027$。:numref:`fig_mdl-la-power-iter` 在对数坐标下描绘了两条曲线。
 
-![Power iteration on $\mathbf S=\left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$ starting from $\mathbf e_1$. The direction error drops by a factor of 3 per step, whereas the eigenvalue estimate improves by a factor of 9 per step, the squared rate that comes from orthogonal eigenvectors. Dashed lines show $3^{-k}$ and $2\cdot9^{-k}$.](../img/mdl-la-power-iter.svg)
+![对 $\mathbf S=\left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$ 从 $\mathbf e_1$ 开始的幂迭代。方向误差每步缩小 3 倍，而特征值估计每步改善 9 倍，这是正交特征向量带来的平方速率。虚线显示 $3^{-k}$ 与 $2\cdot9^{-k}$。](../img/mdl-la-power-iter.svg)
 :label:`fig_mdl-la-power-iter`
 
-When can power iteration fail? Two assumptions in :eqref:`eq_mdl-power-iter`
-matter. First, the starting vector needs a nonzero component along
-$\mathbf{v}_1$ ($c_1\neq 0$); choosing $\mathbf{v}_0$ at random guarantees
-this with probability one. Second, the largest eigenvalue must be strictly
-dominant. If the largest modulus is shared by a complex conjugate pair, the
-dominant component of the iterate rotates indefinitely instead of settling on
-a single line. The ratio of consecutive norms then oscillates forever, just as
-it did for the running matrix of :numref:`subsec_mdl-complex-rotation`. Even
-in that case, however, the geometric average $\|\mathbf A^k\mathbf v_0\|^{1/k}$
-still converges to the largest modulus.
+幂迭代何时会失败？:eqref:`eq_mdl-power-iter` 中的两个假设至关重要。首先，起始向量需沿 $\mathbf{v}_1$ 具有非零分量（$c_1\neq0$）；随机选取 $\mathbf{v}_0$ 可几乎 surely 满足此条件。其次，最大特征值必须严格占优。若最大模长由一个共轭复对共享，迭代的主导分量会无限期旋转而不趋于一条直线。连续范数比值将永远振荡，正如 :numref:`subsec_mdl-complex-rotation` 中运行矩阵的情况。即便如此，几何平均 $\|\mathbf A^k\mathbf v_0\|^{1/k}$ 仍会收敛到最大模长。
 
-Matrices with strictly positive entries avoid this trouble altogether: as we
-will see in :numref:`subsec_mdl-pagerank`, the Perron--Frobenius theorem
-guarantees a real, simple, strictly dominant eigenvalue. Let us test this by
-running 200 steps of power iteration on a random $5\times 5$ matrix with
-entries drawn uniformly from $[0,1]$, starting from a random vector, and
-comparing the final norm ratio with the true largest eigenvalue modulus.
+全正矩阵完全避免了这个问题：如 :numref:`subsec_mdl-pagerank` 所见，Perron–Frobenius 定理保证一个实的、单值的、严格占优的特征值。让我们通过对一个随机 $5\times5$ 矩阵（条目均匀取自 $[0,1]$，从随机向量出发）运行 200 步幂迭代，并将最终范数比与真实最大特征值模长相比，来检验这一点。
 
 ```{.python .input #eigendecomposition-power-iteration}
 A = np.random.rand(5, 5)                 # positive entries
@@ -254,12 +133,7 @@ print(f'largest |eigenvalue|       = {mods[0]:.10f}')
 print(f'|lambda_2| / |lambda_1|    = {mods[1] / mods[0]:.3f}')
 ```
 
-On every draw, the norm ratio matches the largest eigenvalue modulus to all
-printed digits. To see how typical this fast convergence is, let us compute
-the gap ratio $|\lambda_2/\lambda_1|$ across 10,000 such positive matrices.
-For comparison, we also draw 10,000 matrices with standard Gaussian entries,
-which have no positivity guarantee, and measure how often their dominant
-eigenvalues form a complex conjugate pair.
+每次抽样中，范数比与最大特征值模长匹配至打印的所有位数。为看这种快速收敛有多典型，让我们在 10000 个此类正矩阵上计算比率 $|\lambda_2/\lambda_1|$。为对比，我们也绘制 10000 个标准高斯条目矩阵（无正性保证），并测量其主导特征值形成共轭复对的频率。
 
 ```{.python .input #mdl-spectra-in-practice-power-iteration-1}
 mods = np.sort(np.abs(np.linalg.eigvals(np.random.rand(10000, 5, 5))), axis=1)
@@ -271,161 +145,59 @@ print('Gaussian entries, fraction with a complex dominant pair:',
       np.mean(top.imag != 0).round(2))
 ```
 
-For uniform positive entries, the gap ratio falls between roughly $0.14$ and
-$0.37$ in nine draws out of ten, so 200 iterations drive the direction error
-far below floating-point precision. For Gaussian entries, by contrast, about
-four draws in ten have a complex dominant pair, and on those matrices the
-norm ratio never settles.
+对正条目，比率在九次抽样中落在约 0.14 到 0.37 之间，因此 200 次迭代使方向误差远低于浮点精度。对高斯条目，相比之下，约四成抽样存在共轭复主导对，在这些矩阵上范数比永不稳定。
 
 ### PageRank
 :label:`subsec_mdl-pagerank`
 
-For matrices with non-negative entries, the dominant eigenvector is often the
-very object we care about, and power iteration is how we compute it. To state
-when that eigenvector is unique and well behaved, call a non-negative matrix
-*irreducible* if, in the directed graph that places an edge $j\to i$ whenever
-$a_{ij}>0$, every node can reach every other node. The *Perron--Frobenius
-theorem* :cite:`Horn.Johnson.2012` guarantees that any irreducible
-non-negative matrix has a real, positive eigenvalue equal to the largest
-modulus among all its eigenvalues, that this eigenvalue is simple, and that
-its eigenvector can be chosen with strictly positive entries. If every entry
-of the matrix is strictly positive, this eigenvalue is also strictly dominant,
-meaning every other eigenvalue has strictly smaller modulus.
+对非负条目矩阵，主特征向量往往正是我们关心的对象，幂迭代就是计算它的方法。为说明该特征值何时唯一且行为良好，称非负矩阵为*不可约*（irreducible），如果在其有向图中（当 $a_{ij}>0$ 时放置一条边 $j\to i$），每个节点都可到达每个其他节点。*Perron–Frobenius 定理* :cite:`Horn.Johnson.2012` 保证任何不可约非负矩阵具有一个实的、正的特征值，等于其所有特征值中最大模长，该特征值为单值，且其特征向量可选为严格正条目。若矩阵每个条目均严格正，该特征值还严格占优，即其他每个特征值模长均严格更小。
 
-Google's original PageRank algorithm :cite:`Brin.Page.1998` turns web ranking
-into exactly such an eigenvector problem. Consider a miniature web of three
-pages with links $1\to2$, $2\to1$, and $2\to3$. A random surfer follows an
-outgoing link chosen uniformly at random. Page $3$ has no outgoing links, so
-we repair that dead end by letting the surfer jump from page $3$ to any page
-with equal probability. The repaired transition matrix $\mathbf{P}$ is
-column-stochastic, with column $j$ holding the click probabilities out of
-page $j$:
+Google 最初的 PageRank 算法 :cite:`Brin.Page.1998` 将网页排序转化为恰是这样的特征向量问题。考虑一个含三页的微型网络，链接 $1\to2$、$2\to1$、$2\to3$。一个随机冲浪者均匀随机地遵循一个外出链接。第 3 页没有外出链接，我们通过让冲浪者从第 3 页以相等概率跳到任一页来修复这个死端。修复后的转移矩阵 $\mathbf P$ 为列随机矩阵，其中第 $j$ 列存放从第 $j$ 页点击的概率：
 
 $$
 \mathbf P=\begin{pmatrix}0&\tfrac12&\tfrac13\\1&0&\tfrac13\\0&\tfrac12&\tfrac13\end{pmatrix}.
 $$
 
-In the long run, the fraction of time the surfer spends on each page is the
-stationary distribution $\boldsymbol{\pi}$ satisfying
-$\mathbf{P}\boldsymbol{\pi}=\boldsymbol{\pi}$. We can solve this by hand:
-rows $1$ and $3$ both give $\pi_1=\tfrac12\pi_2+\tfrac13\pi_3=\pi_3$, and
-substituting $\pi_1=\pi_3$ back into row $1$ gives $\pi_2=\tfrac43\pi_3$.
-Normalizing the entries to sum to $1$ yields
-$\boldsymbol{\pi}=(0.3,0.4,0.3)$. Page $2$ ranks first because page $1$ sends
-it all of its clicks, whereas page $2$ splits its clicks between pages $1$
-and $3$. The eigenvalues of $\mathbf{P}$ are $1$, $-\tfrac23$, and $0$, so
-power iteration from any initial distribution converges at the rate $2/3$ per
-step.
+长期来看，冲浪者在每页花费时间的比例是平稳分布 $\boldsymbol{\pi}$，满足 $\mathbf{P}\boldsymbol{\pi}=\boldsymbol{\pi}$。我们可手工求解：第 1 行和第 3 行均给出 $\pi_1=\tfrac12\pi_2+\tfrac13\pi_3=\pi_3$，将 $\pi_1=\pi_3$ 代回第 1 行得 $\pi_2=\tfrac43\pi_3$。将条目归一化为和为 1 得 $\boldsymbol{\pi}=(0.3,0.4,0.3)$。第 2 页排名第一，因为第 1 页将其所有点击都给了它，而第 2 页将其点击在第 1 页和第 3 页之间拆分。$\mathbf P$ 的特征值为 $1$、$-\tfrac23$ 和 $0$，所以从任意初始分布出发的幂迭代以每步 $2/3$ 的速率收敛。
 
-In fact, *every* column-stochastic matrix has $1$ as an eigenvalue of largest
-modulus. First, because every column sums to $1$, we have
-$\mathbf{1}^\top\mathbf{P}=\mathbf{1}^\top$, which means $1$ is an eigenvalue
-of $\mathbf{P}^\top$, and therefore also of $\mathbf{P}$ (a matrix and its
-transpose share the same characteristic polynomial, because
-$\det\mathbf{X}^\top=\det\mathbf{X}$). Second, applying Gershgorin's theorem
-to $\mathbf{P}^\top$, whose rows are the columns of $\mathbf{P}$, places
-every eigenvalue inside a disc with centre $p_{ii}\ge 0$ and radius
-$1-p_{ii}$; every such disc sits inside the unit disc.
+事实上，*每个*列随机矩阵都有 1 作为最大模长特征值。首先，由于每列和为 1，我们有 $\mathbf{1}^\top\mathbf{P}=\mathbf{1}^\top$，即 1 是 $\mathbf{P}^\top$ 的特征值，因此也是 $\mathbf P$ 的特征值（一个矩阵及其转置共享相同的特征多项式，因为 $\det\mathbf{X}^\top=\det\mathbf{X}$）。其次，将格肖加林定理应用于 $\mathbf{P}^\top$（其行即 $\mathbf P$ 的列），将每个特征值置于圆心 $p_{ii}\ge0$、半径 $1-p_{ii}$ 的圆盘内；每个此类圆盘都位于单位圆内。
 
-The real web, however, is messier than our three-page example: it contains
-link cycles and isolated pockets of pages from which a surfer cannot escape.
-The repaired matrix $\mathbf{P}$ can then fail to be irreducible or can have
-several eigenvalues of modulus $1$. For instance, a simple cycle of four pages
-has eigenvalues $\pm 1$ and $\pm i$, so undamped power iteration on it never
-settles (Exercise :exref:`ex_mdl-eigendecomposition-pagerank-damping`).
-PageRank solves both problems at once by iterating the *damped* matrix
+然而，真实的网络比我们的三页例子复杂：它包含链接环路和孤立的页面口袋，冲浪者从中无法逃脱。修复后的矩阵 $\mathbf P$ 可能不可约，或可能有多个模长为 1 的特征值。例如，一个简单的四页环路具有特征值 $\pm 1$ 和 $\pm i$，因此对其进行无阻尼幂迭代永不趋稳（练习 :exref:`ex_mdl-eigendecomposition-pagerank-damping`）。PageRank 通过同时迭代*阻尼*矩阵一次性解决这两个问题
 
 $$
 \mathbf G=\alpha\mathbf P+(1-\alpha)\tfrac1n\mathbf 1\mathbf 1^\top,
 \qquad \alpha=0.85,
 $$
 
-which describes a surfer who follows a random link with probability $0.85$
-and teleports to a uniformly random page with probability $0.15$. Because
-every entry of $\mathbf{G}$ is strictly positive, the Perron--Frobenius
-theorem applies by construction. Better still,
-:citet:`Haveliwala.Kamvar.2003` show that $|\lambda_2(\mathbf{G})|\le\alpha$,
-so the error of power iteration shrinks by at least a factor of $0.85$ at
-every step, no matter how tangled the link graph is. That single bound made
-web-scale PageRank practical: fifty sweeps cut the error by more than a
-factor of $3000$ ($0.85^{50}\approx 3\times 10^{-4}$), regardless of how many
-billions of pages are in the graph.
+它描述了一个以概率 $0.85$ 遵循随机链接、以概率 $0.15$ 跳转到均匀随机页面的冲浪者。因为 $\mathbf G$ 的每个条目均严格正，Perron–Frobenius 定理按构造适用。更好的是，:citet:`Haveliwala.Kamvar.2003` 表明 $|\lambda_2(\mathbf{G})|\le\alpha$，所以幂迭代的误差每步至少缩小 $0.85$ 倍，无论链接图多么复杂。这一界限单独使网络规模 PageRank 成为可能：五十次扫除将误差削减超过 3000 倍（$0.85^{50}\approx 3\times 10^{-4}$），无论图中有多少亿页。
 
-At web scale, $\mathbf{P}$ is stored sparsely as one entry per link, and the
-dense matrix $\mathbf{G}$ is never formed explicitly. For any probability
-vector $\mathbf{p}$ (where $\mathbf{1}^\top\mathbf{p}=1$), we can evaluate
-$\mathbf{G}\mathbf{p}=\alpha\mathbf{P}\mathbf{p}+(1-\alpha)\tfrac1n\mathbf{1}$
-using just one sparse matrix--vector product plus a constant shift. The
-dead-end repair for pages with no outgoing links is a rank-one term handled
-in the same way.
+在网络规模上，$\mathbf P$ 以每条链接一个条目的方式稀疏存储，而稠密矩阵 $\mathbf G$ 永不显式构建。对任意概率向量 $\mathbf p$（$\mathbf{1}^\top\mathbf p=1$），我们可以用一个稀疏矩阵—向量乘积加上一个常数偏移来评估 $\mathbf G\mathbf p=\alpha\mathbf P\mathbf p+(1-\alpha)\tfrac1n\mathbf{1}$。对于无外出链接的页面的死端修复是一个按同样方式处理的秩一项。
 
-## Iteration and Stability
+## 迭代与稳定性
 
-### The Spectral Radius
+### 谱半径
 :label:`subsec_mdl-spectral-radius`
 
-Power iteration singled out one number: the largest eigenvalue modulus. That
-number is called the *spectral radius*, $\rho(\mathbf{A})=\max_i|\lambda_i|$,
-and it governs the long-run growth rate of the powers of a single fixed
-matrix. Gelfand's formula makes this exact: for every square matrix
-$\mathbf{A}$ and every matrix norm,
+幂迭代指出了一个数：最大特征值模长。该数称为 *谱半径*（spectral radius），$\rho(\mathbf{A})=\max_i|\lambda_i|$，并支配单个固定矩阵幂的长期增长率。Gelfand 公式使其精确：对每个方阵 $\mathbf A$ 和每个矩阵范数，
 
 $$
 \lim_{k\to\infty}\|\mathbf A^k\|^{1/k}=\rho(\mathbf A).
 $$
 
-The easier half of this statement, $\rho(\mathbf{A})\le\|\mathbf{A}^k\|^{1/k}$
-for every $k\ge 1$, is Exercise
-:exref:`ex_mdl-eigendecomposition-spectral-radius-norms`.
+这一陈述的较易一半，$\rho(\mathbf{A})\le\|\mathbf{A}^k\|^{1/k}$ 对每个 $k\ge1$ 成立，是练习 :exref:`ex_mdl-eigendecomposition-spectral-radius-norms`。
 
-What Gelfand's formula does *not* tell us is what happens at any fixed, finite
-step $k$, and we have already met two matrices where that gap matters. The
-shear
-$\mathbf{T}=\left(\begin{smallmatrix}1&1\\0&1\end{smallmatrix}\right)$ has
-$\rho(\mathbf{T})=1$, yet its powers
-$\mathbf{T}^k=\left(\begin{smallmatrix}1&k\\0&1\end{smallmatrix}\right)$ grow
-without bound, so $\rho\le 1$ does not even keep the iterates bounded. The
-Jordan block $\mathbf{J}_2(0.99)$ has $\rho<1$ and must eventually decay to
-zero, yet its powers climb to norm $37$ before turning downward, so $\rho<1$
-does not rule out large transient growth. When, then, do the eigenvalues
-control *every* step rather than only the distant limit?
+Gelfand 公式*并未*告诉我们在任何固定、有限步 $k$ 会发生什么，我们已遇到两个该差距重要的矩阵。剪切 $\mathbf{T}=\left(\begin{smallmatrix}1&1\\0&1\end{smallmatrix}\right)$ 有 $\rho(\mathbf{T})=1$，但其幂 $\mathbf{T}^k=\left(\begin{smallmatrix}1&k\\0&1\end{smallmatrix}\right)$ 无界增长，所以 $\rho\le1$ 甚至不能保持迭代有界。Jordan 块 $\mathbf{J}_2(0.99)$ 有 $\rho<1$ 且最终必须衰减到零，但其幂在转向下降前会攀升到范数 37，所以 $\rho<1$ 排除不了大的暂态增长。那么，何时特征值控制*每一步*，而不仅是遥远的极限？
 
-### Normal Matrices
+### 正规矩阵
 :label:`subsec_mdl-normal-matrices`
 
-Both of our counterexamples, the shear and the Jordan block, are defective:
-they lack enough eigenvectors to form a basis. Let us go straight to the
-opposite extreme and consider matrices that admit an *orthonormal* basis of
-eigenvectors. Such a matrix acts independently along mutually perpendicular
-directions, so its eigenvalues ought to tell the whole story at every step.
+我们的两个反例，剪切和 Jordan 块，都是不完备的：它们缺少足够构成一组基的特征向量。让我们直接走向另一极端，考虑承认一组*标准正交*特征基的矩阵。这样的矩阵沿互相垂直的方向独立作用，因此其特征值理应在每一步都讲完整个故事。
 
-A real matrix is called *normal* if it commutes with its transpose,
-$\mathbf{A}^\top\mathbf{A}=\mathbf{A}\mathbf{A}^\top$ (for a complex matrix,
-we replace the transpose by the conjugate transpose $\mathbf{A}^*$, requiring
-$\mathbf{A}^*\mathbf{A}=\mathbf{A}\mathbf{A}^*$). Symmetric matrices,
-orthogonal matrices, and the rotation--scaling blocks $r\mathbf{R}_\theta$ of
-:numref:`subsec_mdl-complex-rotation` are all normal. By contrast, our running
-example $\mathbf{A}=\left(\begin{smallmatrix}1&2\\-1&3\end{smallmatrix}\right)$
-is not normal:
-$\mathbf{A}\mathbf{A}^\top=\left(\begin{smallmatrix}5&5\\5&10\end{smallmatrix}\right)$,
-whereas
-$\mathbf{A}^\top\mathbf{A}=\left(\begin{smallmatrix}2&-1\\-1&13\end{smallmatrix}\right)$.
-That failure to commute is the reason its iterates spiraled along ellipses
-rather than circles.
+若实矩阵与其转置交换，$\mathbf{A}^\top\mathbf{A}=\mathbf{A}\mathbf{A}^\top$，则称为 *正规*（normal）（对复矩阵，将转置替换为共轭转置 $\mathbf{A}^*$，要求 $\mathbf{A}^*\mathbf{A}=\mathbf{A}\mathbf{A}^*$）。对称矩阵、正交矩阵以及 :numref:`subsec_mdl-complex-rotation` 中的旋转—缩放块 $r\mathbf{R}_\theta$ 都是正规的。相比之下，我们的运行例子 $\mathbf{A}=\left(\begin{smallmatrix}1&2\\-1&3\end{smallmatrix}\right)$ 不是正规矩阵：$\mathbf{A}\mathbf{A}^\top=\left(\begin{smallmatrix}5&5\\5&10\end{smallmatrix}\right)$，而 $\mathbf{A}^\top\mathbf{A}=\left(\begin{smallmatrix}2&-1\\-1&13\end{smallmatrix}\right)$。这种未交换正是其迭代沿椭圆而非圆形螺旋的原因。
 
-The *complex spectral theorem* :cite:`Horn.Johnson.2012` characterizes this
-class completely: a matrix is normal if and only if it has an orthonormal
-eigenbasis over $\mathbb{C}$, meaning
-$\mathbf{A}=\mathbf{U}\boldsymbol{\Lambda}\mathbf{U}^*$ with $\mathbf{U}$
-unitary ($\mathbf{U}^*\mathbf{U}=\mathbf{I}$). The proof follows the same
-inductive argument as the real spectral theorem in
-:numref:`subsec_mdl-spectral-theorem`.
+*复谱定理* :cite:`Horn.Johnson.2012` 完整刻画了这类矩阵：一个矩阵正规，当且仅当它在 $\mathbb C$ 上有一组标准正交特征基，即 $\mathbf{A}=\mathbf{U}\boldsymbol{\Lambda}\mathbf{U}^*$，其中 $\mathbf U$ 为酉矩阵（$\mathbf{U}^*\mathbf{U}=\mathbf{I}$）。证明遵循与 :numref:`subsec_mdl-spectral-theorem` 中实谱定理相同的归纳论证。
 
-To measure the worst-case amplification in a single step, write
-$\|\mathbf{X}\|_2=\max_{\|\mathbf{x}\|=1}\|\mathbf{X}\mathbf{x}\|$ for the
-*spectral norm* of $\mathbf{X}$, the largest factor by which $\mathbf{X}$ can
-stretch a vector. Because a unitary change of basis preserves Euclidean
-lengths, every power of a normal matrix satisfies
+为衡量单步内的最坏放大，写 $\|\mathbf{X}\|_2=\max_{\|\mathbf{x}\|=1}\|\mathbf{X}\mathbf{x}\|$ 为 $\mathbf X$ 的 *谱范数*（spectral norm），即 $\mathbf X$ 能拉伸向量的最大因子。由于酉基变换保持欧几里得长度，每个正规矩阵的幂都满足
 
 $$
 \|\mathbf A^k\|_2
@@ -435,13 +207,9 @@ $$
 $$
 :eqlabel:`eq_mdl-normal-power-norm`
 
-For a normal matrix, the eigenvalues control the worst-case amplification at
-every single step $k$, not just asymptotically.
+对正规矩阵，特征值控制每一步 $k$ 的最坏放大，而不仅是渐近值。
 
-What happens when $\mathbf{A}$ is diagonalizable,
-$\mathbf{A}=\mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^{-1}$, but not normal?
-Now the eigenvector matrix $\mathbf{V}$ is no longer orthogonal, and
-submultiplicativity of the spectral norm gives only the upper bound
+若 $\mathbf A$ 可对角化，$\mathbf{A}=\mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^{-1}$，但不正规会怎样？现在特征向量矩阵 $\mathbf V` 不再是正交的，谱范数的次乘性仅给出上界
 
 $$
 \|\mathbf A^k\|_2
@@ -450,39 +218,19 @@ $$
 $$
 :eqlabel:`eq_mdl-nonnormal-power-bound`
 
-The prefactor $\kappa_2(\mathbf{V})$ is the condition number
-(:numref:`subsec_mdl-condition-number`) of the eigenvector matrix. It equals
-$1$ when the eigenvectors are orthogonal, and grows arbitrarily large when
-two eigenvectors point in nearly the same direction. The transient growth it
-permits has a clean geometric cause: cancellation. When eigenvectors are
-nearly parallel, an ordinary unit vector can only be expressed as a
-combination of huge eigen-components that nearly cancel each other out. As we
-apply $\mathbf{A}$ repeatedly, those components decay at different rates, the
-delicate cancellation comes undone, and the iterate balloons in length before
-the common exponential decay finally takes over.
+前因子 $\kappa_2(\mathbf{V})$ 是特征向量矩阵的条件数（:numref:`subsec_mdl-condition-number`）。当特征向量正交时它等于 1，并在两个特征向量几乎指向同一方向时任意增大。它允许的暂态增长有清晰的几何原因：抵消。当特征向量近乎平行时，一个普通单位向量只能表示为几乎互相抵消的巨大特征分量的组合。反复应用 $\mathbf A$ 时，那些分量以不同速率衰减，精妙的抵消被打破，迭代在共同指数衰减最终接管前会膨胀。
 
-### Transient Growth
+### 暂态增长
 :label:`subsec_mdl-transient-growth`
 
-The simplest matrix that displays this transient growth is the
-upper-triangular $2\times 2$ matrix
+展示暂态增长的最简单矩阵是上三角 $2\times2$ 矩阵
 
 $$
 \mathbf M=\begin{pmatrix}0.9&4\\0&0.8\end{pmatrix}.
 $$
 :eqlabel:`eq_mdl-nonnormal-example`
 
-Its eigenvalues are its diagonal entries $0.9$ and $0.8$. Both lie safely
-inside the unit circle, and because they are distinct, $\mathbf{M}$ is
-diagonalizable. Let us compute its eigenvectors by hand and expand the unit
-vector $\mathbf{e}_2=(0,1)$ in them. For $\lambda=0.9$, the second row of
-$\mathbf{M}-0.9\mathbf{I}$ reads $-0.1v_2=0$, giving $\mathbf{v}_1=(1,0)$.
-For $\lambda=0.8$, the first row of $\mathbf{M}-0.8\mathbf{I}$ reads
-$0.1v_1+4v_2=0$, giving $\mathbf{v}_2=(-40,1)$. Notice how close these two
-directions are: the angle between them is only
-$\arctan(1/40)\approx 1.4^\circ$. Expanding $\mathbf{e}_2$ in this nearly
-parallel basis gives $\mathbf{e}_2=40\mathbf{v}_1+\mathbf{v}_2$, and applying
-the eigenvector power expansion (:numref:`subsec_mdl-diagonalization`) yields
+其特征值为对角线条目 $0.9$ 和 $0.8$。两者都安全地位于单位圆内，且因它们互异，$\mathbf M` 可对角化。让我们手工计算其特征向量，并将单位向量 $\mathbf{e}_2=(0,1)$ 在它们中展开。对 $\lambda=0.9$，$\mathbf M-0.9\mathbf I$ 的第二行读作 $-0.1v_2=0$，得 $\mathbf{v}_1=(1,0)$。对 $\lambda=0.8$，$\mathbf M-0.8\mathbf I$ 的第一行读作 $0.1v_1+4v_2=0$，得 $\mathbf{v}_2=(-40,1)$。注意这两个方向有多接近：它们之间的角仅为 $\arctan(1/40)\approx1.4^\circ$。将 $\mathbf e_2$ 在这个近乎平行的基中展开得 $\mathbf e_2=40\mathbf v_1+\mathbf v_2$，应用特征向量幂展开（:numref:`subsec_mdl-diagonalization`）得
 
 $$
 \mathbf M^k\mathbf e_2=40\cdot0.9^k\,\mathbf v_1+0.8^k\,\mathbf v_2
@@ -490,25 +238,12 @@ $$
 $$
 :eqlabel:`eq_mdl-transient-closed-form`
 
-At $k=0$, a vector of length $1$ is formed as the difference of two
-eigen-components of length roughly $40$. Both components decay at every step,
-yet because $0.8^k$ falls faster than $0.9^k$, their cancellation unravels
-and the sum initially grows. The first coordinate $40(0.9^k-0.8^k)$ peaks
-where its derivative with respect to $k$ vanishes, namely where
-$(9/8)^k=\ln 0.8/\ln 0.9$, which occurs at $k\approx 6.4$ with a height of
-about $10.8$. :numref:`fig_mdl-la-transient-cancel` illustrates the two
-components at $k=0$ and at $k=6$. For comparison, the general bound
-:eqref:`eq_mdl-nonnormal-power-bound` with unit eigenvectors has
-$\kappa_2(\mathbf{V})=80$ and predicts
-$\|\mathbf{M}^6\|_2\le 80\cdot 0.9^6\approx 42.5$. The bound holds, though it
-is conservative by a factor of four compared with the true peak of $10.8$.
+在 $k=0$ 时，长度为 1 的向量由两个长度约为 40 的特征分量之差形成。两个分量每步都衰减，但由于 $0.8^k$ 比 $0.9^k$ 下降更快，抵消被瓦解，和起初增长。第一个分量 $40(0.9^k-0.8^k)$ 在其对 $k$ 的导数消失时达到峰值，即 $(9/8)^k=\ln 0.8/\ln 0.9$ 处，发生于 $k\approx6.4$，高度约为 $10.8$。:numref:`fig_mdl-la-transient-cancel` 说明了 $k=0$ 和 $k=6$ 时的两个分量。为对比，一般界 :eqref:`eq_mdl-nonnormal-power-bound` 对单位特征向量有 $\kappa_2(\mathbf{V})=80$ 并预测 $\|\mathbf{M}^6\|_2\le 80\cdot 0.9^6\approx42.5$。界成立，但与真实峰值 $10.8$ 相比保守了四倍。
 
-![Growth of $\mathbf M^k\mathbf e_2$ before decay. Left: at $k=0$, the unit vector $\mathbf e_2$ is the difference of two eigen-components of length about 40 that nearly cancel. Right: six steps later the two components have decayed by $0.9^6$ and $0.8^6$, breaking the cancellation and producing a vector more than ten times longer. The vertical axis is stretched about 30-fold; drawn to scale, $\mathbf v_1$ and $\mathbf v_2$ are only $1.4^\circ$ apart.](../img/mdl-la-transient-cancel.svg)
+![$\mathbf M^k\mathbf e_2$ 在衰减前的增长。左：在 $k=0$ 时，单位向量 $\mathbf e_2$ 是两个长度约为 40、几乎互相抵消的特征分量之差。右：六步后，两个分量分别衰减了 $0.9^6$ 和 $0.8^6$，抵消被打破，产生一个超过十倍长度的向量。垂直轴被拉伸约 30 倍；按比例绘制时，$\mathbf v_1$ 与 $\mathbf v_2$ 仅相隔 $1.4^\circ$。](../img/mdl-la-transient-cancel.svg)
 :label:`fig_mdl-la-transient-cancel`
 
-Let us check this calculation numerically and compare $\mathbf{M}$ against
-the diagonal matrix $\boldsymbol{\Lambda}=\operatorname{diag}(0.9,0.8)$,
-which has the exact same eigenvalues but is normal.
+让我们数值上检查此计算，并将 $\mathbf M$ 与具有完全相同特征值但为正规矩阵的对角矩阵 $\boldsymbol{\Lambda}=\operatorname{diag}(0.9,0.8)$ 相比。
 
 ```{.python .input #mdl-eigendecomposition-nonnormal-transient}
 M = np.array([[0.9, 4.0], [0.0, 0.8]])
@@ -526,31 +261,15 @@ print(f'max ||M^k|| = {norm_M[k_peak]:.3f} at k = {k_peak};  '
 print(f'kappa_2(V) = {np.linalg.cond(V):.1f}')
 ```
 
-Expressed in the unit eigenvectors, $\mathbf{e}_2$ carries two coefficients
-of magnitude about $40$, matching the lengths of $40\mathbf{v}_1$ and
-$\mathbf{v}_2$. The spectral norm $\|\mathbf{M}^k\|_2$ climbs to $10.8$ at
-$k=6$, whereas $\|\boldsymbol{\Lambda}^k\|_2$ never exceeds its starting
-value of $1$. Even though both matrices share the same eigenvalues, the normal
-matrix contracts from the very first step while the non-normal matrix grows
-more than ten-fold before decaying. The left panel of
-:numref:`fig_mdl-la-transient-growth` plots both trajectories on a logarithmic
-scale; past the peak, both curves eventually descend with the same slope
-$\log 0.9$, just as Gelfand's formula guarantees.
+用单位特征向量表示时，$\mathbf e_2$ 带有约 40 幅值的两个系数，匹配 $40\mathbf v_1$ 和 $\mathbf v_2$ 的长度。谱范数 $\|\mathbf M^k\|_2$ 在 $k=6$ 时攀升到 10.8，而 $\|\boldsymbol\Lambda^k\|_2$ 从不超过其初始值 1。尽管两个矩阵共享相同特征值，正规矩阵从第一步起就收缩，而非正规矩阵在衰减前增长十倍多。:numref:`fig_mdl-la-transient-growth` 的左侧面板在对数尺度上描绘了两条轨迹；峰值之后，两条曲线最终以相同斜率 $\log 0.9$ 下降，正如 Gelfand 公式所保证的。
 
-![Left: $\|\mathbf M^k\|_2$ and $\|\boldsymbol\Lambda^k\|_2$ for the same eigenvalues 0.9 and 0.8; $\mathbf M$ climbs to 10.8 at $k=6$ before both curves decay with slope $\log 0.9$. Right: the $\varepsilon$-pseudospectra for $\varepsilon=0.05,0.1,0.2,0.4$; around the normal matrix $\boldsymbol\Lambda$ they are simply discs of radius $\varepsilon$, whereas around $\mathbf M$ they bulge far past the unit circle.](../img/mdl-la-transient-growth.svg)
+![左：特征值 0.9 和 0.8 的 $\|\mathbf M^k\|_2$ 与 $\|\boldsymbol\Lambda^k\|_2$；$\mathbf M$ 在 $k=6$ 时攀升到 10.8，随后两条曲线都以斜率 $\log 0.9$ 衰减。右：$\varepsilon=0.05,0.1,0.2,0.4$ 的 $\varepsilon$-伪谱；围绕正规矩阵 $\boldsymbol\Lambda$，它们只是半径为 $\varepsilon$ 的圆盘，而围绕 $\mathbf M`，它们远凸出单位圆。](../img/mdl-la-transient-growth.svg)
 :label:`fig_mdl-la-transient-growth`
 
-### Pseudospectra
+### 伪谱
 :label:`subsec_mdl-pseudospectra`
 
-This subsection adds a diagnostic for non-normality rather than a new
-phenomenon, and may be skipped on a first pass. Beyond transient growth, a
-second symptom of non-normality is extreme sensitivity of the eigenvalues to
-small perturbations. To make that sensitivity visible, the
-*$\varepsilon$-pseudospectrum* collects every complex number that becomes an
-eigenvalue of $\mathbf{A}+\mathbf{E}$ for some perturbation $\mathbf{E}$ of
-spectral norm at most $\varepsilon$. Conveniently, the same set can be
-computed directly from the *resolvent* $(z\mathbf{I}-\mathbf{A})^{-1}$:
+本小节为非正规性添加一个诊断工具，而非新现象，初读时可跳过。除暂态增长外，非正规性的第二个症状是特征值对小扰动极其敏感。为使该敏感性可见，*$\varepsilon$-伪谱*（$\varepsilon$-pseudospectrum）收集每个复数，它成为 $\mathbf A+\mathbf E$ 的一个特征值，其中 $\mathbf E` 的谱范数至多为 $\varepsilon$。方便的是，同一集合可直接从 *逆解*（resolvent）$(z\mathbf I-\mathbf A)^{-1}$ 计算：
 
 $$
 \begin{aligned}
@@ -562,15 +281,7 @@ $$
 $$
 :eqlabel:`eq_mdl-pseudospectrum`
 
-where the resolvent norm is taken to be infinite at the eigenvalues of
-$\mathbf{A}$ itself. Proving the equivalence of these two descriptions is
-Exercise :exref:`ex_mdl-eigendecomposition-pseudospectra-transient-growth`.
-For a normal matrix, the resolvent norm at $z$ is simply the reciprocal of
-the distance from $z$ to the nearest eigenvalue, so
-$\Lambda_\varepsilon(\mathbf{A})$ is just the union of discs of radius
-$\varepsilon$ around the eigenvalues. For a non-normal matrix like
-$\mathbf{M}$, the resolvent norm can be vastly larger, as we can check at
-$z=1$ on the unit circle.
+其中逆解范数在 $\mathbf A` 自身的特征值处取为无穷大。证明这两种描述的等价性是练习 :exref:`ex_mdl-eigendecomposition-pseudospectra-transient-growth`。对正规矩阵，逆解范数在 $z$ 处仅为 $z$ 到最近特征值距离的倒数，所以 $\Lambda_\varepsilon(\mathbf A)` 只是围绕特征值的半径 $\varepsilon$ 圆盘并集。对像 $\mathbf M` 这样的非正规矩阵，逆解范数可能大得多，我们可以在单位圆上的 $z=1` 处检验。
 
 ```{.python .input #mdl-eigendecomposition-pseudospectra}
 I = np.eye(2)
@@ -578,41 +289,22 @@ print(f'||(I - M)^-1||      = {np.linalg.norm(np.linalg.inv(I - M), 2):.1f}')
 print(f'||(I - Lambda)^-1|| = {np.linalg.norm(np.linalg.inv(I - Lam), 2):.1f}')
 ```
 
-For $\boldsymbol{\Lambda}$ the resolvent norm is $10$, the reciprocal of the
-distance $0.1$ from $1$ to the eigenvalue $0.9$. For $\mathbf{M}$ it jumps to
-$200.3$: a tiny perturbation of size $1/200.3\approx 0.005$ already pushes an
-eigenvalue of $\mathbf{M}$ onto the unit circle, whereas $\boldsymbol{\Lambda}$
-requires a perturbation twenty times larger, of size $0.1$ (right panel of
-:numref:`fig_mdl-la-transient-growth`). Because floating-point rounding acts
-like a small perturbation to the matrix entries, the numerically computed
-eigenvalues of a strongly non-normal matrix can be surprisingly inaccurate.
-:numref:`sec_mdl-linear-algebra-further-reading` follows this thread further
-with the Kreiss matrix theorem.
+对 $\boldsymbol\Lambda`，逆解范数为 10，即 1 到特征值 0.9 距离 0.1 的倒数。对 $\mathbf M`，它跳升到 200.3：大小为 $1/200.3\approx0.005$ 的微小扰动即可将 $\mathbf M` 的一个特征值推上单位圆，而 $\boldsymbol\Lambda` 需要大二十倍、大小 0.1 的扰动（右侧面板 :numref:`fig_mdl-la-transient-growth`）。由于浮点舍入作用于矩阵条目类似小扰动，强非正规矩阵的数值计算特征值可能出人意料地不准确。:numref:`sec_mdl-linear-algebra-further-reading` 沿着这条线索，通过 Kreiss 矩阵定理进一步讨论。
 
-### Products of Jacobians
+### 雅可比乘积
 :label:`subsec_mdl-jacobian-products`
 
-So far we have multiplied a vector by the *same* matrix repeatedly. Recurrent
-neural networks (:numref:`sec_bptt`) break even that assumption. A recurrent
-layer updates its hidden state as
-$\mathbf{h}_t=\phi(\mathbf{W}\mathbf{h}_{t-1}+\cdots)$, using the same weight
-matrix $\mathbf{W}$ at every step, yet backpropagation through time multiplies
-the gradient by the sequence of per-step Jacobians
-$\mathbf{D}_t=\partial\mathbf{h}_t/\partial\mathbf{h}_{t-1}$:
+至此，我们一直反复用*同一*矩阵乘向量。循环神经网络（:numref:`sec_bptt`）甚至打破了这一假设。一个循环层按 $\mathbf h_t=\phi(\mathbf W\mathbf h_{t-1}+\cdots)` 更新其隐藏状态，在每个步骤使用相同的权重矩阵 $\mathbf W`，然而通过时间的反向传播将梯度乘以逐步雅可比矩阵序列 $\mathbf D_t=\partial\mathbf h_t/\partial\mathbf h_{t-1}`：
 
 $$
-\nabla_{\mathbf{h}_0}\mathcal{L}
-   = \mathbf{D}_1^\top\mathbf{D}_2^\top\cdots\mathbf{D}_T^\top
-   \,\nabla_{\mathbf{h}_T}\mathcal{L}.
+\nabla_{\mathbf h_0}\mathcal L
+   = \mathbf D_1^\top\mathbf D_2^\top\cdots\mathbf D_T^\top
+   \,\nabla_{\mathbf h_T}\mathcal L .
 $$
 
-Because the nonlinearity $\phi$ is evaluated at a different hidden state at
-each time step, the Jacobians $\mathbf{D}_1,\ldots,\mathbf{D}_T$ are
-different matrices, and the theory of powers of a single matrix no longer
-applies.
+由于非线性 $\phi$ 在每个步骤的不同隐藏状态下计算，雅可比矩阵 $\mathbf D_1,\ldots,\mathbf D_T` 是不同的矩阵，单个矩阵幂的理论不再适用。
 
-In fact, the spectral radii of the individual factors tell us nothing at all
-about their product. Consider the two $2\times 2$ matrices
+事实上，各因子的谱半径对其乘积一无所知。考虑两个 $2\times2$ 矩阵
 
 $$
 \mathbf D_1=\begin{pmatrix}0&2\\0&0\end{pmatrix},
@@ -622,64 +314,24 @@ $$
 \mathbf D_2\mathbf D_1=\begin{pmatrix}0&0\\0&4\end{pmatrix}.
 $$
 
-Both $\mathbf{D}_1$ and $\mathbf{D}_2$ are nilpotent with $\rho=0$, so every
-power of either matrix vanishes by the second step. Yet their product has
-$\rho=4$: $\mathbf{D}_1$ copies the second coordinate into the first while
-doubling it, and $\mathbf{D}_2$ copies it straight back while doubling it
-again.
+$\mathbf D_1` 与 $\mathbf D_2$ 均为幂零且 $\rho=0$，所以任一矩阵的幂在第二步即消失。然而它们的乘积有 $\rho=4`：$\mathbf D_1` 将第二个坐标复制到第一个并加倍，$\mathbf D_2` 再将其原样复制回去并再次加倍。
 
-It is therefore helpful to keep three distinct quantities straight when
-studying iterated linear maps. The *spectral radius* gives the asymptotic
-growth rate of powers of one fixed matrix. The *spectral norm* bounds any
-finite product of changing matrices, because submultiplicativity gives
-$\|\mathbf{D}_T\cdots\mathbf{D}_1\|_2\le\prod_t\|\mathbf{D}_t\|_2$ (in our
-example, $4\le 2\cdot 2$). Finally, the *top Lyapunov exponent*
+因此，研究迭代线性映射时，区分三个不同量很有帮助。*谱半径*给出一个固定矩阵幂的渐近增长率。*谱范数*对任意变化矩阵的有限乘积给出上界，因为次乘性给出 $\|\mathbf D_T\cdots\mathbf D_1\|_2\le\prod_t\|\mathbf D_t\|_2`（在我们的例子中，$4\le2\cdot2`）。最后，*最大李雅普诺夫指数*
 
 $$
 \mu=\lim_{T\to\infty}\frac1T\log\|\mathbf D_T\cdots\mathbf D_1\mathbf x_0\|
 $$
 
-measures the average logarithmic growth rate per step along a long product of
-changing matrices. When the factors are independent and identically
-distributed random matrices, this limit exists with probability one under
-mild conditions :cite:`Furstenberg.Kesten.1960`.
+衡量沿变化矩阵长乘积的每步平均对数增长率。当因子是独立同分布的随机矩阵时，在温和条件下该极限几乎 surely 存在 :cite:`Furstenberg.Kesten.1960`。
 
-When a gradient passes backward through a sequence of Jacobians with $\mu>0$,
-it grows exponentially and explodes; when $\mu<0$, it shrinks exponentially
-and vanishes :cite:`bengio1994learning,Pascanu.Mikolov.Bengio.2013`. Notice
-that the standard remedies in deep learning target norms and Jacobians rather
-than eigenvalues. Orthogonal initialization :cite:`Saxe.McClelland.Ganguli.2014`
-chooses an orthogonal weight matrix so that a linear recurrence preserves the
-Euclidean length of every vector at every step, a much stronger guarantee
-than $\rho=1$. Gradient clipping caps the norm of the gradient directly after
-backpropagation. Gated architectures such as LSTMs and GRUs alter the
-Jacobians themselves, creating pathways along which selected directions pass
-through with factors close to $1$
-(:numref:`subsec_bptt-gradient-pathologies`).
+当梯度沿一系列 $\mu>0$ 的雅可比矩阵向后传递时，它指数增长并爆炸；当 $\mu<0` 时，它指数收缩并消失 :cite:`bengio1994learning,Pascanu.Mikolov.Bengio.2013`。注意，深度学习中的标准补救措施针对范数和雅可比矩阵，而非特征值。正交初始化 :cite:`Saxe.McClelland.Ganguli.2014` 选择一个正交权重矩阵，使线性递归在每个步骤保持每个向量的欧几里得长度，这是比 $\rho=1` 更强的保证。梯度裁剪直接在反向传播后限制梯度的范数。LSTM 和 GRU 等门控架构改变了雅可比矩阵本身，沿选定方向创建因子接近 1 的通路（:numref:`subsec_bptt-gradient-pathologies`）。
 
-### Random Matrices at Initialization
+### 初始化时的随机矩阵
 :label:`subsec_mdl-random-matrices`
 
-How large are the spectral radius and spectral norm for the random weight
-matrices of a freshly initialized neural network? Consider an $n\times n$
-matrix $\mathbf{A}$ with independent standard Gaussian entries, known as the
-real *Ginibre ensemble* :cite:`Ginibre.1965`. As $n\to\infty$, the
-eigenvalues rescaled by $1/\sqrt{n}$ spread uniformly over the unit disc in
-the complex plane. This is the *circular law*, which :citet:`Tao.Vu.2010`
-proved in general for independent, identically distributed entries of mean
-$0$ and variance $1$. The circular law tells us where almost all eigenvalues
-live, though by itself it does not rule out a few stray outliers. A separate
-theorem establishes that no outlier escapes the unit circle, so
-$\rho(\mathbf{A})/\sqrt{n}\to 1$ with probability one :cite:`Geman.1986`.
+初始化神经网络的随机权重矩阵的谱半径和谱范数有多大？考虑一个 $n\times n$ 矩阵 $\mathbf A`，具有独立标准高斯条目，称为实 *Ginibre 组合*（real Ginibre ensemble）:cite:`Ginibre.1965`。当 $n\to\infty` 时，按 $1/\sqrt n$ 重缩的特征值均匀分布在复平面的单位圆上。这是 *圆规律*（circular law），:citet:`Tao.Vu.2010` 证明其对独立同分布、均值 0、方差 1 的条目普遍成立。圆规律告诉我们几乎所有特征值的位置，尽管它本身不排除少数离群特征值。一个独立定理建立没有离群特征值逃出单位圆，所以 $\rho(\mathbf A)/\sqrt n\to1` 几乎 surely 成立 :cite:`Geman.1986`。
 
-The spectral norm behaves quite differently:
-$\|\mathbf{A}\|_2/\sqrt{n}\to 2$ :cite:`Yin.Bai.Krishnaiah.1988`. This is a
-special case of the Marchenko--Pastur law
-(:numref:`subsec_mdl-sample-covariance-mp`) at aspect ratio $c=1$: the
-largest eigenvalue of $\tfrac1n\mathbf{A}^\top\mathbf{A}$ converges to the
-upper edge $(1+\sqrt{c})^2=4$, and $\|\mathbf{A}\|_2^2$ is simply $n$ times
-that eigenvalue. Even at $n=1000$, a single random draw sits right next to
-both asymptotic limits.
+谱范数的行为则截然不同：$\|\mathbf A\|_2/\sqrt n\to2` :cite:`Yin.Bai.Krishnaiah.1988`。这是 :numref:`subsec_mdl-sample-covariance-mp` 中的 Marchenko–Pastur 定律的一个特例，纵横比 $c=1`：$\tfrac1n\mathbf A^\top\mathbf A$ 的最大特征值收敛到上边缘 $(1+\sqrt c)^2=4`，而 $\|\mathbf A\|_2^2$ 仅为该特征值的 $n` 倍。即使在 $n=1000` 时，单次抽样也紧邻两个渐近极限。
 
 ```{.python .input #mdl-eigendecomposition-random-matrices-at-initialization}
 n = 1000
@@ -688,197 +340,63 @@ print(f'rho(A) / sqrt(n)       = {np.abs(np.linalg.eigvals(A)).max() / n ** 0.5:
 print(f'sigma_max(A) / sqrt(n) = {np.linalg.norm(A, 2) / n ** 0.5:.3f}')
 ```
 
-At large $n$, the spectral radius lands within a few percent of $\sqrt{n}$
-while the largest stretch sits close to $2\sqrt{n}$: a random Gaussian matrix
-stretches certain vectors twice as far as its eigenvalues would lead you to
-expect. Standard initialization schemes divide random weights by
-$\sqrt{\textrm{fan-in}}$ for a different reason altogether. With entries of
-variance $1/n$, we get $\mathbb{E}\|\mathbf{A}\mathbf{x}\|^2=\|\mathbf{x}\|^2$
-for every fixed vector $\mathbf{x}$, so squared lengths are preserved on
-average. Having a spectral radius near $1$ is merely a side effect, and as
-:numref:`subsec_mdl-jacobian-products` showed, it does not control a product
-of different matrices. Surprisingly, a long product of independent matrices
-with this exact scaling *shrinks* a typical vector, giving $\mu<0$, even
-though every individual factor preserves squared length on average. The
-reason is the concavity of the logarithm: for a unit vector $\mathbf{x}$,
-the expectation of $\log\|\mathbf{A}\mathbf{x}\|^2$ lies strictly below the
-logarithm of the expectation of $\|\mathbf{A}\mathbf{x}\|^2$ (which is
-$\log 1 = 0$), and it is the logarithms that add up along a deep product
-(Exercise :exref:`ex_mdl-eigendecomposition-lyapunov-random-products`).
+在大 $n$ 处，谱半径落在 $\sqrt n` 以内几个百分点，而最大伸展接近 $2\sqrt n`：随机高斯矩阵拉伸某些向量的程度是其特征值所暗示的两倍。标准初始化方案将随机权重除以 $\sqrt{\textrm{fan-in}}$，原因完全不同。若条目方差为 $1/n`，则每个固定向量 $\mathbf x` 都有 $\mathbb E\|\mathbf A\mathbf x\|^2=\|\mathbf x\|^2`，因此平方长度平均保持。谱半径接近 1 仅为副作用，且如 :numref:`subsec_mdl-jacobian-products` 所示，它不控制不同矩阵的乘积。出人意料的是，具有此精确缩放的独立矩阵长乘积会*收缩*典型向量，给出 $\mu<0`，尽管每个单独因子平均保持平方长度。原因在于对数的凹性：对单位向量 $\mathbf x`，$\log\|\mathbf A\mathbf x\|^2$ 的期望严格低于 $\|\mathbf A\mathbf x\|^2` 期望的对数（即 $\log 1=0`），且正是对数在深度乘积中相加（练习 :exref:`ex_mdl-eigendecomposition-lyapunov-random-products`）。
 
-Both the non-normal matrix $\mathbf{M}$ and the random Gaussian matrix point
-to the same conclusion: eigenvalues tell us little about how much a matrix
-stretches vectors over a finite number of steps, and for rectangular matrices
-eigenvalues do not even exist. To measure stretching directly, for any matrix
-of any shape, we turn next to the singular values of
-:numref:`sec_mdl-svd-low-rank`.
+非正规矩阵 $\mathbf M` 和随机高斯矩阵指向同一结论：特征值几乎不告诉我们矩阵在有限步内拉伸向量多少，对矩形矩阵，特征值甚至不存在。为直接测量伸展，对任意形状的矩阵，我们转向下一节的奇异值 :numref:`sec_mdl-svd-low-rank`。
 
-## Summary
+## 总结
 
-Even without factoring a matrix, Gershgorin discs locate its eigenvalues
-directly from its entries, and power iteration extracts the dominant
-eigenpair at the geometric rate $|\lambda_2/\lambda_1|$, the mechanism behind
-PageRank. The spectral radius $\rho(\mathbf{A})$ governs the long-run rate
-of powers of a single fixed matrix and nothing more: a non-normal matrix can
-grow dramatically before it decays, and the eigenvalues of individual factors
-reveal nothing about a product of changing matrices. For products of changing
-maps, the spectral norm bounds finite steps and the top Lyapunov exponent
-gives the average long-run rate. A random $n\times n$ Gaussian matrix at
-initialization makes the gap between eigenvalues and stretching concrete: its
-spectral radius is close to $\sqrt{n}$, whereas its spectral norm is close to
-$2\sqrt{n}$.
+即使不分解矩阵，格肖加林圆盘也能直接从条目定位其特征值，幂迭代以几何速率 $|\lambda_2/\lambda_1|^k$ 提取主特征对，是 PageRank 的机制。谱半径 $\rho(\mathbf A)` 单独支配单个固定矩阵幂的长期速率，而不止这些：非正规矩阵在衰减前可能剧烈增长，且单个因子的特征值对变化矩阵的乘积一无所知。对变化映射的乘积，谱范数界定有限步，最大李雅普诺夫指数给出平均长期速率。初始化时的随机 $n\times n` 高斯矩阵使特征值与伸展之间的差距具体化：其谱半径接近 $\sqrt n`，而其谱范数接近 $2\sqrt n`。
 
-## Exercises
+## 练习
 
-1. **Spectral radius and norms.** The spectral radius bounds every power of
-   a matrix from below, and for normal matrices it also bounds them from
-   above.
-    1. Show that $\rho(\mathbf{A})\le\|\mathbf{A}^k\|_2^{1/k}$ for every
-       square matrix $\mathbf{A}$ and every $k\ge1$.
-    1. The chain :eqref:`eq_mdl-normal-power-norm` uses two facts without
-       proof. Show that $\|\mathbf{U}\mathbf{X}\mathbf{U}^*\|_2=\|\mathbf{X}\|_2$
-       for every unitary $\mathbf{U}$ and every square $\mathbf{X}$, and that
-       the spectral norm of a diagonal matrix is the largest modulus of its
-       diagonal entries.
-    1. Show that the converse of :eqref:`eq_mdl-normal-power-norm` fails:
-       find a $3\times3$ matrix that is not normal but satisfies
-       $\|\mathbf{A}^k\|_2=\rho(\mathbf{A})^k$ for every $k\ge1$.
-    1. For a given $t>0$, construct a diagonalizable $2\times2$ matrix
-       with spectral radius $1/2$ and $\|\mathbf{A}\|_2>t$.
+1. **谱半径与范数。** 谱半径从下方界限每个矩阵的每个幂，对正规矩阵它还从上方界限。
+    1. 证明对每个方阵 $\mathbf A` 和每个 $k\ge1` 都有 $\rho(\mathbf A)\le\|\mathbf A^k\|_2^{1/k}`。
+    1. 链 :eqref:`eq_mdl-normal-power-norm` 使用了两个未证明事实。证明对每个酉 $\mathbf U` 和每个方阵 $\mathbf X` 都有 $\|\mathbf U\mathbf X\mathbf U^*\|_2=\|\mathbf X\|_2`，且对角矩阵的谱范数为其对角线条目最大模长。
+    1. 证明 :eqref:`eq_mdl-normal-power-norm` 的逆命题不成立：找一个 $3\times3` 矩阵，它不正规但对每个 $k\ge1` 满足 $\|\mathbf A^k\|_2=\rho(\mathbf A)^k`。
+    1. 对给定 $t>0`，构造一个可对角化 $2\times2` 矩阵，其谱半径为 $1/2` 且 $\|\mathbf A\|_2>t`。
    :exlabel:`ex_mdl-eigendecomposition-spectral-radius-norms`
 
-1. [code] **Power-iteration rates.** Let $\mathbf{S}$ be the matrix
-   of :numref:`fig_mdl-la-power-iter`.
-    1. By :eqref:`eq_mdl-power-iter`, the misalignment between the iterate and
-       $\mathbf{v}_1$ decays at the rate $|\lambda_2/\lambda_1|=1/3$. How many
-       iterations reduce it by a factor of $100$?
-    1. Let $\mathbf{A}$ be symmetric with unit eigenvector $\mathbf{v}_1$ for
-       $\lambda_1$, and let $\mathbf{x}=\mathbf{v}_1+\delta\mathbf{u}$ for a unit
-       vector $\mathbf{u}$ orthogonal to $\mathbf{v}_1$. Show that the Rayleigh
-       quotient of :numref:`subsec_mdl-rayleigh` satisfies
-       $R(\mathbf{x})-\lambda_1=O(\delta^2)$, with no term linear in $\delta$.
-       At which rate does the Rayleigh quotient of the power iterates
-       therefore approach $\lambda_1$? Where does the argument use that
-       $\mathbf A$ is symmetric?
-    1. Repeat the experiment of :numref:`fig_mdl-la-power-iter` for
-       $\left(\begin{smallmatrix}1&0.1\\0.1&1\end{smallmatrix}\right)$, which
-       has the same eigenvectors as $\mathbf S$ and the eigenvalues 1.1 and
-       0.9, from a random start. Plot the sine of the angle to $\mathbf v_1$
-       and the error of the Rayleigh quotient on a logarithmic scale for 30
-       steps. Predict both slopes and the number of steps each error needs to
-       shrink by a factor of 100, and explain why this matrix converges so much
-       more slowly than $\mathbf S$.
+1. [code] **幂迭代速率。** 令 $\mathbf S` 为 :numref:`fig_mdl-la-power-iter` 中的矩阵。
+    1. 由 :eqref:`eq_mdl-power-iter`，迭代与 $\mathbf v_1` 之间的错配以速率 $|\lambda_2/\lambda_1|=1/3` 衰减。多少次迭代可将其缩小 100 倍？
+    1. 令 $\mathbf A` 为对称矩阵，$\mathbf v_1` 为特征值 $\lambda_1` 的单位特征向量，且令 $\mathbf x=\mathbf v_1+\delta\mathbf u`，其中 $\mathbf u` 为与 $\mathbf v_1` 正交的单位向量。证明 :numref:`subsec_mdl-rayleigh` 的 Rayleigh 商满足 $R(\mathbf x)-\lambda_1=O(\delta^2)`，不含与 $\delta` 线性的项。因此幂迭代的 Rayleigh 商以何种速率趋近 $\lambda_1`？该论证何处用到 $\mathbf A` 对称？
+    1. 从随机起点出发，对 $\left(\begin{smallmatrix}1&0.1\\0.1&1\end{smallmatrix}\right)` 重复 :numref:`fig_mdl-la-power-iter` 的实验，其特征向量与 $\mathbf S` 相同且特征值为 1.1 和 0.9。对 30 步，在对数尺度上描绘到 $\mathbf v_1` 角度的正弦值与 Rayleigh 商误差。预测两条斜率及各误差缩小 100 倍所需步数，并解释为何该矩阵收敛比 $\mathbf S` 慢得多。
    :exlabel:`ex_mdl-eigendecomposition-power-iteration-rates`
 
-1. [code] **Pseudospectra and transient growth.** ● Let $\mathbf{M}$ be the
-   non-normal matrix :eqref:`eq_mdl-nonnormal-example` and
-   $\boldsymbol\Lambda=\operatorname{diag}(0.9,0.8)$ the normal matrix with the
-   same eigenvalues, as in :numref:`subsec_mdl-transient-growth`.
-    1. Prove the equality of the two sets in :eqref:`eq_mdl-pseudospectrum`.
-       First show that $\|(z\mathbf I-\mathbf A)^{-1}\|_2=1/\sigma_{\min}(z\mathbf I-\mathbf A)$,
-       where $\sigma_{\min}(\mathbf X)=\min_{\|\mathbf x\|=1}\|\mathbf X\mathbf x\|$.
-       For one inclusion, take unit vectors $\mathbf u$, $\mathbf v$ with
-       $(z\mathbf{I}-\mathbf{A})\mathbf{v}=\sigma\mathbf{u}$,
-       $\sigma=\sigma_{\min}(z\mathbf I-\mathbf A)$, and show that $z$ is an
-       eigenvalue of $\mathbf{A}+\sigma\mathbf{u}\mathbf{v}^*$. For the other,
-       apply $(z\mathbf I-\mathbf A)\mathbf x=\mathbf E\mathbf x$ to an
-       eigenvector $\mathbf x$ of $\mathbf A+\mathbf E$. Using the resolvent
-       norms printed in :numref:`subsec_mdl-pseudospectra`, how large a
-       perturbation makes $z=1$ an eigenvalue of a perturbed $\mathbf{M}$, and
-       how large for $\boldsymbol\Lambda$?
-    1. Suppose that $\|\mathbf{A}^k\|_2\le K_0$ for all $k\ge0$. Show that for
-       $|z|>1$ the series $\sum_{k\ge0}\mathbf{A}^k/z^{k+1}$ converges to
-       $(z\mathbf{I}-\mathbf{A})^{-1}$, and conclude that
-
-       $$
-       \sup_{k\ge0}\|\mathbf{A}^k\|_2\;\ge\;K(\mathbf{A})=\sup_{|z|>1}\,(|z|-1)\,\|(z\mathbf{I}-\mathbf{A})^{-1}\|_2 .
-       $$
-
-       The quantity $K(\mathbf{A})$ is called the Kreiss constant. Restate the
-       bound in terms of pseudospectra: if $\Lambda_\varepsilon(\mathbf{A})$
-       contains a point at distance $\delta$ outside the unit circle, how
-       large must some power of $\mathbf{A}$ be?
-    1. Evaluate $K(\mathbf{M})$ numerically on a grid of points $z$ with
-       $|z|>1$, and compare it with the largest $\|\mathbf{M}^k\|_2$ printed
-       in :numref:`subsec_mdl-transient-growth`. Find $K(\boldsymbol\Lambda)$
-       by hand.
+1. [code] **伪谱与暂态增长。** ● 令 $\mathbf M` 为非正规矩阵 :eqref:`eq_mdl-nonnormal-example`，$\boldsymbol\Lambda=\operatorname{diag}(0.9,0.8)` 为具有相同特征值的正规矩阵，如 :numref:`subsec_mdl-transient-growth`。
+    1. 证明 :eqref:`eq_mdl-pseudospectrum` 中两个集合的等价性。首先证明 $\|(z\mathbf I-\mathbf A)^{-1}\|_2=1/\sigma_{\min}(z\mathbf I-\mathbf A)$，其中 $\sigma_{\min}(\mathbf X)=\min_{\|\mathbf x\|=1}\|\mathbf X\mathbf x\|$。对一个包含，取单位向量 $\mathbf u,\mathbf v` 使 $(z\mathbf I-\mathbf A)\mathbf v=\sigma\mathbf u`，$\sigma=\sigma_{\min}(z\mathbf I-\mathbf A)`，并证明 $z` 是 $\mathbf A+\sigma\mathbf u\mathbf v^*` 的特征值。对另一个包含，将 $(z\mathbf I-\mathbf A)\mathbf x=\mathbf E\mathbf x` 应用到 $\mathbf A+\mathbf E` 的一个特征向量 $\mathbf x` 上。使用 :numref:`subsec_mdl-pseudospectra` 中打印的逆解范数，有多大的扰动使 $z=1` 成为被扰动 $\mathbf M` 的一个特征值，对 $\boldsymbol\Lambda` 又为多少？
+    1. 假设对所有 $k\ge0` 都有 $\|\mathbf A^k\|_2\le K_0`。证明对 $|z|>1`，级数 $\sum_{k\ge0}\mathbf A^k/z^{k+1}` 收敛到 $(z\mathbf I-\mathbf A)^{-1}`，并由此得出
+      $$
+      \sup_{k\ge0}\|\mathbf A^k\|_2\;\ge\;K(\mathbf A)=\sup_{|z|>1}\,(|z|-1)\,\|(z\mathbf I-\mathbf A)^{-1}\|_2 .
+      $$
+      量 $K(\mathbf A)` 称为 Kreiss 常数。用伪谱重述该界：若 $\Lambda_\varepsilon(\mathbf A)` 包含单位圆外距离 $\delta` 处的一点，则某个 $\mathbf A` 的幂必有多大？
+    1. 在 $|z|>1` 的 $z` 网格上数值计算 $K(\mathbf M)`，并与 :numref:`subsec_mdl-transient-growth` 中打印的最大 $\|\mathbf M^k\|_2` 比较。手算 $K(\boldsymbol\Lambda)`。
    :exlabel:`ex_mdl-eigendecomposition-pseudospectra-transient-growth`
 
-1. [code] **Damping in PageRank.** ● Let $\mathbf{P}$ be a column-stochastic
-   $n\times n$ matrix and
-   $\mathbf{G}=\alpha\mathbf{P}+(1-\alpha)\tfrac1n\mathbf{1}\mathbf{1}^\top$
-   with $0<\alpha<1$, the damped matrix of :numref:`subsec_mdl-pagerank`.
-    1. Let $\mathbf{P}\mathbf{x}=\lambda\mathbf{x}$. Show that
-       $\mathbf{1}^\top\mathbf{x}=0$ whenever $\lambda\neq1$, and that
-       $\mathbf{G}\mathbf{x}=\alpha\lambda\mathbf{x}$ whenever
-       $\mathbf{1}^\top\mathbf{x}=0$.
-    1. The eigenvalue $1$ of $\mathbf{P}$ can be repeated, as it is when the
-       links split into disconnected pockets. You may use that every
-       column-stochastic $\mathbf P$ has a non-negative eigenvector for the
-       eigenvalue 1 (a stationary distribution). Show that the vectors
-       $\mathbf{x}$ of this eigenspace with $\mathbf{1}^\top\mathbf{x}=0$ form a
-       subspace of dimension one less than the eigenspace. Conclude that for
-       diagonalizable $\mathbf{P}$ the eigenvalues of $\mathbf{G}$ are $1$ and
-       $\alpha\lambda_2(\mathbf{P}),\ldots,\alpha\lambda_n(\mathbf{P})$, which
-       gives the bound $|\lambda_2(\mathbf{G})|\le\alpha$ of
-       :citet:`Haveliwala.Kamvar.2003`.
-    1. Four pages link in a cycle, $1\to2\to3\to4\to1$. Find the eigenvalues
-       of their link matrix $\mathbf{P}$. Why does undamped power iteration
-       started at page $1$ never converge?
-    1. With $\alpha=0.85$ and the cycle of (c), run power iteration on
-       $\mathbf{G}$ from page $1$, and count the iterations until the $\ell_1$
-       distance to the stationary distribution falls below $10^{-8}$. Compare
-       with the prediction $0.85^k\le10^{-8}$ from (b).
-    1. Check numerically on the three-page example of
-       :numref:`subsec_mdl-pagerank` that the eigenvalues of $\mathbf G$ are
-       $\alpha$ times those of $\mathbf P$, apart from the eigenvalue 1, and
-       that the stationary distribution moves from $(0.3,0.4,0.3)$ to about
-       $(0.303,0.394,0.303)$. Why does damping move it toward uniform?
+1. [code] **PageRank 中的阻尼。** ● 令 $\mathbf P` 为 $n\times n` 列随机矩阵，$\mathbf G=\alpha\mathbf P+(1-\alpha)\tfrac1n\mathbf 1\mathbf 1^\top` 为 :numref:`subsec_mdl-pagerank` 中的阻尼矩阵，$0<\alpha<1`。
+    1. 令 $\mathbf P\mathbf x=\lambda\mathbf x`。证明当 $\lambda\neq1` 时 $\mathbf 1^\top\mathbf x=0`，且当 $\mathbf 1^\top\mathbf x=0` 时 $\mathbf G\mathbf x=\alpha\lambda\mathbf x`。
+    1. $\mathbf P` 的特征值 1 可能重复，如链接分离成不连通口袋时。你可使用每个列随机 $\mathbf P` 对特征值 1 都有一个非负特征向量（平稳分布）。证明此特征空间中满足 $\mathbf 1^\top\mathbf x=0` 的向量 $\mathbf x` 构成一个维度比特征空间少一的子空间。得出：对可对角化 $\mathbf P`，$\mathbf G` 的特征值为 $1$ 和 $\alpha\lambda_2(\mathbf P),\ldots,\alpha\lambda_n(\mathbf P)`，这给出了 :citet:`Haveliwala.Kamvar.2003` 的界 $|\lambda_2(\mathbf G)|\le\alpha`。
+    1. 四页成环链接，$1\to2\to3\to4\to1`。找出其链接矩阵 $\mathbf P` 的特征值。为何从第 1 页开始的无阻尼幂迭代永不趋稳？
+    1. 对 (c) 中的环路，$\alpha=0.85`，从第 1 页开始对 $\mathbf G` 运行幂迭代，计数直到 $\ell_1` 距平稳分布低于 $10^{-8` 的迭代次数。与 (b) 的预测 $0.85^k\le10^{-8` 比较。
+    1. 数值检查 :numref:`subsec_mdl-pagerank` 中的三页示例：$\mathbf G` 的特征值除特征值 1 外均为 $\mathbf P` 特征值的 $\alpha` 倍，且平稳分布从 $(0.3,0.4,0.3)` 移动到约 $(0.303,0.394,0.303)`。为何阻尼使其趋向均匀？
    :exlabel:`ex_mdl-eigendecomposition-pagerank-damping`
 
-1. [code] **Lyapunov exponents of random products.** ●● Let
-   $\mathbf{D}_1,\mathbf{D}_2,\ldots$ be independent $n\times n$ matrices with
-   independent $\mathcal{N}(0,1/n)$ entries, a linear model of the Jacobians
-   of a deep network at fan-in initialization, and let $\mathbf{x}_0$ be a
-   unit vector. By :numref:`subsec_mdl-random-matrices`, each factor has
-   spectral radius close to $1$ for large $n$.
-   :numref:`subsec_mdl-jacobian-products` summarizes the growth of the
-   product by its top Lyapunov exponent
+1. [code] **随机乘积的李雅普诺夫指数。** ●● 令 $\mathbf D_1,\mathbf D_2,\ldots` 为独立 $n\times n` 矩阵，具有独立 $\mathcal N(0,1/n)` 条目，这是宽网络在扇入初始化时雅可比矩阵的线性模型，并令 $\mathbf x_0` 为单位向量。由 :numref:`subsec_mdl-random-matrices`，对大 $n` 各因子谱半径接近 1。:numref:`subsec_mdl-jacobian-products` 以其最大李雅普诺夫指数概括乘积的增长
 
    $$
-   \mu=\lim_{T\to\infty}\frac1T\log\|\mathbf{D}_T\cdots\mathbf{D}_1\mathbf{x}_0\|,
+   \mu=\lim_{T\to\infty}\frac1T\log\|\mathbf D_T\cdots\mathbf D_1\mathbf x_0\|,
    $$
 
-   which exists with probability one by the theorem of Furstenberg and Kesten.
-    1. Show that $\mathbb{E}\|\mathbf{D}\mathbf{x}\|^2=\|\mathbf{x}\|^2$ for
-       every fixed $\mathbf{x}$, so that this scaling preserves squared norms
-       on average.
-    1. Let $\mathbf{u}_0=\mathbf{x}_0$ and
-       $\mathbf{u}_t=\mathbf{x}_t/\|\mathbf{x}_t\|$ for the iterates
-       $\mathbf{x}_t=\mathbf{D}_t\cdots\mathbf{D}_1\mathbf{x}_0$. Given
-       $\mathbf{D}_1,\ldots,\mathbf{D}_{t-1}$, what is the distribution of
-       $n\|\mathbf{D}_t\mathbf{u}_{t-1}\|^2$? Use the answer to write
-       $\log\|\mathbf{D}_T\cdots\mathbf{D}_1\mathbf{x}_0\|$ as a sum of
-       independent terms. With $\mathbb{E}\log\chi^2_n=\psi(n/2)+\log2$, where
-       $\psi$ is the digamma function, derive the closed form of
-       :citet:`Cohen.Newman.1984`
+   由 Furstenberg–Kesten 定理，几乎 surely 存在。
+    1. 证明对每个固定 $\mathbf x` 都有 $\mathbb E\|\mathbf D\mathbf x\|^2=\|\mathbf x\|^2`，因此此缩放平均保持平方范数。
+    1. 令 $\mathbf u_0=\mathbf x_0`，$\mathbf u_t=\mathbf x_t/\|\mathbf x_t\|`，其中 $\mathbf x_t=\mathbf D_t\cdots\mathbf D_1\mathbf x_0`。给定 $\mathbf D_1,\ldots,\mathbf D_{t-1}`，分布 $n\|\mathbf D_t\mathbf u_{t-1}\|^2` 为何？用答案将 $\log\|\mathbf D_T\cdots\mathbf D_1\mathbf x_0\|` 写为独立项之和。用 $\mathbb E\log\chi^2_n=\psi(n/2)+\log2`（$\psi` 为 Digamma 函数），推导 :citet:`Cohen.Newman.1984` 的闭式
 
-       $$
-       \mu=\tfrac12\bigl(\psi(n/2)+\log2-\log n\bigr).
-       $$
+      $$
+      \mu=\tfrac12\bigl(\psi(n/2)+\log2-\log n\bigr).
+      $$
 
-    1. Show that $\mu<0$ for every $n$, although (a) holds. Evaluate $\mu$ in
-       closed form for $n=1$, using $\psi(1/2)=-\gamma_{\textrm{E}}-2\log2$
-       with Euler's constant $\gamma_{\textrm{E}}\approx0.5772$. Using
-       $\psi(x)=\log x-\tfrac1{2x}+O(x^{-2})$, show that $\mu\approx-1/(2n)$
-       for large $n$.
-    1. Simulate $T=10^4$ steps with renormalization for
-       $n\in\{1,2,5,50\}$, and compare the measured exponent with (b) and with
-       the logarithms of the spectral radius and of the largest singular value
-       of single factors. By which factor does a typical input shrink in a
-       linear network of width $50$ and depth $100$ at this initialization?
-       What does the comparison say about the three quantities of
-       :numref:`subsec_mdl-jacobian-products`?
+    1. 证明对每个 $n` 都 $\mu<0`，尽管 (a) 成立。对 $n=1` 评估闭式，使用 $\psi(1/2)=-\gamma_{\textrm E}-2\log2`，其中欧拉常数 $\gamma_{\textrm E}\approx0.5772`。用 $\psi(x)=\log x-\tfrac1{2x}+O(x^{-2})`，显示对大 $n` 有 $\mu\approx-1/(2n)`。
+    1. 对 $n\in\{1,2,5,50` 模拟 $T=10^4` 步并重归一化，将测得的指数与 (b) 及单个因子的谱半径和最大奇异值的对数相比较。在宽度 50、深度 100 的线性网络中在此初始化下，典型输入缩小了多少倍？此比较对 :numref:`subsec_mdl-jacobian-products` 的三个量有何说明？
    :exlabel:`ex_mdl-eigendecomposition-lyapunov-random-products`
 
 [Discussions](https://d2l.discourse.group/t/36876)
