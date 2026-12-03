@@ -1,55 +1,15 @@
-# Concentration Inequalities
+# 集中不等式
 :label:`sec_mdl-concentration-generalization`
 
-Whenever we report a model's test accuracy, we are reporting a measurement made
-on a finite sample. In :numref:`sec_mdl-statistics`, we attached an error bar to
-that measurement, $\pm1.96\,\hat\sigma/\sqrt n$, by invoking the central limit
-theorem. That Gaussian approximation is convenient and often accurate, but it is
-exact only in the limit $n\to\infty$, and it relies on plugging in an estimated
-standard deviation $\hat\sigma$. Earlier, in :numref:`sec_mdl-random_variables`,
-we saw a bound that holds with no approximations at every finite $n$, Chebyshev's
-inequality, yet it turned out to be painfully weak. This leaves us with a natural
-question: how far can a test-set error stray from the truth if we want a
-guarantee that holds at the sample size we actually have, and remains useful
-even when we demand that it almost never fail?
+每当报告模型的测试精度时，我们报告的都是在有限样本上做的一次测量。在 :numref:`sec_mdl-statistics` 中，我们援引中心极限定理，为那次测量配上了误差棒 $\pm1.96\,\hat\sigma/\sqrt n$。这一高斯近似既方便又往往准确，但它只在 $n\to\infty$ 的极限下才精确，并且依赖于代入估计的标准差 $\hat\sigma$。此前在 :numref:`sec_mdl-random_variables` 中，我们见过一个在每个有限 $n$ 下无需任何近似就成立的界，即切比雪夫不等式，但事实证明它弱得令人痛苦。于是我们面临一个自然的问题：如果我们想要一个在实际拥有的样本量下成立、而且即使要求它几乎从不失效也仍然有用的保证，那么测试集误差究竟能偏离真值多远？
 
-To make the gap concrete, consider a classifier that makes 830 mistakes on
-10,000 test images, giving an observed error rate of 8.3%. Chebyshev's
-inequality bounds the probability that the average of $n$ independent draws
-misses its mean by $t$ or more by $\sigma^2/(nt^2)$. Because a 0/1 outcome has
-variance at most $\sigma^2\leq\tfrac14$, Chebyshev guarantees that the true
-error lies within $\pm2.2\%$ of 8.3% with 95% confidence. That is already wider
-than the Gaussian interval, and worse still, it collapses when we demand high
-reliability: ask for a guarantee that fails only once in a million, and
-Chebyshev answers $\pm500\%$, which tells us nothing at all. Yet the true
-probability that an average of 0/1 outcomes strays far from its mean decays
-*exponentially* in $n$, not like $1/n$. A bound that captures this exponential
-decay answers $\pm1.4\%$ at 95% confidence and $\pm2.7\%$ at one in a million.
+为了让这一差距具体化，考虑一个在 10,000 张测试图像上犯 830 个错误的分类器，其观测错误率为 8.3%。切比雪夫不等式把 $n$ 个独立抽样之均值偏离其均值至少 $t$ 的概率界定为 $\sigma^2/(nt^2)$。由于 0/1 结果的方差至多为 $\sigma^2\leq\tfrac14$，切比雪夫保证真实错误率以 95% 置信度落在 8.3% 的 $\pm2.2\%$ 之内。这已经比高斯区间更宽，更糟的是，当我们要求高可靠性时它就崩溃了：要求一个百万次中只失败一次的保证，切比雪夫给出 $\pm500\%$，这完全没有告诉我们任何信息。然而，0/1 结果的平均值远离其均值的真实概率随 $n$ *指数式*衰减，而不是像 $1/n$ 那样。能刻画这种指数衰减的界在 95% 置信度下给出 $\pm1.4\%$，在百万分之一下给出 $\pm2.7\%$。
 
-The key trick behind these sharper bounds is surprisingly simple: apply Markov's
-inequality not to the average itself, but to its exponential, which turns a sum
-of independent terms into a product. Sergei Bernstein developed bounds of this
-kind in the 1920s, Herman Chernoff used the method in 1952 to measure how
-rapidly statistical tests become reliable, and Wassily Hoeffding gave in 1963
-the clean form used throughout machine learning :cite:`Hoeffding.1963`.
+这些更紧的界背后的关键技巧出奇地简单：把马尔可夫不等式不是用在平均值本身，而是用在它的指数上，从而把独立项之和变成乘积。Sergei Bernstein 在 1920 年代发展了这类界，Herman Chernoff 在 1952 年用该方法度量统计检验变可靠的快慢，Wassily Hoeffding 在 1963 年给出了机器学习中通行的简洁形式 :cite:`Hoeffding.1963`。
 
-Why would a practitioner ever ask for a guarantee that fails only once in a
-million? In practice, we rarely evaluate just one model: a learner compares many
-candidates and keeps the best. Guaranteeing that *none* of them looks good by
-chance requires a tiny failure probability for each one, and only an
-exponentially shrinking tail makes that affordable at a realistic sample size, a
-theme we will develop fully in :numref:`sec_mdl-generalization-bounds`. In this
-section, we first use exponential tail bounds to size a test set for a desired
-precision. We then apply the exact same machinery to the coordinates of a random
-vector in $\mathbb{R}^d$, revealing two striking geometric facts: a standard
-Gaussian vector in $\mathbb{R}^{784}$ almost always has length within a few
-percent of 28, and two independent random directions are nearly orthogonal. Both
-facts underpin neural network initialization and high-dimensional embeddings.
+为什么实践者会要求一个百万次中只失败一次的保证？实践中我们很少只评估一个模型：学习器会比较许多候选并保留最好的一个。要保证它们*没有*任何一个凭运气看起来不错，就要求每个候选都有极小的失败概率，而只有指数式收缩的尾部才能在现实的样本量下使这一点变得可负担——这一主题我们将在 :numref:`sec_mdl-generalization-bounds` 中充分展开。本节我们首先用指数尾界来为一给定精度确定测试集的大小。然后我们把完全相同的机制用于 $\mathbb{R}^d$ 中随机向量的坐标，揭示两个惊人的几何事实：$\mathbb{R}^{784}$ 中的标准高斯向量几乎总具有与 28 相差几个百分点以内的长度，而两个独立的随机方向几乎正交。这两个事实支撑着神经网络初始化与高维嵌入。
 
-Three results from this section are worth committing to memory: the Chernoff
-method :eqref:`eq_mdl-chernoff`, Hoeffding's confidence interval
-:eqref:`eq_mdl-hoeffding-interval`, and the concentration of the Euclidean norm
-:eqref:`eq_mdl-norm-concentration`.
+本节有三个结果值得记住：Chernoff 方法 :eqref:`eq_mdl-chernoff`、Hoeffding 置信区间 :eqref:`eq_mdl-hoeffding-interval`，以及欧几里得范数的集中 :eqref:`eq_mdl-norm-concentration`。
 
 ```{.python .input #mdl-concentration-generalization-concentration-and-generalization}
 #@tab mxnet
@@ -94,38 +54,21 @@ from d2l import jax as d2l
 rng = np.random.default_rng()
 ```
 
-## Exponential Tail Bounds
+## 指数尾界
 
-The Gaussian confidence interval is narrow because Gaussian tails decay like
-$e^{-z^2/2}$, a rate inherited from the central limit theorem and therefore
-guaranteed only in the limit of large $n$. We want that same rapid decay
-combined with a guarantee that holds at every finite sample size. Before
-building such a bound, let us see just how far Chebyshev's inequality falls
-short of the truth.
+高斯置信区间之所以窄，是因为高斯尾部像 $e^{-z^2/2}$ 那样衰减——这一速率继承自中心极限定理，因而只在大 $n$ 的极限下才有保证。我们希望把同样快速的衰减与在每个有限样本量下都成立的保证结合起来。在构造这样的界之前，让我们先看看切比雪夫不等式离真值究竟有多远。
 
-### Chebyshev's Rate
+### 切比雪夫的速率
 
-Chebyshev's bound is simply Markov's inequality (:numref:`sec_mdl-random_variables`) applied
-to a squared deviation. Consider the sample mean $\bar X$ of $n$ independent
-draws, each with mean $\mu$ and finite variance $\sigma^2$. Because the
-expected squared deviation is $\mathbb{E}[(\bar X-\mu)^2]=\textrm{Var}(\bar
-X)=\sigma^2/n$, Markov's inequality yields
+切比雪夫界不过是对平方偏差应用马尔可夫不等式（:numref:`sec_mdl-random_variables`）。考虑 $n$ 个独立抽样的样本均值 $\bar X$，每个抽样均值为 $\mu$、方差有限为 $\sigma^2$。由于期望平方偏差为 $\mathbb{E}[(\bar X-\mu)^2]=\textrm{Var}(\bar X)=\sigma^2/n$，马尔可夫不等式给出
 
 $$
 P\bigl(|\bar X-\mu|\geq t\bigr)\leq\frac{\sigma^2}{nt^2}.
 $$
 
-Here the miss probability shrinks only like $1/n$. To push the failure
-probability from $1$ down to $10^{-6}$ at a fixed deviation $t$, we must grow
-the sample size a million-fold.
+这里失手概率只按 $1/n$ 收缩。要在固定偏差 $t$ 下把失败概率从 $1$ 降到 $10^{-6}$，我们必须把样本量扩大一百万倍。
 
-How small is the actual miss probability? The simplest setting where we can
-compute it exactly is a fair coin. Let $\hat p$ denote the fraction of heads in
-$n$ independent flips, and ask for the probability that $\hat p$ misses
-$\tfrac12$ by $t=0.1$ or more. Each flip has variance $\tfrac14$, so
-Chebyshev's bound is $0.25/(0.01\,n)=25/n$. The exact probability is a sum of
-binomial probabilities, which we evaluate in log space so that $n=5{,}000$ does
-not underflow to zero.
+实际失手概率有多小？能精确计算的最简单设置是公平硬币。令 $\hat p$ 表示 $n$ 次独立抛掷中正面的比例，并求 $\hat p$ 以 $t=0.1$ 或更多偏离 $\tfrac12$ 的概率。每次抛掷的方差为 $\tfrac14$，因此切比雪夫界为 $0.25/(0.01\,n)=25/n$。精确概率是二项概率之和，我们在对数空间中计算它，以免 $n=5{,}000$ 时下溢为零。
 
 ```{.python .input #mdl-concentration-generalization-chebyshev-s-rate-1}
 def exact_tail(n, t):
@@ -138,8 +81,7 @@ def exact_tail(n, t):
     return np.exp(m) * np.exp(in_tail - m).sum()  # stable log-sum-exp
 ```
 
-At $n=1{,}000$ Chebyshev allows a miss in one experiment out of forty. Before
-reading the table, guess how often such a miss really happens.
+在 $n=1{,}000$ 时切比雪夫允许四十次实验中失手一次。在读表之前，猜一猜这种失手实际发生的频率。
 
 ```{.python .input #mdl-concentration-generalization-chebyshev-s-rate-2}
 t = 0.1
@@ -148,56 +90,22 @@ for n in (10, 100, 1000, 5000):
     print(f'{n:6d} {exact_tail(n, t):10.2e} {0.25 / (n * t**2):10.2e}')
 ```
 
-At $n=10$ the exact tail is $0.75$ while the bound, $2.5$, is trivial. At
-$n=100$ the bound drops to $0.25$, roughly four times the exact $0.057$. Beyond
-that point the two curves part ways dramatically. At $n=1{,}000$ the exact tail
-is $2.7\times10^{-10}$ whereas Chebyshev still allows $0.025$, eight orders of
-magnitude larger; by $n=5{,}000$ the gap has widened to forty-two orders of
-magnitude. Every tenfold increase in $n$ merely divides Chebyshev's bound by
-ten, while the exact tail sheds a fixed number of decimal places for every
-hundred flips: on a logarithmic scale it descends along a straight line.
+在 $n=10$ 时精确尾部为 $0.75$，而界 $2.5$ 毫无意义。在 $n=100$ 时界降到 $0.25$，约为精确值 $0.057$ 的四倍。此后两条曲线急剧分开。在 $n=1{,}000$ 时精确尾部为 $2.7\times10^{-10}$，而切比雪夫仍允许 $0.025$，大了八个数量级；到 $n=5{,}000$ 时差距已扩大到四十二个数量级。$n$ 每增加十倍只把切比雪夫界除以十，而精确尾部每抛掷一百次就减少固定数量的十进制位：在对数尺度上它沿直线下降。
 
-Unfortunately, Chebyshev's bound cannot be tightened without assuming more about
-the distribution. As we saw in :numref:`sec_mdl-random_variables`, it holds with
-equality for a distribution supported on three points, so no bound relying
-solely on the mean and variance can improve upon it in general. A coin flip,
-however, has far more structure than two finite moments: its values are bounded,
-which keeps all of its higher moments small as well. To harness all moments at
-once, we turn to the moment generating function.
+遗憾的是，不假设更多关于分布的信息，切比雪夫界就无法收紧。正如我们在 :numref:`sec_mdl-random_variables` 中所见，它对支撑在三个点上的分布取等号，因此任何仅依赖均值与方差的界一般都无法改进它。然而，抛硬币的结构远不止两个有限矩：它的取值有界，这使它的所有高阶矩也都很小。为了同时利用所有矩，我们转向矩母函数。
 
-### The Chernoff Method
+### Chernoff 方法
 
-To see how to use higher moments, look at what Markov's and Chebyshev's
-inequalities have in common. Suppose a function $g$ lies everywhere above the
-indicator $\mathbf 1\{x\geq t\}$, a *majorant* of the indicator. Taking
-expectations immediately gives
-$P(X\geq t)=\mathbb{E}[\mathbf 1\{X\geq t\}]\leq\mathbb{E}[g(X)]$. Markov's
-inequality chooses the linear majorant $g(x)=x/t$ for a nonnegative $X$, while
-Chebyshev's chooses the quadratic $g(x)=(x/t)^2$ (applied to the centered
-deviation $X-\mu$). Now notice that for any $\lambda>0$, the exponential
-$e^{\lambda(x-t)}$ also lies above the indicator across the entire real line.
-Panel (a) of :numref:`fig_mdl-conc-majorants` compares all three majorants for a
-nonnegative $X$. Since the bound is simply the average of $g(X)$, what determines
-its tightness is how small $g$ stays where the probability mass of $X$ actually
-sits.
+为看清如何使用高阶矩，考察马尔可夫不等式与切比雪夫不等式的共同点。假设函数 $g$ 处处位于示性函数 $\mathbf 1\{x\geq t\}$ 之上，即示性函数的一个*强函数*（majorant）。取期望立即得到
+$P(X\geq t)=\mathbb{E}[\mathbf 1\{X\geq t\}]\leq\mathbb{E}[g(X)]$。马尔可夫不等式对非负 $X$ 选取线性强函数 $g(x)=x/t$，而切比雪夫选取二次函数 $g(x)=(x/t)^2$（作用于中心化偏差 $X-\mu$）。现在注意，对任意 $\lambda>0$，指数函数 $e^{\lambda(x-t)}$ 也在整条实轴上都位于示性函数之上。:numref:`fig_mdl-conc-majorants` 的 (a) 面板对非负 $X$ 比较了这三种强函数。由于界不过是 $g(X)$ 的平均，决定其紧致程度的是：在 $X$ 的概率质量实际所在之处，$g$ 能保持多小。
 
-![A tail bound is the expectation of a function lying above the indicator. (a) For a threshold $t=2$, the indicator $\mathbf{1}\{x\geq t\}$ (black) and three functions above it: Markov's $x/t$, Chebyshev's $(x/t)^2$, and Chernoff's $e^{\lambda(x-t)}$ with $\lambda=1.5$. The shaded bump marks where the mass of $X$ sits; each bound is the average of its function under that mass, and raising $\lambda$ makes the exponential small there. (b) The Chernoff exponent $-\lambda nt+n\lambda^2/8$ for the mean of $n=100$ fair coins at $t=0.1$. Every $\lambda>0$ gives a valid bound; the best, at the minimum $\lambda=4t$ of the parabola, is $e^{-2}$.](../img/mdl-prob-conc-majorants.svg)
+![尾界是位于示性函数之上的函数的期望。(a) 对阈值 $t=2$，示性函数 $\mathbf{1}\{x\geq t\}$（黑色）及其上方的三个函数：马尔可夫的 $x/t$、切比雪夫的 $(x/t)^2$，以及 $\lambda=1.5$ 时 Chernoff 的 $e^{\lambda(x-t)}$。阴影凸起标出 $X$ 的质量所在；每个界都是其函数在该质量下的平均，增大 $\lambda$ 会使其在此处变小。(b) $n=100$ 枚公平硬币之均值在 $t=0.1$ 时的 Chernoff 指数 $-\lambda nt+n\lambda^2/8$。每个 $\lambda>0$ 都给出有效界；最好的一个（在抛物线的极小点 $\lambda=4t$ 处）为 $e^{-2}$。](../img/mdl-prob-conc-majorants.svg)
 :label:`fig_mdl-conc-majorants`
 
-The expectation of this exponential has a standard name. The *moment generating
-function* (MGF) of $X$ is $\mathbb{E}[e^{\lambda X}]$, viewed as a function of
-$\lambda$ wherever the expectation is finite. For a fair coin centered at zero,
-$Z\in\{-\tfrac12,\tfrac12\}$, it is simply
-$\tfrac12(e^{\lambda/2}+e^{-\lambda/2})=\cosh(\lambda/2)$. The MGF is finite for
-every $\lambda$ whenever $X$ is bounded, but it is infinite for every
-$\lambda>0$ when the right tail decays only polynomially, as with a Student-$t$
-variable; for such heavy-tailed variables, the exponential method below does not
-apply.
+这个指数的期望有一个标准名字。$X$ 的*矩母函数*（MGF）是 $\mathbb{E}[e^{\lambda X}]$，把它视为 $\lambda$ 的函数，在期望有限处有定义。对以零为中心的公平硬币，$Z\in\{-\tfrac12,\tfrac12\}$，它不过是
+$\tfrac12(e^{\lambda/2}+e^{-\lambda/2})=\cosh(\lambda/2)$。只要 $X$ 有界，MGF 对每个 $\lambda$ 都有限；而当右尾只多项式衰减时，例如 Student-$t$ 变量，它对每个 $\lambda>0$ 都无限；对这类重尾变量，下面的指数方法不适用。
 
-Applying Markov's inequality to the nonnegative random variable $e^{\lambda X}$
-gives the bound in one line. Because $x\mapsto e^{\lambda x}$ is strictly
-increasing for $\lambda>0$, the event $\{X\geq t\}$ is identical to
-$\{e^{\lambda X}\geq e^{\lambda t}\}$, so
+对非负随机变量 $e^{\lambda X}$ 应用马尔可夫不等式，一行就得到该界。因为 $x\mapsto e^{\lambda x}$ 在 $\lambda>0$ 时严格递增，事件 $\{X\geq t\}$ 与 $\{e^{\lambda X}\geq e^{\lambda t}\}$ 相同，所以
 
 $$
 P(X \geq t)
@@ -209,50 +117,28 @@ P(X \geq t) \leq \inf_{\lambda > 0}\, e^{-\lambda t}\,
 $$
 :eqlabel:`eq_mdl-chernoff`
 
-Every choice of $\lambda>0$ yields a valid upper bound; taking the infimum
-simply keeps the tightest one. This two-step recipe is the *Chernoff method*.
+每个 $\lambda>0$ 的选择都给出有效上界；取下确界只是保留最紧的一个。这一两步配方就是 *Chernoff 方法*。
 
-There is a second, equally decisive reason why the exponential is the right
-majorant. When $S=X_1+\cdots+X_n$ is a sum of independent random variables,
-$e^{\lambda S}=\prod_{i=1}^n e^{\lambda X_i}$ becomes a product of independent
-factors, and the expectation of a product of independent variables is the
-product of their expectations:
+指数函数是正确的强函数还有第二个同样决定性的理由。当 $S=X_1+\cdots+X_n$ 是独立随机变量之和时，$e^{\lambda S}=\prod_{i=1}^n e^{\lambda X_i}$ 变成独立因子之积，而独立变量之积的期望等于它们期望之积：
 
 $$
 \mathbb{E}\bigl[e^{\lambda S}\bigr]=\prod_{i=1}^n\mathbb{E}\bigl[e^{\lambda X_i}\bigr].
 $$
 
-Thus the moment generating function of a sum factorizes into the product of the
-MGFs of its terms, so the logarithm of the Chernoff bound splits into a sum of
-$n$ pieces and scales linearly with $n$. No polynomial majorant enjoys this
-property: $\mathbb{E}[S^4]$ does not factor into a product of fourth moments.
-All that remains is to bound the MGF of a single summand.
+于是和的矩母函数分解为其各项 MGF 之积，因此 Chernoff 界的对数分裂为 $n$ 项之和并随 $n$ 线性缩放。任何多项式强函数都不具备这一性质：$\mathbb{E}[S^4]$ 不会分解为四阶矩之积。剩下的只是界住单个被加项的 MGF。
 
-### The Fair Coin
+### 公平硬币
 
-Let us work through the fair coin all the way to the end, since this simplest
-case already contains every step of the general proof. A centered flip
-$Z=X-\tfrac12$ takes the values $\pm\tfrac12$ with equal probability, so its MGF
-is $\mathbb{E}[e^{\lambda Z}]=\cosh(\lambda/2)$. Comparing the Taylor series of
-$\cosh u$ and $e^{u^2/2}$ term by term gives
+让我们把公平硬币一路算到底，因为这个最简单的情形已经包含了通用证明的每一步。中心化抛掷 $Z=X-\tfrac12$ 以等概率取值 $\pm\tfrac12$，故其 MGF 为 $\mathbb{E}[e^{\lambda Z}]=\cosh(\lambda/2)$。逐项比较 $\cosh u$ 与 $e^{u^2/2}$ 的泰勒级数得到
 
 $$
 \cosh u=\sum_{k\geq0}\frac{u^{2k}}{(2k)!}
 \leq\sum_{k\geq0}\frac{(u^2/2)^k}{k!}=e^{u^2/2},
 $$
 
-because $(2k)!\geq2\cdot4\cdots(2k)=2^kk!$: the even factors of $(2k)!$ alone
-already produce $2^kk!$, and every odd factor is at least $1$. Setting
-$u=\lambda/2$, we see that a single centered flip satisfies
-$\mathbb{E}[e^{\lambda Z}]\leq e^{\lambda^2/8}$ for every $\lambda$. By
-comparison, a Gaussian $\mathcal N(0,\sigma^2)$ has
-$\mathbb{E}[e^{\lambda X}]=e^{\lambda^2\sigma^2/2}$ (found by completing the
-square in the integral), so a centered coin's MGF is never larger than that of a
-Gaussian with standard deviation $\tfrac12$.
+因为 $(2k)!\geq2\cdot4\cdots(2k)=2^kk!$：单是 $(2k)!$ 的偶数因子就已产生 $2^kk!$，而每个奇数因子至少为 $1$。令 $u=\lambda/2$，我们看到单次中心化抛掷对每个 $\lambda$ 都满足 $\mathbb{E}[e^{\lambda Z}]\leq e^{\lambda^2/8}$。作为比较，高斯 $\mathcal N(0,\sigma^2)$ 有 $\mathbb{E}[e^{\lambda X}]=e^{\lambda^2\sigma^2/2}$（在积分中配方可得），因此中心化硬币的 MGF 永远不大于标准差为 $\tfrac12$ 的高斯的 MGF。
 
-Now consider $n$ independent flips. The event $\hat p-\tfrac12\geq t$ is the
-same as $\sum_{i=1}^n Z_i\geq nt$, so the Chernoff method and the product rule
-give
+现在考虑 $n$ 次独立抛掷。事件 $\hat p-\tfrac12\geq t$ 与 $\sum_{i=1}^n Z_i\geq nt$ 相同，故 Chernoff 方法与乘积法则给出
 
 $$
 P\bigl(\hat p-\tfrac12\geq t\bigr)
@@ -260,81 +146,44 @@ P\bigl(\hat p-\tfrac12\geq t\bigr)
 \leq\exp\Bigl(-\lambda nt+\frac{n\lambda^2}{8}\Bigr).
 $$
 
-The exponent is a simple parabola in $\lambda$. Panel (b) of
-:numref:`fig_mdl-conc-majorants` plots it for $n=100$ and $t=0.1$, where it
-equals $-10\lambda+12.5\lambda^2$. Any $\lambda>0$ gives a valid bound, for
-example $e^{-0.875}\approx0.42$ at $\lambda=0.1$. The tightest bound sits at the
-vertex of the parabola, $\lambda=4t$, where the exponent simplifies to
-$-4nt^2+2nt^2=-2nt^2$. By symmetry the lower tail obeys the same bound, and
-adding the two tails yields
+该指数是 $\lambda$ 的简单抛物线。:numref:`fig_mdl-conc-majorants` 的 (b) 面板在 $n=100$、$t=0.1$ 时画出它，那里它等于 $-10\lambda+12.5\lambda^2$。任何 $\lambda>0$ 都给出有效界，例如 $\lambda=0.1$ 时的 $e^{-0.875}\approx0.42$。最紧的界位于抛物线顶点 $\lambda=4t$，那里指数简化为 $-4nt^2+2nt^2=-2nt^2$。由对称性，下尾服从同样的界，把两个尾部相加得到
 
 $$
 P\bigl(|\hat p-\tfrac12|\geq t\bigr)\leq2e^{-2nt^2}.
 $$
 
-The probability of straying by $t$ now decays exponentially in $nt^2$. At
-$n=100$ and $t=0.1$ this gives $2e^{-2}\approx0.27$, and at $n=1{,}000$ it drops
-to $2e^{-20}\approx4.1\times10^{-9}$, a dramatic improvement over Chebyshev's
-$0.025$.
+偏离 $t$ 的概率现在随 $nt^2$ 指数衰减。在 $n=100$、$t=0.1$ 时这给出 $2e^{-2}\approx0.27$，而在 $n=1{,}000$ 时它降到 $2e^{-20}\approx4.1\times10^{-9}$，相比切比雪夫的 $0.025$ 是巨大的改进。
 
-Why does the exponential majorant work so well? At the threshold $S=nt$, the
-function $e^{\lambda(S-nt)}$ equals $1$, while at the mean $S=0$, where almost
-all the probability mass sits, it shrinks to $e^{-\lambda nt}$, exponentially
-small in $n$. What prevents us from pushing $\lambda$ to infinity is that the
-function grows steeply for $S>0$, so upward fluctuations carry disproportionate
-weight. The product of the MGFs, bounded by $e^{n\lambda^2/8}$, measures that
-penalty, and the optimal $\lambda=4t$ strikes the exact balance between the two.
+为什么指数强函数如此有效？在阈值 $S=nt$ 处，函数 $e^{\lambda(S-nt)}$ 等于 $1$，而在均值 $S=0$ 处——几乎全部概率质量所在之处——它缩小到 $e^{-\lambda nt}$，在 $n$ 上指数式地小。阻止我们把 $\lambda$ 推到无穷的是：函数在 $S>0$ 时增长陡峭，因此向上的涨落带有不成比例的权重。MGF 之积被 $e^{n\lambda^2/8}$ 界住，度量了这一惩罚，而最优的 $\lambda=4t$ 恰好在两者之间取得平衡。
 
-Notice that the entire derivation relied on just one property of the coin: the
-MGF of a centered flip is bounded by $e^{\lambda^2/8}$, the MGF of a Gaussian
-with standard deviation $\tfrac12$, which is half the coin's range. Hoeffding's
-lemma generalizes this single step, showing that *every* random variable
-confined to an interval $[a,b]$ obeys the same bound with $(b-a)/2$ in place of
-$\tfrac12$.
+注意整个推导只依赖硬币的一个性质：中心化抛掷的 MGF 被 $e^{\lambda^2/8}$ 界住，即标准差为 $\tfrac12$（硬币极差的一半）的高斯的 MGF。Hoeffding 引理推广了这一单步，证明*每个*局限于区间 $[a,b]$ 的随机变量都以 $(b-a)/2$ 代替 $\tfrac12$ 服从同样的界。
 
-### Hoeffding's Lemma and Hoeffding's Inequality
+### Hoeffding 引理与 Hoeffding 不等式
 
-A test-set loss is rarely a fair coin. An error rate of 8.3% behaves like a
-heavily biased coin, and a clipped loss takes a continuum of values rather than
-just $0$ and $1$. We would like the fair coin's exponential bound to hold for
-*any* bounded random variable. The lemma that delivers this is the main
-technical step of the section, and its proof rests on one elementary fact about
-variances.
+测试集损失很少是公平硬币。8.3% 的错误率表现得像一枚严重偏斜的硬币，而截断损失取连续值而非只有 $0$ 与 $1$。我们希望公平硬币的指数界对*任意*有界随机变量都成立。给出这一结果的引理是本节的主要技术步骤，其证明依赖一个关于方差的初等事实。
 
-**Proposition (variance of a bounded variable).** *If $Y$ takes values in
-$[a,b]$, then $\textrm{Var}(Y)\leq(b-a)^2/4$, with equality when $Y$ takes
-the values $a$ and $b$ with probability $\tfrac12$ each.*
+**命题（有界变量的方差）。** *若 $Y$ 取值于 $[a,b]$，则 $\textrm{Var}(Y)\leq(b-a)^2/4$，当 $Y$ 以各 $\tfrac12$ 的概率取 $a$ 与 $b$ 时取等号。*
 
-**Proof.** The mean minimizes the expected squared deviation, since
-$\mathbb{E}[(Y-c)^2]=\textrm{Var}(Y)+(\mathbb{E}[Y]-c)^2$ for every choice of
-center $c$. Taking $c=(a+b)/2$, every point of $[a,b]$ lies within $(b-a)/2$ of
-the midpoint, so
+**证明。** 均值最小化期望平方偏差，因为对任意中心 $c$ 的选择有
+$\mathbb{E}[(Y-c)^2]=\textrm{Var}(Y)+(\mathbb{E}[Y]-c)^2$。取 $c=(a+b)/2$，$[a,b]$ 中每一点都在中点 $(b-a)/2$ 的范围之内，所以
 
 $$
 \textrm{Var}(Y)\leq\mathbb{E}\Bigl[\Bigl(Y-\frac{a+b}{2}\Bigr)^2\Bigr]
 \leq\Bigl(\frac{b-a}{2}\Bigr)^2.
 $$
 
-Both inequalities become equalities when $Y$ places equal mass at the two
-endpoints $a$ and $b$. $\blacksquare$
+当 $Y$ 在两个端点 $a$ 与 $b$ 处放置相等质量时，两个不等式都取等号。$\blacksquare$
 
-The fair coin on $[0,1]$ is precisely this extreme case, with variance
-$\tfrac14$. With this variance bound in hand, we can prove Hoeffding's lemma.
+$[0,1]$ 上的公平硬币正是这一极端情形，方差为 $\tfrac14$。有了这一方差界，我们就能证明 Hoeffding 引理。
 
-**Proposition (Hoeffding's lemma).** *Let $X$ be a random variable with
-$\mathbb{E}[X]=0$ taking values in $[a,b]$. Then for every
-$\lambda\in\mathbb{R}$,*
+**命题（Hoeffding 引理）。** *设 $X$ 是满足 $\mathbb{E}[X]=0$、取值于 $[a,b]$ 的随机变量。则对每个 $\lambda\in\mathbb{R}$，*
 
 $$
 \mathbb{E}\bigl[e^{\lambda X}\bigr] \leq \exp\!\left(\frac{\lambda^2 (b-a)^2}{8}\right).
 $$
 :eqlabel:`eq_mdl-hoeffding-lemma`
 
-**Proof.** We want to show that the log-MGF
-$\psi(\lambda)=\log\mathbb{E}[e^{\lambda X}]$ grows no faster than the
-parabola $\lambda^2(b-a)^2/8$. Because $X$ is bounded, $\psi$ is finite and
-smooth everywhere, allowing us to differentiate under the expectation. At
-$\lambda=0$, we have $\psi(0)=\log 1=0$ and
+**证明。** 我们要证明对数 MGF $\psi(\lambda)=\log\mathbb{E}[e^{\lambda X}]$ 的增长不快于抛物线 $\lambda^2(b-a)^2/8$。由于 $X$ 有界，$\psi$ 处处有限且光滑，允许我们在期望下求导。在 $\lambda=0$ 处，$\psi(0)=\log 1=0$，且
 
 $$
 \psi'(\lambda) = \frac{\mathbb{E}[X e^{\lambda X}]}{\mathbb{E}[e^{\lambda X}]},
@@ -342,11 +191,7 @@ $$
 \psi'(0) = \mathbb{E}[X] = 0 .
 $$
 
-Just as for the log-partition function of an exponential family
-(:numref:`sec_mdl-exponential-family`), the second derivative of $\psi$ is a
-variance. Define the *tilted* distribution $q_\lambda$ by reweighting the
-distribution of $X$ by $e^{\lambda x}$ and normalizing. Under $q_\lambda$,
-$\psi'(\lambda)$ is the mean of $X$, and differentiating once more gives
+正如指数族的对数配分函数（:numref:`sec_mdl-exponential-family`），$\psi$ 的二阶导数是方差。用 $e^{\lambda x}$ 重新加权 $X$ 的分布并归一化，定义*倾斜*分布 $q_\lambda$。在 $q_\lambda$ 下，$\psi'(\lambda)$ 是 $X$ 的均值，再求一次导得到
 
 $$
 \psi''(\lambda)
@@ -355,11 +200,7 @@ $$
  = \textrm{Var}_{q_\lambda}(X).
 $$
 
-Crucially, exponential tilting only reweights points; it never moves mass
-outside $[a,b]$. Our variance bound therefore holds for $q_\lambda$ at every
-$\lambda$, giving $\psi''(\lambda)\leq(b-a)^2/4$. Taylor's theorem with the
-Lagrange remainder now finishes the proof: for some $\xi$ between $0$ and
-$\lambda$,
+关键在于，指数倾斜只重新加权各点，从不把质量移到 $[a,b]$ 之外。因此我们的方差界对每个 $\lambda$ 都适用于 $q_\lambda$，给出 $\psi''(\lambda)\leq(b-a)^2/4$。带 Lagrange 余项的泰勒定理现在完成证明：对某个介于 $0$ 与 $\lambda$ 之间的 $\xi$，
 
 $$
 \psi(\lambda)
@@ -367,19 +208,13 @@ $$
  \leq \frac{\lambda^2 (b-a)^2}{8},
 $$
 
-and exponentiating both sides yields :eqref:`eq_mdl-hoeffding-lemma`.
+对两边取指数即得 :eqref:`eq_mdl-hoeffding-lemma`。
 $\blacksquare$
 
-In words, any bounded, centered random variable has a moment generating function
-no larger than that of a Gaussian with standard deviation $(b-a)/2$. For a
-centered coin, $b-a=1$, so the lemma immediately recovers the bound
-$\cosh(\lambda/2)\leq e^{\lambda^2/8}$ that we proved by Taylor series. With
-that single ingredient in place, our coin proof carries over verbatim to any
-average of independent bounded variables.
+用文字说，任何有界中心化随机变量的矩母函数都不大于标准差为 $(b-a)/2$ 的高斯的矩母函数。对中心化硬币，$b-a=1$，故该引理立即恢复我们用泰勒级数证明的界
+$\cosh(\lambda/2)\leq e^{\lambda^2/8}$。有了这唯一成分，我们的硬币证明可逐字搬到任何独立有界变量的平均上。
 
-**Proposition (Hoeffding's inequality).** *Let $X_1,\ldots,X_n$ be
-independent random variables with $X_i\in[a,b]$, and let
-$\bar X = \frac1n\sum_i X_i$. Then for every $t>0$,*
+**命题（Hoeffding 不等式）。** *设 $X_1,\ldots,X_n$ 是独立随机变量，$X_i\in[a,b]$，并令 $\bar X = \frac1n\sum_i X_i$。则对每个 $t>0$，*
 
 $$
 P\bigl(|\bar X - \mathbb{E}[\bar X]| \geq t\bigr)
@@ -387,10 +222,7 @@ P\bigl(|\bar X - \mathbb{E}[\bar X]| \geq t\bigr)
 $$
 :eqlabel:`eq_mdl-hoeffding`
 
-**Proof.** Let $Z_i = X_i - \mathbb{E}[X_i]$. Each $Z_i$ has mean zero and lies
-in an interval of length $b-a$, so Hoeffding's lemma applies to every term. For
-any $\lambda>0$, the Chernoff method :eqref:`eq_mdl-chernoff` and the product
-rule give
+**证明。** 令 $Z_i = X_i - \mathbb{E}[X_i]$。每个 $Z_i$ 均值为零且位于长度为 $b-a$ 的区间内，故 Hoeffding 引理适用于每一项。对任意 $\lambda>0$，Chernoff 方法 :eqref:`eq_mdl-chernoff` 与乘积法则给出
 
 $$
 \begin{aligned}
@@ -401,24 +233,13 @@ P(\bar X - \mathbb{E}[\bar X] \geq t)
 \end{aligned}
 $$
 
-This is the same parabola we minimized for the coin, with $(b-a)^2$ in place of
-$1$. Its minimum occurs at $\lambda = 4t/(b-a)^2$, where the exponent equals
-$-2nt^2/(b-a)^2$. Applying the same argument to $-Z_i$ bounds the lower tail by
-the same quantity, and adding the two tails produces the factor of $2$.
+这就是我们为硬币最小化的同一条抛物线，只是以 $(b-a)^2$ 代替 $1$。其极小出现在 $\lambda = 4t/(b-a)^2$，那里指数等于 $-2nt^2/(b-a)^2$。对 $-Z_i$ 应用同样的论证，用同一量界住下尾，把两个尾部相加便产生因子 $2$。
 $\blacksquare$
 
-Thus the sample mean of $n$ independent bounded variables strays from its
-expectation by $t$ with a probability that decays exponentially in $nt^2$,
-where $t$ is measured in units of the range $b-a$. Notice what the bound does
-*not* require: no Gaussianity, no variance estimate, and no asymptotic limit. It
-asks only for boundedness and independence, and it holds at every finite $n$.
-Independence, however, is a genuine requirement: the bound does not apply to
-the correlated samples of a Markov chain.
+于是 $n$ 个独立有界变量的样本均值以 $t$ 偏离其期望的概率随 $nt^2$ 指数衰减，其中 $t$ 以极差 $b-a$ 为单位度量。注意该界*不*要求什么：不要求高斯性，不要求方差估计，也不要求渐近极限。它只要求有界性与独立性，并且在每个有限 $n$ 下成立。然而独立性是真正的要求：该界不适用于马尔可夫链的相关样本。
 
-Look back at the proof and you will notice we never actually needed all the
-intervals to have the same length. If the independent centered variables satisfy
-$Y_i\in[a_i,b_i]$, the product of Hoeffding's lemma bounds replaces $n(b-a)^2$
-by $\sum_i(b_i-a_i)^2$, and the same quadratic minimization gives
+回看证明，你会注意到我们其实从未需要所有区间长度相同。若独立中心化变量满足
+$Y_i\in[a_i,b_i]$，Hoeffding 引理界之积把 $n(b-a)^2$ 换成 $\sum_i(b_i-a_i)^2$，同样的二次最小化给出
 
 $$
 P\Bigl(\Bigl|\sum_iY_i\Bigr|\geq s\Bigr)
@@ -426,20 +247,12 @@ P\Bigl(\Bigl|\sum_iY_i\Bigr|\geq s\Bigr)
 $$
 :eqlabel:`eq_mdl-hoeffding-unequal`
 
-We will put this unequal-range version to work shortly when we analyze random
-directions in high dimensions.
+稍后分析高维随机方向时，我们将用到这个不等极差版本。
 
-Let us translate Hoeffding's inequality into a practical test-set size. For
-losses in $[0,1]$, we have $b-a=1$, so the failure probability is at most
-$\delta$ once $n\geq\log(2/\delta)/(2t^2)$. To estimate an error rate within
-$t=0.01$ with failure probability $\delta=0.05$, we need
-$n\geq\log 40/(2\cdot10^{-4})=18{,}444.4$, or $18{,}445$ test examples. This is
-the figure quoted in :numref:`chap_classification_generalization`, roughly twice
-the 9,604 examples suggested by the asymptotic Gaussian approximation.
+让我们把 Hoeffding 不等式翻译成实用的测试集大小。对 $[0,1]$ 中的损失，$b-a=1$，故一旦 $n\geq\log(2/\delta)/(2t^2)$，失败概率至多为 $\delta$。要在失败概率 $\delta=0.05$ 下把错误率估计到 $t=0.01$ 以内，我们需要
+$n\geq\log 40/(2\cdot10^{-4})=18{,}444.4$，即 $18{,}445$ 个测试样本。这就是 :numref:`chap_classification_generalization` 中引用的数字，约为渐近高斯近似所建议的 9,604 个样本的两倍。
 
-Equivalently, setting the right-hand side of :eqref:`eq_mdl-hoeffding` equal to
-$\delta$ and solving for $t$ gives the confidence-interval form used in
-practice: with probability at least $1-\delta$,
+等价地，令 :eqref:`eq_mdl-hoeffding` 的右端等于 $\delta$ 并解出 $t$，便得到实践中使用的置信区间形式：以至少 $1-\delta$ 的概率，
 
 $$
 \bigl|\bar X - \mathbb{E}[\bar X]\bigr|
@@ -447,30 +260,18 @@ $$
 $$
 :eqlabel:`eq_mdl-hoeffding-interval`
 
-Just like the Gaussian interval $\hat\mu\pm1.96\,\hat\sigma/\sqrt n$, the
-half-width shrinks at the $1/\sqrt n$ rate, but it comes with a strict
-finite-sample guarantee.
+正如高斯区间 $\hat\mu\pm1.96\,\hat\sigma/\sqrt n$，半宽以 $1/\sqrt n$ 的速率收缩，但它带有严格的有限样本保证。
 
-Returning to our classifier with 830 errors on 10,000 images at $\delta=0.05$,
-Hoeffding gives $\pm1.36\%$, compared with the Gaussian interval
-$\pm1.96\sqrt{0.083\cdot0.917/10^4}=\pm0.54\%$. The two differ only in their
-constants: Hoeffding replaces the empirical standard deviation $\hat\sigma=0.28$
-by its worst-case value $(b-a)/2=0.5$, and replaces the Gaussian quantile $1.96$
-by $\sqrt{2\log(2/\delta)}=2.72$, making the interval $2.5$ times wider. Whenever
-the actual spread of the data is much smaller than their range, Hoeffding is
-inevitably conservative, a gap that Bernstein's inequality will close below.
+回到我们的分类器，在 $\delta=0.05$ 时于 10,000 张图像上犯 830 个错误，Hoeffding 给出 $\pm1.36\%$，而高斯区间为
+$\pm1.96\sqrt{0.083\cdot0.917/10^4}=\pm0.54\%$。两者只在常数上不同：Hoeffding 把经验标准差 $\hat\sigma=0.28$ 换为其最坏情况值 $(b-a)/2=0.5$，并把高斯分位数 $1.96$ 换成 $\sqrt{2\log(2/\delta)}=2.72$，使区间宽了 $2.5$ 倍。只要数据的实际散布远小于其极差，Hoeffding 就不可避免地保守——这一差距将由下面的 Bernstein 不等式弥合。
 
-One might wonder whether the constant $\tfrac18$ in Hoeffding's lemma can be
-sharpened. It cannot: a variable placing probability $\tfrac12$ at each endpoint
-of $[a,b]$ attains $\tfrac18$ to second order in $\lambda$ (Exercise
-:exref:`ex_mdl-concentration-generalization-random-signs`).
+有人可能会问，Hoeffding 引理中的常数 $\tfrac18$ 能否改进。不能：一个在 $[a,b]$ 两端各放 $\tfrac12$ 概率的变量在 $\lambda$ 的二阶意义下达到 $\tfrac18$（习题
+:exref:`ex_mdl-concentration-generalization-random-signs`）。
 
-### The Fair Coin in Numbers
+### 公平硬币的数值结果
 :label:`subsec_mdl-tail-bounds-numerical`
 
-Let us see how close Hoeffding's bound $2e^{-2nt^2}$ comes to the exact tail of
-the fair coin at $t=0.1$. We print both alongside their ratio, and plot them
-together with Chebyshev's bound against $n$ on a logarithmic scale.
+让我们看看 Hoeffding 界 $2e^{-2nt^2}$ 在 $t=0.1$ 时与公平硬币精确尾部有多接近。我们打印两者及其比值，并把它们与切比雪夫界一起在对数尺度上对 $n$ 绘图。
 
 ```{.python .input #mdl-concentration-generalization-the-tail-race-in-code}
 print(f'{"n":>6} {"exact":>10} {"Hoeffding":>10} {"ratio":>8}')
@@ -486,38 +287,19 @@ d2l.plot(ns, [np.array([exact_tail(n, t) for n in ns]),
          legend=['exact', 'Chebyshev', 'Hoeffding'], yscale='log')
 ```
 
-At $n=10$ both bounds exceed $1$ and are uninformative. At $n=100$, Chebyshev's
-$0.25$ is actually a touch tighter than Hoeffding's $0.27$: at small sample
-sizes the leading constants decide, and Chebyshev benefits from knowing the
-exact variance $\tfrac14$. Once $n$ grows, however, the exponential rate takes
-over completely. Hoeffding stays within a factor of 15 of the exact tail at
-$n=1{,}000$ and within a factor of 57 at $n=5{,}000$.
+在 $n=10$ 时两个界都超过 $1$，没有信息量。在 $n=100$ 时，切比雪夫的 $0.25$ 实际上比 Hoeffding 的 $0.27$ 略紧：在小样本量下起决定作用的是首项常数，而切比雪夫得益于知道精确方差 $\tfrac14$。然而一旦 $n$ 增大，指数速率就完全占主导。Hoeffding 在 $n=1{,}000$ 时与精确尾部相差不超过 15 倍，在 $n=5{,}000$ 时不超过 57 倍。
 
-On the logarithmic plot, the exact tail and Hoeffding's bound trace nearly
-parallel straight lines. The logarithm of Hoeffding's bound drops by
-$2t^2=0.02$ per flip, while the exact tail drops by roughly $0.0201$ per flip.
-That sharper slope is the Kullback–Leibler divergence
-$D_{\textrm{KL}}(0.6\|0.5)=0.6\log1.2+0.4\log0.8$ between a biased coin with
-probability $0.6$ and a fair coin (:numref:`sec_mdl-divergences-distances`).
-Applying the Chernoff method with the exact MGF of a Bernoulli variable recovers
-this exact rate (Exercise :exref:`ex_mdl-concentration-generalization-chernoff-coins`).
+在对数图上，精确尾部与 Hoeffding 界几乎描出平行的直线。Hoeffding 界的对数每次抛掷下降 $2t^2=0.02$，而精确尾部每次抛掷下降约 $0.0201$。这一更陡的斜率就是概率为 $0.6$ 的偏斜硬币与公平硬币之间的 Kullback–Leibler 散度
+$D_{\textrm{KL}}(0.6\|0.5)=0.6\log1.2+0.4\log0.8$（:numref:`sec_mdl-divergences-distances`）。用 Bernoulli 变量的精确 MGF 应用 Chernoff 方法就能恢复这一精确速率（习题 :exref:`ex_mdl-concentration-generalization-chernoff-coins`）。
 
-Of course, when $n$ is tiny, no inequality can create evidence that is not
-there. Recall the coin from the chapter introduction that landed heads 9 times
-in 13 flips, a deviation of $t=2.5/13$ from $\tfrac12$. Hoeffding's bound on
-such a deviation is $2e^{-2\cdot13\cdot(2.5/13)^2}=2e^{-0.96}\approx0.77$,
-which rules out nothing. Even the exact two-sided binomial probability is
-$0.27$: thirteen flips simply cannot rule out a fair coin.
+当然，当 $n$ 很小时，任何不等式都无法造出并不存在的证据。回想章引言中的硬币，13 次抛掷中 9 次正面，偏离 $\tfrac12$ 达 $t=2.5/13$。Hoeffding 界对这种偏离为 $2e^{-2\cdot13\cdot(2.5/13)^2}=2e^{-0.96}\approx0.77$，什么也排除不了。就连精确的双侧二项概率也是 $0.27$：13 次抛掷根本无法排除公平硬币。
 
-### Sub-Gaussian and Sub-Exponential Variables
+### 次高斯与次指数变量
 
-Hoeffding's interval for our 8.3% classifier was 2.5 times wider than the
-Gaussian interval because it knows only the range of a 0/1 loss and ignores its
-small variance. *Bernstein's inequality* incorporates both.
+Hoeffding 对我们 8.3% 分类器的区间比高斯区间宽 2.5 倍，因为它只知道 0/1 损失的极差而忽略了它的小方差。*Bernstein 不等式*把两者都纳入。
 
-**Proposition (Bernstein's inequality).** *Let $X_1,\ldots,X_n$ be
-independent with $\textrm{Var}(X_i)\leq\sigma^2$ and
-$|X_i-\mathbb{E}[X_i]|\leq M$. Then for every $t>0$,*
+**命题（Bernstein 不等式）。** *设 $X_1,\ldots,X_n$ 独立，$\textrm{Var}(X_i)\leq\sigma^2$ 且
+$|X_i-\mathbb{E}[X_i]|\leq M$。则对每个 $t>0$，*
 
 $$
 P\bigl(|\bar X - \mathbb{E}[\bar X]| \geq t\bigr)
@@ -525,25 +307,12 @@ P\bigl(|\bar X - \mathbb{E}[\bar X]| \geq t\bigr)
 $$
 :eqlabel:`eq_mdl-bernstein`
 
-Once again, the proof is the Chernoff method
-:cite:`Boucheron.Lugosi.Massart.2013`, paired with an MGF bound that tracks both
-the variance and the range (worked out in Exercise
-:exref:`ex_mdl-concentration-generalization-bernstein`). Look at the two regimes
-in the denominator. When $t$ is small, $\sigma^2$ dominates $Mt/3$ and the bound
-behaves like a Gaussian tail with the *true* variance $\sigma^2$. When $t$ is
-large, the linear term $Mt/3$ takes over and the tail decays only exponentially
-in $t$ rather than as a Gaussian in $t^2$.
+证明同样是 Chernoff 方法
+:cite:`Boucheron.Lugosi.Massart.2013`，配上一个同时追踪方差与极差的 MGF 界（在习题
+:exref:`ex_mdl-concentration-generalization-bernstein` 中给出）。看分母中的两个区域。当 $t$ 小时，$\sigma^2$ 主导 $Mt/3$，界表现得像带有*真实*方差 $\sigma^2$ 的高斯尾。当 $t$ 大时，线性项 $Mt/3$ 占主导，尾部只随 $t$ 指数衰减，而不再是随 $t^2$ 的高斯衰减。
 
-How much does accounting for the variance help in practice? Consider a
-classifier with a 2% error rate on $n=10{,}000$ test examples: each 0/1 loss has
-variance $\sigma^2=0.02\cdot0.98$, while its centered deviation satisfies $M=1$.
-Setting the right-hand side of :eqref:`eq_mdl-bernstein` equal to $\delta$
-produces a quadratic equation in $t$, namely
-$nt^2/(2(\sigma^2+t/3))=\log(2/\delta)$. Below, we solve this quadratic at
-$\delta=0.05$ for both our 8.3% and 2% error rates alongside Hoeffding and the
-Gaussian interval, computing both the plug-in estimate (using the observed rate
-in the variance) and a fully guaranteed version that we explain right after the
-output.
+在实践中考虑方差有多大帮助？考虑一个在 $n=10{,}000$ 个测试样本上错误率为 2% 的分类器：每个 0/1 损失的方差为 $\sigma^2=0.02\cdot0.98$，而其中心化偏差满足 $M=1$。令 :eqref:`eq_mdl-bernstein` 的右端等于 $\delta$ 会产生关于 $t$ 的二次方程，即
+$nt^2/(2(\sigma^2+t/3))=\log(2/\delta)$。下面我们在 $\delta=0.05$ 时对这个二次方程求解，覆盖 8.3% 与 2% 两个错误率，并与 Hoeffding 和高斯区间并列，既计算代入估计（在方差中使用观测到的错误率），也计算一个完全有保证的版本——我们在输出之后立即说明它。
 
 ```{.python .input #mdl-concentration-generalization-sub-gaussian-and-sub-exponential-variables}
 def half_widths(p, n, delta=0.05, z=1.96):
@@ -558,8 +327,7 @@ def half_widths(p, n, delta=0.05, z=1.96):
     return hoeffding, plug_in, t, z * np.sqrt(p * (1 - p) / n)
 ```
 
-Evaluating `half_widths(p, 10000)` at both the $8.3\%$ and $2.0\%$ error rates
-compares the resulting 95% confidence half-widths across all four methods:
+在 $8.3\%$ 与 $2.0\%$ 两个错误率处求值 `half_widths(p, 10000)`，比较四种方法得到的 95% 置信半宽：
 
 ```{.python .input #mdl-concentration-generalization-sub-gaussian-and-sub-exponential-variables-1}
 for p in (0.083, 0.02):
@@ -569,32 +337,11 @@ for p in (0.083, 0.02):
           f'Gaussian ±{gauss:.2%}')
 ```
 
-At a 2% error rate, Bernstein's plug-in half-width shrinks to $\pm0.39\%$,
-compared with Hoeffding's $\pm1.36\%$: roughly three and a half times tighter,
-and within a factor of $1.4$ of the asymptotic Gaussian $\pm0.27\%$. At 8.3%
-error the improvement is smaller but still substantial, narrowing $\pm1.36\%$
-down to $\pm0.76\%$.
+在 2% 错误率下，Bernstein 的代入半宽收缩到 $\pm0.39\%$，而 Hoeffding 为 $\pm1.36\%$：约紧三倍半，与渐近高斯 $\pm0.27\%$ 相差不超过 $1.4$ 倍。在 8.3% 错误率下改进较小但仍可观，把 $\pm1.36\%$ 收窄到 $\pm0.76\%$。
 
-Strictly speaking, those two plug-in numbers ($\pm0.39\%$ and $\pm0.76\%$) are
-not yet true finite-sample guarantees. The code substituted the observed rate
-$\hat p$ into the variance $p(1-p)$, whereas Bernstein's inequality requires an
-upper bound on the *true* variance, the exact same plug-in objection we raised
-against the Gaussian interval. Fortunately, fixing this is inexpensive. Whenever
-the bound holds, the true error rate is at most $\hat p+t$, so we simply solve
-the same equation with the worst-case variance $(\hat p+t)(1-\hat p-t)$.
-Iterating this fixed-point equation (as the cell does) nudges the half-widths
-only slightly, to the fully guaranteed $\pm0.43\%$ and $\pm0.79\%$. This gives a
-sharp answer to our opening question: for the classifier with 830 errors on
-10,000 images, its true error rate lies within about $0.8\%$ of 8.3% with 95%
-confidence. Because practical models typically operate at error rates of a few
-percent, variance-aware bounds make a real difference.
+严格说来，这两个代入数字（$\pm0.39\%$ 与 $\pm0.76\%$）还不是真正的有限样本保证。代码把观测到的错误率 $\hat p$ 代入方差 $p(1-p)$，而 Bernstein 不等式要求对*真实*方差的上界，这正是我们对高斯区间提出的同一个代入质疑。幸运的是，修正它代价很小。只要该界成立，真实错误率至多为 $\hat p+t$，所以我们只需用最坏情况方差 $(\hat p+t)(1-\hat p-t)$ 求解同一方程。迭代这个不动点方程（如该单元所做）只把半宽稍稍推动，得到完全有保证的 $\pm0.43\%$ 与 $\pm0.79\%$。这为我们的开篇问题给出了尖锐答案：对在 10,000 张图像上犯 830 个错误的分类器，其真实错误率以 95% 置信度落在 8.3% 的约 $0.8\%$ 之内。由于实际模型的错误率通常只有几个百分点，考虑方差的界确实带来实质差别。
 
-Stepping back, Hoeffding's proof relied on just one property of the summands:
-their moment generating functions were bounded by that of a Gaussian. Naming
-this property lets us extend the same proof to unbounded random variables, and
-clarifies exactly where it stops working. A random variable $X$ is
-**sub-Gaussian** with *variance proxy* $\sigma^2$ if its centered MGF never
-exceeds that of $\mathcal N(0,\sigma^2)$:
+退一步看，Hoeffding 的证明只依赖被加项的一个性质：它们的矩母函数被高斯的矩母函数界住。给这一性质命名，使我们能把同一证明推广到无界随机变量，并清楚它在哪里失效。若随机变量 $X$ 的中心化 MGF 永不超过 $\mathcal N(0,\sigma^2)$ 的，则称它**次高斯**，*方差代理*为 $\sigma^2$：
 
 $$
 \mathbb{E}\bigl[e^{\lambda (X - \mathbb{E}[X])}\bigr] \leq \exp\!\left(\frac{\lambda^2\sigma^2}{2}\right)
@@ -602,42 +349,22 @@ $$
 $$
 :eqlabel:`eq_mdl-subgaussian`
 
-Any sub-Gaussian variable has tails at least as light as a Gaussian's: applying
-the Chernoff method with $\lambda=t/\sigma^2$ yields
-$P(|X-\mathbb{E}[X]|\geq t)\leq2e^{-t^2/(2\sigma^2)}$. Keep in mind that
-$\sigma^2$ here is a *proxy*, not necessarily the true variance. Comparing both
-sides of :eqref:`eq_mdl-subgaussian` to second order in $\lambda$ shows that the
-proxy is never smaller than $\textrm{Var}(X)$, and it can be far larger: a 0/1
-outcome with 2% error has variance $0.0196$, yet Hoeffding's lemma supplies the
-proxy $\tfrac14$, which is precisely why Hoeffding's interval was so wide.
+任何次高斯变量的尾部至少和高斯一样轻：用 $\lambda=t/\sigma^2$ 应用 Chernoff 方法得到
+$P(|X-\mathbb{E}[X]|\geq t)\leq2e^{-t^2/(2\sigma^2)}$。请记住这里 $\sigma^2$ 是一个*代理*，未必是真实方差。把 :eqref:`eq_mdl-subgaussian` 两边比较到 $\lambda$ 的二阶可见，代理从不小于 $\textrm{Var}(X)$，而且可能大得多：错误率 2% 的 0/1 结果方差为 $0.0196$，而 Hoeffding 引理给出的代理为 $\tfrac14$——这正是 Hoeffding 区间如此之宽的原因。
 
-Three standard families are sub-Gaussian. A Gaussian $\mathcal N(\mu,\sigma^2)$
-has proxy $\sigma^2$ with equality; any variable on $[a,b]$ has proxy
-$(b-a)^2/4$ by Hoeffding's lemma; and a uniform random sign $\xi\in\{-1,+1\}$
-has proxy $1$, since $\mathbb{E}[e^{\lambda\xi}]=\cosh\lambda\leq e^{\lambda^2/2}$
-by our earlier series comparison. Best of all, sub-Gaussianity is preserved by
-averaging: if $X_1,\ldots,X_n$ are independent with proxy $\sigma^2$, the
-product rule gives $\bar X$ the proxy $\sigma^2/n$, and therefore
-$P(|\bar X-\mathbb{E}\bar X|\geq t)\leq2e^{-nt^2/(2\sigma^2)}$.
+有三类标准分布是次高斯的。高斯 $\mathcal N(\mu,\sigma^2)$ 的代理为 $\sigma^2$ 且取等号；$[a,b]$ 上的任何变量由 Hoeffding 引理代理为 $(b-a)^2/4$；均匀随机符号 $\xi\in\{-1,+1\}$ 的代理为 $1$，因为由先前的级数比较 $\mathbb{E}[e^{\lambda\xi}]=\cosh\lambda\leq e^{\lambda^2/2}$。最好的是，次高斯性在平均下保持：若 $X_1,\ldots,X_n$ 独立且代理为 $\sigma^2$，乘积法则给 $\bar X$ 代理 $\sigma^2/n$，从而
+$P(|\bar X-\mathbb{E}\bar X|\geq t)\leq2e^{-nt^2/(2\sigma^2)}$。
 
-Not every well-behaved random variable is sub-Gaussian, however, and the very
-next quantity we need is not. The squared length of a Gaussian vector is a sum
-of squares of standard Gaussians, and for a single standard Gaussian $x$,
-completing the square gives
+然而并非每个性态良好的随机变量都是次高斯的，我们接下来恰好需要的那个量就不是。高斯向量的平方长度是标准高斯平方之和，而对单个标准高斯 $x$，配方得到
 
 $$
 \mathbb{E}\bigl[e^{\lambda(x^2-1)}\bigr]=\frac{e^{-\lambda}}{\sqrt{1-2\lambda}}
 \qquad\textrm{for }\lambda<\tfrac12,
 $$
 
-while the expectation diverges to infinity for every $\lambda\geq\tfrac12$.
-Because the MGF blows up at $\lambda=\tfrac12$, :eqref:`eq_mdl-subgaussian`
-cannot hold for $x^2$ at any variance proxy: its right tail decays like
-$e^{-t/2}$, too slowly for a Gaussian bound.
+而当 $\lambda\geq\tfrac12$ 时期望发散到无穷。由于 MGF 在 $\lambda=\tfrac12$ 处爆掉，:eqref:`eq_mdl-subgaussian` 对 $x^2$ 在任何方差代理下都不能成立：它的右尾像 $e^{-t/2}$ 那样衰减，对高斯型的界来说太慢。
 
-Even so, a Gaussian-shaped MGF bound *does* hold on a restricted window around
-$\lambda=0$. We say that a random variable $X$ is **sub-exponential** with
-parameters $(\nu,\alpha)$ if
+即便如此，在 $\lambda=0$ 附近的一个受限窗口内，*确实*有高斯形状的 MGF 界成立。若随机变量 $X$ 满足
 
 $$
 \mathbb{E}\bigl[e^{\lambda (X - \mathbb{E}[X])}\bigr] \leq \exp\!\left(\frac{\lambda^2\nu^2}{2}\right)
@@ -645,16 +372,11 @@ $$
 $$
 :eqlabel:`eq_mdl-subexponential`
 
-Here $\nu^2$ acts as a local variance proxy near $\lambda=0$, while $1/\alpha$
-sets the half-width of the admissible window, capping how large a $\lambda$ the
-Chernoff method may choose. In :numref:`subsec_mdl-thin-shell` we will see that
-$x^2$ is sub-exponential with $\nu=2$ and $\alpha=4$. When we apply the Chernoff
-method to an average of sub-exponential variables, the optimization naturally
-splits at the boundary of this window. You may skip the proof on a first
-reading; the next subsection uses only the statement.
+则称它是**次指数**的，参数为 $(\nu,\alpha)$。
 
-**Proposition (sub-exponential tail bound).** *Let $X_1,\ldots,X_n$ be
-independent and $(\nu,\alpha)$-sub-exponential. Then for every $t>0$,*
+这里 $\nu^2$ 充当 $\lambda=0$ 附近的局部方差代理，而 $1/\alpha$ 设定允许窗口的半宽，从而限制 Chernoff 方法可选用的 $\lambda$ 有多大。在 :numref:`subsec_mdl-thin-shell` 中我们将看到 $x^2$ 是次指数的，$\nu=2$、$\alpha=4$。当把 Chernoff 方法用于次指数变量的平均时，优化会自然地在这个窗口的边界处分裂。首次阅读可以跳过证明；下一小节只使用结论。
+
+**命题（次指数尾界）。** *设 $X_1,\ldots,X_n$ 独立且为 $(\nu,\alpha)$-次指数。则对每个 $t>0$，*
 
 $$
 P\bigl(|\bar X-\mathbb{E}[\bar X]|\geq t\bigr)
@@ -662,55 +384,31 @@ P\bigl(|\bar X-\mathbb{E}[\bar X]|\geq t\bigr)
 $$
 :eqlabel:`eq_mdl-subexponential-tail`
 
-**Proof.** For any $0<\lambda\leq1/\alpha$, the Chernoff method and the product
-rule bound $P(\bar X-\mathbb{E}[\bar X]\geq t)$ by
-$\exp(-\lambda nt+n\lambda^2\nu^2/2)$. When $t\leq\nu^2/\alpha$, the
-unconstrained minimizer $\lambda=t/\nu^2$ falls inside the window and yields
-$e^{-nt^2/(2\nu^2)}$. When $t>\nu^2/\alpha$, that minimizer lies outside the
-window, so we clamp $\lambda$ to the largest admissible value,
-$\lambda=1/\alpha$. The exponent becomes $-nt/\alpha+n\nu^2/(2\alpha^2)$, which
-is at most $-nt/\alpha+nt/(2\alpha)=-nt/(2\alpha)$ because $\nu^2/\alpha<t$.
-Combining both regimes gives an exponent of at most
-$-\tfrac n2\min(t^2/\nu^2,t/\alpha)$. The lower tail follows identically using
-$\lambda\in[-1/\alpha,0)$. $\blacksquare$
+**证明。** 对任意 $0<\lambda\leq1/\alpha$，Chernoff 方法与乘积法则把 $P(\bar X-\mathbb{E}[\bar X]\geq t)$ 界为
+$\exp(-\lambda nt+n\lambda^2\nu^2/2)$。当 $t\leq\nu^2/\alpha$ 时，无约束极小点 $\lambda=t/\nu^2$ 落在窗口内并给出
+$e^{-nt^2/(2\nu^2)}$。当 $t>\nu^2/\alpha$ 时，该极小点位于窗口外，故我们把 $\lambda$ 截到最大允许值
+$\lambda=1/\alpha$。指数变为 $-nt/\alpha+n\nu^2/(2\alpha^2)$；由于 $\nu^2/\alpha<t$，它至多为 $-nt/\alpha+nt/(2\alpha)=-nt/(2\alpha)$。合并两个区域，指数至多为
+$-\tfrac n2\min(t^2/\nu^2,t/\alpha)$。用 $\lambda\in[-1/\alpha,0)$ 同样可得下尾。$\blacksquare$
 
-The contrast with sub-Gaussian averages is now crystal clear. Averages of
-bounded or sub-Gaussian variables enjoy Gaussian-type tails $e^{-ct^2}$ at every
-scale. A sub-exponential average has that same Gaussian tail for moderate
-deviations below $\nu^2/\alpha$, and then transitions to a slower exponential
-tail $e^{-nt/(2\alpha)}$ farther out.
+与次高斯平均的对比现在一清二楚。有界或次高斯变量的平均在每个尺度上都享有高斯型尾部 $e^{-ct^2}$。次指数平均在低于 $\nu^2/\alpha$ 的中等偏离处有同样的高斯尾，而在更远处过渡到较慢的指数尾 $e^{-nt/(2\alpha)}$。
 
-## Probability in High Dimension
+## 高维概率
 
-Up to now, our bounds have protected a single sample average. Now consider a
-random vector in $\mathbb{R}^d$ with $d$ independent coordinates: both its
-squared length and its inner products with other vectors are sums over those $d$
-coordinates. Concentration inequalities therefore govern the geometry of
-high-dimensional space. If you are jumping in here, you only need two results
-from the first half of the section: the sub-exponential tail bound
-:eqref:`eq_mdl-subexponential-tail` for squared lengths, and the unequal-range
-Hoeffding bound :eqref:`eq_mdl-hoeffding-unequal` for inner products.
+到目前为止，我们的界保护的只是单个样本平均。现在考虑 $\mathbb{R}^d$ 中坐标为 $d$ 个独立的随机向量：它的平方长度以及它与其他向量的内积都是对这 $d$ 个坐标求和。因此集中不等式支配着高维空间的几何。如果你是直接跳到这里，只需本节前半部分的两个结果：用于平方长度的次指数尾界
+:eqref:`eq_mdl-subexponential-tail`，以及用于内积的不等极差
+Hoeffding 界 :eqref:`eq_mdl-hoeffding-unequal`。
 
-### The Thin Shell
+### 薄壳
 :label:`subsec_mdl-thin-shell`
 
-Draw a standard Gaussian vector $\mathbf x\sim\mathcal N(\mathbf 0,\mathbf
-I_{784})$, which has as many coordinates as a $28\times28$ image. Its
-probability density is highest at the origin. Surprisingly, however, the
-probability that $\mathbf x$ lands within distance 14 of the origin (half its
-typical length) is roughly $10^{-110}$, the chance that a sum of 784 squared
-standard Gaussians is at most 196. No sample you could ever draw on a computer
-will contain a point anywhere near the mode. Instead, a typical draw has norm
-$28.0\pm0.7$.
+抽取一个标准高斯向量 $\mathbf x\sim\mathcal N(\mathbf 0,\mathbf
+I_{784})$，它的坐标数与 $28\times28$ 图像一样多。其概率密度在原点最高。然而令人惊讶的是，$\mathbf x$ 落在距原点 14 以内（其典型长度的一半）的概率约为 $10^{-110}$，即 784 个标准高斯平方之和至多为 196 的概率。你在计算机上可能抽取的任何样本都不会包含靠近众数的点。相反，典型抽样的范数为 $28.0\pm0.7$。
 
-The explanation is that $\|\mathbf x\|^2=\sum_{i=1}^d x_i^2$ is a sum of $d$
-independent terms, each with mean $1$, so $\|\mathbf x\|^2/d$ is simply a sample
-mean. Because $x_i^2$ is unbounded, Hoeffding's inequality does not apply, but
-our sub-exponential bound handles it cleanly.
+解释是：$\|\mathbf x\|^2=\sum_{i=1}^d x_i^2$ 是 $d$ 个独立项之和，每项均值为 $1$，故 $\|\mathbf x\|^2/d$ 不过是一个样本均值。由于 $x_i^2$ 无界，Hoeffding 不等式不适用，但我们的次指数界能干净地处理它。
 
-**Proposition (norm concentration).** *Let
-$\mathbf x\sim\mathcal N(\mathbf 0,\mathbf I_d)$. For every
-$0<\varepsilon\leq 1$,*
+**命题（范数集中）。** *设
+$\mathbf x\sim\mathcal N(\mathbf 0,\mathbf I_d)$。对每个
+$0<\varepsilon\leq 1$，*
 
 $$
 P\!\left(\Bigl|\frac{\|\mathbf x\|}{\sqrt d} - 1\Bigr| \geq \varepsilon\right)
@@ -718,10 +416,7 @@ P\!\left(\Bigl|\frac{\|\mathbf x\|}{\sqrt d} - 1\Bigr| \geq \varepsilon\right)
 $$
 :eqlabel:`eq_mdl-norm-concentration`
 
-**Proof.** The argument proceeds in three short steps. First, a power-series
-comparison (Exercise :exref:`ex_mdl-concentration-generalization-chi-square-tail`)
-shows that the MGF of a centered square, $e^{-\lambda}/\sqrt{1-2\lambda}$,
-satisfies
+**证明。** 论证分三个简短步骤。第一，幂级数比较（习题 :exref:`ex_mdl-concentration-generalization-chi-square-tail`）表明中心化平方的 MGF $e^{-\lambda}/\sqrt{1-2\lambda}$ 满足
 
 $$
 \mathbb{E}\bigl[e^{\lambda (x_i^2 - 1)}\bigr] \leq e^{2\lambda^2}
@@ -729,9 +424,8 @@ $$
 $$
 :eqlabel:`eq_mdl-chi2-mgf`
 
-In the terminology of :eqref:`eq_mdl-subexponential`, $x_i^2$ is sub-exponential
-with $\nu=2$ and $\alpha=4$. Second, applying the sub-exponential tail bound
-:eqref:`eq_mdl-subexponential-tail` with $n=d$ and $t=\varepsilon$ gives
+用 :eqref:`eq_mdl-subexponential` 的术语，$x_i^2$ 是次指数的，$\nu=2$、$\alpha=4$。第二，取 $n=d$、$t=\varepsilon$ 应用次指数尾界
+:eqref:`eq_mdl-subexponential-tail` 得到
 
 $$
 P\Bigl(\Bigl|\frac{\|\mathbf x\|^2}{d}-1\Bigr|\geq\varepsilon\Bigr)
@@ -740,75 +434,39 @@ P\Bigl(\Bigl|\frac{\|\mathbf x\|^2}{d}-1\Bigr|\geq\varepsilon\Bigr)
 \qquad\textrm{for }\varepsilon\leq1.
 $$
 
-Third, we pass from the squared norm to the norm itself. Let
-$z=\|\mathbf x\|/\sqrt d\geq0$. Whenever $|z-1|\geq\varepsilon$, we also have
-$|z^2-1|=|z-1|\,(z+1)\geq\varepsilon$, since $z+1\geq1$. Thus the event for the
-norm is contained in the event for the squared norm and inherits its upper
-bound. $\blacksquare$
+第三，我们从平方范数过渡到范数本身。令
+$z=\|\mathbf x\|/\sqrt d\geq0$。只要 $|z-1|\geq\varepsilon$，由于 $z+1\geq1$，也有
+$|z^2-1|=|z-1|\,(z+1)\geq\varepsilon$。因此关于范数的事件包含在关于平方范数的事件中，并继承其界。$\blacksquare$
 
-In short, the probability that the length of a standard Gaussian vector misses
-$\sqrt d$ by a fixed fraction decays exponentially in the dimension $d$. Note
-that the restriction $\varepsilon\leq1$ is an artifact of bounding the *squared*
-norm, whose upper tail beyond $\varepsilon=1$ decays only exponentially as
-$e^{-d\varepsilon/8}$ (Exercise
-:exref:`ex_mdl-concentration-generalization-chi-square-tail`). The norm itself
-keeps a Gaussian tail at every scale: exceeding $(1+\varepsilon)\sqrt d$ forces
-the squared norm above $(1+2\varepsilon+\varepsilon^2)d$, whose probability is
-at most $e^{-d\min(s,s^2)/8}$ with $s=2\varepsilon+\varepsilon^2$; since
-$s\geq\varepsilon^2$ and $s^2\geq4\varepsilon^2$, this is at most
-$e^{-d\varepsilon^2/8}$.
+简言之，标准高斯向量的长度以固定比例错过 $\sqrt d$ 的概率随维数 $d$ 指数衰减。注意限制 $\varepsilon\leq1$ 是界住*平方*范数的产物，它在 $\varepsilon=1$ 之外的右尾只按 $e^{-d\varepsilon/8}$ 指数衰减（习题
+:exref:`ex_mdl-concentration-generalization-chi-square-tail`）。范数本身在每个尺度上都保持高斯尾：超过 $(1+\varepsilon)\sqrt d$ 迫使平方范数高于 $(1+2\varepsilon+\varepsilon^2)d$，其概率至多为 $e^{-d\min(s,s^2)/8}$，其中 $s=2\varepsilon+\varepsilon^2$；由于
+$s\geq\varepsilon^2$ 且 $s^2\geq4\varepsilon^2$，这至多为
+$e^{-d\varepsilon^2/8}$。
 
-How thick is this shell of typical norms? Since $\mathbb{E}[x^4]=3$, each
-coordinate square has $\textrm{Var}(x^2)=3-1=2$, giving
-$\textrm{Var}(\|\mathbf x\|^2)=2d$. Linearizing the square root around $d$ gives
-$\|\mathbf x\|\approx\sqrt d+(\|\mathbf x\|^2-d)/(2\sqrt d)$, so the standard
-deviation of $\|\mathbf x\|$ is approximately $\sqrt{2d}/(2\sqrt d)=1/\sqrt2
-\approx0.71$, independent of the dimension. Remarkably, a standard Gaussian in
-$\mathbb{R}^d$ concentrates on a thin shell of radius $\sqrt d$ whose thickness
-stays of order one no matter how large $d$ becomes.
+这个典型范数的壳有多厚？由于 $\mathbb{E}[x^4]=3$，每个坐标平方的 $\textrm{Var}(x^2)=3-1=2$，给出
+$\textrm{Var}(\|\mathbf x\|^2)=2d$。在 $d$ 附近线性化平方根得
+$\|\mathbf x\|\approx\sqrt d+(\|\mathbf x\|^2-d)/(2\sqrt d)$，故 $\|\mathbf x\|$ 的标准差约为 $\sqrt{2d}/(2\sqrt d)=1/\sqrt2
+\approx0.71$，与维数无关。值得注意的是，$\mathbb{R}^d$ 中的标准高斯集中在一个半径为 $\sqrt d$ 的薄壳上，其厚度无论 $d$ 多大都保持 1 的量级。
 
-Why does all the probability mass sit so far from the mode? The joint density
-$(2\pi)^{-d/2}e^{-\|\mathbf x\|^2/2}$ depends on $\mathbf x$ solely through its
-radius $r=\|\mathbf x\|$, while the surface area of a sphere of radius $r$ grows
-like $r^{d-1}$. Multiplying density by surface area, the distribution of the
-radius $\|\mathbf x\|$ is proportional to $r^{d-1}e^{-r^2/2}$. As $r$ grows, the
-volume factor $r^{d-1}$ explodes while the density $e^{-r^2/2}$ plummets; their
-product peaks where the derivative of $(d-1)\log r-r^2/2$ vanishes, namely at
-$r=\sqrt{d-1}$. Panel (a) of :numref:`fig_mdl-conc-shell` illustrates this
-competition between volume and density at $d=20$.
+为什么所有概率质量都离众数那么远？联合密度
+$(2\pi)^{-d/2}e^{-\|\mathbf x\|^2/2}$ 只通过半径 $r=\|\mathbf x\|$ 依赖 $\mathbf x$，而半径为 $r$ 的球面面积按 $r^{d-1}$ 增长。密度乘以表面积，半径 $\|\mathbf x\|$ 的分布正比于 $r^{d-1}e^{-r^2/2}$。随 $r$ 增大，体积因子 $r^{d-1}$ 爆炸而密度 $e^{-r^2/2}$ 骤降；二者之积在 $(d-1)\log r-r^2/2$ 的导数消失处达到峰值，即
+$r=\sqrt{d-1}$。:numref:`fig_mdl-conc-shell` 的 (a) 面板在 $d=20$ 时图示了体积与密度之间的这种竞争。
 
-At a typical point of norm $\sqrt d$, the pointwise density is $e^{-d/2}$ times
-its value at the origin (a tiny $10^{-170}$ when $d=784$), yet there is so much
-more surface area at radius $\sqrt d$ that virtually all the mass lives there.
-Panel (b) displays the exact density of
-$\|\mathbf x\|$ from $d=2$ to $d=512$: the peaks march outward like $\sqrt d$
-while their widths stay pinned near $1/\sqrt2$.
+在范数为 $\sqrt d$ 的典型点处，逐点密度是原点处值的 $e^{-d/2}$ 倍（当 $d=784$ 时是个微小的 $10^{-170}$），然而半径为 $\sqrt d$ 处的表面积大得多，以至于几乎全部质量都住在那里。(b) 面板显示 $d=2$ 到 $d=512$ 时 $\|\mathbf x\|$ 的精确密度：峰值像 $\sqrt d$ 那样向外推进，而宽度则固定在 $1/\sqrt2$ 附近。
 
-![The thin shell. (a) At $d=20$ the Gaussian density $e^{-r^2/2}$ falls with the radius $r$, the volume $r^{d-1}$ of the shell at radius $r$ grows, and their product, the density of $\|\mathbf{x}\|$, peaks at $\sqrt{d-1}$, far from the origin where the density is largest; each curve is scaled to maximum 1. (b) The exact density of $\|\mathbf{x}\|$ for $\mathbf{x}\sim\mathcal{N}(\mathbf{0},\mathbf{I}_d)$ and $d=2,8,32,128,512$. The centers move out like $\sqrt{d}$; the widths stay near $1/\sqrt{2}$.](../img/mdl-prob-conc-shell.svg)
+![薄壳。(a) 在 $d=20$ 时，高斯密度 $e^{-r^2/2}$ 随半径 $r$ 下降，半径为 $r$ 处壳的体积 $r^{d-1}$ 增长，二者之积即 $\|\mathbf{x}\|$ 的密度在 $\sqrt{d-1}$ 处达到峰值——远离密度最大的原点；每条曲线都缩放到最大值 1。(b) $\mathbf{x}\sim\mathcal{N}(\mathbf{0},\mathbf{I}_d)$ 且 $d=2,8,32,128,512$ 时 $\|\mathbf{x}\|$ 的精确密度。中心像 $\sqrt{d}$ 那样外移；宽度保持在 $1/\sqrt{2}$ 附近。](../img/mdl-prob-conc-shell.svg)
 :label:`fig_mdl-conc-shell`
 
-Notice that our bound captures the exponential scaling in $d$, though not the
-exact numerical value. A norm below 14 at $d=784$ corresponds to
-$\varepsilon=\tfrac12$, for which :eqref:`eq_mdl-norm-concentration` gives
-$2e^{-784/32}=2e^{-24.5}\approx5\times10^{-11}$, compared with the exact
-$10^{-110}$. The constant $8$ in the denominator is loose, but the qualitative
-conclusion, exponential decay in $d$, is right on target.
+注意我们的界抓住了对 $d$ 的指数缩放，尽管不是精确的数值。$d=784$ 时范数低于 14 对应
+$\varepsilon=\tfrac12$，:eqref:`eq_mdl-norm-concentration` 给出
+$2e^{-784/32}=2e^{-24.5}\approx5\times10^{-11}$，而精确值为 $10^{-110}$。分母中的常数 $8$ 是松的，但定性结论——随 $d$ 指数衰减——完全正确。
 
-### Near-Orthogonality of Random Directions
+### 随机方向的近似正交性
 
-In :numref:`sec_mdl-geometry-linear-algebraic-ops`, we saw that the cosine of
-the angle between a fixed unit vector and a random direction in $\mathbb{R}^d$
-has variance $1/d$. Paired with Chebyshev's inequality, that gave a weak tail of
-order $1/(d\varepsilon^2)$. Concentration sharpens this to an exponential tail,
-which in turn lets us count how many random directions can be simultaneously
-nearly orthogonal.
+在 :numref:`sec_mdl-geometry-linear-algebraic-ops` 中我们看到，固定单位向量与 $\mathbb{R}^d$ 中随机方向之间夹角的余弦方差为 $1/d$。配合切比雪夫不等式，这给出 $1/(d\varepsilon^2)$ 量级的弱尾。集中把这一点加强为指数尾，从而让我们能数出有多少随机方向可以同时近似正交。
 
-Random sign vectors provide the cleanest calculation. Fix any unit vector
-$\mathbf u$ and draw independent uniform signs $x_i\in\{-1,+1\}$. Each term
-$u_ix_i$ of the inner product $\langle\mathbf x,\mathbf u\rangle$ has mean zero
-and lies in $[-|u_i|,|u_i|]$, an interval of length $2|u_i|$. Substituting these
-ranges into our unequal-range Hoeffding bound :eqref:`eq_mdl-hoeffding-unequal`,
-the denominator becomes $4\sum_i u_i^2=4$, leaving
+随机符号向量给出最干净的计算。固定任意单位向量
+$\mathbf u$，抽取独立均匀符号 $x_i\in\{-1,+1\}$。内积 $\langle\mathbf x,\mathbf u\rangle$ 的每一项 $u_ix_i$ 均值为零，且位于 $[-|u_i|,|u_i|]$，即长度为 $2|u_i|$ 的区间。把这些极差代入我们的不等极差 Hoeffding 界 :eqref:`eq_mdl-hoeffding-unequal`，分母变为 $4\sum_i u_i^2=4$，留下
 
 $$
 P\bigl(|\langle\mathbf x,\mathbf u\rangle| \geq s\bigr)
@@ -816,51 +474,24 @@ P\bigl(|\langle\mathbf x,\mathbf u\rangle| \geq s\bigr)
 $$
 :eqlabel:`eq_mdl-inner-product-tail`
 
-The inner product of a random sign vector with any fixed unit vector stays of
-order one with a Gaussian tail, because the $\pm|u_i|$ contributions largely
-cancel. Meanwhile, the norm of $\mathbf x$ is $\sqrt d$. Setting
-$s=\varepsilon\sqrt d$ immediately gives
-$P(|\cos(\mathbf x,\mathbf u)|\geq\varepsilon)\leq2e^{-d\varepsilon^2/2}$. For a
-standard Gaussian vector $\mathbf x$, the same behavior holds: the inner product
-$\langle\mathbf x,\mathbf u\rangle$ is itself a standard Gaussian for every unit
-vector $\mathbf u$, so it obeys the exact same tail $2e^{-s^2/2}$, and the thin shell
-keeps $\|\mathbf x\|$ within a few percent of $\sqrt d$.
+随机符号向量与任意固定单位向量的内积以高斯尾保持在 1 的量级，因为 $\pm|u_i|$ 的贡献大体相消。与此同时，$\mathbf x$ 的范数为 $\sqrt d$。令
+$s=\varepsilon\sqrt d$ 立即得到
+$P(|\cos(\mathbf x,\mathbf u)|\geq\varepsilon)\leq2e^{-d\varepsilon^2/2}$。对标准高斯向量 $\mathbf x$，同样的行为成立：内积
+$\langle\mathbf x,\mathbf u\rangle$ 对每个单位向量 $\mathbf u$ 本身就是标准高斯，故服从完全相同的尾 $2e^{-s^2/2}$，而薄壳把 $\|\mathbf x\|$ 保持在 $\sqrt d$ 的几个百分点之内。
 
-With an exponential tail in hand, we can control *many* pairs at once using one
-extra tool: the *union bound*, which states that the probability that at least
-one of several events occurs is at most the sum of their individual
-probabilities, regardless of whether those events are independent. Take $m$
-independent random sign vectors. They form $m(m-1)/2<m^2/2$ distinct pairs, and
-any single pair has $|\cos|\geq\varepsilon$ with probability at most
-$2e^{-d\varepsilon^2/2}$. By the union bound, the probability that *any* pair
-exceeds $\varepsilon$ is at most $m^2e^{-d\varepsilon^2/2}$. Consequently, with
-probability at least $1-\delta$, all pairwise cosines stay below $\varepsilon$
-whenever $m\leq\sqrt\delta\,e^{d\varepsilon^2/4}$. In high dimensions, you can
-pack *exponentially* many nearly orthogonal vectors into $\mathbb{R}^d$.
+有了指数尾，我们就能用一个额外工具同时控制*许多*对：*并集界*，它指出若干事件中至少一个发生的概率至多为它们各自概率之和，无论这些事件是否独立。取 $m$ 个独立随机符号向量。它们构成 $m(m-1)/2<m^2/2$ 个不同的对，任何单个对满足 $|\cos|\geq\varepsilon$ 的概率至多为
+$2e^{-d\varepsilon^2/2}$。由并集界，*任何*对超过 $\varepsilon$ 的概率至多为 $m^2e^{-d\varepsilon^2/2}$。因此，只要 $m\leq\sqrt\delta\,e^{d\varepsilon^2/4}$，所有两两余弦以至少 $1-\delta$ 的概率保持在 $\varepsilon$ 以下。在高维空间中，你可以把*指数级多*的近似正交向量塞进 $\mathbb{R}^d$。
 
-Let us plug in $d=784$ and $\delta=0.05$. Even this loose bound guarantees
-roughly 570 directions with all pairwise $|\cos|<0.2$, and roughly $10^7$
-directions with all pairwise $|\cos|<0.3$. And those are worst-case guarantees
-over all pairs; a single typical pair has $|\cos|$ much smaller, around
-$\sqrt{2/(\pi d)}\approx0.028$, the mean absolute value of a Gaussian with
-standard deviation $1/\sqrt d$.
+让我们代入 $d=784$ 与 $\delta=0.05$。即便这个松界也保证约 570 个方向两两 $|\cos|<0.2$，以及约 $10^7$ 个方向两两 $|\cos|<0.3$。而这些都是对所有对的最坏情况保证；单个典型对的 $|\cos|$ 小得多，约为
+$\sqrt{2/(\pi d)}\approx0.028$，即标准差为 $1/\sqrt d$ 的高斯的平均绝对值。
 
-Of course, learned neural network embeddings are not independent random
-vectors, and that is precisely why this calculation is useful. At $d=784$, a
-cosine similarity of $0.3$ sits more than eight standard deviations
-($1/\sqrt{784}=0.036$) above what independent random directions produce. Random
-directions thus serve as the null model against which genuine geometric
-structure in trained embeddings is measured.
+当然，学到的神经网络嵌入并不是独立随机向量，而这正是这一计算有用的原因。在 $d=784$ 时，$0.3$ 的余弦相似度比独立随机方向产生的值高出八个以上标准差（$1/\sqrt{784}=0.036$）。因此随机方向充当零模型，用来度量训练后嵌入中真正的几何结构。
 
-### The Thin Shell in Numbers
+### 薄壳的数值结果
 :label:`subsec_mdl-measuring-shell`
 
-Because our theoretical bounds have loose constants, let us measure the true
-numbers directly. Our tangent-line argument predicts that the standard deviation
-of $\|\mathbf x\|$ stays near $1/\sqrt2\approx0.71$ at every dimension $d$,
-while the Gaussian approximation predicts a mean $|\cos|$ of
-$\sqrt{2/(\pi d)}$. Below, we draw 10,000 pairs of standard Gaussian vectors at
-$d=2,20,200,2000$ to test both predictions; notice that one row will not match.
+由于我们的理论界常数较松，让我们直接测量真实数字。我们的切线论证预测 $\|\mathbf x\|$ 的标准差在每个维数 $d$ 下都保持在 $1/\sqrt2\approx0.71$ 附近，而高斯近似预测平均 $|\cos|$ 为
+$\sqrt{2/(\pi d)}$。下面我们在 $d=2,20,200,2000$ 时抽取 10,000 对标准高斯向量来检验这两个预测；注意有一行会不匹配。
 
 ```{.python .input #mdl-distributions-multivariate-gaussian-1}
 for d in (2, 20, 200, 2000):
@@ -872,21 +503,10 @@ for d in (2, 20, 200, 2000):
           f' vs {np.sqrt(2 / (np.pi * d)):.4f}')
 ```
 
-As predicted, the standard deviation of the norm sits near $0.65$ at $d=2$ and
-settles right around $0.7$ thereafter, even as the norm itself climbs from
-roughly 1.3 to 45. The one row that does not match the asymptotic formula is
-$d=2$, where the mean $|\cos|$ is about $0.64$: in the plane, the angle between
-two isotropic vectors is uniform, giving $\mathbb{E}|\cos\theta|=2/\pi$, whereas
-$\sqrt{2/(\pi d)}$ is a high-dimensional approximation. From $d=20$ onward, the
-measured values (about $0.18$, $0.057$, and $0.018$) agree with the formula to
-within a few percent.
+正如所料，范数的标准差在 $d=2$ 时约为 $0.65$，此后稳定在 $0.7$ 左右，即便范数本身从约 1.3 攀升到 45。唯一不匹配渐近公式的一行是
+$d=2$，那里平均 $|\cos|$ 约为 $0.64$：在平面上，两个各向同性向量之间的夹角均匀分布，给出 $\mathbb{E}|\cos\theta|=2/\pi$，而 $\sqrt{2/(\pi d)}$ 是高维近似。从 $d=20$ 起，测量值（约 $0.18$、$0.057$ 与 $0.018$）与公式吻合到几个百分点以内。
 
-Two follow-up questions make the geometry even more vivid. First, what fraction
-of the probability mass lies within 10% of the typical norm, inside the shell
-$(1\pm0.1)\sqrt d$? Second, do Euclidean distances still separate nearby points
-from distant ones? To measure separation, we compute the *contrast* of a query
-point, $(d_{\max}-d_{\min})/d_{\min}$ across its distances to 200 random points,
-and report the median contrast over 100 queries.
+两个后续问题会让几何图像更加生动。第一，有多大比例的概率质量落在典型范数的 10% 以内，即壳 $(1\pm0.1)\sqrt d$ 中？第二，欧几里得距离还能把近点与远点区分开吗？为度量分离度，我们计算一个查询点的*对比度*，即它到 200 个随机点的距离上的 $(d_{\max}-d_{\min})/d_{\min}$，并报告 100 个查询上的中位对比度。
 
 ```{.python .input #mdl-concentration-generalization-measuring-the-shell}
 eps = 0.1
@@ -901,262 +521,145 @@ for d in (2, 20, 200, 2000):
           f'median contrast = {np.median(contrast):.3f}')
 ```
 
-At $d=2$, the 10% shell captures only about 15% of the mass; by $d=20$ it
-captures roughly 47%, and by $d=200$ roughly 95%. That 95% matches our
-tangent-line estimate: at $d=200$, the ratio $\|\mathbf x\|/\sqrt d$ has
-standard deviation $1/\sqrt{2d}=0.05$, so $\pm0.1$ spans two standard
-deviations on either side of the mean. By $d=2000$, all 10,000 draws land
-inside the shell. Meanwhile, the median distance contrast collapses from around
-30 at $d=2$ (fluctuating between roughly 25 and 40 from run to run) down to
-about 1.2, 0.27, and finally 0.08. At $d=2000$, for a typical query, the
-farthest of 200 random points is less than 10% farther away than the nearest.
+在 $d=2$ 时，10% 的壳只容纳约 15% 的质量；到 $d=20$ 时约 47%，到 $d=200$ 时约 95%。这个 95% 与我们的切线估计吻合：在 $d=200$ 时，比值 $\|\mathbf x\|/\sqrt d$ 的标准差为 $1/\sqrt{2d}=0.05$，故 $\pm0.1$ 跨均值两侧各两个标准差。到 $d=2000$ 时，全部 10,000 次抽样都落在壳内。与此同时，中位距离对比度从 $d=2$ 时的约 30（逐次运行在约 25 到 40 之间波动）坍缩到约 1.2、0.27，最后到 0.08。在 $d=2000$ 时，对典型查询，200 个随机点中最远的那个只比最近的那个远不到 10%。
 
-### Consequences for Deep Learning
+### 对深度学习的影响
 :label:`subsec_mdl-concentration-dl`
 
-Three standard practices in deep learning rest directly on this high-dimensional
-geometry.
+深度学习中的三项标准做法直接建立在这一高维几何之上。
 
-**Initialization.** LeCun initialization :cite:`LeCun.Bottou.Orr.ea.1998`
-samples the entries of a $d\times d$ weight matrix independently with variance
-$1/d$, and He initialization :cite:`He.Zhang.Ren.ea.2015` uses variance $2/d$
-for ReLU networks (:numref:`sec_numerical_stability`). The classical derivation
-of these scales works in expectation over all random draws of the weights: at
-LeCun's scale, each pre-activation $\langle\mathbf w,\mathbf x\rangle$ has
-variance $\|\mathbf x\|^2/d$, which norm concentration keeps close to $1$ for
-inputs with unit-variance coordinates. In practice, however, we initialize and
-train a *single* network, not an average over infinitely many. Concentration
-tells us when that expectation actually describes our one draw.
+**初始化。** LeCun 初始化 :cite:`LeCun.Bottou.Orr.ea.1998` 以方差 $1/d$ 独立采样 $d\times d$ 权重矩阵的元素，He 初始化 :cite:`He.Zhang.Ren.ea.2015` 对 ReLU 网络使用方差 $2/d$（:numref:`sec_numerical_stability`）。这些尺度的经典推导是在权重所有随机抽样的期望下进行的：在 LeCun 的尺度下，每个预激活 $\langle\mathbf w,\mathbf x\rangle$ 的方差为 $\|\mathbf x\|^2/d$，而对单位方差坐标的输入，范数集中使这一方差保持在 $1$ 附近。然而在实践中，我们初始化并训练的是*单个*网络，而不是对无穷多个网络的平均。集中告诉我们这个期望何时真正描述了我们这一次抽样。
 
-For a single He-initialized ReLU layer of width $d$, the ratio
-$\rho=\|\mathbf h_k\|^2/\|\mathbf h_{k-1}\|^2$ of squared activation norms has
-mean $1$ and variance $5/d$ (Exercise
-:exref:`ex_mdl-concentration-generalization-depth-norms`), so one layer perturbs
-the squared norm by roughly $\sqrt{5/d}$, or about 10% at $d=512$. Across $K$
-layers, these multiplicative fluctuations add on a logarithmic scale, giving
-$\log(\|\mathbf h_K\|^2/\|\mathbf h_0\|^2)$ a variance of roughly $5K/d$. The
-expected-variance heuristic therefore describes a typical network only while
-$K\ll d$. At $K=50$ and $d=512$, the log-variance reaches about $0.5$, meaning
-the squared norm of a typical initialized network is already off by a factor of
-two in either direction.
+对单个宽度为 $d$ 的 He 初始化 ReLU 层，平方激活范数之比 $\rho=\|\mathbf h_k\|^2/\|\mathbf h_{k-1}\|^2$ 的均值为 $1$、方差为 $5/d$（习题
+:exref:`ex_mdl-concentration-generalization-depth-norms`），故一层把平方范数扰动约 $\sqrt{5/d}$，在 $d=512$ 时约为 10%。跨 $K$ 层，这些乘性涨落在对数尺度上相加，给 $\log(\|\mathbf h_K\|^2/\|\mathbf h_0\|^2)$ 约 $5K/d$ 的方差。因此期望方差启发式只在 $K\ll d$ 时才描述一个典型网络。在 $K=50$、$d=512$ 时，对数方差达到约 $0.5$，意味着典型初始化网络的平方范数已经向任一方向偏离了两倍。
 
-**Distances and nearest neighbors.** For two independent standard Gaussian
-draws, the difference satisfies
-$\mathbf x-\mathbf y\sim\mathcal N(\mathbf 0,2\mathbf I)$, so norm concentration
-applies directly to $(\mathbf x-\mathbf y)/\sqrt2$: each pairwise distance falls
-in $(1\pm\varepsilon)\sqrt{2d}$ except with probability $2e^{-d\varepsilon^2/8}$.
-Applying the same union bound we used for directions places *all* pairwise
-distances among $n$ points inside that narrow band simultaneously once
-$d\geq(8/\varepsilon^2)\log(n^2/\delta)$, a threshold that grows only
-logarithmically with $n$. When every distance is nearly the same, nearest and
-farthest neighbors differ by only a small relative margin, just as our contrast
-experiment showed. Real learned embeddings retain meaningful distance contrast
-only because real data lie near a much lower-dimensional structure. On the
-flip side, this same calculation yields a powerful tool: a random projection
-down to $k$ dimensions preserves all pairwise distances among $n$ points once
-$k$ is of order $\log n$, regardless of the ambient dimension (Exercise
-:exref:`ex_mdl-concentration-generalization-johnson-lindenstrauss`).
+**距离与最近邻。** 对两个独立标准高斯抽样，其差满足
+$\mathbf x-\mathbf y\sim\mathcal N(\mathbf 0,2\mathbf I)$，故范数集中可直接用于 $(\mathbf x-\mathbf y)/\sqrt2$：除概率为 $2e^{-d\varepsilon^2/8}$ 的例外，每个两两距离都落在 $(1\pm\varepsilon)\sqrt{2d}$ 内。把我们用于方向的同一并集界应用于 $n$ 个点，就能在
+$d\geq(8/\varepsilon^2)\log(n^2/\delta)$ 时使*所有*两两距离同时落入这一窄带——该阈值只随 $n$ 对数增长。当每个距离都几乎相同时，最近邻与最远邻只差一个很小的相对余量，正如我们的对比度实验所示。真实学到的嵌入之所以保留有意义的距离对比度，只是因为真实数据位于一个低得多的维结构附近。反过来，同一计算也给出一个强大工具：一旦 $k$ 为 $\log n$ 的量级，降到 $k$ 维的随机投影就能保持 $n$ 个点之间的所有两两距离，与所在维数无关（习题
+:exref:`ex_mdl-concentration-generalization-johnson-lindenstrauss`）。
 
-**Latent codes.** A generative decoder trained on latent codes
-$\mathbf z\sim\mathcal N(\mathbf 0,\mathbf I_d)$ almost exclusively sees inputs
-whose norm is close to $\sqrt d$. Both the prior mean (norm $0$) and the
-midpoint of the straight chord connecting two independent codes (norm close to
-$\sqrt{d/2}$) lie deep in the empty interior where the decoder was never
-trained. For this reason, practitioners typically interpolate between latent
-codes along a spherical arc rather than a straight line, as
-:numref:`fig_mdl-conc-slerp-vs-lerp` illustrates (Exercise
-:exref:`ex_mdl-concentration-generalization-latent-interpolation`).
+**潜码。** 在潜码
+$\mathbf z\sim\mathcal N(\mathbf 0,\mathbf I_d)$ 上训练的生成式解码器几乎只见到范数接近 $\sqrt d$ 的输入。先验均值（范数 $0$）与连接两个独立码的直线弦的中点（范数接近
+$\sqrt{d/2}$）都深藏在解码器从未训练过的空虚内部。因此，实践者通常沿球面弧而不是直线在潜码之间插值，如
+:numref:`fig_mdl-conc-slerp-vs-lerp` 所示（习题
+:exref:`ex_mdl-concentration-generalization-latent-interpolation`）。
 
-![Two ways to interpolate between latent codes $\mathbf{z}_1,\mathbf{z}_2\sim\mathcal{N}(\mathbf{0},\mathbf{I}_d)$. (a) Both codes lie in the thin shell of radius $\sqrt d$ (shaded) and are nearly orthogonal. The straight chord (lerp) cuts through the interior, and its midpoint has norm about $\sqrt{d/2}$; the spherical arc (slerp) stays in the shell. (b) The norm along each path, divided by $\sqrt d$, for one random pair at $d=512$.](../img/mdl-prob-conc-slerp-vs-lerp.svg)
+![在潜码 $\mathbf{z}_1,\mathbf{z}_2\sim\mathcal{N}(\mathbf{0},\mathbf{I}_d)$ 之间插值的两种方式。(a) 两个码都位于半径为 $\sqrt d$ 的薄壳（阴影）内且几乎正交。直线弦（lerp）穿过内部，其中点范数约为 $\sqrt{d/2}$；球面弧（slerp）留在壳内。(b) $d=512$ 时一对随机码沿每条路径的范数除以 $\sqrt d$。](../img/mdl-prob-conc-slerp-vs-lerp.svg)
 :label:`fig_mdl-conc-slerp-vs-lerp`
 
-One crucial limitation remains. Every bound in this section protects a single
-quantity fixed *before* the data are drawn. A learning algorithm, by contrast,
-inspects the data and picks the best model among many candidates *after* the
-fact, and the best of many fair coins will always look biased. In
-:numref:`sec_mdl-generalization-bounds`, we show how to extend concentration
-inequalities to account for that selection.
+还有一个关键限制。本节每个界保护的都是在数据抽取*之前*固定的单个量。相比之下，学习算法会检视数据并在事后从众多候选中挑选最佳模型，而许多公平硬币中的最佳者总会显得有偏。在
+:numref:`sec_mdl-generalization-bounds` 中，我们将展示如何扩展集中不等式以计入这种选择。
 
-## Summary
+## 总结
 
-How far can an average of $n$ independent terms stray from its expectation at a
-finite sample size $n$? Chebyshev's inequality gives a tail probability that
-decays only like $1/n$, far too slowly when we need a guarantee that almost
-never fails. The Chernoff method applies Markov's inequality to $e^{\lambda X}$,
-turning the moment generating function of an independent sum into a product, and
-then optimizes over $\lambda$. Combined with Hoeffding's lemma, this yields the
-exponential tail $2e^{-2nt^2}$ for losses in $[0,1]$ and a finite-sample
-confidence interval of half-width $\sqrt{\log(2/\delta)/(2n)}$; Bernstein's
-inequality tightens this interval substantially whenever the variance is small
-relative to the range. Applied to the $d$ coordinates of a random vector, the
-same ideas show that a standard Gaussian concentrates on a thin shell of radius
-$\sqrt d$ and thickness about $1/\sqrt2$, and that exponentially many random
-directions are pairwise nearly orthogonal. Together, these results tell us how
-to size test sets, when initialization heuristics hold for a single trained
-network, and how to judge cosine similarities and distances in high-dimensional
-embeddings.
+$n$ 个独立项的平均在有限样本量 $n$ 下能偏离其期望多远？切比雪夫不等式给出的尾概率只按 $1/n$ 衰减，当我们想要一个几乎从不失效的保证时这太慢了。Chernoff 方法把马尔可夫不等式应用于 $e^{\lambda X}$，将独立和的矩母函数变成乘积，然后对 $\lambda$ 优化。结合 Hoeffding 引理，这为 $[0,1]$ 中的损失产生指数尾 $2e^{-2nt^2}$，以及半宽为 $\sqrt{\log(2/\delta)/(2n)}$ 的有限样本置信区间；当方差相对极差较小时，Bernstein 不等式显著收紧该区间。应用于随机向量的 $d$ 个坐标，同样的思想表明标准高斯集中在半径为 $\sqrt d$、厚度约 $1/\sqrt2$ 的薄壳上，且指数级多的随机方向两两近似正交。这些结果合起来告诉我们如何确定测试集大小、初始化启发式何时对单个训练网络成立，以及如何判断高维嵌入中的余弦相似度与距离。
 
-## Exercises
+## 习题
 
-1. **Sub-Gaussian random signs.** A random sign $\xi$ takes the values $-1$
-   and $+1$ with probability $\tfrac12$ each, so that
-   $\mathbb{E}[e^{\lambda\xi}]=\cosh\lambda\leq e^{\lambda^2/2}$.
-    1. Conclude with the Chernoff method :eqref:`eq_mdl-chernoff` that the
-       average $\bar\xi$ of $n$ independent random signs satisfies
-       $P(|\bar\xi|\geq t)\leq 2e^{-nt^2/2}$.
-    1. Hoeffding's lemma :eqref:`eq_mdl-hoeffding-lemma` with $[a,b]=[-1,1]$
-       also gives a variance proxy for $\xi$. Compare it with the bound
-       $\cosh\lambda\leq e^{\lambda^2/2}$. Expand
-       $\log\cosh\lambda=\lambda^2/2-\lambda^4/12+\cdots$ around
-       $\lambda=0$, and explain why no constant smaller than $\tfrac18$ can
-       replace the $\tfrac18$ in :eqref:`eq_mdl-hoeffding-lemma` for all
-       bounded variables.
+1. **次高斯随机符号。** 随机符号 $\xi$ 以各 $\tfrac12$ 的概率取 $-1$
+   与 $+1$，因此
+   $\mathbb{E}[e^{\lambda\xi}]=\cosh\lambda\leq e^{\lambda^2/2}$。
+    1. 用 Chernoff 方法 :eqref:`eq_mdl-chernoff` 得出：$n$ 个独立随机符号的平均 $\bar\xi$ 满足
+       $P(|\bar\xi|\geq t)\leq 2e^{-nt^2/2}$。
+    1. 取 $[a,b]=[-1,1]$ 的 Hoeffding 引理 :eqref:`eq_mdl-hoeffding-lemma`
+       也给出 $\xi$ 的一个方差代理。把它与界
+       $\cosh\lambda\leq e^{\lambda^2/2}$ 比较。在
+       $\lambda=0$ 附近展开
+       $\log\cosh\lambda=\lambda^2/2-\lambda^4/12+\cdots$，
+       并解释为什么对所有有界变量，都不能用比 $\tfrac18$ 更小的常数替换
+       :eqref:`eq_mdl-hoeffding-lemma` 中的 $\tfrac18$。
    :exlabel:`ex_mdl-concentration-generalization-random-signs`
 
-1. **Latent interpolation.** A generative model decodes latent codes
-   $\mathbf z\sim\mathcal N(\mathbf 0,\mathbf I_d)$ with $d=512$. Let
-   $\mathbf z_1,\mathbf z_2$ be two independent codes and
-   $\mathbf z(\gamma)=(1-\gamma)\mathbf z_1+\gamma\mathbf z_2$ for
-   $\gamma\in[0,1]$ their linear interpolation.
-    1. Find the distribution of $\mathbf z(\gamma)$ and the approximate
-       value of $\|\mathbf z(\gamma)\|$. At which $\gamma$ is the norm
-       smallest?
-    1. Use :eqref:`eq_mdl-norm-concentration` to bound the probability that
-       the midpoint $\mathbf z(\tfrac12)$ has norm at least $0.9\sqrt d$,
-       that is, reaches the shell $(1\pm 0.1)\sqrt d$ in which typical codes
-       lie. Then compute the exact probability, which is
-       $P(\chi^2_{512}\geq 2\cdot0.81\cdot512)$ for a chi-square variable
-       with 512 degrees of freedom (`scipy.stats.chi2.sf`). By how many
-       orders of magnitude is the bound loose?
-    1. Spherical interpolation :cite:`White.2016` replaces the chord by the
-       arc
+1. **潜码插值。** 一个生成模型解码潜码
+   $\mathbf z\sim\mathcal N(\mathbf 0,\mathbf I_d)$，其中 $d=512$。令
+   $\mathbf z_1,\mathbf z_2$ 为两个独立码，并令
+   $\mathbf z(\gamma)=(1-\gamma)\mathbf z_1+\gamma\mathbf z_2$（$\gamma\in[0,1]$）为它们的线性插值。
+    1. 求 $\mathbf z(\gamma)$ 的分布以及
+       $\|\mathbf z(\gamma)\|$ 的近似值。范数在哪个 $\gamma$ 处最小？
+    1. 用 :eqref:`eq_mdl-norm-concentration` 界住中点 $\mathbf z(\tfrac12)$ 的范数至少为 $0.9\sqrt d$ 的概率，即达到典型码所在的壳 $(1\pm 0.1)\sqrt d$ 的概率。然后计算精确概率，即自由度为 512 的卡方变量的
+       $P(\chi^2_{512}\geq 2\cdot0.81\cdot512)$
+       （`scipy.stats.chi2.sf`）。该界松了多少个数量级？
+    1. 球面插值 :cite:`White.2016` 把弦替换为弧
 
        $$\tilde{\mathbf z}(\gamma)=\frac{\sin((1-\gamma)\theta)}{\sin\theta}\,\mathbf z_1+\frac{\sin(\gamma\theta)}{\sin\theta}\,\mathbf z_2,$$
 
-       where $\theta$ is the angle between $\mathbf z_1$ and $\mathbf z_2$.
-       Show that $\|\tilde{\mathbf z}(\gamma)\|=r$ for all $\gamma$ when
-       $\|\mathbf z_1\|=\|\mathbf z_2\|=r$. Which value does $\theta$ take
-       approximately for $d=512$, and why?
+       其中 $\theta$ 是 $\mathbf z_1$ 与 $\mathbf z_2$ 之间的夹角。证明当
+       $\|\mathbf z_1\|=\|\mathbf z_2\|=r$ 时，对所有 $\gamma$ 都有 $\|\tilde{\mathbf z}(\gamma)\|=r$。对 $d=512$，$\theta$ 近似取什么值，为什么？
    :exlabel:`ex_mdl-concentration-generalization-latent-interpolation`
 
-1. [code] **Chernoff bound for coins.** ● Let $\hat p$ be the fraction of
-   heads in $n$ independent flips of a coin with bias $p$, and let $a>p$.
-    1. Apply the Chernoff method :eqref:`eq_mdl-chernoff` to $n\hat p$, whose
-       moment generating function is $(1-p+pe^\lambda)^n$. Optimize over
-       $\lambda$ and show that $P(\hat p\geq a)\leq e^{-n\,D_{\textrm{KL}}(a\|p)}$,
-       where
-       $D_{\textrm{KL}}(a\|p)=a\log\frac ap+(1-a)\log\frac{1-a}{1-p}$.
-    1. Show that $D_{\textrm{KL}}(a\|p)\geq 2(a-p)^2$ by examining the
-       second derivative in $a$, so that the bound of (a) is never weaker
-       than one side of Hoeffding's bound. Evaluate both exponents for
-       $p=\tfrac12$ and $a=0.6$.
-    1. Add the two-sided bound $2e^{-n\,D_{\textrm{KL}}(0.6\|0.5)}$ as a
-       column to the table of :numref:`subsec_mdl-tail-bounds-numerical`,
-       for $n\in\{10,100,1000,5000\}$. The ratio of the exact tail to this
-       bound still decreases with $n$. How does it scale with $n$, and what
-       does the scaling say about the factor that the Chernoff method
-       loses?
+1. [code] **硬币的 Chernoff 界。** ● 令 $\hat p$ 为偏斜概率为 $p$ 的硬币在 $n$ 次独立抛掷中正面的比例，并令 $a>p$。
+    1. 把 Chernoff 方法 :eqref:`eq_mdl-chernoff` 应用于 $n\hat p$，其矩母函数为 $(1-p+pe^\lambda)^n$。对
+       $\lambda$ 优化并证明 $P(\hat p\geq a)\leq e^{-n\,D_{\textrm{KL}}(a\|p)}$，
+       其中
+       $D_{\textrm{KL}}(a\|p)=a\log\frac ap+(1-a)\log\frac{1-a}{1-p}$。
+    1. 通过考察对 $a$ 的二阶导数证明 $D_{\textrm{KL}}(a\|p)\geq 2(a-p)^2$，从而 (a) 的界永远不弱于 Hoeffding 界的一侧。对
+       $p=\tfrac12$ 与 $a=0.6$ 计算两个指数。
+    1. 把双侧界 $2e^{-n\,D_{\textrm{KL}}(0.6\|0.5)}$ 作为一列加入 :numref:`subsec_mdl-tail-bounds-numerical` 的表格，取 $n\in\{10,100,1000,5000\}$。精确尾部与该界之比仍随 $n$ 减小。它如何随 $n$ 缩放，这一缩放对 Chernoff 方法损失的因子说明了什么？
    :exlabel:`ex_mdl-concentration-generalization-chernoff-coins`
 
-1. **Chi-square tail.** ● The proof of :eqref:`eq_mdl-norm-concentration`
-   rests on the bound :eqref:`eq_mdl-chi2-mgf` for $x^2-1$ with
-   $x\sim\mathcal N(0,1)$, which the proof states without derivation.
-    1. Show that $\mathbb{E}[e^{\lambda(x^2-1)}]=e^{-\lambda}/\sqrt{1-2\lambda}$
-       for $\lambda<\tfrac12$ by completing the square in the Gaussian
-       integral.
-    1. Expand $\log\mathbb{E}[e^{\lambda(x^2-1)}]$ into a power series in
-       $2\lambda$ and prove :eqref:`eq_mdl-chi2-mgf`. The series starts at
-       the quadratic term.
-    1. The proof of :eqref:`eq_mdl-norm-concentration` takes
-       $\lambda=\varepsilon/4$, which is admissible only for
-       $\varepsilon\leq 1$. For $\varepsilon>1$, set $\lambda=\tfrac14$ and
-       bound $P(\|\mathbf x\|^2\geq(1+\varepsilon)d)$. Does the result decay
-       like $e^{-c\varepsilon^2}$ or like $e^{-c\varepsilon}$ in
-       $\varepsilon$, and which regime of
-       :eqref:`eq_mdl-subexponential-tail` does it belong to?
+1. **卡方尾。** ● :eqref:`eq_mdl-norm-concentration` 的证明依赖于对 $x\sim\mathcal N(0,1)$ 的 $x^2-1$ 的界 :eqref:`eq_mdl-chi2-mgf`，而证明中未加推导地引用了它。
+    1. 在高斯积分中配方，证明对 $\lambda<\tfrac12$ 有 $\mathbb{E}[e^{\lambda(x^2-1)}]=e^{-\lambda}/\sqrt{1-2\lambda}$。
+    1. 把 $\log\mathbb{E}[e^{\lambda(x^2-1)}]$ 展开为 $2\lambda$ 的幂级数，并证明 :eqref:`eq_mdl-chi2-mgf`。该级数从二次项开始。
+    1. :eqref:`eq_mdl-norm-concentration` 的证明取
+       $\lambda=\varepsilon/4$，这只在
+       $\varepsilon\leq 1$ 时允许。对 $\varepsilon>1$，令 $\lambda=\tfrac14$ 并界住 $P(\|\mathbf x\|^2\geq(1+\varepsilon)d)$。结果随
+       $\varepsilon$ 是像 $e^{-c\varepsilon^2}$ 还是像 $e^{-c\varepsilon}$ 衰减，它属于
+       :eqref:`eq_mdl-subexponential-tail` 的哪个区域？
    :exlabel:`ex_mdl-concentration-generalization-chi-square-tail`
 
-1. [code] **Activation norms through depth.** ● Consider a ReLU network of
-   width $d$ and depth $K$ without biases,
-   $\mathbf h_k=\mathrm{ReLU}(\mathbf W_k\mathbf h_{k-1})$, whose weights are
-   independent draws from $\mathcal N(0,2/d)$ (He
-   initialization, :numref:`sec_numerical_stability`). Let
-   $\rho_k=\|\mathbf h_k\|^2/\|\mathbf h_{k-1}\|^2$. How such norms fluctuate
-   with depth and width was analyzed by :citet:`Hanin.Nica.2020`.
-    1. Show that, given $\mathbf h_{k-1}\ne\mathbf 0$, the ratio $\rho_k$ is
-       distributed as $\frac2d\sum_{j=1}^d\mathrm{ReLU}(g_j)^2$ with
-       independent $g_j\sim\mathcal N(0,1)$, whatever the direction of
-       $\mathbf h_{k-1}$. Conclude that $\mathbb{E}[\rho_k]=1$ and
-       $\textrm{Var}(\rho_k)=5/d$, using $\mathbb{E}[g^2]=1$ and
-       $\mathbb{E}[g^4]=3$.
-    1. Write $\log(\|\mathbf h_K\|^2/\|\mathbf h_0\|^2)$ as a sum of $K$
-       independent terms ($\rho_k=0$ has probability $2^{-d}$ per layer;
-       ignore it). Expand $\log\rho$ to second order around $1$ and predict
-       the mean and variance of this sum in terms of $K/d$.
-    1. Simulate $1{,}000$ networks for each width $d\in\{32,128\}$ and depth
-       $K\in\{1,10,50\}$, each with a fresh standard Gaussian input. Compare
-       the mean and variance of $\log(\|\mathbf h_K\|^2/\|\mathbf h_0\|^2)$
-       with (b), and report the mean and the median of the ratio
-       $\|\mathbf h_K\|^2/\|\mathbf h_0\|^2$ itself. The variance calculation
-       of :numref:`sec_numerical_stability` gives
-       $\mathbb{E}[\|\mathbf h_K\|^2/\|\mathbf h_0\|^2]=1$ at every depth.
-       Repeat the run at $K=50$ and $d=32$ several times. Why does the
-       sample mean over $1{,}000$ networks scatter so widely around $1$? Why
-       does the expectation not describe a typical network there?
+1. [code] **跨深度的激活范数。** ● 考虑宽度为 $d$、深度为 $K$ 且无偏置的 ReLU 网络，
+   $\mathbf h_k=\mathrm{ReLU}(\mathbf W_k\mathbf h_{k-1})$，其权重是
+   $\mathcal N(0,2/d)$ 的独立抽样（He
+   初始化，:numref:`sec_numerical_stability`）。令
+   $\rho_k=\|\mathbf h_k\|^2/\|\mathbf h_{k-1}\|^2$。这些范数如何随深度与宽度涨落，已由 :citet:`Hanin.Nica.2020` 分析。
+    1. 证明：给定 $\mathbf h_{k-1}\ne\mathbf 0$，无论 $\mathbf h_{k-1}$ 的方向如何，比值 $\rho_k$ 都分布为 $\frac2d\sum_{j=1}^d\mathrm{ReLU}(g_j)^2$，其中 $g_j\sim\mathcal N(0,1)$ 独立。用 $\mathbb{E}[g^2]=1$ 与
+       $\mathbb{E}[g^4]=3$ 得出 $\mathbb{E}[\rho_k]=1$ 与
+       $\textrm{Var}(\rho_k)=5/d$。
+    1. 把 $\log(\|\mathbf h_K\|^2/\|\mathbf h_0\|^2)$ 写成 $K$ 个独立项之和（每层 $\rho_k=0$ 的概率为 $2^{-d}$；忽略它）。在 $1$ 附近把 $\log\rho$ 展开到二阶，并用 $K/d$ 预测该和的均值与方差。
+    1. 对每个宽度 $d\in\{32,128\}$ 与深度
+       $K\in\{1,10,50\}$ 模拟 $1{,}000$ 个网络，每个都用新的标准高斯输入。把 $\log(\|\mathbf h_K\|^2/\|\mathbf h_0\|^2)$ 的均值与方差同 (b) 比较，并报告比值
+       $\|\mathbf h_K\|^2/\|\mathbf h_0\|^2$ 本身的均值与中位数。:numref:`sec_numerical_stability` 的方差计算给出每个深度下
+       $\mathbb{E}[\|\mathbf h_K\|^2/\|\mathbf h_0\|^2]=1$。在 $K=50$、$d=32$ 时重复运行几次。为什么 $1{,}000$ 个网络上的样本均值会在 $1$ 附近散布得如此之广？为什么那里期望不能描述典型网络？
    :exlabel:`ex_mdl-concentration-generalization-depth-norms`
 
-1. [code] **Random projections preserve distances.** ● Let
-   $\mathbf A\in\mathbb{R}^{k\times d}$ have independent $\mathcal N(0,1/k)$
-   entries.
-    1. Show that for a fixed $\mathbf v\neq\mathbf 0$ the ratio
-       $\|\mathbf A\mathbf v\|^2/\|\mathbf v\|^2$ has the distribution of
-       $\|\mathbf g\|^2/k$ with $\mathbf g\sim\mathcal N(\mathbf 0,\mathbf I_k)$,
-       so that by :eqref:`eq_mdl-norm-concentration`
+1. [code] **随机投影保持距离。** ● 令
+   $\mathbf A\in\mathbb{R}^{k\times d}$ 的元素为独立的 $\mathcal N(0,1/k)$。
+    1. 证明对固定 $\mathbf v\neq\mathbf 0$，比值
+       $\|\mathbf A\mathbf v\|^2/\|\mathbf v\|^2$ 的分布为
+       $\|\mathbf g\|^2/k$，其中 $\mathbf g\sim\mathcal N(\mathbf 0,\mathbf I_k)$，
+       从而由 :eqref:`eq_mdl-norm-concentration`
        $P(|\|\mathbf A\mathbf v\|/\|\mathbf v\|-1|\geq\varepsilon)\leq
-       2e^{-k\varepsilon^2/8}$. Hint: rotate so that $\mathbf v$ lies
-       along the first axis.
-    1. For $n$ points, apply (a) to the $n(n-1)/2$ differences and a union
-       bound. Show that all pairwise distances are preserved within a
-       factor $1\pm\varepsilon$ with probability at least $1-\delta$ once
-       $k\geq(8/\varepsilon^2)\log(n^2/\delta)$, a bound that does not
-       depend on $d$. This is the Johnson–Lindenstrauss lemma. Evaluate it
-       for $n=1{,}000$, $\varepsilon=0.3$ and $\delta=0.05$.
-    1. Verify it on $1{,}000$ standard Gaussian points in $d=2{,}000$.
-       Project to $k\in\{50,200,800\}$ and report the largest distortion
-       $|\|\mathbf A(\mathbf x_i-\mathbf x_j)\|/\|\mathbf x_i-\mathbf x_j\|-1|$
-       over all pairs, together with the typical fluctuation
-       $1/\sqrt{2k}$. Compute the pairwise distances from the Gram matrix,
+       2e^{-k\varepsilon^2/8}$。提示：旋转使 $\mathbf v$ 沿第一根轴。
+    1. 对 $n$ 个点，把 (a) 应用于 $n(n-1)/2$ 个差并搭配并集界。证明只要
+       $k\geq(8/\varepsilon^2)\log(n^2/\delta)$，所有两两距离就以至少 $1-\delta$ 的概率保持在 $1\pm\varepsilon$ 因子内——该界不依赖 $d$。这就是 Johnson–Lindenstrauss 引理。对
+       $n=1{,}000$、$\varepsilon=0.3$ 与 $\delta=0.05$ 求值。
+    1. 在 $d=2{,}000$ 的 $1{,}000$ 个标准高斯点上验证它。投影到 $k\in\{50,200,800\}$ 并报告所有对上最大的畸变
+       $|\|\mathbf A(\mathbf x_i-\mathbf x_j)\|/\|\mathbf x_i-\mathbf x_j\|-1|$，
+       以及典型涨落
+       $1/\sqrt{2k}$。从 Gram 矩阵计算两两距离，
        $\|\mathbf x_i-\mathbf x_j\|^2=\|\mathbf x_i\|^2+\|\mathbf x_j\|^2-2\,
-       \mathbf x_i^\top\mathbf x_j$, not by broadcasting a
-       $1{,}000\times1{,}000\times2{,}000$ array. Explain the ratio between
-       the two numbers from the number of pairs. Already at $k=200$ the
-       largest distortion is below $\varepsilon=0.3$, while (b) asked for a
-       much larger $k$. Which part of the bound is loose: the constant 8 or
-       the $\log n$?
+       \mathbf x_i^\top\mathbf x_j$，而不是广播一个
+       $1{,}000\times1{,}000\times2{,}000$ 的数组。用对的数量解释这两个数字之比。在
+       $k=200$ 时最大畸变就已低于 $\varepsilon=0.3$，而 (b) 要求大得多的 $k$。该界的哪一部分是松的：常数 8 还是 $\log n$？
    :exlabel:`ex_mdl-concentration-generalization-johnson-lindenstrauss`
 
-1. **Bernstein's inequality.** ● Let $X$ be centered with $|X|\leq M$ and
-   $\textrm{Var}(X)=\sigma^2$.
-    1. Show that $\mathbb{E}[X^k]\leq\sigma^2M^{k-2}$ for $k\geq2$, and
-       hence that
-       $\mathbb{E}[e^{\lambda X}]\leq1+\sigma^2(e^{\lambda M}-1-\lambda M)/M^2$
-       for $\lambda>0$.
-    1. Show that $e^u-1-u\leq u^2/(2(1-u/3))$ for $0\leq u<3$ by comparing
-       $u^k/k!$ with $(u^2/2)(u/3)^{k-2}$, that is, by using
-       $k!\geq2\cdot3^{k-2}$. Conclude with $1+y\leq e^y$ that
-       $\mathbb{E}[e^{\lambda X}]\leq\exp(\lambda^2\sigma^2/(2(1-\lambda M/3)))$
-       for $0<\lambda<3/M$.
-    1. Apply the Chernoff method to an average of $n$ such variables with
-       $\lambda=t/c$, where $c=\sigma^2+Mt/3$. Check that $\lambda<3/M$ and
-       that $1-\lambda M/3=\sigma^2/c$, and conclude that the exponent is
-       exactly $-nt^2/(2c)$, which proves :eqref:`eq_mdl-bernstein`.
-    1. Show that (b) makes $X$ sub-exponential in the sense of
-       :eqref:`eq_mdl-subexponential` with $\nu^2=2\sigma^2$ and
-       $\alpha=2M/3$.
-    1. With $n=10{,}000$ and $\delta=0.05$, show that Bernstein's bound is
-       weaker than Hoeffding's at the worst-case variance $\sigma^2=\tfrac14$
-       of a 0/1 outcome. Below which variance does it win, and which error
-       rates does that correspond to?
+1. **Bernstein 不等式。** ● 令 $X$ 中心化，$|X|\leq M$，且
+   $\textrm{Var}(X)=\sigma^2$。
+    1. 证明对 $k\geq2$ 有 $\mathbb{E}[X^k]\leq\sigma^2M^{k-2}$，从而对
+       $\lambda>0$ 有
+       $\mathbb{E}[e^{\lambda X}]\leq1+\sigma^2(e^{\lambda M}-1-\lambda M)/M^2$。
+    1. 通过比较
+       $u^k/k!$ 与 $(u^2/2)(u/3)^{k-2}$，即利用
+       $k!\geq2\cdot3^{k-2}$，证明对 $0\leq u<3$ 有 $e^u-1-u\leq u^2/(2(1-u/3))$。用 $1+y\leq e^y$ 得出对
+       $0<\lambda<3/M$ 有
+       $\mathbb{E}[e^{\lambda X}]\leq\exp(\lambda^2\sigma^2/(2(1-\lambda M/3)))$。
+    1. 对 $n$ 个此类变量的平均应用 Chernoff 方法，取
+       $\lambda=t/c$，其中 $c=\sigma^2+Mt/3$。验证 $\lambda<3/M$ 且
+       $1-\lambda M/3=\sigma^2/c$，并得出指数恰为 $-nt^2/(2c)$，从而证明 :eqref:`eq_mdl-bernstein`。
+    1. 证明 (b) 使 $X$ 在
+       :eqref:`eq_mdl-subexponential` 的意义下是次指数的，$\nu^2=2\sigma^2$ 且
+       $\alpha=2M/3$。
+    1. 取 $n=10{,}000$、$\delta=0.05$，证明在 0/1 结果的最坏情况方差 $\sigma^2=\tfrac14$ 处，Bernstein 界弱于 Hoeffding 界。它在哪个方差以下获胜，这对应哪些错误率？
    :exlabel:`ex_mdl-concentration-generalization-bernstein`
 
 [Discussions](https://d2l.discourse.group/t/36834)
@@ -1167,18 +670,18 @@ embeddings.
 ::: {.cover}
 [Dive into Deep Learning · §36.9]{.kicker}
 
-Concentration Inequalities and High-Dimensional Measure<br>**Chernoff method · Hoeffding & Bernstein bounds · sub-Gaussian & sub-exponential tails · thin Gaussian shell · near-orthogonality**
+集中不等式与高维测度<br>**Chernoff 方法 · Hoeffding 与 Bernstein 界 · 次高斯与次指数尾 · 高斯薄壳 · 近似正交性**
 :::
 :::
 
-::: {.slide title="830 Errors in 10,000 Images: Can We Trust the Average?"}
+::: {.slide title="10,000 张图像中的 830 个错误：我们能否相信这个平均？"}
 [Motivation & Core Problem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Asymptotic CLT ($\pm 0.54\%$ at $95\%$):** Narrow, but exact only as $n \to \infty$ and reliant on plug-in $\hat{\sigma}$.
-- **Chebyshev's polynomial tail ($\sigma^2 / nt^2 \le \delta$):** Gives $\pm 2.24\%$ at $\delta = 0.05$, and explodes to a useless **$\pm 500\%$** at $\delta = 10^{-6}$.
-- **Exponential concentration (Hoeffding & Bernstein):** Certifies **$\pm 1.36\%$** at $\delta = 0.05$ and **$\pm 2.69\%$** at $\delta = 10^{-6}$ (tightened by variance-aware Bernstein to **$\pm 0.79\%$** and **$\pm 1.66\%$**).
+- **渐近 CLT（$95\%$ 置信度下 $\pm 0.54\%$）：** 区间窄，但只在 $n \to \infty$ 时精确，且依赖代入的 $\hat{\sigma}$。
+- **切比雪夫的多项式尾（$\sigma^2 / nt^2 \le \delta$）：** 在 $\delta = 0.05$ 时给出 $\pm 2.24\%$，而在 $\delta = 10^{-6}$ 时爆炸到毫无用处的 **$\pm 500\%$**。
+- **指数集中（Hoeffding 与 Bernstein）：** 在 $\delta = 0.05$ 时保证 **$\pm 1.36\%$**，在 $\delta = 10^{-6}$ 时保证 **$\pm 2.69\%$**（考虑方差的 Bernstein 将其收紧到 **$\pm 0.79\%$** 与 **$\pm 1.66\%$**）。
 :::
 
 ::: {.col .fig .big}
@@ -1187,25 +690,25 @@ Concentration Inequalities and High-Dimensional Measure<br>**Chernoff method · 
 :::
 :::
 
-::: {.slide title="Why Chebyshev's Polynomial Tail Falls Short"}
+::: {.slide title="切比雪夫的多项式尾为何不够用"}
 [Polynomial vs. Exponential Decay]{.kicker}
 
-Applying Markov's inequality to the squared deviation $(\bar{X} - \mu)^2$ yields Chebyshev's inequality $P(\lvert\bar{X} - \mu\rvert \ge t) \le \frac{\sigma^2}{nt^2}$, which decays only like $1/n$. Comparing Chebyshev's $25/n$ against the exact binomial tail $P(\lvert\hat{p} - 0.5\rvert \ge 0.1)$ for $n$ fair coin flips exposes the gap:
+把马尔可夫不等式应用于平方偏差 $(\bar{X} - \mu)^2$ 得到切比雪夫不等式 $P(\lvert\bar{X} - \mu\rvert \ge t) \le \frac{\sigma^2}{nt^2}$，它只按 $1/n$ 衰减。把切比雪夫的 $25/n$ 与 $n$ 次公平抛硬币的精确二项尾 $P(\lvert\hat{p} - 0.5\rvert \ge 0.1)$ 比较，差距便暴露出来：
 
 @!mdl-concentration-generalization-chebyshev-s-rate-2
 
-- **Eight orders of magnitude loose at $n = 1{,}000$:** The exact tail is $2.7 \times 10^{-10}$ while Chebyshev allows $2.5 \times 10^{-2}$; by $n = 5{,}000$, the gap reaches $42$ orders of magnitude.
-- **Why two moments are not enough:** Chebyshev is tight for discrete three-point distributions; beating $1/n$ requires harnessing *all* higher moments simultaneously via the moment generating function.
+- **在 $n = 1{,}000$ 时松了八个数量级：** 精确尾部为 $2.7 \times 10^{-10}$，而切比雪夫允许 $2.5 \times 10^{-2}$；到 $n = 5{,}000$ 时，差距达到 $42$ 个数量级。
+- **为什么两个矩不够：** 切比雪夫对离散三点分布是紧的；要击败 $1/n$，需要借助矩母函数同时利用*所有*高阶矩。
 :::
 
-::: {.slide title="The Chernoff Method: Exponential Majorants"}
+::: {.slide title="Chernoff 方法：指数强函数"}
 [Harnessing All Moments at Once]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Majorizing the step indicator:** Any nonnegative function $g(x) \ge \mathbf{1}\{x \ge t\}$ satisfies $P(X \ge t) \le \mathbb{E}[g(X)]$. Markov uses $x/t$, Chebyshev uses $(x/t)^2$, and Chernoff uses $e^{\lambda(x-t)}$ for $\lambda > 0$:
+- **对阶跃示性函数取强函数：** 任何非负函数 $g(x) \ge \mathbf{1}\{x \ge t\}$ 都满足 $P(X \ge t) \le \mathbb{E}[g(X)]$。马尔可夫用 $x/t$，切比雪夫用 $(x/t)^2$，而 Chernoff 对 $\lambda > 0$ 用 $e^{\lambda(x-t)}$：
   $$P(X \ge t) = P\bigl(e^{\lambda X} \ge e^{\lambda t}\bigr) \le \inf_{\lambda > 0}\, e^{-\lambda t}\,\mathbb{E}\bigl[e^{\lambda X}\bigr]$$
-- **Independent sums factorize into products:** For independent $X_1, \dots, X_n$ with $S = \sum_{i=1}^n X_i$, $\mathbb{E}[e^{\lambda S}] = \prod_{i=1}^n \mathbb{E}[e^{\lambda X_i}]$, turning the exponent into a sum of $n$ terms.
+- **独立和分解为乘积：** 对独立的 $X_1, \dots, X_n$，令 $S = \sum_{i=1}^n X_i$，则 $\mathbb{E}[e^{\lambda S}] = \prod_{i=1}^n \mathbb{E}[e^{\lambda X_i}]$，把指数变成 $n$ 项之和。
 :::
 
 ::: {.col .fig}
@@ -1214,15 +717,15 @@ Applying Markov's inequality to the squared deviation $(\bar{X} - \mu)^2$ yields
 :::
 :::
 
-::: {.slide title="Worked Derivation: The Fair Coin Exponential Tail"}
+::: {.slide title="完整推导：公平硬币的指数尾"}
 [Chernoff on Centered Coin Flips]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P\bigl(\lvert\hat{p} - \tfrac{1}{2}\rvert \ge t\bigr) \le 2\,e^{-2nt^2}$$
 
-- **1. Single-flip MGF bound:** For $Z_i \in \{-\frac{1}{2}, +\frac{1}{2}\}$, $\mathbb{E}[e^{\lambda Z_i}] = \cosh(\lambda/2) \le e^{\lambda^2/8}$ because $(2k)! \ge 2^k k!$.
-- **2. Factorize & optimize:** Chernoff on $\sum_{i=1}^n Z_i \ge nt$ gives $\exp(-\lambda nt + n\lambda^2/8)$, minimized at vertex $\lambda^* = 4t$ to yield $e^{-2nt^2}$.
+- **1. 单次抛掷的 MGF 界：** 对 $Z_i \in \{-\frac{1}{2}, +\frac{1}{2}\}$，$\mathbb{E}[e^{\lambda Z_i}] = \cosh(\lambda/2) \le e^{\lambda^2/8}$，因为 $(2k)! \ge 2^k k!$。
+- **2. 分解并优化：** 对 $\sum_{i=1}^n Z_i \ge nt$ 应用 Chernoff 得到 $\exp(-\lambda nt + n\lambda^2/8)$，在顶点 $\lambda^* = 4t$ 处最小化得到 $e^{-2nt^2}$。
 :::
 
 ::: {.col .fig}
@@ -1231,15 +734,15 @@ $$P\bigl(\lvert\hat{p} - \tfrac{1}{2}\rvert \ge t\bigr) \le 2\,e^{-2nt^2}$$
 :::
 :::
 
-::: {.slide title="Hoeffding's Lemma for General Bounded Variables"}
+::: {.slide title="一般有界变量的 Hoeffding 引理"}
 [Bounding the Cumulant Generating Function]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}\bigl[e^{\lambda X}\bigr] \le \exp\!\left(\frac{\lambda^2(b-a)^2}{8}\right) \quad \text{for } X \in [a, b],\ \mathbb{E}[X] = 0$$
 
-- **Max variance on $[a, b]$:** Any distribution on $[a, b]$ satisfies $\operatorname{Var}(Y) \le (b-a)^2/4$.
-- **Tilted curvature bound:** The log-MGF $\psi(\lambda) = \log \mathbb{E}[e^{\lambda X}]$ has $\psi(0) = \psi'(0) = 0$ and second derivative $\psi''(\lambda) = \operatorname{Var}_{q_\lambda}(X) \le (b-a)^2/4$, so Taylor's theorem gives $\psi(\lambda) \le \lambda^2(b-a)^2/8$.
+- **$[a, b]$ 上的最大方差：** $[a, b]$ 上的任何分布都满足 $\operatorname{Var}(Y) \le (b-a)^2/4$。
+- **倾斜分布的曲率界：** 对数 MGF $\psi(\lambda) = \log \mathbb{E}[e^{\lambda X}]$ 满足 $\psi(0) = \psi'(0) = 0$，二阶导数为 $\psi''(\lambda) = \operatorname{Var}_{q_\lambda}(X) \le (b-a)^2/4$，故泰勒定理给出 $\psi(\lambda) \le \lambda^2(b-a)^2/8$。
 :::
 
 ::: {.col .fig}
@@ -1248,37 +751,37 @@ $$\mathbb{E}\bigl[e^{\lambda X}\bigr] \le \exp\!\left(\frac{\lambda^2(b-a)^2}{8}
 :::
 :::
 
-::: {.slide title="Hoeffding's Inequality for Bounded Independent Sums"}
+::: {.slide title="有界独立和的 Hoeffding 不等式"}
 [Finite-Sample Tail Guarantee]{.kicker}
 
-Applying the Chernoff method with Hoeffding's lemma to independent random variables $X_1, \dots, X_n \in [a, b]$ and minimizing $-\lambda nt + \frac{n\lambda^2(b-a)^2}{8}$ at $\lambda^* = \frac{4t}{(b-a)^2}$ establishes **Hoeffding's inequality**:
+对独立随机变量 $X_1, \dots, X_n \in [a, b]$ 用 Hoeffding 引理应用 Chernoff 方法，并在 $\lambda^* = \frac{4t}{(b-a)^2}$ 处最小化 $-\lambda nt + \frac{n\lambda^2(b-a)^2}{8}$，就建立了 **Hoeffding 不等式**：
 
 $$P\bigl(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t\bigr) \le 2\exp\!\left(-\frac{2nt^2}{(b-a)^2}\right)$$
 
-- **Zero distributional assumptions beyond boundedness and independence:** Holds at every finite sample size $n$ without knowing the true variance or invoking the Central Limit Theorem.
-- **Unequal-range extension:** When independent centered variables satisfy $Y_i \in [a_i, b_i]$, the individual MGF bounds multiply to replace $n(b-a)^2$ with $\sum_{i=1}^n (b_i - a_i)^2$:
+- **除有界性与独立性外无任何分布假设：** 在每个有限样本量 $n$ 下成立，无需知道真实方差，也无需援引中心极限定理。
+- **不等极差推广：** 当独立中心化变量满足 $Y_i \in [a_i, b_i]$ 时，各 MGF 界相乘把 $n(b-a)^2$ 换成 $\sum_{i=1}^n (b_i - a_i)^2$：
   $$P\Biggl(\Biggl\lvert\sum_{i=1}^n Y_i\Biggr\rvert \ge s\Biggr) \le 2\exp\!\left(-\frac{2s^2}{\sum_{i=1}^n (b_i - a_i)^2}\right)$$
 :::
 
-::: {.slide title="Sizing a Test Set with Hoeffding's Confidence Interval"}
+::: {.slide title="用 Hoeffding 置信区间确定测试集大小"}
 [Sample Complexity of Evaluation]{.kicker}
 
-Setting the failure probability $2\exp\bigl(-\frac{2nt^2}{(b-a)^2}\bigr) = \delta$ and solving for either the half-width $t$ or the sample size $n$ provides a strict finite-sample guarantee with probability at least $1 - \delta$:
+令失败概率 $2\exp\bigl(-\frac{2nt^2}{(b-a)^2}\bigr) = \delta$ 并解出半宽 $t$ 或样本量 $n$，便得到以至少 $1 - \delta$ 的概率成立的严格有限样本保证：
 
 $$\bigl\lvert\bar{X} - \mathbb{E}[\bar{X}]\bigr\rvert \le (b-a)\sqrt{\frac{\log(2/\delta)}{2n}}, \qquad n \ge \frac{(b-a)^2\log(2/\delta)}{2t^2}$$
 
-- **Benchmark test-set sizing ($[a,b] = [0,1]$):** Certifying an error rate within $t = \pm 0.01$ ($1\%$) at $95\%$ confidence ($\delta = 0.05$) requires $n = \frac{\log 40}{2 \cdot 10^{-4}} = 18{,}445$ test examples (roughly twice the asymptotic Gaussian figure of $9{,}604$).
-- **Logarithmic cost of extreme confidence:** Raising reliability from $\delta = 0.05$ to $\delta = 10^{-6}$ increases $\log(2/\delta)$ by less than $4\times$ ($n = 72{,}544$ examples), whereas Chebyshev's $1/\delta$ scaling would demand $2.5 \times 10^9$ examples.
+- **基准测试集规模（$[a,b] = [0,1]$）：** 要在 $95\%$ 置信度（$\delta = 0.05$）下保证错误率在 $t = \pm 0.01$（$1\%$）以内，需要 $n = \frac{\log 40}{2 \cdot 10^{-4}} = 18{,}445$ 个测试样本（约为渐近高斯数字 $9{,}604$ 的两倍）。
+- **极端置信度的对数代价：** 把可靠性从 $\delta = 0.05$ 提高到 $\delta = 10^{-6}$ 只使 $\log(2/\delta)$ 增大不到 $4\times$（$n = 72{,}544$ 个样本），而切比雪夫的 $1/\delta$ 缩放将需要 $2.5 \times 10^9$ 个样本。
 :::
 
-::: {.slide title="The Tail Race in Code: Exact Binomial vs. Hoeffding"}
+::: {.slide title="代码中的尾部竞赛：精确二项对阵 Hoeffding"}
 [Empirical Verification]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Parallel exponential decay:** On a logarithmic axis, Hoeffding's bound $2e^{-2nt^2}$ and the exact binomial tail trace nearly parallel straight lines.
-- **Per-flip decay rate:** Hoeffding drops by $2t^2 = 0.0200$ nats per flip, matching the exact Cramér–Chernoff KL rate $D_{\mathrm{KL}}(0.6 \,\|\, 0.5) = 0.0201$ nats per flip to within $1\%$.
-- **Small-$n$ regime ($n \le 13$):** For $9$ heads in $13$ flips ($t = 2.5/13$), Hoeffding gives $0.77$ and the exact tail is $0.27$—no inequality can manufacture evidence from $13$ flips.
+- **平行的指数衰减：** 在对数轴上，Hoeffding 界 $2e^{-2nt^2}$ 与精确二项尾几乎描出平行的直线。
+- **每次抛掷的衰减率：** Hoeffding 每次抛掷下降 $2t^2 = 0.0200$ 奈特，与精确的 Cramér–Chernoff KL 速率 $D_{\mathrm{KL}}(0.6 \,\|\, 0.5) = 0.0201$ 奈特/次吻合到 $1\%$ 以内。
+- **小 $n$ 区域（$n \le 13$）：** $13$ 次抛掷中 $9$ 次正面（$t = 2.5/13$），Hoeffding 给出 $0.77$，而精确尾为 $0.27$——没有任何不等式能从 $13$ 次抛掷中造出证据。
 :::
 
 ::: {.col .fig}
@@ -1287,27 +790,27 @@ $$\bigl\lvert\bar{X} - \mathbb{E}[\bar{X}]\bigr\rvert \le (b-a)\sqrt{\frac{\log(
 :::
 :::
 
-::: {.slide title="Sub-Gaussian Random Variables and Variance Proxies"}
+::: {.slide title="次高斯随机变量与方差代理"}
 [Generalizing Beyond Bounded Support]{.kicker}
 
-Hoeffding's proof required only that the centered MGF be bounded by a Gaussian MGF. A random variable $X$ is **sub-Gaussian** with *variance proxy* $\sigma^2$ if:
+Hoeffding 的证明只要求中心化 MGF 被高斯的 MGF 界住。若随机变量 $X$ 满足下式，则称它**次高斯**，*方差代理*为 $\sigma^2$：
 
 $$\mathbb{E}\bigl[e^{\lambda(X - \mathbb{E}[X])}\bigr] \le \exp\!\left(\frac{\lambda^2 \sigma^2}{2}\right) \qquad \text{for all } \lambda \in \mathbb{R}$$
 
-- **Canonical sub-Gaussian families:** (1) $\mathcal{N}(\mu, \sigma^2)$ has proxy $\sigma^2$ with equality; (2) any bounded variable $X \in [a,b]$ has proxy $\sigma^2 = (b-a)^2/4$ by Hoeffding's lemma; (3) a Rademacher sign $\xi \in \{-1, +1\}$ has proxy $\sigma^2 = 1$.
-- **Preservation under averaging:** If $X_1, \dots, X_n$ are independent and $\sigma^2$-sub-Gaussian, then $\bar{X}$ is $(\sigma^2/n)$-sub-Gaussian and satisfies $P(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t) \le 2e^{-nt^2/(2\sigma^2)}$.
-- **Why $\sigma^2$ is a proxy:** Expanding both sides to $O(\lambda^2)$ shows $\operatorname{Var}(X) \le \sigma^2$; for a $0/1$ loss with $2\%$ error, $\operatorname{Var}(X) = 0.0196$ is $12.7\times$ smaller than Hoeffding's worst-case proxy $1/4$.
+- **典型的次高斯族：** (1) $\mathcal{N}(\mu, \sigma^2)$ 的代理为 $\sigma^2$ 且取等号；(2) 任何有界变量 $X \in [a,b]$ 由 Hoeffding 引理代理为 $\sigma^2 = (b-a)^2/4$；(3) Rademacher 符号 $\xi \in \{-1, +1\}$ 的代理为 $\sigma^2 = 1$。
+- **平均下保持：** 若 $X_1, \dots, X_n$ 独立且为 $\sigma^2$-次高斯，则 $\bar{X}$ 为 $(\sigma^2/n)$-次高斯，并满足 $P(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t) \le 2e^{-nt^2/(2\sigma^2)}$。
+- **为什么 $\sigma^2$ 是代理：** 把两边展开到 $O(\lambda^2)$ 可见 $\operatorname{Var}(X) \le \sigma^2$；对错误率 $2\%$ 的 $0/1$ 损失，$\operatorname{Var}(X) = 0.0196$ 比 Hoeffding 的最坏情况代理 $1/4$ 小 $12.7\times$。
 :::
 
-::: {.slide title="Why Squared Gaussians Are Only Sub-Exponential"}
+::: {.slide title="平方高斯为何只是次指数的"}
 [Two-Regime MGF Bounds]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P\bigl(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t\bigr) \le 2\exp\!\left(-\frac{n}{2}\min\!\left(\frac{t^2}{\nu^2},\, \frac{t}{\alpha}\right)\right)$$
 
-- **MGF pole at $\lambda = 1/2$:** For $x_i \sim \mathcal{N}(0, 1)$, $\mathbb{E}[e^{\lambda(x_i^2 - 1)}] = e^{-\lambda}/\sqrt{1 - 2\lambda}$ blows up at $\lambda \ge 1/2$, so it is bounded by $e^{\lambda^2\nu^2/2}$ only inside $|\lambda| \le 1/\alpha$.
-- **Two tail regimes:** Unconstrained Gaussian tail $e^{-nt^2/(2\nu^2)}$ for small $t \le \nu^2/\alpha$; boundary-clamped exponential tail $e^{-nt/(2\alpha)}$ for large $t > \nu^2/\alpha$.
+- **$\lambda = 1/2$ 处的 MGF 极点：** 对 $x_i \sim \mathcal{N}(0, 1)$，$\mathbb{E}[e^{\lambda(x_i^2 - 1)}] = e^{-\lambda}/\sqrt{1 - 2\lambda}$ 在 $\lambda \ge 1/2$ 处爆掉，故只在 $|\lambda| \le 1/\alpha$ 内被 $e^{\lambda^2\nu^2/2}$ 界住。
+- **两个尾区域：** 小 $t \le \nu^2/\alpha$ 时为无约束高斯尾 $e^{-nt^2/(2\nu^2)}$；大 $t > \nu^2/\alpha$ 时为在边界处截断的指数尾 $e^{-nt/(2\alpha)}$。
 :::
 
 ::: {.col .fig}
@@ -1316,27 +819,27 @@ $$P\bigl(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t\bigr) \le 2\exp\!\left(
 :::
 :::
 
-::: {.slide title="Bernstein's Inequality: Exploiting Small Variance"}
+::: {.slide title="Bernstein 不等式：利用小方差"}
 [Variance-Aware Concentration]{.kicker}
 
-When bounded variables $\lvert X_i - \mathbb{E}[X_i]\rvert \le M$ also have small variance $\operatorname{Var}(X_i) \le \sigma^2 \ll M^2$, **Bernstein's inequality** tracks both moments to bridge the sub-Gaussian and sub-exponential regimes:
+当有界变量 $\lvert X_i - \mathbb{E}[X_i]\rvert \le M$ 的方差也很小，即 $\operatorname{Var}(X_i) \le \sigma^2 \ll M^2$ 时，**Bernstein 不等式**同时追踪两个矩，从而在次高斯与次指数区域之间架起桥梁：
 
 $$P\bigl(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t\bigr) \le 2\exp\!\left(-\frac{nt^2}{2\bigl(\sigma^2 + Mt/3\bigr)}\right)$$
 
 @!mdl-concentration-generalization-sub-gaussian-and-sub-exponential-variables-1
 
-- **Closing the gap to the CLT:** At a $2\%$ error rate on $n = 10{,}000$ images, solving the fixed-point equation with worst-case true variance $(\hat{p}+t)(1-\hat{p}-t)$ gives a strictly guaranteed half-width of **$\pm 0.43\%$**—more than $3\times$ tighter than Hoeffding's $\pm 1.36\%$.
+- **弥合与 CLT 的差距：** 在 $n = 10{,}000$ 张图像、$2\%$ 错误率时，用最坏情况真实方差 $(\hat{p}+t)(1-\hat{p}-t)$ 求解不动点方程，得到严格有保证的半宽 **$\pm 0.43\%$**——比 Hoeffding 的 $\pm 1.36\%$ 紧 $3\times$ 以上。
 :::
 
-::: {.slide title="High-Dimensional Paradox: The Empty Mode of a Gaussian"}
+::: {.slide title="高维悖论：高斯的空虚众数"}
 [Concentration of Measure in R^d]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Where does $\mathbf{x} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{784})$ live?** Although the density $(2\pi)^{-d/2}e^{-\|\mathbf{x}\|^2/2}$ is highest at the origin $\mathbf{0}$, the probability of landing within distance $14$ of the origin is $\approx 10^{-110}$.
-- **Density vs. spherical volume:** Integrating over spherical shells of radius $r = \|\mathbf{x}\|$ multiplies the decaying density $e^{-r^2/2}$ by the exploding surface area $\propto r^{d-1}$:
+- **$\mathbf{x} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{784})$ 住在哪里？** 尽管密度 $(2\pi)^{-d/2}e^{-\|\mathbf{x}\|^2/2}$ 在原点 $\mathbf{0}$ 最高，落进距原点 $14$ 以内的概率为 $\approx 10^{-110}$。
+- **密度对阵球面体积：** 在半径 $r = \|\mathbf{x}\|$ 的球壳上积分，是用爆炸的表面积 $\propto r^{d-1}$ 乘以衰减的密度 $e^{-r^2/2}$：
   $$p(r) \propto r^{d-1}e^{-r^2/2}$$
-- **The thin shell:** The radial density peaks at $r_{\mathrm{mode}} = \sqrt{d - 1} \approx \sqrt{d}$. At $d = 784$, virtually all probability mass sits in a thin shell at radius $\sqrt{784} = 28.0 \pm 0.7$.
+- **薄壳：** 径向密度在 $r_{\mathrm{mode}} = \sqrt{d - 1} \approx \sqrt{d}$ 处达到峰值。在 $d = 784$ 时，几乎所有概率质量都位于半径 $\sqrt{784} = 28.0 \pm 0.7$ 的薄壳中。
 :::
 
 ::: {.col .fig}
@@ -1345,37 +848,37 @@ $$P\bigl(\lvert\bar{X} - \mathbb{E}[\bar{X}]\rvert \ge t\bigr) \le 2\exp\!\left(
 :::
 :::
 
-::: {.slide title="Theorem: Concentration of the Euclidean Norm"}
+::: {.slide title="定理：欧几里得范数的集中"}
 [The Thin Shell Bound]{.kicker}
 
-Viewing $\frac{1}{d}\|\mathbf{x}\|^2 = \frac{1}{d}\sum_{i=1}^d x_i^2$ as a sample average of $d$ independent squared Gaussians turns high-dimensional geometry into a concentration inequality:
+把 $\frac{1}{d}\|\mathbf{x}\|^2 = \frac{1}{d}\sum_{i=1}^d x_i^2$ 视为 $d$ 个独立平方高斯变量的样本平均，就把高维几何变成了一个集中不等式：
 
 $$P\!\left(\Biggl\lvert\frac{\|\mathbf{x}\|}{\sqrt{d}} - 1\Biggr\rvert \ge \varepsilon\right) \le 2\exp\!\left(-\frac{d\varepsilon^2}{8}\right) \qquad \text{for all } 0 < \varepsilon \le 1$$
 
-1. **Sub-exponential coordinates:** Power-series expansion shows $\mathbb{E}[e^{\lambda(x_i^2 - 1)}] = \frac{e^{-\lambda}}{\sqrt{1-2\lambda}} \le e^{2\lambda^2}$ for $\lvert\lambda\rvert \le \frac{1}{4}$, so each $x_i^2$ is $(\nu = 2, \alpha = 4)$-sub-exponential.
-2. **Concentration of the squared norm:** Applying our sub-exponential tail bound with $n = d$ and $t = \varepsilon \le 1$ gives $P\bigl(\bigl\lvert\frac{\|\mathbf{x}\|^2}{d} - 1\bigr\rvert \ge \varepsilon\bigr) \le 2\exp\bigl(-\frac{d}{2}\min(\frac{\varepsilon^2}{4}, \frac{\varepsilon}{4})\bigr) = 2e^{-d\varepsilon^2/8}$.
-3. **From squared norm to norm:** Writing $z = \|\mathbf{x}\|/\sqrt{d} \ge 0$, whenever $\lvert z - 1\rvert \ge \varepsilon$ we have $\lvert z^2 - 1\rvert = \lvert z - 1\rvert(z + 1) \ge \varepsilon$ since $z + 1 \ge 1$.
+1. **次指数坐标：** 幂级数展开表明，对 $\lvert\lambda\rvert \le \frac{1}{4}$ 有 $\mathbb{E}[e^{\lambda(x_i^2 - 1)}] = \frac{e^{-\lambda}}{\sqrt{1-2\lambda}} \le e^{2\lambda^2}$，故每个 $x_i^2$ 都是 $(\nu = 2, \alpha = 4)$-次指数的。
+2. **平方范数的集中：** 取 $n = d$、$t = \varepsilon \le 1$ 应用次指数尾界得到 $P\bigl(\bigl\lvert\frac{\|\mathbf{x}\|^2}{d} - 1\bigr\rvert \ge \varepsilon\bigr) \le 2\exp\bigl(-\frac{d}{2}\min(\frac{\varepsilon^2}{4}, \frac{\varepsilon}{4})\bigr) = 2e^{-d\varepsilon^2/8}$。
+3. **从平方范数到范数：** 令 $z = \|\mathbf{x}\|/\sqrt{d} \ge 0$，只要 $\lvert z - 1\rvert \ge \varepsilon$，由于 $z + 1 \ge 1$ 就有 $\lvert z^2 - 1\rvert = \lvert z - 1\rvert(z + 1) \ge \varepsilon$。
 :::
 
-::: {.slide title="Constant Shell Thickness Across All Dimensions"}
+::: {.slide title="壳的厚度在所有维数下保持不变"}
 [O(1) Width at Radius sqrt(d)]{.kicker}
 
-How thick is the shell around radius $\sqrt{d}$? Because $\mathbb{E}[x_i^4] = 3$, each squared coordinate has variance $\operatorname{Var}(x_i^2) = 3 - 1 = 2$, so $\operatorname{Var}(\|\mathbf{x}\|^2) = 2d$. Linearizing the square root around $d$ shows that the shell thickness is independent of dimension:
+半径 $\sqrt{d}$ 周围的壳有多厚？由于 $\mathbb{E}[x_i^4] = 3$，每个平方坐标的方差为 $\operatorname{Var}(x_i^2) = 3 - 1 = 2$，故 $\operatorname{Var}(\|\mathbf{x}\|^2) = 2d$。在 $d$ 附近线性化平方根表明，壳的厚度与维数无关：
 
 $$\|\mathbf{x}\| = \sqrt{\|\mathbf{x}\|^2} \approx \sqrt{d} + \frac{\|\mathbf{x}\|^2 - d}{2\sqrt{d}} \implies \operatorname{sd}\bigl(\|\mathbf{x}\|\bigr) \approx \frac{\sqrt{2d}}{2\sqrt{d}} = \frac{1}{\sqrt{2}} \approx 0.71$$
 
 @!mdl-distributions-multivariate-gaussian-1
 :::
 
-::: {.slide title="Near-Orthogonality of High-Dimensional Random Vectors"}
+::: {.slide title="高维随机向量的近似正交性"}
 [Angles in High Dimension]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P\bigl(\lvert\cos(\mathbf{x}, \mathbf{u})\rvert \ge \varepsilon\bigr) \le 2e^{-d\varepsilon^2 / 2}, \qquad \mathbb{E}\bigl[\lvert\cos(\mathbf{x}, \mathbf{y})\rvert\bigr] \approx \sqrt{\frac{2}{\pi d}}$$
 
-- **Unequal-range Hoeffding:** For unit $\mathbf{u}$ and random signs $\mathbf{x} \in \{\pm 1\}^d$, $Y_i = u_i x_i \in [-|u_i|, |u_i|]$ has $\sum (2|u_i|)^2 = 4$, keeping $\langle\mathbf{x}, \mathbf{u}\rangle = O(1)$ while $\|\mathbf{x}\| = \sqrt{d}$.
-- **Embedding baseline ($d = 784$):** Random vectors have $\mathrm{sd}(\cos) = 1/\sqrt{784} = 0.036$ ($90^\circ \pm 2.1^\circ$), so $\cos = 0.30$ is an $>8\sigma$ signal.
+- **不等极差 Hoeffding：** 对单位向量 $\mathbf{u}$ 与随机符号 $\mathbf{x} \in \{\pm 1\}^d$，$Y_i = u_i x_i \in [-|u_i|, |u_i|]$ 满足 $\sum (2|u_i|)^2 = 4$，使 $\langle\mathbf{x}, \mathbf{u}\rangle = O(1)$ 而 $\|\mathbf{x}\| = \sqrt{d}$。
+- **嵌入基线（$d = 784$）：** 随机向量的 $\mathrm{sd}(\cos) = 1/\sqrt{784} = 0.036$（$90^\circ \pm 2.1^\circ$），故 $\cos = 0.30$ 是一个 $>8\sigma$ 的信号。
 :::
 
 ::: {.col .fig}
@@ -1384,15 +887,15 @@ $$P\bigl(\lvert\cos(\mathbf{x}, \mathbf{u})\rvert \ge \varepsilon\bigr) \le 2e^{
 :::
 :::
 
-::: {.slide title="Packing Exponentially Many Quasi-Orthogonal Vectors"}
+::: {.slide title="打包指数级多的准正交向量"}
 [The Union Bound in R^d]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P\Bigl(\max_{i < j} \lvert\cos(\mathbf{x}_i, \mathbf{x}_j)\rvert \ge \varepsilon\Bigr) < m^2 e^{-d\varepsilon^2 / 2} \le \delta \iff m \le \sqrt{\delta}\,\exp\!\left(\frac{d\varepsilon^2}{4}\right)$$
 
-- **Strict vs. quasi-orthogonal capacity:** Strict orthogonality ($\cos = 0$) fits at most $m = d$ vectors in $\mathbb{R}^d$.
-- **Exponential room in $\mathbb{R}^{784}$:** Allowing $|\cos| < \varepsilon$ packs $m \approx 570$ vectors at $\varepsilon = 0.2$ and **$m \approx 10^7$ vectors** at $\varepsilon = 0.3$ ($\delta = 0.05$).
+- **严格正交对阵准正交容量：** 严格正交（$\cos = 0$）在 $\mathbb{R}^d$ 中至多容纳 $m = d$ 个向量。
+- **$\mathbb{R}^{784}$ 中的指数级空间：** 允许 $|\cos| < \varepsilon$ 时，$\varepsilon = 0.2$ 可打包 $m \approx 570$ 个向量，$\varepsilon = 0.3$ 时可打包 **$m \approx 10^7$ 个向量**（$\delta = 0.05$）。
 :::
 
 ::: {.col .fig}
@@ -1401,25 +904,25 @@ $$P\Bigl(\max_{i < j} \lvert\cos(\mathbf{x}_i, \mathbf{x}_j)\rvert \ge \varepsil
 :::
 :::
 
-::: {.slide title="Collapse of Pairwise Euclidean Distance Contrast"}
+::: {.slide title="成对欧氏距离对比度的坍缩"}
 [Curse of Dimensionality for Nearest Neighbors]{.kicker}
 
-For two independent Gaussian vectors $\mathbf{x}, \mathbf{y} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_d)$, their difference follows $\mathbf{x} - \mathbf{y} \sim \mathcal{N}(\mathbf{0}, 2\mathbf{I}_d)$, so $\|\mathbf{x} - \mathbf{y}\| / \sqrt{2d}$ concentrates around $1$ with tail $2e^{-d\varepsilon^2/8}$:
+对两个独立高斯向量 $\mathbf{x}, \mathbf{y} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_d)$，其差服从 $\mathbf{x} - \mathbf{y} \sim \mathcal{N}(\mathbf{0}, 2\mathbf{I}_d)$，故 $\|\mathbf{x} - \mathbf{y}\| / \sqrt{2d}$ 以尾 $2e^{-d\varepsilon^2/8}$ 集中在 $1$ 附近：
 
 @!mdl-concentration-generalization-measuring-the-shell
 
-- **All random points become equidistant:** By a union bound over $\binom{n}{2}$ pairs, all pairwise distances among $n$ random points lie inside $(1 \pm \varepsilon)\sqrt{2d}$ once $d \ge \frac{8}{\varepsilon^2}\log(n^2/\delta)$. At $d = 2000$, the farthest of $200$ random neighbors is only $8\%$ farther away than the nearest.
+- **所有随机点都变得等距：** 对 $\binom{n}{2}$ 个对应用并集界，只要 $d \ge \frac{8}{\varepsilon^2}\log(n^2/\delta)$，$n$ 个随机点之间的所有两两距离就都落在 $(1 \pm \varepsilon)\sqrt{2d}$ 内。在 $d = 2000$ 时，$200$ 个随机邻居中最远的只比最近的远 $8\%$。
 :::
 
-::: {.slide title="Consequence 1: Weight Initialization Across Depth"}
+::: {.slide title="推论 1：跨深度的权重初始化"}
 [LeCun & He Initialization Fluctuations]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\rho_k = \frac{\|\mathbf{h}_k\|^2}{\|\mathbf{h}_{k-1}\|^2}, \qquad \mathbb{E}[\rho_k] = 1, \qquad \operatorname{Var}(\rho_k) = \frac{5}{d}$$
 
-- **Single-layer fluctuation:** Under He initialization ($W_{ij} \sim \mathcal{N}(0, 2/d)$), a width-$d$ ReLU layer fluctuates by $\operatorname{sd}(\rho_k) = \sqrt{5/d} \approx 10\%$ at $d = 512$.
-- **Aspect ratio $K/d$:** Across depth $K$, $\operatorname{Var}\bigl(\log\frac{\|\mathbf{h}_K\|^2}{\|\mathbf{h}_0\|^2}\bigr) \approx \frac{5K}{d}$, requiring $K \ll d$ (or LayerNorm / residual connections) to prevent norm drift.
+- **单层涨落：** 在 He 初始化（$W_{ij} \sim \mathcal{N}(0, 2/d)$）下，宽度为 $d$ 的 ReLU 层的涨落为 $\operatorname{sd}(\rho_k) = \sqrt{5/d} \approx 10\%$（$d = 512$）。
+- **纵横比 $K/d$：** 跨深度 $K$，$\operatorname{Var}\bigl(\log\frac{\|\mathbf{h}_K\|^2}{\|\mathbf{h}_0\|^2}\bigr) \approx \frac{5K}{d}$，需要 $K \ll d$（或 LayerNorm / 残差连接）来防止范数漂移。
 :::
 
 ::: {.col .fig}
@@ -1428,13 +931,13 @@ $$\rho_k = \frac{\|\mathbf{h}_k\|^2}{\|\mathbf{h}_{k-1}\|^2}, \qquad \mathbb{E}[
 :::
 :::
 
-::: {.slide title="Johnson–Lindenstrauss and Spherical Latent Arcs"}
+::: {.slide title="Johnson–Lindenstrauss 与球面潜码弧"}
 [Random Projections & Generative Interpolation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Johnson–Lindenstrauss projections:** A random matrix $\mathbf{A} \in \mathbb{R}^{k \times d}$ with $\mathcal{N}(0, 1/k)$ entries preserves all pairwise distances among $n$ points within $1 \pm \varepsilon$ once $k \ge \frac{8}{\varepsilon^2}\log\frac{n^2}{\delta}$ (independent of $d$).
-- **Spherical interpolation (Slerp) vs. Lerp:** Because $\mathbf{z}_1, \mathbf{z}_2 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_d)$ have norm $\approx \sqrt{d}$ and angle $\theta \approx 90^\circ$, their linear midpoint has norm $\sqrt{d/2} \approx 0.71\sqrt{d}$ (falling into the empty interior), whereas Slerp stays on the $\sqrt{d}$ training shell.
+- **Johnson–Lindenstrauss 投影：** 元素为 $\mathcal{N}(0, 1/k)$ 的随机矩阵 $\mathbf{A} \in \mathbb{R}^{k \times d}$ 一旦满足 $k \ge \frac{8}{\varepsilon^2}\log\frac{n^2}{\delta}$，就能把 $n$ 个点之间的所有两两距离保持在 $1 \pm \varepsilon$ 以内（与 $d$ 无关）。
+- **球面插值（Slerp）对阵线性插值（Lerp）：** 因为 $\mathbf{z}_1, \mathbf{z}_2 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_d)$ 的范数为 $\approx \sqrt{d}$、夹角约为 $\theta \approx 90^\circ$，它们的线性中点范数为 $\sqrt{d/2} \approx 0.71\sqrt{d}$（落入空虚内部），而 Slerp 留在 $\sqrt{d}$ 的训练壳上。
 :::
 
 ::: {.col .fig .big}
@@ -1443,27 +946,27 @@ $$\rho_k = \frac{\|\mathbf{h}_k\|^2}{\|\mathbf{h}_{k-1}\|^2}, \qquad \mathbb{E}[
 :::
 :::
 
-::: {.slide title="Pitfall: Single-Average Bounds Fail After Selection"}
+::: {.slide title="陷阱：单平均界在模型选择后失效"}
 [The Bridge to Uniform Convergence]{.kicker}
 
-Every concentration inequality in this section (Hoeffding, Bernstein, and sub-exponential norm bounds) rests on one crucial hypothesis:
+本节每个集中不等式（Hoeffding、Bernstein 与次指数范数界）都建立在一个关键假设之上：
 
 ::: {.d2l-note .warn}
-**The Fixed-Variable Hypothesis:** The random variable being averaged (the classifier $f$ on a test set, or the vector $\mathbf{v}$ being projected) must be chosen and fixed **before** the random sample $S$ is drawn.
+**固定变量假设：** 被平均的随机变量（测试集上的分类器 $f$，或被投影的向量 $\mathbf{v}$）必须在随机样本 $S$ 抽取**之前**选定并固定。
 :::
 
-- **What happens during training and model selection?** A learning algorithm inspects the dataset $S$, evaluates thousands or infinitely many candidate functions $f \in \mathcal{F}$, and selects the empirical winner $\hat{f} = \operatorname{argmin}_{f \in \mathcal{F}} \hat{R}_S(f)$.
-- **Selection bias of the minimum:** Even if every candidate has true risk $R(f) = 0.5$, the best of $1{,}000$ empirical averages on $n = 100$ examples systematically lands near $0.34$. Certifying a data-dependent choice $\hat{f}$ requires **uniform convergence** over the entire class $\mathcal{F}$ (§{sec_mdl-generalization-bounds}).
+- **训练与模型选择期间会发生什么？** 学习算法检视数据集 $S$，评估成千上万个（乃至无穷多个）候选函数 $f \in \mathcal{F}$，并选出经验上的赢家 $\hat{f} = \operatorname{argmin}_{f \in \mathcal{F}} \hat{R}_S(f)$。
+- **最小值的选择偏差：** 即便每个候选的真实风险都是 $R(f) = 0.5$，在 $n = 100$ 个样本上 $1{,}000$ 个经验平均中的最佳者也会系统性地落在 $0.34$ 附近。要为依赖数据的选择 $\hat{f}$ 提供保证，需要对整个函数类 $\mathcal{F}$ 的**一致收敛**（§{sec_mdl-generalization-bounds}）。
 :::
 
-::: {.slide title="Comparing Concentration Tail Bounds"}
+::: {.slide title="比较各种集中尾界"}
 [Markov, Chebyshev, Hoeffding, Bernstein, Sub-Exponential]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Polynomial vs. exponential:** Markov ($1/\delta$) and Chebyshev ($1/(\delta t^2)$) use only one or two moments and explode at small $\delta$.
-- **MGF-powered exponential tails:** Sub-exponential, Hoeffding, and Bernstein bounds harness all moments via $e^{\lambda X}$, scaling sample size logarithmically as $\log(2/\delta)$.
-- **Variance awareness:** Bernstein replaces Hoeffding's worst-case range $(b-a)^2$ with the true variance $\sigma^2$.
+- **多项式对阵指数：** 马尔可夫（$1/\delta$）与切比雪夫（$1/(\delta t^2)$）只用一两个矩，在小 $\delta$ 处会爆炸。
+- **由 MGF 驱动的指数尾：** 次指数、Hoeffding 与 Bernstein 界借助 $e^{\lambda X}$ 利用所有矩，样本量只按 $\log(2/\delta)$ 对数增长。
+- **方差意识：** Bernstein 用真实方差 $\sigma^2$ 替换 Hoeffding 的最坏情况极差 $(b-a)^2$。
 :::
 
 ::: {.col .fig .big}
@@ -1472,32 +975,31 @@ Every concentration inequality in this section (Hoeffding, Bernstein, and sub-ex
 :::
 :::
 
-::: {.slide title="Concept Check: Concentration and High Dimensions"}
+::: {.slide title="概念检查：集中与高维"}
 [Check Your Understanding]{.kicker}
 
-1. **Test-set sizing for $99\%$ confidence:** Using Hoeffding's inequality for a $0/1$ classification loss, how many held-out test examples are needed to guarantee that the empirical accuracy is within $\pm 1\%$ ($t = 0.01$) of the true accuracy with $99\%$ confidence ($\delta = 0.01$)?
-2. **Latent chord midpoint vs. shell:** Two independent latent vectors $\mathbf{z}_1, \mathbf{z}_2 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{512})$ are linearly averaged to form the midpoint $\mathbf{z}_{\mathrm{mid}} = \frac{1}{2}(\mathbf{z}_1 + \mathbf{z}_2)$. What are the typical Euclidean norms of $\mathbf{z}_1$, $\mathbf{z}_2$, and $\mathbf{z}_{\mathrm{mid}}$?
-3. **Why Bernstein beats Hoeffding at low error rates:** For a classifier with a $1\%$ error rate on $n = 10{,}000$ images, why is Hoeffding's confidence interval more than $3\times$ wider than Bernstein's?
+1. **$99\%$ 置信度的测试集规模：** 对 $0/1$ 分类损失使用 Hoeffding 不等式，要保证经验精度在真实精度的 $\pm 1\%$（$t = 0.01$）以内且置信度为 $99\%$（$\delta = 0.01$），需要多少个留出测试样本？
+2. **潜码弦中点对阵薄壳：** 两个独立潜向量 $\mathbf{z}_1, \mathbf{z}_2 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{512})$ 被线性平均成中点 $\mathbf{z}_{\mathrm{mid}} = \frac{1}{2}(\mathbf{z}_1 + \mathbf{z}_2)$。$\mathbf{z}_1$、$\mathbf{z}_2$ 与 $\mathbf{z}_{\mathrm{mid}}$ 的典型欧氏范数各是多少？
+3. **为什么低错误率时 Bernstein 胜过 Hoeffding：** 对在 $n = 10{,}000$ 张图像上错误率为 $1\%$ 的分类器，为什么 Hoeffding 的置信区间比 Bernstein 的宽 $3\times$ 以上？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $n \ge \frac{\log(2/\delta)}{2t^2} = \frac{\log(200)}{2 \times 10^{-4}} \approx \frac{5.2983}{0.0002} = 26{,}492$ test examples.
-2. Typical draws have $\|\mathbf{z}_1\| \approx \|\mathbf{z}_2\| \approx \sqrt{512} \approx 22.6 \pm 0.7$, whereas $\mathbf{z}_{\mathrm{mid}} \sim \mathcal{N}(\mathbf{0}, \frac{1}{2}\mathbf{I}_{512})$ has typical norm $\sqrt{256} = 16.0 \pm 0.5$, more than $9$ shell standard deviations below the training shell.
-3. Hoeffding bounds every $[0,1]$ variable using the worst-case variance proxy $\sigma^2 = 1/4 = 0.25$ (attained only at $p = 0.5$), whereas Bernstein uses the true Bernoulli variance $\sigma^2 = 0.01 \times 0.99 \approx 0.01$, which is $25\times$ smaller.
+1. $n \ge \frac{\log(2/\delta)}{2t^2} = \frac{\log(200)}{2 \times 10^{-4}} \approx \frac{5.2983}{0.0002} = 26{,}492$ 个测试样本。
+2. 典型抽样的 $\|\mathbf{z}_1\| \approx \|\mathbf{z}_2\| \approx \sqrt{512} \approx 22.6 \pm 0.7$，而 $\mathbf{z}_{\mathrm{mid}} \sim \mathcal{N}(\mathbf{0}, \frac{1}{2}\mathbf{I}_{512})$ 的典型范数为 $\sqrt{256} = 16.0 \pm 0.5$，比训练壳低 $9$ 个以上壳标准差。
+3. Hoeffding 用最坏情况方差代理 $\sigma^2 = 1/4 = 0.25$（只在 $p = 0.5$ 处达到）界住每个 $[0,1]$ 变量，而 Bernstein 使用真实 Bernoulli 方差 $\sigma^2 = 0.01 \times 0.99 \approx 0.01$，后者小 $25\times$。
 :::
 :::
 
-::: {.slide title="Summary: Concentration and High-Dimensional Geometry"}
+::: {.slide title="总结：集中与高维几何"}
 [Key Takeaways]{.kicker}
 
-| Concept | Mathematical Form | Statistical & Deep Learning Role |
+| 概念 | 数学形式 | 统计与深度学习中的作用 |
 | :--- | :--- | :--- |
-| **Chernoff Method** | $P(S \ge nt) \le \inf_{\lambda > 0} e^{-\lambda nt}\prod_{i=1}^n \mathbb{E}[e^{\lambda X_i}]$ | Turns independent sums into products of MGFs for exponential decay |
-| **Hoeffding's Inequality** | $\lvert\bar{X} - \mu\rvert \le (b-a)\sqrt{\frac{\log(2/\delta)}{2n}}$ w.p. $\ge 1-\delta$ | Distribution-free finite-sample error bar; $\log(1/\delta)$ enables union bounds |
-| **Bernstein's Inequality** | $P(\lvert\bar{X} - \mu\rvert \ge t) \le 2\exp\!\left(-\frac{nt^2}{2(\sigma^2 + Mt/3)}\right)$ | Tightens confidence intervals when error variance $\sigma^2 \ll (b-a)^2/4$ |
-| **Gaussian Thin Shell** | $P\bigl(\bigl\lvert\frac{\|\mathbf{x}\|}{\sqrt{d}} - 1\bigr\rvert \ge \varepsilon\bigr) \le 2e^{-d\varepsilon^2/8}$; $\operatorname{sd}(\|\mathbf{x}\|) \approx \frac{1}{\sqrt{2}}$ | $\mathcal{N}(\mathbf{0}, \mathbf{I}_d)$ lives on a shell of radius $\sqrt{d}$ and $O(1)$ thickness; requires Slerp |
-| **Near-Orthogonality** | $P(\lvert\cos(\mathbf{x}, \mathbf{u})\rvert \ge \varepsilon) \le 2e^{-d\varepsilon^2/2}$ | Exponentially many ($e^{d\varepsilon^2/4}$) quasi-orthogonal directions fit in $\mathbb{R}^d$ |
-| **Depth & Random Projections** | $\operatorname{Var}\bigl(\log\frac{\|\mathbf{h}_K\|^2}{\|\mathbf{h}_0\|^2}\bigr) \approx \frac{5K}{d}$; JL $k \ge \frac{8}{\varepsilon^2}\log\frac{n^2}{\delta}$ | Explains why He initialization needs $K \ll d$ and why $O(\log n)$ projections preserve distances |
+| **Chernoff 方法** | $P(S \ge nt) \le \inf_{\lambda > 0} e^{-\lambda nt}\prod_{i=1}^n \mathbb{E}[e^{\lambda X_i}]$ | 把独立和变成 MGF 之积以获得指数衰减 |
+| **Hoeffding 不等式** | $\lvert\bar{X} - \mu\rvert \le (b-a)\sqrt{\frac{\log(2/\delta)}{2n}}$ w.p. $\ge 1-\delta$ | 无分布的有限样本误差棒；$\log(1/\delta)$ 使并集界可行 |
+| **Bernstein 不等式** | $P(\lvert\bar{X} - \mu\rvert \ge t) \le 2\exp\!\left(-\frac{nt^2}{2(\sigma^2 + Mt/3)}\right)$ | 当误差方差 $\sigma^2 \ll (b-a)^2/4$ 时收紧置信区间 |
+| **高斯薄壳** | $P\bigl(\bigl\lvert\frac{\|\mathbf{x}\|}{\sqrt{d}} - 1\bigr\rvert \ge \varepsilon\bigr) \le 2e^{-d\varepsilon^2/8}$；$\operatorname{sd}(\|\mathbf{x}\|) \approx \frac{1}{\sqrt{2}}$ | $\mathcal{N}(\mathbf{0}, \mathbf{I}_d)$ 住在半径为 $\sqrt{d}$、厚度 $O(1)$ 的壳上；需要 Slerp |
+| **近似正交性** | $P(\lvert\cos(\mathbf{x}, \mathbf{u})\rvert \ge \varepsilon) \le 2e^{-d\varepsilon^2/2}$ | $\mathbb{R}^d$ 可容纳指数级多（$e^{d\varepsilon^2/4}$）的准正交方向 |
+| **深度与随机投影** | $\operatorname{Var}\bigl(\log\frac{\|\mathbf{h}_K\|^2}{\|\mathbf{h}_0\|^2}\bigr) \approx \frac{5K}{d}$；JL $k \ge \frac{8}{\varepsilon^2}\log\frac{n^2}{\delta}$ | 解释为何 He 初始化需要 $K \ll d$，以及为何 $O(\log n)$ 的投影能保持距离 |
 :::
-

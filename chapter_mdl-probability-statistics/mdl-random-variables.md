@@ -1,43 +1,32 @@
 # Random Variables
 :label:`sec_mdl-random_variables`
 
-In :numref:`sec_prob`, we built probability by counting. A die has six faces, a
-label belongs to one of ten classes, and the probability of an event is simply
-the sum of the probabilities of its outcomes. Most of the numbers a neural
-network works with are not like that. A pixel intensity, a weight drawn at
-initialization, or the Gaussian noise that a diffusion model adds to an image
-can each take any value in an interval, and there are far too many values to
-list one by one. What, then, is the probability of a single one of them?
+在 :numref:`sec_prob` 中，我们通过计数来构建概率。一枚骰子有六个面，一个标签
+属于十个类别之一，一个事件的概率就是它的各结果的概率之和。而神经网络处理的大
+多数数字并非如此。一个像素的强度、初始化时抽取的一个权重，或者扩散模型加到图
+像上的高斯噪声，都可以取到某个区间内的任意值，取值多得无法一一列举。那么，其
+中单独某一个值的概率是多少？
 
-Think of a dart thrown at a round board so carelessly that it is equally
-likely to land anywhere on the board, and suppose it comes to rest at half the
-radius from the center. Asked how likely that was, we would round the
-distance (say, to between $0.45$ and $0.55$ radii), which happens about one time
-in ten. Asking for one more digit of precision makes the probability ten times
-smaller, and another digit makes it ten times smaller again. With infinitely
-many digits, the probability is zero, and yet the dart clearly landed
-somewhere.
+想象一支飞镖被随意地掷向一块圆形标靶，它落在靶上任意位置的可能性都相同，并设
+想它停在半径一半的距离处。若问这有多大概率发生，我们会把距离取整（比如说，介
+于 $0.45$ 与 $0.55$ 个半径之间），这大约十分之一的时间会发生一次。多要求一位
+精度，概率就缩小十倍；再要求一位，概率又缩小十倍。若有无穷多位数字，概率便是
+零，然而飞镖显然落在某处。
 
-The way out is to stop asking for the probability of a single point and ask
-instead how fast probability accumulates near it. Each time we narrow the
-interval tenfold, its probability drops tenfold, so the ratio of probability
-to width stays constant. This probability per unit length is the *density*.
-With it, every tool of discrete probability carries over to quantities that
-vary continuously, with sums replaced by integrals.
+出路在于不再追问单个点的概率，而是改问概率在它附近累积得有多快。每当我们将区
+间收窄十倍，它的概率就缩小十倍，因此概率与宽度之比保持不变。这个单位长度上的
+概率就是*密度*。有了它，离散概率的每一件工具都可以照搬到连续变化的量上，只须
+把求和换成积分。
 
-Some of what follows revisits :numref:`sec_prob`, now extended to continuous
-variables and backed by proofs: we already motivated the mean and variance
-there, so we move straight to their continuous forms and algebra. Alongside
-them, we introduce the density itself, a general method for drawing samples
-from the cumulative distribution function, the tail bounds of Markov and
-Chebyshev, and a bell-shaped density whose tails are so heavy that both bounds
-fail. If you carry only two results out of this section, make them the
-relationship between the density and the cumulative distribution function
-:eqref:`eq_mdl-cdf_deriv` and Markov's inequality :eqref:`eq_mdl-markov`, from
-which the rest of this chapter's tail bounds descend. We follow the dart
-throughout, focusing on a single number, its distance from the center, and
-leave its two coordinates and transformations of densities for
-:numref:`sec_mdl-joint-distributions`.
+下文有些内容会重访 :numref:`sec_prob`，现在扩展到连续变量并配上证明：我们在那
+里已经引出过均值和方差，所以这里直接进入它们的连续形式与代数运算。除此之外，
+我们还将介绍密度本身、一个从累积分布函数抽样的通用方法、Markov 与 Chebyshev
+的尾部界，以及一种尾部如此之重以至于这两个界都失效的钟形密度。如果这一节你只
+带走两个结论，那就带上密度与累积分布函数之间的关系
+:eqref:`eq_mdl-cdf_deriv`，以及 Markov 不等式 :eqref:`eq_mdl-markov`——本章其
+余的尾部界都由它们衍生而来。我们全程围绕这支飞镖展开，聚焦单个数字——它到圆心
+的距离，而把它的两个坐标以及密度的变换留待
+:numref:`sec_mdl-joint-distributions`。
 
 ```{.python .input #random-variables-imports}
 #@tab mxnet
@@ -78,102 +67,81 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Densities
+## 密度
 
-We develop the idea of a density in three steps: first at a single point, as
-the limit of ever narrower bins; next over an interval, as an area under a
-curve; and finally through the function that accumulates that area, which also
-gives us a practical way to draw random samples.
+我们分三步展开密度的想法：先在单点上，把它看作不断收窄的区间的极限；再到区间
+上，把它看作曲线下的面积；最后通过累积这块面积的函数来理解它，这个函数同时也
+给了我们一种抽样的实用方法。
 
-### From Bins to a Density
+### 从区间到密度
 
-To make "probability per unit length" precise, we first need the probability
-that the dart lands within a given range of distances. Let $R$ be the dart's
-distance from the center of a board of radius $1$. The dart lands within
-distance $r$ of the center whenever it hits the disk of radius $r$. Because
-every part of the board is equally likely, this probability is simply that
-disk's share of the board's area:
+要把“单位长度上的概率”说清楚，我们首先需要飞镖落在给定距离范围内的概率。设
+$R$ 为飞镖到半径为 $1$ 的标靶圆心的距离。只要飞镖击中半径 $r$ 的圆盘，它就在
+距圆心 $r$ 之内。因为靶上每一处都同等可能，这个概率就是该圆盘占靶面积的比例：
 
 $$
 P(R\le r)=\frac{\pi r^2}{\pi}=r^2,\qquad 0\le r\le 1.
 $$
 
-Half the radius holds only a quarter of the probability, because it holds only
-a quarter of the area. A bin of width $\epsilon$ centered at $0.5$ therefore
-has probability $(0.5+\epsilon/2)^2-(0.5-\epsilon/2)^2=\epsilon$, which
-produces the numbers from our opening example:
+一半的半径只占四分之一的概率，因为它只占四分之一的面积。于是，以 $0.5$ 为中
+心、宽度为 $\epsilon$ 的区间的概率为
+$(0.5+\epsilon/2)^2-(0.5-\epsilon/2)^2=\epsilon$，这正好给出了开篇例子中的数字：
 
-| bin | width $\epsilon$ | probability | probability $/\ \epsilon$ |
+| 区间 | 宽度 $\epsilon$ | 概率 | 概率 $/\ \epsilon$ |
 |:--|--:|--:|--:|
 | $[0.45, 0.55]$ | $0.1$ | $0.1$ | $1$ |
 | $[0.495, 0.505]$ | $0.01$ | $0.01$ | $1$ |
 | $[0.4995, 0.5005]$ | $0.001$ | $0.001$ | $1$ |
 
-Each tenfold narrowing divides the probability by ten, leaving the ratio
-unchanged. That limiting ratio is the quantity we want to name. The
-*probability density* of a random variable $X$ at $x$ is the probability per
-unit length near $x$,
+每收窄十倍，概率便除以十，而比值保持不变。这个极限比值正是我们要命名的东西。
+随机变量 $X$ 在 $x$ 处的*概率密度*是 $x$ 附近单位长度上的概率，
 
 $$
 p(x)=\lim_{\epsilon\downarrow0}\frac{P(x\le X<x+\epsilon)}{\epsilon},
 $$
 
-wherever this limit exists. Equivalently, for a short interval, the
-probability is approximately its length times the density,
+只要该极限存在。等价地，对一段小区间而言，概率约等于其长度乘以密度，
 
 $$P(x\leq X<x+\epsilon)\approx\epsilon\, p(x),$$
 :eqlabel:`eq_mdl-pdf_def`
 
-with an error that shrinks faster than $\epsilon$. This describes the density
-one point at a time, which is all we need for now; we give the formal
-definition in terms of intervals in the next subsection. For our dart at any
-distance $r$ in $(0,1)$, the interval $[r,r+\epsilon)$ has probability
-$(r+\epsilon)^2-r^2=2r\epsilon+\epsilon^2$. Dividing by the width $\epsilon$
-gives $2r+\epsilon$, and letting $\epsilon\to 0$ yields
+误差比 $\epsilon$ 收缩得更快。这描述的是逐点意义的密度，目前这就够了；下一小
+节我们再用区间给出正式定义。对我们的飞镖，对 $(0,1)$ 中任一距离 $r$，区间
+$[r,r+\epsilon)$ 的概率为 $(r+\epsilon)^2-r^2=2r\epsilon+\epsilon^2$。除以宽度
+$\epsilon$ 得 $2r+\epsilon$，令 $\epsilon\to 0$ 即得
 
 $$p(r)=2r,\qquad 0\le r\le 1.$$
 
-The density grows linearly from the center to the rim, mirroring the
-circumference of the circle at radius $r$: there is simply more board farther
-out. At $r=0.5$ the density equals $1$, matching the ratio in the table above.
+密度从圆心到边缘线性增长，映照出半径 $r$ 处圆周的长短：离圆心越远，靶面就越
+多。在 $r=0.5$ 处密度等于 $1$，与上表中的比值一致。
 
-Notice that a density is not a probability. At $r=0.9$, the dart's density is
-$1.8$, and a variable that is equally likely to land anywhere in $[0,0.1]$ has
-density $10$ on that interval, since it packs a total probability of $1$ into
-a length of $0.1$. A density can take any non-negative value, though it can
-exceed $10$ only on a set of total length less than $1/10$, or else the
-probability of that set would exceed $1$. Think of a density as a rate, much
-like speed. A car's speed tells you how fast distance accumulates, not how far
-the car has traveled. In the same way, a density of $1.8$ at $r=0.9$ tells you
-how fast probability accumulates as $r$ increases past $0.9$, not how much
-probability sits at the point $0.9$ itself.
+请注意，密度不是概率。在 $r=0.9$ 处，飞镖的密度是 $1.8$；而一个在 $[0,0.1]$
+上处处等可能的变量在该区间上的密度为 $10$，因为它把总概率 $1$ 压进了长度
+$0.1$ 的一段。密度可以取任何非负值，不过它只有在总长度小于 $1/10$ 的集合上才
+可能超过 $10$，否则该集合的概率就会超过 $1$。不妨把密度当作一种速率，就像速
+度一样。汽车的速度告诉你距离累积得多快，而不是汽车走了多远。同样，$r=0.9$ 处
+的密度 $1.8$ 告诉你概率随 $r$ 越过 $0.9$ 累积得多快，而不是点 $0.9$ 本身占有
+多少概率。
 
-Because a single point has zero length, it also carries zero probability. For
-every $\epsilon>0$, the point $x$ lies inside $[x,x+\epsilon)$, so $P(X=x)$ is
-at most about $\epsilon\,p(x)$, which vanishes as $\epsilon$ shrinks to zero.
-Thus, for any random variable with a density,
+因为单个点长度为零，它携带的概率也是零。对每个 $\epsilon>0$，点 $x$ 都落在
+$[x,x+\epsilon)$ 内，所以 $P(X=x)$ 至多约为 $\epsilon\,p(x)$，而它随 $\epsilon$
+缩到零而消失。于是，对任何有密度的随机变量，
 
 $$P(X=x)=0\qquad\textrm{for every } x.$$
 
-This resolves our opening puzzle: the dart lands at distance $0.5$ with
-probability zero, just as it does at every other exact distance, and yet it
-must land somewhere. In continuous probability, an event of probability zero
-is not impossible.
+这化解了开篇的谜题：飞镖以零概率落在距离 $0.5$ 处，正如它落在其他任何精确距离
+上一样，然而它必然落在某处。在连续概率中，概率为零的事件并非不可能。
 
-A single point that does carry positive probability is called an *atom*. A
-variable with a density has no atoms, whereas a discrete variable such as a
-die roll consists entirely of atoms. Some variables have both. For example,
-the output of a ReLU unit fed a standard normal input equals $0$ with
-probability $\tfrac12$ (an atom) and spreads the remaining half of its
-probability over $(0,\infty)$ with a density (Exercise
-:exref:`ex_mdl-random-variables-rectified-gaussian` works out the details).
+携带正概率的单个点称为*原子*。有密度的变量没有原子，而骰子投掷这样的离散变量
+完全由原子构成。有些变量两者兼有。例如，输入为标准正态的 ReLU 单元的输出以
+$\tfrac12$ 的概率等于 $0$（一个原子），并把剩下的一半概率以密度铺在
+$(0,\infty)$ 上（习题
+:exref:`ex_mdl-random-variables-rectified-gaussian` 给出细节）。
 
-The table above came from an exact area formula, but a simulation needs no
-formula at all. To throw darts uniformly at the circular board, a computer can
-throw them uniformly at the surrounding square $[-1,1]^2$ and keep only those
-that land inside the circle, which leaves every part of the board equally
-likely. Below, we count the fraction of darts falling in each of our three
-bins and divide by the bin width.
+上面的表来自精确的面积公式，但模拟根本不需要公式。要把飞镖均匀地掷向圆形靶，
+计算机可以先对包围它的正方形 $[-1,1]^2$ 均匀投掷，只保留落在圆内的那些，这样
+靶上每一处仍同等可能。下面我们统计落在三个区间各自中的飞镖比例，再除以区间宽
+度。
 
 ```{.python .input #random-variables-density-to-probability}
 rng = np.random.default_rng()
@@ -185,81 +153,67 @@ for width in [0.1, 0.01, 0.001]:
     print(f'width {width:<5}  probability {prob:.5f}  ratio {prob / width:.3f}')
 ```
 
-As expected, each tenfold narrowing reduces the fraction tenfold while keeping
-the ratio close to $1=p(0.5)$. What the exact table hid, however, is how noisy
-a very narrow bin becomes in practice. Roughly $3.1$ million of the four
-million darts land on the board, and only about $3{,}000$ of those fall into
-the bin of width $0.001$, so the final ratio fluctuates by a few percent from
-run to run.
+正如所料，每收窄十倍，比例便缩小十倍，而比值始终接近 $1=p(0.5)$。但精确的表
+没有揭示的是，实践中非常窄的区间会有多嘈杂。四百万支飞镖中约 $3.1$ 百万支落在
+靶上，其中只有约 $3{,}000$ 支落入宽度 $0.001$ 的区间，所以最后的比值每次运行会
+波动百分之几。
 
-### Probability as Area
+### 概率即面积
 
-So far we have read the density off from the probabilities of tiny intervals.
-Now let us reverse the direction: given a density, how do we find the
-probability of a full interval? Partition the real line into bins
-$[\epsilon i,\epsilon(i+1))$ of width $\epsilon$. By :eqref:`eq_mdl-pdf_def`,
-each bin has probability roughly $\epsilon\,p(\epsilon i)$, and because the
-bins are disjoint, their probabilities add. Summing widths times heights forms
-a Riemann sum, which approaches the area under the curve, namely the integral
-(:numref:`sec_mdl-integral_calculus`), as $\epsilon$ shrinks to zero. Since
-$X$ must take some real value, all bins together have probability one:
+到目前为止，我们都是从极小区间的概率出发读出密度。现在反过来：给定密度，如何
+求出整个区间的概率？把实数轴分割成宽度为 $\epsilon$ 的区间
+$[\epsilon i,\epsilon(i+1))$。由 :eqref:`eq_mdl-pdf_def`，每个区间的概率约为
+$\epsilon\,p(\epsilon i)$，又因为这些区间互不相交，它们的概率可以相加。宽度乘
+高度求和构成黎曼和，当 $\epsilon$ 缩到零时它趋近曲线下的面积，即积分
+(:numref:`sec_mdl-integral_calculus`)。由于 $X$ 必然取某个实数值，所有区间合
+起来的概率为一：
 
 $$
 1=P(X\in\mathbb{R})\approx\sum_i \epsilon\, p(\epsilon i)
 \;\xrightarrow[\epsilon\to0]{}\; \int_{-\infty}^{\infty} p(x)\,dx .
 $$
 
-Summing only the bins between $a$ and $b$ suggests that the probability of an
-interval is simply the area under the density above it. Strictly speaking,
-this argument is motivation rather than a proof: there are roughly
-$1/\epsilon$ bins, and their individual errors, each small compared with
-$\epsilon$, sum to a negligible total only if they shrink uniformly across
-$x$. To put things on solid footing, we turn this area formula into our formal
-definition.
+只对 $a$ 与 $b$ 之间的区间求和提示我们：一个区间的概率就是密度在其上方覆盖的
+面积。严格说来，这个论证是动因而非证明：区间大约有 $1/\epsilon$ 个，它们各自
+的误差虽都远小于 $\epsilon$，但只有当它们在 $x$ 上一致收缩时，总和才可以忽略。
+为了把事情建立在坚实的基础上，我们把这条面积公式升格为正式定义。
 
-**Definition.** A random variable $X$ *has the density* $p$ when $p\ge0$ and,
-for all $a<b$,
+**定义。** 当 $p\ge0$ 且对所有 $a<b$ 满足
 
 $$P(X\in(a, b]) = \int_{a}^{b} p(x)\,dx.$$
 :eqlabel:`eq_mdl-pdf_int_int`
 
-Letting $a\to-\infty$ and $b\to\infty$ confirms that the total area under any
-density is $1$. In fact, these two conditions, non-negativity ($p\ge 0$) and
-unit total area, are all a function needs to qualify as a valid density.
-:numref:`fig_mdl-prob-pdf-area` illustrates this definition for a density with
-two peaks. Our dart passes the test as well: for $0\le a<b\le 1$, the integral
-$\int_a^b 2r\,dr=b^2-a^2$ recovers the area-based probability $P(a<R\le b)$,
-confirming that $2r$ is indeed its density. In particular, the probability of
-landing in the outer half of the radius is $\int_{0.5}^1 2r\,dr=1-0.25=0.75$:
-fully three quarters of the board lies more than half the radius from the
-center.
+时，我们称随机变量 $X$ *具有密度* $p$。
 
-![A probability density $p(x)$. The total area under the curve is $1$; the probability that $X$ lands in the interval from $a$ to $b$ is the area of the shaded slab above it, $\int_a^b p(x)\,dx$. The density itself is not a probability (it may exceed $1$); only its integral over an interval is.](../img/mdl-prob-pdf-area.svg)
+令 $a\to-\infty$、$b\to\infty$ 可确认任何密度下的总面积都是 $1$。事实上，非负
+性（$p\ge 0$）与总面积为一这两个条件，正是一个函数成为合法密度的全部要求。
+:numref:`fig_mdl-prob-pdf-area` 以一个双峰密度演示了这一定义。我们的飞镖同样
+通过检验：对 $0\le a<b\le 1$，积分 $\int_a^b 2r\,dr=b^2-a^2$ 恰好还原了基于面
+积的概率 $P(a<R\le b)$，确认 $2r$ 确实是它的密度。特别地，落在外半径上的概率
+为 $\int_{0.5}^1 2r\,dr=1-0.25=0.75$：靶面足足有四分之三位于半径一半之外。
+
+![一个概率密度 $p(x)$。曲线下总面积为 $1$；$X$ 落在从 $a$ 到 $b$ 的区间内的概率是其上方阴影窄条的面积 $\int_a^b p(x)\,dx$。密度本身不是概率（它可以超过 $1$）；只有它在一个区间上的积分才是。](../img/mdl-prob-pdf-area.svg)
 :label:`fig_mdl-prob-pdf-area`
 
-### The Cumulative Distribution Function
+### 累积分布函数
 
-Often it is convenient to work with a function whose values are genuine
-probabilities, and one that handles discrete and continuous variables alike.
-The *cumulative distribution function* (c.d.f.) of $X$ gives the probability
-that $X$ lands at or below $x$. When $X$ has a density, this is simply the
-area under the density to the left of $x$:
+有时用一个取值本身就是真正概率的函数会很方便，而且它对离散与连续变量一视同
+仁。$X$ 的*累积分布函数*（c.d.f.）给出 $X$ 落在不大于 $x$ 处的概率。当 $X$ 有
+密度时，这就是密度在 $x$ 左侧的面积：
 
 $$
 F(x) = P(X \le x) = \int_{-\infty}^{x} p(t)\,dt.
 $$
 :eqlabel:`eq_mdl-cdf_def`
 
-In other words, $F$ sweeps across the real line from left to right,
-accumulating probability as it goes. It starts at $0$ as $x\to-\infty$ and
-rises to $1$ as $x\to\infty$. It can never decrease, because the non-negative
-density $p$ only adds area, and whenever $X$ has a density, $F$ is continuous.
-For our dart, we computed it at the very beginning: $F(r)=0$ for $r<0$,
-$F(r)=r^2$ for $0\le r\le 1$, and $F(r)=1$ for $r>1$. That function is where we
-started, and the density $2r$ came directly from it.
+换言之，$F$ 从左到右扫过实数轴，一路累积概率。当 $x\to-\infty$ 时它从 $0$ 起
+步，当 $x\to\infty$ 时升到 $1$。它永远不会下降，因为非负密度 $p$ 只会加面积；
+且只要 $X$ 有密度，$F$ 就是连续的。对我们的飞镖，我们在最开头就算过它：
+$r<0$ 时 $F(r)=0$，$0\le r\le 1$ 时 $F(r)=r^2$，$r>1$ 时 $F(r)=1$。那个函数正
+是我们的出发点，密度 $2r$ 直接由它而来。
 
-Unlike a density, the c.d.f. is defined for every random variable. A fair coin
-that reports $0$ or $1$ has
+与密度不同，c.d.f. 对每一个随机变量都有定义。报告 $0$ 或 $1$ 的均匀硬币的 c.d.f.
+为
 
 $$
 F(x) = \begin{cases}
@@ -269,113 +223,96 @@ F(x) = \begin{cases}
 \end{cases}
 $$
 
-which is a *staircase* that jumps upward by the probability of each atom.
-Because $F(x)=P(X\le x)$ includes any atom sitting right at $x$, the function
-takes the upper value at every jump. More generally, every c.d.f. is
-*right-continuous*, meaning $\lim_{y\downarrow x}F(y)=F(x)$. A mixed variable
-combines both behaviors: the ReLU output mentioned earlier has a c.d.f. that
-is $0$ for $x<0$, jumps to $\tfrac12$ at $x=0$, and then climbs smoothly
-toward $1$. A single function therefore unifies discrete, continuous, and
-mixed random variables; :numref:`fig_mdl-prob-cdf-types` shows one of each.
+它是一条*阶梯*，在每个原子处向上跳起该原子的概率那么高。由于
+$F(x)=P(X\le x)$ 把恰好位于 $x$ 处的原子也计入，这个函数在每次跳跃处取上方的
+值。更一般地，每个 c.d.f. 都是*右连续*的，即
+$\lim_{y\downarrow x}F(y)=F(x)$。混合变量兼有两种行为：前文提到的 ReLU 输出的
+c.d.f. 在 $x<0$ 时为 $0$，在 $x=0$ 处跳到 $\tfrac12$，然后平滑地爬向 $1$。于
+是单个函数统一了离散、连续与混合随机变量；:numref:`fig_mdl-prob-cdf-types` 各
+画出一个。
 
-![Three cumulative distribution functions. (a) The dart's distance from the center: $F(r)=r^2$ rises continuously from $0$ to $1$. (b) A fair coin reporting $0$ or $1$: a staircase that jumps by $\tfrac12$ at each atom and takes the upper value there (filled dots). (c) The ReLU of a standard Gaussian: $F$ is $0$ for $x<0$, jumps to $\tfrac12$ at $x=0$, and from there follows the Gaussian c.d.f. $\Phi(x)$.](../img/mdl-prob-cdf-types.svg)
+![三个累积分布函数。(a) 飞镖到圆心的距离：$F(r)=r^2$ 从 $0$ 连续升到 $1$。(b) 报告 $0$ 或 $1$ 的均匀硬币：一条在每个原子处跳起 $\tfrac12$ 并在该处取上方值的阶梯（实心圆点）。(c) 标准高斯的 ReLU：$x<0$ 时 $F$ 为 $0$，在 $x=0$ 处跳到 $\tfrac12$，此后沿高斯 c.d.f. $\Phi(x)$ 平滑上升。](../img/mdl-prob-cdf-types.svg)
 :label:`fig_mdl-prob-cdf-types`
 
-When a density exists, the c.d.f. and the density carry the same information:
-integrating $p$ produces $F$, and differentiating $F$ recovers $p$. This
-brings back our opening limit of shrinking bins, now established as a theorem.
+当密度存在时，c.d.f. 与密度携带同样的信息：对 $p$ 积分得到 $F$，对 $F$ 求导
+还原出 $p$。这把我们开篇那个区间不断收窄的极限找了回来，如今它已是一条定理。
 
-**Proposition (density is the derivative of the c.d.f.).** *If $X$ has a
-density $p$ that is continuous at $x$, then $F$ is differentiable at $x$ and*
+**命题（密度是 c.d.f. 的导数）。** *若 $X$ 有在 $x$ 处连续的密度 $p$，则 $F$
+在 $x$ 处可导，且*
 
 $$
 F'(x) = p(x).
 $$
 :eqlabel:`eq_mdl-cdf_deriv`
 
-*In particular, the probability per unit length
-$P(x\le X<x+\epsilon)/\epsilon$ tends to $p(x)$ as $\epsilon\downarrow0$.*
+*特别地，单位长度上的概率
+$P(x\le X<x+\epsilon)/\epsilon$ 在 $\epsilon\downarrow0$ 时趋于 $p(x)$。*
 
-**Proof.** By :eqref:`eq_mdl-cdf_def`, $F$ is the area-so-far function of $p$.
-The fundamental theorem of calculus says that the derivative of an area-so-far
-function is the integrand at every point where the integrand is continuous
-(:numref:`sec_mdl-integral_calculus`). For the second statement, the single
-point $x$ has probability at most $\int_{x-\delta}^{x}p(t)\,dt$ for every
-$\delta>0$, and these integrals tend to zero with $\delta$. Including or
-excluding an endpoint therefore changes nothing, so
-$P(x\le X<x+\epsilon)=F(x+\epsilon)-F(x)$, and the ratio is simply a
-difference quotient of $F$. $\blacksquare$
+**证明。** 由 :eqref:`eq_mdl-cdf_def`，$F$ 是 $p$ 的“迄今为止面积”函数。微积
+分基本定理说，“迄今为止面积”函数的导数在被积函数连续的每一点等于被积函数
+(:numref:`sec_mdl-integral_calculus`)。对第二个论断，对每个 $\delta>0$，单个
+点 $x$ 的概率至多为 $\int_{x-\delta}^{x}p(t)\,dt$，而这些积分随 $\delta$ 趋于
+零。因此包含或去掉一个端点毫无影响，故
+$P(x\le X<x+\epsilon)=F(x+\epsilon)-F(x)$，而这个比值正是 $F$ 的一个差商。
+$\blacksquare$
 
-For the dart, $F'(r)=2r$ on $(0,1)$, recovering the density we found from the
-bins. :numref:`fig_mdl-prob-pdf-cdf` places the two functions side by side:
-the shaded area $\int_a^b p$ on the left equals the vertical rise $F(b)-F(a)$
-on the right.
+对飞镖，$(0,1)$ 上 $F'(r)=2r$，还原了我们从区间得到的密度。
+:numref:`fig_mdl-prob-pdf-cdf` 把两个函数并排放置：左侧的阴影面积 $\int_a^b p$
+等于右侧的竖直增量 $F(b)-F(a)$。
 
-![Left: a density $p$ with the area over the interval from $a$ to $b$ shaded. Right: the matching c.d.f. $F(x)=\int_{-\infty}^x p$, an increasing curve from $0$ to $1$; the rise $F(b)-F(a)$ equals the shaded area on the left. The density is the slope of the c.d.f. $\left(F'=p\right)$ and the c.d.f. is the accumulated area under the density.](../img/mdl-prob-pdf-cdf.svg)
+![左：一个密度 $p$，从 $a$ 到 $b$ 区间上的面积加阴影。右：对应的 c.d.f. $F(x)=\int_{-\infty}^x p$，一条从 $0$ 到 $1$ 的递增曲线；增量 $F(b)-F(a)$ 等于左侧的阴影面积。密度是 c.d.f. 的斜率 $\left(F'=p\right)$，而 c.d.f. 是密度下累积的面积。](../img/mdl-prob-pdf-cdf.svg)
 :label:`fig_mdl-prob-pdf-cdf`
 
-### Quantiles and Inverse-Transform Sampling
+### 分位数与逆变换抽样
 
-Computers give us ready access to random numbers that are equally likely to
-fall anywhere between $0$ and $1$. To simulate the dart, or any other
-continuous distribution, we need a way to turn those uniform draws into
-samples from our target distribution.
+计算机让我们随手可得在 $0$ 与 $1$ 之间处处等可能的随机数。要模拟飞镖，或任何
+其他连续分布，我们需要一种方法把这些均匀抽到的数变成来自目标分布的样本。
 
-Our building block is the simplest density of all. A random variable $U$ is
-*uniform on $[0,1]$* if its density is $1$ on $[0,1]$ and $0$ elsewhere. Every
-subinterval of $[0,1]$ then has probability equal to its length, and the
-c.d.f. is simply $F_U(u)=u$ for $0\le u\le 1$.
+我们的构件是一切密度中最简单的一种。若随机变量 $U$ 的密度在 $[0,1]$ 上为
+$1$、在别处为 $0$，则称 $U$ *在 $[0,1]$ 上均匀*。此时 $[0,1]$ 的每个子区间的
+概率都等于其长度，且 c.d.f. 就是简单的 $F_U(u)=u$（$0\le u\le 1$）。
 
-The c.d.f. maps a value $x$ to a probability level $u$. Reversing that map,
-asking for the value below which a given fraction $u$ of the probability lies,
-yields the *quantile function*. Whenever $F$ is continuous and strictly
-increasing on the interval $I$ where $0<F<1$, it maps $I$ one-to-one onto
-$(0,1)$, and its inverse $F^{-1}:(0,1)\to I$ is the quantile function. Its
-values at $u=0.25, 0.5, 0.75$ are the *quartiles*, with the middle quartile
-$F^{-1}(0.5)$ called the *median*. For our dart, $F(r)=r^2$ inverts to
-$F^{-1}(u)=\sqrt{u}$, giving quartiles of $0.5$, $0.707$, and $0.866$. Notice
-that the median dart lands at $0.707$, well past half the radius, because
-three quarters of the board lies beyond $0.5$.
+c.d.f. 把一个值 $x$ 映到概率水平 $u$。反转这一映射，问给定的比例 $u$ 的概率
+位于哪个值之下，就得到*分位数函数*。只要 $F$ 在满足 $0<F<1$ 的区间 $I$ 上连
+续且严格递增，它就把 $I$ 一一映到 $(0,1)$ 上，其逆 $F^{-1}:(0,1)\to I$ 就是分
+位数函数。它在 $u=0.25, 0.5, 0.75$ 处的值是*四分位数*，其中中间的四分位数
+$F^{-1}(0.5)$ 称为*中位数*。对我们的飞镖，$F(r)=r^2$ 反演为
+$F^{-1}(u)=\sqrt{u}$，给出四分位数 $0.5$、$0.707$ 与 $0.866$。注意中位数的飞
+镖落在 $0.707$，远超半径一半，因为靶面有四分之三位于 $0.5$ 之外。
 
-Remarkably, the quantile function is also a universal sampler.
+值得注意的是，分位数函数还是一个通用抽样器。
 
-**Proposition (inverse-transform sampling).** *Let $F$ be a continuous c.d.f.
-that is strictly increasing on the interval $I$ where $0<F<1$, and let
-$U$ be uniform on $[0,1]$. Then $X=F^{-1}(U)$ has c.d.f. $F$.*
+**命题（逆变换抽样）。** *设 $F$ 是一个在满足 $0<F<1$ 的区间 $I$ 上严格递增的
+连续 c.d.f.，$U$ 在 $[0,1]$ 上均匀。则 $X=F^{-1}(U)$ 的 c.d.f. 为 $F$。*
 
-**Proof.** With probability one, $U$ lies in $(0,1)$, so $X$ is defined and
-lies in $I$. For $x$ in $I$, the events $F^{-1}(U)\le x$ and $U\le F(x)$
-coincide, because $F$ is increasing on $I$. Since $U$ is uniform on $[0,1]$,
-the second event has probability equal to the length of $[0,F(x)]$:
+**证明。** 以概率一，$U$ 落在 $(0,1)$ 内，故 $X$ 有定义且落在 $I$ 中。对 $I$
+中的 $x$，事件 $F^{-1}(U)\le x$ 与 $U\le F(x)$ 重合，因为 $F$ 在 $I$ 上递增。
+由于 $U$ 在 $[0,1]$ 上均匀，第二个事件的概率等于 $[0,F(x)]$ 的长度：
 
 $$
 P\bigl(F^{-1}(U)\le x\bigr) = P\bigl(U\le F(x)\bigr) = F(x).
 $$
 
-For $x$ to the left of $I$, $F(x)=0$ and $X>x$ always; for $x$ to the right of
-$I$, $F(x)=1$ and $X\le x$ always. $\blacksquare$
+对 $I$ 左侧的 $x$，$F(x)=0$ 且恒有 $X>x$；对 $I$ 右侧的 $x$，$F(x)=1$ 且恒有
+$X\le x$。$\blacksquare$
 
-Notice that this hypothesis allows $F$ to be flat outside an interval, just as
-the dart's c.d.f. is ($F=0$ for $r<0$ and $F=1$ for $r>1$). Replacing $F^{-1}$
-with the *generalized inverse* $F^{-}(u)=\min\{x:F(x)\ge u\}$ removes the
-hypothesis altogether and samples staircase c.d.f.s as well.
+注意这个假设允许 $F$ 在区间之外是平的，正如飞镖的 c.d.f. 那样（$r<0$ 时
+$F=0$，$r>1$ 时 $F=1$）。把 $F^{-1}$ 换成*广义逆*
+$F^{-}(u)=\min\{x:F(x)\ge u\}$ 则可以完全去掉这个假设，并且同样能对阶梯型
+c.d.f. 抽样。
 
-For the dart, inverse-transform sampling gives $R=\sqrt{U}$. It is tempting to
-take the shortcut $R=U$, and we can see immediately why that fails without
-running a single line of code: $R=U$ places half the darts inside $r<0.5$,
-where only a quarter belong. :numref:`fig_mdl-prob-inverse-transform` shows
-the geometry of the construction on our two-bump density. Wherever the density
-is high, the c.d.f. rises steeply, so an evenly spaced set of levels on the
-vertical axis is compressed into a tight cluster of samples on the horizontal
-axis.
+对飞镖，逆变换抽样给出 $R=\sqrt{U}$。人们很想走捷径取 $R=U$，而不必运行任何
+一行代码，我们就能立刻看出这为何行不通：$R=U$ 会把一半的飞镖放进 $r<0.5$，而
+那里只应有四分之一。:numref:`fig_mdl-prob-inverse-transform` 在我们的双峰密度
+上展示了这个构造的几何。密度越高处，c.d.f. 上升越陡，于是竖直轴上等距分布的
+水平线在水平轴上被压缩成一团密集的样本。
 
-![Inverse-transform sampling. Uniform levels $U$ on the vertical axis (left) reflect through the c.d.f. $F$ down to values $x=F^{-1}(U)$ on the horizontal axis. Where $F$ is steep, that is, where the density $p=F'$ is large, a uniform spread of levels is compressed into a dense cluster of samples, so the histogram of reflected points reproduces $p$.](../img/mdl-prob-inverse-transform.svg)
+![逆变换抽样。竖直轴上的均匀水平线 $U$（左）经 c.d.f. $F$ 反射到水平轴上的值 $x=F^{-1}(U)$。在 $F$ 陡峭之处，也就是密度 $p=F'$ 大之处，均匀分布的水平线被压缩成密集的样本团，因此反射点的直方图重现了 $p$。](../img/mdl-prob-inverse-transform.svg)
 :label:`fig_mdl-prob-inverse-transform`
 
-We now have two completely different ways to generate the dart's distance:
-throwing darts at the square and keeping those on the board, or simply
-computing $\sqrt{U}$. The cell below compares the two, alongside the naive
-shortcut $R=U$.
+现在我们有两种截然不同的方法生成飞镖的距离：向正方形掷飞镖并保留落在靶上的
+那些，或者干脆计算 $\sqrt{U}$。下面的单元比较这两种方法，以及天真的捷径
+$R=U$。
 
 ```{.python .input #mdl-random-variables-quantiles-and-inverse-transform-sampling}
 u = rng.uniform(size=10**6)
@@ -385,27 +322,23 @@ print(f'P(R < 0.5): darts {np.mean(r_dart < 0.5):.3f}, sqrt(U) '
 print(f'mean distance: darts {r_dart.mean():.3f}, sqrt(U) {r.mean():.3f}')
 ```
 
-The two valid methods agree. Both place a quarter of their distances below
-$0.5$, and both have a mean distance close to $0.667$, a number we will derive
-in the next subsection. The naive shortcut $U$ puts half its samples below
-$0.5$ because it spreads distances evenly across $[0,1]$, ignoring the fact
-that the board has far more area near the rim than near the center.
+两种有效的方法结果一致：都有四分之一的距离落在 $0.5$ 以下，平均距离都接近
+$0.667$，这个数字我们将在下一小节推导。天真的捷径 $U$ 把一半样本放在 $0.5$ 以
+下，因为它把距离均匀地铺在 $[0,1]$ 上，忽略了靶面靠边缘处远比靠圆心处面积大这
+一事实。
 
-## Mean and Variance
+## 均值与方差
 
-A density specifies an entire distribution, yet two summary numbers often tell
-us most of what we need to know: where the distribution is centered, and how
-widely it spreads. :numref:`sec_prob` introduced both for discrete variables
-and motivated their use; here we extend them to densities and prove the
-algebraic rules we rely on.
+一个密度规定了整个分布，而两个汇总的数字往往就告诉我们需要知道的大部分信息：
+分布中心在哪里，散布得有多宽。:numref:`sec_prob` 对离散变量介绍过这两个量并给
+出了它们的动机；这里我们把它们推广到密度，并证明我们所依赖的代数法则。
 
-### The Mean
+### 均值
 
-The mean averages the values of $X$, weighting each by its probability. For a
-variable with a density, slicing the real line into bins of width $\epsilon$
-as before shows that the bin at $\epsilon i$ contributes its value $\epsilon
-i$ times its probability, roughly $\epsilon\,p(\epsilon i)$, and the resulting
-sum tends to an integral. The *mean*, or *expectation*, of $X$ is therefore
+均值对 $X$ 的取值求平均，按各自的概率加权。对有密度的变量，像前面那样把实数轴
+切成宽度为 $\epsilon$ 的区间，可知位于 $\epsilon i$ 的那个区间贡献其值
+$\epsilon i$ 乘以其概率（约 $\epsilon\,p(\epsilon i)$），所得的和趋于一个积分。
+因此 $X$ 的*均值*，或*期望*，为
 
 $$
 \mu_X=\mathbb{E}[X]=\sum_i x_i\,p_i\quad\textrm{(discrete)},\qquad
@@ -413,45 +346,38 @@ $$
 $$
 :eqlabel:`eq_mdl-exp_def`
 
-Just as in the discrete case, the mean acts as a balance point: a thin rod
-with mass density $p$ along its length balances at $\mu_X$. For this
-definition to make sense, we require $\sum_i|x_i|\,p_i<\infty$ in the discrete
-case and $\int|x|\,p(x)\,dx<\infty$ for a density. When that condition fails,
-the mean does not exist, and we will soon meet a concrete density where this
-happens. Using the same probability weights lets us average any function
-$g(X)$ directly,
+与离散情形一样，均值起着平衡点的作用：一根沿线密度为 $p$ 的细杆在 $\mu_X$ 处
+平衡。为使这个定义有意义，我们要求离散情形 $\sum_i|x_i|\,p_i<\infty$，密度情
+形 $\int|x|\,p(x)\,dx<\infty$。当这一条件不成立时，均值不存在，我们很快就会遇
+到一个具体的密度发生这种情况。用同样的概率权重，我们可以直接对任意函数 $g(X)$
+求平均，
 
 $$
 \mathbb{E}[g(X)]=\sum_i g(x_i)\,p_i,\qquad
 \mathbb{E}[g(X)]=\int_{-\infty}^{\infty} g(x)\,p(x)\,dx,
 $$
 
-again provided the sum or integral of $|g|$ is finite. Notice how convenient
-this is: we weight the values of $g$ by the probabilities of $X$, without
-first having to work out the distribution of the transformed variable $g(X)$.
-This rule is famously called the *law of the unconscious statistician*,
-because it is so natural to apply that one easily forgets it is a theorem
-rather than the definition of $\mathbb{E}[g(X)]$. Keep in mind that
-$\mathbb{E}[g(X)]$ generally differs from $g(\mathbb{E}[X])$; when $g$ is
-convex, Jensen's inequality (:numref:`subsec_mdl-jensen`) tells us which of
-the two is larger.
+同样要求 $|g|$ 的和或积分有限。注意这有多方便：我们用 $X$ 的概率给 $g$ 的取值
+加权，而不必先求出变换后的变量 $g(X)$ 的分布。这条法则有个著名的名字，叫“无
+意识统计学家定律”，因为它用起来如此自然，以至于人们很容易忘记它是一条定理而
+非 $\mathbb{E}[g(X)]$ 的定义。请记住 $\mathbb{E}[g(X)]$ 一般不同于
+$g(\mathbb{E}[X])$；当 $g$ 是凸函数时，Jensen 不等式
+(:numref:`subsec_mdl-jensen`) 告诉我们哪一边更大。
 
-For our dart,
+对我们的飞镖，
 
 $$
 \mathbb{E}[R]=\int_0^1 r\cdot 2r\,dr=\tfrac23 .
 $$
 
-The mean distance is $0.667$, not $0.5$, again because the board has more area
-near the rim than near the center. Notice also that the mean sits slightly
-below the median $0.707$: the relatively few darts that land near the center
-pull the average downward more than they shift the middle value.
+平均距离是 $0.667$ 而非 $0.5$，这同样是因为靶面靠边缘处比靠圆心处面积大。还要
+注意均值略低于中位数 $0.707$：落在圆心附近的为数不多的飞镖把平均值往下拉，比
+它们把中间值推移得更多。
 
-The property of expectation we use most often is linearity. We relied on it in
-:numref:`sec_prob`; here we prove it.
+期望的性质中我们用得最多的是线性性。我们在 :numref:`sec_prob` 中依赖过它；这
+里来证明它。
 
-**Proposition (linearity of expectation).** *For random variables $X,Y$ whose
-means exist and constants $c,d$,*
+**命题（期望的线性性）。** *对均值存在的随机变量 $X,Y$ 与常数 $c,d$，*
 
 $$
 \mathbb{E}[cX+d]=c\,\mathbb{E}[X]+d,
@@ -460,41 +386,35 @@ $$
 $$
 :eqlabel:`eq_mdl-exp_linear`
 
-**Proof.** Both identities follow from the linearity of the sum (or integral)
-that defines the mean. For the first,
+**证明。** 两个恒等式都来自定义均值的和（或积分）的线性性。对第一个，
 $\mathbb{E}[cX+d]=\sum_i(cx_i+d)p_i = c\sum_i x_i p_i + d\sum_i p_i =
-c\,\mathbb{E}[X]+d$, using $\sum_i p_i=1$. For the second, let $p_{ij}$ be
-the probability that $(X,Y)=(x_i,y_j)$, the joint distribution of the pair as
-in :numref:`sec_prob`. Splitting the sum and recognizing the marginals
-$\sum_j p_{ij}=P(X=x_i)$ and $\sum_i p_{ij}=P(Y=y_j)$ gives
+c\,\mathbb{E}[X]+d$，其中用到 $\sum_i p_i=1$。对第二个，设 $p_{ij}$ 为
+$(X,Y)=(x_i,y_j)$ 的概率，即如 :numref:`sec_prob` 中那对变量的联合分布。拆开
+求和并认出边缘 $\sum_j p_{ij}=P(X=x_i)$ 与 $\sum_i p_{ij}=P(Y=y_j)$，得
 
 $$
 \mathbb{E}[X+Y]=\sum_{i,j}(x_i+y_j)\,p_{ij}
 =\sum_{i,j} x_i\,p_{ij} + \sum_{i,j} y_j\,p_{ij} = \mathbb{E}[X]+\mathbb{E}[Y].
 $$
 
-For densities, the exact same computation runs with integrals over a joint
-density, the continuous counterpart of $p_{ij}$, which
-:numref:`sec_mdl-joint-distributions` defines. $\blacksquare$
+对密度，完全相同的计算换成一维联合密度（$p_{ij}$ 的连续对应物，
+由 :numref:`sec_mdl-joint-distributions` 定义）上的积分即可。$\blacksquare$
 
-Crucially, the second identity requires no independence at all: the mean of a
-sum equals the sum of the means no matter how tightly $X$ and $Y$ depend on
-each other. Every time we take the expected loss as an average over a dataset,
-we are relying on this fact.
+关键在于，第二个恒等式完全不需要独立性：无论 $X$ 与 $Y$ 相互依赖得多紧，和的
+均值总等于均值的和。每当我们把期望损失当作数据集上的平均来计算时，依赖的都是
+这个事实。
 
-### Variance and Standard Deviation
+### 方差与标准差
 
-The mean tells us where a distribution sits, but nothing about how tightly it
-clusters there. As in :numref:`sec_prob`, we measure spread by the average
-squared distance from the mean, called the *variance*,
+均值告诉我们分布坐落在哪里，却对它在那里聚得有多紧只字未提。如同
+:numref:`sec_prob`，我们用离均值的平均平方距离来度量散布，称为*方差*，
 
 $$\sigma_X^2 = \textrm{Var}(X) = \mathbb{E}\bigl[(X-\mu_X)^2\bigr],$$
 :eqlabel:`eq_mdl-var_def`
 
-which is defined whenever $\mathbb{E}[X^2]<\infty$. Expanding the square and
-applying linearity :eqref:`eq_mdl-exp_linear`, treating $\mu_X$ as a constant,
-yields a form that is usually much easier to compute: the mean of the square
-minus the square of the mean,
+只要 $\mathbb{E}[X^2]<\infty$ 它就有定义。展开平方并应用线性性
+:eqref:`eq_mdl-exp_linear`（把 $\mu_X$ 当作常数），得到一个通常容易算得多的形
+式：平方的均值减去均值的平方，
 
 $$
 \textrm{Var}(X)
@@ -504,8 +424,7 @@ $$
 $$
 :eqlabel:`eq_mdl-var_comp`
 
-For a variable with a density, the mean and variance are therefore given by
-the two integrals
+对有密度的变量，均值与方差因此由两个积分给出
 
 $$
 \mu_X = \int_{-\infty}^\infty x\,p(x)\,dx,
@@ -514,216 +433,181 @@ $$
 $$
 :eqlabel:`eq_mdl-cont_mean_var`
 
-For the dart, $\mathbb{E}[R^2]=\int_0^1 r^2\cdot 2r\,dr=\tfrac12$, so
-$\textrm{Var}(R)=\tfrac12-\tfrac49=\tfrac1{18}\approx 0.056$. For the uniform
-variable $U$ on $[0,1]$, $\mu_U=\int_0^1 u\,du=\tfrac12$ and
-$\textrm{Var}(U)=\tfrac13-\tfrac14=\tfrac1{12}$.
+对飞镖，$\mathbb{E}[R^2]=\int_0^1 r^2\cdot 2r\,dr=\tfrac12$，于是
+$\textrm{Var}(R)=\tfrac12-\tfrac49=\tfrac1{18}\approx 0.056$。对 $[0,1]$ 上的
+均匀变量 $U$，$\mu_U=\int_0^1 u\,du=\tfrac12$，
+$\textrm{Var}(U)=\tfrac13-\tfrac14=\tfrac1{12}$。
 
-Rescaling units or centering data are affine transformations. Under an affine
-map $cX+d$, the shift $d$ drops out of the variance while the scale factor $c$
-comes out squared. Indeed, linearity gives $\mu_{cX+d}=c\mu_X+d$, so the
-deviation from the mean is $(cX+d)-\mu_{cX+d}=c(X-\mu_X)$; squaring and taking
-the expectation gives
+改变单位或对数据中心化都是仿射变换。在仿射映射 $cX+d$ 下，平移量 $d$ 从方差
+中消失，而尺度因子 $c$ 以平方出现。的确，线性性给出
+$\mu_{cX+d}=c\mu_X+d$，于是离均值的偏差为
+$(cX+d)-\mu_{cX+d}=c(X-\mu_X)$；平方后取期望得
 
 $$
 \textrm{Var}(cX+d) = c^2\,\textrm{Var}(X).
 $$
 :eqlabel:`eq_mdl-var_affine`
 
-Two further properties are worth keeping in mind. First, variance is never
-negative, and it equals zero if and only if $X$ is constant with probability
-one, since the expectation of the non-negative quantity $(X-\mu_X)^2$ can
-vanish only when that quantity is zero with probability one. Second, variances
-of independent random variables add (:numref:`sec_prob`); we will prove this
-in :numref:`subsec_mdl-covariance`, along with the covariance term that
-replaces independence when variables interact.
+还有两条性质值得记在心上。第一，方差永远非负，且当且仅当 $X$ 以概率一为常数
+时才等于零，因为非负量 $(X-\mu_X)^2$ 的期望只有在它以概率一为零时才能消失。
+第二，独立随机变量的方差相加（:numref:`sec_prob`）；我们将在
+:numref:`subsec_mdl-covariance` 中证明这一点，同时给出当变量相互作用时取代独
+立性假设的协方差项。
 
-Because variance squares the deviations, it carries squared units, such as
-dollars squared for a profit measured in dollars. Taking its square root
-restores the original units and gives the *standard deviation*,
+由于方差对偏差取了平方，它带着平方的单位，比如以美元计的利润对应“美元的平
+方”。取平方根便恢复原单位，得到*标准差*，
 
 $$
 \sigma_X = \sqrt{\textrm{Var}(X)},
 $$
 :eqlabel:`eq_mdl-std_def`
 
-which scales linearly under affine maps as $\sigma_{cX+d}=|c|\,\sigma_X$. For
-our dart, $\sigma_R=\sqrt{1/18}\approx 0.236$, measured in units of the
-board's radius.
+它在仿射映射下按 $\sigma_{cX+d}=|c|\,\sigma_X$ 线性缩放。对我们的飞镖，
+$\sigma_R=\sqrt{1/18}\approx 0.236$，以靶的半径为单位。
 
-## Tails
+## 尾部
 
-The standard deviation sets a natural scale for typical fluctuations around
-the mean. A natural next question is how much probability can sit far out in
-the tails when all we know is the mean, or the mean and variance. Two classic
-inequalities answer this for every distribution at once. Both bounds are quite
-crude, yet surprisingly they are the sharpest possible without extra
-assumptions, as a simple three-point distribution will demonstrate. We then
-turn to a bell-shaped density that has neither a mean nor a variance, showing
-what those two assumptions were protecting us from.
+标准差为围绕均值的典型波动设定了自然尺度。下一个自然的问题是：当我们只知道均
+值，或均值与方差时，最多能有多少概率停留在很远的尾部？两条经典不等式同时对所
+有分布回答了这个问题。这两个界都相当粗糙，但出人意料的是，在不多加假设的前提
+下它们已经是最尖锐的——一个简单的三点分布将证明这一点。随后我们转向一个既无均
+值也无方差的钟形密度，看看那两条假设到底在保护我们什么。
 
-### Markov's and Chebyshev's Inequalities
+### Markov 与 Chebyshev 不等式
 
-The first bound uses only the mean and applies to any non-negative random
-variable. Its proof takes a single line, yet nearly every tail bound in this
-chapter comes from applying it to a well-chosen function of the variable.
+第一个界只用均值，适用于任何非负随机变量。它的证明只有一行，然而本章几乎每条
+尾部界都来自把它应用到变量某个精心挑选的函数上。
 
-**Proposition (Markov's inequality).** *If $X\ge 0$ has a mean and $t>0$,
-then*
+**命题（Markov 不等式）。** *若 $X\ge 0$ 的均值存在且 $t>0$，则*
 
 $$
 P(X \ge t) \le \frac{\mathbb{E}[X]}{t}.
 $$
 :eqlabel:`eq_mdl-markov`
 
-**Proof.** Let $\mathbf{1}_{X\ge t}$ be the indicator variable that equals $1$
-when $X\ge t$ and $0$ otherwise. Then $X \ge t\,\mathbf{1}_{X\ge t}$ for every
-outcome: when $X\ge t$ the right-hand side is $t\le X$, and otherwise it is
-$0\le X$. Taking expectations of both sides and using
-$\mathbb{E}[\mathbf{1}_{X\ge t}]=P(X\ge t)$ gives
-$\mathbb{E}[X]\ge t\,P(X\ge t)$. $\blacksquare$
+**证明。** 设 $\mathbf{1}_{X\ge t}$ 为示性变量，当 $X\ge t$ 时等于 $1$，否则为
+$0$。则对每个结果都有 $X \ge t\,\mathbf{1}_{X\ge t}$：当 $X\ge t$ 时右边是
+$t\le X$，否则是 $0\le X$。两边取期望并用
+$\mathbb{E}[\mathbf{1}_{X\ge t}]=P(X\ge t)$，得
+$\mathbb{E}[X]\ge t\,P(X\ge t)$。$\blacksquare$
 
-Geometrically, on $[0,\infty)$ the step function that is $0$ below $t$ and $t$
-from $t$ onward stays underneath the line $y=x$
-(:numref:`fig_mdl-prob-markov-step`), so its average value
-$t\,P(X\ge t)$ must stay underneath the average value of $X$. Setting $t$ to
-ten times the mean gives an immediate rule of thumb: at most a tenth of any
-non-negative population can exceed ten times its average, whether we are
-looking at incomes, file sizes, or gradient norms.
+从几何上看，在 $[0,\infty)$ 上，$t$ 以下取 $0$、$t$ 起取 $t$ 的阶梯函数始终处
+于直线 $y=x$ 之下（:numref:`fig_mdl-prob-markov-step`），所以它的平均值
+$t\,P(X\ge t)$ 必须处于 $X$ 的平均值之下。把 $t$ 取为均值的十倍立刻得到一条经
+验法则：任何非负总体中，至多十分之一可以超过其平均的十倍——无论我们看的是收
+入、文件大小还是梯度范数。
 
-![Geometry of Markov's inequality. For $x\ge0$ the step function $t\,\mathbf{1}\{x\geq t\}$ (orange) lies under the line $y=x$ (blue), so its average $t\,P(X\geq t)$ cannot exceed $\mathbb{E}[X]$. The shaded gap is what the bound gives away.](../img/mdl-prob-markov-step.svg)
+![Markov 不等式的几何。对 $x\ge0$，阶梯函数 $t\,\mathbf{1}\{x\geq t\}$（橙）位于直线 $y=x$（蓝）之下，因此其平均 $t\,P(X\geq t)$ 不能超过 $\mathbb{E}[X]$。阴影缺口正是这个界让出去的部分。](../img/mdl-prob-markov-step.svg)
 :label:`fig_mdl-prob-markov-step`
 
-Because Markov's inequality uses only the mean, it is necessarily crude.
-Applying it to the squared deviation $(X-\mu_X)^2$, whose mean is the
-variance, bounds both tails at once. This result is due to Bienaymé and
-Chebyshev :cite:`Chebyshev.1867`.
+因为 Markov 不等式只用均值，它必然粗糙。把它应用到平方偏差 $(X-\mu_X)^2$（其
+均值即方差）上，可同时约束两条尾部。这个结果归功于 Bienaymé 与
+Chebyshev :cite:`Chebyshev.1867`。
 
-**Proposition (Chebyshev's inequality).** *For any $X$ with finite, nonzero
-variance and any $\alpha>0$,*
+**命题（Chebyshev 不等式）。** *对任何方差有限且非零的 $X$ 与任何 $\alpha>0$，*
 
 $$P\bigl(|X - \mu_X| \ge \alpha\sigma_X\bigr) \le \frac{1}{\alpha^2}.$$
 :eqlabel:`eq_mdl-chebyshev`
 
-**Proof.** The variable $Z=(X-\mu_X)^2$ is non-negative with mean
-$\textrm{Var}(X)=\sigma_X^2$, and the event $|X-\mu_X|\ge\alpha\sigma_X$ is
-identical to the event $Z\ge\alpha^2\sigma_X^2$. Since $\sigma_X>0$, the
-threshold $t=\alpha^2\sigma_X^2$ is positive, so Markov's inequality
-:eqref:`eq_mdl-markov` gives
-$P(|X-\mu_X|\ge\alpha\sigma_X) \le \sigma_X^2/(\alpha^2\sigma_X^2) = 1/\alpha^2$.
+**证明。** 变量 $Z=(X-\mu_X)^2$ 非负，其均值为
+$\textrm{Var}(X)=\sigma_X^2$，而事件 $|X-\mu_X|\ge\alpha\sigma_X$ 与事件
+$Z\ge\alpha^2\sigma_X^2$ 相同。由于 $\sigma_X>0$，阈值
+$t=\alpha^2\sigma_X^2$ 为正，故 Markov 不等式 :eqref:`eq_mdl-markov` 给出
+$P(|X-\mu_X|\ge\alpha\sigma_X) \le \sigma_X^2/(\alpha^2\sigma_X^2) = 1/\alpha^2$。
 $\blacksquare$
 
-In particular, at most $1\%$ of any distribution can lie ten or more standard
-deviations from its mean. Running the same proof with an absolute threshold
-$\epsilon>0$ in place of $\alpha\sigma_X$ gives an equivalent form that
-requires only finite variance and also covers the degenerate case
-$\sigma_X=0$:
+特别地，任何分布中至多 $1\%$ 可以落在离均值十个标准差之外。把同样的证明中的
+$\alpha\sigma_X$ 换成绝对阈值 $\epsilon>0$，得到一个只要求方差有限、且也涵盖
+退化情形 $\sigma_X=0$ 的等价形式：
 
 $$
 P\bigl(|X-\mu_X| \ge \epsilon\bigr) \le \frac{\textrm{Var}(X)}{\epsilon^2}.
 $$
 
-For our dart, $\mu_R=0.667$ and $\sigma_R=0.236$. Two standard deviations
-below the mean is $0.195$, while two above lies outside the board altogether,
-so $P(|R-\mu_R|\ge 2\sigma_R)=P(R\le 0.195)=0.195^2\approx 0.038$, far smaller
-than Chebyshev's bound of $\tfrac14$.
+对我们的飞镖，$\mu_R=0.667$，$\sigma_R=0.236$。均值以下两个标准差是 $0.195$，
+而以上两个标准差已完全在靶外，所以
+$P(|R-\mu_R|\ge 2\sigma_R)=P(R\le 0.195)=0.195^2\approx 0.038$，远小于
+Chebyshev 的界 $\tfrac14$。
 
-Given how loose $\tfrac14$ is for the dart, can a bound valid for every
-distribution be sharpened? Not without further assumptions, and a distribution
-supported on just three points proves it. Let $X$ take the values $a-2$ and
-$a+2$ with probability $q$ each, and $a$ with the remaining probability
-$1-2q$, where $0<q\le\tfrac12$. We call this the *three-atom example*. By
-symmetry its mean is $a$, and its variance is
-$\textrm{Var}(X)=\mathbb{E}[(X-a)^2]=4q+4q=8q$, so $\sigma_X=2\sqrt{2q}$. Take
-$\alpha=2$. As $q$ shrinks, the threshold $2\sigma_X=4\sqrt{2q}$ shrinks with
-it, while the two outer atoms stay fixed at distance $2$ from $a$.
-:numref:`fig_mdl-prob-chebyshev` shows the three resulting regimes. When
-$q>\tfrac18$, the threshold exceeds $2$, so neither outer atom falls in the
-tail and the probability is $0$. At $q=\tfrac18$, the threshold lands right at
-$2$, giving $\sigma_X=1$ and placing $a\pm 2$ two standard deviations from the
-mean; both outer atoms now count, their total probability is $2q=\tfrac14$,
-and Chebyshev's bound holds with equality. When $q<\tfrac18$, both outer atoms
-still lie beyond the threshold, and their combined mass $2q$ falls below
-$\tfrac14$.
+既然 $\tfrac14$ 对飞镖如此宽松，那么对一切分布都成立的界还可能再收紧吗？不加
+更多假设便不能，一个只支撑在三个点上的分布就是证明。设 $X$ 以概率 $q$ 各取值
+$a-2$ 与 $a+2$，以剩下的概率 $1-2q$ 取值 $a$，其中 $0<q\le\tfrac12$。我们称
+之为*三原子例子*。由对称性其均值为 $a$，方差为
+$\textrm{Var}(X)=\mathbb{E}[(X-a)^2]=4q+4q=8q$，故 $\sigma_X=2\sqrt{2q}$。取
+$\alpha=2$。当 $q$ 缩小时，阈值 $2\sigma_X=4\sqrt{2q}$ 随之缩小，而两个外侧原
+子仍固定在离 $a$ 距离 $2$ 处。:numref:`fig_mdl-prob-chebyshev` 展示了由此产生
+的三种情形。当 $q>\tfrac18$ 时阈值超过 $2$，两个外侧原子都不落入尾部，概率为
+$0$。当 $q=\tfrac18$ 时阈值恰落在 $2$，给出 $\sigma_X=1$，并把 $a\pm 2$ 置于
+离均值两个标准差处；两个外侧原子此时都计入，其总概率为 $2q=\tfrac14$，
+Chebyshev 的界取到等号。当 $q<\tfrac18$ 时，两个外侧原子仍在阈值之外，但其合
+计质量 $2q$ 低于 $\tfrac14$。
 
-![Chebyshev's bound on the three-atom example: masses $q$, $1-2q$, $q$ drawn as vertical bars at $a-2$, $a$, $a+2$, with the threshold distance $\alpha\sigma_X=4\sqrt{2q}$ for $\alpha=2$ marked as a horizontal bracket from $a-\alpha\sigma_X$ to $a+\alpha\sigma_X$. The three panels show the regimes $q>1/8$, $q=1/8$ (where the bound is attained with equality), and $q<1/8$. Orange atoms lie at or beyond the threshold and count toward the event $|X-a|\ge\alpha\sigma_X$.](../img/mdl-prob-chebyshev.svg)
+![三原子例子上的 Chebyshev 界：质量 $q$、$1-2q$、$q$ 画为 $a-2$、$a$、$a+2$ 处的竖条，阈值距离 $\alpha\sigma_X=4\sqrt{2q}$（$\alpha=2$）标为从 $a-\alpha\sigma_X$ 到 $a+\alpha\sigma_X$ 的水平括号。三个面板分别对应情形 $q>1/8$、$q=1/8$（界取到等号）与 $q<1/8$。橙色原子位于阈值处或之外，计入事件 $|X-a|\ge\alpha\sigma_X$。](../img/mdl-prob-chebyshev.svg)
 :label:`fig_mdl-prob-chebyshev`
 
-The same construction settles every $\alpha\ge 1$. Choosing
-$q=1/(2\alpha^2)$, which is at most $\tfrac12$, gives
-$\sigma_X=2\sqrt{2q}=2/\alpha$, so the threshold $\alpha\sigma_X=2$ lands
-squarely on the outer atoms and $P(|X-a|\ge\alpha\sigma_X)=2q=1/\alpha^2$.
-Equality holds, proving that no constant smaller than $1/\alpha^2$ can work
-for all distributions. (For $\alpha<1$, the bound exceeds $1$ and says
-nothing.)
+同一构造对每个 $\alpha\ge 1$ 都适用。取 $q=1/(2\alpha^2)$（它至多
+$\tfrac12$），得 $\sigma_X=2\sqrt{2q}=2/\alpha$，于是阈值 $\alpha\sigma_X=2$
+恰好落在外侧原子上，且 $P(|X-a|\ge\alpha\sigma_X)=2q=1/\alpha^2$。等号成立，
+证明不存在比 $1/\alpha^2$ 更小的常数能对所有分布都成立。（对 $\alpha<1$，该
+界超过 $1$，什么也没说。）
 
-Chebyshev's inequality therefore captures the worst case over all
-distributions with a given variance. For the distributions we usually
-encounter, it is quite loose. A Gaussian with mean $\mu$ and standard
-deviation $\sigma$, the bell curve with density
-$e^{-(x-\mu)^2/(2\sigma^2)}/(\sigma\sqrt{2\pi})$ studied in full in
-:numref:`subsec_mdl-gaussian-clt`, puts far less probability beyond two and
-three standard deviations than Chebyshev allows:
+因此 Chebyshev 不等式刻画了在给定方差的一切分布中的最坏情形。对我们通常遇到
+的分布，它相当宽松。一个均值为 $\mu$、标准差为 $\sigma$ 的高斯——密度为
+$e^{-(x-\mu)^2/(2\sigma^2)}/(\sigma\sqrt{2\pi})$ 的钟形曲线，将在
+:numref:`subsec_mdl-gaussian-clt` 中完整研究——在两个与三个标准差之外放入的概
+率远小于 Chebyshev 所允许的：
 
-| distance from the mean | Chebyshev's bound | Gaussian |
+| 离均值的距离 | Chebyshev 的界 | 高斯 |
 |:--|--:|--:|
-| $2\sigma$ or more | $25\%$ | $4.6\%$ |
-| $3\sigma$ or more | $11\%$ | $0.27\%$ |
+| $2\sigma$ 或更远 | $25\%$ | $4.6\%$ |
+| $3\sigma$ 或更远 | $11\%$ | $0.27\%$ |
 
-The worst-case distribution concentrates all of its tail mass at a single
-distance, just as our three-atom example does. Typical distributions spread
-their tails out and thin them rapidly.
+最坏情形的分布把全部尾部质量都堆在单一距离上，正如我们的三原子例子那样。典型
+分布则把尾部摊开并迅速变薄。
 
-### Heavy Tails
+### 重尾
 
-Chebyshev's inequality requires a finite variance, and the mean itself
-requires $\int|x|\,p(x)\,dx<\infty$. Surprisingly, both conditions can fail
-for a smooth, harmless-looking bell curve. The *Cauchy distribution* has the
-density
+Chebyshev 不等式要求方差有限，而均值本身就要求
+$\int|x|\,p(x)\,dx<\infty$。出人意料的是，对一个光滑、看似无害的钟形曲线，这
+两个条件都可能不成立。*柯西分布*的密度为
 
 $$
 p(x)=\frac{1}{\pi(1+x^2)} .
 $$
 
-This is a valid density, since $\int_{-\infty}^\infty\frac{dx}{1+x^2}=[\arctan
-x]_{-\infty}^{\infty}=\pi$. Unlike a Gaussian, whose tails plummet like
-$e^{-x^2/2}$, the Cauchy tails decay only algebraically, like $1/(\pi x^2)$.
-The second moment fails first. Integrating over $[-L,L]$ gives
+这是一个合法的密度，因为 $\int_{-\infty}^\infty\frac{dx}{1+x^2}=[\arctan
+x]_{-\infty}^{\infty}=\pi$。与尾部如 $e^{-x^2/2}$ 般骤降的高斯不同，柯西的尾部
+只是代数式衰减，像 $1/(\pi x^2)$。二阶矩先失效。在 $[-L,L]$ 上积分得
 
 $$
 \int_{-L}^{L} x^2 p(x)\,dx=\frac{2}{\pi}\bigl(L-\arctan L\bigr),
 $$
 
-which evaluates to $5.43$, $62.7$, and $636$ at $L=10$, $100$, and $1000$,
-growing without bound because the integrand $x^2/(\pi(1+x^2))$ approaches the
-nonzero constant $1/\pi$. Hence $\mathbb{E}[X^2]=\infty$, and the Cauchy
-distribution has no finite variance.
+在 $L=10$、$100$、$1000$ 时分别算得 $5.43$、$62.7$ 与 $636$，无界增长，因为
+被积函数 $x^2/(\pi(1+x^2))$ 趋近非零常数 $1/\pi$。于是
+$\mathbb{E}[X^2]=\infty$，柯西分布没有有限方差。
 
-The mean fails in a subtler way. Because the integrand $x\,p(x)$ is odd, it is
-tempting to declare the mean to be $0$ by symmetry, and indeed
-$\int_{-L}^{L}x\,p(x)\,dx=0$ for every $L$. However, the definition of
-expectation requires absolute convergence, and
+均值则以更隐蔽的方式失效。因为被积函数 $x\,p(x)$ 是奇函数，人们很想由对称性宣
+布均值为 $0$，的确对每个 $L$ 都有 $\int_{-L}^{L}x\,p(x)\,dx=0$。然而期望的定义
+要求绝对收敛，而
 
 $$
 \int_{-L}^{L}|x|\,p(x)\,dx=\frac1\pi\log(1+L^2)
 $$
 
-grows without bound as $L\to\infty$. Consequently, the Cauchy mean does not
-exist. Without absolute convergence, the value of the integral depends on how
-the limits are taken: over the lopsided interval $[-L,2L]$, for example,
+随 $L\to\infty$ 无界增长。因此柯西均值不存在。没有绝对收敛时，积分的值取决于
+取极限的方式：例如在不对称的区间 $[-L,2L]$ 上，
 
 $$
 \int_{-L}^{2L}x\,p(x)\,dx=\frac{1}{2\pi}\log\frac{1+4L^2}{1+L^2}
 \;\xrightarrow[L\to\infty]{}\;\frac{\log 2}{\pi}\approx0.221 .
 $$
 
-With no mean to settle toward, what happens when we average independent Cauchy
-draws? One might still hope that averaging $1000$ draws lands closer to $0$
-than a single draw, which falls outside $[-1,1]$ with probability
-$P(|X|>1)=1-\tfrac2\pi\arctan 1=\tfrac12$. The cell below plots the running
-mean of $10^5$ Cauchy draws alongside that of $10^5$ standard Gaussian draws,
-and then counts how many of $1000$ separate averages (each over $1000$ Cauchy
-draws) still lie farther than $1$ from $0$.
+既然没有均值可以收敛过去，那么对独立柯西抽样取平均会发生什么？人们或许仍希望
+对 $1000$ 次抽样取平均会比单次抽样更接近 $0$——单次抽样以概率
+$P(|X|>1)=1-\tfrac2\pi\arctan 1=\tfrac12$ 落在 $[-1,1]$ 之外。下面的单元画出
+$10^5$ 次柯西抽样的滚动均值，与 $10^5$ 次标准高斯抽样的滚动均值并列，然后统计
+$1000$ 个独立的平均（各对 $1000$ 次柯西抽样取平均）中还有多少离 $0$ 超过 $1$。
 
 ```{.python .input #random-variables-cauchy-diverges}
 n = 10**5
@@ -738,185 +622,145 @@ print(f'averages of 1000 Cauchy draws with |average| > 1: '
       f'{np.mean(np.abs(averages) > 1):.2f}')
 ```
 
-The Gaussian running mean settles smoothly toward $0$. The Cauchy running mean
-never settles: it lurches in sudden jumps, each triggered by a single extreme
-draw, and an order-one jump can strike at any $n$. Averaging brings no
-improvement at all. Roughly half of the averages of $1000$ draws still lie
-farther than $1$ from $0$, matching the fraction for a single draw. In fact,
-as we state without proof, the average of $n$ independent standard Cauchy
-variables has the same distribution as a single standard Cauchy variable.
+高斯的滚动均值平滑地趋近 $0$。柯西的滚动均值从不安定下来：它突然跳跃，每次跳
+跃都由一次极端抽样触发，而一阶的跳跃可以在任意 $n$ 处袭来。取平均毫无改进。
+$1000$ 次抽样的平均中约有半数仍离 $0$ 超过 $1$，与单次抽样的比例相当。事实上，
+如我们所不加证明地陈述的，$n$ 个独立标准柯西变量的平均与单个标准柯西变量同分
+布。
 
-A distribution is called *heavy-tailed* when its tails decay more slowly than
-every exponential $e^{-\lambda t}$ with $\lambda>0$. Power-law tails, where
-$P(|X|>t)$ decays like $t^{-\alpha}$, are the canonical example: they force
-every moment $\mathbb{E}[|X|^k]$ with $k\ge\alpha$ to be infinite, with the
-Cauchy distribution corresponding to $\alpha=1$. Heavy tails do not
-automatically imply infinite moments, however; the log-normal distribution,
-which we derive in :numref:`subsec_mdl-change-of-variables`, is heavy-tailed
-yet has all moments finite. Heavy tails matter in deep learning because sample
-averages over them converge slowly or fail to converge altogether. Minibatch
-gradient noise, for
-example, has been argued to be heavy-tailed
-:cite:`Simsekli.Sagun.Gurbuzbalaban.2019`, a hypothesis that Exercise
-:exref:`ex_mdl-random-variables-heavy-tail-averages` lets you test.
+当一个分布的尾部比每个 $\lambda>0$ 的指数 $e^{-\lambda t}$ 都衰减得慢时，称其
+为*重尾*。幂律尾部——$P(|X|>t)$ 如 $t^{-\alpha}$ 衰减——是典型例子：它们迫使
+每个满足 $k\ge\alpha$ 的矩 $\mathbb{E}[|X|^k]$ 都为无穷，柯西分布对应
+$\alpha=1$。但重尾并不自动意味着矩为无穷；我们在
+:numref:`subsec_mdl-change-of-variables` 中推导的对数正态分布是重尾的，却所有
+矩都有限。重尾在深度学习中很重要，因为其上的样本平均收敛缓慢甚至完全不收敛。
+例如，有论证指出小批量梯度噪声是重尾的
+:cite:`Simsekli.Sagun.Gurbuzbalaban.2019`，习题
+:exref:`ex_mdl-random-variables-heavy-tail-averages` 让你检验这一假设。
 
-Everything in this section dealt with one number at a time, whereas our dart
-lands in a plane and has two coordinates. Those two coordinates turn out to be
-uncorrelated yet far from independent, and making sense of that requires
-densities over the plane, which we take up in
-:numref:`sec_mdl-joint-distributions`.
+本节的一切都逐个处理单个数字，而我们的飞镖落在一个平面上，有两个坐标。这两个
+坐标不相关却远非独立，要弄清这一点就需要平面上的密度，我们将在
+:numref:`sec_mdl-joint-distributions` 中处理。
 
-## Summary
+## 小结
 
-A continuous random variable assigns probability zero to every individual
-value, so we describe its distribution through a density, the probability per
-unit length. Integrating the density over an interval gives that interval's
-probability, the c.d.f. accumulates this area from left to right with $F'=p$,
-and inverting the c.d.f. turns uniform noise into samples from the
-distribution. Markov's and Chebyshev's inequalities bound the tails of any
-distribution using only its mean or variance; Chebyshev's bound is tight in
-the worst case yet loose for typical distributions. Heavy-tailed distributions
-like the Cauchy have neither a mean nor a variance, and averaging their draws
-does nothing to reduce their spread. Above all, carry Markov's inequality
-forward: every tail bound in :numref:`sec_mdl-concentration-generalization`
-descends from it.
+连续随机变量对每个单独的取值都赋予零概率，所以我们通过密度——单位长度上的概
+率——来描述它的分布。对密度在一个区间上积分得到该区间的概率，c.d.f. 从左到右
+累积这块面积且 $F'=p$，反演 c.d.f. 则把均匀噪声变成来自该分布的样本。Markov
+与 Chebyshev 不等式仅凭均值或方差就能约束任何分布的尾部；Chebyshev 的界在最
+坏情形下是紧的，但对典型分布却很宽松。像柯西这样的重尾分布既无均值也无方差，
+对其抽样取平均也无助于缩小散布。最重要的是把 Markov 不等式带在身上：
+:numref:`sec_mdl-concentration-generalization` 中的每条尾部界都由它衍生而来。
 
-## Exercises
+## 习题
 
-1. **Power-law tail.** Let $X$ have the density $p(x) = 1/x^2$ for
-   $x \ge 1$ and $p(x) = 0$ otherwise.
-    1. Verify that $p$ is a density, and compute $P(X > 2)$ and the c.d.f.
-       $F(x)$ for every real $x$.
-    1. Find the quantile function $F^{-1}(u)$ for $u \in (0, 1)$, the
-       median, and the other two quartiles. Write down the
-       inverse-transform sampler $X = F^{-1}(U)$ of
-       :numref:`fig_mdl-prob-inverse-transform` for this distribution.
-    1. Show that $\mathbb{E}[X] = \infty$. Clipping $X$ at a level $c > 1$, as
-       gradient clipping does for a gradient norm, gives $\min(X, c)$.
-       Compute $\mathbb{E}[\min(X, c)]$, and describe how it grows with $c$.
-    1. For the Cauchy density $p_C(x) = 1/\bigl(\pi(1+x^2)\bigr)$, derive
-       the values of $\int_{-L}^{L} x\,p_C(x)\,dx$ and
-       $\int_{-L}^{2L} x\,p_C(x)\,dx$ quoted in the text, and their limits
-       as $L \to \infty$. What do the two limits say about the mean of the
-       Cauchy distribution? Why can no such ambiguity arise for
-       the mean of the non-negative variable $X$ of part (a)?
+1. **幂律尾部。** 设 $X$ 在 $x \ge 1$ 时有密度 $p(x) = 1/x^2$，其他情形
+   $p(x) = 0$。
+    1. 验证 $p$ 是一个密度，并计算 $P(X > 2)$ 与对每个实数 $x$ 的 c.d.f.
+       $F(x)$。
+    1. 求对 $u \in (0, 1)$ 的分位数函数 $F^{-1}(u)$、中位数以及另外两个四分位
+       数。写出该分布的逆变换抽样器 $X = F^{-1}(U)$（见
+       :numref:`fig_mdl-prob-inverse-transform`）。
+    1. 证明 $\mathbb{E}[X] = \infty$。像梯度裁剪对梯度范数所做的那样，把 $X$
+       在水平 $c > 1$ 处截断，得到 $\min(X, c)$。计算
+       $\mathbb{E}[\min(X, c)]$，并描述它随 $c$ 如何增长。
+    1. 对柯西密度 $p_C(x) = 1/\bigl(\pi(1+x^2)\bigr)$，推导正文中引用的
+       $\int_{-L}^{L} x\,p_C(x)\,dx$ 与 $\int_{-L}^{2L} x\,p_C(x)\,dx$ 的值，
+       以及它们在 $L \to \infty$ 时的极限。这两个极限对柯西分布的均值说明了
+       什么？为什么对 (a) 中非负变量 $X$ 的均值不会出现这样的歧义？
    :exlabel:`ex_mdl-random-variables-power-law-tail`
 
-1. **Rectified Gaussian.** Let $X \sim \mathcal{N}(0, 1)$ have the standard
-   Gaussian density $p_X(x) = \tfrac{1}{\sqrt{2\pi}}e^{-x^2/2}$ and c.d.f.
-   $\Phi(x) = \int_{-\infty}^x p_X(t)\,dt$, and let $Y = \max(0, X)$. This is
-   the output of a ReLU unit
-   with a standard normal pre-activation, a common model of a unit at
-   initialization.
-    1. Express the c.d.f. $F_Y$ through $\Phi$ and sketch it. Where does
-       $Y$ have an atom, and what is its mass? Is $Y$ discrete, does it
-       have a density, or is it mixed?
-    1. Explain why $Y$ has no density. For a strictly monotone,
-       continuously differentiable transformation $Y = g(X)$, the
-       change-of-variables rule of :numref:`subsec_mdl-change-of-variables`
-       gives the density $p_Y(y) = p_X(g^{-1}(y))\,|(g^{-1})'(y)|$. Which
-       of its hypotheses fails for the ReLU?
-    1. Clipping to $[-c, c]$ for a threshold $c > 0$, as the hard-tanh
-       activation does for $c = 1$, gives $C = \min(\max(X, -c), c)$. Write
-       down the c.d.f. of $C$, and find the threshold $c$ at which the atoms
-       of $C$ together hold $10\%$ of the probability. The equation has no
-       closed-form solution; use tabulated values of $\Phi$, or `math.erf`
-       with $\Phi(z) = \tfrac12\bigl(1 + \operatorname{erf}(z/\sqrt{2})\bigr)$.
-    1. Show that $\mathbb{E}[Y^2] = \tfrac12$ and
-       $\mathbb{E}[Y] = 1/\sqrt{2\pi}$. Hint: write
-       $X^2 = Y^2 + \min(0, X)^2$ and use the symmetry of $X$. The
-       He initialization of :numref:`subsec_he_init` multiplies the weight
-       variance by $2$; which of these two moments does the factor
-       compensate for?
+1. **整流高斯。** 设 $X \sim \mathcal{N}(0, 1)$ 具有标准高斯密度
+   $p_X(x) = \tfrac{1}{\sqrt{2\pi}}e^{-x^2/2}$ 与 c.d.f.
+   $\Phi(x) = \int_{-\infty}^x p_X(t)\,dt$，并设 $Y = \max(0, X)$。这是一个预
+   激活为标准正态的 ReLU 单元的输出，是初始化时单元的常见模型。
+    1. 用 $\Phi$ 表示 c.d.f. $F_Y$ 并画出它的草图。$Y$ 在哪里有原子，质量是
+       多少？$Y$ 是离散的、有密度的，还是混合的？
+    1. 解释为什么 $Y$ 没有密度。对一个严格单调、连续可微的变换 $Y = g(X)$，
+       :numref:`subsec_mdl-change-of-variables` 的换元法则给出密度
+       $p_Y(y) = p_X(g^{-1}(y))\,|(g^{-1})'(y)|$。它的哪条假设对 ReLU 不成立？
+    1. 以阈值 $c > 0$ 裁剪到 $[-c, c]$，正如 hard-tanh 激活在 $c = 1$ 时所做
+       的那样，得到 $C = \min(\max(X, -c), c)$。写出 $C$ 的 c.d.f.，并求出使
+       $C$ 的原子合计占有 $10\%$ 概率的阈值 $c$。该方程没有闭式解；使用 $\Phi$
+       的函数表，或用 `math.erf` 与
+       $\Phi(z) = \tfrac12\bigl(1 + \operatorname{erf}(z/\sqrt{2})\bigr)$。
+    1. 证明 $\mathbb{E}[Y^2] = \tfrac12$ 与
+       $\mathbb{E}[Y] = 1/\sqrt{2\pi}$。提示：写出
+       $X^2 = Y^2 + \min(0, X)^2$ 并利用 $X$ 的对称性。
+       :numref:`subsec_he_init` 的 He 初始化把权重方差乘以 $2$；这个因子补偿
+       的是这两个矩中的哪一个？
    :exlabel:`ex_mdl-random-variables-rectified-gaussian`
 
-1. [code] **Logistic distribution and calibration.** The logistic
-   distribution has the c.d.f.
-   $F(x) = \operatorname{sigmoid}(x) = 1/(1 + e^{-x})$.
-    1. Find its density with :eqref:`eq_mdl-cdf_deriv` and its quantile
-       function. What are its quartiles?
-    1. Let $X$ have a continuous, strictly increasing c.d.f. $F$. Show that
-       $F(X)$ is uniform on $[0, 1]$. This is the converse of
-       inverse-transform sampling.
-    1. A probabilistic regression model predicts for each input $i$ a
-       logistic distribution for the target $y_i$, centered at the correct
-       location $\mu_i$ but with a scale $s$, that is, the c.d.f.
-       $\operatorname{sigmoid}\bigl((y - \mu_i)/s\bigr)$. The actual errors
-       $y_i - \mu_i$ follow the standard logistic distribution. Draw $10^4$
-       errors with the quantile function from (a), compute
-       $u_i = \operatorname{sigmoid}\bigl((y_i - \mu_i)/s\bigr)$ for
-       $s \in \{0.5, 1, 2\}$, and plot the three histograms of the $u_i$.
-       Which shape reveals predicted distributions that are too narrow, and
-       which reveals distributions that are too wide? Such histograms are a
-       standard check of the calibration of probabilistic forecasts
-       :cite:`Gneiting.Balabdaoui.Raftery.2007`.
+1. [code] **Logistic 分布与校准。** Logistic 分布的 c.d.f. 为
+   $F(x) = \operatorname{sigmoid}(x) = 1/(1 + e^{-x})$。
+    1. 用 :eqref:`eq_mdl-cdf_deriv` 求它的密度及其分位数函数。它的四分位数是
+       什么？
+    1. 设 $X$ 具有连续、严格递增的 c.d.f. $F$。证明 $F(X)$ 在 $[0, 1]$ 上均
+       匀。这是逆变换抽样的逆命题。
+    1. 一个概率回归模型对每个输入 $i$ 预测目标 $y_i$ 的一个 logistic 分布，
+       中心在正确位置 $\mu_i$ 但尺度为 $s$，即 c.d.f.
+       $\operatorname{sigmoid}\bigl((y - \mu_i)/s\bigr)$。实际误差
+       $y_i - \mu_i$ 服从标准 logistic 分布。用 (a) 的分位数函数抽取 $10^4$
+       个误差，对 $s \in \{0.5, 1, 2\}$ 计算
+       $u_i = \operatorname{sigmoid}\bigl((y_i - \mu_i)/s\bigr)$，并画出
+       $u_i$ 的三个直方图。哪个形状揭示预测分布过窄，哪个揭示预测分布过宽？
+       这样的直方图是概率预测校准性的标准检验
+       :cite:`Gneiting.Balabdaoui.Raftery.2007`。
    :exlabel:`ex_mdl-random-variables-logistic-calibration`
 
-1. **One-sided Chebyshev.** ● Chebyshev's inequality
-   :eqref:`eq_mdl-chebyshev` bounds both tails at once. Cantelli's
-   inequality bounds one tail: for $X$ with mean $\mu$ and variance
-   $\sigma^2$, and for every $t > 0$,
+1. **单侧 Chebyshev。** ● Chebyshev 不等式
+   :eqref:`eq_mdl-chebyshev` 同时约束两条尾部。Cantelli 不等式约束单条尾部：
+   对均值为 $\mu$、方差为 $\sigma^2$ 的 $X$ 与每个 $t > 0$，
 
    $$P(X - \mu \ge t) \le \frac{\sigma^2}{\sigma^2 + t^2}.$$
 
-    1. For every $u \ge 0$, apply Markov's inequality :eqref:`eq_mdl-markov`
-       to $(X - \mu + u)^2$ to show that
-       $P(X - \mu \ge t) \le (\sigma^2 + u^2)/(t + u)^2$. Choose $u$ to prove
-       Cantelli's inequality.
-    1. Write the bound for $t = \alpha\sigma$, and compare it with
-       :eqref:`eq_mdl-chebyshev` at $\alpha = 1$ and $\alpha = 2$.
-    1. For given $\mu$, $\sigma$ and $t$, find a distribution on two points
-       with mean $\mu$ and variance $\sigma^2$ that attains the bound.
+    1. 对每个 $u \ge 0$，把 Markov 不等式 :eqref:`eq_mdl-markov` 应用到
+       $(X - \mu + u)^2$，证明
+       $P(X - \mu \ge t) \le (\sigma^2 + u^2)/(t + u)^2$。选择 $u$ 证明
+       Cantelli 不等式。
+    1. 写出 $t = \alpha\sigma$ 时的界，并在 $\alpha = 1$ 与 $\alpha = 2$ 时与
+       :eqref:`eq_mdl-chebyshev` 比较。
+    1. 对给定的 $\mu$、$\sigma$ 与 $t$，找一个支撑在两点上、均值为 $\mu$、方
+       差为 $\sigma^2$ 且取到该界的分布。
    :exlabel:`ex_mdl-random-variables-one-sided-chebyshev`
 
-1. [extended] **Averages of heavy tails.** ●●
-   :citet:`Simsekli.Sagun.Gurbuzbalaban.2019` argued that the gradient
-   noise of SGD in deep networks is heavy-tailed and better described by an
-   $\alpha$-stable distribution, whose variance is infinite for
-   $\alpha < 2$, than by a Gaussian. This project measures how a Monte Carlo
-   average behaves in that regime and then tests the premise on a small
-   model. The Pareto density $p(x) = \alpha x^{-\alpha-1}$ on $x \ge 1$, with
-   $\alpha > 0$, contains the density of problem
-   :exref:`ex_mdl-random-variables-power-law-tail` as the case $\alpha = 1$.
-    1. Generalize problem :exref:`ex_mdl-random-variables-power-law-tail`b
-       and c to this family: show that $\mathbb{E}[X^k] < \infty$ exactly
-       when $k < \alpha$, compute the mean $\mu$ for $\alpha > 1$, and write
-       down an inverse-transform sampler.
-    1. Let $1 < \alpha < 2$, so that the mean is finite but the variance is
-       not. Show that the largest of $n$ independent draws exceeds $t$ with
-       probability close to $n t^{-\alpha}$ when $n t^{-\alpha}$ is small,
-       and find the scale $t_n$ that the largest draw typically reaches.
-       Argue heuristically that the error $|\bar X_n - \mu|$ of the sample
-       mean is of order $n^{1/\alpha - 1}$ rather than $n^{-1/2}$. The
-       generalized central limit theorem that Simsekli et al. invoke makes
-       this argument precise.
-    1. For $\alpha \in \{1.5, 2.5, 3\}$ and $n \in \{10, 10^2, \ldots, 10^5\}$,
-       estimate the median of $|\bar X_n - \mu|$ over $400$ repetitions, and
-       fit the slope of the logarithm of the median error against $\log n$.
-       Compare the slope at $\alpha = 1.5$ with the rate $n^{1/\alpha - 1}$
-       from (b). Compare the slopes at $\alpha = 2.5$ and $\alpha = 3$ with
-       the rate $n^{-1/2}$ that holds when the variance is finite.
-    1. In each repetition, form the interval
-       $\bar X_n \pm 1.96\,\hat\sigma_n/\sqrt{n}$, where $\hat\sigma_n$ is
-       the sample standard deviation; for Gaussian averages it covers $\mu$
-       with probability about $95\%$. Record how often it covers $\mu$.
-       Explain the coverage at $\alpha = 1.5$ and $n = 10^5$, given that
-       $\hat\sigma_n$ is finite in every run. What does this imply for error
-       bars computed from heavy-tailed samples, such as minibatch gradients?
-    1. The Hill estimator :cite:`Hill.1975` estimates the tail index from
-       the $k$ largest of $m$ positive draws
-       $X_{(1)} \ge X_{(2)} \ge \cdots \ge X_{(m)}$ as
+1. [extended] **重尾的平均。** ●●
+   :citet:`Simsekli.Sagun.Gurbuzbalaban.2019` 论证了深度网络中 SGD 的梯度噪声
+   是重尾的，用 $\alpha$-稳定分布（当 $\alpha < 2$ 时其方差为无穷）描述比用高
+   斯更好。本项目测量蒙特卡洛平均在该机制下的行为，然后在一个小模型上检验这一
+   前提。$x \ge 1$ 上的 Pareto 密度 $p(x) = \alpha x^{-\alpha-1}$（$\alpha > 0$）
+   把习题 :exref:`ex_mdl-random-variables-power-law-tail` 的密度作为
+   $\alpha = 1$ 的情形包含在内。
+    1. 把习题 :exref:`ex_mdl-random-variables-power-law-tail` 的 b、c 两问推
+       广到这一族：证明 $\mathbb{E}[X^k] < \infty$ 当且仅当 $k < \alpha$，对
+       $\alpha > 1$ 计算均值 $\mu$，并写出一个逆变换抽样器。
+    1. 设 $1 < \alpha < 2$，即均值有限而方差无穷。证明当 $n t^{-\alpha}$ 很小
+       时，$n$ 次独立抽样中的最大者超过 $t$ 的概率接近
+       $n t^{-\alpha}$，并求出最大抽样通常达到的尺度 $t_n$。启发式地论证样本
+       均值的误差 $|\bar X_n - \mu|$ 的量级为 $n^{1/\alpha - 1}$ 而非
+       $n^{-1/2}$。Simsekli 等人引用的广义中心极限定理使这一论证变得精确。
+    1. 对 $\alpha \in \{1.5, 2.5, 3\}$ 与 $n \in \{10, 10^2, \ldots, 10^5\}$，
+       在 $400$ 次重复上估计 $|\bar X_n - \mu|$ 的中位数，并把中位数误差的对数
+       对 $\log n$ 拟合斜率。把 $\alpha = 1.5$ 时的斜率与 (b) 的速率
+       $n^{1/\alpha - 1}$ 比较；把 $\alpha = 2.5$ 与 $\alpha = 3$ 时的斜率与
+       方差有限时成立的速率 $n^{-1/2}$ 比较。
+    1. 在每次重复中，构造区间
+       $\bar X_n \pm 1.96\,\hat\sigma_n/\sqrt{n}$，其中 $\hat\sigma_n$ 是样本
+       标准差；对高斯平均它以约 $95\%$ 的概率覆盖 $\mu$。记录它覆盖 $\mu$ 的
+       频率。已知 $\hat\sigma_n$ 在每次运行中都有限，解释 $\alpha = 1.5$、
+       $n = 10^5$ 时的覆盖率。这对由重尾样本（如小批量梯度）计算出的误差棒意味
+       着什么？
+    1. Hill 估计量 :cite:`Hill.1975` 从 $m$ 个正抽样的最大 $k$ 个
+       $X_{(1)} \ge X_{(2)} \ge \cdots \ge X_{(m)}$ 估计尾部指数：
 
        $$\hat\alpha_k = \Bigl(\frac1k \sum_{i=1}^k \log\frac{X_{(i)}}{X_{(k+1)}}\Bigr)^{-1}.$$
 
-       Check it on $10^5$ Pareto draws for $\alpha \in \{1.5, 3\}$ and
-       $k \in \{10^2, 10^3, 10^4\}$. Then train the softmax regression
-       of :numref:`sec_softmax_concise`. At the trained parameters, collect
-       the coordinates of the difference between the minibatch gradient and
-       the full-batch gradient over $1000$ minibatches, for batch sizes $32$
-       and $256$. Plot $\hat\alpha_k$ of their absolute values against $k$
-       for both batch sizes. Is the estimate below $2$? How much does the
-       conclusion depend on $k$?
+       对 $\alpha \in \{1.5, 3\}$、$k \in \{10^2, 10^3, 10^4\}$，在 $10^5$ 个
+       Pareto 抽样上检验它。然后训练 :numref:`sec_softmax_concise` 的
+       softmax 回归。在训练后的参数处，对批量大小 $32$ 与 $256$，在 $1000$
+       个小批量上收集小批量梯度与全批量梯度之差的坐标。对两种批量大小画出其绝
+       对值的 $\hat\alpha_k$ 对 $k$ 的图。估计是否低于 $2$？结论对 $k$ 的依赖
+       程度如何？
    :exlabel:`ex_mdl-random-variables-heavy-tail-averages`
 
 :begin_tab:`mxnet`
@@ -942,18 +786,18 @@ descends from it.
 ::: {.cover}
 [Dive into Deep Learning · §36.1]{.kicker}
 
-Random Variables: Densities, Cumulative Distributions, Moments, and Tail Bounds<br>**probability density $p(x)$ · CDF $F'(x) = p(x)$ · inverse-transform sampling · expectation & variance · Markov & Chebyshev · heavy tails**
+随机变量：密度、累积分布、矩与尾部界<br>**概率密度 $p(x)$ · CDF $F'(x) = p(x)$ · 逆变换抽样 · 期望与方差 · Markov 与 Chebyshev · 重尾**
 :::
 :::
 
-::: {.slide title="A Dart Lands at Distance 0.5: What Was the Probability?"}
+::: {.slide title="飞镖落在距离 0.5 处：概率是多少？"}
 [The Continuous Paradox]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Continuous outcomes:** A dart landing uniformly on a unit disk has radial distance $R \in [0, 1]$ with disk area share $P(R \le r) = r^2$.
-- **Shrinking bins around $r = 0.5$:** As bin width $\epsilon$ shrinks from $0.1 \to 0.01 \to 0.001$, the probability $P(R \in \text{bin})$ shrinks identically while the ratio $P/\epsilon = 1$ stays constant.
-- **Zero probability $\ne$ impossibility:** Every single point has $P(R = r) = 0$ because a point has zero width, yet probability accumulates at a finite local rate.
+- **连续结果：** 均匀落在单位圆盘上的飞镖，其径向距离 $R \in [0, 1]$ 满足圆盘面积占比 $P(R \le r) = r^2$。
+- **围绕 $r = 0.5$ 收窄区间：** 当区间宽度 $\epsilon$ 从 $0.1 \to 0.01 \to 0.001$ 收窄时，概率 $P(R \in \text{bin})$ 同步缩小，而比值 $P/\epsilon = 1$ 保持不变。
+- **零概率 $\ne$ 不可能：** 每个单点都有 $P(R = r) = 0$，因为点的宽度为零，但概率仍以有限的局部速率累积。
 :::
 
 ::: {.col .fig .big}
@@ -962,16 +806,16 @@ Random Variables: Densities, Cumulative Distributions, Moments, and Tail Bounds<
 :::
 :::
 
-::: {.slide title="Probability Density Is Probability per Unit Length"}
+::: {.slide title="概率密度是单位长度上的概率"}
 [Local Rate of Accumulation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$p(x) = \lim_{\epsilon \downarrow 0} \frac{P(x \le X < x + \epsilon)}{\epsilon}$$
 
-- **Deriving the dart's density:** Dividing $P(r \le R < r+\epsilon) = (r+\epsilon)^2 - r^2 = 2r\epsilon + \epsilon^2$ by $\epsilon$ yields $p(r) = 2r$ on $[0, 1]$.
-- **Geometric meaning:** Density grows linearly with $r$ because ring circumference $2\pi r$ is larger near the outer rim.
-- **Rate, not probability:** A density can exceed $1$ (e.g., $p(0.9) = 1.8$, or $p(x) = 10$ on $[0, 0.1]$).
+- **推导飞镖的密度：** 将 $P(r \le R < r+\epsilon) = (r+\epsilon)^2 - r^2 = 2r\epsilon + \epsilon^2$ 除以 $\epsilon$，得 $p(r) = 2r$（$[0, 1]$ 上）。
+- **几何意义：** 密度随 $r$ 线性增长，因为圆环周长 $2\pi r$ 在靠近外缘处更大。
+- **速率而非概率：** 密度可以超过 $1$（如 $p(0.9) = 1.8$，或 $p(x) = 10$ 于 $[0, 0.1]$ 上）。
 :::
 
 ::: {.col .fig}
@@ -980,17 +824,17 @@ $$p(x) = \lim_{\epsilon \downarrow 0} \frac{P(x \le X < x + \epsilon)}{\epsilon}
 :::
 :::
 
-::: {.slide title="Probability as Area Under the Density Curve"}
+::: {.slide title="概率即密度曲线下的面积"}
 [Formal Integral Definition]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Partitioning $(a, b]$ into bins of width $\epsilon$ and summing their probabilities $\sum_i \epsilon\,p(\epsilon i)$ forms a Riemann sum that converges to the definite integral:
+- 将 $(a, b]$ 分割成宽度为 $\epsilon$ 的区间，对其概率求和 $\sum_i \epsilon\,p(\epsilon i)$ 构成黎曼和，收敛到定积分：
   $$P(X \in (a, b]) = \int_a^b p(x)\,dx$$
-- **Two conditions define any valid density:**
-  1. **Non-negativity:** $p(x) \ge 0$ for all $x \in \mathbb{R}$.
-  2. **Unit total area:** $\int_{-\infty}^{\infty} p(x)\,dx = 1$.
-- **Dart outer ring:** $\int_{0.5}^1 2r\,dr = [r^2]_{0.5}^1 = 0.75$—fully three quarters of the board lies beyond half the radius.
+- **两个条件定义任意合法密度：**
+  1. **非负性：** 对所有 $x \in \mathbb{R}$，$p(x) \ge 0$。
+  2. **总面积为一：** $\int_{-\infty}^{\infty} p(x)\,dx = 1$。
+- **飞镖外环：** $\int_{0.5}^1 2r\,dr = [r^2]_{0.5}^1 = 0.75$——靶面足足有四分之三位于半径一半之外。
 :::
 
 ::: {.col .fig}
@@ -999,26 +843,26 @@ $$p(x) = \lim_{\epsilon \downarrow 0} \frac{P(x \le X < x + \epsilon)}{\epsilon}
 :::
 :::
 
-::: {.slide title="Simulating the Dart Board: From Bins to Ratios"}
+::: {.slide title="模拟飞镖靶：从区间到比值"}
 [Monte Carlo Verification]{.kicker}
 
-To throw darts uniformly on the unit disk without formulas, we sample uniformly on the bounding square $[-1, 1]^2$, keep points inside $x^2 + y^2 \le 1$, and divide bin frequencies at $r = 0.5$ by width $\epsilon$:
+无须公式即可向单位圆盘均匀投掷飞镖：在包围正方形 $[-1, 1]^2$ 上均匀抽样，保留满足 $x^2 + y^2 \le 1$ 的点，再把 $r = 0.5$ 处的区间频率除以宽度 $\epsilon$：
 
 @random-variables-density-to-probability
 
 ::: {.d2l-note}
-**Finite-sample bin noise:** Narrowing $\epsilon$ tenfold reduces the hit count tenfold (only $\sim 3{,}100$ of $3.14 \times 10^6$ darts fall in the $\epsilon = 0.001$ bin), causing the empirical ratio to fluctuate by a few percent around $p(0.5) = 1$.
+**有限样本的区间噪声：** 把 $\epsilon$ 收窄十倍会使命中数缩小十倍（$3.14 \times 10^6$ 支飞镖中只有约 $3{,}100$ 支落入 $\epsilon = 0.001$ 的区间），导致经验比值在 $p(0.5) = 1$ 附近波动百分之几。
 :::
 :::
 
-::: {.slide title="Atoms, Densities, and Mixed Variables in Deep Learning"}
+::: {.slide title="深度学习中的原子、密度与混合变量"}
 [Discrete vs. Continuous vs. Mixed]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Atoms vs. densities:** A point $x$ with $P(X = x) > 0$ is an **atom** (discrete class labels $Y \in \{1,\dots,K\}$), whereas purely continuous weights $W_{ij} \sim \mathcal{N}(0, \sigma^2)$ have zero atoms.
-- **Mixed distributions (Rectified Gaussian / ReLU):** Passing $X \sim \mathcal{N}(0, 1)$ through $Y = \max(0, X)$ collapses all negative inputs onto an **atom $P(Y = 0) = 1/2$**.
-- **Positive half-line:** The remaining $50\%$ of the probability spreads continuously over $(0, \infty)$ with Gaussian density $\frac{1}{\sqrt{2\pi}}e^{-y^2/2}$.
+- **原子 vs. 密度：** 满足 $P(X = x) > 0$ 的点 $x$ 是**原子**（离散类别标签 $Y \in \{1,\dots,K\}$），而纯连续的权重 $W_{ij} \sim \mathcal{N}(0, \sigma^2)$ 没有原子。
+- **混合分布（整流高斯 / ReLU）：** 将 $X \sim \mathcal{N}(0, 1)$ 通过 $Y = \max(0, X)$，会把所有负输入坍缩到**原子 $P(Y = 0) = 1/2$** 上。
+- **正半轴：** 剩下 $50\%$ 的概率以高斯密度 $\frac{1}{\sqrt{2\pi}}e^{-y^2/2}$ 连续地铺在 $(0, \infty)$ 上。
 :::
 
 ::: {.col .fig .big}
@@ -1027,15 +871,15 @@ To throw darts uniformly on the unit disk without formulas, we sample uniformly 
 :::
 :::
 
-::: {.slide title="The Cumulative Distribution Function (CDF)"}
+::: {.slide title="累积分布函数（CDF）"}
 [Unifying Discrete, Continuous, and Mixed Variables]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$F(x) = P(X \le x) = \int_{-\infty}^x p(t)\,dt$$
 
-- **Universal rules:** Every CDF is monotone non-decreasing, right-continuous ($\lim_{y \downarrow x} F(y) = F(x)$), and runs from $F(-\infty) = 0$ to $F(+\infty) = 1$.
-- **Visual signature:** Smooth curves for continuous densities ($F(r) = r^2$), staircases for discrete atoms, and jumps plus smooth climbs for mixed ReLU outputs.
+- **普适法则：** 每个 CDF 都单调不减、右连续（$\lim_{y \downarrow x} F(y) = F(x)$），且从 $F(-\infty) = 0$ 走到 $F(+\infty) = 1$。
+- **视觉特征：** 连续密度对应光滑曲线（$F(r) = r^2$），离散原子对应阶梯，混合的 ReLU 输出则是跳跃加平滑爬升。
 :::
 
 ::: {.col .fig}
@@ -1044,16 +888,16 @@ $$F(x) = P(X \le x) = \int_{-\infty}^x p(t)\,dt$$
 :::
 :::
 
-::: {.slide title="The Density Is the Derivative of the CDF"}
+::: {.slide title="密度是 CDF 的导数"}
 [Fundamental Theorem of Calculus]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Proposition:** If $X$ has a density $p$ that is continuous at $x$, then $F$ is differentiable at $x$ and
+- **命题：** 若 $X$ 有在 $x$ 处连续的密度 $p$，则 $F$ 在 $x$ 处可导，且
   $$F'(x) = p(x)$$
-- **Proof idea:** Since $F(x) = \int_{-\infty}^x p(t)\,dt$ is the area-so-far function, the Fundamental Theorem of Calculus gives $F'(x) = p(x)$. Because single points carry zero mass,
+- **证明思路：** 由于 $F(x) = \int_{-\infty}^x p(t)\,dt$ 是“迄今为止面积”函数，微积分基本定理给出 $F'(x) = p(x)$。因为单点携带零质量，
   $$\frac{P(x \le X < x + \epsilon)}{\epsilon} = \frac{F(x + \epsilon) - F(x)}{\epsilon} \xrightarrow{\epsilon \downarrow 0} F'(x)$$
-- **Area–slope duality:** Shaded area $\int_a^b p(x)\,dx$ on the left equals vertical rise $F(b) - F(a)$ on the right.
+- **面积–斜率对偶：** 左侧的阴影面积 $\int_a^b p(x)\,dx$ 等于右侧的竖直增量 $F(b) - F(a)$。
 :::
 
 ::: {.col .fig}
@@ -1062,16 +906,16 @@ $$F(x) = P(X \le x) = \int_{-\infty}^x p(t)\,dt$$
 :::
 :::
 
-::: {.slide title="Quantiles, Quartiles, and Inverse-Transform Sampling"}
+::: {.slide title="分位数、四分位数与逆变换抽样"}
 [Turning Uniform Noise into Target Samples]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Quantile function $F^{-1}(u)$:** While $F$ maps a value $x$ to a probability level $u \in (0, 1)$, its inverse $F^{-1}(u)$ returns the threshold below which fraction $u$ of the distribution lies.
-  - Dart ($F(r) = r^2 \implies F^{-1}(u) = \sqrt{u}$): quartiles are $0.50$, **median $\sqrt{0.5} \approx 0.707$**, and $0.866$.
-- **Proposition (Inverse-Transform Sampling):** If $U \sim \mathrm{Unif}(0, 1)$, then $X = F^{-1}(U)$ has CDF $F$:
+- **分位数函数 $F^{-1}(u)$：** $F$ 把值 $x$ 映到概率水平 $u \in (0, 1)$，而其逆 $F^{-1}(u)$ 返回分布的比例 $u$ 所在阈值之下的值。
+  - 飞镖（$F(r) = r^2 \implies F^{-1}(u) = \sqrt{u}$）：四分位数为 $0.50$、**中位数 $\sqrt{0.5} \approx 0.707$** 与 $0.866$。
+- **命题（逆变换抽样）：** 若 $U \sim \mathrm{Unif}(0, 1)$，则 $X = F^{-1}(U)$ 的 CDF 为 $F$：
   $$P\bigl(F^{-1}(U) \le x\bigr) = P\bigl(U \le F(x)\bigr) = F(x)$$
-- Where $p = F'$ is large, $F$ rises steeply and compresses uniform vertical levels into dense horizontal samples.
+- 在 $p = F'$ 大之处，$F$ 上升陡峭，把均匀的竖直水平线压缩成密集的水平样本。
 :::
 
 ::: {.col .fig}
@@ -1080,27 +924,27 @@ $$F(x) = P(X \le x) = \int_{-\infty}^x p(t)\,dt$$
 :::
 :::
 
-::: {.slide title="Why the Naive Shortcut R = U Fails on the Disk"}
+::: {.slide title="天真的捷径 R = U 为何在圆盘上失败"}
 [Sampling Pitfall & Verification]{.kicker}
 
-Comparing $10^6$ inverse-transform draws $R = \sqrt{U}$ against 2D rejection-sampled darts and the naive shortcut $R = U$:
+将 $10^6$ 次逆变换抽样 $R = \sqrt{U}$ 与二维拒绝采样飞镖及天真的捷径 $R = U$ 比较：
 
 @mdl-random-variables-quantiles-and-inverse-transform-sampling
 
 ::: {.d2l-note .warn}
-**Geometric distortion of $R = U$:** Setting $R = U$ spreads radial distances uniformly on $[0, 1]$, placing $50\%$ of darts inside $r < 0.5$ instead of $25\%$ and underestimating the mean radius ($0.500$ vs. $0.667$).
+**$R = U$ 的几何失真：** 取 $R = U$ 会把径向距离均匀铺在 $[0, 1]$ 上，使 $50\%$ 的飞镖落在 $r < 0.5$ 内而非 $25\%$，并低估平均半径（$0.500$ 对 $0.667$）。
 :::
 :::
 
-::: {.slide title="Expectation: The Center of Mass of a Distribution"}
+::: {.slide title="期望：分布的质心"}
 [First Moment & Law of the Unconscious Statistician]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mu_X = \mathbb{E}[X] = \int_{-\infty}^{\infty} x\,p(x)\,dx, \qquad \mathbb{E}[g(X)] = \int_{-\infty}^{\infty} g(x)\,p(x)\,dx$$
 
-- **Dart mean vs. median:** $\mathbb{E}[R] = \int_0^1 r(2r)\,dr = \frac{2}{3} \approx 0.667$, sitting slightly below the median $\sqrt{0.5} \approx 0.707$ because the long left tail pulls the center of mass inward.
-- **LOTUS & existence:** Any function $g(X)$ averages directly against $p(x)$ without deriving $p_{g(X)}$, provided $\int |g(x)|\,p(x)\,dx < \infty$.
+- **飞镖的均值 vs. 中位数：** $\mathbb{E}[R] = \int_0^1 r(2r)\,dr = \frac{2}{3} \approx 0.667$，略低于中位数 $\sqrt{0.5} \approx 0.707$，因为较长的左尾把质心往内拉。
+- **LOTUS 与存在性：** 只要 $\int |g(x)|\,p(x)\,dx < \infty$，任何函数 $g(X)$ 都可直接对 $p(x)$ 求平均，而无须推导 $p_{g(X)}$。
 :::
 
 ::: {.col .fig}
@@ -1109,36 +953,36 @@ $$\mu_X = \mathbb{E}[X] = \int_{-\infty}^{\infty} x\,p(x)\,dx, \qquad \mathbb{E}
 :::
 :::
 
-::: {.slide title="Linearity of Expectation Needs No Independence"}
+::: {.slide title="期望的线性性不需要独立性"}
 [Algebra of the Mean]{.kicker}
 
-**Proposition (Linearity of Expectation):** For any random variables $X, Y$ with finite means and constants $c, d \in \mathbb{R}$,
+**命题（期望的线性性）：** 对任何均值有限的随机变量 $X, Y$ 与常数 $c, d \in \mathbb{R}$，
 
 $$\mathbb{E}[cX + d] = c\,\mathbb{E}[X] + d, \qquad \mathbb{E}[X + Y] = \mathbb{E}[X] + \mathbb{E}[Y]$$
 
 ::: {.cols}
 ::: {.col}
-- **Proof of additivity:** Weighting $x_i + y_j$ by the joint distribution $p_{ij} = P(X=x_i, Y=y_j)$ and marginalizing each sum separately gives
+- **可加性的证明：** 用联合分布 $p_{ij} = P(X=x_i, Y=y_j)$ 给 $x_i + y_j$ 加权，并对每个和分别边缘化，得
   $$\sum_{i,j} (x_i + y_j)p_{ij} = \sum_i x_i \underbrace{\sum_j p_{ij}}_{p_X(x_i)} + \sum_j y_j \underbrace{\sum_i p_{ij}}_{p_Y(y_j)}$$
 :::
 
 ::: {.col}
-- **Why this matters in deep learning:**
-  - $\mathbb{E}[X + Y] = \mathbb{E}[X] + \mathbb{E}[Y]$ holds **even when $X$ and $Y$ are strongly dependent**.
-  - The expected average loss over a correlated minibatch or sequence of tokens always equals the average of the individual expected losses.
+- **为什么这在深度学习中重要：**
+  - $\mathbb{E}[X + Y] = \mathbb{E}[X] + \mathbb{E}[Y]$ **即使 $X$ 与 $Y$ 强烈相关也成立**。
+  - 相关小批量或 token 序列上的期望平均损失总等于各期望损失的平均。
 :::
 :::
 :::
 
-::: {.slide title="Variance and Standard Deviation"}
+::: {.slide title="方差与标准差"}
 [Second Central Moment]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\sigma_X^2 = \mathrm{Var}(X) = \mathbb{E}\bigl[(X - \mu_X)^2\bigr] = \mathbb{E}[X^2] - \mu_X^2$$
 
-- **Affine transformation rule:** Shifting by $d$ leaves spread unchanged, while scaling by $c$ squares the variance ($\mathrm{Var}(cX + d) = c^2\,\mathrm{Var}(X)$ and $\sigma_{cX + d} = |c|\,\sigma_X$).
-- **Worked benchmarks:** Dart radius $R$ has $\mathbb{E}[R^2] = 1/2 \implies \mathrm{Var}(R) = 1/2 - 4/9 = 1/18$ ($\sigma_R \approx 0.236$); uniform $U(0, 1)$ has $\mathrm{Var}(U) = 1/3 - 1/4 = 1/12$.
+- **仿射变换法则：** 平移 $d$ 不改变散布，而缩放 $c$ 使方差取平方（$\mathrm{Var}(cX + d) = c^2\,\mathrm{Var}(X)$ 且 $\sigma_{cX + d} = |c|\,\sigma_X$）。
+- **算好的基准：** 飞镖半径 $R$ 有 $\mathbb{E}[R^2] = 1/2 \implies \mathrm{Var}(R) = 1/2 - 4/9 = 1/18$（$\sigma_R \approx 0.236$）；均匀 $U(0, 1)$ 有 $\mathrm{Var}(U) = 1/3 - 1/4 = 1/12$。
 :::
 
 ::: {.col .fig}
@@ -1147,15 +991,15 @@ $$\sigma_X^2 = \mathrm{Var}(X) = \mathbb{E}\bigl[(X - \mu_X)^2\bigr] = \mathbb{E
 :::
 :::
 
-::: {.slide title="Markov's Inequality: Tail Bounds from the Mean Alone"}
+::: {.slide title="Markov 不等式：仅凭均值的尾部界"}
 [The Ancestor of All Concentration Bounds]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P(X \ge t) \le \frac{\mathbb{E}[X]}{t} \quad \text{for } X \ge 0,\ t > 0$$
 
-- **One-line proof:** Since $X \ge t\,\mathbf{1}_{X \ge t}$ holds pointwise for every outcome $X \ge 0$, taking expectations gives $\mathbb{E}[X] \ge t\,P(X \ge t)$.
-- **Rule of thumb & lineage:** At most $10\%$ of any non-negative population can exceed $10\times$ its average; applying Markov to $(X-\mu)^2$ gives Chebyshev, and to $e^{\lambda X}$ gives Chernoff/Hoeffding.
+- **一行证明：** 由于 $X \ge t\,\mathbf{1}_{X \ge t}$ 对每个结果 $X \ge 0$ 逐点成立，取期望得 $\mathbb{E}[X] \ge t\,P(X \ge t)$。
+- **经验法则与谱系：** 任何非负总体中至多 $10\%$ 可以超过其平均的 $10\times$；把 Markov 应用到 $(X-\mu)^2$ 得 Chebyshev，应用到 $e^{\lambda X}$ 得 Chernoff/Hoeffding。
 :::
 
 ::: {.col .fig}
@@ -1164,15 +1008,15 @@ $$P(X \ge t) \le \frac{\mathbb{E}[X]}{t} \quad \text{for } X \ge 0,\ t > 0$$
 :::
 :::
 
-::: {.slide title="Chebyshev's Inequality and Its Three-Atom Sharpness"}
+::: {.slide title="Chebyshev 不等式与其三原子紧性"}
 [Two-Sided Variance Bound]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Proposition (Chebyshev's Inequality):** For any $X$ with finite variance $\sigma_X^2 > 0$ and any $\alpha > 0$,
+- **命题（Chebyshev 不等式）：** 对任何方差 $\sigma_X^2 > 0$ 有限的 $X$ 与任何 $\alpha > 0$，
   $$P\bigl(|X - \mu_X| \ge \alpha\sigma_X\bigr) \le \frac{1}{\alpha^2}$$
-- **Proof:** Apply Markov's inequality to the non-negative variable $Z = (X - \mu_X)^2$ (which has mean $\sigma_X^2$) at threshold $t = \alpha^2\sigma_X^2$.
-- **Why $1/\alpha^2$ cannot be improved:** A three-atom distribution at $a - 2, a, a + 2$ with probabilities $q, 1-2q, q$ has $\sigma_X = 2\sqrt{2q}$. Setting $q = \frac{1}{2\alpha^2}$ places the outer atoms right at $\alpha\sigma_X = 2$, achieving exact equality $P(|X - a| \ge \alpha\sigma_X) = 2q = 1/\alpha^2$.
+- **证明：** 把 Markov 不等式应用到非负变量 $Z = (X - \mu_X)^2$（均值为 $\sigma_X^2$），阈值取 $t = \alpha^2\sigma_X^2$。
+- **为什么 $1/\alpha^2$ 无法改进：** 位于 $a - 2, a, a + 2$、概率为 $q, 1-2q, q$ 的三原子分布有 $\sigma_X = 2\sqrt{2q}$。取 $q = \frac{1}{2\alpha^2}$ 把外侧原子恰放在 $\alpha\sigma_X = 2$ 处，取到等号 $P(|X - a| \ge \alpha\sigma_X) = 2q = 1/\alpha^2$。
 :::
 
 ::: {.col .fig}
@@ -1181,32 +1025,32 @@ $$P(X \ge t) \le \frac{\mathbb{E}[X]}{t} \quad \text{for } X \ge 0,\ t > 0$$
 :::
 :::
 
-::: {.slide title="Worst-Case vs. Typical Tails"}
+::: {.slide title="最坏情形 vs. 典型尾部"}
 [Chebyshev vs. Smooth Distributions]{.kicker}
 
-Chebyshev's inequality must cover the worst-case distribution that piles all of its tail mass right at the threshold $\pm \alpha\sigma$. Smooth distributions thin out much faster:
+Chebyshev 不等式必须覆盖把全部尾部质量恰好堆在阈值 $\pm \alpha\sigma$ 处的最坏情形分布。光滑分布要稀薄得多：
 
-| Distance from Mean $|X - \mu|$ | Chebyshev Upper Bound ($1/\alpha^2$) | Dart Distance $R$ ($p(r)=2r$) | Gaussian $\mathcal{N}(\mu, \sigma^2)$ |
+| 离均值的距离 $|X - \mu|$ | Chebyshev 上界（$1/\alpha^2$） | 飞镖距离 $R$（$p(r)=2r$） | 高斯 $\mathcal{N}(\mu, \sigma^2)$ |
 | :--- | ---: | ---: | ---: |
-| $\ge 2\sigma$ ($\alpha = 2$) | $25.0\%$ | $3.8\%$ ($R \le 0.195$) | $4.55\%$ |
-| $\ge 3\sigma$ ($\alpha = 3$) | $11.1\%$ | $0.0\%$ (outside $[0,1]$) | $0.27\%$ |
-| $\ge 5\sigma$ ($\alpha = 5$) | $4.0\%$ | $0.0\%$ | $5.7 \times 10^{-5}\%$ |
-| $\ge 10\sigma$ ($\alpha = 10$) | $1.0\%$ | $0.0\%$ | $1.5 \times 10^{-21}\%$ |
+| $\ge 2\sigma$（$\alpha = 2$） | $25.0\%$ | $3.8\%$（$R \le 0.195$） | $4.55\%$ |
+| $\ge 3\sigma$（$\alpha = 3$） | $11.1\%$ | $0.0\%$（在 $[0,1]$ 外） | $0.27\%$ |
+| $\ge 5\sigma$（$\alpha = 5$） | $4.0\%$ | $0.0\%$ | $5.7 \times 10^{-5}\%$ |
+| $\ge 10\sigma$（$\alpha = 10$） | $1.0\%$ | $0.0\%$ | $1.5 \times 10^{-21}\%$ |
 
 ::: {.d2l-note}
-**Value of distribution-free bounds:** Although $1/\alpha^2$ is loose for a single Gaussian, applying it to a sample average $\bar{X}_n$ (whose variance is $\sigma^2/n$) suffices to prove the Weak Law of Large Numbers for *any* finite-variance distribution.
+**分布无关界的价值：** 尽管 $1/\alpha^2$ 对单个高斯很宽松，把它应用到样本平均 $\bar{X}_n$（方差为 $\sigma^2/n$）上，就足以对*任何*方差有限的分布证明弱大数定律。
 :::
 :::
 
-::: {.slide title="Heavy Tails and the Cauchy Distribution"}
+::: {.slide title="重尾与柯西分布"}
 [When Moments Fail to Exist]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$p(x) = \frac{1}{\pi(1 + x^2)}, \qquad x \in \mathbb{R}$$
 
-- **Infinite second moment ($\mathbb{E}[X^2] = \infty$):** Because the tail decays algebraically like $1/(\pi x^2)$, $\int_{-L}^L x^2 p(x)\,dx = \frac{2}{\pi}(L - \arctan L) \to \infty$.
-- **Undefined mean ($\mathbb{E}[|X|] = \infty$):** Since $\int_{-L}^L |x|\,p(x)\,dx = \frac{1}{\pi}\log(1+L^2) \to \infty$, asymmetric limits $[-L, 2L]$ shift $\int x\,p(x)\,dx \to \frac{\log 2}{\pi} \approx 0.221$.
+- **二阶矩为无穷（$\mathbb{E}[X^2] = \infty$）：** 由于尾部如 $1/(\pi x^2)$ 般代数式衰减，$\int_{-L}^L x^2 p(x)\,dx = \frac{2}{\pi}(L - \arctan L) \to \infty$。
+- **均值无定义（$\mathbb{E}[|X|] = \infty$）：** 由于 $\int_{-L}^L |x|\,p(x)\,dx = \frac{1}{\pi}\log(1+L^2) \to \infty$，不对称的极限 $[-L, 2L]$ 使 $\int x\,p(x)\,dx \to \frac{\log 2}{\pi} \approx 0.221$。
 :::
 
 ::: {.col .fig}
@@ -1215,14 +1059,14 @@ $$p(x) = \frac{1}{\pi(1 + x^2)}, \qquad x \in \mathbb{R}$$
 :::
 :::
 
-::: {.slide title="When Averaging Fails: Gaussian vs. Cauchy Draws"}
+::: {.slide title="取平均失效时：高斯 vs. 柯西抽样"}
 [Breakdown of the Law of Large Numbers]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Catastrophic jumps:** As $n$ grows to $10^5$, the Gaussian running mean settles smoothly to $0$ at rate $1/\sqrt{n}$, whereas the Cauchy running mean suffers sudden $O(1)$ jumps whenever a single extreme tail draw arrives.
-- **Scale invariance of Cauchy averages:** The average of $n$ independent standard Cauchy draws has the *exact same distribution* as a single Cauchy draw ($P(|\bar{X}_{1000}| > 1) = 0.50$, identical to $P(|X_1| > 1) = 0.50$).
-- **Deep learning impact:** When minibatch SGD gradient noise exhibits heavy power-law tails ($P(|X| > t) \sim t^{-\alpha}$ with $\alpha < 2$), naive averaging fails and gradient clipping is required.
+- **灾难性跳跃：** 当 $n$ 增到 $10^5$，高斯滚动均值以 $1/\sqrt{n}$ 的速率平滑趋近 $0$，而柯西滚动均值在每次极端尾部抽样到来时都会突然出现 $O(1)$ 的跳跃。
+- **柯西平均的尺度不变性：** $n$ 个独立标准柯西抽样的平均与单个柯西抽样*同分布*（$P(|\bar{X}_{1000}| > 1) = 0.50$，与 $P(|X_1| > 1) = 0.50$ 相同）。
+- **对深度学习的影响：** 当小批量 SGD 梯度噪声呈现重幂律尾部（$P(|X| > t) \sim t^{-\alpha}$，$\alpha < 2$）时，朴素取平均失效，需要梯度裁剪。
 :::
 
 ::: {.col .fig}
@@ -1231,35 +1075,35 @@ $$p(x) = \frac{1}{\pi(1 + x^2)}, \qquad x \in \mathbb{R}$$
 :::
 :::
 
-::: {.slide title="Concept Check: Densities, Quantiles & Tail Bounds"}
+::: {.slide title="概念自查：密度、分位数与尾部界"}
 [Check Your Understanding]{.kicker}
 
-Test your intuition on three foundational calculations from this section:
+用本节三个基础计算检验你的直觉：
 
-1. **Power-law sampler and clipping:** Let $p(x) = 1/x^2$ for $x \ge 1$ ($0$ otherwise). What is its CDF $F(x)$, its inverse-transform sampler $X = F^{-1}(U)$, and its expected value $\mathbb{E}[X]$?
-2. **Affine variance and Chebyshev:** If $\mathrm{Var}(X) = 2$, what is $\mathrm{Var}(3X - 7)$? For any random variable with $\sigma_X > 0$, what is the maximum possible probability that $|X - \mu_X| \ge 4\sigma_X$?
-3. **He initialization and the Rectified Gaussian:** For a ReLU output $Y = \max(0, X)$ with $X \sim \mathcal{N}(0, 1)$, use symmetry ($X^2 = Y^2 + \min(0, X)^2$) to find $\mathbb{E}[Y^2]$. Why does He initialization multiply weight variance by $2$?
+1. **幂律抽样器与截断：** 设 $p(x) = 1/x^2$（$x \ge 1$，其他为 $0$）。它的 CDF $F(x)$、逆变换抽样器 $X = F^{-1}(U)$ 与期望 $\mathbb{E}[X]$ 是什么？
+2. **仿射方差与 Chebyshev：** 若 $\mathrm{Var}(X) = 2$，$\mathrm{Var}(3X - 7)$ 是多少？对任何 $\sigma_X > 0$ 的随机变量，$|X - \mu_X| \ge 4\sigma_X$ 的概率最大可能是多少？
+3. **He 初始化与整流高斯：** 对 ReLU 输出 $Y = \max(0, X)$（$X \sim \mathcal{N}(0, 1)$），用对称性（$X^2 = Y^2 + \min(0, X)^2$）求 $\mathbb{E}[Y^2]$。为什么 He 初始化把权重方差乘以 $2$？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $F(x) = \int_1^x t^{-2}\,dt = 1 - 1/x$ for $x \ge 1$. Solving $1 - 1/x = U$ gives sampler **$X = 1/(1 - U)$** (median $= 2$). Its mean $\int_1^\infty x(1/x^2)\,dx = [\log x]_1^\infty = \boldsymbol{\infty}$ (clipping at $c$ gives finite mean $1 + \log c$).
-2. $\mathrm{Var}(3X - 7) = 3^2 \mathrm{Var}(X) = \mathbf{18}$ (shift drops out, scale squares). By Chebyshev, $P(|X - \mu_X| \ge 4\sigma_X) \le 1/4^2 = \mathbf{1/16 = 6.25\%}$.
-3. Since $\mathbb{E}[X^2] = 1$ and $Y^2$ has the same distribution as $\min(0, X)^2$ with $Y \cdot \min(0, X) = 0$, we get $2\mathbb{E}[Y^2] = 1 \implies \boldsymbol{\mathbb{E}[Y^2] = 1/2}$. He initialization multiplies weight variance by $2$ to restore unit activation second moment across layers.
+1. 对 $x \ge 1$，$F(x) = \int_1^x t^{-2}\,dt = 1 - 1/x$。解 $1 - 1/x = U$ 得抽样器 **$X = 1/(1 - U)$**（中位数 $= 2$）。其均值 $\int_1^\infty x(1/x^2)\,dx = [\log x]_1^\infty = \boldsymbol{\infty}$（在 $c$ 处截断得有限均值 $1 + \log c$）。
+2. $\mathrm{Var}(3X - 7) = 3^2 \mathrm{Var}(X) = \mathbf{18}$（平移消失，缩放取平方）。由 Chebyshev，$P(|X - \mu_X| \ge 4\sigma_X) \le 1/4^2 = \mathbf{1/16 = 6.25\%}$。
+3. 由于 $\mathbb{E}[X^2] = 1$、$Y^2$ 与 $\min(0, X)^2$ 同分布且 $Y \cdot \min(0, X) = 0$，得 $2\mathbb{E}[Y^2] = 1 \implies \boldsymbol{\mathbb{E}[Y^2] = 1/2}$。He 初始化把权重方差乘以 $2$，以在各层间恢复单位激活二阶矩。
 :::
 :::
 
-::: {.slide title="Summary: Random Variables, Moments, and Tails"}
+::: {.slide title="小结：随机变量、矩与尾部"}
 [Key Takeaways]{.kicker}
 
-| Concept | Mathematical Definition / Rule | Dart Benchmark ($R$ on Unit Disk) | Deep Learning Role |
+| 概念 | 数学定义 / 法则 | 飞镖基准（单位圆盘上的 $R$） | 深度学习中的角色 |
 | :--- | :--- | :--- | :--- |
-| **Probability Density $p(x)$** | $P(a < X \le b) = \int_a^b p(x)\,dx$, $p \ge 0$, $\int p = 1$ | $p(r) = 2r$ on $[0, 1]$ ($P(R = r) = 0$) | Continuous representations, weights & noise |
-| **CDF & Derivative** | $F(x) = P(X \le x) = \int_{-\infty}^x p(t)\,dt$, $F'(x) = p(x)$ | $F(r) = r^2$, $P(R > 0.5) = 1 - 0.5^2 = 0.75$ | Unifies continuous, discrete & mixed (ReLU) |
-| **Inverse-Transform Sampler** | $X = F^{-1}(U)$ for $U \sim \mathrm{Unif}(0, 1)$ has CDF $F$ | $R = \sqrt{U}$ (median $F^{-1}(0.5) \approx 0.707$) | Sampling arbitrary 1D distributions & calibration |
-| **Expectation & Linearity** | $\mathbb{E}[g(X)] = \int g(x)p(x)\,dx$; $\mathbb{E}[X+Y] = \mathbb{E}[X]+\mathbb{E}[Y]$ | $\mathbb{E}[R] = \int_0^1 2r^2\,dr = 2/3 \approx 0.667$ | Unbiased empirical risk & SGD gradients |
-| **Variance & Affine Scaling** | $\mathrm{Var}(X) = \mathbb{E}[X^2] - \mu^2$; $\mathrm{Var}(cX+d) = c^2\mathrm{Var}(X)$ | $\mathbb{E}[R^2] = 1/2 \implies \mathrm{Var}(R) = 1/18$ | Activation scale control & layer normalization |
-| **Markov & Chebyshev Bounds** | $P(X \ge t) \le \mathbb{E}[X]/t$; $P(\|X-\mu\| \ge \alpha\sigma) \le 1/\alpha^2$ | Exact $2\sigma$ tail $3.8\% \le 25\%$ bound | Distribution-free tail & convergence guarantees |
-| **Heavy Tails (Cauchy)** | Algebraic decay $p(x) \sim x^{-(\alpha+1)}$ ($\mathbb{E}[\|X\|^k] = \infty, k \ge \alpha$) | Cauchy ($\alpha=1$): no mean/var, $\bar{X}_n \stackrel{d}{=} X_1$ | Gradient clipping under heavy-tailed SGD noise |
+| **概率密度 $p(x)$** | $P(a < X \le b) = \int_a^b p(x)\,dx$，$p \ge 0$，$\int p = 1$ | $p(r) = 2r$ 于 $[0, 1]$（$P(R = r) = 0$） | 连续表示、权重与噪声 |
+| **CDF 与导数** | $F(x) = P(X \le x) = \int_{-\infty}^x p(t)\,dt$，$F'(x) = p(x)$ | $F(r) = r^2$，$P(R > 0.5) = 1 - 0.5^2 = 0.75$ | 统一连续、离散与混合（ReLU） |
+| **逆变换抽样器** | $X = F^{-1}(U)$，$U \sim \mathrm{Unif}(0, 1)$，CDF 为 $F$ | $R = \sqrt{U}$（中位数 $F^{-1}(0.5) \approx 0.707$） | 采样任意一维分布与校准 |
+| **期望与线性性** | $\mathbb{E}[g(X)] = \int g(x)p(x)\,dx$；$\mathbb{E}[X+Y] = \mathbb{E}[X]+\mathbb{E}[Y]$ | $\mathbb{E}[R] = \int_0^1 2r^2\,dr = 2/3 \approx 0.667$ | 无偏经验风险与 SGD 梯度 |
+| **方差与仿射缩放** | $\mathrm{Var}(X) = \mathbb{E}[X^2] - \mu^2$；$\mathrm{Var}(cX+d) = c^2\mathrm{Var}(X)$ | $\mathbb{E}[R^2] = 1/2 \implies \mathrm{Var}(R) = 1/18$ | 激活尺度控制与层归一化 |
+| **Markov 与 Chebyshev 界** | $P(X \ge t) \le \mathbb{E}[X]/t$；$P(\|X-\mu\| \ge \alpha\sigma) \le 1/\alpha^2$ | 精确 $2\sigma$ 尾部 $3.8\% \le 25\%$ 界 | 分布无关的尾部与收敛保证 |
+| **重尾（柯西）** | 代数衰减 $p(x) \sim x^{-(\alpha+1)}$（$\mathbb{E}[\|X\|^k] = \infty, k \ge \alpha$） | 柯西（$\alpha=1$）：无均值/方差，$\bar{X}_n \stackrel{d}{=} X_1$ | 重尾 SGD 噪声下的梯度裁剪 |
 :::
 

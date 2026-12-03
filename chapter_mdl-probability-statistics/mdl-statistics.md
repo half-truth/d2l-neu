@@ -1,50 +1,13 @@
-# Statistics
+# 统计学
 :label:`sec_mdl-statistics`
 
-Every model in this book is eventually judged by a number computed on held-out
-data: a test accuracy, a validation loss, or a benchmark score. We tend to
-treat that number as an intrinsic property of the model, yet it also reflects
-the particular examples that happened to land in the test set. Suppose a
-classifier answers 912 of 1,000 test questions correctly, giving an accuracy of
-91.2%. On a different set of 1,000 questions from the same source, it would
-score slightly higher or slightly lower, so 91.2% is really one realization of
-a random variable. Now suppose a second model answers 921 of those same
-questions correctly. Is it actually better, or did this particular batch of
-questions happen to favor it?
+本书中的每一个模型最终都要由一个在留存数据上计算出的数字来评判：测试准确率、验证损失或基准得分。我们往往把这个数字当作模型的内在属性，但它同时也反映了恰好落入测试集的那些具体样本。假设一个分类器在 1,000 道测试题中答对 912 道，准确率为 91.2%。换成来自同一来源的另一套 1,000 道题，它的得分会略高或略低一些，所以 91.2% 实际上只是某个随机变量的一次实现。再假设第二个模型在同一批题上答对了 921 道。它真的更好吗，还是恰好这一批题偏向了它？
 
-Statistics answers questions like this by asking how an estimate would fluctuate
-across all the alternative samples we never drew. Those fluctuations follow a
-distribution, the *sampling distribution* of the estimate, and every tool in
-this section is built to describe it or reason with it. Its center and spread
-tell us whether an estimate is systematically off target and how widely it
-scatters. A hypothesis test checks whether an observed difference fits
-comfortably inside the scatter that chance alone would produce. A confidence
-interval collects all parameter values that the data cannot rule out. And when
-no closed-form formula describes the sampling distribution, the bootstrap
-simulates it directly from the data in hand.
+统计学通过追问"一个估计量在所有我们从未抽到的替代样本之间会如何波动"来回答这类问题。这些波动服从一个分布——估计量的*抽样分布*——本节的每一个工具都是为了描述它或利用它进行推理而构建的。它的中心与散布告诉我们一个估计是否系统性地偏离目标，以及它散射得有多宽。假设检验检查一个观测到的差异是否恰好落在仅凭偶然就能产生的散布范围之内。置信区间收集数据无法排除的所有参数取值。而当没有闭式公式能描述抽样分布时，自助法直接用手头的数据把它模拟出来。
 
-In deep learning, these tools matter because almost every engineering decision
-rests on comparing noisy numbers: which model to deploy, which hyperparameter
-wins, or whether a new idea helped. Acting on a gap smaller than its own noise
-is no better than flipping a coin. Whereas the earlier sections of this chapter
-described how data behave when the underlying distribution is known, this
-section works in the opposite direction, turning observed data into estimates
-with honest error bars. The data need not even come from the outside world.
-When we approximate an expectation by averaging samples generated on a computer
-(a Monte Carlo estimate), the result is just another sample mean, so the same
-theory gives its error bar (:numref:`subsec_mdl-monte-carlo`). Likewise, test
-accuracy behaves like a coin tossed once per question, so the coin from earlier
-sections (9 heads in 13 flips) will reappear along the way as a sanity check.
+在深度学习中，这些工具之所以重要，是因为几乎每一个工程决策都依赖于对带噪数字的比较：部署哪个模型、哪个超参数获胜、一个新想法是否真的有效。依据小于自身噪声的差距采取行动，与抛硬币无异。本章前面几节描述了当底层分布已知时数据如何表现，而本节则反其道而行，把观测到的数据转化为带有诚实误差棒的估计。数据甚至不必来自外部世界。当我们用计算机生成的样本取平均来近似一个期望（即蒙特卡洛估计）时，结果只是另一个样本均值，因此同一套理论给出了它的误差棒（:numref:`subsec_mdl-monte-carlo`）。同样，测试准确率的表现就像每道题抛一次的硬币，所以前面章节中的那枚硬币（13 次抛掷 9 次正面）会作为一次合理性检查在途中再次出现。
 
-If you remember only three ideas from this section, make them these: mean
-squared error splits cleanly into squared bias plus variance; a $p$-value is
-uniformly distributed when the null hypothesis is true; and a confidence
-interval is simply the set of parameter values that a hypothesis test fails to
-reject. On a first reading, you can safely skim the discussions of consistency
-and the delta method. Keep one caveat in mind throughout: every guarantee below
-assumes that the estimator or test was chosen *before* looking at the data. At
-the end of the section, we will see how easily those guarantees break down when
-they are not.
+如果阅读本节后你只想记住三个想法，那就是：均方误差可以干净地分解为偏差的平方加上方差；当原假设为真时，$p$ 值服从均匀分布；置信区间就是假设检验无法拒绝的那些参数取值的集合。初读时，你可以放心地略过关于一致性和德尔塔方法的讨论。但要始终记住一个告诫：下面的每一条保证都假定估计量或检验是在查看数据*之前*选定的。在本节末尾，我们将看到当不满足这一前提时，这些保证会多么轻易地失效。
 
 ```{.python .input #statistics-imports}
 #@tab mxnet
@@ -93,41 +56,17 @@ from scipy.stats import norm
 rng = np.random.default_rng()
 ```
 
-## Estimators and Their Sampling Distribution
+## 估计量及其抽样分布
 
-Before we can decide how much to trust that 91.2% accuracy, we need a precise
-name for the rule that produced it and a simple probability model for how the
-test questions arrived.
+在决定该有多信任那个 91.2% 的准确率之前，我们需要给产生它的规则一个精确的名字，并为测试题如何到来建立一个简单的概率模型。
 
-### Estimators and the Sample Proportion
+### 估计量与样本比例
 
-An *estimator* is any rule that turns a sample $x_1,\ldots,x_n$ into a number
-$\hat\theta_n$ intended to approximate an unknown parameter $\theta$. The
-sample mean, the sample median, and the fraction of correct answers on a test
-set are all estimators. Because the data are random, $\hat\theta_n$ is random
-too, and its distribution across repeated samples of size $n$ is its
-*sampling distribution*.
+*估计量*是将样本 $x_1,\ldots,x_n$ 变换为一个数 $\hat\theta_n$ 的任何规则，这个数旨在近似未知参数 $\theta$。样本均值、样本中位数以及测试集上答对题目的比例都是估计量。因为数据是随机的，$\hat\theta_n$ 也是随机的，它在容量为 $n$ 的重复抽样中的分布就是它的*抽样分布*。
 
-To model our classifier's test accuracy, let $x_i=1$ if the model answers
-question $i$ correctly and $x_i=0$ otherwise. Assuming the test questions are
-drawn independently from a large pool on which the classifier's true accuracy
-is $\theta$, the indicators $x_i$ are i.i.d. Bernoulli random variables with
-mean $\theta$. Our estimate is the sample proportion $\hat\theta$ of correct
-answers among the $n$ questions. By linearity of expectation,
-$\mathbb{E}[\hat\theta]=\theta$, and as in :numref:`sec_prob`, its variance
-is $\textrm{Var}(\hat\theta)=\theta(1-\theta)/n$. In other words, the sample
-proportion is centered right on the true accuracy, and its typical error
-shrinks at the rate $1/\sqrt n$. Plugging in $\theta=0.912$ and $n=1{,}000$
-gives a standard deviation of
-$\sqrt{0.912\cdot0.088/1000}\approx0.0090$, or about 0.9 percentage points. By
-the central limit theorem, the sampling distribution is closely approximated by
-a Gaussian, so roughly 95% of test sets yield an accuracy within $\pm1.8$
-percentage points of $\theta$.
+为了给分类器的测试准确率建模，令 $x_i=1$ 表示模型答对第 $i$ 题，否则 $x_i=0$。假设测试题独立地抽取自一个大题库，分类器在题库上的真实准确率为 $\theta$，那么这些示性变量 $x_i$ 是均值为 $\theta$ 的 i.i.d. 伯努利随机变量。我们的估计是 $n$ 道题中答对比例 $\hat\theta$。由期望的线性性，$\mathbb{E}[\hat\theta]=\theta$，并且如 :numref:`sec_prob` 所述，其方差为 $\textrm{Var}(\hat\theta)=\theta(1-\theta)/n$。换言之，样本比例恰好以真实准确率为中心，其典型误差以 $1/\sqrt n$ 的速率收缩。代入 $\theta=0.912$ 和 $n=1{,}000$ 得到标准差 $\sqrt{0.912\cdot0.088/1000}\approx0.0090$，约 0.9 个百分点。由中心极限定理，抽样分布可被高斯分布很好地近似，因此大约 95% 的测试集给出的准确率落在 $\theta$ 的 $\pm1.8$ 个百分点之内。
 
-Rather than relying on formulas alone, we can observe this sampling
-distribution directly. Let us simulate 10,000 independent test sets of 1,000
-questions for a classifier whose true accuracy is $0.912$, and check the mean
-and spread of the resulting accuracies.
+与其只依赖公式，我们可以直接观测这个抽样分布。让我们为一个真实准确率为 $0.912$ 的分类器模拟 10,000 个独立的、各含 1,000 道题的测试集，并检验所得准确率的均值与散布。
 
 ```{.python .input #statistics-estimator-metrics}
 theta, n = 0.912, 1000
@@ -136,38 +75,20 @@ print(f'mean {acc.mean():.4f}, std {acc.std():.4f}, '
       f'formula {np.sqrt(theta * (1 - theta) / n):.4f}')
 ```
 
-Just as the formula predicted, the simulated accuracies cluster around $0.912$
-with a standard deviation of $0.0090$. That cloud of 10,000 numbers, representing
-accuracies on hypothetical test sets we never drew, is the object that every
-tool in this section reasons about.
+正如公式所预测，模拟出的准确率聚集在 $0.912$ 附近，标准差为 $0.0090$。这团代表我们从未抽到的假想测试集准确率的 10,000 个数字，正是本节中每个工具所推理的对象。
 
-Now return to our second model, which answered 921 questions correctly. If its
-score had been measured on a separate, independent test set of 1,000 questions,
-the observed gap of $0.009$ between the two accuracies would have a standard
-deviation of $\sqrt{0.0090^2+0.0085^2}\approx0.012$, where $0.0085$ comes from
-evaluating the same formula at $0.921$. A gap of $0.009$ is only about 0.7 of
-its own standard error, nowhere near enough to separate the two models. Here,
-however, both models were evaluated on the *same* 1,000 questions. In
-:numref:`subsec_mdl-paired-comparisons`, we will see how much sharper the
-comparison becomes once we take advantage of that shared test set.
+现在回到第二个模型，它答对了 921 道题。如果它的得分是在另一个独立的、含 1,000 道题的测试集上测得的，那么两个准确率之间 $0.009$ 的观测差距的标准差将为 $\sqrt{0.0090^2+0.0085^2}\approx0.012$，其中 $0.0085$ 来自把同一公式代入 $0.921$。$0.009$ 的差距只有其自身标准误的约 0.7 倍，远不足以区分两个模型。不过在这里，两个模型是在*同一* 1,000 道题上评估的。在 :numref:`subsec_mdl-paired-comparisons` 中，我们将看到一旦利用了这个共享测试集，比较会变得多么锐利。
 
-### Bias and Variance
+### 偏差与方差
 
-An estimator can miss the truth in two distinct ways: it can aim off center on
-average, or it can scatter widely around its own average. The *bias* of
-$\hat\theta_n$ measures the first kind of error, the systematic offset between
-the estimator's average value and the true parameter,
+估计量可能以两种截然不同的方式偏离真值：平均而言瞄准偏心，或者围绕自身平均值大范围散射。$\hat\theta_n$ 的*偏差*度量第一类误差，即估计量平均值与真实参数之间的系统性偏移，
 
 $$
 \textrm{Bias}(\hat\theta_n) = \mathbb{E}[\hat\theta_n] - \theta ,
 $$
 :eqlabel:`eq_mdl-bias`
 
-where the expectation is taken over the random draw of the sample. When the
-bias is zero for every possible value of $\theta$, we call the estimator
-*unbiased*. The *variance* measures the second kind of error, how widely
-$\hat\theta_n$ fluctuates around its own center, and its square root is the
-*standard error*,
+其中期望是对样本的随机抽取取的。当偏差对 $\theta$ 的每个可能取值都为零时，我们称该估计量是*无偏的*。*方差*度量第二类误差，即 $\hat\theta_n$ 围绕自身中心波动的幅度，其平方根是*标准误*，
 
 $$
 \textrm{Var}(\hat\theta_n) = \mathbb{E}\bigl[(\hat\theta_n - \mathbb{E}[\hat\theta_n])^2\bigr],
@@ -176,48 +97,27 @@ $$
 $$
 :eqlabel:`eq_mdl-var_est`
 
-Put simply, bias tells us where the estimates land on average, while standard
-error tells us how far a typical draw lands from that average. In our accuracy
-example, the sample proportion has bias $0$ and standard error $0.009$. Notice
-that variance is measured around the estimator's own mean, not around $\theta$:
-a stubborn rule that ignores the data completely and always outputs $0.5$ has
-zero variance, so all of its error comes from bias.
+简单地说，偏差告诉我们估计平均落在何处，而标准误告诉我们典型的一次抽取离该平均有多远。在我们的准确率例子中，样本比例的偏差为 $0$，标准误为 $0.009$。注意，方差是围绕估计量自身的均值度量的，而不是围绕 $\theta$：一条完全无视数据、永远输出 $0.5$ 的固执规则方差为零，它的全部误差都来自偏差。
 
-### The Sample Variance
+### 样本方差
 
-The sample proportion is unbiased, which might make unbiasedness seem
-automatic. Yet a biased estimator shows up immediately as soon as we try to
-compute a standard error from data. The standard error of a sample mean depends
-on the population variance $\sigma^2$, which is almost never known and must be
-estimated from the same sample. The most natural choice is the *plug-in
-variance*, the average squared deviation from the sample mean $\bar x$,
+样本比例是无偏的，这可能让人觉得无偏性是理所当然的。然而，一旦我们试图从数据计算标准误，有偏的估计量立刻就出现了。样本均值的标准误取决于总体方差 $\sigma^2$，而它几乎从不可知，必须从同一个样本中估计。最自然的选择是*代入方差*，即偏离样本均值 $\bar x$ 的平方偏差的平均，
 
 $$
 s_0^2 = \frac1n\sum_{i=1}^n (x_i-\bar x)^2 .
 $$
 
-Surprisingly, $s_0^2$ is systematically too small. Why? Because $\bar x$ is the
-unique point that minimizes the sum of squared deviations for *this* particular
-sample. Measuring deviations from the true mean $\mu$, a different point, always
-yields a larger sum, so replacing $\mu$ by $\bar x$ shrinks the numerator.
+出人意料，$s_0^2$ 系统性地偏小。为什么？因为 $\bar x$ 是使*这个*特定样本的平方偏差之和最小的唯一一点。相对于真实均值 $\mu$（另一个不同的点）度量偏差总会得到更大的和，所以用 $\bar x$ 替换 $\mu$ 会缩小分子。
 
-The smallest nontrivial sample, $n=2$, makes the size of this shrinkage
-obvious. Here the sample mean is simply the midpoint of $x_1$ and $x_2$, so
-both deviations equal $\pm(x_1-x_2)/2$, giving
+最小的非平凡样本 $n=2$ 让这一收缩的规模一目了然。此时样本均值就是 $x_1$ 与 $x_2$ 的中点，两个偏差都等于 $\pm(x_1-x_2)/2$，于是
 
 $$
 \sum_{i=1}^2 (x_i-\bar x)^2 = \frac{(x_1-x_2)^2}{2} .
 $$
 
-Because $x_1$ and $x_2$ are independent with mean $\mu$ and variance
-$\sigma^2$, their difference $x_1-x_2$ has mean $0$ and variance $2\sigma^2$.
-The right-hand side therefore has expectation $\sigma^2$. If we divide by
-$n=2$, we get $\sigma^2/2$ on average, only half the true variance. Dividing by
-$n-1=1$ instead recovers $\sigma^2$ on average. Remarkably, the exact same
-$n-1$ correction removes the bias for every sample size $n$.
+由于 $x_1$ 与 $x_2$ 独立且均值为 $\mu$、方差为 $\sigma^2$，它们的差 $x_1-x_2$ 均值为 $0$、方差为 $2\sigma^2$。因此右边部分的期望为 $\sigma^2$。如果除以 $n=2$，我们平均得到 $\sigma^2/2$，只有真实方差的一半。改为除以 $n-1=1$ 则平均恢复出 $\sigma^2$。令人惊叹的是，同样的 $n-1$ 修正在每个样本容量 $n$ 下都消除了偏差。
 
-**Proposition (unbiased sample variance).** *Let $x_1,\ldots,x_n$ be i.i.d.
-with mean $\mu$ and finite variance $\sigma^2$, and let $n\ge2$. Then*
+**命题（无偏样本方差）。** *设 $x_1,\ldots,x_n$ i.i.d.，均值为 $\mu$，方差 $\sigma^2$ 有限，且 $n\ge2$。则*
 
 $$
 s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i-\bar x)^2
@@ -226,9 +126,7 @@ s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i-\bar x)^2
 $$
 :eqlabel:`eq_mdl-unbiased-var`
 
-**Proof.** To compare the deviations around $\bar x$ with those around $\mu$,
-write $x_i-\bar x=(x_i-\mu)-(\bar x-\mu)$ and expand the square. Using
-$\sum_i(x_i-\mu)=n(\bar x-\mu)$ to simplify the cross term gives
+**证明。** 为了比较围绕 $\bar x$ 的偏差与围绕 $\mu$ 的偏差，写 $x_i-\bar x=(x_i-\mu)-(\bar x-\mu)$ 并展开平方。利用 $\sum_i(x_i-\mu)=n(\bar x-\mu)$ 化简交叉项得到
 
 $$
 \begin{aligned}
@@ -238,110 +136,52 @@ $$
 \end{aligned}
 $$
 
-The cross term is twice the final term with the opposite sign, so centering at
-$\bar x$ instead of $\mu$ subtracts $n(\bar x-\mu)^2$ from the sum of squares.
-Now take expectations of both sides. Each term $\mathbb{E}[(x_i-\mu)^2]$ equals
-$\sigma^2$, so the first sum has expectation $n\sigma^2$. Meanwhile, the sample
-mean has variance $\sigma^2/n$, so $\mathbb{E}[n(\bar x-\mu)^2]=\sigma^2$. The
-sum of squared deviations therefore has expectation $(n-1)\sigma^2$, and
-dividing by $n-1$ yields $\mathbb{E}[s^2]=\sigma^2$. $\blacksquare$
+交叉项恰为末项的两倍且符号相反，所以以 $\bar x$ 而非 $\mu$ 为中心，使平方和减去了 $n(\bar x-\mu)^2$。现在对两边取期望。每一项 $\mathbb{E}[(x_i-\mu)^2]$ 都等于 $\sigma^2$，所以第一个和的期望为 $n\sigma^2$。同时，样本均值的方差为 $\sigma^2/n$，故 $\mathbb{E}[n(\bar x-\mu)^2]=\sigma^2$。于是平方偏差之和的期望为 $(n-1)\sigma^2$，除以 $n-1$ 得到 $\mathbb{E}[s^2]=\sigma^2$。$\blacksquare$
 
-A helpful way to remember this factor is through *degrees of freedom*. The $n$
-deviations $x_i-\bar x$ are constrained to sum to zero, so only $n-1$ of them
-can vary freely: estimating $\bar x$ from the data uses up one degree of
-freedom. The plug-in variance $s_0^2$ has bias
-$\frac{n-1}{n}\sigma^2-\sigma^2=-\sigma^2/n$, which matters at small $n$ and
-vanishes as the sample grows.
+记住这个因子的一个好办法是*自由度*。$n$ 个偏差 $x_i-\bar x$ 被约束为总和为零，因此其中只有 $n-1$ 个可以自由变动：从数据中估计 $\bar x$ 用掉了一个自由度。代入方差 $s_0^2$ 的偏差为 $\frac{n-1}{n}\sigma^2-\sigma^2=-\sigma^2/n$，它在小 $n$ 时不可忽略，并随样本增大而消失。
 
-One caveat is worth noting: unbiasedness does not survive nonlinear
-transformations. By Jensen's inequality applied to the concave square-root
-function, $\mathbb{E}[s]\le\sqrt{\mathbb{E}[s^2]}=\sigma$, with strict
-inequality whenever $s$ is not constant. For Gaussian data at $n=2$, the sample
-standard deviation is $s=|x_1-x_2|/\sqrt2$, whose expectation is
-$\mathbb{E}[s]=\sigma\sqrt{2/\pi}\approx0.80\,\sigma$. Thus, taking the square
-root of an unbiased variance estimate still underestimates the standard
-deviation by 20% on average.
+值得注意的一个告诫是：无偏性经不起非线性变换。对凹的平方根函数应用詹森不等式，得 $\mathbb{E}[s]\le\sqrt{\mathbb{E}[s^2]}=\sigma$，且只要 $s$ 不恒等于常数，不等号就是严格的。对 $n=2$ 的高斯数据，样本标准差为 $s=|x_1-x_2|/\sqrt2$，其期望为 $\mathbb{E}[s]=\sigma\sqrt{2/\pi}\approx0.80\,\sigma$。因此，对无偏的方差估计开平方仍会平均低估标准差 20%。
 
-In numerical libraries, you choose between these two denominators with a
-"delta degrees of freedom" flag: `np.var(x, ddof=0)` divides by $n$, while
-`np.var(x, ddof=1)` divides by $n-1$.
+在数值库中，你可以用"德尔塔自由度"标志在这两种分母之间选择：`np.var(x, ddof=0)` 除以 $n$，而 `np.var(x, ddof=1)` 除以 $n-1$。
 
-### The Bias–Variance Decomposition
+### 偏差–方差分解
 :label:`subsec_mdl-bias-variance-decomposition`
 
-To see bias and variance interact, let us construct an estimator that
-deliberately trades one for the other. Suppose we observe $n=30$ noisy
-measurements $x_i\sim\mathcal N(\theta,\sigma^2)$ with $\theta=1$ and
-$\sigma=4$. The ordinary sample mean $\bar x$ is unbiased, with variance
-$\sigma^2/n=16/30\approx0.533$ (standard error $0.73$). Now consider the
-*shrunk mean* $c\,\bar x$ for a factor $0<c<1$, which pulls the sample mean
-toward $0$. Pulling toward zero introduces a bias of
-$c\theta-\theta=(c-1)\theta$, but it also compresses the variance to
-$c^2\sigma^2/n$. At $c=0.65$, the bias is $-0.35$, while the standard error
-drops sharply from $0.73$ to $0.47$. :numref:`fig_mdl-sampling-distribution`
-shows both sampling distributions side by side.
+为了观察偏差与方差如何相互作用，让我们构造一个刻意以一方换另一方的估计量。假设我们观测到 $n=30$ 个带噪测量 $x_i\sim\mathcal N(\theta,\sigma^2)$，其中 $\theta=1$，$\sigma=4$。普通的样本均值 $\bar x$ 是无偏的，方差为 $\sigma^2/n=16/30\approx0.533$（标准误 $0.73$）。现在考虑*收缩均值* $c\,\bar x$，其中因子 $0<c<1$，它把样本均值向 $0$ 拉近。向零拉近引入了 $c\theta-\theta=(c-1)\theta$ 的偏差，但也将方差压缩到 $c^2\sigma^2/n$。在 $c=0.65$ 时，偏差为 $-0.35$，而标准误从 $0.73$ 骤降到 $0.47$。:numref:`fig_mdl-sampling-distribution` 并排展示了这两个抽样分布。
 
-![Sampling distributions of two estimators of $\theta=1$ from 30 draws of $\mathcal N(1,16)$. Left: the sample mean $\bar x$, with bias 0 and standard error 0.73. Right: the shrunk mean $0.65\,\bar x$, with bias $-0.35$ and standard error 0.47. Bias is the offset of the center from $\theta$; standard error is the width.](../img/mdl-prob-sampling-distribution.svg)
+![两个 $\theta=1$ 的估计量在 30 次 $\mathcal N(1,16)$ 抽取下的抽样分布。左：样本均值 $\bar x$，偏差为 0，标准误 0.73。右：收缩均值 $0.65\,\bar x$，偏差为 $-0.35$，标准误 0.47。偏差是中心相对 $\theta$ 的偏移；标准误是宽度。](../img/mdl-prob-sampling-distribution.svg)
 :label:`fig_mdl-sampling-distribution`
 
-Which estimator is actually better? The shrunk mean is systematically off
-target, yet because it scatters much less, any single draw from it often lands
-closer to $\theta$ than $\bar x$ does. To settle the comparison, we need a
-single score that accounts for both errors at once. The *mean squared error*
-(MSE) is the average squared distance from the estimator to the true parameter,
+哪个估计量实际上更好？收缩均值系统性地偏离目标，但由于它散射得小得多，它的单次抽取往往比 $\bar x$ 更靠近 $\theta$。要裁定这场比较，我们需要一个同时计入两类误差的单一分数。*均方误差*（MSE）是估计量到真实参数的平均平方距离，
 
 $$
 \textrm{MSE}(\hat\theta_n) = \mathbb{E}\bigl[(\hat\theta_n-\theta)^2\bigr] .
 $$
 :eqlabel:`eq_mdl-mse_est`
 
-Conveniently, the MSE decomposes cleanly into the two quantities we just
-defined.
+方便的是，MSE 干净地分解为我们刚刚定义的两个量。
 
-**Proposition (bias–variance decomposition).** *If $\hat\theta_n$ has finite
-variance, then*
+**命题（偏差–方差分解）。** *若 $\hat\theta_n$ 的方差有限，则*
 
 $$
 \textrm{MSE}(\hat\theta_n) = \textrm{Bias}(\hat\theta_n)^2 + \textrm{Var}(\hat\theta_n) .
 $$
 :eqlabel:`eq_mdl-bias-variance`
 
-**Proof.** Let $m=\mathbb{E}[\hat\theta_n]$ be the center of the estimator,
-and add and subtract $m$ inside the square:
+**证明。** 设 $m=\mathbb{E}[\hat\theta_n]$ 为估计量的中心，在平方内加减 $m$：
 
 $$
 (\hat\theta_n-\theta)^2 = (\hat\theta_n-m)^2 + 2(\hat\theta_n-m)(m-\theta) + (m-\theta)^2 .
 $$
 
-Now take expectations term by term. The first term gives
-$\textrm{Var}(\hat\theta_n)$, and the third is the constant
-$\textrm{Bias}(\hat\theta_n)^2$. The cross term vanishes because $m-\theta$ is
-a constant and $\mathbb{E}[\hat\theta_n-m]=0$ by definition of $m$.
-$\blacksquare$
+现在逐项取期望。第一项给出 $\textrm{Var}(\hat\theta_n)$，第三项是常数 $\textrm{Bias}(\hat\theta_n)^2$。交叉项消失，因为 $m-\theta$ 是常数，而由 $m$ 的定义 $\mathbb{E}[\hat\theta_n-m]=0$。$\blacksquare$
 
-There is a nice geometric way to picture this identity: it is Pythagoras'
-theorem in disguise. If we treat random variables as vectors equipped with the
-inner product $\langle U,V\rangle=\mathbb{E}[UV]$, then the zero-mean
-fluctuation $\hat\theta_n-m$ is orthogonal to every constant $a$, since
-$\langle\hat\theta_n-m,\,a\rangle=a\,\mathbb{E}[\hat\theta_n-m]=0$. Writing the
-total error $\hat\theta_n-\theta$ as the sum of this fluctuation and the
-constant bias $m-\theta$ therefore breaks it into two perpendicular legs of
-lengths $\textrm{se}$ and $|\textrm{Bias}|$, whose squared lengths sum to the
-squared hypotenuse $\textrm{MSE}$. From this viewpoint, $\mathbb{E}[X]$ is the
-orthogonal projection of $X$ onto the subspace of constants, the same
-projection we met in :numref:`sec_mdl-geometry-linear-algebraic-ops` with
-expectation playing the role of the dot product.
-:numref:`fig_mdl-stat-mse-triangle` illustrates this right triangle.
+有一种漂亮的几何方式来想象这个恒等式：它是伪装起来的毕达哥拉斯定理。若把随机变量当作配备了内积 $\langle U,V\rangle=\mathbb{E}[UV]$ 的向量，那么零均值涨落 $\hat\theta_n-m$ 与任何常数 $a$ 正交，因为 $\langle\hat\theta_n-m,\,a\rangle=a\,\mathbb{E}[\hat\theta_n-m]=0$。把总误差 $\hat\theta_n-\theta$ 写成这一涨落与常偏差 $m-\theta$ 之和，便把它分解成两条长度分别为 $\textrm{se}$ 与 $|\textrm{Bias}|$ 的垂直直角边，其平方长度之和等于斜边的平方 $\textrm{MSE}$。从这个角度看，$\mathbb{E}[X]$ 是 $X$ 到常数子空间上的正交投影，正是 :numref:`sec_mdl-geometry-linear-algebraic-ops` 中遇到过的那个投影，只是期望扮演了点积的角色。:numref:`fig_mdl-stat-mse-triangle` 展示了这个直角三角形。
 
-![The bias–variance decomposition as Pythagoras' theorem for estimators of $\theta=1$ from 30 draws of $\mathcal N(1,16)$. Each estimator sits at horizontal coordinate $|\textrm{bias}|$ and vertical coordinate $\textrm{se}$, so its distance from the origin is $\sqrt{\textrm{MSE}}$. Shrinking $\bar x$ to $0.65\,\bar x$ adds a horizontal leg of 0.35 but cuts the vertical leg from 0.73 to 0.47, reducing the hypotenuse to 0.59 and placing it inside the dashed circle of estimators as accurate as $\bar x$. The sample median is unbiased but lies outside the circle.](../img/mdl-prob-stat-mse-triangle.svg)
+![对 30 次 $\mathcal N(1,16)$ 抽取下 $\theta=1$ 的估计量，偏差–方差分解表现为毕达哥拉斯定理。每个估计量位于横坐标 $|\textrm{bias}|$、纵坐标 $\textrm{se}$ 处，因此它到原点的距离为 $\sqrt{\textrm{MSE}}$。把 $\bar x$ 收缩为 $0.65\,\bar x$ 增加了 0.35 的水平直角边，却把垂直直角边从 0.73 缩短到 0.47，将斜边缩减到 0.59，使其落入与 $\bar x$ 同样精确的估计量所构成的虚线圆之内。样本中位数无偏，却位于圆外。](../img/mdl-prob-stat-mse-triangle.svg)
 :label:`fig_mdl-stat-mse-triangle`
 
-With the decomposition in hand, we can rank estimators quantitatively. For our
-30-observation problem, the formula predicts an MSE of $0.533$ for the sample
-mean (all variance) and $0.123+0.225=0.348$ for the shrunk mean $0.65\,\bar x$.
-What about the sample median? By symmetry of the Gaussian it is unbiased,
-though we do not yet have a formula for its variance. Let us simulate 10,000
-data sets of size 30 and compare all three estimators empirically.
+有了这个分解，我们就能定量地给估计量排序。对我们的 30 观测问题，公式预测样本均值的 MSE 为 $0.533$（全是方差），而收缩均值 $0.65\,\bar x$ 为 $0.123+0.225=0.348$。样本中位数呢？由高斯分布的对称性它是无偏的，但我们还没有它的方差公式。让我们模拟 10,000 个容量为 30 的数据集，并从经验上比较这三个估计量。
 
 ```{.python .input #statistics-sampling-distribution}
 theta, sigma, n = 1.0, 4.0, 30
@@ -351,9 +191,7 @@ estimates = {'mean': data.mean(axis=1),
              'median': np.median(data, axis=1)}
 ```
 
-For each estimator in `estimates`, we now compute its empirical squared bias,
-variance, and total MSE across the 10,000 simulated datasets and compare the
-sum $\textrm{Bias}^2 + \textrm{Var}$ against our analytical predictions:
+对 `estimates` 中的每个估计量，我们计算其在 10,000 个模拟数据集上的经验平方偏差、方差和总 MSE，并将和式 $\textrm{Bias}^2 + \textrm{Var}$ 与我们的解析预测作比较：
 
 ```{.python .input #statistics-verify-decomposition}
 predicted = {'mean': sigma**2 / n,            # bias^2 + variance, by formula
@@ -368,27 +206,17 @@ for name, est in estimates.items():
     print(f'{name:>12} {bias2:7.3f} {var:6.3f} {mse:6.3f} {pred:>9}')
 ```
 
-The simulation confirms the formulas: the sample mean has an MSE near $0.53$,
-while the shrunk mean lands at $0.12+0.23=0.35$. The sample median trails at
-about $0.80$; even though it is unbiased, its variance is roughly half again as
-large as that of $\bar x$. Notice the takeaway: a biased estimator can clearly
-outperform an unbiased one, and being unbiased is no guarantee of accuracy.
+模拟印证了公式：样本均值的 MSE 接近 $0.53$，而收缩均值落在 $0.12+0.23=0.35$。样本中位数落后，约为 $0.80$；尽管无偏，其方差大约是 $\bar x$ 的一半再多一点。注意这一要点：有偏估计量可以明显胜过无偏估计量，而无偏并不是精度的保证。
 
-### The Shrunk Mean and the Trade-off
+### 收缩均值与权衡
 
-This comparison immediately raises a practical question: how much bias should
-we accept in exchange for lower variance? For the shrunk mean $c\,\bar x$, we
-can solve this trade-off in closed form. Substituting its bias and variance
-into :eqref:`eq_mdl-bias-variance` gives
+这场比较立刻引出一个实用问题：为了换取更小的方差，我们应该接受多大的偏差？对收缩均值 $c\,\bar x$，我们可以闭式地解出这一权衡。把它的偏差和方差代入 :eqref:`eq_mdl-bias-variance` 得到
 
 $$
 \textrm{MSE}(c) = (1-c)^2\theta^2 + c^2\frac{\sigma^2}{n} .
 $$
 
-As we shrink $c$ toward zero, the squared bias grows while the variance falls.
-Differentiating with respect to $c$ and setting
-$-2(1-c)\theta^2+2c\,\sigma^2/n=0$ yields the optimal shrinkage factor and its
-minimum error,
+当我们把 $c$ 向零收缩时，平方偏差增大而方差下降。对 $c$ 求导并令 $-2(1-c)\theta^2+2c\,\sigma^2/n=0$，得到最优收缩因子及其最小误差，
 
 $$
 c^\star = \frac{\theta^2}{\theta^2+\sigma^2/n},
@@ -396,62 +224,27 @@ c^\star = \frac{\theta^2}{\theta^2+\sigma^2/n},
 \textrm{MSE}(c^\star) = \frac{\theta^2\,\sigma^2/n}{\theta^2+\sigma^2/n} < \frac{\sigma^2}{n} .
 $$
 
-Notice that the optimal shrinkage always beats the unshrunk sample mean, and it
-helps most when the noise $\sigma^2/n$ is large relative to the signal
-$\theta^2$. For our running numbers ($\theta=1$, $\sigma=4$, $n=30$), the
-formula gives $c^\star=1/1.533\approx0.65$, the factor we chose earlier, and
-cuts the MSE from $0.533$ down to $0.348$.
-:numref:`fig_mdl-bias-variance-u-curve` plots both error components and their
-sum against $c$. Here the classic U-shaped curve is exact, since it is simply
-the sum of a decreasing parabola and an increasing one.
+注意，最优收缩总是胜过未收缩的样本均值，并且当噪声 $\sigma^2/n$ 相对于信号 $\theta^2$ 较大时收益最大。对于我们贯穿全节的数字（$\theta=1$，$\sigma=4$，$n=30$），公式给出 $c^\star=1/1.533\approx0.65$，正是我们先前选的因子，并把 MSE 从 $0.533$ 降到 $0.348$。:numref:`fig_mdl-bias-variance-u-curve` 将两个误差分量及其总和随 $c$ 的变化画在一起。这里经典的 U 形曲线是精确的，因为它就是一条递减的抛物线与一条递增的抛物线之和。
 
-![Squared bias and variance of the shrunk mean $c\,\bar x$ as functions of $c$, for $\theta=1$, $\sigma=4$, and $n=30$. Their sum, the MSE, reaches its minimum at $c^\star\approx0.65$, dropping to 0.35 compared with 0.53 for the unshrunk sample mean at $c=1$.](../img/mdl-prob-bias-variance-u-curve.svg)
+![对 $\theta=1$、$\sigma=4$、$n=30$，收缩均值 $c\,\bar x$ 的平方偏差与方差随 $c$ 的变化。其总和（MSE）在 $c^\star\approx0.65$ 处达到最小，降到 0.35，而 $c=1$ 处未收缩的样本均值为 0.53。](../img/mdl-prob-bias-variance-u-curve.svg)
 :label:`fig_mdl-bias-variance-u-curve`
 
-Of course, there is a catch: $c^\star$ depends on the unknown parameter
-$\theta$, so we cannot compute it directly from data. Worse, picking a fixed
-shrinkage factor without knowing $\theta$ can backfire badly. If the true mean
-were $\theta=10$, using the same $c=0.65$ would incur a bias of $-3.5$ and an
-MSE of $12.25+0.23\approx12.5$, more than twenty times worse than the $0.533$
-of $\bar x$. Shrinking toward $0$ helps only when the truth actually lies near
-$0$. Exercise :exref:`ex_mdl-statistics-shrinking-mean` explores what happens
-when we plug an estimate of $\theta$ into $c^\star$, and exercise
-:exref:`ex_mdl-statistics-stein` reveals a famous surprise: in three or more
-dimensions, a similar data-driven shrinkage beats the sample mean for *every*
-value of $\theta$.
+当然，这里有一个陷阱：$c^\star$ 依赖于未知参数 $\theta$，所以我们无法直接从数据算出它。更糟的是，在不知道 $\theta$ 的情况下选择一个固定的收缩因子可能适得其反。如果真实均值为 $\theta=10$，仍用 $c=0.65$ 将带来 $-3.5$ 的偏差和 $12.25+0.23\approx12.5$ 的 MSE，比 $\bar x$ 的 $0.533$ 差二十多倍。向 $0$ 收缩只有在真值确实靠近 $0$ 时才有帮助。习题 :exref:`ex_mdl-statistics-shrinking-mean` 探讨了把 $\theta$ 的估计代入 $c^\star$ 会发生什么，而习题 :exref:`ex_mdl-statistics-stein` 揭示了一个著名的意外：在三维或更高维，类似的由数据驱动的收缩对*每一个* $\theta$ 都胜过样本均值。
 
-This same bias–variance trade-off governs supervised prediction. At any fixed
-input $x$, the prediction $\hat f(x)$ of a model trained on a random data set
-is an estimator of the true regression function $f^*(x)$. Its expected squared
-error on a fresh label equals the MSE of that estimator plus the irreducible
-variance of the label noise (:numref:`sec_generalization_basics`). Across many model families, adding
-flexibility reduces bias while increasing variance, and regularization acts
-much like the shrinkage factor $c$ :cite:`Geman.Bienenstock.Doursat.1992`. Keep
-in mind, though, that test error in modern overparameterized models does not
-always trace a simple U-shape: beyond the interpolation threshold where a
-model fits its training data exactly, test error can descend a second time
-(:numref:`subsec_mdl-double-descent-example`).
+同样的偏差–方差权衡支配着有监督预测。在任一固定输入 $x$ 处，在随机数据集上训练的模型的预测 $\hat f(x)$ 是真实回归函数 $f^*(x)$ 的估计量。它在一条新标签上的期望平方误差等于该估计量的 MSE 加上标签噪声的不可约方差（:numref:`sec_generalization_basics`）。在许多模型族上，增加灵活性会降低偏差而增大方差，而正则化的作用很像收缩因子 $c$ :cite:`Geman.Bienenstock.Doursat.1992`。不过要记住，现代过参数化模型的测试误差并不总是简单的 U 形：越过模型完全拟合训练数据的插值阈值之后，测试误差可以再次下降（:numref:`subsec_mdl-double-descent-example`）。
 
-### Consistency and Efficiency
+### 一致性与有效性
 
-Bias and variance evaluate an estimator at a fixed sample size $n$. A separate
-question is what happens as we gather more and more data: does the estimate
-eventually lock onto the truth? We say that an estimator $\hat\theta_n$ is
-*consistent* if it *converges in probability* to $\theta$, meaning
+偏差和方差在固定样本容量 $n$ 下评价估计量。另一个问题是，随着数据越积越多会发生什么：估计最终会锁定真值吗？如果估计量 $\hat\theta_n$ *依概率收敛*到 $\theta$，我们就称它是*一致的*，即
 
 $$
 P\bigl(|\hat\theta_n-\theta|>\varepsilon\bigr)\to 0
 \quad\textrm{as } n\to\infty,\ \textrm{for every } \varepsilon>0 ,
 $$
 
-written $\hat\theta_n\xrightarrow{P}\theta$. Intuitively, for any tolerance
-$\varepsilon>0$, the probability of missing $\theta$ by more than $\varepsilon$
-shrinks to zero as the sample grows.
+记作 $\hat\theta_n\xrightarrow{P}\theta$。直观地说，对任何容差 $\varepsilon>0$，偏离 $\theta$ 超过 $\varepsilon$ 的概率随样本增大而收缩到零。
 
-The bias–variance decomposition gives us a quick way to check consistency.
-Applying Markov's inequality (:numref:`sec_mdl-random_variables`) to the nonnegative random
-variable $(\hat\theta_n-\theta)^2$ with threshold $\varepsilon^2$ bounds the
-probability of a large error directly by the MSE:
+偏差–方差分解给了我们一条检验一致性的捷径。把马尔可夫不等式（:numref:`sec_mdl-random_variables`）应用于非负随机变量 $(\hat\theta_n-\theta)^2$，以 $\varepsilon^2$ 为阈值，可以直接用 MSE 界住大误差的概率：
 
 $$
 P\bigl(|\hat\theta_n-\theta|>\varepsilon\bigr)
@@ -459,22 +252,11 @@ P\bigl(|\hat\theta_n-\theta|>\varepsilon\bigr)
 = \frac{\textrm{Bias}(\hat\theta_n)^2+\textrm{Var}(\hat\theta_n)}{\varepsilon^2} .
 $$
 
-Consequently, if both the bias and the variance vanish as $n\to\infty$, the
-estimator is guaranteed to be consistent. Neither condition is enough on its
-own. Keeping only the first observation, $\hat\theta_n=x_1$, is unbiased for
-every $n$, yet its variance stays stuck at $\sigma^2$ so it never converges.
-Conversely, $\bar x+1$ has variance $\sigma^2/n\to0$, yet it converges to the
-wrong value. The plug-in variance $s_0^2$ illustrates the happy middle ground:
-even though it is biased at every finite $n$, its bias $-\sigma^2/n$ and
-variance (assuming a finite fourth moment) both vanish as $n$ grows, so it is
-consistent.
+因此，若偏差和方差都随 $n\to\infty$ 消失，估计量必定是一致的。两个条件单独都不够。只保留第一条观测，$\hat\theta_n=x_1$ 对每个 $n$ 都无偏，但其方差停在 $\sigma^2$ 不动，所以永不收敛。反过来，$\bar x+1$ 的方差为 $\sigma^2/n\to0$，却收敛到错误的值。代入方差 $s_0^2$ 则展示了愉快的中间地带：尽管它在每个有限的 $n$ 下都是有偏的，其偏差 $-\sigma^2/n$ 和方差（假设四阶矩有限）都随 $n$ 增大而消失，所以它是一致的。
 
-Applying this bound to the sample mean yields the foundational result that
-makes averaging work.
+将这一界应用于样本均值，便得到使"取平均"得以成立的基础结果。
 
-**Proposition (weak law of large numbers).** *If $x_1,\ldots,x_n$ are i.i.d.
-with mean $\mu$ and finite variance $\sigma^2$, then the sample mean
-$\bar x_n=\frac1n\sum_{i=1}^n x_i$ satisfies*
+**命题（弱大数定律）。** *若 $x_1,\ldots,x_n$ i.i.d.，均值为 $\mu$，方差 $\sigma^2$ 有限，则样本均值 $\bar x_n=\frac1n\sum_{i=1}^n x_i$ 满足*
 
 $$
 P\bigl(|\bar x_n - \mu| > \varepsilon\bigr) \le \frac{\sigma^2}{n\,\varepsilon^2}
@@ -484,101 +266,34 @@ P\bigl(|\bar x_n - \mu| > \varepsilon\bigr) \le \frac{\sigma^2}{n\,\varepsilon^2
 $$
 :eqlabel:`eq_mdl-lln`
 
-**Proof.** By linearity of expectation, $\mathbb{E}[\bar x_n]=\mu$, so the bias
-is zero. Because the variables are independent, the variance of their sum is
-the sum of their variances, giving $\textrm{Var}(\bar x_n)=n\sigma^2/n^2=\sigma^2/n$.
-Substituting $\textrm{MSE}=\sigma^2/n$ into the Markov bound above produces the
-inequality, whose right-hand side tends to zero as $n\to\infty$. $\blacksquare$
+**证明。** 由期望的线性性，$\mathbb{E}[\bar x_n]=\mu$，所以偏差为零。由于变量相互独立，它们和的方差等于方差之和，得 $\textrm{Var}(\bar x_n)=n\sigma^2/n^2=\sigma^2/n$。把 $\textrm{MSE}=\sigma^2/n$ 代入上面的马尔可夫界即得不等式，其右边随 $n\to\infty$ 趋于零。$\blacksquare$
 
-In fact, the law holds under the weaker assumption of a finite mean
-$\mathbb{E}|x_1|<\infty$, though the proof is longer :cite:`Wasserman.2013`.
-This simple theorem underpins much of machine learning: it explains why a Monte
-Carlo estimate of an integral converges, why accuracy on a large test set
-reflects true accuracy, and why average training loss tracks expected loss.
-That said, the bound itself is quite loose. For our 91.2%-accurate classifier
-on 1,000 questions, it only guarantees that the test accuracy misses $\theta$
-by more than 3 percentage points with probability at most
-$0.0803/(1000\cdot0.03^2)\approx0.09$, whereas the Gaussian approximation puts
-that probability near $0.001$. Its real strength is generality: it assumes
-nothing beyond finite variance. In :numref:`sec_mdl-concentration-generalization`,
-we will derive far tighter bounds when stronger tail assumptions hold.
+事实上，在仅有有限均值 $\mathbb{E}|x_1|<\infty$ 这一更弱的假设下该定律仍然成立，只是证明更长 :cite:`Wasserman.2013`。这个简单的定理支撑着机器学习的许多内容：它解释了为什么积分的蒙特卡洛估计会收敛、为什么大测试集上的准确率反映真实准确率、为什么平均训练损失能跟踪期望损失。话虽如此，这个界本身相当松。对我们那个在 1,000 道题上准确率 91.2% 的分类器，它只保证测试准确率偏离 $\theta$ 超过 3 个百分点的概率至多为 $0.0803/(1000\cdot0.03^2)\approx0.09$，而高斯近似给出的概率接近 $0.001$。它真正的力量在于普适性：除有限方差外它不假设任何东西。在 :numref:`sec_mdl-concentration-generalization` 中，当更强的尾部假设成立时，我们会推导出紧凑得多的界。
 
-Consistency is only a baseline; it does not distinguish between two consistent
-estimators. Among unbiased estimators, the one with smaller variance is more
-*efficient*, meaning it achieves the same precision with fewer samples. For
-Gaussian data, both the sample mean and the sample median are unbiased for
-$\mu$, but for large $n$ the median's variance is roughly
-$\frac{\pi}{2}\,\sigma^2/n$ (exercise :exref:`ex_mdl-statistics-median-se`).
-The median therefore requires about $\pi/2\approx1.57$ times as much data to
-match the mean's standard error, giving it an efficiency of
-$2/\pi\approx64\%$. Our $n=30$ simulation already hinted at this ratio: $0.80$
-against $0.53$. By contrast, the sample proportion achieves the smallest
-possible variance of any unbiased estimator of a Bernoulli parameter, a
-fundamental lower limit known as the Cramér–Rao bound
-(:numref:`subsec_mdl-cramer-rao`).
+一致性只是一个基线；它无法区分两个一致的估计量。在无偏估计量之中，方差较小者更*有效*，即用更少的样本达到同样的精度。对高斯数据，样本均值与样本中位数对 $\mu$ 都是无偏的，但对大 $n$，中位数的方差约为 $\frac{\pi}{2}\,\sigma^2/n$（习题 :exref:`ex_mdl-statistics-median-se`）。因此，中位数需要约 $\pi/2\approx1.57$ 倍的数据才能匹配均值的标准误，其有效性为 $2/\pi\approx64\%$。我们 $n=30$ 的模拟已暗示了这一比例：$0.80$ 对 $0.53$。相比之下，样本比例在伯努利参数的一切无偏估计量中方差最小，这是一个基本下界，称为克拉默–拉奥界（:numref:`subsec_mdl-cramer-rao`）。
 
-### Monte Carlo Estimation
+### 蒙特卡洛估计
 :label:`subsec_mdl-monte-carlo`
 
-Up to now, our samples came from external data: test questions, noisy
-measurements, or training runs. Yet the law of large numbers does not care
-where the samples come from, which turns the sample mean into a powerful
-computational tool. Most expectations we encounter in deep learning (an expected
-loss, a normalizing constant, or the gradient of either) are integrals with no
-closed form, often spanning thousands of dimensions where numerical grids are
-hopelessly expensive. Even when we cannot build a grid, we can usually draw
-samples. The idea goes back to the earliest electronic computers
-:cite:`Metropolis.Ulam.1949`: to approximate $\mathbb{E}[g(X)]$ for a random
-variable $X$ with density $p$, draw independent samples $x_1,\dots,x_n$ from
-$p$ and average the function values,
+到目前为止，我们的样本都来自外部数据：测试题、带噪测量或训练运行。然而，大数定律并不在乎样本从何而来，这使样本均值成为一个强大的计算工具。我们在深度学习中遇到的绝大多数期望（一个期望损失、一个归一化常数，或两者的梯度）都是没有闭式的积分，往往跨越数千维，数值网格在那里贵得离谱。即便我们无法构造网格，通常仍能抽取样本。这一思想可追溯到最早的电子计算机 :cite:`Metropolis.Ulam.1949`：要对密度为 $p$ 的随机变量 $X$ 近似 $\mathbb{E}[g(X)]$，从 $p$ 抽取独立样本 $x_1,\dots,x_n$，并对函数值取平均，
 
 $$
 \mathbb{E}[g(X)] \approx \frac{1}{n}\sum_{i=1}^n g(x_i).
 $$
 :eqlabel:`eq_mdl-monte-carlo`
 
-You can think of a **Monte Carlo** estimate as a Riemann sum whose evaluation
-points are chosen at random with equal weight $1/n$, automatically placing more
-points where the density $p$ is high. By the law of large numbers
-:eqref:`eq_mdl-lln`, this average is unbiased and converges to
-$\mathbb{E}[g(X)]$ as $n\to\infty$. Its convergence rate is governed by its
-variance: if $X_1,\dots,X_n$ are i.i.d. with density $p$ and
-$\sigma^2=\textrm{Var}(g(X))$ is finite, then
+你可以把**蒙特卡洛**估计想成一个求积点随机选取且权重同为 $1/n$ 的黎曼和，它在密度 $p$ 高的地方自动放置更多的点。由大数定律 :eqref:`eq_mdl-lln`，这个平均是无偏的，且当 $n\to\infty$ 时收敛到 $\mathbb{E}[g(X)]$。其收敛速率由它的方差支配：若 $X_1,\dots,X_n$ i.i.d.，密度为 $p$，且 $\sigma^2=\textrm{Var}(g(X))$ 有限，则
 
 $$
 \textrm{Var}\Bigl(\frac1n\sum_{i=1}^ng(X_i)\Bigr)=\frac{\sigma^2}{n}.
 $$
 :eqlabel:`eq_mdl-mc-variance`
 
-There is nothing mathematically new here: this is just the $\sigma^2/n$
-variance of a sample mean from the law of large numbers, with $g(X_i)$ playing
-the role of $x_i$ (:numref:`sec_mdl-joint-distributions`). What is remarkable is the consequence.
-The root-mean-square error shrinks as $\sigma/\sqrt n$. On the face of it, that
-is slow: gaining one extra decimal digit of accuracy requires 100 times as many
-samples. Yet the dimension of $x$ never appears in the exponent, and that
-dimension-independence is the entire reason sampling works in high dimensions.
-The one essential requirement is finite variance; as we saw in
-:numref:`sec_mdl-random_variables`, heavy tails can derail an average (see
-exercise :exref:`ex_mdl-random-variables-heavy-tail-averages`).
+这里在数学上并没有什么新东西：这就是大数定律中样本均值的 $\sigma^2/n$ 方差，只是 $g(X_i)$ 扮演了 $x_i$ 的角色（:numref:`sec_mdl-joint-distributions`）。令人惊叹的是它的推论。均方根误差按 $\sigma/\sqrt n$ 收缩。表面上看这很慢：多获得一位十进制精度需要多 100 倍的样本。然而，$x$ 的维数从未出现在指数里，而这种与维数无关性正是抽样在高维中可行的全部理由。唯一的本质要求是方差有限；如 :numref:`sec_mdl-random_variables` 所见，重尾会让平均失灵（见习题 :exref:`ex_mdl-random-variables-heavy-tail-averages`）。
 
-Compare this with a deterministic grid. Reaching grid spacing $\epsilon$ in $d$
-dimensions requires $N=\epsilon^{-d}$ evaluation points. The left-endpoint rule
-of :numref:`sec_mdl-integral_calculus` has error proportional to
-$\epsilon=N^{-1/d}$, and a second-order rule such as the *midpoint rule*
-(evaluating each cell at its center) improves this to $\epsilon^2=N^{-2/d}$.
-Monte Carlo, meanwhile, keeps its $N^{-1/2}$ rate in every dimension. In one
-dimension, the midpoint grid wins easily; at $d=4$, the exponents tie; by
-$d=10$, the grid slows to $N^{-1/5}$ while Monte Carlo still converges at
-$N^{-1/2}$. Although the numerator $\sigma$ can still grow with $d$, the
-exponent never degrades (exercise
-:exref:`ex_mdl-integral-calculus-grids-monte-carlo`).
+与确定性网格作个比较。在 $d$ 维中达到网格间距 $\epsilon$ 需要 $N=\epsilon^{-d}$ 个求积点。:numref:`sec_mdl-integral_calculus` 的左端点规则的误差正比于 $\epsilon=N^{-1/d}$，而像*中点规则*（在每个胞的中心取值）这样的二阶规则将其改进为 $\epsilon^2=N^{-2/d}$。与此同时，蒙特卡洛在每个维度都保持 $N^{-1/2}$ 的速率。在一维，中点网格轻松获胜；$d=4$ 时指数打平；到 $d=10$，网格放慢到 $N^{-1/5}$，而蒙特卡洛仍以 $N^{-1/2}$ 收敛。虽然分子 $\sigma$ 仍可随 $d$ 增长，但指数永不退化（习题 :exref:`ex_mdl-integral-calculus-grids-monte-carlo`）。
 
-Let us see this $1/\sqrt n$ rate in action on a concrete integral:
-$\int_0^1e^{-x^2}dx=\mathbb{E}[e^{-U^2}]$ for $U$ uniform on $[0,1]$. Its exact
-value is $\tfrac{\sqrt\pi}2\operatorname{erf}(1)=0.746824$. Below, we track the
-running average across powers of ten, comparing the actual error against the
-predicted scale $\sigma/\sqrt n$, where $\sigma=\mathrm{sd}(e^{-U^2})\approx0.2$
-is estimated from the samples.
+让我们在一个具体的积分上看看这个 $1/\sqrt n$ 速率：$\int_0^1e^{-x^2}dx=\mathbb{E}[e^{-U^2}]$，其中 $U$ 在 $[0,1]$ 上均匀。它的精确值为 $\tfrac{\sqrt\pi}2\operatorname{erf}(1)=0.746824$。下面我们跟踪跨十的幂次的滚动平均，把实际误差与预测的量级 $\sigma/\sqrt n$ 比较，其中 $\sigma=\mathrm{sd}(e^{-U^2})\approx0.2$ 由样本估计。
 
 ```{.python .input #integral-monte-carlo}
 exact = math.sqrt(math.pi) / 2 * math.erf(1)
@@ -591,13 +306,7 @@ for n in [10, 100, 1000, 10000, 100000]:
 print(f'exact (sqrt(pi)/2) erf(1) = {exact:.6f}')
 ```
 
-The observed errors track the predicted $\sigma/\sqrt n$ scale closely, though
-each row is still just one random realization: a single error rarely exceeds
-$\sigma/\sqrt n$ by more than a factor of two or three, and occasionally drops
-well below it. To see how the error behaves continuously across sample sizes,
-let us plot one running average at 200 log-spaced values of $n$ alongside the
-root-mean-square error over 200 independent runs, which is the exact quantity
-predicted by :eqref:`eq_mdl-mc-variance`.
+观测到的误差紧贴预测的 $\sigma/\sqrt n$ 量级，不过每一行仍只是一次随机实现：单个误差很少超过 $\sigma/\sqrt n$ 的两三倍，偶尔又远低于它。为了看清误差如何随样本容量连续变化，让我们把一条滚动平均在 200 个对数间距的 $n$ 值上画出来，并在旁边画上 200 次独立运行的均方根误差——那正是 :eqref:`eq_mdl-mc-variance` 所预测的量。
 
 ```{.python .input #mdl-integral-calculus-monte-carlo-estimation-1}
 n = np.unique(np.logspace(1, 5, 200).astype(int))
@@ -613,59 +322,22 @@ d2l.plot(n, [np.abs(running[n - 1] - exact), rms, sigma / np.sqrt(n)],
          legend=['one run', 'RMS over 200 runs', 'sigma / sqrt(n)'])
 ```
 
-Notice the difference between the two curves. A single running average wanders
-above and below the theoretical line because its values at nearby $n$ share
-almost all the same samples, and it plunges sharply whenever the error crosses
-zero. By contrast, the root-mean-square error averaged over 200 independent runs
-stays within about 20% of $\sigma/\sqrt n$ at every $n$, falling steadily with
-slope $-\tfrac12$ across all four orders of magnitude.
+注意两条曲线的差别。单条滚动平均在理论线上下徘徊，因为相邻 $n$ 处的值几乎共享全部相同的样本，且每当误差穿过零时它会急剧下探。相比之下，对 200 次独立运行取平均的均方根误差在所有 $n$ 处都保持在 $\sigma/\sqrt n$ 的约 20% 以内，以 $-\tfrac12$ 的斜率在全部四个数量级上稳定下降。
 
-## Hypothesis Testing
+## 假设检验
 
-An error bar tells us how uncertain a single estimate is, but most decisions
-in machine learning compare two of them: did a new architecture, optimizer, or
-regularization trick actually beat the baseline? In this subsection, we first
-build a comparison test from scratch by simulation, then derive its closed-form
-counterpart, and finally ask how much data an experiment needs to reliably
-detect a real gain.
+误差棒告诉我们单个估计有多不确定，但机器学习中的大多数决策是把两个估计拿来比较：新的架构、优化器或正则化技巧是否真的胜过了基线？在这一小节中，我们先通过模拟从零构建一个比较检验，然后推导它的闭式对应物，最后问一个实验需要多少数据才能可靠地检测出真实的提升。
 
-### Comparison of Two Models
+### 两个模型的比较
 
-Training a neural network is inherently random: weight initialization, data
-shuffling, and dropout masks all vary with the random seed, so running the exact
-same training script twice produces slightly different test accuracies. Suppose
-we train model A and model B across 20 seeds each and record their test
-accuracies. Imagine that seed-to-seed noise shifts a single run by roughly one
-percentage point, while model B is truly better by 0.8 percentage points.
-Given only those 40 numbers, can we tell that B is better? The natural summary
-is the difference between the two mean accuracies, which will serve as our
-*test statistic*.
+训练神经网络本质上是随机的：权重初始化、数据打乱和 dropout 掩码都随随机种子变化，所以把同一个训练脚本运行两次会得到略有不同的测试准确率。假设我们对模型 A 和模型 B 各训练 20 个种子并记录它们的测试准确率。设想种子间噪声使单次运行移动约一个百分点，而模型 B 确实好 0.8 个百分点。仅凭这 40 个数字，我们能看出 B 更好吗？自然的概括是两个平均准确率之差，它将作为我们的*检验统计量*。
 
-Every hypothesis test begins by formulating the skeptical claim it tries to
-overturn. Here, the *null hypothesis* $H_0$ asserts that both lists of
-accuracies come from the same distribution, so the two models perform equally
-well on average. The *alternative hypothesis* $H_A$ asserts that their
-distributions differ. We then ask: if $H_0$ were true, how surprising would it
-be to see a gap at least as large as ours? If the gap would be very unlikely
-under chance alone, we *reject* $H_0$; otherwise, we *fail to reject* it. That
-asymmetric phrasing is deliberate: failing to reject $H_0$ does not prove the
-models are equal, just as a verdict of "not guilty" in court does not prove
-innocence.
+每一个假设检验都始于构造它试图推翻的怀疑性主张。这里，*原假设* $H_0$ 断言两列准确率来自同一个分布，即两个模型平均而言表现相同。*备择假设* $H_A$ 断言它们的分布不同。然后我们问：如果 $H_0$ 为真，看到至少与我们一样大的差距会有多令人惊讶？如果这个差距在仅凭偶然的情况下极不可能出现，我们就*拒绝* $H_0$；否则，我们*未能拒绝*它。这种不对称的措辞是有意的：未能拒绝 $H_0$ 并不证明两个模型相等，正如法庭上"无罪"的判决并不证明清白。
 
-### The Permutation Test
+### 置换检验
 :label:`subsec_mdl-permutation-test`
 
-To judge whether an observed gap is surprising under $H_0$, we need to know its
-distribution when $H_0$ holds, called the *null distribution*. Remarkably, we
-can construct this distribution directly from the data without assuming
-Gaussianity or any other parametric form, using a *permutation test*
-:cite:`Fisher.1935`. The logic is simple: if both lists truly came from the
-same distribution, then the labels "A" and "B" carry no information at all. Any
-reassignment of the 40 numbers into two groups of 20 would have been just as
-likely as the split we observed. By shuffling the labels, recomputing the mean
-gap, and repeating this $R$ times, we map out the range of gaps that pure chance
-produces. The helper below vectorizes all $R$ shuffles at once and counts how
-often a shuffled gap is at least as large in magnitude as the observed one.
+要判断观测到的差距在 $H_0$ 下是否令人惊讶，我们需要知道它在 $H_0$ 成立时的分布，称为*零分布*。令人惊叹的是，我们可以在不假设高斯性或任何其他参数形式的情况下，直接从数据构造这个分布，使用的就是*置换检验* :cite:`Fisher.1935`。逻辑很简单：如果两列数字真的来自同一个分布，那么标签"A"和"B"就不携带任何信息。把 40 个数字任意重新分配成两组各 20 个，本应与我们所观测到的划分同样可能。通过打乱标签、重算均值差距并重复 $R$ 次，我们描绘出纯偶然产生的差距范围。下面的辅助函数将全部 $R$ 次打乱一次性向量化，并统计打乱后的差距在绝对值上至少与观测值一样大的次数。
 
 ```{.python .input #mdl-statistics-the-permutation-test-1}
 def perm_p(acc_a, acc_b, rng, R=2000):
@@ -679,24 +351,15 @@ def perm_p(acc_a, acc_b, rng, R=2000):
     return p, gaps
 ```
 
-Including the observed labeling as one of the $R+1$ shuffles yields the
-*$p$-value*,
+把观测到的标签安排也算作 $R+1$ 次打乱之一，就得到*$p$ 值*，
 
 $$
 p = \frac{1+\#\{r:\ |\textrm{gap}_r|\ge|\textrm{gap}_{\textrm{obs}}|\}}{R+1} ,
 $$
 
-which estimates the probability, under $H_0$, of observing a gap at least as
-extreme as the one we actually saw. A tiny $p$-value means that such a large
-gap would rarely occur if the labels were meaningless. Notice that this
-$p$-value is *two-sided*: large gaps in either direction count against $H_0$.
-(If we asked only whether B beats A, a one-sided test would count only shuffled
-gaps at least as large as the observed positive gap.)
+它估计的是在 $H_0$ 下看到至少与实际所见同样极端的差距的概率。极小的 $p$ 值意味着，如果标签毫无意义，如此大的差距将很少出现。注意这个 $p$ 值是*双侧的*：任一方向上的大差距都算作不利于 $H_0$ 的证据。（如果我们只问 B 是否胜过 A，单侧检验将只统计不小于观测到的正差距的那些打乱差距。）
 
-Before looking at the data, we commit to a *significance level* $\alpha$,
-conventionally $\alpha=0.05$, and agree to reject $H_0$ whenever $p\le\alpha$.
-Let us run one simulated experiment with the numbers above to see the test in
-action.
+在查看数据之前，我们承诺一个*显著性水平* $\alpha$，习惯上取 $\alpha=0.05$，并约定只要 $p\le\alpha$ 就拒绝 $H_0$。让我们用上面的数字运行一次模拟实验，看看这个检验如何工作。
 
 ```{.python .input #statistics-permutation-test}
 k = 20                                       # training seeds per model
@@ -707,16 +370,9 @@ observed = acc_b.mean() - acc_a.mean()
 print(f'observed gap {observed:.4f}, permutation p-value {p:.3f}')
 ```
 
-Because each experiment draws fresh seeds, the observed gap fluctuates around
-the true $0.008$ from run to run. In most runs, $p$ drops below $0.05$ and the
-test rejects $H_0$, yet in a noticeable minority of runs it fails to reject, as
-may happen here. With a full percentage point of seed noise, 20 seeds per model
-are not always enough to catch a 0.8-point gain. Shortly, we will measure
-precisely how often this happens and see that it reflects the experiment's
-sample size rather than a defect in the test.
+因为每次实验都抽取新的种子，观测到的差距在每次运行中围绕真实的 $0.008$ 波动。在大多数运行中，$p$ 降到 $0.05$ 以下、检验拒绝 $H_0$，但在显著的少数运行中它未能拒绝，这里可能就是如此。在整整一个百分点的种子噪声下，每个模型 20 个种子并不总能捕捉到 0.8 个百分点的提升。稍后我们会精确测量这种情况发生的频率，并看到它反映的是实验的样本量，而非检验本身的缺陷。
 
-Plotting a histogram of the shuffled gaps alongside the observed gap (and its
-negative mirror image) lets us see the null distribution visually.
+把打乱差距的直方图与观测差距（及其负镜像）画在一起，可以直观地看到零分布。
 
 ```{.python .input #mdl-statistics-the-permutation-test-2}
 counts, edges = np.histogram(gaps, bins=50)
@@ -728,57 +384,27 @@ d2l.plot([centers, [observed] * 2, [-observed] * 2],
          fmts=('-', 'm--', 'm--'))
 ```
 
-Even though the permutation test assumed nothing about the shape of the data,
-the shuffled gaps settle into a neat bell curve centered at zero, with the
-observed gap typically landing out in one tail. Best of all, this exact same
-recipe works for *any* two-group summary statistic: a difference of medians,
-error rates, or validation losses. (When comparing means in closed form, its
-classical counterpart is Welch's $t$-test.) Every hypothesis test follows the
-same discipline: state $H_0$ and $H_A$, fix $\alpha$ and choose a sample size
-large enough to detect a meaningful effect, and only then collect the data,
-compute the $p$-value, and reject $H_0$ if $p\le\alpha$.
+尽管置换检验没有对数据的形状作任何假设，打乱差距仍汇聚成一条以零为中心的漂亮钟形曲线，而观测差距通常落在某一侧的尾部。最妙的是，这一完全相同的配方适用于*任何*两组比较的汇总统计量：中位数之差、错误率或验证损失。（以闭式比较均值时，它的经典对应物是 Welch $t$ 检验。）每个假设检验都遵循同样的纪律：先陈述 $H_0$ 与 $H_A$，固定 $\alpha$ 并选择足以检测有意义效应的样本量，然后才收集数据、计算 $p$ 值，并在 $p\le\alpha$ 时拒绝 $H_0$。
 
-### The $z$-Test
+### $z$ 检验
 
-While shuffling builds the null distribution empirically, assuming Gaussian
-data with a known variance gives us closed-form formulas for both the $p$-value
-and the detection rate. Suppose $x_1,\ldots,x_n$ are i.i.d.
-$\mathcal N(\mu,\sigma^2)$ with $\sigma$ known, and we wish to test
-$H_0\!:\mu=0$. We standardize the sample mean by its standard error to form the
-test statistic
+打乱是从经验上构建零分布的，而假设数据为高斯且方差已知，则为我们给出 $p$ 值和检出率的闭式公式。设 $x_1,\ldots,x_n$ i.i.d. $\mathcal N(\mu,\sigma^2)$ 且 $\sigma$ 已知，我们希望检验 $H_0\!:\mu=0$。将样本均值用其标准误标准化，得到检验统计量
 
 $$
 T = \frac{\sqrt n\,\bar x}{\sigma} .
 $$
 
-Under $H_0$, $\bar x\sim\mathcal N(0,\sigma^2/n)$, so $T$ follows a standard
-normal distribution. Write $\Phi$ for the standard normal c.d.f. and $z_q$ for
-its $q$-quantile, defined by $\Phi(z_q)=q$ (for instance,
-$z_{0.975}\approx1.96$). The two-sided $p$-value is $2(1-\Phi(|T|))$, so the
-condition $p\le\alpha$ is equivalent to $|T|\ge z_{1-\alpha/2}$. At
-$\alpha=0.05$, we reject $H_0$ whenever the sample mean lands more than $1.96$
-standard errors away from $0$. :numref:`fig_mdl-statistical_significance`
-highlights these two rejection tails.
+在 $H_0$ 下，$\bar x\sim\mathcal N(0,\sigma^2/n)$，所以 $T$ 服从标准正态分布。记 $\Phi$ 为标准正态的 c.d.f.，$z_q$ 为其 $q$ 分位数，由 $\Phi(z_q)=q$ 定义（例如 $z_{0.975}\approx1.96$）。双侧 $p$ 值为 $2(1-\Phi(|T|))$，所以条件 $p\le\alpha$ �价于 $|T|\ge z_{1-\alpha/2}$。在 $\alpha=0.05$ 时，只要样本均值偏离 $0$ 超过 $1.96$ 个标准误，我们就拒绝 $H_0$。:numref:`fig_mdl-statistical_significance` 高亮了这两个拒绝尾部。
 
-![Rejection region of the two-sided $z$-test at $\alpha=0.05$. Under $H_0$, the standardized statistic follows a standard normal distribution: the central region holds probability $1-\alpha=0.95$, while the two tails beyond $\pm1.96$ together hold $\alpha$. Observing a statistic in either tail would be rare under $H_0$, so we reject $H_0$.](../img/mdl-prob-significance.svg)
+![双侧 $z$ 检验在 $\alpha=0.05$ 时的拒绝域。在 $H_0$ 下，标准化统计量服从标准正态分布：中间区域拥有概率 $1-\alpha=0.95$，而 $\pm1.96$ 之外的两个尾部合计拥有 $\alpha$。在任一尾部观测到统计量在 $H_0$ 下都很罕见，因此我们拒绝 $H_0$。](../img/mdl-prob-significance.svg)
 :label:`fig_mdl-statistical_significance`
 
-Our two-model comparison has a direct two-sample version of this test. With $k$
-independent seeds per model and per-seed standard deviation $\sigma$, the mean
-gap $\bar x_B-\bar x_A$ has variance $2\sigma^2/k$, so
-$T=(\bar x_B-\bar x_A)/(\sigma\sqrt{2/k})$ is standard normal under $H_0$.
-Plugging in $\sigma=0.01$ and $k=20$ yields a standard error of $0.0032$ for the
-gap. A true improvement of $0.008$ therefore sits $2.5$ standard errors above
-zero, past the $1.96$ threshold, though not by a comfortable margin.
+我们的两模型比较有一个直接的两样本版本。设每个模型有 $k$ 个独立种子、种子间标准差为 $\sigma$，则均值差距 $\bar x_B-\bar x_A$ 的方差为 $2\sigma^2/k$，故 $T=(\bar x_B-\bar x_A)/(\sigma\sqrt{2/k})$ 在 $H_0$ 下是标准正态。代入 $\sigma=0.01$ 和 $k=20$ 得到差距的标准误为 $0.0032$。因此，$0.008$ 的真实提升位于零点以上 $2.5$ 个标准误处，越过了 $1.96$ 的阈值，但优势并不宽裕。
 
-### Two Kinds of Error and Power
+### 两类错误与功效
 :label:`subsec_mdl-power`
 
-Any hypothesis test can misfire in two ways, and good experimental design keeps
-both under control. A *type I error* (or false positive) occurs when we reject
-a true $H_0$, claiming an improvement that does not exist. A *type II error*
-(or false negative) occurs when we fail to reject a false $H_0$, missing a
-genuine improvement. Their probabilities are
+任何假设检验都可能以两种方式出错，好的实验设计将二者都控制在手。*第一类错误*（或假阳性）发生在我们拒绝了为真的 $H_0$ 时，宣称了一个并不存在的提升。*第二类错误*（或假阴性）发生在我们未能拒绝为假的 $H_0$ 时，错过了一个真正的提升。它们的概率是
 
 $$
 \alpha = P(\textrm{reject } H_0 \mid H_0 \textrm{ true}),
@@ -786,48 +412,20 @@ $$
 \beta = P(\textrm{fail to reject } H_0 \mid H_0 \textrm{ false}),
 $$
 
-where $\beta$ is evaluated at a specific alternative, such as a true gap of 0.8
-percentage points. The complement $1-\beta$ is called the *power* of the test:
-the probability that the experiment actually detects that real effect.
-:numref:`fig_mdl-type-i-ii-matrix` summarizes the four possible outcomes.
+其中 $\beta$ 在某个特定备择下取值，例如真实差距为 0.8 个百分点。补 $1-\beta$ 称为检验的*功效*：实验真正检测到该效应的概率。:numref:`fig_mdl-type-i-ii-matrix` 总结了四种可能的结果。
 
-![The $2\times 2$ decision matrix of a hypothesis test, showing correct decisions on the diagonal, type I error (rate $\alpha$) and type II error (rate $\beta$) off the diagonal, and statistical power ($1-\beta$) in the correct-rejection cell.](../img/mdl-prob-type-i-ii-matrix.svg)
+![假设检验的 $2\times 2$ 决策矩阵：对角线上是正确的决策，非对角线上是第一类错误（率 $\alpha$）和第二类错误（率 $\beta$），正确拒绝的格子里是统计功效（$1-\beta$）。](../img/mdl-prob-type-i-ii-matrix.svg)
 :label:`fig_mdl-type-i-ii-matrix`
 
-Why does the simple rule "reject when $p\le\alpha$" guarantee a type I error
-rate of exactly $\alpha$? Because under $H_0$, the $p$-value is uniformly
-distributed on $[0,1]$. This fact is worth proving: not only does it explain
-what a significance level means, it is also the key to understanding multiple
-testing later on.
+为什么"当 $p\le\alpha$ 时拒绝"这一简单规则能保证第一类错误率恰为 $\alpha$？因为在 $H_0$ 下，$p$ 值在 $[0,1]$ 上均匀分布。这个事实值得证明：它不仅解释了显著性水平的含义，也是后面理解多重检验的关键。
 
-**Proposition ($p$-values are uniform under the null).** *Let the test
-statistic $T$ have a continuous c.d.f. $F$ under $H_0$, and let $p=1-F(T)$
-(one-sided) or $p=2\min\{F(T),1-F(T)\}$ (two-sided). Then
-$P_{H_0}(p\le\alpha)=\alpha$ for every $\alpha\in[0,1]$.*
+**命题（$p$ 值在原假设下均匀分布）。** *设检验统计量 $T$ 在 $H_0$ 下有连续 c.d.f. $F$，并设 $p=1-F(T)$（单侧）或 $p=2\min\{F(T),1-F(T)\}$（双侧）。则对每个 $\alpha\in[0,1]$ 都有 $P_{H_0}(p\le\alpha)=\alpha$。*
 
-**Proof.** We first show that $U=F(T)$ is uniform on $[0,1]$. For any
-$u\in(0,1)$, let $t_u$ be the largest value of $t$ satisfying $F(t)=u$; such a
-value exists because $F$ is continuous and runs from $0$ to $1$. Since $F$ is
-nondecreasing, $F(T)\le u$ holds if and only if $T\le t_u$, which gives
-$P(U\le u)=F(t_u)=u$. For the one-sided $p$-value, it follows immediately that
-$P(1-U\le\alpha)=P(U\ge1-\alpha)=\alpha$. For the two-sided $p$-value, the
-event $2\min\{U,1-U\}\le\alpha$ means either $U\le\alpha/2$ or
-$U\ge1-\alpha/2$; these two disjoint events each have probability $\alpha/2$,
-so their union has probability $\alpha$. $\blacksquare$
+**证明。** 我们先证明 $U=F(T)$ 在 $[0,1]$ 上均匀。对任意 $u\in(0,1)$，设 $t_u$ 为满足 $F(t)=u$ 的最大 $t$；这样的值存在，因为 $F$ 连续且从 $0$ 取到 $1$。由于 $F$ 不减，$F(T)\le u$ 当且仅当 $T\le t_u$，于是 $P(U\le u)=F(t_u)=u$。对单侧 $p$ 值，立即可得 $P(1-U\le\alpha)=P(U\ge1-\alpha)=\alpha$。对双侧 $p$ 值，事件 $2\min\{U,1-U\}\le\alpha$ 意味着 $U\le\alpha/2$ 或 $U\ge1-\alpha/2$；这两个不相交的事件各有概率 $\alpha/2$，所以它们的并的概率为 $\alpha$。$\blacksquare$
 
-For the permutation $p$-value, an even simpler counting argument gives the same
-guarantee. Under $H_0$, the observed labeling and the $R$ random shuffles are
-completely exchangeable, so the observed gap is equally likely to fall at any
-of the $R+1$ ranks. Consequently, $p\le\alpha$ happens only when the observed
-gap ranks among the $\lfloor\alpha(R+1)\rfloor$ largest in magnitude, yielding
-$P_{H_0}(p\le\alpha)\le\alpha$ (ties can only increase $p$). That is why the
-$+1$ in the numerator and denominator matters: it ensures that a level-$\alpha$
-test rejects a true null at most a fraction $\alpha$ of the time.
+对置换 $p$ 值，一个更简单的计数论证给出同样的保证。在 $H_0$ 下，观测到的标签安排与 $R$ 次随机打乱完全可交换，所以观测差距等可能地落在 $R+1$ 个名次的任何一个上。因此，$p\le\alpha$ 仅当观测差距按绝对值排在最大的 $\lfloor\alpha(R+1)\rfloor$ 名之内时发生，从而 $P_{H_0}(p\le\alpha)\le\alpha$（并列只会使 $p$ 增大）。这正是分子分母中的 $+1$ 重要的原因：它确保水平为 $\alpha$ 的检验拒绝真实原假设的频率至多占比 $\alpha$。
 
-What happens to the distribution of $p$-values when $H_0$ is false? To see the
-contrast, let us simulate 2,000 two-sample $z$-tests with 20 seeds per model,
-first with no true gap and then with our true gap of $0.008$, and histogram the
-resulting $p$-values into ten equal bins.
+当 $H_0$ 为假时，$p$ 值的分布会怎样？为了看清对比，让我们模拟 2,000 次每模型 20 个种子的两样本 $z$ 检验，先在没有真实差距的情况下，再在我们 $0.008$ 的真实差距下，并把得到的 $p$ 值以十个等宽的箱子作直方图。
 
 ```{.python .input #mdl-statistics-two-kinds-of-error-and-power-1}
 se = 0.010 * np.sqrt(2 / k)                  # se of the gap, k seeds per model
@@ -841,42 +439,19 @@ for gap in (0.0, 0.008):
           f'  p <= 0.05: {np.mean(p <= 0.05):.2f}')
 ```
 
-When $H_0$ holds (gap $0.000$), the histogram is flat: roughly one-tenth of
-the $p$-values fall in each bin, and about 5% land at or below $0.05$. When
-there is a real gap of $0.008$, the $p$-values pile up sharply near zero:
-about 80% fall below $0.1$, and 70% to 74% fall at or below $0.05$. That
-rejection fraction is the power of the test, which our closed-form formula
-below predicts to be $0.72$.
+当 $H_0$ 成立（差距 $0.000$）时，直方图是平的：大约十分之一的 $p$ 值落在每个箱中，约 5% 落在 $0.05$ 处或以下。当存在 $0.008$ 的真实差距时，$p$ 值急剧堆积在零附近：约 80% 落在 $0.1$ 以下，70% 到 74% 落在 $0.05$ 处或以下。这一拒绝比例就是检验的功效，下面的闭式公式预测它为 $0.72$。
 
-Before deriving that formula, it is worth guarding against two classic
-misreadings of a $p$-value :cite:`Wasserstein.Lazar.2016`. First, a $p$-value
-is the probability of seeing data at least this extreme *assuming $H_0$ is
-true*; it is *not* the probability that $H_0$ is true (which would require a
-prior and Bayes' rule). Second, a large $p$-value does not prove that $H_0$
-holds; it only tells us that the experiment failed to detect an effect,
-perhaps because it lacked the power to do so.
+在推导这个公式之前，值得防范对 $p$ 值的两种经典误读 :cite:`Wasserstein.Lazar.2016`。第一，$p$ 值是*在 $H_0$ 为真的前提下*看到至少这样极端的数据的概率；它*不是* $H_0$ 为真的概率（后者需要先验和贝叶斯法则）。第二，大的 $p$ 值并不证明 $H_0$ 成立；它只告诉我们实验未能检测到效应，也许是因为缺乏这样做的功效。
 
-Let us compute that power explicitly for the one-sample $z$-test. When the true
-mean is $\mu\ne0$, the statistic $T$ is normal with mean $\sqrt n\,\mu/\sigma$
-and variance 1. Defining the *standardized effect* $\delta=|\mu|/\sigma$ (the
-effect size measured in units of the noise), the test rejects whenever
-$|T|\ge z_{1-\alpha/2}$, which happens with probability
+让我们对单样本 $z$ 检验显式地计算这个功效。当真实均值为 $\mu\ne0$ 时，统计量 $T$ 是均值 $\sqrt n\,\mu/\sigma$、方差 1 的正态变量。定义*标准化效应* $\delta=|\mu|/\sigma$（以噪声为单位度量的效应大小），检验在 $|T|\ge z_{1-\alpha/2}$ 时拒绝，这发生的概率为
 
 $$
 1-\beta \approx \Phi\bigl(\delta\sqrt n - z_{1-\alpha/2}\bigr) ,
 $$
 
-after dropping the negligible opposite tail $\Phi(-\delta\sqrt n-z_{1-\alpha/2})$.
-Thus power rises with the effect size $\delta$ and with $\sqrt n$. For a large
-effect $\delta=1$, even $n=8$ observations give power
-$\Phi(2.83-1.96)\approx0.81$.
+其中舍去了可忽略的相反尾部 $\Phi(-\delta\sqrt n-z_{1-\alpha/2})$。因此功效随效应大小 $\delta$ 和 $\sqrt n$ 增长。对 $\delta=1$ 的大效应，即便 $n=8$ 个观测也给出功效 $\Phi(2.83-1.96)\approx0.81$。
 
-In our two-sample model comparison, the statistic has mean $\delta\sqrt{k/2}$
-with $\delta=0.008/0.010=0.8$, so the $z$-test power with $k$ seeds per model
-is $\Phi(0.8\sqrt{k/2}-1.96)$: about $0.72$ with 20 seeds, and only $0.24$ with
-5 seeds. Because that formula assumes we know $\sigma$ in advance, let us check
-how the permutation test, which estimates nothing ahead of time, performs
-across 400 fresh simulated experiments for each seed budget.
+在我们的两样本模型比较中，统计量的均值为 $\delta\sqrt{k/2}$，其中 $\delta=0.008/0.010=0.8$，所以每模型 $k$ 个种子的 $z$ 检验功效为 $\Phi(0.8\sqrt{k/2}-1.96)$：20 个种子时约 $0.72$，5 个种子时仅 $0.24$。由于该公式假设我们预先知道 $\sigma$，让我们检验一下什么都不预先估计的置换检验，对每个种子预算在 400 次全新模拟实验中的表现。
 
 ```{.python .input #mdl-statistics-two-kinds-of-error-and-power-2}
 def power(k, gap, rng, num_experiments=400):
@@ -893,42 +468,23 @@ for k in (20, 5):
           f'formula {norm.cdf(0.8 * np.sqrt(k / 2) - 1.96):.2f}')
 ```
 
-Across 400 runs, the permutation test rejects in about 70% of experiments with
-20 seeds and only about 20% with 5 seeds (each rate fluctuates by roughly two
-percentage points from run to run). Both numbers sit slightly below the
-$z$-test formula because the permutation test effectively estimates the noise
-from the data, which costs a small amount of power. Even with 20 seeds, then,
-our experiment misses a genuine 0.8-point gain roughly three times in ten; with
-only 5 seeds, it misses four times in five. Failing to reject with a power of
-$0.2$ tells us almost nothing. In practice, experimenters typically aim for a
-power of at least $0.8$.
+在 400 次运行中，置换检验在 20 个种子时约 70% 的实验中拒绝，5 个种子时只有约 20%（每个比率在每次运行间波动约两个百分点）。两个数字都略低于 $z$ 检验公式，因为置换检验实际上是在从数据中估计噪声，这要付出少量功效的代价。于是，即便有 20 个种子，我们的实验大约十次里三次错过真实的 0.8 个百分点提升；只有 5 个种子时，五次里四次错过。功效为 $0.2$ 的"未能拒绝"几乎不告诉我们任何东西。实践中，实验者通常追求至少 $0.8$ 的功效。
 
-### Sample Size
+### 样本量
 
-Rather than discovering after the fact that an experiment was underpowered, we
-can plan the sample size up front. Setting the power formula equal to
-$1-\beta$ gives $\delta\sqrt n-z_{1-\alpha/2}=z_{1-\beta}$, and solving for
-$n$ yields the sample size needed to detect a standardized effect $\delta$ at
-significance level $\alpha$ with power $1-\beta$:
+与其事后发现实验功效不足，不如预先规划样本量。令功效公式等于 $1-\beta$，得 $\delta\sqrt n-z_{1-\alpha/2}=z_{1-\beta}$，解出 $n$，就得到以显著性水平 $\alpha$、功效 $1-\beta$ 检测标准化效应 $\delta$ 所需的样本量：
 
 $$
 n = \frac{\bigl(z_{1-\alpha/2} + z_{1-\beta}\bigr)^{2}}{\delta^{2}} .
 $$
 :eqlabel:`eq_mdl-power-sample-size`
 
-Notice the steep $1/\delta^2$ scaling: cutting the target effect size in half
-requires four times as much data. For the standard benchmark of $\alpha=0.05$
-and power $0.8$, we have $z_{0.975}\approx1.960$ and $z_{0.8}\approx0.842$,
-which simplifies to the handy rule of thumb $n\approx7.85/\delta^2$.
-:numref:`fig_mdl-power` plots the resulting power curves across effect sizes.
+注意陡峭的 $1/\delta^2$ 缩放：把目标效应大小减半需要四倍的数据。对 $\alpha=0.05$、功效 $0.8$ 这一标准基准，我们有 $z_{0.975}\approx1.960$ 和 $z_{0.8}\approx0.842$，化简后得到好用的经验法则 $n\approx7.85/\delta^2$。:numref:`fig_mdl-power` 画出了相应的跨效应大小的功效曲线。
 
-![Power of the two-sided $z$-test at $\alpha=0.05$ versus sample size $n$, with one curve per standardized effect $\delta$. Each curve starts near $\alpha$ (dotted line), where the test rejects only by chance, and climbs toward $1$. The dashed line marks the $0.8$ power target, reached at $n\propto 1/\delta^2$: about 8 observations for $\delta=1$, rising to about 78,500 for $\delta=0.01$.](../img/mdl-prob-power.svg)
+![双侧 $z$ 检验在 $\alpha=0.05$ 时随样本容量 $n$ 变化的功效，每个标准化效应 $\delta$ 一条曲线。每条曲线从 $\alpha$ 附近（虚线）起步——那里检验只是凭偶然拒绝——并攀升至 $1$。虚线标出 $0.8$ 的功效目标，在 $n\propto 1/\delta^2$ 处达到：$\delta=1$ 约需 8 个观测，$\delta=0.01$ 则升至约 78,500。](../img/mdl-prob-power.svg)
 :label:`fig_mdl-power`
 
-When comparing two independent groups of $k$ observations each with common
-standard deviation $\sigma$, the variance of the difference doubles to
-$\textrm{Var}(\bar x_B-\bar x_A)=2\sigma^2/k$. Accordingly, the required
-sample size per group doubles as well:
+当比较两组独立的、各 $k$ 个观测、公共标准差为 $\sigma$ 的数据时，差值的方差加倍为 $\textrm{Var}(\bar x_B-\bar x_A)=2\sigma^2/k$。相应地，每组所需的样本量也加倍：
 
 $$
 k = \frac{2\bigl(z_{1-\alpha/2} + z_{1-\beta}\bigr)^{2}}{\delta^{2}},
@@ -936,30 +492,14 @@ k = \frac{2\bigl(z_{1-\alpha/2} + z_{1-\beta}\bigr)^{2}}{\delta^{2}},
 $$
 :eqlabel:`eq_mdl-two-sample-size`
 
-For our model comparison with $\delta=0.8$, reaching 80% power requires
-$k=2\cdot7.85/0.64\approx25$ seeds per model, which explains why 20 seeds fell
-just shy of the mark.
+对我们的模型比较，$\delta=0.8$，达到 80% 功效需要每模型 $k=2\cdot7.85/0.64\approx25$ 个种子，这解释了为什么 20 个种子差之毫厘。
 
-### Paired Comparisons
+### 配对比较
 :label:`subsec_mdl-paired-comparisons`
 
-Let us now return to our opening puzzle: two classifiers that scored 912 and
-921 out of 1,000. Earlier we noted that treating their scores as independent
-left the gap buried in noise. Crucially, though, both models answered the
-*same* 1,000 questions. Some questions are easy for both models and others are
-hard for both, and an unpaired analysis lumps all of that shared question
-difficulty into the noise.
+现在回到开篇的谜题：两个分别在 1,000 道题中得 912 分和 921 分的分类器。前面我们注意到，把两个得分当作独立的会使差距被噪声淹没。然而关键在于，两个模型回答的是*相同*的 1,000 道题。有些题对两个模型都容易，有些对两个模型都难，而非配对的分析把所有这些共享的题目难度都归入了噪声。
 
-A *paired* comparison strips out that shared variation by working directly with
-the per-question differences $d_i\in\{-1,0,1\}$, defined as model B's
-correctness minus model A's on question $i$. Whenever both models agree,
-$d_i=0$. Suppose they disagree on 41 questions: model B alone is right on 25,
-and model A alone is right on 16, giving the net lead of $+9$ (0.9 percentage
-points). Under the null hypothesis that the two models are interchangeable,
-each disagreement is like a fair coin flip, equally likely to favor A or B. The
-appropriate null simulation therefore flips the sign of each nonzero $d_i$ at
-random, a procedure known as the *sign-flip permutation test*. Let us run it
-on these 41 disagreements.
+*配对*比较直接使用逐题差异 $d_i\in\{-1,0,1\}$——定义为模型 B 在第 $i$ 题的答对情况减去模型 A 的——剥离掉这份共享的变异。每当两个模型一致时，$d_i=0$。假设它们在 41 道题上不一致：仅 B 答对 25 道，仅 A 答对 16 道，给出 $+9$ 的净领先（0.9 个百分点）。在两个模型可互换的原假设下，每一次不一致都像一次公平的掷硬币，等可能地偏向 A 或 B。因此合适的零模拟是对每个非零 $d_i$ 随机翻转符号，这一做法称为*符号翻转置换检验*。让我们对这 41 次不一致运行它。
 
 ```{.python .input #mdl-statistics-paired-comparisons}
 d = np.r_[np.ones(25), -np.ones(16), np.zeros(959)]   # B only, A only, agree
@@ -970,113 +510,48 @@ p = (1 + (np.abs(flipped) >= abs(d.mean())).sum()) / (len(flipped) + 1)
 print(f'gap {d.mean():.3f}, sign-flip p-value {p:.2f}')
 ```
 
-The sign-flip test returns $p\approx0.21$ (replacing random sign flips with the
-exact binomial probability gives McNemar's test). Compare this with an unpaired
-analysis of the exact same counts, which yields a gap of only $0.7$ standard
-errors and $p\approx0.47$. Pairing cuts the standard error of the gap in half,
-from $0.012$ down to $\sqrt{41}/1000\approx0.006$, because the 959 questions on
-which the models agree no longer inject noise. Even so, a 25-to-16 split among
-41 disagreements is still too small to be convincing: a nine-question margin on
-a 1,000-question test does not establish that model B is better.
+符号翻转检验给出 $p\approx0.21$（把随机符号翻转换成精确的二项概率，就得到 McNemar 检验）。与之相比，对完全相同的计数做非配对分析只得到 $0.7$ 个标准误的差距和 $p\approx0.47$。配对把差距的标准误砍半，从 $0.012$ 降到 $\sqrt{41}/1000\approx0.006$，因为 959 道两个模型一致的题不再注入噪声。尽管如此，41 次不一致中 25 比 16 的分裂仍太小而缺乏说服力：1,000 道题的测试上九道题的领先不足以确立模型 B 更好。
 
-Pairing matters most when you design an evaluation from scratch.
-Suppose two models have true accuracies of 90% and 91% and disagree on 4% of
-questions (B alone right on 2.5%, A alone on 1.5%). Then $d_i$ has mean $0.01$
-and variance $\mathbb{E}[d_i^2]-0.01^2=0.04-0.0001=0.0399$, giving a
-standardized effect of $\delta=0.01/\sqrt{0.0399}\approx0.050$. By
-:eqref:`eq_mdl-power-sample-size`, a paired test reaches 80% power with about
-$7.85\cdot0.0399/0.01^2\approx3{,}100$ questions. By contrast, evaluating the
-two models on separate, independent test sets leaves an unpaired variance of
-$0.9\cdot0.1+0.91\cdot0.09=0.1719$ per pair of questions, requiring roughly
-$7.85\cdot0.1719/0.01^2\approx13{,}500$ questions *per model*.
+当你从头设计一次评估时，配对最为重要。假设两个模型的真实准确率为 90% 和 91%，且在 4% 的题上不一致（仅 B 答对 2.5%，仅 A 答对 1.5%）。那么 $d_i$ 的均值为 $0.01$，方差为 $\mathbb{E}[d_i^2]-0.01^2=0.04-0.0001=0.0399$，标准化效应为 $\delta=0.01/\sqrt{0.0399}\approx0.050$。由 :eqref:`eq_mdl-power-sample-size`，配对检验以约 $7.85\cdot0.0399/0.01^2\approx3{,}100$ 道题达到 80% 功效。相比之下，在两个独立的测试集上评估这两个模型，每对题留下 $0.9\cdot0.1+0.91\cdot0.09=0.1719$ 的非配对方差，需要大约 $7.85\cdot0.1719/0.01^2\approx13{,}500$ 道题*每模型*。
 
-In this example, pairing shrinks each test set by more than a factor of four
-and reduces total labeling effort by nearly a factor of nine, and the savings
-grow even larger when the two models agree more frequently. The practical rule
-is clear: always evaluate competing models on the same test set and analyze
-the per-question differences. The same principle applies to random seeds: when
-two models share the same training seeds, flip the signs of the per-seed
-differences (exercise :exref:`ex_mdl-statistics-paired-comparisons`).
+在这个例子里，配对把每个测试集缩小四倍以上，把总标注工作量减少近九倍，而且当两个模型更频繁地一致时，节省还会更大。实用法则很明确：永远在同一个测试集上评估相互竞争的模型，并分析逐题差异。同样的原则适用于随机种子：当两个模型共享相同的训练种子时，对逐种子差异翻转符号（习题 :exref:`ex_mdl-statistics-paired-comparisons`）。
 
-### Multiple Testing
+### 多重检验
 
-Every significance guarantee so far, $P(\textrm{reject}\mid H_0)=\alpha$,
-assumes we run a *single* test chosen in advance. In machine learning, however,
-hyperparameter sweeps routinely run dozens of comparisons at once. Suppose you
-compare 20 new configurations against a baseline when none of them is actually
-better, testing each at $\alpha=0.05$. If the tests are independent, the
-probability that at least one configuration falsely looks significant is
-$1-0.95^{20}\approx0.64$. Cherry-picking only the winners, or repeatedly
-tweaking an analysis until $p\le\alpha$ (*$p$-hacking*), reliably turns pure
-noise into publishable-looking gains.
+到目前为止，每一项显著性保证 $P(\textrm{reject}\mid H_0)=\alpha$ 都假设我们运行的是*单个*预先选定的检验。然而在机器学习中，超参数扫描动辄同时进行几十个比较。假设你把 20 个新配置与一个基线比较，而它们实际上没有一个更好，每个都以 $\alpha=0.05$ 检验。如果这些检验相互独立，至少有一个配置虚假地显得显著的概率是 $1-0.95^{20}\approx0.64$。只挑赢家，或者反复调整分析直到 $p\le\alpha$（即 *$p$ 值操纵*），就能可靠地把纯噪声变成看似可发表的收益。
 
-The simplest safeguard is the *Bonferroni correction* :cite:`Bonferroni.1936`:
-when running $m$ tests, lower each individual threshold to $\alpha/m$. Writing
-$A_j$ for the event that test $j$ falsely rejects a true null, the union bound
-gives
+最简单的防线是*邦费罗尼校正* :cite:`Bonferroni.1936`：运行 $m$ 个检验时，把每个单独的阈值降到 $\alpha/m$。记 $A_j$ 为第 $j$ 个检验虚假拒绝真实原假设的事件，并集界给出
 
 $$
 P\Bigl(\bigcup_{j=1}^m A_j\Bigr) \le \sum_{j=1}^m P(A_j) = m\cdot\frac{\alpha}{m} = \alpha .
 $$
 
-Notice how remarkably general this bound is: it caps the probability of making
-*any* false discovery at $\alpha$ without assuming anything about how the $m$
-tests are correlated. For 20 independent tests run at $0.05/20$, the chance of
-at least one false positive drops from $0.64$ to
-$1-(1-0.0025)^{20}\approx0.049$.
+注意这个界有多惊人的普适：它把做出*任何*虚假发现的概率封顶在 $\alpha$，而对这些 $m$ 个检验如何相关不作任何假设。对 20 个以 $0.05/20$ 运行的独立检验，至少一个假阳性的机会从 $0.64$ 降到 $1-(1-0.0025)^{20}\approx0.049$。
 
-Unfortunately, when $m$ reaches the hundreds or thousands, dividing by $m$
-makes the Bonferroni threshold so strict that genuine discoveries get buried.
-In large-scale screening, statisticians instead control the *false discovery
-rate*, the expected fraction of false positives among the hypotheses we reject.
-The Benjamini–Hochberg procedure :cite:`Benjamini.Hochberg.1995` keeps this
-rate at or below $\alpha$ whenever the $p$-values are independent or positively
-dependent; exercise :exref:`ex_mdl-statistics-multiple-comparisons` introduces
-the rule and tests it in simulation.
+遗憾的是，当 $m$ 达到成百上千时，除以 $m$ 会使邦费罗尼阈值严格到真正的发现也被掩埋。在大规模筛选中，统计学家转而控制*错误发现率*，即我们拒绝的假设中假阳性的期望比例。本杰米尼–霍赫贝格程序 :cite:`Benjamini.Hochberg.1995` 在 $p$ 值独立或正相关时将这一比率保持在 $\alpha$ 或以下；习题 :exref:`ex_mdl-statistics-multiple-comparisons` 介绍了这条规则并在模拟中检验它。
 
-## Confidence Intervals
+## 置信区间
 :label:`subsec_mdl-confidence-intervals`
 
-A $p$-value answers a binary question about a single candidate parameter value.
-In practice, we usually want more: the entire range of parameter values
-consistent with the data, reported directly as an error bar around our
-estimate.
+$p$ 值回答的是关于单个候选参数值的二元问题。实践中，我们通常想要更多：与数据一致的全部参数取值范围，直接以估计量周围的误差棒的形式报告。
 
-### Definition and Interpretation
+### 定义与解读
 
-A *confidence interval* is produced by a rule guaranteed to capture the fixed,
-unknown parameter in a specified fraction of repeated experiments
-:cite:`Neyman.1937`. Formally, a $1-\alpha$ confidence interval is a random
-interval $C_n$, computed from the data, satisfying
+*置信区间*由一条规则产生，该规则保证在重复实验的指定比例中捕获固定而未知的参数 :cite:`Neyman.1937`。形式上，$1-\alpha$ 置信区间是一个由数据计算的随机区间 $C_n$，满足
 
 $$
 P_\theta(C_n \ni \theta) \ge 1 - \alpha \quad \textrm{for every } \theta .
 $$
 :eqlabel:`eq_mdl-confidence`
 
-We deliberately write $C_n\ni\theta$ rather than $\theta\in C_n$ to emphasize
-where the randomness sits: $\theta$ is a fixed number, while the interval
-$C_n$ shifts from one data set to the next. The probability $1-\alpha$ is a
-property of the *procedure*. Across many independent experiments, at least 95%
-of the resulting 95% confidence intervals will cover $\theta$. Any single
-interval you compute either contains $\theta$ or misses it, and the interval
-itself carries no hint of which happened. :numref:`fig_mdl-prob-coverage`
-illustrates this with 100 intervals drawn from 100 independent samples. Many
-intervals used in practice satisfy this guarantee only in the large-sample
-limit: an *asymptotic* $1-\alpha$ interval satisfies
-$\liminf_{n\to\infty}P_\theta(C_n\ni\theta)\ge1-\alpha$ for every $\theta$.
+我们刻意写成 $C_n\ni\theta$ 而非 $\theta\in C_n$，以强调随机性在哪里：$\theta$ 是固定的数，而区间 $C_n$ 从一个数据集到下一个数据集在移动。概率 $1-\alpha$ 是*程序*的属性。跨越许多独立实验，至少 95% 的所得 95% 置信区间会覆盖 $\theta$。你计算的任何一个区间要么包含 $\theta$，要么错过它，而区间本身对发生了哪种情况不提供任何暗示。:numref:`fig_mdl-prob-coverage` 用来自 100 个独立样本的 100 个区间展示了这一点。实践中使用的许多区间只在大样本极限下满足这一保证：*渐近的* $1-\alpha$ 区间对每个 $\theta$ 满足 $\liminf_{n\to\infty}P_\theta(C_n\ni\theta)\ge1-\alpha$。
 
-![One hundred 95% confidence intervals, each constructed from its own independent sample, plotted against the fixed true mean (dashed line). Most intervals cover the truth while the orange ones miss. The 95% guarantee describes the long-run hit rate of the procedure; an individual interval gives no sign of whether it succeeded.](../img/mdl-prob-coverage.svg)
+![一百个 95% 置信区间，每个都由它自己的独立样本构造，对照固定的真实均值（虚线）画出。大多数区间覆盖真值，橙色者错过。95% 的保证描述的是该程序的长期命中率；单个区间对自身是否成功不给出任何迹象。](../img/mdl-prob-coverage.svg)
 :label:`fig_mdl-prob-coverage`
 
-### The Gaussian Interval
+### 高斯区间
 
-Let us start with the cleanest case, where every step is exact. Suppose
-$x_1,\ldots,x_n$ are i.i.d. $\mathcal N(\mu,\sigma^2)$ with $\sigma$ known.
-Because $\bar x\sim\mathcal N(\mu,\sigma^2/n)$, setting the half-width to
-$h=z_{1-\alpha/2}\,\sigma/\sqrt n$ ensures that $\bar x$ lands within $h$ of
-$\mu$ with probability $1-\alpha$. Now flip that inequality around so it reads
-as a statement about $\mu$:
+让我们从最干净的情形开始，那里每一步都是精确的。设 $x_1,\ldots,x_n$ i.i.d. $\mathcal N(\mu,\sigma^2)$ 且 $\sigma$ 已知。因为 $\bar x\sim\mathcal N(\mu,\sigma^2/n)$，把半宽设为 $h=z_{1-\alpha/2}\,\sigma/\sqrt n$ 保证 $\bar x$ 以概率 $1-\alpha$ 落在 $\mu$ 的 $h$ 之内。现在把这个不等式反过来，使它成为关于 $\mu$ 的陈述：
 
 $$
 |\bar x-\mu|\le h
@@ -1084,58 +559,27 @@ $$
 \mu\in[\bar x-h,\ \bar x+h] .
 $$
 
-Hence $P_\mu(\mu\in[\bar x-h,\bar x+h])=1-\alpha$ for every $\mu$. That
-simple algebraic reversal is the entire idea behind a confidence interval. At
-$\alpha=0.05$, the interval is $\bar x\pm1.96\,\sigma/\sqrt n$.
+于是对每个 $\mu$ 都有 $P_\mu(\mu\in[\bar x-h,\bar x+h])=1-\alpha$。这个简单的代数反转就是置信区间背后的全部思想。在 $\alpha=0.05$ 时，区间为 $\bar x\pm1.96\,\sigma/\sqrt n$。
 
-In real problems $\sigma$ is rarely known, so we substitute the sample standard
-deviation $s$ from :eqref:`eq_mdl-unbiased-var`. Once $s$ is estimated from
-the data, the studentized statistic $T=(\bar x-\mu)/(s/\sqrt n)$ is no longer
-normal. For Gaussian data, it follows Student's $t$ distribution with $n-1$
-degrees of freedom :cite:`Student.1908`, which has heavier tails than the
-normal distribution to account for the extra randomness in $s$. (We take this
-distribution on faith here; exercise :exref:`ex_mdl-distributions-student-t`
-derives it as a Gaussian with random precision.) Replacing $z_{1-\alpha/2}$ by
-the $t$-quantile $t_{n-1,1-\alpha/2}$ yields
+在真实问题中 $\sigma$ 很少已知，所以我们代入 :eqref:`eq_mdl-unbiased-var` 的样本标准差 $s$。一旦 $s$ 由数据估计，学生化统计量 $T=(\bar x-\mu)/(s/\sqrt n)$ 就不再正态。对高斯数据，它服从自由度为 $n-1$ 的学生 $t$ 分布 :cite:`Student.1908`，其尾部比正态更重，以计入 $s$ 中的额外随机性。（这里我们直接相信这一分布；习题 :exref:`ex_mdl-distributions-student-t` 把它推导为精度随机的高斯分布。）把 $z_{1-\alpha/2}$ 换成 $t$ 分位数 $t_{n-1,1-\alpha/2}$ 得到
 
 $$
 \left[\bar x - t_{n-1,1-\alpha/2}\,\frac{s}{\sqrt n},\; \bar x + t_{n-1,1-\alpha/2}\,\frac{s}{\sqrt n}\right] ,
 $$
 :eqlabel:`eq_mdl-t-interval`
 
-which achieves coverage $1-\alpha$ for Gaussian data at every $n\ge2$. At small
-sample sizes, this distinction matters enormously: $t_{n-1,0.975}$ is $12.71$
-for $n=2$, $2.776$ for $n=5$, and $1.984$ for $n=100$, converging toward $1.96$
-as $n$ grows. The workhorse interval used throughout applied work simply plugs
-in the large-sample limit,
+它对高斯数据在每个 $n\ge2$ 处都达到覆盖率 $1-\alpha$。在小样本容量下，这一区别至关重要：$t_{n-1,0.975}$ 在 $n=2$ 时为 $12.71$，$n=5$ 时为 $2.776$，$n=100$ 时为 $1.984$，随 $n$ 增大而趋向 $1.96$。贯穿应用工作使用的那个主力区间只是代入大样本极限，
 
 $$
 \left[\bar x - 1.96\,\frac{s}{\sqrt n},\; \bar x + 1.96\,\frac{s}{\sqrt n}\right] ,
 $$
 :eqlabel:`eq_mdl-gauss_confidence`
 
-an asymptotic 95% interval that is slightly too narrow at every finite $n$. For
-Gaussian data, its actual coverage is $P(|t_{n-1}|\le1.96)$, which is close to
-nominal at $n=100$ ($0.947$) but drops to $0.878$ at $n=5$.
+这是一个渐近 95% 区间，在每个有限的 $n$ 处都略偏窄。对高斯数据，其实际覆盖率为 $P(|t_{n-1}|\le1.96)$，在 $n=100$ 时接近名义值（$0.947$），但在 $n=5$ 时降到 $0.878$。
 
-What if the data are not Gaussian? By the central limit theorem
-(:numref:`subsec_mdl-gaussian-clt`), $\sqrt n(\bar x-\mu)/\sigma$ converges to
-a standard normal whenever the variance is finite, and $s$ converges to
-$\sigma$ by the law of large numbers. Consequently,
-:eqref:`eq_mdl-gauss_confidence` remains an asymptotic 95% interval for the
-mean of *any* distribution with finite variance. How large $n$ needs to be
-depends on the shape of the data: skewed distributions need more samples
-(exercise :exref:`ex_mdl-statistics-coverage-small-n`), and accuracies close to
-100% need far more, since many test sets produce a perfect score with zero
-sample variance (exercise :exref:`ex_mdl-statistics-delta-boundary`). In all
-cases, the half-width scales as $1/\sqrt n$, so cutting an error bar in half
-takes four times the data.
+如果数据不是高斯的呢？由中心极限定理（:numref:`subsec_mdl-gaussian-clt`），只要方差有限，$\sqrt n(\bar x-\mu)/\sigma$ 收敛到标准正态，且由大数定律 $s$ 收敛到 $\sigma$。因此，:eqref:`eq_mdl-gauss_confidence` 对*任何*有限方差分布的均值都保持为渐近 95% 区间。$n$ 需要多大取决于数据的形状：偏斜的分布需要更多样本（习题 :exref:`ex_mdl-statistics-coverage-small-n`），而接近 100% 的准确率需要的远不止如此，因为许多测试集会以零样本方差产生满分（习题 :exref:`ex_mdl-statistics-delta-boundary`）。无论如何，半宽按 $1/\sqrt n$ 缩放，所以把误差棒砍半需要四倍的数据。
 
-Because a test accuracy is the mean of 0/1 indicators with
-$s^2\approx\hat\theta(1-\hat\theta)$, the same formula gives
-$\hat\theta\pm1.96\sqrt{\hat\theta(1-\hat\theta)/n}$, known as the *Wald
-interval*. Let us evaluate it for our 1,000-question classifier and for our
-running coin example (9 heads in 13 flips).
+因为测试准确率是 0/1 示性变量的均值，$s^2\approx\hat\theta(1-\hat\theta)$，同一公式给出 $\hat\theta\pm1.96\sqrt{\hat\theta(1-\hat\theta)/n}$，即著名的*沃尔德区间*。让我们对我们的 1,000 道题分类器和贯穿全节的抛硬币例子（13 次抛掷 9 次正面）求值。
 
 ```{.python .input #statistics-confidence-interval}
 for n_correct, n in ((912, 1000), (9, 13)):
@@ -1145,31 +589,11 @@ for n_correct, n in ((912, 1000), (9, 13)):
           f'({theta_hat - half:.3f}, {theta_hat + half:.3f})')
 ```
 
-For the classifier, we obtain $91.2\%\pm1.8$ percentage points. For the coin,
-the interval $(0.44,0.94)$ comfortably includes $\tfrac12$, confirming that 13
-flips are far too few to conclude the coin is biased. Pinning its bias down to
-$\pm0.05$ would take roughly $1.96^2\cdot0.69\cdot0.31/0.05^2\approx330$ flips.
+对分类器，我们得到 $91.2\%\pm1.8$ 个百分点。对硬币，区间 $(0.44,0.94)$ 从容地包含 $\tfrac12$，确认了 13 次抛掷远不足以断定硬币有偏。要把它的偏差钉到 $\pm0.05$，大约需要 $1.96^2\cdot0.69\cdot0.31/0.05^2\approx330$ 次抛掷。
 
-It is illuminating to contrast this with a Bayesian *credible interval* for the
-same coin. A Bayesian analysis treats $\theta$ itself as random, puts a prior
-on it, and reports an interval containing posterior probability $1-\alpha$
-given the observed flips. With a uniform prior, the posterior is
-$\mathrm{Beta}(10,5)$ (:numref:`sec_mdl-exponential-family`), whose central
-95% credible interval (between the 2.5% and 97.5% posterior quantiles) is
-$(0.42,0.87)$. Although the numbers look similar here, the two intervals make
-fundamentally different claims. The credible interval says that, under the
-chosen prior, $\theta$ lies in $(0.42,0.87)$ with probability $0.95$. The
-confidence interval says that its construction procedure traps the fixed true
-$\theta$ in at least 95% of repeated experiments, regardless of what $\theta$
-is. Keep in mind, too, that the Wald interval meets its guarantee only
-asymptotically: with 13 flips, its actual coverage is around 91% at
-$\theta=\frac12$ and drops below 50% at $\theta=0.05$.
+与之对照，为同一枚硬币给出贝叶斯*可信区间*很有启发。贝叶斯分析把 $\theta$ 本身当作随机的，在其上放一个先验，并报告一个在观测到抛掷结果后包含后验概率 $1-\alpha$ 的区间。在均匀先验下，后验为 $\mathrm{Beta}(10,5)$（:numref:`sec_mdl-exponential-family`），其中央 95% 可信区间（介于 2.5% 与 97.5% 后验分位数之间）为 $(0.42,0.87)$。虽然这里的数字看起来相近，两个区间做出的是根本不同的断言。可信区间说的是：在所选先验下，$\theta$ 以概率 $0.95$ 落在 $(0.42,0.87)$ 中。置信区间说的是：其构造程序在至少 95% 的重复实验中捕获固定的真 $\theta$，无论 $\theta$ 是多少。还要记住，沃尔德区间只是渐近地满足其保证：在 13 次抛掷下，它在 $\theta=\frac12$ 处的实际覆盖率约 91%，在 $\theta=0.05$ 处降到 50% 以下。
 
-Because coverage is a frequency across repeated experiments, we can test it
-directly by simulation. Let us draw 1,000 independent data sets of $n=100$
-standard normal observations, compute the asymptotic interval
-:eqref:`eq_mdl-gauss_confidence` on each, and count how many cover the true
-mean $0$.
+因为覆盖率是跨重复实验的频率，我们可以直接用模拟检验它。让我们抽取 1,000 个各含 $n=100$ 个标准正态观测的独立数据集，对每一个计算渐近区间 :eqref:`eq_mdl-gauss_confidence`，并统计有多少覆盖了真实均值 $0$。
 
 ```{.python .input #mdl-statistics-a-gaussian-example-1}
 mu, n, trials = 0.0, 100, 1000
@@ -1183,140 +607,61 @@ print(f'{hits.sum()} of {trials} intervals contain the true mean '
       f'(nominal 950, exact 947)')
 ```
 
-The first interval covers $0$ in about 95% of runs, and the total hit count
-centers around 947 (typically within $\pm14$) rather than 950. That three-hit
-shortfall is not random noise. At $n=100$, the exact $t$-quantile is
-$t_{99,0.975}=1.984$ instead of $1.96$, so the true coverage of the 1.96
-interval is $P(|t_{99}|\le1.96)=0.947$. The $\pm14$ scatter around 947 is
-simply two binomial standard deviations,
-$2\sqrt{1000\cdot0.947\cdot0.053}\approx14$. This same recipe gives the error
-bar on a mean accuracy across $k$ training seeds: take the seed-to-seed
-standard deviation divided by $\sqrt k$, and multiply by the appropriate
-quantile.
+第一个区间在约 95% 的运行中覆盖 $0$，而总命中数以 947 为中心（通常在 $\pm14$ 之内）而非 950。这三次的缺口不是随机噪声。在 $n=100$ 时，精确的 $t$ 分位数是 $t_{99,0.975}=1.984$ 而非 $1.96$，所以 1.96 区间的真实覆盖率为 $P(|t_{99}|\le1.96)=0.947$。947 周围 $\pm14$ 的散布不过是两个二项标准差，$2\sqrt{1000\cdot0.947\cdot0.053}\approx14$。这同一配方给出了跨 $k$ 个训练种子的平均准确率的误差棒：取种子间标准差除以 $\sqrt k$，再乘以适当的分位数。
 
-### Tests and Intervals
+### 检验与区间
 
-You may have noticed that the number $1.96$ just appeared twice: once as the
-rejection threshold of the $z$-test, and again as the multiplier in the
-Gaussian confidence interval. That is no coincidence; tests and confidence
-intervals are two sides of the exact same coin.
+你可能已经注意到，数字 $1.96$ 刚刚出现了两次：一次作为 $z$ 检验的拒绝阈值，一次作为高斯置信区间中的乘数。这并非巧合；检验和置信区间是同一枚硬币的两面。
 
-Consider Gaussian data with known $\sigma$. A two-sided $z$-test of
-$H_0\!:\mu=\mu_0$ fails to reject $H_0$ precisely when
-$|T|\le z_{1-\alpha/2}$, where $T=\sqrt n(\bar x-\mu_0)/\sigma$. Rearranging
-that inequality gives $|\bar x-\mu_0|\le h$ with
-$h=z_{1-\alpha/2}\,\sigma/\sqrt n$, which simply states that
-$\mu_0\in[\bar x-h,\,\bar x+h]$. In short, *a 95% confidence interval is the
-set of null values that a 5% hypothesis test keeps*. Its coverage guarantee
-follows immediately from the test's type I error rate: for every $\mu$,
-$P_\mu(\mu\in[\bar x-h,\bar x+h])=1-P_\mu(\textrm{the test of }H_0\!:\mu\textrm{ rejects})=1-\alpha$.
+考虑 $\sigma$ 已知的高斯数据。$H_0\!:\mu=\mu_0$ 的双侧 $z$ 检验恰在 $|T|\le z_{1-\alpha/2}$ 时未能拒绝 $H_0$，其中 $T=\sqrt n(\bar x-\mu_0)/\sigma$。重排该不等式得 $|\bar x-\mu_0|\le h$，其中 $h=z_{1-\alpha/2}\,\sigma/\sqrt n$，这恰恰陈述了 $\mu_0\in[\bar x-h,\,\bar x+h]$。简言之，*95% 置信区间就是 5% 水平的假设检验所保留的零值集合*。它的覆盖保证立刻由检验的第一类错误率得出：对每个 $\mu$，$P_\mu(\mu\in[\bar x-h,\bar x+h])=1-P_\mu(\textrm{the test of }H_0\!:\mu\textrm{ rejects})=1-\alpha$。
 
-What makes this duality so useful is that it works for *any* family of
-hypothesis tests. If for every candidate $\theta_0$ we have a level-$\alpha$
-test of $H_0\!:\theta=\theta_0$, then collecting all values $\theta_0$ that the
-test does not reject automatically forms a $1-\alpha$ confidence set by the
-same one-line argument. Whenever an explicit formula fails or misbehaves, we
-can invert a test instead. For example, if a model answers 29 of 30 questions
-correctly, the Wald interval absurdly extends past an accuracy of $1$, whereas
-inverting an exact binomial test produces a valid interval inside $[0,1]$
-(exercise :exref:`ex_mdl-statistics-delta-boundary`).
+使这一对偶如此有用的是它对*任何*假设检验族都成立。如果对每个候选 $\theta_0$ 我们都有 $H_0\!:\theta=\theta_0$ 的水平 $\alpha$ 检验，那么收集检验不拒绝的全部 $\theta_0$ 自动构成 $1-\alpha$ 置信集，论证同样只需一行。每当显式公式失效或表现不佳时，我们可以改为反转一个检验。例如，如果一个模型在 30 道题中答对 29 道，沃尔德区间荒谬地越过了准确率 $1$，而反转一个精确二项检验产生 $[0,1]$ 之内的有效区间（习题 :exref:`ex_mdl-statistics-delta-boundary`）。
 
-This duality also suggests a better habit when comparing two models: report a
-confidence interval for the difference, such as
-$\bar x_B-\bar x_A\pm1.96\,\sigma\sqrt{2/k}$ across $k$ seeds. It excludes $0$
-if and only if the hypothesis test rejects, while also showing you how large
-the improvement might actually be.
+这一对偶还提示了一个比较两个模型时更好的习惯：报告差值的置信区间，例如跨 $k$ 个种子的 $\bar x_B-\bar x_A\pm1.96\,\sigma\sqrt{2/k}$。它当且仅当假设检验拒绝时排除 $0$，同时还告诉你提升实际上可能有多大。
 
-### The Delta Method
+### 德尔塔方法
 :label:`subsec_mdl-delta-method`
 
-Often we care not about $\hat\theta$ itself, but about a smooth function
-$g(\hat\theta)$ of it: the log-odds of an accuracy, the ratio of two losses,
-or a relative error reduction. How do we propagate our error bar through $g$?
-When $g$ is differentiable at $\theta$, a first-order Taylor expansion gives
+我们关心的往往不是 $\hat\theta$ 本身，而是它的光滑函数 $g(\hat\theta)$：准确率的对数几率、两个损失之比，或相对误差下降。如何让误差棒穿过 $g$ 传播？当 $g$ 在 $\theta$ 处可微时，一阶泰勒展开给出
 
 $$
 g(\hat\theta)\approx g(\theta)+g'(\theta)\,(\hat\theta-\theta) .
 $$
 
-Locally around $\theta$, the function $g$ simply rescales small deviations by
-its slope $|g'(\theta)|$. Taking standard deviations and plugging in
-$\hat\theta$ for the unknown $\theta$ in $g'$ yields the *delta method*
-:cite:`Wasserman.2013`:
+在 $\theta$ 附近，函数 $g$ 只是以其斜率 $|g'(\theta)|$ 缩放小的偏差。取标准差并把 $g'$ 中的未知 $\theta$ 代入 $\hat\theta$，便得到*德尔塔方法* :cite:`Wasserman.2013`：
 
 $$
 \textrm{se}\bigl(g(\hat\theta)\bigr) \approx \bigl|g'(\hat\theta)\bigr|\,\textrm{se}(\hat\theta) .
 $$
 :eqlabel:`eq_mdl-delta-method`
 
-Let us try it on a concrete number. An accuracy of $\hat\theta=0.90$ on
-$n=1{,}000$ questions has standard error
-$\textrm{se}(\hat\theta)=\sqrt{0.9\cdot0.1/1000}\approx0.0095$. Its log-odds
-$g(\hat\theta)=\log\frac{\hat\theta}{1-\hat\theta}\approx2.20$ has derivative
-$g'(\hat\theta)=1/(\hat\theta(1-\hat\theta))\approx11.1$, so the standard error
-of the log-odds is roughly $11.1\cdot0.0095\approx0.105$.
+让我们在一个具体数字上试一试。$n=1{,}000$ 道题上 $\hat\theta=0.90$ 的准确率有标准误 $\textrm{se}(\hat\theta)=\sqrt{0.9\cdot0.1/1000}\approx0.0095$。它的对数几率 $g(\hat\theta)=\log\frac{\hat\theta}{1-\hat\theta}\approx2.20$ 的导数为 $g'(\hat\theta)=1/(\hat\theta(1-\hat\theta))\approx11.1$，所以对数几率的标准误约为 $11.1\cdot0.0095\approx0.105$。
 
-The same linearization extends directly to a vector of estimates
-$\hat{\boldsymbol\theta}$ with covariance matrix $\boldsymbol\Sigma$, giving
-$\textrm{Var}(g(\hat{\boldsymbol\theta}))\approx\nabla g^\top\boldsymbol\Sigma\,\nabla g$.
-Notice that the off-diagonal covariances in $\boldsymbol\Sigma$ matter: if you
-take the ratio of two losses measured on the same test set, the numerator and
-denominator fluctuate together.
+同样的线性化直接扩展到带协方差矩阵 $\boldsymbol\Sigma$ 的估计量向量 $\hat{\boldsymbol\theta}$，给出 $\textrm{Var}(g(\hat{\boldsymbol\theta}))\approx\nabla g^\top\boldsymbol\Sigma\,\nabla g$。注意 $\boldsymbol\Sigma$ 中非对角的协方差很重要：如果你取在同一测试集上测得的两个损失之比，分子与分母是一起波动的。
 
-Like any linear approximation, the delta method has clear limits. First, it
-requires $g'(\theta)\ne0$: at a stationary point such as
-$g(\theta)=(\theta-\frac12)^2$ evaluated at $\theta=\frac12$, the linear term
-vanishes and $g(\hat\theta)$ fluctuates at the faster rate $1/n$ rather than
-$1/\sqrt n$. Second, $\hat\theta$ must stay inside a region where $g$ is nearly
-linear, which breaks down for an accuracy very close to 100% (exercise
-:exref:`ex_mdl-statistics-delta-boundary`). And when a statistic has no handy
-derivative at all, we need a completely different approach: resampling.
+与任何线性近似一样，德尔塔方法有明确的限度。首先，它要求 $g'(\theta)\ne0$：在如 $g(\theta)=(\theta-\frac12)^2$ 于 $\theta=\frac12$ 处取值的驻点，线性项消失，$g(\hat\theta)$ 以更快的 $1/n$ 而非 $1/\sqrt n$ 速率波动。其次，$\hat\theta$ 必须留在 $g$ 近乎线性的区域内，这对非常接近 100% 的准确率不再成立（习题 :exref:`ex_mdl-statistics-delta-boundary`）。而当一个统计量根本没有顺手的导数时，我们需要一条完全不同的路径：重抽样。
 
-## The Bootstrap
+## 自助法
 :label:`subsec_mdl-bootstrap`
 
-Every standard error we have computed so far came from an analytic formula.
-Yet many quantities we care about in practice, such as a sample median, an AUC,
-or a BLEU score, fluctuate from test set to test set just like accuracy does,
-without offering a tidy formula for their variance. The bootstrap solves this
-by simulating the sampling distribution directly from the data. Below, we first
-verify the method on a case whose answer we know, then apply it where no simple
-formula is available, and finally examine two instructive ways it can fail.
+到目前为止我们计算的每一个标准误都来自解析公式。然而实践中我们关心的许多量，比如样本中位数、AUC 或 BLEU 分数，都像准确率一样随测试集波动，却没有一个整齐的方差公式。自助法通过直接从数据模拟抽样分布来解决这一问题。下面我们先在一个答案已知的情况上验证该方法，再把它应用到没有简单公式可用的场合，最后考察它失效的两种有启发的方式。
 
-### The Plug-in Principle
+### 代入原理
 
-If we knew the true data-generating distribution $F$, finding the sampling
-distribution of *any* statistic would be effortless: just draw thousands of
-fresh data sets from $F$ and recompute the statistic on each. Of course, we do
-not know $F$. The *bootstrap* :cite:`Efron.1979` makes one bold substitution:
-it replaces the unknown $F$ with the *empirical distribution* $\hat F_n$, which
-places probability $1/n$ on each of the $n$ observed data points. Drawing a
-new sample of size $n$ from $\hat F_n$ is simply sampling $n$ points from our
-data *with replacement*. The entire algorithm takes three steps:
+如果我们知道真实的数据生成分布 $F$，求*任何*统计量的抽样分布都将毫不费力：只需从 $F$ 抽取数千个新数据集并在每个上重算统计量。当然，我们并不知道 $F$。*自助法* :cite:`Efron.1979` 做了一个大胆的替换：它用*经验分布* $\hat F_n$ 替换未知的 $F$，后者在每个观测数据点上放置概率 $1/n$。从 $\hat F_n$ 抽取一个容量 $n$ 的新样本，就是从我们的数据中*有放回地*抽 $n$ 个点。整个算法只需三步：
 
-1. Draw $n$ points from the observed sample with replacement to create a
-   *bootstrap resample* (some original points appear multiple times, others not
-   at all).
-2. Recompute the statistic $\hat\theta^*$ on that resample.
-3. Repeat $R$ times to collect replicates $\hat\theta^*_1,\ldots,\hat\theta^*_R$.
+1. 从观测样本中有放回地抽 $n$ 个点，构成一个*自助重抽样*（一些原始点出现多次，一些完全不出现）。
+2. 在该重抽样上重算统计量 $\hat\theta^*$。
+3. 重复 $R$ 次，收集复本 $\hat\theta^*_1,\ldots,\hat\theta^*_R$。
 
-The standard deviation of those $R$ replicates estimates
-$\textrm{se}(\hat\theta)$, and their $\alpha/2$ and $1-\alpha/2$ quantiles form
-the *percentile confidence interval*. :numref:`fig_mdl-bootstrap` illustrates
-the workflow. Behind its simplicity lie two key assumptions: the observations
-are i.i.d., and the statistic varies smoothly under small perturbations of the
-data.
+这 $R$ 个复本的标准差估计 $\textrm{se}(\hat\theta)$，它们的 $\alpha/2$ 与 $1-\alpha/2$ 分位数构成*百分位置信区间*。:numref:`fig_mdl-bootstrap` 展示了这一工作流。简单性的背后是两个关键假设：观测是 i.i.d. 的，且统计量在数据的小扰动下光滑变化。
 
-![The ordinary bootstrap. Starting from one observed sample (top left), we draw many resamples of the same size with replacement (bottom left, where tick heights count how many times each observation was selected) and recompute the statistic, here the median. The histogram of replicates (right) approximates the sampling distribution around $\hat\theta$ (dashed line): its standard deviation estimates the standard error, and its central quantiles form a percentile interval. The histogram looks jagged because any resample's median must equal one of a few observed values; this mild lumpiness turns into outright failure for the maximum.](../img/mdl-prob-bootstrap.svg)
+![普通自助法。从一份数据集中的一个观测样本（左上）出发，我们以有放回的方式抽取许多同样大小的重抽样（左下，其中刻度线的高度计录每个观测被选中的次数）并重算统计量，这里是中位数。复本的直方图（右）近似 $\hat\theta$（虚线）周围的抽样分布：其标准差估计标准误，其中央分位数构成百分位区间。直方图看起来参差，因为任何重抽样的中位数必等于少数观测值之一；这种轻微的块状对最大值统计量会变成彻底的失效。](../img/mdl-prob-bootstrap.svg)
 :label:`fig_mdl-bootstrap`
 
-### Bootstrap Standard Errors
+### 自助法标准误
 
-Before trusting the bootstrap on a hard statistic, let us check it against a
-formula we already know. Our opening test set had 912 correct and 88 incorrect
-answers, with theoretical standard error $0.0090$. Let us resample those 1,000
-binary indicators 5,000 times and see if the bootstrap recovers the same
-number.
+在把自助法信任到一个困难的统计量之前，让我们先对照一个已知的公式检验它。我们的开篇测试集有 912 对 88 错，理论标准误 $0.0090$。让我们对这 1,000 个二值示性变量重抽样 5,000 次，看看自助法是否恢复同一个数。
 
 ```{.python .input #statistics-bootstrap-contrast}
 correct = np.r_[np.ones(912), np.zeros(88)]          # the opening's test set
@@ -1326,16 +671,7 @@ print(f'bootstrap se {boot.std(ddof=1):.4f}, '
       f'formula {np.sqrt(0.912 * 0.088 / 1000):.4f}')
 ```
 
-The two estimates match to within a few percent. Now let us turn to a statistic
-without a practical closed-form standard error: the median of 200 draws from
-the exponential distribution with mean 1, a right-skewed distribution whose
-true median $\log2\approx0.69$ sits below its mean. An asymptotic formula for
-the median's standard error does exist, namely $1/(2f(m)\sqrt n)$, where $f(m)$
-is the density evaluated at the median $m$ (exercise
-:exref:`ex_mdl-statistics-median-se`), but in real life we do not know $f(m)$.
-In our synthetic experiment we *do* know it, $f(m)=e^{-\log2}=\frac12$, giving
-a theoretical benchmark of $1/\sqrt{200}\approx0.071$ against which we can
-judge the bootstrap.
+两个估计在百分之几的范围内吻合。现在转向一个没有实用闭式标准误的统计量：均值为 1 的指数分布 200 次抽取的中位数，一个右偏的分布，其真实中位数 $\log2\approx0.69$ 低于其均值。中位数的标准误的确存在渐近公式，即 $1/(2f(m)\sqrt n)$，其中 $f(m)$ 是中位数 $m$ 处的密度（习题 :exref:`ex_mdl-statistics-median-se`），但现实中我们并不知道 $f(m)$。在我们的合成实验里我们*确实*知道它，$f(m)=e^{-\log2}=\frac12$，给出 $1/\sqrt{200}\approx0.071$ 的理论基准，用以评判自助法。
 
 ```{.python .input #statistics-bootstrap}
 data = rng.exponential(1.0, 200)    # its median's se formula needs the unknown density
@@ -1347,361 +683,107 @@ print(f'median {theta_hat:.3f}, bootstrap se {boot.std(ddof=1):.3f}, '
       f'95% percentile interval ({lo:.3f}, {hi:.3f})')
 ```
 
-Without ever being told the density, the bootstrap typically lands near $0.07$.
-Across different data sets, the sample median fluctuates around $\log2$ (usually
-within $0.15$), and the bootstrap standard error itself varies between roughly
-$0.05$ and $0.11$. Why so much variation? Because the median of any resample
-must equal one of the few original data points sitting near the middle of the
-sample, making the bootstrap distribution lumpy and sensitive to the random
-gaps between those points. Consequently, the percentile interval is somewhat
-coarse and occasionally barely covers $\log2$. Even so, the median is smooth
-enough for the bootstrap to remain valid, since the underlying density at the
-median is strictly positive.
+在从未被告知密度的情况下，自助法通常落在 $0.07$ 附近。跨不同数据集，样本中位数围绕 $\log2$ 波动（通常在 $0.15$ 之内），而自助法标准误本身在约 $0.05$ 与 $0.11$ 之间变化。为何变异如此之大？因为任何重抽样的中位数必等于样本中部附近少数原始数据点之一，使自助法分布呈块状，并对这些点之间的随机间隔很敏感。因此，百分位区间有些粗糙，偶尔勉强覆盖 $\log2$。即便如此，中位数对自助法而言足够光滑，因为它在中位数处的底层密度严格为正。
 
-### Failures of the Bootstrap
+### 自助法的失效
 
-It is just as important to know when the bootstrap breaks. Both of its core
-assumptions, smoothness and independence, can fail in practice.
+同样重要的是知道自助法何时会失灵。它的两个核心假设——光滑性与独立性——在实践中都可能失效。
 
-First, the bootstrap fails when a statistic depends too sharply on extreme data
-points. The classic counterexample is the sample maximum. Let
-$x_1,\ldots,x_n$ be i.i.d. uniform on $[0,\theta]$, with estimator
-$\hat\theta=\max_i x_i$. Any bootstrap resample achieves the exact same maximum
-$\hat\theta$ unless all $n$ draws happen to miss the single largest
-observation, which gives
+第一，当统计量过于尖锐地依赖极端数据点时，自助法失效。经典的反例是样本最大值。设 $x_1,\ldots,x_n$ i.i.d. 均匀于 $[0,\theta]$，估计量为 $\hat\theta=\max_i x_i$。任何自助重抽样都取得完全相同的最大值 $\hat\theta$，除非全部 $n$ 次抽取恰好都错过唯一最大的那个观测，这给出
 
 $$
 P(\hat\theta^*=\hat\theta)=1-\Bigl(1-\frac1n\Bigr)^n \;\to\; 1-\frac1e\approx0.63 .
 $$
 
-Thus, the bootstrap distribution piles 63% of its probability mass onto a single
-point, even though the true sampling distribution of $\hat\theta$ is continuous.
-Worse still, no resample can ever exceed $\hat\theta$, which is strictly below
-$\theta$, so the percentile interval has zero chance of containing $\theta$.
+于是，尽管 $\hat\theta$ 的真实抽样分布是连续的，自助分布却把 63% 的概率质量堆积到一个点上。更糟的是，没有重抽样能超过 $\hat\theta$，而它严格小于 $\theta$，所以百分位区间包含 $\theta$ 的机会为零。
 
-Second, the bootstrap fails when you resample units that are not independent, a
-common trap in modern NLP and vision benchmarks. Consider a
-reading-comprehension benchmark containing $G$ passages with $m$ questions per
-passage. If a model misunderstands a passage, it tends to miss several of its
-questions at once. Suppose correctness indicators for two questions on the same
-passage have correlation $\rho$, while different passages are independent. Then
-the overall accuracy has variance
+第二，当重抽样的单位并不独立时，自助法失效，这是现代 NLP 与视觉基准中的常见陷阱。考虑一个包含 $G$ 篇文章、每篇 $m$ 道题的阅读理解基准。如果一个模型误解了一篇文章，它往往会一次错过其中的好几道题。假设同一篇文章上两道题的答对示性变量相关系数为 $\rho$，而不同文章相互独立。那么总体准确率的方差为
 
 $$
 \textrm{Var}(\hat\theta)=\frac{\theta(1-\theta)}{Gm}\bigl(1+(m-1)\rho\bigr) ,
 $$
 
-which is inflated by a factor of $1+(m-1)\rho$ compared with $Gm$ independent
-questions. A naive bootstrap that resamples individual questions ignores this
-within-passage correlation and understates the standard error by
-$\sqrt{1+(m-1)\rho}$. Even at $m=20$ and a modest correlation of $\rho=0.1$,
-that understates the error bar by a factor of $\sqrt{2.9}\approx1.7$
-:cite:`Miller.2024`. The fix is straightforward: resample whole passages
-instead of individual questions (exercise :exref:`ex_mdl-statistics-clustered`).
+相比 $Gm$ 道独立题被放大了 $1+(m-1)\rho$ 倍。逐题重抽样的朴素自助法无视这种文章内相关性，把标准误低估了 $\sqrt{1+(m-1)\rho}$ 倍。即便 $m=20$、中等相关 $\rho=0.1$，它也把误差棒低估了 $\sqrt{2.9}\approx1.7$ 倍 :cite:`Miller.2024`。修正方法很直接：整篇文章地重抽样，而不是逐题重抽样（习题 :exref:`ex_mdl-statistics-clustered`）。
 
-We end this section with two important questions left open. First, we have
-studied how to evaluate and put error bars on a given estimator, but we have
-not yet asked how to *construct* a good estimator in the first place, or how
-tightly any estimator can pin down a parameter;
-:numref:`sec_mdl-maximum_likelihood` answers both questions through the
-likelihood function and its curvature. Second, every guarantee in this section
-assumed a single estimator or hypothesis test fixed *before* seeing the data.
-A model chosen because it achieved the highest score on a validation set does
-not satisfy that assumption: picking the winner from many candidates is multiple
-testing in disguise. In :numref:`sec_mdl-generalization-bounds`, we will ask
-how large a sample we need for our guarantees to hold simultaneously across an
-entire family of models.
+我们以两个悬而未决的重要问题结束本节。第一，我们研究了如何评估一个给定的估计量并为它加上误差棒，但还没有问如何*构造*一个好的估计量，以及任何估计量能把参数钉得多紧；:numref:`sec_mdl-maximum_likelihood` 通过似然函数及其曲率回答这两个问题。第二，本节的每一条保证都假设估计量或假设检验是在看到数据*之前*固定的。因为在一个验证集上取得最高分而被选中的模型不满足这一假设：从众多候选中挑选赢家是变相的多重检验。在 :numref:`sec_mdl-generalization-bounds` 中，我们将问需要多大的样本，我们的保证才能同时跨一整个模型族成立。
 
-## Summary
+## 总结
 
-Any number computed from random data is itself a random variable, and its
-sampling distribution across hypothetical alternative data sets determines how
-far we can trust it. Because mean squared error splits into squared bias plus
-variance, a biased estimator such as the shrunk mean can outperform the
-unbiased sample mean. Viewing an integral as an expectation turns the sample
-mean into Monte Carlo estimation, whose $\sigma/\sqrt n$ error rate never
-degrades with dimension, unlike deterministic grids. A hypothesis test rejects
-the null hypothesis when an observed difference would be rare by chance; since
-a $p$-value is uniform under the null, rejecting when $p\le\alpha$ controls the
-false-positive rate at $\alpha$, while statistical power grows with the
-standardized effect times $\sqrt n$ and increases dramatically when competing
-models are paired on the same questions. A confidence interval is simply the
-set of parameter values that a hypothesis test fails to reject. Finally, when
-no analytic standard error exists, the bootstrap simulates the sampling
-distribution by resampling the data, working well for smooth statistics of
-independent observations while breaking down for extremes like the maximum and
-for clustered test sets.
+从随机数据算出的任何数字本身就是一个随机变量，它在假想的替代数据集上的抽样分布决定了我们能信任它到何种程度。因为均方误差分解为偏差的平方加方差，像收缩均值这样的有偏估计量可以胜过无偏的样本均值。把积分看成期望，使样本均值变成蒙特卡洛估计，其 $\sigma/\sqrt n$ 的误差速率不随维数退化，与确定性网格不同。假设检验在观测到的差异凭偶然很罕见时拒绝原假设；由于 $p$ 值在原假设下均匀分布，在 $p\le\alpha$ 时拒绝将假阳性率控制在 $\alpha$，而统计功效随标准化效应乘以 $\sqrt n$ 增长，并当相互竞争的模型在同一批题上配对时显著提高。置信区间就是假设检验未能拒绝的参数取值集合。最后，当不存在解析标准误时，自助法通过重抽样数据模拟抽样分布，对独立观测的光滑统计量效果良好，而对最大值这样的极端量和聚类的测试集则会失灵。
 
-## Exercises
+## 习题
 
-1. [code] **Shrinking the sample mean.** The text found that the shrunk mean
-   $c\,\bar x$ of $x_1,\ldots,x_n$ i.i.d. $\mathcal N(\theta,\sigma^2)$ has
-   the smallest MSE at $c^\star=\theta^2/(\theta^2+\sigma^2/n)$.
-    1. Extend the text's simulation of the sample mean, the shrunk mean
-       and the median to a grid of factors $c\in[0,1]$ at
-       $\theta=1$, $\sigma=4$ and $n=30$. Plot the squared bias, the
-       variance and the MSE against $c$ with `d2l.plot`, and compare the
-       empirical minimizer with $c^\star$.
-    1. Shrink toward a point $a$ instead of $0$, with the estimator
-       $a+c(\bar x-a)$. Compute its MSE and its optimal factor. Which $a$
-       would you choose, and what does the answer say about the choice of
-       $0$ in the text?
-    1. $c^\star$ is not an estimator, because it contains $\theta$. Plug in
-       $\bar x$ for $\theta$ and $s^2$ for $\sigma^2$, giving
-       $\hat c=\bar x^2/(\bar x^2+s^2/n)$, and measure the MSE of
-       $\hat c\,\bar x$ by simulation at $\theta\in\{0,1,3,10\}$. Where does
-       it beat $\bar x$, and where does it lose? Exercise
-       :exref:`ex_mdl-statistics-stein` shows that in three or more
-       dimensions a similar substitution wins for every $\theta$.
+1. [code] **收缩样本均值。** 正文发现，i.i.d. $\mathcal N(\theta,\sigma^2)$ 的 $x_1,\ldots,x_n$ 的收缩均值 $c\,\bar x$ 在 $c^\star=\theta^2/(\theta^2+\sigma^2/n)$ 处取得最小 MSE。
+    1. 把正文中对样本均值、收缩均值和中位数的模拟扩展到因子网格 $c\in[0,1]$ 上，取 $\theta=1$、$\sigma=4$ 和 $n=30$。用 `d2l.plot` 把平方偏差、方差和 MSE 对 $c$ 画出来，并把经验最小化子与 $c^\star$ 比较。
+    1. 不向 $0$ 收缩，而向某个点 $a$ 收缩，估计量为 $a+c(\bar x-a)$。计算它的 MSE 与最优因子。你会选哪个 $a$？这个答案对正文中 $0$ 的选择说明了什么？
+    1. $c^\star$ 不是一个估计量，因为它包含 $\theta$。把 $\bar x$ 代入 $\theta$、$s^2$ 代入 $\sigma^2$，得 $\hat c=\bar x^2/(\bar x^2+s^2/n)$，并在 $\theta\in\{0,1,3,10\}$ 处用模拟测出 $\hat c\,\bar x$ 的 MSE。它在哪些 $\theta$ 上胜过 $\bar x$，哪些上落败？习题 :exref:`ex_mdl-statistics-stein` 表明，在三维或更高维，类似的代入对每个 $\theta$ 都获胜。
 
-   *Hint for (c):* at $\theta=0$ the plug-in factor is itself noisy; look at
-   its distribution.
+   *关于 (c) 的提示：*在 $\theta=0$ 处代入因子本身是有噪的；观察它的分布。
    :exlabel:`ex_mdl-statistics-shrinking-mean`
 
-1. [code] **Multiple comparisons.** A hyperparameter sweep compares many
-   configurations with one baseline, so it runs many tests at once.
-    1. Twenty models, none of them better than the baseline, are each
-       compared with it by an independent test at $\alpha=0.05$. Compute the
-       probability that at least one comparison is significant, and the same
-       probability at the Bonferroni threshold $\alpha/20$. Show that the
-       Bonferroni correction holds the probability of at least one false
-       positive at or below $\alpha$ even when the tests are dependent.
-    1. The Benjamini–Hochberg procedure :cite:`Benjamini.Hochberg.1995`
-       sorts the $m$ $p$-values, $p_{(1)}\le\cdots\le p_{(m)}$, finds the
-       largest $k$ with $p_{(k)}\le k\alpha/m$, and rejects the $k$
-       hypotheses with the smallest $p$-values. Simulate a sweep of $m=200$
-       configurations, of which $m_0=180$ have no effect. Draw the
-       $z$-statistics from $\mathcal N(0,1)$ for these and from
-       $\mathcal N(3,1)$ for the other $20$, and compute the two-sided
-       $p$-values `2 * norm.sf(np.abs(z))`. Over $1{,}000$ repetitions,
-       report the average numbers of true and false discoveries and the
-       average false-discovery proportion (the fraction of rejections that
-       are false, or $0$ without rejections) for the uncorrected threshold
-       $0.05$, for Bonferroni and for Benjamini–Hochberg. For independent
-       tests, Benjamini–Hochberg guarantees an expected false-discovery
-       proportion of at most $\alpha m_0/m$. Does the simulation agree?
+1. [code] **多重比较。** 超参数扫描把许多配置与一个基线比较，因此同时运行许多检验。
+    1. 二十个都不优于基线的模型，各自以 $\alpha=0.05$ 的独立检验与基线比较。计算至少一个比较显著的概率，以及邦费罗尼阈值 $\alpha/20$ 下的同一概率。证明即便各检验相关，邦费罗尼校正也把至少一个假阳性的概率保持在 $\alpha$ 或以下。
+    1. 本杰米尼–霍赫贝格程序 :cite:`Benjamini.Hochberg.1995` 把 $m$ 个 $p$ 值排序，$p_{(1)}\le\cdots\le p_{(m)}$，找出满足 $p_{(k)}\le k\alpha/m$ 的最大 $k$，并拒绝 $p$ 值最小的这 $k$ 个假设。模拟一次 $m=200$ 个配置的扫描，其中 $m_0=180$ 个没有效应。对这 180 个从 $\mathcal N(0,1)$ 抽取 $z$ 统计量，对其余 20 个从 $\mathcal N(3,1)$ 抽取，并计算双侧 $p$ 值 `2 * norm.sf(np.abs(z))`。在 $1{,}000$ 次重复中，对未校正阈值 $0.05$、邦费罗尼和本杰米尼–霍赫贝格，报告真实与虚假发现的平均数以及平均错误发现比例（拒绝中为假的比例，无拒绝时为 $0$）。对独立检验，本杰米尼–霍赫贝格保证期望错误发现比例至多 $\alpha m_0/m$。模拟结果一致吗？
    :exlabel:`ex_mdl-statistics-multiple-comparisons`
 
-1. [code] **Coverage at small $n$.** The interval
-   :eqref:`eq_mdl-gauss_confidence` uses the Gaussian quantile $1.96$ in
-   place of the $t$-quantile, and it assumes approximately Gaussian sample
-   means.
-    1. Run the coverage simulation of the text (1,000 intervals from
-       standard normal data sets) with
-       $n\in\{2,5,10,30,100\}$ and $100{,}000$ trials, and record the
-       coverage of the interval. Then replace $1.96$ by the $97.5\%$
-       quantile of the $t$-distribution with $n-1$ degrees of freedom, which
-       is $12.71$, $2.776$, $2.262$, $2.045$ and $1.984$ for these $n$, and
-       record the coverage again.
-    1. Set $n=2$ and replace $1.96$ by $1.0$, the $75\%$ quantile of the
-       $t$-distribution with one degree of freedom, so that the interval has
-       $50\%$ coverage. Compute the coverage separately for the intervals
-       shorter and longer than the median width. Does the difference
-       contradict :eqref:`eq_mdl-confidence`? Would you read a short interval
-       as a sign of a precise estimate?
-    1. Draw the data from the exponential distribution with mean $1$ at
-       $n=10$, keeping the $t$-quantile $2.262$. Measure the coverage, and
-       count separately the intervals that lie entirely below and entirely
-       above the true mean. Explain the asymmetry from the shape of the
-       distribution.
+1. [code] **小 $n$ 下的覆盖率。** 区间 :eqref:`eq_mdl-gauss_confidence` 用高斯分位数 $1.96$ 代替 $t$ 分位数，并假设样本均值近似高斯。
+    1. 以 $n\in\{2,5,10,30,100\}$ 和 $100{,}000$ 次试验运行正文的覆盖模拟（来自标准正态数据集的 1,000 个区间），记录区间的覆盖率。然后把 $1.96$ 换成自由度为 $n-1$ 的 $t$ 分布的 $97.5\%$ 分位数（对这些 $n$ 依次为 $12.71$、$2.776$、$2.262$、$2.045$ 和 $1.984$），再次记录覆盖率。
+    1. 设 $n=2$，把 $1.96$ 换成 $1.0$，即自由度为 1 的 $t$ 分布的 $75\%$ 分位数，使区间具有 $50\%$ 覆盖率。分别对宽于与窄于中位宽度的区间计算覆盖率。这一差异与 :eqref:`eq_mdl-confidence` 矛盾吗？你会把短区间读作估计精确的标志吗？
+    1. 在 $n=10$ 时从均值为 $1$ 的指数分布抽取数据，保留 $t$ 分位数 $2.262$。测量覆盖率，并分别统计完全位于真实均值之下与之上的区间。从分布的形状解释这种不对称性。
    :exlabel:`ex_mdl-statistics-coverage-small-n`
 
-1. [code] **Delta method near a boundary.** By :eqref:`eq_mdl-delta-method`,
-   an accuracy $\hat\theta=0.90$ measured on $n=1{,}000$ test examples has a
-   log-odds $\log\frac{\hat\theta}{1-\hat\theta}$ with standard error about
-   $0.105$.
-    1. Simulate $100{,}000$ test sets by drawing the number of correct
-       predictions from the binomial distribution with $n=1{,}000$ and
-       $\theta=0.9$. Compare the standard deviation of the log-odds with the
-       delta-method value.
-    1. Repeat with $\theta=0.999$. Estimate the fraction of test sets with
-       $\hat\theta=1$, compare it with its exact value, and state the
-       log-odds of such a test set.
-    1. Which assumption behind the first-order expansion fails at
-       $\theta=0.999$? Compute the expected number of incorrect answers,
-       $n(1-\theta)$, for both values of $\theta$, and explain why this
-       count, rather than $n$ alone, decides whether the delta method and
-       the Wald interval can be trusted.
-    1. A benchmark has 30 questions, and a model answers 29 of them
-       correctly. Compute the Wald interval
-       $\hat\theta\pm1.96\sqrt{\hat\theta(1-\hat\theta)/30}$ and note where
-       it ends. Then invert a test: for each $\theta_0$ on a fine grid of
-       $[0.5,1]$, compute the exact two-sided $p$-value of $H_0\!:\theta=\theta_0$,
-       $\min\{1,\,2\min\{P_{\theta_0}(K\le29),\,P_{\theta_0}(K\ge29)\}\}$ with
-       $K\sim\mathrm{Binomial}(30,\theta_0)$, and collect the $\theta_0$ that
-       it keeps at $\alpha=0.05$. Compare the two intervals, and their
-       coverage at $\theta=0.95$ over $100{,}000$ simulated benchmarks.
+1. [code] **边界附近的德尔塔方法。** 由 :eqref:`eq_mdl-delta-method`，在 $n=1{,}000$ 个测试样本上测得的 $\hat\theta=0.90$ 的准确率，其对数几率标准误约为 $0.105$。
+    1. 通过从 $n=1{,}000$、$\theta=0.9$ 的二项分布抽取正确预测数，模拟 $100{,}000$ 个测试集。比较对数几率的标准差与德尔塔方法的值。
+    1. 以 $\theta=0.999$ 重复。估计 $\hat\theta=1$ 的测试集所占比例，与精确值比较，并写出这种测试集的对数几率。
+    1. 一阶展开背后的哪个假设在 $\theta=0.999$ 处失效？对两个 $\theta$ 值计算期望错误回答数 $n(1-\theta)$，并解释为什么是这个计数而非 $n$ 单独决定德尔塔方法和沃尔德区间是否可信。
+    1. 一个基准有 30 道题，一个模型答对 29 道。计算沃尔德区间 $\hat\theta\pm1.96\sqrt{\hat\theta(1-\hat\theta)/30}$ 并注意它终止于何处。然后反转一个检验：对 $[0.5,1]$ 上的细网格中的每个 $\theta_0$，计算 $H_0\!:\theta=\theta_0$ 的精确双侧 $p$ 值 $\min\{1,\,2\min\{P_{\theta_0}(K\le29),\,P_{\theta_0}(K\ge29)\}\}$，其中 $K\sim\mathrm{Binomial}(30,\theta_0)$，并收集它在 $\alpha=0.05$ 下保留的 $\theta_0$。比较这两个区间，以及它们在 $\theta=0.95$ 处跨 $100{,}000$ 个模拟基准的覆盖率。
    :exlabel:`ex_mdl-statistics-delta-boundary`
 
-1. [code] **Paired comparisons.** ● Two models evaluated on the same test
-   examples or the same seeds share part of their noise, and a paired test
-   removes it.
-    1. In the text the two models disagree on 41 questions, 25 to 16. Under
-       $H_0$ the number of questions that only B gets right is
-       $\mathrm{Binomial}(41,\tfrac12)$. Compute the exact two-sided
-       $p$-value and compare it with the Monte Carlo value of the
-       sign-flip cell in :numref:`subsec_mdl-paired-comparisons`. Then fix
-       the net gap at 9 and vary the number of disagreements: compute $p$
-       for 9 to 0, 17 to 8, 25 to 16 and 55 to 46. What decides the
-       verdict, the gap or the number of disagreements?
-    1. Model the per-seed accuracies with a seed effect that both models
-       share: for seed $s$, the accuracies are $0.850+u_s+e_{A,s}$ and
-       $0.858+u_s+e_{B,s}$, where $u_s\sim\mathcal N(0,0.01^2)$ and
-       $e_{A,s},e_{B,s}\sim\mathcal N(0,0.003^2)$ are independent. Implement
-       the sign-flip test on the per-seed differences as an exact test:
-       with $k$ seeds, enumerate all $2^k$ sign patterns instead of drawing
-       random ones. Over $1{,}000$ experiments with $10$ seeds, compare its
-       power with that of the unpaired permutation test `perm_p`.
-    1. Repeat with $5$ seeds. What is the smallest two-sided $p$-value that
-       the exact sign-flip test can return, and what does it imply at
-       $\alpha=0.05$? A Monte Carlo version that draws $999$ random sign
-       patterns, as `perm_p` draws random shuffles, rejects in a few
-       percent of these experiments. Why?
+1. [code] **配对比较。** ● 在相同测试样本或相同种子上评估的两个模型共享部分噪声，配对检验可以将其消除。
+    1. 正文中两个模型在 41 道题上不一致，25 比 16。在 $H_0$ 下仅 B 答对的题数服从 $\mathrm{Binomial}(41,\tfrac12)$。计算精确双侧 $p$ 值，并与 :numref:`subsec_mdl-paired-comparisons` 中符号翻转单元的蒙特卡洛值比较。然后把净差距固定为 9 并改变不一致数：对 9 比 0、17 比 8、25 比 16 和 55 比 46 计算 $p$。决定结论的是差距还是不一致数？
+    1. 用两个模型共享的种子效应给逐种子准确率建模：对种子 $s$，准确率为 $0.850+u_s+e_{A,s}$ 和 $0.858+u_s+e_{B,s}$，其中 $u_s\sim\mathcal N(0,0.01^2)$，而 $e_{A,s},e_{B,s}\sim\mathcal N(0,0.003^2)$ 相互独立。把逐种子差异上的符号翻转检验实现为精确检验：有 $k$ 个种子时，枚举全部 $2^k$ 个符号模式而非随机抽取。在 $10$ 个种子的 $1{,}000$ 次实验中，把它的功效与非配对置换检验 `perm_p` 比较。
+    1. 以 $5$ 个种子重复。精确符号翻转检验能返回的最小双侧 $p$ 值是多少，它在 $\alpha=0.05$ 下意味着什么？一个像 `perm_p` 抽取随机打乱那样抽取 $999$ 个随机符号模式的蒙特卡洛版本，在这些实验中只有百分之几拒绝。为什么？
    :exlabel:`ex_mdl-statistics-paired-comparisons`
 
-1. **Standard error of the median.** ● Let $x_1,\ldots,x_n$ be i.i.d. with
-   c.d.f. $F$, median $m$, and density $f(m)>0$ at the median. The sample
-   median $\hat m$ is at most $m+t$ exactly when at least half of the
-   observations are at most $m+t$.
-    1. The empirical c.d.f. $\hat F_n(m+t)$ has mean $F(m+t)$ and variance
-       $F(m+t)\bigl(1-F(m+t)\bigr)/n$. Use the central limit theorem to show
-       that $P(\hat m\le m+t)\approx\Phi\bigl(2\sqrt n\,f(m)\,t\bigr)$ for
-       small $t$, and conclude that
-       $\textrm{se}(\hat m)\approx 1/\bigl(2f(m)\sqrt n\bigr)$. Relate
-       the factor $1/f(m)$ to the slope $g'$ in :eqref:`eq_mdl-delta-method`.
-    1. Evaluate the approximation for the exponential distribution with
-       mean $1$ at $n=200$, and compare it with the bootstrap standard error
-       that your run of the text's bootstrap of the median prints. Rerun
-       the cell several times: the printed value moves between about $0.05$
-       and $0.11$. Why does the bootstrap estimate of a median's standard error
-       vary this much from data set to data set, when the bootstrap estimate
-       of a mean's standard error does not?
-    1. Compute the ratio $\textrm{Var}(\hat m)/\textrm{Var}(\bar x)$ for
-       large $n$ for Gaussian data and for Laplace data. Which estimator of
-       the location would you choose for heavy-tailed data?
+1. **中位数的标准误。** ● 设 $x_1,\ldots,x_n$ i.i.d.，c.d.f. 为 $F$，中位数为 $m$，且在中位数处密度 $f(m)>0$。样本中位数 $\hat m$ 至多为 $m+t$，当且仅当至少一半的观测至多为 $m+t$。
+    1. 经验 c.d.f. $\hat F_n(m+t)$ 的均值为 $F(m+t)$，方差为 $F(m+t)\bigl(1-F(m+t)\bigr)/n$。用中心极限定理证明，对小的 $t$ 有 $P(\hat m\le m+t)\approx\Phi\bigl(2\sqrt n\,f(m)\,t\bigr)$，并得出 $\textrm{se}(\hat m)\approx 1/\bigl(2f(m)\sqrt n\bigr)$。把因子 $1/f(m)$ 与 :eqref:`eq_mdl-delta-method` 中的斜率 $g'$ 联系起来。
+    1. 在 $n=200$ 处对均值为 $1$ 的指数分布求值该近似，并与你运行正文的中位数自助法时打印的自助法标准误比较。把该单元重跑几次：打印值在约 $0.05$ 与 $0.11$ 之间移动。为什么中位数标准误的自助估计随数据集变化如此之大，而均值标准误的自助估计并非如此？
+    1. 对大 $n$ 的高斯数据与拉普拉斯数据计算比值 $\textrm{Var}(\hat m)/\textrm{Var}(\bar x)$。对重尾数据你会选择哪个位置估计量？
 
-   *Hint for (b):* a resample's median is one of a few observed values near
-   $\hat m$, and the spacing of those values is random.
+   *关于 (b) 的提示：*重抽样的中位数是靠近 $\hat m$ 的少数观测值之一，而这些值的间隔是随机的。
    :exlabel:`ex_mdl-statistics-median-se`
 
-1. [code] **Grids against Monte Carlo.** ●
-   :numref:`subsec_mdl-monte-carlo` compares exponents: with
-   $N$ evaluations in $d$ dimensions, a second-order grid has error of order
-   $N^{-2/d}$ and Monte Carlo of order $N^{-1/2}$. Test this comparison on
-   $f(\mathbf x)=\exp(-\|\mathbf x\|^2)$ over $[0,1]^d$, whose integral is
-   $\bigl(\tfrac{\sqrt\pi}{2}\operatorname{erf}(1)\bigr)^d$ by Fubini's product
-   rule (:numref:`sec_mdl-integral_calculus`).
-    1. Implement the midpoint rule on the full grid of $m^d$ cubes and the
-       Monte Carlo average :eqref:`eq_mdl-monte-carlo` over $N=m^d$ uniform
-       samples. For $d\in\{1,2,4,5,6\}$ and $N$ up to about $10^6$, plot the
-       relative error against $N$ on log-log axes, using for Monte Carlo the
-       root mean squared error over $20$ repetitions. Do the slopes match
-       the predicted exponents?
-    1. At $d=4$ the exponents tie. Which method is more accurate there?
-       What sets the constant in front of each rate, and how does each
-       constant change with $d$?
-    1. Both errors can be predicted. The midpoint sum of $f$ is a product of
-       one-dimensional midpoint sums. The root mean squared error of Monte
-       Carlo is $\mathrm{sd}\bigl(f(\mathbf U)\bigr)/\sqrt N$ by
-       :eqref:`eq_mdl-mc-variance`, for $\mathbf U$ uniform on $[0,1]^d$, and
-       the product rule factors $\mathbb{E}\bigl[f(\mathbf U)^2\bigr]$ into
-       one-dimensional integrals. Compute both predicted relative errors for
-       $d\in\{4,5,6\}$ at $N\approx 10^5$ and compare them with your
-       measurements. At which $d$ do the two methods break even? How reliably
-       do $20$ repetitions decide the comparison at that $d$?
+1. [code] **网格对阵蒙特卡洛。** ● :numref:`subsec_mdl-monte-carlo` 比较了指数：在 $d$ 维用 $N$ 次求值，二阶网格误差为 $N^{-2/d}$ 阶，蒙特卡洛为 $N^{-1/2}$ 阶。在 $f(\mathbf x)=\exp(-\|\mathbf x\|^2)$ 于 $[0,1]^d$ 上检验这一比较，其积分由富比尼乘积法则（:numref:`sec_mdl-integral_calculus`）为 $\bigl(\tfrac{\sqrt\pi}{2}\operatorname{erf}(1)\bigr)^d$。
+    1. 在 $m^d$ 个立方体的完整网格上实现中点规则，并对 $N=m^d$ 个均匀样本实现蒙特卡洛平均 :eqref:`eq_mdl-monte-carlo`。对 $d\in\{1,2,4,5,6\}$ 和 $N$ 至约 $10^6$，在对数–对数坐标轴上把相对误差对 $N$ 画出来，蒙特卡洛使用 $20$ 次重复的均方根误差。斜率与预测的指数吻合吗？
+    1. 在 $d=4$ 处指数打平。哪种方法在那里更精确？各速率前面的常数由什么决定，每个常数如何随 $d$ 变化？
+    1. 两种误差都可以预测。$f$ 的中点和是一维中点和的乘积。由 :eqref:`eq_mdl-mc-variance`，蒙特卡洛的均方根误差为 $\mathrm{sd}\bigl(f(\mathbf U)\bigr)/\sqrt N$，$\mathbf U$ 在 $[0,1]^d$ 上均匀，而乘积法则把 $\mathbb{E}\bigl[f(\mathbf U)^2\bigr]$ 分解为一维积分。对 $d\in\{4,5,6\}$ 在 $N\approx 10^5$ 处计算两个预测的相对误差，并与你的测量比较。在哪个 $d$ 处两法打平？在那个 $d$ 处，$20$ 次重复对比较的判定有多可靠？
    :exlabel:`ex_mdl-integral-calculus-grids-monte-carlo`
 
-1. [code] **Clustered test sets.** ● Evaluation sets often consist of
-   clusters of related items, such as several questions about one passage,
-   and the i.i.d. bootstrap then understates the standard error
-   :cite:`Miller.2024`. A test set has $G$ clusters of $m$ items each, its
-   expected accuracy is $\theta$, the correctness indicators of two items in
-   the same cluster have correlation $\rho$, and items in different clusters
-   are independent.
-    1. Show that the average of $m$ variables with common variance $v$ and
-       pairwise correlation $\rho$ has variance $v\bigl(1+(m-1)\rho\bigr)/m$,
-       and conclude that the accuracy $\hat\theta$ on the test set has
-       variance
+1. [code] **聚类的测试集。** ● 评估集往往由相关条目的簇组成，例如关于同一篇文章的几道题，此时 i.i.d. 自助法会低估标准误 :cite:`Miller.2024`。一个测试集有 $G$ 个簇、每簇 $m$ 个条目，其期望准确率为 $\theta$，同一簇中两个条目的答对示性变量相关系数为 $\rho$，不同簇的条目相互独立。
+    1. 证明具有公共方差 $v$、两两相关 $\rho$ 的 $m$ 个变量，其平均的方差为 $v\bigl(1+(m-1)\rho\bigr)/m$，并得出测试集上的准确率 $\hat\theta$ 的方差为
        $$\textrm{Var}(\hat\theta)=\frac{\theta(1-\theta)}{Gm}\bigl(1+(m-1)\rho\bigr).$$
-    1. Simulate $G=100$ and $m=20$, drawing a cluster accuracy
-       $\theta_g\sim\mathrm{Beta}(6.3,2.7)$ for each cluster and
-       conditionally independent items given $\theta_g$. These choices give
-       $\theta=0.7$ and $\rho=1/(6.3+2.7+1)=0.1$. Over $300$ test sets,
-       compare the standard deviation of $\hat\theta$ with the average
-       i.i.d. bootstrap standard error, which resamples items as in the
-       text's bootstrap of the accuracy, and with the average cluster
-       bootstrap standard error, which resamples whole clusters, using
-       $R=1{,}000$ resamples for each. By which factor does the i.i.d.
-       bootstrap understate the standard error? Compare the factor with
-       the prediction of (a).
+    1. 模拟 $G=100$、$m=20$，为每个簇抽取簇准确率 $\theta_g\sim\mathrm{Beta}(6.3,2.7)$，并在给定 $\theta_g$ 的条件下生成相互独立的条目。这些选择给出 $\theta=0.7$ 和 $\rho=1/(6.3+2.7+1)=0.1$。在 $300$ 个测试集上，比较 $\hat\theta$ 的标准差与平均 i.i.d. 自助法标准误（像正文中准确率的自助法那样逐条目重抽样，每个用 $R=1{,}000$ 次重抽样），以及平均簇自助法标准误（整簇重抽样）。i.i.d. 自助法把标准误低估了多少倍？把该倍数与 (a) 的预测比较。
    :exlabel:`ex_mdl-statistics-clustered`
 
-1. [code] **Stein's paradox.** ●● Observe $\mathbf x\sim\mathcal
-   N(\boldsymbol\theta,\mathbf I_d)$ and measure an estimator by its risk
-   $\mathbb{E}\|\hat{\boldsymbol\theta}-\boldsymbol\theta\|^2$, the MSE with
-   squares replaced by squared norms. The estimator $\mathbf x$ has risk $d$
-   for every $\boldsymbol\theta$. :citet:`James.Stein.1961` showed that for
-   $d\ge3$ the estimator
+1. [code] **斯坦因悖论。** ●● 观测 $\mathbf x\sim\mathcal
+   N(\boldsymbol\theta,\mathbf I_d)$，并用风险 $\mathbb{E}\|\hat{\boldsymbol\theta}-\boldsymbol\theta\|^2$（把平方换成范数平方的 MSE）来度量估计量。估计量 $\mathbf x$ 对每个 $\boldsymbol\theta$ 的风险为 $d$。:citet:`James.Stein.1961` 证明，对 $d\ge3$，估计量
    $$\hat{\boldsymbol\theta}_{\textrm{JS}}=\left(1-\frac{d-2}{\|\mathbf x\|^2}\right)\mathbf x$$
-   has smaller risk for every $\boldsymbol\theta$.
-    1. Prove Stein's lemma :cite:`Stein.1981`: if $z\sim\mathcal N(\theta,1)$
-       and $h$ is differentiable with $\mathbb{E}|h'(z)|<\infty$, then
-       $\mathbb{E}[(z-\theta)h(z)]=\mathbb{E}[h'(z)]$. Integrate by parts.
-    1. For an estimator $\mathbf x+\mathbf g(\mathbf x)$ with $\mathbf g$
-       weakly differentiable (here: differentiable away from the origin,
-       with $\mathbb{E}\|\mathbf g(\mathbf x)\|^2<\infty$), show that its
-       risk is
+   对每个 $\boldsymbol\theta$ 的风险都更小。
+    1. 证明斯坦因引理 :cite:`Stein.1981`：若 $z\sim\mathcal N(\theta,1)$，$h$ 可微且 $\mathbb{E}|h'(z)|<\infty$，则 $\mathbb{E}[(z-\theta)h(z)]=\mathbb{E}[h'(z)]$。用分部积分。
+    1. 对估计量 $\mathbf x+\mathbf g(\mathbf x)$，其中 $\mathbf g$ 弱可微（这里指：在原点之外可微，且 $\mathbb{E}\|\mathbf g(\mathbf x)\|^2<\infty$），证明其风险为
        $$d+\mathbb{E}\|\mathbf g(\mathbf x)\|^2+2\sum_{i=1}^d\mathbb{E}\left[\frac{\partial g_i}{\partial x_i}(\mathbf x)\right].$$
-       Use this identity to show that
-       $\hat{\boldsymbol\theta}_{\textrm{JS}}$ has risk
-       $d-(d-2)^2\,\mathbb{E}\bigl[1/\|\mathbf x\|^2\bigr]$. Where does the
-       argument need $d\ge3$?
-    1. Simulate the risks of $\mathbf x$, of
-       $\hat{\boldsymbol\theta}_{\textrm{JS}}$, and of the positive-part
-       estimator $\max\bigl(0,1-(d-2)/\|\mathbf x\|^2\bigr)\mathbf x$ for
-       $d=10$ and $\|\boldsymbol\theta\|\in\{0,1,2,5,10,20\}$, and plot them
-       against $\|\boldsymbol\theta\|$.
-    1. Write the optimal factor $c^\star$ for $c\,\mathbf x$ in $d$
-       dimensions, the analogue of the text's $c^\star$. Which function of
-       the data replaces the unknown quantity in
-       $\hat{\boldsymbol\theta}_{\textrm{JS}}$, and why does this substitute
-       become accurate as $d$ grows? Compare with exercise
-       :exref:`ex_mdl-statistics-shrinking-mean`c.
+       利用这个恒等式证明 $\hat{\boldsymbol\theta}_{\textrm{JS}}$ 的风险为 $d-(d-2)^2\,\mathbb{E}\bigl[1/\|\mathbf x\|^2\bigr]$。论证在哪里需要 $d\ge3$？
+    1. 对 $d=10$ 和 $\|\boldsymbol\theta\|\in\{0,1,2,5,10,20\}$，模拟 $\mathbf x$、$\hat{\boldsymbol\theta}_{\textrm{JS}}$ 和正部估计量 $\max\bigl(0,1-(d-2)/\|\mathbf x\|^2\bigr)\mathbf x$ 的风险，并把它们对 $\|\boldsymbol\theta\|$ 画出来。
+    1. 写出 $d$ 维中 $c\,\mathbf x$ 的最优因子 $c^\star$，即正文 $c^\star$ 的对应物。数据的哪个函数替换了 $\hat{\boldsymbol\theta}_{\textrm{JS}}$ 中的未知量，为什么这个替代随 $d$ 增大而变准？与习题 :exref:`ex_mdl-statistics-shrinking-mean`c 比较。
    :exlabel:`ex_mdl-statistics-stein`
 
-1. [extended] **Peeking at a running test.** ●● An A/B test, or an
-   evaluation during training, is often watched while the data arrive and
-   stopped as soon as the result looks significant
-   :cite:`Johari.Koomen.Pekelis.ea.2017`. Let $x_1,x_2,\ldots$ be i.i.d.
-   $\mathcal N(\mu,1)$, let $H_0\!:\mu=0$, and let $S_n=\sum_{i\le n}x_i$.
-   The $z$-test at time $n$ rejects when $|S_n|/\sqrt n\ge1.96$.
-    1. Simulate $4{,}000$ runs of length $N=10{,}000$ under $H_0$. Estimate
-       the probability that at least one of $K$ equally spaced looks rejects,
-       for $K\in\{1,2,5,10,100,1000,10000\}$. The law of the iterated
-       logarithm implies that this probability tends to one as monitoring
-       continues indefinitely. How fast does it grow in your table?
-    1. Put the prior $\mathcal N(0,\tau^2)$ on $\mu$ and define the mixture
-       likelihood ratio
+1. [extended] **窥视进行中的检验。** ●● A/B 测试或训练期间的评估常常边来边看，一旦结果显得显著就停止 :cite:`Johari.Koomen.Pekelis.ea.2017`。设 $x_1,x_2,\ldots$ i.i.d. $\mathcal N(\mu,1)$，$H_0\!:\mu=0$，$S_n=\sum_{i\le n}x_i$。时刻 $n$ 的 $z$ 检验在 $|S_n|/\sqrt n\ge1.96$ 时拒绝。
+    1. 在 $H_0$ 下模拟 $4{,}000$ 次长度 $N=10{,}000$ 的运行。估计 $K$ 个等间隔查看中至少一个拒绝的概率，$K\in\{1,2,5,10,100,1000,10000\}$。迭代对数定律意味着随着监视无限继续，这一概率趋于 1。在你的表格中它增长得多快？
+    1. 给 $\mu$ 放上先验 $\mathcal N(0,\tau^2)$ 并定义混合似然比
        $$\Lambda_n=\int\prod_{i=1}^n\frac{p(x_i\mid\mu)}{p(x_i\mid0)}\,\mathcal N(\mu;0,\tau^2)\,d\mu.$$
-       Show that
-       $\Lambda_n=(1+n\tau^2)^{-1/2}\exp\bigl(\tau^2S_n^2/(2(1+n\tau^2))\bigr)$,
-       and that under $H_0$ it is a martingale:
-       $\mathbb{E}[\Lambda_{n+1}\mid x_1,\ldots,x_n]=\Lambda_n$.
-    1. Ville's inequality, which we take on faith, states that a nonnegative
-       martingale with $\Lambda_0=1$ satisfies
-       $P(\sup_n\Lambda_n\ge1/\alpha)\le\alpha$. Conclude that rejecting at
-       the first $n$ with $\Lambda_n\ge1/\alpha$ has type I error at most
-       $\alpha$, however often the data are inspected. Derive the rejection
-       boundary for $|S_n|$, and compare its growth in $n$ with that of the
-       fixed boundary $1.96\sqrt n$.
-    1. Check the type I error of the sequential test by simulation for
-       $\tau^2\in\{0.01,0.1,1\}$. Then set $\mu=0.2$, and take the
-       fixed-sample $z$-test whose $n$ follows from
-       :eqref:`eq_mdl-power-sample-size` for power $0.8$ as the reference.
-       For each of the three values of $\tau^2$, report the power of the
-       sequential test by that $n$, its median stopping time, and its power
-       by $N$. How does the choice of $\tau^2$ affect these numbers? What
-       does a test that is valid at every look give up, and what does it gain?
+       证明 $\Lambda_n=(1+n\tau^2)^{-1/2}\exp\bigl(\tau^2S_n^2/(2(1+n\tau^2))\bigr)$，且在 $H_0$ 下它是鞅：$\mathbb{E}[\Lambda_{n+1}\mid x_1,\ldots,x_n]=\Lambda_n$。
+    1. 维尔不等式（我们不加证明地采用）指出，满足 $\Lambda_0=1$ 的非负鞅满足 $P(\sup_n\Lambda_n\ge1/\alpha)\le\alpha$。由此得出，在第一个 $\Lambda_n\ge1/\alpha$ 的 $n$ 处拒绝的第一类错误至多为 $\alpha$，无论查看数据多频繁。推导 $|S_n|$ 的拒绝边界，并把它的增长与固定边界 $1.96\sqrt n$ 比较。
+    1. 对 $\tau^2\in\{0.01,0.1,1\}$ 用模拟检验序贯检验的第一类错误。然后设 $\mu=0.2$，取其 $n$ 由 :eqref:`eq_mdl-power-sample-size` 在功效 $0.8$ 下得出的固定样本 $z$ 检验作为参照。对三个 $\tau^2$ 值的每一个，报告序贯检验按该 $n$ 的功效、其中位停止时间，以及按 $N$ 的功效。$\tau^2$ 的选择如何影响这些数字？在每次查看处都有效的检验放弃了什么，又得到了什么？
    :exlabel:`ex_mdl-statistics-peeking`
 
 :begin_tab:`mxnet`
@@ -1726,17 +808,17 @@ for clustered test sets.
 ::: {.cover}
 [Dive into Deep Learning · §36.5]{.kicker}
 
-Point Estimation, Hypothesis Testing, Confidence Intervals, and the Bootstrap<br>**sampling distributions · bias–variance triangle · Monte Carlo · permutation & $z$-tests · statistical power · confidence intervals · bootstrap**
+点估计、假设检验、置信区间与自助法<br>**sampling distributions · bias–variance triangle · Monte Carlo · permutation & $z$-tests · statistical power · confidence intervals · bootstrap**
 :::
 :::
 
-::: {.slide title="Is 921/1,000 Truly Better Than 912/1,000?"}
+::: {.slide title="921/1,000 真的优于 912/1,000 吗？"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The 1,000-question test set:** Classifier A scores $912/1000$ ($91.2\%$) and Classifier B scores $921/1000$ ($92.1\%$), with single-model standard error $\mathrm{se} \approx 0.90\%$.
-- **Unpaired vs. paired comparison:** Treated as two independent test sets, the $+0.9\%$ gap is buried inside $\mathrm{se} = 1.24\%$; pairing on the *same* questions cancels shared item difficulty, and for a $90\%$ vs. $91\%$ pair that disagrees on $4\%$ of questions it cuts required labels about $9\times$.
+- **1,000 道题的测试集：** 分类器 A 得分 $912/1000$（$91.2\%$），分类器 B 得分 $921/1000$（$92.1\%$），单模型标准误 $\mathrm{se} \approx 0.90\%$。
+- **非配对对阵配对比较：** 视为两个独立的测试集时，$+0.9\%$ 的差距淹没在 $\mathrm{se} = 1.24\%$ 之中；在*相同*题目上配对可抵消共享的题目难度，而对一对在 $4\%$ 的题上不一致的 $90\%$ 对 $91\%$ 模型，它把所需标注量削减约 $9\times$。
 :::
 
 ::: {.col .fig .big}
@@ -1745,34 +827,34 @@ Point Estimation, Hypothesis Testing, Confidence Intervals, and the Bootstrap<br
 :::
 :::
 
-::: {.slide title="Estimators and Their Sampling Distribution"}
+::: {.slide title="估计量及其抽样分布"}
 [Fluctuations Across Hypothetical Datasets]{.kicker}
 
-An **estimator** $\hat{\theta}_n = T(x_1, \dots, x_n)$ is any rule that maps a random sample of size $n$ to a parameter estimate. Its distribution across repeated draws of the entire dataset is its **sampling distribution**:
+**估计量** $\hat{\theta}_n = T(x_1, \dots, x_n)$ 是把容量为 $n$ 的随机样本映射为参数估计的任何规则。它在整份数据的重复抽取中的分布就是它的**抽样分布**：
 
-- **Test accuracy as a sample proportion:** Let $x_i \in \{0, 1\}$ indicate whether question $i$ is answered correctly ($x_i \stackrel{\text{i.i.d.}}{\sim} \mathrm{Bernoulli}(\theta)$). The sample accuracy $\hat{\theta}_n = \frac{1}{n}\sum_{i=1}^n x_i$ has exact moments:
+- **作为样本比例的测试准确率：** 令 $x_i \in \{0, 1\}$ 示性第 $i$ 题是否答对（$x_i \stackrel{\text{i.i.d.}}{\sim} \mathrm{Bernoulli}(\theta)$）。样本准确率 $\hat{\theta}_n = \frac{1}{n}\sum_{i=1}^n x_i$ 有精确矩：
   $$\mathbb{E}[\hat{\theta}_n] = \theta, \qquad \mathrm{Var}(\hat{\theta}_n) = \frac{\theta(1 - \theta)}{n}, \qquad \mathrm{se}(\hat{\theta}_n) = \sqrt{\frac{\theta(1 - \theta)}{n}}$$
-- Simulating $10{,}000$ independent test sets of size $n = 1{,}000$ at true accuracy $\theta = 0.912$:
+- 在真实准确率 $\theta = 0.912$ 处模拟 $10{,}000$ 个容量 $n = 1{,}000$ 的独立测试集：
 
 @!statistics-estimator-metrics
 
 ::: {.d2l-note}
-**The fundamental mental model of frequentist statistics:** We actually observe only *one* test set, but we evaluate the trustworthiness of our rule by analyzing how it scatters across the $10{,}000$ hypothetical test sets we did not draw.
+**频率派统计的根本心智模型：** 我们实际只观测到*一个*测试集，但通过分析规则在我们没有抽到的 $10{,}000$ 个假想测试集之间如何散射，来评估该规则的可信度。
 :::
 :::
 
-::: {.slide title="Bias and Standard Error: Offset vs. Scatter"}
+::: {.slide title="偏差与标准误：偏移对阵散射"}
 [Two Distinct Modes of Estimation Error]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Bias (systematic offset of the center from $\theta$):**
+- **偏差（中心相对 $\theta$ 的系统性偏移）：**
   $$\mathrm{Bias}(\hat{\theta}_n) = \mathbb{E}[\hat{\theta}_n] - \theta \quad (\text{unbiased if } \mathrm{Bias} = 0\ \forall\theta)$$
-- **Variance & Standard Error (width around $\mathbb{E}[\hat{\theta}_n]$):**
+- **方差与标准误（围绕 $\mathbb{E}[\hat{\theta}_n]$ 的宽度）：**
   $$\mathrm{Var}(\hat{\theta}_n) = \mathbb{E}\Bigl[\bigl(\hat{\theta}_n - \mathbb{E}[\hat{\theta}_n]\bigr)^2\Bigr], \quad \mathrm{se}(\hat{\theta}_n) = \sqrt{\mathrm{Var}(\hat{\theta}_n)}$$
-- **Benchmark ($n = 30$ draws from $\mathcal{N}(1, 16)$):**
-  - Sample mean $\bar{x}$: $\mathrm{Bias} = 0$, $\mathrm{se} = 4/\sqrt{30} \approx 0.73$.
-  - Shrunk mean $0.65\,\bar{x}$: $\mathrm{Bias} = -0.35$, $\mathrm{se} = 0.65(0.73) \approx 0.47$.
+- **基准（来自 $\mathcal{N}(1, 16)$ 的 $n = 30$ 次抽取）：**
+  - 样本均值 $\bar{x}$：$\mathrm{Bias} = 0$，$\mathrm{se} = 4/\sqrt{30} \approx 0.73$。
+  - 收缩均值 $0.65\,\bar{x}$：$\mathrm{Bias} = -0.35$，$\mathrm{se} = 0.65(0.73) \approx 0.47$。
 :::
 
 ::: {.col .fig}
@@ -1781,15 +863,15 @@ An **estimator** $\hat{\theta}_n = T(x_1, \dots, x_n)$ is any rule that maps a r
 :::
 :::
 
-::: {.slide title="Why Dividing by n Underestimates Variance"}
+::: {.slide title="为什么除以 n 会低估方差"}
 [Bessel's n − 1 Correction & Degrees of Freedom]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}\!\left[\sum_{i=1}^n (x_i - \bar{x})^2\right] = n\sigma^2 - n\,\mathrm{Var}(\bar{x}) = (n - 1)\sigma^2$$
 
-- **Why $\bar{x}$ shrinks residuals:** The sample mean $\bar{x}$ minimizes $\sum_i (x_i - c)^2$ for the sample in hand, making $\sum_i (x_i - \bar{x})^2$ smaller than $\sum_i (x_i - \mu)^2$ by exactly $n(\bar{x} - \mu)^2$.
-- **Bessel's correction (`ddof=1`):** Dividing by $n - 1$ degrees of freedom makes $s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$ unbiased ($\mathbb{E}[s^2] = \sigma^2$).
+- **为什么 $\bar{x}$ 会缩小残差：** 样本均值 $\bar{x}$ 使手头样本的 $\sum_i (x_i - c)^2$ 最小，使 $\sum_i (x_i - \bar{x})^2$ 恰好比 $\sum_i (x_i - \mu)^2$ 小 $n(\bar{x} - \mu)^2$。
+- **贝塞尔校正（`ddof=1`）：** 除以 $n - 1$ 个自由度使 $s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$ 无偏（$\mathbb{E}[s^2] = \sigma^2$）。
 :::
 
 ::: {.col .fig}
@@ -1798,16 +880,16 @@ $$\mathbb{E}\!\left[\sum_{i=1}^n (x_i - \bar{x})^2\right] = n\sigma^2 - n\,\math
 :::
 :::
 
-::: {.slide title="The Bias–Variance Decomposition as Pythagoras"}
+::: {.slide title="作为毕达哥拉斯定理的偏差–方差分解"}
 [Orthogonal Error Decomposition]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mean Squared Error (MSE)** measures total squared distance to the truth $\theta$:
+- **均方误差（MSE）** 度量到真值 $\theta$ 的总平方距离：
   $$\mathrm{MSE}(\hat{\theta}_n) = \mathbb{E}\bigl[(\hat{\theta}_n - \theta)^2\bigr] = \mathrm{Bias}(\hat{\theta}_n)^2 + \mathrm{Var}(\hat{\theta}_n)$$
-- **Proof & geometry:** Set $m = \mathbb{E}[\hat{\theta}_n]$ and split $\hat{\theta}_n - \theta = (\hat{\theta}_n - m) + (m - \theta)$. Under the inner product $\langle U, V \rangle = \mathbb{E}[UV]$, the zero-mean fluctuation $\hat{\theta}_n - m$ is orthogonal to the constant bias $m - \theta$:
+- **证明与几何：** 设 $m = \mathbb{E}[\hat{\theta}_n]$ 并拆分 $\hat{\theta}_n - \theta = (\hat{\theta}_n - m) + (m - \theta)$。在内积 $\langle U, V \rangle = \mathbb{E}[UV]$ 下，零均值涨落 $\hat{\theta}_n - m$ 与常偏差 $m - \theta$ 正交：
   $$\mathbb{E}\bigl[(\hat{\theta}_n - m)(m - \theta)\bigr] = (m - \theta)\,\underbrace{\mathbb{E}[\hat{\theta}_n - m]}_{0} = 0$$
-- **Pythagorean hypotenuse:** $\sqrt{\mathrm{MSE}} = \sqrt{\mathrm{Bias}^2 + \mathrm{se}^2}$ ($0.65\bar{x}$ has hypotenuse $0.59 < 0.73$).
+- **毕达哥拉斯斜边：** $\sqrt{\mathrm{MSE}} = \sqrt{\mathrm{Bias}^2 + \mathrm{se}^2}$（$0.65\bar{x}$ 的斜边为 $0.59 < 0.73$）。
 :::
 
 ::: {.col .fig}
@@ -1816,28 +898,28 @@ $$\mathbb{E}\!\left[\sum_{i=1}^n (x_i - \bar{x})^2\right] = n\sigma^2 - n\,\math
 :::
 :::
 
-::: {.slide title="Empirical Ranking: Biased Shrinkage Beats Unbiased"}
+::: {.slide title="经验排序：有偏的收缩胜过无偏"}
 [Unbiased Does Not Mean Accurate]{.kicker}
 
-Comparing the sample mean $\bar{x}$, the shrunk mean $0.65\,\bar{x}$, and the sample median across $10{,}000$ datasets of $n = 30$ draws from $\mathcal{N}(1, 16)$:
+把样本均值 $\bar{x}$、收缩均值 $0.65\,\bar{x}$ 和样本中位数在来自 $\mathcal{N}(1, 16)$ 的 $10{,}000$ 个 $n = 30$ 抽取的数据集上比较：
 
 @!statistics-verify-decomposition
 
 ::: {.d2l-note .rule}
-**Relative efficiency of the median vs. the mean:** For Gaussian data, the sample median is unbiased by symmetry, but its asymptotic variance is $\frac{\pi}{2}\frac{\sigma^2}{n} \approx 1.57\frac{\sigma^2}{n}$ ($0.80$ vs. $0.53$ at $n=30$), giving it an efficiency of $2/\pi \approx 64\%$.
+**中位数相对均值的效率：** 对高斯数据，样本中位数由对称性无偏，但其渐近方差为 $\frac{\pi}{2}\frac{\sigma^2}{n} \approx 1.57\frac{\sigma^2}{n}$（$n=30$ 时 $0.80$ 对 $0.53$），其有效性为 $2/\pi \approx 64\%$。
 :::
 :::
 
-::: {.slide title="Optimal Shrinkage and the Bias–Variance Trade-Off"}
+::: {.slide title="最优收缩与偏差–方差权衡"}
 [Regularization in Miniature]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For the shrunk estimator $c\,\bar{x}$ ($0 < c < 1$), MSE is a sum of two parabolas in $c$:
+- 对收缩估计量 $c\,\bar{x}$（$0 < c < 1$），MSE 是 $c$ 的两条抛物线之和：
   $$\mathrm{MSE}(c) = (1 - c)^2\theta^2 + c^2\frac{\sigma^2}{n}$$
-- Setting $\frac{d}{dc}\mathrm{MSE}(c) = 0$ yields the optimal shrinkage:
+- 令 $\frac{d}{dc}\mathrm{MSE}(c) = 0$ 得到最优收缩：
   $$c^\star = \frac{\theta^2}{\theta^2 + \sigma^2/n} < 1, \quad \mathrm{MSE}(c^\star) = \frac{\theta^2\,\sigma^2/n}{\theta^2 + \sigma^2/n} < \frac{\sigma^2}{n}$$
-- **The catch:** $c^\star$ depends on unknown $\theta$ (at $\theta=1$, $c^\star \approx 0.65$ gives $\mathrm{MSE} = 0.35$; if $\theta=10$, $c=0.65$ gives $\mathrm{MSE} = 12.5 \gg 0.53$). In $d \ge 3$ dimensions, data-driven **James–Stein shrinkage** $\left(1 - \frac{d-2}{\|\mathbf{x}\|^2}\right)\mathbf{x}$ beats $\mathbf{x}$ for *every* $\boldsymbol{\theta}$.
+- **陷阱：** $c^\star$ 依赖未知的 $\theta$（$\theta=1$ 时，$c^\star \approx 0.65$ 给出 $\mathrm{MSE} = 0.35$；若 $\theta=10$，$c=0.65$ 给出 $\mathrm{MSE} = 12.5 \gg 0.53$）。在 $d \ge 3$ 维中，由数据驱动的 **James–Stein 收缩** $\left(1 - \frac{d-2}{\|\mathbf{x}\|^2}\right)\mathbf{x}$ 对*每一个* $\boldsymbol{\theta}$ 都胜过 $\mathbf{x}$。
 :::
 
 ::: {.col .fig}
@@ -1846,29 +928,29 @@ Comparing the sample mean $\bar{x}$, the shrunk mean $0.65\,\bar{x}$, and the sa
 :::
 :::
 
-::: {.slide title="Consistency and the Weak Law of Large Numbers"}
+::: {.slide title="一致性与弱大数定律"}
 [Asymptotic Convergence as n → ∞]{.kicker}
 
-An estimator $\hat{\theta}_n$ is **consistent** ($\hat{\theta}_n \xrightarrow{P} \theta$) if $P(|\hat{\theta}_n - \theta| > \varepsilon) \to 0$ as $n \to \infty$ for every tolerance $\varepsilon > 0$. Applying Markov's inequality to $(\hat{\theta}_n - \theta)^2 > \varepsilon^2$ links consistency directly to MSE:
+估计量 $\hat{\theta}_n$ 是**一致的**（$\hat{\theta}_n \xrightarrow{P} \theta$），若对每个容差 $\varepsilon > 0$，当 $n \to \infty$ 时 $P(|\hat{\theta}_n - \theta| > \varepsilon) \to 0$。把马尔可夫不等式应用于 $(\hat{\theta}_n - \theta)^2 > \varepsilon^2$，把一致性与 MSE 直接联系起来：
 
 $$P\bigl(|\hat{\theta}_n - \theta| > \varepsilon\bigr) \le \frac{\mathrm{MSE}(\hat{\theta}_n)}{\varepsilon^2} = \frac{\mathrm{Bias}(\hat{\theta}_n)^2 + \mathrm{Var}(\hat{\theta}_n)}{\varepsilon^2}$$
 
-- **Sufficient condition for consistency:** If $\mathrm{Bias}(\hat{\theta}_n) \to 0$ and $\mathrm{Var}(\hat{\theta}_n) \to 0$ as $n \to \infty$, then $\hat{\theta}_n \xrightarrow{P} \theta$.
-  - *Consistent despite finite-$n$ bias:* Plug-in variance $s_0^2 = \frac{n-1}{n}s^2$ has bias $-\sigma^2/n \to 0$ and variance $O(1/n) \to 0$.
-  - *Inconsistent despite zero bias:* First observation $\hat{\theta}_n = x_1$ has $\mathrm{Bias} = 0$ but $\mathrm{Var} = \sigma^2 \not\to 0$.
-- **Proposition (Weak Law of Large Numbers):** For i.i.d. $x_1, \dots, x_n$ with mean $\mu$ and variance $\sigma^2 < \infty$, $\bar{x}_n$ has $\mathrm{Bias} = 0$ and $\mathrm{Var}(\bar{x}_n) = \sigma^2/n$, so
+- **一致性的充分条件：** 若当 $n \to \infty$ 时 $\mathrm{Bias}(\hat{\theta}_n) \to 0$ 且 $\mathrm{Var}(\hat{\theta}_n) \to 0$，则 $\hat{\theta}_n \xrightarrow{P} \theta$。
+  - *尽管有限 $n$ 有偏仍一致：* 代入方差 $s_0^2 = \frac{n-1}{n}s^2$ 的偏差 $-\sigma^2/n \to 0$，方差 $O(1/n) \to 0$。
+  - *尽管零偏差仍不一致：* 第一条观测 $\hat{\theta}_n = x_1$ 的 $\mathrm{Bias} = 0$ 但 $\mathrm{Var} = \sigma^2 \not\to 0$。
+- **命题（弱大数定律）：** 对均值为 $\mu$、方差 $\sigma^2 < \infty$ 的 i.i.d. $x_1, \dots, x_n$，$\bar{x}_n$ 的 $\mathrm{Bias} = 0$ 且 $\mathrm{Var}(\bar{x}_n) = \sigma^2/n$，故
   $$P\bigl(|\bar{x}_n - \mu| > \varepsilon\bigr) \le \frac{\sigma^2}{n\,\varepsilon^2} \xrightarrow{n \to \infty} 0 \implies \bar{x}_n \xrightarrow{P} \mu$$
 :::
 
-::: {.slide title="Monte Carlo Estimation vs. Deterministic Grids"}
+::: {.slide title="蒙特卡洛估计对阵确定性网格"}
 [Beating the Curse of Dimensionality]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\hat{I}_N = \frac{1}{N}\sum_{i=1}^N g(\mathbf{x}_i), \qquad \mathrm{RMSE}(\hat{I}_N) = \frac{\sigma}{\sqrt{N}} = O\bigl(N^{-1/2}\bigr)$$
 
-- **Curse of dimensionality on grids:** A second-order midpoint grid of $N = \epsilon^{-d}$ points has error $O(\epsilon^2) = O(N^{-2/d})$, collapsing in high dimensions.
-- **Dimension-free Monte Carlo:** Averaging $N$ i.i.d. draws converges at $\sigma N^{-1/2}$ in *every* dimension $d$, tying midpoint grids at $d = 4$ and winning for all $d > 4$.
+- **网格上的维数灾难：** $N = \epsilon^{-d}$ 个点的二阶中点网格误差为 $O(\epsilon^2) = O(N^{-2/d})$，在高维中崩溃。
+- **与维数无关的蒙特卡洛：** $N$ 个 i.i.d. 抽取的平均在*每个*维度 $d$ 都以 $\sigma N^{-1/2}$ 收敛，在 $d = 4$ 与中点网格打平，并对所有 $d > 4$ 获胜。
 :::
 
 ::: {.col .fig}
@@ -1877,15 +959,15 @@ $$\hat{I}_N = \frac{1}{N}\sum_{i=1}^N g(\mathbf{x}_i), \qquad \mathrm{RMSE}(\hat
 :::
 :::
 
-::: {.slide title="Monte Carlo Convergence: Single Run vs. RMS Error"}
+::: {.slide title="蒙特卡洛收敛：单次运行对阵 RMS 误差"}
 [Empirical Verification of σ / √n]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Estimating $\int_0^1 e^{-x^2}\,dx = \mathbb{E}[e^{-U^2}] = \frac{\sqrt{\pi}}{2}\mathrm{erf}(1) \approx 0.746824$ with $U \sim \mathrm{Unif}(0, 1)$ ($\sigma = \mathrm{sd}(e^{-U^2}) \approx 0.201$):
-  - $n = 10^2$: $\sigma/\sqrt{n} \approx 2.0 \times 10^{-2}$
-  - $n = 10^4$: $\sigma/\sqrt{n} \approx 2.0 \times 10^{-3}$
-- **Single run vs. ensemble RMS:** A single running average wanders and dips sharply whenever its error crosses zero, whereas the root-mean-square error over $200$ independent runs locks onto the theoretical $\sigma/\sqrt{n}$ line of slope $-1/2$ across four orders of magnitude.
+- 估计 $\int_0^1 e^{-x^2}\,dx = \mathbb{E}[e^{-U^2}] = \frac{\sqrt{\pi}}{2}\mathrm{erf}(1) \approx 0.746824$，其中 $U \sim \mathrm{Unif}(0, 1)$（$\sigma = \mathrm{sd}(e^{-U^2}) \approx 0.201$）：
+  - $n = 10^2$：$\sigma/\sqrt{n} \approx 2.0 \times 10^{-2}$
+  - $n = 10^4$：$\sigma/\sqrt{n} \approx 2.0 \times 10^{-3}$
+- **单次运行对阵集合 RMS：** 单条滚动平均会徘徊，且每当误差穿过零时急剧下探，而 $200$ 次独立运行的均方根误差在四个数量级上锁定理论 $\sigma/\sqrt{n}$ 线，斜率 $-1/2$。
 :::
 
 ::: {.col .fig}
@@ -1894,16 +976,16 @@ $$\hat{I}_N = \frac{1}{N}\sum_{i=1}^N g(\mathbf{x}_i), \qquad \mathrm{RMSE}(\hat
 :::
 :::
 
-::: {.slide title="Hypothesis Testing: Null Distribution & p-Values"}
+::: {.slide title="假设检验：零分布与 p 值"}
 [Comparing Models Across Random Seeds]{.kicker}
 
-Suppose we train Model A and Model B across $k = 20$ random seeds each (seed standard deviation $\sigma = 1.0\%$, true improvement $\mu_B - \mu_A = +0.8\%$). Can we tell from the $40$ numbers that Model B is better?
+设我们对模型 A 和模型 B 各训练 $k = 20$ 个随机种子（种子标准差 $\sigma = 1.0\%$，真实提升 $\mu_B - \mu_A = +0.8\%$）。仅凭这 $40$ 个数字，我们能看出模型 B 更好吗？
 
 ::: {.cols .vc}
 ::: {.col}
-- **Null hypothesis ($H_0$):** Both sets of accuracies come from the same distribution ($\mu_A = \mu_B$).
-- **Alternative hypothesis ($H_A$):** The distributions differ ($\mu_A \ne \mu_B$).
-- **Permutation test (Fisher, 1935):** Under $H_0$, the group labels `"A"` and `"B"` are meaningless. Pool all $40$ scores, shuffle them into two groups of $20$ across $R$ permutations, and compute the two-sided **$p$-value**:
+- **原假设（$H_0$）：** 两列准确率来自同一分布（$\mu_A = \mu_B$）。
+- **备择假设（$H_A$）：** 分布不同（$\mu_A \ne \mu_B$）。
+- **置换检验（Fisher, 1935）：** 在 $H_0$ 下，分组标签 `"A"` 和 `"B"` 毫无意义。把全部 $40$ 个得分合并，跨 $R$ 次置换把它们打乱成两组各 $20$ 个，并计算双侧**$p$ 值**：
   $$p = \frac{1 + \#\bigl\{r : |\text{gap}_r| \ge |\text{gap}_{\text{obs}}|\bigr\}}{R + 1}$$
 :::
 
@@ -1913,31 +995,31 @@ Suppose we train Model A and Model B across $k = 20$ random seeds each (seed sta
 :::
 :::
 
-::: {.slide title="Vectorized Permutation Testing in Code"}
+::: {.slide title="代码中的向量化置换检验"}
 [Distribution-Free Model Comparison]{.kicker}
 
-Vectorizing $R$ random relabelings of the pooled accuracies and testing $k = 20$ seeds per model:
+对合并后的准确率向量化 $R$ 次随机重贴标签，并检验每模型 $k = 20$ 个种子：
 
 @mdl-statistics-the-permutation-test-1
 
 @!statistics-permutation-test
 
 ::: {.d2l-note}
-**Why $+1$ in the numerator and denominator matters:** Treating the observed labeling as one of $R + 1$ exchangeable orderings under $H_0$ ensures the observed gap's rank is uniform on $\{1, \dots, R+1\}$, guaranteeing $P_{H_0}(p \le \alpha) \le \alpha$.
+**分子分母中的 $+1$ 为何重要：** 把观测到的标签安排当作 $H_0$ 下 $R + 1$ 个可交换安排之一，保证观测差距的名次在 $\{1, \dots, R+1\}$ 上均匀，从而保证 $P_{H_0}(p \le \alpha) \le \alpha$。
 :::
 :::
 
-::: {.slide title="The Parametric z-Test and Rejection Regions"}
+::: {.slide title="参数化 z 检验与拒绝域"}
 [Closed-Form Hypothesis Testing]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For $x_1, \dots, x_n \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(\mu, \sigma^2)$ with known $\sigma$, testing $H_0 : \mu = 0$ uses the standardized statistic:
+- 对已知 $\sigma$ 的 $x_1, \dots, x_n \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(\mu, \sigma^2)$，检验 $H_0 : \mu = 0$ 使用标准化统计量：
   $$T = \frac{\bar{x}}{\sigma / \sqrt{n}} = \frac{\sqrt{n}\,\bar{x}}{\sigma} \;\underset{H_0}{\sim}\; \mathcal{N}(0, 1)$$
-- **Two-sided $p$-value and critical threshold:**
+- **双侧 $p$ 值与临界阈值：**
   $$p = 2\bigl(1 - \Phi(|T|)\bigr) \le \alpha \iff |T| \ge z_{1 - \alpha/2}$$
-  At $\alpha = 0.05$, $z_{0.975} \approx 1.96$: we reject $H_0$ whenever $\bar{x}$ falls more than $1.96$ standard errors from $0$.
-- **Two-sample seed comparison:** $T = \frac{\bar{x}_B - \bar{x}_A}{\sigma\sqrt{2/k}}$ has $\mathrm{se} = 0.01\sqrt{2/20} \approx 0.00316$ ($+0.008$ is $2.53\,\mathrm{se}$).
+  在 $\alpha = 0.05$ 时，$z_{0.975} \approx 1.96$：只要 $\bar{x}$ 偏离 $0$ 超过 $1.96$ 个标准误，我们就拒绝 $H_0$。
+- **两样本种子比较：** $T = \frac{\bar{x}_B - \bar{x}_A}{\sigma\sqrt{2/k}}$ 有 $\mathrm{se} = 0.01\sqrt{2/20} \approx 0.00316$（$+0.008$ 为 $2.53\,\mathrm{se}$）。
 :::
 
 ::: {.col .fig}
@@ -1946,18 +1028,18 @@ Vectorizing $R$ random relabelings of the pooled accuracies and testing $k = 20$
 :::
 :::
 
-::: {.slide title="Type I Error, Type II Error, and Statistical Power"}
+::: {.slide title="第一类错误、第二类错误与统计功效"}
 [The 2×2 Decision Matrix of an Experiment]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Type I error (false positive, rate $\alpha$):** Rejecting $H_0$ when $H_0$ is true (claiming a bogus improvement).
-- **Type II error (false negative, rate $\beta$):** Failing to reject $H_0$ when $H_A$ is true (missing a real gain).
-- **Statistical power ($1 - \beta$):** Probability of detecting a true effect of size $\delta$:
+- **第一类错误（假阳性，率 $\alpha$）：** 在 $H_0$ 为真时拒绝 $H_0$（宣称虚假的提升）。
+- **第二类错误（假阴性，率 $\beta$）：** 在 $H_A$ 为真时未能拒绝 $H_0$（错过真实的收益）。
+- **统计功效（$1 - \beta$）：** 检测出大小为 $\delta$ 的真实效应的概率：
   $$1 - \beta = P(\text{reject } H_0 \mid H_A \text{ true})$$
-- **Two classic $p$-value fallacies to avoid:**
-  1. $p$ is $P(\text{data this extreme} \mid H_0)$, **not** $P(H_0 \mid \text{data})$.
-  2. $p > 0.05$ does **not** prove $H_0$ is true: an underpowered test ($k = 5$ seeds) routinely misses real gains.
+- **要避免的两个经典 $p$ 值谬误：**
+  1. $p$ 是 $P(\text{data this extreme} \mid H_0)$，**不是** $P(H_0 \mid \text{data})$。
+  2. $p > 0.05$ **并不**证明 $H_0$ 为真：功效不足的检验（$k = 5$ 个种子）会常态化地错过真实收益。
 :::
 
 ::: {.col .fig}
@@ -1966,27 +1048,27 @@ Vectorizing $R$ random relabelings of the pooled accuracies and testing $k = 20$
 :::
 :::
 
-::: {.slide title="Why p-Values Are Uniform Under the Null"}
+::: {.slide title="为什么 p 值在原假设下均匀分布"}
 [Exact Calibration of the False-Positive Rate]{.kicker}
 
-**Proposition:** If $T$ has a continuous CDF $F$ under $H_0$, then the one-sided $p$-value $p = 1 - F(T)$ and two-sided $p$-value $p = 2\min\{F(T), 1 - F(T)\}$ both follow $\mathrm{Unif}(0, 1)$ under $H_0$, so $P_{H_0}(p \le \alpha) = \alpha$.
+**命题：** 若 $T$ 在 $H_0$ 下有连续 CDF $F$，则单侧 $p$ 值 $p = 1 - F(T)$ 与双侧 $p$ 值 $p = 2\min\{F(T), 1 - F(T)\}$ 在 $H_0$ 下都服从 $\mathrm{Unif}(0, 1)$，故 $P_{H_0}(p \le \alpha) = \alpha$。
 
-- **Proof:** By the converse of inverse-transform sampling, $U = F(T)$ satisfies $P(U \le u) = P(T \le F^{-1}(u)) = F(F^{-1}(u)) = u$, so $U \sim \mathrm{Unif}(0, 1)$. Thus $P(2\min\{U, 1-U\} \le \alpha) = P(U \le \alpha/2) + P(U \ge 1 - \alpha/2) = \alpha/2 + \alpha/2 = \alpha$. $\blacksquare$
+- **证明：** 由逆变换抽样的逆命题，$U = F(T)$ 满足 $P(U \le u) = P(T \le F^{-1}(u)) = F(F^{-1}(u)) = u$，故 $U \sim \mathrm{Unif}(0, 1)$。于是 $P(2\min\{U, 1-U\} \le \alpha) = P(U \le \alpha/2) + P(U \ge 1 - \alpha/2) = \alpha/2 + \alpha/2 = \alpha$。$\blacksquare$
 
 @!mdl-statistics-two-kinds-of-error-and-power-1
 :::
 
-::: {.slide title="Power Analysis and Sample-Size Planning"}
+::: {.slide title="功效分析与样本量规划"}
 [Why 5 Seeds Miss Real Gains & the 1/δ² Scaling Law]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- Under $H_A$ with standardized effect $\delta = |\mu|/\sigma$, $T \sim \mathcal{N}(\delta\sqrt{n}, 1)$ rejects when $T \ge z_{1-\alpha/2}$, giving power:
+- 在 $H_A$ 下，标准化效应为 $\delta = |\mu|/\sigma$ 时，$T \sim \mathcal{N}(\delta\sqrt{n}, 1)$ 在 $T \ge z_{1-\alpha/2}$ 时拒绝，给出功效：
   $$1 - \beta \approx \Phi\bigl(\delta\sqrt{n} - z_{1-\alpha/2}\bigr)$$
-- **Sample size for target power $1 - \beta$ ($\alpha = 0.05$, power $0.80$ $\implies$ $z_{0.975} + z_{0.80} = 1.96 + 0.842 = 2.802$):**
+- **达到目标功效 $1 - \beta$ 的样本量（$\alpha = 0.05$、power $0.80$ $\implies$ $z_{0.975} + z_{0.80} = 1.96 + 0.842 = 2.802$）：**
   $$n = \frac{(z_{1-\alpha/2} + z_{1-\beta})^2}{\delta^2} \approx \frac{7.85}{\delta^2}$$
-  (Doubled to $k \approx \frac{15.7}{\delta^2}$ per group for a two-sample test).
-- At $\delta = 0.8$, $80\%$ power needs $k = 25$ seeds per model ($k = 20$ gives $72\%$ power; $k = 5$ gives only $24\%$).
+  （两样本检验时每组加倍为 $k \approx \frac{15.7}{\delta^2}$）。
+- 在 $\delta = 0.8$ 处，$80\%$ 功效需要每模型 $k = 25$ 个种子（$k = 20$ 给出 $72\%$ 功效；$k = 5$ 仅 $24\%$）。
 :::
 
 ::: {.col .fig}
@@ -1995,24 +1077,24 @@ Vectorizing $R$ random relabelings of the pooled accuracies and testing $k = 20$
 :::
 :::
 
-::: {.slide title="Paired Comparisons: Stripping Out Shared Noise"}
+::: {.slide title="配对比较：剥离共享噪声"}
 [Why Competing Models Must Share the Same Test Set]{.kicker}
 
-Evaluating Classifier A ($912/1000$) and Classifier B ($921/1000$) on the *same* $1{,}000$ questions lets us analyze the per-question difference $d_i = x_{B,i} - x_{A,i} \in \{-1, 0, +1\}$. When $959$ agreements have $d_i = 0$ and only $41$ questions disagree ($25$ for B, $16$ for A), the **sign-flip permutation test** flips signs on the $41$ disagreements:
+在*相同*的 $1{,}000$ 道题上评估分类器 A（$912/1000$）与分类器 B（$921/1000$），使我们能分析逐题差异 $d_i = x_{B,i} - x_{A,i} \in \{-1, 0, +1\}$。当 $959$ 次一致有 $d_i = 0$，仅 $41$ 道题不一致（B 25 道、A 16 道）时，**符号翻转置换检验**对这 $41$ 次不一致翻转符号：
 
 @!mdl-statistics-paired-comparisons
 
-- **Massive sample-size savings ($9\times$ fewer labels):** Because $\mathrm{Var}(X_B - X_A) = \mathrm{Var}(X_B) + \mathrm{Var}(X_A) - 2\,\mathrm{Cov}(X_B, X_A)$, positive correlation across shared questions slashes the noise. Detecting $91\%$ vs. $90\%$ accuracy when models disagree on $4\%$ of questions ($\mathrm{Var}(d_i) \approx 0.0399$) requires **$n \approx 3{,}100$ paired questions** vs. **$13{,}500$ unpaired questions per model** ($27{,}000$ total).
+- **海量的样本量节省（标签减少 $9\times$）：** 因为 $\mathrm{Var}(X_B - X_A) = \mathrm{Var}(X_B) + \mathrm{Var}(X_A) - 2\,\mathrm{Cov}(X_B, X_A)$，共享题目上的正相关砍掉了噪声。在模型于 $4\%$ 的题上不一致时检测 $91\%$ 对 $90\%$ 的准确率（$\mathrm{Var}(d_i) \approx 0.0399$）需要 **$n \approx 3{,}100$ 道配对题**，而非配对则需**每模型 $13{,}500$ 道题**（合计 $27{,}000$）。
 :::
 
-::: {.slide title="Multiple Testing, p-Hacking, and Bonferroni"}
+::: {.slide title="多重检验、p 值操纵与邦费罗尼"}
 [Controlling False Discoveries in Hyperparameter Sweeps]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **False-positive inflation:** Testing $m = 20$ null models at $\alpha = 0.05$ produces at least one false discovery with probability $1 - 0.95^{20} \approx \mathbf{64.2\%}$.
-- **Bonferroni correction ($\alpha/m$):** Rejecting only when $p_j \le \alpha/m$ guarantees $\mathrm{FWER} \le m(\alpha/m) = \alpha$ via the union bound, even for correlated tests.
-- **Benjamini–Hochberg (FDR $\le \alpha$):** Sorting $p_{(1)} \le \dots \le p_{(m)}$ and finding the largest $k$ with $p_{(k)} \le \frac{k}{m}\alpha$ preserves power across large sweeps ($m \gg 100$).
+- **假阳性膨胀：** 在 $\alpha = 0.05$ 下检验 $m = 20$ 个零模型，以 $1 - 0.95^{20} \approx \mathbf{64.2\%}$ 的概率产生至少一个虚假发现。
+- **邦费罗尼校正（$\alpha/m$）：** 只在 $p_j \le \alpha/m$ 时拒绝，经并集界保证 $\mathrm{FWER} \le m(\alpha/m) = \alpha$，即便各检验相关。
+- **本杰米尼–霍赫贝格（FDR $\le \alpha$）：** 排序 $p_{(1)} \le \dots \le p_{(m)}$ 并找出满足 $p_{(k)} \le \frac{k}{m}\alpha$ 的最大 $k$，在大扫描（$m \gg 100$）中保持功效。
 :::
 
 ::: {.col .fig .big}
@@ -2021,17 +1103,17 @@ Evaluating Classifier A ($912/1000$) and Classifier B ($921/1000$) on the *same*
 :::
 :::
 
-::: {.slide title="Confidence Intervals: Procedure Hit Rate vs. Truth"}
+::: {.slide title="置信区间：程序命中率对阵真值"}
 [Frequentist Coverage Guarantee]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- A **$1 - \alpha$ confidence interval** is a random interval $C_n = [L(x_{1:n}), U(x_{1:n})]$ whose construction procedure traps the fixed parameter $\theta$ with probability at least $1 - \alpha$:
+- **$1 - \alpha$ 置信区间**是一个随机区间 $C_n = [L(x_{1:n}), U(x_{1:n})]$，其构造程序以至少 $1 - \alpha$ 的概率捕获固定参数 $\theta$：
   $$P_\theta(C_n \ni \theta) \ge 1 - \alpha \quad \text{for every } \theta$$
-- **Where the randomness lives:** $\theta$ is fixed; the interval $C_n$ shifts from sample to sample. Out of $100$ independent experiments, $\sim 95$ intervals cover $\theta$ and $\sim 5$ miss.
-- **Confidence vs. Credible ($9/13$ coin):**
-  - *Frequentist $95\%$ Wald CI $(0.44, 0.94)$:* The procedure targets $95\%$ coverage of the fixed $\theta$ over repeated experiments, but only asymptotically: with $13$ flips it covers about $91\%$ of the time at $\theta = 1/2$.
-  - *Bayesian $95\%$ credible interval $(0.42, 0.87)$:* Under $\mathrm{Beta}(1,1)$ prior, $P(\theta \in (0.42, 0.87) \mid x=9) = 0.95$.
+- **随机性在哪里：** $\theta$ 固定；区间 $C_n$ 随样本移动。$100$ 个独立实验中，$\sim 95$ 个区间覆盖 $\theta$，$\sim 5$ 个错过。
+- **置信对阵可信（$9/13$ 硬币）：**
+  - *频率派 $95\%$ 沃尔德区间 $(0.44, 0.94)$：* 该程序的目标是在重复实验中以 $95\%$ 覆盖固定 $\theta$，但只是渐近地：在 $13$ 次抛掷下，$\theta = 1/2$ 处的覆盖率约 $91\%$。
+  - *贝叶斯 $95\%$ 可信区间 $(0.42, 0.87)$：* 在 $\mathrm{Beta}(1,1)$ 先验下，$P(\theta \in (0.42, 0.87) \mid x=9) = 0.95$。
 :::
 
 ::: {.col .fig}
@@ -2040,56 +1122,56 @@ Evaluating Classifier A ($912/1000$) and Classifier B ($921/1000$) on the *same*
 :::
 :::
 
-::: {.slide title="Gaussian, Student-t, and Wald Confidence Intervals"}
+::: {.slide title="高斯、学生 t 与沃尔德置信区间"}
 [Inverting the Sampling Distribution]{.kicker}
 
-Flipping the probability statement $|\bar{x} - \mu| \le h \iff \mu \in [\bar{x} - h, \bar{x} + h]$ yields the confidence interval:
+把概率陈述 $|\bar{x} - \mu| \le h \iff \mu \in [\bar{x} - h, \bar{x} + h]$ 反转，得到置信区间：
 
-- **Known $\sigma$ vs. estimated $s$:** With known $\sigma$, $h = z_{1-\alpha/2}\frac{\sigma}{\sqrt{n}}$ ($1.96\frac{\sigma}{\sqrt{n}}$ at $95\%$). Replacing $\sigma$ by sample standard deviation $s$ introduces extra denominator noise, so $(\bar{x} - \mu)/(s/\sqrt{n}) \sim t_{n-1}$ requires the heavier-tailed **Student-$t$ quantile** $t_{n-1, 0.975}$ ($12.71$ at $n=2$; $2.776$ at $n=5$; $1.984$ at $n=100 \to 1.96$).
-- **Wald interval for accuracy ($\hat{\theta} \pm 1.96\sqrt{\hat{\theta}(1-\hat{\theta})/n}$)** and empirical coverage across $1{,}000$ trials at $n = 100$:
+- **已知 $\sigma$ 对估计的 $s$：** $\sigma$ 已知时，$h = z_{1-\alpha/2}\frac{\sigma}{\sqrt{n}}$（$95\%$ 时为 $1.96\frac{\sigma}{\sqrt{n}}$）。把 $\sigma$ 换成样本标准差 $s$ 引入额外的分母噪声，故 $(\bar{x} - \mu)/(s/\sqrt{n}) \sim t_{n-1}$，需要尾部更重的**学生 $t$ 分位数** $t_{n-1, 0.975}$（$n=2$ 时 $12.71$；$n=5$ 时 $2.776$；$n=100$ 时 $1.984$ $\to$ $1.96$）。
+- **准确率的沃尔德区间（$\hat{\theta} \pm 1.96\sqrt{\hat{\theta}(1-\hat\theta)/n}$）** 与 $n = 100$ 时跨 $1{,}000$ 次试验的经验覆盖率：
 
 @!statistics-confidence-interval
 
 @!mdl-statistics-a-gaussian-example-1
 :::
 
-::: {.slide title="Test–Interval Duality and the Delta Method"}
+::: {.slide title="检验–区间对偶与德尔塔方法"}
 [Inverting Tests & Propagating Error Bars Through Functions]{.kicker}
 
 ::: {.cols}
 ::: {.col}
-**1. Duality of Tests and Confidence Sets**
+**1. 检验与置信集的对偶**
 
-- A two-sided level-$\alpha$ test of $H_0 : \mu = \mu_0$ fails to reject $H_0$ iff $|\bar{x} - \mu_0| \le 1.96\frac{\sigma}{\sqrt{n}} \iff \mu_0 \in [\bar{x} - h, \bar{x} + h]$.
-- **Universal inversion theorem:** For *any* level-$\alpha$ test of $H_0 : \theta = \theta_0$, collecting all non-rejected parameter values
+- $H_0 : \mu = \mu_0$ 的双侧水平 $\alpha$ 检验当且仅当 $|\bar{x} - \mu_0| \le 1.96\frac{\sigma}{\sqrt{n}} \iff \mu_0 \in [\bar{x} - h, \bar{x} + h]$ 时未能拒绝 $H_0$。
+- **普适反转定理：** 对 $H_0 : \theta = \theta_0$ 的*任何*水平 $\alpha$ 检验，收集所有未被拒绝的参数值
   $$C_n = \bigl\{\theta_0 : \text{test of } H_0:\theta=\theta_0 \text{ does not reject}\bigr\}$$
-  automatically forms an exact $1 - \alpha$ confidence set.
-- **Fixing boundary overflow ($29/30$ correct):** The Wald interval $(0.90, 1.03)$ spills past $1.0$, whereas inverting the exact binomial test keeps $(0.83, 0.999) \subset [0, 1]$.
+  自动构成精确的 $1 - \alpha$ 置信集。
+- **修护边界越界（29/30 全对）：** 沃尔德区间 $(0.90, 1.03)$ 越过 $1.0$，而反转精确二项检验保留的是 $(0.83, 0.999) \subset [0, 1]$。
 :::
 
 ::: {.col}
-**2. The Delta Method for Smooth Functions $g(\hat{\theta})$**
+**2. 光滑函数 $g(\hat{\theta})$ 的德尔塔方法**
 
-- How does uncertainty in $\hat{\theta}$ propagate to $g(\hat{\theta})$ (e.g., log-odds)? Linearizing $g(\hat{\theta}) \approx g(\theta) + g'(\theta)(\hat{\theta} - \theta)$ rescales the standard error by the local slope:
+- $\hat{\theta}$ 中的不确定性如何传播到 $g(\hat{\theta})$（如对数几率）？线性化 $g(\hat{\theta}) \approx g(\theta) + g'(\theta)(\hat{\theta} - \theta)$ 以局部斜率缩放标准误：
   $$\mathrm{se}\bigl(g(\hat{\theta})\bigr) \approx \bigl|g'(\hat{\theta})\bigr|\,\mathrm{se}(\hat{\theta})$$
-  (or $\mathrm{Var}(g(\hat{\boldsymbol{\theta}})) \approx \nabla g^\top \boldsymbol{\Sigma}\nabla g$ for vectors).
-- **Log-odds of $\hat{\theta} = 0.90$ ($n = 1{,}000$, $\mathrm{se} = 0.0095$):**
-  Since $g(\theta) = \log\frac{\theta}{1-\theta}$ has derivative $g'(0.9) = \frac{1}{0.9 \times 0.1} \approx 11.11$, $\mathrm{se}(\text{log-odds}) \approx 11.11 \times 0.0095 \approx \mathbf{0.105}$.
+  （向量情形为 $\mathrm{Var}(g(\hat{\boldsymbol{\theta}})) \approx \nabla g^\top \boldsymbol{\Sigma}\nabla g$）。
+- **$\hat{\theta} = 0.90$ 的对数几率（$n = 1{,}000$，$\mathrm{se} = 0.0095$）：**
+  由于 $g(\theta) = \log\frac{\theta}{1-\theta}$ 的导数 $g'(0.9) = \frac{1}{0.9 \times 0.1} \approx 11.11$，$\mathrm{se}(\text{log-odds}) \approx 11.11 \times 0.0095 \approx \mathbf{0.105}$。
 :::
 :::
 :::
 
-::: {.slide title="The Non-Parametric Bootstrap: Plug-In Resampling"}
+::: {.slide title="非参数自助法：代入式重抽样"}
 [Error Bars Where No Closed-Form Formula Exists]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Efron's plug-in principle (1979):** Replace the unknown true distribution $F$ by the empirical distribution $\hat{F}_n$ (mass $1/n$ on each observed point $x_i$).
-- **Three-step algorithm:**
-  1. Draw $n$ points from $\{x_1, \dots, x_n\}$ **with replacement**.
-  2. Recompute the statistic $\hat{\theta}^*_r$ on resample $r$.
-  3. Repeat $R$ times; use $\mathrm{sd}(\hat{\theta}^*_{1:R})$ as $\mathrm{se}(\hat{\theta})$ and the $2.5\%$ and $97.5\%$ quantiles as the $95\%$ percentile CI.
-- Works automatically for complex metrics (median, AUC, F1, BLEU) when observations are i.i.d. and the functional is smooth.
+- **Efron 的代入原理（1979）：** 用经验分布 $\hat{F}_n$（在每个观测点 $x_i$ 上放质量 $1/n$）替换未知的真实分布 $F$。
+- **三步算法：**
+  1. 从 $\{x_1, \dots, x_n\}$ 中**有放回地**抽 $n$ 个点。
+  2. 在重抽样 $r$ 上重算统计量 $\hat{\theta}^*_r$。
+  3. 重复 $R$ 次；用 $\mathrm{sd}(\hat{\theta}^*_{1:R})$ 作为 $\mathrm{se}(\hat{\theta})$，用 $2.5\%$ 与 $97.5\%$ 分位数作为 $95\%$ 百分位区间。
+- 当观测 i.i.d. 且泛函光滑时，自动适用于复杂指标（中位数、AUC、F1、BLEU）。
 :::
 
 ::: {.col .fig}
@@ -2098,12 +1180,12 @@ Flipping the probability statement $|\bar{x} - \mu| \le h \iff \mu \in [\bar{x} 
 :::
 :::
 
-::: {.slide title="Bootstrap Verification and Two Classic Failures"}
+::: {.slide title="自助法验证与两个经典失效"}
 [When Resampling Succeeds and When It Breaks]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Success on smooth statistics:** Recovers the exact $0.0090$ accuracy SE and estimates the $\mathrm{Exp}(1)$ median SE ($\approx 0.071$) without knowing the density $f(m)$:
+- **对光滑统计量成功：** 恢复出精确的准确率 SE $0.0090$，并在不知道密度 $f(m)$ 的情况下估计 $\mathrm{Exp}(1)$ 中位数的 SE（$\approx 0.071$）：
 
 @!statistics-bootstrap-contrast
 
@@ -2111,44 +1193,43 @@ Flipping the probability statement $|\bar{x} - \mu| \le h \iff \mu \in [\bar{x} 
 :::
 
 ::: {.col}
-- **Failure 1: Non-smooth extremes ($\hat{\theta} = \max_i x_i$ on $U(0, \theta)$):** Every resample has $\hat{\theta}^* \le \hat{\theta} < \theta$ ($0\%$ CI coverage) and piles mass at the sample maximum:
+- **失效 1：非光滑的极端量（$U(0, \theta)$ 上的 $\hat{\theta} = \max_i x_i$）：** 每个重抽样都有 $\hat{\theta}^* \le \hat{\theta} < \theta$（CI 覆盖率 $0\%$），并把质量堆积在样本最大值处：
   $$P(\hat{\theta}^* = \hat{\theta}) = 1 - \left(1 - \frac{1}{n}\right)^n \xrightarrow{n \to \infty} 1 - \frac{1}{e} \approx 0.632$$
-- **Failure 2: Clustered benchmarks ($G$ passages $\times$ $m$ questions, within-passage correlation $\rho$):**
+- **失效 2：聚类的基准（$G$ 篇文章 $\times$ $m$ 道题，文章内相关性 $\rho$）：**
   $$\mathrm{Var}(\hat{\theta}) = \frac{\theta(1 - \theta)}{Gm}\bigl(1 + (m - 1)\rho\bigr)$$
-  At $m = 20, \rho = 0.1$, resampling individual questions understates $\mathrm{se}$ by $\sqrt{2.9} \approx \mathbf{1.7\times}$. **Fix:** Cluster-bootstrap whole passages.
+  在 $m = 20$、$\rho = 0.1$ 处，逐题重抽样把 $\mathrm{se}$ 低估 $\sqrt{2.9} \approx \mathbf{1.7\times}$。**修正：**对整篇文章做簇自助法。
 :::
 :::
 :::
 
-::: {.slide title="Concept Check: Bessel's Correction, Power & Bootstrap"}
+::: {.slide title="概念检查：贝塞尔校正、功效与自助法"}
 [Check Your Understanding]{.kicker}
 
-Test your understanding on three practical statistical design problems:
+用三个实用的统计设计问题检验你的理解：
 
-1. **Sample size for a target effect:** Using $n \approx 7.85/\delta^2$ ($\alpha = 0.05$, $80\%$ power), how many independent observations are needed to detect a standardized effect of $\delta = 0.5$? How many if $\delta$ shrinks fivefold to $\delta = 0.1$?
-2. **Clustered benchmark error bars:** A vision benchmark has $G = 200$ videos with $m = 16$ frames per video. Frame predictions within the same video have correlation $\rho = 0.2$. By what factor does a naive frame-level bootstrap understate the true standard error?
-3. **Why a single sample maximum repeats in $63.2\%$ of resamples:** In a sample of $n$ distinct points, what is the probability that a particular observation $x_i$ is *never* selected in a bootstrap resample of size $n$ as $n \to \infty$?
+1. **目标效应的样本量：** 用 $n \approx 7.85/\delta^2$（$\alpha = 0.05$，$80\%$ 功效），检测 $\delta = 0.5$ 的标准化效应需要多少个独立观测？若 $\delta$ 缩小五倍到 $\delta = 0.1$ 呢？
+2. **聚类基准的误差棒：** 一个视觉基准有 $G = 200$ 段视频、每段 $m = 16$ 帧。同一视频内各帧的预测相关系数 $\rho = 0.2$。朴素的逐帧自助法把真实标准误低估了多少倍？
+3. **为什么单个样本最大值在 63.2% 的重抽样中重复：** 在 $n$ 个不同点的样本中，当 $n \to \infty$ 时，某个特定观测 $x_i$ 在容量 $n$ 的自助重抽样中*从不*被选中的概率是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. At $\delta = 0.5$, $n \approx 7.85 / 0.25 \approx \mathbf{32}$ observations. Shrinking $\delta$ by $5\times$ to $0.1$ requires $5^2 = 25\times$ more data: $n \approx 7.85 / 0.01 = \mathbf{785}$ observations.
-2. The variance inflation factor is $1 + (m - 1)\rho = 1 + 15(0.2) = 4.0$, so the naive frame-level bootstrap understates the true standard error by **$\sqrt{4.0} = 2.0\times$**.
-3. Each of the $n$ draws misses $x_i$ with probability $1 - 1/n$, so all $n$ draws miss $x_i$ with probability **$(1 - 1/n)^n \to e^{-1} \approx 36.8\%$** (meaning each resample includes $\approx 63.2\%$ of the unique original points).
+1. 在 $\delta = 0.5$ 处，$n \approx 7.85 / 0.25 \approx \mathbf{32}$ 个观测。把 $\delta$ 缩小 $5\times$ 到 $0.1$ 需要 $5^2 = 25\times$ 的数据：$n \approx 7.85 / 0.01 = \mathbf{785}$ 个观测。
+2. 方差膨胀因子为 $1 + (m - 1)\rho = 1 + 15(0.2) = 4.0$，所以朴素的逐帧自助法把真实标准误低估 **$\sqrt{4.0} = 2.0\times$**。
+3. $n$ 次抽取的每一次以 $1 - 1/n$ 的概率错过 $x_i$，所以全部 $n$ 次都错过 $x_i$ 的概率为 **$(1 - 1/n)^n \to e^{-1} \approx 36.8\%$**（即每个重抽样包含约 $63.2\%$ 的原始不同点）。
 :::
 :::
 
-::: {.slide title="Summary: Statistical Estimation and Testing"}
+::: {.slide title="总结：统计估计与检验"}
 [Key Takeaways]{.kicker}
 
-| Statistical Tool | Mathematical Formula / Rule | Benchmark Value in §{sec_mdl-statistics} | Deep Learning Engineering Role |
+| 统计工具 | 数学公式/规则 | §{sec_mdl-statistics} 中的基准数值 | 深度学习工程角色 |
 | :--- | :--- | :--- | :--- |
-| **Sample Proportion $\hat{\theta}_n$** | $\mathbb{E}[\hat{\theta}_n] = \theta$, $\mathrm{se}(\hat{\theta}_n) = \sqrt{\theta(1-\theta)/n}$ | $912/1000 \implies 91.2\% \pm 0.90\%$ ($\mathrm{se}$) | Error bars on classification test accuracy |
-| **Unbiased Variance $s^2$** | $s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$ (`ddof=1`) | Dividing by $n$ has bias $-\sigma^2/n$ | Estimating seed-to-seed variance at small $k$ |
-| **Bias–Variance Triangle** | $\mathrm{MSE}(\hat{\theta}_n) = \mathrm{Bias}(\hat{\theta}_n)^2 + \mathrm{Var}(\hat{\theta}_n)$ | Shrunk mean $0.65\bar{x}$ ($0.35$) beats $\bar{x}$ ($0.53$) | Regularization, shrinkage & model complexity |
-| **Monte Carlo Integration** | $\mathrm{RMSE}(\frac{1}{N}\sum_{i=1}^N g(\mathbf{x}_i)) = \sigma / \sqrt{N}$ | Beats $2$nd-order grids ($N^{-2/d}$) for $d > 4$ | High-$d$ loss, ELBO & gradient estimation |
-| **Permutation & Paired Tests** | $p = \frac{1 + \#\{\|\text{gap}_r\| \ge \|\text{gap}_{\text{obs}}\|\}}{R+1}$; $P_{H_0}(p \le \alpha) \le \alpha$ | Pairing cuts $90\%\text{ vs. }91\%$ budget $9\times$ | Comparing models across shared test sets/seeds |
-| **Power & Sample Size** | $1 - \beta \approx \Phi(\delta\sqrt{n} - z_{1-\alpha/2})$; $n \approx 7.85/\delta^2$ | $\delta = 0.8$: $k=25$ seeds ($80\%$), $k=5$ ($24\%$) | Sizing ablation budgets & Bonferroni ($\alpha/m$) |
-| **Confidence Intervals & Bootstrap** | $P_\theta(C_n \ni \theta) \ge 1-\alpha$; resample $n$ with replacement | $\bar{x} \pm t_{n-1, 0.975}s/\sqrt{n}$; cluster-resample groups | Valid uncertainty for accuracy, log-odds & F1/BLEU |
+| **样本比例 $\hat{\theta}_n$** | $\mathbb{E}[\hat{\theta}_n] = \theta$，$\mathrm{se}(\hat{\theta}_n) = \sqrt{\theta(1-\theta)/n}$ | $912/1000 \implies 91.2\% \pm 0.90\%$（$\mathrm{se}$） | 分类测试准确率上的误差棒 |
+| **无偏方差 $s^2$** | $s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$（`ddof=1`） | 除以 $n$ 有偏差 $-\sigma^2/n$ | 小 $k$ 时估计种子间方差 |
+| **偏差–方差三角形** | $\mathrm{MSE}(\hat{\theta}_n) = \mathrm{Bias}(\hat{\theta}_n)^2 + \mathrm{Var}(\hat{\theta}_n)$ | 收缩均值 $0.65\bar{x}$（$0.35$）胜过 $\bar{x}$（$0.53$） | 正则化、收缩与模型复杂度 |
+| **蒙特卡洛积分** | $\mathrm{RMSE}(\frac{1}{N}\sum_{i=1}^N g(\mathbf{x}_i)) = \sigma / \sqrt{N}$ | 对 $d > 4$ 胜过二阶网格（$N^{-2/d}$） | 高维损失、ELBO 与梯度估计 |
+| **置换与配对检验** | $p = \frac{1 + \#\{\|\text{gap}_r\| \ge \|\text{gap}_{\text{obs}}\|\}}{R+1}$；$P_{H_0}(p \le \alpha) \le \alpha$ | 配对把 $90\%\text{ 对 }91\%$ 的预算削减 $9\times$ | 跨共享测试集/种子比较模型 |
+| **功效与样本量** | $1 - \beta \approx \Phi(\delta\sqrt{n} - z_{1-\alpha/2})$；$n \approx 7.85/\delta^2$ | $\delta = 0.8$：$k=25$ 个种子（$80\%$）、$k=5$（$24\%$） | 消融预算与邦费罗尼（$\alpha/m$）的规模设定 |
+| **置信区间与自助法** | $P_\theta(C_n \ni \theta) \ge 1-\alpha$；有放回重抽 $n$ 个 | $\bar{x} \pm t_{n-1, 0.975}s/\sqrt{n}$；按组簇重抽样 | 准确率、对数几率与 F1/BLEU 的有效不确定性 |
 :::
-

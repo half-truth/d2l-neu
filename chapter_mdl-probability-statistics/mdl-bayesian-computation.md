@@ -1,52 +1,13 @@
-# Bayesian Computation
+# 贝叶斯计算
 :label:`sec_mdl-bayesian-computation`
 
-Throughout the Basics part of this book, we trained each model to a single
-parameter vector, either by maximum likelihood or, with a regularizer, by the
-maximum a posteriori (MAP) estimate at the peak of the posterior. In
-:numref:`sec_mdl-maximum_likelihood`, we went a step further and placed an error
-bar on that estimate. Even then, our predictions still came from that single
-vector, despite the fact that many other parameter vectors explain the training
-data almost as well. How much do those plausible models disagree, and what
-should we predict when they do?
+在本书的整个基础篇中，我们总是把每个模型训练到单个参数向量上：要么用极大似然，要么在加正则项时用后验峰值处的最大后验（MAP）估计。在 :numref:`sec_mdl-maximum_likelihood` 中，我们更进一步，为这个估计配上了误差条。即便如此，我们的预测仍然来自那一个向量，尽管还有许多其他参数向量几乎同样好地解释训练数据。这些看似合理的模型之间究竟有多大分歧？当它们分歧时，我们又该预测什么？
 
-Consider a concrete example: logistic regression with an intercept and a slope,
-fitted to twenty labeled points whose inputs lie between $0$ and $4$. At a test
-input of $-3$, well below the training data, the fitted MAP line assigns the
-label $1$ a probability of about four in a thousand. Yet other parameter
-vectors that fit the twenty points nearly as well disagree there by orders of
-magnitude. If we average their predictions, weighting each vector by how
-plausible it is given the data, the resulting probability is almost five times
-larger. At an input of $2$, right inside the training data, the single-vector
-and averaged predictions agree to within $0.01$. For a rare event, such as a
-fraud alert or a medical diagnosis, a factor of five in the predicted
-probability can change the decision we make.
+考虑一个具体例子：带截距和斜率的逻辑回归，拟合到二十个带标签的点上，其输入位于 $0$ 与 $4$ 之间。在测试输入 $-3$ 处——远低于训练数据——拟合出的 MAP 直线给标签 $1$ 的概率约为千分之四。然而，其他几乎同样好地拟合这二十个点的参数向量在该处的预测相差好几个数量级。如果我们对它们的预测取平均，并按每个向量在给定数据下的合理程度加权，得到的概率几乎大五倍。在输入 $2$ 处——恰好在训练数据内部——单向量预测与平均预测的差异在 $0.01$ 以内。对于欺诈警报或医学诊断之类的罕见事件，预测概率上五倍的差距就足以改变我们做出的决定。
 
-That weighted average is the Bayesian prediction, and computing it is a problem
-as old as Bayes' rule itself. The posterior distribution divides by the
-evidence, an integral over all parameter vectors that rarely has a closed form.
-In 1774, Laplace bypassed the integral by replacing the posterior of a
-proportion with the Gaussian that matches its peak. In 1953, Metropolis and his
-colleagues showed how to let a random walk visit states in proportion to a
-distribution whose normalizing constant is unknown
-:cite:`Metropolis.Rosenbluth.Rosenbluth.ea.1953`. By the 1990s, researchers had
-also turned the integration problem into an optimization problem. One unifying
-trick runs through all of these methods: we can average over a distribution
-known only up to a normalizing constant because every method relies solely on
-ratios of densities, where the unknown constant cancels.
+这个加权平均就是贝叶斯预测，而计算它是一个与贝叶斯法则本身同样古老的问题。后验分布要除以证据，即对所有参数向量做的一个积分，而它很少具有闭式形式。1774 年，拉普拉斯绕开了这个积分，用一个与峰值匹配的高斯去替代比例参数的后验。1953 年，Metropolis 及其同事展示了如何让一个随机游走按与某个分布成正比的频率访问各个状态，即使该分布的归一化常数未知 :cite:`Metropolis.Rosenbluth.Rosenbluth.ea.1953`。到了 1990 年代，研究者们又把积分问题转化成了优化问题。一个统一的技巧贯穿于所有这些方法：我们可以对一个只知道到归一化常数的分布求平均，因为每种方法都只依赖密度之比，而未知常数在其中相消。
 
-In this section, we develop four approaches by asking four questions in turn.
-First, can we approximate the posterior by the Gaussian that matches its peak?
-Second, can we draw from a simpler distribution and correct each draw? Third,
-can a random walk spend time in each region in proportion to its posterior
-mass? Fourth, can we optimize a simple distribution to be as close to the
-posterior as possible? Each of the first three methods remedies a limitation of
-the one before it, while the fourth replaces sampling with optimization. A
-low-dimensional posterior is the cleanest setting for a distribution known only
-up to a constant, though the same ideas reappear across the book;
-:numref:`sec_mdl-bayes-decision-map` maps out where each returns. All four
-methods aim to compute the **posterior predictive** distribution of a label
-$y_\star$ at a new input $\mathbf x_\star$,
+本节通过依次提出四个问题来发展四种方法。第一，能否用一个与峰值匹配的高斯来近似后验？第二，能否从一个更简单的分布中抽样，再对每个样本加以修正？第三，能否让一个随机游走在每个区域中停留的时间与该区域的后验质量成正比？第四，能否优化一个简单的分布，使其尽可能接近后验？前三种方法各自弥补前一种方法的局限，而第四种则用优化取代抽样。对于只知道到常数因子的分布而言，低维后验是最干净的场景，尽管同样的思想会贯穿全书再次出现；:numref:`sec_mdl-bayes-decision-map` 描绘了每种方法在哪里回归。四种方法都旨在计算新输入 $\mathbf x_\star$ 处标签 $y_\star$ 的**后验预测**分布，
 
 $$
 p(y_\star\mid\mathbf x_\star,\mathcal D)
@@ -55,8 +16,7 @@ p(y_\star\mid\mathbf x_\star,\mathcal D)
 $$
 :eqlabel:`eq_mdl-bayes-predictive`
 
-which averages the predictions of every parameter vector, weighted by its
-posterior density given the data $\mathcal D$.
+它对每个参数向量的预测取平均，权重是给定数据 $\mathcal D$ 后该向量的后验密度。
 
 ```{.python .input #bayesian-computation-imports}
 #@tab mxnet
@@ -97,23 +57,14 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The Posterior of Bayesian Logistic Regression
+## 贝叶斯逻辑回归的后验
 :label:`sec_mdl-bayes-target`
 
-To compare approximation methods fairly, we need a posterior that has no closed
-form yet can still be checked against the exact answer. Recall that a prior is
-*conjugate* to a likelihood when the posterior stays in the same family as the
-prior, just as a Beta prior on a coin stays Beta after any number of flips
-(:numref:`sec_mdl-exponential-family`). A Gaussian prior is not conjugate to
-the logistic likelihood: we can evaluate the unnormalized posterior at any
-parameter vector, but we cannot integrate it analytically. Because our running
-example has only two parameters, however, a fine two-dimensional grid still
-gives an exact reference against which every approximation can be judged.
+为了公平地比较各种近似方法，我们需要一个没有闭式解、却仍能对照精确答案检验的后验。回忆一下，当后验与先验同属一个分布族时，称先验与似然*共轭*，正如硬币上的 Beta 先验在任意多次抛掷之后仍是 Beta 分布（:numref:`sec_mdl-exponential-family`）。高斯先验与逻辑似然并不共轭：我们可以在任意参数向量处计算未归一化的后验，却无法解析地对其积分。不过，由于我们的示例只有两个参数，一个精细的二维网格仍然能给出精确的参照，用来评判每一种近似。
 
-### The Model and Its Unnormalized Posterior
+### 模型及其未归一化后验
 
-In one-dimensional logistic regression, each binary label $y_i\in\{0,1\}$ has a
-probability determined by a linear function of the input $x_i$,
+在一维逻辑回归中，每个二值标签 $y_i\in\{0,1\}$ 的概率由输入 $x_i$ 的线性函数决定，
 
 $$
 P(y_i=1\mid x_i,\boldsymbol\theta)
@@ -123,12 +74,7 @@ P(y_i=1\mid x_i,\boldsymbol\theta)
 \operatorname{sigmoid}(z)=\frac{1}{1+e^{-z}},
 $$
 
-where $\mathbf z_i=(1,x_i)^\top$. The predicted probability crosses $\tfrac12$
-where the linear function crosses zero, at $x=-\theta_0/\theta_1$, while the
-slope $\theta_1$ controls how sharply the curve rises there. We place
-independent Gaussian priors $\theta_j\sim\mathcal N(0,\tau^2)$ on the intercept
-and slope, with prior standard deviation $\tau$. By Bayes' rule, the posterior
-is proportional to the likelihood of the $n$ labels times the prior:
+其中 $\mathbf z_i=(1,x_i)^\top$。预测概率在线性函数过零处——即 $x=-\theta_0/\theta_1$ 处——穿过 $\tfrac12$，而斜率 $\theta_1$ 控制曲线在该处上升的陡峭程度。我们为截距和斜率放置独立的高斯先验 $\theta_j\sim\mathcal N(0,\tau^2)$，先验标准差为 $\tau$。由贝叶斯法则，后验正比于 $n$ 个标签的似然乘以先验：
 
 $$
 p(\boldsymbol\theta\mid\mathcal D)
@@ -140,28 +86,9 @@ p(\boldsymbol\theta\mid\mathcal D)
 $$
 :eqlabel:`eq_mdl-bayes-logistic-posterior`
 
-The bracketed product is the likelihood and the exponential factor is the
-prior. The missing normalizing constant is the **evidence**
-$p(\mathcal D)=\int p(\mathcal D,\boldsymbol\theta)\,d\boldsymbol\theta$, an
-integral over all parameter vectors that has no closed form. We denote the
-right-hand side by $\widetilde p(\boldsymbol\theta)=p(\mathcal D,\boldsymbol\theta)$,
-the *unnormalized posterior*, so that the normalized posterior is simply
-$\widetilde p/p(\mathcal D)$.
+方括号中的乘积是似然，指数因子是先验。缺失的归一化常数就是**证据** $p(\mathcal D)=\int p(\mathcal D,\boldsymbol\theta)\,d\boldsymbol\theta$，它是对所有参数向量的积分，没有闭式形式。我们把右端记为 $\widetilde p(\boldsymbol\theta)=p(\mathcal D,\boldsymbol\theta)$，即*未归一化后验*，于是归一化后的后验就是 $\widetilde p/p(\mathcal D)$。
 
-For our running dataset, we take $n=20$ inputs drawn uniformly from $[0,4]$ and
-generate labels from the true parameter vector $\boldsymbol\theta^\star=(-3,1.5)$,
-whose probability curve crosses $\tfrac12$ at $x=2$ and rises from
-$\operatorname{sigmoid}(-3)\approx0.05$ at $x=0$ to
-$\operatorname{sigmoid}(3)\approx0.95$ at $x=4$. We set the prior variance to
-$\tau^2=4$. With twenty data points, the posterior remains wide enough for
-every approximation effect in this section to stand out clearly. Rather than
-drawing a fresh dataset on each run, we fix one representative draw of twenty
-points (selected as the most typical among 1,500 simulated datasets on the
-posterior summaries measured below) so that we can quote concrete reference
-numbers. Every sampler we run still uses fresh random numbers, so sampler
-results are reported as typical ranges. In code, `log_joint` evaluates
-$\log\widetilde p$, using `logaddexp(0, z)` for $\log(1+e^z)$ to prevent
-overflow at large logits.
+对于贯穿全节的运行数据集，我们取 $n=20$ 个从 $[0,4]$ 均匀抽取的输入，并由真实参数向量 $\boldsymbol\theta^\star=(-3,1.5)$ 生成标签，其概率曲线在 $x=2$ 处穿过 $\tfrac12$，并从 $x=0$ 处的 $\operatorname{sigmoid}(-3)\approx0.05$ 上升到 $x=4$ 处的 $\operatorname{sigmoid}(3)\approx0.95$。我们把先验方差设为 $\tau^2=4$。在二十个数据点下，后验仍然足够宽，使本节中每一种近似效应都能清楚显现。我们不在每次运行时重新抽取数据集，而是固定一组有代表性的二十个点（在下面测量的后验摘要上，从 1,500 个模拟数据集中挑选出的最典型的一组），以便引用具体的参照数值。我们运行的每个采样器仍使用新的随机数，因此采样器结果以典型范围的形式报告。在代码中，`log_joint` 计算 $\log\widetilde p$，用 `logaddexp(0, z)` 计算 $\log(1+e^z)$，以防 logits 很大时溢出。
 
 ```{.python .input #bayesian-computation-model}
 rng = np.random.default_rng()
@@ -185,21 +112,9 @@ def log_joint(theta, Z=Z, y=y, prior_var=prior_var):
 print(f'{n} points, {y.sum()} of them labeled 1')
 ```
 
-### The Gradient and the Hessian
+### 梯度与海森矩阵
 
-Several methods below rely on the slope and curvature of $\log\widetilde p$, so
-it pays to derive them once up front. Differentiating each log-likelihood term
-$y_i\,\mathbf z_i^\top\boldsymbol\theta-\log(1+e^{\mathbf z_i^\top\boldsymbol\theta})$
-gives $(y_i-p_i)\,\mathbf z_i$, where
-$p_i=\operatorname{sigmoid}(\mathbf z_i^\top\boldsymbol\theta)$, while the
-Gaussian prior contributes $-\boldsymbol\theta/\tau^2$. Stacking the input rows
-$\mathbf z_i^\top$ into the $n\times2$ matrix $\mathbf Z$, we obtain the
-gradient
-$\nabla\log\widetilde p(\boldsymbol\theta)=\mathbf Z^\top(\mathbf y-\mathbf p)-\boldsymbol\theta/\tau^2$.
-Its geometry is transparent: each training point nudges $\boldsymbol\theta$
-along $\mathbf z_i$ in proportion to its prediction residual $y_i-p_i$, and the
-prior gently pulls the parameters back toward the origin. Differentiating a
-second time yields the negative Hessian
+下面的若干方法依赖 $\log\widetilde p$ 的斜率和曲率，所以值得先一次性把它们推导出来。对每个对数似然项 $y_i\,\mathbf z_i^\top\boldsymbol\theta-\log(1+e^{\mathbf z_i^\top\boldsymbol\theta})$ 求导得到 $(y_i-p_i)\,\mathbf z_i$，其中 $p_i=\operatorname{sigmoid}(\mathbf z_i^\top\boldsymbol\theta)$，而高斯先验贡献 $-\boldsymbol\theta/\tau^2$。把输入行 $\mathbf z_i^\top$ 堆叠成 $n\times2$ 的矩阵 $\mathbf Z$，得到梯度 $\nabla\log\widetilde p(\boldsymbol\theta)=\mathbf Z^\top(\mathbf y-\mathbf p)-\boldsymbol\theta/\tau^2$。它的几何意义一目了然：每个训练点沿 $\mathbf z_i$ 方向推 $\boldsymbol\theta$，推力与其预测残差 $y_i-p_i$ 成正比，而先验则轻轻地把参数拉回原点。再求一次导数得到负海森矩阵
 
 $$
 \mathbf H(\boldsymbol\theta)
@@ -209,15 +124,7 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-hessian`
 
-Here the data term is a weighted Gram matrix of the inputs. Because each weight
-$p_i(1-p_i)\le\tfrac14$ peaks at $p_i=\tfrac12$, the points the model is most
-uncertain about contribute the most curvature. Adding the prior term
-$\tau^{-2}\mathbf I$ lifts every eigenvalue by at least $\tau^{-2}$, so
-$\mathbf H(\boldsymbol\theta)$ is strictly positive definite everywhere. Thus
-the log posterior is strictly concave and has a unique maximum. Even when the
-training data are linearly separable, that maximum stays finite, because the
-log-likelihood is never positive while the quadratic prior penalty drops
-without bound in every direction.
+这里数据项是输入的加权 Gram 矩阵。由于每个权重 $p_i(1-p_i)\le\tfrac14$ 在 $p_i=\tfrac12$ 处取最大，模型最不确定的点贡献的曲率最大。加上先验项 $\tau^{-2}\mathbf I$ 后，每个特征值至少提升 $\tau^{-2}$，因此 $\mathbf H(\boldsymbol\theta)$ 处处严格正定。于是对数后验严格凹，并具有唯一最大值。即使训练数据线性可分，该最大值仍然有限，因为对数似然永不为正，而二次先验惩罚在每个方向上都无界下降。
 
 ```{.python .input #mdl-bayesian-computation-the-gradient-and-the-hessian-1}
 def grad_log_joint(theta, Z=Z, y=y, prior_var=prior_var):
@@ -231,27 +138,16 @@ def neg_hessian(theta, Z=Z, y=y, prior_var=prior_var):
     return Z.T @ (Z * (p * (1 - p))[:, None]) + np.eye(2) / prior_var
 ```
 
-With only two parameters, writing these derivatives by hand is painless. For
-larger models, we would implement only $\log\widetilde p$ and let automatic
-differentiation supply the gradient and Hessian.
+只有两个参数时，手写这些导数毫不费力。对于更大的模型，我们只会实现 $\log\widetilde p$，让自动微分提供梯度和海森矩阵。
 
-Notice that every method in this section accesses the posterior solely through
-$\widetilde p$, whether via its values, its gradient, or its Hessian.
+注意，本节中每种方法都只通过 $\widetilde p$ 来访问后验，无论是通过它的取值、梯度还是海森矩阵。
 
-### The Posterior Mode and the Laplace Approximation
+### 后验众数与拉普拉斯近似
 :label:`subsec_mdl-bayes-laplace`
 
-Our first and cheapest approximation builds directly on an optimization we
-already know how to run. The peak of the posterior is the MAP estimate, the
-penalized fit from :numref:`sec_mdl-maximum_likelihood`, and Newton's method,
-$\boldsymbol\theta\leftarrow\boldsymbol\theta+\mathbf H(\boldsymbol\theta)^{-1}\nabla\log\widetilde p(\boldsymbol\theta)$,
-reaches it in just a few iterations. One extra Hessian evaluation then turns
-that point estimate into a Gaussian distribution.
+我们的第一种、也是最廉价的近似，直接建立在一个我们已经会运行的优化之上。后验的峰值就是 MAP 估计，即 :numref:`sec_mdl-maximum_likelihood` 中的带惩罚拟合，而牛顿法 $\boldsymbol\theta\leftarrow\boldsymbol\theta+\mathbf H(\boldsymbol\theta)^{-1}\nabla\log\widetilde p(\boldsymbol\theta)$ 只需几次迭代就能到达该点。再额外求一次海森矩阵，就把这个点估计变成一个高斯分布。
 
-Specifically, we fit a Gaussian centered at the mode
-$\boldsymbol\theta_{\mathrm{MAP}}$. Expanding $\log\widetilde p$ to second
-order around $\boldsymbol\theta_{\mathrm{MAP}}$, with
-$\mathbf H=\mathbf H(\boldsymbol\theta_{\mathrm{MAP}})$, gives
+具体来说，我们拟合一个以众数 $\boldsymbol\theta_{\mathrm{MAP}}$ 为中心的高斯。把 $\log\widetilde p$ 在 $\boldsymbol\theta_{\mathrm{MAP}}$ 附近展开到二阶，并记 $\mathbf H=\mathbf H(\boldsymbol\theta_{\mathrm{MAP}})$，得到
 
 $$
 \log\widetilde p(\boldsymbol\theta)
@@ -261,10 +157,7 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-laplace-taylor`
 
-There is no linear term because the gradient vanishes at the mode. Up to an
-additive constant, the right-hand side is simply the log density of a Gaussian
-with mean $\boldsymbol\theta_{\mathrm{MAP}}$ and covariance $\mathbf H^{-1}$.
-Exponentiating therefore gives the **Laplace approximation**,
+这里没有线性项，因为梯度在众数处为零。差一个可加常数，右端正是均值为 $\boldsymbol\theta_{\mathrm{MAP}}$、协方差为 $\mathbf H^{-1}$ 的高斯的对数密度。因此取指数就得到**拉普拉斯近似**，
 
 $$
 p(\boldsymbol\theta\mid\mathcal D)
@@ -272,52 +165,20 @@ p(\boldsymbol\theta\mid\mathcal D)
 $$
 :eqlabel:`eq_mdl-bayes-laplace`
 
-For this approximation to be well defined, $\log\widetilde p$ must be twice
-differentiable at an interior mode with a positive definite negative Hessian
-$\mathbf H$, both of which hold here. Intuitively, a sharp peak has large
-curvature and therefore produces a narrow Gaussian with small variance. The
-Gaussian matches the location and local curvature of the posterior's peak, and
-nothing else.
+要使这个近似有良好定义，$\log\widetilde p$ 必须在一个内部众数处二阶可微，且负海森矩阵 $\mathbf H$ 正定，这两点在这里都成立。直观上，尖锐的峰值曲率大，因此产生的窄高斯方差小。这个高斯只匹配后验峰值的位置与局部曲率，别的一概不管。
 
-A one-dimensional example makes the behavior immediately visible. Consider the
-skewed posterior $\mathrm{Gamma}(4,1)$, whose unnormalized density is
-$\theta^3e^{-\theta}$ for $\theta>0$. Its log density, $3\log\theta-\theta$,
-has derivative $3/\theta-1$, which vanishes at the mode $\theta=3$, and
-negative second derivative $3/\theta^2=\tfrac13$ there. The Laplace
-approximation is therefore $\mathcal N(3,3)$, with standard deviation
-$\sqrt{3}\approx1.73$. Because the exact posterior has mean $4$ and variance
-$4$, the Gaussian sits too far to the left, is too narrow, and even places
-$\Phi(-\sqrt3)\approx4.2\%$ of its mass below $\theta=0$, where the true
-density is zero (:numref:`fig_mdl-prob-bayes-laplace`).
+一个一维例子能让这种行为立刻可见。考虑偏斜的后验 $\mathrm{Gamma}(4,1)$，其未归一化密度为 $\theta^3e^{-\theta}$（$\theta>0$）。它的对数密度 $3\log\theta-\theta$ 的导数为 $3/\theta-1$，在众数 $\theta=3$ 处为零，二阶导数为负，等于 $3/\theta^2=\tfrac13$。因此拉普拉斯近似是 $\mathcal N(3,3)$，标准差 $\sqrt{3}\approx1.73$。由于精确后验的均值为 $4$、方差为 $4$，这个高斯偏左太多、太窄，甚至把 $\Phi(-\sqrt3)\approx4.2\%$ 的质量放在 $\theta=0$ 以下——那里真实密度为零（:numref:`fig_mdl-prob-bayes-laplace`）。
 
-Applying the same calculation to a coin that landed 9 heads and 4 tails under a
-uniform prior recovers the maximum likelihood estimate $9/13$ and its standard
-error $0.128$ from :numref:`subsec_mdl-coin-error-bar`. Under a flat prior, in
-fact, the Laplace approximation is simply the MLE paired with its asymptotic
-error bar (Exercise
-:exref:`ex_mdl-bayesian-computation-laplace-parameterization`).
+把同样的计算用到均匀先验下一枚抛出 9 次正面、4 次反面的硬币上，就能重现 :numref:`subsec_mdl-coin-error-bar` 中的极大似然估计 $9/13$ 及其标准误 $0.128$。事实上，在平坦先验下，拉普拉斯近似不过就是极大似然估计配上它的渐近误差条（练习 :exref:`ex_mdl-bayesian-computation-laplace-parameterization`）。
 
-![The Laplace approximation for a skewed one-dimensional posterior, the Gamma(4,1) density with mode 3. Left: the quadratic fit to the log density matches its value, slope, and curvature at the mode and nothing else. Right: after exponentiating, the Laplace Gaussian $\mathcal{N}(3,3)$ matches the peak but misses the skew, placing 4.2% of its mass (shaded orange) below the support boundary $\theta=0$ where the posterior is zero, while underestimating the right tail; the true mean is 4.](../img/mdl-prob-bayes-laplace.svg)
+![偏斜一维后验（众数为 3 的 Gamma(4,1) 密度）上的拉普拉斯近似。左：对数密度的二次拟合只匹配众数处的取值、斜率与曲率，别的一概不管。右：取指数之后，拉普拉斯高斯 $\mathcal{N}(3,3)$ 匹配了峰值，却错过了偏斜，把 4.2% 的质量（橙色阴影）放在支撑边界 $\theta=0$ 以下——那里后验为零——同时低估了右尾；真实均值为 4。](../img/mdl-prob-bayes-laplace.svg)
 :label:`fig_mdl-prob-bayes-laplace`
 
-Notice that the unknown evidence never enters the calculation:
-$\log p(\mathcal D)$ is an additive constant in
-$\log p(\boldsymbol\theta\mid\mathcal D)$, so it vanishes upon differentiation.
-Better still, integrating the exponential of the right-hand side of
-:eqref:`eq_mdl-bayes-laplace-taylor` even yields an estimate of the evidence
-itself,
-$p(\mathcal D)\approx\widetilde p(\boldsymbol\theta_{\mathrm{MAP}})(2\pi)^{d/2}\det(\mathbf H)^{-1/2}$
-in $d$ dimensions (Exercise :exref:`ex_mdl-bayesian-computation-evidence`).
+注意，未知的证据从未进入这个计算：$\log p(\mathcal D)$ 在 $\log p(\boldsymbol\theta\mid\mathcal D)$ 中只是一个可加常数，因此求导时便消失了。更好的是，对 :eqref:`eq_mdl-bayes-laplace-taylor` 右端的指数函数积分，甚至能给出证据本身的一个估计：在 $d$ 维下 $p(\mathcal D)\approx\widetilde p(\boldsymbol\theta_{\mathrm{MAP}})(2\pi)^{d/2}\det(\mathbf H)^{-1/2}$（练习 :exref:`ex_mdl-bayesian-computation-evidence`）。
 
-Because the Laplace approximation uses only local derivatives at a single peak,
-it is blind to skewness, heavy tails, parameter boundaries, and additional
-modes, and it centers the distribution at the mode rather than the mean.
-Scaling is also an issue: for a neural network with $d$ parameters, $\mathbf H$
-has $d^2$ entries, so practical applications typically keep only its diagonal
-or restrict the approximation to the last layer.
+由于拉普拉斯近似只用到单个峰值处的局部导数，它对偏斜、重尾、参数边界以及额外的众数都视而不见，而且它把分布的中心放在众数而非均值处。可扩展性也是个问题：对于有 $d$ 个参数的神经网络，$\mathbf H$ 有 $d^2$ 个元素，因此实际应用通常只保留它的对角线，或把近似限制在最后一层。
 
-In code, ten Newton steps starting from the origin locate the mode, and a
-single matrix inverse yields the Laplace covariance.
+在代码中，从原点出发的十步牛顿迭代定位众数，一次矩阵求逆给出拉普拉斯协方差。
 
 ```{.python .input #bayesian-computation-map-predictive}
 theta_map = np.zeros(2)
@@ -332,24 +193,11 @@ print('Laplace sd         :', laplace_sd.round(3))
 print('Laplace correlation:', round(laplace_rho, 3))
 ```
 
-The posterior mode lies at $(-2.14,\,1.12)$, a shallower line than the
-generating parameters $(-3,1.5)$. The Laplace standard deviations are $1.00$
-for the intercept and $0.46$ for the slope, placing the true values a little
-less than one standard deviation away in each coordinate. Notice also the
-strong negative correlation, $-0.86$: a steeper line must start lower to pass
-through the same cloud of points.
+后验众数位于 $(-2.14,\,1.12)$，比生成参数 $(-3,1.5)$ 对应的直线更平缓。拉普拉斯标准差对截距是 $1.00$，对斜率是 $0.46$，使真值在每个坐标上相距略小于一个标准差。还要注意很强的负相关 $-0.86$：更陡的直线必须从更低处出发，才能穿过同一团点。
 
-### A Grid Reference
+### 网格参照
 
-To see how accurate the Laplace approximation really is, we need the exact
-posterior as a benchmark. With only two parameters, we can evaluate
-$\log\widetilde p$ on a fine $m\times m$ grid, subtract the maximum for
-numerical stability, exponentiate, and normalize the weights to sum to one. In
-$d$ dimensions, such a lattice requires $m^d$ evaluations, so grid integration
-is purely a low-dimensional reference. Even in two dimensions we must know
-where to place the box: we center the grid at $\boldsymbol\theta_{\mathrm{MAP}}$
-and span seven Laplace standard deviations in each direction, leaving only a
-negligible tail outside.
+要看拉普拉斯近似究竟有多准，我们需要把精确后验作为基准。只有两个参数时，我们可以在一个精细的 $m\times m$ 网格上计算 $\log\widetilde p$，为数值稳定性减去最大值，取指数，再把权重归一化为和为一。在 $d$ 维下，这样的格点需要 $m^d$ 次计算，所以网格积分纯粹是低维参照。即便在二维，我们也得知道盒子放在哪里：把网格中心放在 $\boldsymbol\theta_{\mathrm{MAP}}$，每个方向跨七个拉普拉斯标准差，只把可忽略的尾部留在外面。
 
 ```{.python .input #bayesian-computation-grid}
 k, m = 7, 241                    # half-width in Laplace sds, points per axis
@@ -371,25 +219,11 @@ print('grid correlation:', round(post_rho, 3))
 print('(mean - MAP)/sd :', ((post_mean - theta_map) / post_sd).round(2))
 ```
 
-The grid exposes the skewness that Laplace missed. The posterior mean of the
-slope, $1.24$, sits a quarter of a posterior standard deviation above the MAP
-estimate of $1.12$, while the intercept's mean, $-2.35$, sits a fifth of a
-standard deviation below its MAP. The Laplace standard deviations are $4$ to
-$5\%$ too narrow, and the correlation agrees to two digits. Those width errors
-are modest; the more consequential discrepancy is that the posterior is skewed
-toward steeper lines, so its mean and its mode do not coincide.
+网格揭示出拉普拉斯近似错过的偏斜。斜率的后验均值 $1.24$ 比 MAP 估计 $1.12$ 高出四分之一个后验标准差，而截距的均值 $-2.35$ 比其 MAP 低五分之一个标准差。拉普拉斯标准差窄了 $4$ 到 $5\%$，相关系数则吻合到两位数字。这些宽度误差不算大；更重要的差异在于后验偏向更陡的直线，所以它的均值与众数并不重合。
 
-### The Plug-in and the Posterior Predictive
+### 代入式预测与后验预测
 
-We can now answer our opening question directly. The *plug-in* prediction
-$\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta_{\mathrm{MAP}})$
-relies on the mode alone, whereas the posterior predictive
-:eqref:`eq_mdl-bayes-predictive` averages
-$\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta)$ across the grid
-using the posterior weights. Let us compare both predictions at three test
-inputs, $x_\star\in\{-3,2,7\}$, lying below, inside, and above the training
-data, alongside the interval containing the middle 90% of predictions across
-plausible parameter vectors.
+现在我们可以直接回答开篇的问题了。*代入式*预测 $\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta_{\mathrm{MAP}})$ 只依赖众数，而后验预测 :eqref:`eq_mdl-bayes-predictive` 则用后验权重把 $\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta)$ 在网格上平均。我们在三个测试输入 $x_\star\in\{-3,2,7\}$ 处比较两种预测——它们分别位于训练数据下方、内部和上方——并对照在所有看似合理的参数向量上覆盖中间 90% 预测值的区间。
 
 ```{.python .input #mdl-bayesian-computation-the-plug-in-and-the-posterior-predictive-1}
 x_new = np.array([-3.0, 2.0, 7.0])
@@ -412,16 +246,7 @@ print(f'                 log E[e^a] {np.log(grid_weight @ np.exp(a)):.2f}, '
       f'predictive {np.log(predictive[0]):.2f}')
 ```
 
-Inside the training range at $x_\star=2$, the two predictions ($0.524$ and
-$0.529$) agree to within $0.01$, and the plausible parameter vectors span a
-moderate range from $0.32$ to $0.74$. Far outside the data at $x_\star=-3$, the
-middle 90% of plausible predictions stretch across more than three orders of
-magnitude, from $4\times10^{-5}$ to $0.09$, and the posterior predictive
-($0.019$) is $4.6$ times the plug-in value ($0.0041$). At $x_\star=7$, the same
-amplification occurs for the probability of label $0$ ($0.017$ versus $0.003$).
-Because probabilities this close to $0$ or $1$ are easiest to compare on the
-log-odds scale $\log\frac{P}{1-P}$, we plot both curves across a wider range
-with the training inputs marked along the bottom.
+在训练范围内部 $x_\star=2$ 处，两种预测（$0.524$ 与 $0.529$）的差异在 $0.01$ 以内，而看似合理的参数向量给出的预测跨度为 $0.32$ 到 $0.74$ 这个中等区间。在远离数据的 $x_\star=-3$ 处，中部 90% 的合理预测跨越三个数量级以上，从 $4\times10^{-5}$ 到 $0.09$，而后验预测（$0.019$）是代入式数值（$0.0041$）的 $4.6$ 倍。在 $x_\star=7$ 处，标签 $0$ 的概率也出现同样的放大（$0.017$ 对 $0.003$）。由于如此接近 $0$ 或 $1$ 的概率在对数几率尺度 $\log\frac{P}{1-P}$ 上最容易比较，我们在更宽的范围上绘制两条曲线，并在底部标出训练输入。
 
 ```{.python .input #mdl-bayesian-computation-the-plug-in-and-the-posterior-predictive-2}
 def log_odds(p):
@@ -438,122 +263,44 @@ d2l.plot([xs, xs, x], [plug_xs, pred_xs, rug],
          figsize=(5, 3))
 ```
 
-On the log-odds scale, the plug-in prediction is simply the straight line
-$\theta_0+\theta_1x$. Inside $[0,4]$, the posterior predictive hugs that line;
-outside the training data, it bends back toward zero. Two competing effects
-create this gap. First, the posterior mean has a steeper slope than the MAP
-estimate, which pushes extreme predictions *away* from $\tfrac12$. Second,
-averaging the sigmoid over a spread of logits pulls predictions *toward*
-$\tfrac12$: far from the data, plausible parameter vectors with shallower
-slopes produce much larger probabilities than the typical vector, and those
-larger probabilities dominate the average.
+在对数几率尺度上，代入式预测就是直线 $\theta_0+\theta_1x$。在 $[0,4]$ 内部，后验预测紧贴这条直线；在训练数据之外，它弯回零的方向。两种相互竞争的效应造成了这一差距。第一，后验均值的斜率比 MAP 估计更陡，这把极端预测推*离* $\tfrac12$。第二，在一个 logit 分布上对 sigmoid 取平均，会把预测拉*向* $\tfrac12$：在远离数据处，斜率更平缓的合理参数向量给出的概率远大于典型向量，而这些较大的概率主导了平均。
 
-Which effect wins, and by how much? A quick back-of-the-envelope calculation
-estimates the size of the averaging effect. Where the probability is small,
-$\operatorname{sigmoid}(a)\approx e^a$, so the predictive probability is
-roughly the posterior average of $e^a$ for the logit
-$a=\mathbf z_\star^\top\boldsymbol\theta$. If $a$ were Gaussian with mean $\mu$
-and variance $s^2$, its moment generating function would give
-$\mathbb{E}[e^a]=e^{\mu+s^2/2}$, raising the log-probability by $s^2/2$ above
-the value at the mean logit. At $x_\star=-3$, the grid gives $s^2/2=2.87$,
-which would predict a factor of $e^{2.87}\approx18$. Yet the actual factor is
-$4.6$, a rise of only $1.51$ on the log scale. Where did the missing $1.36$
-nats go? The last two lines of the code above walk from the plug-in to the
-posterior predictive one step at a time:
+哪一种效应占上风，又占多少？一个快速的粗略推算可以估计平均效应的大小。在概率很小的地方，$\operatorname{sigmoid}(a)\approx e^a$，所以预测概率大致就是 $e^a$ 在后验上的平均，其中 logit 为 $a=\mathbf z_\star^\top\boldsymbol\theta$。如果 $a$ 服从均值为 $\mu$、方差为 $s^2$ 的高斯分布，其矩母函数给出 $\mathbb{E}[e^a]=e^{\mu+s^2/2}$，把对数概率在均值 logit 处的取值提高 $s^2/2$。在 $x_\star=-3$ 处，网格给出 $s^2/2=2.87$，这预示着 $e^{2.87}\approx18$ 倍的放大。然而实际倍数只有 $4.6$，在对数尺度上仅上升 $1.51$。缺失的 $1.36$ 奈特去了哪里？上面代码的最后两行从代入式预测一步步走到后验预测：
 
-| step at $x_\star=-3$ | log-probability | change |
+| $x_\star=-3$ 处的步骤 | 对数概率 | 变化 |
 |:--|:--:|--:|
-| plug-in: the logit at the mode | $-5.49$ | |
-| the posterior mean of the logit | $-6.06$ | $-0.57$ |
-| add $s^2/2$, as for a Gaussian logit | $-3.19$ | $+2.87$ |
-| average $e^a$ over the logit's actual distribution | $-3.66$ | $-0.47$ |
-| average $\operatorname{sigmoid}(a)$ instead of $e^a$: the predictive | $-3.98$ | $-0.32$ |
+| 代入式：众数处的 logit | $-5.49$ | |
+| logit 的后验均值 | $-6.06$ | $-0.57$ |
+| 加上 $s^2/2$，如同高斯 logit | $-3.19$ | $+2.87$ |
+| 在 logit 的实际分布上对 $e^a$ 取平均 | $-3.66$ | $-0.47$ |
+| 用 $\operatorname{sigmoid}(a)$ 而非 $e^a$ 取平均：即预测值 | $-3.98$ | $-0.32$ |
 
-Three downward corrections account for the entire difference between $2.87$ and
-$1.51$. First, the $s^2/2$ boost starts from the mean logit rather than the
-plug-in logit, and the steeper posterior mean sits $0.57$ lower. Second, the
-logit is skewed rather than Gaussian: it has a long tail toward very negative
-values and a shorter tail toward zero, where the average of $e^a$ gets almost
-all of its mass, trimming another $0.47$. Third, the vectors that dominate the
-average have probabilities at $x_\star=-3$ that are no longer tiny, so the
-sigmoid bends below $e^a$ and subtracts the final $0.32$. Altogether,
-$2.87-0.57-0.47-0.32=1.51$.
+三项向下的修正解释了 $2.87$ 与 $1.51$ 之间的全部差距。第一，$s^2/2$ 的提升从均值 logit 出发而非代入式 logit，而更陡的后验均值低了 $0.57$。第二，logit 是偏斜的而非高斯的：它朝非常负的取值方向有一条长尾，朝零方向有一条较短的尾，而 $e^a$ 的平均几乎全部质量都落在后者，于是又削减 $0.47$。第三，主导平均的那些向量在 $x_\star=-3$ 处的概率已不再微小，所以 sigmoid 弯到 $e^a$ 以下，再减去最后的 $0.32$。总共，$2.87-0.57-0.47-0.32=1.51$。
 
-The Gaussian calculation is therefore a useful guide rather than an exact law:
-it gets the direction, the rough scale, and the asymptotic dependence on
-$x_\star$ right. Specifically, the logit variance
-$\textrm{Var}(\theta_0)+2x_\star\textrm{Cov}(\theta_0,\theta_1)+x_\star^2\textrm{Var}(\theta_1)$
-grows quadratically with distance from the data, whereas the mean shift grows
-only linearly. Far from the training inputs, the variance term inevitably wins,
-while inside the data both effects remain negligible (Exercise
-:exref:`ex_mdl-bayesian-computation-moderated-predictions`).
+因此，高斯计算是有用的向导，而非精确定律：它把方向、大致量级以及关于 $x_\star$ 的渐近依赖关系都搞对了。具体来说，logit 方差 $\textrm{Var}(\theta_0)+2x_\star\textrm{Cov}(\theta_0,\theta_1)+x_\star^2\textrm{Var}(\theta_1)$ 随距数据的距离二次增长，而均值偏移只线性增长。远离训练输入时，方差项不可避免地占上风，而在数据内部两种效应都可忽略（练习 :exref:`ex_mdl-bayesian-computation-moderated-predictions`）。
 
-Notice that the larger predictive probability is not necessarily closer to the
-data-generating truth. The true line gives
-$\operatorname{sigmoid}(-3-1.5\cdot3)=\operatorname{sigmoid}(-7.5)\approx0.0006$
-at $x_\star=-3$, which lies below both the plug-in and the posterior predictive
-because twenty points cannot pin down the slope and the prior shrinks it toward
-zero. That true probability does fall comfortably inside the 90% posterior
-interval, as expected for a typical dataset. The posterior predictive does not
-claim to know the true parameter; rather, it gives the exact probability of
-$y_\star=1$ averaged over all parameter vectors consistent with the prior and
-the twenty observations. The rest of this section asks how to compute such
-averages when the parameter space is too large for a grid.
+注意，更大的预测概率未必更接近生成数据的真值。真实直线在 $x_\star=-3$ 处给出 $\operatorname{sigmoid}(-3-1.5\cdot3)=\operatorname{sigmoid}(-7.5)\approx0.0006$，它低于代入式预测和后验预测，因为二十个点无法确定斜率，而先验把它向零收缩。该真实概率确实稳稳落在 90% 后验区间内，这对一个典型数据集来说正是预期之中的。后验预测并不声称知道真实参数；它给出的是与先验及二十个观测相容的所有参数向量上 $y_\star=1$ 的精确概率的平均。本节余下部分要问的是：当参数空间大到无法使用网格时，如何计算这样的平均。
 
-## Rejection and Importance Sampling
+## 拒绝采样与重要性采样
 :label:`sec_mdl-bayes-importance`
 
-The Laplace approximation is fast, but it centers on the mode and ignores
-skewness. If we could draw samples directly from the exact posterior, their
-empirical average would estimate any posterior expectation cleanly, capturing
-skewness and tails automatically. The two methods in this section turn draws
-from a tractable *proposal* distribution $q$ into exact or weighted draws from
-the posterior, relying only on the ratio $\widetilde p/q$.
+拉普拉斯近似很快，但它以众数为中心，忽略了偏斜。如果我们能直接从精确后验中抽样，它们的经验平均就能干净地估计任何后验期望，自动捕捉偏斜与尾部。本节的两个方法把来自可处理*提议*分布 $q$ 的样本，变成来自后验的精确样本或加权样本，且只依赖比值 $\widetilde p/q$。
 
-### Rejection Sampling
+### 拒绝采样
 :label:`subsec_mdl-bayes-rejection`
 
-The simplest exact sampler draws candidates from $q$, keeps some, and discards
-the rest. Choose a proposal $q$ that is easy to sample and evaluate, along with
-a constant $M$ such that $Mq(\boldsymbol\theta)\ge\widetilde p(\boldsymbol\theta)$
-for every $\boldsymbol\theta$, forming an envelope above the unnormalized
-posterior. For each draw $\boldsymbol\theta\sim q$, we keep it with probability
+最简单的精确采样器从 $q$ 中抽取候选，保留一部分，丢弃其余。选择一个易于采样和求值的提议 $q$，以及一个常数 $M$，使得对每个 $\boldsymbol\theta$ 都有 $Mq(\boldsymbol\theta)\ge\widetilde p(\boldsymbol\theta)$，从而在未归一化后验上方形成一个包络。对每个样本 $\boldsymbol\theta\sim q$，我们以如下概率保留它
 
 $$
 a(\boldsymbol\theta)=\frac{\widetilde p(\boldsymbol\theta)}{M\,q(\boldsymbol\theta)}.
 $$
 :eqlabel:`eq_mdl-bayes-rejection`
 
-Geometrically, the acceptance probability is the ratio of the target height to
-the envelope height at the proposed point. Every accepted draw is an exact
-sample from $p(\boldsymbol\theta\mid\mathcal D)$, and the overall acceptance
-rate is $p(\mathcal D)/M$. The verification takes two lines: a proposal lands
-in an infinitesimal region $d\boldsymbol\theta$ around $\boldsymbol\theta$ with
-probability $q(\boldsymbol\theta)\,d\boldsymbol\theta$ and is accepted with
-probability $a(\boldsymbol\theta)$, so the joint probability of landing there
-and being kept is $\widetilde p(\boldsymbol\theta)\,d\boldsymbol\theta/M$.
-Integrating over all $\boldsymbol\theta$ yields the marginal acceptance
-probability $\int\widetilde p/M=p(\mathcal D)/M$, and dividing the joint
-density by this marginal gives the conditional density of a kept draw,
-$\widetilde p(\boldsymbol\theta)/p(\mathcal D)=p(\boldsymbol\theta\mid\mathcal D)$.
+几何上，接受概率是目标高度与包络高度在提议点处的比值。每个被接受的样本都是 $p(\boldsymbol\theta\mid\mathcal D)$ 的精确样本，总体接受率为 $p(\mathcal D)/M$。验证只需两行：一个提议以概率 $q(\boldsymbol\theta)\,d\boldsymbol\theta$ 落在 $\boldsymbol\theta$ 周围无穷小区域 $d\boldsymbol\theta$ 内，并以概率 $a(\boldsymbol\theta)$ 被接受，所以落在此处且被保留的联合概率是 $\widetilde p(\boldsymbol\theta)\,d\boldsymbol\theta/M$。对所有 $\boldsymbol\theta$ 积分得到边际接受概率 $\int\widetilde p/M=p(\mathcal D)/M$，用联合密度除以该边际，就得到被保留样本的条件密度 $\widetilde p(\boldsymbol\theta)/p(\mathcal D)=p(\boldsymbol\theta\mid\mathcal D)$。
 
-Crucially, the unknown evidence appears only in the acceptance rate, never in
-the accept-or-reject rule itself. If we choose the prior as the proposal $q$,
-then $\widetilde p/q$ is simply the likelihood and $M$ is its maximum value: we
-draw parameter vectors from the prior and keep each with probability equal to
-its likelihood divided by the maximum likelihood.
+关键在于，未知的证据只出现在接受率中，从不出现在接受或拒绝的规则本身里。如果我们选先验作为提议 $q$，那么 $\widetilde p/q$ 就是似然，而 $M$ 是它的最大值：我们从先验中抽参数向量，并以其似然除以最大似然的概率保留每一个。
 
-To see how quickly rejection sampling degrades as data accumulate, consider the
-coin with 9 heads and 4 tails under a uniform prior. The likelihood
-$\theta^9(1-\theta)^4$ peaks at $\theta=9/13$ with height
-$M=(9/13)^9(4/13)^4\approx3.3\times10^{-4}$, while the evidence is
-$p(\mathcal D)=\int_0^1\theta^9(1-\theta)^4\,d\theta=9!\,4!/14!\approx1.0\times10^{-4}$,
-giving an acceptance rate of $0.305$. Multiply the data by ten (90 heads and 40
-tails) and the acceptance rate falls to $0.10$; multiply by a hundred and it
-drops to $0.03$. Because the posterior width shrinks like $1/\sqrt n$ while the
-prior stays fixed, the acceptance rate decays as $1/\sqrt n$ in one dimension
-and as $n^{-d/2}$ in $d$ dimensions. A quick simulation with 100,000 draws from
-the uniform prior confirms the calculation.
+要看拒绝采样随着数据积累而退化得多快，考虑均匀先验下一枚抛出 9 次正面、4 次反面的硬币。似然 $\theta^9(1-\theta)^4$ 在 $\theta=9/13$ 处取最大值 $M=(9/13)^9(4/13)^4\approx3.3\times10^{-4}$，而证据为 $p(\mathcal D)=\int_0^1\theta^9(1-\theta)^4\,d\theta=9!\,4!/14!\approx1.0\times10^{-4}$，接受率为 $0.305$。把数据乘以十（90 次正面、40 次反面），接受率降到 $0.10$；乘以一百，降到 $0.03$。由于后验宽度按 $1/\sqrt n$ 收缩而先验保持不变，接受率在一维下按 $1/\sqrt n$ 衰减，在 $d$ 维下按 $n^{-d/2}$ 衰减。一次从均匀先验抽取 100,000 个样本的快速模拟印证了这一计算。
 
 ```{.python .input #mdl-bayesian-computation-rejection-sampling}
 N = 100_000
@@ -565,18 +312,11 @@ print(f'acceptance {len(kept) / N:.3f}, mean {kept.mean():.3f}, '
       f'sd {kept.std():.3f}')
 ```
 
-Two serious obstacles limit rejection sampling in practice. First, we must know
-a valid upper bound $M$, which is rarely available outside simple models.
-Second, even with a fixed number of observations per parameter, the acceptance
-rate decays at least exponentially with the dimension $d$.
+在实践中，两个严重障碍限制了拒绝采样。第一，我们必须知道一个有效的上界 $M$，而在简单模型之外这很少可得。第二，即使每个观测对应的参数数量固定，接受率也至少随维度 $d$ 指数衰减。
 
-### Importance Weights
+### 重要性权重
 
-Rejection sampling throws away most of the draws it generates. Rather than
-using the ratio $w=\widetilde p/q$ to flip a coin and discard candidates, we
-can keep every draw and weight it by $w$. To see why this works, express any
-posterior expectation as a ratio of two integrals and multiply and divide by
-$q$ inside both:
+拒绝采样丢弃了它生成的大部分样本。与其用比值 $w=\widetilde p/q$ 抛硬币来丢弃候选，我们可以保留每个样本并按 $w$ 加权。要理解为什么这行得通，把任意后验期望写成两个积分之比，并在两个积分内部都乘除 $q$：
 
 $$
 \begin{aligned}
@@ -593,41 +333,20 @@ w(\boldsymbol\theta)=\frac{\widetilde p(\boldsymbol\theta)}
 $$
 :eqlabel:`eq_mdl-bayes-importance`
 
-The denominator $\mathbb{E}_q[w]$ equals the unknown evidence
-$p(\mathcal D)=\int\widetilde p$, and we never need to compute it explicitly
-because the same normalizing constant scales both numerator and denominator.
-Replacing the two expectations with sample averages over draws
-$\boldsymbol\theta_1,\ldots,\boldsymbol\theta_N\sim q$ gives
-**self-normalized importance sampling**,
-$\sum_sw_sh(\boldsymbol\theta_s)/\sum_sw_s$. By the law of large numbers, this
-ratio converges to the exact posterior expectation as $N\to\infty$, though at
-finite $N$ it carries a small bias because it is a ratio of two random
-averages. Since products of many likelihood terms quickly underflow in floating
-point, we always compute log-weights and subtract the largest log-weight before
-exponentiating, just as in the log-sum-exp trick. When $q$ is the prior, the
-importance weight reduces to the likelihood: every prior draw is weighted by
-how well it explains the observed data.
+分母 $\mathbb{E}_q[w]$ 等于未知的证据 $p(\mathcal D)=\int\widetilde p$，我们永远不需要显式计算它，因为同一个归一化常数同时缩放分子和分母。把两个期望替换为在样本 $\boldsymbol\theta_1,\ldots,\boldsymbol\theta_N\sim q$ 上的平均，就得到**自归一化重要性采样** $\sum_sw_sh(\boldsymbol\theta_s)/\sum_sw_s$。由大数定律，当 $N\to\infty$ 时这个比值收敛到精确的后验期望，不过在有限的 $N$ 下它带有小的偏差，因为它是两个随机平均之比。由于许多似然项相乘在浮点中很快下溢，我们总是先计算对数权重，在取指数之前减去最大的对数权重，正如 log-sum-exp 技巧那样。当 $q$ 是先验时，重要性权重就退化为似然：每个先验样本按其解释观测数据的程度加权。
 
-### The Effective Sample Size
+### 有效样本量
 
-Keeping every draw does not mean every draw helps equally. A weighted sample in
-which a single draw carries nearly all the weight is effectively worth just one
-draw, no matter how large $N$ is. To quantify this, we define the
-**effective sample size** (ESS) from the normalized weights
-$\bar w_s=w_s/\sum_rw_r$:
+保留每个样本并不意味着每个样本都同样有用。在一个加权样本中，如果单个样本几乎承载了全部权重，那么无论 $N$ 多大，它在效果上都只值一个样本。为了量化这一点，我们用归一化权重 $\bar w_s=w_s/\sum_rw_r$ 定义**有效样本量**（ESS）：
 
 $$
 N_{\mathrm{eff}}=\frac{1}{\sum_{s=1}^N\bar w_s^2}.
 $$
 :eqlabel:`eq_mdl-bayes-is-ess`
 
-When all weights are equal ($\bar w_s=1/N$), $N_{\mathrm{eff}}=N$; when one
-draw takes all the weight, $N_{\mathrm{eff}}=1$. Roughly speaking, the ESS
-estimates how many independent draws from the exact posterior the weighted
-sample is worth. As we will soon see, however, it can still mislead in two
-important ways.
+当所有权重相等时（$\bar w_s=1/N$），$N_{\mathrm{eff}}=N$；当单个样本拿走全部权重时，$N_{\mathrm{eff}}=1$。粗略地说，ESS 估计的是这个加权样本相当于多少个来自精确后验的独立样本。然而我们很快就会看到，它仍可能在两个重要方面产生误导。
 
-**Proposition.** As $N\to\infty$,
+**命题。** 当 $N\to\infty$ 时，
 
 $$
 \frac{N_{\mathrm{eff}}}{N}\to\frac{(\mathbb{E}_q[w])^2}{\mathbb{E}_q[w^2]}
@@ -637,27 +356,11 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-ess-limit`
 
-where $p$ is the normalized posterior. For the same proposal $q$, this limiting
-efficiency is always at least the acceptance rate $p(\mathcal D)/M$ of
-rejection sampling.
+其中 $p$ 是归一化后的后验。对同一个提议 $q$，这个极限效率总是不低于拒绝采样的接受率 $p(\mathcal D)/M$。
 
-**Proof.** Dividing numerator and denominator of :eqref:`eq_mdl-bayes-is-ess`
-by $N^2$ gives
-$N_{\mathrm{eff}}/N=(\frac1N\sum_sw_s)^2/(\frac1N\sum_sw_s^2)$, and the law
-of large numbers applies to both averages. Substituting $w=p(\mathcal D)\,p/q$
-yields $\mathbb{E}_q[w^2]=p(\mathcal D)^2\int p^2/q$ and
-$\mathbb{E}_q[w]=p(\mathcal D)$, giving the $\chi^2$-divergence expression.
-Finally, since $w\le M$, we have $\mathbb{E}_q[w^2]\le M\,\mathbb{E}_q[w]$, so
-the limit is at least $\mathbb{E}_q[w]/M=p(\mathcal D)/M$. $\blacksquare$
+**证明。** 把 :eqref:`eq_mdl-bayes-is-ess` 的分子和分母都除以 $N^2$，得到 $N_{\mathrm{eff}}/N=(\frac1N\sum_sw_s)^2/(\frac1N\sum_sw_s^2)$，大数定律适用于这两个平均。代入 $w=p(\mathcal D)\,p/q$ 得到 $\mathbb{E}_q[w^2]=p(\mathcal D)^2\int p^2/q$ 与 $\mathbb{E}_q[w]=p(\mathcal D)$，即 $\chi^2$ 散度表达式。最后，由于 $w\le M$，有 $\mathbb{E}_q[w^2]\le M\,\mathbb{E}_q[w]$，所以极限至少是 $\mathbb{E}_q[w]/M=p(\mathcal D)/M$。$\blacksquare$
 
-The ESS is therefore an empirical measure of how closely $q$ matches $p$. In
-the large-$N$ limit, importance sampling retains at least as many effective
-draws as rejection sampling accepts, without ever needing an envelope bound $M$.
-Returning to the coin with a uniform prior proposal,
-$\mathbb{E}_q[w^2]=\int_0^1\theta^{18}(1-\theta)^8\,d\theta$, which gives a
-limiting ESS fraction of $0.42$ compared with the rejection acceptance rate of
-$0.305$. We can reuse the exact same draws from the rejection cell and simply
-reweight them instead of discarding two-thirds of them.
+因此，ESS 是 $q$ 与 $p$ 匹配程度的一个经验度量。在 $N$ 很大的极限下，重要性采样保留的有效样本至少与拒绝采样接受的样本一样多，而且从不需要包络界 $M$。回到以均匀先验为提议的硬币，$\mathbb{E}_q[w^2]=\int_0^1\theta^{18}(1-\theta)^8\,d\theta$，给出的极限 ESS 比例为 $0.42$，而拒绝采样的接受率为 $0.305$。我们可以复用拒绝采样单元中的同一批样本，只是对它们重新加权，而不是丢弃其中的三分之二。
 
 ```{.python .input #mdl-bayesian-computation-the-effective-sample-size}
 w = lik / lik.sum()                           # normalized weights
@@ -666,34 +369,16 @@ print(f'ESS fraction {1 / (w @ w) / N:.3f}, mean {post_coin:.3f}, '
       f'sd {np.sqrt(w @ (theta_coin - post_coin)**2):.3f}')
 ```
 
-The limiting formula also exposes how sharply a poorly scaled proposal can
-fail. For a one-dimensional Gaussian target with standard deviation $s_p$ and a
-centered Gaussian proposal with standard deviation $s_q=rs_p$, the limiting ESS
-fraction is $\sqrt{2r^2-1}/r^2$ (Exercise
-:exref:`ex_mdl-bayesian-computation-weight-ess`). That curve equals $0.83$ at
-$r=0.8$, peaks at $1$ when $r=1$, and declines gently to $0.66$ at $r=2$ and
-$0.46$ at $r=3$. For $r\le1/\sqrt2$, however, it collapses abruptly to zero
-because $\mathbb{E}_q[w^2]=\infty$. A proposal that is too narrow fails far
-more catastrophically than one that is too wide.
+这个极限公式还揭示了尺度不当的提议可以失败得多么剧烈。对于标准差为 $s_p$ 的一维高斯目标，以及标准差为 $s_q=rs_p$ 的中心化高斯提议，极限 ESS 比例为 $\sqrt{2r^2-1}/r^2$（练习 :exref:`ex_mdl-bayesian-computation-weight-ess`）。该曲线在 $r=0.8$ 处等于 $0.83$，在 $r=1$ 时达到峰值 $1$，然后平缓地降到 $r=2$ 处的 $0.66$ 和 $r=3$ 处的 $0.46$。然而，当 $r\le1/\sqrt2$ 时，它因为 $\mathbb{E}_q[w^2]=\infty$ 而骤降为零。过窄的提议失败得远比过宽的提议更惨烈。
 
-Two conditions guarantee that the importance identity
-:eqref:`eq_mdl-bayes-importance` holds: $q(\boldsymbol\theta)>0$ everywhere
-$\widetilde p(\boldsymbol\theta)>0$, and $\mathbb{E}_q|wh|<\infty$. For a
-central limit theorem, and hence $O(1/\sqrt N)$ error bars, we additionally need
-$\mathbb{E}_q[w^2]$ and $\mathbb{E}_q[w^2h^2]$ to be finite. Even when those
-conditions hold, the finite-sample ESS can be dangerously optimistic, as
-:numref:`fig_mdl-prob-bayes-importance` illustrates.
+两个条件保证重要性恒等式 :eqref:`eq_mdl-bayes-importance` 成立：在 $\widetilde p(\boldsymbol\theta)>0$ 的所有地方 $q(\boldsymbol\theta)>0$，且 $\mathbb{E}_q|wh|<\infty$。要得到中心极限定理、从而得到 $O(1/\sqrt N)$ 的误差条，我们还需要 $\mathbb{E}_q[w^2]$ 与 $\mathbb{E}_q[w^2h^2]$ 有限。即便这些条件都成立，有限样本下的 ESS 仍可能危险地乐观，正如 :numref:`fig_mdl-prob-bayes-importance` 所示。
 
-![Importance sampling of a two-mode target using two different proposals; stems show the normalized weights of 24 draws. Left: a narrow proposal never visits the right-hand mode, so its weights look nearly uniform (ESS 23 of 24) even though its estimate is badly wrong. Right: a broader proposal covers both modes; its weights are less uniform (ESS 17 of 24), yet its estimate is far more accurate. The ESS measures weight inequality, not whether the proposal found all of the posterior mass.](../img/mdl-prob-bayes-importance.svg)
+![用两种不同提议对双峰目标做重要性采样；竖线显示 24 个样本的归一化权重。左：较窄的提议从未访问右侧的峰，因此其权重看起来近乎均匀（24 个中 ESS 为 23），尽管它的估计错得离谱。右：较宽的提议覆盖了两个峰；其权重不那么均匀（24 个中 ESS 为 17），但它的估计准确得多。ESS 衡量的是权重的不均匀程度，而不是提议是否找到了后验的全部质量。](../img/mdl-prob-bayes-importance.svg)
 :label:`fig_mdl-prob-bayes-importance`
 
-### Proposals for the Logistic Posterior
+### 逻辑后验的提议分布
 
-How should we choose a proposal for our logistic regression posterior? Let us
-compare two Gaussians, the prior with 20,000 draws and the Laplace approximation
-with 5,000 draws, by recording the ESS as a fraction of the draws, the largest
-normalized weight, and the error in the estimated posterior mean relative to
-the grid reference, measured in units of posterior standard deviations.
+我们应当如何为逻辑回归后验选择提议？让我们比较两个高斯——用 20,000 个样本的先验，和用 5,000 个样本的拉普拉斯近似——记录 ESS 占样本数的比例、最大的归一化权重，以及估计的后验均值相对于网格参照的误差（以后验标准差为单位）。
 
 ```{.python .input #bayesian-computation-importance}
 def gaussian_logpdf(samples, mean, cov):
@@ -718,58 +403,18 @@ for name, mean, cov, N in [('prior', np.zeros(2), prior_var * np.eye(2), 20000),
           f'{w_max:.4f}, error in sds {error.round(3)}')
 ```
 
-Using the prior as the proposal yields an ESS of only about 4% of the
-draws, because most prior samples land where the likelihood is negligible.
-Aiming the proposal at the posterior with the Laplace Gaussian raises the ESS
-dramatically: typically 80% to 90% of the draws are effective, although an
-occasional run falls far lower.
-Both proposals usually estimate the posterior mean within a few hundredths of a
-posterior standard deviation of the grid reference, and rarely err by more than
-$0.15$.
+以先验作为提议，ESS 仅为样本数的大约 4%，因为大多数先验样本落在似然可忽略的地方。用拉普拉斯高斯把提议瞄准后验，会把 ESS 大幅提升：通常有 80% 到 90% 的样本有效，尽管偶尔某次运行会低得多。两种提议通常都能把后验均值估计到网格参照的百分之几个后验标准差以内，很少偏差超过 $0.15$。
 
-Yet the Laplace proposal hides a subtle defect that a typical ESS printout
-never reveals. Far from the origin, the posterior's tails are governed by the
-prior: along any ray $\boldsymbol\theta=t\mathbf v$, the log-likelihood decays
-at most linearly in $t$ (Exercise
-:exref:`ex_mdl-bayesian-computation-posterior-tails`), whereas the log prior
-decays quadratically as $-t^2/(2\tau^2)$. Consequently, for a Gaussian proposal
-$\mathcal N(\mathbf m,\mathbf S)$, the integral
-$\mathbb{E}_q[w^2]=\int\widetilde p^2/q$ diverges whenever any eigenvalue of
-$\mathbf S$ falls below $\tau^2/2=2$. Here both eigenvalues of the Laplace
-covariance (roughly $1.17$ and $0.05$) lie well below $2$, so the importance
-weights have infinite variance in *every* direction, not just along a single
-thin axis.
+然而，拉普拉斯提议隐藏着一个典型的 ESS 输出永远不会暴露的微妙缺陷。在远离原点处，后验的尾部由先验支配：沿任意射线 $\boldsymbol\theta=t\mathbf v$，对数似然至多随 $t$ 线性衰减（练习 :exref:`ex_mdl-bayesian-computation-posterior-tails`），而对数先验按 $-t^2/(2\tau^2)$ 二次衰减。因此，对于高斯提议 $\mathcal N(\mathbf m,\mathbf S)$，只要 $\mathbf S$ 的某个特征值低于 $\tau^2/2=2$，积分 $\mathbb{E}_q[w^2]=\int\widetilde p^2/q$ 就发散。这里拉普拉斯协方差的两个特征值（大约 $1.17$ 和 $0.05$）都远低于 $2$，所以重要性权重在*每个*方向上方差都是无穷，而不只是沿某一条细轴。
 
-Why did our 5,000-draw run look so healthy? Because the region where the
-weights blow up sits many Laplace standard deviations away, so most runs of
-5,000 draws never stumble into it. In a few runs out of a hundred, however, a
-single distant draw captures a huge share of the total weight and the ESS
-plummets. A single run cannot expose this instability; only repeated runs or a
-tail analysis can. Two simple fixes restore finite weight variance: replacing
-the Gaussian with a heavier-tailed Student-$t$ proposal (Exercise
-:exref:`ex_mdl-bayesian-computation-posterior-tails`), or using a *defensive
-mixture* such as
-$q=0.9\,\mathcal N(\boldsymbol\theta_{\mathrm{MAP}},\mathbf H^{-1})+0.1\,\text{prior}$.
-Because the mixture density is always at least one-tenth of the prior density,
-every weight is bounded above by ten times the likelihood, which never exceeds
-$1$.
+为什么我们那次 5,000 样本的运行看起来如此健康？因为权重爆炸的区域位于许多个拉普拉斯标准差之外，所以大多数 5,000 样本的运行从不会撞进去。然而，在百来次运行中有少数几次，一个遥远的样本会占据总权重的巨大份额，ESS 骤然崩塌。单次运行无法暴露这种不稳定性；只有重复运行或尾部分析才能。两个简单的修正可以恢复有限的权重方差：用尾更重的 Student-$t$ 提议替代高斯（练习 :exref:`ex_mdl-bayesian-computation-posterior-tails`），或者使用*防御性混合*，例如 $q=0.9\,\mathcal N(\boldsymbol\theta_{\mathrm{MAP}},\mathbf H^{-1})+0.1\,\text{prior}$。由于混合密度总是至少为先验密度的十分之一，每个权重都被限制在似然的十倍以内，而似然从不超过 $1$。
 
-Importance sampling cancels the unknown evidence automatically, but it still
-demands a single global proposal $q$ that covers the entire posterior. In high
-dimensions, no simple global distribution can do that.
+重要性采样自动消去了未知的证据，但它仍然要求一个覆盖整个后验的单一全局提议 $q$。在高维中，没有任何简单的全局分布能做到这一点。
 
-## Markov Chain Monte Carlo
+## 马尔可夫链蒙特卡洛
 :label:`sec_mdl-bayes-mcmc`
 
-Rather than searching for one global proposal that blankets the whole
-posterior, we can explore the parameter space through local moves, designing a
-random walk that spends time in each region in proportion to its posterior
-mass. Such a walk is a *Markov chain*: its next state depends only on its
-current state through a *transition rule*
-$T(\boldsymbol\theta'\mid\boldsymbol\theta)$, the probability of moving from
-$\boldsymbol\theta$ to $\boldsymbol\theta'$. A distribution $\pi$ is
-*stationary* for the chain if drawing the current state from $\pi$ leaves the
-next state distributed as $\pi$ as well:
+与其寻找一个覆盖整个后验的全局提议，我们可以通过局部移动来探索参数空间，设计一个在每个区域停留的时间与该区域后验质量成正比的随机游走。这样的游走就是一条*马尔可夫链*：它的下一个状态只通过*转移规则* $T(\boldsymbol\theta'\mid\boldsymbol\theta)$ 依赖于当前状态，即从 $\boldsymbol\theta$ 移动到 $\boldsymbol\theta'$ 的概率。如果从 $\pi$ 中抽取当前状态后，下一状态也服从 $\pi$，则称分布 $\pi$ 对该链是*平稳的*：
 
 $$
 \sum_{\boldsymbol\theta}\pi(\boldsymbol\theta)\,
@@ -778,34 +423,16 @@ T(\boldsymbol\theta'\mid\boldsymbol\theta)=\pi(\boldsymbol\theta')
 $$
 :eqlabel:`eq_mdl-bayes-stationary`
 
-where the sum becomes an integral for continuous parameters. Our goal is to
-construct a simple transition rule whose stationary distribution is the
-posterior.
+其中对连续参数求和变为积分。我们的目标是构造一个简单的转移规则，使其平稳分布就是后验。
 
-### The Metropolis Rule
+### Metropolis 规则
 
-The Metropolis algorithm builds such a chain from any symmetric proposal
-$g(\boldsymbol\theta'\mid\boldsymbol\theta)=g(\boldsymbol\theta\mid\boldsymbol\theta')$,
-such as a local Gaussian step
-$\boldsymbol\theta'=\boldsymbol\theta+\mathbf L\boldsymbol\epsilon$. From the
-current state $\boldsymbol\theta$, we propose a candidate
-$\boldsymbol\theta'\sim g(\cdot\mid\boldsymbol\theta)$. If the candidate has
-higher or equal posterior density,
-$\widetilde p(\boldsymbol\theta')\ge\widetilde p(\boldsymbol\theta)$, we always
-move to $\boldsymbol\theta'$. If it moves downhill, we accept it with
-probability $\widetilde p(\boldsymbol\theta')/\widetilde p(\boldsymbol\theta)$
-and otherwise remain at $\boldsymbol\theta$. Crucially, a rejected proposal
-repeats the current state, and that repeat counts as the next state in the
-chain (:numref:`fig_mdl-prob-bayes-metropolis`).
+Metropolis 算法从任意对称提议 $g(\boldsymbol\theta'\mid\boldsymbol\theta)=g(\boldsymbol\theta\mid\boldsymbol\theta')$ 构造这样的链，例如局部高斯步 $\boldsymbol\theta'=\boldsymbol\theta+\mathbf L\boldsymbol\epsilon$。从当前状态 $\boldsymbol\theta$ 出发，我们提议一个候选 $\boldsymbol\theta'\sim g(\cdot\mid\boldsymbol\theta)$。如果候选的后验密度更高或相等，即 $\widetilde p(\boldsymbol\theta')\ge\widetilde p(\boldsymbol\theta)$，我们总是移动到 $\boldsymbol\theta'$。如果它向下走，我们以概率 $\widetilde p(\boldsymbol\theta')/\widetilde p(\boldsymbol\theta)$ 接受它，否则停留在 $\boldsymbol\theta$。关键在于，被拒绝的提议会重复当前状态，而这个重复计入链中的下一个状态（:numref:`fig_mdl-prob-bayes-metropolis`）。
 
-![A Metropolis random walk on posterior contours. From the starting square, each step proposes a local move: uphill moves are always accepted (path), downhill moves are accepted probabilistically, and rejected proposals (crosses) leave the chain in place for another step. In the long run, the fraction of time spent in any region matches its posterior mass.](../img/mdl-prob-bayes-metropolis.svg)
+![后验等高线上的 Metropolis 随机游走。从起点方块出发，每一步都提议一个局部移动：上坡移动总被接受（路径），下坡移动依概率被接受，而被拒绝的提议（叉号）让链原地停留一步。长期来看，在任何区域停留的时间比例等于该区域的后验质量。](../img/mdl-prob-bayes-metropolis.svg)
 :label:`fig_mdl-prob-bayes-metropolis`
 
-Hastings :cite:`Hastings.1970` generalized the rule to asymmetric proposals by
-multiplying the density ratio by a correction factor,
-$g(\boldsymbol\theta\mid\boldsymbol\theta')/g(\boldsymbol\theta'\mid\boldsymbol\theta)$,
-that compensates for any directional bias in the proposal. A candidate is then
-accepted with probability
+Hastings :cite:`Hastings.1970` 把该规则推广到非对称提议：在密度比上乘以一个修正因子 $g(\boldsymbol\theta\mid\boldsymbol\theta')/g(\boldsymbol\theta'\mid\boldsymbol\theta)$，以补偿提议中的任何方向偏好。于是候选以如下概率被接受
 
 $$
 \alpha(\boldsymbol\theta,\boldsymbol\theta')
@@ -817,17 +444,9 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-mh`
 
-Moves toward states that the proposal rarely visits are accepted more readily,
-and when $g$ is symmetric the correction factor equals $1$. Once again, the
-unknown evidence cancels in the ratio of $\widetilde p$ values.
+朝提议很少访问的状态的移动更容易被接受，而当 $g$ 对称时修正因子等于 $1$。又一次地，未知的证据在 $\widetilde p$ 取值的比值中相消。
 
-The smallest possible chain illustrates why counting rejections is essential.
-Consider two states with target distribution $\pi=(\tfrac14,\tfrac34)$, and a
-symmetric proposal that always suggests the *other* state. From state $1$, the
-target ratio is $3$, so the chain always jumps to state $2$. From state $2$,
-the ratio is $\tfrac13$, so it jumps to state $1$ with probability $\tfrac13$
-and stays at state $2$ with probability $\tfrac23$. Writing the transition
-matrix with rows for the current state, we can check stationarity directly:
+最小可能的链说明了为什么必须把拒绝计入。考虑两个状态，目标分布为 $\pi=(\tfrac14,\tfrac34)$，以及一个总是提议*另一个*状态的对称提议。从状态 $1$ 出发，目标比值为 $3$，所以链总是跳到状态 $2$。从状态 $2$ 出发，比值为 $\tfrac13$，所以它以概率 $\tfrac13$ 跳到状态 $1$，以概率 $\tfrac23$ 留在状态 $2$。以当前状态为行写出转移矩阵，我们可以直接检验平稳性：
 
 $$
 \mathbf T=\begin{pmatrix}0&1\\\tfrac13&\tfrac23\end{pmatrix},
@@ -837,25 +456,16 @@ $$
 =\left(\tfrac14,\,\tfrac34\right).
 $$
 
-If we discarded rejections and recorded only accepted moves, the sequence would
-simply alternate $2, 1, 2, 1$, yielding $(\tfrac12,\tfrac12)$ instead of
-$(\tfrac14,\tfrac34)$. It is precisely the repeated visits to state $2$ after
-rejections that give state $2$ its proper weight
-(:numref:`fig_mdl-prob-bayes-two-state`).
+如果我们丢弃拒绝、只记录被接受的移动，序列就只是交替的 $2, 1, 2, 1$，得到 $(\tfrac12,\tfrac12)$ 而非 $(\tfrac14,\tfrac34)$。正是拒绝之后对状态 $2$ 的反复访问，才赋予状态 $2$ 应有的权重（:numref:`fig_mdl-prob-bayes-two-state`）。
 
-![The two-state Metropolis chain with target $\pi=(1/4,3/4)$. The probability flow from state 1 to state 2 is $\frac14\cdot1$ and the return flow is $\frac34\cdot\frac13$; both equal $1/4$, so the occupation $(1/4,3/4)$ is preserved at every step. The self-loop represents rejected moves from state 2; recording only accepted moves would give $(1/2,1/2)$.](../img/mdl-prob-bayes-two-state.svg)
+![目标为 $\pi=(1/4,3/4)$ 的两状态 Metropolis 链。从状态 1 到状态 2 的概率流为 $\frac14\cdot1$，回流为 $\frac34\cdot\frac13$；两者都等于 $1/4$，所以占据分布 $(1/4,3/4)$ 在每一步都保持不变。自环表示从状态 2 出发被拒绝的移动；只记录被接受的移动会得到 $(1/2,1/2)$。](../img/mdl-prob-bayes-two-state.svg)
 :label:`fig_mdl-prob-bayes-two-state`
 
-### Detailed Balance and Stationarity
+### 细致平衡与平稳性
 
-:numref:`fig_mdl-prob-bayes-two-state` captures the core mechanism behind
-Metropolis–Hastings: in one step, the probability mass flowing from state $1$
-to state $2$ equals the probability mass flowing back, so neither state gains
-nor loses probability. When this pairwise equilibrium holds for every pair of
-states, the target distribution is guaranteed to be stationary. If you remember
-one theoretical result from this section, make it this one.
+:numref:`fig_mdl-prob-bayes-two-state` 抓住了 Metropolis–Hastings 背后的核心机制：在一步之内，从状态 $1$ 流向状态 $2$ 的概率质量等于流回的质量，因此两个状态都不增不减概率。当这种成对平衡对每一对状态都成立时，目标分布就一定是平稳的。如果你只从本节记住一个理论结果，就记这个。
 
-**Proposition.** If a transition rule satisfies *detailed balance*,
+**命题。** 如果转移规则满足*细致平衡*，
 
 $$
 \pi(\boldsymbol\theta)\,T(\boldsymbol\theta'\mid\boldsymbol\theta)
@@ -864,18 +474,9 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-detailed-balance`
 
-then $\pi$ is stationary for the chain. Moreover, the Metropolis–Hastings chain
-satisfies detailed balance with $\pi\propto\widetilde p$.
+那么 $\pi$ 对该链是平稳的。此外，Metropolis–Hastings 链在 $\pi\propto\widetilde p$ 下满足细致平衡。
 
-**Proof.** Summing both sides of :eqref:`eq_mdl-bayes-detailed-balance` over
-$\boldsymbol\theta$ yields the left-hand side of
-:eqref:`eq_mdl-bayes-stationary`, while the right-hand side simplifies to
-$\pi(\boldsymbol\theta')\sum_{\boldsymbol\theta}T(\boldsymbol\theta\mid\boldsymbol\theta')=\pi(\boldsymbol\theta')$
-because the transition probabilities from $\boldsymbol\theta'$ sum to $1$. For
-the second claim, detailed balance is automatic when
-$\boldsymbol\theta'=\boldsymbol\theta$. When
-$\boldsymbol\theta'\ne\boldsymbol\theta$, a move occurs if and only if
-$\boldsymbol\theta'$ is proposed and accepted, so
+**证明。** 把 :eqref:`eq_mdl-bayes-detailed-balance` 两边对 $\boldsymbol\theta$ 求和，得到 :eqref:`eq_mdl-bayes-stationary` 的左端，而右端化简为 $\pi(\boldsymbol\theta')\sum_{\boldsymbol\theta}T(\boldsymbol\theta\mid\boldsymbol\theta')=\pi(\boldsymbol\theta')$，因为从 $\boldsymbol\theta'$ 出发的转移概率之和为 $1$。对于第二个论断，当 $\boldsymbol\theta'=\boldsymbol\theta$ 时细致平衡自动成立。当 $\boldsymbol\theta'\ne\boldsymbol\theta$ 时，移动发生当且仅当 $\boldsymbol\theta'$ 被提议并被接受，因此
 
 $$
 \begin{aligned}
@@ -887,24 +488,13 @@ $$
 \end{aligned}
 $$
 
-which is visibly symmetric in $\boldsymbol\theta$ and $\boldsymbol\theta'$.
-Because the normalizing constant of $\pi$ cancels inside $\alpha$, we can
-substitute $\widetilde p$ for $\pi$. $\blacksquare$
+它关于 $\boldsymbol\theta$ 与 $\boldsymbol\theta'$ 明显对称。由于 $\pi$ 的归一化常数在 $\alpha$ 内部相消，我们可以用 $\widetilde p$ 替代 $\pi$。$\blacksquare$
 
-The key algebraic step is pulling $\pi g$ inside the minimum, which reveals the
-symmetry at a glance. On a continuous state space, the point mass of rejected
-moves requires slightly more care (Exercise
-:exref:`ex_mdl-bayesian-computation-mh-acceptance`).
+关键的代数步骤是把 $\pi g$ 拉进最小值内部，这让对称性一目了然。在连续状态空间上，被拒绝移动的点质量需要稍加小心（练习 :exref:`ex_mdl-bayesian-computation-mh-acceptance`）。
 
-Stationarity alone does not guarantee that a chain converges to $\pi$ from an
-arbitrary starting point. The chain must also be able to reach every region of
-positive posterior mass, and it must not cycle deterministically between
-regions. Under these two mild conditions, the long-run fraction of time the
-chain spends in any region converges to its posterior probability.
+仅有平稳性并不能保证链从任意起点收敛到 $\pi$。链还必须能够到达每个后验质量为正的区域，并且不能在区域之间确定性地循环。在这两个温和条件下，链在任何区域停留的长期时间比例收敛到该区域的后验概率。
 
-Implementing Metropolis takes only a few lines. Below we shape the Gaussian
-proposal using the Cholesky factor of the Laplace covariance,
-$\mathbf L\mathbf L^\top=\mathbf H^{-1}$.
+实现 Metropolis 只需寥寥几行。下面我们用拉普拉斯协方差的 Cholesky 因子 $\mathbf L\mathbf L^\top=\mathbf H^{-1}$ 来塑造高斯提议。
 
 ```{.python .input #bayesian-computation-metropolis}
 def metropolis(log_target, start, proposal_chol, n_steps):
@@ -921,12 +511,7 @@ def metropolis(log_target, start, proposal_chol, n_steps):
     return states, accepted / n_steps
 ```
 
-We launch four independent chains of 12,000 steps each from over-dispersed
-starting points scattered twice as widely as the Laplace Gaussian,
-$\boldsymbol\theta_{\mathrm{MAP}}+2\mathbf L\boldsymbol\epsilon$, proposing
-steps of size $1.1\,\mathbf L\boldsymbol\epsilon$. Because early states still
-remember where each chain began, we discard the first 2,000 iterations of each
-chain, the *warm-up* period, before computing averages.
+我们从比拉普拉斯高斯宽两倍的过度分散起点 $\boldsymbol\theta_{\mathrm{MAP}}+2\mathbf L\boldsymbol\epsilon$ 出发，启动四条各 12,000 步的独立链，提议步长为 $1.1\,\mathbf L\boldsymbol\epsilon$。由于早期状态仍记得每条链的起点，我们在计算平均之前丢弃每条链的前 2,000 次迭代，即*预热*期。
 
 ```{.python .input #mdl-bayesian-computation-detailed-balance-and-stationarity-1}
 def run_chains(scale, n_chains=4, n_steps=12000, warmup=2000):
@@ -943,72 +528,35 @@ chains, rates = run_chains(1.1)
 print('acceptance rates:', rates.round(3))
 ```
 
-Roughly half of all proposals are accepted across every chain. Remember that
-the Metropolis acceptance rule, not the Gaussian proposal, determines the
-stationary distribution, so a badly shaped proposal would slow the chain down
-without introducing bias.
+每条链都有大约一半的提议被接受。记住，决定平稳分布的是 Metropolis 接受规则而非高斯提议，所以形状不当的提议只会拖慢链，而不会引入偏差。
 
-### Diagnostics for Markov Chain Mixing
+### 马尔可夫链混合的诊断
 :label:`subsec_mdl-bayes-mcmc-diagnostics`
 
-Unlike independent samples, consecutive states in a Markov chain are
-correlated, and every chain begins wherever we initialize it. Before trusting
-any average computed from a chain, we ask three diagnostic questions and answer
-each with a concrete metric.
+与独立样本不同，马尔可夫链中连续的状态是相关的，而且每条链都从我们初始化它的地方开始。在信任任何由链计算出的平均之前，我们先问三个诊断问题，并用具体的度量回答每一个。
 
-*Have the chains forgotten their starting points and converged to the same
-distribution?* Visually, a trace plot of each chain exposes sticking or drift,
-while $\widehat R$ quantifies disagreement across chains. Given multiple chains
-of $N$ states each, let $W$ denote the average within-chain variance and $B$
-denote $N$ times the variance of the chain means. Then
+*各条链是否已经忘记起点并收敛到同一分布？* 直观上，每条链的轨迹图会暴露停滞或漂移，而 $\widehat R$ 量化链间的不一致。给定多条各含 $N$ 个状态的链，令 $W$ 表示链内方差的平均，$B$ 表示链均值的方差的 $N$ 倍。则
 
 $$
 \widehat R^2=\frac{\frac{N-1}{N}W+\frac1NB}{W}.
 $$
 :eqlabel:`eq_mdl-bayes-split-rhat`
 
-The numerator estimates the total posterior variance and tends to overestimate
-it while the chains remain separated, whereas $W$ underestimates it while each
-chain has explored only a piece of the posterior. Thus $\widehat R$ compares
-two variance estimates and approaches $1$ as the chains mix together. In
-practice, we compute **split $\widehat R$** by splitting every chain into two
-halves first, so that even a single drifting chain registers as two disagreeing
-chains. Staying within $0.01$ of $1$ is necessary before trusting the output,
-though never sufficient on its own: chains that all miss the same distant mode
-will happily agree with one another.
+分子估计总的后验方差，在链仍彼此分离时倾向于高估它，而 $W$ 在每条链只探索了后验的一部分时会低估它。于是 $\widehat R$ 比较两个方差估计，并随着链混合到一起而趋近 $1$。在实践中，我们先计算**拆分 $\widehat R$**，即把每条链一分为二，这样即使只有一条漂移的链也会被登记为两条不一致的链。输出可信的前提是它保持在距 $1$ 不超过 $0.01$ 的范围内，但仅有这一点永远不够：所有都错过同一个遥远众数的链会愉快地彼此吻合。
 
-*How many independent draws are these correlated states actually worth?* Let
-$\rho_k$ be the autocorrelation between states $k$ steps apart. The integrated
-autocorrelation time $\kappa=1+2\sum_{k\ge1}\rho_k$ counts how many chain
-steps carry the same information as a single independent draw. Consequently,
-$c$ chains of $N$ states each yield an effective sample size of
-$N_{\mathrm{eff}}=cN/\kappa$, carrying the same meaning and symbol as in
-importance sampling.
+*这些相关的状态实际上值多少个独立样本？* 令 $\rho_k$ 表示相隔 $k$ 步的状态之间的自相关。积分自相关时间 $\kappa=1+2\sum_{k\ge1}\rho_k$ 度量的是多少步链才携带与一个独立样本相同的信息。因此，$c$ 条各含 $N$ 个状态的链给出的有效样本量为 $N_{\mathrm{eff}}=cN/\kappa$，其含义与符号与重要性采样中一致。
 
-The simplest model of serial correlation is the first-order autoregressive
-process, AR(1), given by $x_t=\phi x_{t-1}+\varepsilon_t$ with independent
-noise $\varepsilon_t$ and $|\phi|<1$: at each step the chain retains a fraction
-$\phi$ of its previous value. Its lag-$k$ autocorrelation is $\rho_k=\phi^k$,
-which gives
+序列相关最简单的模型是一阶自回归过程 AR(1)，由 $x_t=\phi x_{t-1}+\varepsilon_t$ 给出，其中噪声 $\varepsilon_t$ 独立且 $|\phi|<1$：每一步链保留其前一个取值的比例 $\phi$。它的滞后 $k$ 自相关为 $\rho_k=\phi^k$，从而
 
 $$
 \kappa=1+2\sum_{k\ge1}\phi^k=\frac{1+\phi}{1-\phi}.
 $$
 
-At $\phi=0.9$, we get $\kappa=19$, meaning 10,000 states are worth only about
-530 independent draws; at $\phi=0.99$, $\kappa=199$, leaving barely 50
-independent draws.
+在 $\phi=0.9$ 时，$\kappa=19$，意味着 10,000 个状态只值约 530 个独立样本；在 $\phi=0.99$ 时，$\kappa=199$，只剩勉强 50 个独立样本。
 
-Because estimated autocorrelations at very large lags are dominated by noise,
-our implementation groups them into consecutive pairs $\rho_{2k}+\rho_{2k+1}$
-and truncates the sum at the first negative pair. Production inference packages
-refine both diagnostics further, using rank-normalized $\widehat R$ and
-separate effective sample sizes for the bulk and tails of the distribution.
+由于在很大的滞后处，估计出的自相关被噪声主导，我们的实现把它们按连续成对 $\rho_{2k}+\rho_{2k+1}$ 分组，并在第一对为负处截断求和。生产级推断软件包会进一步改进这两个诊断，使用秩归一化的 $\widehat R$ 以及分别针对分布主体与尾部的有效样本量。
 
-*How accurate is our estimated posterior mean?* By the Markov chain central
-limit theorem, the **Monte Carlo standard error** (MCSE) of an estimated
-posterior mean is the posterior standard deviation divided by
-$\sqrt{N_{\mathrm{eff}}}$.
+*我们估计的后验均值有多准？* 由马尔可夫链中心极限定理，估计后验均值的**蒙特卡洛标准误**（MCSE）是后验标准差除以 $\sqrt{N_{\mathrm{eff}}}$。
 
 ```{.python .input #bayesian-computation-mcmc-diagnostics}
 def split_rhat(chains):
@@ -1040,11 +588,7 @@ def chain_ess(chains):
     return ess
 ```
 
-Let us put these diagnostics to the test. If our error bar is calibrated, the
-MCMC mean from our four chains should sit within roughly one MCSE of the exact
-grid mean. We also check how closely the measured autocorrelation time $\kappa$
-of the slope matches the AR(1) formula evaluated at the lag-1 autocorrelation
-$\rho_1$.
+让我们检验这些诊断。如果我们的误差条是校准过的，四条链给出的 MCMC 均值应当落在精确网格均值的大约一个 MCSE 之内。我们还检查斜率的实测自相关时间 $\kappa$ 与在滞后 1 自相关 $\rho_1$ 处取值的 AR(1) 公式吻合得有多好。
 
 ```{.python .input #mdl-bayesian-computation-diagnostics-for-markov-chain-mixing-1}
 flat = chains.reshape(-1, 2)
@@ -1059,28 +603,18 @@ print(f'slope: rho_1 {rho1:.2f}, AR(1) kappa {(1 + rho1) / (1 - rho1):.1f},'
       f' measured kappa {len(flat) / ess[1]:.1f}')
 ```
 
-A trace plot of the first 600 post-warm-up iterations for the slope rounds out
-our diagnostic checks.
+斜率的预热后前 600 次迭代的轨迹图，为我们的一系列诊断检查画上句号。
 
 ```{.python .input #mdl-bayesian-computation-diagnostics-for-markov-chain-mixing-2}
 d2l.plot(np.arange(600), [chain[:600, 1] for chain in chains],
          xlabel='iteration', ylabel='slope', figsize=(6, 2.5))
 ```
 
-The diagnostics look clean: split $\widehat R$ sits within $0.01$ of $1$, and
-the four trace plots interleave closely. The ESS is roughly one-tenth of the
-40,000 kept states, giving $\kappa\approx10$, right in line with the AR(1)
-prediction from the lag-1 autocorrelation $\rho_1\approx0.8$. Most reassuringly,
-the MCMC mean differs from the exact grid mean by roughly one MCSE, verifying
-that our uncertainty estimate actually matches the true estimation error.
+诊断看起来干净：拆分 $\widehat R$ 保持在距 $1$ 不超过 $0.01$ 的范围内，四条轨迹图紧密交织。ESS 大约是 40,000 个保留状态的十分之一，给出 $\kappa\approx10$，正好与由滞后 1 自相关 $\rho_1\approx0.8$ 得出的 AR(1) 预测一致。最令人放心的是，MCMC 均值与精确网格均值相差大约一个 MCSE，验证了我们的不确定性估计确实匹配真实的估计误差。
 
-### Proposal Scale and Mixing Failures
+### 提议尺度与混合失败
 
-The acceptance rate is the easiest number to print from a Metropolis run, yet
-by itself it tells us very little. Let us rerun the four chains with the
-proposal scale set to $0.05$ and to $10$ instead of $1.1$. Before looking at
-the numbers, pause and guess which of the two extremes produces fewer effective
-draws.
+接受率是从一次 Metropolis 运行中最容易打印出来的数字，但它本身能告诉我们的东西很少。让我们把提议尺度分别设为 $0.05$ 和 $10$（而不是 $1.1$）重新运行四条链。在看数字之前，先停下来猜一猜：两个极端中哪一个产生的有效样本更少？
 
 ```{.python .input #mdl-bayesian-computation-proposal-scale-and-mixing-failures}
 for scale in [0.05, 10]:
@@ -1090,40 +624,16 @@ for scale in [0.05, 10]:
           f'min ESS {chain_ess(bad_chains).min():.0f}')
 ```
 
-With tiny steps (scale $0.05$), roughly 97% of proposals are accepted, yet
-$\widehat R$ rises well above $1.01$ and 40,000 iterations yield only a few
-dozen effective draws because each step barely moves. With huge steps (scale
-$10$), only about 2% of proposals are accepted and the chain gets stuck
-repeating states for long stretches, though it still achieves a few hundred
-effective draws. The optimal step size lies comfortably between these two
-extremes (Exercise :exref:`ex_mdl-bayesian-computation-proposal-scale`). More
-fundamentally, a blind random walk moves uphill only by luck, whereas a
-proposal guided by the gradient of $\log\widetilde p$ drifts uphill by design.
-Such gradient-informed moves arise from Langevin dynamics
-(:numref:`sec_mdl-langevin-sampling`), and their Metropolis-adjusted version is
-developed in Exercise :exref:`ex_mdl-bayesian-computation-mala`.
+在微小步长下（尺度 $0.05$），大约 97% 的提议被接受，然而 $\widehat R$ 升到远高于 $1.01$，且 40,000 次迭代只产生几十个有效样本，因为每一步几乎不动。在巨大步长下（尺度 $10$），只有约 2% 的提议被接受，链在很长一段里卡在重复状态上，不过它仍能获得几百个有效样本。最优步长轻松地落在这两个极端之间（练习 :exref:`ex_mdl-bayesian-computation-proposal-scale`）。更根本地说，盲目的随机游走只能靠运气上坡，而由 $\log\widetilde p$ 的梯度引导的提议则从设计上就会向上漂移。这样的梯度引导移动来自 Langevin 动力学（:numref:`sec_mdl-langevin-sampling`），其经 Metropolis 调整的版本在练习 :exref:`ex_mdl-bayesian-computation-mala` 中展开。
 
-## Variational Inference
+## 变分推断
 :label:`sec_mdl-bayes-approximations`
 
-Sampling methods estimate each posterior expectation anew and always carry
-Monte Carlo noise. *Variational inference* takes a fundamentally different
-route, turning integration into optimization. We choose a tractable family of
-distributions $q_\psi$ indexed by variational parameters $\psi$, optimize
-$\psi$ so that $q_\psi$ approximates the posterior as closely as possible, and
-then compute expectations under $q_\psi$ either in closed form or by fast
-independent sampling.
+采样方法每次都要重新估计每个后验期望，并且始终带有蒙特卡洛噪声。*变分推断*走了一条根本不同的路线，把积分转化为优化。我们选择一个由变分参数 $\psi$ 索引的可处理分布族 $q_\psi$，优化 $\psi$ 使 $q_\psi$ 尽可能接近后验，然后在 $q_\psi$ 下通过闭式或快速的独立采样计算期望。
 
-### The Evidence Lower Bound
+### 证据下界
 
-To optimize $q_\psi$, we need an objective that measures closeness to the
-posterior without requiring the unknown normalizing constant $p(\mathcal D)$.
-Fortunately, we already derived such an objective in
-:numref:`sec_mdl-latent-em-elbo`, where an approximating distribution $q$ over a
-latent variable gave a lower bound on the log evidence whose gap was a KL
-divergence. Treating the parameter vector
-$\boldsymbol\theta$ as the latent variable and the dataset $\mathcal D$ as the
-observation yields the exact same identity:
+要优化 $q_\psi$，我们需要一个衡量与后验接近程度的目标，且不要求未知的归一化常数 $p(\mathcal D)$。幸运的是，我们已经在 :numref:`sec_mdl-latent-em-elbo` 中推导出这样一个目标：潜变量上的近似分布 $q$ 给出了对数证据的一个下界，其差距是一个 KL 散度。把参数向量 $\boldsymbol\theta$ 视为潜变量、把数据集 $\mathcal D$ 视为观测，就得到完全相同的恒等式：
 
 $$
 \log p(\mathcal D)
@@ -1133,8 +643,7 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-elbo-gap`
 
-Since the KL divergence is always non-negative, $\mathcal L(\psi)$ is the
-**evidence lower bound** (ELBO) of $q_\psi$,
+由于 KL 散度总是非负的，$\mathcal L(\psi)$ 就是 $q_\psi$ 的**证据下界**（ELBO），
 
 $$
 \mathcal L(\psi)
@@ -1144,48 +653,18 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-vi-elbo`
 
-Because the two terms on the right-hand side of
-:eqref:`eq_mdl-bayes-elbo-gap` sum to the fixed constant $\log p(\mathcal D)$,
-every unit increase in $\mathcal L(\psi)$ decreases
-$D_{\textrm{KL}}(q_\psi\,\|\,p(\cdot\mid\mathcal D))$ by exactly one unit.
-Maximizing the ELBO over $\psi$ is therefore equivalent to minimizing the KL
-divergence, with the unknown evidence dropping out as an additive constant.
-Every term inside the expectation can be evaluated pointwise, and the
-expectation itself can be estimated easily using draws from $q_\psi$.
+由于 :eqref:`eq_mdl-bayes-elbo-gap` 右端的两个项之和为固定常数 $\log p(\mathcal D)$，$\mathcal L(\psi)$ 每增加一个单位，$D_{\textrm{KL}}(q_\psi\,\|\,p(\cdot\mid\mathcal D))$ 就恰好减少一个单位。因此，在 $\psi$ 上最大化 ELBO 等价于最小化 KL 散度，未知的证据作为可加常数被消掉。期望内部的每一项都可以逐点计算，而期望本身可以很容易地用来自 $q_\psi$ 的样本估计。
 
-### The Direction of the KL Divergence
+### KL 散度的方向
 
-Notice the order of arguments in :eqref:`eq_mdl-bayes-elbo-gap`: variational
-inference minimizes $D_{\textrm{KL}}(q\|p)=\int q\log(q/p)$, the *reverse* KL
-divergence, with $q$ in the first slot. Because its integrand blows up wherever
-$q>0$ while $p\approx0$, reverse KL penalizes $q$ heavily for placing mass
-where the posterior has none. As a result, $q$ shrinks away from low-density
-regions and tends to lock onto a single mode: reverse KL is *mode-seeking*. By
-contrast, the *forward* divergence $D_{\textrm{KL}}(p\|q)=\int p\log(p/q)$
-penalizes regions where $p>0$ and $q\approx0$, forcing $q$ to stretch across
-all of the posterior's mass: forward KL is *mass-covering*. For a Gaussian
-family, minimizing forward KL simply matches the posterior's exact mean and
-covariance, but computing it requires expectations under the intractable
-posterior $p$, whereas reverse KL needs only expectations under $q$.
-:numref:`fig_mdl-prob-bayes-kl-modes` contrasts the two behaviors on a bimodal
-target.
+注意 :eqref:`eq_mdl-bayes-elbo-gap` 中参数的顺序：变分推断最小化的是 $D_{\textrm{KL}}(q\|p)=\int q\log(q/p)$，即*反向* KL 散度，$q$ 位于第一个位置。由于它的被积函数在 $q>0$ 而 $p\approx0$ 的地方爆炸，反向 KL 会严厉惩罚 $q$ 在后验没有质量的地方放置质量。结果，$q$ 会从低密度区域收缩开，倾向于锁定到单个众数上：反向 KL 是*寻求众数*的。相比之下，*正向*散度 $D_{\textrm{KL}}(p\|q)=\int p\log(p/q)$ 惩罚 $p>0$ 而 $q\approx0$ 的区域，迫使 $q$ 伸展到后验的全部质量之上：正向 KL 是*覆盖质量*的。对于高斯族，最小化正向 KL 就是简单地匹配后验的精确均值与协方差，但计算它需要在难以处理的后验 $p$ 下求期望，而反向 KL 只需要在 $q$ 下求期望。:numref:`fig_mdl-prob-bayes-kl-modes` 在一个双峰目标上对比了这两种行为。
 
-![The direction of the KL divergence determines how an overly simple approximation fails. On a two-mode target, the reverse-KL Gaussian found by variational inference locks onto a single mode and underestimates uncertainty, whereas the forward-KL Gaussian covers both modes and places its peak in the low-density valley between them.](../img/mdl-prob-bayes-kl-modes.svg)
+![KL 散度的方向决定了一个过度简单的近似如何失败。在一个双峰目标上，变分推断找到的反向 KL 高斯锁定到单个众数并低估不确定性，而正向 KL 高斯覆盖两个峰，并把它的峰值放在两者之间的低密度山谷里。](../img/mdl-prob-bayes-kl-modes.svg)
 :label:`fig_mdl-prob-bayes-kl-modes`
 
-### A Mean-Field Gaussian Fit
+### 平均场高斯拟合
 
-The simplest variational family is the *mean-field* Gaussian
-$q=\mathcal N(\mathbf m,\operatorname{diag}(\mathbf s^2))$, which models the
-parameters as independent. To compute gradients of the ELBO with respect to
-$\mathbf m$ and $\log\mathbf s$, we reparameterize a draw as
-$\boldsymbol\theta=\mathbf m+\mathbf s\odot\boldsymbol\epsilon$ with
-$\boldsymbol\epsilon\sim\mathcal N(\mathbf 0,\mathbf I)$. Because the noise
-distribution does not depend on the variational parameters, we can move the
-gradient inside the expectation
-(:numref:`subsec_mdl-stochastic-gradient-estimators`). The entropy
-$-\mathbb{E}_q[\log q]$ equals $\sum_j\log s_j$ up to an additive constant,
-giving the unbiased gradient formulas
+最简单的变分族是*平均场*高斯 $q=\mathcal N(\mathbf m,\operatorname{diag}(\mathbf s^2))$，它把参数建模为相互独立。为了计算 ELBO 关于 $\mathbf m$ 与 $\log\mathbf s$ 的梯度，我们把一个样本重参数化为 $\boldsymbol\theta=\mathbf m+\mathbf s\odot\boldsymbol\epsilon$，其中 $\boldsymbol\epsilon\sim\mathcal N(\mathbf 0,\mathbf I)$。由于噪声分布不依赖变分参数，我们可以把梯度移到期望内部（:numref:`subsec_mdl-stochastic-gradient-estimators`）。熵 $-\mathbb{E}_q[\log q]$ 等于 $\sum_j\log s_j$ 加上一个可加常数，从而给出无偏梯度公式
 
 $$
 \nabla_{\mathbf m}\mathcal L
@@ -1197,56 +676,18 @@ $$
 $$
 :eqlabel:`eq_mdl-bayes-vi-gradients`
 
-where $\mathbf 1$ comes from differentiating the entropy $\sum_j\log s_j$ with
-respect to $\log\mathbf s$. The first gradient shifts the mean uphill on
-average; the second expands $q$ until the entropy's outward push balances the
-posterior's downward curvature. Before running the optimizer on our logistic
-posterior, we can predict what will happen by solving the Gaussian target case
-exactly.
+其中 $\mathbf 1$ 来自对熵 $\sum_j\log s_j$ 关于 $\log\mathbf s$ 求导。第一个梯度在平均意义上把均值往坡上推；第二个梯度扩张 $q$，直到熵向外推与后验向下的曲率相平衡。在把优化器用到我们的逻辑后验上之前，我们可以通过精确求解高斯目标的情形来预测会发生什么。
 
-**Proposition.** For a Gaussian target
-$p=\mathcal N(\boldsymbol\mu,\boldsymbol\Lambda^{-1})$ with precision matrix
-$\boldsymbol\Lambda$, the mean-field Gaussian minimizing
-$D_{\textrm{KL}}(q\|p)$ has mean $\boldsymbol\mu$ and variances
-$s_j^2=1/\Lambda_{jj}$, the *conditional* variances of the target. In two
-dimensions with correlation $\rho$, each $s_j$ is $\sqrt{1-\rho^2}$ times the
-true marginal standard deviation.
+**命题。** 对于精度矩阵为 $\boldsymbol\Lambda$ 的高斯目标 $p=\mathcal N(\boldsymbol\mu,\boldsymbol\Lambda^{-1})$，最小化 $D_{\textrm{KL}}(q\|p)$ 的平均场高斯的均值为 $\boldsymbol\mu$，方差为 $s_j^2=1/\Lambda_{jj}$，即目标的*条件*方差。在相关系数为 $\rho$ 的二维情形下，每个 $s_j$ 是真实边际标准差的 $\sqrt{1-\rho^2}$ 倍。
 
-**Proof.** Dropping constants independent of $q$,
-$D_{\textrm{KL}}(q\|p)=-\sum_j\log s_j+\tfrac12\mathbb{E}_q[(\boldsymbol\theta-\boldsymbol\mu)^\top\boldsymbol\Lambda(\boldsymbol\theta-\boldsymbol\mu)]$.
-Because the coordinates are independent under $q$ with means $m_j$ and
-variances $s_j^2$, all cross terms in the fluctuations vanish in expectation,
-leaving
-$\sum_j\Lambda_{jj}s_j^2+(\mathbf m-\boldsymbol\mu)^\top\boldsymbol\Lambda(\mathbf m-\boldsymbol\mu)$.
-Since $\boldsymbol\Lambda$ is positive definite, the quadratic in $\mathbf m$
-is minimized at $\mathbf m=\boldsymbol\mu$. Setting the derivative with respect
-to $s_j$ to zero, $-1/s_j+\Lambda_{jj}s_j=0$, gives $s_j^2=1/\Lambda_{jj}$.
-For $d=2$, inverting the $2\times2$ covariance matrix yields
-$1/\Lambda_{jj}=\sigma_j^2(1-\rho^2)$, where $\sigma_j$ is the marginal
-standard deviation. $\blacksquare$
+**证明。** 略去与 $q$ 无关的常数，$D_{\textrm{KL}}(q\|p)=-\sum_j\log s_j+\tfrac12\mathbb{E}_q[(\boldsymbol\theta-\boldsymbol\mu)^\top\boldsymbol\Lambda(\boldsymbol\theta-\boldsymbol\mu)]$。由于在 $q$ 下各坐标相互独立，均值为 $m_j$、方差为 $s_j^2$，涨落中的所有交叉项在期望中消失，剩下 $\sum_j\Lambda_{jj}s_j^2+(\mathbf m-\boldsymbol\mu)^\top\boldsymbol\Lambda(\mathbf m-\boldsymbol\mu)$。由于 $\boldsymbol\Lambda$ 正定，关于 $\mathbf m$ 的二次型在 $\mathbf m=\boldsymbol\mu$ 处最小。令关于 $s_j$ 的导数为零，$-1/s_j+\Lambda_{jj}s_j=0$，得到 $s_j^2=1/\Lambda_{jj}$。对于 $d=2$，对 $2\times2$ 协方差矩阵求逆得到 $1/\Lambda_{jj}=\sigma_j^2(1-\rho^2)$，其中 $\sigma_j$ 是边际标准差。$\blacksquare$
 
-A diagonal Gaussian cannot rotate its axes to align with a correlated
-posterior, and under reverse KL it pays a steep penalty for spilling into
-low-density corners. It therefore contracts to the width of a conditional slice
-through the posterior rather than the full marginal width
-(:numref:`fig_mdl-prob-bayes-mean-field`). Notice that this contraction is
-specifically a consequence of combining a factorized family with reverse KL: a
-full-covariance Gaussian fitted by the exact same ELBO objective to a Gaussian
-target recovers it without error. In our logistic regression example,
-$\rho=-0.86$, so the proposition predicts that mean-field standard deviations
-will be roughly $\sqrt{1-0.86^2}=0.51$ times the true marginal standard
-deviations, about half as wide.
+对角高斯无法旋转其轴来对齐一个相关的后验，而且在反向 KL 下，它一旦溢出到低密度角落就要付出高昂惩罚。因此它收缩到穿过后验的条件切片的宽度，而非完整的边际宽度（:numref:`fig_mdl-prob-bayes-mean-field`）。注意这种收缩是因子化族与反向 KL 相结合的特有结果：用完全相同的 ELBO 目标把一个全协方差高斯拟合到高斯目标上，可以无误差地恢复它。在我们的逻辑回归例子中，$\rho=-0.86$，因此该命题预测平均场标准差大约为真实边际标准差的 $\sqrt{1-0.86^2}=0.51$ 倍，约窄一半。
 
-![Diagonal Gaussians fitted to a correlated Gaussian posterior with standard deviations $(1,0.5)$ and correlation $\rho=-0.85$, shown as 2-sd ellipses. Because a factorized family cannot tilt, reverse KL (orange) contracts to the conditional width, $\sqrt{1-\rho^2}\approx0.53$ times the marginal standard deviation, whereas forward KL (green) preserves the marginal width while spilling into low-density regions.](../img/mdl-prob-bayes-mean-field.svg)
+![对角高斯拟合到一个相关的后验高斯，其标准差为 $(1,0.5)$、相关系数为 $\rho=-0.85$，图中显示为 2 倍标准差椭圆。由于因子化族无法倾斜，反向 KL（橙色）收缩到条件宽度，即边际标准差的 $\sqrt{1-\rho^2}\approx0.53$ 倍，而正向 KL（绿色）在溢出到低密度区域的同时保持了边际宽度。](../img/mdl-prob-bayes-mean-field.svg)
 :label:`fig_mdl-prob-bayes-mean-field`
 
-Let us check this prediction numerically. We initialize at the Laplace
-approximation and run 3,000 iterations of stochastic gradient ascent using
-:eqref:`eq_mdl-bayes-vi-gradients`, with 256 reparameterized draws per step and
-a learning rate decaying as $1/\sqrt t$. Averaging the final 1,000 iterates
-smooths out optimization noise, letting us compare the fitted standard
-deviations directly against the proposition's prediction using the grid
-correlation $\rho$.
+让我们用数值来检验这个预测。我们从拉普拉斯近似处初始化，使用 :eqref:`eq_mdl-bayes-vi-gradients` 运行 3,000 次随机梯度上升迭代，每步 256 个重参数化样本，学习率按 $1/\sqrt t$ 衰减。对最后 1,000 次迭代取平均可以抹平优化噪声，让我们能用网格相关系数 $\rho$ 直接把拟合出的标准差与命题的预测相比较。
 
 ```{.python .input #bayesian-computation-variational}
 m_vi, log_s_vi = theta_map.copy(), np.log(laplace_sd)
@@ -1271,23 +712,12 @@ print('predicted sd, grid sd * sqrt(1 - rho^2):',
       (post_sd * np.sqrt(1 - post_rho**2)).round(3))
 ```
 
-The mean-field mean lands within roughly a tenth of a posterior standard
-deviation of the grid mean, while its standard deviations shrink to about half
-the true widths, matching our analytical predictions ($0.54$ and $0.25$) to
-within $2\%$. The optimizer has converged cleanly, so the remaining discrepancy
-comes entirely from the restrictive variational family. Richer families, such as
-full-covariance Gaussians, mixtures, or normalizing flows, close that gap at
-higher computational cost. Keep in mind that a converged ELBO only confirms that
-optimization has finished *within the chosen family*; by itself, it never
-certifies that the family actually fits the posterior.
+平均场均值落在网格均值的大约十分之一个后验标准差之内，而其标准差收缩到真实宽度的大约一半，与我们的解析预测（$0.54$ 和 $0.25$）吻合到 $2\%$ 以内。优化器已干净地收敛，所以剩余的差异完全来自受限的变分族。更丰富的族——如全协方差高斯、混合分布或归一化流——能以更高的计算代价弥补这一差距。请记住，收敛的 ELBO 只确认优化*在所选族内*已经完成；它本身从不证明该族真的拟合了后验。
 
-## Comparison of the Methods
+## 各方法的比较
 :label:`sec_mdl-bayes-decision-map`
 
-We now have four distinct approximations to the exact same posterior. A single
-plot brings them side by side on the marginal density of the slope $\theta_1$:
-the exact grid curve, the Laplace and mean-field Gaussians, and a histogram of
-the Metropolis samples.
+现在我们对同一个后验有了四种不同的近似。一张图把它们并排放在斜率 $\theta_1$ 的边际密度上：精确网格曲线、拉普拉斯与平均场高斯，以及 Metropolis 样本的直方图。
 
 ```{.python .input #bayesian-computation-comparison-plot}
 def gauss_pdf(t, mean, sd):
@@ -1304,356 +734,246 @@ d2l.plot([b1, b1, b1, (edges[:-1] + edges[1:]) / 2],
          legend=['grid (exact)', 'Laplace', 'mean-field', 'Metropolis'])
 ```
 
-The Metropolis histogram tracks the exact posterior faithfully, skewness and
-all. The Laplace curve sits centered at the mode to the left of the true mean
-and is slightly too narrow. The mean-field Gaussian is roughly half as wide as
-the exact marginal, and by construction it reports a correlation of zero
-against the true $\rho=-0.86$.
+Metropolis 直方图忠实地追随着精确后验，包括它的偏斜。拉普拉斯曲线以众数为中心，位于真实均值左侧，且略窄。平均场高斯的宽度大约是精确边际的一半，并且依构造它报告的相关性为零，而真实值为 $\rho=-0.86$。
 
-| Method | Representation | Main diagnostic | Characteristic failure |
+| 方法 | 表示 | 主要诊断 | 典型失效 |
 |----|----|----|----|
-| Grid | weighted points on a lattice | mass at the edge of the grid | cost $m^d$ in dimension $d$ |
-| Laplace | one Gaussian at the mode | comparison with samples | skew, tails, boundaries, other modes |
-| Rejection sampling | independent exact draws | acceptance rate | rate falls like $n^{-d/2}$; needs a bound $M$ |
-| Importance sampling | independent weighted draws | weight ESS, largest weight, reruns | light-tailed or misplaced proposal |
-| MCMC | correlated posterior draws | traces, split $\widehat R$, ESS, MCSE | slow mixing, unvisited modes |
-| Variational inference | optimized member of a family | comparison with samples | family too narrow; factorized $q$ too confident |
+| 网格 | 格点上的加权点 | 网格边缘处的质量 | 在 $d$ 维下代价为 $m^d$ |
+| 拉普拉斯 | 众数处的一个高斯 | 与样本比较 | 偏斜、尾部、边界、其他众数 |
+| 拒绝采样 | 独立精确样本 | 接受率 | 接受率按 $n^{-d/2}$ 下降；需要界 $M$ |
+| 重要性采样 | 独立加权样本 | 权重 ESS、最大权重、重复运行 | 轻尾或位置不当的提议 |
+| MCMC | 相关的后验样本 | 轨迹图、拆分 $\widehat R$、ESS、MCSE | 混合缓慢、未访问的众数 |
+| 变分推断 | 族中优化后的成员 | 与样本比较 | 族过窄；因子化 $q$ 过于自信 |
 
-Which method should you reach for in practice? With only a handful of
-parameters, use a grid. For a smooth, unimodal posterior, the Laplace
-approximation gives a fast first answer and a strong starting proposal. When an
-expectation requires a trustworthy error bar, turn to MCMC paired with its
-three diagnostics. Variational inference shines when posterior approximation
-must sit inside a larger optimization loop, provided you remember that
-factorized families underestimate uncertainty. Because neither Gaussian
-approximation provides a self-contained accuracy check, both should be
-validated against a sampler whenever feasible.
+实践中该用哪种方法？只有少数几个参数时，用网格。对于光滑的单峰后验，拉普拉斯近似给出快速的初步答案和强有力的起始提议。当某个期望需要可信的误差条时，转向 MCMC 并配上它的三项诊断。当后验近似必须嵌入一个更大的优化循环时，变分推断大放异彩——前提是你记得因子化族会低估不确定性。由于两种高斯近似都不自带精度检验，只要可行，两者都应借助采样器验证。
 
-It is worth being candid about scale: none of these four methods scales cleanly
-to the full parameter posterior of a large neural network. Importance weights
-collapse as dimension grows, random-walk MCMC needs
-progressively more steps per independent draw, the full Hessian has $d^2$
-entries, and mean-field $q$ understates uncertainty by the correlation factor
-we just derived. Worse still, a neural network's architectural symmetries
-duplicate every posterior mode for every permutation and sign flip of its
-hidden units (Exercise :exref:`ex_mdl-bayesian-computation-two-modes`).
+关于规模，坦率地说：这四种方法没有一个能干净地扩展到大型神经网络的完整参数后验上。重要性权重随维度增长而崩溃，随机游走 MCMC 每个独立样本需要越来越多的步，完整海森矩阵有 $d^2$ 个元素，而平均场 $q$ 按我们刚推导出的相关因子低估不确定性。更糟的是，神经网络的架构对称性会为隐藏单元的每一种置换和符号翻转复制出每一个后验众数（练习 :exref:`ex_mdl-bayesian-computation-two-modes`）。
 
-For large networks, the most widely used answer to the question that opened
-this section is simpler than any of the four methods. We train the same
-network several times from different random initializations and average the
-predicted probabilities. Such a *deep ensemble*
-:cite:`Lakshminarayanan.Pritzel.Blundell.2017` is a crude Monte Carlo estimate
-of the posterior predictive :eqref:`eq_mdl-bayes-predictive`, in which a
-handful of independently trained networks stand in for posterior draws. Each
-run settles in a different mode, so the average spans several modes, which a
-single Laplace or mean-field fit cannot do. Where the members disagree,
-typically far from the training data, the averaged prediction becomes less
-confident. The members are not posterior samples, however, and nothing
-guarantees that they should be weighted equally. Their errors are also
-correlated, so adding members helps only up to a point: with pairwise
-correlation $\rho$, the variance of the average never falls below the
-fraction $\rho$ of a single member's variance (Exercise
-:exref:`ex_mdl-random-variables-using-textrmvar-x-y` in
-:numref:`sec_mdl-joint-distributions`).
+对于大型网络，本节开篇问题最广为使用的答案比这四种方法中的任何一个都更简单。我们把同一个网络从不同的随机初始化训练若干次，并对预测概率取平均。这样的*深度集成* :cite:`Lakshminarayanan.Pritzel.Blundell.2017` 是后验预测 :eqref:`eq_mdl-bayes-predictive` 的一种粗略蒙特卡洛估计，其中少数几个独立训练的网络代替后验样本。每次运行会落在不同的众数上，所以平均跨越多个众数，这是单个拉普拉斯或平均场拟合做不到的。在成员彼此不一致的地方——通常远离训练数据——平均后的预测变得不那么自信。然而，成员并不是后验样本，也没有任何东西保证它们应当被等权对待。它们的误差也彼此相关，所以增加成员只在某种程度上有效：在成对相关系数 $\rho$ 下，平均的方差永远不会低于单个成员方差的 $\rho$ 倍（:numref:`sec_mdl-joint-distributions` 中的练习 :exref:`ex_mdl-random-variables-using-textrmvar-x-y`）。
 
-The core ideas of this section nevertheless reappear throughout deep learning
-wherever a distribution is known only up to a normalizing constant. The
-evidence lower
-bound trains variational autoencoders :cite:`Kingma.Welling.2014`
-(:numref:`sec_diffusion-latent`), where an encoder network outputs $q$, as well
-as discrete diffusion models (:numref:`sec_diffusion-discrete`). Importance
-weights and effective sample size allow policy-gradient methods to reuse past
-trajectories (:numref:`sec_ppo`). And gradient-guided proposals, stripped of
-their accept–reject step, become the Langevin samplers powering score-based
-generative models (:numref:`sec_diffusion-denoising`). Finally, every sampling
-method returns an empirical average over finitely many draws; the next section
-asks how tightly such finite-sample averages concentrate around their
-expectations when the draws are independent.
+尽管如此，本节的核心思想会在深度学习中凡是分布只知道到归一化常数的地方反复出现。证据下界训练变分自编码器 :cite:`Kingma.Welling.2014`（:numref:`sec_diffusion-latent`），其中编码器网络输出 $q$，它还训练离散扩散模型（:numref:`sec_diffusion-discrete`）。重要性权重与有效样本量让策略梯度方法能够复用过去的轨迹（:numref:`sec_ppo`）。而经梯度引导的提议在去掉接受–拒绝步骤之后，就成为驱动基于分数的生成模型的 Langevin 采样器（:numref:`sec_diffusion-denoising`）。最后，每种采样方法返回的都是有限多个样本上的经验平均；下一节要问的是，当样本独立时，这类有限样本平均在其期望周围集中得有多紧。
 
-## Summary
+## 小结
 
-Training a model to a single parameter vector treats that point estimate as if
-it were known with certainty. Far from the training data, plausible parameter
-vectors can disagree by orders of magnitude, and averaging over them in the
-posterior predictive can shift rare-event probabilities by a factor of several.
-Computing that average requires integrating against a posterior known only up
-to its normalizing constant. All four methods in this section sidestep the
-unknown constant by working only with ratios or differences where it cancels:
-local curvature at the mode (Laplace), density ratios $\widetilde p/q$
-(rejection and importance sampling), acceptance ratios
-$\widetilde p(\boldsymbol\theta')/\widetilde p(\boldsymbol\theta)$
-(Metropolis–Hastings), and an optimization objective that differs from reverse
-KL divergence by a constant (variational inference). The samplers bring built-in
-diagnostics (weight ESS for importance sampling, and split $\widehat R$,
-autocorrelation time $\kappa$, and MCSE for MCMC), while Gaussian approximations
-must be checked against samples. Although full Bayesian inference remains
-intractable for large neural networks, the evidence lower bound, importance
-weights, and Langevin dynamics return across the book whenever we work with
-unnormalized distributions.
+把模型训练到单个参数向量，等于把这个点估计当作已被确知。在远离训练数据处，看似合理的参数向量可能相差几个数量级，而在后验预测中对它们取平均，可以把罕见事件的概率移动数倍。计算这个平均需要针对一个只知道到归一化常数的后验做积分。本节的四种方法都通过只使用常数相消的比值或差值来绕开这个未知常数：众数处的局部曲率（拉普拉斯）、密度比 $\widetilde p/q$（拒绝采样与重要性采样）、接受比 $\widetilde p(\boldsymbol\theta')/\widetilde p(\boldsymbol\theta)$（Metropolis–Hastings），以及一个与反向 KL 散度相差常数的优化目标（变分推断）。采样器自带诊断（重要性采样的权重 ESS，以及 MCMC 的拆分 $\widehat R$、自相关时间 $\kappa$ 和 MCSE），而高斯近似必须对照样本检验。尽管对于大型神经网络，完整的贝叶斯推断仍难以处理，但只要我们处理未归一化的分布，证据下界、重要性权重和 Langevin 动力学就会在全书各处回归。
 
-## Exercises
+## 习题
 
-1. **Metropolis–Hastings acceptance.** The acceptance probability
-   :eqref:`eq_mdl-bayes-mh` turns any proposal into a chain that targets the
-   posterior.
-    1. On a continuous state space the transition kernel has a density part
+1. **Metropolis–Hastings 接受概率。** 接受概率
+   :eqref:`eq_mdl-bayes-mh` 把任意提议变成一条以该后验为目标的链。
+    1. 在连续状态空间上，转移核有一部分密度
        $g(\boldsymbol\theta'\mid\boldsymbol\theta)\alpha(\boldsymbol\theta,\boldsymbol\theta')$
-       and an atom at the current state $\boldsymbol\theta$ of mass
-       $r(\boldsymbol\theta)=1-\int g(\boldsymbol\theta'\mid\boldsymbol\theta)\alpha(\boldsymbol\theta,\boldsymbol\theta')\,d\boldsymbol\theta'$,
-       the probability of a rejection. Show that the posterior is
-       stationary, accounting for the atom. *Hint:* the atom contributes
-       $\pi(\boldsymbol\theta')r(\boldsymbol\theta')$ to the density at
-       $\boldsymbol\theta'$ after one step.
-    1. An independence sampler proposes $\boldsymbol\theta'\sim q$
-       regardless of the current state. Show that its acceptance probability
-       is $\min(1,w(\boldsymbol\theta')/w(\boldsymbol\theta))$ with the
-       importance weight $w$ of :eqref:`eq_mdl-bayes-importance`. What does
-       the chain do after it reaches a state whose weight is far larger than
-       the weights of typical proposals?
-    1. Barker's rule accepts a symmetric proposal with probability
+       以及位于当前状态 $\boldsymbol\theta$ 处、质量为
+       $r(\boldsymbol\theta)=1-\int g(\boldsymbol\theta'\mid\boldsymbol\theta)\alpha(\boldsymbol\theta,\boldsymbol\theta')\,d\boldsymbol\theta'$
+       的原子，即被拒绝的概率。证明后验是平稳的，并把该原子计入。*提示：*
+       一步之后，该原子对 $\boldsymbol\theta'$ 处密度的贡献为
+       $\pi(\boldsymbol\theta')r(\boldsymbol\theta')$。
+    1. 独立采样器不管当前状态如何都提议 $\boldsymbol\theta'\sim q$。
+       证明其接受概率为 $\min(1,w(\boldsymbol\theta')/w(\boldsymbol\theta))$，其中 $w$ 是
+       :eqref:`eq_mdl-bayes-importance` 中的重要性权重。当链到达一个权重远大于
+       典型提议权重的状态后，它会怎样？
+    1. Barker 规则以概率
        $\widetilde p(\boldsymbol\theta')/(\widetilde
-       p(\boldsymbol\theta)+\widetilde p(\boldsymbol\theta'))$. Show that it
-       satisfies detailed balance. Write its transition matrix for the
-       two-state chain of the text, and show that the Metropolis chain moves
-       more often from both states. For a two-state chain the autocorrelation
-       of any function of the state is $\rho_k=\lambda^k$, where $\lambda$ is
-       the second eigenvalue of the transition matrix. Compute $\lambda$ and
-       $\kappa=(1+\lambda)/(1-\lambda)$ for both rules. Which gives the smaller
-       Monte Carlo error for the same number of steps? *Hint:* Barker gives
-       the off-diagonal entries $3/4$ and $1/4$, against Metropolis' $1$ and
-       $1/3$.
+       p(\boldsymbol\theta)+\widetilde p(\boldsymbol\theta'))$ 接受对称提议。证明它
+       满足细致平衡。写出正文中两状态链的转移矩阵，并证明 Metropolis 链从两个
+       状态出发都移动得更频繁。对于两状态链，状态任意函数的自相关为
+       $\rho_k=\lambda^k$，其中 $\lambda$ 是转移矩阵的第二个特征值。对两种规则
+       分别计算 $\lambda$ 和 $\kappa=(1+\lambda)/(1-\lambda)$。在步数相同时，哪一种
+       的蒙特卡洛误差更小？*提示：* Barker 的对角线外元素为 $3/4$ 和 $1/4$，
+       而 Metropolis 为 $1$ 和 $1/3$。
    :exlabel:`ex_mdl-bayesian-computation-mh-acceptance`
 
-1. [code] **Proposal scale.** The function `run_chains` multiplies the
-   Cholesky factor of `laplace_cov` by a scale, $1.1$ in the text.
-    1. Sweep the scale over $\{0.05,0.2,0.5,1.1,1.7,2.4,3,10\}$, keeping the
-       12,000 steps per chain and the warm-up. For each value, record the
-       acceptance rate, the split $\widehat R$, and the smallest ESS of
-       `chain_ess` divided by the $48{,}000$ log-joint evaluations of the four
-       chains. Plot the ESS per evaluation against the acceptance rate. Over
-       which range of acceptance rates does the ESS per evaluation stay
-       within a factor of two of its maximum?
-    1. For a $d$-dimensional standard Gaussian target and the proposal
-       $\mathcal N(\boldsymbol\theta,(\ell^2/d)\mathbf I)$,
-       :citet:`Roberts.Gelman.Gilks.1997` show that as $d\to\infty$ the
-       efficiency is largest at $\ell\approx2.38$, where the acceptance rate
-       is about $0.234$. The logistic posterior is close to its Laplace
-       approximation, so the Cholesky factor makes it roughly standard. Which
-       scale does this result suggest for $d=2$? How do the best scale of
-       your sweep and its acceptance rate compare?
-    1. Which of the diagnostics of the text flag the run with scale $0.05$?
-       Is the acceptance rate one of them? How far is that run's posterior
-       mean from the grid mean, in units of its own MCSE?
+1. [code] **提议尺度。** 函数 `run_chains` 把 `laplace_cov` 的
+   Cholesky 因子乘以一个尺度，正文中为 $1.1$。
+    1. 在 $\{0.05,0.2,0.5,1.1,1.7,2.4,3,10\}$ 上扫描该尺度，保持每条链
+       12,000 步及预热。对每个取值，记录接受率、拆分 $\widehat R$，以及
+       `chain_ess` 的最小 ESS 除以四条链的 $48{,}000$ 次对数联合密度计算
+       所得的商。把每次计算的 ESS 对接受率作图。在接受率的哪个范围内，
+       每次计算的 ESS 保持在其最大值的两倍以内？
+    1. 对于 $d$ 维标准高斯目标和提议
+       $\mathcal N(\boldsymbol\theta,(\ell^2/d)\mathbf I)$，
+       :citet:`Roberts.Gelman.Gilks.1997` 证明当 $d\to\infty$ 时效率在
+       $\ell\approx2.38$ 处最大，此时接受率约为 $0.234$。逻辑后验接近其
+       拉普拉斯近似，因此 Cholesky 因子使它大致标准化。这个结果对 $d=2$
+       建议什么尺度？你的扫描中的最佳尺度及其接受率与之相比如何？
+    1. 正文中的哪些诊断能标出尺度为 $0.05$ 的那次运行？接受率是其中之一吗？
+       那次运行的后验均值距网格均值多远（以其自身 MCSE 为单位）？
    :exlabel:`ex_mdl-bayesian-computation-proposal-scale`
 
-1. **Laplace and parameterization.** A coin shows 9 heads and 4 tails. Under
-   a uniform prior, the posterior of its heads probability $\theta$ is
-   $\mathrm{Beta}(10,5)$, with mean $2/3$, standard deviation $0.118$, and
-   central $95\%$ interval $[0.419,0.872]$.
-    1. The Laplace approximation :eqref:`eq_mdl-bayes-laplace` in the
-       parameter $\theta$ has mean $9/13$ and standard deviation $0.128$,
-       as computed in the text. Give its central $95\%$ interval and the
-       probability it places outside $[0,1]$.
-    1. In the log-odds $\eta=\log(\theta/(1-\theta))$ the posterior density
-       is proportional to
-       $\operatorname{sigmoid}(\eta)^{10}(1-\operatorname{sigmoid}(\eta))^5$,
-       because the Jacobian $d\theta/d\eta=\theta(1-\theta)$ adds one count to
-       each side. Show that its mode is $\eta=\log2$, compute the curvature of
-       the log density there, and map the central $95\%$ interval of the
-       Laplace approximation back to $\theta$.
-    1. Which of the two approximations is closer to the exact posterior?
-       Why does the Laplace approximation depend on the parameterization,
-       whereas the exact posterior probability of an event such as
-       $\theta>1/2$ does not?
+1. **拉普拉斯近似与参数化。** 一枚硬币出现 9 次正面、4 次反面。在
+   均匀先验下，其正面概率 $\theta$ 的后验为
+   $\mathrm{Beta}(10,5)$，均值为 $2/3$，标准差为 $0.118$，中央 $95\%$
+   区间为 $[0.419,0.872]$。
+    1. 参数 $\theta$ 中的拉普拉斯近似 :eqref:`eq_mdl-bayes-laplace`
+       均值为 $9/13$，标准差为 $0.128$，如正文所算。给出它的中央 $95\%$
+       区间，以及它放在 $[0,1]$ 之外的概率。
+    1. 在对数几率 $\eta=\log(\theta/(1-\theta))$ 中，后验密度正比于
+       $\operatorname{sigmoid}(\eta)^{10}(1-\operatorname{sigmoid}(\eta))^5$，
+       因为雅可比 $d\theta/d\eta=\theta(1-\theta)$ 给每一侧各加了一个计数。
+       证明其众数为 $\eta=\log2$，计算该处对数密度的曲率，并把拉普拉斯
+       近似的中央 $95\%$ 区间映射回 $\theta$。
+    1. 两种近似中哪一个更接近精确后验？为什么拉普拉斯近似依赖于
+       参数化，而诸如 $\theta>1/2$ 这样的事件的精确后验概率却不依赖？
    :exlabel:`ex_mdl-bayesian-computation-laplace-parameterization`
 
-1. [code] **Moderated predictions.** ● Under the Laplace approximation
-   :eqref:`eq_mdl-bayes-laplace`, the logit
-   $a=\mathbf z_\star^\top\boldsymbol\theta$ at a test input with
-   $\mathbf z_\star=(1,x_\star)^\top$ is Gaussian with mean
-   $\mu_a=\mathbf z_\star^\top\boldsymbol\theta_{\mathrm{MAP}}$ and variance
-   $s_a^2=\mathbf z_\star^\top\mathbf H^{-1}\mathbf z_\star$. The probit
-   approximation $\operatorname{sigmoid}(a)\approx\Phi(\lambda a)$ with
-   $\lambda^2=\pi/8$, where $\Phi$ is the standard normal c.d.f., turns the
-   predictive integral :eqref:`eq_mdl-bayes-predictive` into a closed form
-   :cite:`MacKay.1992`.
-    1. Show that
-       $\mathbb{E}[\Phi(\lambda a)]=\Phi\bigl(\lambda\mu_a/\sqrt{1+\lambda^2s_a^2}\bigr)$
-       for $a\sim\mathcal N(\mu_a,s_a^2)$. *Hint:* write $\Phi(\lambda a)$ as
-       $P(U\le\lambda a)$ for an independent standard normal $U$. Conclude
-       that the moderated prediction
-       $\operatorname{sigmoid}\bigl(\mu_a/\sqrt{1+\pi s_a^2/8}\bigr)$ lies
-       between $\operatorname{sigmoid}(\mu_a)$ and $1/2$.
-    1. Compute the moderated predictions at $x_\star\in\{-3,2,7\}$ from
-       `theta_map` and `laplace_cov`, and compare them with the plug-in and
-       posterior predictive values that your run prints.
-    1. Compute three quantities at the same inputs: the plug-in
-       $\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta_{\mathrm{MAP}})$,
-       the prediction at the posterior mean
-       $\operatorname{sigmoid}(\mathbf z_\star^\top\mathbb{E}[\boldsymbol\theta\mid\mathcal D])$,
-       and the posterior predictive
-       $\mathbb{E}[\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta)\mid\mathcal D]$.
-       Which of the two steps, from mode to mean and from mean to average,
-       moves the prediction away from $1/2$, and which toward it? Why are
-       both steps small at $x_\star=2$ but not at $x_\star=-3$ or
-       $x_\star=7$?
-       What does this imply for using the Laplace approximation to moderate
-       overconfident predictions?
+1. [code] **缓和后的预测。** ● 在拉普拉斯近似
+   :eqref:`eq_mdl-bayes-laplace` 下，带有
+   $\mathbf z_\star=(1,x_\star)^\top$ 的测试输入处，logit
+   $a=\mathbf z_\star^\top\boldsymbol\theta$ 服从均值为
+   $\mu_a=\mathbf z_\star^\top\boldsymbol\theta_{\mathrm{MAP}}$、方差为
+   $s_a^2=\mathbf z_\star^\top\mathbf H^{-1}\mathbf z_\star$ 的高斯分布。probit
+   近似 $\operatorname{sigmoid}(a)\approx\Phi(\lambda a)$（其中
+   $\lambda^2=\pi/8$，$\Phi$ 是标准正态 c.d.f.）把预测积分
+   :eqref:`eq_mdl-bayes-predictive` 变成闭式
+   :cite:`MacKay.1992`。
+    1. 证明当 $a\sim\mathcal N(\mu_a,s_a^2)$ 时
+        $\mathbb{E}[\Phi(\lambda a)]=\Phi\bigl(\lambda\mu_a/\sqrt{1+\lambda^2s_a^2}\bigr)$。
+        *提示：* 把 $\Phi(\lambda a)$ 写成 $P(U\le\lambda a)$，其中 $U$ 是独立的
+        标准正态变量。由此得出，缓和后的预测
+        $\operatorname{sigmoid}\bigl(\mu_a/\sqrt{1+\pi s_a^2/8}\bigr)$ 位于
+        $\operatorname{sigmoid}(\mu_a)$ 与 $1/2$ 之间。
+    1. 由 `theta_map` 和 `laplace_cov` 计算 $x_\star\in\{-3,2,7\}$ 处的
+       缓和预测，并把它们与你的运行打印出的代入式预测和后验预测值相比较。
+    1. 在相同输入处计算三个量：代入式
+        $\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta_{\mathrm{MAP}})$、
+        后验均值处的预测
+        $\operatorname{sigmoid}(\mathbf z_\star^\top\mathbb{E}[\boldsymbol\theta\mid\mathcal D])$，
+        以及后验预测
+        $\mathbb{E}[\operatorname{sigmoid}(\mathbf z_\star^\top\boldsymbol\theta)\mid\mathcal D]$。
+        两步之中——从众数到均值、从均值到平均——哪一步把预测推离 $1/2$，
+        哪一步把它推向该值？为什么两步在 $x_\star=2$ 处都很小，而在
+        $x_\star=-3$ 或 $x_\star=7$ 处却不小？
+        这对用拉普拉斯近似来缓和过度自信的预测意味着什么？
    :exlabel:`ex_mdl-bayesian-computation-moderated-predictions`
 
-1. [code] **Predicting the weight ESS.** ● By the proposition of the text,
-   $N_{\mathrm{eff}}/N$ approaches $(\mathbb{E}_q[w])^2/\mathbb{E}_q[w^2]$ as
-   the number $N$ of draws grows.
-    1. Let the normalized target be $\mathcal N(\mu,s_p^2)$ and the proposal
-       $\mathcal N(\nu,s_q^2)$ in one dimension, and let $r=s_q/s_p$. Show
-       that for $s_q^2>s_p^2/2$
+1. [code] **预测权重 ESS。** ● 由正文的命题，当样本数 $N$ 增大时
+   $N_{\mathrm{eff}}/N$ 趋近 $(\mathbb{E}_q[w])^2/\mathbb{E}_q[w^2]$。
+    1. 设一维归一化目标为 $\mathcal N(\mu,s_p^2)$、提议为
+       $\mathcal N(\nu,s_q^2)$，并令 $r=s_q/s_p$。证明当 $s_q^2>s_p^2/2$ 时
 
        $$\frac{\mathbb{E}_q[w^2]}{(\mathbb{E}_q[w])^2}=\frac{r^2}{\sqrt{2r^2-1}}\exp\!\left(\frac{(\mu-\nu)^2}{2s_q^2-s_p^2}\right),$$
 
-       and that the ratio is infinite for $s_q^2\le s_p^2/2$. Which $r$
-       minimizes the ratio when $\mu=\nu$?
-    1. Approximate the posterior by independent Gaussians with the grid means
-       and standard deviations, ignoring the correlation, so that the ratio
-       factorizes over the coordinates. Predict the ESS of the 20,000
-       prior-proposal draws and compare it with the printed value. Repeat for
-       the prior proposals with $\tau=0.5$ and $\tau=10$: set `prior_var`
-       $=\tau^2$ in the model cell, rerun the cells through the importance
-       cell, and compare prediction and measurement. Which factor of the
-       formula makes a narrow prior a poor proposal, and which makes a broad
-       prior a poor one?
-    1. Under the same approximation, for which coordinates of your run does
-       the proposal $\mathcal N(\boldsymbol\theta_{\mathrm{MAP}},0.3\,\mathbf I)$
-       have infinite weight variance? Run it ten times with 5,000 draws and
-       record the ESS, the largest normalized weight, and the estimated
-       posterior mean. Why does a run whose estimate looks plausible not show
-       that the proposal is adequate?
-    1. Rejection sampling from the prior keeps a draw with probability
-       $L(\boldsymbol\theta)/\max L$, where $L$ is the likelihood and $\max L$
-       its value at the maximum-likelihood estimate (for separable data, its
-       supremum 1). Measure the acceptance rate on your data and on data with
-       ten times as many points. Explain the decay with $n$ from the volume of the
-       posterior, and compare the rate with the ESS fraction of importance
-       sampling from the same prior.
+       且当 $s_q^2\le s_p^2/2$ 时该比值为无穷。当 $\mu=\nu$ 时，哪个 $r$
+       使该比值最小？
+    1. 用网格均值与标准差把后验近似为相互独立的高斯（忽略相关性），
+       使该比值按坐标因子化。预测 20,000 个先验提议样本的 ESS，并与
+       打印值比较。对 $\tau=0.5$ 和 $\tau=10$ 的先验提议重复此过程：在
+       模型单元中设 `prior_var` $=\tau^2$，重新运行到重要性采样单元为止的
+       各单元，比较预测与测量。公式中的哪个因子使窄先验成为糟糕的提议，
+       哪个因子使宽先验成为糟糕的提议？
+    1. 在同样的近似下，提议 $\mathcal N(\boldsymbol\theta_{\mathrm{MAP}},0.3\,\mathbf I)$
+       对你的运行中哪些坐标具有无穷的权重方差？用 5,000 个样本运行十次，
+       记录 ESS、最大归一化权重和估计的后验均值。为什么一次估计看起来
+       合理的运行并不能表明提议是充分的？
+    1. 从先验出发的拒绝采样以概率
+       $L(\boldsymbol\theta)/\max L$ 保留一个样本，其中 $L$ 是似然，$\max L$
+       是它在极大似然估计处的取值（对可分数据，其上确界为 1）。在你的数据
+       上以及点数十倍的数据上测量接受率。从后验体积的角度解释其随 $n$ 的
+       衰减，并把该比率与同一先验上重要性采样的 ESS 比例相比较。
    :exlabel:`ex_mdl-bayesian-computation-weight-ess`
 
-1. [code] **Estimating the evidence.** ● Let $q$ be a normalized proposal,
-   let $w=p(\mathcal D,\boldsymbol\theta)/q(\boldsymbol\theta)$, and let
-   $\hat Z_N=\frac1N\sum_{s=1}^Nw(\boldsymbol\theta_s)$ for independent draws
-   $\boldsymbol\theta_s\sim q$.
-    1. Show that $\hat Z_N$ is an unbiased estimate of $p(\mathcal D)$ and
-       that $\mathbb{E}[\log\hat Z_N]\le\log p(\mathcal D)$. Show that
-       $\mathbb{E}[\log\hat Z_1]$ is the ELBO :eqref:`eq_mdl-bayes-vi-elbo` of
-       $q$ and that $\mathbb{E}[\log\hat Z_N]$ does not decrease with $N$
-       :cite:`Burda.Grosse.Salakhutdinov.2016`.
-    1. The function `log_joint` omits the normalizing constant
-       $-\log(2\pi\tau^2)$ of the two-dimensional prior. Add it, and compute
-       $\log p(\mathcal D)$ in three ways: by summing the density over the
-       grid and multiplying by the area of a grid cell, by $\hat Z_N$ with
-       5,000 Laplace-proposal draws, and by the Laplace evidence
-       $\log\widetilde p(\boldsymbol\theta_{\mathrm{MAP}})+\log2\pi-\tfrac12\log\det\mathbf H$.
-       The Laplace estimate of $p(\mathcal D)$ comes out a few percent low,
-       about $0.04$ in $\log p(\mathcal D)$. Which feature of
-       the posterior, seen in the grid cell, explains the sign?
-    1. Estimate the ELBO of the Laplace approximation and the mean-field fit
-       using $10^5$ draws from each and report the MCSE of each estimate. By
-       :eqref:`eq_mdl-bayes-elbo-gap`, the gap between $\log p(\mathcal D)$
-       and the ELBO of $q$ is $D_{\textrm{KL}}(q\|p(\cdot\mid\mathcal D))$.
-       Compare the two Gaussians by this divergence.
+1. [code] **估计证据。** ● 设 $q$ 是归一化提议，
+   令 $w=p(\mathcal D,\boldsymbol\theta)/q(\boldsymbol\theta)$，并对独立样本
+   $\boldsymbol\theta_s\sim q$ 令
+   $\hat Z_N=\frac1N\sum_{s=1}^Nw(\boldsymbol\theta_s)$。
+    1. 证明 $\hat Z_N$ 是 $p(\mathcal D)$ 的无偏估计，且
+       $\mathbb{E}[\log\hat Z_N]\le\log p(\mathcal D)$。证明
+       $\mathbb{E}[\log\hat Z_1]$ 是 $q$ 的 ELBO :eqref:`eq_mdl-bayes-vi-elbo`，
+       且 $\mathbb{E}[\log\hat Z_N]$ 不随 $N$ 减小
+       :cite:`Burda.Grosse.Salakhutdinov.2016`。
+    1. 函数 `log_joint` 略去了二维先验的归一化常数
+       $-\log(2\pi\tau^2)$。补上它，并用三种方式计算 $\log p(\mathcal D)$：
+       把密度在网格上求和再乘以一个网格单元的面积；用 5,000 个拉普拉斯
+       提议样本的 $\hat Z_N$；以及拉普拉斯证据
+       $\log\widetilde p(\boldsymbol\theta_{\mathrm{MAP}})+\log2\pi-\tfrac12\log\det\mathbf H$。
+       拉普拉斯对 $p(\mathcal D)$ 的估计偏低几个百分点，在
+       $\log p(\mathcal D)$ 上约低 $0.04$。后验的哪个特征——在网格单元中
+       可见——解释了该符号？
+    1. 用各自 $10^5$ 个样本估计拉普拉斯近似与平均场拟合的 ELBO，并报告
+       每个估计的 MCSE。由 :eqref:`eq_mdl-bayes-elbo-gap`，
+       $\log p(\mathcal D)$ 与 $q$ 的 ELBO 之间的差距是
+       $D_{\textrm{KL}}(q\|p(\cdot\mid\mathcal D))$。按这个散度比较两个
+       高斯。
    :exlabel:`ex_mdl-bayesian-computation-evidence`
 
-1. [code] **A posterior with two modes.** ● Fifty observations are drawn as
-   $y_i\sim\mathcal N(\theta^2,1)$ with the true value $\theta=1$, and
-   $\theta$ has the prior $\mathcal N(0,4)$. The likelihood depends on
-   $\theta$ only through $\theta^2$, just as the loss of a neural network
-   does not change when the incoming weights, the bias, and the outgoing
-   weights of a $\tanh$ hidden unit flip sign together. The posterior is
-   therefore symmetric under $\theta\mapsto-\theta$.
-    1. Compute the posterior on a one-dimensional grid. Report
-       $\mathbb{E}[\theta\mid\mathcal D]$,
-       $\mathbb{E}[\theta^2\mid\mathcal D]$, and the ratio of the posterior
-       density at $\theta=0$ to its value at a mode.
-    1. Show that the Gaussian that minimizes the forward divergence
-       $D_{\textrm{KL}}(p\|q)$ matches the mean and the variance of $p$.
-       Where does this Gaussian put its mode for the present posterior, and
-       how plausible is that point under $p$?
-    1. Fit three local approximations: the Laplace approximation at the
-       positive mode, a one-dimensional Gaussian fitted by the ELBO ascent of
-       the variational cell started at $m=0.5$, and four Metropolis chains
-       with proposal standard deviation $0.2$ started at
-       $\theta\in\{0.5,1,1.5,2\}$. Then rerun the chains from
-       $\theta\in\{-2,-0.5,0.5,2\}$. Which methods report a single mode? For
-       each run, which of its diagnostics (split $\widehat R$ and the ESS for
-       the chains, the ELBO for the variational fit) reveal the problem?
-    1. Which posterior expectations does a single-mode approximation still
-       estimate correctly? A network with $h$ hidden $\tanh$ units has the
-       sign flip of this problem for every unit and, in addition, the $h!$
-       permutations of its hidden units (Exercise
-       :exref:`ex_mdl-maximum-likelihood-relu-symmetries`). How many
-       equivalent copies of a mode does its posterior have under an isotropic
-       Gaussian prior? What does this suggest about approximating the
-       posterior of a neural network by one of the methods of this section?
+1. [code] **一个有两个众数的后验。** ● 五十个观测按
+   $y_i\sim\mathcal N(\theta^2,1)$ 抽取，真值为 $\theta=1$，且
+   $\theta$ 的先验为 $\mathcal N(0,4)$。似然只通过 $\theta^2$ 依赖
+   $\theta$，正如神经网络的损失在某个 $\tanh$ 隐藏单元的输入权重、偏置和
+   输出权重一起变号时并不改变。因此后验在 $\theta\mapsto-\theta$ 下
+   是对称的。
+    1. 在一维网格上计算后验。报告
+       $\mathbb{E}[\theta\mid\mathcal D]$、
+       $\mathbb{E}[\theta^2\mid\mathcal D]$，以及 $\theta=0$ 处后验密度
+       与某个众数处取值之比。
+    1. 证明最小化正向散度 $D_{\textrm{KL}}(p\|q)$ 的高斯匹配 $p$ 的均值
+       与方差。对于当前后验，这个高斯把它的众数放在哪里，该点在 $p$ 下
+       有多合理？
+    1. 拟合三种局部近似：正众数处的拉普拉斯近似；从 $m=0.5$ 出发运行
+       变分单元的 ELBO 上升所拟合的一维高斯；以及四条提议标准差为 $0.2$、
+       起点为 $\theta\in\{0.5,1,1.5,2\}$ 的 Metropolis 链。然后从
+       $\theta\in\{-2,-0.5,0.5,2\}$ 重新运行链。哪些方法只报告一个众数？
+       对每次运行，它的哪些诊断（链的拆分 $\widehat R$ 与 ESS，变分拟合
+       的 ELBO）暴露了问题？
+    1. 单众数近似仍能正确估计哪些后验期望？一个有 $h$ 个隐藏 $\tanh$
+       单元的网络，对每个单元都有此问题的符号翻转，此外还有其隐藏单元的
+       $h!$ 种置换（练习
+       :exref:`ex_mdl-maximum-likelihood-relu-symmetries`）。在各向同性
+       高斯先验下，它的后验有多少个等价的众数副本？这对用本节任一方法
+       近似神经网络的后验意味着什么？
    :exlabel:`ex_mdl-bayesian-computation-two-modes`
 
-1. [code] **Tails of the logistic posterior.** ●● A central limit theorem
-   for importance sampling needs a finite second moment of the weights. The
-   Laplace proposal of the importance cell usually reaches a high ESS.
-   Throughout, $\tau^2=$ `prior_var` $=4$ is the prior variance in
-   the posterior :eqref:`eq_mdl-bayes-logistic-posterior`.
-    1. Fix a unit vector $\mathbf v$ and let $\boldsymbol\theta=t\mathbf v$.
-       Show that the log-likelihood in
-       :eqref:`eq_mdl-bayes-logistic-posterior` equals $-c(\mathbf v)t+O(1)$
-       as $t\to\infty$, where $c(\mathbf v)$ is the sum of
-       $|\mathbf z_i^\top\mathbf v|$ over the observations with $y_i=1$ and
-       $\mathbf z_i^\top\mathbf v<0$ or with $y_i=0$ and
-       $\mathbf z_i^\top\mathbf v>0$. For which datasets is
-       $c(\mathbf v)>0$ for every $\mathbf v$?
-    1. Conclude that a Gaussian proposal $\mathcal N(\mathbf m,\mathbf S)$
-       has $\mathbb{E}_q[w^2]=\infty$ when some eigenvalue of $\mathbf S$ is
-       smaller than $\tau^2/2$, and $\mathbb{E}_q[w^2]<\infty$ when every
-       eigenvalue of $\mathbf S$ exceeds $\tau^2/2$. Which of the two
-       proposals of the importance cell has weights with finite variance?
-       Compare this answer with the one that the formula of Exercise
-       :exref:`ex_mdl-bayesian-computation-weight-ess`a gives for the Laplace
-       proposal when the posterior is approximated by a Gaussian.
-    1. Along each eigenvector of `laplace_cov`, in both directions, find the
-       Mahalanobis distance from $\boldsymbol\theta_{\mathrm{MAP}}$ beyond
-       which $\widetilde p^2/q$ exceeds its value at
-       $\boldsymbol\theta_{\mathrm{MAP}}$. How likely is a single
-       Laplace-proposal draw to land that far out? Reconcile your answer
-       with the ESS that your run prints.
-    1. :citet:`Geweke.1989` builds importance densities from multivariate
-       Student-$t$ approximations at the posterior mode. Use a Student-$t$
-       proposal with $3$ degrees of freedom, location
-       $\boldsymbol\theta_{\mathrm{MAP}}$, and scale matrix `laplace_cov`, and
-       show that its weights have finite variance. Compare it with the
-       Laplace proposal over 20 runs on the ESS and on the estimate of the
-       tail probability $P(\theta_1>\bar\theta_1+3s_1\mid\mathcal D)$, where
-       $\bar\theta_1$ and $s_1$ are the grid mean and standard deviation of
-       the slope; for a reference value, evaluate the posterior on a grid
-       twice as wide. Also try the defensive mixture of the text, and explain
-       why its weights are bounded.
+1. [code] **逻辑后验的尾部。** ●● 重要性采样的中心极限定理需要权重
+   的第二矩有限。重要性采样单元的拉普拉斯提议通常能达到很高的 ESS。
+   全文中，$\tau^2=$ `prior_var` $=4$ 是后验
+   :eqref:`eq_mdl-bayes-logistic-posterior` 中的先验方差。
+    1. 固定单位向量 $\mathbf v$，令 $\boldsymbol\theta=t\mathbf v$。
+       证明当 $t\to\infty$ 时，
+       :eqref:`eq_mdl-bayes-logistic-posterior` 中的对数似然等于
+       $-c(\mathbf v)t+O(1)$，其中 $c(\mathbf v)$ 是对满足 $y_i=1$ 且
+       $\mathbf z_i^\top\mathbf v<0$，或满足 $y_i=0$ 且
+       $\mathbf z_i^\top\mathbf v>0$ 的观测求和得到的
+       $|\mathbf z_i^\top\mathbf v|$。对哪些数据集，每个 $\mathbf v$ 都有
+       $c(\mathbf v)>0$？
+    1. 由此得出：当 $\mathbf S$ 的某个特征值小于 $\tau^2/2$ 时，高斯提议
+       $\mathcal N(\mathbf m,\mathbf S)$ 有 $\mathbb{E}_q[w^2]=\infty$；而当
+       $\mathbf S$ 的所有特征值都超过 $\tau^2/2$ 时，
+       $\mathbb{E}_q[w^2]<\infty$。重要性采样单元的两个提议中，哪一个的
+       权重具有有限方差？把这个答案与练习
+       :exref:`ex_mdl-bayesian-computation-weight-ess`a 的公式在把后验近似为
+       高斯时对拉普拉斯提议给出的结果相比较。
+    1. 沿 `laplace_cov` 的每个特征向量、在正反两个方向上，找出到
+       $\boldsymbol\theta_{\mathrm{MAP}}$ 的马氏距离超过多少之后
+       $\widetilde p^2/q$ 超过其在 $\boldsymbol\theta_{\mathrm{MAP}}$ 处的
+       取值。单个拉普拉斯提议样本落到那么远的可能性有多大？把你的答案与
+       你的运行打印出的 ESS 相调和。
+    1. :citet:`Geweke.1989` 在后验众数处用多元 Student-$t$
+       近似构造重要性密度。使用自由度为 $3$、位置为
+       $\boldsymbol\theta_{\mathrm{MAP}}$、尺度矩阵为 `laplace_cov` 的
+       Student-$t$ 提议，并证明其权重具有有限方差。在 20 次运行上，比较
+       它与拉普拉斯提议的 ESS，以及对尾概率
+       $P(\theta_1>\bar\theta_1+3s_1\mid\mathcal D)$ 的估计，其中
+       $\bar\theta_1$ 和 $s_1$ 是斜率的网格均值与标准差；作为参照值，
+       在宽两倍的网格上计算后验。也试试正文中的防御性混合，并解释为什么
+       它的权重有界。
    :exlabel:`ex_mdl-bayesian-computation-posterior-tails`
 
-1. [code] **Langevin proposals.** ●● The Metropolis-adjusted Langevin
-   algorithm proposes
+1. [code] **Langevin 提议。** ●● 经 Metropolis 调整的 Langevin 算法提议
    $\boldsymbol\theta'=\boldsymbol\theta+\tfrac{\epsilon^2}{2}\mathbf
    C\nabla\log\widetilde p(\boldsymbol\theta)+\epsilon\,\mathbf
-   C^{1/2}\boldsymbol\xi$ with $\boldsymbol\xi\sim\mathcal N(\mathbf
-   0,\mathbf I)$ and a preconditioner $\mathbf C$; take $\mathbf C$ to be the
-   Laplace covariance $\mathbf H^{-1}$ and $\mathbf C^{1/2}$ its Cholesky
-   factor.
-    1. Write down the proposal density
-       $g(\boldsymbol\theta'\mid\boldsymbol\theta)$ and the Hastings
-       factor of the acceptance rule :eqref:`eq_mdl-bayes-mh`. Why is the proposal not symmetric?
-    1. Implement the sampler with `grad_log_joint` and run four chains for
-       $\epsilon\in\{0.5,1,1.5\}$. Report the acceptance rate, the split
-       $\widehat R$, and the ESS per gradient evaluation, and compare with
-       the random walk's ESS per log-joint evaluation.
-    1. Without the accept step the chain is the unadjusted Langevin
-       algorithm. Run it at $\epsilon=1$ and compare its mean and standard
-       deviations with the grid. Which of the two errors, the bias of the
-       discretization or the Monte Carlo error, does the Metropolis step
-       remove?
+   C^{1/2}\boldsymbol\xi$，其中 $\boldsymbol\xi\sim\mathcal N(\mathbf
+   0,\mathbf I)$，$\mathbf C$ 是预条件子；取 $\mathbf C$ 为拉普拉斯
+   协方差 $\mathbf H^{-1}$，$\mathbf C^{1/2}$ 为其 Cholesky 因子。
+    1. 写出提议密度 $g(\boldsymbol\theta'\mid\boldsymbol\theta)$ 以及接受
+       规则 :eqref:`eq_mdl-bayes-mh` 的 Hastings 因子。为什么该提议不是
+       对称的？
+    1. 用 `grad_log_joint` 实现该采样器，并对
+       $\epsilon\in\{0.5,1,1.5\}$ 各运行四条链。报告接受率、拆分
+       $\widehat R$，以及每次梯度计算的 ESS，并与随机游走的每次对数联合
+       密度计算的 ESS 相比较。
+    1. 去掉接受步骤后，链就是未调整的 Langevin 算法。在 $\epsilon=1$ 处
+       运行它，把它的均值与标准差同网格相比较。两种误差——离散化的偏差
+       与蒙特卡洛误差——中，Metropolis 步骤去除了哪一种？
    :exlabel:`ex_mdl-bayesian-computation-mala`
 
 [Discussions](https://d2l.discourse.group/t/36833)
@@ -1664,18 +984,18 @@ unnormalized distributions.
 ::: {.cover}
 [Dive into Deep Learning · §36.8]{.kicker}
 
-Bayesian Computation: Laplace, Importance Sampling, MCMC, and VI<br>**posterior predictive · Laplace approximation · importance sampling & ESS · Metropolis–Hastings · mixing diagnostics · variational inference**
+贝叶斯计算：拉普拉斯、重要性采样、MCMC 与 VI<br>**后验预测 · 拉普拉斯近似 · 重要性采样与 ESS · Metropolis–Hastings · 混合诊断 · 变分推断**
 :::
 :::
 
-::: {.slide title="Why Point Estimates Fail Far from Training Data"}
+::: {.slide title="为什么点估计在远离训练数据时会失败"}
 [Motivation & Core Problem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1D logistic regression on $n = 20$ points ($x_i \in [0, 4]$):** Inside the training range at $x_\star = 2$, the MAP plug-in ($0.524$) and the posterior average ($0.529$) agree to within $0.01$.
-- **Orders-of-magnitude disagreement outside data:** At $x_\star = -3$, plausible parameter vectors predict anywhere from $4 \times 10^{-5}$ to $0.09$.
-- **Five-fold rare-event shift:** The posterior predictive average is $0.019$—roughly **$4.6\times$ larger** than the MAP plug-in ($0.0041$), bending the log-odds curve back toward zero outside the data.
+- **$n = 20$ 个点（$x_i \in [0, 4]$）上的一维逻辑回归：** 在训练范围内部 $x_\star = 2$ 处，MAP 代入式预测（$0.524$）与后验平均（$0.529$）的差异在 $0.01$ 以内。
+- **在数据之外相差几个数量级：** 在 $x_\star = -3$ 处，看似合理的参数向量给出的预测从 $4 \times 10^{-5}$ 到 $0.09$ 不等。
+- **罕见事件五倍的移动：** 后验预测平均为 $0.019$——大约是 MAP 代入式预测（$0.0041$）的 **$4.6\times$**，把数据之外的对数几率曲线弯回零的方向。
 :::
 
 ::: {.col .fig}
@@ -1684,15 +1004,15 @@ Bayesian Computation: Laplace, Importance Sampling, MCMC, and VI<br>**posterior 
 :::
 :::
 
-::: {.slide title="The Posterior Predictive and Unnormalized Target"}
+::: {.slide title="后验预测与未归一化目标"}
 [The Integration Problem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$p(y_\star \mid \mathbf{x}_\star, \mathcal{D}) = \int p(y_\star \mid \mathbf{x}_\star, \boldsymbol{\theta})\,p(\boldsymbol{\theta} \mid \mathcal{D})\,d\boldsymbol{\theta}$$
 
-- **Unnormalized joint density:** In Bayesian logistic regression, $\widetilde{p}(\boldsymbol{\theta}) = p(\mathcal{D} \mid \boldsymbol{\theta})p(\boldsymbol{\theta})$ and its derivatives $\nabla \log \widetilde{p}, \mathbf{H}(\boldsymbol{\theta})$ evaluate in $O(n)$ time.
-- **How $p(\mathcal{D})$ cancels:** Because the evidence $p(\mathcal{D}) = \int \widetilde{p}(\boldsymbol{\theta})\,d\boldsymbol{\theta}$ is intractable, Laplace, importance sampling, MCMC, and VI all work with ratios or differences where $p(\mathcal{D})$ drops out.
+- **未归一化联合密度：** 在贝叶斯逻辑回归中，$\widetilde{p}(\boldsymbol{\theta}) = p(\mathcal{D} \mid \boldsymbol{\theta})p(\boldsymbol{\theta})$，其导数 $\nabla \log \widetilde{p}, \mathbf{H}(\boldsymbol{\theta})$ 可在 $O(n)$ 时间内计算。
+- **$p(\mathcal{D})$ 如何相消：** 由于证据 $p(\mathcal{D}) = \int \widetilde{p}(\boldsymbol{\theta})\,d\boldsymbol{\theta}$ 难以处理，拉普拉斯、重要性采样、MCMC 与 VI 都只使用 $p(\mathcal{D})$ 被消掉的比值或差值。
 :::
 
 ::: {.col .fig}
@@ -1701,27 +1021,27 @@ $$p(y_\star \mid \mathbf{x}_\star, \mathcal{D}) = \int p(y_\star \mid \mathbf{x}
 :::
 :::
 
-::: {.slide title="Slope and Curvature of the Log-Posterior"}
+::: {.slide title="对数后验的斜率与曲率"}
 [Gradient and Negative Hessian]{.kicker}
 
-Differentiating $\log \widetilde{p}(\boldsymbol{\theta})$ with respect to $\boldsymbol{\theta}$ gives the gradient and negative Hessian matrix used by optimization, Laplace, and gradient-guided samplers:
+对 $\log \widetilde{p}(\boldsymbol{\theta})$ 关于 $\boldsymbol{\theta}$ 求导，得到优化、拉普拉斯与梯度引导采样器所使用的梯度与负海森矩阵：
 
 $$\nabla \log \widetilde{p}(\boldsymbol{\theta}) = \mathbf{Z}^\top(\mathbf{y} - \mathbf{p}) - \tau^{-2}\boldsymbol{\theta}, \qquad \mathbf{H}(\boldsymbol{\theta}) = -\nabla^2 \log \widetilde{p}(\boldsymbol{\theta}) = \mathbf{Z}^\top \operatorname{diag}\bigl(p_i(1-p_i)\bigr)\mathbf{Z} + \tau^{-2}\mathbf{I}$$
 
-- **Residual-driven gradient:** Each observation $i$ pulls $\boldsymbol{\theta}$ along $\mathbf{z}_i$ in proportion to its prediction error $y_i - p_i$, while the prior pulls $\boldsymbol{\theta}$ radially toward the origin.
-- **Uncertainty-weighted curvature:** Because $p_i(1-p_i) \le 1/4$ peaks at $p_i = 1/2$, examples near the decision boundary contribute the most curvature to $\mathbf{H}(\boldsymbol{\theta})$.
-- **Strict log-concavity:** The prior adds $\tau^{-2}\mathbf{I}$, lifting every eigenvalue of $\mathbf{H}(\boldsymbol{\theta})$ to at least $\tau^{-2} > 0$ so the posterior has a unique, finite global mode $\boldsymbol{\theta}_{\mathrm{MAP}}$ even on linearly separable data.
+- **由残差驱动的梯度：** 每个观测 $i$ 沿 $\mathbf{z}_i$ 方向拉 $\boldsymbol{\theta}$，拉力与其预测误差 $y_i - p_i$ 成正比，而先验把 $\boldsymbol{\theta}$ 径向拉向原点。
+- **按不确定性加权的曲率：** 由于 $p_i(1-p_i) \le 1/4$ 在 $p_i = 1/2$ 处取最大，靠近决策边界的样本对 $\mathbf{H}(\boldsymbol{\theta})$ 贡献的曲率最大。
+- **严格对数凹：** 先验加上 $\tau^{-2}\mathbf{I}$，把 $\mathbf{H}(\boldsymbol{\theta})$ 的每个特征值提升到至少 $\tau^{-2} > 0$，因此即使在线性可分数据上，后验也具有唯一、有限的全局众数 $\boldsymbol{\theta}_{\mathrm{MAP}}$。
 :::
 
-::: {.slide title="The Laplace Approximation: A Gaussian at the Mode"}
+::: {.slide title="拉普拉斯近似：众数处的一个高斯"}
 [Method 1: Local Quadratic Fit]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Second-order Taylor expansion at $\boldsymbol{\theta}_{\mathrm{MAP}}$:** Because $\nabla \log \widetilde{p}(\boldsymbol{\theta}_{\mathrm{MAP}}) = \mathbf{0}$, expanding around the mode with $\mathbf{H} = \mathbf{H}(\boldsymbol{\theta}_{\mathrm{MAP}})$ gives:
+- **在 $\boldsymbol{\theta}_{\mathrm{MAP}}$ 处的二阶泰勒展开：** 由于 $\nabla \log \widetilde{p}(\boldsymbol{\theta}_{\mathrm{MAP}}) = \mathbf{0}$，以 $\mathbf{H} = \mathbf{H}(\boldsymbol{\theta}_{\mathrm{MAP}})$ 在众数附近展开得到：
   $$\log \widetilde{p}(\boldsymbol{\theta}) \approx \log \widetilde{p}(\boldsymbol{\theta}_{\mathrm{MAP}}) - \frac{1}{2}(\boldsymbol{\theta} - \boldsymbol{\theta}_{\mathrm{MAP}})^\top \mathbf{H}(\boldsymbol{\theta} - \boldsymbol{\theta}_{\mathrm{MAP}})$$
-- **Exponentiating yields a Gaussian:** $p(\boldsymbol{\theta} \mid \mathcal{D}) \approx \mathcal{N}\bigl(\boldsymbol{\theta}_{\mathrm{MAP}},\, \mathbf{H}^{-1}\bigr)$.
-- **Blind to skewness and boundaries:** On $\mathrm{Gamma}(4,1) \propto \theta^3 e^{-\theta}$ ($\theta > 0$), Laplace fits $\mathcal{N}(3, 3)$ at the mode $\theta = 3$, missing the true mean $4$ and leaking $4.2\%$ mass below $\theta = 0$.
+- **取指数得到一个高斯：** $p(\boldsymbol{\theta} \mid \mathcal{D}) \approx \mathcal{N}\bigl(\boldsymbol{\theta}_{\mathrm{MAP}},\, \mathbf{H}^{-1}\bigr)$。
+- **对偏斜与边界视而不见：** 在 $\mathrm{Gamma}(4,1) \propto \theta^3 e^{-\theta}$（$\theta > 0$）上，拉普拉斯在众数 $\theta = 3$ 处拟合 $\mathcal{N}(3, 3)$，错过了真实均值 $4$，并把 $4.2\%$ 的质量漏到 $\theta = 0$ 以下。
 :::
 
 ::: {.col .fig}
@@ -1730,45 +1050,45 @@ $$\nabla \log \widetilde{p}(\boldsymbol{\theta}) = \mathbf{Z}^\top(\mathbf{y} - 
 :::
 :::
 
-::: {.slide title="Computing the Laplace Approximation by Newton's Method"}
+::: {.slide title="用牛顿法计算拉普拉斯近似"}
 [Mode and Curvature in Code]{.kicker}
 
-Ten Newton steps $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} + \mathbf{H}(\boldsymbol{\theta})^{-1}\nabla \log \widetilde{p}(\boldsymbol{\theta})$ from the origin locate $\boldsymbol{\theta}_{\mathrm{MAP}}$, and one matrix inverse $\mathbf{H}(\boldsymbol{\theta}_{\mathrm{MAP}})^{-1}$ provides the covariance:
+从原点出发的十步牛顿迭代 $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} + \mathbf{H}(\boldsymbol{\theta})^{-1}\nabla \log \widetilde{p}(\boldsymbol{\theta})$ 定位 $\boldsymbol{\theta}_{\mathrm{MAP}}$，一次矩阵求逆 $\mathbf{H}(\boldsymbol{\theta}_{\mathrm{MAP}})^{-1}$ 给出协方差：
 
 @!bayesian-computation-map-predictive
 
-- **Shrinkage toward the origin:** The prior pulls the fitted mode $\boldsymbol{\theta}_{\mathrm{MAP}} = (-2.14, 1.12)$ toward zero relative to the true generating parameters $\boldsymbol{\theta}^\star = (-3.0, 1.5)$.
-- **Strong negative correlation ($\rho = -0.86$):** Because all training inputs $x_i \in [0, 4]$ are positive, increasing the slope $\theta_1$ requires decreasing the intercept $\theta_0$ so the decision boundary $-\theta_0/\theta_1 \approx 2$ stays inside the data cloud.
+- **向原点的收缩：** 相对于真实的生成参数 $\boldsymbol{\theta}^\star = (-3.0, 1.5)$，先验把拟合出的众数 $\boldsymbol{\theta}_{\mathrm{MAP}} = (-2.14, 1.12)$ 拉向零。
+- **强负相关（$\rho = -0.86$）：** 由于所有训练输入 $x_i \in [0, 4]$ 都为正，增大斜率 $\theta_1$ 需要减小截距 $\theta_0$，以使决策边界 $-\theta_0/\theta_1 \approx 2$ 留在数据云内部。
 :::
 
-::: {.slide title="Exact Grid Benchmark: Skewness Shifts the Mean"}
+::: {.slide title="精确网格基准：偏斜使均值偏移"}
 [Low-Dimensional Ground Truth]{.kicker}
 
-With $d = 2$ parameters, evaluating $\widetilde{p}(\boldsymbol{\theta})$ on a $241 \times 241$ lattice spanning $\boldsymbol{\theta}_{\mathrm{MAP}} \pm 7$ Laplace standard deviations provides an exact benchmark:
+在 $d = 2$ 个参数下，在跨 $\boldsymbol{\theta}_{\mathrm{MAP}} \pm 7$ 个拉普拉斯标准差的 $241 \times 241$ 格点上计算 $\widetilde{p}(\boldsymbol{\theta})$，就得到一个精确的基准：
 
 @!bayesian-computation-grid
 
-- **Skewness separates mean from mode:** Because steeper slopes remain plausible once all points far from the boundary are classified with probability near $0$ or $1$, the posterior is skewed toward larger slopes: the true mean slope ($1.24$) sits $+0.25$ standard deviations above the MAP slope ($1.12$).
-- **Curse of dimensionality:** A lattice with $m$ points per axis requires $m^d$ evaluations ($241^2 \approx 5.8 \times 10^4$ in $2\text{D}$, but $241^{100} \approx 10^{238}$ in $100\text{D}$), making grid integration purely a low-dimensional reference.
+- **偏斜使均值与众数分离：** 由于只要远离边界的点都以接近 $0$ 或 $1$ 的概率被分类，更陡的斜率就仍然合理，后验偏向更大的斜率：真实斜率均值（$1.24$）比 MAP 斜率（$1.12$）高 $+0.25$ 个标准差。
+- **维数灾难：** 每轴 $m$ 个点的格点需要 $m^d$ 次计算（$2\text{D}$ 下 $241^2 \approx 5.8 \times 10^4$，但 $100\text{D}$ 下 $241^{100} \approx 10^{238}$），使网格积分纯粹成为低维参照。
 :::
 
-::: {.slide title="Plug-In vs. Posterior Predictive Extrapolation"}
+::: {.slide title="代入式预测与后验预测的外推"}
 [Predictive Moderation]{.kicker}
 
-Comparing the MAP plug-in $\operatorname{sigmoid}(\mathbf{z}_\star^\top \boldsymbol{\theta}_{\mathrm{MAP}})$ against the exact grid posterior predictive at $x_\star \in \{-3, 2, 7\}$ reveals how parameter uncertainty moderates extreme predictions:
+在 $x_\star \in \{-3, 2, 7\}$ 处把 MAP 代入式预测 $\operatorname{sigmoid}(\mathbf{z}_\star^\top \boldsymbol{\theta}_{\mathrm{MAP}})$ 与精确网格后验预测相比较，揭示了参数不确定性如何缓和极端预测：
 
 @!mdl-bayesian-computation-the-plug-in-and-the-posterior-predictive-1
 
-- **Why uncertainty pulls predictions toward $1/2$:** For negative logits $a = \mathbf{z}_\star^\top \boldsymbol{\theta} \ll 0$, $\operatorname{sigmoid}(a) \approx e^a$ is strictly convex. By Jensen's inequality, $\mathbb{E}[e^a] > e^{\mathbb{E}[a]}$: models with shallower slopes produce much larger probabilities at $x_\star = -3$ and dominate the posterior average.
+- **为什么不确定性把预测拉向 $1/2$：** 对于负的 logit $a = \mathbf{z}_\star^\top \boldsymbol{\theta} \ll 0$，$\operatorname{sigmoid}(a) \approx e^a$ 严格凸。由 Jensen 不等式，$\mathbb{E}[e^a] > e^{\mathbb{E}[a]}$：斜率更平缓的模型在 $x_\star = -3$ 处给出大得多的概率，并主导后验平均。
 :::
 
-::: {.slide title="Accounting for the 1.51-Nat Predictive Shift at x = -3"}
+::: {.slide title="解释 x = -3 处 1.51 奈特的预测移动"}
 [Dissecting the Log-Probability]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Quadratic variance boost ($+2.87$ nats):** A Gaussian logit $a \sim \mathcal{N}(\mu, s^2)$ has $\log \mathbb{E}[e^a] = \mu + s^2/2$, lifting log-probability from $-6.06$ to $-3.19$.
-- **Three counter-shifts ($-1.36$ nats total):** Skewness from mode to mean ($-0.57$), a short upper logit tail ($-0.47$), and sigmoid saturation $\operatorname{sigmoid}(a) < e^a$ ($-0.32$) yield the net $+1.51$-nat ($4.6\times$) boost.
+- **方差带来的二次提升（$+2.87$ 奈特）：** 高斯 logit $a \sim \mathcal{N}(\mu, s^2)$ 有 $\log \mathbb{E}[e^a] = \mu + s^2/2$，把对数概率从 $-6.06$ 提升到 $-3.19$。
+- **三项反向修正（共 $-1.36$ 奈特）：** 从众数到均值的偏斜（$-0.57$）、较短的上侧 logit 尾（$-0.47$），以及 sigmoid 饱和 $\operatorname{sigmoid}(a) < e^a$（$-0.32$），合起来得到净 $+1.51$ 奈特（$4.6\times$）的提升。
 :::
 
 ::: {.col .fig .big}
@@ -1777,38 +1097,38 @@ Comparing the MAP plug-in $\operatorname{sigmoid}(\mathbf{z}_\star^\top \boldsym
 :::
 :::
 
-::: {.slide title="Rejection Sampling and Dimensional Collapse"}
+::: {.slide title="拒绝采样与维度崩塌"}
 [Method 2A: Envelope Acceptance]{.kicker}
 
-Given a tractable proposal $q(\boldsymbol{\theta})$ and an upper envelope constant $M$ such that $M q(\boldsymbol{\theta}) \ge \widetilde{p}(\boldsymbol{\theta})$ everywhere, **rejection sampling** accepts each draw $\boldsymbol{\theta} \sim q$ with probability $a(\boldsymbol{\theta}) = \frac{\widetilde{p}(\boldsymbol{\theta})}{M q(\boldsymbol{\theta})}$:
+给定可处理的提议 $q(\boldsymbol{\theta})$ 以及一个上包络常数 $M$，使得处处有 $M q(\boldsymbol{\theta}) \ge \widetilde{p}(\boldsymbol{\theta})$，**拒绝采样**以概率 $a(\boldsymbol{\theta}) = \frac{\widetilde{p}(\boldsymbol{\theta})}{M q(\boldsymbol{\theta})}$ 接受每个样本 $\boldsymbol{\theta} \sim q$：
 
 @!mdl-bayesian-computation-rejection-sampling
 
-- **Exactness without knowing $p(\mathcal{D})$:** The accepted draws follow $\widetilde{p}(\boldsymbol{\theta})/p(\mathcal{D}) = p(\boldsymbol{\theta} \mid \mathcal{D})$ exactly, while the unknown evidence determines only the marginal acceptance rate $\int \frac{\widetilde{p}(\boldsymbol{\theta})}{M}\,d\boldsymbol{\theta} = \frac{p(\mathcal{D})}{M}$.
-- **Exponential collapse in $d$:** Because the posterior contracts around $\boldsymbol{\theta}^\star$ at rate $n^{-1/2}$ along each of the $d$ coordinates, its volume relative to the prior shrinks as $n^{-d/2}$ ($30.5\%$ for $9\text{H}, 4\text{T}$ $\to$ $10\%$ for $90\text{H}, 40\text{T}$ $\to$ $3\%$ for $900\text{H}, 400\text{T}$).
+- **无需知道 $p(\mathcal{D})$ 即可精确：** 被接受的样本恰好服从 $\widetilde{p}(\boldsymbol{\theta})/p(\mathcal{D}) = p(\boldsymbol{\theta} \mid \mathcal{D})$，而未知的证据只决定边际接受率 $\int \frac{\widetilde{p}(\boldsymbol{\theta})}{M}\,d\boldsymbol{\theta} = \frac{p(\mathcal{D})}{M}$。
+- **随 $d$ 指数崩塌：** 由于后验沿 $d$ 个坐标中的每一个都以 $n^{-1/2}$ 的速率围绕 $\boldsymbol{\theta}^\star$ 收缩，它相对于先验的体积按 $n^{-d/2}$ 缩小（$9\text{H}, 4\text{T}$ 的 $30.5\%$ $\to$ $90\text{H}, 40\text{T}$ 的 $10\%$ $\to$ $900\text{H}, 400\text{T}$ 的 $3\%$）。
 :::
 
-::: {.slide title="Self-Normalized Importance Sampling"}
+::: {.slide title="自归一化重要性采样"}
 [Method 2B: Reweighting All Draws]{.kicker}
 
-Instead of discarding proposals, **importance sampling** keeps every draw $\boldsymbol{\theta}_1, \dots, \boldsymbol{\theta}_N \sim q$ and weights it by the unnormalized ratio $w(\boldsymbol{\theta}) = \frac{\widetilde{p}(\boldsymbol{\theta})}{q(\boldsymbol{\theta})}$:
+**重要性采样**不丢弃提议，而是保留每个样本 $\boldsymbol{\theta}_1, \dots, \boldsymbol{\theta}_N \sim q$，并按未归一化比值 $w(\boldsymbol{\theta}) = \frac{\widetilde{p}(\boldsymbol{\theta})}{q(\boldsymbol{\theta})}$ 加权：
 
 $$\mathbb{E}_{p(\cdot \mid \mathcal{D})}\bigl[h(\boldsymbol{\theta})\bigr] = \frac{\int h(\boldsymbol{\theta})\,\frac{\widetilde{p}(\boldsymbol{\theta})}{q(\boldsymbol{\theta})}\,q(\boldsymbol{\theta})\,d\boldsymbol{\theta}}{\int \frac{\widetilde{p}(\boldsymbol{\theta})}{q(\boldsymbol{\theta})}\,q(\boldsymbol{\theta})\,d\boldsymbol{\theta}} = \frac{\mathbb{E}_q\bigl[w(\boldsymbol{\theta})\,h(\boldsymbol{\theta})\bigr]}{\mathbb{E}_q\bigl[w(\boldsymbol{\theta})\bigr]} \approx \sum_{s=1}^N \bar{w}_s\,h(\boldsymbol{\theta}_s)$$
 
-where $\bar{w}_s = \frac{w_s}{\sum_{r=1}^N w_r}$ are the self-normalized weights (computed stably via log-sum-exp) and $\mathbb{E}_q[w] = p(\mathcal{D})$ cancels in the ratio:
+其中 $\bar{w}_s = \frac{w_s}{\sum_{r=1}^N w_r}$ 是自归一化权重（通过 log-sum-exp 稳定计算），而 $\mathbb{E}_q[w] = p(\mathcal{D})$ 在比值中相消：
 
 @!mdl-bayesian-computation-the-effective-sample-size
 :::
 
-::: {.slide title="Effective Sample Size and Chi-Squared Divergence"}
+::: {.slide title="有效样本量与卡方散度"}
 [Diagnosing Weight Degeneracy]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Effective sample size (ESS):** When one draw carries nearly all the weight, $N$ weighted samples are worth only one draw. The ESS quantifies this via the normalized weights $\bar{w}_s$:
+- **有效样本量（ESS）：** 当单个样本几乎承载全部权重时，$N$ 个加权样本只值一个样本。ESS 通过归一化权重 $\bar{w}_s$ 量化这一点：
   $$N_{\mathrm{eff}} = \frac{1}{\sum_{s=1}^N \bar{w}_s^2}$$
-- **Large-sample limit:** As $N \to \infty$, $\frac{N_{\mathrm{eff}}}{N} \to \frac{(\mathbb{E}_q[w])^2}{\mathbb{E}_q[w^2]} = \frac{1}{1 + \chi^2(p \,\|\, q)} \ge \frac{p(\mathcal{D})}{M}$, always beating rejection sampling ($42.0\%$ vs $30.5\%$ on the coin).
-- **The unseen-mass hazard:** Empirical ESS measures weight inequality among observed draws, not whether $q$ covered all modes of $p$.
+- **大样本极限：** 当 $N \to \infty$ 时，$\frac{N_{\mathrm{eff}}}{N} \to \frac{(\mathbb{E}_q[w])^2}{\mathbb{E}_q[w^2]} = \frac{1}{1 + \chi^2(p \,\|\, q)} \ge \frac{p(\mathcal{D})}{M}$，总是优于拒绝采样（硬币上 $42.0\%$ 对 $30.5\%$）。
+- **未看见质量的危险：** 经验 ESS 衡量的是已观测样本之间的权重不均，而不是 $q$ 是否覆盖了 $p$ 的所有峰。
 :::
 
 ::: {.col .fig}
@@ -1817,26 +1137,26 @@ where $\bar{w}_s = \frac{w_s}{\sum_{r=1}^N w_r}$ are the self-normalized weights
 :::
 :::
 
-::: {.slide title="Pitfall: Light Tails and Infinite Weight Variance"}
+::: {.slide title="陷阱：轻尾与无穷的权重方差"}
 [Proposal Tails on Logistic Regression]{.kicker}
 
-Comparing the broad Gaussian prior ($N = 20{,}000$) against the targeted Laplace Gaussian ($N = 5{,}000$) on our logistic posterior reveals a crucial tail hazard:
+在我们的逻辑后验上比较宽高斯先验（$N = 20{,}000$）与瞄准目标的拉普拉斯高斯（$N = 5{,}000$），揭示了一个关键的尾部危险：
 
 @!bayesian-computation-importance
 
-- **Why the Laplace proposal has infinite weight variance ($\mathbb{E}_q[w^2] = \infty$):** Along any ray $\boldsymbol{\theta} = t\mathbf{v}$, the logistic log-likelihood decays only linearly in $t$, so the posterior's tails are Gaussian with the *prior's* variance $\tau^2 = 4$. Consequently, $\int (\widetilde{p}^2 / q)\,d\boldsymbol{\theta} = \infty$ whenever any eigenvalue of the proposal covariance $\mathbf{S}$ satisfies $\lambda_{\min}(\mathbf{S}) \le \tau^2/2 = 2$.
-- **Defensive fixes:** Both Laplace eigenvalues ($1.17$ and $0.05$) are below $2$, causing rare catastrophic ESS collapses across repeated runs. Using a heavier-tailed **Student-$t$ proposal** or a **defensive mixture** $q = 0.9\,\mathcal{N}(\boldsymbol{\theta}_{\mathrm{MAP}}, \mathbf{H}^{-1}) + 0.1\,\text{prior}$ guarantees bounded weights $w \le 10$.
+- **为什么拉普拉斯提议有无穷的权重方差（$\mathbb{E}_q[w^2] = \infty$）：** 沿任意射线 $\boldsymbol{\theta} = t\mathbf{v}$，逻辑对数似然只随 $t$ 线性衰减，所以后验的尾部是方差为*先验*方差 $\tau^2 = 4$ 的高斯。因此，只要提议协方差 $\mathbf{S}$ 有某个特征值满足 $\lambda_{\min}(\mathbf{S}) \le \tau^2/2 = 2$，就有 $\int (\widetilde{p}^2 / q)\,d\boldsymbol{\theta} = \infty$。
+- **防御性修正：** 拉普拉斯协方差的两个特征值（$1.17$ 和 $0.05$）都低于 $2$，导致在多次重复运行中出现罕见的灾难性 ESS 崩塌。使用尾更重的 **Student-$t$ 提议**，或者**防御性混合** $q = 0.9\,\mathcal{N}(\boldsymbol{\theta}_{\mathrm{MAP}}, \mathbf{H}^{-1}) + 0.1\,\text{prior}$，可保证权重有界 $w \le 10$。
 :::
 
-::: {.slide title="Markov Chain Monte Carlo and the Metropolis Rule"}
+::: {.slide title="马尔可夫链蒙特卡洛与 Metropolis 规则"}
 [Method 3: Local Random Walks]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Stationary Markov chain:** Rather than one global proposal $q$, MCMC constructs a transition kernel $T(\boldsymbol{\theta}' \mid \boldsymbol{\theta})$ that leaves the posterior invariant: $\int \pi(\boldsymbol{\theta})T(\boldsymbol{\theta}' \mid \boldsymbol{\theta})\,d\boldsymbol{\theta} = \pi(\boldsymbol{\theta}')$.
-- **Metropolis–Hastings acceptance probability:** From state $\boldsymbol{\theta}$, propose $\boldsymbol{\theta}' \sim g(\cdot \mid \boldsymbol{\theta})$ and accept with probability:
+- **平稳马尔可夫链：** MCMC 不寻找单个全局提议 $q$，而是构造一个让后验保持不变的转移核 $T(\boldsymbol{\theta}' \mid \boldsymbol{\theta})$：$\int \pi(\boldsymbol{\theta})T(\boldsymbol{\theta}' \mid \boldsymbol{\theta})\,d\boldsymbol{\theta} = \pi(\boldsymbol{\theta}')$。
+- **Metropolis–Hastings 接受概率：** 从状态 $\boldsymbol{\theta}$ 出发，提议 $\boldsymbol{\theta}' \sim g(\cdot \mid \boldsymbol{\theta})$ 并以如下概率接受：
   $$\alpha(\boldsymbol{\theta}, \boldsymbol{\theta}') = \min\!\left(1,\, \frac{\widetilde{p}(\boldsymbol{\theta}')\,g(\boldsymbol{\theta} \mid \boldsymbol{\theta}')}{\widetilde{p}(\boldsymbol{\theta})\,g(\boldsymbol{\theta}' \mid \boldsymbol{\theta})}\right)$$
-- **Evidence cancels in the ratio:** For symmetric proposals $g(\boldsymbol{\theta}'\mid\boldsymbol{\theta}) = g(\boldsymbol{\theta}\mid\boldsymbol{\theta}')$, uphill moves ($\widetilde{p}' \ge \widetilde{p}$) always accept and downhill moves accept with probability $\widetilde{p}'/\widetilde{p}$.
+- **证据在比值中相消：** 对于对称提议 $g(\boldsymbol{\theta}'\mid\boldsymbol{\theta}) = g(\boldsymbol{\theta}\mid\boldsymbol{\theta}')$，上坡移动（$\widetilde{p}' \ge \widetilde{p}$）总被接受，下坡移动以概率 $\widetilde{p}'/\widetilde{p}$ 被接受。
 :::
 
 ::: {.col .fig}
@@ -1845,15 +1165,15 @@ Comparing the broad Gaussian prior ($N = 20{,}000$) against the targeted Laplace
 :::
 :::
 
-::: {.slide title="Why Rejected Proposals Must Repeat the Current State"}
+::: {.slide title="为什么被拒绝的提议必须重复当前状态"}
 [Two-State Metropolis Worked Example]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Target $\pi = (1/4, 3/4)$ with swap proposal:** When the proposal always suggests the *other* state, moving $1 \to 2$ is uphill ($\widetilde{p}_2/\widetilde{p}_1 = 3 \implies \alpha = 1$), while moving $2 \to 1$ is downhill ($\alpha = 1/3$).
-- **Stationarity check:** The transition matrix $\mathbf{T} = \begin{pmatrix}0 & 1 \\ 1/3 & 2/3\end{pmatrix}$ preserves $\pi$:
+- **目标 $\pi = (1/4, 3/4)$ 与交换提议：** 当提议总是建议*另一个*状态时，$1 \to 2$ 是上坡（$\widetilde{p}_2/\widetilde{p}_1 = 3 \implies \alpha = 1$），而 $2 \to 1$ 是下坡（$\alpha = 1/3$）。
+- **平稳性检验：** 转移矩阵 $\mathbf{T} = \begin{pmatrix}0 & 1 \\ 1/3 & 2/3\end{pmatrix}$ 保持 $\pi$ 不变：
   $$\bigl(\tfrac{1}{4},\, \tfrac{3}{4}\bigr)\begin{pmatrix}0 & 1 \\ 1/3 & 2/3\end{pmatrix} = \bigl(\tfrac{1}{4},\, \tfrac{3}{4}\bigr)$$
-- **Why repeats matter:** The self-loop $T_{22} = 2/3$ records rejected moves from state $2$. Discarding rejections would alternate $2, 1, 2, 1$ and converge to $(1/2, 1/2)$.
+- **为什么重复很重要：** 自环 $T_{22} = 2/3$ 记录了从状态 $2$ 出发被拒绝的移动。丢弃拒绝会得到交替的 $2, 1, 2, 1$，收敛到 $(1/2, 1/2)$。
 :::
 
 ::: {.col .fig}
@@ -1862,15 +1182,15 @@ Comparing the broad Gaussian prior ($N = 20{,}000$) against the targeted Laplace
 :::
 :::
 
-::: {.slide title="Detailed Balance Guarantees Posterior Stationarity"}
+::: {.slide title="细致平衡保证后验平稳"}
 [The Fundamental MCMC Theorem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\pi(\boldsymbol{\theta})\,T(\boldsymbol{\theta}' \mid \boldsymbol{\theta}) = \pi(\boldsymbol{\theta}')\,T(\boldsymbol{\theta} \mid \boldsymbol{\theta}')$$
 
-- **Symmetric flux under Metropolis–Hastings:** For $\boldsymbol{\theta}' \ne \boldsymbol{\theta}$, $\pi(\boldsymbol{\theta})g(\boldsymbol{\theta}'\mid\boldsymbol{\theta})\alpha(\boldsymbol{\theta}, \boldsymbol{\theta}') = \min\bigl\{\pi(\boldsymbol{\theta})g(\boldsymbol{\theta}'\mid\boldsymbol{\theta}),\, \pi(\boldsymbol{\theta}')g(\boldsymbol{\theta}\mid\boldsymbol{\theta}')\bigr\}$.
-- **Detailed balance $\implies$ stationarity:** Integrating both sides over $\boldsymbol{\theta}$ gives $\int \pi(\boldsymbol{\theta})T(\boldsymbol{\theta}'\mid\boldsymbol{\theta})\,d\boldsymbol{\theta} = \pi(\boldsymbol{\theta}')$.
+- **Metropolis–Hastings 下的对称通量：** 对于 $\boldsymbol{\theta}' \ne \boldsymbol{\theta}$，$\pi(\boldsymbol{\theta})g(\boldsymbol{\theta}'\mid\boldsymbol{\theta})\alpha(\boldsymbol{\theta}, \boldsymbol{\theta}') = \min\bigl\{\pi(\boldsymbol{\theta})g(\boldsymbol{\theta}'\mid\boldsymbol{\theta}),\, \pi(\boldsymbol{\theta}')g(\boldsymbol{\theta}\mid\boldsymbol{\theta}')\bigr\}$。
+- **细致平衡 $\implies$ 平稳性：** 把两边对 $\boldsymbol{\theta}$ 积分得到 $\int \pi(\boldsymbol{\theta})T(\boldsymbol{\theta}'\mid\boldsymbol{\theta})\,d\boldsymbol{\theta} = \pi(\boldsymbol{\theta}')$。
 :::
 
 ::: {.col .fig}
@@ -1879,38 +1199,38 @@ $$\pi(\boldsymbol{\theta})\,T(\boldsymbol{\theta}' \mid \boldsymbol{\theta}) = \
 :::
 :::
 
-::: {.slide title="Implementing Preconditioned Metropolis in NumPy"}
+::: {.slide title="用 NumPy 实现带预条件的 Metropolis"}
 [Cholesky-Scaled Random Walk]{.kicker}
 
-Shaping local Gaussian proposals $\boldsymbol{\theta}' = \boldsymbol{\theta} + s\mathbf{L}\boldsymbol{\epsilon}$ with the Cholesky factor $\mathbf{L}\mathbf{L}^\top = \mathbf{H}^{-1}$ of the Laplace covariance aligns the random walk with the posterior's $-0.86$ correlation:
+用拉普拉斯协方差的 Cholesky 因子 $\mathbf{L}\mathbf{L}^\top = \mathbf{H}^{-1}$ 塑造局部高斯提议 $\boldsymbol{\theta}' = \boldsymbol{\theta} + s\mathbf{L}\boldsymbol{\epsilon}$，使随机游走与后验的 $-0.86$ 相关性对齐：
 
 @bayesian-computation-metropolis
 
-Launching $4$ chains from over-dispersed starts $\boldsymbol{\theta}_{\mathrm{MAP}} + 2\mathbf{L}\boldsymbol{\epsilon}$ with scale $s = 1.1$ and discarding $2{,}000$ warm-up steps yields roughly $50\%$ acceptance:
+从过度分散的起点 $\boldsymbol{\theta}_{\mathrm{MAP}} + 2\mathbf{L}\boldsymbol{\epsilon}$ 出发、以尺度 $s = 1.1$ 启动 $4$ 条链，并丢弃 $2{,}000$ 步预热，可得到大约 $50\%$ 的接受率：
 
 @!mdl-bayesian-computation-detailed-balance-and-stationarity-1
 :::
 
-::: {.slide title="Three Diagnostics for MCMC Mixing and Accuracy"}
+::: {.slide title="MCMC 混合与精度的三项诊断"}
 [Split R-Hat, Autocorrelation Time, and MCSE]{.kicker}
 
-Because Markov chain states are serially correlated and start away from equilibrium, every MCMC run requires three quantitative checks:
+由于马尔可夫链的状态序列相关，且起点远离平衡，每次 MCMC 运行都需要三项定量检查：
 
-- **1. Split $\widehat{R}$ (potential scale reduction factor):** Split $c$ chains of length $N$ into $2c$ half-chains of length $N/2$, and compare between-chain variance $B$ to average within-chain variance $W$:
+- **1. 拆分 $\widehat{R}$（潜在尺度缩减因子）：** 把 $c$ 条长度为 $N$ 的链拆成 $2c$ 条长度为 $N/2$ 的半链，比较链间方差 $B$ 与平均链内方差 $W$：
   $$\widehat{R} = \sqrt{\frac{\frac{N-1}{N}W + \frac{1}{N}B}{W}} \qquad (\text{require } \widehat{R} < 1.01)$$
-- **2. Integrated autocorrelation time $\kappa$ and $N_{\mathrm{eff}}$:** With lag-$k$ autocorrelation $\rho_k$, $\kappa = 1 + 2\sum_{k \ge 1} \rho_k$ counts how many correlated steps equal one independent draw, giving $N_{\mathrm{eff}} = \frac{cN}{\kappa}$. For an AR(1) chain $x_t = \phi x_{t-1} + \varepsilon_t$, $\rho_k = \phi^k \implies \kappa = \frac{1+\phi}{1-\phi}$ ($\phi = 0.9 \implies \kappa = 19$; $\phi = 0.99 \implies \kappa = 199$).
-- **3. Monte Carlo standard error (MCSE):** By the Markov chain CLT, the standard error of the chain mean is $\mathrm{MCSE} = \frac{\hat{\sigma}_{\mathrm{post}}}{\sqrt{N_{\mathrm{eff}}}}$.
+- **2. 积分自相关时间 $\kappa$ 与 $N_{\mathrm{eff}}$：** 设滞后 $k$ 自相关为 $\rho_k$，则 $\kappa = 1 + 2\sum_{k \ge 1} \rho_k$ 度量多少相关步才等于一个独立样本，从而给出 $N_{\mathrm{eff}} = \frac{cN}{\kappa}$。对于 AR(1) 链 $x_t = \phi x_{t-1} + \varepsilon_t$，$\rho_k = \phi^k \implies \kappa = \frac{1+\phi}{1-\phi}$（$\phi = 0.9 \implies \kappa = 19$；$\phi = 0.99 \implies \kappa = 199$）。
+- **3. 蒙特卡洛标准误（MCSE）：** 由马尔可夫链 CLT，链均值的标准误为 $\mathrm{MCSE} = \frac{\hat{\sigma}_{\mathrm{post}}}{\sqrt{N_{\mathrm{eff}}}}$。
 :::
 
-::: {.slide title="Verifying MCMC Convergence on the Logistic Posterior"}
+::: {.slide title="在逻辑后验上验证 MCMC 收敛"}
 [Diagnostics & Trace Plots in Action]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 @!mdl-bayesian-computation-diagnostics-for-markov-chain-mixing-1
 
-- **Healthy mixing:** Split $\widehat{R} \le 1.002$, and the $4$ chains interleave tightly in the trace plot.
-- **Calibrated uncertainty:** With $\rho_1 \approx 0.80$, $\kappa \approx 10$ ($N_{\mathrm{eff}} \approx 4{,}000$ of $40{,}000$ steps), and the MCMC mean lands within $\sim 1\ \mathrm{MCSE}$ of the exact grid mean.
+- **健康的混合：** 拆分 $\widehat{R} \le 1.002$，且 $4$ 条链在轨迹图中紧密交织。
+- **校准的不确定性：** 在 $\rho_1 \approx 0.80$ 下，$\kappa \approx 10$（$40{,}000$ 步中的 $N_{\mathrm{eff}} \approx 4{,}000$），且 MCMC 均值落在精确网格均值的 $\sim 1\ \mathrm{MCSE}$ 以内。
 :::
 
 ::: {.col .fig}
@@ -1919,36 +1239,36 @@ Because Markov chain states are serially correlated and start away from equilibr
 :::
 :::
 
-::: {.slide title="The Goldilocks Proposal Scale and Gradient Guidance"}
+::: {.slide title="刚刚好的提议尺度与梯度引导"}
 [Step-Size Trade-Offs]{.kicker}
 
-Why does the acceptance rate alone never certify convergence? Rerunning our $4$ chains at extreme proposal scales $s = 0.05$ and $s = 10$ exposes both failure modes:
+为什么仅凭接受率永远无法证明收敛？把我们的 $4$ 条链在极端提议尺度 $s = 0.05$ 与 $s = 10$ 下重新运行，会暴露两种失效模式：
 
 @!mdl-bayesian-computation-proposal-scale-and-mixing-failures
 
-- **Tiny steps ($s = 0.05$, acceptance $97\%$):** Almost every step is accepted, but the random walk diffuses so slowly that $\widehat{R} > 1.04$ and $40{,}000$ steps yield only $\sim 40$ effective draws.
-- **Huge steps ($s = 10$, acceptance $2\%$):** Proposals almost always jump into low-density tails and reject, leaving the chain stuck at the same state for dozens of steps.
-- **High-dimensional scaling & Langevin dynamics:** Random-walk Metropolis requires proposal variance $O(1/d)$ (targeting $23.4\%$ acceptance), whereas **Langevin proposals** $\boldsymbol{\theta}' = \boldsymbol{\theta} + \frac{\epsilon^2}{2}\mathbf{C}\nabla\log\widetilde{p}(\boldsymbol{\theta}) + \epsilon\mathbf{C}^{1/2}\boldsymbol{\xi}$ use gradient drift to move uphill purposefully.
+- **微小步长（$s = 0.05$，接受率 $97\%$）：** 几乎每一步都被接受，但随机游走扩散得太慢，以至于 $\widehat{R} > 1.04$，$40{,}000$ 步只产生 $\sim 40$ 个有效样本。
+- **巨大步长（$s = 10$，接受率 $2\%$）：** 提议几乎总是跳进低密度尾部并被拒绝，链在几十步里卡在同一状态上。
+- **高维尺度与 Langevin 动力学：** 随机游走 Metropolis 需要 $O(1/d)$ 的提议方差（目标接受率 $23.4\%$），而 **Langevin 提议** $\boldsymbol{\theta}' = \boldsymbol{\theta} + \frac{\epsilon^2}{2}\mathbf{C}\nabla\log\widetilde{p}(\boldsymbol{\theta}) + \epsilon\mathbf{C}^{1/2}\boldsymbol{\xi}$ 用梯度漂移有目的地向上坡移动。
 :::
 
-::: {.slide title="Variational Inference: Integration via Optimization"}
+::: {.slide title="变分推断：把积分变成优化"}
 [Method 4: Parametric ELBO Maximization]{.kicker}
 
-Instead of drawing correlated samples, **variational inference (VI)** posits a tractable family of densities $q_{\boldsymbol{\psi}}(\boldsymbol{\theta})$ and optimizes $\boldsymbol{\psi}$ to minimize KL divergence to the posterior. Treating $\boldsymbol{\theta}$ as the latent variable in our §{sec_mdl-latent-em-elbo} ELBO identity yields:
+**变分推断（VI）**不抽取相关样本，而是设定一个可处理的密度族 $q_{\boldsymbol{\psi}}(\boldsymbol{\theta})$，并优化 $\boldsymbol{\psi}$ 以最小化到后验的 KL 散度。把 $\boldsymbol{\theta}$ 当作 §{sec_mdl-latent-em-elbo} 中 ELBO 恒等式的潜变量，得到：
 
 $$\log p(\mathcal{D}) = \underbrace{\mathbb{E}_{q_{\boldsymbol{\psi}}}\bigl[\log \widetilde{p}(\boldsymbol{\theta}) - \log q_{\boldsymbol{\psi}}(\boldsymbol{\theta})\bigr]}_{\mathcal{L}(\boldsymbol{\psi})\ (\mathrm{ELBO})} + D_{\mathrm{KL}}\bigl(q_{\boldsymbol{\psi}}(\boldsymbol{\theta}) \,\|\, p(\boldsymbol{\theta} \mid \mathcal{D})\bigr)$$
 
-- **Unknown evidence drops out:** Because $\log p(\mathcal{D})$ does not depend on $\boldsymbol{\psi}$, every $1$-nat increase in the computable ELBO $\mathcal{L}(\boldsymbol{\psi})$ reduces $D_{\mathrm{KL}}(q_{\boldsymbol{\psi}} \,\|\, p(\cdot \mid \mathcal{D}))$ by $1$ nat.
-- **Reparameterization gradients:** Writing $\boldsymbol{\theta} = \mathbf{m} + \mathbf{s} \odot \boldsymbol{\epsilon}$ with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ moves $\boldsymbol{\psi} = (\mathbf{m}, \log\mathbf{s})$ inside $\log \widetilde{p}$, giving low-variance unbiased stochastic gradients $\nabla_{\mathbf{m}}\mathcal{L} = \mathbb{E}[\nabla_{\boldsymbol{\theta}}\log \widetilde{p}]$ and $\nabla_{\log\mathbf{s}}\mathcal{L} = \mathbb{E}[\nabla_{\boldsymbol{\theta}}\log \widetilde{p} \odot \mathbf{s} \odot \boldsymbol{\epsilon}] + \mathbf{1}$.
+- **未知证据被消掉：** 由于 $\log p(\mathcal{D})$ 不依赖 $\boldsymbol{\psi}$，可计算的 ELBO $\mathcal{L}(\boldsymbol{\psi})$ 每增加 $1$ 奈特，$D_{\mathrm{KL}}(q_{\boldsymbol{\psi}} \,\|\, p(\cdot \mid \mathcal{D}))$ 就减少 $1$ 奈特。
+- **重参数化梯度：** 写成 $\boldsymbol{\theta} = \mathbf{m} + \mathbf{s} \odot \boldsymbol{\epsilon}$，其中 $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$，把 $\boldsymbol{\psi} = (\mathbf{m}, \log\mathbf{s})$ 移到 $\log \widetilde{p}$ 内部，得到低方差的无偏随机梯度 $\nabla_{\mathbf{m}}\mathcal{L} = \mathbb{E}[\nabla_{\boldsymbol{\theta}}\log \widetilde{p}]$ 与 $\nabla_{\log\mathbf{s}}\mathcal{L} = \mathbb{E}[\nabla_{\boldsymbol{\theta}}\log \widetilde{p} \odot \mathbf{s} \odot \boldsymbol{\epsilon}] + \mathbf{1}$。
 :::
 
-::: {.slide title="Reverse KL (Mode-Seeking) vs. Forward KL"}
+::: {.slide title="反向 KL（寻求众数）与正向 KL"}
 [Asymmetry of KL Divergence]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Reverse KL ($D_{\mathrm{KL}}(q \,\|\, p) = \int q \log\frac{q}{p}$, used by VI):** Blows up to $+\infty$ wherever $p(\boldsymbol{\theta} \mid \mathcal{D}) \approx 0$ and $q(\boldsymbol{\theta}) > 0$. This **zero-forcing** (mode-seeking) penalty forces $q$ to lock onto a single mode and underestimate support width.
-- **Forward KL ($D_{\mathrm{KL}}(p \,\|\, q) = \int p \log\frac{p}{q}$):** Blows up wherever $p > 0$ and $q \approx 0$. This **mass-covering** penalty forces $q$ to bridge across all modes (putting its peak in an empty valley), and requires expectations under the intractable $p$.
+- **反向 KL（$D_{\mathrm{KL}}(q \,\|\, p) = \int q \log\frac{q}{p}$，VI 使用）：** 在 $p(\boldsymbol{\theta} \mid \mathcal{D}) \approx 0$ 而 $q(\boldsymbol{\theta}) > 0$ 的地方爆炸到 $+\infty$。这种**归零**（寻求众数）惩罚迫使 $q$ 锁定到单个众数并低估支撑宽度。
+- **正向 KL（$D_{\mathrm{KL}}(p \,\|\, q) = \int p \log\frac{p}{q}$）：** 在 $p > 0$ 而 $q \approx 0$ 的地方爆炸。这种**覆盖质量**惩罚迫使 $q$ 跨越所有峰（把它的峰值放在一个空山谷里），并且需要在难以处理的 $p$ 下求期望。
 :::
 
 ::: {.col .fig}
@@ -1957,14 +1277,14 @@ $$\log p(\mathcal{D}) = \underbrace{\mathbb{E}_{q_{\boldsymbol{\psi}}}\bigl[\log
 :::
 :::
 
-::: {.slide title="Why Mean-Field VI Underestimates Posterior Uncertainty"}
+::: {.slide title="为什么平均场 VI 低估后验不确定性"}
 [Conditional vs. Marginal Variance]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mean-field theorem on a correlated Gaussian:** When $p = \mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Lambda}^{-1})$ has precision matrix $\boldsymbol{\Lambda}$ and correlation $\rho$, minimizing $D_{\mathrm{KL}}(q \,\|\, p)$ over factorized Gaussians $q = \mathcal{N}(\mathbf{m}, \operatorname{diag}(\mathbf{s}^2))$ yields $\mathbf{m} = \boldsymbol{\mu}$ and:
+- **相关高斯上的平均场定理：** 当 $p = \mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Lambda}^{-1})$ 的精度矩阵为 $\boldsymbol{\Lambda}$、相关系数为 $\rho$ 时，在因子化高斯 $q = \mathcal{N}(\mathbf{m}, \operatorname{diag}(\mathbf{s}^2))$ 上最小化 $D_{\mathrm{KL}}(q \,\|\, p)$ 得到 $\mathbf{m} = \boldsymbol{\mu}$ 以及：
   $$s_j^2 = \frac{1}{\Lambda_{jj}} = \sigma_j^2(1 - \rho^2)$$
-- **Slice width vs. projection width:** Because an axis-aligned ellipse cannot tilt, reverse KL shrinks each $s_j$ by $\sqrt{1 - \rho^2}$ ($0.51\times$ for $\rho = -0.86$) to avoid low-density corners:
+- **切片宽度与投影宽度：** 由于轴对齐的椭圆无法倾斜，反向 KL 把每个 $s_j$ 缩小 $\sqrt{1 - \rho^2}$（$\rho = -0.86$ 时为 $0.51\times$），以避免低密度角落：
 
 @!bayesian-computation-variational
 :::
@@ -1975,14 +1295,14 @@ $$\log p(\mathcal{D}) = \underbrace{\mathbb{E}_{q_{\boldsymbol{\psi}}}\bigl[\log
 :::
 :::
 
-::: {.slide title="Comparing Approximations on the Slope Marginal"}
+::: {.slide title="在斜率边际上比较各近似"}
 [Side-by-Side Synthesis]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Metropolis (histogram):** Faithfully recovers the exact grid marginal, including its rightward skew and true width.
-- **Laplace (orange):** Centered at the MAP mode ($1.12$) to the left of the posterior mean ($1.24$), and $4\%$ too narrow.
-- **Mean-field VI (green):** Captures the posterior mean ($1.22$) accurately, but contracts to half the true marginal width ($s_1 = 0.25$ vs $0.48$) and assumes $\rho = 0$.
+- **Metropolis（直方图）：** 忠实恢复精确网格边际，包括其右偏与真实宽度。
+- **拉普拉斯（橙色）：** 以 MAP 众数（$1.12$）为中心，位于后验均值（$1.24$）左侧，且窄了 $4\%$。
+- **平均场 VI（绿色）：** 准确捕捉后验均值（$1.22$），但收缩到真实边际宽度的一半（$s_1 = 0.25$ 对 $0.48$），并假定 $\rho = 0$。
 :::
 
 ::: {.col .fig}
@@ -1991,31 +1311,31 @@ $$\log p(\mathcal{D}) = \underbrace{\mathbb{E}_{q_{\boldsymbol{\psi}}}\bigl[\log
 :::
 :::
 
-::: {.slide title="Concept Check: Bayesian Computation"}
+::: {.slide title="概念检查：贝叶斯计算"}
 [Check Your Understanding]{.kicker}
 
-1. **Autocorrelation and effective sample size:** An MCMC chain of $N = 19{,}000$ post-warm-up steps behaves like an AR(1) process with lag-1 autocorrelation $\phi = 0.90$. What is its integrated autocorrelation time $\kappa$, and how many independent draws is the chain worth?
-2. **Diagnosing a $97\%$ acceptance rate:** Why is a Metropolis random walk with a $97\%$ acceptance rate almost certainly failing to explore the posterior, and which diagnostic reveals the failure?
-3. **Mean-field variance contraction:** A $2\text{D}$ Gaussian posterior has marginal standard deviations $(\sigma_1, \sigma_2) = (2.0, 1.0)$ and correlation $\rho = -0.80$. What standard deviations $(s_1, s_2)$ will mean-field variational inference converge to?
+1. **自相关与有效样本量：** 一条预热后有 $N = 19{,}000$ 步的 MCMC 链表现得像一个滞后 1 自相关为 $\phi = 0.90$ 的 AR(1) 过程。它的积分自相关时间 $\kappa$ 是多少，这条链值多少个独立样本？
+2. **诊断 $97\%$ 的接受率：** 为什么一条接受率为 $97\%$ 的 Metropolis 随机游走几乎肯定没在探索后验？哪个诊断能揭示这种失效？
+3. **平均场方差收缩：** 一个 $2\text{D}$ 高斯后验的边际标准差为 $(\sigma_1, \sigma_2) = (2.0, 1.0)$，相关系数为 $\rho = -0.80$。平均场变分推断会收敛到怎样的标准差 $(s_1, s_2)$？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $\kappa = \frac{1 + \phi}{1 - \phi} = \frac{1.90}{0.10} = 19$, so $N_{\mathrm{eff}} = \frac{19{,}000}{19} = 1{,}000$ independent draws (reducing Monte Carlo standard errors by $\sqrt{1000} \approx 31.6$, not $\sqrt{19000} \approx 137.8$).
-2. A $97\%$ acceptance rate means the proposal step size is tiny ($s \ll 1$), so the chain creeps diffusively; **split $\widehat{R} \gg 1.01$** and a tiny **$N_{\mathrm{eff}}$** immediately expose the slow mixing.
-3. By $s_j = \sigma_j\sqrt{1 - \rho^2}$ with $\sqrt{1 - (-0.80)^2} = \sqrt{0.36} = 0.60$, mean-field VI converges to $(s_1, s_2) = (1.20, 0.60)$—underestimating marginal uncertainty by $40\%$.
+1. $\kappa = \frac{1 + \phi}{1 - \phi} = \frac{1.90}{0.10} = 19$，所以 $N_{\mathrm{eff}} = \frac{19{,}000}{19} = 1{,}000$ 个独立样本（蒙特卡洛标准误减小为原来的 $\sqrt{1000} \approx 31.6$ 分之一，而不是 $\sqrt{19000} \approx 137.8$ 分之一）。
+2. $97\%$ 的接受率意味着提议步长很小（$s \ll 1$），所以链在扩散式地缓慢爬行；**拆分 $\widehat{R} \gg 1.01$** 与极小的 **$N_{\mathrm{eff}}$** 会立刻暴露这种缓慢混合。
+3. 由 $s_j = \sigma_j\sqrt{1 - \rho^2}$，其中 $\sqrt{1 - (-0.80)^2} = \sqrt{0.36} = 0.60$，平均场 VI 收敛到 $(s_1, s_2) = (1.20, 0.60)$——把边际不确定性低估了 $40\%$。
 :::
 :::
 
-::: {.slide title="Summary: Bayesian Computation Methods"}
+::: {.slide title="小结：贝叶斯计算方法"}
 [Key Takeaways]{.kicker}
 
-| Method | Posterior Representation | How Normalizer $p(\mathcal{D})$ Cancels | Primary Diagnostic | Characteristic Failure Mode |
+| 方法 | 后验表示 | 归一化常数 $p(\mathcal{D})$ 如何相消 | 主要诊断 | 典型失效模式 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Laplace Approximation** | $\mathcal{N}(\boldsymbol{\theta}_{\mathrm{MAP}}, \mathbf{H}^{-1})$ at mode | Additive constant $\log p(\mathcal{D})$ vanishes in $\nabla, \nabla^2$ | Compare against MCMC samples | Misses skewness, heavy tails, boundaries, multimodality |
-| **Rejection Sampling** | Independent exact draws | Appears only in acceptance rate $p(\mathcal{D})/M$ | Empirical acceptance rate | Rate collapses as $n^{-d/2}$; requires global bound $M$ |
-| **Importance Sampling** | Weighted draws $(\boldsymbol{\theta}_s, \bar{w}_s)$ | Cancels in self-normalized ratio $\frac{\sum w_s h_s}{\sum w_s}$ | Weight ESS $1/\sum \bar{w}_s^2$ & max weight | Infinite weight variance if $q$ has lighter tails than $p$ |
-| **Metropolis–Hastings** | Correlated Markov chain states | Cancels in acceptance ratio $\frac{\widetilde{p}(\boldsymbol{\theta}')}{\widetilde{p}(\boldsymbol{\theta})}$ | Split $\widehat{R} < 1.01$, ESS $cN/\kappa$, MCSE | Slow random-walk mixing in high $d$; trapped in single mode |
-| **Variational Inference** | Optimized parametric $q_{\boldsymbol{\psi}}(\boldsymbol{\theta})$ | Shifts ELBO $\mathcal{L}(\boldsymbol{\psi})$ by fixed constant | Compare against MCMC / held-out NLL | Mode-seeking reverse KL; mean-field shrinks sd by $\sqrt{1-\rho^2}$ |
+| **拉普拉斯近似** | 众数处的 $\mathcal{N}(\boldsymbol{\theta}_{\mathrm{MAP}}, \mathbf{H}^{-1})$ | 可加常数 $\log p(\mathcal{D})$ 在 $\nabla, \nabla^2$ 中消失 | 与 MCMC 样本比较 | 错过偏斜、重尾、边界与多峰 |
+| **拒绝采样** | 独立精确样本 | 只出现在接受率 $p(\mathcal{D})/M$ 中 | 经验接受率 | 接受率按 $n^{-d/2}$ 崩塌；需要全局界 $M$ |
+| **重要性采样** | 加权样本 $(\boldsymbol{\theta}_s, \bar{w}_s)$ | 在自归一化比值 $\frac{\sum w_s h_s}{\sum w_s}$ 中相消 | 权重 ESS $1/\sum \bar{w}_s^2$ 与最大权重 | 若 $q$ 的尾比 $p$ 更轻，则权重方差无穷 |
+| **Metropolis–Hastings** | 相关的马尔可夫链状态 | 在接受比 $\frac{\widetilde{p}(\boldsymbol{\theta}')}{\widetilde{p}(\boldsymbol{\theta})}$ 中相消 | 拆分 $\widehat{R} < 1.01$、ESS $cN/\kappa$、MCSE | 高 $d$ 下随机游走混合缓慢；困在单个众数中 |
+| **变分推断** | 优化后的参数化 $q_{\boldsymbol{\psi}}(\boldsymbol{\theta})$ | 把 ELBO $\mathcal{L}(\boldsymbol{\psi})$ 平移一个固定常数 | 与 MCMC / 留出 NLL 比较 | 寻求众数的反向 KL；平均场把标准差缩小 $\sqrt{1-\rho^2}$ |
 :::
 

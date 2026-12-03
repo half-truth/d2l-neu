@@ -1,43 +1,13 @@
 # The Exponential Family
 :label:`sec_mdl-exponential-family`
 
-Linear regression, logistic regression, and softmax regression each minimize a
-different loss function. Yet when we differentiate those losses with respect to
-the model weights, all three yield the exact same training rule: the input
-multiplied by the difference between the prediction and the observation. When
-three seemingly separate derivations converge on one formula, there is usually
-a single structure underneath. The catalogue of :numref:`sec_mdl-distributions`,
-where each distribution's mean and variance seemed to require its own clever
-algebraic trick, points to the same suspicion.
+线性回归、逻辑斯谛回归和 softmax 回归各自最小化不同的损失函数。然而，当我们对这些损失关于模型权重求导时，三者给出的训练规则完全相同：输入乘以预测与观测之差。当三个看似独立的推导汇聚到同一个公式时，其下通常藏着同一个结构。:numref:`sec_mdl-distributions` 中的分布目录里，每个分布的均值和方差似乎都需要自己巧妙的代数技巧，这也指向了同样的怀疑。
 
-Consider the coin that runs through this chapter, which landed heads 9 times
-in 13 flips. The natural estimate of its bias is $9/13\approx0.69$. If we fit
-a logistic-regression model with only a bias term to those same 13 flips, it
-arrives at $9/13$ by an indirect route: its final layer computes the log-odds
-$\log(9/4)\approx0.81$, and a sigmoid maps that number back to $9/13$. Why take
-this detour through the log-odds instead of working directly with the
-probability?
+考虑贯穿本章的那枚硬币，它在 13 次投掷中正面朝上了 9 次。对其偏差的自然估计是 $9/13\approx0.69$。如果我们只用一个偏置项对这些同样的 13 次投掷拟合逻辑斯谛回归模型，它会通过一条间接的路径得到 $9/13$：其最后一层计算出对数几率（log-odds）$\log(9/4)\approx0.81$，再用 sigmoid 把这个数映射回 $9/13$。为什么要绕道对数几率，而不直接处理概率呢？
 
-One idea explains both puzzles. Nearly every distribution in our catalogue can
-be written in a single canonical form, where the parameters enter only through
-the exponential of a linear combination of a few data statistics. Distributions
-with this structure form the *exponential family*, and for a coin, the
-parameter sitting in the exponent is precisely the log-odds. Remarkably, four
-central properties follow from this form alone: the mean and variance are
-simply the first two derivatives of a single function; maximum likelihood
-becomes a convex optimization problem whose gradient is always prediction minus
-observation; the softmax emerges automatically when we model class labels; and
-a prior of the same form updates by adding counts.
+一个想法可以同时解释这两个谜题。目录中几乎每个分布都可以写成同一个规范形式，其中参数只通过少数几个数据统计量的线性组合的指数进入。具有这种结构的分布构成*指数族*（exponential family），而对硬币来说，位于指数中的参数恰恰就是对数几率。值得注意的是，四条核心性质仅由这个形式便可推出：均值和方差就是单个函数的前两阶导数；最大似然变成一个凸优化问题，其梯度永远是预测减观测；当我们对类别标签建模时 softmax 自动浮现；而同形式的先验通过累加计数来更新。
 
-For deep learning, the second property is the central result, and the first is
-what proves it (:numref:`subsec_mdl-moment-matching` and
-:numref:`subsec_mdl-glm`). Together, they tell us which loss function to pair
-with a new kind of label, such as a count, and when a maximum-likelihood fit
-has no finite solution at all, as happens when a coin lands heads on every
-single flip. Two parts of this section can be skipped on a first reading: the
-maximum-entropy derivation (:numref:`subsec_mdl-max-entropy-derivation`), which
-explains where the exponential form comes from, and the alternative derivations
-of the softmax from noisy choices and statistical physics.
+对深度学习而言，第二条性质是核心结果，第一条则是证明它的工具（:numref:`subsec_mdl-moment-matching` 与 :numref:`subsec_mdl-glm`）。它们合起来告诉我们：面对一种新的标签类型（比如计数）应当搭配哪个损失函数，以及最大似然拟合何时根本没有有限解——硬币每次投掷都是正面时就是如此。本节有两部分可以在初读时跳过：最大熵推导（:numref:`subsec_mdl-max-entropy-derivation`），它解释指数形式从何而来；以及从带噪声的选择和统计物理出发对 softmax 的替代推导。
 
 ```{.python .input #mdl-exponential-family-the-exponential-family}
 #@tab mxnet
@@ -83,106 +53,68 @@ from d2l import jax as d2l
 from mxnet import nd
 ```
 
-## One Form for Many Distributions
+## 一个形式涵盖众多分布
 
-Let us start with the simplest distribution in our catalogue, a single coin
-flip, and rewrite it until the log-odds appears on its own. That small bit of
-algebra will show us what the general form has to look like.
+让我们从目录中最简单的分布——单次硬币投掷——开始，不断改写它，直到对数几率独自现身。这一小步代数运算将向我们展示一般形式必须长什么样。
 
-### The Bernoulli in Exponential Form
+### 指数形式下的伯努利分布
 
-A coin with bias $p$ lands heads ($x=1$) with probability $p$ and tails
-($x=0$) with probability $1-p$. In the previous section we wrote both cases in
-one expression, $p^x(1-p)^{1-x}$. To see how the outcome $x$ and the parameter
-$p$ interact, take the logarithm and group the terms that contain $x$:
+偏差为 $p$ 的硬币以概率 $p$ 正面朝上（$x=1$），以概率 $1-p$ 反面朝上（$x=0$）。在上一节中我们把两种情形写进了一个表达式 $p^x(1-p)^{1-x}$。为了看清结果 $x$ 与参数 $p$ 如何相互作用，取对数并把含 $x$ 的项归组：
 
 $$
 \log P(X=x) = x\log p + (1-x)\log(1-p) = x\log\frac{p}{1-p} + \log(1-p).
 $$
 
-Notice how cleanly the two roles separate: the outcome enters only through $x$
-multiplied by the log-odds $\log\frac{p}{1-p}$, while the second term depends
-on $p$ alone. Let us give the log-odds a name, $\eta=\log\frac{p}{1-p}$, and
-rewrite the second term in terms of $\eta$. Solving for $p$ yields
-$p=e^\eta/(1+e^\eta)$, so $1-p=1/(1+e^\eta)$ and
-$\log(1-p)=-\log(1+e^\eta)$. Exponentiating both sides gives
+注意两个角色分离得多么干净：结果只通过 $x$ 乘以对数几率 $\log\frac{p}{1-p}$ 进入，而第二项只依赖于 $p$。让我们给对数几率起个名字，$\eta=\log\frac{p}{1-p}$，并把第二项用 $\eta$ 改写。解出 $p$ 得 $p=e^\eta/(1+e^\eta)$，于是 $1-p=1/(1+e^\eta)$，$\log(1-p)=-\log(1+e^\eta)$。两边取指数得
 
 $$
 P(X=x) = \exp\bigl(x\eta - \log(1+e^\eta)\bigr), \qquad x\in\{0,1\}.
 $$
 
-The coin's probability is now the exponential of a linear function of $x$,
-minus a term that does not depend on $x$ at all. That second term is simply
-the normalizer: the two unnormalized weights are $e^{0}=1$ and $e^\eta$, and
-they sum to $1+e^\eta$.
+硬币的概率现在是 $x$ 的线性函数的指数，减去一个完全不依赖于 $x$ 的项。这第二项就是归一化因子：两个未归一化的权重分别是 $e^{0}=1$ 和 $e^\eta$，它们相加得 $1+e^\eta$。
 
-Three ingredients from this expression will reappear throughout the section.
-The *statistic* $T(x)=x$ is the part of the outcome that matters. The
-*natural parameter* $\eta$ multiplies it; for the Bernoulli distribution, this
-is the log-odds, also known as the *logit*. Finally, the *log-partition
-function* $A(\eta)=\log(1+e^\eta)$ is the logarithm of the normalizer, a
-function you may recognize as the *softplus*. Reading our earlier substitution
-in reverse,
+这个表达式中的三个要素将贯穿本节反复出现。*统计量*（statistic）$T(x)=x$ 是结果中起作用的部分。*自然参数*（natural parameter）$\eta$ 与它相乘；对伯努利分布而言，它就是对数几率，也称为 *logit*。最后，*对数配分函数*（log-partition function）$A(\eta)=\log(1+e^\eta)$ 是归一化常数的对数，你可能认出这个函数就是 *softplus*。把前面的代入反着读回去，
 
 $$
 p = \frac{e^\eta}{1+e^\eta} = \operatorname{sigmoid}(\eta),
 \qquad \operatorname{sigmoid}(\eta)=\frac{1}{1+e^{-\eta}}.
 $$
 
-The sigmoid of logistic regression is therefore nothing more than the map from
-the coin's natural parameter back to its mean. Nobody had to invent it.
+逻辑斯谛回归中的 sigmoid 因此不过是把硬币的自然参数映射回其均值的手段。它不是任何人发明的，而是自然产生的。
 
-For our running coin example, the empirical bias $9/13$ corresponds to the
-natural parameter
+对于贯穿本节的硬币例子，经验偏差 $9/13$ 对应自然参数
 
 $$
 \hat\eta = \log\frac{9/13}{4/13} = \log\frac94 \approx 0.811,
 $$
 
-and the sigmoid takes it right back:
-$\operatorname{sigmoid}(\log\frac94)=\frac{9/4}{1+9/4}=\frac{9}{13}$.
-Shortly, we will see why $\hat\eta$ is the maximum-likelihood value of the
-log-odds, and what the curvature of the loss around $\hat\eta$ tells us about
-how uncertain that estimate is.
+而 sigmoid 又立即把它映射回去：
+$\operatorname{sigmoid}(\log\frac94)=\frac{9/4}{1+9/4}=\frac{9}{13}$。
+稍后我们会看到为什么 $\hat\eta$ 是对数几率的极大似然值，以及损失在 $\hat\eta$ 附近的曲率如何告诉我们这一估计有多不确定。
 
-### Definition and Members
+### 定义与成员
 
-Our rewriting of the Bernoulli had three moving parts: a statistic of the
-data, a parameter that multiplies it, and a normalizer. Generalizing to several
-statistics at once, while allowing a fixed, parameter-free weight on each
-outcome, gives a single template that captures most of our catalogue.
+我们对伯努利的改写有三个活动部件：数据的一个统计量、与它相乘的参数，以及一个归一化因子。同时推广到多个统计量，并允许每个结果带一个固定的、无参数的权重，就得到一个囊括目录中大多数分布的单一模板。
 
-A family of distributions is an *exponential family* if its probability mass
-or density function can be written as
+如果一个分布族的概率质量函数或密度函数可以写成
 
 $$
 p(\mathbf x\mid\boldsymbol\eta) = h(\mathbf x)\,\exp\bigl(\boldsymbol\eta^\top T(\mathbf x) - A(\boldsymbol\eta)\bigr).
 $$
 :eqlabel:`eq_mdl-exp_family`
 
-In this form, the data and the parameters interact only through the inner
-product $\boldsymbol\eta^\top T(\mathbf x)$. The *base measure*
-$h(\mathbf x)\ge0$ assigns a fixed weight to each outcome independently of the
-parameters, and the region where $h>0$ defines the support of the distribution.
-The *natural parameters* $\boldsymbol\eta\in\mathbb R^d$ are the adjustable
-parameters, and the *sufficient statistics* $T(\mathbf x)\in\mathbb R^d$ are
-the features of the data they multiply. The *log-partition function* is the
-logarithm of the normalizing constant,
+那么它就是一个*指数族*（exponential family）。
+
+在这种形式中，数据与参数只通过内积 $\boldsymbol\eta^\top T(\mathbf x)$ 相互作用。*基础测度*（base measure）$h(\mathbf x)\ge0$ 给每个结果赋予一个独立于参数的固定权重，而 $h>0$ 的区域定义了分布的支撑集。*自然参数* $\boldsymbol\eta\in\mathbb R^d$ 是可调节的参数，*充分统计量*（sufficient statistics）$T(\mathbf x)\in\mathbb R^d$ 是它们所乘的数据特征。*对数配分函数*是归一化常数的对数，
 
 $$
 A(\boldsymbol\eta) = \log\int h(\mathbf x)\,\exp\bigl(\boldsymbol\eta^\top T(\mathbf x)\bigr)\,d\mathbf x,
 $$
 :eqlabel:`eq_mdl-log_partition`
 
-with an integral for continuous densities and a sum for discrete $\mathbf x$.
-In plain terms, $A$ is whatever constant makes :eqref:`eq_mdl-exp_family`
-integrate or sum to one, and the valid natural parameters are those for which
-$A(\boldsymbol\eta)$ is finite. The Bernoulli distribution is the special case
-$h(x)=1$, $T(x)=x$, and $A(\eta)=\log(1+e^\eta)$.
+对连续密度是积分，对离散的 $\mathbf x$ 是求和。直白地说，$A$ 就是使 :eqref:`eq_mdl-exp_family` 积分或求和为 $1$ 的那个常数，而有效的自然参数正是使 $A(\boldsymbol\eta)$ 有限的那些。伯努利分布是 $h(x)=1$、$T(x)=x$、$A(\eta)=\log(1+e^\eta)$ 的特例。
 
-Why are the features $T(\mathbf x)$ called *sufficient*? Because they hold
-everything the data can tell us about $\boldsymbol\eta$. For $n$ independent
-observations, the joint likelihood factors as
+为什么特征 $T(\mathbf x)$ 被称为*充分*的？因为它们包含了数据能告诉我们的关于 $\boldsymbol\eta$ 的一切。对 $n$ 个独立观测，联合似然分解为
 
 $$
 \prod_{i=1}^n p(\mathbf x_i\mid\boldsymbol\eta)
@@ -190,22 +122,11 @@ $$
 \exp\Bigl(\boldsymbol\eta^\top\sum_{i=1}^n T(\mathbf x_i) - nA(\boldsymbol\eta)\Bigr).
 $$
 
-The parameters touch the data only through the sum $\sum_i T(\mathbf x_i)$.
-Any two datasets that share the same sum produce likelihoods differing only by
-a constant factor independent of $\boldsymbol\eta$, so they yield the same
-parameter estimates. For a coin, this sum is simply the total number of heads.
-Any permutation of the 13 flips has the same probability under every bias, so
-once we know that 9 flips came up heads, the order in which they appeared adds
-nothing further about the coin.
+参数只通过和 $\sum_i T(\mathbf x_i)$ 与数据接触。任何两个共享同一和的数据集，其似然只相差一个与 $\boldsymbol\eta$ 无关的常数因子，因此给出相同的参数估计。对硬币而言，这个和就是正面朝上的总次数。13 次投掷的任何一种排列在每一偏差下的概率都相同，所以一旦知道有 9 次正面，它们出现的顺序就不再提供关于硬币的任何额外信息。
 
-Matching pieces against :eqref:`eq_mdl-exp_family` quickly identifies the
-other members of the family. For a Poisson distribution with rate $\lambda$,
-the probability of $k$ events is
-$\frac{\lambda^k e^{-\lambda}}{k!}=\frac{1}{k!}\exp(k\log\lambda-\lambda)$,
-so we read off $h(k)=1/k!$, $T(k)=k$, $\eta=\log\lambda$, and
-$A(\eta)=e^\eta=\lambda$. A Gaussian with unknown mean and variance needs two
-statistics. Expanding the square in its exponent and collecting the terms in
-$x$ and $x^2$ gives
+把各部分与 :eqref:`eq_mdl-exp_family` 对照，很快就能识别出这个族的其他成员。对速率为 $\lambda$ 的泊松分布，$k$ 个事件发生的概率是
+$\frac{\lambda^k e^{-\lambda}}{k!}=\frac{1}{k!}\exp(k\log\lambda-\lambda)$，
+于是可读出 $h(k)=1/k!$、$T(k)=k$、$\eta=\log\lambda$、$A(\eta)=e^\eta=\lambda$。均值和方差都未知的 Gaussian 需要两个统计量。展开其指数中的平方并收集 $x$ 与 $x^2$ 的项，得
 
 $$
 \frac{1}{\sqrt{2\pi}}\exp\Bigl(\underbrace{\tfrac{\mu}{\sigma^2}}_{\eta_1}\,x
@@ -213,132 +134,66 @@ $$
 - \underbrace{\bigl(\tfrac{\mu^2}{2\sigma^2}+\log\sigma\bigr)}_{A(\boldsymbol\eta)}\Bigr),
 $$
 
-so $T(x)=(x,x^2)^\top$ and $h(x)=1/\sqrt{2\pi}$. Notice that the second
-natural parameter must be strictly negative: when $\eta_2<0$, the factor
-$e^{\eta_2 x^2}$ supplies the Gaussian's rapid tail decay, whereas for
-$\eta_2\ge0$ the normalizing integral for $A$ diverges.
-:numref:`tab_mdl-exp-family-members` collects these and several other common
-members.
+所以 $T(x)=(x,x^2)^\top$，$h(x)=1/\sqrt{2\pi}$。注意第二个自然参数必须严格为负：当 $\eta_2<0$ 时，因子 $e^{\eta_2 x^2}$ 提供了 Gaussian 的快速尾部衰减；而当 $\eta_2\ge0$ 时，$A$ 的归一化积分发散。
+:numref:`tab_mdl-exp-family-members` 汇集了这些以及另外几个常见成员。
 
-:Members of the exponential family. In each row the probability or density is $h(\mathbf x)\exp(\boldsymbol\eta^\top T(\mathbf x)-A(\boldsymbol\eta))$; the binomial requires a fixed number of trials $n$ and the Laplace a fixed location $\mu$.
+:指数族的成员。每行中的概率或密度为 $h(\mathbf x)\exp(\boldsymbol\eta^\top T(\mathbf x)-A(\boldsymbol\eta))$；二项分布要求试验次数 $n$ 固定，拉普拉斯分布要求位置参数 $\mu$ 固定。
 :label:`tab_mdl-exp-family-members`
 
-| distribution | $h(\mathbf x)$ | $T(\mathbf x)$ | $\boldsymbol\eta$ | $A(\boldsymbol\eta)$ |
+| 分布 | $h(\mathbf x)$ | $T(\mathbf x)$ | $\boldsymbol\eta$ | $A(\boldsymbol\eta)$ |
 |:--|:--|:--|:--|:--|
 | Bernoulli($p$) | $1$ | $x$ | $\log\frac{p}{1-p}$ | $\log(1+e^\eta)$ |
 | Binomial($n,p$) | $\binom nx$ | $x$ | $\log\frac{p}{1-p}$ | $n\log(1+e^\eta)$ |
 | Poisson($\lambda$) | $1/k!$ | $k$ | $\log\lambda$ | $e^\eta$ |
-| Categorical, one-hot $\mathbf y$ | $1$ | $\mathbf y$ | logits $\mathbf z$ | $\log\sum_k e^{z_k}$ |
-| Exponential($\lambda$) | $1$ for $x\ge0$ | $x$ | $-\lambda$ | $-\log(-\eta)$ |
+| Categorical，独热 $\mathbf y$ | $1$ | $\mathbf y$ | logits $\mathbf z$ | $\log\sum_k e^{z_k}$ |
+| Exponential($\lambda$) | $x\ge0$ 时为 $1$ | $x$ | $-\lambda$ | $-\log(-\eta)$ |
 | $\mathcal N(\mu,\sigma^2)$ | $1/\sqrt{2\pi}$ | $(x,x^2)$ | $\bigl(\frac{\mu}{\sigma^2},-\frac{1}{2\sigma^2}\bigr)$ | $-\frac{\eta_1^2}{4\eta_2}-\frac12\log(-2\eta_2)$ |
 | Laplace($\mu,b$) | $1$ | $\lvert x-\mu\rvert$ | $-1/b$ | $\log(-2/\eta)$ |
 
-The categorical row expresses class probabilities through the logits, giving
-rise to the softmax, whose origins we explore in
-:numref:`subsec_mdl-softmax-origins`. Two further members live in higher
-dimensions: the multivariate Gaussian, with sufficient statistics $\mathbf x$
-and $\mathbf x\mathbf x^\top$ and natural parameters
-$\boldsymbol\Sigma^{-1}\boldsymbol\mu$ and $-\frac12\boldsymbol\Sigma^{-1}$,
-and the multinomial with a fixed number of draws. Keep in mind that the split
-among $h$, $\boldsymbol\eta$, and $T$ is not unique. The one redundancy that
-will matter later sits in the categorical row: because the $K$ entries of a
-one-hot vector always sum to one, one of the $K$ logits is redundant
-(:numref:`subsec_mdl-moment-matching`).
+分类分布这一行通过 logits 表达类别概率，从而引出 softmax，其起源我们将在
+:numref:`subsec_mdl-softmax-origins` 中探究。还有两个成员生活在更高维中：多元 Gaussian，其充分统计量为 $\mathbf x$ 和 $\mathbf x\mathbf x^\top$，自然参数为
+$\boldsymbol\Sigma^{-1}\boldsymbol\mu$ 和 $-\frac12\boldsymbol\Sigma^{-1}$；以及抽取次数固定的多项分布。请记住，$h$、$\boldsymbol\eta$、$T$ 的划分并不唯一。稍后会变得重要的那处冗余就藏在分类分布这一行里：因为独热向量的 $K$ 个分量之和恒为 $1$，$K$ 个 logit 中有一个是冗余的
+（:numref:`subsec_mdl-moment-matching`）。
 
-### Distributions Outside the Family
+### 族外分布
 
-Not every distribution fits inside :eqref:`eq_mdl-exp_family`, and the two
-classic exceptions fail for illuminatingly different reasons.
+并非每个分布都能装进 :eqref:`eq_mdl-exp_family`，两个经典的反例因截然不同且富有启发性的原因而失败。
 
-First, consider the uniform distribution $U(0,\theta)$, whose density is
-$1/\theta$ on $[0,\theta]$ and zero outside. Here the support itself moves with
-the parameter $\theta$. By contrast, every exponential family has a fixed
-support, the set where $h>0$, because the exponential factor never vanishes. A
-moving support changes estimation fundamentally. Suppose we observe three
-draws: $0.1$, $0.2$, and $0.9$. The likelihood is $\theta^{-3}$ whenever
-$\theta\ge0.9$ and $0$ whenever $\theta<0.9$ (a smaller $\theta$ could never
-have generated $0.9$), so the maximum-likelihood estimate is the sample
-maximum, $\hat\theta=\max_i x_i=0.9$.
+首先考虑均匀分布 $U(0,\theta)$，其密度在 $[0,\theta]$ 上为 $1/\theta$，在其外为 $0$。这里支撑集本身随参数 $\theta$ 移动。相比之下，每个指数族都有固定的支撑集，即 $h>0$ 的集合，因为指数因子永不为零。移动的支撑集从根本上改变了估计问题。假设我们观测到三个样本：$0.1$、$0.2$、$0.9$。似然在 $\theta\ge0.9$ 时为 $\theta^{-3}$，在 $\theta<0.9$ 时为 $0$（更小的 $\theta$ 不可能生成 $0.9$），所以极大似然估计是样本最大值 $\hat\theta=\max_i x_i=0.9$。
 
-Inside an exponential family, as we will prove shortly, maximum likelihood
-always equates the model's mean of the sufficient statistic to its sample
-average. Applying that recipe here sets the mean $\theta/2$ equal to
-$\bar x=0.4$, yielding $\theta=0.8$, a value under which the observed draw
-$0.9$ is impossible. Because the uniform likelihood depends on the data through
-their maximum rather than a sum, the machinery of this section does not apply.
-Exercise :exref:`ex_mdl-maximum-likelihood-moving-support` in
-:numref:`sec_mdl-maximum_likelihood` compares how these two estimators behave
-as the sample size grows.
+在指数族内部——我们很快会证明——极大似然总是令充分统计量的模型均值等于其样本均值。把这一法则用在这里，会令均值 $\theta/2$ 等于 $\bar x=0.4$，得 $\theta=0.8$，而在这个值下观测到的 $0.9$ 是不可能的。因为均匀分布的似然通过最大值而非和依赖于数据，本节的机制在此不适用。
+:numref:`sec_mdl-maximum_likelihood` 中的 Exercise
+:exref:`ex_mdl-maximum-likelihood-moving-support` 比较了这两个估计量随样本量增长的表现。
 
-Heavy-tailed distributions fall outside the family for a second reason. The
-*Student-$t$* distribution arises by taking a Gaussian whose precision
-$1/\sigma^2$ is itself random; averaging over that precision replaces the
-rapidly decaying $e^{-x^2}$ tails with polynomial ones (Exercise
-:exref:`ex_mdl-distributions-student-t` derives its density). With unit scale
-and $\nu$ degrees of freedom, the likelihood of $n$ observations is a product
-of factors $\bigl(1+(x_i-\mu)^2/\nu\bigr)^{-(\nu+1)/2}$, which cannot be
-compressed into any fixed number of sums of the data. In fact, a classical
-theorem of Pitman, Koopman, and Darmois states that among regular families with
-fixed support, only exponential families possess a sufficient statistic of
-fixed dimension :cite:`Darmois.1935,Koopman.1936,Pitman.1936`.
+重尾分布出于第二个原因落在族外。*Student-$t$* 分布的产生方式是：取一个精度 $1/\sigma^2$ 本身随机的 Gaussian；对这个精度取平均，就把快速衰减的 $e^{-x^2}$ 尾部换成了多项式尾部（Exercise
+:exref:`ex_mdl-distributions-student-t` 推导其密度）。在单位尺度、自由度为 $\nu$ 时，$n$ 个观测的似然是因子 $\bigl(1+(x_i-\mu)^2/\nu\bigr)^{-(\nu+1)/2}$ 的乘积，它无法被压缩进任何固定数目的数据求和中。事实上，Pitman、Koopman 与 Darmois 的一个经典定理指出：在支撑固定的正则族中，只有指数族才拥有固定维数的充分统计量 :cite:`Darmois.1935,Koopman.1936,Pitman.1936`。
 
-As a practical consequence, the convexity of the negative log-likelihood, which
-we will prove holds for every exponential family, can break down outside it.
-For a Student-$t$ distribution, when the data fall into two well-separated
-clusters, the negative log-likelihood for the location $\mu$ develops a
-separate local minimum near each cluster.
+一个实际的推论是：负对数似然的凸性——我们将证明它对每个指数族都成立——在族外可能失效。对 Student-$t$ 分布，当数据分成两个相距很远的簇时，关于位置 $\mu$ 的负对数似然会在每个簇附近各自发展出一个局部极小值。
 
-## Maximum Entropy
+## 最大熵
 :label:`subsec_mdl-max-entropy-derivation`
 
-So far, the exponential form has appeared simply by rewriting familiar
-distributions. A deeper question asks where this form comes from in the first
-place. Suppose all we know about a random quantity is the average value of a
-few of its statistics. Which distribution should we choose? Remarkably, the
-distribution that assumes nothing beyond those averages is always a member of
-the exponential family.
+到目前为止，指数形式只是通过改写熟悉的分布而出现。一个更深层的问题是：这个形式最初从何而来。假设关于一个随机量，我们只知道它少数几个统计量的平均值。我们应该选择哪个分布？令人惊叹的是，在这些平均值之外不作任何额外假设的分布，永远是指数族的成员。
 
-### Entropy and a Loaded Die
+### 熵与灌了铅的骰子
 
-To make "assumes nothing beyond the averages" precise, we need a way to
-measure how spread out, or uncommitted, a distribution is. For a distribution
-$p=(p_1,\dots,p_K)$ on a finite set, the *entropy* is
+要把“在平均值之外不作假设”说精确，我们需要一种度量分布有多分散、多不武断的方法。对有限集合上的分布 $p=(p_1,\dots,p_K)$，*熵*（entropy）定义为
 
 $$
 H[p] = -\sum_{k=1}^K p_k\log p_k,
 $$
 
-measured in nats, with the convention $0\log0=0$. Each term weights the
-surprise $-\log p_k$ of outcome $k$ by its probability, so entropy is simply
-the average surprise. A fair six-sided die assigns every face a surprise of
-$\log6$, giving an entropy of $\log6\approx1.79$ nats. A die that always lands
-on six holds no surprises at all and has entropy $0$. Among all distributions
-on $K$ outcomes, the uniform distribution achieves the largest possible
-entropy, $\log K$, a fact we will prove in a moment.
+以 nat 为单位，约定 $0\log0=0$。每一项用结果 $k$ 的概率为其惊喜度 $-\log p_k$ 加权，所以熵就是平均惊喜度。一枚均匀的六面骰给每个面同样的惊喜度 $\log6$，熵为 $\log6\approx1.79$ nat。一枚总是掷出六的骰子毫无惊喜，熵为 $0$。在 $K$ 个结果的所有分布中，均匀分布取得最大的熵 $\log K$，这个事实我们稍后证明。
 
-E. T. Jaynes framed the problem with a concrete puzzle :cite:`Jaynes.1957`.
-Suppose someone tells you that a six-sided die averages $4.5$ rather than
-$3.5$, and nothing else. Many distributions on $\{1,\dots,6\}$ have mean
-$4.5$. Putting probability $1/2$ on $3$ and $1/2$ on $6$ is one of them, yet
-it boldly asserts that $1$, $2$, $4$, and $5$ can never occur, a claim with no
-support in what we were told. Its entropy is only $\log2\approx0.69$.
+E. T. Jaynes 用一个具体谜题提出了这个问题 :cite:`Jaynes.1957`。假设有人告诉你一枚六面骰的平均点数是 $4.5$ 而非 $3.5$，此外别无他知。$\{1,\dots,6\}$ 上均值等于 $4.5$ 的分布有很多。在 $3$ 上放概率 $1/2$、在 $6$ 上放 $1/2$ 是其中之一，但它公然断言 $1$、$2$、$4$、$5$ 永远不会出现——这一断言在我们得到的信息中毫无依据。它的熵只有 $\log2\approx0.69$。
 
-Jaynes's *principle of maximum entropy* selects, among all distributions
-matching the known averages, the one with the largest entropy, the least
-committal choice consistent with our knowledge. Let us state the answer before
-proving it. The unique maximizer is an *exponential tilt* of the uniform
-distribution,
+Jaynes 的*最大熵原理*在所有匹配已知平均值的分布中选择熵最大的那个，即与我们的知识相一致的最不武断的选择。让我们先陈述答案再证明。唯一的最大化子是均匀分布的*指数倾斜*（exponential tilt），
 
 $$
 p_k = \frac{e^{\eta k}}{\sum_{j=1}^6 e^{\eta j}}, \qquad k=1,\dots,6,
 $$
 
-with $\eta$ tuned so that the mean equals $4.5$. The distribution concentrated
-on threes and sixes surrendered $\log6-\log2\approx1.10$ of the fair die's
-$1.79$ nats to hit this mean. Before running the code below, pause and guess
-how much entropy the exponential tilt has to give up. Because the mean of the
-tilt increases monotonically with $\eta$, simple bisection finds the exact
-value of $\eta$.
+其中 $\eta$ 经过调节使均值等于 $4.5$。集中在三和六上的分布为了达到这个均值，交出了均匀骰 $1.79$ nat 中的 $\log6-\log2\approx1.10$ nat。在运行下面的代码之前，先猜一猜指数倾斜必须交出多少熵。因为倾斜分布的均值随 $\eta$ 单调增加，简单的二分法就能找到 $\eta$ 的精确值。
 
 ```{.python .input #mdl-exponential-family-entropy-and-a-loaded-die}
 k = np.arange(1, 7)
@@ -355,169 +210,102 @@ print('eta =', round(eta, 3), ' p =', p.round(3))
 print('H =', round(-(p * np.log(p)).sum(), 3), ' log 6 =', round(np.log(6), 3))
 ```
 
-The resulting distribution is geometric across the faces: each face is
-$e^{0.371}\approx1.45$ times as likely as the face below it. Its entropy is
-$1.61$ nats, giving up only $0.18$ nats compared with the fair die, and
-setting $\eta=0$ recovers the fair die. :numref:`fig_mdl-prob-maxent-die`
-compares the exponential tilts for three different required means.
+得到的分布在各个面上呈几何递减：每个面的概率是下一个较低面的 $e^{0.371}\approx1.45$ 倍。它的熵是 $1.61$ nat，与均匀骰相比只交出 $0.18$ nat，而令 $\eta=0$ 就恢复均匀骰。:numref:`fig_mdl-prob-maxent-die` 比较了三个不同要求均值下的指数倾斜。
 
-![Maximum-entropy distributions of a die whose average roll is fixed at $3.5$, $4.5$, and $5.5$ (black triangles). Each is an exponential tilt $p_k\propto e^{\eta k}$ of the uniform distribution; as the required mean rises, the tilt $\eta$ grows and the entropy $H$ falls.](../img/mdl-prob-maxent-die.svg)
+![平均点数被固定为 $3.5$、$4.5$ 和 $5.5$（黑色三角）的骰子的最大熵分布。每一个都是均匀分布的指数倾斜 $p_k\propto e^{\eta k}$；随着要求的均值升高，倾斜量 $\eta$ 增大，熵 $H$ 下降。](../img/mdl-prob-maxent-die.svg)
 :label:`fig_mdl-prob-maxent-die`
 
-Notice that this tilt already has the exponential-family form
-:eqref:`eq_mdl-exp_family`, with $h\equiv1$ on the six faces, statistic
-$T(k)=k$, and natural parameter $\eta$. Fixing the mean of a statistic and
-maximizing entropy led us straight to the exponential of a multiple of that
-statistic. That is no coincidence of the die.
+注意这个倾斜已经具有指数族形式 :eqref:`eq_mdl-exp_family`，其中 $h\equiv1$ 于六个面，统计量 $T(k)=k$，自然参数 $\eta$。固定统计量的均值并最大化熵，直接把我们带到了该统计量某个倍数的指数。这不是骰子的巧合。
 
-### The Maximum-Entropy Proposition
+### 最大熵命题
 
-To state the general theorem, we need one small extension of entropy, because
-some outcome spaces carry natural baseline weights. For a distribution $q$ and
-a base measure $h$, the *entropy relative to* $h$ is
+为了陈述一般定理，我们需要对熵做一个小小的推广，因为有些结果空间自带天然的基准权重。对分布 $q$ 与基础测度 $h$，*相对于 $h$ 的熵*是
 
 $$
 H_h[q] = -\sum_{\mathbf x} q(\mathbf x)\log\frac{q(\mathbf x)}{h(\mathbf x)}
 $$
 
-for discrete outcomes, with an integral in place of the sum for continuous
-densities. Setting $h\equiv1$ recovers the ordinary entropy defined above.
+对离散结果如此，连续密度则把求和换成积分。取 $h\equiv1$ 即恢复上文定义的普通熵。
 
-The proof compares any candidate distribution $q$ directly against a member
-$p$ of the exponential family. Given two distributions $p$ and $q$ on the same
-space, with $p(\mathbf x)>0$ wherever $q(\mathbf x)>0$, the
-*Kullback--Leibler divergence* of $q$ from $p$ is
-$D_{\textrm{KL}}(q\|p)=\sum q\log(q/p)$ summed over outcomes with $q>0$, or
-the corresponding integral for densities :cite:`Cover.Thomas.1999`.
-:numref:`sec_mdl-information_theory` studies entropy and this divergence in
-depth. All we need here is one elementary fact, proved by a single tangent
-line: because the logarithm is concave, $\log u\le u-1$ for every $u>0$, with
-equality only at $u=1$ (:numref:`fig_mdl-prob-gibbs-tangent`).
+证明把任何候选分布 $q$ 直接与指数族的成员 $p$ 比较。给定同一空间上的两个分布 $p$ 与 $q$，其中 $p(\mathbf x)>0$ 处处有 $q(\mathbf x)>0$，$q$ 相对于 $p$ 的 *Kullback--Leibler 散度*是
+$D_{\textrm{KL}}(q\|p)=\sum q\log(q/p)$，对 $q>0$ 的结果求和，密度情形则用相应的积分 :cite:`Cover.Thomas.1999`。
+:numref:`sec_mdl-information_theory` 深入研究熵与这种散度。这里我们只需要一个初等事实，由一条切线即可证明：因为对数是凹函数，对每个 $u>0$ 有 $\log u\le u-1$，且等号仅在 $u=1$ 处取得（:numref:`fig_mdl-prob-gibbs-tangent`）。
 
-![The tangent-line bound $\log u\le u-1$. The concave logarithm (blue) lies below its tangent at $u=1$ (orange) for every $u>0$ and touches it only there.](../img/mdl-prob-gibbs-tangent.svg)
+![切线界 $\log u\le u-1$。凹的对数函数（蓝色）对每个 $u>0$ 都位于其在 $u=1$ 处的切线（橙色）之下，且仅在该点相切。](../img/mdl-prob-gibbs-tangent.svg)
 :label:`fig_mdl-prob-gibbs-tangent`
 
-**Lemma (Gibbs' inequality).** *The Kullback--Leibler divergence is never
-negative,*
+**引理（Gibbs 不等式）。** *Kullback--Leibler 散度永不为负，*
 
 $$
 D_{\textrm{KL}}(q\|p) = \sum_{\mathbf x:\,q(\mathbf x)>0} q(\mathbf x)\log\frac{q(\mathbf x)}{p(\mathbf x)} \ge 0,
 $$
 :eqlabel:`eq_mdl-exp_family_gibbs`
 
-*with equality if and only if $q=p$.*
+*且等号成立当且仅当 $q=p$。*
 
-**Proof.** Apply the tangent-line bound $\log u \le u-1$ with
-$u=p(\mathbf x)/q(\mathbf x)$ and sum over all outcomes with $q(\mathbf x)>0$:
+**证明。**取 $u=p(\mathbf x)/q(\mathbf x)$ 应用切线界 $\log u \le u-1$，并对所有 $q(\mathbf x)>0$ 的结果求和：
 
 $$
 -D_{\textrm{KL}}(q\|p) = \sum_{q>0} q\log\frac pq \le \sum_{q>0} q\Bigl(\frac pq-1\Bigr) = \sum_{q>0} p - 1 \le 0.
 $$
 
-Equality in the first inequality requires $p=q$ wherever $q>0$. That forces
-$\sum_{q>0}p=1$, leaving $p$ with no remaining probability mass outside the
-support of $q$, so $p=q$ everywhere. $\blacksquare$
+第一个不等式取等要求在 $q>0$ 处 $p=q$。这迫使 $\sum_{q>0}p=1$，即 $p$ 在 $q$ 的支撑之外不再有剩余概率质量，故处处 $p=q$。$\blacksquare$
 
-**Proposition (maximum entropy).** *Let
+**命题（最大熵）。***设
 $p(\mathbf x)=h(\mathbf x)\exp(\boldsymbol\eta^\top T(\mathbf x)-A(\boldsymbol\eta))$
-be a member of an exponential family, and let $q$ be any distribution (with
-a density, in the continuous case) that vanishes wherever $h$ vanishes, has a
-finite mean statistic $\mathbb{E}_q[T(\mathbf x)]$, and matches $p$ on that
-mean: $\mathbb{E}_q[T(\mathbf x)]=\mathbb{E}_p[T(\mathbf x)]$. Then
-$H_h[q]\le H_h[p]$, with equality if and only if $q=p$.*
+为指数族的一个成员，并设 $q$ 是任意分布（连续情形下带密度），它在 $h$ 取零处取零，具有有限的统计量均值 $\mathbb{E}_q[T(\mathbf x)]$，并在该均值上与 $p$ 匹配：$\mathbb{E}_q[T(\mathbf x)]=\mathbb{E}_p[T(\mathbf x)]$。则
+$H_h[q]\le H_h[p]$，等号成立当且仅当 $q=p$。*
 
-**Proof.** Split the logarithm in $H_h[q]$ by inserting $p$:
-$\log\frac qh=\log\frac qp+\log\frac ph$. The first term yields
-$-D_{\textrm{KL}}(q\|p)\le0$ by Gibbs' inequality, which applies because $p>0$
-wherever $h>0$. The second term is linear in the sufficient statistic,
-$\log\frac ph=\boldsymbol\eta^\top T-A(\boldsymbol\eta)$, so $q$ enters only
-through its mean of $T$:
+**证明。**在 $H_h[q]$ 中插入 $p$ 来拆分对数：
+$\log\frac qh=\log\frac qp+\log\frac ph$。第一项由 Gibbs 不等式给出
+$-D_{\textrm{KL}}(q\|p)\le0$，该不等式适用是因为在 $h>0$ 处有 $p>0$。第二项关于充分统计量是线性的，
+$\log\frac ph=\boldsymbol\eta^\top T-A(\boldsymbol\eta)$，所以 $q$ 只通过其 $T$ 的均值进入：
 
 $$
 -\sum_{\mathbf x} q\log\frac ph = -\boldsymbol\eta^\top\mathbb{E}_q[T] + A(\boldsymbol\eta)
 = -\boldsymbol\eta^\top\mathbb{E}_p[T] + A(\boldsymbol\eta) = H_h[p].
 $$
 
-The middle equality uses the mean constraint, and the last repeats the same
-calculation with $p$ in place of $q$. Combining the two terms gives
-$H_h[q]=H_h[p]-D_{\textrm{KL}}(q\|p)\le H_h[p]$, with equality only when
-$q=p$. $\blacksquare$
+中间的等号使用均值约束，最后一步是把 $q$ 换成 $p$ 重复同一计算。合并两项得
+$H_h[q]=H_h[p]-D_{\textrm{KL}}(q\|p)\le H_h[p]$，等号仅在 $q=p$ 时成立。$\blacksquare$
 
-The key step is the second one: because $\log(p/h)$ is linear in $T$, the
-cross term depends on $q$ solely through $\mathbb{E}_q[T]$, which the
-constraint holds fixed. In plain words, *whenever a member of the exponential
-family satisfies the mean constraints, it is the unique distribution of largest
-entropy among all distributions that satisfy them*. Remarkably, no Lagrange
-multipliers are needed, and the proof certifies a global maximum rather than
-merely a stationary point.
+关键在第二步：因为 $\log(p/h)$ 关于 $T$ 是线性的，交叉项只通过 $\mathbb{E}_q[T]$ 依赖 $q$，而约束把这个均值固定住了。用直白的话说，*只要指数族的一个成员满足均值约束，它就是满足这些约束的所有分布中熵最大的那一个，且是唯一的*。值得注意的是，这里完全不需要拉格朗日乘子，而且证明给出的是全局最大值，而不只是一个驻点。
 
-For the loaded die, the tilt with $\eta\approx0.371$ belongs to the family
-with $h\equiv1$ and $T(k)=k$ and has mean $4.5$, so it is the unique
-maximizer. Three familiar distributions follow immediately as corollaries:
+对灌铅的骰子，$\eta\approx0.371$ 的倾斜属于 $h\equiv1$、$T(k)=k$ 的族，且均值为 $4.5$，所以它是唯一的最大化子。三个熟悉的分布作为推论立即得出：
 
-* *No constraint* ($T\equiv0$): every $q$ is admissible, and the maximizer is
-  $p\propto h$, provided $h$ has a finite sum. On a finite set with
-  $h\equiv1$, this is the uniform distribution with entropy $\log K$; the fair
-  die is the case $K=6$.
-* *Mean and variance on $\mathbb R$*: with $T(x)=(x,x^2)$ and constant $h$,
-  the maximizer is the Gaussian. Because a constant $h$ shifts $H_h$ by a
-  fixed constant, the Gaussian has the largest entropy among all densities
-  with a prescribed mean and variance.
-* *Mean on the counts* $\{0,1,2,\dots\}$ with $T(k)=k$: taking $h(k)=1/k!$
-  makes the maximizer of $H_h$ with mean $m$ the Poisson distribution with
-  rate $\lambda=m$, whereas taking $h\equiv1$ yields the geometric
-  distribution $p_k=(1-r)r^k$ with $r=m/(1+m)$. The base measure decides which
-  distribution emerges, as Exercise
-  :exref:`ex_mdl-distributions-max-entropy-integers` explores.
+* *无约束*（$T\equiv0$）：每个 $q$ 都是允许的，最大化子为 $p\propto h$，前提是 $h$ 的和有限。在 $h\equiv1$ 的有限集合上，这就是熵为 $\log K$ 的均匀分布；均匀骰即 $K=6$ 的情形。
+* *$\mathbb R$ 上的均值与方差*：取 $T(x)=(x,x^2)$ 与常数 $h$，最大化子是 Gaussian。因为常数 $h$ 只把 $H_h$ 平移一个固定常数，Gaussian 在所有给定均值与方差的密度中熵最大。
+* *计数集 $\{0,1,2,\dots\}$ 上的均值，$T(k)=k$*：取 $h(k)=1/k!$ 使均值为 $m$ 的 $H_h$ 的最大化子是速率 $\lambda=m$ 的泊松分布；而取 $h\equiv1$ 则得到几何分布 $p_k=(1-r)r^k$，$r=m/(1+m)$。基础测度决定了浮现哪个分布，Exercise
+  :exref:`ex_mdl-distributions-max-entropy-integers` 对此作了探索。
 
-Be careful not to drop the hypothesis that some member of the family meets the
-constraints. Suppose we fix only the mean $m$ on all of $\mathbb R$, with
-$h\equiv1$. The candidate density $e^{\eta x}$ is not integrable on
-$\mathbb R$ for any $\eta$, so no member exists. Nor does any maximizer exist
-at all: the Gaussian $\mathcal N(m,s^2)$ has mean $m$ and entropy
-$\frac12\log(2\pi e s^2)$, which grows without bound as $s\to\infty$.
+小心不要丢掉“族中存在满足约束的成员”这一前提。假设我们在整个 $\mathbb R$ 上只固定均值 $m$，且 $h\equiv1$。候选密度 $e^{\eta x}$ 对任何 $\eta$ 在 $\mathbb R$ 上都不可积，所以不存在任何成员。同样根本不存在任何最大化子：Gaussian $\mathcal N(m,s^2)$ 的均值为 $m$，熵为
+$\frac12\log(2\pi e s^2)$，它随 $s\to\infty$ 无界增长。
 
-## The Log-Partition Function
+## 对数配分函数
 
-In the catalogue of :numref:`sec_mdl-distributions`, every mean and variance
-seemed to demand its own trick: $X^2=X$ for the Bernoulli, a sum of
-independent flips for the binomial, an index shift in the series for the
-Poisson, and integration by parts for the Gaussian. Inside the exponential
-family, all of those calculations collapse into one operation: differentiating
-the log-partition function $A$. The first derivative gives the mean, the
-second gives the variance, and the very same function governs maximum
-likelihood.
+在 :numref:`sec_mdl-distributions` 的目录中，每个均值和方差似乎都要求自己的技巧：伯努利用 $X^2=X$，二项用独立投掷求和，泊松用级数中的指标平移，Gaussian 用分部积分。而在指数族内部，所有这些计算都坍缩成一个操作：对对数配分函数 $A$ 求导。一阶导给出均值，二阶导给出方差，而同一个函数还支配着极大似然。
 
-### The Moment Property
+### 矩性质
 
-Recall that $A(\boldsymbol\eta)$ is the logarithm of an integral or sum of
-exponentials $\exp(\boldsymbol\eta^\top T(\mathbf x))$. Differentiating such a
-logarithm pulls down a factor of $T(\mathbf x)$, weighted by the probability
-of $\mathbf x$, which is simply the expectation of $T$.
+回忆 $A(\boldsymbol\eta)$ 是指数 $\exp(\boldsymbol\eta^\top T(\mathbf x))$ 的积分或和的对数。对这样的对数求导会拉下一个 $T(\mathbf x)$ 因子，权重是 $\mathbf x$ 的概率，这恰恰就是 $T$ 的期望。
 
-**Proposition (mean of the sufficient statistics).** *For an
-exponential-family distribution :eqref:`eq_mdl-exp_family`,*
+**命题（充分统计量的均值）。***对指数族分布 :eqref:`eq_mdl-exp_family`，*
 
 $$
 \nabla_{\boldsymbol\eta} A(\boldsymbol\eta) = \mathbb{E}[T(\mathbf x)].
 $$
 :eqlabel:`eq_mdl-exp_family_moment`
 
-**Proof.** Differentiate :eqref:`eq_mdl-log_partition` under the integral
-sign. This interchange is justified in the interior of the set of natural
-parameters where $A(\boldsymbol\eta)<\infty$ :cite:`Folland.1999`; that set is
-convex (by Hölder's inequality), and we take $\boldsymbol\eta$ in its interior
-from here on. Writing
-$Z(\boldsymbol\eta)=e^{A(\boldsymbol\eta)}=\int h(\mathbf x)e^{\boldsymbol\eta^\top T(\mathbf x)}d\mathbf x$,
-the chain rule gives $\nabla A = (\nabla Z)/Z$, where
+**证明。**在积分号下对 :eqref:`eq_mdl-log_partition` 求导。这一交换在 $A(\boldsymbol\eta)<\infty$ 的自然参数集合内部是合理的 :cite:`Folland.1999`；该集合是凸的（由 Hölder 不等式），今后我们取 $\boldsymbol\eta$ 在其内部。记
+$Z(\boldsymbol\eta)=e^{A(\boldsymbol\eta)}=\int h(\mathbf x)e^{\boldsymbol\eta^\top T(\mathbf x)}d\mathbf x$，
+链式法则给出 $\nabla A = (\nabla Z)/Z$，其中
 
 $$
 \nabla_{\boldsymbol\eta} Z
 = \int h(\mathbf x)\,T(\mathbf x)\,e^{\boldsymbol\eta^\top T(\mathbf x)}\,d\mathbf x .
 $$
 
-Dividing by $Z=e^{A}$ brings the factor $e^{-A}$ inside the integral,
-completing the density :eqref:`eq_mdl-exp_family`:
+除以 $Z=e^{A}$ 把因子 $e^{-A}$ 拉进积分内，补全成密度 :eqref:`eq_mdl-exp_family`：
 
 $$
 \begin{aligned}
@@ -528,8 +316,7 @@ $$
 \end{aligned}
 $$
 
-Differentiating $\nabla A=(\nabla Z)/Z$ a second time, under the same
-interchange, produces the covariance matrix of the sufficient statistics:
+在同样的交换条件下对 $\nabla A=(\nabla Z)/Z$ 再求一次导，得到充分统计量的协方差矩阵：
 
 $$
 \nabla^2 A
@@ -538,22 +325,15 @@ $$
 = \textrm{Cov}(T).
 $$
 
-In short, the slope of $A$ is the mean of $T$, and its curvature is the
-covariance of $T$. Because every covariance matrix is positive semidefinite
-($\mathbf v^\top\textrm{Cov}(T)\mathbf v=\textrm{Var}(\mathbf v^\top T)\ge0$
-for all $\mathbf v$; :numref:`subsec_mdl-psd`), the log-partition function $A$
-is always convex.
+简言之，$A$ 的斜率是 $T$ 的均值，其曲率是 $T$ 的协方差。因为每个协方差矩阵都半正定（对所有 $\mathbf v$ 有
+$\mathbf v^\top\textrm{Cov}(T)\mathbf v=\textrm{Var}(\mathbf v^\top T)\ge0$；
+:numref:`subsec_mdl-psd`），对数配分函数 $A$ 总是凸的。
 
-Let us check this on two familiar examples. For the coin,
-$A(\eta)=\log(1+e^\eta)$ gives $A'(\eta)=\operatorname{sigmoid}(\eta)=p$, the
-Bernoulli mean, and
-$A''(\eta)=\operatorname{sigmoid}(\eta)\bigl(1-\operatorname{sigmoid}(\eta)\bigr)=p(1-p)$,
-its variance. At $\hat\eta=\log\frac94$, these evaluate to $9/13\approx0.692$
-and $\frac{9}{13}\cdot\frac{4}{13}=\frac{36}{169}\approx0.213$. For the
-Poisson distribution, $A(\eta)=e^\eta$ is its own derivative, so at
-$\lambda=4$ ($\eta=\log4$) both $A'$ and $A''$ equal $4$. Since moments are
-just derivatives, automatic differentiation computes them directly for any $A$
-we can write in code. Let us verify both cases.
+让我们在两个熟悉的例子上验证。对硬币，$A(\eta)=\log(1+e^\eta)$ 给出 $A'(\eta)=\operatorname{sigmoid}(\eta)=p$，即伯努利均值，而
+$A''(\eta)=\operatorname{sigmoid}(\eta)\bigl(1-\operatorname{sigmoid}(\eta)\bigr)=p(1-p)$，
+即其方差。在 $\hat\eta=\log\frac94$ 处，它们分别等于 $9/13\approx0.692$
+和 $\frac{9}{13}\cdot\frac{4}{13}=\frac{36}{169}\approx0.213$。对泊松分布，$A(\eta)=e^\eta$ 的导数是它自己，所以在
+$\lambda=4$（$\eta=\log4$）处 $A'$ 与 $A''$ 都等于 $4$。既然矩就是导数，自动微分就能对任何我们能在代码中写出的 $A$ 直接计算它们。让我们验证这两种情形。
 
 ```{.python .input #distributions-exp-family}
 #@tab mxnet
@@ -621,19 +401,13 @@ for name, A, eta, mean, var in cases:
     print(f"{name:9s} A' = {dA:.4f} (mean {mean:.4f})  A'' = {d2A:.4f} (variance {var:.4f})")
 ```
 
-Both derivatives match the analytical mean and variance to all four printed
-digits. Notice how the Poisson's famous equality of mean and variance, which
-required a power-series calculation in the catalogue, now reduces to a single
-line: $A=A'=A''$ for $A(\eta)=e^\eta$.
+两个导数都与解析的均值和方差在打印出的全部四位数字上一致。注意泊松著名的均值方差相等性——在目录中需要一次幂级数计算——现在化为单独一行：对 $A(\eta)=e^\eta$ 有 $A=A'=A''$。
 
-### Maximum Likelihood as Moment Matching
+### 作为矩匹配的极大似然
 :label:`subsec_mdl-moment-matching`
 
-The moment property turns maximum likelihood into a remarkably clean condition
-on expectations: the fitted model must reproduce the sample average of the
-sufficient statistics. Given independent observations
-$\mathbf x_1,\dots,\mathbf x_n$, taking the negative logarithm of the product
-likelihood from :eqref:`eq_mdl-exp_family` gives
+矩性质把极大似然变成一个关于期望的异常干净的条件：拟合出的模型必须复现充分统计量的样本均值。给定独立观测
+$\mathbf x_1,\dots,\mathbf x_n$，对来自 :eqref:`eq_mdl-exp_family` 的乘积似然取负对数，得
 
 $$
 -\sum_{i=1}^{n} \log p(\mathbf x_i\mid\boldsymbol\eta)
@@ -642,106 +416,53 @@ $$
 $$
 :eqlabel:`eq_mdl-exp_family_nll`
 
-Here the data enter solely through the sum $\sum_{i=1}^n T(\mathbf x_i)$.
-Because $A$ is convex and the second term is linear in $\boldsymbol\eta$, the
-negative log-likelihood is convex in $\boldsymbol\eta$. Setting its gradient
-to zero and applying the moment property :eqref:`eq_mdl-exp_family_moment`
-yields
+这里数据只通过和 $\sum_{i=1}^n T(\mathbf x_i)$ 进入。因为 $A$ 是凸的且第二项关于 $\boldsymbol\eta$ 是线性的，负对数似然关于 $\boldsymbol\eta$ 是凸的。令其梯度为零并应用矩性质 :eqref:`eq_mdl-exp_family_moment`，得
 
 $$
 \nabla A(\hat{\boldsymbol\eta}) = \bar T, \qquad \bar T=\frac1n\sum_{i=1}^n T(\mathbf x_i).
 $$
 
-Maximum likelihood therefore sets the model's expected sufficient statistic
-equal to its observed sample average, a principle called *moment matching*.
-And because the objective is convex, any solution to this equation is
-automatically a global minimizer.
+因此，极大似然令模型的期望充分统计量等于其观测到的样本均值，这一原理称为*矩匹配*（moment matching）。而且因为目标函数是凸的，这个方程的任何解都自动是全局极小值点。
 
-Let us see what this gives for our coin with 9 heads in 13 flips. Its negative
-log-likelihood is $13A(\eta)-9\eta=13\log(1+e^\eta)-9\eta$. The derivative
-$13\operatorname{sigmoid}(\eta)-9$ vanishes precisely where
-$\operatorname{sigmoid}(\hat\eta)=9/13$, which gives
-$\hat\eta=\log\frac94\approx0.811$. At this minimum, the loss equals
+看看这对 13 次投掷 9 次正面的硬币给出什么。它的负对数似然是 $13A(\eta)-9\eta=13\log(1+e^\eta)-9\eta$。导数
+$13\operatorname{sigmoid}(\eta)-9$ 恰在 $\operatorname{sigmoid}(\hat\eta)=9/13$ 处为零，给出
+$\hat\eta=\log\frac94\approx0.811$。在这个极小值处，损失等于
 
 $$
 13\log\frac{13}{4} - 9\log\frac94 \approx 8.02 \text{ nats},
 $$
 
-which is 13 times the entropy of a coin with bias $9/13$,
-$-\frac9{13}\log\frac9{13}-\frac4{13}\log\frac4{13}\approx0.617$. At the
-optimum, the average loss per flip equals the entropy of the fitted coin.
+即偏差为 $9/13$ 的硬币熵 $-\frac9{13}\log\frac9{13}-\frac4{13}\log\frac4{13}\approx0.617$ 的 13 倍。在最优值处，每次投掷的平均损失等于拟合硬币的熵。
 
-This identity holds for every exponential family with $h\equiv1$: the
-average negative log-likelihood at $\hat{\boldsymbol\eta}$ is
-$A(\hat{\boldsymbol\eta})-\hat{\boldsymbol\eta}^\top\bar T$, while the
-entropy of the fitted distribution is
-$A(\hat{\boldsymbol\eta})-\hat{\boldsymbol\eta}^\top\nabla A(\hat{\boldsymbol\eta})$.
-Because $\nabla A(\hat{\boldsymbol\eta})=\bar T$, the two numbers coincide.
+这一恒等式对每个 $h\equiv1$ 的指数族都成立：在 $\hat{\boldsymbol\eta}$ 处的平均负对数似然是
+$A(\hat{\boldsymbol\eta})-\hat{\boldsymbol\eta}^\top\bar T$，而拟合分布的熵是
+$A(\hat{\boldsymbol\eta})-\hat{\boldsymbol\eta}^\top\nabla A(\hat{\boldsymbol\eta})$。
+因为 $\nabla A(\hat{\boldsymbol\eta})=\bar T$，两个数相等。
 
-The second derivative of the loss at the minimum is
-$13A''(\hat\eta)=13\cdot\frac{36}{169}=\frac{36}{13}\approx2.77$. Large
-curvature means the loss climbs steeply away from $\hat\eta$, pinning down the
-log-odds tightly. Thirteen flips leave plenty of wiggle room: moving by
-$1/\sqrt{2.77}\approx0.60$ away from $\hat\eta\approx0.81$ raises the loss by
-only about half a nat. :numref:`sec_mdl-maximum_likelihood` identifies this
-curvature as the Fisher information and turns it into an error bar.
-:numref:`fig_mdl-prob-log-partition` illustrates both the tangent of $A$ at
-$\hat\eta$ and the shape of the negative log-likelihood.
+损失在极小值处的二阶导数是
+$13A''(\hat\eta)=13\cdot\frac{36}{169}=\frac{36}{13}\approx2.77$。曲率大意味着损失在 $\hat\eta$ 附近陡峭上升，把对数几率牢牢固定住。13 次投掷留下了不小的回旋余地：从 $\hat\eta\approx0.81$ 移动 $1/\sqrt{2.77}\approx0.60$ 只使损失增加约半个 nat。:numref:`sec_mdl-maximum_likelihood` 把这个曲率识别为 Fisher 信息并把它变成误差条。
+:numref:`fig_mdl-prob-log-partition` 同时画出了 $A$ 在 $\hat\eta$ 处的切线与负对数似然的形状。
 
-![Left: the Bernoulli log-partition function $A(\eta)=\log(1+e^\eta)$ with its asymptotes and its tangent at $\hat\eta=\log(9/4)$, whose slope is the mean $9/13$. Right: the negative log-likelihood $13A(\eta)-x\eta$ for $x=9$ heads in 13 flips, with its minimum at $\hat\eta$, and for $x=13$ heads, which decreases for every $\eta$ and has no finite minimizer.](../img/mdl-prob-log-partition.svg)
+![左：伯努利对数配分函数 $A(\eta)=\log(1+e^\eta)$，及其渐近线与在 $\hat\eta=\log(9/4)$ 处的切线，切线斜率为均值 $9/13$。右：13 次投掷中 $x=9$ 次正面的负对数似然 $13A(\eta)-x\eta$，其在 $\hat\eta$ 处取极小；以及 $x=13$ 次正面的情形，它对每个 $\eta$ 都单调下降，没有有限的极小值点。](../img/mdl-prob-log-partition.svg)
 :label:`fig_mdl-prob-log-partition`
 
-There is an important caveat: the moment-matching equation
-$\nabla A(\hat{\boldsymbol\eta})=\bar T$ has a solution only if $\bar T$ is
-a mean that some member of the family can actually attain. For a Bernoulli
-coin, the attainable means are $\operatorname{sigmoid}(\eta)$ for real $\eta$,
-namely the open interval $(0,1)$. If all 13 flips come up heads, then
-$\bar T=1$ lies on the boundary and is not attainable. The negative
-log-likelihood becomes $13A(\eta)-13\eta=13\log(1+e^{-\eta})$, which drops
-monotonically for every $\eta$: it equals $9.01$ at $\eta=0$, $0.087$ at
-$\eta=5$, and $0.0006$ at $\eta=10$. It approaches $0$ without ever reaching
-it, so no finite minimizer exists; the fitted probability approaches $1$ as
-$\hat\eta\to\infty$.
+有一个重要的告诫：矩匹配方程
+$\nabla A(\hat{\boldsymbol\eta})=\bar T$ 只有当 $\bar T$ 是族中某个成员能够实际达到的均值时才有解。对伯努利硬币，可达到的均值是实数 $\eta$ 上的 $\operatorname{sigmoid}(\eta)$，即开区间 $(0,1)$。如果 13 次投掷全是正面，那么 $\bar T=1$ 位于边界上，不可达到。负对数似然变为 $13A(\eta)-13\eta=13\log(1+e^{-\eta})$，它对每个 $\eta$ 都单调下降：在 $\eta=0$ 时等于 $9.01$，$\eta=5$ 时为 $0.087$，$\eta=10$ 时为 $0.0006$。它趋近 $0$ 却永远达不到，所以不存在有限的极小值点；拟合概率随 $\hat\eta\to\infty$ 趋近 $1$。
 
-Logistic regression hits the exact same wall whenever a hyperplane separates
-the two classes in the training set: the loss keeps decreasing as the weights
-scale up, driving them toward infinity. Adding a prior on the parameters
-(which we introduce at the end of this section) or using weight decay restores
-a finite optimum; Exercise
-:exref:`ex_mdl-maximum-likelihood-small-samples-boundary` in
-:numref:`sec_mdl-maximum_likelihood` works out the details.
+每当一个超平面能把训练集中的两类分开时，逻辑斯谛回归就会撞上完全相同的墙：随着权重按比例放大，损失持续下降，把权重推向无穷。给参数加先验（我们将在本节末尾引入）或使用权重衰减可以恢复有限的最优值；:numref:`sec_mdl-maximum_likelihood` 中的 Exercise
+:exref:`ex_mdl-maximum-likelihood-small-samples-boundary` 给出细节。
 
-When a minimizer does exist, it is unique whenever the negative log-likelihood
-is strictly convex. That holds if $\textrm{Cov}(T)$ is positive definite,
-meaning no nontrivial linear combination of the sufficient statistics is
-constant across the support. Such a parameterization is called *minimal*. The
-categorical distribution parameterized by all $K$ logits is not minimal: the
-$K$ one-hot coordinates always sum to one, so adding the same constant to
-every logit leaves all probabilities unchanged. As a result, its negative
-log-likelihood is flat along the direction $\mathbf 1$, and its minimizers
-form a line rather than a point. Deep learning libraries keep all $K$ logits
-anyway and exploit this shift invariance to subtract the largest logit before
-exponentiating for numerical stability (:numref:`sec_softmax_concise`).
+当极小值点确实存在时，只要负对数似然严格凸，它就是唯一的。这要求 $\textrm{Cov}(T)$ 正定，即充分统计量没有非平凡的线性组合在支撑集上恒为常数。这样的参数化称为*极小*（minimal）的。用全部 $K$ 个 logit 参数化的分类分布不是极小的：$K$ 个独热坐标之和恒为 $1$，所以给每个 logit 加同一个常数不改变任何概率。结果，其负对数似然沿方向 $\mathbf 1$ 是平坦的，其极小值点构成一条直线而非一点。深度学习库还是保留全部 $K$ 个 logit，并利用这种平移不变性在指数化前减去最大 logit 以保证数值稳定性（:numref:`sec_softmax_concise`）。
 
-### Generalized Linear Models
+### 广义线性模型
 :label:`subsec_mdl-glm`
 
-Supervised learning models predict a conditional distribution over a label $y$
-given an input $\mathbf x$. A *generalized linear model* chooses that
-distribution from an exponential family :eqref:`eq_mdl-exp_family` and lets
-the input enter through a linear map $\mathbf W^\top\mathbf x$ (folding any
-bias term into a constant feature). The cleanest choice sets this linear map
-directly equal to the natural parameter,
-$\boldsymbol\eta = \mathbf W^\top\mathbf x$, a pairing known as the
-*canonical link*. Writing
+监督学习模型预测给定输入 $\mathbf x$ 时标签 $y$ 的条件分布。*广义线性模型*（generalized linear model）从指数族 :eqref:`eq_mdl-exp_family` 中选取该分布，并让输入通过线性映射 $\mathbf W^\top\mathbf x$ 进入（把任何偏置项并入一个常数特征）。最干净的选择是让这个线性映射直接等于自然参数，
+$\boldsymbol\eta = \mathbf W^\top\mathbf x$，这一搭配称为*规范联系*（canonical link）。记
 $\boldsymbol\mu(\mathbf x) = \nabla A(\boldsymbol\eta) = \mathbb{E}[T(y)\mid\mathbf x]$
-for the model's predicted mean of the sufficient statistic, the negative
-log-likelihood of a single example is
-$A(\boldsymbol\eta) - \boldsymbol\eta^\top T(y) - \log h(y)$. By the moment
-property :eqref:`eq_mdl-exp_family_moment`, its gradient with respect to
-$\boldsymbol\eta$ is simply $\boldsymbol\mu(\mathbf x) - T(y)$. Applying the
-chain rule through $\boldsymbol\eta = \mathbf W^\top\mathbf x$ immediately
-gives
+为模型对充分统计量均值的预测，则单个样本的负对数似然是
+$A(\boldsymbol\eta) - \boldsymbol\eta^\top T(y) - \log h(y)$。由矩性质
+:eqref:`eq_mdl-exp_family_moment`，它关于 $\boldsymbol\eta$ 的梯度就是 $\boldsymbol\mu(\mathbf x) - T(y)$。通过 $\boldsymbol\eta = \mathbf W^\top\mathbf x$ 应用链式法则，立即得
 
 $$
 \nabla_{\mathbf W}\bigl(-\log p(y\mid\mathbf x)\bigr)
@@ -749,151 +470,79 @@ $$
 $$
 :eqlabel:`eq_mdl-glm-gradient`
 
-Whatever the exponential family, the gradient is always the input multiplied
-by the prediction error: predicted mean minus observed statistic. With the
-moment property in hand, the mystery from the opening of this section resolves
-in two lines. Moreover, the loss is convex in $\mathbf W$, since it composes
-the convex function $A$ with a linear function of $\mathbf W$ and adds a
-linear term. Note that this tidy gradient belongs specifically to the
-canonical link: the probit model in :numref:`subsec_mdl-softmax-origins` feeds
-the same linear score into a Gaussian CDF instead, and its gradient picks up
-an extra factor that varies with the prediction. Four familiar models arise
-simply by swapping the exponential family:
+无论哪个指数族，梯度永远是输入乘以预测误差：预测均值减观测统计量。有了矩性质，本节开头的谜团两行之内便可解开。此外，损失关于 $\mathbf W$ 是凸的，因为它把凸函数 $A$ 与 $\mathbf W$ 的线性函数复合，再加上一个线性项。注意这个整洁的梯度专属于规范联系：:numref:`subsec_mdl-softmax-origins` 中的 probit 模型把同样的线性分数喂进 Gaussian CDF，其梯度会多出一个随预测变化的因子。只需更换指数族，四个熟悉的模型便随之而来：
 
-| label $y$ | family | $T(y)$ | mean $\boldsymbol\mu(\mathbf x)$ | model |
+| 标签 $y$ | 分布族 | $T(y)$ | 均值 $\boldsymbol\mu(\mathbf x)$ | 模型 |
 |:--|:--|:--|:--|:--|
-| real number | Gaussian, variance 1 | $y$ | $\eta$ | linear regression |
-| yes or no | Bernoulli | $y \in \{0, 1\}$ | $\operatorname{sigmoid}(\eta)$ | logistic regression |
-| one of $K$ classes | categorical | one-hot $\mathbf y$ | $\mathrm{softmax}(\boldsymbol\eta)$ | softmax regression |
-| count | Poisson | $y$ | $e^{\eta}$ | Poisson regression |
+| 实数 | Gaussian，方差 $1$ | $y$ | $\eta$ | 线性回归 |
+| 是或否 | Bernoulli | $y \in \{0, 1\}$ | $\operatorname{sigmoid}(\eta)$ | 逻辑斯谛回归 |
+| $K$ 类之一 | categorical | 独热 $\mathbf y$ | $\mathrm{softmax}(\boldsymbol\eta)$ | softmax 回归 |
+| 计数 | Poisson | $y$ | $e^{\eta}$ | 泊松回归 |
 
-To see the rule on a less familiar label, consider a Poisson model for count
-data. If the model predicts a mean of $e^\eta=3$ for an input and the observed
-count is $y=5$, then the gradient of the loss with respect to $\eta$ is
-$3-5=-2$. A gradient descent step therefore increases $\eta$ and pushes the
-predicted mean upward toward $5$.
+在一个不那么熟悉的标签上看这条法则：考虑计数数据的泊松模型。如果模型对某个输入预测均值 $e^\eta=3$，而观测计数是 $y=5$，那么损失关于 $\eta$ 的梯度是
+$3-5=-2$。梯度下降的一步因此会增大 $\eta$，把预测均值向上推向 $5$。
 
-In the first row, fixing the Gaussian variance at $1$ puts the quadratic term
-$e^{-y^2/2}$ into the base measure $h(y)$, so the negative log-likelihood
-reduces to the squared loss of :numref:`sec_linear_regression` up to an
-additive constant. A deep neural network keeps this final layer intact (a
-linear map into natural parameters followed by the family's negative
-log-likelihood), while replacing the raw input $\mathbf x$ with learned
-representations. Although the overall loss is no longer convex in the network
-weights, its gradient with respect to the natural parameters at the output
-layer remains prediction minus observation :cite:`Bishop.2006`.
+第一行中，把 Gaussian 方差固定为 $1$ 会把二次项 $e^{-y^2/2}$ 放进基础测度 $h(y)$，于是负对数似然在相差一个加性常数的意义下化为 :numref:`sec_linear_regression` 的平方损失。深度神经网络保留这个最终层（一个进入自然参数的线性映射，后接该分布族的负对数似然），同时把原始输入 $\mathbf x$ 换成学到的表示。尽管总损失关于网络权重不再是凸的，它关于输出层自然参数的梯度仍然是预测减观测 :cite:`Bishop.2006`。
 
-## Origins of the Softmax
+## softmax 的起源
 :label:`subsec_mdl-softmax-origins`
 
-Throughout the main text, classifiers convert a vector of $K$ logits
-$\mathbf z$ into class probabilities using the *softmax*,
+在整个正文中，分类器都用 *softmax* 把 $K$ 个 logit 的向量 $\mathbf z$ 转换为类别概率，
 
 $$
 \mathrm{softmax}(\mathbf z)_k = \frac{e^{z_k}}{\sum_{j=1}^K e^{z_j}}, \qquad k=1,\dots,K.
 $$
 :eqlabel:`eq_mdl-exp_family_softmax`
 
-We just saw this map emerge from the categorical row of our exponential-family
-tables. It has obvious desirable properties: each probability increases with
-its own logit, and all probabilities are positive and sum to one. Yet many
-other maps share those properties; normalizing $\log(1+e^{z_k})$ instead of
-$e^{z_k}$, for instance, also produces positive probabilities that preserve
-the ranking of the logits. What sets the softmax apart is that logit
-differences are log-odds: $z_i-z_j=\log(p_i/p_j)$. Remarkably, three
-independent arguments from three different fields all converge on this exact
-formula: a model of noisy human choices, the Boltzmann distribution of
-statistical physics, and the exponential family. The third is the shortest and
-is the only one the rest of this section relies on.
+我们刚刚看到这个映射从指数族表格的分类分布一行中浮现。它具有显然合意的性质：每个概率随自己的 logit 增大，所有概率为正且和为 $1$。然而许多其他映射同样具有这些性质；比如，归一化 $\log(1+e^{z_k})$ 而不是 $e^{z_k}$，同样产生保持 logit 排序的正概率。把 softmax 区分开的是：logit 之差就是对数几率，$z_i-z_j=\log(p_i/p_j)$。令人惊叹的是，来自三个不同领域的三条独立论证都汇聚到这个精确的公式：带噪声的人类选择模型、统计物理的 Boltzmann 分布，以及指数族。第三条最短，也是本节其余部分唯一依赖的一条。
 
-### Noisy Choices and Gumbel Noise
+### 带噪声的选择与 Gumbel 噪声
 
-The first argument models how discrete labels are generated in the first
-place. Imagine a decision maker, such as a shopper choosing a product or an
-annotator labeling an image, who assigns each option $k$ an underlying score
-$z_k$ but makes occasional errors. A natural way to model noisy selection is to add
-independent random noise $\epsilon_k$ to every score and pick the option with
-the highest perturbed score:
+第一条论证对离散标签最初如何生成进行建模。想象一个决策者——比如挑选商品的购物者，或给图像打标签的标注者——给每个选项 $k$ 赋予一个潜在分数 $z_k$，但偶尔会出错。给每个分数加上独立的随机噪声 $\epsilon_k$ 并选取扰动后分数最高的选项，这是为带噪声的选择建模的自然方式：
 
 $$
 y = \operatorname*{argmax}_{k}\,(z_k+\epsilon_k).
 $$
 
-Under this model, the probability of class $k$ is the chance that option $k$
-wins the noisy contest, so its formula is determined by the distribution of
-the noise. Gaussian noise is the first thing most people try. With two options
-and $\epsilon_k\sim\mathcal N(0,s^2)$, option 1 wins whenever
-$\epsilon_2-\epsilon_1<z_1-z_2$. Because the difference
-$\epsilon_2-\epsilon_1$ is itself Gaussian with variance $2s^2$, the winning
-probability is
+在这个模型下，类别 $k$ 的概率就是选项 $k$ 赢得这场带噪声竞赛的机会，所以它的公式由噪声的分布决定。Gaussian 噪声是大多数人首先想到的。有两个选项且 $\epsilon_k\sim\mathcal N(0,s^2)$ 时，只要 $\epsilon_2-\epsilon_1<z_1-z_2$，选项 1 就获胜。因为差
+$\epsilon_2-\epsilon_1$ 本身是方差 $2s^2$ 的 Gaussian，获胜概率为
 
 $$
 P(y=1) = \Phi\Bigl(\frac{z_1-z_2}{\sqrt2\,s}\Bigr),
 $$
 
-where $\Phi$ denotes the standard Gaussian CDF (and $\phi$ its density). This
-is the *probit* model: the choice probability depends only on the score gap,
-measured in units of the noise scale.
+其中 $\Phi$ 表示标准 Gaussian CDF（$\phi$ 为其密度）。这就是 *probit* 模型：选择概率只依赖于以噪声尺度为单位的分数差距。
 
-Unfortunately, the probit model loses its closed form as soon as there are
-more than two options. The probability that option $k$ beats all $K-1$ rivals
-becomes an integral of a product of $K-1$ Gaussian CDFs, which has no
-elementary formula and would have to be integrated numerically, along with its
-gradient, for every training example at every step.
+遗憾的是，一旦选项超过两个，probit 模型就失去闭式。选项 $k$ 击败全部 $K-1$ 个对手的概率变成 $K-1$ 个 Gaussian CDF 乘积的积分，没有初等公式，对每个训练样本的每一步都得连同其梯度一起数值积分。
 
-Switching from Gaussian to Gumbel noise eliminates that integral completely.
-The standard *Gumbel* distribution has the CDF $G(x)=\exp(-e^{-x})$. It arises
-naturally in extreme-value theory as the limiting distribution of the
-suitably shifted and scaled maximum of many independent draws from an exponentially
-decaying tail, such as a Gaussian or exponential distribution
-:cite:`Gumbel.1954`, and :citet:`McFadden.1974` introduced it to model
-economic choice.
+把 Gaussian 噪声换成 Gumbel 噪声则完全消除了这个积分。标准 *Gumbel* 分布的 CDF 是 $G(x)=\exp(-e^{-x})$。它自然地出现在极值理论中：对许多独立抽取自指数衰减尾部（如 Gaussian 或指数分布）的样本，适当平移和缩放后的最大值的极限分布就是它
+:cite:`Gumbel.1954`；:citet:`McFadden.1974` 把它引入以建模经济选择。
 
-**Proposition (Gumbel noise gives the softmax).** *If
-$\epsilon_1,\dots,\epsilon_K$ are independent standard Gumbel random
-variables, then the noisy argmax follows the softmax distribution,*
+**命题（Gumbel 噪声给出 softmax）。***若
+$\epsilon_1,\dots,\epsilon_K$ 是独立的标准 Gumbel 随机变量，则带噪声的 argmax 服从 softmax 分布，*
 
 $$
 P\Bigl(\operatorname*{argmax}_j\,(z_j+\epsilon_j)=k\Bigr) = \frac{e^{z_k}}{\sum_{j=1}^K e^{z_j}} .
 $$
 
-**Proof.** Let $S=\sum_j e^{z_j}$. Each perturbed score $z_j+\epsilon_j$ has
-CDF $G(t-z_j)=\exp(-e^{z_j}e^{-t})$. Conditioned on option $k$ achieving a
-score of $t=z_k+\epsilon_k$, independence implies that all other $K-1$ options
-fall below $t$ with probability
-$\prod_{j\ne k}\exp(-e^{z_j}e^{-t})=\exp\bigl(-(S-e^{z_k})e^{-t}\bigr)$.
-Multiplying by the density $e^{z_k}e^{-t}\exp(-e^{z_k}e^{-t})$ of
-$t=z_k+\epsilon_k$, integrating over $t$, and substituting $v=e^{-t}$ yields
+**证明。**记 $S=\sum_j e^{z_j}$。每个扰动后的分数 $z_j+\epsilon_j$ 的 CDF 为 $G(t-z_j)=\exp(-e^{z_j}e^{-t})$。在选项 $k$ 取到分数 $t=z_k+\epsilon_k$ 的条件下，独立性意味着其余 $K-1$ 个选项都以概率
+$\prod_{j\ne k}\exp(-e^{z_j}e^{-t})=\exp\bigl(-(S-e^{z_k})e^{-t}\bigr)$
+落在 $t$ 之下。乘上 $t=z_k+\epsilon_k$ 的密度 $e^{z_k}e^{-t}\exp(-e^{z_k}e^{-t})$，对 $t$ 积分并代入 $v=e^{-t}$，得
 
 $$
 P(y=k) = \int_{-\infty}^{\infty} e^{z_k}e^{-t}\exp\bigl(-Se^{-t}\bigr)\,dt
 = e^{z_k}\int_0^{\infty} e^{-Sv}\,dv = \frac{e^{z_k}}{S} . \quad\blacksquare
 $$
 
-The calculation succeeds because a product of Gumbel CDFs is still a Gumbel
-CDF. Across all $K$ options, the maximum score satisfies
-$P\bigl(\max_j(z_j+\epsilon_j)\le t\bigr)=\exp(-Se^{-t})=G(t-\log S)$, meaning
-the winning score is simply a standard Gumbel variable shifted by the
-log-sum-exp $\log\sum_j e^{z_j}$. Viewed this way, log-sum-exp acts as a
-smooth maximum of the logits, and its gradient, the softmax, gives the
-probability that each option achieves that maximum. Exercise
-:exref:`ex_mdl-distributions-exponential-races` offers a second proof of the
-same identity using competing exponential waiting times.
+这个计算之所以成功，是因为 Gumbel CDF 的乘积仍是 Gumbel CDF。跨全部 $K$ 个选项，最大分数满足
+$P\bigl(\max_j(z_j+\epsilon_j)\le t\bigr)=\exp(-Se^{-t})=G(t-\log S)$，即获胜分数就是一个平移了 log-sum-exp $\log\sum_j e^{z_j}$ 的标准 Gumbel 变量。从这个角度看，log-sum-exp 充当 logits 的光滑最大值，而它的梯度（即 softmax）给出每个选项取得该最大值的概率。Exercise
+:exref:`ex_mdl-distributions-exponential-races` 用相互竞争的指数等待时间给出同一恒等式的第二种证明。
 
-Read in reverse, the proposition doubles as a sampling algorithm: to draw a
-category from $\mathrm{softmax}(\mathbf z)$, add independent standard Gumbel
-noise to each logit and take the argmax. This is the widely used *Gumbel-max
-trick*.
+倒过来读，这个命题同时是一个采样算法：要从 $\mathrm{softmax}(\mathbf z)$ 中抽取一个类别，给每个 logit 加上独立的标准 Gumbel 噪声再取 argmax。这就是广泛使用的 *Gumbel-max 技巧*。
 
-For the remainder of :numref:`subsec_mdl-softmax-origins`, we follow the main
-text and use $T$ to denote a temperature rather than a sufficient statistic.
-Because
-$\operatorname{argmax}_k(z_k+T\epsilon_k)=\operatorname{argmax}_k(z_k/T+\epsilon_k)$
-for any $T>0$, scaling the Gumbel noise by $T$ samples from
-$\mathrm{softmax}(\mathbf z/T)$: noisier decisions correspond to higher
-temperatures. Let us test the Gumbel-max trick directly by drawing $10^5$
-choices over four logits at $T=1$ and $T=2$ and comparing the empirical win
-rates against the exact softmax probabilities.
+在 :numref:`subsec_mdl-softmax-origins` 的剩余部分，我们效仿正文，用 $T$ 表示温度而非充分统计量。因为对任意 $T>0$ 有
+$\operatorname{argmax}_k(z_k+T\epsilon_k)=\operatorname{argmax}_k(z_k/T+\epsilon_k)$，
+把 Gumbel 噪声按 $T$ 缩放相当于从 $\mathrm{softmax}(\mathbf z/T)$ 采样：噪声越大的决策对应越高的温度。让我们直接测试 Gumbel-max 技巧：在 $T=1$ 和 $T=2$ 下对四个 logits 抽取 $10^5$ 次选择，把经验获胜率与精确的 softmax 概率比较。
 
 ```{.python .input #mdl-exponential-family-noisy-choices-and-gumbel-noise}
 z = np.array([2.0, 1.0, 0.1, -1.0])                      # four logits
@@ -908,112 +557,56 @@ for T in (1.0, 2.0):                                      # noise scale = temper
           f'  max diff {np.abs(freq - softmax(z / T)).max():.3f}')
 ```
 
-The empirical frequencies agree with $\mathrm{softmax}(\mathbf z/T)$ to within
-a few thousandths, right at the Monte Carlo noise floor for $10^5$ draws.
-Doubling the noise scale flattens the win rates in the exact same way as
-halving the logits.
+经验频率与 $\mathrm{softmax}(\mathbf z/T)$ 在千分之几的误差内一致，恰好在 $10^5$ 次抽取的 Monte Carlo 噪声底上。把噪声尺度加倍使获胜率变平的方式，与把 logits 减半的方式完全相同。
 
-With two options, the difference of two independent standard Gumbel random
-variables follows the logistic distribution, whose CDF is
-$\operatorname{sigmoid}(x)=1/(1+e^{-x})$, so this *logit* model yields
-$P(y=1)=\operatorname{sigmoid}(z_1-z_2)$. Because the sigmoid closely tracks a
-rescaled Gaussian CDF ($|\operatorname{sigmoid}(1.7x)-\Phi(x)|<0.01$ for all
-$x$), fitted probit and logit models produce nearly identical probabilities on
-ordinary examples. Where they diverge is in the tails: on a confidently
-mislabeled outlier, the logit loss grows only linearly in the score difference,
-whereas the probit loss grows quadratically, allowing outliers to pull a
-probit fit much harder (Exercise :exref:`ex_mdl-distributions-probit-logit`).
+两个选项时，两个独立标准 Gumbel 随机变量之差服从逻辑斯谛分布，其 CDF 为
+$\operatorname{sigmoid}(x)=1/(1+e^{-x})$，所以这个 *logit* 模型给出
+$P(y=1)=\operatorname{sigmoid}(z_1-z_2)$。因为 sigmoid 与缩放后的 Gaussian CDF 十分接近（对所有 $x$ 有
+$|\operatorname{sigmoid}(1.7x)-\Phi(x)|<0.01$），拟合出的 probit 与 logit 模型在普通样本上给出几乎相同的概率。它们的分歧在尾部：在一个被自信地错标的离群点上，logit 损失关于分数差只线性增长，而 probit 损失按平方增长，这使得离群点对 probit 拟合的拉扯强得多（Exercise :exref:`ex_mdl-distributions-probit-logit`）。
 
-### Temperature and the Boltzmann Distribution
+### 温度与 Boltzmann 分布
 
-The second argument comes from statistical physics, where the exact same
-exponential law governs energy states. A physical system in thermal
-equilibrium at temperature $T$, such as a molecule in a gas, occupies a state
-$k$ of energy $E_k$ with probability
+第二条论证来自统计物理，其中完全相同的指数规律支配着能态。温度 $T$ 下处于热平衡的物理系统——比如气体中的一个分子——以概率
 
 $$
 p_k = \frac{\exp\bigl(-E_k/(k_{\mathrm B}T)\bigr)}{\sum_j \exp\bigl(-E_j/(k_{\mathrm B}T)\bigr)},
 $$
 
-where $k_{\mathrm B}$ is Boltzmann's constant. Lower-energy states are more
-probable, and the temperature $T$ controls how sharply probability
-concentrates on them. Boltzmann discovered this distribution for gas
-molecules, and :citet:`Gibbs.1902` built statistical mechanics upon it. If we
-measure temperature in energy units (setting $k_{\mathrm B}=1$) and identify
-energies with negative logits ($E_k=-z_k$), the Boltzmann law becomes
-$\mathrm{softmax}(\mathbf z/T)$. In this language, a logit is a negative
-energy, and the most likely class is simply the lowest-energy state.
+占据能量为 $E_k$ 的状态 $k$，其中 $k_{\mathrm B}$ 是 Boltzmann 常数。能量越低的状态越可能出现，温度 $T$ 控制概率向它们集中的锐利程度。Boltzmann 为气体分子发现了这个分布，:citet:`Gibbs.1902` 在其上建立了统计力学。如果我们用能量单位度量温度（取 $k_{\mathrm B}=1$）并把能量等同于负 logit（$E_k=-z_k$），Boltzmann 定律就变成
+$\mathrm{softmax}(\mathbf z/T)$。在这种语言里，logit 是负能量，最可能的类别就是能量最低的状态。
 
-Our maximum-entropy proposition derives the same formula without invoking
-physics at all. A physicist fixes the mean energy and assumes nothing else; in
-classification, the analogous constraint fixes the average logit
-$\sum_k p_k z_k$. Take the $K$ classes as outcomes with $h\equiv1$ and treat
-the logit $z_k$ as the statistic. Among all distributions on the $K$ classes
-achieving a prescribed average logit (strictly between the smallest and
-largest entries of $\mathbf z$), the maximum-entropy distribution is
-$p_k\propto e^{\eta z_k}$. Whenever the target average exceeds the unweighted
-mean of the logits, $\eta>0$, and setting $T=1/\eta$ recovers
-$\mathrm{softmax}(\mathbf z/T)$. As $T$ cools from $\infty$ down to $0$, the
-average logit rises smoothly from the mean of the logits to their maximum. For
-the logits $\mathbf z=(2,1,0.1,-1)$ in our simulation, the standard softmax
-($T=1$) achieves an average logit of $1.49$, sitting between the unweighted mean
-$0.525$ and the maximum $2$.
+我们的最大熵命题在不借助任何物理的情况下推导出同一个公式。物理学家固定平均能量并不作其他假设；在分类中，类似的约束固定平均 logit
+$\sum_k p_k z_k$。于是：
 
-### The Categorical as an Exponential Family
+### 作为指数族的分类分布
 
-The third argument is the one we already uncovered earlier in this section.
-Encoding a class label as a one-hot vector $\mathbf y$, the categorical
-distribution is $P(\mathbf y)=\exp\bigl(\mathbf z^\top\mathbf y-A(\mathbf z)\bigr)$
-with log-partition function $A(\mathbf z)=\log\sum_k e^{z_k}$, an exponential
-family whose natural parameters are the logits. By the moment property, its
-mean is $\nabla A(\mathbf z)=\mathrm{softmax}(\mathbf z)=\mathbb{E}[\mathbf y]$.
-Its negative log-likelihood is automatically convex in $\mathbf z$, and by
-:eqref:`eq_mdl-glm-gradient`, its gradient is simply
-$\mathrm{softmax}(\mathbf z)-\mathbf y$.
+第三条论证正是本节前文已经揭开的。把类别标签编码为独热向量 $\mathbf y$，分类分布就是 $P(\mathbf y)=\exp\bigl(\mathbf z^\top\mathbf y-A(\mathbf z)\bigr)$，其对数配分函数为 $A(\mathbf z)=\log\sum_k e^{z_k}$，这是一个以 logits 为自然参数的指数族。由矩性质，其均值为 $\nabla A(\mathbf z)=\mathrm{softmax}(\mathbf z)=\mathbb{E}[\mathbf y]$。它的负对数似然关于 $\mathbf z$ 自动是凸的，且由
+:eqref:`eq_mdl-glm-gradient`，其梯度就是
+$\mathrm{softmax}(\mathbf z)-\mathbf y$。
 
-All three arguments arrive at the same function, yet each illuminates a
-different facet of it: noisy choices give us an exact sampler, the Boltzmann
-distribution explains temperature scaling, and the exponential family hands us
-a convex loss and its effortless gradient.
+三条论证抵达同一个函数，却各自照亮它不同的侧面：带噪声的选择给了我们一个精确的采样器，Boltzmann 分布解释了温度缩放，而指数族递给我们一个凸损失及其轻松得到的梯度。
 
-## Conjugate Priors
+## 共轭先验
 
-Maximum likelihood compresses 9 heads in 13 flips into a single number,
-$9/13$. A point estimate alone cannot tell us how confident to be in it:
-9 heads in 13 flips and 900 heads in 1300 flips produce the exact same ratio.
-Representing our knowledge as a probability distribution over the coin's bias
-captures that uncertainty directly, and ideally it should absorb each new flip
-through a simple update rather than starting from scratch.
+极大似然把 13 次投掷中的 9 次正面压缩成一个数字 $9/13$。仅有点估计无法告诉我们对它该有多自信：13 次中 9 次正面与 1300 次中 900 次正面给出完全相同的比值。把我们的知识表示为硬币偏差上的一个概率分布，可以直接捕捉这种不确定性，而且理想情况下，它应当通过简单的更新吸收每次新的投掷，而不是从头再来。
 
-From here on, we treat the bias itself as an unknown random quantity and
-denote it by $\theta$, matching the notation of the upcoming sections. A
-distribution over $\theta$ before seeing the data is a *prior*. Bayes' rule
-multiplies the prior by the likelihood and normalizes the result,
-$p(\theta\mid x)\propto p(\theta)\,P(x\mid\theta)$, producing the *posterior*.
-A prior is *conjugate* to a likelihood when the posterior belongs to the very
-same family of distributions as the prior, so that observing data merely
-updates its parameters.
+从现在起，我们把偏差本身当作未知的随机量，记作 $\theta$，与随后几节的记号一致。看到数据之前 $\theta$ 上的分布是*先验*（prior）。贝叶斯法则把先验乘以似然并归一化，
+$p(\theta\mid x)\propto p(\theta)\,P(x\mid\theta)$，产生*后验*（posterior）。当后验与先验属于同一个分布族时，先验对该似然是*共轭*的，此时观测数据只是更新其参数。
 
-### The Beta Prior on a Coin
+### 硬币的 Beta 先验
 
-A prior on a coin's bias must be a density supported on $[0,1]$. Viewed as a
-function of $\theta$, the likelihood of $x$ heads in $n$ flips is
-$\theta^x(1-\theta)^{n-x}$, so a prior with the same algebraic form combines
-with it simply by adding exponents. Its normalizing constant uses the Gamma
-function $\Gamma(z)=\int_0^\infty t^{z-1}e^{-t}\,dt$ from
-:numref:`sec_mdl-distributions`, which generalizes the factorial via
-$\Gamma(z+1)=z\,\Gamma(z)$ and $\Gamma(n+1)=n!$. The *Beta* distribution with
-parameters $a,b>0$ has the density
+硬币偏差的先验必须是 $[0,1]$ 上的密度。作为 $\theta$ 的函数，$n$ 次投掷中 $x$ 次正面的似然是
+$\theta^x(1-\theta)^{n-x}$，所以具有相同代数形式的先验只需把指数相加即可与之结合。其归一化常数用到 :numref:`sec_mdl-distributions` 中的 Gamma 函数
+$\Gamma(z)=\int_0^\infty t^{z-1}e^{-t}\,dt$，它经由
+$\Gamma(z+1)=z\,\Gamma(z)$ 和 $\Gamma(n+1)=n!$ 推广了阶乘。参数为 $a,b>0$ 的 *Beta* 分布密度为
 
 $$
 \mathrm{Beta}(\theta\mid a,b) = \frac{\theta^{a-1}(1-\theta)^{b-1}}{B(a,b)}, \qquad 0\le\theta\le1,
 $$
 :eqlabel:`eq_mdl-beta_pdf`
 
-where the normalizer $B(a,b)=\int_0^1\theta^{a-1}(1-\theta)^{b-1}d\theta$
-equals $\Gamma(a)\Gamma(b)/\Gamma(a+b)$. The mean follows effortlessly from
-this normalizer, since multiplying the density by $\theta$ simply increments
-$a$ by one:
+其中归一化常数 $B(a,b)=\int_0^1\theta^{a-1}(1-\theta)^{b-1}d\theta$
+等于 $\Gamma(a)\Gamma(b)/\Gamma(a+b)$。均值从这个归一化常数轻松可得，因为密度乘以 $\theta$ 只是把 $a$ 增一：
 
 $$
 \mathbb{E}[\theta]
@@ -1022,19 +615,16 @@ $$
 = \frac{a}{a+b},
 $$
 
-where we used $\Gamma(a+1)=a\,\Gamma(a)$ and
-$\Gamma(a+b+1)=(a+b)\Gamma(a+b)$ to cancel the Gamma factors. Applying the
-same trick twice yields the variance; writing $m=a/(a+b)$ for the mean,
+这里用了 $\Gamma(a+1)=a\,\Gamma(a)$ 与
+$\Gamma(a+b+1)=(a+b)\Gamma(a+b)$ 来消去 Gamma 因子。同一技巧用两次即得方差；记均值为 $m=a/(a+b)$，
 
 $$
 \textrm{Var}(\theta) = \frac{ab}{(a+b)^2(a+b+1)} = \frac{m(1-m)}{a+b+1}.
 $$
 
-Larger values of $a+b$ concentrate the density more tightly around its mean,
-while $a=b=1$ gives the flat uniform density on $[0,1]$.
+$a+b$ 越大，密度在其均值附近越紧；而 $a=b=1$ 给出 $[0,1]$ 上的平坦均匀密度。
 
-Now suppose we observe $x$ heads in $n$ flips. Multiplying the prior by the
-likelihood adds the exponents directly,
+现在假设我们观测到 $n$ 次投掷中 $x$ 次正面。把先验乘以似然直接把指数相加，
 
 $$
 \underbrace{\theta^{a-1}(1-\theta)^{b-1}}_{\text{prior}}\cdot
@@ -1042,67 +632,39 @@ $$
 = \theta^{(a+x)-1}(1-\theta)^{(b+n-x)-1},
 $$
 
-which, once normalized, is again a Beta density with parameters shifted by the
-observed counts:
+归一化之后，又是一个参数被观测计数平移过的 Beta 密度：
 
 $$
 \theta \mid x \;\sim\; \mathrm{Beta}\bigl(a+x,\ b+n-x\bigr).
 $$
 :eqlabel:`eq_mdl-beta_posterior`
 
-This update has a clean *pseudo-count* interpretation: $a$ and $b$ act as
-prior counts of heads and tails, and seeing $x$ heads and $n-x$ tails simply
-adds them to the tally. The posterior mean,
+这个更新有一个干净的*伪计数*（pseudo-count）解释：$a$ 和 $b$ 充当正面和反面的先验计数，看到 $x$ 次正面和 $n-x$ 次反面只是把它们加进计数。后验均值
 
 $$
 \mathbb{E}[\theta\mid x] = \frac{a+x}{a+b+n},
 $$
 
-is the fraction of heads after folding in those pseudo-counts. It sits between
-the prior mean $a/(a+b)$ and the maximum-likelihood estimate $x/n$, converging
-to $x/n$ as $n$ grows large.
+就是把伪计数折算进来之后的正面比例。它位于先验均值 $a/(a+b)$ 与极大似然估计 $x/n$ 之间，并在 $n$ 变大时收敛到 $x/n$。
 
-Be careful about one subtle distinction: how many flips the prior is worth
-depends on which summary you compute. When both posterior parameters exceed
-$1$, the posterior mode is $(a+x-1)/(a+b+n-2)$, so the prior contributes
-$a-1$ heads and $b-1$ tails to the mode. To keep the convention clear once
-and for all: *$a$ and $b$ are the pseudo-counts of the posterior mean, whereas
-$a-1$ and $b-1$ are those of the posterior mode*. Under the uniform prior
-$\mathrm{Beta}(1,1)$, the mean includes one imagined head and one imagined
-tail, while the mode includes none.
+要小心一个微妙的区别：先验值多少次投掷，取决于你计算哪个摘要。当后验两个参数都超过 $1$ 时，后验众数是 $(a+x-1)/(a+b+n-2)$，所以先验对众数贡献 $a-1$ 次正面和 $b-1$ 次反面。为把约定一次讲清：*$a$ 和 $b$ 是后验均值的伪计数，而 $a-1$ 和 $b-1$ 是后验众数的伪计数*。在均匀先验
+$\mathrm{Beta}(1,1)$ 下，均值包含一次假想的正面和一次假想的反面，而众数不包含。
 
-Returning to our chapter's coin with the uniform prior, 9 heads in 13 flips
-update $\mathrm{Beta}(1,1)$ to $\mathrm{Beta}(10,5)$. Its posterior mean is
-$10/15=2/3$, a classic formula known as *Laplace's rule of succession*,
-$(x+1)/(n+2)$ :cite:`Laplace.1814`. Its mode $9/13$ coincides with the
-maximum-likelihood estimate, and its standard deviation is
-$\sqrt{(2/3)(1/3)/16}\approx0.118$.
+回到本章的硬币与均匀先验：13 次投掷中 9 次正面把 $\mathrm{Beta}(1,1)$ 更新为 $\mathrm{Beta}(10,5)$。其后验均值是
+$10/15=2/3$，这就是经典公式*拉普拉斯继承法则*（Laplace's rule of succession）
+$(x+1)/(n+2)$ :cite:`Laplace.1814`。其众数 $9/13$ 与极大似然估计一致，标准差为
+$\sqrt{(2/3)(1/3)/16}\approx0.118$。
 
-If we instead see 90 heads in 130 flips, the posterior sharpens to
-$\mathrm{Beta}(91,41)$, with mean $0.689$ and standard deviation $0.040$.
-Collecting ten times as many flips shrinks the standard deviation by a factor
-of $2.9\approx\sqrt{133/16}$: posterior uncertainty narrows at the $1/\sqrt n$
-rate, the same scaling we will see for standard errors in
-:numref:`sec_mdl-statistics`.
+如果我们改为看到 130 次投掷中 90 次正面，后验收紧为 $\mathrm{Beta}(91,41)$，均值 $0.689$，标准差 $0.040$。多收集十倍的投掷把标准差缩小约 $2.9\approx\sqrt{133/16}$ 倍：后验不确定性以 $1/\sqrt n$ 的速率收窄，与我们在
+:numref:`sec_mdl-statistics` 中将看到的标准误的缩放规律相同。
 
-What probability should we assign to the next flip landing heads? Given
-$\theta$, that probability is $\theta$; averaging over our posterior beliefs
-yields
-$P(\text{heads}\mid x)=\int_0^1\theta\,p(\theta\mid x)\,d\theta=\mathbb{E}[\theta\mid x]$.
-For our coin, that predictive probability is $2/3$: Laplace's rule directly
-gives the probability of the next head.
+下一次投掷正面朝上的概率是多少？给定 $\theta$，该概率是 $\theta$；对我们的后验信念取平均得
+$P(\text{heads}\mid x)=\int_0^1\theta\,p(\theta\mid x)\,d\theta=\mathbb{E}[\theta\mid x]$。
+对这枚硬币，预测概率是 $2/3$：拉普拉斯法则直接给出下一次正面的概率。
 
-Conjugacy saved us from computing the normalizing integral in Bayes' rule.
-What if our prior is not conjugate? In one dimension, we can simply evaluate
-the product of prior and likelihood on a fine grid of $\theta$ values and
-normalize the sum. Consider a Gaussian prior on the natural parameter,
-$\eta\sim\mathcal N(0,1)$, the same kind of prior that
-:numref:`sec_mdl-bayesian-computation` places on logistic-regression weights.
-It expresses a belief that the coin is probably near fair, and it is not
-conjugate to the Bernoulli likelihood: by a change of variables, its density
-in $\theta$ is $\phi(\eta)/\bigl(\theta(1-\theta)\bigr)$, where $\phi$ is the
-standard Gaussian density, which is not a Beta density. Let us compute the
-posterior under both priors on the same grid and compare their summaries.
+共轭性使我们免于在贝叶斯法则中计算归一化积分。如果先验不是共轭的呢？在一维情形，我们可以直接在 $\theta$ 的细网格上求先验与似然的乘积并归一化其和。考虑自然参数上的 Gaussian 先验，
+$\eta\sim\mathcal N(0,1)$，这正是 :numref:`sec_mdl-bayesian-computation`
+加在逻辑斯谛回归权重上的那类先验。它表达了“硬币可能接近公平”的信念，但它与伯努利似然不共轭：经变量替换，它在 $\theta$ 中的密度是 $\phi(\eta)/\bigl(\theta(1-\theta)\bigr)$，其中 $\phi$ 是标准 Gaussian 密度，这不是 Beta 密度。让我们在同一网格上计算两个先验下的后验并比较其摘要。
 
 ```{.python .input #distributions-conjugate}
 x, n = 9, 13                                     # 9 heads in 13 flips
@@ -1119,45 +681,33 @@ for name, prior in priors.items():
           f'mode {theta[post.argmax()]:.3f}')
 ```
 
-Under the uniform prior, the grid recovers the exact moments of
-$\mathrm{Beta}(10,5)$: mean $0.667$, standard deviation $0.118$, and mode
-$9/13\approx0.692$. Placing a Gaussian prior on the log-odds pulls the
-posterior closer to a fair coin, lowering the mean to $0.644$, the mode to
-$0.665$, and the standard deviation slightly to $0.111$. A grid handles the
-non-conjugate prior just as easily as the conjugate one, but only because
-$\theta$ is scalar; :numref:`sec_mdl-bayesian-computation` develops methods
-that scale to high-dimensional parameter vectors.
-:numref:`fig_mdl-prob-beta-posterior` visualizes how the Beta posterior
-sharpens as flips accumulate.
+在均匀先验下，网格复现了 $\mathrm{Beta}(10,5)$ 的精确矩：均值 $0.667$，标准差 $0.118$，众数
+$9/13\approx0.692$。对数几率上的 Gaussian 先验把后验拉近公平的硬币：均值降到 $0.644$，众数降到 $0.665$，标准差略降到 $0.111$。网格处理非共轭先验与处理共轭先验同样轻松，但这只因 $\theta$ 是标量；:numref:`sec_mdl-bayesian-computation` 发展了能扩展到高维参数向量的方法。
+:numref:`fig_mdl-prob-beta-posterior` 可视化了 Beta 后验随投掷累积而收紧的过程。
 
-![Bayesian updating of a coin's bias $\theta$. Left: the flat $\mathrm{Beta}(1,1)$ prior. Middle: the $\mathrm{Beta}(10,5)$ posterior after 9 heads in 13 flips of a coin with true bias $\theta^\ast=0.7$ (dashed), with mean $2/3$ and standard deviation $0.12$. Right: the $\mathrm{Beta}(91,41)$ posterior after 130 flips, with standard deviation $0.04$. Each update adds observed heads and tails to the pseudo-counts, and the posterior width shrinks like $1/\sqrt{n}$.](../img/mdl-prob-beta-posterior.svg)
+![硬币偏差 $\theta$ 的贝叶斯更新。左：平坦的 $\mathrm{Beta}(1,1)$ 先验。中：真实偏差 $\theta^\ast=0.7$（虚线）的硬币投掷 13 次得 9 次正面后的 $\mathrm{Beta}(10,5)$ 后验，均值 $2/3$，标准差 $0.12$。右：130 次投掷后的 $\mathrm{Beta}(91,41)$ 后验，标准差 $0.04$。每次更新把观测到的正面与反面加进伪计数，后验宽度以 $1/\sqrt{n}$ 收缩。](../img/mdl-prob-beta-posterior.svg)
 :label:`fig_mdl-prob-beta-posterior`
 
-### Conjugacy for Every Exponential Family
+### 每个指数族的共轭性
 
-At first glance, the Beta update looks like a lucky algebraic coincidence. In
-fact, it is a universal property of exponential families: every exponential
-family admits a conjugate prior, and updating it always amounts to adding the
-sufficient statistics.
+乍一看，Beta 更新像是幸运的代数巧合。事实上，它是指数族的普遍性质：每个指数族都有共轭先验，而更新它永远等价于把充分统计量加上。
 
-**Proposition (conjugate prior).** *Consider a likelihood
-:eqref:`eq_mdl-exp_family` and the prior on its natural parameters*
+**命题（共轭先验）。***考虑似然
+:eqref:`eq_mdl-exp_family` 及其自然参数上的先验*
 
 $$
 p(\boldsymbol\eta) \propto \exp\bigl(\boldsymbol\nu^\top\boldsymbol\eta - \kappa\,A(\boldsymbol\eta)\bigr),
 $$
 :eqlabel:`eq_mdl-exp_family_conjugate`
 
-*where $\boldsymbol\nu\in\mathbb R^d$ and $\kappa\in\mathbb R$ are chosen so
-that the density is normalizable. After $n$ independent observations
-$\mathbf x_1,\dots,\mathbf x_n$, the posterior retains the exact same form,
-with $\boldsymbol\nu$ updated to $\boldsymbol\nu+\sum_i T(\mathbf x_i)$ and
-$\kappa$ updated to $\kappa+n$.*
+*其中 $\boldsymbol\nu\in\mathbb R^d$ 与 $\kappa\in\mathbb R$ 的选取使密度可归一化。在 $n$ 个独立观测
+$\mathbf x_1,\dots,\mathbf x_n$ 之后，后验保持完全相同的形式，
+$\boldsymbol\nu$ 更新为 $\boldsymbol\nu+\sum_i T(\mathbf x_i)$，
+$\kappa$ 更新为 $\kappa+n$。*
 
-**Proof.** Dropping factors that do not depend on $\boldsymbol\eta$, the
-likelihood contributes
-$\exp\bigl(\boldsymbol\eta^\top\sum_i T(\mathbf x_i)-nA(\boldsymbol\eta)\bigr)$.
-Multiplying it by the prior combines the exponents in a single line:
+**证明。**舍弃与 $\boldsymbol\eta$ 无关的因子，似然贡献
+$\exp\bigl(\boldsymbol\eta^\top\sum_i T(\mathbf x_i)-nA(\boldsymbol\eta)\bigr)$。
+与先验相乘，把指数在一行内合并：
 
 $$
 e^{\boldsymbol\nu^\top\boldsymbol\eta-\kappa A(\boldsymbol\eta)}\cdot
@@ -1165,251 +715,148 @@ e^{\boldsymbol\eta^\top\sum_iT(\mathbf x_i)-nA(\boldsymbol\eta)}
 = e^{(\boldsymbol\nu+\sum_iT(\mathbf x_i))^\top\boldsymbol\eta-(\kappa+n)A(\boldsymbol\eta)} .
 $$
 
-Normalizing this product gives the posterior, which therefore belongs to the
-same family with the updated parameters $\boldsymbol\nu+\sum_i T(\mathbf x_i)$
-and $\kappa+n$. $\blacksquare$
+把这个乘积归一化即得后验，因此后验属于同一族，参数更新为 $\boldsymbol\nu+\sum_i T(\mathbf x_i)$
+与 $\kappa+n$。$\blacksquare$
 
-The prior's parameters $\boldsymbol\nu$ and $\kappa$, called
-*hyperparameters*, behave like *pseudo-data*: $\boldsymbol\nu$ acts as a prior
-sum of sufficient statistics and $\kappa$ as a prior sample size
-:cite:`Bishop.2006`. For the Bernoulli coin, this prior is written in terms of
-the logit $\eta=\log\frac{\theta}{1-\theta}$; changing variables from $\eta$
-to $\theta$ transforms it into $\mathrm{Beta}(\nu,\kappa-\nu)$, and the
-general update $\nu\to\nu+x$, $\kappa\to\kappa+n$ reproduces the Beta update
-$a\to a+x$, $b\to b+n-x$. Exercise
-:exref:`ex_mdl-distributions-conjugate-recipe` works through this change of
-variables, including its Jacobian.
+先验的参数 $\boldsymbol\nu$ 与 $\kappa$ 称为*超参数*（hyperparameters），其行为如同*伪数据*：$\boldsymbol\nu$ 充当充分统计量的先验和，$\kappa$ 充当先验样本量
+:cite:`Bishop.2006`。对伯努利硬币，这个先验以 logit $\eta=\log\frac{\theta}{1-\theta}$ 写出；从 $\eta$ 换元到 $\theta$ 把它变成 $\mathrm{Beta}(\nu,\kappa-\nu)$，而一般更新 $\nu\to\nu+x$、$\kappa\to\kappa+n$ 复现了 Beta 更新
+$a\to a+x$、$b\to b+n-x$。Exercise
+:exref:`ex_mdl-distributions-conjugate-recipe` 完整演算这一变量替换，包括其雅可比行列式。
 
-### Gamma–Poisson and Dirichlet–Multinomial
+### Gamma–Poisson 与 Dirichlet–Multinomial
 :label:`subsec_mdl-other-conjugate-pairs`
 
-Two more widely used conjugate pairs follow the same pattern, one for event
-rates and one for categorical probabilities over words or classes. Viewed as a
-function of the rate $\lambda$, the likelihood of $n$ Poisson counts
-$x_1,\dots,x_n$ is proportional to $\lambda^{\sum_i x_i}e^{-n\lambda}$. The
-matching conjugate prior is the *Gamma* distribution with shape $a>0$ and rate
-$b>0$, whose density is
-$\mathrm{Gamma}(\lambda\mid a,b)=\frac{b^a}{\Gamma(a)}\lambda^{a-1}e^{-b\lambda}$
-for $\lambda>0$ (with mean $a/b$). Multiplying prior and likelihood yields the
-posterior $\mathrm{Gamma}\bigl(a+\sum_i x_i,\ b+n\bigr)$, so the prior
-encodes $a$ imagined events spread across $b$ imagined time periods. Exercise
-:exref:`ex_mdl-distributions-conjugate-recipe` derives this pair directly from
-the general proposition.
+另外两个广泛使用的共轭对遵循同一模式，一个用于事件发生率，一个用于词或类别上的分类概率。作为速率 $\lambda$ 的函数，$n$ 个泊松计数 $x_1,\dots,x_n$ 的似然正比于 $\lambda^{\sum_i x_i}e^{-n\lambda}$。与之匹配的共轭先验是形状 $a>0$、速率 $b>0$ 的 *Gamma* 分布，其密度为
+$\mathrm{Gamma}(\lambda\mid a,b)=\frac{b^a}{\Gamma(a)}\lambda^{a-1}e^{-b\lambda}$（$\lambda>0$，均值 $a/b$）。先验与似然相乘得后验
+$\mathrm{Gamma}\bigl(a+\sum_i x_i,\ b+n\bigr)$，所以先验编码了铺在 $b$ 个假想时间周期上的 $a$ 个假想事件。Exercise
+:exref:`ex_mdl-distributions-conjugate-recipe` 直接从一般命题推导出这一对。
 
-To generalize the Beta prior from two outcomes to $K$ categories, we use the
-*Dirichlet* distribution, a density over probability vectors $\mathbf p$ with
-$p_k\ge0$ and $\sum_k p_k=1$. With concentration parameters $a_k>0$, its
-density is
+要把 Beta 先验从两个结果推广到 $K$ 个类别，我们使用 *Dirichlet* 分布，它是概率向量 $\mathbf p$（满足 $p_k\ge0$、$\sum_k p_k=1$）上的密度。取集中参数 $a_k>0$，其密度为
 
 $$
 \mathrm{Dir}(\mathbf p\mid\mathbf a)=\frac{\Gamma(\sum_ka_k)}{\prod_k\Gamma(a_k)}\prod_{k=1}^K p_k^{a_k-1},
 $$
 
-which has mean $\mathbb{E}[p_k]=a_k/\sum_j a_j$ and reduces to the Beta
-distribution when $K=2$. Observing category counts $x_1,\dots,x_K$ gives a
-likelihood proportional to $\prod_k p_k^{x_k}$, so the posterior is
-$\mathrm{Dir}(\mathbf a+\mathbf x)$: each category's observed count is added
-to its pseudo-count.
+其均值为 $\mathbb{E}[p_k]=a_k/\sum_j a_j$，并在 $K=2$ 时退化为 Beta 分布。观测到类别计数 $x_1,\dots,x_K$ 给出正比于 $\prod_k p_k^{x_k}$ 的似然，所以后验是
+$\mathrm{Dir}(\mathbf a+\mathbf x)$：每个类别的观测计数被加到其伪计数上。
 
-To see why this matters in practice, suppose a three-word vocabulary produces
-the counts $(3,0,1)$. The maximum-likelihood estimate $(0.75,0,0.25)$ assigns
-probability zero to the unseen second word, which would make any future
-document containing that word seem impossible. Placing a uniform prior
-$\mathrm{Dir}(1,1,1)$ on $\mathbf p$ yields the posterior
-$\mathrm{Dir}(4,1,2)$, whose mean is
-$(4/7,1/7,2/7)\approx(0.571,0.143,0.286)$. Adding one to every count before
-normalizing, known as *add-one smoothing*, is simply the posterior mean under
-this Dirichlet prior; the Naive Bayes classifier in
-:numref:`sec_mdl-naive_bayes` uses the two-class case.
+为看清这在实践中的意义，假设一个三词词表产生计数 $(3,0,1)$。极大似然估计 $(0.75,0,0.25)$ 给未见过的第二个词赋零概率，这会让任何将来包含该词的文档显得不可能。在 $\mathbf p$ 上加均匀先验
+$\mathrm{Dir}(1,1,1)$ 得后验 $\mathrm{Dir}(4,1,2)$，其均值为
+$(4/7,1/7,2/7)\approx(0.571,0.143,0.286)$。归一化前给每个计数加一，即所谓的*加一平滑*（add-one smoothing），正是这个 Dirichlet 先验下的后验均值；:numref:`sec_mdl-naive_bayes` 中的朴素贝叶斯分类器用的是两类情形。
 
-Closed-form posteriors are the exception rather than the rule: outside
-conjugate pairs, Bayesian inference requires numerical approximation
-(:numref:`sec_mdl-bayesian-computation`). Before tackling that, however, we
-need an answer to a more basic question about point estimates. From 13 flips
-we obtained $9/13$, a single number without an error bar: how far might $9/13$
-be from the true bias, and does a coin with 11 heads in 13 flips really differ
-from one with 9? :numref:`sec_mdl-statistics` takes up these questions.
+闭式后验是例外而非常规：在共轭对之外，贝叶斯推断需要数值近似
+（:numref:`sec_mdl-bayesian-computation`）。不过在着手它之前，我们需要先回答一个关于点估计的更基本的问题。从 13 次投掷我们得到 $9/13$，一个没有误差条的数字：$9/13$ 距真实偏差可能有多远，13 次中 11 次正面的硬币与 9 次正面的真的不同吗？:numref:`sec_mdl-statistics` 将处理这些问题。
 
-## Summary
+## 小结
 
-Nearly every distribution in our catalogue shares the exponential-family form
-$h(\mathbf x)\exp(\boldsymbol\eta^\top T(\mathbf x)-A(\boldsymbol\eta))$,
-where data and parameters interact solely through the inner product
-$\boldsymbol\eta^\top T(\mathbf x)$, and maximizing entropy under fixed
-average statistics produces this exact form. Differentiating the
-log-partition function $A$ generates moments: $\nabla A$ is the mean of $T$
-and $\nabla^2 A$ is its covariance, which immediately proves that $A$ is
-convex. Consequently, maximum likelihood is a convex optimization problem
-that matches the model's expected sufficient statistics to their sample
-averages, admitting a finite solution whenever that sample average is
-attainable. Pairing an exponential family with its canonical link yields a
-generalized linear model whose gradient is always input times prediction minus
-observation, unifying linear, logistic, softmax, and Poisson regression while
-explaining why non-canonical links such as the probit behave differently. The
-softmax emerges as the mean map of the categorical family (as well as from
-Gumbel noise and the Boltzmann distribution). Finally, every exponential
-family admits a conjugate prior updated simply by adding sufficient
-statistics; for a coin, $\mathrm{Beta}(a,b)$ contributes $a$ and $b$
-pseudo-counts to the posterior mean and $a-1$ and $b-1$ to the mode.
+目录中几乎每个分布都具有指数族形式
+$h(\mathbf x)\exp(\boldsymbol\eta^\top T(\mathbf x)-A(\boldsymbol\eta))$，
+其中数据与参数只通过内积
+$\boldsymbol\eta^\top T(\mathbf x)$ 相互作用，而在固定平均统计量的约束下最大化熵恰好产生这个形式。对对数配分函数 $A$ 求导生成矩：$\nabla A$ 是 $T$ 的均值，$\nabla^2 A$ 是其协方差，这立即证明 $A$ 是凸的。因此，极大似然是一个把模型的期望充分统计量匹配到其样本均值的凸优化问题，只要该样本均值可达到就存在有限解。把指数族与其规范联系配对，得到一个梯度永远是输入乘以（预测减观测）的广义线性模型，统一了线性、逻辑斯谛、softmax 与泊松回归，同时解释了为什么 probit 这类非规范联系表现不同。softmax 作为分类分布族的均值映射浮现（也来自 Gumbel 噪声与 Boltzmann 分布）。最后，每个指数族都有共轭先验，更新它只需把充分统计量加上；对硬币，$\mathrm{Beta}(a,b)$ 为后验均值贡献 $a$ 和 $b$ 个伪计数，为众数贡献 $a-1$ 和 $b-1$ 个。
 
-## Exercises
+## 习题
 
-1. **Exponential races.** Let $X_1,\dots,X_m$ be independent with
-   $X_i\sim\mathrm{Exp}(\lambda_i)$, for example the waiting times for the next
-   event in $m$ independent event streams.
-    1. Show that $\min_i X_i\sim\mathrm{Exp}\bigl(\sum_i\lambda_i\bigr)$.
-    1. Show that the $j$-th stream fires first with probability
-       $P\bigl(X_j=\min_i X_i\bigr)=\lambda_j/\sum_i\lambda_i$.
-    1. Let $V_1,\dots,V_K$ be independent $\mathrm{Exp}(1)$ variables and let
-       $\mathbf z\in\mathbb R^K$ be a vector of logits. Use (b) to show that
-       $\operatorname{argmax}_k\,(z_k-\log V_k)$ is distributed according to
-       the softmax probabilities :eqref:`eq_mdl-exp_family_softmax`. Because
-       $-\log V_k$ has the standard Gumbel distribution, this is a second
-       proof that Gumbel noise gives the softmax.
+1. **指数赛跑。**设 $X_1,\dots,X_m$ 相互独立且 $X_i\sim\mathrm{Exp}(\lambda_i)$，例如 $m$ 条独立事件流中下一次事件的等待时间。
+    1. 证明 $\min_i X_i\sim\mathrm{Exp}\bigl(\sum_i\lambda_i\bigr)$。
+    1. 证明第 $j$ 条流最先触发的概率为
+       $P\bigl(X_j=\min_i X_i\bigr)=\lambda_j/\sum_i\lambda_i$。
+    1. 设 $V_1,\dots,V_K$ 是独立的 $\mathrm{Exp}(1)$ 变量，$\mathbf z\in\mathbb R^K$ 是 logits 向量。利用 (b) 证明
+       $\operatorname{argmax}_k\,(z_k-\log V_k)$ 按 softmax 概率 :eqref:`eq_mdl-exp_family_softmax` 分布。因为
+       $-\log V_k$ 服从标准 Gumbel 分布，这是“Gumbel 噪声给出 softmax”的第二种证明。
    :exlabel:`ex_mdl-distributions-exponential-races`
 
-1. **Maximum entropy on the integers.** Consider distributions
-   $(p_0,p_1,p_2,\dots)$ on $\{0,1,2,\dots\}$ with a fixed mean $m>0$.
-    1. Maximize the Shannon entropy $H[p]=-\sum_k p_k\log p_k$ subject to
-       $\sum_k p_k=1$ and $\sum_k k\,p_k=m$, using Lagrange multipliers
-       (:numref:`subsec_mdl-lagrange-multipliers`). Show that the stationary
-       point is a geometric distribution $p_k=(1-r)\,r^k$, and express $r$
-       through $m$.
-    1. Repeat the derivation for the entropy relative to $h(k)=1/k!$,
-       $H_h[p]=-\sum_k p_k\log\bigl(p_k/h(k)\bigr)$, and show that the
-       stationary point is $\mathrm{Poisson}(m)$.
-    1. At $m=4$, compute the Shannon entropy of both distributions
-       numerically. Which one is larger, and why must it be? Compare
-       $P(X\ge15)$ under the two distributions. Which assumption about large
-       counts does the choice of base measure encode?
-    1. A stationary point of a Lagrangian need not be a maximum. Use the
-       maximum-entropy proposition to prove that the two distributions of
-       (a) and (b) are the global maximizers, by exhibiting each as a member
-       of an exponential family whose mean equals $m$.
+1. **整数上的最大熵。**考虑 $\{0,1,2,\dots\}$ 上均值为固定 $m>0$ 的分布
+   $(p_0,p_1,p_2,\dots)$。
+    1. 用拉格朗日乘子
+       （:numref:`subsec_mdl-lagrange-multipliers`）在约束
+       $\sum_k p_k=1$ 与 $\sum_k k\,p_k=m$ 下最大化 Shannon 熵 $H[p]=-\sum_k p_k\log p_k$。证明驻点是几何分布 $p_k=(1-r)\,r^k$，并用 $m$ 表示 $r$。
+    1. 对相对于 $h(k)=1/k!$ 的熵
+       $H_h[p]=-\sum_k p_k\log\bigl(p_k/h(k)\bigr)$ 重复该推导，证明驻点是 $\mathrm{Poisson}(m)$。
+    1. 在 $m=4$ 处数值计算两个分布的 Shannon 熵。哪个更大？为什么必然如此？比较两个分布下的
+       $P(X\ge15)$。基础测度的选择对大计数编码了哪种假设？
+    1. 拉格朗日函数的驻点未必是最大值。用最大熵命题证明 (a) 与 (b) 的两个分布是全局最大化子，方法是把每一个表示为其均值等于 $m$ 的指数族成员。
    :exlabel:`ex_mdl-distributions-max-entropy-integers`
 
-1. **Moments from the log-partition.** The moment property
-   :eqref:`eq_mdl-exp_family_moment` and its second-order form
-   $\nabla^2A=\textrm{Cov}(T)$ turn moment calculations into
-   differentiation.
-    1. For the Poisson, $A(\eta)=e^\eta$. Derive the mean and the variance
-       from $A$. Which property of the function $A$ makes them equal?
-    1. For the Gaussian, the natural parameters are $\eta_1=\mu/\sigma^2$
-       and $\eta_2=-1/(2\sigma^2)$. Show that
-       $A=-\eta_1^2/(4\eta_2)-\frac12\log(-2\eta_2)$, and differentiate it to
-       recover $\mathbb{E}[x]$, $\mathbb{E}[x^2]$, $\textrm{Var}(x)$ and
-       $\textrm{Cov}(x,x^2)$.
-    1. The Laplace distribution with a fixed location $\mu$ and scale $b$ has
-       the sufficient statistic $T(x)=|x-\mu|$. Write it in the form
-       :eqref:`eq_mdl-exp_family`, and use $A$ to compute
-       $\mathbb{E}\,|x-\mu|$ and $\textrm{Var}|x-\mu|$. Check the result
-       against the Laplace variance $2b^2$.
-    1. For $n$ Gaussian observations, write the two moment-matching
-       equations $\nabla A(\hat{\boldsymbol\eta})=\bar T$ and solve them for
-       $\hat\mu$ and $\hat\sigma^2$. What happens for $n=1$? Relate your
-       answer to the condition that $\bar T$ be an attainable mean.
+1. **来自对数配分函数的矩。**矩性质
+   :eqref:`eq_mdl-exp_family_moment` 及其二阶形式
+   $\nabla^2A=\textrm{Cov}(T)$ 把矩的计算化为求导。
+    1. 对泊松分布，$A(\eta)=e^\eta$。从 $A$ 推出均值和方差。$A$ 的哪个性质使二者相等？
+    1. 对 Gaussian，自然参数是 $\eta_1=\mu/\sigma^2$
+       与 $\eta_2=-1/(2\sigma^2)$。证明
+       $A=-\eta_1^2/(4\eta_2)-\frac12\log(-2\eta_2)$，并对其求导以恢复
+       $\mathbb{E}[x]$、$\mathbb{E}[x^2]$、$\textrm{Var}(x)$ 与
+       $\textrm{Cov}(x,x^2)$。
+    1. 位置 $\mu$ 固定、尺度为 $b$ 的拉普拉斯分布有充分统计量 $T(x)=|x-\mu|$。把它写成
+       :eqref:`eq_mdl-exp_family` 的形式，并用 $A$ 计算
+       $\mathbb{E}\,|x-\mu|$ 与 $\textrm{Var}|x-\mu|$。把结果与拉普拉斯方差 $2b^2$ 核对。
+    1. 对 $n$ 个 Gaussian 观测，写出两个矩匹配方程
+       $\nabla A(\hat{\boldsymbol\eta})=\bar T$，并解出 $\hat\mu$ 与 $\hat\sigma^2$。$n=1$ 时会怎样？把你的答案与“$\bar T$ 必须是可达到的均值”这一条件联系起来。
    :exlabel:`ex_mdl-distributions-log-partition-moments`
 
-1. [code] **Probit and logit.** For two classes with the score difference
-   $m=z_1-z_2$, the logit model gives $P(y=1)=\operatorname{sigmoid}(m)$ and
-   the probit model with noise scale $s$ gives
-   $P(y=1)=\Phi\bigl(m/(\sqrt2\,s)\bigr)$.
-    1. Show that the difference of two independent standard Gumbel variables
-       has the CDF $\operatorname{sigmoid}(x)$. The standard Gumbel
-       distribution has variance $\pi^2/6$. Find the scale $c$ for which the
-       distribution with CDF $\operatorname{sigmoid}(cx)$ has variance 1,
-       like the standard Gaussian.
-    1. Find numerically the scale $c$ that minimizes
-       $\max_x|\operatorname{sigmoid}(cx)-\Phi(x)|$, and the value of this
-       maximum. Why is this scale smaller than the one of (a)?
-    1. An example of class 2 lies on the wrong side of the decision
-       boundary, with $m>0$. Show that its negative log-likelihood
-       $-\log\operatorname{sigmoid}(-m)$ under the logit model lies between
-       $m$ and $m+e^{-m}$, and that its derivative with respect to $m$ is
-       less than 1. Use the bounds
-       $\frac{x}{1+x^2}\,\phi(x)\le1-\Phi(x)\le\frac{\phi(x)}{x}$ for $x>0$ to
-       show that its negative log-likelihood
-       $-\log\Phi\bigl(-m/(\sqrt2\,s)\bigr)$ under the probit model grows like
-       $m^2/(4s^2)$, and that its derivative grows linearly in $m$.
-    1. Draw 100 inputs $x\sim\mathcal N(1,1)$ of class 1 and 100 inputs
-       $x\sim\mathcal N(-1,1)$ of class 2, and let $m=wx+b$. Fit $(w,b)$ by
-       maximum likelihood under both models. Then add three examples at
-       $x=6$ labeled as class 2, and fit again. For each model, compute the
-       ratio of the slope $w$ with these mislabeled examples to the slope
-       without them, and explain the difference between the models with (c).
-       Compute $\log\Phi$ with a numerically stable routine such as
-       `scipy.special.log_ndtr`.
+1. [code] **Probit 与 logit。**对分数差为
+   $m=z_1-z_2$ 的两个类别，logit 模型给出 $P(y=1)=\operatorname{sigmoid}(m)$，而噪声尺度为 $s$ 的 probit 模型给出
+   $P(y=1)=\Phi\bigl(m/(\sqrt2\,s)\bigr)$。
+    1. 证明两个独立标准 Gumbel 变量之差的 CDF 为 $\operatorname{sigmoid}(x)$。标准 Gumbel
+       分布的方差为 $\pi^2/6$。求使 CDF 为 $\operatorname{sigmoid}(cx)$ 的分布方差为 $1$（与标准 Gaussian 相同）的尺度 $c$。
+    1. 数值求出最小化
+       $\max_x|\operatorname{sigmoid}(cx)-\Phi(x)|$ 的尺度 $c$，以及这个最大值的取值。为什么这个尺度比 (a) 的小？
+    1. 一个类别 2 的样本落在决策边界的错误一侧，$m>0$。证明在 logit 模型下其负对数似然
+       $-\log\operatorname{sigmoid}(-m)$ 位于
+       $m$ 与 $m+e^{-m}$ 之间，且它关于 $m$ 的导数小于 1。利用界
+       $\frac{x}{1+x^2}\,\phi(x)\le1-\Phi(x)\le\frac{\phi(x)}{x}$（$x>0$）
+       证明在 probit 模型下其负对数似然
+       $-\log\Phi\bigl(-m/(\sqrt2\,s)\bigr)$ 按
+       $m^2/(4s^2)$ 增长，且其导数关于 $m$ 线性增长。
+    1. 抽取类别 1 的 100 个输入 $x\sim\mathcal N(1,1)$ 和类别 2 的 100 个输入
+       $x\sim\mathcal N(-1,1)$，并令 $m=wx+b$。在两个模型下用极大似然拟合 $(w,b)$。然后加入三个标为类别 2 的样本
+       $x=6$，再拟合一次。对每个模型，计算带有这些错标样本时的斜率 $w$ 与不带它们时的斜率之比，并结合 (c) 解释两个模型的差别。
+       用数值稳定的例程（如
+       `scipy.special.log_ndtr`）计算 $\log\Phi$。
    :exlabel:`ex_mdl-distributions-probit-logit`
 
-1. **Minimal categorical family.** ● Code a categorical outcome as a one-hot
-   vector $\mathbf x\in\{0,1\}^K$ with class probabilities
-   $\mathbf p=\mathrm{softmax}(\mathbf z)$, written as an exponential family
-   with $T(\mathbf x)=\mathbf x$, natural parameters $\mathbf z$ and
-   $A(\mathbf z)=\log\sum_ke^{z_k}$.
-    1. Compute $\nabla^2 A(\mathbf z)$ and show that it equals the
-       covariance $\operatorname{diag}(\mathbf p)-\mathbf p\mathbf p^\top$
-       of the one-hot vector $\mathbf x$. Every one-hot vector satisfies
-       $\mathbf x\mathbf x^\top=\operatorname{diag}(\mathbf x)$. Show that
-       $\nabla^2A(\mathbf z)\,\mathbf 1=\mathbf 0$, and that the gradient of
-       the negative log-likelihood of a dataset is orthogonal to $\mathbf 1$
-       at every $\mathbf z$. Gradient descent with a small step size runs on
-       the logits from a starting point $\mathbf z_0$, and every class
-       occurs in the data. Which function of $\mathbf z$ does gradient
-       descent never change? Which of the minimizers does it therefore
-       approach?
-    1. Fix $z_K=0$. This gives a minimal representation with
-       $\boldsymbol\eta=(z_1,\dots,z_{K-1})$ and
-       $T(\mathbf x)=(x_1,\dots,x_{K-1})$. Show that $\nabla^2A(\boldsymbol\eta)$
-       is positive definite whenever every $p_k>0$. Given class counts
-       $n_1,\dots,n_K$, solve the moment-matching condition
-       $\nabla A(\hat{\boldsymbol\eta})=\bar T$ for the maximum-likelihood
-       $\hat{\boldsymbol\eta}$. What happens when some class has $n_k=0$?
+1. **极小分类族。** ● 把类别结果编码为独热向量 $\mathbf x\in\{0,1\}^K$，类别概率
+   $\mathbf p=\mathrm{softmax}(\mathbf z)$，写成指数族
+   $T(\mathbf x)=\mathbf x$、自然参数 $\mathbf z$、
+   $A(\mathbf z)=\log\sum_ke^{z_k}$。
+    1. 计算 $\nabla^2 A(\mathbf z)$，证明它等于独热向量 $\mathbf x$ 的协方差
+       $\operatorname{diag}(\mathbf p)-\mathbf p\mathbf p^\top$。每个独热向量满足
+       $\mathbf x\mathbf x^\top=\operatorname{diag}(\mathbf x)$。证明
+       $\nabla^2A(\mathbf z)\,\mathbf 1=\mathbf 0$，且数据集负对数似然的梯度在每个 $\mathbf z$ 处都与 $\mathbf 1$ 正交。小步长的梯度下降从起点 $\mathbf z_0$ 出发在 logits 上运行，且每个类别都在数据中出现。梯度下降永远不会改变 $\mathbf z$ 的哪个函数？因此它会逼近哪个极小值点？
+    1. 固定 $z_K=0$。这给出一个极小表示，其中
+       $\boldsymbol\eta=(z_1,\dots,z_{K-1})$、
+       $T(\mathbf x)=(x_1,\dots,x_{K-1})$。证明只要每个 $p_k>0$，$\nabla^2A(\boldsymbol\eta)$
+       就正定。给定类别计数
+       $n_1,\dots,n_K$，解矩匹配条件
+       $\nabla A(\hat{\boldsymbol\eta})=\bar T$ 求极大似然的
+       $\hat{\boldsymbol\eta}$。当某个类别 $n_k=0$ 时会怎样？
    :exlabel:`ex_mdl-distributions-minimal-categorical`
 
-1. [code] **Poisson regression.** ● A generalized linear model for counts
-   makes the natural parameter of a Poisson an affine function of the
-   features: $y_i\mid\mathbf x_i\sim\mathrm{Poisson}(e^{\eta_i})$ with
-   $\eta_i=\mathbf w^\top\mathbf x_i+b$.
-    1. Use the negative log-likelihood :eqref:`eq_mdl-exp_family_nll` to
-       write the loss as a function of $(\mathbf w,b)$, and compute its
-       gradient and Hessian. Show that the loss is convex. Which equations
-       does a zero gradient impose on the fitted means
-       $\hat m_i=e^{\hat\eta_i}$?
-    1. Generate $n=1000$ examples with $\mathbf x_i\sim\mathcal N(\mathbf 0,\mathbf I_2)$,
-       $\mathbf w=(-0.3,1.0)$ and $b=0.5$. Starting from zero, fit
-       $\mathbf u=(\mathbf w,b)$ with Newton's method, which repeats
-       the step $\mathbf u\leftarrow\mathbf u-\bigl(\nabla^2L(\mathbf u)\bigr)^{-1}\nabla L(\mathbf u)$
-       for the loss $L$, and check the equations of (a) at the solution.
-    1. Multiply each rate by an independent $g_i\sim\mathrm{Gamma}(1,1)$,
-       which has mean $1$, so that the counts become overdispersed while their
-       conditional means stay $e^{\eta_i}$. Fit the Poisson model to $200$
-       such datasets and to $200$ datasets without the multiplier. Compare
-       the mean and the standard deviation of the estimates across datasets.
-       Explain the behavior of the mean with the equations of (a).
+1. [code] **泊松回归。** ● 计数的广义线性模型把泊松的自然参数取为特征的仿射函数：$y_i\mid\mathbf x_i\sim\mathrm{Poisson}(e^{\eta_i})$，其中
+   $\eta_i=\mathbf w^\top\mathbf x_i+b$。
+    1. 用负对数似然 :eqref:`eq_mdl-exp_family_nll` 把损失写成 $(\mathbf w,b)$ 的函数，并计算其梯度和 Hessian。证明损失是凸的。零梯度对拟合均值
+       $\hat m_i=e^{\hat\eta_i}$ 施加了哪些方程？
+    1. 生成 $n=1000$ 个样本，$\mathbf x_i\sim\mathcal N(\mathbf 0,\mathbf I_2)$、
+       $\mathbf w=(-0.3,1.0)$、$b=0.5$。从零出发，用牛顿法拟合
+       $\mathbf u=(\mathbf w,b)$——即对损失 $L$ 重复步
+       $\mathbf u\leftarrow\mathbf u-\bigl(\nabla^2L(\mathbf u)\bigr)^{-1}\nabla L(\mathbf u)$——并在解处核对 (a) 的方程。
+    1. 把每个速率乘以一个独立的 $g_i\sim\mathrm{Gamma}(1,1)$（均值为 $1$），使计数变得过散，而其条件均值保持 $e^{\eta_i}$。把泊松模型分别拟合到 $200$
+       个这样的数据集和 $200$ 个不带乘子的数据集。比较各数据集间估计的均值和标准差，并用 (a) 的方程解释均值的这种行为。
    :exlabel:`ex_mdl-distributions-poisson-regression`
 
-1. **Conjugate priors from natural parameters.** ● For a scalar natural
-   parameter $\eta$, the conjugate prior
-   :eqref:`eq_mdl-exp_family_conjugate` reads
-   $p(\eta)\propto\exp\bigl(\nu\,\eta-\kappa\,A(\eta)\bigr)$, and $n$
-   observations update it by $\nu\to\nu+\sum_i T(x_i)$ and
-   $\kappa\to\kappa+n$.
-    1. For the Poisson, $\eta=\log\lambda$ and $A(\eta)=e^\eta$. Change
-       variables from $\eta$ to $\lambda$, including the Jacobian, and show
-       that the prior on $\lambda$ is a Gamma distribution. Identify its shape
-       and rate, and check that the update reproduces the Gamma posterior
-       of :numref:`subsec_mdl-other-conjugate-pairs`.
-    1. For the Bernoulli, $\eta=\log\frac{\theta}{1-\theta}$ and
-       $A(\eta)=\log(1+e^\eta)$. Show that the prior on $\theta$ is
-       $\mathrm{Beta}(\nu,\kappa-\nu)$, and find the values of $(\nu,\kappa)$
-       for which it is normalizable.
-    1. Take the flat prior on the logit, $\nu=\kappa=0$. Which density on
-       $\theta$ does it induce, and is that density normalizable? After $x$
-       heads in $n$ flips, when is the posterior normalizable, and what is
-       its mean? Compare it with the mean of the posterior
-       :eqref:`eq_mdl-beta_posterior` under the uniform prior
-       $\mathrm{Beta}(1,1)$ on $\theta$. What does the comparison say about
-       the phrase "a flat prior"?
+1. **来自自然参数的共轭先验。** ● 对标量自然参数 $\eta$，共轭先验
+   :eqref:`eq_mdl-exp_family_conjugate` 读作
+   $p(\eta)\propto\exp\bigl(\nu\,\eta-\kappa\,A(\eta)\bigr)$，而 $n$
+   个观测通过 $\nu\to\nu+\sum_i T(x_i)$ 与
+   $\kappa\to\kappa+n$ 更新它。
+    1. 对泊松分布，$\eta=\log\lambda$、$A(\eta)=e^\eta$。从 $\eta$
+       换元到 $\lambda$（包括雅可比行列式），证明 $\lambda$ 上的先验是 Gamma 分布。指出其形状与速率，并核对该更新复现
+       :numref:`subsec_mdl-other-conjugate-pairs` 的 Gamma 后验。
+    1. 对伯努利，$\eta=\log\frac{\theta}{1-\theta}$、
+       $A(\eta)=\log(1+e^\eta)$。证明 $\theta$ 上的先验是
+       $\mathrm{Beta}(\nu,\kappa-\nu)$，并求出使其可归一化的 $(\nu,\kappa)$ 取值。
+    1. 取 logit 上的平坦先验 $\nu=\kappa=0$。它在 $\theta$ 上诱导哪个密度？该密度可归一化吗？在 $n$ 次投掷 $x$ 次正面之后，后验何时可归一化？其均值是多少？把它与 $\theta$ 上均匀先验
+       $\mathrm{Beta}(1,1)$ 下 :eqref:`eq_mdl-beta_posterior`
+       的后验均值比较。这个比较对“平坦先验”这一说法说明了什么？
    :exlabel:`ex_mdl-distributions-conjugate-recipe`
 
 [Discussions](https://d2l.discourse.group/t/36862)
@@ -1420,19 +867,19 @@ pseudo-counts to the posterior mean and $a-1$ and $b-1$ to the mode.
 ::: {.cover}
 [Dive into Deep Learning · §36.4]{.kicker}
 
-The Exponential Family: Sufficient Statistics, Cumulants, Maximum Entropy, and Conjugacy<br>**canonical form $h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$ · maximum entropy · $\nabla A = \mathbb{E}[T]$ & $\nabla^2 A = \mathrm{Cov}(T)$ · GLMs · softmax origins · conjugate priors**
+指数族：充分统计量、累积量、最大熵与共轭性<br>**规范形式 $h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$ · 最大熵 · $\nabla A = \mathbb{E}[T]$ 与 $\nabla^2 A = \mathrm{Cov}(T)$ · GLM · softmax 起源 · 共轭先验**
 :::
 :::
 
-::: {.slide title="Four Regressions, Four Losses, One Gradient"}
+::: {.slide title="四个回归、四个损失、一个梯度"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\nabla_{\mathbf{W}} \mathcal{L} = \mathbf{x}\bigl(\text{prediction} - \text{observation}\bigr)^\top$$
 
-- **One universal training rule:** Linear, logistic, softmax, and Poisson regression all share the exact same gradient formula because their target distributions belong to the **exponential family**.
-- **Four payoffs of canonical form:** Cumulant derivatives ($\nabla A = \mathbb{E}[T]$, $\nabla^2 A = \mathrm{Cov}(T)$), convex moment-matching MLE, maximum entropy, and additive conjugate priors.
+- **一条普适的训练规则：**线性、逻辑斯谛、softmax 与泊松回归都共享完全相同的梯度公式，因为它们的目标分布都属于**指数族**。
+- **规范形式的四个回报：**累积量导数（$\nabla A = \mathbb{E}[T]$、$\nabla^2 A = \mathrm{Cov}(T)$）、凸的矩匹配 MLE、最大熵，以及加性共轭先验。
 :::
 
 ::: {.col .fig}
@@ -1441,15 +888,15 @@ $$\nabla_{\mathbf{W}} \mathcal{L} = \mathbf{x}\bigl(\text{prediction} - \text{ob
 :::
 :::
 
-::: {.slide title="Rewriting the Bernoulli Into Exponential Form"}
+::: {.slide title="把伯努利改写成指数形式"}
 [How Log-Odds and Softplus Emerge]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\log P(X = x) = x\underbrace{\log\frac{p}{1 - p}}_{\eta} - \underbrace{\log(1 + e^\eta)}_{A(\eta)}$$
 
-- **Natural parameter (logit):** $\eta = \log\frac{p}{1-p} \in \mathbb{R}$, inverted by the logistic sigmoid $p = \mathrm{sigmoid}(\eta) = (1 + e^{-\eta})^{-1}$.
-- **Log-partition (softplus):** $A(\eta) = -\log(1-p) = \log(1 + e^\eta)$ normalizes $P(X = x) = \exp(\eta x - A(\eta))$.
+- **自然参数（logit）：**$\eta = \log\frac{p}{1-p} \in \mathbb{R}$，由逻辑斯谛 sigmoid $p = \mathrm{sigmoid}(\eta) = (1 + e^{-\eta})^{-1}$ 逆转。
+- **对数配分函数（softplus）：**$A(\eta) = -\log(1-p) = \log(1 + e^\eta)$ 使 $P(X = x) = \exp(\eta x - A(\eta))$ 归一化。
 :::
 
 ::: {.col .fig}
@@ -1458,15 +905,15 @@ $$\log P(X = x) = x\underbrace{\log\frac{p}{1 - p}}_{\eta} - \underbrace{\log(1 
 :::
 :::
 
-::: {.slide title="The Canonical Exponential Family"}
+::: {.slide title="规范的指数族"}
 [General Definition & Sufficient Statistics]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\,\exp\bigl(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta})\bigr)$$
 
-- **Four building blocks:** Parameter-free base measure $h(\mathbf{x}) \ge 0$, sufficient statistic $T(\mathbf{x}) \in \mathbb{R}^d$, natural parameter $\boldsymbol{\eta} \in \mathbb{R}^d$, and log-partition normalizer $A(\boldsymbol{\eta}) = \log \int h(\mathbf{x})e^{\boldsymbol{\eta}^\top T(\mathbf{x})}\,d\mathbf{x}$.
-- **Why $T(\mathbf{x})$ is sufficient:** Across $n$ i.i.d. draws, $\boldsymbol{\eta}$ interacts with the dataset solely through the fixed-size sum $\sum_{i=1}^n T(\mathbf{x}_i)$.
+- **四个构件：**无参数的基础测度 $h(\mathbf{x}) \ge 0$、充分统计量 $T(\mathbf{x}) \in \mathbb{R}^d$、自然参数 $\boldsymbol{\eta} \in \mathbb{R}^d$，以及对数配分归一化常数 $A(\boldsymbol{\eta}) = \log \int h(\mathbf{x})e^{\boldsymbol{\eta}^\top T(\mathbf{x})}\,d\mathbf{x}$。
+- **为什么 $T(\mathbf{x})$ 是充分的：**对 $n$ 个 i.i.d. 样本，$\boldsymbol{\eta}$ 仅通过固定规模的和 $\sum_{i=1}^n T(\mathbf{x}_i)$ 与数据集相互作用。
 :::
 
 ::: {.col .fig}
@@ -1475,29 +922,29 @@ $$p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\,\exp\bigl(\boldsymbol{\e
 :::
 :::
 
-::: {.slide title="Catalog of Exponential Family Members"}
+::: {.slide title="指数族成员目录"}
 [Unifying Discrete and Continuous Distributions]{.kicker}
 
-Every row below writes $p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$:
+下表每一行都写的是 $p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$：
 
-| Distribution | Base Measure $h(\mathbf{x})$ | Sufficient Statistic $T(\mathbf{x})$ | Natural Parameter $\boldsymbol{\eta}$ | Log-Partition $A(\boldsymbol{\eta})$ |
+| 分布 | 基础测度 $h(\mathbf{x})$ | 充分统计量 $T(\mathbf{x})$ | 自然参数 $\boldsymbol{\eta}$ | 对数配分 $A(\boldsymbol{\eta})$ |
 | :--- | :--- | :--- | :--- | :--- |
 | **$\mathrm{Bernoulli}(p)$** | $1$ | $x \in \{0, 1\}$ | $\log\frac{p}{1-p}$ | $\log(1 + e^\eta)$ |
-| **$\mathrm{Binomial}(n, p)$** ($n$ fixed) | $\binom{n}{x}$ | $x \in \{0, \dots, n\}$ | $\log\frac{p}{1-p}$ | $n\log(1 + e^\eta)$ |
+| **$\mathrm{Binomial}(n, p)$**（$n$ 固定） | $\binom{n}{x}$ | $x \in \{0, \dots, n\}$ | $\log\frac{p}{1-p}$ | $n\log(1 + e^\eta)$ |
 | **$\mathrm{Poisson}(\lambda)$** | $1/k!$ | $k \in \{0, 1, \dots\}$ | $\log \lambda$ | $e^\eta$ |
-| **$\mathrm{Categorical}(\mathbf{p})$** | $1$ | One-hot $\mathbf{y} \in \{0, 1\}^K$ | Logits $\mathbf{z} \in \mathbb{R}^K$ | $\log \sum_{k=1}^K e^{z_k}$ |
+| **$\mathrm{Categorical}(\mathbf{p})$** | $1$ | 独热 $\mathbf{y} \in \{0, 1\}^K$ | Logits $\mathbf{z} \in \mathbb{R}^K$ | $\log \sum_{k=1}^K e^{z_k}$ |
 | **$\mathrm{Exp}(\lambda)$** | $\mathbf{1}_{x \ge 0}$ | $x$ | $-\lambda < 0$ | $-\log(-\eta)$ |
 | **$\mathcal{N}(\mu, \sigma^2)$** | $1/\sqrt{2\pi}$ | $(x,\ x^2)^\top$ | $\left(\frac{\mu}{\sigma^2},\ -\frac{1}{2\sigma^2}\right)^\top$ | $-\frac{\eta_1^2}{4\eta_2} - \frac{1}{2}\log(-2\eta_2)$ |
-| **$\mathrm{Laplace}(\mu, b)$** ($\mu$ fixed) | $1$ | $\|x - \mu\|$ | $-1/b < 0$ | $\log(-2/\eta)$ |
+| **$\mathrm{Laplace}(\mu, b)$**（$\mu$ 固定） | $1$ | $\|x - \mu\|$ | $-1/b < 0$ | $\log(-2/\eta)$ |
 :::
 
-::: {.slide title="What Lies Outside the Exponential Family?"}
+::: {.slide title="什么在指数族之外？"}
 [Moving Support & Heavy-Tailed Non-Convexity]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Moving support ($\mathrm{Unif}(0, \theta)$):** Because the support $[0, \theta]$ depends on $\theta$, the MLE is the sample extreme $\hat{\theta}_{\mathrm{MLE}} = \max_i x_i$ rather than a moment-matching average.
-- **Algebraic heavy tails (Student's $t_\nu(\mu)$):** The product $\prod_{i=1}^n \bigl(1 + (x_i-\mu)^2/\nu\bigr)^{-(\nu+1)/2}$ has no fixed-size sufficient statistic (Pitman–Koopman–Darmois theorem), making its NLL **non-convex** with multiple local minima.
+- **移动的支撑集（$\mathrm{Unif}(0, \theta)$）：**由于支撑集 $[0, \theta]$ 依赖于 $\theta$，MLE 是样本极值 $\hat{\theta}_{\mathrm{MLE}} = \max_i x_i$ 而非矩匹配的平均。
+- **代数的重尾（Student's $t_\nu(\mu)$）：**乘积 $\prod_{i=1}^n \bigl(1 + (x_i-\mu)^2/\nu\bigr)^{-(\nu+1)/2}$ 没有固定规模的充分统计量（Pitman–Koopman–Darmois 定理），使其 NLL **非凸**且有多个局部极小。
 :::
 
 ::: {.col .fig .big}
@@ -1506,15 +953,15 @@ Every row below writes $p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\exp
 :::
 :::
 
-::: {.slide title="Jaynes's Loaded Die and Maximum Entropy"}
+::: {.slide title="Jaynes 的灌铅骰子与最大熵"}
 [Where the Exponential Form Comes From]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Shannon entropy** measures average surprise (in nats):
+- **Shannon 熵**度量平均惊喜度（单位 nat）：
   $$H[p] = -\sum_{k=1}^K p_k \log p_k \quad (\text{fair die: } H = \log 6 \approx 1.792)$$
-- **Jaynes's puzzle:** A 6-sided die has average roll $\mathbb{E}[k] = 4.5$ instead of $3.5$. Putting mass $1/2$ on $\{3, 6\}$ hits mean $4.5$, but assumes faces $\{1, 2, 4, 5\}$ are impossible ($H = \log 2 \approx 0.693$).
-- **Principle of Maximum Entropy:** The least-committal distribution matching $\mathbb{E}[k] = 4.5$ is the **exponential tilt**:
+- **Jaynes 的谜题：**一枚六面骰的平均点数 $\mathbb{E}[k] = 4.5$ 而非 $3.5$。把质量 $1/2$ 放在 $\{3, 6\}$ 上可达到均值 $4.5$，但假设了面 $\{1, 2, 4, 5\}$ 不可能出现（$H = \log 2 \approx 0.693$）。
+- **最大熵原理：**匹配 $\mathbb{E}[k] = 4.5$ 的最不武断的分布是**指数倾斜**：
   $$p_k = \frac{e^{\eta k}}{\sum_{j=1}^6 e^{\eta j}}, \quad \eta \approx 0.371 \quad (H \approx 1.614)$$
 :::
 
@@ -1524,27 +971,27 @@ Every row below writes $p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\exp
 :::
 :::
 
-::: {.slide title="Finding the Maximum-Entropy Tilt by Bisection"}
+::: {.slide title="用二分法求最大熵倾斜"}
 [Monotonicity of the Mean Statistic]{.kicker}
 
-The mean roll $\sum_k k\,p_k(\eta)$ grows strictly with $\eta$ (derivative $\mathrm{Var}_\eta(k) > 0$), so 50 bisection steps find $\eta \approx 0.371$:
+平均点数 $\sum_k k\,p_k(\eta)$ 随 $\eta$ 严格递增（导数 $\mathrm{Var}_\eta(k) > 0$），所以 50 步二分即得 $\eta \approx 0.371$：
 
 @mdl-exponential-family-entropy-and-a-loaded-die
 
 ::: {.d2l-note}
-**Minimal entropy sacrifice:** The exponential tilt surrenders only $\log 6 - 1.614 \approx 0.18\text{ nats}$ of entropy to shift the mean from $3.5$ to $4.5$, compared with $1.10\text{ nats}$ lost by the two-point distribution on $\{3, 6\}$.
+**最小的熵牺牲：**指数倾斜只交出 $\log 6 - 1.614 \approx 0.18\text{ nats}$ 的熵就把均值从 $3.5$ 移到 $4.5$，而 $\{3, 6\}$ 上的两点分布损失了 $1.10\text{ nats}$。
 :::
 :::
 
-::: {.slide title="Gibbs' Inequality: KL Divergence Is Non-Negative"}
+::: {.slide title="Gibbs 不等式：KL 散度非负"}
 [One Tangent Line Proves Global Optimality]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$D_{\mathrm{KL}}(q \| p) = \sum_{\mathbf{x}:\,q(\mathbf{x}) > 0} q(\mathbf{x})\log\frac{q(\mathbf{x})}{p(\mathbf{x})} \ge 0$$
 
-- **Tangent-line proof ($\log u \le u - 1$):** Substituting $u = p(\mathbf{x})/q(\mathbf{x})$ gives $-D_{\mathrm{KL}}(q \| p) \le \sum_{q>0} q(\mathbf{x})\bigl(\frac{p(\mathbf{x})}{q(\mathbf{x})} - 1\bigr) = \sum_{q>0} p(\mathbf{x}) - 1 \le 0$.
-- **Uniqueness:** Equality $\log u = u - 1$ holds only at $u = 1$, forcing $p(\mathbf{x}) = q(\mathbf{x})$ everywhere.
+- **切线证明（$\log u \le u - 1$）：**代入 $u = p(\mathbf{x})/q(\mathbf{x})$ 得 $-D_{\mathrm{KL}}(q \| p) \le \sum_{q>0} q(\mathbf{x})\bigl(\frac{p(\mathbf{x})}{q(\mathbf{x})} - 1\bigr) = \sum_{q>0} p(\mathbf{x}) - 1 \le 0$。
+- **唯一性：**等式 $\log u = u - 1$ 仅在 $u = 1$ 处成立，迫使处处 $p(\mathbf{x}) = q(\mathbf{x})$。
 :::
 
 ::: {.col .fig}
@@ -1553,31 +1000,31 @@ $$D_{\mathrm{KL}}(q \| p) = \sum_{\mathbf{x}:\,q(\mathbf{x}) > 0} q(\mathbf{x})\
 :::
 :::
 
-::: {.slide title="The Maximum-Entropy Theorem and Its Corollaries"}
+::: {.slide title="最大熵定理及其推论"}
 [Why Every Moment-Constrained MaxEnt Distribution Is Exponential Family]{.kicker}
 
-Define entropy relative to base measure $h(\mathbf{x})$ as $H_h[q] = -\sum_{\mathbf{x}} q(\mathbf{x})\log\frac{q(\mathbf{x})}{h(\mathbf{x})}$.
+定义相对于基础测度 $h(\mathbf{x})$ 的熵为 $H_h[q] = -\sum_{\mathbf{x}} q(\mathbf{x})\log\frac{q(\mathbf{x})}{h(\mathbf{x})}$。
 
-**Proposition (Maximum Entropy):** Let $p(\mathbf{x}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$, and let $q$ be *any* distribution matching its mean statistics, $\mathbb{E}_q[T(\mathbf{x})] = \mathbb{E}_p[T(\mathbf{x})]$. Then:
+**命题（最大熵）：**设 $p(\mathbf{x}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$，并设 $q$ 是*任意*匹配其均值统计量的分布，$\mathbb{E}_q[T(\mathbf{x})] = \mathbb{E}_p[T(\mathbf{x})]$。则：
 
 $$H_h[q] = H_h[p] - D_{\mathrm{KL}}(q \| p) \le H_h[p] \qquad (\text{with equality iff } q = p)$$
 
-- **Two-line proof:** Split $\log\frac{q}{h} = \log\frac{q}{p} + \log\frac{p}{h}$. The first sum is $-D_{\mathrm{KL}}(q \| p) \le 0$. Because $\log\frac{p}{h} = \boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta})$ is linear in $T$, the second sum depends on $q$ only through its constrained mean: $-\boldsymbol{\eta}^\top\mathbb{E}_q[T] + A(\boldsymbol{\eta}) = -\boldsymbol{\eta}^\top\mathbb{E}_p[T] + A(\boldsymbol{\eta}) = H_h[p]$. $\blacksquare$
-- **Famous corollaries:**
-  - **No constraint ($T \equiv 0$, $h \equiv 1$ on $K$ outcomes):** Uniform distribution ($H = \log K$).
-  - **Fixed mean $\mu$ and variance $\sigma^2$ on $\mathbb{R}$ ($T(x) = (x, x^2)$, $h \equiv 1$):** Gaussian $\mathcal{N}(\mu, \sigma^2)$.
-  - **Fixed mean $m$ on $\{0, 1, 2, \dots\}$ ($T(k) = k$):** $\mathrm{Poisson}(m)$ when $h(k) = 1/k!$, or $\mathrm{Geometric}$ when $h(k) = 1$.
+- **两行证明：**拆分 $\log\frac{q}{h} = \log\frac{q}{p} + \log\frac{p}{h}$。第一个和是 $-D_{\mathrm{KL}}(q \| p) \le 0$。因为 $\log\frac{p}{h} = \boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta})$ 关于 $T$ 线性，第二个和只通过受约束的均值依赖 $q$：$-\boldsymbol{\eta}^\top\mathbb{E}_q[T] + A(\boldsymbol{\eta}) = -\boldsymbol{\eta}^\top\mathbb{E}_p[T] + A(\boldsymbol{\eta}) = H_h[p]$。$\blacksquare$
+- **著名推论：**
+  - **无约束（$T \equiv 0$，$K$ 个结果上 $h \equiv 1$）：**均匀分布（$H = \log K$）。
+  - **$\mathbb{R}$ 上固定均值 $\mu$ 与方差 $\sigma^2$（$T(x) = (x, x^2)$，$h \equiv 1$）：**Gaussian $\mathcal{N}(\mu, \sigma^2)$。
+  - **$\{0, 1, 2, \dots\}$ 上固定均值 $m$（$T(k) = k$）：**$h(k) = 1/k!$ 时为 $\mathrm{Poisson}(m)$，$h(k) = 1$ 时为 $\mathrm{Geometric}$。
 :::
 
-::: {.slide title="The Moment Property: Derivatives of A(η)"}
+::: {.slide title="矩性质：A(η) 的导数"}
 [Cumulant Generation & Convexity]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\nabla_{\boldsymbol{\eta}} A(\boldsymbol{\eta}) = \mathbb{E}\bigl[T(\mathbf{x})\bigr], \qquad \nabla_{\boldsymbol{\eta}}^2 A(\boldsymbol{\eta}) = \mathrm{Cov}\bigl(T(\mathbf{x})\bigr) \succeq \mathbf{0}$$
 
-- **Moment generation by differentiation:** Differentiating $A(\boldsymbol{\eta}) = \log \int h(\mathbf{x})e^{\boldsymbol{\eta}^\top T(\mathbf{x})}\,d\mathbf{x}$ once yields the mean of $T(\mathbf{x})$; differentiating twice yields its covariance matrix.
-- **Universal convexity:** Because every covariance matrix is positive semidefinite, $A(\boldsymbol{\eta})$ and the negative log-likelihood are **always convex** in $\boldsymbol{\eta}$.
+- **用求导生成矩：**对 $A(\boldsymbol{\eta}) = \log \int h(\mathbf{x})e^{\boldsymbol{\eta}^\top T(\mathbf{x})}\,d\mathbf{x}$ 求一次导得 $T(\mathbf{x})$ 的均值；求两次导得其协方差矩阵。
+- **普适的凸性：**由于每个协方差矩阵都半正定，$A(\boldsymbol{\eta})$ 与负对数似然关于 $\boldsymbol{\eta}$ **总是凸的**。
 :::
 
 ::: {.col .fig}
@@ -1586,29 +1033,29 @@ $$\nabla_{\boldsymbol{\eta}} A(\boldsymbol{\eta}) = \mathbb{E}\bigl[T(\mathbf{x}
 :::
 :::
 
-::: {.slide title="Computing Moments via Automatic Differentiation"}
+::: {.slide title="用自动微分计算矩"}
 [Analytical & Autograd Verification]{.kicker}
 
-- **Bernoulli ($A(\eta) = \log(1 + e^\eta)$):** $A'(\eta) = \mathrm{sigmoid}(\eta) = p$ and $A''(\eta) = \mathrm{sigmoid}(\eta)(1 - \mathrm{sigmoid}(\eta)) = p(1 - p)$.
-- **Poisson ($A(\eta) = e^\eta$ with $\eta = \log\lambda$):** Since $e^\eta$ is its own derivative, $A'(\eta) = A''(\eta) = e^\eta = \lambda$, explaining in one line why the Poisson mean equals its variance.
+- **伯努利（$A(\eta) = \log(1 + e^\eta)$）：**$A'(\eta) = \mathrm{sigmoid}(\eta) = p$，$A''(\eta) = \mathrm{sigmoid}(\eta)(1 - \mathrm{sigmoid}(\eta)) = p(1 - p)$。
+- **泊松（$A(\eta) = e^\eta$，$\eta = \log\lambda$）：**由于 $e^\eta$ 的导数是它自己，$A'(\eta) = A''(\eta) = e^\eta = \lambda$，一行解释了泊松均值为何等于方差。
 :::
 
-::: {.slide title="Computing Moments via Automatic Differentiation (cont.)"}
+::: {.slide title="用自动微分计算矩（续）"}
 [Analytical & Autograd Verification]{.kicker}
 
 @distributions-exp-family
 :::
 
-::: {.slide title="Maximum Likelihood as Convex Moment Matching"}
+::: {.slide title="作为凸矩匹配的极大似然"}
 [Global Optimization of the Log-Likelihood]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- For $n$ i.i.d. observations $\mathbf{x}_1, \dots, \mathbf{x}_n$, the negative log-likelihood (NLL) is convex in $\boldsymbol{\eta}$:
+- 对 $n$ 个 i.i.d. 观测 $\mathbf{x}_1, \dots, \mathbf{x}_n$，负对数似然（NLL）关于 $\boldsymbol{\eta}$ 是凸的：
   $$\mathcal{L}(\boldsymbol{\eta}) = n\,A(\boldsymbol{\eta}) - \boldsymbol{\eta}^\top \sum_{i=1}^n T(\mathbf{x}_i) - \sum_{i=1}^n \log h(\mathbf{x}_i)$$
-- **Moment-matching optimality condition ($\nabla_{\boldsymbol{\eta}} \mathcal{L} = \mathbf{0}$):**
+- **矩匹配最优性条件（$\nabla_{\boldsymbol{\eta}} \mathcal{L} = \mathbf{0}$）：**
   $$\nabla A(\hat{\boldsymbol{\eta}}) = \bar{T} = \frac{1}{n}\sum_{i=1}^n T(\mathbf{x}_i)$$
-- **Coin ($9/13$ heads):** $\mathrm{sigmoid}(\hat{\eta}) = \frac{9}{13} \implies \hat{\eta} = \log\frac{9}{4} \approx 0.811$. At $\hat{\eta}$, average NLL equals the fitted coin's entropy ($0.617\text{ nats/flip}$).
+- **硬币（$9/13$ 次正面）：**$\mathrm{sigmoid}(\hat{\eta}) = \frac{9}{13} \implies \hat{\eta} = \log\frac{9}{4} \approx 0.811$。在 $\hat{\eta}$ 处，平均 NLL 等于拟合硬币的熵（$0.617\text{ nats/flip}$）。
 :::
 
 ::: {.col .fig}
@@ -1617,13 +1064,13 @@ $$\nabla_{\boldsymbol{\eta}} A(\boldsymbol{\eta}) = \mathbb{E}\bigl[T(\mathbf{x}
 :::
 :::
 
-::: {.slide title="Boundary Divergence and Redundant Logits"}
+::: {.slide title="边界发散与冗余 logits"}
 [When Moment Matching Has No Finite or Unique Solution]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unattainable boundary means ($13/13$ heads):** Since $\mathrm{sigmoid}(\eta) \in (0, 1)$ is open, $\bar{T} = 1$ has no finite solution ($\hat{\eta} \to +\infty$, just like linearly separable logistic regression without weight decay).
-- **Non-minimal softmax logits:** Because one-hot coordinates sum to $\mathbf{1}^\top \mathbf{y} = 1$, shifting $\mathbf{z} \to \mathbf{z} + c\mathbf{1}$ leaves probabilities unchanged—exploited by `logsumexp` ($c = \max_k z_k$) to prevent overflow.
+- **不可达到的边界均值（$13/13$ 次正面）：**由于 $\mathrm{sigmoid}(\eta) \in (0, 1)$ 是开区间，$\bar{T} = 1$ 没有有限解（$\hat{\eta} \to +\infty$，与不带权重衰减的线性可分逻辑斯谛回归如出一辙）。
+- **非极小的 softmax logits：**由于独热坐标之和为 $\mathbf{1}^\top \mathbf{y} = 1$，平移 $\mathbf{z} \to \mathbf{z} + c\mathbf{1}$ 不改变概率——`logsumexp`（$c = \max_k z_k$）正是利用这一点防止溢出。
 :::
 
 ::: {.col .fig .big}
@@ -1632,15 +1079,15 @@ $$\nabla_{\boldsymbol{\eta}} A(\boldsymbol{\eta}) = \mathbb{E}\bigl[T(\mathbf{x}
 :::
 :::
 
-::: {.slide title="Generalized Linear Models and Canonical Links"}
+::: {.slide title="广义线性模型与规范联系"}
 [Why Every Standard Loss Has Gradient Input × (Prediction − Target)]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\nabla_{\mathbf{W}}\bigl(-\log p(y \mid \mathbf{x})\bigr) = \mathbf{x}\,\bigl(\boldsymbol{\mu}(\mathbf{x}) - T(y)\bigr)^\top$$
 
-- **Canonical link ($\boldsymbol{\eta} = \mathbf{W}^\top\mathbf{x}$):** The chain rule through $\nabla_{\boldsymbol{\eta}} A(\boldsymbol{\eta}) = \boldsymbol{\mu}(\mathbf{x})$ yields input times prediction error for every exponential-family loss.
-- **Four GLM heads:** Identity $\eta$ (linear regression), $\mathrm{sigmoid}(\eta)$ (logistic), $\mathrm{softmax}(\boldsymbol{\eta})$ (multi-class), and $e^\eta$ (Poisson count regression).
+- **规范联系（$\boldsymbol{\eta} = \mathbf{W}^\top\mathbf{x}$）：**经由 $\nabla_{\boldsymbol{\eta}} A(\boldsymbol{\eta}) = \boldsymbol{\mu}(\mathbf{x})$ 的链式法则对每个指数族损失都给出输入乘以预测误差。
+- **四个 GLM 输出头：**恒等 $\eta$（线性回归）、$\mathrm{sigmoid}(\eta)$（逻辑斯谛）、$\mathrm{softmax}(\boldsymbol{\eta})$（多分类）与 $e^\eta$（泊松计数回归）。
 :::
 
 ::: {.col .fig}
@@ -1649,42 +1096,42 @@ $$\nabla_{\mathbf{W}}\bigl(-\log p(y \mid \mathbf{x})\bigr) = \mathbf{x}\,\bigl(
 :::
 :::
 
-::: {.slide title="Origins of the Softmax: Noisy Utility & Gumbel-Max"}
+::: {.slide title="softmax 的起源：带噪声的效用与 Gumbel-Max"}
 [Discrete Choice Theory & Exact Categorical Sampling]{.kicker}
 
-Suppose a decision maker picks the class with the highest noise-perturbed score $y = \operatorname{argmax}_{k \in \{1,\dots,K\}}(z_k + \epsilon_k)$:
+假设决策者选取噪声扰动后分数最高的类别 $y = \operatorname{argmax}_{k \in \{1,\dots,K\}}(z_k + \epsilon_k)$：
 
-- **Why Gaussian noise ($\epsilon_k \sim \mathcal{N}(0, s^2)$) stalls for $K > 2$:** The **probit** model $P(y=1) = \Phi\!\left(\frac{z_1 - z_2}{\sqrt{2}s}\right)$ requires a $(K-1)$-dimensional numerical integral with no closed form as soon as $K \ge 3$.
-- **Proposition (Gumbel Noise Yields Softmax):** If $\epsilon_1, \dots, \epsilon_K$ are i.i.d. standard **Gumbel** variables with CDF $G(t) = \exp(-e^{-t})$, then $z_j + \epsilon_j$ has CDF $\exp(-e^{z_j}e^{-t})$. Integrating over the winning score $t = z_k + \epsilon_k$ with $S = \sum_{j=1}^K e^{z_j}$ and $v = e^{-t}$ closes analytically:
+- **为什么 Gaussian 噪声（$\epsilon_k \sim \mathcal{N}(0, s^2)$）在 $K > 2$ 时失灵：****probit** 模型 $P(y=1) = \Phi\!\left(\frac{z_1 - z_2}{\sqrt{2}s}\right)$ 在 $K \ge 3$ 时就需要一个没有闭式的 $(K-1)$ 维数值积分。
+- **命题（Gumbel 噪声给出 softmax）：**若 $\epsilon_1, \dots, \epsilon_K$ 是 CDF 为 $G(t) = \exp(-e^{-t})$ 的 i.i.d. 标准 **Gumbel** 变量，则 $z_j + \epsilon_j$ 的 CDF 为 $\exp(-e^{z_j}e^{-t})$。对获胜分数 $t = z_k + \epsilon_k$ 积分，取 $S = \sum_{j=1}^K e^{z_j}$、$v = e^{-t}$，积分可解析闭 合：
   $$P\Bigl(\operatorname*{argmax}_j (z_j + \epsilon_j) = k\Bigr) = \int_{-\infty}^{\infty} e^{z_k}e^{-t}\exp(-Se^{-t})\,dt = e^{z_k}\int_0^{\infty} e^{-Sv}\,dv = \frac{e^{z_k}}{\sum_{j=1}^K e^{z_j}}$$
-- **Log-sum-exp as a smooth maximum:** The winning score itself satisfies $\max_j(z_j + \epsilon_j) \sim \mathrm{Gumbel}(\log \sum_j e^{z_j})$, and its gradient with respect to $\mathbf{z}$ is the softmax vector.
+- **作为光滑最大值的 log-sum-exp：**获胜分数本身满足 $\max_j(z_j + \epsilon_j) \sim \mathrm{Gumbel}(\log \sum_j e^{z_j})$，而它关于 $\mathbf{z}$ 的梯度就是 softmax 向量。
 :::
 
-::: {.slide title="The Gumbel-Max Trick and Temperature Scaling"}
+::: {.slide title="Gumbel-Max 技巧与温度缩放"}
 [Three Converging Views of Softmax]{.kicker}
 
-- **1. Gumbel-Max sampler:** Since $\operatorname{argmax}_k(z_k + T\epsilon_k) = \operatorname{argmax}_k(z_k/T + \epsilon_k)$, adding Gumbel noise of scale $T > 0$ and taking the argmax draws exact samples from $\mathrm{softmax}(\mathbf{z}/T)$.
-- **2. Statistical physics (Boltzmann law):** At temperature $T$ with state energy $E_k = -z_k$, thermal equilibrium assigns $p_k \propto e^{-E_k/T} = e^{z_k/T}$ (also the MaxEnt distribution at fixed expected logit $\sum_k p_k z_k$).
-- **3. Probit vs. logit tails:** While $|\mathrm{sigmoid}(1.7x) - \Phi(x)| < 0.01$, on a mislabeled outlier ($m \gg 0$) logit loss grows linearly ($\sim m$) while probit loss grows quadratically ($\sim m^2/4s^2$).
+- **1. Gumbel-Max 采样器：**由于 $\operatorname{argmax}_k(z_k + T\epsilon_k) = \operatorname{argmax}_k(z_k/T + \epsilon_k)$，加上尺度 $T > 0$ 的 Gumbel 噪声再取 argmax，即从 $\mathrm{softmax}(\mathbf{z}/T)$ 精确采样。
+- **2. 统计物理（Boltzmann 定律）：**在温度 $T$、状态能量 $E_k = -z_k$ 下，热平衡给出 $p_k \propto e^{-E_k/T} = e^{z_k/T}$（也是固定期望 logit $\sum_k p_k z_k$ 时的 MaxEnt 分布）。
+- **3. Probit 与 logit 的尾部：**虽然 $|\mathrm{sigmoid}(1.7x) - \Phi(x)| < 0.01$，但在错标的离群点（$m \gg 0$）上，logit 损失线性增长（$\sim m$），而 probit 损失按平方增长（$\sim m^2/4s^2$）。
 :::
 
-::: {.slide title="The Gumbel-Max Trick and Temperature Scaling (cont.)"}
+::: {.slide title="Gumbel-Max 技巧与温度缩放（续）"}
 [Three Converging Views of Softmax]{.kicker}
 
-Verifying the Gumbel-max sampler on $\mathbf{z} = (2, 1, 0.1, -1)$ across $10^5$ trials at $T = 1$ and $T = 2$:
+在 $\mathbf{z} = (2, 1, 0.1, -1)$、$T = 1$ 与 $T = 2$ 下各做 $10^5$ 次试验，验证 Gumbel-max 采样器：
 
 @mdl-exponential-family-noisy-choices-and-gumbel-noise
 :::
 
-::: {.slide title="Bayesian Updating and the Beta Conjugate Prior"}
+::: {.slide title="贝叶斯更新与 Beta 共轭先验"}
 [From Point Estimates to Posterior Distributions]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathrm{Beta}(\theta \mid a, b) \cdot \theta^x(1-\theta)^{n-x} \propto \mathrm{Beta}(\theta \mid a + x,\ b + n - x)$$
 
-- **Additive pseudo-counts:** Prior parameters $(a, b)$ act as virtual heads and tails added directly to observed counts $(x, n-x)$.
-- **Mean vs. mode:** Posterior mean $\frac{a+x}{a+b+n}$ uses pseudo-counts $(a, b)$ (giving Laplace's rule $\frac{x+1}{n+2} = \frac{2}{3}$ under $\mathrm{Beta}(1,1)$), whereas mode $\frac{a+x-1}{a+b+n-2}$ uses $(a-1, b-1)$.
+- **加性伪计数：**先验参数 $(a, b)$ 充当虚拟的正面与反面，直接加到观测计数 $(x, n-x)$ 上。
+- **均值与众数：**后验均值 $\frac{a+x}{a+b+n}$ 使用伪计数 $(a, b)$（在 $\mathrm{Beta}(1,1)$ 下给出拉普拉斯法则 $\frac{x+1}{n+2} = \frac{2}{3}$），而后验众数 $\frac{a+x-1}{a+b+n-2}$ 使用 $(a-1, b-1)$。
 :::
 
 ::: {.col .fig}
@@ -1693,13 +1140,13 @@ $$\mathrm{Beta}(\theta \mid a, b) \cdot \theta^x(1-\theta)^{n-x} \propto \mathrm
 :::
 :::
 
-::: {.slide title="Posterior Contraction and Non-Conjugate Grid Priors"}
+::: {.slide title="后验收缩与非共轭的网格先验"}
 [Analytical Beta Updating vs. 1D Numerical Integration]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Contraction at rate $1/\sqrt{n}$:** From $\mathrm{Beta}(1, 1)$, $9/13$ heads yields $\mathrm{Beta}(10, 5)$ ($\mathrm{sd} \approx 0.118$); $90/130$ heads yields $\mathrm{Beta}(91, 41)$ ($\mathrm{sd} \approx 0.040$, smaller by $\sqrt{133/16} \approx 2.9\times$).
-- **Non-conjugate prior ($\eta \sim \mathcal{N}(0, 1)$ on log-odds):** By change of variables, $p(\theta) = \frac{\phi(\eta)}{\theta(1-\theta)}$ is not a Beta density, but in 1D a fine grid normalizes $p(\theta)P(x\mid\theta)$ directly:
+- **以 $1/\sqrt{n}$ 的速率收缩：**从 $\mathrm{Beta}(1, 1)$ 出发，$9/13$ 次正面得 $\mathrm{Beta}(10, 5)$（$\mathrm{sd} \approx 0.118$）；$90/130$ 次正面得 $\mathrm{Beta}(91, 41)$（$\mathrm{sd} \approx 0.040$，缩小约 $\sqrt{133/16} \approx 2.9\times$）。
+- **非共轭先验（对数几率上 $\eta \sim \mathcal{N}(0, 1)$）：**经变量替换，$p(\theta) = \frac{\phi(\eta)}{\theta(1-\theta)}$ 不是 Beta 密度，但在一维，细网格可直接归一化 $p(\theta)P(x\mid\theta)$：
 
 @!distributions-conjugate
 :::
@@ -1710,48 +1157,47 @@ $$\mathrm{Beta}(\theta \mid a, b) \cdot \theta^x(1-\theta)^{n-x} \propto \mathrm
 :::
 :::
 
-::: {.slide title="Universal Conjugacy and Dirichlet Smoothing"}
+::: {.slide title="普适共轭性与 Dirichlet 平滑"}
 [General Exponential-Family Priors]{.kicker}
 
-**Proposition (Universal Conjugate Prior):** Every exponential-family likelihood $p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$ admits a conjugate prior parameterized by pseudo-statistic sum $\boldsymbol{\nu} \in \mathbb{R}^d$ and pseudo-sample size $\kappa > 0$:
+**命题（普适共轭先验）：**每个指数族似然 $p(\mathbf{x} \mid \boldsymbol{\eta}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$ 都有由伪统计量和 $\boldsymbol{\nu} \in \mathbb{R}^d$ 与伪样本量 $\kappa > 0$ 参数化的共轭先验：
 
 $$p(\boldsymbol{\eta} \mid \boldsymbol{\nu}, \kappa) \propto \exp\bigl(\boldsymbol{\nu}^\top \boldsymbol{\eta} - \kappa\,A(\boldsymbol{\eta})\bigr) \;\;\xrightarrow{n \text{ observations}}\;\; p(\boldsymbol{\eta} \mid \mathbf{x}_{1:n}) \propto \exp\!\left(\Bigl(\boldsymbol{\nu} + \sum_{i=1}^n T(\mathbf{x}_i)\Bigr)^\top \boldsymbol{\eta} - (\kappa + n)A(\boldsymbol{\eta})\right)$$
 
-| Conjugate Pair | Prior Density | Observed Data ($n$ draws) | Posterior Update | Practical ML Application |
+| 共轭对 | 先验密度 | 观测数据（$n$ 次抽取） | 后验更新 | 实际的 ML 应用 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Beta–Binomial** | $\mathrm{Beta}(\theta \mid a, b)$ | $x$ heads, $n - x$ tails | $\mathrm{Beta}(a + x,\ b + n - x)$ | Binary accuracy & A/B click rates |
-| **Gamma–Poisson** | $\mathrm{Gamma}(\lambda \mid a, b)$ | Total count $\sum_{i=1}^n x_i$ | $\mathrm{Gamma}(a + \sum_i x_i,\ b + n)$ | Arrival rate estimation ($a$ events in $b$ windows) |
-| **Dirichlet–Multinomial** | $\mathrm{Dir}(\mathbf{p} \mid \mathbf{a}) \propto \prod_{k=1}^K p_k^{a_k - 1}$ | Class count vector $\mathbf{x}$ | $\mathrm{Dir}(\mathbf{a} + \mathbf{x})$ | **Add-one smoothing:** counts $(3,0,1)$ with $\mathrm{Dir}(\mathbf{1}) \to$ mean $(4/7, 1/7, 2/7) \ne 0$ |
+| **Beta–Binomial** | $\mathrm{Beta}(\theta \mid a, b)$ | $x$ 次正面，$n - x$ 次反面 | $\mathrm{Beta}(a + x,\ b + n - x)$ | 二分类准确率与 A/B 点击率 |
+| **Gamma–Poisson** | $\mathrm{Gamma}(\lambda \mid a, b)$ | 总计数 $\sum_{i=1}^n x_i$ | $\mathrm{Gamma}(a + \sum_i x_i,\ b + n)$ | 到达率估计（$b$ 个窗口中的 $a$ 个事件） |
+| **Dirichlet–Multinomial** | $\mathrm{Dir}(\mathbf{p} \mid \mathbf{a}) \propto \prod_{k=1}^K p_k^{a_k - 1}$ | 类别计数向量 $\mathbf{x}$ | $\mathrm{Dir}(\mathbf{a} + \mathbf{x})$ | **加一平滑：**计数 $(3,0,1)$ 加 $\mathrm{Dir}(\mathbf{1}) \to$ 均值 $(4/7, 1/7, 2/7) \ne 0$ |
 :::
 
-::: {.slide title="Concept Check: Cumulants, GLMs & Conjugacy"}
+::: {.slide title="概念检查：累积量、GLM 与共轭性"}
 [Check Your Understanding]{.kicker}
 
-Test your mastery of the exponential family on three problems:
+用三道题检验你对指数族的掌握：
 
-1. **Moments from the log-partition:** The exponential distribution $\mathrm{Exp}(\lambda)$ has $T(x) = x$, natural parameter $\eta = -\lambda < 0$, and $A(\eta) = -\log(-\eta)$. Compute $A'(\eta)$ and $A''(\eta)$ to recover $\mathbb{E}[X]$ and $\mathrm{Var}(X)$.
-2. **Poisson GLM gradient step:** A canonical-link Poisson regression model ($\hat{\lambda} = e^\eta$ with $\eta = \mathbf{w}^\top\mathbf{x}$) predicts $\hat{\lambda} = 3$ for input $\mathbf{x}$, and observes count $y = 5$. What is the gradient of the NLL with respect to $\eta$ and $\mathbf{w}$?
-3. **Dirichlet add-one smoothing:** A 4-word vocabulary has observed counts $\mathbf{x} = (5, 0, 1, 0)$ ($n = 6$). What is the MLE probability vector vs. the posterior mean under a uniform $\mathrm{Dir}(1, 1, 1, 1)$ prior?
+1. **来自对数配分函数的矩：**指数分布 $\mathrm{Exp}(\lambda)$ 有 $T(x) = x$、自然参数 $\eta = -\lambda < 0$、$A(\eta) = -\log(-\eta)$。计算 $A'(\eta)$ 与 $A''(\eta)$ 以恢复 $\mathbb{E}[X]$ 与 $\mathrm{Var}(X)$。
+2. **泊松 GLM 的梯度步：**规范联系的泊松回归模型（$\hat{\lambda} = e^\eta$，$\eta = \mathbf{w}^\top\mathbf{x}$）对输入 $\mathbf{x}$ 预测 $\hat{\lambda} = 3$，观测计数 $y = 5$。NLL 关于 $\eta$ 与 $\mathbf{w}$ 的梯度是什么？
+3. **Dirichlet 加一平滑：**一个 4 词词表的观测计数为 $\mathbf{x} = (5, 0, 1, 0)$（$n = 6$）。MLE 概率向量与均匀 $\mathrm{Dir}(1, 1, 1, 1)$ 先验下的后验均值各是什么？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. $A'(\eta) = -\frac{1}{\eta} = \mathbf{\frac{1}{\lambda} = \mathbb{E}[X]}$, and $A''(\eta) = \frac{1}{\eta^2} = \mathbf{\frac{1}{\lambda^2} = \mathrm{Var}(X)}$.
-2. By $\nabla_\eta \mathcal{L} = \mu - T(y)$, the gradient with respect to $\eta$ is **$3 - 5 = -2$**, and with respect to $\mathbf{w}$ is **$-2\mathbf{x}$** (so gradient descent increases $\eta$ and pushes $\hat{\lambda}$ toward $5$).
-3. $\hat{\mathbf{p}}_{\mathrm{MLE}} = (5/6, 0, 1/6, 0)$ assigns zero probability to unseen words. The $\mathrm{Dir}(1,1,1,1)$ posterior is $\mathrm{Dir}(6, 1, 2, 1)$ with posterior mean **$(0.6, 0.1, 0.2, 0.1)$**.
+1. $A'(\eta) = -\frac{1}{\eta} = \mathbf{\frac{1}{\lambda} = \mathbb{E}[X]}$，且 $A''(\eta) = \frac{1}{\eta^2} = \mathbf{\frac{1}{\lambda^2} = \mathrm{Var}(X)}$。
+2. 由 $\nabla_\eta \mathcal{L} = \mu - T(y)$，关于 $\eta$ 的梯度是 **$3 - 5 = -2$**，关于 $\mathbf{w}$ 的是 **$-2\mathbf{x}$**（因此梯度下降会增大 $\eta$，把 $\hat{\lambda}$ 推向 $5$）。
+3. $\hat{\mathbf{p}}_{\mathrm{MLE}} = (5/6, 0, 1/6, 0)$ 给未见过的词赋零概率。$\mathrm{Dir}(1,1,1,1)$ 的后验是 $\mathrm{Dir}(6, 1, 2, 1)$，后验均值为 **$(0.6, 0.1, 0.2, 0.1)$**。
 :::
 :::
 
-::: {.slide title="Summary: The Exponential Family"}
+::: {.slide title="小结：指数族"}
 [Key Takeaways]{.kicker}
 
-| Core Property | Mathematical Statement | Coin / Benchmark Result | Deep Learning Significance |
+| 核心性质 | 数学表述 | 硬币 / 基准结果 | 深度学习意义 |
 | :--- | :--- | :--- | :--- |
-| **Canonical Form** | $p(\mathbf{x}\mid\boldsymbol{\eta}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$ | Bernoulli: $\eta = \log\frac{p}{1-p}$, $A(\eta) = \log(1+e^\eta)$ | Unifies Bernoulli, Categorical, Gaussian, Poisson |
-| **Sufficient Statistics** | $\prod_{i=1}^n p(\mathbf{x}_i\mid\boldsymbol{\eta}) \propto \exp(\boldsymbol{\eta}^\top \sum_i T(\mathbf{x}_i) - nA(\boldsymbol{\eta}))$ | Total heads $\sum_i x_i = 9$ holds all information | Compresses arbitrary datasets into fixed-size sums |
-| **Maximum Entropy** | $H_h[q] = H_h[p] - D_{\mathrm{KL}}(q \| p) \le H_h[p]$ when $\mathbb{E}_q[T]=\mathbb{E}_p[T]$ | Loaded die ($\mathbb{E}=4.5$): tilt $p_k \propto e^{0.371k}$ | Explains why Gaussian, Poisson & Boltzmann arise |
-| **Cumulant Derivatives** | $\nabla A(\boldsymbol{\eta}) = \mathbb{E}[T(\mathbf{x})]$; $\nabla^2 A(\boldsymbol{\eta}) = \mathrm{Cov}(T(\mathbf{x})) \succeq \mathbf{0}$ | Poisson $A(\eta) = e^\eta \implies \text{mean} = \text{var} = \lambda$ | Proves $A(\boldsymbol{\eta})$ and the NLL are globally convex |
-| **Moment Matching & GLMs** | $\nabla A(\hat{\boldsymbol{\eta}}) = \bar{T}$; $\nabla_{\mathbf{W}}\mathcal{L} = \mathbf{x}(\boldsymbol{\mu}(\mathbf{x}) - T(y))^\top$ | $\mathrm{sigmoid}(\hat{\eta}) = 9/13$; diverges if $\bar{T} \in \{0, 1\}$ | Universal output-layer gradient across losses |
-| **Softmax & Conjugacy** | $\operatorname{argmax}_k(z_k + T\epsilon_k) \sim \mathrm{softmax}(\mathbf{z}/T)$; $\boldsymbol{\nu} \to \boldsymbol{\nu}+\sum_i T_i$ | $\mathrm{Beta}(1,1) \to \mathrm{Beta}(10,5)$, mean $2/3$ | Gumbel-max sampling, temperature & Laplace smoothing |
+| **规范形式** | $p(\mathbf{x}\mid\boldsymbol{\eta}) = h(\mathbf{x})\exp(\boldsymbol{\eta}^\top T(\mathbf{x}) - A(\boldsymbol{\eta}))$ | Bernoulli：$\eta = \log\frac{p}{1-p}$，$A(\eta) = \log(1+e^\eta)$ | 统一 Bernoulli、Categorical、Gaussian、Poisson |
+| **充分统计量** | $\prod_{i=1}^n p(\mathbf{x}_i\mid\boldsymbol{\eta}) \propto \exp(\boldsymbol{\eta}^\top \sum_i T(\mathbf{x}_i) - nA(\boldsymbol{\eta}))$ | 总正面数 $\sum_i x_i = 9$ 包含全部信息 | 把任意数据集压缩成固定规模的和 |
+| **最大熵** | $H_h[q] = H_h[p] - D_{\mathrm{KL}}(q \| p) \le H_h[p]$，当 $\mathbb{E}_q[T]=\mathbb{E}_p[T]$ | 灌铅骰子（$\mathbb{E}=4.5$）：倾斜 $p_k \propto e^{0.371k}$ | 解释 Gaussian、泊松与 Boltzmann 的由来 |
+| **累积量导数** | $\nabla A(\boldsymbol{\eta}) = \mathbb{E}[T(\mathbf{x})]$；$\nabla^2 A(\boldsymbol{\eta}) = \mathrm{Cov}(T(\mathbf{x})) \succeq \mathbf{0}$ | 泊松 $A(\eta) = e^\eta \implies \text{mean} = \text{var} = \lambda$ | 证明 $A(\boldsymbol{\eta})$ 与 NLL 全局凸 |
+| **矩匹配与 GLM** | $\nabla A(\hat{\boldsymbol{\eta}}) = \bar{T}$；$\nabla_{\mathbf{W}}\mathcal{L} = \mathbf{x}(\boldsymbol{\mu}(\mathbf{x}) - T(y))^\top$ | $\mathrm{sigmoid}(\hat{\eta}) = 9/13$；$\bar{T} \in \{0, 1\}$ 时发散 | 跨损失普适的输出层梯度 |
+| **softmax 与共轭性** | $\operatorname{argmax}_k(z_k + T\epsilon_k) \sim \mathrm{softmax}(\mathbf{z}/T)$；$\boldsymbol{\nu} \to \boldsymbol{\nu}+\sum_i T_i$ | $\mathrm{Beta}(1,1) \to \mathrm{Beta}(10,5)$，均值 $2/3$ | Gumbel-max 采样、温度与拉普拉斯平滑 |
 :::
-

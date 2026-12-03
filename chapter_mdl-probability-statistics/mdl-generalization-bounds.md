@@ -1,35 +1,23 @@
-# Uniform Convergence and Generalization
+# 一致收敛与泛化
 :label:`sec_mdl-generalization-bounds`
 
-The previous section showed how to put an error bar on an average computed
-from data. A classifier evaluated on 10,000 held-out images has a true error
-within about 1.4 percentage points of its test error, with 95% confidence.
-That guarantee rests on a condition that is easy to overlook: the classifier
-must be fixed *before* the test images are drawn. In practice, we rarely work
-that way. We train many configurations, inspect their validation scores, and
-keep the best one. The score we report belongs to the winner of a contest,
-and the winner is partly the configuration that got luckiest on the sample.
+上一节展示了如何为从数据算出的平均值配上一个误差条。一个在 10,000 张留出图像上评估的分类器，
+其真实误差以 95% 的置信度落在其测试误差约 1.4 个百分点以内。这一保证依赖一个容易被忽视的
+条件：分类器必须在抽取测试图像*之前*就固定下来。实践中我们很少那样做。我们会训练许多配置，
+查看它们的验证分数，然后保留最好的那个。我们报告的分数属于一场竞赛的获胜者，而这个获胜者
+在某种程度上就是在样本上运气最好的那个配置。
 
-:numref:`chap_classification_generalization` introduced this problem together
-with the remedy of Vapnik and Chervonenkis :cite:`Vapnik.Chervonenkis.1971`:
-demand a guarantee that holds for every candidate function simultaneously, so
-that it automatically covers whichever one the learner selects. When the list
-of candidates is finite, the bound widens only with the logarithm of the
-number of candidates. We briefly recall that finite-class result here and
-pair it with a concrete experiment that shows just how much luck there is to
-pick from: flip each of 1,000 fair coins 100 times and keep the coin with
-the most heads. How many heads does it show?
+:numref:`chap_classification_generalization` 引入了这个问题，以及 Vapnik 和 Chervonenkis
+:cite:`Vapnik.Chervonenkis.1971` 的补救办法：要求一个对所有候选函数同时成立的保证，这样它就
+自动覆盖了学习器所选中的那一个。当候选列表有限时，界的放宽程度只随候选数目的对数增长。这里
+我们简要回顾这个有限类结果，并配上一个具体实验，说明可供挑选的运气究竟有多大：把 1,000 枚
+公平硬币各抛 100 次，保留正面最多的一枚。它显示出多少个正面？
 
-The heart of this section, however, is the infinite function classes we
-actually train. For them, a later idea measures the richness of a class by
-how well it can fit pure coin-flip labels, its *Rademacher complexity*. This
-measure explains why the capacity of a linear model depends on its weight
-norm rather than its parameter count, and it also reveals where uniform
-convergence reaches its limit: at models flexible enough to fit random
-labels, such as the deep networks of the main text. In the final part, we
-revisit the double-descent experiment of :numref:`subsec_double_descent` in a
-model simple enough that we can compute every piece of the mechanism in
-closed form.
+然而，本节的核心是我们实际训练的无限函数类。针对它们，后来的一个想法通过衡量一个类能多好地
+拟合纯粹的抛硬币标签——即它的*Rademacher 复杂度*——来度量该类的丰富程度。这一度量解释了为什么
+线性模型的容量取决于其权重范数而非参数个数，也揭示了均匀收敛在何处达到极限：在灵活到足以拟合
+随机标签的模型上，例如正文中的深度网络。最后一部分，我们在一个简单到可以闭式算出机制每一环的
+模型上，重新审视 :numref:`subsec_double_descent` 的双下降实验。
 
 ```{.python .input #mdl-generalization-bounds-uniform-convergence-and-generalization}
 #@tab mxnet
@@ -74,53 +62,40 @@ from d2l import jax as d2l
 rng = np.random.default_rng()
 ```
 
-## Uniform Convergence
+## 一致收敛
 
-Evaluating a fixed model on a test set and training a learner differ only in
-the order of two events: choosing the function and drawing the sample. Here
-we measure how much reversing that order distorts the score, and how much
-more data we need once the choice depends on the sample.
+在测试集上评估一个固定模型与训练一个学习器，区别仅在于两个事件的顺序：选择函数与抽取样本。
+这里我们度量颠倒这一顺序会使分数扭曲多少，以及一旦选择依赖于样本，我们需要多出多少数据。
 
-### The Best of Many Coins
+### 多枚硬币中的最好者
 :label:`subsec_mdl-best-of-many-coins`
 
-Let us first state the single-function guarantee in the notation we will use
-throughout this section. A sample
-$S=\{(\mathbf x_1,y_1),\ldots,(\mathbf x_n,y_n)\}$ consists of $n$
-independent draws from an unknown distribution, and a loss $\ell$ taking
-values in $[0,1]$ scores each prediction, for instance the 0-1 loss, which is
-$1$ for a mistake and $0$ otherwise.
+让我们先用贯穿本节的记号陈述单函数保证。样本
+$S=\{(\mathbf x_1,y_1),\ldots,(\mathbf x_n,y_n)\}$ 由来自未知分布的 $n$
+个独立抽取组成，损失 $\ell$ 取值于 $[0,1]$，为每个预测打分，例如 0-1 损失，出错时为
+$1$，否则为 $0$。
 
-The *empirical risk* of a function $f$ is its average loss on the sample,
-$\hat R(f)=\frac1n\sum_{i=1}^n\ell(f(\mathbf x_i),y_i)$, while its *risk* is
-its expected loss on a fresh draw, $R(f)=\mathbb{E}[\ell(f(\mathbf x),y)]$.
-(For the 0-1 loss, these are the empirical error $\epsilon_\mathcal{S}(f)$
-and population error $\epsilon(f)$ of the main text.) When $f$ is fixed
-before $S$ is drawn, $\hat R(f)$ is an average of $n$ independent terms in
-$[0,1]$ with mean $R(f)$. Hoeffding's inequality
-(:numref:`sec_mdl-concentration-generalization`) therefore bounds
-$P(|\hat R(f)-R(f)|\ge t)$ by $2e^{-2nt^2}$. Setting this failure
-probability to $\delta=0.05$ and solving for $t$ yields the half-width
-$\sqrt{\log(2/\delta)/(2n)}$, which the main text calls the Hoeffding
-radius. For $n=10{,}000$ this gives $0.0136$, the 1.4 percentage points
-quoted above.
+函数 $f$ 的*经验风险*是它在样本上的平均损失，
+$\hat R(f)=\frac1n\sum_{i=1}^n\ell(f(\mathbf x_i),y_i)$，而它的*风险*是
+它在一个新抽取上的期望损失，$R(f)=\mathbb{E}[\ell(f(\mathbf x),y)]$。
+（对 0-1 损失，它们就是正文中的经验误差 $\epsilon_\mathcal{S}(f)$
+与总体误差 $\epsilon(f)$。）当 $f$ 在抽取 $S$ 之前固定时，$\hat R(f)$ 是 $n$ 个取值于
+$[0,1]$、均值为 $R(f)$ 的独立项的平均。因此 Hoeffding 不等式
+（:numref:`sec_mdl-concentration-generalization`）用 $2e^{-2nt^2}$ 界定
+$P(|\hat R(f)-R(f)|\ge t)$。令该失败概率等于 $\delta=0.05$ 并解出 $t$，得到半宽
+$\sqrt{\log(2/\delta)/(2n)}$，正文称之为 Hoeffding 半径。对 $n=10{,}000$
+这给出 $0.0136$，即上文引用的 1.4 个百分点。
 
-A learner reverses the order of events. It searches a class $\mathcal F$ of
-functions and returns the predictor $\hat f$ with the smallest empirical risk
-$\hat R$ on the observed sample. Each $\hat R(f)$ fluctuates around its true
-risk $R(f)$, and the learner naturally picks a function whose random
-fluctuation happened to be favorable. Because $\hat R(\hat f)$ is the
-minimum of many fluctuating quantities, an inequality that holds for each
-fixed $f$ individually no longer covers it.
+学习器则颠倒事件的顺序。它在一个函数类 $\mathcal F$ 中搜索，返回在观测样本上经验风险
+$\hat R$ 最小的预测器 $\hat f$。每个 $\hat R(f)$ 都在其真实风险 $R(f)$ 附近波动，
+学习器自然会挑中一个随机波动恰好有利的函数。由于 $\hat R(\hat f)$ 是许多波动量的最小值，
+一个对每个固定 $f$ 单独成立的不等式不再能覆盖它。
 
-Our coin-flipping experiment shows just how large this selection effect can
-be. Suppose we flip each of $k=1{,}000$ fair coins $m=100$ times. For a
-single coin named in advance, Hoeffding's inequality at $\delta=0.05$ allows
-a deviation of $\sqrt{\log 40/200}=0.136$ in the fraction of heads, so that
-coin lands between 37 and 63 heads with probability at least 95% (the exact
-probability is 99.3%). The best of the 1,000 coins carries no such
-guarantee. Let us repeat the experiment 2,000 times and measure how far the
-winning coin strays and how often it escapes the single-coin band.
+我们的抛硬币实验表明这种选择效应可以有多大。假设我们把 $k=1{,}000$ 枚公平硬币各抛
+$m=100$ 次。对事先指定的一枚硬币，Hoeffding 不等式在 $\delta=0.05$ 时允许
+正面比例有 $\sqrt{\log 40/200}=0.136$ 的偏差，因此该硬币以至少 95% 的概率落在 37 到
+63 个正面之间（精确概率为 99.3%）。1,000 枚中最好的那枚却不享有这样的保证。让我们把实验
+重复 2,000 次，测量获胜硬币偏离多远，以及它多频繁地逃出单枚硬币的区间。
 
 ```{.python .input #mdl-generalization-bounds-the-best-of-many-coins}
 k, m, repeats = 1000, 100, 2000          # coins, flips per coin, experiments
@@ -134,62 +109,48 @@ print(f'experiments in which the best coin leaves the one-coin band: '
       f'{np.mean(best > 0.5 + one):.0%}')
 ```
 
-In a typical experiment, the best coin shows 66 heads, and in nine
-experiments out of ten it lands between 64 and 69. It escapes the
-single-coin band in 96% to 97% of runs, so a guarantee that holds for every
-coin named in advance fails almost every time for the coin chosen
-afterwards. None of the coins is biased. The winner is off by 16 percentage
-points simply because we inspected 1,000 random fluctuations and kept the
-largest.
+在典型的一次实验中，最好的硬币显示 66 个正面；十次实验中有九次它落在 64 到 69 之间。
+它在 96% 到 97% 的运行中逃出单枚硬币的区间，因此一个对每枚事先指定硬币都成立的保证，对
+事后选出的那枚几乎总是失效。没有哪枚硬币是有偏的。获胜者偏离了 16 个百分点，仅仅因为我们
+检查了 1,000 个随机波动并保留了最大的那个。
 
-:numref:`fig_mdl-gen-best-of-many` makes the reason visible. Any individual
-coin crosses the upper edge of the band with probability $0.0033$, a rare
-event on its own; among 1,000 coins, however, about $3.3$ are expected to do
-so. A tail that one coin almost never reaches becomes well populated once a
-thousand coins are tossed.
+:numref:`fig_mdl-gen-best-of-many` 让原因变得可见。任何单枚硬币越过区间上沿的概率是
+$0.0033$，这本身是稀有事件；然而在 1,000 枚硬币中，预期约 $3.3$ 枚会如此。一枚硬币
+几乎永远不会触及的尾部，在一千枚硬币被抛出后就变得相当拥挤。
 
-![Expected histogram of the fraction of heads for 1,000 fair coins flipped 100 times each, shown on a logarithmic scale. Although the single-coin 95% Hoeffding band covers 99% of the coins, about 3.3 coins are expected above its upper edge, and the best coin typically lands near 0.66. The wider union-bound band for all 1,000 coins covers the best coin.](../img/mdl-prob-gen-best-of-many.svg)
+![1,000 枚公平硬币各抛 100 次时正面比例的期望直方图，以对数刻度显示。虽然单枚硬币的 95% Hoeffding 区间覆盖了 99% 的硬币，但预期约有 3.3 枚硬币位于其上沿之上，而最好的硬币通常落在 0.66 附近。覆盖全部 1,000 枚硬币的更宽的联合界区间则覆盖了最好的硬币。](../img/mdl-prob-gen-best-of-many.svg)
 :label:`fig_mdl-gen-best-of-many`
 
-Model selection on a validation set is the exact same experiment with
-different labels: each configuration is a coin, and each validation example
-is a flip. Validation configurations share the same examples and have
-different true errors, unlike our independent fair coins, yet the bound we
-derive next requires neither independence across candidates nor equal means.
+在验证集上进行模型选择正是同一个实验，只是标签不同：每个配置是一枚硬币，每个验证样本是一次
+抛掷。验证配置共享同样的样本且具有不同的真实误差，这与我们相互独立的公平硬币不同，但我们接下来
+推导的界既不要求候选之间独立，也不要求均值相等。
 
-How, then, can we obtain a guarantee that still covers the chosen function?
-Suppose the largest deviation across the entire class,
+那么，我们怎样才能得到一个仍然覆盖被选中函数的保证呢？假设整个类上的最大偏差，
 
 $$
 \sup_{f\in\mathcal F}\ \bigl|\hat R(f) - R(f)\bigr|,
 $$
 
-is at most $t$. Then every function's empirical risk lies within $t$ of its
-true risk, and in particular so does the function the learner picked. Bounds
-on this supremum are called *uniform convergence* bounds
-:cite:`Vapnik.Chervonenkis.1971`. Choosing after seeing the data becomes
-safe once the guarantee holds for all candidates before the data arrive,
-because whichever candidate we pick is already covered
-(:numref:`fig_mdl-gen-uniform-sup`).
+至多为 $t$。那么每个函数的经验风险与其真实风险之差都在 $t$ 以内，特别是学习器所选中的
+那个函数也是如此。关于这个上确界的界称为*一致收敛*界
+:cite:`Vapnik.Chervonenkis.1971`。只要保证在数据到来之前对所有候选成立，那么在看过数据之后
+再选择就变得安全，因为我们选中的任何候选都已被覆盖
+（:numref:`fig_mdl-gen-uniform-sup`）。
 
-![Uniform convergence. The empirical risk $\hat R(f)$ (orange) stays within $t$ of the true risk $R(f)$ (blue) for every function in the class at once. The learner picks the minimizer $\hat f$ of the empirical risk, which sits in a downward dip below the true risk. The band covers that function as well, so $R(\hat f)\le\hat R(\hat f)+t$.](../img/mdl-prob-gen-uniform-sup.svg)
+![一致收敛。对类中的每个函数，经验风险 $\hat R(f)$（橙色）都同时落在真实风险 $R(f)$（蓝色）的 $t$ 邻域内。学习器选择经验风险的最小值点 $\hat f$，它位于真实风险下方的一个下凹处。该区间同样覆盖这个函数，因此 $R(\hat f)\le\hat R(\hat f)+t$。](../img/mdl-prob-gen-uniform-sup.svg)
 :label:`fig_mdl-gen-uniform-sup`
 
-### Finite Classes and the Union Bound
+### 有限类与联合界
 :label:`subsec_mdl-finite-class`
 
-The simplest setting is a finite list of candidates fixed in advance, such
-as a pre-specified grid of hyperparameter configurations. For this case the
-main text already stated the result in
-:numref:`chap_classification_generalization`, and its proof takes only
-two lines. Hoeffding's inequality bounds the probability that a single fixed
-$f$ deviates by $t$ or more by $2e^{-2nt^2}$. Applying the union bound
-(:numref:`sec_mdl-concentration-generalization`) across all $|\mathcal F|$
-candidates bounds the probability that *any* of them deviates by $t$ or more
-by $2|\mathcal F|e^{-2nt^2}$. Setting this total failure probability equal
-to $\delta$ and solving for $t$ gives our first uniform convergence theorem:
-for a loss taking values in $[0,1]$ and an i.i.d. sample of size $n$, with
-probability at least $1-\delta$,
+最简单的设定是事先固定的有限候选列表，例如预先指定的超参数配置网格。对这种情况，正文已在
+:numref:`chap_classification_generalization` 中陈述了结果，其证明只需两行。Hoeffding
+不等式把单个固定 $f$ 偏差达到 $t$ 或更多的概率界定为 $2e^{-2nt^2}$。对全部
+$|\mathcal F|$ 个候选应用联合界
+（:numref:`sec_mdl-concentration-generalization`），就把*任何一个*候选偏差达到 $t$
+或更多的概率界定为 $2|\mathcal F|e^{-2nt^2}$。令这个总失败概率等于 $\delta$ 并解出 $t$，
+就得到我们的第一个均匀收敛定理：对于取值于 $[0,1]$ 的损失和大小为 $n$ 的独立同分布样本，以
+至少 $1-\delta$ 的概率，
 
 $$
 \bigl|\hat R(f) - R(f)\bigr|
@@ -198,88 +159,63 @@ $$
 $$
 :eqlabel:`eq_mdl-finite-class`
 
-Compared with evaluating a single fixed function, choosing among
-$|\mathcal F|$ candidates adds $\log|\mathcal F|$ inside the square root and
-nothing more.
+与评估单个固定函数相比，在 $|\mathcal F|$ 个候选中选择只是在平方根内多了一个
+$\log|\mathcal F|$，仅此而已。
 
-On our coin experiment, setting $|\mathcal F|=1{,}000$ and $n=100$ produces
-a half-width of $\sqrt{\log(2{,}000/0.05)/200}=0.230$, so with probability
-at least 95% every coin, the winning coin included, falls between 27 and 73
-heads. The bound is admittedly conservative: the true probability that some
-coin falls outside 27 to 73 heads is about 0.17%, well below the 5% budget.
-Almost all of this factor-of-30 slack comes from Hoeffding's inequality on a
-single coin, which leaves that range with probability $1.7\times10^{-6}$
-where Hoeffding allows $5\times10^{-5}$; the union bound itself is nearly
-tight for rare independent events. Conservative or not, the band is valid,
-whereas the single-coin band was not.
+在我们的硬币实验中，令 $|\mathcal F|=1{,}000$、$n=100$，得到半宽
+$\sqrt{\log(2{,}000/0.05)/200}=0.230$，因此以至少 95% 的概率，每枚硬币——包括获胜的
+那枚——都落在 27 到 73 个正面之间。必须承认这个界是保守的：某枚硬币落在 27 到 73 个正面之外
+的真实概率约为 0.17%，远低于 5% 的预算。这个 30 倍的松弛几乎全部来自针对单枚硬币的 Hoeffding
+不等式：它对离开该范围的允许概率是 $5\times10^{-5}$，而实际只有 $1.7\times10^{-6}$；联合界
+本身对稀有的独立事件几乎是紧的。不管保守与否，这个区间是有效的，而单枚硬币的区间则不是。
 
-For a validation set of 10,000 examples, the main text records the
-half-widths: $0.014$ for a single function and $0.030$ for a million.
-Solving :eqref:`eq_mdl-finite-class` for the sample size $n$ makes the cost
-of searching more transparent:
+对于 10,000 个样本的验证集，正文记录了一半宽：单个函数为 $0.014$，一百万个为 $0.030$。
+从 :eqref:`eq_mdl-finite-class` 解出样本量 $n$，可以更清楚地看到搜索的代价：
 
 $$
 n=\frac{\log(2/\delta)+\log|\mathcal F|}{2t^2}.
 $$
 
-Each additional unit of $\log|\mathcal F|$ requires $1/(2t^2)$ more
-examples. At a tolerance of $t=0.01$, doubling the number of candidate
-models costs $\log 2/(2\cdot 10^{-4})\approx3{,}500$ extra validation
-examples.
+每多一个单位的 $\log|\mathcal F|$，就需要多 $1/(2t^2)$ 个样本。在容差 $t=0.01$ 下，
+候选模型数量翻倍要多花 $\log 2/(2\cdot 10^{-4})\approx3{,}500$ 个验证样本。
 
-This logarithmic dependence is a direct gift of Hoeffding's exponential
-tail. If we used Chebyshev's inequality instead (noting that a $[0,1]$-valued
-loss has variance at most $\tfrac14$), the same union bound would yield
-$t=\sqrt{|\mathcal F|/(4n\delta)}$. For 2,000 configurations on 10,000
-examples at $\delta=0.05$, Chebyshev gives $t=1$, spanning the entire range
-of the loss and telling us nothing, whereas Hoeffding gives $t=0.024$.
+这种对数依赖是 Hoeffding 指数尾的直接馈赠。如果我们改用 Chebyshev 不等式（注意取值于
+$[0,1]$ 的损失方差至多为 $\tfrac14$），同样的联合界会给出
+$t=\sqrt{|\mathcal F|/(4n\delta)}$。对 10,000 个样本上的 2,000 个配置、$\delta=0.05$，
+Chebyshev 给出 $t=1$，覆盖了损失的整个范围，什么也没告诉我们，而 Hoeffding 给出 $t=0.024$。
 
-The proof relies on one crucial hypothesis in its very first step: the
-candidate class $\mathcal F$ must be fixed before the sample is drawn. A
-public benchmark leaderboard violates this assumption whenever each new
-submission is chosen after inspecting the test scores of earlier ones
-:cite:`Dwork.Feldman.Hardt.ea.2015`. Once the candidates adapt to the
-holdout set, the error guarantee degrades from order $\sqrt{\log k/n}$ for
-$k$ fixed candidates to order $\sqrt{k/n}$ for an adaptive majority vote
-built from $k$ random guessers (exercise
-:exref:`ex_mdl-concentration-generalization-leaderboard-attack`).
+该证明在其第一步就依赖一个关键假设：候选类 $\mathcal F$ 必须在抽取样本之前固定。公共基准
+排行榜只要每个新提交是在查看先前提交的测试分数之后选出的，就违背了这一假设
+:cite:`Dwork.Feldman.Hardt.ea.2015`。一旦候选适应了留出集，误差保证就从 $k$ 个固定候选的
+$\sqrt{\log k/n}$ 量级退化到由 $k$ 个随机猜测者构成的自适应多数投票的 $\sqrt{k/n}$ 量级
+（习题 :exref:`ex_mdl-concentration-generalization-leaderboard-attack`）。
 
-## Rademacher Complexity
+## Rademacher 复杂度
 
-The function classes we actually train are infinite. Every weight vector
-$\mathbf w\in\mathbb{R}^d$ defines a distinct linear classifier, and a union
-bound over infinitely many events is vacuous. Classical learning theory gets
-around this either by approximating the class with finitely many
-representatives (covering numbers) or by counting how many distinct labelings
-it can realize on $n$ points (the VC dimension, sketched in
-:numref:`chap_classification_generalization`). Here we take a more direct
-approach :cite:`Bartlett.Mendelson.2002` that asks an operational question
-any practitioner can test: how well can the class fit pure noise?
+我们实际训练的函数类是无限的。每个权重向量 $\mathbf w\in\mathbb{R}^d$ 都定义了一个不同的
+线性分类器，而对无限多个事件取联合界是空洞的。经典学习理论要么用有限个代表来近似这个类
+（覆盖数），要么计算它能在 $n$ 个点上实现多少种不同的标记（VC 维，在
+:numref:`chap_classification_generalization` 中有所勾勒）来绕开这一点。这里我们采取一种更直接
+的方法 :cite:`Bartlett.Mendelson.2002`，它提出一个任何实践者都能检验的操作性问题：这个类能
+多好地拟合纯噪声？
 
-The two central results of this section live in this part: the uniform
-convergence theorem :eqref:`eq_mdl-rademacher-bound` and the complexity
-bound $Br/\sqrt n$ for norm-bounded linear models,
-:eqref:`eq_mdl-linear-rademacher`. The one subtle step is the
-symmetrization argument in the proof of the first.
+本节的两个核心结果都在这一部分：均匀收敛定理 :eqref:`eq_mdl-rademacher-bound`，以及范数
+有界线性模型的复杂度界 $Br/\sqrt n$，即 :eqref:`eq_mdl-linear-rademacher`。唯一微妙的一步是
+第一个定理证明中的对称化论证。
 
-### Correlation with Random Signs
+### 与随机符号的相关性
 :label:`subsec_mdl-rademacher-definition`
 
-If a function class can fit labels that carry no signal at all, it can just
-as easily fit the noise in real labels, and its empirical risk then tells us
-very little about its true risk. To test a class's capacity for memorizing
-noise, we feed it fictitious random labels. Let
-$\varepsilon_1,\ldots,\varepsilon_n$ be independent fair random signs, each
-taking the value $+1$ or $-1$ with probability $\tfrac12$; these are called
-*Rademacher variables*. For a given sign vector $\boldsymbol\varepsilon$, the
-average $\frac1n\sum_i\varepsilon_if(\mathbf x_i)$ measures how well $f$
-correlates with those signs on the sample, and the supremum over $f\in\mathcal F$
-measures the best correlation the class can achieve.
+如果一个函数类能拟合完全不含信号的标签，它同样能轻易拟合真实标签中的噪声，于是它的经验风险
+对真实风险的指示作用就很小。为了检验一个类记忆噪声的能力，我们喂给它虚构的随机标签。设
+$\varepsilon_1,\ldots,\varepsilon_n$ 为独立的公平随机符号，各以 $\tfrac12$ 的概率取
+$+1$ 或 $-1$；它们被称为*Rademacher 变量*。给定符号向量 $\boldsymbol\varepsilon$，平均值
+$\frac1n\sum_i\varepsilon_if(\mathbf x_i)$ 度量 $f$ 在样本上与这些符号的相关程度，而对
+$f\in\mathcal F$ 取上确界则度量该类能达到的最佳相关性。
 
-**Definition.** The *empirical Rademacher complexity* of a class
-$\mathcal F$ of real-valued functions on the sample points
-$S=(\mathbf x_1,\ldots,\mathbf x_n)$ is the expected best correlation the
-class achieves with random signs,
+**定义。** 函数类 $\mathcal F$（由样本点
+$S=(\mathbf x_1,\ldots,\mathbf x_n)$ 上的实值函数组成）的*经验 Rademacher 复杂度*是该类与
+随机符号所能达到的最佳相关性的期望，
 
 $$
 \widehat{\mathfrak R}_S(\mathcal F)
@@ -289,78 +225,61 @@ $$
 $$
 :eqlabel:`eq_mdl-rademacher`
 
-and its *Rademacher complexity*
+而它的*Rademacher 复杂度*
 $\mathfrak R_n(\mathcal F)=\mathbb{E}_S[\widehat{\mathfrak R}_S(\mathcal F)]$
-is the average of this quantity over random samples of size $n$.
+是这个量在大小为 $n$ 的随机样本上的平均。
 
-A class that can match any sign pattern scores high, whereas a class with
-little freedom scores near zero. The exact ceiling depends on the range of
-the functions. If every $f\in\mathcal F$ takes values in $[-1,1]$, then
-every correlation is at most $1$, and the class of *all* functions into
-$[-1,1]$ achieves $1$ on distinct points by setting
-$f(\mathbf x_i)=\varepsilon_i$ for every sign pattern. For a class taking
-values in $[0,1]$, the maximum possible complexity is $\tfrac12$: the best
-choice sets $f(\mathbf x_i)=1$ wherever $\varepsilon_i=+1$ and $0$
-elsewhere, scoring the fraction of plus signs, which averages to $\tfrac12$.
-An unbounded class, such as the linear functions we study shortly, has no
-such ceiling: if it can interpolate every sign pattern on the sample, its
-complexity is at least $1$, and can be larger still.
+能匹配任何符号模式的类得分高，而自由度很小的类得分接近零。确切的上限取决于函数的取值范围。
+如果每个 $f\in\mathcal F$ 取值于 $[-1,1]$，那么每个相关性至多为 $1$，而取值为 $[-1,1]$
+的*所有*函数构成的类，在互不相同的点上通过令
+$f(\mathbf x_i)=\varepsilon_i$ 对每个符号模式都达到 $1$。对取值于 $[0,1]$ 的类，可能的最大
+复杂度是 $\tfrac12$：最优选择是在 $\varepsilon_i=+1$ 处令 $f(\mathbf x_i)=1$、其余为
+$0$，得分为正号的比例，其平均为 $\tfrac12$。无界的类（例如我们马上要研究的线性函数）没有
+这样的上限：如果它能在样本上插值任何符号模式，其复杂度至少为 $1$，甚至可以更大。
 
-To get a feel for the numbers, consider the simplest nontrivial class: the
-two constant functions $\{+1,-1\}$. Its best correlation with a sign vector
-is $\max(\bar\varepsilon,-\bar\varepsilon)=|\bar\varepsilon|$, where
-$\bar\varepsilon$ is the sample average of the signs. For $n=2$, the four
-equally likely patterns $(+,+),(+,-),(-,+),(-,-)$ give
-$|\bar\varepsilon|=1,0,0,1$, so $\widehat{\mathfrak R}_S=\tfrac12$. For
-$n=4$, the sum of the signs is $\pm4$ with probability $\tfrac2{16}$, $\pm2$
-with probability $\tfrac8{16}$, and $0$ otherwise, giving
-$\widehat{\mathfrak R}_S=\tfrac38$. For large $n$, $\bar\varepsilon$ is
-approximately normal with mean $0$ and variance $1/n$, so
-$\widehat{\mathfrak R}_S\approx\sqrt{2/(\pi n)}$; at $n=100$, the exact
-value is $0.0796$ compared with $0.0798$ from the normal approximation. Even
-a class with just two functions correlates with noise at rate $1/\sqrt n$,
-simply because the average of $n$ random signs fluctuates at that scale. By
-contrast, a singleton class $\{f\}$ has complexity $0$: with nothing to
-choose from, $\mathbb{E}[\frac1n\sum_i\varepsilon_if(\mathbf x_i)]=0$.
+为了对数量有个感觉，考虑最简单的非平凡类：两个常数函数 $\{+1,-1\}$。它与符号向量的最佳相关性
+是 $\max(\bar\varepsilon,-\bar\varepsilon)=|\bar\varepsilon|$，其中
+$\bar\varepsilon$ 是符号的样本均值。对 $n=2$，四个等可能的模式
+$(+,+),(+,-),(-,+),(-,-)$ 给出 $|\bar\varepsilon|=1,0,0,1$，所以
+$\widehat{\mathfrak R}_S=\tfrac12$。对 $n=4$，符号之和以概率 $\tfrac2{16}$ 为 $\pm4$、
+以概率 $\tfrac8{16}$ 为 $\pm2$、其余为 $0$，给出
+$\widehat{\mathfrak R}_S=\tfrac38$。对大的 $n$，$\bar\varepsilon$ 近似正态，均值为 $0$、
+方差为 $1/n$，所以 $\widehat{\mathfrak R}_S\approx\sqrt{2/(\pi n)}$；在 $n=100$ 时，精确
+值为 $0.0796$，而正态近似给出 $0.0798$。即便只有两个函数的类也会以 $1/\sqrt n$ 的速率与噪声
+相关，只因为 $n$ 个随机符号的平均正是在这个尺度上波动。相比之下，单元素类 $\{f\}$ 的复杂度为
+$0$：没有可选的余地，$\mathbb{E}[\frac1n\sum_i\varepsilon_if(\mathbf x_i)]=0$。
 
-For a linear class, the best correlation has a clean geometric
-interpretation, previewed in :numref:`fig_mdl-gen-rademacher`: it is the
-length of a signed sum of the input vectors, divided by $n$. We prove this
-shortly in :numref:`subsec_mdl-linear-class`.
+对线性类，最佳相关性有一个清晰的几何解释，在 :numref:`fig_mdl-gen-rademacher` 中已有所
+预示：它是输入向量的带符号和长度除以 $n$。我们很快在 :numref:`subsec_mdl-linear-class` 中
+证明这一点。
 
-![Rademacher complexity of a linear class for eight unit vectors in the plane and the class of unit-norm linear functions. (a) For a single sign pattern, filled dots denote $+1$ and hollow dots $-1$. The best correlation is achieved by the unit weight vector $\mathbf w^*$ aligned with the signed sum $\mathbf s=\sum_i\varepsilon_i\mathbf x_i$, and equals $\|\mathbf s\|/n=0.27$. (b) The exact distribution of the best correlation across all 256 sign patterns. Its mean, the empirical Rademacher complexity, is 0.316, compared with the bound $Br/\sqrt n=0.354$ proved in the text.](../img/mdl-prob-gen-rademacher.svg)
+![平面上八个单位向量与单位范数线性函数类的 Rademacher 复杂度。(a) 对单个符号模式，实心点表示 $+1$，空心点表示 $-1$。最佳相关性由与带符号和 $\mathbf s=\sum_i\varepsilon_i\mathbf x_i$ 对齐的单位权重向量 $\mathbf w^*$ 取得，等于 $\|\mathbf s\|/n=0.27$。(b) 最佳相关性在全部 256 个符号模式上的精确分布。其均值即经验 Rademacher 复杂度为 0.316，而正文证明的界 $Br/\sqrt n=0.354$。](../img/mdl-prob-gen-rademacher.svg)
 :label:`fig_mdl-gen-rademacher`
 
-A finite class taking values in $[-1,1]$ satisfies *Massart's lemma*,
-$\widehat{\mathfrak R}_S(\mathcal F)\le\sqrt{2\log|\mathcal F|/n}$ (exercise
-:exref:`ex_mdl-concentration-generalization-massart-l1`), so its complexity
-grows only logarithmically with the number of functions. More generally,
-Rademacher complexity captures how freely a class can vary on the actual
-sample points, regardless of how many parameters or members it has.
+取值于 $[-1,1]$ 的有限类满足*Massart 引理*，
+$\widehat{\mathfrak R}_S(\mathcal F)\le\sqrt{2\log|\mathcal F|/n}$（习题
+:exref:`ex_mdl-concentration-generalization-massart-l1`），因此其复杂度只随函数数目的对数
+增长。更一般地，Rademacher 复杂度刻画了一个类在实际样本点上能多自由地变化，与它有多少参数或
+成员无关。
 
-### The Uniform Convergence Theorem
+### 均匀收敛定理
 :label:`subsec_mdl-rademacher-theorem`
 
-We are now ready to show that Rademacher complexity controls the largest
-gap between empirical risk and true risk across the entire class. One small
-bookkeeping distinction comes first, because predictions and losses belong
-to different function classes. The *predictor class* $\mathcal F$ contains
-the models we fit, whereas the quantities whose averages we compare are the
-losses. We therefore define the *loss class*
+现在我们准备证明 Rademacher 复杂度控制了整个类上经验风险与真实风险之间的最大差距。先做一个
+小心的记账区分，因为预测与损失属于不同的函数类。*预测器类* $\mathcal F$ 包含我们拟合的模型，
+而我们比较其平均值的量是损失。因此我们定义*损失类*
 
 $$
 \mathcal G=\bigl\{(\mathbf x,y)\mapsto\ell(f(\mathbf x),y):f\in\mathcal F\bigr\},
 $$
 
-whose functions take values in $[0,1]$. Writing $z=(\mathbf x,y)$ for a
-labeled example, let $R(g)=\mathbb{E}[g(z)]$ and
-$\hat R_S(g)=\frac1n\sum_ig(z_i)$ for $g\in\mathcal G$. The risk of a
-predictor is simply the risk of its corresponding loss function.
+其函数取值于 $[0,1]$。用 $z=(\mathbf x,y)$ 表示一个带标签样本，对
+$g\in\mathcal G$ 记 $R(g)=\mathbb{E}[g(z)]$ 与
+$\hat R_S(g)=\frac1n\sum_ig(z_i)$。预测器的风险就是其对应损失函数的风险。
 
-**Proposition (uniform convergence via Rademacher complexity)**
-:cite:`Bartlett.Mendelson.2002`. *Let $S=(z_1,\ldots,z_n)$ be an i.i.d.
-sample and let $\mathcal G$ be a class of functions taking values in
-$[0,1]$. Then with probability at least $1-\delta$,*
+**命题（通过 Rademacher 复杂度的一致收敛）**
+:cite:`Bartlett.Mendelson.2002`。*设 $S=(z_1,\ldots,z_n)$ 为独立同分布
+样本，$\mathcal G$ 为取值于 $[0,1]$ 的函数类。则以至少 $1-\delta$ 的概率，*
 
 $$
 R(g) \le \hat R_S(g) + 2\,\mathfrak R_n(\mathcal G)
@@ -369,21 +288,16 @@ R(g) \le \hat R_S(g) + 2\,\mathfrak R_n(\mathcal G)
 $$
 :eqlabel:`eq_mdl-rademacher-bound`
 
-Notice that this bound has the exact same three-part anatomy as the
-finite-class bound: the empirical risk on the training sample, a complexity
-term measuring the richness of the class, and a confidence term that would
-appear even for a single fixed function. Here, the richness term is twice
-the class's ability to fit random signs.
+注意这个界与有限类界具有完全相同的三部分结构：训练样本上的经验风险、度量类丰富程度的复杂度项，
+以及即使对单个固定函数也会出现的置信项。这里，丰富程度项是该类拟合随机符号能力的两倍。
 
-**Proof.** We first bound the expected worst-case gap,
-$\mathbb{E}_S\bigl[\sup_g(R(g)-\hat R_S(g))\bigr]\le2\mathfrak R_n(\mathcal G)$,
-in three steps; the high-probability statement follows from concentration.
+**证明。** 我们先用三步界定期望最坏差距
+$\mathbb{E}_S\bigl[\sup_g(R(g)-\hat R_S(g))\bigr]\le2\mathfrak R_n(\mathcal G)$；
+高概率陈述由集中不等式推出。
 
-I. *Ghost sample.* Introduce an independent copy
-$S'=(z'_1,\ldots,z'_n)$ of the sample $S$, which serves purely as an
-analytical device inside the proof. Because
-$R(g)=\mathbb{E}_{S'}[\hat R_{S'}(g)]$, and because the supremum of an
-expectation is always at most the expectation of the supremum, we obtain
+I. *幽灵样本。* 引入样本 $S$ 的一个独立副本 $S'=(z'_1,\ldots,z'_n)$，它纯粹作为证明内部的
+分析工具。由于 $R(g)=\mathbb{E}_{S'}[\hat R_{S'}(g)]$，且期望的上确界至多是上确界的期望，我们
+得到
 
 $$
 \mathbb{E}_S\Bigl[\sup_{g\in\mathcal G}\bigl(R(g)-\hat R_S(g)\bigr)\Bigr]
@@ -392,17 +306,13 @@ $$
 $$
 :eqlabel:`eq_mdl-symmetrization`
 
-The unknown population risk has been replaced by the empirical risk on a
-fresh sample.
+未知的总体风险已被替换为新样本上的经验风险。
 
-II. *Sign swap.* Swapping $z_i$ with $z'_i$ leaves the joint distribution of
-$(S,S')$ completely unchanged, since both points are independent draws from
-the same distribution. Yet that swap negates the $i$-th difference
-$g(z'_i)-g(z_i)$ for every $g\in\mathcal G$ simultaneously. Consequently,
-for any fixed choice of signs $\varepsilon_1,\ldots,\varepsilon_n\in\{-1,+1\}$,
-multiplying the $i$-th difference by $\varepsilon_i$ does not change the
-right-hand side of :eqref:`eq_mdl-symmetrization`. Averaging over random
-signs leaves it unchanged as well:
+II. *符号交换。* 把 $z_i$ 与 $z'_i$ 交换完全不改变 $(S,S')$ 的联合分布，因为两个点都是来自同一
+分布的独立抽取。然而这一交换同时对每个 $g\in\mathcal G$ 使第 $i$ 个差
+$g(z'_i)-g(z_i)$ 变号。因此，对任意固定选择的符号
+$\varepsilon_1,\ldots,\varepsilon_n\in\{-1,+1\}$，把第 $i$ 个差乘以 $\varepsilon_i$ 不改变
+:eqref:`eq_mdl-symmetrization` 的右端。对随机符号取平均同样不改变它：
 
 $$
 \mathbb{E}_{S,S'}\Bigl[\sup_{g}\ \frac1n\sum_i\bigl(g(z'_i)-g(z_i)\bigr)\Bigr]
@@ -410,8 +320,7 @@ $$
  \varepsilon_i\bigl(g(z'_i)-g(z_i)\bigr)\Bigr].
 $$
 
-III. *Split.* Since the supremum of a sum is at most the sum of the suprema,
-the right-hand side is bounded above by
+III. *拆分。* 由于和的上确界至多是上确界之和，右端被如下界定：
 
 $$
 \mathbb{E}_{S',\boldsymbol\varepsilon}\Bigl[\sup_{g}\ \frac1n\sum_i
@@ -421,88 +330,64 @@ $$
  = 2\,\mathfrak R_n(\mathcal G),
 $$
 
-because $-\boldsymbol\varepsilon$ has the same distribution as
-$\boldsymbol\varepsilon$, making both expectations equal to
-$\mathfrak R_n(\mathcal G)$. This split is where the factor of $2$ comes
-from.
+因为 $-\boldsymbol\varepsilon$ 与 $\boldsymbol\varepsilon$ 同分布，使两个期望都等于
+$\mathfrak R_n(\mathcal G)$。因子 $2$ 正是来自这次拆分。
 
-To pass from the expectation to a high-probability bound, define
-$\Phi(S)=\sup_g(R(g)-\hat R_S(g))$. Replacing a single sample point $z_i$
-changes each empirical risk $\hat R_S(g)$ by at most $1/n$ (since $g$ takes
-values in $[0,1]$), and therefore changes the supremum $\Phi(S)$ by at most
-$1/n$. *McDiarmid's inequality* :cite:`McDiarmid.1989`, which generalizes
-Hoeffding's inequality from sums to any function that no single input can
-shift by much, then gives $P(\Phi-\mathbb{E}\Phi\ge t)\le e^{-2nt^2}$
-(exercise :exref:`ex_mdl-concentration-generalization-mcdiarmid-s-inequality`).
-Setting the right-hand side to $\delta$ and combining with
-$\mathbb{E}\Phi\le2\mathfrak R_n(\mathcal G)$ yields
-:eqref:`eq_mdl-rademacher-bound`. $\blacksquare$
+为了从期望过渡到高概率界，定义 $\Phi(S)=\sup_g(R(g)-\hat R_S(g))$。替换单个样本点 $z_i$
+至多使每个经验风险 $\hat R_S(g)$ 改变 $1/n$（因为 $g$ 取值于 $[0,1]$），因而至多使上确界
+$\Phi(S)$ 改变 $1/n$。*McDiarmid 不等式* :cite:`McDiarmid.1989` 把 Hoeffding 不等式从和推广
+到任何单个输入都无法大幅改变其值的函数，据此给出 $P(\Phi-\mathbb{E}\Phi\ge t)\le e^{-2nt^2}$
+（习题 :exref:`ex_mdl-concentration-generalization-mcdiarmid-s-inequality`）。令右端等于
+$\delta$ 并与 $\mathbb{E}\Phi\le2\mathfrak R_n(\mathcal G)$ 结合，即得
+:eqref:`eq_mdl-rademacher-bound`。$\blacksquare$
 
-The intuition behind this *symmetrization* argument is remarkably clean. The
-ghost sample stands in for the population. Because real and ghost points are
-exchangeable, swapping any pair changes nothing in distribution, and once
-those swaps are randomized, only coin flips remain: the worst-case gap
-between training and population risk is governed by how well the class can
-chase random signs.
+这一*对称化*论证背后的直觉异常干净。幽灵样本代表总体。由于真实点与幽灵点可交换，交换任何一对
+都不改变分布；而一旦这些交换被随机化，剩下的就只有抛硬币：训练风险与总体风险之间的最坏差距由该
+类追逐随机符号的能力决定。
 
-One practical detail remains. The theorem states the bound in terms of the
-expected complexity $\mathfrak R_n(\mathcal G)$, whereas on a real dataset
-we can only evaluate the empirical complexity $\widehat{\mathfrak R}_S(\mathcal G)$
-on the sample at hand. Because changing one sample point also moves
-$\widehat{\mathfrak R}_S(\mathcal G)$ by at most $1/n$, a second application
-of McDiarmid's inequality lets us substitute
-$\widehat{\mathfrak R}_S(\mathcal G)$ for $\mathfrak R_n(\mathcal G)$ in
-:eqref:`eq_mdl-rademacher-bound` at the cost of widening the confidence term
-to $3\sqrt{\log(2/\delta)/(2n)}$. Our numerical checks below use this
-empirical form.
+还有一个实用细节。定理用期望复杂度 $\mathfrak R_n(\mathcal G)$ 陈述该界，而在真实数据集上我们
+只能评估手头样本上的经验复杂度 $\widehat{\mathfrak R}_S(\mathcal G)$。由于改变一个样本点至多
+也使 $\widehat{\mathfrak R}_S(\mathcal G)$ 改变 $1/n$，再次应用 McDiarmid 不等式就允许我们在
+:eqref:`eq_mdl-rademacher-bound` 中用 $\widehat{\mathfrak R}_S(\mathcal G)$ 代替
+$\mathfrak R_n(\mathcal G)$，代价是把置信项放宽到 $3\sqrt{\log(2/\delta)/(2n)}$。我们下面的
+数值检验使用这一经验形式。
 
-It is always worth checking a theorem at its extremes. For a singleton
-class, $\mathfrak R_n=0$ and :eqref:`eq_mdl-rademacher-bound` reduces
-directly to one-sided Hoeffding. For a finite class, Massart's lemma
-recovers the shape of :eqref:`eq_mdl-finite-class`, though with looser
-constants: for 2,000 configurations on 10,000 examples, the complexity term
-alone is $2\sqrt{2\log 2000/n}=0.078$, compared with the union bound's
-entire half-width of $0.024$. Rademacher complexity pays a constant-factor
-penalty on finite classes, in exchange for handling infinite classes
-effortlessly. For binary classifiers, counting the labelings realizable on
-$n$ points bounds $\mathfrak R_n$ by a constant times
-$\sqrt{d_{\mathrm{VC}}\log n/n}$ :cite:`boucheron2005theory`, where
-$d_{\mathrm{VC}}$ is the VC dimension from the main text, the largest number
-of points on which the class can realize every possible labeling.
+检验一个定理在其极端情形下是否成立总是值得的。对单元素类，$\mathfrak R_n=0$，
+:eqref:`eq_mdl-rademacher-bound` 直接退化为单侧 Hoeffding。对有限类，Massart 引理恢复了
+:eqref:`eq_mdl-finite-class` 的形状，尽管常数更松：对 10,000 个样本上的 2,000 个配置，仅
+复杂度项就是 $2\sqrt{2\log 2000/n}=0.078$，而联合界的整个半宽才 $0.024$。Rademacher 复杂度
+在有限类上付出常数因子的代价，换来毫不费力地处理无限类。对二分类器，计算能在 $n$ 个点上实现的
+标记数可把 $\mathfrak R_n$ 界定为一个常数乘以
+$\sqrt{d_{\mathrm{VC}}\log n/n}$ :cite:`boucheron2005theory`，其中
+$d_{\mathrm{VC}}$ 是正文中的 VC 维，即该类能实现所有可能标记的最大点数。
 
-At the opposite extreme, any loss class taking values in $[0,1]$ satisfies
-$\mathfrak R_n(\mathcal G)\le\tfrac12$. When equality holds, the complexity
-term $2\mathfrak R_n(\mathcal G)$ equals $1$, and the bound becomes vacuous,
-allowing any risk up to 100%. For binary classifiers taking values in
-$\{-1,+1\}$ under the 0-1 loss $g(\mathbf x,y)=(1-yf(\mathbf x))/2$, the
-loss complexity and predictor complexity stand in an exact factor-of-two
-ratio. Expanding the correlation gives
-$\sum_i\varepsilon_ig(z_i)=\tfrac12\sum_i\varepsilon_i+\tfrac12\sum_i(-\varepsilon_iy_i)f(\mathbf x_i)$.
-The first sum has mean zero and does not depend on $f$, while for fixed
-labels $y_i\in\{-1,+1\}$, the products $-\varepsilon_iy_i$ are again
-independent fair random signs. Taking the supremum and expectation yields
+在相反的极端，任何取值于 $[0,1]$ 的损失类都满足
+$\mathfrak R_n(\mathcal G)\le\tfrac12$。当等号成立时，复杂度项
+$2\mathfrak R_n(\mathcal G)$ 等于 $1$，该界变得空洞，允许任何至多 100% 的风险。对在 0-1 损失
+$g(\mathbf x,y)=(1-yf(\mathbf x))/2$ 下取值于 $\{-1,+1\}$ 的二分类器，损失复杂度与预测器
+复杂度恰好成二倍关系。展开相关性得到
+$\sum_i\varepsilon_ig(z_i)=\tfrac12\sum_i\varepsilon_i+\tfrac12\sum_i(-\varepsilon_iy_i)f(\mathbf x_i)$。
+第一个和的均值为零且不依赖于 $f$；而对固定标签 $y_i\in\{-1,+1\}$，乘积
+$-\varepsilon_iy_i$ 仍是独立的公平随机符号。取上确界与期望得到
 
 $$
 \widehat{\mathfrak R}_S(\mathcal G)=\tfrac12\,\widehat{\mathfrak R}_S(\mathcal F).
 $$
 
-Therefore, if a binary predictor class can fit every sign pattern on the
-sample, we have $\widehat{\mathfrak R}_S(\mathcal F)=1$, twice the loss
-complexity is $1$, and the uniform convergence theorem promises nothing
-better than an error rate below 100%.
+因此，如果一个二值预测器类能拟合样本上的每个符号模式，则
+$\widehat{\mathfrak R}_S(\mathcal F)=1$，损失复杂度的两倍为 $1$，均匀收敛定理承诺的不过是一个
+低于 100% 的错误率。
 
-### The Linear Class
+### 线性类
 :label:`subsec_mdl-linear-class`
 
-A generalization theorem is only as useful as our ability to evaluate its
-complexity term on classes we actually care about. For linear predictors
-with a bounded weight norm, the calculation takes just four lines, and its
-answer is surprisingly independent of the input dimension.
+一个泛化定理的用处，取决于我们能否在真正关心的类上评估其复杂度项。对权重范数有界的线性预测器，
+计算只需四行，而答案出人意料地与输入维数无关。
 
-**Proposition (Rademacher complexity of a norm-bounded linear class).** *Let
+**命题（范数有界线性类的 Rademacher 复杂度）。** *设
 $\mathcal F=\{\mathbf x\mapsto\langle\mathbf w,\mathbf x\rangle :
-\|\mathbf w\|_2\le B\}$ and suppose every sample input satisfies
-$\|\mathbf x_i\|_2\le r$. Then*
+\|\mathbf w\|_2\le B\}$，并假设每个样本输入满足
+$\|\mathbf x_i\|_2\le r$。则*
 
 $$
 \widehat{\mathfrak R}_S(\mathcal F)
@@ -511,10 +396,8 @@ $$
 $$
 :eqlabel:`eq_mdl-linear-rademacher`
 
-**Proof.** The inner supremum has a closed form. By linearity of the inner
-product and the Cauchy--Schwarz inequality, the maximum is attained by the
-weight vector $\mathbf w$ of length $B$ pointing in the direction of the
-signed sum:
+**证明。** 内层上确界有闭式。由内积的线性性和 Cauchy--Schwarz 不等式，最大值由长度为
+$B$、指向带符号和方向的权重向量 $\mathbf w$ 取得：
 
 $$
 \sup_{\|\mathbf w\|\le B}\ \frac1n\sum_{i=1}^n
@@ -524,10 +407,8 @@ $$
  = \frac Bn\,\Bigl\|\sum_{i=1}^n \varepsilon_i\mathbf x_i\Bigr\| .
 $$
 
-Taking the expectation over $\boldsymbol\varepsilon$ yields the equality in
-the proposition. To obtain the upper bound, invoke the concavity of the
-square root ($\mathbb{E}\|\cdot\|\le\sqrt{\mathbb{E}\|\cdot\|^2}$) and
-expand the squared norm:
+对 $\boldsymbol\varepsilon$ 取期望即得命题中的等式。为得到上界，利用平方根的凹性
+（$\mathbb{E}\|\cdot\|\le\sqrt{\mathbb{E}\|\cdot\|^2}$）并展开范数的平方：
 
 $$
 \mathbb{E}_{\boldsymbol\varepsilon}\Bigl\|\sum_i\varepsilon_i\mathbf x_i\Bigr\|
@@ -537,60 +418,44 @@ $$
  \le r\sqrt n .
 $$
 
-All cross terms vanish because independent fair signs satisfy
-$\mathbb{E}[\varepsilon_i\varepsilon_j]=0$ for $i\ne j$. Multiplying by
-$B/n$ gives $Br/\sqrt n$. $\blacksquare$
+所有交叉项都消失，因为独立公平符号对 $i\ne j$ 满足
+$\mathbb{E}[\varepsilon_i\varepsilon_j]=0$。乘以 $B/n$ 得到 $Br/\sqrt n$。
+$\blacksquare$
 
-Panel (a) of :numref:`fig_mdl-gen-rademacher` illustrates the first step of
-this proof: for any sign pattern, the optimal weight vector simply aligns
-with the signed sum of the inputs.
+:numref:`fig_mdl-gen-rademacher` 的 (a) 图说明了这个证明的第一步：对任何符号模式，最优权重
+向量都简单地与输入的带符号和方向对齐。
 
-Remarkably, only one step in this proof introduces any slack. Because the
-identity $\mathbb{E}\|\sum_i\varepsilon_i\mathbf x_i\|^2=\sum_i\|\mathbf x_i\|^2$
-is exact, the entire gap comes from replacing the mean length of the signed
-sum by its root-mean-square length. That inequality is tight whenever the
-length varies little across sign patterns. For the eight points in the
-figure, the slack is 11% ($0.316$ versus $0.354$). In two dimensions, a
-signed sum of many well-spread unit vectors behaves like a two-dimensional
-Gaussian vector, whose mean length is $\sqrt\pi/2\approx0.89$ times its
-root-mean-square length, so the slack stays near 11% regardless of $n$. In
-twenty dimensions, however, the length of the signed sum concentrates
-tightly around its root-mean-square by the thin-shell phenomenon of
-:numref:`subsec_mdl-thin-shell`, and the slack drops to about 1%.
+值得注意的是，这个证明中只有一步引入了松弛。由于恒等式
+$\mathbb{E}\|\sum_i\varepsilon_i\mathbf x_i\|^2=\sum_i\|\mathbf x_i\|^2$ 是精确的，全部
+差距都来自把带符号和的平均长度替换为其均方根长度。当长度在符号模式之间变化很小时，这个
+不等式是紧的。对图中的八个点，松弛为 11%（$0.316$ 对 $0.354$）。在二维中，许多分布良好的
+单位向量的带符号和表现得像一个二维高斯向量，其平均长度是均方根长度的
+$\sqrt\pi/2\approx0.89$ 倍，所以无论 $n$ 多大，松弛都保持在 11% 附近。然而在二十维中，由
+:numref:`subsec_mdl-thin-shell` 的薄壳现象，带符号和的长度紧密集中在其均方根附近，松弛降到
+约 1%。
 
-Notice what is missing from :eqref:`eq_mdl-linear-rademacher`: the input
-dimension $d$ does not appear at all. It enters only indirectly through $B$
-and $r$. In this bound, the capacity of a linear model is governed by the
-product of its weight norm and its input radius, whether it operates on ten
-features or on a million. This gives a clean theoretical motivation for
-weight decay (:numref:`sec_weight_decay`): keeping $\|\mathbf w\|$ small
-shrinks the function class that contains the trained model. Nor is this
-dimension-free behavior restricted to linear models: a two-layer ReLU
-network whose output weights have $\ell_1$ norm at most $B_1$ and whose
-hidden weight vectors have $\ell_2$ norm at most $B_2$ has Rademacher
-complexity at most $2B_1B_2r/\sqrt n$, regardless of its width (exercise
-:exref:`ex_mdl-generalization-bounds-two-layer-norm-bound`).
+注意 :eqref:`eq_mdl-linear-rademacher` 中缺少了什么：输入维数 $d$ 完全没有出现。它只通过
+$B$ 与 $r$ 间接进入。在这个界中，线性模型的容量由权重范数与输入半径的乘积决定，无论它作用于
+十个特征还是百万个特征。这为权重衰减（:numref:`sec_weight_decay`）提供了干净的理论动机：保持
+$\|\mathbf w\|$ 小会收缩包含训练模型的函数类。这种与维数无关的行为也不限于线性模型：一个输出
+权重 $\ell_1$ 范数至多为 $B_1$、隐藏权重向量 $\ell_2$ 范数至多为 $B_2$ 的两层 ReLU 网络，
+其 Rademacher 复杂度至多为 $2B_1B_2r/\sqrt n$，与宽度无关（习题
+:exref:`ex_mdl-generalization-bounds-two-layer-norm-bound`）。
 
-A careful reader may raise a natural objection: the proposition requires
-fixing the radius $B$ *before* seeing the data, whereas the norm of a
-trained weight vector is known only *after* training. That objection is
-valid, and a union bound over a ladder of radii resolves it. Apply the
-theorem to each radius $B_j=2^j$ with failure probability
-$\delta_j=\delta/(j(j+1))$ (which sum to $\delta$), and evaluate the bound
-at the smallest $B_j$ containing the fitted weight vector. For
-$\|\mathbf w\|>1$, this costs at most a factor of $2$ in the complexity
-term and adds a mild $\sqrt{\log\log\|\mathbf w\|/n}$ penalty (exercise
-:exref:`ex_mdl-concentration-generalization-margin-bound`).
+细心的读者可能提出一个自然的反对意见：命题要求在看到数据*之前*固定半径 $B$，而训练后权重向量
+的范数只有在训练*之后*才已知。这个反对意见是有效的，对一族半径取联合界即可解决。把定理应用于
+每个半径 $B_j=2^j$，失败概率取 $\delta_j=\delta/(j(j+1))$（它们之和为 $\delta$），并在包含
+拟合权重向量的最小 $B_j$ 处评估该界。对 $\|\mathbf w\|>1$，这在复杂度项上至多多花一个因子
+$2$，并加上一个温和的 $\sqrt{\log\log\|\mathbf w\|/n}$ 惩罚（习题
+:exref:`ex_mdl-concentration-generalization-margin-bound`）。
 
-One link remains before we can turn :eqref:`eq_mdl-linear-rademacher` into a
-generalization bound for linear classifiers. The uniform convergence theorem
-requires the complexity of the *loss* class $\mathcal G$, whereas our
-proposition bounded the *predictor* class $\mathcal F$. A Lipschitz loss
-bridges the two.
+在把 :eqref:`eq_mdl-linear-rademacher` 变成线性分类器的泛化界之前，还差一环。均匀收敛
+定理需要*损失*类 $\mathcal G$ 的复杂度，而我们的命题界定的是*预测器*类 $\mathcal F$。一个
+Lipschitz 损失把两者连接起来。
 
-**Lemma (contraction)** :cite:`Boucheron.Lugosi.Massart.2013`. *Let
-$\phi_1,\ldots,\phi_n:\mathbb{R}\to\mathbb{R}$ each be $L$-Lipschitz. Then
-for any function class $\mathcal F$ and points $\mathbf x_1,\ldots,\mathbf x_n$,*
+**引理（收缩）** :cite:`Boucheron.Lugosi.Massart.2013`。*设
+$\phi_1,\ldots,\phi_n:\mathbb{R}\to\mathbb{R}$ 各自是 $L$-Lipschitz 的。则对任何函数类
+$\mathcal F$ 与点 $\mathbf x_1,\ldots,\mathbf x_n$，*
 
 $$
 \mathbb{E}_{\boldsymbol\varepsilon}\Bigl[\sup_{f\in\mathcal F}\sum_{i=1}^n
@@ -600,41 +465,31 @@ $$
 $$
 :eqlabel:`eq_mdl-contraction`
 
-In plain terms, composing a function class with transformations that stretch
-distances by at most $L$ can multiply its Rademacher complexity by at most
-$L$. Allowing each $\phi_i$ to be different is precisely what a supervised
-loss requires: at example $i$, $\phi_i$ is the map $u\mapsto\ell(u,y_i)$
-with the label $y_i$ held fixed. No centering condition is needed, because
-adding a constant $c$ to $\phi_i$ shifts the sum by $c\,\varepsilon_i$,
-which has expectation zero. We state the contraction lemma without proof.
+用平实的话说，把一个函数类与至多把距离拉伸 $L$ 倍的变换复合，至多把它 Rademacher 复杂度乘以
+$L$。允许每个 $\phi_i$ 不同，正是有监督损失所需要的：在第 $i$ 个样本处，$\phi_i$ 是映射
+$u\mapsto\ell(u,y_i)$，标签 $y_i$ 固定。不需要中心化条件，因为给 $\phi_i$ 加上常数 $c$ 会使
+和偏移 $c\,\varepsilon_i$，其期望为零。我们不加证明地陈述这个收缩引理。
 
-The uniform convergence theorem also requires losses bounded in $[0,1]$.
-Common training losses such as hinge and logistic loss are unbounded: on our
-norm-bounded linear class they can reach roughly $1+Br$, so applying the
-theorem directly would require dividing by that maximum and bounding a
-rescaled loss. A cleaner choice for analysis is a loss that is bounded from
-the outset: the *ramp loss* applied to the classification margin
-$u=yf(\mathbf x)$,
+均匀收敛定理还要求损失有界于 $[0,1]$。常见的训练损失如合页损失和逻辑损失是无界的：在我们
+范数有界的线性类上它们可达约 $1+Br$，所以直接应用定理需要除以此最大值并对缩放后的损失作界。
+分析上更干净的选择是本身就有界的损失：作用于分类间隔 $u=yf(\mathbf x)$ 的*斜坡损失*，
 
 $$
 \phi_\gamma(u)=\min\bigl\{1,\max\{0,\,1-u/\gamma\}\bigr\}.
 $$
 
-The ramp loss equals $1$ on a mistake ($u\le0$), drops to $0$ once a
-prediction is correct by at least the margin $\gamma$ ($u\ge\gamma$), and
-interpolates linearly in between. It upper-bounds the 0-1 loss everywhere
-and is $(1/\gamma)$-Lipschitz, as :numref:`fig_mdl-gen-ramp-margin` shows.
+斜坡损失在出错时（$u\le0$）等于 $1$，当预测正确且至少达到间隔 $\gamma$（$u\ge\gamma$）
+时降到 $0$，中间线性插值。它处处是 0-1 损失的上界，并且是 $(1/\gamma)$-Lipschitz 的，如
+:numref:`fig_mdl-gen-ramp-margin` 所示。
 
-![The ramp loss $\phi_\gamma$ (blue) as a function of the margin $u=yf(\mathbf{x})$, together with the 0-1 loss $\mathbf{1}\{u\le0\}$ (dashed). The two agree except for $0<u<\gamma$ (shaded), where a prediction is correct by less than the margin and the ramp descends with slope $-1/\gamma$.](../img/mdl-prob-gen-ramp-margin.svg)
+![斜坡损失 $\phi_\gamma$（蓝色）作为间隔 $u=yf(\mathbf{x})$ 的函数，以及 0-1 损失 $\mathbf{1}\{u\le0\}$（虚线）。两者除 $0<u<\gamma$（阴影区）外一致；在该区域预测正确的程度小于间隔，斜坡以斜率 $-1/\gamma$ 下降。](../img/mdl-prob-gen-ramp-margin.svg)
 :label:`fig_mdl-gen-ramp-margin`
 
-Write $\hat R_\gamma(\mathbf w)=\frac1n\sum_i\phi_\gamma(y_i\langle\mathbf w,\mathbf x_i\rangle)$
-for the empirical ramp loss on the sample. When every input satisfies
-$\|\mathbf x\|\le r$, combining the contraction lemma with our linear-class
-proposition bounds the loss-class complexity by $Br/(\gamma\sqrt n)$.
-Plugging this into :eqref:`eq_mdl-rademacher-bound` yields a *margin bound*:
-with probability at least $1-\delta$, simultaneously for every $\mathbf w$
-with $\|\mathbf w\|\le B$,
+记 $\hat R_\gamma(\mathbf w)=\frac1n\sum_i\phi_\gamma(y_i\langle\mathbf w,\mathbf x_i\rangle)$
+为样本上的经验斜坡损失。当每个输入满足 $\|\mathbf x\|\le r$ 时，把收缩引理与我们的线性类命题
+结合，可把损失类复杂度界定为 $Br/(\gamma\sqrt n)$。把它代入
+:eqref:`eq_mdl-rademacher-bound` 得到一个*间隔界*：以至少 $1-\delta$ 的概率，对所有满足
+$\|\mathbf w\|\le B$ 的 $\mathbf w$ 同时成立，
 
 $$
 P\bigl(y\langle\mathbf w,\mathbf x\rangle\le0\bigr)
@@ -643,30 +498,21 @@ P\bigl(y\langle\mathbf w,\mathbf x\rangle\le0\bigr)
 $$
 :eqlabel:`eq_mdl-margin-bound`
 
-The left-hand side is the true classification error rate, while the
-right-hand side is the training ramp loss plus two computable terms. To see
-the scale of these numbers, take an illustrative setting with
-$Br/\gamma=10$, $n=50{,}000$, and $\delta=0.05$ (choosing the ratio rather
-than measuring it on a specific dataset). The complexity term is $0.089$ and
-the confidence term is $0.005$, totaling $0.095$. Thus, with $B=10\gamma/r$
-fixed in advance, any linear classifier in the class that separates its
-training set with margin $\gamma$ is guaranteed, with 95% confidence, to
-have a true error rate below $9.5\%$. By contrast, forcing a linear model to
-fit random labels with margin $\gamma$ drives $Br/\gamma$ upward: past
-$Br/\gamma\approx10.6$ the two penalty terms exceed $0.1$, and near
-$Br/\gamma\approx110$ the complexity term alone reaches $1$, rendering the
-bound vacuous.
+左端是真实的分类错误率，右端是训练斜坡损失加上两个可计算的项。为了感受这些数字的规模，取一个
+示例性设定 $Br/\gamma=10$、$n=50{,}000$、$\delta=0.05$（选择这个比值，而不是在某个具体数据集
+上测量它）。复杂度项为 $0.089$，置信项为 $0.005$，合计 $0.095$。因此，在 $B=10\gamma/r$ 事先
+固定的情况下，类中任何以间隔 $\gamma$ 分开其训练集的线性分类器，都以 95% 的置信度保证真实错误
+率低于 $9.5\%$。相反，强迫一个线性模型以间隔 $\gamma$ 拟合随机标签会推高 $Br/\gamma$：超过
+$Br/\gamma\approx10.6$ 时两个惩罚项之和超过 $0.1$，而在 $Br/\gamma\approx110$ 附近仅复杂度项
+就达到 $1$，使该界变得空洞。
 
-### Rademacher Complexity in Numbers
+### 数值中的 Rademacher 复杂度
 :label:`subsec_mdl-coin-flips-code`
 
-Because :eqref:`eq_mdl-linear-rademacher` expresses the empirical Rademacher
-complexity of a linear class as an expected Euclidean norm, we can estimate
-it directly by averaging over random sign vectors. Below we do this for 50
-unit-norm points in $d=2$, $20$, and $1{,}000$ dimensions. Our slack
-analysis predicts an estimate roughly 11% below the bound
-$Br/\sqrt n=1/\sqrt{50}$ in two dimensions, and within about 1% of the bound
-once we reach twenty dimensions.
+由于 :eqref:`eq_mdl-linear-rademacher` 把线性类的经验 Rademacher 复杂度表示为期望欧几里得
+范数，我们可以通过对随机符号向量取平均直接估计它。下面我们针对 $d=2$、$20$ 和 $1{,}000$ 维中
+的 50 个单位范数点这样做。我们的松弛分析预测：在二维中估计值比界 $Br/\sqrt n=1/\sqrt{50}$ 低约
+11%，而一旦达到二十维，就落在界的大约 1% 以内。
 
 ```{.python .input #mdl-concentration-generalization-coin-flips-in-code}
 n, B, num_signs = 50, 1.0, 2000
@@ -679,29 +525,22 @@ for d in (2, 20, 1000):
           f'bound B r / sqrt(n) = {B / np.sqrt(n):.3f}')
 ```
 
-The Monte Carlo estimate lands around $0.125$ in the plane and between
-$0.139$ and $0.141$ in 20 and 1,000 dimensions, right against the bound of
-$0.141$, just as predicted. Increasing the dimension fifty-fold from 20 to
-1,000 leaves the complexity unchanged.
+蒙特卡罗估计在平面上落在 $0.125$ 左右，在 20 和 1,000 维中落在 $0.139$ 到 $0.141$ 之间，
+紧贴 $0.141$ 的界，正如预测的那样。把维数从 20 增加到 1,000 五十倍，复杂度保持不变。
 
-At the opposite end of the spectrum lies a class rich enough to
-*interpolate*, meaning it can reproduce any assignment of labels on the
-training sample exactly. Consider least squares on $p=2n$ standard Gaussian
-features, where the feature matrix $\boldsymbol\Phi\in\mathbb{R}^{n\times p}$
-holds the feature vectors of the $n$ points as rows. Using the pseudoinverse
-from :numref:`subsec_mdl-pseudoinverse`, the solution
-$\mathbf w=\boldsymbol\Phi^+\boldsymbol\varepsilon$ returns the minimum-norm
-interpolant for every sign vector $\boldsymbol\varepsilon$, achieving a
-correlation of $1$ on every pattern by construction. Our proposition tells
-us how large a weight ball is needed to hold all of these fits: any class
-that interpolates every sign pattern must have $\widehat{\mathfrak R}_S\ge1$,
-while :eqref:`eq_mdl-linear-rademacher` bounds it by $Br/\sqrt n$, so any
-ball containing all the interpolants must satisfy $Br/\sqrt n\ge1$. How
-close to this lower limit do actual fits come? Next, we fit 2,000 random
-sign vectors, compare their weight norms with the theoretical prediction
-$\sqrt{n/(p-n-1)}$ (derived in exercise
-:exref:`ex_mdl-concentration-generalization-fitting-random-signs`), and
-evaluate $Br/\sqrt n$ for the smallest ball enclosing them.
+在谱系的另一端，是一个丰富到足以*插值*的类，即它能在训练样本上精确复现任何标签指派。考虑在
+$p=2n$ 个标准高斯特征上的最小二乘，其中特征矩阵
+$\boldsymbol\Phi\in\mathbb{R}^{n\times p}$ 以 $n$ 个点的特征向量为行。使用
+:numref:`subsec_mdl-pseudoinverse` 中的伪逆，解
+$\mathbf w=\boldsymbol\Phi^+\boldsymbol\varepsilon$ 对每个符号向量
+$\boldsymbol\varepsilon$ 都返回最小范数插值函数，按构造在每个模式上达到相关性 $1$。我们的命题
+告诉我们容纳所有这些拟合需要多大的权重球：任何能插值每个符号模式的类都必须有
+$\widehat{\mathfrak R}_S\ge1$，而 :eqref:`eq_mdl-linear-rademacher` 把它界定为
+$Br/\sqrt n$，因此任何包含全部插值函数的球都必须满足 $Br/\sqrt n\ge1$。实际拟合离这个下界有
+多近？接下来我们拟合 2,000 个随机符号向量，把它们的权重范数与理论预测
+$\sqrt{n/(p-n-1)}$（在习题
+:exref:`ex_mdl-concentration-generalization-fitting-random-signs` 中推导）比较，并对包含它们
+的最小球评估 $Br/\sqrt n$。
 
 ```{.python .input #mdl-generalization-bounds-rademacher-complexity-in-numbers-1}
 p = 2 * n                                     # more features than points
@@ -718,76 +557,52 @@ print(f'r = {r:.1f}, B r / sqrt(n) with B = largest ||w||: '
       f'{w_norm.max() * r / np.sqrt(n):.1f}')
 ```
 
-Each fit has a weight norm near $1$, and the rows of $\boldsymbol\Phi$ have
-average length near $\sqrt p=10$, placing a typical fit at
-$\|\mathbf w\|r/\sqrt n\approx1.4$. Across 2,000 sign patterns, the largest
-weight norm falls between $1.3$ and $1.8$ and the longest row between $11$
-and $12.5$, so the ball enclosing all 2,000 fits has $Br/\sqrt n$ between
-$2$ and $3$. Interpolating pure noise therefore requires a norm only 1.5 to
-3 times the theoretical floor: the linear-class bound $Br/\sqrt n$ remains
-nearly tight even in the regime where it ceases to be informative.
+每个拟合的权重范数都接近 $1$，而 $\boldsymbol\Phi$ 各行的平均长度接近 $\sqrt p=10$，使典型
+拟合处于 $\|\mathbf w\|r/\sqrt n\approx1.4$。在 2,000 个符号模式上，最大权重范数落在 $1.3$ 到
+$1.8$ 之间，最长行落在 $11$ 到 $12.5$ 之间，因此包含全部 2,000 个拟合的球有 $Br/\sqrt n$ 在
+$2$ 到 $3$ 之间。因此插值纯噪声所需的范数只是理论下界的 1.5 到 3 倍：即便在
+$Br/\sqrt n$ 不再有信息量的区间，线性类界仍几乎紧。
 
-The same arithmetic applies directly to neural networks. Consider the class
-of all classifiers a given architecture can represent. Whenever training on
-random signs $\boldsymbol\varepsilon$ finds a function matching them at
-nearly every point, the supremum in :eqref:`eq_mdl-rademacher` is close to
-$1$ for that $\boldsymbol\varepsilon$; if this happens for typical sign
-vectors, the Rademacher complexity itself is close to $1$. In
-:numref:`subsec_random_labels`, an MLP fit random labels on its training
-images with zero error, mirroring the image-classification experiments of
-:citet:`zhang2021understanding`. (Those experiments tested a few labelings
-with ten classes, so they are empirical evidence rather than a formal
-proof.) Twice the loss-class complexity is then close to $1$, and
-:eqref:`eq_mdl-rademacher-bound` allows any test error whatsoever. Yet the
-very same network generalizes well when trained on real labels. Whatever
-governs its test error is therefore invisible to any worst-case bound over
-the entire function class: it depends on the data, the optimizer, and the
-specific solution training reaches. To see how that works, we turn to a
-model where the learned solution can be analyzed in closed form.
+同样的算术直接适用于神经网络。考虑某个架构能表示的所有分类器构成的类。只要在随机符号
+$\boldsymbol\varepsilon$ 上训练能找到几乎在每个点上都与之匹配的函数，
+:eqref:`eq_mdl-rademacher` 中的上确界对该 $\boldsymbol\varepsilon$ 就接近 $1$；如果这对典型
+符号向量也成立，Rademacher 复杂度本身就接近 $1$。在 :numref:`subsec_random_labels` 中，一个
+MLP 在其训练图像上以零误差拟合随机标签，与 :citet:`zhang2021understanding` 的图像分类实验
+相呼应。（那些实验只测试了十个类下的少数几种标记，因此是经验证据而非形式证明。）于是损失复杂度
+的两倍接近 $1$，:eqref:`eq_mdl-rademacher-bound` 允许任何测试误差。然而同一个网络在真实标签上
+训练时泛化良好。因此，决定其测试误差的东西对整个函数类的任何最坏情形界都是不可见的：它取决于
+数据、优化器，以及训练所到达的具体解。为了看清这一点，我们转向一个学习到的解可以闭式分析的
+模型。
 
-## Interpolation and Double Descent
+## 插值与双下降
 
-In :numref:`subsec_double_descent`, we swept the width $h$ of a network
-whose hidden layer remained frozen at its random initialization. The test
-error spiked at $h=n$, the exact threshold where interpolation first became
-possible and the smallest singular value of the hidden representation
-collapsed, and then descended again as $h$ grew further. Here we recreate
-that construction on synthetic data where every piece of the mechanism can
-be computed explicitly, adding two ingredients to the main text's account:
-a closed-form formula for the fitted weights in terms of singular values,
-and a decomposition of the test error into the part caused by the true
-target and the part caused by label noise. The features are
-$\boldsymbol\phi(\mathbf x)=\mathrm{ReLU}(\mathbf V\mathbf x)$ with a
-frozen random matrix $\mathbf V$, known as a *random-features* model
-:cite:`Rahimi.Recht.2007`, and we fit only the linear output head
-$\mathbf w$. Readers on a first pass may skip this part without losing the
-thread of the chapter.
+在 :numref:`subsec_double_descent` 中，我们扫描了一个隐藏层冻结在随机初始化的网络的宽度
+$h$。测试误差在 $h=n$ 处出现尖峰，那正是插值首次成为可能的阈值，隐藏表示的最小奇异值在此坍塌；
+随着 $h$ 继续增长，测试误差又回落。这里我们在合成数据上重建这一构造，使得机制的每一环都能显式
+计算，并在正文叙述之外加入两个要素：用奇异值表示拟合权重的闭式公式，以及把测试误差分解为真实
+目标引起的部分与标签噪声引起的部分。特征是
+$\boldsymbol\phi(\mathbf x)=\mathrm{ReLU}(\mathbf V\mathbf x)$，其中 $\mathbf V$ 是冻结的随机
+矩阵，这被称为*随机特征*模型 :cite:`Rahimi.Recht.2007`，我们只拟合线性输出头 $\mathbf w$。
+初读的读者可以跳过这一部分而不失本章的脉络。
 
-### The Minimum-Norm Interpolant
+### 最小范数插值函数
 :label:`subsec_mdl-min-norm-interpolant`
 
-To understand why the interpolation threshold $p=n$ behaves so dramatically,
-let us write the solution in closed form. With $p$ features and $n$ training
-points, stack the training feature vectors as the rows of
-$\boldsymbol\Phi\in\mathbb{R}^{n\times p}$, and fit
-$\mathbf w=\boldsymbol\Phi^+\mathbf y$. Below $p=n$, this is ordinary least
-squares; above $p=n$, it is the interpolant of smallest Euclidean norm.
+为了理解为什么插值阈值 $p=n$ 表现得如此剧烈，让我们把解写成闭式。有 $p$ 个特征和 $n$ 个训练点
+时，把训练特征向量堆叠为 $\boldsymbol\Phi\in\mathbb{R}^{n\times p}$ 的各行，并拟合
+$\mathbf w=\boldsymbol\Phi^+\mathbf y$。在 $p=n$ 以下，这是普通最小二乘；在 $p=n$ 以上，它是
+最小欧几里得范数的插值函数。
 
-The minimum-norm interpolant is not an arbitrary choice among the many
-interpolants: it is the one that training finds. The gradient of the squared
-loss, $\boldsymbol\Phi^\top(\boldsymbol\Phi\mathbf w-\mathbf y)$, is a
-combination of the training feature vectors, so gradient descent started at
-$\mathbf w=\mathbf 0$ never leaves the row space of $\boldsymbol\Phi$. The
-only interpolant in that row space is $\boldsymbol\Phi^+\mathbf y$, and
-gradient descent converges to it without any penalty on the norm. This
-preference of an optimizer for one solution among many that fit the data
-equally well is called its *implicit bias*.
+最小范数插值函数并非在众多插值函数中的任意选择：它是训练所找到的那一个。平方损失的梯度
+$\boldsymbol\Phi^\top(\boldsymbol\Phi\mathbf w-\mathbf y)$ 是训练特征向量的组合，因此从
+$\mathbf w=\mathbf 0$ 开始的梯度下降永远不会离开 $\boldsymbol\Phi$ 的行空间。该行空间中唯一的
+插值函数就是 $\boldsymbol\Phi^+\mathbf y$，梯度下降收敛到它而无需任何范数惩罚。优化器在许多
+同样好地拟合数据的解中偏好某一个，这被称为它的*隐式偏差*。
 
-The singular value decomposition illuminates all three regimes: below, at,
-and above the threshold. Suppose $\boldsymbol\Phi$ has full rank
-$q=\min(n,p)$ and singular value decomposition
-$\boldsymbol\Phi=\sum_{i=1}^q\sigma_i\mathbf u_i\mathbf v_i^\top$, with
-$\sigma_1\ge\cdots\ge\sigma_q>0$. Then the pseudoinverse solution is
+奇异值分解照亮了三种情形：阈值以下、阈值处和阈值以上。假设 $\boldsymbol\Phi$ 满秩
+$q=\min(n,p)$，奇异值分解为
+$\boldsymbol\Phi=\sum_{i=1}^q\sigma_i\mathbf u_i\mathbf v_i^\top$，其中
+$\sigma_1\ge\cdots\ge\sigma_q>0$。则伪逆解为
 
 $$
 \mathbf w=\boldsymbol\Phi^+\mathbf y=\sum_{i=1}^{q}
@@ -795,62 +610,42 @@ $$
 $$
 :eqlabel:`eq_mdl-svd-interpolant`
 
-Each component of $\mathbf y$ along a left singular vector $\mathbf u_i$ is
-divided by its singular value $\sigma_i$, so the smallest singular value
-$\sigma_{\min}=\sigma_q$ acts as the strongest amplifier. Whatever component
-of $\mathbf y$ falls along $\mathbf u_q$ enters $\mathbf w$ magnified by
-$1/\sigma_{\min}$, and this amplification hits both label noise and the
-part of the true target that the features approximate poorly.
+$\mathbf y$ 沿左奇异向量 $\mathbf u_i$ 的每个分量都被其奇异值 $\sigma_i$ 除，因此最小奇异值
+$\sigma_{\min}=\sigma_q$ 充当最强的放大器。$\mathbf y$ 落在 $\mathbf u_q$ 方向上的任何分量都会
+以 $1/\sigma_{\min}$ 的倍数进入 $\mathbf w$，而这种放大会同时作用于标签噪声和特征近似得不好的
+那部分真实目标。
 
-When $p<n$, the fitted predictions $\boldsymbol\Phi\mathbf w$ simply project
-$\mathbf y$ onto the $p$-dimensional span of the $\mathbf u_i$, leaving the
-remainder as training residual. At $p=n$, however, those $n$ directions
-span all of $\mathbb{R}^n$: the fit becomes exact, and no residual is left
-to absorb the poorly represented component. A square random ReLU-feature
-matrix is almost surely invertible, yet rarely *well* conditioned: its
-smallest singular value is typically tiny, and by the condition-number
-analysis of :numref:`subsec_mdl-condition-number`, the solution shoots far
-out along $\mathbf v_q$. Adding features beyond $p=n$ gives the matrix
-extra room to span $\mathbb{R}^n$, and $\sigma_{\min}$ climbs back up.
+当 $p<n$ 时，拟合预测 $\boldsymbol\Phi\mathbf w$ 只是把 $\mathbf y$ 投影到
+$\mathbf u_i$ 张成的 $p$ 维空间上，其余部分留作训练残差。然而在 $p=n$ 时，这 $n$ 个方向张成
+整个 $\mathbb{R}^n$：拟合变得精确，没有残差来吸收表示不佳的分量。方形的随机 ReLU 特征矩阵几乎
+必然可逆，却很少*良*条件：其最小奇异值通常极小，而由
+:numref:`subsec_mdl-condition-number` 的条件数分析，解会沿 $\mathbf v_q$ 方向猛增。在 $p=n$
+之外增加特征，使矩阵有额外的空间来张成 $\mathbb{R}^n$，$\sigma_{\min}$ 随之回升。
 
-Past the threshold, the solution norm can only decrease as we add features,
-provided the feature sets are nested (the $(p+1)$-feature model keeps all
-$p$ previous features and appends one more). This follows from the padding
-argument of :numref:`subsec_double_descent`: assigning weight zero to the
-new feature turns the minimum-norm $p$-feature interpolant into a valid
-$(p+1)$-feature interpolant of identical norm, so the new minimum norm can
-be no larger. Notice that this monotonicity relies on exact interpolation.
-Below $p=n$, the least-squares fit does not interpolate, and its norm
-actually *grows* with $p$: in the sweep below, it climbs from roughly $0.5$
-at $p=2$ to nearly $2$ at $p=15$.
+越过阈值后，只要特征集是嵌套的（$(p+1)$ 个特征的模型保留全部 $p$ 个先前特征并追加一个），
+解范数只能随着特征增加而减小。这可由 :numref:`subsec_double_descent` 的填充论证推出：给新特征
+赋零权重，就把最小范数 $p$ 特征插值函数变成一个范数相同的合法 $(p+1)$ 特征插值函数，因此新的
+最小范数不可能更大。注意这种单调性依赖于精确插值。在 $p=n$ 以下，最小二乘拟合并不插值，其范数
+实际上随 $p$ *增长*：在下面的扫描中，它从 $p=2$ 时的约 $0.5$ 攀升到 $p=15$ 时的近 $2$。
 
-Our linear-class bound suggests a natural quantity to monitor along the
-sweep: the *capacity product*
-$\|\mathbf w\|\cdot\max_i\|\boldsymbol\phi(\mathbf x_i)\|/\sqrt n$, which
-corresponds to $Br/\sqrt n$ for the smallest ball containing the fitted
-weights. We borrow it purely as a diagnostic, not as a formal bound, because
-this sweep uses squared loss on unbounded regression targets rather than a
-bounded classification loss. Past the threshold, the feature radius grows
-like $\sqrt p$ while $\|\mathbf w\|$ shrinks, so the product's net behavior
-is not obvious in advance.
+我们的线性类界提示了一个沿扫描过程监测的自然量：*容量乘积*
+$\|\mathbf w\|\cdot\max_i\|\boldsymbol\phi(\mathbf x_i)\|/\sqrt n$，它对应于包含拟合权重的
+最小球的 $Br/\sqrt n$。我们纯粹把它当作诊断量借用，而非形式化的界，因为这次扫描在无界回归目标
+上使用平方损失，而不是有界的分类损失。越过阈值后，特征半径像 $\sqrt p$ 那样增长而
+$\|\mathbf w\|$ 收缩，所以该乘积的净行为事先并不明显。
 
-### A Double-Descent Sweep
+### 双下降扫描
 :label:`subsec_mdl-double-descent-example`
 
-Let us watch these quantities move together on a concrete problem. We draw
-$n=40$ training points from a linear teacher
-$y=\langle\boldsymbol\beta,\mathbf x\rangle$ in $d=15$ dimensions, with
-$\|\boldsymbol\beta\|=1$ and Gaussian label noise of standard deviation
-$0.1$. We construct nested ReLU random features and fit the linear head via
-`pinv`, giving least squares below $p=40$ and the minimum-norm interpolant
-above it. We sweep $p$ from $2$ to $400$, including $p=39$, $40$, and $41$
-so the threshold peak is sharply resolved. At each $p$, we log the test
-MSE, training MSE, $\|\mathbf w\|$, $\sigma_{\min}$, and the capacity
-product, along with the two components of test error analyzed in
-:numref:`subsec_mdl-benign-overfitting`: the *clean part* (the test error
-of fitting noise-free labels) and the *noise part* (the additional test
-error injected by label noise). Taking medians across 20 independent trials
-keeps the curves readable.
+让我们在一个具体问题上观察这些量如何一起移动。我们从 $d=15$ 维的线性教师
+$y=\langle\boldsymbol\beta,\mathbf x\rangle$ 中抽取 $n=40$ 个训练点，取
+$\|\boldsymbol\beta\|=1$，标签噪声为标准差 $0.1$ 的高斯噪声。我们构造嵌套的 ReLU 随机特征，
+并通过 `pinv` 拟合线性头，在 $p=40$ 以下给出最小二乘，以上给出最小范数插值函数。我们让 $p$ 从
+$2$ 扫描到 $400$，包括 $p=39$、$40$ 和 $41$，以便把阈值处的尖峰清晰地分辨出来。对每个 $p$，
+我们记录测试 MSE、训练 MSE、$\|\mathbf w\|$、$\sigma_{\min}$ 和容量乘积，以及
+:numref:`subsec_mdl-benign-overfitting` 中分析的测试误差的两个分量：*干净部分*（拟合无噪声
+标签的测试误差）与*噪声部分*（标签噪声注入的额外测试误差）。对 20 次独立试验取中位数使曲线保持
+可读。
 
 ```{.python .input #mdl-concentration-generalization-double-descent-in-twenty-five-lines}
 n, n_test, d_in, p_max, trials, noise = 40, 500, 15, 400, 20, 0.1
@@ -889,8 +684,7 @@ for tr in range(trials):
 med = dict(zip(keys, np.median(stats, axis=1)))
 ```
 
-The figure below plots the medians of test MSE, solution norm, and the
-capacity product on logarithmic axes.
+下图在对数坐标轴上绘制测试 MSE、解范数和容量乘积的中位数。
 
 ```{.python .input #mdl-generalization-bounds-a-double-descent-sweep-1}
 d2l.plot([p_grid] * 3 + [[n, n]],
@@ -900,10 +694,8 @@ d2l.plot([p_grid] * 3 + [[n, n]],
          yscale='log', fmts=('-', 'm--', 'g-.', 'k:'), figsize=(6, 3.5))
 ```
 
-The table below prints the full breakdown at seven representative feature
-counts. Its final two columns belong to
-:numref:`subsec_mdl-benign-overfitting`, and the last line reports the
-classical baseline that fits least squares directly on the raw inputs.
+下表在七个有代表性的特征数处打印完整分解。最后两列属于
+:numref:`subsec_mdl-benign-overfitting`，最后一行报告直接在原始输入上做最小二乘的经典基线。
 
 ```{.python .input #mdl-generalization-bounds-a-double-descent-sweep-2}
 print('   p ' + ' '.join(f'{key:>8}' for key in keys))
@@ -913,91 +705,60 @@ for p in (15, 38, 40, 42, 50, 80, 400):
 print(f'least squares on the {d_in} raw inputs: test MSE {np.median(ols):.4f}')
 ```
 
-The table reads best in three regimes: below the threshold, at the
-threshold, and beyond it.
+这张表最好分三种情形来读：阈值以下、阈值处和阈值以上。
 
-*Below the threshold*, the model behaves classically, with fewer parameters
-than training points. Its test error first drops from roughly $1$ at $p=2$
-to about $0.65$–$0.85$ near $p=15$, and then climbs again as $p$ approaches
-$40$, tracing the familiar classical U-curve. Two caveats are essential
-before we compare anything against this regime. First, even at its best,
-this classical fit is weak: the targets have variance $1$ (the error of
-always predicting zero), so the minimum of the U-curve removes no more than
-about a third of the variance. Second, a far better classical model
-exists. Because the true teacher is linear in the 15 raw inputs, ordinary
-least squares on those raw inputs has expected test error
-$0.01\cdot15/(40-15-1)\approx0.006$ (the noise variance times $d/(n-d-1)$
-for $d=15$), confirmed by the last line of the output. The random-features
-model is handicapped by design: it must reconstruct a linear function from
-ReLU ridges, and forty points are far too few for that.
+*阈值以下*，模型表现经典：参数少于训练点。其测试误差先从 $p=2$ 时的约 $1$ 降到 $p=15$ 附近的
+约 $0.65$–$0.85$，然后随着 $p$ 接近 $40$ 再次攀升，勾勒出熟悉的经典 U 形曲线。在把任何东西与
+这种情形比较之前，有两点至关重要。第一，即使在其最佳处，这种经典拟合也很弱：目标的方差为 $1$
+（始终预测零的误差），所以 U 形曲线的最小值至多消除约三分之一的方差。第二，存在一个好得多的
+经典模型。由于真实的教师在 15 个原始输入中是线性的，直接在这些原始输入上做普通最小二乘的期望
+测试误差为 $0.01\cdot15/(40-15-1)\approx0.006$（噪声方差乘以 $d=15$ 时的 $d/(n-d-1)$），
+输出的最后一行证实了这一点。随机特征模型在设计中就处于劣势：它必须从 ReLU 脊重建一个线性函数，
+而四十个点对此远远不够。
 
-*At the threshold*, three columns move in lockstep. The training error
-plummets from a few times $10^{-3}$ at $p=38$ to roughly $10^{-28}$, exact
-interpolation up to floating-point precision. Simultaneously, the smallest
-singular value drops to around $0.01$–$0.04$, several times smaller than at
-$p=38$ or $p=42$. Because :eqref:`eq_mdl-svd-interpolant` divides by
-$\sigma_{\min}$, the solution explodes: $\|\mathbf w\|$ jumps to between
-$10$ and $30$, and test MSE spikes to between $10$ and $70$, one to two
-orders of magnitude above the U-curve minimum. Those ranges are wide because
-the peak is heavy-tailed, just as for a square Gaussian matrix where
-$\mathbb{E}[1/\sigma_{\min}^2]=\infty$; even a median over 20 trials
-fluctuates noticeably from run to run.
+*在阈值处*，三列同步变化。训练误差从 $p=38$ 时的几倍 $10^{-3}$ 骤降到约 $10^{-28}$，达到
+浮点精度内的精确插值。同时，最小奇异值降到 $0.01$–$0.04$ 左右，比 $p=38$ 或 $p=42$ 时
+小好几倍。由于 :eqref:`eq_mdl-svd-interpolant` 要除以 $\sigma_{\min}$，解爆炸了：$\|\mathbf w\|$
+跳到 $10$ 到 $30$ 之间，测试 MSE 猛增到 $10$ 到 $70$ 之间，比 U 形曲线最小值高一到两个数量级。
+这些范围之所以宽，是因为尖峰是重尾的，就像方形高斯矩阵
+$\mathbb{E}[1/\sigma_{\min}^2]=\infty$ 一样；即使对 20 次试验取中位数，每次运行之间也会明显
+波动。
 
-*Beyond the threshold*, everything that spiked comes back down. The smallest
-singular value recovers to roughly $2.8$ at $p=400$. As the padding argument
-guarantees, $\|\mathbf w\|$ declines monotonically in every trial (not just
-in the medians), reaching roughly $0.4$. Test MSE follows it downward, to
-about $0.2$ at $p=80$ and $0.04$–$0.07$ at $p=400$. Meanwhile, one column
-goes completely silent: training error sits at zero (up to floating point)
-everywhere past $p=40$, so no criterion based on training loss can tell
-$p=42$ apart from $p=400$, even though their test errors differ by more than
-an order of magnitude. The solution norm, $\sigma_{\min}$, and the capacity
-product all distinguish them clearly.
+*越过阈值后*，一切猛增的东西都回落。最小奇异值在 $p=400$ 时恢复到约 $2.8$。正如填充论证所
+保证的，$\|\mathbf w\|$ 在每次试验中都单调下降（不只是中位数），达到约 $0.4$。测试 MSE 随之
+下降，在 $p=80$ 时约为 $0.2$，在 $p=400$ 时为 $0.04$–$0.07$。与此同时，有一列完全沉默了：在
+$p=40$ 之后的任何位置训练误差都为零（在浮点精度内），因此任何基于训练损失的准则都无法把
+$p=42$ 与 $p=400$ 区分开，尽管它们的测试误差相差一个数量级以上。解范数、$\sigma_{\min}$ 和
+容量乘积都能清楚地区分它们。
 
-What, then, does this sweep actually prove? Less than the dramatic curve
-might suggest at first glance. Within the nested family of random features,
-the widest model beats every narrower one, including the best underparameterized
-model, by roughly a factor of ten, even far past the point where it memorizes
-all label noise. That is a genuine and surprising phenomenon. Yet it still
-loses to ordinary least squares on the raw inputs by another factor of ten.
-Whether an interpolating model can outperform a well-specified small model
-is a separate question, and here the answer is no.
+那么，这次扫描实际证明了什么？比那条戏剧性曲线乍看之下所暗示的要少。在随机特征的嵌套族内，
+最宽的模型以约十倍的幅度胜过所有更窄的模型，包括最佳欠参数化模型，甚至远在它记住所有标签
+噪声之后。这是一个真实而令人惊讶的现象。然而它仍然以另一个十倍的幅度输给在原始输入上的
+普通最小二乘。插值模型能否胜过设定良好的小模型是另一个问题，而这里的答案是不能。
 
-The capacity product peaks near 10 to 35 at $p=40$ and drops back to roughly
-$1.2$–$1.3$ at $p=400$. It mirrors the shape of the test curve, but we
-should not mistake it for a generalization certificate: no theorem in this
-section covers unbounded squared loss, the product is not invariant to
-rescaling the targets, and $B$ was read off the fitted solution rather than
-fixed before seeing the data.
+容量乘积在 $p=40$ 时于 10 到 35 附近达到峰值，在 $p=400$ 时回落到约 $1.2$–$1.3$。它的
+形状与测试曲线相仿，但我们不应把它误当作泛化证书：本节没有任何定理覆盖无界的平方损失，该乘积
+对目标的重新缩放并不不变，而且 $B$ 是从拟合解中读出的，而不是在看到数据之前固定的。
 
-Finally, notice that label noise is *not* what causes the peak. Rerunning
-the sweep with `noise = 0` produces a peak of almost the same height, and
-the table shows why: at $p=40$, the clean part of the test error is already
-larger than the noise part, typically several times larger. Because a linear
-teacher cannot be written as a finite combination of ReLU features, the
-approximation error along $\mathbf u_q$ is what $\sigma_{\min}$ divides. If
-we replace the teacher with an exact linear combination of the first ten
-features and remove the noise, the peak disappears altogether (exercise
-:exref:`ex_mdl-generalization-bounds-square-case`).
+最后注意，标签噪声*并非*尖峰的成因。用 `noise = 0` 重跑扫描会产生高度几乎相同的尖峰，表格
+说明了原因：在 $p=40$ 时，测试误差的干净部分已经大于噪声部分，通常大好几倍。由于线性教师无法
+写成 ReLU 特征的有限组合，沿 $\mathbf u_q$ 的近似误差才是 $\sigma_{\min}$ 所除的东西。如果我们
+把教师换成前十个特征的精确线性组合并去掉噪声，尖峰就完全消失（习题
+:exref:`ex_mdl-generalization-bounds-square-case`）。
 
-### Benign Overfitting
+### 良性过拟合
 :label:`subsec_mdl-benign-overfitting`
 
-One puzzle remains. At $p=400$, the model interpolates every noisy training
-label with zero residual, yet it achieves the lowest test error in the
-sweep. Why does fitting the noise do so little damage there?
+还剩一个谜题。在 $p=400$ 时，模型以零残差插值每个带噪声的训练标签，却取得了扫描中最低的
+测试误差。为什么在那里拟合噪声造成的损害如此之小？
 
-We can answer this by splitting the test error into two computable parts.
-Write the noisy training labels as $\mathbf y=\mathbf y_0+\boldsymbol\xi$,
-where $\mathbf y_0$ are the noise-free labels and $\boldsymbol\xi$ is
-independent noise with variance $\sigma_\xi^2=0.01$ per example. By
-linearity of the pseudoinverse,
-$\mathbf w=\boldsymbol\Phi^+\mathbf y_0+\boldsymbol\Phi^+\boldsymbol\xi$,
-so the test predictions split into
-$\boldsymbol\Phi_{\mathrm{te}}\boldsymbol\Phi^+\mathbf y_0+\boldsymbol\Phi_{\mathrm{te}}\boldsymbol\Phi^+\boldsymbol\xi$.
-Because $\boldsymbol\xi$ has mean zero, the cross term vanishes in
-expectation, leaving an exact decomposition of the expected test MSE over
-$n_{\mathrm{te}}$ test points:
+我们可以通过把测试误差分成两个可计算的部分来回答。把带噪声的训练标签写成
+$\mathbf y=\mathbf y_0+\boldsymbol\xi$，其中 $\mathbf y_0$ 是无噪声标签，
+$\boldsymbol\xi$ 是每个样本方差 $\sigma_\xi^2=0.01$ 的独立噪声。由伪逆的线性性，
+$\mathbf w=\boldsymbol\Phi^+\mathbf y_0+\boldsymbol\Phi^+\boldsymbol\xi$，于是测试预测分解为
+$\boldsymbol\Phi_{\mathrm{te}}\boldsymbol\Phi^+\mathbf y_0+\boldsymbol\Phi_{\mathrm{te}}\boldsymbol\Phi^+\boldsymbol\xi$。
+由于 $\boldsymbol\xi$ 均值为零，交叉项在期望中消失，留下对 $n_{\mathrm{te}}$ 个测试点的期望
+测试 MSE 的精确分解：
 
 $$
 \begin{aligned}
@@ -1007,24 +768,17 @@ $$
 \end{aligned}
 $$
 
-The `clean` and `noise` columns of our table print these two terms. At
-$p=40$, the noise part is roughly $1$ to $4$ (a hundred times or more the
-label-noise variance of $0.01$), and the clean part is larger still. By
-$p=42$ the noise part drops to a few tenths, at $p=80$ to about $0.02$, and
-at $p=400$ to just under $0.01$. Over the same stretch, the clean part
-falls from roughly 8–60 at the peak to about $0.05$ at $p=400$, so most of
-the improvement past the threshold comes from approximating the target
-better.
+我们表格的 `clean` 与 `noise` 两列打印这两个项。在 $p=40$ 时，噪声部分约为 $1$ 到 $4$
+（是 $0.01$ 标签噪声方差的一百倍或更多），而干净部分更大。到 $p=42$ 时噪声部分降到十分之几，
+$p=80$ 时约为 $0.02$，$p=400$ 时略低于 $0.01$。在同一区间内，干净部分从峰值处的约 8–60 降到
+$p=400$ 时的约 $0.05$，因此越过阈值后的改进大多来自更好地近似目标。
 
-Why does dividing by small singular values, the very mechanism that created
-the spike at $p=40$, become nearly harmless at $p=400$? By
-:eqref:`eq_mdl-svd-interpolant`, a noise component along $\mathbf u_i$
-enters the weights scaled by $1/\sigma_i$ along $\mathbf v_i$, and shifts a
-test prediction in proportion to the test feature's component along
-$\mathbf v_i$. Using
+为什么除以小奇异值——正是在 $p=40$ 时制造尖峰的机制——在 $p=400$ 时变得几乎无害？由
+:eqref:`eq_mdl-svd-interpolant`，沿 $\mathbf u_i$ 的噪声分量以 $1/\sigma_i$ 的倍数沿
+$\mathbf v_i$ 进入权重，并按测试特征沿 $\mathbf v_i$ 的分量成比例地移动测试预测。利用
 $\|\boldsymbol\Phi_{\mathrm{te}}\boldsymbol\Phi^+\|_F^2=\sum_i\|\boldsymbol\Phi_{\mathrm{te}}\mathbf v_i\|^2/\sigma_i^2$
-together with $\sigma_i^2=\|\boldsymbol\Phi\mathbf v_i\|^2$, the noise part
-for $p\ge n$ takes the illuminating form
+以及 $\sigma_i^2=\|\boldsymbol\Phi\mathbf v_i\|^2$，$p\ge n$ 时的噪声部分呈现出一个富有启发性的
+形式
 
 $$
 \sigma_\xi^2\cdot\frac1n\sum_{i=1}^{n}
@@ -1032,266 +786,191 @@ $$
       {\|\boldsymbol\Phi\mathbf v_i\|^2/n} ,
 $$
 
-the noise variance multiplied by the average ratio of mean-squared test
-feature energy to mean-squared training feature energy along each right
-singular direction $\mathbf v_i$. A tiny singular value $\sigma_i$ only
-causes trouble when test inputs carry substantial energy in that same
-direction. At $p=n$, a tiny $\sigma_{\min}$ is an accident of the forty
-training points: along $\mathbf v_q$, the test features are typically
-thousands of times larger in mean square than the training features. At
-$p=400$, by contrast, a small $\sigma_i$ marks a direction where the
-features are small for training and test points alike. The final
-two columns of the table confirm this: `ratio_q` (along $\mathbf v_q$) is
-only about $2$, and `ratio` (averaged over all directions) sits just below
-$1$, so the small denominator is cancelled by a small numerator. This is
-the sense in which overfitting is called *benign*. Notice that benign means
-*bounded*, not zero: at $p=400$, the predictions still carry roughly the
-variance of a single noisy training label.
+即噪声方差乘以沿每个右奇异方向 $\mathbf v_i$ 的测试特征均方能量与训练特征均方能量之比的均值。
+一个极小的奇异值 $\sigma_i$ 只有在测试输入沿同一方向携带可观能量时才会造成麻烦。在 $p=n$ 时，
+极小的 $\sigma_{\min}$ 是那四十个训练点的偶然产物：沿 $\mathbf v_q$，测试特征的均方通常比训练
+特征大几千倍。相比之下，在 $p=400$ 时，小的 $\sigma_i$ 标记的是训练点和测试点特征都小的方向。
+表的最后两列证实了这一点：`ratio_q`（沿 $\mathbf v_q$）仅约为 $2$，而 `ratio`（对所有方向取
+平均）略低于 $1$，因此小的分母被小的分子抵消。这就是过拟合被称为*良性*的含义。注意良性意味着
+*有界*而非零：在 $p=400$ 时，预测仍携带大约单个带噪声训练标签的方差。
 
-:citet:`Bartlett.Long.Lugosi.Tsigler.2020` make this phenomenon precise for
-linear regression through two effective ranks of the input covariance
-matrix, which exercise
-:exref:`ex_mdl-concentration-generalization-benign-spectra` computes directly.
-In deep neural networks, the features themselves are learned and their
-spectrum evolves throughout training, so a first-principles theory that
-predicts a trained network's test error remains out of reach. Every formal
-bound in this section covers the worst function in a class chosen before
-seeing the data, whereas the predictor we deploy is the specific solution an
-optimizer finds. Bridging that gap, with guarantees that depend on the
-algorithm and the data rather than on the function class alone, is the central open
-question this section leaves behind.
+:citet:`Bartlett.Long.Lugosi.Tsigler.2020` 通过输入协方差矩阵的两个有效秩，把这一现象在线性
+回归中精确化，习题 :exref:`ex_mdl-concentration-generalization-benign-spectra` 直接计算了
+它们。在深度神经网络中，特征本身是学习得到的，其谱在整个训练过程中演化，因此能预测训练网络
+测试误差的第一性原理理论仍然遥不可及。本节中每个形式化的界都覆盖在见到数据之前选定的类中最坏
+的函数，而我们部署的预测器是优化器找到的具体解。弥合这一差距——给出依赖于算法和数据而非仅依赖
+函数类的保证——是本节留下的核心开放问题。
 
-## Summary
+## 小结
 
-A concentration bound for a single function fixed before the data does not
-cover a model chosen because it scored best on the sample. Uniform
-convergence closes that gap by bounding the estimation error of every
-function in the class simultaneously. For a finite class $\mathcal F$,
-Hoeffding's inequality and the union bound achieve this at a cost of
-$\log|\mathcal F|/(2t^2)$ additional examples at tolerance $t$. For
-infinite classes, symmetrization with a ghost sample reduces the worst-case
-gap to correlation with random signs, adding twice the Rademacher
-complexity of the loss class to the empirical risk. For norm-bounded linear
-models ($\|\mathbf w\|_2\le B$, $\|\mathbf x_i\|_2\le r$), this complexity
-is at most $Br/\sqrt n$, independent of dimension. Uniform convergence
-reaches its boundary on classes flexible enough to interpolate arbitrary
-sign patterns, such as deep networks that fit random labels, where the bound
-becomes vacuous. Our random-features sweep illustrates why generalization
-can still succeed in that regime: test error spikes where $\sigma_{\min}$
-collapses and falls as the minimum-norm interpolant shrinks, properties of
-the learned solution rather than of the whole function class.
+对数据之前固定的单个函数的集中不等式，不能覆盖因为在样本上得分最高而被选中的模型。均匀收敛
+通过对类中每个函数同时界定估计误差来弥补这一差距。对有限类 $\mathcal F$，Hoeffding 不等式与
+联合界以在容差 $t$ 下多需要 $\log|\mathcal F|/(2t^2)$ 个样本为代价实现这一点。对无限类，用
+幽灵样本做对称化把最坏差距化为与随机符号的相关性，从而在经验风险上加上损失类 Rademacher 复杂度
+的两倍。对范数有界的线性模型（$\|\mathbf w\|_2\le B$，$\|\mathbf x_i\|_2\le r$），该复杂度至多
+为 $Br/\sqrt n$，与维数无关。均匀收敛在灵活到足以插值任意符号模式的类上达到边界，例如拟合随机
+标签的深度网络，此时界变得空洞。我们的随机特征扫描说明了为什么在这种情形下泛化仍能成功：测试
+误差在 $\sigma_{\min}$ 坍塌处出现尖峰，并随着最小范数插值函数收缩而下降——这些都是学习到的解的
+性质，而非整个函数类的性质。
 
-## Exercises
+## 习题
 
-1. **McDiarmid's inequality.** ● The inequality of :citet:`McDiarmid.1989`
-   extends Hoeffding's from sums to functions with *bounded differences*.
-   Suppose that changing only the $i$-th argument of $g(x_1,\ldots,x_n)$
-   moves its value by at most $c_i$, and that $X_1,\ldots,X_n$ are
-   independent. Then
+1. **McDiarmid 不等式。** ● :citet:`McDiarmid.1989` 的不等式把 Hoeffding 不等式从和推广
+   到具有*有界差分*的函数。假设只改变 $g(x_1,\ldots,x_n)$ 的第 $i$ 个自变量至多使其值移动
+   $c_i$，且 $X_1,\ldots,X_n$ 相互独立。则
 
    $$P\bigl(g(X_1,\ldots,X_n)-\mathbb{E}[g(X_1,\ldots,X_n)]\ge t\bigr)\le\exp\left(-\frac{2t^2}{\sum_{i=1}^n c_i^2}\right),$$
 
-   and the same bound holds for the lower tail. Take this statement on
-   faith; its proof uses martingales.
-    1. Recover Hoeffding's inequality for an average of independent terms
-       $X_i\in[a_i,b_i]$ from it.
-    1. Let $\Phi(S)=\sup_{g\in\mathcal G}\bigl(R(g)-\hat R_S(g)\bigr)$ for a
-       loss class $\mathcal G$ with values in $[0,1]$. Show that $\Phi$ has
-       bounded differences $c_i=1/n$. Combine McDiarmid's inequality with the
-       symmetrization bound $\mathbb{E}_S[\Phi(S)]\le 2\mathfrak R_n(\mathcal G)$
-       of the text and derive :eqref:`eq_mdl-rademacher-bound`.
-    1. For data in $[0,1]$, the sample mean has bounded differences $1/n$.
-       Construct a sample of odd size $n$ in $[0,1]$ in which changing one
-       point moves the sample median by $1$. What does this imply for using
-       McDiarmid's inequality to put an error bar on the bootstrap estimate
-       of the median in :numref:`sec_mdl-statistics`?
+   并且下尾也有同样的界。请接受这个陈述；其证明用到鞅。
+    1. 由它恢复独立项 $X_i\in[a_i,b_i]$ 之平均的 Hoeffding 不等式。
+    1. 设 $\Phi(S)=\sup_{g\in\mathcal G}\bigl(R(g)-\hat R_S(g)\bigr)$，其中损失类
+       $\mathcal G$ 取值于 $[0,1]$。证明 $\Phi$ 具有有界差分 $c_i=1/n$。把 McDiarmid
+       不等式与正文的对称化界
+       $\mathbb{E}_S[\Phi(S)]\le 2\mathfrak R_n(\mathcal G)$ 结合，导出
+       :eqref:`eq_mdl-rademacher-bound`。
+    1. 对 $[0,1]$ 中的数据，样本均值具有有界差分 $1/n$。构造一个 $[0,1]$ 中奇数大小 $n$ 的
+       样本，使改变一个点就使样本中位数移动 $1$。这对用 McDiarmid 不等式为
+       :numref:`sec_mdl-statistics` 中中位数自助法估计加上误差条意味着什么？
    :exlabel:`ex_mdl-concentration-generalization-mcdiarmid-s-inequality`
 
-1. **Massart's lemma and $\ell_1$ balls.** ● Massart's lemma for finite
-   classes and the Rademacher complexity of $\ell_1$-bounded linear classes
-   rest on one bound for the expected maximum of sub-Gaussian variables.
-    1. Let $Z_1,\ldots,Z_N$ be centered and sub-Gaussian with variance proxy
-       $\sigma^2$, that is,
-       $\mathbb{E}[e^{\lambda Z_j}]\le e^{\lambda^2\sigma^2/2}$ for all
-       $\lambda$, but not necessarily independent. Show that
-       $\mathbb{E}[\max_j Z_j]\le\sigma\sqrt{2\log N}$ by bounding
-       $e^{\lambda \mathbb{E}[\max_j Z_j]}$ by $\sum_j \mathbb{E}[e^{\lambda Z_j}]$ and
-       optimizing over $\lambda>0$. Deduce Massart's lemma,
-       $\widehat{\mathfrak R}_S(\mathcal F)\le\sqrt{2\log|\mathcal F|/n}$,
-       for a finite class with values in $[-1,1]$.
-    1. Let $\mathcal F=\{\mathbf x\mapsto\langle\mathbf w,\mathbf x\rangle:
-       \|\mathbf w\|_1\le B\}$ and $\|\mathbf x_i\|_\infty\le r$ for all $i$.
-       Follow the proof of :eqref:`eq_mdl-linear-rademacher`, with the
-       duality $\sup_{\|\mathbf w\|_1\le B}\langle\mathbf w,\mathbf
-       v\rangle=B\|\mathbf v\|_\infty$ in place of Cauchy--Schwarz, and show
-       that $\widehat{\mathfrak R}_S(\mathcal F)\le Br\sqrt{2\log(2d)/n}$.
-       Why does the dimension $d$ now enter, and why only logarithmically?
-    1. Let the inputs lie in $\{-1,+1\}^d$ and let the target weight vector
-       have $k$ nonzero entries, each equal to $\pm1$. Compare the bound
-       of (b) with :eqref:`eq_mdl-linear-rademacher`, each with the smallest
-       radius $B$ that contains the target. For which $k$ is the $\ell_1$
-       bound smaller when $d=10^4$?
+1. **Massart 引理与 $\ell_1$ 球。** ● 有限类的 Massart 引理与 $\ell_1$ 有界线性类的
+   Rademacher 复杂度都依赖于一个关于次高斯变量期望最大值的界。
+    1. 设 $Z_1,\ldots,Z_N$ 中心化且为方差代理 $\sigma^2$ 的次高斯变量，即对所有
+       $\lambda$ 有 $\mathbb{E}[e^{\lambda Z_j}]\le e^{\lambda^2\sigma^2/2}$，但不一定
+       独立。通过把 $e^{\lambda \mathbb{E}[\max_j Z_j]}$ 界定为
+       $\sum_j \mathbb{E}[e^{\lambda Z_j}]$ 并对 $\lambda>0$ 优化，证明
+       $\mathbb{E}[\max_j Z_j]\le\sigma\sqrt{2\log N}$。由此推出取值于 $[-1,1]$ 的有限类的
+       Massart 引理 $\widehat{\mathfrak R}_S(\mathcal F)\le\sqrt{2\log|\mathcal F|/n}$。
+    1. 设 $\mathcal F=\{\mathbf x\mapsto\langle\mathbf w,\mathbf x\rangle:
+       \|\mathbf w\|_1\le B\}$，且对所有 $i$ 有 $\|\mathbf x_i\|_\infty\le r$。仿照
+       :eqref:`eq_mdl-linear-rademacher` 的证明，用对偶
+       $\sup_{\|\mathbf w\|_1\le B}\langle\mathbf w,\mathbf
+       v\rangle=B\|\mathbf v\|_\infty$ 代替 Cauchy--Schwarz，证明
+       $\widehat{\mathfrak R}_S(\mathcal F)\le Br\sqrt{2\log(2d)/n}$。为什么现在维数 $d$
+       出现了，而且只是对数地出现？
+    1. 设输入位于 $\{-1,+1\}^d$，目标权重向量有 $k$ 个非零元，每个等于 $\pm1$。把 (b) 的
+       界与 :eqref:`eq_mdl-linear-rademacher` 比较，各自取包含目标的最小半径 $B$。当
+       $d=10^4$ 时，对哪些 $k$，$\ell_1$ 界更小？
    :exlabel:`ex_mdl-concentration-generalization-massart-l1`
 
-1. **Margin bound.** ● Let $\mathcal F=\{\mathbf x\mapsto\langle\mathbf
-   w,\mathbf x\rangle:\|\mathbf w\|_2\le B\}$ with $\|\mathbf x\|_2\le r$,
-   let the labels be $y\in\{-1,+1\}$, and let the ramp loss
-   $\phi_\gamma(u)=\min\{1,\max\{0,1-u/\gamma\}\}$ with a fixed $\gamma>0$
-   act on the margin $u=yf(\mathbf x)$.
-    1. Show that $\phi_\gamma(yf(\mathbf x))$ is at least the 0-1 loss
-       $\mathbf 1\{yf(\mathbf x)\le 0\}$ and that $\phi_\gamma$ is
-       $(1/\gamma)$-Lipschitz. Show that multiplying each prediction
-       $f(\mathbf x_i)$ by a fixed label $y_i$ leaves
-       $\widehat{\mathfrak R}_S(\mathcal F)$ unchanged.
-    1. Combine (a), the contraction lemma :eqref:`eq_mdl-contraction`,
-       :eqref:`eq_mdl-rademacher-bound`, and
-       :eqref:`eq_mdl-linear-rademacher` into :eqref:`eq_mdl-margin-bound`.
-       For $n=50{,}000$ and $\delta=0.05$, find the largest ratio $Br/\gamma$
-       for which the complexity and confidence terms together stay below
-       $0.1$.
-    1. The bound holds for a radius $B$ fixed before the data are drawn,
-       whereas the norm of a trained weight vector is known only afterwards.
-       Apply the bound with radius $B_j=2^j$ and confidence
-       $\delta_j=\delta/(j(j+1))$ for every $j\ge1$, and take a union bound
-       over $j$. State the bound that holds for a weight vector with
-       $\|\mathbf w\|>1$ chosen after seeing the data. Show that the freedom
-       to choose the radius costs at most a factor $2$ in the complexity term
-       and an additional term of order $\sqrt{\log\log\|\mathbf w\|/n}$.
+1. **间隔界。** ● 设 $\mathcal F=\{\mathbf x\mapsto\langle\mathbf
+   w,\mathbf x\rangle:\|\mathbf w\|_2\le B\}$ 且 $\|\mathbf x\|_2\le r$，
+   标签 $y\in\{-1,+1\}$，斜坡损失
+   $\phi_\gamma(u)=\min\{1,\max\{0,1-u/\gamma\}\}$ 在固定 $\gamma>0$ 下作用于间隔
+   $u=yf(\mathbf x)$。
+    1. 证明 $\phi_\gamma(yf(\mathbf x))$ 至少是 0-1 损失
+       $\mathbf 1\{yf(\mathbf x)\le 0\}$，且 $\phi_\gamma$ 是 $(1/\gamma)$-Lipschitz 的。
+       证明把每个预测 $f(\mathbf x_i)$ 乘以固定标签 $y_i$ 不改变
+       $\widehat{\mathfrak R}_S(\mathcal F)$。
+    1. 把 (a)、收缩引理 :eqref:`eq_mdl-contraction`、:eqref:`eq_mdl-rademacher-bound`
+       和 :eqref:`eq_mdl-linear-rademacher` 组合成 :eqref:`eq_mdl-margin-bound`。对
+       $n=50{,}000$ 与 $\delta=0.05$，求使复杂度项与置信项之和保持在 $0.1$ 以下的最大比值
+       $Br/\gamma$。
+    1. 该界对在抽取数据之前固定的半径 $B$ 成立，而训练后权重向量的范数只有事后才已知。对每个
+       $j\ge1$ 以半径 $B_j=2^j$ 与置信度 $\delta_j=\delta/(j(j+1))$ 应用该界，并对 $j$
+       取联合界。陈述对在看到数据之后选出的、满足 $\|\mathbf w\|>1$ 的权重向量成立的界。证明
+       选择半径的自由度在复杂度项上至多花费一个因子 $2$，并额外增加一个
+       $\sqrt{\log\log\|\mathbf w\|/n}$ 量级的项。
    :exlabel:`ex_mdl-concentration-generalization-margin-bound`
 
-1. [code] **Fitting random signs.** ● The second cell of
-   :numref:`subsec_mdl-coin-flips-code` fits $2{,}000$ sign vectors
-   $\boldsymbol\varepsilon\in\{-1,+1\}^n$ with
-   $\mathbf w=\boldsymbol\Phi^+\boldsymbol\varepsilon$ on $p=2n$ standard
-   Gaussian features and measures the norms of the fits.
-    1. Let $p<n$ and let $\boldsymbol\Phi$ have full column rank. Show that
-       the correlation $\frac1n\sum_i\varepsilon_i(\boldsymbol\Phi\mathbf w)_i$
-       has expectation $p/n$ over the signs. The matrix
-       $\boldsymbol\Phi\boldsymbol\Phi^+$ is a projection.
-    1. Let $p>n$, let $r$ be the largest row norm of $\boldsymbol\Phi$, and
-       let $B$ be large enough that the class $\{\|\mathbf w\|\le B\}$
-       contains an interpolant of every sign vector. Explain why
-       $Br/\sqrt n$ cannot then be smaller than $1$. For a standard Gaussian
-       $\boldsymbol\Phi$ with $p>n+1$,
-       $\mathbb{E}[(\boldsymbol\Phi\boldsymbol\Phi^\top)^{-1}]=\mathbf I_n/(p-n-1)$.
-       Use this identity to predict the typical $\|\mathbf w\|$, and the
-       typical value of $\|\mathbf w\|$ times a typical row norm of
-       $\boldsymbol\Phi$ divided by $\sqrt n$, as functions of $p$ and
-       $n$.
-    1. Rerun the cell with $n=50$ for $p\in\{10,25,45,55,100,400,1000\}$
-       (for $p<n$ print the correlation instead of the norm) and compare
-       with (a) and (b). What happens to the capacity value of (b) as
-       $p\to\infty$, and why does the version with the largest row norm stay
-       above $1$?
+1. [code] **拟合随机符号。** ● :numref:`subsec_mdl-coin-flips-code` 的第二个单元在
+   $p=2n$ 个标准高斯特征上用 $\mathbf w=\boldsymbol\Phi^+\boldsymbol\varepsilon$ 拟合
+   $2{,}000$ 个符号向量 $\boldsymbol\varepsilon\in\{-1,+1\}^n$，并测量拟合的范数。
+    1. 设 $p<n$ 且 $\boldsymbol\Phi$ 列满秩。证明相关性
+       $\frac1n\sum_i\varepsilon_i(\boldsymbol\Phi\mathbf w)_i$ 在符号上的期望为 $p/n$。
+       矩阵 $\boldsymbol\Phi\boldsymbol\Phi^+$ 是一个投影。
+    1. 设 $p>n$，$r$ 为 $\boldsymbol\Phi$ 的最大行范数，$B$ 大到使类
+       $\{\|\mathbf w\|\le B\}$ 包含每个符号向量的一个插值函数。解释为什么此时
+       $Br/\sqrt n$ 不可能小于 $1$。对 $p>n+1$ 的标准高斯 $\boldsymbol\Phi$，
+       $\mathbb{E}[(\boldsymbol\Phi\boldsymbol\Phi^\top)^{-1}]=\mathbf I_n/(p-n-1)$。
+       利用这个恒等式预测典型的 $\|\mathbf w\|$，以及典型的 $\|\mathbf w\|$ 乘以
+       $\boldsymbol\Phi$ 的典型行范数再除以 $\sqrt n$，作为 $p$ 与 $n$ 的函数。
+    1. 对 $p\in\{10,25,45,55,100,400,1000\}$ 用 $n=50$ 重跑该单元（对 $p<n$ 打印相关性
+       而非范数），并与 (a) 和 (b) 比较。当 $p\to\infty$ 时 (b) 的容量值如何变化，为什么
+       取最大行范数的版本仍保持在 $1$ 以上？
    :exlabel:`ex_mdl-concentration-generalization-fitting-random-signs`
 
-1. [code] **Leaderboard attack.** ●● A leaderboard reports the 0-1 loss of
-   each submitted label vector on a holdout set of $n=4{,}000$ examples with
-   labels $\mathbf y\in\{0,1\}^n$. The *boosting attack* of
-   :citet:`Blum.Hardt.2015` uses no knowledge of the task: submit $k$
-   uniformly random label vectors, keep those with reported loss at most
-   $\tfrac12$, and submit their coordinatewise majority vote. On fresh data,
-   the majority vote has loss $\tfrac12$.
-    1. Implement the attack for uniformly random $\mathbf y$ and
-       $k\in\{10,30,100,300,1000,3000\}$, and record the reported loss of
-       the majority vote. Compare its distance from $\tfrac12$ with the
-       deviation that :eqref:`eq_mdl-finite-class` allows for a
-       pre-registered pool of $k+1$ models at $\delta=0.05$. From which $k$
-       on does the attack exceed this deviation, and which hypothesis of the
-       proposition does it violate?
-    1. :citet:`Blum.Hardt.2015` prove that the reported loss is
-       $\tfrac12-\Omega(\sqrt{k/n})$ but do not give the constant. Derive it
-       heuristically with Gaussian approximations: estimate the expected
-       excess agreement with $\mathbf y$ of a kept vector, then the
-       probability that the majority of about $k/2$ such vectors is correct
-       on one coordinate. Compare the constant with the measurements
-       of (a).
-    1. The *Ladder* mechanism of :citet:`Blum.Hardt.2015` releases a new
-       score only when a submission beats the best released score by more
-       than a step $\eta$, rounds it to a multiple of $\eta$, and otherwise
-       repeats the previous score. Against the Ladder, the attacker can only
-       keep the vectors that lowered the released score. Implement both for
-       $\eta\in\{0.005,0.01\}$ and $k\in\{100,1000,3000\}$. How far below
-       $\tfrac12$ does the majority vote now get, and how does this compare
-       with the deviation of (a)?
+1. [code] **排行榜攻击。** ●● 一个排行榜报告每个提交的标签向量在 $n=4{,}000$ 个样本、
+   标签 $\mathbf y\in\{0,1\}^n$ 的留出集上的 0-1 损失。:citet:`Blum.Hardt.2015` 的*提升
+   攻击*不使用任何任务知识：提交 $k$ 个均匀随机的标签向量，保留报告损失至多为
+   $\tfrac12$ 的那些，并提交它们的逐坐标多数投票。在新数据上，多数投票的损失为
+   $\tfrac12$。
+    1. 对均匀随机的 $\mathbf y$ 和 $k\in\{10,30,100,300,1000,3000\}$ 实现该攻击，记录
+       多数投票的报告损失。把它与 $\tfrac12$ 的距离同 :eqref:`eq_mdl-finite-class` 在
+       $\delta=0.05$ 下对预先注册的 $k+1$ 个模型池所允许的偏差作比较。从哪个 $k$ 开始
+       攻击超过这一偏差，它违背了命题的哪个假设？
+    1. :citet:`Blum.Hardt.2015` 证明报告损失为 $\tfrac12-\Omega(\sqrt{k/n})$，但没有给出
+       常数。用高斯近似启发式地推导它：估计被保留向量与 $\mathbf y$ 的期望超额一致度，然后
+       估计约 $k/2$ 个这样的向量在一个坐标上多数正确的概率。把常数与 (a) 的测量值比较。
+    1. :citet:`Blum.Hardt.2015` 的*阶梯*机制只在某提交比已发布的最佳分数高出超过一步
+       $\eta$ 时才发布新分数，把它舍入到 $\eta$ 的倍数，否则重复之前的分数。面对阶梯机制，
+       攻击者只能保留那些降低了已发布分数的向量。对 $\eta\in\{0.005,0.01\}$ 与
+       $k\in\{100,1000,3000\}$ 实现两者。现在多数投票能比 $\tfrac12$ 低多少，这与 (a)
+       的偏差相比如何？
    :exlabel:`ex_mdl-concentration-generalization-leaderboard-attack`
 
-1. [code] **The square case.** ● Use the sweep of the double-descent
-   experiment in :numref:`subsec_mdl-double-descent-example`.
-    1. Show from the stored norms that the nesting monotonicity fails below
-       the threshold, and explain why the padding argument does not apply
-       there.
-    1. At $p=n$, decompose $\mathbf w$ along :eqref:`eq_mdl-svd-interpolant`.
-       Report, as a median over trials, the coefficient
-       $|\langle\mathbf u_n,\mathbf y\rangle|/\sigma_{\min}$ of the smallest
-       singular direction next to $\|\mathbf w\|$. Which share of the norm
-       does this one direction carry?
-    1. Rerun the sweep with `noise = 0`. Then replace the teacher by a target
-       $y=\langle\mathbf c,\boldsymbol\phi_{1:10}(\mathbf x)\rangle$ that is an
-       exact combination of the first ten features, with $\|\mathbf c\|=1$
-       and no noise. Describe the two curves. In each case, what does
-       $\sigma_{\min}$ divide? Why does the minimum-norm interpolant become
-       *worse* as features are added when the target uses only ten of them?
-    1. Add label noise of standard deviation $0.1$ to the target of (c).
-       Where is the test error now highest, how does the peak compare with
-       the noise variance, and where is the error lowest?
+1. [code] **方形情形。** ● 使用 :numref:`subsec_mdl-double-descent-example` 中双下降
+   实验的扫描。
+    1. 由存储的范数说明嵌套单调性在阈值以下失效，并解释为什么填充论证在那里不适用。
+    1. 在 $p=n$ 时，沿 :eqref:`eq_mdl-svd-interpolant` 分解 $\mathbf w$。以跨试验的中位数
+       报告最小奇异方向的系数 $|\langle\mathbf u_n,\mathbf y\rangle|/\sigma_{\min}$ 与
+       $\|\mathbf w\|$ 的对比。这一个方向承担了范数的多大份额？
+    1. 用 `noise = 0` 重跑扫描。然后把教师换成目标
+       $y=\langle\mathbf c,\boldsymbol\phi_{1:10}(\mathbf x)\rangle$，它是前十个特征的精确
+       组合，$\|\mathbf c\|=1$ 且无噪声。描述两条曲线。在每种情形中，$\sigma_{\min}$ 除的
+       是什么？当目标只用到十个特征时，为什么最小范数插值函数随着特征增加反而变得*更差*？
+    1. 给 (c) 的目标加上标准差 $0.1$ 的标签噪声。此时测试误差在哪里最高，峰值与噪声方差
+       相比如何，误差在哪里最低？
    :exlabel:`ex_mdl-generalization-bounds-square-case`
 
-1. [extended] **Benign spectra.** ●●
-   :citet:`Bartlett.Long.Lugosi.Tsigler.2020` characterize when the minimum-norm interpolant in linear regression has
-   small excess risk, the mechanism that
-   :numref:`subsec_mdl-benign-overfitting` describes in words. Let
-   $\mathbf x\sim\mathcal N(\mathbf 0,\boldsymbol\Sigma)$ with
-   $\boldsymbol\Sigma=\operatorname{diag}(\lambda_1,\ldots,\lambda_p)$ and
-   $\lambda_1\ge\lambda_2\ge\cdots$, let
-   $y=\langle\boldsymbol\theta^*,\mathbf x\rangle+\xi$ with
-   $\xi\sim\mathcal N(0,\sigma^2)$, stack $n<p$ training inputs into
-   $\mathbf X\in\mathbb R^{n\times p}$, and let
-   $\hat{\boldsymbol\theta}=\mathbf X^+\mathbf y$. The excess risk is
+1. [extended] **良性谱。** ●●
+   :citet:`Bartlett.Long.Lugosi.Tsigler.2020` 刻画了线性回归中最小范数插值函数何时具有
+   小的超额风险，也就是 :numref:`subsec_mdl-benign-overfitting` 用文字描述的机制。设
+   $\mathbf x\sim\mathcal N(\mathbf 0,\boldsymbol\Sigma)$，其中
+   $\boldsymbol\Sigma=\operatorname{diag}(\lambda_1,\ldots,\lambda_p)$ 且
+   $\lambda_1\ge\lambda_2\ge\cdots$，$y=\langle\boldsymbol\theta^*,\mathbf x\rangle+\xi$，
+   $\xi\sim\mathcal N(0,\sigma^2)$，把 $n<p$ 个训练输入堆叠为
+   $\mathbf X\in\mathbb R^{n\times p}$，令 $\hat{\boldsymbol\theta}=\mathbf X^+\mathbf y$。
+   超额风险为
    $(\hat{\boldsymbol\theta}-\boldsymbol\theta^*)^\top\boldsymbol\Sigma
-   (\hat{\boldsymbol\theta}-\boldsymbol\theta^*)$.
-    1. Show that its expectation over the noise is the sum of a bias term
+   (\hat{\boldsymbol\theta}-\boldsymbol\theta^*)$。
+    1. 证明它关于噪声的期望是一个偏差项
        $\boldsymbol\theta^{*\top}(\mathbf I-\mathbf P)\boldsymbol\Sigma
-       (\mathbf I-\mathbf P)\boldsymbol\theta^*$, where
-       $\mathbf P=\mathbf X^+\mathbf X$, and a variance term
+       (\mathbf I-\mathbf P)\boldsymbol\theta^*$（其中
+       $\mathbf P=\mathbf X^+\mathbf X$）与一个方差项
        $\sigma^2\operatorname{tr}\bigl((\mathbf X^+)^\top\boldsymbol\Sigma
-       \mathbf X^+\bigr)$. Implement both terms; no test set is needed.
-    1. The paper's effective ranks are
-       $\rho_k=\sum_{i>k}\lambda_i/\lambda_{k+1}$ and
-       $\varrho_k=\bigl(\sum_{i>k}\lambda_i\bigr)^2/\sum_{i>k}\lambda_i^2$. With
-       $k^*$ the smallest $k$ such that $\rho_k\ge bn$, the variance term is of
-       order $\sigma^2(k^*/n+n/\varrho_{k^*})$ up to constants; take $b=1$. Use
-       $n=100$, $\sigma=1$, five strong directions with $\lambda_i=1$ that
-       contain a unit-norm $\boldsymbol\theta^*$, and $q$ weak directions
-       with $\lambda_i=1/q$ each, for $q\in\{100,300,10^3,3\cdot10^3,10^4\}$.
-       Compare the measured variance with $\sigma^2(k^*/n+n/\varrho_{k^*})$. What
-       happens at $q=100$, and why?
-    1. Repeat with power-law spectra $\lambda_i=i^{-\alpha}$ truncated at
-       $p=40n$, for $\alpha\in\{0.5,1,2\}$, $\boldsymbol\theta^*=\mathbf e_1$,
-       and $n\in\{50,100,200,400\}$. For which spectra does the excess risk
-       decrease with $n$? For the others, does the bias or the variance
-       fail, and how do $\rho_0/n$, $k^*/n$, and $n/\varrho_{k^*}$ show it?
+       \mathbf X^+\bigr)$ 之和。实现这两项；不需要测试集。
+    1. 论文的有效秩为 $\rho_k=\sum_{i>k}\lambda_i/\lambda_{k+1}$ 与
+       $\varrho_k=\bigl(\sum_{i>k}\lambda_i\bigr)^2/\sum_{i>k}\lambda_i^2$。设 $k^*$
+       为使 $\rho_k\ge bn$ 的最小 $k$，方差项在常数因子内为
+       $\sigma^2(k^*/n+n/\varrho_{k^*})$ 量级；取 $b=1$。使用 $n=100$、$\sigma=1$、
+       五个 $\lambda_i=1$ 的强方向（其中包含单位范数的 $\boldsymbol\theta^*$），以及 $q$ 个
+       各为 $\lambda_i=1/q$ 的弱方向，$q\in\{100,300,10^3,3\cdot10^3,10^4\}$。把测得的
+       方差与 $\sigma^2(k^*/n+n/\varrho_{k^*})$ 比较。在 $q=100$ 时会发生什么，为什么？
+    1. 对截断在 $p=40n$ 的幂律谱 $\lambda_i=i^{-\alpha}$ 重复，
+       $\alpha\in\{0.5,1,2\}$，$\boldsymbol\theta^*=\mathbf e_1$，
+       $n\in\{50,100,200,400\}$。哪些谱的超额风险随 $n$ 减小？对其余的，是偏差还是方差
+       失效，$\rho_0/n$、$k^*/n$ 和 $n/\varrho_{k^*}$ 如何体现？
    :exlabel:`ex_mdl-concentration-generalization-benign-spectra`
 
-1. **Norms, not widths: a two-layer network.** ●● Let
-   $\mathcal F_1=\{\mathbf x\mapsto\mathrm{ReLU}(\langle\mathbf v,\mathbf x\rangle):\|\mathbf v\|_2\le B_2\}$
-   and
-   $\mathcal F_2=\{\mathbf x\mapsto\sum_{j=1}^hw_j\,\mathrm{ReLU}(\langle\mathbf v_j,\mathbf x\rangle):\|\mathbf w\|_1\le B_1,\ \|\mathbf v_j\|_2\le B_2\}$,
-   on points with $\|\mathbf x_i\|\le r$.
-    1. Show that $\widehat{\mathfrak R}_S(\mathcal F_1)\le B_2r/\sqrt n$.
-    1. Show that $\mathcal F_2$ is contained in $B_1$ times the convex hull of
-       $\mathcal F_1\cup(-\mathcal F_1)$, and that taking the convex hull of a
-       class does not change its empirical Rademacher complexity. Hint:
-       $\sum_jw_jf_j=\|\mathbf w\|_1\sum_j\frac{|w_j|}{\|\mathbf w\|_1}(\pm f_j)$.
-    1. Using $0\in\mathcal F_1$, show that
-       $\mathbb{E}_{\boldsymbol\varepsilon}\sup_{f\in\mathcal F_1}|\sum_i\varepsilon_if(\mathbf x_i)|\le2n\,\widehat{\mathfrak R}_S(\mathcal F_1)$,
-       and conclude that $\widehat{\mathfrak R}_S(\mathcal F_2)\le2B_1B_2r/\sqrt n$.
-    1. The width $h$ does not appear in the bound. What does the bound say
-       about weight decay on both layers? Why does it not explain the
-       random-label experiment of :numref:`subsec_random_labels`?
+1. **范数而非宽度：一个两层网络。** ●● 设
+   $\mathcal F_1=\{\mathbf x\mapsto\mathrm{ReLU}(\langle\mathbf v,\mathbf x\rangle):
+   \|\mathbf v\|_2\le B_2\}$ 与
+   $\mathcal F_2=\{\mathbf x\mapsto\sum_{j=1}^hw_j\,\mathrm{ReLU}(\langle\mathbf
+   v_j,\mathbf x\rangle):\|\mathbf w\|_1\le B_1,\ \|\mathbf v_j\|_2\le B_2\}$，
+   作用于满足 $\|\mathbf x_i\|\le r$ 的点上。
+    1. 证明 $\widehat{\mathfrak R}_S(\mathcal F_1)\le B_2r/\sqrt n$。
+    1. 证明 $\mathcal F_2$ 包含于 $B_1$ 倍的 $\mathcal F_1\cup(-\mathcal F_1)$ 的凸包中，
+       并证明对一个类取凸包不改变其经验 Rademacher 复杂度。提示：
+       $\sum_jw_jf_j=\|\mathbf w\|_1\sum_j\frac{|w_j|}{\|\mathbf w\|_1}(\pm f_j)$。
+    1. 利用 $0\in\mathcal F_1$，证明
+       $\mathbb{E}_{\boldsymbol\varepsilon}\sup_{f\in\mathcal F_1}|\sum_i\varepsilon_if(\mathbf x_i)|\le2n\,\widehat{\mathfrak R}_S(\mathcal F_1)$，
+       并得出结论 $\widehat{\mathfrak R}_S(\mathcal F_2)\le2B_1B_2r/\sqrt n$。
+    1. 宽度 $h$ 没有出现在界中。该界对两层上的权重衰减说明了什么？为什么它不能解释
+       :numref:`subsec_random_labels` 的随机标签实验？
    :exlabel:`ex_mdl-generalization-bounds-two-layer-norm-bound`
 
-[Discussions](https://d2l.discourse.group/t/36863)
+[讨论](https://d2l.discourse.group/t/36863)
 
 <!-- slides -->
 
@@ -1299,18 +978,18 @@ the learned solution rather than of the whole function class.
 ::: {.cover}
 [Dive into Deep Learning · §36.10]{.kicker}
 
-Generalization Bounds, Symmetrization, and Rademacher Complexity<br>**uniform convergence · union bound · ghost-sample symmetrization · Rademacher complexity · margin bounds · double descent & benign overfitting**
+泛化界、对称化与 Rademacher 复杂度<br>**一致收敛 · 联合界 · 幽灵样本对称化 · Rademacher 复杂度 · 间隔界 · 双下降与良性过拟合**
 :::
 :::
 
-::: {.slide title="The Best of 1,000 Fair Coins Shows 66 Heads"}
+::: {.slide title="1,000 枚公平硬币中的最好者显示 66 个正面"}
 [Motivation & Selection Bias]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **One coin named in advance ($m = 100$ flips):** By Hoeffding's inequality, a single fair coin lands within $50 \pm 13.6$ heads ($[37, 63]$) with at least $95\%$ probability ($99.3\%$ exact).
-- **Selecting the winner of $k = 1{,}000$ fair coins:** Although each individual coin exceeds $63$ heads with probability only $0.0033$, among $1{,}000$ coins roughly $3.3$ are expected to cross that threshold.
-- **Pure fluctuation looks like signal:** The winning coin typically shows **$66$ heads** ($[64, 69]$ in $90\%$ of trials) even though every coin is completely fair.
+- **提前指定的一枚硬币（$m = 100$ 次抛掷）：** 由 Hoeffding 不等式，一枚公平硬币以至少 $95\%$ 的概率落在 $50 \pm 13.6$ 个正面（$[37, 63]$）内（精确值为 $99.3\%$）。
+- **从 $k = 1{,}000$ 枚公平硬币中选出获胜者：** 尽管每枚硬币超过 $63$ 个正面的概率仅为 $0.0033$，在 $1{,}000$ 枚硬币中预期约有 $3.3$ 枚会越过该阈值。
+- **纯粹的波动看起来像信号：** 获胜硬币通常显示 **$66$ 个正面**（$90\%$ 的试验中为 $[64, 69]$），尽管每枚硬币都完全公平。
 :::
 
 ::: {.col .fig}
@@ -1319,26 +998,26 @@ Generalization Bounds, Symmetrization, and Rademacher Complexity<br>**uniform co
 :::
 :::
 
-::: {.slide title="Simulating the Winner's Curse in Model Selection"}
+::: {.slide title="在模型选择中模拟赢家诅咒"}
 [Empirical Verification]{.kicker}
 
-Repeating the $1{,}000$-coin experiment $2{,}000$ times shows that the single-coin $95\%$ confidence band fails almost every time ($96\%\text{--}97\%$) when applied to the post-hoc winner:
+把 $1{,}000$ 枚硬币的实验重复 $2{,}000$ 次表明，单枚硬币的 $95\%$ 置信区间在应用于事后获胜者时几乎总是失效（$96\%\text{--}97\%$）：
 
 @!mdl-generalization-bounds-the-best-of-many-coins
 
-- **Validation sets are coin-flip tournaments:** Every hyperparameter configuration or training checkpoint is a coin, and every validation example is a flip.
-- **Reversing the order of choice and sampling:** When we pick $\hat{f} = \operatorname{argmin}_{f \in \mathcal{F}} \hat{R}_S(f)$ *after* seeing the sample $S$, we systematically harvest the most favorable downward fluctuation.
+- **验证集就是抛硬币锦标赛：** 每个超参数配置或训练检查点都是一枚硬币，每个验证样本都是一次抛掷。
+- **颠倒选择与采样的顺序：** 当我们在看到样本 $S$ *之后*选择 $\hat{f} = \operatorname{argmin}_{f \in \mathcal{F}} \hat{R}_S(f)$ 时，我们系统性地收割了最有利的向下波动。
 :::
 
-::: {.slide title="From Pointwise Concentration to Uniform Convergence"}
+::: {.slide title="从逐点集中到一致收敛"}
 [The Supremum Over a Function Class]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\bigl\lvert\hat{R}_S(\hat{f}) - R(\hat{f})\bigr\rvert \le \sup_{f \in \mathcal{F}} \bigl\lvert\hat{R}_S(f) - R(f)\bigr\rvert$$
 
-- **Why pointwise bounds fail:** Because $\hat{f} = \operatorname{argmin}_{f \in \mathcal{F}} \hat{R}_S(f)$ depends on $S$, it systematically picks the largest downward dip in empirical risk.
-- **Uniform convergence remedy:** Bounding the supremum over all $f \in \mathcal{F}$ simultaneously certifies every candidate, including $\hat{f}(S)$.
+- **逐点界为何失效：** 由于 $\hat{f} = \operatorname{argmin}_{f \in \mathcal{F}} \hat{R}_S(f)$ 依赖于 $S$，它会系统性地挑选经验风险中最大的下凹。
+- **一致收敛的补救：** 同时对全部 $f \in \mathcal{F}$ 界定上确界，就认证了每个候选，包括 $\hat{f}(S)$。
 :::
 
 ::: {.col .fig}
@@ -1347,15 +1026,15 @@ $$\bigl\lvert\hat{R}_S(\hat{f}) - R(\hat{f})\bigr\rvert \le \sup_{f \in \mathcal
 :::
 :::
 
-::: {.slide title="Finite Function Classes and the Union Bound"}
+::: {.slide title="有限函数类与联合界"}
 [Logarithmic Cost of Search]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\sup_{f \in \mathcal{F}} \bigl\lvert\hat{R}_S(f) - R(f)\bigr\rvert \le \sqrt{\frac{\log(2\lvert\mathcal{F}\rvert/\delta)}{2n}}$$
 
-- **Logarithmic penalty for search:** Under Hoeffding's exponential tail, searching $\lvert\mathcal{F}\rvert$ fixed models on $n = 10{,}000$ examples widens the $95\%$ band gently from $\pm 1.36\%$ ($1$ model) to $\pm 2.38\%$ ($2{,}000$ models) and $\pm 2.96\%$ ($10^6$ models).
-- **Polynomial tails collapse:** Under Chebyshev's $1/n$ tail, a union bound over $2{,}000$ models gives a vacuous $\pm 100\%$ bound.
+- **搜索的对数代价：** 在 Hoeffding 的指数尾下，在 $n = 10{,}000$ 个样本上搜索 $\lvert\mathcal{F}\rvert$ 个固定模型，会把 $95\%$ 区间从 $\pm 1.36\%$（$1$ 个模型）温和地加宽到 $\pm 2.38\%$（$2{,}000$ 个模型）和 $\pm 2.96\%$（$10^6$ 个模型）。
+- **多项式尾会崩溃：** 在 Chebyshev 的 $1/n$ 尾下，对 $2{,}000$ 个模型取联合界会给出空洞的 $\pm 100\%$ 界。
 :::
 
 ::: {.col .fig}
@@ -1364,13 +1043,13 @@ $$\sup_{f \in \mathcal{F}} \bigl\lvert\hat{R}_S(f) - R(f)\bigr\rvert \le \sqrt{\
 :::
 :::
 
-::: {.slide title="Pitfall: Adaptive Leaderboards Break the Union Bound"}
+::: {.slide title="陷阱：自适应排行榜会破坏联合界"}
 [Non-Adaptive vs. Adaptive Queries]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Non-adaptive pool ($\sqrt{\log k / n}$):** Fixing all $k$ candidates *before* seeing holdout scores preserves the logarithmic union bound even for $k = 10^6$.
-- **Adaptive Blum–Hardt attack ($\sqrt{k / n}$):** Inspecting the leaderboard after each query lets an attacker submit $k$ random coin-flip vectors, keep those with error $\le 1/2$, and take their majority vote—driving holdout error to $\frac{1}{2} - \Omega(\sqrt{k/n})$ while true error stays $50\%$.
+- **非自适应池（$\sqrt{\log k / n}$）：** 在查看留出分数*之前*固定全部 $k$ 个候选，即便 $k = 10^6$ 也能保持对数联合界。
+- **自适应 Blum–Hardt 攻击（$\sqrt{k / n}$）：** 在每次查询后查看排行榜，攻击者可以提交 $k$ 个随机抛硬币向量，保留误差 $\le 1/2$ 的那些并取其多数投票——把留出误差压到 $\frac{1}{2} - \Omega(\sqrt{k/n})$，而真实误差仍是 $50\%$。
 :::
 
 ::: {.col .fig .big}
@@ -1379,15 +1058,15 @@ $$\sup_{f \in \mathcal{F}} \bigl\lvert\hat{R}_S(f) - R(f)\bigr\rvert \le \sqrt{\
 :::
 :::
 
-::: {.slide title="Rademacher Complexity: Correlation with Coin-Flip Noise"}
+::: {.slide title="Rademacher 复杂度：与抛硬币噪声的相关性"}
 [Measuring Infinite Function Classes]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\widehat{\mathfrak{R}}_S(\mathcal{F}) = \mathbb{E}_{\boldsymbol{\varepsilon}}\Biggl[\sup_{f \in \mathcal{F}} \frac{1}{n}\sum_{i=1}^n \varepsilon_i\,f(\mathbf{x}_i)\Biggr]$$
 
-- **Operational richness measure:** Measures how well $\mathcal{F}$ can align with random coin-flip signs $\varepsilon_i \in \{\pm 1\}$ on the observed inputs $S$.
-- **Three capacity tiers:** Singleton $\{f\}$ has $\widehat{\mathfrak{R}}_S = 0$; two constants $\{\pm 1\}$ have $\mathbb{E}|\bar{\varepsilon}| \approx \sqrt{2/(\pi n)}$; a shattering class in $[-1, 1]$ has $\widehat{\mathfrak{R}}_S = 1.0$.
+- **可操作的丰富程度度量：** 度量 $\mathcal{F}$ 在观测输入 $S$ 上能多好地与随机抛硬币符号 $\varepsilon_i \in \{\pm 1\}$ 对齐。
+- **三个容量层级：** 单元素 $\{f\}$ 有 $\widehat{\mathfrak{R}}_S = 0$；两个常数 $\{\pm 1\}$ 有 $\mathbb{E}|\bar{\varepsilon}| \approx \sqrt{2/(\pi n)}$；$[-1, 1]$ 中的打散类有 $\widehat{\mathfrak{R}}_S = 1.0$。
 :::
 
 ::: {.col .fig}
@@ -1396,41 +1075,41 @@ $$\widehat{\mathfrak{R}}_S(\mathcal{F}) = \mathbb{E}_{\boldsymbol{\varepsilon}}\
 :::
 :::
 
-::: {.slide title="The Rademacher Complexity Spectrum Across Classes"}
+::: {.slide title="各类函数的 Rademacher 复杂度谱"}
 [From Singletons to Shattering Classes]{.kicker}
 
-Rademacher complexity scales smoothly from zero for a fixed function up to $1$ for a class that memorizes arbitrary sign patterns on $S = (\mathbf{x}_1, \dots, \mathbf{x}_n)$:
+Rademacher 复杂度从固定函数的零，平滑地增长到能在 $S = (\mathbf{x}_1, \dots, \mathbf{x}_n)$ 上记住任意符号模式的类的 $1$：
 
-| Function Class $\mathcal{F}$ | Empirical Rademacher Complexity $\widehat{\mathfrak{R}}_S(\mathcal{F})$ | Scaling with Sample Size $n$ |
+| 函数类 $\mathcal{F}$ | 经验 Rademacher 复杂度 $\widehat{\mathfrak{R}}_S(\mathcal{F})$ | 随样本量 $n$ 的缩放 |
 | :--- | :--- | :--- |
-| **Singleton class** $\{f\}$ | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\frac{1}{n}\sum_i \varepsilon_i f(\mathbf{x}_i)\bigr] = 0$ | Identically $0$ (no selection) |
-| **Two constants** $\{+1, -1\}$ | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\lvert\bar{\varepsilon}\rvert\bigr] \approx \sqrt{\frac{2}{\pi n}}$ | Shrinks at rate $O(n^{-1/2})$ |
-| **Finite class** in $[-1, 1]$ | $\le \sqrt{\frac{2\log\lvert\mathcal{F}\rvert}{n}}$ (**Massart's lemma**) | Logarithmic in $\lvert\mathcal{F}\rvert$, $O(\sqrt{\log\lvert\mathcal{F}\rvert / n})$ |
-| **VC binary class** in $\{-1, +1\}$ | $\le C\sqrt{\frac{d_{\mathrm{VC}}\log n}{n}}$ | Controlled by VC dimension $d_{\mathrm{VC}}$ |
-| **All functions** into $[0, 1]$ | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\frac{1}{n}\sum_i \mathbf{1}\{\varepsilon_i = +1\}\bigr] = \frac{1}{2}$ | Constant $\frac{1}{2}$ (no generalization) |
-| **All functions** into $[-1, 1]$ | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\frac{1}{n}\sum_i \varepsilon_i^2\bigr] = 1$ (on distinct $\mathbf{x}_i$) | Constant $1$ (complete memorization) |
+| **单元素类** $\{f\}$ | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\frac{1}{n}\sum_i \varepsilon_i f(\mathbf{x}_i)\bigr] = 0$ | 恒为 $0$（无选择） |
+| **两个常数** $\{+1, -1\}$ | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\lvert\bar{\varepsilon}\rvert\bigr] \approx \sqrt{\frac{2}{\pi n}}$ | 以 $O(n^{-1/2})$ 的速率收缩 |
+| $[-1, 1]$ 中的**有限类** | $\le \sqrt{\frac{2\log\lvert\mathcal{F}\rvert}{n}}$（**Massart 引理**） | 对 $\lvert\mathcal{F}\rvert$ 呈对数，$O(\sqrt{\log\lvert\mathcal{F}\rvert / n})$ |
+| $\{-1, +1\}$ 中的 **VC 二值类** | $\le C\sqrt{\frac{d_{\mathrm{VC}}\log n}{n}}$ | 由 VC 维 $d_{\mathrm{VC}}$ 控制 |
+| 映入 $[0, 1]$ 的**所有函数** | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\frac{1}{n}\sum_i \mathbf{1}\{\varepsilon_i = +1\}\bigr] = \frac{1}{2}$ | 常数 $\frac{1}{2}$（无泛化） |
+| 映入 $[-1, 1]$ 的**所有函数** | $\mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\frac{1}{n}\sum_i \varepsilon_i^2\bigr] = 1$（在互不相同的 $\mathbf{x}_i$ 上） | 常数 $1$（完全记忆） |
 :::
 
-::: {.slide title="Theorem: Uniform Convergence via Rademacher Complexity"}
+::: {.slide title="定理：通过 Rademacher 复杂度的一致收敛"}
 [Generalization Bound for Infinite Classes]{.kicker}
 
-To bound generalization risk, we apply Rademacher complexity to the **$[0, 1]$-valued loss class** $\mathcal{G} = \{z = (\mathbf{x}, y) \mapsto \ell(f(\mathbf{x}), y) : f \in \mathcal{F}\}$. With probability at least $1 - \delta$ over an i.i.d. sample $S$ of size $n$, simultaneously for every $g \in \mathcal{G}$:
+为了界定泛化风险，我们把 Rademacher 复杂度应用于**取值于 $[0, 1]$ 的损失类** $\mathcal{G} = \{z = (\mathbf{x}, y) \mapsto \ell(f(\mathbf{x}), y) : f \in \mathcal{F}\}$。以至少 $1 - \delta$ 的概率，在大小为 $n$ 的独立同分布样本 $S$ 上，对每个 $g \in \mathcal{G}$ 同时成立：
 
 $$R(g) \le \hat{R}_S(g) + 2\,\mathfrak{R}_n(\mathcal{G}) + \sqrt{\frac{\log(1/\delta)}{2n}}$$
 
-- **Data-dependent empirical form:** Applying McDiarmid's inequality a second time replaces the population average $\mathfrak{R}_n(\mathcal{G})$ with the computable sample quantity $\widehat{\mathfrak{R}}_S(\mathcal{G})$ at the cost of widening the confidence term to $3\sqrt{\frac{\log(2/\delta)}{2n}}$.
-- **Exact relation for binary $0\text{--}1$ classification:** For predictors $f(\mathbf{x}) \in \{-1, +1\}$ and labels $y \in \{-1, +1\}$, the $0\text{--}1$ loss is $g(\mathbf{x}, y) = \frac{1 - yf(\mathbf{x})}{2}$. Since $-\varepsilon_i y_i$ has the exact same distribution as $\varepsilon_i$, $\widehat{\mathfrak{R}}_S(\mathcal{G}) = \frac{1}{2}\widehat{\mathfrak{R}}_S(\mathcal{F})$ and $2\widehat{\mathfrak{R}}_S(\mathcal{G}) = \widehat{\mathfrak{R}}_S(\mathcal{F})$.
+- **依赖数据的经验形式：** 再次应用 McDiarmid 不等式，用可计算的样本量 $\widehat{\mathfrak{R}}_S(\mathcal{G})$ 替换总体平均 $\mathfrak{R}_n(\mathcal{G})$，代价是把置信项放宽到 $3\sqrt{\frac{\log(2/\delta)}{2n}}$。
+- **二值 $0\text{--}1$ 分类中的精确关系：** 对预测器 $f(\mathbf{x}) \in \{-1, +1\}$ 与标签 $y \in \{-1, +1\}$，$0\text{--}1$ 损失为 $g(\mathbf{x}, y) = \frac{1 - yf(\mathbf{x})}{2}$。由于 $-\varepsilon_i y_i$ 与 $\varepsilon_i$ 完全同分布，$\widehat{\mathfrak{R}}_S(\mathcal{G}) = \frac{1}{2}\widehat{\mathfrak{R}}_S(\mathcal{F})$，且 $2\widehat{\mathfrak{R}}_S(\mathcal{G}) = \widehat{\mathfrak{R}}_S(\mathcal{F})$。
 :::
 
-::: {.slide title="Proof by Symmetrization: Ghost Sample and Sign Swaps"}
+::: {.slide title="对称化证明：幽灵样本与符号交换"}
 [The Three-Step Symmetrization Argument]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}_S\Bigl[\sup_{g \in \mathcal{G}}\bigl(R(g) - \hat{R}_S(g)\bigr)\Bigr] \le 2\,\mathfrak{R}_n(\mathcal{G})$$
 
-- **1. Ghost sample $S'$:** Pull the expectation $R(g) = \mathbb{E}_{S'}[\hat{R}_{S'}(g)]$ outside the supremum by Jensen's inequality.
-- **2. Exchangeable sign swaps ($z_i \leftrightarrow z'_i$):** Multiply each difference $g(z'_i) - g(z_i)$ by an independent Rademacher sign $\varepsilon_i \in \{\pm 1\}$ and split the supremum into $2\,\mathfrak{R}_n(\mathcal{G})$.
+- **1. 幽灵样本 $S'$：** 由 Jensen 不等式把期望 $R(g) = \mathbb{E}_{S'}[\hat{R}_{S'}(g)]$ 移到上确界之外。
+- **2. 可交换的符号交换（$z_i \leftrightarrow z'_i$）：** 把每个差 $g(z'_i) - g(z_i)$ 乘以独立的 Rademacher 符号 $\varepsilon_i \in \{\pm 1\}$，并把上确界拆成 $2\,\mathfrak{R}_n(\mathcal{G})$。
 :::
 
 ::: {.col .fig}
@@ -1439,13 +1118,13 @@ $$\mathbb{E}_S\Bigl[\sup_{g \in \mathcal{G}}\bigl(R(g) - \hat{R}_S(g)\bigr)\Bigr
 :::
 :::
 
-::: {.slide title="Geometry of Rademacher Complexity for Linear Models"}
+::: {.slide title="线性模型 Rademacher 复杂度的几何"}
 [Norm-Bounded Linear Predictors]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Norm-bounded linear class:** Consider $\mathcal{F} = \bigl\{\mathbf{x} \mapsto \langle\mathbf{w}, \mathbf{x}\rangle : \|\mathbf{w}\|_2 \le B\bigr\}$ on sample inputs satisfying $\|\mathbf{x}_i\|_2 \le r$.
-- **Exact inner supremum via Cauchy–Schwarz:** By linearity of the inner product, $\frac{1}{n}\sum_{i=1}^n \varepsilon_i \langle\mathbf{w}, \mathbf{x}_i\rangle = \bigl\langle\mathbf{w},\, \frac{1}{n}\sum_{i=1}^n \varepsilon_i \mathbf{x}_i\bigr\rangle$, which is maximized when $\mathbf{w}^*$ points along the signed vector sum $\mathbf{s} = \sum_{i=1}^n \varepsilon_i \mathbf{x}_i$:
+- **范数有界的线性类：** 考虑 $\mathcal{F} = \bigl\{\mathbf{x} \mapsto \langle\mathbf{w}, \mathbf{x}\rangle : \|\mathbf{w}\|_2 \le B\bigr\}$，样本输入满足 $\|\mathbf{x}_i\|_2 \le r$。
+- **经由 Cauchy–Schwarz 的精确内层上确界：** 由内积的线性性，$\frac{1}{n}\sum_{i=1}^n \varepsilon_i \langle\mathbf{w}, \mathbf{x}_i\rangle = \bigl\langle\mathbf{w},\, \frac{1}{n}\sum_{i=1}^n \varepsilon_i \mathbf{x}_i\bigr\rangle$，当 $\mathbf{w}^*$ 沿带符号向量和 $\mathbf{s} = \sum_{i=1}^n \varepsilon_i \mathbf{x}_i$ 方向时取最大：
   $$\widehat{\mathfrak{R}}_S(\mathcal{F}) = \frac{B}{n}\,\mathbb{E}_{\boldsymbol{\varepsilon}}\Biggl[\Biggl\|\sum_{i=1}^n \varepsilon_i \mathbf{x}_i\Biggr\|_2\Biggr]$$
 :::
 
@@ -1455,27 +1134,27 @@ $$\mathbb{E}_S\Bigl[\sup_{g \in \mathcal{G}}\bigl(R(g) - \hat{R}_S(g)\bigr)\Bigr
 :::
 :::
 
-::: {.slide title="Dimension-Free Linear Rademacher Complexity"}
+::: {.slide title="与维数无关的线性 Rademacher 复杂度"}
 [Proving R_S(F) <= B r / sqrt(n)]{.kicker}
 
-Bounding the expected Euclidean norm of $\mathbf{s} = \sum_{i=1}^n \varepsilon_i \mathbf{x}_i$ by its root-mean-square norm via Jensen's inequality ($\mathbb{E}\|\mathbf{s}\|_2 \le \sqrt{\mathbb{E}\|\mathbf{s}\|_2^2}$) yields a closed-form upper bound:
+通过 Jensen 不等式（$\mathbb{E}\|\mathbf{s}\|_2 \le \sqrt{\mathbb{E}\|\mathbf{s}\|_2^2}$）用均方根范数界定 $\mathbf{s} = \sum_{i=1}^n \varepsilon_i \mathbf{x}_i$ 的期望欧几里得范数，得到一个闭式上界：
 
 $$\mathbb{E}_{\boldsymbol{\varepsilon}}\Biggl[\Biggl\|\sum_{i=1}^n \varepsilon_i \mathbf{x}_i\Biggr\|_2\Biggr] \le \sqrt{\sum_{i=1}^n \sum_{j=1}^n \mathbb{E}[\varepsilon_i \varepsilon_j]\,\langle\mathbf{x}_i, \mathbf{x}_j\rangle} = \sqrt{\sum_{i=1}^n \|\mathbf{x}_i\|_2^2} \le r\sqrt{n} \implies \widehat{\mathfrak{R}}_S(\mathcal{F}) \le \frac{Br}{\sqrt{n}}$$
 
-- **Orthogonality of independent signs:** Every cross term $i \neq j$ vanishes because $\mathbb{E}[\varepsilon_i \varepsilon_j] = \mathbb{E}[\varepsilon_i]\mathbb{E}[\varepsilon_j] = 0$, while $\varepsilon_i^2 = 1$.
-- **Ambient dimension $d$ is completely absent:** Whether $\mathbf{x}_i$ lives in $\mathbb{R}^{10}$ or $\mathbb{R}^{10^6}$, the complexity is governed solely by the norm product $Br$, justifying **$L_2$ weight decay**.
-- **Extension to two-layer ReLU networks:** For $f(\mathbf{x}) = \sum_{j=1}^h w_j \mathrm{ReLU}(\langle\mathbf{v}_j, \mathbf{x}\rangle)$ with $\|\mathbf{w}\|_1 \le B_1$ and $\|\mathbf{v}_j\|_2 \le B_2$, $\widehat{\mathfrak{R}}_S \le \frac{2B_1 B_2 r}{\sqrt{n}}$ independent of hidden width $h$.
+- **独立符号的正交性：** 每个交叉项 $i \neq j$ 都消失，因为 $\mathbb{E}[\varepsilon_i \varepsilon_j] = \mathbb{E}[\varepsilon_i]\mathbb{E}[\varepsilon_j] = 0$，而 $\varepsilon_i^2 = 1$。
+- **环境维数 $d$ 完全消失：** 无论 $\mathbf{x}_i$ 位于 $\mathbb{R}^{10}$ 还是 $\mathbb{R}^{10^6}$，复杂度都只由范数乘积 $Br$ 决定，这为 **$L_2$ 权重衰减**提供了依据。
+- **推广到两层 ReLU 网络：** 对 $f(\mathbf{x}) = \sum_{j=1}^h w_j \mathrm{ReLU}(\langle\mathbf{v}_j, \mathbf{x}\rangle)$，若 $\|\mathbf{w}\|_1 \le B_1$ 且 $\|\mathbf{v}_j\|_2 \le B_2$，则 $\widehat{\mathfrak{R}}_S \le \frac{2B_1 B_2 r}{\sqrt{n}}$，与隐藏宽度 $h$ 无关。
 :::
 
-::: {.slide title="Talagrand's Contraction Lemma and Margin Bounds"}
+::: {.slide title="Talagrand 收缩引理与间隔界"}
 [From Real-Valued Scores to Classification Risk]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$P\bigl(y\langle\mathbf{w}, \mathbf{x}\rangle \le 0\bigr) \le \hat{R}_\gamma(\mathbf{w}) + \frac{2Br}{\gamma\sqrt{n}} + \sqrt{\frac{\log(1/\delta)}{2n}}$$
 
-- **Ramp loss $\phi_\gamma(u)$:** Upper-bounds the $0\text{--}1$ step loss everywhere and is $(1/\gamma)$-Lipschitz on $[0, \gamma]$.
-- **Talagrand contraction:** Multiplies linear Rademacher complexity $Br/\sqrt{n}$ by $1/\gamma$, proving that large margin $\gamma / B$ certifies low test error in any dimension $d$.
+- **斜坡损失 $\phi_\gamma(u)$：** 处处是 $0\text{--}1$ 阶梯损失的上界，且在 $[0, \gamma]$ 上是 $(1/\gamma)$-Lipschitz 的。
+- **Talagrand 收缩：** 把线性 Rademacher 复杂度 $Br/\sqrt{n}$ 乘以 $1/\gamma$，证明大间隔 $\gamma / B$ 在任何维数 $d$ 下都能认证低测试误差。
 :::
 
 ::: {.col .fig}
@@ -1484,36 +1163,36 @@ $$P\bigl(y\langle\mathbf{w}, \mathbf{x}\rangle \le 0\bigr) \le \hat{R}_\gamma(\m
 :::
 :::
 
-::: {.slide title="Monte Carlo Verification of Dimension-Free Complexity"}
+::: {.slide title="与维数无关复杂度的蒙特卡罗验证"}
 [Empirical Rademacher Complexity in Code]{.kicker}
 
-Averaging the exact supremum $\frac{B}{n}\bigl\|\sum_{i=1}^n \varepsilon_i \mathbf{x}_i\bigr\|_2$ over $2{,}000$ random sign vectors for $n = 50$ unit vectors ($B = r = 1$) across dimensions $d \in \{2, 20, 1000\}$ confirms our theory:
+对 $n = 50$ 个单位向量（$B = r = 1$），在维数 $d \in \{2, 20, 1000\}$ 下把精确上确界 $\frac{B}{n}\bigl\|\sum_{i=1}^n \varepsilon_i \mathbf{x}_i\bigr\|_2$ 在 $2{,}000$ 个随机符号向量上取平均，验证了我们的理论：
 
 @!mdl-concentration-generalization-coin-flips-in-code
 
-- **Why the bound becomes sharper in high dimensions:** The only inequality in our proof was Jensen's $\mathbb{E}\|\mathbf{s}\|_2 \le \sqrt{\mathbb{E}\|\mathbf{s}\|_2^2}$. In $d = 2$, a 2D Gaussian's mean length is $\frac{\sqrt{\pi}}{2} \approx 0.89$ of its RMS length ($0.125$ vs $0.141$); in $d \ge 20$, thin-shell norm concentration (§{sec_mdl-concentration-generalization}) makes $\|\mathbf{s}\|_2$ nearly constant across sign patterns, reducing the slack to $< 1\%$.
+- **为什么界在高维中变得更紧：** 我们证明中唯一的不等式是 Jensen 不等式 $\mathbb{E}\|\mathbf{s}\|_2 \le \sqrt{\mathbb{E}\|\mathbf{s}\|_2^2}$。在 $d = 2$ 中，二维高斯的平均长度是其均方根长度的 $\frac{\sqrt{\pi}}{2} \approx 0.89$（$0.125$ 对 $0.141$）；在 $d \ge 20$ 中，薄壳范数集中（§{sec_mdl-concentration-generalization}）使 $\|\mathbf{s}\|_2$ 在符号模式之间几乎恒定，把松弛降到 $< 1\%$。
 :::
 
-::: {.slide title="Where Uniform Convergence Stops: Fitting Random Labels"}
+::: {.slide title="一致收敛止步之处：拟合随机标签"}
 [The Interpolation Boundary]{.kicker}
 
-What happens when a model family is overparameterized ($p = 2n = 100$ standard Gaussian features on $n = 50$ points) and can interpolate every random sign vector $\boldsymbol{\varepsilon} \in \{\pm 1\}^n$ via $\mathbf{w} = \boldsymbol{\Phi}^+\boldsymbol{\varepsilon}$?
+当一个模型族过参数化（$p = 2n = 100$ 个标准高斯特征作用于 $n = 50$ 个点），并能通过 $\mathbf{w} = \boldsymbol{\Phi}^+\boldsymbol{\varepsilon}$ 插值任何随机符号向量 $\boldsymbol{\varepsilon} \in \{\pm 1\}^n$ 时，会发生什么？
 
 @!mdl-generalization-bounds-rademacher-complexity-in-numbers-1
 
-- **Interpolating noise forces $Br/\sqrt{n} \ge 1$:** Because $\boldsymbol{\Phi}\mathbf{w} = \boldsymbol{\varepsilon}$ achieves correlation $1$ on every sign pattern, any weight ball $\|\mathbf{w}\|_2 \le B$ containing these interpolants has $\widehat{\mathfrak{R}}_S(\mathcal{F}) \ge 1$ and $Br/\sqrt{n} \approx 2.4 > 1$.
-- **The Zhang et al. (2017) random-label puzzle:** Because deep neural networks can fit random labels with zero training error, $2\mathfrak{R}_n(\mathcal{G}) \approx 1$ for the unconstrained architecture class, making uniform convergence bounds over the whole class vacuous: generalization depends on the specific solution the optimizer selects.
+- **插值噪声迫使 $Br/\sqrt{n} \ge 1$：** 由于 $\boldsymbol{\Phi}\mathbf{w} = \boldsymbol{\varepsilon}$ 在每个符号模式上达到相关性 $1$，任何包含这些插值函数的权重球 $\|\mathbf{w}\|_2 \le B$ 都有 $\widehat{\mathfrak{R}}_S(\mathcal{F}) \ge 1$ 且 $Br/\sqrt{n} \approx 2.4 > 1$。
+- **Zhang 等人（2017）的随机标签之谜：** 由于深度神经网络能以零训练误差拟合随机标签，对不受约束的架构类有 $2\mathfrak{R}_n(\mathcal{G}) \approx 1$，使对整个类的一致收敛界变得空洞：泛化取决于优化器所选择的具体解。
 :::
 
-::: {.slide title="Minimum-Norm Interpolation and the SVD Spectrum"}
+::: {.slide title="最小范数插值与 SVD 谱"}
 [Analytical Mechanism of Double Descent]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y} = \sum_{i=1}^{\min(n,p)} \frac{\langle\mathbf{u}_i, \mathbf{y}\rangle}{\sigma_i}\,\mathbf{v}_i$$
 
-- **Why $p = n$ explodes:** At the interpolation threshold $p = n$, the residual vanishes and a square random matrix has a tiny singular value $\sigma_n \ll 1$, blowing up $1/\sigma_n$ and $\|\mathbf{w}\|_2$.
-- **Why $p \gg n$ recovers:** Adding features lifts $\sigma_n$ and monotonically shrinks the minimum-norm interpolant ($\|\mathbf{w}_{p+1}\|_2 \le \|\mathbf{w}_p\|_2$).
+- **为什么 $p = n$ 会爆炸：** 在插值阈值 $p = n$ 处，残差消失，而方形随机矩阵有一个极小的奇异值 $\sigma_n \ll 1$，使 $1/\sigma_n$ 与 $\|\mathbf{w}\|_2$ 急剧增大。
+- **为什么 $p \gg n$ 会恢复：** 增加特征会抬高 $\sigma_n$，并单调收缩最小范数插值函数（$\|\mathbf{w}_{p+1}\|_2 \le \|\mathbf{w}_p\|_2$）。
 :::
 
 ::: {.col .fig}
@@ -1522,14 +1201,14 @@ $$\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y} = \sum_{i=1}^{\min(n,p)} \frac{\lan
 :::
 :::
 
-::: {.slide title="Simulating Double Descent on Random ReLU Features"}
+::: {.slide title="在随机 ReLU 特征上模拟双下降"}
 [The Three Regimes in Code]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Setup ($n = 40, d_{\mathrm{in}} = 15, \sigma_\xi = 0.1$):** Sweeping $p \in [2, 400]$ nested random ReLU features across $20$ trials traces the complete double-descent curve.
-- **Underparameterized ($p < 40$):** Classical U-curve dipping near $p = 15$ ($\mathrm{MSE} \approx 0.7$) before rising toward the threshold while $\|\mathbf{w}\|_2$ grows.
-- **Interpolation peak ($p = n = 40$) & second descent ($p > 40$):** Test MSE spikes to roughly $10\text{--}70$ at $p = 40$, one to two orders of magnitude above the U-curve minimum, then drops monotonically to $\approx 0.06$ at $p = 400$ as $\|\mathbf{w}\|_2$ shrinks to $0.4$.
+- **设定（$n = 40, d_{\mathrm{in}} = 15, \sigma_\xi = 0.1$）：** 在 $20$ 次试验中扫描 $p \in [2, 400]$ 个嵌套随机 ReLU 特征，勾出完整的双下降曲线。
+- **欠参数化（$p < 40$）：** 经典 U 形曲线在 $p = 15$ 附近下凹（$\mathrm{MSE} \approx 0.7$），随后在 $\|\mathbf{w}\|_2$ 增长的同时向阈值上升。
+- **插值尖峰（$p = n = 40$）与第二次下降（$p > 40$）：** 测试 MSE 在 $p = 40$ 时猛增到约 $10\text{--}70$，比 U 形曲线最小值高一到两个数量级，随后随 $\|\mathbf{w}\|_2$ 收缩到 $0.4$ 而单调下降到 $p = 400$ 时的 $\approx 0.06$。
 :::
 
 ::: {.col .fig}
@@ -1538,27 +1217,27 @@ $$\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y} = \sum_{i=1}^{\min(n,p)} \frac{\lan
 :::
 :::
 
-::: {.slide title="Dissecting the Double-Descent Sweep Table"}
+::: {.slide title="剖析双下降扫描表"}
 [Singular Values, Norms, and Baselines]{.kicker}
 
-Inspecting all nine diagnostics across $p \in \{15, 38, 40, 42, 50, 80, 400\}$ reveals three essential nuances:
+检查 $p \in \{15, 38, 40, 42, 50, 80, 400\}$ 上的全部九个诊断量，揭示出三个关键细节：
 
 @!mdl-generalization-bounds-a-double-descent-sweep-2
 
-- **Training error is blind past $p = 40$:** For every $p \ge 40$, training MSE is floating-point zero ($\sim 10^{-28}$), yet test MSE drops over $100\times$ from $p = 40$ to $400$, tracked by $\sigma_{\min}$ ($0.02 \to 2.8$) and $\|\mathbf{w}\|_2$ ($10$–$30 \to 0.4$).
-- **Target misspecification alone triggers the spike:** Even at $p = 40$, the noise-free `clean` error exceeds the `noise` error because a linear teacher is poorly approximated by $40$ ReLU ridges along $\mathbf{u}_n$.
-- **Well-specified small models still win:** While $p = 400$ beats every smaller ReLU model, ordinary least squares directly on the $15$ raw inputs achieves $\mathrm{MSE} \approx 0.006$, another $10\times$ lower.
+- **训练误差在 $p = 40$ 之后是盲的：** 对每个 $p \ge 40$，训练 MSE 都是浮点零（$\sim 10^{-28}$），但测试 MSE 从 $p = 40$ 到 $400$ 下降超过 $100\times$，$\sigma_{\min}$（$0.02 \to 2.8$）与 $\|\mathbf{w}\|_2$（$10$–$30 \to 0.4$）跟踪着这一变化。
+- **仅目标设定错误就足以触发尖峰：** 即使在 $p = 40$，无噪声的 `clean` 误差也超过 `noise` 误差，因为线性教师沿 $\mathbf{u}_n$ 被 $40$ 条 ReLU 脊近似得很差。
+- **设定良好的小模型仍然胜出：** 虽然 $p = 400$ 胜过每个更小的 ReLU 模型，但直接在 $15$ 个原始输入上做普通最小二乘可达到 $\mathrm{MSE} \approx 0.006$，又低 $10\times$。
 :::
 
-::: {.slide title="Bias–Variance Decomposition of Interpolating Fits"}
+::: {.slide title="插值拟合的偏差–方差分解"}
 [Clean Error vs. Noise Error]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\mathbb{E}_{\boldsymbol{\xi}}\bigl[\mathrm{MSE}_{\mathrm{test}}\bigr] = \frac{1}{n_{\mathrm{te}}}\bigl\|\boldsymbol{\Phi}_{\mathrm{te}}\boldsymbol{\Phi}^+\mathbf{y}_0 - \mathbf{y}_{\mathrm{te}}\bigr\|_2^2 + \frac{\sigma_\xi^2}{n}\sum_{i=1}^n \frac{\|\boldsymbol{\Phi}_{\mathrm{te}}\mathbf{v}_i\|_2^2 / n_{\mathrm{te}}}{\|\boldsymbol{\Phi}\mathbf{v}_i\|_2^2 / n}$$
 
-- **Linearity of $\boldsymbol{\Phi}^+$:** Writing $\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y}_0 + \boldsymbol{\Phi}^+\boldsymbol{\xi}$ separates noise-free target approximation error from label-noise amplification.
-- **Average energy ratio:** For $p \ge n$, the noise error equals $\sigma_\xi^2$ times the average test-to-train feature energy ratio across the $n$ singular directions.
+- **$\boldsymbol{\Phi}^+$ 的线性性：** 写成 $\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y}_0 + \boldsymbol{\Phi}^+\boldsymbol{\xi}$，把无噪声目标近似误差与标签噪声放大分离开来。
+- **平均能量比：** 对 $p \ge n$，噪声误差等于 $\sigma_\xi^2$ 乘以 $n$ 个奇异方向上测试与训练特征能量比的平均值。
 :::
 
 ::: {.col .fig}
@@ -1567,13 +1246,13 @@ $$\mathbb{E}_{\boldsymbol{\xi}}\bigl[\mathrm{MSE}_{\mathrm{test}}\bigr] = \frac{
 :::
 :::
 
-::: {.slide title="Why Overfitting Becomes Benign at Large Width (p >> n)"}
+::: {.slide title="为什么在大宽度（p >> n）下过拟合变得良性"}
 [Test-to-Train Feature Energy Ratios]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Threshold $p = n = 40$ (catastrophic):** $\mathbf{v}_n$ is an accidental pinch on the $40$ training points ($\sigma_{\min}^2/n \approx 10^{-5}$) while test inputs carry $O(1)$ energy, giving a $\sim 10^4\times$ energy ratio.
-- **Wide limit $p = 400$ (benign overfitting):** Label noise is absorbed into low-variance directions where test inputs *also* have small projections, keeping the mean energy ratio $\approx 0.9\times$.
+- **阈值 $p = n = 40$（灾难性）：** $\mathbf{v}_n$ 是 $40$ 个训练点上的偶然收缩（$\sigma_{\min}^2/n \approx 10^{-5}$），而测试输入携带 $O(1)$ 能量，给出 $\sim 10^4\times$ 的能量比。
+- **宽极限 $p = 400$（良性过拟合）：** 标签噪声被吸收到低方差方向，在那里测试输入的投影*也*很小，使平均能量比保持在 $\approx 0.9\times$。
 :::
 
 ::: {.col .fig .big}
@@ -1582,55 +1261,55 @@ $$\mathbb{E}_{\boldsymbol{\xi}}\bigl[\mathrm{MSE}_{\mathrm{test}}\bigr] = \frac{
 :::
 :::
 
-::: {.slide title="Diagnostic vs. Certificate: Limits of Uniform Bounds"}
+::: {.slide title="诊断量与证书：一致界的局限"}
 [What Theory Certifies and What Remains Open]{.kicker}
 
-How do we reconcile our Rademacher margin bound $\frac{Br}{\gamma\sqrt{n}}$ with the empirical double-descent sweep?
+我们如何把 Rademacher 间隔界 $\frac{Br}{\gamma\sqrt{n}}$ 与经验的双下降扫描协调起来？
 
-- **Why $B$ cannot simply be plugged in post-hoc:** The linear Rademacher bound requires the norm radius $B$ to be fixed *before* observing $S$. To cover a data-dependent norm $\|\hat{\mathbf{w}}\|_2$, **structural risk minimization** applies a union bound over a geometric ladder of radii $B_j = 2^j$ with failure budgets $\delta_j = \frac{\delta}{j(j+1)}$ ($\sum_{j=1}^\infty \delta_j = \delta$), paying at most a factor of $2$ on $\|\hat{\mathbf{w}}\|_2$ plus an $O\bigl(\sqrt{\frac{\log\log\|\hat{\mathbf{w}}\|_2}{n}}\bigr)$ confidence term.
-- **When the capacity product is a diagnostic rather than a bound:** In our regression sweep, $\|\hat{\mathbf{w}}\|_2 r/\sqrt{n}$ tracks the test MSE peak and descent ($15 \to 1.2$), explaining *which* subclass the minimum-norm interpolant lands in, even though unbounded squared loss lies outside the $[0, 1]$-loss theorem.
-- **The open frontier of deep learning theory:** Uniform convergence bounds the *worst* function in a pre-specified class $\mathcal{F}$, whereas modern overparameterized training relies on the **implicit bias of the optimizer** (e.g., minimum norm or maximum margin) to select a benign solution from a class large enough to fit noise.
+- **为什么 $B$ 不能事后简单代入：** 线性 Rademacher 界要求在观测 $S$ *之前*固定范数半径 $B$。为覆盖依赖数据的范数 $\|\hat{\mathbf{w}}\|_2$，**结构风险最小化**对几何梯度的半径 $B_j = 2^j$ 取联合界，失败预算为 $\delta_j = \frac{\delta}{j(j+1)}$（$\sum_{j=1}^\infty \delta_j = \delta$），至多在 $\|\hat{\mathbf{w}}\|_2$ 上付出因子 $2$，外加一个 $O\bigl(\sqrt{\frac{\log\log\|\hat{\mathbf{w}}\|_2}{n}}\bigr)$ 的置信项。
+- **容量乘积何时是诊断量而非界：** 在我们的回归扫描中，$\|\hat{\mathbf{w}}\|_2 r/\sqrt{n}$ 跟踪测试 MSE 的峰值与下降（$15 \to 1.2$），解释了最小范数插值函数*落在哪个*子类中，尽管无界平方损失并不在 $[0, 1]$ 损失定理的范围内。
+- **深度学习理论的开放前沿：** 一致收敛界定事先指定类 $\mathcal{F}$ 中最*坏*的函数，而现代过参数化训练依赖**优化器的隐式偏差**（例如最小范数或最大间隔），从一个大到足以拟合噪声的类中选出一个良性解。
 :::
 
-::: {.slide title="Comparing Generalization Frameworks"}
+::: {.slide title="比较泛化框架"}
 [Single Model, Finite Pool, Linear Margin, Interpolating Regime]{.kicker}
 
-| Setting | Complexity Measure | Generalization Gap Bound / Scaling | Key Requirement or Limitation |
+| 设定 | 复杂度度量 | 泛化差距界 / 缩放 | 关键要求或限制 |
 | :--- | :--- | :--- | :--- |
-| **Single Fixed Model** $\{f\}$ | $\mathfrak{R}_n = 0$ | $\sqrt{\frac{\log(2/\delta)}{2n}}$ | $f$ must be fixed *before* drawing test set $S$ |
-| **Finite Candidate Pool** $\mathcal{F}$ | $\log\lvert\mathcal{F}\rvert$ | $\sqrt{\frac{\log(2\lvert\mathcal{F}\rvert/\delta)}{2n}}$ | Pool $\mathcal{F}$ must be non-adaptive (no leaderboard feedback) |
-| **General Infinite Class** $\mathcal{G}$ | $2\,\mathfrak{R}_n(\mathcal{G})$ | $2\,\mathfrak{R}_n(\mathcal{G}) + \sqrt{\frac{\log(1/\delta)}{2n}}$ | Requires losses bounded in $[0, 1]$ and i.i.d. data |
-| **Linear Margin Classifier** | $\frac{Br}{\gamma\sqrt{n}}$ | $\hat{R}_\gamma(\mathbf{w}) + \frac{2Br}{\gamma\sqrt{n}} + \sqrt{\frac{\log(1/\delta)}{2n}}$ | Dimension-free; vacuous once $Br/\gamma \gtrsim \sqrt{n}$ |
-| **Two-Layer ReLU Network** | $\frac{2B_1 B_2 r}{\sqrt{n}}$ | Controlled by $\ell_1 \times \ell_2$ path norms | Width-independent, but trained norms often exceed $\sqrt{n}$ |
-| **Minimum-Norm Interpolant** | $\sigma_{\min}(\boldsymbol{\Phi})$ & effective ranks | Noise error $\frac{\sigma_\xi^2}{n}\sum_i \frac{\|\boldsymbol{\Phi}_{\mathrm{te}}\mathbf{v}_i\|^2/n_{\mathrm{te}}}{\|\boldsymbol{\Phi}\mathbf{v}_i\|^2/n}$ | Algorithm-dependent; spikes at $p = n$, benign for $p \gg n$ |
+| **单个固定模型** $\{f\}$ | $\mathfrak{R}_n = 0$ | $\sqrt{\frac{\log(2/\delta)}{2n}}$ | $f$ 必须在抽取测试集 $S$ *之前*固定 |
+| **有限候选池** $\mathcal{F}$ | $\log\lvert\mathcal{F}\rvert$ | $\sqrt{\frac{\log(2\lvert\mathcal{F}\rvert/\delta)}{2n}}$ | 候选池 $\mathcal{F}$ 必须是非自适应的（无排行榜反馈） |
+| **一般无限类** $\mathcal{G}$ | $2\,\mathfrak{R}_n(\mathcal{G})$ | $2\,\mathfrak{R}_n(\mathcal{G}) + \sqrt{\frac{\log(1/\delta)}{2n}}$ | 要求损失有界于 $[0, 1]$ 且数据独立同分布 |
+| **线性间隔分类器** | $\frac{Br}{\gamma\sqrt{n}}$ | $\hat{R}_\gamma(\mathbf{w}) + \frac{2Br}{\gamma\sqrt{n}} + \sqrt{\frac{\log(1/\delta)}{2n}}$ | 与维数无关；一旦 $Br/\gamma \gtrsim \sqrt{n}$ 就变得空洞 |
+| **两层 ReLU 网络** | $\frac{2B_1 B_2 r}{\sqrt{n}}$ | 由 $\ell_1 \times \ell_2$ 路径范数控制 | 与宽度无关，但训练后的范数常超过 $\sqrt{n}$ |
+| **最小范数插值函数** | $\sigma_{\min}(\boldsymbol{\Phi})$ 与有效秩 | 噪声误差 $\frac{\sigma_\xi^2}{n}\sum_i \frac{\|\boldsymbol{\Phi}_{\mathrm{te}}\mathbf{v}_i\|^2/n_{\mathrm{te}}}{\|\boldsymbol{\Phi}\mathbf{v}_i\|^2/n}$ | 依赖算法；在 $p = n$ 处尖峰，对 $p \gg n$ 良性 |
 :::
 
-::: {.slide title="Concept Check: Uniform Convergence and Double Descent"}
+::: {.slide title="概念检查：一致收敛与双下降"}
 [Check Your Understanding]{.kicker}
 
-1. **Sample cost of doubling a hyperparameter grid:** Using the finite-class union bound $n = \frac{\log(2/\delta) + \log\lvert\mathcal{F}\rvert}{2t^2}$, how many extra validation examples are needed to maintain a tolerance of $t = 0.01$ whenever you double the number of candidate models $\lvert\mathcal{F}\rvert$?
-2. **Rademacher complexity of an interpolating classifier:** Suppose a binary classifier family $\mathcal{F} \subseteq \{\pm 1\}^{\mathcal{X}}$ can shatter (fit every sign pattern $\boldsymbol{\varepsilon} \in \{\pm 1\}^n$ on) the training set $S$. What are $\widehat{\mathfrak{R}}_S(\mathcal{F})$ and the resulting Rademacher $0\text{--}1$ risk bound?
-3. **Distinguishing two zero-training-error fits:** In our random-features sweep, both $p = 42$ and $p = 400$ achieve training MSE $\approx 10^{-28}$. Name three quantities from the SVD analysis that separate their generalization behavior.
+1. **超参数网格翻倍的样本代价：** 利用有限类联合界 $n = \frac{\log(2/\delta) + \log\lvert\mathcal{F}\rvert}{2t^2}$，每当候选模型数 $\lvert\mathcal{F}\rvert$ 翻倍时，为保持容差 $t = 0.01$ 需要多少个额外验证样本？
+2. **插值分类器的 Rademacher 复杂度：** 假设一个二值分类器族 $\mathcal{F} \subseteq \{\pm 1\}^{\mathcal{X}}$ 能打散（在其上拟合每个符号模式 $\boldsymbol{\varepsilon} \in \{\pm 1\}^n$）训练集 $S$。$\widehat{\mathfrak{R}}_S(\mathcal{F})$ 和由此得到的 Rademacher $0\text{--}1$ 风险界是什么？
+3. **区分两个零训练误差的拟合：** 在我们的随机特征扫描中，$p = 42$ 与 $p = 400$ 都达到训练 MSE $\approx 10^{-28}$。说出 SVD 分析中能区分它们泛化行为的三个量。
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. Doubling $\lvert\mathcal{F}\rvert$ adds $\log 2 \approx 0.693$ to $\log\lvert\mathcal{F}\rvert$, requiring $\frac{\log 2}{2(0.01)^2} \approx 3{,}466$ additional validation examples regardless of the current pool size.
-2. Since $\mathcal{F}$ matches every $\boldsymbol{\varepsilon}$ exactly, $\widehat{\mathfrak{R}}_S(\mathcal{F}) = 1$. For the $0\text{--}1$ loss class $\mathcal{G}$, $\widehat{\mathfrak{R}}_S(\mathcal{G}) = \frac{1}{2}\widehat{\mathfrak{R}}_S(\mathcal{F}) = \frac{1}{2}$, so the complexity penalty $2\widehat{\mathfrak{R}}_S(\mathcal{G}) = 1.0$ ($100\%$) makes the bound vacuous.
-3. From $p = 42$ to $p = 400$: (1) the solution norm $\|\mathbf{w}\|_2$ drops from $\sim 5$ to $0.4$; (2) the smallest singular value $\sigma_{\min}$ rises from $\sim 0.08$ to $2.8$; and (3) the test-to-train feature energy ratio along $\mathbf{v}_{\min}$ drops from $\sim 500$–$800$ to $\sim 2$.
+1. $\lvert\mathcal{F}\rvert$ 翻倍会给 $\log\lvert\mathcal{F}\rvert$ 增加 $\log 2 \approx 0.693$，需要 $\frac{\log 2}{2(0.01)^2} \approx 3{,}466$ 个额外验证样本，与当前池的大小无关。
+2. 由于 $\mathcal{F}$ 精确匹配每个 $\boldsymbol{\varepsilon}$，$\widehat{\mathfrak{R}}_S(\mathcal{F}) = 1$。对 $0\text{--}1$ 损失类 $\mathcal{G}$，$\widehat{\mathfrak{R}}_S(\mathcal{G}) = \frac{1}{2}\widehat{\mathfrak{R}}_S(\mathcal{F}) = \frac{1}{2}$，于是复杂度惩罚 $2\widehat{\mathfrak{R}}_S(\mathcal{G}) = 1.0$（$100\%$）使该界空洞。
+3. 从 $p = 42$ 到 $p = 400$：(1) 解范数 $\|\mathbf{w}\|_2$ 从 $\sim 5$ 降到 $0.4$；(2) 最小奇异值 $\sigma_{\min}$ 从 $\sim 0.08$ 升到 $2.8$；(3) 沿 $\mathbf{v}_{\min}$ 的测试与训练特征能量比从 $\sim 500$–$800$ 降到 $\sim 2$。
 :::
 :::
 
-::: {.slide title="Summary: Generalization and Double Descent"}
+::: {.slide title="小结：泛化与双下降"}
 [Key Takeaways]{.kicker}
 
-| Concept | Mathematical Form | Statistical & Deep Learning Role |
+| 概念 | 数学形式 | 统计与深度学习中的作用 |
 | :--- | :--- | :--- |
-| **Uniform Convergence** | $\sup_{f \in \mathcal{F}} \lvert\hat{R}_S(f) - R(f)\rvert \le t$ | Protects data-dependent model selection $\hat{f} = \operatorname{argmin}_f \hat{R}_S(f)$ |
-| **Finite-Class Union Bound** | $\lvert\hat{R}_S(f) - R(f)\rvert \le \sqrt{\frac{\log(2\lvert\mathcal{F}\rvert/\delta)}{2n}}$ | Searching $\lvert\mathcal{F}\rvert$ fixed models costs only $\log\lvert\mathcal{F}\rvert$ thanks to exponential tails |
-| **Rademacher Complexity** | $\widehat{\mathfrak{R}}_S(\mathcal{F}) = \mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\sup_{f \in \mathcal{F}} \frac{1}{n}\sum_i \varepsilon_i f(\mathbf{x}_i)\bigr]$ | Ghost-sample symmetrization reduces generalization gap to fitting random signs |
-| **Linear & Margin Bounds** | $\widehat{\mathfrak{R}}_S(\mathcal{F}) \le \frac{Br}{\sqrt{n}}$; $R_{0\text{--}1} \le \hat{R}_\gamma + \frac{2Br}{\gamma\sqrt{n}} + \sqrt{\frac{\log(1/\delta)}{2n}}$ | Capacity depends on norm product $Br/\gamma$, not dimension $d$ |
-| **SVD Interpolation Peak** | $\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y} = \sum_{i=1}^q \frac{\langle\mathbf{u}_i, \mathbf{y}\rangle}{\sigma_i}\mathbf{v}_i$ | Collapse of $\sigma_{\min}$ at $p = n$ explodes $\|\mathbf{w}\|_2$ and test error |
-| **Benign Overfitting** | $\text{Noise MSE} = \frac{\sigma_\xi^2}{n}\sum_{i=1}^n \frac{\|\boldsymbol{\Phi}_{\mathrm{te}}\mathbf{v}_i\|^2/n_{\mathrm{te}}}{\|\boldsymbol{\Phi}\mathbf{v}_i\|^2/n}$ | For $p \gg n$, noise is absorbed in low-energy directions where test features are also small |
+| **一致收敛** | $\sup_{f \in \mathcal{F}} \lvert\hat{R}_S(f) - R(f)\rvert \le t$ | 保护依赖数据的模型选择 $\hat{f} = \operatorname{argmin}_f \hat{R}_S(f)$ |
+| **有限类联合界** | $\lvert\hat{R}_S(f) - R(f)\rvert \le \sqrt{\frac{\log(2\lvert\mathcal{F}\rvert/\delta)}{2n}}$ | 得益于指数尾，搜索 $\lvert\mathcal{F}\rvert$ 个固定模型只需付出 $\log\lvert\mathcal{F}\rvert$ |
+| **Rademacher 复杂度** | $\widehat{\mathfrak{R}}_S(\mathcal{F}) = \mathbb{E}_{\boldsymbol{\varepsilon}}\bigl[\sup_{f \in \mathcal{F}} \frac{1}{n}\sum_i \varepsilon_i f(\mathbf{x}_i)\bigr]$ | 幽灵样本对称化把泛化差距化为拟合随机符号 |
+| **线性与间隔界** | $\widehat{\mathfrak{R}}_S(\mathcal{F}) \le \frac{Br}{\sqrt{n}}$；$R_{0\text{--}1} \le \hat{R}_\gamma + \frac{2Br}{\gamma\sqrt{n}} + \sqrt{\frac{\log(1/\delta)}{2n}}$ | 容量取决于范数乘积 $Br/\gamma$，而非维数 $d$ |
+| **SVD 插值尖峰** | $\mathbf{w} = \boldsymbol{\Phi}^+\mathbf{y} = \sum_{i=1}^q \frac{\langle\mathbf{u}_i, \mathbf{y}\rangle}{\sigma_i}\mathbf{v}_i$ | $\sigma_{\min}$ 在 $p = n$ 处的坍塌使 $\|\mathbf{w}\|_2$ 与测试误差爆炸 |
+| **良性过拟合** | $\text{Noise MSE} = \frac{\sigma_\xi^2}{n}\sum_{i=1}^n \frac{\|\boldsymbol{\Phi}_{\mathrm{te}}\mathbf{v}_i\|^2/n_{\mathrm{te}}}{\|\boldsymbol{\Phi}\mathbf{v}_i\|^2/n}$ | 对 $p \gg n$，噪声被吸收到测试特征也很小的低能量方向 |
 :::
 
