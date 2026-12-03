@@ -7,7 +7,7 @@
 
 ## 选择框架
 
-如果你还没有强烈的偏好，我们建议从 **PyTorch** 开始——它是唯一覆盖全书每一章的框架。Basics（:numref:`chap_preliminaries` 至 :numref:`chap_rnn`）、Image Models（:numref:`chap_cv`）、Mathematics for Deep Learning（:numref:`chap_mdl-linear-algebra` 至 :numref:`chap_mdl-dynamics`）与 Tools for Deep Learning（:numref:`chap_appendix_tools`）各部分以全部四种框架（PyTorch、JAX、TensorFlow 和 MXNet）实现。Advanced 部分（:numref:`chap_optimization` 至 :numref:`chap_diffusion`）以 PyTorch 和 JAX 实现，Language Models 部分（自 :numref:`chap_lm_pretrained` 起）以 PyTorch 实现。
+如果你还没有明确的偏好，我们建议从 **PyTorch** 开始，它是唯一覆盖本书所有章节的框架。基础部分（:numref:`chap_preliminaries` 至 :numref:`chap_rnn`）、图像模型（:numref:`chap_cv`）、深度学习数学（:numref:`chap_mdl-linear-algebra` 至 :numref:`chap_mdl-dynamics`）和深度学习工具（:numref:`chap_appendix_tools`）这些部分以全部四种框架实现（PyTorch、JAX、TensorFlow 和 MXNet）。进阶部分（:numref:`chap_optimization` 至 :numref:`chap_diffusion`）以 PyTorch 和 JAX 实现[, 语言模型部分（从 :numref:`chap_lm_pretrained` 开始）以 PyTorch 实现]{.content-visible when-profile="staging"}。
 
 入门不需要专用硬件：前几章在任何现代笔记本 CPU 上都能流畅运行。等到我们训练更大的卷积网络、Transformer 和生成模型时，GPU 才会体现出价值。
 
@@ -78,13 +78,15 @@ uv run --no-sync jupyter lab
 
 JupyterLab 通常会自动在默认浏览器中打开一个标签页；如果没有，请把终端里打印的本地 `http://localhost:...` URL 复制粘贴到浏览器。传 `--no-sync` 是告诉 `uv` 直接在你刚用 `uv pip sync` 同步好的那个 CPU 或 GPU 环境里运行。
 
-对 Language Models 部分（:numref:`chap_lm_pretrained` 起），PyTorch 包（`d2l-pytorch.zip`）还包含 `pylock.lm-cpu.toml` 和 `pylock.lm-gpu.toml`，它们在 PyTorch 之上加入了 Hugging Face `transformers`、`accelerate`、OpenAI 客户端，以及检索与数据整理库。请把这些额外的依赖放在单独的 `.venv-lm` 虚拟环境中，让主 `.venv` 保持轻量：
+::: {.content-visible when-profile="staging"}
+对于语言模型部分（:numref:`chap_lm_pretrained` 及之后），PyTorch 依赖包（`d2l-pytorch.zip`）还包含 `pylock.lm-cpu.toml` 和 `pylock.lm-gpu.toml`，它们在 PyTorch 之上添加了 Hugging Face `transformers`、`accelerate`、OpenAI 客户端以及检索和数据整备库。请把这些额外的依赖放在单独的 `.venv-lm` 虚拟环境中，以保持主 `.venv` 轻量：
 
 ```bash
 uv venv --python 3.12 .venv-lm
 VIRTUAL_ENV=.venv-lm uv pip sync pylock.lm-cpu.toml
 VIRTUAL_ENV=.venv-lm uv run --no-sync jupyter lab
 ```
+:::
 
 ## 搭建 GPU 环境
 

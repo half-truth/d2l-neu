@@ -115,7 +115,7 @@
 
 #### 搜索、排序与推荐
 
-在搜索与检索中，目标是根据查询为候选打分，把最相关的条目排在最前面——无论是给网页排序，还是从文档集合中检索参考段落以便语言模型为回答提供依据（:numref:`chap_lm_encoders`）。*推荐系统*（recommender system）增加了*个性化*（personalization）：利用显式反馈（星级评分）和隐式信号（点击、观看时长、跳过的曲目），把数百万部电影、歌曲或商品与个人品味相匹配。
+在搜索与检索中，目标是用查询对候选打分并把最相关的条目排在最前面，无论是给网页排序，还是从文档集合中检索参考段落以供语言模型为其回答提供依据[\ (:numref:`chap_lm_encoders`)]{.content-visible when-profile="staging"}。*推荐系统*则增加了*个性化*：利用显式反馈（星级评分）和隐式信号（点击、观看时长、跳过的曲目），把数以百万计的电影、歌曲或商品与个人口味匹配起来。
 
 朴素的预测型推荐系统暗藏陷阱。反馈是被*审查*（censored）的：人们为钟爱或痛恨的电影打分的频率，远高于平庸之作。更糟的是，上线后的推荐会改变用户接下来看到的内容，形成*反馈回路*（feedback loop）——热门物品仅仅因为被展示就积累点击，这又使重新训练的模型更加用力地推送它们。
 
@@ -170,7 +170,7 @@ Word-for-word:    Have you yourself already this excellent textbook looked at?
 ![强化学习与环境的交互。](../img/rl-environment.svg)
 :label:`fig_rl-environment`
 
-深度强化学习最初靠从像素掌握雅达利游戏 :cite:`mnih2015human`、击败围棋人类世界冠军 :cite:`Silver.Huang.Maddison.ea.2016` 而声名鹊起。今天它也是语言模型后训练的核心：候选回答要么由习得的人类偏好模型打分 :cite:`Christiano.Leike.Brown.ea.2017,ouyang2022training`，要么由执行单元测试或检验数学证明的自动验证器打分 :cite:`DeepSeekAI.2025`。配备外部*工具*（运行 shell 命令、读取文件、查询搜索引擎）后，语言模型在多轮"观测--动作"循环中便成为自主*智能体*（:numref:`chap_lm_agents`）。
+深度强化学习最初通过从像素出发掌握 Atari 游戏 :cite:`mnih2015human` 并击败人类围棋世界冠军 :cite:`Silver.Huang.Maddison.ea.2016` 而吸引了公众的想象。今天它也处于语言模型后训练的核心：候选回答要么由学习到的人类偏好模型打分 :cite:`Christiano.Leike.Brown.ea.2017,ouyang2022training`，要么由执行单元测试或检查数学证明的自动验证器打分 :cite:`DeepSeekAI.2025`。当配备外部*工具*（运行 shell 命令、读取文件、查询搜索引擎）并在多轮"观察--行动"循环中运作时，语言模型就成了自主的*智能体*[\ (:numref:`chap_lm_agents`)]{.content-visible when-profile="staging"}。
 
 强化学习面临三个标准监督学习中没有的挑战：*信用分配*（credit assignment，一盘 60 步后分出胜负的棋，早前的哪一步该记功或记过？）、*部分可观测*（partial observability，观测可能隐藏真实世界状态的一部分），以及*利用*（exploitation，从已知的最佳策略中收取奖励）与*探索*（exploration，尝试可能更好的陌生动作）之间的张力。在几种有用的特殊情形下问题会简化：完整状态可被观测（*马尔可夫决策过程*（Markov decision process））、动作不影响未来状态（*上下文老虎机*（contextual bandit）），或根本没有状态（*多臂老虎机*（multi-armed bandit））。
 

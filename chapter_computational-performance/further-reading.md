@@ -208,17 +208,18 @@ allreduce/ZeRO（:cite:`Li.Zhao.Varma.ea.2020,Rajbhandari.Rasley.Ruwase.ea.2020`
 
 ### 并行接口与超越单机
 
-PyTorch 通过设备网格上的可组合 API
+PyTorch 通过可组合的 API 暴露每种并行策略
 （`DistributedDataParallel`、`fully_shard`、`torch.distributed.tensor.parallel`、
-`torch.distributed.pipelining`）暴露每种并行策略，而 JAX 通过命名网格上的
-数组放置以声明式方式表达这一切，再经 GSPMD/Shardy 编译
-:cite:`Xu.Lee.Chen.ea.2021`。多节点张量、流水线与专家并行
-:cite:`shoeybi2019megatron,Narayanan.Shoeybi.Casper.ea.2021,Lepikhin.Lee.Xu.ea.2021`
-（:numref:`chap_lm_parallelism`）、fp8 训练
-:cite:`Micikevicius.Stosic.Burgess.ea.2022,Liu.Feng.Xue.ea.2024`
-（:numref:`sec_lm_low_precision`）、连续批处理与 PagedAttention
-:cite:`Yu.Jeong.Kim.ea.2022,Kwon.Li.Zhuang.ea.2023`
-（:numref:`chap_lm_serving`），以及权重量化
-（:numref:`chap_lm_compression`）将在语言模型部分展开。
+`torch.distributed.pipelining`），它们作用于设备网格上；而 JAX 则通过命名网格
+上的数组放置声明式地表达所有这些策略，并经 GSPMD
+/ Shardy 编译 :cite:`Xu.Lee.Chen.ea.2021`。多节点张量、流水线与专家
+并行
+[(:numref:`chap_lm_parallelism`)]{.content-visible when-profile="staging"} :cite:`shoeybi2019megatron,Narayanan.Shoeybi.Casper.ea.2021,Lepikhin.Lee.Xu.ea.2021`、fp8 训练
+[(:numref:`sec_lm_low_precision`)]{.content-visible when-profile="staging"}
+:cite:`Micikevicius.Stosic.Burgess.ea.2022,Liu.Feng.Xue.ea.2024`、连续批处理与 PagedAttention
+[(:numref:`chap_lm_serving`)]{.content-visible when-profile="staging"}
+:cite:`Yu.Jeong.Kim.ea.2022,Kwon.Li.Zhuang.ea.2023`，以及权重量化
+[(:numref:`chap_lm_compression`)]{.content-visible when-profile="staging"} 则是 [语言模型部分的主题，
+正在编写中]{.content-hidden when-profile="staging"}[语言模型部分所探讨的内容]{.content-visible when-profile="staging"}。
 
 [Discussions](https://d2l.discourse.group/t/36854)
