@@ -1,64 +1,38 @@
-# Fine-Tuning
+# 微调（Fine-Tuning）
 :label:`sec_fine_tuning`
 
-In earlier chapters, we discussed how to train models on the Fashion-MNIST training dataset with only 60000 images. We also described ImageNet, the most widely used large-scale image dataset in academia, which has more than 10 million images and 1000 objects. However, the size of the dataset that we usually encounter is between those of the two datasets.
+在前面的章节中，我们讨论了如何在仅有 60000 张图像的 Fashion-MNIST 训练数据集上训练模型。我们也介绍过 ImageNet——学术界使用最广泛的大规模图像数据集，它包含超过 1000 万张图像和 1000 个物体类别。然而，我们通常遇到的数据集规模介于这两个数据集之间。
 
 
-Suppose that we want to recognize different types of chairs from images, and then recommend purchase links to users. 
-One possible method is to first identify
-100 common chairs,
-take 1000 images of different angles for each chair, 
-and then train a classification model on the collected image dataset.
-Although this chair dataset may be larger than the Fashion-MNIST dataset,
-the number of examples is still less than one-tenth of 
-that in ImageNet.
-This may lead to overfitting of complicated models 
-that are suitable for ImageNet on this chair dataset.
-Besides, due to the limited amount of training examples,
-the accuracy of the trained model
-may not meet practical requirements.
+假设我们想从图像中识别不同种类的椅子，然后向用户推荐购买链接。一种可能的做法是：先确定 100 把常见椅子，为每把椅子从不同角度拍摄 1000 张图像，然后在收集到的图像数据集上训练一个分类模型。虽然这个椅子数据集可能比 Fashion-MNIST 数据集大，但其样本数量仍不到 ImageNet 的十分之一。这可能导致适合 ImageNet 的复杂模型在这个椅子数据集上过拟合。此外，由于训练样本数量有限，训练出的模型精度可能无法满足实际需求。
 
 
-In order to address the above problems,
-an obvious solution is to collect more data.
-However, collecting and labeling data can take a lot of time and money.
-For example, in order to collect the ImageNet dataset, researchers have spent millions of dollars from research funding.
-Although the current data collection cost has been significantly reduced, this cost still cannot be ignored.
+为了解决上述问题，一个显而易见的办法是收集更多数据。但是，收集和标注数据会耗费大量的时间和金钱。例如，为了收集 ImageNet 数据集，研究人员花费了数百万美元的科研经费。虽然目前的数据收集成本已显著降低，但这一成本仍然不容忽视。
 
 
-Another solution is to apply *transfer learning* to transfer the knowledge learned from the *source dataset* to the *target dataset*.
-For example, although most of the images in the ImageNet dataset have nothing to do with chairs, the model trained on this dataset may extract more general image features, which can help identify edges, textures, shapes, and object composition.
-These similar features may
-also be effective for recognizing chairs.
+另一种解决方案是应用*迁移学习*（transfer learning），把从*源数据集*（source dataset）学到的知识迁移到*目标数据集*（target dataset）上。例如，虽然 ImageNet 数据集中的大多数图像与椅子毫无关系，但在此数据集上训练的模型可能会提取出更通用的图像特征，从而有助于识别边缘、纹理、形状和物体组成。这些相似的特征可能同样适用于识别椅子。
 
 
-## Steps
+## 步骤
 
 
-In this section, we will introduce a common technique in transfer learning: *fine-tuning*. As shown in :numref:`fig_finetune`, fine-tuning consists of the following four steps:
+本节将介绍迁移学习中的一类常用技术：*微调*（fine-tuning）。如 :numref:`fig_finetune` 所示，微调包含以下四个步骤：
 
 
-1. Pretrain a neural network model, i.e., the *source model*, on a source dataset (e.g., the ImageNet dataset).
-1. Create a new neural network model, i.e., the *target model*. This copies all model designs and their parameters on the source model except the output layer. We assume that these model parameters contain the knowledge learned from the source dataset and this knowledge will also be applicable to the target dataset. We also assume that the output layer of the source model is closely related to the labels of the source dataset; thus it is not used in the target model.
-1. Add an output layer to the target model, whose number of outputs is the number of categories in the target dataset. Then randomly initialize the model parameters of this layer.
-1. Train the target model on the target dataset, such as a chair dataset. The output layer will be trained from scratch, while the parameters of all the other layers are fine-tuned based on the parameters of the source model.
+1. 在源数据集（例如 ImageNet 数据集）上预训练一个神经网络模型，即*源模型*（source model）。
+1. 创建一个新的神经网络模型，即*目标模型*（target model）。它复制了源模型上除输出层外的所有模型设计及其参数。我们假设这些模型参数包含了从源数据集学到的知识，并且这些知识同样适用于目标数据集。我们还假设源模型的输出层与源数据集的标签密切相关，因此在目标模型中不予使用。
+1. 向目标模型添加一个输出层，其输出数是目标数据集中的类别数。然后随机初始化该层的模型参数。
+1. 在目标数据集（如椅子数据集）上训练目标模型。输出层将从零开始训练，而其余所有层的参数将基于源模型的参数进行微调。
 
-![Fine tuning.](../img/finetune.svg)
+![微调。](../img/finetune.svg)
 :label:`fig_finetune`
 
-When target datasets are much smaller than source datasets, fine-tuning helps to improve models' generalization ability.
+当目标数据集远小于源数据集时，微调有助于提高模型的泛化能力。
 
 
-## Hot Dog Recognition
+## 热狗识别
 
-Let's demonstrate fine-tuning via a concrete case:
-hot dog recognition. 
-We will fine-tune a ResNet model on a small dataset,
-which was pretrained on the ImageNet dataset.
-This small dataset consists of
-thousands of images with and without hot dogs.
-We will use the fine-tuned model to recognize 
-hot dogs from images.
+让我们通过一个具体的案例来演示微调：热狗识别。我们将在一个小数据集上微调一个 ResNet 模型，该模型已在 ImageNet 数据集上预训练过。这个小数据集包含数千张有热狗和没有热狗的图像。我们将使用微调后的模型从图像中识别热狗。
 
 ```{.python .input #fine-tuning-hot-dog-recognition}
 #@tab mxnet
@@ -137,18 +111,12 @@ if not getattr(Bottleneck, '_d2l_remat', False):
     Bottleneck._d2l_remat = True
 ```
 
-### Reading the Dataset
+### 读取数据集
 
-The hot dog dataset we use was taken from online images.
-This dataset consists of
-1400 positive-class images containing hot dogs,
-and as many negative-class images containing other foods.
-1000 images of both classes are used for training and the rest are for testing.
+我们使用的热狗数据集取自网络图像。该数据集包含 1400 张含有热狗的正类图像，以及同样数量的含有其他食物的负类图像。两类各取 1000 张图像用于训练，其余用于测试。
 
 
-After unzipping the downloaded dataset,
-we obtain two folders `hotdog/train` and `hotdog/test`. Both folders have `hotdog` and `not-hotdog` subfolders, either of which contains images of
-the corresponding class.
+下载并解压数据集后，我们得到 `hotdog/train` 和 `hotdog/test` 两个文件夹。这两个文件夹都有 `hotdog` 和 `not-hotdog` 两个子文件夹，每个子文件夹存放对应类别的图像。
 
 ```{.python .input #fine-tuning-reading-the-dataset-1}
 #@save
@@ -158,7 +126,7 @@ d2l.DATA_HUB['hotdog'] = (d2l.DATA_URL + 'hotdog.zip',
 data_dir = d2l.download_extract('hotdog')
 ```
 
-We create two instances to read all the image files in the training and testing datasets, respectively.
+我们创建两个实例，分别读取训练数据集和测试数据集中的所有图像文件。
 
 ```{.python .input #fine-tuning-reading-the-dataset-2}
 #@tab mxnet
@@ -225,7 +193,7 @@ train_imgs = _load_image_folder(os.path.join(data_dir, 'train'))
 test_imgs = _load_image_folder(os.path.join(data_dir, 'test'))
 ```
 
-The first 8 positive examples and the last 8 negative images are shown below. As you can see, the images vary in size and aspect ratio.
+下面展示了前 8 张正类图像和最后 8 张负类图像。可以看到，这些图像的尺寸和纵横比各不相同。
 
 ```{.python .input #fine-tuning-reading-the-dataset-3}
 hotdogs = [train_imgs[i][0] for i in range(8)]
@@ -233,23 +201,15 @@ not_hotdogs = [train_imgs[-i - 1][0] for i in range(8)]
 d2l.show_images(hotdogs + not_hotdogs, 2, 8, scale=1.4);
 ```
 
-During training, we first crop a random area of random size and random aspect ratio from the image,
-and then scale this area
-to a $224 \times 224$ input image. 
-During testing, we scale both the height and width of an image to 256 pixels, and then crop a central $224 \times 224$ area as input.
-In addition, 
-for the three RGB (red, green, and blue) color channels
-we *standardize* their values channel by channel.
-Concretely,
-the mean value of a channel is subtracted from each value of that channel and then the result is divided by the standard deviation of that channel.
+在训练时，我们先从图像中随机裁剪一块随机大小、随机纵横比的区域，然后将这个区域缩放为 $224 \times 224$ 的输入图像。在测试时，我们将图像的高度和宽度都缩放到 256 像素，然后裁剪中央的 $224 \times 224$ 区域作为输入。此外，对于 RGB（红、绿、蓝）三个颜色通道，我们逐通道地对它们的取值做*标准化*（standardize）。具体来说，将通道的每个取值减去该通道的均值，再除以该通道的标准差。
 
 :begin_tab:`jax`
-Images are resized to $256 \times 256$ pixels when they are loaded, so the training crop is a random $224 \times 224$ window of fixed size and aspect ratio, taken without rescaling.
+图像在加载时会被缩放到 $256 \times 256$ 像素，因此训练时的裁剪是从中取出固定大小、固定纵横比的随机 $224 \times 224$ 窗口，不再另行缩放。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Images are resized to $256 \times 256$ pixels when they are loaded, so the training crop is a random $224 \times 224$ window of fixed size and aspect ratio, taken without rescaling.
-Instead of standardizing, we apply Keras's `resnet50.preprocess_input`, which converts RGB to BGR and subtracts the ImageNet channel means without dividing by the standard deviations, the convention the pretrained Keras weights expect.
+图像在加载时会被缩放到 $256 \times 256$ 像素，因此训练时的裁剪是从中取出固定大小、固定纵横比的随机 $224 \times 224$ 窗口，不再另行缩放。
+我们不做标准化，而是应用 Keras 的 `resnet50.preprocess_input`，它将 RGB 转换为 BGR 并减去 ImageNet 各通道均值（不除以标准差），这正是预训练 Keras 权重所期望的约定。
 :end_tab:
 
 
@@ -343,26 +303,18 @@ def test_augs(x, training=False):
     return _normalize(x)
 ```
 
-### Defining and Initializing the Model
+### 定义和初始化模型
 
 :begin_tab:`mxnet,pytorch`
-We use ResNet-18, which was pretrained on the ImageNet dataset, as the source model. Here, we specify `pretrained=True` to automatically download the pretrained model parameters.
-If this model is used for the first time,
-Internet connection is required for download.
+我们使用在 ImageNet 数据集上预训练的 ResNet-18 作为源模型。这里指定 `pretrained=True`，即可自动下载预训练的模型参数。如果该模型是首次使用，需要连接网络以下载。
 :end_tab:
 
 :begin_tab:`jax`
-We use an NNX ResNet-50 pretrained on ImageNet as the source model. Its
-official Microsoft safetensors are downloaded from Hugging Face and mapped
-directly into the stateful NNX model.
-If this model is used for the first time,
-Internet connection is required for download.
+我们使用在 ImageNet 上预训练的 NNX ResNet-50 作为源模型。它来自微软的官方 safetensors 权重，从 Hugging Face 下载后直接映射进有状态的 NNX 模型。如果该模型是首次使用，需要连接网络以下载。
 :end_tab:
 
 :begin_tab:`tensorflow`
-We use ResNet-50, which was pretrained on the ImageNet dataset, as the source model. (Keras 3's `keras.applications` does not ship a pretrained ResNet-18, so we use ResNet-50 here.) Here, we specify `weights='imagenet'` to automatically download the pretrained model parameters.
-If this model is used for the first time,
-Internet connection is required for download.
+我们使用在 ImageNet 数据集上预训练的 ResNet-50 作为源模型。（Keras 3 的 `keras.applications` 未提供预训练的 ResNet-18，所以这里使用 ResNet-50。）这里指定 `weights='imagenet'`，即可自动下载预训练的模型参数。如果该模型是首次使用，需要连接网络以下载。
 :end_tab:
 
 ```{.python .input #fine-tuning-defining-and-initializing-the-model-1}
@@ -389,26 +341,19 @@ pretrained_net = keras.applications.ResNet50(weights='imagenet')
 ```
 
 :begin_tab:`mxnet`
-The pretrained source model instance contains two member variables: `features` and `output`. The former contains all layers of the model except the output layer, and the latter is the output layer of the model. 
-The main purpose of this division is to facilitate the fine-tuning of model parameters of all layers but the output layer. The member variable `output` of source model is shown below.
+预训练的源模型实例包含两个成员变量：`features` 和 `output`。前者包含模型除输出层以外的所有层，后者为模型的输出层。这样划分的主要目的是方便对除输出层以外的所有层进行微调。源模型的成员变量 `output` 如下所示。
 :end_tab:
 
 :begin_tab:`pytorch`
-The pretrained source model instance contains a number of feature layers and an output layer `fc`.
-The main purpose of this division is to facilitate the fine-tuning of model parameters of all layers but the output layer. The member variable `fc` of source model is given below.
+预训练的源模型实例包含多个特征层和一个输出层 `fc`。这样划分的主要目的是方便对除输出层以外的所有层进行微调。源模型的成员变量 `fc` 如下所示。
 :end_tab:
 
 :begin_tab:`jax`
-The pretrained source model contains a convolutional backbone and a final
-`fc` layer (the 1000-way ImageNet classifier).
-The main purpose of this division is to facilitate the fine-tuning of model parameters of all layers but the output layer.
-The shape of the source model's classifier weight is shown below.
+预训练的源模型包含一个卷积主干和一个最终的 `fc` 层（即 1000 类的 ImageNet 分类器）。这样划分的主要目的是方便对除输出层以外的所有层进行微调。源模型分类器权重的形状如下所示。
 :end_tab:
 
 :begin_tab:`tensorflow`
-The pretrained ResNet50 from `keras.applications` contains a number of feature layers and an output layer.
-We will reuse the pretrained weights for transfer learning.
-The final layer of the source model is shown below.
+`keras.applications` 中预训练的 ResNet50 包含多个特征层和一个输出层。我们将复用这些预训练权重来进行迁移学习。源模型的最后一层如下所示。
 :end_tab:
 
 ```{.python .input #fine-tuning-defining-and-initializing-the-model-2}
@@ -431,19 +376,9 @@ pretrained_net.fc.kernel.shape
 pretrained_net.layers[-1]
 ```
 
-As a fully connected layer, it transforms ResNet's final global average pooling outputs into 1000 class outputs of the ImageNet dataset.
-We then construct a new neural network as the target model. It is defined in the same way as the pretrained source model except that
-its number of outputs in the final layer
-is set to
-the number of classes in the target dataset (rather than 1000).
+作为一个全连接层，它将 ResNet 最终的全局平均池化输出变换成 ImageNet 数据集的 1000 个类别输出。接下来，我们构造一个新的神经网络作为目标模型。它的定义方式与预训练的源模型相同，只是最后一层的输出数被设置为目标数据集中的类别数（而不是 1000）。
 
-In the code below, the model parameters before the output layer of the target model instance `finetune_net` are initialized to model parameters of the corresponding layers from the source model.
-Since these model parameters were obtained via pretraining on ImageNet, 
-they are effective.
-Therefore, we can only use 
-a small learning rate to *fine-tune* such pretrained parameters.
-In contrast, model parameters in the output layer are randomly initialized and generally require a larger learning rate to be learned from scratch.
-Letting the base learning rate be $\eta$, a learning rate of $10\eta$ will be used to iterate the model parameters in the output layer.
+在下面的代码中，目标模型实例 `finetune_net` 输出层之前的模型参数被初始化为源模型对应层的模型参数。由于这些模型参数是在 ImageNet 上预训练得到的，所以是有效的。因此，我们只需使用较小的学习率来*微调*这些预训练参数。相比之下，输出层中的模型参数是随机初始化的，通常需要较大的学习率才能从零开始学习。设基础学习率为 $\eta$，输出层中的模型参数将以 $10\eta$ 的学习率进行迭代。
 
 ```{.python .input #fine-tuning-defining-and-initializing-the-model-3}
 #@tab mxnet
@@ -482,9 +417,9 @@ finetune_net = keras.Sequential([
 ])
 ```
 
-### Fine-Tuning the Model
+### 微调模型
 
-First, we define a training function `train_fine_tuning` that uses fine-tuning so it can be called multiple times.
+首先，我们定义一个使用微调的训练函数 `train_fine_tuning`，以便它可以被多次调用。
 
 ```{.python .input #fine-tuning-fine-tuning-the-model-1}
 #@tab mxnet
@@ -732,8 +667,7 @@ def train_fine_tuning(net, learning_rate, batch_size=128, num_epochs=5,
               f'test acc {float(val_acc_metric.result()):.3f}')
 ```
 
-We set the base learning rate to a small value
-in order to *fine-tune* the model parameters obtained via pretraining. Based on the previous settings, we will train the output layer parameters of the target model from scratch using a learning rate ten times greater.
+我们把基础学习率设为一个较小的值，以便*微调*通过预训练获得的模型参数。根据前文的设置，我们将以十倍于基础学习率的学习率从零开始训练目标模型的输出层参数。
 
 ```{.python .input #fine-tuning-fine-tuning-the-model-2}
 #@tab mxnet
@@ -757,7 +691,7 @@ finetune_net = train_fine_tuning(finetune_net, 1e-4, momentum=0.9)
 train_fine_tuning(finetune_net, 5e-5, momentum=0.9)
 ```
 
-For comparison, we define an identical model, but initialize all of its model parameters to random values. Since the entire model needs to be trained from scratch, we can use a larger learning rate.
+作为对比，我们定义一个相同的模型，但将其所有模型参数都初始化为随机值。由于整个模型需要从头训练，我们可以使用较大的学习率。
 
 ```{.python .input #fine-tuning-fine-tuning-the-model-3}
 #@tab mxnet
@@ -800,22 +734,21 @@ scratch_net = keras.Sequential([
 train_fine_tuning(scratch_net, 1e-3, param_group=False, momentum=0.9)
 ```
 
-As we can see, the fine-tuned model reaches high accuracy in fewer epochs
-because its initial parameter values already encode useful visual features.
+可以看到，微调后的模型在更少的轮次内就达到了较高的精度，因为它的初始参数值已经编码了有用的视觉特征。
 
 
-## Summary
+## 小结
 
-* Transfer learning transfers knowledge learned from the source dataset to the target dataset. Fine-tuning is a common technique for transfer learning.
-* The target model copies all model designs with their parameters from the source model except the output layer, and fine-tunes these parameters based on the target dataset. In contrast, the output layer of the target model needs to be trained from scratch.
-* Generally, fine-tuning parameters uses a smaller learning rate, while training the output layer from scratch can use a larger learning rate.
+* 迁移学习将知识从源数据集迁移到目标数据集。微调是迁移学习的常用技术。
+* 目标模型复制了源模型除输出层外的所有模型设计及其参数，并基于目标数据集对这些参数进行微调。相比之下，目标模型的输出层需要从头开始训练。
+* 一般来说，微调参数使用较小的学习率，而从头训练输出层可以使用较大的学习率。
 
 
-## Exercises
+## 练习
 
-1. Keep increasing the learning rate of `finetune_net`. How does the accuracy of the model change?
-2. Further adjust hyperparameters of `finetune_net` and `scratch_net` in the comparative experiment. Do they still differ in accuracy?
-3. Set the parameters before the output layer of `finetune_net` to those of the source model and do *not* update them during training. How does the accuracy of the model change? You can use the following code.
+1. 不断增大 `finetune_net` 的学习率，模型的精度会如何变化？
+2. 在对比实验中进一步调整 `finetune_net` 和 `scratch_net` 的超参数，两者的精度还会有差异吗？
+3. 将 `finetune_net` 输出层之前的参数设置为源模型的参数，并在训练中*不*更新它们，模型的精度会如何变化？你可以使用下面的代码。
 
 ```{.python .input #fine-tuning-exercises-1}
 #@tab mxnet
@@ -846,7 +779,7 @@ for param in finetune_net.parameters():
 finetune_net.layers[0].trainable = False
 ```
 
-4. In fact, there is a "hotdog" class in the `ImageNet` dataset. Its corresponding weight parameter in the output layer can be obtained via the following code. How can we leverage this weight parameter?
+4. 事实上，`ImageNet` 数据集中有一个"hotdog"类。它在输出层中对应的权重参数可以通过下面的代码获得。我们应该如何利用这个权重参数？
 
 ```{.python .input #fine-tuning-exercises-2}
 #@tab mxnet
@@ -878,22 +811,22 @@ hotdog_w.shape
 ```
 
 :begin_tab:`mxnet,pytorch`
-5. `train_augs` applies `RandomResizedCrop(224)`, which by default draws the crop area as a fraction $s$ of the image area uniformly from $[0.08, 1]$ and resizes the crop to $224 \times 224$ pixels, while `test_augs` resizes the image to $256 \times 256$ pixels and keeps the central $224 \times 224$ pixels. Ignore the random aspect ratio of the crop and let the image be a square of side $L$.
-    1. Show that an object of side $\ell$ in the original image appears with side $224\ell/(\sqrt{s}L)$ during training and with side $256\ell/L$ during testing.
-    1. Compute the expected ratio of the training-time to the test-time object size, $\mathbb{E}_s[224/(256\sqrt{s})]$. Do objects look larger or smaller to the network during training, and by what factor?
-    1. To what side $R$ would you resize the test images to remove this mismatch on average? Explain why ResNet accepts the larger input without any change to the network.
-    1. Suppose `train_augs` instead cropped a random $224 \times 224$ window from the image resized to $256 \times 256$ pixels. Would it have the same mismatch? What would it give up in exchange?
+5. `train_augs` 应用 `RandomResizedCrop(224)`，其默认行为是从 $[0.08, 1]$ 中均匀抽取裁剪区域占图像面积的比例 $s$，并将裁剪区域缩放为 $224 \times 224$ 像素；而 `test_augs` 将图像缩放为 $256 \times 256$ 像素并保留中央的 $224 \times 224$ 像素。忽略裁剪的随机纵横比，设图像是边长为 $L$ 的正方形。
+    1. 证明：原图中边长为 $\ell$ 的物体，在训练时呈现的边长为 $224\ell/(\sqrt{s}L)$，在测试时呈现的边长为 $256\ell/L$。
+    1. 计算训练时物体尺寸与测试时物体尺寸之比的期望 $\mathbb{E}_s[224/(256\sqrt{s})]$。对网络而言，训练时物体看起来更大还是更小？倍数是多少？
+    1. 应将测试图像缩放到多大的边长 $R$，才能在平均意义上消除这种不匹配？解释为什么 ResNet 无需对网络做任何改动即可接受更大的输入。
+    1. 假设 `train_augs` 改为从缩放到 $256 \times 256$ 像素的图像中随机裁剪 $224 \times 224$ 的窗口，还会有同样的不匹配吗？它会为此付出什么代价？
 :end_tab:
 
 :begin_tab:`jax,tensorflow`
-5. `train_augs` crops a random $224 \times 224$ window from the image resized to $256 \times 256$ pixels, while `test_augs` keeps the central $224 \times 224$ pixels of the same resized image. A common alternative, `RandomResizedCrop(224)` in torchvision, draws the crop area as a fraction $s$ of the image area uniformly from $[0.08, 1]$ and resizes the crop to $224 \times 224$ pixels. Ignore the random aspect ratio of the crop and let the image be a square of side $L$.
-    1. Show that with `RandomResizedCrop(224)` an object of side $\ell$ in the original image appears with side $224\ell/(\sqrt{s}L)$ during training and with side $256\ell/L$ during testing.
-    1. Compute the expected ratio of the training-time to the test-time object size, $\mathbb{E}_s[224/(256\sqrt{s})]$. Do objects look larger or smaller to the network during training, and by what factor?
-    1. To what side $R$ would you resize the test images to remove this mismatch on average? Explain why ResNet accepts the larger input without any change to the network.
-    1. Does the crop of this section have the same mismatch? What does it give up in exchange?
+5. `train_augs` 从缩放到 $256 \times 256$ 像素的图像中随机裁剪一个 $224 \times 224$ 的窗口，而 `test_augs` 保留同一缩放后图像中央的 $224 \times 224$ 像素。一种常见的替代做法——torchvision 中的 `RandomResizedCrop(224)`——是从 $[0.08, 1]$ 中均匀抽取裁剪区域占图像面积的比例 $s$，并将裁剪区域缩放为 $224 \times 224$ 像素。忽略裁剪的随机纵横比，设图像是边长为 $L$ 的正方形。
+    1. 证明：使用 `RandomResizedCrop(224)` 时，原图中边长为 $\ell$ 的物体，在训练时呈现的边长为 $224\ell/(\sqrt{s}L)$，在测试时呈现的边长为 $256\ell/L$。
+    1. 计算训练时物体尺寸与测试时物体尺寸之比的期望 $\mathbb{E}_s[224/(256\sqrt{s})]$。对网络而言，训练时物体看起来更大还是更小？倍数是多少？
+    1. 应将测试图像缩放到多大的边长 $R$，才能在平均意义上消除这种不匹配？解释为什么 ResNet 无需对网络做任何改动即可接受更大的输入。
+    1. 本节采用的裁剪方式有同样的不匹配吗？它会为此付出什么代价？
 :end_tab:
 
-6. Fine-tuning should help most when the target dataset is small. Train a fresh copy of `finetune_net` and of `scratch_net` on class-balanced random subsets of 100, 250, 500, and 1000 training images per class, with the test set unchanged. For the smaller subsets, increase `num_epochs` so that every run makes about as many minibatch updates as the run on the full training set. Plot the test accuracy of both models against the number of training images on a logarithmic axis. How many images per class does `scratch_net` need to reach the accuracy that `finetune_net` reaches with 100 images per class, if it reaches it at all in this range?
+6. 当目标数据集很小时，微调的收益最大。在每类 100、250、500、1000 张训练图像的类别均衡随机子集上（测试集保持不变）分别重新训练一份新的 `finetune_net` 和 `scratch_net`。对于较小的子集，增大 `num_epochs`，使每次运行产生的 minibatch 更新次数与在完整训练集上的运行大致相同。在对数坐标轴上绘制两个模型的测试精度随训练图像数量的变化曲线。`scratch_net` 每类需要多少张图像，才能达到（如果能达到的话）`finetune_net` 用每类 100 张图像达到的精度？
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/368)
@@ -913,31 +846,31 @@ hotdog_w.shape
 
 <!-- slides -->
 
-::: {.slide title="Fine-Tuning"}
-You'll rarely train a vision model from scratch.
-**Transfer learning** — start from weights pretrained on a
-big dataset (ImageNet) and adapt to your small one — is
-the default recipe.
+::: {.slide title="微调（Fine-Tuning）"}
+你很少会从零开始训练一个视觉模型。
+**迁移学习**（transfer learning）——从在一个大数据集
+（ImageNet）上预训练的权重出发，再适配到你的小数据集上——
+是默认的做法。
 
-![Fine-tuning: pretrained backbone + new task-specific head.](../img/finetune.svg){width=82%}
+![微调：预训练的主干 + 针对新任务的头部。](../img/finetune.svg){width=82%}
 :::
 
-::: {.slide title="The standard recipe"}
-1. Take a pretrained network (ResNet, ViT, etc.).
-2. Replace the output layer with a head for your task.
-3. Optionally freeze early layers; train the rest.
-4. Small LR on the pretrained part, larger LR on the new
-   head.
+::: {.slide title="标准流程"}
+1. 取一个预训练网络（ResNet、ViT 等）。
+2. 把输出层换成适合你任务的头部。
+3. 可选择冻结前面的层；训练其余部分。
+4. 预训练部分用小学习率，新的
+   头部用较大学习率。
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="实验设置"}
 @fine-tuning-hot-dog-recognition
 :::
 
-::: {.slide title="The hot-dog dataset" except="jax,tensorflow"}
-A tiny binary classification dataset (hot dog / not hot
-dog) — too small to train a CNN from scratch, perfect for
-transfer learning:
+::: {.slide title="热狗数据集" except="jax,tensorflow"}
+一个很小的二分类数据集（热狗 / 不是热
+狗）——规模太小，不足以从头训练 CNN，
+却非常适合迁移学习：
 
 @fine-tuning-reading-the-dataset-1
 
@@ -946,91 +879,88 @@ transfer learning:
 @fine-tuning-reading-the-dataset-2
 :::
 
-::: {.slide title="The hot-dog dataset" only="jax,tensorflow"}
-A tiny binary classification dataset (hot dog / not hot
-dog) — too small to train a CNN from scratch, perfect for
-transfer learning:
+::: {.slide title="热狗数据集" only="jax,tensorflow"}
+一个很小的二分类数据集（热狗 / 不是热
+狗）——规模太小，不足以从头训练 CNN，
+却非常适合迁移学习：
 
 @fine-tuning-reading-the-dataset-1
 :::
 
-::: {.slide title="The hot-dog dataset (cont.)" only="jax,tensorflow"}
+::: {.slide title="热狗数据集（续）" only="jax,tensorflow"}
 @-fine-tuning-reading-the-dataset-2
 :::
 
-::: {.slide title="Hot dogs and not hot dogs"}
-The first eight positive and the last eight negative training
-images; sizes and aspect ratios vary:
+::: {.slide title="热狗与非热狗"}
+前 8 张正类和最后 8 张负类训练图像；
+尺寸和纵横比各不相同：
 
 @fine-tuning-reading-the-dataset-3
 :::
 
-::: {.slide title="Augmentation pipelines"}
-Random resized crop + flip for training, center crop for eval,
-and the preprocessing the pretrained model expects:
+::: {.slide title="数据增广流水线"}
+训练用随机大小裁剪 + 翻转，评估用中心裁剪，
+并使用预训练模型所期望的预处理：
 
 @fine-tuning-reading-the-dataset-4
 :::
 
-::: {.slide title="Inspect the pretrained head"}
-The source model was trained for 1000 ImageNet classes.
-Its convolutional body is reusable; the final classifier is
-task-specific and will be replaced:
+::: {.slide title="查看预训练头部"}
+源模型是为 1000 个 ImageNet 类别训练的。
+它的卷积主体可以复用；最后的分类器是任务相关的，
+将被替换：
 
 @fine-tuning-defining-and-initializing-the-model-1
 :::
 
-::: {.slide title="Replace the task head"}
-Create a target model with the same pretrained backbone and
-a randomly initialized 2-way classifier for hot dog vs. not
-hot dog:
+::: {.slide title="替换任务头部"}
+创建一个目标模型，具有相同的预训练主干和
+一个随机初始化的 2 类分类器，用于区分热狗与非热狗：
 
 @fine-tuning-defining-and-initializing-the-model-2
 :::
 
-::: {.slide title="Discriminative learning rates"}
-Let $\theta_b$ be pretrained backbone parameters and
-$\theta_h$ the new head. Use a small step on $\theta_b$
-and a larger one on $\theta_h$:
+::: {.slide title="判别式学习率"}
+设 $\theta_b$ 为预训练主干参数，
+$\theta_h$ 为新的头部。对 $\theta_b$ 使用较小的步长，
+对 $\theta_h$ 使用较大的步长：
 
 $$\eta_b = \eta,\qquad \eta_h = 10\eta.$$
 
 @fine-tuning-defining-and-initializing-the-model-3
 :::
 
-::: {.slide title="Training helper"}
-The helper hides framework details: parameter groups,
-optimizer construction, metric logging, and the
-scratch/fine-tune switch. The four-step pattern is:
+::: {.slide title="训练辅助函数"}
+这个辅助函数隐藏了框架细节：参数分组、
+优化器构建、指标记录，以及
+从头训练/微调的开关。其四步模式是：
 
-- build the pretrained backbone and new head;
-- assign a small learning rate to backbone parameters;
-- assign a larger learning rate to the randomly initialized
-  head;
-- train and compare against a scratch baseline.
+- 构建预训练主干和新头部；
+- 为主干参数分配较小的学习率；
+- 为随机初始化的头部分配较大的学习率；
+- 训练并与从头训练的基线比较。
 :::
 
-::: {.slide title="Run fine-tuning"}
-With matched ImageNet preprocessing and a small base LR,
-the pretrained model should reach useful accuracy quickly.
-The point is not just a better final score; it is much less
-data and compute than training the same network cold.
+::: {.slide title="运行微调"}
+使用匹配的 ImageNet 预处理和较小的基础学习率，
+预训练模型应该能很快达到可用的精度。
+重点不只是更高的最终分数；它所耗费的数据和算力
+远少于冷启动训练同一个网络。
 
 @fine-tuning-fine-tuning-the-model-2
 :::
 
-::: {.slide title="From-scratch baseline"}
-Same architecture, no pretraining. Much worse on this
-small dataset — illustrates why transfer learning is the
-default:
+::: {.slide title="从头训练的基线"}
+相同的架构，没有预训练。在这个小数据集上
+差得多——这说明了为什么迁移学习是默认做法：
 
 @fine-tuning-fine-tuning-the-model-3
 :::
 
-::: {.slide title="What to vary"}
-The natural ablations are: freeze more or fewer layers,
-change the backbone/head learning-rate ratio, and compare
-against the source ImageNet "hotdog" class weights.
+::: {.slide title="可以尝试的变化"}
+自然的消融实验：冻结更多或更少的层，
+改变主干/头部的学习率之比，并与源 ImageNet
+"hotdog" 类的权重进行比较。
 
 @fine-tuning-exercises-1
 
@@ -1039,16 +969,15 @@ against the source ImageNet "hotdog" class weights.
 @fine-tuning-exercises-2
 :::
 
-::: {.slide title="Recap"}
-- Transfer learning: pretrained backbone + new head;
-  almost always beats from-scratch on small / medium
-  datasets.
-- Use small LR on the backbone (10×–100× smaller than the
-  head LR) — pretrained features need only nudges.
-- Match input preprocessing (mean/std normalization, input
-  size, or model-specific `preprocess_input`) to what the
-  pretrained model expects.
-- Modern variants: feature-extractor mode (freeze
-  everything but head), full fine-tune (everything trains),
-  parameter-efficient methods (LoRA, adapters).
+::: {.slide title="回顾"}
+- 迁移学习：预训练主干 + 新头部；
+  在小/中型数据集上几乎总是胜过从头训练。
+- 主干使用小学习率（比头部学习率小 10×–100×）
+  ——预训练特征只需轻微调整。
+- 让输入预处理（均值/标准差标准化、输入尺寸，或
+  模型专属的 `preprocess_input`）与预训练模型的
+  期望保持一致。
+- 现代变体：特征提取器模式（冻结除头部外的
+  一切）、全量微调（所有参数都训练）、
+  参数高效方法（LoRA、适配器）。
 :::

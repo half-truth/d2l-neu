@@ -1,28 +1,26 @@
-# Image Classification (CIFAR-10) on Kaggle
+# Kaggle 上的图像分类（CIFAR-10）
 :label:`sec_kaggle_cifar10`
 
-So far, we have been using high-level APIs of deep learning frameworks to directly obtain image datasets in tensor format.
-However, custom image datasets
-often come in the form of image files.
-In this section, we will start from
-raw image files,
-and organize, read, then transform them
-into tensor format step by step.
+到目前为止，我们一直在使用深度学习框架的高级 API 直接获取张量格式的图像数据集。
+然而，自定义的图像数据集
+通常以图像文件的形式出现。
+在本节中，我们将从原始图像文件开始，
+逐步对它们进行整理、读取，
+然后转换为张量格式。
 
-We experimented with the CIFAR-10 dataset in :numref:`sec_image_augmentation`,
-which is an important dataset in computer vision.
-In this section,
-we will apply the knowledge we learned
-in previous sections
-to practice the Kaggle competition of
-CIFAR-10 image classification.
-The web address of the competition is https://www.kaggle.com/c/cifar-10
+我们在 :numref:`sec_image_augmentation` 中实验过 CIFAR-10 数据集，
+它是计算机视觉中的一个重要数据集。
+在本节中，
+我们将运用前面几节所学的知识，
+来实践 Kaggle 的
+CIFAR-10 图像分类竞赛。
+竞赛的网址是 https://www.kaggle.com/c/cifar-10
 
-:numref:`fig_kaggle_cifar10` shows the information on the competition's webpage.
-In order to submit the results,
-you need to register a Kaggle account.
+:numref:`fig_kaggle_cifar10` 展示了竞赛网页上的信息。
+为了提交结果，
+你需要注册一个 Kaggle 账号。
 
-![CIFAR-10 image classification competition webpage information. The competition dataset can be obtained by clicking the "Data" tab.](../img/kaggle-cifar10.png)
+![CIFAR-10 图像分类竞赛网页信息。点击 "Data" 标签页即可获取竞赛数据集。](../img/kaggle-cifar10.png)
 :width:`600px`
 :label:`fig_kaggle_cifar10`
 
@@ -100,41 +98,38 @@ import pandas as pd
 import shutil
 ```
 
-## Obtaining and Organizing the Dataset
+## 获取并整理数据集
 
-The competition dataset is divided into
-a training set and a test set,
-which contain 50000 and 300000 images, respectively.
-In the test set,
-10000 images will be used for evaluation,
-while the remaining 290000 images will not
-be evaluated:
-they are included just
-to make it hard
-to cheat with
-*manually* labeled results of the test set.
-The images in this dataset
-are all png color (RGB channels) image files,
-whose height and width are both 32 pixels.
-The images cover a total of 10 categories, namely airplanes, cars, birds, cats, deer, dogs, frogs, horses, boats, and trucks.
-The upper-left corner of :numref:`fig_kaggle_cifar10` shows some images of airplanes, cars, and birds in the dataset.
+竞赛数据集分为
+训练集和测试集，
+分别包含 50000 张和 300000 张图像。
+在测试集中，
+10000 张图像将被用于评估，
+而其余的 290000 张图像不会被评估：
+它们的存在仅仅是为了
+防止人们使用*人工*标注的
+测试集结果作弊。
+这个数据集中的图像
+都是 png 格式的彩色（RGB 通道）图像文件，
+高和宽均为 32 像素。
+图像共涵盖 10 个类别，分别是飞机、汽车、鸟、猫、鹿、狗、蛙、马、船和卡车。
+:numref:`fig_kaggle_cifar10` 的左上角显示了数据集中飞机、汽车和鸟类的一些图像。
 
 
-### Downloading the Dataset
+### 下载数据集
 
-After logging in to Kaggle, we can click the "Data" tab on the CIFAR-10 image classification competition webpage shown in :numref:`fig_kaggle_cifar10` and download the dataset by clicking the "Download All" button.
-After unzipping the downloaded file in `../data`, and unzipping `train.7z` and `test.7z` inside it, you will find the entire dataset in the following paths:
+登录 Kaggle 后，我们可以在 :numref:`fig_kaggle_cifar10` 所示的 CIFAR-10 图像分类竞赛网页上点击 "Data" 标签页，然后点击 "Download All" 按钮下载数据集。
+将下载的文件解压到 `../data` 中，再解压其中的 `train.7z` 和 `test.7z`，你将在以下路径中找到完整的数据集：
 
 * `../data/cifar-10/train/[1-50000].png`
 * `../data/cifar-10/test/[1-300000].png`
 * `../data/cifar-10/trainLabels.csv`
 * `../data/cifar-10/sampleSubmission.csv`
 
-where the `train` and `test` directories contain the training and testing images, respectively, `trainLabels.csv` provides labels for the training images, and `sampleSubmission.csv` is a sample submission file.
+其中 `train` 和 `test` 目录分别包含训练图像和测试图像，`trainLabels.csv` 提供训练图像的标签，`sampleSubmission.csv` 是一个提交文件的样例。
 
-To make it easier to get started, we provide a small-scale sample of the dataset that
-contains the first 1000 training images and 5 random testing images.
-To use the full dataset of the Kaggle competition, you need to set the following `demo` variable to `False`.
+为了便于上手，我们提供了该数据集的一个小规模样本，它包含前 1000 张训练图像和 5 张随机选取的测试图像。
+要使用 Kaggle 竞赛的完整数据集，你需要将下面的 `demo` 变量设置为 `False`。
 
 ```{.python .input #kaggle-cifar10-downloading-the-dataset}
 #@save
@@ -151,12 +146,11 @@ else:
     data_dir = '../data/cifar-10/'
 ```
 
-### Organizing the Dataset
+### 整理数据集
 
-We need to organize datasets to facilitate model training and testing.
-Let's first read the labels from the csv file.
-The following function returns a dictionary that maps
-the non-extension part of the filename to its label.
+我们需要整理数据集，以便于模型的训练和测试。
+让我们先从 csv 文件中读取标签。
+下面的函数返回一个字典，将文件名中不含扩展名的部分映射到其标签。
 
 ```{.python .input #kaggle-cifar10-organizing-the-dataset-1}
 #@save
@@ -173,16 +167,16 @@ print('# training examples:', len(labels))
 print('# classes:', len(set(labels.values())))
 ```
 
-Next, we define the `reorg_train_valid` function to split the validation set out of the original training set.
-The argument `valid_ratio` in this function is the ratio of the number of examples in the validation set to the number of examples in the original training set.
-More concretely,
-let $n$ be the number of images of the class with the least examples, and $r$ be the ratio.
-The validation set will split out
-$\max(\lfloor nr\rfloor,1)$ images for each class.
-Let's use `valid_ratio=0.1` as an example. Since the original training set has 50000 images,
-there will be 45000 images used for training in the path `train_valid_test/train`,
-while the other 5000 images will be split out
-as validation set in the path `train_valid_test/valid`. After organizing the dataset, images of the same class will be placed under the same folder.
+接下来，我们定义 `reorg_train_valid` 函数，从原始训练集中划分出验证集（validation set）。
+该函数中的参数 `valid_ratio` 是验证集中样本数与原始训练集中样本数之比。
+更具体地说，
+设 $n$ 为样本数最少的类别所拥有的图像数量，$r$ 为比例。
+验证集将为每个类别划分出
+$\max(\lfloor nr\rfloor,1)$ 张图像。
+我们以 `valid_ratio=0.1` 为例。由于原始训练集有 50000 张图像，
+因此在 `train_valid_test/train` 路径中将会有 45000 张图像用于训练，
+而另外 5000 张图像将被划分出来，
+作为验证集存放在 `train_valid_test/valid` 路径中。整理完数据集后，同一类别的图像将被放置在同一个文件夹下。
 
 ```{.python .input #kaggle-cifar10-organizing-the-dataset-2}
 #@save
@@ -215,7 +209,7 @@ def reorg_train_valid(data_dir, labels, valid_ratio):
     return n_valid_per_label
 ```
 
-The `reorg_test` function below organizes the testing set for data loading during prediction.
+下面的 `reorg_test` 函数对测试集进行整理，以便在预测时加载数据。
 
 ```{.python .input #kaggle-cifar10-organizing-the-dataset-3}
 #@save
@@ -227,8 +221,8 @@ def reorg_test(data_dir):
                               'unknown'))
 ```
 
-Finally, we use a function to invoke
-the `read_csv_labels`, `reorg_train_valid`, and `reorg_test` functions defined above.
+最后，我们使用一个函数来调用
+上面定义的 `read_csv_labels`、`reorg_train_valid` 和 `reorg_test` 函数。
 
 ```{.python .input #kaggle-cifar10-organizing-the-dataset-4}
 def reorg_cifar10_data(data_dir, valid_ratio):
@@ -237,11 +231,11 @@ def reorg_cifar10_data(data_dir, valid_ratio):
     reorg_test(data_dir)
 ```
 
-Here we only set the batch size to 32 for the small-scale sample of the dataset.
-When training and testing
-the complete dataset of the Kaggle competition,
-`batch_size` should be set to a larger integer, such as 128.
-We split out 10% of the training examples as the validation set for tuning hyperparameters.
+在这里，我们只为数据集的小规模样本将批量大小设置为 32。
+当训练和测试
+Kaggle 竞赛的完整数据集时，
+`batch_size` 应设置为更大的整数，例如 128。
+我们将 10% 的训练样本划分出来作为验证集，用于调节超参数。
 
 ```{.python .input #kaggle-cifar10-organizing-the-dataset-5}
 batch_size = 32 if demo else 128
@@ -249,11 +243,11 @@ valid_ratio = 0.1
 reorg_cifar10_data(data_dir, valid_ratio)
 ```
 
-## Image Augmentation
+## 图像增广
 
-We use image augmentation to address overfitting.
-For example, images can be flipped horizontally at random during training.
-We can also perform standardization for the three RGB channels of color images. Below lists some of these operations that you can tweak.
+我们使用图像增广（image augmentation）来解决过拟合问题。
+例如，在训练过程中图像可以随机进行水平翻转。
+我们还可以对彩色图像的三个 RGB 通道执行标准化。下面列出了其中一些可以调整的操作。
 
 ```{.python .input #kaggle-cifar10-image-augmentation-1}
 #@tab mxnet
@@ -335,10 +329,10 @@ def transform_test_fn(image, label):
     return image, label
 ```
 
-During testing,
-we only perform standardization on images
-so as to
-remove randomness in the evaluation results.
+在测试时，
+我们只对图像进行标准化，
+以便
+去除评估结果中的随机性。
 
 ```{.python .input #kaggle-cifar10-image-augmentation-2}
 #@tab mxnet
@@ -366,9 +360,9 @@ transform_test = torchvision.transforms.Compose([
 # Test transform is defined above as transform_test_fn
 ```
 
-## Reading the Dataset
+## 读取数据集
 
-Next, we read the organized dataset consisting of raw image files. Each example includes an image and a label.
+接下来，我们读取由原始图像文件构成的、整理好的数据集。每个样本包含一张图像和一个标签。
 
 ```{.python .input #kaggle-cifar10-reading-the-dataset-1}
 #@tab mxnet
@@ -429,13 +423,13 @@ test_ds = _load_image_folder_tf(
     os.path.join(data_dir, 'train_valid_test', 'test'))
 ```
 
-During training,
-we need to specify all the image augmentation operations defined above.
-When the validation set
-is used for model evaluation during hyperparameter tuning,
-no randomness from image augmentation should be introduced.
-Before final prediction,
-we train the model on the combined training set and validation set to make full use of all the labeled data.
+在训练期间，
+我们需要指定上面定义的所有图像增广操作。
+当在调节超参数期间使用验证集
+进行模型评估时，
+不应引入来自图像增广的随机性。
+在最终预测之前，
+我们会在训练集与验证集的合并集上训练模型，以充分利用所有带标签的数据。
 
 ```{.python .input #kaggle-cifar10-reading-the-dataset-2}
 #@tab mxnet
@@ -495,13 +489,13 @@ test_iter = (test_ds.map(transform_test_fn, num_parallel_calls=tf.data.AUTOTUNE)
              .prefetch(tf.data.AUTOTUNE))
 ```
 
-## Defining the Model
+## 定义模型
 
 :begin_tab:`mxnet`
-Here, we build the residual blocks based on the `HybridBlock` class, which is
-slightly different from the implementation described in
-:numref:`sec_resnet`.
-This is for improving computational efficiency.
+这里，我们基于 `HybridBlock` 类构建残差块（residual block），它与
+:numref:`sec_resnet` 中描述的实现
+略有不同。
+这样做是为了提高计算效率。
 :end_tab:
 
 ```{.python .input #kaggle-cifar10-defining-the-model-1}
@@ -532,7 +526,7 @@ class Residual(nn.HybridBlock):
 ```
 
 :begin_tab:`mxnet`
-Next, we define the ResNet-18 model.
+接下来，我们定义 ResNet-18 模型。
 :end_tab:
 
 ```{.python .input #kaggle-cifar10-defining-the-model-2}
@@ -561,14 +555,13 @@ def resnet18(num_classes):
 ```
 
 :begin_tab:`mxnet`
-Before training begins we initialize the weights with He initialization
-(:numref:`subsec_he_init`), which suits networks with ReLU activations.
+在训练开始之前，我们使用 He 初始化（:numref:`subsec_he_init`）来初始化权重，它适合于带 ReLU 激活函数的网络。
 :end_tab:
 
 :begin_tab:`pytorch, tensorflow, jax`
-We use the ResNet-18 model `d2l.resnet18` with a three-channel input. Its
-weights start from He initialization (:numref:`subsec_he_init`), which
-suits networks with ReLU activations.
+我们使用带三通道输入的 ResNet-18 模型 `d2l.resnet18`。其
+权重从 He 初始化（:numref:`subsec_he_init`）开始，它
+适合于带 ReLU 激活函数的网络。
 :end_tab:
 
 ```{.python .input #kaggle-cifar10-defining-the-model-3}
@@ -608,10 +601,10 @@ loss = keras.losses.SparseCategoricalCrossentropy(
     from_logits=True, reduction='none')
 ```
 
-## Defining the Training Function
+## 定义训练函数
 
-We will select models and tune hyperparameters according to the model's performance on the validation set.
-In the following, we define the model training function `train`.
+我们将根据模型在验证集上的表现来选择模型并调节超参数。
+下面，我们定义模型的训练函数 `train`。
 
 ```{.python .input #kaggle-cifar10-defining-the-training-function}
 #@tab mxnet
@@ -828,17 +821,17 @@ def train(net, train_iter, valid_iter, num_epochs, lr, wd, lr_period,
     return net
 ```
 
-## Training and Validating the Model
+## 训练并验证模型
 
-Now, we can train and validate the model.
-All the following hyperparameters can be tuned.
-For example, we can increase the number of epochs.
-When `lr_period` and `lr_decay` are set to 4 and 0.9, respectively, the learning rate of the optimization algorithm will be multiplied by 0.9 after every 4 epochs. Just for ease of demonstration,
-we only train 20 epochs here.
-When `demo=True`, the tiny sample has only a few validation images per class,
-so the validation accuracy is a noisy smoke test of the pipeline rather than
-a meaningful competition score. Use the full dataset (`demo=False`) and the
-longer recipe in the exercises to assess model quality.
+现在，我们可以训练并验证模型了。
+下面的所有超参数都可以调节。
+例如，我们可以增加轮数（epoch）。
+当 `lr_period` 和 `lr_decay` 分别设为 4 和 0.9 时，优化算法的学习率将在每 4 个轮后乘以 0.9。仅为便于演示，
+这里我们只训练 20 个轮。
+当 `demo=True` 时，这个小规模样本每个类别只有寥寥几张验证图像，
+因此验证精度只是对整个流水线的一次带有噪声的冒烟测试，
+而非有意义的竞赛分数。要评估模型质量，请使用完整数据集（`demo=False`）
+以及练习中给出的更长训练配方。
 
 ```{.python .input #kaggle-cifar10-training-and-validating-the-model}
 #@tab mxnet
@@ -876,10 +869,10 @@ net = train(net, train_iter, valid_iter, num_epochs, lr, wd, lr_period,
             lr_decay)
 ```
 
-## Classifying the Testing Set and Submitting Results on Kaggle
+## 在 Kaggle 上对测试集进行分类并提交结果
 
-After obtaining a promising model with hyperparameters,
-we use all the labeled data (including the validation set) to retrain the model and classify the testing set.
+在得到一组满意的超参数和模型后，
+我们使用所有带标签的数据（包括验证集）重新训练模型，并对测试集进行分类。
 
 ```{.python .input #kaggle-cifar10-classifying-the-testing-set-and-submitting-results-on-kaggle}
 #@tab mxnet
@@ -953,42 +946,41 @@ df['label'] = df['label'].apply(lambda x: class_names[x])
 df.to_csv('submission.csv', index=False)
 ```
 
-The above code
-will generate a `submission.csv` file,
-whose format
-meets the requirement of the Kaggle competition.
-The method
-for submitting results to Kaggle
-is similar to that in :numref:`sec_kaggle_house`.
+上面的代码
+会生成一个 `submission.csv` 文件，
+其格式
+符合 Kaggle 竞赛的要求。
+向 Kaggle 提交结果的方法
+与 :numref:`sec_kaggle_house` 中的方法类似。
 
-## Summary
+## 小结
 
-* We can read datasets containing raw image files after organizing them into the required format.
+* 在将包含原始图像文件的数据集整理成所需格式之后，我们就可以读取它们。
 
 :begin_tab:`mxnet`
-* We can use convolutional neural networks, image augmentation, and hybrid programming in an image classification competition.
+* 在图像分类竞赛中，我们可以使用卷积神经网络、图像增广和混合式编程。
 :end_tab:
 
 :begin_tab:`pytorch`
-* We can use convolutional neural networks and image augmentation in an image classification competition.
+* 在图像分类竞赛中，我们可以使用卷积神经网络和图像增广。
 :end_tab:
 
 :begin_tab:`jax`
-* We can use convolutional neural networks and image augmentation in an image classification competition.
+* 在图像分类竞赛中，我们可以使用卷积神经网络和图像增广。
 :end_tab:
 
 :begin_tab:`tensorflow`
-* We can use convolutional neural networks and image augmentation in an image classification competition.
+* 在图像分类竞赛中，我们可以使用卷积神经网络和图像增广。
 :end_tab:
 
-## Exercises
+## 练习
 
-1. `reorg_train_valid` puts $\max(\lfloor nr\rfloor,1)$ images of each class into the validation set. Compute the size of the validation set for the demo data (find $n$ from `labels`) and for the full dataset, both with `valid_ratio = 0.1`. Treat each validation image as an independent Bernoulli trial and compute the standard error of the validation accuracy at an accuracy of 50% for the demo split and of 90% for the full split. Taking twice the standard error of the difference of two independent estimates as the threshold, decide which of the differences of 0.5, 2, and 10 percentage points between two runs each split can distinguish from noise.
-1. Before writing `submission.csv`, the code sorts the test ids as strings. Explain why by determining the order in which the test images are read from `train_valid_test/test/unknown`, and write down the first eight ids of the full test set of 300000 images in that order. If the ids were left in numeric order, what score would a classifier with perfect predictions receive, approximately, and why?
-1. Use the complete CIFAR-10 dataset for this Kaggle competition. Set hyperparameters as `batch_size = 128`, `num_epochs = 100`, `lr = 0.1`, `lr_period = 50`, and `lr_decay = 0.1`.  See what accuracy and ranking you can achieve in this competition. Can you further improve them?
-1. What accuracy can you get when not using image augmentation?
-1. The ResNet-18 of this section starts with a $3\times 3$ convolution of stride 1 and has no max-pooling layer, whereas the ResNet-18 for ImageNet in :numref:`sec_resnet` starts with a $7\times 7$ convolution of stride 2 followed by $3\times 3$ max-pooling of stride 2. For $32\times 32$ inputs, compute the height and width of the feature maps after each of the four residual stages in both networks. Then replace the stem of the section's network by the ImageNet stem, train both networks on the full dataset with the same schedule, and compare their validation accuracies. Explain the result from the feature-map sizes.
-1. Test-time augmentation averages the predictions for several transformed copies of each test image. For a network trained on the full dataset, average the softmax outputs for each validation image and its horizontal flip, and compare the resulting validation accuracy with that of the unflipped images alone. Using the standard error of the validation accuracy, state whether the difference exceeds the noise of the validation set, and explain why horizontal flips are a suitable transformation for this purpose while vertical flips are not.
+1. `reorg_train_valid` 会把每个类别的 $\max(\lfloor nr\rfloor,1)$ 张图像放入验证集。请分别计算演示数据（从 `labels` 中找出 $n$）和完整数据集在 `valid_ratio = 0.1` 下的验证集大小。将每张验证图像视为一次独立的伯努利试验，分别计算演示划分在 50% 精度、完整划分在 90% 精度下验证精度的标准误差。以两个独立估计之差的标准误差的 2 倍作为阈值，判断每种划分能够从噪声中区分出的 0.5、2、10 个百分点的差异分别是哪些。
+1. 在写出 `submission.csv` 之前，代码会将测试图像的 id 按字符串排序。请通过确定测试图像从 `train_valid_test/test/unknown` 中被读取的顺序来解释这样做的原因，并按该顺序写出 300000 张图像的完整测试集中前 8 个 id。如果 id 保持数字顺序，一个预测完全正确的分类器大约会得到多少分？为什么？
+1. 使用这个 Kaggle 竞赛的完整 CIFAR-10 数据集。将超参数设为 `batch_size = 128`、`num_epochs = 100`、`lr = 0.1`、`lr_period = 50` 和 `lr_decay = 0.1`。看看你在竞赛中能取得什么精度和排名。你能进一步提升它们吗？
+1. 不使用图像增广时，你能得到什么精度？
+1. 本节的 ResNet-18 以步长为 1 的 $3\times 3$ 卷积开头，且没有最大池化层；而 :numref:`sec_resnet` 中面向 ImageNet 的 ResNet-18 以步长为 2 的 $7\times 7$ 卷积开头，随后是步长为 2 的 $3\times 3$ 最大池化。对于 $32\times 32$ 的输入，分别计算两个网络在四个残差阶段之后的特征图的高和宽。然后，把本节网络的起始部分替换为 ImageNet 的起始部分，在完整数据集上以相同的训练日程训练两个网络，并比较它们的验证精度。请从特征图大小的角度解释结果。
+1. 测试时增广（test-time augmentation）会对每张测试图像的多个变换副本的预测取平均。对于一个在完整数据集上训练的网络，对每张验证图像及其水平翻转的 softmax 输出取平均，并将所得的验证精度与仅用未翻转图像的验证精度进行比较。利用验证精度的标准误差，说明该差异是否超过验证集的噪声，并解释为什么水平翻转适合用于此目的而垂直翻转不适合。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/379)
@@ -1009,49 +1001,46 @@ is similar to that in :numref:`sec_kaggle_house`.
 <!-- slides -->
 
 ::: {.slide title="Kaggle CIFAR-10"}
-A capstone deck: assemble everything from the chapter
-(augmentation, fine-tuning, modern CNN architectures) and
-take a Kaggle competition. CIFAR-10 has been done to death,
-but it's the right size for a teaching example — small
-enough to fit in memory, big enough that augmentation and
-ensembling matter.
+一节收官课件：把本章的所有内容（增广、微调、现代 CNN 架构）整合起来，
+参加一次 Kaggle 竞赛。CIFAR-10 已经被做烂了，
+但它作为教学示例的体量正合适——小到能装进内存，
+又大到足以让增广和集成发挥作用。
 
-![Kaggle CIFAR-10 competition page.](../img/kaggle-cifar10.png){width=72%}
+![Kaggle CIFAR-10 竞赛页面。](../img/kaggle-cifar10.png){width=72%}
 
 @kaggle-cifar10-image-classification-cifar-10-on-kaggle
 :::
 
 ::: {.slide title="Downloading"}
-Tiny demo subset for the book; swap in the full dataset
-for the actual competition:
+书中使用的是 tiny 演示子集；实际参赛时换上完整数据集：
 
 @kaggle-cifar10-downloading-the-dataset
 :::
 
 ::: {.slide title="Organizing the dataset"}
-Kaggle ships everything in one folder; most vision toolkits expect
-the folder-per-class layout (`train/<class>/img.png`).
-Build that layout from the labels.csv:
+Kaggle 把所有图像放在一个文件夹里；而大多数视觉工具包期望
+每个类别一个文件夹的布局（`train/<class>/img.png`）。
+根据 labels.csv 构建该布局：
 
 @kaggle-cifar10-organizing-the-dataset-1
 :::
 
 ::: {.slide title="Organizing the dataset (cont.)"}
-Copy every training image into its class folder; `reorg_train_valid`
-first sizes the validation split from the rarest class:
+把每张训练图像复制到它所属类别的文件夹；`reorg_train_valid`
+先根据最稀少的类别确定验证集的规模：
 
 @-kaggle-cifar10-organizing-the-dataset-2[1-14]
 :::
 
 ::: {.slide title="Splitting off a validation set"}
-Each class contributes the same number of validation images; the
-rest go to `train`, and all of them to `train_valid`:
+每个类别贡献相同数量的验证图像；其余的进入 `train`，
+而所有图像都进入 `train_valid`：
 
 @-kaggle-cifar10-organizing-the-dataset-2[15-28]
 :::
 
 ::: {.slide title="Run the reorg"}
-The unlabeled test images go into a single `unknown` folder:
+无标签的测试图像进入同一个 `unknown` 文件夹：
 
 @kaggle-cifar10-organizing-the-dataset-3
 
@@ -1065,8 +1054,8 @@ The unlabeled test images go into a single `unknown` folder:
 :::
 
 ::: {.slide title="Augmentation pipelines"}
-Standard recipe — random crop, flip, normalize for train;
-just normalize for eval:
+标准配方——训练时随机裁剪、翻转、标准化；
+评估时仅做标准化：
 
 @kaggle-cifar10-image-augmentation-1
 
@@ -1076,7 +1065,7 @@ just normalize for eval:
 :::
 
 ::: {.slide title="Data loaders" except="jax,tensorflow"}
-Folder-based dataset + the augmentation pipelines:
+基于文件夹的数据集 + 增广流水线：
 
 @kaggle-cifar10-reading-the-dataset-1
 
@@ -1086,87 +1075,86 @@ Folder-based dataset + the augmentation pipelines:
 :::
 
 ::: {.slide title="Data loaders" only="jax,tensorflow"}
-Folder-based datasets for the four splits:
+四个划分的基于文件夹的数据集：
 
 @kaggle-cifar10-reading-the-dataset-1
 :::
 
 ::: {.slide title="Data loaders (cont.)" only="jax,tensorflow"}
-Batch them and attach the augmentation pipelines:
+分批并挂接增广流水线：
 
 @kaggle-cifar10-reading-the-dataset-2
 :::
 
 ::: {.slide title="ResNet-18 residual block" only="mxnet"}
-Trained from scratch: the core unit is the ResNet residual
-block, two 3×3 convs plus an identity or 1×1 shortcut.
+从头训练：核心单元是 ResNet 残差块，
+两个 3×3 卷积加上一个恒等或 1×1 的捷径连接。
 
 @kaggle-cifar10-defining-the-model-1
 :::
 
 ::: {.slide title="ResNet-18, trained from scratch" except="mxnet"}
-No transfer learning this time — CIFAR-10 is small enough
-to train from scratch. The model is the ResNet-18 of the
-ResNet chapter: four residual stages that halve the
-resolution and widen the channels, global average pooling,
-and a dense layer that emits 10 class logits.
+这次不使用迁移学习——CIFAR-10 足够小，
+可以从头训练。模型就是 ResNet 章节的
+ResNet-18：四个残差阶段将分辨率减半并加宽通道，
+然后是全局平均池化，
+以及一个输出 10 类 logits 的稠密层。
 :::
 
 ::: {.slide title="Assembling ResNet-18" only="mxnet"}
-Four residual stages downsample and widen; global average
-pooling and a dense layer emit 10 class logits:
+四个残差阶段进行下采样并加宽通道；全局平均
+池化和一个稠密层输出 10 类 logits：
 
 @kaggle-cifar10-defining-the-model-2
 :::
 
 ::: {.slide title="Framework model contract"}
-`get_net` returns a ResNet-18 that maps a minibatch of
-CIFAR-10 images to logits of shape `(batch, 10)`;
-cross-entropy is the training loss.
+`get_net` 返回一个 ResNet-18，它将一个 CIFAR-10 图像小批量
+映射为形状为 `(batch, 10)` 的 logits；
+交叉熵作为训练损失。
 
 @kaggle-cifar10-defining-the-model-3
 :::
 
 ::: {.slide title="Training function"}
-SGD with momentum + weight decay + LR step decay is the
-classic small-image vision recipe. The long helper mainly
-adapts that recipe to each framework, so teach the invariant
-loop:
+带动量的 SGD + 权重衰减 + 学习率阶梯衰减是
+经典的小图像视觉配方。这个较长的辅助函数主要
+是把该配方适配到各个框架，
+所以请讲授这个不变的主循环：
 
-- augment and load a minibatch;
-- compute logits and cross-entropy;
-- backpropagate with momentum and weight decay;
-- step the learning-rate schedule;
-- log validation accuracy for model selection.
+- 增广并加载一个小批量；
+- 计算 logits 和交叉熵；
+- 用动量和权重衰减进行反向传播；
+- 按学习率日程步进；
+- 记录验证精度用于模型选择。
 :::
 
 ::: {.slide title="Train"}
-Validation accuracy shows whether augmentation and the schedule help:
+验证精度表明增广和学习率日程是否有帮助：
 
 @kaggle-cifar10-training-and-validating-the-model
 :::
 
 ::: {.slide title="Submit predictions"}
-Retrain on train + validation data, run on the test set, and
-write a Kaggle-format CSV:
+在训练集 + 验证集数据上重新训练，在测试集上运行，
+并写出 Kaggle 格式的 CSV：
 
 @-kaggle-cifar10-classifying-the-testing-set-and-submitting-results-on-kaggle
 :::
 
 ::: {.slide title="Submit predictions (cont.)"}
-The retraining run on all labeled data:
+在所有带标签数据上的重新训练过程：
 
 @!kaggle-cifar10-classifying-the-testing-set-and-submitting-results-on-kaggle
 :::
 
 ::: {.slide title="Recap"}
-- Real competition setup: download → reorganize files →
-  augment → train → predict → submit.
-- Augmentation matters more than model tweaks at the
-  CIFAR-10 scale.
-- ResNet-18 from scratch + standard recipe is a strong
-  baseline; the chapter techniques (mixup, cutmix, cosine
-  schedule, longer training) push it higher.
-- This pipeline scales to ImageNet — only the model size
-  and training time change.
+- 真实的竞赛流程：下载 → 重新整理文件 →
+  增广 → 训练 → 预测 → 提交。
+- 在 CIFAR-10 的规模上，增广比调整模型更重要。
+- 从头训练的 ResNet-18 + 标准配方是一个强
+  基线；本章的技巧（mixup、cutmix、余弦
+  日程、更长时间的训练）能把它推得更高。
+- 这条流水线可以扩展到 ImageNet——只是模型规模
+  和训练时间会改变。
 :::

@@ -1,48 +1,40 @@
-# Semantic Segmentation and the Dataset
+# 语义分割和数据集
 :label:`sec_semantic_segmentation`
 
-When discussing object detection tasks
-in :numref:`sec_bbox`--:numref:`sec_rcnn`,
-rectangular bounding boxes
-are used to label and predict objects in images.
-This section will discuss the problem of *semantic segmentation*,
-which focuses on how to divide an image into regions belonging to different semantic classes.
-Different from object detection,
-semantic segmentation
-recognizes and understands
-what are in images in pixel level:
-its labeling and prediction of semantic regions are
-in pixel level.
-:numref:`fig_segmentation` shows the labels
-of the dog, cat, and background of the image in semantic segmentation.
-Compared with in object detection,
-the pixel-level borders labeled
-in semantic segmentation are obviously more fine-grained.
+在 :numref:`sec_bbox`--:numref:`sec_rcnn` 中讨论目标检测任务时，
+我们使用矩形边界框来标注和预测图像中的物体。
+本节将讨论*语义分割*（semantic segmentation）问题，
+它关注如何将图像划分成属于不同语义类别的区域。
+与目标检测不同，
+语义分割在像素层面识别和理解图像中的内容：
+它对语义区域的标注和预测都是在像素层面进行的。
+:numref:`fig_segmentation` 展示了语义分割中
+图像里狗、猫和背景的标签。
+与目标检测相比，
+语义分割中标注的像素级边界显然更加细粒度。
 
 
-![Labels of the dog, cat, and background of the image in semantic segmentation.](../img/segmentation.svg)
+![语义分割中图像里狗、猫和背景的标签。](../img/segmentation.svg)
 :label:`fig_segmentation`
 
 
-## Image Segmentation and Instance Segmentation
+## 图像分割与实例分割
 
-There are also two important tasks
-in the field of computer vision that are similar to semantic segmentation,
-namely image segmentation and instance segmentation.
-We will briefly
-distinguish them from semantic segmentation as follows.
+计算机视觉领域还有两个与语义分割相似的重要任务，
+即图像分割（image segmentation）和实例分割（instance segmentation）。
+下面我们简要区分它们与语义分割。
 
-* *Image segmentation* divides an image into several constituent regions. The methods for this type of problem usually make use of the correlation between pixels in the image. It does not need label information about image pixels during training, and it cannot guarantee that the segmented regions will have the semantics that we hope to obtain during prediction. Taking the image in :numref:`fig_segmentation` as input, image segmentation may divide the dog into two regions: one covers the mouth and eyes which are mainly black, and the other covers the rest of the body which is mainly yellow.
-* *Instance segmentation* is also called *simultaneous detection and segmentation*. It studies how to recognize the pixel-level regions of each object instance in an image. Different from semantic segmentation, instance segmentation needs to distinguish not only semantics, but also different object instances. For example, if there are two dogs in the image, instance segmentation needs to distinguish which of the two dogs a pixel belongs to.
+* *图像分割*将图像划分为若干组成区域。这类问题的方法通常利用图像中像素之间的相关性。它在训练时不需要关于图像像素的标签信息，也无法保证预测时分割出的区域具有我们希望得到的语义。以 :numref:`fig_segmentation` 中的图像作为输入，图像分割可能会把狗分成两个区域：一个覆盖主要是黑色的嘴巴和眼睛，另一个覆盖主要是黄色的身体其余部分。
+* *实例分割*也称为*同时检测与分割*（simultaneous detection and segmentation）。它研究如何识别图像中每个物体实例的像素级区域。与语义分割不同，实例分割不仅需要区分语义，还要区分不同的物体实例。例如，如果图像中有两只狗，实例分割需要区分某个像素属于这两只狗中的哪一只。
 
 
 
-## The Pascal VOC2012 Semantic Segmentation Dataset
+## Pascal VOC2012 语义分割数据集
 
-One of the most important semantic segmentation dataset
-is [Pascal VOC2012](http://host.robots.ox.ac.uk/pascal/VOC/voc2012/).
-In the following,
-we will take a look at this dataset.
+最重要的语义分割数据集之一是
+[Pascal VOC2012](http://host.robots.ox.ac.uk/pascal/VOC/voc2012/)。
+接下来，
+我们将深入了解这个数据集。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-1}
 #@tab mxnet
@@ -100,9 +92,9 @@ import torchvision
 import os
 ```
 
-The tar file of the dataset is about 2 GB,
-so it may take a while to download the file.
-The extracted dataset is located at `../data/VOCdevkit/VOC2012`.
+该数据集的 tar 文件约为 2 GB，
+因此下载可能需要一些时间。
+解压后的数据集位于 `../data/VOCdevkit/VOC2012`。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-2}
 #@save
@@ -112,18 +104,16 @@ d2l.DATA_HUB['voc2012'] = (d2l.DATA_URL + 'VOCtrainval_11-May-2012.tar',
 voc_dir = d2l.download_extract('voc2012', 'VOCdevkit/VOC2012')
 ```
 
-After entering the path `../data/VOCdevkit/VOC2012`,
-we can see the different components of the dataset.
-The `ImageSets/Segmentation` path contains text files
-that specify training and test samples,
-while the `JPEGImages` and `SegmentationClass` paths
-store the input image and label for each example, respectively.
-The label here is also in the image format,
-with the same size
-as its labeled input image.
-Besides,
-pixels with the same color in any label image belong to the same semantic class.
-The following defines the `read_voc_images` function to read all the input images and labels into the memory.
+进入路径 `../data/VOCdevkit/VOC2012` 之后，
+我们可以看到数据集的不同组成部分。
+`ImageSets/Segmentation` 路径包含指定训练集和测试集样本的文本文件，
+而 `JPEGImages` 和 `SegmentationClass` 路径
+分别存储每个样本的输入图像和标签。
+这里的标签也是图像格式，
+其尺寸与被标注的输入图像相同。
+此外，
+任何标签图像中颜色相同的像素都属于同一个语义类别。
+下面定义 `read_voc_images` 函数，将所有的输入图像和标签读入内存。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-3}
 #@tab mxnet
@@ -208,8 +198,9 @@ def read_voc_images(voc_dir, is_train=True):
 train_features, train_labels = read_voc_images(voc_dir, True)
 ```
 
-We draw the first five input images and their labels.
-In the label images, white and black represent borders and  background, respectively, while the other colors correspond to different classes.
+我们绘制前五张输入图像及其标签。
+在标签图像中，白色和黑色分别代表边界和背景，
+而其他颜色则对应不同的类别。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-4}
 #@tab mxnet
@@ -240,9 +231,8 @@ imgs = train_features[:n] + train_labels[:n]
 d2l.show_images(imgs, 2, n);
 ```
 
-Next, we enumerate
-the RGB color values and class names
-for all the labels in this dataset.
+接下来，我们枚举该数据集中
+所有标签的 RGB 颜色值和类别名称。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-5}
 #@save
@@ -260,14 +250,13 @@ VOC_CLASSES = ['background', 'aeroplane', 'bicycle', 'bird', 'boat',
                'potted plant', 'sheep', 'sofa', 'train', 'tv/monitor']
 ```
 
-With the two constants defined above,
-we can conveniently
-find the class index for each pixel in a label.
-We define the `voc_colormap2label` function
-to build the mapping from the above RGB color values
-to class indices,
-and the `voc_label_indices` function
-to map any RGB values to their class indices in this Pascal VOC2012 dataset.
+利用上面定义的两个常量，
+我们可以方便地
+查找标签中每个像素的类别索引。
+我们定义 `voc_colormap2label` 函数
+来构建从上述 RGB 颜色值到类别索引的映射，
+并定义 `voc_label_indices` 函数
+将任意 RGB 值映射到其在 Pascal VOC2012 数据集中的类别索引。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-6}
 #@tab mxnet
@@ -349,29 +338,27 @@ def voc_label_indices(colormap, colormap2label):
     return colormap2label[idx]
 ```
 
-For example, in the first example image,
-the class index for the front part of the airplane is 1,
-while the background index is 0.
+例如，在第一张样本图像中，
+飞机前部的类别索引为 1，
+而背景的索引为 0。
 
 ```{.python .input #semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-7}
 y = voc_label_indices(train_labels[0], voc_colormap2label())
 y[105:115, 130:140], VOC_CLASSES[1]
 ```
 
-### Data Preprocessing
+### 数据预处理
 
-In previous experiments
-such as in :numref:`sec_alexnet`--:numref:`sec_googlenet`,
-images are rescaled
-to fit the model's required input shape.
-However, in semantic segmentation,
-doing so
-requires rescaling the predicted pixel classes
-back to the original shape of the input image.
-Such rescaling may be inaccurate,
-especially for segmented regions with different classes. To avoid this issue,
-we crop the image to a *fixed* shape instead of rescaling. Specifically, using random cropping from image augmentation, we crop the same area of
-the input image and the label.
+在之前的实验（如 :numref:`sec_alexnet`--:numref:`sec_googlenet`）中，
+图像会被重新缩放
+以符合模型要求的输入形状。
+然而，在语义分割中，
+这样做
+需要将预测的像素类别重新缩放回输入图像的原始形状。
+这种缩放可能不够精确，
+尤其是对于类别不同的分割区域。为了避免这一问题，
+我们选择将图像裁剪成*固定*形状，而不是重新缩放。具体来说，我们利用图像增强中的随机裁剪，
+对输入图像和标签裁剪出相同区域。
 
 ```{.python .input #semantic-segmentation-and-dataset-data-preprocessing-1}
 #@tab mxnet
@@ -459,19 +446,17 @@ for _ in range(n):
 d2l.show_images(imgs[::2] + imgs[1::2], 2, n);
 ```
 
-### Custom Semantic Segmentation Dataset Class
+### 自定义语义分割数据集类
 
-We define a custom semantic segmentation dataset class `VOCSegDataset` by inheriting the `Dataset` class provided by high-level APIs.
-By implementing the `__getitem__` function,
-we can arbitrarily access the input image indexed as `idx` in the dataset and the class index of each pixel in this image.
-Since some images in the dataset
-have a smaller size
-than the output size of random cropping,
-these examples are filtered out
-by a custom `filter` function.
-In addition, we also
-define the `normalize_image` function to
-standardize the values of the three RGB channels of input images.
+我们通过继承高级 API 提供的 `Dataset` 类，定义一个自定义的语义分割数据集类 `VOCSegDataset`。
+通过实现 `__getitem__` 函数，
+我们可以任意访问数据集中索引为 `idx` 的输入图像以及该图像中每个像素的类别索引。
+由于数据集中有些图像的尺寸
+小于随机裁剪的输出尺寸，
+这些样本会被自定义的 `filter` 函数过滤掉。
+此外，我们还
+定义了 `normalize_image` 函数
+对输入图像的三个 RGB 通道的值进行标准化。
 
 ```{.python .input #semantic-segmentation-and-dataset-custom-semantic-segmentation-dataset-class}
 #@tab mxnet
@@ -613,14 +598,14 @@ class VOCSegDataset:
         return len(self.features)
 ```
 
-### Reading the Dataset
+### 读取数据集
 
-We use the custom `VOCSegDataset` class to
-create instances of the training set and test set, respectively.
-Suppose that
-we specify that the output shape of randomly cropped images is $320\times 480$.
-Below we can view the number of examples
-that are retained in the training set and test set.
+我们使用自定义的 `VOCSegDataset` 类
+分别创建训练集和测试集的实例。
+假设我们
+指定随机裁剪得到的输出图像形状为 $320\times 480$。
+接下来我们可以查看训练集和测试集
+中保留的样本数量。
 
 ```{.python .input #semantic-segmentation-and-dataset-reading-the-dataset-1}
 crop_size = (320, 480)
@@ -628,10 +613,10 @@ voc_train = VOCSegDataset(True, crop_size, voc_dir)
 voc_test = VOCSegDataset(False, crop_size, voc_dir)
 ```
 
-Setting the batch size to 64,
-we define the data iterator for the training set.
-Let's print the shape of the first minibatch.
-Different from in image classification or object detection, labels here are three-dimensional tensors.
+我们将批量大小设置为 64，
+并定义训练集的数据迭代器。
+让我们打印第一个小批量的形状。
+与图像分类或目标检测不同，这里的标签是三维张量。
 
 ```{.python .input #semantic-segmentation-and-dataset-reading-the-dataset-2}
 #@tab mxnet
@@ -680,11 +665,11 @@ print(X.shape)
 print(Y.shape)
 ```
 
-### Putting It All Together
+### 整合所有组件
 
-Finally, we define the following `load_data_voc` function
-to download and read the Pascal VOC2012 semantic segmentation dataset.
-It returns data iterators for both the training and test datasets.
+最后，我们定义如下的 `load_data_voc` 函数
+来下载并读取 Pascal VOC2012 语义分割数据集。
+它返回训练集和测试集的数据迭代器。
 
 ```{.python .input #semantic-segmentation-and-dataset-putting-it-all-together}
 #@tab mxnet
@@ -781,25 +766,25 @@ def load_data_voc(batch_size, crop_size):
     return train_iter, test_iter
 ```
 
-## Summary
+## 小结
 
-* Semantic segmentation recognizes and understands what are in an image in pixel level by dividing the image into regions belonging to different semantic classes.
-* One of the most important semantic segmentation dataset is Pascal VOC2012.
-* In semantic segmentation, since the input image and  label correspond one-to-one on the pixel, the input image is randomly cropped to a fixed shape rather than rescaled.
+* 语义分割通过将图像划分成属于不同语义类别的区域，在像素层面识别和理解图像中的内容。
+* 最重要的语义分割数据集之一是 Pascal VOC2012。
+* 在语义分割中，由于输入图像和标签在像素上一一对应，因此将输入图像随机裁剪为固定形状，而不是重新缩放。
 
 
-## Exercises
+## 练习
 
-1. How can semantic segmentation be applied in autonomous vehicles and medical image diagnostics? Can you think of other applications?
-1. Recall the descriptions of data augmentation in :numref:`sec_image_augmentation`. Which of the image augmentation methods used in image classification would be infeasible to be applied in semantic segmentation?
-1. Use `voc_label_indices` to compute, over all training labels returned by `read_voc_images`, the fraction of pixels in each of the 21 classes and the number of images in which each class occurs. Report the background fraction and the class with the fewest pixels. Which pixel accuracy does a model attain that predicts background everywhere? The intersection over union (IoU) of class $c$ is the number of pixels both predicted and labeled as $c$, divided by the number predicted or labeled as $c$. Compute this model's IoU for every class and the mean over the 21 classes, and explain why the mean IoU separates this model from a useful one while the pixel accuracy does not.
-1. The text crops images instead of rescaling them because rescaling a label image is inaccurate.
-    1. Two neighboring label pixels belong to the classes cat (index 8) and dog (index 12). Interpolating the class indices linearly halfway between them gives which index, and which class does it name? Interpolating their colors from `VOC_COLORMAP` instead gives which color, and which index does `voc_label_indices` return for it?
-    1. Implement a random-scale augmentation that resizes the input image with bilinear interpolation and the label image with nearest-neighbor interpolation, by a common factor drawn uniformly from $[1, 2]$, before calling `voc_rand_crop`. Check that every pixel of the resulting labels has a color in `VOC_COLORMAP`, and count the pixels that fail this check when the label image is resized with bilinear interpolation instead.
-1. In the label images, object borders and regions that are hard to label are drawn in the color $(224, 224, 192)$, which is not in `VOC_COLORMAP`.
-    1. From the way `voc_colormap2label` builds its lookup table, determine the class index that `voc_label_indices` assigns to these pixels. Compute the fraction of such pixels in the training labels.
-    1. Change `voc_colormap2label` so that this color maps to the index 255, and state how the per-pixel cross-entropy loss and the pixel accuracy must treat pixels with this index.
-    1. With such an index available, `VOCSegDataset` no longer needs to discard the training images that are smaller than `crop_size`. Modify it to pad the image and the label instead, state the label value of the padded pixels, and report the number of training examples the dataset then contains for `crop_size = (320, 480)`.
+1. 语义分割可以如何应用于自动驾驶汽车和医学图像诊断？你还能想到其他应用吗？
+1. 回顾 :numref:`sec_image_augmentation` 中关于数据增强的描述。图像分类中使用的图像增强方法中，哪些不适合应用于语义分割？
+1. 使用 `voc_label_indices` 在 `read_voc_images` 返回的所有训练标签上，计算 21 个类别中每个类别的像素占比以及每个类别出现的图像数量。报告背景类的占比以及像素最少的类别。一个在所有位置都预测背景的模型能达到多少像素精度？类别 $c$ 的交并比（IoU）是既被预测又被标注为 $c$ 的像素数，除以被预测或被标注为 $c$ 的像素数。计算该模型在每个类别上的 IoU 以及 21 个类别的平均值，并解释为什么平均 IoU 能将这个模型与一个有用的模型区分开来，而像素精度却不能。
+1. 本节对图像进行裁剪而不是缩放，因为缩放标签图像是不精确的。
+    1. 两个相邻的标签像素分别属于类别猫（索引 8）和狗（索引 12）。对这两个类别索引线性内插到中点会得到什么索引？它对应哪个类别？改为对它们在 `VOC_COLORMAP` 中的颜色进行内插会得到什么颜色？`voc_label_indices` 为该颜色返回什么索引？
+    1. 实现一个随机缩放增强：在调用 `voc_rand_crop` 之前，用双线性插值缩放输入图像，用最近邻插值缩放标签图像，缩放系数从 $[1, 2]$ 中均匀抽取。检查结果标签的每个像素颜色都在 `VOC_COLORMAP` 中，并统计改用双线性插值缩放标签图像时不满足这一检查的像素数。
+1. 在标签图像中，物体边界和难以标注的区域用颜色 $(224, 224, 192)$ 绘制，该颜色不在 `VOC_COLORMAP` 中。
+    1. 从 `voc_colormap2label` 构建查找表的方式出发，确定 `voc_label_indices` 分配给这些像素的类别索引。计算此类像素在训练标签中的占比。
+    1. 修改 `voc_colormap2label`，使该颜色映射到索引 255，并说明逐像素交叉熵损失和像素精度必须如何处理具有该索引的像素。
+    1. 有了这样的索引之后，`VOCSegDataset` 就不再需要丢弃小于 `crop_size` 的训练图像。将其改为对图像和标签进行填充，说明填充像素的标签值，并报告 `crop_size = (320, 480)` 时该数据集包含的训练样本数量。
 
 
 :begin_tab:`mxnet`
@@ -820,29 +805,28 @@ def load_data_voc(batch_size, crop_size):
 
 <!-- slides -->
 
-::: {.slide title="Semantic Segmentation Data"}
-**Semantic segmentation** assigns a class label to *every
-pixel*, not just to the image as a whole. Output shape =
-input shape; output channels = number of classes.
+::: {.slide title="语义分割数据"}
+**语义分割**为*每一个像素*分配类别标签，而不只是
+为整幅图像分配一个标签。输出形状 = 输入形状；
+输出通道数 = 类别数。
 
-Two related tasks to keep distinct:
+需要区分的两个相关任务：
 
-- **Image segmentation** — group pixels by similarity (no
-  semantic labels). Pure clustering.
-- **Instance segmentation** — like semantic, but separate
-  instances of the same class get different labels (Mask
-  R-CNN).
+- **图像分割** — 按相似性对像素分组（没有
+  语义标签）。纯粹的聚类。
+- **实例分割** — 与语义分割类似，但同一类别的不同实例
+  获得不同的标签（Mask R-CNN）。
 
-![Semantic segmentation: pixel-level labels for dog, cat, background.](../img/segmentation.svg){width=70%}
+![语义分割：狗、猫、背景的像素级标签。](../img/segmentation.svg){width=70%}
 
-This deck sets up the **PASCAL VOC 2012** dataset and the
-data plumbing for FCN training (next deck).
+本节幻灯片搭建 **PASCAL VOC 2012** 数据集以及
+FCN 训练所需的数据管道（下一节幻灯片）。
 :::
 
-::: {.slide title="Downloading VOC 2012"}
-The download gives paired directories: JPEG images and
-segmentation masks. The important invariant is one RGB mask
-per input image, with matching spatial dimensions.
+::: {.slide title="下载 VOC 2012"}
+下载得到成对的目录：JPEG 图像和
+分割掩码。重要的不变量是每张输入图像
+对应一张 RGB 掩码，且空间尺寸相匹配。
 
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-1
 
@@ -851,70 +835,70 @@ per input image, with matching spatial dimensions.
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-2
 :::
 
-::: {.slide title="Reading images and labels"}
-Inputs are RGB images; labels are RGB images too — the
-class is encoded in the *color*, not in a 1-channel id
-tensor:
+::: {.slide title="读取图像与标签"}
+输入是 RGB 图像；标签也是 RGB 图像——
+类别编码在*颜色*中，而不是在 1 通道的 id
+张量中：
 
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-3
 :::
 
-::: {.slide title="Reading images and labels (cont.)"}
-The first five images and their label masks:
+::: {.slide title="读取图像与标签（续）"}
+前五张图像及其标签掩码：
 
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-4
 :::
 
-::: {.slide title="Color → class index"}
-Build a lookup table from the 21 RGB triplets to class
-indices 0–20. After conversion, each label pixel is an
-integer target for cross-entropy:
+::: {.slide title="颜色 → 类别索引"}
+从 21 个 RGB 三元组构建到类别索引 0–20 的
+查找表。转换之后，每个标签像素都是一个
+用于交叉熵的整数目标：
 
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-5
 :::
 
-::: {.slide title="Color → class index (cont.)"}
-Hash each RGB triplet to an index into a lookup table, then map
-every label pixel through it:
+::: {.slide title="颜色 → 类别索引（续）"}
+将每个 RGB 三元组哈希成查找表中的索引，
+然后将每个标签像素通过该表映射：
 
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-6
 :::
 
-::: {.slide title="Color → class index: a label patch" layout="code"}
-A patch of the first training label: the airplane's pixels get
-class 1 (`aeroplane`), the background class 0:
+::: {.slide title="颜色 → 类别索引：一个标签图块" layout="code"}
+第一张训练标签的一个图块：飞机的像素得到
+类别 1（`aeroplane`），背景为类别 0：
 
 @semantic-segmentation-and-dataset-the-pascal-voc2012-semantic-segmentation-dataset-7
 :::
 
-::: {.slide title="Crop, not resize"}
-Standard image preprocessing resizes — but resizing the
-*label* would interpolate class IDs, which is meaningless.
-Use random *crop* on both image and label, with the same
-random window:
+::: {.slide title="裁剪，而非缩放"}
+标准的图像预处理是缩放——但缩放
+*标签*会对类别 id 进行插值，这是没有意义的。
+对图像和标签使用相同的随机窗口
+进行随机*裁剪*：
 
 @semantic-segmentation-and-dataset-data-preprocessing-1
 :::
 
-::: {.slide title="Crop, not resize (cont.)"}
-Five random crops of the first image and its label; each pair
-shares the same window:
+::: {.slide title="裁剪，而非缩放（续）"}
+第一张图像及其标签的五个随机裁剪；每一对
+共享同一个窗口：
 
 @semantic-segmentation-and-dataset-data-preprocessing-2
 :::
 
-::: {.slide title="Custom Dataset class"}
-Drops images smaller than the crop size; converts
-RGB labels to class-index tensors during `__getitem__`:
+::: {.slide title="自定义 Dataset 类"}
+丢弃小于裁剪尺寸的图像；在 `__getitem__` 中
+将 RGB 标签转换为类别索引张量：
 
 @semantic-segmentation-and-dataset-custom-semantic-segmentation-dataset-class
 :::
 
-::: {.slide title="Train + val loaders"}
-The printed shapes should show image tensors with a channel
-axis, but label tensors with only `(batch, H, W)`. The
-label has no channel dimension because each pixel stores
-one class id.
+::: {.slide title="训练集 + 验证集加载器"}
+打印出的形状应当显示图像张量带有通道轴，
+而标签张量只有 `(batch, H, W)`。标签
+没有通道维度，因为每个像素只存储
+一个类别 id。
 
 @semantic-segmentation-and-dataset-reading-the-dataset-1
 
@@ -923,17 +907,17 @@ one class id.
 @semantic-segmentation-and-dataset-reading-the-dataset-2
 :::
 
-::: {.slide title="Reusable loader factory"}
+::: {.slide title="可复用的加载器工厂"}
 @semantic-segmentation-and-dataset-putting-it-all-together
 :::
 
-::: {.slide title="Recap"}
-- Semantic segmentation = per-pixel classification; output
-  shape matches input shape.
-- VOC labels encode classes as RGB triplets; build a
-  lookup table to convert.
-- Resize is wrong for label maps; use random crop with the
-  same window for image and label.
-- Output of this deck: a clean `(image, label)` loader the
-  next deck (FCN) trains on.
+::: {.slide title="回顾"}
+- 语义分割 = 逐像素分类；输出
+  形状与输入形状一致。
+- VOC 标签用 RGB 三元组编码类别；构建
+  查找表来转换。
+- 对标签图而言缩放是错误的；对图像和标签使用
+  相同窗口的随机裁剪。
+- 本节幻灯片的产出：一个干净的 `(image, label)` 加载器，
+  下一节幻灯片（FCN）将在其上训练。
 :::

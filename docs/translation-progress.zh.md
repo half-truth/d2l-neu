@@ -31,6 +31,8 @@
 - 第 18 章 lm-pretrained：8 文件全部译完、lint 通过（提交 `18`，2026-12-02；opencode 多模型轮换 + atomcode 重派，hf-models/eval-suites 曾遭回退与丢失 numref 已修复）
 - 第 19 章 lm-encoders：8 文件全部译完、lint 通过（提交 `19`，2026-12-02；retrieval/rag/rag-failures/further-reading 由 subagent 完成，免费通道耗尽后降级）
 - 第 20 章 lm-data：7 文件全部译完、lint 通过（提交 `20`，2026-12-02；crawl/quality-filtering/data-mixtures 由 subagent 完成；dedup/synthetic-data/tokenizers/index 由 subagent 重派完成——首批 3 个 agent 卡死 22 小时未动文件已停掉重派；tokenizers 分片格式表由主 Agent 补译；dedup 残留 1 行为引用的 WordPress 原文字符串，属合理保留）
+- 第 21–31 章：**跳过**——main 上这些章全是骨架章节（只有标题 + 作者注释，无正文）；正文只在 upstream WIP 分支 ch21-lm-pretraining / ch22-lm-hardware 上（用户 2026-12-03 决定跳过，等上游写完）
+- 第 32 章 computer-vision：14 文件全部译完、lint 通过（2026-12-03；atomcode 三批并行；anchor 代码块尾随空格、rcnn 标题由主 Agent 修复；提交被权限拦截待用户放行）
 
 ## 下一步：第 21 章 lm-pretraining（骨架章节）
 

@@ -1,30 +1,25 @@
-# Fully Convolutional Networks
+# 全卷积网络
 :label:`sec_fcn`
 
-As discussed in :numref:`sec_semantic_segmentation`,
-semantic segmentation
-classifies images in pixel level.
-A fully convolutional network (FCN)
-uses a convolutional neural network to
-transform image pixels to pixel classes :cite:`Long.Shelhamer.Darrell.2015`.
-Unlike the CNNs that we encountered earlier
-for image classification 
-or object detection,
-a fully convolutional network
-transforms 
-the height and width of intermediate feature maps
-back to those of the input image:
-this is achieved by
-the transposed convolutional layer
-introduced in :numref:`sec_transposed_conv`.
-As a result,
-the classification output
-and the input image 
-have a one-to-one correspondence 
-in pixel level:
-the channel dimension at any output pixel 
-holds the classification results
-for the input pixel at the same spatial position.
+如 :numref:`sec_semantic_segmentation` 中所述，
+语义分割（semantic segmentation）
+在像素级对图像进行分类。
+全卷积网络（fully convolutional network，FCN）
+使用卷积神经网络将图像像素变换为像素类别 :cite:`Long.Shelhamer.Darrell.2015`。
+与之前遇到过的用于图像分类
+或目标检测的卷积神经网络不同，
+全卷积网络将中间特征图的
+高度和宽度
+变换回输入图像的高度和宽度：
+这是通过 :numref:`sec_transposed_conv` 中
+介绍的转置卷积层（transposed convolutional layer）实现的。
+因此，
+分类输出与输入图像
+在像素级
+具有一一对应关系：
+输出像素的通道维
+保存着相同空间位置处
+输入像素的分类结果。
 
 ```{.python .input #fcn-fully-convolutional-networks}
 #@tab mxnet
@@ -88,35 +83,35 @@ from PIL import Image
 from safetensors.numpy import load_file
 ```
 
-## The Model
+## 模型
 
-Here we describe the basic design of the fully convolutional network model. 
-As shown in :numref:`fig_fcn`,
-this model first uses a CNN to extract image features,
-then transforms the number of channels into
-the number of classes
-via a $1\times 1$ convolutional layer,
-and finally transforms the height and width of
-the feature maps
-to those
-of the input image via
-the transposed convolution introduced in :numref:`sec_transposed_conv`. 
-As a result,
-the model output has the same height and width as the input image,
-where the output channel contains the predicted classes
-for the input pixel at the same spatial position.
+这里我们描述全卷积网络模型的基本设计。
+如 :numref:`fig_fcn` 所示，
+该模型首先使用卷积神经网络提取图像特征，
+然后通过 $1\times 1$ 卷积层将通道数
+变换为类别数，
+最后通过 :numref:`sec_transposed_conv` 中介绍的
+转置卷积将特征图的
+高度和宽度
+变换回
+输入图像的高度和宽度。
+因此，
+模型输出的高度和宽度与输入图像相同，
+其中输出通道包含
+相同空间位置处输入像素的
+预测类别。
 
 
-![Fully convolutional network.](../img/fcn.svg)
+![全卷积网络。](../img/fcn.svg)
 :label:`fig_fcn`
 
-Below, we use a ResNet model pretrained on the ImageNet dataset to extract image features
-and denote the model instance as `pretrained_net`.
-The last few layers of this model
-include a global average pooling layer
-and a fully connected layer:
-they are not needed
-in the fully convolutional network.
+下面，我们使用一个在 ImageNet 数据集上预训练的 ResNet 模型来提取图像特征，
+并将该模型实例记为 `pretrained_net`。
+该模型的最后几层
+包括一个全局平均池化层
+和一个全连接层：
+它们在全卷积网络中
+并不需要。
 
 ```{.python .input #fcn-the-model-1}
 #@tab mxnet
@@ -198,11 +193,11 @@ dense.set_weights([weights['classifier.1.weight'].T,
 pretrained_net.layers[-3:]
 ```
 
-Next, we create the fully convolutional network instance `net`.
-It copies all the pretrained convolutional layers in the ResNet
-except for the final global average pooling layer
-and the fully connected layer that are closest
-to the output.
+接下来，我们创建全卷积网络实例 `net`。
+它复制了 ResNet 中所有预训练的卷积层，
+但最靠近输出的
+最终全局平均池化层
+和全连接层除外。
 
 ```{.python .input #fcn-the-model-2}
 #@tab mxnet
@@ -230,9 +225,9 @@ net = nn.Sequential(*list(pretrained_net.children())[:-2])
 net = keras.Model(inputs=pretrained_net.input, outputs=features)
 ```
 
-Given an input with height and width of 320 and 480 respectively,
-the forward propagation of `net`
-reduces the input height and width to 1/32 of the original, namely 10 and 15.
+给定高度和宽度分别为 320 和 480 的输入，
+`net` 的前向传播会将输入的
+高度和宽度缩小到原来的 $1/32$，即 10 和 15。
 
 ```{.python .input #fcn-the-model-3}
 #@tab mxnet
@@ -258,28 +253,28 @@ X = tf.random.uniform(shape=(1, 320, 480, 3))
 net(X).shape
 ```
 
-Next, we use a $1\times 1$ convolutional layer to transform the number of output channels into the number of classes (21) of the Pascal VOC2012 dataset.
-Finally, we need to increase the height and width of the feature maps by 32 times to change them back to the height and width of the input image. 
-Recall how to calculate 
-the output shape of a convolutional layer in :numref:`sec_padding`. 
-Since $(320-64+16\times2+32)/32=10$ and $(480-64+16\times2+32)/32=15$, we construct a transposed convolutional layer with stride of $32$, 
-setting
-the height and width of the kernel
-to $64$, the padding to $16$.
-In general,
-we can see that
-for stride $s$,
-padding $s/2$ (assuming $s/2$ is an integer),
-and the height and width of the kernel $2s$, 
-the transposed convolution will increase
-the height and width of the input by $s$ times.
+接下来，我们使用一个 $1\times 1$ 卷积层，将输出通道数变换为 Pascal VOC2012 数据集的类别数（21）。
+最后，我们需要将特征图的高度和宽度增大 32 倍，从而将其变回输入图像的高度和宽度。
+回顾一下 :numref:`sec_padding` 中
+卷积层输出形状的计算方法。
+由于 $(320-64+16\times2+32)/32=10$ 且 $(480-64+16\times2+32)/32=15$，我们构造一个步幅为 $32$ 的转置卷积层，
+并将卷积核的
+高度和宽度
+设置为 $64$，填充设置为 $16$。
+一般而言，
+我们可以看出，
+对于步幅 $s$、
+填充 $s/2$（假设 $s/2$ 为整数）、
+以及卷积核的高度和宽度 $2s$，
+转置卷积会将输入的
+高度和宽度增大 $s$ 倍。
 
 :begin_tab:`jax`
-`nnx.ConvTranspose` takes `padding='SAME'` here instead of a padding of $16$; it makes the output exactly $32$ times as high and wide as the input.
+这里 `nnx.ConvTranspose` 使用 `padding='SAME'` 而不是 $16$ 的填充；它使输出恰好是输入高度和宽度的 $32$ 倍。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Keras's `Conv2DTranspose` takes `padding='same'` here instead of a padding of $16$; it makes the output exactly $32$ times as high and wide as the input.
+这里 Keras 的 `Conv2DTranspose` 使用 `padding='same'` 而不是 $16$ 的填充；它使输出恰好是输入高度和宽度的 $32$ 倍。
 :end_tab:
 
 ```{.python .input #fcn-the-model-4}
@@ -339,39 +334,36 @@ fcn_net = keras.Model(inputs=inputs, outputs=x)
 print('FCN output shape:', fcn_net(tf.random.uniform((1, 320, 480, 3))).shape)
 ```
 
-## Initializing Transposed Convolutional Layers
+## 初始化转置卷积层
 
 
-We already know that
-transposed convolutional layers can increase
-the height and width of
-feature maps.
-In image processing, we may need to scale up
-an image, i.e., *upsampling*.
-*Bilinear interpolation*
-is one of the commonly used upsampling techniques.
-It is also often used for initializing transposed convolutional layers.
+我们已经知道，
+转置卷积层可以增大
+特征图的高度和宽度。
+在图像处理中，我们可能需要
+放大图像，即*上采样*（upsampling）。
+*双线性插值*（bilinear interpolation）
+是常用的上采样技术之一。
+它也常用于初始化转置卷积层。
 
-To explain bilinear interpolation,
-say that 
-given an input image
-we want to 
-calculate each pixel 
-of the upsampled output image.
-In order to calculate the pixel of the output image
-at coordinate $(x, y)$, 
-first map $(x, y)$ to coordinate $(x', y')$ on the input image, for example, according to the ratio of the input size to the output size. 
-Note that the mapped $x'$ and $y'$ are real numbers. 
-Then, find the four pixels closest to coordinate
-$(x', y')$ on the input image. 
-Finally, the pixel of the output image at coordinate $(x, y)$ is calculated based on these four closest pixels
-on the input image and their relative distance from $(x', y')$. 
+为了解释双线性插值，
+假设给定一张输入图像，
+我们想计算
+上采样后的输出图像的每个像素。
+为了计算输出图像在坐标 $(x, y)$ 处的像素，
+首先将 $(x, y)$ 映射为输入图像上的坐标 $(x', y')$，例如根据输入尺寸与输出尺寸之比来映射。
+注意，映射后的 $x'$ 和 $y'$ 是实数。
+然后，找出输入图像上距离坐标
+$(x', y')$ 最近的四个像素。
+最后，输出图像在坐标 $(x, y)$ 处的像素，
+根据输入图像上这四个最近的像素
+以及它们与 $(x', y')$ 的相对距离来计算。
 
-Upsampling of bilinear interpolation
-can be implemented by the transposed convolutional layer 
-with the kernel constructed by the following `bilinear_kernel` function. 
-Due to space limitations, we only provide the implementation of the `bilinear_kernel` function below
-without discussions on its algorithm design.
+双线性插值的上采样
+可以由转置卷积层实现，
+其卷积核由下面的 `bilinear_kernel` 函数构造。
+由于篇幅所限，下面我们只给出 `bilinear_kernel` 函数的实现，
+而不讨论其算法设计。
 
 ```{.python .input #fcn-initializing-transposed-convolutional-layers-1}
 #@tab mxnet
@@ -447,11 +439,10 @@ def bilinear_kernel(in_channels, out_channels, kernel_size):
     return weight
 ```
 
-Let's experiment with upsampling of bilinear interpolation 
-that is implemented by a transposed convolutional layer. 
-We construct a transposed convolutional layer that 
-doubles the height and weight,
-and initialize its kernel with the `bilinear_kernel` function.
+让我们来实验一下由转置卷积层实现的双线性插值上采样。
+我们构造一个将高度和宽度
+加倍的转置卷积层，
+并用 `bilinear_kernel` 函数初始化其卷积核。
 
 ```{.python .input #fcn-initializing-transposed-convolutional-layers-2}
 #@tab mxnet
@@ -495,14 +486,14 @@ conv_trans = keras.layers.Conv2DTranspose(
 _ = conv_trans(tf.zeros((1, 1, 1, 3)))
 ```
 
-Read the image `X` and assign the upsampling output to `Y`.
+读取图像 `X`，并将上采样输出赋给 `Y`。
 
 :begin_tab:`mxnet`
-In order to print the image, we need to adjust the position of the channel dimension.
+为了打印图像，我们需要调整通道维的位置。
 :end_tab:
 
 :begin_tab:`pytorch`
-In order to print the image, we need to adjust the position of the channel dimension.
+为了打印图像，我们需要调整通道维的位置。
 :end_tab:
 
 ```{.python .input #fcn-initializing-transposed-convolutional-layers-3}
@@ -537,9 +528,10 @@ Y = conv_trans(X)
 out_img = Y[0].numpy()
 ```
 
-As we can see, the transposed convolutional layer increases both the height and width of the image by a factor of two.
-Except for the different scales in coordinates,
-the image scaled up by bilinear interpolation and the original image printed in :numref:`sec_bbox` look the same.
+正如我们所见，转置卷积层将图像的高度和宽度都增大了两倍。
+除了坐标尺度不同之外，
+由双线性插值放大后的图像
+与 :numref:`sec_bbox` 中打印的原始图像看起来是一样的。
 
 ```{.python .input #fcn-initializing-transposed-convolutional-layers-4}
 #@tab mxnet
@@ -577,7 +569,7 @@ print('output image shape:', out_img.shape)
 d2l.plt.imshow(np.clip(out_img, 0, 1));
 ```
 
-In a fully convolutional network, we initialize the transposed convolutional layer with upsampling of bilinear interpolation. For the $1\times 1$ convolutional layer, we use Xavier initialization.
+在全卷积网络中，我们使用双线性插值的上采样来初始化转置卷积层。对于 $1\times 1$ 卷积层，我们使用 Xavier 初始化。
 
 ```{.python .input #fcn-initializing-transposed-convolutional-layers-5}
 #@tab mxnet
@@ -612,13 +604,13 @@ for layer in fcn_net.layers:
         break
 ```
 
-## Reading the Dataset
+## 读取数据集
 
-We read
-the semantic segmentation dataset
-as introduced in :numref:`sec_semantic_segmentation`. 
-The output image shape of random cropping is
-specified as $320\times 480$: both the height and width are divisible by $32$.
+我们读取 :numref:`sec_semantic_segmentation` 中
+介绍的语义分割数据集。
+随机裁剪的输出图像形状
+被指定为 $320\times 480$：高度和宽度
+都可以被 $32$ 整除。
 
 ```{.python .input #fcn-reading-the-dataset}
 #@tab mxnet,pytorch,tensorflow
@@ -634,20 +626,21 @@ batch_size, crop_size = 4, (320, 480)
 train_iter, test_iter = d2l.load_data_voc(batch_size, crop_size)
 ```
 
-## Training
+## 训练
 
 
-Now we can train our constructed
-fully convolutional network. 
-The loss function and accuracy calculation here
-are not essentially different from those in image classification of earlier chapters. 
-Because we use the output channel of the
-transposed convolutional layer to
-predict the class for each pixel,
-the channel dimension is specified in the loss calculation.
-In addition, the accuracy is calculated
-based on correctness
-of the predicted class for all the pixels.
+现在我们可以训练构造好的
+全卷积网络了。
+这里的损失函数和准确率计算
+与前面章节图像分类中的
+没有本质区别。
+由于我们使用
+转置卷积层的输出通道
+来预测每个像素的类别，
+所以在损失计算中指定了通道维。
+此外，准确率是基于
+所有像素预测类别的正确性
+来计算的。
 
 ```{.python .input #fcn-training}
 #@tab mxnet
@@ -758,11 +751,12 @@ fcn_net.fit(train_iter, epochs=num_epochs, validation_data=test_iter,
             verbose=2)
 ```
 
-## Prediction
+## 预测
 
 
-When predicting, we need to standardize the input image
-in each channel and transform the image into the four-dimensional input format required by the CNN.
+在预测时，我们需要将输入图像
+在每个通道上标准化，
+并将图像变换为卷积神经网络所需的四维输入格式。
 
 ```{.python .input #fcn-prediction-1}
 #@tab mxnet
@@ -806,7 +800,7 @@ def predict(img):
     return tf.reshape(tf.argmax(pred, axis=-1), pred.shape[1:3])
 ```
 
-To visualize the predicted class of each pixel, we map the predicted class back to its label color in the dataset.
+为了可视化每个像素的预测类别，我们将预测类别映射回其在数据集中的标签颜色。
 
 ```{.python .input #fcn-prediction-2}
 #@tab mxnet
@@ -840,31 +834,31 @@ def label2image(pred):
     return tf.gather(colormap, X)
 ```
 
-Images in the test dataset vary in size and shape.
-Since the model uses a transposed convolutional layer with stride of 32,
-when the height or width of an input image is indivisible by 32,
-the output height or width of the
-transposed convolutional layer will deviate from the shape of the input image.
-In order to address this issue,
-we can crop multiple rectangular areas with height and width that are integer multiples of 32 in the image,
-and perform forward propagation
-on the pixels in these areas separately.
-Note that
-the union of these rectangular areas needs to completely cover the input image.
-When a pixel is covered by multiple rectangular areas,
-the average of the transposed convolution outputs
-in separate areas for this same pixel
-can be input to
-the softmax operation
-to predict the class.
+测试数据集中的图像大小和形状各不相同。
+由于模型使用的是步幅为 32 的转置卷积层，
+当输入图像的高度或宽度不能被 32 整除时，
+转置卷积层输出的高度或宽度
+会偏离输入图像的形状。
+为了解决这个问题，
+我们可以在图像中裁剪出多块高度和宽度
+为 32 的整数倍的矩形区域，
+并分别对这些区域中的像素
+进行前向传播。
+注意，
+这些矩形区域的并集需要完全覆盖输入图像。
+当某个像素被多个矩形区域覆盖时，
+同一像素在这些区域中的转置卷积输出的平均值
+可以被输入
+softmax 操作
+来预测类别。
 
 
-For simplicity, we only read a few larger test images,
-and crop a $320\times480$ area for prediction starting from the upper-left corner of an image.
-For these test images, we
-print their cropped areas,
-prediction results,
-and ground-truth row by row.
+为简单起见，我们只读取几张较大的测试图像，
+并从图像的左上角开始裁剪出一个 $320\times480$ 的区域来进行预测。
+对于这些测试图像，我们
+逐行打印它们的裁剪区域、
+预测结果
+和真实标签。
 
 ```{.python .input #fcn-prediction-3}
 #@tab mxnet
@@ -922,23 +916,23 @@ for i in range(n):
 d2l.show_images(imgs[::3] + imgs[1::3] + imgs[2::3], 3, n, scale=2);
 ```
 
-## Summary
+## 小结
 
-* The fully convolutional network first uses a CNN to extract image features, then transforms the number of channels into the number of classes via a $1\times 1$ convolutional layer, and finally transforms the height and width of the feature maps to those of the input image via the transposed convolution.
-* In a fully convolutional network, we can use upsampling of bilinear interpolation to initialize the transposed convolutional layer.
+* 全卷积网络先使用卷积神经网络提取图像特征，然后通过 $1\times 1$ 卷积层将通道数变换为类别数，最后通过转置卷积将特征图的高度和宽度变换回输入图像的高度和宽度。
+* 在全卷积网络中，我们可以使用双线性插值的上采样来初始化转置卷积层。
 
 
-## Exercises
+## 练习
 
-1. If we use Xavier initialization for the transposed convolutional layer in the experiment, how does the result change?
-1. The text uses `bilinear_kernel` without deriving it. Work it out for `bilinear_kernel(1, 1, 4)`, the kernel of the layer `conv_trans` with stride 2 and an output twice the size of its input.
-    1. Show that the $4\times 4$ kernel is the outer product of a vector with itself, and give the vector.
-    1. In one dimension, compute the six outputs of this transposed convolution for the input $(a, b, c)$. Show that the four interior outputs are the linear interpolations of the input at $1/4$ and $3/4$ of the way between neighboring input pixels, and find the factor by which the first and the last output differ from the neighboring input pixel.
-    1. Predict the ratio between the upper-left pixel of the two-dimensional output and the upper-left pixel of the input, and check it for each of the three color channels by applying `conv_trans` to the cat-and-dog image of this section.
-1. Can you further improve the accuracy of the model by tuning the hyperparameters?
-1. Predict the classes of all pixels in test images.
-1. Pixel accuracy is dominated by the background class. For the trained network, compute the intersection over union (IoU) of every class on the test crops of `test_iter`: the number of pixels that are both predicted and labeled as class $c$, divided by the number of pixels that are predicted or labeled as $c$, with both counts accumulated over the whole test set. Report the mean IoU over the 21 classes next to the test pixel accuracy, list the five classes with the lowest IoU, and describe what these classes have in common.
-1. The original fully convolutional network paper also uses outputs of some intermediate CNN layers :cite:`Long.Shelhamer.Darrell.2015`. Try to implement this idea.
+1. 如果我们在实验中为转置卷积层使用 Xavier 初始化，结果会如何变化？
+1. 正文在没有推导的情况下直接使用了 `bilinear_kernel`。请为 `bilinear_kernel(1, 1, 4)` 推导一遍，这是步幅为 2、输出为输入两倍大小的 `conv_trans` 层的卷积核。
+    1. 证明这个 $4\times 4$ 卷积核是一个向量与其自身的外积，并给出这个向量。
+    1. 在一维情形下，计算该转置卷积对输入 $(a, b, c)$ 的六个输出。证明其中四个内部输出是输入在相邻输入像素之间 $1/4$ 和 $3/4$ 处的线性插值，并求出第一个和最后一个输出与相邻输入像素相差的因子。
+    1. 预测二维输出左上角像素与输入左上角像素之比，并通过将 `conv_trans` 应用于本节的猫狗图像，对三个颜色通道逐一验证。
+1. 你能通过调整超参数进一步提高模型的准确率吗？
+1. 预测测试图像中所有像素的类别。
+1. 像素准确率被背景类主导。对于训练好的网络，请计算 `test_iter` 的测试裁剪区域上每个类别的交并比（intersection over union，IoU）：即同时被预测为类别 $c$ 且被标注为类别 $c$ 的像素数，除以被预测为 $c$ 或被标注为 $c$ 的像素数，两个计数都在整个测试集上累计。在测试像素准确率旁报告这 21 个类别的平均 IoU，列出 IoU 最低的五个类别，并描述这些类别的共同点。
+1. 原始的全卷积网络论文还使用了一些中间卷积神经网络层的输出 :cite:`Long.Shelhamer.Darrell.2015`。请尝试实现这一想法。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/377)
@@ -958,70 +952,69 @@ d2l.show_images(imgs[::3] + imgs[1::3] + imgs[2::3], 3, n, scale=2);
 
 <!-- slides -->
 
-::: {.slide title="Fully Convolutional Networks"}
-A **fully convolutional network** (Long, Shelhamer,
-Darrell 2015) is the simplest path to per-pixel prediction:
+::: {.slide title="全卷积网络"}
+**全卷积网络**（fully convolutional network，Long、Shelhamer、
+Darrell 2015）是实现逐像素预测的最简路径：
 
-1. Start with a pretrained classification CNN (ResNet).
-2. Strip the global average pool + final dense layer.
-3. Replace with a 1×1 conv mapping to `num_classes`.
-4. Upsample back to input resolution via transposed conv.
+1. 从一个预训练的分类卷积神经网络（ResNet）出发。
+2. 去掉全局平均池化层和最终的全连接层。
+3. 用一个映射到 `num_classes` 的 1×1 卷积替换。
+4. 通过转置卷积上采样回输入分辨率。
 
-No FC layers anywhere — works on any input size, outputs a
-class-score map at input resolution.
+全程没有全连接层 — 可作用于任意输入尺寸，在输入
+分辨率下输出类别得分图。
 :::
 
-::: {.slide title="Architecture"}
-![FCN: pretrained CNN body + 1×1 conv → class scores → transposed conv to upsample.](../img/fcn.svg){width=82%}
+::: {.slide title="架构"}
+![FCN：预训练 CNN 主干 + 1×1 卷积 → 类别得分 → 转置卷积上采样。](../img/fcn.svg){width=82%}
 :::
 
 ::: {.slide title="Setup"}
 @fcn-fully-convolutional-networks
 :::
 
-::: {.slide title="Pretrained backbone" except="pytorch,tensorflow"}
-ResNet-18 pretrained on ImageNet. Drop the head (avg pool +
-dense); keep the conv body that produces a $\frac{H}{32} \times \frac{W}{32}$
-feature map:
+::: {.slide title="预训练主干" except="pytorch,tensorflow"}
+在 ImageNet 上预训练的 ResNet-18。去掉头部（平均池化 +
+全连接）；保留生成 $\frac{H}{32} \times \frac{W}{32}$
+特征图的卷积主干：
 
 @fcn-the-model-1
 :::
 
-::: {.slide title="Pretrained backbone" only="pytorch"}
-ResNet-18 pretrained on ImageNet. Drop the head (avg pool +
-dense); keep the conv body that produces a $\frac{H}{32} \times \frac{W}{32}$
-feature map:
+::: {.slide title="预训练主干" only="pytorch"}
+在 ImageNet 上预训练的 ResNet-18。去掉头部（平均池化 +
+全连接）；保留生成 $\frac{H}{32} \times \frac{W}{32}$
+特征图的卷积主干：
 
 @-fcn-the-model-1
 
-The last three children are the final residual stage `layer4`,
-the global average pool, and the 1000-way `fc` layer; the
-FCN drops the last two.
+最后三个子模块是最后一个残差阶段 `layer4`、
+全局平均池化和 1000 类的 `fc` 层；FCN
+去掉后两个。
 :::
 
-::: {.slide title="Pretrained backbone" only="tensorflow"}
-ResNet-18 pretrained on ImageNet. Drop the head (avg pool +
-dense); keep the conv body that produces a $\frac{H}{32} \times \frac{W}{32}$
-feature map:
+::: {.slide title="预训练主干" only="tensorflow"}
+在 ImageNet 上预训练的 ResNet-18。去掉头部（平均池化 +
+全连接）；保留生成 $\frac{H}{32} \times \frac{W}{32}$
+特征图的卷积主干：
 
 @-fcn-the-model-1[1-16]
 :::
 
-::: {.slide title="Pretrained backbone: ResNet-18 body" only="tensorflow"}
+::: {.slide title="预训练主干：ResNet-18 主体" only="tensorflow"}
 @-fcn-the-model-1[18-24]
 
 @-fcn-the-model-1[26-37]
 :::
 
-::: {.slide title="Pretrained backbone: head and weights" only="tensorflow"}
+::: {.slide title="预训练主干：头部与权重" only="tensorflow"}
 @fcn-the-model-1[38-]
 :::
 
-::: {.slide title="Building the FCN"}
-After removing the classifier head, the backbone produces a
-low-resolution feature map. The new FCN head must restore
-the original spatial resolution while changing channels to
-class logits.
+::: {.slide title="构建 FCN"}
+去掉分类头后，主干生成的是低分辨率特征图。
+新的 FCN 头必须在把通道变换为类别 logits 的同时
+恢复原始空间分辨率。
 
 @fcn-the-model-2
 
@@ -1030,26 +1023,26 @@ class logits.
 @fcn-the-model-3
 :::
 
-::: {.slide title="The class & upsampling head"}
-A $1 \times 1$ conv maps features to the 21 VOC classes; a
-transposed conv then upsamples 32× to input resolution:
+::: {.slide title="分类与上采样头"}
+$1 \times 1$ 卷积将特征映射到 21 个 VOC 类别；随后的
+转置卷积上采样 32× 回输入分辨率：
 
 @fcn-the-model-4
 :::
 
-::: {.slide title="Bilinear init for transposed conv"}
-A randomly initialized 32× upsampler is hard to train.
-Initialize it as bilinear interpolation — a sensible
-starting point that fine-tunes from there:
+::: {.slide title="转置卷积的双线性初始化"}
+随机初始化的 32× 上采样器难以训练。
+将其初始化为双线性插值 — 一个合理的
+起点，再从中微调：
 
 @fcn-initializing-transposed-convolutional-layers-1
 :::
 
-::: {.slide title="Upsampling sanity check"}
-Apply the initialized transposed convolution to an image.
-The output should be larger but visually similar, because
-the kernel starts as bilinear interpolation rather than
-random noise:
+::: {.slide title="上采样正确性检查"}
+将初始化好的转置卷积应用到一张图像上。
+输出应该更大但视觉上相似，因为
+卷积核的初始值是双线性插值而非
+随机噪声：
 
 @fcn-initializing-transposed-convolutional-layers-2
 
@@ -1058,57 +1051,57 @@ random noise:
 @fcn-initializing-transposed-convolutional-layers-3
 :::
 
-::: {.slide title="Bilinear init (cont.)"}
-The printed shapes should confirm the spatial scale-up:
+::: {.slide title="双线性初始化（续）"}
+打印出的形状应确认空间上的放大：
 
 @fcn-initializing-transposed-convolutional-layers-4
 :::
 
-::: {.slide title="Bilinear init of the FCN head"}
-The same bilinear kernel initializes the FCN's final
-upsampling layer:
+::: {.slide title="FCN 头的双线性初始化"}
+同样的双线性卷积核用于初始化 FCN 的最终
+上采样层：
 
 @fcn-initializing-transposed-convolutional-layers-5
 :::
 
-::: {.slide title="Loading data"}
+::: {.slide title="加载数据"}
 @fcn-reading-the-dataset
 :::
 
-::: {.slide title="Training" except="jax"}
-Pixel-level cross-entropy, averaged over every output pixel:
+::: {.slide title="训练" except="jax"}
+逐像素交叉熵，对所有输出像素取平均：
 
 @-fcn-training
 :::
 
-::: {.slide title="Training: Optimizer and Step" only="jax"}
-Pixel-level cross-entropy, averaged over every output pixel:
+::: {.slide title="训练：优化器与单步" only="jax"}
+逐像素交叉熵，对所有输出像素取平均：
 
 @-fcn-training[1-27]
 :::
 
-::: {.slide title="Training: The Epoch Loop" only="jax"}
+::: {.slide title="训练：epoch 循环" only="jax"}
 @-fcn-training[29-]
 :::
 
-::: {.slide title="Training (result)"}
-Common trick: freeze the backbone, train only the new head —
-gets reasonable results in a few epochs:
+::: {.slide title="训练（结果）"}
+常用技巧：冻结主干，只训练新的头部 —
+几个 epoch 内即可得到合理结果：
 
 @!fcn-training
 :::
 
-::: {.slide title="Predict"}
-Run the network on test images, take argmax over the class
-dimension, map class indices back to RGB:
+::: {.slide title="预测"}
+在测试图像上运行网络，在类别维上取 argmax，
+将类别索引映射回 RGB：
 
 @fcn-prediction-1
 :::
 
-::: {.slide title="Visualize segmentation masks"}
-The output grid is image, prediction, ground truth. Expect
-coarse boundaries: this plain FCN upsamples from a 32×
-downsampled feature map and has no skip connections.
+::: {.slide title="可视化分割掩码"}
+输出网格为：图像、预测、真实标签。预期边界
+较粗糙：这个朴素的 FCN 从 32× 下采样的
+特征图上采样，没有跳跃连接。
 
 @fcn-prediction-2
 
@@ -1117,17 +1110,17 @@ downsampled feature map and has no skip connections.
 @-fcn-prediction-3
 :::
 
-::: {.slide title="Visualize segmentation masks (result)"}
+::: {.slide title="可视化分割掩码（结果）"}
 @!fcn-prediction-3
 :::
 
-::: {.slide title="Recap"}
-- FCN = pretrained classification CNN + 1×1 conv +
-  transposed conv upsampler.
-- All-conv → input size doesn't matter.
-- Bilinear-initialized transposed conv is the workable
-  starting point; fine-tunes from there.
-- The blueprint behind U-Net (skip connections fix the
-  blur), DeepLab (dilated convs avoid the heavy upsampling),
-  and modern segmentation networks.
+::: {.slide title="回顾"}
+- FCN = 预训练分类 CNN + 1×1 卷积 +
+  转置卷积上采样器。
+- 全卷积 → 输入尺寸无关紧要。
+- 双线性初始化的转置卷积是可行的起点；
+  再从中微调。
+- 这是 U-Net（跳跃连接修复模糊）、
+  DeepLab（空洞卷积避免繁重的上采样）
+  以及现代分割网络背后的蓝图。
 :::

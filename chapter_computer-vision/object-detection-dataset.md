@@ -1,21 +1,20 @@
-# The Object Detection Dataset
+# 目标检测数据集
 :label:`sec_object-detection-dataset`
 
-There is no small dataset such as MNIST and Fashion-MNIST in the field of object detection.
-In order to quickly demonstrate object detection models,
-we collected and labeled a small dataset.
-First, we took photos of free bananas from our office
-and generated
-1000 banana images with different rotations and sizes.
-Then we placed each banana image
-at a random position on some background image.
-In the end, we labeled bounding boxes for those bananas on the images.
+目标检测领域没有 MNIST 和 Fashion-MNIST 那样的小数据集。
+为了快速演示目标检测模型，
+我们收集并标注了一个小数据集。
+首先，我们拍摄了办公室里免费香蕉的照片，
+然后经过不同的旋转和尺寸变换，
+生成了 1000 张香蕉图像。
+接着，我们把每张香蕉图像
+放到某张背景图像的随机位置上。
+最后，我们为图像中的香蕉标注了边界框（bounding box）。
 
 
-## Downloading the Dataset
+## 下载数据集
 
-The banana detection dataset with all the image and
-csv label files can be downloaded directly from the Internet.
+包含所有图像和 csv 标签文件的香蕉检测数据集可以直接从网上下载。
 
 ```{.python .input #object-detection-dataset-downloading-the-dataset-1}
 #@tab mxnet
@@ -84,14 +83,13 @@ d2l.DATA_HUB['banana-detection'] = (
     '5de26c8fce5ccdea9f91267273464dc968d20d72')
 ```
 
-## Reading the Dataset
+## 读取数据集
 
-We are going to read the banana detection dataset in the `read_data_bananas`
-function below.
-The dataset includes a csv file for
-object class labels and
-ground-truth bounding box coordinates
-at the upper-left and lower-right corners.
+下面，我们将通过 `read_data_bananas`
+函数读取香蕉检测数据集。
+该数据集包含一个 csv 文件，
+其中记录了目标类别标签以及
+左上角和右下角的真实（ground-truth）边界框坐标。
 
 ```{.python .input #object-detection-dataset-reading-the-dataset-1}
 #@tab mxnet
@@ -186,10 +184,10 @@ def read_data_bananas(is_train=True):
                                   axis=1) / 256
 ```
 
-By using the `read_data_bananas` function to read images and labels,
-the following `BananasDataset` class
-will allow us to create a customized dataset class
-for loading the banana detection dataset.
+通过 `read_data_bananas` 函数读取图像和标签之后，
+下面的 `BananasDataset` 类
+允许我们创建一个自定义数据集类，
+用于加载香蕉检测数据集。
 
 ```{.python .input #object-detection-dataset-reading-the-dataset-2}
 #@tab mxnet
@@ -260,11 +258,11 @@ class BananasDataset:
         return len(self.features)
 ```
 
-Finally, we define
-the `load_data_bananas` function to return two
-data iterator instances for both the training and test sets.
-For the test dataset,
-there is no need to read it in random order.
+最后，我们定义
+`load_data_bananas` 函数，
+它返回训练集和测试集的两个数据迭代器实例。
+对于测试数据集，
+无需以随机顺序读取。
 
 ```{.python .input #object-detection-dataset-reading-the-dataset-3}
 #@tab mxnet
@@ -330,52 +328,50 @@ def load_data_bananas(batch_size):
     return train_iter, val_iter
 ```
 
-Let's read a minibatch and print the shapes of
-both images and labels in this minibatch.
-The shape of the image minibatch
-looks familiar:
-it is the same as in our earlier image classification tasks.
-The shape of the label minibatch is
-(batch size, $m$, 5),
-where $m$ is the largest possible number of bounding boxes
-that any image has in the dataset.
+让我们读取一个小批量，并打印这个小批量中
+图像和标签的形状。
+图像小批量的形状看起来很眼熟：
+它与之前图像分类任务中的形状相同。
+标签小批量的形状是
+(批量大小, $m$, 5)，
+其中 $m$ 是数据集中任意图像所含边界框的最大可能数量。
 
 :begin_tab:`mxnet`
-The image minibatch has the shape (batch size, number of channels, height, width).
+图像小批量的形状为（批量大小, 通道数, 高度, 宽度）。
 :end_tab:
 
 :begin_tab:`pytorch`
-The image minibatch has the shape (batch size, number of channels, height, width).
+图像小批量的形状为（批量大小, 通道数, 高度, 宽度）。
 :end_tab:
 
 :begin_tab:`jax`
-The image minibatch has the shape (batch size, number of channels, height, width).
+图像小批量的形状为（批量大小, 通道数, 高度, 宽度）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-TensorFlow keeps the channels last, so the image minibatch has the shape (batch size, height, width, number of channels).
+TensorFlow 采用通道在后的布局，因此图像小批量的形状为（批量大小, 高度, 宽度, 通道数）。
 :end_tab:
 
-Although computation in minibatches is more efficient,
-it requires that all the image examples
-contain the same number of bounding boxes to form a minibatch via concatenation.
-In general,
-images may have a varying number of bounding boxes;
-thus,
-images with fewer than $m$ bounding boxes
-will be padded with illegal bounding boxes
-until $m$ is reached.
-Then
-the label of each bounding box is represented by an array of length 5.
-The first element in the array is the class of the object in the bounding box,
-where -1 indicates an illegal bounding box for padding.
-The remaining four elements of the array are
-the ($x$, $y$)-coordinate values
-of the upper-left corner and the lower-right corner
-of the bounding box (the range is between 0 and 1).
-For the banana dataset,
-since there is only one bounding box on each image,
-we have $m=1$.
+虽然以小批量方式计算效率更高，
+但它要求所有图像样本包含相同数量的边界框，
+才能通过拼接组成一个小批量。
+一般而言，
+图像可能拥有数量各不相同的边界框；
+因此，
+边界框数量少于 $m$ 的图像
+将以非法边界框填充，
+直至达到 $m$ 个。
+此后，
+每个边界框的标签由一个长度为 5 的数组表示。
+数组中的第一个元素是边界框中目标的类别，
+其中 -1 表示用于填充的非法边界框。
+数组的其余四个元素是
+边界框左上角和右下角的
+($x$, $y$) 坐标值
+（取值范围在 0 到 1 之间）。
+对于香蕉数据集而言，
+由于每张图像上只有一个边界框，
+所以 $m=1$。
 
 ```{.python .input #object-detection-dataset-reading-the-dataset-4}
 batch_size, edge_size = 32, 256
@@ -384,12 +380,12 @@ batch = next(iter(train_iter))
 batch[0].shape, batch[1].shape
 ```
 
-## Demonstration
+## 演示
 
-Let's demonstrate ten images with their labeled ground-truth bounding boxes.
-We can see that the rotations, sizes, and positions of bananas vary across all these images.
-Of course, this is just a simple artificial dataset.
-In practice, real-world datasets are usually much more complicated.
+让我们展示十张带有标注真实边界框的图像。
+可以看到，这些图像中香蕉的旋转、大小和位置各不相同。
+当然，这只是一个简单的人工数据集。
+实践中，真实世界的数据集通常要复杂得多。
 
 ```{.python .input #object-detection-dataset-demonstration}
 #@tab mxnet
@@ -424,62 +420,63 @@ for ax, label in zip(axes, batch[1][:10]):
     d2l.show_bboxes(ax, [label[0][1:5] * edge_size], colors=['w'])
 ```
 
-## Summary
+## 小结
 
-* The banana detection dataset we collected can be used to demonstrate object detection models.
-* The data loading for object detection is similar to that for image classification. However, in object detection the labels also contain information of ground-truth bounding boxes, which is missing in image classification.
+* 我们收集的香蕉检测数据集可用于演示目标检测模型。
+* 目标检测的数据加载与图像分类类似。但不同的是，目标检测的标签还包含真实边界框的信息，而这是图像分类中所没有的。
 
 
-## Exercises
+## 练习
 
-1. Demonstrate other images with ground-truth bounding boxes in the banana detection dataset. How do they differ with respect to bounding boxes and objects?
-1. Say that we want to apply data augmentation, such as random cropping, to object detection. How can it be different from that in image classification? Hint: what if a cropped image only contains a small portion of an object?
-1. Compute the width, height, aspect ratio (width divided by height), and area of every training box returned by `read_data_bananas`, in units of the image size. Plot their histograms and report the minimum, median, and maximum of each. Then generate one anchor per position (size 0.2, ratio 1) with `d2l.multibox_prior` on feature maps of size $4 \times 4$, $8 \times 8$, $16 \times 16$, and $32 \times 32$, and use `d2l.box_iou` to report for each the fraction of training boxes whose best anchor has IoU at least 0.5. What is the coarsest feature map that covers at least 99% of the boxes? On the $8 \times 8$ map, how much does adding the sizes and ratios of your choice raise the fraction, compared with halving the grid step?
-1. Implement the random crop of problem 2 for the banana dataset: crop a random $192 \times 192$ window from each $256 \times 256$ training image, resize the window back to $256 \times 256$, and shift, clip, and rescale the box label accordingly. Plot a few augmented images with their boxes to check the labels. Report the fraction of training images in which less than half of the banana's area remains inside the window. What label would you give such an image?
-1. Images with fewer than $m$ boxes are padded with illegal boxes of class $-1$. Check what the implementation of `multibox_target` in :numref:`sec_anchor` does with such a box: append the row `[-1, 0, 0, 0, 0]` to the dog and cat labels of the example in :numref:`subsec_labeling-anchor-boxes`, and compare the returned class labels, masks, and offsets with and without it.
-    1. Which anchor does the loop in `assign_anchor_to_bbox` assign to the padding box, and why that one?
-    1. What class label, mask, and offset label does that anchor receive, and how would they affect the loss of a detector trained on these labels?
-    1. Modify `multibox_target` so that it ignores padding boxes, and check that its output then matches the unpadded case.
+1. 展示香蕉检测数据集中其他带有真实边界框的图像。它们在边界框和目标方面有何差异？
+1. 假设我们想对目标检测应用数据增强，例如随机裁剪。它与图像分类中的数据增强有何不同？提示：如果裁剪出的图像只包含目标的一小部分会怎样？
+1. 计算 `read_data_bananas` 返回的每个训练边界框的宽度、高度、长宽比（宽度除以高度）和面积，单位为图像尺寸。绘制它们的直方图并报告每个量的最小值、中位数和最大值。然后在 $4 \times 4$、$8 \times 8$、$16 \times 16$ 和 $32 \times 32$ 大小的特征图上，用 `d2l.multibox_prior` 每个位置生成一个锚框（尺寸 0.2，比例 1），并用 `d2l.box_iou` 报告每个特征图上最佳锚框的 IoU 至少为 0.5 的训练边界框比例。能覆盖至少 99% 边界框的最粗糙特征图是哪一个？在 $8 \times 8$ 特征图上，与将网格步长减半相比，添加你自选的尺寸和比例能把该比例提高多少？
+1. 为香蕉数据集实现第 2 题中的随机裁剪：从每张 $256 \times 256$ 的训练图像中裁剪一个随机的 $192 \times 192$ 窗口，将窗口调整回 $256 \times 256$，并相应地平移、裁剪和缩放边界框标签。绘制几张增强后的图像及其边界框以检查标签。报告香蕉面积不足一半仍留在窗口内的训练图像比例。对这样的图像，你会给出什么标签？
+1. 边界框数量少于 $m$ 的图像会用类别为 $-1$ 的非法边界框填充。查看 :numref:`sec_anchor` 中 `multibox_target` 的实现对这样的边界框做了什么：在 :numref:`subsec_labeling-anchor-boxes` 示例的狗和猫标签后追加一行 `[-1, 0, 0, 0, 0]`，比较追加前后返回的类别标签、掩码和偏移量。
+    1. `assign_anchor_to_bbox` 中的循环将哪个锚框分配给填充边界框，为什么是那一个？
+    1. 该锚框会得到什么类别标签、掩码和偏移量标签，它们会如何影响基于这些标签训练的检测器的损失？
+    1. 修改 `multibox_target` 使其忽略填充边界框，并验证其输出此时与未填充的情况一致。
 
 :begin_tab:`mxnet`
-[Discussions](https://d2l.discourse.group/t/372)
+[讨论区](https://d2l.discourse.group/t/372)
 :end_tab:
 
 :begin_tab:`pytorch`
-[Discussions](https://d2l.discourse.group/t/1608)
+[讨论区](https://d2l.discourse.group/t/1608)
 :end_tab:
 
 :begin_tab:`jax`
-[Discussions](https://d2l.discourse.group/t/1608)
+[讨论区](https://d2l.discourse.group/t/1608)
 :end_tab:
 
 :begin_tab:`tensorflow`
-[Discussions](https://d2l.discourse.group/t/1608)
+[讨论区](https://d2l.discourse.group/t/1608)
 :end_tab:
 
 <!-- slides -->
 
-::: {.slide title="Detection Datasets"}
-The classic detection benchmarks (PASCAL VOC, COCO) are
-big — too big for a teaching demo. Instead this section
-uses the **banana detection dataset**: 1000 images, one
-banana per image, fixed size, three random parameters
-(position, scale, rotation).
+::: {.slide title="检测数据集"}
+经典的检测基准数据集（PASCAL VOC、COCO）都
+很庞大——对教学演示来说太大了。因此本节
+使用**香蕉检测数据集**：1000 张图像，每张
+图像一个香蕉，固定尺寸，三个随机参数
+（位置、尺度、旋转）。
 
-The point isn't to push detection accuracy; it's to walk
-through the data plumbing every detector needs:
+重点不在于提升检测精度，而在于走一遍
+每个检测器都需要的数据处理流程：
 
-- Read images and per-image lists of $(class, x_1, y_1, x_2, y_2)$.
-- Pad the per-image label list to a fixed length so it
-  fits in a tensor.
-- Yield `(images, labels)` minibatches. Labels have shape
-  `(batch, max_objects, 5)`.
+- 读取图像以及每张图像的 $(class, x_1, y_1, x_2, y_2)$ 列表。
+- 将每张图像的标签列表填充到固定长度，
+  以便放入张量。
+- 产出 `(images, labels)` 小批量。标签形状为
+  `(batch, max_objects, 5)`。
 :::
 
-::: {.slide title="Download"}
-The tiny banana dataset is intentionally simple: one class,
-one object per image, and normalized box coordinates. That
-keeps the loader visible before SSD adds anchor matching.
+::: {.slide title="下载"}
+这个微小的香蕉数据集刻意保持简单：一个类别、
+每张图像一个目标、边界框坐标已归一化。
+这样在 SSD 加入锚框匹配之前，加载器
+一目了然。
 
 @object-detection-dataset-downloading-the-dataset-1
 
@@ -488,49 +485,50 @@ keeps the loader visible before SSD adds anchor matching.
 @object-detection-dataset-downloading-the-dataset-2
 :::
 
-::: {.slide title="Reading the dataset"}
-Read all images, parse the CSV-style annotation file,
-return aligned arrays of images and label tensors:
+::: {.slide title="读取数据集"}
+读取所有图像，解析 CSV 风格的标注文件，
+返回对齐的图像数组与标签张量：
 
 @object-detection-dataset-reading-the-dataset-1
 :::
 
-::: {.slide title="Custom Dataset class"}
-Wrap the loader in the framework's dataset abstraction so we get
-a standard batched loader:
+::: {.slide title="自定义 Dataset 类"}
+将加载器封装进框架的数据集抽象中，
+从而得到标准的批量加载器：
 
 @object-detection-dataset-reading-the-dataset-2
 :::
 
-::: {.slide title="Train + val loaders"}
-`load_data_bananas` wraps both splits in the framework's batched
-loader:
+::: {.slide title="训练 + 验证加载器"}
+`load_data_bananas` 将两个数据划分都封装进
+框架的批量加载器中：
 
 @object-detection-dataset-reading-the-dataset-3
 :::
 
-::: {.slide title="Train + val loaders (cont.)"}
-The batch shape check should show why detection labels need
-an extra object dimension: images have the usual framework
-layout, while labels are `(batch, max_objects, 5)`.
+::: {.slide title="训练 + 验证加载器（续）"}
+小批量形状的检查应当能说明为什么检测标签
+需要一个额外的目标维度：图像采用框架
+惯常的布局，而标签的形状是
+`(batch, max_objects, 5)`。
 
 @object-detection-dataset-reading-the-dataset-4
 :::
 
-::: {.slide title="A batch with annotations"}
-Each label row is `(class, x1, y1, x2, y2)` with normalized
-corners. In this dataset `max_objects = 1`, but the same
-layout supports variable object counts by padding.
+::: {.slide title="带标注的一个批量"}
+每个标签行是 `(class, x1, y1, x2, y2)`，角点坐标
+已归一化。在该数据集中 `max_objects = 1`，但
+同样的布局通过填充即可支持可变的目标数量。
 
 @object-detection-dataset-demonstration
 :::
 
-::: {.slide title="Recap"}
-- Detection minibatch = images + per-image variable-length
-  list of $(class, x_1, y_1, x_2, y_2)$.
-- Standard fix: pad each list to a fixed `max_objects`
-  with $-1$ class for ignore.
-- Plumbing learned here is reused by SSD; real datasets
-  (COCO, OpenImages) just have more classes and more
-  objects per image.
+::: {.slide title="回顾"}
+- 检测小批量 = 图像 + 每张图像可变长度的
+  $(class, x_1, y_1, x_2, y_2)$ 列表。
+- 标准做法：将每个列表填充到固定的 `max_objects`，
+  以 $-1$ 类别表示忽略。
+- 这里学到的数据处理流程会被 SSD 复用；真实数据集
+  （COCO、OpenImages）只是类别更多、
+  每张图像的目标更多而已。
 :::

@@ -1,27 +1,7 @@
-# Image Augmentation
+# 图像增强
 :label:`sec_image_augmentation`
 
-In :numref:`sec_alexnet`, 
-we mentioned that large datasets 
-are a prerequisite
-for the success of
-deep neural networks
-in various applications.
-*Image augmentation* 
-generates similar but distinct training examples
-after a series of random changes to the training images, thereby expanding the size of the training set.
-Alternatively,
-image augmentation can be motivated
-by the fact that 
-random tweaks of training examples 
-allow models to rely less on
-certain attributes, thereby improving their generalization ability.
-For example, we can crop an image in different ways to make the object of interest appear in different positions, thereby reducing the dependence of a model on the position of the object. 
-We can also adjust factors such as brightness and color to reduce a model's sensitivity to color.
-It is probably true
-that image augmentation was indispensable
-for the success of AlexNet at that time.
-In this section we will discuss this widely used technique in computer vision.
+在 :numref:`sec_alexnet` 中，我们提到大型数据集是深度神经网络在各类应用中取得成功的前提条件。*图像增强*（image augmentation）通过对训练图像进行一系列随机改变，生成相似但不相同的训练样本，从而扩充训练集的规模。另一种理解图像增强的出发点是：对训练样本的随机调整可以让模型不再过度依赖某些特定属性，从而提升其泛化能力。例如，我们可以用不同方式裁剪图像，使感兴趣的对象出现在不同的位置，以此降低模型对对象位置的依赖。我们还可以调整亮度和颜色等因素，降低模型对颜色的敏感度。可以认为，图像增强对当时 AlexNet 的成功功不可没。本节我们将讨论这种在计算机视觉中被广泛使用的技术。
 
 ```{.python .input #image-augmentation-setup}
 #@tab jax
@@ -116,9 +96,9 @@ warnings.filterwarnings('ignore', message='.*dtype.*align.*',
                         category=np.exceptions.VisibleDeprecationWarning)
 ```
 
-## Common Image Augmentation Methods
+## 常用的图像增强方法
 
-In our investigation of common image augmentation methods, we will use the following $400\times 500$ image as an example.
+在研究常用的图像增强方法之前，我们以下面这张 $400\times 500$ 的图像为例。
 
 ```{.python .input #image-augmentation-common-image-augmentation-methods-1}
 #@tab mxnet
@@ -149,7 +129,7 @@ img = Image.open('../img/cat1.jpg')
 d2l.plt.imshow(img);
 ```
 
-Most image augmentation methods have a certain degree of randomness. To make it easier for us to observe the effect of image augmentation, next we define an auxiliary function `apply`. This function runs the image augmentation method `aug` multiple times on the input image `img` and shows all the results.
+大多数图像增强方法都带有一定的随机性。为了便于观察图像增强的效果，接下来我们定义一个辅助函数 `apply`。该函数对输入图像 `img` 多次运行图像增强方法 `aug`，并展示所有结果。
 
 ```{.python .input #image-augmentation-common-image-augmentation-methods-2}
 def apply(img, aug, num_rows=2, num_cols=4, scale=1.5):
@@ -157,34 +137,22 @@ def apply(img, aug, num_rows=2, num_cols=4, scale=1.5):
     d2l.show_images(Y, num_rows, num_cols, scale=scale)
 ```
 
-### Flipping and Cropping
+### 翻转和裁剪
 
 :begin_tab:`mxnet`
-Flipping the image left and right usually does not change the category of the object. 
-This is one of the earliest and most widely used methods of image augmentation.
-Next, we use the `transforms` module to create the `RandomFlipLeftRight` instance, which flips
-an image left and right with a 50% chance.
+左右翻转图像通常不改变对象的类别。这是最早且使用最广泛的图像增强方法之一。接下来，我们使用 `transforms` 模块创建 `RandomFlipLeftRight` 实例，它以 50% 的概率将图像左右翻转。
 :end_tab:
 
 :begin_tab:`pytorch`
-Flipping the image left and right usually does not change the category of the object. 
-This is one of the earliest and most widely used methods of image augmentation.
-Next, we use the `transforms` module to create the `RandomHorizontalFlip` instance, which flips
-an image left and right with a 50% chance.
+左右翻转图像通常不改变对象的类别。这是最早且使用最广泛的图像增强方法之一。接下来，我们使用 `transforms` 模块创建 `RandomHorizontalFlip` 实例，它以 50% 的概率将图像左右翻转。
 :end_tab:
 
 :begin_tab:`jax`
-Flipping the image left and right usually does not change the category of the object. 
-This is one of the earliest and most widely used methods of image augmentation.
-Next, we define a `RandomHorizontalFlip` function using `tf.image`, which flips
-an image left and right with a 50% chance. We convert between PIL images and TensorFlow tensors as needed.
+左右翻转图像通常不改变对象的类别。这是最早且使用最广泛的图像增强方法之一。接下来，我们使用 `tf.image` 定义一个 `RandomHorizontalFlip` 函数，它以 50% 的概率将图像左右翻转。我们会根据需要在 PIL 图像和 TensorFlow 张量之间进行转换。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Flipping the image left and right usually does not change the category of the object. 
-This is one of the earliest and most widely used methods of image augmentation.
-Next, we define a `RandomHorizontalFlip` function using `tf.image`, which flips
-an image left and right with a 50% chance. We convert between PIL images and TensorFlow tensors as needed.
+左右翻转图像通常不改变对象的类别。这是最早且使用最广泛的图像增强方法之一。接下来，我们使用 `tf.image` 定义一个 `RandomHorizontalFlip` 函数，它以 50% 的概率将图像左右翻转。我们会根据需要在 PIL 图像和 TensorFlow 张量之间进行转换。
 :end_tab:
 
 ```{.python .input #image-augmentation-flipping-and-cropping-1}
@@ -222,27 +190,19 @@ apply(img, RandomHorizontalFlip())
 ```
 
 :begin_tab:`mxnet`
-Flipping up and down is not as common as flipping left and right. But at least for this example image, flipping up and down does not hinder recognition.
-Next, we create a `RandomFlipTopBottom` instance to flip
-an image up and down with a 50% chance.
+上下翻转不如左右翻转常用。但至少对于这张示例图像而言，上下翻转并不会妨碍识别。接下来，我们创建一个 `RandomFlipTopBottom` 实例，它以 50% 的概率将图像上下翻转。
 :end_tab:
 
 :begin_tab:`pytorch`
-Flipping up and down is not as common as flipping left and right. But at least for this example image, flipping up and down does not hinder recognition.
-Next, we create a `RandomVerticalFlip` instance to flip
-an image up and down with a 50% chance.
+上下翻转不如左右翻转常用。但至少对于这张示例图像而言，上下翻转并不会妨碍识别。接下来，我们创建一个 `RandomVerticalFlip` 实例，它以 50% 的概率将图像上下翻转。
 :end_tab:
 
 :begin_tab:`jax`
-Flipping up and down is not as common as flipping left and right. But at least for this example image, flipping up and down does not hinder recognition.
-Next, we create a `RandomVerticalFlip` function to flip
-an image up and down with a 50% chance.
+上下翻转不如左右翻转常用。但至少对于这张示例图像而言，上下翻转并不会妨碍识别。接下来，我们创建一个 `RandomVerticalFlip` 函数，它以 50% 的概率将图像上下翻转。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Flipping up and down is not as common as flipping left and right. But at least for this example image, flipping up and down does not hinder recognition.
-Next, we create a `RandomVerticalFlip` function to flip
-an image up and down with a 50% chance.
+上下翻转不如左右翻转常用。但至少对于这张示例图像而言，上下翻转并不会妨碍识别。接下来，我们创建一个 `RandomVerticalFlip` 函数，它以 50% 的概率将图像上下翻转。
 :end_tab:
 
 ```{.python .input #image-augmentation-flipping-and-cropping-2}
@@ -279,12 +239,9 @@ def RandomVerticalFlip():
 apply(img, RandomVerticalFlip())
 ```
 
-In the example image we used, the cat is in the middle of the image, but this may not be the case in general. 
-In :numref:`sec_pooling`, we explained that the pooling layer can reduce the sensitivity of a convolutional layer to the target position.
-In addition, we can also randomly crop the image to make objects appear in different positions in the image at different scales, which can also reduce the sensitivity of a model to the target position.
+在我们使用的示例图像中，猫位于图像的中央，但一般情况下未必如此。在 :numref:`sec_pooling` 中，我们曾解释过池化层可以降低卷积层对目标位置的敏感度。此外，我们还可以对图像进行随机裁剪，使对象以不同的尺度出现在图像的不同位置，这同样可以降低模型对目标位置的敏感度。
 
-In the code below, we randomly crop an area with an area of $10\% \sim 100\%$ of the original area each time, and the ratio of width to height of this area is randomly selected from $0.5 \sim 2$. Then, the width and height of the region are both scaled to 200 pixels. 
-Unless otherwise specified, the random number between $a$ and $b$ in this section refers to a continuous value obtained by random and uniform sampling from the interval $[a, b]$.
+在下面的代码中，我们每次随机裁剪一块面积为原图面积 $10\% \sim 100\%$ 的区域，该区域宽高比随机取自 $0.5 \sim 2$。然后，该区域的宽和高均被缩放到 200 像素。除非特别说明，本节中 $a$ 和 $b$ 之间的随机数指从区间 $[a, b]$ 中随机均匀采样得到的连续值。
 
 ```{.python .input #image-augmentation-flipping-and-cropping-3}
 #@tab mxnet
@@ -358,24 +315,24 @@ shape_aug = RandomResizedCrop((200, 200), scale=(0.1, 1), ratio=(0.5, 2))
 apply(img, shape_aug)
 ```
 
-### Changing Colors
+### 改变颜色
 
-Another augmentation method is changing colors. We can change four aspects of the image color: brightness, contrast, saturation, and hue. In the example below, we randomly change the brightness of the image by up to 0.5.
+另一种增强方法是改变颜色。我们可以改变图像颜色的四个方面：亮度（brightness）、对比度（contrast）、饱和度（saturation）和色调（hue）。在下面的示例中，我们将图像的亮度随机改变最多 0.5。
 
 :begin_tab:`mxnet`
-The brightness is scaled to a random value between 50% ($1-0.5$) and 150% ($1+0.5$) of the original image.
+亮度被缩放为原图亮度的 50%（$1-0.5$）到 150%（$1+0.5$）之间的一个随机值。
 :end_tab:
 
 :begin_tab:`pytorch`
-The brightness is scaled to a random value between 50% ($1-0.5$) and 150% ($1+0.5$) of the original image.
+亮度被缩放为原图亮度的 50%（$1-0.5$）到 150%（$1+0.5$）之间的一个随机值。
 :end_tab:
 
 :begin_tab:`jax`
-`tf.image.random_brightness` adds a random offset in $[-0.5, 0.5]$ to pixel values in $[0, 1]$, so the change is additive rather than a scaling.
+`tf.image.random_brightness` 会在 $[0, 1]$ 的像素值上加上 $[-0.5, 0.5]$ 内的一个随机偏移，因此这种改变是加法式的，而不是缩放。
 :end_tab:
 
 :begin_tab:`tensorflow`
-`tf.image.random_brightness` adds a random offset in $[-0.5, 0.5]$ to pixel values in $[0, 1]$, so the change is additive rather than a scaling.
+`tf.image.random_brightness` 会在 $[0, 1]$ 的像素值上加上 $[-0.5, 0.5]$ 内的一个随机偏移，因此这种改变是加法式的，而不是缩放。
 :end_tab:
 
 ```{.python .input #image-augmentation-changing-colors-1}
@@ -415,7 +372,7 @@ def RandomBrightness(max_delta):
 apply(img, RandomBrightness(0.5))
 ```
 
-Similarly, we can randomly change the hue of the image.
+类似地，我们可以随机改变图像的色调。
 
 ```{.python .input #image-augmentation-changing-colors-2}
 #@tab mxnet
@@ -454,7 +411,7 @@ def RandomHue(max_delta):
 apply(img, RandomHue(0.5))
 ```
 
-We can also create a color-jitter transform and set how to randomly change the `brightness`, `contrast`, `saturation`, and `hue` of the image at the same time.
+我们还可以创建一个颜色抖动（color jitter）变换，同时设置如何随机改变图像的 `brightness`（亮度）、`contrast`（对比度）、`saturation`（饱和度）和 `hue`（色调）。
 
 ```{.python .input #image-augmentation-changing-colors-3}
 #@tab mxnet
@@ -518,11 +475,9 @@ color_aug = RandomColorJitter(brightness=0.5, contrast=0.5, saturation=0.5,
 apply(img, color_aug)
 ```
 
-### Combining Multiple Image Augmentation Methods
+### 组合多种图像增强方法
 
-In practice, we will combine multiple image augmentation methods. 
-For example,
-we can combine the different image augmentation methods defined above and apply them to each image via a `Compose` instance.
+在实践中，我们会组合多种图像增强方法。例如，我们可以将上面定义的各种图像增强方法组合起来，并通过一个 `Compose` 实例将它们应用到每张图像上。
 
 ```{.python .input #image-augmentation-combining-multiple-image-augmentation-methods}
 #@tab mxnet
@@ -564,12 +519,9 @@ augs = Compose([RandomHorizontalFlip(), color_aug, shape_aug])
 apply(img, augs)
 ```
 
-## Training with Image Augmentation
+## 使用图像增强进行训练
 
-Let's train a model with image augmentation.
-Here we use the CIFAR-10 dataset instead of the Fashion-MNIST dataset that we used before. 
-This is because the position and size of the objects in the Fashion-MNIST dataset have been normalized, while the color and size of the objects in the CIFAR-10 dataset have more significant differences. 
-The first 32 training images in the CIFAR-10 dataset are shown below.
+让我们使用图像增强来训练一个模型。这里我们使用 CIFAR-10 数据集，而不是之前使用的 Fashion-MNIST 数据集。这是因为 Fashion-MNIST 数据集中对象的位置和尺寸都已被归一化，而 CIFAR-10 数据集中对象的颜色和尺寸差异更加显著。下面展示了 CIFAR-10 数据集中的前 32 张训练图像。
 
 ```{.python .input #image-augmentation-training-with-image-augmentation-1}
 #@tab mxnet
@@ -598,24 +550,22 @@ d2l.show_images([Image.fromarray(train_images[i]) for i in range(32)],
                 4, 8, scale=0.8);
 ```
 
-In order to obtain definitive results during prediction, we usually only apply image augmentation to training examples, and do not use image augmentation with random operations during prediction. 
-Here we only use the simplest random left-right flipping method. In addition, we convert a minibatch of images into the format required by the deep learning framework, i.e., 
-32-bit floating point numbers between 0 and 1.
+为了在预测时得到确定性的结果，我们通常只在训练样本上应用图像增强，而在预测时不使用带随机操作的图像增强。这里我们只使用最简单的随机左右翻转方法。此外，我们将一个小批量的图像转换为深度学习框架所要求的格式，即 0 到 1 之间的 32 位浮点数。
 
 :begin_tab:`mxnet`
-A `ToTensor` instance does this conversion and also gives the shape (batch size, number of channels, height, width).
+`ToTensor` 实例会完成这一转换，并将形状调整为（批量大小，通道数，高度，宽度）。
 :end_tab:
 
 :begin_tab:`pytorch`
-A `ToTensor` instance does this conversion and also gives the shape (batch size, number of channels, height, width).
+`ToTensor` 实例会完成这一转换，并将形状调整为（批量大小，通道数，高度，宽度）。
 :end_tab:
 
 :begin_tab:`jax`
-We cast the images to 32-bit floats and divide by 255; they keep the channels-last shape (batch size, height, width, number of channels).
+我们将图像转换为 32 位浮点数并除以 255；它们保持通道在后的形状（批量大小，高度，宽度，通道数）。
 :end_tab:
 
 :begin_tab:`tensorflow`
-We cast the images to 32-bit floats and divide by 255; they keep the channels-last shape (batch size, height, width, number of channels).
+我们将图像转换为 32 位浮点数并除以 255；它们保持通道在后的形状（批量大小，高度，宽度，通道数）。
 :end_tab:
 
 ```{.python .input #image-augmentation-training-with-image-augmentation-2}
@@ -663,41 +613,19 @@ def test_augs(image, label):
 ```
 
 :begin_tab:`mxnet`
-Next, we define an auxiliary function to facilitate reading the image and
-applying image augmentation. 
-The `transform_first` function provided by Gluon's
-datasets applies image augmentation to the first element of each training
-example (image and label), i.e., the image. 
-For
-a detailed introduction to `DataLoader`, please refer to :numref:`sec_fashion_mnist`.
+接下来，我们定义一个辅助函数，以便于读取图像并应用图像增强。Gluon 数据集提供的 `transform_first` 函数会将图像增强应用于每个训练样本（图像和标签）的第一个元素，即图像。关于 `DataLoader` 的详细介绍，请参阅 :numref:`sec_fashion_mnist`。
 :end_tab:
 
 :begin_tab:`pytorch`
-Next, we define an auxiliary function to facilitate reading the image and
-applying image augmentation. 
-The `transform` argument provided by PyTorch's
-dataset applies augmentation to transform the images.
-For
-a detailed introduction to `DataLoader`, please refer to :numref:`sec_fashion_mnist`.
+接下来，我们定义一个辅助函数，以便于读取图像并应用图像增强。PyTorch 数据集提供的 `transform` 参数会将增强应用于变换图像。关于 `DataLoader` 的详细介绍，请参阅 :numref:`sec_fashion_mnist`。
 :end_tab:
 
 :begin_tab:`jax`
-Next, we define an auxiliary function to facilitate reading the image and
-applying image augmentation. 
-We use `tf.keras.datasets` to load CIFAR-10 and `tf.data.Dataset` for batching,
-then convert each batch to NumPy arrays via `as_numpy_iterator()` for use with
-JAX.
-For
-a detailed introduction to data loading, please refer to :numref:`sec_fashion_mnist`.
+接下来，我们定义一个辅助函数，以便于读取图像并应用图像增强。我们使用 `tf.keras.datasets` 加载 CIFAR-10，用 `tf.data.Dataset` 进行分批，然后通过 `as_numpy_iterator()` 将每个批次转换为 NumPy 数组以供 JAX 使用。关于数据加载的详细介绍，请参阅 :numref:`sec_fashion_mnist`。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Next, we define an auxiliary function to facilitate reading the image and
-applying image augmentation.
-We use `keras.datasets` to load CIFAR-10 and `tf.data.Dataset` for batching
-and preprocessing.
-For
-a detailed introduction to data loading, please refer to :numref:`sec_fashion_mnist`.
+接下来，我们定义一个辅助函数，以便于读取图像并应用图像增强。我们使用 `keras.datasets` 加载 CIFAR-10，用 `tf.data.Dataset` 进行分批和预处理。关于数据加载的详细介绍，请参阅 :numref:`sec_fashion_mnist`。
 :end_tab:
 
 ```{.python .input #image-augmentation-training-with-image-augmentation-3}
@@ -753,30 +681,24 @@ def load_cifar10(is_train, aug_fn, batch_size):
     return ds
 ```
 
-### Training on the Available Devices
+### 在可用设备上训练
 
-We train the ResNet-18 model from
-:numref:`sec_resnet` on the
-CIFAR-10 dataset.
-Recall the introduction to
-multi-GPU training in :numref:`sec_multi_gpu_concise`.
-In the following,
-we define a function to train and evaluate the model on the available devices.
+我们在 CIFAR-10 数据集上训练 :numref:`sec_resnet` 中定义的 ResNet-18 模型。请回顾 :numref:`sec_multi_gpu_concise` 中对多 GPU 训练的介绍。下面我们定义一个函数，在可用设备上训练并评估模型。
 
 :begin_tab:`mxnet`
-Each minibatch is split across all available GPUs with `split_batch`.
+每个小批量都会通过 `split_batch` 分配到所有可用的 GPU 上。
 :end_tab:
 
 :begin_tab:`pytorch`
-The network is wrapped in `nn.DataParallel`, which splits each minibatch across all available GPUs.
+网络被封装在 `nn.DataParallel` 中，它会将每个小批量分配到所有可用的 GPU 上。
 :end_tab:
 
 :begin_tab:`jax`
-Training runs on a single device.
+训练在单个设备上进行。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Training runs on a single device.
+训练在单个设备上进行。
 :end_tab:
 
 ```{.python .input #image-augmentation-multi-gpu-training-1}
@@ -1016,17 +938,14 @@ def train_ch13(net, train_iter, test_iter, loss, optimizer, num_epochs):
     print(f'{metric[2] * num_epochs / timer.sum():.1f} examples/sec')
 ```
 
-Now we can define the `train_with_data_aug` function to train the model with image augmentation.
-This function uses Adam as the optimization algorithm,
-applies image augmentation to the training dataset,
-and finally calls the `train_ch13` function just defined to train and evaluate the model.
+现在我们可以定义 `train_with_data_aug` 函数，使用图像增强来训练模型。该函数使用 Adam 作为优化算法，将图像增强应用于训练数据集，最后调用刚刚定义的 `train_ch13` 函数来训练并评估模型。
 
 :begin_tab:`mxnet`
-The cell also collects all available GPUs with `d2l.try_all_gpus()` and passes them to `train_ch13`.
+该单元还会通过 `d2l.try_all_gpus()` 收集所有可用的 GPU，并将它们传给 `train_ch13`。
 :end_tab:
 
 :begin_tab:`pytorch`
-The cell also collects all available GPUs with `d2l.try_all_gpus()` and passes them to `train_ch13`.
+该单元还会通过 `d2l.try_all_gpus()` 收集所有可用的 GPU，并将它们传给 `train_ch13`。
 :end_tab:
 
 ```{.python .input #image-augmentation-multi-gpu-training-3}
@@ -1085,218 +1004,202 @@ def train_with_data_aug(train_aug_fn, test_aug_fn, net, lr=0.001):
 net = get_net_tf()
 ```
 
-Let's train the model using image augmentation based on random left-right flipping.
+让我们使用基于随机左右翻转的图像增强来训练模型。
 
 ```{.python .input #image-augmentation-multi-gpu-training-4}
 train_with_data_aug(train_augs, test_augs, net)
 ```
 
-## Summary
+## 小结
 
-* Image augmentation generates random images based on existing training data to improve the generalization ability of models.
-* In order to obtain definitive results during prediction, we usually only apply image augmentation to training examples, and do not use image augmentation with random operations during prediction.
-* Deep learning frameworks provide many different image augmentation methods, which can be applied simultaneously.
+* 图像增强基于现有训练数据生成随机图像，从而提升模型的泛化能力。
+* 为了在预测时得到确定性的结果，我们通常只在训练样本上应用图像增强，而在预测时不使用带随机操作的图像增强。
+* 深度学习框架提供了许多不同的图像增强方法，这些方法可以同时应用。
 
 
-## Exercises
+## 练习
 
-1. Train the model without using image augmentation: `train_with_data_aug(test_augs, test_augs, net)`. Compare training and testing accuracy when using and not using image augmentation. Can this comparative experiment support the argument that image augmentation can mitigate overfitting? Why?
-1. Combine multiple different image augmentation methods in model training on the CIFAR-10 dataset. Does it improve test accuracy? 
-1. Refer to the online documentation of the deep learning framework. What other image augmentation methods does it also provide?
-1. Augmentation changes the objective that training minimizes. Consider a linear model $f(\mathbf{x}) = \mathbf{w}^\top \mathbf{x} + b$ trained on augmented inputs.
-    1. For additive noise $\mathbf{x}' = \mathbf{x} + \boldsymbol{\epsilon}$ with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I})$ and squared loss, show that $\mathbb{E}_{\boldsymbol{\epsilon}}[(f(\mathbf{x}') - y)^2] = (f(\mathbf{x}) - y)^2 + \sigma^2 \|\mathbf{w}\|^2$. Training with noise is therefore weight decay (:numref:`sec_weight_decay`) with coefficient $\sigma^2$ :cite:`Bishop.1995`.
-    1. Let $\mathbf{P}$ be the permutation matrix that flips an image left to right, and let $L(\mathbf{w})$, the loss averaged over every training image and its mirror image, be convex in $\mathbf{w}$. Show that if $\mathbf{w}^*$ minimizes $L$, then so do $\mathbf{P}\mathbf{w}^*$ and $(\mathbf{w}^* + \mathbf{P}\mathbf{w}^*)/2$. What does the last minimizer predict for an image and its mirror image?
-1. Augmentation teaches a network only the invariances that it is shown. Use the network trained above with random left-right flips and the network trained without augmentation in problem 1.
-    1. Evaluate both networks on the CIFAR-10 test set with every image flipped left to right, with every image flipped upside down, with random brightness changes (`brightness=0.5`), and with random hue changes (`hue=0.5`). Report a table of the five test accuracies of each network, including the unmodified test set. Which accuracy drops does flip augmentation reduce, and which does it leave unchanged?
-    1. For the network trained with flips, average the softmax outputs on each test image and on its mirror image (*test-time augmentation*) and report the test accuracy. Explain why this classifier is invariant to left-right flips by construction.
+1. 不使用图像增强训练模型：`train_with_data_aug(test_augs, test_augs, net)`。比较使用与不使用图像增强时的训练精度和测试精度。这个对比实验能否支持"图像增强可以缓解过拟合"的论点？为什么？
+1. 在 CIFAR-10 数据集上的模型训练中组合多种不同的图像增强方法。这能提高测试精度吗？
+1. 查阅深度学习框架的在线文档，它还提供了哪些其他的图像增强方法？
+1. 增强改变了训练所最小化的目标。考虑一个在增强后的输入上训练的线性模型 $f(\mathbf{x}) = \mathbf{w}^\top \mathbf{x} + b$。
+    1. 对于加性噪声 $\mathbf{x}' = \mathbf{x} + \boldsymbol{\epsilon}$（其中 $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I})$）和平方损失，证明 $\mathbb{E}_{\boldsymbol{\epsilon}}[(f(\mathbf{x}') - y)^2] = (f(\mathbf{x}) - y)^2 + \sigma^2 \|\mathbf{w}\|^2$。因此，带噪声的训练等价于系数为 $\sigma^2$ 的权重衰减（weight decay）(:numref:`sec_weight_decay`) :cite:`Bishop.1995`。
+    1. 设 $\mathbf{P}$ 为将图像左右翻转的置换矩阵，并设 $L(\mathbf{w})$ 为在每张训练图像及其镜像图像上取平均的损失，它关于 $\mathbf{w}$ 是凸的。证明：若 $\mathbf{w}^*$ 最小化 $L$，则 $\mathbf{P}\mathbf{w}^*$ 与 $(\mathbf{w}^* + \mathbf{P}\mathbf{w}^*)/2$ 同样最小化 $L$。最后一个最小化器对一张图像及其镜像图像会给出什么预测？
+1. 增强只会教会网络它所展示出的那些不变性。使用上面用随机左右翻转训练的网络，以及第 1 题中不用增强训练的网络。
+    1. 在以下情形下评估这两个网络在 CIFAR-10 测试集上的表现：每张图像左右翻转、每张图像上下翻转、随机亮度改变（`brightness=0.5`）、随机色调改变（`hue=0.5`）。给出每个网络五项测试精度的表格，包括未修改的测试集。翻转增强降低了哪些精度下降，又对哪些没有影响？
+    1. 对于用翻转训练的网络，将每张测试图像及其镜像图像的 softmax 输出取平均（*测试时增强*，test-time augmentation），并给出测试精度。解释为什么这个分类器在构造上就对左右翻转不变。
 
 :begin_tab:`mxnet`
-[Discussions](https://d2l.discourse.group/t/367)
+[讨论](https://d2l.discourse.group/t/367)
 :end_tab:
 
 :begin_tab:`pytorch`
-[Discussions](https://d2l.discourse.group/t/1404)
+[讨论](https://d2l.discourse.group/t/1404)
 :end_tab:
 
 :begin_tab:`jax`
-[Discussions](https://d2l.discourse.group/t/1404)
+[讨论](https://d2l.discourse.group/t/1404)
 :end_tab:
 
 :begin_tab:`tensorflow`
-[Discussions](https://d2l.discourse.group/t/1404)
+[讨论](https://d2l.discourse.group/t/1404)
 :end_tab:
 
 <!-- slides -->
 
 ::: {.slide title="Image Augmentation"}
-**Image augmentation** multiplies the dataset's effective
-size for free: apply small, label-preserving perturbations
-on the fly during training (flips, crops, color jitter).
-Each example is seen many times but never the *exact* same
-way.
+**图像增强**免费地放大了数据集的有效规模：在训练过程中即时施加
+微小的、不改变标签的扰动（翻转、裁剪、颜色抖动）。
+每个样本会被看到很多次，但从不以*完全*相同的方式出现。
 
-Two effects:
+两个效果：
 
-- More data = less overfitting.
-- The model learns invariance to whatever you apply.
+- 更多数据 = 更少过拟合。
+- 模型学会对你所施加的变换保持不变性。
 
-Modern pipelines: random erasing, mixup, cutmix,
-RandAugment — same idea, more aggressive.
+现代流水线：随机擦除、mixup、cutmix、
+RandAugment——同一个思想，更激进。
 :::
 
 ::: {.slide title="Setup"}
-Load a sample image and a helper to display a grid of
-augmented samples:
+加载一张示例图像和一个用于展示增强样本网格的辅助函数：
 
-- start from one image;
-- sample a random transform several times;
-- visualize a grid so the transform distribution is visible,
-  not just one lucky draw.
+- 从一张图像出发；
+- 多次采样一个随机变换；
+- 将网格可视化，从而看到的是变换的分布，
+  而不是某一次幸运的抽样。
 
-The important object is the augmentation distribution, not the
-helper function used to plot it.
+重要的对象是增强的分布，而不是用来绘图的辅助函数。
 :::
 
 ::: {.slide title="Reference image"}
-All augmentation examples start from this single image. The
-label is assumed to stay valid after each transform; that
-label-preserving assumption is what makes augmentation useful.
+所有增强示例都从这一张图像出发。假设标签在每次变换后
+仍然有效；正是这种不改变标签的假设使增强变得有用。
 
 @!image-augmentation-common-image-augmentation-methods-1
 :::
 
 ::: {.slide title="Flips and crops"}
-Random horizontal flip — the cheapest, most-used
-augmentation. It is safe when left/right orientation is not
-part of the label:
+随机水平翻转——最廉价、最常用的增强。当左右朝向不是
+标签的一部分时，它是安全的：
 
 @image-augmentation-flipping-and-cropping-1
 :::
 
 ::: {.slide title="Flips and crops (cont.)"}
-Vertical flip — used selectively. It is valid for some
-textures or aerial imagery, but usually wrong for faces,
-street scenes, and text:
+垂直翻转——选择性使用。它对某些纹理或航拍图像有效，
+但对人脸、街景和文字通常是错误的：
 
 @image-augmentation-flipping-and-cropping-2
 :::
 
 ::: {.slide title="Random resized crop" except="jax,tensorflow"}
-Crop a random rectangle, resize back to the input size.
-The single most effective augmentation in vision: scale
-invariance and translation invariance in one trick:
+裁剪一个随机矩形，再缩放回输入尺寸。这是视觉中
+最有效的单项增强：一个技巧同时获得尺度不变性和
+平移不变性：
 
 @image-augmentation-flipping-and-cropping-3
 :::
 
 ::: {.slide title="Random resized crop" only="jax,tensorflow"}
-Crop a random rectangle, resize back to the input size.
-The single most effective augmentation in vision: scale
-invariance and translation invariance in one trick:
+裁剪一个随机矩形，再缩放回输入尺寸。这是视觉中
+最有效的单项增强：一个技巧同时获得尺度不变性和
+平移不变性：
 
 @-image-augmentation-flipping-and-cropping-3[1-17]
 :::
 
 ::: {.slide title="Random resized crop (cont.)" only="jax,tensorflow"}
-Resize the crop back to the target size and apply it to the image:
+将裁剪结果缩放回目标尺寸并应用到图像上：
 
 @image-augmentation-flipping-and-cropping-3[18-]
 :::
 
 ::: {.slide title="Color jitter — brightness"}
-Brightness jitter changes illumination without moving object
-geometry. The object should still be recognizable across the
-sample grid:
+亮度抖动改变光照而不移动对象的几何形状。
+在整个样本网格中，对象应当依然可辨认：
 
 @image-augmentation-changing-colors-1
 :::
 
 ::: {.slide title="Color jitter — hue"}
-Hue jitter changes color statistics. Use it only when color is
-not itself the label signal:
+色调抖动改变颜色统计特性。只有当颜色本身不是标签信号时才使用它：
 
 @image-augmentation-changing-colors-2
 :::
 
 ::: {.slide title="Combined color jitter" except="jax,tensorflow"}
-Brightness, contrast, saturation, hue — all at once. Tame
-the magnitudes; large jitters destroy semantic content:
+亮度、对比度、饱和度、色调——全部同时施加。要控制幅度；
+过大的抖动会破坏语义内容：
 
 @image-augmentation-changing-colors-3
 :::
 
 ::: {.slide title="Combined color jitter" only="jax,tensorflow"}
-Brightness, contrast, saturation, hue — all at once. Tame
-the magnitudes; large jitters destroy semantic content:
+亮度、对比度、饱和度、色调——全部同时施加。要控制幅度；
+过大的抖动会破坏语义内容：
 
 @-image-augmentation-changing-colors-3[1-16]
 :::
 
 ::: {.slide title="Combined color jitter (cont.)" only="jax,tensorflow"}
-All four jitters at strength 0.5:
+四种抖动的强度均为 0.5：
 
 @image-augmentation-changing-colors-3[18-]
 :::
 
 ::: {.slide title="Composing augmentations"}
-`Compose([flip, crop, color, ToTensor])` — a pipeline of
-transforms applied in order. Standard recipe:
+`Compose([flip, crop, color, ToTensor])`——按顺序应用的
+变换流水线。标准配方：
 
 @image-augmentation-combining-multiple-image-augmentation-methods
 :::
 
 ::: {.slide title="Training with augmentation"}
-Train CIFAR-10 ResNet18 with and without augmentation. Same
-model, same hyperparameters — augmentation just transforms
-the data loader output:
+在有无增强的情况下训练 CIFAR-10 ResNet18。相同的模型、
+相同的超参数——增强只是变换数据加载器的输出：
 
-- training loader: random crop + random horizontal flip;
-- test loader: deterministic normalization only;
-- model and optimizer stay unchanged.
+- 训练加载器：随机裁剪 + 随机水平翻转；
+- 测试加载器：仅确定性的归一化；
+- 模型和优化器保持不变。
 
-This separation matters: evaluation should measure the trained
-classifier, not randomness in the augmentation pipeline.
+这种分离很重要：评估应当衡量训练出的分类器，
+而不是增强流水线中的随机性。
 :::
 
 ::: {.slide title="CIFAR-10 samples"}
-The batch should still look like valid CIFAR-10 examples, just
-shifted, cropped, and flipped. If many objects are cropped out,
-the augmentation is too aggressive.
+这个批次看起来仍应像有效的 CIFAR-10 样本，只是被平移、
+裁剪和翻转过。如果很多对象被裁掉了，说明增强过于激进。
 
 @!image-augmentation-training-with-image-augmentation-1
 :::
 
 ::: {.slide title="Training helper"}
-The training helper has no augmentation-specific logic.
+训练辅助函数中没有任何增强专用的逻辑。
 
-It receives already-transformed minibatches from the data loader,
-then performs the usual supervised update:
+它从数据加载器接收已经变换好的小批量，然后执行常规的
+监督更新：
 
 $$
 \mathbf{x}' \sim a(\mathbf{x}), \qquad
 \min_\theta \ell(f_\theta(\mathbf{x}'), y).
 $$
 
-That is the clean abstraction: augment in input pipeline, train in
-optimization loop.
+这就是干净的抽象：在输入流水线中增强，在优化循环中训练。
 :::
 
 ::: {.slide title="Train it"}
-Augmentation often slows training loss at first because the
-problem is harder. The payoff is lower validation error from
-reduced overfitting.
+增强常常一开始会减慢训练损失的下降，因为问题变得更难了。
+回报是过拟合减少带来的更低验证误差。
 
 @!image-augmentation-multi-gpu-training-4
 :::
 
 ::: {.slide title="Recap"}
-- Augmentation = label-preserving random perturbations
-  applied each epoch — effectively multiplies the dataset
-  size.
-- Standard recipe: random horizontal flip + random
-  resized crop + light color jitter.
-- Modern aggressive variants (RandAugment, mixup, cutmix,
-  AutoAugment) push accuracy further with the same data.
-- Apply only at training time; eval uses center crop and
-  no jitter.
+- 增强 = 每个轮次施加的不改变标签的随机扰动——
+  有效地放大了数据集规模。
+- 标准配方：随机水平翻转 + 随机裁剪缩放 + 轻度颜色抖动。
+- 现代更激进的变体（RandAugment、mixup、cutmix、
+  AutoAugment）用同样的数据进一步推高精度。
+- 只在训练时施加；评估使用中心裁剪，无抖动。
 :::

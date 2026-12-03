@@ -1,47 +1,44 @@
-# Multiscale Object Detection
+# 多尺度目标检测（Multiscale Object Detection）
 :label:`sec_multiscale-object-detection`
 
 
-In :numref:`sec_anchor`,
-we generated multiple anchor boxes centered on each pixel of an input image. 
-Essentially these anchor boxes 
-represent samples of
-different regions of the image.
-However, 
-we may end up with too many anchor boxes to compute
-if they are generated for *every* pixel.
-Think of a $561 \times 728$ input image.
-If five anchor boxes 
-with varying shapes
-are generated for each pixel as their center,
-over two million anchor boxes ($561 \times 728 \times 5$) need to be labeled and predicted on the image.
+在 :numref:`sec_anchor` 中，
+我们为输入图像的每个像素生成了多个以它为中心的锚框（anchor box）。
+本质上讲，这些锚框
+是对图像不同区域的采样。
+然而，
+如果为*每一个*像素都生成锚框，
+我们最终要计算的锚框可能会多到无法承受。
+设想一张 $561 \times 728$ 的输入图像。
+如果以五个形状各异的锚框为中心
+为每个像素生成锚框，
+那么图像上需要标记和预测的锚框将超过两百万个（$561 \times 728 \times 5$）。
 
-## Multiscale Anchor Boxes
+## 多尺度锚框（Multiscale Anchor Boxes）
 :label:`subsec_multiscale-anchor-boxes`
 
-You may realize that
-it is not difficult to reduce anchor boxes on an image.
-For instance, we can just 
-uniformly sample a small portion of pixels
-from the input image
-to generate anchor boxes centered on them.
-In addition, 
-at different scales
-we can generate different numbers of anchor boxes
-of different sizes.
-Intuitively,
-smaller objects are more likely
-to appear on an image than larger ones.
-As an example,
-$1 \times 1$, $1 \times 2$, and $2 \times 2$ objects 
-can appear on a $2 \times 2$ image
-in 4, 2, and 1 possible ways, respectively.
-Therefore, when using smaller anchor boxes to detect smaller objects, we can sample more regions,
-while for larger objects we can sample fewer regions.
+你可能已经意识到，
+减少图像上的锚框数量并不困难。
+例如，我们可以只在输入图像中
+均匀采样一小部分像素，
+并以它们为中心生成锚框。
+此外，
+在不同的尺度下，
+我们可以生成不同数量、不同大小的锚框。
+直观地说，
+较小的物体
+比较小的物体更容易
+出现在图像上。
+举个例子，
+$1 \times 1$、$1 \times 2$ 和 $2 \times 2$ 的物体
+分别有 4、2 和 1 种可能的方式
+出现在 $2 \times 2$ 的图像上。
+因此，当使用较小的锚框检测较小的物体时，我们可以采样更多的区域，
+而对于较大的物体，我们可以采样较少的区域。
 
-To demonstrate how to generate anchor boxes
-at multiple scales, let's read an image.
-Its height and width are 561 and 728 pixels, respectively.
+为了演示如何在多个尺度下
+生成锚框，让我们先读取一张图像。
+它的高度和宽度分别为 561 和 728 像素。
 
 ```{.python .input #multiscale-object-detection-multiscale-anchor-boxes-1}
 #@tab mxnet
@@ -101,34 +98,35 @@ h, w = img.shape[:2]
 h, w
 ```
 
-Recall that in :numref:`sec_conv_layer`
-we call a two-dimensional array output of 
-a convolutional layer a feature map.
-By defining the feature map shape,
-we can determine centers of uniformly sampled anchor boxes  on any image.
+回顾一下 :numref:`sec_conv_layer` 中的内容，
+我们将卷积层输出的二维数组
+称为特征图（feature map）。
+通过定义特征图的形状，
+我们可以确定任意图像上均匀采样的锚框的中心。
 
 
-The `display_anchors` function is defined below.
-We generate anchor boxes (`anchors`) on the feature map (`fmap`) with each unit (pixel) as the anchor box center.
-Since the $(x, y)$-axis coordinate values
-in the anchor boxes (`anchors`) have been divided by the width and height of the feature map (`fmap`),
-these values are between 0 and 1,
-which indicate the relative positions of
-anchor boxes in the feature map.
+`display_anchors` 函数定义如下。
+我们在特征图（`fmap`）上生成锚框（`anchors`），以每个单元（像素）作为锚框的中心。
+由于锚框（`anchors`）中的
+$(x, y)$ 轴坐标值
+已经除以了特征图（`fmap`）的宽度和高度，
+这些值都介于 0 和 1 之间，
+表示锚框
+在特征图中的相对位置。
 
-Since centers of the anchor boxes (`anchors`)
-are spread over all units on the feature map (`fmap`),
-these centers must be *uniformly* distributed
-on any input image
-in terms of their relative spatial positions.
-More concretely,
-given the width and height of the feature map `fmap_w` and `fmap_h`, respectively,
-the following function will *uniformly* sample
-pixels in `fmap_h` rows and `fmap_w` columns
-on any input image.
-Centered on these uniformly sampled pixels,
-anchor boxes of scale `s` (assuming the length of the list `s` is 1) and different aspect ratios (`ratios`)
-will be generated.
+由于锚框（`anchors`）的中心
+分布在特征图（`fmap`）上的所有单元上，
+就相对空间位置而言，
+这些中心必须在任意输入图像上
+*均匀*分布。
+更具体地说，
+给定特征图的宽度和高度分别为 `fmap_w` 和 `fmap_h`，
+下面的函数将在任意输入图像上
+*均匀*采样
+`fmap_h` 行和 `fmap_w` 列中的像素。
+以这些均匀采样的像素为中心，
+将生成尺度为 `s`（假设列表 `s` 的长度为 1）、
+具有不同高宽比（`ratios`）的锚框。
 
 ```{.python .input #multiscale-object-detection-multiscale-anchor-boxes-2}
 #@tab mxnet
@@ -178,115 +176,116 @@ def display_anchors(fmap_w, fmap_h, s):
                     anchors[0] * bbox_scale)
 ```
 
-First, let's consider
-detection of small objects.
-In order to make it easier to distinguish when displayed, the anchor boxes with different centers here do not overlap:
-the anchor box scale is set to 0.15
-and the height and width of the feature map are set to 4. We can see
-that the centers of the anchor boxes in 4 rows and 4 columns on the image are uniformly distributed.
+首先，我们来考虑
+较小物体的检测。
+为了在显示时更容易区分，这里不同中心的锚框互不重叠：
+锚框的尺度被设为 0.15，
+特征图的高度和宽度被设为 4。我们可以看到，
+图像上 4 行 4 列的锚框中心是均匀分布的。
 
 ```{.python .input #multiscale-object-detection-multiscale-anchor-boxes-3}
 display_anchors(fmap_w=4, fmap_h=4, s=[0.15])
 ```
 
-We move on to reduce the height and width of the feature map by half and use larger anchor boxes to detect larger objects. When the scale is set to 0.4, 
-some anchor boxes will overlap with each other.
+接下来，我们将特征图的高度和宽度减半，并使用更大的锚框来检测更大的物体。当尺度设为 0.4 时，
+一些锚框之间会出现重叠。
 
 ```{.python .input #multiscale-object-detection-multiscale-anchor-boxes-4}
 display_anchors(fmap_w=2, fmap_h=2, s=[0.4])
 ```
 
-Finally, we further reduce the height and width of the feature map by half and increase the anchor box scale to 0.8. Now the center of the anchor box is the center of the image.
+最后，我们进一步将特征图的高度和宽度减半，并将锚框的尺度增加到 0.8。此时锚框的中心就是图像的中心。
 
 ```{.python .input #multiscale-object-detection-multiscale-anchor-boxes-5}
 display_anchors(fmap_w=1, fmap_h=1, s=[0.8])
 ```
 
-## Multiscale Detection
+## 多尺度检测（Multiscale Detection）
 
 
-Since we have generated multiscale anchor boxes,
-we will use them to detect objects of various sizes
-at different scales.
-In the following
-we introduce a CNN-based multiscale object detection
-method that we will implement
-in :numref:`sec_ssd`.
+由于我们已经生成了多尺度锚框，
+我们将用它们在不同尺度下
+检测各种大小的物体。
+在接下来的内容中，
+我们将介绍一种基于 CNN 的多尺度目标检测
+方法，并将在 :numref:`sec_ssd` 中
+实现它。
 
-At some scale,
-say that we have $c$ feature maps of shape $h \times w$.
-Using the method in :numref:`subsec_multiscale-anchor-boxes`,
-we generate $hw$ sets of anchor boxes,
-where each set has $a$ anchor boxes with the same center.
-For example, 
-at the first scale in the experiments in :numref:`subsec_multiscale-anchor-boxes`,
-given ten (number of channels) $4 \times 4$ feature maps,
-we generated 16 sets of anchor boxes,
-where each set contains 3 anchor boxes with the same center.
-Next, each anchor box is labeled with
-the class and offset based on ground-truth bounding boxes. At the current scale, the object detection model needs to predict the classes and offsets of $hw$ sets of anchor boxes on the input image, where different sets have different centers.
-
-
-Assume that the $c$ feature maps here
-are the intermediate outputs obtained
-by the CNN forward propagation based on the input image. Since there are $hw$ different spatial positions on each feature map,
-the same spatial position can be 
-thought of as having $c$ units.
-According to the
-definition of receptive field in :numref:`sec_conv_layer`,
-these $c$ units at the same spatial position
-of the feature maps
-have the same receptive field on the input image:
-they represent the input image information
-in the same receptive field.
-Therefore, we can transform the $c$ units
-of the feature maps at the same spatial position
-into the
-classes and offsets of the $a$ anchor boxes
-generated using this spatial position.
-In essence,
-we use the information of the input image in a certain receptive field
-to predict the classes and offsets of the anchor boxes
-that are
-close to that receptive field
-on the input image.
+在某个尺度下，
+假设我们拥有 $c$ 个形状为 $h \times w$ 的特征图。
+使用 :numref:`subsec_multiscale-anchor-boxes` 中的方法，
+我们生成 $hw$ 组锚框，
+其中每组包含 $a$ 个具有相同中心的锚框。
+例如，
+在 :numref:`subsec_multiscale-anchor-boxes` 实验的第一个尺度中，
+给定十张（通道数）$4 \times 4$ 的特征图，
+我们生成了 16 组锚框，
+其中每组包含 3 个具有相同中心的锚框。
+接下来，基于真实边界框（ground-truth bounding box），
+每个锚框都会被标记上类别和偏移量。在当前尺度下，目标检测模型需要预测输入图像上 $hw$ 组锚框的类别和偏移量，其中不同组的中心各不相同。
 
 
-When the feature maps at different layers
-have varying-size receptive fields on the input image, they can be used to detect objects of different sizes.
-For example, we can design a neural network where
-units of feature maps that are closer to the output layer
-have wider receptive fields,
-so they can detect larger objects from the input image.
+假设这里的 $c$ 个特征图
+是 CNN 基于输入图像前向传播得到的
+中间输出。
+由于每个特征图上有 $hw$ 个不同的空间位置，
+同一空间位置可以被视为
+拥有 $c$ 个单元。
+根据 :numref:`sec_conv_layer` 中
+感受野（receptive field）的定义，
+特征图在同一空间位置上的
+这 $c$ 个单元
+在输入图像上拥有相同的感受野：
+它们表示输入图像中
+同一感受野内的信息。
+因此，我们可以将特征图
+在同一空间位置上的 $c$ 个单元
+变换为
+以该空间位置为中心生成的
+$a$ 个锚框的
+类别和偏移量。
+从本质上讲，
+我们利用输入图像在某一感受野内的信息
+来预测输入图像上
+接近该感受野的
+那些锚框的类别和偏移量。
 
-In a nutshell, we can leverage
-layerwise representations of images at multiple levels
-by deep neural networks
-for multiscale object detection.
-We will show how this works through a concrete example
-in :numref:`sec_ssd`.
+
+当不同层的特征图
+在输入图像上拥有不同大小的感受野时，
+它们可以用来检测不同大小的物体。
+例如，我们可以设计这样一个神经网络：
+越靠近输出层的特征图单元
+拥有越宽的感受野，
+因此它们可以从输入图像中检测到较大的物体。
+
+简而言之，我们可以利用
+深度神经网络对图像的多层次表征
+来进行多尺度目标检测。
+我们将在 :numref:`sec_ssd` 中
+通过一个具体的例子展示它的工作原理。
 
 
 
 
-## Summary
+## 小结
 
-* At multiple scales, we can generate anchor boxes with different sizes to detect objects with different sizes.
-* By defining the shape of feature maps, we can determine centers of uniformly sampled anchor boxes on any image.
-* We use the information of the input image in a certain receptive field to predict the classes and offsets of the anchor boxes that are close to that receptive field on the input image.
-* Through deep learning, we can leverage its layerwise representations of images at multiple levels for multiscale object detection.
+* 在多个尺度下，我们可以生成不同大小的锚框来检测不同大小的物体。
+* 通过定义特征图的形状，我们可以确定任意图像上均匀采样的锚框的中心。
+* 我们利用输入图像在某一感受野内的信息，来预测输入图像上接近该感受野的那些锚框的类别和偏移量。
+* 通过深度学习，我们可以利用其对图像的多层次表征来进行多尺度目标检测。
 
 
-## Exercises
+## 练习
 
-1. According to our discussions in :numref:`sec_alexnet`, deep neural networks learn hierarchical features with increasing levels of abstraction for images. In multiscale object detection, do feature maps at different scales correspond to different levels of abstraction? Why or why not?
-1. At the first scale (`fmap_w=4, fmap_h=4`) in the experiments in :numref:`subsec_multiscale-anchor-boxes`, generate uniformly distributed anchor boxes that may overlap.
-1. Given a feature map variable with shape $1 \times c \times h \times w$, where $c$, $h$, and $w$ are the number of channels, height, and width of the feature maps, respectively. How can you transform this variable into the classes and offsets of anchor boxes? What is the shape of the output?
-1. Anchors on a coarse grid can miss an object even when their size matches it. Consider square anchors of side $s$ in normalized coordinates, centered on an $f \times f$ grid as `display_anchors` generates them for ratio 1, and a square object of the same side whose center may lie anywhere.
-    1. Show that the smallest possible IoU between the object and its nearest anchor is $u^2/(2 - u^2)$ with $u = \max(0, 1 - 1/(2fs))$.
-    1. Evaluate this for the three settings $(f, s) = (4, 0.15)$, $(2, 0.4)$, and $(1, 0.8)$ of :numref:`subsec_multiscale-anchor-boxes`. For $f = 1$, use the fact that the object has to lie inside the image.
-    1. How large must $fs$, the anchor side measured in grid steps, be for every such object to have an anchor with IoU at least 0.5, the threshold of `assign_anchor_to_bbox`?
-1. Normalize `dog_bbox` and `cat_bbox` from :numref:`sec_bbox` by the width and height of the image. For each of the three settings used with `display_anchors` in this section, compute with `d2l.box_iou` the largest IoU between each animal and the anchors, and report the six values in a table. Which setting fits each animal best? Then pool the 63 anchors of all three settings and label them with `d2l.multibox_target`. How many positive anchors does each animal get, and which step of the assignment algorithm in :numref:`subsec_labeling-anchor-boxes` produces them?
+1. 根据我们在 :numref:`sec_alexnet` 中的讨论，深度神经网络会为图像学习到抽象程度逐层递增的层次化特征。在多尺度目标检测中，不同尺度下的特征图是否对应不同的抽象层次？为什么是或为什么不是？
+1. 在 :numref:`subsec_multiscale-anchor-boxes` 实验的第一个尺度（`fmap_w=4, fmap_h=4`）下，生成允许彼此重叠的均匀分布锚框。
+1. 给定一个形状为 $1 \times c \times h \times w$ 的特征图变量，其中 $c$、$h$ 和 $w$ 分别是特征图的通道数、高度和宽度。如何将该变量变换为锚框的类别和偏移量？输出的形状是什么？
+1. 粗网格上的锚框即使大小与物体匹配，也可能错过该物体。考虑以归一化坐标表示的边长为 $s$ 的方形锚框，其中心位于一个 $f \times f$ 的网格上（就像 `display_anchors` 为比例 1 生成的那样），以及一个边长相同的方形物体，其中心可以位于任意位置。
+    1. 证明物体与其最近锚框之间可能的最小 IoU 为 $u^2/(2 - u^2)$，其中 $u = \max(0, 1 - 1/(2fs))$。
+    1. 对 :numref:`subsec_multiscale-anchor-boxes` 中的三种设置 $(f, s) = (4, 0.15)$、$(2, 0.4)$ 和 $(1, 0.8)$ 分别求值。当 $f = 1$ 时，利用物体必须位于图像内这一事实。
+    1. 以网格步长为单位度量的锚框边长 $fs$ 必须达到多大，才能使每个这样的物体都有一个 IoU 至少为 0.5 的锚框（即 `assign_anchor_to_bbox` 的阈值）？
+1. 用图像的宽度和高度对 :numref:`sec_bbox` 中的 `dog_bbox` 和 `cat_bbox` 进行归一化。对于本节中 `display_anchors` 用到的三种设置，使用 `d2l.box_iou` 分别计算每个动物与锚框之间的最大 IoU，并以表格形式报告这六个值。哪种设置对每个动物的拟合最好？然后将三种设置的全部 63 个锚框合并在一起，用 `d2l.multibox_target` 对它们进行标记。每个动物各获得多少个正类锚框？这对应 :numref:`subsec_labeling-anchor-boxes` 中分配算法的哪一步？
 
 
 :begin_tab:`mxnet`
@@ -307,24 +306,24 @@ in :numref:`sec_ssd`.
 
 <!-- slides -->
 
-::: {.slide title="Multiscale Detection"}
-A single feature map can't detect objects at all scales —
-small objects are tiny on the deep feature maps, large
-objects don't fit in the receptive field of the early
-ones. The fix: generate anchors on **multiple feature
-maps**, each tuned to a different size range.
+::: {.slide title="多尺度检测（Multiscale Detection）"}
+单个特征图无法检测所有尺度的物体——
+小物体在深层特征图上小到难以分辨，大物体
+又无法被浅层特征图的感受野容纳。
+解决办法是：在**多张特征图**上生成锚框，
+每张特征图针对不同的大小范围。
 
-The recipe — used by SSD and FPN:
+下面是 SSD 和 FPN 都在使用的配方：
 
-- Early feature map (high resolution) → small anchors for
-  small objects.
-- Middle feature map → medium anchors.
-- Deep feature map (low resolution, large receptive
-  field) → large anchors.
+- 浅层特征图（高分辨率）→ 面向小物体的
+  小锚框。
+- 中间层特征图 → 中等锚框。
+- 深层特征图（低分辨率，大感受野）→
+  大锚框。
 
-Each feature map gets its own classification + regression
-heads. Predictions from all maps are concatenated, then
-NMS prunes the result.
+每张特征图都有自己的分类 + 回归头。
+把所有特征图上的预测拼接起来，
+再用 NMS 剪枝。
 :::
 
 ::: {.slide title="Setup"}
@@ -332,46 +331,45 @@ NMS prunes the result.
 @multiscale-object-detection-multiscale-anchor-boxes-7
 :::
 
-::: {.slide title="Anchors on a feature map"}
-Tile each pixel of the feature map with $n + m - 1$
-anchors. The pixel positions back-project to image coords,
-so a smaller feature map means fewer candidate centers but
-larger receptive fields:
+::: {.slide title="特征图上的锚框（Anchors on a feature map）"}
+在特征图的每个像素上铺放 $n + m - 1$ 个
+锚框。像素位置可以反投影回图像坐标，
+因此更小的特征图意味着更少的候选中心，
+但更大的感受野：
 
 @multiscale-object-detection-multiscale-anchor-boxes-2
 :::
 
-::: {.slide title="Small objects on a fine map"}
-$4 \times 4$ feature map, small anchor scale → dense
-coverage of small image regions. Notice the many anchor
-centers: that density is what small objects need.
+::: {.slide title="细粒度特征图上的小物体（Small objects on a fine map）"}
+$4 \times 4$ 特征图、较小的锚框尺度 → 对图像
+小区域的密集覆盖。注意大量的锚框中心：
+这种密度正是小物体所需要的。
 
 @multiscale-object-detection-multiscale-anchor-boxes-3
 :::
 
-::: {.slide title="Medium objects on a coarser map"}
-$2 \times 2$ feature map, larger anchor scale — fewer
-anchors, each covering more area:
+::: {.slide title="较粗特征图上的中等物体（Medium objects on a coarser map）"}
+$2 \times 2$ 特征图、较大的锚框尺度——
+更少的锚框，每个覆盖更大的范围：
 
 @multiscale-object-detection-multiscale-anchor-boxes-4
 :::
 
-::: {.slide title="Large objects on the coarsest map"}
-$1 \times 1$ feature map, anchor scale 0.8 — the whole
-image as a single anchor, with several aspect ratios. This
-level cannot localize tiny details, but it matches objects
-that occupy most of the image.
+::: {.slide title="最粗特征图上的大物体（Large objects on the coarsest map）"}
+$1 \times 1$ 特征图、锚框尺度 0.8——
+把整幅图像当作单个锚框，并使用若干种高宽比。
+这一层无法定位微小的细节，
+但它能匹配占据图像大部分的物体。
 
 @multiscale-object-detection-multiscale-anchor-boxes-5
 :::
 
-::: {.slide title="Recap"}
-- Multiscale = anchors generated on several feature maps
-  at different resolutions.
-- Each feature map handles its own size range; total
-  anchor count grows linearly with #scales.
-- The basis of SSD's pyramid; FPN improves on this with
-  top-down feature merging.
-- Modern detectors (RetinaNet, FCOS, DETR) all rely on
-  some multiscale prior.
+::: {.slide title="回顾（Recap）"}
+- 多尺度 = 在不同分辨率的若干特征图上生成锚框。
+- 每张特征图处理自己负责的大小范围；锚框
+  总数随尺度数量线性增长。
+- 这是 SSD 金字塔的基础；FPN 通过自顶向下的
+  特征融合对此加以改进。
+- 现代检测器（RetinaNet、FCOS、DETR）都依赖
+  某种多尺度先验。
 :::

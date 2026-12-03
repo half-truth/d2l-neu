@@ -1,132 +1,124 @@
-# Single Shot Multibox Detection
+# 单发多框检测（Single Shot Multibox Detection）
 :label:`sec_ssd`
 
-In :numref:`sec_bbox`--:numref:`sec_object-detection-dataset`,
-we introduced bounding boxes, anchor boxes,
-multiscale object detection, and the dataset for object detection.
-Now we are ready to use such background
-knowledge to design an object detection model:
-single shot multibox detection
-(SSD) :cite:`Liu.Anguelov.Erhan.ea.2016`.
-This model is simple, fast, and widely used.
-Although this is just one of vast amounts of
-object detection models,
-some of the design principles
-and implementation details in this section
-are also applicable to other models.
+在 :numref:`sec_bbox`--:numref:`sec_object-detection-dataset` 中，
+我们介绍了边界框（bounding box）、锚框（anchor box）、
+多尺度目标检测，以及目标检测数据集。
+现在，我们准备好利用这些背景知识
+来设计一个目标检测模型：
+单发多框检测（single shot multibox detection，
+SSD）:cite:`Liu.Anguelov.Erhan.ea.2016`。
+这个模型简单、快速且被广泛使用。
+虽然它只是众多目标检测模型中的一种，
+但本节中的一些设计原则和实现细节
+同样适用于其他模型。
 
 
-## Model
+## 模型
 
-:numref:`fig_ssd` provides an overview of
-the design of single-shot multibox detection.
-This model mainly consists of
-a base network
-followed by
-several multiscale feature map blocks.
-The base network
-is for extracting features from the input image,
-so it can use a deep CNN.
-For example,
-the original single-shot multibox detection paper
-adopts a VGG network truncated before the
-classification layer :cite:`Liu.Anguelov.Erhan.ea.2016`,
-while ResNet has also been commonly used.
-Through our design
-we can make the base network output
-larger feature maps
-so as to generate more anchor boxes
-for detecting smaller objects.
-Subsequently,
-each multiscale feature map block
-reduces (e.g., by half)
-the height and width of the feature maps
-from the previous block,
-and enables each unit
-of the feature maps
-to increase its receptive field on the input image.
-
-
-Recall the design
-of multiscale object detection
-through layerwise representations of images by
-deep neural networks
-in :numref:`sec_multiscale-object-detection`.
-Since
-multiscale feature maps closer to the top of :numref:`fig_ssd`
-are smaller but have larger receptive fields,
-they are suitable for detecting
-fewer but larger objects.
-
-In a nutshell,
-via its base network and several multiscale feature map blocks,
-single-shot multibox detection
-generates a varying number of anchor boxes with different sizes,
-and detects varying-size objects
-by predicting classes and offsets
-of these anchor boxes (thus the bounding boxes);
-this is therefore a multiscale object detection model.
+:numref:`fig_ssd` 概述了
+单发多框检测的设计。
+该模型主要由
+一个基础网络
+和随后的
+若干多尺度特征图块组成。
+基础网络用于
+从输入图像中提取特征，
+因此它可以采用较深的 CNN。
+例如，
+原始的单发多框检测论文
+采用了在分类层之前截断的 VGG
+网络 :cite:`Liu.Anguelov.Erhan.ea.2016`，
+而 ResNet 也被广泛使用。
+通过我们的设计，
+我们可以让基础网络输出
+更大的特征图，
+从而生成更多的锚框
+来检测较小的目标。
+随后，
+每个多尺度特征图块
+将上一个块的
+特征图的高度和宽度
+缩小（例如减半），
+并使特征图的每个单元
+在输入图像上的感受野（receptive field）增大。
 
 
-![As a multiscale object detection model, single-shot multibox detection mainly consists of a base network followed by several multiscale feature map blocks.](../img/ssd.svg)
+回想一下 :numref:`sec_multiscale-object-detection` 中
+通过深度神经网络对图像的分层表示
+进行多尺度目标检测的设计。
+由于 :numref:`fig_ssd` 中
+越靠近顶部的多尺度特征图
+越小但感受野越大，
+因此它们适合检测
+数量较少但较大的目标。
+
+简而言之，
+单发多框检测
+通过其基础网络和若干多尺度特征图块，
+生成数量不等、大小各异的锚框，
+并通过预测这些锚框（进而预测边界框）的类别和偏移量
+来检测大小各异的目标；
+因此这是一个多尺度目标检测模型。
+
+
+![作为多尺度目标检测模型，单发多框检测主要由一个基础网络和随后的若干多尺度特征图块组成。](../img/ssd.svg)
 :label:`fig_ssd`
 
 
-In the following,
-we will describe the implementation details
-of different blocks in :numref:`fig_ssd`. To begin with, we discuss how to implement
-the class and bounding box prediction.
+接下来，
+我们将描述 :numref:`fig_ssd` 中
+不同块的实现细节。首先，我们讨论如何实现
+类别和边界框预测。
 
 
 
-### Class Prediction Layer
+### 类别预测层
 
-Let the number of object classes be $q$.
-Then anchor boxes have $q+1$ classes,
-where class 0 is background.
-At some scale,
-suppose that the height and width of feature maps
-are $h$ and $w$, respectively.
-When $a$ anchor boxes
-are generated with
-each spatial position of these feature maps as their center,
-a total of $hwa$ anchor boxes need to be classified.
-This often makes classification with fully connected layers infeasible due to likely
-heavy parametrization costs.
-Recall how we used channels of
-convolutional layers
-to predict classes in :numref:`sec_nin`.
-Single-shot multibox detection uses the
-same technique to reduce model complexity.
+设目标类别的数量为 $q$。
+那么锚框有 $q+1$ 个类别，
+其中类别 0 是背景。
+在某个尺度上，
+假设特征图的高度和宽度
+分别为 $h$ 和 $w$。
+当以这些特征图的
+每个空间位置为中心
+生成 $a$ 个锚框时，
+总共需要对 $hwa$ 个锚框进行分类。
+由于参数化开销可能很大，
+这往往使得用全连接层进行分类不可行。
+回想一下 :numref:`sec_nin` 中
+我们如何使用卷积层的通道
+来预测类别。
+单发多框检测使用相同的技术
+来降低模型复杂度。
 
-Specifically,
-the class prediction layer uses a convolutional layer
-without altering width or height of feature maps.
-In this way,
-there can be a one-to-one correspondence
-between outputs and inputs
-at the same spatial dimensions (width and height)
-of feature maps.
-More concretely,
-channels of the output feature maps
-at any spatial position ($x$, $y$)
-represent class predictions
-for all the anchor boxes centered on
-($x$, $y$) of the input feature maps.
-To produce valid predictions,
-there must be $a(q+1)$ output channels,
-where for the same spatial position
-the output channel with index $i(q+1) + j$
-represents the prediction of
-the class $j$ ($0 \leq j \leq q$)
-for the anchor box $i$ ($0 \leq i < a$).
+具体而言，
+类别预测层使用一个不改变特征图
+宽度或高度的卷积层。
+这样，
+在特征图的相同空间维度（宽度和高度）上，
+输出与输入可以
+一一对应。
+更具体地说，
+输出特征图中任意空间位置
+($x$, $y$) 处的通道
+表示输入特征图中以
+($x$, $y$) 为中心的所有锚框的
+类别预测。
+为了产生有效的预测，
+必须有 $a(q+1)$ 个输出通道，
+其中在相同空间位置上，
+索引为 $i(q+1) + j$ 的输出通道
+表示锚框 $i$（$0 \leq i < a$）
+的类别 $j$（$0 \leq j \leq q$）的预测。
 
-Below we define such a class prediction layer,
-specifying $a$ and $q$ via arguments `num_anchors` and `num_classes`, respectively.
-This layer uses a $3\times3$ convolutional layer with a
-padding of 1.
-The width and height of the input and output of this
-convolutional layer remain unchanged.
+下面我们定义这样一个类别预测层，
+分别通过参数 `num_anchors` 和 `num_classes` 指定 $a$ 和 $q$。
+该层使用一个填充为 1 的
+$3\times3$ 卷积层。
+该卷积层的输入和输出的
+宽度与高度保持不变。
 
 ```{.python .input #ssd-class-prediction-layer}
 #@tab mxnet
@@ -216,11 +208,11 @@ def cls_predictor(num_anchors, num_classes):
                                kernel_size=3, padding='same')
 ```
 
-### Bounding Box Prediction Layer
+### 边界框预测层
 
-The design of the bounding box prediction layer is similar to that of the class prediction layer.
-The only difference lies in the number of outputs for each anchor box:
-here we need to predict four offsets rather than $q+1$ classes.
+边界框预测层的设计与类别预测层类似。
+唯一的区别在于每个锚框的输出数量：
+这里我们需要预测 4 个偏移量，而不是 $q+1$ 个类别。
 
 ```{.python .input #ssd-bounding-box-prediction-layer}
 #@tab mxnet
@@ -248,48 +240,49 @@ def bbox_predictor(num_anchors):
     return keras.layers.Conv2D(num_anchors * 4, kernel_size=3, padding='same')
 ```
 
-### Concatenating Predictions for Multiple Scales
+### 多尺度下的预测拼接
 
-As we mentioned, single-shot multibox detection
-uses multiscale feature maps to generate anchor boxes and predict their classes and offsets.
-At different scales,
-the shapes of feature maps
-or the numbers of anchor boxes centered on the same unit
-may vary.
-Therefore,
-shapes of the prediction outputs
-at different scales may vary.
+如前所述，单发多框检测
+使用多尺度特征图来生成锚框，
+并预测它们的类别和偏移量。
+在不同尺度上，
+特征图的形状
+或以同一单元为中心的锚框数量
+可能各不相同。
+因此，
+不同尺度上的预测输出的
+形状也可能不同。
 
-In the following example,
-we construct feature maps at two different scales,
-`Y1` and `Y2`,
-for the same minibatch,
-where the height and width of `Y2`
-are half of those of `Y1`.
-Let's take class prediction as an example.
-Suppose that
-5 and 3 anchor boxes
-are generated for every unit in `Y1` and `Y2`, respectively.
-Suppose further that
-the number of object classes is 10.
-For feature maps `Y1` and `Y2`
-the numbers of channels in the class prediction outputs
-are $5\times(10+1)=55$ and $3\times(10+1)=33$, respectively.
+在下面的例子中，
+我们为同一小批量
+构造两个不同尺度的特征图
+`Y1` 和 `Y2`，
+其中 `Y2` 的高度和宽度
+是 `Y1` 的一半。
+我们以类别预测为例。
+假设在 `Y1` 和 `Y2` 中，
+每个单元分别生成
+5 个和 3 个锚框。
+进一步假设
+目标类别的数量为 10。
+对于特征图 `Y1` 和 `Y2`，
+类别预测输出的通道数
+分别为 $5\times(10+1)=55$ 和 $3\times(10+1)=33$。
 
 :begin_tab:`mxnet`
-Either output shape is (batch size, number of channels, height, width).
+两种输出形状都是（批量大小，通道数，高度，宽度）。
 :end_tab:
 
 :begin_tab:`pytorch`
-Either output shape is (batch size, number of channels, height, width).
+两种输出形状都是（批量大小，通道数，高度，宽度）。
 :end_tab:
 
 :begin_tab:`jax`
-Either output shape is (batch size, height, width, number of channels), since NNX convolutions keep the channels last.
+两种输出形状都是（批量大小，高度，宽度，通道数），因为 NNX 卷积采用通道在后的布局。
 :end_tab:
 
 :begin_tab:`tensorflow`
-Either output shape is (batch size, height, width, number of channels), since Keras convolutions keep the channels last.
+两种输出形状都是（批量大小，高度，宽度，通道数），因为 Keras 卷积采用通道在后的布局。
 :end_tab:
 
 ```{.python .input #ssd-concatenating-predictions-for-multiple-scales-1}
@@ -335,38 +328,39 @@ Y2 = forward(tf.zeros((2, 10, 10, 16)), cls_predictor(3, 10))
 Y1.shape, Y2.shape
 ```
 
-As we can see, except for the batch size dimension,
-the other three dimensions all have different sizes.
-To concatenate these two prediction outputs for more efficient computation,
-we will transform these tensors into a more consistent format.
+如上所示，除了批量大小维度之外，
+其余三个维度的尺寸都不同。
+为了将这两个预测输出拼接起来以便更高效地计算，
+我们将把这些张量变换成更统一的格式。
 
-Note that
-the channel dimension holds the predictions for
-anchor boxes with the same center.
+请注意，
+通道维度保存着
+以相同位置为中心的锚框的预测。
 
 :begin_tab:`mxnet`
-We first move this dimension to the innermost.
+我们首先将这个维度移到最内层。
 :end_tab:
 
 :begin_tab:`pytorch`
-We first move this dimension to the innermost.
+我们首先将这个维度移到最内层。
 :end_tab:
 
 :begin_tab:`jax`
-This dimension is already the innermost.
+这个维度已经是最内层了。
 :end_tab:
 
 :begin_tab:`tensorflow`
-This dimension is already the innermost.
+这个维度已经是最内层了。
 :end_tab:
 
-Since the batch size remains the same for different scales,
-we can transform the prediction output
-into a two-dimensional tensor
-with shape (batch size, height $\times$ width $\times$ number of channels).
-Then we can concatenate
-such outputs at different scales
-along dimension 1.
+由于不同尺度的批量大小保持不变，
+我们可以将预测输出
+变换为形状为
+（批量大小，高度 $\times$ 宽度 $\times$ 通道数）
+的二维张量。
+然后我们就可以沿维度 1
+拼接不同尺度上的
+这些输出。
 
 ```{.python .input #ssd-concatenating-predictions-for-multiple-scales-2}
 #@tab mxnet
@@ -407,34 +401,34 @@ def concat_preds(preds):
     return tf.concat([flatten_pred(p) for p in preds], axis=1)
 ```
 
-In this way,
-even though `Y1` and `Y2` have different sizes
-in channels, heights, and widths,
-we can still concatenate these two prediction outputs at two different scales for the same minibatch.
+这样一来，
+尽管 `Y1` 和 `Y2` 在通道、高度和宽度上
+尺寸各不相同，
+我们仍然可以拼接同一小批量在这两个不同尺度上的预测输出。
 
 ```{.python .input #ssd-concatenating-predictions-for-multiple-scales-3}
 concat_preds([Y1, Y2]).shape
 ```
 
-### Downsampling Block
+### 下采样块
 
-In order to detect objects at multiple scales,
-we define the following downsampling block that
-halves the height and width of input feature maps.
-In fact,
-this block applies the design of VGG blocks
-in :numref:`subsec_vgg-blocks`.
-More concretely,
-each downsampling block consists of
-two $3\times3$ convolutional layers with padding of 1
-followed by a $2\times2$ max-pooling layer with stride of 2.
-As we know, $3\times3$ convolutional layers with padding of 1 do not change the shape of feature maps.
-However, the subsequent $2\times2$ max-pooling  reduces the height and width of input feature maps by half.
-For both input and output feature maps of this downsampling block,
-because $1\times 2+(3-1)+(3-1)=6$,
-each unit in the output
-has a $6\times6$ receptive field on the input.
-Therefore, the downsampling block enlarges the receptive field of each unit in its output feature maps.
+为了检测多个尺度上的目标，
+我们定义如下的下采样块，
+它将输入特征图的高度和宽度减半。
+实际上，
+这个块沿用了 :numref:`subsec_vgg-blocks` 中
+VGG 块的设计。
+更具体地说，
+每个下采样块由
+两个填充为 1 的 $3\times3$ 卷积层
+和一个步幅为 2 的 $2\times2$ 最大池化层组成。
+我们知道，填充为 1 的 $3\times3$ 卷积层不会改变特征图的形状。
+但是，随后的 $2\times2$ 最大池化会将输入特征图的高度和宽度减半。
+对于这个下采样块的输入和输出特征图，
+由于 $1\times 2+(3-1)+(3-1)=6$，
+输出中的每个单元
+在输入上都有一个 $6\times6$ 的感受野。
+因此，下采样块扩大了其输出特征图中每个单元的感受野。
 
 ```{.python .input #ssd-downsampling-block-1}
 #@tab mxnet
@@ -499,7 +493,7 @@ def down_sample_blk(num_channels):
     return blk
 ```
 
-In the following example, our constructed downsampling block changes the number of input channels and halves the height and width of the input feature maps.
+在下面的例子中，我们构造的下采样块会改变输入通道的数量，并将输入特征图的高度和宽度减半。
 
 ```{.python .input #ssd-downsampling-block-2}
 #@tab mxnet
@@ -521,15 +515,16 @@ forward(jnp.zeros((2, 20, 20, 3)), DownSampleBlk(3, 10)).shape
 forward(tf.zeros((2, 20, 20, 3)), down_sample_blk(10)).shape
 ```
 
-### Base Network Block
+### 基础网络块
 
-The base network block is used to extract features from input images.
-For simplicity,
-we construct a small base network
-consisting of three downsampling blocks
-that double the number of channels at each block.
-Given a $256\times256$ input image,
-this base network block outputs $32 \times 32$ feature maps ($256/2^3=32$).
+基础网络块用于从输入图像中提取特征。
+为了简单起见，
+我们构造一个由三个下采样块组成的
+小型基础网络，
+每个块将通道数翻倍。
+给定 $256\times256$ 的输入图像，
+这个基础网络块输出 $32 \times 32$ 的特征图
+（$256/2^3=32$）。
 
 ```{.python .input #ssd-base-network-block}
 #@tab mxnet
@@ -582,30 +577,29 @@ def base_net():
 forward(tf.zeros((2, 256, 256, 3)), base_net()).shape
 ```
 
-### The Complete Model
+### 完整的模型
 
 
-The complete
-single shot multibox detection model
-consists of five blocks.
-The feature maps produced by each block
-are used for both
-(i) generating anchor boxes
-and (ii) predicting classes and offsets of these anchor boxes.
-Among these five blocks,
-the first one
-is the base network block,
-the second to the fourth are
-downsampling blocks,
-and the last block
-uses global max-pooling
-to reduce both the height and width to 1.
-Technically,
-the second to the fifth blocks
-are all
-those
-multiscale feature map blocks
-in :numref:`fig_ssd`.
+完整的
+单发多框检测模型
+由五个块组成。
+每个块产生的特征图
+既用于
+(i) 生成锚框，
+也用于 (ii) 预测这些锚框的类别和偏移量。
+在这五个块中，
+第一个块
+是基础网络块，
+第二个到第四个块是
+下采样块，
+最后一个块
+使用全局最大池化
+将高度和宽度都降到 1。
+严格来说，
+第二个到第五个块
+都是 :numref:`fig_ssd` 中的
+那些
+多尺度特征图块。
 
 ```{.python .input #ssd-the-complete-model-1}
 #@tab mxnet
@@ -657,15 +651,13 @@ def get_blk(i):
         return down_sample_blk(128)
 ```
 
-Now we define the forward propagation
-for each block.
-Different from
-in image classification tasks,
-outputs here include
-(i) CNN feature maps `Y`,
-(ii) anchor boxes generated using `Y` at the current scale,
-and (iii) classes and offsets predicted (based on `Y`)
-for these anchor boxes.
+现在我们为每个块定义前向传播。
+与图像分类任务不同，
+这里的输出包括
+(i) CNN 特征图 `Y`，
+(ii) 使用当前尺度下的 `Y` 生成的锚框，
+以及 (iii)（基于 `Y`）为这些锚框
+预测的类别和偏移量。
 
 ```{.python .input #ssd-the-complete-model-2}
 #@tab mxnet
@@ -717,25 +709,22 @@ def blk_forward(X, blk, size, ratio, cls_predictor, bbox_predictor,
     return (Y, anchors, cls_preds, bbox_preds)
 ```
 
-Recall that
-in :numref:`fig_ssd`
-a multiscale feature map block
-that is closer to the top
-is for detecting larger objects;
-thus, it needs to generate larger anchor boxes.
-In the above forward propagation,
-at each multiscale feature map block
-we pass in a list of two scale values
-via the `sizes` argument
-of the invoked `multibox_prior` function (described in :numref:`sec_anchor`).
-In the following,
-the interval between 0.2 and 1.05
-is split evenly
-into five sections to determine the
-smaller scale values at the five blocks: 0.2, 0.37, 0.54, 0.71, and 0.88.
-Then their larger scale values
-are given by
-$\sqrt{0.2 \times 0.37} = 0.272$, $\sqrt{0.37 \times 0.54} = 0.447$, and so on.
+回想 :numref:`fig_ssd` 中
+越靠近顶部的多尺度特征图块
+用于检测越大的目标；
+因此它需要生成更大的锚框。
+在上述前向传播中，
+在每个多尺度特征图块上，
+我们通过所调用的 `multibox_prior` 函数的
+`sizes` 参数（在 :numref:`sec_anchor` 中描述）
+传入一个包含两个尺度值的列表。
+在下文中，
+将 0.2 到 1.05 的区间
+平均分成五份，
+以确定这五个块上较小的尺度值：0.2、0.37、0.54、0.71 和 0.88。
+然后，较大的尺度值
+由
+$\sqrt{0.2 \times 0.37} = 0.272$、$\sqrt{0.37 \times 0.54} = 0.447$ 等给出。
 
 
 
@@ -745,8 +734,6 @@ sizes = [[0.2, 0.272], [0.37, 0.447], [0.54, 0.619], [0.71, 0.79],
 ratios = [[1, 2, 0.5]] * 5
 num_anchors = len(sizes[0]) + len(ratios[0]) - 1
 ```
-
-Now we can define the complete model `TinySSD` as follows.
 
 ```{.python .input #ssd-the-complete-model-4}
 #@tab mxnet
@@ -913,21 +900,21 @@ class TinySSD(keras.Model):
                 'bbox_abs': bbox_abs, 'bbox_total': bbox_total}
 ```
 
-We create a model instance
-and use it to perform forward propagation
-on a minibatch of $256 \times 256$ images `X`.
+我们创建一个模型实例，
+然后用它对一个小批量的 $256 \times 256$ 图像 `X`
+执行前向传播。
 
-As shown earlier in this section,
-the first block outputs $32 \times 32$ feature maps.
-Recall that
-the second to fourth downsampling blocks
-halve the height and width
-and the fifth block uses global pooling.
-Since 4 anchor boxes
-are generated for each unit along spatial dimensions
-of feature maps,
-at all the five scales
-a total of $(32^2 + 16^2 + 8^2 + 4^2 + 1)\times 4 = 5444$ anchor boxes are generated for each image.
+如本节前面所示，
+第一个块输出 $32 \times 32$ 的特征图。
+回想一下，
+第二个到第四个下采样块
+将高度和宽度减半，
+第五个块使用全局池化。
+由于特征图空间维度上的
+每个单元都会生成 4 个锚框，
+在全部五个尺度上，
+每张图像总共生成
+$(32^2 + 16^2 + 8^2 + 4^2 + 1)\times 4 = 5444$ 个锚框。
 
 ```{.python .input #ssd-the-complete-model-5}
 #@tab mxnet
@@ -974,28 +961,28 @@ print('output class preds:', cls_preds.shape)
 print('output bbox preds:', bbox_preds.shape)
 ```
 
-## Training
+## 训练
 
-Now we will explain
-how to train the single shot multibox detection model
-for object detection.
+现在我们将解释
+如何训练用于目标检测的
+单发多框检测模型。
 
 
-### Reading the Dataset and Initializing the Model
+### 读取数据集并初始化模型
 
-To begin with,
-let's read
-the banana detection dataset
-described in :numref:`sec_object-detection-dataset`.
+首先，
+让我们读取 :numref:`sec_object-detection-dataset` 中
+描述的
+香蕉检测数据集。
 
 ```{.python .input #ssd-reading-the-dataset-and-initializing-the-model-1}
 batch_size = 32
 train_iter, _ = d2l.load_data_bananas(batch_size)
 ```
 
-There is only one class in the banana detection dataset. After defining the model,
-we need to initialize its parameters and define
-the optimization algorithm.
+香蕉检测数据集中只有一个类别。定义好模型后，
+我们需要初始化其参数并定义
+优化算法。
 
 ```{.python .input #ssd-reading-the-dataset-and-initializing-the-model-2}
 #@tab mxnet
@@ -1028,32 +1015,29 @@ net.compile(optimizer=keras.optimizers.SGD(learning_rate=0.2,
                                            weight_decay=5e-4))
 ```
 
-### Defining Loss and Evaluation Functions
+### 定义损失函数和评价函数
 
-Object detection has two types of losses.
-The first loss concerns classes of anchor boxes:
-its computation
-can simply reuse
-the cross-entropy loss function
-that we used for image classification.
-The second loss
-concerns offsets of positive (non-background) anchor boxes:
-this is a regression problem.
-For this regression problem,
-however,
-here we do not use the squared loss
-described in :numref:`subsec_normal_distribution_and_squared_loss`.
-Instead,
-we use the $\ell_1$ norm loss,
-the absolute value of the difference between
-the prediction and the ground-truth.
-The mask variable `bbox_masks` filters out
-negative anchor boxes and illegal (padded)
-anchor boxes in the loss calculation.
-In the end, we sum up
-the anchor box class loss
-and the anchor box offset loss
-to obtain the loss function for the model.
+目标检测有两种类型的损失。
+第一种损失涉及锚框的类别：
+其计算可以直接复用我们用于图像分类的
+交叉熵损失函数。
+第二种损失
+涉及正类（非背景）锚框的偏移量：
+这是一个回归问题。
+不过对于这个回归问题，
+这里我们不使用
+:numref:`subsec_normal_distribution_and_squared_loss` 中描述的
+平方损失。
+相反，
+我们使用 $\ell_1$ 范数损失，
+即预测值与真实值之间
+差值的绝对值。
+掩码变量 `bbox_masks` 在损失计算中
+过滤掉负类锚框和非法（填充）锚框。
+最后，我们将
+锚框类别损失
+与锚框偏移量损失相加，
+得到模型的损失函数。
 
 ```{.python .input #ssd-defining-loss-and-evaluation-functions-1}
 #@tab mxnet
@@ -1116,13 +1100,13 @@ def calc_loss(cls_preds, cls_labels, bbox_preds, bbox_labels, bbox_masks):
     return cls + bbox
 ```
 
-We can use accuracy to evaluate the classification results.
-Due to the used $\ell_1$ norm loss for the offsets,
-we use the *mean absolute error* to evaluate the
-predicted bounding boxes.
-These prediction results are obtained
-from the generated anchor boxes and the
-predicted offsets for them.
+我们可以使用准确率来评价分类结果。
+由于偏移量使用了 $\ell_1$ 范数损失，
+我们使用*平均绝对误差*来评价
+预测的边界框。
+这些预测结果
+是根据生成的锚框
+以及为它们预测的偏移量得到的。
 
 ```{.python .input #ssd-defining-loss-and-evaluation-functions-2}
 #@tab mxnet
@@ -1174,18 +1158,18 @@ def bbox_eval(bbox_preds, bbox_labels, bbox_masks):
         tf.abs((bbox_labels - bbox_preds) * bbox_masks)))
 ```
 
-### Training the Model
+### 训练模型
 
-When training the model,
-we need to generate multiscale anchor boxes (`anchors`)
-and predict their classes (`cls_preds`) and offsets (`bbox_preds`) in the forward propagation.
-Then we label the classes (`cls_labels`) and offsets (`bbox_labels`) of such generated anchor boxes
-based on the label information `Y`.
-Finally, we calculate the loss function
-using the predicted and labeled values
-of the classes and offsets.
-For concise implementations,
-evaluation of the test dataset is omitted here.
+在训练模型时，
+我们需要在前向传播中生成多尺度锚框（`anchors`），
+并预测它们的类别（`cls_preds`）和偏移量（`bbox_preds`）。
+然后，我们基于标签信息 `Y`
+为这样生成的锚框标注类别（`cls_labels`）和偏移量（`bbox_labels`）。
+最后，我们用类别和偏移量的
+预测值与标注值
+来计算损失函数。
+为了简洁起见，
+这里省略了对测试数据集的评价。
 
 ```{.python .input #ssd-training-the-model}
 #@tab mxnet
@@ -1371,16 +1355,14 @@ print(f'class err {cls_err:.2e}, bbox mae {bbox_mae:.2e}')
 print(f'{len(train_iter) * batch_size / timer.stop():.1f} examples/sec')
 ```
 
-## Prediction
+## 预测
 
-During prediction,
-the goal is to detect all the objects of interest
-on the image.
-Below
-we read and resize a test image,
-converting it to
-a four-dimensional tensor that is
-required by convolutional layers.
+在预测阶段，
+目标是检测图像上所有感兴趣的目标。
+下面
+我们读取并缩放一幅测试图像，
+将其转换为
+卷积层所需的四维张量。
 
 ```{.python .input #ssd-prediction-1}
 #@tab mxnet
@@ -1413,12 +1395,11 @@ img = np.array(img_pil)
 X = tf.expand_dims(tf.cast(img, tf.float32), axis=0)
 ```
 
-Using the `multibox_detection` function below,
-the predicted bounding boxes
-are obtained
-from the anchor boxes and their predicted offsets.
-Then non-maximum suppression is used
-to remove similar predicted bounding boxes.
+使用下面的 `multibox_detection` 函数，
+可以根据锚框及其预测的偏移量
+得到预测的边界框。
+然后使用非极大值抑制（non-maximum suppression）
+来移除相似的预测边界框。
 
 ```{.python .input #ssd-prediction-2}
 #@tab mxnet
@@ -1473,10 +1454,9 @@ def predict(X):
 output = predict(X)
 ```
 
-Finally, we display
-all the predicted bounding boxes with
-confidence 0.9 or above
-as output.
+最后，我们显示
+所有置信度不低于 0.9 的
+预测边界框作为输出。
 
 ```{.python .input #ssd-prediction-3}
 #@tab mxnet
@@ -1542,16 +1522,16 @@ def display(img, output, threshold):
 display(img, output, threshold=0.9)
 ```
 
-## Summary
+## 小结
 
-* Single shot multibox detection is a multiscale object detection model. Via its base network and several multiscale feature map blocks, single-shot multibox detection generates a varying number of anchor boxes with different sizes, and detects varying-size objects by predicting classes and offsets of these anchor boxes (thus the bounding boxes).
-* When training the single-shot multibox detection model, the loss function is calculated based on the predicted and labeled values of the anchor box classes and offsets.
+* 单发多框检测是一种多尺度目标检测模型。它通过基础网络和若干多尺度特征图块，生成数量不等、大小各异的锚框，并通过预测这些锚框（进而预测边界框）的类别和偏移量来检测大小各异的目标。
+* 训练单发多框检测模型时，损失函数根据锚框类别和偏移量的预测值与标注值来计算。
 
 
 
-## Exercises
+## 练习
 
-1. Can you improve the single-shot multibox detection by improving the loss function? For example, replace $\ell_1$ norm loss with smooth $\ell_1$ norm loss for the predicted offsets. This loss function uses a square function around zero for smoothness, which is controlled by the hyperparameter $\sigma$:
+1. 你能否通过改进损失函数来改进单发多框检测？例如，将预测偏移量的 $\ell_1$ 范数损失替换为 smooth $\ell_1$ 范数损失。该损失函数在零点附近使用平方函数以保持平滑，平滑程度由超参数 $\sigma$ 控制：
 
 $$
 f(x) =
@@ -1561,7 +1541,7 @@ f(x) =
     \end{cases}
 $$
 
-When $\sigma$ is very large, this loss is similar to the $\ell_1$ norm loss. When its value is smaller, the loss function is smoother.
+当 $\sigma$ 很大时，该损失类似于 $\ell_1$ 范数损失。当它的值较小时，损失函数更加平滑。
 
 ```{.python .input #ssd-exercises-1}
 #@tab mxnet
@@ -1639,18 +1619,17 @@ for l, s in zip(lines, sigmas):
 d2l.plt.legend();
 ```
 
-Besides, in the experiment we used cross-entropy loss for class prediction:
-denoting by $p_j$ the predicted probability for the ground-truth class $j$, the cross-entropy loss is $-\log p_j$. We can also use the focal loss
-:cite:`Lin.Goyal.Girshick.ea.2017`: given hyperparameters $\gamma > 0$
-and $\alpha > 0$, this loss is defined as:
+此外，在实验中我们对类别预测使用了交叉熵损失：
+记 $p_j$ 为真实类别 $j$ 的预测概率，则交叉熵损失为 $-\log p_j$。我们也可以使用焦点损失（focal loss）
+:cite:`Lin.Goyal.Girshick.ea.2017`：给定超参数 $\gamma > 0$
+和 $\alpha > 0$，该损失定义为：
 
 $$ - \alpha (1-p_j)^{\gamma} \log p_j.$$
 
-As we can see, increasing $\gamma$
-can effectively reduce the relative loss
-for well-classified examples (e.g., $p_j > 0.5$)
-so the training
-can focus more on those difficult examples that are misclassified.
+可以看到，增大 $\gamma$
+可以有效降低分类良好的样本
+（例如 $p_j > 0.5$）的相对损失，
+从而使训练更加专注于那些被误分类的困难样本。
 
 ```{.python .input #ssd-exercises-2}
 #@tab mxnet
@@ -1697,67 +1676,66 @@ for l, gamma in zip(lines, [0, 1, 5]):
 d2l.plt.legend();
 ```
 
-2. Due to space limitations, we have omitted some implementation details of the single shot multibox detection model in this section. Can you further improve the model in the following aspects:
-    1. When an object is much smaller compared with the image, the model could resize the input image bigger.
-    1. There are typically a vast number of negative anchor boxes. To make the class distribution more balanced, we could downsample negative anchor boxes.
-    1. In the loss function, assign different weight hyperparameters to the class loss and the offset loss.
-    1. Use other methods to evaluate the object detection model, such as those in the single shot multibox detection paper :cite:`Liu.Anguelov.Erhan.ea.2016`.
-1. Apply `d2l.multibox_target` to the anchors returned by `net` and to one minibatch of labels from `train_iter`, and count the positive (non-background) anchors of each image. What fraction of the 5444 anchors is positive? Compute the class error of a trivial model that labels every anchor as background, and compare it with the class error printed after training. What does the comparison say about class error as a measure of detection quality?
-1. The text shows that one downsampling block gives each output unit a $6 \times 6$ receptive field. Extend the calculation to `TinySSD` with a $256 \times 256$ input, where `blk_0` consists of three downsampling blocks. A layer with kernel size $k$ and stride $s$ enlarges the receptive field by $k-1$ times the accumulated stride $j$ of its input and multiplies $j$ by $s$. For the outputs of `blk_0` to `blk_3`, compute the stride $j$ in input pixels and the receptive field of one unit of the $3 \times 3$ prediction layers applied to them. Compare each receptive field with the anchor sizes at that scale ($256$ times the entries of `sizes`). At which scales is the receptive field smaller than the largest anchor it has to classify? Why does `blk_4` need no such calculation?
-1. The training loop omits evaluation. `d2l.load_data_bananas` also returns an iterator over the 100 validation images, each of which contains one banana. For each validation image, take the box with the highest confidence among the outputs of `predict` and compute its IoU with the ground-truth box using `d2l.box_iou`. Report the mean IoU and the fraction of images whose IoU is at least 0.5, and draw the three images with the lowest IoU together with both boxes. What do these failures have in common?
+2. 由于篇幅限制，本节省略了单发多框检测模型的一些实现细节。你能否在以下几个方面进一步改进模型：
+    1. 当目标相对于图像小得多时，模型可以将输入图像放大。
+    1. 通常存在大量的负类锚框。为了使类别分布更加均衡，可以对负类锚框进行下采样。
+    1. 在损失函数中，为类别损失和偏移量损失分配不同的权重超参数。
+    1. 使用其他方法来评价目标检测模型，例如单发多框检测论文 :cite:`Liu.Anguelov.Erhan.ea.2016` 中的方法。
+1. 将 `d2l.multibox_target` 应用于 `net` 返回的锚框以及来自 `train_iter` 的一个小批量标签，并统计每张图像中正类（非背景）锚框的数量。在 5444 个锚框中，正类锚框占多少比例？计算一个把每个锚框都标为背景的平凡模型的类别误差，并将其与训练后打印的类别误差进行比较。这一比较对"类别误差作为检测质量度量"有何启示？
+1. 正文指出，一个下采样块使每个输出单元拥有 $6 \times 6$ 的感受野。请将这一计算扩展到输入为 $256 \times 256$ 的 `TinySSD`，其中 `blk_0` 由三个下采样块组成。一个卷积核大小为 $k$、步幅为 $s$ 的层会使感受野增大 $k-1$ 倍的其输入的累积步幅 $j$，并将 $j$ 乘以 $s$。对于 `blk_0` 到 `blk_3` 的输出，计算以输入像素为单位的步幅 $j$，以及施加于其上的 $3 \times 3$ 预测层中单个单元的感受野。将每个感受野与该尺度下的锚框大小（`sizes` 中的条目乘以 $256$）进行比较。在哪些尺度上，感受野小于它必须分类的最大锚框？为什么 `blk_4` 无需进行这样的计算？
+1. 训练循环省略了评价环节。`d2l.load_data_bananas` 还会返回一个针对 100 张验证图像的迭代器，每张图像各含一根香蕉。对每张验证图像，取 `predict` 输出中置信度最高的框，并用 `d2l.box_iou` 计算它与真实框的 IoU。报告平均 IoU 以及 IoU 不低于 0.5 的图像比例，并绘出 IoU 最低的三幅图像及其两个框。这些失败案例有什么共同点？
 
 
 
 :begin_tab:`mxnet`
-[Discussions](https://d2l.discourse.group/t/373)
+[讨论区](https://d2l.discourse.group/t/373)
 :end_tab:
 
 :begin_tab:`pytorch`
-[Discussions](https://d2l.discourse.group/t/1604)
+[讨论区](https://d2l.discourse.group/t/1604)
 :end_tab:
 
 :begin_tab:`jax`
-[Discussions](https://d2l.discourse.group/t/1604)
+[讨论区](https://d2l.discourse.group/t/1604)
 :end_tab:
 
 :begin_tab:`tensorflow`
-[Discussions](https://d2l.discourse.group/t/1604)
+[讨论区](https://d2l.discourse.group/t/1604)
 :end_tab:
 
 <!-- slides -->
 
-::: {.slide title="Single Shot Detection"}
-**Single Shot MultiBox Detector** (Liu et al., 2016) is the
-prototype single-stage detector. One forward pass produces
-class scores and box offsets for every anchor at every
-scale; NMS keeps the survivors.
+::: {.slide title="单发检测（Single Shot Detection）"}
+**单发多框检测器（Single Shot MultiBox Detector）**（Liu 等，2016）是
+单阶段检测器的原型。一次前向传播即可为每个尺度上的每个锚框
+产生类别分数和框偏移量；NMS 保留幸存者。
 
-The architecture: a CNN trunk, then a *pyramid* of feature
-maps at decreasing resolutions. Each level has its own pair
-of 1×1-style heads — one for class scores, one for box
-offsets. Predictions from all levels are concatenated.
+其架构是：一个 CNN 主干，然后是分辨率递减的特征图
+*金字塔*。每一层都有自己的一对 1×1 风格的预测头——
+一个用于类别分数，一个用于框偏移量。所有层级的预测
+会被拼接起来。
 
-![SSD = base network + several multiscale feature blocks; each block has its own anchor predictor.](../img/ssd.svg){width=68%}
+![SSD = 基础网络 + 若干多尺度特征块；每个块有自己的锚框预测器。](../img/ssd.svg){width=68%}
 :::
 
-::: {.slide title="Scaling to objects in images"}
-Objects appear at different pixel sizes. SSD handles this by
-predicting from several feature maps at once:
+::: {.slide title="适配图像中的不同目标尺寸"}
+目标以不同的像素尺寸出现。SSD 通过同时从多张特征图
+预测来应对这一点：
 
-- early maps: many spatial cells, small receptive fields,
-  small anchor boxes;
-- deeper maps: fewer spatial cells, larger receptive fields,
-  larger anchor boxes.
+- 浅层特征图：空间单元多、感受野小、
+  锚框小；
+- 深层特征图：空间单元少、感受野大、
+  锚框大。
 
-The model does not resize every candidate region. It learns
-classification and offset heads at each scale, then pools all
-anchors into one detection set before NMS.
+模型不会缩放每个候选区域。它在每个尺度上学习
+分类头和偏移量头，然后把所有锚框汇集成
+一个检测集合，再做 NMS。
 :::
 
-::: {.slide title="Class and box prediction heads"}
-For a feature map with $a$ anchors per pixel and $q$
-classes, the class head is a 3×3 conv with $a(q+1)$ output
-channels; the box head outputs $4a$:
+::: {.slide title="类别与框预测头"}
+对于每像素 $a$ 个锚框、$q$ 个类别的特征图，
+类别预测头是一个有 $a(q+1)$ 个输出通道的 3×3 卷积；
+框预测头输出 $4a$ 个值：
 
 @ssd-class-prediction-layer
 @ssd-class-prediction-layer-2
@@ -1767,14 +1745,14 @@ channels; the box head outputs $4a$:
 @ssd-bounding-box-prediction-layer
 :::
 
-::: {.slide title="Concatenating across scales"}
-Two levels give predictions of different shapes:
+::: {.slide title="跨尺度拼接"}
+两个层级给出的预测形状不同：
 
 @ssd-concatenating-predictions-for-multiple-scales-1
 :::
 
-::: {.slide title="Concatenating across scales (cont.)"}
-Flatten each level's predictions and concatenate them into one tensor:
+::: {.slide title="跨尺度拼接（续）"}
+将每个层级的预测展平并拼接成一个张量：
 
 @ssd-concatenating-predictions-for-multiple-scales-2
 
@@ -1783,9 +1761,9 @@ Flatten each level's predictions and concatenate them into one tensor:
 @ssd-concatenating-predictions-for-multiple-scales-3
 :::
 
-::: {.slide title="Downsampling block" except="jax"}
-Halves the feature map resolution between scales — two
-3×3 conv-BN-ReLU layers + 2×2 max pool:
+::: {.slide title="下采样块" except="jax"}
+在尺度之间将特征图分辨率减半——
+两个 3×3 卷积-BN-ReLU 层 + 2×2 最大池化：
 
 @ssd-downsampling-block-1
 
@@ -1794,15 +1772,15 @@ Halves the feature map resolution between scales — two
 @ssd-downsampling-block-2
 :::
 
-::: {.slide title="Downsampling block" only="jax"}
-Two 3×3 conv-BN-ReLU layers + 2×2 max pool halve the resolution:
+::: {.slide title="下采样块" only="jax"}
+两个 3×3 卷积-BN-ReLU 层 + 2×2 最大池化将分辨率减半：
 
 @-ssd-downsampling-block-1[1-13]
 :::
 
-::: {.slide title="Downsampling block (cont.)" only="jax"}
-The forward pass runs the layers and then pools; the shape check
-shows the halved resolution:
+::: {.slide title="下采样块（续）" only="jax"}
+前向传播先依次通过各层，然后池化；形状检查
+显示了减半后的分辨率：
 
 @-ssd-downsampling-block-1[15-19]
 
@@ -1811,65 +1789,64 @@ shows the halved resolution:
 @ssd-downsampling-block-2
 :::
 
-::: {.slide title="Base network"}
-A small CNN that takes the input image down to the first
-useful resolution:
+::: {.slide title="基础网络"}
+一个小型 CNN，将输入图像降到第一个
+可用的分辨率：
 
 @ssd-base-network-block
 :::
 
-::: {.slide title="Five-block pyramid"}
-Each level of the pyramid exposes its feature map for anchor prediction:
+::: {.slide title="五块金字塔"}
+金字塔的每一层都将其特征图暴露出来用于锚框预测：
 
 @ssd-the-complete-model-1
 :::
 
-::: {.slide title="Five-block pyramid (cont.)"}
-Each block's forward pass returns its feature map, its anchors, and
-both sets of predictions:
+::: {.slide title="五块金字塔（续）"}
+每个块的前向传播返回其特征图、锚框以及
+两组预测：
 
 @ssd-the-complete-model-2
 :::
 
-::: {.slide title="Per-level scales"}
-Bigger anchor scales at deeper levels (small feature map →
-large receptive field → large anchors):
+::: {.slide title="逐层尺度"}
+越深的层级使用越大的锚框尺度（特征图小 →
+感受野大 → 锚框大）：
 
-- five feature levels use progressively larger anchors;
-- each level predicts class logits and box offsets;
-- predictions are concatenated across levels before loss or
-  decoding.
+- 五个特征层级使用逐步增大的锚框；
+- 每个层级预测类别 logits 和框偏移量；
+- 在计算损失或解码之前，各层级的预测先被拼接起来。
 
 @!ssd-the-complete-model-3
 :::
 
-::: {.slide title="TinySSD model"}
-The full model is a feature pyramid plus two lightweight heads
-per level:
+::: {.slide title="TinySSD 模型"}
+完整模型是一个特征金字塔，外加每层级两个轻量级
+预测头：
 
 $$
 \text{image} \rightarrow
 \{(\text{anchors}_\ell, \text{class}_\ell, \text{box}_\ell)\}_{\ell=1}^{5}.
 $$
 
-Showing the whole class definition on a slide hides the idea; the
-important contract is the output shape and anchor ordering. Every
-anchor needs one class vector and one four-number offset vector.
+在幻灯片上展示整个类定义会掩盖思想；重要的
+是输出形状和锚框顺序这一约定。每个锚框都需要
+一个类别向量和一个四分量的偏移量向量。
 :::
 
-::: {.slide title="TinySSD output shapes"}
-For a $256 \times 256$ image, the five feature maps create
-$(32^2 + 16^2 + 8^2 + 4^2 + 1) \times 4 = 5444$ anchors.
-With one foreground class, expect:
+::: {.slide title="TinySSD 输出形状"}
+对于 $256 \times 256$ 的图像，五张特征图共产生
+$(32^2 + 16^2 + 8^2 + 4^2 + 1) \times 4 = 5444$ 个锚框。
+只有一个前景类时，预期：
 
-- anchors: `(batch, 5444, 4)`;
-- class logits: `(batch, 5444, 2)` for background/banana;
-- offsets: `(batch, 5444 * 4)`.
+- 锚框：`(batch, 5444, 4)`；
+- 类别 logits：`(batch, 5444, 2)`，对应背景/香蕉；
+- 偏移量：`(batch, 5444 * 4)`。
 
 @!ssd-the-complete-model-5
 :::
 
-::: {.slide title="Loading data + init"}
+::: {.slide title="加载数据与初始化"}
 @ssd-reading-the-dataset-and-initializing-the-model-1
 
 . . .
@@ -1877,12 +1854,12 @@ With one foreground class, expect:
 @ssd-reading-the-dataset-and-initializing-the-model-2
 :::
 
-::: {.slide title="Multi-task loss"}
-Two loss terms:
+::: {.slide title="多任务损失"}
+两个损失项：
 
-- **Classification** — cross-entropy over class scores.
-- **Localization** — $L_1$ on box offsets, computed only
-  on positive anchors (ignore the rest).
+- **分类** — 类别分数上的交叉熵。
+- **定位** — 框偏移量上的 $L_1$，只对
+  正类锚框计算（忽略其余）。
 
 $$
 \mathcal{L}
@@ -1891,62 +1868,62 @@ $$
   \lVert \hat{\mathbf{t}}_i - \mathbf{t}_i\rVert_1,
 $$
 
-where $m_i=1$ only for anchors matched to an object.
+其中 $m_i=1$ 仅对与目标匹配的锚框成立。
 :::
 
-::: {.slide title="Multi-task loss (cont.)"}
-Per-anchor cross-entropy plus the masked $L_1$ offset loss,
-each averaged per example:
+::: {.slide title="多任务损失（续）"}
+逐锚框交叉熵加上掩码的 $L_1$ 偏移量损失，
+各自按样本取平均：
 
 @ssd-defining-loss-and-evaluation-functions-1
 :::
 
-::: {.slide title="Evaluation metrics"}
-Two quantities to monitor: the number of correct class
-predictions and the masked absolute offset error:
+::: {.slide title="评价指标"}
+需要监测的两个量：类别预测正确的数量
+和掩码后的偏移量绝对误差：
 
 @ssd-defining-loss-and-evaluation-functions-2
 :::
 
-::: {.slide title="Training" except="jax,tensorflow"}
-Standard SGD loop with two evaluation metrics: class error and
-box mean absolute error.
+::: {.slide title="训练" except="jax,tensorflow"}
+标准的 SGD 循环，配两个评价指标：类别误差
+和框平均绝对误差。
 
 @-ssd-training-the-model
 :::
 
-::: {.slide title="Training: One Step" only="jax"}
-Standard SGD loop with two evaluation metrics: class error and
-box mean absolute error.
+::: {.slide title="训练：单步" only="jax"}
+标准的 SGD 循环，配两个评价指标：类别误差
+和框平均绝对误差。
 
 @-ssd-training-the-model[1-21]
 :::
 
-::: {.slide title="Training: The Epoch Loop" only="jax"}
+::: {.slide title="训练：epoch 循环" only="jax"}
 @-ssd-training-the-model[23-]
 :::
 
-::: {.slide title="Training: One Step" only="tensorflow"}
-Standard SGD loop with two evaluation metrics: class error and
-box mean absolute error.
+::: {.slide title="训练：单步" only="tensorflow"}
+标准的 SGD 循环，配两个评价指标：类别误差
+和框平均绝对误差。
 
 @-ssd-training-the-model[1-32]
 :::
 
-::: {.slide title="Training: The Epoch Loop" only="tensorflow"}
+::: {.slide title="训练：epoch 循环" only="tensorflow"}
 @-ssd-training-the-model[33-]
 :::
 
-::: {.slide title="Training (result)"}
-Read the two curves together: class error is dominated by the many
-background anchors, while box error only counts matched positive anchors.
+::: {.slide title="训练（结果）"}
+把两条曲线放在一起看：类别误差被大量的
+背景锚框主导，而框误差只统计匹配上的正类锚框。
 
 @!ssd-training-the-model
 :::
 
-::: {.slide title="Inference"}
-Forward pass → anchors + class scores + offsets → invert
-offsets → NMS → keep boxes above a confidence threshold:
+::: {.slide title="推理"}
+前向传播 → 锚框 + 类别分数 + 偏移量 → 逆变换
+偏移量 → NMS → 保留高于置信度阈值的框：
 
 @ssd-prediction-1
 
@@ -1955,23 +1932,23 @@ offsets → NMS → keep boxes above a confidence threshold:
 @ssd-prediction-2
 :::
 
-::: {.slide title="Detect bananas"}
-Visualize all predictions with confidence ≥ 0.9. The useful
-thing to notice is not the raw tensor length, but whether
-NMS leaves one tight high-confidence box per banana:
+::: {.slide title="检测香蕉"}
+将置信度 ≥ 0.9 的所有预测可视化。值得注意的
+不是原始张量长度，而是 NMS 是否为每根香蕉
+留下一个紧凑的高置信度框：
 
 @-ssd-prediction-3
 :::
 
-::: {.slide title="Detect bananas (result)"}
+::: {.slide title="检测香蕉（结果）"}
 @!ssd-prediction-3
 :::
 
-::: {.slide title="Exercise: smooth L1 loss" except="mxnet"}
+::: {.slide title="练习：smooth L1 损失" except="mxnet"}
 ::: {.cols .vc}
 ::: {.col}
-Smooth $L_1$ is quadratic near zero and linear beyond; $\sigma$
-sets the width of the quadratic zone:
+Smooth $L_1$ 在零点附近是二次的，之外是线性的；
+$\sigma$ 决定二次区的宽度：
 
 @-ssd-exercises-1
 :::
@@ -1982,29 +1959,31 @@ sets the width of the quadratic zone:
 :::
 :::
 
-::: {.slide title="Exercise: smooth L1 loss" only="mxnet"}
-Smooth $L_1$ is quadratic near zero and linear beyond; $\sigma$
-sets the width of the quadratic zone:
+::: {.slide title="练习：smooth L1 损失" only="mxnet"}
+Smooth $L_1$ 在零点附近是二次的，之外是线性的；
+$\sigma$ 决定二次区的宽度：
 
 @ssd-exercises-1
 :::
 
-::: {.slide title="Exercise: focal loss"}
-Focal loss $-(1-p)^\gamma \log p$ down-weights examples that are
-already classified well:
+::: {.slide title="练习：焦点损失"}
+焦点损失 $-(1-p)^\gamma \log p$ 会降低已被
+良好分类的样本的权重：
 
 @ssd-exercises-2
 :::
 
-::: {.slide title="Recap"}
-- SSD = base CNN + multiscale feature pyramid +
-  per-level class & offset heads.
-- One forward pass → all anchor predictions; NMS at the
-  end. No region proposal step.
-- Loss = class cross-entropy + offset $L_1$, only on
-  positive anchors.
-- SSD and RetinaNet are anchor-based dense single-stage
-  detectors. YOLO is a related single-stage family, while
-  modern anchor-free detectors remove explicit anchors but
-  keep dense classification/localization over feature maps.
+::: {.slide title="回顾"}
+- SSD = 基础 CNN + 多尺度特征金字塔 +
+  逐层级的类别与偏移量头。
+- 一次前向传播 → 所有锚框的预测；最后做
+  NMS。没有区域提议步骤。
+- 损失 = 类别交叉熵 + 偏移量 $L_1$，只对
+  正类锚框计算。
+- SSD 和 RetinaNet 是基于锚框的密集单阶段
+  检测器。YOLO 是相关的单阶段家族，而现代的
+  无锚框（anchor-free）检测器去掉了显式锚框，
+  但仍保留特征图上的密集分类/定位。
 :::
+
+现在我们可以如下定义完整的模型 `TinySSD`。

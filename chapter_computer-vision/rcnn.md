@@ -1,136 +1,56 @@
-# Region-based CNNs (R-CNNs)
+# 基于区域的卷积神经网络（Region-based CNN，R-CNN）
 :label:`sec_rcnn`
 
-Besides single shot multibox detection
-described in :numref:`sec_ssd`,
-region-based CNNs or regions with CNN features (R-CNNs)
-are also among many pioneering
-approaches of
-applying
-deep learning to object detection
-:cite:`Girshick.Donahue.Darrell.ea.2014`.
-In this section, we will introduce
-the R-CNN and its series of improvements: the fast R-CNN
-:cite:`Girshick.2015`, the faster R-CNN :cite:`Ren.He.Girshick.ea.2015`, and the mask R-CNN
-:cite:`He.Gkioxari.Dollar.ea.2017`.
-Due to limited space, we will only
-focus on the design of these models.
+除了 :numref:`sec_ssd` 中描述的单发多框检测（single shot multibox detection）之外，基于区域的卷积神经网络（region-based CNN）或称基于 CNN 特征的区域（regions with CNN features, R-CNN），也是将深度学习应用于目标检测的众多开创性方法之一 :cite:`Girshick.Donahue.Darrell.ea.2014`。本节将介绍 R-CNN 及其一系列改进：Fast R-CNN :cite:`Girshick.2015`、Faster R-CNN :cite:`Ren.He.Girshick.ea.2015` 以及 Mask R-CNN :cite:`He.Gkioxari.Dollar.ea.2017`。由于篇幅有限，我们只关注这些模型的设计。
 
 
 
-## R-CNNs
+## R-CNN（区域卷积神经网络）
 
 
-The *R-CNN* first extracts
-many (e.g., 2000) *region proposals*
-from the input image
-(e.g., anchor boxes can also be considered
-as region proposals),
-labeling their classes and bounding boxes (e.g., offsets).
-:cite:`Girshick.Donahue.Darrell.ea.2014`
-Then a CNN is used to
-perform forward propagation on each region proposal
-to extract its features.
-Next, features of each region proposal
-are used for
-predicting the class and bounding box
-of this region proposal.
+*R-CNN* 首先从输入图像中提取许多（例如 2000 个）*区域提议*（region proposal）（例如，锚框也可以被视为区域提议），并为它们标注类别和边界框（例如偏移量） :cite:`Girshick.Donahue.Darrell.ea.2014`。然后，用 CNN 对每个区域提议执行前向传播以提取其特征。接着，用每个区域提议的特征来预测该区域提议的类别和边界框。
 
 
-![The R-CNN model.](../img/r-cnn.svg)
+![R-CNN 模型。](../img/r-cnn.svg)
 :label:`fig_r-cnn`
 
-:numref:`fig_r-cnn` shows the R-CNN model. More concretely, the R-CNN consists of the following four steps:
+:numref:`fig_r-cnn` 展示了 R-CNN 模型。具体而言，R-CNN 由以下四个步骤组成：
 
-1. Perform *selective search* to extract multiple high-quality region proposals on the input image :cite:`Uijlings.Van-De-Sande.Gevers.ea.2013`. These proposed regions are usually selected at multiple scales with different shapes and sizes. Each region proposal will be labeled with a class and a ground-truth bounding box.
-1. Choose a pretrained CNN and truncate it before the output layer. Resize each region proposal to the input size required by the network, and output the extracted features for the region proposal through forward propagation.
-1. Take the extracted features and labeled class of each region proposal as an example. Train multiple support vector machines to classify objects, where each support vector machine individually determines whether the example contains a specific class.
-1. Take the extracted features and labeled bounding box of each region proposal as an example. Train a linear regression model to predict the ground-truth bounding box.
+1. 在输入图像上执行*选择性搜索*（selective search），提取多个高质量的区域提议 :cite:`Uijlings.Van-De-Sande.Gevers.ea.2013`。这些提议的区域通常在多个尺度下选取，具有不同的形状和大小。每个区域提议都将被标注一个类别和一个真实边界框。
+1. 选择一个预训练的 CNN，并在其输出层之前将其截断。将每个区域提议调整为网络所需的输入尺寸，通过前向传播输出该区域提议提取的特征。
+1. 将每个区域提议的提取特征和标注类别作为一个样本，训练多个支持向量机来对目标进行分类，其中每个支持向量机单独判断该样本是否包含某个特定类别。
+1. 将每个区域提议的提取特征和标注边界框作为一个样本，训练一个线性回归模型来预测真实边界框。
 
 
-Although the R-CNN model uses pretrained CNNs to effectively extract image features,
-it is slow.
-Imagine that we select
-thousands of region proposals from a single input image:
-this requires thousands of
-CNN forward propagations to perform object detection.
-This massive
-computing load makes it infeasible to
-widely use R-CNNs in real-world applications.
+尽管 R-CNN 模型使用预训练的 CNN 有效地提取了图像特征，但它的速度很慢。想象一下，我们从单个输入图像中选取数千个区域提议：这需要数千次 CNN 前向传播才能执行目标检测。如此巨大的计算量使得 R-CNN 难以在真实应用中被广泛使用。
 
-## Fast R-CNN
+## Fast R-CNN（快速 R-CNN）
 
-The main performance bottleneck of
-an R-CNN lies in
-the independent CNN forward propagation
-for each region proposal,
-without sharing computation.
-Since these regions usually have
-overlaps,
-independent feature extractions lead to
-much repeated computation.
-One of the major improvements of
-the *fast R-CNN* from the
-R-CNN is that
-the CNN forward propagation
-is only performed on
-the entire image :cite:`Girshick.2015`.
+R-CNN 的主要性能瓶颈在于对每个区域提议独立进行 CNN 前向传播，而没有共享计算。由于这些区域通常存在重叠，独立的特征提取导致了大量的重复计算。*Fast R-CNN* 相对于 R-CNN 的主要改进之一是，CNN 前向传播只在整张图像上执行一次 :cite:`Girshick.2015`。
 
-![The fast R-CNN model.](../img/fast-rcnn.svg)
+![Fast R-CNN 模型。](../img/fast-rcnn.svg)
 :label:`fig_fast_r-cnn`
 
-:numref:`fig_fast_r-cnn` describes the fast R-CNN model. Its major computations are as follows:
+:numref:`fig_fast_r-cnn` 描述了 Fast R-CNN 模型。它的主要计算如下：
 
 
-1. Compared with the R-CNN, in the fast R-CNN the input of the CNN for feature extraction is the entire image, rather than individual region proposals. Moreover, this CNN is trainable. Given an input image, let the shape of the CNN output be $1 \times c \times h_1 \times w_1$.
-1. Suppose that selective search generates $n$ region proposals. These region proposals (of different shapes) mark regions of interest (of different shapes) on the CNN output. Then these regions of interest further extract features of the same shape (say height $h_2$ and width $w_2$ are specified) in order to be easily concatenated. To achieve this, the fast R-CNN introduces the *region of interest (RoI) pooling* layer: the CNN output and region proposals are input into this layer, outputting concatenated features of shape $n \times c \times h_2 \times w_2$ that are further extracted for all the region proposals.
-1. Using a fully connected layer, transform the concatenated features into an output of shape $n \times d$, where $d$ depends on the model design.
-1. Predict the class and bounding box for each of the $n$ region proposals. More concretely, in class and bounding box prediction, transform the fully connected layer output into an output of shape $n \times q$ ($q$ is the number of classes) and an output of shape $n \times 4$, respectively. The class prediction uses softmax regression.
+1. 与 R-CNN 相比，Fast R-CNN 中用于特征提取的 CNN 的输入是整张图像，而不是各个区域提议。此外，这个 CNN 是可训练的。给定输入图像，设 CNN 输出的形状为 $1 \times c \times h_1 \times w_1$。
+1. 假设选择性搜索生成 $n$ 个区域提议。这些区域提议（形状各异）在 CNN 输出上标出了感兴趣区域（regions of interest，形状也各异）。然后，这些感兴趣区域进一步提取相同形状的特征（比如指定高度 $h_2$ 和宽度 $w_2$），以便于拼接。为实现这一点，Fast R-CNN 引入了*感兴趣区域池化*（region of interest (RoI) pooling）层：CNN 输出和区域提议被输入该层，输出形状为 $n \times c \times h_2 \times w_2$ 的拼接特征，即对所有区域提议进一步提取的特征。
+1. 使用全连接层将拼接后的特征变换为形状 $n \times d$ 的输出，其中 $d$ 取决于模型设计。
+1. 预测这 $n$ 个区域提议各自的类别和边界框。更具体地说，在类别和边界框预测中，将全连接层的输出分别变换为形状 $n \times q$ 的输出（$q$ 为类别数）和形状 $n \times 4$ 的输出。类别预测使用 softmax 回归。
 
 
-The region of interest pooling layer proposed in the fast R-CNN is different from the pooling layer introduced in :numref:`sec_pooling`.
-In the pooling layer,
-we indirectly control the output shape
-by specifying sizes of
-the pooling window, padding, and stride.
-In contrast,
-we can directly specify the output shape
-in the region of interest pooling layer.
+Fast R-CNN 提出的感兴趣区域池化层与 :numref:`sec_pooling` 中介绍的池化层不同。在池化层中，我们通过指定池化窗口、填充和步幅的大小来间接控制输出形状。相比之下，我们可以在感兴趣区域池化层中直接指定输出形状。
 
-For example, let's specify
-the output height and width
-for each region as $h_2$ and $w_2$, respectively.
-For any region of interest window
-of shape $h \times w$,
-this window is divided into a $h_2 \times w_2$ grid
-of subwindows,
-where the shape of each subwindow is approximately
-$(h/h_2) \times (w/w_2)$.
-In practice,
-the height and width of any subwindow shall be rounded up, and the largest element shall be used as output of the subwindow.
-Therefore, the region of interest pooling layer can extract features of the same shape
-even when regions of interest have different shapes.
+例如，设每个区域输出的高度和宽度分别为 $h_2$ 和 $w_2$。对于任何形状为 $h \times w$ 的感兴趣区域窗口，该窗口被划分为 $h_2 \times w_2$ 的子窗口网格，其中每个子窗口的形状约为 $(h/h_2) \times (w/w_2)$。在实践中，任何子窗口的高度和宽度都应向上取整，并取其中的最大元素作为该子窗口的输出。因此，即使感兴趣区域的形状各不相同，感兴趣区域池化层也能提取出相同形状的特征。
 
 
-As an illustrative example,
-in :numref:`fig_roi`,
-the upper-left $3\times 3$ region of interest
-is selected on a $4 \times 4$ input.
-For this region of interest,
-we use a $2\times 2$ region of interest pooling layer to obtain
-a $2\times 2$ output.
-Note that
-each of the four divided subwindows
-contains elements
-0, 1, 4, and 5 (5 is the maximum);
-2 and 6 (6 is the maximum);
-8 and 9 (9 is the maximum);
-and 10.
+作为一个说明性的例子，在 :numref:`fig_roi` 中，我们在 $4 \times 4$ 的输入上选取了左上角的 $3\times 3$ 感兴趣区域。对于该感兴趣区域，我们使用 $2\times 2$ 的感兴趣区域池化层，得到 $2\times 2$ 的输出。请注意，划分出的四个子窗口分别包含元素 0、1、4、5（最大值为 5）；2 和 6（最大值为 6）；8 和 9（最大值为 9）；以及 10。
 
-![A $2\times 2$ region of interest pooling layer.](../img/roi.svg)
+![一个 $2\times 2$ 的感兴趣区域池化层。](../img/roi.svg)
 :label:`fig_roi`
 
-Below we demonstrate the computation of the region of interest pooling layer. Suppose that the height and width of the CNN-extracted features `X` are both 4, and there is only a single channel.
+下面我们演示感兴趣区域池化层的计算。假设 CNN 提取的特征 `X` 的高度和宽度均为 4，且只有一个通道。
 
 ```{.python .input #rcnn-fast-r-cnn-1}
 #@tab mxnet
@@ -183,11 +103,7 @@ X = tf.cast(tf.reshape(tf.range(16), (1, 4, 4, 1)), tf.float32)
 X
 ```
 
-Let's further suppose
-that  the height and width of the input image are both 40 pixels and that selective search generates two region proposals on this image.
-Each region proposal
-is expressed as five elements:
-its object class followed by the $(x, y)$-coordinates of its upper-left and lower-right corners.
+我们进一步假设输入图像的高度和宽度均为 40 像素，并且选择性搜索在这张图像上生成了两个区域提议。每个区域提议用五个元素表示：其目标类别，以及其左上角和右下角顶点的 $(x, y)$ 坐标。
 
 ```{.python .input #rcnn-fast-r-cnn-2}
 #@tab mxnet
@@ -209,17 +125,10 @@ rois = jnp.array([[0, 0, 0, 20, 20], [0, 0, 10, 30, 30]])
 rois = np.array([[0, 0, 0, 20, 20], [0, 0, 10, 30, 30]], dtype=np.float32)
 ```
 
-Because the height and width of `X` are $1/10$ of the height and width of the input image,
-the coordinates of the two region proposals
-are multiplied by 0.1 according to the specified `spatial_scale` argument.
-Then the two regions of interest are marked on `X` as `X[:, :, 0:3, 0:3]` and `X[:, :, 1:4, 0:4]`, respectively.
-Finally in the $2\times 2$ region of interest pooling,
-each region of interest is divided
-into a grid of sub-windows to
-further extract features of the same shape $2\times 2$.
+由于 `X` 的高度和宽度是输入图像高度和宽度的 $1/10$，这两个区域提议的坐标根据指定的 `spatial_scale` 参数乘以 0.1。然后，这两个感兴趣区域分别在 `X` 上被标记为 `X[:, :, 0:3, 0:3]` 和 `X[:, :, 1:4, 0:4]`。最后，在 $2\times 2$ 的感兴趣区域池化中，每个感兴趣区域被划分为子窗口网格，以进一步提取形状为 $2\times 2$ 的相同特征。
 
 :begin_tab:`tensorflow`
-TensorFlow stores `X` in NHWC layout, so these regions are `X[:, 0:3, 0:3, :]` and `X[:, 1:4, 0:4, :]`.
+TensorFlow 以 NHWC 布局存储 `X`，因此这些区域是 `X[:, 0:3, 0:3, :]` 和 `X[:, 1:4, 0:4, :]`。
 :end_tab:
 
 ```{.python .input #rcnn-fast-r-cnn-3}
@@ -301,123 +210,71 @@ def roi_pool(X, rois, pooled_size, spatial_scale):
 roi_pool(X, rois, pooled_size=(2, 2), spatial_scale=0.1)
 ```
 
-## Faster R-CNN
+## Faster R-CNN（更快 R-CNN）
 
-To be more accurate in object detection,
-the fast R-CNN model
-usually has to generate
-a lot of region proposals in selective search.
-To reduce region proposals
-without loss of accuracy,
-the *faster R-CNN*
-proposes to replace selective search with a *region proposal network* :cite:`Ren.He.Girshick.ea.2015`.
+要在目标检测中达到更高的精度，Fast R-CNN 模型通常必须在选择性搜索中生成大量区域提议。为了在不损失精度的情况下减少区域提议的数量，*Faster R-CNN* 提出用*区域提议网络*（region proposal network）取代选择性搜索 :cite:`Ren.He.Girshick.ea.2015`。
 
 
 
-![The faster R-CNN model.](../img/faster-rcnn.svg)
+![Faster R-CNN 模型。](../img/faster-rcnn.svg)
 :label:`fig_faster_r-cnn`
 
 
-:numref:`fig_faster_r-cnn` shows the faster R-CNN model. Compared with the fast R-CNN,
-the faster R-CNN only changes
-the region proposal method
-from selective search to a region proposal network.
-The rest of the model remains
-unchanged.
-The region proposal network
-works in the following steps:
+:numref:`fig_faster_r-cnn` 展示了 Faster R-CNN 模型。与 Fast R-CNN 相比，Faster R-CNN 只将区域提议方法从选择性搜索改为区域提议网络，模型的其余部分保持不变。区域提议网络的工作步骤如下：
 
-1. Use a $3\times 3$ convolutional layer with padding of 1 to transform the CNN output to a new output with $c$ channels. In this way, each unit along the spatial dimensions of the CNN-extracted feature maps gets a new feature vector of length $c$.
-1. Centered on each pixel of the feature maps, generate multiple anchor boxes of different scales and aspect ratios and label them.
-1. Using the length-$c$ feature vector at the center of each anchor box, predict the binary class (background or objects) and bounding box for this anchor box.
-1. Consider those predicted bounding boxes whose  predicted classes are objects. Remove overlapped results using non-maximum suppression. The remaining  predicted bounding boxes for objects are the region proposals required by the region of interest pooling layer.
+1. 使用一个填充为 1 的 $3\times 3$ 卷积层，将 CNN 的输出变换为通道数为 $c$ 的新输出。这样，沿 CNN 提取的特征图的空间维度，每个单元都得到一个长度为 $c$ 的新特征向量。
+1. 以特征图的每个像素为中心，生成多个不同尺度和长宽比的锚框并进行标注。
+1. 使用每个锚框中心处长度为 $c$ 的特征向量，预测该锚框的二元类别（背景或目标）和边界框。
+1. 取那些预测类别为目标的预测边界框，用非极大值抑制（non-maximum suppression）去除重叠的结果。剩下的目标预测边界框就是感兴趣区域池化层所需的区域提议。
 
 
 
-It is worth noting that,
-as part of the faster R-CNN model,
-the region
-proposal network is jointly trained
-with the rest of the model.
-In other words, the objective function of
-the faster R-CNN includes
-not only the class and bounding box prediction
-in object detection,
-but also the binary class and bounding box prediction
-of anchor boxes in the region proposal network.
-As a result of the end-to-end training,
-the region proposal network learns
-how to generate high-quality region proposals,
-so as to stay accurate in object detection
-with a reduced number of region proposals
-that are learned from data.
+值得注意的是，区域提议网络作为 Faster R-CNN 模型的一部分，与模型的其他部分联合训练。换言之，Faster R-CNN 的目标函数不仅包括目标检测中的类别和边界框预测，还包括区域提议网络中锚框的二元类别和边界框预测。通过端到端训练，区域提议网络学会了如何生成高质量的区域提议，从而在区域提议数量减少（从数据中学习得到）的情况下，仍能在目标检测中保持较高的精度。
 
 
 
 
-## Mask R-CNN
 
-In the training dataset,
-if pixel-level positions of object
-are also labeled on images,
-the *mask R-CNN* can effectively leverage
-such detailed labels
-to further improve the accuracy of object detection :cite:`He.Gkioxari.Dollar.ea.2017`.
+## Mask R-CNN（掩码 R-CNN）
+
+在训练数据集中，如果图像上还标注了目标的像素级位置，*Mask R-CNN* 就能有效地利用这些细粒度标注来进一步提高目标检测的精度 :cite:`He.Gkioxari.Dollar.ea.2017`。
 
 
-![The mask R-CNN model.](../img/mask-rcnn.svg)
+![Mask R-CNN 模型。](../img/mask-rcnn.svg)
 :label:`fig_mask_r-cnn`
 
-As shown in :numref:`fig_mask_r-cnn`,
-the mask R-CNN
-is modified based on the faster R-CNN.
-Specifically,
-the mask R-CNN replaces the
-region of interest pooling layer with the
-*region of interest (RoI) alignment* layer.
-This region of interest alignment layer
-uses bilinear interpolation
-to preserve the spatial information on the feature maps, which is more suitable for pixel-level prediction.
-The output of this layer
-contains feature maps of the same shape
-for all the regions of interest.
-They are used
-to predict
-not only the class and bounding box for each region of interest,
-but also the pixel-level position of the object through an additional fully convolutional network.
-More details on using a fully convolutional network to predict pixel-level semantics of an image
-will be provided
-in subsequent sections of this chapter.
+如 :numref:`fig_mask_r-cnn` 所示，Mask R-CNN 是基于 Faster R-CNN 修改而来的。具体来说，Mask R-CNN 将感兴趣区域池化层替换为*感兴趣区域对齐*（region of interest (RoI) alignment）层。该感兴趣区域对齐层使用双线性插值（bilinear interpolation）来保留特征图上的空间信息，因而更适合像素级预测。该层的输出包含所有感兴趣区域的相同形状的特征图。它们不仅被用来预测每个感兴趣区域的类别和边界框，还通过一个额外的全卷积网络（fully convolutional network）来预测目标的像素级位置。关于如何使用全卷积网络预测图像的像素级语义，将在本章后续小节中详细介绍。
 
 
 
 
-## Summary
+
+## 小结
 
 
-* The R-CNN extracts many region proposals from the input image, uses a CNN to perform forward propagation on each region proposal to extract its features, then uses these features to predict the class and bounding box of this region proposal.
-* One of the major improvements of  the fast R-CNN from the R-CNN is that the CNN forward propagation is only performed on  the entire image. It also introduces the region of interest pooling layer, so that features of the same shape can be further extracted for regions of interest that have different shapes.
-* The faster R-CNN replaces the selective search used in the fast R-CNN with a jointly trained region proposal network, so that the former can stay accurate in object detection with a reduced number of region proposals.
-* Based on the faster R-CNN, the mask R-CNN additionally introduces a fully convolutional network, so as to leverage pixel-level labels to further improve the accuracy of object detection.
+* R-CNN 从输入图像中提取许多区域提议，使用 CNN 对每个区域提议执行前向传播以提取其特征，然后用这些特征预测该区域提议的类别和边界框。
+* Fast R-CNN 相对于 R-CNN 的主要改进之一是，CNN 前向传播只在整张图像上执行一次。它还引入了感兴趣区域池化层，使得形状各异的感兴趣区域都能进一步提取出相同形状的特征。
+* Faster R-CNN 用联合训练的区域提议网络取代了 Fast R-CNN 中使用的选择性搜索，使得前者在区域提议数量减少的情况下仍能保持较高的目标检测精度。
+* 在 Faster R-CNN 的基础上，Mask R-CNN 额外引入了全卷积网络，以利用像素级标注进一步提高目标检测的精度。
 
 
-## Exercises
+## 练习
 
-1. Work through region of interest pooling by hand for the two regions `X[:, :, 0:3, 0:3]` and `X[:, :, 1:4, 0:4]` named in the text.
-    1. Using the rule that subwindow heights and widths are rounded up, list the elements of the four subwindows of each region and write down the two $2\times 2$ outputs. Compare them with the output of the section's code.
-    1. Let $L$ be the sum of the eight pooled values. List the entries of `X` whose partial derivative $\partial L/\partial x_{ij}$ is nonzero, together with the values of these derivatives. Explain why one entry receives a derivative of 2, and check your answer with automatic differentiation.
-1. Estimate the cost of the R-CNN family on one $600\times 1000$ image with 2000 region proposals. Assume that the backbone CNN costs about 300 multiply-adds per input pixel, regardless of the image size (roughly the cost of VGG-16), that the R-CNN resizes every proposal to $224\times 224$ before running the backbone on it, and that the fast R-CNN pools each region to a $512\times 7\times 7$ feature and then applies two fully connected layers with 4096 outputs each, as in the VGG networks of :numref:`sec_vgg`.
-    1. Compute the ratio of the backbone cost of the R-CNN to that of the fast R-CNN.
-    1. Count the multiply-adds of the two fully connected layers for one region and for all 2000 regions, and compare the total with the backbone cost of the fast R-CNN.
-    1. The faster R-CNN keeps about 300 proposals from its region proposal network. Compute its total cost under the same assumptions and state which part of the computation the smaller number of proposals reduces.
-1. Can we frame object detection as a single regression problem, such as predicting bounding boxes and class probabilities? You may refer to the design of the YOLO model :cite:`Redmon.Divvala.Girshick.ea.2016`.
-1. Compare single shot multibox detection with the methods introduced in this section. What are their major differences? You may refer to Figure 2 of :citet:`Zhao.Zheng.Xu.ea.2019`.
-1. The region of interest alignment layer of the mask R-CNN does not round coordinates. Implement a function `roi_align(X, rois, pooled_size, spatial_scale)` that scales each region to real-valued coordinates on the feature map, divides it into a grid of equal subwindows, and outputs the bilinear interpolation of `X` at the center of each subwindow, treating `X[0, 0, i, j]` as the value at the point $(x, y) = (j, i)$.
-    1. Apply it to `X` and `rois` of this section and report the two $2\times 2$ outputs. The entries of `X` satisfy $x_{ij} = 4i + j$; check that each output equals $4y + x$ at the center $(x, y)$ of its subwindow, and explain why bilinear interpolation gives this value exactly.
-    1. Shift the first region proposal to the right by 2, 4, 6, and 8 pixels in the input image, that is, by 0.2 to 0.8 cells of `X`. Tabulate the outputs of region of interest pooling and of your `roi_align` for each shift. State which of the two changes continuously with the shift, and explain why this matters for predicting pixel-level masks.
+1. 请手动对正文提到的两个区域 `X[:, :, 0:3, 0:3]` 和 `X[:, :, 1:4, 0:4]` 推演一遍感兴趣区域池化。
+    1. 根据"子窗口高度和宽度向上取整"的规则，列出每个区域四个子窗口中的元素，并写出两个 $2\times 2$ 的输出。将结果与本节代码的输出进行比较。
+    1. 设 $L$ 为八个池化值之和。列出 `X` 中偏导数 $\partial L/\partial x_{ij}$ 非零的元素及其导数值。解释为什么某个元素会得到值为 2 的导数，并用自动微分验证你的答案。
+1. 估算 R-CNN 系列方法在一张 $600\times 1000$ 图像、2000 个区域提议下的计算代价。假设骨干 CNN 对每个输入像素的代价约为 300 次乘加，且与图像大小无关（大致是 VGG-16 的代价）；R-CNN 在对每个提议运行骨干网络之前先将其调整为 $224\times 224$；Fast R-CNN 将每个区域池化为 $512\times 7\times 7$ 的特征，然后应用两个各有 4096 个输出的全连接层，与 :numref:`sec_vgg` 中的 VGG 网络一样。
+    1. 计算 R-CNN 与 Fast R-CNN 的骨干代价之比。
+    1. 分别统计一个区域和全部 2000 个区域下两个全连接层的乘加次数，并将总数与 Fast R-CNN 的骨干代价进行比较。
+    1. Faster R-CNN 的区域提议网络大约保留 300 个提议。在同样的假设下计算其总代价，并说明提议数量的减少主要降低了哪一部分的计算。
+1. 我们能把目标检测当作一个单一的回归问题来处理吗（例如直接预测边界框和类别概率）？可以参考 YOLO 模型的设计 :cite:`Redmon.Divvala.Girshick.ea.2016`。
+1. 将单发多框检测与本节介绍的方法进行比较，它们的主要区别是什么？可以参考 :citet:`Zhao.Zheng.Xu.ea.2019` 的图 2。
+1. Mask R-CNN 的感兴趣区域对齐层不对坐标进行取整。请实现函数 `roi_align(X, rois, pooled_size, spatial_scale)`：将每个区域缩放到特征图上的实数坐标，将其划分为等大的子窗口网格，输出 `X` 在每个子窗口中心处的双线性插值，其中 `X[0, 0, i, j]` 被视为点 $(x, y) = (j, i)$ 处的值。
+    1. 将其应用于本节的 `X` 和 `rois`，并报告两个 $2\times 2$ 的输出。`X` 的元素满足 $x_{ij} = 4i + j$；验证每个输出都等于其子窗口中心 $(x, y)$ 处的 $4y + x$，并解释为什么双线性插值恰好给出这个值。
+    1. 将第一个区域提议在输入图像中分别向右平移 2、4、6、8 像素，即 `X` 的 0.2 到 0.8 个格子。列出感兴趣区域池化和你的 `roi_align` 在每次平移下的输出。说明哪一个随平移连续变化，并解释这为什么对预测像素级掩码很重要。
 
 :begin_tab:`tensorflow`
-In TensorFlow, `X` is NHWC: read the regions `X[:, :, 0:3, 0:3]` and `X[:, :, 1:4, 0:4]` as `X[:, 0:3, 0:3, :]` and `X[:, 1:4, 0:4, :]`, and `X[0, 0, i, j]` as `X[0, i, j, 0]`.
+在 TensorFlow 中，`X` 是 NHWC 布局：将区域 `X[:, :, 0:3, 0:3]` 和 `X[:, :, 1:4, 0:4]` 读作 `X[:, 0:3, 0:3, :]` 和 `X[:, 1:4, 0:4, :]`，将 `X[0, 0, i, j]` 读作 `X[0, i, j, 0]`。
 :end_tab:
 
 :begin_tab:`mxnet`
@@ -438,159 +295,154 @@ In TensorFlow, `X` is NHWC: read the regions `X[:, :, 0:3, 0:3]` and `X[:, :, 1:
 
 <!-- slides -->
 
-::: {.slide title="The R-CNN Family"}
-SSD does it all in one forward pass. The **R-CNN family**
-takes a different approach: first propose regions of
-interest, then classify and refine each one. Slower per
-image but historically more accurate and easier to extend
-(masks, keypoints).
+::: {.slide title="R-CNN 家族"}
+SSD 在一次前向传播中完成所有工作。**R-CNN 家族**
+则采取不同的思路：先提出感兴趣区域，再对每个区域
+进行分类和精修。单张图像的速度较慢，但历史上
+精度更高、也更容易扩展（掩码、关键点）。
 
-The lineage:
+其发展脉络为：
 
-- **R-CNN** (2014) — selective search + per-region CNN.
-- **Fast R-CNN** (2015) — one CNN forward, RoI pooling per
-  region. ~100× speedup.
-- **Faster R-CNN** (2016) — learn the region proposal too.
-- **Mask R-CNN** (2017) — adds a per-RoI segmentation head.
+- **R-CNN**（2014）——选择性搜索 + 逐区域 CNN。
+- **Fast R-CNN**（2015）——一次 CNN 前向传播，逐区域
+  RoI 池化。约 100× 加速。
+- **Faster R-CNN**（2016）——区域提议也用学得的网络。
+- **Mask R-CNN**（2017）——增加逐 RoI 的分割头。
 :::
 
 ::: {.slide title="R-CNN"}
-For each of ~2k selective-search proposals, warp to fixed
-size, run a CNN, classify with an SVM, regress a refined
-box. Conceptually clear, computationally horrible — 2k
-forward passes per image:
+对于约 2k 个选择性搜索提议中的每一个，先缩放到
+固定尺寸，再运行 CNN，用 SVM 分类，并用回归精修
+边界框。概念上清晰，计算上糟糕——每张图像
+2k 次前向传播：
 
-![R-CNN: per-proposal forward passes.](../img/r-cnn.svg){width=72%}
+![R-CNN：逐提议的前向传播。](../img/r-cnn.svg){width=72%}
 :::
 
 ::: {.slide title="Fast R-CNN"}
-One forward pass on the whole image. Proposals come from
-the same selective search, but they index into the *shared*
-feature map via **RoI pooling**, which crops and resizes a
-variable rectangle to a fixed-size feature:
+在整张图像上只做一次前向传播。提议仍来自同样的
+选择性搜索，但它们通过 **RoI 池化** 索引到*共享的*
+特征图上——RoI 池化将大小可变的矩形裁剪并缩放为
+固定尺寸的特征：
 
-![Fast R-CNN: shared backbone + RoI pooling per proposal.](../img/fast-rcnn.svg){width=72%}
+![Fast R-CNN：共享骨干 + 逐提议 RoI 池化。](../img/fast-rcnn.svg){width=72%}
 :::
 
-::: {.slide title="RoI pooling" only="pytorch,mxnet"}
-Variable rectangle in feature space → fixed grid (e.g.
-$2 \times 2$). Each output cell is the max over its
-sub-region of the rectangle. Differentiable, fast,
-batchable:
+::: {.slide title="RoI 池化" only="pytorch,mxnet"}
+特征空间中大小可变的矩形 → 固定网格（如
+$2 \times 2$）。每个输出单元是该矩形子区域内
+各元素的最大值。可微、快速、可批量化：
 
-![$2 \times 2$ RoI pooling: max-pool each sub-region of the proposal to a fixed-size output.](../img/roi.svg){width=58%}
+![$2 \times 2$ RoI 池化：将提议的每个子区域最大池化为固定尺寸的输出。](../img/roi.svg){width=58%}
 
 @rcnn-fast-r-cnn-1
 :::
 
-::: {.slide title="RoI pooling" only="jax"}
-Variable rectangle in feature space → fixed grid (e.g.
-$2 \times 2$). Each output cell is the max over its
-sub-region of the rectangle. Differentiable, fast,
-batchable:
+::: {.slide title="RoI 池化" only="jax"}
+特征空间中大小可变的矩形 → 固定网格（如
+$2 \times 2$）。每个输出单元是该矩形子区域内
+各元素的最大值。可微、快速、可批量化：
 
-![$2 \times 2$ RoI pooling: max-pool each sub-region of the proposal to a fixed-size output.](../img/roi.svg){width=58%}
+![$2 \times 2$ RoI 池化：将提议的每个子区域最大池化为固定尺寸的输出。](../img/roi.svg){width=58%}
 
 @rcnn-fast-r-cnn-4
 :::
 
-::: {.slide title="RoI pooling" only="tensorflow" layout="code"}
-Variable rectangle in feature space → fixed grid (e.g.
-$2 \times 2$). Each output cell is the max over its
-sub-region of the rectangle. Differentiable, fast,
-batchable:
+::: {.slide title="RoI 池化" only="tensorflow" layout="code"}
+特征空间中大小可变的矩形 → 固定网格（如
+$2 \times 2$）。每个输出单元是该矩形子区域内
+各元素的最大值。可微、快速、可批量化：
 
-![$2 \times 2$ RoI pooling: max-pool each sub-region of the proposal to a fixed-size output.](../img/roi.svg){width=58%}
+![$2 \times 2$ RoI 池化：将提议的每个子区域最大池化为固定尺寸的输出。](../img/roi.svg){width=58%}
 
 @rcnn-fast-r-cnn-1
 @rcnn-fast-r-cnn-4
 :::
 
-::: {.slide title="RoI coordinates"}
-Each RoI row stores `(batch_id, x1, y1, x2, y2)` in input-image
-coordinates. `spatial_scale` maps those coordinates onto the
-shared feature map before pooling:
+::: {.slide title="RoI 坐标"}
+每个 RoI 行在输入图像坐标系下存储
+`(batch_id, x1, y1, x2, y2)`。`spatial_scale` 在池化
+之前将这些坐标映射到共享特征图上：
 
 @rcnn-fast-r-cnn-2
 :::
 
-::: {.slide title="RoI pooling output" except="jax,tensorflow"}
-No matter how large the proposal is, the result has fixed shape
-`(num_rois, channels, pooled_h, pooled_w)`. That fixed-size tensor
-is what lets Fast R-CNN batch all region heads:
+::: {.slide title="RoI 池化输出" except="jax,tensorflow"}
+无论提议有多大，结果的形状都是固定的
+`(num_rois, channels, pooled_h, pooled_w)`。正是这个
+固定尺寸的张量让 Fast R-CNN 能把所有区域头批量化：
 
 @rcnn-fast-r-cnn-3
 :::
 
-::: {.slide title="RoI pooling from scratch" only="jax"}
-There is no built-in RoI pooling op here, so we write one: map
-each RoI onto the feature map and split it into bins:
+::: {.slide title="从零实现 RoI 池化" only="jax"}
+这里没有内置的 RoI 池化算子，所以我们自己写一个：把
+每个 RoI 映射到特征图上，再把它切分为若干子窗口：
 
 @-rcnn-fast-r-cnn-3[1-13]
 :::
 
-::: {.slide title="RoI pooling from scratch (cont.)" only="jax"}
-Each bin max-pools its subwindow; an empty subwindow outputs 0:
+::: {.slide title="从零实现 RoI 池化（续）" only="jax"}
+每个子窗口对其子窗口区域取最大值；空子窗口输出 0：
 
 @-rcnn-fast-r-cnn-3[14-25]
 :::
 
-::: {.slide title="RoI pooling from scratch" only="tensorflow"}
-There is no built-in RoI pooling op here, so we write one: map
-each RoI onto the feature map and split it into bins:
+::: {.slide title="从零实现 RoI 池化" only="tensorflow"}
+这里没有内置的 RoI 池化算子，所以我们自己写一个：把
+每个 RoI 映射到特征图上，再把它切分为若干子窗口：
 
 @-rcnn-fast-r-cnn-3[1-15]
 :::
 
-::: {.slide title="RoI pooling from scratch (cont.)" only="tensorflow"}
-Each bin max-pools its subwindow; an empty subwindow outputs 0:
+::: {.slide title="从零实现 RoI 池化（续）" only="tensorflow"}
+每个子窗口对其子窗口区域取最大值；空子窗口输出 0：
 
 @-rcnn-fast-r-cnn-3[16-32]
 :::
 
-::: {.slide title="RoI pooling output" only="jax"}
-No matter how large the proposal is, the result has fixed shape
-`(num_rois, channels, pooled_h, pooled_w)`. That fixed-size tensor
-is what lets Fast R-CNN batch all region heads:
+::: {.slide title="RoI 池化输出" only="jax"}
+无论提议有多大，结果的形状都是固定的
+`(num_rois, channels, pooled_h, pooled_w)`。正是这个
+固定尺寸的张量让 Fast R-CNN 能把所有区域头批量化：
 
 @rcnn-fast-r-cnn-3[27]
 :::
 
-::: {.slide title="RoI pooling output" only="tensorflow" layout="code"}
-No matter how large the proposal is, the result has fixed shape
-`(num_rois, channels, pooled_h, pooled_w)`. That fixed-size tensor
-is what lets Fast R-CNN batch all region heads:
+::: {.slide title="RoI 池化输出" only="tensorflow" layout="code"}
+无论提议有多大，结果的形状都是固定的
+`(num_rois, channels, pooled_h, pooled_w)`。正是这个
+固定尺寸的张量让 Fast R-CNN 能把所有区域头批量化：
 
 @rcnn-fast-r-cnn-3[34]
 :::
 
 ::: {.slide title="Faster R-CNN"}
-Replace selective search with a learnable **Region Proposal
-Network**. The RPN is a small CNN head sharing the same
-backbone — it proposes anchors that the second-stage head
-classifies and refines. End-to-end trainable:
+用可学习的**区域提议网络**（Region Proposal
+Network）取代选择性搜索。RPN 是一个共享同一
+骨干网络的小型 CNN 头——它提出锚框，由第二阶段
+的头进行分类和精修。端到端可训练：
 
-![Faster R-CNN: RPN replaces selective search; one network does both stages.](../img/faster-rcnn.svg){width=72%}
+![Faster R-CNN：RPN 取代选择性搜索；一个网络完成两个阶段。](../img/faster-rcnn.svg){width=72%}
 :::
 
 ::: {.slide title="Mask R-CNN"}
-Add a third per-RoI head — a small FCN that produces a
-binary mask. Switching from RoI pool to **RoI align**
-(no quantization rounding) was crucial for getting masks
-sharp enough to be useful:
+增加第三个逐 RoI 的头——一个生成二元掩码的小型
+FCN。从 RoI 池化切换到 **RoI 对齐**（不做取整）
+对获得足够清晰、可用于实例分割的掩码至关重要：
 
-![Mask R-CNN: Faster R-CNN + per-RoI mask FCN.](../img/mask-rcnn.svg){width=72%}
+![Mask R-CNN：Faster R-CNN + 逐 RoI 掩码 FCN。](../img/mask-rcnn.svg){width=72%}
 :::
 
-::: {.slide title="Recap"}
-- Two-stage detectors: propose regions, then classify and
-  refine each one.
-- Fast R-CNN's contribution: shared backbone + RoI
-  pooling, $\sim$100× faster than R-CNN.
-- Faster R-CNN's contribution: learn the proposal too —
-  end-to-end trainable.
-- Mask R-CNN's contribution: per-RoI mask head + RoI
-  align — instance segmentation as a small extension.
-- Single-stage (SSD) wins on speed; two-stage often wins
-  on accuracy. Both are dominant production patterns.
+::: {.slide title="小结"}
+- 两阶段检测器：先提出区域，再对每个区域进行
+  分类和精修。
+- Fast R-CNN 的贡献：共享骨干 + RoI 池化，
+  比 R-CNN 快约 $\sim$100×。
+- Faster R-CNN 的贡献：区域提议也可学习——
+  端到端可训练。
+- Mask R-CNN 的贡献：逐 RoI 掩码头 + RoI 对齐——
+  实例分割只是一个小扩展。
+- 单阶段（SSD）在速度上占优；两阶段通常在
+  精度上占优。两者都是主流的生产模式。
 :::

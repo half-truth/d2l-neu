@@ -1,22 +1,12 @@
-# Dog Breed Identification (ImageNet Dogs) on Kaggle
+# 在 Kaggle 上识别狗的品种（ImageNet Dogs）
 :label:`sec_kaggle_dog`
 
-In this section, we will practice
-the dog breed identification problem on
-Kaggle. The web address of this competition is https://www.kaggle.com/c/dog-breed-identification
+在本节中，我们将在 Kaggle 上实践狗品种识别（dog breed identification）问题。该竞赛的网址是 https://www.kaggle.com/c/dog-breed-identification
 
-In this competition,
-120 different breeds of dogs will be recognized.
-In fact,
-the dataset for this competition is
-a subset of the ImageNet dataset.
-Unlike the images in the CIFAR-10 dataset in :numref:`sec_kaggle_cifar10`,
-the images in the ImageNet dataset are both higher and wider in varying dimensions.
-:numref:`fig_kaggle_dog` shows the information on the competition's webpage. You need a Kaggle account
-to submit your results.
+在这场竞赛中，需要识别 120 种不同品种的狗。事实上，该竞赛的数据集是 ImageNet 数据集的一个子集。与 :numref:`sec_kaggle_cifar10` 中 CIFAR-10 数据集的图像不同，ImageNet 数据集的图像在各个维度上更大、差异也更大。:numref:`fig_kaggle_dog` 展示了竞赛网页的信息。你需要一个 Kaggle 账户才能提交结果。
 
 
-![The dog breed identification competition website. The competition dataset can be obtained by clicking the "Data" tab.](../img/kaggle-dog.jpg)
+![狗品种识别竞赛网页。单击“Data”选项卡可以获取竞赛数据集。](../img/kaggle-dog.jpg)
 :width:`400px`
 :label:`fig_kaggle_dog`
 
@@ -83,32 +73,21 @@ import keras
 import os
 ```
 
-## Obtaining and Organizing the Dataset
+## 获取并整理数据集
 
-The competition dataset is divided into a training set and a test set, which contain 10222 and 10357 JPEG images
-of three RGB (color) channels, respectively.
-Among the training dataset,
-there are 120 breeds of dogs
-such as Labradors, Poodles, Dachshunds, Samoyeds, Huskies, Chihuahuas, and Yorkshire Terriers.
+竞赛数据集分为训练集和测试集，分别包含 10222 张和 10357 张三通道（彩色）的 JPEG 图像。训练数据集中有 120 种狗，例如拉布拉多犬、贵宾犬、腊肠犬、萨摩耶犬、哈士奇犬、吉娃娃犬和约克夏犬。
 
 
-### Downloading the Dataset
+### 下载数据集
 
-After logging into Kaggle,
-you can click on the "Data" tab on the
-competition webpage shown in :numref:`fig_kaggle_dog` and download the dataset by clicking the "Download All" button.
-After unzipping the downloaded file in `../data`, you will find the entire dataset in the following paths:
+登录 Kaggle 后，你可以点击 :numref:`fig_kaggle_dog` 所示竞赛网页上的“Data”选项卡，然后点击“Download All”按钮下载数据集。将下载的压缩文件解压到 `../data` 中，你会在以下路径找到完整的数据集：
 
 * ../data/dog-breed-identification/labels.csv
 * ../data/dog-breed-identification/sample_submission.csv
 * ../data/dog-breed-identification/train
 * ../data/dog-breed-identification/test
 
-You may have noticed that the above structure is
-similar to that of the CIFAR-10 competition in :numref:`sec_kaggle_cifar10`, where folders `train/` and `test/` contain training and testing dog images, respectively, and `labels.csv` contains
-the labels for the training images.
-Similarly, to make it easier to get started, we provide a small sample of the dataset mentioned above: `train_valid_test_tiny.zip`.
-If you are going to use the full dataset for the Kaggle competition, you need to change the `demo` variable below to `False`.
+你可能已经注意到，上述目录结构与 :numref:`sec_kaggle_cifar10` 中 CIFAR-10 竞赛的结构类似：`train/` 和 `test/` 文件夹分别存放训练用和测试用的狗图像，`labels.csv` 存放训练图像的标签。同样地，为了便于上手，我们提供了上述数据集的一个小样本：`train_valid_test_tiny.zip`。如果你要使用 Kaggle 竞赛的完整数据集，需要把下面的 `demo` 变量改为 `False`。
 
 ```{.python .input #kaggle-dog-downloading-the-dataset}
 #@save
@@ -124,13 +103,11 @@ else:
     data_dir = os.path.join('..', 'data', 'dog-breed-identification')
 ```
 
-### Organizing the Dataset
+### 整理数据集
 
-We can organize the dataset similarly to what we did in :numref:`sec_kaggle_cifar10`, namely splitting out
-a validation set from the original training set, and moving images into subfolders grouped by labels.
+我们可以按照 :numref:`sec_kaggle_cifar10` 中的做法整理数据集，即从原始训练集中划分出验证集，并将图像移动到按标签分组的子文件夹中。
 
-The `reorg_dog_data` function below reads
-the training data labels, splits out the validation set, and organizes the training set.
+下面的 `reorg_dog_data` 函数读取训练数据标签、划分验证集并整理训练集。
 
 ```{.python .input #kaggle-dog-organizing-the-dataset}
 def reorg_dog_data(data_dir, valid_ratio):
@@ -144,16 +121,9 @@ valid_ratio = 0.1
 reorg_dog_data(data_dir, valid_ratio)
 ```
 
-## Image Augmentation
+## 图像增广
 
-Recall that this dog breed dataset
-is a subset of the ImageNet dataset,
-whose images
-are larger than those of the CIFAR-10 dataset
-in :numref:`sec_kaggle_cifar10`.
-The following
-lists a few image augmentation operations
-that might be useful for relatively larger images.
+回想一下，这个狗品种数据集是 ImageNet 数据集的子集，其图像比 :numref:`sec_kaggle_cifar10` 中 CIFAR-10 数据集的图像更大。下面列出了几项对较大的图像可能有用的图像增广（image augmentation）操作。
 
 ```{.python .input #kaggle-dog-image-augmentation-1}
 #@tab mxnet
@@ -232,9 +202,7 @@ def transform_train_fn(image, label):
     return tf.keras.applications.resnet50.preprocess_input(image), label
 ```
 
-During prediction,
-we only use image preprocessing operations
-without randomness.
+在预测时，我们只使用不含随机性的图像预处理操作。
 
 ```{.python .input #kaggle-dog-image-augmentation-2}
 #@tab mxnet
@@ -281,11 +249,9 @@ def transform_test_fn(image, label):
     return tf.keras.applications.resnet50.preprocess_input(image), label
 ```
 
-## Reading the Dataset
+## 读取数据集
 
-As in :numref:`sec_kaggle_cifar10`,
-we can read the organized dataset
-consisting of raw image files.
+与 :numref:`sec_kaggle_cifar10` 中一样，我们可以读取由原始图像文件组成的、整理好的数据集。
 
 ```{.python .input #kaggle-dog-reading-the-dataset-1}
 #@tab mxnet
@@ -344,9 +310,7 @@ test_ds = _load_image_folder_tf(
     os.path.join(data_dir, 'train_valid_test', 'test'))
 ```
 
-Below we create data iterator instances
-the same way
-as in :numref:`sec_kaggle_cifar10`.
+下面我们按照与 :numref:`sec_kaggle_cifar10` 相同的方式创建数据迭代器实例。
 
 ```{.python .input #kaggle-dog-reading-the-dataset-2}
 #@tab mxnet
@@ -410,49 +374,19 @@ test_iter = (test_ds.map(transform_test_fn, num_parallel_calls=tf.data.AUTOTUNE)
              .prefetch(tf.data.AUTOTUNE))
 ```
 
-## Fine-Tuning a Pretrained Model
+## 微调预训练模型
 
-Again,
-the dataset for this competition is a subset of the ImageNet dataset.
-Therefore, we can use the approach discussed in
-:numref:`sec_fine_tuning`
-to select a model pretrained on the
-full ImageNet dataset and use it to extract image features to be fed into a
-custom small-scale output network.
-High-level APIs of deep learning frameworks
-provide a wide range of models
-pretrained on the ImageNet dataset.
-Here, we choose
-a pretrained ResNet-34 model,
-where we simply reuse
-the input of this model's output layer
-(i.e., the extracted
-features).
-Then we can replace the original output layer with a small custom
-output network that can be trained,
-such as stacking two
-fully connected layers.
-Different from the experiment in
-:numref:`sec_fine_tuning`,
-the following does
-not retrain the pretrained model used for feature
-extraction. This reduces training time and
-memory for storing gradients.
+再强调一次，该竞赛的数据集是 ImageNet 数据集的子集。因此，我们可以使用 :numref:`sec_fine_tuning` 中讨论的方法，选取一个在完整 ImageNet 数据集上预训练的模型，用它来提取图像特征，并将其输入到自定义的小规模输出网络中。深度学习框架的高级 API 提供了大量在 ImageNet 数据集上预训练的模型。这里，我们选择一个预训练的 ResNet-34 模型，简单地复用该模型输出层的输入（即提取到的特征）。然后，我们可以把原来的输出层替换成一个可以训练的小型自定义输出网络，例如堆叠两个全连接层。与 :numref:`sec_fine_tuning` 中的实验不同，下面并不重新训练用于特征提取的预训练模型。这减少了训练时间以及存储梯度所需的内存。
 
 :begin_tab:`jax`
-The JAX code uses a pretrained ResNet-50, whose pooled features have 2048 dimensions.
+JAX 代码使用预训练的 ResNet-50，其池化后的特征维度为 2048。
 :end_tab:
 
 :begin_tab:`tensorflow`
-The TensorFlow code uses a pretrained ResNet-50, whose pooled features have 2048 dimensions.
+TensorFlow 代码使用预训练的 ResNet-50，其池化后的特征维度为 2048。
 :end_tab:
 
-Recall that we
-standardized images using
-the means and standard deviations of the three RGB channels for the full ImageNet dataset.
-In fact,
-this is also consistent with the standardization operation
-by the pretrained model on ImageNet.
+回想一下，我们使用完整 ImageNet 数据集三个 RGB 通道的均值和标准差对图像做了标准化。事实上，这也与预训练模型在 ImageNet 上使用的标准化操作一致。
 
 ```{.python .input #kaggle-dog-fine-tuning-a-pretrained-model-1}
 #@tab mxnet
@@ -542,9 +476,7 @@ def backbone_features(backbone, X):
     return tf.concat(outs, axis=0)
 ```
 
-Before calculating the loss,
-we first obtain the input of the pretrained model's output layer, i.e., the extracted feature.
-Then we use this feature as input for our small custom output network to calculate the loss.
+在计算损失之前，我们先获得预训练模型输出层的输入，即提取到的特征。然后将该特征作为我们小型自定义输出网络的输入来计算损失。
 
 ```{.python .input #kaggle-dog-fine-tuning-a-pretrained-model-2}
 #@tab mxnet
@@ -628,10 +560,9 @@ def evaluate_loss(data_iter, backbone, head):
     return l_sum / n
 ```
 
-## Defining the Training Function
+## 定义训练函数
 
-We will select the model and tune hyperparameters according to the model's performance on the validation set. The model training function `train` only
-iterates parameters of the small custom output network.
+我们将根据模型在验证集上的表现来选择模型并调节超参数。模型训练函数 `train` 只迭代小型自定义输出网络的参数。
 
 ```{.python .input #kaggle-dog-defining-the-training-function}
 #@tab mxnet
@@ -850,11 +781,9 @@ def train(backbone, head, train_iter, valid_iter, num_epochs, lr, wd,
     return head
 ```
 
-## Training and Validating the Model
+## 训练与验证模型
 
-Now we can train and validate the model.
-The following hyperparameters are all tunable.
-For example, the number of epochs can be increased. Because `lr_period` and `lr_decay` are set to 2 and 0.9, respectively, the learning rate of the optimization algorithm will be multiplied by 0.9 after every 2 epochs.
+现在我们可以训练和验证模型了。下面的超参数都是可调的。例如，可以增加轮数（epoch）。由于 `lr_period` 和 `lr_decay` 分别被设为 2 和 0.9，优化算法的学习率将在每 2 个轮后乘以 0.9。
 
 ```{.python .input #kaggle-dog-training-and-validating-the-model}
 #@tab mxnet
@@ -893,13 +822,10 @@ head = train(backbone, head, train_iter, valid_iter, num_epochs, lr, wd,
              lr_period, lr_decay)
 ```
 
-## Classifying the Testing Set and Submitting Results on Kaggle
+## 对测试集分类并在 Kaggle 上提交结果
 
 
-Similar to the final step in :numref:`sec_kaggle_cifar10`,
-in the end all the labeled data (including the validation set) are used for training the model and classifying the testing set.
-We will use the trained custom output network
-for classification.
+与 :numref:`sec_kaggle_cifar10` 中的最后一步类似，最终所有带标签的数据（包括验证集）都将用于训练模型并对测试集进行分类。我们将使用训练好的自定义输出网络进行分类。
 
 ```{.python .input #kaggle-dog-classifying-the-testing-set-and-submitting-results-on-kaggle}
 #@tab mxnet
@@ -987,29 +913,26 @@ with open('submission.csv', 'w') as f:
             [str(num) for num in output]) + '\n')
 ```
 
-The above code
-will generate a `submission.csv` file
-to be submitted
-to Kaggle in the same way described in :numref:`sec_kaggle_house`.
+上面的代码将生成一个 `submission.csv` 文件，按照 :numref:`sec_kaggle_house` 中描述的方式提交到 Kaggle。
 
 
-## Summary
+## 小结
 
 
-* Images in the ImageNet dataset are larger (with varying dimensions) than CIFAR-10 images. We may modify image augmentation operations for tasks on a different dataset.
-* To classify a subset of the ImageNet dataset, we can leverage pre-trained models on the full ImageNet dataset to extract features and only train a custom small-scale output network. This will lead to less computational time and memory cost.
+* ImageNet 数据集中的图像比 CIFAR-10 图像更大（且维度不一）。针对不同数据集的任务，我们可以相应调整图像增广操作。
+* 要对 ImageNet 数据集的一个子集进行分类，我们可以利用在完整 ImageNet 数据集上预训练的模型来提取特征，并只训练一个自定义的小型输出网络。这样可以减少计算时间和内存开销。
 
 
-## Exercises
+## 练习
 
-1. The competition scores a submission by the average cross-entropy of the predicted probabilities of the true breeds, so the code submits softmax outputs and reports the validation loss rather than the accuracy.
-    1. Compute the score of a submission that assigns probability $1/120$ to every breed.
-    1. A submission puts probability 1 on its predicted breed and 0 on all others, and the scorer clips every probability to the interval $[10^{-15}, 1 - 10^{-15}]$. Compute its score when 10% of its predictions are wrong, and compare it with the uniform submission.
-    1. Divide the logits of the trained output network by a temperature $T > 0$, and choose $T$ by minimizing the validation loss over a grid of values. Report the best $T$ and the validation loss before and after the change, and explain why the validation accuracy does not change.
-1. When using the full Kaggle competition dataset, what results can you achieve when you increase `batch_size` (batch size) and `num_epochs` (number of epochs) while setting some other hyperparameters as `lr = 0.01`, `lr_period = 10`, and `lr_decay = 0.1`?
-1. Do you get better results if you use a deeper pretrained model? How do you tune hyperparameters? Can you further improve the results?
-1. The output network takes the pooled features that enter the pretrained model's output layer. Feed it instead the 1000 ImageNet class scores that this layer produces, and compare the validation loss after the same 10 epochs on the full dataset. Explain the result using the fact that the 1000 ImageNet classes include more than a hundred dog breeds.
-1. The pretrained network is frozen, so the features of the training images could be computed once and cached, which rules out random augmentation. Count the forward passes through the pretrained network over 10 epochs of the section's training, with and without a cache. Implement training on cached features of the training images under the test transform (resize and center crop), and compare the time per epoch and the validation loss on the full dataset with those of the section's training. State whether augmentation still lowers the validation loss when only the output network is trained.
+1. 竞赛以真实品种的预测概率的平均交叉熵给提交结果打分，因此代码提交的是 softmax 输出，并报告验证损失而非准确率。
+    1. 计算对每个品种都赋概率 $1/120$ 的提交的得分。
+    1. 某个提交将其预测品种的概率置为 1、其他品种置为 0，而评分程序会把每个概率截断到区间 $[10^{-15}, 1 - 10^{-15}]$ 内。计算当其 10% 的预测错误时的得分，并与均匀分布的提交进行比较。
+    1. 将训练好的输出网络的 logits 除以温度 $T > 0$，并在一组取值网格上通过最小化验证损失来选择 $T$。报告最优的 $T$ 以及改动前后的验证损失，并解释为什么验证准确率不会变化。
+1. 使用完整的 Kaggle 竞赛数据集时，如果增大 `batch_size`（批量大小）和 `num_epochs`（轮数），并将其他一些超参数设为 `lr = 0.01`、`lr_period = 10`、`lr_decay = 0.1`，你能得到什么结果？
+1. 如果使用更深的预训练模型，你会得到更好的结果吗？你如何调节超参数？还能进一步改进结果吗？
+1. 输出网络接收的是进入预训练模型输出层的池化特征。改为向它输入该层产生的 1000 个 ImageNet 类别得分，并在完整数据集上比较同样 10 个轮次后的验证损失。结合“1000 个 ImageNet 类别中包含一百多个狗的品种”这一事实解释结果。
+1. 预训练网络是冻结的，因此训练图像的特征本可以只计算一次并缓存，但这会排除随机增广。统计本节的训练在 10 个轮次中对预训练网络的前向传播次数（分别按有缓存和无缓存两种情况）。在测试变换（缩放和中心裁剪）下，基于缓存的特征实现训练，并在完整数据集上比较每个轮次的耗时和验证损失。说明当只训练输出网络时，增广是否仍能降低验证损失。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/380)
@@ -1029,45 +952,37 @@ to Kaggle in the same way described in :numref:`sec_kaggle_house`.
 
 <!-- slides -->
 
-::: {.slide title="Kaggle Dog Breed"}
-A second Kaggle capstone: ImageNet Dogs (120 fine-grained
-breeds). The big difference from CIFAR-10: this is a
-*subset* of ImageNet, so a pretrained ResNet already knows
-*almost everything* about these classes. Fine-tuning is
-the right play.
+::: {.slide title="Kaggle 狗品种识别"}
+第二个 Kaggle 实战：ImageNet Dogs（120 个细粒度品种）。与 CIFAR-10 的最大区别在于：这是 ImageNet 的一个*子集*，因此一个预训练的 ResNet 已经*几乎知道*这些类别的全部信息。微调（fine-tuning）是正确的打法。
 
-![Kaggle "Dog Breed Identification" page.](../img/kaggle-dog.jpg){width=72%}
+![Kaggle“Dog Breed Identification”竞赛页面。](../img/kaggle-dog.jpg){width=72%}
 
 @kaggle-dog-dog-breed-identification-imagenet-dogs-on-kaggle
 :::
 
-::: {.slide title="Downloading"}
+::: {.slide title="下载数据集"}
 @kaggle-dog-downloading-the-dataset
 :::
 
-::: {.slide title="Organizing the dataset"}
-Same idea as CIFAR-10 — reshuffle the Kaggle layout into
-`train/<class>/img.jpg` for the standard ImageFolder loader:
+::: {.slide title="整理数据集"}
+与 CIFAR-10 相同的思路——把 Kaggle 的目录结构重排成 `train/<class>/img.jpg`，以便标准的 ImageFolder 加载器使用：
 
 @kaggle-dog-organizing-the-dataset
 :::
 
-::: {.slide title="Augmentation"}
-ImageNet-scale augmentation: random resized crop, random
-horizontal flip, color jitter, and the same input
-preprocessing convention the pretrained backbone expects:
+::: {.slide title="图像增广"}
+ImageNet 规模的增广：随机裁剪缩放、随机水平翻转、颜色抖动，以及预训练骨干网络所期望的相同输入预处理约定：
 
 @kaggle-dog-image-augmentation-1
 :::
 
-::: {.slide title="Augmentation (cont.)"}
-At test time there is no randomness: resize, take the center
-224×224 crop, and apply the same normalization:
+::: {.slide title="图像增广（续）"}
+测试时没有随机性：缩放、取中心 224×224 裁剪，并应用相同的标准化：
 
 @kaggle-dog-image-augmentation-2
 :::
 
-::: {.slide title="Data loaders" except="jax,tensorflow"}
+::: {.slide title="数据加载" except="jax,tensorflow"}
 @kaggle-dog-reading-the-dataset-1
 
 . . .
@@ -1075,105 +990,90 @@ At test time there is no randomness: resize, take the center
 @kaggle-dog-reading-the-dataset-2
 :::
 
-::: {.slide title="Data loaders" only="jax,tensorflow"}
-Folder-based datasets for the four splits:
+::: {.slide title="数据加载" only="jax,tensorflow"}
+四个数据划分基于目录的数据集：
 
 @kaggle-dog-reading-the-dataset-1
 :::
 
-::: {.slide title="Data loaders (cont.)" only="jax,tensorflow"}
-Batch them and attach the augmentation pipelines:
+::: {.slide title="数据加载（续）" only="jax,tensorflow"}
+分批并挂上增广流水线：
 
 @kaggle-dog-reading-the-dataset-2
 :::
 
-::: {.slide title="Frozen ImageNet features"}
-Close to ImageNet: reuse a pretrained ResNet as a frozen
-feature extractor and train only a small 120-way classifier:
+::: {.slide title="冻结的 ImageNet 特征"}
+贴近 ImageNet：复用一个预训练的 ResNet 作为冻结的特征提取器，只训练一个小的 120 类分类头：
 
 @kaggle-dog-fine-tuning-a-pretrained-model-1
 :::
 
-::: {.slide title="Head loss and validation" except="jax"}
-Only the new head receives gradients; validation loss runs
-through the same frozen features, so it measures the head:
+::: {.slide title="分类头损失与验证" except="jax"}
+只有新的分类头接收梯度；验证损失也经由同样的冻结特征计算，因此它衡量的是这个头：
 
 @kaggle-dog-fine-tuning-a-pretrained-model-2
 :::
 
-::: {.slide title="Head loss and validation" only="jax"}
-Only the new head receives gradients; validation loss runs
-through the same frozen features, so it measures the head:
+::: {.slide title="分类头损失与验证" only="jax"}
+只有新的分类头接收梯度；验证损失也经由同样的冻结特征计算，因此它衡量的是这个头：
 
 @-kaggle-dog-fine-tuning-a-pretrained-model-2[1-7]
 :::
 
-::: {.slide title="Head loss and validation (cont.)" only="jax"}
-Run the frozen backbone over the data once and cache the features:
+::: {.slide title="分类头损失与验证（续）" only="jax"}
+让冻结的骨干网络对数据过一遍并缓存特征：
 
 @-kaggle-dog-fine-tuning-a-pretrained-model-2[9-20]
 :::
 
-::: {.slide title="Validation loss on cached features" only="jax"}
-The validation loss only runs the small head over cached features:
+::: {.slide title="缓存特征上的验证损失" only="jax"}
+验证损失只在缓存特征上运行小分类头：
 
 @-kaggle-dog-fine-tuning-a-pretrained-model-2[22-31]
 :::
 
-::: {.slide title="Training function"}
-The helper is mostly framework bookkeeping. The training
-structure is:
+::: {.slide title="训练函数"}
+这个辅助函数大多是框架层面的簿记。训练的结构是：
 
-- precompute frozen ImageNet features;
-- train the 120-way head with cross-entropy;
-- report validation loss on held-out breeds;
-- repeat on all training data before writing the
-  submission file.
+- 预计算冻结的 ImageNet 特征；
+- 用交叉熵训练 120 类分类头；
+- 在保留品种上报告验证损失；
+- 在写入提交文件前，用全部训练数据重复训练。
 
-That is the practical transfer-learning tradeoff: far less
-memory and time, while keeping most ImageNet visual
-knowledge.
+这就是实践中迁移学习的取舍：内存和时间都大幅减少，同时保留了大部分 ImageNet 的视觉知识。
 :::
 
-::: {.slide title="Train" except="jax"}
-Watch validation loss; accuracy on the tiny 120-breed subset is noisy:
+::: {.slide title="训练" except="jax"}
+关注验证损失；在这个只有 120 个品种的小子集上，准确率噪声很大：
 
 @kaggle-dog-training-and-validating-the-model
 :::
 
-::: {.slide title="Train" only="jax"}
-Watch validation loss; accuracy on the tiny 120-breed subset is noisy:
+::: {.slide title="训练" only="jax"}
+关注验证损失；在这个只有 120 个品种的小子集上，准确率噪声很大：
 
 @-kaggle-dog-training-and-validating-the-model
 :::
 
-::: {.slide title="Train (result)" only="jax"}
+::: {.slide title="训练（结果）" only="jax"}
 @!kaggle-dog-training-and-validating-the-model
 :::
 
-::: {.slide title="Submit predictions"}
-Retrain on all labeled data, then write one probability vector
-per test image:
+::: {.slide title="提交预测"}
+用全部带标签数据重新训练，然后为每张测试图像写出一个概率向量：
 
 @-kaggle-dog-classifying-the-testing-set-and-submitting-results-on-kaggle
 :::
 
-::: {.slide title="Submit predictions (cont.)"}
-The CSV has image id plus 120 breed probabilities, so the final
-layer must stay aligned with the competition's class order. On the
-full competition data, train longer and tune the head and
-augmentation strength.
+::: {.slide title="提交预测（续）"}
+CSV 文件包含图像 id 加 120 个品种概率，因此最后一层必须与竞赛的类别顺序保持一致。在完整的竞赛数据上，要训练更久，并调节分类头与增广强度。
 
 @!kaggle-dog-classifying-the-testing-set-and-submitting-results-on-kaggle
 :::
 
-::: {.slide title="Recap"}
-- ImageNet Dogs ⊂ ImageNet → fine-tuning a pretrained
-  CNN crushes from-scratch training.
-- Standard recipe: pretrained backbone, new 120-way head,
-  ImageNet-scale augmentation, ImageNet-compatible preprocessing.
-- Same shape as the CIFAR-10 deck; only the dataset and
-  the choice "train from scratch vs fine-tune" differ.
-- The general lesson: when your task is close to the
-  pretraining domain, transfer learning beats everything.
+::: {.slide title="回顾"}
+- ImageNet Dogs ⊂ ImageNet → 对预训练 CNN 做微调，远胜从头训练。
+- 标准配方：预训练骨干网络、新的 120 类分类头、ImageNet 规模的增广、与 ImageNet 兼容的预处理。
+- 与 CIFAR-10 那一章的结构相同；不同的只是数据集以及“从头训练还是微调”的选择。
+- 一般性结论：当你的任务接近预训练领域时，迁移学习胜过一切。
 :::

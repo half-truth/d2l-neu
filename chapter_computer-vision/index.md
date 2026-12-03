@@ -1,27 +1,18 @@
-# Computer Vision
+# 计算机视觉（Computer Vision）
+
 :label:`chap_cv`
 
-Whether it is medical diagnosis, self-driving vehicles, camera monitoring, or smart filters, many applications in the field of computer vision are closely related to our current and future lives. 
-In recent years, deep learning has been
-a transformative force in advancing the performance of computer vision systems.
-It can be said that the most advanced computer vision applications are almost inseparable from deep learning.
-In view of this, this chapter will focus on the field of computer vision, and investigate methods and applications that have recently been influential in academia and industry.
+无论是医疗诊断、自动驾驶车辆、摄像头监控，还是智能滤镜，计算机视觉领域的许多应用都与我们当前和未来的生活息息相关。
+近年来，深度学习已成为提升计算机视觉系统性能的变革性力量。
+可以说，最先进的计算机视觉应用几乎都离不开深度学习。
+有鉴于此，本章将聚焦于计算机视觉领域，探讨近来在学术界和工业界颇具影响力的方法与应用。
 
 
-In :numref:`chap_cnn` and :numref:`chap_modern_cnn`, we studied various convolutional neural networks that are
-commonly used in computer vision, and applied them
-to simple image classification tasks. 
-At the beginning of this chapter, we will describe
-two methods that 
-may improve model generalization, namely *image augmentation* and *fine-tuning*,
-and apply them to image classification. 
-Since deep neural networks can effectively represent images in multiple levels, 
-such layerwise representations have been successfully 
-used in various computer vision tasks such as *object detection*, *semantic segmentation*, and *style transfer*. 
-Following the key idea of leveraging layerwise representations in computer vision,
-we will begin with major components and techniques for object detection. Next, we will show how to use *fully convolutional networks* for semantic segmentation of images. Then we will explain how to use style transfer techniques to generate images like the cover of this book.
-In the end, we conclude this chapter
-by applying the materials of this chapter and several previous chapters on two popular computer vision benchmark datasets.
+在 :numref:`chap_cnn` 和 :numref:`chap_modern_cnn` 中，我们研究了计算机视觉中常用的各种卷积神经网络，并将其应用于简单的图像分类任务。
+在本章的开头，我们将介绍两种可能提升模型泛化能力的方法，即*图像增强*（image augmentation）和*微调*（fine-tuning），并将它们应用于图像分类。
+由于深度神经网络能够有效地以多个层级来表示图像，这种分层表示已被成功应用于*目标检测*（object detection）、*语义分割*（semantic segmentation）和*风格迁移*（style transfer）等各种计算机视觉任务。
+沿着在计算机视觉中利用分层表示这一核心思路，我们将从目标检测的主要组件和技术开始。接下来，我们将展示如何使用*全卷积网络*（fully convolutional network）对图像进行语义分割。然后，我们将解释如何使用风格迁移技术生成类似本书封面的图像。
+最后，我们将在两个流行的计算机视觉基准数据集上应用本章及前几章的内容，并以此为本章作结。
 
 ```toc
 :maxdepth: 2
@@ -41,4 +32,3 @@ neural-style
 kaggle-cifar10
 kaggle-dog
 ```
-
