@@ -1,47 +1,17 @@
-# Expectations and Their Gradients
+# 期望及其梯度
 :label:`sec_mdl-expectation-gradients`
 
-Almost every loss we have minimized so far is an average: over a minibatch of
-examples, over random dropout masks, or over noise injected into an input. As
-long as the source of randomness does not depend on the model parameters,
-differentiating such an average is straightforward. The derivative of an
-average equals the average of the derivatives, so minibatch gradient descent
-computes it directly without any extra machinery. The difficulty arises when
-the parameters control the probability distribution itself. A variational
-autoencoder draws its latent code from a distribution whose mean and variance
-are produced by its encoder; a policy-gradient agent
-(:numref:`sec_policygradient`) samples actions from the very policy it is
-trying to improve. In both cases, the objective is an expectation over samples
-whose distribution shifts with the parameters, yet a sample, once drawn, is
-just a number. It carries no memory of the parameter that generated it.
+到目前为止我们最小化的几乎所有损失都是平均：示例小批量上的平均、随机 dropout 掩码上的平均，或注入到输入中的噪声上的平均。只要随机性的来源不依赖于模型参数，对这种平均求微分就很简单：平均的导数等于导数的平均，因此小批量梯度下降直接计算它而不需要任何额外机制。困难出现在参数控制概率分布本身时：变分自编码器从由其编码器产生均值和方差的分布中抽取潜变量码；策略梯度智能体 (:numref:`sec_policygradient`) 从它正在改进的策略本身中采样动作。在这两种情况下，目标都是对样本分布随参数变动而变动的期望，然而样本一旦抽取出来就只是一个数，它不携带生成它的参数的任何记忆。
 
-Consider the simplest problem of this kind. Let $X\sim\mathcal N(\theta,1)$ be
-a normal random variable with mean $\theta$ and unit variance, and take the
-expected squared loss
+考虑这类问题中最简单的一个。设 $X\sim\mathcal N(\theta,1)$ 为均值为 $\theta$、方差为 $1$ 的正态随机变量，取期望平方损失
 
 $$
 \ell(\theta)=\mathbb{E}\bigl[X^2\bigr]=\theta^2+1 .
 $$
 
-The closed form follows immediately by writing $X=\theta+Z$ with $Z$ standard
-normal:
-$\mathbb{E}[(\theta+Z)^2]=\theta^2+2\theta\,\mathbb{E}[Z]+\mathbb{E}[Z^2]$,
-where $\mathbb{E}[Z]=0$ by symmetry and $\mathbb{E}[Z^2]=1$
-(:numref:`subsec_mdl-integration-by-parts`). At $\theta=1.5$, the exact
-derivative is $\ell'(1.5)=3$. In practice, however, a model can draw samples of
-$X$ but cannot evaluate $\ell(\theta)$ in closed form. How, then, can we
-estimate $\ell'(\theta)$ from samples alone?
+闭式解立即可得，写 $X=\theta+Z$ 其中 $Z$ 为标准正态：$\mathbb{E}[(\theta+Z)^2]=\theta^2+2\theta\,\mathbb{E}[Z]+\mathbb{E}[Z^2]$，其中由对称性 $\mathbb{E}[Z]=0$ 且 $\mathbb{E}[Z^2]=1$ (:numref:`subsec_mdl-integration-by-parts`)。在 $\theta=1.5$ 处，精确导数为 $\ell'(1.5)=3$。然而在实践中，模型可以抽取 $X$ 的样本，却无法闭式计算 $\ell(\theta)$。那么，如何仅从样本估计 $\ell'(\theta)$？
 
-Calculus offers two fundamentally different answers. Both express the
-expectation as an integral (:numref:`sec_mdl-integral_calculus`) and pass the
-derivative inside it. From there they diverge: the *score-function* estimator
-differentiates the probability density while leaving the samples untouched,
-whereas the *pathwise* estimator differentiates the samples while leaving the
-noise density untouched. Neither method dominates in every setting, and
-comparing them (:numref:`subsec_mdl-stochastic-gradient-estimators`) is the
-central goal of this section. First, we briefly recall how expectations are
-written as integrals and establish when passing a derivative inside an integral
-is valid, because that step is where subtle errors can creep in.
+微积分提供了两种根本不同的答案。两者都把期望写成积分 (:numref:`sec_mdl-integral_calculus`)，再把导数移入其中。往后它们分道扬镳：*得分函数（score-function）* 估计器对概率密度求微分而不动样本，而 *路径式（pathwise）* 估计器对样本求微分而不动噪声密度。两种方法没有一种在所有场景中都占优，比较它们 (:numref:`subsec_mdl-stochastic-gradient-estimators`) 是本节的核心目标。首先，我们简要回顾期望如何写成积分，并确立何时可以把导数移入积分——因为这一步正是微妙错误可能潜入之处。
 
 ```{.python .input #mdl-expectation-gradients-expectations-and-their-gradients}
 #@tab mxnet
@@ -82,32 +52,19 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Expectations as Integrals
+## 期望作为积分
 :label:`subsec_mdl-integration-in-probability`
 
-Before differentiating anything, let us fix our notation for densities and
-expectations. The probability chapter develops both notions in detail
-(:numref:`sec_mdl-random_variables`); here we restate them in the integral
-language of the preceding section. A probability **density** on a domain
-$\mathcal X$ is a nonnegative function whose total integral equals $1$:
+在求微分之前，先固定密度与期望的记号。概率章节详细发展了这两个概念 (:numref:`sec_mdl-random_variables`)；在此我们用上一节的积分语言重述之。定义域 $\mathcal X$ 上的概率 **密度** 是取值为非负且总积分等于 $1$ 的函数：
 
 $$
 p(x)\ge 0, \qquad \int_{\mathcal X} p(x)\,dx = 1 .
 $$
 :eqlabel:`eq_mdl-density`
 
-The probability that a random variable $X$ with density $p$ lands in an
-interval $[a, b]$ is the area under $p$ over that interval,
-$P(a\le X\le b)=\int_a^b p(x)\,dx$ (:numref:`sec_mdl-random_variables`). Because a
-density measures probability per unit length rather than probability itself,
-its value can exceed $1$; for example, the uniform density on $[0,\tfrac12]$
-equals $2$ everywhere on its support. Our main running example is the
-**standard normal** distribution $\mathcal N(0,1)$, whose density
-$p(z)=e^{-z^2/2}/\sqrt{2\pi}$ is normalized by the Gaussian integral of
-:numref:`sec_mdl-integral_calculus`.
+具有密度 $p$ 的随机变量 $X$ 落在区间 $[a, b]$ 上的概率，就是 $p$ 在该区间上的面积，$P(a\le X\le b)=\int_a^b p(x)\,dx$ (:numref:`sec_mdl-random_variables`)。由于密度度量的是单位长度上的概率而非概率本身，其值可以超过 $1$；例如 $[\frac12]$ 上的均匀密度在其支集上处处等于 $2$。我们主要的运行例子是 **标准正态** 分布 $\mathcal N(0,1)$，其密度 $p(z)=e^{-z^2/2}/\sqrt{2\pi}$ 由 :numref:`sec_mdl-integral_calculus` 中的高斯积分归一化。
 
-An **expectation** computes the weighted average of $X$, or of a function
-$g(X)$, weighting each outcome by its probability density:
+**期望（expectation）** 计算 $X$（或函数 $g(X)$）的加权平均，按各结果出现的概率密度加权：
 
 $$
 \mathbb{E}[X] = \int_{\mathcal X} x\,p(x)\,dx,
@@ -116,35 +73,17 @@ $$
 $$
 :eqlabel:`eq_mdl-expectation`
 
-The expectation $\mathbb{E}[g(X)]$ is well defined whenever the integral
-converges absolutely, $\int_{\mathcal X}|g(x)|\,p(x)\,dx<\infty$. Heavy-tailed
-distributions can violate this condition; the Cauchy density in exercise
-:exref:`ex_mdl-integral-calculus-heavy-tails`, for instance, has no finite
-mean.
+只要积分绝对收敛，$\int_{\mathcal X}|g(x)|\,p(x)\,dx<\infty$，期望 $\mathbb{E}[g(X)]$ 就有定义。重尾分布可能违反这个条件；例如练习 :exref:`ex_mdl-integral-calculus-heavy-tails` 中的 Cauchy 密度就没有有限的均值。
 
-In deep learning, expectations rarely have closed-form expressions, and they
-often live in thousands of dimensions where numerical quadrature on a grid is
-out of the question. Instead, we draw independent samples $x_1,\ldots,x_n$ from
-$p$ and form the sample average $\frac1n\sum_{i=1}^n g(x_i)$, known as the
-*Monte Carlo* estimate. If a single sample $g(X)$ has standard deviation
-$\sigma$, the Monte Carlo average has root-mean-square error $\sigma/\sqrt n$,
-regardless of the dimension (:numref:`subsec_mdl-monte-carlo`). Both gradient
-estimators in this section are Monte Carlo averages of this form. Because both
-are unbiased for the same true gradient, they differ only in the spread of a
-single sample, making the single-sample standard deviation $\sigma$ the natural
-yardstick for comparing them.
+在深度学习中，期望很少具有闭式解，而且经常居住在数干维的空间里，在网格上做数值求积根本行不通。取而代之的是，我们从 $p$ 中抽取独立样本 $x_1,\ldots,x_n$ 并形成样本平均 $\frac1n\sum_{i=1}^n g(x_i)$，即 *蒙特卡洛（Monte Carlo）* 估计。若单个样本 $g(X)$ 的标准差为 $\sigma$，则蒙特卡洛平均的均方根误差为 $\sigma/\sqrt n$，与维数无关 (:numref:`subsec_mdl-monte-carlo`)。本节中的两个梯度估计器都是这种形式的蒙特卡洛平均。因为两者对同一真实梯度都无偏，它们只差在单个样本的散布上，因此单个样本的标准差 $\sigma$ 是比较它们的天然标尺。
 
-## Differentiation under the Integral Sign
+## ，积分号下求微分
 
-### The Swap
+### 交换导数与积分
 
-Our toy loss $\ell(\theta)=\mathbb{E}[X^2]$ is an integral that varies with a
-parameter $\theta$. In general, a parameter can affect an integral in two
-places: through the limits of integration, which the fundamental theorem of
-calculus (:numref:`sec_mdl-integral_calculus`) handles, or through the integrand itself.
+我们的玩具损失 $\ell(\theta)=\mathbb{E}[X^2]$ 是一个随参数 $\theta$ 变化的积分。一般地，参数可以通过两个位置影响积分：通过积分限（微积分基本定理，见 :numref:`sec_mdl-integral_calculus`），或通过被积函数本身。
 
-When the limits of integration are fixed and only the integrand depends on
-$\theta$, we differentiate by passing the derivative inside the integral:
+当积分限固定、只有被积函数依赖于 $\theta$ 时，我们通过把导数移入积分来求微分：
 
 $$
 \frac{d}{d\theta} \int f(x, \theta)\,dx
@@ -152,31 +91,13 @@ $$
 $$
 :eqlabel:`eq_mdl-diff-under-integral`
 
-Geometrically, the rate of change of the total area equals the integral of the
-pointwise rate of change of the height. We will refer to this exchange of
-derivative and integral as the *swap*; both gradient estimators depend on it.
-At first glance the identity looks harmless, since a derivative is a limit of
-difference quotients, an integral is a limit of sums, and finite sums and
-differences always commute. Yet exchanging two limits is never automatic and
-requires regularity conditions. On a bounded interval of $x$, continuity of
-$\partial_\theta f$ in both variables is enough. On an unbounded domain, we
-also need an integrable function of $x$ that dominates
-$|\partial_\theta f(x,\theta')|$ for all $\theta'$ near $\theta$ (an immediate
-consequence of the dominated convergence theorem, quoted without proof from
-:cite:`Folland.1999`). For our running example $f(x,\theta)=x^2p_\theta(x)$
-with a normal density, such a dominating bound always exists because the
-Gaussian tail decays faster than any polynomial grows.
+几何上，总面积的变化率等于高度的逐点变化率的积分。我们将这种导数与积分的交换称为 *交换（swap）*；两个梯度估计器都依赖它。初看起来这个恒等式无害：导数是差商的极限，积分是和的极限，有限的和与差总是可交换的。然而交换两个极限从来不是自动的，需要正则条件。在 $x$ 的有界区间上，$\partial_\theta f$ 对两个变量的联合连续性就够了。在无界域上，我们还需要一个可积的控制函数 $M(x)$，使得对 $\theta$ 附近的所有 $\theta'$ 都有 $|\partial_\theta f(x,\theta')|\le M(x)$（这直接来自支配收敛定理，此处引自 :cite:`Folland.1999` 不加证明）。对于运行示例 $f(x,\theta)=x^2p_\theta(x)$ 与正态密度，这样的控制界总是存在，因为高斯尾部比任何多项式的增长衰减得都更快。
 
-### The Leibniz Rule
+### 莱布尼茨法则
 
-When the limits of integration also move with $\theta$, the plain swap is
-incomplete and gives the wrong answer. The Leibniz rule supplies the missing
-boundary terms: the interior change and the sweeping boundaries simply add
-(:numref:`fig_mdl-leibniz-boundary`).
+当积分限也随 $\theta$ 移动时，简单的交换不完整且给出错误答案。莱布尼茨法则提供了缺失的边界项：内部的改变与扫过的边界简单相加 (:numref:`fig_mdl-leibniz-boundary`)。
 
-**Proposition (Leibniz rule).** *Let $f$ and $\partial_\theta f$ be continuous
-on a region containing $\{(x,\theta):x\in[a(\theta),b(\theta)]\}$ for $\theta$
-in an open interval, and let $a$ and $b$ be differentiable. Then*
+**命题（莱布尼茨法则）。** *设 $f$ 与 $\partial_\theta f$ 在区域 $\{(x,\theta):x\in[a(\theta),b(\theta)]\}$（其中 $\theta$ 取开区间）上连续，且 $a$、$b$ 可微。则*
 
 $$
 \frac{d}{d\theta} \int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx
@@ -186,87 +107,43 @@ $$
 $$
 :eqlabel:`eq_mdl-leibniz`
 
-**Proof.** Define $H(\alpha,\beta,\theta)=\int_\alpha^\beta f(x,\theta)\,dx$.
-By the fundamental theorem of calculus, $\partial_\beta H=f(\beta,\theta)$ and
-$\partial_\alpha H=-f(\alpha,\theta)$, while the swap on the bounded interval
-$[\alpha,\beta]$ gives $\partial_\theta H=\int_\alpha^\beta\partial_\theta f\,dx$.
-Since all three partial derivatives are continuous, the multivariable chain
-rule (:numref:`sec_mdl-chain-rule-graphs`) applies to the composition
-$\theta\mapsto H(a(\theta),b(\theta),\theta)$ and combines the three terms
-weighted by $a'(\theta)$, $b'(\theta)$, and $1$. $\blacksquare$
+**证明。** 定义 $H(\alpha,\beta,\theta)=\int_\alpha^\beta f(x,\theta)\,dx$。由微积分基本定理，$\partial_\beta H=f(\beta,\theta)$ 且 $\partial_\alpha H=-f(\alpha,\theta)$，而在有界区间 $[\alpha,\beta]$ 上的交换给出 $\partial_\theta H=\int_\alpha^\beta\partial_\theta f\,dx$。由于三个偏导数都连续，多元链式法则 (:numref:`sec_mdl-chain-rule-graphs`) 适用于复合 $\theta\mapsto H(a(\theta),b(\theta),\theta)$，并把三项分别按 $a'(\theta)$、$b'(\theta)$ 和 $1$ 加权相加。$\blacksquare$
 
-![The Leibniz rule for $f(x,\theta)=x/\theta$ on $[0,\theta]$, the uniform example. When $\theta$ increases by $d\theta$, the integrand curve shifts to $f(\cdot,\theta+d\theta)$ (dashed; here it drops, so the hatched region represents lost area), while the right boundary moves outward and sweeps in a strip of height $f(b,\theta)$ and width $b'\,d\theta$.](../img/mdl-cal-leibniz-boundary.svg)
+![$[0,\theta]$ 上 $f(x,\theta)=x/\theta$（均匀分布的例子）的莱布尼茨法则。当 $\theta$ 增加 $d\theta$ 时，被积函数曲线移到 $f(\cdot,\theta+d\theta)$（虚线；此处它下降，因此阴影区域代表失去的面积），同时右边界向外移动，扫过一条高度为 $f(b,\theta)$、宽度为 $b'\,d\theta$ 的窄条。](../img/mdl-cal-leibniz-boundary.svg)
 :label:`fig_mdl-leibniz-boundary`
 
-Ignoring the boundary term is not a minor inaccuracy; it can flip the sign of
-the derivative. Suppose $X$ is uniform on $[0,\theta]$, with density $1/\theta$
-on that interval. Its mean is
-$\mathbb{E}[X]=\int_0^\theta\frac x\theta\,dx=\frac\theta2$, whose derivative
-is $+\tfrac12$. Differentiating only the integrand gives
-$\int_0^\theta-\frac{x}{\theta^2}\,dx=-\tfrac12$, which has the wrong sign.
-Adding the upper boundary contribution
-$f(\theta,\theta)\,b'(\theta)=\frac\theta\theta\cdot1=1$ restores the true
-derivative, $-\tfrac12+1=+\tfrac12$. Whenever the support of a distribution
-depends on the parameter, the plain swap alone is not valid (exercise
-:exref:`ex_mdl-integral-calculus-moving-support` works out $\mathbb{E}[X^2]$).
+忽略边界项并不是小瑕疵；它可能翻转导数的符号。设 $X$ 在 $[0,\theta]$ 上均匀分布，密度在该区间上为 $1/\theta$。其均值为
 
-### Log-Integral-Exp
+$\mathbb{E}[X]=\int_0^\theta\frac x\theta\,dx=\frac\theta2$，导数为 $+\tfrac12$。只对被积函数求微分得到 $\int_0^\theta-\frac{x}{\theta^2}\,dx=-\tfrac12$，符号错了。加上上边界贡献 $f(\theta,\theta)\,b'(\theta)=\frac\theta\theta\cdot1=1$ 恢复真导数 $-\tfrac12+1=+\tfrac12$。只要分布的支集依赖于参数，单独的交换就不合法（练习 :exref:`ex_mdl-integral-calculus-moving-support` 算出了 $\mathbb{E}[X^2]$）。
 
-The swap also produces the continuous counterpart of the log-sum-exp function.
-Applying the chain rule and :eqref:`eq_mdl-diff-under-integral` to
-$\log\int e^{\theta x}p(x)\,dx$ yields
+### 对数-积分-指数（Log-Integral-Exp）
+
+交换也产生对数-求和-指数函数在连续情形下的对应物。对 $\log\int e^{\theta x}p(x)\,dx$ 应用链式法则并与 :eqref:`eq_mdl-diff-under-integral` 结合得到
 
 $$
 \frac{d}{d\theta}\log\int e^{\theta x}p(x)\,dx=\frac{\int x\,e^{\theta x}p(x)\,dx}{\int e^{\theta x}p(x)\,dx}.
 $$
 
-The right-hand side is the mean of $x$ under the exponentially *tilted* density
-proportional to $e^{\theta x}p(x)$. For the standard normal density, completing
-the square via $\theta z-\tfrac12z^2=\tfrac12\theta^2-\tfrac12(z-\theta)^2$
-shows that the tilted density is $\mathcal N(\theta,1)$ and that
-$\log\mathbb{E}[e^{\theta Z}]=\theta^2/2$, whose derivative $\theta$ is indeed
-the tilted mean. Just as the gradient of log-sum-exp is the softmax vector, the
-gradient of log-integral-exp is an expectation. We will encounter this identity
-again as the derivative $A'(\eta)$ of the log-partition function in
-:numref:`sec_mdl-exponential-family`.
+右端是 $x$ 在指数 *倾斜* 密度（与 $e^{\theta x}p(x)$ 成正比）之下的均值。对标准正态密度，通过 $\theta z-\tfrac12z^2=\tfrac12\theta^2-\tfrac12(z-\theta)^2$ 配方可知倾斜密度为 $\mathcal N(\theta,1)$，且 $\log\mathbb{E}[e^{\theta Z}]=\theta^2/2$，其导数 $\theta$ 正是倾斜均值。正如对数-求和-指数的梯度是 softmax 向量，对数-积分-指数的梯度是一个期望。我们将在 :numref:`sec_mdl-exponential-family` 中把这一恒等式再次遇到，即对数配分函数的导数 $A'(\eta)$。
 
-## Score-Function and Pathwise Gradients
+## 得分函数与路径式梯度
 :label:`subsec_mdl-stochastic-gradient-estimators`
 
-Applying the swap to an expected loss gives the integral
-$\int g(x)\,\partial_\theta p_\theta(x)\,dx$. Unfortunately, we cannot estimate
-this integral directly by Monte Carlo sampling: $\partial_\theta p_\theta$ is
-not a probability density (it takes both positive and negative values and
-integrates to zero), so we cannot draw samples from it. Two simple identities
-rewrite this integral back into an expectation that samples can estimate.
+把交换应用于期望损失得到 $\int g(x)\,\partial_\theta p_\theta(x)\,dx$。很遗憾，我们无法直接用蒙特卡洛采样估计这个积分：$\partial_\theta p_\theta$ 不是概率密度（它可正可负且积分为零），因此我们没法从它采样。两个简单的恒等式把这个积分改写成样本能估计的期望。
 
-### The Score-Function Estimator
+### 得分函数估计器
 
-Let $p_{\boldsymbol\theta}$ be a density parameterized by
-$\boldsymbol\theta$. Applying the chain rule to $\log p_{\boldsymbol\theta}(x)$
-yields the **log-derivative identity**:
+设 $p_{\boldsymbol\theta}$ 是由 $\boldsymbol\theta$ 参数化的密度。对 $\log p_{\boldsymbol\theta}(x)$ 应用链式法则得到 **对数-导数恒等式**：
 
 $$
 \nabla_{\boldsymbol\theta}\,p_{\boldsymbol\theta}(x)=p_{\boldsymbol\theta}(x)\,\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(x).
 $$
 :eqlabel:`eq_mdl-log-derivative`
 
-In words, the gradient of a density equals the density itself multiplied by the
-gradient of its logarithm, a vector known as the **score**
-$\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}$. Whenever the swap is
-valid and the support of $p_{\boldsymbol\theta}$ does not move with
-$\boldsymbol\theta$, the score has expectation zero:
-$\mathbb{E}[\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(X)]=\int\nabla_{\boldsymbol\theta}p_{\boldsymbol\theta}\,dx=\nabla_{\boldsymbol\theta}\int p_{\boldsymbol\theta}\,dx=\nabla_{\boldsymbol\theta}1=\mathbf 0$.
-The uniform density on $[0,\theta]$ shows why fixed support is essential: its
-score is $\partial_\theta\log(1/\theta)=-1/\theta$, whose expectation is
-$-1/\theta\ne0$, because differentiating $\int_0^\theta p_\theta(x)\,dx=1$ also
-picks up the boundary term $p_\theta(\theta)=1/\theta$. The mean-zero property
-of the score is also the starting point for Fisher information
-(:numref:`sec_mdl-maximum_likelihood`).
+文字地说，密度的梯度等于密度本身乘以其对数的梯度，该向量称为 **得分（score）** $\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}$。只要交换合法且 $p_{\boldsymbol\theta}$ 的支集不随 $\boldsymbol\theta$ 移动，得分的期望为零：
+$\mathbb{E}[\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(X)]=\int\nabla_{\boldsymbol\theta}p_{\boldsymbol\theta}\,dx=\nabla_{\boldsymbol\theta}\int p_{\boldsymbol\theta}\,dx=\nabla_{\boldsymbol\theta}1=\mathbf 0$。$[0,\theta]$ 上的均匀密度说明了固定支集为何必不可少：其得分为 $\partial_\theta\log(1/\theta)=-1/\theta$，期望为 $-1/\theta\ne0$，因为对 $\int_0^\theta p_\theta(x)\,dx=1$ 求微分还带出边界项 $p_\theta(\theta)=1/\theta$。得分均值为零的属性也是 Fisher 信息 (:numref:`sec_mdl-maximum_likelihood`) 的出发点。
 
-Multiplying :eqref:`eq_mdl-log-derivative` by a function $g(x)$ that does not
-depend on $\boldsymbol\theta$ and integrating gives the **score-function
-identity**:
+把 :eqref:`eq_mdl-log-derivative` 乘以不依赖于 $\boldsymbol\theta$ 的函数 $g(x)$ 并积分，得到 **得分函数恒等式**：
 
 $$
 \nabla_{\boldsymbol{\theta}}\,\mathbb{E}_{X\sim p_{\boldsymbol{\theta}}}[g(X)]
@@ -276,33 +153,14 @@ p_{\boldsymbol{\theta}}(X)\bigr].
 $$
 :eqlabel:`eq_mdl-score-function-gradient`
 
-This identity turns the gradient of an expected loss back into an expectation
-under $p_{\boldsymbol\theta}$: each sample's loss $g(x)$ is weighted by how
-strongly $\boldsymbol\theta$ increases that sample's log-probability. To
-estimate it by Monte Carlo, we draw samples $x_i\sim p_{\boldsymbol\theta}$ and
-average $g(x_i)\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(x_i)$. In
-reinforcement learning, this is the REINFORCE estimator of policy-gradient
-methods (:numref:`sec_policygradient`) :cite:`Williams.1992`. (If $g$ also
-depends directly on
-$\boldsymbol\theta$, the product rule simply adds the term
-$\mathbb{E}[\nabla_{\boldsymbol\theta}g(X,\boldsymbol\theta)]$.)
+这个恒等式把期望损失的梯度改写为在 $p_{\boldsymbol\theta}$ 下的期望：每个样本的损失 $g(x)$ 都按 $\boldsymbol\theta$ 增强该样本对数概率的强度加权。要用蒙特卡洛估计它，我们抽取样本 $x_i\sim p_{\boldsymbol\theta}$ 并对 $g(x_i)\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(x_i)$ 取平均。在强化学习中，这是策略梯度方法的 REINFORCE 估计器 (:numref:`sec_policygradient`) :cite:`Williams.1992`。（若 $g$ 也直接依赖于 $\boldsymbol\theta$，乘积法则只需加上项 $\mathbb{E}[\nabla_{\boldsymbol\theta}g(X,\boldsymbol\theta)]$。）
 
-Because the score has mean zero, we may subtract any constant **baseline** $b$
-(independent of $x$) from $g(X)$ without biasing the estimator
-(:numref:`sec_baselines`):
-$\mathbb{E}[(g(X)-b)\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(X)]=\mathbb{E}[g(X)\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(X)]$.
-Choosing $b$ well can substantially reduce the variance of the estimate.
+由于得分均值为零，我们可以从 $g(X)$ 中减去任意常数 **基线（baseline）** $b$（不依赖于 $x$）而不引入偏差 (:numref:`sec_baselines`)：
+$\mathbb{E}[(g(X)-b)\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(X)]=\mathbb{E}[g(X)\nabla_{\boldsymbol\theta}\log p_{\boldsymbol\theta}(X)]$。选好 $b$ 可以显著降低估计的方差。
 
-### The Pathwise Estimator
+### 路径式估计器
 
-The second identity restores the sample's memory of $\boldsymbol\theta$. Often,
-a sample from $p_{\boldsymbol\theta}$ can be generated by applying a
-deterministic transformation $x=T_{\boldsymbol\theta}(\mathbf z)$ to an
-auxiliary noise variable $\mathbf z\sim q$ whose distribution does not depend
-on $\boldsymbol\theta$. A normal random variable $\mathcal N(\mu,\sigma^2)$,
-for instance, is simply $\mu+\sigma z$ with $z\sim\mathcal N(0,1)$. Rewriting
-the expectation as an integral over $\mathbf z$ removes $\boldsymbol\theta$
-from the density entirely, so the swap yields the **pathwise identity**:
+第二个恒等式恢复了样本对 $\boldsymbol\theta$ 的记忆。通常，从 $p_{\boldsymbol\theta}$ 抽样可以通过对辅助噪声变量 $\mathbf z\sim q$（其分布不依赖于 $\boldsymbol\theta$）施加确定性变换 $x=T_{\boldsymbol\theta}(\mathbf z)$ 来实现。例如正态随机变量 $\mathcal N(\mu,\sigma^2)$ 就是 $\mu+\sigma z$，其中 $z\sim\mathcal N(0,1)$。把期望改写为关于 $\mathbf z$ 的积分就完全把 $\boldsymbol\theta$ 从密度中移除，于是交换给出 **路径式恒等式**：
 
 $$
 \nabla_{\boldsymbol\theta}\,
@@ -314,73 +172,21 @@ $$
 $$
 :eqlabel:`eq_mdl-pathwise-gradient`
 
-Instead of differentiating the density, this estimator differentiates right
-through the sample: automatic differentiation traces the path from
-$\boldsymbol\theta$ through $T_{\boldsymbol\theta}$ into $g$. Known as the
-*reparameterization trick*, this is how variational autoencoders backpropagate
-through Gaussian latent variables
-:cite:`Kingma.Welling.2014,rezende2014stochastic`. The estimator itself is
-older: the simulation literature had long used it under the names pathwise
-and infinitesimal-perturbation derivative
-:cite:`Mohamed.Rosca.Figurnov.ea.2020`. Valid use
-requires $T_{\boldsymbol\theta}$ to be differentiable in $\boldsymbol\theta$,
-$g$ to be differentiable along the path (a Lipschitz $g$ suffices when $X$ has
-a continuous density), and an integrable dominating bound for the swap. Notice
-that no boundary term ever appears, even if the support of $X$ moves with
-$\boldsymbol\theta$, because the integral is taken over $\mathbf z$ whose
-density $q$ stays fixed.
+该估计器不是对密度求微分，而是直接从样本内部求微分：自动微分追踪从 $\boldsymbol\theta$ 经 $T_{\boldsymbol\theta}$ 进入 $g$ 的路径。这一技巧称为 *重参数化（reparameterization）*，正是变分自编码器反向传播穿过高斯潜变量的方式 :cite:`Kingma.Welling.2014,rezende2014stochastic`。估计器本身更古老：模拟文献早已在路径式与无穷小扰动导数之名下使用它 :cite:`Mohamed.Rosca.Figurnov.ea.2020`。正确使用要求 $T_{\boldsymbol\theta}$ 对 $\boldsymbol\theta$ 可微、$g$ 沿路径可微（当 $X$ 具有连续密度时 Lipschitz 的 $g$ 就够），以及交换所需的可积控制界。注意，即使 $X$ 的支集随 $\boldsymbol\theta$ 移动，边界项也从不出现，因为积分是关于 $\mathbf z$（其密度 $q$ 保持固定）取的。
 
-The differentiability requirement on $g$ is not a technicality we can ignore.
-Consider the step function $g(x)=\mathbf{1}(x>0)$, which equals $1$ for
-positive $x$ and $0$ otherwise, with $X=\theta+z$. The true expectation
-$\mathbb{E}[g(X)]=P(z>-\theta)$ has derivative
-$\varphi(\theta)=e^{-\theta^2/2}/\sqrt{2\pi}$, which evaluates to about $0.13$
-at $\theta=1.5$. Yet the pathwise sample $\partial_\theta\mathbf{1}(\theta+z>0)$
-is $0$ for every $z$ except the single point $z=-\theta$ (an event of
-probability zero), so the pathwise estimator returns $0$ with probability $1$.
-By contrast, the score-function sample $\mathbf{1}(x>0)\,z$ has expectation
-$\int_{-\theta}^\infty z\,\varphi(z)\,dz=\bigl[-\varphi(z)\bigr]_{-\theta}^\infty=\varphi(\theta)$,
-recovering the exact derivative. Because the score-function estimator never
-differentiates through $g$ or the sampling step, it applies equally well to
-discontinuous losses and to discrete distributions such as Bernoulli or
-categorical choices, where no differentiable path from $\boldsymbol\theta$ to
-the sample exists.
+对 $g$ 的可微性要求不是可以忽略的技术细节。考虑阶跃函数 $g(x)=\mathbf{1}(x>0)$（$x>0$ 时为 $1$，否则为 $0$），其中 $X=\theta+z$。真期望 $\mathbb{E}[g(X)]=P(z>-\theta)$ 的导数为 $\varphi(\theta)=e^{-\theta^2/2}/\sqrt{2\pi}$，在 $\theta=1.5$ 处约为 $0.13$。然而路径式样本 $\partial_\theta\mathbf{1}(\theta+z>0)$ 对除单点 $z=-\theta$（概率为零的事件）以外的每个 $z$ 都是 $0$，因此路径式估计器以概率 $1$ 返回 $0$。相比之下，得分函数样本 $\mathbf{1}(x>0)\,z$ 的期望是 $\int_{-\theta}^\infty z\,\varphi(z)\,dz=\bigl[-\varphi(z)\bigr]_{-\theta}^\infty=\varphi(\theta)$，恢复精确导数。由于得分函数估计器从不从 $g$ 或采样步微分，它同样适用于不连续损失和诸如伯努利或类别选择等离散分布——在这些情形中从 $\boldsymbol\theta$ 到样本不存在可微路径。
 
-### The Two Estimators Compared
+### 两种估计器的比较
 
-We now have two unbiased estimators of the same derivative, and our running
-example $\ell(\theta)=\mathbb{E}[X^2]$ with $X=\theta+z$ is simple enough to
-compute the variance of both by hand. For the pathwise estimator, a single
-sample contributes $\partial_\theta(\theta+z)^2 = 2X$, whose variance is
-$\textrm{Var}(2X)=4$. For the score-function estimator, the score of the normal
-location family is $\partial_\theta\log p_\theta(X)=X-\theta=z$, so one sample
-contributes $X^2z$, or $(X^2-b)z$ when using a baseline $b$. To find the
-variance of $X^2z$, we use the standard normal moments $\mathbb{E}[z^2]=1$,
-$\mathbb{E}[z^4]=3$, and $\mathbb{E}[z^6]=15$, all of which follow from Stein's
-identity $\mathbb{E}[g'(Z)]=\mathbb{E}[Z\,g(Z)]$
-(:numref:`subsec_mdl-integration-by-parts`). By symmetry, all odd powers of $z$
-vanish in the second moment:
+现在我们有了同一导数的两种无偏估计器，而运行示例 $\ell(\theta)=\mathbb{E}[X^2]$（其中 $X=\theta+z$）足够简单，可以手工计算两者的方差。对路径式估计器，单个样本贡献 $\partial_\theta(\theta+z)^2 = 2X$，其方差为 $\textrm{Var}(2X)=4$。对得分函数估计器，正态位置族的得分为 $\partial_\theta\log p_\theta(X)=X-\theta=z$，一个样本贡献 $X^2z$，使用基线 $b$ 时为 $(X^2-b)z$。为求 $X^2z$ 的方差，我们使用标准正态矩 $\mathbb{E}[z^2]=1$、$\mathbb{E}[z^4]=3$ 与 $\mathbb{E}[z^6]=15$，它们都源自 Stein 恒等式 $\mathbb{E}[g'(Z)]=\mathbb{E}[Z\,g(Z)]$ (:numref:`subsec_mdl-integration-by-parts`)。由对称性，$z$ 的所有奇次幂在二阶矩中为零：
 
 $$
 \mathbb{E}\bigl[(\theta+z)^4z^2\bigr]=\theta^4\,\mathbb{E}[z^2]+6\theta^2\,\mathbb{E}[z^4]+\mathbb{E}[z^6]=\theta^4+18\theta^2+15.
 $$
 
-Subtracting the squared mean $(2\theta)^2$ leaves a variance of
-$\theta^4+14\theta^2+15$. The variance-minimizing constant baseline turns out
-to be $b^\star=\theta^2+3$, reducing the variance to $8\theta^2+6$ (exercise
-:exref:`ex_mdl-integral-calculus-quartic-estimators`). At $\theta=1.5$, the
-three single-sample standard deviations are $2$ for the pathwise estimator,
-$7.18$ for the plain score-function estimator, and $4.90$ for the
-score-function estimator with the optimal baseline. Although the baseline
-helps noticeably, it cannot close the gap for this loss, since $8\theta^2+6>4$
-for every $\theta$.
+减去平方均值 $(2\theta)^2$ 剩下方差 $\theta^4+14\theta^2+15$。使方差最小的常数基线恰为 $b^\star=\theta^2+3$，方差降为 $8\theta^2+6$（练习 :exref:`ex_mdl-integral-calculus-quartic-estimators`）。在 $\theta=1.5$ 处，三个单个样本标准差为：路径式 $2$、普通得分函数 $7.18$、带最优基线的得分函数 $4.90$。虽然基线帮助明显，但对这个损失它无法弥合差距，因为对每个 $\theta$ 都有 $8\theta^2+6>4$。
 
-Let us test all three closed-form predictions in a single Monte Carlo
-simulation. Because the pathwise derivative is simply $2x_i$, we do not even
-need automatic differentiation here. If our algebra is right, the three sample
-standard deviations should land near $2$, $7.18$, and $4.90$, and each sample
-mean should fall within a few standard errors $\mathrm{sd}/\sqrt n$ of the
-true derivative $3$.
+让我们在一次蒙特卡洛模拟中检验全部三个闭式预测。由于路径式导数就是 $2x_i$，这里甚至不需要自动微分。如果代数正确，三个样本标准分别应落在 $2$、$7.18$ 和 $4.90$ 附近，每个样本均值应落在真导数 $3$ 的几个标准误 $\mathrm{sd}/\sqrt n$ 之内。
 
 ```{.python .input #mdl-integral-calculus-score-function-and-pathwise-gradients-1}
 theta, n = 1.5, 200_000
@@ -397,24 +203,9 @@ for name, s in zip(exact_sd, [pathwise, score, baseline]):
           f'(exact {exact_sd[name]:.3f})  se={s.std() / math.sqrt(n):.4f}')
 ```
 
-In typical runs, all three means lie within a couple of standard errors of $3$,
-and the empirical standard deviations match the closed-form predictions to
-within a few percent. For a fixed sample budget, the pathwise estimate is about
-$3.6$ times more accurate than the plain score-function estimate; equivalently,
-the plain score-function estimator needs roughly thirteen times as many samples
-to reach the same precision.
+典型运行中，三个均值都落在 $3$ 的几个标准误内，经验标准差与闭式预测相差百分之几。对固定样本预算，路径式估计比普通得分函数估计大约精确 $3.6$ 倍；等价地，普通得分函数估计器需要大约十三倍的样本才能达到同样精度。
 
-It would be a mistake, however, to conclude that the pathwise estimator always
-has lower variance. Consider an oscillating loss $g(x)=\sin(\omega x)$, for
-which the true derivative of the expectation is
-$\omega\cos(\omega\theta)e^{-\omega^2/2}$. The pathwise sample
-$\omega\cos(\omega X)$ scales with the frequency $\omega$ and has standard
-deviation close to $\omega/\sqrt2$, whereas the score-function sample
-$\sin(\omega X)\,z$ has standard deviation at most
-$\sqrt{\mathbb{E}[z^2]}=1$ because $|\sin|\le1$. Whenever an integrand
-oscillates rapidly, its derivative can be huge even while its values remain
-bounded. Let us compare the two estimators at $\omega=1$ and $\omega=3$,
-reusing the samples already drawn.
+然而得出路径式估计器方差总是更小的结论就错了。考虑振荡损失 $g(x)=\sin(\omega x)$，此时期望的导数为 $\omega\cos(\omega\theta)e^{-\omega^2/2}$。路径式样本 $\omega\cos(\omega X)$ 随频率 $\omega$ 缩放，标准差接近 $\omega/\sqrt2$，而得分函数样本 $\sin(\omega X)\,z$ 的标准差至多 $\sqrt{\mathbb{E}[z^2]}=1$，因为 $|\sin|\le1$。只要被积函数振荡剧烈，其导数可以很大而其函数值仍然有界。让我们在 $\omega=1$ 与 $\omega=3$ 处比较两种估计器，复用已抽好的样本。
 
 ```{.python .input #integral-score-wins}
 for omega in [1, 3]:
@@ -424,129 +215,52 @@ for omega in [1, 3]:
           f'(sd {path.std():.2f})  score {score.mean():+.4f} (sd {score.std():.2f})')
 ```
 
-Even at $\omega=1$, the score-function estimator already has the smaller spread
-(about $0.5$ versus $0.7$), and at $\omega=3$ it wins by a factor of three
-(about $0.7$ versus $2.1$). Both sample means agree with the exact derivatives
-within a few standard errors.
+即使在 $\omega=1$，得分函数估计器的散布也更小（大约 $0.5$ 对 $0.7$），而在 $\omega=3$ 处它以三倍优势胜出（大约 $0.7$ 对 $2.1$）。两个样本均值都在几个标准误内与精确导数一致。
 
-Neither estimator dominates in every problem. The pathwise estimator
-differentiates $g$, so its variance grows whenever $g'$ is large; the
-score-function estimator multiplies $g$ by the score, so its variance grows
-whenever $g$ itself is large. In both cases, the single-sample standard
-deviation $\sigma$ governs how many samples are needed for a given accuracy.
-Because $\sigma$ also depends on the distribution from which we draw samples,
-choosing a proposal distribution that makes $\sigma$ small leads directly to
-importance sampling, which we take up in :numref:`sec_mdl-bayesian-computation`.
+没有哪一种估计器在每个问题上都占优。路径式估计器微分 $g$，每当 $g'$ 大时方差就增长；得分函数估计器把 $g$ 乘以得分，每当 $g$ 本身大时方差就增长。在这两种情况下，单个样本的标准差 $\sigma$ 决定达到给定精度所需的样本数。由于 $\sigma$ 也依赖于我们抽样的分布，选择使 $\sigma$ 小的提议分布直接引出重要性采样，我们将在 :numref:`sec_mdl-bayesian-computation` 中讨论。
 
-## Summary
+## 小结
 
-When a model's parameters govern the distribution of its samples, the gradient
-of an expected loss must be rewritten as an expectation before Monte Carlo
-sampling can estimate it. Both ways of doing so pass the derivative inside the
-integral, a step that requires an integrable dominating bound and, whenever the
-limits of integration move with the parameter, the boundary terms of the
-Leibniz rule. The score-function identity differentiates the log-density; it
-works for arbitrary losses $g$ and discrete random variables, though its
-samples scale with the magnitude of $g$ and can be noisy without a good
-baseline. The pathwise identity differentiates through a reparameterized
-sample; it requires a differentiable $g$ and often, though not always, achieves
-much lower variance. Because both estimators have root-mean-square error
-$\sigma/\sqrt n$ (:numref:`subsec_mdl-monte-carlo`), the single-sample standard
-deviation $\sigma$ decides which one is preferable for a given problem.
+当模型的参数支配其样本的分布时，期望损失的梯度必须先改写为期望，蒙特卡洛采样才能估计它。两种做法都把导数移入积分，这一步需要可积的控制界，且当积分限随参数移动时还需要莱布尼茨法则的边界项。得分函数恒等式对数密度求微分：它适用于任意损失 $g$ 和离散随机变量，尽管其样本与 $g$ 的幅度同量级，没有好基线时会很噪。路径式恒等式穿过重参数化后的样本求微分：它要求 $g$ 可微，且常常（但并非总是）实现低得多的方差。因为两种估计器的均方根误差都是 $\sigma/\sqrt n$ (:numref:`subsec_mdl-monte-carlo`)，单个样本的标准差 $\sigma$ 决定哪个对给定问题更可取。
 
-## Exercises
+## 练习
 
-1. **A moving support.** Let $X$ be uniform on $[0,\theta]$ with
-   $\theta>0$, so that
+1. **移动的支集。** 设 $X$ 在 $[0,\theta]$ 上均匀分布，$\theta>0$，于是
    $\ell(\theta)=\mathbb{E}[X^2]=\int_0^\theta \tfrac{x^2}{\theta}\,dx=\tfrac{\theta^2}{3}$
-   and $\ell'(\theta)=\tfrac{2\theta}{3}$.
-    1. Differentiate $\ell$ with the Leibniz rule :eqref:`eq_mdl-leibniz`.
-       Which part of the result does the plain swap
-       :eqref:`eq_mdl-diff-under-integral` produce, and which part does it
-       miss?
-    1. On the support, $\log p_\theta(x)=-\log\theta$. Compute the
-       expectation of the score-function estimator
+   且 $\ell'(\theta)=\tfrac{2\theta}{3}$。
+    1. 用莱布尼茨法则 :eqref:`eq_mdl-leibniz` 对 $\ell$ 求微分。结果的哪一部分来自普通交换 :eqref:`eq_mdl-diff-under-integral`，哪一部分被遗漏？
+    1. 在支集上，$\log p_\theta(x)=-\log\theta$。计算得分函数估计器
        $X^2\,\partial_\theta\log p_\theta(X)$
-       of :eqref:`eq_mdl-score-function-gradient`. Then let $g$ be continuous
-       on $[0,\infty)$. Show that the mean of
-       $g(X)\,\partial_\theta\log p_\theta(X)$ equals the plain swap
-       :eqref:`eq_mdl-diff-under-integral` applied to
-       $\mathbb{E}[g(X)]=\int_0^\theta g(x)\,p_\theta(x)\,dx$. What is its
-       bias as an estimate of $\frac{d}{d\theta}\mathbb{E}[g(X)]$, in terms
-       of $g(\theta)$ and $\theta$?
-    1. Write $X=\theta U$ with $U$ uniform on $[0,1]$ and compute the
-       expectation of the pathwise estimator
-       of :eqref:`eq_mdl-pathwise-gradient`. Why does it need no boundary term,
-       although the support of $X$ moves with $\theta$?
+       的期望（:eqref:`eq_mdl-score-function-gradient`）。再令 $g$ 在
+       $[0,\infty)$ 上连续。
+       证明 $g(X)\,\partial_\theta\log p_\theta(X)$ 的均值等于对
+       $\mathbb{E}[g(X)]=\int_0^\theta g(x)\,p_\theta(x)\,dx$ 应用普通交换 :eqref:`eq_mdl-diff-under-integral`。
+       它作为 $\frac{d}{d\theta}\mathbb{E}[g(X)]$ 的估计偏差是多少（用 $g(\theta)$ 和 $\theta$ 表示）？
+    1. 写 $X=\theta U$，其中 $U$ 在 $[0,1]$ 上均匀分布，并计算
+       路径式估计器 :eqref:`eq_mdl-pathwise-gradient} 的
+       期望。为何它不需要边界项，尽管 $X$ 的支集随 $\theta$ 移动？
    :exlabel:`ex_mdl-integral-calculus-moving-support`
 
-1. [code] **Estimator variance for a quartic.** ● Let
-   $X\sim\mathcal N(\theta,1)$, write $X=\theta+z$, and let
-   $s(X)=\partial_\theta\log p_\theta(X)=z$ be the score.
-    1. Take $g(X)=X^4$, so that
-       $\frac{d}{d\theta}\mathbb{E}[X^4]=4\theta^3+12\theta$. Derive the
-       single-sample pathwise estimator from
-       :eqref:`eq_mdl-pathwise-gradient` and the single-sample score-function
-       estimator from :eqref:`eq_mdl-score-function-gradient`. Use the
-       identity of exercise
-       :exref:`ex_mdl-integral-calculus-gaussian-normalizers` (b) to show
-       that both have mean $4\theta^3+12\theta$.
-    1. For a constant baseline $b$, show that the variance of
-       $(g(X)-b)\,s(X)$ is minimized by
-       $b^\star=\mathbb{E}[g(X)s(X)^2]/\mathbb{E}[s(X)^2]$. For $g(X)=X^2$ show
-       that $b^\star=\theta^2+3$, and use $\mathbb{E}[z^2]=1$,
-       $\mathbb{E}[z^4]=3$, $\mathbb{E}[z^6]=15$ to derive the three variances
-       $4$, $\theta^4+14\theta^2+15$ and $8\theta^2+6$ that the text quotes.
-    1. Evaluate $b^\star$ for $g(X)=X^4$. With $10^6$ samples at
-       $\theta\in\{0,1,2\}$, estimate the standard deviations of the
-       pathwise estimator, the score-function estimator, and the
-       score-function estimator with the baseline. For which $\theta$ is the
-       baseline's gain largest, and does it ever close the gap to the
-       pathwise estimator? Explain the ordering from the sizes of $g'$ and
-       of $g$.
-    1. Take $g(x)=\mathbf{1}(x>0)$ at $\theta=1.5$. The text shows that the
-       pathwise estimator is $0$ for almost every sample, while the
-       score-function estimator $\mathbf{1}(x>0)\,z$ has the correct mean
-       $\varphi(\theta)=0.1295$. Verify both by simulation.
+1. [code] **四次损失的估计器方差。** ● 设
+   $X\sim\mathcal N(\theta,1)$，写 $X=\theta+z$，并令
+   $s(X)=\partial_\theta\log p_\theta(X)=z$ 为得分。
+    1. 取 $g(X)=X^4$，于是
+       $\frac{d}{d\theta}\mathbb{E}[X^4]=4\theta^3+12\theta$。从
+       :eqref:`eq_mdl-pathwise-gradient` 推出单个样本路径式估计器，从
+       :eqref:`eq_mdl-score-function-gradient} 推出单个样本得分函数估计器。
+       利用练习 :exref:`ex_mdl-integral-calculus-gaussian-normalizers` (b) 的恒等式证明两者均值都是 $4\theta^3+12\theta$。
+    1. 对常数基线 $b$，证明 $(g(X)-b)\,s(X)$ 的方差在
+       $b^\star=\mathbb{E}[g(X)s(X)^2]/\mathbb{E}[s(X)^2]$ 处最小。对 $g(X)=X^2$，证明 $b^\star=\theta^2+3$，并用 $\mathbb{E}[z^2]=1$、$\mathbb{E}[z^4]=3$、$\mathbb{E}[z^6]=15$ 推出文中引用的三个方差 $4$、$\theta^4+14\theta^2+15$ 与 $8\theta^2+6$。
+    1. 在 $g(X)=X^4$ 处求 $b^\star$。在 $\theta\in\{0,1,2\}$ 处用 $10^6$ 个样本估计路径式估计器、得分函数估计器和带基线的得分函数估计器的标准差。基线收益在哪个 $\theta$ 处最大，它能否弥合与路径式估计器的差距？从 $g'$ 与 $g$ 的尺寸阐明排序。
+    1. 在 $\theta=1.5$ 处取 $g(x)=\mathbf{1}(x>0)$。文中证明了路径式估计器对几乎每个样本都是 $0$，而得分函数估计器 $\mathbf{1}(x>0)\,z$ 的正确均值为 $\varphi(\theta)=0.1295$。用模拟验证两者。
    :exlabel:`ex_mdl-integral-calculus-quartic-estimators`
 
-1. [extended] **Gradients through a coin flip.** ●● When $x$ is a discrete
-   choice there is no differentiable path from $\theta$ to the sample, so
-   the pathwise estimator does not exist. Continuous relaxations such as
-   Gumbel-softmax :cite:`Jang.Gu.Poole.2017,Maddison.Mnih.Teh.2017` create a
-   differentiable surrogate, and straight-through estimators
-   :cite:`Bengio.Leonard.Courville.2013` use the hard sample in the forward
-   pass and the surrogate in the backward pass; both are biased for the
-   original objective. This problem measures that bias.
-   :citet:`Tucker.Mnih.Maddison.ea.2017` illustrate it on a toy problem. A
-   single Bernoulli variable $b\in\{0,1\}$ has $P(b=1)=\sigma(\theta)$ for a
-   logit $\theta$, and the objective is $\ell(\theta)=\mathbb{E}[(b-t)^2]$ with
-   target $t=0.45$. Let $U$ be uniform on $(0,1)$, let
-   $\zeta=\log U-\log(1-U)$, and, for a temperature $\tau>0$, let
-   $z=\sigma\bigl((\theta+\zeta)/\tau\bigr)$, the two-class case of the
-   Gumbel-softmax relaxation.
-    1. Compute $\ell(\theta)$ and $\ell'(\theta)$ in closed form. Which probability
-       $\sigma(\theta)$ minimizes $\ell$, and does a finite $\theta$ attain it?
-    1. Show that $b=\mathbf{1}(z>\tfrac12)$ satisfies $P(b=1)=\sigma(\theta)$
-       for every $\tau$.
-    1. Implement three single-sample estimators of $\ell'(\theta)$: REINFORCE
-       :eqref:`eq_mdl-score-function-gradient` with the baseline
-       $\ell(\theta)$; the relaxed estimator $\frac{d}{d\theta}(z-t)^2$; and the
-       straight-through estimator $2(b-t)\frac{dz}{d\theta}$, which uses the
-       hard sample in the loss and the relaxed sample in the derivative.
-       Tabulate the mean and the standard deviation of each estimator
-       against $\ell'(\theta)$ for $\theta\in\{-2,0,2\}$ and
-       $\tau\in\{1,0.5,0.1\}$. How does the bias of each estimator depend on
-       $\theta$ and $\tau$?
-    1. Run stochastic gradient descent on $\theta$ from $\theta=0$ with step
-       size $1$ for $5000$ steps with REINFORCE and with the relaxed and
-       straight-through estimators at each $\tau$, replacing the REINFORCE
-       baseline by an exponential moving average of past losses.
-       Plot $\ell(\theta)$ along each run. Compute the relaxed objective
-       $R_\tau(\theta)=\mathbb{E}[(z-t)^2]$ by quadrature over $U$, and compare
-       its minimizer with the values of $\theta$ at which the relaxed runs
-       settle. How does lowering $\tau$ trade the bias of the relaxed
-       estimator against its variance?
+1. [extended] **穿过抛硬币的梯度。** ●● 当 $x$ 是离散选择时，从 $\theta$ 到样本不存在可微路径，路径式估计器不存在。诸如 Gumbel-softmax :cite:`Jang.Gu.Poole.2017,Maddison.Mnih.Teh.2017` 的连续松弛构造可微替身，而直通（straight-through）估计器 :cite:`Bengio.Leonard.Courville.2013` 前向用硬样本、反向用替身；两者对原目标都有偏。本问题度量这种偏差。
+   :citet:`Tucker.Mnih.Maddison.ea.2017` 在一个玩具问题上演示它。单个伯努利变量 $b\in\{0,1\}$ 满足 $P(b=1)=\sigma(\theta)$，其中 $\theta$ 为 logit，目标是 $\ell(\theta)=\mathbb{E}[(b-t)^2]$，目标值 $t=0.45$。设 $U$ 在 $(0,1)$ 上均匀，令 $\zeta=\log U-\log(1-U)$，对温度 $\tau>0$ 令 $z=\sigma\bigl((\theta+\zeta)/\tau\bigr)$，即 Gumbel-softmax 松弛的二类情形。
+    1. 闭式计算 $\ell(\theta)$ 与 $\ell'(\theta)$。哪个概率 $\sigma(\theta)$ 最小化 $\ell$，有限的 $\theta$ 能否达到它？
+    1. 证明 $b=\mathbf{1}(z>\tfrac12)$ 对每个 $\tau$ 都满足 $P(b=1)=\sigma(\theta)$。
+    1. 实现 $\ell'(\theta)$ 的三种单样本估计器：带基线 $\ell(\theta)$ 的 REINFORCE :eqref:`eq_mdl-score-function-gradient}；松弛估计器 $\frac{d}{d\theta}(z-t)^2$；以及直通估计器 $2(b-t)\frac{dz}{d\theta}$，它在损失中用硬样本、在导数中用松弛样本。列出每种估计器在 $\theta\in\{-2,0,2\}$ 与 $\tau\in\{1,0.5,0.1\}$ 下对 $\ell'(\theta)$ 的均值和标准差。每种估计器的偏差如何依赖于 $\theta$ 与 $\tau$？
+    1. 从 $\theta=0$ 出发，步长 $1$ 做 $5000$ 步随机梯度下降，分别用 REINFORCE 与每个 $\tau$ 下的松弛和直通估计器，将 REINFORCE 基线替换为过去损失的指数移动平均。绘制每次运行的 $\ell(\theta)$。用 $U$ 上的求积计算松弛目标 $R_\tau(\theta)=\mathbb{E}[(z-t)^2]$，并比较其极小值与松弛运行稳定下来的 $\theta$ 值。降低 $\tau$ 如何权衡松弛估计器的偏差与方差？
    :exlabel:`ex_mdl-integral-calculus-coin-flip`
 
 [Discussions](https://d2l.discourse.group/t/36878)
@@ -561,14 +275,14 @@ Expectations and Their Gradients<br>**differentiation under the integral sign ·
 :::
 :::
 
-::: {.slide title="When Parameters Govern the Sampling Distribution"}
+::: {.slide title="当参数支配采样分布时"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Where Parameterized Sampling Arises:** VAEs sample latent codes $\mathbf{x} \sim \mathcal{N}(\boldsymbol{\mu}_{\boldsymbol{\theta}}, \operatorname{diag}(\boldsymbol{\sigma}_{\boldsymbol{\theta}}^2))$ and RL policies sample actions $a \sim \pi_{\boldsymbol{\theta}}(a \mid s)$.
-- **The Graph-Severing Obstacle:** A raw sample $x_i \sim p_{\boldsymbol{\theta}}$ is just a number with no computation graph linking it to $\boldsymbol{\theta}$.
-- **Running Benchmark:** For $X \sim \mathcal{N}(\theta, 1)$ and $\ell(\theta) = \mathbb{E}[X^2] = \theta^2 + 1$, true slope at $\theta = 1.5$ is $\ell'(1.5) = 2\theta = 3$.
+- **参数依赖性采样出现之处：** VAE 从 $\boldsymbol{x} \sim \mathcal{N}(\boldsymbol{\mu}_{\boldsymbol{\theta}}, \operatorname{diag}(\boldsymbol{\sigma}_{\boldsymbol{\theta}}^2))$ 采样潜变量码，RL 策略从 $\pi_{\boldsymbol{\theta}}(a \mid s)$ 采样动作。
+- **图断裂障碍：** 原始样本 $x_i \sim p_{\boldsymbol{\theta}}$ 只是一个与 $\boldsymbol{\theta}$ 没有计算图连接的数字。
+- **运行基准：** 对 $X \sim \mathcal{N}(\theta, 1)$ 与 $\ell(\theta) = \mathbb{E}[X^2] = \theta^2 + 1$，$\theta = 1.5$ 处真斜率为 $\ell'(1.5) = 2\theta = 3$。
 :::
 
 ::: {.col .fig .big}
@@ -577,14 +291,14 @@ Expectations and Their Gradients<br>**differentiation under the integral sign ·
 :::
 :::
 
-::: {.slide title="Expectations as Integrals and Monte Carlo Error"}
+::: {.slide title="期望作为积分与蒙特卡洛误差"}
 [Foundations]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Expectation as Integral:** $\mathbb{E}_{X \sim p}[g(X)] = \int_{\mathcal{X}} g(x)p(x)\,dx$, approximated by $\hat{\mu}_n = \frac{1}{n}\sum_{i=1}^n g(x_i)$.
-- **Dimension-Free RMSE ($\sigma/\sqrt{n}$):** Root-mean-square error scales as $\sigma/\sqrt{n}$ regardless of dimension $d$.
-- **The Yardstick:** Sample efficiency of any unbiased gradient estimator is governed by its single-sample standard deviation $\sigma$.
+- **期望作为积分：** $\mathbb{E}_{X \sim p}[g(X)] = \int_{\mathcal{X}} g(x)p(x)\,dx$，近似为 $\hat{\mu}_n = \frac{1}{n}\sum_{i=1}^n g(x_i)$。
+- **维度无关的均方根误差（$\sigma/\sqrt{n}$）：** 均方根误差按 $\sigma/\sqrt{n}$ 缩放，与维数 $d$ 无关。
+- **标尺：** 任何无偏梯度估计器的样本效率由其单样本标准差 $\sigma$ 支配。
 :::
 
 ::: {.col .fig .big}
@@ -593,13 +307,13 @@ Expectations and Their Gradients<br>**differentiation under the integral sign ·
 :::
 :::
 
-::: {.slide title="Differentiating Under the Integral Sign: The Swap"}
+::: {.slide title="积分号下求微分：交换"}
 [Exchanging Limits]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The Interior Swap:** On fixed support $\mathcal{X}$, $\frac{d}{d\theta}\int_{\mathcal{X}} f(x, \theta)\,dx = \int_{\mathcal{X}} \frac{\partial f}{\partial\theta}(x, \theta)\,dx$.
-- **Regularity Conditions:** Joint continuity of $\partial_\theta f$ on bounded $[a, b]$, plus an integrable dominating bound $|\partial_\theta f(x, \theta')| \le M(x)$ on unbounded $\mathbb{R}$ (satisfied by Gaussian tails).
+- **内部交换：** 在固定支集 $\mathcal{X}$ 上，$\frac{d}{d\theta}\int_{\mathcal{X}} f(x, \theta)\,dx = \int_{\mathcal{X}} \frac{\partial f}{\partial\theta}(x, \theta)\,dx$。
+- **正则条件：** 有界 $[a, b]$ 上 $\partial_\theta f$ 的联合连续性，加上无界 $\mathbb{R}$ 上可积控制界 $|\partial_\theta f(x, \theta')| \le M(x)$（高斯尾部满足）。
 :::
 
 ::: {.col .fig .big}
@@ -608,13 +322,13 @@ Expectations and Their Gradients<br>**differentiation under the integral sign ·
 :::
 :::
 
-::: {.slide title="Log-Integral-Exp and Exponential Family Tilting"}
+::: {.slide title="对数-积分-指数与指数族的倾斜"}
 [Continuous Softmax]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Log-Partition Derivative:** Differentiating $\log\int e^{\theta x}p(x)\,dx$ via the swap yields the tilted expectation $\mathbb{E}_{X \sim \tilde{p}_\theta}[X]$ under $\tilde{p}_\theta(x) \propto e^{\theta x}p(x)$.
-- **Standard Normal Check:** For $Z \sim \mathcal{N}(0, 1)$, $\log\mathbb{E}[e^{\theta Z}] = \tfrac{1}{2}\theta^2$ has derivative $\theta$, matching the mean of $\tilde{p}_\theta = \mathcal{N}(\theta, 1)$.
+- **对数配分函数的导数：** 对 $\log\int e^{\theta x}p(x)\,dx$ 用交换求微分得到倾斜分布 $\tilde{p}_\theta(x) \propto e^{\theta x}p(x)$ 下的倾斜期望 $\mathbb{E}_{X \sim \tilde{p}_\theta}[X]$。
+- **标准正态检验：** 对 $Z \sim \mathcal{N}(0, 1)$，$\log\mathbb{E}[e^{\theta Z}] = \tfrac{1}{2}\theta^2$ 的导数为 $\theta$，匹配 $\tilde{p}_\theta = \mathcal{N}(\theta, 1)$ 的均值。
 :::
 
 ::: {.col .fig .big}
@@ -623,15 +337,15 @@ Expectations and Their Gradients<br>**differentiation under the integral sign ·
 :::
 :::
 
-::: {.slide title="The Leibniz Rule: Moving Integration Boundaries"}
+::: {.slide title="莱布尼茨法则：移动积分边界"}
 [Moving Support]{.kicker}
 
 $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\theta)}^{b(\theta)} \frac{\partial f}{\partial \theta}(x, \theta)\,dx + f\bigl(b(\theta), \theta\bigr)b'(\theta) - f\bigl(a(\theta), \theta\bigr)a'(\theta)$$
 
 ::: {.cols .vc}
 ::: {.col}
-- **Interior shift + sweeping boundaries:** When $a(\theta)$ and $b(\theta)$ move with $\theta$, the total area changes both because the integrand roof shifts vertically ($\int_a^b \partial_\theta f\,dx$) and because the endpoints sweep horizontally ($f(b,\theta)b' - f(a,\theta)a'$).
-- **Proof via multivariable chain rule (§{sec_mdl-chain-rule-graphs}):** Set $H(\alpha, \beta, \theta) = \int_\alpha^\beta f(x, \theta)\,dx$. By FTC, $\partial_\beta H = f(\beta, \theta)$ and $\partial_\alpha H = -f(\alpha, \theta)$, while the bounded swap gives $\partial_\theta H = \int_\alpha^\beta \partial_\theta f\,dx$. Evaluating $\frac{d}{d\theta}H(a(\theta), b(\theta), \theta)$ sums all three path products.
+- **内部位移 + 扫过边界：** 当 $a(\theta)$ 与 $b(\theta)$ 随 $\theta$ 移动时，总面积既因被积函数屋顶竖向平移而改变（$\int_a^b \partial_\theta f\,dx$），也因端点横向扫过而改变（$f(b,\theta)b' - f(a,\theta)a'$）。
+- **经多元链式法则的证明（§{sec_mdl-chain-rule-graphs}）：** 设 $H(\alpha, \beta, \theta) = \int_\alpha^\beta f(x, \theta)\,dx$。由微积分基本定理，$\partial_\beta H = f(\beta, \theta)$ 且 $\partial_\alpha H = -f(\alpha, \theta)$，而有界交换给出 $\partial_\theta H = \int_\alpha^\beta \partial_\theta f\,dx$。计算 $\frac{d}{d\theta}H(a(\theta), b(\theta), \theta)$ 将三条路径乘积求和。
 :::
 
 ::: {.col .fig}
@@ -640,14 +354,14 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="Why Ignoring Boundary Terms Flips the Sign"}
+::: {.slide title="为何忽略边界项会翻转符号"}
 [Moving-Support Pitfall]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Uniform$(0, \theta)$ Mean:** $\mathbb{E}[X] = \int_0^\theta \frac{x}{\theta}\,dx = \frac{\theta}{2}$ has true derivative $+\frac{1}{2}$.
-- **Naive Swap Gives Wrong Sign:** Differentiating only inside gives $\int_0^\theta -\frac{x}{\theta^2}\,dx = -\frac{1}{2}$.
-- **Leibniz Boundary Term:** Adding the upper wall sweep $f(\theta, \theta)b'(\theta) = 1 \cdot 1 = +1$ restores $-\frac{1}{2} + 1 = +\frac{1}{2}$.
+- **Uniform$(0, \theta)$ 均值：** $\mathbb{E}[X] = \int_0^\theta \frac{x}{\theta}\,dx = \frac{\theta}{2}$ 的真导数为 $+\frac{1}{2}$。
+- **朴素交换符号错误：** 只对内部求微分得到 $\int_0^\theta -\frac{x}{\theta^2}\,dx = -\frac{1}{2}$。
+- **莱布尼茨边界项：** 加上上壁扫过 $f(\theta, \theta)b'(\theta) = 1 \cdot 1 = +1$ 恢复 $-\frac{1}{2} + 1 = +\frac{1}{2}$。
 :::
 
 ::: {.col .fig .big}
@@ -656,15 +370,15 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="Why Raw Density Derivatives Cannot Be Sampled"}
+::: {.slide title="为何原始密度梯度不可采样"}
 [The Monte Carlo Obstacle]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **$\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}}(x)$ Is Not a Density:** In $\int g(x)\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}}(x)\,dx$, $\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}}$ takes negative values and integrates to $\mathbf{0}$.
-- **Two Escape Routes Back to an Expectation:**
-  1. *Score function:* Multiply and divide by $p_{\boldsymbol{\theta}}(x)$ ($\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}$).
-  2. *Pathwise:* Change variables to $X = T_{\boldsymbol{\theta}}(\mathbf{z})$ with $\mathbf{z} \sim q(\mathbf{z})$.
+- **$\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}}(x)$ 不是密度：** 在 $\int g(x)\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}}(x)\,dx$ 中，$\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}}$ 取负值且积分为 $\mathbf{0}$。
+- **两条回到期望的路：**
+  1. *得分函数：* 乘以除以 $p_{\boldsymbol{\theta}}(x)$（即 $\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}$）。
+  2. *路径式：* 换元 $X = T_{\boldsymbol{\theta}}(\mathbf{z})$，其中 $\mathbf{z} \sim q(\mathbf{z})$。
 :::
 
 ::: {.col .fig .big}
@@ -673,14 +387,14 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="The Log-Derivative Trick and the Score Function"}
+::: {.slide title="对数-导数技巧与得分函数"}
 [Score-Function Identity]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **REINFORCE Identity:** Using $\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}} = p_{\boldsymbol{\theta}}\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}$ gives $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)]$.
-- **Zero-Mean Score:** On fixed support, $\mathbb{E}[\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)] = \mathbf{0}$ (for $\mathcal{N}(\theta, 1)$, $s_\theta(X) = X - \theta = Z$).
-- **Generality:** Never differentiates $g(x)$, so it works for discrete actions and black-box rewards.
+- **REINFORCE 恒等式：** 利用 $\nabla_{\boldsymbol{\theta}}p_{\boldsymbol{\theta}} = p_{\boldsymbol{\theta}}\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}$ 得到 $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)]$。
+- **零均值得分：** 在固定支集上，$\mathbb{E}[\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)] = \mathbf{0}$（对 $\mathcal{N}(\theta, 1)$，$s_\theta(X) = X - \theta = Z$）。
+- **普适性：** 从不对 $g(x)$ 求微分，因此适用于离散动作与黑箱奖励。
 :::
 
 ::: {.col .fig .big}
@@ -689,13 +403,13 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="Variance Reduction via Control-Variate Baselines"}
+::: {.slide title="通过控制变量基线降低方差"}
 [Baseline Subtraction]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unbiased Baseline Subtraction:** Since $\mathbb{E}[s_\theta(X)] = 0$, replacing $g(X)$ by $g(X) - b$ leaves the mean unchanged for any constant $b$.
-- **Optimal Constant Baseline:** $b^\star = \frac{\mathbb{E}[g(X)s_\theta(X)^2]}{\mathbb{E}[s_\theta(X)^2]}$ ($= \theta^2 + 3$ for $g(X) = X^2$), cutting variance from $O(\theta^4)$ to $8\theta^2 + 6 = O(\theta^2)$.
+- **无偏差的基线减去：** 由于 $\mathbb{E}[s_\theta(X)] = 0$，用 $g(X) - b$ 替换 $g(X)$ 对任何常数 $b$ 都保持均值不变。
+- **最优常数基线：** $b^\star = \frac{\mathbb{E}[g(X)s_\theta(X)^2]}{\mathbb{E}[s_\theta(X)^2]}$（$g(X) = X^2$ 时为 $\theta^2 + 3$），把方差从 $O(\theta^4)$ 降为 $8\theta^2 + 6 = O(\theta^2)$。
 :::
 
 ::: {.col .fig .big}
@@ -704,13 +418,13 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="The Pathwise (Reparameterization) Estimator"}
+::: {.slide title="路径式（重参数化）估计器"}
 [Differentiating Through Samples]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Reparameterization ($X = T_{\boldsymbol{\theta}}(\mathbf{z})$, $\mathbf{z} \sim q$):** Changing variables to parameter-free noise $\mathbf{z}$ gives $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{\mathbf{z} \sim q}[\nabla_{\boldsymbol{\theta}}g(T_{\boldsymbol{\theta}}(\mathbf{z}))]$.
-- **Direct Chain Rule Through $g$:** For $\mathbf{x} = \boldsymbol{\mu} + \boldsymbol{\sigma}\odot\mathbf{z}$, backprop differentiates $g(\boldsymbol{\mu} + \boldsymbol{\sigma}\odot\mathbf{z})$ directly with low variance.
+- **重参数化（$X = T_{\boldsymbol{\theta}}(\mathbf{z})$，$\mathbf{z} \sim q$）：** 换元到不含参数的噪声 $\mathbf{z}$，得 $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{\mathbf{z} \sim q}[\nabla_{\boldsymbol{\theta}}g(T_{\boldsymbol{\theta}}(\mathbf{z}))]$。
+- **穿过 $g$ 的直接链式法则：** 对 $\mathbf{x} = \boldsymbol{\mu} + \boldsymbol{\sigma}\odot\mathbf{z}$，反向传播直接低方差地微分 $g(\boldsymbol{\mu} + \boldsymbol{\sigma}\odot\mathbf{z})$。
 :::
 
 ::: {.col .fig .big}
@@ -719,14 +433,14 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="When Pathwise Fails: Step Losses & Discrete Choices"}
+::: {.slide title="路径式失效之时：阶跃损失与离散选择"}
 [Differentiability Boundary]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Step Loss $g(x) = \mathbf{1}(x > 0)$ at $\theta = 1.5$:** True derivative of $\Phi(\theta)$ is $\varphi(1.5) \approx 0.1295$.
-- **Pathwise Returns $0$ Almost Surely:** The step $\theta \mapsto \mathbf{1}(\theta + z > 0)$ is flat everywhere except the zero-probability jump $z = -\theta$.
-- **Score Function Succeeds:** $\mathbb{E}[\mathbf{1}(\theta + Z > 0)Z] = \varphi(\theta) \approx 0.1295$.
+- **$\theta = 1.5$ 处的阶跃损失 $g(x) = \mathbf{1}(x > 0)$：** $\Phi(\theta)$ 的真导数为 $\varphi(1.5) \approx 0.1295$。
+- **路径式几乎必然返回 $0$：** 映射 $\theta \mapsto \mathbf{1}(\theta + z > 0)$ 在除零概率跳变 $z = -\theta$ 之外处处平坦。
+- **得分函数成功：** $\mathbb{E}[\mathbf{1}(\theta + Z > 0)Z] = \varphi(\theta) \approx 0.1295$。
 :::
 
 ::: {.col .fig .big}
@@ -735,15 +449,15 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="Analytical Variance Comparison on E[X²]"}
+::: {.slide title="在 E[X²] 上的分析方差比较"}
 [Exact Moment Calculation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact Variances on $\ell(\theta) = \mathbb{E}[X^2]$ at $\theta = 1.5$:**
-  - *Pathwise ($2X$):* $\operatorname{Var} = 4 \implies \sigma = 2.000$.
-  - *Score + Baseline ($b^\star = \theta^2+3$):* $\operatorname{Var} = 8\theta^2+6 \implies \sigma = 4.899$.
-  - *Plain REINFORCE ($X^2 Z$):* $\operatorname{Var} = \theta^4+14\theta^2+15 \implies \sigma = 7.181$ ($12.9\times$ higher variance).
+- **$\ell(\theta) = \mathbb{E}[X^2]$ 在 $\theta = 1.5$ 处的精确方差：**
+  - *路径式（$2X$）：* $\operatorname{Var} = 4 \implies \sigma = 2.000$。
+  - *得分 + 基线（$b^\star = \theta^2+3$）：* $\operatorname{Var} = 8\theta^2+6 \implies \sigma = 4.899$。
+  - *普通 REINFORCE（$X^2 Z$）：* $\operatorname{Var} = \theta^4+14\theta^2+15 \implies \sigma = 7.181$（方差高 $12.9$ 倍）。
 :::
 
 ::: {.col .fig .big}
@@ -752,69 +466,68 @@ $$\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f(x, \theta)\,dx = \int_{a(\thet
 :::
 :::
 
-::: {.slide title="Monte Carlo Verification: Pathwise vs. REINFORCE"}
+::: {.slide title="蒙特卡洛验证：路径式 vs. REINFORCE"}
 [Empirical Benchmark]{.kicker}
 
-Drawing $n = 200{,}000$ samples at $\theta = 1.5$ confirms that all three estimators are unbiased for $\ell'(1.5) = 3.0000$ and reproduces the exact theoretical standard deviations $2.000$, $7.181$, and $4.899$:
+在 $\theta = 1.5$ 处抽取 $n = 200{,}000$ 个样本证实三个估计器对 $\ell'(1.5) = 3.0000$ 都无偏，并重现精确理论标准差 $2.000$、$7.181$ 与 $4.899$：
 
 @!mdl-integral-calculus-score-function-and-pathwise-gradients-1
 :::
 
-::: {.slide title="When Score Beats Pathwise: Rapidly Oscillating Losses"}
+::: {.slide title="得分胜出具式之时：剧烈振荡的损失"}
 [High-Frequency Regime]{.kicker}
 
-Does the pathwise estimator always have lower variance than the score-function estimator? **No.** Consider the oscillating loss $g(x) = \sin(\omega x)$, where $\frac{d}{d\theta}\mathbb{E}[\sin(\omega X)] = \omega\cos(\omega\theta)e^{-\omega^2/2}$:
+路径式估计器的方差总是比得分函数估计器低吗？**不是。** 考虑振荡损失 $g(x) = \sin(\omega x)$，其中 $\frac{d}{d\theta}\mathbb{E}[\sin(\omega X)] = \omega\cos(\omega\theta)e^{-\omega^2/2}$：
 
-- **Pathwise variance scales with $|g'|^2 = O(\omega^2)$:** One pathwise sample is $\omega\cos(\omega X)$, whose standard deviation grows linearly with frequency as $\approx \omega/\sqrt{2}$.
-- **Score-function variance is bounded by $|g|^2 \le 1$:** One score sample is $\sin(\omega X)\,Z$; since $|\sin(\omega X)| \le 1$, its second moment is at most $\mathbb{E}[Z^2] = 1$ regardless of how large $\omega$ grows.
+- **路径式方差按 $|g'|^2 = O(\omega^2)$ 缩放：** 一个路径式样本是 $\omega\cos(\omega X)$，其标准差随频率线性增长，约为 $\omega/\sqrt{2}$。
+- **得分函数方差被 $|g|^2 \le 1$ 束缚：** 一个得分样本是 $\sin(\omega X)\,Z$；由于 $|\sin(\omega X)| \le 1$，其二阶矩至多 $\mathbb{E}[Z^2] = 1$，无论 $\omega$ 多大。
 
 @!integral-score-wins
 :::
 
-::: {.slide title="Decision Guide: Choosing a Gradient Estimator"}
+::: {.slide title="决策指南：选择梯度估计器"}
 [Design Trade-Offs]{.kicker}
 
-| Property / Requirement | Score-Function (REINFORCE) | Pathwise (Reparameterization) | Relaxed / Straight-Through (e.g. Gumbel-Softmax) |
+| 属性 / 要求 | 得分函数（REINFORCE） | 路径式（重参数化） | 松弛 / 直通（如 Gumbel-Softmax） |
 | :--- | :--- | :--- | :--- |
-| **Core Formula** | $g(X)\,\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)$ | $\nabla_{\boldsymbol{\theta}}g(T_{\boldsymbol{\theta}}(\mathbf{z}))$ $= \mathbf{J}_{T}^\top \nabla_x g$ | Differentiate smooth surrogate $z_\tau = \sigma((\theta+\zeta)/\tau)$ |
-| **Requires Differentiable $g$?** | **No** (works on steps & black-box rewards) | **Yes** ($g$ must be differentiable/Lipschitz) | **Yes** (surrogate loss must be differentiable) |
-| **Handles Discrete $X$?** | **Yes** (Bernoulli, categorical actions) | **No** (no continuous path $T_{\boldsymbol{\theta}}(\mathbf{z})$) | **Yes** (approximates discrete choice at temperature $\tau$) |
-| **Bias** | **Unbiased** (on fixed support) | **Unbiased** (for smooth $g$) | **Biased** (bias shrinks as $\tau \to 0$, variance blows up) |
-| **Single-Sample Variance** | Scales with $\|g(X)\|^2$ (needs baseline $b$) | Scales with $\|\nabla_x g(X)\|^2$ (low for smooth $g$) | Controlled by temperature $\tau$ (bias–variance trade-off) |
+| **核心公式** | $g(X)\,\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)$ | $\nabla_{\boldsymbol{\theta}}g(T_{\boldsymbol{\theta}}(\mathbf{z}))$ $= \mathbf{J}_{T}^\top \nabla_x g$ | 微分光滑替身 $z_\tau = \sigma((\theta+\zeta)/\tau)$ |
+| **要求 $g$ 可微？** | **否**（适用于阶跃与黑箱奖励） | **是**（$g$ 必须可微 / Lipschitz） | **是**（替身损失必须可微） |
+| **离散 $X$？** | **是**（伯努利、类别动作） | **否**（无非连续路径 $T_{\boldsymbol{\theta}}(\mathbf{z})$） | **是**（在温度 $\tau$ 下逼近离散选择） |
+| **偏差** | **无偏**（固定支集上） | **无偏**（光滑 $g$） | **有偏**（偏差随 $\tau \to 0$ 缩小，方差爆炸） |
+| **单样本方差** | 与 $\|g(X)\|^2$ 同阶（需要基线 $b$） | 与 $\|\nabla_x g(X)\|^2$ 同阶（光滑 $g$ 时低） | 由温度 $\tau$ 控制（偏差-方差权衡） |
 :::
 
-::: {.slide title="Concept Check: Differentiating Expectations"}
+::: {.slide title="概念检验：期望微分"}
 [Review & Practice]{.kicker}
 
-Work out these three questions on the Leibniz rule, score function, and pathwise estimators:
+完成关于莱布尼茨法则、得分函数与路径式估计器的三个问题：
 
-1. **Moving support bias:** For $X \sim \mathrm{Uniform}(0, \theta)$ with density $p_\theta(x) = 1/\theta$ on $[0, \theta]$, the score is $\partial_\theta \log(1/\theta) = -1/\theta$. What does the score-function estimator $X^2 \partial_\theta \log p_\theta(X)$ give in expectation for $\ell(\theta) = \mathbb{E}[X^2] = \theta^2/3$, and why does it miss $\ell'(\theta) = 2\theta/3$?
-2. **Reparameterizing Uniform$(0, \theta)$:** How can you reparameterize $X \sim \mathrm{Uniform}(0, \theta)$ using $U \sim \mathrm{Uniform}(0, 1)$ so the pathwise estimator gives the exact unbiased derivative $\ell'(\theta) = 2\theta/3$ without a boundary term?
-3. **Variance comparison in high dimensions:** If $g(\mathbf{x}) = \|\mathbf{x}\|_2^2$ for $\mathbf{X} \sim \mathcal{N}(\boldsymbol{\theta}, \mathbf{I}_d)$, how do the magnitudes of $g(\mathbf{X})$ (entering REINFORCE) and $\nabla_{\mathbf{x}} g(\mathbf{X}) = 2\mathbf{X}$ (entering pathwise) scale with dimension $d$?
+1. **移动支集的偏差：** 对密度 $p_\theta(x) = 1/\theta$ 的 $X \sim \mathrm{Uniform}(0, \theta)$，得分为 $\partial_\theta \log(1/\theta) = -1/\theta$。对 $\ell(\theta) = \mathbb{E}[X^2] = \theta^2/3$，得分函数估计器 $X^2 \partial_\theta \log p_\theta(X)$ 的期望是多少，为何漏掉 $\ell'(\theta) = 2\theta/3$？
+2. **重参数化 Uniform$(0, \theta)$：** 如何用 $U \sim \mathrm{Uniform}(0, 1)$ 重参数化 $X \sim \mathrm{Uniform}(0, \theta)$，使路径式估计器无需边界项即给出精确无偏导数 $\ell'(\theta) = 2\theta/3$？
+3. **高维方差比较：** 若 $g(\mathbf{x}) = \|\mathbf{x}\|_2^2$ 且 $\mathbf{X} \sim \mathcal{N}(\boldsymbol{\theta}, \mathbf{I}_d)$，$g(\mathbf{X})$（进入 REINFORCE）与 $\nabla_{\mathbf{x}} g(\mathbf{X}) = 2\mathbf{X}$（进入路径式）的幅度如何随维数 $d$ 缩放？
 :::
 
-::: {.slide title="Concept Check: Differentiating Expectations (cont.)"}
+::: {.slide title="概念检验：期望微分（续）"}
 [Review & Practice]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. $\mathbb{E}[X^2(-1/\theta)] = -\frac{1}{\theta}\frac{\theta^2}{3} = -\frac{\theta}{3}$—which equals the naive interior swap $\int_0^\theta x^2 \partial_\theta(1/\theta)\,dx$ and misses the Leibniz upper-boundary term $f(\theta, \theta)b'(\theta) = \theta^2(1/\theta)(1) = +\theta$ ($-\frac{\theta}{3} + \theta = +\frac{2\theta}{3}$).
-2. Write $X = T_\theta(U) = \theta U$ on fixed support $U \in [0, 1]$: the pathwise estimator is $\partial_\theta(\theta U)^2 = 2\theta U^2$, whose expectation is $2\theta\mathbb{E}[U^2] = 2\theta(\tfrac{1}{3}) = \frac{2\theta}{3}$.
-3. The scalar loss $g(\mathbf{X}) = \sum_{j=1}^d X_j^2 = O(d)$ multiplies all $d$ coordinates of the score vector, making REINFORCE variance grow as $O(d^2)$ (or $O(d)$ with a baseline), whereas the pathwise derivative of coordinate $k$ is simply $2X_k$ with $O(1)$ variance independent of $d$.
+1. $\mathbb{E}[X^2(-1/\theta)] = -\frac{1}{\theta}\frac{\theta^2}{3} = -\frac{\theta}{3}$——等于朴素内部交换 $\int_0^\theta x^2 \partial_\theta(1/\theta)\,dx$，漏掉莱布尼茨上边界项 $f(\theta, \theta)b'(\theta) = \theta^2(1/\theta)(1) = +\theta$（$-\frac{\theta}{3} + \theta = +\frac{2\theta}{3}$）。
+2. 在固定支集 $U \in [0, 1]$ 上写 $X = T_\theta(U) = \theta U$：路径式估计器为 $\partial_\theta(\theta U)^2 = 2\theta U^2$，其期望 $2\theta\mathbb{E}[U^2] = 2\theta(\tfrac{1}{3}) = \frac{2\theta}{3}$。
+3. 标量损失 $g(\mathbf{X}) = \sum_{j=1}^d X_j^2 = O(d)$ 乘以得分向量的全部 $d$ 个坐标，使 REINFORCE 方差按 $O(d^2)$ 增长（有基线时为 $O(d)$），而第 $k$ 个坐标的路径式导数只是 $2X_k$，方差为 $O(1)$、与 $d$ 无关。
 :::
 :::
 
-::: {.slide title="Summary: Expectation Gradients Toolkit"}
+::: {.slide title="小结：期望梯度工具箱"}
 [Key Takeaways]{.kicker}
 
-| Rule / Estimator | Mathematical Identity | Conditions & Variance Behavior |
+| 法则 / 估计器 | 数学恒等式 | 条件与方差行为 |
 | :--- | :--- | :--- |
-| **Interior Swap** | $\frac{d}{d\theta}\int f(x,\theta)\,dx = \int \frac{\partial f}{\partial \theta}(x,\theta)\,dx$ | Fixed limits; continuous $\partial_\theta f$ + integrable dominating bound |
-| **Leibniz Boundary Rule** | $\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f\,dx = \int_a^b \partial_\theta f\,dx + f(b,\theta)b' - f(a,\theta)a'$ | Required whenever integration limits / support move with $\theta$ |
-| **Log-Integral-Exp** | $\frac{d}{d\theta}\log\int e^{\theta x}p(x)\,dx = \mathbb{E}_{\tilde{p}_\theta}[X]$ ($\tilde{p}_\theta \propto e^{\theta x}p$) | Continuous counterpart of $\nabla\operatorname{LSE}(\mathbf{z}) = \operatorname{softmax}(\mathbf{z})$ |
-| **Score Function (REINFORCE)** | $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{p_{\boldsymbol{\theta}}}\bigl[(g(X)-b)\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)\bigr]$ | Works for discontinuous $g$ & discrete $X$; variance scales with $\|g-b\|^2$ |
-| **Optimal Baseline $b^\star$** | $b^\star = \mathbb{E}[g(X)s_\theta(X)^2] / \mathbb{E}[s_\theta(X)^2]$ | Unbiased because $\mathbb{E}[\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)] = \mathbf{0}$ on fixed support |
-| **Pathwise (Reparameterized)** | $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{\mathbf{z}\sim q}\bigl[\nabla_{\boldsymbol{\theta}}g(T_{\boldsymbol{\theta}}(\mathbf{z}))\bigr]$ | Requires smooth $g$ & continuous $X = T_{\boldsymbol{\theta}}(\mathbf{z})$; variance scales with $\|\nabla g\|^2$ |
+| **内部交换** | $\frac{d}{d\theta}\int f(x,\theta)\,dx = \int \frac{\partial f}{\partial \theta}(x,\theta)\,dx$ | 固定积分限；连续 $\partial_\theta f$ + 可积控制界 |
+| **莱布尼茨边界法则** | $\frac{d}{d\theta}\int_{a(\theta)}^{b(\theta)} f\,dx = \int_a^b \partial_\theta f\,dx + f(b,\theta)b' - f(a,\theta)a'$ | 每当积分上限 / 支集随 $\theta$ 移动时必须使用 |
+| **对数-积分-指数** | $\frac{d}{d\theta}\log\int e^{\theta x}p(x)\,dx = \mathbb{E}_{\tilde{p}_\theta}[X]$（$\tilde{p}_\theta \propto e^{\theta x}p$） | $\nabla\operatorname{LSE}(\mathbf{z}) = \operatorname{softmax}(\mathbf{z})$ 的连续对应物 |
+| **得分函数（REINFORCE）** | $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{p_{\boldsymbol{\theta}}}\bigl[(g(X)-b)\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)\bigr]$ | 适用不连续 $g$ 与离散 $X$；方差按 $\|g-b\|^2$ 缩放 |
+| **最优基线 $b^\star$** | $b^\star = \mathbb{E}[g(X)s_\theta(X)^2] / \mathbb{E}[s_\theta(X)^2]$ | 无偏，因为在固定支集上 $\mathbb{E}[\nabla_{\boldsymbol{\theta}}\log p_{\boldsymbol{\theta}}(X)] = \mathbf{0}$ |
+| **路径式（重参数化）** | $\nabla_{\boldsymbol{\theta}}\mathbb{E}_{p_{\boldsymbol{\theta}}}[g(X)] = \mathbb{E}_{\mathbf{z}\sim q}\bigl[\nabla_{\boldsymbol{\theta}}g(T_{\boldsymbol{\theta}}(\mathbf{z}))\bigr]$ | 要求光滑 $g$ 与连续 $X = T_{\boldsymbol{\theta}}(\mathbf{z})$；方差按 $\|\nabla g\|^2$ 缩放 |
 :::
-

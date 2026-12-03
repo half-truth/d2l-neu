@@ -1,42 +1,13 @@
-# Integral Calculus
+# 积分微积分
 :label:`sec_mdl-integral_calculus`
 
-Earlier chapters used continuous random variables without asking how their
-probabilities are computed. We described a normal distribution by its density
-(:numref:`subsec_normal_distribution_and_squared_loss`), wrote an expected loss
-as an average over that density, and treated both as given. In this section we
-ask how to add up a quantity that is spread continuously over an interval.
+前几章使用了连续随机变量，却未追问其概率是如何计算的。我们用密度 (:numref:`subsec_normal_distribution_and_squared_loss`) 描述正态分布，将期望损失写成该密度上的平均值，并将两者视为已知。本节要问的是：如何对连续分布在一个区间上的量求和？
 
-The standard normal distribution, the familiar bell curve, shows why continuous
-summation requires care. A standard normal random variable $Z$ has density
-$p(z)=e^{-z^2/2}/\sqrt{2\pi}$. At $z=0$ the curve reaches height
-$p(0)\approx 0.40$, yet the probability of landing on zero is $P(Z=0)=0$, and
-the same is true for every other single point. Intervals, on the other hand, do
-carry probability: $P(-1\le Z\le 1)\approx 0.68$. Geometrically, that number is
-the area under $p$ between $-1$ and $1$, and $1/\sqrt{2\pi}$ is the constant
-that makes the total area under the curve equal to $1$. Where does $\sqrt{2\pi}$
-come from, and how do we compute $0.68$?
+标准正态分布，即熟悉的钟形曲线，说明连续求和为何需要小心。标准正态随机变量 $Z$ 的密度为 $p(z)=e^{-z^2/2}/\sqrt{2\pi}$。在 $z=0$ 处曲线高度约为 $p(0)\approx 0.40$，然而落在零点上的概率 $P(Z=0)=0$，对其他每个孤立点也同样如此。相比之下，区间是携带概率的：$P(-1\le Z\le 1)\approx 0.68$。几何上，这个数字就是 $-1$ 到 $1$ 之间 $p$ 曲线下的面积，而 $1/\sqrt{2\pi}$ 是使曲线下总面积等于 $1$ 的常数。$\sqrt{2\pi}$ 从何而来，又如何计算出 $0.68$？
 
-These questions reach well beyond the bell curve. Every probability and every
-expected loss over a continuous variable is an area of this kind. Training a
-model through random sampling, as variational autoencoders and policy-gradient
-methods do, also requires differentiating such an area with respect to a model
-parameter.
+这些问题远远超出钟形曲本身。每一个连续变量上的概率和期望损失，本质上都是此类面积。像变分自编码器和策略梯度方法那样通过随机采样训练模型，也需要对这种面积关于模型参数求微分。
 
-Our strategy is simple: cut the area into thin slices, add their areas, and let
-the slices shrink to zero. The limit is the integral. The fundamental theorem
-of calculus then replaces this infinite addition with the reverse of
-differentiation, which settles most integrals in a single line. It does not
-settle the bell curve, whose normalizing constant $\sqrt{2\pi}$ requires a
-detour through two dimensions. Three results anchor the section: the
-fundamental theorem :eqref:`eq_mdl-ftc`, the multivariable change-of-variables
-formula :eqref:`eq_mdl-change_var_nd`, and the Gaussian integral
-:eqref:`eq_mdl-gaussian-integral`. If you already have first-year calculus at
-hand, you can skim through to :numref:`subsec_mdl-improper-integrals`.
-Differentiating an integral with respect to a parameter builds on all of these
-tools and has a section of its own in :numref:`sec_mdl-expectation-gradients`.
-We leave out measure theory and the Lebesgue integral, pointing interested
-readers to :numref:`sec_mdl-calculus-further-reading`.
+我们的策略很简单：将面积切成薄片，把各片面积相加，再让薄片宽度趋于零。这个极限就是积分。微积分基本定理将这种无穷加法替换为微分的逆运算，从而一行之内解决绝大多数积分。但它解决不了钟形曲，其归一化常数 $\sqrt{2\pi}$ 需要绕道二维空间。本节由三个结果支撑：微积分基本定理 :eqref:`eq_mdl-ftc`、多元变元公式 :eqref:`eq_mdl-change_var_nd`、以及高斯积分 :eqref:`eq_mdl-gaussian-integral`。如果你手头已有大学微积分基础，可以直接略读至 :numref:`subsec_mdl-improper-integrals`。关于参数上的积分求微分，在 :numref:`sec_mdl-expectation-gradients` 另设一节，它建立在上述所有工具之上。我们不涉及测度论与勒贝格积分，有兴趣的读者请参见 :numref:`sec_mdl-calculus-further-reading`。
 
 ```{.python .input #integral-imports}
 #@tab mxnet
@@ -77,21 +48,13 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The Definite Integral
+## 定积分
 
-### Riemann Sums
+### 黎曼和
 
-A probability density gives probability per unit length, so over a short
-interval of width $\epsilon$ the probability is approximately density times
-width. Over a longer interval, we cut it into thin slices, multiply height by
-width on each slice, and add the results. Nothing in this idea is specific to
-densities: the same recipe works for any function.
+概率密度给出的是单位长度上的概率，因此在宽度为 $\epsilon$ 的短区间上，概率约为密度乘以宽度。在较长区间上，我们将其切成薄片，对每片计算高度乘以宽度，再将结果相加。这一思路并非专属于密度：对任意函数都适用。
 
-Let us start with a case we can work out by hand. Take $f(x)=x^2$ on $[0,1]$
-and divide the interval into $N$ slices of equal width $\epsilon=1/N$. On the
-$i$-th slice $[i/N,(i+1)/N]$, we approximate the area by a rectangle whose
-height is the value of $f$ at the left endpoint, $(i/N)^2$. Adding all $N$
-rectangles gives
+先从一个可手工求解的例子入手。取 $[0,1]$ 上的 $f(x)=x^2$，将区间划分为宽度 $\epsilon=1/N$ 的 $N$ 等份。在第 $i$ 个切片 $[i/N,(i+1)/N]$ 上，用左端点处的函数值 $(i/N)^2$ 作为矩形高度来近似面积。将所有 $N$ 个矩形相加得到
 
 $$
 \sum_{i=0}^{N-1}\frac1N\Bigl(\frac iN\Bigr)^2
@@ -100,16 +63,9 @@ $$
 =\frac13-\frac1{2N}+\frac1{6N^2},
 $$
 
-where the middle step uses the classical identity
-$\sum_{i=0}^{N-1}i^2=(N-1)N(2N-1)/6$. As $N$ grows, the rectangle sums converge
-to $\tfrac13$, missing the limit by roughly $\tfrac1{2N}$, an error of first
-order in the slice width $\epsilon$.
+其中中间步骤使用了经典恒等式 $\sum_{i=0}^{N-1}i^2=(N-1)N(2N-1)/6$。随着 $N$ 增大，矩形和趋于 $\tfrac13$，与极限的差约为 $\tfrac1{2N}$，是切片宽度 $\epsilon$ 上的一阶误差。
 
-The helper function `left_sum` implements this **left-endpoint rule** for any
-function $f$: divide $[a,b]$ into slices of width $\epsilon$ and evaluate $f$
-at the left end of each slice, as shown in :numref:`fig_mdl-riemann`. We will
-use `left_sum` for every grid sum in this section, starting with a quick check
-on $x^2$.
+辅助函数 `left_sum` 对任意函数 $f$ 实现这个**左端点法则**：将 $[a,b]$ 划分为宽度为 $\epsilon$ 的切片，并在每个切片的左端点计算 $f$，如 :numref:`fig_mdl-riemann` 所示。我们将用 `left_sum` 计算本节中每一个网格和，先从对 $x^2$ 的快速检查开始。
 
 ```{.python .input #mdl-integral-calculus-riemann-sums-1}
 def left_sum(f, a, b, eps):
@@ -122,59 +78,32 @@ for N in [10, 100, 1000]:
           f'formula={1/3 - 1/(2*N) + 1/(6*N**2):.6f}')
 ```
 
-The numerical sums match the closed-form formula to every printed digit.
+数值和与闭式公式匹配到每个打印的数位。
 
-**The definition.** Nothing in this construction requires equal slice widths or
-left endpoints. More generally, a *partition* $P:a=x_0<x_1<\cdots<x_N=b$ cuts
-$[a,b]$ into subintervals, a *tag* $\xi_i\in[x_{i-1},x_i]$ picks one sample
-point inside each slice, and the *mesh* $\|P\|=\max_i(x_i-x_{i-1})$ measures
-the width of the widest slice. A bounded function $f$ is **Riemann integrable**
-on $[a,b]$ if there is a single number $I$ that every tagged sum approaches as
-the mesh shrinks to zero, regardless of how the tags are chosen:
+**定义。** 这一构造不要求切片等宽或取左端点。更一般地，一个 *分划* $P:a=x_0<x_1<\cdots<x_N=b$ 将 $[a,b]$ 切成若干子区间，一个 *标记点* $\xi_i\in[x_{i-1},x_i]$ 在每个切片内选取一个采样点，而 *网格尺寸* $\|P\|=\max_i(x_i-x_{i-1})$ 衡量最宽切片的宽度。有界函数 $f$ 在 $[a,b]$ 上称为 **黎曼可积**，如果存在一个数 $I$，使得每个带标记的和在网格尺寸趋于零时都趋向 $I$，而与标记点的选取无关：
 
 $$
 \int_a^b f(x)\,dx = I = \lim_{\|P\|\to0}\sum_{i=1}^N f(\xi_i)(x_i-x_{i-1}).
 $$
 :eqlabel:`eq_mdl-riemann`
 
-In short, the definite integral is the common limit of the slice sums as the
-slices become arbitrarily thin. Our hand calculation above establishes
-$\int_0^1x^2\,dx=\tfrac13$. Every continuous function on $[a,b]$ is Riemann
-integrable, and so is every bounded function with finitely many jump
-discontinuities :cite:`Rudin.1976`. Some pathological bounded functions, such
-as the indicator of the rational numbers, fail to have a Riemann integral; the
-Lebesgue integral (:numref:`sec_mdl-calculus-further-reading`) extends
-integration to them while agreeing with the Riemann integral whenever the
-latter exists.
+简而言之，定积分是切片和在切片变得任意薄时的共同极限。我们手工计算的结果确立了 $\int_0^1x^2\,dx=\tfrac13$。$[a,b]$ 上的每个连续函数都是黎曼可积，每个仅有有限个跳跃不连续点的有界函数也是 :cite:`Rudin.1976`。某些病态的有界函数，如有理数的指示函数，没有黎曼积分；勒贝格积分 (:numref:`sec_mdl-calculus-further-reading`) 将积分扩展到这类函数，同时在黎曼积分存在时与之一致。
 
-Two elementary properties follow straight from the definition and will power
-the proofs below. First, the integral is **monotone**: if $f\le g$ everywhere
-on $[a,b]$, then every tagged sum of $f$ is no larger than the corresponding
-tagged sum of $g$, and taking limits preserves the inequality, giving
-$\int_a^b f\,dx\le\int_a^b g\,dx$. Second, it is **additive over
-subintervals**: for any $a\le b\le c$,
-$\int_a^c f\,dx=\int_a^b f\,dx+\int_b^c f\,dx$, because any partition that
-includes the point $b$ splits cleanly into a partition of $[a,b]$ and a
-partition of $[b,c]$.
+从定义直接可得两个基本性质，下面的证明将用到它们。首先，积分是 **单调** 的：如果在 $[a,b]$ 上到处 $f\le g$，则 $f$ 的每个带标记和都不大于 $g$ 对应的带标记和，取极限保持不等式，从而得到 $\int_a^b f\,dx\le\int_a^b g\,dx$。其次，积分对 **子区间可加**：对于任意 $a\le b\le c$，
+$\int_a^c f\,dx=\int_a^b f\,dx+\int_b^c f\,dx$，因为任何包含点 $b$ 的分划都能干净地拆分为 $[a,b]$ 的一个分划和 $[b,c]$ 的一个分划。
 
-**The running example.** Until we reach the Gaussian integral, we will carry
-one concrete example through the section:
+**运行示例。** 在我们到达高斯积分之前，将用一个具体例子贯穿本节：
 
 $$
 \int_0^2\frac{x}{1+x^2}\,dx=\tfrac12\log5\approx 0.80472.
 $$
 
-We will see why its value is $\tfrac12\log5$ once we establish the evaluation
-rule :eqref:`eq_mdl-ftc-eval`. :numref:`fig_mdl-riemann` illustrates
-left-endpoint rectangles under this curve at three slice widths.
+一旦确立了求值法则 :eqref:`eq_mdl-ftc-eval`，我们就会明白它的值为何是 $\tfrac12\log5$。:numref:`fig_mdl-riemann` 说明了该曲线下三种切片宽度的左端点矩形。
 
-![Left-endpoint rectangles under $f(x)=x/(1+x^2)$ on $[0,2]$ for slice widths $\epsilon=0.5$, $0.2$, and $0.05$. Each slice takes the height of $f$ at its left endpoint, and the rectangle sums approach the area $\tfrac12\log 5$ as $\epsilon\to0$.](../img/mdl-cal-riemann.svg)
+![$[0,2]$ 上 $f(x)=x/(1+x^2)$ 的左端点矩形，切片宽度分别为 $\epsilon=0.5$、$0.2$ 和 $0.05$。每个切片取其左端点处的 $f$ 值作为高度，矩形和随着 $\epsilon\to0$ 趋近面积 $\tfrac12\log 5$。](../img/mdl-cal-riemann.svg)
 :label:`fig_mdl-riemann`
 
-How quickly do the left sums converge to $\tfrac12\log5$? For $x^2$ on $[0,1]$
-the error was $\tfrac1{2N}=\tfrac\epsilon2$. If first-order convergence is
-typical, making the slices ten times thinner should reduce the error by a
-factor of ten. Let us check by printing the error alongside $0.2\,\epsilon$.
+左和以多快的速度收敛到 $\tfrac12\log5$？对于 $[0,1]$ 上的 $x^2$，误差为 $\tfrac1{2N}=\tfrac\epsilon2$。如果一阶收敛是普遍情况，将切片变薄十倍应使误差减小十倍。让我们在打印误差的同时也打印 $0.2\,\epsilon$ 来验证。
 
 ```{.python .input #integral-riemann-converge}
 f = lambda x: x / (1 + x**2)
@@ -186,89 +115,60 @@ for eps in [1e-1, 1e-2, 1e-3, 1e-4]:
 print(f'truth = (1/2) log 5 = {truth:.6f}')
 ```
 
-Each time $\epsilon$ shrinks by a factor of ten, the error shrinks by ten as
-well, and every sum sits below the true value. The constant $0.2$ happens to be
-half of $f(2)-f(0)=0.4$. This is no coincidence, and we will derive the formula
-behind it as soon as the fundamental theorem is in place.
+每次 $\epsilon$ 缩小十倍，误差也缩小十倍，且每个和都低于真实值。常数 $0.2$ 恰好是 $f(2)-f(0)=0.4$ 的一半。这并非巧合，一旦微积分基本定理建立，我们就会推导出背后的公式。
 
-### Signed Area
+### 有向面积
 
-Rectangles below the horizontal axis have negative height $f(\xi_i)<0$ and
-enter the Riemann sum with a minus sign. The integral therefore measures
-*signed* area: regions where $f<0$ contribute negatively, as in
-$\int_0^1(-1)\,dx=-1$. By convention, integrating from right to left also
-negates the result, $\int_b^a f\,dx=-\int_a^b f\,dx$. This convention ensures
-that additivity holds regardless of how $a$, $b$, and $c$ are ordered.
-:numref:`fig_mdl-signed-area` illustrates both conventions on a single curve.
+位于水平轴下方的矩形高度 $f(\xi_i)<0$，带负号进入黎曼和。因此积分测量的是 *有向面积*：$f<0$ 的区域贡献负值，如 $\int_0^1(-1)\,dx=-1$。按照惯例，从右向左积分也会对结果取负，$\int_b^a f\,dx=-\int_a^b f\,dx$。这一惯例保证了可加性不受 $a$、$b$、$c$ 顺序的影响。:numref:`fig_mdl-signed-area` 在单条曲线上说明了这两种惯例。
 
-![Signed area. Lobes above the axis count positively and the lobe below counts negatively, so $\int_a^b f$ totals the shaded regions with their signs; reversing the limits traverses the same area from right to left and negates the total.](../img/mdl-cal-signed-area.svg)
+![有向面积。轴上的叶片计为正，轴下的叶片计为负，因此 $\int_a^b f$ 以符号累加阴影区域；颠倒积分限则从右向左遍历相同的面积，并对总值取负。](../img/mdl-cal-signed-area.svg)
 :label:`fig_mdl-signed-area`
 
-## The Fundamental Theorem
+## 微积分基本定理
 
-### The Theorem
+### 定理
 
-Adding slices gave $\tfrac13$ for $x^2$ only because $\sum i^2$ happens to have
-a closed form. For our running example, the left sum is
-$\sum_i\epsilon\cdot i\epsilon/(1+i^2\epsilon^2)$, and no algebraic identity
-collapses it. We need a way to evaluate integrals without adding slices at all.
+切片相加之所以对 $x^2$ 得到 $\tfrac13$，仅因为 $\sum i^2$ 恰巧有闭式形式。对我们的运行示例，左和为 $\sum_i\epsilon\cdot i\epsilon/(1+i^2\epsilon^2)$，没有代数恒等式能将其化简。我们需要一种无需逐片相加即可求积分的方法。
 
-The breakthrough comes from treating the upper limit as a variable. Fix a base
-point $a$ and define the **area-so-far function**
+突破来自将上限视为变量。固定一个基点 $a$，定义 **累积面积函数**
 
 $$
 F(x) = \int_a^x f(y)\,dy,
 $$
 :eqlabel:`eq_mdl-area-fn`
 
-which records the signed area accumulated from $a$ out to $x$. This single
-function encodes every definite integral of $f$: by additivity, the area over
-any interval $[x_1,x_2]$ is simply the difference of two accumulated areas,
+它记录从 $a$ 累计到 $x$ 的有向面积。这个函数编码了 $f$ 的每一个定积分：由可加性，任意区间 $[x_1,x_2]$ 上的面积仅为两个累积面积的差，
 
 $$
 \int_{x_1}^{x_2} f(x)\,dx = F(x_2) - F(x_1),
 $$
 
-as shown in :numref:`fig_mdl-area-subtract`. Finding $F$ therefore solves the
-whole problem.
+如 :numref:`fig_mdl-area-subtract` 所示。求出 $F$ 即解决了整个问题。
 
-![The area under $f$ from $x_1$ to $x_2$ as the difference of two areas accumulated from the base point $a$ at the plot's left edge: $\int_{x_1}^{x_2} f\,dx=\int_a^{x_2} f\,dx-\int_a^{x_1} f\,dx$.](../img/mdl-cal-sub-area.svg)
+![累积面积函数：从左侧基点 $a$ 累积到 $x_1$ 和 $x_2$ 的两个面积之差即为 $x_1$ 到 $x_2$ 之间的面积，$\int_{x_1}^{x_2} f\,dx=\int_a^{x_2} f\,dx-\int_a^{x_1} f\,dx$。](../img/mdl-cal-sub-area.svg)
 :label:`fig_mdl-area-subtract`
 
-How does $F$ change when we nudge $x$ slightly to the right?
-:numref:`fig_mdl-ftc-sliver` shows the accumulated area up to $x$ alongside the
-thin strip of width $\epsilon$ added by moving to $x+\epsilon$. That strip is
-nearly a rectangle of height $f(x)$, so $F(x+\epsilon)-F(x)\approx\epsilon f(x)$.
-Dividing by $\epsilon$ suggests that $F'(x)=f(x)$.
+当我们把 $x$ 略微向右推动时，$F$ 如何变化？:numref:`fig_mdl-ftc-sliver` 展示了直到 $x$ 的累积面积，以及移动到 $x+\epsilon$ 时增加的宽度为 $\epsilon$ 的薄条。该薄条近似为高度为 $f(x)$ 的矩形，所以 $F(x+\epsilon)-F(x)\approx\epsilon f(x)$。除以 $\epsilon$ 表明 $F'(x)=f(x)$。
 
-![The area-so-far $F(x)$ under $f(y)=y/(1+y^2)$ from $a=0$ to $x=1.2$ (light), and the strip added by moving to $x+\epsilon$ (dark). The strip is close to the dashed rectangle of height $f(x)$, so $F(x+\epsilon)-F(x)\approx\epsilon f(x)$.](../img/mdl-cal-ftc-sliver.svg)
+![面积累积函数 $F(x)$：$f(y)=y/(1+y^2)$ 从 $a=0$ 到 $x=1.2$ 下方的面积（浅色），以及移动到 $x+\epsilon$ 时增加的薄条（深色）。该薄条接近高度为 $f(x)$ 的虚线矩形，因此 $F(x+\epsilon)-F(x)\approx\epsilon f(x)$。](../img/mdl-cal-ftc-sliver.svg)
 :label:`fig_mdl-ftc-sliver`
 
-**Theorem (Fundamental theorem of calculus).** *Let $f$ be Riemann integrable
-on $[a,b]$, let $F(x)=\int_a^x f(y)\,dy$, and let $f$ be continuous at a point
-$x\in(a,b)$. Then $F$ is differentiable at $x$ and*
+**Theorem（微积分基本定理）。** *设 $f$ 在 $[a,b]$ 上是黎曼可积的，令 $F(x)=\int_a^x f(y)\,dy$，并设 $f$ 在点 $x\in(a,b)$ 处连续。则 $F$ 在 $x$ 处可微，且*
 
 $$
 \frac{dF}{dx}(x) = f(x).
 $$
 :eqlabel:`eq_mdl-ftc`
 
-*In words, the rate at which area accumulates equals the current height of the
-curve.*
+*换句话说，面积积累的速率等于曲线当前的高度。*
 
-**Proof.** Nudge $x$ by $\epsilon>0$ and look at the added area. By
-:eqref:`eq_mdl-area-fn` and additivity, the change is a single sliver,
+**Proof.** 用 $\epsilon>0$ 推动 $x$，观察增加的面积。由 :eqref:`eq_mdl-area-fn` 和可加性，变化量为单个薄条，
 
 $$
 F(x+\epsilon) - F(x) = \int_x^{x+\epsilon} f(y)\,dy .
 $$
 
-Let $m_\epsilon = \inf_{[x,x+\epsilon]} f$ and
-$M_\epsilon = \sup_{[x,x+\epsilon]} f$ be the tightest constant bounds on $f$
-over this sliver; both are finite because an integrable function is bounded.
-Since $m_\epsilon\le f\le M_\epsilon$ throughout $[x,x+\epsilon]$, monotonicity
-of the integral traps the sliver's area between two rectangles of width
-$\epsilon$:
+令 $m_\epsilon = \inf_{[x,x+\epsilon]} f$ 与 $M_\epsilon = \sup_{[x,x+\epsilon]} f$ 为在该薄条上对 $f$ 的最紧上下界；由于可积函数有界，两者皆有限。由于在整个 $[x,x+\epsilon]$ 上都有 $m_\epsilon\le f\le M_\epsilon$，积分的单调性将薄条的面积夹在两个宽度为 $\epsilon$ 的矩形之间：
 
 $$
 \epsilon\, m_\epsilon
@@ -276,80 +176,37 @@ $$
 \epsilon\, M_\epsilon .
 $$
 
-Now divide through by $\epsilon$. Because $f$ is continuous at $x$, for any
-$\delta>0$ the entire interval $[x,x+\epsilon]$ eventually lies inside the
-region where $|f(y)-f(x)|<\delta$. Both $m_\epsilon$ and $M_\epsilon$ therefore
-converge to $f(x)$ as $\epsilon \to 0$, and the squeeze forces
-$\lim_{\epsilon\to 0}\frac{F(x+\epsilon)-F(x)}{\epsilon}=f(x)$. When
-$\epsilon<0$, the sliver sits to the left of $x$, and the same bounds hold with
-both sign flips canceling in the difference quotient. That limit is $F'(x)$.
-$\blacksquare$
+两边同时除以 $\epsilon$。由于 $f$ 在 $x$ 处连续，对于任意 $\delta>0$，整个区间 $[x,x+\epsilon]$ 最终都位于 $|f(y)-f(x)|<\delta$ 的区域内。因此 $m_\epsilon$ 与 $M_\epsilon$ 在 $\epsilon\to0$ 时都收敛到 $f(x)$，夹挤定理迫使 $\lim_{\epsilon\to 0}\frac{F(x+\epsilon)-F(x)}{\epsilon}=f(x)$。当 $\epsilon<0$ 时，薄条位于 $x$ 左侧，相同的界限依然成立，差商中的两个符号翻转相互抵消。该极限即为 $F'(x)$。$\blacksquare$
 
-Notice that the proof used only monotonicity and additivity, the two properties
-we read off the definition. The theorem turns the problem of finding an area
-into the problem of finding an **antiderivative**, a function $G$ satisfying
-$G'=f$, which we can often read straight off the derivative table in
-:numref:`sec_mdl-derivative_table`. Any antiderivative yields the definite
-integral via the **evaluation rule**: *if $f$ is continuous on $[a,b]$ and
-$G'=f$ on all of $[a,b]$, then*
+注意，证明仅使用了单调性和可加性，即我们从定义中读出的两个性质。该定理将求面积的问题转化为求 **原函数** 的问题，即满足 $G'=f$ 的函数 $G$，我们通常可以直接从 :numref:`sec_mdl-derivative_table` 的导数表中读出。任何原函数都能通过 **求值法则** 给出定积分：*如果 $f$ 在 $[a,b]$ 上连续且在 $[a,b]$ 的所有点上 $G'=f$，则*
 
 $$
 \int_a^b f(x)\,dx = G(b) - G(a).
 $$
 :eqlabel:`eq_mdl-ftc-eval`
 
-Why does any antiderivative work, not just $F$? Because $F$ and $G$ share the
-same derivative $f$ on $(a,b)$, so their difference $G-F$ has derivative zero
-and must be constant by the mean value theorem (:numref:`sec_mdl-mvt`). That
-additive constant cancels out in $G(b)-G(a)=F(b)-F(a)=\int_a^b f\,dx$.
+为何任意原函数都适用，而不仅仅是 $F$？因为 $F$ 与 $G$ 在 $(a,b)$ 上共享相同的导数 $f$，所以它们的差 $G-F$ 导数为零，根据平均值定理 (:numref:`sec_mdl-mvt`) 必为常数；该加法常数在 $G(b)-G(a)=F(b)-F(a)=\int_a^b f\,dx$ 中抵消。
 
-The requirement "on all of $[a,b]$" is essential. Since $(-1/x)'=x^{-2}$,
-blindly applying the rule gives $\int_{-1}^1x^{-2}\,dx=[-1/x]_{-1}^1=-2$, a
-negative answer for a strictly positive integrand. The rule does not apply here
-because $G'=f$ breaks down at $x=0$, where neither function is defined; in fact
-the integral diverges (:numref:`subsec_mdl-improper-integrals`).
+“在 $[a,b]$ 的所有点上”这一要求至关重要。由于 $(-1/x)'=x^{-2}$，盲目应用该法则会得到 $\int_{-1}^1x^{-2}\,dx=[-1/x]_{-1}^1=-2$，这是对严格正被积函数的一个负结果——荒谬。该法则在这里不适用，因为在 $x=0$ 处 $G'=f$ 失效，两个函数都未定义；事实上该积分发散 (:numref:`subsec_mdl-improper-integrals`)。
 
-Read backwards, every derivative formula becomes an integral: $(y^3)'=3y^2$
-gives $\int_0^1y^2\,dy=\tfrac13$ without a single slice, and $(e^t)'=e^t$ gives
-$\int_0^xe^t\,dt=e^x-1$. For our running example, try
-$G(x)=\tfrac12\log(1+x^2)$. By the chain rule,
-$G'(x)=\tfrac12\cdot\frac{2x}{1+x^2}=\frac{x}{1+x^2}$, so
+倒过来读，每个导数公式都变成一个积分公式：$(y^3)'=3y^2$ 给出 $\int_0^1y^2\,dy=\tfrac13$，无需任何切片；$(e^t)'=e^t$ 给出 $\int_0^xe^t\,dt=e^x-1$。对我们的运行示例，取 $G(x)=\tfrac12\log(1+x^2)$。由链式法则，$G'(x)=\tfrac12\cdot\frac{2x}{1+x^2}=\frac{x}{1+x^2}$，所以
 
 $$
 \int_0^2\frac{x}{1+x^2}\,dx=G(2)-G(0)=\tfrac12\log5-\tfrac12\log1=\tfrac12\log5,
 $$
 
-confirming the limit our Riemann sums were approaching.
+这证实了黎曼和所趋近的极限。
 
-**The error of the left rule.** The evaluation rule also explains where the
-constant $0.2$ in the left-sum error came from. On the slice starting at $x_i$,
-a first-order expansion gives $f(x)\approx f(x_i)+f'(x_i)(x-x_i)$. Integrating
-over $[x_i,x_i+\epsilon]$ shows that the true area of the slice exceeds its
-rectangle $\epsilon f(x_i)$ by roughly $\tfrac{\epsilon^2}2f'(x_i)$. Summing
-these triangular excesses across all slices yields $\tfrac\epsilon2$ times a
-left sum of $f'$, which approximates
-$\tfrac\epsilon2\int_a^bf'\,dx=\tfrac\epsilon2(f(b)-f(a))$. To first order in
-$\epsilon$,
+**左法则的误差。** 求值法则也解释了左和误差中常数 $0.2$ 的来源。从 $x_i$ 开始的切片上，一阶展开给出 $f(x)\approx f(x_i)+f'(x_i)(x-x_i)$。在 $[x_i,x_i+\epsilon]$ 上积分表明，切片的真实面积超过其矩形 $\epsilon f(x_i)$ 约 $\tfrac{\epsilon^2}2f'(x_i)$。将所有切片的这些三角形剩余部分相加，得到 $\tfrac\epsilon2$ 乘以 $f'$ 的左和，后者近似
+$\tfrac\epsilon2\int_a^bf'\,dx=\tfrac\epsilon2(f(b)-f(a))$。在 $\epsilon$ 的一阶意义下，
 
 $$
 \text{left sum}-\int_a^b f(x)\,dx\approx\frac\epsilon2\bigl(f(a)-f(b)\bigr).
 $$
 
-For $x^2$ on $[0,1]$ this gives $-\tfrac\epsilon2=-\tfrac1{2N}$, matching the
-leading error term we found by hand. For the running example, $f(0)=0$ and
-$f(2)=0.4$ give $-0.2\,\epsilon$. This estimate is numerical analysis rather
-than pure calculus, yet it accounts for the residual error in three more
-experiments in this section and serves as the baseline against which random
-sampling is judged in :numref:`subsec_mdl-monte-carlo`.
+对于 $[0,1]$ 上的 $x^2$，这给出 $-\tfrac\epsilon2=-\tfrac1{2N}$，与我们手工找到的首项误差项相匹配。对运行示例，$f(0)=0$ 且 $f(2)=0.4$ 给出 $-0.2\,\epsilon$。这个估计属于数值分析而非纯粹微积分，却解释了本节中三个后续实验的残余误差，并作为 :numref:`subsec_mdl-monte-carlo` 中随机采样被评判的基准。
 
-The fundamental theorem actually tells us more than $\int_0^2f=G(2)-G(0)$: the
-area-so-far function $F(x)$ must equal $G(x)-G(0)$ at every $x$. Let us verify
-this by computing $F$ as a cumulative left sum across $[0,2]$ and comparing it
-with $G(x)-G(0)$ at every grid point. The two will not match to machine
-precision, because the left sum on $[0,x]$ carries the bias
-$\tfrac\epsilon2\bigl(f(0)-f(x)\bigr)$. That bias is largest where $f$ peaks,
-at $x=1$ where $f(1)=\tfrac12$, so the maximum discrepancy across the interval
-should be $\tfrac\epsilon4$.
+微积分基本定理告诉我们的不止于 $\int_0^2f=G(2)-G(0)$：累积面积函数 $F(x)$ 在每个 $x$ 处都必须等于 $G(x)-G(0)$。让我们通过将 $F$ 作为 $[0,2]$ 上的累积左和来计算，并在每个网格点上将其与 $G(x)-G(0)$ 对比来验证。两者不会精确匹配到机器精度，因为 $[0,x]$ 上的左和带有偏差 $\tfrac\epsilon2\bigl(f(0)-f(x)\bigr)$。该偏差在 $f$ 达峰值处最大，即 $x=1$ 处 $f(1)=\tfrac12$，因此整个区间上的最大差异应为 $\tfrac\epsilon4$。
 
 ```{.python .input #integral-ftc-check}
 G = lambda x: np.log(1 + x**2) / 2             # antiderivative of f
@@ -360,34 +217,21 @@ for eps in [1e-2, 1e-3, 1e-4]:
     print(f'eps={eps:.0e}  max over x of |F(x) - (G(x) - G(0))| = {gap:.2e}')
 ```
 
-At every slice width, the maximum discrepancy is $\tfrac\epsilon4$, just as
-predicted. The cumulative sum tracks the antiderivative across the entire
-interval, not only at the right endpoint $x=2$.
+在每个切片宽度下，最大差异都为 $\tfrac\epsilon4$，正如预测。累积和在整个区间上追踪原函数，而不仅仅是在右端点 $x=2$。
 
-### Improper Integrals
+### 广义积分
 :label:`subsec_mdl-improper-integrals`
 
-The normal, exponential, and many other probability densities live on unbounded
-domains, whereas :eqref:`eq_mdl-riemann` defines integrals only over a finite
-interval $[a,b]$. We extend the definition the same way we built it, by taking
-a limit. The **improper integral** over $[a,\infty)$ is
+正态、指数及许多其他概率密度生活在无界定义域上，而 :eqref:`eq_mdl-riemann` 仅定义了有限区间 $[a,b]$ 上的积分。我们以同样的方式扩展定义，即取极限。在 $[a,\infty)$ 上的 **广义积分** 为
 
 $$
 \int_a^\infty f(x)\,dx = \lim_{b\to\infty}\int_a^b f(x)\,dx ,
 $$
 :eqlabel:`eq_mdl-improper`
 
-the area accumulated out to $b$ in the limit of large $b$. If this limit exists
-and is finite, the integral *converges*; otherwise it *diverges*. To integrate
-over the entire real line, we split $\int_{-\infty}^\infty f\,dx$ at any
-convenient point into two one-sided improper integrals, and *both* must
-converge independently. A symmetric limit is not enough: $\int_{-b}^b x\,dx=0$
-for every $b$, yet $\int_0^\infty x\,dx=\infty$, so $\int_{-\infty}^\infty
-x\,dx$ does not exist.
+即 $b\to\infty$ 时累积到 $b$ 的面积极限。如果此极限存在且为有限值，则积分 *收敛*；否则 *发散*。要在整条实轴上积分，在任意方便的点处将 $\int_{-\infty}^\infty f\,dx$ 拆分为两个单侧广义积分，*两者*都必须独立收敛。对称极限不够：对每个 $b$ 都有 $\int_{-b}^b x\,dx=0$，然而 $\int_0^\infty x\,dx=\infty$，所以 $\int_{-\infty}^\infty x\,dx$ 不存在。
 
-The power law $x^{-s}$ (with exponent $s>0$) is the standard benchmark for
-deciding whether a tail decays fast enough to enclose finite area. Applying the
-evaluation rule on $[1,b]$ and taking $b\to\infty$ gives
+幂函数 $x^{-s}$（指数 $s>0$）是判断尾部衰减是否足够快以围住有限面积的标准基准。在 $[1,b]$ 上应用求值法则并取 $b\to\infty$ 得到
 
 $$
 \begin{aligned}
@@ -397,35 +241,19 @@ $$
 \end{aligned}
 $$
 
-(At $s=1$ the expression reads $0/0$; the definite integral is $\log b$, which
-is the limit of the formula as $s\to 1$ and diverges as $b\to\infty$.) Thus
-$\int_1^\infty x^{-2}\,dx=1$ whereas $\int_1^\infty x^{-1}\,dx=\infty$: the
-dividing line between finite and infinite area lies right at $s=1$.
+（在 $s=1$ 处，表达式读作 $0/0$；定积分为 $\log b$，是公式在 $s\to 1$ 时的极限，并在 $b\to\infty$ 时发散。）因此 $\int_1^\infty x^{-2}\,dx=1$ 而 $\int_1^\infty x^{-1}\,dx=\infty$：有限与无限面积之间的分界正好位于 $s=1$。
 
-Power laws are the canonical **heavy-tailed** distributions
-(:numref:`sec_mdl-random_variables`, which also examines how heavy tails affect
-averages). For a density with tail $p(x)\propto x^{-s}$, the normalizing
-constant is finite only when $s>1$, and the mean, tested by applying the same
-criterion to $x\cdot x^{-s}=x^{1-s}$, is finite only when $s>2$.
+幂律是标准的 **重尾** 分布 (:numref:`sec_mdl-random_variables`，其中也考察了重尾如何影响平均值)。对于尾部 $p(x)\propto x^{-s}$ 的密度，其归一化常数仅在 $s>1$ 时有限，而均值通过对 $x\cdot x^{-s}=x^{1-s}$ 应用相同准则检验，仅在 $s>2$ 时有限。
 
-The same limiting device handles an integrand that blows up at an endpoint:
-$\int_0^1 f\,dx=\lim_{a\to0^+}\int_a^1 f\,dx$. For the power law $x^{-s}$, the
-condition reverses:
+同样的极限设备也能处理在端点处发散的被积函数：$\int_0^1 f\,dx=\lim_{a\to0^+}\int_a^1 f\,dx$。对于幂函数 $x^{-s}$，条件则相反：
 
 $$
 \int_0^1x^{-s}\,dx=\lim_{a\to0^+}\frac{1-a^{1-s}}{1-s}=\frac1{1-s}\quad\text{for } s<1,
 $$
 
-while the integral diverges for $s\ge1$. At $s=\tfrac12$, for instance,
-$x^{-1/2}$ shoots to infinity at $0$, yet the area under it is only $2$. Near
-infinity, a power law must fall faster than $1/x$ to have finite area; near
-zero, it must grow more slowly than $1/x$.
+而对于 $s\ge1$ 积分发散。例如在 $s=\tfrac12$ 时，$x^{-1/2}$ 在 $0$ 处趋向无穷，但其下方的面积仅为 $2$。在无穷远处，幂律必须比 $1/x$ 衰减得更快才能拥有有限面积；在零处，它的增长必须比 $1/x$ 更慢。
 
-When we approximate an improper integral numerically, two distinct errors enter:
-we cut off the domain at a finite $b$, and we sum slices of finite width
-$\epsilon$. For $\int_0^\infty e^{-x}\,dx = 1$, we can separate the two. Below
-we print the exact partial integral $\int_0^b e^{-x}\,dx = 1-e^{-b}$ (from the
-antiderivative $-e^{-x}$) next to a left sum with $\epsilon = 10^{-3}$.
+在数值上逼近广义积分时，会引入两种不同的误差：我们将定义域截断于有限 $b$，并对宽度为 $\epsilon$ 的有限切片求和。对于 $\int_0^\infty e^{-x}\,dx = 1$，我们可以将两者分开。下面我们在 $\epsilon=10^{-3}$ 的左和旁，打印由原函数 $-e^{-x}$ 得到的精确部分积分 $\int_0^b e^{-x}\,dx = 1-e^{-b}$。
 
 ```{.python .input #integral-improper}
 for b in [1, 2, 5, 10, 20]:
@@ -433,21 +261,14 @@ for b in [1, 2, 5, 10, 20]:
     print(f'b={b:<3}  left sum={left:.6f}  exact 1-e^-b={1 - math.exp(-b):.6f}')
 ```
 
-The exact partial integrals converge to $1$ rapidly: the *truncation error*
-from stopping at $b$ is $e^{-b}$, already below the sixth decimal place by
-$b=20$. The left sums, however, settle near $1.0005$ rather than $1$. That
-residual is *discretization error*, our left-rule bias
-$\tfrac{\epsilon}{2}\bigl(f(0)-f(b)\bigr)\to\tfrac{\epsilon}{2}=0.0005$. To
-leading order the two errors simply add: pushing $b$ higher removes truncation
-error, while shrinking $\epsilon$ removes discretization error.
+精确部分积分迅速收敛到 $1$：在 $b$ 处停止带来的 *截断误差* 为 $e^{-b}$，到 $b=20$ 时已低于第六位小数。然而，左和附近稳定在 $1.0005$ 而不是 $1$。那部分剩余是 *离散化误差*，即我们左法则的偏差 $\tfrac{\epsilon}{2}\bigl(f(0)-f(b)\bigr)\to\tfrac{\epsilon}{2}=0.0005$。首阶意义下，两种误差简单相加：提高 $b$ 消除截断误差，而缩小 $\epsilon$ 消除离散化误差。
 
-### Integration by Parts
+### 分部积分
 :label:`subsec_mdl-integration-by-parts`
 
-Every differentiation rule, read through the evaluation rule, yields a
-matching integration rule. The product rule becomes integration by parts.
+每个求导规则，通过求值法则倒过来读，都会产生一个对应的积分规则。产品规则变为分部积分。
 
-For continuously differentiable functions $u$ and $v$ on $[a,b]$,
+对于在 $[a,b]$ 上连续可微的函数 $u$ 和 $v$，
 
 $$
 \int_a^b u(x)\,v'(x)\,dx
@@ -455,17 +276,9 @@ $$
 $$
 :eqlabel:`eq_mdl-parts`
 
-where $[\,h(x)\,]_a^b$ is shorthand for $h(b)-h(a)$. The proof takes one line:
-by the product rule, $uv$ is an antiderivative of $u'v + uv'$, so
-:eqref:`eq_mdl-ftc-eval` gives
-$\int_a^b (u'v + uv')\,dx = [\,u(x)v(x)\,]_a^b$, and subtracting
-$\int_a^b u'v\,dx$ from both sides yields :eqref:`eq_mdl-parts`.
+其中 $[\,h(x)\,]_a^b$ 是 $h(b)-h(a)$ 的缩写。证明只需一行：由产品规则，$uv$ 是 $u'v + uv'$ 的一个原函数，所以 :eqref:`eq_mdl-ftc-eval` 给出 $\int_a^b (u'v + uv')\,dx = [\,u(x)v(x)\,]_a^b$，从两边减去 $\int_a^b u'v\,dx$ 即得 :eqref:`eq_mdl-parts`。
 
-What this formula does is shift a derivative from one factor onto the other at
-the cost of a boundary term. It pays off whenever the new integrand $u'v$ is
-simpler than $uv'$. Choosing $u(x)=x$ and $v'(x)=e^{-x}$ (so $u'=1$ and
-$v=-e^{-x}$), applying :eqref:`eq_mdl-parts` on $[0,b]$, and letting
-$b\to\infty$ gives
+这个公式的作用是：以支付一个边界项为代价，将导数从一个因子移到另一个因子上。当新被积函数 $u'v$ 比 $uv'$ 更简单时，它很有价值。取 $u(x)=x$ 且 $v'(x)=e^{-x}$（因此 $u'=1$，$v=-e^{-x}$），在 $[0,b]$ 上应用 :eqref:`eq_mdl-parts`，并令 $b\to\infty$ 得到
 
 $$
 \int_0^\infty x\,e^{-x}\,dx
@@ -473,18 +286,9 @@ $$
 = 0 + 1 = 1 .
 $$
 
-The boundary term vanishes because $x e^{-x}\to 0$ at both endpoints, leaving
-the improper integral we just evaluated. This integral is the mean of the
-exponential distribution (:numref:`sec_mdl-distributions`).
+边界项在两个端点都趋于 $0$，因为 $x e^{-x}\to 0$，剩下的是我们刚刚求出的广义积分。这个积分是指数分布的均值 (:numref:`sec_mdl-distributions`)。
 
-Because expectations are integrals of products, a recurring trick in
-probability and machine learning is to shift a derivative off an intractable
-factor and onto a tractable one. The bell curve shows this technique at its
-cleanest. Consider the unnormalized bell weight $w(z)=e^{-z^2/2}$, which
-satisfies $w'(z)=-z\,w(z)$. Let $g$ be continuously differentiable with
-$g(z)w(z)\to0$ as $z\to\pm\infty$, and suppose the two integrals below
-converge. Integrating by parts on $[-a,b]$ and then taking $a\to\infty$ and
-$b\to\infty$ separately yields
+由于期望是乘积的积分，概率与机器学习中一个反复出现的技巧是：将导数从一个难处理的因子移到一个易处理的因子上。钟形曲线以最纯粹的形式展示了这一技术。考虑未归一化的钟形权重 $w(z)=e^{-z^2/2}$，它满足 $w'(z)=-z\,w(z)$。设 $g$ 为连续可微且当 $z\to\pm\infty$ 时 $g(z)w(z)\to0$，并假设下面两个积分都收敛。在 $[-a,b]$ 上进行分部积分，然后分别令 $a\to\infty$ 与 $b\to\infty$，得到
 
 $$
 \int_{-\infty}^{\infty}g'(z)\,w(z)\,dz
@@ -493,114 +297,62 @@ $$
 $$
 :eqlabel:`eq_mdl-stein-1d`
 
-Under the bell weight, multiplying by $z$ has the same effect as
-differentiating $g$. Both hypotheses hold for every polynomial $g$. Taking
-$g(z)=z$ gives $\int z^2 w\,dz=\int w\,dz$: the mean of $z^2$ under the bell
-weight is $1$, regardless of what the normalizing constant $\int w\,dz$ turns
-out to be (we will show it is $\sqrt{2\pi}$ in
-:eqref:`eq_mdl-normal-normalizer`). Taking $g(z)=z^3$ gives
-$\int z^4 w\,dz=3\int z^2 w\,dz=3\int w\,dz$, so the mean of $z^4$ is $3$. Once
-$w$ is normalized into the standard normal density $p=w/\sqrt{2\pi}$, this
-becomes $\mathbb{E}[g'(Z)]=\mathbb{E}[Z\,g(Z)]$, known as Stein's identity for
-the standard normal. Shifting a derivative from an unknown factor onto a known
-one is also the key step behind score matching
-(:numref:`sec_mdl-score-matching-diffusion-flow`, :cite:`Hyvarinen.2005`). In
-$\mathbb{R}^d$, the corresponding rule moves a divergence instead of a
-one-dimensional derivative; :numref:`sec_mdl-dyn-vector-calculus` introduces
-the divergence, the Laplacian, and that multivariable identity where they are
-first needed.
+在钟形权重下，乘以 $z$ 的效果等同于对 $g$ 求导。对每个多项式 $g$ 两个假设都成立。取 $g(z)=z$ 得到 $\int z^2 w\,dz=\int w\,dz$：钟形权重下 $z^2$ 的均值为 $1$，与归一化常数 $\int w\,dz$ 到底是多少无关（我们将在 :eqref:`eq_mdl-normal-normalizer` 中展示其为 $\sqrt{2\pi}$）。取 $g(z)=z^3$ 得到 $\int z^4 w\,dz=3\int z^2 w\,dz=3\int w\,dz$，所以 $z^4$ 的均值为 $3$。一旦将 $w$ 归一化为标准正态密度 $p=w/\sqrt{2\pi}$，这便变为 $\mathbb{E}[g'(Z)]=\mathbb{E}[Z\,g(Z)]$，即标准正态上的 Stein 恒等式。将导数从未知因子移到已知因子上，也是 score matching (:numref:`sec_mdl-score-matching-diffusion-flow`, :cite:`Hyvarinen.2005`) 背后的关键步骤。在 $\mathbb{R}^d$ 中，相应的规则移动的是散度而不是一维导数；:numref:`sec_mdl-dyn-vector-calculus` 在首次需要时介绍了散度、拉普拉斯算子以及那个多元恒等式。
 
-### Substitution
+### 换元积分
 
-Reading the chain rule backwards through the evaluation rule produces the
-substitution rule. Suppose $u$ is continuously differentiable on $[a,b]$ and
-$f$ is continuous on an interval containing $u([a,b])$, with antiderivative
-$G$. By the chain rule, $(G\circ u)'(x)=f(u(x))\,u'(x)$, so
+将链式法则通过求值法则倒过来读，产生换元法则。假设 $u$ 在 $[a,b]$ 上连续可微，$f$ 在包含 $u([a,b])$ 的一个区间上连续，且 $G$ 是其原函数。由链式法则，$(G\circ u)'(x)=f(u(x))\,u'(x)$，所以
 
 $$
 \int_a^b f(u(x))\,u'(x)\,dx=\int_a^b (G\circ u)'(x)\,dx=G(u(b))-G(u(a))=\int_{u(a)}^{u(b)}f(y)\,dy .
 $$
 
-Read from right to left, this is the **change-of-variables formula**
+从右向左读，这是 **变元公式**
 
 $$
 \int_{u(a)}^{u(b)} f(y)\,dy = \int_a^b f(u(x))\,\frac{du}{dx}\,dx .
 $$
 :eqlabel:`eq_mdl-change_var`
 
-In words, an integral over $y$ can be rewritten as an integral over $x$
-provided we multiply the integrand by the local stretch factor $du/dx$. Note
-that $u$ does not even need to be monotone.
+换言之，积分域上的 $y$ 积分可以改写为 $x$ 积分，前提是将被积函数乘以局部伸展因子 $du/dx$。注意 $u$ 甚至不需要单调。
 
-A single thin slice makes the stretch factor transparent. Partition $[a,b]$
-into slices of width $\epsilon$. The map $u$ carries the slice at $x$ to a
-slice of width approximately $\epsilon\,u'(x)$ at $y=u(x)$, where the curve has
-height $f(y)=f(u(x))$. Its area is therefore $f(u(x))\,u'(x)\,\epsilon$, which
-is the quantity the $x$-integral sums (:numref:`fig_mdl-rect-transform`).
+一个薄切片使伸展因子变得显而易见。将 $[a,b]$ 划分为宽度为 $\epsilon$ 的切片。映射 $u$ 将 $x$ 处的切片带到 $y=u(x)$ 处的一个近似宽度为 $\epsilon\,u'(x)$ 的切片，在那里曲线的高度为 $f(y)=f(u(x))$。因此其面积为 $f(u(x))\,u'(x)\,\epsilon$，正是 $x$ 积分所求和的量 (:numref:`fig_mdl-rect-transform`)。
 
-![A thin sliver under the substitution $y=u(x)$. Left, the $x$ side (the right-hand side of the formula): a sliver of width $\epsilon$ at $x$ and height $f(u(x))$. Right, the $y$ side: its image, of width $\epsilon\,u'(x)$ and the same height. Matching the two areas requires the factor $du/dx$.](../img/mdl-cal-rect-trans.svg)
+![在变换 $y=u(x)$ 下的一个薄条。左侧是 $x$ 侧（公式的右侧）：$x$ 处宽度为 $\epsilon$、高度为 $f(u(x))$ 的薄条。右侧是 $y$ 侧：其像，宽度为 $\epsilon\,u'(x)$、高度相同。要匹配两个面积，需要因子 $du/dx$。](../img/mdl-cal-rect-trans.svg)
 :label:`fig_mdl-rect-transform`
 
-In practice, substitution works by spotting the pattern $f(u(x))\,u'(x)$ inside
-an integrand. In $\int_0^1 x\,e^{-x^2}\,dx$, set $u(x)=x^2$ so $u'(x)=2x$: the
-integrand is $\tfrac12 e^{-u(x)}u'(x)$, and
+在实践中，换元法通过在被积函数中识别模式 $f(u(x))\,u'(x)$ 来起作用。在 $\int_0^1 x\,e^{-x^2}\,dx$ 中，令 $u(x)=x^2$，于是 $u'(x)=2x$；被积函数为 $\tfrac12 e^{-u(x)}u'(x)$，因而
 
 $$
 \int_0^1x\,e^{-x^2}\,dx=\frac12\int_0^1e^{-y}\,dy=\frac{1-e^{-1}}2\approx 0.316 .
 $$
 
-Here the factor $x$ supplied the $u'(x)$ that substitution needs. Remove that
-$x$ and we are left with $\int e^{-x^2}\,dx$, which has no elementary
-antiderivative and is the very integral behind the bell curve's normalizer
-$1/\sqrt{2\pi}$. To evaluate it in :eqref:`eq_mdl-gaussian-integral`, we will
-obtain the missing factor by moving to two dimensions and switching to polar
-coordinates.
+这里因子 $x$ 提供了换元所需的 $u'(x)$。去掉那个 $x$，就只剩下 $\int e^{-x^2}\,dx$，它没有初等原函数，正是钟形曲归一化常数 $1/\sqrt{2\pi}$ 所依赖的积分。要在 :eqref:`eq_mdl-gaussian-integral` 中对其求值，我们将通过进入二维空间并切换到极坐标来获得缺失的因子。
 
-## Multiple Integrals
+## 多重积分
 
-From this point on we quote two standard theorems without proof, both from
-:cite:`Folland.1999`: Fubini's theorem and the multivariable change-of-variables
-formula.
+从这一点起，我们不证明两个标准定理，两者均出自 :cite:`Folland.1999`：Fubini 定理与多元变元公式。
 
-### Double Integrals and Fubini's Theorem
+### 二重积分与 Fubini 定理
 
-Because our route to $\int e^{-x^2}\,dx$ passes through two dimensions, we
-first extend integration from intervals to regions of the plane. Consider the
-two-dimensional bell surface $f(x,y)=e^{-x^2-y^2}$ over the square $[-2,2]^2$,
-which encloses a volume above the base plane. We approximate that volume just
-as we approximated areas: tile the base with $\epsilon\times\epsilon$ squares,
-erect on each square a column of height $f$, and sum the column volumes
-(:numref:`fig_mdl-bell-surface`). For a function $f$ on a rectangle
-$R=[a,b]\times[c,d]$, the limit of these box sums as $\epsilon\to0$ is the
-**double integral** $\iint_R f(x,y)\,dx\,dy$, the signed volume beneath the
-surface.
+由于我们通向 $\int e^{-x^2}\,dx$ 的路径要经过二维空间，我们首先将积分从区间扩展到平面区域。考虑平面上的二维钟面 $f(x,y)=e^{-x^2-y^2}$，在正方形 $[-2,2]^2$ 上，它在基平面之上围合一个体积。我们近似该体积，就像近似面积一样：用 $\epsilon\times\epsilon$ 正方形铺设底面，在每个正方形上竖起高度为 $f$ 的柱子，并将柱子体积相加 (:numref:`fig_mdl-bell-surface`)。对于矩形 $R=[a,b]\times[c,d]$ 上的函数 $f$，这些盒子和在 $\epsilon\to0$ 时的极限就是 **二重积分** $\iint_R f(x,y)\,dx\,dy$，即曲面下的有向体积。
 
-![The bell surface $z=e^{-x^2-y^2}$ over the square $[-2,2]^2$. Tiling the base with $\epsilon\times\epsilon$ squares ($\epsilon=0.5$) and placing a box of height $f$ on each approximates the volume under the surface; the highlighted column of boxes at a fixed $x$ corresponds to one inner sum in Fubini's theorem.](../img/mdl-cal-bell-surface.svg)
+![钟面 $z=e^{-x^2-y^2}$ 在正方形 $[-2,2]^2$ 上。用 $\epsilon\times\epsilon$ 的正方形（$\epsilon=0.5$）铺设底面，并在每个正方形上放置高度为 $f$ 的盒子，以近似曲面下的体积；固定 $x$ 处高亮显示的柱子对应 Fubini 定理中的一个内部和。](../img/mdl-bell-surface.svg)
 :label:`fig_mdl-bell-surface`
 
-How can we compute such a volume using our one-dimensional tools? Any finite
-sum can be totaled in whatever order we like. Indexing the grid squares by $i$
-along $x$ and $j$ along $y$, we can sum the boxes column by column
-(:numref:`fig_mdl-sum-order`):
+我们如何用一维工具计算这样一个体积？任何有限和都可以按任意顺序求和。将网格正方形沿 $x$ 方向索引为 $i$、沿 $y$ 方向索引为 $j$，我们可以按列求和（:numref:`fig_mdl-sum-order`）：
 
 $$
 \sum_{i,j}\epsilon^2 f(a+\epsilon i,c+\epsilon j)
 =\sum_i \epsilon\Bigl(\sum_j \epsilon\, f(a+\epsilon i,c+\epsilon j)\Bigr).
 $$
 
-The inner sum is the left-endpoint approximation to
-$\int_c^d f(a+\epsilon i,y)\,dy$, the cross-sectional area of the surface at
-$x=a+\epsilon i$ (the highlighted column in :numref:`fig_mdl-bell-surface`),
-and the outer sum integrates that slice area across $x$.
+内部和是 $\int_c^d f(a+\epsilon i,y)\,dy$ 的左端点近似，即在 $x=a+\epsilon i$ 处曲面的横截面面积（:numref:`fig_mdl-bell-surface` 中高亮列），而外部和将该切片面积在 $x$ 方向上积分。
 
-![Totalling a grid of $\epsilon\times\epsilon$ cells with corner $(a,c)$, indexed by $i$ along $x$ and $j$ along $y$. (1) Sum each column, at fixed $i$, over $j$. (2) Add the column totals from left to right. Reordering a finite sum changes nothing; this discrete fact underlies iterated integration.](../img/mdl-cal-sum-order.svg)
+![将角点为 $(a,c)$ 的 $\epsilon\times\epsilon$ 网格单元按 $i$（沿 $x$）和 $j$（沿 $y$）索引进行求和。（1）在固定 $i$ 处对每一列按 $j$ 求和。（2）从左到右将列总计相加。对有限和重排序不改变任何东西；这一离散事实支撑着逐次积分。](../img/mdl-cal-sum-order.svg)
 :label:`fig_mdl-sum-order`
 
-Reordering a finite grid sum is elementary, but ensuring that the equality
-survives the limit $\epsilon\to0$ requires a theorem and a condition.
-**Fubini's theorem** states that if $f$ is **absolutely integrable** on $R$,
-meaning $\iint_R|f(x,y)|\,dx\,dy<\infty$, then the double integral equals
-either iterated integral:
+对有限网格和重排序是基本事实，但要确保这种等式在 $\epsilon\to0$ 的极限中成立，需要一个定理和一个条件。**Fubini 定理**指出，如果 $f$ 在 $R$ 上是 **绝对可积** 的，即 $\iint_R|f(x,y)|\,dx\,dy<\infty$，那么二重积分等于任一逐次积分：
 
 $$
 \iint_R f(x,y)\,dx\,dy
@@ -609,62 +361,26 @@ $$
 $$
 :eqlabel:`eq_mdl-fubini`
 
-In geometric terms, a volume can be computed slice by slice in either direction.
-When $f\ge0$, the same equality holds with no integrability check at all,
-allowing all three sides to equal $+\infty$ (*Tonelli's theorem*).
-Probability densities, squared losses, and other nonnegative integrands
-therefore require no verification; for a signed integrand, however, we must
-check $\iint|f|<\infty$ first. Fubini's theorem is at work whenever we
-marginalize a variable out of a joint density or swap an expectation with
-another integral.
+几何上，体积可以按任一方向逐片计算。当 $f\ge0$ 时，无需任何可积性检查，这种等式就成立，三边都可以等于 $+\infty$（Tonelli 定理）。概率密度、平方损失及其他非负被积函数因此无需验证；对于带符号的被积函数，我们必须先检查 $\iint|f|<\infty$。每当我们从联合密度中边缘化一个变量，或将一个期望与另一个积分互换时，Fubini 定理都在起作用。
 
-The most common special case is a product integrand $f(x,y)=g(x)h(y)$. Because
-$g(x)$ is constant with respect to $y$, it pulls straight out of the inner
-integral, $\int_c^d g(x)h(y)\,dy=g(x)\int_c^d h(y)\,dy$, leaving
+最常见的特例是积分被积函数 $f(x,y)=g(x)h(y)$。由于 $g(x)$ 对 $y$ 是常数，它可以直接从内部积分中提出，$\int_c^d g(x)h(y)\,dy=g(x)\int_c^d h(y)\,dy$，从而得到
 
 $$
 \iint_R g(x)\,h(y)\,dx\,dy=\int_a^b g(x)\,dx\int_c^d h(y)\,dy .
 $$
 :eqlabel:`eq_mdl-fubini-product`
 
-A product integrand integrates factor by factor. Crucially, the two-dimensional
-bell factors in this way, $e^{-x^2-y^2}=e^{-x^2}e^{-y^2}$, and our evaluation
-of the Gaussian integral below rests on this observation.
+积分被积函数逐因子积分。至关重要的是，二维钟面以这种方式分解，$e^{-x^2-y^2}=e^{-x^2}e^{-y^2}$，而我们下面对高斯积分的求值就建立在此观察之上。
 
-The absolute-integrability hypothesis is not a mere formality. Consider
-$f(x,y)=(x^2-y^2)/(x^2+y^2)^2$ on $[0,1]^2$. A quick differentiation shows that
-$\partial_y\bigl(y/(x^2+y^2)\bigr)=f(x,y)$, so the evaluation rule gives
-$\int_0^1 f(x,y)\,dy=\frac1{1+x^2}$ for $x>0$, and integrating over $x$ yields
-$\int_0^1\frac{dx}{1+x^2}=\arctan 1=\frac\pi4$. Yet $f(x,y)=-f(y,x)$, so
-integrating in the reverse order gives $-\frac\pi4$. The two orders disagree
-because $\iint|f|=\infty$: near the origin, $|f|$ grows like the inverse
-square of the distance, and its total volume diverges.
+绝对可积性假设并非纯粹形式。考虑 $[0,1]^2$ 上的 $f(x,y)=(x^2-y^2)/(x^2+y^2)^2$。快速求导表明 $\partial_y\bigl(y/(x^2+y^2)\bigr)=f(x,y)$，因此求值法则给出 $x>0$ 时的 $\int_0^1 f(x,y)\,dy=\frac1{1+x^2}$，并在 $x$ 上积分得到 $\int_0^1\frac{dx}{1+x^2}=\arctan 1=\frac\pi4$。然而，由于 $f(x,y)=-f(y,x)$，反向顺序的积分给出 $-\frac\pi4$。两种顺序的结果不一致，因为 $\iint|f|=\infty$：在原点附近，$|f|$ 类似于距离的平方倒数，其总体积发散。
 
-When the domain $D$ is not a rectangle, $\int_D f(\mathbf x)\,d\mathbf x$ is
-defined by *zero-extension*: set $f$ to $0$ outside $D$ and integrate over any
-rectangle that contains $D$.
+当定义域 $D$ 不是矩形时，$\int_D f(\mathbf x)\,d\mathbf x$ 通过 *零扩展* 定义：在 $D$ 外部将 $f$ 设为 $0$，并在包含 $D$ 的任意矩形上积分。
 
-### Change of Variables in Many Dimensions
+### 多维变元公式
 
-The one-dimensional stretch factor $du/dx$ generalizes naturally to higher
-dimensions, and linear maps already show the form it must take. A linear map
-scales every area or volume by the absolute value of its determinant
-(:numref:`sec_mdl-linear-maps`), while the sign of the determinant merely
-tracks orientation. For example, the map $\boldsymbol\phi(u,v)=(au,bv)$ with
-$a,b>0$ has determinant $ab$ and stretches the unit disc (of area $\pi$) into
-the ellipse $x^2/a^2+y^2/b^2\le1$, whose area is therefore $\pi ab$.
+一维伸展因子 $du/dx$ 自然地推广到更高维度，而线性映射已经展示了它必须采取的形式。线性映射以其行列式的绝对值缩放每个面积或体积（:numref:`sec_mdl-linear-maps`），而行列式的符号仅追踪方向。例如，映射 $\boldsymbol\phi(u,v)=(au,bv)$，其中 $a,b>0$ 的行列式为 $ab$，它将单位圆盘（面积 $\pi$）拉伸为椭圆 $x^2/a^2+y^2/b^2\le1$，其面积因此为 $\pi ab$。
 
-Locally, a smooth nonlinear map looks linear, with its Jacobian matrix serving
-as the linear approximation; the volume scale factor simply varies from point
-to point. Let $\Omega\subseteq\mathbb{R}^n$ be open and let
-$\boldsymbol{\phi}:\Omega\to\mathbb{R}^n$ be a **$C^1$-diffeomorphism** onto
-its image: $\boldsymbol{\phi}$ is continuously differentiable and injective,
-and its Jacobian $\mathbf J_{\boldsymbol\phi}$ (the matrix of partial
-derivatives from :numref:`sec_mdl-matrix-calculus`) satisfies
-$\det\mathbf J_{\boldsymbol\phi}(\mathbf{x})\neq 0$ everywhere on $\Omega$.
-Injectivity prevents the map from folding space onto itself, and a nonzero
-determinant prevents it from flattening a region to a lower dimension. Under
-these conditions, for any absolutely integrable $f$,
+局部地，一个光滑非线性映射看起来是线性的，其雅可比矩阵作为线性近似；体积缩放因子随点而异。设 $\Omega\subseteq\mathbb{R}^n$ 为开集，并让 $\boldsymbol{\phi}:\Omega\to\mathbb{R}^n$ 是其像上的一个 **$C^1$-同胚映射**：$\boldsymbol{\phi}$ 是连续可微且单射的，且其雅可比矩阵 $\mathbf J_{\boldsymbol\phi}$（来自 :numref:`sec_mdl-matrix-calculus` 的偏导数矩阵）在 $\Omega$ 上的每一点都满足 $\det\mathbf J_{\boldsymbol\phi}(\mathbf{x})\neq 0$。单射性防止映射将空间折叠到自身上，而非零行列式防止其将一个区域压扁到较低维度。在这些条件下，对于任何绝对可积的 $f$，
 
 $$
 \int_{\boldsymbol{\phi}(\Omega)} f(\mathbf{y})\,d\mathbf{y}
@@ -673,47 +389,21 @@ $$
 $$
 :eqlabel:`eq_mdl-change_var_nd`
 
-An infinitesimal cube of volume $d\mathbf x$ at $\mathbf x$ maps to an
-infinitesimal parallelepiped of volume
-$|\det\mathbf J_{\boldsymbol\phi}(\mathbf x)|\,d\mathbf x$ at
-$\mathbf y=\boldsymbol\phi(\mathbf x)$, and the Jacobian determinant adjusts
-the integrand for that local distortion. :numref:`fig_mdl-cov-jacobian` places
-the one- and two-dimensional pictures side by side.
+$\mathbf x$ 处体积为 $d\mathbf x$ 的无穷小立方体，在 $\mathbf y=\boldsymbol\phi(\mathbf x)$ 处映射为体积为 $|\det\mathbf J_{\boldsymbol\phi}(\mathbf x)|\,d\mathbf x$ 的无穷小平行多面体，雅可比行列式相应地调整被积函数以补偿该局部畸变。:numref:`fig_mdl-cov-jacobian` 将一维和二维图并列展示。
 
-![Left: one-dimensional substitution scales a segment of length $\epsilon$ by $u'(x)$. Right: in two dimensions, a linear map $\boldsymbol\phi$ sends the unit square to a parallelogram whose area is the volume factor $|\det\mathbf J_{\boldsymbol\phi}|$.](../img/mdl-cal-cov-jacobian.svg)
+![左侧：一维变换将长度为 $\epsilon$ 的线段按 $u'(x)$ 缩放。右侧：二维中，线性映射 $\boldsymbol\phi$ 将单位正方形送到一个平行四边形，其面积为体积因子 $|\det\mathbf J_{\boldsymbol\phi}|$。](../img/mdl-cal-cov-jacobian.svg)
 :label:`fig_mdl-cov-jacobian`
 
-Why does :eqref:`eq_mdl-change_var_nd` carry the absolute value
-$|\det\mathbf J_{\boldsymbol\phi}|$ rather than $\det\mathbf J_{\boldsymbol\phi}$?
-Because the left-hand side integrates over an unoriented set, not between
-ordered endpoints. In one dimension, the order of the limits carries the sign:
-if $u$ is decreasing, the limits in :eqref:`eq_mdl-change_var` run backwards
-while $u'<0$, so the two minus signs cancel and we can equivalently integrate
-over the image interval with $|u'|$. Regions in $\mathbb R^n$ have no natural
-ordering, so only this unsigned form generalizes.
+为何 :eqref:`eq_mdl-change_var_nd` 带有绝对值 $|\det\mathbf J_{\boldsymbol\phi}|$ 而非 $\det\mathbf J_{\boldsymbol\phi}$？因为左侧在无方向集合上积分，而非在有序端点之间积分。在一维中，积分限的顺序承载符号：如果 $u$ 递减，:eqref:`eq_mdl-change_var` 中的积分限反向，而 $u'<0$，两个负号抵消，因此我们可以等价地以 $|u'|$ 在像区间上积分。$\mathbb R^n$ 中的区域没有自然顺序，因此只有这个无符号形式才能推广。
 
-When $f$ is a probability density, :eqref:`eq_mdl-change_var_nd` tells us how
-a density transforms under a smooth invertible map, which is how a normalizing
-flow computes the density of its output (:numref:`sec_mdl-joint-distributions`).
+当 $f$ 是概率密度时，:eqref:`eq_mdl-change_var_nd` 告诉我们密度如何在光滑可逆映射下变换，这正是归一化流计算其输出密度的方式 (:numref:`sec_mdl-joint-distributions`)。
 
-### The Gaussian Integral
+### 高斯积分
 
-The normalizing constant $1/\sqrt{2\pi}$ of the bell curve comes from the
-one-dimensional integral $\int_{-\infty}^\infty e^{-x^2}\,dx$. Here the
-fundamental theorem cannot give us a closed form: an antiderivative certainly
-exists because $e^{-x^2}$ is continuous, but it is a fundamentally new function
-that cannot be written in terms of elementary ones. Surprisingly, the integral
-over the entire real line can still be evaluated in closed form by taking a
-detour through two dimensions. The argument takes three steps and is the most
-elegant calculation in the section. (Normalized, the antiderivative is the
-**error function** $\operatorname{erf}(x)=\frac2{\sqrt\pi}\int_0^x
-e^{-t^2}\,dt$, which tends to $1$ as $x\to\infty$ by the result we are about
-to prove; standard libraries provide it as `math.erf`.)
+钟形曲的归一化常数 $1/\sqrt{2\pi}$ 源于一维积分 $\int_{-\infty}^\infty e^{-x^2}\,dx$。微积分基本定理无法给出闭式解：$e^{-x^2}$ 当然有一个原函数，因为它是连续的，但那是一种根本性的新函数，无法用初等函数表示。令人惊讶的是，整条实轴上的积分仍然可以通过绕道二维空间求出闭式形式。该论证分三步进行，是本节中最优雅的计算。（归一化后，原函数是 **误差函数** $\operatorname{erf}(x)=\frac2{\sqrt\pi}\int_0^x e^{-t^2}\,dt$，它在 $x\to\infty$ 时趋于 $1$，即我们即将证明的结果；标准库将其作为 `math.erf` 提供。）
 
-**I. Square and factor.** On the square $[-b,b]^2$, the product rule
-:eqref:`eq_mdl-fubini-product` gives
-$\iint_{[-b,b]^2}e^{-x^2-y^2}\,dx\,dy=\bigl(\int_{-b}^b e^{-x^2}\,dx\bigr)^2$.
-Letting $b\to\infty$ on both sides yields
+**I. 平方与因式分解。** 在正方形 $[-b,b]^2$ 上，乘积规则 :eqref:`eq_mdl-fubini-product` 给出
+$\iint_{[-b,b]^2}e^{-x^2-y^2}\,dx\,dy=\bigl(\int_{-b}^b e^{-x^2}\,dx\bigr)^2$。令 $b\to\infty$ 在两边取极限得到
 
 $$
 \left(\int_{-\infty}^{\infty} e^{-x^2}\,dx\right)^{\!2}
@@ -722,14 +412,9 @@ $$
 $$
 :eqlabel:`eq_mdl-gauss-square`
 
-The square of our one-dimensional integral is simply the volume under the
-two-dimensional bell, and that surface is rotationally symmetric around the
-origin.
+我们一维积分的平方就是二维钟面下的体积，该曲面绕原点具有旋转对称性。
 
-**II. Polar coordinates.** Rotational symmetry invites polar coordinates,
-$\boldsymbol{\phi}(r,\theta)=(r\cos\theta, r\sin\theta)$, on the open set
-$\Omega=(0,\infty)\times(0,2\pi)$, where the map is injective. Its Jacobian
-determinant is
+**II. 极坐标。** 旋转对称性邀请使用极坐标，$\boldsymbol{\phi}(r,\theta)=(r\cos\theta, r\sin\theta)$，在开集 $\Omega=(0,\infty)\times(0,2\pi)$ 上，该映射是单射的。其雅可比行列式为
 
 $$
 \bigl|\det \mathbf J_{\boldsymbol\phi}\bigr|
@@ -737,17 +422,12 @@ $$
 = r(\cos^2\theta + \sin^2\theta) = r .
 $$
 
-Geometrically, a polar cell with radial side $dr$ and arc length $r\,d\theta$
-has area approximately $r\,dr\,d\theta$ (:numref:`fig_mdl-polar-cell`),
-reflecting the fact that cells farther from the origin are wider. Crucially,
-this factor $r$ supplies the missing factor $x$ from our substitution example
-$\int_0^1 x\,e^{-x^2}\,dx$.
+几何上，一个径向边长为 $dr$ 且弧长为 $r\,d\theta$ 的极单元，其面积约为 $r\,dr\,d\theta$ (:numref:`fig_mdl-polar-cell`)，这反映了离原点更远的单元更宽。至关重要的是，这个因子 $r$ 正好提供了我们在替换示例 $\int_0^1 x\,e^{-x^2}\,dx$ 中缺失的因子 $x$。
 
-![A polar grid with one cell shaded: radial side $dr$ and arc side $r\,d\theta$, giving an area of approximately $r\,dr\,d\theta$. Switching to polar coordinates multiplies the integrand by $|\det\mathbf J_{\boldsymbol\phi}|=r$.](../img/mdl-cal-polar-cell.svg)
+![一个带一个阴影单元的极坐标网格：径向边 $dr$ 与弧边 $r\,d\theta$，面积约为 $r\,dr\,d\theta$。切换到极坐标会将被积函数乘以 $|\det\mathbf J_{\boldsymbol\phi}|=r$。](../img/mdl-cal-polar-cell.svg)
 :label:`fig_mdl-polar-cell`
 
-**III. Integrate.** Applying :eqref:`eq_mdl-change_var_nd` and using the
-antiderivative $-\tfrac12 e^{-r^2}$ of $r e^{-r^2}$, we obtain
+**III. 求积分。** 应用 :eqref:`eq_mdl-change_var_nd` 并利用 $r e^{-r^2}$ 的原函数 $-\tfrac12 e^{-r^2}$，我们得到
 
 $$
 \iint_{\mathbb{R}^2} e^{-x^2-y^2}\,dx\,dy
@@ -755,41 +435,27 @@ $$
 = 2\pi\cdot\frac12 = \pi .
 $$
 
-Taking the positive square root of :eqref:`eq_mdl-gauss-square` gives
+对 :eqref:`eq_mdl-gauss-square` 取正平方根得到
 
 $$
 \int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi} .
 $$
 :eqlabel:`eq_mdl-gaussian-integral`
 
-Thus the total area under $e^{-x^2}$ is $\sqrt\pi\approx 1.7725$.
+因此 $e^{-x^2}$ 下方的总面积为 $\sqrt\pi\approx 1.7725$。
 
-Three technical points make this argument completely rigorous. First, because
-the integrand is nonnegative, integrals over expanding squares and over
-expanding discs converge to the same limit: every disc fits inside some square
-and every square inside some disc, so the shape of the growing region does not
-matter. Second, the polar map omits the nonnegative ray $\theta=0$, which has
-zero area and contributes nothing to the integral. Third, we apply the change
-of variables on the bounded rectangles $(0,b)\times(0,2\pi)$, where the
-integrand is bounded and continuous, and let $b\to\infty$ afterward.
+三个技术点使该论证完全严谨。首先，由于被积函数非负，在扩大正方形和在扩展圆盘上的积分趋于同一极限：每个圆盘都放得进某个正方形，而每个正方形也都放得进某个圆盘，因此增长区域的形状无关紧要。其次，极坐标映射省去了非负射线 $\theta=0$，它具有零面积，对积分不作贡献。第三，我们在有限矩形 $(0,b)\times(0,2\pi)$ 上应用变元公式，在那里被积函数有界且连续，然后再令 $b\to\infty$。
 
-The normalizing constant of the standard normal now follows from a single
-substitution. Setting $z=\sqrt2\,x$ in :eqref:`eq_mdl-change_var` gives
+标准正态的归一化常数现在由单次替换得出。在 :eqref:`eq_mdl-change_var` 中令 $z=\sqrt2\,x$ 得到
 
 $$
 \int_{-\infty}^{\infty}e^{-z^2/2}\,dz=\sqrt2\int_{-\infty}^{\infty}e^{-x^2}\,dx=\sqrt{2\pi}.
 $$
 :eqlabel:`eq_mdl-normal-normalizer`
 
-Dividing the bell $e^{-z^2/2}$ by $\sqrt{2\pi}\approx 2.5066$ scales its total
-area to $1$, which is where the constant in the standard normal density comes
-from.
+将钟形 $e^{-z^2/2}$ 除以 $\sqrt{2\pi}\approx 2.5066$ 可将其总面积缩放为 $1$，这就是标准正态密度中常数的来源。
 
-Let us check step I numerically: do the expanding squares $[-b,b]^2$ really
-exhaust the plane and converge to $\pi$? The code below computes the
-two-dimensional grid sum over $[-b,b]^2$ at $\epsilon=0.01$ alongside the exact
-square volume $\bigl(\int_{-b}^b e^{-x^2}\,dx\bigr)^2=\pi\operatorname{erf}(b)^2$
-and the limiting value $\pi$.
+让我们数值检验步骤 I：扩大正方形 $[-b,b]^2$ 是否真的穷尽平面并收敛到 $\pi$？下面的代码在 $\epsilon=0.01$ 时计算 $[-b,b]^2$ 上的二维网格和，与精确方体积 $\bigl(\int_{-b}^b e^{-x^2}\,dx\bigr)^2=\pi\operatorname{erf}(b)^2$ 和极限值 $\pi$ 一并打印。
 
 ```{.python .input #integral-gaussian}
 eps = 0.01
@@ -801,15 +467,9 @@ for b in [1, 2, 3, 6]:
           f'  pi={math.pi:.6f}')
 ```
 
-The grid sums track $\pi\operatorname{erf}(b)^2$ closely and climb to $\pi$; by
-$b=3$, the volume left outside the square is only about $10^{-4}$. Agreement to
-four or more decimal places at $\epsilon=0.01$ has a simple explanation: for an
-even integrand on a symmetric interval, the left rule's first-order bias
-$\tfrac\epsilon2\bigl(f(-b)-f(b)\bigr)$ vanishes identically.
+网格和紧密追踪 $\pi\operatorname{erf}(b)^2$ 并上升至 $\pi$；到 $b=3$ 时，正方形外剩下的体积仅约为 $10^{-4}$。在 $\epsilon=0.01$ 时四位或更多小数的吻合，有简单的解释：对于对称区间上的偶函数，左法则的首阶偏差 $\tfrac\epsilon2\bigl(f(-b)-f(b)\bigr)$ 恰好恒为零。
 
-We can now compute the standard normal probability $P(-1\le Z\le1)\approx0.68$
-as well. Substituting $z=\sqrt2\,t$ turns the area under
-$p(z)=e^{-z^2/2}/\sqrt{2\pi}$ into an error function:
+我们现在也可以计算标准正态概率 $P(-1\le Z\le1)\approx0.68$ 了。令 $z=\sqrt2\,t$ 将 $p(z)=e^{-z^2/2}/\sqrt{2\pi}$ 下方的面积转化为误差函数：
 
 $$
 P(-1\le Z\le1)=\frac{1}{\sqrt{2\pi}}\int_{-1}^1e^{-z^2/2}\,dz
@@ -817,126 +477,48 @@ P(-1\le Z\le1)=\frac{1}{\sqrt{2\pi}}\int_{-1}^1e^{-z^2/2}\,dz
 =\operatorname{erf}\bigl(1/\sqrt2\bigr)\approx 0.683 .
 $$
 
-Both questions we asked about the bell curve are now answered, and the apparent
-paradox that $p(0)\approx 0.40$ while $P(Z=0)=0$ disappears: a density measures
-probability per unit length, and a single point is an interval of length zero.
+我们开头关于钟形曲的两个问题现在都有了答案，而表面上的悖论——$p(0)\approx 0.40$ 却 $P(Z=0)=0$——也消失了：密度测量的是单位长度上的概率，而一个单点是长度为零的区间。
 
-One question from the opening remains open. Training a model through random
-sampling requires knowing how an area of this kind changes when a parameter of
-the density moves, and for that we need to differentiate an integral.
+开头还有一个悬而未决的问题。通过随机采样训练模型，需要知道当密度的一个参数变动时，这种面积如何变化，为此我们需要对积分求微分。
 
-## Summary
+## 小结
 
-The definite integral is the limit of sums of thin slices, measuring signed
-area under a curve. The fundamental theorem of calculus replaces that limit
-with antidifferentiation: because the area-so-far function satisfies $F'=f$,
-any antiderivative $G$ gives $\int_a^b f\,dx=G(b)-G(a)$. Integration by parts
-and substitution are the product and chain rules read backwards. In multiple
-dimensions, Fubini's theorem reduces volume integrals to iterated
-one-dimensional integrals, and the change-of-variables stretch factor becomes
-$|\det\mathbf J_{\boldsymbol\phi}|$, the local volume distortion; combined with
-polar coordinates, this yields $\int_{-\infty}^\infty e^{-x^2}\,dx=\sqrt\pi$
-and the standard normal normalizing constant $\sqrt{2\pi}$.
+定积分是薄片和的极限，测量曲线下的有向面积。微积分基本定理用反求导代替了这个极限：由于累积面积函数满足 $F'=f$，任何原函数 $G$ 都给出 $\int_a^b f\,dx=G(b)-G(a)$。分部积分与换元分别是产品规则与链式法则的逆运算。在多维中，Fubini 定理将体积积分归约为逐次的一维积分，而变元的伸展因子成为局部体积畸变 $|\det\mathbf J_{\boldsymbol\phi}|；结合极坐标，这得出了 $\int_{-\infty}^\infty e^{-x^2}\,dx=\sqrt\pi$ 和标准正态归一化常数 $\sqrt{2\pi}$。
 
-## Exercises
+## 练习
 
-1. **Activations as accumulated areas.** Let $H$ be the unit step, with
-   $H(t)=1$ for $t>0$ and $H(t)=0$ for $t\le 0$. Let
-   $\phi(t)=e^{-t^2/2}/\sqrt{2\pi}$ be the standard Gaussian density and
-   $\Phi(x)=\int_{-\infty}^x \phi(t)\,dt$ its distribution function.
-    1. Show that $\int_{-\infty}^{x} H(t)\,dt=\mathrm{ReLU}(x)$. Which
-       hypothesis of the fundamental theorem :eqref:`eq_mdl-ftc` fails at
-       $x=0$? What are the one-sided derivatives of the integral there?
-    1. Write $\Phi(x)=\Phi(0)+\int_0^x \phi(t)\,dt$ to conclude that
-       $\Phi'=\phi$. Then substitute $t=\sqrt2\,s$ to show that
-       $\Phi(x)=\tfrac12\bigl(1+\operatorname{erf}(x/\sqrt2)\bigr)$.
-    1. The GELU activation of :numref:`sec_mlp` is $x\Phi(x)$. Derive its
-       derivative, find the points where the derivative is largest and
-       smallest, and evaluate it there with `math.erf`. In which interval
-       does the slope of GELU lie, and how does that interval compare with
-       the slopes $0$ and $1$ of ReLU?
+1. **激活函数作为累积面积。** 设 $H$ 为单位阶跃，$H(t)=1$ 当 $t>0$ 且 $H(t)=0$ 当 $t\le 0$。设 $\phi(t)=e^{-t^2/2}/\sqrt{2\pi}$ 为标准高斯密度，$\Phi(x)=\int_{-\infty}^x \phi(t)\,dt$ 为其分布函数。
+    1. 证明 $\int_{-\infty}^{x} H(t)\,dt=\mathrm{ReLU}(x)$。微积分基本定理 :eqref:`eq_mdl-ftc` 的哪个假设在 $x=0$ 处失效？该积分在 $x=0$ 处的单侧导数分别是多少？
+    1. 写出 $\Phi(x)=\Phi(0)+\int_0^x \phi(t)\,dt$ 以得出 $\Phi'=\phi$。然后替换 $t=\sqrt2\,s$ 以证明 $\Phi(x)=\tfrac12\bigl(1+\operatorname{erf}(x/\sqrt2)\bigr)$。
+    1. :numref:`sec_mlp` 中的 GELU 激活函数为 $x\Phi(x)$。推导其导数，找出导数最大和最小的点，并在它们处用 `math.erf` 求值。GELU 的斜率落在哪个区间，该区间与 ReLU 的斜率 $0$ 和 $1$ 相比如何？
    :exlabel:`ex_mdl-integral-calculus-activation-areas`
 
-1. **Heavy tails.** The *Pareto density* with tail index $\alpha>0$ is
-   $p(x)=\alpha x^{-\alpha-1}$ for $x\ge 1$ and $p(x)=0$ otherwise. The
-   *Cauchy density* is $p(x)=\tfrac{1}{\pi(1+x^2)}$ on $\mathbb R$.
-    1. Show that the Pareto density is normalized for every $\alpha>0$.
-       For which $\alpha$ are $\mathbb{E}[X]$ and $\mathbb{E}[X^2]$ finite?
-       Compute $\mathbb{E}[X]$ where it is finite.
-    1. Show that the Cauchy density is normalized, using the antiderivative
-       $\arctan x$ of $\tfrac{1}{1+x^2}$.
-    1. Show that $\int_{-b}^{b} x\,p(x)\,dx=0$ for the Cauchy density and
-       every $b>0$. Why does the Cauchy density nevertheless have no mean
-       under the definition of $\int_{-\infty}^{\infty}$ that follows
-       :eqref:`eq_mdl-improper`? How fast does $\int_0^b x\,p(x)\,dx$ grow
-       with $b$?
+1. **重尾。** 尾指数 $\alpha>0$ 的 *Pareto 密度* 为 $p(x)=\alpha x^{-\alpha-1}$ 当 $x\ge 1$ 时，否则 $p(x)=0$。*Cauchy 密度* 为 $p(x)=\tfrac{1}{\pi(1+x^2)}$，定义在 $\mathbb R$ 上。
+    1. 证明 Pareto 密度对每个 $\alpha>0$ 都归一化。对于哪些 $\alpha$，$\mathbb{E}[X]$ 和 $\mathbb{E}[X^2]$ 是有限的？在有限的情况下计算 $\mathbb{E}[X]$。
+    1. 证明 Cauchy 密度归一化，使用 $\tfrac{1}{1+x^2}$ 的原函数 $\arctan x$。
+    1. 证明对于 Cauchy 密度，对每个 $b>0$ 都有 $\int_{-b}^{b} x\,p(x)\,dx=0$。为什么根据 :eqref:`eq_mdl-improper` 之后的 $\int_{-\infty}^{\infty}$ 定义，Cauchy 密度仍然没有均值？$\int_0^b x\,p(x)\,dx$ 随 $b$ 以何种速度增长？
    :exlabel:`ex_mdl-integral-calculus-heavy-tails`
 
-1. **Gamma function by parts.** The *Gamma function* is
-   $\Gamma(t)=\int_0^\infty u^{t-1}e^{-u}\,du$. For $t<1$ the integrand is
-   unbounded at $u=0$, and the integral near $0$ is defined by a limit,
-   $\int_0^1=\lim_{a\to 0^+}\int_a^1$, as in :numref:`subsec_mdl-improper-integrals`.
-    1. For which $t$ does the integral converge at $u=0$? Compare the
-       condition with the test for $\int_0^1x^{-s}\,dx$ in :numref:`subsec_mdl-improper-integrals`.
-    1. Integrate by parts :eqref:`eq_mdl-parts` at a general $t>0$ to show
-       that $\Gamma(t+1)=t\,\Gamma(t)$, and conclude that $\Gamma(n+1)=n!$
-       for every integer $n\ge 0$. Where does the argument use $t>0$? Use
-       the result to compute the variance of the exponential density
-       $e^{-u}$ on $u\ge 0$, whose mean we computed in :numref:`subsec_mdl-integration-by-parts`.
-    1. Substitute $u=x^2$ and use the Gaussian integral
-       :eqref:`eq_mdl-gaussian-integral` to evaluate $\Gamma(\tfrac12)$.
-    1. The product rule :eqref:`eq_mdl-fubini-product`, applied $d$ times,
-       gives $\int_{\mathbb R^d}e^{-\|\mathbf x\|^2}\,d\mathbf x=\pi^{d/2}$. In
-       polar form the same integral is
-       $S_{d-1}\int_0^\infty r^{d-1}e^{-r^2}\,dr$, where $S_{d-1}$ is the
-       surface area of the unit sphere in $\mathbb R^d$. Show that the radial
-       integral is $\tfrac12\Gamma(d/2)$ and deduce
-       $S_{d-1}=2\pi^{d/2}/\Gamma(d/2)$. Integrate $S_{d-1}r^{d-1}$ over
-       $r\in[0,1]$ to show that the unit ball has volume
-       $V_d=\pi^{d/2}/\Gamma(d/2+1)$. Evaluate $V_d$ for
-       $d\in\{1,2,3,5,10,20\}$ and explain why $V_d\to0$. A midpoint grid with
-       three points per axis on the cube $[-1,1]^{10}$ has $3^{10}$ points;
-       what fraction of them lies inside the unit ball, and what does that say
-       about grids in high dimensions?
+1. **利用分部积分的 Gamma 函数。** *Gamma 函数* 为 $\Gamma(t)=\int_0^\infty u^{t-1}e^{-u}\,du$。对于 $t<1$，被积函数在 $u=0$ 处无界，且在 $0$ 附近的积分由极限定义，$\int_0^1=\lim_{a\to 0^+}\int_a^1$，如 :numref:`subsec_mdl-improper-integrals` 中所述。
+    1. 积分在 $u=0$ 处对哪些 $t$ 收敛？将条件与 :numref:`subsec_mdl-improper-integrals` 中 $\int_0^1x^{-s}\,dx$ 的检验进行比较。
+    1. 在一般 $t>0$ 处利用 :eqref:`eq_mdl-parts` 进行分部积分，以证明 $\Gamma(t+1)=t\,\Gamma(t)$，并得出对每个整数 $n\ge 0$ 都有 $\Gamma(n+1)=n!$。论证在哪里使用了 $t>0$？利用结果计算指数密度 $e^{-u}$ 在 $u\ge 0$ 上的方差，其均值已在 :numref:`subsec_mdl-integration-by-parts` 中计算。
+    1. 替换 $u=x^2$ 并利用高斯积分 :eqref:`eq_mdl-gaussian-integral` 求出 $\Gamma(\tfrac12)$。
+    1. 将乘积规则 :eqref:`eq_mdl-fubini-product` 应用 $d$ 次，得到 $\int_{\mathbb R^d}e^{-\|\mathbf x\|^2}\,d\mathbf x=\pi^{d/2}$。在极坐标形式下，相同积分为 $S_{d-1}\int_0^\infty r^{d-1}e^{-r^2}\,dr$，其中 $S_{d-1}$ 是 $\mathbb R^d$ 中单位球面的表面积。证明径向积分为 $\tfrac12\Gamma(d/2)$ 并推导 $S_{d-1}=2\pi^{d/2}/\Gamma(d/2)$。在 $r\in[0,1]$ 上积分 $S_{d-1}r^{d-1}$ 以表明单位球的体积为 $V_d=\pi^{d/2}/\Gamma(d/2+1)$。对 $d\in\{1,2,3,5,10,20\}$ 求 $V_d$ 并解释为什么 $V_d\to0$。在立方体 $[-1,1]^{10}$ 上，每轴三个点的中点网格有 $3^{10}$ 个点；其中有多少分落在单位球内部，这对高维网格意味着什么？
    :exlabel:`ex_mdl-integral-calculus-gamma-function`
 
-1. **Swapping the order.** Fubini's theorem :eqref:`eq_mdl-fubini`, together
-   with zero-extension for regions that are not rectangles, lets us choose
-   the order of integration.
-    1. The inner integral of
-       $\int_0^1\bigl(\int_y^1 e^{-x^2}\,dx\bigr)\,dy$ has no elementary
-       antiderivative. Sketch the triangular region of integration, reverse
-       the order, and evaluate the integral in closed form.
-    1. Let $X\ge 0$ have density $p$. Write $x=\int_0^x dt$ inside
-       $\mathbb{E}[X]=\int_0^\infty x\,p(x)\,dx$ and swap the two integrals to
-       show that $\mathbb{E}[X]=\int_0^\infty P(X>t)\,dt$. Why is the swap
-       valid even when $\mathbb{E}[X]=\infty$? Check the formula on the
-       density $\lambda e^{-\lambda x}$ for $x\ge 0$.
+1. **交换积分顺序。** Fubini 定理 :eqref:`eq_mdl-fubini`，连同非矩形区域的零扩展，允许我们选择积分顺序。
+    1. $\int_0^1\bigl(\int_y^1 e^{-x^2}\,dx\bigr)\,dy$ 的内部积分没有初等原函数。画出积分区域的三角形，反转顺序，并以闭式形式求出该积分。
+    1. 设 $X\ge 0$ 具有密度 $p$。将 $x=\int_0^x dt$ 写入 $\mathbb{E}[X]=\int_0^\infty x\,p(x)\,dx$ 并交换两个积分，以证明 $\mathbb{E}[X]=\int_0^\infty P(X>t)\,dt$。即使 $\mathbb{E}[X]=\infty$，交换为何仍然有效？在密度 $\lambda e^{-\lambda x}$（$x\ge 0$）上验证该公式。
    :exlabel:`ex_mdl-integral-calculus-order-of-integration`
 
-1. **Gaussian normalizers and moments.** The text normalizes the standard
-   normal and computes its moments with the Stein identity
-   :eqref:`eq_mdl-stein-1d` for the bell weight. Let
-   $p(x)=\tfrac{1}{\sqrt{2\pi\sigma^2}}\exp\bigl(-\tfrac{(x-\mu)^2}{2\sigma^2}\bigr)$
-   with $\sigma>0$.
-    1. Substitute $x=\mu+\sigma z$ and use
-       :eqref:`eq_mdl-normal-normalizer` to show that $p$ is normalized.
-       Which $\mu$ and $\sigma^2$ does the density
-       $\tfrac{1}{\sqrt\pi}e^{-x^2}$ have?
-    1. Let $X$ have density $p$, and let $g$ be continuously differentiable with
-       $g(x)\,p(x)\to 0$ as $x\to\pm\infty$. Use
-       $p'(x)=-\tfrac{x-\mu}{\sigma^2}\,p(x)$ and integration by parts to
-       show that
+1. **高斯归一化常数与矩。** 本文归一化了标准正态并利用钟形权重上的 Stein 恒等式 :eqref:`eq_mdl-stein-1d` 计算了其矩。设 $p(x)=\tfrac{1}{\sqrt{2\pi\sigma^2}}\exp\bigl(-\tfrac{(x-\mu)^2}{2\sigma^2}\bigr)$，其中 $\sigma>0$。
+    1. 替换 $x=\mu+\sigma z$ 并利用 :eqref:`eq_mdl-normal-normalizer` 表明 $p$ 归一化。密度 $\tfrac{1}{\sqrt\pi}e^{-x^2}$ 的 $\mu$ 和 $\sigma^2$ 是多少？
+    1. 设 $X$ 具有密度 $p$，并设 $g$ 为连续可微且当 $x\to\pm\infty$ 时 $g(x)\,p(x)\to 0$。利用 $p'(x)=-\tfrac{x-\mu}{\sigma^2}\,p(x)$ 与分部积分，证明
 
        $$\mathbb{E}\bigl[(X-\mu)\,g(X)\bigr]=\sigma^2\,\mathbb{E}\bigl[g'(X)\bigr].$$
 
-       Deduce that $\mathbb{E}[(X-\mu)^2]=\sigma^2$ and
-       $\mathbb{E}[(X-\mu)^4]=3\sigma^4$.
-    1. Let $\boldsymbol\Sigma=\mathbf L\mathbf L^\top$ be a $d\times d$
-       covariance matrix with invertible $\mathbf L$. Use the change of
-       variables $\mathbf x=\mathbf L\mathbf z$ in
-       :eqref:`eq_mdl-change_var_nd` and the product rule
-       :eqref:`eq_mdl-fubini-product` to show that
+       推导出 $\mathbb{E}[(X-\mu)^2]=\sigma^2$ 和 $\mathbb{E}[(X-\mu)^4]=3\sigma^4$。
+    1. 设 $\boldsymbol\Sigma=\mathbf L\mathbf L^\top$ 为具有可逆 $\mathbf L$ 的 $d\times d$ 协方差矩阵。利用 :eqref:`eq_mdl-change_var_nd` 中的变元 $\mathbf x=\mathbf L\mathbf z$ 与乘积规则 :eqref:`eq_mdl-fubini-product`，证明
 
        $$\int_{\mathbb R^d}\exp\bigl(-\tfrac12\mathbf x^\top\boldsymbol\Sigma^{-1}\mathbf x\bigr)\,d\mathbf x=(2\pi)^{d/2}\,(\det\boldsymbol\Sigma)^{1/2}.$$
    :exlabel:`ex_mdl-integral-calculus-gaussian-normalizers`
@@ -1165,7 +747,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Fubini's Theorem and Factoring Product Integrals"}
+::: {.slide title="Fubini's Theorem and Factoring Product Integrands"}
 [Iterated Integration]{.kicker}
 
 ::: {.cols .vc}
@@ -1278,4 +860,3 @@ Test your understanding of the Fundamental Theorem, change of variables, and Gau
 | **$n$-D Change of Variables** | $\int_{\boldsymbol{\phi}(\Omega)} f(\mathbf{y})\,d\mathbf{y} = \int_\Omega f(\boldsymbol{\phi}(\mathbf{x}))\|\det\mathbf{J}_{\boldsymbol{\phi}}(\mathbf{x})\|\,d\mathbf{x}$ | Adjusts densities by $\log\|\det\mathbf{J}_{\boldsymbol{\phi}}\|$ in normalizing flows |
 | **Gaussian Integral** | $\int_{-\infty}^\infty e^{-x^2}dx = \sqrt{\pi}$ $\implies$ $\int_{-\infty}^\infty e^{-z^2/2}dz = \sqrt{2\pi}$ | Proved via 2D polar coordinates ($\|\det\mathbf{J}\| = r$); normalizes $\mathcal{N}(0,1)$ |
 :::
-
