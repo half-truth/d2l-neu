@@ -1,63 +1,29 @@
-# Flow Matching and Optimal Transport
+# 流匹配与最优传输
 :label:`sec_mdl-flow-matching-transport`
 
-The samplers of the previous section call the score once per step, a
-thousand times for the reverse chain and a few dozen for its deterministic
-strides. They need so many steps because the paths from noise to data curve,
-and a solver can follow a curved path only in short pieces. Nobody designed
-those paths. They came with the noising process. Could we choose the path
-from noise to data ourselves, and choose one along which a solver can take
-long steps?
+上一节的采样器每步要调用一次得分，反向链要调用上千次，而其确定性大步只需几十次。之所以需要这么多步，是因为从噪声到数据的路径是弯曲的，而求解器只能一小段一小段地跟随弯曲路径。这些路径不是谁设计出来的，它们是随加噪过程而来的。我们能否自己为从噪声到数据的路径做主，并选一条求解器可以迈开大步的路径？
 
-Picture two data points at $-2$ and $+2$ and a cloud of Gaussian noise that
-must end on them. If every particle moved in a straight line at constant
-speed toward its own point, one Euler step of length one would carry it there
-exactly. But a velocity field is one function of position and time.
-Particles bound for different points pass through the same place, and the
-field there can point only one way.
+想象两个数据点位于 $-2$ 和 $+2$，一团高斯噪声必须终止在它们之上。如果每个粒子都以恒定速度沿直线移向自己的目标点，那么一步长度为 1 的欧拉法就会把它精确送到。但速度场是位置和时间的一个函数。去往不同目标的粒子会经过同一位置，而那里的场只能指向一个方向。
 
-Flow matching :cite:`Lipman.Chen.BenHamu.ea.2022` and rectified flow
-:cite:`Liu.Gong.Liu.2022` do choose: they prescribe the path and learn only
-the velocity that moves mass along it. Which paths are cheapest is a much
-older question, the problem of *optimal transport*. Gaspard Monge asked it
-in 1781 about moving a pile of earth into a hole, and under squared distance
-the cheapest motion turns out to be the one we just wished for, every
-particle on a straight line at constant speed
-:cite:`McCann.1997,Benamou.Brenier.2000`.
+流匹配 :cite:`Lipman.Chen.BenHamu.ea.2022` 与整流流 :cite:`Liu.Gong.Liu.2022` 确实做了选择：它们规定路径，只学习沿路径搬运质量的速度。哪些路径最便宜是一个老得多的问题，即*最优传输*问题。Gaspard Monge 在 1781 年针对把一堆土搬进坑里提出了这个问题，而在平方距离之下，最便宜的运动恰恰就是我们刚才希望的那样：每个粒子沿直线恒速前进
+:cite:`McCann.1997,Benamou.Brenier.2000`。
 
-One regression trains the velocity of any path assembled from simple pieces,
-because that velocity is an average over particles and least squares learns
-averages (:numref:`sec_mdl-flow-matching`). Straight pieces still give a
-curved flow. Re-pairing noise with data straightens it
-(:numref:`sec_mdl-rectified-flow`), and optimal transport says what the
-re-pairing aims at (:numref:`sec_mdl-ot-connection`). Two parts can wait
-for a second reading: the conversions between score, noise and velocity
-that follow the definition of the Gaussian path in
-:numref:`sec_mdl-score-velocity-dictionary`, and the solver comparison of
-:numref:`sec_mdl-sampling-learned-dynamics`.
+一次回归就能训练由简单片段拼装而成的任何路径的速度，因为这个速度是粒子的平均，而最小二乘学的是平均（:numref:`sec_mdl-flow-matching`）。直线段仍会给出弯曲的流。把噪声与数据重新配对可以把它拉直（:numref:`sec_mdl-rectified-flow`），而最优传输说明了重新配对的目标所在（:numref:`sec_mdl-ot-connection`）。有两部分可以留待二次阅读：一是 :numref:`sec_mdl-score-velocity-dictionary` 中高斯路径定义之后给出的得分、噪声与速度之间的换算，二是 :numref:`sec_mdl-sampling-learned-dynamics` 的求解器比较。
 
-::: {.callout-important title="One clock"}
-Time runs as in the previous section, from the data at $t = 0$ to the noise,
-now at $t = 1$. This holds for scores and velocities alike: training noises
-the data forward in time, and every sampler integrates from $t = 1$ down to
-$t = 0$.
+::: {.callout-important title="统一的时钟"}
+时间与上一节一样运行：数据在 $t = 0$，噪声现在在 $t = 1$。这对得分和速度同样成立：训练是沿时间把数据向前加噪，而每个采样器都是从 $t = 1$ 向下积分到 $t = 0$。
 
-The flow-matching papers cited in this section, and their code, run time the
-other way, from noise at $0$ to data at $1$
-(:numref:`fig_mdl-dyn-time-conventions`). To compare a formula with theirs,
-substitute $1 - t$ for their $t$, read their noise $\mathbf{x}_0$ as our
-$\boldsymbol{\epsilon}$ and their data $\mathbf{x}_1$ as our
-$\mathbf{x}_0$, and flip the sign of every velocity.
+本节引用的流匹配论文及其代码的时间方向相反：噪声在 $0$，数据在 $1$
+（:numref:`fig_mdl-dyn-time-conventions`）。要把公式与它们对比，请把我们的 $t$ 换成它们的 $1 - t$，把它们的噪声 $\mathbf{x}_0$ 读作我们的
+$\boldsymbol{\epsilon}$，把它们的数据 $\mathbf{x}_1$ 读作我们的
+$\mathbf{x}_0$，并把每个速度翻转符号。
 :::
 
-![One clock and the papers' clock. This book (top) puts the data at $t = 0$ and the noise at $t = 1$, noises the data forward in time, and samples by integrating a score or a velocity from $1$ to $0$. The flow-matching papers (bottom) put the noise at $0$ and the data at $1$ and sample forward. The endpoint densities are the same; the substitution $t \mapsto 1 - t$ converts one clock into the other and flips the sign of every velocity.](../img/mdl-dyn-time-conventions.svg)
+![本书的时钟与论文的时钟。本书（上）把数据放在 $t = 0$、噪声放在 $t = 1$，沿时间把数据向前加噪，并通过从 $1$ 到 $0$ 积分得分或速度来采样。流匹配论文（下）把噪声放在 $0$、数据放在 $1$，并向前采样。端点分布相同；代入 $t \mapsto 1 - t$ 即可把一个时钟换算成另一个，并把每个速度翻转符号。](../img/mdl-dyn-time-conventions.svg)
 :label:`fig_mdl-dyn-time-conventions`
 
-The data are $\mathbf{x}_0 \sim p_0$, and $p_t$ is a path of densities from
-$p_0$ to the noise $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$. A sample
-from the noise end has two names: $\boldsymbol{\epsilon}$ when it is
-Gaussian noise, as in the previous section, and $\mathbf{x}_1$ in statements
-about pairings, which hold for any two endpoint laws.
+数据为 $\mathbf{x}_0 \sim p_0$，而 $p_t$ 是一条从 $p_0$ 到噪声
+$p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ 的密度路径。噪声一端的样本有两个名字：当它是高斯噪声时叫 $\boldsymbol{\epsilon}$，与上一节一样；在关于配对的陈述中叫 $\mathbf{x}_1$，这些陈述对任意两个端点分布都成立。
 
 ```{.python .input #mdl-flow-matching-transport-flow-matching-and-optimal-transport}
 #@tab mxnet
@@ -103,34 +69,19 @@ from d2l import jax as d2l
 from mxnet import lr_scheduler
 ```
 
-## Flow Matching
+## 流匹配
 :label:`sec_mdl-flow-matching`
 
-### Probability Paths and Velocity Fields
+### 概率路径与速度场
 
-Diffusion got its path from a noising process and then had to learn the
-score to run that process backward. Here the path is ours to choose. A
-**probability path** is a family of densities $(p_t)_{t \in [0, 1]}$ with
-$p_0$ the data and $p_1$ the noise. A velocity field $\mathbf{u}_t$
-*realizes* the path if the pair satisfies the continuity equation of
-:numref:`sec_mdl-continuity-equation`, which says that a density moved by a
-velocity field changes by the net inflow of mass,
+扩散的路径来自加噪过程，然后为了把这个过程倒着运行而不得不学习得分。而这里路径由我们自己选择。**概率路径**（probability path）是一族密度 $(p_t)_{t \in [0, 1]}$，其中 $p_0$ 是数据、$p_1$ 是噪声。若一个速度场 $\mathbf{u}_t$ 与该路径一起满足 :numref:`sec_mdl-continuity-equation` 的连续性方程，即一个被速度场搬运的密度按质量的净流入而变化，就称 $\mathbf{u}_t$
+*实现*（realize）了这条路径：
 
 $$
 \partial_t p_t + \nabla \cdot (p_t\, \mathbf{u}_t) = 0 .
 $$
 
-Then, for a Lipschitz field, integrating
-$\dot{\mathbf{x}} = \mathbf{u}_t(\mathbf{x})$ from a sample of $p_1$ at
-$t = 1$ down to $t = 0$ yields a sample of $p_t$ at every time, and of the
-data at $t = 0$. Note the direction. The field points the way the noising
-goes, from data toward noise, and a sampler steps against it. If a network
-$\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ approximates
-$\mathbf{u}_t$, generation is an ODE solve from noise. Such a model is a
-continuous normalizing flow (:numref:`sec_mdl-continuous-normalizing-flows`)
-run backward in time: its flow map from $t = 1$ to $t = 0$ is the
-generator. Flow matching trains it without solving the ODE even once. The
-natural objective is the **flow-matching loss**
+于是，对一个 Lipschitz 场，从 $t = 1$ 时 $p_1$ 的一个样本出发，把 $\dot{\mathbf{x}} = \mathbf{u}_t(\mathbf{x})$ 从 $t = 1$ 积分到 $t = 0$，就在每个时刻得到 $p_t$ 的样本，并在 $t = 0$ 得到数据的样本。注意方向。场的指向与加噪的方向一致，从数据指向噪声，而采样器逆着它走。如果一个网络 $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ 近似 $\mathbf{u}_t$，生成就成了一次从噪声出发的 ODE 求解。这样的模型是一个在时间上倒着运行的连续归一化流（:numref:`sec_mdl-continuous-normalizing-flows`）：它从 $t = 1$ 到 $t = 0$ 的流映射就是生成器。流匹配训练它，却连一次 ODE 都不必求解。自然的目标就是**流匹配损失**（flow-matching loss）
 
 $$
 \mathcal{L}_{\mathrm{FM}}(\boldsymbol{\theta})
@@ -139,33 +90,16 @@ $$
 $$
 :eqlabel:`eq_mdl-fm-loss`
 
-It is the mean squared error of the network against the true velocity,
-averaged over time and over the cloud. As it stands it is of no use, because
-it regresses on a field we cannot evaluate: $\mathbf{u}_t$ depends on the
-whole data distribution.
+它是网络对真实速度的均方误差，按时间和按云团平均。但就其本身而言它毫无用处，因为它对一个我们无法求值的场做回归：$\mathbf{u}_t$ 依赖于整个数据分布。
 
-We therefore build the path out of pieces we can write down. Let a
-conditioning variable $\mathbf{z}$, drawn from a law $q$, be a data point,
-or a pair of a noise point and a data point. For each value of $\mathbf{z}$,
-pick a small moving blob $p_t(\mathbf{x} \mid \mathbf{z})$ that sits on the
-data point at $t = 0$ and ends in the noise at $t = 1$: spread over all of
-it if $\mathbf{z}$ is a data point, on its own noise point if $\mathbf{z}$
-is a pair. Each blob comes with a velocity
-$\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})$ that we know in closed form. The
-path is the mixture of the blobs,
-$p_t(\mathbf{x}) = \int p_t(\mathbf{x} \mid \mathbf{z})\, q(\mathbf{z})\, d\mathbf{z}$,
-and we write $\mathbf{x}_t$ for a particle of it: draw $\mathbf{z}$ from
-$q$, then a point of its blob at time $t$. Which velocity moves the mixture?
-Everything in this section rests on the answer.
+因此我们用写得出闭式的片段来搭建路径。设一个从分布 $q$ 抽取的条件变量 $\mathbf{z}$ 是一个数据点，或是一对（噪声点，数据点）。对每个 $\mathbf{z}$ 的取值，取一个随时间移动的小团块 $p_t(\mathbf{x} \mid \mathbf{z})$，它在 $t = 0$ 时落在数据点上，在 $t = 1$ 时终止于噪声：若 $\mathbf{z}$ 是数据点，则摊满整个噪声分布；若 $\mathbf{z}$ 是一对，则落在它自己的噪声点上。每个团块都带有我们闭式可知的速度 $\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})$。整条路径是团块的混合，
+$p_t(\mathbf{x}) = \int p_t(\mathbf{x} \mid \mathbf{z})\, q(\mathbf{z})\, d\mathbf{z}$，
+我们把它的一个粒子记作 $\mathbf{x}_t$：先从 $q$ 抽 $\mathbf{z}$，再在时刻 $t$ 从它的团块中抽一点。是哪个速度在搬运这个混合体？本节的一切都建立在这个答案之上。
 
-**Proposition (the marginal velocity is a posterior mean).** *Suppose that
-for each $\mathbf{z}$ the density $p_t(\cdot \mid \mathbf{z})$ is positive and
-continuously differentiable in $(\mathbf{x}, t)$, that it satisfies the
-continuity equation
+**命题（边缘速度是一个后验均值）。** *设对每个 $\mathbf{z}$，密度 $p_t(\cdot \mid \mathbf{z})$ 为正且在 $(\mathbf{x}, t)$ 中连续可微，它满足连续性方程
 $\partial_t p_t(\mathbf{x} \mid \mathbf{z}) = -\nabla \cdot \left( p_t(\mathbf{x} \mid \mathbf{z})\, \mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \right)$
-with a continuously differentiable velocity, and that the integrals below may
-be differentiated under the integral sign. Define on $\{p_t > 0\}$ the*
-**marginal velocity**
+且其速度连续可微，并设下面积分号下可微。在 $\{p_t > 0\}$ 上定义*
+**边缘速度**（marginal velocity）
 
 $$
 \mathbf{u}_t(\mathbf{x})
@@ -175,14 +109,11 @@ $$
 $$
 :eqlabel:`eq_mdl-marginal-velocity`
 
-*Then $(p_t, \mathbf{u}_t)$ satisfies the continuity equation.*
+*则 $(p_t, \mathbf{u}_t)$ 满足连续性方程。*
 
-The velocity of the cloud at $\mathbf{x}$ is the average of the velocities of
-the blobs that could have put a particle at $\mathbf{x}$, each weighted by how
-likely it is to have done so.
+云团在 $\mathbf{x}$ 处的速度，是那些可能把一个粒子送到 $\mathbf{x}$ 的团块速度的加权平均，权重是各自的可能性大小。
 
-**Proof.** Differentiate the mixture under the integral sign, substitute the
-conditional continuity equation, and pull the divergence out of the integral:
+**证明。** 在积分号下对混合体求导，代入条件连续性方程，再把散度从积分中提出来：
 
 $$
 \begin{aligned}
@@ -193,21 +124,13 @@ $$
 \end{aligned}
 $$
 
-The last step multiplies and divides by $p_t(\mathbf{x})$ and recognizes
-:eqref:`eq_mdl-marginal-velocity`. $\blacksquare$
+最后一步是乘以再除以 $p_t(\mathbf{x})$ 并认出 :eqref:`eq_mdl-marginal-velocity`。$\blacksquare$
 
-Where only one blob passes, the marginal velocity is that blob's velocity.
-Where several pass, it is their average, and this averaging is what will bend
-the flow.
+只有一条团块经过的地方，边缘速度就是那条团块的速度。多条经过的地方，它是它们的平均，而这种平均正是让流弯曲的原因。
 
-### The Conditional Flow Matching Theorem
+### 条件流匹配定理
 
-The target of :eqref:`eq_mdl-fm-loss` is the posterior mean
-:eqref:`eq_mdl-marginal-velocity` of a quantity we can compute for every
-sample. By the regression lemma (:numref:`sec_mdl-denoising-score-matching`), least
-squares against a per-sample target fits its conditional mean. We may
-therefore regress on the per-sample quantity, which is what the
-**conditional flow matching** (CFM) loss does:
+:eqref:`eq_mdl-fm-loss` 的目标是边缘速度 :eqref:`eq_mdl-marginal-velocity`，即一个我们能为每个样本计算的量的后验均值。由回归引理（:numref:`sec_mdl-denoising-score-matching`），对逐样本目标做最小二乘拟合的是它的条件均值。因此我们可以对逐样本的量做回归，这正是**条件流匹配**（conditional flow matching, CFM）损失所做的事：
 
 $$
 \mathcal{L}_{\mathrm{CFM}}(\boldsymbol{\theta})
@@ -216,64 +139,29 @@ $$
 $$
 :eqlabel:`eq_mdl-cfm-loss`
 
-It needs only a sample of $(t, \mathbf{z}, \mathbf{x})$ and the closed-form
-conditional velocity.
+它只需要一个 $(t, \mathbf{z}, \mathbf{x})$ 的样本和闭式的条件速度。
 
-**Theorem (CFM trains the marginal field).** *Let $\mathbf{u}_t$ be the
-marginal velocity :eqref:`eq_mdl-marginal-velocity` and suppose that
-$\mathbb{E}\|\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})\|^2 < \infty$. Then*
+**定理（CFM 训练的是边缘场）。** *设 $\mathbf{u}_t$ 为边缘速度 :eqref:`eq_mdl-marginal-velocity`，并设 $\mathbb{E}\|\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})\|^2 < \infty$。则*
 
 $$
 \mathcal{L}_{\mathrm{CFM}}(\boldsymbol{\theta})
 = \mathcal{L}_{\mathrm{FM}}(\boldsymbol{\theta}) + C
 $$
 
-*with $C$ independent of $\boldsymbol{\theta}$. In particular the two
-objectives have the same gradients and the same minimizers*
-:cite:`Lipman.Chen.BenHamu.ea.2022,Tong.Fatras.Malkin.ea.2023`.
+*其中 $C$ 与 $\boldsymbol{\theta}$ 无关。特别地，两个目标有相同的梯度和相同的最小值点* :cite:`Lipman.Chen.BenHamu.ea.2022,Tong.Fatras.Malkin.ea.2023`。
 
-**Proof.** Apply the regression lemma with $X = (\mathbf{x}, t)$, where
-$\mathbf{x} \sim p_t(\cdot \mid \mathbf{z})$, and
-$Y = \mathbf{u}_t(\mathbf{x} \mid \mathbf{z})$, which is square-integrable by
-hypothesis. The law of $X$ is $t \sim \mathcal{U}[0,1]$ and
-$\mathbf{x} \sim p_t$, and the conditional mean of $Y$ given $X$ is the
-marginal velocity, by its definition :eqref:`eq_mdl-marginal-velocity`. The
-lemma splits $\mathcal{L}_{\mathrm{CFM}}$ into
-$\mathbb{E}\| \mathbf{u}_{\boldsymbol{\theta}}(X) - \mathbf{u}_t(\mathbf{x}) \|^2 = \mathcal{L}_{\mathrm{FM}}$
-and $C = \mathbb{E}\| Y - \mathbf{u}_t(\mathbf{x}) \|^2$, which does not
-involve $\boldsymbol{\theta}$. $\blacksquare$
+**证明。** 取 $X = (\mathbf{x}, t)$，其中 $\mathbf{x} \sim p_t(\cdot \mid \mathbf{z})$，$Y = \mathbf{u}_t(\mathbf{x} \mid \mathbf{z})$（由假设它平方可积），对它们应用回归引理。$X$ 的分布是 $t \sim \mathcal{U}[0,1]$ 且 $\mathbf{x} \sim p_t$，而给定 $X$ 时 $Y$ 的条件均值按其定义 :eqref:`eq_mdl-marginal-velocity` 就是边缘速度。引理把 $\mathcal{L}_{\mathrm{CFM}}$ 拆成 $\mathbb{E}\| \mathbf{u}_{\boldsymbol{\theta}}(X) - \mathbf{u}_t(\mathbf{x}) \|^2 = \mathcal{L}_{\mathrm{FM}}$ 与 $C = \mathbb{E}\| Y - \mathbf{u}_t(\mathbf{x}) \|^2$，后者不含 $\boldsymbol{\theta}$。$\blacksquare$
 
-The proof is one line because the lemma does the work, and the theorem needs
-no hypothesis on the path beyond a square-integrable target. It says only
-that the regression has the right minimizer. That this minimizer carries
-$p_1$ to $p_0$, when integrated from $t = 1$ to $t = 0$, is what the
-proposition before it guarantees. The constant $C$ is the conditional
-variance of the target. It measures how much the per-sample velocities
-through a point disagree, so the CFM loss of a perfect field equals $C$, not
-zero. We call $C$ the *floor* of the loss. Denoising score matching has the
-same structure, with the score of the noising kernel as the per-sample
-quantity and the marginal score as its posterior mean.
+这个证明只有一行，是因为引理做了全部工作，而这个定理除平方可积的目标外对路径不需要任何假设。它只说明该回归有正确的最小值点。而把这个最小值点从 $t = 1$ 积分到 $t = 0$ 时把 $p_1$ 搬到 $p_0$，是它之前的那个命题保证的。常数 $C$ 是目标的条件方差。它衡量经过同一点的各逐样本速度有多不一致，因此一个完美场的 CFM 损失等于 $C$ 而非零。我们称 $C$ 为损失的*地板*（floor）。去噪得分匹配有同样的结构：以加噪核的得分为逐样本的量，以边缘得分为其后验均值。
 
-No solver appears in this loss, and no trajectory is integrated during
-training. The model of :numref:`sec_mdl-neural-odes` that was trained
-through ten Euler steps hit its targets with ten steps and missed them when
-it was integrated more finely: it had fitted a program of ten steps. What
-this regression fits is a field, and the number of steps is chosen
-afterwards.
+这个损失里没有出现任何求解器，训练中也不积分任何轨迹。:numref:`sec_mdl-neural-odes` 中那个通过十步欧拉法训练出来的模型，用十步就能命中目标，而积分得更细时反而偏离：它拟合的是一个十步的程序。这里的回归拟合的是一个场，步数是之后才选的。
 
-### Score, Noise, and Velocity
+### 得分、噪声与速度
 :label:`sec_mdl-score-velocity-dictionary`
 
-The marginal-velocity proposition asks for blobs with known velocities, and
-so far we have named none. The first family is one we already own. The
-Gaussian paths of the previous section are probability paths of this kind,
-and on them the velocity is not a new object. Suppose a network has been
-trained to predict the noise, as diffusion models are. Do we need a second
-training run to obtain a velocity? We do not. The score, the noise, the
-clean point and the velocity are affine functions of one posterior mean, and
-a network that has learned the noise has learned the other three.
+边缘速度命题要求团块带有已知速度，而我们至今还没有点名任何一族。第一个家族是我们已有的。上一节的高斯路径就属于这类概率路径，其上的速度并不是什么新对象。假设一个网络已经像扩散模型那样被训练来预测噪声。我们还需要再训练一次才能得到速度吗？不需要。得分、噪声、干净点与速度都是同一个后验均值的仿射函数，学会了噪声的网络已经学会了其余三个。
 
-Condition on a data point, $\mathbf{z} = \mathbf{x}_0$, and take the path
+取数据点为条件，$\mathbf{z} = \mathbf{x}_0$，并取路径
 
 $$
 \mathbf{x}_t = \alpha_t\, \mathbf{x}_0 + \sigma_t\, \boldsymbol{\epsilon},
@@ -281,30 +169,12 @@ $$
 $$
 :eqlabel:`eq_mdl-gaussian-path`
 
-with smooth coefficients $(\alpha_t, \sigma_t)$, $(\alpha_0, \sigma_0) = (1, 0)$
-and $(\alpha_1, \sigma_1) = (0, 1)$. The blob around $\alpha_t \mathbf{x}_0$
-has width $\sigma_t$: at $t = 0$ it is the data point, at $t = 1$ the noise.
-This is the noising kernel of the previous section, with the noise end
-placed at $t = 1$.
+其中系数 $(\alpha_t, \sigma_t)$ 光滑，$(\alpha_0, \sigma_0) = (1, 0)$，
+$(\alpha_1, \sigma_1) = (0, 1)$。围绕 $\alpha_t \mathbf{x}_0$ 的团块宽度为 $\sigma_t$：在 $t = 0$ 时它是数据点，在 $t = 1$ 时是噪声。这就是上一节的加噪核，只是把噪声端放在了 $t = 1$。
 
-Let us start with the smallest case, Gaussian data
-$x_0 \sim \mathcal{N}(0, s_0^2)$ in one dimension on the cosine path
-$\alpha_t = \cos\frac{\pi t}{2}$, $\sigma_t = \sin\frac{\pi t}{2}$. The
-marginal is $\mathcal{N}(0, s_t^2)$ with
-$s_t^2 = \alpha_t^2 s_0^2 + \sigma_t^2$, the score is $-x/s_t^2$, and the
-velocity is $u_t(x) = (\dot{s}_t/s_t)\, x$: a Gaussian cloud only stretches
-or shrinks (Exercise :exref:`ex_mdl-flow-matching-transport-kinetic-energy`).
-With $s_0 = 2$ at $t = \tfrac12$ we get $s_t^2 = 2.5$, and a particle at $x$
-has velocity $-0.94\, x$. The field points inward because noising shrinks
-this cloud, from width $2$ at $t = 0$ to width $1$ at $t = 1$. A sampler
-runs against it and stretches the cloud back to width $2$. With $s_0 = 1$
-every $p_t$ is the standard Gaussian and the cloud never moves:
-$u \equiv 0$.
+我们从最小的情形开始：一维高斯数据 $x_0 \sim \mathcal{N}(0, s_0^2)$，走在余弦路径 $\alpha_t = \cos\frac{\pi t}{2}$、$\sigma_t = \sin\frac{\pi t}{2}$ 上。边缘分布是 $\mathcal{N}(0, s_t^2)$，其中 $s_t^2 = \alpha_t^2 s_0^2 + \sigma_t^2$；得分是 $-x/s_t^2$；速度是 $u_t(x) = (\dot{s}_t/s_t)\, x$：一团高斯云只会拉伸或收缩（练习 :exref:`ex_mdl-flow-matching-transport-kinetic-energy`）。取 $s_0 = 2$，在 $t = \tfrac12$ 处 $s_t^2 = 2.5$，位于 $x$ 的粒子速度为 $-0.94\, x$。场指向内部，因为加噪在收缩这团云：从 $t = 0$ 时的宽度 $2$ 收缩到 $t = 1$ 时的宽度 $1$。采样器逆着它运行，把云拉伸回宽度 $2$。若 $s_0 = 1$，则每个 $p_t$ 都是标准高斯，云永远不动：$u \equiv 0$。
 
-**Proposition (score–velocity identity).** *For the Gaussian path
-:eqref:`eq_mdl-gaussian-path`, at any $t$ with $\alpha_t, \sigma_t > 0$ and on
-$\{p_t > 0\}$, the marginal velocity is an affine function of the marginal
-score:*
+**命题（得分–速度恒等式）。** *对高斯路径 :eqref:`eq_mdl-gaussian-path`，在任意 $\alpha_t, \sigma_t > 0$ 的时刻 $t$、集合 $\{p_t > 0\}$ 上，边缘速度是边缘得分的仿射函数：*
 
 $$
 \mathbf{u}_t(\mathbf{x})
@@ -314,20 +184,14 @@ $$
 $$
 :eqlabel:`eq_mdl-score-velocity`
 
-The velocity is a multiple of the position plus a multiple of the score, and
-the schedule alone fixes both multiples. The data enter only through the
-score. The bracket in front of the score equals
-$\sigma_t^2\, \frac{d}{dt} \log(\sigma_t/\alpha_t)$, which is positive
-whenever the ratio of noise to signal is growing, as it is on every path we
-use. The identity can then be solved for the score, and each field
-determines the other.
+速度是位置的一个倍数加上得分的一个倍数，而仅凭调度就能定出这两个倍数。数据只通过得分进入。得分前面的括号等于
+$\sigma_t^2\, \frac{d}{dt} \log(\sigma_t/\alpha_t)$，只要噪声对信号之比在增长它就为正，而我们使用的每条路径上都是如此。于是该恒等式也可以解出得分，两个场互相决定。
 
-**Proof.** We show that both sides are affine in one posterior mean,
-$\hat{\mathbf{x}}_0 = \mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t = \mathbf{x}]$.
-Differentiating the path gives the conditional velocity
-$\dot{\mathbf{x}}_t = \dot{\alpha}_t \mathbf{x}_0 + \dot{\sigma}_t \boldsymbol{\epsilon}$,
-and $\boldsymbol{\epsilon} = (\mathbf{x} - \alpha_t \mathbf{x}_0)/\sigma_t$.
-Taking the posterior mean as in :eqref:`eq_mdl-marginal-velocity`,
+**证明。** 我们证明两边都是同一个后验均值
+$\hat{\mathbf{x}}_0 = \mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t = \mathbf{x}]$ 的仿射函数。对路径求导给出条件速度
+$\dot{\mathbf{x}}_t = \dot{\alpha}_t \mathbf{x}_0 + \dot{\sigma}_t \boldsymbol{\epsilon}$，
+且 $\boldsymbol{\epsilon} = (\mathbf{x} - \alpha_t \mathbf{x}_0)/\sigma_t$。
+如 :eqref:`eq_mdl-marginal-velocity` 那样取后验均值，
 
 $$
 \mathbf{u}_t(\mathbf{x})
@@ -335,10 +199,9 @@ $$
 + \left( \dot{\alpha}_t - \alpha_t\, \frac{\dot{\sigma}_t}{\sigma_t} \right) \hat{\mathbf{x}}_0.
 $$
 
-The marginal score is the posterior mean of the scores of the kernels, which
-is Tweedie's formula of the previous section. The kernel
-$\mathcal{N}(\alpha_t \mathbf{x}_0, \sigma_t^2 \mathbf{I})$ has score
-$(\alpha_t \mathbf{x}_0 - \mathbf{x})/\sigma_t^2$, so
+边缘得分是各核的得分的后验均值，即上一节的 Tweedie 公式。核
+$\mathcal{N}(\alpha_t \mathbf{x}_0, \sigma_t^2 \mathbf{I})$ 的得分为
+$(\alpha_t \mathbf{x}_0 - \mathbf{x})/\sigma_t^2$，所以
 
 $$
 \begin{aligned}
@@ -349,138 +212,79 @@ $$
 \end{aligned}
 $$
 
-Substituting this $\hat{\mathbf{x}}_0$ into the velocity and collecting the
-$\mathbf{x}$ and $\nabla \log p_t$ terms gives :eqref:`eq_mdl-score-velocity`.
-$\blacksquare$
+把这个 $\hat{\mathbf{x}}_0$ 代入速度并整理 $\mathbf{x}$ 与 $\nabla \log p_t$ 的项即得 :eqref:`eq_mdl-score-velocity`。$\blacksquare$
 
-Two special cases are worth writing out. On a variance-preserving path,
-$\alpha_t^2 + \sigma_t^2 = 1$, so
-$\sigma_t \dot{\sigma}_t = -\alpha_t \dot{\alpha}_t$ and the coefficient of
-the score collapses to $\dot{\alpha}_t/\alpha_t$:
-$\mathbf{u}_t(\mathbf{x}) = \frac{\dot{\alpha}_t}{\alpha_t}\big(\mathbf{x} + \nabla \log p_t(\mathbf{x})\big)$.
-For the variance-preserving SDE of the previous section,
-$\alpha_t = \exp\big(-\tfrac12 \int_0^t \beta(s)\, ds\big)$, so
-$\dot{\alpha}_t/\alpha_t = -\tfrac12 \beta(t)$ and the velocity is
-$-\tfrac12 \beta(t) \big(\mathbf{x} + \nabla \log p_t(\mathbf{x})\big)$.
-This is the probability-flow velocity
-$\mathbf{f} - \tfrac12 g^2 \nabla \log p_t$ (:numref:`sec_mdl-continuity-equation`)
-with $\mathbf{f} = -\tfrac12 \beta\, \mathbf{x}$
-and $g^2 = \beta$. On this path the flow-matching velocity and the
-probability-flow ODE are the same field on the same clock. The cosine path
-of the Gaussian example is variance-preserving too, so we can check the
-form on it: $\nabla \log p_t = -x/s_t^2$ gives
-$\frac{\dot\alpha_t}{\alpha_t}(1 - 1/s_t^2)\, x = \alpha_t \dot{\alpha}_t (s_0^2 - 1)\, x / s_t^2$,
-the stretching rate $\dot{s}_t/s_t$ found above.
+两个特例值得写出。在方差保持路径上，$\alpha_t^2 + \sigma_t^2 = 1$，于是
+$\sigma_t \dot{\sigma}_t = -\alpha_t \dot{\alpha}_t$，得分的系数坍缩为 $\dot{\alpha}_t/\alpha_t$：
+$\mathbf{u}_t(\mathbf{x}) = \frac{\dot{\alpha}_t}{\alpha_t}\big(\mathbf{x} + \nabla \log p_t(\mathbf{x})\big)$。
+对上一节的方差保持 SDE，
+$\alpha_t = \exp\big(-\tfrac12 \int_0^t \beta(s)\, ds\big)$，于是
+$\dot{\alpha}_t/\alpha_t = -\tfrac12 \beta(t)$，速度为
+$-\tfrac12 \beta(t) \big(\mathbf{x} + \nabla \log p_t(\mathbf{x})\big)$。
+这正是概率流速度
+$\mathbf{f} - \tfrac12 g^2 \nabla \log p_t$（:numref:`sec_mdl-continuity-equation`），其中 $\mathbf{f} = -\tfrac12 \beta\, \mathbf{x}$
+且 $g^2 = \beta$。在这条路径上，流匹配速度与概率流 ODE 在同一个时钟上是同一个场。高斯示例的余弦路径也是方差保持的，所以可以在它上面核对这个形式：$\nabla \log p_t = -x/s_t^2$ 给出
+$\frac{\dot\alpha_t}{\alpha_t}(1 - 1/s_t^2)\, x = \alpha_t \dot{\alpha}_t (s_0^2 - 1)\, x / s_t^2$，
+即上面求得的拉伸速率 $\dot{s}_t/s_t$。
 
-On the straight path $\alpha_t = 1 - t$, $\sigma_t = t$, which the rest of
-the section uses, the identity reads
-$\mathbf{u}_t(\mathbf{x}) = -\big(\mathbf{x} + t\, \nabla \log p_t(\mathbf{x})\big)/(1 - t)$.
+在本节其余部分使用的直线路径 $\alpha_t = 1 - t$、$\sigma_t = t$ 上，该恒等式读作
+$\mathbf{u}_t(\mathbf{x}) = -\big(\mathbf{x} + t\, \nabla \log p_t(\mathbf{x})\big)/(1 - t)$。
 
-The same posterior mean underlies the targets that networks are trained on in
-practice (:numref:`tab_mdl-score-noise-velocity`).
+同一个后验均值也是实践中网络被训练去预测的各目标的基础（:numref:`tab_mdl-score-noise-velocity`）。
 
-:Network targets on a Gaussian path. Each row gives the quantity a network predicts, the posterior mean it estimates, and its conversion from the score. The name $\mathbf{v}$-prediction comes from the literature; on the cosine path its target $\alpha_t\boldsymbol\epsilon - \sigma_t\mathbf{x}_0$ is $2/\pi$ times the velocity target.
+:高斯路径上网络的目标。每一行给出网络预测的量、它所估计的后验均值，以及它从得分换算的方式。$\mathbf{v}$-预测这个名字来自文献；在余弦路径上，它的目标 $\alpha_t\boldsymbol\epsilon - \sigma_t\mathbf{x}_0$ 是速度目标的 $2/\pi$ 倍。
 :label:`tab_mdl-score-noise-velocity`
 
-| Network predicts | Posterior mean | From the score $\mathbf{s} = \nabla \log p_t$ |
+| 网络预测 | 后验均值 | 从得分 $\mathbf{s} = \nabla \log p_t$ 换算 |
 | :-- | :-- | :-- |
-| score $\mathbf{s}_{\boldsymbol{\theta}}$ | $\nabla \log p_t(\mathbf{x})$ | $\mathbf{s}$ |
-| noise $\hat{\boldsymbol{\epsilon}}$ | $\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{x}_t = \mathbf{x}]$ | $-\sigma_t\, \mathbf{s}$ |
-| clean point $\hat{\mathbf{x}}_0$ | $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t = \mathbf{x}]$ | $(\mathbf{x} + \sigma_t^2\, \mathbf{s})/\alpha_t$ |
-| velocity $\mathbf{u}_{\boldsymbol{\theta}}$ | $\mathbb{E}[\dot{\mathbf{x}}_t \mid \mathbf{x}_t = \mathbf{x}]$ | the identity :eqref:`eq_mdl-score-velocity` |
-| $\mathbf{v}$-prediction $\hat{\mathbf{v}}$ | $\mathbb{E}[\alpha_t \boldsymbol{\epsilon} - \sigma_t \mathbf{x}_0 \mid \mathbf{x}_t = \mathbf{x}]$ | $-\tfrac{\sigma_t}{\alpha_t}\, \mathbf{x} - \sigma_t\, \tfrac{\alpha_t^2 + \sigma_t^2}{\alpha_t}\, \mathbf{s}$ |
+| 得分 $\mathbf{s}_{\boldsymbol{\theta}}$ | $\nabla \log p_t(\mathbf{x})$ | $\mathbf{s}$ |
+| 噪声 $\hat{\boldsymbol{\epsilon}}$ | $\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{x}_t = \mathbf{x}]$ | $-\sigma_t\, \mathbf{s}$ |
+| 干净点 $\hat{\mathbf{x}}_0$ | $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t = \mathbf{x}]$ | $(\mathbf{x} + \sigma_t^2\, \mathbf{s})/\alpha_t$ |
+| 速度 $\mathbf{u}_{\boldsymbol{\theta}}$ | $\mathbb{E}[\dot{\mathbf{x}}_t \mid \mathbf{x}_t = \mathbf{x}]$ | 恒等式 :eqref:`eq_mdl-score-velocity` |
+| $\mathbf{v}$-预测 $\hat{\mathbf{v}}$ | $\mathbb{E}[\alpha_t \boldsymbol{\epsilon} - \sigma_t \mathbf{x}_0 \mid \mathbf{x}_t = \mathbf{x}]$ | $-\tfrac{\sigma_t}{\alpha_t}\, \mathbf{x} - \sigma_t\, \tfrac{\alpha_t^2 + \sigma_t^2}{\alpha_t}\, \mathbf{s}$ |
 
-Each row is a $t$-dependent affine function of the same posterior mean, so a
-network trained on any row defines all of them. Which row is easiest to learn
-is a separate question, about the variance of the training targets at the two
-ends of the path (Exercise
-:exref:`ex_mdl-flow-matching-transport-target-conditioning`). A noise
-predictor is therefore also a velocity field: the samplers of this section
-apply to it after the conversion of
-:numref:`tab_mdl-score-noise-velocity`.
+每一行都是同一个后验均值的带 $t$ 依赖的仿射函数，所以在任何一行上训练出的网络都能定义所有行。哪一行最容易学是另一个问题，关乎路径两端训练目标的方差（练习
+:exref:`ex_mdl-flow-matching-transport-target-conditioning`）。因此一个噪声预测器同时也是一个速度场：本节的采样器经过
+:numref:`tab_mdl-score-noise-velocity` 的换算之后都适用于它。
 
-### Example: Two Points in One Dimension
+### 示例：一维中的两个点
 :label:`subsec_mdl-fm-two-point`
 
-Before choosing among paths we work one case to the end. For the two-point
-data set of the opening every object so far has a closed form, and the
-closed form shows the failure that :numref:`sec_mdl-rectified-flow`
-repairs. The data are $x_0 = \pm a$ with probability $\tfrac12$ each, with
-$a = 2$: the two modes of the chapter's running mixture with their width
-removed. The noise is $\epsilon \sim \mathcal{N}(0, 1)$, drawn
-independently of $x_0$. We take the Gaussian path with $\alpha_t = 1 - t$
-and $\sigma_t = t$, which joins each data point to its noise point by a
-straight line at constant speed: $x_t = (1 - t)\, x_0 + t\, \epsilon$, with
-velocity $\dot{x}_t = \epsilon - x_0$.
+在几条路径之间做选择之前，我们先把一个算到底。对开篇的两点数据集，前面出现的每个对象都有闭式，而闭式显示出 :numref:`sec_mdl-rectified-flow` 所要修复的那个失败。数据是 $x_0 = \pm a$，各以概率 $\tfrac12$，取 $a = 2$：这正是本章贯穿始终的混合的两个模态，只是去掉了宽度。噪声为 $\epsilon \sim \mathcal{N}(0, 1)$，与 $x_0$ 独立抽取。我们取 $\alpha_t = 1 - t$、$\sigma_t = t$ 的高斯路径，它把每个数据点与其噪声点用一条恒速直线相连：$x_t = (1 - t)\, x_0 + t\, \epsilon$，速度为 $\dot{x}_t = \epsilon - x_0$。
 
-Take the data point as the conditioning variable, $\mathbf{z} = x_0$. Given
-$x_0$, the position $x_t$ is $\mathcal{N}((1 - t)\, x_0, t^2)$, a positive
-density for $t > 0$, so the marginal-velocity proposition applies.
-Eliminating
-$\epsilon = (x - (1 - t)\, x_0)/t$ expresses the velocity as a function of
-the current position, $u_t(x \mid x_0) = (x - x_0)/t$. Run backward in time,
-the particle heads for its data point at the speed that arrives exactly at
-$t = 0$.
+取数据点为条件变量，$\mathbf{z} = x_0$。给定 $x_0$，位置 $x_t$ 是 $\mathcal{N}((1 - t)\, x_0, t^2)$，在 $t > 0$ 时为正密度，所以边缘速度命题适用。消去
+$\epsilon = (x - (1 - t)\, x_0)/t$ 把速度表达为当前位置的函数：$u_t(x \mid x_0) = (x - x_0)/t$。沿时间倒着运行时，粒子以恰好能在 $t = 0$ 时刻赶到的速度奔向它的数据点。
 
-To average this velocity we need the posterior of $x_0$ at a point $x$. The
-posterior odds of $+a$ against $-a$ at $x$ are the ratio of the two Gaussian
-densities. In the exponent the terms $x^2$ and $(1 - t)^2 a^2$ cancel and
-only the cross term survives, so the odds are
-$\exp\big(2 (1 - t)\, a x / t^2\big)$ and the posterior mean is
-$\mathbb{E}[x_0 \mid x_t = x] = a \tanh\big((1 - t)\, a x / t^2\big)$. The
-marginal velocity is therefore
+要对这个速度求平均，我们需要 $x_0$ 在点 $x$ 处的后验分布。$+a$ 对 $-a$ 在 $x$ 处的后验几率是两条高斯密度之比。指数中 $x^2$ 与 $(1 - t)^2 a^2$ 两项相消，只剩交叉项，所以几率为
+$\exp\big(2 (1 - t)\, a x / t^2\big)$，后验均值为
+$\mathbb{E}[x_0 \mid x_t = x] = a \tanh\big((1 - t)\, a x / t^2\big)$。因此边缘速度为
 
 $$
 u_t(x) = \frac{x - a \tanh\!\big(\frac{(1 - t)\, a x}{t^2}\big)}{t}.
 $$
 :eqlabel:`eq_mdl-two-point-velocity`
 
-Run backward in time, the cloud at $x$ heads for the average of the two
-targets, weighted by how plausible each is from $x$, at the speed that
-arrives on time. At $(t, x) = (0.5, 0.5)$ the velocity is $-2.86$; at
-$(0.7, -1)$ it is $0.97$.
-Three properties can be read off :eqref:`eq_mdl-two-point-velocity`, and
-:numref:`fig_mdl-dyn-two-point-flow` draws the first two.
+沿时间倒着运行时，$x$ 处的云团以恰好按时赶到的速度，奔向两个目标的加权平均，权重是从 $x$ 看各自的合理性。在 $(t, x) = (0.5, 0.5)$ 处速度为 $-2.86$；在
+$(0.7, -1)$ 处为 $0.97$。
+从 :eqref:`eq_mdl-two-point-velocity` 可以读出三条性质，
+:numref:`fig_mdl-dyn-two-point-flow` 画出了前两条。
 
-* **At $t = 1$ the field is $u_1(x) = x$.** The noise sample carries no
-  information about its target, so the posterior mean is the data mean $0$.
-  One Euler step from $t = 1$ to $t = 0$, $x \mapsto x - u_1(x)$, sends
-  *every* sample to $0$. This holds for any data under independent pairing:
-  $\mathbf{u}_1(\mathbf{x}) = \mathbb{E}[\boldsymbol{\epsilon} - \mathbf{x}_0 \mid \boldsymbol{\epsilon} = \mathbf{x}] = \mathbf{x} - \mathbb{E}[\mathbf{x}_0]$,
-  so one step of the exact field lands on the data mean.
-* **The origin first attracts, then repels.** As $t$ falls, a sampler moves
-  against $u_t$, so a positive slope at the origin pulls particles toward
-  it and a negative slope pushes them away. The slope is
-  $\partial_x u_t(0) = \big(1 - (1 - t)\, a^2/t^2\big)/t$: $+0.56$ at
-  $t = 0.9$, zero at $t^* = 2\sqrt{2} - 2 \approx 0.83$ (the root of
-  $(1 - t)\, a^2 = t^2$), $-0.31$ at $t = 0.8$ and $-14$ at $t = 0.5$.
-  Particles near $0$ drift toward $0$ until $t$ falls to $t^*$ and leave for
-  a mode only later, so the flow chooses a mode late. Far from the origin the
-  $\tanh$ saturates and $u_t \approx (x \mp a)/t$, the conditional velocity
-  itself.
-* **The floor is collected near the noise.** The target $\epsilon - x_0$ has
-  mean square $a^2 + 1 = 5$. Of this,
+* **在 $t = 1$ 处场为 $u_1(x) = x$。** 噪声样本不携带关于其目标的任何信息，所以后验均值是数据均值 $0$。从 $t = 1$ 到 $t = 0$ 的一步欧拉法，$x \mapsto x - u_1(x)$，把*每个*样本都送到 $0$。这对独立配对下的任何数据都成立：
+  $\mathbf{u}_1(\mathbf{x}) = \mathbb{E}[\boldsymbol{\epsilon} - \mathbf{x}_0 \mid \boldsymbol{\epsilon} = \mathbf{x}] = \mathbf{x} - \mathbb{E}[\mathbf{x}_0]$，
+  所以精确场的一步就落在数据均值上。
+* **原点先吸引，后排斥。** $t$ 下降时，采样器逆着 $u_t$ 运动，所以原点处的正斜率把粒子拉向它，负斜率把粒子推开。斜率为
+  $\partial_x u_t(0) = \big(1 - (1 - t)\, a^2/t^2\big)/t$：在
+  $t = 0.9$ 为 $+0.56$，在 $t^* = 2\sqrt{2} - 2 \approx 0.83$ 处为零（$(1 - t)\, a^2 = t^2$ 的根），在 $t = 0.8$ 为 $-0.31$，在 $t = 0.5$ 为 $-14$。靠近 $0$ 的粒子朝 $0$ 漂移，直到 $t$ 降到 $t^*$，之后才离开去往一个模态，所以流很晚才选定模态。远离原点处 $\tanh$ 饱和，$u_t \approx (x \mp a)/t$，即条件速度本身。
+* **地板几乎全在噪声端收集。** 目标 $\epsilon - x_0$ 的均方为 $a^2 + 1 = 5$。其中
   $C = \mathbb{E}_t \mathbb{E}_x \textrm{Var}(x_0 \mid x_t)/t^2 \approx 2.0$
-  is floor, with
-  $\textrm{Var}(x_0 \mid x_t = x) = a^2 \operatorname{sech}^2\big((1 - t)\, a x/t^2\big)$,
-  and the remaining $3.0$ is the mean square of the marginal velocity.
-  Nearly all of $C$ comes from $t > 0.5$, where the two blobs overlap and a
-  position does not tell which point its particle is bound for. Below
-  $t = 0.4$ it does, and only about a thousandth of the floor is collected
-  there, although the conditional velocity $(x - x_0)/t$ grows without bound
-  (Exercise :exref:`ex_mdl-flow-matching-transport-late-decisions`).
+  是地板，其中
+  $\textrm{Var}(x_0 \mid x_t = x) = a^2 \operatorname{sech}^2\big((1 - t)\, a x/t^2\big)$，
+  其余的 $3.0$ 是边缘速度的均方。几乎全部 $C$ 来自 $t > 0.5$，那里两条团块重叠，一个位置看不出它的粒子要去哪个点。$t < 0.4$ 以下就能看出了，那里只收集到约千分之一的地板，尽管条件速度 $(x - x_0)/t$ 无界增长（练习 :exref:`ex_mdl-flow-matching-transport-late-decisions`）。
 
-![Two data points at $\pm 2$ and standard Gaussian noise with independent pairing; sampling runs from the noise at $t=1$ (right) to the data at $t=0$ (left). (a) Trajectories of the exact marginal flow over the one-standard-deviation bands of the two conditional blobs: until $t$ falls to $t^*=0.83$ every trajectory moves toward $0$, and those that start near $0$ leave for a mode only below $t\approx 0.6$. (b) The velocity $u_t(x)$ is $x$ at $t=1$, its slope at the origin turns negative and steep as $t$ falls, and it tends to $(x\mp 2)/t$ away from the origin.](../img/mdl-dyn-two-point-flow.svg)
+![两个数据点位于 $\pm 2$，标准高斯噪声配以独立配对；采样从 $t=1$ 的噪声（右）运行到 $t=0$ 的数据（左）。(a) 精确边缘流的轨迹叠加在两条条件团块的各一个标准差带之上：在 $t$ 降到 $t^*=0.83$ 之前，每条轨迹都朝 $0$ 移动，而从 $0$ 附近出发的轨迹只在 $t\approx 0.6$ 以下才离开去往某个模态。(b) 速度 $u_t(x)$ 在 $t=1$ 时为 $x$，随 $t$ 下降其在原点处的斜率变负变陡，并在远离原点处趋于 $(x\mp 2)/t$。](../img/mdl-dyn-two-point-flow.svg)
 :label:`fig_mdl-dyn-two-point-flow`
 
-The cell takes the slope at the origin by a finite difference at the three
-times of the second property. It then puts the first property to the test,
-and asks what more steps would do. It integrates the exact field from
-$t = 1$ to $t = 0$ with $1$, $2$, $4$ and $8$ equal Euler steps, starting
-from the whole noise law, and prints how much of the mass lands within $0.1$
-of a data point, together with the mean of $|x|$ at the end. The noise law is
-a fine grid of starting points weighted by the Gaussian density, so nothing
-in the output is random.
+代码单元在三个时刻用有限差分取原点处的斜率。接着它检验第一条性质，并追问更多的步会有什么效果。它把精确场从 $t = 1$ 到 $t = 0$ 分别用 $1$、$2$、$4$ 和 $8$ 个等长欧拉步积分，从整个噪声分布出发，并打印有多少质量落在离数据点 $0.1$ 之内，以及结束时 $|x|$ 的均值。噪声分布是按高斯密度加权的细网格出发点，所以输出中没有任何随机的东西。
 
 ```{.python .input #mdl-flow-matching-transport-example-two-points-in-one-dimension}
 a = 2.0                                       # data at -a and +a, noise N(0, 1)
@@ -501,31 +305,18 @@ for K in (1, 2, 4, 8):                        # K equal Euler steps from t = 1 t
           f'mean |x| {w @ abs(x):.2f}')
 ```
 
-The slopes are those of the formula. After one Euler step no mass at all
-lies near a data point, and the mean of $|x|$ is $0$: every sample sits on
-the data mean. So the wish of the opening fails at its first test. Every
-conditional path is straight, yet the marginal flow is curved, and the one
-long step we hoped to take collapses every sample onto the mean.
+斜率与公式一致。一步欧拉之后，数据点附近完全没有质量，$|x|$ 的均值为 $0$：每个样本都落在数据均值上。开篇的愿望在第一次检验就失败了。每条条件路径都是直的，然而边缘流是弯的，而我们希望迈出的那一个大步把每个样本都坍缩到了均值上。
 
-More steps repair the damage quickly. Two bring a little over a third of the
-mass to a data point, four all but about one percent of it, and eight
-practically all. So few suffice because the last step of any grid lands on
-the posterior mean $a \tanh(\cdot)$, which is $\pm a$ wherever the earlier
-steps have moved a particle far enough from the origin (Exercise
-:exref:`ex_mdl-flow-matching-transport-late-decisions`). But steps are what
-we set out to save. How to pair noise with data so that the flow comes out
-straight, and one step is enough, is the subject of
-:numref:`sec_mdl-rectified-flow`.
+更多的步数很快修复了损伤。两步把略多于三分之一的 mass 送到数据点，四步除约百分之一外全都到位，八步实际上全部到位。之所以这么少就够了，是因为网格的最后一步落在后验均值 $a \tanh(\cdot)$ 上——只要前面的步把粒子挪得离原点足够远，它就等于 $\pm a$（练习
+:exref:`ex_mdl-flow-matching-transport-late-decisions`）。可我们要省的恰恰是步数。如何为噪声与数据配对，才能让流变直、一步就够，是
+:numref:`sec_mdl-rectified-flow` 的主题。
 
-## Rectified Flow
+## 整流流
 :label:`sec_mdl-rectified-flow`
 
-### Straight Paths and Their Crossings
+### 直线路径与它们的交叉
 
-The two-point example used straight conditional paths. In $d$ dimensions the
-same construction pairs a data sample $\mathbf{x}_0$ with a noise sample
-$\boldsymbol{\epsilon}$, drawn independently, and joins them by a straight
-line traversed at constant speed:
+两点示例使用的是直的条件路径。在 $d$ 维中，同样的构造把一个数据样本 $\mathbf{x}_0$ 与一个独立抽取的噪声样本 $\boldsymbol{\epsilon}$ 配对，并用一条恒速走过的直线段连接它们：
 
 $$
 \mathbf{x}_t = (1 - t)\, \mathbf{x}_0 + t\, \boldsymbol{\epsilon},
@@ -535,8 +326,8 @@ $$
 $$
 :eqlabel:`eq_mdl-rf-path`
 
-The conditional velocity does not depend on $t$, and the CFM loss
-:eqref:`eq_mdl-cfm-loss` becomes the **rectified flow** objective
+条件速度不依赖 $t$，而 CFM 损失
+:eqref:`eq_mdl-cfm-loss` 变成**整流流**（rectified flow）目标
 :cite:`Liu.Gong.Liu.2022,Lipman.Chen.BenHamu.ea.2022`
 
 $$
@@ -549,66 +340,31 @@ $$
 $$
 :eqlabel:`eq_mdl-rf-loss`
 
-Training draws data and noise, interpolates between them, and regresses on
-the difference. That is the whole algorithm. Its name looks ahead:
-*rectified* means straightened, and straight is what the flow becomes once
-the pairing has been repaired. The flow of independent pairs, as we just
-saw, is not.
+训练时抽取数据与噪声，在两者之间插值，并对差值做回归。这就是全部算法。它的名字在展望未来：*rectified* 意为拉直，而一旦配对被修复，流就变直了。我们刚看到，独立配对的流并不直。
 
-One technical point has to be settled. With Gaussian noise we could
-condition on $\mathbf{x}_0$ alone, as in the two-point example, and the
-marginal-velocity proposition would apply. Conditioning on the pair is what
-lets us change the pairing later, but given the pair, a point sliding along
-a line has no density, so the proposition does not apply as stated. Its
-conclusion still holds, by the same computation applied to the expectation
-$\mathbb{E}\,\varphi(\mathbf{x}_t)$ of a smooth test function $\varphi$
-(Exercise :exref:`ex_mdl-flow-matching-transport-reflow-fixed-points`).
+有一个技术要点需要交代。对于高斯噪声，我们可以像两点示例那样只对 $\mathbf{x}_0$ 条件化，边缘速度命题即可适用。对整对配对条件化正是日后可以更换配对的原因，但给定整对之后，沿直线滑动的一个点没有密度，所以命题按原陈述不再适用。它的结论仍然成立，只需把同样的计算用于光滑测试函数 $\varphi$ 的期望
+$\mathbb{E}\,\varphi(\mathbf{x}_t)$
+（练习 :exref:`ex_mdl-flow-matching-transport-reflow-fixed-points`）。
 
-Why does the flow bend? Two segments that cross at $(\mathbf{x}, t)$ feed
-the posterior mean :eqref:`eq_mdl-marginal-velocity` two different
-directions (:numref:`fig_mdl-dyn-fm-paths`). A function has one value at
-each point, so the field averages them. An ODE whose field is Lipschitz in
-$\mathbf{x}$ has exactly one trajectory through each point
-(:numref:`sec_mdl-ode-existence-uniqueness`), so two trajectories of the
-learned flow can never meet. Where the segments cross, the trajectories bend
-away from each other instead.
+流为什么会弯？两条在 $(\mathbf{x}, t)$ 处交叉的线段给后验均值 :eqref:`eq_mdl-marginal-velocity` 送来两个不同的方向（:numref:`fig_mdl-dyn-fm-paths`）。函数在每个点只有一个值，所以场把它们平均。一个在 $\mathbf{x}$ 中 Lipschitz 的场所对应的 ODE，过每个点恰有一条轨迹
+（:numref:`sec_mdl-ode-existence-uniqueness`），所以学得的流的两条轨迹永远不能相遇。线段交叉之处，轨迹只能彼此弯开。
 
-![Three data–noise pairs in one dimension joined by straight segments (dashed), two pairs of which cross (×). Where segments cross, the marginal velocity averages their directions, so the trajectories of its flow (solid), run from the noise at $t = 1$ to the data at $t = 0$, bend and never meet. Each trajectory ends on a different data point than its own segment, and the trajectories arrive in the order in which they started.](../img/mdl-dyn-fm-paths.svg)
+![一维中三个数据–噪声对由直线段（虚线）连接，其中两对交叉（×）。线段交叉处，边缘速度对它们的方向取平均，所以其流（实线）的轨迹从 $t = 1$ 的噪声运行到 $t = 0$ 的数据时弯折且永不相遇。每条轨迹结束在与自己线段不同的数据点上，且轨迹按出发的先后次序到达。](../img/mdl-dyn-fm-paths.svg)
 :label:`fig_mdl-dyn-fm-paths`
 
-The goal is a field whose trajectories are straight lines traversed at
-constant speed. Such a field is constant along each trajectory, so one Euler
-step of any length is exact. The independent pairing is far from this limit.
-The loss is minimized by the right field and the pieces are as straight as
-pieces can be, so the one thing left to change is which noise point is
-joined to which data point.
+我们的目标是这样一个场：它的轨迹是恒速走过的直线。这样的场沿每条轨迹为常数，所以任意长度的一步欧拉法都是精确的。独立配对离这个极限很远。损失已被正确的场最小化，各线段也已直到了线段所能直的程度，于是唯一还能改的就是哪个噪声点连到哪个数据点。
 
-### Example: Two Moons
+### 示例：两个月亮
 
-The two points had a formula, and the formula said that one step fails. How
-many steps does a trained network need, on data that have no formula? We
-take the two moons, two interleaved crescents in the plane, train a small
-network on them, and count. To count we need a score for samples, and we use
-the **squared energy distance** :cite:`Szekely.Rizzo.2013` between laws $P$
-and $Q$ with finite first moments,
+两个点有公式，而公式说一步会失败。在没有公式的数据上，训练出的网络需要多少步？我们取两个月亮——平面上两个交错的月牙形——在其上训练一个小网络，然后数步数。要数就需要给样本打分，我们使用一阶矩有限的分布 $P$ 与 $Q$ 之间的**平方能量距离**（squared energy distance）:cite:`Szekely.Rizzo.2013`，
 
 $$
 \mathcal{E}^2(P, Q) = 2\, \mathbb{E}\|X - Y\| - \mathbb{E}\|X - X'\| - \mathbb{E}\|Y - Y'\|,
 $$
 
-where $X, X' \sim P$ and $Y, Y' \sim Q$ are independent. It compares the
-mean distance between a point of $P$ and a point of $Q$ with the mean
-distances within each law. Székely and Rizzo call this expression itself
-the energy distance; we call it squared because its square root is the
-metric. It is a squared MMD (:numref:`sec_mdl-ipm-mmd`), and it is zero only
-if $P = Q$. We estimate it from two samples by the unbiased U-statistic, and
-every score quoted below is this squared distance.
+其中 $X, X' \sim P$ 与 $Y, Y' \sim Q$ 独立。它比较 $P$ 的一点与 $Q$ 的一点的平均距离与各自分布内部的平均距离。Székely 与 Rizzo 把这个表达式本身叫作能量距离；我们称之为平方的，是因为它的平方根才是度量。它是一个平方 MMD（:numref:`sec_mdl-ipm-mmd`），且只在 $P = Q$ 时为零。我们用无偏 U 统计量从两个样本估计它，下文引用的每个分数都是这个平方距离。
 
-The cell builds the data, standardized to zero mean and unit variance per
-coordinate, a held-out sample of $2{,}048$ points, and one noise array
-`z_eval` that every later comparison reuses. It then scores two references
-against the held-out sample: a fresh sample of the data, and a point mass at
-the data mean, which is what one Euler step of the exact field produces.
+代码单元构建数据——按坐标标准化为零均值单位方差——一个 $2{,}048$ 点的留出样本，以及一个每次比较都复用的噪声数组 `z_eval`。然后它对留出样本给两个参照打分：一个新抽的数据样本，以及数据均值处的点质量——后者正是精确场一步欧拉所能产生的。
 
 ```{.python .input #score-matching-diffusion-flow-two-moons}
 def two_moons(n, rng, noise=0.07):
@@ -636,16 +392,9 @@ print(f'point mass at the data mean vs held-out: '
       f'{energy_distance(np.zeros((2048, 2)), held_out):.3f}')
 ```
 
-Two samples of the same law score within a few thousandths of zero, which
-is the resolution of the metric at this sample size. The point mass scores
-about $0.9$.
+同一分布的两个样本的分数在零附近几个千分之内，这是该度量在这个样本量下的分辨率。点质量的分数约为 $0.9$。
 
-The model is a small tanh network that takes $(\mathbf{x}, t)$ and returns a
-velocity; `field` evaluates it. The function `train_rf` takes a sampler of
-pairs, so that we can change the pairing later. It returns the network
-together with its loss averaged over the last $500$ batches, because single
-batches scatter, and over the two coordinates, so the printed value is
-$\mathcal{L}_{\mathrm{RF}}/2$.
+模型是一个小型的 tanh 网络，输入 $(\mathbf{x}, t)$，输出一个速度；`field` 对它求值。函数 `train_rf` 接受一个配对采样器，以便日后更换配对。它返回网络以及最后 $500$ 批损失的平均值——单批会散——并且按两个坐标平均，所以打印的值是 $\mathcal{L}_{\mathrm{RF}}/2$。
 
 ```{.python .input #score-matching-diffusion-flow-cfm-train}
 #@tab mxnet
@@ -793,19 +542,8 @@ def train_rf(sample_pairs, steps=10000, batch=2048, tail=500):
     return params, float(losses[-tail:].mean())
 ```
 
-The first run pairs noise and data independently. By the CFM theorem its
-loss cannot reach zero, and where it stops measures how much the segments
-cross. The floor $C$ is the conditional variance of
-$\boldsymbol{\epsilon} - \mathbf{x}_0$ given $\mathbf{x}_t$, averaged over
-$t$. Can we know it before we train? For a finite data set we can, without
-any network. Given $\mathbf{x}_t$, the posterior of $\mathbf{x}_0$ puts on
-each training point $\mathbf{x}_0'$ a weight proportional to
-$\exp\big(-\|\mathbf{x}_t - (1 - t)\, \mathbf{x}_0'\|^2 / 2t^2\big)$. The
-target is $\boldsymbol{\epsilon} - \mathbf{x}_0 = (\mathbf{x}_t - \mathbf{x}_0)/t$,
-so its conditional variance is the posterior variance of $\mathbf{x}_0$
-divided by $t^2$. The function `pairing_floor` averages this quantity over
-$4{,}000$ draws of $(t, \mathbf{x}_0, \boldsymbol{\epsilon})$ and halves it,
-because `train_rf` reports its loss per coordinate.
+第一次运行让噪声与数据独立配对。由 CFM 定理，其损失到不了零，它停在哪里就衡量了线段交叉的程度。地板 $C$ 是给定 $\mathbf{x}_t$ 时 $\boldsymbol{\epsilon} - \mathbf{x}_0$ 的条件方差对 $t$ 的平均。训练之前能知道它吗？对有限数据集能，而且不需要任何网络。给定 $\mathbf{x}_t$，$\mathbf{x}_0$ 的后验在每个训练点 $\mathbf{x}_0'$ 上放置的权重正比于
+$\exp\big(-\|\mathbf{x}_t - (1 - t)\, \mathbf{x}_0'\|^2 / 2t^2\big)$。目标是 $\boldsymbol{\epsilon} - \mathbf{x}_0 = (\mathbf{x}_t - \mathbf{x}_0)/t$，所以它的条件方差是 $\mathbf{x}_0$ 的后验方差除以 $t^2$。函数 `pairing_floor` 把这个量对 $4{,}000$ 次 $(t, \mathbf{x}_0, \boldsymbol{\epsilon})$ 抽取取平均再减半，因为 `train_rf` 报告的损失是按坐标的。
 
 ```{.python .input #mdl-flow-matching-transport-example-two-moons-2}
 def pairing_floor(data, rng, m=4000, chunk=500):
@@ -827,10 +565,7 @@ def pairing_floor(data, rng, m=4000, chunk=500):
 print(f'floor of the independent pairing, per coordinate: {pairing_floor(moons, rng):.2f}')
 ```
 
-The floor is about $1.37$ per coordinate, and the estimate moves in the
-second decimal from one draw to the next. A perfect network would stop there.
-Ours has two hidden layers of $256$ units and $10{,}000$ steps of $2{,}048$
-pairs each to get close.
+地板约为每坐标 $1.37$，且估计值在第二位小数上随抽取而动。一个完美的网络会停在那里。我们的网络有两个 $256$ 单元的隐层和 $10{,}000$ 步、每步 $2{,}048$ 个配对，用来接近它。
 
 ```{.python .input #mdl-flow-matching-transport-example-two-moons-1}
 #@tab mxnet
@@ -875,23 +610,12 @@ net, plateau = train_rf(independent_pairs)
 print(f'CFM loss, mean of the last 500 batches: {plateau:.2f}')
 ```
 
-The loss settles at about $1.4$ per coordinate, within a few hundredths of
-the floor. A loss of $1.4$ therefore does not mean a poor fit. Almost all of
-it is the disagreement of crossing segments, which no network can remove. By
-the CFM theorem only the excess over the floor is error of the field.
+损失停在每坐标约 $1.4$，离地板只差百分之几。所以 $1.4$ 的损失并不意味着拟合得差。其中几乎全部是交叉线段的分歧，任何网络都无法消除。由 CFM 定理，只有超出地板的部分才是场的误差。
 
-Those few hundredths are not as small as they look, though. The target has
-mean square $2$ per coordinate, one each from the noise and the standardized
-data, and $1.37$ of it is floor. The field itself therefore has a mean
-square of only about $0.6$, and its error is a few percent of that. We
-shall meet this error again in the samples.
+不过那百分之几并不像看起来那么小。目标的均方是每坐标 $2$，噪声与标准化数据各贡献一，而其中 $1.37$ 是地板。因此场本身的均方只有约 $0.6$，其误差是它的百分之几。在样本中我们还会再见到这个误差。
 
-Sampling integrates $\dot{\mathbf{x}} = \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$
-from $t = 1$ down to $0$ with Euler's method
-(:numref:`sec_mdl-euler-runge-kutta`): $K$ steps of length $1/K$, each of
-which subtracts $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)/K$ at
-$t = 1, 1 - 1/K, \ldots, 1/K$. The function `euler_path` returns the whole
-trajectory, of shape `(steps + 1, n, 2)`; its last row is the sample.
+采样是用欧拉法（:numref:`sec_mdl-euler-runge-kutta`）把 $\dot{\mathbf{x}} = \mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ 从 $t = 1$ 积分到 $0$：$K$ 步，每步长 $1/K$，在
+$t = 1, 1 - 1/K, \ldots, 1/K$ 处各减去 $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)/K$。函数 `euler_path` 返回整条轨迹，形状为 `(steps + 1, n, 2)`；其最后一行就是样本。
 
 ```{.python .input #score-matching-diffusion-flow-cfm-sample}
 #@tab mxnet
@@ -941,12 +665,7 @@ def euler_path(params, z, steps):
     return np.concatenate([np.asarray(q1)[None], np.asarray(path)])
 ```
 
-One step of the exact field would give the point mass that scored $0.9$. For
-the trained field, the cell integrates the noise array `z_eval` with
-$K = 1, 2, 4, \ldots, 64$ steps and plots the squared energy distance to the
-held-out data on log–log axes. The estimate is unbiased, so at the
-resolution of the metric it can turn negative; the plot clips it at
-$10^{-3}$.
+精确场的一步会给出分数 $0.9$ 的点质量。对训练出的场，代码单元用 $K = 1, 2, 4, \ldots, 64$ 步积分噪声数组 `z_eval`，并在对数–对数坐标上画出到留出数据的平方能量距离。估计是无偏的，所以在度量的分辨率下它可能为负；绘图把它截断在 $10^{-3}$。
 
 ```{.python .input #score-matching-diffusion-flow-steps-quality}
 steps_list = [1, 2, 4, 8, 16, 32, 64]
@@ -956,20 +675,9 @@ d2l.plot(steps_list, np.maximum(eds, 1e-3), 'Euler steps',
          'squared energy distance', xscale='log', yscale='log')
 ```
 
-One step scores $0.7$ to $0.75$, the same order as the point mass at the
-mean ($0.9$): the network has learned, imperfectly, the collapse that the
-exact field performs at $t = 1$. Two steps score $0.16$ to $0.19$, four $0.03$
-to $0.04$, eight about $0.01$ or less, and from sixteen steps on the score stays
-within a few thousandths of zero. The decline is Euler's discretization
-error. What remains is the error of the trained field, and it is as small as
-the metric can resolve with $2{,}048$ points. More steps help, as they should
-for a field fitted without a solver; the field trained through ten Euler
-steps in :numref:`sec_mdl-neural-odes` got worse when its steps were
-refined.
+一步的分数为 $0.7$ 到 $0.75$，与均值处的点质量（$0.9$）同一量级：网络不完美地学会了精确场在 $t = 1$ 处施行的坍缩。两步为 $0.16$ 到 $0.19$，四步 $0.03$ 到 $0.04$，八步约 $0.01$ 或更少，从十六步起分数停留在零附近几个千分之内。这个下降是欧拉法的离散化误差。剩下的是训练场的误差，它小到了度量在 $2{,}048$ 个点上能分辨的极限。步数越多越好，正如对一个不用求解器拟合的场所应当的那样；而 :numref:`sec_mdl-neural-odes` 中通过十步欧拉训练的场在其步数变细时反而变差了。
 
-A score is one number, and it is worth looking at what it summarizes. The
-next cell draws the samples of $1$, $2$, $8$ and $32$ steps, and beside them
-the held-out data.
+分数只是一个数字，值得看看它概括了什么。下一个单元画出 $1$、$2$、$8$ 和 $32$ 步的样本，旁边是留出数据。
 
 ```{.python .input #score-matching-diffusion-flow-cfm-panels}
 panels = [(f'{K} Euler step(s)', euler_path(net, z_eval, K)[-1]) for K in (1, 2, 8, 32)]
@@ -979,71 +687,35 @@ for ax, (title, s) in zip(axes, panels + [('held-out data', held_out)]):
              xlim=(-2.5, 2.5), ylim=(-2.5, 2.5), axes=ax)
 ```
 
-One step gives a blob around the mean and two a slanted band. Eight steps
-spread the cloud into two crescents, with many points still strewn between
-them. Thirty-two steps clear most of these and draw two separate moons, like
-the data in the last panel. Set them beside the data, though, and they are
-a little thicker, with a few points left in the gaps. More steps do not
-remove them, so these flaws belong to the field and not to the solver:
-they are what the few hundredths between the loss and its floor look like.
+一步给出一团围绕均值的云，两步给出一条斜带。八步把云摊成两个月牙，之间仍散布着许多点。三十二步清掉了其中大部分，画出两个分开的月亮，像最后一幅的数据。但把它们放在数据旁边，它们略显厚重，缝隙里还留着几个点。更多的步也消不掉它们，所以这些瑕疵属于场而不属于求解器：它们就是损失与地板之间那百分之几的样子。
 
-The score hardly registers these flaws. It compares mean distances between
-points, so it reports where the mass lies long before it reports how sharp
-the edges are, and a score at the resolution of the metric does not certify
-samples as sharp as the data. What more steps do remove is the solver's
-error, and by the score that takes sixteen to thirty-two network calls per
-sample. This is the cost of the curvature that the independent pairing
-builds into the flow.
+分数几乎察觉不到这些瑕疵。它比较点与点之间的平均距离，所以它早就报告质量在哪里，却很晚才报告边缘有多锋利；分数达到度量分辨率并不能保证样本像数据一样锋利。更多的步确实能消除的是求解器的误差，按分数算，这需要每个样本十六到三十二次网络调用。这就是独立配对在流中建造的弯曲的代价。
 
 ### Reflow
 :label:`subsec_mdl-reflow`
 
-The independent pairing is what bends the flow, and the trained model
-supplies a better one. Run its ODE from fresh noise and pair each noise
-point $\boldsymbol{\epsilon}$ with the endpoint
-$\hat{\mathbf{x}}_0(\boldsymbol{\epsilon})$ at which it arrives.
-Trajectories of one flow never cross, so these pairs cross far less than
-independent ones. Retraining the same architecture on the new pairs is
-called **reflow** :cite:`Liu.Gong.Liu.2022`.
+独立配对是让流弯曲的原因，而训练出的模型能提供一个更好的配对。从新噪声运行它的 ODE，把每个噪声点 $\boldsymbol{\epsilon}$ 与它到达的端点
+$\hat{\mathbf{x}}_0(\boldsymbol{\epsilon})$ 配对。一个流的轨迹从不交叉，所以这些配对比独立配对交叉得少得多。在新配对上重新训练同一架构，称为 **reflow** :cite:`Liu.Gong.Liu.2022`。
 
-Does re-pairing do any harm? It could spoil the endpoint laws, or pair
-points that lie farther apart than before. It does neither. How far a
-pairing moves its points is measured by its *transport cost*
-$\mathbb{E}\, c(\mathbf{x}_1 - \mathbf{x}_0)$, the mean over the pairs of a
-convex function $c$ of the displacement, such as its squared length. In the
-statement capitals denote random paths: $\mathbf{X}_t$ is the straight
-segment of a pair, and $\mathbf{Z}_t$ the trajectory of the flow that starts
-from the same noise point.
+重新配对会有什么坏处吗？它可能破坏端点分布，或把相距更远的点配成一对。两者都没有。一个配对把它的点搬多远，用它的*传输代价*
+$\mathbb{E}\, c(\mathbf{x}_1 - \mathbf{x}_0)$ 来衡量，即位移的凸函数 $c$（如位移的平方长度）在配对上的平均。在下面的陈述中，大写字母表示随机路径：$\mathbf{X}_t$ 是一对的直线段，$\mathbf{Z}_t$ 是从同一噪声点出发的流的轨迹。
 
-**Proposition (reflow keeps the marginals and lowers the transport cost).**
-*Let the pair $(\mathbf{X}_0, \mathbf{X}_1)$ of a data point and a noise point have finite second moments, let $\mathbf{X}_t = (1 - t) \mathbf{X}_0 + t \mathbf{X}_1$,
-let $\mathbf{u}_t$ be the marginal velocity of this straight path, and let
-$\mathbf{Z}_t$ solve $\dot{\mathbf{Z}}_t = \mathbf{u}_t(\mathbf{Z}_t)$ backward in time from the noise end,
-$\mathbf{Z}_1 = \mathbf{X}_1$. Assume that
-$\mathbf{X}_t$ has a positive density for every $t > 0$ and that $\mathbf{u}_t$ is
-continuously differentiable and Lipschitz in $\mathbf{x}$ with a constant
-independent of $t$, so that this flow exists. Then
-(i) $\mathbf{Z}_t$ has the law of $\mathbf{X}_t$ for every $t$, in particular $\mathbf{Z}_0 \sim p_0$;
-(ii) for every convex function $c$,*
+**命题（reflow 保持边缘分布并降低传输代价）。**
+*设数据点与噪声点的对 $(\mathbf{X}_0, \mathbf{X}_1)$ 有有限二阶矩，设 $\mathbf{X}_t = (1 - t) \mathbf{X}_0 + t \mathbf{X}_1$，
+设 $\mathbf{u}_t$ 为这条直线路径的边缘速度，并设 $\mathbf{Z}_t$ 从噪声端
+$\mathbf{Z}_1 = \mathbf{X}_1$ 出发沿时间倒着解 $\dot{\mathbf{Z}}_t = \mathbf{u}_t(\mathbf{Z}_t)$。设
+$\mathbf{X}_t$ 对每个 $t > 0$ 有正密度，且 $\mathbf{u}_t$ 在 $\mathbf{x}$ 中连续可微且 Lipschitz、常数与 $t$ 无关，从而这个流存在。则
+(i) 对每个 $t$，$\mathbf{Z}_t$ 的分布与 $\mathbf{X}_t$ 相同，特别地 $\mathbf{Z}_0 \sim p_0$；
+(ii) 对每个凸函数 $c$，*
 
 $$
 \mathbb{E}\, c(\mathbf{Z}_1 - \mathbf{Z}_0) \;\le\; \mathbb{E}\, c(\mathbf{X}_1 - \mathbf{X}_0).
 $$
 :eqlabel:`eq_mdl-reflow-cost`
 
-**Proof.** (i) The law of $\mathbf{X}_t$ satisfies the continuity equation with
-$\mathbf{u}_t$, by the marginal-velocity proposition with
-$\mathbf{z} = (\mathbf{X}_0, \mathbf{X}_1)$ in the weak form that covers point masses
-(Exercise :exref:`ex_mdl-flow-matching-transport-reflow-fixed-points`). The law of
-$\mathbf{Z}_t$ satisfies it too, because $\mathbf{Z}_t$ moves with the field $\mathbf{u}_t$.
-Both equal $p_1$ at $t = 1$, and two solutions of the continuity equation
-with such a field that agree at one time agree at every time. This
-uniqueness is the one step we do not prove in full:
-:numref:`sec_mdl-probability-flow-ode` gave the argument for smooth positive
-densities, where along each trajectory both log-densities change at the rate
-$-\nabla \cdot \mathbf{u}_t$, and we use it here without redoing it in the
-weak form. (ii) Write the displacement as a time integral and apply Jensen's
-inequality twice:
+**证明。** (i) 由以 $\mathbf{z} = (\mathbf{X}_0, \mathbf{X}_1)$ 代入的边缘速度命题（取覆盖点质量的弱形式），$\mathbf{X}_t$ 的分布与 $\mathbf{u}_t$ 一起满足连续性方程。$\mathbf{Z}_t$ 的分布也满足它，因为 $\mathbf{Z}_t$ 随场 $\mathbf{u}_t$ 运动。两者在 $t = 1$ 时都等于 $p_1$，而同一个场下在某一时刻相符的两个连续性方程的解在每个时刻都相符。这个唯一性是我们没有完整证明的一步：
+:numref:`sec_mdl-probability-flow-ode` 对光滑正密度给出了论证——沿每条轨迹两个对数密度都以速率
+$-\nabla \cdot \mathbf{u}_t$ 变化——我们在此直接使用，不在弱形式中重做。(ii) 把位移写成时间积分并两次应用 Jensen 不等式：
 
 $$
 \begin{aligned}
@@ -1055,39 +727,21 @@ $$
 \end{aligned}
 $$
 
-The first inequality is Jensen's inequality for the time average. The
-equality uses (i) to replace $\mathbf{Z}_t$ by $\mathbf{X}_t$ and then the definition of the
-marginal velocity. The last inequality is the conditional Jensen inequality.
+第一个不等式是时间平均的 Jensen 不等式。等式先用 (i) 把 $\mathbf{Z}_t$ 换成 $\mathbf{X}_t$，再用边缘速度的定义。最后一个不等式是条件 Jensen 不等式。
 $\blacksquare$
 
-With $c = \|\cdot\|^2$ the last step loses exactly the conditional variance,
-so the cost falls at least by the floor of the old pairing:
-$\mathbb{E}\|\mathbf{Z}_1 - \mathbf{Z}_0\|^2 \le \mathbb{E}\|\mathbf{X}_1 - \mathbf{X}_0\|^2 - C$.
-The floor $C$, a nuisance in training, is the saving that one round of
-reflow guarantees. Where no segments cross, the floor is zero and re-pairing
-has nothing to gain.
+取 $c = \|\cdot\|^2$ 时，最后一步恰好损失掉条件方差，所以代价至少降低旧配对的地板那么多：
+$\mathbb{E}\|\mathbf{Z}_1 - \mathbf{Z}_0\|^2 \le \mathbb{E}\|\mathbf{X}_1 - \mathbf{X}_0\|^2 - C$。
+地板 $C$，训练中的煞风景之物，正是一轮 reflow 所保证的节省。在没有线段交叉之处，地板为零，重新配对无利可图。
 
-The hypotheses are stronger than our examples allow. For the two points, and
-for any finite training set paired independently with Gaussian noise, the
-marginal field is Lipschitz on $[\delta, 1]$ for each $\delta > 0$ but not
-up to $t = 0$: the slope $-14$ of the two-point field at $t = 0.5$ grows
-without bound as $t \to 0$. The proof then covers the flow down to time
-$\delta$ only: it gives (i) for $t \ge \delta$, and (ii) in the form
-$\mathbb{E}\, c\big((\mathbf{Z}_1 - \mathbf{Z}_\delta)/(1 - \delta)\big) \le \mathbb{E}\, c(\mathbf{X}_1 - \mathbf{X}_0)$.
-The limit $\delta \to 0$ we do not prove, and in this sense the examples
-that follow go beyond the proposition.
+这些假设比我们的示例所能满足的更强。对两个点，以及对任何与高斯噪声独立配对的有限训练集，边缘场在 $[\delta, 1]$（每个 $\delta > 0$）上 Lipschitz，但直到 $t = 0$ 不然：两点场在 $t = 0.5$ 处的斜率 $-14$ 在 $t \to 0$ 时无界增长。于是证明只覆盖到时刻 $\delta$ 的流：它给出 $t \ge \delta$ 时的 (i)，以及形式为
+$\mathbb{E}\, c\big((\mathbf{Z}_1 - \mathbf{Z}_\delta)/(1 - \delta)\big) \le \mathbb{E}\, c(\mathbf{X}_1 - \mathbf{X}_0)$ 的 (ii)。
+$\delta \to 0$ 的极限我们没有证明，在这个意义上，随后的示例超出了该命题。
 
-For the two points the conclusion can be verified directly. A flow in one
-dimension preserves order, so one round pairs each noise point $\epsilon$
-with $a \operatorname{sign}(\epsilon)$ (Exercise
-:exref:`ex_mdl-flow-matching-transport-reflow-two-points`). This pairing
-costs $a^2 - 2a\sqrt{2/\pi} + 1 = 1.81$ against $a^2 + 1 = 5$ for the
-independent one, and its segments never cross, so the second round has
-$C = 0$ and its field is integrated exactly by one Euler step.
+对两个点，结论可以直接验证。一维中的流保序，所以一轮就把每个噪声点 $\epsilon$ 与 $a \operatorname{sign}(\epsilon)$ 配对（练习
+:exref:`ex_mdl-flow-matching-transport-reflow-two-points`）。这个配对的代价是 $a^2 - 2a\sqrt{2/\pi} + 1 = 1.81$，相比之下独立配对为 $a^2 + 1 = 5$，且其线段从不交叉，所以第二轮 $C = 0$，其场可被一步欧拉精确积分。
 
-For the two moons, the cell draws $8{,}192$ fresh noise points, integrates
-the trained model for $32$ steps to obtain their endpoints, and trains a new
-network with `train_rf` on these fixed pairs.
+对两个月亮，代码单元抽取 $8{,}192$ 个新噪声点，把训练好的模型积分 $32$ 步得到它们的端点，然后用 `train_rf` 在这些固定配对上训练一个新网络。
 
 ```{.python .input #mdl-score-matching-diffusion-flow-one-reflow-round-measured}
 #@tab mxnet
@@ -1141,19 +795,9 @@ net2, plateau2 = train_rf(model_pairs)
 print(f'reflow loss, mean of the last 500 batches: {plateau2:.4f}')
 ```
 
-The reflow loss settles below a thousandth, where the first loss
-stopped at $1.4$, so the new segments almost never cross. A field without
-crossings is nearly constant along its trajectories, and then a few Euler
-steps should do. The next cell samples from both models with $1$, $2$ and
-$32$ steps from the same noise array.
+reflow 的损失停在千分之一以下，而第一个损失停在 $1.4$，所以新的线段几乎从不交叉。没有交叉的场沿其轨迹近乎常数，那么几个欧拉步就该够用。下一个单元从同一个噪声数组出发，分别用 $1$、$2$ 和 $32$ 步从两个模型采样。
 
-It also prints the mean squared length of the old and the new pairs, the
-cost that the proposition bounds. The old pairs cost $4$: noise and
-standardized data each have unit variance in each of two coordinates, and
-for independent draws the variances add. The floor of the independent
-pairing, summed over the two coordinates, is twice the value printed above,
-about $2.75$. For the exact marginal flow the proposition therefore promises
-new pairs that cost at most about $1.25$.
+它还打印新旧配对的均方长度，即命题所约束的那个代价。旧配对代价为 $4$：噪声与标准化数据在两个坐标中各有单位方差，而独立抽取的方差相加。独立配对的地板按两个坐标相加是上面打印值的两倍，约 $2.75$。因此对精确边缘流，命题保证新的配对代价至多约 $1.25$。
 
 ```{.python .input #mdl-flow-matching-transport-reflow-1}
 for K in (1, 2, 32):
@@ -1166,20 +810,11 @@ print(f'mean squared pair length: independent {np.mean(np.sum((eps_pairs - x0_in
       f', reflowed {np.mean(np.sum((eps_pairs - x0_pairs)**2, 1)):.2f}')
 ```
 
-One Euler step of the reflowed model scores the same as thirty-two steps of
-the original: a thousandth or two at most, the resolution of the metric,
-where the original's single step scored about $0.7$. It could not have done
-better. The reflowed network was trained to reproduce the original's
-$32$-step endpoints, so it inherits the first model's error along with its
-samples.
+reflow 后的模型一步欧拉的分数与原模型三十二步相同：至多一两个千分，即度量的分辨率，而原模型的一步曾得到约 $0.7$。它不可能做得更好：reflow 后的网络被训练来复现原模型的 $32$ 步端点，所以它连同样本一起继承了第一个模型的误差。
 
-The mean squared length of the pairs drops from $4$ to about $0.3$, far
-below the $1.25$ that the bound guarantees. The slack is in the first step of
-the proof: Jensen's inequality for the time average is far from tight on the
-curved trajectories of the first flow.
+配对的均方长度从 $4$ 降到约 $0.3$，远低于界所保证的 $1.25$。松弛出在证明的第一步：时间平均的 Jensen 不等式在第一个流的弯曲轨迹上远非紧。
 
-Straightness can be measured as well, by the mean distance of each $32$-step
-trajectory from the chord joining its two ends.
+直度也可以度量：看每条 $32$ 步轨迹与连接其两端的弦的平均距离。
 
 ```{.python .input #mdl-flow-matching-transport-reflow-2}
 def chord_gap(P):                                     # P: (steps + 1, n, 2) trajectory
@@ -1190,25 +825,15 @@ print(f'mean distance from the chord: original {chord_gap(euler_path(net, z_eval
       f', reflowed {chord_gap(euler_path(net2, z_eval, 32)):.3f}')
 ```
 
-The original trajectories wander about a quarter of a unit from their
-chords. They set out toward the mean, where a single Euler step left them,
-and turn out to the moons only later. The reflowed ones stay within half a
-hundredth of theirs, about fifty times closer, which is why one step suffices. Reflow straightens a
-flow, but it does not make it optimal. In more than one dimension a flow can
-be straight and crossing-free and still move mass farther than it must.
+原模型的轨迹偏离弦约四分之一单位。它们先朝均值出发——单步欧拉留下的地方——之后才转向月亮。reflow 后的轨迹保持在弦的半个百分之点以内，近了约五十倍，这就是一步就够的原因。reflow 能把流拉直，却不能使它最优。在多于一个维度的空间里，流可以既直又无交叉，却仍把质量搬得比必要的更远。
 
-## Optimal Transport and Straightness
+## 最优传输与直度
 :label:`sec_mdl-ot-connection`
 
-### Couplings and the Wasserstein Distance
+### 耦合与 Wasserstein 距离
 
-Reflow lowered the transport cost. How low can it go, and is the flow of the
-cheapest pairing straight? We restate the vocabulary of
-:numref:`sec_mdl-optimal-transport`. A
-**coupling** $\pi$ of $p_0$ and $p_1$ is a joint law of pairs with these
-marginals, a plan that says how much mass travels from each source point to
-each target point. The **2-Wasserstein distance** is the cost of the
-cheapest plan under squared distance,
+reflow 降低了传输代价。它能低到多少，最便宜配对的流是直的吗？我们重述
+:numref:`sec_mdl-optimal-transport` 的术语。$p_0$ 与 $p_1$ 的一个**耦合**（coupling）$\pi$ 是具有这两个边缘的联合分布，一份说明多少质量从每个源点走到每个目标点的计划。**2-Wasserstein 距离**是平方距离下最便宜计划的代价，
 
 $$
 W_2^2(p_0, p_1) = \min_{\pi \in \Pi(p_0, p_1)}\ \mathbb{E}_{(\mathbf{x}_0, \mathbf{x}_1) \sim \pi}
@@ -1216,76 +841,37 @@ W_2^2(p_0, p_1) = \min_{\pi \in \Pi(p_0, p_1)}\ \mathbb{E}_{(\mathbf{x}_0, \math
 $$
 :eqlabel:`eq_mdl-w2`
 
-where $\Pi(p_0, p_1)$ is the set of couplings. So $W_2^2$ is the least mean
-squared displacement that turns one law into the other.
+其中 $\Pi(p_0, p_1)$ 是耦合的集合。所以 $W_2^2$ 是把一个分布变成另一个的最小均方位移。
 
-What does the cheapest plan look like? When one of the two laws has a
-density and both have finite second moments, it is unique and it does not
-split mass: it is a map from the law with the density. For us that law is
-the noise $p_1$, and the map from noise to data is the gradient of a convex
-function, the *Brenier map*. This is Brenier's theorem
-:cite:`Brenier.1991`, which we cite without proof. The data need no density:
-the two points have none, and neither has a finite training set such as our
-$8{,}192$ moons. On a line the theorem is easy to picture. The derivative of
-a convex function of one variable never decreases, so the optimal map keeps
-the points in order.
+最便宜的计划长什么样？当两个分布之一有密度且二阶矩都有限时，它是唯一的，而且不分拆质量：它是从有密度的那个分布出发的映射。对我们而言这个分布是噪声 $p_1$，从噪声到数据的映射是一个凸函数的梯度，即 *Brenier 映射*。这是 Brenier 定理
+:cite:`Brenier.1991`，我们引用而不证明。数据不需要有密度：两个点没有，$8{,}192$ 个月亮这样的有限训练集也没有。在直线上这个定理很容易想象：一元凸函数的导数永不减少，所以最优映射保持点的次序。
 
-The smallest case is a Gaussian in one dimension, with data
-$\mathcal{N}(m, s^2)$, $s > 0$, and noise $\mathcal{N}(0, 1)$. The sorted
-pairing sends each quantile to the same quantile, $x_0 = m + s\epsilon$, and
-costs $\mathbb{E}(m + s\epsilon - \epsilon)^2 = m^2 + (s - 1)^2$. The
-independent pairing costs $\mathbb{E}(\epsilon - x_0)^2 = m^2 + 1 + s^2$. In
-one dimension the sorted pairing is optimal for every convex cost: if two
-pairs cross, swapping their targets does not increase the cost
-(Exercise :exref:`ex_mdl-divergences-distances-eqref-eq-mdl-w1`d of
-:numref:`sec_mdl-test-functions-transport`). Hence
+最小的情形是一维高斯：数据 $\mathcal{N}(m, s^2)$，$s > 0$，噪声 $\mathcal{N}(0, 1)$。排序配对把每个分位数送到同一分位数，$x_0 = m + s\epsilon$，代价为 $\mathbb{E}(m + s\epsilon - \epsilon)^2 = m^2 + (s - 1)^2$。独立配对的代价是 $\mathbb{E}(\epsilon - x_0)^2 = m^2 + 1 + s^2$。在一维中，排序配对对每个凸代价都是最优的：若两对交叉，交换它们的目标不会增加代价
+（练习 :exref:`ex_mdl-divergences-distances-eqref-eq-mdl-w1`d of
+:numref:`sec_mdl-test-functions-transport`）。因此
 
 $$
 W_2^2\big(\mathcal{N}(0, 1), \mathcal{N}(m, s^2)\big) = m^2 + (s - 1)^2 .
 $$
 :eqlabel:`eq_mdl-w2-gaussian-1d`
 
-The distance separates the cost of shifting the mean from the cost of
-stretching the width. Between $\mathcal{N}(0, 4)$ and $\mathcal{N}(0, 1)$ it
-is $1$, against $5$ for independent pairs (panels (a) and (b) of
-:numref:`fig_mdl-dyn-couplings-energy`): the independent pairing spends four
-fifths of its cost moving mass past other mass.
+这个距离把平移均值的代价与拉伸宽度的代价分开。在 $\mathcal{N}(0, 4)$ 与 $\mathcal{N}(0, 1)$ 之间它是 $1$，而独立配对为 $5$（:numref:`fig_mdl-dyn-couplings-energy` 的面板 (a) 和 (b)）：独立配对把五分之四的代价花在让质量越过其他质量上。
 
-This explains where the trajectories of :numref:`fig_mdl-dyn-fm-paths` end.
-In one dimension the trajectories of a flow cannot cross, so a flow preserves
-order, and the order-preserving pairing is the optimal one. On a line, one
-round of reflow therefore reaches optimal transport
-(Exercise :exref:`ex_mdl-flow-matching-transport-reflow-two-points`).
+这解释了 :numref:`fig_mdl-dyn-fm-paths` 中轨迹的终点。一维中流的轨迹不能交叉，所以流保序，而保序配对就是最优配对。在直线上，一轮 reflow 因此就达到最优传输
+（练习 :exref:`ex_mdl-flow-matching-transport-reflow-two-points`）。
 
-In two dimensions, freedom from crossings is not enough. Rotate a standard
-Gaussian cloud about the origin by a quarter turn in unit time, with the
-field that assigns to the point $(\xi_1, \xi_2)$ the velocity
-$\tfrac{\pi}{2}\, (-\xi_2, \xi_1)$. No two
-trajectories cross, and the cloud ends where it started, so
-$W_2^2(p_0, p_1) = 0$. Yet every particle moves, at speed
-$\tfrac{\pi}{2}\|\mathbf{x}\|$. It is a carousel: everyone travels, and the
-crowd as a whole goes nowhere (panel (c) of
-:numref:`fig_mdl-dyn-couplings-energy`).
+在二维中，不交叉并不够。让一个标准高斯云绕原点在单位时间内转四分之一圈，场给点 $(\xi_1, \xi_2)$ 指派速度
+$\tfrac{\pi}{2}\, (-\xi_2, \xi_1)$。没有任何两条轨迹交叉，云最终回到起点，所以
+$W_2^2(p_0, p_1) = 0$。然而每个粒子都在动，速度为
+$\tfrac{\pi}{2}\|\mathbf{x}\|$。它是一个旋转木马：人人都在旅行，而人群整体哪儿也不去
+（:numref:`fig_mdl-dyn-couplings-energy` 的面板 (c)）。
 
-Straightening the arcs does not cure this. Pair each $\mathbf{x}_0$ with its
-quarter turn $\mathbf{R}\mathbf{x}_0$ and join the two by a segment. The
-segments $\big((1 - t)\mathbf{I} + t\mathbf{R}\big)\mathbf{x}_0$ never cross,
-because that matrix is invertible for every $t$, and each is traversed at
-constant speed. So $C = 0$ and reflow leaves the pairing unchanged, yet it
-costs $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4$ against
-$W_2^2 = 0$. On a line, crossings are the only way to waste motion. In the
-plane a pairing can be straight, crossing-free and still wrong. Brenier's
-theorem says what this one lacks. An optimal map is the gradient of a convex
-function, and a quarter turn is not the gradient of anything: the derivative
-of a gradient is a symmetric matrix, and $\mathbf{R}$ is not symmetric.
+把弧线拉直治不了这个。把每个 $\mathbf{x}_0$ 与它的四分之一转 $\mathbf{R}\mathbf{x}_0$ 配对并用线段连接。线段 $\big((1 - t)\mathbf{I} + t\mathbf{R}\big)\mathbf{x}_0$ 从不交叉，因为该矩阵对每个 $t$ 都可逆，且每条线段都是恒速走过的。所以 $C = 0$，reflow 不改变这个配对，然而它的代价是 $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4$，相比之下 $W_2^2 = 0$。在直线上，交叉是浪费运动的唯一方式。在平面里，一个配对可以既直又无交叉却仍然错。Brenier 定理说明了它缺什么。最优映射是凸函数的梯度，而四分之一转不是任何东西的梯度：梯度的导数是对称矩阵，而 $\mathbf{R}$ 不对称。
 
-![Three ways to move a Gaussian. (a) Independent pairing of data $\mathcal{N}(0,4)$ at $t=0$ with noise $\mathcal{N}(0,1)$ at $t=1$, drawn for ten equally spaced quantile levels ($0.05, 0.15, \ldots, 0.95$): segments cross, and the mean squared displacement is $5$. (b) The sorted pairing $x_0=2\epsilon$ never crosses and costs $1$, the squared Wasserstein distance. (c) A standard Gaussian cloud in the plane, turned by a quarter. The arcs of the rotation (dashed) have kinetic energy $\pi^2/2$. The chords that pair each point with its quarter turn (arrows) are straight, never cross and cost $4$. The cloud ends where it started, so $W_2^2=0$: in two dimensions a straight, crossing-free pairing need not be optimal.](../img/mdl-dyn-couplings-energy.svg)
+![移动一个高斯分布的三种方式。(a) 数据 $\mathcal{N}(0,4)$（$t=0$）与噪声 $\mathcal{N}(0,1)$（$t=1$）的独立配对，画出十个等距分位数水平（$0.05, 0.15, \ldots, 0.95$）：线段交叉，均方位移为 $5$。(b) 排序配对 $x_0=2\epsilon$ 永不交叉，代价为 $1$，即平方 Wasserstein 距离。(c) 平面上的标准高斯云转过四分之一圈。旋转的弧（虚线）动能为 $\pi^2/2$。把每个点与它的四分之一转配对的弦（箭头）是直的、从不交叉且代价为 $4$。云回到起点，所以 $W_2^2=0$：在二维中，直的、无交叉的配对不必是最优的。](../img/mdl-dyn-couplings-energy.svg)
 :label:`fig_mdl-dyn-couplings-energy`
 
-A pairing records only where each particle ends. How should the motion in
-between be charged? Consider one particle that travels from $\mathbf{x}_1$
-to $\mathbf{x}_0$ in unit time along some path $\mathbf{x}_t$. By Jensen's
-inequality for the time average,
+配对只记录每个粒子终止在哪里。中间的运动该怎么计费？考虑一个粒子在单位时间内沿某条路径 $\mathbf{x}_t$ 从 $\mathbf{x}_1$ 走到 $\mathbf{x}_0$。按时间平均的 Jensen 不等式，
 
 $$
 \int_0^1 \|\dot{\mathbf{x}}_t\|^2\, dt
@@ -1293,24 +879,15 @@ $$
 = \|\mathbf{x}_1 - \mathbf{x}_0\|^2,
 $$
 
-with equality only if the velocity is constant. The integral of the squared
-speed is smallest on the straight line at constant speed, and it charges for
-every detour and every change of pace. Its mean over the particles is the
-**kinetic energy** of a flow,
-$\int_0^1 \mathbb{E}\|\mathbf{u}_t(\mathbf{x}_t)\|^2\, dt$. The carousel has
-kinetic energy $(\pi/2)^2\, \mathbb{E}\|\mathbf{x}\|^2 = \pi^2/2 \approx 4.9$,
-all of it wasted.
+等号只在速度为常数时成立。平方速率的积分在恒速直线上最小，它对每一次绕路与每一次变速都计费。它对粒子的平均就是一个流的**动能**，
+$\int_0^1 \mathbb{E}\|\mathbf{u}_t(\mathbf{x}_t)\|^2\, dt$。旋转木马的动能为
+$(\pi/2)^2\, \mathbb{E}\|\mathbf{x}\|^2 = \pi^2/2 \approx 4.9$，
+全部浪费掉了。
 
-Kinetic energy also ranks flows with the same endpoints. Take three flows
-between data $\mathcal{N}(0, 4)$ and noise $\mathcal{N}(0, 1)$: the straight
-flow of the sorted pairing, the marginal flow of straight segments under the
-independent pairing, and the cosine path of
-:numref:`sec_mdl-score-velocity-dictionary`. Which is cheapest, and does a
-flow assembled from straight segments beat one that is not? All three have
-Gaussian marginals $\mathcal{N}(0, s_t^2)$, so their velocity is
-$(\dot{s}_t/s_t)\, x$ and the kinetic energy is $\int_0^1 \dot{s}_t^2\, dt$
-(Exercise :exref:`ex_mdl-flow-matching-transport-kinetic-energy`). The cell
-first checks the two pairing costs, $5$ and $1$, by sorting samples.
+动能也给端点相同的流排序。取数据 $\mathcal{N}(0, 4)$ 与噪声 $\mathcal{N}(0, 1)$ 之间的三个流：排序配对的直的流、独立配对下直线段的边缘流，以及
+:numref:`sec_mdl-score-velocity-dictionary` 的余弦路径。哪个最便宜？由直线段拼装的流会胜过不是的流吗？三个流都有高斯边缘 $\mathcal{N}(0, s_t^2)$，所以速度为
+$(\dot{s}_t/s_t)\, x$，动能为 $\int_0^1 \dot{s}_t^2\, dt$
+（练习 :exref:`ex_mdl-flow-matching-transport-kinetic-energy`）。代码单元先用样本排序核对两个配对代价 $5$ 与 $1$。
 
 ```{.python .input #mdl-flow-matching-transport-couplings-and-the-wasserstein-distance}
 n = 200_000
@@ -1328,34 +905,16 @@ for name, s in [('sorted, straight', 2 - t),
     print(f'{name:22s} kinetic energy {kinetic_energy(s, t):.3f}')
 ```
 
-The sorted straight flow is cheapest, and its kinetic energy is $W_2^2 = 1$.
-The surprise is the order of the other two. The straight segments of the
-independent pairing produce a marginal flow that costs $1.86$, more than the
-cosine path's $1.23$. Its variance $s_t^2 = 4(1 - t)^2 + t^2$ first shrinks,
-as $t$ falls from $1$ to $0.8$, and then grows, so its particles move inward
-and back out. Straight conditional segments under the wrong pairing do not
-make a straight flow.
+排序的直流最便宜，其动能为 $W_2^2 = 1$。意外的是另外两个的次序。独立配对的直线段产生的边缘流代价为 $1.86$，高于余弦路径的 $1.23$。其方差 $s_t^2 = 4(1 - t)^2 + t^2$ 先缩小——$t$ 从 $1$ 降到 $0.8$——然后增大，所以它的粒子先向内再向外。错误配对下的直的条件线段造不出直流。
 
-### The Benamou–Brenier Theorem
+### Benamou–Brenier 定理
 
-The cheapest of the three flows cost exactly $W_2^2$, the cost of the
-cheapest pairing. This is no accident of Gaussians. The cheapest flow
-between two laws always costs what the cheapest pairing costs, and it is the
-flow that carries each pair of that pairing along its segment at constant
-speed. This is the deepest fact of the section. It connects the static
-problem :eqref:`eq_mdl-w2`, which pairs endpoints, to the objects that flow
-matching trains, which are flows.
+三个流中最便宜的恰好花 $W_2^2$，即最便宜配对的代价。这不是高斯的偶然。两个分布之间最便宜的流总花最便宜配对的代价，而且它就是把该配对的每一对沿其线段恒速搬运的流。这是本节最深的事实。它把配端点的静态问题 :eqref:`eq_mdl-w2` 与流匹配训练的对象——流——连接起来。
 
-**Theorem (Benamou–Brenier).** *Let $p_0$ and $p_1$ have finite second
-moments, and let one of them, here the noise $p_1$, have a density. Call a
-pair $(p_t, \mathbf{u}_t)$ admissible if $\mathbf{u}_t$ is continuously differentiable and Lipschitz in
-$\mathbf{x}$ with a constant independent of $t$, and the pair satisfies the
-continuity equation with the endpoints $p_0$ and $p_1$.
-(i) Every admissible pair has kinetic energy at least $W_2^2(p_0, p_1)$.
-(ii) Join the pairs of an optimal coupling by straight segments. If the
-marginal velocity of this path is admissible, its kinetic energy is
-$W_2^2(p_0, p_1)$, so that, with the minimum over admissible
-pairs,* :cite:`Benamou.Brenier.2000`
+**定理（Benamou–Brenier）。** *设 $p_0$ 与 $p_1$ 有有限二阶矩，且其中之一，这里是噪声 $p_1$，有密度。若 $\mathbf{u}_t$ 在 $\mathbf{x}$ 中连续可微且 Lipschitz、常数与 $t$ 无关，且该对满足以 $p_0$ 与 $p_1$ 为端点的连续性方程，则称对 $(p_t, \mathbf{u}_t)$ 为容许的。
+(i) 每个容许对的动能至少为 $W_2^2(p_0, p_1)$。
+(ii) 把一个最优耦合的各对用直线段连接。若这条路径的边缘速度是容许的，则其动能为
+$W_2^2(p_0, p_1)$，于是，对容许对取最小，* :cite:`Benamou.Brenier.2000`
 
 $$
 W_2^2(p_0, p_1)
@@ -1363,25 +922,15 @@ W_2^2(p_0, p_1)
 $$
 :eqlabel:`eq_mdl-benamou-brenier`
 
-The condition in (ii) is met, for example, when the Brenier map is a smooth
-diffeomorphism whose derivative and inverse derivative are bounded. Without
-it the equality still holds, with the minimum taken over weak solutions of
-the continuity equation with square-integrable velocity. We do not prove
-this general form, and our examples need it: the optimal field for the two
-points has slope $1/t$ and is not admissible.
+例如，当 Brenier 映射是一个光滑微分同胚、其导数与逆导数都有界时，(ii) 中的条件成立。没有它等式仍然成立，只是最小值取在平方可积速度的连续性方程的弱解之上。这个一般形式我们不证明，而我们的示例也用不到它：两个点的最优场斜率为 $1/t$，不容许。
 
-**Proof.** We bound the least kinetic energy by $W_2^2$ from below and from
-above. Step II is the lower bound (i), and step III gives (ii).
+**证明。** 我们从下方和上方把最小动能用 $W_2^2$ 约束。步骤 II 是下界 (i)，步骤 III 给出 (ii)。
 
-I. *Every flow defines a coupling.* Let $\mathbf{Z}_t$ solve
-$\dot{\mathbf{Z}}_t = \mathbf{u}_t(\mathbf{Z}_t)$ backward in time from
-$\mathbf{Z}_1 \sim p_1$.
-By the uniqueness fact used in the reflow proposition, $\mathbf{Z}_t \sim p_t$
-for every $t$, so $(\mathbf{Z}_0, \mathbf{Z}_1)$ is a coupling of $p_0$ and
-$p_1$.
+I. *每个流定义一个耦合。* 设 $\mathbf{Z}_t$ 从 $\mathbf{Z}_1 \sim p_1$ 出发沿时间倒着解
+$\dot{\mathbf{Z}}_t = \mathbf{u}_t(\mathbf{Z}_t)$。
+由 reflow 命题中用过的唯一性事实，$\mathbf{Z}_t \sim p_t$ 对每个 $t$，所以 $(\mathbf{Z}_0, \mathbf{Z}_1)$ 是 $p_0$ 与 $p_1$ 的一个耦合。
 
-II. *Lower bound.* The cost of this coupling is at least $W_2^2$, and
-Jensen's inequality for the time average bounds it by the kinetic energy:
+II. *下界。* 这个耦合的代价至少是 $W_2^2$，而时间平均的 Jensen 不等式用动能约束它：
 
 $$
 \begin{aligned}
@@ -1393,76 +942,33 @@ W_2^2(p_0, p_1)
 \end{aligned}
 $$
 
-III. *Upper bound.* Take an optimal coupling $\pi^\star$ and its straight
-interpolation $\mathbf{X}_t = (1 - t)\mathbf{X}_0 + t\mathbf{X}_1$, with
-marginal velocity
-$\mathbf{u}_t(\mathbf{x}) = \mathbb{E}[\mathbf{X}_1 - \mathbf{X}_0 \mid \mathbf{X}_t = \mathbf{x}]$.
-By the marginal-velocity proposition in its weak form this pair satisfies
-the continuity equation with the right endpoints, and by the conditional
-Jensen inequality its kinetic energy is
+III. *上界。* 取最优耦合 $\pi^\star$ 及其直线插值 $\mathbf{X}_t = (1 - t)\mathbf{X}_0 + t\mathbf{X}_1$，其边缘速度为
+$\mathbf{u}_t(\mathbf{x}) = \mathbb{E}[\mathbf{X}_1 - \mathbf{X}_0 \mid \mathbf{X}_t = \mathbf{x}]$。
+按弱形式的边缘速度命题，这一对满足以正确端点为界的连续性方程，而按条件 Jensen 不等式，其动能为
 
 $$
 \int_0^1 \mathbb{E}\big\|\mathbb{E}[\mathbf{X}_1 - \mathbf{X}_0 \mid \mathbf{X}_t]\big\|^2\, dt
 \le \mathbb{E}\|\mathbf{X}_1 - \mathbf{X}_0\|^2 = W_2^2(p_0, p_1).
 $$
 
-The two bounds meet. $\blacksquare$
+两个界相遇。$\blacksquare$
 
-What does the theorem say about the model? Train rectified flow on an
-optimal pairing and the wish of the opening is granted: the floor is zero,
-the exact field is constant along each trajectory, and one Euler step of
-length one integrates it without error. Both properties are cases of
-equality in the proof, whose two inequalities we met in the reflow
-proposition. When the flow of an optimal coupling is admissible it attains
-the lower bound, so the inequality in III is an equality for it and the
-conditional variance is zero: the segments of an optimal coupling do not
-cross. Jensen's inequality in II is tight only if each particle moves at
-constant velocity, so every minimizer moves its particles along straight
-lines at constant speed. The converse fails, as the quarter turn showed. A
-flow can be straight, free of crossings and exact in one step without being
-cheapest; it attains $W_2^2$ only if its pairing is optimal as well
-(Exercise :exref:`ex_mdl-flow-matching-transport-reflow-fixed-points`).
+这个定理对模型说了什么？在一个最优配对上训练整流流，开篇的愿望就实现了：地板为零，精确场沿每条轨迹为常数，一步长度为一的欧拉法无误差地积分它。这两个性质都是证明中取等号的情形，那两个不等式我们在 reflow 命题里见过。当最优耦合的流容许时，它达到下界，所以 III 中的不等式对它是等式，条件方差为零：最优耦合的线段不交叉。II 中的 Jensen 不等式只在每个粒子恒速运动时才紧，所以每个最小值点都让粒子沿直线恒速运动。逆命题不成立，四分之一转已经表明。流可以又直、又无交叉、一步精确却不是最便宜的；只有当它的配对也是最优的时候，它才达到 $W_2^2$
+（练习 :exref:`ex_mdl-flow-matching-transport-reflow-fixed-points`）。
 
-An optimal coupling is the target, then, and practice has two approximations
-to it. Reflow re-pairs by the model. A *minibatch optimal-transport* pairing
+最优耦合是目标，而实践中有两个近似它的办法。reflow 按模型重新配对。*小批量最优传输*配对
 :cite:`Tong.Fatras.Malkin.ea.2023,Pooladian.BenHamu.DomingoEnrich.ea.2023`
-needs no trained model: before each training step it re-pairs the noise
-and data points of the batch by the assignment of least total squared
-distance. Exercise :exref:`ex_mdl-flow-matching-transport-minibatch-ot`
-trains the two moons with this pairing and measures what it does to the loss
-plateau, to the one-step score and to the length of the pairs. Neither
-method finds the optimal coupling of the two laws. A batch plan depends on
-the batch. Reflow stops at any pairing without crossings, optimal or not, as
-the quarter turn showed, and it inherits the errors of the first model
-besides.
+不需要训练好的模型：在每个训练步之前，它按总平方距离最小的指派对批内的噪声点与数据点重新配对。练习 :exref:`ex_mdl-flow-matching-transport-minibatch-ot`
+用这种配对训练两个月亮，并度量它对损失平台、一步分数与配对长度的影响。两种方法都找不到两个分布的最优耦合。一个批内计划依赖于批。reflow 停在任何无交叉的配对上，最优与否都一样，正如四分之一转表明的那样，而且它还继承了第一个模型的误差。
 
-## Sampling with a Learned Field
+## 用学得的场采样
 :label:`sec_mdl-sampling-learned-dynamics`
 
-Straightening the flow is one way to save network calls. The other is to use
-the calls better: a solver of higher order, or steps placed where the path
-moves. This is open to a learned score as well as to a learned velocity,
-because the probability-flow ODE of
-:numref:`sec_mdl-score-based-generative-modeling` turns a score into a
-velocity field, and on a variance-preserving path into the very field that
-flow matching would learn. A sample costs one field evaluation per solver
-stage, and the question is how to use a budget of them. We run one
-experiment, on a field with no learning error, so that every error in it is
-the solver's.
+把流拉直是省下网络调用的一种办法。另一种是把调用用得更好：更高阶的求解器，或把步子放在路径移动之处。这不仅适用于学得的速度，也适用于学得的得分，因为
+:numref:`sec_mdl-score-based-generative-modeling` 的概率流 ODE 把得分变成速度场，而在方差保持路径上恰好变成流匹配会学到的那个场。一个样本的代价是每个求解器阶段一次场求值，问题是如何用掉这笔预算。我们做一个实验，用没有学习误差的场，这样其中每个误差都是求解器的。
 
-Heun's method is second order but evaluates the field twice per step. Is it
-worth two evaluations? We take the probability-flow ODE with the *exact*
-score of the running mixture, components at $\pm 2$ with variance $0.25$,
-under the variance-preserving schedule with $\beta(t)$ rising linearly from
-$0.1$ to $20$. The cell integrates from $t = 1$ to $t = 0$ with Euler and
-with Heun's method (:numref:`sec_mdl-euler-runge-kutta`), and compares the
-endpoints of $8{,}000$ starting points with a Heun solution of $800$ steps.
-Both methods get the same budgets of $10$ to $80$ field evaluations (the
-row NFE of the printed table, for "number of function evaluations"), spent
-on two grids of times: equal steps in $t$, and the *squared* grid
-$t_k = (1 - k/K)^2$ for $k = 0, \ldots, K$, whose steps shrink toward the
-data end $t = 0$. Heun's error falls like the square of the step and Euler's
-like the step, so with enough evaluations Heun must win. Are ten enough?
+Heun 法是二阶的，但每步要两次场求值。值得花两次吗？我们取贯穿全章的混合——位于 $\pm 2$、方差 $0.25$ 的两个成分——的*精确*得分的概率流 ODE，采用 $\beta(t)$ 从 $0.1$ 线性升到 $20$ 的方差保持调度。代码单元分别用欧拉法与 Heun 法（:numref:`sec_mdl-euler-runge-kutta`）从 $t = 1$ 积分到 $t = 0$，把 $8{,}000$ 个出发点的端点与一个 $800$ 步的 Heun 解比较。两种方法拿到相同的 $10$ 到 $80$ 次场求值预算（打印表的 NFE 行，"number of function evaluations"），花在两份时间网格上：$t$ 的等距步，以及向数据端 $t = 0$ 收缩的*平方*网格
+$t_k = (1 - k/K)^2$（$k = 0, \ldots, K$）。Heun 的误差按步数的平方下降，欧拉的按步数下降，所以求值足够多时 Heun 必胜。十次够吗？
 
 ```{.python .input #score-matching-diffusion-flow-euler-vs-heun}
 bmin, bmax = 0.1, 20.0
@@ -1496,27 +1002,11 @@ d2l.plot(nfes, list(errs.values()), 'field evaluations', 'mean endpoint error',
          legend=list(errs), xscale='log', yscale='log')
 ```
 
-On the uniform grid the orders show in the rates. Each doubling of the
-budget divides Euler's error by about two and Heun's by a factor that grows
-from about three toward four. At equal cost, though, Heun loses at $10$
-evaluations (about $0.08$ against Euler's $0.04$) and at $20$ (nearly
-$0.03$ against $0.02$), and leads only from $40$. On the squared grid Heun
-wins at every budget, and at $10$ evaluations its error, about $0.03$, is
-below Euler's on either grid. Euler moves the other way: the squared grid
-more than doubles its error. On this field, at small budgets, the grid
-decides which solver wins.
+在均匀网格上，阶数显示在速率里。预算每翻一倍，欧拉的误差大约减半，Heun 的误差除以一个从约三增长到四的因子。但在同等代价下，Heun 在 $10$ 次求值时（约 $0.08$ 对欧拉的 $0.04$）与 $20$ 次时（约 $0.03$ 对 $0.02$）都输了，只有从 $40$ 起才领先。在平方网格上 Heun 在每个预算下都赢，且在 $10$ 次求值时其误差约 $0.03$，低于欧拉在任何网格上的误差。欧拉则相反：平方网格把它的误差翻了一倍还多。在这个场上、小预算下，胜负由网格决定。
 
-How can a first-order method beat a second-order one? The endpoint error is
-a sum of signed step errors, and signed errors can cancel. The next cell
-measures how much. It takes the error of the $k$-th coarse step, started
-from a point of the exact path, and multiplies it by the sensitivity of the
-endpoint to a displacement at that time, read off a neighboring trajectory
-of the exact flow. The product $c_k$ is the step's contribution to the
-endpoint error, to first order. The cell prints two tables: the share
-$|\sum_k c_k| / \sum_k |c_k|$ that survives the summation, and the total
-$\sum_k |c_k|$ before any cancellation, averaged over the starting points.
-Its last line says how much of each path's length lies between $t = 1$ and
-$t = 0.5$.
+一阶方法怎么会胜过二阶方法？端点误差是带符号的步误差之和，而带符号的误差可以抵消。下一个单元度量抵消了多少。它取第 $k$ 个粗步从精确路径上一点出发时的误差，并把它乘以端点对该时刻位移的敏感度——从精确流的一条邻近轨迹读出。乘积 $c_k$ 是该步对端点误差的一阶贡献。单元打印两个表：求和后幸存的份额
+$|\sum_k c_k| / \sum_k |c_k|$，以及任何抵消之前的总量
+$\sum_k |c_k|$，都对出发点平均。它的最后一行说明每条路径的长度中有多大比例位于 $t = 1$ 与 $t = 0.5$ 之间。
 
 ```{.python .input #mdl-flow-matching-transport-solver-order-at-equal-cost-1}
 def exact_path(q, ts):                  # fine Heun path, and the gain dx(0)/dx(t)
@@ -1545,264 +1035,126 @@ share = (d[:200].sum(0) / d.sum(0)).mean()           # first 200 steps: t from 1
 print(f'share of the path length covered by t = 0.5: {share:.2f}')
 ```
 
-By $t = 0.5$ the paths have covered less than a tenth of their length,
-because for most of that time the noised law is close to $\mathcal{N}(0, 1)$,
-whose score cancels the drift. Equal steps in $t$ use half the budget on
-that tenth, which is the reason for trying a crowded grid at all.
+到 $t = 0.5$ 时，路径走完的长度不到十分之一，因为在那段时间的大部分里，加噪后的分布接近 $\mathcal{N}(0, 1)$，后者的得分抵消了漂移。$t$ 的等距步把一半预算花在这十分之一上，这正是要试试密集网格的原因。
 
-The shares explain Euler's lead. On equal steps only about an eighth of
-Euler's step errors survives in the endpoint, at every budget, against more
-than half of Heun's. Before cancellation Euler's step errors are the larger
-ones: its totals in the second table are more than twice Heun's at every
-budget. Had as large a share of them survived, Euler would have lost
-everywhere. Its lead is cancellation, a property of this field on this grid
-and not of the method. The squared grid takes it away: about a third of
-Euler's step errors survives there, and a quarter to two fifths of Heun's.
+这些份额解释了欧拉的领先。在每个预算下，等距步上欧拉的步误差只有约八分之一幸存到端点，Heun 的却超过一半。抵消之前，欧拉的步误差其实更大：在第二个表里它的总量在每个预算下都是 Heun 的两倍多。倘若同样大的份额幸存，欧拉会处处落败。它的领先来自抵消，是这个场在这个网格上的性质，而不是这个方法的性质。平方网格把它拿走了：欧拉的步误差约三分之一幸存，Heun 的四分之一到五分之二。
 
-Surprisingly, this is nearly all that the squared grid changes. The totals
-hardly notice the grid. For Heun at $10$ evaluations the total is $0.13$ on
-equal steps and $0.125$ on the squared grid, and the two stay within a few
-percent of each other at every budget. Euler's total is even smaller on the
-squared grid, by about a seventh at $10$ evaluations and a tenth at $80$,
-and yet its endpoint error more than doubles. So crowding the steps made the
-step errors only a little smaller in total. What it changed is how much of
-them cancels, to Heun's gain and Euler's loss. The squared grid is cruder
-than it looks: its step at time $t$ is about $2\sqrt{t}$ times the equal
-step, shorter below $t = 1/4$ and longer above.
+出人意料的是，这几乎就是平方网格改变的全部。总量几乎不理会网格。$10$ 次求值的 Heun 总量在等距步上是 $0.13$，在平方网格上是 $0.125$，且在每个预算下两者都只差百分之几。欧拉的总量在平方网格上甚至更小，$10$ 次求值时约小七分之一，$80$ 次时约小十分之一，可它的端点误差却翻了一倍还多。所以把步子挤密只让步误差总量小了一点点。它改变的是抵消的多少——Heun 得利，欧拉受损。平方网格比看上去更粗糙：它在时刻 $t$ 的步长约为等距步的 $2\sqrt{t}$ 倍，在 $t = 1/4$ 以下更短，以上更长。
 
-Samplers for image models crowd their steps toward the data as well, and
-they tune how much by measurement :cite:`Karras.Aittala.Aila.ea.2022`, as
-:numref:`sec_diffusion-samplers` describes. Our tables show why they
-have to measure: a comparison of solvers on one grid is a statement about
-that grid.
+图像模型的采样器也把步子向数据端挤，而且它们靠测量来调节挤多少
+:cite:`Karras.Aittala.Aila.ea.2022`，正如 :numref:`sec_diffusion-samplers`
+所述。我们的表格说明了它们为什么必须测量：在一份网格上比较求解器，得到的是关于那份网格的陈述。
 
-Two questions stay open. Nobody knows how to find the optimal pairing
-cheaply in high dimension; reflow and batch re-pairing only approach it.
-And the question the chapter began with, how few steps a model can take, is
-still answered by trial for each new field: the number of steps and their
-placement are tuned, not derived. :numref:`chap_diffusion` takes up both
-questions for images.
+两个问题仍然悬而未决。没人知道如何在高维中廉价地找到最优配对；reflow 与批内重新配对只是逼近它。而章节开头的问题——一个模型能少到几步——对每个新场仍靠试验回答：步数与其位置是调出来的，不是推出来的。:numref:`chap_diffusion` 就图像问题接着讨论这两个问题。
 
-## Summary
+## 小结
 
-The path from noise to data can be chosen. The velocity that realizes it is
-the posterior mean of the velocities of per-sample paths, so conditional
-flow matching trains it by least squares, with a loss floor $C$ that
-measures how much those paths disagree. Every model of this section and the
-previous one is trained this way: it fits a conditional mean of a per-sample
-quantity that is known in closed form, and it samples with a solver. On a
-Gaussian path the score, the noise and the velocity are affine in one
-posterior mean, so one network can be read as any of them. Straight
-conditional paths give a curved flow wherever segments cross; reflow
-re-pairs noise with the flow's own endpoints, does not increase the
-transport cost, and on the two moons lets one Euler step match thirty-two.
-The cost cannot fall below the squared Wasserstein distance, the least
-kinetic energy of any flow between the endpoints, which straight
-constant-speed motion attains only under an optimal pairing. How many steps
-a field needs also depends on where they are placed, because the grid
-decides how much of the step errors cancels. On the exact field of the
-running mixture, Heun's method loses to Euler below about $40$ evaluations
-on a uniform grid and wins at every budget on a grid crowded toward the
-data.
+从噪声到数据的路径是可以选的。实现它的速度是逐样本路径的速度的后验均值，所以条件流匹配用最小二乘训练它，损失带一个地板 $C$，衡量这些路径的分歧程度。本节与上一节的每个模型都是这样训练的：它拟合一个闭式可知的逐样本量的条件均值，并用一个求解器采样。在高斯路径上，得分、噪声与速度都是同一个后验均值的仿射函数，所以一个网络可以读作其中任何一个。直的条件路径在线段交叉之处给出弯曲的流；reflow 用流自己的端点重新配对噪声，不增加传输代价，并在两个月亮上让一步欧拉追平三十二步。代价不能低于平方 Wasserstein 距离——端点之间任何流的最小动能——它只在最优配对下被恒速直线运动达到。一个场需要多少步还取决于步子放在哪里，因为网格决定了步误差抵消的多少。在贯穿全章的混合的精确场上，Heun 法在均匀网格上约 $40$ 次求值以下输给欧拉，而在向数据端挤密的网格上每个预算都赢。
 
-## Exercises
+## 练习
 
-1. **Stochastic interpolants.** ● :citet:`Albergo.Boffi.VandenEijnden.2023`
-   write the paths of this section and of the previous one as
-   $\mathbf{x}_t = a_t \mathbf{x}_0 + b_t \mathbf{x}_1 + c_t \mathbf{w}$,
-   where $(\mathbf{x}_0, \mathbf{x}_1)$ is drawn from a coupling of $p_0$
-   and $p_1$, $\mathbf{w} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ is
-   independent of both, and the smooth schedules satisfy $a_0 = b_1 = 1$ and
-   $a_1 = b_0 = c_0 = c_1 = 0$. With a Gaussian $p_1$ the diffusion and
-   rectified-flow paths are the one-sided case $c \equiv 0$; the latent term
-   $c_t \mathbf{w}$ serves two-sided paths between arbitrary $p_0$ and $p_1$.
-    1. Take $\mathbf{z} = (\mathbf{x}_0, \mathbf{x}_1, \mathbf{w})$ in the
-       marginal velocity :eqref:`eq_mdl-marginal-velocity`. Show that it is
-       $\mathbb{E}[\dot{a}_t \mathbf{x}_0 + \dot{b}_t \mathbf{x}_1 + \dot{c}_t \mathbf{w} \mid \mathbf{x}_t = \mathbf{x}]$,
-       and write the corresponding CFM loss :eqref:`eq_mdl-cfm-loss`.
-    1. Give schedules that recover rectified flow :eqref:`eq_mdl-rf-path`
-       and the cosine path, whose data and noise coefficients are
-       $\cos \tfrac{\pi t}{2}$ and $\sin \tfrac{\pi t}{2}$, both with
-       independent endpoints and $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$.
-    1. For $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$, independent
-       endpoints, and $c_t > 0$, show that the interpolant has the same
-       marginal velocity as the interpolant with $c \equiv 0$ and
-       $\sqrt{b_t^2 + c_t^2}$ in place of $b_t$.
-    1. For $c_t > 0$, show that
-       $\nabla \log p_t(\mathbf{x}) = -\mathbb{E}[\mathbf{w} \mid \mathbf{x}_t = \mathbf{x}] / c_t$.
-       What does interior noise provide when $p_1$ is an arbitrary
-       distribution rather than a Gaussian?
+1. **随机插值。** ● :citet:`Albergo.Boffi.VandenEijnden.2023`
+   把本节与上一节的路径写成
+   $\mathbf{x}_t = a_t \mathbf{x}_0 + b_t \mathbf{x}_1 + c_t \mathbf{w}$，
+   其中 $(\mathbf{x}_0, \mathbf{x}_1)$ 抽自 $p_0$ 与 $p_1$ 的一个耦合，$\mathbf{w} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ 与两者独立，且光滑的调度满足 $a_0 = b_1 = 1$ 与
+   $a_1 = b_0 = c_0 = c_1 = 0$。当 $p_1$ 是高斯时，扩散与整流流的路径是单侧情形 $c \equiv 0$；潜变量项
+   $c_t \mathbf{w}$ 服务于任意 $p_0$ 与 $p_1$ 之间的双侧路径。
+    1. 在边缘速度 :eqref:`eq_mdl-marginal-velocity` 中取 $\mathbf{z} = (\mathbf{x}_0, \mathbf{x}_1, \mathbf{w})$。证明它等于
+       $\mathbb{E}[\dot{a}_t \mathbf{x}_0 + \dot{b}_t \mathbf{x}_1 + \dot{c}_t \mathbf{w} \mid \mathbf{x}_t = \mathbf{x}]$，并写出相应的 CFM 损失 :eqref:`eq_mdl-cfm-loss`。
+    1. 给出恢复整流流 :eqref:`eq_mdl-rf-path` 与余弦路径的调度，后者的数据与噪声系数分别为
+       $\cos \tfrac{\pi t}{2}$ 与 $\sin \tfrac{\pi t}{2}$，两者都以独立端点与 $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ 为前提。
+    1. 对 $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$、独立端点与 $c_t > 0$，证明该插值与 $c \equiv 0$ 且用 $\sqrt{b_t^2 + c_t^2}$ 代替 $b_t$ 的插值有相同的边缘速度。
+    1. 对 $c_t > 0$，证明
+       $\nabla \log p_t(\mathbf{x}) = -\mathbb{E}[\mathbf{w} \mid \mathbf{x}_t = \mathbf{x}] / c_t$。
+       当 $p_1$ 是任意分布而非高斯时，内部噪声提供了什么？
    :exlabel:`ex_mdl-score-matching-diffusion-flow-stochastic-interpolants`
 
-1. **Late decisions.** Take the two-point example with data $\pm a$.
-    1. Give the point $+a$ the weight $w$ and the point $-a$ the weight
-       $1 - w$. Repeat the derivation of :eqref:`eq_mdl-two-point-velocity`
-       and show that the posterior mean becomes
-       $a \tanh\big((1 - t)\, a x/t^2 + \tfrac12 \log\tfrac{w}{1 - w}\big)$.
-       Where does one Euler step from $t = 1$ to $t = 0$ land now?
-    1. For equal weights, show that
-       $\partial_x u_t(0) = \big(1 - (1 - t)\, a^2/t^2\big)/t$
-       and that, as $t$ falls, the origin turns from attracting to repelling
-       at $t^* = \tfrac12\big(\sqrt{a^4 + 4a^2} - a^2\big)$, which is
-       $2\sqrt{2} - 2 \approx 0.83$ for $a = 2$. How does $t^*$ behave as
-       $a \to \infty$ and as $a \to 0$? Interpret both limits.
-    1. Show that away from the origin the slope $\partial_x u_t$ tends to
-       $1/t$, and that an Euler step from $t = h$ down to $t = 0$ lands
-       exactly on $\pm a$ from any point where the $\tanh$ is saturated.
-       Which part of the flow, then, limits a fixed-step solver, and at which
-       times?
-    1. The floor is
-       $C = \mathbb{E}_t \mathbb{E}_x \textrm{Var}(x_0 \mid x_t)/t^2$ with
-       $\textrm{Var}(x_0 \mid x_t = x) = a^2 \operatorname{sech}^2\big((1 - t)\, a x/t^2\big)$.
-       Show that $C \le a^2 + 1$. Then explain why the times near $t = 0$
-       contribute almost nothing to $C$ although the conditional velocity
-       $(x - x_0)/t$ is unbounded there. Use the fact that the density of
-       $x_t$ near $0$ is of order $e^{-(1 - t)^2 a^2/2t^2}/t$.
+1. **迟来的决定。** 取数据为 $\pm a$ 的两点示例。
+    1. 给 $+a$ 点权重 $w$、$-a$ 点权重 $1 - w$。重做 :eqref:`eq_mdl-two-point-velocity` 的推导，证明后验均值变为
+       $a \tanh\big((1 - t)\, a x/t^2 + \tfrac12 \log\tfrac{w}{1 - w}\big)$。
+       从 $t = 1$ 到 $t = 0$ 的一步欧拉现在落在哪里？
+    1. 对等权重，证明
+       $\partial_x u_t(0) = \big(1 - (1 - t)\, a^2/t^2\big)/t$，
+       且随 $t$ 下降，原点在 $t^* = \tfrac12\big(\sqrt{a^4 + 4a^2} - a^2\big)$ 处从吸引转为排斥，对 $a = 2$ 即
+       $2\sqrt{2} - 2 \approx 0.83$。$t^*$ 在 $a \to \infty$ 与 $a \to 0$ 时如何变化？解释两个极限。
+    1. 证明远离原点处斜率 $\partial_x u_t$ 趋于 $1/t$，且从 $t = h$ 到 $t = 0$ 的一步欧拉从任何 $\tanh$ 已饱和的点出发都恰好落在 $\pm a$ 上。那么流的哪一部分限制了定步长求解器？在哪些时刻？
+    1. 地板为
+       $C = \mathbb{E}_t \mathbb{E}_x \textrm{Var}(x_0 \mid x_t)/t^2$，其中
+       $\textrm{Var}(x_0 \mid x_t = x) = a^2 \operatorname{sech}^2\big((1 - t)\, a x/t^2\big)$。
+       证明 $C \le a^2 + 1$。然后解释为什么 $t = 0$ 附近的时刻对 $C$ 几乎没有贡献，尽管条件速度
+       $(x - x_0)/t$ 在那里无界。利用 $x_t$ 在 $0$ 附近的密度为 $e^{-(1 - t)^2 a^2/2t^2}/t$ 量级这一事实。
    :exlabel:`ex_mdl-flow-matching-transport-late-decisions`
 
-1. **Kinetic energy of Gaussian paths.**
-    1. Show that if $p_t = \mathcal{N}(0, s_t^2)$ in one dimension, the
-       velocity $u_t(x) = (\dot{s}_t/s_t)\, x$ satisfies the continuity
-       equation, and that its kinetic energy is $\int_0^1 \dot{s}_t^2\, dt$.
-       Why does a Gaussian cloud need no other velocity?
-    1. For data $\mathcal{N}(0, 4)$ and noise $\mathcal{N}(0, 1)$, write
-       down $s_t$ for the three flows of the cell: the straight flow of the
-       sorted pairing, the marginal flow of straight segments under the
-       independent pairing, and the cosine path. Show that the first two
-       kinetic energies are exactly $1$ and $5 - \pi$.
-    1. Repeat the independent pairing for data $\mathcal{N}(0, 1)$. Show
-       that its marginal flow has kinetic energy $2 - \pi/2 \approx 0.43$
-       although $W_2^2 = 0$. Which pairing costs nothing, and what is its
-       flow?
+1. **高斯路径的动能。**
+    1. 证明若一维中 $p_t = \mathcal{N}(0, s_t^2)$，速度 $u_t(x) = (\dot{s}_t/s_t)\, x$ 满足连续性方程，且其动能为 $\int_0^1 \dot{s}_t^2\, dt$。为什么高斯云不需要别的速度？
+    1. 对数据 $\mathcal{N}(0, 4)$ 与噪声 $\mathcal{N}(0, 1)$，写出代码单元中三个流的 $s_t$：排序配对的直流、独立配对下直线段的边缘流，以及余弦路径。证明前两个的动能恰为 $1$ 与 $5 - \pi$。
+    1. 对数据 $\mathcal{N}(0, 1)$ 重做独立配对。证明其边缘流动能为 $2 - \pi/2 \approx 0.43$，尽管 $W_2^2 = 0$。哪个配对不花代价？它的流是什么？
    :exlabel:`ex_mdl-flow-matching-transport-kinetic-energy`
 
-1. [code] **One reflow round on two points.** Take data $\pm a$, noise
-   $\mathcal{N}(0, 1)$, the independent pairing, and the marginal flow
-   :eqref:`eq_mdl-two-point-velocity` of the two-point example.
-    1. Using the order-preservation proposition of
-       :numref:`subsec_mdl-flow-order` and symmetry, show that
-       the flow map from $t = 1$ to $t = 0$ is
-       $\epsilon \mapsto a \operatorname{sign}(\epsilon)$, so one reflow
-       round produces the sorted pairing.
-    1. Show that its cost is $a^2 - 2a\sqrt{2/\pi} + 1$, about $1.81$ for
-       $a = 2$, against $a^2 + 1 = 5$ for the independent pairing, and
-       explain why this cost is $W_2^2$.
-    1. Show that the reflowed segments $(1 - t)\, a \operatorname{sign}(\epsilon) + t\, \epsilon$
-       never cross, so that the floor of the second round is $C = 0$, and
-       write down its field. Is one Euler step of it exact?
-    1. Integrate the closed-form field with RK4 from $20{,}000$ Gaussian
-       draws at $t = 1$ down to $t = 10^{-3}$ (the slope of the field grows
-       like $1/t$, so stop short of $0$), and check the endpoints and the
-       cost.
-    1. The floor of the independent pairing is $C \approx 2.03$ for $a = 2$.
-       Compute it by quadrature from the formula in part (d) of Exercise
-       :exref:`ex_mdl-flow-matching-transport-late-decisions`, and find the
-       time above which $99\%$ of it is collected. Check the bound
-       $\mathbb{E}\|\mathbf{Z}_1 - \mathbf{Z}_0\|^2 \le \mathbb{E}\|\mathbf{X}_1 - \mathbf{X}_0\|^2 - C$ of the
-       reflow proposition. How much slack does it leave here?
+1. [code] **两个点上的一轮 reflow。** 取数据 $\pm a$、噪声
+   $\mathcal{N}(0, 1)$、独立配对，以及两点示例的边缘流
+   :eqref:`eq_mdl-two-point-velocity`。
+    1. 利用保序性命题
+       :numref:`subsec_mdl-flow-order` 与对称性，证明
+       从 $t = 1$ 到 $t = 0$ 的流映射为
+       $\epsilon \mapsto a \operatorname{sign}(\epsilon)$，所以一轮 reflow 产生排序配对。
+    1. 证明其代价为 $a^2 - 2a\sqrt{2/\pi} + 1$，对 $a = 2$ 约 $1.81$，相比之下独立配对为 $a^2 + 1 = 5$，并解释为什么这个代价就是 $W_2^2$。
+    1. 证明 reflow 后的线段 $(1 - t)\, a \operatorname{sign}(\epsilon) + t\, \epsilon$ 从不交叉，所以第二轮的地板为 $C = 0$，并写出它的场。它的一步欧拉精确吗？
+    1. 用 RK4 把闭式场从 $t = 1$ 的 $20{,}000$ 个高斯样本积分到 $t = 10^{-3}$（场的斜率如 $1/t$ 增长，所以在 $0$ 之前停下），并核对端点与代价。
+    1. 对 $a = 2$，独立配对的地板为 $C \approx 2.03$。用练习
+       :exref:`ex_mdl-flow-matching-transport-late-decisions` 中 (d) 部分的公式数值积分求出它，并找到收集了其中 $99\%$ 的时刻。核对 reflow 命题的界
+       $\mathbb{E}\|\mathbf{Z}_1 - \mathbf{Z}_0\|^2 \le \mathbb{E}\|\mathbf{X}_1 - \mathbf{X}_0\|^2 - C$。它在这里留了多少松弛？
    :exlabel:`ex_mdl-flow-matching-transport-reflow-two-points`
 
-1. [code] **Minibatch optimal-transport pairing.** Replace
-   `independent_pairs` by a sampler that draws its batch in blocks of $256$
-   noise points and $256$ data points and re-pairs each block by the
-   assignment of least total squared distance
-   (`scipy.optimize.linear_sum_assignment` on the $256 \times 256$ cost
-   matrix), and train with `train_rf`.
-    1. Report the loss plateau, the squared energy distance at $1$, $2$,
-       $8$ and $32$ steps, and the mean squared pair length before and after
-       re-pairing. Compare with the independent pairing and with reflow.
-    1. Show that a re-paired noise point is still a standard Gaussian draw
-       and a re-paired data point is still a draw from the data, so the
-       marginal field still carries $p_1$ to $p_0$.
-    1. Explain why the batch pairing is not an optimal coupling of the two
-       distributions, and what happens as the block size grows. Which of
-       the two re-pairing methods needs a trained model, and which inherits
-       its errors?
+1. [code] **小批量最优传输配对。** 把 `independent_pairs` 换成一个采样器：它以 $256$ 个噪声点与 $256$ 个数据点为一块抽取批量，并按总平方距离最小的指派
+   （对 $256 \times 256$ 代价矩阵用 `scipy.optimize.linear_sum_assignment`）重新配对每一块，然后用 `train_rf` 训练。
+    1. 报告损失平台、$1$、$2$、$8$ 和 $32$ 步时的平方能量距离，以及重新配对前后的均方配对长度。与独立配对和 reflow 比较。
+    1. 证明重新配对后的噪声点仍是标准高斯样本，重新配对后的数据点仍是来自数据的样本，所以边缘场仍把 $p_1$ 搬到 $p_0$。
+    1. 解释为什么批内配对不是两个分布的最优耦合，以及当块增大时会发生什么。两种重新配对方法哪个需要训练好的模型？哪个继承其误差？
    :exlabel:`ex_mdl-flow-matching-transport-minibatch-ot`
 
-1. **Conditioning of prediction targets.** Take the Gaussian path
-   :eqref:`eq_mdl-gaussian-path` with one-dimensional data
-   $x_0 \sim \mathcal{N}(0, 1)$ and the cosine path.
-    1. Compute, as functions of $t$, the variances of the sampled training
-       targets in :numref:`tab_mdl-score-noise-velocity`: the conditional
-       score $-\epsilon/\sigma_t$, the noise $\epsilon$, the clean point
-       $x_0$, the velocity $\dot{\alpha}_t x_0 + \dot{\sigma}_t \epsilon$,
-       and the $\mathbf{v}$-target $\alpha_t \epsilon - \sigma_t x_0$.
-       Which blow up, and at which end of the path?
-    1. A network trained on the noise outputs $\hat{\epsilon}$ with error
-       $\delta$. Show that the implied clean point
-       $(x - \sigma_t \hat{\epsilon})/\alpha_t$ carries the error
-       $\sigma_t \delta/\alpha_t$, and that the noise implied by a clean-point
-       prediction with error $\delta$ carries $\alpha_t \delta/\sigma_t$.
-       At which end of the path is each amplified?
-    1. Show that on the cosine path the velocity target equals $\pi/2$
-       times the $\mathbf{v}$-target, so that $\mathbf{v}$-prediction is velocity prediction,
-       and that the velocity implied by a noise prediction carries the error
-       $\pi\delta/(2\alpha_t)$. Which parameterizations keep the error bounded
-       at both ends?
-    1. The conversions of :numref:`tab_mdl-score-noise-velocity` hold for
-       any data. Check :eqref:`eq_mdl-score-velocity` numerically on the
-       mixture $\tfrac12 \mathcal{N}(-2, 0.25) + \tfrac12 \mathcal{N}(2, 0.25)$
-       on the cosine path at $t = 0.4$. On a grid of points $x$, compute the
-       marginal velocity once as the posterior mean of
-       $\dot{\alpha}_t x_0 + \dot{\sigma}_t \epsilon$, weighting each
-       component by its posterior probability, and once from the score of
-       the noised mixture. The two should agree to rounding error. Which
-       numbers in the computation change when the mixture weights become
-       $0.8$ and $0.2$, and which do not?
+1. **预测目标的条件化。** 取高斯路径
+   :eqref:`eq_mdl-gaussian-path`，数据为一维的
+   $x_0 \sim \mathcal{N}(0, 1)$，走余弦路径。
+    1. 计算作为 $t$ 的函数的 :numref:`tab_mdl-score-noise-velocity` 中各训练目标的方差：条件得分 $-\epsilon/\sigma_t$、噪声 $\epsilon$、干净点 $x_0$、速度 $\dot{\alpha}_t x_0 + \dot{\sigma}_t \epsilon$，以及 $\mathbf{v}$-目标 $\alpha_t \epsilon - \sigma_t x_0$。哪些会爆炸？在路径的哪一端？
+    1. 在噪声上训练的网络输出 $\hat{\epsilon}$，误差为 $\delta$。证明由此导出的干净点
+       $(x - \sigma_t \hat{\epsilon})/\alpha_t$ 带误差 $\sigma_t \delta/\alpha_t$，而由误差为 $\delta$ 的干净点预测导出的噪声带误差 $\alpha_t \delta/\sigma_t$。各自的误差在路径的哪一端被放大？
+    1. 证明在余弦路径上速度目标等于 $\mathbf{v}$-目标的 $\pi/2$ 倍，所以 $\mathbf{v}$-预测就是速度预测，而由噪声预测导出的速度带误差
+       $\pi\delta/(2\alpha_t)$。哪些参数化在两端都让误差有界？
+    1. :numref:`tab_mdl-score-noise-velocity` 的换算对任何数据都成立。在 $t = 0.4$ 的余弦路径上，对混合 $\tfrac12 \mathcal{N}(-2, 0.25) + \tfrac12 \mathcal{N}(2, 0.25)$
+       数值核对 :eqref:`eq_mdl-score-velocity`。在网格点上，把边缘速度算两次：一次作为
+       $\dot{\alpha}_t x_0 + \dot{\sigma}_t \epsilon$ 的后验均值（每个成分按其后验概率加权），一次由加噪混合的得分得到。两者应在舍入误差内一致。当混合权重变成
+       $0.8$ 与 $0.2$ 时，计算中哪些数字改变，哪些不变？
    :exlabel:`ex_mdl-flow-matching-transport-target-conditioning`
 
-1. **Reflow preserves marginals and can stall.**
-    1. Prove part (i) of the reflow proposition in detail for the straight
-       path, whose conditional laws are point masses. For a smooth test
-       function $\varphi$ with compact support, show that
-       $\frac{d}{dt}\mathbb{E}\,\varphi(\mathbf{X}_t) = \mathbb{E}\big[\nabla\varphi(\mathbf{X}_t) \cdot \mathbf{u}_t(\mathbf{X}_t)\big]$,
-       which is the continuity equation in weak form. Where is the tower
-       property used, and where the Lipschitz hypothesis?
-    1. Let $\pi_k$ be the pairing after $k$ rounds. Show that
-       $\mathbb{E}_{\pi_k}\|\mathbf{x}_1 - \mathbf{x}_0\|^2$ is non-increasing
-       and bounded below by $W_2^2$, hence convergent.
-    1. Show that if a round changes nothing, $\pi_{k+1} = \pi_k$, then $C = 0$
-       for $\pi_k$. Identify the fixed point in one dimension.
-    1. In two dimensions pair each $\mathbf{x}_0 \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$
-       with $\mathbf{R}\mathbf{x}_0$, where $\mathbf{R}$ is the quarter-turn
-       rotation. Show that the segments
-       $\big((1 - t)\mathbf{I} + t\mathbf{R}\big)\mathbf{x}_0$ never cross
-       (the matrix is invertible for every $t$, because its eigenvalues are
-       $(1 - t) \pm \mathrm{i}\, t$), so that $C = 0$ and reflow changes
-       nothing, while the cost is
-       $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4$ against
-       $W_2^2 = 0$. For which matrices $\mathbf{A}$ is the linear map
-       $\mathbf{x} \mapsto \mathbf{A}\mathbf{x}$ the gradient of a convex
-       function, and hence an optimal pairing of
-       $\mathcal{N}(\mathbf{0}, \mathbf{I})$ with its image?
+1. **Reflow 保持边缘并可能停滞。**
+    1. 对直线路径——其条件分布是点质量——详细证明 reflow 命题的第 (i) 部分。对紧支集的光滑测试函数 $\varphi$，证明
+       $\frac{d}{dt}\mathbb{E}\,\varphi(\mathbf{X}_t) = \mathbb{E}\big[\nabla\varphi(\mathbf{X}_t) \cdot \mathbf{u}_t(\mathbf{X}_t)\big]$，
+       这就是弱形式的连续性方程。塔性质在哪里用到？Lipschitz 假设又在哪里？
+    1. 设 $\pi_k$ 为 $k$ 轮之后的配对。证明
+       $\mathbb{E}_{\pi_k}\|\mathbf{x}_1 - \mathbf{x}_0\|^2$ 不增且有下界 $W_2^2$，从而收敛。
+    1. 证明若某一轮什么也没改变，即 $\pi_{k+1} = \pi_k$，则对 $\pi_k$ 有 $C = 0$。在一维中指出这个不动点。
+    1. 在二维中把每个 $\mathbf{x}_0 \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$
+       与 $\mathbf{R}\mathbf{x}_0$ 配对，其中 $\mathbf{R}$ 是四分之一转旋转。证明线段
+       $\big((1 - t)\mathbf{I} + t\mathbf{R}\big)\mathbf{x}_0$ 从不交叉
+       （该矩阵对每个 $t$ 可逆，因为其特征值为
+       $(1 - t) \pm \mathrm{i}\, t$），所以 $C = 0$ 且 reflow 什么也不改变，而代价是
+       $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4$，相比之下 $W_2^2 = 0$。对哪些矩阵 $\mathbf{A}$，线性映射
+       $\mathbf{x} \mapsto \mathbf{A}\mathbf{x}$ 是某个凸函数的梯度，从而是 $\mathcal{N}(\mathbf{0}, \mathbf{I})$ 与其像之间的最优配对？
    :exlabel:`ex_mdl-flow-matching-transport-reflow-fixed-points`
 
-1. [code] **A stochastic sampler for a flow-matching model.** ●
-    1. On the straight path $\alpha_t = 1 - t$, $\sigma_t = t$, invert
-       :eqref:`eq_mdl-score-velocity` to get
-       $\nabla \log p_t(\mathbf{x}) = -\big(\mathbf{x} + (1 - t)\, \mathbf{u}_t(\mathbf{x})\big)/t$.
-    1. Show that for every $g \ge 0$ the SDE
-       $d\mathbf{X} = \big[\mathbf{u}_t(\mathbf{X}) - \tfrac12 g^2 \nabla \log p_t(\mathbf{X})\big] dt + g\, d\bar{\mathbf{W}}$,
-       integrated from $t = 1$ down to $t = 0$ with a Brownian motion
-       $\bar{\mathbf{W}}$ that runs backward in time, has the marginals
-       $p_t$. Substitute $\tau = 1 - t$, write the Fokker–Planck equation in
-       $\tau$, and use $\nabla \cdot (p \nabla \log p) = \Delta p$. Why does
-       the score term enter with a minus sign here? A trained velocity field
-       therefore defines a family of stochastic samplers.
-    1. Implement the sampler with Euler–Maruyama for the trained two-moons
-       field, with $g \in \{0, \tfrac12, 1\}$ and $K \in \{8, 32, 128\}$
-       steps. Evaluate the score at $t = 1, 1 - 1/K, \ldots, 1/K$ only,
-       because it is singular at $t = 0$, and report the squared energy
-       distance of each run. Which $g$
-       needs the fewest steps for a given quality, and does noise help at
-       $K = 8$?
-    1. Repeat for the reflowed field. Explain, from the straightness of its
-       trajectories, why no one-step stochastic sample can match its one-step
-       deterministic sample.
+1. [code] **流匹配模型的随机采样器。** ●
+    1. 在直线路径 $\alpha_t = 1 - t$、$\sigma_t = t$ 上，对
+       :eqref:`eq_mdl-score-velocity` 求逆，得
+       $\nabla \log p_t(\mathbf{x}) = -\big(\mathbf{x} + (1 - t)\, \mathbf{u}_t(\mathbf{x})\big)/t$。
+    1. 证明对每个 $g \ge 0$，SDE
+       $d\mathbf{X} = \big[\mathbf{u}_t(\mathbf{X}) - \tfrac12 g^2 \nabla \log p_t(\mathbf{X})\big] dt + g\, d\bar{\mathbf{W}}$
+       沿时间倒着（用沿时间倒流的布朗运动 $\bar{\mathbf{W}}$）从 $t = 1$ 积分到 $t = 0$，其边缘分布为 $p_t$。代入 $\tau = 1 - t$，在 $\tau$ 下写出 Fokker–Planck 方程，并用 $\nabla \cdot (p \nabla \log p) = \Delta p$。为什么得分项在这里以负号进入？因此一个训练好的速度场定义了一族随机采样器。
+    1. 用 Euler–Maruyama 为训练好的两个月亮场实现该采样器，取 $g \in \{0, \tfrac12, 1\}$ 与 $K \in \{8, 32, 128\}$ 步。只在 $t = 1, 1 - 1/K, \ldots, 1/K$ 处求值得分，因为它在 $t = 0$ 奇异，并报告每次运行的平方能量距离。给定质量，哪个 $g$ 需要的步数最少？$K = 8$ 时噪声有帮助吗？
+    1. 对 reflow 后的场重复。从其轨迹的直度出发，解释为什么任何一步随机样本都无法匹敌它的一步确定性样本。
    :exlabel:`ex_mdl-flow-matching-transport-stochastic-sampler`
 
-[Discussions](https://d2l.discourse.group/t/36869)
+[讨论](https://d2l.discourse.group/t/36869)
 
 <!-- slides -->
 
@@ -1810,18 +1162,18 @@ data.
 ::: {.cover}
 [Dive into Deep Learning · §38.7]{.kicker}
 
-Flow Matching, Rectified Flows, and Optimal Transport<br>**probability paths · Conditional Flow Matching · score–velocity dictionary · Reflow · Wasserstein optimal transport**
+流匹配、整流流与最优传输<br>**概率路径 · Conditional Flow Matching · 得分–速度词典 · Reflow · Wasserstein 最优传输**
 :::
 :::
 
-::: {.slide title="Why Do Diffusion Samplers Need So Many Steps?"}
+::: {.slide title="为什么扩散采样器需要这么多步？"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Curved diffusion paths:** Probability-flow ODE trajectories inherited from OU / VP-SDE noising curve across time. On this section's mixture they cover more than $90\%$ of their length below $t = 0.5$, and a solver needs 20–50 steps to follow them.
-- **Straight constant-speed ideal:** If particles travel along $\mathbf{x}_t = (1 - t)\mathbf{x}_0 + t\mathbf{x}_1$ without crossings ($\dot{\mathbf{x}}_t = \mathbf{x}_1 - \mathbf{x}_0$), a **single** Euler step ($h = 1$) is $100\%$ exact.
-- **Flow Matching paradigm:** Prescribe $p_t$ directly and regress $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ onto per-sample velocities by least squares.
+- **弯曲的扩散路径：** 概率流 ODE 轨迹继承自 OU / VP-SDE 加噪，随时间弯曲。在本节的混合上，它们长度的 $90\%$ 以上在 $t = 0.5$ 之下走完，求解器需要 20–50 步才能跟随。
+- **直线恒速的理想：** 若粒子沿 $\mathbf{x}_t = (1 - t)\mathbf{x}_0 + t\mathbf{x}_1$ 旅行且不交叉（$\dot{\mathbf{x}}_t = \mathbf{x}_1 - \mathbf{x}_0$），**单步**欧拉（$h = 1$）$100\%$ 精确。
+- **流匹配范式：** 直接规定 $p_t$，用最小二乘把 $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ 回归到逐样本速度上。
 :::
 
 ::: {.col .fig .big}
@@ -1830,38 +1182,38 @@ Flow Matching, Rectified Flows, and Optimal Transport<br>**probability paths · 
 :::
 :::
 
-::: {.slide title="Time Convention: Data at t = 0 and Noise at t = 1"}
+::: {.slide title="时间约定：数据在 t = 0，噪声在 t = 1"}
 [Unified Chapter Clock]{.kicker}
 
-To compare score-based diffusion (§{sec_mdl-score-matching-diffusion-flow}) and flow matching (§{sec_mdl-flow-matching-transport}) on the exact same footing, this book keeps **one clock** throughout: data $\mathbf{x}_0 \sim p_0$ sit at $t = 0$, and standard Gaussian noise $\mathbf{x}_1 = \boldsymbol{\epsilon} \sim p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ sits at $t = 1$.
+为了在完全相同的基础上比较基于得分的扩散（§{sec_mdl-score-matching-diffusion-flow}）与流匹配（§{sec_mdl-flow-matching-transport}），本书始终只用**一个时钟**：数据 $\mathbf{x}_0 \sim p_0$ 在 $t = 0$，标准高斯噪声 $\mathbf{x}_1 = \boldsymbol{\epsilon} \sim p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ 在 $t = 1$。
 
 ![](../img/mdl-dyn-time-conventions.svg)
 
-- **Sampling Integrates From $t = 1$ Down to $t = 0$:** Velocity $\mathbf{u}_t(\mathbf{x})$ points in the forward noising direction ($t: 0 \to 1$), so a generative Euler step subtracts $\Delta t\,\mathbf{u}_t(\mathbf{x})$.
-- **Translating Flow-Matching Papers:** Literature that puts noise at $t = 0$ and data at $t = 1$ is obtained by replacing $t \mapsto 1 - t$, swapping $(\mathbf{x}_0, \mathbf{x}_1)$, and negating the velocity $\mathbf{u} \mapsto -\mathbf{u}$.
+- **采样从 $t = 1$ 向下积分到 $t = 0$：** 速度 $\mathbf{u}_t(\mathbf{x})$ 指向前向加噪方向（$t: 0 \to 1$），所以生成式欧拉步减去 $\Delta t\,\mathbf{u}_t(\mathbf{x})$。
+- **换算流匹配论文：** 把噪声放在 $t = 0$、数据放在 $t = 1$ 的文献，用替换 $t \mapsto 1 - t$、交换 $(\mathbf{x}_0, \mathbf{x}_1)$、并把速度取负 $\mathbf{u} \mapsto -\mathbf{u}$ 得到。
 :::
 
-::: {.slide title="Probability Paths and the Marginal Velocity Field"}
+::: {.slide title="概率路径与边缘速度场"}
 [Flow Matching Formulation]{.kicker}
 
-A velocity field $\mathbf{u}_t: \mathbb{R}^d \to \mathbb{R}^d$ **realizes** a probability path $(p_t)_{t \in [0, 1]}$ between $p_0$ and $p_1$ if the pair satisfies the continuity equation $\partial_t p_t + \nabla \cdot (p_t\,\mathbf{u}_t) = 0$. How do we construct $(p_t, \mathbf{u}_t)$ when $p_0$ is known only through samples?
+速度场 $\mathbf{u}_t: \mathbb{R}^d \to \mathbb{R}^d$ **实现**介于 $p_0$ 与 $p_1$ 之间的概率路径 $(p_t)_{t \in [0, 1]}$，若该对满足连续性方程 $\partial_t p_t + \nabla \cdot (p_t\,\mathbf{u}_t) = 0$。当 $p_0$ 只通过样本已知时，如何构造 $(p_t, \mathbf{u}_t)$？
 
-- **Assemble $p_t$ From Conditional Blobs:** Let $\mathbf{z} \sim q$ be a conditioning variable (a clean data point $\mathbf{x}_0$, or a coupled pair $(\mathbf{x}_0, \mathbf{x}_1)$), and choose a tractable conditional density $p_t(\mathbf{x} \mid \mathbf{z})$ with known velocity $\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})$ satisfying $\partial_t p_t(\mathbf{x} \mid \mathbf{z}) = -\nabla\cdot\big(p_t(\mathbf{x} \mid \mathbf{z})\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})\big)$.
-- **Proposition (Marginal Velocity Is a Posterior Mean):** The mixture $p_t(\mathbf{x}) = \int p_t(\mathbf{x} \mid \mathbf{z})q(\mathbf{z})\,d\mathbf{z}$ satisfies the continuity equation $\partial_t p_t + \nabla\cdot(p_t\mathbf{u}_t) = 0$ with the **marginal velocity**:
+- **用条件团块拼装 $p_t$：** 设 $\mathbf{z} \sim q$ 是条件变量（干净数据点 $\mathbf{x}_0$，或耦合对 $(\mathbf{x}_0, \mathbf{x}_1)$），取一个可处理的条件密度 $p_t(\mathbf{x} \mid \mathbf{z})$，其速度 $\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})$ 已知且满足 $\partial_t p_t(\mathbf{x} \mid \mathbf{z}) = -\nabla\cdot\big(p_t(\mathbf{x} \mid \mathbf{z})\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})\big)$。
+- **命题（边缘速度是后验均值）：** 混合 $p_t(\mathbf{x}) = \int p_t(\mathbf{x} \mid \mathbf{z})q(\mathbf{z})\,d\mathbf{z}$ 满足连续性方程 $\partial_t p_t + \nabla\cdot(p_t\mathbf{u}_t) = 0$，其**边缘速度**为：
   $$\mathbf{u}_t(\mathbf{x}) = \mathbb{E}\!\left[\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \,\middle|\, \mathbf{x}_t = \mathbf{x}\right] = \int \mathbf{u}_t(\mathbf{x} \mid \mathbf{z})\,\frac{p_t(\mathbf{x} \mid \mathbf{z})\,q(\mathbf{z})}{p_t(\mathbf{x})}\,d\mathbf{z}$$
-- **One-Line Proof:** Differentiating under the integral gives $\partial_t p_t(\mathbf{x}) = -\nabla\cdot\int p_t(\mathbf{x} \mid \mathbf{z})\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})q(\mathbf{z})\,d\mathbf{z} = -\nabla\cdot\big(p_t(\mathbf{x})\mathbf{u}_t(\mathbf{x})\big)$.
+- **一行证明：** 在积分号下求导给出 $\partial_t p_t(\mathbf{x}) = -\nabla\cdot\int p_t(\mathbf{x} \mid \mathbf{z})\mathbf{u}_t(\mathbf{x} \mid \mathbf{z})q(\mathbf{z})\,d\mathbf{z} = -\nabla\cdot\big(p_t(\mathbf{x})\mathbf{u}_t(\mathbf{x})\big)$。
 :::
 
-::: {.slide title="The Conditional Flow Matching (CFM) Theorem"}
+::: {.slide title="条件流匹配（CFM）定理"}
 [Simulation-Free Training]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Because the marginal velocity is the posterior mean $\mathbf{u}_t(\mathbf{x}) = \mathbb{E}[\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \mid \mathbf{x}_t = \mathbf{x}]$, the Regression Lemma equates the marginal and conditional objectives up to a constant floor $C$:
+由于边缘速度是后验均值 $\mathbf{u}_t(\mathbf{x}) = \mathbb{E}[\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \mid \mathbf{x}_t = \mathbf{x}]$，回归引理把边缘目标与条件目标相差一个常数地板 $C$ 地等同起来：
 
 $$\mathcal{L}_{\text{CFM}}(\boldsymbol{\theta}) = \mathbb{E}_{t, \mathbf{z}, \mathbf{x}}\!\left[\left\|\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t) - \mathbf{u}_t(\mathbf{x} \mid \mathbf{z})\right\|^2\right] = \mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) + C$$
 
-- **Crossing variance floor $C$:** $C = \mathbb{E}[\operatorname{Var}(\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \mid \mathbf{x}_t)]$ vanishes ($C = 0$) if and only if distinct sample paths never cross.
+- **交叉方差地板 $C$：** $C = \mathbb{E}[\operatorname{Var}(\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \mid \mathbf{x}_t)]$ 为零（$C = 0$）当且仅当不同的样本路径从不交叉。
 :::
 
 ::: {.col .fig}
@@ -1870,16 +1222,16 @@ $$\mathcal{L}_{\text{CFM}}(\boldsymbol{\theta}) = \mathbb{E}_{t, \mathbf{z}, \ma
 :::
 :::
 
-::: {.slide title="The Score–Velocity Dictionary on Gaussian Paths"}
+::: {.slide title="高斯路径上的得分–速度词典"}
 [Unifying Diffusion and Flow Matching]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-On any Gaussian path $\mathbf{x}_t = \alpha_t\mathbf{x}_0 + \sigma_t\boldsymbol{\epsilon}$, score $\mathbf{s}$, noise $\hat{\boldsymbol{\epsilon}}$, clean point $\hat{\mathbf{x}}_0$, and velocity $\mathbf{u}_t$ are affine conversions of one another:
+在任何高斯路径 $\mathbf{x}_t = \alpha_t\mathbf{x}_0 + \sigma_t\boldsymbol{\epsilon}$ 上，得分 $\mathbf{s}$、噪声 $\hat{\boldsymbol{\epsilon}}$、干净点 $\hat{\mathbf{x}}_0$ 与速度 $\mathbf{u}_t$ 都是彼此的仿射换算：
 
 $$\mathbf{u}_t(\mathbf{x}) = \frac{\dot{\alpha}_t}{\alpha_t}\,\mathbf{x} - \left(\sigma_t\dot{\sigma}_t - \sigma_t^2\,\frac{\dot{\alpha}_t}{\alpha_t}\right)\nabla\log p_t(\mathbf{x})$$
 
-- **One posterior mean:** Learning $\mathbf{s}_{\boldsymbol{\theta}}$, $\hat{\boldsymbol{\epsilon}} = -\sigma_t\mathbf{s}$, $\hat{\mathbf{x}}_0 = (\mathbf{x} + \sigma_t^2\mathbf{s})/\alpha_t$, or $\mathbf{u}_{\boldsymbol{\theta}}$ trains the exact same underlying conditional expectation.
+- **一个后验均值：** 学 $\mathbf{s}_{\boldsymbol{\theta}}$、$\hat{\boldsymbol{\epsilon}} = -\sigma_t\mathbf{s}$、$\hat{\mathbf{x}}_0 = (\mathbf{x} + \sigma_t^2\mathbf{s})/\alpha_t$ 或 $\mathbf{u}_{\boldsymbol{\theta}}$，训练的都是同一个底层条件期望。
 :::
 
 ::: {.col .fig}
@@ -1888,16 +1240,16 @@ $$\mathbf{u}_t(\mathbf{x}) = \frac{\dot{\alpha}_t}{\alpha_t}\,\mathbf{x} - \left
 :::
 :::
 
-::: {.slide title="Worked Closed Form: Two Data Points at ±2"}
+::: {.slide title="闭式演算：位于 ±2 的两个数据点"}
 [Analytic Flow Matching]{.kicker}
 
-Take two data points $x_0 \in \{-a, +a\}$ ($a = 2$, probability $\frac{1}{2}$ each) paired **independently** with noise $\epsilon \sim \mathcal{N}(0, 1)$ along the straight path $x_t = (1 - t)x_0 + t\epsilon$ ($\dot{x}_t = \epsilon - x_0 = \frac{x_t - x_0}{t}$):
+取两个数据点 $x_0 \in \{-a, +a\}$（$a = 2$，各以概率 $\frac{1}{2}$）与噪声 $\epsilon \sim \mathcal{N}(0, 1)$ **独立**配对，沿直线路径 $x_t = (1 - t)x_0 + t\epsilon$（$\dot{x}_t = \epsilon - x_0 = \frac{x_t - x_0}{t}$）：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact Marginal Velocity:** By Bayes' rule, $\mathbb{E}[x_0 \mid x_t = x] = a\tanh\!\big(\frac{(1-t)ax}{t^2}\big)$, yielding:
+- **精确边缘速度：** 由贝叶斯法则，$\mathbb{E}[x_0 \mid x_t = x] = a\tanh\!\big(\frac{(1-t)ax}{t^2}\big)$，于是：
   $$u_t(x) = \frac{x - a\tanh\!\big(\frac{(1-t)ax}{t^2}\big)}{t}$$
-- **Late Mode Decision ($t^* = 2\sqrt{2} - 2 \approx 0.83$):** The slope at the origin is $\partial_x u_t(0) = \frac{1}{t}\big(1 - \frac{(1-t)a^2}{t^2}\big)$. From $t = 1$ down to $t^* = 0.83$, $\partial_x u_t(0) > 0$ pulls particles *toward* $x = 0$; only below $t^* = 0.83$ does the origin repel particles toward $\pm 2$.
+- **迟来的模态决定（$t^* = 2\sqrt{2} - 2 \approx 0.83$）：** 原点处的斜率为 $\partial_x u_t(0) = \frac{1}{t}\big(1 - \frac{(1-t)a^2}{t^2}\big)$。从 $t = 1$ 降到 $t^* = 0.83$，$\partial_x u_t(0) > 0$ 把粒子拉向 $x = 0$；只有在 $t^* = 0.83$ 之下原点才把粒子排斥向 $\pm 2$。
 :::
 
 ::: {.col .fig}
@@ -1906,25 +1258,25 @@ Take two data points $x_0 \in \{-a, +a\}$ ($a = 2$, probability $\frac{1}{2}$ ea
 :::
 :::
 
-::: {.slide title="Why One Euler Step Collapses Independent Pairs to 0"}
+::: {.slide title="为什么独立配对的一步欧拉坍缩到 0"}
 [The 1-Step Collapse]{.kicker}
 
-At $t = 1$, a noise draw $\mathbf{x}_1 = \boldsymbol{\epsilon}$ carries zero information about its independently drawn data partner $\mathbf{x}_0$, so $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_1 = \mathbf{x}] = \mathbb{E}[\mathbf{x}_0]$ and $\mathbf{u}_1(\mathbf{x}) = \mathbf{x} - \mathbb{E}[\mathbf{x}_0]$. A single Euler step of length $1$ from $t = 1$ to $t = 0$ therefore maps **every** sample to the data mean $\mathbf{x} - \mathbf{u}_1(\mathbf{x}) = \mathbb{E}[\mathbf{x}_0] = \mathbf{0}$:
+在 $t = 1$，噪声样本 $\mathbf{x}_1 = \boldsymbol{\epsilon}$ 不携带关于其独立抽取的数据搭档 $\mathbf{x}_0$ 的任何信息，所以 $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_1 = \mathbf{x}] = \mathbb{E}[\mathbf{x}_0]$ 且 $\mathbf{u}_1(\mathbf{x}) = \mathbf{x} - \mathbb{E}[\mathbf{x}_0]$。从 $t = 1$ 到 $t = 0$ 的一步长度为 $1$ 的欧拉因此把**每个**样本都映射到数据均值 $\mathbf{x} - \mathbf{u}_1(\mathbf{x}) = \mathbb{E}[\mathbf{x}_0] = \mathbf{0}$：
 
 @!mdl-flow-matching-transport-example-two-points-in-one-dimension
 :::
 
-::: {.slide title="Rectified Flow: Straight Segments That Cross"}
+::: {.slide title="整流流：会交叉的直线段"}
 [Why the Marginal Flow Bends]{.kicker}
 
-**Rectified Flow** pairs $\mathbf{x}_0 \sim p_0$ and $\boldsymbol{\epsilon} \sim p_1$ along straight constant-speed segments $\mathbf{x}_t = (1-t)\mathbf{x}_0 + t\boldsymbol{\epsilon}$ and trains $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$ by least squares against the constant difference $\boldsymbol{\epsilon} - \mathbf{x}_0$:
+**整流流**把 $\mathbf{x}_0 \sim p_0$ 与 $\boldsymbol{\epsilon} \sim p_1$ 沿恒速直线段 $\mathbf{x}_t = (1-t)\mathbf{x}_0 + t\boldsymbol{\epsilon}$ 配对，并用最小二乘对常量差 $\boldsymbol{\epsilon} - \mathbf{x}_0$ 训练 $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$：
 
 $$\mathcal{L}_{\text{RF}}(\boldsymbol{\theta}) = \mathbb{E}_{t,\, \mathbf{x}_0,\, \boldsymbol{\epsilon}}\!\left[\left\|\mathbf{u}_{\boldsymbol{\theta}}\big((1 - t)\mathbf{x}_0 + t\boldsymbol{\epsilon},\; t\big) - (\boldsymbol{\epsilon} - \mathbf{x}_0)\right\|^2\right]$$
 
 ::: {.cols .vc}
 ::: {.col}
-- **Crossing Segments vs. Non-Crossing ODE Flows:** When two straight segments $(\mathbf{x}_0, \boldsymbol{\epsilon})$ and $(\mathbf{x}_0', \boldsymbol{\epsilon}')$ cross at $(\mathbf{x}, t)$, they demand two different velocities.
-- **Averaging Causes Curvature:** The marginal field $\mathbf{u}_t(\mathbf{x})$ averages the crossing velocities. Because a Lipschitz ODE has a unique trajectory through every point, the integrated paths cannot cross—they **bend away from each other** and swap endpoints.
+- **交叉线段 vs. 不交叉的 ODE 流：** 当两条直线段 $(\mathbf{x}_0, \boldsymbol{\epsilon})$ 与 $(\mathbf{x}_0', \boldsymbol{\epsilon}')$ 在 $(\mathbf{x}, t)$ 交叉时，它们要求两个不同的速度。
+- **平均造成弯曲：** 边缘场 $\mathbf{u}_t(\mathbf{x})$ 对交叉的速度取平均。因为 Lipschitz ODE 过每个点只有一条轨迹，积分出的路径不能交叉——它们**彼此弯开**并交换端点。
 :::
 
 ::: {.col .fig}
@@ -1933,71 +1285,71 @@ $$\mathcal{L}_{\text{RF}}(\boldsymbol{\theta}) = \mathbb{E}_{t,\, \mathbf{x}_0,\
 :::
 :::
 
-::: {.slide title="Two-Moons Benchmark and Squared Energy Distance"}
+::: {.slide title="两个月亮基准与平方能量距离"}
 [Evaluating 2D Sample Quality]{.kicker}
 
-To benchmark flow matching in $\mathbb{R}^2$, we standardize $8{,}192$ training points from the two-moons distribution and measure distributional distance to $2{,}048$ held-out points via the **squared energy distance**:
+为了在 $\mathbb{R}^2$ 中为流匹配做基准，我们把来自两个月亮分布的 $8{,}192$ 个训练点标准化，并用**平方能量距离**度量与 $2{,}048$ 个留出点的分布距离：
 
 $$\mathcal{E}^2(P, Q) = 2\,\mathbb{E}\|X - Y\| - \mathbb{E}\|X - X'\| - \mathbb{E}\|Y - Y'\| \ge 0 \qquad (\mathcal{E}^2 = 0 \iff P = Q)$$
 
 @!score-matching-diffusion-flow-two-moons
 
-- **Metric Calibration:** Two independent samples of size $2{,}048$ from the true data distribution score within a few thousandths of zero, whereas collapsing all samples onto the data mean $\mathbf{0}$ (what 1 Euler step of the exact independent field does) scores $\approx 0.9$.
+- **度量校准：** 来自真实数据分布的两次独立的 $2{,}048$ 大小样本之间的分数在零附近几个千分之内，而把所有样本坍缩到数据均值 $\mathbf{0}$（精确独立场的一步欧拉所做的）得分为 $\approx 0.9$。
 :::
 
-::: {.slide title="Predicting the CFM Loss Floor Before Training"}
+::: {.slide title="训练之前预测 CFM 损失地板"}
 [The Crossing Variance Floor]{.kicker}
 
-Before training any neural network, we can compute the exact irreducible CFM loss floor $C = \frac{1}{2}\mathbb{E}_{t, \mathbf{x}_t}\big[\operatorname{Var}(\boldsymbol{\epsilon} - \mathbf{x}_0 \mid \mathbf{x}_t)\big]$ per coordinate by averaging the posterior variance of $\mathbf{x}_0$ over the $8{,}192$ training points:
+在训练任何神经网络之前，我们可以对 $8{,}192$ 个训练点平均 $\mathbf{x}_0$ 的后验方差，精确算出每坐标不可约的 CFM 损失地板 $C = \frac{1}{2}\mathbb{E}_{t, \mathbf{x}_t}\big[\operatorname{Var}(\boldsymbol{\epsilon} - \mathbf{x}_0 \mid \mathbf{x}_t)\big]$：
 
 @!mdl-flow-matching-transport-example-two-moons-2
 
-- **Nearly 70% of Total Target Variance Is Floor:** Because independent straight segments cross heavily between the two moons and $\mathcal{N}(\mathbf{0}, \mathbf{I})$, $C \approx 1.37$ out of the total target second moment $2.00$ per coordinate is irreducible crossing disagreement.
+- **总目标方差近 70% 是地板：** 由于独立的直线段在两个月亮与 $\mathcal{N}(\mathbf{0}, \mathbf{I})$ 之间大量交叉，总目标二阶矩 $2.00$（每坐标）中有 $C \approx 1.37$ 是不可约的交叉分歧。
 :::
 
-::: {.slide title="Training Rectified Flow on Independent Pairs"}
+::: {.slide title="在独立配对上训练整流流"}
 [Reaching the Crossing Plateau]{.kicker}
 
-Training a 2-hidden-layer `tanh` MLP (256 units per layer) with Adam and cosine learning-rate decay over $10{,}000$ minibatches of $2{,}048$ independent $(\mathbf{x}_0, \boldsymbol{\epsilon})$ pairs:
+训练一个 2 隐层 `tanh` MLP（每层 256 单元），用 Adam 与余弦学习率衰减，在 $10{,}000$ 个大小为 $2{,}048$ 的独立 $(\mathbf{x}_0, \boldsymbol{\epsilon})$ 配对小批量上进行：
 
 @!mdl-flow-matching-transport-example-two-moons-1
 
-- **Why a Loss of $1.4$ Is a Good Fit:** By the CFM theorem, $\mathcal{L}_{\text{CFM}}(\boldsymbol{\theta}) = \mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) + C$. The network's terminal loss of $\approx 1.40$ sits only a few hundredths above the population floor $C \approx 1.37$, meaning $\mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) \approx 0.03$ per coordinate.
+- **为什么损失 $1.4$ 是好拟合：** 由 CFM 定理，$\mathcal{L}_{\text{CFM}}(\boldsymbol{\theta}) = \mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) + C$。网络的终态损失 $\approx 1.40$ 只比总体地板 $C \approx 1.37$ 高百分之几，即 $\mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) \approx 0.03$（每坐标）。
 :::
 
-::: {.slide title="Sampling Quality vs. Euler Steps on Two Moons"}
+::: {.slide title="两个月亮上的采样质量 vs. 欧拉步数"}
 [Discretization vs. Field Error]{.kicker}
 
-Integrating the trained velocity field $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ backward from $t = 1$ to $t = 0$ on $2{,}048$ noise points across $K \in \{1, 2, 4, 8, 16, 32, 64\}$ Euler steps:
+把训练好的速度场 $\mathbf{u}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ 从 $t = 1$ 反向积分到 $t = 0$，在 $2{,}048$ 个噪声点上取 $K \in \{1, 2, 4, 8, 16, 32, 64\}$ 步欧拉：
 
 @!score-matching-diffusion-flow-steps-quality
 
-- **1-Step Collapse ($K = 1$, $\mathcal{E}^2 \approx 0.7$):** Mirrors the theoretical collapse toward the data mean $\mathbf{0}$.
-- **Curvature Penalty ($K = 16\text{–}32$, $\mathcal{E}^2 \le 0.01$):** Following the curved trajectories induced by independent pairing requires 16–32 network evaluations per sample.
+- **一步坍缩（$K = 1$，$\mathcal{E}^2 \approx 0.7$）：** 复现朝数据均值 $\mathbf{0}$ 的理论坍缩。
+- **弯曲惩罚（$K = 16\text{–}32$，$\mathcal{E}^2 \le 0.01$）：** 跟随独立配对诱导的弯曲轨迹，每个样本需要 16–32 次网络求值。
 :::
 
-::: {.slide title="Visualizing 1, 2, 8, and 32 Euler Steps on Two Moons"}
+::: {.slide title="两个月亮上 1、2、8、32 步欧拉的可视化"}
 [Solver Error vs. Network Error]{.kicker}
 
-Plotting the generated point clouds across step counts separates the solver's discretization error from the network's approximation error:
+画出不同步数下的生成点云，把求解器的离散化误差与网络的近似误差分开：
 
 @!score-matching-diffusion-flow-cfm-panels
 
 ::: {.d2l-note}
-Increasing the step count from $K = 1$ to $K = 8$ unfolds the mean blob into two crescents, and $K = 32$ clears most of the points strewn between them (removing Euler truncation error). The slightly thicker crescents and the few strays left at $K = 32$ do not go away with more steps: they come from the $\approx 0.03$ excess regression loss above the floor $C$.
+把步数从 $K = 1$ 增到 $K = 8$，均值处的一团云展开成两个月牙，$K = 32$ 清掉了散布其间的大部分点（消除欧拉截断误差）。$K = 32$ 时略显厚重的月牙和残留的几个散点不会随步数增多而消失：它们来自高出地板 $C$ 的约 $0.03$ 的回归损失。
 :::
 :::
 
-::: {.slide title="Reflow: Straightening Flows by Model Re-Pairing"}
+::: {.slide title="Reflow：用模型重新配对来拉直流"}
 [Rectified Flow Re-Pairing]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-**Reflow** integrates the trained ODE from noise $\mathbf{Z}_1 = \mathbf{X}_1 \sim p_1$ to $t = 0$ to obtain deterministic pairs $(\mathbf{Z}_0, \mathbf{Z}_1)$ and retrains on their straight chords:
+**Reflow** 把训练好的 ODE 从噪声 $\mathbf{Z}_1 = \mathbf{X}_1 \sim p_1$ 积分到 $t = 0$，得到确定性配对 $(\mathbf{Z}_0, \mathbf{Z}_1)$，并在这条直弦上重新训练：
 
 $$\mathbb{E}\!\left[\|\mathbf{Z}_1 - \mathbf{Z}_0\|^2\right] \le \mathbb{E}\!\left[\|\mathbf{X}_1 - \mathbf{X}_0\|^2\right] - C$$
 
-- **Marginal preservation & cost drop:** Applying Jensen's inequality over time and over the posterior $\mathbb{E}[\mathbf{X}_1 - \mathbf{X}_0 \mid \mathbf{X}_t]$ guarantees lower convex transport cost and eliminates segment crossings ($C \to 0$).
+- **边缘保持与代价下降：** 对时间和后验 $\mathbb{E}[\mathbf{X}_1 - \mathbf{X}_0 \mid \mathbf{X}_t]$ 应用 Jensen 不等式，保证凸传输代价更低并消除线段交叉（$C \to 0$）。
 :::
 
 ::: {.col .fig}
@@ -2006,73 +1358,73 @@ $$\mathbb{E}\!\left[\|\mathbf{Z}_1 - \mathbf{Z}_0\|^2\right] \le \mathbb{E}\!\le
 :::
 :::
 
-::: {.slide title="One Reflow Round Drops the Loss From 1.4 to Below 0.001"}
+::: {.slide title="一轮 Reflow 把损失从 1.4 降到 0.001 以下"}
 [Eliminating Segment Crossings]{.kicker}
 
-Generating $8{,}192$ coupled pairs $(\hat{\mathbf{x}}_0(\boldsymbol{\epsilon}), \boldsymbol{\epsilon})$ by integrating the first network for $32$ Euler steps and retraining the exact same architecture on these re-paired endpoints:
+把第一个网络积分 $32$ 步欧拉生成 $8{,}192$ 个耦合对 $(\hat{\mathbf{x}}_0(\boldsymbol{\epsilon}), \boldsymbol{\epsilon})$，并在这重新配对的端点上重新训练完全相同的架构：
 
 @!mdl-score-matching-diffusion-flow-one-reflow-round-measured
 
-- **Crossing Floor Vanishes:** Because trajectories of the deterministic ODE flow never cross, the straight chords joining $\boldsymbol{\epsilon}$ to $\hat{\mathbf{x}}_0(\boldsymbol{\epsilon})$ almost never cross in space-time, collapsing the training loss floor from $1.37$ down to below $0.001$.
+- **交叉地板消失：** 由于确定性 ODE 流的轨迹从不交叉，连接 $\boldsymbol{\epsilon}$ 与 $\hat{\mathbf{x}}_0(\boldsymbol{\epsilon})$ 的直弦在时空中几乎从不交叉，把训练损失地板从 $1.37$ 压到 $0.001$ 以下。
 :::
 
-::: {.slide title="After One Reflow Round, 1 Step Matches 32 Steps"}
+::: {.slide title="一轮 Reflow 后，1 步追平 32 步"}
 [Reflow Measured on Two Moons]{.kicker}
 
-Comparing the original and reflowed networks across $K \in \{1, 2, 32\}$ Euler steps and pair displacement costs:
+在 $K \in \{1, 2, 32\}$ 步欧拉与配对位移代价上比较原网络与 reflow 后的网络：
 
 @!mdl-flow-matching-transport-reflow-1
 
-- **32x Speedup at Test Time:** A **single Euler step** of the reflowed network achieves the same squared energy distance ($\le 0.002$, the resolution of the metric) as $32$ steps of the original model, while mean squared pair length drops about $13\times$ ($\approx 4.0 \to \approx 0.3$, well below the theoretical bound $4.00 - 2.75 = 1.25$).
+- **测试时 32 倍加速：** reflow 后网络的**单步欧拉**达到与原模型 $32$ 步相同的平方能量距离（$\le 0.002$，即度量的分辨率），而均方配对长度下降约 $13\times$（$\approx 4.0 \to \approx 0.3$，远低于理论界 $4.00 - 2.75 = 1.25$）。
 :::
 
-::: {.slide title="Measuring Trajectory Straightness via Chord Deviation"}
+::: {.slide title="用弦偏差度量轨迹直度"}
 [Geometric Straightening]{.kicker}
 
-How far do the $32$-step ODE trajectories wander from the straight line segment (chord) connecting their noise start $\mathbf{Z}_1$ and generated data endpoint $\mathbf{Z}_0$?
+$32$ 步 ODE 轨迹偏离连接噪声起点 $\mathbf{Z}_1$ 与生成数据终点 $\mathbf{Z}_0$ 的直线段（弦）有多远？
 
 @!mdl-flow-matching-transport-reflow-2
 
-- **About 50x Straighter Trajectories:** Original trajectories curve inward toward the origin $\mathbf{0}$ before turning out to the moons (mean chord deviation $0.25$), whereas reflowed trajectories travel along nearly straight lines (mean chord deviation $\approx 0.005$).
+- **轨迹直了约 50 倍：** 原轨迹先朝原点 $\mathbf{0}$ 内弯再转向月亮（平均弦偏差 $0.25$），而 reflow 后的轨迹沿近乎直线的路径旅行（平均弦偏差 $\approx 0.005$）。
 :::
 
-::: {.slide title="Optimal Transport, Wasserstein Distance, & Rotations"}
+::: {.slide title="最优传输、Wasserstein 距离与旋转"}
 [Static vs. Dynamic Couplings]{.kicker}
 
-A **coupling** $\pi \in \Pi(p_0, p_1)$ is a joint distribution with marginals $p_0$ and $p_1$, and the squared **2-Wasserstein distance** is the minimum mean squared displacement across all couplings:
+**耦合** $\pi \in \Pi(p_0, p_1)$ 是以 $p_0$ 与 $p_1$ 为边缘的联合分布，平方 **2-Wasserstein 距离**是所有耦合上最小的均方位移：
 
 $$W_2^2(p_0, p_1) = \min_{\pi \in \Pi(p_0, p_1)} \mathbb{E}_{(\mathbf{x}_0, \mathbf{x}_1) \sim \pi}\!\left[\|\mathbf{x}_1 - \mathbf{x}_0\|^2\right]$$
 
 ![](../img/mdl-dyn-couplings-energy.svg)
 
-- **1D Monotone Sorting vs. 2D Quarter-Turn Carousel:** In 1D, non-crossing order-preservation is sufficient for optimality ($W_2^2(\mathcal{N}(0, 1), \mathcal{N}(m, s^2)) = m^2 + (s - 1)^2 = 1$ for $m=0, s=2$, vs. $5$ for independent pairs).
-- **Why Crossing-Free Is Not Enough in $\mathbb{R}^d$ ($d \ge 2$):** Pairing $\mathbf{x}_0 \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ with its $90^\circ$ rotation $\mathbf{R}\mathbf{x}_0$ produces straight segments $((1-t)\mathbf{I} + t\mathbf{R})\mathbf{x}_0$ that **never cross** ($C = 0$, a fixed point of Reflow), yet cost $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4$ when $W_2^2 = 0$. By **Brenier's theorem**, an optimal map must be the gradient of a convex function $\nabla\psi$ (symmetric Jacobian), whereas $\mathbf{R} \ne \mathbf{R}^\top$ has curl.
+- **一维单调排序 vs. 二维四分之一转旋转木马：** 在一维，不交叉的保序性就足以保证最优性（对 $m=0, s=2$，$W_2^2(\mathcal{N}(0, 1), \mathcal{N}(m, s^2)) = m^2 + (s - 1)^2 = 1$，而独立配对为 $5$）。
+- **为什么在 $\mathbb{R}^d$（$d \ge 2$）中不交叉还不够：** 把 $\mathbf{x}_0 \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ 与其 $90^\circ$ 旋转 $\mathbf{R}\mathbf{x}_0$ 配对，产生**从不交叉**的直线段 $((1-t)\mathbf{I} + t\mathbf{R})\mathbf{x}_0$（$C = 0$，是 Reflow 的不动点），却代价为 $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4$，而 $W_2^2 = 0$。按 **Brenier 定理**，最优映射必须是凸函数 $\nabla\psi$ 的梯度（Jacobian 对称），而 $\mathbf{R} \ne \mathbf{R}^\top$ 有旋度。
 :::
 
-::: {.slide title="Theorem: Dynamic Optimal Transport (Benamou–Brenier)"}
+::: {.slide title="定理：动态最优传输（Benamou–Brenier）"}
 [Kinetic Energy Lower Bound]{.kicker}
 
-How does the static Wasserstein distance $W_2^2(p_0, p_1)$ relate to the continuous velocity fields $\mathbf{u}_t(\mathbf{x})$ learned by flow matching?
+静态 Wasserstein 距离 $W_2^2(p_0, p_1)$ 与流匹配学得的连续速度场 $\mathbf{u}_t(\mathbf{x})$ 有何关系？
 
 ::: {.d2l-note .rule}
-**Theorem (Benamou–Brenier, 2000):** Across all admissible pairs $(p_t, \mathbf{u}_t)$ solving the continuity equation $\partial_t p_t + \nabla\cdot(p_t\mathbf{u}_t) = 0$ from $p_0$ to $p_1$, the minimum **kinetic energy** equals $W_2^2(p_0, p_1)$:
+**定理（Benamou–Brenier, 2000）：** 在所有从 $p_0$ 到 $p_1$、求解连续性方程 $\partial_t p_t + \nabla\cdot(p_t\mathbf{u}_t) = 0$ 的容许对 $(p_t, \mathbf{u}_t)$ 中，最小**动能**等于 $W_2^2(p_0, p_1)$：
 $$W_2^2(p_0, p_1) = \min_{(p_t, \mathbf{u}_t)} \int_0^1 \int_{\mathbb{R}^d} \|\mathbf{u}_t(\mathbf{x})\|^2\,p_t(\mathbf{x})\,d\mathbf{x}\,dt$$
-and is achieved by moving each pair $(\mathbf{x}_0, \mathbf{x}_1)$ of the optimal Brenier coupling $\pi^\star$ along a straight line at constant speed ($C = 0$, exact in $1$ Euler step).
+且由把最优 Brenier 耦合 $\pi^\star$ 的每对 $(\mathbf{x}_0, \mathbf{x}_1)$ 沿直线恒速搬运达到（$C = 0$，$1$ 步欧拉精确）。
 :::
 
 @!mdl-flow-matching-transport-couplings-and-the-wasserstein-distance
 :::
 
-::: {.slide title="Solver Order vs. Time-Grid Placement at Equal Budget"}
+::: {.slide title="等预算下求解器阶数 vs. 时间网格位置"}
 [Euler vs. Heun on PF-ODE]{.kicker}
 
-When sampling from a curved probability-flow ODE on a tight budget of $10$ to $80$ function evaluations (NFE), does 2nd-order **Heun** ($2$ NFE/step) always beat 1st-order **Euler** ($1$ NFE/step)?
+当从弯曲的概率流 ODE 采样、预算只有 $10$ 到 $80$ 次函数求值（NFE）时，二阶 **Heun**（每步 $2$ NFE）是否总是胜过一阶 **Euler**（每步 $1$ NFE）？
 
 ::: {.cols .vc}
 ::: {.col}
 @!score-matching-diffusion-flow-euler-vs-heun[out=1]
 
-- **Grid Sensitivity:** On a **uniform grid**, Euler beats Heun at 10 and 20 NFE. On a **squared grid** $t_k = (1 - k/K)^2$ crowded near the data end $t = 0$, Heun wins at every budget and cuts the 10-NFE error to about $0.034$.
+- **网格敏感性：** 在**均匀网格**上，Euler 在 10 与 20 NFE 时胜过 Heun。在向数据端 $t = 0$ 挤密的**平方网格** $t_k = (1 - k/K)^2$ 上，Heun 在每个预算下都赢，并把 10-NFE 误差降到约 $0.034$。
 :::
 
 ::: {.col .fig}
@@ -2081,10 +1433,10 @@ When sampling from a curved probability-flow ODE on a tight budget of $10$ to $8
 :::
 :::
 
-::: {.slide title="Why Euler Leads on Uniform Grids: Error Cancellation" layout="tall-output"}
+::: {.slide title="为什么 Euler 在均匀网格上领先：误差抵消" layout="tall-output"}
 [Diagnosing Step Errors]{.kicker}
 
-Decomposing terminal error into signed step contributions $c_k$ carried to $t = 0$ shows how grid placement interacts with solver order:
+把终端误差分解为携带到 $t = 0$ 的带符号步贡献 $c_k$，显示网格位置与求解器阶数如何相互作用：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -2092,43 +1444,42 @@ Decomposing terminal error into signed step contributions $c_k$ carried to $t = 
 :::
 
 ::: {.col}
-- **Most motion comes late:** Paths cover $>90\%$ of their length below $t = 0.5$; near $t = 1$ the law is almost $\mathcal{N}(0, 1)$, so uniform steps spend half the NFE budget above $t = 0.5$ on $<10\%$ of the travel.
-- **Accidental sign cancellation:** Euler's absolute step errors $\sum_k |c_k|$ are about $2\times$ Heun's or more on both grids, yet opposite signs cancel $88\%$ on the uniform grid (surviving share $0.12$). Crowding steps near $t = 0$ lets Heun's $O(h^2)$ accuracy dominate.
+- **大部分运动来得晚：** 路径在 $t = 0.5$ 之下走完长度的 $>90\%$；在 $t = 1$ 附近分布几乎是 $\mathcal{N}(0, 1)$，所以均匀步把一半 NFE 预算花在 $t = 0.5$ 之上，只覆盖 $<10\%$ 的行程。
+- **偶然的符号抵消：** Euler 的绝对步误差 $\sum_k |c_k|$ 在两个网格上都是 Heun 的约 $2\times$ 或更多，但在均匀网格上异号抵消掉 $88\%$（幸存份额 $0.12$）。把步子向 $t = 0$ 挤密后，Heun 的 $O(h^2)$ 精度得以主导。
 :::
 :::
 :::
 
-::: {.slide title="Concept Check: Flow Matching, Reflow, and Transport"}
+::: {.slide title="概念自测：流匹配、Reflow 与传输"}
 [Concept Check]{.kicker}
 
-Test your understanding of Conditional Flow Matching, Reflow, and Optimal Transport:
+测试你对条件流匹配、Reflow 与最优传输的理解：
 
-1. **One Euler Step Under Independent Pairing:** For a dataset in $\mathbb{R}^d$ with mean $\boldsymbol{\mu} = (3, -1)$ paired independently with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ along $\mathbf{x}_t = (1-t)\mathbf{x}_0 + t\boldsymbol{\epsilon}$, where does a single Euler step from $t = 1$ to $t = 0$ with the exact marginal velocity $\mathbf{u}_1(\mathbf{x})$ send every noise point?
-2. **1D Reflow Optimality:** On 1D data $p_0$ and Gaussian noise $p_1$, why does **one** round of exact Reflow always reach the exact $W_2$-optimal transport coupling with loss floor $C = 0$?
-3. **2D Fixed Points of Reflow:** Give an example of a 2D coupling between $p_0 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ and $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ whose straight segments never cross ($C = 0$, so Reflow does not change it) even though its transport cost is strictly greater than $W_2^2(p_0, p_1) = 0$.
+1. **独立配对下的一步欧拉：** 对 $\mathbb{R}^d$ 中均值为 $\boldsymbol{\mu} = (3, -1)$ 的数据集，与 $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ 独立配对、沿 $\mathbf{x}_t = (1-t)\mathbf{x}_0 + t\boldsymbol{\epsilon}$，用精确边缘速度 $\mathbf{u}_1(\mathbf{x})$ 从 $t = 1$ 到 $t = 0$ 的一步欧拉把每个噪声点送到哪里？
+2. **一维 Reflow 最优性：** 对一维数据 $p_0$ 与高斯噪声 $p_1$，为什么**一轮**精确 Reflow 总能达到精确的 $W_2$-最优传输耦合、损失地板 $C = 0$？
+3. **Reflow 在二维的不动点：** 给出一个 $p_0 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ 与 $p_1 = \mathcal{N}(\mathbf{0}, \mathbf{I})$ 之间的二维耦合的例子：其直线段从不交叉（$C = 0$，所以 Reflow 不改变它），但其传输代价严格大于 $W_2^2(p_0, p_1) = 0$。
 :::
 
-::: {.slide title="Concept Check: Flow Matching, Reflow, and Transport (cont.)"}
+::: {.slide title="概念自测：流匹配、Reflow 与传输（续）"}
 [Concept Check]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**解答：**
 
-1. At $t = 1$, $\mathbf{u}_1(\mathbf{x}) = \mathbb{E}[\boldsymbol{\epsilon} - \mathbf{x}_0 \mid \boldsymbol{\epsilon} = \mathbf{x}] = \mathbf{x} - \mathbb{E}[\mathbf{x}_0] = \mathbf{x} - \boldsymbol{\mu}$. One Euler step $\mathbf{x} - 1 \cdot \mathbf{u}_1(\mathbf{x}) = \boldsymbol{\mu} = (3, -1)$ collapses every point onto the data mean.
-2. In 1D, trajectories of a Lipschitz ODE cannot cross, so the flow map $\Phi_{1 \to 0}$ is strictly increasing (monotone). In 1D, the unique monotone map is the quantile-sorting coupling, which is the gradient of a convex function and minimizes every convex transport cost ($W_2^2$).
-3. The $90^\circ$ rotation pairing $\mathbf{x}_1 = \mathbf{R}\mathbf{x}_0$ with $\mathbf{R} = \left(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\right)$: the matrix $(1-t)\mathbf{I} + t\mathbf{R}$ is invertible for all $t \in [0, 1]$ (eigenvalues $(1-t) \pm \mathrm{i}t \ne 0$), so segments never cross ($C = 0$), yet $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4 > W_2^2 = 0$.
+1. 在 $t = 1$，$\mathbf{u}_1(\mathbf{x}) = \mathbb{E}[\boldsymbol{\epsilon} - \mathbf{x}_0 \mid \boldsymbol{\epsilon} = \mathbf{x}] = \mathbf{x} - \mathbb{E}[\mathbf{x}_0] = \mathbf{x} - \boldsymbol{\mu}$。一步欧拉 $\mathbf{x} - 1 \cdot \mathbf{u}_1(\mathbf{x}) = \boldsymbol{\mu} = (3, -1)$ 把每个点坍缩到数据均值上。
+2. 在一维，Lipschitz ODE 的轨迹不能交叉，所以流映射 $\Phi_{1 \to 0}$ 严格递增（单调）。一维中唯一的单调映射是分位数排序耦合，它是凸函数的梯度，并最小化每个凸传输代价（$W_2^2$）。
+3. $90^\circ$ 旋转配对 $\mathbf{x}_1 = \mathbf{R}\mathbf{x}_0$，其中 $\mathbf{R} = \left(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\right)$：矩阵 $(1-t)\mathbf{I} + t\mathbf{R}$ 对所有 $t \in [0, 1]$ 可逆（特征值 $(1-t) \pm \mathrm{i}t \ne 0$），所以线段从不交叉（$C = 0$），然而 $\mathbb{E}\|\mathbf{R}\mathbf{x}_0 - \mathbf{x}_0\|^2 = 4 > W_2^2 = 0$。
 :::
 :::
 
-::: {.slide title="Summary: Flow Matching, Reflow, and Optimal Transport"}
+::: {.slide title="小结：流匹配、Reflow 与最优传输"}
 [Key Takeaways]{.kicker}
 
-| Concept / Theorem | Mathematical Form | Generative Modeling & Systems Role |
+| 概念 / 定理 | 数学形式 | 在生成建模中的作用 |
 | :--- | :--- | :--- |
-| **Marginal Velocity** | $\mathbf{u}_t(\mathbf{x}) = \mathbb{E}\big[\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \mid \mathbf{x}_t = \mathbf{x}\big]$ | Posterior mean of per-sample velocities satisfies $\partial_t p_t + \nabla\cdot(p_t\mathbf{u}_t) = 0$ |
-| **CFM Theorem** | $\mathcal{L}_{\text{CFM}}(\boldsymbol{\theta}) = \mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) + C$ | Trains $\mathbf{u}_{\boldsymbol{\theta}}$ by simulation-free least squares; floor $C$ measures path crossings |
-| **Score–Velocity Identity** | $\mathbf{u}_t(\mathbf{x}) = \frac{\dot{\alpha}_t}{\alpha_t}\mathbf{x} - (\sigma_t\dot{\sigma}_t - \sigma_t^2\frac{\dot{\alpha}_t}{\alpha_t})\nabla\log p_t$ | Converts any diffusion noise/score predictor into a flow velocity without retraining |
-| **Rectified Flow & Reflow** | $\mathbf{x}_t = (1-t)\mathbf{x}_0 + t\boldsymbol{\epsilon}$, re-pair $(\mathbf{Z}_0, \mathbf{Z}_1)$ | Eliminates crossings ($C \to 0$), lowers cost $\mathbb{E}\,c(\mathbf{Z}_1 - \mathbf{Z}_0)$, enables 1-step Euler generation |
-| **Benamou–Brenier Theorem** | $W_2^2(p_0, p_1) = \min_{(p_t, \mathbf{u}_t)} \int_0^1 \mathbb{E}_{p_t}\|\mathbf{u}_t\|^2\,dt$ | Minimum kinetic energy equals $W_2^2$, achieved by straight constant-speed Brenier maps |
+| **边缘速度** | $\mathbf{u}_t(\mathbf{x}) = \mathbb{E}\big[\mathbf{u}_t(\mathbf{x} \mid \mathbf{z}) \mid \mathbf{x}_t = \mathbf{x}\big]$ | 逐样本速度的后验均值满足 $\partial_t p_t + \nabla\cdot(p_t\mathbf{u}_t) = 0$ |
+| **CFM 定理** | $\mathcal{L}_{\text{CFM}}(\boldsymbol{\theta}) = \mathcal{L}_{\text{FM}}(\boldsymbol{\theta}) + C$ | 免模拟的最小二乘训练 $\mathbf{u}_{\boldsymbol{\theta}}$；地板 $C$ 度量路径交叉 |
+| **得分–速度恒等式** | $\mathbf{u}_t(\mathbf{x}) = \frac{\dot{\alpha}_t}{\alpha_t}\mathbf{x} - (\sigma_t\dot{\sigma}_t - \sigma_t^2\frac{\dot{\alpha}_t}{\alpha_t})\nabla\log p_t$ | 无需重训即可把任何扩散的噪声/得分预测器换成流速度 |
+| **整流流与 Reflow** | $\mathbf{x}_t = (1-t)\mathbf{x}_0 + t\boldsymbol{\epsilon}$，重配 $(\mathbf{Z}_0, \mathbf{Z}_1)$ | 消除交叉（$C \to 0$），降低代价 $\mathbb{E}\,c(\mathbf{Z}_1 - \mathbf{Z}_0)$，实现一步欧拉生成 |
+| **Benamou–Brenier 定理** | $W_2^2(p_0, p_1) = \min_{(p_t, \mathbf{u}_t)} \int_0^1 \mathbb{E}_{p_t}\|\mathbf{u}_t\|^2\,dt$ | 最小动能等于 $W_2^2$，由直线恒速的 Brenier 映射达到 |
 :::
-

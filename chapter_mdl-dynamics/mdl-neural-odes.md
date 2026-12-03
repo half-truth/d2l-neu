@@ -1,43 +1,17 @@
-# Neural ODEs, Adjoints, and Continuous Flows
+# Neural ODEs、伴随方法与连续流
 :label:`sec_mdl-neural-odes-cnf`
 
-A residual block adds a correction to its input, and so does a step of
-Euler's method (:numref:`sec_mdl-euler-runge-kutta`). If a residual network
-(:numref:`sec_resnet`) is a numerical solution of a differential equation,
-what do we gain by taking the equation itself as the model, and what does it
-cost?
+残差块在其输入上叠加一个修正量，欧拉法的一步也是如此（:numref:`sec_mdl-euler-runge-kutta`）。如果残差网络（:numref:`sec_resnet`）是某个微分方程的数值解，那么直接把方程本身当作模型会带来什么，又要付出什么代价？
 
-Generative modelling gives one answer. Maximum likelihood needs the density
-of what a model produces. A normalizing flow is a network that can be
-inverted, so that this density follows from the change-of-variables formula.
-The formula asks for the determinant of the network's Jacobian at every
-sample, a matrix with $3072$ rows for a colour image of $32\times32$ pixels.
-In continuous time the determinant turns into a trace, and the trace can be
-estimated with one backward pass.
+生成式建模给出了一个回答。极大似然需要模型所产出的密度。归一化流是一个可逆的网络，于是这个密度可以由换元公式得到。该公式要求在每个样本处计算网络雅可比矩阵的行列式，对一个 $32\times32$ 像素的彩色图像，这是一个有 $3072$ 行的矩阵。在连续时间里，行列式化成了迹，而迹可以用一次反向传播来估计。
 
-A *Neural ODE* :cite:`Chen.Rubanova.Bettencourt.ea.2018` takes the equation
-itself as the model: a differential equation
-$\dot{\mathbf{x}}=\mathbf{f}_{\boldsymbol\theta}(\mathbf{x},t)$ whose field
-is a network and whose solution at a final time is the output. Training it
-and computing its density each come down to integrating one more equation
-beside the state. For training it is the *adjoint* equation, which optimal
-control developed in the 1950s to ask how the cost of a trajectory changes
-with its controls :cite:`Pontryagin.Boltyanskii.Gamkrelidze.ea.1962`. For
-the density it is an integral of the Jacobian's trace.
+*Neural ODE* :cite:`Chen.Rubanova.Bettencourt.ea.2018` 把方程本身当作模型：一个微分方程
+$\dot{\mathbf{x}}=\mathbf{f}_{\boldsymbol\theta}(\mathbf{x},t)$，其
+场是一个网络，其在终止时刻的解就是输出。对它做训练和计算密度，各自都归结为在状态之外再多积分一个方程。对训练而言，这是*伴随*（adjoint）方程，最优控制在 20 世纪 50 年代发展它，是为了询问轨迹的代价如何随其控制量变化 :cite:`Pontryagin.Boltyanskii.Gamkrelidze.ea.1962`。对密度而言，它是雅可比矩阵之迹的一个积分。
 
-Compared with a residual stack, the model gains an invertible map, a step
-count that is no longer part of the model, a gradient that needs no stored
-activations, and a computable density. Each gain has a catch, and this
-section measures all four: a flow on the line cannot swap two points, a
-trained field is tied to its solver, the gradient computed without stored
-states drifts, and the cheap trace is noisy.
+与残差堆叠相比，这个模型获得了一个可逆映射、一个不再属于模型一部分的步数、一个无需存储激活值的梯度，以及一个可计算的密度。每一项收获都有一个陷阱，本节对四者逐一度量：直线上的流无法交换两个点，训练出的场被绑定在它的求解器上，不存储状态算出的梯度会漂移，而廉价的迹是有噪声的。
 
-We train such a model through a solver, derive the adjoint, and follow a
-density along the flow. The results to carry away are the adjoint equations
-and the trace rule :eqref:`eq_mdl-ode-instant-cov`, on which the likelihoods
-of diffusion models rest; a reader who wants only the second can begin at
-:numref:`sec_mdl-continuous-normalizing-flows`. Nothing later builds on the
-subsection on memory and drift.
+我们经由求解器训练这样一个模型，推导伴随方程，并沿着流追踪一个密度。需要带走的结论是伴随方程和迹法则 :eqref:`eq_mdl-ode-instant-cov`——扩散模型的似然正建立其上；只想要后者的读者可以直接从 :numref:`sec_mdl-continuous-normalizing-flows` 读起。后面的内容都不依赖关于内存与漂移的那一小节。
 
 ```{.python .input #mdl-neural-odes-neural-odes-adjoints-and-continuous-flows-2}
 #@tab mxnet
@@ -78,13 +52,8 @@ import optax
 from d2l import jax as d2l
 ```
 
-The cells below train through the Euler and RK4 steps of
-:numref:`sec_mdl-euler-runge-kutta`: the loop `solve` takes $N$ of them, of
-size $T/N$, and a negative $T$ runs the field backward. The check of the
-adjoint, further down, uses the spiral $\mathbf A$, its start
-$\mathbf{x}_0$ and the matrix exponential
-$e^{\mathbf Cs}=\mathbf Ve^{\boldsymbol\Lambda s}\mathbf V^{-1}$ of
-:numref:`sec_mdl-odes-solvers`.
+下面的单元格使用 :numref:`sec_mdl-euler-runge-kutta` 中的欧拉步和 RK4 步进行训练：循环 `solve` 取其中的 $N$ 步，每步大小为 $T/N$，而负的 $T$ 会让场反向运行。稍后对伴随方法的检验使用螺旋线矩阵 $\mathbf A$、其起点 $\mathbf{x}_0$ 以及 :numref:`sec_mdl-odes-solvers` 的矩阵指数
+$e^{\mathbf Cs}=\mathbf Ve^{\boldsymbol\Lambda s}\mathbf V^{-1}$。
 
 ```{.python .input #mdl-neural-odes-neural-odes-adjoints-and-continuous-flows-1}
 rng = np.random.default_rng()
@@ -115,16 +84,14 @@ def solve(step, f, x, T, N):
     return x
 ```
 
-## Neural ODEs
+## Neural ODE
 :label:`sec_mdl-neural-odes`
 
-A Neural ODE is what a residual network becomes when its depth turns into
-time.
+Neural ODE 就是残差网络把深度变成时间后的样子。
 
-### From Residual Blocks to a Continuous Model
+### 从残差块到连续模型
 
-Set a residual block :cite:`He.Zhang.Ren.ea.2016` beside a forward-Euler
-step of the ODE $\dot{\mathbf{x}}=\mathbf{f}(\mathbf{x},t)$:
+把残差块 :cite:`He.Zhang.Ren.ea.2016` 与 ODE $\dot{\mathbf{x}}=\mathbf{f}(\mathbf{x},t)$ 的前向欧拉步并排放在一起：
 
 $$
 \mathbf{x}_{l+1}=\mathbf{x}_l+\mathbf{f}_{\boldsymbol\theta_l}(\mathbf{x}_l)
@@ -133,23 +100,12 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-resnet-euler`
 
-With $h=1$ and $\mathbf{f}(\cdot,t_l)=\mathbf{f}_{\boldsymbol\theta_l}$ the
-two updates are the same formula. A ResNet whose blocks have different
-weights is therefore a time-dependent field sampled at the layer times and
-integrated by Euler's method with unit steps
-(:numref:`fig_mdl-dyn-resnet-as-euler` draws the case in which all blocks
-share one field). Its horizon is its depth: ten blocks integrate the field
-to time $10$.
+取 $h=1$ 且 $\mathbf{f}(\cdot,t_l)=\mathbf{f}_{\boldsymbol\theta_l}$ 时，两个更新是同一个公式。因此，一个各块权重不同的 ResNet 就是一个随时间变化的场在层时刻上的采样，并用单位步长的欧拉法积分（:numref:`fig_mdl-dyn-resnet-as-euler` 画出了所有块共享同一个场的情形）。它的视界就是它的深度：十个块把场积分到时刻 $10$。
 
-![Left: a stack of residual blocks that share one field, each adding the learned branch to an identity skip. Right: the same updates read as forward-Euler steps of size $h=1$, beside the exact flow of the same field, from which they drift.](../img/mdl-dyn-resnet-as-euler.svg)
+![左：共享同一个场的残差块堆叠，每块把学到的分支加到一个恒等跳连上。右：同一组更新被读作大小为 $h=1$ 的前向欧拉步，与同一场的精确流并列，二者间存在漂移。](../img/mdl-dyn-resnet-as-euler.svg)
 :label:`fig_mdl-dyn-resnet-as-euler`
 
-To take the limit, fix the horizon $T$, keep one parameter vector
-$\boldsymbol\theta$ for all times, and let the steps shrink. In the language
-of layers, the network grows deeper while each layer corrects less. (The
-field may still depend on $t$: the network takes $t$ as an input, and that
-is how one parameter vector serves blocks that differ.) With $N$ steps of
-size $h=T/N$ at the times $t_n=nh$,
+要取极限，就固定视界 $T$，让所有时刻共用一个参数向量 $\boldsymbol\theta$，并让步长收缩。用层的语言说，网络越长越深，而每一层的修正量越来越小。（场仍可依赖于 $t$：网络把 $t$ 作为一个输入，这正是同一个参数向量能服务不同块的方式。）在时刻 $t_n=nh$ 处取 $N$ 步、每步大小 $h=T/N$，则
 
 $$
 \mathbf{x}_{n+1}=\mathbf{x}_n+h\,\mathbf{f}_{\boldsymbol\theta}(\mathbf{x}_n,t_n),
@@ -159,117 +115,62 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-neural-ode`
 
-The convergence is Euler's error bound from
-:numref:`sec_mdl-euler-runge-kutta`: for a smooth field that is Lipschitz in
-$\mathbf{x}$, the Euler iterate after $N$ steps is within $O(h)$ of the exact
-solution. The **Neural ODE** is the limit object: the model whose output is
-the solution $\mathbf{x}(T)$ of
-$\dot{\mathbf{x}}=\mathbf{f}_{\boldsymbol\theta}(\mathbf{x},t)$ with
-$\mathbf{x}(0)=\mathbf{x}_0$. The parameters define the field. The solver
-(Euler, RK4, an adaptive method) is a choice made afterwards, which changes
-the computed map, its cost and its error, but not the model.
+收敛性来自 :numref:`sec_mdl-euler-runge-kutta` 中欧拉法的误差界：对在 $\mathbf{x}$ 上满足 Lipschitz 条件的光滑场，$N$ 步之后的欧拉迭代与精确解的距离在 $O(h)$ 之内。**Neural ODE** 就是这个极限对象：其输出为
+$\dot{\mathbf{x}}=\mathbf{f}_{\boldsymbol\theta}(\mathbf{x},t)$ 在 $\mathbf{x}(0)=\mathbf{x}_0$ 下的解 $\mathbf{x}(T)$ 的模型。参数定义场；求解器（欧拉、RK4、自适应方法）是之后才做的选择，它会改变计算出的映射、代价与误差，但不改变模型本身。
 
-The exact map and the computed map can differ in kind, not only in accuracy.
-The field $\dot{x}=-x$ has the exact flow $\Phi_t(x)=e^{-t}x$, a bijection of
-$\mathbb{R}$ for every $t$. One Euler step with $h=1$ computes
-$x+1\cdot(-x)=0$ and maps every input to zero. The exact map, by contrast,
-is a bijection whenever the field is continuous in $t$ and globally
-Lipschitz in $\mathbf{x}$: running the field backward from $\mathbf{x}(T)$
-is again a problem with exactly one solution, and that solution leads back
-to the start (:numref:`sec_mdl-ode-existence-uniqueness`).
+精确映射与计算出的映射可能有质的不同，而不只是精度上的差别。场 $\dot{x}=-x$ 的精确流是 $\Phi_t(x)=e^{-t}x$，对每个 $t$ 都是 $\mathbb{R}$ 上的双射。而取 $h=1$ 的一步欧拉计算 $x+1\cdot(-x)=0$，把所有输入都映到零。相比之下，只要场在 $t$ 上连续、在 $\mathbf{x}$ 上全局 Lipschitz，精确映射就是双射：从 $\mathbf{x}(T)$ 反向运行场仍是一个恰有唯一解的问题，而那个解恰好回到起点（:numref:`sec_mdl-ode-existence-uniqueness`）。
 
-### Order Preservation on the Line
+### 直线上的序保持
 :label:`subsec_mdl-flow-order`
 
-Invertibility is a gain, but it is also a constraint. Is a Neural ODE at
-least as expressive as the residual stack it came from? On the real line it
-is not, and a picture shows why. In the $(t,x)$ plane, trajectories
-of a Lipschitz field never cross. Two trajectories that swapped $-1$ and $1$
-would have to meet on the way (panel (a) of :numref:`fig_mdl-dyn-flow-order`).
+可逆性是收获，但也是一种约束。Neural ODE 至少与它所来源的残差堆叠同等表达能力吗？在实数线上并非如此，一幅图可以说明原因。在 $(t,x)$ 平面上，Lipschitz 场的轨迹永不相交。两条若要交换 $-1$ 和 $1$ 的轨迹，就必须在中途相遇（:numref:`fig_mdl-dyn-flow-order` 的面板 (a)）。
 
-![(a) On the line, trajectories of a Lipschitz field never cross (here $\dot x=-x$), so the time-$T$ map preserves order; the dashed pair that swaps $-1$ and $1$ would need two solutions through one point. (b) The residual step $x+f(x)$ with $f(x)=-2x$ swaps the points in one step: it is an Euler step with $hL=2$, not a flow. (c) One extra dimension removes the obstruction: the rotation by $\pi$ carries $(x,0)$ to $(-x,0)$ along half circles that pass without meeting (colours as in (b)).](../img/mdl-dyn-flow-order.svg)
+![(a) 在直线上，Lipschitz 场的轨迹永不相交（此处 $\dot x=-x$），因此时刻 $T$ 的映射保持序；虚线所示交换 $-1$ 与 $1$ 的那对轨迹需要两条解经过同一个点。(b) 残差步 $x+f(x)$（$f(x)=-2x$）一步就交换了两点：它是一个 $hL=2$ 的欧拉步，不是流。(c) 多出一个维度便移除了障碍：角度为 $\pi$ 的旋转沿不相遇的半圆把 $(x,0)$ 带到 $(-x,0)$（颜色同 (b)）。](../img/mdl-dyn-flow-order.svg)
 :label:`fig_mdl-dyn-flow-order`
 
-**Proposition (flows on $\mathbb{R}$ preserve order).** *Let $f(x,t)$ be
-continuous in $t$ and globally Lipschitz in $x$, and write $\Phi_t(x)$ for
-the solution at time $t$ started from $x$ at time $0$. Then for every $T>0$
-the map $\Phi_T$ is strictly increasing.*
+**命题（$\mathbb{R}$ 上的流保持序）。** *设 $f(x,t)$ 在 $t$ 上连续、在 $x$ 上全局 Lipschitz，并记 $\Phi_t(x)$ 为从时刻 $0$ 的 $x$ 出发在时刻 $t$ 的解。那么对每个 $T>0$，映射 $\Phi_T$ 是严格递增的。*
 
-**Proof.** Let $x<y$ and suppose $\Phi_T(x)\ge\Phi_T(y)$. The function
-$g(t)=\Phi_t(y)-\Phi_t(x)$ is continuous with $g(0)>0$ and $g(T)\le0$, so by
-the intermediate value theorem $g(s)=0$ for some $s\in(0,T]$: the two
-trajectories meet at time $s$ at a point $z$. Now run time backward from $s$.
-Both reversed trajectories $\tau\mapsto\Phi_{s-\tau}(x)$ and
-$\tau\mapsto\Phi_{s-\tau}(y)$ solve the same initial-value problem
-$\dot{w}=-f(w,s-\tau)$, $w(0)=z$, whose field is again Lipschitz. By
-Picard--Lindelöf that problem has only one solution, so the two reversed
-trajectories coincide, and at $\tau=s$ this says $x=y$, a contradiction.
+**证明。** 设 $x<y$ 并假设 $\Phi_T(x)\ge\Phi_T(y)$。函数
+$g(t)=\Phi_t(y)-\Phi_t(x)$ 连续，且 $g(0)>0$、$g(T)\le0$，于是由介值定理，存在 $s\in(0,T]$ 使 $g(s)=0$：两条轨迹在时刻 $s$ 相遇于某点 $z$。现在从 $s$ 反向运行时间。两条反向轨迹 $\tau\mapsto\Phi_{s-\tau}(x)$ 与
+$\tau\mapsto\Phi_{s-\tau}(y)$ 都解同一个初值问题
+$\dot{w}=-f(w,s-\tau)$、$w(0)=z$，其场仍是 Lipschitz 的。由 Picard--Lindelöf 定理，该问题只有唯一解，因此两条反向轨迹重合，而在 $\tau=s$ 处这意味着 $x=y$，矛盾。
 $\blacksquare$
 
-The proof has one idea, to apply uniqueness backward from the meeting time.
-As a consequence, no Neural ODE on $\mathbb{R}$ realizes $x\mapsto-x$: that
-map sends $-1$ to $1$ and $1$ to $-1$, which reverses their order.
+这个证明只有一个想法：从相遇时刻出发反向应用唯一性。由此推论，$\mathbb{R}$ 上没有任何 Neural ODE 能实现 $x\mapsto-x$：这个映射把 $-1$ 送到 $1$、把 $1$ 送到 $-1$，颠倒了两者的序。
 
-The residual block $x+f(x)$ with $f(x)=-2x$ does realize it, in one step
-(panel (b) of :numref:`fig_mdl-dyn-flow-order`). That block is the Euler
-step with $h=1$ of $\dot{x}=-2x$, whose exact flow $e^{-2t}x$ never reverses
-order. The two statements agree because one Euler step $x+hf(x)$ of a field
-with Lipschitz constant $L$ is guaranteed to be increasing when $hL<1$: for
-$x>y$,
+带 $f(x)=-2x$ 的残差块 $x+f(x)$ 确实能实现它，而且只需一步
+（:numref:`fig_mdl-dyn-flow-order` 的面板 (b)）。该块是 $\dot{x}=-2x$ 取 $h=1$ 的欧拉步，而它的精确流 $e^{-2t}x$ 从不颠倒序。两个论断之所以相容，是因为一个 Lipschitz �数为 $L$ 的场的欧拉步 $x+hf(x)$ 在 $hL<1$ 时保证递增：对 $x>y$，
 
 $$
 \big(x+hf(x)\big)-\big(y+hf(y)\big)\;\ge\;(x-y)-hL\,(x-y)\;=\;(1-hL)(x-y),
 $$
 
-which is positive when $hL<1$. Here $hL=2$, so the step may reverse order.
-A finite step is not a flow, and the proposition does not constrain it.
+当 $hL<1$ 时它为正。这里 $hL=2$，所以这一步可以颠倒序。有限的步长不是流，命题并未约束它。
 
-One more dimension removes the obstruction. The rotation field
-$\dot{\mathbf{x}}=\mathbf K\mathbf{x}$ of :numref:`sec_mdl-odes-solvers`,
-with $\mathbf K=\left(\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\right)$,
-has the flow $e^{s\mathbf K}=\cos s\,\mathbf{I}+\sin s\,\mathbf K$, which
-turns the plane by the angle $s$. Run $\pi$ times as fast, as
-$\dot{\mathbf{x}}=\pi \mathbf K\mathbf{x}$, it has the time-one map
+多加一个维度就能移除障碍。:numref:`sec_mdl-odes-solvers` 中的旋转场
+$\dot{\mathbf{x}}=\mathbf K\mathbf{x}$，其中
+$\mathbf K=\left(\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\right)$，
+其流为 $e^{s\mathbf K}=\cos s\,\mathbf{I}+\sin s\,\mathbf K$，它把平面转过角度 $s$。若运行 $\pi$ 倍快，即 $\dot{\mathbf{x}}=\pi \mathbf K\mathbf{x}$，它的时刻一映射为
 
 $$
 \Phi_1=e^{\pi \mathbf K}=\cos\pi\,\mathbf{I}+\sin\pi\,\mathbf K=-\mathbf{I}.
 $$
 
-It carries $(x,0)$ to $(-x,0)$ along half circles, and trajectories pass each
-other in the plane without meeting (panel (c) of :numref:`fig_mdl-dyn-flow-order`).
-Adding dimensions in this way is called *augmentation*
-:cite:`Dupont.Doucet.Teh.2019`: the input $x$ is embedded as $(x,0)$, the
-flow runs in the plane, and the first coordinate is read out. A flow is a
-continuous rearrangement of space, and on a line there is no room for two
-points to pass.
+它沿半圆把 $(x,0)$ 带到 $(-x,0)$，而轨迹在平面上彼此擦肩而过却不相遇
+（:numref:`fig_mdl-dyn-flow-order` 的面板 (c)）。
+这样增加维度被称为*增广*（augmentation）
+:cite:`Dupont.Doucet.Teh.2019`：输入 $x$ 被嵌入为 $(x,0)$，流在平面上运行，然后读出第一个坐标。流是空间的一种连续重排，而在直线上，两个点没有空间彼此穿过。
 
-### Training Through the Solver
+### 经由求解器训练
 
-The forward pass of a Neural ODE is a loop of $N$ solver steps. The direct
-way to train it is to *discretize, then differentiate*: write the solver into
-the computation graph, compute the loss on $\mathbf{x}_N$, and backpropagate
-through the unrolled steps. With Euler as the solver the program is a ResNet
-of $N$ blocks that share one set of weights, so ordinary automatic
-differentiation trains it.
+Neural ODE 的前向传播是一个由 $N$ 个求解器步组成的循环。直接训练它的方式是*先离散化、再求导*：把求解器写进计算图，在 $\mathbf{x}_N$ 上计算损失，再沿展开的各步反向传播。以欧拉法为求解器时，这个程序就是一个共享同一组权重的 $N$ 块 ResNet，所以普通的自动微分即可训练它。
 
-Let us try this on a task that is deliberately easy: carry $64$ points of
-the unit circle to the matching points of the ellipse centred at $(1.5,0)$
-with semi-axes $1.2$ and $0.4$, a stretch and a shift. The exact flow of the
-affine field
-$\dot{\mathbf{x}}=\mathrm{diag}(\ln1.2,\ln0.4)\,\mathbf{x}+\mathbf{c}$ does
-this without error for a suitable $\mathbf{c}$, so whatever error we find
-will not be for want of a solution. Will the trained field still reach the
-targets when it is integrated accurately, or only with the ten steps it was
-trained with? In the first case training has found a flow, in the second
-only a ten-step program.
+让我们在一个刻意简单的任务上试一试：把单位圆上的 $64$ 个点带到中心在 $(1.5,0)$、半轴为 $1.2$ 与 $0.4$ 的椭圆上的对应点，这是一次拉伸加一次平移。仿射场
+$\dot{\mathbf{x}}=\mathrm{diag}(\ln1.2,\ln0.4)\,\mathbf{x}+\mathbf{c}$ 的精确流在取合适的 $\mathbf{c}$ 时可无误差地完成此事，因此我们看到的任何误差都不是因为解不存在。当用足够精确的方式积分时，训练出的场仍能达到目标吗，还是只有用训练时的十步才能达到？前一种情形说明训练找到了一个流，后一种情形只得到一个十步程序。
 
-The field has one hidden layer of $32$ tanh units, the loss is the mean
-squared error at the endpoints, and Adam
-(:numref:`sec_mdl-adaptive-stochastic-methods`) runs full-batch iterations
-$0$ to $400$ at learning rate $0.05$, lowered to $0.005$ for the last
-hundred. We train twice from the same initial weights: once through $N=10$
-Euler steps of size $h=0.1$, and once through ten steps of RK4, which
-evaluates the field four times per step.
+场有一层 $32$ 个 tanh 单元的隐藏层，损失是端点处的均方误差，Adam
+（:numref:`sec_mdl-adaptive-stochastic-methods`）以学习率 $0.05$ 全批运行第
+$0$ 到 $400$ 次迭代，最后一百次降到 $0.005$。我们从同一组初始权重训练两次：一次穿过 $N=10$ 步、每步 $h=0.1$ 的欧拉步，一次穿过十步 RK4，后者每步评估场四次。
 
 ```{.python .input #mdl-neural-odes-training-through-the-solver-2}
 angle = np.linspace(0, 2 * np.pi, 64, endpoint=False)
@@ -279,10 +180,7 @@ solvers = {'Euler': euler_step, 'RK4': rk4_step}
 seed = int(rng.integers(2**31))                # one initialization for both solvers
 ```
 
-With the source circle `X0_ring`, target ellipse `X1_ring`, and shared
-initialization `seed` fixed, `train` fits the two-layer `tanh` vector field
-`net` by backpropagating through 10 steps of `solve(step, net, X, 1.0, 10)` for
-each solver in `solvers`:
+有了源圆 `X0_ring`、目标椭圆 `X1_ring` 和共享初始化 `seed`，`train` 通过对 `solve(step, net, X, 1.0, 10)` 的 10 步反向传播来拟合两层 `tanh` 向量场 `net`，对 `solvers` 中的每个求解器各一次：
 
 ```{.python .input #odes-solvers-neural-ode-train}
 #@tab pytorch
@@ -412,17 +310,9 @@ def train(name, step):
 trained = {name: train(name, step) for name, step in solvers.items()}
 ```
 
-Both losses fall from order one to below $10^{-5}$. Judged by the loss they
-were trained on, the two fields are equally good.
+两个损失都从一阶量降到 $10^{-5}$ 以下。以训练它们所用的损失来衡量，两个场一样好。
 
-Two tests follow. The first puts our question directly: integrate each
-trained field with its own solver at $N=100$ and $N=1000$ steps ($Nh=1$
-throughout). The larger $N$, the closer the computed map is to the exact
-time-one flow of the field. Before running the cell, guess what this does to
-the two endpoint errors. The second test is about invertibility, the first
-gain on our list. Take the Euler-trained field forward $N$ steps and then
-backward $N$ steps, and measure how far the round trip lands from where it
-started. An exact flow would return every point to its start.
+接下来是两个测试。第一个直接提出我们的问题：用各自的求解器、分别以 $N=100$ 和 $N=1000$ 步积分每个训练出的场（全程 $Nh=1$）。$N$ 越大，计算出的映射就越接近该场的精确时刻一流。在运行这个单元格之前，先猜一猜它会对两个端点误差做什么。第二个测试关于可逆性，即清单上的第一项收获。把用欧拉训练的场先前进 $N$ 步、再后退 $N$ 步，并度量这次往返落点与起点的距离。一个精确的流会把每个点都送回原处。
 
 ```{.python .input #mdl-neural-odes-training-through-the-solver-1}
 #@tab pytorch
@@ -469,81 +359,37 @@ for N in (10, 100, 1000):
     print(f'{N:4d}   {err[0]:13.1e}   {err[1]:11.1e}   {dist(back, X):16.1e}')
 ```
 
-Take the round trip first, in the last column. It misses its start by about
-$0.055$ at $N=10$, $0.0055$ at $N=100$ and $0.00055$ at $N=1000$, tenfold
-less per tenfold more steps. Each pair of a forward and a backward Euler step
-leaves a residual of order $h^2$, and $N$ of them add up to $O(h)$, Euler's
-order. Running the field backward undoes the exact flow. It undoes the
-Euler program only in the limit $h\to0$. An Euler program with $hL<1$ does
-have an inverse, since each of its steps is then a bijection (Exercise
-:exref:`ex_mdl-odes-solvers-residual-logdet`). But that inverse is made of
-implicit steps, not of Euler steps with $-h$.
+先看最后一列的往返。它在 $N=10$ 时偏离起点约 $0.055$，在 $N=100$ 时约 $0.0055$，在 $N=1000$ 时约 $0.00055$：步数每多十倍，偏差就小十倍。每一对前向与反向的欧拉步都留下一个 $h^2$ 量级的残差，$N$ 对加起来是 $O(h)$，正是欧拉法的阶。把场反向运行会撤销精确的流，但它只在极限 $h\to0$ 下才撤销欧拉程序。$hL<1$ 的欧拉程序确实有逆，因为它的每一步都是双射（练习
+:exref:`ex_mdl-odes-solvers-residual-logdet`）。但那个逆由隐式步组成，而非取 $-h$ 的欧拉步。
 
-Now the endpoint errors. At the training step count both fields land within
-a few thousandths of their targets. Surprisingly, finer steps make the
-Euler-trained field worse: its error *rises* to about $0.02$ and then stops
-changing. Training fitted the ten-step program. The exact time-one flow of
-that field, which $N=1000$ approximates, lands $0.02$ from the targets,
-under $2\%$ of the ellipse's long semi-axis: the field defines a flow close
-to its ten-step program, not equal to it.
+现在看端点误差。在训练的步数下，两个场都落在距目标千分之几的范围内。出人意料的是，更细的步长反而让欧拉训练的场变差：它的误差*上升*到约 $0.02$ 后便不再变化。训练拟合的是十步程序。而该场的精确时刻一流——$N=1000$ 所逼近者——落在距目标 $0.02$ 处，不到椭圆长半轴的 $2\%$：场定义的流接近但不等于它的十步程序。
 
-The RK4-trained field prints the same error at ten, a hundred and a
-thousand steps. Ten RK4 steps already compute the flow of so smooth a field
-to the digits shown, so fitting the program fitted the flow, and the step
-count is free after training. A field trained through a crude solver is a
-program; a field trained through an accurate one is a flow.
+RK4 训练的场在十步、百步和千步时打印出同一个误差。十步 RK4 已把如此光滑的场计算到所示位数，因此拟合程序即是拟合流，训练之后步数就是自由的了。经由粗糙求解器训练的场是一个程序；经由精确求解器训练的场是一个流。
 
-The accuracy has to be supplied in every iteration, however. Training
-through RK4 evaluates the field forty times per iteration and backpropagates
-through all forty evaluations; training through Euler, ten times. A hundred
-Euler steps or a second-order solver would change the count and nothing else.
-The alternative is to take the solver out of training altogether: fit the
-field by regression onto targets that are known in closed form, at one field
-evaluation per example, so that what is fitted is a flow from the start. This
-is how :numref:`sec_mdl-score-matching-diffusion-flow` and
-:numref:`sec_mdl-flow-matching-transport` learn their fields.
+不过，每次迭代都得付出这份精度。经由 RK4 训练每次迭代评估场四十次，并对全部四十次评估反向传播；经由欧拉训练则十次。一百步欧拉或一个二阶求解器只会改变这个计数，别的都不变。另一种做法是把求解器彻底请出训练：以闭式已知的目标做回归来拟合场，每个样本只评估一次场，这样从一 开始拟合的就是一个流。:numref:`sec_mdl-score-matching-diffusion-flow` 与
+:numref:`sec_mdl-flow-matching-transport` 正是这样学习它们的场的。
 
-## The Adjoint Method
+## 伴随方法
 :label:`sec_mdl-adjoint-method`
 
-Training gave us the gradient of the ten-step program, and the program and
-the flow turned out to be different maps. Are their gradients different too?
-And can the gradient of the flow be computed at all, when no finite program
-computes the flow?
+训练给了我们十步程序的梯度，而程序与流已被证明是不同的映射。它们的梯度也不同吗？况且当没有有限程序能计算流时，流的梯度还能算出来吗？
 
-It can, by an idea that reverse-mode differentiation already contains.
-Reverse mode carries the derivative of the loss with respect to a layer's
-activations backward from layer to layer;
-:numref:`subsec_mdl-backpropagation` called it the adjoint of a node. The
-adjoint method carries the same quantity backward through time, with one
-node $\mathbf{x}(t)$ for every instant. Its central object is the
-*adjoint state* $\mathbf{a}(t)=\partial\mathcal{L}/\partial\mathbf{x}(t)$,
-the gradient of the loss with respect to the state at time $t$, and it
-turns out to obey a linear differential equation of its own.
+能，靠的是反向模式微分中已蕴含的一个想法。反向模式把损失对一层激活值的导数逐层向后传递；
+:numref:`subsec_mdl-backpropagation` 把它称为节点的伴随量。伴随方法把同一个量沿时间向后传递，每个时刻有一个节点 $\mathbf{x}(t)$。它的核心对象是*伴随状态* $\mathbf{a}(t)=\partial\mathcal{L}/\partial\mathbf{x}(t)$，即损失对时刻 $t$ 状态的梯度，而它服从一个自己的线性微分方程。
 
-### The Scalar Case
+### 标量情形
 
-Before the general statement we work one example to the end, an example in
-which every quantity has a closed form. Take $\dot{x}=\theta x$ with
-$x(0)=x_0$ and the loss $\mathcal{L}=\tfrac12x(T)^2$ on the endpoint.
-Directly,
-$x(T)=e^{\theta T}x_0$, so $\partial x(T)/\partial\theta=T\,x(T)$ and
+在给出一般表述之前，我们先把一个例子做到底，其中每个量都有闭式。取 $\dot{x}=\theta x$，$x(0)=x_0$，端点上的损失为 $\mathcal{L}=\tfrac12x(T)^2$。直接算，
+$x(T)=e^{\theta T}x_0$，故 $\partial x(T)/\partial\theta=T\,x(T)$，且
 
 $$
 \frac{\partial\mathcal{L}}{\partial\theta}=x(T)\,\frac{\partial x(T)}{\partial\theta}=T\,x(T)^2 .
 $$
 
-With $\theta=T=x_0=1$ this is $e^2=7.389$.
+取 $\theta=T=x_0=1$，它等于 $e^2=7.389$。
 
-The adjoint reaches the same number by another route. A nudge $\delta$ to
-the state at time $t$ grows to $e^{\theta(T-t)}\delta$ by time $T$ and
-changes the loss by $x(T)\,e^{\theta(T-t)}\delta$, so
-$a(t)=e^{\theta(T-t)}x(T)$. This adjoint solves the ODE $\dot{a}=-\theta a$
-backward from the final value $a(T)=x(T)$, which is the derivative of the
-loss $\ell(x)=\tfrac12x^2$ at $x(T)$. A change $\delta\theta$ of the
-parameter alters the velocity by $x(t)\,\delta\theta$ at every instant,
-since $\partial f/\partial\theta=x$, and the adjoint converts each of these
-nudges into a change of the loss. Summing over time,
+伴随方法经由另一条路得到同一个数。对时刻 $t$ 的状态施加扰动 $\delta$，到时刻 $T$ 它会增长为 $e^{\theta(T-t)}\delta$，把损失改变 $x(T)\,e^{\theta(T-t)}\delta$，故
+$a(t)=e^{\theta(T-t)}x(T)$。这个伴随量解 ODE $\dot{a}=-\theta a$，从终值 $a(T)=x(T)$ 反向积分，后者正是损失 $\ell(x)=\tfrac12x^2$ 在 $x(T)$ 处的导数。参数的改变 $\delta\theta$ 在每个时刻都把速度改变 $x(t)\,\delta\theta$，因为 $\partial f/\partial\theta=x$，而伴随量把这些扰动逐一换算成损失的变化。对时间求和，
 
 $$
 \int_0^T a(t)\,\frac{\partial f}{\partial\theta}\,dt
@@ -553,26 +399,19 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-scalar-adjoint`
 
-The integrand is constant: $x$ grows forward, $a$ shrinks by the same factor
-when read forward, and their product stays at $x(T)^2$
-(:numref:`fig_mdl-dyn-adjoint-timeline`). The gradient is the area under it.
+被积函数是常数：$x$ 向前增长，$a$ 正着读时按同样的因子缩小，二者的乘积保持在 $x(T)^2$
+（:numref:`fig_mdl-dyn-adjoint-timeline`）。梯度就是它下面的面积。
 
-![The scalar adjoint for $\dot x=\theta x$ at $\theta=1$, $x_0=1$, $T=1$: the state grows forward, the adjoint is integrated backward from the loss gradient $a(1)=x(1)$, and their product is constant; the parameter gradient is the shaded area, $Tx(T)^2=e^2$.](../img/mdl-dyn-adjoint-timeline.svg)
+![$\dot x=\theta x$ 在 $\theta=1$、$x_0=1$、$T=1$ 时的标量伴随：状态向前增长，伴随量从损失梯度 $a(1)=x(1)$ 向后积分，二者的乘积为常数；参数梯度是阴影面积，$Tx(T)^2=e^2$。](../img/mdl-dyn-adjoint-timeline.svg)
 :label:`fig_mdl-dyn-adjoint-timeline`
 
-### The Adjoint Equations
+### 伴随方程
 
-The general case keeps the shape of the scalar one: an adjoint that runs
-backward from the gradient of the loss, and a parameter gradient that
-integrates the adjoint against $\partial\mathbf{f}/\partial\boldsymbol\theta$.
+一般情形保留了标量情形的形状：一个从损失梯度出发反向运行的伴随量，以及一个把伴随量对 $\partial\mathbf{f}/\partial\boldsymbol\theta$ 积分的参数梯度。
 
-**Proposition (the adjoint equations).** *Let $\mathbf{f}$ be continuously
-differentiable in $\mathbf{x}$ and $\boldsymbol\theta$, let $\mathbf{x}(t)$
-solve $\dot{\mathbf{x}}=\mathbf{f}(\mathbf{x},\boldsymbol\theta,t)$ (the
-field $\mathbf{f}_{\boldsymbol\theta}$, with its parameters written as an
-argument) on $[0,T]$ from a fixed $\mathbf{x}(0)$, and let
-$\mathcal{L}=\ell(\mathbf{x}(T))$ for a differentiable $\ell$. Then the
-adjoint state satisfies the linear ODE*
+**命题（伴随方程）。** *设 $\mathbf{f}$ 在 $\mathbf{x}$ 与 $\boldsymbol\theta$ 上连续可微，$\mathbf{x}(t)$
+在 $[0,T]$ 上从固定的 $\mathbf{x}(0)$ 出发解 $\dot{\mathbf{x}}=\mathbf{f}(\mathbf{x},\boldsymbol\theta,t)$（即场 $\mathbf{f}_{\boldsymbol\theta}$，把参数写成一个自变量），并设
+$\mathcal{L}=\ell(\mathbf{x}(T))$，$\ell$ 可微。那么伴随状态满足线性 ODE*
 
 $$
 \dot{\mathbf{a}}(t) = -\left(\frac{\partial \mathbf{f}}{\partial \mathbf{x}}\right)^{\!\top}\! \mathbf{a}(t),
@@ -581,7 +420,7 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-adjoint`
 
-*integrated backward from $T$, and the parameter gradient is the integral*
+*从 $T$ 反向积分，且参数梯度是积分*
 
 $$
 \frac{\partial \mathcal{L}}{\partial \boldsymbol\theta}
@@ -589,15 +428,9 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-adjoint-grad`
 
-*with both partial derivatives evaluated along the trajectory
-$(\mathbf{x}(t),\boldsymbol\theta,t)$* :cite:`Chen.Rubanova.Bettencourt.ea.2018`.
+*其中两个偏导数都沿轨迹 $(\mathbf{x}(t),\boldsymbol\theta,t)$ 取值* :cite:`Chen.Rubanova.Bettencourt.ea.2018`。
 
-**Proof (variational).** Perturb the parameters by an infinitesimal
-$\delta\boldsymbol\theta$. Because $\mathbf{f}$ is $C^1$, the solution is
-differentiable in $\boldsymbol\theta$, and the first-order perturbation
-$\delta\mathbf{x}(t)$ of the trajectory obeys the *linearization* of the
-dynamics (differentiate the ODE in $\boldsymbol\theta$ and use the chain
-rule):
+**证明（变分法）。** 给参数施加无穷小扰动 $\delta\boldsymbol\theta$。由于 $\mathbf{f}$ 是 $C^1$ 的，解在 $\boldsymbol\theta$ 上可微，轨迹的一阶扰动 $\delta\mathbf{x}(t)$ 服从动力学的*线性化*（对 ODE 关于 $\boldsymbol\theta$ 求导并用链式法则）：
 
 $$
 \delta\dot{\mathbf{x}}
@@ -607,8 +440,7 @@ $$
 \delta\mathbf{x}(0) = \mathbf{0}.
 $$
 
-Define $\mathbf{a}(t)$ by the backward ODE :eqref:`eq_mdl-ode-adjoint` and
-differentiate the pairing $\mathbf{a}^\top\delta\mathbf{x}$:
+用反向 ODE :eqref:`eq_mdl-ode-adjoint` 定义 $\mathbf{a}(t)$，并对配对 $\mathbf{a}^\top\delta\mathbf{x}$ 求导：
 
 $$
 \begin{aligned}
@@ -621,47 +453,27 @@ $$
 \end{aligned}
 $$
 
-The state-coupling terms cancel, and the adjoint ODE was defined so that
-they would. Integrate from $0$ to $T$, using
-$\delta\mathbf{x}(0)=\mathbf{0}$ at the left endpoint:
+状态耦合项抵消了，而伴随 ODE 正是为此定义的。从 $0$ 到 $T$ 积分，在左端点用 $\delta\mathbf{x}(0)=\mathbf{0}$：
 
 $$
 \mathbf{a}(T)^\top \delta\mathbf{x}(T)
 = \int_0^T \mathbf{a}(t)^\top \frac{\partial \mathbf{f}}{\partial \boldsymbol\theta}\, dt \;\delta\boldsymbol\theta .
 $$
 
-The left side is $\nabla\ell(\mathbf{x}(T))^\top\delta\mathbf{x}(T)=\delta\mathcal{L}$,
-the first-order change of the loss; the right side is linear in
-$\delta\boldsymbol\theta$ with coefficient :eqref:`eq_mdl-ode-adjoint-grad`.
-It remains to identify $\mathbf{a}$ with the adjoint state. Run the same
-argument with $\delta\boldsymbol\theta=\mathbf{0}$ and a nudge
-$\delta\mathbf{x}(s)$ injected at time $s$: the pairing
-$\mathbf{a}^\top\delta\mathbf{x}$ is then constant on $[s,T]$, so
-$\delta\mathcal{L}=\mathbf{a}(T)^\top\delta\mathbf{x}(T)=\mathbf{a}(s)^\top\delta\mathbf{x}(s)$,
-and the solution of :eqref:`eq_mdl-ode-adjoint` is
-$\partial\mathcal{L}/\partial\mathbf{x}(s)$. $\blacksquare$
+左边是 $\nabla\ell(\mathbf{x}(T))^\top\delta\mathbf{x}(T)=\delta\mathcal{L}$，损失的一阶变化；右边关于
+$\delta\boldsymbol\theta$ 线性，系数即 :eqref:`eq_mdl-ode-adjoint-grad`。剩下只需把 $\mathbf{a}$ 与伴随状态等同起来。取 $\delta\boldsymbol\theta=\mathbf{0}$ 并在时刻 $s$ 注入扰动 $\delta\mathbf{x}(s)$ 重跑同一论证：此时配对 $\mathbf{a}^\top\delta\mathbf{x}$ 在 $[s,T]$ 上为常数，故
+$\delta\mathcal{L}=\mathbf{a}(T)^\top\delta\mathbf{x}(T)=\mathbf{a}(s)^\top\delta\mathbf{x}(s)$，而 :eqref:`eq_mdl-ode-adjoint` 的解正是
+$\partial\mathcal{L}/\partial\mathbf{x}(s)$。$\blacksquare$
 
-The backward ODE is linear in $\mathbf{a}$, with the transposed Jacobian as
-its matrix. Each of its steps computes
-$\mathbf{a}^\top\partial\mathbf{f}/\partial\mathbf{x}$, one vector--Jacobian
-product, which costs one reverse-mode pass through $\mathbf{f}$
-(:numref:`sec_mdl-matrix-calculus-autodiff`). The same pass returns
-$(\partial\mathbf{f}/\partial\boldsymbol\theta)^\top\mathbf{a}$, the
-integrand of the parameter gradient, however many parameters there are. (A
-ReLU field is only piecewise $C^1$, so the proposition does not cover it,
-although automatic differentiation still differentiates the unrolled solver
-piece by piece. Smooth activations such as tanh or GELU satisfy the
-hypothesis.)
+反向 ODE 关于 $\mathbf{a}$ 是线性的，矩阵是转置的雅可比。它的每一步计算
+$\mathbf{a}^\top\partial\mathbf{f}/\partial\mathbf{x}$，即一个向量–雅可比乘积，代价是穿过 $\mathbf{f}$ 的一次反向模式传播
+（:numref:`sec_mdl-matrix-calculus-autodiff`）。同一次传播还返回
+$(\partial\mathbf{f}/\partial\boldsymbol\theta)^\top\mathbf{a}$，即参数梯度的被积函数，无论参数有多少。（ReLU 场只是分段 $C^1$，命题不覆盖它，尽管自动微分仍能逐段对展开的求解器求导。tanh 或 GELU 这类光滑激活则满足假设。）
 
-### Backpropagation as the Discrete Adjoint
+### 反向传播即离散伴随
 
-Backpropagation through the Euler program can now be set beside the adjoint
-ODE, line by line. To keep the formulas short, let the field be autonomous
-and write $\mathbf J=\partial\mathbf{f}/\partial\mathbf{x}$ for its
-Jacobian. Differentiate the program
-$\mathbf{x}_{n+1}=\mathbf{x}_n+h\,\mathbf{f}(\mathbf{x}_n,\boldsymbol\theta)$
-by the chain rule, with $\mathbf{a}_n=\partial\mathcal{L}/\partial\mathbf{x}_n$.
-The Jacobian of one step is $\mathbf{I}+h\mathbf J(\mathbf{x}_n)$, so
+对欧拉程序的反向传播现在可以与伴随 ODE 逐行并排对照。为了让公式简短，设场是自治的，并记其雅可比为 $\mathbf J=\partial\mathbf{f}/\partial\mathbf{x}$。用链式法则对程序
+$\mathbf{x}_{n+1}=\mathbf{x}_n+h\,\mathbf{f}(\mathbf{x}_n,\boldsymbol\theta)$ 求导，记 $\mathbf{a}_n=\partial\mathcal{L}/\partial\mathbf{x}_n$。一步的雅可比是 $\mathbf{I}+h\mathbf J(\mathbf{x}_n)$，于是
 
 $$
 \begin{aligned}
@@ -674,59 +486,33 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-discrete-adjoint`
 
-Compare this with one explicit Euler step of the adjoint ODE
-:eqref:`eq_mdl-ode-adjoint` from $t_{n+1}$ back to $t_n$:
+把它与伴随 ODE :eqref:`eq_mdl-ode-adjoint` 从 $t_{n+1}$ 退回 $t_n$ 的一步显式欧拉步比较：
 
 $$
 \mathbf{a}_n=\mathbf{a}_{n+1}+h\,\mathbf J(\mathbf{x}_{n+1})^\top\mathbf{a}_{n+1}.
 $$
 
-The two updates differ only in where the Jacobian is evaluated: at the start
-$\mathbf{x}_n$ of the forward step or at its end $\mathbf{x}_{n+1}$. The sum in
-:eqref:`eq_mdl-ode-discrete-adjoint` is a rectangle rule for the integral
-:eqref:`eq_mdl-ode-adjoint-grad`. So backpropagation through a solver is a
-*discrete adjoint*, and a solver applied to the adjoint ODE is the
-*continuous adjoint*, discretized. The literature calls the two routes
-discretize-then-optimize, which is the "discretize, then differentiate" of
-our training run, and optimize-then-discretize :cite:`Kidger.2022`. The
-first is the exact gradient of the program, the second approximates the
-gradient of the flow, and for Euler the two gradients differ at first order
-in $h$. Of everything in this subsection, this is the statement to keep.
+这两个更新只在雅可比取值的位置上不同：是在前向步的起点 $\mathbf{x}_n$，还是其终点 $\mathbf{x}_{n+1}$。
+:eqref:`eq_mdl-ode-discrete-adjoint` 中的和是积分 :eqref:`eq_mdl-ode-adjoint-grad` 的矩形法则。所以，穿过求解器的反向传播是一个*离散伴随*，而施加在伴随 ODE 上的求解器是被离散化的*连续伴随*。文献把这两条路分别称为先离散再优化——也就是我们训练运行中的“先离散化、再求导”——与先优化再离散化 :cite:`Kidger.2022`。前者是程序的精确梯度，后者近似流的梯度，对欧拉法而言这两个梯度在 $h$ 的一阶上不同。本小节中值得记住的就是这一句话。
 
-The scalar example shows both gradients at once. For $\dot{x}=\theta x$
-the Euler program is $x_N=(1+h\theta)^Nx_0$, so
-$\partial x_N/\partial\theta=Nh(1+h\theta)^{N-1}x_0=T\,x_N/(1+h\theta)$ and
-the discrete adjoint gives
-$\partial\mathcal{L}/\partial\theta=T\,x_N^2/(1+h\theta)$. With
-$\theta=T=x_0=1$ this is $6.116$ at $N=10$, $7.244$ at $N=100$ and $7.374$
-at $N=1000$, against the exact $e^2=7.389$. The gaps $1.27$, $0.145$ and
-$0.0148$ shrink tenfold per tenfold $N$.
+标量例子把两个梯度一起展示了。对 $\dot{x}=\theta x$，欧拉程序是 $x_N=(1+h\theta)^Nx_0$，故
+$\partial x_N/\partial\theta=Nh(1+h\theta)^{N-1}x_0=T\,x_N/(1+h\theta)$，而离散伴随给出
+$\partial\mathcal{L}/\partial\theta=T\,x_N^2/(1+h\theta)$。取
+$\theta=T=x_0=1$，在 $N=10$ 时它是 $6.116$，$N=100$ 时 $7.244$，$N=1000$ 时 $7.374$，
+对照精确值 $e^2=7.389$。差值 $1.27$、$0.145$ 与 $0.0148$ 随 $N$ 每翻十倍缩小十倍。
 
-The spiral field of :numref:`sec_mdl-odes-solvers`, $\dot{\mathbf{x}}=\mathbf A\mathbf{x}$
-with $\mathbf A=\left(\begin{smallmatrix}-0.5&-1\\1&-0.5\end{smallmatrix}\right)$,
-gives the same check in two dimensions with every ingredient in closed form.
-For a linear field the Jacobian is $\mathbf A$ at every point, so the two
-recursions displayed above are one and the same. What is left to measure is
-the error that both have against the flow, where the states, the adjoint
-and the sum are all Euler's.
+:numref:`sec_mdl-odes-solvers` 的螺旋场 $\dot{\mathbf{x}}=\mathbf A\mathbf{x}$，其中 $\mathbf A=\left(\begin{smallmatrix}-0.5&-1\\1&-0.5\end{smallmatrix}\right)$，
+在二维中以每个成分都有闭式的方式给出同样的检验。对线性场，雅可比在每个点都是 $\mathbf A$，于是上面两条递推是同一个东西。剩下要度量的，是二者相对流的误差，此时状态、伴随量与和都是欧拉法的。
 
-Take $\boldsymbol\theta$ to be the entries of $\mathbf A$ and
-$\mathcal{L}=\tfrac12\|\mathbf{x}(T)\|^2$. The trajectory is
-$e^{\mathbf At}\mathbf{x}_0$, the adjoint is
-$\mathbf{a}(t)=e^{\mathbf A^\top(T-t)}\mathbf{x}(T)$ (the solution of
-$\dot{\mathbf{a}}=-\mathbf A^\top\mathbf{a}$), and since
-$\partial\mathbf{f}/\partial A_{ij}=x_j\mathbf{e}_i$, the gradient
-:eqref:`eq_mdl-ode-adjoint-grad` becomes
-$\partial\mathcal{L}/\partial \mathbf A=\int_0^T\mathbf{a}(t)\,\mathbf{x}(t)^\top dt$.
+取 $\boldsymbol\theta$ 为 $\mathbf A$ 的各元素，$\mathcal{L}=\tfrac12\|\mathbf{x}(T)\|^2$。轨迹是
+$e^{\mathbf At}\mathbf{x}_0$，伴随量是
+$\mathbf{a}(t)=e^{\mathbf A^\top(T-t)}\mathbf{x}(T)$（即
+$\dot{\mathbf{a}}=-\mathbf A^\top\mathbf{a}$ 的解），而由于
+$\partial\mathbf{f}/\partial A_{ij}=x_j\mathbf{e}_i$，梯度
+:eqref:`eq_mdl-ode-adjoint-grad` 成为
+$\partial\mathcal{L}/\partial \mathbf A=\int_0^T\mathbf{a}(t)\,\mathbf{x}(t)^\top dt$。
 
-The cell writes the backward sweep :eqref:`eq_mdl-ode-discrete-adjoint` by
-hand, for $T=2$. Its first line of output tests the sweep against central
-finite differences of the same program at $N=1000$ steps, which tells us
-only that the sweep is coded correctly. The distance that matters is the
-one to the gradient of the exact flow. For it the cell evaluates the
-continuous adjoint integral by the trapezoid rule on $2000$ intervals, with
-$\mathbf{a}$ and $\mathbf{x}$ from the matrix exponential, and compares it
-with the discrete adjoint at three step counts.
+单元格为 $T=2$ 手写了反向扫描 :eqref:`eq_mdl-ode-discrete-adjoint`。其输出的第一行把该扫描与同一程序在 $N=1000$ 步下的中心有限差分对照，这只告诉我们扫描写对了。要紧的距离是它到精确流梯度的距离。为此，单元格用梯形法则在 $2000$ 个区间上计算连续伴随积分，$\mathbf{a}$ 与 $\mathbf{x}$ 由矩阵指数给出，并在三个步数上与离散伴随比较。
 
 ```{.python .input #mdl-neural-odes-backpropagation-as-the-discrete-adjoint-1}
 def loss_and_grad_unrolled(A, x0, T, N):
@@ -758,71 +544,31 @@ for N in (100, 1000, 10000):
     print(f'N = {N:5d}: |discrete - continuous adjoint|     = {gap:.1e}')
 ```
 
-The sweep matches the finite differences to about $10^{-10}$, the accuracy
-of the differences themselves. Its gap to the gradient of the flow falls
-from $2.9\times10^{-2}$ to $2.8\times10^{-3}$ to $2.8\times10^{-4}$, tenfold
-per tenfold $N$, as in the scalar case.
+扫描与有限差分在约 $10^{-10}$ 的水平上一致，即差分本身的精度。它与流梯度的差距从 $2.9\times10^{-2}$ 降到 $2.8\times10^{-3}$ 再到 $2.8\times10^{-4}$，$N$ 每翻十倍缩小十倍，与标量情形一致。
 
-### Memory and Drift
+### 内存与漂移
 
-The adjoint ODE needs $\mathbf{x}(t)$ at every backward step, because the
-Jacobian is evaluated there. There are two ways to supply it. Store the
-forward states, as backpropagation does, which costs memory proportional to
-$N$. Or re-integrate $\dot{\mathbf{x}}=\mathbf{f}$ backward from
-$\mathbf{x}(T)$ alongside $\mathbf{a}$, which keeps the memory constant in
-$N$ at the cost of one more field evaluation per step. The second option
-sounds too good, and the smallest case shows why: it amplifies errors.
+伴随 ODE 在每个反向步都需要 $\mathbf{x}(t)$，因为雅可比要在那里取值。有两种供给方式。像反向传播那样存储前向状态，代价是与 $N$ 成比例的内存。或者在 $\mathbf{a}$ 旁边从 $\mathbf{x}(T)$ 反向重新积分 $\dot{\mathbf{x}}=\mathbf{f}$，这使内存与 $N$ 无关，代价是每步多一次场评估。第二种选择听上去好得不像真的，最小的例子说明了原因：它会放大误差。
 
-For $\dot{x}=-\lambda x$ with $\lambda>0$, the backward integration solves
-$\dot{x}=+\lambda x$. An absolute error $\delta$ in the stored $x(T)$
-therefore becomes $e^{\lambda T}\delta$ by the time it reaches $t=0$.
+对 $\dot{x}=-\lambda x$（$\lambda>0$），反向积分解的是 $\dot{x}=+\lambda x$。因此存储的 $x(T)$ 中的绝对误差 $\delta$ 到达 $t=0$ 时已变成 $e^{\lambda T}\delta$。
 
-How large is $\delta$? Picture a state with two modes. One decays at the rate
-$\lambda=50$, the fast rate of the stiff example of
-:numref:`sec_mdl-stiffness-implicit`, and the other hardly moves. Let the
-fast mode point along a diagonal, so that every coordinate contains some of
-it. By time $T$ the fast mode has died out, the coordinates that are stored
-are of size one, and double precision rounds each of them at about
-$10^{-16}$. Rounding knows nothing of modes: part of the error lies along
-the fast direction, so $\delta\approx10^{-16}$. The reconstructed start is
-then off by $2.7\times10^{-11}$ at $T=0.25$, by $7\times10^{-6}$ at $T=0.5$
-and by $5\times10^{5}$ at $T=1$, larger than the state itself. A double
-carries about sixteen digits, and a factor of $e^{50}\approx5\times10^{21}$
-is five digits more than it has. Exercise
-:exref:`ex_mdl-odes-solvers-backward-reconstruction` measures this growth.
+$\delta$ 有多大？设想一个有两种模式的状态。一种以 $\lambda=50$ 的速率衰减——这是
+:numref:`sec_mdl-stiffness-implicit` 中刚性例子的快速率——另一种几乎不动。设快模式沿对角线方向，于是每个坐标都含有它的一部分。到时刻 $T$，快模式已经消亡，被存储的坐标的量级为一，双精度对每个坐标在约 $10^{-16}$ 处舍入。舍入对模式一无所知：误差的一部分落在快方向上，于是 $\delta\approx10^{-16}$。重建的起点在 $T=0.25$ 时偏差 $2.7\times10^{-11}$，在 $T=0.5$ 时 $7\times10^{-6}$，在 $T=1$ 时达 $5\times10^{5}$，比状态本身还大。一个 double 约有十六位数字，而因子 $e^{50}\approx5\times10^{21}$ 比它多出五位。练习
+:exref:`ex_mdl-odes-solvers-backward-reconstruction` 度量了这一增长。
 
-For the spiral, whose eigenvalues have real part $-0.5$, the factor over
-$T=2$ is only $e$. A strongly contracting forward flow is a strongly
-expanding backward one, so re-integration saves memory at the cost of drift.
-For stiff fields *checkpointing* (:numref:`subsec_mdl-checkpointing`) is the
-sturdier choice. It stores the state only at a few checkpoints and
-recomputes the states in between forward from the checkpoint before them, so
-nothing is ever integrated against the flow. With a checkpoint every
-$\sqrt N$ steps the backward sweep holds about $2\sqrt N$ states, $63$
-instead of $1000$ for $N=1000$, at the cost of one extra forward pass.
+对特征值实部为 $-0.5$ 的螺旋场，$T=2$ 上的因子只是 $e$。强烈收缩的前向流就是强烈扩张的反向流，因此重新积分以漂移为代价省下内存。对刚性场，*检查点法*（checkpointing，:numref:`subsec_mdl-checkpointing`）是更稳妥的选择。它只在少数几个检查点存储状态，并在其间的部分从其前面的检查点出发前向重算，因此从没有哪段是对着流反向积分的。每 $\sqrt N$ 步设一个检查点时，反向扫描约保存 $2\sqrt N$ 个状态，$N=1000$ 时是 $63$ 而非 $1000$，代价是一次额外的前向传播。
 
-That makes three routes to a gradient. Which would we use? Backpropagation
-through the solver, with checkpoints when memory is short: it returns the
-exact gradient of the program that is actually run. The continuous adjoint
-is what that gradient converges to, and the formula to reason with.
-Re-integrating the state is a last resort, for fields that are not stiff.
+于是通往梯度的路有三条。我们会用哪一条？穿过求解器的反向传播，内存紧张时加检查点：它返回的是实际运行的程序的精确梯度。连续伴随是这个梯度收敛的目标，也是用来推理的公式。重新积分状态是最后的选择，留给非刚性的场。
 
-## Continuous Normalizing Flows
+## 连续归一化流
 :label:`sec_mdl-continuous-normalizing-flows`
 
-A Neural ODE moves points. A generative model trained by maximum likelihood
-must also say how probable each of its outputs is, so we now follow a
-density along the flow.
+Neural ODE 移动点。而用极大似然训练的生成模型还必须说明它的每个输出有多大概率，所以现在我们沿着流追踪一个密度。
 
-### Density Along a Flow
+### 沿流的密度
 
-Pushing samples through a flow turns it into a generator: draw
-$\mathbf{x}(0)$ from a simple density $p_0$ and integrate. Training such a
-generator by maximum likelihood needs the density of what comes out. A
-*normalizing flow* is an invertible network trained in this way, and its
-density follows from the change-of-variables formula of
-:numref:`sec_mdl-joint-distributions`: for an invertible differentiable map
-$\mathbf{g}$ with Jacobian $\mathbf J_{\mathbf{g}}$,
+把样本推过一个流，它就成了一个生成器：从简单密度 $p_0$ 中抽取 $\mathbf{x}(0)$ 并积分。用极大似然训练这样的生成器需要产出的密度。*归一化流*就是如此训练的可逆网络，其密度由
+:numref:`sec_mdl-joint-distributions` 的换元公式得到：对可逆可微映射 $\mathbf{g}$（雅可比 $\mathbf J_{\mathbf{g}}$），
 
 $$
 \log p_{\textrm{out}}(\mathbf{g}(\mathbf{x}))
@@ -830,65 +576,36 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-discrete-cov`
 
-The log-density drops by the logarithm of the factor by which $\mathbf{g}$
-stretches volume near $\mathbf{x}$. A normalizing flow built from many
-layers needs one log-determinant per layer and sample. A general determinant
-costs $O(d^3)$ operations, about $2\times10^{10}$ for the $d=3072$ of a
-$32\times32$ colour image. Discrete flows therefore restrict their layers to
-triangular Jacobians, whose determinant is the product of the diagonal, or
-to identity-plus-low-rank Jacobians, such as
-$\det(\mathbf{I}+\mathbf{u}\mathbf{v}^\top)=1+\mathbf{v}^\top\mathbf{u}$.
-Both determinants cost $O(d)$.
+对数密度下降的量，是 $\mathbf{g}$ 在 $\mathbf{x}$ 附近拉伸体积的那个因子的对数。由许多层构成的归一化流，对每层每个样本都需要一个对数行列式。一般的行列式花费 $O(d^3)$ 次运算，对 $32\times32$ 彩色图像的 $d=3072$ 约为 $2\times10^{10}$。因此离散流把层限定为三角形雅可比（其行列式是对角元之积），或单位加低秩的雅可比，例如
+$\det(\mathbf{I}+\mathbf{u}\mathbf{v}^\top)=1+\mathbf{v}^\top\mathbf{u}$。这两种行列式的代价都是 $O(d)$。
 
-In continuous time the formula simplifies. Start with one dimension.
-The field $\dot{x}=\theta x$ on $\mathbb{R}$ has the flow
-$\Phi_t(x)=e^{\theta t}x$, which stretches every interval by $e^{\theta t}$.
-A density carried along is divided by the stretch, so
-$\log p_t(x(t))=\log p_0(x_0)-\theta t$ and
-$\tfrac{d}{dt}\log p_t(x(t))=-\theta$. The number $\theta$ is the
-$1\times1$ Jacobian of the field, and therefore also its trace.
+在连续时间里公式得到简化。先看一维。$\mathbb{R}$ 上的场 $\dot{x}=\theta x$ 的流是
+$\Phi_t(x)=e^{\theta t}x$，它把每个区间拉伸 $e^{\theta t}$ 倍。被携带的密度要除以这个拉伸，于是
+$\log p_t(x(t))=\log p_0(x_0)-\theta t$，且
+$\tfrac{d}{dt}\log p_t(x(t))=-\theta$。数 $\theta$ 是场的 $1\times1$ 雅可比，因此也是它的迹。
 
-The spiral is the running example in two dimensions. Its flow
-$e^{\mathbf At}=e^{-t/2}e^{t\mathbf K}$ is a rotation followed by a shrink
-by $e^{-t/2}$ (:numref:`sec_mdl-odes-solvers`). A disc is carried to a disc
-of $e^{-t/2}$ times its radius, so its area is multiplied by $e^{-t}$, and
-the density along each trajectory rises by $e^{t}$. Here
-$\operatorname{tr}\mathbf A=-1$, so the rate of change of the log-density is
-again minus the trace. :numref:`fig_mdl-dyn-divergence-volume` draws this
-beside a field that preserves area and one that expands it: the darkest
-disc of the spiral, at $t=1.2$, has $e^{-1.2}\approx0.30$ of the area of the
-lightest.
+螺旋是二维里的贯穿例子。它的流
+$e^{\mathbf At}=e^{-t/2}e^{t\mathbf K}$ 是一个旋转加一个 $e^{-t/2}$ 倍的收缩
+（:numref:`sec_mdl-odes-solvers`）。圆盘被带到半径 $e^{-t/2}$ 倍的圆盘，面积乘 $e^{-t}$，而每条轨迹上的密度上升 $e^{t}$ 倍。这里
+$\operatorname{tr}\mathbf A=-1$，于是对数密度的变化率又是负的迹。:numref:`fig_mdl-dyn-divergence-volume` 把它画在一个保面积场与一个扩面积场旁边：螺旋最深的那个圆盘在 $t=1.2$ 时只有最浅者面积的 $e^{-1.2}\approx0.30$。
 
-![A disc of samples carried by the exact flows of three linear fields, shown at $t=0$, $0.6$ and $1.2$ (darker is later); the dotted line is the path of the centre. The density along a trajectory changes by the factor $e^{-t\operatorname{tr}\mathbf A}$: it rises where the flow contracts (left, the spiral), stays constant under the area-preserving saddle although the shape changes (middle), and falls where the flow expands (right).](../img/mdl-dyn-divergence-volume.svg)
+![三个线性场的精确流携带的一个样本圆盘，画在 $t=0$、$0.6$ 与 $1.2$ 处（越深越晚）；虚线是圆心的轨迹。沿轨迹的密度按因子 $e^{-t\operatorname{tr}\mathbf A}$ 变化：在流收缩处上升（左，螺旋），在保面积的鞍点下形状改变但密度不变（中），在流扩张处下降（右）。](../img/mdl-dyn-divergence-volume.svg)
 :label:`fig_mdl-dyn-divergence-volume`
 
-### The Instantaneous Change of Variables
+### 瞬时换元
 
-Both examples were linear, and in both the log-density changed at the rate
-minus the trace. The general case needs one fact about determinants: over a
-short step the flow map is close to the identity, and the determinant of a
-matrix close to the identity is governed by its trace.
+两个例子都是线性的，而且对数密度都以负迹的速率变化。一般情形需要关于行列式的一个事实：在一小步上，流映射接近恒等，而接近恒等的矩阵的行列式由其迹支配。
 
-**Lemma.** *For any square matrix $\mathbf J$,
-$\det(\mathbf{I}+h\mathbf J)=1+h\operatorname{tr}\mathbf J+O(h^2)$.*
+**引理。** *对任意方阵 $\mathbf J$，
+$\det(\mathbf{I}+h\mathbf J)=1+h\operatorname{tr}\mathbf J+O(h^2)$。*
 
-**Proof.** The permutation formula
-(:numref:`subsec_mdl-determinant-general`) writes the determinant as a
-signed sum, over all permutations, of products with one entry from every
-row and every column. Any permutation other than the identity picks at
-least two off-diagonal entries, each of size $O(h)$, so it contributes
-$O(h^2)$. The identity permutation contributes
-$\prod_i(1+hJ_{ii})=1+h\sum_iJ_{ii}+O(h^2)$. $\blacksquare$
+**证明。** 排列公式
+（:numref:`subsec_mdl-determinant-general`）把行列式写成对所有排列的带符号求和，每项从每一行每一列各取一个元素。除恒等排列外的任何排列至少取到两个非对角元素，每个都是 $O(h)$ 量级，因此贡献 $O(h^2)$。恒等排列贡献
+$\prod_i(1+hJ_{ii})=1+h\sum_iJ_{ii}+O(h^2)$。$\blacksquare$
 
-**Proposition (instantaneous change of variables).** *Let
-$\dot{\mathbf{x}}=\mathbf{f}(\mathbf{x},t)$ with $\mathbf{f}$ continuously
-differentiable in $(\mathbf{x},t)$ and globally Lipschitz in $\mathbf{x}$, so
-that each flow map $\Phi_t$ is a $C^1$ bijection with a $C^1$ inverse (the
-solution of a $C^1$ field is $C^1$ in its initial value
-:cite:`Hairer.Norsett.Wanner.1993`, and the inverse runs the field
-backward). Let $\mathbf{x}(0)\sim p_0$ for a positive differentiable density
-$p_0$. Then the density $p_t$ of $\mathbf{x}(t)$ exists and is positive, and
-along each trajectory* :cite:`Chen.Rubanova.Bettencourt.ea.2018`
+**命题（瞬时换元）。** *设
+$\dot{\mathbf{x}}=\mathbf{f}(\mathbf{x},t)$，$\mathbf{f}$ 在 $(\mathbf{x},t)$ 上连续可微、在 $\mathbf{x}$ 上全局 Lipschitz，从而每个流映射 $\Phi_t$ 都是带 $C^1$ 逆的 $C^1$ 双射（$C^1$ 场的解在初值上是 $C^1$ 的
+:cite:`Hairer.Norsett.Wanner.1993`，而逆就是把场反向运行）。设 $\mathbf{x}(0)\sim p_0$，$p_0$ 为正的可微密度。那么 $\mathbf{x}(t)$ 的密度 $p_t$ 存在且为正，且沿每条轨迹* :cite:`Chen.Rubanova.Bettencourt.ea.2018`
 
 $$
 \frac{d}{dt} \log p_t(\mathbf{x}(t))
@@ -896,19 +613,9 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-instant-cov`
 
-**Proof.** The density exists by :eqref:`eq_mdl-ode-discrete-cov` applied to
-the bijection $\Phi_t$, and it is positive because $p_0$ is and the Jacobian
-of a map with a differentiable inverse is nonsingular. Over a short interval
-the flow advances by the map
-$\Phi_{t\to t+h}(\mathbf{x})=\mathbf{x}+\int_t^{t+h}\mathbf{f}(\mathbf{x}(s),s)\,ds$.
-Differentiating in $\mathbf{x}$ and using the continuity of $\mathbf J$, its Jacobian
-is $\mathbf{I}+h\mathbf J+o(h)$, where $\mathbf J=\partial\mathbf{f}/\partial\mathbf{x}$ is
-evaluated at $(\mathbf{x}(t),t)$ and $o(h)$ stands for terms that vanish
-faster than $h$. Apply :eqref:`eq_mdl-ode-discrete-cov` to this one map and
-expand with the Lemma, which tolerates the perturbation: replacing $h\mathbf J$ by
-$h\mathbf J+o(h)$ changes the determinant only by $o(h)$. For small $h$ the
-determinant is close to $1$, hence positive, so the absolute value can be
-dropped:
+**证明。** 密度的存在性来自把 :eqref:`eq_mdl-ode-discrete-cov` 应用于双射 $\Phi_t$，其正性来自 $p_0$ 为正以及具有可微逆的映射其雅可比非奇异。在一小段区间上，流由映射
+$\Phi_{t\to t+h}(\mathbf{x})=\mathbf{x}+\int_t^{t+h}\mathbf{f}(\mathbf{x}(s),s)\,ds$ 推进。对 $\mathbf{x}$ 求导并用 $\mathbf J$ 的连续性，其雅可比为 $\mathbf{I}+h\mathbf J+o(h)$，其中 $\mathbf J=\partial\mathbf{f}/\partial\mathbf{x}$ 在 $(\mathbf{x}(t),t)$ 处取值，$o(h)$ 表示比 $h$ 更快消失的项。对这个单一映射应用 :eqref:`eq_mdl-ode-discrete-cov`，并用引理展开——引理容许这种扰动：把 $h\mathbf J$ 换成
+$h\mathbf J+o(h)$ 只把行列式改变 $o(h)$。对小 $h$ 行列式接近 $1$，故为正，绝对值可以去掉：
 
 $$
 \begin{aligned}
@@ -918,20 +625,13 @@ $$
 \end{aligned}
 $$
 
-using $\log(1+u)=u+O(u^2)$. Subtract $\log p_t(\mathbf{x}(t))$, divide by
-$h$, and let $h\to0$. $\blacksquare$
+这里用了 $\log(1+u)=u+O(u^2)$。减去 $\log p_t(\mathbf{x}(t))$，除以 $h$，再让 $h\to0$。$\blacksquare$
 
-The hypotheses look heavier than they are. They ask only that every flow map
-be a smooth bijection, which a field with smooth Lipschitz activations such
-as tanh provides. The content of the proposition is the one line with the
-trace.
+这些假设看着比实际重。它们只要求每个流映射都是光滑双射，一个用 tanh 这类光滑 Lipschitz 激活的场就满足。命题的实质就是含迹的那一行。
 
-The trace of the Jacobian is the *divergence* $\nabla\cdot\mathbf{f}$ of
-the field, the local rate at which the flow expands volume. Where the field
-spreads samples apart
-($\operatorname{tr}\mathbf J>0$) the log-density along each trajectory falls,
-and where it compresses them, it rises. Integrating
-:eqref:`eq_mdl-ode-instant-cov` along a trajectory gives
+雅可比的迹是场的*散度* $\nabla\cdot\mathbf{f}$，即流扩张体积的局部速率。场把样本摊开之处
+（$\operatorname{tr}\mathbf J>0$），每条轨迹上的对数密度下降；场把样本压缩之处，它上升。沿轨迹积分
+:eqref:`eq_mdl-ode-instant-cov` 得到
 
 $$
 \log p_T(\mathbf{x}(T))
@@ -939,47 +639,28 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-cnf-likelihood`
 
-The per-layer sum of log-determinants of a discrete flow has become an
-integral of traces. A model that computes it, by integrating the pair
-$(\mathbf{x},\log p)$ with any ODE solver, is a **continuous normalizing
-flow** (CNF) :cite:`Chen.Rubanova.Bettencourt.ea.2018`. It needs no
-restriction on the architecture of $\mathbf{f}$. To evaluate the density of
-a given point $\mathbf{x}(T)$, integrate the field backward from it to
-$\mathbf{x}(0)$, accumulate the trace on the way, and read off $p_0$ there.
-Likelihoods of diffusion models are computed in this way
-(:numref:`sec_diffusion-design-space`). Nothing in the formula prefers a
-direction of time: the generators of
-:numref:`sec_mdl-score-matching-diffusion-flow` and
-:numref:`sec_mdl-flow-matching-transport` put the noise at the final time
-and the data at $t=0$, and the same formula serves them.
+离散流的对数行列式按层求和，如今变成了迹的一个积分。一个通过用任意 ODE 求解器积分对偶 $(\mathbf{x},\log p)$ 来计算它的模型，就是一个**连续归一化流**（CNF）:cite:`Chen.Rubanova.Bettencourt.ea.2018`。它对 $\mathbf{f}$ 的结构没有任何限制。要计算给定点 $\mathbf{x}(T)$ 的密度，从它出发把场反向积分到 $\mathbf{x}(0)$，途中累加迹，再在那里读出 $p_0$。扩散模型的似然正是这样计算的
+（:numref:`sec_diffusion-design-space`）。公式里没有任何偏爱时间方向的东西：:numref:`sec_mdl-score-matching-diffusion-flow` 与
+:numref:`sec_mdl-flow-matching-transport` 的生成器把噪声放在终止时刻、把数据放在 $t=0$，而同一个公式为它们服务。
 
-For a linear field the trace integral is $t\operatorname{tr}\mathbf A$, and
-:eqref:`eq_mdl-ode-cnf-likelihood` compared with
-:eqref:`eq_mdl-ode-discrete-cov` for the map $e^{\mathbf At}$ says
-$\log\det e^{\mathbf At}=t\operatorname{tr}\mathbf A$. For a diagonalizable
-$\mathbf A=\mathbf V\boldsymbol\Lambda \mathbf V^{-1}$ the identity also
-follows in one line from the eigenvalues,
+对线性场，迹积分是 $t\operatorname{tr}\mathbf A$，把 :eqref:`eq_mdl-ode-cnf-likelihood` 与对映射 $e^{\mathbf At}$ 的
+:eqref:`eq_mdl-ode-discrete-cov` 比较即得
+$\log\det e^{\mathbf At}=t\operatorname{tr}\mathbf A$。对可对角化的
+$\mathbf A=\mathbf V\boldsymbol\Lambda \mathbf V^{-1}$，这个恒等式也能从特征值一行推出，
 
 $$
 \det e^{\mathbf At}=\det\big(\mathbf Ve^{\boldsymbol\Lambda t}\mathbf V^{-1}\big)=\prod_je^{\Lambda_{jj}t}=e^{t\operatorname{tr}\mathbf A},
 $$
 :eqlabel:`eq_mdl-ode-jacobi`
 
-and the comparison of the two formulas gives it for every $\mathbf A$.
+两个公式的比较对每个 $\mathbf A$ 都给出了它。
 
-The proposition follows one trajectory at a time. Stated for the whole
-density at once, the same law is the continuity equation of fluid
-mechanics, which :numref:`sec_mdl-fokker-planck-probability-flow` derives
-together with the term that noise adds.
+命题一次只沿一条轨迹陈述。对整个密度同时陈述的话，同一条定律就是流体力学的连续性方程，:numref:`sec_mdl-fokker-planck-probability-flow` 将推导它以及噪声所加的那一项。
 
-### Checking the Trace Integral
+### 检验迹积分
 
-A linear field is a weak test of the proposition: its trace is constant,
-and the integral is just $t\operatorname{tr}\mathbf A$. A nonlinear field
-is a real one, because its trace changes along the path. Take the planar
-field
-$\mathbf{f}(\mathbf{x})=\mathbf W_2\tanh(\mathbf W_1\mathbf{x}+\mathbf{b}_1)$ with $8$ hidden
-units and random weights. Its Jacobian and trace are explicit:
+线性场对命题是个弱检验：它的迹是常数，积分不过是 $t\operatorname{tr}\mathbf A$。非线性场才是真正的检验，因为它的迹沿路径变化。取平面场
+$\mathbf{f}(\mathbf{x})=\mathbf W_2\tanh(\mathbf W_1\mathbf{x}+\mathbf{b}_1)$，有 $8$ 个隐藏单元和随机权重。它的雅可比与迹是显式的：
 
 $$
 \mathbf J=\mathbf W_2\,\mathrm{diag}(\mathbf{s})\,\mathbf W_1,
@@ -989,14 +670,9 @@ $$
 \operatorname{tr}\mathbf J=\sum_is_i\,(\mathbf W_1\mathbf W_2)_{ii},
 $$
 
-using the cyclic property
-$\operatorname{tr}\big(\mathbf W_2\,\mathrm{diag}(\mathbf{s})\,\mathbf W_1\big)=\operatorname{tr}\big(\mathrm{diag}(\mathbf{s})\,\mathbf W_1\mathbf W_2\big)$.
-The cell integrates the pair
-$(\mathbf{x},\int\operatorname{tr}\mathbf J\,dt)$ with RK4 to $T=1$ and
-keeps the path. It prints the smallest and the largest trace met on the
-way, and then compares the integral with $\log|\det D\Phi_T|$, where the
-Jacobian $D\Phi_T$ of the flow map is computed from central finite
-differences of the flow map itself.
+这里用了迹的循环性质
+$\operatorname{tr}\big(\mathbf W_2\,\mathrm{diag}(\mathbf{s})\,\mathbf W_1\big)=\operatorname{tr}\big(\mathrm{diag}(\mathbf{s})\,\mathbf W_1\mathbf W_2\big)$。
+单元格用 RK4 把对偶 $(\mathbf{x},\int\operatorname{tr}\mathbf J\,dt)$ 积分到 $T=1$ 并保留路径。它打印途中遇到的最小与最大迹，然后把积分与 $\log|\det D\Phi_T|$ 比较，后者的雅可比 $D\Phi_T$ 由流映射本身的中心有限差分计算。
 
 ```{.python .input #mdl-neural-odes-checking-the-trace-integral-1}
 n_hidden = 8
@@ -1022,80 +698,44 @@ print(f'trace integral {zT[2]:+.6f}  log|det D Phi| {logdet:+.6f}  '
       f'gap {abs(zT[2] - logdet):.1e}')
 ```
 
-The trace does move: the first line gives the interval that it covers along
-the path. How wide the interval is depends on the draw of the weights. A
-tenth or more is typical, and in some draws the interval contains zero, so
-that the flow expands area on one stretch of the path and compresses it on
-another. Yet the integral and the log-determinant agree to eight digits or
-better, the accuracy of the solver and of the finite differences. Nothing in
-the proposition used linearity.
+迹确实在动：第一行给出了它沿路径覆盖的区间。区间有多宽取决于权重的抽取。十分之一或更多是典型值，在某些抽取里区间包含零，于是流在路径的一段上扩张面积，在另一段上压缩它。然而积分与对数行列式在八位数字或更高精度上一致，这正是求解器与有限差分的精度。命题没有用到任何线性性。
 
-### The Hutchinson Trace Estimator
+### Hutchinson 迹估计器
 
-The formula for $\operatorname{tr}\mathbf J$ above used the structure of a
-one-layer field. For a general network the trace needs the $d$ diagonal
-entries of $\mathbf J$, which cost $d$ reverse-mode passes, one per coordinate.
-The trace has already replaced an $O(d^3)$ determinant by $d$ passes. A random
-projection replaces the $d$ passes by one, and returns an unbiased but noisy
-estimate :cite:`Hutchinson.1989`.
+上面对 $\operatorname{tr}\mathbf J$ 的公式用到了单层场的结构。对一般网络，迹需要 $\mathbf J$ 的 $d$ 个对角元素，代价是 $d$ 次反向模式传播，每个坐标一次。迹已经把一个 $O(d^3)$ 的行列式换成了 $d$ 次传播。一个随机投影把 $d$ 次传播换成一次，并返回无偏但有噪声的估计 :cite:`Hutchinson.1989`。
 
-**Proposition (Hutchinson estimator).** *For any matrix
-$\mathbf M\in\mathbb{R}^{d\times d}$ and any random vector
-$\boldsymbol\epsilon\in\mathbb{R}^d$ with
-$\mathbb{E}[\boldsymbol\epsilon\boldsymbol\epsilon^\top]=\mathbf{I}$, such as
-a standard Gaussian or a Rademacher vector with independent entries $\pm1$ of
-equal probability,*
+**命题（Hutchinson 估计器）。** *对任意矩阵
+$\mathbf M\in\mathbb{R}^{d\times d}$ 和任意随机向量
+$\boldsymbol\epsilon\in\mathbb{R}^d$，只要
+$\mathbb{E}[\boldsymbol\epsilon\boldsymbol\epsilon^\top]=\mathbf{I}$——例如标准高斯向量，或各元素以等概率独立取 $\pm1$ 的 Rademacher 向量——就有*
 
 $$
 \operatorname{tr}(\mathbf M) = \mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf M \boldsymbol{\epsilon}\right].
 $$
 :eqlabel:`eq_mdl-ode-hutchinson`
 
-**Proof.** $\mathbb{E}[\boldsymbol\epsilon^\top \mathbf M\boldsymbol\epsilon]
+**证明。** $\mathbb{E}[\boldsymbol\epsilon^\top \mathbf M\boldsymbol\epsilon]
 =\mathbb{E}[\operatorname{tr}(\mathbf M\boldsymbol\epsilon\boldsymbol\epsilon^\top)]
 =\operatorname{tr}(\mathbf M\,\mathbb{E}[\boldsymbol\epsilon\boldsymbol\epsilon^\top])
-=\operatorname{tr}(\mathbf M)$, by the cyclic property of the trace and its
-linearity, which lets it commute with the expectation. $\blacksquare$
+=\operatorname{tr}(\mathbf M)$，其中用到迹的循环性质与其线性性，后者使它可以与期望交换。$\blacksquare$
 
-The estimator touches $\mathbf J$ only through $\boldsymbol\epsilon^\top \mathbf J$, one
-vector--Jacobian product, which is one reverse-mode pass through $\mathbf{f}$
-with $\boldsymbol\epsilon$ as the seed; no Jacobian is formed. For the
-one-hidden-layer field the product is explicit,
+估计器只通过 $\boldsymbol\epsilon^\top \mathbf J$ 触及 $\mathbf J$，即一个向量–雅可比乘积，也就是以 $\boldsymbol\epsilon$ 为种子穿过 $\mathbf{f}$ 的一次反向模式传播；无须构造雅可比。对这个单隐藏层场，该乘积是显式的，
 
 $$
 \boldsymbol\epsilon^\top \mathbf J=\big((\boldsymbol\epsilon^\top \mathbf W_2)\odot\mathbf{s}\big)\,\mathbf W_1,
 $$
 
-and it costs about as much as evaluating $\mathbf{f}$. A CNF evaluates one
-such product with every evaluation of the field, so the likelihood costs one
-additional backward pass per field evaluation. This is the method that
-:citet:`Grathwohl.Chen.Bettencourt.ea.2018` named FFJORD.
+它的代价约等于评估一次 $\mathbf{f}$。CNF 每评估一次场就计算一个这样的乘积，所以似然的代价是每次场评估多一次反向传播。这就是 :citet:`Grathwohl.Chen.Bettencourt.ea.2018` 命名为 FFJORD 的方法。
 
-The proposition says that the average over probes converges to the trace.
-It does not say how fast, and for a single probe that is the whole question.
-With $\mathbf S=(\mathbf J+\mathbf J^\top)/2$, one Rademacher probe has
-variance $2\sum_{i\ne j}S_{ij}^2$ and one Gaussian probe
-$2\sum_{i,j}S_{ij}^2$, the same sum with the diagonal included
-(Exercise :exref:`ex_mdl-odes-solvers-hutchinson-variance`). The trace sees
-only the diagonal of $\mathbf J$, and the noise of a Rademacher probe only
-what lies off it.
+命题说的是探测的平均收敛到迹。它没说多快，而对单个探测而言这正是全部问题。记 $\mathbf S=(\mathbf J+\mathbf J^\top)/2$，一个 Rademacher 探测的方差是 $2\sum_{i\ne j}S_{ij}^2$，一个高斯探测的方差是
+$2\sum_{i,j}S_{ij}^2$，即同一个和再加上对角项
+（练习 :exref:`ex_mdl-odes-solvers-hutchinson-variance`）。迹只看到 $\mathbf J$ 的对角，而 Rademacher 探测的噪声只来自对角之外的部分。
 
-Let us try the estimator on a field in $d=50$ whose trace we can predict: a
-random one-hidden-layer part with $64$ tanh units and a pull toward the
-origin,
-$\mathbf{f}(\mathbf{x})=\mathbf W_2\tanh(\mathbf W_1\mathbf{x}+\mathbf{b}_1)-\mathbf{x}$.
-Its Jacobian is
-$\mathbf W_2\,\mathrm{diag}(\mathbf{s})\,\mathbf W_1-\mathbf{I}$, so the
-pull contributes $-50$ to the trace and the random part a number of order
-one. The pull also adds $-\boldsymbol\epsilon^\top\boldsymbol\epsilon$ to
-every estimate. For a Rademacher probe this is $-50$ exactly, and all the
-noise comes from the random part. For a Gaussian probe
-$\boldsymbol\epsilon^\top\boldsymbol\epsilon$ is itself random, and the two
-variance formulas say what that costs. They differ by the diagonal term
-$2\sum_iS_{ii}^2$, and here every $S_{ii}=J_{ii}$ is close to $-1$, so the
-variance of a Gaussian probe should exceed that of a Rademacher probe by
-about $2\cdot50=100$. The cell draws $m=1000$ probes of each kind and
-computes each $\boldsymbol\epsilon^\top\mathbf J$ by reverse mode.
+让我们在一个 $d=50$、迹可预测的场上试一试估计器：一个带 $64$ 个 tanh 单元的随机单隐藏层部分，加一个指向原点的拉力，
+$\mathbf{f}(\mathbf{x})=\mathbf W_2\tanh(\mathbf W_1\mathbf{x}+\mathbf{b}_1)-\mathbf{x}$。
+它的雅可比是
+$\mathbf W_2\,\mathrm{diag}(\mathbf{s})\,\mathbf W_1-\mathbf{I}$，因此拉力对迹贡献 $-50$，随机部分贡献一个一阶量。拉力还给每个估计加上 $-\boldsymbol\epsilon^\top\boldsymbol\epsilon$。对 Rademacher 探测这恰是 $-50$，全部噪声来自随机部分。对高斯探测，$\boldsymbol\epsilon^\top\boldsymbol\epsilon$ 本身是随机的，两个方差公式说明了它的代价。二者相差对角项
+$2\sum_iS_{ii}^2$，而这里每个 $S_{ii}=J_{ii}$ 都接近 $-1$，所以高斯探测的方差应比 Rademacher 探测大约多出 $2\cdot50=100$。单元格对每种探测各抽 $m=1000$ 个，并用反向模式计算每个 $\boldsymbol\epsilon^\top\mathbf J$。
 
 ```{.python .input #mdl-neural-odes-the-hutchinson-trace-estimator-1}
 d, n_hidden, m = 50, 64, 1000
@@ -1109,11 +749,8 @@ E = rng.choice([-1.0, 1.0], size=(m, d))         # Rademacher probes, one per ro
 E_gauss = rng.standard_normal((m, d))            # Gaussian probes, one per row
 ```
 
-We now evaluate the reverse-mode vector–Jacobian product
-$\boldsymbol\epsilon_k^\top \mathbf{J}$ at `x` for all $m = 1000$ Rademacher
-(`E`) and Gaussian (`E_gauss`) probes and compare the resulting trace estimates
-$\boldsymbol\epsilon_k^\top \mathbf{J}\boldsymbol\epsilon_k$ and their
-single-probe standard deviations against the exact trace `tr_tanh - d`:
+现在我们在 `x` 处对所有 $m = 1000$ 个 Rademacher 探测（`E`）和高斯探测（`E_gauss`）计算反向模式的向量–雅可比乘积 $\boldsymbol\epsilon_k^\top \mathbf{J}$，并把得到的迹估计
+$\boldsymbol\epsilon_k^\top \mathbf{J}\boldsymbol\epsilon_k$ 及其单探测标准差与精确迹 `tr_tanh - d` 比较：
 
 ```{.python .input #mdl-neural-odes-the-hutchinson-trace-estimator-2}
 #@tab pytorch
@@ -1174,32 +811,13 @@ for name, P in (('Rademacher', E), ('Gaussian', E_gauss)):
           f'{mean:+6.2f} +- {sd / m ** 0.5:.2f}, one probe sd {sd:.2f}')
 ```
 
-Both averages lie within a few of their standard errors of the exact
-trace, as unbiased estimates should. One Rademacher probe has a standard
-deviation of about $5$, a tenth of the trace: a single backward pass locates
-the trace to ten percent, where the exact value takes $50$ passes. One
-Gaussian probe has a standard deviation of about $11$, and $11^2-5^2=96$,
-close to the predicted $100$. Rademacher probes are never the noisier kind,
-and here they are much the quieter.
+两个平均都落在各自标准误差的几个单位之内，正如无偏估计应有的样子。一个 Rademacher 探测的标准差约为 $5$，是迹的十分之一：一次反向传播把迹定位到百分之十，而精确值需要 $50$ 次传播。一个高斯探测的标准差约为 $11$，而 $11^2-5^2=96$，接近预测的 $100$。Rademacher 探测从不是更噪的那种，而在这里它们安静得多。
 
-The ten percent belongs to this field, not to the estimator. Without the
-pull every Rademacher estimate would shift by exactly $+50$: the standard
-deviation would still be $5$, the trace would be of order one, and a single
-probe would say next to nothing about it. Which of the two cases a model in
-high dimension resembles is the subject of Exercise
-:exref:`ex_mdl-odes-solvers-hutchinson-variance`.
+这百分之十属于这个场，而不属于估计器本身。没有拉力时，每个 Rademacher 估计会整体平移 $+50$：标准差仍是 $5$，但迹成了一阶量，单个探测对它几乎什么也说不出来。高维中的模型更像两种情形中的哪一种，是练习
+:exref:`ex_mdl-odes-solvers-hutchinson-variance` 的主题。
 
-A likelihood needs more than one trace. It needs the integral
-$\int_0^T\operatorname{tr}\mathbf J\,dt$ along a trajectory, one estimate
-per solver step, and the probes can be supplied in two ways: one probe held
-for the whole solve, or a fresh one at every step. What should we expect? A
-held probe sees the sum $\sum_nh\,\mathbf J(\mathbf x_n)$ as one matrix and
-estimates its trace once, so its noise is that of a single estimate whatever
-$N$ is. Fresh probes make independent errors, each weighted by $h=1/N$, so
-the noise of their sum falls like $1/\sqrt N$. The next cell follows one
-Euler trajectory of the same field to $T=1$ with $N=10$, $100$ and $1000$
-steps and repeats each policy $200$ times with Rademacher probes, taking
-$\boldsymbol\epsilon^\top\mathbf J$ from the explicit product above.
+一个似然需要的不止一个迹。它需要沿轨迹的积分
+$\int_0^T\operatorname{tr}\mathbf J\,dt$，每个求解器步一个估计，而探测有两种供给方式：整个求解过程用一个固定探测，或每步换一个新探测。我们该期待什么？固定探测把和 $\sum_nh\,\mathbf J(\mathbf x_n)$ 看成一个矩阵，只估计一次迹，因此无论 $N$ 多大，它的噪声都是单次估计的噪声。新探测带来独立的误差，每个以 $h=1/N$ 加权，故其和的噪声以 $1/\sqrt N$ 下降。下一个单元格沿同一个场的一条欧拉轨迹跑到 $T=1$，取 $N=10$、$100$ 与 $1000$ 步，每种策略用 Rademacher 探测重复 $200$ 次，$\boldsymbol\epsilon^\top\mathbf J$ 取自上面的显式乘积。
 
 ```{.python .input #mdl-neural-odes-the-hutchinson-trace-estimator-3}
 field = lambda x: W2 @ np.tanh(W1 @ x + b1) - x
@@ -1219,285 +837,134 @@ for N in (10, 100, 1000):
     print(row)
 ```
 
-The exact integral is again close to $-50$, and the means of both policies
-agree with it to within sampling error: the estimate is unbiased either way.
-The spreads are as predicted. A held probe has a standard deviation of about
-$5$ to $6$ at every $N$. Fresh probes come to between $1.5$ and $1.8$ at
-$N=10$, about $0.5$ to $0.6$ at $N=100$ and just under $0.2$ at $N=1000$:
-in each row, the held value divided by $\sqrt N$.
+精确积分又接近 $-50$，两种策略的均值与它在抽样误差内一致：无论哪种方式估计都是无偏的。散布与预测相符。固定探测在每个 $N$ 下标准差都在 $5$ 到 $6$ 之间。新探测在 $N=10$ 时落到 $1.5$ 到 $1.8$，$N=100$ 时约 $0.5$ 到 $0.6$，$N=1000$ 时略低于 $0.2$：每一行里，都是固定探测的值除以 $\sqrt N$。
 
-Fresh probes are about thirty times quieter at $N=1000$ and cost the same.
-Why would anyone hold the probe? Because a held probe leaves the solver an
-ordinary differential equation. With $\boldsymbol\epsilon$ fixed, the
-estimate $\boldsymbol\epsilon^\top\mathbf J(\mathbf{x})\boldsymbol\epsilon$
-is a deterministic function of the state, so any solver applies, an adaptive
-one can control its error, and the adjoint equations give the gradient. With
-a fresh probe at every evaluation the right-hand side is noise, and a solver
-that compares two evaluations to judge its step would be comparing two
-random draws. Our cell could use fresh probes because its Euler steps were
-fixed in advance. FFJORD holds the probe, and keeps the noise.
+在 $N=1000$ 时新探测安静约三十倍，而代价相同。那为什么还会有人固定探测？因为固定探测让求解器面对的仍是一个常微分方程。$\boldsymbol\epsilon$ 固定时，估计
+$\boldsymbol\epsilon^\top\mathbf J(\mathbf{x})\boldsymbol\epsilon$
+是状态的确定函数，于是任何求解器都适用，自适应求解器可以控制误差，伴随方程给出梯度。若每次评估都用新探测，右端就是噪声，一个靠比较两次评估来决定步长的求解器就成了在比较两个随机数。我们的单元格之所以能用新探测，是因为它的欧拉步早已固定。FFJORD 固定探测，也就保留了噪声。
 
-Training can live with that noise, because training never needs an accurate
-likelihood, only an unbiased one. The estimate enters the log-likelihood
-linearly, so the estimated log-likelihood and its gradient are unbiased too,
-and a stochastic gradient asks for nothing more
-(:numref:`sec_mdl-stochastic-gradient-methods`). The noise of the probes is
-averaged over the minibatch and over iterations, as the noise of the
-minibatch itself is. What one held probe cannot give is the likelihood of a
-single point. An error of $5$ in a log-likelihood is a factor of
-$e^5\approx150$ in the density, so for that one averages many probes, draws
-fresh ones along a fixed grid of steps, or computes the exact trace.
+训练可以忍受这种噪声，因为训练从不需要精确的似然，只需无偏的似然。估计线性地进入对数似然，于是估计的对数似然及其梯度都是无偏的，而随机梯度对此别无所求
+（:numref:`sec_mdl-stochastic-gradient-methods`）。探测的噪声像小批量的噪声一样，在小批量上、在迭代间被平均掉。一个固定探测给不出的，是单个点的似然。对数似然中 $5$ 的误差意味着密度中 $e^5\approx150$ 的因子，所以为此要么平均许多探测，要么沿固定的步长网格抽取新探测，要么直接算出精确的迹。
 
-The only noise in this section sat in our probes. The trajectories
-themselves were deterministic. A diffusion model adds fresh noise to the
-state at every step, and increments that scale like $\sqrt{h}$ break the
-Taylor expansions this section relied on. Integrating such an equation takes
-a calculus of its own (:numref:`sec_mdl-sdes`).
+本节里唯一的噪声都在我们的探测中。轨迹本身是确定性的。扩散模型在每一步都向状态注入新的噪声，量级如 $\sqrt{h}$ 的增量会破坏本节所依赖的泰勒展开。积分这样的方程需要它自己的微积分
+（:numref:`sec_mdl-sdes`）。
 
-## Summary
+## 小结
 
-A residual block is an Euler step, and one field with shrinking steps gives
-a Neural ODE, whose exact flow is invertible and whose step count is left to
-a solver. Both gains have limits: on $\mathbb{R}$ a flow preserves order, so
-$x\mapsto-x$ needs a second dimension, and a field trained through ten Euler
-steps fits the ten-step program, where one trained through RK4 fits the flow
-at four times the field evaluations. The gradient of a loss on
-$\mathbf{x}(T)$ is the integral of
-$(\partial\mathbf{f}/\partial\boldsymbol\theta)^\top\mathbf{a}$ along the
-trajectory, where the adjoint $\mathbf{a}$ solves a linear ODE backward from
-$\nabla\ell(\mathbf{x}(T))$; backpropagation through Euler is exact for the
-program and within $O(h)$ of this gradient. Re-integrating the state
-backward saves memory but amplifies a stored error by $e^{\lambda T}$ for a
-mode that decays at rate $\lambda$. Along a trajectory
-$\tfrac{d}{dt}\log p_t=-\operatorname{tr}\mathbf J$, a trace where a
-discrete flow needs a determinant. Hutchinson's estimator obtains the trace
-from one vector--Jacobian product per probe, without bias but with noise
-that training averages out and a single likelihood does not.
+残差块是一个欧拉步，而取步长收缩的同一个场就给出一个 Neural ODE，其精确流可逆，步数则留给求解器。两项收获都有限制：在 $\mathbb{R}$ 上流保持序，所以 $x\mapsto-x$ 需要第二个维度；而经由十步欧拉训练的场拟合的是十步程序，经由 RK4 训练的场拟合的是流，代价是四倍的场评估。损失对
+$\mathbf{x}(T)$ 的梯度是
+$(\partial\mathbf{f}/\partial\boldsymbol\theta)^\top\mathbf{a}$ 沿轨迹的积分，其中伴随量 $\mathbf{a}$ 从
+$\nabla\ell(\mathbf{x}(T))$ 出发反向解一个线性 ODE；穿过欧拉程序的反向传播对程序是精确的，且与该梯度相差 $O(h)$。把状态反向重新积分省内存，但对以速率 $\lambda$ 衰减的模式会把存储的误差放大 $e^{\lambda T}$ 倍。沿轨迹
+$\tfrac{d}{dt}\log p_t=-\operatorname{tr}\mathbf J$：离散流需要行列式的地方，这里是一个迹。Hutchinson 估计器从每个探测一次向量–雅可比乘积得到迹，无偏但有噪声——训练能把噪声平均掉，而单个似然不能。
 
-## Exercises
+## 练习
 
-1. [code] **What a flow cannot represent.** ● Two trajectories of a field
-   with Lipschitz constant $L$ satisfy
+1. [code] **流无法表示什么。** ● Lipschitz 常数为 $L$ 的场的两条轨迹满足
    $e^{-Lt}\|\mathbf{x}-\mathbf{y}\|\le\|\Phi_t(\mathbf{x})-\Phi_t(\mathbf{y})\|\le e^{Lt}\|\mathbf{x}-\mathbf{y}\|$
-   (Exercise :exref:`ex_mdl-odes-solvers-trajectory-separation` of
-   :numref:`sec_mdl-odes-solvers`), and :numref:`subsec_mdl-flow-order`
-   showed that no flow on $\mathbb{R}$ reverses order
-   :cite:`Dupont.Doucet.Teh.2019`.
-    1. Let $d=1$. Use the lower bound to give a second proof that $\Phi_T$
-       is strictly increasing, and show that
-       $\Phi_T(1)-\Phi_T(-1)\ge2e^{-LT}$. Which of the two statements, order
-       or distance, does the proposition of the text give, and which needs
-       the bound?
-    1. The training example carries the circle points $(0,\pm1)$, which are
-       $2$ apart, to $(1.5,\pm0.4)$, which are $0.8$ apart. Show that the
-       exact time-$T$ flow of a field with Lipschitz constant $L$ can do this
-       only if $LT\ge\ln2.5\approx0.92$, whereas the long axis, stretched from
-       $2$ to $2.4$, gives only $LT\ge\ln1.2$. A one-hidden-layer tanh field
-       has $L\le\|\mathbf W_2\|_2\|\mathbf W_1\|_2$ because $\tanh$ is $1$-Lipschitz.
-       Compute this bound for the RK4-trained field and check the
-       inequality.
-    1. Embed $\mathbb{R}$ in $\mathbb{R}^2$ as $x\mapsto(x,0)$. Show that
-       every linear field $\dot{\mathbf{x}}=\mathbf C\mathbf{x}$ whose time-one map
-       sends $(x,0)$ to $(-x,0)$ for every $x$ has $e^{\mathbf C}=-\mathbf{I}$.
-       *Hint: an eigenvalue $-1$ of $e^{\mathbf C}$ comes from an eigenvalue $\mu$ of
-       $\mathbf C$ with $e^{\mu}=-1$, which is not real.* Find such a field whose
-       trajectories are ellipses rather than circles.
-    1. Change the training cell to fit the map $x\mapsto-x$ on $64$ evenly
-       spaced points of $[-1,1]$ with a field of input and output dimension
-       $1$ and $N=10$ Euler steps. What does the trained model output, and
-       why does the loss settle at a value you can predict before training?
-       Repeat with a field of dimension $2$, inputs $(x,0)$, and the loss on
-       the first coordinate.
-    1. Train the one-dimensional model once more with $N=1$ and $h=1$, and
-       evaluate it with $N=1$ and with $N=100$ steps of size $h=0.01$.
-       Relate the two results to the proposition and to the condition
-       $hL<1$.
+   （:numref:`sec_mdl-odes-solvers` 的练习 :exref:`ex_mdl-odes-solvers-trajectory-separation`），而 :numref:`subsec_mdl-flow-order`
+   证明了 $\mathbb{R}$ 上没有流能颠倒序
+   :cite:`Dupont.Doucet.Teh.2019`。
+    1. 设 $d=1$。用下界给出 $\Phi_T$ 严格递增的第二个证明，并证明
+       $\Phi_T(1)-\Phi_T(-1)\ge2e^{-LT}$。序与距离这两个论断中，正文的命题给出的是哪一个，哪一个需要这个界？
+    1. 训练例子把相距 $2$ 的圆上点 $(0,\pm1)$ 带到相距 $0.8$ 的 $(1.5,\pm0.4)$。证明：Lipschitz 常数为 $L$ 的场的精确时刻 $T$ 流要做到这一点，必须 $LT\ge\ln2.5\approx0.92$；而从 $2$ 拉伸到 $2.4$ 的长轴只给出 $LT\ge\ln1.2$。一个单隐藏层 tanh 场有 $L\le\|\mathbf W_2\|_2\|\mathbf W_1\|_2$，因为 $\tanh$ 是 $1$-Lipschitz 的。
+       对 RK4 训练的场计算这个界并核对不等式。
+    1. 把 $\mathbb{R}$ �入 $\mathbb{R}^2$ 为 $x\mapsto(x,0)$。证明：每个时间一映射把 $(x,0)$ 送到 $(-x,0)$（对每个 $x$）的线性场 $\dot{\mathbf{x}}=\mathbf C\mathbf{x}$ 都有 $e^{\mathbf C}=-\mathbf{I}$。
+       *提示：$e^{\mathbf C}$ 的特征值 $-1$ 来自 $\mathbf C$ 的特征值 $\mu$，且 $e^{\mu}=-1$，它不是实数。*找出一个轨迹是椭圆而非圆的这样的场。
+    1. 修改训练单元格，用输入输出维度都是 $1$ 的场、$N=10$ 步欧拉，在 $[-1,1]$ 的 $64$ 个等距点上拟合映射 $x\mapsto-x$。训练出的模型输出什么？为什么损失会稳定在一个训练前就能预测的值？再用维度 $2$、输入 $(x,0)$、损失取第一坐标的场重复一次。
+    1. 取 $N=1$、$h=1$ 再训练一次一维模型，并分别在 $N=1$ 和 $N=100$ 步（$h=0.01$）下评估它。把两个结果与命题及条件
+       $hL<1$ 联系起来。
    :exlabel:`ex_mdl-odes-solvers-flow-expressivity`
 
-1. **Adjoint with a running loss.** ● The adjoint equations
-   :eqref:`eq_mdl-ode-adjoint` and :eqref:`eq_mdl-ode-adjoint-grad` treat a
-   loss on the endpoint. Regularizers such as the kinetic energy
-   $\int_0^T\|\mathbf{f}(\mathbf{x}(t),\boldsymbol\theta,t)\|^2\,dt$ of
-   :citet:`Finlay.Jacobsen.Nurbekyan.ea.2020` accumulate a cost along the
-   trajectory. Let
+1. **带运行损失的伴随量。** ● 伴随方程
+   :eqref:`eq_mdl-ode-adjoint` 与 :eqref:`eq_mdl-ode-adjoint-grad` 处理端点上的损失。像 :citet:`Finlay.Jacobsen.Nurbekyan.ea.2020` 的动能量
+   $\int_0^T\|\mathbf{f}(\mathbf{x}(t),\boldsymbol\theta,t)\|^2\,dt$ 这样的正则项沿轨迹累积代价。设
 
    $$
    \mathcal{L} = \ell_T(\mathbf{x}(T)) + \int_0^T \ell(\mathbf{x}(t), \boldsymbol\theta, t)\,dt .
    $$
 
-    1. Extend the variational proof of :eqref:`eq_mdl-ode-adjoint` to show
-       that the adjoint acquires a source term,
-       $\dot{\mathbf{a}} = -(\partial\mathbf{f}/\partial\mathbf{x})^\top\mathbf{a} - \nabla_{\mathbf{x}}\ell$
-       with $\mathbf{a}(T) = \nabla\ell_T(\mathbf{x}(T))$, and that
-       $\partial\mathcal{L}/\partial\boldsymbol\theta = \int_0^T \big((\partial\mathbf{f}/\partial\boldsymbol\theta)^\top\mathbf{a} + \nabla_{\boldsymbol\theta}\ell\big)\,dt$.
-    1. :citet:`Finlay.Jacobsen.Nurbekyan.ea.2020` instead append a
-       coordinate $E$ with $\dot{E} = \ell$ and $E(0) = 0$ to the state, and
-       add $E(T)$ to the endpoint loss. Apply :eqref:`eq_mdl-ode-adjoint` to
-       the extended state $(\mathbf{x},E)$ and show that it reproduces (a).
-    1. For the kinetic energy, $\ell = \|\mathbf{f}\|^2$. Write
-       $\nabla_{\mathbf{x}}\ell$ as a vector--Jacobian product. How many
-       reverse-mode passes through $\mathbf{f}$ does one step of the adjoint
-       ODE then require?
+    1. 把 :eqref:`eq_mdl-ode-adjoint` 的变分证明推广，证明伴随量获得一个源项：
+       $\dot{\mathbf{a}} = -(\partial\mathbf{f}/\partial\mathbf{x})^\top\mathbf{a} - \nabla_{\mathbf{x}}\ell$，且 $\mathbf{a}(T) = \nabla\ell_T(\mathbf{x}(T))$，并证明
+       $\partial\mathcal{L}/\partial\boldsymbol\theta = \int_0^T \big((\partial\mathbf{f}/\partial\boldsymbol\theta)^\top\mathbf{a} + \nabla_{\boldsymbol\theta}\ell\big)\,dt$。
+    1. :citet:`Finlay.Jacobsen.Nurbekyan.ea.2020` 改为在状态中加入一个坐标 $E$，满足 $\dot{E} = \ell$、$E(0) = 0$，并把 $E(T)$ 加到端点损失上。把 :eqref:`eq_mdl-ode-adjoint` 应用于扩充状态 $(\mathbf{x},E)$，并证明它重现 (a)。
+    1. 对动能量，$\ell = \|\mathbf{f}\|^2$。把
+       $\nabla_{\mathbf{x}}\ell$ 写成一个向量–雅可比乘积。这样伴随 ODE 的一步需要穿过 $\mathbf{f}$ 的多少次反向模式传播？
    :exlabel:`ex_mdl-odes-solvers-running-loss-adjoint`
 
-1. [code] **Reconstructing the trajectory backward.** ● The continuous
-   adjoint can avoid storing the forward states by integrating
-   $\mathbf{x}(t)$ backward from $\mathbf{x}(T)$ alongside $\mathbf{a}(t)$.
-   :numref:`sec_mdl-adjoint-method` found that a mode which decays at the
-   rate $\lambda$ then amplifies an error $\delta$ in the stored
-   $\mathbf{x}(T)$ to $e^{\lambda T}\delta$.
-    1. Let $\mathbf R$ be the rotation by $0.6$ radians and
-       $\mathbf C=\mathbf R\,\mathrm{diag}(-50,-1)\,\mathbf R^\top$. Integrate
-       $\dot{\mathbf{x}}=\mathbf C\mathbf{x}$ from $(1,1)$ to time $T$ with
-       $2000$ RK4 steps (`solve` with `rk4_step`), then integrate backward
-       from the result for the same time, with a negative horizon. Report
-       the reconstruction error for $T=0.25$, $0.5$, $1$ and $2$, and
-       compare its growth with $e^{50T}\delta$. Which $\delta$ fits? Why is
-       it nearer $10^{-17}$ than the $10^{-16}$ of the text? *Hint: how
-       large are the coordinates of $\mathbf{x}(T)$?*
-    1. Repeat with $\mathrm{diag}(-50,-1)$ itself. From $T=0.5$ on it
-       reconstructs the start far more accurately than $\mathbf C$ does.
-       Why?
-    1. Activation checkpointing (:numref:`subsec_activation_checkpointing`)
-       stores the state at the start of each segment of the trajectory. A
-       hybrid scheme reconstructs the states within a segment by integrating
-       backward from the checkpoint at its end. For the matrix $\mathbf C$
-       of (a), what is the longest segment duration for which the drift
-       $e^{50T}\delta$ with $\delta=10^{-16}$ stays below $10^{-8}$?
+1. [code] **反向重建轨迹。** ● 连续伴随可以通过把 $\mathbf{x}(t)$ 从 $\mathbf{x}(T)$ 出发与 $\mathbf{a}(t)$ 并排反向积分，从而免于存储前向状态。
+   :numref:`sec_mdl-adjoint-method` 指出，以速率 $\lambda$ 衰减的模式此时会把存储的
+   $\mathbf{x}(T)$ 中的误差 $\delta$ 放大到 $e^{\lambda T}\delta$。
+    1. 设 $\mathbf R$ 为转角 $0.6$ 弧度的旋转，
+       $\mathbf C=\mathbf R\,\mathrm{diag}(-50,-1)\,\mathbf R^\top$。用
+       $2000$ 步 RK4（`solve` 与 `rk4_step`）把 $\dot{\mathbf{x}}=\mathbf C\mathbf{x}$ 从 $(1,1)$ 积分到时刻 $T$，然后用负视界从结果反向积分同样长的时间。报告 $T=0.25$、$0.5$、$1$ 与 $2$ 的重建误差，并把它的增长与 $e^{50T}\delta$ 比较。哪个 $\delta$ 合适？为什么它更接近 $10^{-17}$ 而非正文的 $10^{-16}$？*提示：$\mathbf{x}(T)$ 的坐标有多大？*
+    1. 用 $\mathrm{diag}(-50,-1)$ 本身重复。从 $T=0.5$ 起，它对起点的重建远比 $\mathbf C$ 精确。为什么？
+    1. 激活检查点（:numref:`subsec_activation_checkpointing`）
+       在轨迹每段起点存储状态。一种混合方案从段末的检查点出发反向积分来重建段内状态。对 (a) 的矩阵 $\mathbf C$，要使漂移 $e^{50T}\delta$（$\delta=10^{-16}$）保持在 $10^{-8}$ 以下，最长段长是多少？
    :exlabel:`ex_mdl-odes-solvers-backward-reconstruction`
 
-1. **Log-determinant of a residual step.** ●● The instantaneous change of
-   variables :eqref:`eq_mdl-ode-instant-cov` is a limit of infinitesimal
-   steps. A finite residual step
-   $F(\mathbf{x})=\mathbf{x}+\mathbf{g}(\mathbf{x})$ needs its exact
-   log-determinant, as in the invertible residual networks of
-   :citet:`Behrmann.Grathwohl.Chen.ea.2019`.
-    1. Let $\mathbf{g}$ be Lipschitz with constant $c<1$. For $d=1$ the
-       one-line argument of :numref:`subsec_mdl-flow-order` (an Euler step
-       is increasing when $hL<1$) shows that $F$ is strictly increasing,
-       hence injective. For general $d$, write $F(\mathbf{x})=\mathbf{y}$ as
-       a fixed-point equation for $\mathbf{x}$ and use the Banach
-       fixed-point theorem, as in the proof of Picard--Lindelöf, to show
-       that $F$ is a bijection of $\mathbb{R}^d$. How fast does the
-       fixed-point iteration converge?
-    1. Show that $\|\mathbf J_{\mathbf{g}}\|\le c$, where $\mathbf J_{\mathbf{g}}$ is the
-       Jacobian of $\mathbf{g}$, and use the eigenvalues of $\mathbf J_{\mathbf{g}}$
-       to show that
+1. **残差步的对数行列式。** ●● 瞬时换元 :eqref:`eq_mdl-ode-instant-cov` 是无穷小步的极限。有限的残差步
+   $F(\mathbf{x})=\mathbf{x}+\mathbf{g}(\mathbf{x})$ 需要它的精确对数行列式，如 :citet:`Behrmann.Grathwohl.Chen.ea.2019` 的可逆残差网络。
+    1. 设 $\mathbf{g}$ 是常数为 $c<1$ 的 Lipschitz 映射。对 $d=1$，:numref:`subsec_mdl-flow-order` 的一行论证（$hL<1$ 时欧拉步递增）表明 $F$ 严格递增，从而是单射。对一般的 $d$，把 $F(\mathbf{x})=\mathbf{y}$ 写成关于 $\mathbf{x}$ 的不动点方程，并像 Picard--Lindelöf 的证明那样用 Banach 不动点定理证明 $F$ 是 $\mathbb{R}^d$ 上的双射。不动点迭代收敛多快？
+    1. 证明 $\|\mathbf J_{\mathbf{g}}\|\le c$，其中 $\mathbf J_{\mathbf{g}}$ 是 $\mathbf{g}$ 的雅可比，并用 $\mathbf J_{\mathbf{g}}$ 的特征值证明
 
        $$
        \log\det(\mathbf{I} + \mathbf J_{\mathbf{g}})
        = \sum_{k=1}^\infty \frac{(-1)^{k+1}}{k}\operatorname{tr}\big(\mathbf J_{\mathbf{g}}^k\big).
        $$
 
-    1. An Euler step has $\mathbf{g}=h\mathbf{f}$ and $\mathbf J_{\mathbf{g}}=h\mathbf J$.
-       Compare $\log\det(\mathbf{I}+h\mathbf J)$ with the term $h\operatorname{tr}\mathbf J$
-       that :eqref:`eq_mdl-ode-cnf-likelihood` accumulates per step. How
-       large is the difference per step, and how large is it in total over
-       $T/h$ steps?
-    1. The Hutchinson estimator :eqref:`eq_mdl-ode-hutchinson` estimates
-       $\operatorname{tr}(\mathbf J_{\mathbf{g}}^k)$ by
-       $\boldsymbol{\epsilon}^\top \mathbf J_{\mathbf{g}}^k\boldsymbol{\epsilon}$.
-       How many vector--Jacobian products per probe does the series
-       truncated after $K$ terms cost?
+    1. 欧拉步有 $\mathbf{g}=h\mathbf{f}$ 与 $\mathbf J_{\mathbf{g}}=h\mathbf J$。把 $\log\det(\mathbf{I}+h\mathbf J)$ 与 :eqref:`eq_mdl-ode-cnf-likelihood` 每步累加的项 $h\operatorname{tr}\mathbf J$ 比较。每步的差有多大？在 $T/h$ 步上总共有多大？
+    1. Hutchinson 估计器 :eqref:`eq_mdl-ode-hutchinson` 用
+       $\boldsymbol{\epsilon}^\top \mathbf J_{\mathbf{g}}^k\boldsymbol{\epsilon}$ 估计
+       $\operatorname{tr}(\mathbf J_{\mathbf{g}}^k)$。截断到 $K$ 项的级数每个探测需要多少次向量–雅可比乘积？
    :exlabel:`ex_mdl-odes-solvers-residual-logdet`
 
-1. [code] **Variance of the Hutchinson estimator.** ● The estimator
-   :eqref:`eq_mdl-ode-hutchinson` estimates $\operatorname{tr}\mathbf M$ by
-   $\boldsymbol{\epsilon}^\top \mathbf M\boldsymbol{\epsilon}$ for a single probe
-   $\boldsymbol{\epsilon}$. Let $\mathbf S=(\mathbf M+\mathbf M^\top)/2$, so that
-   $\boldsymbol{\epsilon}^\top \mathbf M\boldsymbol{\epsilon}=\boldsymbol{\epsilon}^\top \mathbf S\boldsymbol{\epsilon}$.
-    1. Show that the variance of
-       $\boldsymbol{\epsilon}^\top \mathbf M\boldsymbol{\epsilon}$ is $2\|\mathbf S\|_F^2$
-       for Gaussian probes and $2\sum_{i\neq j}S_{ij}^2$ for Rademacher
-       probes. For which matrices is a single Rademacher probe exact?
-    1. Form the Jacobian
+1. [code] **Hutchinson 估计器的方差。** ● 估计器
+   :eqref:`eq_mdl-ode-hutchinson` 用单个探测 $\boldsymbol{\epsilon}$ 以
+   $\boldsymbol{\epsilon}^\top \mathbf M\boldsymbol{\epsilon}$ 估计 $\operatorname{tr}\mathbf M$。设 $\mathbf S=(\mathbf M+\mathbf M^\top)/2$，则
+   $\boldsymbol{\epsilon}^\top \mathbf M\boldsymbol{\epsilon}=\boldsymbol{\epsilon}^\top \mathbf S\boldsymbol\epsilon$。
+    1. 证明 $\boldsymbol{\epsilon}^\top \mathbf M\boldsymbol{\epsilon}$ 的方差在高斯探测下是 $2\|\mathbf S\|_F^2$，在 Rademacher 探测下是 $2\sum_{i\neq j}S_{ij}^2$。对哪些矩阵单个 Rademacher 探测是精确的？
+    1. 从 Hutchinson 实验的权重和那个点出发，显式构造带拉力的场的雅可比
        $\mathbf J=\mathbf W_2\,\mathrm{diag}(\mathbf{s})\,\mathbf W_1-\mathbf{I}$
-       of the field with the pull explicitly, from the weights and the point
-       of the Hutchinson experiment (it is $50\times50$). Evaluate both
-       variances and compare their square roots with the two one-probe
-       standard deviations that the experiment printed. How many probes does
-       each distribution need for a standard error of $0.01$?
-    1. In a CNF, $\mathbf M$ is the Jacobian $\partial\mathbf{f}/\partial\mathbf{x}$
-       in dimension $d$. Suppose that all entries have comparable magnitude.
-       How does the relative standard error
-       $\sqrt{\textrm{Var}}/|\operatorname{tr}\mathbf M|$ of one probe scale
-       with $d$ when the diagonal entries share one sign, and when their
-       signs are random?
-    1. In training, each of the $B$ points of a minibatch has its own
-       trajectory and its own held probe. How does the noise of the average
-       log-likelihood depend on $B$? For which $B$ does it match the noise
-       that one point has with fresh probes at $N=100$ steps?
+       （它是 $50\times50$ 的）。计算两个方差，并把它们的平方根与实验打印的两个单探测标准差比较。每种分布需要多少探测才能达到 $0.01$ 的标准误差？
+    1. 在 CNF 中，$\mathbf M$ 是维度 $d$ 的雅可比 $\partial\mathbf{f}/\partial\mathbf{x}$。假设所有元素量级相当。当对角元素同号时，单探测的相对标准误差
+       $\sqrt{\textrm{Var}}/|\operatorname{tr}\mathbf M|$ 随 $d$ 如何标度？当它们的符号随机时呢？
+    1. 训练时，小批量中的 $B$ 个点各有自己的轨迹和自己的固定探测。平均对数似然的噪声如何依赖 $B$？$B$ 取多少时，它与单点用新探测在 $N=100$ 步下的噪声相当？
    :exlabel:`ex_mdl-odes-solvers-hutchinson-variance`
 
-1. [code] **Discrete and continuous adjoints.** ●● Backpropagation through
-   a solver differentiates the executed program, whereas a solver applied to
-   the adjoint ODE :eqref:`eq_mdl-ode-adjoint` approximates the gradient of
-   the exact flow :cite:`Kidger.2022`. Compare the two recursions step by
-   step for an autonomous field with Jacobian
-   $\mathbf J(\mathbf{x})=\partial\mathbf{f}/\partial\mathbf{x}$ and forward states
-   $\mathbf{x}_n$.
-    1. For forward Euler, the discrete adjoint
-       :eqref:`eq_mdl-ode-discrete-adjoint` computes
-       $\mathbf{a}_n=(\mathbf{I}+h\mathbf J(\mathbf{x}_n))^\top\mathbf{a}_{n+1}$,
-       whereas an explicit Euler step of the adjoint ODE from $t_{n+1}$ back
-       to $t_n$ computes
-       $\mathbf{a}_n=\mathbf{a}_{n+1}+h\mathbf J(\mathbf{x}_{n+1})^\top\mathbf{a}_{n+1}$.
-       Bound the difference of the two updates for a smooth $\mathbf{f}$.
-       For a linear field the two coincide, and the text said that the gap
-       to the gradient of the flow is then Euler's own error. Make this
-       precise for the scalar program $x_N=(1+h\theta)^Nx_0$: show that the
-       recursion computes the gradient $T\,x_N^2/(1+h\theta)$ that the text
-       found, and that this equals
-       $T\,x(T)^2\big(1-h\theta(1+\theta T)\big)+O(h^2)$.
-    1. Differentiate one Heun step
-       $\mathbf{x}_{n+1}=\mathbf{x}_n+\tfrac{h}{2}\big[\mathbf{f}(\mathbf{x}_n)+\mathbf{f}(\mathbf{u}_n)\big]$
-       with $\mathbf{u}_n=\mathbf{x}_n+h\mathbf{f}(\mathbf{x}_n)$ to obtain
-       its discrete adjoint recursion. Show that this recursion is a Heun
-       step of the adjoint ODE from $t_{n+1}$ to $t_n$ in which
-       $\mathbf J(\mathbf{x}_{n+1})$ is replaced by $\mathbf J(\mathbf{u}_n)$. At which order
-       in $h$ do the two updates differ?
-    1. For a linear field $\mathbf{f}(\mathbf{x})=\mathbf A\mathbf{x}$, one RK4 step
-       multiplies the state by $R(h\mathbf A)$, where
-       $R(z)=1+z+z^2/2+z^3/6+z^4/24$ is the stability function of RK4
-       (:numref:`sec_mdl-euler-runge-kutta`; Exercise
-       :exref:`ex_mdl-odes-solvers-rotating-modes` there studies it on the
-       imaginary axis). Show that the discrete
-       adjoint of RK4 is an RK4 step of the adjoint ODE.
-    1. Replace the Euler step of `loss_and_grad_unrolled` by an RK4 step,
-       and compute the gradient of the unrolled loss by central finite
-       differences instead of a hand-written backward sweep. Measure its gap
-       to the continuous-adjoint gradient `g_cont` for $N=5$, $10$, $20$,
-       $40$ and $80$ steps. The trapezoid rule that computes `g_cont` uses
-       `n_quad = 2000` intervals and is accurate only to about $10^{-7}$, so
-       refine it first. Which slope do you measure? Which order does the
-       gradient computed through a solver of order $p$ inherit?
+1. [code] **离散伴随与连续伴随。** ●● 穿过求解器的反向传播对实际执行的程序求导，而施加在伴随 ODE :eqref:`eq_mdl-ode-adjoint` 上的求解器近似精确流的梯度 :cite:`Kidger.2022`。对雅可比为
+   $\mathbf J(\mathbf{x})=\partial\mathbf{f}/\partial\mathbf{x}$、前向状态为
+   $\mathbf{x}_n$ 的自治场，逐步比较两条递推。
+    1. 对前向欧拉，离散伴随
+       :eqref:`eq_mdl-ode-discrete-adjoint` 计算
+       $\mathbf{a}_n=(\mathbf{I}+h\mathbf J(\mathbf{x}_n))^\top\mathbf{a}_{n+1}$，而伴随 ODE 从 $t_{n+1}$ 退回 $t_n$ 的一步显式欧拉计算
+       $\mathbf{a}_n=\mathbf{a}_{n+1}+h\mathbf J(\mathbf{x}_{n+1})^\top\mathbf{a}_{n+1}$。对光滑的 $\mathbf{f}$ 给出两个更新之差的界。对线性场二者重合，正文说过此时它与流梯度的差距就是欧拉法自身的误差。对标量程序 $x_N=(1+h\theta)^Nx_0$ 把这一点说清楚：证明该递推算出的正是正文找到的梯度 $T\,x_N^2/(1+h\theta)$，且它等于
+       $T\,x(T)^2\big(1-h\theta(1+\theta T)\big)+O(h^2)$。
+    1. 对 Heun 的一步
+       $\mathbf{x}_{n+1}=\mathbf{x}_n+\tfrac{h}{2}\big[\mathbf{f}(\mathbf{x}_n)+\mathbf{f}(\mathbf{u}_n)\big]$（其中 $\mathbf{u}_n=\mathbf{x}_n+h\mathbf{f}(\mathbf{x}_n)$）求导，得到其离散伴随递推。证明这条递推是伴随 ODE 从 $t_{n+1}$ 到 $t_n$ 的一个 Heun 步，只是其中
+       $\mathbf J(\mathbf{x}_{n+1})$ 被换成了 $\mathbf J(\mathbf{u}_n)$。两个更新在 $h$ 的哪一阶上不同？
+    1. 对线性场 $\mathbf{f}(\mathbf{x})=\mathbf A\mathbf{x}$，一步 RK4 把状态乘以 $R(h\mathbf A)$，其中
+       $R(z)=1+z+z^2/2+z^3/6+z^4/24$ 是 RK4 的稳定函数
+       （:numref:`sec_mdl-euler-runge-kutta`；那里的练习
+       :exref:`ex_mdl-odes-solvers-rotating-modes` 在虚轴上研究了它）。证明 RK4 的离散伴随是伴随 ODE 的一个 RK4 步。
+    1. 把 `loss_and_grad_unrolled` 的欧拉步换成 RK4 步，并用中心有限差分而非手写反向扫描来计算展开损失的梯度。在 $N=5$、$10$、$20$、
+       $40$ 与 $80$ 步下度量它到连续伴随梯度 `g_cont` 的差距。计算 `g_cont` 的梯形法则用
+       `n_quad = 2000` 个区间，只精确到约 $10^{-7}$，所以先把它加密。你量到的斜率是多少？经由一个 $p$ 阶求解器计算的梯度继承什么阶？
    :exlabel:`ex_mdl-odes-solvers-re-derive-adjoint-equations`
 
-1. [code] **Liouville's formula.** ●● The instantaneous change of variables
-   followed a density along a trajectory. This exercise proves it a second
-   way, through the Jacobian $\mathbf M(t)=D\Phi_t(\mathbf{x}_0)$ of the flow map
-   itself.
-    1. Differentiate
+1. [code] **Liouville 公式。** ●● 瞬时换元沿一条轨迹追踪了密度。本练习从流映射自身的雅可比 $\mathbf M(t)=D\Phi_t(\mathbf{x}_0)$ 出发，用第二种方法证明它。
+    1. 对
        $\tfrac{d}{dt}\Phi_t(\mathbf{x}_0)=\mathbf{f}(\Phi_t(\mathbf{x}_0),t)$
-       with respect to $\mathbf{x}_0$ to obtain the variational equation
-       $\dot{\mathbf M}=\mathbf J(\mathbf{x}(t),t)\,\mathbf M$ with $\mathbf M(0)=\mathbf{I}$.
-    1. Prove Jacobi's formula
-       $\tfrac{d}{dt}\det \mathbf M=\operatorname{tr}(\mathbf M^{-1}\dot{\mathbf M})\det \mathbf M$ for
-       invertible $\mathbf M(t)$. *Hint: write
+       关于 $\mathbf{x}_0$ 求导，得到变分方程
+       $\dot{\mathbf M}=\mathbf J(\mathbf{x}(t),t)\,\mathbf M$（$\mathbf M(0)=\mathbf{I}$）。
+    1. 对可逆的 $\mathbf M(t)$ 证明 Jacobi 公式
+       $\tfrac{d}{dt}\det \mathbf M=\operatorname{tr}(\mathbf M^{-1}\dot{\mathbf M})\det \mathbf M$。*提示：写
        $\det \mathbf M(t+h)=\det \mathbf M(t)\,\det\big(\mathbf{I}+h\mathbf M^{-1}\dot{\mathbf M}+O(h^2)\big)$
-       and use the Lemma.*
-    1. Conclude that
-       $\log|\det D\Phi_T(\mathbf{x}_0)|=\int_0^T\operatorname{tr}\mathbf J(\mathbf{x}(t),t)\,dt$,
-       and derive :eqref:`eq_mdl-ode-cnf-likelihood` from the discrete
-       change of variables :eqref:`eq_mdl-ode-discrete-cov` applied to the
-       bijection $\Phi_T$. For a linear field the result is the
-       formula :eqref:`eq_mdl-ode-jacobi`.
-    1. Integrate $\dot{\mathbf M}=\mathbf J\mathbf M$ with RK4 alongside the
-       $8$-unit tanh field of :numref:`sec_mdl-continuous-normalizing-flows`,
-       in the cell that checks the trace integral (before the Hutchinson
-       experiment reuses the names of its weights), and compare
-       $\log|\det \mathbf M(1)|$ with the trace integral and the
-       log-determinant that cell prints.
+       并使用引理。*
+    1. 由此推出
+       $\log|\det D\Phi_T(\mathbf{x}_0)|=\int_0^T\operatorname{tr}\mathbf J(\mathbf{x}(t),t)\,dt$，并对施加在双射 $\Phi_T$ 上的离散换元 :eqref:`eq_mdl-ode-discrete-cov` 推导 :eqref:`eq_mdl-ode-cnf-likelihood`。对线性场，结果就是公式 :eqref:`eq_mdl-ode-jacobi`。
+    1. 用 RK4 把 $\dot{\mathbf M}=\mathbf J\mathbf M$ 与 :numref:`sec_mdl-continuous-normalizing-flows` 的
+       $8$ 单元 tanh 场并排积分，在检验迹积分的单元里做（在 Hutchinson 实验重用其权重名之前），并把
+       $\log|\det \mathbf M(1)|$ 与迹积分以及那个单元打印的对数行列式比较。
    :exlabel:`ex_mdl-neural-odes-liouville`
 
 [Discussions](https://d2l.discourse.group/t/36868)
@@ -1517,12 +984,12 @@ Neural ODEs, Adjoint Sensitivity, and Continuous Flows<br>**continuous-depth Res
 
 ::: {.cols .vc}
 ::: {.col}
-Training an invertible discrete layer $\mathbf{g} : \mathbb{R}^d \to \mathbb{R}^d$ by maximum likelihood requires the Jacobian determinant:
+用极大似然训练一个可逆离散层 $\mathbf{g} : \mathbb{R}^d \to \mathbb{R}^d$ 需要雅可比行列式：
 
 $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) - \log\left|\det \mathbf{J}_{\mathbf{g}}(\mathbf{x})\right|$$
 
-- **The $O(d^3)$ determinant wall:** For a $32 \times 32$ RGB image ($d = 3072$), $\det\mathbf{J}_{\mathbf{g}}$ costs $\approx 2 \times 10^{10}$ FLOPs/layer, forcing triangular/coupling restrictions.
-- **Continuous-time escape:** Replacing discrete layers with $\dot{\mathbf{x}} = \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ converts $\log|\det\mathbf{J}|$ into the **trace** integral $-\int_0^T \operatorname{tr}(\mathbf{J})\,dt$, estimated unbiasedly in 1 VJP.
+- **$O(d^3)$ 的行列式之墙：** 对 $32 \times 32$ 的 RGB 图像（$d = 3072$），$\det\mathbf{J}_{\mathbf{g}}$ 每层花费约 $2 \times 10^{10}$ 次 FLOPs，迫使层退化为三角形/耦合结构。
+- **连续时间的出路：** 把离散层换成 $\dot{\mathbf{x}} = \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{x}, t)$，就把 $\log|\det\mathbf{J}|$ 化成了**迹**积分 $-\int_0^T \operatorname{tr}(\mathbf{J})\,dt$，用 1 次 VJP 无偏估计。
 :::
 
 ::: {.col .fig}
@@ -1534,15 +1001,15 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 ::: {.slide title="Residual Networks as Forward Euler Discretizations"}
 [From ResNets to ODEs]{.kicker}
 
-Setting a residual block beside a forward-Euler step of an ODE reveals that a ResNet is a discretized dynamical system with unit step size $h = 1$:
+把残差块与 ODE 的一步前向欧拉并排，可以看出 ResNet 就是一个步长 $h = 1$ 的离散化动力系统：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Discrete Residual Block ($l = 0, \ldots, L-1$):**
+- **离散残差块（$l = 0, \ldots, L-1$）：**
   $$\mathbf{x}_{l+1} = \mathbf{x}_l + \mathbf{f}_{\boldsymbol{\theta}_l}(\mathbf{x}_l)$$
-- **Forward Euler Step ($t_n = nh$):**
+- **前向欧拉步（$t_n = nh$）：**
   $$\mathbf{x}_{n+1} = \mathbf{x}_n + h\,\mathbf{f}(\mathbf{x}_n, t_n)$$
-- **Qualitative Gap Between Steps and Flows:** On $\dot{x} = -x$, the exact flow $\Phi_t(x) = e^{-t}x$ is a smooth bijection for every $t \in \mathbb{R}$, whereas a single Euler step with $h = 1$ maps $x \mapsto x - x = 0$, collapsing all of $\mathbb{R}$ onto the origin.
+- **步与流之间的质的鸿沟：** 对 $\dot{x} = -x$，精确流 $\Phi_t(x) = e^{-t}x$ 对每个 $t \in \mathbb{R}$ 都是光滑双射，而取 $h = 1$ 的一步欧拉把 $x \mapsto x - x = 0$，将整个 $\mathbb{R}$ 塌缩到原点。
 :::
 
 ::: {.col .fig}
@@ -1556,12 +1023,12 @@ Setting a residual block beside a forward-Euler step of an ODE reveals that a Re
 
 ::: {.cols .vc}
 ::: {.col}
-Taking the continuous limit $\mathbf{x}(T) = \mathbf{x}_0 + \int_0^T \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{x}(t), t)\,dt$ trades four theoretical gains against four practical catches:
+取连续极限 $\mathbf{x}(T) = \mathbf{x}_0 + \int_0^T \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{x}(t), t)\,dt$，是用四项实践代价换来四项理论收获：
 
-- **1. Bijective flow $\Phi_T$** $\leftrightarrow$ non-crossing paths preserve 1D order.
-- **2. Adaptive test-time solver** $\leftrightarrow$ coarse Euler training fits a discrete program.
-- **3. $O(1)$-memory adjoint ODE** $\leftrightarrow$ backward state integration amplifies rounding by $e^{\lambda T}$.
-- **4. Trace likelihood $-\operatorname{tr}(\mathbf{J})$** $\leftrightarrow$ Hutchinson probes add Monte Carlo variance.
+- **1. 双射流 $\Phi_T$** $\leftrightarrow$ 不相交的路径保持一维序。
+- **2. 测试时可自适应的求解器** $\leftrightarrow$ 粗糙的欧拉训练拟合的是离散程序。
+- **3. $O(1)$ 内存的伴随 ODE** $\leftrightarrow$ 反向状态积分把舍入误差放大 $e^{\lambda T}$ 倍。
+- **4. 迹似然 $-\operatorname{tr}(\mathbf{J})$** $\leftrightarrow$ Hutchinson 探测引入蒙特卡洛方差。
 :::
 
 ::: {.col .fig .big}
@@ -1573,13 +1040,13 @@ Taking the continuous limit $\mathbf{x}(T) = \mathbf{x}_0 + \int_0^T \mathbf{f}_
 ::: {.slide title="Catch 1: Continuous Flows on the Line Preserve Order"}
 [Topological Expressivity]{.kicker}
 
-Because trajectories of a Lipschitz ODE cannot cross in space-time, a 1D Neural ODE is strictly less expressive than a 1-step residual block:
+由于 Lipschitz ODE 的轨迹在时空中不能相交，一维 Neural ODE 的表达能力严格弱于一步残差块：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Strict Monotonicity on $\mathbb{R}$:** If $x < y$, their trajectories under $\dot{z} = f(z, t)$ can never meet (by Picard–Lindelöf uniqueness applied backward from any crossing), so $\Phi_T(x) < \Phi_T(y)$ for all $T > 0$.
-- **Why Reflection $x \mapsto -x$ Fails in 1D:** Swapping $-1$ and $+1$ reverses order. A discrete residual step $x + f(x)$ with $f(x) = -2x$ achieves $x \mapsto -x$ because $hL = 2 > 1$ jumps over the crossing.
-- **2D Augmentation Fix:** Embedding $x \mapsto (x, 0) \in \mathbb{R}^2$ and rotating by $\dot{\mathbf{x}} = \pi\mathbf{K}\mathbf{x}$ yields $\Phi_1 = e^{\pi\mathbf{K}} = -\mathbf{I}$, carrying $(x, 0) \to (-x, 0)$ along non-crossing semicircles.
+- **$\mathbb{R}$ 上的严格单调性：** 若 $x < y$，它们在 $\dot{z} = f(z, t)$ 下的轨迹永不可能相遇（把 Picard–Lindelöf 唯一性反着应用到任何交点上），因此对所有 $T > 0$ 有 $\Phi_T(x) < \Phi_T(y)$。
+- **为什么反射 $x \mapsto -x$ 在一维失败：** 交换 $-1$ 与 $+1$ 颠倒了序。带 $f(x) = -2x$ 的离散残差步 $x + f(x)$ 能做到 $x \mapsto -x$，因为 $hL = 2 > 1$，一步跳过了交点。
+- **二维增广的补救：** 嵌入 $x \mapsto (x, 0) \in \mathbb{R}^2$ 并用 $\dot{\mathbf{x}} = \pi\mathbf{K}\mathbf{x}$ 旋转，得 $\Phi_1 = e^{\pi\mathbf{K}} = -\mathbf{I}$，沿不相交的半圆把 $(x, 0) \to (-x, 0)$。
 :::
 
 ::: {.col .fig}
@@ -1591,25 +1058,25 @@ Because trajectories of a Lipschitz ODE cannot cross in space-time, a 1D Neural 
 ::: {.slide title="Discretize-Then-Optimize: Training Through a Solver"}
 [Training Setup]{.kicker}
 
-To map $64$ points on the unit circle to an ellipse centered at $(1.5, 0)$ with semi-axes $(1.2, 0.4)$, we train a 32-unit `tanh` network by backpropagating directly through $N = 10$ unrolled steps ($h = 0.1$) of either **Euler** or **RK4**:
+要把单位圆上的 $64$ 个点映到中心在 $(1.5, 0)$、半轴为 $(1.2, 0.4)$ 的椭圆上，我们直接穿过 $N = 10$ 步展开（$h = 0.1$）反向传播来训练一个 32 单元的 `tanh` 网络，求解器取 **Euler** 或 **RK4**：
 
 @!odes-solvers-neural-ode-train
 
 ::: {.d2l-note}
-Judged on the 10-step objective they were trained on, both runs reduce the endpoint MSE from $O(1)$ to below $10^{-5}$.
+以训练它们所用的 10 步目标衡量，两次运行都把端点 MSE 从 $O(1)$ 降到 $10^{-5}$ 以下。
 :::
 :::
 
 ::: {.slide title="Catch 2: Did We Learn a Continuous Flow or a Program?"}
 [Test-Time Refinement]{.kicker}
 
-What happens if we evaluate the trained vector fields at finer step counts ($N = 100$ and $N = 1000$, keeping $Nh = 1$) to approach their true continuous time-1 flows, or test forward-backward round-trip invertibility?
+如果用更细的步数（$N = 100$ 与 $N = 1000$，保持 $Nh = 1$）评估训练出的向量场以逼近其真实的连续时刻一流，或者检验前向–反向往返的可逆性，会发生什么？
 
 @!mdl-neural-odes-training-through-the-solver-1
 
-- **Euler Trained a 10-Step Program:** Refining the step size makes the Euler-trained network *worse* (error jumps from $9 \times 10^{-4}$ to $2 \times 10^{-2}$), because its weights compensated for coarse $h = 0.1$ truncation error.
-- **RK4 Trained a True Flow:** Because 10 RK4 steps were already exact to working precision, its endpoint error stays at the same value (about $10^{-3}$) across all step counts $N \in \{10, 100, 1000\}$.
-- **Discrete Round-Trip Error:** Running $N$ forward Euler steps followed by $N$ backward Euler steps misses $\mathbf{x}_0$ by $O(h) = O(1/N)$ ($5.5 \times 10^{-2} \to 5.5 \times 10^{-4}$).
+- **欧拉训练出的是 10 步程序：** 细化步长反而让欧拉训练的网络*变差*（误差从 $9 \times 10^{-4}$ 跳到 $2 \times 10^{-2}$），因为它的权重为粗糙的 $h = 0.1$ 截断误差做了补偿。
+- **RK4 训练出的是真正的流：** 由于 10 步 RK4 已精确到工作精度，其端点误差在所有步数 $N \in \{10, 100, 1000\}$ 下都保持不变（约 $10^{-3}$）。
+- **离散往返误差：** 先 $N$ 步前向欧拉、再 $N$ 步反向欧拉，落点偏离 $\mathbf{x}_0$ 的量级为 $O(h) = O(1/N)$（$5.5 \times 10^{-2} \to 5.5 \times 10^{-4}$）。
 :::
 
 ::: {.slide title="Three Paradigms for Training Continuous Vector Fields"}
@@ -1617,9 +1084,9 @@ What happens if we evaluate the trained vector fields at finer step counts ($N =
 
 ::: {.cols .vc}
 ::: {.col}
-- **Unrolled Forward Euler ($N = 10$):** Costs $10$ fwd $+ 10$ bwd evaluations and $O(N)$ memory, but fits the coarse 10-step discretization (refining $N$ at test time increases error).
-- **Unrolled Classical RK4 ($N = 10$):** Costs $40$ fwd $+ 40$ bwd evaluations, matching the true continuous flow to $O(h^4)$ across all test-time solvers.
-- **Score & Flow Matching (§§{sec_mdl-score-matching-diffusion-flow}–§{num:sec_mdl-flow-matching-transport}):** Regresses directly onto closed-form targets in **1 fwd + 1 bwd evaluation** and $O(1)$ memory with no ODE solver in the training loop.
+- **展开的前向欧拉（$N = 10$）：** 花费 $10$ 次前向 $+ 10$ 次反向评估和 $O(N)$ 内存，但拟合的是粗糙的 10 步离散化（测试时细化 $N$ 反而增大误差）。
+- **展开的经典 RK4（$N = 10$）：** 花费 $40$ 次前向 $+ 40$ 次反向评估，在所有测试求解器下都以 $O(h^4)$ 匹配真实的连续流。
+- **Score 与 Flow Matching（§§{sec_mdl-score-matching-diffusion-flow}–§{num:sec_mdl-flow-matching-transport}）：** 直接对闭式目标做回归，**1 次前向 + 1 次反向评估**、$O(1)$ 内存，训练循环中没有任何 ODE 求解器。
 :::
 
 ::: {.col .fig .big}
@@ -1631,25 +1098,25 @@ What happens if we evaluate the trained vector fields at finer step counts ($N =
 ::: {.slide title="Continuous Backpropagation: The Adjoint State a(t)"}
 [The Adjoint Method]{.kicker}
 
-In a discrete network, reverse-mode automatic differentiation propagates the sensitivity $\mathbf{a}_l = \frac{\partial\mathcal{L}}{\partial\mathbf{x}_l}$ backward from layer $l+1$ to layer $l$. In continuous time, we track the **adjoint state** at every instant $t \in [0, T]$:
+在离散网络中，反向模式自动微分把敏感度 $\mathbf{a}_l = \frac{\partial\mathcal{L}}{\partial\mathbf{x}_l}$ 从第 $l+1$ 层向后传到第 $l$ 层。在连续时间里，我们在每个时刻 $t \in [0, T]$ 追踪**伴随状态**：
 
 $$\mathbf{a}(t) = \frac{\partial\mathcal{L}}{\partial\mathbf{x}(t)} \in \mathbb{R}^d, \qquad \text{with terminal condition } \mathbf{a}(T) = \nabla_{\mathbf{x}}\ell(\mathbf{x}(T))$$
 
-- **Worked Scalar Case ($\dot{x} = \theta x$, $x(0) = x_0$, $\mathcal{L} = \frac{1}{2}x(T)^2$):**
-  - **Direct Differentiation:** Since $x(T) = e^{\theta T}x_0$, $\frac{\partial\mathcal{L}}{\partial\theta} = x(T)\frac{\partial x(T)}{\partial\theta} = T\,x(T)^2$ ($= e^2 \approx 7.389$ at $\theta = T = x_0 = 1$).
-  - **Adjoint Perspective:** A state perturbation $\delta x(t)$ at time $t$ is magnified by the remaining flow $e^{\theta(T-t)}$ at time $T$, so $a(t) = e^{\theta(T-t)}x(T)$, which satisfies the backward ODE $\dot{a}(t) = -\theta a(t)$.
+- **标量算例（$\dot{x} = \theta x$，$x(0) = x_0$，$\mathcal{L} = \frac{1}{2}x(T)^2$）：**
+  - **直接求导：** 由于 $x(T) = e^{\theta T}x_0$，$\frac{\partial\mathcal{L}}{\partial\theta} = x(T)\frac{\partial x(T)}{\partial\theta} = T\,x(T)^2$（在 $\theta = T = x_0 = 1$ 时 $= e^2 \approx 7.389$）。
+  - **伴随视角：** 时刻 $t$ 的状态扰动 $\delta x(t)$ 被剩余的流 $e^{\theta(T-t)}$ 放大到时刻 $T$，故 $a(t) = e^{\theta(T-t)}x(T)$，它满足反向 ODE $\dot{a}(t) = -\theta a(t)$。
 :::
 
 ::: {.slide title="Scalar Adjoint Geometry: Constant Product a(t)x(t)"}
 [Adjoint Geometry]{.kicker}
 
-A parameter perturbation $\delta\theta$ nudges the velocity at instant $t$ by $\frac{\partial f}{\partial\theta}\delta\theta = x(t)\delta\theta$, and the adjoint $a(t)$ converts that nudge into its final impact on $\mathcal{L}$:
+参数扰动 $\delta\theta$ 在时刻 $t$ 把速度改变 $\frac{\partial f}{\partial\theta}\delta\theta = x(t)\delta\theta$，而伴随量 $a(t)$ 把这个扰动换算成它对 $\mathcal{L}$ 的最终影响：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Forward State Growth:** $x(t) = e^{\theta t}x_0$ grows exponentially from $t = 0$ to $T$.
-- **Backward Adjoint Decay:** $a(t) = e^{\theta(T-t)}x(T)$ grows backward from $T$ to $0$ (shrinking when read left-to-right).
-- **Exact Cancellation in the Product:**
+- **前向状态增长：** $x(t) = e^{\theta t}x_0$ 从 $t = 0$ 到 $T$ 指数增长。
+- **反向伴随衰减：** $a(t) = e^{\theta(T-t)}x(T)$ 从 $T$ 向 $0$ 倒着增长（正着读时在缩小）。
+- **乘积中的精确抵消：**
   $$\frac{\partial\mathcal{L}}{\partial\theta} = \int_0^T a(t)\,\frac{\partial f}{\partial\theta}(x(t), \theta)\,dt = \int_0^T x(T)^2\,dt = T\,x(T)^2$$
 :::
 
@@ -1664,11 +1131,11 @@ A parameter perturbation $\delta\theta$ nudges the velocity at instant $t$ by $\
 
 ::: {.cols .vc}
 ::: {.col}
-For $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)$ and terminal loss $\mathcal{L} = \ell(\mathbf{x}(T))$, the adjoint $\mathbf{a}(t) = \frac{\partial\mathcal{L}}{\partial\mathbf{x}(t)}$ and parameter gradient solve backward in time from $\mathbf{a}(T) = \nabla\ell(\mathbf{x}(T))$:
+对 $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)$ 与终端损失 $\mathcal{L} = \ell(\mathbf{x}(T))$，伴随量 $\mathbf{a}(t) = \frac{\partial\mathcal{L}}{\partial\mathbf{x}(t)}$ 与参数梯度从 $\mathbf{a}(T) = \nabla\ell(\mathbf{x}(T))$ 出发沿时间反向求解：
 
 $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\right)^{\!\top}\mathbf{a}(t), \qquad \frac{\partial\mathcal{L}}{\partial\boldsymbol{\theta}} = \int_0^T \left(\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\right)^{\!\top}\mathbf{a}(t)\,dt$$
 
-- **One VJP per step:** Both products are standard reverse-mode vector–Jacobian products seeded with $\mathbf{a}(t)$, never forming the $d \times d$ Jacobian.
+- **每步一次 VJP：** 两个乘积都是以 $\mathbf{a}(t)$ 为种子的标准反向模式向量–雅可比乘积，从不构造 $d \times d$ 的雅可比。
 :::
 
 ::: {.col .fig}
@@ -1680,13 +1147,13 @@ $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\rig
 ::: {.slide title="Variational Proof of the Continuous Adjoint Equations"}
 [Derivation]{.kicker}
 
-Why does the minus sign and transposed Jacobian $-(\frac{\partial\mathbf{f}}{\partial\mathbf{x}})^\top$ appear in the backward adjoint ODE?
+反向伴随 ODE 中为什么会出现负号和转置雅可比 $-(\frac{\partial\mathbf{f}}{\partial\mathbf{x}})^\top$？
 
-1. **Linearize a Parameter Perturbation ($\delta\boldsymbol{\theta}$):** Differentiating $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)$ shows how the trajectory perturbation $\delta\mathbf{x}(t)$ evolves from $\delta\mathbf{x}(0) = \mathbf{0}$:
+1. **线性化参数扰动（$\delta\boldsymbol{\theta}$）：** 对 $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)$ 求导可知轨迹扰动 $\delta\mathbf{x}(t)$ 如何从 $\delta\mathbf{x}(0) = \mathbf{0}$ 演化：
    $$\delta\dot{\mathbf{x}}(t) = \frac{\partial\mathbf{f}}{\partial\mathbf{x}}\,\delta\mathbf{x}(t) + \frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\,\delta\boldsymbol{\theta}$$
-2. **Differentiate the Pairing $\mathbf{a}(t)^\top\delta\mathbf{x}(t)$:** By the product rule, choosing $\dot{\mathbf{a}} = -(\frac{\partial\mathbf{f}}{\partial\mathbf{x}})^\top\mathbf{a}$ makes the state-coupling terms cancel identically:
-   $$\frac{d}{dt}\left(\mathbf{a}^\top\delta\mathbf{x}\right) = \dot{\mathbf{a}}^\top\delta\mathbf{x} + \mathbf{a}^\top\delta\dot{\mathbf{x}} = -\mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\delta\mathbf{x} + \mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\delta\mathbf{x} + \mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\delta\boldsymbol{\theta} = \mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\delta\boldsymbol{\theta}$$
-3. **Integrate from $0$ to $T$:** Using $\delta\mathbf{x}(0) = \mathbf{0}$ and $\mathbf{a}(T)^\top\delta\mathbf{x}(T) = \delta\mathcal{L}$ yields $\delta\mathcal{L} = \left(\int_0^T \mathbf{a}(t)^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\,dt\right)\delta\boldsymbol{\theta}$.
+2. **对配对 $\mathbf{a}(t)^\top\delta\mathbf{x}(t)$ 求导：** 由乘积法则，取 $\dot{\mathbf{a}} = -(\frac{\partial\mathbf{f}}{\partial\mathbf{x}})^\top\mathbf{a}$ 会让状态耦合项完全抵消：
+   $$\frac{d}{dt}\left(\mathbf{a}^\top\delta\mathbf{x}\right) = \dot{\mathbf{a}}^\top\delta\mathbf{x} + \mathbf{a}^\top\delta\dot{\mathbf{x}} = -\mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\delta\mathbf{x} + \mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\delta\mathbf{x} + \mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol\theta}\delta\boldsymbol\theta = \mathbf{a}^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol\theta}\delta\boldsymbol\theta$$
+3. **从 $0$ 到 $T$ 积分：** 用 $\delta\mathbf{x}(0) = \mathbf{0}$ 与 $\mathbf{a}(T)^\top\delta\mathbf{x}(T) = \delta\mathcal{L}$ 得 $\delta\mathcal{L} = \left(\int_0^T \mathbf{a}(t)^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\,dt\right)\delta\boldsymbol{\theta}$。
 :::
 
 ::: {.slide title="Discretize-Then-Optimize vs. Optimize-Then-Discretize"}
@@ -1694,8 +1161,8 @@ Why does the minus sign and transposed Jacobian $-(\frac{\partial\mathbf{f}}{\pa
 
 ::: {.cols .vc}
 ::: {.col}
-- **Discretize-then-optimize (Backprop):** Differentiates the $N$-step Euler program exactly via $\mathbf{a}_n = (\mathbf{I} + h\mathbf{J}(\mathbf{x}_n))^\top\mathbf{a}_{n+1}$ (with a checkpoint every $\sqrt{N}$ steps, holding about $2\sqrt{N}$ states).
-- **Optimize-then-discretize (Continuous adjoint):** Integrates $\dot{\mathbf{a}} = -\mathbf{J}^\top\mathbf{a}$ backward; if $\mathbf{x}(t)$ is re-integrated backward without checkpoints, a contracting mode $\lambda = 50$ amplifies `fp64` rounding by $e^{50T} \approx 5 \times 10^{21}$.
+- **先离散再优化（反向传播）：** 经由 $\mathbf{a}_n = (\mathbf{I} + h\mathbf{J}(\mathbf{x}_n))^\top\mathbf{a}_{n+1}$ 精确地对 $N$ 步欧拉程序求导（每 $\sqrt{N}$ 步设一个检查点，约保存 $2\sqrt{N}$ 个状态）。
+- **先优化再离散化（连续伴随）：** 反向积分 $\dot{\mathbf{a}} = -\mathbf{J}^\top\mathbf{a}$；若无检查点而反向重新积分 $\mathbf{x}(t)$，收缩模式 $\lambda = 50` 会把 `fp64` 舍入放大 $e^{50T} \approx 5 \times 10^{21}$ 倍。
 :::
 
 ::: {.col .fig .big}
@@ -1707,7 +1174,7 @@ Why does the minus sign and transposed Jacobian $-(\frac{\partial\mathbf{f}}{\pa
 ::: {.slide title="Measuring Discrete vs. Continuous Adjoints in 2D"}
 [Numerical Verification]{.kicker}
 
-On the planar spiral $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$ with loss $\mathcal{L} = \frac{1}{2}\|\mathbf{x}(T)\|^2$ at $T = 2$, the continuous adjoint integral is $\frac{\partial\mathcal{L}}{\partial\mathbf{A}} = \int_0^T \mathbf{a}(t)\mathbf{x}(t)^\top\,dt$:
+对平面螺旋 $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$，取损失 $\mathcal{L} = \frac{1}{2}\|\mathbf{x}(T)\|^2$（$T = 2$），连续伴随积分为 $\frac{\partial\mathcal{L}}{\partial\mathbf{A}} = \int_0^T \mathbf{a}(t)\mathbf{x}(t)^\top\,dt$：
 
 @!mdl-neural-odes-backpropagation-as-the-discrete-adjoint-1
 :::
@@ -1715,15 +1182,15 @@ On the planar spiral $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$ with loss $\mathc
 ::: {.slide title="Catch 3: Backward Integration Amplifies Drift by e^(λT)"}
 [Memory vs. Numerical Drift]{.kicker}
 
-Evaluating the Jacobian $\mathbf{J}(\mathbf{x}(t))$ during the backward adjoint pass requires the forward states $\mathbf{x}(t)$. What goes wrong if we discard the forward tape and re-integrate $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, t)$ backward from $\mathbf{x}(T)$ in $O(1)$ memory?
+反向伴随传播中评估雅可比 $\mathbf{J}(\mathbf{x}(t))$ 需要前向状态 $\mathbf{x}(t)$。如果丢弃前向记录带，以 $O(1)$ 内存从 $\mathbf{x}(T)$ 反向重新积分 $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, t)$，会出什么问题？
 
-- **Contracting Forward = Exploding Backward:** A stable forward mode $\dot{x} = -\lambda x$ ($\lambda > 0$) becomes an unstable backward mode $\dot{x} = +\lambda x$ when integrated from $T$ down to $0$.
-- **Catastrophic Amplification of Float64 Rounding:** On a stiff mode $\lambda = 50$, `float64` rounding of magnitude $\delta \approx 10^{-16}$ in the stored terminal state $\mathbf{x}(T)$ grows to $e^{50T}\delta$:
-  - At $T = 0.25$: drift is $e^{12.5} \cdot 10^{-16} \approx 2.7 \times 10^{-11}$.
-  - At $T = 1.00$: drift is $e^{50} \cdot 10^{-16} \approx 5 \times 10^{5}$ (completely destroying the trajectory and gradient).
+- **前向收缩 = 反向爆炸：** 稳定的前向模式 $\dot{x} = -\lambda x$（$\lambda > 0$）从 $T$ 积分回 $0$ 时变成不稳定模式 $\dot{x} = +\lambda x$。
+- **Float64 舍入的灾难性放大：** 在刚性模式 $\lambda = 50$ 上，存储的终端状态 $\mathbf{x}(T)$ 中量级 $\delta \approx 10^{-16}$ 的 `float64` 舍入会增长到 $e^{50T}\delta$：
+  - 在 $T = 0.25$：漂移为 $e^{12.5} \cdot 10^{-16} \approx 2.7 \times 10^{-11}$。
+  - 在 $T = 1.00$：漂移为 $e^{50} \cdot 10^{-16} \approx 5 \times 10^{5}$（轨迹与梯度完全被毁）。
 
 ::: {.d2l-note .rule}
-**Systems Best Practice:** Use **discretize-then-optimize** (backprop through the solver) with **activation checkpointing** every $\sqrt{N}$ steps—storing only $2\sqrt{N} \approx 63$ states for $N = 1000$ and recomputing segments *forward* in time so no mode is ever integrated against its stable direction.
+**系统最佳实践：** 使用**先离散再优化**（穿过求解器做反向传播）并每 $\sqrt{N}$ 步加**激活检查点**——对 $N = 1000$ 只保存 $2\sqrt{N} \approx 63$ 个状态，且沿时间*前向*重算各段，这样从没有哪个模式被逆着它的稳定方向积分。
 :::
 :::
 
@@ -1732,11 +1199,11 @@ Evaluating the Jacobian $\mathbf{J}(\mathbf{x}(t))$ during the backward adjoint 
 
 ::: {.cols .vc}
 ::: {.col}
-Over a short step $h$, the flow Jacobian $\mathbf{I} + h\mathbf{J} + o(h)$ satisfies $\det(\mathbf{I} + h\mathbf{J}) = 1 + h\operatorname{tr}(\mathbf{J}) + O(h^2)$. Taking $h \to 0$ yields **Liouville's trace rule**:
+在一小步 $h$ 上，流雅可比 $\mathbf{I} + h\mathbf{J} + o(h)$ 满足 $\det(\mathbf{I} + h\mathbf{J}) = 1 + h\operatorname{tr}(\mathbf{J}) + O(h^2)$。令 $h \to 0$ 得 **Liouville 迹法则**：
 
 $$\frac{d}{dt}\log p_t(\mathbf{x}(t)) = -\operatorname{tr}\!\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}(\mathbf{x}(t), t)\right) = -\nabla \cdot \mathbf{f}(\mathbf{x}(t), t)$$
 
-- **Zero $O(d^3)$ determinants:** Integrates log-density along the trajectory using only the first-order trace.
+- **消灭 $O(d^3)$ 行列式：** 只用一阶迹就沿轨迹积分对数密度。
 :::
 
 ::: {.col .fig}
@@ -1748,19 +1215,19 @@ $$\frac{d}{dt}\log p_t(\mathbf{x}(t)) = -\operatorname{tr}\!\left(\frac{\partial
 ::: {.slide title="Divergence as Volume Contraction and Density Change"}
 [Geometric Intuition]{.kicker}
 
-Integrating $-\operatorname{tr}(\mathbf{J})$ from $0$ to $T$ replaces the sum of $O(d^3)$ layer log-determinants by a single path integral:
+把 $-\operatorname{tr}(\mathbf{J})$ 从 $0$ 到 $T$ 积分，就把 $O(d^3)$ 的逐层对数行列式之和换成了一个路径积分：
 
 $$\log p_T(\mathbf{x}(T)) = \log p_0(\mathbf{x}(0)) - \int_0^T \operatorname{tr}\!\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}(\mathbf{x}(t), t)\right)dt$$
 
 ![](../img/mdl-dyn-divergence-volume.svg)
 
-- **Linear Special Case (Jacobi's Formula):** For $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$, $\det(e^{\mathbf{A}t}) = e^{t\operatorname{tr}\mathbf{A}}$. On the contracting spiral ($\operatorname{tr}\mathbf{A} = -0.5 - 0.5 = -1$), disc area shrinks by $e^{-1.2} \approx 0.30$ at $t = 1.2$ while density along each trajectory rises by $e^{+1.2} \approx 3.32$.
+- **线性特例（Jacobi 公式）：** 对 $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$，$\det(e^{\mathbf{A}t}) = e^{t\operatorname{tr}\mathbf{A}}$。在收缩螺旋上（$\operatorname{tr}\mathbf{A} = -0.5 - 0.5 = -1$），圆盘面积在 $t = 1.2$ 时缩为 $e^{-1.2} \approx 0.30$ 倍，而每条轨迹上的密度升至 $e^{+1.2} \approx 3.32$ 倍。
 :::
 
 ::: {.slide title="Verifying the Trace Integral Along a Nonlinear Flow"}
 [Numerical Verification]{.kicker}
 
-On a nonlinear 8-unit `tanh` vector field $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{b}_1)$, the divergence $\operatorname{tr}\mathbf{J}(\mathbf{x})$ varies continuously along the trajectory, yet its RK4 time integral matches the finite-difference log-determinant $\log|\det D\Phi_1(\mathbf{x}_0)|$ to 8 digits:
+对非线性 8 单元 `tanh` 向量场 $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{b}_1)$，散度 $\operatorname{tr}\mathbf{J}(\mathbf{x})$ 沿轨迹连续变化，但其 RK4 时间积分与有限差分对数行列式 $\log|\det D\Phi_1(\mathbf{x}_0)|$ 在 8 位数字上一致：
 
 @!mdl-neural-odes-checking-the-trace-integral-1
 :::
@@ -1770,11 +1237,11 @@ On a nonlinear 8-unit `tanh` vector field $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2
 
 ::: {.cols .vc}
 ::: {.col}
-For any isotropic probe $\boldsymbol{\epsilon}$ with $\mathbb{E}[\boldsymbol{\epsilon}\boldsymbol{\epsilon}^\top] = \mathbf{I}$, **Hutchinson's estimator** computes $\operatorname{tr}(\mathbf{J})$ in **one** reverse-mode VJP:
+对任何满足 $\mathbb{E}[\boldsymbol{\epsilon}\boldsymbol{\epsilon}^\top] = \mathbf{I}$ 的各向同性探测 $\boldsymbol{\epsilon}$，**Hutchinson 估计器**用**一次**反向模式 VJP 计算 $\operatorname{tr}(\mathbf{J})$：
 
 $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\right] = \operatorname{tr}\!\left(\mathbf{J}\,\mathbb{E}[\boldsymbol{\epsilon}\boldsymbol{\epsilon}^\top]\right) = \operatorname{tr}(\mathbf{J})$$
 
-- **Rademacher ($\epsilon_i \in \{\pm 1\}$) beats Gaussian:** Because $\epsilon_i^2 \equiv 1$ deterministically, Rademacher probes have **zero diagonal variance** ($2\sum_{i \neq j} S_{ij}^2$ vs. Gaussian $2\sum_{i,j} S_{ij}^2$).
+- **Rademacher（$\epsilon_i \in \{\pm 1\}$）胜过高斯：** 由于 $\epsilon_i^2 \equiv 1$ 是确定性的，Rademacher 探测的**对角方差为零**（$2\sum_{i \neq j} S_{ij}^2$，而高斯为 $2\sum_{i,j} S_{ij}^2$）。
 :::
 
 ::: {.col .fig}
@@ -1786,7 +1253,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 ::: {.slide title="Benchmarking Rademacher vs. Gaussian Probes in d = 50"}
 [Estimator Variance]{.kicker}
 
-On $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{b}_1) - \mathbf{x}$ in $d = 50$ dimensions, the $-\mathbf{x}$ pull contributes $-1$ to every diagonal entry $J_{ii}$ ($\operatorname{tr}\mathbf{J} \approx -50$). Because $\boldsymbol{\epsilon}^\top\boldsymbol{\epsilon} = d = 50$ deterministically for Rademacher probes, they avoid the $2\sum_i J_{ii}^2 \approx 100$ diagonal variance penalty of Gaussian probes:
+在 $d = 50$ 维的 $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{b}_1) - \mathbf{x}$ 上，$-\mathbf{x}$ 拉力给每个对角元素 $J_{ii}$ 贡献 $-1$（$\operatorname{tr}\mathbf{J} \approx -50$）。由于对 Rademacher 探测 $\boldsymbol{\epsilon}^\top\boldsymbol{\epsilon} = d = 50$ 是确定性的，它们避开了高斯探测 $2\sum_i J_{ii}^2 \approx 100$ 的对角方差惩罚：
 
 @!mdl-neural-odes-the-hutchinson-trace-estimator-2
 :::
@@ -1794,62 +1261,62 @@ On $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{
 ::: {.slide title="Catch 4: Held Probes vs. Fresh Probes on a Path"}
 [FFJORD Design Trade-Off]{.kicker}
 
-When integrating $\int_0^T \boldsymbol{\epsilon}^\top\mathbf{J}(\mathbf{x}(t))\boldsymbol{\epsilon}\,dt$ across $N$ solver steps, should we hold one probe $\boldsymbol{\epsilon}$ fixed for the entire trajectory or draw a fresh $\boldsymbol{\epsilon}_n$ at every step?
+跨 $N$ 个求解器步积分 $\int_0^T \boldsymbol{\epsilon}^\top\mathbf{J}(\mathbf{x}(t))\boldsymbol{\epsilon}\,dt$ 时，应该整条轨迹固定一个探测 $\boldsymbol{\epsilon}$，还是每步新抽一个 $\boldsymbol{\epsilon}_n$？
 
 @!mdl-neural-odes-the-hutchinson-trace-estimator-3
 
-- **Fresh Probes ($\text{SD} \propto 1/\sqrt{N}$):** Independent step errors average out (SD drops from $1.7$ at $N=10$ to $0.17$ at $N=1000$), but inject white noise into the ODE right-hand side, breaking adaptive step-size controllers.
-- **Held Probe (FFJORD Standard):** Holding $\boldsymbol{\epsilon}$ fixed keeps the augmented ODE deterministic and smooth for RK45 and adjoint backprop, while minibatch SGD averages out the $O(1)$ probe variance across examples and training iterations.
+- **新探测（$\text{SD} \propto 1/\sqrt{N}$）：** 独立的步误差被平均掉（SD 从 $N=10$ 时的 $1.7$ 降到 $N=1000$ 时的 $0.17$），但向 ODE 右端注入白噪声，破坏自适应步长控制器。
+- **固定探测（FFJORD 标准）：** 固定 $\boldsymbol{\epsilon}$ 使扩充后的 ODE 对 RK45 和伴随反向传播保持确定且光滑，而小批量 SGD 在样本与迭代间平均掉 $O(1)$ 的探测方差。
 :::
 
 ::: {.slide title="Invertible Residual Blocks vs. Continuous Flows"}
 [Discrete Contraction Series]{.kicker}
 
-What if we keep discrete residual steps $F(\mathbf{x}) = \mathbf{x} + \mathbf{g}(\mathbf{x})$ instead of taking the $h \to 0$ continuous limit?
+如果保留离散残差步 $F(\mathbf{x}) = \mathbf{x} + \mathbf{g}(\mathbf{x})$ 而不取 $h \to 0$ 的连续极限呢？
 
-- **Banach Contraction Invertibility ($c < 1$):** If $\mathbf{g}$ has Lipschitz constant $c = \|\mathbf{J}_{\mathbf{g}}\|_2 < 1$ (spectral normalization), then $\mathbf{x} = \mathbf{y} - \mathbf{g}(\mathbf{x})$ is a contraction mapping, making $F$ a global bijection whose inverse is computed by fixed-point iteration at geometric rate $c^k$.
-- **Power-Series Log-Determinant (i-ResNet):** When $\|\mathbf{J}_{\mathbf{g}}\|_2 \le c < 1$, expanding $\log(1 + \lambda_i)$ in the eigenvalues of $\mathbf{J}_{\mathbf{g}}$ expresses the discrete log-determinant as an infinite trace series:
+- **Banach 压缩可逆性（$c < 1$）：** 若 $\mathbf{g}$ 的 Lipschitz 常数为 $c = \|\mathbf{J}_{\mathbf{g}}\|_2 < 1$（谱归一化），则 $\mathbf{x} = \mathbf{y} - \mathbf{g}(\mathbf{x})$ 是压缩映射，$F$ 成为全局双射，其逆由几何速率 $c^k$ 的不动点迭代计算。
+- **幂级数对数行列式（i-ResNet）：** 当 $\|\mathbf{J}_{\mathbf{g}}\|_2 \le c < 1$ 时，把 $\log(1 + \lambda_i)$ 在 $\mathbf{J}_{\mathbf{g}}$ 的特征值上展开，离散对数行列式可写成一个无穷迹级数：
   $$\log\det(\mathbf{I} + \mathbf{J}_{\mathbf{g}}) = \sum_{k=1}^\infty \frac{(-1)^{k+1}}{k}\operatorname{tr}\!\left(\mathbf{J}_{\mathbf{g}}^k\right)$$
-- **Why Continuous Flows Win:** A discrete invertible ResNet must restrict $\|\mathbf{J}_{\mathbf{g}}\|_2 < 1$ and pay $K$ sequential VJPs per layer to truncate the power series, whereas a Continuous Normalizing Flow needs **only the $k = 1$ linear trace term** $h\operatorname{tr}(\mathbf{J})$ with no Lipschitz cap.
+- **为什么连续流赢：** 离散可逆 ResNet 必须约束 $\|\mathbf{J}_{\mathbf{g}}\|_2 < 1$，且每层要付 $K$ 次串行 VJP 来截断幂级数；而连续归一化流**只需要 $k = 1$ 的线性迹项** $h\operatorname{tr}(\mathbf{J})$，没有任何 Lipschitz 上限。
 :::
 
 ::: {.slide title="Running-Cost Adjoints and Kinetic Energy Regularization"}
 [Extending the Adjoint ODE]{.kicker}
 
-In practice, Continuous Normalizing Flows often augment the terminal loss $\ell_T(\mathbf{x}(T))$ with a running integral penalty $\mathcal{L} = \ell_T(\mathbf{x}(T)) + \int_0^T \ell(\mathbf{x}(t), \boldsymbol{\theta}, t)\,dt$ to encourage straight, non-stiff trajectories:
+实践中，连续归一化流常在终端损失 $\ell_T(\mathbf{x}(T))$ 之外加一个运行积分惩罚 $\mathcal{L} = \ell_T(\mathbf{x}(T)) + \int_0^T \ell(\mathbf{x}(t), \boldsymbol{\theta}, t)\,dt$，以鼓励笔直、非刚性的轨迹：
 
-- **Adjoint ODE with Running Source Term:** Extending the variational proof adds $-\nabla_{\mathbf{x}}\ell(\mathbf{x}(t), \boldsymbol{\theta}, t)$ as a continuous source injecting sensitivity along the backward pass:
+- **带运行源项的伴随 ODE：** 推广变分证明会加进 $-\nabla_{\mathbf{x}}\ell(\mathbf{x}(t), \boldsymbol{\theta}, t)$，作为沿反向传播持续注入敏感度的连续源项：
   $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\right)^{\!\top}\mathbf{a}(t) - \nabla_{\mathbf{x}}\ell(\mathbf{x}(t), \boldsymbol{\theta}, t), \qquad \mathbf{a}(T) = \nabla\ell_T(\mathbf{x}(T))$$
-- **Kinetic Energy & Jacobian Frobenius Regularization (RNODE):** Penalizing $\ell(\mathbf{x}, \boldsymbol{\theta}, t) = \|\mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)\|^2 + \lambda\|\mathbf{J}(\mathbf{x}, t)\|_F^2$ prevents curved, stiff trajectories and cuts adaptive solver evaluations by orders of magnitude.
+- **动能与雅可比 Frobenius 正则（RNODE）：** 惩罚 $\ell(\mathbf{x}, \boldsymbol{\theta}, t) = \|\mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)\|^2 + \lambda\|\mathbf{J}(\mathbf{x}, t)\|_F^2$ 能避免弯曲、刚性的轨迹，并把自适应求解器的评估次数降低数个数量级。
 :::
 
 ::: {.slide title="Concept Check: Expressivity, Adjoints, and Densities"}
 [Concept Check]{.kicker}
 
-Test your grasp of Neural ODEs and Continuous Normalizing Flows:
+检验你对 Neural ODE 与连续归一化流的掌握：
 
-1. **1D Flow Obstruction:** Why can a 1-layer residual block $x \mapsto x - 3x = -2x$ flip the orientation of the real line, whereas no Lipschitz Neural ODE $\dot{x} = f(x, t)$ on $\mathbb{R}$ can ever map $(-1, 1) \mapsto (2, -2)$?
-2. **Checkpointing vs. Backward Integration:** On a system with a fast decaying mode $\lambda = 50$ over $T = 1$, why does activation checkpointing remain stable while backward state re-integration loses all 16 digits of `float64` precision?
-3. **Trace Estimator Choice:** For a diagonal Jacobian $\mathbf{J} = \mathrm{diag}(c_1, \ldots, c_d)$, what is the variance of a single **Rademacher** Hutchinson probe $\boldsymbol{\epsilon}^\top\mathbf{J}\boldsymbol{\epsilon}$?
+1. **一维流的障碍：** 为什么单层残差块 $x \mapsto x - 3x = -2x$ 能翻转实数线的定向，而 $\mathbb{R}$ 上任何 Lipschitz Neural ODE $\dot{x} = f(x, t)$ 都无法把 $(-1, 1) \mapsto (2, -2)$？
+2. **检查点与反向积分：** 在一个以 $\lambda = 50$ 快速衰减、$T = 1$ 的系统上，为什么激活检查点保持稳定，而反向状态重积分会丢尽 `float64` 的全部 16 位精度？
+3. **迹估计器的选择：** 对对角雅可比 $\mathbf{J} = \mathrm{diag}(c_1, \ldots, c_d)$，单个 **Rademacher** Hutchinson 探测 $\boldsymbol{\epsilon}^\top\mathbf{J}\boldsymbol{\epsilon}$ 的方差是多少？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. In 1D, continuous trajectories of $-1$ and $+1$ would have to cross at some intermediate time $s \in (0, T)$ to reverse order, violating Picard–Lindelöf uniqueness. A discrete step with $hL = 3 > 1$ teleports across the origin in a single jump.
-2. Checkpointing saves states along the forward pass and only recomputes short segments **forward** in time ($e^{-50\Delta t}$ contracts errors), never integrating backward where $e^{+50T} \approx 5 \times 10^{21}$ explodes rounding errors.
-3. **Zero.** For a diagonal matrix, $S_{ij} = 0$ for all $i \ne j$, and $\sum_i \epsilon_i^2 c_i = \sum_i (\pm 1)^2 c_i = \sum_i c_i = \operatorname{tr}(\mathbf{J})$ is exact in a single Rademacher probe.
+1. 在一维，$-1$ 与 $+1$ 的连续轨迹要在某个中间时刻 $s \in (0, T)$ 相交才能颠倒序，这违反 Picard–Lindelöf 唯一性。而 $hL = 3 > 1$ 的离散步一步就跨过了原点。
+2. 检点在前向传播时保存状态，只沿时间**前向**重算短段（$e^{-50\Delta t}$ 收缩误差），从不在 $e^{+50T} \approx 5 \times 10^{21}$ 爆炸的方向上反向积分。
+3. **零。** 对对角矩阵，所有 $i \ne j$ 都有 $S_{ij} = 0$，而 $\sum_i \epsilon_i^2 c_i = \sum_i (\pm 1)^2 c_i = \sum_i c_i = \operatorname{tr}(\mathbf{J})$，单个 Rademacher 探测即精确。
 :::
 :::
 
 ::: {.slide title="Summary: Neural ODEs, Adjoints, and Continuous Flows"}
 [Key Takeaways]{.kicker}
 
-| Component | Continuous Equation | Computational Cost & Practical Trade-Off |
+| 组件 | 连续方程 | 计算代价与实践权衡 |
 | :--- | :--- | :--- |
-| **Neural ODE Forward Map** | $\mathbf{x}(T) = \mathbf{x}_0 + \int_0^T \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{x}(t), t)\,dt$ | Bijective map $\Phi_T$; requires accurate solver (RK4) or direct regression to learn a true flow |
-| **Continuous Adjoint ODE** | $\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\right)^\top\mathbf{a}(t)$, $\mathbf{a}(T) = \nabla\ell(\mathbf{x}(T))$ | Propagates sensitivity backward via 1 VJP/step; use forward checkpointing to avoid $e^{\lambda T}$ drift |
-| **Parameter Gradient** | $\frac{\partial\mathcal{L}}{\partial\boldsymbol{\theta}} = \int_0^T \left(\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\right)^\top\mathbf{a}(t)\,dt$ | Backprop through Euler is exact for the discrete program and within $O(h)$ of the flow gradient |
-| **Instantaneous Log-Density** | $\frac{d}{dt}\log p_t(\mathbf{x}(t)) = -\operatorname{tr}\!\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\right) = -\nabla\cdot\mathbf{f}$ | Replaces $O(d^3)$ discrete Jacobian determinants with a 1D path integral of the trace |
-| **Hutchinson Trace (FFJORD)** | $\operatorname{tr}(\mathbf{J}) = \mathbb{E}\!\left[\boldsymbol{\epsilon}^\top\mathbf{J}\boldsymbol{\epsilon}\right]$ ($\epsilon_i \in \{\pm 1\}$) | Unbiased trace in 1 VJP per step; Rademacher probes eliminate diagonal variance |
+| **Neural ODE 前向映射** | $\mathbf{x}(T) = \mathbf{x}_0 + \int_0^T \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{x}(t), t)\,dt$ | 双射映射 $\Phi_T$；需要精确求解器（RK4）或直接回归才能学到真正的流 |
+| **连续伴随 ODE** | $\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\right)^\top\mathbf{a}(t)$，$\mathbf{a}(T) = \nabla\ell(\mathbf{x}(T))$ | 每步 1 次 VJP 反向传播敏感度；用前向检查点避免 $e^{\lambda T}$ 漂移 |
+| **参数梯度** | $\frac{\partial\mathcal{L}}{\partial\boldsymbol{\theta}} = \int_0^T \left(\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\right)^\top\mathbf{a}(t)\,dt$ | 穿过欧拉的反向传播对离散程序精确，与流梯度相差 $O(h)$ |
+| **瞬时对数密度** | $\frac{d}{dt}\log p_t(\mathbf{x}(t)) = -\operatorname{tr}\!\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\right) = -\nabla\cdot\mathbf{f}$ | 用迹的一维路径积分替代 $O(d^3)$ 的离散雅可比行列式 |
+| **Hutchinson 迹（FFJORD）** | $\operatorname{tr}(\mathbf{J}) = \mathbb{E}\!\left[\boldsymbol{\epsilon}^\top\mathbf{J}\boldsymbol{\epsilon}\right]$（$\epsilon_i \in \{\pm 1\}$） | 每步 1 次 VJP 得无偏迹；Rademacher 探测消除对角方差 |
 :::
 

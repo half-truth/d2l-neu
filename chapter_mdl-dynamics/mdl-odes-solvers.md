@@ -1,37 +1,13 @@
-# Ordinary Differential Equations
+# 常微分方程
 :label:`sec_mdl-odes-solvers`
 
-A gradient step, a residual block and one step of a diffusion sampler have
-something in common, as the chapter introduction claimed: each is a short
-move along an arrow that says how fast a state changes. The next section
-asks how good such steps are. This one asks what they are steps *of*.
-Suppose a velocity is prescribed at every point, as the wind is on a weather
-map, and a balloon is released into it. Is its path determined? Could two
-balloons released at the same spot part company? Can we tell where the
-balloon was an hour ago? And where does it end up?
+正如本章引言所说，梯度下降的一步、残差模块（residual block）和扩散采样器的一步有共同之处：它们都是沿着一个箭头作短程移动，而这个箭头标明了状态变化有多快。下一节要问的是这样的步子好不好，本节要问的则是它们究竟是*什么的*步子。设想在每个点上都有一个给定的速度，就像天气图上的风一样，然后放一只气球进去。它的路径是确定的吗？同一地点放出的两只气球会不会分道扬镳？我们能知道气球一小时前在哪里吗？它最终又会到哪里去？
 
-Newton's laws of 1687 are rules of this kind: they say how the state of a
-body changes, not where it will be. That such a rule has exactly one
-solution is not automatic. The theorem that secures it, proved by Picard and
-Lindelöf in the 1890s, asks that the velocity not change too abruptly from
-one point to the next, and we shall meet a harmless-looking rule that fails
-the test.
+1687 年的牛顿定律就是这类规则：它们说的是物体的状态如何变化，而不是它将位于何处。这样一条规则恰好有一个解，并不是理所当然的。保证这一点的定理由 Picard 与 Lindelöf 在 19 世纪 90 年代证明，它要求速度不至过于剧烈地随点而变，而我们将会遇到一条看似无害、却通不过该检验的规则。
 
-Models need this theorem. When a network supplies the velocity and the
-model's output is the place to which the motion carries its input,
-uniqueness makes the output a function of the input, and running the motion
-backward inverts that function, which a generative flow needs. For a linear
-rule we can do more and write the solution down. The eigenvalues of its
-matrix say whether the motion decays, grows or turns; the memory of a state
-space model (:numref:`sec_ssm`) and the convergence of a training run are
-read from them.
+模型需要这一定理。当网络给出速度、而模型的输出是运动把输入带到的地方时，唯一性使输出成为输入的函数；把运动倒着运行则反演该函数，这正是生成式流（generative flow）所需要的。对于线性规则，我们能做得更多：把解显式地写下来。其矩阵的特征值告诉我们运动是衰减、增长还是转动；状态空间模型的记忆（:numref:`sec_ssm`）与训练运行的收敛性都由它们读出。
 
-We begin with two motions that can be solved by hand, prove the theorem, and
-then solve linear equations completely. Everything later rests on two
-results: a velocity rule that changes gently has one trajectory through each
-point, and the real parts of the eigenvalues of a linear rule decide whether
-its motion decays. The last two subsections, on a decaying system that grows
-before it decays and on the pendulum, can be skipped on a first reading.
+我们从两个可以手算的运动开始，证明该定理，然后完全地求解线性方程。后文的一切都建立在两个结果之上：变化平缓的速度规则在每一点恰有一条轨迹穿过，而线性规则的特征值实部决定其运动是否衰减。最后两小节——关于一个先增长后衰减的衰减系统，以及关于摆——在初读时可以跳过。
 
 ```{.python .input #odes-solvers-imports}
 #@tab mxnet
@@ -72,24 +48,20 @@ import optax
 from d2l import jax as d2l
 ```
 
-## Vector Fields and Flows
+## 向量场与流
 :label:`sec_mdl-vector-fields-trajectories`
 
-### Decay, Rotation, and the Spiral
+### 衰减、旋转与螺旋
 
-The simplest motion is *decay*. The rule "move toward zero at a speed
-proportional to the distance" is the equation $\dot x=-x$, where the dot is
-the derivative in time. Its solution from $x(0)=x_0$ is
+最简单的运动是*衰减*。"以与距离成正比的速度向零移动"这一规则就是方程 $\dot x=-x$，其中点号表示对时间的导数。从 $x(0)=x_0$ 出发的解是
 
 $$
 x(t)=e^{-t}x_0,
 $$
 
-as differentiating shows: $\dot x=-e^{-t}x_0=-x$. Each unit of time
-multiplies the distance to the origin by $e^{-1}\approx0.37$.
+求导即可验证：$\dot x=-e^{-t}x_0=-x$。每经过一个单位时间，到原点的距离就被乘以 $e^{-1}\approx0.37$。
 
-Next comes *rotation*. In the plane, let the velocity be the position
-turned by a right angle,
+接下来是*旋转*。在平面上，令速度是位置转过一个直角，
 
 $$
 \dot{\mathbf x}=\mathbf K\mathbf x,
@@ -97,21 +69,16 @@ $$
 \mathbf K=\begin{pmatrix}0&-1\\1&0\end{pmatrix},
 $$
 
-that is $\dot x_1=-x_2$ and $\dot x_2=x_1$. The velocity is perpendicular to
-the position, because $\mathbf x^\top\mathbf K\mathbf x=-x_1x_2+x_2x_1=0$, so
-the length of $\mathbf x$ never changes:
+即 $\dot x_1=-x_2$ 与 $\dot x_2=x_1$。速度垂直于位置，因为 $\mathbf x^\top\mathbf K\mathbf x=-x_1x_2+x_2x_1=0$，所以 $\mathbf x$ 的长度从不改变：
 
 $$
 \frac{d}{dt}\|\mathbf x\|^2=2\,\mathbf x^\top\dot{\mathbf x}
 =2\,\mathbf x^\top\mathbf K\mathbf x=0 .
 $$
 
-A point moves on a circle, and since its speed $\|\mathbf K\mathbf x\|$
-equals its radius $\|\mathbf x\|$ it turns at one radian per unit of time:
-one revolution takes $2\pi$.
+一个点在圆上运动，由于它的速度 $\|\mathbf K\mathbf x\|$ 等于它的半径 $\|\mathbf x\|$，它以每单位时间一弧度的速率转动：转满一圈需要 $2\pi$。
 
-Adding half of the decay to the rotation gives the equation that serves as
-the running example of this section and the next two,
+把一半的衰减加到旋转上，就得到本节以及接下来两节的贯穿示例方程：
 
 $$
 \dot{\mathbf x}=\mathbf A\mathbf x,
@@ -120,25 +87,21 @@ $$
 =\begin{pmatrix}-0.5&-1\\1&-0.5\end{pmatrix}.
 $$
 
-The rotation part does not change the length and the decay part shrinks it:
+旋转部分不改变长度，衰减部分使其收缩：
 $\tfrac{d}{dt}\|\mathbf x\|^2=2\mathbf x^\top\mathbf A\mathbf x
-=-\|\mathbf x\|^2$. This is the decay equation again, now for the squared
-length, so $\|\mathbf x(t)\|^2=e^{-t}\|\mathbf x_0\|^2$ and
-$\|\mathbf x(t)\|=e^{-t/2}\|\mathbf x_0\|$. A point loses length at rate
-$\tfrac12$ while it turns at unit speed: it spirals into the origin
-(:numref:`fig_mdl-dyn-ode-field`). The eigenvalues of $\mathbf A$ are
-$-0.5\pm\mathrm i$. Their real part, $-\tfrac12$, gives the decay and their
-imaginary part, $\pm1$, the angular speed. This is no accident:
-:numref:`sec_mdl-linear-odes-stability` shows that every linear equation of
-this kind is a sum of decays, growths and rotations, one for each eigenvalue.
+=-\|\mathbf x\|^2$。这又是衰减方程，只不过现在是对平方长度而言，于是 $\|\mathbf x(t)\|^2=e^{-t}\|\mathbf x_0\|^2$，
+$\|\mathbf x(t)\|=e^{-t/2}\|\mathbf x_0\|$。一个点在以单位速度转动的同时，以
+$\tfrac12$ 的速率失去长度：它螺旋式地卷入原点
+（:numref:`fig_mdl-dyn-ode-field`）。$\mathbf A$ 的特征值是
+$-0.5\pm\mathrm i$。其实部 $-\tfrac12$ 给出衰减，虚部 $\pm1$ 给出角速度。这并非巧合：
+:numref:`sec_mdl-linear-odes-stability` 将证明，每一个这类线性方程都是衰减、增长与旋转之和，每个特征值对应一项。
 
-![An ODE as a velocity field. The faint grid arrows are the field $\mathbf{f}(\mathbf{x})=\mathbf{A}\mathbf{x}$ with $\mathbf{A}=\left(\begin{smallmatrix}-0.5&-1\\1&-0.5\end{smallmatrix}\right)$ and eigenvalues $-0.5\pm\mathrm{i}$. The two coloured curves are trajectories: each follows the local arrow at every instant and spirals into the origin, the one point where the field vanishes (a fixed point).](../img/mdl-dyn-ode-field.svg)
+![作为速度场的常微分方程。浅色网格箭头是场 $\mathbf{f}(\mathbf{x})=\mathbf{A}\mathbf{x}$，其中 $\mathbf{A}=\left(\begin{smallmatrix}-0.5&-1\\1&-0.5\end{smallmatrix}\right)$，特征值为 $-0.5\pm\mathrm{i}$。两条彩色曲线是轨迹：每条曲线在每一时刻都沿着当地的箭头前进，螺旋式卷入原点——场在那里消失的唯一一点（不动点）。](../img/mdl-dyn-ode-field.svg)
 :label:`fig_mdl-dyn-ode-field`
 
-### The Initial-Value Problem
+### 初值问题
 
-Most rules of motion are not linear, so we need a form that covers them all.
-The general problem gives a velocity rule and a starting point:
+大多数运动规则都不是线性的，所以我们需要一种能覆盖所有情形的形式。一般问题给出一条速度规则和一个起点：
 
 $$
 \dot{\mathbf{x}}(t) = \mathbf{f}(\mathbf{x}(t), t),
@@ -146,38 +109,30 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-ivp`
 
-Here $\mathbf x(t)\in\mathbb R^d$ is the state. The function
-$\mathbf f:\mathbb R^d\times\mathbb R\to\mathbb R^d$ is a **vector field**:
-it attaches an arrow to every point at every time. A **trajectory** is a
-differentiable path whose tangent at each instant is the arrow at its current
-position.
+这里 $\mathbf x(t)\in\mathbb R^d$ 是状态。函数
+$\mathbf f:\mathbb R^d\times\mathbb R\to\mathbb R^d$ 是一个**向量场**：
+它在每个时刻给每个点附上一个箭头。**轨迹（trajectory）**是一条可微路径，它在每个时刻的切线就是其当前位置处的箭头。
 
-The vector $\mathbf x_0$ is the **initial value**, and :eqref:`eq_mdl-ode-ivp`
-is called an **initial-value problem**. When $\mathbf f$ does not depend on
-$t$, the system is **autonomous**: the arrows stay fixed and only the state
-moves. Decay, rotation and the spiral are the autonomous fields
-$\mathbf f(\mathbf x)=-\mathbf x$, $\mathbf K\mathbf x$ and
-$\mathbf A\mathbf x$. A weather map is not autonomous, since the wind
-changes while the balloon flies.
+向量 $\mathbf x_0$ 是**初始值**，而 :eqref:`eq_mdl-ode-ivp`
+被称为一个**初值问题**。当 $\mathbf f$ 不依赖于
+$t$ 时，系统是**自治的（autonomous）**：箭头保持不动，只有状态在移动。衰减、旋转与螺旋都是自治场
+$\mathbf f(\mathbf x)=-\mathbf x$、$\mathbf K\mathbf x$ 与
+$\mathbf A\mathbf x$。天气图不是自治的，因为气球飞行时风在不断变化。
 
-Integrating both sides from $0$ to $t$ (:numref:`sec_mdl-integral_calculus`)
-gives the equivalent **integral form**
+将两边从 $0$ 到 $t$ 积分（:numref:`sec_mdl-integral_calculus`），得到等价的**积分形式**
 
 $$
 \mathbf{x}(t) = \mathbf{x}_0 + \int_0^t \mathbf{f}(\mathbf{x}(s), s)\,ds .
 $$
 :eqlabel:`eq_mdl-ode-integral-form`
 
-The solution is the start plus the accumulated velocity. The unknown path
-appears on both sides, so this is still an equation and not a formula, but
-the existence proof below works with it.
+解是起点加上累积的速度。未知路径出现在两边，所以这仍是一个方程而非公式，但下面的存在性证明正是围绕它展开的。
 
-### Existence and Uniqueness
+### 存在与唯一性
 :label:`sec_mdl-ode-existence-uniqueness`
 
-Does an initial-value problem have a solution, and only one? Not always.
-Consider $\dot x=\sqrt{|x|}$ from $x_0=0$. The constant path $x\equiv0$
-solves it. So does, for every waiting time $c\ge0$,
+初值问题一定有解吗？解只有唯一一个吗？未必。考虑从 $x_0=0$ 出发的 $\dot x=\sqrt{|x|}$。常值路径 $x\equiv0$
+是它的解。而且对每个等待时间 $c\ge0$，下式同样是解：
 
 $$
 x_c(t) =
@@ -187,22 +142,13 @@ x_c(t) =
 \end{cases}
 $$
 
-since $\dot x_c=(t-c)/2=\sqrt{x_c}$ for $t>c$. A particle at rest may leave
-at any time. The solutions fan out from the axis, one for each departure
-time (panel (a) of :numref:`fig_mdl-dyn-uniqueness-fan`), and we shall call
-this picture the *fan*. A model defined by this field would not assign one
-output to its input. The cause is the slope of $\sqrt{|x|}$, which is unbounded at $0$: a
-small displacement $x$ produces the much larger velocity $\sqrt{|x|}$.
+因为对 $t>c$ 有 $\dot x_c=(t-c)/2=\sqrt{x_c}$。一个静止的粒子可以在任意时刻离开。解从坐标轴扇形展开，每个出发时刻对应一个解（:numref:`fig_mdl-dyn-uniqueness-fan` 的面板 (a)），我们把这个图景称为*扇形（fan）*。由这个场定义的模型不会给输入指定唯一的输出。原因在于 $\sqrt{|x|}$ 的斜率在 $0$ 处无界：微小的位移 $x$ 产生大得多的速度 $\sqrt{|x|}$。
 
-![Two fields that the theorem below does not cover. (a) Solutions of $\dot{x} = \sqrt{|x|}$ through $x(0) = 0$: the constant solution $x \equiv 0$ and a parabolic solution $x_c(t) = (t-c)^2/4$ for every departure time $c$. The slope of $\sqrt{|x|}$ is unbounded at the origin, so no constant bounds how fast the velocity changes there (the Lipschitz condition of the theorem fails), and the solution is not unique. (b) Solutions of $\dot x = x^2$ from $x_0 = 2$, $1$ and $1/2$ (dots). Here the slope of the field is bounded near every point but not by one constant for all $x$, and each solution, $x_0/(1 - x_0 t)$, exists only up to the time $t = 1/x_0$ (dashed), where it reaches infinity.](../img/mdl-dyn-uniqueness-fan.svg)
+![下面定理不覆盖的两个场。(a) 过 $x(0) = 0$ 的 $\dot{x} = \sqrt{|x|}$ 的解：常值解 $x \equiv 0$，以及对应每个出发时刻 $c$ 的抛物线解 $x_c(t) = (t-c)^2/4$。$\sqrt{|x|}$ 的斜率在原点处无界，因此没有任何常数能约束速度在该处变化的快慢（定理的 Lipschitz 条件不成立），解不唯一。(b) 从 $x_0 = 2$、$1$ 和 $1/2$（圆点）出发的 $\dot x = x^2$ 的解。这里场的斜率在每一点附近都有界，却不能用一个常数对所有 $x$ 一致约束，且每个解 $x_0/(1 - x_0 t)$ 只存在到时刻 $t = 1/x_0$（虚线）为止，在那里它趋于无穷。](../img/mdl-dyn-uniqueness-fan.svg)
 :label:`fig_mdl-dyn-uniqueness-fan`
 
-For a well-behaved field a solution can be built by iterating the integral
-form :eqref:`eq_mdl-ode-integral-form`: guess a path, read off the velocities
-that the field prescribes along it, add them up from the start to obtain a
-new path, and repeat. This is **Picard iteration**. For
-$\dot x=x$ with $x_0=1$, start from the constant path $\varphi_0\equiv1$ and
-set $\varphi_{k+1}(t)=1+\int_0^t\varphi_k(s)\,ds$:
+对于一个性质良好的场，解可以通过反复迭代积分形式 :eqref:`eq_mdl-ode-integral-form` 来构造：先猜一条路径，读出场沿它规定的速度，从起点开始把它们累加起来得到一条新路径，然后重复。这就是**Picard 迭代**。对 $\dot x=x$、$x_0=1$，从常值路径 $\varphi_0\equiv1$ 出发，
+令 $\varphi_{k+1}(t)=1+\int_0^t\varphi_k(s)\,ds$：
 
 $$
 \varphi_1(t) = 1 + t,
@@ -212,50 +158,32 @@ $$
 \varphi_3(t) = 1 + t + \tfrac{t^2}{2} + \tfrac{t^3}{6} .
 $$
 
-The iterates converge to the solution $e^t$. Here each iteration adds one
-Taylor term of $e^t$; for other fields the iterates look different, but they
-still converge, provided the field does not change too abruptly from point to
-point. The theorem makes "too abruptly" precise.
+迭代序列收敛到解 $e^t$。这里每次迭代都添上 $e^t$ 的一项 Taylor 展开项；对其他场，迭代结果看起来不同，但只要场不至过于剧烈地随点而变，它们仍然收敛。定理把"过于剧烈"说得更精确了。
 
-**Theorem (Picard--Lindelöf).** *Let $\mathbf{f}(\mathbf{x}, t)$ be
-continuous in $t$ and globally Lipschitz in $\mathbf{x}$: there is an $L$
-with*
+**定理（Picard--Lindelöf）。** *设 $\mathbf{f}(\mathbf{x}, t)$ 对 $t$ 连续、对 $\mathbf{x}$ 全局 Lipschitz：存在 $L$ 使得*
 
 $$
 \|\mathbf{f}(\mathbf{x}, t) - \mathbf{f}(\mathbf{y}, t)\| \le L\,\|\mathbf{x} - \mathbf{y}\|
 \qquad \textrm{for all } \mathbf{x}, \mathbf{y}, t.
 $$
 
-*Then the initial-value problem :eqref:`eq_mdl-ode-ivp` has exactly one
-solution on $[0, T]$, for every $\mathbf{x}_0$ and every $T>0$*
-:cite:`Coddington.Levinson.1955`.
+*那么对每个 $\mathbf{x}_0$ 与每个 $T>0$，初值问题 :eqref:`eq_mdl-ode-ivp` 在 $[0, T]$ 上恰有一个解*
+:cite:`Coddington.Levinson.1955`。
 
-This is the theorem that allows a model to be defined by a field. The
-constant $L$ bounds how fast the arrows may change from point to point.
-Decay has $L=1$, and a linear field $\mathbf A\mathbf x$ has
-$L=\|\mathbf A\|$, where the norm of a matrix is, here and in the rest of
-the section, its spectral norm: the largest factor by which the matrix
-stretches a vector (:numref:`subsec_mdl-normal-matrices`). The fan is what
-happens when no such $L$ exists near $0$. The proof shows that the Picard
-iterates converge, and that they converge to the only solution.
+这正是允许我们用场来定义模型的定理。常数 $L$ 约束了箭头随点而变的速度上限。衰减的 $L=1$，线性场 $\mathbf A\mathbf x$ 的
+$L=\|\mathbf A\|$，此处以及本节其余部分中，矩阵的范数都是它的谱范数：矩阵拉伸一个向量的最大倍数（:numref:`subsec_mdl-normal-matrices`）。扇形就是 $0$ 附近不存在这样的 $L$ 时发生的事。证明表明 Picard 迭代收敛，且收敛到唯一的那个解。
 
-**Proof.** A continuous path $\boldsymbol\varphi$ on $[0,\delta]$ solves the
-problem if and only if it is a fixed point of the **Picard operator**
+**证明。** 一条在 $[0,\delta]$ 上的连续路径 $\boldsymbol\varphi$ 是问题的解，当且仅当它是**Picard 算子**
 
 $$
 (P\boldsymbol{\varphi})(t) = \mathbf{x}_0 + \int_0^t \mathbf{f}(\boldsymbol{\varphi}(s), s)\,ds .
 $$
 
-In words, $P$ is one round of Picard iteration: it reads the velocities along
-a guessed path and adds them up from the start. (A solution satisfies the
-integral form; conversely, a continuous fixed point is differentiable by the
-fundamental theorem of calculus, with the right derivative and the right
-start.)
+的不动点。换言之，$P$ 就是一轮 Picard 迭代：它读出沿一条猜测路径的速度，并从起点开始累加。（解满足积分形式；反过来，连续的不动点由微积分基本定理可微，且导数与初值都正确。）
 
-The step that is not routine pulls the Lipschitz bound through the
-integral. For two paths on $[0,\delta]$, write
-$d(\boldsymbol\varphi,\boldsymbol\psi)=\max_{t\le\delta}\|\boldsymbol\varphi(t)-\boldsymbol\psi(t)\|$.
-Then for $t\le\delta$,
+非平凡的一步是把 Lipschitz 界穿过积分。对 $[0,\delta]$ 上的两条路径，记
+$d(\boldsymbol\varphi,\boldsymbol\psi)=\max_{t\le\delta}\|\boldsymbol\varphi(t)-\boldsymbol\psi(t)\|$。
+则对 $t\le\delta$，
 
 $$
 \|(P\boldsymbol{\varphi})(t) - (P\boldsymbol{\psi})(t)\|
@@ -263,69 +191,50 @@ $$
 \le L\,\delta\; d(\boldsymbol\varphi,\boldsymbol\psi) .
 $$
 
-With $\delta=1/(2L)$, every application of $P$ halves the distance between
-two candidate paths.
+取 $\delta=1/(2L)$，每应用一次 $P$ 就把两条候选路径间的距离减半。
 
-Start from the constant path $\boldsymbol\varphi_0\equiv\mathbf x_0$ and set
-$\boldsymbol\varphi_{k+1}=P\boldsymbol\varphi_k$. Consecutive iterates then
-differ by at most $2^{-k}d(\boldsymbol\varphi_1,\boldsymbol\varphi_0)$, and
-these differences add up like a geometric series. So the iterates converge
-in the distance $d$, that is, uniformly on $[0,\delta]$, to a path
-$\boldsymbol\varphi$. We take one fact from analysis on trust here: a uniform
-limit of continuous paths is continuous. Since
-$d(P\boldsymbol\varphi_k,P\boldsymbol\varphi)\le\tfrac12d(\boldsymbol\varphi_k,\boldsymbol\varphi)\to0$,
-the paths $P\boldsymbol\varphi_k=\boldsymbol\varphi_{k+1}$ converge to
-$P\boldsymbol\varphi$ as well as to $\boldsymbol\varphi$. Hence
-$\boldsymbol\varphi=P\boldsymbol\varphi$: the limit is a solution. Two
-solutions $\boldsymbol\varphi,\boldsymbol\psi$ would satisfy
-$d(\boldsymbol\varphi,\boldsymbol\psi)=d(P\boldsymbol\varphi,P\boldsymbol\psi)\le\tfrac12d(\boldsymbol\varphi,\boldsymbol\psi)$,
-so they coincide.
+从常值路径 $\boldsymbol\varphi_0\equiv\mathbf x_0$ 出发，令
+$\boldsymbol\varphi_{k+1}=P\boldsymbol\varphi_k$。于是相邻迭代项之差不超过 $2^{-k}d(\boldsymbol\varphi_1,\boldsymbol\varphi_0)$，而这些差如几何级数般累加。所以迭代序列在距离 $d$ 下——即在 $[0,\delta]$ 上一致地——收敛到一条路径
+$\boldsymbol\varphi$。这里我们不加证明地借用分析学的一个事实：连续路径的一致极限仍连续。由于
+$d(P\boldsymbol\varphi_k,P\boldsymbol\varphi)\le\tfrac12d(\boldsymbol\varphi_k,\boldsymbol\varphi)\to0$，
+路径 $P\boldsymbol\varphi_k=\boldsymbol\varphi_{k+1}$ 既收敛于
+$\boldsymbol\varphi$，也收敛于 $P\boldsymbol\varphi$。因此
+$\boldsymbol\varphi=P\boldsymbol\varphi$：极限是一个解。若存在两个解
+$\boldsymbol\varphi,\boldsymbol\psi$，它们将满足
+$d(\boldsymbol\varphi,\boldsymbol\psi)=d(P\boldsymbol\varphi,P\boldsymbol\psi)\le\tfrac12d(\boldsymbol\varphi,\boldsymbol\psi)$，
+故二者重合。
 
-Finally restart at $t=\delta$ from $\boldsymbol\varphi(\delta)$. The step
-length $1/(2L)$ does not depend on where the solution is, because $L$ is the
-same everywhere, so $\lceil 2LT\rceil$ pieces of this length cover $[0,T]$,
-with one solution on each. $\blacksquare$
+最后从 $\boldsymbol\varphi(\delta)$ 出发在 $t=\delta$ 处重新启动。步长
+$1/(2L)$ 不依赖于解所在的位置，因为 $L$ 处处相同，所以 $\lceil 2LT\rceil$ 段这样的长度覆盖 $[0,T]$，
+每段上各有一个解。$\blacksquare$
 
-The theorem asks for a Lipschitz bound and for that bound to hold globally,
-and each requirement rules out a different failure. The fan shows what happens
-without a Lipschitz bound. Without the global bound, the solution can blow up.
-The field $\dot x=x^2$ is smooth, and we can solve it. Since
-$\tfrac{d}{dt}(-1/x)=\dot x/x^2=1$, the quantity $-1/x$ grows at unit rate:
-$-1/x(t)=t-1/x_0$, and so
+定理要求一个 Lipschitz 界，且要求该界全局成立，这两条要求各自排除一种失败情形。没有 Lipschitz 界时出现的是扇形。没有全局界时，解可能爆炸。场 $\dot x=x^2$ 光滑，而且我们能显式求解它。由于
+$\tfrac{d}{dt}(-1/x)=\dot x/x^2=1$，量 $-1/x$ 以单位速率增长：
+$-1/x(t)=t-1/x_0$，于是
 
 $$
 x(t) = \frac{x_0}{1 - x_0 t},
 $$
 
-which from a start $x_0>0$ reaches infinity at the finite time $t=1/x_0$
-(panel (b) of :numref:`fig_mdl-dyn-uniqueness-fan`). The last step of the
-proof shows why the theorem does not cover it. On the interval
-$|x|\le\rho$ the field is Lipschitz with $L=2\rho$, since
-$|x^2-y^2|=|x+y|\,|x-y|$. The restart length $1/(2L)=1/(4\rho)$ therefore
-shrinks as the solution grows, and the restarts can add up to a finite time.
-A field that is Lipschitz only on bounded sets guarantees a solution only
-for a while.
+从起点 $x_0>0$ 出发，它在有限时刻 $t=1/x_0$ 达到无穷
+（:numref:`fig_mdl-dyn-uniqueness-fan` 的面板 (b)）。证明的最后一步恰好说明了定理为何不覆盖它。在区间
+$|x|\le\rho$ 上场是 $L=2\rho$ 的 Lipschitz，因为
+$|x^2-y^2|=|x+y|\,|x-y|$。于是重启步长 $1/(2L)=1/(4\rho)$ 随解的增长而缩短，各次重启的时间可能加起来只有有限的长度。仅在有界集上 Lipschitz 的场只保证解在一段时间内存在。
 
-### The Flow Map
+### 流映射
 :label:`subsec_mdl-ode-flow-map`
 
-A generative model moves a whole cloud of starting points at once, so we now
-fix the field and vary the start. Let us take the simple case first, a field
-that does not change in time; the wind returns at the end of the subsection.
-For an autonomous, globally Lipschitz field, write
+生成式模型一次性移动整团起始点，所以我们现在固定场、改变起点。先取简单情形：一个不随时间变化的场；本小节末尾再回到风。对自治的、全局 Lipschitz 的场，记
 
 $$
 \Phi_t(\mathbf x_0)=\mathbf x(t)
 $$
 
-for the state at time $t$ of the one trajectory started at $\mathbf x_0$.
-This **flow map** $\Phi_t:\mathbb R^d\to\mathbb R^d$ moves all of space
-forward by $t$ along the arrows.
+为从 $\mathbf x_0$ 出发的那条轨迹在时刻 $t$ 的状态。这个**流映射** $\Phi_t:\mathbb R^d\to\mathbb R^d$ 沿着箭头把整个空间向前移动 $t$。
 
-For decay the flow map is $\Phi_t(x)=e^{-t}x$. Flowing for $s$ and then for
-$t$ gives $\Phi_t(\Phi_s(x))=e^{-t}e^{-s}x=e^{-(t+s)}x=\Phi_{t+s}(x)$, and
-$\Phi_{-t}(x)=e^{t}x$ undoes $\Phi_t$. The same law holds for every
-autonomous field:
+对衰减而言，流映射是 $\Phi_t(x)=e^{-t}x$。先流动 $s$ 再流动
+$t$ 给出 $\Phi_t(\Phi_s(x))=e^{-t}e^{-s}x=e^{-(t+s)}x=\Phi_{t+s}(x)$，而
+$\Phi_{-t}(x)=e^{t}x$ 抵消 $\Phi_t$。同样的法则对每一个自治场都成立：
 
 $$
 \Phi_0 = \mathrm{id},
@@ -334,49 +243,28 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-flow-group`
 
-The reason is that the arrows do not change with time: the path
-$\tau\mapsto\mathbf x(s+\tau)$ starts at $\Phi_s(\mathbf x_0)$ and follows
-the same arrows, so by uniqueness it is the trajectory from that point. The
-decay example suggests that the law also holds for negative times. It does,
-because running a field backward is the same theorem applied to a second
-field.
+原因在于箭头不随时间变化：路径
+$\tau\mapsto\mathbf x(s+\tau)$ 从 $\Phi_s(\mathbf x_0)$ 出发且沿着相同的箭头，由唯一性，它就是从那个点出发的轨迹。衰减的例子暗示该法则对负时刻也成立。事实确实如此，因为把场倒着运行，不过是同一个定理应用到另一个场上。
 
-**Corollary (the flow map is a bijection).** *Let $\mathbf f(\mathbf x)$ be
-autonomous and globally Lipschitz. Then $\Phi_t$ exists for every
-$t\in\mathbb R$, and each $\Phi_t$ is a bijection of $\mathbb R^d$ with
-inverse $\Phi_{-t}$. If instead $\mathbf f(\mathbf x,t)$ depends on time and
-satisfies the hypotheses of the theorem, then for every $T>0$ the map that
-carries the state at time $0$ to the state at time $T$ is a bijection of
-$\mathbb R^d$.*
+**推论（流映射是双射）。** *设 $\mathbf f(\mathbf x)$ 自治且全局 Lipschitz。则 $\Phi_t$ 对每个
+$t\in\mathbb R$ 都存在，且每个 $\Phi_t$ 都是 $\mathbb R^d$ 上的双射，
+其逆为 $\Phi_{-t}$。若 $\mathbf f(\mathbf x,t)$ 依赖时间并满足定理的假设，则对每个 $T>0$，把时刻 $0$ 的状态带到时刻 $T$ 的状态的映射是 $\mathbb R^d$ 上的双射。*
 
-**Proof.** The field $\mathbf g(\mathbf y)=-\mathbf f(\mathbf y)$ is Lipschitz
-with the same $L$. A path $\mathbf x(t)$ solves $\dot{\mathbf x}=\mathbf f$ on
-$[-T,0]$ if and only if $\mathbf y(s)=\mathbf x(-s)$ solves
-$\dot{\mathbf y}=\mathbf g$ on $[0,T]$, since
-$\dot{\mathbf y}(s)=-\dot{\mathbf x}(-s)=-\mathbf f(\mathbf y(s))$. The
-theorem applied to $\mathbf g$ gives a unique solution backward in time for
-every start, so $\Phi_t$ is defined for all real $t$. The composition law
-:eqref:`eq_mdl-ode-flow-group`, whose argument did not use the sign of $s$ or
-$t$, then gives
-$\Phi_{-t}\circ\Phi_t=\Phi_t\circ\Phi_{-t}=\Phi_0=\mathrm{id}$.
+**证明。** 场 $\mathbf g(\mathbf y)=-\mathbf f(\mathbf y)$ 以同一个 $L$ 为 Lipschitz 常数。路径 $\mathbf x(t)$ 在
+$[-T,0]$ 上解 $\dot{\mathbf x}=\mathbf f$，当且仅当 $\mathbf y(s)=\mathbf x(-s)$ 在 $[0,T]$ 上解
+$\dot{\mathbf y}=\mathbf g$，因为
+$\dot{\mathbf y}(s)=-\dot{\mathbf x}(-s)=-\mathbf f(\mathbf y(s))$。把定理应用到 $\mathbf g$，即对每个起点给出倒着时间的唯一解，所以 $\Phi_t$ 对所有实数 $t$ 有定义。复合律
+:eqref:`eq_mdl-ode-flow-group`——其论证并未用到 $s$ 或
+$t$ 的符号——于是给出
+$\Phi_{-t}\circ\Phi_t=\Phi_t\circ\Phi_{-t}=\Phi_0=\mathrm{id}$。
 
-The reversal did not need the arrows to stand still. For a field that
-depends on time, play the film backward from time $T$: a path $\mathbf x(t)$
-solves $\dot{\mathbf x}=\mathbf f(\mathbf x,t)$ on $[0,T]$ if and only if
-$\mathbf y(s)=\mathbf x(T-s)$ solves $\dot{\mathbf y}=\mathbf g(\mathbf y,s)$
-with $\mathbf g(\mathbf y,s)=-\mathbf f(\mathbf y,T-s)$. This $\mathbf g$ is
-again continuous in time and Lipschitz with the same $L$, so by the theorem
-exactly one reversed path leaves each point $\mathbf z$. Read forward, it is
-the one trajectory that ends at $\mathbf z$ at time $T$: every end state
-comes from exactly one start. $\blacksquare$
+倒放并不要求箭头静止。对依赖时间的场，从时刻 $T$ 开始倒放影片：路径 $\mathbf x(t)$
+在 $[0,T]$ 上解 $\dot{\mathbf x}=\mathbf f(\mathbf x,t)$，当且仅当
+$\mathbf y(s)=\mathbf x(T-s)$ 解 $\dot{\mathbf y}=\mathbf g(\mathbf y,s)$，
+其中 $\mathbf g(\mathbf y,s)=-\mathbf f(\mathbf y,T-s)$。这个 $\mathbf g$ 仍
+对时间连续且以同一个 $L$ 为 Lipschitz 常数，故由定理，每个点 $\mathbf z$ 恰有一条倒放的路径离开。正着读，它就是在时刻 $T$ 终于 $\mathbf z$ 的唯一一条轨迹：每个终点状态都恰来自一个起点。$\blacksquare$
 
-A field that changes in time loses the law :eqref:`eq_mdl-ode-flow-group`
-in this form only. An hour of wind from noon and an hour from midnight are
-different maps, so the map depends on the starting time as well as on the
-duration. Write $\Phi_{s\to t}(\mathbf x)$ for the state at time $t$ of the
-trajectory that is at $\mathbf x$ at time $s$. Travelling from $s$ to $r$ and
-on from $r$ to $t$ is travelling from $s$ to $t$, by the same uniqueness
-argument as before:
+依赖时间的场只是失去这一形式下的法则 :eqref:`eq_mdl-ode-flow-group`。正午起的一小时风与午夜起的一小时风是不同的映射，所以该映射既依赖于持续时间也依赖于起始时刻。记 $\Phi_{s\to t}(\mathbf x)$ 为在时刻 $s$ 位于 $\mathbf x$ 的那条轨迹在时刻 $t$ 的状态。从 $s$ 到 $r$、再从 $r$ 到 $t$ 的行进，就是从 $s$ 到 $t$ 的行进，论证与前面同样的唯一性论证相同：
 
 $$
 \Phi_{s\to s} = \mathrm{id},
@@ -385,43 +273,28 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-two-time-flow`
 
-The three times may come in any order, so $\Phi_{t\to s}$ inverts
-$\Phi_{s\to t}$. For an autonomous field $\Phi_{s\to t}=\Phi_{t-s}$, and
-:eqref:`eq_mdl-ode-two-time-flow` is the old law. We keep the symbol $\Phi_t$
-for a field that depends on time, as short for $\Phi_{0\to t}$. The
-two-time law is not a formality: the few-step samplers of
-:numref:`sec_diffusion-few-step` train a network to imitate
-$\Phi_{s\to t}$ itself, and some of them take the law as their training
-signal: two short jumps of the network must make its long one.
+三个时刻的先后次序任意，所以 $\Phi_{t\to s}$ 是
+$\Phi_{s\to t}$ 的逆。对自治场 $\Phi_{s\to t}=\Phi_{t-s}$，且
+:eqref:`eq_mdl-ode-two-time-flow` 就是旧的法则。对依赖时间的场我们仍保留记号 $\Phi_t$，作为 $\Phi_{0\to t}$ 的简写。双时间法则并非形式主义：
+:numref:`sec_diffusion-few-step` 的少步采样器训练一个网络去模仿
+$\Phi_{s\to t}$ 本身，其中一些还把该法则当作训练信号：网络的两小跳必须合成它的那一大跳。
 
-One consequence is that two different trajectories are never at the same
-point at the same time: run backward from such a meeting, the theorem allows
-only one path. For a Lipschitz wind this answers the first three questions of
-the opening. The balloon's path is determined, two balloons released together
-stay together, and playing the weather map backward shows where they were an
-hour ago.
+一个推论是：两条不同的轨迹从不在同一时刻位于同一点——从这样的相遇处倒着运行，定理只允许一条路径。对 Lipschitz 的风而言，这回答了开头的三个问题。气球的路径是确定的，同时放出的两只气球始终在一起，而把天气图倒放就能看出它们一小时前在哪里。
 
-An invertible map from noise to data whose inverse can be computed is what a
-generative flow needs, and the fields of many neural networks qualify. A
-field built from linear maps and Lipschitz activations, such as
-$\mathbf f(\mathbf x)=\mathbf W_2\tanh(\mathbf W_1\mathbf x+\mathbf b_1)+\mathbf b_2$,
-is globally Lipschitz, with $L$ at most the product of the weight norms and
-the activations' constants ($\|\mathbf W_2\|\,\|\mathbf W_1\|$ here). The
-model of :numref:`sec_mdl-neural-odes-cnf`, whose field may also depend on
-time, is therefore well-posed, and by the corollary its map from input to
-output is a bijection.
+一个从噪声到数据、且逆可计算的可逆映射，正是生成式流所需要的，而许多神经网络构成的场都符合条件。由线性映射和 Lipschitz 激活构成的场，例如
+$\mathbf f(\mathbf x)=\mathbf W_2\tanh(\mathbf W_1\mathbf x+\mathbf b_1)+\mathbf b_2$，
+是全局 Lipschitz 的，$L$ 至多为权重范数与激活常数之积（此处为
+$\|\mathbf W_2\|\,\|\mathbf W_1\|$）。因此
+:numref:`sec_mdl-neural-odes-cnf` 的模型——其场也可以依赖时间——是适定的，且由推论，其从输入到输出的映射是双射。
 
-## Linear ODEs and Stability
+## 线性 ODE 与稳定性
 :label:`sec_mdl-linear-odes-stability`
 
-The last question of the opening, where the motion ends up, has a complete
-answer for one family. Linear fields can be solved in closed form, and they
-describe most other fields near a point where the field vanishes.
+开头最后一个问题——运动最终去向何方——对一个家族有完整的答案。线性场可以闭式求解，而且它们在场地消失的点的附近描述了大多数其他的场。
 
-### The Matrix Exponential
+### 矩阵指数
 
-The scalar equation $\dot x=ax$ is solved by $x(t)=e^{at}x_0$. For a linear
-system
+标量方程 $\dot x=ax$ 由 $x(t)=e^{at}x_0$ 求解。对线性系统
 
 $$
 \dot{\mathbf{x}} = \mathbf A\mathbf{x},
@@ -430,9 +303,7 @@ $$
 \qquad \mathbf A \in \mathbb{R}^{d \times d},
 $$
 
-we look for the same form with a matrix in the exponent. For any square
-matrix $\mathbf C$, define the **matrix exponential** by the power series that
-defines $e^z$:
+我们寻找指数中带矩阵的同一形式。对任何方阵 $\mathbf C$，用定义 $e^z$ 的幂级数定义**矩阵指数**：
 
 $$
 e^{\mathbf C} = \sum_{k=0}^{\infty} \frac{\mathbf C^k}{k!}
@@ -440,19 +311,16 @@ e^{\mathbf C} = \sum_{k=0}^{\infty} \frac{\mathbf C^k}{k!}
 $$
 :eqlabel:`eq_mdl-ode-matrix-exp-series`
 
-The series converges for every matrix. Stretching by one matrix and then by
-another stretches by at most the product of the two factors,
-$\|\mathbf C\mathbf D\|\le\|\mathbf C\|\,\|\mathbf D\|$, so
-$\|\mathbf C^k\| \le \|\mathbf C\|^k$, and term by term the series is
-dominated by the scalar series for $e^{\|\mathbf C\|}$, which converges.
+该级数对每个矩阵都收敛。先被一个矩阵拉伸再被另一个拉伸，至多被两个因子之积拉伸，
+$\|\mathbf C\mathbf D\|\le\|\mathbf C\|\,\|\mathbf D\|$，于是
+$\|\mathbf C^k\| \le \|\mathbf C\|^k$，逐项地，该级数被收敛的标量级数 $e^{\|\mathbf C\|}$ 所控制。
 
-**Proposition (the matrix exponential solves linear ODEs).**
-*$\mathbf{x}(t) = e^{\mathbf At}\mathbf{x}_0$ is the unique solution of
-$\dot{\mathbf{x}} = \mathbf A\mathbf{x}$, $\mathbf{x}(0) = \mathbf{x}_0$.*
+**命题（矩阵指数解线性 ODE）。**
+*$\mathbf{x}(t) = e^{\mathbf At}\mathbf{x}_0$ 是
+$\dot{\mathbf{x}} = \mathbf A\mathbf{x}$、$\mathbf{x}(0) = \mathbf{x}_0$ 的唯一解。*
 
-**Proof.** Differentiate the series :eqref:`eq_mdl-ode-matrix-exp-series` with
-$\mathbf C = \mathbf At$ term by term (legitimate: on any bounded $t$-interval
-the differentiated series still converges uniformly, by the same domination):
+**证明。** 将级数 :eqref:`eq_mdl-ode-matrix-exp-series` 在
+$\mathbf C = \mathbf At$ 处逐项求导（合法：在任何有界的 $t$ 区间上，求导后的级数由同样的控制仍然一致收敛）：
 
 $$
 \frac{d}{dt} e^{\mathbf At}
@@ -461,24 +329,23 @@ $$
 = \mathbf A\, e^{\mathbf At}.
 $$
 
-So $\mathbf{x}(t) = e^{\mathbf At}\mathbf{x}_0$ satisfies the ODE, and at
-$t = 0$ the series collapses to $\mathbf I$, so $\mathbf{x}(0) = \mathbf{x}_0$.
-Uniqueness is Picard--Lindelöf: the field $\mathbf{x} \mapsto \mathbf A\mathbf{x}$
-is Lipschitz with $L = \|\mathbf A\|$. $\blacksquare$
+所以 $\mathbf{x}(t) = e^{\mathbf At}\mathbf{x}_0$ 满足 ODE，而在
+$t = 0$ 处级数坍缩为 $\mathbf I$，故 $\mathbf{x}(0) = \mathbf{x}_0$。
+唯一性来自 Picard--Lindelöf：场 $\mathbf{x} \mapsto \mathbf A\mathbf{x}$
+是 $L = \|\mathbf A\|$ 的 Lipschitz。$\blacksquare$
 
-An infinite series of matrix powers is not yet a formula we can read. The
-eigendecomposition turns it into $d$ scalar exponentials. Recall from
-:numref:`sec_mdl-eigendecompositions` that if $\mathbf A$ has $d$
-independent eigenvectors $\mathbf v_j$,
-$\mathbf A\mathbf v_j=\lambda_j\mathbf v_j$, then with
-$\mathbf V=(\mathbf v_1,\ldots,\mathbf v_d)$ and
-$\boldsymbol\Lambda=\mathrm{diag}(\lambda_1,\ldots,\lambda_d)$ we have
-$\mathbf A=\mathbf V\boldsymbol\Lambda\mathbf V^{-1}$.
+矩阵幂构成的无穷级数还不是一个我们能读懂的公式。特征分解把它变成 $d$ 个标量指数。回顾
+:numref:`sec_mdl-eigendecompositions`：若 $\mathbf A$ 有 $d$
+个独立特征向量 $\mathbf v_j$，
+$\mathbf A\mathbf v_j=\lambda_j\mathbf v_j$，则令
+$\mathbf V=(\mathbf v_1,\ldots,\mathbf v_d)$、
+$\boldsymbol\Lambda=\mathrm{diag}(\lambda_1,\ldots,\lambda_d)$，有
+$\mathbf A=\mathbf V\boldsymbol\Lambda\mathbf V^{-1}$。
 
-Powers then telescope,
-$(\mathbf At)^k = \mathbf V (\boldsymbol\Lambda t)^k \mathbf V^{-1}$, because
-each adjacent $\mathbf V^{-1} \mathbf V$ cancels, and summing the series
-:eqref:`eq_mdl-ode-matrix-exp-series` gives
+于是幂发生伸缩求和（telescoping），
+$(\mathbf At)^k = \mathbf V (\boldsymbol\Lambda t)^k \mathbf V^{-1}$，因为
+每个相邻的 $\mathbf V^{-1} \mathbf V$ 相消，而把级数
+:eqref:`eq_mdl-ode-matrix-exp-series` 求和给出
 
 $$
 e^{\mathbf At} = \mathbf V e^{\boldsymbol\Lambda t} \mathbf V^{-1},
@@ -487,30 +354,26 @@ e^{\boldsymbol\Lambda t} = \mathrm{diag}\!\left(e^{\lambda_1 t}, \ldots, e^{\lam
 $$
 :eqlabel:`eq_mdl-ode-matrix-exp-eig`
 
-The eigenvalue section quoted this formula and left its development to us.
-It says that the system decouples. Expand the start in the eigenbasis,
-$\mathbf{x}_0 = \sum_j c_j \mathbf{v}_j$; then
+特征值一节引用了这个公式并把它的推导留给我们。它说的是系统解耦了。把起点在特征基下展开，
+$\mathbf{x}_0 = \sum_j c_j \mathbf{v}_j$；则
 
 $$
 \mathbf{x}(t) = \sum_{j=1}^{d} c_j\, e^{\lambda_j t}\, \mathbf{v}_j .
 $$
 
-Along each eigendirection the system is the scalar equation
-$\dot{x} = \lambda_j x$, evolving independently of the others.
-Each term $c_je^{\lambda_jt}\mathbf v_j$ is called a **mode** of the system.
+沿每个特征方向，系统都是标量方程
+$\dot{x} = \lambda_j x$，独立于其余方向演化。
+每一项 $c_je^{\lambda_jt}\mathbf v_j$ 被称为系统的一个**模态（mode）**。
 
-For the spiral we can do better than the general formula. Its matrix is a
-sum, $\mathbf A=-\tfrac12\mathbf I+\mathbf K$, and we would like to split
-the exponential as $e^{p+q}=e^pe^q$ splits for numbers. For matrices the rule
-$e^{\mathbf P+\mathbf Q}=e^{\mathbf P}e^{\mathbf Q}$ holds when
-$\mathbf P\mathbf Q=\mathbf Q\mathbf P$, since then
-$(\mathbf P+\mathbf Q)^k$ expands by the binomial theorem as it does for
-numbers. The identity commutes with every matrix, so
-$e^{\mathbf At}=e^{-t/2}e^{\mathbf Kt}$. Because $\mathbf K^2=-\mathbf I$,
-the powers of $\mathbf K$ cycle through
-$\mathbf I,\mathbf K,-\mathbf I,-\mathbf K$, and the series for
-$e^{\mathbf Kt}$ splits into even and odd terms, the series of $\cos t$ and
-$\sin t$:
+对螺旋我们可以比一般公式做得更好。它的矩阵是一个和式，$\mathbf A=-\tfrac12\mathbf I+\mathbf K$，我们想把指数按 $e^{p+q}=e^pe^q$ 对数成立的方
+式拆开。对矩阵，规则
+$e^{\mathbf P+\mathbf Q}=e^{\mathbf P}e^{\mathbf Q}$ 在
+$\mathbf P\mathbf Q=\mathbf Q\mathbf P$ 时成立，因为此时
+$(\mathbf P+\mathbf Q)^k$ 象对数那样按二项式定理展开。单位矩阵与每个矩阵交换，所以
+$e^{\mathbf At}=e^{-t/2}e^{\mathbf Kt}$。由于 $\mathbf K^2=-\mathbf I$，
+$\mathbf K$ 的幂在
+$\mathbf I,\mathbf K,-\mathbf I,-\mathbf K$ 中循环，$e^{\mathbf Kt}$ 的级数分成偶部与奇部，即 $\cos t$ 与
+$\sin t$ 的级数：
 
 $$
 e^{\mathbf At}
@@ -518,26 +381,22 @@ e^{\mathbf At}
 =e^{-t/2}\begin{pmatrix}\cos t&-\sin t\\\sin t&\cos t\end{pmatrix}.
 $$
 
-The flow shrinks by $e^{-t/2}$ and turns by $t$ radians, as we found from the
-field itself. From $\mathbf x_0=(2,0)$ at $t=2$ the state is
-$e^{-1}(2\cos2,\,2\sin2)=(-0.306,\,0.669)$, with length $2e^{-1}=0.736$. For this $\mathbf A$ the eigenvectors and eigenvalues
-$-0.5\pm\mathrm i$ are complex, but the product
-$\mathbf Ve^{\boldsymbol\Lambda t}\mathbf V^{-1}$ is real.
+流以 $e^{-t/2}$ 收缩并转动 $t$ 弧度，正如我们从场本身得出的。从 $\mathbf x_0=(2,0)$ 出发在 $t=2$ 时状态为
+$e^{-1}(2\cos2,\,2\sin2)=(-0.306,\,0.669)$，长度为 $2e^{-1}=0.736$。对这个 $\mathbf A$，特征向量与特征值
+$-0.5\pm\mathrm i$ 是复的，但乘积
+$\mathbf Ve^{\boldsymbol\Lambda t}\mathbf V^{-1}$ 是实的。
 
-A word of caution: when the two matrices do not commute, the split fails.
-For $\mathbf P=\left(\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right)$ and
-$\mathbf Q=\mathbf P^\top$, which both square to zero,
-$e^{\mathbf P}e^{\mathbf Q}=(\mathbf I+\mathbf P)(\mathbf I+\mathbf Q)
-=\left(\begin{smallmatrix}2&1\\1&1\end{smallmatrix}\right)$,
-whereas $e^{\mathbf P+\mathbf Q}$ has $\cosh1\approx1.54$ in both diagonal
-entries.
+一个提醒：当两个矩阵不交换时，拆分会失败。取
+$\mathbf P=\left(\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right)$ 与
+$\mathbf Q=\mathbf P^\top$，二者平方皆为
+零，则 $e^{\mathbf P}e^{\mathbf Q}=(\mathbf I+\mathbf P)(\mathbf I+\mathbf Q)
+=\left(\begin{smallmatrix}2&1\\1&1\end{smallmatrix}\right)$，
+而 $e^{\mathbf P+\mathbf Q}$ 的两个对角元都是 $\cosh1\approx1.54$。
 
-There is a third route to $e^{\mathbf At}$, which needs neither a series nor
-eigenvectors: the compound-interest limit $(\mathbf I+t\mathbf A/n)^n$ as
-$n\to\infty$. Each factor moves the state along the field for the short time
-$t/n$. How fast does the limit arrive? In the eigenbasis the product is
-$\mathbf V\,\mathrm{diag}\bigl((1+\lambda_jt/n)^n\bigr)\mathbf V^{-1}$, so
-it is enough to ask one eigenvalue. Since $\log(1+z)=z-z^2/2+\cdots$,
+通向 $e^{\mathbf At}$ 还有第三条路，它既不需要级数也不需要特征向量：复合利息极限 $(\mathbf I+t\mathbf A/n)^n$（$n\to\infty$）。每个因子把状态沿场移动短暂时间
+$t/n$。这个极限多快到达？在特征基下乘积是
+$\mathbf V\,\mathrm{diag}\bigl((1+\lambda_jt/n)^n\bigr)\mathbf V^{-1}$，所以
+只需问单个特征值。由于 $\log(1+z)=z-z^2/2+\cdots$，
 
 $$
 \left(1+\frac{\lambda t}{n}\right)^{n}
@@ -545,12 +404,11 @@ $$
 \approx e^{\lambda t}\left(1-\frac{(\lambda t)^2}{2n}\right),
 $$
 
-so each $(1+\lambda_jt/n)^n$ tends to $e^{\lambda_jt}$ and misses it by the
-fraction $|\lambda_jt|^2/(2n)$ of its size. For the spiral at $t=2$ this
-fraction is $2.5/n$ for both eigenvalues, and $|e^{\lambda t}|=e^{-1}$, which
-predicts an error of about $0.9/n$. The cell computes $e^{\mathbf At}$ from
-the eigendecomposition and compares the compounding with it at three values
-of $n$.
+所以每个 $(1+\lambda_jt/n)^n$ 趋于 $e^{\lambda_jt}$，偏差是其大小的
+$|\lambda_jt|^2/(2n)$ 的比例。对 $t=2$ 的螺旋，两个特征值的这一比例都是
+$2.5/n$，且 $|e^{\lambda t}|=e^{-1}$，
+预测误差约为 $0.9/n$。该代码单元从特征分解计算 $e^{\mathbf At}$，并在三个
+$n$ 值上把复合与它比较。
 
 ```{.python .input #odes-solvers-matrix-exponential}
 A = np.array([[-0.5, -1.0], [1.0, -0.5]])      # spiral: eigenvalues -0.5 +- i
@@ -565,39 +423,29 @@ for n in [2 ** 10, 2 ** 16, 2 ** 24]:          # compounding (I + tA/n)^n
     print(f'n = 2^{int(np.log2(n))}: error {err:.1e}, n * error = {n * err:.2f}')
 ```
 
-The state $(-0.3062,\,0.6690)$ and its length $0.735759$ agree with the
-values computed by hand. The compounding converges at the predicted rate and
-no faster: the largest entry of its error, multiplied by $n$, stays at
-$0.90$ from $n=2^{10}$ to $n=2^{24}$. This is compound interest with a matrix
-interest rate. It defines the exponential well and computes it badly. After
-nearly seventeen million compounding periods the error is still
-$5\times10^{-8}$.
+状态 $(-0.3062,\,0.6690)$ 及其长度 $0.735759$ 与手算的值一致。复合收敛于预测的速率，且不会更快：其误差的最大分量乘以 $n$ 后，从 $n=2^{10}$ 到 $n=2^{24}$ 都停在
+$0.90$。这是利率为矩阵的复合利息。它很好地定义了指数，却算得很糟。复利近一千七百万期之后，误差仍有
+$5\times10^{-8}$。
 
-### Stability from Eigenvalues
+### 由特征值看稳定性
 
-The decoupled form tells us at a glance whether a linear system settles down.
-Write each eigenvalue as $\lambda_j = a_j + \mathrm i\, b_j$. Its mode has
-magnitude $|e^{\lambda_j t}| = e^{a_j t}$, since
-$e^{\mathrm i b_jt}=\cos b_jt+\mathrm i\sin b_jt$ has modulus one. The real
-part sets growth or decay; the imaginary part sets rotation. For a
-diagonalizable $\mathbf A$ this gives the following classification.
+解耦的形式让我们一眼看出线性系统是否安定下来。把每个特征值写成 $\lambda_j = a_j + \mathrm i\, b_j$。它的模态的幅度为
+$|e^{\lambda_j t}| = e^{a_j t}$，因为
+$e^{\mathrm i b_jt}=\cos b_jt+\mathrm i\sin b_jt$ 的模为一。实部决定增长或衰减；虚部决定旋转。对可对角化的 $\mathbf A$，这给出如下分类。
 
-* If $\operatorname{Re}\lambda_j < 0$ for all $j$, every mode decays, and
-  $\mathbf{x}(t) \to \mathbf{0}$ from every start: the origin is
-  **asymptotically stable**. The slowest mode sets the decay rate
-  $-\max_j \operatorname{Re}\lambda_j$.
-* If $\operatorname{Re}\lambda_j > 0$ for some $j$, that mode grows
-  exponentially, and every start with a component along $\mathbf v_j$
-  escapes: the origin is **unstable**.
-* In between, a mode with $\operatorname{Re}\lambda_j=0$ neither grows nor
-  decays. It stands still or circles forever, as the rotation did.
+* 若对所有 $j$ 有 $\operatorname{Re}\lambda_j < 0$，则每个模态都衰减，
+  且从任何起点都有 $\mathbf{x}(t) \to \mathbf{0}$：原点是
+  **渐近稳定的**。最慢的模态定出衰减率
+  $-\max_j \operatorname{Re}\lambda_j$。
+* 若对某个 $j$ 有 $\operatorname{Re}\lambda_j > 0$，则该模态指数增长，
+  任何沿 $\mathbf v_j$ 有分量的起点都会逃逸：原点是
+  **不稳定的**。
+* 介于两者之间，$\operatorname{Re}\lambda_j=0$ 的模态既不增长也不
+  衰减。它或静止，或永远转圈，正如旋转那样。
 
-A complex pair $a\pm\mathrm ib$ is the spiral with general rates: a rotation
-at angular speed $b$ that decays or grows with the sign of $a$. To see this,
-write the eigenvector of $\lambda=a+\mathrm ib$ as
-$\mathbf v=\mathbf p+\mathrm i\mathbf q$ with real $\mathbf p,\mathbf q$
-(independent, since $b\ne0$). The real and imaginary parts of
-$\mathbf A\mathbf v=(a+\mathrm ib)\mathbf v$ are
+复对 $a\pm\mathrm ib$ 是带一般速率的螺旋：角速度为 $b$ 的旋转，按 $a$ 的符号衰减或增长。为看清这一点，把 $\lambda=a+\mathrm ib$ 的特征向量写成
+$\mathbf v=\mathbf p+\mathrm i\mathbf q$，其中 $\mathbf p,\mathbf q$ 为实向量
+（二者独立，因为 $b\ne0$）。$\mathbf A\mathbf v=(a+\mathrm ib)\mathbf v$ 的实部与虚部是
 
 $$
 \mathbf A\mathbf p=a\mathbf p-b\mathbf q,
@@ -605,66 +453,45 @@ $$
 \mathbf A\mathbf q=b\mathbf p+a\mathbf q .
 $$
 
-So $\mathbf A$ maps the plane of $\mathbf p$ and $\mathbf q$ to itself, and
-in the basis $(\mathbf q,\mathbf p)$ it is the matrix
-$a\mathbf I+b\mathbf K$. The computation for the spiral then gives
+所以 $\mathbf A$ 把 $\mathbf p$ 与 $\mathbf q$ 张成的平面映到自身，而在基 $(\mathbf q,\mathbf p)$ 下它是矩阵
+$a\mathbf I+b\mathbf K$。对螺旋的计算于是给出
 
 $$
 e^{(a\mathbf I+b\mathbf K)t}=e^{at}\left(\cos bt\,\mathbf I+\sin bt\,\mathbf K\right):
 $$
 
-scaling by $e^{at}$ composed with rotation by the angle $bt$. The same block,
-iterated in discrete time instead of flowed, appears in
-:numref:`subsec_mdl-complex-rotation`.
+即以 $e^{at}$ 的缩放复合以角度 $bt$ 的旋转。同一个块在离散时间中迭代（而非流动）的情形出现在
+:numref:`subsec_mdl-complex-rotation`。
 
-In two dimensions this leaves six pictures, and
-:numref:`fig_mdl-dyn-phase-portraits` draws one field of each kind. With
-real eigenvalues the origin is a **stable node** (both negative), an
-**unstable node** (both positive) or a **saddle** (one of each sign). With a
-complex pair it is a **stable spiral**, an **unstable spiral** or, when the
-real part is zero, a **center**. (A zero eigenvalue is left out: it gives a
-whole line of points at rest.) The stable spiral is our running example.
+在二维情形，剩下六种图景，:numref:`fig_mdl-dyn-phase-portraits` 为每种画了一个场。特征值为实数时，原点是**稳定结点**（两个皆负）、**不稳定结点**（两个皆正）或**鞍点**（一正一负）。特征值为复对时，它是**稳定螺旋**、**不稳定螺旋**，或在实部为零时是**中心**。（零特征值被略去：它给出一条整线的静止点。）稳定螺旋就是我们的贯穿示例。
 
-![Six planar linear systems. Top row, real eigenvalues: a stable node (both negative), an unstable node (both positive) and a saddle (opposite signs), with the eigendirections dashed; trajectories enter or leave along them. Bottom row, a complex pair $a\pm\mathrm{i}b$: a stable spiral ($a<0$), an unstable spiral ($a>0$) and a center ($a=0$, closed orbits).](../img/mdl-dyn-phase-portraits.svg)
+![六个平面线性系统。上排，实特征值：稳定结点（两个皆负）、不稳定结点（两个皆正）与鞍点（异号），特征方向用虚线画出；轨迹沿它们进入或离开。下排，复对 $a\pm\mathrm{i}b$：稳定螺旋（$a<0$）、不稳定螺旋（$a>0$）与中心（$a=0$，闭轨道）。](../img/mdl-dyn-phase-portraits.svg)
 :label:`fig_mdl-dyn-phase-portraits`
 
-In training we meet the top row most often. Gradient descent in continuous
-time on a quadratic loss $\tfrac12\mathbf x^\top\mathbf H\mathbf x$ is the
-linear field $\dot{\mathbf x}=-\mathbf H\mathbf x$, and a symmetric
-$\mathbf H$ has real eigenvalues, so such a loss produces only nodes and
-saddles. Rotation needs a field that is not a gradient, such as the two
-players of the smallest GAN, who circle their equilibrium in a center
-(:numref:`sec_gan_convergence`).
+在训练中我们最常遇到上排。二次损失 $\tfrac12\mathbf x^\top\mathbf H\mathbf x$ 上连续时间的梯度下降是线性场 $\dot{\mathbf x}=-\mathbf H\mathbf x$，而对称的
+$\mathbf H$ 有实特征值，所以这样的损失只产生结点与鞍点。旋转需要一个不是梯度的场，例如最小 GAN 的两个玩家——它们绕着平衡位置在一个中心里转圈
+（:numref:`sec_gan_convergence`）。
 
-When $\mathbf A$ has too few eigenvectors to be diagonalized, the modes
-acquire polynomial factors $t^ke^{\lambda t}$. They change the verdict only
-for eigenvalues on the imaginary axis, and Exercise
-:exref:`ex_mdl-odes-solvers-repeated-eigenvalue` works out the smallest case.
+当 $\mathbf A$ 的特征向量太少而无法对角化时，各模态获得多项式因子 $t^ke^{\lambda t}$。它只对虚轴上的特征值改变结论，且习题
+:exref:`ex_mdl-odes-solvers-repeated-eigenvalue` 处理了最小的情形。
 
-### Linear Systems with an Input
+### 带输入的线性系统
 :label:`subsec_mdl-ode-driven-linear`
 
-So far nothing pushed the system from outside. The state of a state space
-model that reads a sequence (:numref:`sec_ssm`) obeys a linear equation with
-an input $\mathbf u(t)$, which enters the state through a matrix $\mathbf B$:
+到目前为止没有任何东西从外部推动系统。读取序列的状态空间模型（:numref:`sec_ssm`）的状态服从一个带输入 $\mathbf u(t)$ 的线性方程，输入经由矩阵 $\mathbf B$ 进入状态：
 
 $$
 \dot{\mathbf x}=\mathbf A\mathbf x+\mathbf B\mathbf u(t),
 \qquad \mathbf x(0)=\mathbf x_0 .
 $$
 
-The matrix exponential solves this equation as well, and one observation
-finds the solution. Without the input, the quantity
-$e^{-\mathbf At}\mathbf x(t)$ stands still at $\mathbf x_0$: it is the state
-carried back to time $0$ along the free motion. With the input it can move
-only as fast as the input pushes it. Indeed, since
-$\tfrac{d}{dt}e^{-\mathbf At}=-e^{-\mathbf At}\mathbf A$, the product rule
-gives
+矩阵指数同样解这个方程，而一个巧妙的观察即可找出解来。没有输入时，量
+$e^{-\mathbf At}\mathbf x(t)$ 在 $\mathbf x_0$ 处静止不动：它是沿自由运动被带回时刻 $0$ 的状态。有输入时，它只能以输入推动它的速度移动。的确，由于
+$\tfrac{d}{dt}e^{-\mathbf At}=-e^{-\mathbf At}\mathbf A$，乘积法则给出
 $\tfrac{d}{dt}\bigl(e^{-\mathbf At}\mathbf x\bigr)
 =e^{-\mathbf At}(\dot{\mathbf x}-\mathbf A\mathbf x)
-=e^{-\mathbf At}\mathbf B\mathbf u$,
-and the right-hand side no longer contains $\mathbf x$. Integrating from $0$
-to $t$ and multiplying by $e^{\mathbf At}$ yields
+=e^{-\mathbf At}\mathbf B\mathbf u$，
+右边不再含 $\mathbf x$。从 $0$ 到 $t$ 积分并乘以 $e^{\mathbf At}$，得到
 
 $$
 \mathbf x(t)=e^{\mathbf At}\mathbf x_0
@@ -672,21 +499,14 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-variation-of-constants`
 
-This is the **variation of constants** formula, so called because the
-constant $\mathbf x_0$ of the free solution $e^{\mathbf At}\mathbf x_0$ has
-been allowed to vary in time. The state is the decayed start plus every past
-input, each decayed for the time since it arrived.
+这就是**常数变易（variation of constants）**公式，得名于自由解 $e^{\mathbf At}\mathbf x_0$ 中的常数
+$\mathbf x_0$ 被允许随时间变易。状态是衰减后的起点加上过去的每一次输入，每次输入按其抵达至今的时间衰减。
 
-A sequence model receives its input one sample per step, not at every
-instant. So cut time into steps of length $h$, with grid times $t_n=nh$ and
-grid states $\mathbf x_n=\mathbf x(t_n)$, and suppose that the input is constant during
-each step, $\mathbf u(s)=\mathbf u_n$ for $s\in[t_n,t_n+h)$. This is called
-a *zero-order hold*. Apply :eqref:`eq_mdl-ode-variation-of-constants` to one
-step, which starts from $\mathbf x_n$ at time $t_n$. The constant
-$\mathbf u_n$ comes out of the integral, and with $\tau=t_{n+1}-s$ what
-remains is $\int_0^he^{\mathbf A\tau}d\tau$, the same matrix for every
-step. The grid states therefore obey a linear recurrence, without any
-approximation:
+序列模型每步接收一个样本，而非每个瞬间都接收。于是把时间切成长度为 $h$ 的步，网格时刻 $t_n=nh$，网格状态 $\mathbf x_n=\mathbf x(t_n)$，并假设输入在每步内为常数，即 $\mathbf u(s)=\mathbf u_n$ 对 $s\in[t_n,t_n+h)$。这称为
+*零阶保持（zero-order hold）*。把 :eqref:`eq_mdl-ode-variation-of-constants` 应用于从时刻 $t_n$ 的
+$\mathbf x_n$ 出发的一步。常数
+$\mathbf u_n$ 提出积分之外，令 $\tau=t_{n+1}-s$ 后剩下的
+是 $\int_0^he^{\mathbf A\tau}d\tau$，每步都是同一个矩阵。因此网格状态服从一个线性递推，没有任何近似：
 
 $$
 \mathbf x_{n+1}=\bar{\mathbf A}\,\mathbf x_n+\bar{\mathbf B}\,\mathbf u_n,
@@ -698,30 +518,19 @@ $$
 $$
 :eqlabel:`eq_mdl-ode-zoh`
 
-where the last form needs $\mathbf A$ to be invertible. In one dimension
-these are $\bar a=e^{h\lambda}$ and $\bar b=(e^{h\lambda}-1)\,b/\lambda$, the
-coefficients on which the state space models of :numref:`subsec_zoh` are
-built (there the step is $\Delta$ and the state is $h$).
+其中最后一种形式需要 $\mathbf A$ 可逆。在一维情形，它们是 $\bar a=e^{h\lambda}$ 与 $\bar b=(e^{h\lambda}-1)\,b/\lambda$，
+:numref:`subsec_zoh` 的状态空间模型正是建立在这些系数之上（在那里步长是 $\Delta$，状态是 $h$）。
 
-The point to remember is that
-$|e^{h\lambda}|=e^{h\operatorname{Re}\lambda}<1$ for every step $h>0$
-whenever $\operatorname{Re}\lambda<0$: the exact recurrence is stable
-whenever the equation is. Compare the factor $1+h\lambda$ of one compounding
-period, which follows the field for a time $h$ without looking again. On
-$\dot x=-50x$ with $h=0.05$ the exact factor is $e^{-2.5}=0.08$, while
-$1+h\lambda=-1.5$ flips the sign of the state and enlarges it. Stepping along
-the field in this way is Euler's method, and
-:numref:`sec_mdl-euler-runge-kutta` shows what the factor $-1.5$ does to a
-training run.
+要记住的要点是：只要 $\operatorname{Re}\lambda<0$，对每个步长 $h>0$ 都有
+$|e^{h\lambda}|=e^{h\operatorname{Re}\lambda}<1$：方程稳定时，精确递推也稳定。对照单个复合周期的因子 $1+h\lambda$——它沿场走了一段时间 $h$，中途不再回看。在
+$\dot x=-50x$ 与 $h=0.05$ 上，精确因子是 $e^{-2.5}=0.08$，而
+$1+h\lambda=-1.5$ 翻转状态的符号并将其放大。这样沿场迈步就是 Euler 方法，
+:numref:`sec_mdl-euler-runge-kutta` 展示了因子 $-1.5$ 会给训练运行带来什么。
 
-The recurrence is exact only while the input is constant over each step, and
-a sequence model reads samples of a signal that moves between them. What
-does the hold cost then? The cell runs the scalar recurrence on
-$\dot x=\lambda x+\sin t$ from $x(0)=1$ to $T=2$, with the input held at its
-value at the start of each step, and compares the result with the closed-form
-solution. It does so for a slow rate $\lambda=-1$ and a fast one
-$\lambda=-50$, and prints $1+h\lambda$ beside the exact factor
-$e^{h\lambda}$.
+只有当输入在每步内为常数时递推才是精确的，而序列模型读取的是在步间移动的信号的样本。那么保持的代价是什么？该代码单元在
+$\dot x=\lambda x+\sin t$ 上从 $x(0)=1$ 运行递推到 $T=2$，输入在每个步内保持为其起始时刻的值，并把结果与闭式解比较。它对慢速率 $\lambda=-1$ 和快速率
+$\lambda=-50$ 各做一遍，并把 $1+h\lambda$ 与精确因子
+$e^{h\lambda}$ 一并打印。
 
 ```{.python .input #mdl-odes-zero-order-hold}
 def zoh(lam, h, u, x0=1.0, T=2.0):
@@ -746,70 +555,52 @@ for lam in [-1.0, -50.0]:
               f' {1 + h * lam:10.2f} {err:11.1e}')
 ```
 
-The recurrence itself approximates nothing, so the only error is that of
-the hold, which pretends that the sine stands still during each step. It
-shrinks about in proportion to the step: for $\lambda=-1$ it is $0.068$,
-$0.0097$ and $0.0018$ at $h=0.5$, $0.1$ and $0.02$. The row to study is
-$\lambda=-50$ with $h=0.5$, a step twenty-five times longer than the time
-$1/|\lambda|$ in which the state forgets. There the exact factor is
-$1.4\times10^{-11}$ and the error is $0.0016$, where the factor
-$1+h\lambda=-24$ would have blown the state up. The models of
-:numref:`subsec_zoh` rest on this fact. As long as the rates stay negative,
-no step size that training might choose makes the recurrence grow.
+递推本身没有任何近似，所以唯一的误差来自保持——它假装正弦在每个步内静止不动。该误差大致与步长成比例地缩小：对 $\lambda=-1$，在 $h=0.5$、$0.1$、$0.02$ 时误差分别为 $0.068$、
+$0.0097$ 与 $0.0018$。值得研究的一行是 $\lambda=-50$、$h=0.5$——步长是状态遗忘所需时间
+$1/|\lambda|$ 的二十五倍。那里精确因子是
+$1.4\times10^{-11}$，误差是 $0.0016$，而因子
+$1+h\lambda=-24$ 本会令状态爆炸。
+:numref:`subsec_zoh` 的模型正依赖于此事实。只要速率保持为负，训练所选的任何步长都不会令递推增长。
 
-### Transient Growth
+### 瞬态增长
 :label:`subsec_mdl-ode-transient-growth`
 
-One caveat to the verdict by eigenvalues is still owed. When every mode
-decays, the state goes to zero, but its length $\|\mathbf x(t)\|$ need not
-decrease on the way. A triangular matrix shows it:
+按特征值下的结论还欠一条警告。当每个模态都衰减时，状态趋于零，但它的长度 $\|\mathbf x(t)\|$ 在途中未必要单调下降。一个三角矩阵可以说明这一点：
 
 $$
 \dot{\mathbf x}=\begin{pmatrix}-1&10\\0&-2\end{pmatrix}\mathbf x,
 \qquad \mathbf x_0=(0,1),
 $$
 
-with eigenvalues $-1$ and $-2$, both negative. The second row involves only
-$x_2$, so $x_2(t)=e^{-2t}$. The first row is then $\dot x_1=-x_1+10e^{-2t}$,
-a decay equation with an input, and :eqref:`eq_mdl-ode-variation-of-constants`
-gives
+特征值为 $-1$ 与 $-2$，皆为负。第二行只涉及
+$x_2$，所以 $x_2(t)=e^{-2t}$。第一行于是成为 $\dot x_1=-x_1+10e^{-2t}$，
+一个带输入的衰减方程，:eqref:`eq_mdl-ode-variation-of-constants` 给出
 
 $$
 x_1(t)=10\int_0^te^{-(t-s)}e^{-2s}\,ds=10\left(e^{-t}-e^{-2t}\right).
 $$
 
-The first coordinate starts at $0$ and rises until its derivative
-$10(2e^{-2t}-e^{-t})$ vanishes, at $e^{-t}=\tfrac12$. There, at
-$t=\log2\approx0.69$, it equals $10(\tfrac12-\tfrac14)=2.5$, and
-$x_2=\tfrac14$, so a state that started with length $1$ now has length
-$\sqrt{2.5^2+0.25^2}\approx2.51$. From then on $x_1$ decays, in the long run
-like $10e^{-t}$, the rate of the slower mode
-(:numref:`fig_mdl-dyn-nonnormal-transient`).
+第一坐标从 $0$ 出发上升，直到其导数
+$10(2e^{-2t}-e^{-t})$ 在 $e^{-t}=\tfrac12$ 处为零。在那里，
+$t=\log2\approx0.69$，它等于 $10(\tfrac12-\tfrac14)=2.5$，而
+$x_2=\tfrac14$，于是长度从 $1$ 出发的状态此刻长度为
+$\sqrt{2.5^2+0.25^2}\approx2.51$。此后 $x_1$ 衰减，长期来看如 $10e^{-t}$，即较慢模态的速率
+（:numref:`fig_mdl-dyn-nonnormal-transient`）。
 
-![The length $\|\mathbf x(t)\|$ of the state of the triangular system, started at $\mathbf x_0=(0,1)$, on a logarithmic axis. It rises to $2.51$ at $t=\log 2$ before it decays like $10e^{-t}$. Dashed: $\|e^{\boldsymbol\Lambda t}\|_2=e^{-t}$ for $\boldsymbol\Lambda=\mathrm{diag}(-1,-2)$, the greatest length that a unit start can have at time $t$ under the diagonal matrix with the same eigenvalues. The two curves end with the same slope, which is all that the eigenvalues determine.](../img/mdl-dyn-nonnormal-transient.svg)
+![三角系统的状态的长度 $\|\mathbf x(t)\|$，从 $\mathbf x_0=(0,1)$ 出发，画在对数轴上。它在 $t=\log 2$ 处升至 $2.51$，然后像 $10e^{-t}$ 那样衰减。虚线：$\|e^{\boldsymbol\Lambda t}\|_2=e^{-t}$，其中 $\boldsymbol\Lambda=\mathrm{diag}(-1,-2)$，即在同一组特征值下对角矩阵所允许的单位起点在时刻 $t$ 的最大长度。两条曲线以相同的斜率结束，而这也正是特征值所能决定的全部。](../img/mdl-dyn-nonnormal-transient.svg)
 :label:`fig_mdl-dyn-nonnormal-transient`
 
-The reason is the one of :numref:`subsec_mdl-transient-growth`, which treats
-the discrete-time case in full: the eigenvectors $\mathbf v_1=(1,0)$ and
-$\mathbf v_2=(0.995,\,-0.0995)$ span lines only $5.7^\circ$ apart, so the
-short vector $\mathbf x_0=10.0\,\mathbf v_1-10.05\,\mathbf v_2$ is the
-difference of two long ones. They decay at different rates, and the
-cancellation stops before both have died away. Eigenvalues give the
-asymptotic rate of decay, not the size of the transient. This is worth
-remembering in front of a training curve: a momentum run that converges can
-grow for its first few steps (Exercise
-:exref:`ex_mdl-odes-solvers-transient-growth`).
+原因就是 :numref:`subsec_mdl-transient-growth` 所全面处理的离散时间情形：特征向量 $\mathbf v_1=(1,0)$ 与
+$\mathbf v_2=(0.995,\,-0.0995)$ 张成的两条线仅相距 $5.7^\circ$，所以短向量 $\mathbf x_0=10.0\,\mathbf v_1-10.05\,\mathbf v_2$ 是两个长向量之差。它们以不同速率衰减，而相消在两者都消亡之前就停止了。特征值给出渐近衰减率，而不是瞬态的大小。面对训练曲线时这一点值得记住：一个最终收敛的动量运行，最初几步可能是在增长（习题
+:exref:`ex_mdl-odes-solvers-transient-growth`）。
 
-### Linearization at Fixed Points
+### 不动点处的线性化
 :label:`subsec_mdl-ode-linearization`
 
-Few nonlinear fields have a closed-form solution, but near a point where the
-field vanishes they behave like a linear one. A **fixed point** of an
-autonomous field is a state $\mathbf x^\star$ with
-$\mathbf f(\mathbf x^\star)=\mathbf 0$: a particle placed there never moves.
-For a continuously differentiable $\mathbf f$ and a small displacement
-$\boldsymbol\delta(t)=\mathbf x(t)-\mathbf x^\star$, Taylor's theorem
-(:numref:`sec_mdl-multivariable_calculus`) gives
+很少有非线性场有闭式解，但在场消失的点附近，它们表现得像线性的场。自治场的**不动点**是满足
+$\mathbf f(\mathbf x^\star)=\mathbf 0$ 的状态 $\mathbf x^\star$：放在那里的粒子永远不动。对连续可微的 $\mathbf f$ 与小位移
+$\boldsymbol\delta(t)=\mathbf x(t)-\mathbf x^\star$，Taylor 定理
+（:numref:`sec_mdl-multivariable_calculus`）给出
 
 $$
 \dot{\boldsymbol{\delta}}
@@ -819,28 +610,14 @@ $$
 \mathbf J = \frac{\partial \mathbf{f}}{\partial \mathbf{x}}(\mathbf{x}^\star) .
 $$
 
-Near the fixed point the field is the linear field of its Jacobian
-$\mathbf J$, up to a remainder that vanishes faster than the displacement.
-May we ignore the remainder? In most cases, yes. A fixed point is
-**hyperbolic** if no eigenvalue of $\mathbf J$ has zero real part. For a
-hyperbolic fixed point, the Hartman--Grobman theorem
-:cite:`Hartman.1960,Grobman.1959`, which we cite without proof, says that near $\mathbf x^\star$ the trajectories of the
-nonlinear field are those of $\dot{\boldsymbol\delta}=\mathbf J\boldsymbol\delta$,
-up to a continuous change of coordinates. The eigenvalues of the Jacobian
-then decide local stability by the classification above.
+在不动点附近，场就是其雅可比矩阵 $\mathbf J$ 的线性场，外加一个比位移消失得更快的余项。我们可以忽略余项吗？多数情形下可以。若 $\mathbf J$ 的任何特征值实部都不为零，则不动点是**双曲的**。对双曲不动点，我们不加证明地引用 Hartman--Grobman 定理
+:cite:`Hartman.1960,Grobman.1959`：在 $\mathbf x^\star$ 附近，非线性场的轨迹是 $\dot{\boldsymbol\delta}=\mathbf J\boldsymbol\delta$ 的轨迹，相差一个连续的坐标变换。于是雅可比矩阵的特征值按上述分类决定局部稳定性。
 
-For gradient descent in continuous time,
-$\dot{\mathbf x}=-\nabla\mathcal L(\mathbf x)$, this is a familiar
-statement in new words. The fixed points are the critical points of the
-loss, and the Jacobian is $-\mathbf H$, minus the Hessian. A minimum with
-positive curvature in every direction is therefore a stable node, and a
-saddle point of the loss is a saddle of the flow.
+对连续时间的梯度下降，
+$\dot{\mathbf x}=-\nabla\mathcal L(\mathbf x)$，这是用新语言表达的熟悉陈述。不动点是损失的临界点，雅可比是 $-\mathbf H$，即负的黑塞矩阵。因此在每个方向都有正曲率的极小值是稳定结点，损失的鞍点是流的鞍点。
 
-The damped pendulum is the one nonlinear field we work out. In units of time
-that make the ratio $g/\ell$ of gravity to length equal to one, its angle
-$\phi$ from the bottom obeys $\ddot\phi=-\sin\phi-c\dot\phi$, with damping coefficient $c\ge0$. With the
-angular velocity $\omega=\dot\phi$ it becomes a first-order system, written
-here with its Jacobian:
+阻尼摆是我们唯一完整算出的非线性场。在使重力与长度之比 $g/\ell$ 等于 1 的时间单位下，其偏离最低点的角度
+$\phi$ 服从 $\ddot\phi=-\sin\phi-c\dot\phi$，其中 $c\ge0$ 为阻尼系数。令角速度 $\omega=\dot\phi$，它成为一阶系统，这里连同其雅可比一起写出：
 
 $$
 \dot\phi=\omega,\qquad \dot\omega=-\sin\phi-c\,\omega,
@@ -848,132 +625,74 @@ $$
 \mathbf J(\phi,\omega)=\begin{pmatrix}0&1\\-\cos\phi&-c\end{pmatrix}.
 $$
 
-The fixed points have $\omega=0$ and $\sin\phi=0$: the pendulum hanging at
-$\phi=0$ and balanced upright at $\phi=\pi$.
+不动点满足 $\omega=0$ 与 $\sin\phi=0$：摆在 $\phi=0$ 处悬垂，或在 $\phi=\pi$ 处倒立平衡。
 
-* At the bottom, $\mathbf J$ has characteristic polynomial
-  $\lambda^2+c\lambda+1$, with roots
-  $\lambda=-c/2\pm\mathrm i\sqrt{1-c^2/4}$ for $c<2$. At $c=0.5$ they are
-  $-0.25\pm0.97\,\mathrm i$, a stable spiral. This is the ring-down of a
-  released pendulum: it swings with period about $2\pi/0.97$ while its
-  amplitude decays like $e^{-t/4}$.
-* At the top, the polynomial is $\lambda^2+c\lambda-1$, whose roots
-  $(-c\pm\sqrt{c^2+4})/2$ have product $-1$, so one is positive and one
-  negative for every $c$. At $c=0.5$ they are $0.78$ and $-1.28$: a saddle.
-  Only the starts on one curve approach the top. They are the pendulum swung
-  up with just the right speed, which comes to rest balanced like a pencil on
-  its tip.
+* 在最低点，$\mathbf J$ 的特征多项式为
+  $\lambda^2+c\lambda+1$，当 $c<2$ 时根为
+  $\lambda=-c/2\pm\mathrm i\sqrt{1-c^2/4}$。在 $c=0.5$ 处它们是
+  $-0.25\pm0.97\,\mathrm i$，一个稳定螺旋。这是被释放的摆的余振：它以约 $2\pi/0.97$ 的周期摆动，同时幅度像 $e^{-t/4}$ 那样衰减。
+* 在最高点，多项式是 $\lambda^2+c\lambda-1$，其根
+  $(-c\pm\sqrt{c^2+4})/2$ 之积为 $-1$，故对每个 $c$ 都一正一负。在 $c=0.5$ 处它们是 $0.78$ 与 $-1.28$：一个鞍点。
+  只有一条曲线上的起点会趋近最高点。它们是以恰到好处的速度被荡上去的摆，像立在笔尖上的铅笔那样静止平衡。
 
-The same computation, a Jacobian and its eigenvalues, classifies the fixed
-points of any smooth field, with one exception. When no eigenvalue has
-positive real part but one lies on the imaginary axis, the linearization
-does not decide stability. The fields $\dot x=-x^3$ and $\dot x=x^3$ both
-have Jacobian $0$ at the origin. The first is stable, with
-$x(t)=x_0/\sqrt{1+2x_0^2t}\to0$; the second escapes to infinity at
-$t=1/(2x_0^2)$.
+同样的计算——一个雅可比及其特征值——可以分类任何光滑场的不动点，只有一种例外。当没有特征值有正实部、但有一个落在虚轴上时，线性化不能判定稳定性。场 $\dot x=-x^3$ 与 $\dot x=x^3$ 在原点处的雅可比都是 $0$。前者稳定，$x(t)=x_0/\sqrt{1+2x_0^2t}\to0$；后者在
+$t=1/(2x_0^2)$ 逃逸到无穷。
 
-We could tell the two apart only because we could solve them. Lyapunov's
-idea, from 1892, decides such cases without a solution: find a quantity that
-the motion can only decrease. A **Lyapunov function** for a fixed point
-$\mathbf x^\star$ is a continuously differentiable function $V$ of the state
-with $V(\mathbf x^\star)=0$ and $V(\mathbf x)>0$ at every other point
-nearby, whose value does not rise along any trajectory:
+我们能区分这两个场，只是因为我们能求解它们。Lyapunov 在 1892 年的想法无需求解即可判定这类情形：找一个运动只能使之减少的量。不动点 $\mathbf x^\star$ 的**Lyapunov 函数**是一个对状态连续可微的函数 $V$，满足 $V(\mathbf x^\star)=0$ 且在附近每个其他点上有 $V(\mathbf x)>0$，其值沿任何轨迹都不上升：
 
 $$
 \frac{d}{dt}V(\mathbf x(t))
 =\nabla V(\mathbf x(t))^\top\mathbf f(\mathbf x(t))\le0 .
 $$
 
-The middle expression is the chain rule, and it needs the field but no
-trajectory. A state that starts where $V$ is small can never reach a place
-where $V$ is larger, so it stays near $\mathbf x^\star$: the fixed point is
-stable. If the inequality is strict away from $\mathbf x^\star$, the nearby
-states converge to it. For the two cubic fields take $V(x)=x^2$, with
-derivative $2x\dot x$. Under $\dot x=-x^3$ this is $-2x^4$, and the origin
-is stable. Under $\dot x=x^3$ it is $+2x^4$: now $x^2$ grows along every
-trajectory, and the origin is unstable.
+中间的表达式是链式法则，它只需要场而不需要轨迹。从 $V$ 较小处出发的状态永远到不了 $V$ 更大处，所以它留在 $\mathbf x^\star$ 附近：不动点稳定。若不等式在离开 $\mathbf x^\star$ 处严格成立，则附近的态收敛于它。对两个三次场取 $V(x)=x^2$，其导数为 $2x\dot x$。在 $\dot x=-x^3$ 下它是 $-2x^4$，原点稳定。在 $\dot x=x^3$ 下它是 $+2x^4$：此时 $x^2$ 沿每条轨迹增长，原点不稳定。
 
-We have in fact used the idea already. For the spiral the squared length
-$V=\|\mathbf x\|^2$ obeyed $\dot V=-V$. For gradient descent in continuous
-time the loss, measured from its value at an isolated minimum, is a Lyapunov
-function near that minimum, since
+事实上我们已经用过这个想法。对螺旋，平方长度
+$V=\|\mathbf x\|^2$ 满足 $\dot V=-V$。对连续时间的梯度下降，从孤立极小值处的值起算的损失，在该极小值附近是一个 Lyapunov 函数，因为
 $\tfrac{d}{dt}\mathcal L=\nabla\mathcal L^\top\dot{\mathbf x}=-\|\nabla\mathcal L\|^2$
-(Exercise :exref:`ex_mdl-odes-solvers-gradient-flow-orbits`). And the
-pendulum has its energy $E=\tfrac12\omega^2+1-\cos\phi$, kinetic plus
-potential, which is zero at the bottom and changes at the rate
+（习题 :exref:`ex_mdl-odes-solvers-gradient-flow-orbits`）。而摆有其能量 $E=\tfrac12\omega^2+1-\cos\phi$，即动能加势能，它在最低点为零，且变化速率为
 
 $$
 \dot E=\omega\,\dot\omega+\sin\phi\,\dot\phi
 =\omega(-\sin\phi-c\,\omega)+\omega\sin\phi=-c\,\omega^2\le0 .
 $$
 
-Damping can only remove energy. This holds for swings of any size, far from
-the bottom, where the Jacobian has nothing to say. The inequality is not
-strict, since the energy stands still for an instant at each turning point,
-where $\omega=0$. That the damped pendulum nevertheless comes to rest takes
-one more argument, which we skip. The Jacobian comes with a recipe and a
-Lyapunov function does not. It has to be guessed, and an energy or a loss is
-the usual first guess.
+阻尼只能移除能量。这对远离最低点、任意大小的摆动都成立，而雅可比在那里无话可说。不等式不严格，因为能量在每个转折点——$\omega=0$ 处——会有一瞬间静止不前。阻尼摆终究归于静止还需要一个论证，此处从略。雅可比自带一份操作指南，而 Lyapunov 函数不然：它必须靠猜，能量或损失通常就是第一猜。
 
-So far a formula has done all the work. For a field given by a network there
-is no formula at all, and a computer can only take steps: read the arrow,
-move a little, read it again. How far do such steps stray from the
-trajectory they imitate, and can they fail where the equation does not?
+至此都是公式在做全部的工作。对由网络给出的场，根本没有公式，计算机只能迈步：读箭头，挪一点，再读一遍。这样的步子会偏离它所模仿的轨迹多远？它们会在方程本身不出错的地方出错吗？
 
-## Summary
+## 小结
 
-An ordinary differential equation prescribes a velocity at every point, and
-the first question is whether that determines a motion. When the field is
-globally Lipschitz it does: one trajectory passes through each point,
-forward and backward, so the flow map is a bijection and a model can be
-defined by a field. Linear systems are solved by
-$e^{\mathbf At}=\mathbf Ve^{\boldsymbol\Lambda t}\mathbf V^{-1}$: the real
-parts of the eigenvalues decide decay, the imaginary parts rotation. An
-input held constant over each step turns the equation into a recurrence that
-is exact, and stable at every step size when the equation is stable.
-Eigenvalues give the rate of decay in the long run, not the size of the
-transient, and at a hyperbolic fixed point they classify a nonlinear field
-through its Jacobian. Where the Jacobian does not decide, or the
-displacement is large, a Lyapunov function does: a quantity such as an
-energy or a loss that no trajectory can increase. None of this computes a
-trajectory when no formula exists.
+常微分方程在每个点规定一个速度，第一个问题是这是否确定一个运动。当场全局 Lipschitz 时它确实如此：每一点恰有一条轨迹穿过，前后皆然，所以流映射是双射，模型可以由场定义。线性系统由
+$e^{\mathbf At}=\mathbf Ve^{\boldsymbol\Lambda t}\mathbf V^{-1}$ 求解：特征值的实部决定衰减，虚部决定旋转。每步内保持不变的输入把方程变成一个精确的递推，且当方程稳定时它在任何步长下都稳定。特征值给出长期的衰减率，而不是瞬态的大小；在双曲不动点处，它们经由雅可比分类非线性场。在雅可比无法判定之处，或位移较大之处，Lyapunov 函数可以：一个诸如能量或损失、任何轨迹都无法使之增加的量。以上种种，都不能在没有公式的场合算出一条轨迹来。
 
-## Exercises
+## 练习
 
-1. **One exponent, two failures.** Consider $\dot x=|x|^\alpha$ for
-   $\alpha>0$.
-    1. For $0<\alpha<1$, find every solution with $x(0)=0$, and check that
-       $\alpha=\tfrac12$ gives the fan of :numref:`fig_mdl-dyn-uniqueness-fan`.
-       Which hypothesis of the Picard--Lindelöf theorem fails, and at which
-       point?
-    1. For $\alpha=1$ the theorem applies. What is $L$, and what is the
-       solution from $x(0)=0$?
-    1. For $\alpha>1$ and $x_0>0$, solve the equation as the text solved
-       $\dot x=x^2$ (differentiate $x^{1-\alpha}$) and find the time at which
-       the solution reaches infinity. Which hypothesis fails now? Show that
-       the solution from $x(0)=0$ is unique all the same. (Two solutions both
-       stay in $|x|\le1$ for a short time, where the field is Lipschitz with
-       constant $\alpha$; apply the uniqueness step of the proof on a short
-       interval, then restart.)
-    1. Reverse time in the case $\alpha=\tfrac12$. The equation
-       $\dot x=-\sqrt x$ for $x\ge0$ describes, in suitable units, the level
-       of water in a bucket that drains through a hole in its bottom
-       (Torricelli's law). Show that every solution reaches $0$ in finite
-       time and stays there. An empty bucket does not say when it ran dry:
-       which statement of the corollary on the flow map fails?
+1. **一个指数，两种失败。** 考虑 $\dot x=|x|^\alpha$，$\alpha>0$。
+    1. 对 $0<\alpha<1$，找出所有满足 $x(0)=0$ 的解，并验证
+       $\alpha=\tfrac12$ 给出 :numref:`fig_mdl-dyn-uniqueness-fan` 的扇形。
+       Picard--Lindelöf 定理的哪个假设失败？在哪个点上失败？
+    1. 对 $\alpha=1$，定理适用。$L$ 是多少？从 $x(0)=0$ 出发的解是什么？
+    1. 对 $\alpha>1$ 与 $x_0>0$，按正文求解 $\dot x=x^2$ 的方式求解该方程
+       （对 $x^{1-\alpha}$ 求导），并求出解达到无穷的时刻。这次哪个假设失败了？
+       证明从 $x(0)=0$ 出发的解仍然是唯一的。（两个解都会在短时间内停留在
+       $|x|\le1$ 内，而场在这里以常数 $\alpha$ 为 Lipschitz；在一小段区间上
+       应用证明的唯一性步骤，然后再重启。）
+    1. 在 $\alpha=\tfrac12$ 的情形把时间倒过来。方程
+       $\dot x=-\sqrt x$（$x\ge0$）在合适的单位下描述了水从桶底的孔中
+       流出时桶内水位的变化（托里拆利定律）。证明每个解都在有限时间内达到 $0$ 并停留在那里。
+       空桶不会说明它是什么时候流干的：关于流映射的推论中哪一条陈述失败了？
    :exlabel:`ex_mdl-odes-solvers-uniqueness-exponent`
 
-1. **Separation of trajectories.** Consider a field of the form
-   $\mathbf{f}(\mathbf{x}) = \mathbf W_2 \tanh(\mathbf W_1\mathbf{x} + \mathbf{b}_1) + \mathbf{b}_2$,
-   the kind of field that a Neural ODE integrates
-   (:numref:`sec_mdl-neural-odes-cnf`).
-    1. Show that $\mathbf{f}$ is Lipschitz with constant
-       $L = \|\mathbf W_2\|\,\|\mathbf W_1\|$ in the spectral norm. Which
-       property of $\tanh$ does the proof use? Does the bound change when
-       $\tanh$ is replaced by ReLU?
-    1. Let $\mathbf{x}(t)$ and $\mathbf{y}(t)$ be two trajectories of an
-       autonomous field with Lipschitz constant $L$. Differentiate
-       $\|\mathbf{x}(t) - \mathbf{y}(t)\|^2$ and show that
+1. **轨迹的分离。** 考虑形如
+   $\mathbf{f}(\mathbf{x}) = \mathbf W_2 \tanh(\mathbf W_1\mathbf{x} + \mathbf{b}_1) + \mathbf{b}_2$ 的场，
+   即神经 ODE 所积分的那类场
+   （:numref:`sec_mdl-neural-odes-cnf`）。
+    1. 证明 $\mathbf{f}$ 在谱范数下是常数为
+       $L = \|\mathbf W_2\|\,\|\mathbf W_1\|$ 的 Lipschitz。证明用到了
+       $\tanh$ 的哪个性质？把 $\tanh$ 换成 ReLU 时，这个界会改变吗？
+    1. 设 $\mathbf{x}(t)$ 与 $\mathbf{y}(t)$ 是某自治场（Lipschitz 常数为 $L$）的两条轨迹。
+       对 $\|\mathbf{x}(t) - \mathbf{y}(t)\|^2$ 求导，并证明
 
        $$
        e^{-Lt}\|\mathbf{x}(0) - \mathbf{y}(0)\|
@@ -981,126 +700,107 @@ trajectory when no formula exists.
        \le e^{Lt}\|\mathbf{x}(0) - \mathbf{y}(0)\| .
        $$
 
-       What does the lower bound imply for two trajectories that start at
-       distinct points? What do the two bounds imply for the Lipschitz
-       constants of $\Phi_T$ and of its inverse?
+       对从不同点出发的两条轨迹，下界意味着什么？这两个界对 $\Phi_T$ 及其逆的
+       Lipschitz 常数又意味着什么？
    :exlabel:`ex_mdl-odes-solvers-trajectory-separation`
 
-1. **A repeated eigenvalue.** The matrix
+1. **一个重复的特征值。** 矩阵
    $\mathbf A=\left(\begin{smallmatrix}\lambda&1\\0&\lambda\end{smallmatrix}\right)$
-   with real $\lambda$ has a single eigenvalue and only one eigendirection,
-   so :eqref:`eq_mdl-ode-matrix-exp-eig` does not apply to it.
-    1. Write $\mathbf A=\lambda\mathbf I+\mathbf N$ and use
-       $\mathbf N^2=\mathbf 0$ to show that
-       $e^{\mathbf At}=e^{\lambda t}\left(\begin{smallmatrix}1&t\\0&1\end{smallmatrix}\right)$.
-       Why may the exponential be split here?
-    1. From $\mathbf x_0=(0,1)$ the first coordinate is $te^{\lambda t}$. For
-       $\lambda<0$, find its peak and the time at which it occurs. For which
-       $\lambda$ does the factor $t$ change the verdict that the sign of
-       $\lambda$ alone would give?
-    1. Let the two eigenvalues of the matrix of
-       :numref:`subsec_mdl-ode-transient-growth` approach each other. For
+   （$\lambda$ 为实数）只有一个特征值、只有一个特征方向，
+   因此 :eqref:`eq_mdl-ode-matrix-exp-eig` 不适用于它。
+    1. 写 $\mathbf A=\lambda\mathbf I+\mathbf N$，利用
+       $\mathbf N^2=\mathbf 0$ 证明
+       $e^{\mathbf At}=e^{\lambda t}\left(\begin{smallmatrix}1&t\\0&1\end{smallmatrix}\right)$。
+       为什么这里的指数可以拆开？
+    1. 从 $\mathbf x_0=(0,1)$ 出发，第一坐标是 $te^{\lambda t}$。对
+       $\lambda<0$，求出它的峰值及其发生的时刻。对哪些
+       $\lambda$，因子 $t$ 会改变单凭 $\lambda$ 的符号所得出的结论？
+    1. 令 :numref:`subsec_mdl-ode-transient-growth` 的矩阵的两个特征值
+       彼此靠近。对
        $\left(\begin{smallmatrix}-1&10\\0&-1-\varepsilon\end{smallmatrix}\right)$
-       and $\mathbf x_0=(0,1)$, compute $x_1(t)$ and its limit as
-       $\varepsilon\to0$. What happens to the angle between the two
-       eigendirections in this limit, and what does that say about a matrix
-       that cannot be diagonalized?
+       与 $\mathbf x_0=(0,1)$，计算 $x_1(t)$ 及其在
+       $\varepsilon\to0$ 时的极限。这一极限下两个特征方向之间的夹角发生了
+       什么？这对一个不可对角化的矩阵说明了什么？
    :exlabel:`ex_mdl-odes-solvers-repeated-eigenvalue`
 
-1. [code] **The zero-order hold.** Consider the scalar equation
-   $\dot x=\lambda x+b\,u(t)$ with $\lambda<0$. (The exercise on
-   discretization rules in :numref:`sec_ssm` compares the hold with three
-   other ways to turn this equation into a recurrence.)
-    1. Specialize :eqref:`eq_mdl-ode-zoh` to one dimension to obtain
-       $\bar a=e^{h\lambda}$ and $\bar b=(e^{h\lambda}-1)\,b/\lambda$, and
-       find the limit of $\bar b$ as $\lambda\to0$. Show that for a constant
-       input the recurrence and the equation settle at the same value.
-    1. On the samples $u(t_n)$ of a moving input, the recurrence solves the
-       equation driven by a staircase. Argue that the staircase is, on
-       average, the input delayed by $h/2$, and conclude that to first order
-       in $h$ the error at time $T$ has size
-       $\tfrac h2\bigl|\int_0^Te^{\lambda(T-s)}\,b\,u'(s)\,ds\bigr|$.
-       Evaluate this for $\lambda=-1$, $b=1$, $u=\sin$ and $T=2$. How close
-       is it to the three errors that the cell of
-       :numref:`subsec_mdl-ode-driven-linear` prints for $\lambda=-1$?
-    1. Change the cell of that subsection so that it samples the input at
-       the middle of each step, $u(t_n+h/2)$. How does the error for
-       $\lambda=-1$ fall with $h$ now, and why?
+1. [code] **零阶保持。** 考虑标量方程
+   $\dot x=\lambda x+b\,u(t)$，$\lambda<0$。（:numref:`sec_ssm` 中关于离散化
+   规则的习题将把保持与其他三种把该方程变成递推的方法进行比较。）
+    1. 把 :eqref:`eq_mdl-ode-zoh` 特化到一维，得到
+       $\bar a=e^{h\lambda}$ 与 $\bar b=(e^{h\lambda}-1)\,b/\lambda$，
+       并求出 $\lambda\to0$ 时 $\bar b$ 的极限。证明对常数输入，递推与方程
+       停在同一值处。
+    1. 在移动输入的样本 $u(t_n)$ 上，递推解出的是被一个阶梯波驱动的方程。
+       论证在平均意义上阶梯波是延迟了 $h/2$ 的输入，并得出：在 $h$ 的一阶
+       近似下，时刻 $T$ 的误差大小为
+       $\tfrac h2\bigl|\int_0^Te^{\lambda(T-s)}\,b\,u'(s)\,ds\bigr|$。
+       对 $\lambda=-1$、$b=1$、$u=\sin$ 与 $T=2$ 求值。它与
+       :numref:`subsec_mdl-ode-driven-linear` 的代码单元对 $\lambda=-1$ 打印的
+       三个误差有多接近？
+    1. 修改该小节的代码单元，使其在每步的中点采样输入，即 $u(t_n+h/2)$。
+       此时 $\lambda=-1$ 的误差如何随 $h$ 下降？为什么？
    :exlabel:`ex_mdl-odes-solvers-zero-order-hold`
 
-1. [code] **Transient growth and nonnormality.** ● The text shows one matrix
-   with transient growth. This exercise finds how the growth depends on the
-   angle between the eigenvectors, and meets it again in momentum.
-    1. For $\mathbf A_\nu=\left(\begin{smallmatrix}-1&\nu\\0&-2\end{smallmatrix}\right)$
-       and $\mathbf x_0=(0,1)$, show that $x_1(t)=\nu(e^{-t}-e^{-2t})$ and find
-       the peak of $x_1$ and the time at which it occurs. Find numerically the
-       smallest $\nu$ for which $\|\mathbf x(t)\|$ ever exceeds
-       $\|\mathbf x_0\|$.
-    1. Compute the angle between the two eigenvectors of $\mathbf A_\nu$ as a
-       function of $\nu$, express $\mathbf x_0$ in the eigenbasis, and explain
-       the growth as the cancellation of two large components.
-    1. Compute $\max_t\|e^{\mathbf A_\nu t}\|_2$ for $\nu=1,5,10,20$ numerically
-       and compare it with the peak of the trajectory from $(0,1)$. Why can
-       the first never be smaller than the second?
-    1. Heavy-ball momentum on $\mathcal L(x)=\tfrac\lambda2x^2$ is the
-       recurrence $x_{k+1}=(1+\beta-\eta\lambda)x_k-\beta x_{k-1}$, which
-       Exercise :exref:`ex_mdl-odes-solvers-heavy-ball-ode` of
-       :numref:`sec_mdl-euler-runge-kutta` derives from a damped oscillator.
-       It is the linear map $(x_{k+1},x_k)=\mathbf M(x_k,x_{k-1})$ with
-       $\mathbf M=\left(\begin{smallmatrix}1+\beta-\eta\lambda&-\beta\\1&0\end{smallmatrix}\right)$.
-       Show that $\mathbf M$ is not normal, that is,
-       $\mathbf M\mathbf M^\top\ne\mathbf M^\top\mathbf M$ (normal matrices
-       have orthogonal eigenvectors and no transient growth,
-       :numref:`subsec_mdl-transient-growth`). For $\beta=0.9$, compute its
-       eigenvalues at $\eta\lambda=0.1$ and at $\eta\lambda=3$, and check
-       that their modulus is $\sqrt\beta\approx0.95$ in both cases. Run both
-       from rest, $x_0=x_{-1}=1$. In which run does $\|(x_{k+1},x_k)\|$ grow
-       before it decays, for how many steps and to what peak, and what
-       happens to the loss in its first step? What does this say about
-       reading the first iterations of a momentum run as divergence?
+1. [code] **瞬态增长与非正规性。** ● 正文展示了一个有瞬态增长的矩阵。本习题
+   研究增长如何依赖于特征向量之间的夹角，并在动量法中与之重逢。
+    1. 对 $\mathbf A_\nu=\left(\begin{smallmatrix}-1&\nu\\0&-2\end{smallmatrix}\right)$
+       与 $\mathbf x_0=(0,1)$，证明 $x_1(t)=\nu(e^{-t}-e^{-2t})$，并求出
+       $x_1$ 的峰值及其发生的时刻。数值求出使 $\|\mathbf x(t)\|$ 曾经超过
+       $\|\mathbf x_0\|$ 的最小 $\nu$。
+    1. 把 $\mathbf A_\nu$ 的两个特征向量之间的夹角表示为 $\nu$ 的函数，在特征基下
+       表示 $\mathbf x_0$，并把增长解释为两个大分量的相消。
+    1. 数值计算 $\max_t\|e^{\mathbf A_\nu t}\|_2$（$\nu=1,5,10,20$），
+       并与从 $(0,1)$ 出发的轨迹的峰值比较。为什么前者永不可能小于后者？
+    1. $\mathcal L(x)=\tfrac\lambda2x^2$ 上的 heavy-ball 动量法是递推
+       $x_{k+1}=(1+\beta-\eta\lambda)x_k-\beta x_{k-1}$，
+       它由 :numref:`sec_mdl-euler-runge-kutta` 的习题
+       :exref:`ex_mdl-odes-solvers-heavy-ball-ode` 从阻尼振子导出。
+       它是线性映射 $(x_{k+1},x_k)=\mathbf M(x_k,x_{k-1})$，其中
+       $\mathbf M=\left(\begin{smallmatrix}1+\beta-\eta\lambda&-\beta\\1&0\end{smallmatrix}\right)$。
+       证明 $\mathbf M$ 不是正规的，即
+       $\mathbf M\mathbf M^\top\ne\mathbf M^\top\mathbf M$（正规矩阵有正交的
+       特征向量，无瞬态增长，
+       :numref:`subsec_mdl-transient-growth`）。对 $\beta=0.9$，在
+       $\eta\lambda=0.1$ 与 $\eta\lambda=3$ 处计算其特征值，并验证两种情形下
+       模都是 $\sqrt\beta\approx0.95$。从静止出发运行两者，$x_0=x_{-1}=1$。
+       哪次运行中 $\|(x_{k+1},x_k)\|$ 先增长后衰减？增长多少步、达到什么峰值？
+       损失的第一步发生了什么？这对把动量运行的最初几次迭代读作发散有何启示？
    :exlabel:`ex_mdl-odes-solvers-transient-growth`
 
-1. **A gradient flow cannot circle.** Let $\mathcal L$ be twice continuously
-   differentiable and bounded below, and consider the gradient flow
-   $\dot{\mathbf x}=-\nabla\mathcal L(\mathbf x)$.
-    1. Show that
-       $\tfrac{d}{dt}\mathcal L(\mathbf x(t))=-\|\nabla\mathcal L(\mathbf x(t))\|^2$.
-       Conclude that no trajectory returns to a point it has left, so that a
-       gradient flow has no closed orbit and no center.
-    1. Integrate the identity from $0$ to $T$ and show that
-       $\min_{t\le T}\|\nabla\mathcal L(\mathbf x(t))\|^2\le(\mathcal L(\mathbf x_0)-\inf\mathcal L)/T$.
-       Which assumptions on the loss did this bound not need?
-    1. The game $\min_{x_1}\max_{x_2}x_1x_2$, in which $x_1$ descends and
-       $x_2$ ascends the value $x_1x_2$, has the field $\dot x_1=-x_2$,
-       $\dot x_2=x_1$: the rotation $\mathbf K$. Show that this field is not
-       the negative gradient of any function. (Compare
-       $\partial f_1/\partial x_2$ with $\partial f_2/\partial x_1$.) What
-       does part (a) then say about the difference between training one loss
-       and training two players against each other?
+1. **梯度流不会转圈。** 设 $\mathcal L$ 二次连续可微且下有界，考虑梯度流
+   $\dot{\mathbf x}=-\nabla\mathcal L(\mathbf x)$。
+    1. 证明
+       $\tfrac{d}{dt}\mathcal L(\mathbf x(t))=-\|\nabla\mathcal L(\mathbf x(t))\|^2$。
+       由此得出：任何轨迹都不会回到它离开过的点，因此梯度流既没有闭轨道
+       也没有中心。
+    1. 把该恒等式从 $0$ 到 $T$ 积分，证明
+       $\min_{t\le T}\|\nabla\mathcal L(\mathbf x(t))\|^2\le(\mathcal L(\mathbf x_0)-\inf\mathcal L)/T$。
+       这个界没有用到对损失的哪些假设？
+    1. 博弈 $\min_{x_1}\max_{x_2}x_1x_2$——$x_1$ 下降、$x_2$ 上升
+       值 $x_1x_2$——具有场 $\dot x_1=-x_2$、
+       $\dot x_2=x_1$：即旋转 $\mathbf K$。证明这个场不是任何函数的负梯度。
+       （比较 $\partial f_1/\partial x_2$ 与 $\partial f_2/\partial x_1$。）
+       于是 (a) 的结论对"训练一个损失"与"训练两个相互对抗的玩家"之间的差异
+       说明了什么？
    :exlabel:`ex_mdl-odes-solvers-gradient-flow-orbits`
 
-1. **Limits of linearization.**
-    1. The field $\dot x=x^2$ has Jacobian $0$ at the origin, like the two
-       cubic fields of the text. Its solution in
-       :numref:`sec_mdl-ode-existence-uniqueness` holds for every start
-       $x_0$. Find the starts from which the state approaches the origin. Is
-       the origin stable, unstable, or stable from one side only? What does
-       the Hartman--Grobman theorem say about the three fields?
-    1. For the damped pendulum, find the damping $c$ at which the bottom rest
-       point changes from a spiral to a node. Sketch the portrait near the
-       bottom for $c=0.5$, $c=2$ and $c=4$, and describe how a released
-       pendulum moves in each case.
-    1. The loss $\mathcal L(w_1,w_2)=\tfrac12(w_1w_2-1)^2$ is that of the
-       smallest deep linear network, a product of two weights fitted to the
-       target $1$. Write down its gradient flow
-       $\dot{\mathbf w}=-\nabla\mathcal L(\mathbf w)$, find all fixed points,
-       and classify the origin. Show that at every point of the curve
-       $w_1w_2=1$ the Jacobian has the eigenvalues $0$ and
-       $-(w_1^2+w_2^2)$. Why can no point of a curve of fixed points be
-       hyperbolic, and what does the negative eigenvalue still tell you?
+1. **线性化的边界。**
+    1. 场 $\dot x=x^2$ 在原点处的雅可比为 $0$，与正文的两个三次场一样。它的解
+       （:numref:`sec_mdl-ode-existence-uniqueness`）对每个起点
+       $x_0$ 都成立。找出状态趋近原点的起点。原点是稳定的、不稳定的，还是
+       单侧稳定的？Hartman--Grobman 定理对这三个场各有什么结论？
+    1. 对阻尼摆，求出最低点静止点从螺旋变为结点时的阻尼 $c$。画出
+       $c=0.5$、$c=2$ 与 $c=4$ 时最低点附近的相图，并描述被释放的摆在每种
+       情形下如何运动。
+    1. 损失 $\mathcal L(w_1,w_2)=\tfrac12(w_1w_2-1)^2$ 是最小深度线性网络的
+       损失：两个权重的乘积拟合目标 $1$。写出其梯度流
+       $\dot{\mathbf w}=-\nabla\mathcal L(\mathbf w)$，找出所有不动点，
+       并分类原点。证明在曲线 $w_1w_2=1$ 的每一点，雅可比的特征值为 $0$ 与
+       $-(w_1^2+w_2^2)$。为什么不动点曲线上的任何点都不可能是双曲的？这个负
+       特征值仍然告诉了你什么？
    :exlabel:`ex_mdl-odes-solvers-linearization-limits`
 
-[Discussions](https://d2l.discourse.group/t/36837)
+[讨论](https://d2l.discourse.group/t/36837)
 
 <!-- slides -->
 
@@ -1108,18 +808,18 @@ trajectory when no formula exists.
 ::: {.cover}
 [Dive into Deep Learning · §38.1]{.kicker}
 
-Ordinary Differential Equations, Phase Portraits, and Flows<br>**vector fields · Picard–Lindelöf uniqueness · flow bijections · matrix exponential · phase portraits**
+常微分方程、相图与流<br>**vector fields · Picard–Lindelöf uniqueness · flow bijections · matrix exponential · phase portraits**
 :::
 :::
 
-::: {.slide title="When Does a Velocity Field Determine a Unique Motion?"}
+::: {.slide title="速度场何时确定唯一的运动？"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Global Lipschitz ($\dot{x} = -x, x_0 = 1$):** Unique solution $x(t) = e^{-t}$ on all $[0, T]$, defining an invertible flow $\Phi_t(x_0) = e^{-t}x_0$.
-- **Non-Lipschitz ($\dot{x} = \sqrt{|x|}, x_0 = 0$):** Infinitely many solutions $x_c(t) = (t-c)^2/4$ branch from $0$, breaking uniqueness and invertibility.
-- **Local Lipschitz only ($\dot{x} = x^2, x_0 > 0$):** Unique locally, but blows up to $\infty$ at finite time $t^\star = 1/x_0$.
+- **全局 Lipschitz（$\dot{x} = -x, x_0 = 1$）：** 在整个 $[0, T]$ 上有唯一解 $x(t) = e^{-t}$，定义可逆流 $\Phi_t(x_0) = e^{-t}x_0$。
+- **非 Lipschitz（$\dot{x} = \sqrt{|x|}, x_0 = 0$）：** 无穷多个解 $x_c(t) = (t-c)^2/4$ 从 $0$ 分叉，破坏唯一性与可逆性。
+- **仅局部 Lipschitz（$\dot{x} = x^2, x_0 > 0$）：** 局部唯一，但在有限时刻 $t^\star = 1/x_0$ 爆破到 $\infty$。
 :::
 
 ::: {.col .fig .big}
@@ -1128,14 +828,14 @@ Ordinary Differential Equations, Phase Portraits, and Flows<br>**vector fields �
 :::
 :::
 
-::: {.slide title="Elementary Motions: Exponential Decay and Rotation"}
+::: {.slide title="基本运动：指数衰减与旋转"}
 [Building Blocks]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Radial decay ($\dot{x} = -x$):** Velocity points inward in proportion to distance, shrinking $|x(t)| = e^{-t}|x_0|$.
-- **Orthogonal rotation ($\dot{\mathbf{x}} = \mathbf{K}\mathbf{x}$ with $\mathbf{K} = \left(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\right)$):** Because $\mathbf{x}^\top\mathbf{K}\mathbf{x} = 0$, the velocity is perpendicular to position, conserving length $\frac{d}{dt}\|\mathbf{x}\|^2 = 0$ at unit angular speed.
-- **Combined planar spiral ($\mathbf{A} = -\tfrac12\mathbf{I} + \mathbf{K}$):** Eigenvalues $\lambda = -0.5 \pm \mathrm{i}$ decay as $e^{-t/2}$ while rotating at $1\text{ rad/s}$.
+- **径向衰减（$\dot{x} = -x$）：** 速度按与距离成正比的方式指向内部，$|x(t)| = e^{-t}|x_0|$ 收缩。
+- **正交旋转（$\dot{\mathbf{x}} = \mathbf{K}\mathbf{x}$，$\mathbf{K} = \left(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\right)$）：** 由于 $\mathbf{x}^\top\mathbf{K}\mathbf{x} = 0$，速度垂直于位置，在单位角速度下保持长度 $\frac{d}{dt}\|\mathbf{x}\|^2 = 0$。
+- **组合的平面螺旋（$\mathbf{A} = -\tfrac12\mathbf{I} + \mathbf{K}$）：** 特征值 $\lambda = -0.5 \pm \mathrm{i}$ 以 $e^{-t/2}$ 衰减，同时以 $1\text{ rad/s}$ 旋转。
 :::
 
 ::: {.col .fig .big}
@@ -1144,18 +844,18 @@ Ordinary Differential Equations, Phase Portraits, and Flows<br>**vector fields �
 :::
 :::
 
-::: {.slide title="Running Example: Decay Plus Rotation Is a Spiral"}
+::: {.slide title="贯穿示例：衰减加旋转是螺旋"}
 [Vector Fields]{.kicker}
 
-Combining half the decay rate with unit rotation produces our running planar system $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$:
+把一半的衰减率与单位旋转组合，得到我们的贯穿平面系统 $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$：
 
 ::: {.cols .vc}
 ::: {.col}
-- **System Matrix:** $\mathbf{A} = -\tfrac{1}{2}\mathbf{I} + \mathbf{K} = \left(\begin{smallmatrix}-0.5 & -1 \\ 1 & -0.5\end{smallmatrix}\right)$.
-- **Length Evolution:** The rotation term $\mathbf{K}$ preserves length while $-\tfrac{1}{2}\mathbf{I}$ contracts it:
+- **系统矩阵：** $\mathbf{A} = -\tfrac{1}{2}\mathbf{I} + \mathbf{K} = \left(\begin{smallmatrix}-0.5 & -1 \\ 1 & -0.5\end{smallmatrix}\right)$。
+- **长度演化：** 旋转项 $\mathbf{K}$ 保持长度，而 $-\tfrac{1}{2}\mathbf{I}$ 使其收缩：
   $$\frac{d}{dt}\|\mathbf{x}\|^2 = 2\,\mathbf{x}^\top \mathbf{A}\mathbf{x} = -\|\mathbf{x}\|^2$$
-- **Spiral Trajectory:** The norm decays as $\|\mathbf{x}(t)\| = e^{-t/2}\|\mathbf{x}_0\|$ while turning at $1$ rad/s into the fixed point $\mathbf{x}^\star = \mathbf{0}$.
-- **Eigenvalue Signature:** $\mathbf{A}$ has complex eigenvalues $\lambda = -0.5 \pm \mathrm{i}$ (real part $=$ decay rate $-\tfrac{1}{2}$, imaginary part $=$ angular speed $\pm 1$).
+- **螺旋轨迹：** 范数按 $\|\mathbf{x}(t)\| = e^{-t/2}\|\mathbf{x}_0\|$ 衰减，同时以 $1$ rad/s 转入不动点 $\mathbf{x}^\star = \mathbf{0}$。
+- **特征值特征：** $\mathbf{A}$ 有复特征值 $\lambda = -0.5 \pm \mathrm{i}$（实部 $=$ 衰减率 $-\tfrac{1}{2}$，虚部 $=$ 角速度 $\pm 1$）。
 :::
 
 ::: {.col .fig}
@@ -1164,30 +864,30 @@ Combining half the decay rate with unit rotation produces our running planar sys
 :::
 :::
 
-::: {.slide title="The Initial-Value Problem and Its Integral Form"}
+::: {.slide title="初值问题及其积分形式"}
 [Formal Definitions]{.kicker}
 
-A general first-order ordinary differential equation prescribes a velocity vector at every point and instant of time, paired with a starting state:
+一般的一阶常微分方程在每个点、每个时刻规定一个速度向量，并与一个起始状态配对：
 
 $$\dot{\mathbf{x}}(t) = \mathbf{f}(\mathbf{x}(t), t), \qquad \mathbf{x}(0) = \mathbf{x}_0 \in \mathbb{R}^d$$
 
-- **Vector Field ($\mathbf{f}: \mathbb{R}^d \times \mathbb{R} \to \mathbb{R}^d$):** Assigns a velocity arrow $\mathbf{f}(\mathbf{x}, t)$ to each position $\mathbf{x}$ at time $t$. The system is **autonomous** when $\mathbf{f}(\mathbf{x})$ is independent of $t$ (the arrows stand still while particles move).
-- **Trajectory ($\mathbf{x}(t)$):** A differentiable curve through $\mathbf{x}_0$ whose tangent $\dot{\mathbf{x}}(t)$ matches the local arrow $\mathbf{f}(\mathbf{x}(t), t)$ at every instant.
-- **Equivalent Integral Form:** Integrating both sides from $0$ to $t$ by the fundamental theorem of calculus expresses the state as the initial value plus accumulated velocity:
+- **向量场（$\mathbf{f}: \mathbb{R}^d \times \mathbb{R} \to \mathbb{R}^d$）：** 给每个位置 $\mathbf{x}$ 在时刻 $t$ 分配一个速度箭头 $\mathbf{f}(\mathbf{x}, t)$。当 $\mathbf{f}(\mathbf{x})$ 不依赖 $t$ 时（箭头静止而粒子移动），系统是**自治的**。
+- **轨迹（$\mathbf{x}(t)$）：** 经过 $\mathbf{x}_0$ 的可微曲线，其切线 $\dot{\mathbf{x}}(t)$ 在每个时刻都与当地的箭头 $\mathbf{f}(\mathbf{x}(t), t)$ 一致。
+- **等价的积分形式：** 用微积分基本定理把两边从 $0$ 到 $t$ 积分，状态可表达为初始值加上累积速度：
   $$\mathbf{x}(t) = \mathbf{x}_0 + \int_0^t \mathbf{f}(\mathbf{x}(s), s)\,ds$$
 :::
 
-::: {.slide title="When Uniqueness Fails: Non-Lipschitz Branching"}
+::: {.slide title="唯一性何时失效：非 Lipschitz 分叉"}
 [Counterexample]{.kicker}
 
-If the velocity changes too abruptly near a point, a single initial condition can spawn infinitely many valid trajectories:
+若速度在一点附近变化过快，单一初始条件可以生出无穷多条合法轨迹：
 
 ::: {.cols .vc}
 ::: {.col}
-- **The Fan Equation:** Consider $\dot{x} = \sqrt{|x|}$ started at rest ($x_0 = 0$).
-- **Infinitely Many Solutions:** Besides $x(t) \equiv 0$, a particle can wait at $0$ until any departure time $c \ge 0$ and then leave along a parabola:
+- **扇形方程：** 考虑从静止出发（$x_0 = 0$）的 $\dot{x} = \sqrt{|x|}$。
+- **无穷多解：** 除 $x(t) \equiv 0$ 外，粒子可以在 $0$ 处等待任意出发时刻 $c \ge 0$，然后沿一条抛物线离开：
   $$x_c(t) = \begin{cases} 0, & t \le c \\ (t - c)^2 / 4, & t > c \end{cases}$$
-- **Root Cause:** The derivative $\frac{d}{dx}\sqrt{x} = \frac{1}{2\sqrt{x}} \to \infty$ as $x \to 0^+$. No linear constant $L$ can bound $|f(x) - f(0)| \le L|x - 0|$ near the origin.
+- **根源：** 当 $x \to 0^+$ 时 $\frac{d}{dx}\sqrt{x} = \frac{1}{2\sqrt{x}} \to \infty$。在原点附近，没有线性常数 $L$ 能约束 $|f(x) - f(0)| \le L|x - 0|$。
 :::
 
 ::: {.col .fig}
@@ -1196,17 +896,17 @@ If the velocity changes too abruptly near a point, a single initial condition ca
 :::
 :::
 
-::: {.slide title="Picard Iteration: Building Solutions by Integration"}
+::: {.slide title="Picard 迭代：用积分构造解"}
 [Constructive Existence]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-The **Picard integral operator** $P$ maps any continuous path $\boldsymbol{\varphi}$ to a refined path:
+**Picard 积分算子** $P$ 把任何连续路径 $\boldsymbol{\varphi}$ 映到一条改进的路径：
 
 $$(P\boldsymbol{\varphi})(t) = \mathbf{x}_0 + \int_0^t \mathbf{f}(\boldsymbol{\varphi}(s), s)\,ds$$
 
-- **Fixed-point equivalence:** $\boldsymbol{\varphi} = P\boldsymbol{\varphi}$ iff $\boldsymbol{\varphi}$ solves the ODE.
-- **Banach contraction:** When $\mathbf{f}$ is globally $L$-Lipschitz, choosing $\delta = 1/(2L)$ halves path distance at every step, and $\lceil 2LT \rceil$ uniform restarts cover any horizon $[0, T]$.
+- **不动点等价：** $\boldsymbol{\varphi} = P\boldsymbol{\varphi}$ 当且仅当 $\boldsymbol{\varphi}$ 解该 ODE。
+- **Banach 压缩：** 当 $\mathbf{f}$ 全局 $L$-Lipschitz 时，取 $\delta = 1/(2L)$ 使路径距离每步减半，且 $\lceil 2LT \rceil$ 次一致重启覆盖任何时间跨度 $[0, T]$。
 :::
 
 ::: {.col .fig}
@@ -1215,10 +915,10 @@ $$(P\boldsymbol{\varphi})(t) = \mathbf{x}_0 + \int_0^t \mathbf{f}(\boldsymbol{\v
 :::
 :::
 
-::: {.slide title="The Picard–Lindelöf Existence and Uniqueness Theorem"}
+::: {.slide title="Picard–Lindelöf 存在唯一性定理"}
 [Core Theorem]{.kicker}
 
-A global bound on how fast the vector field changes from point to point makes the Picard operator $P$ a strict contraction:
+一个对向量场随点变化速度的全局界，使 Picard 算子 $P$ 成为严格压缩：
 
 ::: {.d2l-note .rule}
 **Theorem (Picard–Lindelöf):** If $\mathbf{f}(\mathbf{x}, t)$ is continuous in $t$ and **globally $L$-Lipschitz** in $\mathbf{x}$,
@@ -1226,21 +926,21 @@ $$\|\mathbf{f}(\mathbf{x}, t) - \mathbf{f}(\mathbf{y}, t)\| \le L\,\|\mathbf{x} 
 then $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, t)$, $\mathbf{x}(0) = \mathbf{x}_0$ has **exactly one** solution on $[0, T]$ for every $\mathbf{x}_0$ and every $T > 0$.
 :::
 
-- **Contraction on Short Intervals:** Measuring path distance by $d(\boldsymbol{\varphi}, \boldsymbol{\psi}) = \max_{t \le \delta}\|\boldsymbol{\varphi}(t) - \boldsymbol{\psi}(t)\|$, pulling the Lipschitz constant through the integral gives:
+- **短区间上的压缩：** 以 $d(\boldsymbol{\varphi}, \boldsymbol{\psi}) = \max_{t \le \delta}\|\boldsymbol{\varphi}(t) - \boldsymbol{\psi}(t)\|$ 度量路径距离，把 Lipschitz 常数穿过积分给出：
   $$d(P\boldsymbol{\varphi}, P\boldsymbol{\psi}) \le \int_0^\delta L\,\|\boldsymbol{\varphi}(s) - \boldsymbol{\psi}(s)\|\,ds \le L\delta\,d(\boldsymbol{\varphi}, \boldsymbol{\psi})$$
-- **Global Extension:** Choosing $\delta = \frac{1}{2L}$ halves the distance at every Picard step, guaranteeing convergence and uniqueness on $[0, \delta]$. Because $L$ is global, $\delta$ is independent of the state, so $\lceil 2LT \rceil$ restarts cover all of $[0, T]$.
+- **全局延拓：** 取 $\delta = \frac{1}{2L}$，距离在每一步 Picard 迭代中减半，保证了 $[0, \delta]$ 上的收敛与唯一性。由于 $L$ 是全局的，$\delta$ 不依赖于状态，所以 $\lceil 2LT \rceil$ 次重启覆盖整个 $[0, T]$。
 :::
 
-::: {.slide title="Local Lipschitz Without Global Bounds: Blow-Up"}
+::: {.slide title="仅局部 Lipschitz 而无全局界：爆破"}
 [Limits of the Theorem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When $f(x) = x^2$ is only *locally* Lipschitz ($L_\rho = 2\rho$ on $|x| \le \rho$), the solution escapes to $+\infty$ in finite time:
+当 $f(x) = x^2$ 只是*局部* Lipschitz（在 $|x| \le \rho$ 上 $L_\rho = 2\rho$）时，解在有限时间内逃逸到 $+\infty$：
 
 $$\dot{x} = x^2, \quad x(0) = x_0 > 0 \;\Longrightarrow\; x(t) = \frac{x_0}{1 - x_0 t}$$
 
-- **Why the theorem gives out:** As $x(t)$ grows, the safe Picard step $\delta_\rho = 1/(2L_\rho) = 1/(4\rho)$ shrinks, and the restarts can add up to a finite time. They guarantee a solution only for a while; the blow-up time $t^\star = 1/x_0$ is read from the formula.
+- **定理为何失效：** 随 $x(t)$ 增长，安全的 Picard 步长 $\delta_\rho = 1/(2L_\rho) = 1/(4\rho)$ 收缩，各次重启的时间可能加起来只有有限的长度。它们只保证解在一段时间内存在；爆破时刻 $t^\star = 1/x_0$ 可从公式读出。
 :::
 
 ::: {.col .fig}
@@ -1249,16 +949,16 @@ $$\dot{x} = x^2, \quad x(0) = x_0 > 0 \;\Longrightarrow\; x(t) = \frac{x_0}{1 - 
 :::
 :::
 
-::: {.slide title="The Flow Map Is a Smooth Bijection of Space"}
+::: {.slide title="流映射是空间上的光滑双射"}
 [Flow Maps & Invertibility]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Fixing a globally Lipschitz vector field and varying $\mathbf{x}_0$ defines the **flow map** $\Phi_t(\mathbf{x}_0) = \mathbf{x}(t)$:
+固定一个全局 Lipschitz 的向量场并改变 $\mathbf{x}_0$，定义了**流映射** $\Phi_t(\mathbf{x}_0) = \mathbf{x}(t)$：
 
 $$\Phi_0 = \mathrm{id}, \qquad \Phi_{t+s} = \Phi_t \circ \Phi_s, \qquad \Phi_t^{-1} = \Phi_{-t}$$
 
-- **Bijection & non-crossing:** Reversing time ($\dot{\mathbf{y}} = -\mathbf{f}(\mathbf{y}, T-s)$) is also globally $L$-Lipschitz, so distinct trajectories can never cross in space-time and $\Phi_T : \mathbb{R}^d \to \mathbb{R}^d$ is a smooth bijection.
+- **双射与不交叉：** 时间反转（$\dot{\mathbf{y}} = -\mathbf{f}(\mathbf{y}, T-s)$）同样全局 $L$-Lipschitz，因此不同轨迹在时空中永不交叉，且 $\Phi_T : \mathbb{R}^d \to \mathbb{R}^d$ 是光滑双射。
 :::
 
 ::: {.col .fig}
@@ -1267,28 +967,28 @@ $$\Phi_0 = \mathrm{id}, \qquad \Phi_{t+s} = \Phi_t \circ \Phi_s, \qquad \Phi_t^{
 :::
 :::
 
-::: {.slide title="Linear Systems and the Matrix Exponential Series"}
+::: {.slide title="线性系统与矩阵指数级数"}
 [Linear ODEs]{.kicker}
 
-Just as $\dot{x} = ax$ is solved by $x(t) = e^{at}x_0$, the $d$-dimensional linear system $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$ is solved by the **matrix exponential** power series:
+正如 $\dot{x} = ax$ 由 $x(t) = e^{at}x_0$ 求解，$d$ 维线性系统 $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$ 由**矩阵指数**幂级数求解：
 
 $$e^{\mathbf{A}t} = \sum_{k=0}^\infty \frac{(\mathbf{A}t)^k}{k!} = \mathbf{I} + t\mathbf{A} + \frac{t^2}{2}\mathbf{A}^2 + \frac{t^3}{6}\mathbf{A}^3 + \cdots$$
 
-- **Universal Convergence:** Submultiplicativity of the spectral norm ($\|\mathbf{A}^k\| \le \|\mathbf{A}\|^k$) ensures the series is dominated term-by-term by the convergent scalar exponential $e^{\|\mathbf{A}\||t|}$.
-- **Term-by-Term Differentiation:** Differentiating the series shows that $\mathbf{x}(t) = e^{\mathbf{A}t}\mathbf{x}_0$ is the unique Picard–Lindelöf solution ($L = \|\mathbf{A}\|_2$):
+- **普遍收敛：** 谱范数的次可乘性（$\|\mathbf{A}^k\| \le \|\mathbf{A}\|^k$）保证级数逐项被收敛的标量指数 $e^{\|\mathbf{A}\||t|}$ 控制。
+- **逐项求导：** 对级数求导表明 $\mathbf{x}(t) = e^{\mathbf{A}t}\mathbf{x}_0$ 是唯一的 Picard–Lindelöf 解（$L = \|\mathbf{A}\|_2$）：
   $$\frac{d}{dt}e^{\mathbf{A}t} = \sum_{k=1}^\infty \frac{\mathbf{A}^k t^{k-1}}{(k-1)!} = \mathbf{A}\sum_{j=0}^\infty \frac{(\mathbf{A}t)^j}{j!} = \mathbf{A}e^{\mathbf{A}t}$$
 :::
 
-::: {.slide title="Spectral Decoupling into Independent Eigenmodes"}
+::: {.slide title="谱解耦为独立的特征模态"}
 [Eigendecomposition]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Diagonalizing $\mathbf{A} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^{-1}$ telescopes $(\mathbf{A}t)^k = \mathbf{V}(\boldsymbol{\Lambda}t)^k\mathbf{V}^{-1}$ and decouples the matrix exponential:
+对角化 $\mathbf{A} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^{-1}$ 使 $(\mathbf{A}t)^k = \mathbf{V}(\boldsymbol{\Lambda}t)^k\mathbf{V}^{-1}$ 发生伸缩相消，并解耦矩阵指数：
 
 $$e^{\mathbf{A}t} = \mathbf{V}\,\mathrm{diag}\!\left(e^{\lambda_1 t}, \ldots, e^{\lambda_d t}\right)\mathbf{V}^{-1}$$
 
-- **Mode superposition:** Expanding $\mathbf{x}_0 = \sum_{j=1}^d c_j\mathbf{v}_j$ decouples the system into $d$ independent scalar exponentials $\mathbf{x}(t) = \sum_{j=1}^d c_j e^{\lambda_j t}\mathbf{v}_j$.
+- **模态叠加：** 展开 $\mathbf{x}_0 = \sum_{j=1}^d c_j\mathbf{v}_j$ 把系统解耦为 $d$ 个独立的标量指数 $\mathbf{x}(t) = \sum_{j=1}^d c_j e^{\lambda_j t}\mathbf{v}_j$。
 :::
 
 ::: {.col .fig}
@@ -1297,17 +997,17 @@ $$e^{\mathbf{A}t} = \mathbf{V}\,\mathrm{diag}\!\left(e^{\lambda_1 t}, \ldots, e^
 :::
 :::
 
-::: {.slide title="Closed-Form Matrix Exponential for the Planar Spiral"}
+::: {.slide title="平面螺旋的闭式矩阵指数"}
 [Commuting Matrices]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Because $-\tfrac12\mathbf{I}$ and $\mathbf{K}$ commute, $e^{(-\frac12\mathbf{I} + \mathbf{K})t} = e^{-t/2\mathbf{I}}e^{\mathbf{K}t}$:
+由于 $-\tfrac12\mathbf{I}$ 与 $\mathbf{K}$ 交换，$e^{(-\frac12\mathbf{I} + \mathbf{K})t} = e^{-t/2\mathbf{I}}e^{\mathbf{K}t}$：
 
 $$e^{\mathbf{A}t} = e^{-t/2}\begin{pmatrix}\cos t & -\sin t \\ \sin t & \cos t\end{pmatrix}$$
 
-- **Cyclic powers of $\mathbf{K}$:** Since $\mathbf{K}^2 = -\mathbf{I}$, even powers sum to $\cos t\,\mathbf{I}$ and odd powers sum to $\sin t\,\mathbf{K}$.
-- **Non-commuting warning:** When $\mathbf{P}\mathbf{Q} \neq \mathbf{Q}\mathbf{P}$, $e^{\mathbf{P}+\mathbf{Q}} \neq e^{\mathbf{P}}e^{\mathbf{Q}}$.
+- **$\mathbf{K}$ 的循环幂：** 因为 $\mathbf{K}^2 = -\mathbf{I}$，偶数次幂之和为 $\cos t\,\mathbf{I}$，奇数次幂之和为 $\sin t\,\mathbf{K}$。
+- **不交换的警告：** 当 $\mathbf{P}\mathbf{Q} \neq \mathbf{Q}\mathbf{P}$ 时，$e^{\mathbf{P}+\mathbf{Q}} \neq e^{\mathbf{P}}e^{\mathbf{Q}}$。
 :::
 
 ::: {.col .fig}
@@ -1316,26 +1016,26 @@ $$e^{\mathbf{A}t} = e^{-t/2}\begin{pmatrix}\cos t & -\sin t \\ \sin t & \cos t\e
 :::
 :::
 
-::: {.slide title="Matrix Compound Interest Converges Only at O(1/n)"}
+::: {.slide title="矩阵复合利息只以 O(1/n) 收敛"}
 [Numerical Verification]{.kicker}
 
-Taking $n$ short steps of length $t/n$ along the linear field gives the compound-interest approximation $(\mathbf{I} + t\mathbf{A}/n)^n \approx e^{\mathbf{A}t}$, whose error on each eigenvalue is governed by $\log(1 + z) = z - z^2/2 + \cdots$:
+沿线性场取 $n$ 个长度为 $t/n$ 的短步，得到复合利息近似 $(\mathbf{I} + t\mathbf{A}/n)^n \approx e^{\mathbf{A}t}$，其在每个特征值上的误差由 $\log(1 + z) = z - z^2/2 + \cdots$ 支配：
 
 $$\left(1 + \frac{\lambda t}{n}\right)^n \approx e^{\lambda t}\left(1 - \frac{(\lambda t)^2}{2n}\right) \;\Longrightarrow\; \text{error at } t = 2 \text{ is } \frac{|\lambda t|^2}{2n}e^{-1} = \frac{2.5\,e^{-1}}{n} \approx \frac{0.92}{n}$$
 
 @!odes-solvers-matrix-exponential
 :::
 
-::: {.slide title="Eigenvalue Spectrum and Planar Phase Portraits"}
+::: {.slide title="特征值谱与平面相图"}
 [Stability Classification]{.kicker}
 
-Writing each eigenvalue as $\lambda_j = a_j + \mathrm{i}\,b_j$, the mode magnitude scales as $|e^{\lambda_j t}| = e^{a_j t}$ while rotating at angular speed $b_j$:
+把每个特征值写成 $\lambda_j = a_j + \mathrm{i}\,b_j$，模态幅度按 $|e^{\lambda_j t}| = e^{a_j t}$ 缩放，同时以角速度 $b_j$ 旋转：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Asymptotic Stability ($\max_j a_j < 0$):** Every mode decays to $\mathbf{0}$ at a rate set by the slowest eigenvalue $-\max_j \operatorname{Re}\lambda_j$.
-- **Instability ($\max_j a_j > 0$):** Any initial state with a component along an expanding eigenvector $\mathbf{v}_j$ escapes exponentially.
-- **Gradient Flows vs. Games:** Continuous gradient descent $\dot{\mathbf{x}} = -\mathbf{H}\mathbf{x}$ has a symmetric Hessian $\mathbf{H}$ with purely real eigenvalues (producing only nodes and saddles, top row); min-max games like GANs have complex eigenvalues that circle in centers or spirals (bottom row).
+- **渐近稳定性（$\max_j a_j < 0$）：** 每个模态都以最慢特征值 $-\max_j \operatorname{Re}\lambda_j$ 定下的速率衰减到 $\mathbf{0}$。
+- **不稳定性（$\max_j a_j > 0$）：** 任何沿扩张特征向量 $\mathbf{v}_j$ 有分量的初始状态都指数逃逸。
+- **梯度流与博弈：** 连续时间的梯度下降 $\dot{\mathbf{x}} = -\mathbf{H}\mathbf{x}$ 有对称黑塞矩阵 $\mathbf{H}$，特征值纯为实数（只产生结点与鞍点，上排）；而 GAN 这类 min-max 博弈有复特征值，在中心或螺旋中转圈（下排）。
 :::
 
 ::: {.col .fig}
@@ -1344,29 +1044,29 @@ Writing each eigenvalue as $\lambda_j = a_j + \mathrm{i}\,b_j$, the mode magnitu
 :::
 :::
 
-::: {.slide title="Driven Linear Systems and Variation of Constants"}
+::: {.slide title="受驱线性系统与常数变易"}
 [State Space Models]{.kicker}
 
-In a continuous-time State Space Model (SSM), an external input sequence $\mathbf{u}(t)$ drives the hidden state through an input matrix $\mathbf{B}$:
+在连续时间状态空间模型（SSM）中，外部输入序列 $\mathbf{u}(t)$ 通过输入矩阵 $\mathbf{B}$ 驱动隐状态：
 
 $$\dot{\mathbf{x}}(t) = \mathbf{A}\mathbf{x}(t) + \mathbf{B}\mathbf{u}(t), \qquad \mathbf{x}(0) = \mathbf{x}_0$$
 
-- **Integrating Factor ($e^{-\mathbf{A}t}$):** Pulling the state back to $t = 0$ along the free motion cancels the $\mathbf{A}\mathbf{x}$ term via the product rule:
+- **积分因子（$e^{-\mathbf{A}t}$）：** 沿自由运动把状态拉回 $t = 0$，用乘积法则消去 $\mathbf{A}\mathbf{x}$ 项：
   $$\frac{d}{dt}\left(e^{-\mathbf{A}t}\mathbf{x}(t)\right) = e^{-\mathbf{A}t}\big(\dot{\mathbf{x}}(t) - \mathbf{A}\mathbf{x}(t)\big) = e^{-\mathbf{A}t}\mathbf{B}\mathbf{u}(t)$$
-- **Variation of Constants Formula:** Integrating from $0$ to $t$ and multiplying by $e^{\mathbf{A}t}$ expresses the state as the decayed start plus a convolution over all past inputs:
+- **常数变易公式：** 从 $0$ 到 $t$ 积分并乘以 $e^{\mathbf{A}t}$，状态可表达为衰减后的起点加上对所有过去输入的卷积：
   $$\mathbf{x}(t) = e^{\mathbf{A}t}\mathbf{x}_0 + \int_0^t e^{\mathbf{A}(t-s)}\,\mathbf{B}\mathbf{u}(s)\,ds$$
 :::
 
-::: {.slide title="Zero-Order Hold: Exact Discretization for SSMs"}
+::: {.slide title="零阶保持：SSM 的精确离散化"}
 [Exact Recurrence]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Holding the input constant over each step ($\mathbf{u}(s) = \mathbf{u}_n$ on $[t_n, t_n + h)$) yields the **exact ZOH recurrence** for State Space Models (S4, Mamba):
+让输入在每步内保持常数（在 $[t_n, t_n + h)$ 上 $\mathbf{u}(s) = \mathbf{u}_n$），得到状态空间模型（S4、Mamba）的**精确 ZOH 递推**：
 
 $$\mathbf{x}_{n+1} = \bar{\mathbf{A}}\,\mathbf{x}_n + \bar{\mathbf{B}}\,\mathbf{u}_n, \quad \bar{\mathbf{A}} = e^{\mathbf{A}h}, \quad \bar{\mathbf{B}} = \mathbf{A}^{-1}\big(e^{\mathbf{A}h} - \mathbf{I}\big)\mathbf{B}$$
 
-- **Unconditional stability:** Whenever $\operatorname{Re}\lambda < 0$, $|\bar{a}| = e^{h\operatorname{Re}\lambda} < 1$ for *every* step size $h > 0$ (at $\lambda = -50, h = 0.05$, $\bar{a} = e^{-2.5} \approx 0.082$, whereas Euler's $1 + h\lambda = -1.5$ explodes).
+- **无条件稳定：** 只要 $\operatorname{Re}\lambda < 0$，对*每个*步长 $h > 0$ 都有 $|\bar{a}| = e^{h\operatorname{Re}\lambda} < 1$（在 $\lambda = -50, h = 0.05$ 时，$\bar{a} = e^{-2.5} \approx 0.082$，而 Euler 的 $1 + h\lambda = -1.5$ 会爆炸）。
 :::
 
 ::: {.col .fig}
@@ -1375,28 +1075,28 @@ $$\mathbf{x}_{n+1} = \bar{\mathbf{A}}\,\mathbf{x}_n + \bar{\mathbf{B}}\,\mathbf{
 :::
 :::
 
-::: {.slide title="Measuring Zero-Order Hold Across Fast and Slow Modes"}
+::: {.slide title="跨快慢模态度量零阶保持"}
 [Numerical Experiment]{.kicker}
 
-Integrating $\dot{x} = \lambda x + \sin t$ to $T = 2$ with the input held constant on each step incurs only an $O(h)$ hold error on the moving sine wave, never an instability—even at $h|\lambda| = 25$:
+以每步内保持常数的方式把 $\dot{x} = \lambda x + \sin t$ 积分到 $T = 2$，对移动的正弦波只带来 $O(h)$ 的保持误差，永不失稳——即使 $h|\lambda| = 25$：
 
 @!mdl-odes-zero-order-hold
 
 ::: {.d2l-note}
-At $\lambda = -50$ and $h = 0.5$, the step is $25\times$ longer than the relaxation time $1/|\lambda|$, yet the ZOH recurrence remains rock-solid ($e^{h\lambda} = 1.4 \times 10^{-11}$, error $1.6 \times 10^{-3}$) while $1 + h\lambda = -24$ blows up.
+在 $\lambda = -50$ 与 $h = 0.5$ 时，步长是弛豫时间 $1/|\lambda|$ 的 $25\times$，ZOH 递推却依然稳如磐石（$e^{h\lambda} = 1.4 \times 10^{-11}$，误差 $1.6 \times 10^{-3}$），而 $1 + h\lambda = -24$ 会爆炸。
 :::
 :::
 
-::: {.slide title="Non-Normal Matrices and Transient Growth Before Decay"}
+::: {.slide title="非正规矩阵与衰减前的瞬态增长"}
 [Transient Dynamics]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-When $\mathbf{A}\mathbf{A}^\top \neq \mathbf{A}^\top\mathbf{A}$, nearly parallel eigenvectors can cause substantial transient growth before asymptotic decay:
+当 $\mathbf{A}\mathbf{A}^\top \neq \mathbf{A}^\top\mathbf{A}$ 时，近乎平行的特征向量可在渐近衰减之前造成可观的瞬态增长：
 
 $$\dot{\mathbf{x}} = \begin{pmatrix}-1 & 10 \\ 0 & -2\end{pmatrix}\mathbf{x}, \quad \mathbf{x}_0 = \begin{pmatrix}0 \\ 1\end{pmatrix} \;\Longrightarrow\; x_1(t) = 10\left(e^{-t} - e^{-2t}\right)$$
 
-- **$2.5\times$ norm spike:** Although $\lambda_1 = -1, \lambda_2 = -2 < 0$, the eigenvectors sit $5.7^\circ$ apart, so $\|\mathbf{x}(t)\|$ climbs to $2.51$ at $t = \log 2$ before decaying (explaining early momentum spikes).
+- **$2.5\times$ 范数尖峰：** 虽然 $\lambda_1 = -1, \lambda_2 = -2 < 0$，特征向量相距 $5.7^\circ$，因此 $\|\mathbf{x}(t)\|$ 在 $t = \log 2$ 处攀升到 $2.51$ 后才衰减（解释了动量法早期的尖峰）。
 :::
 
 ::: {.col .fig}
@@ -1405,15 +1105,15 @@ $$\dot{\mathbf{x}} = \begin{pmatrix}-1 & 10 \\ 0 & -2\end{pmatrix}\mathbf{x}, \q
 :::
 :::
 
-::: {.slide title="Local Linearization at Hyperbolic Fixed Points"}
+::: {.slide title="双曲不动点处的局部线性化"}
 [Nonlinear Systems]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-Near a fixed point $\mathbf{f}(\mathbf{x}^\star) = \mathbf{0}$, a smooth nonlinear ODE behaves like its Jacobian linearization $\dot{\boldsymbol{\delta}} = \mathbf{J}(\mathbf{x}^\star)\boldsymbol{\delta}$:
+在不动点 $\mathbf{f}(\mathbf{x}^\star) = \mathbf{0}$ 附近，光滑的非线性 ODE 表现得像其雅可比线性化 $\dot{\boldsymbol{\delta}} = \mathbf{J}(\mathbf{x}^\star)\boldsymbol{\delta}$：
 
-- **Hartman–Grobman Theorem:** If $\mathbf{x}^\star$ is **hyperbolic** ($\operatorname{Re}\lambda_j \neq 0$ for all $j$), the local nonlinear flow is topologically conjugate to $\dot{\boldsymbol{\delta}} = \mathbf{J}\boldsymbol{\delta}$.
-- **Damped pendulum ($\ddot{\phi} + 0.5\dot{\phi} + \sin\phi = 0$):** Hanging bottom $(0, 0)$ has $\lambda = -0.25 \pm 0.97\mathrm{i}$ (stable spiral); upright top $(\pi, 0)$ has $\lambda = +0.78, -1.28$ (unstable saddle).
+- **Hartman–Grobman 定理：** 若 $\mathbf{x}^\star$ 是**双曲的**（对所有 $j$ 有 $\operatorname{Re}\lambda_j \neq 0$），则局部非线性流在拓扑共轭意义下等同于 $\dot{\boldsymbol{\delta}} = \mathbf{J}\boldsymbol{\delta}$。
+- **阻尼摆（$\ddot{\phi} + 0.5\dot{\phi} + \sin\phi = 0$）：** 悬垂的最低点 $(0, 0)$ 有 $\lambda = -0.25 \pm 0.97\mathrm{i}$（稳定螺旋）；倒立的最高点 $(\pi, 0)$ 有 $\lambda = +0.78, -1.28$（不稳定鞍点）。
 :::
 
 ::: {.col .fig .big}
@@ -1422,34 +1122,33 @@ Near a fixed point $\mathbf{f}(\mathbf{x}^\star) = \mathbf{0}$, a smooth nonline
 :::
 :::
 
-::: {.slide title="Concept Check: Uniqueness, Spectra, and Discretization"}
+::: {.slide title="概念自检：唯一性、谱与离散化"}
 [Concept Check]{.kicker}
 
-Test your understanding of vector fields, matrix exponentials, and local stability:
+检验你对向量场、矩阵指数与局部稳定性的理解：
 
-1. **Global Existence & Uniqueness:** Which of the scalar fields $\dot{x} = \tanh(x)$, $\dot{x} = x^3$, and $\dot{x} = |x|^{1/3}$ guarantees a unique trajectory on $[0, T]$ from every starting point $x_0 \in \mathbb{R}$?
-2. **Gradient Flow Portraits:** Can continuous-time gradient descent $\dot{\mathbf{x}} = -\nabla\mathcal{L}(\mathbf{x})$ on a twice-differentiable loss $\mathcal{L}$ ever spiral around a critical point $\mathbf{x}^\star$?
-3. **SSM Step Stability:** For $\dot{x} = -100x + u(t)$ discretized at step $h = 0.1$, compare the exact ZOH state multiplier $\bar{a}$ with the naive linear multiplier $1 + h\lambda$.
+1. **全局存在与唯一性：** 标量场 $\dot{x} = \tanh(x)$、$\dot{x} = x^3$ 与 $\dot{x} = |x|^{1/3}$ 中，哪一个保证从每个起点 $x_0 \in \mathbb{R}$ 出发在 $[0, T]$ 上都有唯一轨迹？
+2. **梯度流相图：** 二次可微损失 $\mathcal{L}$ 上的连续时间梯度下降 $\dot{\mathbf{x}} = -\nabla\mathcal{L}(\mathbf{x})$，可能绕某个临界点 $\mathbf{x}^\star$ 转圈吗？
+3. **SSM 步长稳定性：** 对以步长 $h = 0.1$ 离散化的 $\dot{x} = -100x + u(t)$，比较精确 ZOH 状态乘子 $\bar{a}$ 与朴素的线性乘子 $1 + h\lambda$。
 
 ::: {.d2l-note .fragment .fade-up}
 **Answers:**
 
-1. Only $\dot{x} = \tanh(x)$ (globally Lipschitz with $L = \max \operatorname{sech}^2(x) = 1$). The field $x^3$ blows up in finite time for $x_0 \ne 0$, and $|x|^{1/3}$ violates Lipschitz uniqueness at $x_0 = 0$.
-2. **No:** At any critical point, the Jacobian of $-\nabla\mathcal{L}$ is minus the symmetric Hessian $-\mathbf{H}(\mathbf{x}^\star)$, whose eigenvalues are purely real ($\mathrm{i}b_j = 0$). Gradient flows form nodes and saddles, never spirals or centers.
-3. Exact ZOH gives $\bar{a} = e^{-10} \approx 4.5 \times 10^{-5}$ (stable contraction), whereas $1 + h\lambda = 1 - 10 = -9$ explodes by $9\times$ per step.
+1. 只有 $\dot{x} = \tanh(x)$（全局 Lipschitz，$L = \max \operatorname{sech}^2(x) = 1$）。场 $x^3$ 对 $x_0 \ne 0$ 在有限时间爆破，而 $|x|^{1/3}$ 在 $x_0 = 0$ 处违反 Lipschitz 唯一性。
+2. **不能：** 在任何临界点，$-\nabla\mathcal{L}$ 的雅可比是负的对称黑塞矩阵 $-\mathbf{H}(\mathbf{x}^\star)$，其特征值纯为实数（$\mathrm{i}b_j = 0$）。梯度流形成结点与鞍点，永不是螺旋或中心。
+3. 精确 ZOH 给出 $\bar{a} = e^{-10} \approx 4.5 \times 10^{-5}$（稳定收缩），而 $1 + h\lambda = 1 - 10 = -9$ 每步放大 $9\times$。
 :::
 :::
 
-::: {.slide title="Summary: Ordinary Differential Equations and Flows"}
+::: {.slide title="总结：常微分方程与流"}
 [Key Takeaways]{.kicker}
 
-| Concept | Mathematical Form | Deep Learning & Systems Role |
+| 概念 | 数学形式 | 深度学习与系统中的角色 |
 | :--- | :--- | :--- |
-| **Picard–Lindelöf Theorem** | $\|\mathbf{f}(\mathbf{x},t) - \mathbf{f}(\mathbf{y},t)\| \le L\|\mathbf{x} - \mathbf{y}\|$ | Guarantees unique, non-crossing trajectories on $[0, T]$ |
-| **Bijective Flow Map** | $\Phi_T(\mathbf{x}_0) = \mathbf{x}(T)$, $\Phi_T^{-1} = \Phi_{-T}$ | Makes Neural ODEs and continuous normalizing flows invertible |
-| **Matrix Exponential** | $e^{\mathbf{A}t} = \mathbf{V}\mathrm{diag}(e^{\lambda_1 t}, \ldots, e^{\lambda_d t})\mathbf{V}^{-1}$ | Decouples linear dynamics into $d$ independent eigenmodes |
-| **Eigenvalue Stability** | $\lambda_j = a_j + \mathrm{i}b_j \implies |e^{\lambda_j t}| = e^{a_j t}$ | Real part $a_j < 0$ sets decay rate; imaginary part $b_j$ sets rotation |
-| **Zero-Order Hold (ZOH)** | $\mathbf{x}_{n+1} = e^{\mathbf{A}h}\mathbf{x}_n + \mathbf{A}^{-1}(e^{\mathbf{A}h}-\mathbf{I})\mathbf{B}\mathbf{u}_n$ | Exact, unconditionally stable recurrence for State Space Models |
-| **Jacobian Linearization** | $\dot{\boldsymbol{\delta}} = \mathbf{J}(\mathbf{x}^\star)\boldsymbol{\delta} + o(\|\boldsymbol{\delta}\|)$ | Classifies fixed points (minima vs. saddles in gradient flows) |
+| **Picard–Lindelöf 定理** | $\|\mathbf{f}(\mathbf{x},t) - \mathbf{f}(\mathbf{y},t)\| \le L\|\mathbf{x} - \mathbf{y}\|$ | 保证 $[0, T]$ 上轨迹唯一、不交叉 |
+| **双射流映射** | $\Phi_T(\mathbf{x}_0) = \mathbf{x}(T)$，$\Phi_T^{-1} = \Phi_{-T}$ | 使神经 ODE 与连续归一化流可逆 |
+| **矩阵指数** | $e^{\mathbf{A}t} = \mathbf{V}\mathrm{diag}(e^{\lambda_1 t}, \ldots, e^{\lambda_d t})\mathbf{V}^{-1}$ | 把线性动力学解耦为 $d$ 个独立特征模态 |
+| **特征值稳定性** | $\lambda_j = a_j + \mathrm{i}b_j \implies |e^{\lambda_j t}| = e^{a_j t}$ | 实部 $a_j < 0$ 定衰减率；虚部 $b_j$ 定旋转 |
+| **零阶保持（ZOH）** | $\mathbf{x}_{n+1} = e^{\mathbf{A}h}\mathbf{x}_n + \mathbf{A}^{-1}(e^{\mathbf{A}h}-\mathbf{I})\mathbf{B}\mathbf{u}_n$ | 状态空间模型的精确、无条件稳定递推 |
+| **雅可比线性化** | $\dot{\boldsymbol{\delta}} = \mathbf{J}(\mathbf{x}^\star)\boldsymbol{\delta} + o(\|\boldsymbol{\delta}\|)$ | 分类不动点（梯度流中的极小值与鞍点） |
 :::
-
