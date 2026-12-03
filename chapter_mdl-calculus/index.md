@@ -1,59 +1,15 @@
-# Calculus and Automatic Differentiation
+# 微积分与自动微分
 :label:`chap_mdl-calculus`
 
-Throughout this book, training a neural network follows the same rhythm:
-evaluate a loss, ask the framework for its gradient, and nudge every weight a
-small step downhill. We have relied on that loop without pausing to ask two
-natural questions about how it works. First, suppose a training run suddenly
-diverges after we double the learning rate. The gradient itself is still
-correct, yet the step has carried us past the small neighborhood where a local
-slope reliably predicts the loss. How far can that linear approximation be
-trusted? Second, notice how remarkably cheap the gradient is. Estimating every
-slope by perturbing a hundred million weights one at a time would require a
-hundred million forward passes, yet a single backward call returns all of them
-for roughly the cost of a few forward passes. How is that possible?
+在本书中，训练神经网络遵循同一节奏：计算损失，请框架给出其梯度，然后沿梯度方向将每个权重向下调整一小步。我们一直依赖这个循环，却未曾停下来问两个关于它如何工作的自然问题。第一，假设我们将学习率加倍后，训练运行突然发散。梯度本身仍然正确，但步长已将我们带出局部斜率能可靠预测损失的小邻域。那个线性近似能被信任多远？第二，注意梯度是多么便宜。通过每次扰动一亿个权重中的一个来估计每个斜率，需要一亿次前向传递，而一次后向调用以大约几次前向传递的成本就返回所有斜率。这是如何做到的？
 
-Both questions belong to calculus, a subject born in the seventeenth century
-when Newton and Leibniz asked how to measure continuous change and how to add
-up infinitely many tiny pieces. Their two tools, the derivative and the
-integral, turn out to be inverses of each other. In deep learning, the
-derivative supplies the best linear model of a loss surface near our current
-weights, and aside from the loss value itself, it is the only information an
-optimizer ever sees. The integral enters as soon as data or weights are
-random: a probability or an expected loss is an area under a curve, and
-methods such as policy gradients (:numref:`sec_policygradient`) must
-differentiate that integral with respect to the very distribution they sample
-from.
+这两个问题都属于微积分，这是一门诞生于十七世纪的学科，当时牛顿和莱布尼茨问如何测量连续变化以及如何把无数个微小片段加起来。他们的两个工具，导数和积分，彼此是逆运算。在深度学习中，导数提供了当前权重附近损失曲面的最佳线性模型，除了损失值本身，它是优化器所见的唯一信息。一旦数据或权重是随机的，积分就登场了：概率或期望损失是一条曲线下的面积，而像策略梯度（:numref:`sec_policygradient`）这样的方法必须对它们所采样的分布求该积分的导数。
 
-Earlier in the book, we stated the basic rules of differentiation
-(:numref:`sec_calculus`) and treated automatic differentiation as a ready-made
-tool (:numref:`sec_autograd`). The main chapters require nothing more, so this
-appendix chapter is optional reading for readers who want to see why the
-machinery works and where its guarantees come from. Three results do most of
-the heavy lifting: the descent lemma, which converts a bound on curvature into
-the safe step-size rule quoted in :numref:`sec_gd`; the chain rule written as
-a product of Jacobians, which becomes far cheaper when multiplied from the
-loss backward to give backpropagation (:numref:`sec_backprop`); and the two
-complementary estimators for the gradient of an expectation, which trade
-generality against variance.
+在书的前面部分，我们陈述了求导的基本规则（:numref:`sec_calculus`），并将自动微分视为一个现成的工具（:numref:`sec_autograd`）。主要章节不需要更多内容，因此本附录章可供想了解机制为何工作及其保证来自何处的读者选读。三个结果承担了大部分工作：下降引理，它将曲率上界转化为 :numref:`sec_gd` 中引用的安全步长规则；以雅可比乘积形式写出的链式法则，当从损失向后相乘时变得更便宜，从而得到反向传播（:numref:`sec_backprop`）；以及两种对期望梯度进行估计的互补方法，它们在泛用性与方差之间做权衡。
 
-The chapter unfolds in three parts. We first build linear and quadratic
-approximations of a function, in one variable
-(:numref:`sec_mdl-single_variable_calculus`) and then in many
-(:numref:`sec_mdl-multivariable_calculus`), so we can bound safe step sizes
-and tell a minimum from a saddle point. Next, we follow the chain rule from a
-sum over paths in a computation graph (:numref:`sec_mdl-chain-rule-graphs`) to
-products of layer Jacobians (:numref:`sec_mdl-matrix-calculus`), and finally
-to the algorithms that multiply them automatically
-(:numref:`sec_mdl-matrix-calculus-autodiff`). The closing part introduces
-integration (:numref:`sec_mdl-integral_calculus`) and brings sampling and
-differentiation together to estimate gradients of expectations
-(:numref:`sec_mdl-expectation-gradients`).
+本章分三部分展开。我们首先在单变量（:numref:`sec_mdl-single_variable_calculus）和多变量（:numref:`sec_mdl-multivariable_calculus`）中构建函数的线性与二次近似，从而能够界定安全步长，并区分极小点与鞍点。接着，我们从计算图上的路径和（:numref:`sec_mdl-chain-rule-graphs`）沿链式法则前进，到层级雅可比乘积（:numref:`sec_mdl-matrix-calculus`），最后到自动将它们相乘的算法（:numref:`sec_mdl-matrix-calculus-autodiff`）。最后一部分介绍积分（:numref:`sec_mdl-integral_calculus`），并将采样与求微分结合起来，以估计期望的梯度（:numref:`sec_mdl-expectation-gradients`）。
 
-If you are already comfortable with introductory calculus, feel free to skim
-the warm-up pages that open several sections. We omit vector calculus beyond
-the gradient (such as divergence and Stokes' theorem) as well as measure
-theory; for differential equations, see :numref:`chap_mdl-dynamics`.
+如果你已经对初等微积分感到自在，可以跳过各节开头的热身页。我们省略了梯度以外的向量微积分（如散度与 Stokes 公式）以及测度论；关于微分方程，参见 :numref:`chap_mdl-dynamics`。
 
 ```toc
 :maxdepth: 2
@@ -74,17 +30,17 @@ further-reading
 ::: {.cover}
 [Dive into Deep Learning · §34]{.kicker}
 
-Calculus and Automatic Differentiation: From Local Models to Backpropagation<br>**Taylor approximations · descent lemma · gradients & Hessians · computation graphs · matrix calculus · autodiff · expectation gradients**
+微积分与自动微分：从局部模型到反向传播<br>**泰勒近似 · 下降引理 · 梯度与 Hessian · 计算图 · 矩阵微积分 · 自动微分 · 期望梯度**
 :::
 :::
 
-::: {.slide title="Two Core Questions Behind Every Training Step"}
+::: {.slide title="训练每一步背后的两个核心问题"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1. How far can a local slope be trusted?** The gradient $\nabla\ell(\mathbf{w})$ is a first-order linear model; how rapidly curvature bends the loss away determines which learning rates $\eta$ are safe.
-- **2. Why is the gradient of $10^8$ weights so cheap?** Perturbing $10^8$ weights one by one would take ~12 days, whereas one backward pass returns all $10^8$ exact partial derivatives in ~30 ms.
+- **1. 局部斜率能被信任多远？** 梯度 $\nabla\ell(\mathbf{w})$ 是一阶线性模型；曲率将损失弯曲离开的速度决定了哪些学习率 $\eta$ 是安全的。
+- **2. 为什么 $10^8$ 个权重的梯度如此廉价？** 逐个扰动 $10^8$ 个权重需要约 12 天，而一次后向传递在约 30 ms 内返回所有 $10^8$ 个精确偏导数。
 :::
 
 ::: {.col .fig .big}
@@ -93,14 +49,14 @@ Calculus and Automatic Differentiation: From Local Models to Backpropagation<br>
 :::
 :::
 
-::: {.slide title="Three Pillars Carrying Deep Learning Calculus"}
+::: {.slide title="支撑深度学习微积分的三大支柱"}
 [Unifying Principles]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Pillar 1: The Descent Lemma (§§{sec_mdl-single_variable_calculus}–§{num:sec_mdl-multivariable_calculus}):** Taylor's Lagrange remainder converts a curvature bound $|f''| \le L$ into safe step sizes $0 < \eta < 2/L$ ($\eta^\star = 1/L$).
-- **Pillar 2: Reverse-Mode Jacobian Products (§§{sec_mdl-chain-rule-graphs}–§{num:sec_mdl-matrix-calculus-autodiff}):** Associating $((\mathbf{u}^\top\mathbf{J}_K)\mathbf{J}_{K-1})\cdots\mathbf{J}_1$ from the output backward computes all gradients in $O(1)$ sweeps.
-- **Pillar 3: Differentiating Expectations (§§{sec_mdl-integral_calculus}–§{num:sec_mdl-expectation-gradients}):** Score-function (REINFORCE) vs. pathwise reparameterization trade generality against Monte Carlo variance.
+- **支柱 1：下降引理（§§{sec_mdl-single_variable_calculus}–§{num:sec_mdl-multivariable_calculus}）：** Taylor 拉格朗日余项将曲率界 $|f''| \le L$ 转化为安全步长 $0 < \eta < 2/L$（$\eta^\star = 1/L$）。
+- **支柱 2：逆模式雅可比乘积（§§{sec_mdl-chain-rule-graphs}–§{num:sec_mdl-matrix-calculus-autodiff}）：** 将 $((\mathbf{u}^\top\mathbf{J}_K)\mathbf{J}_{K-1})\cdots\mathbf{J}_1$ 从输出端向后关联，用 $O(1)$ 次扫除即可计算所有梯度。
+- **支柱 3：对期望求微分（§§{sec_mdl-integral_calculus}–§{num:sec_mdl-expectation-gradients}）：** 评分函数（REINFORCE）与路径重参数化在泛用性与蒙特卡洛方差之间权衡。
 :::
 
 ::: {.col .fig .big}
@@ -109,14 +65,14 @@ Calculus and Automatic Differentiation: From Local Models to Backpropagation<br>
 :::
 :::
 
-::: {.slide title="Chapter §{num:chap_mdl-calculus} Roadmap: From 1D Slices to Sampling"}
+::: {.slide title="第 §{num:chap_mdl-calculus} 章路线图：从一维切片到采样"}
 [Architectural Progression]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Part I: Local Models (§§{sec_mdl-single_variable_calculus}–§{num:sec_mdl-multivariable_calculus}):** Taylor polynomials, Lagrange remainders, descent lemma, gradients $\nabla f \perp$ level sets, and symmetric Hessians $\mathbf{H}_f$.
-- **Part II: Chain Rule & Autodiff (§§{sec_mdl-chain-rule-graphs}–§{num:sec_mdl-matrix-calculus-autodiff}):** Path sums on DAGs, differential method $df = \langle \nabla f, d\mathbf{X}\rangle$, dual numbers, Wengert tape, $2\sqrt{T}$ checkpointing, HVPs, and implicit diff.
-- **Part III: Integrals & Expectations (§§{sec_mdl-integral_calculus}–§{num:sec_mdl-expectation-gradients}):** Riemann sums, FTC, Fubini, $|\det\mathbf{J}_{\boldsymbol{\phi}}|$ in flows, Leibniz rule, REINFORCE, and pathwise gradients.
+- **第一部分：局部模型（§§{sec_mdl-single_variable_calculus}–§{num:sec_mdl-multivariable_calculus}）**：泰勒多项式、拉格朗日余项、下降引理、梯度 $\nabla f \perp$ 水平集，以及对称的 Hessian $\mathbf{H}_f$。
+- **第二部分：链式法则与自动微分（§§{sec_mdl-chain-rule-graphs}–§{num:sec_mdl-matrix-calculus-autodiff}）**：DAG 上的路径和、微分方法 $df = \langle \nabla f, d\mathbf{X}\rangle$、双数、Wengert 磁带、$2\sqrt{T}$ 检查点、HVP 与隐式微分。
+- **第三部分：积分与期望（§§{sec_mdl-integral_calculus}–§{num:sec_mdl-expectation-gradients}）**：黎曼和、牛顿—莱布尼茨公式、Fubini 定理、流形中的 $|\det\mathbf{J}_{\boldsymbol{\phi}}|$、莱布尼茨法则、REINFORCE 与路径梯度。
 :::
 
 ::: {.col .fig .big}
@@ -125,13 +81,13 @@ Calculus and Automatic Differentiation: From Local Models to Backpropagation<br>
 :::
 :::
 
-::: {.slide title="Running Benchmarks Anchoring Each Section"}
+::: {.slide title="贯穿各节的运行基准测试"}
 [Concrete Pedagogical Thread]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Local & Matrix Models (§§{sec_mdl-single_variable_calculus}–§{num:sec_mdl-matrix-calculus}):** Logistic loss $\ell(w) = \log(1+e^{-w})$ ($L = 1/4$), log-sum-exp at $(0, \log 2)$ ($\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$), 4-input integer DAG ($\bar{w} = 73{,}472$), and 2-2-1 ReLU MLP.
-- **Autodiff & Stochastic Calculus (§§{sec_mdl-matrix-calculus-autodiff}–§{num:sec_mdl-expectation-gradients}):** From-scratch `Dual`/`Var` engines ($802$ vs. $80{,}200$ ops), polar Gaussian integral $\sqrt{2\pi}$, and $\mathbb{E}[X^2]$ variance ($\sigma = 2.0$ vs. $7.18$).
+- **局部模型与矩阵模型（§§{sec_mdl-single_variable_calculus}–§{num:sec_mdl-matrix-calculus}）**：逻辑损失 $\ell(w) = \log(1+e^{-w})$（$L = 1/4$）、$(0, \log 2)$ 处的 log-sum-exp（$\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$）、4 输入整数 DAG（$\bar{w} = 73{,}472$）以及 2-2-1 ReLU MLP。
+- **自动微分与随机微积分（§§{sec_mdl-matrix-calculus-autodiff}–§{num:sec_mdl-expectation-gradients}）**：从零开始的 `Dual`/`Var` 引擎（$802$ vs. $80{,}200$ 次运算）、极坐标高斯积分 $\sqrt{2\pi}$ 以及 $\mathbb{E}[X^2]$ 方差（$\sigma = 2.0$ vs. $7.18$）。
 :::
 
 ::: {.col .fig .big}
@@ -140,22 +96,21 @@ Calculus and Automatic Differentiation: From Local Models to Backpropagation<br>
 :::
 :::
 
-::: {.slide title="How to Navigate Chapter §{num:chap_mdl-calculus}"}
+::: {.slide title="如何浏览第 §{num:chap_mdl-calculus} 章"}
 [Study Guide]{.kicker}
 
 ::: {.cols}
 ::: {.col}
-- **If you know introductory calculus:** Skim the differentiation table in §{sec_mdl-single_variable_calculus} and the Riemann sum / antiderivative review in §{sec_mdl-integral_calculus}, and jump directly to the **Mean Value Theorem, Lagrange remainder, and descent lemma** (§{sec_mdl-single_variable_calculus}) and **change of variables in $\mathbb{R}^n$** (§{sec_mdl-integral_calculus}).
-- **Essential for deep learning theory & derivations:** Master the **differential method** $df = \langle \nabla f, d\mathbf{X}\rangle$ and trace move rule in §{sec_mdl-matrix-calculus}—it replaces hundred-entry matrix derivative tables and prevents silent transpose bugs on square matrices.
+- **若你已掌握初等微积分：** 浏览 §{sec_mdl-single_variable_calculus} 中的求导表和 §{sec_mdl-integral_calculus} 中的黎曼和/原函数复习，直接跳到**平均值定理、拉格朗日余项与下降引理**（§{sec_mdl-single_variable_calculus}）以及 $\mathbb{R}^n$ 中的**变量代换**（§{sec_mdl-integral_calculus}）。
+- **深度学习理论与推导所必需：** 掌握 §{sec_mdl-matrix-calculus} 中的**微分方法** $df = \langle \nabla f, d\mathbf{X}\rangle$ 和迹移动规则——它取代了成百上千项的矩阵导数表，并可防止方阵上隐式的转置 bug。
 :::
 
 ::: {.col}
-- **Essential for systems & modern ML:** Study **§{sec_mdl-matrix-calculus-autodiff} (Automatic Differentiation)** for why reverse mode costs ~3 forward passes, how activation checkpointing shrinks memory from $O(T)$ to $2\sqrt{T}$, how forward-over-reverse computes $\mathbf{H}\mathbf{v}$ without a 4 TB Hessian, and **§{sec_mdl-expectation-gradients}** for Monte Carlo gradient variance.
+- **系统与现代机器学习所必需：** 学习 **§{sec_mdl-matrix-calculus-autodiff}（自动微分）** 以了解逆模式为何大约只需 3 次前向传递、激活检查点如何将内存从 $O(T)$ 压缩到 $2\sqrt{T}$、前向-over-反向如何在不构建 4 TB Hessian 的情况下计算 $\mathbf{H}\mathbf{v}$，以及 **§{sec_mdl-expectation-gradients}** 以了解蒙特卡洛梯度方差。
 :::
 :::
 
 ::: {.d2l-note}
-**Up next (§{sec_mdl-single_variable_calculus} Single-Variable Calculus):** How first and second derivatives build local linear and quadratic models, bound approximation error, and certify safe step sizes for gradient descent.
+**接下来（§{sec_mdl-single_variable_calculus} 单变量微积分）：** 一阶与二阶导数如何构建局部线性与二次模型，界定近似误差，并为梯度下降认证安全步长。
 :::
 :::
-

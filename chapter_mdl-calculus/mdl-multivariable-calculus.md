@@ -1,88 +1,38 @@
-# Multivariable Calculus
+# 多变量微积分
 :label:`sec_mdl-multivariable_calculus`
 
-In the previous section, we studied a loss as a function of a single weight
-while holding every other weight fixed. Real training never works that way.
-Every step of gradient descent nudges all the weights at once, so we need to
-know how the loss responds to a joint move, and which joint move drives it
-down fastest. Having a million separate slopes, one per weight, does not by
-itself answer either question.
+在上一节中，我们把损失看作单个权重的函数，其余权重都固定不动。真正的训练从不这样工作：梯度下降的每一步都会同时调整所有权重，因此我们需要知道损失对一次联合扰动的响应，以及哪一次联合扰动能让它下降得最快。每个权重都有一个斜坡，光有上百万个独立的斜坡也回答不了这两个问题。
 
-Yet under one modest hypothesis, those slopes answer both. When the loss is
-differentiable, the vector of slopes, called the *gradient*, predicts the
-effect of every small joint move at once to first order and points in the
-direction of steepest increase. To go further and tell a local minimum from a
-saddle, we need a symmetric table of second derivatives, the *Hessian*, which
-measures how the surface bends. This section develops what these two objects
-tell us about a function of many variables. How a program actually computes a
-gradient for a large network is a separate problem, which
-:numref:`sec_mdl-chain-rule-graphs` takes up next.
+然而，只要满足一个适度的假设，这些斜坡就能同时回答这两个问题。当损失可微时，斜坡组成的向量——叫做 *梯度*（gradient）——能一次性预测每一次微小联合扰动的一阶影响，并指出最陡上升的方向。要进一步区分局部极小点和鞍点，我们需要一张对称的二阶导数表，即 *Hessian*（黑森矩阵），它度量曲面如何弯曲。本节将阐述这两个对象对多元函数所能告诉我们的内容。计算机如何为大型网络实际计算梯度，是另一个问题，由 :numref:`sec_mdl-chain-rule-graphs` 接下来承担。
 
-:numref:`sec_calculus` already stated the differentiation rules and put the
-gradient to work. Here we supply the foundations, much as
-:numref:`sec_mdl-single_variable_calculus` did for one variable: we prove when
-the linear approximation holds and how second derivatives classify critical
-points. Two results carry the entire section: the multivariable linear model
-and the second-derivative test. The short subsection on tangent planes and the
-closing material on Lagrange multipliers can safely be skipped on a first
-reading. Throughout, we will test each idea on a running example: the
-two-variable log-sum-exp function $f(x, y) = \log(e^x + e^y)$ evaluated at
-$(0, \log 2)$. Its gradient will turn out to be the familiar softmax.
+:numref:`sec_calculus` 已陈述了求导规则并把梯度付诸使用。此处我们奠基，如同 :numref:`sec_mdl-single_variable_calculus` 为单变量所做的那样：证明线性近似何时成立，以及二阶导数如何分类临界点。两个结果贯穿整个节：多变量线性模型和二阶导数检验。关于切平面的短小小节，以及结尾的拉格朗日乘数法材料，在首次阅读时可以安全跳过。在整个节中，我们都会用一个运行示例来检验每个观点：两个变量的 log-sum-exp 函数 $f(x, y) = \log(e^x + e^y)$，在 $(0, \log 2)$ 处计算。它的梯度将证明是熟悉的 softmax。
 
-## Partial Derivatives and the Gradient
+## 偏导数与梯度
 
-### Partial Derivatives
+### 偏导数
 
-If we freeze every weight except $w_1$, the loss becomes a function of a
-single variable. Its ordinary derivative is the *partial derivative*
-$\partial\ell/\partial w_1$ from :numref:`sec_calculus`: geometrically, it is
-the slope of the one-dimensional slice of the graph of $\ell$ obtained by
-varying only $w_1$. Just as in single-variable calculus, this slope predicts
-the effect of a small change $\epsilon_1$ in $w_1$ alone,
+如果冻结除 $w_1$ 以外的所有权重，损失就变成一个单变量函数。它的普通导数就是 *偏导数*（partial derivative）$\partial\ell/\partial w_1$，来自 :numref:`sec_calculus`；几何上，它是只改变 $w_1$ 时所得的 $\ell$ 图像的一维切片的斜坡。正如单变量微积分中一样，这个斜坡预测了仅对 $w_1$ 作一个小扰动 $\epsilon_1$ 的影响，
 
 $$\ell(w_1+\epsilon_1, w_2, \ldots, w_N) \approx \ell(w_1, w_2, \ldots, w_N) + \epsilon_1 \frac{\partial \ell}{\partial w_1}(w_1, w_2, \ldots, w_N).$$
 :eqlabel:`eq_mdl-part_der`
 
-Let us compute the partial derivatives of our running example
-$f(x, y) = \log(e^x + e^y)$. Holding $y$ fixed and differentiating with
-respect to $x$ gives $\partial f/\partial x = e^x/(e^x+e^y)$, and by symmetry
-$\partial f/\partial y = e^y/(e^x+e^y)$. At the point $(0, \log 2)$, we have
-$e^x = 1$ and $e^y = 2$, so $f(0, \log 2) = \log 3 \approx 1.0986$,
-$\partial f/\partial x = \tfrac13$, and $\partial f/\partial y = \tfrac23$.
-In other words, nudging $y$ alone raises $f$ twice as fast as nudging $x$
-alone.
+让我们计算运行示例 $f(x, y) = \log(e^x + e^y)$ 的偏导数。保持 $y$ 不变并对 $x$ 求导，得到 $\partial f/\partial x = e^x/(e^x+e^y)$，对称地，$\partial f/\partial y = e^y/(e^x+e^y)$。在点 $(0, \log 2)$ 处，我们有 $e^x = 1$ 和 $e^y = 2$，所以 $f(0, \log 2) = \log 3 \approx 1.0986$，$\partial f/\partial x = \tfrac13$，$\partial f/\partial y = \tfrac23$。换句话说，单独扰动 $y$ 使 $f$ 上升的速度是单独扰动 $x$ 的两倍。
 
-### Differentiability and the Gradient
+### 可微性与梯度
 :label:`subsec_mdl-gradient`
 
-Partial derivatives tell us the slope along each coordinate axis, one at a
-time. They do not automatically tell us what happens when all coordinates move
-together, for instance when we step from $(0, \log 2)$ by
-$\boldsymbol{\epsilon} = (0.01, -0.03)$. It is tempting to guess that the two
-coordinate-wise changes simply add, giving
-$\tfrac13 \cdot 0.01 + \tfrac23 \cdot (-0.03)$. That guess is actually a strong
-claim about how $f$ behaves near the point, and it requires a hypothesis.
+偏导数告诉我们沿每个坐标轴一次一个方向的斜坡，但它们不能自动告诉我们当所有坐标同时移动时会发生什么，例如我们从 $(0, \log 2)$ 沿 $\boldsymbol{\epsilon} = (0.01, -0.03)$ 迈出一步。很自然地猜测两个坐标方向的变化会简单相加，给出 $\tfrac13 \cdot 0.01 + \tfrac23 \cdot (-0.03)$。这个猜测对 $f$ 在该点附近的行为是一个很强的主张，并且需要一个假设。
 
-The hypothesis is that near $\mathbf{w}$, the function $\ell$ looks linear up
-to an error that vanishes faster than the step size. Formally, we say that
-$\ell$ is *differentiable* at $\mathbf{w}$ if there exists a linear map
-$\Lambda$ such that
+该假设是：在 $\mathbf{w}$ 附近，函数 $\ell$ 看起来近似线性，误差消失得比步长更快。形式上，我们说 $\ell$ 在 $\mathbf{w}$ 处 *可微*（differentiable），如果存在一个线性映射 $\Lambda$，使得
 
 $$
 \ell(\mathbf{w} + \boldsymbol{\epsilon}) = \ell(\mathbf{w}) + \Lambda(\boldsymbol{\epsilon}) + o(\|\boldsymbol{\epsilon}\|),
 $$
 :eqlabel:`eq_mdl-differentiable`
 
-where $o(\|\boldsymbol{\epsilon}\|)$ denotes any remainder that, when divided
-by $\|\boldsymbol{\epsilon}\|$, tends to zero as
-$\boldsymbol{\epsilon} \to \mathbf{0}$.
+其中 $o(\|\boldsymbol{\epsilon}\|)$ 表示任意满足：除以 $\|\boldsymbol{\epsilon}\|$ 后趋于零的余项，当 $\boldsymbol{\epsilon} \to \mathbf{0}$ 时。
 
-Whenever such a linear map $\Lambda$ exists, the partial derivatives determine
-it completely. Setting $\boldsymbol{\epsilon} = h\mathbf{e}_i$ in
-:eqref:`eq_mdl-differentiable`, dividing both sides by $h$, and letting
-$h \to 0$ forces $\Lambda(\mathbf{e}_i) = \partial\ell/\partial w_i$. Because
-$\Lambda$ is linear, its action on any joint step $\boldsymbol{\epsilon}$ is
-then fixed:
+只要这样的线性映射 $\Lambda$ 存在，偏导数就完全确定了它。将 $\boldsymbol{\epsilon} = h\mathbf{e}_i$ 代入 :eqref:`eq_mdl-differentiable`，两边同除以 $h$，再令 $h \to 0$，强制得到 $\Lambda(\mathbf{e}_i) = \partial\ell/\partial w_i$。由于 $\Lambda$ 是线性的，它对任意联合步长 $\boldsymbol{\epsilon}$ 的作用就固定下来了：
 
 $$
 \Lambda(\boldsymbol{\epsilon}) = \Lambda\Bigl(\sum_{i=1}^N \epsilon_i \mathbf{e}_i\Bigr) = \sum_{i=1}^N \epsilon_i \frac{\partial \ell}{\partial w_i} = \boldsymbol{\epsilon} \cdot \nabla_{\mathbf{w}} \ell,
@@ -90,54 +40,20 @@ $$
 \nabla_{\mathbf{w}} \ell = \left[\frac{\partial \ell}{\partial w_1}, \ldots, \frac{\partial \ell}{\partial w_N}\right]^\top.
 $$
 
-We call this column vector $\nabla_{\mathbf{w}}\ell$ of partial derivatives
-the *gradient* of $\ell$. Substituting it back into
-:eqref:`eq_mdl-differentiable` gives the multivariable linear approximation
+我们称这个偏导数组成的列向量 $\nabla_{\mathbf{w}}\ell$ 为 $\ell$ 的 *梯度*（gradient）。将它代回 :eqref:`eq_mdl-differentiable`，得到多变量线性近似
 
 $$\ell(\mathbf{w} + \boldsymbol{\epsilon}) = \ell(\mathbf{w}) + \boldsymbol{\epsilon}\cdot \nabla_{\mathbf{w}} \ell(\mathbf{w}) + o(\|\boldsymbol{\epsilon}\|).$$
 :eqlabel:`eq_mdl-nabla_use`
 
-Compare this with the one-variable approximation
-$f(x+\epsilon) \approx f(x) + \epsilon f'(x)$: the shape is identical, with
-the scalar slope replaced by a vector and ordinary multiplication replaced by
-a dot product. The gradient is the unique vector whose dot product with a step
-gives the first-order change in $\ell$. Of all the ways to think about a
-gradient, this is the one to remember. Throughout this book, we treat the
-gradient as a column vector.
+将其与单变量近似 $f(x+\epsilon) \approx f(x) + \epsilon f'(x)$ 比较：形状完全相同，标量斜坡被矢量取代，普通乘法被点积取代。梯度是唯一一个向量，它的点积给出 $\ell$ 的第一阶变化。关于梯度的所有理解方式中，这是该记住的一个。在本书中，我们始终把梯度视为列向量。
 
-Returning to our running example at $(0, \log 2)$, we have
-$\nabla f = [\tfrac13, \tfrac23]^\top$. Plugging
-$\boldsymbol{\epsilon} = (0.01, -0.03)$ into :eqref:`eq_mdl-nabla_use`
-predicts
-$f(0.01, \log 2 - 0.03) \approx \log 3 + \tfrac13 \cdot 0.01 - \tfrac23 \cdot 0.03 \approx 1.081946$.
-Notice that at *every* point $(x, y)$, the two entries of $\nabla f$ are
-positive and sum to one: the gradient of log-sum-exp is the softmax
-$\mathbf{p} = \operatorname{softmax}(x, y)$, with entries
-$e^x/(e^x+e^y)$ and $e^y/(e^x+e^y)$.
+回到运行示例，在 $(0, \log 2)$ 处我们有 $\nabla f = [\tfrac13, \tfrac23]^\top$。将 $\boldsymbol{\epsilon} = (0.01, -0.03)$ 代入 :eqref:`eq_mdl-nabla_use` 预测 $f(0.01, \log 2 - 0.03) \approx \log 3 + \tfrac13 \cdot 0.01 - \tfrac23 \cdot 0.03 \approx 1.081946$。注意在 *每个* 点 $(x, y)$ 上，$\nabla f$ 的两个分量都为正且和为一：log-sum-exp 的梯度就是 softmax $\mathbf{p} = \operatorname{softmax}(x, y)$，其分量为 $e^x/(e^x+e^y)$ 和 $e^y/(e^x+e^y)$。
 
-It is worth pausing to see why differentiability asks for more than the mere
-existence of partial derivatives. Consider $f(x, y) = 2xy/(x^2+y^2)$ with
-$f(0, 0) = 0$. Along both coordinate axes $f$ is identically zero, so both
-partial derivatives at the origin are $0$, leaving the constant function $0$
-as the only possible linear model. Yet along the diagonal $x = y \neq 0$, we
-have $f(x, x) = 1$ no matter how close we get to the origin, so no linear
-approximation can hold there. Here $f$ is not even continuous at the origin,
-and Exercise :exref:`ex_mdl-multivariable-calculus-no-gradient` shows that
-even a continuous function can have all partial derivatives and still fail to
-be differentiable.
+值得停下来看看，可微性所要求的，不仅仅是偏导数的存在。考虑 $f(x, y) = 2xy/(x^2+y^2)$，并取 $f(0, 0) = 0$。沿两个坐标轴，$f$ 恒等于零，所以原点处两个偏导数都为 $0$，常数函数 $0$ 是唯一可能的线性模型。然而沿对角线 $x = y \neq 0$，无论我们离原点多近，$f(x, x) = 1$ 永远成立，所以任何线性近似都无法成立。这里 $f$ 在原点甚至不连续，练习 :exref:`ex_mdl-multivariable-calculus-no-gradient` 表明，即使是连续函数，拥有所有偏导数仍可能不可微。
 
-Fortunately, we rarely have to check :eqref:`eq_mdl-differentiable` directly.
-A convenient sufficient condition is that all partial derivatives exist in a
-neighborhood of $\mathbf{w}$ and are continuous at $\mathbf{w}$
-:cite:`Rudin.1976`. Since the partial derivatives of log-sum-exp are
-continuous everywhere, it is differentiable everywhere.
+幸运的是，我们很少需要直接检查 :eqref:`eq_mdl-differentiable`。一个方便的充分条件是：所有偏导数在 $\mathbf{w}$ 的一个邻域内存在，并且在 $\mathbf{w}$ 处连续 :cite:`Rudin.1976`。由于 log-sum-exp 的偏导数处处连续，它处处可微。
 
-The definition of differentiability promises only that the approximation error
-is $o(\|\boldsymbol{\epsilon}\|)$, meaning it shrinks faster than
-$\|\boldsymbol{\epsilon}\|$. How much faster is it in practice? Before
-running the next cell, guess by what factor the error of the linear model
-shrinks when we cut the step $\boldsymbol{\epsilon} = (0.01, -0.03)$ by a
-factor of ten. The experiment below uses plain NumPy to check.
+可微性的定义只承诺近似误差是 $o(\|\boldsymbol{\epsilon}\|)$，即缩小得比 $\|\boldsymbol{\epsilon}\|$ 更快。在实际中快多少？在运行下一个单元前，先猜一想：当我们把步长 $\boldsymbol{\epsilon} = (0.01, -0.03)$ 缩小到十分之一时，线性模型的误差缩小了多少倍？下面的实验用纯 NumPy 来检验。
 
 ```{.python .input #multivariable-calculus-imports}
 #@tab mxnet
@@ -182,244 +98,115 @@ for scale in [1, 0.1, 0.01]:
           f'true {true:.8f}, gap {true - linear:.3e}')
 ```
 
-At $\|\boldsymbol{\epsilon}\| \approx 0.03$, the linear model misses the true
-value by $1.79 \times 10^{-4}$ (only in the fourth decimal place), and each
-tenfold reduction in the step shrinks the gap by a factor of a hundred. That
-means the error is second order in the step, which is considerably tighter
-than differentiability alone guarantees. Soon, the Hessian will let us predict
-this gap accurately (:numref:`subsec_mdl-second-order-taylor`).
+在 $\|\boldsymbol{\epsilon}\| \approx 0.03$ 时，线性模型与真实值相差 $1.79 \times 10^{-4}$（只在第四位小数），每次将步长缩小十倍，差距都缩小一百倍。这意味着误差在步长中是二阶的，比可微性本身所保证的要严格得多。很快，Hessian 将让我们准确地预测这个差距（:numref:`subsec_mdl-second-order-taylor`）。
 
-### Directional Derivatives
+### 方向导数
 
-So far we have used the gradient to predict small steps. It also gives the
-exact instantaneous slope along any direction, not just along the coordinate
-axes. Take any unit vector $\mathbf{u}$, substitute
-$\boldsymbol{\epsilon} = h\mathbf{u}$ into :eqref:`eq_mdl-nabla_use`, divide
-by $h$, and let $h \to 0$. The $o(\|h\mathbf{u}\|)$ remainder vanishes,
-leaving
+到目前为止，我们使用梯度来预测小步长。它还能给出沿任何方向（不仅是坐标轴）的精确瞬时斜坡。取任意单位向量 $\mathbf{u}$，将 $\boldsymbol{\epsilon} = h\mathbf{u}$ 代入 :eqref:`eq_mdl-nabla_use`，两边同除以 $h$，再令 $h \to 0$。余项 $o(\|h\mathbf{u}\|)$ 消失，得到
 
 $$
 \lim_{h \to 0} \frac{\ell(\mathbf{w} + h\mathbf{u}) - \ell(\mathbf{w})}{h} = \mathbf{u} \cdot \nabla_{\mathbf{w}} \ell(\mathbf{w}).
 $$
 :eqlabel:`eq_mdl-directional-derivative`
 
-The limit on the left is the *directional derivative* of $\ell$ along
-$\mathbf{u}$; the right side says it is simply the projection of the gradient
-onto $\mathbf{u}$. A single vector therefore encodes the slope in every
-possible direction at once.
+左边的极限是沿 $\mathbf{u}$ 的 *方向导数*（directional derivative）；右边说它只是梯度在 $\mathbf{u}$ 上的投影。一个向量因此一次性编码了每一个可能方向上的斜坡。
 
-Three directions for our running example at $(0, \log 2)$ illustrate the full
-range of behavior. Along the diagonal $\mathbf{u} = (1, 1)/\sqrt{2}$, the
-slope is $(\tfrac13 + \tfrac23)/\sqrt{2} = 1/\sqrt{2} \approx 0.707$. In
-fact, this slope is the same at *every* point, because
-$f(x+t, y+t) = \log\bigl(e^t(e^x+e^y)\bigr) = f(x, y) + t$: moving a distance
-$\sqrt{2}\,t$ along the diagonal always raises $f$ by $t$. Pointing directly
-against the gradient, along $\mathbf{u} = -(1, 2)/\sqrt{5}$, gives the slope
-$-(\tfrac13 + \tfrac43)/\sqrt{5} = -\sqrt{5}/3 \approx -0.745$. Finally,
-along $\mathbf{u} = (2, -1)/\sqrt{5}$, the slope is
-$(\tfrac23 - \tfrac23)/\sqrt{5} = 0$, so to first order $f$ does not change
-at all in that direction.
+对于在 $(0, \log 2)$ 处的运行示例，三个方向展示了完整的行为范围。沿对角线 $\mathbf{u} = (1, 1)/\sqrt{2}$，斜坡为 $(\tfrac13 + \tfrac23)/\sqrt{2} = 1/\sqrt{2} \approx 0.707$。事实上，这个斜坡在 *每个* 点都是一样的，因为 $f(x+t, y+t) = \log\bigl(e^t(e^x+e^y)\bigr) = f(x, y) + t$：沿对角线移动距离 $\sqrt{2}\,t$ 始终使 $f$ 上升 $t$。沿梯度的反方向，即 $\mathbf{u} = -(1, 2)/\sqrt{5}$，斜坡为 $-(\tfrac13 + \tfrac43)/\sqrt{5} = -\sqrt{5}/3 \approx -0.745$。最后，沿 $\mathbf{u} = (2, -1)/\sqrt{5}$，斜坡为 $(\tfrac23 - \tfrac23)/\sqrt{5} = 0$，所以 $f$ 在该方向上一阶不变。
 
-## The Geometry of Gradients
+## 梯度的几何
 
-### Steepest Descent
+### 最陡下降
 :label:`subsec_mdl-steepest-descent`
 
-Gradient descent (:numref:`sec_linear_regression`) nudges the parameters a
-short distance in the direction along which the loss drops fastest. By
-:eqref:`eq_mdl-directional-derivative`, we are looking for the unit vector
-$\mathbf{v}$ whose projection $\mathbf{v}\cdot\nabla\ell$ is as negative as
-possible. :numref:`sec_calculus` identified this direction from the cosine of
-the angle between $\mathbf{v}$ and the gradient; the Cauchy–Schwarz inequality
-gives an even cleaner proof and confirms that the direction is unique.
+梯度下降（:numref:`sec_linear_regression`）将参数沿损失下降最快的方向移动一小段距离。由 :eqref:`eq_mdl-directional-derivative`，我们要找的单位向量 $\mathbf{v}$ 使其投影 $\mathbf{v}\cdot\nabla\ell$ 尽可能为负。:numref:`sec_calculus` 从 $\mathbf{v}$ 与梯度之间夹角的余弦识别出了这个方向；柯西–施瓦茨不等式给出了一个更简洁的证明，并确认该方向是唯一的。
 
-**Proposition (steepest ascent and descent).** *At any point where
-$\nabla \ell \neq \mathbf{0}$, among all unit vectors $\mathbf{v}$, the
-directional derivative $\mathbf{v}\cdot\nabla \ell$ is maximized by
-$\mathbf{v} = \nabla\ell/\|\nabla\ell\|$ and minimized by
-$\mathbf{v} = -\nabla\ell/\|\nabla\ell\|$. Thus $+\nabla \ell$ is the
-direction of steepest ascent and $-\nabla \ell$ is the direction of steepest
-descent.*
+**Proposition（最陡上升与下降）。** *在任何 $\nabla \ell \neq \mathbf{0}$ 的点，在所有单位向量 $\mathbf{v}$ 中，方向导数 $\mathbf{v}\cdot\nabla \ell$ 由 $\mathbf{v} = \nabla\ell/\|\nabla\ell\|$ 取得最大值，由 $\mathbf{v} = -\nabla\ell/\|\nabla\ell\|$ 取得最小值。因此 $+\nabla \ell$ 是最陡上升方向，$-\nabla \ell$ 是最陡下降方向。*
 
-**Proof.** The Cauchy–Schwarz inequality
-(:numref:`sec_mdl-geometry-linear-algebraic-ops`) states that
-$|\mathbf{v}\cdot\mathbf{g}| \le \|\mathbf{v}\|\|\mathbf{g}\|$, with equality
-if and only if $\mathbf{v}$ and $\mathbf{g}$ are collinear. For a unit vector
-$\mathbf{v}$ and $\mathbf{g} = \nabla \ell$, this reads
+**Proof.** 柯西–施瓦茨不等式（:numref:`sec_mdl-geometry-linear-algebraic-ops`）指出 $|\mathbf{v}\cdot\mathbf{g}| \le \|\mathbf{v}\|\|\mathbf{g}\|$，当且仅当 $\mathbf{v}$ 与 $\mathbf{g}$ 共线时取等号。对于单位向量 $\mathbf{v}$ 和 $\mathbf{g} = \nabla \ell$，这可读作
 
 $$
 -\|\nabla \ell\| \;\le\; \mathbf{v}\cdot\nabla \ell \;\le\; \|\nabla \ell\|.
 $$
 
-Each bound is attained uniquely by a unit vector collinear with $\nabla \ell$:
-the upper bound by $\mathbf{v} = \nabla \ell/\|\nabla \ell\|$ and the lower
-bound by $\mathbf{v} = -\nabla \ell/\|\nabla \ell\|$. $\blacksquare$
+每个边界都由与 $\nabla \ell$ 共线的单位向量唯一地达到：上界由 $\mathbf{v} = \nabla \ell/\|\nabla \ell\|$ 达到，下界由 $\mathbf{v} = -\nabla \ell/\|\nabla \ell\|$ 达到。$\blacksquare$
 
-In our running example at $(0, \log 2)$, the steepest descent direction is
-$-(1, 2)/\sqrt{5}$, with slope $-\|\nabla f\| = -\sqrt{5}/3 \approx -0.745$,
-the most negative of the three slopes we computed a moment ago. Taking a step
-along $-\nabla_{\mathbf{w}} \ell$ gives the familiar gradient-descent update
+在我们的运行示例中，在 $(0, \log 2)$ 处，最陡下降方向是 $-(1, 2)/\sqrt{5}$，斜坡为 $-\|\nabla f\| = -\sqrt{5}/3 \approx -0.745$，这是前面刚计算过的三个斜坡中最负的一个。沿 $-\nabla_{\mathbf{w}} \ell$ 迈一步，给出了熟悉的梯度下降更新
 
 $$
 \mathbf{w} \leftarrow \mathbf{w} - \eta\,\nabla_{\mathbf{w}} \ell(\mathbf{w}).
 $$
 
-Notice that the update does not normalize the gradient. Its step length is
-$\eta\|\nabla\ell\|$, which naturally shrinks as the gradient gets smaller
-near a minimum.
+注意更新并不归一化梯度。其步长为 $\eta\|\nabla\ell\|，这自然会随梯度在极小点附近变小而缩小。
 
-It is easy to overlook that "unit" in the proposition means unit *Euclidean*
-length, and that this is a modeling choice rather than a law of nature. If we
-instead constrain each coordinate of the step to have magnitude at most one,
-the steepest descent step becomes $-\operatorname{sign}(\nabla \ell)$ applied
-coordinate by coordinate. At $(0, \log 2)$, that step is $(-1, -1)$, with
-slope $-(\tfrac13 + \tfrac23) = -1$. Adaptive optimizers like Adam, which
-divide each coordinate of the update by a running estimate of its scale
-(:numref:`chap_optimization`), behave much more like this sign step than like
-Euclidean steepest descent. Exercise
-:exref:`ex_mdl-gradient-based-optimization-steepest-other-norms` explores
-steepest descent under other norms.
+很容易忽略，命题中的“单位”指的是单位 *欧几里得* 长度，而这是一种建模选择，而非自然法则。如果我们改为约束每个坐标的步长最大绝对值为一，最陡下降步长就变成了逐坐标应用的 $-\operatorname{sign}(\nabla \ell)$。在 $(0, \log 2)$ 处，该步长为 $(-1, -1)$，斜坡为 $-(\tfrac13 + \tfrac23) = -1$。像 Adam 这样的自适应优化器，将更新的每个坐标除以其尺度的运行估计（:numref:`chap_optimization`），其行为与这个符号步长更像，而非像欧几里得最陡下降。练习 :exref:`ex_mdl-gradient-based-optimization-steepest-other-norms` 探讨了其他范数下的最陡下降。
 
-### Gradients and Level Sets
+### 梯度与水平集
 
-We can also read the gradient directly off a contour map, without talking
-about steps at all. A *level set* of $\ell$ is the collection of all points
-where $\ell$ takes a fixed value $c$. Because moving along a level set keeps
-$\ell$ constant, the directional derivative along any tangent direction should
-vanish.
+我们也可以直接从等高线图中读取梯度，而无需讨论步长。$\ell$ 的一个 *水平集*（level set）是所有 $\ell$ 取固定值 $c$ 的点的集合。因为沿水平集移动保持 $\ell$ 不变，沿任何切向方向的方向导数应消失。
 
-**Proposition (gradients are normal to level sets).** *Let $\ell$ be
-differentiable at $\mathbf{x}$. Then $\nabla \ell(\mathbf{x})$ is orthogonal
-to every direction tangent at $\mathbf{x}$ to the level set
-$\{\mathbf{x}' : \ell(\mathbf{x}') = c\}$ passing through $\mathbf{x}$.*
+**Proposition（梯度正交于水平集）。** *设 $\ell$ 在 $\mathbf{x}$ 处可微。则 $\nabla \ell(\mathbf{x})$ 正交于通过 $\mathbf{x}$ 的水平集 $\{\mathbf{x}' : \ell(\mathbf{x}') = c\}$ 在 $\mathbf{x}$ 处的每个切向方向。*
 
-**Proof.** A vector $\mathbf{v}$ is *tangent* to the level set at $\mathbf{x}$
-if $\mathbf{v} = \boldsymbol{\gamma}'(0)$ for some differentiable curve
-$\boldsymbol{\gamma}(t)$ lying inside the level set with
-$\boldsymbol{\gamma}(0) = \mathbf{x}$. Along such a curve,
-$\ell(\boldsymbol{\gamma}(t)) = c$ for all $t$, so the derivative of
-$t \mapsto \ell(\boldsymbol{\gamma}(t))$ at $t = 0$ must be zero. To first
-order, $\boldsymbol{\gamma}(t) = \mathbf{x} + t\mathbf{v} + o(t)$, so
-:eqref:`eq_mdl-nabla_use` tells us that this derivative equals
-$\mathbf{v}\cdot\nabla \ell(\mathbf{x})$. Hence
-$\mathbf{v}\cdot\nabla \ell(\mathbf{x}) = 0$. $\blacksquare$
+**Proof.** 一个向量 $\mathbf{v}$ 若是 $\mathbf{x}$ 处水平集的 *切向*，则存在某条位于水平集内的可微曲线 $\boldsymbol{\gamma}(t)$，满足 $\mathbf{v} = \boldsymbol{\gamma}'(0)$ 且 $\boldsymbol{\gamma}(0) = \mathbf{x}$。沿这样一条曲线，所有 $t$ 都有 $\ell(\boldsymbol{\gamma}(t)) = c$，所以 $t \mapsto \ell(\boldsymbol{\gamma}(t))$ 在 $t=0$ 处的导数必须为零。一阶来看，$\boldsymbol{\gamma}(t) = \mathbf{x} + t\mathbf{v} + o(t)$，因此 :eqref:`eq_mdl-nabla_use` 告诉我们该导数等于 $\mathbf{v}\cdot\nabla \ell(\mathbf{x})$。故 $\mathbf{v}\cdot\nabla \ell(\mathbf{x}) = 0$。$\blacksquare$
 
-Let us check this on our running example. The level set of $f$ passing through
-$(0, \log 2)$ is the curve $e^x + e^y = 3$. Differentiating along it gives
-$e^x\,dx + e^y\,dy = 0$, so the tangent direction at $(0, \log 2)$ is
-$(e^y, -e^x) = (2, -1)$. Taking the dot product with the gradient confirms
-$(2, -1)\cdot(\tfrac13, \tfrac23) = 0$, the direction of zero slope we found
-earlier.
+在我们的运行示例中检验这一点。通过 $(0, \log 2)$ 的 $f$ 的水平集是曲线 $e^x + e^y = 3$。沿该曲线微分得 $e^x\,dx + e^y\,dy = 0$，所以在 $(0, \log 2)$ 处的切向量为 $(e^y, -e^x) = (2, -1)$。将其与梯度点积得到 $(2, -1)\cdot(\tfrac13, \tfrac23) = 0$，即前面找到的零斜坡方向。
 
-On a contour map, the gradient therefore crosses every contour at a right
-angle and points toward higher values. Moreover, if neighboring contours
-differ by $\Delta c$ and sit a distance $d$ apart, the slope across them is
-roughly $\Delta c/d$, so the gradient is longest wherever the contours are
-packed most tightly (:numref:`fig_mdl-cal-gradient-field`).
+在等高线图中，梯度因此与每条等高线成直角，指向更大的值方向。而且，若相邻等高线之差为 $\Delta c$ 且间隔距离为 $d$，则穿过它们的斜坡大约为 $\Delta c/d$，因此梯度在等高线最紧密的地方最长（:numref:`fig_mdl-cal-gradient-field`）。
 
-![Contours of a loss $\ell$ (gray) with $\nabla \ell$ at several points. Each gradient is normal to its contour, points toward larger values, and is longest where the contours are packed most tightly.](../img/mdl-cal-gradient-field.svg)
+![损失 $\ell$ 的等高线（灰色）与若干点上的 $\nabla \ell$。每个梯度都正交于其等高线，指向更大值的方向，并且在等高线最紧密处最长。](../img/mdl-cal-gradient-field.svg)
 :label:`fig_mdl-cal-gradient-field`
 
-### Tangent Planes
+### 切平面
 
-If we drop the error term from the linear approximation
-:eqref:`eq_mdl-nabla_use` and write the predicted height as $z$, we obtain the
-*tangent plane* to the graph of $f$ at $\mathbf{x}_0$,
+如果我们从线性近似 :eqref:`eq_mdl-nabla_use` 中去掉误差项，并将预测高度写作 $z$，我们就得到了函数 $f$ 图像在 $\mathbf{x}_0$ 处的 *切平面*（tangent plane），
 
 $$
 z = f(\mathbf{x}_0) + \nabla f(\mathbf{x}_0)\cdot(\mathbf{x}-\mathbf{x}_0).
 $$
 :eqlabel:`eq_mdl-tangent_plane`
 
-For our running example at $(0, \log 2)$, this plane is
-$z = \log 3 + \tfrac13 x + \tfrac23 (y - \log 2)$. Rewriting
-:eqref:`eq_mdl-tangent_plane` as
-$\nabla f(\mathbf{x}_0)\cdot(\mathbf{x}-\mathbf{x}_0) - (z - f(\mathbf{x}_0)) = 0$
-shows immediately that the vector $[\nabla f(\mathbf{x}_0), -1]^\top$ is
-normal to the tangent plane in $(\mathbf{x}, z)$-space. Dropping its height
-coordinate leaves $\nabla f(\mathbf{x}_0)$, which is the normal to the level
-curve in the base plane (:numref:`fig_mdl-tangent-plane`).
+对于运行示例，在 $(0, \log 2)$ 处，该平面为 $z = \log 3 + \tfrac13 x + \tfrac23 (y - \log 2)$。将 :eqref:`eq_mdl-tangent_plane` 改写为 $\nabla f(\mathbf{x}_0)\cdot(\mathbf{x}-\mathbf{x}_0) - (z - f(\mathbf{x}_0)) = 0$，立即表明向量 $[\nabla f(\mathbf{x}_0), -1]^\top$ 在 $(\mathbf{x}, z)$ 空间中正交于切平面。去掉其高度分量后，剩下 $\nabla f(\mathbf{x}_0)$，即基平面上水平曲线的法向（:numref:`fig_mdl-tangent-plane`）。
 
-![A surface $z = f(\mathbf{x})$ (blue) with its tangent plane at a point (orange). The vector $[-\nabla f, 1]$, the negative of $[\nabla f, -1]$, is normal to the plane (black arrow). Dropping the height coordinate leaves a multiple of $\nabla f$, which on the base plane (orange arrow) is normal to the level curve through the point (black).](../img/mdl-cal-tangent-plane.svg)
+![曲面 $z = f(\mathbf{x})$（蓝色）及其在一点处的切平面（橙色）。向量 $[-\nabla f, 1]$（即 $[\nabla f, -1]$ 的相反数）是平面的法向（黑色箭头）。去掉高度分量后，留下 $\nabla f$ 的一个倍数，它在基平面上（橙色箭头）正交于该点的水平曲线（黑色）。](../img/mdl-cal-tangent-plane.svg)
 :label:`fig_mdl-tangent-plane`
 
-### Critical Points
+### 临界点
 
-Deep learning losses are far too complicated to minimize in closed form, yet
-the linear model still gives a necessary condition that every minimum must
-obey, and gradient descent comes to rest right where this condition holds.
-Throughout this discussion, suppose $f$ is defined on all of $\mathbb{R}^n$
-and differentiable at $\mathbf{x}_0$.
+深度学习损失过于复杂，无法闭式求极小，但线性模型仍给出了每个极小点必须遵守的必要条件，而梯度下降正好会在此条件成立处停止。在整个讨论中，假设 $f$ 定义在整个 $\mathbb{R}^n$ 上，且在 $\mathbf{x}_0$ 处可微。
 
-If $\nabla f(\mathbf{x}_0) \neq \mathbf{0}$, we can step against it by setting
-$\boldsymbol{\epsilon} = -\eta\nabla f(\mathbf{x}_0)$ with $\eta > 0$. By
-:eqref:`eq_mdl-nabla_use`, the resulting change in $f$ is
-$-\eta\|\nabla f(\mathbf{x}_0)\|^2 + o(\eta)$, which is strictly negative for
-every sufficiently small $\eta$. Thus $\mathbf{x}_0$ cannot be a local
-minimum; repeating the argument with $+\eta$ shows it cannot be a local
-maximum either. Therefore, **at any local minimum or maximum,
-$\nabla f(\mathbf{x}_0) = \mathbf{0}$.** Points where the gradient vanishes
-are called *critical points*. This first-order condition is necessary, not
-sufficient, and the next example shows what else we need to be sure we have
-found a global extremum.
+如果 $\nabla f(\mathbf{x}_0) \neq \mathbf{0}$，我们可以沿其反方向迈出一步，即设 $\boldsymbol{\epsilon} = -\eta\nabla f(\mathbf{x}_0)$ 并取 $\eta > 0$。由 :eqref:`eq_mdl-nabla_use`，产生的 $f$ 变化为 $-\eta\|\nabla f(\mathbf{x}_0)\|^2 + o(\eta)$，对于每个足够小的 $\eta$ 都严格为负。因此 $\mathbf{x}_0$ 不可能是局部极小点；将同样的论证用 $+\eta$ 重复表明它也不可能是局部极大点。因此，**在任何局部极小值或极大值处，$\nabla f(\mathbf{x}_0) = \mathbf{0}$。** 梯度消失的点叫做 *临界点*（critical points）。这个一阶条件是必要的而非充分的，下一个例子表明，要确信我们找到了全局极值还需要更多条件。
 
-Consider $\psi(x, y) = x e^{-x^2-y^2}$, a surface with a positive hill for
-$x > 0$ and a matching negative pit for $x < 0$. Its partial derivatives are
+考虑 $\psi(x, y) = x e^{-x^2-y^2}$，一个对 $x>0$ 有正丘、对 $x<0$ 有负坑的曲面。它的偏导数为
 
 $$
 \frac{\partial \psi}{\partial x} = (1 - 2x^2)\,e^{-x^2-y^2}, \qquad
 \frac{\partial \psi}{\partial y} = -2xy\,e^{-x^2-y^2}.
 $$
 
-Setting the second partial to zero forces either $x = 0$ or $y = 0$. Since
-$x = 0$ makes the first partial equal to $e^{-y^2} \neq 0$, we must have
-$y = 0$, and then $1 - 2x^2 = 0$ gives $x = \pm 1/\sqrt{2}$. The two critical
-points have values
-$\psi(\mp 1/\sqrt{2}, 0) = \mp e^{-1/2}/\sqrt{2} \approx \mp 0.4289$.
+将第二个偏导数置零，迫使 $x=0$ 或 $y=0$。由于 $x=0$ 使第一个偏导数等于 $e^{-y^2} \neq 0$，我们必须有 $y=0$，接着 $1-2x^2=0$ 给出 $x = \pm 1/\sqrt{2}$。两个临界点的值为 $\psi(\mp 1/\sqrt{2}, 0) = \mp e^{-1/2}/\sqrt{2} \approx \mp 0.4289$。
 
-To conclude that $(-1/\sqrt{2}, 0)$ is the *global* minimum, however, we also
-need to know that a global minimum exists at all. Outside the disc of radius
-$R = 2$, the exponential decay forces $|\psi| \le R e^{-R^2} < 0.04$, whereas
-inside the disc $\psi(-1/\sqrt{2}, 0) \approx -0.43$. Because $\psi$ is
-continuous, it attains its minimum on the closed disc; since that minimum is
-below $-0.04$, it cannot lie on the boundary and must be a global minimum of
-$\psi$ on all of $\mathbb{R}^2$, hence a critical point. Comparing our two
-candidates identifies $(-1/\sqrt{2}, 0)$ as the global minimum, and the same
-argument identifies $(+1/\sqrt{2}, 0)$ as the global maximum. Skip the
-existence check and the logic breaks down: $x^3$ has a single critical point
-yet no minimum anywhere.
+要断定 $(-1/\sqrt{2}, 0)$ 是 *全局* 最小点，我们还需要知道全局最小点是否存在。在半径 $R=2$ 的圆盘之外，指数衰减迫使 $|\psi| \le R e^{-R^2} < 0.04$，而圆盘内部 $\psi(-1/\sqrt{2}, 0) \approx -0.43$。由于 $\psi$ 是连续的，它在闭圆盘上取得其最小值；由于该最小值低于 $-0.04$，它不可能位于边界上，因而必须是 $\psi$ 在整个 $\mathbb{R}^2$ 上的全局最小点，因此也是一个临界点。比较我们的两个候选点，识别出 $(-1/\sqrt{2}, 0)$ 为全局最小点，同样的论证识别出 $(+1/\sqrt{2}, 0)$ 为全局最大点。跳过存在性检查，逻辑就崩溃了：$x^3$ 只有一个临界点，却在任何地方都没有极小。
 
-Notice also what first-order information cannot do: both the minimum and the
-maximum have zero gradient, so the gradient alone cannot tell them apart. For
-that, we turn to second derivatives (:numref:`subsec_mdl-second-derivative-test`).
+请注意，一阶信息也无法做到什么：极小值和极大值的梯度都为零，所以仅靠梯度无法将二者区分开。为此，我们转向二阶导数（:numref:`subsec_mdl-second-derivative-test`）。
 
-## The Hessian
+## Hessian
 
-### Symmetry of the Hessian
+### Hessian 的对称性
 :label:`subsec_mdl-hessian-symmetry`
 
-The linear model captures only first-order behavior. Whether a critical point
-is a minimum, a maximum, or neither depends on how the surface curves away
-from its tangent plane, and curvature is measured by second derivatives. A
-function of $n$ variables has $n^2$ second partial derivatives,
+线性模型只捕捉一阶行为。一个临界点是极小值、极大值，还是既非极小也非极大，取决于曲面如何从其切平面处弯曲，而曲率由二阶导数度量。一个 $n$ 变量函数有 $n^2$ 个二阶偏导数，
 
 $$
 \frac{\partial^2 f}{\partial x_i \partial x_j} = \frac{\partial}{\partial x_i}\left(\frac{\partial f}{\partial x_j}\right),
 $$
 
-which we collect into the *Hessian* matrix
+我们将其收集到 *Hessian*（黑森矩阵）
 
 $$\mathbf{H}_f(\mathbf{x}) = \begin{bmatrix} \frac{\partial^2 f}{\partial x_1 \partial x_1} & \cdots & \frac{\partial^2 f}{\partial x_1 \partial x_n} \\ \vdots & \ddots & \vdots \\ \frac{\partial^2 f}{\partial x_n \partial x_1} & \cdots & \frac{\partial^2 f}{\partial x_n \partial x_n} \\ \end{bmatrix}.$$
 :eqlabel:`eq_mdl-hess_def`
 
-Entry $(i, j)$ measures how fast the $j$-th slope changes as we move along
-coordinate $x_i$. The Hessian is also written $\nabla^2 f$, and when the
-function and point are clear from context we simply write $\mathbf{H}$.
+第 $(i, j)$ 个元素度量当我们沿坐标 $x_i$ 移动时，第 $j$ 个斜坡变化的快慢。Hessian 也写作 $\nabla^2 f$，当函数和点从上下文中清楚时，我们简单地写作 $\mathbf{H}$。
 
-For log-sum-exp, let us write $(x_1, x_2) = (x, y)$ and differentiate the
-softmax entries $p_i = e^{x_i}/(e^{x_1}+e^{x_2})$ once more. Applying the
-quotient rule gives $\partial p_i/\partial x_j = p_i\delta_{ij} - p_ip_j$,
-where $\delta_{ij}$ is $1$ when $i = j$ and $0$ otherwise. In matrix form,
+对于 log-sum-exp，让我们写 $(x_1, x_2) = (x, y)$ 并对 softmax 条目 $p_i = e^{x_i}/(e^{x_1}+e^{x_2})$ 再求一次导。应用商法则给出 $\partial p_i/\partial x_j = p_i\delta_{ij} - p_ip_j$，其中 $\delta_{ij}$ 在 $i=j$ 时为 $1$，否则为 $0$。以矩阵形式，
 
 $$
 \begin{aligned}
@@ -429,49 +216,26 @@ $$
 $$
 :eqlabel:`eq_mdl-lse-hessian`
 
-This $2 \times 2$ matrix has eigenvalue $0$ along $(1, 1)$ and eigenvalue
-$\tfrac49$ along $(1, -1)$. The zero eigenvalue matches what we already saw:
-along the diagonal $(1, 1)$, $f(x+t, y+t) = f(x, y) + t$ is completely linear
-and has no curvature at all. We will meet this positive semidefinite, singular
-Hessian again in the second-derivative test.
+这个 $2\times 2$ 矩阵沿 $(1, 1)$ 有特征值 $0$，沿 $(1, -1)$ 有特征值 $\tfrac49$。零特征值与我们已看到的内容相符：沿对角线 $(1, 1)$，$f(x+t, y+t) = f(x, y) + t$ 完全是线性的，根本没有曲率。我们将在二阶导数检验中再次遇到这个正半定且奇异的 Hessian。
 
-The $n^2$ entries of a Hessian are not independent. Whenever $f$ is twice
-continuously differentiable, the order of differentiation does not matter and
-the Hessian is symmetric, a classical result known as the Clairaut–Schwarz
-theorem :cite:`Rudin.1976`. That symmetry is crucial: it guarantees real
-eigenvalues and orthogonal eigenvectors via the spectral theorem
-(:numref:`sec_mdl-eigendecompositions`), which makes the second-derivative
-test possible.
+Hessian 的 $n^2$ 个条目并非独立。每当 $f$ 是二阶连续可微时，求导顺序无关，Hessian 是对称的，这是经典的 Clairaut–Schwarz 定理 :cite:`Rudin.1976`。这种对称性至关重要：它通过谱定理（:numref:`sec_mdl-eigendecompositions`）保证实特征值和正交特征向量，从而使二阶导数检验成为可能。
 
-**Proposition (symmetry of the Hessian; Clairaut–Schwarz).** *Suppose the first
-partial derivatives of $f$ and the mixed partials
-$\frac{\partial^2 f}{\partial x_i \partial x_j}$ and
-$\frac{\partial^2 f}{\partial x_j \partial x_i}$ exist near $\mathbf{x}$, and
-suppose the mixed partials are continuous at $\mathbf{x}$. Then*
+**Proposition（Hessian 的对称性；Clairaut–Schwarz）。** *假设 $f$ 的第一阶偏导数以及混合偏导数 $\frac{\partial^2 f}{\partial x_i \partial x_j}$ 和 $\frac{\partial^2 f}{\partial x_j \partial x_i}$ 在 $\mathbf{x}$ 附近存在，并且混合偏导数在 $\mathbf{x}$ 处连续。那么*
 
 $$
 \frac{\partial^2 f}{\partial x_i \partial x_j}(\mathbf{x}) = \frac{\partial^2 f}{\partial x_j \partial x_i}(\mathbf{x}).
 $$
 
-*When this holds for all $i, j$, the Hessian is symmetric:
-$\mathbf{H}_f = \mathbf{H}_f^\top$.*
+*当这对所有 $i, j$ 成立时，Hessian 是对称的：$\mathbf{H}_f = \mathbf{H}_f^\top$。*
 
-**Proof.** The idea is to realize both mixed partials as limits of the *same*
-quantity, the symmetric second difference
+**Proof.** 思路是将两个混合偏导数实现为同一数量——对称的二阶差分——的极限，
 
 $$
 \Delta_h = \frac{f(\mathbf{x}+h\mathbf{e}_i+h\mathbf{e}_j) - f(\mathbf{x}+h\mathbf{e}_i) - f(\mathbf{x}+h\mathbf{e}_j) + f(\mathbf{x})}{h^2},
 $$
 :eqlabel:`eq_mdl-second-difference`
 
-which is visibly unchanged if we swap $i$ and $j$. Our task is to express
-$\Delta_h$ as a mixed partial evaluated at a nearby point. Define the
-one-variable function
-$\varphi(t) = f(\mathbf{x}+t\mathbf{e}_i+h\mathbf{e}_j) - f(\mathbf{x}+t\mathbf{e}_i)$,
-so that $h^2\Delta_h = \varphi(h)-\varphi(0)$. Applying the mean value theorem
-(:numref:`sec_mdl-mvt`) twice, first to $\varphi$ and then along $x_j$ to the
-difference of first partials inside $\varphi'$, gives numbers $\tau$ and
-$\sigma$ between $0$ and $h$ such that
+它明显在交换 $i$ 与 $j$ 时不变。我们的任务是将 $\Delta_h$ 表示为一个附近点处的混合偏导数。定义一元函数 $\varphi(t) = f(\mathbf{x}+t\mathbf{e}_i+h\mathbf{e}_j) - f(\mathbf{x}+t\mathbf{e}_i)$，这样 $h^2\Delta_h = \varphi(h)-\varphi(0)$。对 $\varphi$ 应用两次中值定理（:numref:`sec_mdl-mvt`），第一次对 $\varphi$，然后沿 $x_j$ 对 $\varphi'$ 内的第一阶偏导数之差，得到 $0$ 与 $h$ 之间的数 $\tau$ 和 $\sigma$，使得
 
 $$
 \begin{aligned}
@@ -481,32 +245,14 @@ $$
 \end{aligned}
 $$
 
-Thus
-$\Delta_h = \frac{\partial^2 f}{\partial x_j \partial x_i}(\boldsymbol{\xi}_h)$
-at a point $\boldsymbol{\xi}_h$ inside the square with corners $\mathbf{x}$
-and $\mathbf{x} + h\mathbf{e}_i + h\mathbf{e}_j$, at distance at most
-$\sqrt{2}\,|h|$ from $\mathbf{x}$. Swapping the roles of $i$ and $j$ leaves
-$\Delta_h$ unchanged and yields
-$\Delta_h = \frac{\partial^2 f}{\partial x_i \partial x_j}(\boldsymbol{\xi}'_h)$
-at another point of the same square. Letting $h \to 0$, continuity of the
-mixed partials at $\mathbf{x}$ sends the two expressions to the two mixed
-partials at $\mathbf{x}$. Because they agree for every $h$, their limits must
-agree as well. $\blacksquare$
+因此 $\Delta_h = \frac{\partial^2 f}{\partial x_j \partial x_i}(\boldsymbol{\xi}_h)$，在一个点 $\boldsymbol{\xi}_h$ 处，该点位于以 $\mathbf{x}$ 和 $\mathbf{x} + h\mathbf{e}_i + h\mathbf{e}_j$ 为角的正方形内，距离 $\mathbf{x}$ 最多为 $\sqrt{2}\,|h|$。交换 $i$ 与 $j$ 的角色会使 $\Delta_h$ 不变，并给出 $\Delta_h = \frac{\partial^2 f}{\partial x_i \partial x_j}(\boldsymbol{\xi}'_h)$，在同一正方形中的另一点。令 $h \to 0$，混合偏导数在 $\mathbf{x}$ 处的连续性将两个表达式发送到两个混合偏导数在 $\mathbf{x}$ 处。由于它们对每个 $h$ 都相等，它们的极限必定相等。$\blacksquare$
 
-The continuity hypothesis is strictly needed: there exist functions
-whose mixed partials exist everywhere yet fail to be continuous at the
-origin, where they disagree.
+连续性假设是严格需要的：存在混合偏导数处处存在但在原点处不连续，且在原点处不相等的函数。
 
-### The Second-Order Taylor Approximation
+### 二阶泰勒近似
 :label:`subsec_mdl-second-order-taylor`
 
-Just as the gradient supplies the best linear approximation to $f$, the
-Hessian supplies the best *quadratic* approximation. To see where the
-coefficients come from, it helps to read them off an exact quadratic first.
-Take
-$f(x_1, x_2) = a + b_1x_1 + b_2x_2 + c_{11}x_1^{2} + c_{12}x_1x_2 + c_{22}x_2^{2}$.
-Evaluating its value, gradient, and Hessian :eqref:`eq_mdl-hess_def` at the
-origin gives
+正如梯度为 $f$ 提供最佳线性近似一样，Hessian 提供了最佳 *二次* 近似。为了看清系数来自哪里，先从一个精确的二次函数读出它们有所帮助。取 $f(x_1, x_2) = a + b_1x_1 + b_2x_2 + c_{11}x_1^{2} + c_{12}x_1x_2 + c_{22}x_2^{2}$。在原点处计算它的值、梯度和 Hessian（:eqref:`eq_mdl-hess_def`）得到
 
 $$
 f(0,0) = a, \qquad
@@ -514,40 +260,17 @@ f(0,0) = a, \qquad
 \mathbf{H}_f (0,0) = \begin{bmatrix}2 c_{11} & c_{12} \\ c_{12} & 2c_{22}\end{bmatrix},
 $$
 
-and assembling these pieces recovers the polynomial exactly:
-$f(\mathbf{x}) = f(\mathbf{0}) + \nabla f(\mathbf{0}) \cdot \mathbf{x} + \tfrac12\mathbf{x}^\top \mathbf{H}_f(\mathbf{0})\, \mathbf{x}$.
-The factor of $\tfrac12$ simply cancels the factor of $2$ produced when we
-differentiate a square.
+将这些部分组装起来，精确地恢复多项式：$f(\mathbf{x}) = f(\mathbf{0}) + \nabla f(\mathbf{0}) \cdot \mathbf{x} + \tfrac12\mathbf{x}^\top \mathbf{H}_f(\mathbf{0})\, \mathbf{x}$。$\tfrac12$ 的因子仅仅是为了抵消对平方求导时产生的 $2$。
 
-For a general function $f$, this quadratic is no longer exact, but restricting
-$f$ to a line segment shows how accurate it is. Suppose $f$ is twice
-continuously differentiable near the segment connecting $\mathbf{x}_0$ to
-$\mathbf{x}$. Write the displacement as
-$\boldsymbol{\delta} = \mathbf{x} - \mathbf{x}_0$, and consider the
-single-variable slice $\varphi(t) = f(\mathbf{x}_0 + t\boldsymbol{\delta})$.
-By the linear model :eqref:`eq_mdl-nabla_use`, its first derivative is
-$\varphi'(t) = \sum_i \frac{\partial f}{\partial x_i}(\mathbf{x}_0 + t\boldsymbol{\delta})\,\delta_i$.
-Because each partial derivative in this sum is itself differentiable, applying
-the same step once more gives the second derivative:
-$\varphi''(t) = \sum_{i,j} \delta_j\frac{\partial^2 f}{\partial x_j\partial x_i}(\mathbf{x}_0 + t\boldsymbol{\delta})\,\delta_i = \boldsymbol{\delta}^\top \mathbf{H}_f(\mathbf{x}_0 + t\boldsymbol{\delta})\,\boldsymbol{\delta}$.
+对于一般函数 $f$，这个二次函数不再精确，但将 $f$ 限制在线段上表明它有多准确。假设 $f$ 在连接 $\mathbf{x}_0$ 到 $\mathbf{x}$ 的线段附近二阶连续可微。将位移写作 $\boldsymbol{\delta} = \mathbf{x} - \mathbf{x}_0$，并考虑单变量切片 $\varphi(t) = f(\mathbf{x}_0 + t\boldsymbol{\delta})$。由线性模型 :eqref:`eq_mdl-nabla_use`，其一阶导数为 $\varphi'(t) = \sum_i \frac{\partial f}{\partial x_i}(\mathbf{x}_0 + t\boldsymbol{\delta})\,\delta_i$。由于该求和中的每个偏导数本身也可微，再应用一次相同的步骤给出二阶导数：$\varphi''(t) = \sum_{i,j} \delta_j\frac{\partial^2 f}{\partial x_j\partial x_i}(\mathbf{x}_0 + t\boldsymbol{\delta})\,\delta_i = \boldsymbol{\delta}^\top \mathbf{H}_f(\mathbf{x}_0 + t\boldsymbol{\delta})\,\boldsymbol{\delta}$。
 
-Now apply the one-variable Taylor theorem with Lagrange remainder
-(:numref:`subsec_mdl-taylor-series`) of degree one to $\varphi$ between $0$ and $1$: there
-is some $\tau \in (0, 1)$ such that
-$\varphi(1) = \varphi(0) + \varphi'(0) + \tfrac12\varphi''(\tau)$. Translating
-back to $f$ gives
+现在对 $\varphi$ 在 $0$ 与 $1$ 之间应用带拉格朗日余项的一元泰勒定理（:numref:`subsec_mdl-taylor-series`），次数为 1：存在 $\tau \in (0, 1)$ 使得 $\varphi(1) = \varphi(0) + \varphi'(0) + \tfrac12\varphi''(\tau)$。将其翻译回 $f$ 得到
 
 $$
 f(\mathbf{x}) = f(\mathbf{x}_0) + \nabla f(\mathbf{x}_0)\cdot\boldsymbol{\delta} + \tfrac{1}{2}\boldsymbol{\delta}^\top \mathbf{H}_f(\boldsymbol{\xi})\,\boldsymbol{\delta}, \qquad \boldsymbol{\xi} = \mathbf{x}_0 + \tau\boldsymbol{\delta}.
 $$
 
-This identity is exact, at the cost of evaluating the Hessian at an unknown
-intermediate point $\boldsymbol{\xi}$ on the segment rather than at
-$\mathbf{x}_0$. Because the second partials are continuous, replacing
-$\mathbf{H}_f(\boldsymbol{\xi})$ by $\mathbf{H}_f(\mathbf{x}_0)$ changes the
-quadratic term by at most
-$\tfrac12\|\mathbf{H}_f(\boldsymbol{\xi}) - \mathbf{H}_f(\mathbf{x}_0)\|\,\|\boldsymbol{\delta}\|^2 = o(\|\boldsymbol{\delta}\|^2)$.
-That yields the *second-order Taylor approximation*:
+这个恒等式是精确的，代价是在线段上的一个未知中间点 $\boldsymbol{\xi}$ 处而非 $\mathbf{x}_0$ 处计算 Hessian。由于二阶偏导数是连续的，用 $\mathbf{H}_f(\mathbf{x}_0)$ 替换 $\mathbf{H}_f(\boldsymbol{\xi})$ 将二次项改变最多为 $\tfrac12\|\mathbf{H}_f(\boldsymbol{\xi}) - \mathbf{H}_f(\mathbf{x}_0)\|\,\|\boldsymbol{\delta}\|^2 = o(\|\boldsymbol{\delta}\|^2)$。这就给出了 *二阶泰勒近似*：
 
 $$
 \begin{aligned}
@@ -557,23 +280,11 @@ f(\mathbf{x}) &= f(\mathbf{x}_0) + \nabla f (\mathbf{x}_0) \cdot (\mathbf{x}-\ma
 $$
 :eqlabel:`eq_mdl-second_taylor`
 
-This quadratic model misses $f$ only by an error that vanishes faster than the
-squared step size, and it is the unique quadratic with that property. Whenever
-$f$ has three continuous derivatives, the error is of third order in the step.
+这个二次模型只以一个比步长平方小得高阶的误差来偏离 $f$，并且是具有该性质的唯一二次模型。每当 $f$ 有三阶连续导数时，误差在步长中是三阶的。
 
-Along any single direction $\mathbf{v}$, a step $t\mathbf{v}$ produces a
-quadratic term of $\tfrac{t^2}{2}\mathbf{v}^\top\mathbf{H}\mathbf{v}$. The
-number
-$\mathbf{v}^\top\mathbf{H}\mathbf{v} = \tfrac{d^2}{dt^2}f(\mathbf{x}_0 + t\mathbf{v})\big|_{t=0}$
-is the *second directional derivative*: it measures the curvature of the slice
-of $f$ along $\mathbf{v}$.
+沿任何单一方向 $\mathbf{v}$，步长 $t\mathbf{v}$ 会产生二次项 $\tfrac{t^2}{2}\mathbf{v}^\top\mathbf{H}\mathbf{v}$。数值 $\mathbf{v}^\top\mathbf{H}\mathbf{v} = \tfrac{d^2}{dt^2}f(\mathbf{x}_0 + t\mathbf{v})\big|_{t=0}$ 是 *二阶方向导数*（second directional derivative）：它度量沿 $\mathbf{v}$ 的 $f$ 切片的曲率。
 
-We can now explain the gap left by the linear model in our first code cell.
-For the step $\boldsymbol{\epsilon} = (0.01, -0.03)$ from $(0, \log 2)$, the
-Hessian :eqref:`eq_mdl-lse-hessian` predicts a second-order correction of
-$\tfrac12\boldsymbol{\epsilon}^\top\mathbf{H}\boldsymbol{\epsilon} = \tfrac19(\epsilon_1 - \epsilon_2)^2 = \tfrac19 (0.04)^2 \approx 1.78 \times 10^{-4}$,
-which closely matches the measured gap of $1.786 \times 10^{-4}$. Let us
-verify both the eigenvalues of $\mathbf{H}$ and the predicted gaps in code.
+我们现在可以解释第一个代码单元中线性模型留下的差距了。对于从 $(0, \log 2)$ 出发的步长 $\boldsymbol{\epsilon} = (0.01, -0.03)$，Hessian :eqref:`eq_mdl-lse-hessian` 预测二阶修正为 $\tfrac12\boldsymbol{\epsilon}^\top\mathbf{H}\boldsymbol{\epsilon} = \tfrac19(\epsilon_1 - \epsilon_2)^2 = \tfrac19 (0.04)^2 \approx 1.78 \times 10^{-4}$，这与测得的差距 $1.786 \times 10^{-4}$ 非常接近。让我们在代码中验证 $\mathbf{H}$ 的特征值和预测的差距。
 
 ```{.python .input #mdl-multivariable-calculus-the-second-order-taylor-approximation-1}
 p = grad_lse(xy0)                # the softmax at (0, log 2)
@@ -586,31 +297,14 @@ for scale in [1, 0.1]:
           f'predicted gap {0.5 * eps @ H @ eps:.4e}')
 ```
 
-Both the matrix and its eigenvalues, $0$ and $\tfrac49$, match
-:eqref:`eq_mdl-lse-hessian`. The predicted gaps of $1.7778 \times 10^{-4}$
-and $1.7778 \times 10^{-6}$ agree with the measured $1.786 \times 10^{-4}$
-and $1.779 \times 10^{-6}$ to two or three significant digits. The tiny
-leftover of about $10^{-6}$ in the first gap comes from the third-order term,
-and when the step shrinks by a factor of ten, that leftover drops by roughly a
-thousandfold, disappearing below the printed digits.
+矩阵及其特征值，$0$ 和 $\tfrac49$，与 :eqref:`eq_mdl-lse-hessian` 一致。预测的差距 $1.7778 \times 10^{-4}$ 和 $1.7778 \times 10^{-6}$ 与测得的 $1.786 \times 10^{-4}$ 和 $1.779 \times 10^{-6}$ 在两到三位有效数字上一致。第一个差距中大约 $10^{-6}$ 的微小剩余来自三阶项，当步长缩小十倍时，该剩余大约下降一千倍，低于打印的数字。
 
-In the log-sum-exp example, one direction was completely flat. Let us look at
-a function that bends in both directions: $\psi(x, y) = xe^{-x^2-y^2}$ at the
-base point $\mathbf{x}_0 = (-1, 0)$. From the partial derivatives we computed
-earlier, $\psi(-1, 0) = -e^{-1}$ and $\nabla \psi(-1, 0) = (-e^{-1}, 0)$, and
-differentiating once more gives $\mathbf{H}_\psi(-1, 0) = 2e^{-1}\mathbf{I}$.
-Substituting these into :eqref:`eq_mdl-second_taylor` yields the quadratic
-model $q(x, y) = e^{-1}\bigl(-1 - (x+1) + (x+1)^2 + y^2\bigr)$. As
-:numref:`fig_mdl-taylor-quadratic` shows, the surface and its quadratic
-approximation are nearly indistinguishable near $(-1, 0)$ before pulling apart
-farther away.
+在 log-sum-exp 示例中，一个方向完全平坦。让我们看看一个在两个方向上都弯曲的函数：$\psi(x, y) = xe^{-x^2-y^2}$，在基点 $\mathbf{x}_0 = (-1, 0)$ 处。从前面计算的偏导数，$\psi(-1, 0) = -e^{-1}$ 和 $\nabla \psi(-1, 0) = (-e^{-1}, 0)$，再求一次导给出 $\mathbf{H}_\psi(-1, 0) = 2e^{-1}\mathbf{I}$。将这些代入 :eqref:`eq_mdl-second_taylor` 给出二次模型 $q(x, y) = e^{-1}\bigl(-1 - (x+1) + (x+1)^2 + y^2\bigr)$。如 :numref:`fig_mdl-taylor-quadratic` 所示，曲面及其二次近似在 $(-1, 0)$ 附近几乎无法区分，随后向远处分离。
 
-![The surface $z = xe^{-x^2-y^2}$ (blue) and its second-order Taylor quadratic at the base point $(-1, 0)$ (orange). The two agree in value, slope, and curvature there, so they are nearly indistinguishable near the base point and separate farther out.](../img/mdl-cal-taylor-quadratic.svg)
+![曲面 $z = xe^{-x^2-y^2}$（蓝色）及其在基点 $(-1, 0)$ 处的二阶泰勒二次近似（橙色）。两者在基点处在值、斜坡和曲率上一致，因此在基点附近几乎无法区分，并在更远处分离。](../img/mdl-cal-taylor-quadratic.svg)
 :label:`fig_mdl-taylor-quadratic`
 
-If the error of this quadratic model is indeed third order, doubling the step
-size should multiply the gap by about eight. The next cell evaluates $\psi$
-and $q$ at steps of $d$ in each coordinate from $(-1, 0)$ to check.
+如果这个二次模型的误差确实是三阶的，那么将步长加倍应使差距乘以大约 8。下一个单元从 $(-1, 0)$ 出发，在每个坐标上按步长 $d$ 计算 $\psi$ 和 $q$ 来检验这一点。
 
 ```{.python .input #multivariable-calculus-hessians}
 def psi(x, y):
@@ -625,118 +319,44 @@ for d in [0.0, 0.05, 0.1, 0.3]:  # step d in each coordinate from (-1, 0)
           f'gap = {abs(psi(x, y) - quad(x, y)):.6f}')
 ```
 
-As expected, the gap vanishes at the base point, and doubling the step from
-$0.05$ to $0.1$ multiplies it by just under eight (from $0.000119$ to
-$0.000921$), matching a third-order remainder. Fitting this local quadratic
-and jumping directly to *its* minimum at each step is Newton's method, which
-:numref:`subsec_mdl-newton` introduced in one variable and
-:numref:`subsec_gd-newton` develops as a multivariable optimizer.
+如预期，差距在基点处消失，并将步长从 $0.05$ 加倍到 $0.1$ 使差距乘以略小于 8（从 $0.000119$ 到 $0.000921$），与三阶余项相符。将局部二次模型拟合并逐步直接跳至其极小值，是牛顿法，:numref:`subsec_mdl-newton` 在一变量中引入了它，:numref:`subsec_gd-newton` 将其发展为多变量优化器。
 
-### The Second-Derivative Test
+### 二阶导数检验
 :label:`subsec_mdl-second-derivative-test`
 
-At a critical point $\mathbf{x}_0$, the linear term in
-:eqref:`eq_mdl-second_taylor` disappears. Near $\mathbf{x}_0$, the function
-therefore behaves like its quadratic term up to an error of
-$o(\|\mathbf{x} - \mathbf{x}_0\|^2)$, so whether $f$ rises or falls as we
-move away in a direction $\mathbf{v}$ is governed by the sign of
-$\mathbf{v}^\top\mathbf{H}\mathbf{v}$, provided that curvature is nonzero.
+在临界点 $\mathbf{x}_0$ 处，:eqref:`eq_mdl-second_taylor` 中的线性项消失。在 $\mathbf{x}_0$ 附近，函数因此类似于其二次项，误差为 $o(\|\mathbf{x} - \mathbf{x}_0\|^2)$，所以当我们沿方向 $\mathbf{v}$ 移动时，$f$ 是上升还是下降由 $\mathbf{v}^\top\mathbf{H}\mathbf{v}$ 的符号决定，前提是曲率非零。
 
-The eigenvalues of $\mathbf{H}$ organize these signs cleanly. Because
-$\mathbf{H}$ is symmetric, the spectral theorem
-(:numref:`sec_mdl-eigendecompositions`) guarantees an orthonormal basis of
-eigenvectors $\mathbf{q}_i$ with real eigenvalues $\lambda_i$. Expanded in
-this basis, the quadratic form becomes a simple weighted sum of squares:
+$\mathbf{H}$ 的特征值清晰地组织了这些符号。由于 $\mathbf{H}$ 是对称的，谱定理（:numref:`sec_mdl-eigendecompositions`）保证存在一组正交归一特征向量 $\mathbf{q}_i$ 和实特征值 $\lambda_i$。在此基础下展开，二次型变成简单的平方加权和：
 
 $$
 \mathbf{v}^\top \mathbf{H}\mathbf{v} = \sum_{i=1}^n \lambda_i \,(\mathbf{q}_i^\top \mathbf{v})^2.
 $$
 :eqlabel:`eq_mdl-quadform-eig`
 
-From this formula we can read the local geometry at a glance. If every
-$\lambda_i > 0$, the curvature is strictly positive in every direction and is
-at least $\lambda_{\min}\|\mathbf{v}\|^2$. If the eigenvalues have mixed
-signs, the surface bends upward along some eigenvectors and downward along
-others.
+由此公式我们可以一眼看出临界点处的局部几何。如果每个 $\lambda_i > 0$，则曲率在每个方向上都严格为正，且至少为 $\lambda_{\min}\|\mathbf{v}\|^2$。如果特征值符号混合，曲面沿某些特征向量向上弯曲，沿其他特征向量向下弯曲。
 
-**Proposition (second-order conditions).** *Let $f$ be twice continuously
-differentiable near a critical point $\mathbf{x}_0$, and write
-$\mathbf{H} = \mathbf{H}_f(\mathbf{x}_0)$.*
+**Proposition（二阶条件）。** *设 $f$ 在临界点 $\mathbf{x}_0$ 附近二阶连续可微，并写 $\mathbf{H} = \mathbf{H}_f(\mathbf{x}_0)$。*
 
-1. *If $\mathbf{x}_0$ is a local minimum, then $\mathbf{H} \succeq 0$ (all
-   eigenvalues are $\ge 0$).*
-2. *If $\mathbf{H} \succ 0$ (all eigenvalues are $> 0$), then $\mathbf{x}_0$
-   is a strict local minimum.*
-3. *If $\mathbf{H}$ has eigenvalues of both signs, then $\mathbf{x}_0$ is
-   neither a local minimum nor a local maximum, regardless of any zero
-   eigenvalues: it is a saddle point.*
+1. *如果 $\mathbf{x}_0$ 是局部极小点，则 $\mathbf{H} \succeq 0$（所有特征值 $\ge 0$）。*
+2. *如果 $\mathbf{H} \succ 0$（所有特征值 $> 0$），则 $\mathbf{x}_0$ 是严格局部极小点。*
+3. *如果 $\mathbf{H}$ 既有正特征值又有负特征值，则 $\mathbf{x}_0$ 既不是局部极小点也不是局部极大点，与任何零特征值无关：它是鞍点。*
 
-*The corresponding statements for maxima follow by applying the proposition to
-$-f$. When $\mathbf{H}$ is singular and semidefinite, neither case 2 nor case
-3 applies, and the second-derivative test is inconclusive.*
+*关于极大值的对应结论，通过对 $-f$ 应用该命题得到。当 $\mathbf{H}$ 奇异且半定时，第 2 条和第 3 条均不适用，二阶导数检验无结论。*
 
-**Proof.** (1) Suppose instead that $\mathbf{v}^\top\mathbf{H}\mathbf{v} < 0$
-for some direction $\mathbf{v}$. The one-variable slice
-$\varphi(t) = f(\mathbf{x}_0 + t\mathbf{v})$ has
-$\varphi'(0) = \nabla f(\mathbf{x}_0)\cdot\mathbf{v} = 0$ and
-$\varphi''(0) = \mathbf{v}^\top\mathbf{H}\mathbf{v} < 0$. By the
-single-variable second-derivative test, $\varphi$ has a strict local maximum
-at $t = 0$, so $f$ takes values strictly below $f(\mathbf{x}_0)$ arbitrarily
-close to $\mathbf{x}_0$, contradicting the assumption that $\mathbf{x}_0$ is a
-local minimum.
+**Proof.** (1) 假设存在某个方向 $\mathbf{v}$ 满足 $\mathbf{v}^\top\mathbf{H}\mathbf{v} < 0$。一元切片 $\varphi(t) = f(\mathbf{x}_0 + t\mathbf{v})$ 满足 $\varphi'(0) = \nabla f(\mathbf{x}_0)\cdot\mathbf{v} = 0$ 且 $\varphi''(0) = \mathbf{v}^\top\mathbf{H}\mathbf{v} < 0$。由一元二阶导数检验，$\varphi$ 在 $t=0$ 处有严格局部极大值，所以 $f$ 在 $\mathbf{x}_0$ 附近任意处取得严格低于 $f(\mathbf{x}_0)$ 的值，这与 $\mathbf{x}_0$ 是局部极小点的假设矛盾。
 
-(2) This is the step that requires care, because we must control the remainder
-uniformly in all directions at once. Using the exact Taylor identity with
-$\nabla f(\mathbf{x}_0) = \mathbf{0}$, we have
-$f(\mathbf{x}_0 + \boldsymbol{\delta}) - f(\mathbf{x}_0) = \tfrac12 \boldsymbol{\delta}^\top\mathbf{H}_f(\boldsymbol{\xi})\boldsymbol{\delta}$
-for some $\boldsymbol{\xi}$ on the segment from $\mathbf{x}_0$ to
-$\mathbf{x}_0 + \boldsymbol{\delta}$. Split the Hessian as
-$\mathbf{H}_f(\boldsymbol{\xi}) = \mathbf{H} + \bigl(\mathbf{H}_f(\boldsymbol{\xi}) - \mathbf{H}\bigr)$.
-By :eqref:`eq_mdl-quadform-eig`, the leading term satisfies
-$\boldsymbol{\delta}^\top\mathbf{H}\boldsymbol{\delta} \ge \lambda_{\min}\|\boldsymbol{\delta}\|^2$.
-By continuity of the second partials,
-$\|\mathbf{H}_f(\boldsymbol{\xi}) - \mathbf{H}\| \le \tfrac12\lambda_{\min}$
-for all sufficiently small $\boldsymbol{\delta}$. Combining the two bounds
-gives
-$f(\mathbf{x}_0 + \boldsymbol{\delta}) - f(\mathbf{x}_0) \ge \tfrac12\bigl(\lambda_{\min} - \tfrac12\lambda_{\min}\bigr)\|\boldsymbol{\delta}\|^2 = \tfrac14\lambda_{\min}\|\boldsymbol{\delta}\|^2 > 0$
-for every sufficiently small $\boldsymbol{\delta} \neq \mathbf{0}$.
+(2) 这是需要谨慎的步骤，因为我们必须在所有方向上统一控制余项。使用带 $\nabla f(\mathbf{x}_0) = \mathbf{0}$ 的精确泰勒恒等式，我们有 $f(\mathbf{x}_0 + \boldsymbol{\delta}) - f(\mathbf{x}_0) = \tfrac12 \boldsymbol{\delta}^\top\mathbf{H}_f(\boldsymbol{\xi})\boldsymbol{\delta}$，其中 $\boldsymbol{\xi}$ 位于从 $\mathbf{x}_0$ 到 $\mathbf{x}_0 + \boldsymbol{\delta}$ 的线段上。将 Hessian 拆分为 $\mathbf{H}_f(\boldsymbol{\xi}) = \mathbf{H} + \bigl(\mathbf{H}_f(\boldsymbol{\xi}) - \mathbf{H}\bigr)$。由 :eqref:`eq_mdl-quadform-eig`，主项满足 $\boldsymbol{\delta}^\top\mathbf{H}\boldsymbol{\delta} \ge \lambda_{\min}\|\boldsymbol{\delta}\|^2$。由二阶偏导数的连续性，对于足够小的 $\boldsymbol{\delta}$，都有 $\|\mathbf{H}_f(\boldsymbol{\xi}) - \mathbf{H}\| \le \tfrac12\lambda_{\min}$。结合两个界得到 $f(\mathbf{x}_0 + \boldsymbol{\delta}) - f(\mathbf{x}_0) \ge \tfrac12\bigl(\lambda_{\min} - \tfrac12\lambda_{\min}\bigr)\|\boldsymbol{\delta}\|^2 = \tfrac14\lambda_{\min}\|\boldsymbol{\delta}\|^2 > 0$，对每个足够小的 $\boldsymbol{\delta} \neq \mathbf{0}$ 成立。
 
-(3) Along an eigenvector with $\lambda > 0$, the slice $\varphi$ satisfies
-$\varphi'(0) = 0$ and $\varphi''(0) = \lambda > 0$, so $f$ takes strictly
-larger values than $f(\mathbf{x}_0)$ arbitrarily close to $\mathbf{x}_0$. Along
-an eigenvector with $\lambda < 0$, it takes strictly smaller values.
-$\blacksquare$
+(3) 沿着一个正特征值 $\lambda > 0$ 的特征向量，切片 $\varphi$ 满足 $\varphi'(0) = 0$ 且 $\varphi''(0) = \lambda > 0$，所以 $f$ 在 $\mathbf{x}_0$ 附近任意处取得严格大于 $f(\mathbf{x}_0)$ 的值。沿着负特征值 $\lambda < 0$ 的特征向量，它取得严格小于 $f(\mathbf{x}_0)$ 的值。$\blacksquare$
 
-Of the three statements, the second is the one to remember, and the only one
-whose proof takes real work. Notice also that the inconclusive case is not
-just a theoretical footnote: along a zero eigenvector the quadratic model is
-completely flat, leaving higher-order terms in charge. For example,
-$x^2 + y^4$ and $x^2 - y^4$ share the same Hessian
-$\operatorname{diag}(2, 0)$ at the origin, yet the first has a strict minimum
-there while the second has a saddle (Exercise
-:exref:`ex_mdl-multivariable-calculus-flat` pushes this phenomenon even
-further). :numref:`fig_mdl-cal-second-derivative-test` illustrates all four
-cases on the quadratic models from our running examples.
+三条陈述中，第二条是要记住的一条，也是唯一一条证明需要真正费力的。请注意，无结论的情形绝非纯理论上的注脚：沿零特征向量，二次模型完全平坦，更高阶项掌控一切。例如，$x^2 + y^4$ 和 $x^2 - y^4$ 在原点处共享同一个 Hessian $\operatorname{diag}(2, 0)$，然而第一个有严格极小值，而第二个是鞍点（练习 :exref:`ex_mdl-multivariable-calculus-flat` 将这一现象进一步推进）。:numref:`fig_mdl-cal-second-derivative-test` 以我们运行示例中的二次模型说明了所有四种情形。
 
-![Contours of the quadratic model $\tfrac12\mathbf{v}^\top\mathbf{H}\mathbf{v}$ (gray), its eigenvector directions with their eigenvalues (dashed), and descent arrows $-\mathbf{H}\mathbf{v}$ (red). (a) $\mathbf{H}\succ 0$: a minimum, every descent arrow points in. (b) $\mathbf{H}\prec 0$: a maximum. (c) Indefinite: a saddle; descent flows in along one eigenvector and out along the other. (d) Singular and semidefinite: the quadratic model is flat along the zero eigenvector, and second order is inconclusive.](../img/mdl-cal-second-derivative-test.svg)
+![二次模型 $\tfrac12\mathbf{v}^\top\mathbf{H}\mathbf{v}$ 的等高线（灰色）、其特征向量方向及其特征值（虚线），以及下降箭头 $-\mathbf{H}\mathbf{v}$（红色）。（a）$\mathbf{H}\succ 0$：极小值，每个下降箭头都指向内部。（b）$\mathbf{H}\prec 0$：极大值。（c）不定：鞍点；下降沿一个特征向量流入，沿另一个流出。（d）奇异半定：二次模型沿零特征向量平坦，二阶检验无结论。](../img/mdl-cal-second-derivative-test.svg)
 :label:`fig_mdl-cal-second-derivative-test`
 
-In :numref:`fig_mdl-cal-second-derivative-test`, panel (a) shows the Hessian
-of $\psi$ at $(-1/\sqrt{2}, 0)$, which equals
-$e^{-1/2}\operatorname{diag}(2\sqrt{2}, \sqrt{2})$, while panel (b) shows its
-negative at $(+1/\sqrt{2}, 0)$. Panel (c) shows the origin of
-$x^4 + y^4 - 4xy$, whose Hessian is
-$\left(\begin{smallmatrix} 0 & -4 \\ -4 & 0 \end{smallmatrix}\right)$. Panel
-(d) reuses the log-sum-exp Hessian :eqref:`eq_mdl-lse-hessian` purely as an
-example matrix: log-sum-exp itself has no critical point, because its
-gradient, the softmax, never vanishes.
+在 :numref:`fig_mdl-cal-second-derivative-test` 中，面板 (a) 显示的是 $\psi$ 在 $(-1/\sqrt{2}, 0)$ 处的 Hessian，等于 $e^{-1/2}\operatorname{diag}(2\sqrt{2}, \sqrt{2})$，而面板 (b) 显示其在 $(+1/\sqrt{2}, 0)$ 处的负值。面板 (c) 显示的是 $x^4 + y^4 - 4xy$ 在原点处的图像，其 Hessian 为 $\left(\begin{smallmatrix} 0 & -4 \\ -4 & 0 \end{smallmatrix}\right)$。面板 (d) 纯粹作为一个示例矩阵复用 log-sum-exp Hessian :eqref:`eq_mdl-lse-hessian`：log-sum-exp 本身没有临界点，因为其梯度 softmax 永远不会消失。
 
-What happens when we implement the second-derivative test numerically and run
-it on a flat direction? A Hessian built from finite differences almost never
-produces an exact zero eigenvalue, so we must choose a tolerance below which
-an eigenvalue is treated as zero. In the next cell, the centered mixed
-difference `fxy` is the second difference :eqref:`eq_mdl-second-difference`
-with step $2h$ anchored at $(x-h, y-h)$.
+当我们数值上实现二阶导数检验并将其应用于平坦方向时会发生什么？由有限差分构建的 Hessian 几乎永远不会产生精确的零特征值，因此我们必须选择一个容差，低于它的特征值被视为零。在下一个单元中，中心混合差分 `fxy` 是二阶差分 :eqref:`eq_mdl-second-difference`，步长为 $2h$，锚定在 $(x-h, y-h)$。
 
 ```{.python .input #mdl-multivariable-calculus-the-second-derivative-test}
 def hessian(f, x, y, h=1e-4):  # 2x2 Hessian from second differences
@@ -764,305 +384,88 @@ for fn, x0 in [(psi, -1 / np.sqrt(2)), (psi, 1 / np.sqrt(2)),
           f'-> {classify(lo, hi)}')
 ```
 
-At $(-1/\sqrt{2}, 0)$, the eigenvalues come out to $0.858$ and $1.716$
-(matching $\sqrt{2}e^{-1/2}$ and $2\sqrt{2}e^{-1/2}$), confirming the global
-minimum we found earlier. At $(+1/\sqrt{2}, 0)$, both flip sign, confirming a
-maximum. At the origin of $x^4 + y^4 - 4xy$, the eigenvalues are $\pm 4$, giving a
-saddle whose directions of rise and fall, $(1, -1)$ and $(1, 1)$, are rotated
-away from the coordinate axes. The fourth point is the instructive one. At the
-origin of $x^2 + y^4$, finite differences return $2h^2 = 2 \times 10^{-8}$
-along the flat direction; because this sits below our tolerance, the program
-rightly reports "inconclusive" even though the origin is a strict minimum.
-Second-order information simply cannot see the quartic rise, and only the
-tolerance prevents the numerical test from claiming otherwise.
+在 $(-1/\sqrt{2}, 0)$ 处，特征值为 $0.858$ 和 $1.716$（与 $\sqrt{2}e^{-1/2}$ 和 $2\sqrt{2}e^{-1/2}$ 匹配），确认了前面找到的全局极小值。在 $(+1/\sqrt{2}, 0)$ 处，两者都翻转符号，确认是极大值。在 $x^4 + y^4 - 4xy$ 的原点处，特征值为 $\pm 4$，给出一个鞍点，其上升和下降方向 $(1, -1)$ 和 $(1, 1)$ 远离坐标轴。第四个点是有教益的。在 $x^2 + y^4$ 的原点处，有限差分沿平坦方向返回 $2h^2 = 2 \times 10^{-8}$；由于这低于我们的容差，程序正确地报告“无结论”，尽管原点是严格极小值。二阶信息根本看不到四次方上升，正是容差阻止了数值检验声称否则。
 
-### Saddles in High Dimension
+### 高维鞍点
 
-In $n$ dimensions, a local minimum requires all $n$ eigenvalues of the Hessian
-to be nonnegative, and a nondegenerate minimum requires all $n$ to be strictly
-positive. If the eigenvalue signs at a random critical point behaved like
-independent coin flips, all $n$ would land positive with probability $2^{-n}$,
-already vanishingly small when $n$ is large.
+在 $n$ 维中，局部极小值要求 Hessian 的所有 $n$ 个特征值都非负，而非退化极小值要求所有 $n$ 个特征值都严格为正。如果随机临界点的特征值符号表现得像独立的抛硬币，那么所有 $n$ 个都为正的概率为 $2^{-n}$，当 $n$ 很大时已经微乎其微。
 
-Surprisingly, this coin-flip heuristic actually *overestimates* the chance of
-finding a minimum. Consider random symmetric matrices from the Gaussian
-orthogonal ensemble, whose diagonal entries have twice the variance of the
-off-diagonal entries. Even at $n = 2$, the exact probability that both
-eigenvalues are positive is $(1 - 1/\sqrt{2})/2 \approx 0.146$ rather than
-$0.25$ (Exercise :exref:`ex_mdl-multivariable-calculus-random-hessians`). For
-large $n$, the probability decays far faster than exponentially, like
-$\exp\bigl(-\tfrac{\ln 3}{4}n^2\bigr)$ :cite:`Dean.Majumdar.2006`, because the
-eigenvalues of a random symmetric matrix repel one another and almost never
-crowd onto one side of zero.
+令人惊讶的是，这个抛硬币启发式 *高估了* 找到极小值的机会。考虑高斯正交集中的随机对称矩阵，其对角线元素的方差是非对角线元素的两倍。即使在 $n=2$ 时，两个特征值都为正的精确概率也是 $(1 - 1/\sqrt{2})/2 \approx 0.146$，而非 $0.25$（练习 :exref:`ex_mdl-multivariable-calculus-random-hessians`）。对于大 $n$，概率衰减远快于指数，如 $\exp\bigl(-\tfrac{\ln 3}{4}n^2\bigr)$ :cite:`Dean.Majumdar.2006`，因为随机对称矩阵的特征值互相排斥，几乎从不聚集于零的一侧。
 
-In random high-dimensional landscapes, then, critical points at typical (high)
-function values are overwhelmingly saddles. Only at low function values does
-the Hessian shift toward positive eigenvalues so that minima begin to
-dominate :cite:`Bray.Dean.2007`. Neural networks exhibit the same behavior:
-when Newton's method locates critical points on the loss surfaces of small
-networks, the high-loss critical points are saddles
-:cite:`Dauphin.Pascanu.Gulcehre.ea.2014`. Practically, when an optimizer
-stalls at high loss, a poor local minimum is the least likely explanation. The
-optimizer may be lingering near a saddle or, more often still, crossing a
-poorly conditioned region in which the gradient is not small at all.
+在随机高维景观中，典型（高）函数值处的临界点压倒性地是鞍点。只有在低函数值处，Hessian 才会转向正特征值，使极小值开始占主导地位 :cite:`Bray.Dean.2007`。神经网络也表现出相同行为：当牛顿法在小网络的损失曲面上定位临界点时，高损失临界点是鞍点 :cite:`Dauphin.Pascanu.Gulcehre.ea.2014`。实际上，当优化器在高损失处停滞时，不良局部极小值是最不可能的解释。优化器可能正停留在鞍点附近，或者更常见的是，正穿过一个条件不良区域，在那里梯度一点也不小。
 
-## Constrained Optimization and Lagrange Multipliers
+## 约束优化与拉格朗日乘数法
 :label:`subsec_mdl-lagrange`
 
-Until now, our variables were free to move in any direction. Many machine
-learning problems instead restrict the parameters to a surface: weights
-normalized to unit length, probabilities constrained to sum to one, or the
-closest point on a curve to the origin. In all of these, we want to minimize
-$f(\mathbf{x})$ subject to a constraint $g(\mathbf{x}) = c$. The unconstrained
-condition $\nabla f = \mathbf{0}$ no longer holds, because at the best
-feasible point $\nabla f$ need not vanish; it only has to produce no
-first-order decrease along moves that stay on the constraint surface. Remarkably,
-what replaces $\nabla f = \mathbf{0}$ follows directly from the geometry of
-level sets, without any second derivatives at all.
+到目前为止，我们的变量可以向任何方向移动。许多机器学习问题将参数限制在一个曲面上：权重归一化为单位长度，概率约束为和为一，或最接近原点的曲线上的点。在所有这些中，我们都想要最小化 $f(\mathbf{x})$，受限于约束 $g(\mathbf{x}) = c$。无约束条件 $\nabla f = \mathbf{0}$ 不再成立，因为在最佳可行点 $\nabla f$ 不需要消失；它只需要在沿着约束曲面的移动上不产生一阶减少。显著的是，取代 $\nabla f = \mathbf{0}$ 的条件直接来自水平集的几何，完全不需要二阶导数。
 
-Suppose $f$ and $g$ are differentiable. At a feasible point, the admissible
-infinitesimal moves are the directions $\mathbf{v}$ tangent to the constraint
-surface $\{g = c\}$. At a constrained local minimizer $\mathbf{x}^\star$, no
-admissible move can decrease $f$ to first order, so
-$\mathbf{v}\cdot\nabla f(\mathbf{x}^\star) \ge 0$ for every tangent direction
-$\mathbf{v}$. Because $-\mathbf{v}$ is tangent as well, we must have equality:
-$\nabla f(\mathbf{x}^\star)$ is orthogonal to every tangent direction. By our
-level-set proposition, $\nabla g(\mathbf{x}^\star)$ is also orthogonal to
-every tangent direction, which forces the two gradients to align.
+假设 $f$ 和 $g$ 都是可微的。在可行点，允许的无穷小移动是切于约束曲面 $\{g = c\}$ 的方向 $\mathbf{v}$。在局部约束极小点 $\mathbf{x}^\star$ 处，没有任何允许移动能使 $f$ 一阶下降，所以对每个切向方向 $\mathbf{v}$ 都有 $\mathbf{v}\cdot\nabla f(\mathbf{x}^\star) \ge 0$。因为 $-\mathbf{v}$ 也是切向，我们必须有等式：$\nabla f(\mathbf{x}^\star)$ 正交于每个切向方向。由水平集命题，$\nabla g(\mathbf{x}^\star)$ 也正交于每个切向方向，这迫使两个梯度对齐。
 
-**Proposition (Lagrange condition).** *Let $\mathbf{x}^\star$ be a local
-minimizer of $f$ on $\{\mathbf{x} : g(\mathbf{x}) = c\}$. Assume that $f$ is
-differentiable at $\mathbf{x}^\star$, that $g$ is continuously differentiable
-near $\mathbf{x}^\star$, and that $\nabla g(\mathbf{x}^\star) \neq \mathbf{0}$.
-Then there exists a scalar $\mu$, called the Lagrange multiplier, such that*
+**Proposition（拉格朗日条件）。** *设 $\mathbf{x}^\star$ 是 $f$ 在 $\{\mathbf{x} : g(\mathbf{x}) = c\}$ 上的局部极小点。假设 $f$ 在 $\mathbf{x}^\star$ 处可微，$g$ 在 $\mathbf{x}^\star$ 附近连续可微，且 $\nabla g(\mathbf{x}^\star) \neq \mathbf{0}$。则存在一个标量 $\mu$，称为拉格朗日乘数，使得*
 
 $$
 \nabla f(\mathbf{x}^\star) = \mu\,\nabla g(\mathbf{x}^\star).
 $$
 :eqlabel:`eq_mdl-lagrange-condition`
 
-**Proof.** The proof relies on one geometric fact about the constraint set.
-Under the last two hypotheses, $\{g = c\}$ is a smooth surface near
-$\mathbf{x}^\star$, and every vector $\mathbf{v}$ satisfying
-$\nabla g(\mathbf{x}^\star)\cdot\mathbf{v} = 0$ is the velocity
-$\boldsymbol{\gamma}'(0)$ of a differentiable curve $\boldsymbol{\gamma}$
-lying in $\{g = c\}$ with $\boldsymbol{\gamma}(0) = \mathbf{x}^\star$
-:cite:`Rudin.1976`. Along such a curve, the one-variable function
-$t \mapsto f(\boldsymbol{\gamma}(t))$ has a local minimum at $t = 0$, so its
-derivative there must vanish. Just as in the level-set proof, that derivative
-equals $\mathbf{v}\cdot\nabla f(\mathbf{x}^\star)$. Consequently,
-$\nabla f(\mathbf{x}^\star)$ is orthogonal to the entire hyperplane of vectors
-$\mathbf{v}$ orthogonal to $\nabla g(\mathbf{x}^\star)$. The only vectors
-orthogonal to that hyperplane are scalar multiples of
-$\nabla g(\mathbf{x}^\star)$, so
-$\nabla f(\mathbf{x}^\star) = \mu\nabla g(\mathbf{x}^\star)$. $\blacksquare$
+**Proof.** 证明依赖约束集的一个几何事实。在最后两个假设下，$\{g = c\}$ 在 $\mathbf{x}^\star$ 附近是一个平滑曲面，且每个满足 $\nabla g(\mathbf{x}^\star)\cdot\mathbf{v} = 0$ 的向量 $\mathbf{v}$ 都是某条位于 $\{g = c\}$ 内的可微曲线 $\boldsymbol{\gamma}$ 在 $\boldsymbol{\gamma}(0) = \mathbf{x}^\star$ 处的速度 $\boldsymbol{\gamma}'(0)$ :cite:`Rudin.1976`。沿这样一条曲线，一元函数 $t \mapsto f(\boldsymbol{\gamma}(t))$ 在 $t=0$ 处有局部极小值，其导数必须消失。如同在水平集证明中，该导数等于 $\mathbf{v}\cdot\nabla f(\mathbf{x}^\star)$。因此，$\nabla f(\mathbf{x}^\star)$ 正交于整个正交于 $\nabla g(\mathbf{x}^\star)$ 的超平面。唯一正交于该超平面的向量是 $\nabla g(\mathbf{x}^\star)$ 的标量倍数，所以 $\nabla f(\mathbf{x}^\star) = \mu\nabla g(\mathbf{x}^\star)$。$\blacksquare$
 
-Geometrically, at a constrained optimum the gradients of $f$ and $g$ are
-parallel, meaning the level set of $f$ through $\mathbf{x}^\star$ is tangent
-to the constraint surface. Algebraically, pairing the $n$ equations of
-:eqref:`eq_mdl-lagrange-condition` with the constraint $g(\mathbf{x}) = c$
-gives $n + 1$ equations in the $n + 1$ unknowns $\mathbf{x}$ and $\mu$.
+几何上，在受约束最优点，$f$ 和 $g$ 的梯度平行，即通过 $\mathbf{x}^\star$ 的 $f$ 的水平集与约束曲面相切。代数上，将 :eqref:`eq_mdl-lagrange-condition` 的 $n$ 个方程与约束 $g(\mathbf{x}) = c$ 配对，在 $n+1$ 个未知数 $\mathbf{x}$ 和 $\mu$ 中给出 $n+1$ 个方程。
 
-As a concrete example, let us find the points on the hyperbola $xy = 1$
-closest to the origin: we want to minimize $f(x, y) = x^2 + y^2$ subject to
-$g(x, y) = xy = 1$. The gradients are $\nabla f = (2x, 2y)$ and
-$\nabla g = (y, x)$, and $\nabla g \neq \mathbf{0}$ everywhere on the
-hyperbola. The Lagrange condition gives $2x = \mu y$ and $2y = \mu x$.
-Substituting the second equation into the first yields $4x = \mu^2 x$, or
-$x(4 - \mu^2) = 0$. Since $x = 0$ is impossible on $xy = 1$, we must have
-$\mu = \pm 2$. Choosing $\mu = -2$ forces $y = -x$ and hence $xy = -x^2 = 1$,
-which has no real solution. That leaves $\mu = 2$ and $x = y$, giving the two
-candidates $(1, 1)$ and $(-1, -1)$, both with $f = 2$. Because
-$f = x^2 + 1/x^2$ grows without bound as $x \to 0$ or $|x| \to \infty$ on
-each branch, a global minimum must exist, so these two points are indeed the
-closest ones. At $(1, 1)$, the circle $x^2 + y^2 = 2$ kisses the hyperbola
-tangently, and $\nabla f = (2, 2) = 2\,\nabla g$
-(:numref:`fig_mdl-lagrange-tangency`).
+作为具体例子，让我们找出双曲线 $xy = 1$ 上距原点最近的点：我们想要最小化 $f(x, y) = x^2 + y^2$，受限于 $g(x, y) = xy = 1$。梯度为 $\nabla f = (2x, 2y)$ 和 $\nabla g = (y, x)$，且在双曲线上处处有 $\nabla g \neq \mathbf{0}$。拉格朗日条件给出 $2x = \mu y$ 和 $2y = \mu x$。将第二个方程代入第一个得到 $4x = \mu^2 x$，即 $x(4 - \mu^2) = 0$。由于 $x=0$ 在 $xy = 1$ 上不可能，我们必须有 $\mu = \pm 2$。选择 $\mu = -2$ 强制 $y = -x$，因此 $xy = -x^2 = 1$，没有实数解。剩下 $\mu = 2$ 和 $x = y$，给出两个候选点 $(1, 1)$ 和 $(-1, -1)$，两者 $f = 2$。由于 $f = x^2 + 1/x^2$ 当 $x \to 0$ 或 $|x| \to \infty$ 时在每个分支上无界，全局最小值必须存在，因此这两个点确实是最近的点。在 $(1, 1)$ 处，圆 $x^2 + y^2 = 2$ 与双曲线相切，且 $\nabla f = (2, 2) = 2\,\nabla g$（:numref:`fig_mdl-lagrange-tangency`）。
 
-![The closest point of $xy = 1$ to the origin. At $(1, 1)$ the circle $x^2+y^2=2$ is tangent to the hyperbola and $\nabla f = (2,2) = 2\nabla g$, so $\mu = 2$; the mirror solution $(-1,-1)$ is off the frame. At a feasible point that is not optimal the two gradients point in different directions, and $\nabla f$ keeps a component along the constraint.](../img/mdl-cal-lagrange-tangency.svg)
+![双曲线 $xy = 1$ 距原点最近的点。在 $(1, 1)$ 处，圆 $x^2+y^2=2$ 与双曲线相切，且 $\nabla f = (2,2) = 2\nabla g$，所以 $\mu = 2$；镜像解 $(-1,-1)$ 在图像之外。在非最优可行点，两个梯度指向不同方向，$\nabla f$ 沿约束保持一个分量。](../img/mdl-cal-lagrange-tangency.svg)
 :label:`fig_mdl-lagrange-tangency`
 
-The hyperbola makes the geometry easy to draw, but the same tool brings us
-straight back to our running example. Consider maximizing
-$\mathbf{z}\cdot\mathbf{p} - \sum_i p_i\log p_i$ over probability vectors
-$\mathbf{p}$ subject to $\sum_i p_i = 1$. Writing out the Lagrange condition
-gives $z_i - \log p_i - 1 = \mu$ for each coordinate $i$, which implies
-$p_i \propto e^{z_i}$. The optimal distribution is therefore the softmax, and
-the maximum value attained is the log-sum-exp (:numref:`sec_mdl-lagrangian-duality`).
+双曲线使得几何容易绘制，但同样的工具把我们带回运行示例。考虑在概率向量 $\mathbf{p}$ 上最大化 $\mathbf{z}\cdot\mathbf{p} - \sum_i p_i\log p_i$，受限于 $\sum_i p_i = 1$。写出拉格朗日条件得到每个坐标 $i$ 的 $z_i - \log p_i - 1 = \mu$，这意味着 $p_i \propto e^{z_i}$。最优分布因此是 softmax，达到的最大值是 log-sum-exp（:numref:`sec_mdl-lagrangian-duality`）。
 
-The regularity hypothesis $\nabla g(\mathbf{x}^\star) \neq \mathbf{0}$ cannot
-be dropped: without it, a Lagrange multiplier need not exist at all (Exercise
-:exref:`ex_mdl-multivariable-calculus-rayleigh` gives a clean counterexample).
-Later, :numref:`sec_mdl-constrained-optimization-duality` extends this
-condition to inequality constraints through the KKT conditions, and
-:numref:`sec_mdl-lagrangian-duality` develops the dual problem.
+正则性假设 $\nabla g(\mathbf{x}^\star) \neq \mathbf{0}$ 不能丢弃：没有它，拉格朗日乘数根本不一定存在（练习 :exref:`ex_mdl-multivariable-calculus-rayleigh` 给出了一个清晰的反例）。稍后，:numref:`sec_mdl-constrained-optimization-duality` 将此条件通过 KKT 条件扩展到不等式约束，而 :numref:`sec_mdl-lagrangian-duality` 发展双问题。
 
-Every result in this section took the gradient as already known. For a
-two-variable formula on a blackboard, computing it by hand is effortless. For
-a neural network with a million weights, obtaining the gradient efficiently is
-the hard part.
+本节中每个结果都将梯度视为已知。对于一个二变量黑板公式，手动计算梯度轻而易举。对于一个有百万个权重的神经网络，高效获得梯度才是难点。
 
 ## Summary
 
-A differentiable function changes, to first order, by the dot product of the
-step with its gradient; merely having partial derivatives does not guarantee
-this. Geometrically, the negative gradient points in the direction of
-steepest descent, and the gradient stands normal to every level set. One
-order higher, the symmetric Hessian defines the local quadratic approximation:
-at a critical point, the signs of its eigenvalues distinguish minima, maxima,
-and saddles, while a singular semidefinite Hessian leaves the test
-inconclusive. When the variables are restricted to a constraint surface
-$g(\mathbf{x}) = c$, the geometry of level sets replaces
-$\nabla f = \mathbf{0}$ with the Lagrange condition $\nabla f = \mu\nabla g$.
+一个可微函数以一阶变化等于步长与其梯度的点积；仅有偏导数并不保证这一点。几何上，负梯度指向最陡下降方向，梯度与每个水平集正交。再高一阶，对称的 Hessian 定义局部二次近似：在临界点，其特征值的符号区分极小值、极大值和鞍点，而奇异半定 Hessian 使检验无结论。当变量被限制在约束曲面 $g(\mathbf{x}) = c$ 上时，水平集的几何将 $\nabla f = \mathbf{0}$ 替换为拉格朗日条件 $\nabla f = \mu\nabla g$。
 
 ## Exercises
 
-1. **Directional derivatives without a gradient.** Let
-   $f(x, y) = x^2 y / (x^2 + y^2)$ for $(x, y) \neq (0, 0)$ and
-   $f(0, 0) = 0$.
-    1. Show that $f$ is continuous at the origin.
-    1. Compute the two partial derivatives of $f$ at the origin and the
-       directional derivative there along every unit vector
-       $\mathbf{u} = [\cos\theta, \sin\theta]^\top$.
-    1. Show that no vector $\mathbf{g}$ gives these directional derivatives
-       as $\mathbf{u}\cdot\mathbf{g}$, so that $f$ is not differentiable at
-       the origin. Which hypothesis of the sufficient condition for
-       differentiability in :numref:`subsec_mdl-gradient` fails? What does
-       this function show that the counterexample $2xy/(x^2+y^2)$ there does
-       not?
+1. **没有梯度的方向导数。** 设 $f(x, y) = x^2 y / (x^2 + y^2)$ 对 $(x, y) \neq (0, 0)$ 成立，且 $f(0, 0) = 0$。
+   1. 表明 $f$ 在原点处连续。
+   1. 计算 $f$ 在原点处的两个偏导数，以及沿每个单位向量 $\mathbf{u} = [\cos\theta, \sin\theta]^\top$ 的方向导数。
+   1. 表明不存在任何向量 $\mathbf{g}$ 能将这些方向导数表示为 $\mathbf{u}\cdot\mathbf{g}$，所以 $f$ 在原点处不可微。在 :numref:`subsec_mdl-gradient` 中可微性的充分条件的哪个假设失败？这个函数展示了反例 $2xy/(x^2+y^2)$ 所没有的什么？
    :exlabel:`ex_mdl-multivariable-calculus-no-gradient`
 
-1. **Gradients of an elongated bowl.** Let $f(x, y) = x^2 + \kappa y^2$ with
-   $\kappa \ge 1$. Its minimizer is the origin, and $\kappa$ measures how much
-   more strongly $f$ curves along $y$ than along $x$.
-    1. Find a direction tangent to the level curve of $f$ through $(1, 1)$,
-       check that it is orthogonal to $\nabla f(1, 1)$, and compute the angle
-       between $-\nabla f(1, 1)$ and the direction $-[1, 1]^\top$ from
-       $(1, 1)$ to the minimizer. At which points $(x, y) \neq (0, 0)$ does
-       the negative gradient point at the minimizer?
-    1. Find the smallest value of the cosine of this angle over all points
-       $(x, y) \neq (0, 0)$, and the points where it is attained. (Hint: set
-       $\rho = y/x$ and minimize over $\rho$.) Evaluate it for $\kappa = 10$.
-       What does the result imply for a gradient-descent step on such a loss
-       as $\kappa$ grows?
+1. **细长碗的梯度。** 设 $f(x, y) = x^2 + \kappa y^2$，$\kappa \ge 1$。其极小值点为原点，$\kappa$ 度量 $f$ 沿 $y$ 比沿 $x$ 弯曲得多强。
+   1. 找到 $f$ 通过 $(1, 1)$ 处的水平线的一条切线方向，检验它正交于 $\nabla f(1, 1)$，并计算 $-\nabla f(1, 1)$ 与从 $(1, 1)$ 指向极小值点的方向 $-[1, 1]^\top$ 之间的夹角。在哪些点 $(x, y) \neq (0, 0)$ 上，负梯度指向极小值点？
+   1. 找到该夹角的余弦在所有点 $(x, y) \neq (0, 0)$ 上的最小值及其达到点。（提示：令 $\rho = y/x$ 并在 $\rho$ 上最小化。）对 $\kappa = 10$ 求值。结果对在如此损失上执行梯度下降步意味着什么？
 
-1. **Flat directions.**
-    1. Give three functions of $(x, y)$ that have a critical point at the
-       origin with Hessian $\operatorname{diag}(2, 0)$ there: one with a
-       strict local minimum, one with a local minimum that is not strict, and
-       one without a local minimum.
-    1. The function $f(x, y) = (x - y^2)(x - 2y^2)$ also has Hessian
-       $\operatorname{diag}(2, 0)$ at the origin. Show that its restriction
-       to every line through the origin has a strict local minimum there.
-       Sketch the region of the plane where $f < 0$, and show that the origin
-       is nevertheless not a local minimum of $f$. What does this imply for
-       testing a critical point by probing the loss along a few directions?
-    1. The *monkey saddle* $f(x, y) = x^3 - 3xy^2$ has a critical point at
-       the origin. Compute its Hessian there, write $f$ in polar coordinates,
-       and find the directions along which $f$ decreases. How does
-       $\|\nabla f\|$ scale with the distance to the origin, compared with the
-       saddle $x^2 - y^2$? What does this imply for gradient descent started
-       near each of the two saddles?
+1. **平坦方向。**
+   1. 给出三个在 $(x, y)$ 上、在原点处有临界点且 Hessian 为 $\operatorname{diag}(2, 0)$ 的函数：一个有严格局部极小值，一个有非严格局部极小值，一个没有局部极小值。
+   1. 函数 $f(x, y) = (x - y^2)(x - 2y^2)$ 在原点处也具有 Hessian $\operatorname{diag}(2, 0)$。表明其限制在原点通过的每条直线上在原点处都有严格局部极小值。描绘平面上 $f < 0$ 的区域，并表明原点 nevertheless 不是 $f$ 的局部极小值。这对通过在少数方向上探测损失来检验临界点意味着什么？
+   1. *猴鞍* $f(x, y) = x^3 - 3xy^2$ 在原点处有一个临界点。计算其在原点处的 Hessian，将 $f$ 写成极坐标形式，并找出 $f$ 下降的方向。$\|\nabla f\|$ 与到原点的距离的缩放相比如何，与鞍点 $x^2 - y^2$ 相比？这对近似两个鞍点启动的梯度下降意味着什么？
    :exlabel:`ex_mdl-multivariable-calculus-flat`
 
-1. [code] **Random Hessians.** ● A local minimum requires all $n$ eigenvalues
-   of the Hessian to be nonnegative, and a nondegenerate one requires them all
-   positive; the section's coin-flip heuristic puts the latter at $2^{-n}$.
-   Test this heuristic on random symmetric matrices
-   $\mathbf{A} = (\mathbf{G} + \mathbf{G}^\top)/\sqrt{2}$, where the
-   $n \times n$ matrix $\mathbf{G}$ has independent standard normal entries.
-    1. For $n = 2$, show that $s = (a_{11} + a_{22})/2$,
-       $d = (a_{11} - a_{22})/2$, and $a_{12}$ are independent standard normal
-       variables, and that $\mathbf{A} \succ 0$ exactly when
-       $s > \sqrt{d^2 + a_{12}^2}$. Use the rotational symmetry of the
-       standard normal distribution in three dimensions to compute
-       $P(\mathbf{A} \succ 0)$ exactly, and compare it with $2^{-2}$.
-    1. Estimate $P(\mathbf{A} \succ 0)$ by Monte Carlo for
-       $n = 1, \ldots, 6$, with $10^6$ draws for $n \le 5$ and $10^7$ draws,
-       generated in batches, for $n = 6$. Plot $\log P$ against $n$ together
-       with $\log 2^{-n}$, and fit a quadratic in $n$ to your estimates.
-       :citet:`Dean.Majumdar.2006` prove that
-       $\log P \approx -\tfrac{\ln 3}{4} n^2$ for large $n$. Compare this
-       coefficient with the quadratic coefficient of your fit. Does the
-       heuristic over- or underestimate the probability of a minimum, and
-       which property of the eigenvalues does it ignore?
-    1. For large $n$ the smallest eigenvalue of $\mathbf{A}$ lies close to
-       $-2\sqrt{n}$. For $n = 5, 10, 20$, find the shift $\beta$ at which half
-       of the matrices $\mathbf{A} + \beta\mathbf{I}$ are positive definite,
-       and compare it with $2\sqrt{n}$. In the random landscapes of
-       :citet:`Bray.Dean.2007`, the Hessian at a critical point behaves like
-       such a shifted matrix, with a shift that grows as the value of the
-       random function at the critical point decreases. What does your result
-       suggest about critical points of low loss?
+1. [code] **随机 Hessians。** ● 局部极小值要求 Hessian 的所有特征值非负，非退化极小值要求全部为正；本节的抛硬币启发式将后者置于 $2^{-n}$。在随机对称矩阵 $\mathbf{A} = (\mathbf{G} + \mathbf{G}^\top)/\sqrt{2}$ 上测试该启发式，其中 $n\times n$ 矩阵 $\mathbf{G}$ 有独立标准正态元素。
+   1. 对于 $n=2$，表明 $s = (a_{11} + a_{22})/2$，$d = (a_{11} - a_{22})/2$，和 $a_{12}$ 是独立标准正态变量，且 $\mathbf{A} \succ 0$ 当且仅当 $s > \sqrt{d^2 + a_{12}^2}$。利用三维标准正态分布的旋转对称性，精确计算 $P(\mathbf{A} \succ 0)$，并与 $2^{-2}$ 比较。
+   1. 通过蒙特卡洛估计 $n = 1, \ldots, 6$ 的 $P(\mathbf{A} \succ 0)$，对 $n \le 5$ 使用 $10^6$ 次抽样，对 $n = 6$ 使用 $10^7$ 次抽样，分批次生成。将 $\log P$ 与 $n$ 绘制在一起，并与 $\log 2^{-n}$ 对比，将二次函数拟合到估计值上。:citet:`Dean.Majumdar.2006` 证明对大 $n$，$\log P \approx -\tfrac{\ln 3}{4} n^2$。将该系数与拟合的二次系数比较。启发式高估还是低估了极小值的概率，它忽略了特征值的什么性质？
+   1. 对大 $n$，$\mathbf{A}$ 的最小特征值接近 $-2\sqrt{n}$。对于 $n = 5, 10, 20$，找到使一半矩阵 $\mathbf{A} + \beta\mathbf{I}$ 正定的移量 $\beta$，并与 $2\sqrt{n}$ 比较。在 :citet:`Bray.Dean.2007` 的随机景观中，临界点处的 Hessian 表现得像这样一个移量矩阵，移量随随机函数在临界点处的值降低而增大。你的结果对低损失临界点有何暗示？
    :exlabel:`ex_mdl-multivariable-calculus-random-hessians`
 
-1. [extended] **Saddles of a linear network.** ●● Let $\mathbf{A}$ be a
-   symmetric $n \times n$ matrix with eigenvalues
-   $\lambda_1 > \lambda_2 > \cdots > \lambda_n > 0$ and orthonormal
-   eigenvectors $\mathbf{q}_1, \ldots, \mathbf{q}_n$. A linear network with
-   one hidden unit, input weights $\mathbf{v}$, and output weights
-   $\mathbf{u}$ maps $\mathbf{x}$ to $\mathbf{u}\mathbf{v}^\top\mathbf{x}$.
-   Trained on whitened inputs ($\mathbb{E}[\mathbf{x}\mathbf{x}^\top] = \mathbf{I}$)
-   with targets $\mathbf{A}\mathbf{x}$, half its expected squared error is
+1. [extended] **线性网络的鞍点。** ●● 设 $\mathbf{A}$ 是一个对称 $n\times n$ 矩阵，特征值为 $\lambda_1 > \lambda_2 > \cdots > \lambda_n > 0$，特征向量为正交的 $\mathbf{q}_1, \ldots, \mathbf{q}_n$。一个具有一个隐藏单元、输入权重 $\mathbf{v}$ 和输出权重 $\mathbf{u}$ 的线性网络将 $\mathbf{x}$ 映射为 $\mathbf{u}\mathbf{v}^\top\mathbf{x}$。在白化输入（$\mathbb{E}[\mathbf{x}\mathbf{x}^\top] = \mathbf{I}$）和目标 $\mathbf{A}\mathbf{x}$ 下训练，其一半期望平方误差为
 
    $$\ell(\mathbf{u}, \mathbf{v}) = \tfrac12 \|\mathbf{A} - \mathbf{u}\mathbf{v}^\top\|_F^2.$$
 
-   :citet:`Baldi.Hornik.1989` showed that the local minima of such linear
-   networks are global. This problem derives the complete set of critical
-   points and compares it with the relation between loss and index that
-   :citet:`Dauphin.Pascanu.Gulcehre.ea.2014` measured for nonlinear
-   networks; the *index* of a critical point is the fraction of negative
-   eigenvalues of its Hessian.
-    1. Compute $\nabla_{\mathbf{u}} \ell$ and $\nabla_{\mathbf{v}} \ell$. Show
-       that the critical points are the origin and the points
-       $\mathbf{u} = \alpha\mathbf{q}_i$,
-       $\mathbf{v} = (\lambda_i / \alpha)\mathbf{q}_i$ with $\alpha \neq 0$,
-       and compute $\ell$ at each of them.
-    1. Compute the eigenvalues of the $2n \times 2n$ Hessian at the balanced
-       point $\mathbf{u} = \mathbf{v} = \sqrt{\lambda_i}\,\mathbf{q}_i$ and at
-       the origin. (In the eigenvector basis, the Hessian splits into
-       $2 \times 2$ blocks, one for each pair of coordinates along
-       $\mathbf{q}_j$ in $\mathbf{u}$ and in $\mathbf{v}$.) How many
-       eigenvalues are negative at each critical point? Explain the zero
-       eigenvalue by a symmetry of $\ell$, and conclude that every local
-       minimum is global.
-    1. Take $n = 4$, $(\lambda_1, \ldots, \lambda_4) = (4, 3, 2, 1)$, and a
-       random orthonormal basis of eigenvectors. Run Newton's method from
-       many random starting points of different scales, and record the loss
-       and the index of every critical point it reaches. The Hessian is
-       singular at every critical point other than the origin, so compute
-       each Newton step by least squares. Plot the loss against the index,
-       as in Figure 1 of :citet:`Dauphin.Pascanu.Gulcehre.ea.2014`. How often
-       does Newton's method end at each kind of critical point, and where
-       does gradient descent from small random initializations end?
-    1. Replace $\mathbf{u}\mathbf{v}^\top$ by $\mathbf{U}\mathbf{V}^\top$ with
-       two hidden units, so that $\mathbf{U}$ and $\mathbf{V}$ are
-       $4 \times 2$ matrices. Predict the loss values of the critical points
-       from the rank-one analysis, and confirm them with Newton's method.
-       How many zero eigenvalues does the Hessian have at the critical
-       points, and which symmetry explains them? Is the index a monotone
-       function of the loss?
+   :citet:`Baldi.Hornik.1989` 表明此类线性网络的局部极小值都是全局极小值。本问题推导临界点的完整集合，并将其与 :citet:`Dauphin.Pascanu.Gulcehre.ea.2014` 对非线性网络测得的损失与指数关系进行比较；临界点的 *指数*（index）是其 Hessian 负特征值的比例。
+   1. 计算 $\nabla_{\mathbf{u}} \ell$ 和 $\nabla_{\mathbf{v}} \ell$。表明临界点是原点以及点 $\mathbf{u} = \alpha\mathbf{q}_i$，$\mathbf{v} = (\lambda_i / \alpha)\mathbf{q}_i$（$\alpha \neq 0$），并计算每个点的 $\ell$ 值。
+   1. 计算平衡点 $\mathbf{u} = \mathbf{v} = \sqrt{\lambda_i}\,\mathbf{q}_i$ 处和原点处 $2n \times 2n$ Hessian 的特征值。（在特征向量基中，Hessian 分裂为每个沿 $\mathbf{q}_j$ 在 $\mathbf{u}$ 和 $\mathbf{v}$ 上的配对坐标的 $2 \times 2$ 块。）每个临界点有多少负特征值？用 $\ell$ 的对称性解释零特征值，并得出每个局部极小值都是全局极小值。
+   1. 取 $n = 4$，$(\lambda_1, \ldots, \lambda_4) = (4, 3, 2, 1)$，以及随机正交特征向量基。从许多不同尺度的随机起点运行牛顿法，记录它到达的每个临界点的损失和指数。Hessian 在除原点外的每个临界点都奇异，所以通过最小二乘法计算每个牛顿步。将损失与指数绘制在一起，如 :citet:`Dauphin.Pascanu.Gulcehre.ea.2014` 图 1 所示。牛顿法多久以每种类型的临界点结束，以及从小随机初始化开始的梯度下降最终到达哪里？
+   1. 将 $\mathbf{u}\mathbf{v}^\top$ 替换为 $\mathbf{U}\mathbf{V}^\top$，使两个隐藏单元，因此 $\mathbf{U}$ 和 $\mathbf{V}$ 是 $4 \times 2$ 矩阵。根据秩一分析预测临界点的损失值，并用牛顿法确认。临界点的 Hessian 有多少个零特征值，哪种对称性解释它们？指数是否是损失的单调函数？
 
-1. **Lagrange multipliers and the Rayleigh quotient.** Let $\mathbf{A}$ be a
-   symmetric $n \times n$ matrix. Maximize $f(\mathbf{x}) =
-   \mathbf{x}^\top\mathbf{A}\mathbf{x}$ subject to $g(\mathbf{x}) =
-   \|\mathbf{x}\|^2 = 1$.
-    1. Write the Lagrange condition and show that it reads
-       $\mathbf{A}\mathbf{x} = \mu\mathbf{x}$: every constrained critical point
-       is a unit eigenvector, and its multiplier is the eigenvalue.
-    1. Show that $f(\mathbf{x}) = \mu$ at every constrained critical point.
-       Why does a constrained maximum exist? Conclude that the maximum is
-       $\lambda_{\max}(\mathbf{A})$ and the minimum $\lambda_{\min}(\mathbf{A})$.
-    1. For $\mathbf{A} = \left(\begin{smallmatrix} 2 & 1 \\ 1 & 2 \end{smallmatrix}\right)$
-       find the maximizers and minimizers and their values, and check at a
-       maximizer that the level set of $f$ through it is tangent to the unit
-       circle.
-    1. Which hypothesis of the Lagrange proposition does
-       $g(\mathbf{x}) = \|\mathbf{x}\|^2$ satisfy at every point of the unit
-       sphere? Now minimize the linear function $\mathbf{c}^\top\mathbf{x}$,
-       $\mathbf{c} \neq \mathbf{0}$, subject to $\|\mathbf{x}\|^2 = 0$. What is
-       the minimizer, and why does no multiplier $\mu$ satisfy
-       $\nabla f = \mu\nabla g$ there?
+1. **拉格朗日乘数法和瑞利商。** 设 $\mathbf{A}$ 是对称 $n\times n$ 矩阵。最大化 $f(\mathbf{x}) = \mathbf{x}^\top\mathbf{A}\mathbf{x}$，受限于 $g(\mathbf{x}) = \|\mathbf{x}\|^2 = 1$。
+   1. 写出拉格朗日条件并表明它读作 $\mathbf{A}\mathbf{x} = \mu\mathbf{x}$：每个受约束临界点都是单位特征向量，其乘数是特征值。
+   1. 表明在每个受约束临界点 $f(\mathbf{x}) = \mu$。为什么受约束最大值一定存在？断定最大值为 $\lambda_{\max}(\mathbf{A})$，最小值为 $\lambda_{\min}(\mathbf{A})$。
+   1. 对 $\mathbf{A} = \left(\begin{smallmatrix} 2 & 1 \\ 1 & 2 \end{smallmatrix}\right)$ 找出最大化点和最小化点及其值，并在最大化点处检查通过它的 $f$ 的水平集是否与单位圆相切。
+   1. $g(\mathbf{x}) = \|\mathbf{x}\|^2$ 在单位球面的每个点满足拉格朗日命题的哪个假设？现在最小化线性函数 $\mathbf{c}^\top\mathbf{x}$，$\mathbf{c} \neq \mathbf{0}$，受限于 $\|\mathbf{x}\|^2 = 0$。最小化器是什么，为什么没有乘数 $\mu$ 满足 $\nabla f = \mu\nabla g$？
    :exlabel:`ex_mdl-multivariable-calculus-rayleigh`
 
 :begin_tab:`mxnet`
@@ -1072,7 +475,6 @@ $\nabla f = \mathbf{0}$ with the Lagrange condition $\nabla f = \mu\nabla g$.
 :begin_tab:`pytorch`
 [Discussions](https://d2l.discourse.group/t/1090)
 :end_tab:
-
 
 :begin_tab:`tensorflow`
 [Discussions](https://d2l.discourse.group/t/1091)
@@ -1440,4 +842,3 @@ Test your understanding of directional derivatives, Hessian eigenvalues, and Lag
 | **Second-Derivative Test** | $\mathbf{v}^\top\mathbf{H}\mathbf{v} = \sum_i \lambda_i (\mathbf{q}_i^\top\mathbf{v})^2$ at $\nabla f(\mathbf{x}_0)=\mathbf{0}$ | $\lambda_i > 0 \Rightarrow$ strict min; $\lambda_i < 0 \Rightarrow$ strict max; mixed signs $\Rightarrow$ saddle |
 | **Lagrange Multipliers** | $\nabla f(\mathbf{x}^\star) = \mu\,\nabla g(\mathbf{x}^\star)$ on $g(\mathbf{x}) = c$ | Level set of $f$ is tangent to constraint surface ($\nabla g(\mathbf{x}^\star) \ne \mathbf{0}$) |
 :::
-
