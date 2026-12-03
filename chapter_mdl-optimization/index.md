@@ -1,47 +1,13 @@
-# Optimization
+# 优化
 :label:`chap_mdl-optimization`
 
-Every neural network in this book is trained by the same basic loop: compute
-the gradient of the loss, take a step in the opposite direction, and repeat.
-In :numref:`chap_optimization`, we saw empirically what momentum, adaptive
-step sizes, and learning-rate schedules do for that loop on real networks,
-leaving three questions open. Why is there a hard ceiling on the learning rate?
-Why can a step safely below that ceiling still make painfully slow progress?
-And why does gradient noise keep a training run from settling down?
+本书中每个神经网络都由同样的基本循环训练：计算损失的梯度，沿反方向走一步，重复。在 :numref:`chap_optimization` 中，我们实证地看到动量、自适应步长和学习率表对该循环在真实网络上的作用，留下三个问题。为什么学习率存在一个硬上限？为什么低于该上限的步长仍可能疼痛般地缓慢？为什么梯度噪声阻止训练收敛？
 
-Optimization theory ties each question to the geometry of the objective. The
-steepest curvature sets the largest safe step size; the ratio of the steepest
-curvature to the flattest sets the iteration count; and convexity decides
-whether a stationary point is globally optimal. Throughout this chapter, we
-return to the narrow bowl $\tfrac12(x_1^2 + 1000\,x_2^2)$, which is a thousand
-times steeper in one direction than in the other: a step size that stays safe
-along the steep wall barely nudges the iterate along the flat valley. While
-:numref:`chap_optimization` focuses on practice and measurement, this chapter
-supplies the self-contained proofs and underlying geometry.
+优化理论将每个问题都与目标函数的几何结构联系起来。最陡的曲率决定了最大安全步长；最陡曲率与最平缓曲率的比值决定了迭代次数；凸性决定了驻点是否为全局最优。贯穿本章，我们反复回到狭窄的抛物面 $\tfrac12(x_1^2 + 1000\,x_2^2)$，它在一个方向上比另一个方向陡一千倍：沿陡峭边坡保持安全的步长，沿平坦山谷仅能轻轻推动迭代点。而 :numref:`chap_optimization` 关注实践与测量，本章提供自包含的证明与底层几何。
 
-The chapter unfolds in three parts. Under exact gradients,
-:numref:`sec_mdl-gradient-based-optimization` proves the step-size ceiling and
-iteration count and shows how momentum replaces the curvature ratio with its
-square root, while :numref:`sec_mdl-convexity` establishes when stationary
-points are global minima; between them, :numref:`sec_mdl-curvature-methods`
-covers Newton, quasi-Newton, and trust-region methods that actively model
-curvature. Turning to noisy gradients,
-:numref:`sec_mdl-stochastic-gradient-methods` shows why fixed-step SGD stalls
-at a noise floor proportional to the step size, and
-:numref:`sec_mdl-adaptive-stochastic-methods` tests per-coordinate scaling and
-AdamW against heavy-ball momentum. Finally,
-:numref:`sec_mdl-constrained-optimization-duality` and
-:numref:`sec_mdl-lagrangian-duality` develop KKT conditions, projections,
-proximal steps, and duality behind norm budgets (:numref:`sec_weight_decay`),
-and :numref:`sec_mdl-numerical-stability-conditioning` analyzes floating-point
-precision, cancellation, and conditioning (:numref:`sec_numerics`).
+本章分为三个部分展开。在精确梯度下，:numref:`sec_mdl-gradient-based-optimization` 证明步长上限与迭代次数，并展示动量如何将曲率比替换为其平方根；:numref:`sec_mdl-convexity` 建立了驻点为全局最小值的条件；二者之间，:numref:`sec_mdl-curvature-methods` 介绍主动建模曲率的牛顿法、拟牛顿法和信赖域方法。转向有噪声梯度时，:numref:`sec_mdl-stochastic-gradient-methods` 展示了固定步长 SGD 为何停滞在与步长成比例的噪声底端，:numref:`sec_mdl-adaptive-stochastic-methods` 测试了逐坐标缩放与 AdamW 相对于重球动量的表现。最后，:numref:`sec_mdl-constrained-optimization-duality` 和 :numref:`sec_mdl-lagrangian-duality` 发展了 KKT 条件、投影、近端步及背后的对偶性，支撑范数预算 (:numref:`sec_weight_decay`)；:numref:`sec_mdl-numerical-stability-conditioning` 分析浮点精度、消失尾差与条件数 (:numref:`sec_numerics`)。
 
-We assume familiarity with gradients and Hessians
-(:numref:`sec_mdl-multivariable_calculus`) and eigendecompositions
-(:numref:`sec_mdl-eigendecompositions`). Because deep-network losses are
-neither globally smooth nor convex, our theorems serve as local models whose
-limits each section notes explicitly; interior-point and operator-splitting
-methods are surveyed in :numref:`sec_mdl-optimization-further-reading`.
+我们假设熟悉梯度与黑塞矩阵 (:numref:`sec_mdl-multivariable_calculus`) 和特征分解 (:numref:`sec_mdl-eigendecompositions`)。由于深度网络损失既非全局光滑也非凸，我们的定理仅作为局部模型，各章节明确注明其局限性；内点法与算子分割方法在 :numref:`sec_mdl-optimization-further-reading` 中作调查。
 
 ```toc
 :maxdepth: 2
@@ -57,38 +23,35 @@ mdl-numerical-stability-conditioning
 further-reading
 ```
 
-## Notation {.unnumbered}
+## 符号表 {.unnumbered}
 
-Throughout this chapter, we follow the conventions summarized in
-:numref:`tab_mdl-opt-notation`. Each section restates the symbols it uses
-most, and notation specific to a single section is introduced where it first
-appears.
+贯穿本章，我们遵循 :numref:`tab_mdl-opt-notation` 汇总的惯例。各小节重述其最常用的符号，单个小节特有的符号在其首次出现处介绍。
 
-:Symbols of the optimization chapter. A star $\star$ marks an optimum and an asterisk $*$ a convex conjugate. Matrices are bold.
+:优化章节符号。星号 $\star$ 标记最优值，星号 $*$ 标记凸共轭。矩阵加粗。
 :label:`tab_mdl-opt-notation`
 
-| Symbol | Meaning |
+| 符号 | 含义 |
 |:--|:--|
-| $f$, $\ell(\mathbf{w})$ | objective; training loss as a function of the weights |
-| $\mathbf{x}^\star$, $f^\star$ | a minimizer and the minimum value |
-| $\nabla f$, $\nabla^2 f$, $\mathbf{g}_k$ | gradient, Hessian; the gradient (or a stochastic gradient) used at step $k$ |
-| $L$, $\mu$ | smoothness and strong-convexity constants, $\mu\mathbf{I} \preceq \nabla^2 f \preceq L\mathbf{I}$ |
-| $\kappa = L/\mu$; $\kappa(\mathbf{A})$ | condition number of the problem; of a matrix, $\sigma_{\max}(\mathbf{A})/\sigma_{\min}(\mathbf{A})$ |
-| $\lambda_i$, $\lambda_{\max}(\mathbf{A})$ | eigenvalues of a Hessian or of a quadratic's matrix $\mathbf{A}$ |
-| $\eta$, $\beta$ | step size (learning rate); momentum coefficient |
-| $k$, $t$ | iteration index; optimizer step in the adaptive methods |
-| $\epsilon$ | target accuracy; in Adam, the constant that keeps a division finite |
-| $n$, $d$, $\mathcal{B}$, $b$ | number of examples; number of variables; a minibatch and its size |
-| $\boldsymbol{\Sigma}$ | covariance of a per-example gradient |
-| $\mathbf{m}_t$, $\mathbf{v}_t$; $\beta_1$, $\beta_2$ | Adam's first- and second-moment estimates; their decay rates |
-| $\mathbf{P}$ | preconditioner: the step is $-\eta\,\mathbf{P}^{-1}\mathbf{g}$ |
-| $g_i$, $h_j$ | inequality constraints $g_i(\mathbf{x}) \le 0$; equality constraints $h_j(\mathbf{x}) = 0$ |
-| $\lambda$, $\nu$ | multipliers of inequality and equality constraints; $\lambda$ also weights the decay term $\tfrac{\lambda}{2}\|\mathbf{w}\|^2$ |
-| $\mathcal{L}$, $q$ | Lagrangian; dual function |
-| $p^\star$, $d^\star$ | optimal values of the primal and the dual problem |
-| $f^*$ | convex conjugate of $f$ |
-| $\Pi_C$, $\mathrm{prox}_\psi$ | Euclidean projection onto a set $C$; proximal operator of $\psi$ |
-| $u$, $\varepsilon_{\mathrm{mach}}$ | unit roundoff and machine epsilon of a floating-point format, $u = \varepsilon_{\mathrm{mach}}/2$ |
+| $f$, $\ell(\mathbf{w})$ | 目标函数；作为权重函数的训练损失 |
+| $\mathbf{x}^\star$, $f^\star$ | 一个极小点和最小值 |
+| $\nabla f$, $\nabla^2 f$, $\mathbf{g}_k$ | 梯度、黑塞矩阵；第 $k$ 步使用的梯度（或随机梯度） |
+| $L$, $\mu$ | 光滑度与强凸常数，$\mu\mathbf{I} \preceq \nabla^2 f \preceq L\mathbf{I}$ |
+| $\kappa = L/\mu$; $\kappa(\mathbf{A})$ | 问题的条件数；矩阵的条件数，$\sigma_{\max}(\mathbf{A})/\sigma_{\min}(\mathbf{A})$ |
+| $\lambda_i$, $\lambda_{\max}(\mathbf{A})$ | 黑塞矩阵或二次型矩阵 $\mathbf{A}$ 的特征值 |
+| $\eta$, $\beta$ | 步长（学习率）；动量系数 |
+| $k$, $t$ | 迭代索引；自适应方法的优化步 |
+| $\epsilon$ | 目标精度；在 Adam 中，使除法保持有限的常数 |
+| $n$, $d$, $\mathcal{B}$, $b$ | 样本数；变量数；小批量及其大小 |
+| $\boldsymbol{\Sigma}$ | 单样本梯度的协方差 |
+| $\mathbf{m}_t$, $\mathbf{v}_t$; $\beta_1$, $\beta_2$ | Adam 的一阶与二阶矩估计；它们的衰减率 |
+| $\mathbf{P}$ | 预条件子：步长为 $-\eta\,\mathbf{P}^{-1}\mathbf{g}$ |
+| $g_i$, $h_j$ | 不等式约束 $g_i(\mathbf{x}) \le 0$；等式约束 $h_j(\mathbf{x}) = 0$ |
+| $\lambda$, $\nu$ | 不等式与等式约束的乘数；$\lambda$ 还对衰减项 $\tfrac{\lambda}{2}\|\mathbf{w}\|^2$ 加权 |
+| $\mathcal{L}$, $q$ | 拉格朗日函数；对偶函数 |
+| $p^\star$, $d^\star$ | 原问题与对偶问题的最优值 |
+| $f^*$ | $f$ 的凸共轭 |
+| $\Pi_C$, $\mathrm{prox}_\psi$ | 集合 $C$ 上的欧氏投影；$\psi$ 的近端算子 |
+| $u$, $\varepsilon_{\mathrm{mach}}$ | 浮点格式的单位舍入误差与机器精度，$u = \varepsilon_{\mathrm{mach}}/2$ |
 
 <!-- slides -->
 
@@ -100,14 +63,14 @@ Mathematics for Deep Learning: Optimization<br>**smoothness · condition number 
 :::
 :::
 
-::: {.slide title="Three Questions Every Training Loop Leaves Open"}
+::: {.slide title="每个训练循环留下的三个问题"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Why is there a hard step-size ceiling?** Stepping past $2/L$ along the steepest direction overshoots the valley wall and increases the loss.
-- **Why do safe steps crawl?** When curvatures differ by $\kappa = L/\mu$, the steepest wall caps $\eta$ while the flattest direction stalls.
-- **Why does minibatch noise stop above $f^\star$?** Constant-step SGD settles into a stationary noise ball of loss $\propto \eta\sigma^2/b$.
+- **为什么存在硬步长上限？** 沿最陡方向跨过 $2/L$ 会越过山谷边墙并增加损失。
+- **为什么安全步长却爬行缓慢？** 当曲率相差 $\kappa = L/\mu$ 时，最陡边坡限制了 $\eta$，而最平缓方向则停滞不前。
+- **为什么小批量噪声阻止高于 $f^\star$ 的收敛？** 固定步长 SGD 落入与 $\eta\sigma^2/b$ 成比例的静态噪声球。
 :::
 
 ::: {.col .fig .big}
@@ -116,16 +79,16 @@ Mathematics for Deep Learning: Optimization<br>**smoothness · condition number 
 :::
 :::
 
-::: {.slide title="The Running Benchmark: An Ill-Conditioned Valley"}
+::: {.slide title="运行基准：病态狭谷"}
 [Unifying Thread]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-We test every theorem against $f(\mathbf{x}) = \tfrac12(x_1^2 + 1000\,x_2^2)$ ($\mu = 1, L = 1000, \kappa = 1000$):
+我们对 $f(\mathbf{x}) = \tfrac12(x_1^2 + 1000\,x_2^2)$（$\mu = 1, L = 1000, \kappa = 1000$）验证每个定理：
 
-- **First-order scaling:** Fixed-step GD takes $6{,}908$ steps ($O(\kappa)$), while Heavy-Ball and Nesterov momentum take $315$–$508$ steps ($O(\sqrt{\kappa})$).
-- **Preconditioning vs. rotation:** Exact Newton finishes in $1$ step. Aligned Adam reaches $f < 10^{-8}$ in $22$–$48$ steps, a test that takes GD $6{,}160$ steps, but $45^\circ$ rotation breaks diagonal scaling.
-- **Stochastic noise floor:** Constant-step SGD ($\eta = 10^{-3}, \sigma^2 = 1$) stalls at loss $7.5 \times 10^{-4}$.
+- **一阶缩放：** 固定步长 GD 耗时 $6{,}908$ 步（$O(\kappa)$），而重球与 Nesterov 动量耗时 $315$–$508$ 步（$O(\sqrt{\kappa})$）。
+- **预条件 vs. 旋转：** 精确牛顿法在 $1$ 步内完成。排列 Adam 在 $22$–$48$ 步内达到 $f < 10^{-8}$，GD 则需 $6{,}160$ 步，但 $45^\circ$ 旋转会破坏对角缩放。
+- **随机噪声底端：** 固定步长 SGD（$\eta = 10^{-3}, \sigma^2 = 1$）在损失 $7.5 \times 10^{-4}$ 处停滞。
 :::
 
 ::: {.col .fig .big}
@@ -134,14 +97,14 @@ We test every theorem against $f(\mathbf{x}) = \tfrac12(x_1^2 + 1000\,x_2^2)$ ($
 :::
 :::
 
-::: {.slide title="Architecture of Chapter §{num:chap_mdl-optimization}: Three Core Parts"}
+::: {.slide title="章节架构：三大核心部分"}
 [Chapter Roadmap]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Part I: Exact Gradients & Geometry (§§{sec_mdl-gradient-based-optimization}–§{num:sec_mdl-convexity}):** $L$-smoothness descent lemma, $\kappa$ vs. $\sqrt{\kappa}$ momentum law, Newton/BFGS/trust regions, and convexity guarantees.
-- **Part II: Stochastic & Adaptive Methods (§§{sec_mdl-stochastic-gradient-methods}–§{num:sec_mdl-adaptive-stochastic-methods}):** The $1/b$ variance law, stationary noise floors, Robbins–Monro schedules, AdamW, and matrix preconditioning (K-FAC, Muon).
-- **Part III: Constraints, Duality & Numerics (§§{sec_mdl-constrained-optimization-duality}–§{num:sec_mdl-numerical-stability-conditioning}):** KKT conditions, projections, proximal ISTA, Fenchel duality, and floating-point conditioning.
+- **第一部分：精确梯度与几何（§§{sec_mdl-gradient-based-optimization}–§{num:sec_mdl-convexity}）：** $L$-光滑下降引理，$\kappa$ 与 $\sqrt{\kappa}$ 动量定律，牛顿/BFGS/信赖域，以及凸性保证。
+- **第二部分：随机与自适应方法（§§{sec_mdl-stochastic-gradient-methods}–§{num:sec_mdl-adaptive-stochastic-methods}）：** $1/b$ 方差定律，静态噪声底端，Robbins–Monro 表，AdamW，矩阵预条件（K-FAC，Muon）。
+- **第三部分：约束、对偶与数值（§§{sec_mdl-constrained-optimization-duality}–§{num:sec_mdl-numerical-stability-conditioning}）：** KKT 条件，投影，近端 ISTA，Fenchel 对偶，浮点条件。
 :::
 
 ::: {.col .fig .big}
@@ -150,39 +113,39 @@ We test every theorem against $f(\mathbf{x}) = \tfrac12(x_1^2 + 1000\,x_2^2)$ ($
 :::
 :::
 
-::: {.slide title="Core Mathematical Quantities and Notation"}
+::: {.slide title="核心数学量与记号"}
 [Notation Reference]{.kicker}
 
 ::: {.cols}
 ::: {.col}
-- **Curvature & Conditioning:**
-  - $L$, $\mu$: Smoothness ceiling and strong-convexity floor, $\mu\mathbf{I} \preceq \nabla^2 f(\mathbf{x}) \preceq L\mathbf{I}$.
-  - $\kappa = L/\mu$: Problem condition number; for a matrix $\mathbf{A}$, $\kappa(\mathbf{A}) = \sigma_{\max}(\mathbf{A})/\sigma_{\min}(\mathbf{A})$.
-  - $\mathbf{P}$: Preconditioner matrix rescaling the step to $-\eta \mathbf{P}^{-1}\mathbf{g}_k$.
-- **Stochastic & Adaptive State:**
-  - $\boldsymbol{\Sigma}$, $b$: Per-example gradient covariance and minibatch size (noise power $\operatorname{tr}\boldsymbol{\Sigma}/b$).
-  - $\mathbf{m}_t, \mathbf{v}_t$: First- and second-moment moving averages with decay factors $\beta_1, \beta_2$.
+- **曲率与条件：**
+  - $L$, $\mu$：光滑上限与强凸下限，$\mu\mathbf{I} \preceq \nabla^2 f(\mathbf{x}) \preceq L\mathbf{I}$。
+  - $\kappa = L/\mu$：问题条件数；对矩阵 $\mathbf{A}$，$\kappa(\mathbf{A}) = \sigma_{\max}(\mathbf{A})/\sigma_{\min}(\mathbf{A})$。
+  - $\mathbf{P}$：重缩放步长为 $-\eta \mathbf{P}^{-1}\mathbf{g}_k$ 的预条件子矩阵。
+- **随机与自适应状态：**
+  - $\boldsymbol{\Sigma}$, $b$：单样本梯度协方差与小批量大小（噪声功率 $\operatorname{tr}\boldsymbol{\Sigma}/b$）。
+  - $\mathbf{m}_t, \mathbf{v}_t$：带衰减因子 $\beta_1, \beta_2$ 的一阶与二阶矩移动平均。
 :::
 
 ::: {.col}
-- **Constraints, Duality & Operators:**
-  - $g_i(\mathbf{x}) \le 0$, $h_j(\mathbf{x}) = 0$: Inequality and equality constraints with multipliers $\lambda_i \ge 0$ and $\nu_j$.
-  - $\mathcal{L}$, $q$, $p^\star$, $d^\star$: Lagrangian, dual function, primal optimum, and dual optimum ($d^\star \le p^\star$).
-  - $f^*$, $\Pi_C$, $\mathrm{prox}_\psi$: Convex conjugate, Euclidean projection onto $C$, and proximal operator.
-- **Floating-Point Precision:**
-  - $\varepsilon_{\mathrm{mach}} = 2^{-p}$, $u = 2^{-p-1}$: Machine epsilon and unit roundoff for $p$ mantissa bits.
+- **约束、对偶与算子：**
+  - $g_i(\mathbf{x}) \le 0$, $h_j(\mathbf{x}) = 0$：带乘数 $\lambda_i \ge 0$ 与 $\nu_j$ 的不等式与等式约束。
+  - $\mathcal{L}$, $q$, $p^\star$, $d^\star$：拉格朗日函数、对偶函数、原最优值与对偶最优值（$d^\star \le p^\star$）。
+  - $f^*$, $\Pi_C$, $\mathrm{prox}_\psi$：凸共轭、集合 $C$ 上的欧氏投影、近端算子。
+- **浮点精度：**
+  - $\varepsilon_{\mathrm{mach}} = 2^{-p}$, $u = 2^{-p-1}$：$p$ 位尾数的机器精度与单位舍入误差。
 :::
 :::
 :::
 
-::: {.slide title="How to Navigate This Chapter"}
+::: {.slide title="如何浏览本章"}
 [Study Guide]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Essential Core (§{sec_mdl-gradient-based-optimization} & §{sec_mdl-convexity}):** Start here for the $2/L$ step ceiling, $\sqrt{\kappa}$ momentum speedup, tangent lower bounds, Jensen's inequality, and global convergence rates.
-- **Deep Learning Workhorses (§{sec_mdl-stochastic-gradient-methods} & §{sec_mdl-adaptive-stochastic-methods}):** Read next for SGD noise floors, cosine/WSD schedules, Adam scale invariance, decoupled AdamW, and Muon.
-- **On-Demand Deep Dives (§{sec_mdl-curvature-methods}, §§{sec_mdl-constrained-optimization-duality}–§{num:sec_mdl-numerical-stability-conditioning}):** Consult for L-BFGS/trust regions, KKT/projections/ISTA, Fenchel duality, and `bf16` numerical stability.
+- **核心必修（§{sec_mdl-gradient-based-optimization} & §{sec_mdl-convexity}）：** 从这里开始，了解 $2/L$ 步长上限，$\sqrt{\kappa}$ 动量加速，切线下界，Jensen 不等式，以及全局收敛率。
+- **深度学习主力（§{sec_mdl-stochastic-gradient-methods} & §{sec_mdl-adaptive-stochastic-methods}）：** 接下来阅读，了解 SGD 噪声底端，cosine/WSD 表，Adam 尺度不变性，解耦 AdamW 与 Muon。
+- **按需深入（§{sec_mdl-curvature-methods}, §§{sec_mdl-constrained-optimization-duality}–§{num:sec_mdl-numerical-stability-conditioning}）：** 查阅 L-BFGS/信赖域，KKT/投影/ISTA，Fenchel 对偶，以及 `bf16` 数值稳定性。
 :::
 
 ::: {.col .fig .big}
@@ -190,4 +153,3 @@ We test every theorem against $f(\mathbf{x}) = \tfrac12(x_1^2 + 1000\,x_2^2)$ ($
 :::
 :::
 :::
-
