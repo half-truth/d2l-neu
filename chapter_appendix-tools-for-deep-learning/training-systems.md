@@ -1,111 +1,51 @@
 # Distributed Model Training
 :label:`sec_training_systems`
 
-The multi-GPU sections of :numref:`chap_performance` trained a ResNet and a
-GPT on the four GPUs of one machine by giving every GPU a copy of the
-model, and worked out how splitting the training state among the GPUs
-makes room for a model that no single GPU holds. Models that people
-fine-tune for real work are often larger still. A language model with 7
-billion parameters, trained with Adam, needs about 112 GB for its weights,
-gradients, and optimizer state before it stores a single activation. That
-is more than the 80 GB of an H100, and training such a model from scratch
-on one GPU would take years.
+:numref:`chap_performance` 的多 GPU 小节在一台机器的四块 GPU 上训练了 ResNet 和 GPT，方法是让每块 GPU 持有一份模型副本，并研究了如何在 GPU 之间拆分训练状态，从而为单个 GPU 装不下的模型腾出空间。人们为实际工作微调的模型往往还要更大。一个 70 亿参数的语言模型用 Adam 训练，在存入任何激活值之前就需要约 112 GB 来存放权重、梯度和优化器状态。这已超过 H100 的 80 GB 显存，而在单块 GPU 上从零训练这样一个模型需要数年。
 
-How do we spread the state and the work of one training run over many
-accelerators, possibly in many machines, so that it computes the same
-result in less time? Every answer partitions something: the batch, the
-training state, the layers, or the sequence. Each partition adds
-communication, and every added worker is one more place where the run can
-fail. We therefore start from a measured single-device baseline and add
-the simplest technique that removes an observed memory or throughput
-limit. We order the techniques by the limit each removes, map them to the
-libraries that implement them as of November 2026, and end with the
-practices that keep a run of several weeks alive.
+我们如何把一次训练的状态和工作量分散到多个加速器（可能分布在多台机器）上，使其在更短时间内计算出相同的结果？每一种方案都是对某样东西做划分：批次、训练状态、层，或序列。每种划分都增加通信，而每增加一个 worker，就多一个可能出故障的地方。因此我们从经过实测的单设备基线出发，逐个加入能消除当前显存或吞吐瓶颈的最简单技术。我们按每种技术所消除的瓶颈对其排序，将其映射到截至 2026 年 11 月实现它们的库，并以维持数周训练不中断的实践经验收尾。
 
-## Forms of Parallelism
+## 并行化的形式
 
-### The Scaling Ladder
+### 扩展阶梯
 
-Each technique below removes a limit of the one before it and adds
-communication, so we adopt them in order, the rungs of a *scaling ladder*
-(:numref:`fig_tools_training_ladder`).
+下述每种技术都消除了前一种技术的某个局限，同时增加了通信量，因此我们按顺序采用它们——它们是*扩展阶梯*（*scaling ladder*）的梯级（:numref:`fig_tools_training_ladder`）。
 
-![A practical scaling ladder progresses from one accelerator to replication, sharding, and composed parallelism.](../img/tools-training-ladder.svg)
+![一条实用的扩展阶梯从单个加速器出发，依次经过复制、分片与组合并行。](../img/tools-training-ladder.svg)
 :label:`fig_tools_training_ladder`
 
-1. **One accelerator** establishes the reference: loss curve, tokens or
-   examples per second, peak memory, and a checkpoint you can trust.
-1. **Data parallelism (DDP)** replicates the model on every GPU, feeds each
-   a different slice of the batch, and averages gradients after every
-   backward pass. It is the right choice whenever model, gradients, and
-   optimizer state fit on one device.
-1. **Fully sharded data parallelism (FSDP)**, stage 3 of the ZeRO family,
-   shards parameters, gradients, and optimizer state across GPUs and
-   gathers each layer only while it is being used
-   (:numref:`subsec_mgp-fsdp`). It divides the per-device state memory by
-   the number of GPUs and communicates about 1.5 times as much as DDP.
-1. **Tensor, pipeline, context, and expert parallelism** split individual
-   layers, groups of consecutive layers, the sequence dimension, and the
-   experts of a mixture of experts (:numref:`sec_moe`), respectively.
-   Large systems compose several of these, because no single axis scales
-   far enough on its own.
+1. **单加速器**建立参照基准：损失曲线、每秒 token 数或样本数、峰值显存，以及一个可信的检查点。
+1. **数据并行（DDP）**在每个 GPU 上复制模型，给每个 GPU 喂批次的不同分片，并在每次反向传播后对梯度取平均。只要模型、梯度和优化器状态能放进单个设备，它就是正确的选择。
+1. **全分片数据并行（FSDP）**是 ZeRO 家族的第 3 阶段，它把参数、梯度和优化器状态分片到各 GPU，并只在某层被使用时才将其聚合（:numref:`subsec_mgp-fsdp`）。它把每设备的模型状态显存除以 GPU 数量，通信量约为 DDP 的 1.5 倍。
+1. **张量、流水线、上下文与专家并行**分别切分单个层、若干连续层组成的阶段、序列维度，以及混合专家中的专家（:numref:`sec_moe`）。大型系统会组合其中若干种，因为没有单一维度自己就能扩展得足够远。
 
-In PyTorch, DDP and FSDP need a launcher and a wrapper:
+在 PyTorch 中，DDP 和 FSDP 需要一个启动器和一个包装器：
 
 ```bash
 torchrun --standalone --nproc-per-node=4 train.py
 ```
 
-Inside `train.py`, `DistributedDataParallel(model)` applies DDP and
-`fully_shard(model)` from `torch.distributed.fsdp` applies FSDP. This
-API, known as FSDP2, stores each sharded parameter as a `DTensor`, and
-PyTorch recommends it over the older `FullyShardedDataParallel` wrapper.
-In JAX, arrays
-carry a `NamedSharding` over a mesh of devices, and `jax.jit` compiles the
-collectives that these placements imply
-(:numref:`sec_multi_gpu_concise`).
+在 `train.py` 内部，`DistributedDataParallel(model)` 应用 DDP，`torch.distributed.fsdp` 中的 `fully_shard(model)` 应用 FSDP。这套 API 称为 FSDP2，它把每个分片参数存为 `DTensor`，PyTorch 也推荐用它替代较旧的 `FullyShardedDataParallel` 包装器。在 JAX 中，数组在设备网格（mesh）上携带 `NamedSharding`，`jax.jit` 会编译这些布局所隐含的集合通信（:numref:`sec_multi_gpu_concise`）。
 
-Tensor parallelism exchanges activations inside every layer, while
-pipeline parallelism sends activations only at stage boundaries. In the
-Hugging Face *Ultra-Scale Playbook*, based on more than 4,000 runs on up
-to 512 GPUs, stretching tensor parallelism from one 8-GPU node to two
-typically cost about 43% of throughput, while stretching pipeline
-parallelism the same way cost 14% when each step had few microbatches. Keep tensor parallelism inside a node,
-where NVLink carries its traffic, and map the highest-volume collectives
-to the fastest links.
+张量并行在每一层内部交换激活值，而流水线并行只在阶段边界发送激活值。在 Hugging Face 的 *Ultra-Scale Playbook*（基于多至 512 GPU 上的 4000 余次运行）中，把张量并行从一个 8-GPU 节点扩展到两个节点通常损失约 43% 的吞吐量，而以同样方式扩展流水线并行，在每步微批次较少时损失 14%。把张量并行留在节点内，让 NVLink 承载它的流量，并把通信量最大的集合操作映射到最快的链路上。
 
-One identity holds on every rung. The batch size that the optimizer sees is
+有一条恒等式在每一级都成立。优化器看到的批次大小为
 
 $$
 B_{\textrm{global}} = B_{\textrm{device}} \cdot N_{\textrm{ranks}} \cdot N_{\textrm{accumulation}},
 $$
 :eqlabel:`eq_global_batch`
 
-the per-device batch times the number of data-parallel ranks times the
-number of microbatches accumulated per optimizer step. Changing the number
-of GPUs without adjusting the per-device batch size or the learning rate
-therefore changes the optimization problem. Two further rules concern the
-data: distributed samplers must not duplicate examples, and evaluation must
-aggregate metrics with the right denominators. Violating either is the
-usual reason a multi-GPU run reports a different accuracy.
+即每设备批次乘以数据并行秩（rank）数再乘以每个优化器步累积的微批次数。因此，在不调整每设备批次大小或学习率的情况下改变 GPU 数量，就改变了优化问题本身。还有两条规则与数据有关：分布式采样器不得重复样本，评估必须用正确的分母聚合指标。违反其中任何一条，都是多 GPU 运行报告出不同准确率的常见原因。
 
-### Training Memory
+### 训练显存
 
-Most jobs outgrow one GPU because the training state does not fit, so the
-first calculation is a memory budget (:numref:`fig_tools_training_memory`).
+大多数任务超出单块 GPU 是因为训练状态装不下，所以第一项计算是显存预算（:numref:`fig_tools_training_memory`）。
 
-![Sharding, checkpointing, accumulation, and offload reduce different memory terms and introduce different costs.](../img/tools-training-memory.svg)
+![分片、检查点、累积与卸载各自降低不同的显存项，并引入不同的代价。](../img/tools-training-memory.svg)
 :label:`fig_tools_training_memory`
 
-Peak training memory is the sum of parameters, gradients, optimizer state,
-activations, communication buffers, and allocator overhead. For a model
-with 7 billion parameters trained in BF16 with Adam, the parameters and
-gradients take 14 GB each and Adam's two FP32 moments take 56 GB. The FP32
-master copy of the parameters that mixed-precision training keeps adds
-28 GB, for a total of 112 GB, or 16 bytes per parameter. The toy model
-below omits that 28 GB master copy (leaving $14 + 14 + 56 = 84\text{ GiB}$ of model state when reusing the GB figures as GiB) and adds
-18 GiB of activations and 5 GiB of temporary buffers ($107\text{ GiB}$ in total). It is crude, but it
-ranks the strategies correctly, and it needs no GPU to run:
+峰值训练显存是参数、梯度、优化器状态、激活值、通信缓冲区和分配器开销之和。对一个以 BF16 用 Adam 训练的 70 亿参数模型，参数和梯度各占 14 GB，Adam 的两个 FP32 矩共占 56 GB。混合精度训练保留的 FP32 参数主副本再加 28 GB，总计 112 GB，即每参数 16 字节。下面的玩具模型省略了这 28 GB 主副本（把 GB 数字当作 GiB 复用时，模型状态为 $14 + 14 + 56 = 84\text{ GiB}$），并加上 18 GiB 激活值和 5 GiB 临时缓冲区（合计 $107\text{ GiB}$）。它很粗糙，但能正确排列各策略的优劣，而且不需要 GPU 就能运行：
 
 ```{.python .input #training-systems-memory-model}
 terms_gib = {"parameters": 14.0, "gradients": 14.0, "optimizer": 56.0,
@@ -124,297 +64,99 @@ for label, cfg in [("1 GPU, plain", (1, False, False)),
     print(f"{label:>20s}: {per_device_gib(*cfg):6.1f} GiB/device")
 ```
 
-Plain training needs 107 GiB, more than an 80 GB H100 holds. DDP with
-activation checkpointing still needs 95 GiB on every GPU: it replicates
-the 84 GiB of state, and only the activations shrink. FSDP with
-checkpointing on eight GPUs divides the state by eight and needs 22 GiB
-per device.
+朴素训练需要 107 GiB，超过了 80 GB H100 的容量。带激活检查点的 DDP 在每块 GPU 上仍需 95 GiB：它复制了 84 GiB 的状态，只有激活值变小。八块 GPU 上带检查点的 FSDP 把状态除以八，每设备只需 22 GiB。
 
-Each standard memory technique changes a different term of the sum at a
-different cost. **Mixed precision** reduces the bytes used by
-selected tensors and operations. **Gradient accumulation** runs a smaller
-microbatch per step while keeping the global batch of
-:eqref:`eq_global_batch`, which reduces activation memory but not model
-state. **Activation checkpointing** recomputes selected activations during
-backpropagation; its memory savings and compute overhead depend on which
-activations it keeps. **CPU or NVMe offload**, such as DeepSpeed's
-ZeRO-Offload, moves state out of device memory and adds host-device
-transfers to every step.
-**LoRA and QLoRA** train small low-rank adapters instead of all weights,
-which removes most gradients and optimizer state; QLoRA also stores the
-frozen weights in 4 bits, so a 7B model can be fine-tuned on one 16 GB
-card. Combine techniques deliberately: individually sensible optimizations
-can interfere with compilation, overlap, or numerics.
+每种标准显存技术以不同代价改变求和中的不同项。**混合精度**减少所选张量和运算使用的字节数。**梯度累积**每步运行较小的微批次，同时保持 :eqref:`eq_global_batch` 的全局批次，这降低激活值显存但不降低模型状态。**激活检查点**在反向传播期间重算所选激活值；它的显存节省和计算开销取决于保留了哪些激活值。**CPU 或 NVMe 卸载**（如 DeepSpeed 的 ZeRO-Offload）把状态移出设备显存，并在每步增加主机—设备传输。**LoRA 与 QLoRA** 训练小型低秩适配器而非全部权重，从而去掉大部分梯度和优化器状态；QLoRA 还把冻结权重以 4 比特存储，因此 7B 模型可以在单张 16 GB 卡上微调。要审慎地组合这些技术：各自合理的优化可能彼此干扰编译、重叠执行或数值行为。
 
-## Software Libraries
+## 软件库
 
-Beyond one node, few people write these techniques by hand. Libraries
-implement them, and the choice among them follows mostly from the scale of
-the job. The projects below were maintained and widely used as of November
-2026; this layer changes quickly, so check a project's recent releases
-before adopting it.
+超出单节点之外，很少有人手写这些技术。库实现它们，而库的选择主要取决于任务的规模。下面这些项目截至 2026 年 11 月仍在维护且被广泛使用；这一层变化很快，采用前请查看项目近期的发布记录。
 
-**PyTorch built-ins.** Besides DDP and FSDP2, PyTorch has tensor- and
-context-parallel APIs built on `DTensor` and a pipeline-parallel API,
-`torch.distributed.pipelining`. Its documentation still marks them as
-experimental or alpha. Most higher-level
-tools below generate calls to these primitives.
+**PyTorch 内置功能。** 除 DDP 和 FSDP2 之外，PyTorch 还有基于 `DTensor` 的张量并行与上下文并行 API，以及流水线并行 API `torch.distributed.pipelining`。其文档仍将它们标记为实验性或 alpha。下面大多数更高层的工具最终都生成对这些原语的调用。
 
-**Hugging Face stack.** `accelerate` launches the same script on DDP,
-FSDP2, or DeepSpeed, selected by a configuration file rather than by code
-changes; `transformers.Trainer` sits on top of it; `peft` implements LoRA
-and QLoRA; and `trl` provides trainers for supervised fine-tuning, DPO, and
-GRPO-style reinforcement learning. This stack covers most fine-tuning jobs
-on one node or a small cluster.
+**Hugging Face 技术栈。** `accelerate` 通过配置文件（而非改代码）选择在 DDP、FSDP2 还是 DeepSpeed 上启动同一个脚本；`transformers.Trainer` 构建其上；`peft` 实现 LoRA 和 QLoRA；`trl` 为监督微调、DPO 和 GRPO 式强化学习提供训练器。这一技术栈覆盖了单节点或小集群上的大多数微调任务。
 
-**DeepSpeed.** ZeRO stages 1–3 (sharding the optimizer state, then the
-gradients, then the parameters) plus CPU and NVMe offload. ZeRO introduced
-the sharding that FSDP2 now provides natively, and FSDP2 can also offload
-state to CPU memory. DeepSpeed remains the usual choice when a job offloads
-to NVMe or when another framework builds on it.
+**DeepSpeed。** ZeRO 的 1–3 阶段（依次分片优化器状态、梯度和参数）加上 CPU 与 NVMe 卸载。ZeRO 率先引入了 FSDP2 现已原生提供的分片，而 FSDP2 也能把状态卸载到 CPU 内存。当任务需要卸载到 NVMe，或另一框架构建其上时，DeepSpeed 仍是常规之选。
 
-**Megatron Core and TorchTitan.** Libraries for large-scale pretraining.
-NVIDIA's Megatron Core implements tensor, pipeline, context, and expert
-parallelism with FP8 and FP4 training; Megatron-LM is its reference
-training stack. TorchTitan is the PyTorch-native counterpart: a compact
-reference stack that composes FSDP2 with tensor, pipeline, context, and
-expert parallelism, with model definitions that include Llama 3 405B and
-DeepSeek-V3 and published measurements on up to 512 GPUs. Both suit
-models that need several forms of parallelism at once.
+**Megatron Core 与 TorchTitan。** 面向大规模预训练的库。NVIDIA 的 Megatron Core 实现张量、流水线、上下文与专家并行，支持 FP8 和 FP4 训练；Megatron-LM 是其参考训练栈。TorchTitan 是 PyTorch 原生的对应物：一个紧凑的参考栈，将 FSDP2 与张量、流水线、上下文和专家并行组合，其模型定义包括 Llama 3 405B 和 DeepSeek-V3，并公布了多至 512 GPU 的实测数据。两者都适合需要同时使用多种并行形式的模型。
 
-**Fine-tuning front ends.** Unsloth began with fast single-GPU LoRA and
-QLoRA through fused kernels and now also covers full fine-tuning, GRPO,
-and multiple GPUs; its gains depend on model, sequence length, and
-hardware. Axolotl drives full and parameter-efficient fine-tunes on one or
-several nodes from one YAML file, with FSDP2 and DeepSpeed backends.
-LLaMA-Factory covers a similar range with a web interface. The PyTorch
-team's `torchtune` stopped active development in 2025.
+**微调前端。** Unsloth 起初通过融合核实现快速的单 GPU LoRA 和 QLoRA，现在也支持全量微调、GRPO 和多 GPU；其收益取决于模型、序列长度和硬件。Axolotl 从一个 YAML 文件驱动单节点或多节点的全量与参数高效微调，后端为 FSDP2 和 DeepSpeed。LLaMA-Factory 以网页界面覆盖类似范围。PyTorch 团队的 `torchtune` 已于 2025 年停止积极开发。
 
-**JAX.** MaxText is the reference stack for pretraining and post-training
-on TPUs and GPUs. Marin, which trains with Levanter, records its training
-runs from raw data to the final model, failed experiments included, and
-publishes the code, data pipelines, and logs so that others can reproduce
-them.
+**JAX。** MaxText 是 TPU 与 GPU 上预训练和后训练的参考栈。Marin 用 Levanter 训练，把从原始数据到最终模型的训练运行（包括失败的实验）都记录下来，并发布代码、数据管线和日志，供他人复现。
 
-**Reinforcement-learning post-training.** veRL combines FSDP, FSDP2, or
-Megatron training with vLLM or SGLang for generating rollouts. OpenRLHF
-builds on Ray, DeepSpeed, and vLLM.
+**强化学习后训练。** veRL 将 FSDP、FSDP2 或 Megatron 训练与 vLLM 或 SGLang 组合用于生成 rollout。OpenRLHF 构建在 Ray、DeepSpeed 和 vLLM 之上。
 
-### Tools by Scale
+### 按规模选工具
 
-:Training tools by scale (as of November 2026)
+:按规模划分的训练工具（截至 2026 年 11 月）
 :label:`tab_training_tools`
 
-| Scale | Typical job | Reach for |
+| 规模 | 典型任务 | 选择 |
 |---|---|---|
-| 1 GPU, ≥ 8 GB | LoRA/QLoRA fine-tune ≤ 8B | Unsloth, or PEFT + Trainer |
-| 1 node, 2–8 GPUs | full fine-tune up to ~30B, DDP/FSDP2 | Accelerate or Axolotl |
-| few nodes | large fine-tune, small pretrain | FSDP2 + torchrun, DeepSpeed |
-| many nodes | large-scale pretraining, MoE | Megatron Core, TorchTitan, MaxText |
-| RL post-training | GRPO/DPO pipelines | TRL (small), veRL/OpenRLHF (large) |
+| 1 GPU，≥ 8 GB | ≤ 8B 的 LoRA/QLoRA 微调 | Unsloth，或 PEFT + Trainer |
+| 1 节点，2–8 GPU | 最大约 30B 的全量微调，DDP/FSDP2 | Accelerate 或 Axolotl |
+| 少数几个节点 | 大型微调、小型预训练 | FSDP2 + torchrun，DeepSpeed |
+| 大量节点 | 大规模预训练、MoE | Megatron Core、TorchTitan、MaxText |
+| RL 后训练 | GRPO/DPO 流水线 | TRL（小规模）、veRL/OpenRLHF（大规模） |
 
-The model sizes follow from the 16 bytes per parameter of a full
-fine-tune: eight 80 GB GPUs hold the state of about 30B parameters with
-room for activations. Use the simplest row that meets the measured
-constraints, since rows lower in the table need more configuration.
+模型规模的界限来自全量微调每参数 16 字节：八块 80 GB GPU 大约装得下 30B 参数的状态并留出激活值的空间。使用满足实测约束的最简单一行即可，因为表中越靠下的行需要越多的配置。
 
-## Fault Tolerance in Long Runs
+## 长时间运行中的容错
 :label:`subsec_training_long_run`
 
-A run that crashes on day ten and cannot resume has produced nothing. As
-the number of workers and the duration of a job grow, failures of
-hardware, network, and software become routine, so recovery has to be
-designed and tested like the rest of training.
+在第十天崩溃且无法恢复的运行什么也没有产出。随着 worker 数量和任务时长的增长，硬件、网络和软件的故障成为常态，因此恢复必须像训练的其他部分一样被设计和测试。
 
-* **Checkpoint completely and atomically.** A resumable checkpoint holds
-  model and optimizer state, the learning-rate schedule and step count,
-  data-loader position, and RNG state. Write to a temporary path and
-  rename on completion, so that a crash of the training process mid-write
-  cannot destroy the previous checkpoint; keep more than one until
-  restore has been tested. Sharded (per-rank) checkpoints avoid
-  gathering a model larger than any single host's memory.
-* **Drill the recovery.** Kill the job deliberately, restore on fresh
-  workers, and check that loss, step count, and data position continue as
-  if nothing happened. Test recovery before relying on spot-priced
-  instances (:numref:`sec_cloud_instances`), whose savings depend on
-  resuming after every interruption.
-* **Keep the accelerators supplied with data.** Profile data loading
-  separately from compute: storage reads, decoding and augmentation,
-  tokenization, and host-to-device transfer. A GPU that waits for input
-  delivers low throughput, and adding GPUs to a data-bound job increases
-  contention without increasing speed.
-* **Monitor convergence as well as speed.** A high token rate says nothing
-  about the loss. Log both, plus the time spent in collectives and in
-  checkpointing. Debug distributed failures by
-  reproducing them on one process, then on one node, then on many, with
-  rank and host on every log line.
+* **完整且原子地写检查点。** 一个可恢复的检查点保存模型与优化器状态、学习率调度与步数、数据加载器位置，以及 RNG 状态。先写入临时路径、完成后再重命名，这样训练进程在写入中途崩溃不会毁掉上一个检查点；在恢复流程被测试过之前，保留不止一个检查点。分片（每秩）检查点避免聚合出超过任何单台主机内存的模型。
+* **演练恢复流程。** 故意杀死任务，在新 worker 上恢复，并检查损失、步数和数据位置是否照常继续，仿佛什么都没发生。在依赖竞价实例（:numref:`sec_cloud_instances`）之前先测试恢复——这类实例的省钱之道正是每次中断后的续跑。
+* **让加速器不断粮。** 把数据加载与计算分开剖析：存储读取、解码与增强、分词、主机到设备的传输。等待输入的 GPU 吞吐低下，而给数据受限的任务加 GPU 只会加剧争用而不提升速度。
+* **同时监控收敛与速度。** 高 token 速率对损失毫无说明。两者都要记录，外加花费在集合通信和检查点上的时间。调试分布式故障时先在单进程上复现，再到单节点，再到多节点，且每行日志都带上秩与主机名。
 
-These practices make a run restartable, but every checkpoint and restart
-still costs time; the exercises work out how that cost sets the best
-checkpoint interval for a given failure rate.
+这些实践使一次运行可以重启，但每次检查点和重启都要付出时间；练习将算出在给定故障率下这一成本如何决定最佳检查点间隔。
 
-## Summary
+## 小结
 
-Distributed training partitions the batch, the training state, the layers, or the sequence across workers. Starting from a measured single-GPU baseline, use DDP while model state fits in memory, move to FSDP or ZeRO when it does not, and add tensor, pipeline, context, or expert parallelism only when model scale requires them, keeping communication-heavy tensor parallelism inside an NVLink node. Because peak memory is a sum of distinct terms, sharding, activation checkpointing, gradient accumulation, host offload, and LoRA each shrink a specific term at a predictable cost in communication, recomputation, or transfer time. As of November 2026, common choices are Unsloth or PEFT on a single GPU, Accelerate or Axolotl with FSDP2 on a single node, Megatron Core, TorchTitan, or MaxText for multi-node pretraining, and TRL or veRL for reinforcement-learning post-training. Multi-week runs finish reliably when checkpoints are complete and written atomically, recovery is drilled ahead of time, data pipelines keep pace with compute, and convergence is logged alongside throughput.
+分布式训练把批次、训练状态、层或序列划分到多个 worker 上。从经过实测的单 GPU 基线出发：模型状态装得下时用 DDP，装不下时转向 FSDP 或 ZeRO，只有当模型规模需要时才增加张量、流水线、上下文或专家并行，并把通信密集的张量并行留在 NVLink 节点内。由于峰值显存是若干不同项之和，分片、激活检查点、梯度累积、主机卸载和 LoRA 各自以可预测的通信、重算或传输时代价收缩特定的项。截至 2026 年 11 月，常见的选择是：单 GPU 上用 Unsloth 或 PEFT，单节点上用带 FSDP2 的 Accelerate 或 Axolotl，多节点预训练用 Megatron Core、TorchTitan 或 MaxText，强化学习后训练用 TRL 或 veRL。当检查点完整且原子写入、恢复流程提前演练、数据管线跟得上计算、且收敛与吞吐一并记录时，数周的运行才能可靠地完成。
 
-## Exercises
+## 练习
 
-1. **Global batch size.** A pretraining job uses sequences of 4,096
-   tokens and a global batch of $2^{22} \approx 4.2$ million tokens, that
-   is, 1,024 sequences per optimizer step. Each GPU holds at most 4
-   sequences per microbatch.
-    1. For $N_{\textrm{ranks}} \in \{32, 64, 128, 256\}$, choose
-       $B_{\textrm{device}}$ and $N_{\textrm{accumulation}}$ in
-       :eqref:`eq_global_batch` so that the global batch stays at 1,024
-       sequences with as few accumulation steps as possible. What is the
-       largest world size that can train with this global batch under data
-       parallelism alone?
-    1. Let a microbatch of 4 sequences take time $t_{\textrm{mb}}$, and let
-       the gradient all-reduce at the end of each optimizer step take time
-       $t_{\textrm{ar}}$, without overlap. Write the time per optimizer step
-       and the tokens per second per GPU as functions of
-       $N_{\textrm{ranks}}$. For $t_{\textrm{ar}} = 2t_{\textrm{mb}}$, by
-       what factor does the time to train on a fixed number of tokens
-       shrink when the world size doubles from 32 to 64, and from 128 to
-       256? What limits the speedup as the world size grows?
-    1. A colleague moves the job from 64 to 128 GPUs and keeps
-       $B_{\textrm{device}}$ and $N_{\textrm{accumulation}}$. How do the
-       global batch and the number of optimizer steps for a fixed number of
-       tokens change? For adaptive methods such as Adam,
-       :numref:`sec_batch_size` scales the learning rate with the square
-       root of the batch, $\eta(b) = \sqrt{b/b_0}\,\eta_0$, where $\eta_0$
-       is tuned at batch size $b_0$. Which learning rate does this rule
-       suggest if the larger batch is kept, and what happens to a warmup
-       that is specified in steps?
+1. **全局批次大小。** 一个预训练任务使用 4,096 token 的序列和 $2^{22} \approx 4.2$ 百万 token 的全局批次，即每个优化器步 1,024 条序列。每块 GPU 每个微批次最多容纳 4 条序列。
+    1. 对 $N_{\textrm{ranks}} \in \{32, 64, 128, 256\}$，在 :eqref:`eq_global_batch` 中选择 $B_{\textrm{device}}$ 和 $N_{\textrm{accumulation}}$，使全局批次保持 1,024 条序列且累积步数尽可能少。仅用数据并行训练这一全局批次时，最大的世界规模（world size）是多少？
+    1. 设 4 条序列的微批次耗时 $t_{\textrm{mb}}$，每个优化器步末尾的梯度 all-reduce 耗时 $t_{\textrm{ar}}$，二者不重叠。写出每优化器步耗时和每 GPU 每秒 token 数关于 $N_{\textrm{ranks}}$ 的函数。当 $t_{\textrm{ar}} = 2t_{\textrm{mb}}$ 时，训练固定数量 token 所需时间在世界规模从 32 翻倍到 64、从 128 翻倍到 256 时分别缩小多少倍？世界规模增大时是什么限制了加速比？
+    1. 一位同事把任务从 64 块 GPU 移到 128 块，并保持 $B_{\textrm{device}}$ 和 $N_{\textrm{accumulation}}$ 不变。全局批次和固定 token 数对应的优化器步数如何变化？对于 Adam 这类自适应方法，:numref:`sec_batch_size` 让学习率随批次的平方根缩放，$\eta(b) = \sqrt{b/b_0}\,\eta_0$，其中 $\eta_0$ 在批次大小 $b_0$ 处调好。若保留更大的批次，这条规则建议用哪个学习率？以步数指定的 warmup 又会发生什么？
    :exlabel:`ex_training-systems-global-batch`
 
-1. [code] **Padded evaluation shards.** An evaluation set of 10,001
-   examples is evaluated on 8 ranks, and rank $r$ iterates over
-   `DistributedSampler(dataset, num_replicas=8, rank=r, shuffle=False)`.
-   Because `num_replicas` and `rank` are passed explicitly, one process can
-   construct the samplers of all ranks without starting a process group.
-    1. Collect the indices of all 8 samplers for
-       `dataset = list(range(10001))`. How many indices are there, which
-       examples occur twice, and by how many percentage points can the
-       duplicates shift the measured accuracy at most?
-    1. Repeat with `drop_last=True`. Which examples are never evaluated?
-    1. Write an exact evaluation in which the ranks partition the 10,001
-       examples without padding, each rank counts its correct predictions
-       and its examples, and the ranks combine the counts with
-       `torch.distributed.all_reduce`. Test the reduction in one process by
-       simulating the 8 ranks with random predictions and replacing the
-       all-reduce by a sum over the ranks. Why is the mean of the 8
-       per-rank accuracies not exact for these shards?
+1. [code] **补齐式评估分片。** 一个 10,001 个样本的评估集在 8 个秩上评估，秩 $r$ 遍历 `DistributedSampler(dataset, num_replicas=8, rank=r, shuffle=False)`。由于 `num_replicas` 和 `rank` 是显式传入的，单个进程无需启动进程组就能构造所有秩的采样器。
+    1. 对 `dataset = list(range(10001))` 收集全部 8 个采样器的索引。索引总共有多少个？哪些样本出现了两次？重复样本最多能把测得的准确率移动多少个百分点？
+    1. 用 `drop_last=True` 重做。哪些样本永远不会被评估？
+    1. 写一个精确的评估：各秩不补齐地划分 10,001 个样本，每个秩统计自己的正确预测数和样本数，再用 `torch.distributed.all_reduce` 合并计数。在单进程中用随机预测模拟 8 个秩、把 all-reduce 替换为对秩求和，来测试该归约。对这种分片，为什么 8 个秩各自准确率的平均并不精确？
    :exlabel:`ex_training-systems-padded-evaluation`
 
-1. [code] **Resume parity.** A resumed run is correct when it computes the
-   same parameters as an uninterrupted one. Build a small experiment on the
-   CPU: a two-layer MLP with dropout, trained on 1,024 random examples with
-   20 features by Adam with a `LambdaLR` warmup schedule. The examples come
-   from a `DataLoader` with batch size 32 and `shuffle=True`, whose
-   shuffling is seeded per epoch by its own `torch.Generator`.
-    1. Train for 64 steps without interruption. In a second run, train for
-       40 steps, save a checkpoint, rebuild the model, optimizer,
-       scheduler, and data loader from a different seed, restore the
-       checkpoint, and train for the remaining 24 steps. Make the final
-       parameters of both runs bitwise identical. Which object of this
-       experiment holds each piece of state that
-       :numref:`subsec_training_long_run` lists, and how does the restore
-       resume the data loader in the middle of an epoch?
-    1. Omit each piece of state from the restore in turn, and report the
-       largest parameter difference after the 64 steps. Which omissions
-       would show in a loss curve, and which would go unnoticed?
-    1. Simulate a crash during `torch.save` by writing only the first half
-       of a checkpoint's bytes to its final path, and load the file. Then
-       write each checkpoint to a temporary file in the same directory and
-       move it into place with `os.replace`. Why does the final path hold a
-       complete checkpoint, the previous one or the new one, whenever the
-       training process crashes during the second procedure? A power loss
-       can leave the rename on disk before the file's contents. Which calls
-       does the procedure need so that it also survives a power loss?
+1. [code] **恢复一致性。** 当恢复的运行计算出的参数与不中断的运行完全相同时，它才是正确的。在 CPU 上搭建一个小实验：一个带 dropout 的两层 MLP，用 Adam 和 `LambdaLR` warmup 调度，在 1,024 个 20 特征的随机样本上训练。样本来自批量大小 32、`shuffle=True` 的 `DataLoader`，其洗牌按 epoch 由自己的 `torch.Generator` 设置种子。
+    1. 不间断训练 64 步。在第二次运行中，先训练 40 步并保存检查点，用不同种子重建模型、优化器、调度器和数据加载器，恢复检查点，再训练剩下的 24 步。使两次运行的最终参数逐比特相同。这个实验的哪个对象保存着 :numref:`subsec_training_long_run` 列出的每一份状态？恢复时如何在 epoch 中途续上数据加载器？
+    1. 逐一省略恢复时的每一份状态，报告 64 步后的最大参数差异。哪些省略会在损失曲线上显现，哪些不会被发现？
+    1. 通过只把检查点字节的前一半写入最终路径来模拟 `torch.save` 期间的崩溃，然后加载该文件。接着把每个检查点写到同目录的临时文件，再用 `os.replace` 移入原位。为什么在第二种做法下，只要训练进程在写入期间崩溃，最终路径上的检查点（无论新旧）总是完整的？断电可能使重命名先于文件内容落盘。该流程还需要哪些调用才能在断电下也安然无恙？
    :exlabel:`ex_training-systems-resume-parity`
 
-1. **Optimizer offload.** ● ZeRO-Offload
-   :cite:`Ren.Rajbhandari.Aminabadi.ea.2021` keeps 16-bit parameters on
-   the GPU for the forward and backward passes, and keeps FP32 master
-   parameters and Adam's two moments in host memory, where the CPU performs
-   the update. Each step sends the 16-bit gradients to the host and the
-   updated 16-bit parameters back. The paper uses FP16, which has the same
-   size as BF16. Consider a 7B model on one GPU that
-   sustains 400 TFLOP/s, connected over PCIe at 50 GB/s in each direction
-   to a host whose memory delivers 200 GB/s.
-    1. Compute the time per step of the two transfers, run one after the
-       other.
-    1. The update on the CPU is limited by memory traffic. Count the bytes
-       per parameter that an Adam update reads and writes in this layout,
-       and estimate the time of the update.
-    1. A forward and backward pass costs about $6N$ FLOPs per token for a
-       model with $N$ parameters (:numref:`sec_scaling-laws`). How many
-       tokens must a step contain so that the transfers and the update
-       take less than 20% of the step time when nothing overlaps?
-    1. The one-step delayed parameter update of ZeRO-Offload computes the
-       update from the gradients of step $k$ on the CPU while the GPU runs
-       the forward and backward passes of step $k + 1$ with the parameters
-       that the gradients of step $k - 1$ produced. Under which condition
-       does the update then cost no time? What does the delay change about
-       the optimization?
+1. **优化器卸载。** ● ZeRO-Offload
+   :cite:`Ren.Rajbhandari.Aminabadi.ea.2021` 在 GPU 上保留 16 比特参数用于前向和反向传播，并把 FP32 主参数和 Adam 的两个矩保存在主机内存中，由 CPU 执行更新。每一步把 16 比特梯度送往主机，再把更新后的 16 比特参数送回。论文使用 FP16，其大小与 BF16 相同。考虑单块 GPU 上的一个 7B 模型，可维持 400 TFLOP/s，经 PCIe 双向各 50 GB/s 连接到内存带宽 200 GB/s 的主机。
+    1. 计算先后进行的两次传输各占每步多少时间。
+    1. CPU 上的更新受内存流量限制。统计这种布局下一次 Adam 更新对每个参数读写多少字节，并估计更新耗时。
+    1. 一个前向加反向传播对 $N$ 参数的模型约需每 token $6N$ FLOPs（:numref:`sec_scaling-laws`）。在没有任何重叠时，一步必须包含多少 token，才能使传输和更新占步时间不到 20%？
+    1. ZeRO-Offload 的延迟一步参数更新在 CPU 上用第 $k$ 步的梯度计算更新，同时 GPU 用第 $k - 1$ 步梯度产生的参数运行第 $k + 1$ 步的前向和反向传播。在什么条件下更新不占用时间？这一延迟改变了优化的什么？
    :exlabel:`ex_training-systems-optimizer-offload`
 
-1. **Resumption on fewer workers.** ● A job trains with FSDP on 64 ranks with
-   $B_{\textrm{device}} = 4$ sequences and $N_{\textrm{accumulation}} = 4$,
-   writes sharded checkpoints, and must resume on 48 ranks after losing two
-   nodes.
-    1. Sort the contents of a resumable checkpoint, as listed in
-       :numref:`subsec_training_long_run`, into state that is the same on
-       every rank and state that differs between ranks. For each per-rank
-       item, state what the restore must do when the number of ranks
-       changes.
-    1. Show that no choice of $B_{\textrm{device}}$ and
-       $N_{\textrm{accumulation}}$ on 48 ranks reproduces the global batch
-       of 1,024 sequences. Compare two remedies, a different global batch
-       and unequal microbatches across the ranks, by what each changes
-       about the optimization and what each requires of the loss
-       normalization.
-    1. Design a data order for which the resumed run sees every remaining
-       example of the epoch exactly once, for any number of ranks. Why is it
-       insufficient to store each rank's position in its own shard?
+1. **在更少 worker 上恢复。** ● 一个任务在 64 个秩上以 FSDP 训练，$B_{\textrm{device}} = 4$ 条序列、$N_{\textrm{accumulation}} = 4$，写分片检查点，并在失去两个节点后必须以 48 个秩恢复。
+    1. 把 :numref:`subsec_training_long_run` 所列可恢复检查点的内容，分为每个秩上都相同的状态和各秩之间不同的状态。对每个每秩条目，说明秩数变化时恢复必须做什么。
+    1. 证明在 48 个秩上无论怎样选择 $B_{\textrm{device}}$ 和 $N_{\textrm{accumulation}}$ 都无法复现 1,024 条序列的全局批次。比较两种补救措施——采用不同的全局批次，以及各秩之间微批次数量不等——分别说清各自改变了优化的什么，以及对损失归一化提出了什么要求。
+    1. 设计一种数据顺序，使得对任意秩数，恢复的运行对 epoch 中每个剩余样本都恰好看到一次。为什么只存储每个秩在自己分片中的位置是不够的？
    :exlabel:`ex_training-systems-elastic-resume`
 
-1. [extended] **Pipeline schedules.** ●● A pipeline of $p$ stages trains on
-   $m$ microbatches per optimizer step. The forward pass of one microbatch
-   through one stage takes time $t_f$, and its backward pass takes
-   $t_b = 2t_f$. A stage can run the forward pass of microbatch $j$ once the
-   previous stage has finished it, and the backward pass of $j$ once the
-   next stage has finished its backward pass of $j$. A stage holds the
-   activations of $j$ from its forward pass until its backward pass. GPipe
-   :cite:`Huang.Cheng.Bapna.ea.2019` runs all forward passes before all
-   backward passes, while the 1F1B schedule of
-   :citet:`Narayanan.Shoeybi.Casper.ea.2021` runs a few warm-up forward
-   passes and then alternates one forward and one backward pass. The
-   bubble fraction of a schedule is its step time minus the ideal time
-   $m(t_f + t_b)$, divided by the ideal time.
-    1. Write a simulator that takes the order of the operations on each
-       stage, runs each operation as soon as its stage is free and its
-       inputs are ready, and returns the step time and, for each stage, the
-       largest number of microbatches whose activations it holds at once.
-    1. Generate GPipe and 1F1B orders for any $p$ and $m$, deriving the
-       number of warm-up forward passes that each stage of 1F1B needs. Run
-       them for $p \in \{2, 4, 8\}$ and $m \in \{1, 4, 8, 32\}$. From the
-       results, derive the bubble fraction and the activation memory of
-       each schedule as functions of $p$ and $m$.
-    1. In the interleaved assignment of
-       :citet:`Narayanan.Shoeybi.Casper.ea.2021`, each device holds $v$
-       nonconsecutive chunks of layers. A microbatch then passes through
-       $pv$ stages and visits every device $v$ times, each at $1/v$ of the
-       cost. Simulate it for $v \in \{1, 2, 4\}$ with all forward passes
-       first. How do the bubble fraction and the number of point-to-point
-       transfers per step depend on $v$?
-    1. With data parallelism of degree $d$ around the pipeline and
-       microbatches of $b$ sequences, the global batch of 1,024 sequences of
-       exercise :exref:`ex_training-systems-global-batch` gives
-       $m = 1024/(db)$. For $p = 8$ and $b = 1$, compute the bubble
-       fraction of 1F1B at $d = 8$, 16, and 64. What limits the
-       data-parallel degree of a pipelined job at a fixed global batch?
+1. [extended] **流水线调度。** ●● 一个 $p$ 阶段的流水线以每个优化器步 $m$ 个微批次训练。一个微批次经过一个阶段的前向传播耗时 $t_f$，反向传播耗时 $t_b = 2t_f$。当前一阶段完成微批次 $j$ 的前向后，本阶段即可运行它的前向；当下一阶段完成 $j$ 的反向后，本阶段即可运行它的反向。一个阶段从其前向起直到其反向止，一直持有 $j$ 的激活值。GPipe
+   :cite:`Huang.Cheng.Bapna.ea.2019` 先跑完所有前向再跑所有反向，而 :citet:`Narayanan.Shoeybi.Casper.ea.2021` 的 1F1B 调度先跑若干次 warmup 前向，然后交替一次前向、一次反向。一个调度的气泡占比是其步时减去理想时间 $m(t_f + t_b)$，再除以理想时间。
+    1. 写一个模拟器：输入每个阶段上操作的顺序，在每个阶段空闲且输入就绪时立即运行各操作，返回步时，以及每个阶段同时持有的微批次激活的最大数目。
+    1. 为任意 $p$ 和 $m$ 生成 GPipe 和 1F1B 的顺序，推导 1F1B 的每个阶段所需的 warmup 前向次数。对 $p \in \{2, 4, 8\}$、$m \in \{1, 4, 8, 32\}$ 运行它们。由结果推导每种调度的气泡占比和激活显存关于 $p$ 和 $m$ 的函数。
+    1. 在 :citet:`Narayanan.Shoeybi.Casper.ea.2021` 的交错式划分中，每个设备持有 $v$ 个不连续的层块。于是微批次经过 $pv$ 个阶段，每个设备被访问 $v$ 次，每次代价为 $1/v$。对 $v \in \{1, 2, 4\}$ 以所有前向优先的方式模拟它。气泡占比和每步点对点传输次数如何随 $v$ 变化？
+    1. 设流水线外围有度为 $d$ 的数据并行、微批次含 $b$ 条序列，练习 :exref:`ex_training-systems-global-batch` 中 1,024 条序列的全局批次给出 $m = 1024/(db)$。取 $p = 8$、$b = 1$，计算 $d = 8$、16、64 时 1F1B 的气泡占比。在固定全局批次下，是什么限制了流水线任务的数据并行度？
    :exlabel:`ex_training-systems-pipeline-schedules`
 
 [Discussions](https://d2l.discourse.group/t/36846)
@@ -429,14 +171,14 @@ Distributed Model Training: DDP, FSDP/ZeRO, 3D Parallelism, and Fault Tolerance<
 :::
 :::
 
-::: {.slide title="Why Single-Accelerator Training Hits a Wall"}
+::: {.slide title="为什么单加速器训练会撞墙"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **The 7B single-GPU memory wall ($112\text{ GB}$):** Mixed-precision Adam holds BF16 weights ($14\text{ GB}$), BF16 grads ($14\text{ GB}$), FP32 master weights ($28\text{ GB}$), and FP32 Adam $m, v$ ($56\text{ GB}$)—exceeding an $80\text{ GB}$ H100 before any activations.
-- **Four partitioning axes:** Split the batch (DDP), training state (FSDP/ZeRO), layer matrices/stages (TP/PP), or sequence/experts (CP/EP).
-- **Golden rule:** Start from a verified 1-GPU baseline and climb one rung at a time.
+- **7B 单 GPU 显存之墙（$112\text{ GB}$）：** 混合精度 Adam 持有 BF16 权重（$14\text{ GB}$）、BF16 梯度（$14\text{ GB}$）、FP32 主权重（$28\text{ GB}$）和 FP32 Adam $m, v$（$56\text{ GB}$）——在任何激活值之前就已超过 $80\text{ GB}$ 的 H100。
+- **四个划分轴：** 划分批次（DDP）、训练状态（FSDP/ZeRO）、层的矩阵/阶段（TP/PP），或序列/专家（CP/EP）。
+- **黄金法则：** 从经过验证的单 GPU 基线出发，一次只爬一级。
 :::
 
 ::: {.col .fig .big}
@@ -445,17 +187,17 @@ Distributed Model Training: DDP, FSDP/ZeRO, 3D Parallelism, and Fault Tolerance<
 :::
 :::
 
-::: {.slide title="The Distributed Scaling Ladder"}
+::: {.slide title="分布式扩展阶梯"}
 [Progressive Scaling]{.kicker}
 
-Climb the scaling ladder in strict order of increasing communication volume and engineering complexity:
+按通信量与工程复杂度递增的严格顺序攀登扩展阶梯：
 
 ::: {.cols .vc}
 ::: {.col}
-1. **Single Accelerator Baseline:** Verify loss convergence, tok/s throughput, peak memory, and checkpoint restore.
-2. **Data Parallelism (DDP):** Replicate the model on every GPU, split the batch, and `all_reduce` gradients once per step. Always use DDP while state fits on one GPU.
-3. **Fully Sharded Data Parallelism (FSDP / ZeRO-3):** Shard parameters, gradients, and optimizer states across $W$ GPUs; `all_gather` layers on the fly ($\sim 1.5\times$ DDP traffic).
-4. **Composed 3D/4D Parallelism (TP / PP / CP / EP):** Split individual layers, layer stages, sequences, or experts when a single layer or activation exceeds device capacity.
+1. **单加速器基线：** 验证损失收敛、tok/s 吞吐、峰值显存和检查点恢复。
+2. **数据并行（DDP）：** 在每个 GPU 上复制模型，划分批次，每步用 `all_reduce` 对梯度求平均一次。只要状态装得下单块 GPU，就始终用 DDP。
+3. **全分片数据并行（FSDP / ZeRO-3）：** 把参数、梯度和优化器状态分片到 $W$ 块 GPU；即时 `all_gather` 各层（$\sim 1.5\times$ DDP 流量）。
+4. **组合式 3D/4D 并行（TP / PP / CP / EP）：** 当单层或激活超出设备容量时，切分单个层、层阶段、序列或专家。
 :::
 
 ::: {.col .fig}
@@ -464,13 +206,13 @@ Climb the scaling ladder in strict order of increasing communication volume and 
 :::
 :::
 
-::: {.slide title="Data Parallelism (DDP) vs. FSDP2 / NamedSharding"}
+::: {.slide title="数据并行（DDP）对比 FSDP2 / NamedSharding"}
 [Rungs 2 and 3]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Rung 2: DDP (`DistributedDataParallel`):** Replicates all $16N$ state on every GPU and averages bucketed gradients via `all_reduce` ($\approx 2S$ traffic); best choice whenever state fits.
-- **Rung 3: FSDP2 (`fully_shard` / `DTensor` & JAX `NamedSharding`):** Divides parameters, gradients, and Adam moments by $W$ ($16N/W$), overlapping per-layer `all_gather` and `reduce_scatter` ($\approx 3S = 1.5\times$ DDP traffic).
+- **第 2 级：DDP（`DistributedDataParallel`）：** 在每个 GPU 上复制全部 $16N$ 状态，用 `all_reduce` 对分桶梯度取平均（$\approx 2S$ 流量）；状态装得下时的最佳选择。
+- **第 3 级：FSDP2（`fully_shard` / `DTensor` 与 JAX `NamedSharding`）：** 把参数、梯度和 Adam 矩除以 $W$（$16N/W$），重叠每层的 `all_gather` 和 `reduce_scatter`（$\approx 3S = 1.5\times$ DDP 流量）。
 :::
 
 ::: {.col .fig .big}
@@ -479,13 +221,13 @@ Climb the scaling ladder in strict order of increasing communication volume and 
 :::
 :::
 
-::: {.slide title="Tensor, Pipeline, Context, and Expert Parallelism"}
+::: {.slide title="张量、流水线、上下文与专家并行"}
 [Rung 4: Model & Sequence Axes]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Intra-layer vs. inter-layer splits:** Tensor Parallelism (TP) splits matrices inside every block (2 collectives/layer on the critical path), whereas Pipeline Parallelism (PP) passes activations point-to-point at stage boundaries.
-- **Hardware topology rule (*Ultra-Scale Playbook*):** Keep high-frequency **TP inside an 8-GPU NVLink node** ($450\text{--}900\text{ GB/s}$; stretching TP across nodes costs $-43\%$), and scale **PP + FSDP/DDP across nodes**.
+- **层内切分 vs. 层间切分：** 张量并行（TP）切分每个块内部的矩阵（关键路径上每层 2 次集合通信），而流水线并行（PP）只在阶段边界点对点传递激活值。
+- **硬件拓扑法则（*Ultra-Scale Playbook*）：** 把高频的 **TP 留在 8-GPU NVLink 节点内**（$450\text{--}900\text{ GB/s}$；把 TP 跨节点扩展损失 $-43\%$），让 **PP + FSDP/DDP 跨节点扩展**。
 :::
 
 ::: {.col .fig .big}
@@ -494,15 +236,15 @@ Climb the scaling ladder in strict order of increasing communication volume and 
 :::
 :::
 
-::: {.slide title="Pipeline Schedules: GPipe vs. 1F1B Bubble and Memory"}
+::: {.slide title="流水线调度：GPipe 与 1F1B 的气泡与显存"}
 [Pipeline Mechanics]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\text{Bubble Fraction} = \frac{p - 1}{m}$$
 
-- **GPipe (all $m$ forwards, then all $m$ backwards):** Needs $m \gg p$ to shrink the bubble, forcing stage 1 to hold **all $m$ microbatch activations at once** ($O(m)$ memory).
-- **1F1B Schedule:** Alternates 1 Forward and 1 Backward after warmup, achieving the same $(p-1)/m$ bubble while capping live activations at **$\le p$ microbatches**.
+- **GPipe（全部 $m$ 个前向，再全部 $m$ 个反向）：** 需要 $m \gg p$ 才能缩小气泡，迫使阶段 1 **同时持有全部 $m$ 个微批次的激活值**（$O(m)$ 显存）。
+- **1F1B 调度：** warmup 之后交替 1 次前向和 1 次反向，达到相同的 $(p-1)/m$ 气泡，同时把活跃激活值上限控制在 **$\le p$ 个微批次**。
 :::
 
 ::: {.col .fig}
@@ -511,15 +253,15 @@ $$\text{Bubble Fraction} = \frac{p - 1}{m}$$
 :::
 :::
 
-::: {.slide title="The Global Batch Size Invariant Across Every Rung"}
+::: {.slide title="贯穿每一级的全局批次大小恒等式"}
 [Optimization Semantics]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$B_{\text{global}} = B_{\text{device}} \cdot N_{\text{ranks}} \cdot N_{\text{accumulation}}$$
 
-- **Preserving optimization dynamics:** Doubling $N_{\text{ranks}}$ from $64 \to 128$ without halving $N_{\text{accumulation}}$ silently **doubles $B_{\text{global}}$** and halves optimizer steps.
-- **When $B_{\text{global}}$ increases:** Scale Adam learning rate by $\sqrt{B/B_0}$ and define warmup in **tokens** rather than steps.
+- **保持优化动力学：** 把 $N_{\text{ranks}}$ 从 $64 \to 128$ 翻倍而不把 $N_{\text{accumulation}}$ 减半，会悄悄**把 $B_{\text{global}}$ 翻倍**并把优化器步数减半。
+- **当 $B_{\text{global}}$ 增大时：** 按 $\sqrt{B/B_0}$ 缩放 Adam 学习率，并把 warmup 以 **token** 而非步数定义。
 :::
 
 ::: {.col .fig}
@@ -528,15 +270,15 @@ $$B_{\text{global}} = B_{\text{device}} \cdot N_{\text{ranks}} \cdot N_{\text{ac
 :::
 :::
 
-::: {.slide title="Distributed Samplers and Exact Metric Aggregation"}
+::: {.slide title="分布式采样器与精确的指标聚合"}
 [Correctness Pitfalls]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 $$\text{Acc}_{\text{exact}} = \frac{\sum_{r=0}^{W-1} c_r}{\sum_{r=0}^{W-1} n_r} \neq \frac{1}{W} \sum_{r=0}^{W-1} \frac{c_r}{n_r}$$
 
-- **Padded `DistributedSampler` bug:** Default padding repeats leading examples so every rank gets $\lceil N/W \rceil$ items, skewing validation metrics.
-- **Exact distributed evaluation:** Split examples without padding, tally local `(correct_r, count_r)` integers, and `all_reduce(SUM)` numerator and denominator once.
+- **补齐式 `DistributedSampler` 的缺陷：** 默认补齐会重复开头的样本，使每个秩拿到 $\lceil N/W \rceil$ 个条目，从而歪曲验证指标。
+- **精确的分布式评估：** 不补齐地划分样本，各自统计本地整数 `(correct_r, count_r)`，对分子与分母各做一次 `all_reduce(SUM)`。
 :::
 
 ::: {.col .fig}
@@ -545,19 +287,19 @@ $$\text{Acc}_{\text{exact}} = \frac{\sum_{r=0}^{W-1} c_r}{\sum_{r=0}^{W-1} n_r} 
 :::
 :::
 
-::: {.slide title="Anatomy of Peak Training Memory"}
+::: {.slide title="峰值训练显存的解剖"}
 [Memory Budget]{.kicker}
 
-Peak per-GPU memory is the sum of model state, saved activations, temporary communication buffers, and allocator fragmentation:
+每 GPU 峰值显存是模型状态、已保存的激活值、临时通信缓冲区和分配器碎片之和：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Mixed-precision Adam state for a 7B model ($16\text{ B/param} = 112\text{ GB}$):**
-  - BF16 parameters: $2N = 14\text{ GB}$
-  - BF16 gradients: $2N = 14\text{ GB}$
-  - FP32 master parameters: $4N = 28\text{ GB}$
-  - FP32 Adam first & second moments ($m, v$): $8N = 56\text{ GB}$
-- **Dynamic terms:** Activations grow linearly with $B_{\text{device}} \times T$, while collective staging buffers add $4\text{--}8\text{ GiB}$.
+- **7B 模型的混合精度 Adam 状态（$16\text{ B/param} = 112\text{ GB}$）：**
+  - BF16 参数：$2N = 14\text{ GB}$
+  - BF16 梯度：$2N = 14\text{ GB}$
+  - FP32 主参数：$4N = 28\text{ GB}$
+  - FP32 Adam 一阶与二阶矩（$m, v$）：$8N = 56\text{ GB}$
+- **动态项：** 激活值随 $B_{\text{device}} \times T$ 线性增长，而集合通信中转缓冲区另加 $4\text{--}8\text{ GiB}$。
 :::
 
 ::: {.col .fig}
@@ -566,16 +308,16 @@ Peak per-GPU memory is the sum of model state, saved activations, temporary comm
 :::
 :::
 
-::: {.slide title="Modeling Per-Device Memory: DDP vs. FSDP" layout="tight"}
+::: {.slide title="为每设备显存建模：DDP 对比 FSDP" layout="tight"}
 [Executable Memory Model]{.kicker}
 
-Even leaving out the $28\text{ GB}$ master-weight copy ($84\text{ GiB}$ state $+ 18\text{ GiB}$ activations $+ 5\text{ GiB}$ temporary buffers), our sizing script shows why DDP cannot fit a 7B full fine-tune on 80 GB GPUs:
+即使不计 $28\text{ GB}$ 的主权重副本（$84\text{ GiB}$ 状态 $+ 18\text{ GiB}$ 激活值 $+ 5\text{ GiB}$ 临时缓冲区），我们的估算脚本也说明了为什么 DDP 无法在 80 GB GPU 上完成 7B 全量微调：
 
 ::: {.cols .vc}
 ::: {.col}
-- **1 GPU plain ($107.0\text{ GiB}$):** Exceeds an $80\text{ GB}$ H100.
-- **8-GPU DDP + activation checkpointing ($95.3\text{ GiB/GPU}$):** Checkpointing shrinks activations from $18\text{ GiB}$ to $6.3\text{ GiB}$, but DDP **replicates all $84\text{ GiB}$ of model state** on every GPU—still OOM.
-- **8-GPU FSDP + activation checkpointing ($21.8\text{ GiB/GPU}$):** Sharding state by $8$ cuts per-GPU state to $10.5\text{ GiB}$, leaving nearly $60\text{ GiB}$ of headroom for larger microbatches.
+- **1 GPU 朴素（$107.0\text{ GiB}$）：** 超过 $80\text{ GB}$ H100。
+- **8-GPU DDP + 激活检查点（$95.3\text{ GiB/GPU}$）：** 检查点把激活值从 $18\text{ GiB}$ 缩到 $6.3\text{ GiB}$，但 DDP 在每块 GPU 上**复制全部 $84\text{ GiB}$ 模型状态**——仍然 OOM。
+- **8-GPU FSDP + 激活检查点（$21.8\text{ GiB/GPU}$）：** 状态除以 $8$ 后每 GPU 状态降到 $10.5\text{ GiB}$，为更大的微批次留出近 $60\text{ GiB}$ 余量。
 :::
 
 ::: {.col .fig}
@@ -584,20 +326,20 @@ Even leaving out the $28\text{ GB}$ master-weight copy ($84\text{ GiB}$ state $+
 :::
 :::
 
-::: {.slide title="Modeling Per-Device Memory: DDP vs. FSDP (Code)" layout="tight"}
+::: {.slide title="为每设备显存建模：DDP 对比 FSDP（代码）" layout="tight"}
 [Executable Memory Model]{.kicker}
 
 @-training-systems-memory-model
 
 :::
 
-::: {.slide title="Five Orthogonal Memory-Reduction Techniques"}
+::: {.slide title="五种正交的省显存技术"}
 [Memory Optimization Trade-Offs]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Sharding & Checkpointing:** FSDP2/ZeRO divides $16N$ state by $W$ ($\sim 1.5\times$ comm), while activation checkpointing trades $+25\text{--}33\%$ FLOPs to keep only each block's input (still $O(L)$, but only $d$ values per token per block).
-- **Accumulation, Offload & Adapters:** Gradient accumulation shrinks microbatch $B_{\text{device}}$, CPU offload moves master weights/Adam across PCIe, and LoRA/QLoRA freezes base weights to drop $>98\%$ of gradient/optimizer state.
+- **分片与检查点：** FSDP2/ZeRO 把 $16N$ 状态除以 $W$（$\sim 1.5\times$ 通信），而激活检查点以 $+25\text{--}33\%$ FLOPs 为代价只保留每个块的输入（仍是 $O(L)$，但每 token 每块只有 $d$ 个值）。
+- **累积、卸载与适配器：** 梯度累积缩小微批次 $B_{\text{device}}$，CPU 卸载把主权重/Adam 经 PCIe 搬到主机，LoRA/QLoRA 冻结基座权重，去掉 $>98\%$ 的梯度/优化器状态。
 :::
 
 ::: {.col .fig .big}
@@ -606,13 +348,13 @@ Even leaving out the $28\text{ GB}$ master-weight copy ($84\text{ GiB}$ state $+
 :::
 :::
 
-::: {.slide title="Arithmetic of CPU Optimizer Offload (ZeRO-Offload)"}
+::: {.slide title="CPU 优化器卸载的算术（ZeRO-Offload）"}
 [Host-Device Roofline]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Per-step offload cost ($1.54\text{ s}$ for 7B):** Sending $14\text{ GB}$ BF16 grads and receiving $14\text{ GB}$ BF16 weights over $50\text{ GB/s}$ PCIe takes $0.56\text{ s}$, plus $0.98\text{ s}$ to stream $196\text{ GB}$ ($28\text{ B/param}$) through $200\text{ GB/s}$ CPU DDR.
-- **Amortization & delayed update:** Keeping offload $< 20\%$ of step time at $400\text{ TFLOP/s}$ requires $\ge 58{,}700\text{ tok/step}$ (or a 1-step delayed CPU update).
+- **每步卸载代价（7B 为 $1.54\text{ s}$）：** 经 $50\text{ GB/s}$ PCIe 发送 $14\text{ GB}$ BF16 梯度并接收 $14\text{ GB}$ BF16 权重需 $0.56\text{ s}$，另有 $0.98\text{ s}$ 用于把 $196\text{ GB}$（$28\text{ B/param}$）流经 $200\text{ GB/s}$ 的 CPU DDR。
+- **摊销与延迟更新：** 在 $400\text{ TFLOP/s}$ 下让卸载占步时间 $< 20\%$ 需要 $\ge 58{,}700\text{ tok/step}$（或采用一步延迟的 CPU 更新）。
 :::
 
 ::: {.col .fig .big}
@@ -621,13 +363,13 @@ Even leaving out the $28\text{ GB}$ master-weight copy ($84\text{ GiB}$ state $+
 :::
 :::
 
-::: {.slide title="Selecting the Simplest Tool for Your Scale (Nov 2026)"}
+::: {.slide title="按规模选择最简单的工具（2026 年 11 月）"}
 [Software Ecosystem]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1 GPU to 1 Node (2–8 GPUs):** Use **Unsloth** or **HF PEFT** for single-GPU LoRA/QLoRA, and **HF Accelerate**, **Axolotl**, or **LLaMA-Factory** for single-node DDP/FSDP2.
-- **Multi-Node & RL Post-Training:** Use **PyTorch FSDP2 (`fully_shard`)** or **DeepSpeed** across a few nodes, **TorchTitan / Megatron Core / MaxText** at 64–512+ GPUs, and **TRL / veRL / OpenRLHF** for DPO/GRPO.
+- **1 GPU 到 1 节点（2–8 GPU）：** 单 GPU LoRA/QLoRA 用 **Unsloth** 或 **HF PEFT**；单节点 DDP/FSDP2 用 **HF Accelerate**、**Axolotl** 或 **LLaMA-Factory**。
+- **多节点与 RL 后训练：** 少数几个节点用 **PyTorch FSDP2（`fully_shard`）** 或 **DeepSpeed**；64–512+ GPU 用 **TorchTitan / Megatron Core / MaxText**；DPO/GRPO 用 **TRL / veRL / OpenRLHF**。
 :::
 
 ::: {.col .fig .big}
@@ -636,13 +378,13 @@ Even leaving out the $28\text{ GB}$ master-weight copy ($84\text{ GiB}$ state $+
 :::
 :::
 
-::: {.slide title="Fault Tolerance: Complete and Atomic Checkpointing"}
+::: {.slide title="容错：完整且原子的检查点"}
 [Surviving Hardware Failures]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Bitwise-complete checkpoint bundle:** Save sharded model weights, Adam moments, **LR scheduler state**, step/token counters, deterministic **data cursor**, and per-rank **PRNG states**.
-- **Crash-safe atomic rename:** Never overwrite `ckpt` in place; write to `ckpt.tmp`, call `f.flush()` + `os.fsync()`, swap via **`os.replace("ckpt.tmp", "ckpt")`**, and `fsync` the directory.
+- **逐比特完整的检查点集合：** 保存分片模型权重、Adam 矩、**LR 调度器状态**、步数/token 计数、确定性的**数据游标**，以及每秩的 **PRNG 状态**。
+- **崩溃安全的原子重命名：** 绝不原地覆盖 `ckpt`；先写 `ckpt.tmp`，调用 `f.flush()` + `os.fsync()`，用 **`os.replace("ckpt.tmp", "ckpt")`** 切换，并对目录 `fsync`。
 :::
 
 ::: {.col .fig .big}
@@ -651,58 +393,58 @@ Even leaving out the $28\text{ GB}$ master-weight copy ($84\text{ GiB}$ state $+
 :::
 :::
 
-::: {.slide title="Operational Discipline for Long Distributed Runs"}
+::: {.slide title="长时间分布式运行的运维纪律"}
 [Production Operations]{.kicker}
 
-Four operational habits separate multi-week training runs that finish from runs that stall or silently diverge:
+四种运维习惯区分了能跑完的数周级训练与停滞或悄然发散的运行：
 
 ::: {.cols}
 ::: {.col}
-- **1. Drill the recovery before day one:**
-  - Deliberately kill the training job at step 40, restore on fresh workers, and verify that step 41's loss, gradient norm, and data batch match an uninterrupted run bitwise.
-  - Design data ordering globally by example index so **elastic resumption** works even if you must resume on 48 GPUs after losing two 8-GPU nodes.
+- **1. 第一天之前就演练恢复：**
+  - 在第 40 步故意杀死训练任务，在新 worker 上恢复，并验证第 41 步的损失、梯度范数和数据批次与不间断运行逐比特一致。
+  - 按样本索引全局设计数据顺序，使得即使失去两个 8-GPU 节点、必须以 48 块 GPU 恢复，**弹性恢复**仍然可行。
 :::
 
 ::: {.col}
-- **2. Profile input pipelines separately from GPU compute:**
-  - Measure storage reads, image/text decoding, and host-to-device copy rates independently; adding GPUs to an I/O-bound job only increases storage contention.
-- **3. Monitor convergence alongside systems throughput:**
-  - Log `(step, loss, grad_norm, tok/s, collective_ms, ckpt_ms)` with **rank and hostname** on every log line; isolate bugs on $1\text{ process}$ $\to$ $1\text{ node}$ $\to$ $N\text{ nodes}$.
+- **2. 把输入管线与 GPU 计算分开剖析：**
+  - 独立测量存储读取、图像/文本解码和主机到设备的拷贝速率；给 I/O 受限的任务加 GPU只会加剧存储争用。
+- **3. 把收敛与系统吞吐一起监控：**
+  - 每行日志都带**秩与主机名**记录 `(step, loss, grad_norm, tok/s, collective_ms, ckpt_ms)`；按 $1\text{ 进程}$ $\to$ $1\text{ 节点}$ $\to$ $N\text{ 个节点}$ 逐级隔离故障。
 :::
 :::
 :::
 
-::: {.slide title="Concept Check: Sharding, Batch Invariants, and Recovery"}
+::: {.slide title="概念自检：分片、批次恒等式与恢复"}
 [Check Your Understanding]{.kicker}
 
-Work through these three distributed training scenarios:
+思考以下三个分布式训练场景：
 
-1. A pretraining job maintains a fixed global batch of $B_{\text{global}} = 1{,}024$ sequences (4,096 tokens each $\approx 4.2\text{M}$ tokens), and each GPU holds at most $B_{\text{device}} = 4$ sequences per microbatch. What is the minimum gradient accumulation $N_{\text{accumulation}}$ on $N_{\text{ranks}} = 64$ GPUs, and what is the largest world size that can train this global batch with data parallelism alone?
-2. During checkpoint restore, a colleague restores the model weights, Adam moments, and data-loader position, but forgets to restore the `LambdaLR` scheduler state. What happens to the training run, and will it raise an exception?
-3. Why does FSDP2 communicate roughly $1.5\times$ as much data per step as DDP?
+1. 一个预训练任务维持固定的全局批次 $B_{\text{global}} = 1{,}024$ 条序列（每条 4,096 token $\approx 4.2\text{M}$ token），每块 GPU 每个微批次最多容纳 $B_{\text{device}} = 4$ 条序列。在 $N_{\text{ranks}} = 64$ 块 GPU 上，最小梯度累积 $N_{\text{accumulation}}$ 是多少？仅用数据并行能训练这一全局批次的最大世界规模是多少？
+2. 恢复检查点时，一位同事恢复了模型权重、Adam 矩和数据加载器位置，却忘记恢复 `LambdaLR` 调度器状态。训练会怎样？它会抛出异常吗？
+3. 为什么 FSDP2 每步的通信量约为 DDP 的 $1.5\times$？
 :::
 
-::: {.slide title="Concept Check: Sharding, Batch Invariants, and Recovery (cont.)"}
+::: {.slide title="概念自检：分片、批次恒等式与恢复（续）"}
 [Check Your Understanding]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. On 64 GPUs with $B_{\text{device}} = 4$, $N_{\text{accumulation}} = 1024 / (64 \times 4) = \mathbf{4}$. The largest pure data-parallel world size (at $B_{\text{device}} = 1, N_{\text{accumulation}} = 1$) is **$N_{\text{ranks}} = 1{,}024$ GPUs** (or $256$ GPUs if keeping $B_{\text{device}} = 4$).
-2. **It never raises an exception**, but the learning rate resets to step 0 (re-running warmup or jumping back to peak $\eta_{\max}$), **causing a sudden loss spike or silent accuracy degradation**.
-3. For $N$ parameters of size $S = 2N$ bytes, DDP runs one `all_reduce` of gradients ($\approx 2S$ bytes sent/received per GPU). FSDP runs an `all_gather` of weights in forward ($S$), another `all_gather` of weights in backward ($S$), and a `reduce_scatter` of gradients ($S$)—totaling **$3S$ bytes ($1.5\times$ DDP)**.
+1. 64 块 GPU 上 $B_{\text{device}} = 4$ 时，$N_{\text{accumulation}} = 1024 / (64 \times 4) = \mathbf{4}$。纯数据并行的最大世界规模（取 $B_{\text{device}} = 1, N_{\text{accumulation}} = 1$）为 **$N_{\text{ranks}} = 1{,}024$ 块 GPU**（若保持 $B_{\text{device}} = 4$ 则为 $256$ 块）。
+2. **它从不抛出异常**，但学习率会重置到第 0 步（重新运行 warmup 或跳回峰值 $\eta_{\max}$），**造成突然的损失尖峰或悄然的质量退化**。
+3. 对 $N$ 个参数、每个 $S = 2N$ 字节，DDP 对梯度做一次 `all_reduce`（每 GPU 收发 $\approx 2S$ 字节）。FSDP 在前向做一次权重 `all_gather`（$S$），在反向再做一次权重 `all_gather`（$S$），外加一次梯度的 `reduce_scatter`（$S$）——合计 **$3S$ 字节（$1.5\times$ DDP）**。
 :::
 :::
 
-::: {.slide title="Summary: Multi-GPU and Distributed Training Systems"}
+::: {.slide title="小结：多 GPU 与分布式训练系统"}
 [Key Takeaways]{.kicker}
 
-| System Dimension | Core Rule / Equation | Practical Engineering Guideline |
+| 系统维度 | 核心规则/公式 | 实用工程指南 |
 | :--- | :--- | :--- |
-| **Scaling ladder** | 1 GPU $\to$ DDP $\to$ FSDP2 $\to$ TP + PP + CP/EP | Use DDP while state fits; shard state with FSDP2 next; keep TP inside an NVLink node |
-| **Global batch size** | $B_{\text{global}} = B_{\text{device}} \cdot N_{\text{ranks}} \cdot N_{\text{accumulation}}$ | Adjust $N_{\text{accumulation}}$ or $\eta(B)$ whenever changing GPU count so optimization dynamics stay invariant |
-| **Memory accounting** | $M_{\text{state}} = 16N\text{ B}$ (BF16 weights/grads + FP32 master/Adam) | Combine FSDP ($\div W$), activation checkpointing, and LoRA/QLoRA deliberately to fit target VRAM |
-| **Pipeline scheduling** | Bubble fraction $= (p - 1)/m$ | Use **1F1B** instead of GPipe to bound in-flight activation memory to $p$ microbatches |
-| **Distributed evaluation** | $\text{Acc} = (\sum_r c_r) / (\sum_r n_r)$ | Avoid padded sampler duplicates on eval sets; `all_reduce` numerator and denominator counts separately |
-| **Fault tolerance** | Atomic write: `tmp` $\to$ `fsync` $\to$ `os.replace` | Save model, optimizer, scheduler, data cursor, and RNG state; drill recovery before long or spot runs |
+| **扩展阶梯** | 1 GPU $\to$ DDP $\to$ FSDP2 $\to$ TP + PP + CP/EP | 状态装得下就用 DDP；装不下用 FSDP2 分片；TP 留在 NVLink 节点内 |
+| **全局批次大小** | $B_{\text{global}} = B_{\text{device}} \cdot N_{\text{ranks}} \cdot N_{\text{accumulation}}$ | 每次改变 GPU 数都要调整 $N_{\text{accumulation}}$ 或 $\eta(B)$，使优化动力学保持不变 |
+| **显存核算** | $M_{\text{state}} = 16N\text{ B}$（BF16 权重/梯度 + FP32 主副本/Adam） | 审慎组合 FSDP（$\div W$）、激活检查点和 LoRA/QLoRA，以装进目标显存 |
+| **流水线调度** | 气泡占比 $= (p - 1)/m$ | 用 **1F1B** 而非 GPipe，把在途激活显存限制在 $p$ 个微批次 |
+| **分布式评估** | $\text{Acc} = (\sum_r c_r) / (\sum_r n_r)$ | 避免补齐式采样器在评估集上产生重复；分子分母分别 `all_reduce` |
+| **容错** | 原子写入：`tmp` $\to$ `fsync` $\to$ `os.replace` | 保存模型、优化器、调度器、数据游标和 RNG 状态；长跑或竞价运行前先演练恢复 |
 :::
