@@ -3,42 +3,19 @@
 tab.interact_select('pytorch', 'tensorflow', 'jax')
 ```
 
-# Multi-Fidelity Hyperparameter Optimization
+# 多保真超参数优化
 :label:`sec_mf_hpo`
 
-Training neural networks can be expensive even on moderate size datasets.
-Depending on the configuration space (:numref:`sec_intro_config_spaces`),
-hyperparameter optimization requires tens to hundreds of function evaluations
-to find a well-performing hyperparameter configuration. As we have seen in
-:numref:`sec_rs_async`, we can significantly speed up the overall wall-clock
-time of HPO by exploiting parallel resources, but this does not reduce the total
-amount of compute required.
+即使在中等规模的数据集上，训练神经网络的代价也可能很高。根据配置空间的规模（:numref:`sec_intro_config_spaces`），超参数优化需要数十到数百次函数评估才能找到一个表现良好的超参数配置。正如我们在 :numref:`sec_rs_async` 中看到的，我们可以利用并行资源显著加快 HPO 的整体墙钟时间，但这并不能减少所需的计算总量。
 
-In this section, we will show how the evaluation of hyperparameter configurations
-can be sped up. Methods such as random search allocate the same amount of
-resources (e.g., number of epochs, training data points) to each hyperparameter
-evaluation. :numref:`img_samples_lc` depicts learning curves of a set of neural
-networks trained with different hyperparameter configurations. After a few epochs we are
-already able to visually distinguish between well-performing and suboptimal
-configurations. However, the learning curves are noisy, and we might still require
-the full amount of 100 epochs to identify the best performing one.
+在本节中，我们将展示如何加快超参数配置的评估速度。随机搜索等方法为每次超参数评估分配相同数量的资源（例如轮数、训练数据点数）。:numref:`img_samples_lc` 描绘了一组用不同超参数配置训练的神经网络的学习曲线。仅仅几个轮次之后，我们就能在视觉上区分出表现良好和表现欠佳的配置。然而，学习曲线是有噪声的，我们可能仍然需要完整的 100 个轮次才能确定表现最好的那一个。
 
-![Learning curves of random hyperparameter configurations](../img/samples_lc.svg)
+![随机超参数配置的学习曲线](../img/samples_lc.svg)
 :label:`img_samples_lc`
 
-Multi-fidelity hyperparameter optimization allocates more resources
-to promising configurations and stops evaluations of poorly performing ones early.
-This speeds up the optimization process, since we can try a larger number of
-configurations for the same total amount of resources.
+多保真超参数优化将更多资源分配给有前途的配置，并及早停止表现不佳的评估。这加快了优化过程，因为在相同的总资源量下，我们可以尝试更多的配置。
 
-More formally, we expand our definition in :numref:`sec_definition_hpo`,
-such that our objective function $f(\mathbf{x}, r)$ gets an additional input
-$r \in [r_{\mathrm{min}}, r_{\mathrm{max}}]$, specifying the amount of resources that we are
-willing to spend for the evaluation of configuration $\mathbf{x}$. We assume that
-the error $f(\mathbf{x}, r)$ decreases with $r$, whereas the computational
-cost $c(\mathbf{x}, r)$ increases. Typically, $r$ represents the number of
-epochs for training the neural network, but it could also be the training
-subset size or the number of cross-validation folds.
+更正式地，我们扩展 :numref:`sec_definition_hpo` 中的定义，使目标函数 $f(\mathbf{x}, r)$ 获得一个额外的输入 $r \in [r_{\mathrm{min}}, r_{\mathrm{max}}]$，用以指定我们愿意为评估配置 $\mathbf{x}$ 而花费的资源量。我们假设误差 $f(\mathbf{x}, r)$ 随 $r$ 递减，而计算成本 $c(\mathbf{x}, r)$ 随 $r$ 递增。通常，$r$ 表示训练神经网络的轮数，但它也可以是训练子集的大小或交叉验证的折数。
 
 ```{.python .input #sh-intro-multi-fidelity-hyperparameter-optimization}
 %%tab pytorch
@@ -80,45 +57,19 @@ from scipy import stats
 d2l.set_figsize()
 ```
 
-## Successive Halving
+## 连续减半
 :label:`sec_mf_hpo_sh`
 
-One of the simplest ways to adapt random search to the multi-fidelity setting is
-*successive halving* :cite:`jamieson-aistats16,karnin-icml13`. The basic
-idea is to start with $N$ configurations, for example randomly sampled from the
-configuration space, and to train each of them for $r_{\mathrm{min}}$ epochs only. We
-then discard a fraction of the worst performing trials and train the remaining
-ones for longer. Iterating this process, fewer trials run for longer, until at
-least one trial reaches $r_{\mathrm{max}}$ epochs.
+将随机搜索改造以适配多保真设置的最简单方法之一是*连续减半*（successive halving）:cite:`jamieson-aistats16,karnin-icml13`。其基本思想是：从 $N$ 个配置出发（例如从配置空间中随机采样得到），每个配置只训练 $r_{\mathrm{min}}$ 个轮次。然后，我们丢弃表现最差的一部分试验，让余下的试验训练更久。反复迭代这一过程，越少的试验运行得越久，直到至少有一个试验达到 $r_{\mathrm{max}}$ 个轮次。
 
-More formally, consider a minimum budget $r_{\mathrm{min}}$ (for example 1 epoch), a maximum
-budget $r_{\mathrm{max}}$, for example `max_epochs` in our previous example, and a halving
-constant $\eta\in\{2, 3, \dots\}$. For simplicity, assume that
-$r_{\mathrm{max}} = r_{\mathrm{min}} \eta^K$, with $K \in \mathbb{N}$. The number of initial
-configurations is then $N = \eta^K$. Let us define the set of rungs
-$\mathcal{R} = \{ r_{\mathrm{min}}, r_{\mathrm{min}}\eta, r_{\mathrm{min}}\eta^2, \dots, r_{\mathrm{max}} \}$.
+更正式地，考虑最小预算 $r_{\mathrm{min}}$（例如 1 个轮次）、最大预算 $r_{\mathrm{max}}$（例如前文示例中的 `max_epochs`）以及减半常数 $\eta\in\{2, 3, \dots\}$。为简单起见，假设 $r_{\mathrm{max}} = r_{\mathrm{min}} \eta^K$，其中 $K \in \mathbb{N}$。那么初始配置的数量为 $N = \eta^K$。让我们定义级（rung）的集合 $\mathcal{R} = \{ r_{\mathrm{min}}, r_{\mathrm{min}}\eta, r_{\mathrm{min}}\eta^2, \dots, r_{\mathrm{max}} \}$。
 
-One round of successive halving proceeds as follows. We start with running $N$
-trials until the first rung $r_{\mathrm{min}}$. Sorting the validation errors, we keep
-the top $1 / \eta$ fraction (which amounts to $\eta^{K-1}$ configurations) and
-discard all the rest. The surviving trials are trained for the next rung
-($r_{\mathrm{min}}\eta$ epochs), and the process is repeated. At each rung, a
-$1 / \eta$ fraction of trials survives and their training continues with a
-$\eta$ times larger budget. With this particular choice of $N$, only a single
-trial will be trained to the full budget $r_{\mathrm{max}}$. Once such a round of
-successive halving is done, we start the next one with a new set of initial
-configurations, iterating until the total budget is spent.
+一轮连续减半的进行方式如下。我们首先运行 $N$ 个试验直到第一级 $r_{\mathrm{min}}$。对验证误差排序后，我们保留最好的 $1 / \eta$ 比例（即 $\eta^{K-1}$ 个配置），并丢弃其余全部。存活下来的试验在下一级（$r_{\mathrm{min}}\eta$ 个轮次）继续训练，然后重复这一过程。在每一级，有 $1 / \eta$ 比例的试验存活，它们的训练预算则以 $\eta$ 倍扩大。由于 $N$ 取了这个特定的值，最终只有一个试验会被训练到完整预算 $r_{\mathrm{max}}$。一旦这样一轮连续减半结束，我们就用一组新的初始配置开始下一轮，如此迭代，直到总预算用完。
 
-![Learning curves of random hyperparameter configurations.](../img/sh.svg)
+![随机超参数配置的学习曲线。](../img/sh.svg)
 :label:`fig_sh_learning_curves`
 
-We subclass the `HPOScheduler` base class from :numref:`sec_api_hpo` in order to
-implement successive halving, allowing for a generic `HPOSearcher` object to
-sample configurations (which, in our example below, will be a `RandomSearcher`).
-Additionally, the user has to pass the minimum resource $r_{\mathrm{min}}$, the maximum
-resource $r_{\mathrm{max}}$ and $\eta$ as input. Inside our scheduler, we maintain a
-queue of configurations that still need to be evaluated for the current rung
-$r_i$. We update the queue every time we jump to the next rung.
+我们继承 :numref:`sec_api_hpo` 中的 `HPOScheduler` 基类来实现连续减半，从而允许一个通用的 `HPOSearcher` 对象来采样配置（在下面的示例中，它将是一个 `RandomSearcher`）。此外，用户需要把最小资源 $r_{\mathrm{min}}$、最大资源 $r_{\mathrm{max}}$ 和 $\eta$ 作为输入传入。在我们的调度器内部，我们维护一个队列，存放当前级 $r_i$ 尚待评估的配置。每次跳到下一级时，我们都会更新这个队列。
 
 ```{.python .input #sh-intro-successive-halving-1  n=2}
 %%tab pytorch, tensorflow, jax
@@ -140,16 +91,7 @@ class SuccessiveHalvingScheduler(d2l.HPOScheduler):  #@save
         self.queue = []
 ```
 
-In the beginning our queue is empty, and we fill it with
-$n = \textrm{prefact} \cdot \eta^{K}$ configurations, which are first evaluated on
-the smallest rung $r_{\mathrm{min}}$. Here, $\textrm{prefact}$ allows us to reuse our
-code in a different context. For the purpose of this section, we fix
-$\textrm{prefact} = 1$. Every time resources become available and the `HPOTuner`
-object queries the `suggest` function, we return an element from the queue. Once
-we finish one round of successive halving, which means that we evaluated all
-surviving configurations on the highest resource level $r_{\mathrm{max}}$ and our queue
-is empty, we start the entire process again with a new, randomly sampled set
-of configurations.
+一开始队列为空，我们用 $n = \textrm{prefact} \cdot \eta^{K}$ 个配置填充它，这些配置首先在最小的级 $r_{\mathrm{min}}$ 上被评估。在这里，$\textrm{prefact}$ 允许我们在不同的上下文中复用代码。就本节而言，我们固定 $\textrm{prefact} = 1$。每当有资源空闲、`HPOTuner` 对象调用 `suggest` 函数时，我们就从队列中返回一个元素。一旦我们完成一轮连续减半——即在最高资源级别 $r_{\mathrm{max}}$ 上评估完所有存活的配置并且队列为空——我们就用一组新的随机采样的配置重新开始整个过程。
 
 ```{.python .input #sh-intro-successive-halving-2  n=12}
 %%tab pytorch, tensorflow, jax
@@ -167,10 +109,7 @@ def suggest(self):
     return self.queue.pop()
 ```
 
-When we collected a new data point, we first update the searcher module.
-Afterwards we check if we have already collected all data points on the current rung.
-If so, we sort all configurations and push the top $\frac{1}{\eta}$
-configurations into the queue.
+当我们收集到一个新的数据点时，首先更新搜索器模块。然后我们检查是否已经收集齐当前级的全部数据点。如果是，我们就对所有配置排序，把最好的 $\frac{1}{\eta}$ 比例的配置推入队列。
 
 ```{.python .input #sh-intro-successive-halving-3  n=4}
 %%tab pytorch, tensorflow, jax
@@ -204,8 +143,7 @@ def update(self, config: dict, error: float, info=None):
             self.observed_error_at_rungs[ri] = []  # Reset
 ```
 
-Configurations are sorted based on their observed performance on the current
-rung.
+配置根据其在当前级上观察到的性能来排序。
 
 ```{.python .input #sh-intro-successive-halving-4  n=4}
 %%tab pytorch, tensorflow, jax
@@ -219,9 +157,7 @@ def get_top_n_configurations(self, rung_level, n):
     return [x[0] for x in sorted_rung[:n]]
 ```
 
-Let us see how successive halving is doing on our neural network example. We
-will use $r_{\mathrm{min}} = 2$, $\eta = 2$, $r_{\mathrm{max}} = 10$, so that rung levels are
-$2, 4, 8, 10$.
+让我们看看连续减半在我们的神经网络示例上表现如何。我们将使用 $r_{\mathrm{min}} = 2$、$\eta = 2$、$r_{\mathrm{max}} = 10$，这样各级为 $2, 4, 8, 10$。
 
 ```{.python .input #sh-intro-successive-halving-5  n=5}
 min_number_of_epochs = 2
@@ -239,7 +175,7 @@ initial_config = {
 }
 ```
 
-We just replace the scheduler with our new `SuccessiveHalvingScheduler`.
+我们只需把调度器替换为新的 `SuccessiveHalvingScheduler` 即可。
 
 ```{.python .input #sh-intro-successive-halving-6  n=14}
 searcher = d2l.RandomSearcher(config_space, initial_config=initial_config)
@@ -256,10 +192,7 @@ tuner = d2l.HPOTuner(
 tuner.run(number_of_trials=30)
 ```
 
-We can visualize the learning curves of all configurations that we evaluated.
-Most of the configurations are stopped early and only the better performing
-configurations survive until $r_{\mathrm{max}}$. Compare this to vanilla random search,
-which would allocate $r_{\mathrm{max}}$ to every configuration.
+我们可以将评估过的所有配置的学习曲线可视化。大多数配置被及早停止，只有表现较好的配置才存活到 $r_{\mathrm{max}}$。将其与原始随机搜索相比，后者会把 $r_{\mathrm{max}}$ 分配给每个配置。
 
 ```{.python .input #sh-intro-successive-halving-7  n=19}
 for rung_index, rung in scheduler.all_observed_error_at_rungs.items():
@@ -274,158 +207,141 @@ d2l.plt.ylabel("validation error")
 d2l.plt.xlabel("epochs")
 ```
 
-Finally, note some slight complexity in our implementation of
-`SuccessiveHalvingScheduler`. Say that a worker is free to run a job, and
-`suggest` is called when the current rung has almost been completely filled, but
-another worker is still busy with an evaluation. Since we lack the metric value
-from this worker, we cannot determine the top $1 / \eta$ fraction to open up
-the next rung. On the other hand, we want to assign a job to our free worker,
-so it does not remain idle. Our solution is to start a new round of successive
-halving and assign our worker to the first trial there. However, once a rung is
-completed in `update`, we make sure to insert new configurations at the
-beginning of the queue, so they take precedence over configurations from the
-next round.
+最后，指出我们实现 `SuccessiveHalvingScheduler` 时的一些细微复杂之处。假设有一个 worker 空闲出来可以运行任务，而 `suggest` 被调用时当前级已几乎被填满，但另一个 worker 仍在忙于一次评估。由于我们缺少来自这个 worker 的指标值，我们无法确定最好的 $1 / \eta$ 比例来开放下一级。另一方面，我们想给空闲的 worker 分配任务，免得它闲置。我们的解决方案是开始新一轮连续减半，并把我们的 worker 分配给这一轮的第一个试验。不过，一旦 `update` 中某个级被填满，我们会确保把新配置插入队列的开头，使它们优先于下一轮的配置。
 
-## Summary
+## 小结
 
-In this section, we introduced the concept of multi-fidelity hyperparameter
-optimization, where we assume to have access to cheap-to-evaluate approximations
-of the objective function, such as validation error after a certain number of
-epochs of training as proxy to validation error after the full number of epochs.
-Multi-fidelity hyperparameter optimization allows to reduce the overall
-computation of the HPO instead of just reducing the wall-clock time.
+在本节中，我们介绍了多保真超参数优化的概念，其中我们假定可以获得目标函数的廉价近似评估，例如以训练一定轮数后的验证误差作为完整轮数训练后验证误差的代理。多保真超参数优化能够降低 HPO 的整体计算量，而不仅仅是缩短墙钟时间。
 
-We implemented and evaluated successive halving, a simple yet efficient
-multi-fidelity HPO algorithm.
+我们实现并评估了连续减半——一个简单而高效的多保真 HPO 算法。
 
-## Exercises
+## 练习
 
-1. Consider one round of successive halving with $N = \eta^K$ configurations and $r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$, in which every trial is trained from scratch, as `hpo_objective_lenet` does.
-    1. Show that every rung trains for $r_{\mathrm{max}}$ epochs in total, so that one round trains for $(K+1)r_{\mathrm{max}}$ epochs. How many configurations could random search train to $r_{\mathrm{max}}$ with the same number of epochs?
-    2. For the experiment in this section, work out the values of `rung_levels` and `K` that the constructor of `SuccessiveHalvingScheduler` computes for $r_{\mathrm{min}} = 2$, $\eta = 2$ and $r_{\mathrm{max}} = 10$, the number of trials at each rung, and the numbers of trials and epochs in one round. How many rounds does `tuner.run(number_of_trials=30)` complete, and how many epochs would 30 trials of random search with `max_epochs=10` train?
-2. The last paragraph of :numref:`sec_mf_hpo_sh` describes what happens when `suggest` is called while a rung still waits for a result, and states that promoted configurations are inserted at the beginning of `self.queue` so that they take precedence over the configurations of the next round. Take the settings of the experiment in this section and two workers that share one `SuccessiveHalvingScheduler`. Seven of the eight results at rung $r_{\mathrm{min}}$ have arrived, the eighth trial is still running, the queue is empty, and the free worker calls `suggest`.
-    1. Write down the contents of `self.queue` after this call to `suggest`, after the call to `update` with the eighth result, and after each of the next two calls to `suggest`. Which configurations do the next two calls return?
-    2. Does this agree with the description in the text? If it does not, change one line of `suggest` or `update` so that promoted configurations are returned first. Check your change by driving the scheduler for two simulated workers with an objective that returns a random number instead of training a model.
-3. Successive halving can discard the best configuration when noise makes it look worse than others at a low rung. Model the observed validation error of configuration $i$ at rung $r$ as $f_i + \epsilon_i$ with independent $\epsilon_i \sim \mathcal{N}(0, \sigma_r^2)$, and suppose that the best configuration is better than each of the other $n - 1$ configurations at the rung by at least $\Delta > 0$.
-    1. Let $M$ be the number of other configurations whose observed error is smaller than that of the best one. Show that $\mathbb{E}[M] \leq (n-1)\,\Phi(-\Delta/(\sqrt{2}\sigma_r))$, where $\Phi$ is the cumulative distribution function of the standard normal distribution.
-    2. The best configuration is discarded only if $M \geq n/\eta$. Use Markov's inequality to show that the probability of this event is at most $\eta\,\Phi(-\Delta/(\sqrt{2}\sigma_r))$. This argument follows the analysis of successive halving by :citet:`karnin-icml13`.
-    3. Suppose that $\sigma_r = \sigma/\sqrt{r}$. Which rung contributes most to the probability of losing the best configuration during one round? What does this imply for the choice of $r_{\mathrm{min}}$?
-4. Successive halving needs a choice of $r_{\mathrm{min}}$: a small value lets us try many configurations but ranks them by unreliable early errors, while a large value ranks them reliably but tries few. *Hyperband* :cite:`li-iclr17` runs successive halving in several brackets. With $r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$, bracket $s \in \{K, K-1, \ldots, 0\}$ starts $\lceil (K+1)\eta^s/(s+1) \rceil$ configurations at resource $r_{\mathrm{max}}\eta^{-s}$.
-    1. Show that `SuccessiveHalvingScheduler` with `r_min` set to $r_{\mathrm{max}}\eta^{-s}$ and `prefact` set to $(K+1)/(s+1)$ starts bracket $s$ with this number of configurations, up to rounding.
-    2. For $\eta = 3$, $r_{\mathrm{min}} = 1$ and $r_{\mathrm{max}} = 27$, list for every bracket its starting resource, its number of configurations at each rung, and the total number of epochs it trains when every trial starts from scratch. What do you observe about the totals?
-    3. Which bracket do you expect to return the best configuration when the ranking after one epoch already predicts the ranking after 27 epochs, and which when it does not?
-5. Compare successive halving with random search at an equal number of epochs. With $\eta = 3$, $r_{\mathrm{min}} = 1$ and $r_{\mathrm{max}} = 9$, one round of successive halving evaluates 13 trials and trains for 27 epochs, as many as three trials of random search with `max_epochs=9`.
-    1. Run one round of `SuccessiveHalvingScheduler`, and three trials of random search with `BasicScheduler` and the objective `functools.partial(d2l.hpo_objective_lenet, max_epochs=9)`. Repeat both three times with different random seeds, and report the validation error after 9 epochs of the configuration that each method returns, averaged over the three repetitions.
-    2. What fraction of the configurations that successive halving evaluates after one epoch have an error above 0.85, close to the chance level of 0.9? Use this fraction to explain the outcome of the comparison. Which value of $r_{\mathrm{min}}$ would you choose for this model?
+1. 考虑一轮具有 $N = \eta^K$ 个配置、$r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$ 的连续减半，其中每个试验都从头开始训练，正如 `hpo_objective_lenet` 所做的那样。
+    1. 证明每一级总共训练 $r_{\mathrm{max}}$ 个轮次，因此一轮共训练 $(K+1)r_{\mathrm{max}}$ 个轮次。用相同数量的轮次，随机搜索可以把多少个配置训练到 $r_{\mathrm{max}}$？
+    2. 对于本节的实验，算出 `SuccessiveHalvingScheduler` 的构造函数在 $r_{\mathrm{min}} = 2$、$\eta = 2$、$r_{\mathrm{max}} = 10$ 时计算的 `rung_levels` 和 `K` 的值、每一级上的试验数量，以及一轮中的试验数和轮次数。`tuner.run(number_of_trials=30)` 会完成几轮？而使用 `max_epochs=10` 的随机搜索的 30 个试验会训练多少轮次？
+2. :numref:`sec_mf_hpo_sh` 的最后一段描述了当某个级仍在等待一个结果时 `suggest` 被调用会发生什么，并指出被晋级的配置会插入 `self.queue` 的开头，从而优先于下一轮的配置。取本节实验的设置以及两个共享同一个 `SuccessiveHalvingScheduler` 的 worker。$r_{\mathrm{min}}$ 级上的八个结果已到达七个，第八个试验仍在运行，队列为空，空闲的 worker 调用了 `suggest`。
+    1. 写出这次 `suggest` 调用之后、带第八个结果的 `update` 调用之后、以及接下来两次 `suggest` 调用之后 `self.queue` 的内容。接下来的两次调用分别返回哪些配置？
+    2. 这与正文中的描述一致吗？如果不一致，修改 `suggest` 或 `update` 中的一行，使被晋级的配置被优先返回。用一个返回随机数而非训练模型的目标函数驱动该调度器模拟两个 worker，以检查你的修改。
+3. 当噪声使最好的配置在低级上看起来比其他配置更差时，连续减半可能丢弃它。把配置 $i$ 在级 $r$ 上观察到的验证误差建模为 $f_i + \epsilon_i$，其中 $\epsilon_i \sim \mathcal{N}(0, \sigma_r^2)$ 相互独立，并假设最好的配置比该级上其他 $n - 1$ 个配置中的每一个至少好 $\Delta > 0$。
+    1. 设 $M$ 为观察到的误差小于最好配置的其他配置的数量。证明 $\mathbb{E}[M] \leq (n-1)\,\Phi(-\Delta/(\sqrt{2}\sigma_r))$，其中 $\Phi$ 是标准正态分布的累积分布函数。
+    2. 仅当 $M \geq n/\eta$ 时最好的配置才会被丢弃。使用马尔可夫不等式证明这一事件的概率至多为 $\eta\,\Phi(-\Delta/(\sqrt{2}\sigma_r))$。该论证沿用了 :citet:`karnin-icml13` 对连续减半的分析。
+    3. 假设 $\sigma_r = \sigma/\sqrt{r}$。哪一级对一轮中丢失最好配置的概率贡献最大？这对 $r_{\mathrm{min}}$ 的选择意味着什么？
+4. 连续减半需要选择 $r_{\mathrm{min}}$：取小值让我们能尝试许多配置，但按不可靠的早期误差对它们排序；取大值排序可靠，但尝试的配置少。*Hyperband* :cite:`li-iclr17` 在若干括段（bracket）中运行连续减半。设 $r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$，括段 $s \in \{K, K-1, \ldots, 0\}$ 在资源 $r_{\mathrm{max}}\eta^{-s}$ 上启动 $\lceil (K+1)\eta^s/(s+1) \rceil$ 个配置。
+    1. 证明把 `r_min` 设为 $r_{\mathrm{max}}\eta^{-s}$、`prefact` 设为 $(K+1)/(s+1)$ 的 `SuccessiveHalvingScheduler` 启动括段 $s$ 时，配置数量在舍入误差范围内与之相符。
+    2. 对于 $\eta = 3$、$r_{\mathrm{min}} = 1$、$r_{\mathrm{max}} = 27$，列出每个括段的起始资源、每一级上的配置数量，以及当每个试验都从头开始训练时它训练的总轮次数。关于这些总量你观察到什么？
+    3. 当一个轮次之后的排序已经能预测 27 个轮次之后的排序时，你期望哪个括段返回最好的配置？而在不能预测时又是哪个？
+5. 在相同轮次数下比较连续减半与随机搜索。取 $\eta = 3$、$r_{\mathrm{min}} = 1$、$r_{\mathrm{max}} = 9$，一轮连续减半评估 13 个试验并训练 27 个轮次，与使用 `max_epochs=9` 的三个随机搜索试验的训练量相同。
+    1. 运行一轮 `SuccessiveHalvingScheduler`，以及使用 `BasicScheduler` 和目标函数 `functools.partial(d2l.hpo_objective_lenet, max_epochs=9)` 的三个随机搜索试验。两者各用不同的随机种子重复三次，报告每种方法返回的配置在 9 个轮次后的验证误差（在三次重复上取平均）。
+    2. 连续减半在一个轮次后评估的配置中，有多大比例的误差高于 0.85（接近 0.9 的随机水平）？用这个比例解释比较的结果。对于这个模型，你会选择多大的 $r_{\mathrm{min}}$？
 
 
 :begin_tab:`pytorch`
-[Discussions](https://d2l.discourse.group/t/12094)
+[讨论区](https://d2l.discourse.group/t/12094)
 :end_tab:
 
 :begin_tab:`tensorflow`
-[Discussions](https://d2l.discourse.group/t/12094)
+[讨论区](https://d2l.discourse.group/t/12094)
 :end_tab:
 
 :begin_tab:`jax`
-[Discussions](https://d2l.discourse.group/t/12094)
+[讨论区](https://d2l.discourse.group/t/12094)
 :end_tab:
 
 <!-- slides -->
 
-::: {.slide title="Multi-Fidelity HPO"}
+::: {.slide title="多保真 HPO"}
 ::: {.cols .vc}
 ::: {.col}
-Random search wastes most of its compute on bad configs —
-training each one to convergence to find out. But you
-often *know after a few epochs* that a config is hopeless:
-the training loss curve barely moves.
+随机搜索把大部分算力浪费在糟糕的配置上——
+它把每个配置都训练到收敛才知道好坏。但你常常
+*在几个轮次之后就知道* 某个配置已无希望：
+训练损失曲线几乎不再下降。
 
-**Multi-fidelity HPO** uses cheap, low-fidelity
-evaluations (few epochs, small subset of data) to *prune*
-bad configs early, spending the saved compute on the
-promising ones.
+**多保真 HPO** 利用廉价的低保真评估
+（少量轮次、小规模数据子集）及早*剪除*
+糟糕的配置，把节省下来的算力花在
+有前途的配置上。
 :::
 
 ::: {.col .fig .big}
-![Learning curves of random configs: most diverge fast; a few rise to the top.](../img/samples_lc.svg)
+![随机配置的学习曲线：大多数很快发散；少数上升到顶端。](../img/samples_lc.svg)
 :::
 :::
 :::
 
-::: {.slide title="Successive Halving"}
+::: {.slide title="连续减半"}
 ::: {.cols .vc}
 ::: {.col}
-The classic multi-fidelity algorithm is **successive halving**. Run $N$
-configs for a small budget; keep the top $1/\eta$, run for
-$\eta\times$ longer; repeat.
+经典的多保真算法是**连续减半**。用小预算运行 $N$
+个配置；保留最好的 $1/\eta$，把预算扩大
+$\eta$ 倍继续训练；如此重复。
 :::
 
 ::: {.col .fig .big}
-![Successive halving: prune bad configs at every rung, double the budget for survivors.](../img/sh.svg)
+![连续减半：在每一级剪除糟糕的配置，为存活者加倍预算。](../img/sh.svg)
 :::
 :::
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="环境设置"}
 @sh-intro-multi-fidelity-hyperparameter-optimization
 :::
 
-::: {.slide title="Successive halving — algorithm"}
-Discretize budget into rungs $r_1 < r_2 < \ldots$. At
-rung $i$:
+::: {.slide title="连续减半 — 算法"}
+把预算离散化为各级 $r_1 < r_2 < \ldots$。在
+第 $i$ 级：
 
-1. Train all surviving configs to budget $r_i$ epochs.
-2. Sort by validation error.
-3. Keep the top $1/\eta$. Discard the rest.
+1. 把所有存活的配置训练到预算 $r_i$ 个轮次。
+2. 按验证误差排序。
+3. 保留最好的 $1/\eta$，丢弃其余。
 
-Continue to the next rung with $\eta \times$ the budget,
-$1/\eta$ the number of configs. Total compute roughly
-constant per rung.
+以 $\eta$ 倍预算、$1/\eta$ 的配置数量
+进入下一级。每级的总算力
+大致恒定。
 
-If $n_i \approx n_0/\eta^i$ and $r_i=r_0\eta^i$, then
-$n_i r_i \approx n_0 r_0$: later rungs spend the same
-budget on fewer, better configurations.
+若 $n_i \approx n_0/\eta^i$ 且 $r_i=r_0\eta^i$，则
+$n_i r_i \approx n_0 r_0$：后面的级把同样的
+预算花在更少、更好的配置上。
 :::
 
-::: {.slide title="Implementation: Rungs and Bookkeeping"}
-The constructor fixes the rung levels $r_{\min}\eta^k$ (capped at $r_{\max}$) and the per-rung records:
+::: {.slide title="实现：级与簿记"}
+构造函数确定各级 $r_{\min}\eta^k$（以 $r_{\max}$ 为上限）和每级的记录：
 
 @sh-intro-successive-halving-1
 :::
 
-::: {.slide title="Implementation: Sampling and Ranking"}
-`suggest` starts a new round with $n_0$ configs at $r_{\min}$ epochs:
+::: {.slide title="实现：采样与排序"}
+`suggest` 以 $r_{\min}$ 轮次上的 $n_0$ 个配置开始新一轮：
 
 @sh-intro-successive-halving-2
 
 . . .
 
-A helper returns the $n$ best configs observed at a rung:
+一个辅助函数返回在某一级观察到的 $n$ 个最好的配置：
 
 @sh-intro-successive-halving-4
 :::
 
-::: {.slide title="Implementation: Promoting the Survivors"}
-`update` records each result; once a rung is complete, its top $1/\eta$ move to the next rung:
+::: {.slide title="实现：晋级存活者"}
+`update` 记录每个结果；一旦某一级完成，其最好的 $1/\eta$ 晋级到下一级：
 
 @sh-intro-successive-halving-3
 :::
 
-::: {.slide title="Running it"}
+::: {.slide title="运行它"}
 @sh-intro-successive-halving-5
 
-The run evaluates 30 trials across increasing
-budgets. For lecture, keep the code visible but suppress the
-intermediate animation frames; the next slide shows the
-resulting incumbent trajectory.
+这次运行在递增的预算上评估 30 个试验。
+课堂演示时保持代码可见但关闭中间动画帧；
+下一张幻灯片展示最终的 incumbent 轨迹。
 :::
 
-::: {.slide title="Comparing to random search"}
-Successive halving uses the *same total compute* as
-random search but allocates much more of it to the good
-configs — better best-seen score after a fixed
-wall-clock budget:
+::: {.slide title="与随机搜索比较"}
+连续减半使用的*总算力*与
+随机搜索相同，但把其中大得多的份额分配给
+好的配置——在固定的
+墙钟预算下得到更好的最优得分：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -438,13 +354,13 @@ wall-clock budget:
 :::
 :::
 
-::: {.slide title="Recap"}
-- Successive halving = aggressive early stopping based on
-  partial-training scores.
-- Hyperparameter $\eta$ (typical: 3 or 4) controls how
-  aggressive the halving is.
-- Total budget per rung stays constant; survivors get
-  exponentially more compute.
-- The asynchronous variant (ASHA, next deck) generalizes
-  this to parallel workers without idle time.
+::: {.slide title="回顾"}
+- 连续减半 = 基于部分训练得分的
+  激进早停。
+- 超参数 $\eta$（典型值：3 或 4）控制
+  减半的激进程度。
+- 每级的总预算保持恒定；存活者获得
+  指数级增长的算力。
+- 异步变体（ASHA，下一讲）把这一思想
+  推广到无空闲时间的并行 worker。
 :::

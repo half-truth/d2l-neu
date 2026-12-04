@@ -4,73 +4,56 @@ tab.interact_select('pytorch')
 #required_libs("syne-tune[gpsearchers]==0.3.2")
 ```
 
-# Asynchronous Successive Halving
+# 异步逐次减半
 
 :label:`sec_sh_async`
 
-As we have seen in :numref:`sec_rs_async`, we can accelerate HPO by
-distributing the evaluation of hyperparameter configurations across either
-multiple instances or multiple CPUs / GPUs on a single instance. However,
-compared to random search, it is not straightforward to run
-successive halving (SH) asynchronously in a distributed setting. Before we can
-decide which configuration to run next, we first have to collect all
-observations at the current rung level. This requires to
-synchronize workers at each rung level. For example, for the lowest rung level
-$r_{\mathrm{min}}$, we first have to evaluate all $N = \eta^K$ configurations, before we
-can promote the $\frac{1}{\eta}$ of them to the next rung level.
+正如 :numref:`sec_rs_async` 中所见，我们可以通过把超参数配置的评估分布到多个实例或
+单个实例的多个 CPU/GPU 上来加速 HPO。然而，与随机搜索相比，在分布式环境中异步地运行
+逐次减半（successive halving，SH）并不那么直接。在决定下一个要运行哪个配置之前，我们
+首先必须收集当前 rung 层级上的所有观测结果。这就要求在每个 rung 层级上同步各个 worker。
+例如，对于最低的 rung 层级 $r_{\mathrm{min}}$，我们必须先评估完全部 $N = \eta^K$ 个配置，
+才能把其中 $\frac{1}{\eta}$ 晋升到下一个 rung 层级。
 
-In any distributed system, synchronization typically implies idle time for workers.
-First, we often observe high variations in training time across hyperparameter
-configurations. For example, assuming the number of filters per layer is a
-hyperparameter, then networks with less filters finish training faster than
-networks with more filters, which implies idle worker time due to stragglers.
-Moreover, the number of slots in a rung level is not always a multiple of the number
-of workers, in which case some workers may even sit idle for a full batch.
+在任何分布式系统中，同步通常意味着 worker 的空闲时间。首先，我们经常观察到不同超参数
+配置之间的训练时间差异很大。例如，假设每层的滤波器数量是一个超参数，那么滤波器较少的
+网络会比滤波器较多的网络更快完成训练，这意味着掉队者（straggler）会导致 worker 空闲。
+此外，一个 rung 层级的槽位数并不总是 worker 数量的整数倍，这种情况下某些 worker 甚至
+可能整整一轮都闲置。
 
-Figure :numref:`synchronous_sh` shows the scheduling of synchronous SH with $\eta=2$
-for four different trials with two workers. We start with evaluating Trial-0 and
-Trial-1 for one epoch and immediately continue with the next two trials once they
-are finished. We first have to wait until Trial-2 finishes, which takes
-substantially more time than the other trials, before we can promote the best two
-trials, i.e., Trial-0 and Trial-3 to the next rung level. This causes idle time for
-Worker-1. Then, we continue with Rung 1. Also, here Trial-3 takes longer than Trial-0,
-which leads to an additional idling time of Worker-0. Once we reach Rung-2, only
-the best trial, Trial-0, remains which occupies only one worker. To avoid that
-Worker-1 idles during that time, most implementations of SH continue already with
-the next round, and start evaluating new trials (e.g Trial-4) on the first rung.
+图 :numref:`synchronous_sh` 展示了 $\eta=2$ 时同步 SH 对四个不同试验、两个 worker 的
+调度情况。我们先是每个试验评估一个 epoch 的 Trial-0 和 Trial-1，并在它们完成后立即
+继续下两个试验。我们必须先等 Trial-2 完成——它所花的时间远多于其他试验——然后才能把
+最好的两个试验（即 Trial-0 和 Trial-3）晋升到下一个 rung 层级。这导致 Worker-1 空闲。
+接着，我们继续 Rung 1。同样在这里，Trial-3 比 Trial-0 花费更长时间，又导致 Worker-0
+产生额外的空闲时间。到达 Rung-2 后，只剩最好的试验 Trial-0，它只占用一个 worker。为了
+避免 Worker-1 在此期间闲置，大多数 SH 实现会提前进入下一轮，并在第一个 rung 上开始
+评估新试验（例如 Trial-4）。
 
-![Synchronous successive halving with two workers.](../img/sync_sh.svg)
+![两个 worker 的同步逐次减半。](../img/sync_sh.svg)
 :label:`synchronous_sh`
 
-Asynchronous successive halving (ASHA) :cite:`li-arxiv18` adapts SH to the asynchronous
-parallel scenario. The main idea of ASHA is to promote configurations to the next rung
-level as soon as we collected at least $\eta$ observations on the current rung level.
-This decision rule may lead to suboptimal promotions: configurations can be promoted to the
-next rung level, which in hindsight do not compare favourably against most others
-at the same rung level. On the other hand, we get rid of all synchronization points
-this way. In practice, such suboptimal initial promotions have only a modest impact on
-performance, not only because the ranking of hyperparameter configurations is often
-fairly consistent across rung levels, but also because rungs grow over time and
-reflect the distribution of metric values at this level better and better. If a
-worker is free, but no configuration can be promoted, we start a new configuration
-with $r = r_{\mathrm{min}}$, i.e the first rung level.
+异步逐次减半（ASHA）:cite:`li-arxiv18` 将 SH 改造为适应异步并行场景。ASHA 的核心思想
+是：一旦在当前 rung 层级上收集到至少 $\eta$ 个观测结果，就立即把配置晋升到下一个 rung
+层级。这一决策规则可能导致次优晋升：某些配置被晋升到下一层级后，事后看来并不比同一
+层级的大多数其他配置更好。另一方面，这样做我们摆脱了所有同步点。实践中，这类次优的
+初始晋升对性能只有有限的影响，这不仅因为超参数配置的排序在各 rung 层级之间往往相当
+一致，还因为 rung 随时间增长，越来越能反映该层级上度量值分布的真实情况。如果一个
+worker 空闲，但没有任何配置可晋升，我们就以 $r = r_{\mathrm{min}}$（即第一个 rung
+层级）启动一个新配置。
 
-:numref:`asha` shows the scheduling of the same configurations for ASHA. Once Trial-1
-finishes, we collect the results of two trials (i.e Trial-0 and Trial-1) and
-immediately promote the better of them (Trial-0) to the next rung level. After Trial-0
-finishes on rung 1, there are too few trials there in order to support a further
-promotion. Hence, we continue with rung 0 and evaluate Trial-3. Once Trial-3 finishes,
-Trial-2 is still pending. At this point we have 3 trials evaluated on rung 0 and one
-trial evaluated already on rung 1. Since Trial-3 performs worse than Trial-0 at rung 0,
-and $\eta=2$, we cannot promote any new trial yet, and Worker-1 starts Trial-4 from
-scratch instead. However, once Trial-2 finishes and
-scores worse than Trial-3, the latter is promoted towards rung 1. Afterwards, we
-collected 2 evaluations on rung 1, which means we can now promote Trial-0 towards
-rung 2. At the same time, Worker-1 continues with evaluating new trials (i.e.,
-Trial-5) on rung 0.
+:numref:`asha` 展示了 ASHA 对相同配置的调度。Trial-1 一完成，我们就收集两个试验的结果
+（即 Trial-0 和 Trial-1），并立即把其中较好的一个（Trial-0）晋升到下一个 rung 层级。
+Trial-0 在 rung 1 上完成后，那里的试验太少，不足以支持进一步的晋升。于是我们回到
+rung 0，评估 Trial-3。Trial-3 完成时，Trial-2 仍在运行。此时我们在 rung 0 上已评估了
+3 个试验，在 rung 1 上已评估了 1 个试验。由于 Trial-3 在 rung 0 上表现不如 Trial-0，
+且 $\eta=2$，我们还不能晋升任何新试验，于是 Worker-1 转而从零开始 Trial-4。然而，
+一旦 Trial-2 完成且得分比 Trial-3 更差，后者便被晋升到 rung 1。此后，我们在 rung 1 上
+已收集到 2 次评估，这意味着现在可以把 Trial-0 晋升到 rung 2。与此同时，Worker-1 继续
+在 rung 0 上评估新试验（即 Trial-5）。
 
 
-![Asynchronous successive halving (ASHA) with two workers.](../img/asha.svg)
+![两个 worker 的异步逐次减半（ASHA）。](../img/asha.svg)
 :label:`asha`
 
 ```{.python .input #sh-async-asynchronous-successive-halving}
@@ -127,21 +110,16 @@ logging.getLogger("syne_tune.backend.local_backend").setLevel(logging.WARNING)
 logging.getLogger("syne_tune.tuner").addFilter(_DropPerTrialNoise())
 ```
 
-## Objective Function
+## 目标函数
 
-We use *Syne Tune* with the objective function of :numref:`sec_rs_async`,
-changed in one respect: after every epoch it reports the validation loss as
-well as the validation error, and ASHA decides on the loss. At each rung,
-Syne Tune stops a trial whose metric exceeds a quantile of the values
-recorded there so far (the median at the first rung) and lets every other
-trial continue, including one whose metric equals the quantile. The error is
-a poor basis for this rule because it ties. After two epochs, a LeNet with a
-small learning rate has often not started to learn: it predicts the same
-class for every image, and since each class makes up a tenth of the
-validation set, its error is exactly 0.9. When more than half of the trials
-at the first rung share this value, the median is 0.9 as well, and none of
-them is stopped. The cross-entropy loss is continuous and does not tie, so
-the rule stops the intended fraction of the trials at every rung.
+我们使用 *Syne Tune*，目标函数来自 :numref:`sec_rs_async`，只改了一处：每个 epoch 结束
+后它同时报告验证损失和验证误差，而 ASHA 依据损失来决策。在每个 rung 上，Syne Tune 会
+停止其度量值超过该处目前已记录值的某个分位数（第一个 rung 上是中位数）的试验，并让
+其他所有试验继续，包括度量值恰好等于分位数的那个试验。误差不适合作为这条规则的依据，
+因为它存在并列。两个 epoch 之后，学习率较小的 LeNet 往往尚未开始学习：它对每张图像都
+预测同一个类别，而由于每个类别占验证集的十分之一，其误差恰好是 0.9。当第一个 rung 上
+超过一半的试验都取这个值时，中位数也是 0.9，于是它们一个都不会被停止。交叉熵损失是
+连续的，不会并列，因此这条规则会在每个 rung 上停掉预期比例的试验。
 
 ```{.python .input #sh-async-objective-function-1  n=54}
 def hpo_objective_lenet_synetune(learning_rate, batch_size, max_epochs):
@@ -164,7 +142,7 @@ def hpo_objective_lenet_synetune(learning_rate, batch_size, max_epochs):
                validation_error=1 - metrics['acc'])
 ```
 
-We will also use the same configuration space as before:
+我们还将使用与之前相同的配置空间：
 
 ```{.python .input #sh-async-objective-function-2  n=55}
 min_number_of_epochs = 2
@@ -182,11 +160,10 @@ initial_config = {
 }
 ```
 
-## Asynchronous Scheduler
+## 异步调度器
 
-First, we define the number of workers that evaluate trials concurrently. We
-also need to specify how long we want to run random search, by defining an
-upper limit on the total wall-clock time.
+首先，我们定义并发评估试验的 worker 数量。我们还需要通过设定总墙钟时间的上限，来指定
+随机搜索要运行多久。
 
 ```{.python .input #sh-async-asynchronous-scheduler-1  n=56}
 # Each LeNet trial fits in well under 7 GB of GPU memory, so we can pack
@@ -204,8 +181,7 @@ n_workers = sum(
 max_wallclock_time = 15 * 60  # 15 minutes
 ```
 
-The code for running ASHA is a simple variation of what we did for asynchronous
-random search.
+运行 ASHA 的代码只是异步随机搜索所用代码的一个简单变体。
 
 ```{.python .input #sh-async-asynchronous-scheduler-2  n=56}
 mode = "min"
@@ -224,11 +200,10 @@ scheduler = ASHA(
 )
 ```
 
-Here, `metric` and `resource_attr` specify the key names used with the `report`
-callback, and `max_resource_attr` denotes which input to the objective function
-corresponds to $r_{\mathrm{max}}$. Moreover, `grace_period` provides $r_{\mathrm{min}}$, and
-`reduction_factor` is $\eta$. We can run Syne Tune as before (this will
-take about 15 minutes):
+这里，`metric` 和 `resource_attr` 指定与 `report` 回调一起使用的键名，而
+`max_resource_attr` 表示目标函数的哪个输入对应 $r_{\mathrm{max}}$。此外，`grace_period`
+给出 $r_{\mathrm{min}}$，`reduction_factor` 则是 $\eta$。我们可以像之前一样运行
+Syne Tune（这大约需要 15 分钟）：
 
 ```{.python .input #sh-async-asynchronous-scheduler-3  n=57}
 trial_backend = PythonBackend(
@@ -247,16 +222,12 @@ tuner = Tuner(
 tuner.run()
 ```
 
-Note that we are running a variant of ASHA where underperforming trials are
-stopped early. This is different to our implementation in
-:numref:`sec_mf_hpo_sh`, where each training job is started with a fixed
-`max_epochs`. In the latter case, a well-performing trial which reaches the
-full 10 epochs, first needs to train 1, then 2, then 4, then 8 epochs, each
-time starting from scratch. This type of pause-and-resume scheduling can be
-implemented efficiently by checkpointing the training state after each epoch,
-but we avoid this extra complexity here. After the experiment has finished,
-we can retrieve the results and plot the best validation loss found so far
-against wall-clock time.
+注意，我们运行的是 ASHA 的一个变体，其中表现不佳的试验会被提前停止。这与我们在
+:numref:`sec_mf_hpo_sh` 中的实现不同：在那里，每个训练任务都以固定的 `max_epochs`
+启动。在后一种情形下，一个表现良好、最终要跑满 10 个 epoch 的试验，需要先训练 1 个、
+再训练 2 个、再 4 个、再 8 个 epoch，每次都从头开始。这种“暂停—恢复”式调度可以通过
+在每个 epoch 后保存训练状态的检查点来高效实现，但我们在这里避免这种额外的复杂性。
+实验结束后，我们可以取回结果，并把迄今为止找到的最佳验证损失随墙钟时间绘成曲线。
 
 ```{.python .input #sh-async-asynchronous-scheduler-4  n=59}
 d2l.set_figsize()
@@ -264,15 +235,14 @@ e = load_experiment(tuner.name)
 e.plot()
 ```
 
-## Visualize the Optimization Process
+## 可视化优化过程
 
-Once more, we visualize the learning curves of every trial, in terms of the validation error (each color in the plot represents a trial). Compare this to
-asynchronous random search in :numref:`sec_rs_async`. As we have seen for
-successive halving in :numref:`sec_mf_hpo`, many of the trials are stopped
-early, at or shortly after a rung level ($r_{\mathrm{min}}$, $\eta r_{\mathrm{min}}$, $\ldots$). However, trials do not stop
-at the same point, because they require different amount of time per epoch. If
-we ran standard successive halving instead of ASHA, we would need to synchronize
-our workers, before we can promote configurations to the next rung level.
+我们再次把每个试验的学习曲线（以验证误差计）可视化（图中每种颜色代表一个试验）。
+将其与 :numref:`sec_rs_async` 中的异步随机搜索作比较。正如在 :numref:`sec_mf_hpo` 中
+针对逐次减半所见，许多试验都被提前停止，停在一个 rung 层级处或其后不久
+（$r_{\mathrm{min}}$、$\eta r_{\mathrm{min}}$、$\ldots$）。然而，各试验并不会停在同一
+位置，因为它们每个 epoch 所需的时间不同。如果我们运行的是标准逐次减半而非 ASHA，
+就需要先同步各个 worker，才能把配置晋升到下一个 rung 层级。
 
 ```{.python .input #sh-async-visualize-the-optimization-process  n=60}
 d2l.set_figsize([6, 2.5])
@@ -288,36 +258,33 @@ d2l.plt.xlabel("wall-clock time")
 d2l.plt.ylabel("validation error")
 ```
 
-## Summary
+## 小结
 
-Compared to random search, successive halving is not quite as trivial to run in
-an asynchronous distributed setting. To avoid synchronization points, we promote
-configurations as quickly as possible to the next rung level, even if this means
-promoting some wrong ones. In practice, this usually does not hurt much, and the
-gains of asynchronous versus synchronous scheduling are usually much higher
-than the loss of the suboptimal decision making.
+与随机搜索相比，逐次减半在异步分布式环境中运行起来并不那么简单。为了避免同步点，
+我们尽可能快地把配置晋升到下一个 rung 层级，即使这意味着会晋升一些错误的配置。实践中
+这通常无伤大雅，而且异步调度相对同步调度的收益通常远高于次优决策带来的损失。
 
-## Exercises
+## 练习
 
-1. One round of synchronous successive halving with $N = \eta^K$ configurations and $r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$ trains for $(K+1)r_{\mathrm{max}}$ epochs when every promoted trial restarts from scratch, as in :numref:`sec_mf_hpo_sh`.
-    1. Show that the round trains for $r_{\mathrm{max}}(1 + K(1 - 1/\eta))$ epochs if promoted trials resume from a checkpoint instead, and that restarting costs at most a factor $\eta/(\eta - 1)$ more.
-    2. In the stopping variant that the code in this section runs, every trial starts with `max_epochs` equal to $r_{\mathrm{max}}$, and at rung $r_j$ Syne Tune lets the best fraction $r_j/r_{j+1}$ of the trials continue, where $r_{j+1}$ is the next rung level or $r_{\mathrm{max}}$. Assume that exactly these fractions continue. Show that a fraction $r_{\mathrm{min}}/r_j$ of all trials reaches $r_j$, and compute the expected number of epochs per trial for the rung levels 2, 4 and 8 and $r_{\mathrm{max}} = 10$.
-    3. How many times as many trials should ASHA then start in 15 minutes as asynchronous random search in :numref:`sec_rs_async`, which trains every trial for 10 epochs? Compare with the numbers of trials in the two runs, and name a cost that the count of epochs leaves out.
-2. In the promotion variant of ASHA described at the start of this section, a trial at a rung is promoted once it is among the best $\lfloor m/\eta \rfloor$ of the $m$ results at that rung and has not been promoted before. Let $r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$.
-    1. Show that at least $\eta^K$ trials must finish at rung $r_{\mathrm{min}}$ before any trial reaches $r_{\mathrm{max}}$, as in synchronous successive halving.
-    2. In the stopping variant that the code runs, the first trial to reach a rung always continues, since a single recorded value does not determine a cutoff. How many trials must finish at $r_{\mathrm{min}}$ before the first trial can reach $r_{\mathrm{max}}$?
-    3. What do the two answers imply for the incumbent trajectory early in a run?
-3. Asynchronous decisions are based on the results that have arrived so far. Assume that the metric values of the trials at a rung are independent draws from a continuous distribution, as the validation losses are, and arrive in random order.
-    1. In the promotion variant, the first promotion from a rung promotes the best of the first $\eta$ results. Show that, for a large rung, this trial belongs to the best fraction $1/\eta$ of all trials at the rung with probability $1-(1-1/\eta)^\eta$. Evaluate this probability for $\eta = 2, 3, 4$ and find its limit as $\eta \to \infty$.
-    2. In the stopping variant, the $k$-th trial to reach rung $r_j$ continues if its validation loss is at most `np.quantile(values, q)`, where `values` holds the $k$ losses recorded at the rung so far, its own included, and $q = r_j/r_{j+1}$. Show that it continues with probability $(\lfloor (k-1)q \rfloor + 1)/k$, and evaluate this for $q = 1/2$ and $k = 1, \ldots, 5$. Which trials of a run benefit from this?
-    3. From `e.results`, compute for each of the rung levels 2, 4 and 8 the fraction of the trials that reached the rung and were not stopped there, leaving out trials that were still running when the time limit was reached. Count a trial as stopped at rung $r_j$ if its last reported epoch lies between $r_j$ and the next rung level, since a stop decision can arrive an epoch late. Compare the fractions with $r_j/r_{j+1}$.
-4. The text argues that the early decisions of ASHA do little harm because the ranking of configurations is often consistent across rung levels. Test this claim with the learning curves of asynchronous random search in :numref:`sec_rs_async`, where every trial was trained for 10 epochs and reported its validation error after every epoch. Load these results with `load_experiment` and the name of that tuning run.
-    1. For the trials that completed 10 epochs, compute the Spearman rank correlation (`scipy.stats.spearmanr`) between the errors after 2 and after 10 epochs, and between the errors after 4 and after 10 epochs.
-    2. Replay these trials, in the order in which they reached each rung, through the stopping rule of this section's run, applied to the validation error, the only metric that run recorded: rung levels 2, 4 and 8, continuation fractions $1/2$, $1/2$ and $4/5$, the first trial at a rung always continues, and a trial whose error equals the cutoff continues. Ignore that stopping a trial would have changed the timing of later trials. How many of the trials whose error after 10 epochs lies within 0.02 of the best would have been stopped, and at which rungs?
-    3. Repeat the replay with `grace_period=4`, which gives the rung levels 4 and 8 with continuation fractions $1/2$ and $4/5$. Report the number of epochs that each replay trains and whether the best trial survives.
-5. Implement the promotion variant of ASHA in the API of :numref:`sec_api_hpo`, as a subclass `ASHAScheduler` of `d2l.HPOScheduler` with the arguments `searcher`, `eta`, `r_min` and `r_max` and the rung levels of `d2l.SuccessiveHalvingScheduler`. Its `update` records each result at its rung. Its `suggest` scans the rungs from the top down and returns the first configuration that is among the best $\lfloor m/\eta \rfloor$ of the $m$ results at its rung and has not been promoted yet, with `max_epochs` set to the next rung level. If there is no such configuration, it returns a new one at $r_{\mathrm{min}}$.
-    1. Test the scheduler with `d2l.HPOTuner`, `d2l.RandomSearcher` and the configuration space of :numref:`sec_mf_hpo_sh`, on a synthetic objective that returns at once: an error that depends on `learning_rate`, decreases with `max_epochs`, and carries a little noise.
-    2. Run `ASHAScheduler` and `d2l.SuccessiveHalvingScheduler` for 60 trials each on this objective, with $r_{\mathrm{min}} = 2$, $\eta = 2$ and $r_{\mathrm{max}} = 10$. Report the number of trials that each scheduler evaluates at every rung, the trial at which each first evaluates a configuration at $r_{\mathrm{max}}$, and the noise-free error of the best configuration that each evaluates at $r_{\mathrm{max}}$.
+1. 一轮具有 $N = \eta^K$ 个配置、$r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$ 的同步逐次减半，在每个被晋升的试验都从头重启的情况下，训练 $(K+1)r_{\mathrm{max}}$ 个 epoch，如 :numref:`sec_mf_hpo_sh` 所述。
+    1. 证明：若被晋升的试验改为从检查点恢复，则这一轮训练 $r_{\mathrm{max}}(1 + K(1 - 1/\eta))$ 个 epoch，且重启最多多花费 $\eta/(\eta - 1)$ 倍。
+    2. 在本节代码运行的停止式变体中，每个试验都以 `max_epochs` 等于 $r_{\mathrm{max}}$ 启动，在 rung $r_j$ 处 Syne Tune 让占比 $r_j/r_{j+1}$ 的最好的那些试验继续，其中 $r_{j+1}$ 是下一个 rung 层级或 $r_{\mathrm{max}}$。假设恰好按这些比例继续。证明全部试验中有 $r_{\mathrm{min}}/r_j$ 的比例到达 $r_j$，并对 rung 层级 2、4、8 以及 $r_{\mathrm{max}} = 10$ 计算每个试验的期望 epoch 数。
+    3. 那么 ASHA 在 15 分钟内应该启动多少倍于 :numref:`sec_rs_async` 中异步随机搜索的试验数量？后者对每个试验训练 10 个 epoch。请与两次运行中的试验数量作比较，并指出一个被 epoch 计数所遗漏的成本。
+2. 在本节开头描述的晋升式 ASHA 中，某 rung 上的试验一旦位于该 rung $m$ 个结果中最好的 $\lfloor m/\eta \rfloor$ 之列且此前未被晋升过，便被晋升。令 $r_{\mathrm{max}} = r_{\mathrm{min}}\eta^K$。
+    1. 证明：与同步逐次减半一样，在任何试验到达 $r_{\mathrm{max}}$ 之前，至少必须有 $\eta^K$ 个试验在 rung $r_{\mathrm{min}}$ 上完成。
+    2. 在代码所运行的停止式变体中，第一个到达某 rung 的试验总是继续，因为单个已记录的值无法确定截断线。在第一个试验能到达 $r_{\mathrm{max}}$ 之前，必须有多少个试验在 $r_{\mathrm{min}}$ 上完成？
+    3. 这两个答案对运行早期的最优轨迹（incumbent trajectory）意味着什么？
+3. 异步决策基于到目前为止已到达的结果。假设某个 rung 上各试验的度量值是来自一个连续分布的独立抽样（正如验证损失那样），并以随机顺序到达。
+    1. 在晋升式变体中，从某 rung 的第一次晋升会把前 $\eta$ 个结果中最好的那个晋升。证明：对于足够大的 rung，该试验以概率 $1-(1-1/\eta)^\eta$ 属于该 rung 上全部试验中最好的 $1/\eta$ 比例。对 $\eta = 2, 3, 4$ 求出该概率的值，并求 $\eta \to \infty$ 时的极限。
+    2. 在停止式变体中，第 $k$ 个到达 rung $r_j$ 的试验，若其验证损失至多为 `np.quantile(values, q)` 则继续，其中 `values` 保存该 rung 到此为止记录的 $k$ 个损失（含其自身），且 $q = r_j/r_{j+1}$。证明它以概率 $(\lfloor (k-1)q \rfloor + 1)/k$ 继续，并对 $q = 1/2$、$k = 1, \ldots, 5$ 求值。一轮中的哪些试验会从中受益？
+    3. 由 `e.results` 出发，对 rung 层级 2、4、8 分别计算到达该 rung 且未在此处被停止的试验比例，略去在时间上限到达时仍在运行的试验。若某试验最后一次报告的 epoch 位于 $r_j$ 与下一个 rung 层级之间，则把它计作在 rung $r_j$ 处被停止，因为停止决策可能晚一个 epoch 才到达。将这些比例与 $r_j/r_{j+1}$ 作比较。
+4. 正文认为 ASHA 的早期决策危害不大，因为配置的排序在各 rung 层级之间往往一致。请用 :numref:`sec_rs_async` 中异步随机搜索的学习曲线检验这一论断，其中每个试验都训练了 10 个 epoch 并在每个 epoch 后报告其验证误差。用 `load_experiment` 和那次调优运行的名称加载这些结果。
+    1. 对于完成了 10 个 epoch 的试验，计算 2 epoch 后与 10 epoch 后的误差之间、以及 4 epoch 后与 10 epoch 后的误差之间的 Spearman 秩相关（`scipy.stats.spearmanr`）。
+    2. 按各试验到达每个 rung 的顺序，将它们回放到本节那次运行所用的停止规则中，应用于验证误差——该运行记录的唯一度量：rung 层级 2、4、8，继续比例 $1/2$、$1/2$ 和 $4/5$，某 rung 上的第一个试验总是继续，且误差恰好等于截断线的试验继续。忽略“停止某试验本会改变后续试验的时序”这一点。在 10 epoch 后误差落在最佳值 0.02 之内的试验中，有多少会被停止？分别在哪些 rung 上？
+    3. 用 `grace_period=4` 重复该回放，这给出 rung 层级 4 和 8，继续比例为 $1/2$ 和 $4/5$。报告每次回放训练的 epoch 数，以及最佳试验是否存活。
+5. 在 :numref:`sec_api_hpo` 的 API 中实现晋升式 ASHA，作为 `d2l.HPOScheduler` 的子类 `ASHAScheduler`，参数为 `searcher`、`eta`、`r_min` 和 `r_max`，rung 层级与 `d2l.SuccessiveHalvingScheduler` 相同。其 `update` 把每个结果记录在相应的 rung 上。其 `suggest` 自顶向下扫描各 rung，返回第一个位于其 rung 上 $m$ 个结果中最好的 $\lfloor m/\eta \rfloor$ 之列且尚未被晋升过的配置，并把 `max_epochs` 设为下一个 rung 层级。若不存在这样的配置，则在 $r_{\mathrm{min}}$ 处返回一个新配置。
+    1. 用 `d2l.HPOTuner`、`d2l.RandomSearcher` 和 :numref:`sec_mf_hpo_sh` 的配置空间，在一个立即返回的合成目标上测试该调度器：目标返回一个依赖于 `learning_rate`、随 `max_epochs` 递减、并带有一点噪声的误差。
+    2. 在该目标上分别运行 `ASHAScheduler` 和 `d2l.SuccessiveHalvingScheduler` 各 60 个试验，取 $r_{\mathrm{min}} = 2$、$\eta = 2$、$r_{\mathrm{max}} = 10$。报告每个调度器在各 rung 上评估的试验数量、每个调度器首次在 $r_{\mathrm{max}}$ 上评估配置时的试验序号，以及各自在 $r_{\mathrm{max}}$ 上评估的最佳配置的无噪声误差。
 
 
 :begin_tab:`pytorch`
@@ -327,82 +294,73 @@ than the loss of the suboptimal decision making.
 <!-- slides -->
 
 ::: {.slide title="Asynchronous Successive Halving"}
-Synchronous successive halving has a problem: at each
-rung, you wait for *all* surviving configs to finish
-before promoting. With multiple workers, fast configs
-finish first and idle waiting for stragglers.
+同步逐次减半有一个问题：在每个 rung 上，你必须等*所有*存活的配置
+完成才能晋升。有多个 worker 时，快的配置先完成，只能闲置等待
+掉队者。
 
-![Synchronous SH: workers idle while waiting for slow trials at the rung boundary.](../img/sync_sh.svg){width=72%}
+![同步 SH：worker 在 rung 边界处等待慢试验时闲置。](../img/sync_sh.svg){width=72%}
 :::
 
 ::: {.slide title="ASHA: Promote Without Waiting"}
-**ASHA** (Asynchronous Successive Halving) fixes this:
-promote configs to the next rung the moment they qualify,
-without waiting for the rest of the cohort. Workers
-always have something to do.
+**ASHA**（Asynchronous Successive Halving）解决了这一问题：
+配置一旦达标就立即晋升到下一个 rung，无需等待同批其余配置。
+worker 总有事情可做。
 
-![ASHA: free worker, qualified config, instant promotion.](../img/asha.svg){width=72%}
+![ASHA：空闲 worker、达标配置、立即晋升。](../img/asha.svg){width=72%}
 
-State-of-the-art-grade HPO performance, with one
-parallelism mechanism that handles both early stopping
-and parallel dispatch.
+一流水准的 HPO 性能，且只用一种并行机制就同时处理了
+早停与并行分发。
 :::
 
 ::: {.slide title="ASHA Setup"}
-Import Syne Tune's ASHA scheduler and reuse the same objective
-family as the random-search deck. The only new idea is that
-`max_epochs` becomes the resource budget:
+导入 Syne Tune 的 ASHA 调度器，并复用随机搜索一节中同一套目标
+函数。唯一的新想法是让 `max_epochs` 成为资源预算：
 
 @sh-async-asynchronous-successive-halving
 :::
 
 ::: {.slide title="Objective with Epochs as Budget"}
-The objective reports validation loss and error after every epoch,
-so the scheduler can stop, continue, or promote a trial without
-waiting for full training. ASHA ranks by the loss: an untrained
-LeNet predicts one class (error exactly 0.9), and when most trials
-tie there, the median cutoff stops none of them.
+目标函数在每个 epoch 后报告验证损失和误差，使调度器无需等待完整
+训练即可停止、继续或晋升某个试验。ASHA 按损失排序：未训练的
+LeNet 只预测一个类别（误差恰好为 0.9），而当多数试验在该处并列时，
+中位数截断线一个也停不掉。
 
 @sh-async-objective-function-1
 :::
 
 ::: {.slide title="ASHA Configuration"}
-Rung budgets grow geometrically:
+rung 预算按几何级数增长：
 
 $$r_i = r_{\min}\eta^i,\quad r_i \le r_{\max}.$$
 
-With $\eta=2$, roughly half the trials advance at each rung and
-survivors receive twice as much training budget:
+在 $\eta=2$ 下，约一半试验在每个 rung 晋级，存活者获得
+两倍的训练预算：
 
 @sh-async-objective-function-2
 :::
 
 ::: {.slide title="ASHA scheduler"}
-Per-rung "halving books": each book holds the configs
-that have completed up to budget $r_i$. When a worker
-frees up, look across all rungs for any config that
-qualifies for promotion (top $1/\eta$ at its rung); if
-none, sample a fresh config:
+按 rung 的“减半账本”：每本账保存已完成至多预算 $r_i$ 的配置。
+当某个 worker 空闲时，跨所有 rung 查找是否有配置达到晋升条件
+（位于其 rung 的前 $1/\eta$）；若没有，则采样新配置：
 
-Promotion rule: after at least $\eta$ trials are observed at
-rung $i$, promote a config only if it is in the best
-$\lfloor n_i/\eta \rfloor$ scores at that rung.
+晋升规则：在 rung $i$ 上观测到至少 $\eta$ 个试验后，仅当某配置
+位于该 rung 最好的 $\lfloor n_i/\eta \rfloor$ 个得分之中时才晋升它。
 
 @sh-async-asynchronous-scheduler-1
 :::
 
 ::: {.slide title="Configuring the ASHA scheduler"}
-Syne Tune's `ASHA` ranks trials by validation loss, starts every
-trial at `grace_period` epochs and promotes the top $1/\eta$:
+Syne Tune 的 `ASHA` 按验证损失对试验排序，让每个试验都从
+`grace_period` 个 epoch 起步，并晋升前 $1/\eta$：
 
 @sh-async-asynchronous-scheduler-2
 :::
 
 ::: {.slide title="ASHA scheduler (cont.)"}
-The tuner launch is intentionally omitted from the lecture
-slide: its console output is backend bookkeeping, not a
-conceptual step. The relevant result is the incumbent curve
-loaded from the completed experiment.
+tuner 的启动代码有意从讲义幻灯片中省去：其控制台输出属于后端
+簿记细节，而非概念性步骤。相关的结果是加载自已完结实验的最优
+轨迹曲线。
 
 @sh-async-asynchronous-scheduler-4
 :::
@@ -416,10 +374,8 @@ loaded from the completed experiment.
 :::
 
 ::: {.slide title="Recap"}
-- ASHA = SH with no rung-boundary wait — promote
-  qualified configs as soon as they qualify.
-- Workers are always busy; throughput scales much closer
-  to linearly with the number of workers.
-- Practical default for large-scale HPO. SyneTune /
-  Ray Tune both ship ASHA out of the box.
+- ASHA = 无 rung 边界等待的 SH——配置一旦达标立即晋升。
+- worker 始终忙碌；吞吐量随 worker 数量的扩展接近线性。
+- 大规模 HPO 的实用默认选择。SyneTune / Ray Tune 均开箱即带
+  ASHA。
 :::

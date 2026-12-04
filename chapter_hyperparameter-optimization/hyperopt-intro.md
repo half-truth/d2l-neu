@@ -3,69 +3,28 @@
 tab.interact_select('pytorch', 'tensorflow', 'jax')
 ```
 
-# What Is Hyperparameter Optimization?
+# 什么是超参数优化？
 :label:`sec_what_is_hpo`
 
-As we have seen in the previous chapters, deep neural networks come with a
-large number of parameters or weights that are learned during training. On
-top of these, every neural network has additional *hyperparameters* that need
-to be configured by the user. For example, to ensure that stochastic gradient
-descent converges to a local optimum of the training loss
-(see :numref:`chap_optimization`), we have to adjust the learning rate and batch
-size. To avoid overfitting on the training dataset,
-we might have to set regularization parameters, such as weight decay
-(see :numref:`sec_weight_decay`) or dropout (see :numref:`sec_dropout`). We can
-define the capacity and inductive bias of the model by setting the number of
-layers and number of units or filters per layer (i.e., the effective number
-of weights).
+在前面的章节中我们已经看到，深度神经网络带有大量需要在训练过程中学习的参数或权重。除此之外，每个神经网络还有额外的*超参数*需要用户来配置。例如，为了确保随机梯度下降收敛到训练损失的一个局部最优（见 :numref:`chap_optimization`），我们必须调整学习率和批量大小。为了避免在训练数据集上过拟合，我们可能需要设置正则化参数，比如权重衰减（weight decay，见 :numref:`sec_weight_decay`）或暂退法（dropout，见 :numref:`sec_dropout`）。我们可以通过设置层数以及每层的单元数或过滤器数（即有效权重数）来定义模型的容量与归纳偏置。
 
-Unfortunately, we cannot simply adjust these hyperparameters by minimizing the
-training loss, because this would lead to overfitting on the training data. For
-example, setting regularization parameters, such as dropout or weight decay
-to zero leads to a small training loss, but might hurt the generalization
-performance.
+遗憾的是，我们不能简单地通过最小化训练损失来调整这些超参数，因为这会导致在训练数据上过拟合。例如，把 dropout 或权重衰减这样的正则化参数设为零会带来较小的训练损失，但可能损害泛化性能。
 
-![Typical workflow in machine learning that consists of training the model multiple times with different hyperparameters.](../img/ml_workflow.svg)
+![典型的机器学习工作流：用不同的超参数多次训练模型。](../img/ml_workflow.svg)
 :label:`ml_workflow`
 
-Without a different form of automation, hyperparameters have to be set manually
-in a trial-and-error fashion, in what amounts to a time-consuming and difficult
-part of machine learning workflows. For example, consider training
-a ResNet (see :numref:`sec_resnet`) on CIFAR-10, which requires more than 2 hours
-on an Amazon Elastic Cloud Compute (EC2) `g4dn.xlarge` instance. Even just
-trying ten hyperparameter configurations in sequence would already take us
-roughly one day. To make matters worse, hyperparameters are usually not directly
-transferable across architectures and datasets
-:cite:`feurer-arxiv22,wistuba-ml18,bardenet-icml13a`, and need to be re-optimized
-for every new task. Also, for most hyperparameters, there are no rules of thumb,
-and expert knowledge is required to find sensible values.
+如果没有其他形式的自动化，超参数就只能以试错的方式手动设定，这构成了机器学习工作流中耗时且困难的一部分。例如，考虑在 CIFAR-10 上训练一个 ResNet（见 :numref:`sec_resnet`），这在 Amazon Elastic Cloud Compute (EC2) 的 `g4dn.xlarge` 实例上需要两个多小时。哪怕只是依次尝试十种超参数配置，也要花费大约一天的时间。更糟的是，超参数通常无法在不同架构和数据集之间直接迁移 :cite:`feurer-arxiv22,wistuba-ml18,bardenet-icml13a`，需要针对每个新任务重新优化。此外，对大多数超参数而言并不存在经验法则，要找到合理的取值需要专家知识。
 
-*Hyperparameter optimization (HPO)* algorithms are designed to tackle this
-problem in a principled and automated fashion :cite:`feurer-automlbook18a`, by
-framing it as a global optimization problem. The default objective is the error
-on a hold-out validation dataset, but could in principle be any other business
-metric. It can be combined with or constrained by secondary objectives, such as
-training time, inference time, or model complexity. 
+*超参数优化（hyperparameter optimization，HPO）*算法旨在以有原则的自动化方式解决这一问题 :cite:`feurer-automlbook18a`，它把这个问题表述为一个全局优化问题。默认的目标是留出验证集上的误差，但原则上也可以是任何其他业务指标。它可以与次要目标（如训练时间、推理时间或模型复杂度）相结合，或受其约束。
 
-Recently, hyperparameter optimization has been extended to *neural architecture
-search (NAS)* :cite:`elsken-arxiv18a,wistuba-arxiv19`, where the goal is to find
-entirely new neural network architectures. Compared to classical HPO, NAS is even
-more expensive in terms of computation and requires additional efforts to remain
-feasible in practice. Both HPO and NAS can be considered as sub-fields of 
-AutoML :cite:`hutter-book19a`, which aims to automate the entire ML pipeline.
+最近，超参数优化被扩展为*神经架构搜索（neural architecture search，NAS）* :cite:`elsken-arxiv18a,wistuba-arxiv19`，其目标是发现全新的神经网络架构。与经典 HPO 相比，NAS 的计算开销更大，需要额外的努力才能在实践中保持可行。HPO 和 NAS 都可以视为 AutoML :cite:`hutter-book19a` 的子领域，后者旨在自动化整个机器学习流水线。
 
-In this section we will introduce HPO and show how we can automatically find
-the best hyperparameters of the logistic regression example introduced in
-:numref:`sec_softmax_concise`.
+在本节中，我们将介绍 HPO，并展示如何自动找到 :numref:`sec_softmax_concise` 中介绍的逻辑回归示例的最优超参数。
 
-## The Optimization Problem
+## 优化问题
 :label:`sec_definition_hpo`
 
-We will start with a simple toy problem: searching for the learning rate of the
-multi-class logistic regression model `SoftmaxRegression` from
-:numref:`sec_softmax_concise` to minimize the validation error on the Fashion
-MNIST dataset. While other hyperparameters like batch size or number of epochs
-are also worth tuning, we focus on learning rate alone for simplicity.
+我们从一个简单的玩具问题开始：搜索 :numref:`sec_softmax_concise` 中多类逻辑回归模型 `SoftmaxRegression` 的学习率，使其在 Fashion MNIST 数据集上的验证误差最小。虽然批量大小或训练轮数等其他超参数也值得调节，但为了简单起见，我们只关注学习率。
 
 ```{.python .input #hyperopt-intro-the-optimization-problem}
 %%tab pytorch
@@ -101,41 +60,19 @@ from d2l import jax as d2l
 from scipy import stats
 ```
 
-Before we can run HPO, we first need to define two ingredients: the objective
-function and the configuration space.
+在运行 HPO 之前，我们首先需要定义两个要素：目标函数和配置空间。
 
-### The Objective Function
+### 目标函数
 
-The performance of a learning algorithm can be seen as a function
-$f: \mathcal{X} \rightarrow \mathbb{R}$ that maps from the hyperparameter space
-$\mathbf{x} \in \mathcal{X}$ to the validation loss. For every evaluation of
-$f(\mathbf{x})$, we have to train and validate our machine learning model, which
-can be time and compute intensive in the case of deep neural networks trained on
-large datasets. Given our criterion $f(\mathbf{x})$ our goal is to find
-$\mathbf{x}_{\star} \in \mathrm{argmin}_{\mathbf{x} \in \mathcal{X}} f(\mathbf{x})$. 
+学习算法的性能可以看作一个函数 $f: \mathcal{X} \rightarrow \mathbb{R}$，它把超参数空间 $\mathbf{x} \in \mathcal{X}$ 映射到验证损失。每评估一次 $f(\mathbf{x})$，我们都要训练并验证一次机器学习模型，对于在大型数据集上训练的深度神经网络来说，这可能非常耗费时间和算力。给定准则 $f(\mathbf{x})$，我们的目标是找到 $\mathbf{x}_{\star} \in \mathrm{argmin}_{\mathbf{x} \in \mathcal{X}} f(\mathbf{x})$。
 
-There is no simple way to compute gradients of $f$ with respect to $\mathbf{x}$,
-because it would require propagating the gradient through the entire training
-process. While there is recent work :cite:`maclaurin-icml15,franceschi-icml17a`
-to drive HPO by approximate "hypergradients", none of the existing approaches
-are competitive with the state-of-the-art yet, and we will not discuss them
-here. Furthermore, the computational burden of evaluating $f$ requires HPO
-algorithms to approach the global optimum with as few samples as possible.
+没有简单的方法可以计算 $f$ 关于 $\mathbf{x}$ 的梯度，因为这需要把梯度传播穿过整个训练过程。虽然最近有一些工作 :cite:`maclaurin-icml15,franceschi-icml17a` 尝试用近似的“超梯度”来驱动 HPO，但现有方法都还无法与最先进的方法竞争，这里我们不再讨论。此外，评估 $f$ 的计算开销要求 HPO 算法用尽可能少的样本逼近全局最优。
 
-The training of neural networks is stochastic (e.g., weights are randomly
-initialized, mini-batches are randomly sampled), so that our observations will
-be noisy: $y \sim f(\mathbf{x}) + \epsilon$, where we usually assume that the
-$\epsilon \sim \mathcal{N}(0, \sigma^2)$ observation noise is Gaussian distributed.
+神经网络的训练是随机的（例如，权重被随机初始化，小批量被随机采样），因此我们的观测带有噪声：$y \sim f(\mathbf{x}) + \epsilon$，其中我们通常假设观测噪声 $\epsilon \sim \mathcal{N}(0, \sigma^2)$服从高斯分布。
 
-Faced with all these challenges, we usually try to identify a small set of well
-performing hyperparameter configurations quickly, instead of hitting the global
-optima exactly. However, due to large computational demands of most neural
-network models, even this can take days or weeks of compute. We will explore
-in :numref:`sec_mf_hpo` how we can speed-up the optimization process by either
-distributing the search or using cheaper-to-evaluate approximations of the
-objective function.
+面对所有这些挑战，我们通常力求快速找出一小组表现良好的超参数配置，而不是精确命中全局最优。然而，由于大多数神经网络模型的计算需求巨大，即便如此也可能需要数天或数周的计算。我们将在 :numref:`sec_mf_hpo` 中探讨如何通过分布式搜索或使用评估代价更低的目标函数近似来加速优化过程。
 
-We begin with a method for computing the validation error of a model.
+我们从计算模型验证误差的方法开始。
 
 ```{.python .input #hyperopt-intro-the-objective-function-1  n=8}
 %%tab pytorch, tensorflow, jax
@@ -144,9 +81,7 @@ class HPOTrainer(d2l.Trainer):  #@save
         return 1 - self.validate()['acc']
 ```
 
-We optimize validation error with respect to the hyperparameter configuration
-`config`, consisting of the `learning_rate`. For each evaluation, we train our
-model for `max_epochs` epochs, then compute and return its validation error:
+我们针对超参数配置 `config`（由 `learning_rate` 组成）优化验证误差。每次评估时，我们把模型训练 `max_epochs` 个轮次，然后计算并返回其验证误差：
 
 ```{.python .input #hyperopt-intro-the-objective-function-2  n=5}
 %%tab pytorch
@@ -181,72 +116,44 @@ def hpo_objective_softmax_classification(config, max_epochs=8):
     return float(trainer.validation_error())
 ```
 
-### The Configuration Space
+### 配置空间
 :label:`sec_intro_config_spaces`
 
-Along with the objective function $f(\mathbf{x})$, we also need to define the
-feasible set $\mathbf{x} \in \mathcal{X}$ to optimize over, known as
-*configuration space* or *search space*. For our logistic regression example,
-we will use:
+除了目标函数 $f(\mathbf{x})$ 之外，我们还需要定义要优化的可行集 $\mathbf{x} \in \mathcal{X}$，即所谓的*配置空间*（configuration space）或*搜索空间*（search space）。对于我们的逻辑回归示例，我们将使用：
 
 ```{.python .input #hyperopt-intro-the-configuration-space  n=6}
 config_space = {"learning_rate": stats.loguniform(1e-4, 1)}
 ```
 
-Here we use the `loguniform` object from SciPy, which represents a
-uniform distribution between -4 and 0 in the $\log_{10}$ space (so values
-between $10^{-4}$ and $10^{0}=1$). This object allows us to sample random
-variables from this distribution.
+这里我们使用了 SciPy 的 `loguniform` 对象，它表示 $\log_{10}$ 空间中 -4 到 0 之间的均匀分布（即 $10^{-4}$ 到 $10^{0}=1$ 之间的值）。这个对象允许我们从该分布中采样随机变量。
 
-Each hyperparameter has a data type, such as `float` for `learning_rate`, as
-well as a closed bounded range (i.e., lower and upper bounds). We usually assign
-a prior distribution (e.g, uniform or log-uniform) to each hyperparameter to
-sample from. Some positive parameters, such as `learning_rate`, are best
-represented on a logarithmic scale as optimal values can differ by several
-orders of magnitude, while others, such as momentum, come with linear scale.
+每个超参数都有一个数据类型，例如 `learning_rate` 的 `float`，以及一个封闭的有界范围（即下界和上界）。我们通常为每个超参数指定一个先验分布（如均匀分布或对数均匀分布）并从中采样。一些正的参数（如 `learning_rate`）最好用对数尺度表示，因为最优值之间可能相差几个数量级；而另一些参数（如动量）则适合线性尺度。
 
-Below we show a simple example of a configuration space consisting of typical
-hyperparameters of a multi-layer perceptron including their type and standard
-ranges.
+下面我们展示一个简单的配置空间示例，它由多层感知机的典型超参数组成，包括它们的类型和标准范围。
 
 
-: Example configuration space of a multi-layer perceptron.
+: 多层感知机的示例配置空间。
 :label:`tab_example_configspace`
 
-| Name                | Type        |Hyperparameter Ranges           | log-scale |
+| 名称                | 类型        |超参数范围                      | log 尺度 |
 |:-----------:|:---------:|:---------------------:|:-------:|
-| learning rate       | float       |      $[10^{-6},10^{-1}]$       |    yes    |
-| batch size          | integer     |           $[8,256]$            |    yes    |
-| momentum            | float       |           $[0,0.99]$           |    no     |
-| activation function | categorical | $\{\textrm{tanh}, \textrm{relu}\}$ |     -     |
-| number of units     | integer     |          $[32, 1024]$          |    yes    |
-| number of layers    | integer     |            $[1, 6]$            |    no     |
+| 学习率              | float       |      $[10^{-6},10^{-1}]$       |    是    |
+| 批量大小            | integer     |           $[8,256]$            |    是    |
+| 动量                | float       |           $[0,0.99]$           |    否     |
+| 激活函数             | categorical | $\{\textrm{tanh}, \textrm{relu}\}$ |     -     |
+| 单元数              | integer     |          $[32, 1024]$          |    是    |
+| 层数                | integer     |            $[1, 6]$            |    否     |
 
 
 
-In general, the structure of the configuration space $\mathcal{X}$ can be complex
-and it can be quite different from $\mathbb{R}^d$. In practice, some
-hyperparameters may depend on the value of others. For example, assume we try
-to tune the number of layers for a multi-layer perceptron, and for each layer
-the number of units. The number of units of the $l\textrm{-th}$ layer is
-relevant only if the network has at least $l+1$ layers. These advanced HPO
-problems are beyond the scope of this chapter. We refer the interested reader
-to :cite:`hutter-lion11a,jenatton-icml17a,baptista-icml18a`.
+一般来说，配置空间 $\mathcal{X}$ 的结构可能很复杂，可能与 $\mathbb{R}^d$ 有很大不同。在实践中，一些超参数可能依赖于其他超参数的值。例如，假设我们尝试调节多层感知机的层数，以及每一层的单元数。第 $l\textrm{-th}$ 层的单元数只有在网络至少有 $l+1$ 层时才有意义。这些高级 HPO 问题超出了本章的范围，感兴趣的读者可以参阅 :cite:`hutter-lion11a,jenatton-icml17a,baptista-icml18a`。
 
-The configuration space plays an important role for hyperparameter optimization,
-since no algorithms can find something that is not included in the configuration
-space. On the other hand, if the ranges are too large, the computation budget
-to find well performing configurations might become infeasible.
+配置空间在超参数优化中扮演着重要角色，因为任何算法都无法找到配置空间中不包含的东西。另一方面，如果范围过大，寻找性能良好配置的计算预算可能变得不可行。
 
-## Random Search
+## 随机搜索
 :label:`sec_rs`
 
-*Random search* :cite:`bergstra-jmlr12a` is the first hyperparameter optimization algorithm we will
-consider. The main idea of random search is to independently sample from the
-configuration space until a predefined budget (e.g maximum
-number of iterations) is exhausted, and to return the best observed
-configuration. All evaluations can be executed independently in parallel (see
-:numref:`sec_rs_async`), but here we use a sequential loop for simplicity.
+*随机搜索*（random search）:cite:`bergstra-jmlr12a` 是我们将要考虑的第一个超参数优化算法。随机搜索的主要思想是从配置空间中独立采样，直到预定义的预算（例如最大迭代次数）耗尽，然后返回观测到的最优配置。所有评估都可以独立并行执行（见 :numref:`sec_rs_async`），但为了简单起见，这里我们使用顺序循环。
 
 ```{.python .input #hyperopt-intro-random-search-1  n=7}
 errors, values = [], []
@@ -261,67 +168,47 @@ for i in range(num_iterations):
     errors.append(y)
 ```
 
-The best learning rate is then simply the one with the lowest validation error.
+最优学习率就是验证误差最低的那个。
 
 ```{.python .input #hyperopt-intro-random-search-2  n=7}
 best_idx = np.argmin(errors)
 print(f"optimal learning rate = {values[best_idx]}")
 ```
 
-Due to its simplicity and generality, random search is one of the most frequently
-used HPO algorithms. It does not require any sophisticated implementation and
-can be applied to any configuration space as long as we can define some
-probability distribution for each hyperparameter.
+由于其简单性和通用性，随机搜索是最常用的 HPO 算法之一。它不需要任何复杂的实现，只要能为每个超参数定义某种概率分布，就可以应用于任何配置空间。
 
-Unfortunately random search also comes with a few shortcomings. First, it does
-not adapt the sampling distribution based on the previous observations it
-collected so far. Hence, it is equally likely to sample a poorly performing
-configuration than a better performing configuration. Second, the same amount
-of resources are spent for all configurations, even though some may show poor
-initial performance and are less likely to outperform previously seen
-configurations.
+遗憾的是，随机搜索也有一些缺点。首先，它不会根据迄今为止收集到的观测结果调整采样分布，因此它采样到一个性能较差的配置和一个性能较好的配置的概率是相同的。其次，所有配置花费的资源都相同，尽管有些配置可能初始表现很差，并且不太可能超越之前见过的配置。
 
-In the next sections we will look at more sample efficient hyperparameter
-optimization algorithms that overcome the shortcomings of random search by
-using a model to guide the search. We will also look at algorithms that
-automatically stop the evaluation process of poorly performing configurations
-to speed up the optimization process.
+在接下来的几节中，我们将研究更节省样本的超参数优化算法，它们通过使用模型来引导搜索，从而克服随机搜索的缺点。我们还将研究那些自动停止评估性能较差配置的算法，以加速优化过程。
 
-## Summary
+## 小结
 
-In this section we introduced hyperparameter optimization (HPO) and how we can
-phrase it as a global optimization by defining a configuration space and an
-objective function. We also implemented our first HPO algorithm, random search,
-and applied it on a simple softmax classification problem.
+在本节中，我们介绍了超参数优化（HPO），以及如何通过定义配置空间和目标函数将其表述为一个全局优化问题。我们还实现了第一个 HPO 算法——随机搜索，并将其应用到一个简单的 softmax 分类问题上。
 
-While random search is very simple, it is the better alternative to grid
-search, which simply evaluates a fixed set of hyperparameters. Random search
-somewhat mitigates the curse of dimensionality :cite:`bellman-science66`, and
-can be far more efficient than grid search if the criterion most strongly
-depends on a small subset of the hyperparameters :cite:`bergstra-jmlr12a`.
+随机搜索虽然非常简单，但它比网格搜索（grid search）更好，后者只是评估一组固定的超参数。随机搜索在一定程度上缓解了维数灾难 :cite:`bellman-science66`，并且如果准则主要依赖于超参数的一个小子集，它可能比网格搜索高效得多 :cite:`bergstra-jmlr12a`。
 
-## Exercises
+## 练习
 
-1. In this chapter, we optimize the validation error of a model after training on a disjoint training set. For simplicity, our code uses `Trainer.val_dataloader`, which maps to a loader around `FashionMNIST.val`.
-    1. Convince yourself (by looking at the code) that this means we use the original FashionMNIST training set (60000 examples) for training, and the original *test set* (10000 examples) for validation.
-    2. Why could this practice be problematic? Hint: Re-read :numref:`sec_generalization_basics`, especially about *model selection*.
-    3. What should we have done instead?
-2. Random search draws $n$ configurations independently from the configuration space. Let $F$ be the cumulative distribution function of the validation error of a single random configuration, and assume that $F$ is continuous.
-    1. Show that, with probability $1-(1-q)^n$, the best of the $n$ configurations has an error below $F^{-1}(q)$, that is, it lies in the best fraction $q$ of the configuration space as measured by the sampling distribution. How many trials does random search need to find a configuration in the best 5% with probability 0.95?
-    2. Let $y_1, \ldots, y_n$ be the $n$ validation errors. Show that $F(\min_i y_i)$ has expectation $1/(n+1)$. How many trials are needed for this expectation to drop to 0.01?
-    3. Now let the evaluations be noisy, $y_i = f(\mathbf{x}_i) + \epsilon_i$ as in :numref:`sec_definition_hpo`, and suppose that all $n$ configurations have the same value $f(\mathbf{x}_i) = f_0$. Show that $\mathbb{E}[\min_i y_i] < f_0$ for $n \geq 2$. What does this imply for the validation error that random search reports for its best configuration? How would you obtain an unbiased estimate of the error of that configuration?
-3. Evaluate `hpo_objective_softmax_classification` at the nine learning rates `np.logspace(-4, 0, 9)` and plot the validation error against the learning rate on a logarithmic axis (`d2l.plot` takes the argument `xscale='log'`).
-    1. Report the range of learning rates, at the resolution of your grid, whose validation error lies within 0.01 of the smallest error you observed.
-    2. Compute the probability that one draw from `config_space["learning_rate"]` falls in this range, and the same probability under a uniform distribution on $[10^{-4}, 1]$. For each of the two distributions, how many trials of random search are needed to sample at least one learning rate in this range with probability 0.95?
-    3. Which of the two distributions suits this problem better? Which would you have chosen before seeing the plot, and why?
-4. We stated above that hyperparameter optimization by gradient descent is very hard to do. Consider a small problem, such as training a two-layer perceptron on the FashionMNIST dataset (:numref:`sec_mlp-implementation`) with a batch size of 256. We would like to tune the learning rate of SGD in order to minimize a validation metric after one epoch of training.
-    1. Why cannot we use validation *error* for this purpose? What metric on the validation set would you use?
-    2. Sketch (roughly) the computational graph of the validation metric after training for one epoch. You may assume that initial weights and hyperparameters (such as learning rate) are input nodes to this graph. Hint: Re-read about computational graphs in :numref:`sec_backprop`.
-    3. Give a rough estimate of the number of floating point values you need to store during a forward pass on this graph. Hint: FashionMNIST has 60000 cases. Assume the required memory is dominated by the activations after each layer, and look up the layer widths in :numref:`sec_mlp-implementation`.
-    4. Apart from the sheer amount of compute and storage required, what other issues would gradient-based hyperparameter optimization run into? Hint: Re-read about vanishing and exploding gradients in :numref:`sec_numerical_stability`.
-    5. *Advanced*: Read :cite:`maclaurin-icml15` for an elegant (yet still somewhat unpractical) approach to gradient-based HPO.
-5. Grid search is another HPO baseline, where we define an equispaced grid for each hyperparameter, then iterate over the (combinatorial) Cartesian product in order to suggest configurations.
-    1. We stated above that random search can be much more efficient than grid search for HPO on a sizable number of hyperparameters, if the criterion most strongly depends on a small subset of the hyperparameters. Why is this? Hint: Read :citet:`bergstra-jmlr12a`.
+1. 在本章中，我们优化的是模型在不相交的训练集上训练之后的验证误差。为简单起见，我们的代码使用了 `Trainer.val_dataloader`，它映射到围绕 `FashionMNIST.val` 的一个加载器。
+    1. 说服自己（通过查看代码）：这意味着我们使用原始的 FashionMNIST 训练集（60000 个样本）进行训练，并使用原始的*测试集*（10000 个样本）进行验证。
+    2. 为什么这种做法可能有问题？提示：重读 :numref:`sec_generalization_basics`，特别是关于*模型选择*的部分。
+    3. 我们本应该怎么做？
+2. 随机搜索从配置空间中独立抽取 $n$ 个配置。设 $F$ 为单个随机配置的验证误差的累积分布函数，并假设 $F$ 是连续的。
+    1. 证明：以概率 $1-(1-q)^n$，$n$ 个配置中最好的那个的误差低于 $F^{-1}(q)$，也就是说，按采样分布衡量，它位于配置空间中最好的比例为 $q$ 的部分之内。随机搜索需要多少次试验才能以 0.95 的概率在最好的 5% 中找到一个配置？
+    2. 设 $y_1, \ldots, y_n$ 为 $n$ 个验证误差。证明 $F(\min_i y_i)$ 的期望为 $1/(n+1)$。需要多少次试验这个期望才会降到 0.01？
+    3. 现在假设评估带有噪声，$y_i = f(\mathbf{x}_i) + \epsilon_i$，如 :numref:`sec_definition_hpo` 所述，并且假设所有 $n$ 个配置具有相同的值 $f(\mathbf{x}_i) = f_0$。证明当 $n \geq 2$ 时 $\mathbb{E}[\min_i y_i] < f_0$。这对随机搜索为其最优配置报告的验证误差意味着什么？你会如何获得该配置误差的无偏估计？
+3. 在学习率 `np.logspace(-4, 0, 9)` 这九个取值处评估 `hpo_objective_softmax_classification`，并在对数坐标轴上绘制验证误差随学习率变化的曲线（`d2l.plot` 接受参数 `xscale='log'`）。
+    1. 在你的网格分辨率下，报告验证误差落在你观测到的最小误差 0.01 之内的学习率范围。
+    2. 计算从 `config_space["learning_rate"]` 中抽取一次落入该范围的概率，以及在 $[10^{-4}, 1]$ 上均匀分布时的相同概率。对于这两个分布，各需要多少次随机搜索的试验才能以 0.95 的概率至少采样到该范围内的一个学习率？
+    3. 哪个分布更适合这个问题？在看到图之前你会选择哪一个，为什么？
+4. 我们在上面说过，用梯度下降做超参数优化非常困难。考虑一个小问题，例如在 FashionMNIST 数据集上训练一个两层感知机（:numref:`sec_mlp-implementation`），批量大小为 256。我们想调节 SGD 的学习率，以最小化训练一个轮次后的某个验证指标。
+    1. 为什么不能为此使用验证*误差*？你会使用验证集上的什么指标？
+    2. （大致地）勾画训练一个轮次后该验证指标的计算图。你可以假设初始权重和超参数（如学习率）是该图的输入节点。提示：重读 :numref:`sec_backprop` 中关于计算图的内容。
+    3. 粗略估计在该图上进行一次前向传播时你需要存储的浮点数值数量。提示：FashionMNIST 有 60000 个样本。假设所需的内存由每一层之后的激活值主导，并在 :numref:`sec_mlp-implementation` 中查找各层的宽度。
+    4. 除了所需的巨大计算量和存储量之外，基于梯度的超参数优化还会遇到哪些其他问题？提示：重读 :numref:`sec_numerical_stability` 中关于梯度消失和梯度爆炸的内容。
+    5. *进阶*：阅读 :cite:`maclaurin-icml15`，了解一种优雅（但仍有些不实用）的基于梯度的 HPO 方法。
+5. 网格搜索是另一种 HPO 基线方法：我们为每个超参数定义一个等间距的网格，然后遍历（组合的）笛卡尔积来给出配置。
+    1. 我们在上面说过，当准则主要依赖于一小部分超参数时，对于包含大量超参数的 HPO，随机搜索可能比网格搜索高效得多。为什么会这样？提示：阅读 :citet:`bergstra-jmlr12a`。
 
 
 :begin_tab:`pytorch`
@@ -338,38 +225,34 @@ depends on a small subset of the hyperparameters :cite:`bergstra-jmlr12a`.
 
 <!-- slides -->
 
-::: {.slide title="What Is HPO?"}
-Hyperparameters are the knobs you tune *outside* gradient
-descent: learning rate, batch size, depth, dropout rate.
-Usually 5–20 of them; the validation loss is non-convex,
-noisy, and expensive — one full training run per setting.
+::: {.slide title="什么是超参数优化？"}
+超参数是你在梯度下降*之外*调节的旋钮：学习率、批量大小、
+深度、dropout 率。通常有 5–20 个；验证损失是非凸的、
+带噪声的、代价高昂的——每种设置都需要一次完整的训练。
 
-**Hyperparameter optimization** (HPO) automates the
-tuning. Simplest variant: **random search** — sample
-configurations from a prior, evaluate, keep the best.
+**超参数优化**（HPO）将调节自动化。最简单的变体是
+**随机搜索**——从先验中采样配置，评估，保留最优。
 :::
 
-::: {.slide title="The HPO workflow"}
-![Train multiple models with different hyperparameters; pick the best.](../img/ml_workflow.svg){width=82%}
+::: {.slide title="HPO 工作流"}
+![用不同的超参数训练多个模型，挑出最好的。](../img/ml_workflow.svg){width=82%}
 
-Random search beats grid search and most hand-tuning.
-Smarter algorithms (Bayesian opt, Hyperband) come next.
+随机搜索优于网格搜索和大多数手工调节。
+更聪明的算法（贝叶斯优化、Hyperband）将在后面介绍。
 :::
 
-::: {.slide title="Formalizing HPO"}
-Find $\mathbf{x}^* = \arg\min_{\mathbf{x} \in \mathcal{X}} f(\mathbf{x})$
-where $f$ is the validation error after training with
-hyperparameters $\mathbf{x}$, and $\mathcal{X}$ is the
-**configuration space** — a structured product of
-discrete and continuous ranges.
+::: {.slide title="形式化 HPO"}
+求 $\mathbf{x}^* = \arg\min_{\mathbf{x} \in \mathcal{X}} f(\mathbf{x})$
+其中 $f$ 是用超参数 $\mathbf{x}$ 训练之后的验证误差，
+$\mathcal{X}$ 是
+**配置空间**——离散与连续范围的结构化乘积。
 
 @hyperopt-intro-the-optimization-problem
 :::
 
-::: {.slide title="Objective: train + evaluate"}
-The "function" we're optimizing is "train a model with
-this config, return validation error". Wrap that into a
-clean callable:
+::: {.slide title="目标函数：训练 + 评估"}
+我们优化的“函数”就是“用该配置训练一个模型，
+返回验证误差”。把它封装成一个整洁的可调用对象：
 
 @hyperopt-intro-the-objective-function-1
 
@@ -378,47 +261,47 @@ clean callable:
 @hyperopt-intro-the-objective-function-2
 :::
 
-::: {.slide title="Configuration space"}
-A structured space — log-uniform for learning rate
-(spans orders of magnitude), uniform integer for layer
-counts, categorical for activations:
+::: {.slide title="配置空间"}
+一个结构化的空间——学习率用对数均匀分布
+（跨越多个数量级），层数用均匀整数，
+激活函数用类别变量：
 
 @hyperopt-intro-the-configuration-space
 :::
 
-::: {.slide title="Random search"}
-Iterate: draw random config, evaluate, log. Keep the best
-seen so far. Brutally simple, surprisingly effective:
+::: {.slide title="随机搜索"}
+迭代：抽取随机配置，评估，记录。保留目前
+看到的最优者。极其简单，却出奇地有效：
 
 @-hyperopt-intro-random-search-1
 
 . . .
 
-After the loop, the incumbent is the trial with the lowest validation error:
+循环结束后，当前最优就是验证误差最低的那次试验：
 
 @hyperopt-intro-random-search-2
 :::
 
-::: {.slide title="Random search (cont.): the trial log"}
+::: {.slide title="随机搜索（续）：试验日志"}
 ::: {.cols .vc}
 ::: {.col}
 @!hyperopt-intro-random-search-1
 :::
 
 ::: {.col .narrow}
-- The plot shows the training curves of the **last** trial.
-- The log lists each trial's learning rate and validation error.
+- 图中显示的是**最后一次**试验的训练曲线。
+- 日志列出了每次试验的学习率和验证误差。
 :::
 :::
 :::
 
-::: {.slide title="Recap"}
-- HPO = optimize a noisy, expensive black-box function
-  over a structured config space.
-- Random search ≫ grid search at modest budget — Bergstra
-  & Bengio 2012 settled this empirically.
-- Random search is also the natural baseline every fancy
-  HPO algorithm has to beat.
-- Coming up: API abstraction, asynchronous parallel
-  search, multi-fidelity (Hyperband, ASHA).
+::: {.slide title="回顾"}
+- HPO = 在结构化的配置空间上优化一个带噪声、
+  代价高昂的黑盒函数。
+- 在适度预算下，随机搜索 ≫ 网格搜索——Bergstra
+  与 Bengio 2012 用实验证实了这一点。
+- 随机搜索也是每个花哨的 HPO 算法都必须
+  战胜的自然基线。
+- 接下来：API 抽象、异步并行搜索、
+  多保真度（Hyperband、ASHA）。
 :::

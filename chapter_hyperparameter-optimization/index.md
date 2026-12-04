@@ -1,27 +1,13 @@
-# Hyperparameter Optimization
+# 超参数优化
 :label:`chap_hyperopt`
 
-**Aaron Klein** (*Amazon*), **Matthias Seeger** (*Amazon*), and **Cedric Archambeau** (*Amazon*)
+**Aaron Klein** (*Amazon*)、**Matthias Seeger** (*Amazon*) 和 **Cedric Archambeau** (*Amazon*)
 
-The performance of every machine learning model depends on its hyperparameters.
-They control the learning algorithm or the structure of the underlying
-statistical model. However, there is no general way to choose hyperparameters
-in practice. Instead, hyperparameters are often set in a trial-and-error manner
-or sometimes left to their default values by practitioners, leading to
-suboptimal generalization.
+每个机器学习模型的性能都取决于其超参数。超参数控制着学习算法或底层统计模型的结构。然而在实践中，并没有一种通用的方法来选择超参数。相反，超参数往往是通过反复试错的方式设定的，有时甚至被从业者直接留为默认值，从而导致次优的泛化性能。
 
-Hyperparameter optimization provides a systematic approach to this problem, by
-casting it as an optimization problem: a good set of hyperparameters should (at
-least) minimize a validation error. Compared to most other optimization problems
-arising in machine learning, hyperparameter optimization is a nested one, where
-each iteration requires training and validating a machine learning model.
+超参数优化为这一问题提供了系统化的方法：将其转化为一个优化问题——一组好的超参数应当（至少）使验证误差最小化。与机器学习中出现的大多数其他优化问题相比，超参数优化是一个嵌套的优化问题，其每一次迭代都需要训练并验证一个机器学习模型。
 
-In this chapter, we will first introduce the basics of hyperparameter
-optimization. We will also present some recent advancements that improve the
-overall efficiency of hyperparameter optimization by exploiting cheap-to-evaluate
-proxies of the original objective function. At the end of this chapter, you
-should be able to apply state-of-the-art hyperparameter optimization techniques
-to optimize the hyperparameter of your own machine learning algorithm.
+在本章中，我们将首先介绍超参数优化的基础知识。我们还会介绍一些最新的进展，这些进展通过利用原始目标函数的廉价可评估代理来提升超参数优化的整体效率。在本章结束时，你应当能够运用最先进的超参数优化技术来优化你自己机器学习算法的超参数。
 
 ```toc
 :maxdepth: 2
