@@ -1,11 +1,11 @@
-# Deep Factorization Machines
+# 深度因子分解机
 
 二阶因子分解机为每个特征对分配一个结构化的系数，但它的得分中不包含任何同时涉及三个或更多特征值的交互。将一个 MLP 应用于所有字段嵌入之上可以表示这种联合依赖，但它并不保留 FM 显式的成对项。DeepFM :cite:`Guo.Tang.Ye.ea.2017` 把这两种归纳偏置结合起来，并在二者之间共享嵌入表。
 
 这种区别是架构层面的，而不是保证其中一个分支只学到"低阶"效应、另一个分支只学到"高阶"效应。它们各自学到的角色取决于数据、正则化和优化过程。
 
 
-## Model Architectures
+## 模型架构
 
 假设一个样本从 $f$ 个字段中各取一个类别值。一个共享的查找表把这些值映射为嵌入 $\mathbf{e}_1,\ldots,\mathbf{e}_f\in\mathbb{R}^k$。FM 分支在其成对内积中使用这些嵌入。与此同时，深度分支将它们拼接起来：
 
@@ -50,7 +50,7 @@ from d2l import torch as d2l
 import os
 ```
 
-## Implementation of DeepFM
+## DeepFM 的实现
 DeepFM 的实现与 FM 类似。我们保持 FM 部分不变，并使用一个以 `relu` 为激活函数的 MLP 模块，同时用 Dropout 来正则化模型。MLP 的神经元数量可以通过 `mlp_dims` 超参数调节。
 
 ```{.python .input #deepfm-implementation-of-deepfm  n=2}
@@ -111,7 +111,7 @@ class DeepFM(nn.Module):
         return x
 ```
 
-## Training and Evaluating the Model
+## 训练和评估模型
 数据加载过程与 FM 相同。我们将 DeepFM 的 MLP 分量设为一个金字塔结构（30-20-10）的三层稠密网络。其他所有超参数与 FM 保持一致。
 
 ```{.python .input #deepfm-training-and-evaluating-the-model  n=4}
@@ -172,12 +172,12 @@ d2l.train_ch13(net, train_iter, test_iter, loss, optimizer, num_epochs, devices)
 
 在这一特定的数据划分和优化设置下，图中所示 DeepFM 的运行比 FM 更快地达到更低的损失。这只是一个示意性对比，并不能证明 DeepFM 在所有数据集或超参数对齐的搜索中都优于 FM。
 
-## Summary
+## 小结
 
 * DeepFM 将一个 FM 分支与一个共享字段嵌入的 MLP 分支的 logit 相加。
 * FM 提供显式的成对项；MLP 则允许所有嵌入字段之间存在联合的非线性依赖。
 
-## Exercises
+## 练习
 
 1. 将 FM 的成对项
    $\sum_{a<b}\langle\mathbf e_a,\mathbf e_b\rangle$ 写成关于拼接嵌入的二次型
@@ -238,7 +238,7 @@ d2l.train_ch13(net, train_iter, test_iter, loss, optimizer, num_epochs, devices)
 学到的非线性特征混合。
 :::
 
-::: {.slide title="Shared embeddings feed two distinct score branches"}
+::: {.slide title="共享嵌入送入两个不同的打分分支"}
 共享嵌入同时馈入 FM 头和深度 MLP
 头：
 
@@ -247,24 +247,24 @@ d2l.train_ch13(net, train_iter, test_iter, loss, optimizer, num_epochs, devices)
 $$\hat y = \sigma(\hat y^{(FM)} + \hat y^{(DNN)})$$
 :::
 
-::: {.slide title="The implementation adds logits before the sigmoid"}
+::: {.slide title="实现中在 sigmoid 之前加上 logits"}
 @deepfm-implementation-of-deepfm
 :::
 
-::: {.slide title="A controlled comparison must hold the protocol fixed"}
+::: {.slide title="受控比较必须固定协议"}
 与 FM 一节相同的 CTR 流水线——只有模型
 改变：
 
 @-deepfm-training-and-evaluating-the-model
 :::
 
-::: {.slide title="A controlled comparison (cont.)"}
+::: {.slide title="受控比较（续）"}
 训练各 epoch 上的损失与精度：
 
 @!deepfm-training-and-evaluating-the-model
 :::
 
-::: {.slide title="Explicit pair terms and an MLP encode different biases"}
+::: {.slide title="显式二阶项与 MLP 编码不同的偏置"}
 - DeepFM = FM（低阶）+ 深度 MLP（高阶），
   共享同一张嵌入表。
 - 与 FM 相同的输入格式；仅多一个分支。

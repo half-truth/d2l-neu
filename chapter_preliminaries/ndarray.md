@@ -117,7 +117,7 @@ tf.size(x)
 x.shape
 ```
 
-:numref:`fig_ndarray_shapes` illustrates tensors of orders $0$ through $3$. A single number (*scalar*) is a $0^\textrm{th}$-order tensor with empty shape `()`. For any tensor, the size equals the product of the lengths in its shape tuple ($256 \times 1 \times 28 \times 28 = 200{,}704$ for our image minibatch).
+:numref:`fig_ndarray_shapes` 展示了 0 阶到 3 阶的张量。单个数字（*标量*）是形状为 `()` 的 $0^\textrm{th}$ 阶张量。对任意张量，大小等于其形状元组各长度之积（我们的图像小批量是 $256 \times 1 \times 28 \times 28 = 200{,}704$）。
 
 ![具有零、一、二、三个轴的张量。形状（shape）列出每个轴的长度，大小（size）是这些长度的乘积：1、4、12 和 24 个元素。](../img/ndarray-rank-ladder.svg)
 :label:`fig_ndarray_shapes`

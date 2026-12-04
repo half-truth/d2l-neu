@@ -183,7 +183,7 @@ notebook 在多次实验之间把昂贵的状态保留在内存里，同时穿�
 ::: {.cover}
 [Dive into Deep Learning · §39.1]{.kicker}
 
-Notebooks: Local Interactive Development, Kernel State, and Remote GPUs<br>**document vs. kernel · out-of-order state · restart & run all · uv lock files · debugging & timing · SSH tunneling**
+Notebook：本地交互开发、内核状态与远程 GPU<br>**文档 vs. 内核 · 乱序状态 · 重启与全量重跑 · uv 锁文件 · 调试与计时 · SSH 隧道**
 :::
 :::
 

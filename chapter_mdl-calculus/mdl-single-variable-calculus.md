@@ -356,7 +356,7 @@ $$
 由于这条抛物线跟随正弦曲线的弯曲，它在比切线宽得多的区间内保持准确（:numref:`fig_mdl-best-parabola`，在 $x_0$ 处 $\sin x_0\neq0$ 画出，因此抛物线具有非零曲率）。
 
 ![正弦曲线及其在 $x_0$ 处的两个局部模型：切线匹配值与斜率，而最佳抛物线也匹配曲率并在更宽的区间内保持准确。](../img/mdl-cal-best-parabola.svg)
-:label:`fig_mdl-best-parabola$
+:label:`fig_mdl-best-parabola`
 
 对我们的运行函数在 $x_0=0$ 处，$s(0)=\log2$、$s'(0)=\tfrac12$ 和 $s''(0)=\tfrac14$ 产生最佳抛物线 $\log2+\tfrac{x}{2}+\tfrac{x^2}{8}$。其二次系数 $\tfrac18$ 正是 $\text{gap}/\epsilon^2$ 趋于的精确常数，对应于 logistic loss $\ell(w)=s(-w)$。
 
@@ -786,7 +786,7 @@ print(f"autograd: phi'(0) = {jax.grad(phi)(0.0):.1f}  (true slope: 1.0)")
 :::
 :::
 
-::: {.slide title="Local Slope Prediction and Curvature Drift"}
+::: {.slide title="局部斜率预测与曲率漂移"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -802,14 +802,14 @@ print(f"autograd: phi'(0) = {jax.grad(phi)(0.0):.1f}  (true slope: 1.0)")
 :::
 :::
 
-::: {.slide title="Zooming In: Smooth Curves Flatten onto Tangents"}
+::: {.slide title="放大：光滑曲线趋于切线"}
 [Geometric Intuition]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Local linearity:** When we magnify the graph of a smooth function $f(x)$ around a base point $x_0$, the curve flattens until it is visually indistinguishable from a straight line.
-- **Shrink the viewing window:** For $f(x) = \sin(x^x)$ near $x_0 = 2$, shrinking the half-width tenfold from $0.6$ to $0.06$ and then $0.006$ causes the curved graph (solid) to collapse onto its tangent line (dashed).
-- **The core optimization question:** The derivative is the slope of this limiting line, while the second derivative measures how rapidly the curve bends away from it as the window widens.
+- **局部线性：** 将光滑函数 $f(x)$ 的图像在基点 $x_0$ 附近放大时，曲线逐渐变平，直到肉眼看去与直线无异。
+- **缩小观察窗口：** 对 $f(x) = \sin(x^x)$ 在 $x_0 = 2$ 附近，把半宽从 $0.6$ 依次缩小十倍到 $0.06$ 再到 $0.006$，弯曲的图像（实线）便坍缩到其切线（虚线）上。
+- **核心优化问题：** 导数是这条极限直线的斜率，而二阶导数度量窗口放大时曲线偏离这条直线的快慢。
 :::
 
 ::: {.col .fig}
@@ -818,15 +818,15 @@ print(f"autograd: phi'(0) = {jax.grad(phi)(0.0):.1f}  (true slope: 1.0)")
 :::
 :::
 
-::: {.slide title="From Secant Difference Quotients to Tangents"}
+::: {.slide title="从割线差商到切线"}
 [The Derivative]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Secant slope (difference quotient):** The straight line joining $(x, f(x))$ and $(x+\epsilon, f(x+\epsilon))$ has slope:
+- **割线斜率（差商）：** 连接 $(x, f(x))$ 与 $(x+\epsilon, f(x+\epsilon))$ 的直线的斜率为：
   $$\frac{f(x+\epsilon) - f(x)}{\epsilon}$$
-- **Passing to the limit:** As $\epsilon \to 0$, the secant line rotates into the tangent line, and its limiting slope defines the **derivative** $f'(x) = \frac{df}{dx}(x)$.
-- **When the limit exists:** We say $f$ is *differentiable* at $x$; if left and right secant limits disagree (as for $|x|$ at $x = 0$), no tangent line exists.
+- **取极限：** 当 $\epsilon \to 0$ 时，割线旋转到切线位置，其极限斜率便定义了**导数** $f'(x) = \frac{df}{dx}(x)$。
+- **极限存在时：** 我们称 $f$ 在 $x$ 处*可微*；若左、右割线极限不一致（如 $|x|$ 在 $x = 0$ 处），则切线不存在。
 :::
 
 ::: {.col .fig}
@@ -835,16 +835,16 @@ print(f"autograd: phi'(0) = {jax.grad(phi)(0.0):.1f}  (true slope: 1.0)")
 :::
 :::
 
-::: {.slide title="Why Finite-Difference Step Sizes Are Fragile"}
+::: {.slide title="为什么有限差分步长如此脆弱"}
 [Numerical Pitfalls]{.kicker}
 
-How small must $\epsilon$ be before a finite difference $(f(x+\epsilon)-f(x))/\epsilon$ accurately estimates $f'(x)$? There is no universal threshold because higher-order terms can dominate at moderate step sizes:
+$\epsilon$ 要小到什么程度，有限差分 $(f(x+\epsilon)-f(x))/\epsilon$ 才能准确估计 $f'(x)$？并不存在通用的阈值，因为高阶项在中等步长下可能占据主导：
 
 ::: {.cols .vc}
 ::: {.col}
-- **A high-curvature polynomial:** Take $f(x) = x^2 + 1701(x-4)^3$ at $x = 4$, where the true derivative is $f'(4) = 2(4) = 8$.
-- **Exact difference quotient:** Expanding $f(4+\epsilon) - f(4) = 8\epsilon + \epsilon^2 + 1701\epsilon^3$ yields the secant slope $8 + \epsilon + 1701\epsilon^2$.
-- **Delayed convergence:** At $\epsilon = 0.1$, the cubic term adds $17.01$, yielding $25.11$ (over $3\times$ the true slope). Automatic differentiation avoids choosing $\epsilon$ entirely by propagating exact derivative rules.
+- **高曲率多项式：** 取 $f(x) = x^2 + 1701(x-4)^3$ 在 $x = 4$ 处，其真实导数为 $f'(4) = 2(4) = 8$。
+- **精确差商：** 展开 $f(4+\epsilon) - f(4) = 8\epsilon + \epsilon^2 + 1701\epsilon^3$，得到割线斜率 $8 + \epsilon + 1701\epsilon^2$。
+- **收敛滞后：** 在 $\epsilon = 0.1$ 时，三次项贡献 $17.01$，得到 $25.11$（超过真实斜率的 $3\times$）。自动微分通过传播精确的导数法则，完全避开了选取 $\epsilon$ 的问题。
 :::
 
 ::: {.col .fig}
@@ -853,14 +853,14 @@ How small must $\epsilon$ be before a finite difference $(f(x+\epsilon)-f(x))/\e
 :::
 :::
 
-::: {.slide title="Linear Approximation and Little-o Remainder"}
+::: {.slide title="线性近似与小 o 余项"}
 [First-Order Model]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Linear Approximation Equivalence:** $f$ is differentiable at $x$ with derivative $f'(x)$ iff $f(x + \epsilon) = f(x) + \epsilon f'(x) + o(\epsilon)$, where $\lim_{\epsilon \to 0} r(\epsilon)/\epsilon = 0$.
-- **Proof:** Dividing $r(\epsilon) = f(x+\epsilon) - f(x) - \epsilon a$ by $\epsilon$ shows $r(\epsilon)/\epsilon \to 0 \iff (f(x+\epsilon)-f(x))/\epsilon \to a = f'(x)$.
-- **Continuity:** $f(x+\epsilon) - f(x) = \epsilon f'(x) + o(\epsilon) \to 0$.
+- **线性近似等价：** $f$ 在 $x$ 处可导且导数为 $f'(x)$，当且仅当 $f(x + \epsilon) = f(x) + \epsilon f'(x) + o(\epsilon)$，其中 $\lim_{\epsilon \to 0} r(\epsilon)/\epsilon = 0$。
+- **证明：** 将 $r(\epsilon) = f(x+\epsilon) - f(x) - \epsilon a$ 除以 $\epsilon$ 可知 $r(\epsilon)/\epsilon \to 0 \iff (f(x+\epsilon)-f(x))/\epsilon \to a = f'(x)$。
+- **连续性：** $f(x+\epsilon) - f(x) = \epsilon f'(x) + o(\epsilon) \to 0$。
 :::
 
 ::: {.col .fig .big}
@@ -869,13 +869,13 @@ How small must $\epsilon$ be before a finite difference $(f(x+\epsilon)-f(x))/\e
 :::
 :::
 
-::: {.slide title="Elementary Derivatives and Why Base e Is Special"}
+::: {.slide title="初等导数与底数 e 的特殊性"}
 [Differentiation Rules]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Closed-Form Primitives:** Autodiff decomposes every loss into constants, powers ($nx^{n-1}$), exponentials ($e^x$), logarithms ($1/x$), and trig functions.
-- **Why Base $e$ Is Unique:** Factoring $(a^{x+\epsilon}-a^x)/\epsilon = a^x(a^\epsilon-1)/\epsilon \to (\log a)a^x$ shows $e$ is the unique base with unit slope at $x = 0$.
+- **闭式原函数：** 自动微分把每个损失分解为常数、幂函数（$nx^{n-1}$）、指数（$e^x$）、对数（$1/x$）与三角函数。
+- **底数 $e$ 为何唯一：** 将 $(a^{x+\epsilon}-a^x)/\epsilon = a^x(a^\epsilon-1)/\epsilon \to (\log a)a^x$ 分解可知，$e$ 是在 $x = 0$ 处斜率为 1 的唯一底数。
 :::
 
 ::: {.col .fig .big}
@@ -884,14 +884,14 @@ How small must $\epsilon$ be before a finite difference $(f(x+\epsilon)-f(x))/\e
 :::
 :::
 
-::: {.slide title="Proving Sum, Product, and Chain Rules Locally"}
+::: {.slide title="局部证明和、积与链式法则"}
 [Algebra of Derivatives]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Sum Rule $(g+h)' = g' + h'$:** Adding linear models combines two $o(\epsilon)$ remainders into $o(\epsilon)$.
-- **Product Rule $(gh)' = gh' + g'h$:** Multiplying linear models makes the corner term $\epsilon^2 g'h' = o(\epsilon)$ vanish.
-- **Chain Rule $(g \circ h)'(x) = g'(h(x))h'(x)$:** Composition multiplies local slopes: $\Delta g \approx g'(h(x))\Delta h \approx \epsilon g'(h(x))h'(x)$.
+- **和法则 $(g+h)' = g' + h'$：** 相加线性模型将两个 $o(\epsilon)$ 余项合并为一个 $o(\epsilon)$。
+- **积法则 $(gh)' = gh' + g'h$：** 相乘线性模型使角落项 $\epsilon^2 g'h' = o(\epsilon)$ 消失。
+- **链式法则 $(g \circ h)'(x) = g'(h(x))h'(x)$：** 复合将局部斜率相乘：$\Delta g \approx g'(h(x))\Delta h \approx \epsilon g'(h(x))h'(x)$。
 :::
 
 ::: {.col .fig .big}
@@ -900,14 +900,14 @@ How small must $\epsilon$ be before a finite difference $(f(x+\epsilon)-f(x))/\e
 :::
 :::
 
-::: {.slide title="Inverse Functions, Softplus, Sigmoid, and Logit"}
+::: {.slide title="反函数、Softplus、Sigmoid 与 Logit"}
 [Running Example]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Softplus $\to$ Sigmoid:** Differentiating $s(x) = \log(1 + e^x)$ gives $s'(x) = \frac{e^x}{1+e^x} = \frac{1}{1+e^{-x}} = \sigma(x)$.
-- **Sigmoid Curvature:** $\sigma'(x) = \sigma(x)(1 - \sigma(x)) \le \tfrac{1}{4}$ (peaking at $x = 0$).
-- **Logit Inverse ($\sigma^{-1}(p) = \log\frac{p}{1-p}$):** By $g'(y) = 1/f'(g(y))$, $\mathrm{logit}'(p) = \frac{1}{p(1-p)}$ ($= 4$ at $p = 1/2$).
+- **Softplus $\to$ Sigmoid：** 对 $s(x) = \log(1 + e^x)$ 求导得 $s'(x) = \frac{e^x}{1+e^x} = \frac{1}{1+e^{-x}} = \sigma(x)$。
+- **Sigmoid 曲率：** $\sigma'(x) = \sigma(x)(1 - \sigma(x)) \le \tfrac{1}{4}$（在 $x = 0$ 处达到峰值）。
+- **Logit 逆（$\sigma^{-1}(p) = \log\frac{p}{1-p}$）：** 由 $g'(y) = 1/f'(g(y))$ 可得 $\mathrm{logit}'(p) = \frac{1}{p(1-p)}$（在 $p = 1/2$ 处为 4）。
 :::
 
 ::: {.col .fig .big}
@@ -916,29 +916,29 @@ How small must $\epsilon$ be before a finite difference $(f(x+\epsilon)-f(x))/\e
 :::
 :::
 
-::: {.slide title="Numerical Verification of Quadratic Error Decay"}
+::: {.slide title="二次误差衰减的数值验证"}
 [Empirical Check]{.kicker}
 
-For the logistic loss $\ell(w) = s(-w) = \log(1+e^{-w})$, the chain rule gives $\ell'(0) = -\sigma(0) = -\tfrac{1}{2}$ and curvature $\ell''(0) = \sigma(0)(1-\sigma(0)) = \tfrac{1}{4}$. Shrinking $\epsilon$ tenfold shrinks the linear-model gap a hundredfold:
+对于逻辑损失 $\ell(w) = s(-w) = \log(1+e^{-w})$，链式法则给出 $\ell'(0) = -\sigma(0) = -\tfrac{1}{2}$，曲率为 $\ell''(0) = \sigma(0)(1-\sigma(0)) = \tfrac{1}{4}$。把 $\epsilon$ 缩小十倍，线性模型的差距便缩小一百倍：
 
 @!mdl-single-variable-calculus-the-softplus-the-sigmoid-and-the-logit-1
 
 ::: {.d2l-note}
-The ratio $\text{gap}/\epsilon^2$ converges to $\tfrac{1}{2}\ell''(0) = \tfrac{1}{8} = 0.1250$. The slight discrepancy $0.1249$ at $\epsilon = 0.1$ comes from the fourth-order Taylor term $-\epsilon^4/192$.
+比值 $\text{gap}/\epsilon^2$ 收敛到 $\tfrac{1}{2}\ell''(0) = \tfrac{1}{8} = 0.1250$。$\epsilon = 0.1$ 处的微小偏差 $0.1249$ 来自四阶泰勒项 $-\epsilon^4/192$。
 :::
 :::
 
-::: {.slide title="Fermat's Lemma and the Mean Value Theorem"}
+::: {.slide title="Fermat 引理与中值定理"}
 [From Points to Intervals]{.kicker}
 
-To infer function behavior across an entire interval $[a, b]$ from pointwise derivatives, calculus relies on Fermat's lemma and the Mean Value Theorem (MVT):
+要从逐点的导数推断函数在整个区间 $[a, b]$ 上的行为，微积分依靠费马引理与中值定理（MVT）：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Fermat's lemma:** If $f$ attains an interior local extremum at $\xi$ and is differentiable there, left and right difference quotients have opposite signs, forcing $f'(\xi) = 0$.
-- **Mean Value Theorem:** If $f$ is continuous on $[a,b]$ and differentiable on $(a,b)$, subtracting the secant chord and applying Rolle's theorem yields an interior $\xi \in (a,b)$ where the tangent is parallel to the chord:
+- **费马引理：** 若 $f$ 在内点 $\xi$ 处取得局部极值且在该处可导，则左、右差商符号相反，迫使 $f'(\xi) = 0$。
+- **中值定理：** 若 $f$ 在 $[a,b]$ 上连续、在 $(a,b)$ 内可导，减去割线弦并应用罗尔定理，便得到一个内点 $\xi \in (a,b)$，使切线与弦平行：
   $$f'(\xi) = \frac{f(b) - f(a)}{b - a}$$
-- **Differentiability everywhere inside is essential:** On $[-1,1]$, $|x|$ has a horizontal chord ($|-1|=|1|$), yet no point has slope $0$.
+- **区间内部处处可导必不可少：** 在 $[-1,1]$ 上，$|x|$ 有一条水平弦（$|-1|=|1|$），却没有一点的斜率为 $0$。
 :::
 
 ::: {.col .fig}
@@ -947,15 +947,15 @@ To infer function behavior across an entire interval $[a, b]$ from pointwise der
 :::
 :::
 
-::: {.slide title="Consequences of MVT and 1D Gradient Descent"}
+::: {.slide title="中值定理的推论与一维梯度下降"}
 [First-Order Optimization]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Interval guarantees from MVT:** Since $f(x_2) - f(x_1) = f'(\xi)(x_2 - x_1)$, $f' > 0$ on an interval implies $f$ is strictly increasing, $f' < 0$ implies strictly decreasing, and a sign change of $f'$ from $-$ to $+$ across $x_0$ certifies a strict local minimum.
-- **1D gradient descent update:** Stepping opposite the slope by $\epsilon = -\eta f'(x_t)$ with learning rate $\eta > 0$ gives:
+- **MVT 带来的区间保证：** 由于 $f(x_2) - f(x_1) = f'(\xi)(x_2 - x_1)$，在区间上 $f' > 0$ 意味着 $f$ 严格递增，$f' < 0$ 意味着严格递减，而 $f'$ 在 $x_0$ 两侧由 $-$ 变为 $+$ 证明严格局部极小。
+- **一维梯度下降更新：** 以学习率 $\eta > 0$ 沿斜率的反方向步进 $\epsilon = -\eta f'(x_t)$，得到：
   $$x_{t+1} = x_t - \eta\, f'(x_t)$$
-- **First-order drop vs. overshoot:** The linear model predicts $f(x - \eta f'(x)) - f(x) \approx -\eta f'(x)^2 < 0$, but because a line ignores curvature, too large an $\eta$ overshoots the valley.
+- **一阶下降与过冲：** 线性模型预测 $f(x - \eta f'(x)) - f(x) \approx -\eta f'(x)^2 < 0$，但由于直线忽略了曲率，过大的 $\eta$ 会冲过谷底。
 :::
 
 ::: {.col .fig}
@@ -964,17 +964,17 @@ To infer function behavior across an entire interval $[a, b]$ from pointwise der
 :::
 :::
 
-::: {.slide title="Five Step-Size Regimes on a Quadratic Bowl"}
+::: {.slide title="二次碗上的五种步长区间"}
 [Stability Threshold]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-On $f(x) = x^2$, where $f'(x) = 2x$ and curvature is $f''(x) \equiv 2$, gradient descent obeys the exact recurrence $x_{t+1} = (1 - 2\eta)x_t = (1 - 2\eta)^{t+1}x_0$, converging if and only if $|1 - 2\eta| < 1$ ($0 < \eta < 1 = 2/f''$):
+在 $f(x) = x^2$（其中 $f'(x) = 2x$，曲率 $f''(x) \equiv 2$）上，梯度下降服从精确递推 $x_{t+1} = (1 - 2\eta)x_t = (1 - 2\eta)^{t+1}x_0$，当且仅当 $|1 - 2\eta| < 1$（$0 < \eta < 1 = 2/f''$）时收敛：
 
-- **$0 < \eta < \tfrac{1}{2}$ (Cautious monotone):** At $\eta = 0.05$, iterates creep down one side of the bowl ($x_{10} = 0.349$).
-- **$\eta = \tfrac{1}{2} = 1/f''$ (Exact one-step):** Lands at $x_1 = 0$ immediately.
-- **$\tfrac{1}{2} < \eta < 1$ (Damped oscillation):** At $\eta = 0.9$, iterates jump across the valley and decay ($x_{10} = 0.107$).
-- **$\eta = 1 = 2/f''$ vs. $\eta > 1$:** At $\eta = 1$, iterates bounce forever between $\pm x_0$; at $\eta = 1.1$, they explode ($x_{10} = +6.19$).
+- **$0 < \eta < \tfrac{1}{2}$（谨慎单调）：** 在 $\eta = 0.05$ 时，迭代点沿碗的一侧缓慢下行（$x_{10} = 0.349$）。
+- **$\eta = \tfrac{1}{2} = 1/f''$（一步到位）：** 立即落在 $x_1 = 0$。
+- **$\tfrac{1}{2} < \eta < 1$（阻尼振荡）：** 在 $\eta = 0.9$ 时，迭代点跨越谷底来回跳动并衰减（$x_{10} = 0.107$）。
+- **$\eta = 1 = 2/f''$ 与 $\eta > 1$：** 在 $\eta = 1$ 时，迭代点永远在 $\pm x_0$ 之间反弹；在 $\eta = 1.1$ 时，它们发散（$x_{10} = +6.19$）。
 :::
 
 ::: {.col .fig}
@@ -983,15 +983,15 @@ On $f(x) = x^2$, where $f'(x) = 2x$ and curvature is $f''(x) \equiv 2$, gradient
 :::
 :::
 
-::: {.slide title="Curvature and the Second-Derivative Test"}
+::: {.slide title="曲率与二阶导数判别法"}
 [Second-Order Geometry]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Second derivative $f'' = \frac{d^2 f}{dx^2}$:** Measures the rate of change of the slope $f'$.
-- **Strict local minimum ($f'(x_0)=0, f''(x_0)>0$):** Since $\lim_{\epsilon \to 0} f'(x_0+\epsilon)/\epsilon > 0$, the slope $f'$ is negative just left of $x_0$ and positive just right; by MVT, $f$ falls into $x_0$ and rises out of it (top row: bowl).
-- **Strict local maximum ($f'(x_0)=0, f''(x_0)<0$):** Slope $f'$ goes from $+$ to $-$ (middle row: dome).
-- **Inconclusive flat case ($f''(x_0)=0$):** At $x_0 = 0$, $x^3$ (inflection), $x^4$ (minimum), and $-x^4$ (maximum) all have $f'(0) = f''(0) = 0$ (bottom row).
+- **二阶导数 $f'' = \frac{d^2 f}{dx^2}$：** 度量斜率 $f'$ 的变化率。
+- **严格局部极小（$f'(x_0)=0, f''(x_0)>0$）：** 由于 $\lim_{\epsilon \to 0} f'(x_0+\epsilon)/\epsilon > 0$，斜率 $f'$ 在 $x_0$ 左侧为负、右侧为正；由中值定理，$f$ 下降进入 $x_0$ 又上升离开（顶行：碗）。
+- **严格局部极大（$f'(x_0)=0, f''(x_0)<0$）：** 斜率 $f'$ 从 $+$ 变到 $-$（中行：穹顶）。
+- **无结论的平坦情形（$f''(x_0)=0$）：** 在 $x_0 = 0$ 处，$x^3$（拐点）、$x^4$（极小）与 $-x^4$（极大）都满足 $f'(0) = f''(0) = 0$（底行）。
 :::
 
 ::: {.col .fig}
@@ -1000,15 +1000,15 @@ On $f(x) = x^2$, where $f'(x) = 2x$ and curvature is $f''(x) \equiv 2$, gradient
 :::
 :::
 
-::: {.slide title="Higher-Order Local Models: Taylor Polynomials"}
+::: {.slide title="高阶局部模型：泰勒多项式"}
 [Taylor Expansion]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Matching $n$ derivatives at $x_0$:** The unique degree-$n$ polynomial whose value and first $n$ derivatives match $f$ at $x_0$ is the **Taylor polynomial**:
+- **在 $x_0$ 处匹配 $n$ 个导数：** 值与前 $n$ 个导数都在 $x_0$ 处与 $f$ 一致的唯一 $n$ 次多项式，就是**泰勒多项式**：
   $$P_n(x) = \sum_{i=0}^{n} \frac{f^{(i)}(x_0)}{i!}(x - x_0)^i$$
-- **Tangent line ($P_1$) vs. best parabola ($P_2$):** For $\sin x$, $P_2(x) = \sin x_0 + \cos x_0(x-x_0) - \tfrac{1}{2}\sin x_0(x-x_0)^2$ hugs the bend over a much wider window than $P_1$.
-- **Softplus at $x_0 = 0$:** Since $s'''(0) = 0$ and $s^{(4)}(0) = -\tfrac{1}{8}$, $P_4(x) = \log 2 + \tfrac{x}{2} + \tfrac{x^2}{8} - \tfrac{x^4}{192}$, matching $s(0.5)$ to $5 \times 10^{-6}$.
+- **切线（$P_1$）与最佳抛物线（$P_2$）：** 对 $\sin x$，$P_2(x) = \sin x_0 + \cos x_0(x-x_0) - \tfrac{1}{2}\sin x_0(x-x_0)^2$ 在比 $P_1$ 宽得多的窗口内紧贴弯曲处。
+- **在 $x_0 = 0$ 处的 softplus：** 由于 $s'''(0) = 0$ 且 $s^{(4)}(0) = -\tfrac{1}{8}$，$P_4(x) = \log 2 + \tfrac{x}{2} + \tfrac{x^2}{8} - \tfrac{x^4}{192}$，与 $s(0.5)$ 的偏差在 $5 \times 10^{-6}$ 以内。
 :::
 
 ::: {.col .fig}
@@ -1017,14 +1017,14 @@ On $f(x) = x^2$, where $f'(x) = 2x$ and curvature is $f''(x) \equiv 2$, gradient
 :::
 :::
 
-::: {.slide title="Lagrange Remainder: Exact Error via Rolle's Theorem"}
+::: {.slide title="Lagrange 余项：通过 Rolle 定理得到精确误差"}
 [Error Bounds]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Exact Lagrange Remainder:** For $(n+1)$-times differentiable $f$, $f(x) = P_n(x) + \frac{f^{(n+1)}(\xi)}{(n+1)!}(x - x_0)^{n+1}$ for some $\xi$ strictly between $x_0$ and $x$.
-- **Telescoping Proof:** Varying the base point $t$ in $G(t)$ and applying Rolle's theorem ($G'(\xi) = 0$) cancels adjacent terms by the product rule.
-- **Core Special Cases:** $n = 0$ is MVT; $n = 1$ gives $f(x_0) + f'(x_0)u + \tfrac{1}{2}f''(\xi)u^2$.
+- **精确拉格朗日余项：** 对 $(n+1)$ 次可导的 $f$，存在严格介于 $x_0$ 与 $x$ 之间的某个 $\xi$，使 $f(x) = P_n(x) + \frac{f^{(n+1)}(\xi)}{(n+1)!}(x - x_0)^{n+1}$。
+- **裂项相消证明：** 让 $G(t)$ 中的基点 $t$ 变动并应用罗尔定理（$G'(\xi) = 0$），由乘积法则使相邻项相消。
+- **核心特例：** $n = 0$ 即中值定理；$n = 1$ 给出 $f(x_0) + f'(x_0)u + \tfrac{1}{2}f''(\xi)u^2$。
 :::
 
 ::: {.col .fig .big}
@@ -1033,16 +1033,16 @@ On $f(x) = x^2$, where $f'(x) = 2x$ and curvature is $f''(x) \equiv 2$, gradient
 :::
 :::
 
-::: {.slide title="Verifying Taylor Remainder Scaling on Log-Log Axes"}
+::: {.slide title="在对数-对数坐标轴上验证泰勒余项的量级"}
 [Order of Accuracy]{.kicker}
 
-When $|f^{(n+1)}|$ is bounded near $x_0$, the worst-case error of $P_n$ on $|x - x_0| \le h$ scales as $O(h^{n+1})$, so halving the window $h$ divides the error by $2^{n+1}$ ($4$ for $P_1$, $8$ for $P_2$, and $16$ for $P_3$):
+当 $|f^{(n+1)}|$ 在 $x_0$ 附近有界时，$P_n$ 在 $|x - x_0| \le h$ 上的最坏误差按 $O(h^{n+1})$ 缩放，因此把窗口 $h$ 减半就把误差除以 $2^{n+1}$（$P_1$ 为 4，$P_2$ 为 8，$P_3$ 为 16）：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Testing $e^x$ around $x_0 = 0$:** Here $P_n(x) = \sum_{k=0}^n x^k/k!$ and $|e^x - P_n(x)| = \frac{e^\xi |x|^{n+1}}{(n+1)!}$.
-- **Successive halving ratios:** Across windows $h \in \{0.4, 0.2, 0.1, 0.05\}$, consecutive error ratios approach $2^{n+1} = 4, 8, 16$.
-- **Log-log slopes:** On log-log axes, $\log(\text{error}) \approx (n+1)\log h + c$ plots as straight lines of slopes $2$, $3$, and $4$.
+- **在 $x_0 = 0$ 附近检验 $e^x$：** 此时 $P_n(x) = \sum_{k=0}^n x^k/k!$ 且 $|e^x - P_n(x)| = \frac{e^\xi |x|^{n+1}}{(n+1)!}$。
+- **逐次减半比率：** 在窗口 $h \in \{0.4, 0.2, 0.1, 0.05\}$ 上，相邻误差比率趋近 $2^{n+1} = 4, 8, 16$。
+- **对数坐标斜率：** 在 log-log 坐标上，$\log(\text{error}) \approx (n+1)\log h + c$ 呈现为斜率为 $2$、$3$、$4$ 的直线。
 
 @!single-variable-calculus-taylor-error-rate[out=1]
 :::
@@ -1053,14 +1053,14 @@ When $|f^{(n+1)}|$ is bounded near $x_0$, the worst-case error of $P_n$ on $|x -
 :::
 :::
 
-::: {.slide title="Analytic vs. Smooth Functions: When Series Fail"}
+::: {.slide title="解析函数与光滑函数：级数何时失效"}
 [Analyticity Pitfall]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **When the infinite series converges to $f$:** For $e^x$, $|R_n(x)| \le \frac{e^{|x|}|x|^{n+1}}{(n+1)!}$ $\to$ $0$ as $n \to \infty$ for every $x \in \mathbb{R}$ because factorials outgrow powers, proving $e^x = \sum_{n=0}^\infty x^n/n!$.
-- **Smooth ($C^\infty$) does not imply analytic:** The flat-valley function $f(x) = e^{-1/x^2}$ (with $f(0) = 0$) is infinitely differentiable everywhere, yet $f^{(n)}(0) = 0$ for every $n \ge 0$.
-- **Why optimization uses finite $P_n$:** Its Taylor series at $0$ is identically $0$, matching $f$ only at $x = 0$. All optimization proofs therefore use finite $P_1$ or $P_2$ with the exact Lagrange remainder $R_n$.
+- **无穷级数何时收敛到 $f$：** 对 $e^x$，对每个 $x \in \mathbb{R}$，当 $n \to \infty$ 时 $|R_n(x)| \le \frac{e^{|x|}|x|^{n+1}}{(n+1)!}$ $\to$ $0$，因为阶码的增长超过幂次，从而证明 $e^x = \sum_{n=0}^\infty x^n/n!$。
+- **光滑（$C^\infty$）不等于解析：** 平谷函数 $f(x) = e^{-1/x^2}$（取 $f(0) = 0$）处处无穷阶可导，却对每个 $n \ge 0$ 都有 $f^{(n)}(0) = 0$。
+- **优化为何只用有限项 $P_n$：** 该函数在 $0$ 处的泰勒级数恒为 0，仅在 $x = 0$ 处与 $f$ 相等。因此所有优化证明都使用带精确拉格朗日余项 $R_n$ 的有限项 $P_1$ 或 $P_2$。
 :::
 
 ::: {.col .fig}
@@ -1069,18 +1069,18 @@ When $|f^{(n+1)}|$ is bounded near $x_0$, the worst-case error of $P_n$ on $|x -
 :::
 :::
 
-::: {.slide title="The Descent Lemma and Safe Step Sizes"}
+::: {.slide title="下降引理与安全步长"}
 [Optimization Guarantee]{.kicker}
 
-Applying the $n = 1$ Lagrange remainder converts a bound $L$ on curvature ($|f''| \le L$, or $L$-Lipschitz gradient $|f'(u)-f'(v)| \le L|u-v|$) into a guaranteed safe step size for gradient descent:
+应用 $n = 1$ 的拉格朗日余项，把曲率的界（$|f''| \le L$，或 $L$-Lipschitz 梯度 $|f'(u)-f'(v)| \le L|u-v|$）转化为梯度下降保证安全的步长：
 
 ::: {.cols .vc}
 ::: {.col}
-- **Quadratic upper ceiling:** Since $f''(\xi) \le L$, any step $u$ obeys $f(x+u) \le f(x) + f'(x)u + \tfrac{L}{2}u^2$.
-- **Substituting $u = -\eta f'(x)$:**
+- **二次上界：** 由于 $f''(\xi) \le L$，任意步长 $u$ 都满足 $f(x+u) \le f(x) + f'(x)u + \tfrac{L}{2}u^2$。
+- **代入 $u = -\eta f'(x)$：**
   $$f\bigl(x - \eta f'(x)\bigr) \le f(x) - \eta\Bigl(1 - \frac{L\eta}{2}\Bigr)f'(x)^2$$
-- **Safe range & optimal step:** The loss strictly decreases whenever $0 < \eta < 2/L$ and $f'(x) \ne 0$. The guaranteed decrease is maximized at $\eta = 1/L$ (the vertex of the ceiling parabola), yielding a drop of at least $f'(x)^2/(2L)$.
-- **Logistic loss check:** Since $\ell''(w) \le \tfrac{1}{4} = L$, every $\eta < 8$ is globally safe and $\eta = 1/L = 4$ is optimal.
+- **安全区间与最优步长：** 只要 $0 < \eta < 2/L$ 且 $f'(x) \ne 0$，损失就严格下降。保证的下降量在 $\eta = 1/L$（上界抛物线的顶点）处最大，至少下降 $f'(x)^2/(2L)$。
+- **逻辑损失检验：** 由于 $\ell''(w) \le \tfrac{1}{4} = L$，每个 $\eta < 8$ 都全局安全，且 $\eta = 1/L = 4$ 最优。
 :::
 
 ::: {.col .fig}
@@ -1089,15 +1089,15 @@ Applying the $n = 1$ Lagrange remainder converts a bound $L$ on curvature ($|f''
 :::
 :::
 
-::: {.slide title="Newton's Method: Jumping to the Parabola Minimum"}
+::: {.slide title="牛顿法：一步跳到抛物线最低点"}
 [Second-Order Optimization]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Using local curvature $f''(x_t)$ instead of global $L$:** Fit the local Taylor parabola $q(x) = f(x_t) + f'(x_t)(x-x_t) + \tfrac{1}{2}f''(x_t)(x-x_t)^2$.
-- **Minimizing $q(x)$ when $f''(x_t) > 0$:** Setting $q'(x) = f'(x_t) + f''(x_t)(x-x_t) = 0$ yields **Newton's update**:
+- **用局部曲率 $f''(x_t)$ 代替全局 $L$：** 拟合局部泰勒抛物线 $q(x) = f(x_t) + f'(x_t)(x-x_t) + \tfrac{1}{2}f''(x_t)(x-x_t)^2$。
+- **当 $f''(x_t) > 0$ 时最小化 $q(x)$：** 令 $q'(x) = f'(x_t) + f''(x_t)(x-x_t) = 0$，得到**牛顿更新**：
   $$x_{t+1} = x_t - \frac{f'(x_t)}{f''(x_t)}$$
-- **Quadratic convergence near $x^\star$:** Expanding $0 = f'(x^\star)$ around $x_t$ to first order with Lagrange remainder gives the error recurrence $e_{t+1} = \frac{f'''(\xi_t)}{2f''(x_t)}e_t^2$, squaring the error each step.
+- **在 $x^\star$ 附近的二次收敛：** 将 $0 = f'(x^\star)$ 在 $x_t$ 附近一阶展开并带拉格朗日余项，得到误差递推 $e_{t+1} = \frac{f'''(\xi_t)}{2f''(x_t)}e_t^2$，每步把误差平方一次。
 :::
 
 ::: {.col .fig}
@@ -1106,28 +1106,28 @@ Applying the $n = 1$ Lagrange remainder converts a bound $L$ on curvature ($|f''
 :::
 :::
 
-::: {.slide title="Newton's Quadratic Convergence vs. Far-Out Divergence"}
+::: {.slide title="牛顿法的二次收敛与远点发散"}
 [Basin of Attraction]{.kicker}
 
-Near a minimizer with $f''(x^\star) > 0$, Newton's method doubles the number of correct digits per step—but far from $x^\star$, small local curvature makes the parabola nearly flat and flings iterates past the basin of attraction:
+在 $f''(x^\star) > 0$ 的极小点附近，牛顿法每步使正确位数翻倍——但远离 $x^\star$ 时，局部曲率过小使抛物线近乎平坦，把迭代点甩出吸引盆：
 
 @!mdl-single-variable-calculus-newton-s-method
 
 ::: {.d2l-note .warn}
-On the strictly convex function $f(x) = x\arctan x - \tfrac{1}{2}\log(1+x^2)$, where $f'(x)=\arctan x$ and $f''(x)=1/(1+x^2)$, Newton converges from $x_0 = 1.3$ but diverges wildly from $x_0 = 1.4$ ($|x_0| \gtrsim 1.39$) unless the step is **damped**.
+在严格凸函数 $f(x) = x\arctan x - \tfrac{1}{2}\log(1+x^2)$ 上（$f'(x)=\arctan x$，$f''(x)=1/(1+x^2)$），牛顿法从 $x_0 = 1.3$ 出发收敛，但从 $x_0 = 1.4$（$|x_0| \gtrsim 1.39$）出发则剧烈发散，除非对步长做**阻尼**。
 :::
 :::
 
-::: {.slide title="Nondifferentiable Corners and Subdifferentials"}
+::: {.slide title="不可导尖点与次微分"}
 [Nonsmooth Calculus]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Disagreeing one-sided slopes:** At $x = 0$, $|x|$ has $f'_-(0) = -1$ and $f'_+(0) = +1$, while $\mathrm{ReLU}(x) = \max(0, x)$ has $f'_-(0) = 0$ and $f'_+(0) = +1$.
-- **Convex subgradients:** A slope $g$ is a **subgradient** of a convex function $f$ at $x$ if its line supports the graph from below for all $y$:
+- **不一致的单侧斜率：** 在 $x = 0$ 处，$|x|$ 有 $f'_-(0) = -1$ 与 $f'_+(0) = +1$，而 $\mathrm{ReLU}(x) = \max(0, x)$ 有 $f'_-(0) = 0$ 与 $f'_+(0) = +1$。
+- **凸函数的次梯度：** 若斜率 $g$ 对所有 $y$ 其直线都从下方支撑图像，则 $g$ 是凸函数 $f$ 在 $x$ 处的**次梯度**：
   $$f(y) \ge f(x) + g\,(y - x)$$
-- **The subdifferential $\partial f(x)$:** At a corner, supporting slopes form the interval $[f'_-(x), f'_+(x)]$, so $\partial |x|(0) = [-1, 1]$ and $\partial\,\mathrm{ReLU}(0) = [0, 1]$.
-- **Convex optimality:** A point $x^\star$ is a global minimum of convex $f$ if and only if $0 \in \partial f(x^\star)$.
+- **次微分 $\partial f(x)$：** 在拐角处，支撑斜率构成区间 $[f'_-(x), f'_+(x)]$，因此 $\partial |x|(0) = [-1, 1]$ 且 $\partial\,\mathrm{ReLU}(0) = [0, 1]$。
+- **凸最优性：** $x^\star$ 是凸函数 $f$ 的全局极小点，当且仅当 $0 \in \partial f(x^\star)$。
 :::
 
 ::: {.col .fig}
@@ -1136,14 +1136,14 @@ On the strictly convex function $f(x) = x\arctan x - \tfrac{1}{2}\log(1+x^2)$, w
 :::
 :::
 
-::: {.slide title="Smoothing ReLU Explains the Subdifferential Interval"}
+::: {.slide title="平滑 ReLU 解释次微分区间"}
 [Limiting Slopes]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Sharpened softplus approximation:** The smooth function $\mathrm{softplus}_\beta(x) = \frac{1}{\beta}\log(1 + e^{\beta x})$ converges uniformly to $\mathrm{ReLU}(x)$ as $\beta \to \infty$.
-- **Slopes fill $[0, 1]$ near the kink:** Its derivative is $\sigma(\beta x)$, which transitions smoothly from $0$ to $1$ across a window of width $O(1/\beta)$ around the origin.
-- **Framework convention at $x = 0$:** At the exact corner $x = 0$, frameworks return one fixed value from $\partial f(0)$ by convention:
+- **锐化的 softplus 近似：** 光滑函数 $\mathrm{softplus}_\beta(x) = \frac{1}{\beta}\log(1 + e^{\beta x})$ 在 $\beta \to \infty$ 时一致收敛到 $\mathrm{ReLU}(x)$。
+- **拐点附近斜率填满 $[0, 1]$：** 其导数为 $\sigma(\beta x)$，在原点附近宽度为 $O(1/\beta)$ 的窗口内从 $0$ 平滑过渡到 $1$。
+- **$x = 0$ 处的框架约定：** 在确切的拐角 $x = 0$ 处，各框架按约定从 $\partial f(0)$ 中返回一个固定值：
 
 @!single-variable-calculus-one-sided
 :::
@@ -1154,48 +1154,48 @@ On the strictly convex function $f(x) = x\arctan x - \tfrac{1}{2}\log(1+x^2)$, w
 :::
 :::
 
-::: {.slide title="Chained Subgradient Quirks in Floating Point"}
+::: {.slide title="浮点下链式次梯度的怪癖"}
 [Autodiff at Kinks]{.kicker}
 
-Chaining fixed subgradient conventions across a composite graph can produce a number that is not a valid subgradient of the composite function:
+在复合计算图上链接固定的次梯度约定，可能产出一个并非复合函数有效次梯度的数值：
 
-- **The identity function written with two kinks:** For $\varphi(x) = \mathrm{ReLU}(x) - \mathrm{ReLU}(-x) = x$, the true derivative is $1$ everywhere, yet at $x = 0$ mechanical chaining with $\mathrm{ReLU}'(0) = 0$ returns $0 + 0 = 0$:
+- **用两个拐角写出的恒等函数：** 对 $\varphi(x) = \mathrm{ReLU}(x) - \mathrm{ReLU}(-x) = x$，其真实导数处处为 1，但在 $x = 0$ 处按 $\mathrm{ReLU}'(0) = 0$ 机械链接却返回 $0 + 0 = 0$：
 
 @!mdl-single-variable-calculus-why-sgd-shrugs
 
 ::: {.d2l-note}
-**Why SGD training is unaffected (Bertoin et al., 2021, as corrected in their 2023 erratum):** Triggering this mismatch requires a pre-activation to land on $0.0$ exactly. In 32-bit `float32` arithmetic, changing $\mathrm{ReLU}'(0)$ within $[0, 1]$ alters gradients on only a few minibatches per million by $\sim 10^{-3}$, producing identical training and test accuracy.
+**为什么 SGD 训练不受影响（Bertoin et al., 2021，据其 2023 年勘误修正）：** 触发这种失配需要某个预激活值恰好落在 $0.0$ 上。在 32 位 `float32` 运算下，在 $[0, 1]$ 内改动 $\mathrm{ReLU}'(0)$，每百万个小批量中只有几个批量的梯度变化约 $\sim 10^{-3}$，训练与测试精度完全相同。
 :::
 :::
 
-::: {.slide title="Concept Check: Single-Variable Calculus"}
+::: {.slide title="概念检查：单变量微积分"}
 [Review & Practice]{.kicker}
 
-Work out these three questions using the Taylor remainder, descent lemma, and subdifferential definition:
+请用泰勒余项、下降引理与次微分定义求解以下三道题：
 
-1. **Taylor error scaling:** For a smooth function with bounded fourth derivative, by what factor does the worst-case error of the cubic Taylor polynomial $P_3(x)$ on $|x - x_0| \le h$ shrink when $h$ is cut by a factor of $3$?
-2. **Safe learning rate:** Suppose a loss $\ell(w)$ satisfies $|\ell''(w)| \le L = 10$ everywhere. Which step sizes $\eta$ are guaranteed by the descent lemma to decrease $\ell$, and which $\eta$ maximizes the guaranteed one-step drop?
-3. **Subgradient optimality:** For $F(x) = |x| + \frac{1}{2}(x - 1)^2$, use $\partial F(0) = \partial|x|(0) + (0 - 1)$ to check whether $x = 0$ is the global minimizer.
+1. **泰勒误差缩放：** 对一个四阶导数有界的光滑函数，当 $h$ 缩为原来的 $1/3$ 时，三次泰勒多项式 $P_3(x)$ 在 $|x - x_0| \le h$ 上的最坏误差按什么比例缩小？
+2. **安全学习率：** 设损失 $\ell(w)$ 处处满足 $|\ell''(w)| \le L = 10$。哪些步长 $\eta$ 由下降引理保证使 $\ell$ 下降？哪个 $\eta$ 最大化保证的单步下降量？
+3. **次梯度最优性：** 对 $F(x) = |x| + \frac{1}{2}(x - 1)^2$，利用 $\partial F(0) = \partial|x|(0) + (0 - 1)$ 检验 $x = 0$ 是否为全局极小点。
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. By the Lagrange remainder, $|R_3(x)| \le \frac{\max|f^{(4)}|}{4!}h^4$, so dividing $h$ by $3$ shrinks the error bound by $3^4 = 81$.
-2. Every step size $0 < \eta < 2/L = 0.2$ is guaranteed to decrease $\ell$, and $\eta^\star = 1/L = 0.1$ maximizes the guaranteed decrease $\ell'(w)^2 / (2L) = \ell'(w)^2 / 20$.
-3. At $x = 0$, $\partial F(0) = [-1, 1] - 1 = [-2, 0]$. Since $0 \in [-2, 0]$, the optimality condition $0 \in \partial F(0)$ holds and $x = 0$ is the unique global minimizer.
+1. 由拉格朗日余项，$|R_3(x)| \le \frac{\max|f^{(4)}|}{4!}h^4$，因此把 $h$ 除以 3 会使误差界缩小 $3^4 = 81$ 倍。
+2. 每个满足 $0 < \eta < 2/L = 0.2$ 的步长都被保证使 $\ell$ 下降，且 $\eta^\star = 1/L = 0.1$ 最大化保证的下降量 $\ell'(w)^2 / (2L) = \ell'(w)^2 / 20$。
+3. 在 $x = 0$ 处，$\partial F(0) = [-1, 1] - 1 = [-2, 0]$。由于 $0 \in [-2, 0]$，最优性条件 $0 \in \partial F(0)$ 成立，$x = 0$ 是唯一的全局极小点。
 :::
 :::
 
-::: {.slide title="Summary: Single-Variable Calculus Toolkit"}
+::: {.slide title="小结：单变量微积分工具箱"}
 [Key Takeaways]{.kicker}
 
-| Concept / Theorem | Mathematical Formulation | Deep Learning & Optimization Role |
+| 概念 / 定理 | 数学表述 | 深度学习与优化中的作用 |
 | :--- | :--- | :--- |
-| **Linear Approximation** | $f(x+\epsilon) = f(x) + \epsilon f'(x) + o(\epsilon)$ | Local slope model; proves sum, product, and chain rules |
-| **Softplus & Sigmoid** | $s(x)=\log(1+e^x)$, $s'=\sigma$, $s''=\sigma(1-\sigma) \le \tfrac{1}{4}$ | Smooth counterpart of $\mathrm{ReLU}$; binary logistic loss curvature |
-| **Mean Value Theorem** | $f'(\xi) = \frac{f(b)-f(a)}{b-a}$ for some $\xi \in (a,b)$ | Connects pointwise derivatives to interval monotonicity |
-| **Taylor & Lagrange $R_n$** | $f(x) = \sum_{i=0}^n \frac{f^{(i)}(x_0)}{i!}(x-x_0)^i + \frac{f^{(n+1)}(\xi)}{(n+1)!}(x-x_0)^{n+1}$ | Quantifies $O(h^{n+1})$ truncation error of degree-$n$ local models |
-| **Descent Lemma** | $f(x-\eta f'(x)) \le f(x) - \eta(1 - \frac{L\eta}{2})f'(x)^2$ | Certifies safe learning rates $0 < \eta < 2/L$ and optimal $\eta = 1/L$ |
-| **Newton's Method** | $x_{t+1} = x_t - f'(x_t)/f''(x_t)$, $e_{t+1} \approx \frac{f'''(x^\star)}{2f''(x^\star)}e_t^2$ | Minimizes local parabola $P_2$; quadratic local convergence |
-| **Subdifferential** | $\partial f(x) = \{g : f(y) \ge f(x) + g(y-x)\ \forall y\}$ | Handles $\mathrm{ReLU}$ & $\|x\|$ kinks; global minimum iff $0 \in \partial f(x)$ |
+| **线性近似** | $f(x+\epsilon) = f(x) + \epsilon f'(x) + o(\epsilon)$ | 局部斜率模型；证明和、积与链式法则 |
+| **Softplus 与 Sigmoid** | $s(x)=\log(1+e^x)$, $s'=\sigma$, $s''=\sigma(1-\sigma) \le \tfrac{1}{4}$ | $\mathrm{ReLU}$ 的光滑对应；二元逻辑损失的曲率 |
+| **中值定理** | $f'(\xi) = \frac{f(b)-f(a)}{b-a}$（对某个 $\xi \in (a,b)$） | 将逐点导数与区间单调性联系起来 |
+| **泰勒与拉格朗日 $R_n$** | $f(x) = \sum_{i=0}^n \frac{f^{(i)}(x_0)}{i!}(x-x_0)^i + \frac{f^{(n+1)}(\xi)}{(n+1)!}(x-x_0)^{n+1}$ | 量化 $n$ 次局部模型的 $O(h^{n+1})$ 截断误差 |
+| **下降引理** | $f(x-\eta f'(x)) \le f(x) - \eta(1 - \frac{L\eta}{2})f'(x)^2$ | 证明安全学习率 $0 < \eta < 2/L$ 与最优的 $\eta = 1/L$ |
+| **牛顿法** | $x_{t+1} = x_t - f'(x_t)/f''(x_t)$, $e_{t+1} \approx \frac{f'''(x^\star)}{2f''(x^\star)}e_t^2$ | 最小化局部抛物线 $P_2$；局部二次收敛 |
+| **次微分** | $\partial f(x) = \{g : f(y) \ge f(x) + g(y-x)\ \forall y\}$ | 处理 $\mathrm{ReLU}$ 与 $\|x\|$ 的拐角；当且仅当 $0 \in \partial f(x)$ 时为全局极小 |
 :::

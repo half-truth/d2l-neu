@@ -1,4 +1,4 @@
-# Adaptive Methods
+# 自适应方法
 :label:`sec_mdl-adaptive-stochastic-methods`
 
 本书中的 transformer，与大多数大型神经网络一样，都是用 Adam 或其变体 AdamW
@@ -198,7 +198,7 @@ $(1 - \beta_2)\beta_2^k$，因此旧梯度大约每 $\log 2/(1 - \beta_2)$ 步�
 693 步。步长不再按构造趋于消失。代价是任何单个大梯度也会在同样的时间尺度上
 被遗忘，我们将在下面的反例中利用这一点。
 
-### Adam and Its Bias Correction
+### Adam 及其偏差校正
 
 **Adam** :cite:`Kingma.Ba.2014` 把 RMSProp 的二阶矩估计与梯度本身的指数移动
 平均结合起来，并对两者从零初始化带来的偏差进行校正。按 :numref:`sec_adam`

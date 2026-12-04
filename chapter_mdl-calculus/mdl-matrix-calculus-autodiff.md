@@ -288,13 +288,13 @@ def backprop(node):
 
 虽然 `Var` 仅实现 `+` 和 `*`，但这已足够用于第三个运行示例 $y=(uv+u)^2`。在运行代码之前，让我们在 $u=2`、$v=-3` 手动追踪完整的后向扫除。前向传递记录了三个初等操作：$t=uv=-6`，然后 $r=t+u=-4`，最后 $y=r\cdot r=16`。后向扫除以反向拓扑顺序访问节点，例如 $y,r,t,u,v`，确保每个节点仅在所有依赖它的节点之后处理一次（`backprop` 碰巧先访问 $v` 再访问 $u`，这同样有效）。每个伴随是沿其出边到达的贡献之和，每个贡献将消费者的伴随乘以局部导数：
 
-| node | outgoing edges and their contributions | adjoint |
+| 节点 | 出边及其贡献 | 伴随 |
 |----|----|----|
-| $y$ | none: the seed | $\bar y=1` |
-| $r$ | both arguments of $y=r\cdot r$: $\bar y\,r+\bar y\,r` | $\bar r=-8` |
-| $t$ | $r=t+u`: $\bar r\cdot1` | $\bar t=-8` |
-| $u$ | $r=t+u` 和 $t=uv`: $\bar r\cdot1+\bar t\cdot v` | $\bar u=-8+24=16` |
-| $v$ | $t=uv`: $\bar t\cdot u` | $\bar v=-16` |
+| $y$ | 无：种子 | $\bar y=1` |
+| $r$ | $y=r\cdot r$ 的两个自变量：$\bar y\,r+\bar y\,r` | $\bar r=-8` |
+| $t$ | $r=t+u` 的自变量：$\bar r\cdot1` | $\bar t=-8` |
+| $u$ | $r=t+u` 与 $t=uv` 的自变量：$\bar r\cdot1+\bar t\cdot v` | $\bar u=-8+24=16` |
+| $v$ | $t=uv` 的自变量：$\bar t\cdot u` | $\bar v=-16` |
 
 对 $y=(uv+u)^2` 的直接微分确认了两个答案：$\partial y/\partial u=2(uv+u)(v+1)=2(-4)(-2)=16` 和 $\partial y/\partial v=2(uv+u)\,u=2(-4)(2)=-16`。请注意，积累在图的两个位置至关重要：$r` 为最终乘积提供两个因子，而 $u` 同时提供 $t` 和 $r`（:numref:`fig_mdl-cal-tape-dag`）。如果用覆盖而非相加，将留下 $\bar r=-4`，即使修复 $\bar r`，也会根据哪个闭包最后运行，将 $\bar u` 留作 $-8$ 或 $24`。由于伴随对所有出边求和（链式法则对路径的求和），每个后向闭包都必须用 `+=` 累积。
 
@@ -594,7 +594,7 @@ MXNet 的 autograd 仅支持反向模式。本标签从两个 VJP 构建 $\mathb
 
 JVP 和 VJP 都花费一次扫除，且仅传播一个向量的导数信息，尽管 VJP 还必须在其磁带上保留前向中间值。组装密集 $m\times n` 雅可比矩阵需要更廉价模式的 $\min(m,n)` 次扫除加上 $mn` 个数字的存储。当 $n` 较小时（如本例中的 $2\times2` 映射），或当算法需要其行列式时（如通过 $|\det\mathbf J|` 转换概率密度的归一化流），物化完整矩阵是正确的选择。
 
-### Hessian–Vector Products
+### Hessian–向量积
 :label:`subsec_mdl-hvp`
 
 对于 $n=10^6` 个参数的模型，Hessian 具有 $10^{12}` 个条目，在 float32 中将占用 4 TB。然而，二阶优化方法很少需要矩阵本身。Newton 方法仅使用 Hessian 来求解 $\mathbf H\mathbf d=-\nabla\ell` 以获取更新步 $\mathbf d`，而 Newton–CG（或截断 Newton）通过共轭梯度法求解该线性系统，该迭代求解器仅通过矩阵-向量积 $\mathbf H\mathbf v` 访问 $\mathbf H` :cite:`Nocedal.Wright.2006,Martens.2010`。能否不形成 $\mathbf H` 即计算 $\mathbf H\mathbf v`？
@@ -823,11 +823,11 @@ for k in (1, 2, 3):
 ::: {.cover}
 [Dive into Deep Learning · §34.5]{.kicker}
 
-Automatic Differentiation<br>**dual numbers & forward mode · reverse mode & the tape · parameter gradients · checkpointing · HVPs · implicit differentiation**
+自动微分<br>**对偶数与前向模式 · 反向模式与磁带 · 参数梯度 · 检查点 · HVP · 隐式微分**
 :::
 :::
 
-::: {.slide title="12 Days vs. 30 Milliseconds: The 10⁸-Parameter Gap"}
+::: {.slide title="12 天与 30 毫秒：10⁸ 参数的差距"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -843,7 +843,7 @@ Automatic Differentiation<br>**dual numbers & forward mode · reverse mode & the
 :::
 :::
 
-::: {.slide title="Dual Numbers: Truncating Taylor Series Algebraically"}
+::: {.slide title="对偶数：用代数方式截断泰勒级数"}
 [Forward-Mode Algebra]{.kicker}
 
 ::: {.cols .vc}
@@ -859,7 +859,7 @@ Automatic Differentiation<br>**dual numbers & forward mode · reverse mode & the
 :::
 :::
 
-::: {.slide title="Proving Dual Evaluation Returns Exact Derivatives"}
+::: {.slide title="证明对偶求值给出精确导数"}
 [Structural Induction]{.kicker}
 
 ::: {.cols .vc}
@@ -874,10 +874,10 @@ Automatic Differentiation<br>**dual numbers & forward mode · reverse mode & the
 :::
 :::
 
-::: {.slide title="Implementing Dual Numbers via Operator Overloading"}
+::: {.slide title="用运算符重载实现对偶数"}
 [Forward-Mode Engine]{.kicker}
 
-In Python, a short `Dual(a, b)` class overloads `+`, `*`, `sin`, `exp`, and `log` to propagate the value `a` and tangent `b` ($\dot{v}$) side by side. Evaluating $f(x) = \sin(x^2) + e^x$ on `Dual(1.3, 1.0)` returns $f(1.3)$ and $f'(1.3) = 2x\cos(x^2) + e^x$ in one call:
+在 Python 里，一个简短的 `Dual(a, b)` 类重载了 `+`, `*`, `sin`, `exp`, 与 `log`，把值 `a` 与切线 `b`（$\dot{v}$）并排向前传播。 Evaluating $f(x) = \sin(x^2) + e^x$在 `Dual(1.3, 1.0)` 上求值，一次调用便同时返回 $f(1.3)$ 与 $f'(1.3) = 2x\cos(x^2) + e^x$：
 
 @!matrix-calculus-autodiff-dual-eval
 
@@ -886,7 +886,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Forward Mode on Log-Sum-Exp: One Pass per Input"}
+::: {.slide title="Log-Sum-Exp 上的前向模式：每个输入一趟"}
 [The O(n) Bottleneck]{.kicker}
 
 ::: {.cols .vc}
@@ -902,7 +902,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Jacobian-Vector Products (JVPs) and Vector Tangents"}
+::: {.slide title="雅可比-向量积（JVP）与向量切向"}
 [Columns vs. Arithmetic]{.kicker}
 
 ::: {.cols .vc}
@@ -919,7 +919,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Two Association Orders: JVP (Right) vs. VJP (Left)"}
+::: {.slide title="两种结合顺序：JVP（右）与 VJP（左）"}
 [Complexity Rule]{.kicker}
 
 ::: {.cols .vc}
@@ -937,7 +937,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Why Reverse Mode Needs a Tape (Wengert List)"}
+::: {.slide title="为什么反向模式需要磁带（Wengert 列表）"}
 [Execution Asymmetry]{.kicker}
 
 ::: {.cols .vc}
@@ -954,7 +954,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Anatomy of a 40-Line Reverse-Mode Tape Engine"}
+::: {.slide title="40 行反向模式磁带引擎剖析"}
 [Reverse-Mode Engine]{.kicker}
 
 ::: {.cols .vc}
@@ -970,7 +970,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Hand-Tracing a Diamond Tape: Why += Is Mandatory"}
+::: {.slide title="手工追踪菱形磁带：为什么必须用 +="}
 [Multi-Consumer Nodes]{.kicker}
 
 ::: {.cols .vc}
@@ -988,7 +988,7 @@ Both the function value $4.6622$ and the derivative $3.360101$ match the analyti
 :::
 :::
 
-::: {.slide title="Toy Tape vs. Production Framework Autograd"}
+::: {.slide title="玩具磁带与生产级框架自动求导对比"}
 [Code Verification]{.kicker}
 
 Both our 40-line `Var` tape and production framework autograd (which scales `Var` to tensor VJPs) return $\partial y/\partial u = 16$ and $\partial y/\partial v = -16$:
@@ -998,7 +998,7 @@ Both our 40-line `Var` tape and production framework autograd (which scales `Var
 @!matrix-calculus-autodiff-tape-check
 :::
 
-::: {.slide title="Why Parameter Gradients Cost ~3 Forward Passes"}
+::: {.slide title="为什么参数梯度约需 3 次前向传播"}
 [Arithmetic Budget]{.kicker}
 
 ::: {.cols .vc}
@@ -1016,7 +1016,7 @@ Both our 40-line `Var` tape and production framework autograd (which scales `Var
 :::
 :::
 
-::: {.slide title="Measuring the Operation Count Gap: 80,200 vs. 802"}
+::: {.slide title="测量运算量差距：80,200 与 802"}
 [Empirical Benchmark]{.kicker}
 
 ::: {.cols .vc}
@@ -1032,7 +1032,7 @@ Both our 40-line `Var` tape and production framework autograd (which scales `Var
 :::
 :::
 
-::: {.slide title="The Memory Bottleneck and Activation Checkpointing"}
+::: {.slide title="内存瓶颈与激活检查点"}
 [Memory-Compute Trade-off]{.kicker}
 
 ::: {.cols .vc}
@@ -1050,7 +1050,7 @@ Both our 40-line `Var` tape and production framework autograd (which scales `Var
 :::
 :::
 
-::: {.slide title="Composable Primitives: JVP and VJP in Frameworks" only="pytorch,tensorflow,jax"}
+::: {.slide title="可组合原语：框架中的 JVP 与 VJP" only="pytorch,tensorflow,jax"}
 [Framework APIs]{.kicker}
 
 Modern frameworks expose both linear operators, forward-mode `jvp` ($\mathbf{J}\mathbf{v}$) and reverse-mode `vjp` ($\mathbf{u}^\top\mathbf{J}$), as composable higher-order transformations. On $\mathbf{f}(x, y) = (x + \sin y,\ y + x^2/2)^\top` at $(0.5, 0.5)^\top` with $\mathbf{v} = \mathbf{u} = (1, 2)^\top`:
@@ -1062,7 +1062,7 @@ Both $\mathbf{J}\mathbf{v} = (2.7552, 2.5)^\top` and $\mathbf{u}^\top\mathbf{J} 
 :::
 :::
 
-::: {.slide title="Composable Primitives: JVP and VJP in Frameworks" only="mxnet"}
+::: {.slide title="可组合原语：框架中的 JVP 与 VJP" only="mxnet"}
 [Framework APIs]{.kicker}
 
 Forward mode gives $\mathbf{J}\mathbf{v}` and reverse mode gives $\mathbf{u}^\top\mathbf{J}$。 On $\mathbf{f}(x, y) = (x + \sin y,\ y + x^2/2)^\top` at $(0.5, 0.5)^\top` with $\mathbf{v} = \mathbf{u} = (1, 2)^\top`:
@@ -1074,7 +1074,7 @@ MXNet's autograd supports reverse mode only. This tab builds $\mathbf{J}$ from t
 :::
 :::
 
-::: {.slide title="Hessian-Vector Products (HVPs) Without Forming H"}
+::: {.slide title="无需构造 H 的 Hessian-向量积（HVP）"}
 [Second-Order Autodiff]{.kicker}
 
 ::: {.cols .vc}
@@ -1089,7 +1089,7 @@ MXNet's autograd supports reverse mode only. This tab builds $\mathbf{J}$ from t
 :::
 :::
 
-::: {.slide title="Verifying Forward-Over-Reverse HVP on Log-Sum-Exp" only="pytorch,tensorflow,jax"}
+::: {.slide title="在 Log-Sum-Exp 上验证前向叠反向的 HVP" only="pytorch,tensorflow,jax"}
 [Closed-Form Check]{.kicker}
 
 For log-sum-exp $\ell(\mathbf{x}) = \log\sum_j e^{x_j}`， the gradient is $\mathbf{p} = \operatorname{softmax}(\mathbf{x})` and the Hessian is $\mathbf{H} = \operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top`， so $\mathbf{H}\mathbf{v} = \mathbf{p} \odot \mathbf{v} - \mathbf{p}(\mathbf{p}^\top\mathbf{v})$ in $3n` scalar multiplications:
@@ -1101,7 +1101,7 @@ At $\mathbf{x} = (1, -0.5, 2)^\top` and $\mathbf{v} = (1, 0.5, -1)^\top`， forw
 :::
 :::
 
-::: {.slide title="Verifying the HVP on Log-Sum-Exp" only="mxnet"}
+::: {.slide title="在 Log-Sum-Exp 上验证 HVP" only="mxnet"}
 [Closed-Form Check]{.kicker}
 
 For log-sum-exp $\ell(\mathbf{x}) = \log\sum_j e^{x_j}`， the gradient is $\mathbf{p} = \operatorname{softmax}(\mathbf{x})` and the Hessian is $\mathbf{H} = \operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top`， so $\mathbf{H}\mathbf{v} = \mathbf{p} \odot \mathbf{v} - \mathbf{p}(\mathbf{p}^\top\mathbf{v})$ in $3n` scalar multiplications:
@@ -1109,11 +1109,11 @@ For log-sum-exp $\ell(\mathbf{x}) = \log\sum_j e^{x_j}`， the gradient is $\mat
 @!mdl-matrix-calculus-autodiff-hessian-vector-products-one-order-up
 
 ::: {.d2l-note}
-MXNet lacks forward mode, and its second-order autograd does not cover `exp`。 This tab therefore evaluates $\mathbf{H}\mathbf{v}$ as a central difference of the reverse-mode gradient with step $h=10^{-4}` in float64： at $\mathbf{x} = (1, -0.5, 2)^\top` and $\mathbf{v} = (1, 0.5, -1)^\top` it returns $(0.3571, 0.0514, -0.4085)^\top`， matching $\mathbf{p}\odot\mathbf{v} - \mathbf{p}(\mathbf{p}^\top\mathbf{v})$ without building a $3 \times 3` matrix.
+MXNet 没有前向模式，其二阶 autograd 也不覆盖 `exp`，因此本 tab 用 $\mathbf{H}\mathbf{v}$ as a central difference of the reverse-mode gradient with step $h=10^{-4}` 在 float64 中以步长 $h=10^{-4}` 对反向模式梯度做中心差分来估计：在 $\mathbf{x} = (1, -0.5, 2)^\top` 和 $\mathbf{v} = (1, 0.5, -1)^\top` 处返回 $(0.3571, 0.0514, -0.4085)^\top`，与 $\mathbf{p}\odot\mathbf{v} - \mathbf{p}(\mathbf{p}^\top\mathbf{v})$ 吻合，无需构造 $3 \times 3` 矩阵。
 :::
 :::
 
-::: {.slide title="Implicit Differentiation Through Iterative Solvers"}
+::: {.slide title="通过迭代求解器做隐式微分"}
 [Implicit Function Theorem]{.kicker}
 
 ::: {.cols .vc}
@@ -1128,10 +1128,10 @@ MXNet lacks forward mode, and its second-order autograd does not cover `exp`。 
 :::
 :::
 
-::: {.slide title="Implicit Gradient vs. Unrolling 20 Newton Steps"}
+::: {.slide title="隐式梯度与展开 20 步牛顿法"}
 [Solver-Independent Gradients]{.kicker}
 
-On the nonlinear $2 \times 2` system $g_1(x, \theta) = x_1^2 + \theta x_2 - 2 = 0`， $g_2(x, \theta) = x_1 x_2 + \theta - 1 = 0` at $\theta = 0.3`， solving $-\bigl(\frac{\partial \mathbf{g}}{\partial \mathbf{x}}\bigr)^{-1}\frac{\partial \mathbf{g}}{\partial \theta}$ once at the converged root $\mathbf{x}^\star$ matches central differences of the 20-step Newton solver to 8 digits：
+在非线性 $2 \times 2` 方程组 $g_1(x, \theta) = x_1^2 + \theta x_2 - 2 = 0`、 $g_2(x, \theta) = x_1 x_2 + \theta - 1 = 0`（$\theta = 0.3$）上，在收敛根 $\mathbf{x}^\star$ 处求一次 $-\bigl(\frac{\partial \mathbf{g}}{\partial \mathbf{x}}\bigr)^{-1}\frac{\partial \mathbf{g}}{\partial \theta}$，与 20 步牛顿求解器的中心差分在 8 位有效数字上吻合：
 
 @!mdl-matrix-calculus-autodiff-differentiating-through-equations
 
@@ -1140,7 +1140,7 @@ Memory cost is $O(1)` in the number of solver steps $K`， and any solver (Newto
 :::
 :::
 
-::: {.slide title="Two Failure Modes of Implicit Differentiation"}
+::: {.slide title="隐式微分的两种失效模式"}
 [Boundary Conditions]{.kicker}
 
 ::: {.cols .vc}
@@ -1157,7 +1157,7 @@ Memory cost is $O(1)` in the number of solver steps $K`， and any solver (Newto
 :::
 :::
 
-::: {.slide title="What Autodiff Cannot Fix: Ill-Conditioned Products"}
+::: {.slide title="自动求导无法修复的问题：病态乘积"}
 [Architectural Outlook]{.kicker}
 
 ::: {.cols .vc}
@@ -1172,37 +1172,37 @@ Memory cost is $O(1)` in the number of solver steps $K`， and any solver (Newto
 :::
 :::
 
-::: {.slide title="Concept Check: Automatic Differentiation"}
+::: {.slide title="概念检查：自动微分"}
 [Review & Practice]{.kicker}
 
-Test your grasp of forward vs. reverse mode, checkpointing, and implicit differentiation:
+用下面三问检验你对前向/反向模式、检查点与隐式微分的掌握：
 
-1. **Choosing the cheaper mode:** Suppose an encoder $\mathbf{f} : \mathbb{R}^{3} \to \mathbb{R}^{1000}` maps 3 camera pose parameters to a 1000-pixel rendered column, and we need its full $1000 \times 3` Jacobian $\mathbf{J`}. How many sweeps does forward mode need vs. reverse mode?
-2. **Activation checkpointing budget:** A deep recurrent network unrolls for $T = 10{,}000` time steps. How many intermediate states must plain reverse mode store, and what is the minimum peak memory $2\sqrt{T` achieved by optimal single-level checkpointing?
-3. **Adjoint implicit solve:** In ridge regression $\mathbf{w}^\star(\boldsymbol{\lambda})` with $d = 5000` regularization penalties $\lambda_j`， computing $\partial\mathbf{w}^\star/\partial\boldsymbol{\lambda}` directly requires $5000` linear solves. How many linear solves does the VJP adjoint route require to compute the gradient of scalar validation loss $V(\mathbf{w}^\star(\boldsymbol{\lambda}))` with respect to all $5000` penalties?
+1. **选择更省的模式：** 设编码器 $\mathbf{f} : \mathbb{R}^{3} \to \mathbb{R}^{1000}` 把 3 个相机位姿参数映射为一列 1000 像素的渲染结果，而我们需要它完整的 $1000 \times 3` Jacobian $\mathbf{J`}。前向模式与反向模式各需多少次扫描？
+2. **激活检查点预算：** 一个深度循环网络展开 $T = 10{,}000` 个时间步。朴素反向模式必须存储多少中间状态？最优单级检查点能达到的最小峰值内存 $2\sqrt{T` 是多少？
+3. **隐式求解的伴随：** 在岭回归 $\mathbf{w}^\star(\boldsymbol{\lambda})` with $d = 5000` regularization penalties $\lambda_j`，直接计算 $\partial\mathbf{w}^\star/\partial\boldsymbol{\lambda}` 需要 $5000` 次线性求解。用 VJP 伴随路线求标量验证损失 $V(\mathbf{w}^\star(\boldsymbol{\lambda}))` 对全部 $5000` 个惩罚项的梯度，需要多少次线性求解？
 :::
 
-::: {.slide title="Concept Check: Automatic Differentiation (cont.)"}
+::: {.slide title="概念检查：自动微分（续）"}
 [Review & Practice]{.kicker}
 
 ::: {.d2l-note}
-**Answers:**
+**答案：**
 
-1. Here $n = 3 \ll m = 1000`： **forward mode needs only $3` JVP sweeps** (one per input column $\mathbf{e}_1, \mathbf{e}_2, \mathbf{e}_3` with zero tape memory)， whereas reverse mode would require $1000` VJP sweeps.
-2. Plain reverse mode stores all $10{,}000` states； checkpointing every $s^\star = \sqrt{10{,}000} = 100` steps holds at most $T/s + s = 100 + 100 = 200` states in memory (a **$50\times` memory reduction** for one extra forward pass).
-3. **Just $1` linear solve：** solving $(\partial\mathbf{g}/\partial\mathbf{w})^\top \mathbf{a} = \nabla_{\mathbf{w}} V$ once for the adjoint vector $\mathbf{a} \in \mathbb{R}^{5000}` yields all $5000` hyperparameter derivatives via $-\mathbf{a}^\top(\partial\mathbf{g}/\partial\boldsymbol{\lambda})$.
+1. 这里 $n = 3 \ll m = 1000`：**前向模式只需 $3` 次 JVP 扫描**（每个输入方向 $\mathbf{e}_1, \mathbf{e}_2, \mathbf{e}_3` 一次，磁带内存为零），而反向模式需要 $1000` 次 VJP 扫描。
+2. 朴素反向模式存下全部 $10{,}000` 个状态；每 $s^\star = \sqrt{10{,}000} = 100` 步设一个检查点，内存中至多保留 $T/s + s = 100 + 100 = 200` 个状态（多付一次前向传播，换来 **$50\times` 的内存缩减**）。
+3. **只需 $1` 次线性求解：** 解 $(\partial\mathbf{g}/\partial\mathbf{w})^\top \mathbf{a} = \nabla_{\mathbf{w}} V$ 一次得到伴随向量 $\mathbf{a} \in \mathbb{R}^{5000}`，再经 $-\mathbf{a}^\top(\partial\mathbf{g}/\partial\boldsymbol{\lambda})$.
 :::
 :::
 
-::: {.slide title="Summary: Automatic Differentiation Modes & Costs"}
+::: {.slide title="小结：自动微分的模式与代价"}
 [Key Takeaways]{.kicker}
 
-| Method / Technique | Mathematical Mechanism | Complexity & Memory Profile |
+| 方法 / 技术 | 数学机制 | 复杂度与内存特征 |
 | :--- | :--- | :--- |
-| **Forward Mode (JVP)** | Dual numbers $f(\mathbf{x}+\mathbf{v}\varepsilon) = f(\mathbf{x}) + (\mathbf{J}\mathbf{v})\varepsilon` ($\varepsilon^2=0$) | $1` pass per input seed ($n` passes for $\mathbb{R}^n \to \mathbb{R}^m`); $O(1)` extra memory |
-| **Reverse Mode (VJP)** | Forward tape + reverse sweep $\bar{n} = \sum_c \bar{c}\frac{\partial c}{\partial n}$ | $1` sweep per output seed ($1` sweep for scalar loss, $\sim 3\times` fwd FLOPs); $O(T)` tape memory |
-| **Layer Weight Gradient** | $\nabla_{\mathbf{W}_k}\ell = \bar{\mathbf{h}}_k \mathbf{h}_{k-1}^\top`, $\bar{\mathbf{h}}_{k-1} = \mathbf{W}_k^\top \bar{\mathbf{h}}_k` | $2 d_k d_{k-1}` backward mults vs. $1 d_k d_{k-1}` forward mults |
-| **Gradient Checkpointing** | Save every $s`-th step； recompute length-$s` segments | Cuts tape memory from $T` to $T/s + s = 2\sqrt{T` at $s = \sqrt{T` (+1 fwd pass) |
-| **Forward-Over-Reverse HVP** | $\mathbf{H}\mathbf{v} = \mathbf{J}_{\nabla\ell}\mathbf{v} = \frac{d}{dt}\nabla\ell(\mathbf{x}+t\mathbf{v})\big|_{t=0}` | Exact Hessian–vector product in $O(1)` sweeps without $O(n^2)` Hessian storage |
-| **Implicit Differentiation** | $\mathbf{g}(\mathbf{x}^\star, \boldsymbol{\theta})=\mathbf{0}` $\Rightarrow$ $(\frac{\partial\mathbf{g}}{\partial\mathbf{x}})^\top\mathbf{a} = \mathbf{u}`, $\nabla_{\boldsymbol{\theta}}\ell = -\mathbf{a}^\top\frac{\partial\mathbf{g}}{\partial\boldsymbol{\theta}}$ | Differentiates converged roots in $1` linear solve & $O(1)` memory |
+| **前向模式（JVP）** | 对偶数 $f(\mathbf{x}+\mathbf{v}\varepsilon) = f(\mathbf{x}) + (\mathbf{J}\mathbf{v})\varepsilon`（$\varepsilon^2=0$） | 每个输入种子 $1` 次扫描（$\mathbb{R}^n \to \mathbb{R}^m` 需 $n` 次）；额外内存 $O(1)` |
+| **反向模式（VJP）** | 前向磁带 + 反向扫描 $\bar{n} = \sum_c \bar{c}\frac{\partial c}{\partial n}$ | 每个输出种子 $1` 次扫描（标量损失只需 $1` 次，FLOPs 约 $\sim 3\times` 前向）；磁带内存 $O(T)` |
+| **层权重梯度** | $\nabla_{\mathbf{W}_k}\ell = \bar{\mathbf{h}}_k \mathbf{h}_{k-1}^\top`, $\bar{\mathbf{h}}_{k-1} = \mathbf{W}_k^\top \bar{\mathbf{h}}_k` | 反向 $2 d_k d_{k-1}` 次乘法 vs. 前向 $1 d_k d_{k-1}` 次 |
+| **梯度检查点** | 每 $s` 步保存一次；重算长度为 $s` 的分段 | 把磁带内存从 $T` 压到 $T/s + s = 2\sqrt{T`（取 $s = \sqrt{T`，多一次前向传播） |
+| **前向套反向 HVP** | $\mathbf{H}\mathbf{v} = \mathbf{J}_{\nabla\ell}\mathbf{v} = \frac{d}{dt}\nabla\ell(\mathbf{x}+t\mathbf{v})\big|_{t=0}` | 无需存储 $O(n^2)` 的 Hessian，$O(1)` 次扫描即得精确 Hessian–向量积 |
+| **隐式微分** | $\mathbf{g}(\mathbf{x}^\star, \boldsymbol{\theta})=\mathbf{0}` $\Rightarrow$ $(\frac{\partial\mathbf{g}}{\partial\mathbf{x}})^\top\mathbf{a} = \mathbf{u}`, $\nabla_{\boldsymbol{\theta}}\ell = -\mathbf{a}^\top\frac{\partial\mathbf{g}}{\partial\boldsymbol{\theta}}$ | 对收敛根求导：$1` 次线性求解、$O(1)` 内存 |
 :::

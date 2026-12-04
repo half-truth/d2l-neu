@@ -952,7 +952,7 @@ val_acc['GoogLeNet'] = trainer.history['val_acc']
 :::
 :::
 
-::: {.slide title="Two Structural Flaws in AlexNet's Layer-by-Layer Design"}
+::: {.slide title="AlexNet 逐层设计中的两个结构性缺陷"}
 [动机与设计瓶颈]{.kicker}
 
 ::: {.cols .vc}
@@ -968,7 +968,7 @@ val_acc['GoogLeNet'] = trainer.history['val_acc']
 :::
 :::
 
-::: {.slide title="Why Stack Narrow 3×3 Convolutions Over Large Kernels?"}
+::: {.slide title="为什么用窄的 3×3 卷积堆叠代替大卷积核？"}
 [VGG：每 FLOP 的感受野]{.kicker}
 
 ::: {.cols .vc}
@@ -984,7 +984,7 @@ val_acc['GoogLeNet'] = trainer.history['val_acc']
 :::
 :::
 
-::: {.slide title="Implementing a Reusable VGG Block" except="tensorflow"}
+::: {.slide title="实现可复用的 VGG 块" except="tensorflow"}
 [VGG：模块化的块代码]{.kicker}
 
 一个 VGG 块重复 `num_convs` 个带填充的 $3\times 3` 卷积（`$p=1`，保持高度与宽度），后接使空间维度减半的 `$2\times 2$ 步幅 2 最大池化：
@@ -992,7 +992,7 @@ val_acc['GoogLeNet'] = trainer.history['val_acc']
 @vgg-vgg-blocks
 :::
 
-::: {.slide title="Implementing a Reusable VGG Block" only="tensorflow"}
+::: {.slide title="实现可复用的 VGG 块" only="tensorflow"}
 [VGG：模块化的块代码]{.kicker}
 
 一个 VGG 块重复 `num_convs` 个带填充的 $3\times 3` 卷积（`padding='same'`，保持高度与宽度），后接使空间维度减半的 `$2\times 2$ 步幅 2 最大池化：
@@ -1008,7 +1008,7 @@ def vgg_block(num_convs, num_channels):
 ```
 :::
 
-::: {.slide title="Network Topology as Data: The VGG Family"}
+::: {.slide title="把网络拓扑当作数据：VGG 家族"}
 [VGG：参数化的架构]{.kicker}
 
 由于每个 VGG 块由一个 `(num_convs, out_channels)` 元组定义，整个架构家族只需向一个类传入 `arch` 列表即可确定：
@@ -1026,7 +1026,7 @@ def vgg_block(num_convs, num_channels):
 :::
 :::
 
-::: {.slide title="VGG-11 Shapes and the 103M-Parameter Dense Bottleneck" layout="tall-output"}
+::: {.slide title="VGG-11 的形状与 1.03 亿参数的全连接瓶颈" layout="tall-output"}
 [VGG：资源账本]{.kicker}
 
 在 $224\times 224$ 输入上检视 VGG-11 可以看到，把卷积主干模块化之后，分类头部反而比 AlexNet 的更加臃肿：
@@ -1043,7 +1043,7 @@ def vgg_block(num_convs, num_channels):
 :::
 :::
 
-::: {.slide title="Training Quarter-Width VGG-11 on Fashion-MNIST"}
+::: {.slide title="在 Fashion-MNIST 上训练四分之一宽度的 VGG-11"}
 [VGG：实验证据]{.kicker}
 
 把通道宽度缩减四倍到 `(16, 32, 64, 128, 128)`，把计算量降到 $512\text{M}$ 次乘加（AlexNet 的一半），并在峰值学习率 $\eta_0 = 0.1$ 下顺利训练：
@@ -1060,7 +1060,7 @@ def vgg_block(num_convs, num_channels):
 :::
 :::
 
-::: {.slide title="NiN: Per-Pixel Channel Mixing with 1×1 Convolutions"}
+::: {.slide title="NiN：用 1×1 卷积做逐像素的通道混合"}
 [网络中的网络（NiN）]{.kicker}
 
 ::: {.cols .vc}
@@ -1076,7 +1076,7 @@ def vgg_block(num_convs, num_channels):
 :::
 :::
 
-::: {.slide title="Global Average Pooling Eliminates the 43M-Parameter Head"}
+::: {.slide title="全局平均池化消除 4300 万参数的头部"}
 [NiN：无参数的分类头部]{.kicker}
 
 NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投影到 $K` 个类别通道，并对每个通道做空间平均：
@@ -1095,7 +1095,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 :::
 :::
 
-::: {.slide title="Critical Pitfall: Never Put a ReLU on Final Logit Maps"}
+::: {.slide title="关键陷阱：绝不要在最终 logit 图上加 ReLU"}
 [NiN：训练与实现陷阱]{.kicker}
 
 当把 `num_classes` 传给最后的 `nin_block` 时，在最后的 $1\times 1$ 卷积之后省去 ReLU 对可训练性至关重要：
@@ -1112,7 +1112,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 :::
 :::
 
-::: {.slide title="Controlled Ablation: Global Average Pooling on VGG"}
+::: {.slide title="受控消融：VGG 上的全局平均池化"}
 [头部消融：VGG vs. PooledVGG]{.kicker}
 
 ::: {.cols .vc}
@@ -1126,7 +1126,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 :::
 :::
 
-::: {.slide title="Controlled Ablation: Global Average Pooling on VGG (cont.)"}
+::: {.slide title="受控消融：VGG 上的全局平均池化（续）"}
 [头部消融：VGG vs. PooledVGG]{.kicker}
 
 以峰值学习率 0.03 训练稠密头部的 `VGG`：
@@ -1134,7 +1134,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 @!nin-training-3[out=1]
 :::
 
-::: {.slide title="Controlled Ablation: Global Average Pooling on VGG (result)"}
+::: {.slide title="受控消融：VGG 上的全局平均池化（结果）"}
 [头部消融：VGG vs. PooledVGG]{.kicker}
 
 以相同学习率训练 `PooledVGG`，然后是两者最终的验证准确率：
@@ -1142,7 +1142,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 @!nin-training-3[out=2-]
 :::
 
-::: {.slide title="GoogLeNet: Multi-Scale Parallel Branches and Bottlenecks"}
+::: {.slide title="GoogLeNet：多尺度并行分支与瓶颈"}
 [GoogLeNet 与 Inception 块]{.kicker}
 
 自然图像中的物体出现在差异巨大的空间尺度上。GoogLeNet 的 *Inception 块*不为每层押注单一卷积核尺寸，而是并行运行四条分支并沿通道轴拼接其输出：
@@ -1163,7 +1163,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 :::
 :::
 
-::: {.slide title="Implementing the Four-Branch Inception Block"}
+::: {.slide title="实现四分支 Inception 块"}
 [GoogLeNet：块代码]{.kicker}
 
 “Same” 填充使全部四条分支的输出保持相同尺寸，便于沿通道轴拼接：
@@ -1171,7 +1171,7 @@ NiN 不把特征图展平成庞大的稠密层，而是把最后的块直接投�
 @googlenet-inception-blocks
 :::
 
-::: {.slide title="Why 1×1 Bottlenecks Cut Spatial Filter Cost Tenfold"}
+::: {.slide title="为什么 1×1 瓶颈能把空间卷积的开销降低十倍"}
 [GoogLeNet：瓶颈算术]{.kicker}
 
 ::: {.cols .vc}

@@ -323,7 +323,7 @@ board.show()
 
 <!-- slides -->
 
-::: {.slide title="The HPO API Pattern"}
+::: {.slide title="HPO API 模式"}
 HPO 算法具有共同的结构。接下来两个幻灯片集将替换其中的部分组件（并行调度、多保真度）。
 本幻灯片集抽出共同的骨架：
 
@@ -341,7 +341,7 @@ SyneTune、Vizier、Ray Tune）都采用同样的形态。
 @hyperopt-api-hyperparameter-optimization-api
 :::
 
-::: {.slide title="Searcher base class and a concrete RandomSearcher"}
+::: {.slide title="搜索器基类与具体的 RandomSearcher"}
 @hyperopt-api-searcher-1
 
 . . .
@@ -349,7 +349,7 @@ SyneTune、Vizier、Ray Tune）都采用同样的形态。
 @hyperopt-api-searcher-2
 :::
 
-::: {.slide title="Scheduler base class"}
+::: {.slide title="调度器基类"}
 @hyperopt-api-scheduler-1
 
 . . .
@@ -359,21 +359,21 @@ SyneTune、Vizier、Ray Tune）都采用同样的形态。
 @hyperopt-api-scheduler-2
 :::
 
-::: {.slide title="Tuner"}
+::: {.slide title="调优器"}
 将搜索器 + 调度器 + 目标函数组合成单个
 循环：
 
 @hyperopt-api-tuner
 :::
 
-::: {.slide title="Bookkeeping"}
+::: {.slide title="簿记"}
 跟踪墙上时间和迄今所见的最优目标值，以便稍后
 绘制任意时刻性能曲线：
 
 @hyperopt-api-bookkeeping-the-performance-of-hpo-algorithms
 :::
 
-::: {.slide title="Tuning a CNN"}
+::: {.slide title="调优 CNN"}
 在一个真实模型上运行这套抽象——
 Fashion-MNIST 上的一个小型 CNN。在学习率和批量大小上搜索：
 
@@ -384,7 +384,7 @@ Fashion-MNIST 上的一个小型 CNN。在学习率和批量大小上搜索：
 @hyperopt-api-example-optimizing-the-hyperparameters-of-a-convolutional-neural-network-2
 :::
 
-::: {.slide title="Run: five random-search trials"}
+::: {.slide title="运行：五次随机搜索试验"}
 将随机搜索器接入基本调度器，让调优器
 运行 LeNet 目标函数的五次试验：
 
@@ -394,7 +394,7 @@ Fashion-MNIST 上的一个小型 CNN。在学习率和批量大小上搜索：
 配置、其验证误差及其运行时间。
 :::
 
-::: {.slide title="Run (cont.): the trial log"}
+::: {.slide title="运行（续）：试验日志"}
 ::: {.cols .vc}
 ::: {.col}
 @!hyperopt-api-example-optimizing-the-hyperparameters-of-a-convolutional-neural-network-3
@@ -407,7 +407,7 @@ Fashion-MNIST 上的一个小型 CNN。在学习率和批量大小上搜索：
 :::
 :::
 
-::: {.slide title="Results: the incumbent curve"}
+::: {.slide title="结果：当前最优曲线"}
 当前最优曲线记录了随着调优器消耗更多墙上时间，
 迄今找到的最优验证误差。向下跳变意味着一个新的
 配置击败了此前最优；平坦区域意味着搜索仍在
@@ -416,7 +416,7 @@ Fashion-MNIST 上的一个小型 CNN。在学习率和批量大小上搜索：
 @hyperopt-api-example-optimizing-the-hyperparameters-of-a-convolutional-neural-network-4
 :::
 
-::: {.slide title="Recap"}
+::: {.slide title="回顾"}
 - HPO 库的骨架：搜索器 + 调度器 + 调优器。
 - 接下来的幻灯片集将加入：
   - **Async random search（异步随机搜索）** — 无需

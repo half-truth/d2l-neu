@@ -1,20 +1,11 @@
-# Language Models
+# 语言模型
 
 ::: {.content-hidden when-profile="staging"}
-This part will teach how modern language models are built, scaled across
-machines, adapted, aligned and served. Its new chapters are being written.
-Until they are ready, the part holds the two natural language processing
-chapters of the book's first edition: :numref:`chap_nlp_pretrain` pretrains
-word vectors (word2vec, GloVe, subword embeddings) and BERT on large text
-corpora, and :numref:`chap_nlp_app` uses such representations for sentiment
-analysis and natural language inference.
+本部分将讲授现代语言模型是如何构建、跨机器扩展、适配、对齐并部署服务的。其新章节正在编写中。在它们就绪之前，本部分收录的是本书第一版的两个自然语言处理章节：:numref:`chap_nlp_pretrain` 在大规模文本语料上预训练词向量（word2vec、GloVe、子词嵌入）与 BERT，:numref:`chap_nlp_app` 则将这些表示用于情感分析和自然语言推理。
 :::
 
 ::: {.content-visible when-profile="staging"}
-The part teaches how modern language models are built, scaled across machines,
-adapted, aligned, extended to tools and multi-step tasks, compressed and served,
-and how current architectures depart from the transformer built in Advanced. It
-starts where Advanced stops.
+本部分讲授现代语言模型是如何构建、跨机器扩展、适配、对齐、扩展到工具与多步任务、压缩并部署服务的，以及当前架构如何偏离进阶部分构建的 Transformer。它从进阶部分止步之处开始。
 
 <!-- Part introduction still to be written: 250 to 400 words with the route as
 questions (docs/llm/language_models_part_plan.md, "Changes outside this part").

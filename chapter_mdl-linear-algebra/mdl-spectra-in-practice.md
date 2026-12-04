@@ -407,11 +407,11 @@ print(f'sigma_max(A) / sqrt(n) = {np.linalg.norm(A, 2) / n ** 0.5:.3f}')
 ::: {.cover}
 [Dive into Deep Learning · §33.4]{.kicker}
 
-Spectra in Practice<br>**Gershgorin discs · power iteration & PageRank · non-normal transient growth · Jacobian products · random matrices**
+实用谱方法<br>**Gershgorin 圆盘 · 幂迭代与 PageRank · 非正规瞬态增长 · Jacobian 乘积 · 随机矩阵**
 :::
 :::
 
-::: {.slide title="Billion-Row Matrices and Misleading Eigenvalues"}
+::: {.slide title="十亿行矩阵与误导性的特征值"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -427,7 +427,7 @@ Spectra in Practice<br>**Gershgorin discs · power iteration & PageRank · non-n
 :::
 :::
 
-::: {.slide title="Gershgorin Discs Bound Eigenvalues From Entries"}
+::: {.slide title="Gershgorin 圆盘由元素界定特征值"}
 [Locating Eigenvalues]{.kicker}
 
 ::: {.cols .vc}
@@ -444,7 +444,7 @@ Spectra in Practice<br>**Gershgorin discs · power iteration & PageRank · non-n
 :::
 :::
 
-::: {.slide title="Verifying Gershgorin Discs on a 3×3 Matrix"}
+::: {.slide title="在 3×3 矩阵上验证 Gershgorin 圆盘"}
 [Locating Eigenvalues]{.kicker}
 
 For $\mathbf{A} = \left(\begin{smallmatrix}4&1&0\\-1&4&0.5\\0.5&0&1\end{smallmatrix}\right)$, the two overlapping discs around $4$ trap the complex pair $3.99 \pm 0.96i$, while the isolated disc around $1$ traps $1.03$:
@@ -456,7 +456,7 @@ For $\mathbf{A} = \left(\begin{smallmatrix}4&1&0\\-1&4&0.5\\0.5&0&1\end{smallmat
 :::
 :::
 
-::: {.slide title="Power Iteration Extracts the Dominant Eigenpair"}
+::: {.slide title="幂迭代提取主特征对"}
 [Computing Eigenvalues at Scale]{.kicker}
 
 ::: {.cols .vc}
@@ -473,10 +473,10 @@ For $\mathbf{A} = \left(\begin{smallmatrix}4&1&0\\-1&4&0.5\\0.5&0&1\end{smallmat
 :::
 :::
 
-::: {.slide title="Power Iteration in Code and When It Fails"}
+::: {.slide title="代码中的幂迭代及其失效情形"}
 [Power Iteration]{.kicker}
 
-On a positive $5 \times 5$ matrix, 200 power-iteration steps recover $|\lambda_1|$ to 10 decimal places, whereas matrices with a complex conjugate top pair never settle in direction:
+在正定的 $5 \times 5$ 矩阵上，200 步幂迭代把 $|\lambda_1|$ 恢复到小数点后 10 位；而顶部特征值为共轭复对的矩阵在方向上永远不收敛：
 
 @eigendecomposition-power-iteration
 
@@ -485,7 +485,7 @@ On a positive $5 \times 5$ matrix, 200 power-iteration steps recover $|\lambda_1
 :::
 :::
 
-::: {.slide title="PageRank and the Perron–Frobenius Theorem"}
+::: {.slide title="PageRank 与 Perron–Frobenius 定理"}
 [Web-Scale Eigenvectors]{.kicker}
 
 ::: {.cols .vc}
@@ -501,7 +501,7 @@ On a positive $5 \times 5$ matrix, 200 power-iteration steps recover $|\lambda_1
 :::
 :::
 
-::: {.slide title="The Spectral Radius Governs Only the Distant Limit"}
+::: {.slide title="谱半径只支配远期极限"}
 [Iteration & Stability]{.kicker}
 
 ::: {.cols .vc}
@@ -516,7 +516,7 @@ On a positive $5 \times 5$ matrix, 200 power-iteration steps recover $|\lambda_1
 :::
 :::
 
-::: {.slide title="Normal Matrices vs. Non-Normal Amplification"}
+::: {.slide title="正规矩阵与非正规放大"}
 [Normal vs. Non-Normal Maps]{.kicker}
 
 ::: {.cols .vc}
@@ -532,7 +532,7 @@ On a positive $5 \times 5$ matrix, 200 power-iteration steps recover $|\lambda_1
 :::
 :::
 
-::: {.slide title="Transient Growth From Nearly Parallel Eigenvectors"}
+::: {.slide title="近乎平行的特征向量带来的瞬态增长"}
 [Non-Normal Dynamics]{.kicker}
 
 ::: {.cols .vc}
@@ -549,7 +549,7 @@ On a positive $5 \times 5$ matrix, 200 power-iteration steps recover $|\lambda_1
 :::
 :::
 
-::: {.slide title="Comparing Non-Normal M Against Normal Λ in Code"}
+::: {.slide title="在代码中比较非正规 M 与正规 Λ"}
 [Non-Normal Dynamics]{.kicker}
 
 Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}\right)$ and $\boldsymbol{\Lambda} = \operatorname{diag}(0.9, 0.8)$ share the exact same eigenvalues, $\boldsymbol{\Lambda}^k$ contracts monotonically from step 1 while $\mathbf{M}^k$ amplifies ten-fold:
@@ -557,7 +557,7 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 @mdl-eigendecomposition-nonnormal-transient
 :::
 
-::: {.slide title="Pseudospectra and Eigenvalue Sensitivity"}
+::: {.slide title="伪谱与特征值敏感性"}
 [Non-Normal Diagnostics]{.kicker}
 
 ::: {.cols .vc}
@@ -573,7 +573,7 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 :::
 :::
 
-::: {.slide title="Products of Changing Jacobians in Recurrent Networks"}
+::: {.slide title="循环网络中变化的 Jacobian 的乘积"}
 [Backpropagation Through Time]{.kicker}
 
 ::: {.cols .vc}
@@ -588,7 +588,7 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 :::
 :::
 
-::: {.slide title="Three Quantities for Iterated Linear Maps"}
+::: {.slide title="迭代线性映射的三个量"}
 [Stability Hierarchy]{.kicker}
 
 ::: {.cols .vc}
@@ -604,7 +604,7 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 :::
 :::
 
-::: {.slide title="Random Weight Matrices at Initialization"}
+::: {.slide title="初始化时的随机权重矩阵"}
 [Random Matrix Theory]{.kicker}
 
 ::: {.cols .vc}
@@ -621,7 +621,7 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 :::
 :::
 
-::: {.slide title="Why Deep Learning Needs Singular Values Next"}
+::: {.slide title="为什么深度学习接下来需要奇异值"}
 [Bridge to SVD]{.kicker}
 
 ::: {.cols .vc}
@@ -636,12 +636,12 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 :::
 :::
 
-::: {.slide title="Concept Check: Discs, Power Iteration & Stability"}
+::: {.slide title="概念检查：圆盘、幂迭代与稳定性"}
 [Concept Check]{.kicker}
 
-1. **Gershgorin Invertibility:** Use Gershgorin discs to explain at a glance why $\mathbf{A} = \left(\begin{smallmatrix}5&-1&1\\2&6&-1\\0&1&4\end{smallmatrix}\right)$ is guaranteed to be invertible without computing its determinant.
-2. **Power Iteration Rate:** For symmetric $\mathbf{S}$ with eigenvalues $\lambda_1 = 3$ and $\lambda_2 = 1$, by what factor does the Rayleigh quotient error $3 - R(\mathbf{v}_k)$ shrink per power-iteration step?
-3. **Spectral Radius vs. Norm:** Does $\rho(\mathbf{A}) \le 1$ guarantee that $\|\mathbf{A}^k\|_2$ stays bounded for all $k \ge 1$? Give a $2 \times 2$ counterexample.
+1. **Gershgorin 可逆性：** 用 Gershgorin 圆盘 to explain at a glance why $\mathbf{A} = \left(\begin{smallmatrix}5&-1&1\\2&6&-1\\0&1&4\end{smallmatrix}\right)$ is guaranteed to be invertible without computing its determinant.
+2. **幂迭代速率：** 对特征值为 $\mathbf{S}$ with eigenvalues $\lambda_1 = 3$ and $\lambda_2 = 1$, by what factor does the Rayleigh quotient error $3 - R(\mathbf{v}_k)$ shrink per power-iteration step?
+3. **谱半径与范数：** 是否 $\rho(\mathbf{A}) \le 1$ guarantee that $\|\mathbf{A}^k\|_2$ stays bounded for all $k \ge 1$? Give a $2 \times 2$ counterexample.
 
 ::: {.d2l-note .fragment .fade-up}
 **Answers:**
@@ -651,7 +651,7 @@ Even though $\mathbf{M} = \left(\begin{smallmatrix}0.9&4\\0&0.8\end{smallmatrix}
 :::
 :::
 
-::: {.slide title="Summary: Spectra in Practice"}
+::: {.slide title="小结：实践中的谱"}
 [Key Takeaways]{.kicker}
 
 ::: {.cols .vc}

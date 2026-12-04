@@ -589,7 +589,7 @@ $W_1$。实践中，WGAN critic 在一个小得多的神经网络类上搜索，
 ::: {.cover}
 [Dive into Deep Learning · §37.4]{.kicker}
 
-Test Functions and Optimal Transport<br>**integral probability metrics · kernel MMD · witness functions · Wasserstein-1 · Kantorovich–Rubinstein · Sinkhorn**
+检验函数与最优传输<br>**积分概率度量 · 核 MMD · witness 函数 · Wasserstein-1 · Kantorovich–Rubinstein · Sinkhorn**
 :::
 :::
 

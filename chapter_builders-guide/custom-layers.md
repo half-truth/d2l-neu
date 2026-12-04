@@ -994,13 +994,6 @@ def check(f):
 check(jnp.tanh), check(round_ste)
 ```
 
-The built-in function passes and the straight-through estimator fails. This
-failure is by design. The forward pass is a staircase, whose slope is zero
-wherever a finite difference can measure it, while our backward rule reports a
-slope of one. A gradient check therefore tells us whether a rule is the
-derivative of its forward pass, not whether the rule is useful. Run it on every
-rule that is meant to be exact, such as the clamp in the exercises.
-
 内建函数通过，直通估计器失败。这一失败是设计使然：前向传播是阶梯，在有限差分能量到的地方斜率都是零，而我们的反向规则报告的斜率是 1。因此梯度检查告诉我们的是：一条规则是不是其前向传播的导数，而不是这条规则有没有用。对每条本意精确的规则都要跑它，例如练习中的截断函数。
 
 请记住，自定义梯度覆写的是由既有张量原语构成的表达式的导数；从零编写自定义 GPU 内核是另一门系统学科，超出我们的范围，不过 :numref:`chap_performance` 会讲如何用框架已提供的原语把速度拉满。

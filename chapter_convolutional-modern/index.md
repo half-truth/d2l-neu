@@ -32,7 +32,7 @@ Modern Convolutional Neural Networks<br>**AlexNet · 块结构 · 归一化 · �
 :::
 :::
 
-::: {.slide title="Why Stacking More LeNet Layers Fails in Practice"}
+::: {.slide title="为什么堆叠更多 LeNet 层在实践中会失败"}
 [核心问题]{.kicker}
 
 ::: {.cols .vc}
@@ -48,7 +48,7 @@ Modern Convolutional Neural Networks<br>**AlexNet · 块结构 · 归一化 · �
 :::
 :::
 
-::: {.slide title="Architectural Toolkit Across the Chapter"}
+::: {.slide title="贯穿本章的架构工具箱"}
 [本章路线图]{.kicker}
 
 ::: {.cols .vc}
@@ -64,7 +64,7 @@ Modern Convolutional Neural Networks<br>**AlexNet · 块结构 · 归一化 · �
 :::
 :::
 
-::: {.slide title="Three Unifying Design Invariants"}
+::: {.slide title="三条统一的设计不变量"}
 [核心思维模型]{.kicker}
 
 ::: {.cols .vc}
@@ -80,7 +80,7 @@ Modern Convolutional Neural Networks<br>**AlexNet · 块结构 · 归一化 · �
 :::
 :::
 
-::: {.slide title="Controlled Fashion-MNIST Running Benchmark"}
+::: {.slide title="受控的 Fashion-MNIST 运行基准"}
 [受控的 Fashion-MNIST 滚动基准]{.kicker}
 
 ::: {.cols .vc}

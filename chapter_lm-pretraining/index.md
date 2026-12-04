@@ -1,7 +1,7 @@
 # Pretraining
 :label:`chap_lm_pretraining`
 
-The reader has trained the GPT of :numref:`sec_gpt` for an afternoon on one GPU and read its loss curve. A real pretraining run lasts days, is interrupted and resumed, spikes at hour six, runs its matrix multiplications in eight bits, is continued on new data after it finishes, and is read almost entirely from its logs. This chapter builds the parts of that run that an afternoon never exercises, and trains the reference model that later chapters shard, fine-tune, quantize and serve.
+读者已在单块 GPU 上花一个下午训练过 :numref:`sec_gpt` 的 GPT，并看过它的损失曲线。真正的预训练要跑上数天，会被中断又续跑，第六个小时出现尖峰，矩阵乘法以 8 比特进行，结束后还要在新数据上继续，而对它的了解几乎全部来自日志。本章构建一个下午的训练永远用不到的那些环节，并训练出后续各章要切分、微调、量化并提供服务的参考模型。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 4 Pretraining").

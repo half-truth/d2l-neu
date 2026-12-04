@@ -504,7 +504,7 @@ for name, c, hdr in (('0.6B', cfg, header), ('8B', cfg_8b, header_8b)):
 Qwen3 则需要一个名称字典，以及每层对四个张量进行的置换。:numref:`fig_lm_weight_map` 展示了这两部分。
 其中大多数是直接重命名，四个标记的张量才是移植中最棘手的部分，因为弄错它们不会产生任何报错信息。
 
-![The weight map from the checkpoint of Qwen3-0.6B (left) to `d2l.Qwen3GPT` (right). Most tensors are renamed. The rows of `q_proj` and `k_proj` and the gains of `q_norm` and `k_norm` are also permuted within each head (P), because Transformers rotates the coordinate pairs $(i, i + d_h/2)$ and the book rotates the pairs $(2i, 2i+1)$. The inset shows the permutation for one head of width $d_h = 8$.](../img/mdl-lm-pretrained-weight-map.svg)
+![从 Qwen3-0.6B 检查点（左）到 `d2l.Qwen3GPT`（右）的权重映射。多数张量被改名。`q_proj` 与 `k_proj` 的行、以及 `q_norm` 与 `k_norm` 的增益在每个头内还做了置换（P），因为 Transformers 旋转坐标对 $(i, i + d_h/2)$，而本书旋转 $(2i, 2i+1)$。插图给出宽度 $d_h = 8$ 的一个头的置换。](../img/mdl-lm-pretrained-weight-map.svg)
 :label:`fig_lm_weight_map`
 
 ### RoPE 的配对约定

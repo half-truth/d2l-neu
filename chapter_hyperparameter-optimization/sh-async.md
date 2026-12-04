@@ -293,7 +293,7 @@ d2l.plt.ylabel("validation error")
 
 <!-- slides -->
 
-::: {.slide title="Asynchronous Successive Halving"}
+::: {.slide title="异步逐次减半"}
 同步逐次减半有一个问题：在每个 rung 上，你必须等*所有*存活的配置
 完成才能晋升。有多个 worker 时，快的配置先完成，只能闲置等待
 掉队者。
@@ -301,7 +301,7 @@ d2l.plt.ylabel("validation error")
 ![同步 SH：worker 在 rung 边界处等待慢试验时闲置。](../img/sync_sh.svg){width=72%}
 :::
 
-::: {.slide title="ASHA: Promote Without Waiting"}
+::: {.slide title="ASHA：无需等待的晋升"}
 **ASHA**（Asynchronous Successive Halving）解决了这一问题：
 配置一旦达标就立即晋升到下一个 rung，无需等待同批其余配置。
 worker 总有事情可做。
@@ -312,14 +312,14 @@ worker 总有事情可做。
 早停与并行分发。
 :::
 
-::: {.slide title="ASHA Setup"}
+::: {.slide title="ASHA 准备"}
 导入 Syne Tune 的 ASHA 调度器，并复用随机搜索一节中同一套目标
 函数。唯一的新想法是让 `max_epochs` 成为资源预算：
 
 @sh-async-asynchronous-successive-halving
 :::
 
-::: {.slide title="Objective with Epochs as Budget"}
+::: {.slide title="以 epoch 为预算的目标函数"}
 目标函数在每个 epoch 后报告验证损失和误差，使调度器无需等待完整
 训练即可停止、继续或晋升某个试验。ASHA 按损失排序：未训练的
 LeNet 只预测一个类别（误差恰好为 0.9），而当多数试验在该处并列时，
@@ -328,7 +328,7 @@ LeNet 只预测一个类别（误差恰好为 0.9），而当多数试验在该�
 @sh-async-objective-function-1
 :::
 
-::: {.slide title="ASHA Configuration"}
+::: {.slide title="ASHA 配置"}
 rung 预算按几何级数增长：
 
 $$r_i = r_{\min}\eta^i,\quad r_i \le r_{\max}.$$
@@ -339,7 +339,7 @@ $$r_i = r_{\min}\eta^i,\quad r_i \le r_{\max}.$$
 @sh-async-objective-function-2
 :::
 
-::: {.slide title="ASHA scheduler"}
+::: {.slide title="ASHA 调度器"}
 按 rung 的“减半账本”：每本账保存已完成至多预算 $r_i$ 的配置。
 当某个 worker 空闲时，跨所有 rung 查找是否有配置达到晋升条件
 （位于其 rung 的前 $1/\eta$）；若没有，则采样新配置：
@@ -350,14 +350,14 @@ $$r_i = r_{\min}\eta^i,\quad r_i \le r_{\max}.$$
 @sh-async-asynchronous-scheduler-1
 :::
 
-::: {.slide title="Configuring the ASHA scheduler"}
+::: {.slide title="配置 ASHA 调度器"}
 Syne Tune 的 `ASHA` 按验证损失对试验排序，让每个试验都从
 `grace_period` 个 epoch 起步，并晋升前 $1/\eta$：
 
 @sh-async-asynchronous-scheduler-2
 :::
 
-::: {.slide title="ASHA scheduler (cont.)"}
+::: {.slide title="ASHA 调度器（续）"}
 tuner 的启动代码有意从讲义幻灯片中省去：其控制台输出属于后端
 簿记细节，而非概念性步骤。相关的结果是加载自已完结实验的最优
 轨迹曲线。
@@ -365,15 +365,15 @@ tuner 的启动代码有意从讲义幻灯片中省去：其控制台输出属�
 @sh-async-asynchronous-scheduler-4
 :::
 
-::: {.slide title="Running ASHA" only="pytorch"}
+::: {.slide title="运行 ASHA" only="pytorch"}
 @sh-async-visualize-the-optimization-process[out=2]
 :::
 
-::: {.slide title="Running ASHA" except="pytorch"}
+::: {.slide title="运行 ASHA" except="pytorch"}
 @sh-async-visualize-the-optimization-process
 :::
 
-::: {.slide title="Recap"}
+::: {.slide title="回顾"}
 - ASHA = 无 rung 边界等待的 SH——配置一旦达标立即晋升。
 - worker 始终忙碌；吞吐量随 worker 数量的扩展接近线性。
 - 大规模 HPO 的实用默认选择。SyneTune / Ray Tune 均开箱即带

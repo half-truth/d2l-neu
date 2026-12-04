@@ -1011,13 +1011,13 @@ df.to_csv('submission.csv', index=False)
 @kaggle-cifar10-image-classification-cifar-10-on-kaggle
 :::
 
-::: {.slide title="Downloading"}
+::: {.slide title="下载数据"}
 书中使用的是 tiny 演示子集；实际参赛时换上完整数据集：
 
 @kaggle-cifar10-downloading-the-dataset
 :::
 
-::: {.slide title="Organizing the dataset"}
+::: {.slide title="整理数据集"}
 Kaggle 把所有图像放在一个文件夹里；而大多数视觉工具包期望
 每个类别一个文件夹的布局（`train/<class>/img.png`）。
 根据 labels.csv 构建该布局：
@@ -1025,21 +1025,21 @@ Kaggle 把所有图像放在一个文件夹里；而大多数视觉工具包期�
 @kaggle-cifar10-organizing-the-dataset-1
 :::
 
-::: {.slide title="Organizing the dataset (cont.)"}
+::: {.slide title="整理数据集（续）"}
 把每张训练图像复制到它所属类别的文件夹；`reorg_train_valid`
 先根据最稀少的类别确定验证集的规模：
 
 @-kaggle-cifar10-organizing-the-dataset-2[1-14]
 :::
 
-::: {.slide title="Splitting off a validation set"}
+::: {.slide title="划分验证集"}
 每个类别贡献相同数量的验证图像；其余的进入 `train`，
 而所有图像都进入 `train_valid`：
 
 @-kaggle-cifar10-organizing-the-dataset-2[15-28]
 :::
 
-::: {.slide title="Run the reorg"}
+::: {.slide title="运行重组"}
 无标签的测试图像进入同一个 `unknown` 文件夹：
 
 @kaggle-cifar10-organizing-the-dataset-3
@@ -1053,7 +1053,7 @@ Kaggle 把所有图像放在一个文件夹里；而大多数视觉工具包期�
 @kaggle-cifar10-organizing-the-dataset-5
 :::
 
-::: {.slide title="Augmentation pipelines"}
+::: {.slide title="增广流水线"}
 标准配方——训练时随机裁剪、翻转、标准化；
 评估时仅做标准化：
 
@@ -1064,7 +1064,7 @@ Kaggle 把所有图像放在一个文件夹里；而大多数视觉工具包期�
 @kaggle-cifar10-image-augmentation-2
 :::
 
-::: {.slide title="Data loaders" except="jax,tensorflow"}
+::: {.slide title="数据加载器" except="jax,tensorflow"}
 基于文件夹的数据集 + 增广流水线：
 
 @kaggle-cifar10-reading-the-dataset-1
@@ -1074,26 +1074,26 @@ Kaggle 把所有图像放在一个文件夹里；而大多数视觉工具包期�
 @kaggle-cifar10-reading-the-dataset-2
 :::
 
-::: {.slide title="Data loaders" only="jax,tensorflow"}
+::: {.slide title="数据加载器" only="jax,tensorflow"}
 四个划分的基于文件夹的数据集：
 
 @kaggle-cifar10-reading-the-dataset-1
 :::
 
-::: {.slide title="Data loaders (cont.)" only="jax,tensorflow"}
+::: {.slide title="数据加载器（续）" only="jax,tensorflow"}
 分批并挂接增广流水线：
 
 @kaggle-cifar10-reading-the-dataset-2
 :::
 
-::: {.slide title="ResNet-18 residual block" only="mxnet"}
+::: {.slide title="ResNet-18 残差块" only="mxnet"}
 从头训练：核心单元是 ResNet 残差块，
 两个 3×3 卷积加上一个恒等或 1×1 的捷径连接。
 
 @kaggle-cifar10-defining-the-model-1
 :::
 
-::: {.slide title="ResNet-18, trained from scratch" except="mxnet"}
+::: {.slide title="从零训练 ResNet-18" except="mxnet"}
 这次不使用迁移学习——CIFAR-10 足够小，
 可以从头训练。模型就是 ResNet 章节的
 ResNet-18：四个残差阶段将分辨率减半并加宽通道，
@@ -1101,14 +1101,14 @@ ResNet-18：四个残差阶段将分辨率减半并加宽通道，
 以及一个输出 10 类 logits 的稠密层。
 :::
 
-::: {.slide title="Assembling ResNet-18" only="mxnet"}
+::: {.slide title="组装 ResNet-18" only="mxnet"}
 四个残差阶段进行下采样并加宽通道；全局平均
 池化和一个稠密层输出 10 类 logits：
 
 @kaggle-cifar10-defining-the-model-2
 :::
 
-::: {.slide title="Framework model contract"}
+::: {.slide title="框架模型约定"}
 `get_net` 返回一个 ResNet-18，它将一个 CIFAR-10 图像小批量
 映射为形状为 `(batch, 10)` 的 logits；
 交叉熵作为训练损失。
@@ -1116,7 +1116,7 @@ ResNet-18：四个残差阶段将分辨率减半并加宽通道，
 @kaggle-cifar10-defining-the-model-3
 :::
 
-::: {.slide title="Training function"}
+::: {.slide title="训练函数"}
 带动量的 SGD + 权重衰减 + 学习率阶梯衰减是
 经典的小图像视觉配方。这个较长的辅助函数主要
 是把该配方适配到各个框架，
@@ -1129,26 +1129,26 @@ ResNet-18：四个残差阶段将分辨率减半并加宽通道，
 - 记录验证精度用于模型选择。
 :::
 
-::: {.slide title="Train"}
+::: {.slide title="训练"}
 验证精度表明增广和学习率日程是否有帮助：
 
 @kaggle-cifar10-training-and-validating-the-model
 :::
 
-::: {.slide title="Submit predictions"}
+::: {.slide title="提交预测"}
 在训练集 + 验证集数据上重新训练，在测试集上运行，
 并写出 Kaggle 格式的 CSV：
 
 @-kaggle-cifar10-classifying-the-testing-set-and-submitting-results-on-kaggle
 :::
 
-::: {.slide title="Submit predictions (cont.)"}
+::: {.slide title="提交预测（续）"}
 在所有带标签数据上的重新训练过程：
 
 @!kaggle-cifar10-classifying-the-testing-set-and-submitting-results-on-kaggle
 :::
 
-::: {.slide title="Recap"}
+::: {.slide title="回顾"}
 - 真实的竞赛流程：下载 → 重新整理文件 →
   增广 → 训练 → 预测 → 提交。
 - 在 CIFAR-10 的规模上，增广比调整模型更重要。

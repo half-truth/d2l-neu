@@ -1,7 +1,7 @@
 # Serving Systems
 :label:`chap_lm_serving`
 
-The reader has :numref:`sec_lm_fast_decoder`'s decoder, which answers one request near the bandwidth bound. A service never sees one request: it sees an arrival process, a mix of prompt and output lengths, a latency contract, and a hundred users who are each waiting. This chapter builds the mechanisms inside a serving engine, each with an invariant a test can check and a measurement against a reference server, from the contract a service makes to the layouts that spread one model over a node.
+读者手上已有 :numref:`sec_lm_fast_decoder` 的解码器，它以接近带宽上界的速度回答单条请求。服务看到的从来不是一条请求：而是到达过程、长短不一的 prompt 与输出、一份延迟契约，以及一百个各自在等待的用户。本章构建服务引擎内部的机制——从服务对外的契约，到把一个模型铺开到整个节点的布局——每一项都配一条测试可校验的不变量，以及相对参考服务器的测量。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 13 Serving Systems").

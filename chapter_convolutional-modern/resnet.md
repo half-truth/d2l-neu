@@ -1313,11 +1313,11 @@ ResNet 基础的 `Residual` 块堆叠两个不带偏置的 $3\times 3$ 卷积（
 @-resnet-residual-blocks-1[1-18]
 :::
 
-::: {.slide title="Implementing the Residual Block: Shortcut and Forward Pass" only="jax"}
+::: {.slide title="实现残差块：捷径与向前传播" only="jax"}
 @resnet-residual-blocks-1[19-]
 :::
 
-::: {.slide title="Verifying Shape Preservation and Stride-2 Downsampling"}
+::: {.slide title="验证形状保持与步幅为 2 的下采样"}
 [块形状检查]{.kicker}
 
 ::: {.cols .vc}
@@ -1435,7 +1435,7 @@ ResNet 基础的 `Residual` 块堆叠两个不带偏置的 $3\times 3$ 卷积（
 @-resnet-resnext-1[1-21]
 :::
 
-::: {.slide title="Implementing the ResNeXt Block: Shortcut and Forward Pass" only="jax"}
+::: {.slide title="实现 ResNeXt 块：捷径与向前传播" only="jax"}
 @resnet-resnext-1[22-]
 :::
 
@@ -1447,7 +1447,7 @@ ResNet 基础的 `Residual` 块堆叠两个不带偏置的 $3\times 3$ 卷积（
 @-resnet-resnext-1[1-19]
 :::
 
-::: {.slide title="Implementing the ResNeXt Block: Shortcut and Forward Pass" only="tensorflow"}
+::: {.slide title="实现 ResNeXt 块：捷径与向前传播" only="tensorflow"}
 @resnet-resnext-1[20-]
 :::
 

@@ -950,7 +950,7 @@ s, s - s
 调试时想在第一个产生 `inf` 或 NaN 的运算处立即中断，启用 `jax.config.update('jax_debug_nans', True)`。
 :end_tab:
 
-### Log-Sum-Exp
+### Log-Sum-Exp（对数和指数）
 
 softmax 交叉熵需要计算 $\log \sum_i \exp(x_i)$。即使最终答案很小，fp16 中按字面求值该表达式也会溢出：
 

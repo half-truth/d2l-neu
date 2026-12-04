@@ -1,15 +1,5 @@
-# Attic
+# 阁楼
 
-The Attic collects specialized and background topics that are valuable but sit
-outside the main narrative arc. It leads with *Gaussian processes*, the
-Bayesian-nonparametric background that the next chapter builds on — a principled
-way to reason about functions and uncertainty. *Hyperparameter optimization*
-then turns that reasoning into practice, treating the search for good training
-configurations as an optimization problem in its own right, from random search
-to Bayesian and multi-fidelity methods.
+阁楼部分收录那些有价值但位于主线叙事之外的专业与背景主题。它以*高斯过程*开篇——这是下一章赖以建立的贝叶斯非参数背景，是一种对函数与不确定性进行推理的规范方法。*超参数优化*随后把这种推理付诸实践，将寻找好的训练配置本身当作一个优化问题，从随机搜索到贝叶斯方法与多保真度方法。
 
-Finally, *recommender systems* apply representation learning to a domain with its
-own conventions — implicit feedback, matrix factorization, and ranking — showing
-how the book's tools transfer well beyond the vision-and-language mainstream.
-These chapters are self-contained references rather than prerequisites for the
-rest of the book.
+最后，*推荐系统*将表示学习应用到一个有自身惯例的领域——隐式反馈、矩阵分解与排序——展示本书的工具如何远超视觉与语言这一主流范围而良好迁移。这些章节是自成一体的参考资料，而非本书其余部分的先修内容。

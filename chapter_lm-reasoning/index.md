@@ -1,7 +1,7 @@
 # Distillation and Reasoning
 :label:`chap_lm_reasoning`
 
-The reader has a 1.7B model that solves the arithmetic family after the reinforcement learning of :numref:`chap_lm_rl`, and a 0.6B model that does not. This chapter moves the capability into the smaller model, and then shows how to buy accuracy at the moment of answering with tokens instead of parameters.
+读者有一个经过 :numref:`chap_lm_rl` 强化学习、能解出算术题族的 17 亿参数模型，以及一个解不出的 6 亿参数模型。本章把这一能力迁移到小模型上，然后展示如何在作答那一刻用 token 而不是参数来换取准确率。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 9 Distillation and Reasoning").

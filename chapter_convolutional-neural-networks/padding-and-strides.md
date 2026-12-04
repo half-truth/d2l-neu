@@ -153,9 +153,9 @@ Keras 的 `Conv2D` 接受 `padding='valid'`（不填充）或 `padding='same'`�
 :end_tab:
 
 :begin_tab:`jax`
-`nnx.Conv` defaults to `padding='SAME'` and also accepts `'VALID'`, an integer (or per-axis tuple), `'REFLECT'`, or `'CIRCULAR'`. Inputs are channels-last: `(batch, height, width, channel)`.
+`nnx.Conv` 默认 `padding='SAME'`，也接受 `'VALID'`、整数（或逐轴元组）、`'REFLECT'` 或 `'CIRCULAR'`。输入为通道在后：`(batch, height, width, channel)`。
 :end_tab:
-### Padding Values
+### 填充值
 :label:`subsec_padding_values`
 
 零填充隐含地假设图像边框之外是黑色像素。更正式地说，填充规定了一个*边界条件*：在没有测量值的地方为图像边界之外提供值的规则。为考察零填充对输出的影响，我们把一张全为 1 的均匀 $5\times 5$ 图像在四周各填充一个像素的零，并用 :numref:`sec_conv_layer` 的 `corr2d` 与全为 1 的 $3\times 3$ 卷积核做互相关。此时每个输出条目统计的是落入其窗口内的真实图像像素个数。
@@ -188,7 +188,7 @@ d2l.corr2d(jnp.pad(img, 1), d2l.ones((3, 3)))
 
 ## Stride
 
-### Strided Convolution
+### 带步幅的卷积
 
 让 $224\times 224$ 的图像在整个网络中保持全分辨率既昂贵，聚合全局上下文也慢：每个通道每层包含 50,176 个空间位置，而由于每个 $3\times 3$ 卷积只把单元的视野扩大两个像素，单个单元要看全整幅图像需要一百多层。以更大的增量让卷积窗口跨过输入可同时解决这两个问题：既降低空间分辨率，又缩小获得全局上下文所需的深度。
 

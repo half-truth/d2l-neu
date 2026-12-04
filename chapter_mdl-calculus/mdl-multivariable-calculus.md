@@ -490,18 +490,18 @@ $$
 ::: {.cover}
 [Dive into Deep Learning · §34.2]{.kicker}
 
-Multivariable Calculus<br>**partial derivatives · the gradient · directional derivatives · level sets · the Hessian · critical points · Lagrange multipliers**
+多变量微积分<br>**偏导数 · 梯度 · 方向导数 · 水平集 · Hessian · 临界点 · 拉格朗日乘数**
 :::
 :::
 
-::: {.slide title="Joint Parameter Moves Across Millions of Weights"}
+::: {.slide title="跨越百万权重的联合参数移动"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **From Slices to Joint Steps:** Gradient descent updates all $N = 10^6$ weights simultaneously by $\boldsymbol{\epsilon} \in \mathbb{R}^N$.
-- **One Vector for First-Order Slopes:** The column **gradient** $\nabla_{\mathbf{w}}\ell$ predicts any small joint move via $\boldsymbol{\epsilon}\cdot\nabla_{\mathbf{w}}\ell$ and points along steepest ascent.
-- **One Matrix for Surface Curvature:** The symmetric **Hessian** $\mathbf{H}_\ell$ captures directional bending and classifies minima vs. saddle points.
+- **从切片到联合移动：** 梯度下降通过 $\boldsymbol{\epsilon} \in \mathbb{R}^N$ 同时更新全部 $N = 10^6$ 个权重。
+- **一阶斜率用一个向量：** 列向量**梯度** $\nabla_{\mathbf{w}}\ell$ 通过 $\boldsymbol{\epsilon}\cdot\nabla_{\mathbf{w}}\ell$ 预测任意微小联合移动，并指向最陡上升方向。
+- **曲面曲率用一个矩阵：** 对称的 **Hessian** $\mathbf{H}_\ell$ 刻画方向上的弯曲，并区分极小值与鞍点。
 :::
 
 ::: {.col .fig .big}
@@ -510,14 +510,14 @@ Multivariable Calculus<br>**partial derivatives · the gradient · directional d
 :::
 :::
 
-::: {.slide title="Partial Derivatives and the Log-Sum-Exp Benchmark"}
+::: {.slide title="偏导数与 Log-Sum-Exp 基准"}
 [Coordinate Slices]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Coordinate Slice Derivative:** Freezing all coordinates except $w_i$ defines the partial derivative $\partial\ell/\partial w_i$.
-- **Log-Sum-Exp $f(x, y) = \log(e^x + e^y)$:** $\frac{\partial f}{\partial x} = \frac{e^x}{e^x+e^y}$ and $\frac{\partial f}{\partial y} = \frac{e^y}{e^x+e^y}$ form the probability vector $\mathbf{p} = \operatorname{softmax}(x, y)$.
-- **At $(0, \log 2)$:** $f = \log 3$ and $\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$.
+- **坐标切片导数：** 冻结除 $w_i$ 外的所有坐标，得到偏导数 $\partial\ell/\partial w_i$。
+- **Log-Sum-Exp $f(x, y) = \log(e^x + e^y)$：** $\frac{\partial f}{\partial x} = \frac{e^x}{e^x+e^y}$ 与 $\frac{\partial f}{\partial y} = \frac{e^y}{e^x+e^y}$ 构成概率向量 $\mathbf{p} = \operatorname{softmax}(x, y)$。
+- **在 $(0, \log 2)$ 处：** $f = \log 3$，$\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$。
 :::
 
 ::: {.col .fig .big}
@@ -526,14 +526,14 @@ Multivariable Calculus<br>**partial derivatives · the gradient · directional d
 :::
 :::
 
-::: {.slide title="Multivariable Differentiability and the Gradient"}
+::: {.slide title="多变量可微性与梯度"}
 [First-Order Linear Model]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Multivariable Differentiability:** $\ell(\mathbf{w} + \boldsymbol{\epsilon}) = \ell(\mathbf{w}) + \boldsymbol{\epsilon}\cdot\nabla_{\mathbf{w}}\ell(\mathbf{w}) + o(\|\boldsymbol{\epsilon}\|)$.
-- **Why Partials Fix the Linear Map:** Probing along $\boldsymbol{\epsilon} = h\mathbf{e}_i$ forces $\Lambda(\mathbf{e}_i) = \partial\ell/\partial w_i$, so $\Lambda(\boldsymbol{\epsilon}) = \sum_i \epsilon_i \frac{\partial\ell}{\partial w_i}$.
-- **Joint Prediction at $(0, \log 2)$:** Step $\boldsymbol{\epsilon} = (0.01, -0.03)$ predicts $\Delta f \approx \tfrac{1}{3}(0.01) + \tfrac{2}{3}(-0.03) = -0.01667$.
+- **多变量可微性：** $\ell(\mathbf{w} + \boldsymbol{\epsilon}) = \ell(\mathbf{w}) + \boldsymbol{\epsilon}\cdot\nabla_{\mathbf{w}}\ell(\mathbf{w}) + o(\|\boldsymbol{\epsilon}\|)$。
+- **为什么偏导数确定线性映射：** 沿 $\boldsymbol{\epsilon} = h\mathbf{e}_i$ 探测迫使 $\Lambda(\mathbf{e}_i) = \partial\ell/\partial w_i$，故 $\Lambda(\boldsymbol{\epsilon}) = \sum_i \epsilon_i \frac{\partial\ell}{\partial w_i}$。
+- **在 $(0, \log 2)$ 处的联合预测：** 步长 $\boldsymbol{\epsilon} = (0.01, -0.03)$ 预测 $\Delta f \approx \tfrac{1}{3}(0.01) + \tfrac{2}{3}(-0.03) = -0.01667$。
 :::
 
 ::: {.col .fig .big}
@@ -542,13 +542,13 @@ Multivariable Calculus<br>**partial derivatives · the gradient · directional d
 :::
 :::
 
-::: {.slide title="Why Partial Derivatives Alone Do Not Suffice"}
+::: {.slide title="为什么只有偏导数还不够"}
 [Differentiability Pitfall]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Pathological Ridge $f(x, y) = \frac{2xy}{x^2+y^2}$ ($f(0,0)=0$):** Vanishes identically along both axes ($\partial_x f(0,0) = \partial_y f(0,0) = 0$), yet equals $1$ along the diagonal $y = x \neq 0$.
-- **The $C^1$ Sufficient Condition:** If all partial derivatives exist in a neighborhood of $\mathbf{w}$ and are **continuous** at $\mathbf{w}$, $\ell$ is guaranteed to be differentiable at $\mathbf{w}$.
+- **病态山脊 $f(x, y) = \frac{2xy}{x^2+y^2}$（$f(0,0)=0$）：** 沿两条坐标轴恒为零（$\partial_x f(0,0) = \partial_y f(0,0) = 0$），但沿对角线 $y = x \neq 0$ 等于 $1$。
+- **$C^1$ 充分条件：** 若所有偏导数在 $\mathbf{w}$ 的邻域内存在且在 $\mathbf{w}$ 处**连续**，则 $\ell$ 在 $\mathbf{w}$ 处必可微。
 :::
 
 ::: {.col .fig .big}
@@ -557,28 +557,28 @@ Multivariable Calculus<br>**partial derivatives · the gradient · directional d
 :::
 :::
 
-::: {.slide title="Empirical Check: Linear Error Shrinks as O(‖ε‖²)"}
+::: {.slide title="数值验证：线性误差按 O(‖ε‖²) 缩小"}
 [Numerical Verification]{.kicker}
 
-Differentiability promises only that the linear approximation error is $o(\|\boldsymbol{\epsilon}\|)$, but for smooth functions like log-sum-exp, cutting the step $\boldsymbol{\epsilon} = (0.01, -0.03)$ tenfold shrinks the gap a hundredfold:
+可微性只保证线性近似误差为 $o(\|\boldsymbol{\epsilon}\|)$；而对于 log-sum-exp 这样的光滑函数，把步长 $\boldsymbol{\epsilon} = (0.01, -0.03)$ 缩小十倍，偏差会缩小百倍：
 
 @!multivariable-calculus-higher-dimensional-differentiation
 
 ::: {.d2l-note}
-At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by $1.786 \times 10^{-4}$; shrinking $\|\boldsymbol{\epsilon}\|$ by $10\times$ and $100\times$ drops the gap to $1.779 \times 10^{-6}$ and $1.778 \times 10^{-8}$, demonstrating quadratic $O(\|\boldsymbol{\epsilon}\|^2)$ error decay.
+在 $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$ 时，线性模型偏差为 $1.786 \times 10^{-4}$；把 $\|\boldsymbol{\epsilon}\|$ 缩小 $10\times$ 和 $100\times$ 后，偏差分别降到 $1.779 \times 10^{-6}$ 和 $1.778 \times 10^{-8}$，体现了 $O(\|\boldsymbol{\epsilon}\|^2)$ 的二阶误差衰减。
 :::
 :::
 
-::: {.slide title="Directional Derivatives: Slopes Along Any Ray"}
+::: {.slide title="方向导数：沿任意射线的斜率"}
 [Projections of the Gradient]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Directional Derivative Formula:** For any unit vector $\mathbf{u}$ ($\|\mathbf{u}\|_2 = 1$), $D_{\mathbf{u}}\ell(\mathbf{w}) = \lim_{h \to 0}\frac{\ell(\mathbf{w}+h\mathbf{u})-\ell(\mathbf{w})}{h} = \mathbf{u}\cdot\nabla_{\mathbf{w}}\ell(\mathbf{w})$.
-- **Three Rays at $(0, \log 2)$ with $\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$:**
-  - Shift ray $(1, 1)/\sqrt{2}$ gives $+1/\sqrt{2} \approx +0.707$.
-  - Steepest descent $-(1, 2)/\sqrt{5}$ gives $-\sqrt{5}/3 \approx -0.745$.
-  - Contour tangent $(2, -1)/\sqrt{5}$ gives $0$.
+- **方向导数公式：** 对任意单位向量 $\mathbf{u}$（$\|\mathbf{u}\|_2 = 1$），$D_{\mathbf{u}}\ell(\mathbf{w}) = \lim_{h \to 0}\frac{\ell(\mathbf{w}+h\mathbf{u})-\ell(\mathbf{w})}{h} = \mathbf{u}\cdot\nabla_{\mathbf{w}}\ell(\mathbf{w})$。
+- **$(0, \log 2)$ 处的三条射线，$\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$：**
+  - 平移射线 $(1, 1)/\sqrt{2}$ 给出 $+1/\sqrt{2} \approx +0.707$。
+  - 最陡下降 $-(1, 2)/\sqrt{5}$ 给出 $-\sqrt{5}/3 \approx -0.745$。
+  - 等高线切向 $(2, -1)/\sqrt{5}$ 给出 $0$。
 :::
 
 ::: {.col .fig .big}
@@ -587,15 +587,15 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="Steepest Descent via Cauchy-Schwarz"}
+::: {.slide title="柯西–施瓦茨意义下的最陡下降"}
 [First-Order Optimization]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Cauchy-Schwarz bound on directional slopes:** For any unit vector $\mathbf{v}$ ($\|\mathbf{v}\|_2 = 1$),
+- **方向斜率的柯西–施瓦茨界：** 对任意单位向量 $\mathbf{v}$（$\|\mathbf{v}\|_2 = 1$），
   $$-\|\nabla \ell\|_2 \le \mathbf{v} \cdot \nabla \ell \le \|\nabla \ell\|_2$$
-- **Unique steepest directions:** The upper bound is attained uniquely by $\mathbf{v} = +\nabla \ell / \|\nabla \ell\|_2$ (steepest ascent) and the lower bound by $\mathbf{v} = -\nabla \ell / \|\nabla \ell\|_2$ (steepest descent).
-- **Norm dependence (SGD vs. Adam):** "Steepest" depends on the norm constraining the step: under the $\ell_\infty$ box constraint $\|\mathbf{v}\|_\infty \le 1$, the steepest descent step is $-\operatorname{sign}(\nabla \ell)$ coordinate-wise, which closely resembles Adam's normalized updates.
+- **唯一的最陡方向：** 上界由 $\mathbf{v} = +\nabla \ell / \|\nabla \ell\|_2$（最陡上升）唯一达到，下界由 $\mathbf{v} = -\nabla \ell / \|\nabla \ell\|_2$（最陡下降）唯一达到。
+- **对范数的依赖（SGD 与 Adam）：** “最陡”取决于约束步长的范数：在 $\ell_\infty$ 盒约束 $\|\mathbf{v}\|_\infty \le 1$ 下，最陡下降步是逐坐标的 $-\operatorname{sign}(\nabla \ell)$，与 Adam 的归一化更新十分相似。
 :::
 
 ::: {.col .fig}
@@ -604,13 +604,13 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="Gradients Stand Orthogonal to Level Sets"}
+::: {.slide title="梯度与水平集正交"}
 [Contour Geometry]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Proof via Level-Set Curves:** For any curve $\boldsymbol{\gamma}(t)$ inside $\{\ell(\mathbf{x}) = c\}$ with $\boldsymbol{\gamma}(0) = \mathbf{x}$ and velocity $\mathbf{v} = \boldsymbol{\gamma}'(0)$, differentiating $\ell(\boldsymbol{\gamma}(t)) = c$ gives $0 = \mathbf{v}\cdot\nabla\ell(\mathbf{x})$.
-- **LSE Check at $(0, \log 2)$:** Level curve $e^x + e^y = 3$ has tangent $\mathbf{v} = (e^y, -e^x) = (2, -1)$, orthogonal to $\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$.
+- **用水平集曲线证明：** 对位于 $\{\ell(\mathbf{x}) = c\}$ 内的任意曲线 $\boldsymbol{\gamma}(t)$（$\boldsymbol{\gamma}(0) = \mathbf{x}$，速度 $\mathbf{v} = \boldsymbol{\gamma}'(0)$），对 $\ell(\boldsymbol{\gamma}(t)) = c$ 求导得 $0 = \mathbf{v}\cdot\nabla\ell(\mathbf{x})$。
+- **在 $(0, \log 2)$ 处验证 LSE：** 水平曲线 $e^x + e^y = 3$ 的切向为 $\mathbf{v} = (e^y, -e^x) = (2, -1)$，与 $\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$ 正交。
 :::
 
 ::: {.col .fig .big}
@@ -619,15 +619,15 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="Tangent Planes to Loss Surfaces"}
+::: {.slide title="损失曲面的切平面"}
 [Surface Linearization]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Graph of the linear approximation:** Dropping the $o(\|\mathbf{x} - \mathbf{x}_0\|)$ remainder from the first-order expansion defines the **tangent plane** to the surface $z = f(\mathbf{x})$ at $\mathbf{x}_0$:
+- **线性近似的图：** 从一阶展开中舍去 $o(\|\mathbf{x} - \mathbf{x}_0\|)$ 余项，得到曲面 $z = f(\mathbf{x})$ 在 $\mathbf{x}_0$ 处的**切平面**：
   $$z = f(\mathbf{x}_0) + \nabla f(\mathbf{x}_0) \cdot (\mathbf{x} - \mathbf{x}_0)$$
-- **3D surface normal vs. 2D contour normal:** Rewriting the plane as $\nabla f(\mathbf{x}_0) \cdot (\mathbf{x} - \mathbf{x}_0) - (z - f(\mathbf{x}_0)) = 0$ shows that $[\nabla f(\mathbf{x}_0), -1]^\top$ (or $[-\nabla f(\mathbf{x}_0), 1]^\top$) is normal to the tangent plane in $(\mathbf{x}, z)$-space.
-- **Horizontal slice:** Projecting that 3D normal onto the base plane drops the $z$-component and leaves $\nabla f(\mathbf{x}_0)$ normal to the level curve.
+- **3D 曲面法向量对阵 2D 等高线法向量：** 把平面改写为 $\nabla f(\mathbf{x}_0) \cdot (\mathbf{x} - \mathbf{x}_0) - (z - f(\mathbf{x}_0)) = 0$ 可见 $[\nabla f(\mathbf{x}_0), -1]^\top$（或 $[-\nabla f(\mathbf{x}_0), 1]^\top$）在 $(\mathbf{x}, z)$ 空间中与切平面垂直。
+- **水平切片：** 把该 3D 法向量投影到底平面上即去掉 $z$ 分量，剩下 $\nabla f(\mathbf{x}_0)$ 与水平曲线垂直。
 :::
 
 ::: {.col .fig}
@@ -636,14 +636,14 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="Critical Points and Global Existence Checks"}
+::: {.slide title="临界点与全局存在性检查"}
 [First-Order Optimality]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Critical Points ($\nabla f(\mathbf{x}_0) = \mathbf{0}$):** For $\psi(x, y) = x e^{-x^2 - y^2}$, setting $\nabla\psi = \mathbf{0}$ forces $y = 0$ and $x = \pm 1/\sqrt{2}$ ($\psi \approx \mp 0.4289$).
-- **Why Global Checks Are Mandatory:** $\nabla f = \mathbf{0}$ alone does not prove a minimum exists ($x^3$ at $0$).
-- **Compact Disc Bound:** Outside $R = 2$, $|\psi| \le 2e^{-4} < 0.04$, so Extreme Value Theorem certifies $(-1/\sqrt{2}, 0)$ as the global minimum.
+- **临界点（$\nabla f(\mathbf{x}_0) = \mathbf{0}$）：** 对 $\psi(x, y) = x e^{-x^2 - y^2}$，令 $\nabla\psi = \mathbf{0}$ 迫使 $y = 0$ 且 $x = \pm 1/\sqrt{2}$（$\psi \approx \mp 0.4289$）。
+- **为什么全局检查是必须的：** $\nabla f = \mathbf{0}$ 本身不能证明极小值存在（$x^3$ 在 $0$ 处）。
+- **紧圆盘界：** 在 $R = 2$ 之外，$|\psi| \le 2e^{-4} < 0.04$，因此极值定理证明 $(-1/\sqrt{2}, 0)$ 是全局最小值。
 :::
 
 ::: {.col .fig .big}
@@ -652,14 +652,14 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="The Hessian Matrix and Log-Sum-Exp Curvature"}
+::: {.slide title="Hessian 矩阵与 Log-Sum-Exp 曲率"}
 [Second Partial Derivatives]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Hessian Entries:** $[\mathbf{H}_f(\mathbf{x})]_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}(\mathbf{x})$ measures how slope $j$ changes along axis $i$.
-- **Log-Sum-Exp Hessian:** Differentiating $p_i = e^{x_i}/\sum_k e^{x_k}$ gives $\mathbf{H}_f(\mathbf{x}) = \operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top$.
-- **Spectrum at $(0, \log 2)$:** Eigenvalue $0$ along $(1, 1)^\top$ (flat shift ray) and $\tfrac{4}{9}$ along $(1, -1)^\top$.
+- **Hessian 条目：** $[\mathbf{H}_f(\mathbf{x})]_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}(\mathbf{x})$ 度量斜率 $j$ 沿轴 $i$ 的变化。
+- **Log-Sum-Exp 的 Hessian：** 对 $p_i = e^{x_i}/\sum_k e^{x_k}$ 求导得 $\mathbf{H}_f(\mathbf{x}) = \operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top$。
+- **在 $(0, \log 2)$ 处的谱：** 沿 $(1, 1)^\top$ 特征值为 $0$（平坦平移射线），沿 $(1, -1)^\top$ 为 $\tfrac{4}{9}$。
 :::
 
 ::: {.col .fig .big}
@@ -668,14 +668,14 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="Symmetry of the Hessian: Clairaut-Schwarz Theorem"}
+::: {.slide title="Hessian 的对称性：Clairaut–Schwarz 定理"}
 [Mixed Partials]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Clairaut–Schwarz Theorem:** When mixed partials $\partial^2_{ij}f$ and $\partial^2_{ji}f$ are continuous at $\mathbf{x}$, they are equal, so $\mathbf{H}_f(\mathbf{x}) = \mathbf{H}_f(\mathbf{x})^\top$.
-- **Symmetric Second Difference Proof:** Both orders are limits of the same $i \leftrightarrow j$ symmetric four-corner ratio $\Delta_h$.
-- **Spectral Theorem Payoff:** Every $C^2$ Hessian has real eigenvalues and an orthonormal eigenbasis.
+- **Clairaut–Schwarz 定理：** 当混合偏导 $\partial^2_{ij}f$ 与 $\partial^2_{ji}f$ 在 $\mathbf{x}$ 处连续时二者相等，故 $\mathbf{H}_f(\mathbf{x}) = \mathbf{H}_f(\mathbf{x})^\top$。
+- **对称二阶差分证明：** 两种求导次序都是同一个 $i \leftrightarrow j$ 对称的四角比值 $\Delta_h$ 的极限。
+- **谱定理的回报：** 每个 $C^2$ Hessian 都有实特征值和正交特征基。
 :::
 
 ::: {.col .fig .big}
@@ -684,14 +684,14 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="The Multivariable Second-Order Taylor Expansion"}
+::: {.slide title="多变量二阶泰勒展开"}
 [Quadratic Approximation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **1D Slice Reduction ($\varphi(t) = f(\mathbf{x}_0 + t\boldsymbol{\delta})$):** $\varphi'(t) = \nabla f\cdot\boldsymbol{\delta}$ and $\varphi''(t) = \boldsymbol{\delta}^\top\mathbf{H}_f\boldsymbol{\delta}$.
-- **Exact Lagrange Form:** $f(\mathbf{x}_0 + \boldsymbol{\delta}) = f(\mathbf{x}_0) + \nabla f(\mathbf{x}_0)\cdot\boldsymbol{\delta} + \tfrac{1}{2}\boldsymbol{\delta}^\top\mathbf{H}_f(\boldsymbol{\xi})\boldsymbol{\delta}$ for $\boldsymbol{\xi}$ on the segment.
-- **Local Quadratic Bowl:** Replacing $\mathbf{H}_f(\boldsymbol{\xi})$ by $\mathbf{H}_f(\mathbf{x}_0)$ leaves an $o(\|\boldsymbol{\delta}\|^2)$ remainder ($O(\|\boldsymbol{\delta}\|^3)$ for $C^3$).
+- **一维切片归约（$\varphi(t) = f(\mathbf{x}_0 + t\boldsymbol{\delta})$）：** $\varphi'(t) = \nabla f\cdot\boldsymbol{\delta}$，$\varphi''(t) = \boldsymbol{\delta}^\top\mathbf{H}_f\boldsymbol{\delta}$。
+- **精确拉格朗日形式：** $f(\mathbf{x}_0 + \boldsymbol{\delta}) = f(\mathbf{x}_0) + \nabla f(\mathbf{x}_0)\cdot\boldsymbol{\delta} + \tfrac{1}{2}\boldsymbol{\delta}^\top\mathbf{H}_f(\boldsymbol{\xi})\boldsymbol{\delta}$，其中 $\boldsymbol{\xi}$ 位于线段上。
+- **局部二次碗：** 把 $\mathbf{H}_f(\boldsymbol{\xi})$ 换成 $\mathbf{H}_f(\mathbf{x}_0)$ 后余项为 $o(\|\boldsymbol{\delta}\|^2)$（$C^3$ 时为 $O(\|\boldsymbol{\delta}\|^3)$）。
 :::
 
 ::: {.col .fig .big}
@@ -700,26 +700,26 @@ At $\|\boldsymbol{\epsilon}\| = 3.2 \times 10^{-2}$, the linear model misses by 
 :::
 :::
 
-::: {.slide title="Predicting the Linear Model Gap with the Hessian"}
+::: {.slide title="用 Hessian 预测线性模型偏差"}
 [Second-Order Accuracy]{.kicker}
 
-For log-sum-exp at $(0, \log 2)$ with step $\boldsymbol{\epsilon} = (0.01, -0.03)$, the quadratic term $\tfrac{1}{2}\boldsymbol{\epsilon}^\top \mathbf{H}_f \boldsymbol{\epsilon} = \tfrac{1}{9}(\epsilon_1 - \epsilon_2)^2$ $= \tfrac{1}{9}(0.04)^2$ $\approx 1.7778 \times 10^{-4}$ predicts the measured gap $1.786 \times 10^{-4}$ to two digits (within 0.5%):
+对于 $(0, \log 2)$ 处的 log-sum-exp，取步长 $\boldsymbol{\epsilon} = (0.01, -0.03)$，二次项 $\tfrac{1}{2}\boldsymbol{\epsilon}^\top \mathbf{H}_f \boldsymbol{\epsilon} = \tfrac{1}{9}(\epsilon_1 - \epsilon_2)^2$ $= \tfrac{1}{9}(0.04)^2$ $\approx 1.7778 \times 10^{-4}$ 以两位有效数字（误差 0.5% 以内）预测了实测偏差 $1.786 \times 10^{-4}$：
 
 @!mdl-multivariable-calculus-the-second-order-taylor-approximation-1
 
 ::: {.d2l-note}
-The tiny residual difference ($\approx 8 \times 10^{-7}$) between the true gap and $\tfrac{1}{2}\boldsymbol{\epsilon}^\top \mathbf{H}_f \boldsymbol{\epsilon}$ is the third-order $O(\|\boldsymbol{\epsilon}\|^3)$ Taylor term, which drops a thousandfold when $\|\boldsymbol{\epsilon}\|$ shrinks tenfold.
+真实偏差与 $\tfrac{1}{2}\boldsymbol{\epsilon}^\top \mathbf{H}_f \boldsymbol{\epsilon}$ 之间微小的残余差（$\approx 8 \times 10^{-7}$）是三阶 $O(\|\boldsymbol{\epsilon}\|^3)$ 泰勒项，$\|\boldsymbol{\epsilon}\|$ 缩小十倍时它缩小千倍。
 :::
 :::
 
-::: {.slide title="Visualizing a Curved Surface and Its Taylor Bowl"}
+::: {.slide title="可视化弯曲曲面及其泰勒碗"}
 [3D Quadratic Fit]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Quadratic model of $\psi(x, y) = x e^{-x^2 - y^2}$ at $(-1, 0)$:** With $\psi(-1, 0) = -e^{-1}$, $\nabla \psi(-1, 0) = (-e^{-1}, 0)^\top$, and $\mathbf{H}_\psi(-1, 0) = 2e^{-1}\mathbf{I}$, the second-order Taylor quadratic is:
+- **$\psi(x, y) = x e^{-x^2 - y^2}$ 在 $(-1, 0)$ 处的二次模型：** 由 $\psi(-1, 0) = -e^{-1}$、$\nabla \psi(-1, 0) = (-e^{-1}, 0)^\top$、$\mathbf{H}_\psi(-1, 0) = 2e^{-1}\mathbf{I}$，二阶泰勒二次函数为：
   $$q(x, y) = e^{-1}\bigl(-1 - (x + 1) + (x + 1)^2 + y^2\bigr)$$
-- **Geometric agreement:** Near $(-1, 0)$, the surface $z = \psi(x, y)$ (blue) and its Taylor paraboloid $z = q(x, y)$ (orange) agree in value, gradient, and curvature.
+- **几何上的一致：** 在 $(-1, 0)$ 附近，曲面 $z = \psi(x, y)$（蓝）与其泰勒抛物面 $z = q(x, y)$（橙）在函数值、梯度和曲率上都一致。
 :::
 
 ::: {.col .fig}
@@ -728,64 +728,64 @@ The tiny residual difference ($\approx 8 \times 10^{-7}$) between the true gap a
 :::
 :::
 
-::: {.slide title="Verifying Cubic Remainder Scaling of the Taylor Bowl"}
+::: {.slide title="验证泰勒碗的三阶余项缩放"}
 [Third-Order Remainder]{.kicker}
 
-Evaluating $\psi(x, y)$ and its second-order quadratic approximation $q(x, y)$ at steps $(-1 + d, d)$ away from $(-1, 0)$ confirms that the remainder scales as $O(d^3)$:
+在离开 $(-1, 0)$ 的步长 $(-1 + d, d)$ 处求 $\psi(x, y)$ 与其二阶二次近似 $q(x, y)$ 的值，证实余项按 $O(d^3)$ 缩放：
 
 @!multivariable-calculus-hessians
 
 ::: {.d2l-note}
-Doubling the coordinate step $d$ from $0.05$ to $0.10$ multiplies the gap $|\psi - q|$ by nearly $8 = 2^3$ ($0.000119 \to 0.000921$). Jumping directly to the minimizer of this local quadratic model at each step is multivariable Newton's method.
+把坐标步长 $d$ 从 $0.05$ 翻倍到 $0.10$，会使偏差 $|\psi - q|$ 增大约 $8 = 2^3$ 倍（$0.000119 \to 0.000921$）。每一步都直接跳到该局部二次模型的最小值，就是多变量牛顿法。
 :::
 :::
 
-::: {.slide title="The Second-Derivative Test via Eigenvalues"}
+::: {.slide title="基于特征值的二阶导数检验"}
 [Critical Point Classification]{.kicker}
 
-At a critical point $\nabla f(\mathbf{x}_0) = \mathbf{0}$, expanding $\mathbf{v}$ in the orthonormal eigenbasis $\{(\lambda_i, \mathbf{q}_i)\}$ of the symmetric Hessian $\mathbf{H} = \mathbf{H}_f(\mathbf{x}_0)$ diagonalizes the quadratic form:
+在临界点 $\nabla f(\mathbf{x}_0) = \mathbf{0}$ 处，把 $\mathbf{v}$ 在对称 Hessian $\mathbf{H} = \mathbf{H}_f(\mathbf{x}_0)$ 的正交归一特征基 $\{(\lambda_i, \mathbf{q}_i)\}$ 中展开，即可将二次型对角化：
 
 $$\mathbf{v}^\top \mathbf{H} \mathbf{v} = \sum_{i=1}^n \lambda_i (\mathbf{q}_i^\top \mathbf{v})^2$$
 
 ::: {.d2l-note .rule}
-**Proposition (Second-Order Optimality Conditions at $\nabla f(\mathbf{x}_0) = \mathbf{0}$):**
+**命题（$\nabla f(\mathbf{x}_0) = \mathbf{0}$ 处的二阶最优性条件）：**
 
-1. **Necessary condition for a local minimum:** If $\mathbf{x}_0$ is a local minimum, then $\mathbf{H} \succeq 0$ (all $\lambda_i \ge 0$).
-2. **Sufficient condition for a strict local minimum:** If $\mathbf{H} \succ 0$ (all $\lambda_i > 0$), then for small $\boldsymbol{\delta} \ne \mathbf{0}$, $f(\mathbf{x}_0 + \boldsymbol{\delta}) - f(\mathbf{x}_0) \ge \tfrac{1}{4}\lambda_{\min}\|\boldsymbol{\delta}\|^2 > 0$, so $\mathbf{x}_0$ is a strict local minimum (and if $\mathbf{H} \prec 0$, a strict local maximum).
-3. **Saddle point:** If $\mathbf{H}$ has both strictly positive and strictly negative eigenvalues, $f$ rises along positive eigenvectors and falls along negative eigenvectors, so $\mathbf{x}_0$ is a **saddle point**.
+1. **局部最小的必要条件：** 若 $\mathbf{x}_0$ 是局部最小值，则 $\mathbf{H} \succeq 0$（所有 $\lambda_i \ge 0$）。
+2. **严格局部最小的充分条件：** 若 $\mathbf{H} \succ 0$（所有 $\lambda_i > 0$），则当 $\boldsymbol{\delta} \ne \mathbf{0}$ 充分小时，$f(\mathbf{x}_0 + \boldsymbol{\delta}) - f(\mathbf{x}_0) \ge \tfrac{1}{4}\lambda_{\min}\|\boldsymbol{\delta}\|^2 > 0$，因此 $\mathbf{x}_0$ 是严格局部最小值（若 $\mathbf{H} \prec 0$，则为严格局部最大值）。
+3. **鞍点：** 若 $\mathbf{H}$ 既有严格正特征值又有严格负特征值，则 $f$ 沿正特征向量上升、沿负特征向量下降，故 $\mathbf{x}_0$ 是**鞍点**。
 :::
 :::
 
-::: {.slide title="Four Curvature Regimes at Critical Points"}
+::: {.slide title="临界点处的四种曲率形态"}
 [Geometric Classification]{.kicker}
 
 ![](../img/mdl-cal-second-derivative-test.svg){width=92%}
 
-- **(a) $\mathbf{H} \succ 0$ (Local minimum):** All eigenvalues positive ($\psi$ at $(-1/\sqrt{2}, 0)$); contours are ellipses and $-\mathbf{H}\mathbf{v}$ points inward.
-- **(b) $\mathbf{H} \prec 0$ (Local maximum):** All eigenvalues negative ($\psi$ at $(+1/\sqrt{2}, 0)$); surface curves downward in all directions.
-- **(c) Indefinite $\mathbf{H}$ (Saddle point):** Mixed signs ($\lambda = \pm 4$ on $x^4 + y^4 - 4xy$ at $\mathbf{0}$); hyperbolic contours flow inward along one axis and outward along the other.
-- **(d) Singular semidefinite $\mathbf{H}$ (Inconclusive):** Zero eigenvalue leaves higher-order terms in control ($x^2 + y^4$ is a minimum, $x^2 - y^4$ is a saddle, yet both have $\mathbf{H}(\mathbf{0}) = \operatorname{diag}(2, 0)$).
+- **(a) $\mathbf{H} \succ 0$（局部最小值）：** 所有特征值为正（$\psi$ 在 $(-1/\sqrt{2}, 0)$ 处）；等高线为椭圆，$-\mathbf{H}\mathbf{v}$ 指向内部。
+- **(b) $\mathbf{H} \prec 0$（局部最大值）：** 所有特征值为负（$\psi$ 在 $(+1/\sqrt{2}, 0)$ 处）；曲面沿所有方向向下弯曲。
+- **(c) 不定 $\mathbf{H}$（鞍点）：** 特征值符号混合（$x^4 + y^4 - 4xy$ 在 $\mathbf{0}$ 处 $\lambda = \pm 4$）；双曲等高线沿一个轴向内、沿另一轴向外流动。
+- **(d) 奇异半定 $\mathbf{H}$（无法判定）：** 零特征值使更高阶项起主导（$x^2 + y^4$ 是最小值，$x^2 - y^4$ 是鞍点，但两者的 $\mathbf{H}(\mathbf{0}) = \operatorname{diag}(2, 0)$）。
 :::
 
-::: {.slide title="Numerical Classification and Flat-Direction Traps"}
+::: {.slide title="数值分类与平坦方向陷阱"}
 [Finite-Difference Hessians]{.kicker}
 
-Computing a $2 \times 2$ Hessian from centered second differences and classifying critical points by their eigenvalues requires a positive zero-tolerance `tol` so finite-difference truncation error along flat quartic directions is not mistaken for genuine curvature:
+用中心二阶差分计算 $2 \times 2$ Hessian 并按特征值对临界点分类时，需要给零点容差 `tol` 取正值，以免沿平坦四次方向上的差分截断误差被误认为真实的曲率：
 
 @!mdl-multivariable-calculus-the-second-derivative-test
 
 ::: {.d2l-note .warn}
-On the trough $x^2 + y^4$ at $(0, 0)$, the true second partial $\partial_{yy} f(0, 0)$ is $0$, but finite differences with step $h = 10^{-4}$ return $2h^2 = 2 \times 10^{-8} > 0$. Setting `tol=1e-6` rightly flags the second-order test as **inconclusive**.
+在谷形曲面 $x^2 + y^4$ 的 $(0, 0)$ 处，真实的二阶偏导 $\partial_{yy} f(0, 0)$ 为 $0$，但步长 $h = 10^{-4}$ 的有限差分给出 $2h^2 = 2 \times 10^{-8} > 0$。取 `tol=1e-6` 就会正确地把二阶检验标记为**无法判定**。
 :::
 :::
 
-::: {.slide title="Why Saddles Dominate High-Dimensional Landscapes"}
+::: {.slide title="为什么鞍点在高维景观中占主导"}
 [Random Matrix Theory]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Eigenvalue Repulsion in Random Hessians:** In $n$ dimensions, a local minimum requires all $n$ eigenvalues to be positive. For GOE random symmetric matrices, $P(\mathbf{H} \succ 0) \sim \exp(-\frac{\ln 3}{4}n^2) \ll 2^{-n}$.
-- **Loss vs. Index (Dauphin et al., 2014):** High-loss critical points are overwhelmingly saddle points (high fraction of negative $\lambda_i$), while local minima concentrate near the global minimum loss floor.
+- **随机 Hessian 中的特征值排斥：** 在 $n$ 维中，局部极小值要求全部 $n$ 个特征值为正。对 GOE 随机对称矩阵，$P(\mathbf{H} \succ 0) \sim \exp(-\frac{\ln 3}{4}n^2) \ll 2^{-n}$。
+- **损失与指数（Dauphin 等，2014）：** 高损失处的临界点压倒性地是鞍点（负 $\lambda_i$ 占比高），而局部极小值集中在接近全局最小损失的底部附近。
 :::
 
 ::: {.col .fig .big}
@@ -794,15 +794,15 @@ On the trough $x^2 + y^4$ at $(0, 0)$, the true second partial $\partial_{yy} f(
 :::
 :::
 
-::: {.slide title="Constrained Optimization and Lagrange Multipliers"}
+::: {.slide title="约束优化与拉格朗日乘数"}
 [Constraint Surfaces]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Restricting $\mathbf{x}$ to $\{g(\mathbf{x}) = c\}$:** At a constrained local optimum $\mathbf{x}^\star$, any move $\mathbf{v}$ tangent to the constraint surface must produce zero first-order change in $f$, so $\mathbf{v} \cdot \nabla f(\mathbf{x}^\star) = 0$.
-- **Gradients align at tangency:** Because $\nabla g(\mathbf{x}^\star) \ne \mathbf{0}$ is normal to the constraint surface, every vector orthogonal to $\nabla g(\mathbf{x}^\star)$ is also orthogonal to $\nabla f(\mathbf{x}^\star)$, forcing the **Lagrange condition**:
+- **把 $\mathbf{x}$ 限制在 $\{g(\mathbf{x}) = c\}$ 上：** 在约束局部最优点 $\mathbf{x}^\star$ 处，任何切于约束曲面的移动 $\mathbf{v}$ 必须使 $f$ 的一阶变化为零，故 $\mathbf{v} \cdot \nabla f(\mathbf{x}^\star) = 0$。
+- **相切处梯度共线：** 由于 $\nabla g(\mathbf{x}^\star) \ne \mathbf{0}$ 是约束曲面的法向，每个与 $\nabla g(\mathbf{x}^\star)$ 正交的向量也与 $\nabla f(\mathbf{x}^\star)$ 正交，从而得到**拉格朗日条件**：
   $$\nabla f(\mathbf{x}^\star) = \mu\,\nabla g(\mathbf{x}^\star)$$
-- **Worked example ($\min x^2 + y^2$ on $xy = 1$):** $(2x, 2y) = \mu(y, x)$ with $xy = 1$ yields $\mu = 2$ and closest points $\pm(1, 1)$ at squared distance $2$.
+- **算例（$xy = 1$ 上的 $\min x^2 + y^2$）：** $(2x, 2y) = \mu(y, x)$ 联立 $xy = 1$ 得 $\mu = 2$，最近点为 $\pm(1, 1)$，距离平方为 $2$。
 :::
 
 ::: {.col .fig}
@@ -811,34 +811,34 @@ On the trough $x^2 + y^4$ at $(0, 0)$, the true second partial $\partial_{yy} f(
 :::
 :::
 
-::: {.slide title="Concept Check: Multivariable Calculus"}
+::: {.slide title="概念检查：多变量微积分"}
 [Review & Practice]{.kicker}
 
-Test your understanding of directional derivatives, Hessian eigenvalues, and Lagrange multipliers:
+检验你对方向导数、Hessian 特征值和拉格朗日乘数的理解：
 
-1. **Directional derivative & level sets:** At $(0, \log 2)$, log-sum-exp has $\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$. What is the maximum possible directional derivative $D_{\mathbf{u}}f$ over all unit vectors $\mathbf{u}$, and along which unit vector $\mathbf{u}$ does it occur?
-2. **Hessian classification:** Suppose $\nabla f(\mathbf{x}_0) = \mathbf{0}$ and $\mathbf{H}_f(\mathbf{x}_0) = \begin{bmatrix} 1 & 3 \\ 3 & 1 \end{bmatrix}$. Is $\mathbf{x}_0$ a local minimum, local maximum, or saddle point?
-3. **Lagrange multiplier for maximum entropy:** Maximizing $\mathbf{z} \cdot \mathbf{p} - \sum_i p_i \log p_i$ subject to $g(\mathbf{p}) = \sum_i p_i = 1$ gives $z_i - \log p_i - 1 = \mu$. Which probability distribution $\mathbf{p}^\star$ solves this?
+1. **方向导数与水平集：** 在 $(0, \log 2)$ 处，log-sum-exp 有 $\nabla f = (\tfrac{1}{3}, \tfrac{2}{3})^\top$。在所有单位向量 $\mathbf{u}$ 上，方向导数 $D_{\mathbf{u}}f$ 的最大可能值是多少？它沿哪个单位向量 $\mathbf{u}$ 达到？
+2. **Hessian 分类：** 设 $\nabla f(\mathbf{x}_0) = \mathbf{0}$ 且 $\mathbf{H}_f(\mathbf{x}_0) = \begin{bmatrix} 1 & 3 \\ 3 & 1 \end{bmatrix}$。$\mathbf{x}_0$ 是局部极小值、局部极大值还是鞍点？
+3. **最大熵的拉格朗日乘数：** 在约束 $g(\mathbf{p}) = \sum_i p_i = 1$ 下最大化 $\mathbf{z} \cdot \mathbf{p} - \sum_i p_i \log p_i$，得 $z_i - \log p_i - 1 = \mu$。哪个概率分布 $\mathbf{p}^\star$ 是其解？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. By Cauchy-Schwarz, the maximum directional derivative is $\|\nabla f\|_2 = \sqrt{(1/3)^2 + (2/3)^2} = \sqrt{5}/3 \approx 0.745$, achieved along $\mathbf{u} = \nabla f / \|\nabla f\|_2 = \frac{1}{\sqrt{5}}(1, 2)^\top$.
-2. $\mathbf{H}_f(\mathbf{x}_0)$ has trace $2$ and determinant $1 - 9 = -8 < 0$ (eigenvalues $\lambda_1 = 4 > 0$ along $(1,1)^\top$ and $\lambda_2 = -2 < 0$ along $(1,-1)^\top$). Because the eigenvalues have opposite signs, $\mathbf{x}_0$ is a **saddle point** despite positive diagonal entries.
-3. Solving $z_i - \log p_i - 1 = \mu$ gives $p_i = e^{z_i - 1 - \mu} \propto e^{z_i}$; normalizing so $\sum_i p_i = 1$ yields the **softmax** distribution $p_i^\star = e^{z_i} / \sum_k e^{z_k}$.
+1. 由柯西–施瓦茨不等式，方向导数的最大值为 $\|\nabla f\|_2 = \sqrt{(1/3)^2 + (2/3)^2} = \sqrt{5}/3 \approx 0.745$，沿 $\mathbf{u} = \nabla f / \|\nabla f\|_2 = \frac{1}{\sqrt{5}}(1, 2)^\top$ 达到。
+2. $\mathbf{H}_f(\mathbf{x}_0)$ 的迹为 $2$，行列式为 $1 - 9 = -8 < 0$（特征值 $\lambda_1 = 4 > 0$ 沿 $(1,1)^\top$，$\lambda_2 = -2 < 0$ 沿 $(1,-1)^\top$）。由于特征值异号，尽管对角线元素为正，$\mathbf{x}_0$ 仍是**鞍点**。
+3. 解 $z_i - \log p_i - 1 = \mu$ 得 $p_i = e^{z_i - 1 - \mu} \propto e^{z_i}$；归一化使 $\sum_i p_i = 1$，即得 **softmax** 分布 $p_i^\star = e^{z_i} / \sum_k e^{z_k}$。
 :::
 :::
 
-::: {.slide title="Summary: Multivariable Calculus Toolkit"}
+::: {.slide title="总结：多变量微积分工具箱"}
 [Key Takeaways]{.kicker}
 
-| Mathematical Object / Rule | Formula & Condition | Geometric & Deep Learning Interpretation |
+| 数学对象 / 法则 | 公式与条件 | 几何与深度学习解释 |
 | :--- | :--- | :--- |
-| **Multivariable Linear Model** | $\ell(\mathbf{w}+\boldsymbol{\epsilon}) = \ell(\mathbf{w}) + \boldsymbol{\epsilon}\cdot\nabla_{\mathbf{w}}\ell(\mathbf{w}) + o(\|\boldsymbol{\epsilon}\|)$ | Holds when partials are continuous ($C^1$); predicts joint weight moves |
-| **Directional Derivative** | $D_{\mathbf{u}}\ell(\mathbf{w}) = \mathbf{u} \cdot \nabla_{\mathbf{w}}\ell(\mathbf{w})$ ($\|\mathbf{u}\|_2 = 1$) | Instantaneous slope along ray $\mathbf{u}$; bounded in $[-\|\nabla\ell\|_2, +\|\nabla\ell\|_2]$ |
-| **Steepest Descent & Contours** | $\mathbf{u}^\star = -\nabla\ell / \|\nabla\ell\|_2$; $\mathbf{v}_{\text{tangent}} \cdot \nabla\ell = 0$ | $-\nabla\ell$ points downhill perpendicular to level sets $\{\ell = c\}$ |
-| **Symmetric Hessian $\mathbf{H}_f$** | $[\mathbf{H}_f]_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j} = \frac{\partial^2 f}{\partial x_j \partial x_i}$ | Captures surface curvature; for log-sum-exp, $\mathbf{H} = \operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top$ |
-| **Second-Order Taylor Model** | $f(\mathbf{x}_0+\boldsymbol{\delta}) \approx f(\mathbf{x}_0) + \nabla f\cdot\boldsymbol{\delta} + \tfrac{1}{2}\boldsymbol{\delta}^\top\mathbf{H}_f\boldsymbol{\delta}$ | Local quadratic bowl; accounts for the $O(\|\boldsymbol{\delta}\|^2)$ gap of the tangent plane |
-| **Second-Derivative Test** | $\mathbf{v}^\top\mathbf{H}\mathbf{v} = \sum_i \lambda_i (\mathbf{q}_i^\top\mathbf{v})^2$ at $\nabla f(\mathbf{x}_0)=\mathbf{0}$ | $\lambda_i > 0 \Rightarrow$ strict min; $\lambda_i < 0 \Rightarrow$ strict max; mixed signs $\Rightarrow$ saddle |
-| **Lagrange Multipliers** | $\nabla f(\mathbf{x}^\star) = \mu\,\nabla g(\mathbf{x}^\star)$ on $g(\mathbf{x}) = c$ | Level set of $f$ is tangent to constraint surface ($\nabla g(\mathbf{x}^\star) \ne \mathbf{0}$) |
+| **多变量线性模型** | $\ell(\mathbf{w}+\boldsymbol{\epsilon}) = \ell(\mathbf{w}) + \boldsymbol{\epsilon}\cdot\nabla_{\mathbf{w}}\ell(\mathbf{w}) + o(\|\boldsymbol{\epsilon}\|)$ | 偏导数连续（$C^1$）时成立；预测权重的联合移动 |
+| **方向导数** | $D_{\mathbf{u}}\ell(\mathbf{w}) = \mathbf{u} \cdot \nabla_{\mathbf{w}}\ell(\mathbf{w})$（$\|\mathbf{u}\|_2 = 1$） | 沿射线 $\mathbf{u}$ 的瞬时斜率；界于 $[-\|\nabla\ell\|_2, +\|\nabla\ell\|_2]$ |
+| **最陡下降与等高线** | $\mathbf{u}^\star = -\nabla\ell / \|\nabla\ell\|_2$；$\mathbf{v}_{\text{tangent}} \cdot \nabla\ell = 0$ | $-\nabla\ell$ 垂直于水平集 $\{\ell = c\}$ 并指向下坡方向 |
+| **对称 Hessian $\mathbf{H}_f$** | $[\mathbf{H}_f]_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j} = \frac{\partial^2 f}{\partial x_j \partial x_i}$ | 刻画曲面曲率；对 log-sum-exp，$\mathbf{H} = \operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top$ |
+| **二阶泰勒模型** | $f(\mathbf{x}_0+\boldsymbol{\delta}) \approx f(\mathbf{x}_0) + \nabla f\cdot\boldsymbol{\delta} + \tfrac{1}{2}\boldsymbol{\delta}^\top\mathbf{H}_f\boldsymbol{\delta}$ | 局部二次碗；解释切平面的 $O(\|\boldsymbol{\delta}\|^2)$ 偏差 |
+| **二阶导数检验** | 在 $\nabla f(\mathbf{x}_0)=\mathbf{0}$ 处 $\mathbf{v}^\top\mathbf{H}\mathbf{v} = \sum_i \lambda_i (\mathbf{q}_i^\top\mathbf{v})^2$ | $\lambda_i > 0 \Rightarrow$ 严格极小；$\lambda_i < 0 \Rightarrow$ 严格极大；符号混合 $\Rightarrow$ 鞍点 |
+| **拉格朗日乘数** | 在 $g(\mathbf{x}) = c$ 上 $\nabla f(\mathbf{x}^\star) = \mu\,\nabla g(\mathbf{x}^\star)$ | $f$ 的水平集与约束曲面相切（$\nabla g(\mathbf{x}^\star) \ne \mathbf{0}$） |
 :::

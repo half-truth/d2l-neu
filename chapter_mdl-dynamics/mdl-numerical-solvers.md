@@ -528,7 +528,7 @@ $\mathrm{prox}_{\eta\mathcal L}(\mathbf x_k)$ 直接作用在损失本身上。�
 ::: {.cover}
 [Dive into Deep Learning · §38.2]{.kicker}
 
-Numerical ODE Solvers: Accuracy, Stiffness, and Optimization<br>**Euler & Runge–Kutta · local vs. global error · stability function R(z) · stiffness & A-stability · gradient descent**
+数值 ODE 求解器：精度、刚性与优化<br>**Euler 与 Runge–Kutta · 局部误差与全局误差 · 稳定性函数 R(z) · 刚性与 A-稳定性 · 梯度下降**
 :::
 :::
 

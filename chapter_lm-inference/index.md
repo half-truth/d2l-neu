@@ -1,7 +1,7 @@
 # Efficient Inference
 :label:`chap_lm_inference`
 
-The reader has a compressed model from :numref:`chap_lm_compression` and, from :numref:`sec_kv-cache` and :numref:`sec_hardware`, a bound on how fast one GPU can decode it; the plain generation loop reaches a small fraction of that bound. This chapter takes one request, or a handful, from the eager loop to the bound and then past its per-token form: the kernels that read the weights and the cache at full bandwidth, the reduction orders that make outputs reproducible, the verification trick that checks several tokens per weight read, and the cache compressions that a trained model tolerates. It ends on a laptop, where the same bound holds with a tenth of the bandwidth.
+读者已有来自 :numref:`chap_lm_compression` 的压缩模型，也从 :numref:`sec_kv-cache` 和 :numref:`sec_hardware` 得到了单 GPU 解码速度的上界；朴素生成循环只触及这个上界的一小部分。本章从一条（或几条）请求出发，从 eager 循环一路走到该上界，再越过它的按 token 形式：以满带宽读取权重与缓存的 kernel、使输出可复现的归约顺序、每次读权重顺带校验多个 token 的验证技巧，以及被训练模型容忍的缓存压缩。最后落在一台笔记本上——同样的上界，带宽只有十分之一。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 12 Efficient Inference").

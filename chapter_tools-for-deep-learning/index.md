@@ -1,32 +1,19 @@
-# Tools for Deep Learning
+# 深度学习工具
 
-A notebook that runs on a laptop may fail as soon as the model, batch, or
-context grows. The next decision is not automatically to buy the accelerator
-with the highest advertised throughput. First determine whether the workload
-fits in memory, whether computation or data movement is limiting it, and what a
-completed experiment will cost. Training and serving then impose different
-constraints: distributed training incurs accelerator-communication costs, whereas
-serving must also meet latency and throughput targets while storing persistent
-model and cache state.
+一个在笔记本电脑上能运行的程序，一旦模型、批量或上下文变大就可能失败。下一步的决策并不是自动去购买宣传吞吐量最高的加速器。首先要确定工作负载是否能装进内存、限制它的是计算还是数据搬运，以及完成一次实验要花多少钱。训练与服务随之带来不同的约束：分布式训练产生加速器间通信的开销，而服务除存储持久的模型与缓存状态之外，还必须满足延迟与吞吐量目标。
 
-This part develops these decisions from a single notebook to a deployed system.
-Use the following table to find the section relevant to your problem.
+本部分从单个 notebook 出发，把这些决策一路推进到已部署的系统。请用下表查找与你的问题相关的章节。
 
-| Task | Section | Principal question |
+| 任务 | 章节 | 核心问题 |
 | :-- | :-- | :-- |
-| Run and inspect the book locally | :numref:`sec_interactive_development` | How should code, state, and outputs be organized for reproducible iteration? |
-| Start without a local installation | :numref:`sec_hosted_notebooks` | Which hosted environment provides the required framework and accelerator? |
-| Rent compute | :numref:`sec_cloud_instances` | What is the total cost per completed run, including setup and data transfer? |
-| Choose hardware | :numref:`sec_hardware_buyers` | Does the workload fit, and will compute, memory bandwidth, or interconnect limit it? |
-| Find models, datasets, and evidence | :numref:`sec_software_ecosystem` | Which artifact, implementation, or benchmark can be reproduced and trusted? |
-| Scale training | :numref:`sec_training_systems` | How should parameters, activations, data, and communication be partitioned? |
-| Serve a model | :numref:`sec_model_serving` | How do batching, latency, throughput, and cache memory interact? |
-| Contribute to the book | :numref:`sec_developers_guide` | How are changes tested and kept consistent across four frameworks? |
-| Look up book utilities | :numref:`sec_utils` and :numref:`sec_d2l` | Where is a class or function defined and documented? |
+| 在本地运行并检视本书 | :numref:`sec_interactive_development` | 为了可复现的迭代，代码、状态与输出应如何组织？ |
+| 不装本地环境即上手 | :numref:`sec_hosted_notebooks` | 哪个托管环境提供所需的框架与加速器？ |
+| 租用算力 | :numref:`sec_cloud_instances` | 包含搭建和数据传输在内，每次完整运行的总成本是多少？ |
+| 选择硬件 | :numref:`sec_hardware_buyers` | 工作负载能否装下，瓶颈将是算力、内存带宽还是互连？ |
+| 查找模型、数据集与证据 | :numref:`sec_software_ecosystem` | 哪个制品、实现或基准是可复现且可信的？ |
+| 扩展训练 | :numref:`sec_training_systems` | 参数、激活、数据与通信应如何划分？ |
+| 部署服务模型 | :numref:`sec_model_serving` | 批处理、延迟、吞吐量与缓存内存如何相互作用？ |
+| 为本书贡献 | :numref:`sec_developers_guide` | 变更如何测试，并在四个框架间保持一致？ |
+| 查阅本书工具函数 | :numref:`sec_utils` 与 :numref:`sec_d2l` | 某个类或函数在哪里定义并有文档？ |
 
-Readers building a system can follow the table from top to bottom. Readers with
-a specific operational question can consult the corresponding section
-directly. Hardware names, prices, cloud interfaces, and library versions change
-quickly, so the linked sections date such facts and emphasize measurements that
-remain useful when the products change. The utility and `d2l` API pages are
-searchable references rather than part of the teaching sequence.
+构建系统的读者可以自上而下通读该表。带着具体运维问题的读者可以直接查阅相应章节。硬件名称、价格、云接口和库版本都变化很快，因此所链接的章节会注明这些事实的日期，并着重强调在产品更迭后仍然有用的度量结论。工具函数与 `d2l` API 两页是可检索的参考资料，不属于教学序列。

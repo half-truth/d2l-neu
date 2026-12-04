@@ -1,7 +1,7 @@
 # Hardware for Training and Inference
 :label:`chap_lm_hardware`
 
-The reader knows one GPU from :numref:`sec_hardware` and :numref:`sec_perf_model`: a roofline, a memory hierarchy, a prefill that is compute-bound and a decode that is not. A released model is trained on thousands of chips and served from racks, and the chips, the kernels that run on them, the links between them and the power they draw decide what a token costs.
+读者已经从 :numref:`sec_hardware` 和 :numref:`sec_perf_model` 认识了单个 GPU：roofline、存储层次、受算力约束的 prefill 和不受其约束的 decode。一个发布的模型在成千上万颗芯片上训练、从机架上提供服务，芯片、跑在它们上面的 kernel、它们之间的互联以及它们消耗的功率，共同决定了一个 token 的成本。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 5 Hardware for Training and Inference").

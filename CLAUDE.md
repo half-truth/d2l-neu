@@ -591,3 +591,7 @@ changes.
 > 与约定（Getting started/Rules/Source conventions/Content authoring/
 > Translation/Universities/VS Code/Environment/Current status/Maintenance）
 > 原样保留，仅重组到模板结构中。
+
+### 2026-12-03 - Agent 与 atomcode/opencode 的分工
+- **规则**：translation 等批量文本任务，agent 负责拆解任务、调度并监督 atomcode/opencode CLI 完成具体工作；atomcode/opencode 每日免费 token 用完之后，agent 自己继续工作。
+- **执行约束**：并发上限 3 个 CLI 任务；每批完成后必须独立验证（lint_source 退出 0、代码块与 `git show HEAD:<file>` 逐字节一致、残留英文扫描），CLI 常"假完成"（exit 0 但文件未动）。

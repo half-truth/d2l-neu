@@ -306,7 +306,7 @@ $a$ 个锚框的
 
 <!-- slides -->
 
-::: {.slide title="多尺度检测（Multiscale Detection）"}
+::: {.slide title="多尺度目标检测"}
 单个特征图无法检测所有尺度的物体——
 小物体在深层特征图上小到难以分辨，大物体
 又无法被浅层特征图的感受野容纳。
@@ -326,12 +326,12 @@ $a$ 个锚框的
 再用 NMS 剪枝。
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="准备"}
 @multiscale-object-detection-multiscale-anchor-boxes-1
 @multiscale-object-detection-multiscale-anchor-boxes-7
 :::
 
-::: {.slide title="特征图上的锚框（Anchors on a feature map）"}
+::: {.slide title="特征图上的锚框"}
 在特征图的每个像素上铺放 $n + m - 1$ 个
 锚框。像素位置可以反投影回图像坐标，
 因此更小的特征图意味着更少的候选中心，
@@ -340,7 +340,7 @@ $a$ 个锚框的
 @multiscale-object-detection-multiscale-anchor-boxes-2
 :::
 
-::: {.slide title="细粒度特征图上的小物体（Small objects on a fine map）"}
+::: {.slide title="细粒度特征图上的小物体"}
 $4 \times 4$ 特征图、较小的锚框尺度 → 对图像
 小区域的密集覆盖。注意大量的锚框中心：
 这种密度正是小物体所需要的。
@@ -348,14 +348,14 @@ $4 \times 4$ 特征图、较小的锚框尺度 → 对图像
 @multiscale-object-detection-multiscale-anchor-boxes-3
 :::
 
-::: {.slide title="较粗特征图上的中等物体（Medium objects on a coarser map）"}
+::: {.slide title="较粗特征图上的中等物体"}
 $2 \times 2$ 特征图、较大的锚框尺度——
 更少的锚框，每个覆盖更大的范围：
 
 @multiscale-object-detection-multiscale-anchor-boxes-4
 :::
 
-::: {.slide title="最粗特征图上的大物体（Large objects on the coarsest map）"}
+::: {.slide title="最粗特征图上的大物体"}
 $1 \times 1$ 特征图、锚框尺度 0.8——
 把整幅图像当作单个锚框，并使用若干种高宽比。
 这一层无法定位微小的细节，
@@ -364,7 +364,7 @@ $1 \times 1$ 特征图、锚框尺度 0.8——
 @multiscale-object-detection-multiscale-anchor-boxes-5
 :::
 
-::: {.slide title="回顾（Recap）"}
+::: {.slide title="回顾"}
 - 多尺度 = 在不同分辨率的若干特征图上生成锚框。
 - 每张特征图处理自己负责的大小范围；锚框
   总数随尺度数量线性增长。

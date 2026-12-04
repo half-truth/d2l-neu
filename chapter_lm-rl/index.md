@@ -1,7 +1,7 @@
 # Preference Optimization and Reinforcement Learning
 :label:`chap_lm_rl`
 
-The reader derived GRPO and DPO on a toy verifier task in Advanced and saw the KL-regularized optimum in closed form; on a real language model the reward is a second network that can be wrong, sampling takes most of every step, four copies of the model compete for one GPU, and the policy learns whatever the reward left unsaid. This chapter runs the methods the reader already knows on Qwen3-0.6B and measures the symptoms that decide which variant is usable.
+读者已经在 Advanced 部分的玩具验证器任务上推导过 GRPO 与 DPO，也见过 KL 正则下的闭式最优解；而在真实语言模型上，奖励是另一个可能出错的网络，采样占掉每一步的大部分时间，四份模型拷贝抢一块 GPU，策略会学到奖励没说出口的一切。本章把读者已知的方法跑在 Qwen3-0.6B 上，并测量那些决定哪个变体可用的症状。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 8 Preference Optimization and Reinforcement Learning").

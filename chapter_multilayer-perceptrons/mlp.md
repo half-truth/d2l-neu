@@ -180,7 +180,7 @@ $$\frac{\partial l}{\partial w^{(1)}_{ij}} = \frac{\partial l}{\partial h_j}\,\p
 
 凡 $\phi'(z_j) \approx 0$ 处，梯度流便会停滞。:numref:`fig_mdl-mlp-activations` 比较四种主要激活函数及其导数。
 
-![Four activation functions $\phi(z)$ (left) and their derivatives $\phi'(z)$ (right): ReLU and GELU (top), sigmoid and $\tanh$ (bottom).](../img/mdl-mlp-activations.svg)
+![四个激活函数 $\phi(z)$（左）及其导数 $\phi'(z)$（右）：上排为 ReLU 与 GELU，下排为 sigmoid 与 $\tanh$。](../img/mdl-mlp-activations.svg)
 :label:`fig_mdl-mlp-activations`
 
 - **ReLU 与 Leaky ReLU：** $\mathrm{ReLU}(z) = \max(z, 0)$ 在 $z > 0$ 时导数为 $1$，$z < 0$ 时为 $0$（习惯上 $z = 0$ 处取 $0$）。由于它在整个正半轴上斜率恒为 $1$，活跃的 ReLU 单元不会随 $z$ 增大而衰减梯度 :cite:`Nair.Hinton.2010,Glorot.Bordes.Bengio.2011`。但如果某单元的权重移到在*所有*训练输入上 $z < 0$，其梯度便永久消失（*死 ReLU*）；*Leaky ReLU* $\max(z, \alpha z)$（$\alpha \approx 0.01$）在 $z < 0$ 时保留小的正斜率，让死单元得以恢复。

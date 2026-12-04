@@ -1,7 +1,7 @@
 # Model Compression
 :label:`chap_lm_compression`
 
-In :numref:`sec_lm_qlora` the reader stored a frozen model in four bits so that a fine-tuning run would fit, and the model ran no faster. A served model has to be fast, its activations enter the arithmetic, and it is judged on held-out quality at a stated speed. This chapter builds, one mechanism at a time, the methods that compress a trained model for that purpose, and checks each against brute force, an exact identity, or a paired interval.
+在 :numref:`sec_lm_qlora` 中，读者把一个冻结模型存成 4 比特，好让微调跑得下——但模型并没有因此变快。被服务的模型必须快，它的激活值参与运算，评判标准是在给定速度下的留出集质量。本章一次引入一种机制，逐步搭建为此压缩已训练模型的方法，每一种都用暴力基线、精确恒等式或配对区间来校验。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 11 Model Compression").

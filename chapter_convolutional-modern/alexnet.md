@@ -288,7 +288,7 @@ $$
 
 在 $t = t_\textrm{w}$ 处，余弦项等于 1，$\eta_t = \eta_0$；衰减进行到一半时它降到 $\eta_0/2$；在 $t = T` 处到达 0。温和的预热让我们得以使用从第 1 步起就直接用会不安全的最高的学习率。这里我们以峰值学习率 `$\eta_0 = 0.03` 训练 AlexNet（:numref:`sec_blocks` 中的每个架构同样使用它能可靠训练的最高峰值学习率）。下面，`cosine_warmup` 在第 `$t$ 步计算乘法调度因子；我们把它存入 `d2l` 以便全章复用，并在 :numref:`sec_scheduler` 中系统研究学习率调度。:numref:`fig_cosine_warmup` 展示了该调度的形状。
 
-![The learning-rate schedule used throughout this chapter. A linear warmup raises the rate from 0 to its peak $\eta_0$ over the first $t_\textrm{w}$ steps, here a tenth of training. The half-cosine of :eqref:`eq_cosine_warmup` then lowers it to 0 at the final step $T$, passing $\eta_0/2$ halfway through the decay.](../img/arch-cosine-warmup.svg)
+![本章全程使用的学习率调度。前 $t_\textrm{w}$ 步（此处为训练的十分之一）线性 warmup 把学习率从 0 抬到峰值 $\eta_0$；随后 :eqref:`eq_cosine_warmup` 的半余弦在最后一步 $T$ 降到 0，衰减过半时经过 $\eta_0/2$。](../img/arch-cosine-warmup.svg)
 :label:`fig_cosine_warmup`
 
 ```{.python .input #alexnet-training-on-fashion-mnist-1}
@@ -491,7 +491,7 @@ AlexNet 与学到的图像表示<br>**端到端特征 · 数据与 GPU · ReLU �
 :::
 :::
 
-::: {.slide title="Hand-Crafted Vision Pipelines Stalled on ImageNet"}
+::: {.slide title="手工设计的视觉流水线在 ImageNet 上停滞不前"}
 [动机与历史瓶颈]{.kicker}
 
 ::: {.cols .vc}
@@ -507,7 +507,7 @@ AlexNet 与学到的图像表示<br>**端到端特征 · 数据与 GPU · ReLU �
 :::
 :::
 
-::: {.slide title="Backpropagation Discovers Oriented Edges and Color Blobs"}
+::: {.slide title="反向传播学到有向边缘与颜色斑块"}
 [学到的表示]{.kicker}
 
 仅最小化交叉熵损失，就会迫使早期的卷积层学出与生物视觉及经典小波相呼应的空间滤波器：
@@ -525,7 +525,7 @@ AlexNet 与学到的图像表示<br>**端到端特征 · 数据与 GPU · ReLU �
 :::
 :::
 
-::: {.slide title="Catalyst 1: ImageNet Scale and On-the-Fly Augmentation"}
+::: {.slide title="催化剂 1：ImageNet 规模与在线数据增强"}
 [数据与容量]{.kicker}
 
 ::: {.cols .vc}
@@ -541,7 +541,7 @@ AlexNet 与学到的图像表示<br>**端到端特征 · 数据与 GPU · ReLU �
 :::
 :::
 
-::: {.slide title="Catalyst 2: GPU Throughput and Arithmetic Budget"}
+::: {.slide title="催化剂 2：GPU 吞吐与算力预算"}
 [硬件扩展]{.kicker}
 
 ::: {.cols .vc}
@@ -557,7 +557,7 @@ AlexNet 与学到的图像表示<br>**端到端特征 · 数据与 GPU · ReLU �
 :::
 :::
 
-::: {.slide title="Comparing LeNet and AlexNet Side by Side"}
+::: {.slide title="并排对比 LeNet 与 AlexNet"}
 [宏观架构]{.kicker}
 
 AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接分类头——同时放大深度、宽度与输入分辨率：
@@ -575,7 +575,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="LeNet vs. AlexNet: Architectural Comparison"}
+::: {.slide title="LeNet 对比 AlexNet：架构比较"}
 [结构升级]{.kicker}
 
 ::: {.cols .vc}
@@ -590,7 +590,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Catalyst 3: ReLU and Dropout, with He Initialization"}
+::: {.slide title="催化剂 3：ReLU、Dropout 与 He 初始化"}
 [优化与正则化]{.kicker}
 
 ::: {.cols .vc}
@@ -606,7 +606,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Implementing AlexNet in Code"}
+::: {.slide title="用代码实现 AlexNet"}
 [模型定义]{.kicker}
 
 五个卷积层、三个重叠的最大池化层，以及两个带 dropout 正则化的稠密层：
@@ -614,7 +614,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 @alexnet-capacity-control-and-preprocessing-1
 :::
 
-::: {.slide title="Tracing Spatial Shapes Through the Encoder" layout="tall-output"}
+::: {.slide title="追踪编码器中的空间形状" layout="tall-output"}
 [形状验证]{.kicker}
 
 把一个 $(1, 1, 224, 224)$ 的哑张量送入 `layer_summary`，即可确认空间维度如何收缩、通道数如何扩张：
@@ -633,7 +633,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Layer-by-Layer Parameter and Compute Ledger"}
+::: {.slide title="逐层参数与算力清单"}
 [资源清点]{.kicker}
 
 一个卷积层把它的 $c_{\textrm{i}} c_{\textrm{o}} k^2$ 个权重在全部 $h_{\textrm{o}} w_{\textrm{o}}$ 个输出像素上复用，而稠密层的每个权重每张图像只用一次：
@@ -650,7 +650,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 | **合计** | | **$46{,}764{,}746$** | **$938.1\text{M}$** |
 :::
 
-::: {.slide title="The Stark Parameter vs. Compute Asymmetry"}
+::: {.slide title="参数与算力之间的显著不对称"}
 [系统瓶颈]{.kicker}
 
 ::: {.cols .vc}
@@ -665,7 +665,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Cosine Learning-Rate Schedule with Linear Warmup"}
+::: {.slide title="带线性预热的余弦学习率调度"}
 [优化调度]{.kicker}
 
 ::: {.cols .vc}
@@ -682,7 +682,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Cosine Learning-Rate Schedule with Linear Warmup"}
+::: {.slide title="带线性预热的余弦学习率调度"}
 [优化调度]{.kicker}
 
 ::: {.cols .vc}
@@ -699,7 +699,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Stepping the Schedule per Minibatch"}
+::: {.slide title="按小批量逐步推进调度"}
 [优化器配置]{.kicker}
 
 我们在每个小批次步之后更新 $\eta_t$（批次 128、10 个周期共 $T = 10 \times 469 = 4{,}690$ 步），峰值学习率 $\eta_0 = 0.03$：
@@ -711,7 +711,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Training AlexNet on Upsampled Fashion-MNIST"}
+::: {.slide title="在上采样的 Fashion-MNIST 上训练 AlexNet"}
 [实验证据]{.kicker}
 
 我们把 $28\times 28$ 的 Fashion-MNIST 图像上采样到 $224\times 224`，使其经得起步幅 4 的起始层与三个池化阶段，然后训练 10 个周期：
@@ -728,7 +728,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="What the First Layer Learned on Fashion-MNIST"}
+::: {.slide title="第一层在 Fashion-MNIST 上学到了什么"}
 [检查权重更新]{.kicker}
 
 用训练好的 $11\times 11` 第一层滤波器减去初始随机权重 `$\text{K0}`，可以揭示表示如何适应数据集的统计特性：
@@ -746,7 +746,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Concept Check: Receptive Fields & Memory Ledger"}
+::: {.slide title="概念检验：感受野与显存清单"}
 [概念检测]{.kicker}
 
 完成下面两道系统与架构问题：
@@ -762,7 +762,7 @@ AlexNet 保留了 LeNet 的宏观模板——卷积特征主干馈入全连接�
 :::
 :::
 
-::: {.slide title="Summary: Key Takeaways from AlexNet"}
+::: {.slide title="小结：AlexNet 的要点"}
 [小结]{.kicker}
 
 | 概念 / 组件 | 数学 / 结构形式 | 作用与系统启示 |

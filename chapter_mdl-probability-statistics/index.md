@@ -1,4 +1,4 @@
-# Probability and Statistical Learning
+# 概率与统计学习
 :label:`chap_mdl-probability-statistics`
 
 在本书正文中，我们用平方误差训练回归模型，用交叉熵训练分类器（:numref:`sec_linear_regression`、
@@ -54,11 +54,11 @@ further-reading
 ::: {.cover}
 [Dive into Deep Learning · §36]{.kicker}
 
-Probability and Statistical Learning: Foundations of Inference Under Uncertainty<br>**densities & Jacobians · exponential families · estimation & testing · MLE & ELBO · Bayesian computation · concentration & generalization**
+概率与统计学习：不确定性下的推断基础<br>**密度与 Jacobian · 指数族 · 估计与检验 · MLE 与 ELBO · 贝叶斯计算 · 集中不等式与泛化**
 :::
 :::
 
-::: {.slide title="Why Deep Learning Needs Statistical Foundations"}
+::: {.slide title="为什么深度学习需要统计基础"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -74,7 +74,7 @@ Probability and Statistical Learning: Foundations of Inference Under Uncertainty
 :::
 :::
 
-::: {.slide title="Four Pillars of Probabilistic Learning"}
+::: {.slide title="概率学习的四大支柱"}
 [Chapter Architecture]{.kicker}
 
 ::: {.cols .vc}
@@ -91,7 +91,7 @@ Probability and Statistical Learning: Foundations of Inference Under Uncertainty
 :::
 :::
 
-::: {.slide title="Roadmap: Distributions to Posteriors (§{sec_mdl-random_variables}–§{num:sec_mdl-bayesian-computation})"}
+::: {.slide title="路线图：从分布到后验（§{sec_mdl-random_variables}–§{num:sec_mdl-bayesian-computation}）"}
 [Section Guide (Part I)]{.kicker}
 
 ::: {.cols .vc}
@@ -107,7 +107,7 @@ Probability and Statistical Learning: Foundations of Inference Under Uncertainty
 :::
 :::
 
-::: {.slide title="Roadmap: Guarantees and Synthesis (§{sec_mdl-concentration-generalization}–§{num:sec_mdl-naive_bayes})"}
+::: {.slide title="路线图：从保证到综合（§{sec_mdl-concentration-generalization}–§{num:sec_mdl-naive_bayes}）"}
 [Section Guide (Part II)]{.kicker}
 
 ::: {.cols .vc}
@@ -123,7 +123,7 @@ Probability and Statistical Learning: Foundations of Inference Under Uncertainty
 :::
 :::
 
-::: {.slide title="How to Navigate Chapter §{num:chap_mdl-probability-statistics}"}
+::: {.slide title="如何阅读第 §{num:chap_mdl-probability-statistics} 章"}
 [Study Guide]{.kicker}
 
 ::: {.cols}

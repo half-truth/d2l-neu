@@ -84,7 +84,7 @@ def solve(step, f, x, T, N):
     return x
 ```
 
-## Neural ODE
+## 神经 ODE
 :label:`sec_mdl-neural-odes`
 
 Neural ODE 就是残差网络把深度变成时间后的样子。
@@ -975,11 +975,11 @@ $\tfrac{d}{dt}\log p_t=-\operatorname{tr}\mathbf J$：离散流需要行列式�
 ::: {.cover}
 [Dive into Deep Learning · §38.3]{.kicker}
 
-Neural ODEs, Adjoint Sensitivity, and Continuous Flows<br>**continuous-depth ResNets · Pontryagin adjoint ODE · Liouville trace rule · Hutchinson FFJORD**
+神经 ODE、伴随敏感度与连续流<br>**连续深度 ResNet · Pontryagin 伴随 ODE · Liouville 迹法则 · Hutchinson FFJORD**
 :::
 :::
 
-::: {.slide title="Why Discrete Normalizing Flows Hit an O(d³) Wall"}
+::: {.slide title="为什么离散标准化流撞上 O(d³) 壁垒"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -998,7 +998,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 :::
 :::
 
-::: {.slide title="Residual Networks as Forward Euler Discretizations"}
+::: {.slide title="残差网络即前向欧拉离散化"}
 [From ResNets to ODEs]{.kicker}
 
 把残差块与 ODE 的一步前向欧拉并排，可以看出 ResNet 就是一个步长 $h = 1$ 的离散化动力系统：
@@ -1018,7 +1018,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 :::
 :::
 
-::: {.slide title="The Neural ODE Limit: Four Gains and Four Catches"}
+::: {.slide title="神经 ODE 极限：四项收益与四个陷阱"}
 [The Continuous Model]{.kicker}
 
 ::: {.cols .vc}
@@ -1037,7 +1037,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 :::
 :::
 
-::: {.slide title="Catch 1: Continuous Flows on the Line Preserve Order"}
+::: {.slide title="陷阱 1：直线上的连续流保持顺序"}
 [Topological Expressivity]{.kicker}
 
 由于 Lipschitz ODE 的轨迹在时空中不能相交，一维 Neural ODE 的表达能力严格弱于一步残差块：
@@ -1055,7 +1055,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 :::
 :::
 
-::: {.slide title="Discretize-Then-Optimize: Training Through a Solver"}
+::: {.slide title="先离散后优化：穿过求解器训练"}
 [Training Setup]{.kicker}
 
 要把单位圆上的 $64$ 个点映到中心在 $(1.5, 0)$、半轴为 $(1.2, 0.4)$ 的椭圆上，我们直接穿过 $N = 10$ 步展开（$h = 0.1$）反向传播来训练一个 32 单元的 `tanh` 网络，求解器取 **Euler** 或 **RK4**：
@@ -1067,7 +1067,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 :::
 :::
 
-::: {.slide title="Catch 2: Did We Learn a Continuous Flow or a Program?"}
+::: {.slide title="陷阱 2：我们学到的是连续流还是程序？"}
 [Test-Time Refinement]{.kicker}
 
 如果用更细的步数（$N = 100$ 与 $N = 1000$，保持 $Nh = 1$）评估训练出的向量场以逼近其真实的连续时刻一流，或者检验前向–反向往返的可逆性，会发生什么？
@@ -1079,7 +1079,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 - **离散往返误差：** 先 $N$ 步前向欧拉、再 $N$ 步反向欧拉，落点偏离 $\mathbf{x}_0$ 的量级为 $O(h) = O(1/N)$（$5.5 \times 10^{-2} \to 5.5 \times 10^{-4}$）。
 :::
 
-::: {.slide title="Three Paradigms for Training Continuous Vector Fields"}
+::: {.slide title="训练连续向量场的三种范式"}
 [Computational Trade-Offs]{.kicker}
 
 ::: {.cols .vc}
@@ -1095,7 +1095,7 @@ $$\log p_{\text{out}}(\mathbf{g}(\mathbf{x})) = \log p_{\text{in}}(\mathbf{x}) -
 :::
 :::
 
-::: {.slide title="Continuous Backpropagation: The Adjoint State a(t)"}
+::: {.slide title="连续反向传播：伴随状态 a(t)"}
 [The Adjoint Method]{.kicker}
 
 在离散网络中，反向模式自动微分把敏感度 $\mathbf{a}_l = \frac{\partial\mathcal{L}}{\partial\mathbf{x}_l}$ 从第 $l+1$ 层向后传到第 $l$ 层。在连续时间里，我们在每个时刻 $t \in [0, T]$ 追踪**伴随状态**：
@@ -1107,7 +1107,7 @@ $$\mathbf{a}(t) = \frac{\partial\mathcal{L}}{\partial\mathbf{x}(t)} \in \mathbb{
   - **伴随视角：** 时刻 $t$ 的状态扰动 $\delta x(t)$ 被剩余的流 $e^{\theta(T-t)}$ 放大到时刻 $T$，故 $a(t) = e^{\theta(T-t)}x(T)$，它满足反向 ODE $\dot{a}(t) = -\theta a(t)$。
 :::
 
-::: {.slide title="Scalar Adjoint Geometry: Constant Product a(t)x(t)"}
+::: {.slide title="标量伴随几何：乘积 a(t)x(t) 恒定"}
 [Adjoint Geometry]{.kicker}
 
 参数扰动 $\delta\theta$ 在时刻 $t$ 把速度改变 $\frac{\partial f}{\partial\theta}\delta\theta = x(t)\delta\theta$，而伴随量 $a(t)$ 把这个扰动换算成它对 $\mathcal{L}$ 的最终影响：
@@ -1126,7 +1126,7 @@ $$\mathbf{a}(t) = \frac{\partial\mathcal{L}}{\partial\mathbf{x}(t)} \in \mathbb{
 :::
 :::
 
-::: {.slide title="Pontryagin's Continuous Adjoint Equations"}
+::: {.slide title="Pontryagin 连续伴随方程"}
 [General Theorem]{.kicker}
 
 ::: {.cols .vc}
@@ -1144,7 +1144,7 @@ $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\rig
 :::
 :::
 
-::: {.slide title="Variational Proof of the Continuous Adjoint Equations"}
+::: {.slide title="连续伴随方程的变分证明"}
 [Derivation]{.kicker}
 
 反向伴随 ODE 中为什么会出现负号和转置雅可比 $-(\frac{\partial\mathbf{f}}{\partial\mathbf{x}})^\top$？
@@ -1156,7 +1156,7 @@ $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\rig
 3. **从 $0$ 到 $T$ 积分：** 用 $\delta\mathbf{x}(0) = \mathbf{0}$ 与 $\mathbf{a}(T)^\top\delta\mathbf{x}(T) = \delta\mathcal{L}$ 得 $\delta\mathcal{L} = \left(\int_0^T \mathbf{a}(t)^\top\frac{\partial\mathbf{f}}{\partial\boldsymbol{\theta}}\,dt\right)\delta\boldsymbol{\theta}$。
 :::
 
-::: {.slide title="Discretize-Then-Optimize vs. Optimize-Then-Discretize"}
+::: {.slide title="先离散后优化与先优化后离散"}
 [Discrete vs. Continuous Adjoint]{.kicker}
 
 ::: {.cols .vc}
@@ -1171,7 +1171,7 @@ $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\rig
 :::
 :::
 
-::: {.slide title="Measuring Discrete vs. Continuous Adjoints in 2D"}
+::: {.slide title="在二维中测量离散与连续伴随"}
 [Numerical Verification]{.kicker}
 
 对平面螺旋 $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$，取损失 $\mathcal{L} = \frac{1}{2}\|\mathbf{x}(T)\|^2$（$T = 2$），连续伴随积分为 $\frac{\partial\mathcal{L}}{\partial\mathbf{A}} = \int_0^T \mathbf{a}(t)\mathbf{x}(t)^\top\,dt$：
@@ -1179,7 +1179,7 @@ $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\rig
 @!mdl-neural-odes-backpropagation-as-the-discrete-adjoint-1
 :::
 
-::: {.slide title="Catch 3: Backward Integration Amplifies Drift by e^(λT)"}
+::: {.slide title="陷阱 3：反向积分将漂移放大 e^(λT)"}
 [Memory vs. Numerical Drift]{.kicker}
 
 反向伴随传播中评估雅可比 $\mathbf{J}(\mathbf{x}(t))$ 需要前向状态 $\mathbf{x}(t)$。如果丢弃前向记录带，以 $O(1)$ 内存从 $\mathbf{x}(T)$ 反向重新积分 $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, t)$，会出什么问题？
@@ -1194,7 +1194,7 @@ $$\dot{\mathbf{a}}(t) = -\left(\frac{\partial\mathbf{f}}{\partial\mathbf{x}}\rig
 :::
 :::
 
-::: {.slide title="Liouville's Equation: Instantaneous Change of Variables"}
+::: {.slide title="Liouville 方程：瞬时变量变换"}
 [Continuous Normalizing Flows]{.kicker}
 
 ::: {.cols .vc}
@@ -1212,7 +1212,7 @@ $$\frac{d}{dt}\log p_t(\mathbf{x}(t)) = -\operatorname{tr}\!\left(\frac{\partial
 :::
 :::
 
-::: {.slide title="Divergence as Volume Contraction and Density Change"}
+::: {.slide title="散度即体积收缩与密度变化"}
 [Geometric Intuition]{.kicker}
 
 把 $-\operatorname{tr}(\mathbf{J})$ 从 $0$ 到 $T$ 积分，就把 $O(d^3)$ 的逐层对数行列式之和换成了一个路径积分：
@@ -1224,7 +1224,7 @@ $$\log p_T(\mathbf{x}(T)) = \log p_0(\mathbf{x}(0)) - \int_0^T \operatorname{tr}
 - **线性特例（Jacobi 公式）：** 对 $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x}$，$\det(e^{\mathbf{A}t}) = e^{t\operatorname{tr}\mathbf{A}}$。在收缩螺旋上（$\operatorname{tr}\mathbf{A} = -0.5 - 0.5 = -1$），圆盘面积在 $t = 1.2$ 时缩为 $e^{-1.2} \approx 0.30$ 倍，而每条轨迹上的密度升至 $e^{+1.2} \approx 3.32$ 倍。
 :::
 
-::: {.slide title="Verifying the Trace Integral Along a Nonlinear Flow"}
+::: {.slide title="沿非线性流验证迹积分"}
 [Numerical Verification]{.kicker}
 
 对非线性 8 单元 `tanh` 向量场 $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{b}_1)$，散度 $\operatorname{tr}\mathbf{J}(\mathbf{x})$ 沿轨迹连续变化，但其 RK4 时间积分与有限差分对数行列式 $\log|\det D\Phi_1(\mathbf{x}_0)|$ 在 8 位数字上一致：
@@ -1232,7 +1232,7 @@ $$\log p_T(\mathbf{x}(T)) = \log p_0(\mathbf{x}(0)) - \int_0^T \operatorname{tr}
 @!mdl-neural-odes-checking-the-trace-integral-1
 :::
 
-::: {.slide title="Hutchinson's Trace Estimator and FFJORD"}
+::: {.slide title="Hutchinson 迹估计器与 FFJORD"}
 [Stochastic Trace Estimation]{.kicker}
 
 ::: {.cols .vc}
@@ -1250,7 +1250,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 :::
 :::
 
-::: {.slide title="Benchmarking Rademacher vs. Gaussian Probes in d = 50"}
+::: {.slide title="在 d = 50 时对比 Rademacher 与高斯探针"}
 [Estimator Variance]{.kicker}
 
 在 $d = 50$ 维的 $\mathbf{f}(\mathbf{x}) = \mathbf{W}_2\tanh(\mathbf{W}_1\mathbf{x} + \mathbf{b}_1) - \mathbf{x}$ 上，$-\mathbf{x}$ 拉力给每个对角元素 $J_{ii}$ 贡献 $-1$（$\operatorname{tr}\mathbf{J} \approx -50$）。由于对 Rademacher 探测 $\boldsymbol{\epsilon}^\top\boldsymbol{\epsilon} = d = 50$ 是确定性的，它们避开了高斯探测 $2\sum_i J_{ii}^2 \approx 100$ 的对角方差惩罚：
@@ -1258,7 +1258,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 @!mdl-neural-odes-the-hutchinson-trace-estimator-2
 :::
 
-::: {.slide title="Catch 4: Held Probes vs. Fresh Probes on a Path"}
+::: {.slide title="陷阱 4：路径上固定探针与新探针"}
 [FFJORD Design Trade-Off]{.kicker}
 
 跨 $N$ 个求解器步积分 $\int_0^T \boldsymbol{\epsilon}^\top\mathbf{J}(\mathbf{x}(t))\boldsymbol{\epsilon}\,dt$ 时，应该整条轨迹固定一个探测 $\boldsymbol{\epsilon}$，还是每步新抽一个 $\boldsymbol{\epsilon}_n$？
@@ -1269,7 +1269,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 - **固定探测（FFJORD 标准）：** 固定 $\boldsymbol{\epsilon}$ 使扩充后的 ODE 对 RK45 和伴随反向传播保持确定且光滑，而小批量 SGD 在样本与迭代间平均掉 $O(1)$ 的探测方差。
 :::
 
-::: {.slide title="Invertible Residual Blocks vs. Continuous Flows"}
+::: {.slide title="可逆残差块与连续流"}
 [Discrete Contraction Series]{.kicker}
 
 如果保留离散残差步 $F(\mathbf{x}) = \mathbf{x} + \mathbf{g}(\mathbf{x})$ 而不取 $h \to 0$ 的连续极限呢？
@@ -1280,7 +1280,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 - **为什么连续流赢：** 离散可逆 ResNet 必须约束 $\|\mathbf{J}_{\mathbf{g}}\|_2 < 1$，且每层要付 $K$ 次串行 VJP 来截断幂级数；而连续归一化流**只需要 $k = 1$ 的线性迹项** $h\operatorname{tr}(\mathbf{J})$，没有任何 Lipschitz 上限。
 :::
 
-::: {.slide title="Running-Cost Adjoints and Kinetic Energy Regularization"}
+::: {.slide title="运行代价伴随与动能正则化"}
 [Extending the Adjoint ODE]{.kicker}
 
 实践中，连续归一化流常在终端损失 $\ell_T(\mathbf{x}(T))$ 之外加一个运行积分惩罚 $\mathcal{L} = \ell_T(\mathbf{x}(T)) + \int_0^T \ell(\mathbf{x}(t), \boldsymbol{\theta}, t)\,dt$，以鼓励笔直、非刚性的轨迹：
@@ -1290,7 +1290,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 - **动能与雅可比 Frobenius 正则（RNODE）：** 惩罚 $\ell(\mathbf{x}, \boldsymbol{\theta}, t) = \|\mathbf{f}(\mathbf{x}, \boldsymbol{\theta}, t)\|^2 + \lambda\|\mathbf{J}(\mathbf{x}, t)\|_F^2$ 能避免弯曲、刚性的轨迹，并把自适应求解器的评估次数降低数个数量级。
 :::
 
-::: {.slide title="Concept Check: Expressivity, Adjoints, and Densities"}
+::: {.slide title="概念检查：表达能力、伴随与密度"}
 [Concept Check]{.kicker}
 
 检验你对 Neural ODE 与连续归一化流的掌握：
@@ -1308,7 +1308,7 @@ $$\mathbb{E}\!\left[\boldsymbol{\epsilon}^\top \mathbf{J} \boldsymbol{\epsilon}\
 :::
 :::
 
-::: {.slide title="Summary: Neural ODEs, Adjoints, and Continuous Flows"}
+::: {.slide title="小结：神经 ODE、伴随与连续流"}
 [Key Takeaways]{.kicker}
 
 | 组件 | 连续方程 | 计算代价与实践权衡 |

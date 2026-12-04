@@ -455,7 +455,7 @@ d2l.train_ranking(net, train_iter, test_iter, loss, trainer,
 
 <!-- slides -->
 
-::: {.slide title="Sequential Recommendation with Caser"}
+::: {.slide title="基于 Caser 的序列推荐"}
 矩阵分解把用户历史当作一个*袋*——顺序无关紧要。但会话揭示了
 袋会遗漏的短期意图：刚看完两部科幻电影的人很可能想看第三部，
 而不论其全时期的平均偏好如何。
@@ -474,44 +474,44 @@ $$\mathcal{L}_{BPR} = -\sum_{(u,i,j)}
 \log \sigma(\hat y_{uit} - \hat y_{ujt}).$$
 :::
 
-::: {.slide title="Two filter shapes summarize complementary patterns"}
+::: {.slide title="两种卷积核形状概括互补的模式"}
 作用于最近物品矩阵的两个并行 CNN 分支——水平滤波器扫描
 多物品序列，垂直滤波器混合物品嵌入：
 
 @seqrec-model-architectures
 :::
 
-::: {.slide title="Caser joins recent and long-term representations"}
+::: {.slide title="Caser 融合近期与长期表示"}
 嵌入表 + 并行卷积分支 + 每用户 MF 分量 → 最终得分：
 
 @seqrec-model-implementation
 :::
 
-::: {.slide title="Chronological windows define the next-item task"}
+::: {.slide title="按时间顺序的窗口定义下一项任务"}
 每个样本：(用户, 最近 $L$ 个物品, 目标物品, 负样本目标)，来自每个用户的滑动窗口：
 
 @seqrec-sequential-dataset-with-negative-sampling
 :::
 
-::: {.slide title="Each training window excludes future events"}
+::: {.slide title="每个训练窗口都排除未来事件"}
 保留每个用户最近一次交互。一行 `(user, history, pos, neg)` 提供身份与上下文：
 
 @seqrec-load-the-movielens-100k-dataset
 :::
 
-::: {.slide title="Pairwise loss trains next-item scores"}
+::: {.slide title="成对损失训练下一项打分"}
 与 NeuMF 相同的优化器和 BPR 损失；代价高昂的部分是为每个用户对众多候选物品排序：
 
 @-seqrec-train-the-model
 :::
 
-::: {.slide title="Pairwise loss trains next-item scores (cont.)"}
+::: {.slide title="成对损失训练下一项打分（续）"}
 逐轮次的训练损失与排序指标：
 
 @!seqrec-train-the-model
 :::
 
-::: {.slide title="Order supplies evidence absent from an interaction matrix"}
+::: {.slide title="顺序提供交互矩阵中缺失的证据"}
 - 序列感知推荐器使用最近交互的*顺序*，而不仅仅是频率。
 - Caser：对最近 $L$ 个物品做 CNN + 每用户 MF 分量 + BPR 损失。
 - 现代后继者：SASRec（自注意力）、BERT4Rec（BERT 式的

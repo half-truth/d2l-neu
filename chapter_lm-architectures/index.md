@@ -1,7 +1,7 @@
 # Advanced Architectures
 :label:`chap_lm_architectures`
 
-The reader has the transformer of Advanced (RoPE, GQA, RMSNorm, SwiGLU, a mixture of experts, sliding windows and sinks, DeltaNet and hybrid stacks) and a configuration file from :numref:`sec_lm_hf_models` with fields that match none of it: a latent rank, an indexer that keeps 512 of a million keys, a layer type called `linear_attention`, an `hc_mult` of 4, an embedding table with 384 million rows. This chapter teaches those fields, one design axis per section, and for each change asks what it saves, what it costs, and which training and serving setup makes the trade worthwhile.
+读者已经掌握了 Advanced 部分的 transformer（RoPE、GQA、RMSNorm、SwiGLU、混合专家、滑动窗口与 sink、DeltaNet 以及混合堆叠），也拿到了来自 :numref:`sec_lm_hf_models` 的配置文件，其中的字段与上述都不对应：一个隐秩、一个从百万键中只保留 512 个的索引器、一种叫 `linear_attention` 的层类型、取值为 4 的 `hc_mult`、一张 3.84 亿行的嵌入表。本章逐一讲解这些字段，每节一个设计维度；对每一处改动，都追问它省了什么、花了什么，以及什么样的训练与服务配置才让这笔交换划算。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 14 Advanced Architectures").

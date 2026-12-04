@@ -269,11 +269,11 @@ print(jax.grad(f_graph)(jnp.array([1., 1., -2., 1.])))  # one backward pass
 
 到目前为止，我们的图中每个节点都是标量，我们可以在信封背面数乘法次数。在真实神经网络中，每一层将向量映射到向量，因此边导数变成矩阵，这些矩阵相乘的顺序比标量乘法的顺序重要得多。我们将在 :numref:`sec_mdl-matrix-calculus` 中迈出这一步。
 
-## Summary
+## 小结
 
 在计算图上，输出对输入的全导数等于所有有向路径上局部边导数乘积之和。节点的伴随，即输出对该节点的全导数，收集了从该节点出发的每条路径。按其第一条出边对路径分组，产生一个递归，从输出向后运行即可在单次通道中计算每个伴随。这种反向累积就是反向传播。向前传播一个输入只计算该输入的导数，这就是为什么对标量损失相对于许多参数求导总是使用反向模式。
 
-## Exercises
+## 练习
 
 1. [code] **两个 tanh 单元的反向通道。** 一个具有一个输入 $x$、两个隐藏单元和一个输出的网络，对目标 $t$ 计算
 
@@ -295,7 +295,7 @@ print(jax.grad(f_graph)(jnp.array([1., 1., -2., 1.])))  # one backward pass
    1. 为什么 `float32` 估计对于最小的 $h$ 值会变为精确的零？
    :exlabel:`ex_mdl-multivariable-calculus-gradient-check`
 
-[Discussions](https://d2l.discourse.group/t/36877)
+[讨论](https://d2l.discourse.group/t/36877)
 
 <!-- slides -->
 
@@ -303,18 +303,18 @@ print(jax.grad(f_graph)(jnp.array([1., 1., -2., 1.])))  # one backward pass
 ::: {.cover}
 [Dive into Deep Learning · §34.3]{.kicker}
 
-The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total derivatives · sum over paths · forward mode · adjoints & backpropagation**
+计算图上的链式法则<br>**依赖 DAG · 边导数与全导数 · 路径求和 · 前向模式 · 伴随与反向传播**
 :::
 :::
 
-::: {.slide title="Why One Backward Pass Replaces a Million Perturbations"}
+::: {.slide title="为什么一次反向传播可替代百万次扰动"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Perturbation Bottleneck:** Nudging $N = 10^8$ parameters one by one requires $10^8$ separate forward passes.
-- **Shared Downstream Sub-Paths:** Every early parameter's effect travels through the exact same upper layers to reach the scalar loss $f$.
-- **Backpropagation as Path Factoring:** Grouping the path-sum chain rule from $f$ backward reuses every downstream derivative across all inputs.
+- **扰动瓶颈：** 逐个拨动 $N = 10^8$ 个参数需要 $10^8$ 次独立的前向传播。
+- **共享的下游子路径：** 每个靠前参数的影响都经由完全相同的上层传播到达标量损失 $f$。
+- **作为路径因式分解的反向传播：** 把路径求和链式法则从 $f$ 向后分组，可对所有输入复用每个下游导数。
 :::
 
 ::: {.col .fig .big}
@@ -323,15 +323,15 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Representing a Function as a Computation Graph"}
+::: {.slide title="用计算图表示函数"}
 [Directed Acyclic Graphs]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Concrete 4-input integer benchmark:** Four inputs $(w, x, y, z)$ pass through Layer 1 nodes $a = (w + x + y + z)^2$ and $b = (w + x - y - z)^2$, then Layer 2 nodes $u = (a + b)^2$ and $v = (a - b)^2$, to produce scalar output:
+- **具体的 4 输入整数基准：** 四个输入 $(w, x, y, z)$ 经过第 1 层节点 $a = (w + x + y + z)^2$ 与 $b = (w + x - y - z)^2$，再经过第 2 层节点 $u = (a + b)^2$ 与 $v = (a - b)^2$，产生标量输出：
   $$f(u, v) = (u + v)^2$$
-- **Nodes and directed edges:** Each node stores one intermediate variable, and a directed edge $n \to c$ indicates that node $c$'s defining formula directly takes $n$ as an argument.
-- **Exact integer arithmetic:** Squaring keeps all node values and derivatives exact integers so we can verify every step without floating-point rounding.
+- **节点与有向边：** 每个节点存储一个中间变量，有向边 $n \to c$ 表示节点 $c$ 的定义公式直接以 $n$ 作为参数。
+- **精确整数运算：** 平方运算使所有节点值与导数保持精确整数，因此我们可以在无浮点舍入的情况下验证每一步。
 :::
 
 ::: {.col .fig}
@@ -340,7 +340,7 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Propagating a Perturbation Across Parallel Branches"}
+::: {.slide title="扰动在并行分支间的传播"}
 [Multivariable Chain Rule]{.kicker}
 
 ::: {.cols .vc}
@@ -356,7 +356,7 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Edge Derivatives (∂) vs. Total Derivatives (d)"}
+::: {.slide title="边导数（∂）与全导数（d）"}
 [Notation & Semantics]{.kicker}
 
 ::: {.cols .vc}
@@ -371,7 +371,7 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="The General Chain Rule as a Sum Over Paths"}
+::: {.slide title="一般链式法则：沿路径求和"}
 [Path-Sum Formula]{.kicker}
 
 ::: {.cols .vc}
@@ -386,16 +386,16 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Skip Connections and Multi-Path Interference"}
+::: {.slide title="跳跃连接与多路径干涉"}
 [Worked Example]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **A 5-node DAG with a skip edge:** Let $p = x + y$, $q = x - y$, $r = p^2$, $s = q^2$, and $f(r, p, s) = r + p + s$.
-- **Three paths from $y$ to $f$:** Path $y \to p \to r \to f$ contributes $1 \cdot 2p \cdot 1 = 2p$, the skip edge $y \to p \to f$ contributes $1 \cdot 1 = 1$, and path $y \to q \to s \to f$ contributes $1 \cdot 2q \cdot (-1) = -2q$:
+- **带跳接边的 5 节点 DAG：** 设 $p = x + y$、$q = x - y$、$r = p^2$、$s = q^2$，且 $f(r, p, s) = r + p + s$。
+- **从 $y$ 到 $f$ 的三条路径：** 路径 $y \to p \to r \to f$ 贡献 $1 \cdot 2p \cdot 1 = 2p$，跳接边 $y \to p \to f$ 贡献 $1 \cdot 1 = 1$，路径 $y \to q \to s \to f$ 贡献 $1 \cdot 2q \cdot (-1) = -2q$：
   $$\frac{\mathrm{d}f}{\mathrm{d}y} = 2p + 1 - 2q = 1 + 4y$$
-- **At $(x, y) = (1, 2)$ ($p = 3, q = -1$):** The three paths contribute $6 + 1 + 2 = 9 = 1 + 4(2)$.
-- **Edge vs. total at node $p$:** The direct skip edge has $\frac{\partial f}{\partial p} = 1$ (holding $r$ fixed), whereas the total derivative is $\frac{\mathrm{d}f}{\mathrm{d}p} = 2p + 1 = 7$.
+- **在 $(x, y) = (1, 2)$ 处（$p = 3, q = -1$）：** 三条路径共贡献 $6 + 1 + 2 = 9 = 1 + 4(2)$。
+- **节点 $p$ 处的边导数与全导数：** 直接的跳接边给出 $\frac{\partial f}{\partial p} = 1$（固定 $r$），而全导数为 $\frac{\mathrm{d}f}{\mathrm{d}p} = 2p + 1 = 7$。
 :::
 
 ::: {.col .fig}
@@ -404,12 +404,12 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Architectural Lesson: ResNets and Gates Shape Paths"}
+::: {.slide title="架构启示：ResNet 与门控塑造路径"}
 [Deep Learning Connection]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Residual Stack ($x_{l+1} = x_l + g_l(x_l)$):** Each block branches into an identity skip edge (slope $1$) and a residual branch (slope $g_l'$), yielding $\frac{\mathrm{d}x_m}{\mathrm{d}x_0} = \prod_{l=0}^{m-1}(1 + g_l'(x_l))$.
+- **残差堆叠（$x_{l+1} = x_l + g_l(x_l)$）：** 每个块分出一条恒等跳接边（斜率 $1$）与一个残差分支（斜率 $g_l'$），得到 $\frac{\mathrm{d}x_m}{\mathrm{d}x_0} = \prod_{l=0}^{m-1}(1 + g_l'(x_l))$。
 - **Path Ensemble ($2^m$ Paths):** Expanding the product gives $\binom{m}{k}$ paths passing through $k$ nonlinear blocks and skipping $m - k$ blocks with unit slope (Veit et al., 2016).
 :::
 
@@ -419,12 +419,12 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Forward Pass and Local Edge Derivatives"}
+::: {.slide title="前向传播与局部边导数"}
 [Hand Trace: Step 1]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
-- **Forward Values at $(1, 1, -2, 1)$:** Layer 1 gives $a = 1^2 = 1$ and $b = 3^2 = 9$; Layer 2 gives $u = 10^2 = 100$ and $v = (-8)^2 = 64$; output is $f = 164^2 = 26{,}896$.
+- **在 $(1, 1, -2, 1)$ 处的前向值：** 第 1 层给出 $a = 1^2 = 1$ 与 $b = 3^2 = 9$；第 2 层给出 $u = 10^2 = 100$ 与 $v = (-8)^2 = 64$；输出为 $f = 164^2 = 26{,}896$。
 - **All 14 Edge Slopes Known Immediately:** Local partials ($\partial a/\partial w = 2$, $\partial b/\partial w = 6$, $\partial u/\partial a = 20$, $\partial v/\partial a = -16$, $\partial f/\partial u = 328$) depend only on each node and its immediate parents.
 :::
 
@@ -434,7 +434,7 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Forward Mode: Factoring Paths from One Input Outward"}
+::: {.slide title="前向模式：从一个输入向外分解路径"}
 [Forward Accumulation]{.kicker}
 
 ::: {.cols .vc}
@@ -449,25 +449,25 @@ The Chain Rule on Computational Graphs<br>**dependency DAGs · edge vs. total de
 :::
 :::
 
-::: {.slide title="Executing Forward Mode in Plain Python"}
+::: {.slide title="用纯 Python 执行前向模式"}
 [Code Verification]{.kicker}
 
-Running the forward pass and pushing the sensitivity to $w$ forward in Python confirms $\mathrm{d}f/\mathrm{d}w = 73472$ at a cost of $6$ multiplications for that single input:
+在 Python 中跑一遍前向传播、把对 $w$ 的敏感度向前推进，确认 $\mathrm{d}f/\mathrm{d}w = 73472$，对这单个输入只花 $6$ 次乘法：
 
 @-multivariable-calculus-the-backpropagation-algorithm-1
 :::
 
-::: {.slide title="Executing Forward Mode in Plain Python (cont.)"}
+::: {.slide title="用纯 Python 执行前向模式（续）"}
 [Code Verification]{.kicker}
 
 @!multivariable-calculus-the-backpropagation-algorithm-1
 
 ::: {.d2l-note .warn}
-Computing the full gradient over all $4$ inputs by forward mode requires $4 \times 6 = 24$ multiplications ($N$ separate forward sweeps for $N$ inputs).
+用前向模式算出全部 $4$ 个输入上的完整梯度需要 $4 \times 6 = 24$ 次乘法（$N$ 个输入要 $N$ 次独立的前向扫描）。
 :::
 :::
 
-::: {.slide title="Adjoints and Reverse-Mode Path Factoring"}
+::: {.slide title="伴随与反向模式的路径分解"}
 [Backward Accumulation]{.kicker}
 
 ::: {.cols .vc}
@@ -484,7 +484,7 @@ Computing the full gradient over all $4$ inputs by forward mode requires $4 \tim
 :::
 :::
 
-::: {.slide title="Tracing the Backward Sweep Across All Nodes"}
+::: {.slide title="追踪遍历所有节点的反向扫描"}
 [Hand Trace: Step 2]{.kicker}
 
 ::: {.cols .vc}
@@ -499,31 +499,31 @@ Computing the full gradient over all $4$ inputs by forward mode requires $4 \tim
 :::
 :::
 
-::: {.slide title="Executing the Backward Sweep in Plain Python"}
+::: {.slide title="用纯 Python 执行反向扫描"}
 [Code Verification]{.kicker}
 
-Because $\bar{a} = 1312$ and $\bar{b} = 11808$ already summarize the entire upper graph, each additional input costs only $2$ multiplications at the bottom layer:
+由于 $\bar{a} = 1312$ 与 $\bar{b} = 11808$ 已经汇总了整个上层图，底部每增加一个输入只需 $2$ 次乘法：
 
 @multivariable-calculus-the-backpropagation-algorithm-2
 
 ::: {.d2l-note}
-Symmetry check: $w$ and $x$ enter $a$ and $b$ only through $w + x$, so $\bar{w} = \bar{x} = 73472$; similarly $y$ and $z$ enter only through $y + z$ with a minus sign in $b$, so $\bar{y} = \bar{z} = -68224$.
+对称性检查：$w$ 和 $x$ 只经 $w + x$ 进入 $a$ 和 $b$，故 $\bar{w} = \bar{x} = 73472$；同理 $y$ 和 $z$ 只经 $y + z$ 进入，且在 $b$ 中带负号，故 $\bar{y} = \bar{z} = -68224$。
 :::
 :::
 
-::: {.slide title="Verifying Hand Adjoints Against Framework Autograd"}
+::: {.slide title="用手算伴随与框架自动求导对拍"}
 [Framework Execution]{.kicker}
 
-Every modern automatic differentiation engine executes this exact two-phase algorithm—recording values during the forward pass and accumulating adjoints during `backward()`:
+每个现代自动微分引擎执行的正是这一两阶段算法——前向传播期间记录数值，`backward()` 期间累积伴随值：
 
 @multivariable-calculus-the-backpropagation-algorithm-3
 
 ::: {.d2l-note}
-The framework returns `[73472., 73472., -68224., -68224.]`, matching our hand calculation bit-for-bit because every integer intermediate is below $2^{24} \approx 1.68 \times 10^7$, the exact integer limit of IEEE 754 `float32`.
+框架返回 `[73472., 73472., -68224., -68224.]`，与我们手算逐位一致——因为每个整数中间量都不超过 $2^{24} \approx 1.68 \times 10^7$，这正是 IEEE 754 `float32` 的精确整数上限。
 :::
 :::
 
-::: {.slide title="Practical Pitfall: Gradient Checks in Float32"}
+::: {.slide title="实践陷阱：Float32 下的梯度检查"}
 [Numerical Verification]{.kicker}
 
 ::: {.cols .vc}
@@ -538,33 +538,33 @@ The framework returns `[73472., 73472., -68224., -68224.]`, matching our hand ca
 :::
 :::
 
-::: {.slide title="Concept Check: Chain Rule on Computation Graphs"}
+::: {.slide title="概念检查：计算图上的链式法则"}
 [Review & Practice]{.kicker}
 
-Work out these three questions on computation graphs and adjoints:
+请就计算图与伴随值完成以下三道练习：
 
-1. **Edge vs. total derivative:** In the graph $p = x + y$, $r = p^2$, $f = r + 3p$, what are the edge derivative $\frac{\partial f}{\partial p}$ and the total derivative (adjoint) $\bar{p} = \frac{\mathrm{d}f}{\mathrm{d}p}$ at $p = 4$?
-2. **Shared intermediate adjoint:** In a network with two hidden units $h_1, h_2$, prediction $f = v_1 h_1 + v_2 h_2$, and loss $\ell = \tfrac{1}{2}(f - t)^2$, which adjoint is computed once and reused by every weight in the network?
-3. **Symmetry Pitfall (Weight Initialization):** If two hidden units $h_1 = \tanh(w_1 x + b_1)$ and $h_2 = \tanh(w_2 x + b_2)$ are initialized identically ($w_1 = w_2$, $b_1 = b_2$, $v_1 = v_2$), what happens to their adjoints $\bar{w}_1, \bar{w}_2$ during backpropagation?
+1. **边导数与全导数：** 在图 $p = x + y$、$r = p^2$、$f = r + 3p$ 中，边导数 $\frac{\partial f}{\partial p}$ 与全导数（伴随值）$\bar{p} = \frac{\mathrm{d}f}{\mathrm{d}p}$ 在 $p = 4$ 处各是多少？
+2. **共享中间伴随值：** 在一个有两个隐藏单元 $h_1, h_2$、预测 $f = v_1 h_1 + v_2 h_2$、损失 $\ell = \tfrac{1}{2}(f - t)^2$ 的网络中，哪个伴随值只计算一次并被网络中的每个权重复用？
+3. **对称性陷阱（权重初始化）：** 若两个隐藏单元 $h_1 = \tanh(w_1 x + b_1)$ 与 $h_2 = \tanh(w_2 x + b_2)$ 被完全相同地初始化（$w_1 = w_2$、$b_1 = b_2$、$v_1 = v_2$），反向传播时它们的伴随值 $\bar{w}_1, \bar{w}_2$ 会怎样？
 
 ::: {.d2l-note .fragment .fade-up}
-**Answers:**
+**答案：**
 
-1. The direct edge derivative holding $r$ fixed is $\frac{\partial f}{\partial p} = 3$. The total derivative sums both paths out of $p$: $\bar{p} = \frac{\partial f}{\partial r}\frac{\partial r}{\partial p} + \frac{\partial f}{\partial p} = 1(2p) + 3 = 2(4) + 3 = 11$.
-2. Every parameter path to $\ell$ passes through $f$, so the prediction adjoint $\bar{f} = \frac{\mathrm{d}\ell}{\mathrm{d}f} = f - t$ is computed once and shared by all parameters.
-3. Because the two paths are symmetric, $\bar{h}_1 = \bar{h}_2$, $\bar{w}_1 = \bar{w}_2$, and $\bar{b}_1 = \bar{b}_2$ at every step, so gradient descent updates both units identically forever. Hidden units must be initialized with random asymmetry.
+1. 固定 $r$ 时的直接边导数为 $\frac{\partial f}{\partial p} = 3$。全导数要汇总从 $p$ 出发的两条路径：$\bar{p} = \frac{\partial f}{\partial r}\frac{\partial r}{\partial p} + \frac{\partial f}{\partial p} = 1(2p) + 3 = 2(4) + 3 = 11$。
+2. 到 $\ell$ 的每条参数路径都经过 $f$，因此预测的伴随值 $\bar{f} = \frac{\mathrm{d}\ell}{\mathrm{d}f} = f - t$ 只计算一次，并被所有参数共享。
+3. 由于两条路径对称，每一步都有 $\bar{h}_1 = \bar{h}_2$、$\bar{w}_1 = \bar{w}_2$、$\bar{b}_1 = \bar{b}_2$，于是梯度下降永远对两个单元做完全相同的更新。隐藏单元必须以随机的非对称方式初始化。
 :::
 :::
 
-::: {.slide title="Summary: Computation Graphs & Backpropagation"}
+::: {.slide title="小结：计算图与反向传播"}
 [Key Takeaways]{.kicker}
 
-| Concept / Method | Mathematical Formula | Computational & Architectural Role |
+| 概念 / 方法 | 数学公式 | 计算与架构上的作用 |
 | :--- | :--- | :--- |
-| **Edge Derivative ($\partial$)** | $\frac{\partial c}{\partial n}$ (other direct parents of $c$ fixed) | Local sensitivity of a single elementary operation |
-| **Total Derivative ($\mathrm{d}$ / $\bar{n}$)** | $\bar{n} = \frac{\mathrm{d}f}{\mathrm{d}n}$ (all downstream nodes respond) | True sensitivity of final output $f$ to intermediate node $n$ |
-| **Path-Sum Chain Rule** | $\frac{\mathrm{d}f}{\mathrm{d}x} = \sum_{\text{paths } x \to f} \prod_{(u \to v)} \frac{\partial v}{\partial u}$ | Explains skip-connection gradient highways ($2^m$ paths in ResNets) |
-| **Forward-Mode Sweep** | $\dot{n} = \frac{\mathrm{d}n}{\mathrm{d}x_j} = \sum_{p \in \mathrm{parents}(n)} \frac{\partial n}{\partial p}\dot{p}$ | Pushes one input seed forward; requires $N$ sweeps for $N$ parameters |
-| **Reverse-Mode (Backprop)** | $\bar{f} = 1$, $\bar{n} = \sum_{c \in \mathrm{children}(n)} \bar{c}\frac{\partial c}{\partial n}$ | Pulls one output seed backward; computes all $N$ gradients in $1$ sweep |
-| **Central-Difference Check** | $\frac{f(w+h)-f(w-h)}{2h} = f'(w) + O(h^2) + O(\frac{\varepsilon_{\text{mach}}}{h})$ | Must run in `float64` ($h \approx 10^{-5}$) to avoid `float32` roundoff floor |
+| **边导数（$\partial$）** | $\frac{\partial c}{\partial n}$（$c$ 的其他直接父节点固定） | 单个基本运算的局部敏感度 |
+| **全导数（$\mathrm{d}$ / $\bar{n}$）** | $\bar{n} = \frac{\mathrm{d}f}{\mathrm{d}n}$（所有下游节点均响应） | 最终输出 $f$ 对中间节点 $n$ 的真实敏感度 |
+| **路径求和链式法则** | $\frac{\mathrm{d}f}{\mathrm{d}x} = \sum_{\text{paths } x \to f} \prod_{(u \to v)} \frac{\partial v}{\partial u}$ | 解释跳跃连接的梯度高速公路（ResNet 中的 $2^m$ 条路径） |
+| **前向模式扫描** | $\dot{n} = \frac{\mathrm{d}n}{\mathrm{d}x_j} = \sum_{p \in \mathrm{parents}(n)} \frac{\partial n}{\partial p}\dot{p}$ | 把一个输入种子向前推进；对 $N$ 个参数需要 $N$ 次扫描 |
+| **反向模式（反向传播）** | $\bar{f} = 1$, $\bar{n} = \sum_{c \in \mathrm{children}(n)} \bar{c}\frac{\partial c}{\partial n}$ | 把一个输出种子向后拉；$1$ 次扫描算出全部 $N$ 个梯度 |
+| **中心差分检查** | $\frac{f(w+h)-f(w-h)}{2h} = f'(w) + O(h^2) + O(\frac{\varepsilon_{\text{mach}}}{h})$ | 必须在 `float64` 中运行（$h \approx 10^{-5}$）以避开 `float32` 的舍入下限 |
 :::

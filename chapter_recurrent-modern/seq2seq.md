@@ -53,7 +53,7 @@ $$P(y_1, \ldots, y_{T'} \mid x_1, \ldots, x_T) = \prod_{t'=1}^{T'} P(y_{t'} \mid
 ## 翻译打分
 :label:`sec_translation-scoring`
 
-Because human evaluation is too slow to run inside a training loop, machine translation models are scored by lexical $n$-gram overlap against a reference translation. The 2014 papers reported BLEU; modern evaluation benchmarks recommend character-level chrF in its place :cite:`Popovic.2015,Kocmi.Federmann.Grundkiewicz.ea.2021`. We implement both here[\ and reuse them in :numref:`sec_lm_scoring`]{.content-visible when-profile="staging"}.
+由于人工评估太慢、无法放进训练循环，机器翻译模型改用与参考译文的词法 $n$ 元重叠来打分。2014 年的论文报告 BLEU；现代评估基准推荐改用字符级 chrF :cite:`Popovic.2015,Kocmi.Federmann.Grundkiewicz.ea.2021`。我们在此实现两者[\ 并在 :numref:`sec_lm_scoring` 中复用]{.content-visible when-profile="staging"}。
 
 **chrF** 比较字符 $n$ 元（去掉空格），阶数取 $n = 1, \ldots, 6$，避免了分词敏感性，并对共享词干或近似屈折变化给予部分得分。对每个阶 $n$，精确率是候选 $n$ 元出现在参考中的比例，召回率是参考 $n$ 元出现在候选中的比例（用多重集交集 `p & r`，使重复的 $n$ 元按参考中的次数截断）。对六个阶的精确率与召回率取平均得到 $P$ 和 $R$ 后，chrF 计算 $F_\beta$ 分数：
 

@@ -194,8 +194,7 @@ def ksg_mi(x, y, m=5):
                  - (digamma(n_x + 1) + digamma(n_y + 1)).mean())
 ```
 
-Because every summand in :eqref:`eq_mdl-ksg` depends solely on neighbor counts,
-counting alone places a hard ceiling on what KSG can report.
+由于 :eqref:`eq_mdl-ksg` 中每一项都只依赖邻居计数，仅凭计数就给 KSG 能报告的结果封了顶。
 
 **命题(KSG 的样本量上限)。** *对任何由 $n$ 个点组成的样本,只要同一 Joint 距离没有并列,即从同一点出发没有两个联合距离相等,*
 
@@ -850,7 +849,7 @@ SimCLR 这类对比系统对评论员稍作修改:它们把嵌入 $z_x$ 和 $z_y
 ::: {.cover}
 [Dive into Deep Learning · §37.7]{.kicker}
 
-Estimating Mutual Information from Samples<br>**histograms & ranks · KSG nearest neighbors · McAllester–Stratos ceiling · DV & NWJ bounds · InfoNCE**
+从样本估计互信息<br>**直方图与秩 · KSG 近邻 · McAllester–Stratos 上界 · DV 与 NWJ 界 · InfoNCE**
 :::
 :::
 

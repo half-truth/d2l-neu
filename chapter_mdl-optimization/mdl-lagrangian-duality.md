@@ -1,4 +1,4 @@
-# Duality
+# 对偶性
 :label:`sec_mdl-lagrangian-duality`
 
 当一个迭代求解器停止改进并报告收敛时，一个自然的问题是：它返回的点真的是最优的吗？对于无约束的凸函数，梯度为零便可立刻了结这个问题
@@ -54,12 +54,12 @@ import optax
 from d2l import jax as d2l
 ```
 
-## The Dual Problem
+## 对偶问题
 :label:`subsec_mdl-dual-problem`
 
 我们的第一个目标是证明裁剪问题没有任何可行点能取得低于 $8$ 的值，而无需逐点检查。本节中的每个下界都建立在一个初等观察之上：在任何可行点处，每个不等式约束函数都非正。
 
-### A Lower Bound from One Multiplier
+### 由单个乘子得到的下界
 
 回顾裁剪问题：极小化
 $f(\mathbf{x}) = \tfrac12\|\mathbf{x} - \mathbf{x}_0\|^2$，其中
@@ -140,7 +140,7 @@ d2l.plot(lams, [qs, np.full_like(lams, p_star)], 'lambda', 'value',
 
 所得曲线是凹的，并且处处位于水平线 $p^\star = 8$ 之下，仅在 $\lambda = 4$ 处与其相切。令人意外的是，这里的凹性与圆盘的几何毫无关系：正如我们即将证明的，对偶函数对*每一个*优化问题都是凹的。
 
-### The Lagrange Dual Function
+### 拉格朗日对偶函数
 
 上面的构造界论证没有用到裁剪问题的任何特殊性。让我们把同样的构造应用于
 :numref:`subsec_mdl-kkt-conditions` 中的一般约束问题，
@@ -217,12 +217,12 @@ $(\boldsymbol{\lambda}, \boldsymbol{\nu})$ 上取上确界、右端在可行 $\m
 $q(\boldsymbol{\lambda}, \boldsymbol{\nu})$ 称为**对偶问题**。因为它是在凸集上最大化凹函数，所以对偶问题*总是*凸优化问题，即使原问题严重非凸。它的最优值 $d^\star$ 是这个构造所能提供的最紧下界，而每个对偶可行的
 $(\boldsymbol{\lambda}, \boldsymbol{\nu})$ 都给出一个有效下界。非负差 $p^\star - d^\star \ge 0$ 就是**对偶间隙**。对裁剪问题而言间隙为零，而我们最后的完整例子将展现一个严格的间隙。自然的下一个问题是：什么时候我们能事先保证间隙消失。
 
-## Strong Duality
+## 强对偶性
 :label:`subsec_mdl-strong-duality`
 
 在裁剪问题中，最佳对偶界与原问题最优值恰好相等。然而对非凸问题，对偶界可能严格偏低，只能认证答案的一部分。幸运的是，两个温和的要素——凸性与单个严格可行点——就足以弥合间隙。对可达到的约束值与目标值的一个简单几何视角会说明为什么两者都不可或缺。
 
-### Slater's Condition
+### Slater 条件
 
 **命题（Slater 条件蕴含强对偶性）。** *设问题是凸的（$f$ 与每个 $g_i$ 凸，每个 $h_j$ 仿射）且满足 Slater 条件（:numref:`subsec_mdl-constraint-qualifications`）：存在位于 $\mathcal{D}$ 相对内部的可行点 $\bar{\mathbf{x}}$，使得对每条非仿射的不等式约束 $g_i$ 都有 $g_i(\bar{\mathbf{x}}) < 0$。则 $d^\star = p^\star$，且只要 $p^\star$ 有限，对偶最优值便可取到。*
 
@@ -265,7 +265,7 @@ $p^\star$。$\blacksquare$
 
 注意这两个假设在证明中分离得多干净。凸性只用了一次，用来使 $\mathcal{A}$ 为凸，从而 $(0, p^\star)$ 处存在支撑线。Slater 条件也只用了一次，用来阻止那条支撑线变成竖直的——那将对应无穷大的乘子。在 :numref:`fig_mdl-opt-primal-dual-gap` 的 (a) 面板中，对裁剪问题，范数为 $\|\mathbf{x}\| = r$ 的点有最小目标值 $\tfrac12(5 - r)^2$ 与约束值 $u = \tfrac12(r^2 - 1)$，因此 $\mathcal{A}$ 的下边界是曲线 $t = \tfrac12\bigl(5 - \sqrt{1 + 2u}\bigr)^2$。它在 $u = 0$ 处的斜率为 $-4$，与斜率为 $-\lambda^\star = -4$ 的最优支撑线相匹配。(b) 面板预演了本节末尾的非凸例子：那里 $\mathcal{A}$ 朝错误的方向弯曲，因此 $\mathcal{A}$ 下方的每条直线都严格从 $(0, p^\star)$ 下方经过。
 
-### Saddle Points
+### 鞍点
 
 强对偶性也可以完全用拉格朗日函数重述，甚至不必提及对偶函数。注意，原问题可以改写为一个极小—极大问题：对任意 $\mathbf{x} \in \mathcal{D}$，
 
@@ -369,12 +369,12 @@ $\min_{\boldsymbol{\theta}} \max_{\boldsymbol{\phi}}$ 博弈
 值之间可能出现间隙。即使鞍点确实存在，在极小化变量上同时做梯度下降、在极大化变量上做梯度上升也可能不收敛：对于简单的双线性目标 $xy$——其鞍点是原点——同时下降—上升在任意正步长下都螺旋外扩
 （Exercise :exref:`ex_mdl-lagrangian-duality-descent-ascent`）。
 
-## Multipliers as Prices
+## 作为价格的乘子
 :label:`subsec_mdl-shadow-prices`
 
 一条约束值多少钱？在裁剪问题中，如果把单位圆盘稍微扩大，我们能离 $\mathbf{x}_0$ 近多少？最优拉格朗日乘子直接回答了这个问题。更进一步，同样的敏感性论证揭示：对凸损失而言，权重衰减与对权重的范数约束描出的是完全相同的解族。
 
-### Shadow Prices
+### 影子价格
 
 为了度量每条约束的价值，扰动它的右端并跟踪最优目标值如何变化。对扰动向量
 $\mathbf{u} \in \mathbb{R}^m$ 和 $\mathbf{v} \in \mathbb{R}^p$，定义扰动后的最优值
@@ -431,7 +431,7 @@ $p^\star(b) = b^2 / (2\|\mathbf{a}\|^2)$，而
 $\partial p^\star / \partial b = -\nu^\star$ 不过是把 :eqref:`eq_mdl-opt-shadow-price` 应用于扰动
 $h(\mathbf{x}) = \mathbf{a}^\top\mathbf{x} - b = v$ 的结果，该扰动把超平面移动到 $b + v$。这解释了我们在那一节中数值观察到的增量 $0.02 = 0.2 \cdot 0.1$。
 
-### Weight Decay and Norm Constraints
+### 权重衰减与范数约束
 :label:`subsec_mdl-weight-decay-duality`
 
 在深度学习中，我们经常通过两种方式控制模型复杂度：在训练损失 $\ell(\mathbf{w})$ 中加入权重衰减（:numref:`sec_weight_decay`），或对权重施加硬范数约束。按本书的记号约定，这两个问题是
@@ -501,7 +501,7 @@ for lam in [0.1, 1.0, 10.0]:
 每一行中，约束解与带惩罚解在机器精度内一致，由平稳条件恢复的乘子在全部六个打印的小数位上与 $\lambda$ 相符（确切预算 $r$ 随随机抽样而变）。
 惩罚与约束只是同一条解路径的两种参数化，拉格朗日乘子在其中充当换算。
 
-## The Convex Conjugate
+## 凸共轭
 :label:`subsec_mdl-convex-conjugate`
 
 计算对偶函数 $q$ 通常要对每组乘子重新求解一次无约束极小化。然而当约束是线性的时候，我们可以把共同的计算提取出来，把那次极小化一次性做完。对约束 $\mathbf{A}\mathbf{x} \preceq \mathbf{b}$，拉格朗日函数是
@@ -517,7 +517,7 @@ $\mathbf{A}^\top\boldsymbol{\lambda}$，而不分别依赖于 $\mathbf{A}$ 或 $
 如果我们对每个共同目标 $f$ 只算一次
 $\inf_{\mathbf{x}} [f(\mathbf{x}) - \mathbf{y}^\top\mathbf{x}]$ 作为 $\mathbf{y}$ 的函数，那么以 $f$ 为目标的*任何*线性约束问题的对偶都能直接查表得到。这张查找表就是凸共轭。
 
-### Supporting Lines
+### 支撑线
 
 从一维的 $f(x) = \tfrac12 x^2$ 开始，取斜率 $y = 2$。
 哪些斜率为 $2$ 的直线 $t = 2x + c$ 处处位于抛物线之下或其上？
@@ -588,7 +588,7 @@ $f^{**}$ 是位于 $f$ 之下最紧的闭凸函数——它的凸包络
 - $\lambda\|\mathbf{x}\|_1$ 与盒子的示性函数
   $\{\mathbf{y} : \|\mathbf{y}\|_\infty \le \lambda\}$，即上面绝对值的向量版本。
 
-### Duals of Linearly Constrained Problems
+### 线性约束问题的对偶
 
 现在回到促成共轭概念的线性约束问题：在约束 $\mathbf{A}\mathbf{x} \preceq \mathbf{b}$ 下极小化 $f(\mathbf{x})$。
 从下确界中提出一个负号，它就直接变成定义 $f^*$ 的上确界：
@@ -627,7 +627,7 @@ $f(\mathbf{x}) = \tfrac12(0.04 + 0.16) = \tfrac1{10} = d^\star$，所以弱
 对偶性认证 $\mathbf{x}$ 是最优的。这与 :numref:`subsec_mdl-closest-point` 的投影公式
 $(b / \|\mathbf{a}\|^2)\,\mathbf{a}$ 相符，只是针对另一个超平面——而且原问题有两个变量，对偶问题只有一个变量，且解落在一行之内。
 
-### Log-Sum-Exp and Entropy
+### Log-Sum-Exp 与熵
 
 纵观深度学习，softmax 通过指数化和归一化把原始得分转换成概率。为什么用指数函数，而不是其他什么正函数？log-sum-exp 函数
 $\mathrm{lse}(\mathbf{x}) = \log \sum_i e^{x_i}$ 的共轭给出了一个干净的答案。令
@@ -673,12 +673,12 @@ Exercise :exref:`ex_mdl-lagrangian-duality-max-entropy` 从约束一侧推导 so
 $\mathbf{p}^\top\mathbf{x}$ 会把全部质量压在 $\arg\max_i x_i$ 上；
 加入熵就把这种硬性选择软化成光滑的概率分布。把完全相同的共轭构造应用于 $f$-散度的凸生成元，就得到训练 $f$-GAN 时的变分界（:numref:`sec_mdl-f-gan-dual`）。
 
-## Worked Examples
+## 例题
 :label:`subsec_mdl-worked-duals`
 
 现在我们研究三个例子，看看对偶性在实践中揭示了什么。在支持向量机中，互补松弛把解集中在少数几个数据点上，而对偶只通过内积暴露数据。在注水问题中，拉格朗日乘子带有切实的工程单位——每单位功率的通信速率。最后，一个一维非凸问题展示了凸性所阻止的严格对偶间隙。
 
-### The Support Vector Machine Dual
+### 支持向量机的对偶
 :label:`subsec_mdl-svm-dual`
 
 给定线性可分的训练数据 $(\mathbf{x}_i, y_i)$，标签
@@ -805,7 +805,7 @@ $\mathbf{0}$ 出发的投影上升只是返回该线段上的一个点。在线�
 记住，互补松弛是单向的：$\alpha_i > 0$
 保证间隔为 $1$，但间隔为 $1$ 并不强制 $\alpha_i > 0$。
 
-### Water-Filling
+### 注水（Water-Filling）
 
 我们的第二个完整例子既有闭式解，又有一幅令人过目难忘的物理图景。设发射机必须把总功率预算 $P$
 分配到 $n$ 条独立的通信信道上。信道 $i$ 的背景噪声功率为 $N_i > 0$，分配功率 $P_i \ge 0$ 给它产生的传输速率为每次使用 $\log(1 + P_i / N_i)$ nats
@@ -871,7 +871,7 @@ print(f'nu = 1/theta = {nu:.6f} vs finite-difference dU*/dP = {sens:.6f}')
 功率预算在机器精度内满足，三条活跃信道都处于公共水位 $\theta = (3 + 0.1 + 0.4 + 0.8)/3 \approx 1.4333$，位于 $1.6$ 和 $2.5$ 的嘈杂信道保持干燥，正如对偶可行性所要求。此外，乘子 $\nu^\star = 1/\theta = 0.697674$ 在全部六个打印的小数位上与有限差分敏感度
 $\mathrm{d}U^\star / \mathrm{d}P$ 相符。
 
-### An Explicit Duality Gap
+### 一个显式的对偶间隙
 :label:`subsec_mdl-explicit-duality-gap`
 
 弱对偶性对每个问题都成立，但强对偶性不然。一个一维非凸例子让间隙变得具体。在定义域
@@ -915,7 +915,7 @@ $\{(u, -(u + \tfrac12)^2) : u \in [-\tfrac12, \tfrac12]\}$ 向下弯曲，因此
 
 两个悬而未决的挑战仍然存在。第一，对非凸问题，对偶能给出最优值的界却未必能到达它。第二，即使鞍点存在，同时更新 $\mathbf{x}$ 和 $\boldsymbol{\lambda}$ 也可能不收敛，这是极小极大训练中的一个核心困难。虽然训练整个深度网络是非凸的，但它的许多构件（投影、截断更新、最后一层拟合以及凸信赖域子问题）都是凸的，本节的一切都直接适用于它们。不过到目前为止，本章的每个推导都假定了精确的实数算术；下一节我们转向：当决定答案的是有限浮点精度而非优化算法本身时，会发生什么。
 
-## Summary
+## 小结
 
 对任何带约束的优化问题，拉格朗日对偶函数
 $q(\boldsymbol{\lambda}, \boldsymbol{\nu}) = \inf_{\mathbf{x} \in \mathcal{D}} \mathcal{L}(\mathbf{x}, \boldsymbol{\lambda}, \boldsymbol{\nu})$
@@ -929,7 +929,7 @@ $\lambda_i^\star = -\partial p^\star / \partial u_i$、
 $\nu_j^\star = -\partial p^\star / \partial v_j$），解释了为什么凸损失下权重衰减与范数约束等价、为什么 SVM 乘子在支持向量之外为零，以及为什么注水乘子
 $1/\theta$ 度量每单位功率的通信速率。没有凸性时，可能留下严格对偶间隙，如在约束 $x \le \tfrac12$ 下在 $[0, 1]$ 上极小化 $-x^2$ 所示。
 
-## Exercises
+## 练习
 
 1. **共轭对。** 从 :eqref:`eq_mdl-opt-conjugate`
    出发计算每个共轭。
@@ -1090,7 +1090,7 @@ $1/\theta$ 度量每单位功率的通信速率。没有凸性时，可能留下
 ::: {.cover}
 [Dive into Deep Learning · §35.7]{.kicker}
 
-Duality<br>**Lagrange dual function · weak & strong duality · Slater's condition · shadow prices · Fenchel conjugates · SVM & water-filling**
+对偶性<br>**Lagrange 对偶函数 · 弱对偶与强对偶 · Slater 条件 · 影子价格 · Fenchel 共轭 · SVM 与注水**
 :::
 :::
 

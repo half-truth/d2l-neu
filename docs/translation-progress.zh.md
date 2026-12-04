@@ -33,8 +33,36 @@
 - 第 20 章 lm-data：7 文件全部译完、lint 通过（提交 `20`，2026-12-02；crawl/quality-filtering/data-mixtures 由 subagent 完成；dedup/synthetic-data/tokenizers/index 由 subagent 重派完成——首批 3 个 agent 卡死 22 小时未动文件已停掉重派；tokenizers 分片格式表由主 Agent 补译；dedup 残留 1 行为引用的 WordPress 原文字符串，属合理保留）
 - 第 21–31 章：**跳过**——main 上这些章全是骨架章节（只有标题 + 作者注释，无正文）；正文只在 upstream WIP 分支 ch21-lm-pretraining / ch22-lm-hardware 上（用户 2026-12-03 决定跳过，等上游写完）
 - 第 32 章 computer-vision：14 文件全部译完、lint 通过（2026-12-03；atomcode 三批并行；anchor 代码块尾随空格、rcnn 标题由主 Agent 修复；提交被权限拦截待用户放行）
+- 第 33 章 mdl-linear-algebra（提交 `65827589f`）、34 mdl-calculus（`a12081461`/`09c3a36cf`）、35 mdl-optimization（`aae3a83`）
+- 第 36 章 mdl-probability-statistics：13 文件全部译完、三件套验证 + 全章 lint 通过（提交 `38907ea`，2026-12-03；atomcode 起批、distributions 被 5h 限流截断后 opencode 重派成功）
+- 第 37 章 mdl-information-theory：9 文件全部译完、验证通过（提交 `394ea2f`，2026-12-03；mi-estimation 残留 2 行英文段由主 Agent 补译）
+- 第 38 章 mdl-dynamics：9 文件全部译完、验证通过（提交 `abc413f`，2026-12-03；neural-odes 误改 H1 label `sec_mdl-neural-odes-cnf`→`sec_mdl-neural-odes` 已由主 Agent 修复）
+- 第 39 章 appendix-tools-for-deep-learning：12 文件全部译完、验证通过（提交 `5cad42e`，2026-12-04）
+- 第 40 章 gaussian-processes：4 文件全部译完、验证通过（提交 `6493104`，2026-12-04）
+- 第 41 章 hyperparameter-optimization：6 文件全部译完、验证通过（提交 `279db5e`，2026-12-04；gp-priors 首批 atomcode 假完成 CJK=0 已重派重译）
+- 第 42 章 recommender-systems：11 文件全部译完、验证通过（提交 `38884d4`，2026-12-04）
 
-## 下一步：第 21 章 lm-pretraining（骨架章节）
+## 全书复查（2026-12-04，用户要求）
+
+目标：中译版网页 —— 英文内容恰当翻译，公式/符号/排版/人名不动，格式良好、lint 通过。
+
+- **非章节内容已译**：chapter_preface、chapter_notation、7 个 part index
+  （advanced/attic/basics/image-models/language-models/mathematics/tools）、
+  mdl linear-algebra further-reading。
+- **幻灯片标题**：301 处英文 `::: {.slide title="..."}` 全部译出（383 页 staging TOC 范围内）；
+  仅剩 7 处专名（R-CNN 系列、DeepFM、AutoRec、Kaggle CIFAR-10）。kicker 行保持英文。
+- **章节副标题横幅**（`Title<br>**keywords**`）17 处译出。
+- **表格正文**：integral-calculus / matrix-calculus-autodiff / scores /
+  curvature-methods / eigendecomposition 的总结表正文译出（数据行与模型名保留英文）。
+- **图片说明**（5 条英文 caption）与 **lm-* 骨架章节的正文 hook 段**（10 篇，只译正文 hook，
+  HTML 作者注释保持英文）译出；Time Traveller 文学引文按原样保留。
+- **删除重复英文段**：kaggle-house-price（HEAD 中中英同段重复）、custom-layers、
+  model-construction（重复标题/段落）。
+- **验证**：382 个 staging 页面 `tools/lint_source.py` 0 失败；结构计数 vs HEAD 仅上述
+  刻意去重的 3 处差异；改动文件逐个 `verify_zh.sh` 通过（残留英文 0）。
+- **未提交**：全部为工作区改动，等用户放行提交（红灯）。
+
+## 下一步：全书复查已完成，等用户放行提交
 
 后续按章节号 = 提交号推进（见下方章节顺序）。用户要求 subagent 每批最多 2–3 个并行（后放宽至 5，atomcode 与 opencode 免费额度轮换）。
 

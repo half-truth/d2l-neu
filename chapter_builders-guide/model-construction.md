@@ -1032,8 +1032,7 @@ net = build(MLPConfig())
  for path, value in nnx.state(net, nnx.Param).flat_state()][:4]
 ```
 
-The resulting model maps a minibatch of 784-dimensional vectors (such as
-flattened Fashion-MNIST images) to 10 output logits:
+由此得到的模型把一批 784 维向量（如展平的 Fashion-MNIST 图像）映射为 10 个输出 logits：
 
 ```{.python .input #model-construction-building-from-a-config-3}
 %%tab mxnet
@@ -1054,8 +1053,6 @@ net(tf.random.uniform((2, 784))).shape
 %%tab jax
 net(jax.random.uniform(d2l.get_key(), (2, 784))).shape
 ```
-
-### Counting Parameters
 
 ### 参数计数
 

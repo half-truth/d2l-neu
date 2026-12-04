@@ -28,7 +28,7 @@ further-reading
 ::: {.cover}
 [Dive into Deep Learning · §37]{.kicker}
 
-Information Theory and Divergences<br>**entropy · cross-entropy · source coding · f-divergences · optimal transport · scores · mutual information**
+信息论与散度<br>**熵 · 交叉熵 · 源编码 · f-散度 · 最优传输 · 分数 · 互信息**
 :::
 :::
 

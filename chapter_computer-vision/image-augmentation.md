@@ -1047,7 +1047,7 @@ train_with_data_aug(train_augs, test_augs, net)
 
 <!-- slides -->
 
-::: {.slide title="Image Augmentation"}
+::: {.slide title="图像增广"}
 **图像增强**免费地放大了数据集的有效规模：在训练过程中即时施加
 微小的、不改变标签的扰动（翻转、裁剪、颜色抖动）。
 每个样本会被看到很多次，但从不以*完全*相同的方式出现。
@@ -1061,7 +1061,7 @@ train_with_data_aug(train_augs, test_augs, net)
 RandAugment——同一个思想，更激进。
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="准备"}
 加载一张示例图像和一个用于展示增强样本网格的辅助函数：
 
 - 从一张图像出发；
@@ -1072,28 +1072,28 @@ RandAugment——同一个思想，更激进。
 重要的对象是增强的分布，而不是用来绘图的辅助函数。
 :::
 
-::: {.slide title="Reference image"}
+::: {.slide title="参考图像"}
 所有增强示例都从这一张图像出发。假设标签在每次变换后
 仍然有效；正是这种不改变标签的假设使增强变得有用。
 
 @!image-augmentation-common-image-augmentation-methods-1
 :::
 
-::: {.slide title="Flips and crops"}
+::: {.slide title="翻转与裁剪"}
 随机水平翻转——最廉价、最常用的增强。当左右朝向不是
 标签的一部分时，它是安全的：
 
 @image-augmentation-flipping-and-cropping-1
 :::
 
-::: {.slide title="Flips and crops (cont.)"}
+::: {.slide title="翻转与裁剪（续）"}
 垂直翻转——选择性使用。它对某些纹理或航拍图像有效，
 但对人脸、街景和文字通常是错误的：
 
 @image-augmentation-flipping-and-cropping-2
 :::
 
-::: {.slide title="Random resized crop" except="jax,tensorflow"}
+::: {.slide title="随机缩放裁剪" except="jax,tensorflow"}
 裁剪一个随机矩形，再缩放回输入尺寸。这是视觉中
 最有效的单项增强：一个技巧同时获得尺度不变性和
 平移不变性：
@@ -1101,7 +1101,7 @@ RandAugment——同一个思想，更激进。
 @image-augmentation-flipping-and-cropping-3
 :::
 
-::: {.slide title="Random resized crop" only="jax,tensorflow"}
+::: {.slide title="随机缩放裁剪" only="jax,tensorflow"}
 裁剪一个随机矩形，再缩放回输入尺寸。这是视觉中
 最有效的单项增强：一个技巧同时获得尺度不变性和
 平移不变性：
@@ -1109,53 +1109,53 @@ RandAugment——同一个思想，更激进。
 @-image-augmentation-flipping-and-cropping-3[1-17]
 :::
 
-::: {.slide title="Random resized crop (cont.)" only="jax,tensorflow"}
+::: {.slide title="随机缩放裁剪（续）" only="jax,tensorflow"}
 将裁剪结果缩放回目标尺寸并应用到图像上：
 
 @image-augmentation-flipping-and-cropping-3[18-]
 :::
 
-::: {.slide title="Color jitter — brightness"}
+::: {.slide title="颜色抖动——亮度"}
 亮度抖动改变光照而不移动对象的几何形状。
 在整个样本网格中，对象应当依然可辨认：
 
 @image-augmentation-changing-colors-1
 :::
 
-::: {.slide title="Color jitter — hue"}
+::: {.slide title="颜色抖动——色调"}
 色调抖动改变颜色统计特性。只有当颜色本身不是标签信号时才使用它：
 
 @image-augmentation-changing-colors-2
 :::
 
-::: {.slide title="Combined color jitter" except="jax,tensorflow"}
+::: {.slide title="组合颜色抖动" except="jax,tensorflow"}
 亮度、对比度、饱和度、色调——全部同时施加。要控制幅度；
 过大的抖动会破坏语义内容：
 
 @image-augmentation-changing-colors-3
 :::
 
-::: {.slide title="Combined color jitter" only="jax,tensorflow"}
+::: {.slide title="组合颜色抖动" only="jax,tensorflow"}
 亮度、对比度、饱和度、色调——全部同时施加。要控制幅度；
 过大的抖动会破坏语义内容：
 
 @-image-augmentation-changing-colors-3[1-16]
 :::
 
-::: {.slide title="Combined color jitter (cont.)" only="jax,tensorflow"}
+::: {.slide title="组合颜色抖动（续）" only="jax,tensorflow"}
 四种抖动的强度均为 0.5：
 
 @image-augmentation-changing-colors-3[18-]
 :::
 
-::: {.slide title="Composing augmentations"}
+::: {.slide title="组合多种增广"}
 `Compose([flip, crop, color, ToTensor])`——按顺序应用的
 变换流水线。标准配方：
 
 @image-augmentation-combining-multiple-image-augmentation-methods
 :::
 
-::: {.slide title="Training with augmentation"}
+::: {.slide title="带增广的训练"}
 在有无增强的情况下训练 CIFAR-10 ResNet18。相同的模型、
 相同的超参数——增强只是变换数据加载器的输出：
 
@@ -1167,14 +1167,14 @@ RandAugment——同一个思想，更激进。
 而不是增强流水线中的随机性。
 :::
 
-::: {.slide title="CIFAR-10 samples"}
+::: {.slide title="CIFAR-10 样本"}
 这个批次看起来仍应像有效的 CIFAR-10 样本，只是被平移、
 裁剪和翻转过。如果很多对象被裁掉了，说明增强过于激进。
 
 @!image-augmentation-training-with-image-augmentation-1
 :::
 
-::: {.slide title="Training helper"}
+::: {.slide title="训练辅助函数"}
 训练辅助函数中没有任何增强专用的逻辑。
 
 它从数据加载器接收已经变换好的小批量，然后执行常规的
@@ -1188,14 +1188,14 @@ $$
 这就是干净的抽象：在输入流水线中增强，在优化循环中训练。
 :::
 
-::: {.slide title="Train it"}
+::: {.slide title="开始训练"}
 增强常常一开始会减慢训练损失的下降，因为问题变得更难了。
 回报是过拟合减少带来的更低验证误差。
 
 @!image-augmentation-multi-gpu-training-4
 :::
 
-::: {.slide title="Recap"}
+::: {.slide title="回顾"}
 - 增强 = 每个轮次施加的不改变标签的随机扰动——
   有效地放大了数据集规模。
 - 标准配方：随机水平翻转 + 随机裁剪缩放 + 轻度颜色抖动。

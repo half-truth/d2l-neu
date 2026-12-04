@@ -1,7 +1,7 @@
 # Fine-Tuning
 :label:`chap_lm_finetuning`
 
-The reader has a pretrained model that continues text and a task it should do instead: follow an instruction, keep to a format, stop when the answer is complete, classify a message. Changing some weights on a few thousand examples is the oldest route, and the questions that remain are which weights may move, in what precision, on which examples, and what the base model forgets while they move.
+读者手上有会续写文本的预训练模型，以及一项希望它改做的任务：遵循指令、保持格式、答完即止、给消息分类。用几千条样本改动部分权重是最古老的路线，剩下的问题是：哪些权重可以动、以什么精度动、在哪些样本上动，以及权重移动的过程中基座模型忘记了什么。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 7 Fine-Tuning").

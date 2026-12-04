@@ -701,7 +701,7 @@ $$
 像本书通常所做的那样让偏置 $b$ 不受惩罚，对应于 $b$ 上的平坦先验。注意平均损失中的惩罚权重 $\lambda$ 按 $1/n$ 缩小：先验在数据稀缺时最要紧，并随样本增大而淡出。:numref:`subsec_mdl-weight-decay-duality` 把同一个惩罚等价地解释为对权重范数的约束。
 
 把高斯先验换成尺度为 $s$ 的*拉普拉斯*先验
-$p(\boldsymbol{\theta})\propto e^{-\lVert\boldsymbol{\theta}\rVert_1/s}$，产生 $L_1$ 惩罚 $\lVert\boldsymbol{\theta}\rVert_1/s$，它在零处的尖锐折点鼓励精确的零，从而稀疏的参数向量。:numref:`fig_mdl-prob-map-prior`在一维中画出了这场拔河：NLL 把估计拉向 MLE，负对数先验把它拉向先验均值，MAP 估计则停在两者之间。
+$p(\boldsymbol{\theta})\propto e^{-\lVert\boldsymbol{\theta}\rVert_1/s}$，产生 $L_1$ 惩罚 $\lVert\boldsymbol{\theta}\rVert_1/s$，它在零处的尖锐折点鼓励精确的零，从而稀疏的参数向量。:numref:`fig_mdl-prob-map-prior` 在一维中画出了这场拔河：NLL 把估计拉向 MLE，负对数先验把它拉向先验均值，MAP 估计则停在两者之间。
 
 ![最大后验在数据与先验之间取得平衡。负对数似然（蓝色）在 MLE 处最小；加上以先验均值为中心的高斯先验的负对数（橙色，虚线）产生 MAP 目标（绿色），把极小值从 MLE 拉向先验均值。更紧的先验（更小的 $\tau$）拉得更狠，而当 $\tau\to\infty$ 时先验变平，MAP 退化为 MLE。](../img/mdl-prob-map-prior.svg)
 :label:`fig_mdl-prob-map-prior`

@@ -271,7 +271,7 @@ for omega in [1, 3]:
 ::: {.cover}
 [Dive into Deep Learning · §34.7]{.kicker}
 
-Expectations and Their Gradients<br>**differentiation under the integral sign · Leibniz rule · score-function (REINFORCE) · pathwise reparameterization · variance trade-offs**
+期望及其梯度<br>**积分号下求导 · Leibniz 法则 · 分数函数（REINFORCE）· 路径重参数化 · 方差权衡**
 :::
 :::
 

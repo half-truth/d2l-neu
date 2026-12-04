@@ -1443,11 +1443,11 @@ for i in d2l.numpy(output[0]):
 密集分类、定位和 NMS——依然居于中心地位。
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="准备"}
 @anchor-anchor-boxes
 :::
 
-::: {.slide title="Coordinates and feature maps"}
+::: {.slide title="坐标与特征图"}
 Keep three coordinate systems separate:
 
 - **image coordinates:** box corners or centers measured in pixels;
@@ -1461,7 +1461,7 @@ Keep three coordinate systems separate:
 这样每个预测都使用局部感受野。
 :::
 
-::: {.slide title="Generating anchors"}
+::: {.slide title="生成锚框"}
 在每个像素中心，为 $n$ 个尺度和
 $m$ 个宽高比生成框——但只取涉及最小
 尺度或最小宽高比的组合，因此每个像素得到 $n + m - 1$ 个框
@@ -1472,21 +1472,21 @@ $$\text{anchor width} = w s\sqrt{r}, \quad \text{anchor height} = h s / \sqrt{r}
 @-anchor-generating-multiple-anchor-boxes-1[1-13]
 :::
 
-::: {.slide title="Generating anchors: centers and sizes"}
+::: {.slide title="生成锚框：中心与尺寸"}
 锚框中心位于归一化坐标下的像素中心；
 宽度和高度遵循上面的公式：
 
 @-anchor-generating-multiple-anchor-boxes-1[15-27]
 :::
 
-::: {.slide title="Generating anchors: corners"}
+::: {.slide title="生成锚框：角点"}
 把每个中心与它的 $n + m - 1$ 个半宽和
 半高配对；求和即得到角点 $(x_1, y_1, x_2, y_2)$：
 
 @-anchor-generating-multiple-anchor-boxes-1[28-37]
 :::
 
-::: {.slide title="Anchor tensor shape"}
+::: {.slide title="锚框张量形状"}
 对于 $h \times w$ 的特征图，锚框总数 = $hw(n+m-1)$。
 以形状为 `(1, num_anchors, 4)` 的张量存储：
 
@@ -1497,21 +1497,21 @@ $$\text{anchor width} = w s\sqrt{r}, \quad \text{anchor height} = h s / \sqrt{r}
 @anchor-generating-multiple-anchor-boxes-3
 :::
 
-::: {.slide title="Drawing boxes"}
+::: {.slide title="绘制边界框"}
 `show_bboxes` 在 matplotlib 坐标轴上绘制一列框，
 可带标签：
 
 @-anchor-generating-multiple-anchor-boxes-4
 :::
 
-::: {.slide title="Anchors at one pixel"}
+::: {.slide title="单个像素处的锚框"}
 将以单个像素为中心的 $n + m - 1$ 个锚框可视化——
 不同的尺度和宽高比：
 
 @anchor-generating-multiple-anchor-boxes-5
 :::
 
-::: {.slide title="Intersection over Union"}
+::: {.slide title="交并比"}
 我们需要一种衡量两个框之间相似性的度量，
 以知道哪个锚框匹配哪个真实目标。
 
@@ -1520,14 +1520,14 @@ $$\text{IoU}(A, B) = \frac{|A \cap B|}{|A \cup B|}.$$
 ![IoU = intersection area / union area.](../img/iou.svg){width=42%}
 :::
 
-::: {.slide title="Intersection over Union (cont.)"}
+::: {.slide title="交并比（续）"}
 `box_iou` 一次性计算两个框列表之间所有的两两 IoU，
 得到一个 $(n_1, n_2)$ 矩阵：
 
 @anchor-intersection-over-union-iou
 :::
 
-::: {.slide title="Matching anchors to ground truth"}
+::: {.slide title="将锚框与真实边界框匹配"}
 对每个锚框，决定它应该学习预测哪个真实框
 （如果有的话）。常见规则：按最高 IoU 贪心分配，
 并设有"正类"匹配的阈值（例如 0.5）：
@@ -1535,11 +1535,11 @@ $$\text{IoU}(A, B) = \frac{|A \cap B|}{|A \cup B|}.$$
 ![Anchor → GT assignment by IoU.](../img/anchor-label.svg){width=58%}
 :::
 
-::: {.slide title="Matching anchors to ground truth (cont.)"}
+::: {.slide title="将锚框与真实边界框匹配（续）"}
 @anchor-assigning-ground-truth-bounding-boxes-to-anchor-boxes
 :::
 
-::: {.slide title="Labels and offsets"}
+::: {.slide title="标签与偏移量"}
 匹配上的锚框学习：
 
 - **类别** = 真实类别。
@@ -1554,18 +1554,18 @@ $$\Big(\frac{(x_b{-}x_a)/w_a - \mu_x}{\sigma_x},\; \frac{(y_b{-}y_a)/h_a - \mu_y
 @anchor-labeling-classes-and-offsets-1
 :::
 
-::: {.slide title="Labeling implementation"}
+::: {.slide title="标注实现"}
 @anchor-labeling-classes-and-offsets-2
 :::
 
-::: {.slide title="Worked example"}
+::: {.slide title="完整示例"}
 手工挑选真实框（狗、猫）和几个锚框；绘制
 它们：
 
 @anchor-an-example-1
 :::
 
-::: {.slide title="Worked example: run the labeler"}
+::: {.slide title="完整示例：运行标注器"}
 运行标注器。它返回偏移量、偏移量掩码和类别
 标签；类别标签 0 表示背景，
 正类标签加一：
@@ -1577,7 +1577,7 @@ $$\Big(\frac{(x_b{-}x_a)/w_a - \mu_x}{\sigma_x},\; \frac{(y_b{-}y_a)/h_a - \mu_y
 @anchor-an-example-3
 :::
 
-::: {.slide title="Worked example: masks and offsets"}
+::: {.slide title="完整示例：掩码与偏移量"}
 偏移量掩码把不应贡献定位损失的锚框置零；
 背景锚框的偏移量为零。
 
@@ -1588,14 +1588,14 @@ $$\Big(\frac{(x_b{-}x_a)/w_a - \mu_x}{\sigma_x},\; \frac{(y_b{-}y_a)/h_a - \mu_y
 @anchor-an-example-5
 :::
 
-::: {.slide title="Inverse: offset → predicted box"}
+::: {.slide title="逆变换：偏移量 → 预测框"}
 在推理时，网络输出类别分数和偏移量增量；
 对偏移量求逆即可恢复预测框：
 
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-1
 :::
 
-::: {.slide title="Non-maximum suppression (NMS)"}
+::: {.slide title="非极大值抑制（NMS）"}
 单个目标会产生许多高置信度的锚框。
 NMS 保留得分最高的那个，并抑制与它
 $\text{IoU} > \tau$ 的其他框：
@@ -1607,32 +1607,32 @@ $\text{IoU} > \tau$ 的其他框：
 4. 重复，直到没有候选框为止。
 :::
 
-::: {.slide title="NMS in code"}
+::: {.slide title="NMS 代码实现"}
 `nms` 返回被保留框的索引，得分最高者在前：
 
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-2
 :::
 
-::: {.slide title="Detection with NMS"}
+::: {.slide title="使用 NMS 进行检测"}
 `multibox_detection`：求偏移量的逆，运行 NMS，将被丢弃的框标记为 $-1$：
 
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-3
 :::
 
-::: {.slide title="NMS demo"}
+::: {.slide title="NMS 演示"}
 四个重叠的预测。同一目标上得分较低的框应当
 消失；不同目标上的框则保留下来：
 
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-4
 :::
 
-::: {.slide title="NMS demo (cont.)"}
+::: {.slide title="NMS 演示（续）"}
 NMS 之前的全部四个预测：三个狗框和一个猫框。
 
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-5
 :::
 
-::: {.slide title="End-to-end output"}
+::: {.slide title="端到端输出"}
 每个输出行是 `(class_id, confidence, x1, y1, x2, y2)`。
 类别为 `-1` 的行已被抑制或过滤掉；
 其余行是检测器的最终框。
@@ -1640,13 +1640,13 @@ NMS 之前的全部四个预测：三个狗框和一个猫框。
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-6
 :::
 
-::: {.slide title="End-to-end output (cont.)"}
+::: {.slide title="端到端输出（续）"}
 只绘制保留下来的框，每个目标恰好留下一个框：
 
 @anchor-predicting-bounding-boxes-with-non-maximum-suppression-7
 :::
 
-::: {.slide title="Recap"}
+::: {.slide title="回顾"}
 - 锚框 = 密集平铺的候选矩形；网络为每个锚框预测类别 + 偏移量。
 - IoU 驱动真实框的分配。
 - 偏移量参数化（按宽度归一化的中心增量、

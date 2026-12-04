@@ -1249,7 +1249,7 @@ $\mathbf f-\tfrac{1+\lambda^2}2g^2\nabla\log p_t$ 的过程。score
 ::: {.cover}
 [Dive into Deep Learning · §38.5]{.kicker}
 
-The Fokker–Planck Equation, Reverse SDEs, and Probability Flow<br>**marginal density PDE · score function · diffusion as transport · probability-flow ODE · Anderson time reversal**
+Fokker–Planck 方程、反向 SDE 与概率流<br>**边缘密度 PDE · 分数函数 · 扩散即输运 · 概率流 ODE · Anderson 时间反演**
 :::
 :::
 

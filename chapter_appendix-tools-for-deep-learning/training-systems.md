@@ -1,4 +1,4 @@
-# Distributed Model Training
+# 分布式模型训练
 :label:`sec_training_systems`
 
 :numref:`chap_performance` 的多 GPU 小节在一台机器的四块 GPU 上训练了 ResNet 和 GPT，方法是让每块 GPU 持有一份模型副本，并研究了如何在 GPU 之间拆分训练状态，从而为单个 GPU 装不下的模型腾出空间。人们为实际工作微调的模型往往还要更大。一个 70 亿参数的语言模型用 Adam 训练，在存入任何激活值之前就需要约 112 GB 来存放权重、梯度和优化器状态。这已超过 H100 的 80 GB 显存，而在单块 GPU 上从零训练这样一个模型需要数年。
@@ -167,7 +167,7 @@ for label, cfg in [("1 GPU, plain", (1, False, False)),
 ::: {.cover}
 [Dive into Deep Learning · §39.6]{.kicker}
 
-Distributed Model Training: DDP, FSDP/ZeRO, 3D Parallelism, and Fault Tolerance<br>**scaling ladder · DDP vs. FSDP2 · tensor & pipeline parallelism · global batch invariant · memory sharding · ZeRO-Offload · atomic checkpoints**
+分布式模型训练：DDP、FSDP/ZeRO、3D 并行与容错<br>**扩展阶梯 · DDP 与 FSDP2 · 张量与流水线并行 · 全局批量不变性 · 内存分片 · ZeRO-Offload · 原子检查点**
 :::
 :::
 

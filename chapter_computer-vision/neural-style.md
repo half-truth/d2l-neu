@@ -961,7 +961,7 @@ output = train(content_X, contents_Y, styles_Y, 0.3, 500, 50)
 
 <!-- slides -->
 
-::: {.slide title="Neural Style Transfer"}
+::: {.slide title="神经风格迁移"}
 **神经风格迁移**（Gatys、Ecker、Bethge，2015）：
 将一张图像的*内容*与另一张图像的*风格*相结合。
 无需训练模型——只需对像素值进行迭代优化，
@@ -971,7 +971,7 @@ output = train(content_X, contents_Y, styles_Y, 0.3, 500, 50)
 ![内容图像 + 风格图像 → 合成图像。](../img/style-transfer.svg){width=82%}
 :::
 
-::: {.slide title="The key insight"}
+::: {.slide title="核心思想"}
 在一个预训练的 ImageNet CNN 中：
 
 - **更深层的激活**刻画*内容*。
@@ -984,26 +984,26 @@ output = train(content_X, contents_Y, styles_Y, 0.3, 500, 50)
 ![流水线：前向传播抽取内容 + 风格特征；反向传播到像素。](../img/neural-style.svg){width=82%}
 :::
 
-::: {.slide title="Loading content and style"}
+::: {.slide title="加载内容与风格图像"}
 内容图像，结果保留它的布局：
 
 @neural-style-reading-the-content-and-style-images-1
 @neural-style-reading-the-content-and-style-images-4
 :::
 
-::: {.slide title="Loading content and style (cont.)"}
+::: {.slide title="加载内容与风格图像（续）"}
 风格图像，我们迁移它的色彩与纹理：
 
 @neural-style-reading-the-content-and-style-images-2
 :::
 
-::: {.slide title="Preprocessing"}
+::: {.slide title="预处理"}
 输入做 ImageNet 均值/标准差标准化，输出再做逆变换：
 
 @neural-style-preprocessing-and-postprocessing
 :::
 
-::: {.slide title="Pretrained VGG-19 feature extractor"}
+::: {.slide title="预训练 VGG-19 特征提取器"}
 风格是一种多尺度现象——需要在多个 VGG-19 层上
 进行匹配（Conv1_1、2_1、3_1、4_1、5_1）。
 内容则在一个较深的层（Conv4_2）上匹配：
@@ -1019,7 +1019,7 @@ output = train(content_X, contents_Y, styles_Y, 0.3, 500, 50)
 @neural-style-extracting-features-3
 :::
 
-::: {.slide title="Feature extractor (cont.)" except="jax,tensorflow"}
+::: {.slide title="特征提取器（续）" except="jax,tensorflow"}
 @neural-style-extracting-features-4
 
 . . .
@@ -1027,24 +1027,24 @@ output = train(content_X, contents_Y, styles_Y, 0.3, 500, 50)
 @neural-style-extracting-features-5
 :::
 
-::: {.slide title="Feature extractor (cont.)" only="jax,tensorflow"}
+::: {.slide title="特征提取器（续）" only="jax,tensorflow"}
 @neural-style-extracting-features-4
 :::
 
-::: {.slide title="Content and style targets" only="jax,tensorflow"}
+::: {.slide title="内容目标与风格目标" only="jax,tensorflow"}
 在优化开始之前，一次性抽取内容图像的内容特征
 和风格图像的风格特征：
 
 @neural-style-extracting-features-5
 :::
 
-::: {.slide title="Content loss"}
+::: {.slide title="内容损失"}
 内容层上，内容特征与合成特征之间的平方误差：
 
 @neural-style-content-loss
 :::
 
-::: {.slide title="Style loss"}
+::: {.slide title="风格损失"}
 每个风格层上，特征的*格拉姆矩阵*之间的平方误差。
 格拉姆矩阵 $G = F F^\top$ 刻画通道间的两两相关性，
 同时丢弃空间位置信息：
@@ -1056,13 +1056,13 @@ output = train(content_X, contents_Y, styles_Y, 0.3, 500, 50)
 @neural-style-style-loss-2
 :::
 
-::: {.slide title="Total variation loss"}
+::: {.slide title="全变分损失"}
 惩罚高频噪声；使合成图像保持平滑：
 
 @neural-style-total-variation-loss
 :::
 
-::: {.slide title="Combined loss"}
+::: {.slide title="组合损失"}
 $$\mathcal{L} = \alpha\, \mathcal{L}_\text{content} + \beta\, \mathcal{L}_\text{style} + \gamma\, \mathcal{L}_\text{tv}.$$
 
 相对权重决定了视觉效果——$\beta$ 越高越趋向
@@ -1071,7 +1071,7 @@ $$\mathcal{L} = \alpha\, \mathcal{L}_\text{content} + \beta\, \mathcal{L}_\text{
 @neural-style-loss-function
 :::
 
-::: {.slide title="Initializing the synthesized image"}
+::: {.slide title="初始化合成图像"}
 从内容图像出发（或从噪声出发——收敛更慢
 但同样可行）。合成图像本身就是
 优化变量；网络参数是冻结的：
@@ -1083,23 +1083,23 @@ $$\mathcal{L} = \alpha\, \mathcal{L}_\text{content} + \beta\, \mathcal{L}_\text{
 @neural-style-initializing-the-synthesized-image-2
 :::
 
-::: {.slide title="Optimization loop" except="jax"}
+::: {.slide title="优化循环" except="jax"}
 Adam 更新的是图像像素；VGG 的权重保持冻结：
 
 @neural-style-training-1
 :::
 
-::: {.slide title="Optimization Loop: The Step" only="jax"}
+::: {.slide title="优化循环：单步" only="jax"}
 Adam 更新的是图像像素；VGG 的权重保持冻结：
 
 @-neural-style-training-1[1-25]
 :::
 
-::: {.slide title="Optimization Loop: Iterating" only="jax"}
+::: {.slide title="优化循环：迭代" only="jax"}
 @neural-style-training-1[27-]
 :::
 
-::: {.slide title="Optimization result" except="jax"}
+::: {.slide title="优化结果" except="jax"}
 经过几百次迭代后，内容的布局应当
 仍然可以辨认，而色彩和局部纹理则逐渐
 向风格图像靠拢。三条损失曲线的
@@ -1109,7 +1109,7 @@ Adam 更新的是图像像素；VGG 的权重保持冻结：
 @neural-style-training-2
 :::
 
-::: {.slide title="Optimization result" only="jax"}
+::: {.slide title="优化结果" only="jax"}
 经过几百次迭代后，内容的布局应当
 仍然可以辨认，而色彩和局部纹理则逐渐
 向风格图像靠拢。三条损失曲线的
@@ -1119,7 +1119,7 @@ Adam 更新的是图像像素；VGG 的权重保持冻结：
 @neural-style-training-2[out=2]
 :::
 
-::: {.slide title="Recap"}
+::: {.slide title="回顾"}
 - 风格迁移 = 优化像素，以最小化内容损失 +
   格拉姆矩阵风格损失 + TV 平滑损失。
 - CNN 是*冻结*的；我们反向传播到图像，

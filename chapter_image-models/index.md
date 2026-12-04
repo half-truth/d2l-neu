@@ -1,18 +1,7 @@
-# Image Models
+# 图像模型
 
-This part is about seeing: applying convolutional and attention-based
-architectures to real computer-vision problems. It starts with the techniques
-that make image models train and generalize in practice — data augmentation and
-fine-tuning from pretrained backbones — and then works through the major vision
-tasks beyond classification: object detection and bounding-box regression,
-anchor boxes and multiscale detectors, semantic segmentation, and neural style
-transfer.
+本部分的主题是视觉：将卷积架构与基于注意力的架构应用于真实的计算机视觉问题。它从让图像模型在实践中得以训练和泛化的技术入手——数据增强与基于预训练骨干的微调——然后逐一讲解分类之外的主要视觉任务：目标检测与边界框回归、锚框与多尺度检测器、语义分割以及神经风格迁移。
 
-The emphasis throughout is on the practical pipeline: preparing image datasets,
-transferring learned features, and assembling the specialized heads each task
-requires, using the CIFAR-10 and ImageNet-style workflows introduced earlier in
-the book.
+贯穿全篇的重点是实用流水线：准备图像数据集、迁移学习到的特征，以及组装每个任务所需的专用输出头，使用书中前文介绍的 CIFAR-10 和 ImageNet 风格的工作流程。
 
-For now the part holds the computer vision chapter of the book's first
-edition, :numref:`chap_cv`; new chapters on modern image models are being
-written.
+目前本部分收录的是本书第一版的计算机视觉章节（:numref:`chap_cv`）；关于现代图像模型的新章节正在编写中。

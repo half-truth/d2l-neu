@@ -564,19 +564,19 @@ $s_Q^\top g + \nabla \cdot g$，:eqref:`eq_mdl-stein-kernel` 中的标量积变�
 $Q = \delta_d$。任何随 $d$ 变化而保持不变的比较，都会让这样的模型得不到指向数据
 的梯度。
 
-:Training objectives, ordered by what they need, and the divergences they minimize when averages are exact and the critic is optimal. The column on point masses is the value for $\delta_0$ against $\delta_d$ with $d \neq 0$; $f(0)$ and $f'(\infty)$ are the limits of $f(u)$ at $0$ and of $f(u)/u$ at infinity, and the MMD entry uses the RBF kernel with length scale $\ell$.
+:按所需输入排序的训练目标，以及在平均精确、critic 最优时它们最小化的散度。点质量一列是对 $d \neq 0$ 的 $\delta_0$ 对 $\delta_d$ 的取值；$f(0)$ 与 $f'(\infty)$ 分别是 $f(u)$ 在 $0$ 处与 $f(u)/u$ 在无穷远处的极限，MMD 条目使用长度尺度为 $\ell$ 的 RBF 核。
 :label:`tab_mdl-divergence-objectives`
 
-| What the objective needs | Objective | Divergence | Two point masses $d$ apart | Treated in |
+| 目标所需 | 目标 | 散度 | 相距 $d$ 的两个点质量 | 讲解位置 |
 |:----|:----|:----|:----|:----|
-| model density at data points | maximum likelihood (autoregressive models, flows) | forward KL | $\infty$ | :numref:`sec_mdl-fwd-vs-rev-kl` |
-| samples of both, through a critic | original GAN | Jensen--Shannon | $\log 2$, constant | :numref:`sec_mdl-f-gan-dual` |
-| samples of both, through a critic | f-GAN | the chosen $D_f$ | $f(0) + f'(\infty)$, constant | :numref:`sec_mdl-f-gan-dual` |
-| samples of both, no critic for a fixed kernel | moment matching, two-sample tests | MMD | $\textrm{MMD}^2 = 2 - 2e^{-d^2/(2\ell^2)}$, flat beyond a few $\ell$ | :numref:`sec_mdl-ipm-mmd` |
-| samples of both, a 1-Lipschitz critic | WGAN | $W_1$ | $d$ | :numref:`sec_mdl-optimal-transport` |
-| model samples, the model's density at them, the unnormalized target | variational inference, VAE posterior | reverse KL | $\infty$ | :numref:`sec_mdl-fwd-vs-rev-kl` |
-| model score, data samples | score matching, diffusion models | Fisher | undefined (a point mass has no score) | :numref:`sec_mdl-fisher-divergence` |
-| model score, data samples | goodness-of-fit tests, sampler quality | KSD | undefined (a point mass has no score) | :numref:`sec_mdl-ksd` |
+| 数据点处的模型密度 | maximum likelihood（自回归模型、流） | forward KL | $\infty$ | :numref:`sec_mdl-fwd-vs-rev-kl` |
+| 双方样本，经判别器 | 原始 GAN | Jensen--Shannon | $\log 2$，常数 | :numref:`sec_mdl-f-gan-dual` |
+| 双方样本，经判别器 | f-GAN | 所选的 $D_f$ | $f(0) + f'(\infty)$，常数 | :numref:`sec_mdl-f-gan-dual` |
+| 双方样本，固定核、无判别器 | 矩匹配、双样本检验 | MMD | $\textrm{MMD}^2 = 2 - 2e^{-d^2/(2\ell^2)}$，超过若干 $\ell$ 后平坦 | :numref:`sec_mdl-ipm-mmd` |
+| 双方样本，1-Lipschitz 判别器 | WGAN | $W_1$ | $d$ | :numref:`sec_mdl-optimal-transport` |
+| 模型样本、模型在其处的密度、未归一化目标 | 变分推断、VAE 后验 | reverse KL | $\infty$ | :numref:`sec_mdl-fwd-vs-rev-kl` |
+| 模型分数、数据样本 | 分数匹配、扩散模型 | Fisher | 未定义（点质量没有分数） | :numref:`sec_mdl-fisher-divergence` |
+| 模型分数、数据样本 | 拟合优度检验、采样器质量 | KSD | 未定义（点质量没有分数） | :numref:`sec_mdl-ksd` |
 
 从上往下读，这张表就是一份实用的决策指南，因为它的行是按模型能提供什么来排序的。
 只要你能计算模型的归一化密度，且它在数据可能出现之处恒为正，就用最大似然训练：

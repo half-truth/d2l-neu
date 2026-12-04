@@ -546,11 +546,11 @@ $$
 ::: {.cover}
 [Dive into Deep Learning · §34.6]{.kicker}
 
-Integral Calculus<br>**Riemann sums · Fundamental Theorem · improper integrals · integration by parts & substitution · Fubini's theorem · Jacobian determinants · Gaussian integral**
+积分学<br>**Riemann 和 · 微积分基本定理 · 广义积分 · 分部积分与换元 · Fubini 定理 · Jacobian 行列式 · 高斯积分**
 :::
 :::
 
-::: {.slide title="Why Continuous Probabilities Require Integration"}
+::: {.slide title="为什么连续概率需要积分"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -565,7 +565,7 @@ Integral Calculus<br>**Riemann sums · Fundamental Theorem · improper integrals
 :::
 :::
 
-::: {.slide title="Riemann Sums: Slicing Area into Thin Rectangles"}
+::: {.slide title="黎曼和：把面积切成细长矩形"}
 [The Definite Integral]{.kicker}
 
 ::: {.cols .vc}
@@ -582,7 +582,7 @@ Integral Calculus<br>**Riemann sums · Fundamental Theorem · improper integrals
 :::
 :::
 
-::: {.slide title="First-Order Discretization Error of Left Sums"}
+::: {.slide title="左端点求和的一阶离散化误差"}
 [Convergence Rate]{.kicker}
 
 On our running integral $\int_0^2 \frac{x}{1 + x^2}\,dx = \tfrac{1}{2}\log 5 \approx 0.804719$, cutting the slice width $\epsilon$ tenfold reduces the left-sum error tenfold:
@@ -594,7 +594,7 @@ On our running integral $\int_0^2 \frac{x}{1 + x^2}\,dx = \tfrac{1}{2}\log 5 \ap
 :::
 :::
 
-::: {.slide title="Signed Area and Monotonicity of the Integral"}
+::: {.slide title="有向面积与积分的单调性"}
 [Integral Properties]{.kicker}
 
 ::: {.cols .vc}
@@ -610,7 +610,7 @@ On our running integral $\int_0^2 \frac{x}{1 + x^2}\,dx = \tfrac{1}{2}\log 5 \ap
 :::
 :::
 
-::: {.slide title="Interval Additivity and the Area-So-Far Function"}
+::: {.slide title="区间可加性与累积面积函数"}
 [Accumulated Area]{.kicker}
 
 ::: {.cols .vc}
@@ -627,7 +627,7 @@ On our running integral $\int_0^2 \frac{x}{1 + x^2}\,dx = \tfrac{1}{2}\log 5 \ap
 :::
 :::
 
-::: {.slide title="The Fundamental Theorem of Calculus (FTC)"}
+::: {.slide title="微积分基本定理（FTC）"}
 [Rate of Area Accumulation]{.kicker}
 
 ::: {.cols .vc}
@@ -645,7 +645,7 @@ On our running integral $\int_0^2 \frac{x}{1 + x^2}\,dx = \tfrac{1}{2}\log 5 \ap
 :::
 :::
 
-::: {.slide title="The Evaluation Rule and Antiderivative Pitfalls"}
+::: {.slide title="求值法则与原函数的陷阱"}
 [Computing Integrals]{.kicker}
 
 ::: {.cols .vc}
@@ -661,15 +661,15 @@ On our running integral $\int_0^2 \frac{x}{1 + x^2}\,dx = \tfrac{1}{2}\log 5 \ap
 :::
 :::
 
-::: {.slide title="Verifying the Area-So-Far Function Across [0, 2]"}
+::: {.slide title="在 [0, 2] 上验证累积面积函数"}
 [Numerical Check]{.kicker}
 
-Comparing the cumulative left-endpoint sum $F(x) = \int_0^x \frac{y}{1+y^2}\,dy$ against $G(x) - G(0) = \tfrac{1}{2}\log(1+x^2)$ across the entire grid $[0, 2]$ confirms that the maximum gap sits at $x = 1$ (where $f(1) = \tfrac{1}{2}$ peaks) and equals $\tfrac{\epsilon}{2}f(1) = \tfrac{\epsilon}{4}$:
+把累积左端点和 $F(x) = \int_0^x \frac{y}{1+y^2}\,dy$ 与 $G(x) - G(0) = \tfrac{1}{2}\log(1+x^2)$ 在整个网格 $[0, 2]$ 上比较，可确认最大间隙出现在 $x = 1$（$f(1) = \tfrac{1}{2}$ 在此取峰值），大小为 $\tfrac{\epsilon}{2}f(1) = \tfrac{\epsilon}{4}$：
 
 @!integral-ftc-check
 :::
 
-::: {.slide title="Improper Integrals and Heavy-Tailed Power Laws"}
+::: {.slide title="反常积分与重尾幂律"}
 [Unbounded Domains & Blow-Ups]{.kicker}
 
 ::: {.cols .vc}
@@ -686,10 +686,10 @@ Comparing the cumulative left-endpoint sum $F(x) = \int_0^x \frac{y}{1+y^2}\,dy$
 :::
 :::
 
-::: {.slide title="Truncation Error vs. Discretization Error"}
+::: {.slide title="截断误差与离散化误差"}
 [Numerical Quadrature Pitfall]{.kicker}
 
-Approximating an improper integral $\int_0^\infty e^{-x}\,dx = 1$ on a finite grid $[0, b]$ with slice width $\epsilon = 10^{-3}$ introduces two independent errors—domain **truncation error** $e^{-b}$ and slice **discretization error** $\tfrac{\epsilon}{2} = 0.0005$:
+在有限网格 $[0, b]$（切片宽度 $\epsilon = 10^{-3}$）上逼近广义积分 $\int_0^\infty e^{-x}\,dx = 1$ 会引入两个独立误差——定义域**截断误差** $e^{-b}$ 与切片**离散化误差** $\tfrac{\epsilon}{2} = 0.0005$：
 
 @!integral-improper
 
@@ -698,7 +698,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Integration by Parts and Stein's Identity"}
+::: {.slide title="分部积分与 Stein 恒等式"}
 [Reversing the Product Rule]{.kicker}
 
 ::: {.cols .vc}
@@ -713,7 +713,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Change of Variables (Substitution) in 1D"}
+::: {.slide title="一维变量代换（换元法）"}
 [Reversing the Chain Rule]{.kicker}
 
 ::: {.cols .vc}
@@ -730,7 +730,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Double Integrals and Volume Under a Surface"}
+::: {.slide title="二重积分与曲面下方的体积"}
 [Multiple Integrals]{.kicker}
 
 ::: {.cols .vc}
@@ -747,7 +747,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Fubini's Theorem and Factoring Product Integrands"}
+::: {.slide title="Fubini 定理与乘积被积函数的拆分"}
 [Iterated Integration]{.kicker}
 
 ::: {.cols .vc}
@@ -764,7 +764,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Multivariable Change of Variables & Jacobian Det"}
+::: {.slide title="多元变量代换与 Jacobian 行列式"}
 [Volume Distortion in R^n]{.kicker}
 
 ::: {.cols .vc}
@@ -781,7 +781,7 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Density Transformation in Normalizing Flows"}
+::: {.slide title="标准化流中的密度变换"}
 [Deep Generative Models]{.kicker}
 
 ::: {.cols .vc}
@@ -797,16 +797,16 @@ Increasing the cutoff $b$ from $1$ to $20$ drives the truncation error $e^{-b}$ 
 :::
 :::
 
-::: {.slide title="Evaluating the Gaussian Integral via Polar Coords"}
+::: {.slide title="用极坐标计算高斯积分"}
 [The √(2π) Normalizer]{.kicker}
 
 ::: {.cols .vc}
 ::: {.col}
 Because $e^{-x^2}$ lacks an elementary antiderivative, we evaluate $I = \int_{-\infty}^\infty e^{-x^2}\,dx$ by squaring it into a 2D integral and switching to polar coordinates $\boldsymbol{\phi}(r, \theta) = (r\cos\theta, r\sin\theta)$:
 
-- **1. Square & factor (Fubini):** $I^2 = \iint_{\mathbb{R}^2} e^{-x^2-y^2}\,dx\,dy$.
-- **2. Polar Jacobian determinant:** A polar cell with sides $dr$ and $r\,d\theta$ has volume factor $|\det \mathbf{J}_{\boldsymbol{\phi}}(r, \theta)| = r(\cos^2\theta + \sin^2\theta) = r$.
-- **3. Integrate with the supplied $r$ factor:**
+- **1. 平方并分解（Fubini）：** $I^2 = \iint_{\mathbb{R}^2} e^{-x^2-y^2}\,dx\,dy$.
+- **2. 极坐标 Jacobian 行列式：** 边长为 $dr$ 与 $r\,d\theta$ 的极坐标小格，其体积因子为 $|\det \mathbf{J}_{\boldsymbol{\phi}}(r, \theta)| = r(\cos^2\theta + \sin^2\theta) = r$.
+- **3. 带上给出的 $r$ 因子积分：**
   $$I^2 = \int_0^{2\pi}\!\!\int_0^\infty r e^{-r^2}\,dr\,d\theta = 2\pi \cdot \frac{1}{2} = \pi$$
   Taking the square root gives $I = \sqrt{\pi} \approx 1.7725$.
 :::
@@ -817,7 +817,7 @@ Because $e^{-x^2}$ lacks an elementary antiderivative, we evaluate $I = \int_{-\
 :::
 :::
 
-::: {.slide title="Exhausting the Plane & Standard Normal Probabilities"}
+::: {.slide title="覆盖整个平面与标准正态概率"}
 [Code Verification]{.kicker}
 
 Substituting $z = \sqrt{2}\,x$ ($dz = \sqrt{2}\,dx$) into $\int_{-\infty}^\infty e^{-x^2}\,dx = \sqrt{\pi}$ gives the standard normal normalizer $\int_{-\infty}^\infty e^{-z^2/2}\,dz = \sqrt{2\pi} \approx 2.5066$, and $P(-1 \le Z \le 1) = \operatorname{erf}(1/\sqrt{2}) \approx 0.6827$:
@@ -829,7 +829,7 @@ Why do the 2D grid sums on $[-b, b]^2$ at $\epsilon = 0.01$ match $\pi\operatorn
 :::
 :::
 
-::: {.slide title="Concept Check: Integral Calculus"}
+::: {.slide title="概念检查：积分学"}
 [Review & Practice]{.kicker}
 
 Test your understanding of the Fundamental Theorem, change of variables, and Gaussian moments:
@@ -847,16 +847,16 @@ Test your understanding of the Fundamental Theorem, change of variables, and Gau
 :::
 :::
 
-::: {.slide title="Summary: Integral Calculus Toolkit"}
+::: {.slide title="小结：积分学工具箱"}
 [Key Takeaways]{.kicker}
 
-| Theorem / Technique | Mathematical Formula | Role in Probability & Deep Learning |
+| 定理 / 技术 | 数学公式 | 在概率与深度学习中的作用 |
 | :--- | :--- | :--- |
-| **Definite Integral & Bias** | $\int_a^b f(x)\,dx = \lim_{\|P\|\to 0}\sum_i f(\xi_i)\Delta x_i$ | Left-sum bias is $\tfrac{\epsilon}{2}(f(a)-f(b))$; vanishes on symmetric bells |
-| **Fundamental Theorem (FTC)** | $\frac{d}{dx}\int_a^x f(y)\,dy = f(x)$; $\int_a^b f(x)\,dx = G(b)-G(a)$ | Replaces slice summation with antidifferentiation ($G'=f$ on $[a,b]$) |
-| **Improper Power-Law Test** | $\int_1^\infty x^{-s}dx = \frac{1}{s-1}$ ($s>1$); $\int_0^1 x^{-s}dx = \frac{1}{1-s}$ ($s<1$) | Governs when heavy-tailed distributions have finite mean/variance |
-| **Integration by Parts & Stein** | $\int_a^b u v'\,dx = [uv]_a^b - \int_a^b u'v\,dx$; $\mathbb{E}[g'(Z)] = \mathbb{E}[Z g(Z)]$ | Shifts derivatives off unknown densities (score matching, moments) |
-| **Fubini's Theorem** | $\iint_R f\,dx\,dy = \int_a^b(\int_c^d f\,dy)dx$ ($\iint\|f\|<\infty$ or $f\ge 0$) | Marginalizes joint densities; factors independent product integrals |
-| **$n$-D Change of Variables** | $\int_{\boldsymbol{\phi}(\Omega)} f(\mathbf{y})\,d\mathbf{y} = \int_\Omega f(\boldsymbol{\phi}(\mathbf{x}))\|\det\mathbf{J}_{\boldsymbol{\phi}}(\mathbf{x})\|\,d\mathbf{x}$ | Adjusts densities by $\log\|\det\mathbf{J}_{\boldsymbol{\phi}}\|$ in normalizing flows |
-| **Gaussian Integral** | $\int_{-\infty}^\infty e^{-x^2}dx = \sqrt{\pi}$ $\implies$ $\int_{-\infty}^\infty e^{-z^2/2}dz = \sqrt{2\pi}$ | Proved via 2D polar coordinates ($\|\det\mathbf{J}\| = r$); normalizes $\mathcal{N}(0,1)$ |
+| **定积分与偏差** | $\int_a^b f(x)\,dx = \lim_{\|P\|\to 0}\sum_i f(\xi_i)\Delta x_i$ | 左和偏差为 $\tfrac{\epsilon}{2}(f(a)-f(b))$；在对称钟形上消失 |
+| **微积分基本定理（FTC）** | $\frac{d}{dx}\int_a^x f(y)\,dy = f(x)$; $\int_a^b f(x)\,dx = G(b)-G(a)$ | 用反微分（$[a,b]$ 上 $G'=f$）替代切片求和 |
+| **广义幂律判别** | $\int_1^\infty x^{-s}dx = \frac{1}{s-1}$ ($s>1$); $\int_0^1 x^{-s}dx = \frac{1}{1-s}$ ($s<1$) | 决定重尾分布何时具有有限均值与方差 |
+| **分部积分与 Stein 公式** | $\int_a^b u v'\,dx = [uv]_a^b - \int_a^b u'v\,dx$; $\mathbb{E}[g'(Z)] = \mathbb{E}[Z g(Z)]$ | 把导数从未知密度上移走（分数匹配、矩估计） |
+| **Fubini 定理** | $\iint_R f\,dx\,dy = \int_a^b(\int_c^d f\,dy)dx$ ($\iint\|f\|<\infty$ or $f\ge 0$) | 对联合密度做边缘化；把独立乘积积分分解开 |
+| **$n$ 维换元** | $\int_{\boldsymbol{\phi}(\Omega)} f(\mathbf{y})\,d\mathbf{y} = \int_\Omega f(\boldsymbol{\phi}(\mathbf{x}))\|\det\mathbf{J}_{\boldsymbol{\phi}}(\mathbf{x})\|\,d\mathbf{x}$ | 在标准化流中以 $\log\|\det\mathbf{J}_{\boldsymbol{\phi}}\|$ 调整密度 |
+| **高斯积分** | $\int_{-\infty}^\infty e^{-x^2}dx = \sqrt{\pi}$ $\implies$ $\int_{-\infty}^\infty e^{-z^2/2}dz = \sqrt{2\pi}$ | 由二维极坐标证明（$\|\det\mathbf{J}\| = r$）；归一化 $\mathcal{N}(0,1)$ |
 :::

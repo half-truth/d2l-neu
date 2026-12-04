@@ -335,7 +335,7 @@ print(f'final x = ({x[0]:.4f}, {x[1]:.4f}),  f = {f_s(x):.4f}')
 
 第一行与我们的手工计算一致。半径从 $0.5$ 加倍到 $1$，再到 $2$，而第三步（比值 $0.41$）不改变半径即被接受。到第三个迭代点 $(0.18, 1.75)$，算法已进入黑塞为正定的盆地。从下一迭代点起，无约束牛顿步以 $\tau = 0$ 装入信赖域球内，于是方法无缝地转变为牛顿法，二次收敛到极小值 $(0, \pi)$，$f = -1$。六轮迭代足够；:numref:`fig_mdl-opt-trust-region-saddle` 对比两条轨迹。
 
-![Newton's method and a trust-region method from $(0.5,0.3)$ on $\tfrac12 x^2 + \cos y$, where the Hessian is $\mathrm{diag}(1,-0.96)$. (a) The local quadratic model forms a saddle surface: Newton's step moves to its stationary point, whereas minimizing the model over the ball of radius $\Delta = 0.5$ follows the negative-curvature direction away from the saddle. (b) Newton's method converges quadratically to the saddle $(0,0)$ with $f = 1$, while the trust-region method (shown with its initial radius) reaches the minimum $(0,\pi)$ with $f = -1$ in six steps as its radius expands through $0.5, 1, 2$.](../img/mdl-opt-trust-region-saddle.svg)
+![在 $\tfrac12 x^2 + \cos y$ 上从 $(0.5,0.3)$ 出发的牛顿法与信赖域法，其 Hessian 为 $\mathrm{diag}(1,-0.96)$。(a) 局部二次模型构成一个鞍面：牛顿步走向其驻点，而在半径 $\Delta = 0.5$ 的球内最小化该模型则沿负曲率方向离开鞍点。(b) 牛顿法二次收敛到鞍点 $(0,0)$（$f = 1$），信赖域法（图中画出其初始半径）随半径依次扩大到 $0.5, 1, 2$，用六步到达极小点 $(0,\pi)$（$f = -1$）。](../img/mdl-opt-trust-region-saddle.svg)
 :label:`fig_mdl-opt-trust-region-saddle`
 
 精确求解信赖域子问题需要为每个试探 $\tau$ 分解 $\mathbf{B}_k + \tau\mathbf{I}$。大规模实现改用黑塞-向量积近似求解，每次花销约与一次梯度评估相当（:numref:`sec_mdl-matrix-calculus-autodiff}`）。即便有这一加速，BFGS 与信赖域方法都不能在大规模、带噪的深度学习目标上取代随机梯度下降。
@@ -376,7 +376,7 @@ $\tfrac12 x^2 + \cos y$ 的鞍点已经绊倒两个优化器：梯度下降从�
 ::: {.cover}
 [Dive into Deep Learning · §35.2]{.kicker}
 
-Curvature Methods: Newton, Quasi-Newton, and Trust Regions<br>**Newton's step · affine invariance · quadratic convergence · BFGS · trust-region subproblem**
+曲率方法：牛顿法、拟牛顿法与信赖域<br>**牛顿步 · 仿射不变性 · 二次收敛 · BFGS · 信赖域子问题**
 :::
 :::
 
@@ -387,9 +387,9 @@ Curvature Methods: Newton, Quasi-Newton, and Trust Regions<br>**Newton's step ·
 ::: {.col}
 On $f(\mathbf{x}) = \tfrac12(x_1^2 + 1000\,x_2^2)$ from $(1, 1)$, modeling curvature transforms the iteration count:
 
-- **Gradient Descent ($6{,}908$ steps):** Uses a single scalar ceiling $L = 1000$, so the steep axis caps $\eta < 2/L$ while the flat axis crawls.
-- **Heavy-Ball Momentum ($315$ steps):** Uses $\mu = 1, L = 1000$ to equalize mode decay to $\sqrt{\kappa}$.
-- **Newton's Method ($1$ step):** Uses the full Hessian $\nabla^2 f = \mathrm{diag}(1, 1000)$ to rescale each coordinate by its exact curvature.
+- **梯度下降（$6{,}908$ 步）：** 只用一个标量上界 $L = 1000$，于是陡峭轴被 $\eta < 2/L$ 卡住，平坦轴则爬行。
+- **重球动量（$315$ 步）：** 取 $\mu = 1, L = 1000$，把各模式的衰减拉平到 $\sqrt{\kappa}$。
+- **牛顿法（$1$ 步）：** 用完整 Hessian $\nabla^2 f = \mathrm{diag}(1, 1000)$ 按各坐标的真实曲率重标度。
 :::
 
 ::: {.col .fig .big}
@@ -687,10 +687,10 @@ $$r_k = \frac{f(\mathbf{x}_k) - f(\mathbf{x}_k + \mathbf{p}_k)}{m_k(\mathbf{0}) 
 ::: {.slide title="总结：二阶与曲率方法"}
 [Key Takeaways]{.kicker}
 
-| Method | Step / Subproblem | Convergence Rate | Per-Step Memory & Compute | Deep Learning Role & Limitation |
+| 方法 | 步 / 子问题 | 收敛速率 | 每步内存与计算 | 深度学习中的作用与局限 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pure Newton** | $\mathbf{p}_k = -(\nabla^2 f_k)^{-1}\mathbf{g}_k$ | Quadratic ($\|\mathbf{e}_{k+1}\| \le \frac{L_2}{2\mu}\|\mathbf{e}_k\|^2$), affine-invariant | $O(d^2)$ memory, $O(d^3)$ solve | Prohibitive for large $d$; attracted to saddle points |
-| **Damped Newton** | $\mathbf{x}_k + \alpha_k \mathbf{p}_k$ via Armijo line search | Global descent when $\nabla^2 f_k \succ \mathbf{0}$; local quadratic ($\alpha_k = 1$) | $O(d^2)$ memory, $O(d^3)$ solve | Prevents overshooting far from $\mathbf{x}^\star$, still needs $\nabla^2 f_k \succ \mathbf{0}$ |
-| **BFGS / L-BFGS** | Rank-2 update solving $\mathbf{M}_{k+1}\mathbf{y}_k = \mathbf{s}_k$ | Superlinear ($d$ steps on $d$-D quadratic) | BFGS: $O(d^2)$; L-BFGS: $O(md)$ | Standard for deterministic medium-scale fits; sensitive to minibatch noise |
-| **Trust Region** | $\min_{\|\mathbf{p}\| \le \Delta_k} m_k(\mathbf{p})$ $\iff$ $(\mathbf{B}_k + \tau\mathbf{I})\mathbf{p} = -\mathbf{g}_k$ | Escapes negative-curvature saddles; local quadratic | Subproblem solve per step | Motivated spectral damping ($\mathbf{B} + \tau\mathbf{I}$) in second-order preconditioners |
+| **纯牛顿法** | $\mathbf{p}_k = -(\nabla^2 f_k)^{-1}\mathbf{g}_k$ | 二次收敛（$\|\mathbf{e}_{k+1}\| \le \frac{L_2}{2\mu}\|\mathbf{e}_k\|^2$），仿射不变 | $O(d^2)$ 内存、$O(d^3)$ 求解 | 对大 $d$ 代价过高；会被鞍点吸引 |
+| **阻尼牛顿法** | 经 Armijo 线搜索取 $\mathbf{x}_k + \alpha_k \mathbf{p}_k$ | 当 $\nabla^2 f_k \succ \mathbf{0}$ 时全局下降；局部二次（$\alpha_k = 1$） | $O(d^2)$ 内存、$O(d^3)$ 求解 | 防止远离 $\mathbf{x}^\star$ 时冲过头，仍需 $\nabla^2 f_k \succ \mathbf{0}$ |
+| **BFGS / L-BFGS** | 求解 $\mathbf{M}_{k+1}\mathbf{y}_k = \mathbf{s}_k$ 的秩-2 更新 | 超线性（$d$ 维二次函数上 $d$ 步收敛） | BFGS：$O(d^2)$；L-BFGS：$O(md)$ | 确定性中等规模拟合的标准算法；对小批量噪声敏感 |
+| **信赖域** | $\min_{\|\mathbf{p}\| \le \Delta_k} m_k(\mathbf{p})$ $\iff$ $(\mathbf{B}_k + \tau\mathbf{I})\mathbf{p} = -\mathbf{g}_k$ | 逃离负曲率鞍点；局部二次 | 每步解一个子问题 | 二阶预条件器中的谱阻尼（$\mathbf{B} + \tau\mathbf{I}$）即由此而来 |
 :::

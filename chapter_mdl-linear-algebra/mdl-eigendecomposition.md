@@ -628,11 +628,11 @@ print(f'Marchenko-Pastur edges: {(1 - c ** 0.5) ** 2:.3f}, '
 ::: {.cover}
 [Dive into Deep Learning · §33.3]{.kicker}
 
-Eigendecompositions<br>**eigenvectors · diagonalization & matrix powers · defective & complex spectra · spectral theorem · quadratic forms**
+特征分解<br>**特征向量 · 对角化与矩阵幂 · 亏损与复谱 · 谱定理 · 二次型**
 :::
 :::
 
-::: {.slide title="Repeated Matrix Application: Where Does P⁵⁰ Land?"}
+::: {.slide title="重复应用矩阵：P⁵⁰ 最终落在哪里？"}
 [Motivation]{.kicker}
 
 ::: {.cols .vc}
@@ -649,7 +649,7 @@ Eigendecompositions<br>**eigenvectors · diagonalization & matrix powers · defe
 :::
 :::
 
-::: {.slide title="Eigenvectors: Directions a Matrix Only Stretches"}
+::: {.slide title="特征向量：矩阵只做拉伸的方向"}
 [Core Definition]{.kicker}
 
 ::: {.cols .vc}
@@ -666,13 +666,13 @@ Eigendecompositions<br>**eigenvectors · diagonalization & matrix powers · defe
 :::
 :::
 
-::: {.slide title="Finding Eigenvalues via det(A − λI) = 0"}
+::: {.slide title="用 det(A − λI) = 0 求特征值"}
 [Characteristic Polynomial]{.kicker}
 
-- **Singularity Condition:** Rewriting $\mathbf{A}\mathbf{v} = \lambda\mathbf{v}$ as $(\mathbf{A} - \lambda\mathbf{I})\mathbf{v} = \mathbf{0}$ shows that a nonzero eigenvector $\mathbf{v}$ exists if and only if $\mathbf{A} - \lambda\mathbf{I}$ is singular:
+- **奇异条件：** 把 $\mathbf{A}\mathbf{v} = \lambda\mathbf{v}$ 改写为 $(\mathbf{A} - \lambda\mathbf{I})\mathbf{v} = \mathbf{0}$ 可见：非零特征向量 $\mathbf{v}$ 存在，当且仅当 $\mathbf{A} - \lambda\mathbf{I}$ 奇异：
   $$p(\lambda) = \det(\mathbf{A} - \lambda\mathbf{I}) = 0$$
-- **Worked $2 \times 2$ Surfer Matrix:** $\det(\mathbf{P} - \lambda\mathbf{I}) = (\tfrac{1}{2}-\lambda)(\tfrac{3}{4}-\lambda) - \tfrac{1}{8} = \lambda^2 - \tfrac{5}{4}\lambda + \tfrac{1}{4} = (\lambda - 1)(\lambda - \tfrac{1}{4})$, giving roots $\lambda_1 = 1$ and $\lambda_2 = 1/4$.
-- **Solving for Eigenspaces:** Plugging $\lambda_1 = 1$ into $(\mathbf{P} - \mathbf{I})\mathbf{v} = \mathbf{0}$ gives $-\tfrac{1}{2}v_1 + \tfrac{1}{4}v_2 = 0 \implies \mathbf{v}_1 = (1, 2)$; plugging $\lambda_2 = 1/4$ gives $\tfrac{1}{4}v_1 + \tfrac{1}{4}v_2 = 0 \implies \mathbf{v}_2 = (1, -1)$.
+- **$2 \times 2$ 冲浪矩阵算例：** $\det(\mathbf{P} - \lambda\mathbf{I}) = (\tfrac{1}{2}-\lambda)(\tfrac{3}{4}-\lambda) - \tfrac{1}{8} = \lambda^2 - \tfrac{5}{4}\lambda + \tfrac{1}{4} = (\lambda - 1)(\lambda - \tfrac{1}{4})$, giving roots $\lambda_1 = 1$ and $\lambda_2 = 1/4$.
+- **求特征空间：** 把 $\lambda_1 = 1$ into $(\mathbf{P} - \mathbf{I})\mathbf{v} = \mathbf{0}$ gives $-\tfrac{1}{2}v_1 + \tfrac{1}{4}v_2 = 0 \implies \mathbf{v}_1 = (1, 2)$; plugging $\lambda_2 = 1/4$ gives $\tfrac{1}{4}v_1 + \tfrac{1}{4}v_2 = 0 \implies \mathbf{v}_2 = (1, -1)$.
 
 ::: {.cols .vc}
 ::: {.col}
@@ -685,7 +685,7 @@ Eigendecompositions<br>**eigenvectors · diagonalization & matrix powers · defe
 :::
 :::
 
-::: {.slide title="How Libraries Compute Eigenvalues in Practice"}
+::: {.slide title="实践中库如何计算特征值"}
 [Numerical Eigensolvers]{.kicker}
 
 ::: {.cols .vc}
@@ -701,7 +701,7 @@ Eigendecompositions<br>**eigenvectors · diagonalization & matrix powers · defe
 :::
 :::
 
-::: {.slide title="Diagonalization Turns Matrix Powers Into Scalars"}
+::: {.slide title="对角化把矩阵幂化为标量"}
 [Diagonalization]{.kicker}
 
 ::: {.cols .vc}
@@ -717,10 +717,10 @@ Eigendecompositions<br>**eigenvectors · diagonalization & matrix powers · defe
 :::
 :::
 
-::: {.slide title="Verifying the Closed-Form Eigen-Expansion"}
+::: {.slide title="验证闭式特征展开"}
 [Diagonalization in Code]{.kicker}
 
-Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power formula $\sum_i c_i \lambda_i^{50}\mathbf{v}_i$ match to machine precision, with consecutive errors dividing by $4$ at every step:
+五十次矩阵连乘 $\mathbf{P}^{50}\mathbf{p}_0$ 与标量幂公式 $\sum_i c_i \lambda_i^{50}\mathbf{v}_i$ 在机器精度内吻合，相邻误差每步缩小 $4$ 倍：
 
 @mdl-eigendecomposition-diagonalization
 
@@ -729,7 +729,7 @@ Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power 
 :::
 :::
 
-::: {.slide title="Similarity Invariants: Trace and Determinant"}
+::: {.slide title="相似不变量：迹与行列式"}
 [Similarity & Invariants]{.kicker}
 
 ::: {.cols .vc}
@@ -745,7 +745,7 @@ Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power 
 :::
 :::
 
-::: {.slide title="Distinct Eigenvalues Guarantee Independence"}
+::: {.slide title="互异特征值保证线性无关"}
 [Multiplicity & Diagonalizability]{.kicker}
 
 ::: {.cols .vc}
@@ -761,7 +761,7 @@ Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power 
 :::
 :::
 
-::: {.slide title="Defective Matrices: The Shear Lacks an Eigenbasis"}
+::: {.slide title="亏损矩阵：剪切变换没有特征基"}
 [When Diagonalization Fails]{.kicker}
 
 ::: {.cols .vc}
@@ -777,7 +777,7 @@ Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power 
 :::
 :::
 
-::: {.slide title="Jordan Blocks Multiply λᵏ by a Polynomial in k"}
+::: {.slide title="Jordan 块把 λᵏ 乘以 k 的多项式"}
 [Jordan Normal Form]{.kicker}
 
 ::: {.cols .vc}
@@ -792,13 +792,13 @@ Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power 
 :::
 :::
 
-::: {.slide title="Jordan Blocks Multiply λᵏ by a Polynomial in k (cont.)"}
+::: {.slide title="Jordan 块把 λᵏ 乘以 k 的多项式（续）"}
 [Jordan Normal Form]{.kicker}
 
 @mdl-eigendecomposition-jordan-power
 :::
 
-::: {.slide title="Complex Eigenvalues Encode Rotation Plus Scaling"}
+::: {.slide title="复特征值编码旋转加缩放"}
 [Complex Spectra in Real Matrices]{.kicker}
 
 ::: {.cols .vc}
@@ -814,15 +814,15 @@ Fifty matrix multiplications $\mathbf{P}^{50}\mathbf{p}_0$ and the scalar power 
 :::
 :::
 
-::: {.slide title="Elliptical Spirals of the Running Matrix A"}
+::: {.slide title="矩阵 A 迭代产生的椭圆螺旋"}
 [Complex Spectra in Code]{.kicker}
 
-Extracting the real and imaginary parts of the complex eigenvector transforms $\mathbf{A}$ into the exact block $\left(\begin{smallmatrix}2&-1\\1&2\end{smallmatrix}\right)$, while standard coordinates show non-uniform per-step norm ratios:
+把复特征向量的实部与虚部取出，就把 $\mathbf{A}$ 变换为精确的块 $\left(\begin{smallmatrix}2&-1\\1&2\end{smallmatrix}\right)$，而标准坐标下每步的范数比并不均匀：
 
 @-mdl-eigendecomposition-complex-eigenvalues-are-rotations-1
 :::
 
-::: {.slide title="Elliptical Spirals of the Running Matrix A (cont.)"}
+::: {.slide title="矩阵 A 迭代产生的椭圆螺旋（续）"}
 [Complex Spectra in Code]{.kicker}
 
 @!mdl-eigendecomposition-complex-eigenvalues-are-rotations-1
@@ -832,7 +832,7 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="Three Elementary Behaviors of Real Square Matrices"}
+::: {.slide title="实方阵的三种基本行为"}
 [Real Jordan Form Synthesis]{.kicker}
 
 ::: {.cols .vc}
@@ -848,7 +848,7 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="The Spectral Theorem for Real Symmetric Matrices"}
+::: {.slide title="实对称矩阵的谱定理"}
 [Symmetric Matrices]{.kicker}
 
 ::: {.cols .vc}
@@ -864,7 +864,7 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="Inductive Proof & Geometry of the Spectral Theorem"}
+::: {.slide title="谱定理的归纳证明与几何"}
 [Symmetric Matrices]{.kicker}
 
 - **Proof Part (iii) — Induction on the Orthogonal Complement:** Given a unit eigenvector $\mathbf{v}_1$ of $\mathbf{A}$, symmetry keeps the $(n-1)$-dimensional subspace $U = \mathbf{v}_1^\perp$ invariant because $\mathbf{x} \perp \mathbf{v}_1 \implies (\mathbf{A}\mathbf{x})^\top\mathbf{v}_1 = \mathbf{x}^\top(\mathbf{A}\mathbf{v}_1) = \lambda_1(\mathbf{x}^\top\mathbf{v}_1) = 0$.
@@ -873,7 +873,7 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 - **Worked Symmetric Matrix $\mathbf{S} = \left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$:** Unit eigenvectors $(1, 1)/\sqrt{2}$ ($\lambda_1 = 3$) and $(1, -1)/\sqrt{2}$ ($\lambda_2 = 1$) are mutually orthogonal, aligning directly with the semi-axes of the output ellipse.
 :::
 
-::: {.slide title="Quadratic Forms and Positive Definiteness"}
+::: {.slide title="二次型与正定性"}
 [Quadratic Forms]{.kicker}
 
 ::: {.cols .vc}
@@ -892,18 +892,18 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="Gram Matrices, Hessians, and Cholesky Testing"}
+::: {.slide title="Gram 矩阵、Hessian 与 Cholesky 检验"}
 [Positive Definiteness in ML]{.kicker}
 
-- **Where PD and PSD Matrices Arise in Deep Learning:**
-  - *Gram & Covariance Matrices:* For any $\mathbf{X}$, $\mathbf{x}^\top(\mathbf{X}^\top\mathbf{X})\mathbf{x} = \|\mathbf{X}\mathbf{x}\|^2 \ge 0$, so $\mathbf{X}^\top\mathbf{X} \succeq 0$, and $\mathbf{X}^\top\mathbf{X} \succ 0 \iff \mathbf{X}$ has full column rank.
-  - *Strict Local Minima:* At a critical point $\nabla f(\mathbf{x}^\star) = \mathbf{0}$, a PD Hessian $\nabla^2 f(\mathbf{x}^\star) \succ 0$ bounds the second-order Taylor term below by $\tfrac{1}{2}\lambda_{\min}\|\boldsymbol{\delta}\|^2 > 0$.
-  - *Cholesky Factorization ($\mathbf{A} = \mathbf{L}\mathbf{L}^\top$):* Testing whether a lower-triangular Cholesky factor $\mathbf{L}$ with positive diagonal exists is the fastest numerical check for $\mathbf{A} \succ 0$ and generates correlated Gaussians $\mathbf{L}\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{A})$.
+- **正定与半正定矩阵在深度学习中何处出现：**
+  - *Gram 与协方差矩阵：* 对任意 $\mathbf{X}$, $\mathbf{x}^\top(\mathbf{X}^\top\mathbf{X})\mathbf{x} = \|\mathbf{X}\mathbf{x}\|^2 \ge 0$, 故 $\mathbf{X}^\top\mathbf{X} \succeq 0$，且 $\mathbf{X}^\top\mathbf{X} \succ 0 \iff \mathbf{X}$ 满列秩。
+  - *严格局部极小：* 在临界点 $\nabla f(\mathbf{x}^\star) = \mathbf{0}$, a PD Hessian $\nabla^2 f(\mathbf{x}^\star) \succ 0$ 把二阶 Taylor 项从下方界住为 $\tfrac{1}{2}\lambda_{\min}\|\boldsymbol{\delta}\|^2 > 0$.
+  - *Cholesky 分解（$\mathbf{A} = \mathbf{L}\mathbf{L}^\top$）：* 判断对角为正的下三角 Cholesky 因子 $\mathbf{L}$ 是否存在，是检验 $\mathbf{A} \succ 0$ 的最快数值判据，并可生成相关高斯变量 $\mathbf{L}\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{A})$。
 
 @eigendecomposition-psd-gram
 :::
 
-::: {.slide title="The Rayleigh Quotient Bounds Quadratic Stretch"}
+::: {.slide title="Rayleigh 商界定二次型的伸缩范围"}
 [Variational Characterization]{.kicker}
 
 ::: {.cols .vc}
@@ -919,7 +919,7 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="Sample Covariance Noise: Marchenko–Pastur Law"}
+::: {.slide title="样本协方差噪声：Marchenko–Pastur 律"}
 [High-Dimensional Statistics]{.kicker}
 
 ::: {.cols .vc}
@@ -936,12 +936,12 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="Concept Check: Eigenvalues, Powers & Definiteness"}
+::: {.slide title="概念检查：特征值、矩阵幂与正定性"}
 [Concept Check]{.kicker}
 
-1. **Eigenvalues from Trace & Determinant:** A $2 \times 2$ matrix has $\operatorname{tr}\mathbf{A} = 8$ and $\det\mathbf{A} = 15$. What are its eigenvalues?
-2. **Two Ways to Test Positive Definiteness:** Without computing roots of $p(\lambda)$, give two independent proofs that $\mathbf{S} = \left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$ is strictly positive definite.
-3. **Rank Deficiency when $d > n$:** If you compute a $512 \times 512$ sample covariance matrix $\mathbf{C}$ from a minibatch of $n = 256$ centered embeddings, how many zero eigenvalues must $\mathbf{C}$ have at least?
+1. **由迹与行列式求特征值：** 一个 $2 \times 2$ 矩阵有 $\operatorname{tr}\mathbf{A} = 8$ and $\det\mathbf{A} = 15$. What are its eigenvalues?
+2. **判定正定性的两种途径：** 不计算 $p(\lambda)$, give two independent proofs that $\mathbf{S} = \left(\begin{smallmatrix}2&1\\1&2\end{smallmatrix}\right)$ is strictly positive definite.
+3. **$d > n$ 时的秩亏：** 若你从 a $512 \times 512$ sample covariance matrix $\mathbf{C}$ from a minibatch of $n = 256$ centered embeddings, how many zero eigenvalues must $\mathbf{C}$ have at least?
 
 ::: {.d2l-note .fragment .fade-up}
 **Answers:**
@@ -951,15 +951,15 @@ Extracting the real and imaginary parts of the complex eigenvector transforms $\
 :::
 :::
 
-::: {.slide title="Summary: Eigendecompositions"}
+::: {.slide title="小结：特征分解"}
 [Key Takeaways]{.kicker}
 
-| Concept | Mathematical Form | Key Property / Deep Learning Role |
+| 概念 | 数学形式 | 关键性质 / 深度学习中的作用 |
 | :--- | :--- | :--- |
-| **Eigenpair & Polynomial** | $\mathbf{A}\mathbf{v} = \lambda\mathbf{v}$, $\det(\mathbf{A} - \lambda\mathbf{I}) = 0$ | Invariant directions scaled by $\lambda$; $\operatorname{tr}\mathbf{A} = \sum_i \lambda_i$ and $\det\mathbf{A} = \prod_i \lambda_i$ |
-| **Diagonalization & Powers** | $\mathbf{A} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^{-1}$, $\mathbf{A}^k\mathbf{x} = \sum_i c_i \lambda_i^k \mathbf{v}_i$ | Exists iff $g(\lambda) = a(\lambda)$ for all $\lambda$; decouples $k$-step dynamics into scalar powers |
-| **Defective & Complex Cases** | $\mathbf{J}_2(\lambda)^k = \lambda^k\mathbf{I} + k\lambda^{k-1}\mathbf{N}$, $\lambda = r e^{\pm i\theta}$ | Missing eigenvectors cause $k\lambda^{k-1}$ transient growth; complex pairs rotate and scale a 2D plane |
-| **Spectral Theorem** | $\mathbf{A} = \mathbf{A}^\top \implies \mathbf{A} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^\top$ | Every real symmetric matrix has real eigenvalues and an orthonormal eigenbasis ($\mathbf{V}^{-1} = \mathbf{V}^\top$) |
-| **Quadratic Form & Rayleigh** | $\mathbf{x}^\top\mathbf{A}\mathbf{x} = \sum_i \lambda_i y_i^2$, $R(\mathbf{x}) \in [\lambda_{\min}, \lambda_{\max}]$ | $\mathbf{A} \succ 0 \iff$ all $\lambda_i > 0$; caps gradient descent step size at $\eta < 2/\lambda_{\max}$ |
-| **Marchenko–Pastur Bulk** | $\lambda(\tfrac{1}{n}\mathbf{X}^\top\mathbf{X}) \in [(1-\sqrt{c})^2, (1+\sqrt{c})^2]$ | Pure-noise sample eigenvalues spread with $c = d/n$; only spikes above $(1+\sqrt{c})^2$ are signal |
+| **特征对与特征多项式** | $\mathbf{A}\mathbf{v} = \lambda\mathbf{v}$, $\det(\mathbf{A} - \lambda\mathbf{I}) = 0$ | 被 $\lambda$ 缩放的不变方向；$\operatorname{tr}\mathbf{A} = \sum_i \lambda_i$ 且 $\det\mathbf{A} = \prod_i \lambda_i$ |
+| **对角化与幂** | $\mathbf{A} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^{-1}$, $\mathbf{A}^k\mathbf{x} = \sum_i c_i \lambda_i^k \mathbf{v}_i$ | 存在当且仅当对所有 $\lambda$ 有 $g(\lambda) = a(\lambda)$；把 $k$ 步动力学解耦成标量幂 |
+| **亏损与复数情形** | $\mathbf{J}_2(\lambda)^k = \lambda^k\mathbf{I} + k\lambda^{k-1}\mathbf{N}$, $\lambda = r e^{\pm i\theta}$ | 缺失特征向量导致 $k\lambda^{k-1}$ 瞬态增长；共轭复对在 2D 平面上旋转并缩放 |
+| **谱定理** | $\mathbf{A} = \mathbf{A}^\top \implies \mathbf{A} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^\top$ | 每个实对称矩阵都有实特征值与正交归一特征基（$\mathbf{V}^{-1} = \mathbf{V}^\top$） |
+| **二次型与 Rayleigh 商** | $\mathbf{x}^\top\mathbf{A}\mathbf{x} = \sum_i \lambda_i y_i^2$, $R(\mathbf{x}) \in [\lambda_{\min}, \lambda_{\max}]$ | $\mathbf{A} \succ 0 \iff$ 所有 $\lambda_i > 0$；把梯度下降步长限制在 $\eta < 2/\lambda_{\max}$ |
+| **Marchenko–Pastur 主体** | $\lambda(\tfrac{1}{n}\mathbf{X}^\top\mathbf{X}) \in [(1-\sqrt{c})^2, (1+\sqrt{c})^2]$ | 纯噪声样本特征值随 $c = d/n$ 散开；只有超出 $(1+\sqrt{c})^2$ 的尖峰才是信号 |
 :::

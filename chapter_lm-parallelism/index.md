@@ -1,7 +1,7 @@
 # Parallelism Beyond One Node
 :label:`chap_lm_parallelism`
 
-The reader ran DDP on four GPUs in :numref:`sec_multi_gpu_concise` and FSDP once, on two GPUs, in :numref:`sec_sharding`; an 8B model's 128 GB of training state fits no card, so the state is cut up and the pieces must talk, across machines, for weeks, while the hardware fails under them.
+读者在 :numref:`sec_multi_gpu_concise` 里用四块 GPU 跑过 DDP，也在 :numref:`sec_sharding` 里用两块 GPU 跑过一次 FSDP；一个 80 亿参数模型的 128 GB 训练状态放不进任何一张卡，于是状态必须被切开，各分片之间要跨机器通信、持续数周，而硬件在此期间随时可能出故障。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 6 Parallelism Beyond One Node").

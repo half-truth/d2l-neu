@@ -80,7 +80,7 @@ $$\mathrm{SE}\big(\epsilon_{\mathcal{D}}(f)\big) = \sqrt{\frac{\epsilon(f)(1 - \
    :eqlabel:`eq_generalization-classification-hoeffding`
    令右边等于 $\delta = 0.05$，得 $95\%$ 的 Hoeffding 半径 $r = \sqrt{\log(2/\delta)/(2n)}$（要求 $r \leq 0.01$ 需 $n \geq \log(40)/(2 \times 0.01^2) \approx 18{,}445$ 个样本，约为正态处方量的两倍：两者都假设最坏情形方差 $1/4$，但 Hoeffding 的指数尾界对每个 $n$ 都成立，且比精确的正态分位数更松）。
 
-Let us simulate $10{,}000$ independent test sets across sizes $n \in [100, 10{,}000]$ for two classifiers (one with $\epsilon = 0.17$ and one with $\epsilon = 0.01$) and plot the empirical coverage of both $95\%$ intervals:
+我们对两个分类器（一个 $\epsilon = 0.17$、一个 $\epsilon = 0.01$）在 $n \in [100, 10{,}000]$ 各规模上模拟 $10{,}000$ 个独立测试集，并绘出两种 $95\%$ 区间的经验覆盖率：
 
 ```{.python .input #generalization-classification-the-test-set-2}
 rng = np.random.default_rng()

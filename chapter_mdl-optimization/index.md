@@ -59,7 +59,7 @@ further-reading
 ::: {.cover}
 [Dive into Deep Learning · §35]{.kicker}
 
-Mathematics for Deep Learning: Optimization<br>**smoothness · condition number · momentum · curvature · convexity · stochastic noise · preconditioning · duality · numerics**
+深度学习中的数学：优化<br>**光滑性 · 条件数 · 动量 · 曲率 · 凸性 · 随机噪声 · 预条件 · 对偶性 · 数值**
 :::
 :::
 

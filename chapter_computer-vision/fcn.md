@@ -969,7 +969,7 @@ Darrell 2015）是实现逐像素预测的最简路径：
 ![FCN：预训练 CNN 主干 + 1×1 卷积 → 类别得分 → 转置卷积上采样。](../img/fcn.svg){width=82%}
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="准备"}
 @fcn-fully-convolutional-networks
 :::
 

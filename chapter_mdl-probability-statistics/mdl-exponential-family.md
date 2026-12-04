@@ -1,4 +1,4 @@
-# The Exponential Family
+# 指数族
 :label:`sec_mdl-exponential-family`
 
 线性回归、逻辑斯谛回归和 softmax 回归各自最小化不同的损失函数。然而，当我们对这些损失关于模型权重求导时，三者给出的训练规则完全相同：输入乘以预测与观测之差。当三个看似独立的推导汇聚到同一个公式时，其下通常藏着同一个结构。:numref:`sec_mdl-distributions` 中的分布目录里，每个分布的均值和方差似乎都需要自己巧妙的代数技巧，这也指向了同样的怀疑。

@@ -1193,7 +1193,7 @@ $$\hat{W}_{o,i,k} = \gamma \cdot \frac{W_{o,i,k} - \mu_{W_o}}{\sqrt{N_{\text{in}
 :::
 :::
 
-::: {.slide title="Summary: Key Takeaways on Normalization Layers"}
+::: {.slide title="小结：归一化层的要点"}
 [小结]{.kicker}
 
 ::: {.cols .vc}

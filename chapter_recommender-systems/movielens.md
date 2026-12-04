@@ -317,7 +317,7 @@ def split_and_load_ml100k(split_mode='seq-aware', feedback='explicit',
 
 <!-- slides -->
 
-::: {.slide title="MovieLens Dataset"}
+::: {.slide title="MovieLens 数据集"}
 **MovieLens** — 推荐系统领域最经典的基准数据集。
 100k 版本：943 位用户、1682 部电影、100k 条 1–5 分的
 显式评分。稀疏：用户×条目矩阵中仅约 6% 被填充。
@@ -332,7 +332,7 @@ def split_and_load_ml100k(split_mode='seq-aware', feedback='explicit',
 神经协同过滤。
 :::
 
-::: {.slide title="MovieLens supplies ratings, identifiers, and time"}
+::: {.slide title="MovieLens 提供评分、标识符与时间"}
 @movielens-getting-the-data-1
 
 . . .
@@ -340,14 +340,14 @@ def split_and_load_ml100k(split_mode='seq-aware', feedback='explicit',
 @movielens-getting-the-data-2
 :::
 
-::: {.slide title="Most user--item entries are unobserved"}
+::: {.slide title="大多数用户--物品条目未被观测"}
 稀疏度计算与评分分布直方图 —
 推荐数据集最富信息量的两项诊断：
 
 @movielens-statistics-of-the-dataset-1
 :::
 
-::: {.slide title="Most user--item entries are unobserved (cont.)"}
+::: {.slide title="大多数用户--物品条目未被观测（续）"}
 观测条目的评分分布：
 
 ::: {.cols .vc}
@@ -361,7 +361,7 @@ def split_and_load_ml100k(split_mode='seq-aware', feedback='explicit',
 :::
 :::
 
-::: {.slide title="Random and chronological splits estimate different tasks"}
+::: {.slide title="随机划分与按时间划分估计不同的任务"}
 ::: {.cols}
 ::: {.col .narrow}
 两种划分支持不同的评估协议：
@@ -377,19 +377,19 @@ def split_and_load_ml100k(split_mode='seq-aware', feedback='explicit',
 :::
 :::
 
-::: {.slide title="Explicit and implicit tasks require different examples"}
+::: {.slide title="显式与隐式任务需要不同的样本"}
 `load_data_ml100k` 把评分行转换为显式分数或隐式交互：
 
 @movielens-loading-the-data-1
 :::
 
-::: {.slide title="Explicit and implicit tasks (cont.)"}
+::: {.slide title="显式与隐式任务（续）"}
 `split_and_load_ml100k` 划分数据并把两部分包装进加载器：
 
 @movielens-loading-the-data-2
 :::
 
-::: {.slide title="The evaluation protocol is part of the problem"}
+::: {.slide title="评估协议是问题的一部分"}
 - MovieLens-100k：小而理解充分的评分数据集
   — 适合教学，对 SOTA 级声明而言太小。
 - 稀疏性（约 94% 缺失）是本章每种方法

@@ -1,224 +1,224 @@
-# Notation
+# 记号
 :label:`chap_notation`
 
-Clear, consistent notation makes it much easier to connect mathematical ideas to code across a book that spans linear algebra, calculus, probability, optimization, and modern neural architectures. Throughout this book, we adhere to a uniform typographic hierarchy: lowercase italic letters ($x$) denote scalars, bold lowercase letters ($\mathbf{x}$) denote vectors, bold uppercase letters ($\mathbf{X}$) denote matrices, sans-serif uppercase letters ($\mathsf{X}$) denote higher-order tensors, calligraphic letters ($\mathcal{X}$) denote sets, and uppercase italic letters ($X$) denote random variables.
+清晰、一致的记号能让人在一本横跨线性代数、微积分、概率论、优化与现代神经架构的书中，更容易把数学概念与代码联系起来。在本书全篇中，我们遵循统一的排版层级：小写斜体字母（$x$）表示标量，粗体小写字母（$\mathbf{x}$）表示向量，粗体大写字母（$\mathbf{X}$）表示矩阵，无衬线大写字母（$\mathsf{X}$）表示更高阶的张量，花体字母（$\mathcal{X}$）表示集合，大写斜体字母（$X$）表示随机变量。
 
-In the reference lists below, the indefinite article *"a"* indicates a general typographic convention (for example, "$x$: a scalar" means that lowercase italic letters generally represent scalars), whereas the definite article *"the"* indicates a symbol with a specific fixed meaning, such as "$\mathbb{R}$: the set of real numbers".
+在下面的参考列表中，不定冠词 *“一个”* 表示一种一般性的排版约定（例如，“$x$：一个标量”表示小写斜体字母通常代表标量），而定冠词 *“该”* 表示具有特定固定含义的符号，例如“$\mathbb{R}$：实数集”。
 
-Because the alphabet is finite, a few standard letters carry more than one meaning across subfields. In every case, the syntactic form and context of the symbol disambiguate it: for example, the sigmoid function $\sigma(\cdot)$ takes a parenthesized argument, a standard deviation $\sigma_X$ carries a random variable as a subscript, a singular value $\sigma_i(\mathbf{X})$ is indexed and applied to a matrix, and the noise schedule $\sigma_t$ of a diffusion model is indexed by time $t$. We note potential ambiguities explicitly below. Chapters that introduce a larger domain-specific vocabulary also open with a dedicated notation table, including optimization (:numref:`tab_mdl-opt-notation`), information theory (:numref:`tab_mdl-it-notation`), dynamics (:numref:`tab_mdl-dyn-notation`), reinforcement learning (:numref:`tab_rl_notation`), generative adversarial networks (:numref:`tab_gan_notation`), and diffusion models (:numref:`tab_diffusion-notation`). The final sections of this chapter summarize the core notation for several advanced topics.
-
-
-
-## Numerical Objects
-
-* $x$: a scalar
-* $\mathbf{x}$: a vector (by default a column vector)
-* $(x_1, \ldots, x_n)$: the column vector with entries $x_1, \ldots, x_n$ written inline; a matrix row is written the same way in running text, as in "the rows $(0, 1, 2)$ and $(3, 4, 5)$"
-* $\mathbf{X}$: a matrix
-* $\mathsf{X}$: a tensor with more than two axes
-* $\mathbf{I}$: the identity matrix of a contextually determined dimension (a square matrix with $1$ on the main diagonal and $0$ everywhere else)
-* $\mathbf{0}$, $\mathbf{1}$: the vectors of all zeros and all ones of a contextually determined dimension
-* $x_i$: the $i^\textrm{th}$ element of vector $\mathbf{x}$
-* $x_{ij}$, $[\mathbf{X}]_{i,j}$: the element of matrix $\mathbf{X}$ at row $i$ and column $j$
+由于字母表是有限的，少数标准字母在不同子领域中会承载不止一种含义。在每种情况下，符号的语法形式和上下文都会消除歧义：例如，sigmoid 函数 $\sigma(\cdot)$ 接受带括号的参数，标准差 $\sigma_X$ 把随机变量作为下标，奇异值 $\sigma_i(\mathbf{X})$ 带索引并作用于矩阵，而扩散模型的噪声调度 $\sigma_t$ 由时间 $t$ 索引。我们在下文中会明确指出潜在的歧义。引入较多领域专用词汇的章节也会以专门的记号表开篇，包括优化（:numref:`tab_mdl-opt-notation`）、信息论（:numref:`tab_mdl-it-notation`）、动力学（:numref:`tab_mdl-dyn-notation`）、强化学习（:numref:`tab_rl_notation`）、生成对抗网络（:numref:`tab_gan_notation`）和扩散模型（:numref:`tab_diffusion-notation`）。本章的最后几节总结了若干高级主题的核心记号。
 
 
 
-## Set Theory
+## 数值对象
 
-* $\mathcal{X}$: a set
-* $\mathbb{R}$: the set of real numbers
-* $\mathbb{R}^n$: the set of $n$-dimensional real vectors
-* $\mathbb{R}^{a\times b}$: the set of real matrices with $a$ rows and $b$ columns
-* $|\mathcal{X}|$: the cardinality (number of elements) of set $\mathcal{X}$
-* $\mathcal{A}\cup\mathcal{B}$: the union of sets $\mathcal{A}$ and $\mathcal{B}$
-* $\mathcal{A}\cap\mathcal{B}$: the intersection of sets $\mathcal{A}$ and $\mathcal{B}$
-* $\mathcal{A}\setminus\mathcal{B}$: the set difference (the elements of $\mathcal{A}$ that do not belong to $\mathcal{B}$)
-
-
-
-## Functions and Operators
-
-* $f(\cdot)$: a function
-* $\log(\cdot)$: the natural logarithm (base $e$)
-* $\log_2(\cdot)$: the base-$2$ logarithm
-* $\exp(\cdot)$: the exponential function
-* $\sigma(\cdot)$: the logistic sigmoid function, $\sigma(x) = 1/(1 + e^{-x})$
-* $\mathrm{softmax}(\mathbf{o})$: the softmax vector with entries $\exp(o_i) / \sum_j \exp(o_j)$
-* $\mathbf{1}(\cdot)$: the indicator function, equal to $1$ when its Boolean argument is true and $0$ otherwise (distinguished from the all-ones vector $\mathbf{1}$ by taking an argument)
-* $\operatorname{argmax}_x f(x)$, $\operatorname{argmin}_x f(x)$: a value of $x$ that maximizes or minimizes $f(x)$
-* $\sum$: summation over a collection of elements
-* $\prod$: product over a collection of elements
-* $O(\cdot)$: an asymptotic upper bound up to a constant factor, as in a cost of $O(n^2)$ operations
-* $\propto$: proportional to (the two sides differ by a constant factor independent of the variable of interest)
-* $\stackrel{\textrm{def}}{=}$: equality by definition of the symbol on the left-hand side
+* $x$：一个标量
+* $\mathbf{x}$：一个向量（默认为列向量）
+* $(x_1, \ldots, x_n)$：各分量为 $x_1, \ldots, x_n$ 的列向量以行内方式书写；矩阵的一行在正文中也按同样方式书写，如“行 $(0, 1, 2)$ 和 $(3, 4, 5)$”
+* $\mathbf{X}$：一个矩阵
+* $\mathsf{X}$：一个轴数多于二的张量
+* $\mathbf{I}$：维数由上下文确定的单位矩阵（主对角线上为 $1$、其余处为 $0$ 的方阵）
+* $\mathbf{0}$, $\mathbf{1}$：维数由上下文确定的全零向量和全一向量
+* $x_i$：向量 $\mathbf{x}$ 的第 $i^\textrm{th}$ 个元素
+* $x_{ij}$, $[\mathbf{X}]_{i,j}$：矩阵 $\mathbf{X}$ 中位于第 $i$ 行第 $j$ 列的元素
 
 
 
-## Linear Algebra
+## 集合论
 
-* $(\cdot)^\top$: the transpose of a vector or matrix
-* $\mathbf{X}^{-1}$: the inverse of square matrix $\mathbf{X}$
-* $\mathbf{X}^{+}$: the Moore–Penrose pseudoinverse of matrix $\mathbf{X}$
-* $\langle \mathbf{x}, \mathbf{y} \rangle$: the inner (dot) product of vectors $\mathbf{x}$ and $\mathbf{y}$, also written $\mathbf{x}^\top \mathbf{y}$
-* $\odot$: the Hadamard (elementwise) product
-* $[\cdot, \cdot]$: concatenation of vectors or matrices
-* $\|\cdot\|_p$: the $\ell_p$ vector norm
-* $\|\cdot\|$: the Euclidean ($\ell_2$) norm
-* $\|\mathbf{X}\|_2$: the spectral (operator) norm of matrix $\mathbf{X}$, equal to its largest singular value
-* $\|\mathbf{X}\|_F$: the Frobenius norm of matrix $\mathbf{X}$, equal to the $\ell_2$ norm of its entries
-* $\|\mathbf{X}\|_*$: the nuclear (trace) norm of matrix $\mathbf{X}$, equal to the sum of its singular values
-* $\operatorname{diag}(\mathbf{x})$: the diagonal matrix with the entries of vector $\mathbf{x}$ on its main diagonal
-* $\operatorname{rank}\mathbf{X}$, $\operatorname{tr}\mathbf{X}$, $\det\mathbf{X}$: the rank, trace, and determinant of matrix $\mathbf{X}$
-* $\lambda_i$, $\lambda_{\max}(\mathbf{X})$: an eigenvalue of a square matrix, and the largest eigenvalue of a symmetric matrix $\mathbf{X}$
-* $\sigma_i(\mathbf{X})$: the $i^\textrm{th}$ largest singular value of matrix $\mathbf{X}$ (not to be confused with the sigmoid function $\sigma(\cdot)$)
-* $\kappa(\mathbf{X})$: the condition number of matrix $\mathbf{X}$, equal to the ratio of its largest to its smallest nonzero singular value
-* $\rho(\mathbf{X})$: the spectral radius of a square matrix $\mathbf{X}$, equal to the largest absolute value (modulus) among its eigenvalues (not to be confused with the correlation coefficient $\rho(X, Y)$ below)
-* $\mathbf{X}\succeq 0$, $\mathbf{X}\succ 0$: the symmetric matrix $\mathbf{X}$ is positive semidefinite ($\mathbf{X}\succeq 0$) or positive definite ($\mathbf{X}\succ 0$)
+* $\mathcal{X}$：一个集合
+* $\mathbb{R}$：实数集
+* $\mathbb{R}^n$：$n$ 维实向量构成的集合
+* $\mathbb{R}^{a\times b}$：$a$ 行 $b$ 列实矩阵构成的集合
+* $|\mathcal{X}|$：集合 $\mathcal{X}$ 的基数（元素个数）
+* $\mathcal{A}\cup\mathcal{B}$：集合 $\mathcal{A}$ 与 $\mathcal{B}$ 的并集
+* $\mathcal{A}\cap\mathcal{B}$：集合 $\mathcal{A}$ 与 $\mathcal{B}$ 的交集
+* $\mathcal{A}\setminus\mathcal{B}$：集合差（属于 $\mathcal{A}$ 但不属于 $\mathcal{B}$ 的元素）
 
 
 
-## Calculus
+## 函数与算子
 
-* $\frac{dy}{dx}$, $f'(x)$: the derivative of $y$ with respect to $x$, and the derivative of $f$ evaluated at $x$
-* $\frac{\partial y}{\partial x}$: the partial derivative of $y$ with respect to $x$
-* $\nabla_{\mathbf{x}} y$: the gradient of scalar $y$ with respect to vector $\mathbf{x}$
-* $\mathbf{J}$, $\frac{\partial \mathbf{f}}{\partial \mathbf{x}}$: the Jacobian matrix of vector-valued function $\mathbf{f}$ with respect to $\mathbf{x}$
-* $\nabla^2 f$: the Hessian matrix of $f$, containing its second-order partial derivatives
-* $\nabla \cdot \mathbf{f}$, $\Delta f$: the divergence of vector field $\mathbf{f}$ and the Laplacian of scalar function $f$
-* $\int_a^b f(x) \,dx$: the definite integral of $f$ from $a$ to $b$ with respect to $x$
-* $\int f(x) \,dx$: the indefinite integral (antiderivative) of $f$ with respect to $x$
-
-
-
-## Probability and Information Theory
-
-* $X$: a random variable
-* $P$: a probability distribution
-* $X \sim P$: the random variable $X$ follows distribution $P$
-* $P(X=x)$: the probability assigned to the event that random variable $X$ takes the value $x$
-* $P(X \mid Y)$: the conditional probability distribution of $X$ given $Y$
-* $p(\cdot)$: a probability density function (PDF) or probability mass function (PMF) associated with distribution $P$
-* $\mathbb{E}[X]$: the expectation of random variable $X$
-* $\mathbb{E}_{x \sim P}[f(x)]$: the expectation of $f(x)$ when $x$ is drawn from distribution $P$
-* $X \perp Y$: random variables $X$ and $Y$ are statistically independent
-* $X \perp Y \mid Z$: random variables $X$ and $Y$ are conditionally independent given $Z$
-* $\sigma$, $\sigma_X$: a standard deviation in general, and the standard deviation of random variable $X$ in particular
-* $\textrm{Var}(X)$: the variance of random variable $X$, equal to $\sigma^2_X$
-* $\textrm{Cov}(X, Y)$: the covariance of random variables $X$ and $Y$
-* $\boldsymbol{\Sigma}$: a covariance matrix
-* $\rho(X, Y)$: the Pearson correlation coefficient between $X$ and $Y$, equal to $\frac{\textrm{Cov}(X, Y)}{\sigma_X \sigma_Y}$
-* $\mathcal{N}(\mu, \sigma^2)$: the univariate Gaussian (normal) distribution with mean $\mu$ and variance $\sigma^2$; $\mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$ denotes its multivariate form
-* $H(X)$, $h(X)$: the Shannon entropy of a discrete random variable $X$, and the differential entropy of a continuous random variable $X$
-* $I(X; Y)$: the mutual information between random variables $X$ and $Y$
-* $D_{\textrm{KL}}(P\|Q)$: the Kullback–Leibler (KL) divergence (relative entropy) from distribution $P$ to distribution $Q$
+* $f(\cdot)$：一个函数
+* $\log(\cdot)$：自然对数（以 $e$ 为底）
+* $\log_2(\cdot)$：以 $2$ 为底的对数
+* $\exp(\cdot)$：指数函数
+* $\sigma(\cdot)$：logistic sigmoid 函数，$\sigma(x) = 1/(1 + e^{-x})$
+* $\mathrm{softmax}(\mathbf{o})$：各分量为 $\exp(o_i) / \sum_j \exp(o_j)$ 的 softmax 向量
+* $\mathbf{1}(\cdot)$：指示函数，当其布尔参数为真时等于 $1$，否则等于 $0$（通过接受参数与全一向量 $\mathbf{1}$ 区分）
+* $\operatorname{argmax}_x f(x)$, $\operatorname{argmin}_x f(x)$：使 $f(x)$ 取最大值或最小值的 $x$ 的值
+* $\sum$：对一组元素求和
+* $\prod$：对一组元素求积
+* $O(\cdot)$：在常数因子意义下的渐近上界，如 $O(n^2)$ 次运算的代价
+* $\propto$：成正比（两边相差一个与所关注变量无关的常数因子）
+* $\stackrel{\textrm{def}}{=}$：按左边符号的定义而成立的相等
 
 
 
-## Data, Models, and Training
+## 线性代数
 
-* $n$: the number of examples in a dataset
-* $d$: the number of input features (dimensionality of an example)
-* $\mathbf{x}^{(i)}$, $y^{(i)}$: the feature vector and target label of the $i^\textrm{th}$ example
-* $\mathcal{D}$: a dataset, such as $\{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n$
-* $\mathbf{X} \in \mathbb{R}^{n \times d}$: a design matrix or minibatch matrix, arranged with one example per row
-* $\mathcal{B}$: a minibatch of examples, of size $|\mathcal{B}|$
-* $\hat{y}$: a model's prediction of target $y$
-* $\mathbf{w}$, $b$: the weight vector and scalar bias of a linear model
-* $\mathbf{W}^{(\ell)}$, $\mathbf{b}^{(\ell)}$: the weight matrix and bias vector of layer $\ell$, as in $\mathbf{W}^{(1)}$
-* $\theta$, $\boldsymbol{\theta}$: the parameters of a model (written in bold $\boldsymbol{\theta}$ when collected into a single vector)
-* $l$, $\ell$: a per-example loss function
-* $L$: the empirical loss averaged over a dataset or minibatch
-* $\eta$: the learning rate (step size) of a gradient-based optimizer
-* $\lambda$: the regularization strength of an $\ell_2$ weight-decay penalty $\frac{\lambda}{2}\|\mathbf{w}\|^2$
-* $t$, $T$: a discrete or continuous time step $t$, and the total length $T$ of a sequence
-* $\mathbf{x}_t$, $\mathbf{h}_t$: the input and hidden state at time step $t$
-
-
-
-## Attention and Transformers
-
-These symbols are introduced in :numref:`chap_attention` and used throughout :numref:`chap_transformers` and the chapters that build on it.
-
-* $\mathbf{q}$, $\mathbf{k}_i$, $\mathbf{v}_i$: a query vector, and the key and value vectors of item $i$ (:numref:`sec_queries-keys-values`)
-* $a(\mathbf{q}, \mathbf{k})$: an attention scoring function, such as $\mathbf{q}^\top \mathbf{k} / \sqrt{d}$ for scaled dot-product attention
-* $\alpha(\mathbf{q}, \mathbf{k}_i)$: the attention weight assigned to key $i$, obtained by applying the softmax function to the scores across all keys
-* $\mathbf{Q}$, $\mathbf{K}$, $\mathbf{V}$: the stacked matrices of $n$ queries, $m$ keys, and $m$ values (one per row), which scaled dot-product attention maps to $\mathrm{softmax}(\mathbf{Q}\mathbf{K}^\top / \sqrt{d})\,\mathbf{V}$ (:numref:`sec_attention-scoring-functions`)
-* $d$, $d_v$: the dimension (width) of queries and keys ($d$), and of values ($d_v$)
-* $H$, $d_h$: the number of attention heads and the per-head dimension, $d_h = d/H$ (:numref:`sec_multihead-attention`)
+* $(\cdot)^\top$：向量或矩阵的转置
+* $\mathbf{X}^{-1}$：方阵 $\mathbf{X}$ 的逆
+* $\mathbf{X}^{+}$：矩阵 $\mathbf{X}$ 的 Moore–Penrose 伪逆
+* $\langle \mathbf{x}, \mathbf{y} \rangle$：向量 $\mathbf{x}$ 与 $\mathbf{y}$ 的内积（点积），也写作 $\mathbf{x}^\top \mathbf{y}$
+* $\odot$：Hadamard 积（逐元素乘积）
+* $[\cdot, \cdot]$：向量或矩阵的拼接
+* $\|\cdot\|_p$：$\ell_p$ 向量范数
+* $\|\cdot\|$：欧几里得（$\ell_2$）范数
+* $\|\mathbf{X}\|_2$：矩阵 $\mathbf{X}$ 的谱范数（算子范数），等于其最大奇异值
+* $\|\mathbf{X}\|_F$：矩阵 $\mathbf{X}$ 的 Frobenius 范数，等于其各元素的 $\ell_2$ 范数
+* $\|\mathbf{X}\|_*$：矩阵 $\mathbf{X}$ 的核范数（迹范数），等于其各奇异值之和
+* $\operatorname{diag}(\mathbf{x})$：以向量 $\mathbf{x}$ 的各分量为对角元的对角矩阵
+* $\operatorname{rank}\mathbf{X}$, $\operatorname{tr}\mathbf{X}$, $\det\mathbf{X}$：矩阵 $\mathbf{X}$ 的秩、迹与行列式
+* $\lambda_i$, $\lambda_{\max}(\mathbf{X})$：方阵的一个特征值，以及对称矩阵 $\mathbf{X}$ 的最大特征值
+* $\sigma_i(\mathbf{X})$：矩阵 $\mathbf{X}$ 第 $i^\textrm{th}$ 大的奇异值（不要与 sigmoid 函数 $\sigma(\cdot)$ 混淆）
+* $\kappa(\mathbf{X})$：矩阵 $\mathbf{X}$ 的条件数，等于其最大非零奇异值与最小非零奇异值之比
+* $\rho(\mathbf{X})$：方阵 $\mathbf{X}$ 的谱半径，等于其各特征值中绝对值（模）的最大者（不要与下文的相关系数 $\rho(X, Y)$ 混淆）
+* $\mathbf{X}\succeq 0$, $\mathbf{X}\succ 0$：对称矩阵 $\mathbf{X}$ 是半正定的（$\mathbf{X}\succeq 0$）或正定的（$\mathbf{X}\succ 0$）
 
 
 
-## State Space Models
+## 微积分
 
-These symbols are introduced in :numref:`chap_modern_rnn`.
-
-* $\mathbf{A}$, $\mathbf{B}$, $\mathbf{C}$, $D$: the state transition matrix, input projection, output readout, and feedthrough (skip) term of a state space model (:numref:`subsec_state-space`)
-* $N$: the latent state dimension per channel
-* $\lambda_n$: the $n^\textrm{th}$ diagonal entry (rate) of a diagonal state matrix, whose corresponding state component decays by $e^{\Delta \lambda_n}$ per step
-* $\Delta$, $\Delta_t$: the discretization step size (:numref:`subsec_zoh`), and its input-dependent (selective) counterpart in Mamba (:numref:`sec_mamba`)
-* $\mathbf{S}_t \in \mathbb{R}^{d_v \times d_k}$: a matrix-valued recurrent state updated via outer products $\mathbf{v}_t \mathbf{k}_t^\top$ and read with a query $\mathbf{q}_t$ (:numref:`sec_matrix-state`); here the key dimension is written $d_k$ alongside the value dimension $d_v$
-* $\beta_t$: the write strength (learning rate) of the delta update rule (:numref:`sec_deltanet`)
-
-
-
-## Reinforcement Learning
-
-These symbols are used across :numref:`chap_reinforcement_learning` and :numref:`chap_deep_rl`; :numref:`tab_rl_notation` provides a complete listing along with the section where each symbol is defined.
-
-* $\mathcal{S}$, $\mathcal{A}$: the state space and action space
-* $s_t$, $a_t$, $r_t$: the state, action, and scalar reward at time step $t$
-* $P(s' \mid s, a)$: the Markov transition kernel giving the probability of transitioning to state $s'$ from state $s$ under action $a$
-* $r(s, a)$: the expected immediate reward for taking action $a$ in state $s$
-* $\gamma$: the discount factor, $\gamma \in [0, 1)$
-* $\tau$, $R(\tau)$: a trajectory $(s_0, a_0, r_0, s_1, \ldots)$ and its discounted return $R(\tau) = \sum_t \gamma^t r_t$
-* $\pi(a \mid s)$: a stochastic policy giving the probability of selecting action $a$ in state $s$; for a deterministic policy, $\pi(s)$ denotes the chosen action
-* $\pi_\theta$, $J(\theta)$: a parameterized policy with parameters $\theta$, and its expected discounted return
-* $V^\pi(s)$, $Q^\pi(s, a)$: the state-value and action-value functions under policy $\pi$ (the expected return starting from state $s$, and starting from state $s$ after taking action $a$)
-* $V^*$, $Q^*$: the optimal state-value and action-value functions
-* $A^\pi(s, a)$: the advantage function, $A^\pi(s, a) = Q^\pi(s, a) - V^\pi(s)$
-* $\delta_t$: the temporal-difference (TD) error at step $t$
-* $\epsilon$: the exploration probability in $\epsilon$-greedy action selection
+* $\frac{dy}{dx}$, $f'(x)$：$y$ 关于 $x$ 的导数，以及 $f$ 在 $x$ 处的导数
+* $\frac{\partial y}{\partial x}$：$y$ 关于 $x$ 的偏导数
+* $\nabla_{\mathbf{x}} y$：标量 $y$ 关于向量 $\mathbf{x}$ 的梯度
+* $\mathbf{J}$, $\frac{\partial \mathbf{f}}{\partial \mathbf{x}}$：向量值函数 $\mathbf{f}$ 关于 $\mathbf{x}$ 的雅可比矩阵
+* $\nabla^2 f$：$f$ 的海森矩阵，包含其各二阶偏导数
+* $\nabla \cdot \mathbf{f}$, $\Delta f$：向量场 $\mathbf{f}$ 的散度与标量函数 $f$ 的拉普拉斯算子
+* $\int_a^b f(x) \,dx$：$f$ 关于 $x$ 从 $a$ 到 $b$ 的定积分
+* $\int f(x) \,dx$：$f$ 关于 $x$ 的不定积分（原函数）
 
 
 
-## Generative Adversarial Networks
+## 概率与信息论
 
-These symbols belong to :numref:`chap_gans`; :numref:`tab_gan_notation` lists every symbol along with its defining section and common alternatives in the literature.
-
-* $p$, $q$, $m$: the true data density, the generator's model density, and their equal mixture $m = \tfrac12(p + q)$
-* $x \sim p$, $x' \sim q$: a real sample drawn from the data distribution and a synthetic sample drawn from the generator
-* $y$: the binary source label of a sample ($y = 1$ for real data and $y = 0$ for generated samples)
-* $z$, $G$: the latent noise variable and the generator network, producing $x' = G(z)$
-* $D$: the critic's (or discriminator's) realness logit, so that $\sigma(D(x))$ represents the estimated probability that sample $x$ is real
-* $V$: the value function of the minimax log-loss game
-* $\rho = p/q$, $\lambda = \log \rho$: the likelihood ratio (density ratio) and log-density ratio
-* $\eta = p/(p + q)$: the Bayes-optimal class posterior probability that a sample is real (note that within :numref:`chap_gans`, the optimizer step size is written $h$ rather than $\eta$)
-* $f$, $D_f$: a divergence function and its $f$-divergence
-* $\Phi$, $d_{\mathrm{Rp}}$: the pairing (relativistic) objective and its value at the optimal critic
-* $\gamma$, $R_1$, $R_2$: the gradient-penalty weight and the zero-centered gradient penalties evaluated on real data ($R_1$) and generated samples ($R_2$)
-* $c$: a conditioning variable, such as a class label or text prompt
-
-
-
-## Diffusion Models
-
-These symbols belong to :numref:`chap_diffusion` and match the conventions of :numref:`chap_mdl-dynamics` (:numref:`tab_mdl-dyn-notation`). Throughout this book, we use a single unified time direction: clean data reside at $t = 0$, pure noise resides at $t = 1$, and generative samplers integrate backward from $t = 1$ down to $t = 0$. (Note that some flow-matching papers reverse this convention; see :numref:`sec_diffusion-gaussian-paths`.) The chapter collects its symbols, with the notations papers use for them, in :numref:`tab_diffusion-notation`.
-
-* $\mathbf{x}_0$, $\boldsymbol{\epsilon}$: a clean data point and an independent standard Gaussian noise vector, $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$
-* $\mathbf{x}_t = \alpha_t \mathbf{x}_0 + \sigma_t \boldsymbol{\epsilon}$: the noisy state at time $t \in [0, 1]$ along a Gaussian probability path
-* $\alpha_t$, $\sigma_t$: the signal and noise schedule coefficients along the path (distinct from a learning rate or the standard deviation of the data)
-* $\bar\alpha_t = \alpha_t^2$, $\beta(t)$: the squared signal coefficient of the variance-preserving path and its rate (:numref:`sec_diffusion-gaussian-paths`)
-* $k$, $T$, $\beta_k$: a step of the DDPM chain, the number of steps, and the variance added at step $k$ (:numref:`sec_diffusion-gaussian-paths`)
-* $\lambda_t = \log(\alpha_t^2 / \sigma_t^2)$: the log signal-to-noise ratio (log-SNR), which decreases monotonically from $+\infty$ at clean data ($t=0$) to $-\infty$ at pure noise ($t=1$)
-* $p_t$, $\nabla \log p_t$: the marginal density of $\mathbf{x}_t$ at time $t$ and its score function
-* $\hat{\mathbf{x}}_0$, $\hat{\boldsymbol{\epsilon}}$: the posterior expectations $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t]$ and $\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{x}_t]$ predicted by a denoising network
-* $\mathbf{u}_t$, $\mathbf{u}_{\boldsymbol{\theta}}$, $\hat{\mathbf{u}}$: the probability-flow velocity field that transports samples along the path, a neural network parameterized by $\boldsymbol{\theta}$ trained to approximate it, and that network's predicted velocity
-* $\bar{\mathbf{x}} = \mathbf{x}_t / \alpha_t$, $\bar\sigma = \sigma_t / \alpha_t$: the coordinates in which every Gaussian path reads $\bar{\mathbf{x}} = \mathbf{x}_0 + \bar\sigma \boldsymbol{\epsilon}$ and the samplers take their steps (:numref:`sec_diffusion-integration`); here the bar means division by $\alpha_t$, not the square it denotes in $\bar\alpha_t = \alpha_t^2$
-* $\mathbf{v} = \alpha_t \boldsymbol{\epsilon} - \sigma_t \mathbf{x}_0$: the target vector in $\mathbf{v}$-prediction (:numref:`sec_diffusion-gaussian-paths`)
-* $\tilde{\mathbf{u}}$: the classifier-free guided velocity field (:numref:`subsec_diffusion-images-guided`)
-* $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$, $\mathbf{u}_{\textrm{ref}}$: the average velocity between times $t$ and $s$, and the reference velocity (either a teacher model's prediction $\hat{\mathbf{u}}$ or the conditional velocity $\boldsymbol{\epsilon} - \mathbf{x}_0$) used in few-step distillation losses (:numref:`sec_diffusion-few-step`)
-* $c$, $\gamma$: a conditioning signal and the guidance scale (:numref:`subsec_diffusion-images-guided`)
+* $X$：一个随机变量
+* $P$：一个概率分布
+* $X \sim P$：随机变量 $X$ 服从分布 $P$
+* $P(X=x)$：赋予随机变量 $X$ 取值为 $x$ 这一事件的概率
+* $P(X \mid Y)$：给定 $Y$ 时 $X$ 的条件概率分布
+* $p(\cdot)$：与分布 $P$ 相关联的概率密度函数（PDF）或概率质量函数（PMF）
+* $\mathbb{E}[X]$：随机变量 $X$ 的期望
+* $\mathbb{E}_{x \sim P}[f(x)]$：当 $x$ 采自分布 $P$ 时 $f(x)$ 的期望
+* $X \perp Y$：随机变量 $X$ 与 $Y$ 统计独立
+* $X \perp Y \mid Z$：随机变量 $X$ 与 $Y$ 在给定 $Z$ 时条件独立
+* $\sigma$, $\sigma_X$：一般意义下的标准差，特别是随机变量 $X$ 的标准差
+* $\textrm{Var}(X)$：随机变量 $X$ 的方差，等于 $\sigma^2_X$
+* $\textrm{Cov}(X, Y)$：随机变量 $X$ 与 $Y$ 的协方差
+* $\boldsymbol{\Sigma}$：一个协方差矩阵
+* $\rho(X, Y)$：$X$ 与 $Y$ 之间的 Pearson 相关系数，等于 $\frac{\textrm{Cov}(X, Y)}{\sigma_X \sigma_Y}$
+* $\mathcal{N}(\mu, \sigma^2)$：均值为 $\mu$、方差为 $\sigma^2$ 的一维高斯（正态）分布；$\mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$ 表示其多元形式
+* $H(X)$, $h(X)$：离散随机变量 $X$ 的香农熵，以及连续随机变量 $X$ 的微分熵
+* $I(X; Y)$：随机变量 $X$ 与 $Y$ 之间的互信息
+* $D_{\textrm{KL}}(P\|Q)$：从分布 $P$ 到分布 $Q$ 的 Kullback–Leibler（KL）散度（相对熵）
 
 
 
-[Discussions](https://d2l.discourse.group/t/25)
+## 数据、模型与训练
+
+* $n$：数据集中样本的个数
+* $d$：输入特征的个数（样本的维数）
+* $\mathbf{x}^{(i)}$, $y^{(i)}$：第 $i^\textrm{th}$ 个样本的特征向量与目标标签
+* $\mathcal{D}$：一个数据集，如 $\{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n$
+* $\mathbf{X} \in \mathbb{R}^{n \times d}$：一个设计矩阵或小批量矩阵，每行放一个样本
+* $\mathcal{B}$：一个样本小批量，大小为 $|\mathcal{B}|$
+* $\hat{y}$：模型对目标 $y$ 的预测
+* $\mathbf{w}$, $b$：线性模型的权重向量与标量偏置
+* $\mathbf{W}^{(\ell)}$, $\mathbf{b}^{(\ell)}$：第 $\ell$ 层的权重矩阵与偏置向量，如 $\mathbf{W}^{(1)}$
+* $\theta$, $\boldsymbol{\theta}$：模型的参数（当汇集为单个向量时写作粗体 $\boldsymbol{\theta}$）
+* $l$, $\ell$：单个样本的损失函数
+* $L$：在数据集或小批量上平均的经验损失
+* $\eta$：基于梯度的优化器的学习率（步长）
+* $\lambda$：$\ell_2$ 权重衰减惩罚 $\frac{\lambda}{2}\|\mathbf{w}\|^2$ 的正则化强度
+* $t$, $T$：离散或连续的时间步 $t$，以及序列的总长度 $T$
+* $\mathbf{x}_t$, $\mathbf{h}_t$：时间步 $t$ 的输入与隐藏状态
+
+
+
+## 注意力与 Transformer
+
+这些符号在 :numref:`chap_attention` 中引入，并在 :numref:`chap_transformers` 及在其基础上构建的章节中通篇使用。
+
+* $\mathbf{q}$, $\mathbf{k}_i$, $\mathbf{v}_i$：一个查询向量，以及条目 $i$ 的键向量与值向量（:numref:`sec_queries-keys-values`）
+* $a(\mathbf{q}, \mathbf{k})$：一个注意力打分函数，如缩放点积注意力的 $\mathbf{q}^\top \mathbf{k} / \sqrt{d}$
+* $\alpha(\mathbf{q}, \mathbf{k}_i)$：分配给键 $i$ 的注意力权重，由对全部键的打分应用 softmax 函数得到
+* $\mathbf{Q}$, $\mathbf{K}$, $\mathbf{V}$：$n$ 个查询、$m$ 个键和 $m$ 个值（每行一个）堆叠成的矩阵，缩放点积注意力将其映射为 $\mathrm{softmax}(\mathbf{Q}\mathbf{K}^\top / \sqrt{d})\,\mathbf{V}$（:numref:`sec_attention-scoring-functions`）
+* $d$, $d_v$：查询与键的维数（宽度）（$d$），以及值的维数（$d_v$）
+* $H$, $d_h$：注意力头的个数与每个头的维数，$d_h = d/H$（:numref:`sec_multihead-attention`）
+
+
+
+## 状态空间模型
+
+这些符号在 :numref:`chap_modern_rnn` 中引入。
+
+* $\mathbf{A}$, $\mathbf{B}$, $\mathbf{C}$, $D$：状态空间模型的状态转移矩阵、输入投影、输出读出与直通（跳跃）项（:numref:`subsec_state-space`）
+* $N$：每个通道的潜在状态维数
+* $\lambda_n$：对角状态矩阵的第 $n^\textrm{th}$ 个对角元（速率），其对应的状态分量每步衰减 $e^{\Delta \lambda_n}$
+* $\Delta$, $\Delta_t$：离散化步长（:numref:`subsec_zoh`），以及 Mamba 中依赖输入的（选择性）对应物（:numref:`sec_mamba`）
+* $\mathbf{S}_t \in \mathbb{R}^{d_v \times d_k}$：一个矩阵值的循环状态，通过外积 $\mathbf{v}_t \mathbf{k}_t^\top$ 更新并以查询 $\mathbf{q}_t$ 读取（:numref:`sec_matrix-state`）；此处键维数写作 $d_k$，与值维数 $d_v$ 并列
+* $\beta_t$：delta 更新规则的写入强度（学习率）（:numref:`sec_deltanet`）
+
+
+
+## 强化学习
+
+这些符号用于 :numref:`chap_reinforcement_learning` 与 :numref:`chap_deep_rl` 全篇；:numref:`tab_rl_notation` 给出完整列表以及每个符号定义所在的章节。
+
+* $\mathcal{S}$, $\mathcal{A}$：状态空间与动作空间
+* $s_t$, $a_t$, $r_t$：时间步 $t$ 的状态、动作与标量奖励
+* $P(s' \mid s, a)$：马尔可夫转移核，给出在动作 $a$ 下从状态 $s$ 转移到状态 $s'$ 的概率
+* $r(s, a)$：在状态 $s$ 下采取动作 $a$ 的期望即时奖励
+* $\gamma$：折扣因子，$\gamma \in [0, 1)$
+* $\tau$, $R(\tau)$：一条轨迹 $(s_0, a_0, r_0, s_1, \ldots)$ 及其折扣回报 $R(\tau) = \sum_t \gamma^t r_t$
+* $\pi(a \mid s)$：一个随机性策略，给出在状态 $s$ 中选择动作 $a$ 的概率；对于确定性策略，$\pi(s)$ 表示所选的动作
+* $\pi_\theta$, $J(\theta)$：一个带参数 $\theta$ 的参数化策略，及其期望折扣回报
+* $V^\pi(s)$, $Q^\pi(s, a)$：策略 $\pi$ 下的状态价值函数与动作价值函数（从状态 $s$ 出发的期望回报，以及从状态 $s$ 出发先采取动作 $a$ 后的期望回报）
+* $V^*$, $Q^*$：最优状态价值函数与最优动作价值函数
+* $A^\pi(s, a)$：优势函数，$A^\pi(s, a) = Q^\pi(s, a) - V^\pi(s)$
+* $\delta_t$：第 $t$ 步的时序差分（TD）误差
+* $\epsilon$：$\epsilon$-greedy 动作选择中的探索概率
+
+
+
+## 生成对抗网络
+
+这些符号属于 :numref:`chap_gans`；:numref:`tab_gan_notation` 列出了每个符号及其定义章节与文献中常见的替代记号。
+
+* $p$, $q$, $m$：真实数据密度、生成器的模型密度，以及二者相等的混合 $m = \tfrac12(p + q)$
+* $x \sim p$, $x' \sim q$：采自数据分布的真实样本，以及采自生成器的合成样本
+* $y$：样本的二值来源标签（真实数据 $y = 1$，生成样本 $y = 0$）
+* $z$, $G$：潜在噪声变量与生成器网络，产生 $x' = G(z)$
+* $D$：评论家（判别器）的真实性 logit，因此 $\sigma(D(x))$ 表示样本 $x$ 为真实数据的估计概率
+* $V$：极小极大对数损失博弈的价值函数
+* $\rho = p/q$, $\lambda = \log \rho$：似然比（密度比）与对数密度比
+* $\eta = p/(p + q)$：样本为真实数据的贝叶斯最优类后验概率（注意在 :numref:`chap_gans` 中，优化器的步长写作 $h$ 而非 $\eta$）
+* $f$, $D_f$：一个散度函数及其 $f$-散度
+* $\Phi$, $d_{\mathrm{Rp}}$：配对（相对论性）目标函数及其在最优评论家处的取值
+* $\gamma$, $R_1$, $R_2$：梯度惩罚权重，以及在真实数据（$R_1$）与生成样本（$R_2$）上求得的零中心梯度惩罚
+* $c$：一个条件变量，如类别标签或文本提示
+
+
+
+## 扩散模型
+
+这些符号属于 :numref:`chap_diffusion`，并与 :numref:`chap_mdl-dynamics` 的约定一致（:numref:`tab_mdl-dyn-notation`）。在本书全篇中，我们使用统一的时间方向：干净数据位于 $t = 0$，纯噪声位于 $t = 1$，生成式采样器从 $t = 1$ 向下积分到 $t = 0$。（注意某些流匹配论文反转了这一约定；见 :numref:`sec_diffusion-gaussian-paths`。）该章在 :numref:`tab_diffusion-notation` 中汇集了其符号以及论文为它们使用的记号。
+
+* $\mathbf{x}_0$, $\boldsymbol{\epsilon}$：一个干净数据点，以及一个独立的标准高斯噪声向量，$\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$
+* $\mathbf{x}_t = \alpha_t \mathbf{x}_0 + \sigma_t \boldsymbol{\epsilon}$：高斯概率路径上时刻 $t \in [0, 1]$ 的带噪状态
+* $\alpha_t$, $\sigma_t$：沿路径的信号与噪声调度系数（不同于学习率或数据的标准差）
+* $\bar\alpha_t = \alpha_t^2$, $\beta(t)$：方差保持路径的信号系数的平方及其速率（:numref:`sec_diffusion-gaussian-paths`）
+* $k$, $T$, $\beta_k$：DDPM 链的一步、总步数，以及第 $k$ 步加入的方差（:numref:`sec_diffusion-gaussian-paths`）
+* $\lambda_t = \log(\alpha_t^2 / \sigma_t^2)$：对数信噪比（log-SNR），从干净数据处（$t=0$）的 $+\infty$ 单调下降到纯噪声处（$t=1$）的 $-\infty$
+* $p_t$, $\nabla \log p_t$：$\mathbf{x}_t$ 在时刻 $t$ 的边际密度及其得分函数
+* $\hat{\mathbf{x}}_0$, $\hat{\boldsymbol{\epsilon}}$：去噪网络预测的后验期望 $\mathbb{E}[\mathbf{x}_0 \mid \mathbf{x}_t]$ 与 $\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{x}_t]$
+* $\mathbf{u}_t$, $\mathbf{u}_{\boldsymbol{\theta}}$, $\hat{\mathbf{u}}$：沿路径搬运样本的概率流速度场、训练来近似它的以 $\boldsymbol{\theta}$ 为参数的神经网络，以及该网络预测的速度
+* $\bar{\mathbf{x}} = \mathbf{x}_t / \alpha_t$, $\bar\sigma = \sigma_t / \alpha_t$：在这种坐标下每条高斯路径都读作 $\bar{\mathbf{x}} = \mathbf{x}_0 + \bar\sigma \boldsymbol{\epsilon}$、采样器也在此坐标中迈步（:numref:`sec_diffusion-integration`）；此处顶横杠表示除以 $\alpha_t$，而不是 $\bar\alpha_t = \alpha_t^2$ 中所表示的平方
+* $\mathbf{v} = \alpha_t \boldsymbol{\epsilon} - \sigma_t \mathbf{x}_0$：$\mathbf{v}$-prediction 中的目标向量（:numref:`sec_diffusion-gaussian-paths`）
+* $\tilde{\mathbf{u}}$：无分类器引导的速度场（:numref:`subsec_diffusion-images-guided`）
+* $\bar{\mathbf{u}}(\mathbf{x}_t, s, t)$, $\mathbf{u}_{\textrm{ref}}$：时刻 $t$ 与 $s$ 之间的平均速度，以及少步蒸馏损失中使用的参考速度（教师模型的预测 $\hat{\mathbf{u}}$ 或条件速度 $\boldsymbol{\epsilon} - \mathbf{x}_0$）（:numref:`sec_diffusion-few-step`）
+* $c$, $\gamma$：一个条件信号与引导尺度（:numref:`subsec_diffusion-images-guided`）
+
+
+
+[讨论](https://d2l.discourse.group/t/25)

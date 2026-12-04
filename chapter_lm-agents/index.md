@@ -1,7 +1,7 @@
 # Agents and Tool Use
 :label:`chap_lm_agents`
 
-The reader has prompted a model, fine-tuned it and trained it with a verifier; a model that only emits text can be asked a question, while a model that emits actions can be given a job. This chapter turns the models of Chapters 1 to 9 into agents: systems that call a tool, read what comes back, run code and keep going over many turns.
+读者已经提示过模型、微调过模型，也用验证器训练过模型：只会产出文本的模型可以被提问，而能产出动作的模型可以被派活。本章把第 1 到 9 章的模型变成 agent——会调用工具、读回结果、执行代码并持续多轮推进的系统。
 
 <!-- Author brief, copied verbatim from the Language Models part plan
 (docs/llm/language_models_part_plan.md, "Chapter 10 Agents and Tool Use").

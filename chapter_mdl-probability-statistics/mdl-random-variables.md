@@ -1,4 +1,4 @@
-# Random Variables
+# 随机变量
 :label:`sec_mdl-random_variables`
 
 在 :numref:`sec_prob` 中，我们通过计数来构建概率。一枚骰子有六个面，一个标签
