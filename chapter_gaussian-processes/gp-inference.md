@@ -4,26 +4,26 @@ tab.interact_select('pytorch')
 #required_libs("gpytorch")
 ```
 
-# Gaussian Process Inference
+# 高斯过程推断
 
-In this section, we will show how to perform posterior inference and make predictions using the GP priors we introduced in the last section. We will start with regression, where we can perform inference in _closed form_. This is a "GPs in a nutshell" section to quickly get up and running with Gaussian processes in practice. We'll start coding all the basic operations from scratch, and then introduce [GPyTorch](https://gpytorch.ai/), which will make working with state-of-the-art Gaussian processes and integration with deep neural networks much more convenient. We will consider these more advanced topics in depth in the next section. In that section, we will also consider settings where approximate inference is required --- classification, point processes, or any non-Gaussian likelihoods. 
+在本节中，我们将展示如何利用上一节介绍的高斯过程先验进行后验推断并做出预测。我们从回归开始，在回归中可以进行_闭式_（closed form）推断。这是一节"高斯过程速览"，帮助你在实践中快速上手高斯过程。我们会先从零开始编写所有基本运算的代码，然后介绍 [GPyTorch](https://gpytorch.ai/)，它会让我们使用最先进的高斯过程并将其与深度神经网络集成变得更加方便。我们将在下一节深入探讨这些更高级的主题。在那节中，我们还会考虑需要近似推断的情形——分类、点过程，或任何非高斯似然。
 
-## Posterior Inference for Regression
+## 回归的后验推断
 
-An _observation_ model relates the function we want to learn, $f(x)$, to our observations $y(x)$, both indexed by some input $x$. In classification, $x$ could be the pixels of an image, and $y$ could be the associated class label. In regression, $y$ typically represents a continuous output, such as a land surface temperature, a sea-level, a $CO_2$ concentration, etc.  
+_观测_（observation）模型把我们想要学习的函数 $f(x)$ 与我们的观测 $y(x)$ 联系起来，二者都以某个输入 $x$ 为索引。在分类中，$x$ 可以是图像的像素，$y$ 是对应的类别标签。在回归中，$y$ 通常表示连续的输出，例如地表温度、海平面、$CO_2$ 浓度等等。
 
-In regression, we often assume the outputs are given by a latent noise-free function $f(x)$ plus i.i.d. Gaussian noise $\epsilon(x)$: 
+在回归中，我们常常假设输出由一个无噪声的隐函数 $f(x)$ 加上独立同分布的高斯噪声 $\epsilon(x)$ 给出：
 
 $$y(x) = f(x) + \epsilon(x),$$
 :eqlabel:`eq_gp-regression`
 
-with $\epsilon(x) \sim \mathcal{N}(0,\sigma^2)$. Let $\mathbf{y} = y(X) = (y(x_1),\dots,y(x_n))^{\top}$ be a vector of our training observations, and $\mathbf{f} = (f(x_1),\dots,f(x_n))^{\top}$ be a vector of the latent noise-free function values, queried at the training inputs $X = {x_1, \dots, x_n}$.
+其中 $\epsilon(x) \sim \mathcal{N}(0,\sigma^2)$。令 $\mathbf{y} = y(X) = (y(x_1),\dots,y(x_n))^{\top}$ 表示训练观测构成的向量，$\mathbf{f} = (f(x_1),\dots,f(x_n))^{\top}$ 表示在训练输入 $X = {x_1, \dots, x_n}$ 处查询得到的无噪声隐函数值构成的向量。
 
-We will assume $f(x) \sim \mathcal{GP}(m,k)$, which means that any collection of function values $\mathbf{f}$ has a joint multivariate Gaussian distribution, with mean vector $\mu_i = m(x_i)$ and covariance matrix $K_{ij} = k(x_i,x_j)$. The RBF kernel $k(x_i,x_j) = a^2 \exp\left(-\frac{1}{2\ell^2}||x_i-x_j||^2\right)$ would be a standard choice of covariance function. For notational simplicity, we will assume the mean function $m(x)=0$; our derivations can easily be generalized later on.
+我们假设 $f(x) \sim \mathcal{GP}(m,k)$，这意味着任意一组函数值 $\mathbf{f}$ 都服从联合多元高斯分布，其均值向量为 $\mu_i = m(x_i)$，协方差矩阵为 $K_{ij} = k(x_i,x_j)$。RBF 核 $k(x_i,x_j) = a^2 \exp\left(-\frac{1}{2\ell^2}||x_i-x_j||^2\right)$ 是协方差函数的标准选择。为了记号简洁，我们假设均值函数 $m(x)=0$；我们的推导之后可以很容易地推广。
 
-Suppose we want to make predictions at a set of inputs $$X_* = x_{*1},x_{*2},\dots,x_{*m}.$$ Then we want to find $p(\mathbf{f}_* | \mathbf{y}, X)$. In the regression setting, we can conveniently find this distribution by using Gaussian identities, after finding the joint distribution over $\mathbf{f}_* = f(X_*)$ and $\mathbf{y}$. 
+假设我们想在一组输入 $$X_* = x_{*1},x_{*2},\dots,x_{*m}.$$ 处做出预测。那么我们希望求出 $p(\mathbf{f}_* | \mathbf{y}, X)$。在回归情形下，我们可以在求出 $\mathbf{f}_* = f(X_*)$ 与 $\mathbf{y}$ 的联合分布之后，利用高斯恒等式方便地得到这个分布。
 
-If we evaluate equation :eqref:`eq_gp-regression` at the training inputs $X$, we have $\mathbf{y} = \mathbf{f} + \mathbf{\epsilon}$. By the definition of a Gaussian process (see last section), $\mathbf{f} \sim \mathcal{N}(0,K(X,X))$ where $K(X,X)$ is an $n \times n$ matrix formed by evaluating our covariance function (aka _kernel_) at all possible pairs of inputs $x_i, x_j \in X$. $\mathbf{\epsilon}$ is simply a vector comprised of iid samples from $\mathcal{N}(0,\sigma^2)$ and thus has distribution $\mathcal{N}(0,\sigma^2I)$. $\mathbf{y}$ is therefore a sum of two independent multivariate Gaussian variables, and thus has distribution $\mathcal{N}(0, K(X,X) + \sigma^2I)$. One can also show that $\textrm{Cov}(\mathbf{f}_*, \mathbf{y}) = \textrm{Cov}(\mathbf{y},\mathbf{f}_*)^{\top} = K(X_*,X)$ where $K(X_*,X)$ is an $m \times n$ matrix formed by evaluating the kernel at all pairs of test and training inputs. 
+如果在训练输入 $X$ 处计算 :eqref:`eq_gp-regression` 式，我们有 $\mathbf{y} = \mathbf{f} + \mathbf{\epsilon}$。根据高斯过程的定义（见上一节），$\mathbf{f} \sim \mathcal{N}(0,K(X,X))$，其中 $K(X,X)$ 是把我们的协方差函数（又称_核_）在所有输入对 $x_i, x_j \in X$ 上求值得到的 $n \times n$ 矩阵。$\mathbf{\epsilon}$ 只是由来自 $\mathcal{N}(0,\sigma^2)$ 的独立同分布样本构成的向量，因此服从 $\mathcal{N}(0,\sigma^2I)$ 分布。$\mathbf{y}$ 是两个独立的多元高斯变量之和，因此服从 $\mathcal{N}(0, K(X,X) + \sigma^2I)$ 分布。还可以证明 $\textrm{Cov}(\mathbf{f}_*, \mathbf{y}) = \textrm{Cov}(\mathbf{y},\mathbf{f}_*)^{\top} = K(X_*,X)$，其中 $K(X_*,X)$ 是在所有测试输入与训练输入对上对核求值得到的 $m \times n$ 矩阵。
 
 $$
 \begin{bmatrix}
@@ -39,8 +39,8 @@ K(X_*,X) & K(X_*,X_*)
 \right)
 $$
 
-We can then use standard Gaussian identities to find the conditional distribution from the joint distribution (see, e.g., Bishop Chapter 2), 
-$\mathbf{f}_* | \mathbf{y}, X, X_* \sim \mathcal{N}(m_*,S)$, where
+然后我们可以使用标准的高斯恒等式，从联合分布求出条件分布（例如参见 Bishop 第 2 章），
+$\mathbf{f}_* | \mathbf{y}, X, X_* \sim \mathcal{N}(m_*,S)$，其中
 
 $$
 \begin{aligned}
@@ -49,9 +49,9 @@ S &= K(X_*,X_*) - K(X_*,X)[K(X,X)+\sigma^2I]^{-1}K(X,X_*).
 \end{aligned}
 $$
 
-Typically, we do not need to make use of the full predictive covariance matrix $S$, and instead use the diagonal of $S$ for uncertainty about each prediction. Often for this reason we write the predictive distribution for a single test point $x_*$, rather than a collection of test points. 
+通常我们并不需要使用完整的预测协方差矩阵 $S$，而是使用 $S$ 的对角线来表示每个预测的不确定性。因此我们常常写成单个测试点 $x_*$ 的预测分布，而不是一组测试点的预测分布。
 
-The kernel matrix has parameters $\theta$ that we also wish to estimate, such the amplitude $a$ and lengthscale $\ell$ of the RBF kernel above. For these purposes we use the _marginal likelihood_, $p(\mathbf{y} | \theta, X)$, which we already derived in working out the marginal distributions to find the joint distribution over $\mathbf{y},\mathbf{f}_*$. As we will see, the marginal likelihood compartmentalizes into model fit and model complexity terms, and automatically encodes a notion of Occam's razor for learning hyperparameters. For a full discussion, see MacKay Ch. 28 :cite:`mackay2003information`, and Rasmussen and Williams Ch. 5 :cite:`rasmussen2006gaussian`.
+核矩阵带有我们也希望估计的参数 $\theta$，例如上面 RBF 核的幅度 $a$ 和长度尺度 $\ell$。为此我们使用_边际似然_（marginal likelihood）$p(\mathbf{y} | \theta, X)$，我们在求 $\mathbf{y},\mathbf{f}_*$ 联合分布、计算边际分布时已经推导过它。正如我们将看到的，边际似然可以分解为模型拟合与模型复杂度两项，并自动地编码了用于学习超参数的奥卡姆剃刀思想。完整讨论见 MacKay 第 28 章 :cite:`mackay2003information`，以及 Rasmussen and Williams 第 5 章 :cite:`rasmussen2006gaussian`。
 
 ```{.python .input #gp-inference-posterior-inference-for-regression}
 import math
@@ -79,48 +79,48 @@ torch.manual_seed(2)
 d2l.set_figsize()
 ```
 
-## Equations for Making Predictions and Learning Kernel Hyperparameters in GP Regression
+## 用于 GP 回归预测与学习核超参数的方程
 
-We list here the equations you will use for learning hyperparameters and making predictions in Gaussian process regression. Again, we assume a vector of regression targets $\mathbf{y}$, indexed by inputs $X = \{x_1,\dots,x_n\}$, and we wish to make a prediction at a test input $x_*$. We assume i.i.d. additive zero-mean Gaussian noise with variance $\sigma^2$. We use a Gaussian process prior $f(x) \sim \mathcal{GP}(m,k)$ for the latent noise-free function, with mean function $m$ and kernel function $k$. The kernel itself has parameters $\theta$ that we want to learn. For example, if we use an RBF kernel, $k(x_i,x_j) = a^2\exp\left(-\frac{1}{2\ell^2}||x-x'||^2\right)$, we want to learn $\theta = \{a^2, \ell^2\}$. Let $K(X,X)$ represent an $n \times n$ matrix corresponding to evaluating the kernel for all possible pairs of $n$ training inputs. Let $K(x_*,X)$ represent a $1 \times n$ vector formed by evaluating $k(x_*, x_i)$, $i=1,\dots,n$. Let $\mu$ be a mean vector formed by evaluating the mean function $m(x)$ at every training point $x$.
+这里我们列出在高斯过程回归中用于学习超参数和进行预测的方程。同样，我们假设有一个回归目标向量 $\mathbf{y}$，以输入 $X = \{x_1,\dots,x_n\}$ 为索引，并希望在测试输入 $x_*$ 处做出预测。我们假设有方差为 $\sigma^2$ 的独立同分布加性零均值高斯噪声。我们对无噪声隐函数使用高斯过程先验 $f(x) \sim \mathcal{GP}(m,k)$，其均值为函数 $m$、核为函数 $k$。核本身带有我们想要学习的参数 $\theta$。例如，如果我们使用 RBF 核，$k(x_i,x_j) = a^2\exp\left(-\frac{1}{2\ell^2}||x-x'||^2\right)$，我们想要学习 $\theta = \{a^2, \ell^2\}$。令 $K(X,X)$ 表示对 $n$ 个训练输入的所有可能输入对计算核所得到的 $n \times n$ 矩阵。令 $K(x_*,X)$ 表示通过计算 $k(x_*, x_i)$（$i=1,\dots,n$）得到的 $1 \times n$ 向量。令 $\mu$ 表示在每个训练点 $x$ 处计算均值函数 $m(x)$ 得到的均值向量。
 
-Typically in working with Gaussian processes, we follow a two-step procedure. 
+通常在使用高斯过程时，我们遵循一个两步流程。
 
-1. Learn kernel hyperparameters $\hat{\theta}$ by maximizing the marginal likelihood with respect to these hyperparameters.
-2. Use the predictive mean as a point predictor, and 2 times the predictive standard deviation to form a 95\% credible set, conditioning on these learned hyperparameters $\hat{\theta}$.
+1. 通过关于这些超参数最大化边际似然，学习核超参数 $\hat{\theta}$。
+2. 以预测均值作为点预测，并以 2 倍预测标准差构成 95\% 可信集，条件在这些已学习的超参数 $\hat{\theta}$ 上。
 
-The log marginal likelihood is simply a log Gaussian density, which has the form:
+对数边际似然就是一个对数高斯密度，其形式为：
 $$\log p(\mathbf{y} | \theta, X) = -\frac{1}{2}\mathbf{y}^{\top}[K_{\theta}(X,X) + \sigma^2I]^{-1}\mathbf{y} - \frac{1}{2}\log|K_{\theta}(X,X) + \sigma^2I| + c$$
 
-The predictive distribution has the form:
+预测分布的形式为：
 $$p(y_* | x_*, \mathbf{y}, \theta) = \mathcal{N}(a_*,v_*)$$
 $$a_* = K_{\theta}(x_*,X)[K_{\theta}(X,X)+\sigma^2I]^{-1}(\mathbf{y}-\mu) + \mu$$
 $$v_* = k_{\theta}(x_*,x_*) - K_{\theta}(x_*,X)[K_{\theta}(X,X)+\sigma^2I]^{-1}K_{\theta}(X,x_*)$$
 
-## Interpreting Equations for Learning and Predictions
+## 解读学习与预测的方程
 
-There are some key points to note about the predictive distributions for Gaussian processes:
+关于高斯过程的预测分布，有一些关键点需要注意：
 
-* Despite the flexibility of the model class, it is possible to do _exact_ Bayesian inference for GP regression in _closed form_. Aside from learning the kernel hyperparameters, there is no _training_. We can write down exactly what equations we want to use to make predictions. Gaussian processes are relatively exceptional in this respect, and it has greatly contributed to their convenience, versatility, and continued popularity. 
+* 尽管这一模型类非常灵活，但对 GP 回归进行_精确_的贝叶斯推断是可能的，而且是_闭式的_。除了学习核超参数之外，不存在任何_训练_。我们可以准确写下想要用来做预测的方程。高斯过程在这方面相当特殊，这极大地促成了它的便利性、通用性和持久的流行度。
 
-* The predictive mean $a_*$ is a linear combination of the training targets $\mathbf{y}$, weighted by the kernel $K_{\theta}(x_*,X)[K_{\theta}(X,X)+\sigma^2I]^{-1}$. As we will see, the kernel (and its hyperparameters) thus plays a crucial role in the generalization properties of the model.
+* 预测均值 $a_*$ 是训练目标 $\mathbf{y}$ 的线性组合，权重为核 $K_{\theta}(x_*,X)[K_{\theta}(X,X)+\sigma^2I]^{-1}$。正如我们将看到的，核（及其超参数）因此在模型的泛化性质中扮演着关键角色。
 
-* The predictive mean explicitly depends on the target values $\mathbf{y}$ but the predictive variance does not. The predictive uncertainty instead grows as the test input $x_*$ moves away from the target locations $X$, as governed by the kernel function. However, uncertainty will implicitly depend on the values of the targets $\mathbf{y}$ through the kernel hyperparameters $\theta$, which are learned from the data.
+* 预测均值显式地依赖于目标值 $\mathbf{y}$，而预测方差则不然。相反，预测的不确定性随着测试输入 $x_*$ 远离目标位置 $X$ 而增大，这由核函数决定。不过，不确定性会通过从数据学到的核超参数 $\theta$ 隐式地依赖于目标值 $\mathbf{y}$。
 
-* The marginal likelihood compartmentalizes into model fit and model complexity (log determinant) terms. The marginal likelihood tends to select for hyperparameters that provide the simplest fits that are still consistent with the data. 
+* 边际似然可分解为模型拟合与模型复杂度（对数行列式）两项。边际似然倾向于选择那些与数据一致的最简单拟合的超参数。
 
-* The key computational bottlenecks come from solving a linear system and computing a log determinant over an $n \times n$ symmetric positive definite matrix $K(X,X)$ for $n$ training points. Naively, these operations each incur $O(n^3)$ computations, as well as $O(n^2)$ storage for each entry of the kernel (covariance) matrix, often starting with a Cholesky decomposition. Historically, these bottlenecks have limited GPs to problems with fewer than about 10,000 training points, and have given GPs a reputation for "being slow" that has been inaccurate now for almost a decade. In advanced topics, we will discuss how GPs can be scaled to problems with millions of points.
+* 计算上的主要瓶颈来自求解一个线性系统，以及对 $n$ 个训练点的 $n \times n$ 对称正定矩阵 $K(X,X)$ 计算对数行列式。朴素地做，这些操作各自需要 $O(n^3)$ 的计算量，以及为核（协方差）矩阵每个条目付出的 $O(n^2)$ 存储，且往往从一次 Cholesky 分解开始。历史上，这些瓶颈把 GP 限制在大约 10000 个训练点以内的问题上，并给 GP 冠上了"很慢"的名声，而这在过去近十年里已经不准确了。在高级主题中，我们将讨论如何把 GP 扩展到数百万个点的问题。
 
-* For popular choices of kernel functions, $K(X,X)$ is often close to singular, which can cause numerical issues when performing Cholesky decompositions or other operations intended to solve linear systems. Fortunately, in regression we are often working with $K_{\theta}(X,X)+\sigma^2I$, such that the noise variance $\sigma^2$ gets added to the diagonal of $K(X,X)$, significantly improving its conditioning. If the noise variance is small, or we are doing noise free regression, it is common practice to add a small amount of "jitter" to the diagonal, on the order of $10^{-6}$, to improve conditioning.
+* 对于流行的核函数选择，$K(X,X)$ 常常接近奇异，这会在进行 Cholesky 分解或其他旨在求解线性系统的运算时引发数值问题。幸运的是，在回归中我们通常处理的是 $K_{\theta}(X,X)+\sigma^2I$，噪声方差 $\sigma^2$ 被加到 $K(X,X)$ 的对角线上，显著改善了它的条件数。如果噪声方差很小，或者我们在做无噪声回归，常见的做法是在对角线上加入 $10^{-6}$ 量级的少量"抖动"（jitter），以改善条件数。
 
 
-## Worked Example from Scratch
+## 从零开始的完整示例
 
-Let's create some regression data, and then fit the data with a GP, implementing every step from scratch. 
-We'll sample data from
+我们先创建一些回归数据，然后用一个 GP 来拟合数据，并把每一步都从零实现。
+我们将从下面这个过程采样数据
 
 $$y(x) = \sin(x) + \frac{1}{2}\sin(4x) + \epsilon,$$
 
-with $\epsilon \sim \mathcal{N}(0,\sigma^2)$. The noise free function we wish to find is $f(x) = \sin(x) + \frac{1}{2}\sin(4x)$. We'll start by using a noise standard deviation $\sigma = 0.25$.
+其中 $\epsilon \sim \mathcal{N}(0,\sigma^2)$。我们想要找的无噪声函数是 $f(x) = \sin(x) + \frac{1}{2}\sin(4x)$。我们先用噪声标准差 $\sigma = 0.25$。
 
 ```{.python .input #gp-inference-worked-example-from-scratch-1}
 def data_maker1(x, sig):
@@ -137,9 +137,9 @@ d2l.plt.ylabel("Observations y", fontsize=20)
 d2l.plt.show()
 ```
 
-Here we see the noisy observations as circles, and the noise-free function in blue that we wish to find. 
+图中圆圈是带噪声的观测，蓝色曲线是我们想要寻找的无噪声函数。
 
-Now, let's specify a GP prior over the latent noise-free function, $f(x)\sim \mathcal{GP}(m,k)$. We'll use a mean function $m(x) = 0$, and an RBF covariance function (kernel)
+现在，让我们为无噪声隐函数指定一个 GP 先验，$f(x)\sim \mathcal{GP}(m,k)$。我们使用均值函数 $m(x) = 0$，以及 RBF 协方差函数（核）
 $$k(x_i,x_j) = a^2\exp\left(-\frac{1}{2\ell^2}||x-x'||^2\right).$$
 
 ```{.python .input #gp-inference-worked-example-from-scratch-2}
@@ -147,7 +147,7 @@ mean = np.zeros(test_x.shape[0])
 cov = d2l.rbfkernel(test_x, test_x, ls=0.2)
 ```
 
-We have started with a length-scale of 0.2. Before we fit the data, it is important to consider whether we have specified a reasonable prior. Let's visualize some sample functions from this prior, as well as the 95\% credible set (we believe there's a 95\% chance that the true function is within this region).
+我们从长度尺度 0.2 开始。在拟合数据之前，重要的是先考虑我们指定的先验是否合理。让我们把这个先验的一些样本函数可视化，同时画出 95\% 可信集（我们相信真实函数有 95\% 的概率位于这个区域内）。
 
 ```{.python .input #gp-inference-worked-example-from-scratch-3}
 prior_samples = np.random.multivariate_normal(mean=mean, cov=cov, size=5)
@@ -158,9 +158,9 @@ d2l.plt.fill_between(test_x, mean - 2 * np.sqrt(np.diag(cov)),
 d2l.plt.show()
 ```
 
-Do these samples look reasonable? Are the high-level properties of the functions aligned with the type of data we are trying to model?
+这些样本看起来合理吗？这些函数的宏观性质与我们试图建模的数据类型一致吗？
 
-Now let's form the mean and variance of the posterior predictive distribution at any arbitrary test point $x_*$.
+现在我们来构造在任意测试点 $x_*$ 处的后验预测分布的均值和方差。
 
 $$
 \bar{f}_{*} = K(x, x_*)^T (K(x, x) + \sigma^2 I)^{-1}y
@@ -170,7 +170,7 @@ $$
 V(f_{*}) = K(x_*, x_*) - K(x, x_*)^T (K(x, x) + \sigma^2 I)^{-1}K(x, x_*)
 $$
 
-Before we make predictions, we should learn our kernel hyperparameters $\theta$ and noise variance $\sigma^2$. To do so, we will maximize the marginal likelihood with respect to these parameters.
+在做预测之前，我们应当先学习核超参数 $\theta$ 和噪声方差 $\sigma^2$。为此，我们将关于这些参数最大化边际似然。
 
 $$
 \log p(y | X) = \log \int p(y | f, X)p(f | X)df
@@ -180,7 +180,7 @@ $$
 $$
 
 
-Perhaps our prior functions were too quickly varying. Let's guess a length-scale of 0.4. We'll also guess a noise standard deviation of 0.75. These are simply hyperparameter initializations --- we will learn these parameters from the marginal likelihood.
+也许我们之前的先验函数变化得太快了。让我们猜测长度尺度为 0.4，同时猜测噪声标准差为 0.75。这些只是超参数的初始值——我们将从边际似然中学习这些参数。
 
 ```{.python .input #gp-inference-worked-example-from-scratch-4}
 ell_est = 0.4
@@ -206,11 +206,11 @@ ell = learned_hypers.x[0]
 post_sig_est = learned_hypers.x[1]
 ```
 
-In this instance, we learn a length-scale of 0.325, and a noise standard deviation of 0.275. Note that the learned noise is reasonably close to the true noise (0.25), which helps indicate that our GP is well-specified to this problem. 
+在这个例子中，我们学到长度尺度为 0.325，噪声标准差为 0.275。注意，学到的噪声相当接近真实噪声（0.25），这有助于表明我们的 GP 对这个问题是设定恰当的。
 
-In general, it is crucial to put careful thought into selecting the kernel and initializing the hyperparameters. While marginal likelihood optimization can be relatively robust to initialization, it is not immune to poor initializations. Try running the above script with a variety of initializations and see what results you find.
+一般而言，仔细考虑核的选择并初始化超参数至关重要。虽然边际似然优化对初始化相对稳健，但它并非对糟糕的初始化免疫。试着用不同的初始化运行上面的脚本，看看你会得到什么结果。
 
-Now, let's make predictions with these learned hypers.
+现在，让我们用这些学到的超参数来做预测。
 
 ```{.python .input #gp-inference-worked-example-from-scratch-5}
 K_x_xstar = d2l.rbfkernel(train_x, test_x, ls=ell)
@@ -234,22 +234,22 @@ d2l.plt.legend(['Observed Data', 'True Function', 'Predictive Mean', '95% Set on
 d2l.plt.show()
 ```
 
-We see the posterior mean in orange almost perfectly matches the true noise free function! Note that the 95\% credible set we are showing is for the latent _noise free_ (true) function, and not the data points. We see that this credible set entirely contains the true function, and does not seem overly wide or narrow. We would not want nor expect it to contain the data points. If we wish to have a credible set for the observations, we should compute
+我们看到橙色的后验均值几乎完美地匹配了真实的无噪声函数！注意，我们展示的 95\% 可信集是针对隐_无噪声_（真实）函数的，而不是针对数据点的。我们看到这个可信集完全包含了真实函数，并且看起来既不显得过宽也不过窄。我们既不希望也不预期它包含数据点。如果我们想要一个针对观测的可信集，应该计算
 
 ```{.python .input #gp-inference-worked-example-from-scratch-6}
 lw_bd_observed = post_mean - 2 * np.sqrt(np.diag(post_cov) + post_sig_est ** 2)
 up_bd_observed = post_mean + 2 * np.sqrt(np.diag(post_cov) + post_sig_est ** 2)
 ```
 
-There are two sources of uncertainty, _epistemic_ uncertainty, representing _reducible_ uncertainty, and _aleatoric_ or _irreducible_ uncertainty. The _epistemic_ uncertainty here represents uncertainty about the true values of the noise free function. This uncertainty should grow as we move away from the data points, as away from the data there are a greater variety of function values consistent with our data. As we observe more and more data, our beliefs about the true function become more confident, and the epistemic uncertainty disappears. The _aleatoric_ uncertainty in this instance is the observation noise, since the data are given to us with this noise, and it cannot be reduced.
+不确定性有两种来源：_认知_（epistemic）不确定性，表示_可约减_的不确定性；以及_偶然_（aleatoric）或称_不可约减_的不确定性。这里的_认知_不确定性表示关于无噪声函数真实值的不确定性。随着我们远离数据点，这种不确定性应当增大，因为在远离数据的地方，与我们的数据相容的函数值更加多样。随着我们观测到越来越多的数据，我们对真实函数的信念变得更加自信，认知不确定性随之消失。这里的_偶然_不确定性就是观测噪声，因为数据是带着这种噪声交给我们的，它无法被约减。
 
-The _epistemic_ uncertainty in the data is captured by variance of the latent noise free function `np.diag(post_cov)`. The _aleatoric_ uncertainty is captured by the noise variance `post_sig_est**2`. 
+数据中的_认知_不确定性由隐无噪声函数的方差 `np.diag(post_cov)` 刻画。_偶然_不确定性由噪声方差 `post_sig_est**2` 刻画。
 
-Unfortunately, people are often careless about how they represent uncertainty, with many papers showing error bars that are completely undefined, no clear sense of whether we are visualizing epistemic or aleatoric uncertainty or both, and confusing noise variances with noise standard deviations, standard deviations with standard errors, confidence intervals with credible sets, and so on. Without being precise about what the uncertainty represents, it is essentially meaningless. 
+遗憾的是，人们常常在表示不确定性时不够严谨：许多论文展示的误差棒完全没有定义，看不清楚可视化的是认知不确定性还是偶然不确定性，或两者兼有；还混淆了噪声方差与噪声标准差、标准差与标准误、置信区间与可信集等等。如果不讲清楚不确定性代表什么，它基本上就没有意义。
 
-In the spirit of playing close attention to what our uncertainty represents, it is crucial to note that we are taking _two times_ the _square root_ of our variance estimate for the noise free function. Since our predictive distribution is Gaussian, this quantity enables us to form a 95\% credible set, representing our beliefs about the interval which is 95\% likely to contain the ground truth function. The noise _variance_ is living on a completely different scale, and is much less interpretable. 
+本着密切关注不确定性含义的精神，有一点至关重要：我们取的是无噪声函数方差估计的_两倍__平方根_。由于我们的预测分布是高斯的，这个量使我们能够构成一个 95\% 可信集，表示我们关于最有可能以 95\% 的概率包含真值函数的区间的信念。噪声_方差_处在完全不同的量级上，可解释性差得多。
 
-Finally, let's take a look at 20 posterior samples. These samples tell us what types of functions we believe might fit our data, a posteriori.
+最后，让我们来看 20 个后验样本。这些样本告诉我们，在事后看来，我们认为哪些类型的函数可能拟合我们的数据。
 
 ```{.python .input #gp-inference-worked-example-from-scratch-7}
 post_samples = np.random.multivariate_normal(post_mean, post_cov, size=20)
@@ -262,13 +262,13 @@ d2l.plt.legend(['Observed Data', 'True Function', 'Predictive Mean', 'Posterior 
 d2l.plt.show()
 ```
 
-In basic regression applications, it is most common to use the posterior predictive mean and standard deviation as a point predictor and metric for uncertainty, respectively. In more advanced applications, such as Bayesian optimization with Monte Carlo acquisition functions, or Gaussian processes for model-based RL, it is often necessary to take posterior samples. However, even if not strictly required in the basic applications, these samples give us more intuition about the fit we have for the data, and are often useful to include in visualizations. 
+在基本的回归应用中，最常见的做法是使用后验预测均值和标准差分别作为点预测和不确定性度量。在更高级的应用中，例如带蒙特卡洛采集函数的贝叶斯优化，或用于基于模型的强化学习的高斯过程，通常需要采后验样本。不过，即使在基本应用中并非严格必需，这些样本也能让我们对自己对数据的拟合有更多直觉，并且常常值得放进可视化中。
 
-## Making Life Easy with GPyTorch
+## 用 GPyTorch 让事情变简单
 
-As we have seen, it is actually pretty easy to implement basic Gaussian process regression entirely from scratch. However, as soon as we want to explore a variety of kernel choices, consider approximate inference (which is needed even for classification), combine GPs with neural networks, or even have a dataset larger than about 10,000 points, then an implementation from scratch becomes unwieldy and cumbersome. Some of the most effective methods for scalable GP inference, such as SKI (also known as KISS-GP), can require hundreds of lines of code implementing advanced numerical linear algebra routines. 
+正如我们所见，完全从零实现基本的高斯过程回归其实相当容易。然而，一旦我们想探索各种核的选择、考虑近似推断（即使是分类也需要它）、把 GP 与神经网络结合，或者数据集超过大约 10000 个点，从零开始的实现就会变得笨重而麻烦。一些最有效的可扩展 GP 推断方法，例如 SKI（也称为 KISS-GP），可能需要数百行代码来实现高级的数值线性代数例程。
 
-In these cases, the _GPyTorch_ library will make our lives a lot easier. We'll be discussing GPyTorch more in future notebooks on Gaussian process numerics, and advanced methods. The GPyTorch library contains [many examples](https://github.com/cornellius-gp/gpytorch/tree/master/examples). To get a feel for the package, we will walk through the [simple regression example](https://github.com/cornellius-gp/gpytorch/blob/master/examples/01_Exact_GPs/Simple_GP_Regression.ipynb), showing how it can be adapted to reproduce our above results using GPyTorch. This may seem like a lot of code to simply reproduce the basic regression above, and in a sense, it is. But we can immediately use a variety of kernels, scalable inference techniques, and approximate inference, by only changing a few lines of code from below, instead of writing potentially thousands of lines of new code.
+在这些情形下，_GPyTorch_ 库会让我们的生活轻松许多。我们将在之后关于高斯过程数值方法与高级方法的 notebook 中更详细地讨论 GPyTorch。GPyTorch 库包含[许多示例](https://github.com/cornellius-gp/gpytorch/tree/master/examples)。为了感受一下这个库，我们将过一遍[简单回归示例](https://github.com/cornellius-gp/gpytorch/blob/master/examples/01_Exact_GPs/Simple_GP_Regression.ipynb)，展示如何把它改编成用 GPyTorch 复现上面的结果。乍看之下，为了复现上面的基本回归似乎要写很多代码，从某种意义上说确实如此。但我们只需改动下面代码中的几行，就能立即使用各种核、可扩展的推断技术和近似推断，而不必编写可能上千行的新代码。
 
 ```{.python .input #gp-inference-making-life-easy-with-gpytorch-1}
 # First let's convert our data into tensors for use with PyTorch
@@ -290,13 +290,7 @@ class ExactGPModel(gpytorch.models.ExactGP):
         return gpytorch.distributions.MultivariateNormal(mean_x, covar_x)
 ```
 
-This code block puts the data in the right format for GPyTorch, and specifies that we are using exact inference, as well
-the mean function (zero) and kernel function (RBF) that we want to use. We can use any other kernel very easily, by 
-calling, for instance, `gpytorch.kernels.MaternKernel()`, or `gpytorch.kernels.SpectralMixtureKernel()`. So far, we have
-only discussed exact inference, where it is possible to infer a predictive distribution without making any approximations.
-For Gaussian processes, we can only perform exact inference when we have a Gaussian likelihood; more specifically, when we
-assume that our observations are generated as a noise-free function represented by a Gaussian process, plus Gaussian noise.
-In future notebooks, we will consider other settings, such as classification, where we cannot make these assumptions.
+这个代码块把数据转换成 GPyTorch 需要的格式，并指定我们使用精确推断，以及我们想要使用的均值函数（零均值）和核函数（RBF）。我们可以非常容易地换成任何其他核，例如调用 `gpytorch.kernels.MaternKernel()` 或 `gpytorch.kernels.SpectralMixtureKernel()`。到目前为止，我们只讨论了精确推断，即不做任何近似就能推断出预测分布的情形。对于高斯过程，只有当似然是高斯的时候才能进行精确推断；更具体地说，当我们假设观测由一个用高斯过程表示的无噪声函数加上高斯噪声生成时。在之后的 notebook 中，我们会考虑其他情形，例如无法做这些假设的分类。
 
 ```{.python .input #gp-inference-making-life-easy-with-gpytorch-2}
 # Initialize Gaussian likelihood
@@ -312,7 +306,7 @@ optimizer = torch.optim.Adam(model.parameters(), lr=0.1)
 mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model)
 ```
 
-Here, we explicitly specify the likelihood we want to use (Gaussian), the objective we will use for training kernel hyperparameters (here, the marginal likelihood), and the procedure we want to use for optimizing that objective (in this case, Adam). We note that while we are using Adam, which is a "stochastic" optimizer, in this case, it is full-batch Adam. Because the marginal likelihood does not factorize over data instances, we cannot use an optimizer over "mini-batches" of data and be guaranteed convergence. Other optimizers, such as L-BFGS, are also supported by GPyTorch. Unlike in standard deep learning, doing a good job of optimizing the marginal likelihood corresponds strongly with good generalization, which often inclines us towards powerful optimizers like L-BFGS, assuming they are not prohibitively expensive.
+这里我们显式指定了要使用的似然（高斯）、用于训练核超参数的目标（这里是边际似然），以及优化该目标要用的方法（这里是 Adam）。需要指出，虽然我们使用的是 Adam 这个"随机"优化器，但在这里它是全批量的 Adam。因为边际似然不会在数据实例上分解，我们无法使用在数据"小批量"上运行的优化器并保证收敛。GPyTorch 也支持其他优化器，例如 L-BFGS。与标准深度学习不同，把边际似然优化好与良好的泛化强相关，这常常使我们倾向于使用 L-BFGS 这类强大的优化器，前提是它们的开销可以承受。
 
 ```{.python .input #gp-inference-making-life-easy-with-gpytorch-3}
 for i in range(training_iter):
@@ -331,7 +325,7 @@ for i in range(training_iter):
     optimizer.step()
 ```
 
-Here we actually run the optimization procedure, outputting the values of the loss every 10 iterations.
+这里我们真正运行优化流程，每隔 10 次迭代输出一次损失的值。
 
 ```{.python .input #gp-inference-making-life-easy-with-gpytorch-4}
 # Get into evaluation (predictive posterior) mode
@@ -341,7 +335,7 @@ likelihood.eval()
 observed_pred = likelihood(model(test_x)) 
 ```
 
-The above codeblock enables us to make predictions on our test inputs.
+上面的代码块使我们能够在测试输入上做出预测。
 
 ```{.python .input #gp-inference-making-life-easy-with-gpytorch-5}
 with torch.no_grad():
@@ -358,31 +352,31 @@ with torch.no_grad():
     ax.legend(['Observed Data', 'True Function', 'Predictive Mean', '95% Credible Set'])
 ```
 
-Finally, we plot the fit.
+最后，我们绘制拟合结果。
 
-We see the fits are virtually identical. A few things to note: GPyTorch is working with _squared_ length-scales and observation noise. For example, our learned noise standard deviation in the from-scratch code is about 0.275. The noise variance found by GPyTorch is $0.078 \approx 0.279^2$. In the GPyTorch plot, we also show the credible set in the _observation space_ rather than the latent function space, to demonstrate that they indeed cover the observed datapoints.
+我们看到两者得到的拟合几乎完全相同。几点说明：GPyTorch 处理的是_平方_长度尺度和_平方_观测噪声。例如，我们在从零实现的代码中学到的噪声标准差约为 0.275。GPyTorch 找到的噪声方差是 $0.078 \approx 0.279^2$。在 GPyTorch 的图中，我们还展示了_观测空间_而非隐函数空间中的可信集，以表明它确实覆盖了观测到的数据点。
 
-## Summary
+## 小结
 
-We can combine a Gaussian process prior with data to form a posterior, which we use to make predictions. We can also form a marginal likelihood, which is useful for automatic learning of kernel hyperparameters, which control properties such as the rate of variation of the Gaussian process. The mechanics of forming the posterior and learning kernel hyperparameters for regression are simple, involving about a dozen lines of code. This notebook is a good reference for any reader wanting to quickly get "up and running" with Gaussian processes. We also introduced the GPyTorch library. Although the GPyTorch code for basic regression is relatively long, it can be trivially modified for other kernel functions, or more advanced functionality we will discuss in future notebooks, such as scalable inference, or non-Gaussian likelihoods for classification.
+我们可以把高斯过程先验与数据结合形成后验，并用它来做预测。我们还可以构造边际似然，它对自动学习核超参数很有用，这些超参数控制着诸如高斯过程变化速率之类的性质。为回归构造后验和学习核超参数的机制都很简单，只需大约十几行代码。对于任何想快速"上手"高斯过程的读者，本 notebook 都是一个很好的参考。我们还介绍了 GPyTorch 库。虽然用于基本回归的 GPyTorch 代码相对较长，但只要稍作修改，它就能用于其他核函数，或者我们将在之后的 notebook 中讨论的更高级的功能，例如可扩展推断，或用于分类的非高斯似然。
 
 
-## Exercises
+## 练习
 
-1. We have emphasized the importance of _learning_ kernel hyperparameters, and the effect of hyperparameters and kernels on the generalization properties of Gaussian processes. Try skipping the step where we learn hypers, and instead guess a variety of length-scales and noise variances, and check their effect on predictions. What happens when you use a large length-scale? A small length-scale? A large noise variance? A small noise variance?
-2. We have said that the marginal likelihood is not a convex objective, but that hyperparameters like length-scale and noise variance can be reliably estimated in GP regression. This is generally true --- in fact, the marginal likelihood is _much_ better at learning length-scale hyperparameters than conventional approaches in spatial statistics, which involve fitting empirical autocorrelation functions ("covariograms"). Arguably, the biggest contribution from machine learning to Gaussian process research, at least before recent work on scalable inference, was the introduction of the marginal likelihood for hyperparameter learning. 
+1. 我们强调了_学习_核超参数的重要性，以及超参数和核对高斯过程泛化性质的影响。试着跳过学习超参数这一步，改为猜测各种长度尺度和噪声方差，并检验它们对预测的影响。使用很大的长度尺度会发生什么？很小的长度尺度呢？很大的噪声方差？很小的噪声方差呢？
+2. 我们说过边际似然不是一个凸目标，但长度尺度和噪声方差这类超参数可以在 GP 回归中得到可靠估计。这通常成立——事实上，在长度尺度超参数的学习上，边际似然_远_优于空间统计学中的传统方法，后者需要拟合经验自相关函数（"协方差图"，covariogram）。可以说，在可扩展推断方面的近期工作之前，机器学习对高斯过程研究最大的贡献就是引入了用于超参数学习的边际似然。
 
-   *However*, different pairings of even these parameters provide interpretably different plausible explanations for many datasets, leading to local optima in our objective. If we use a large length-scale, then we assume the true underlying function is slowly varying. If the observed data _are_ varying significantly, then the only way we can plausibly have a large length-scale is with a large noise-variance. If we use a small length-scale, on the  other hand, our fit will be very sensitive to the variations in the data, leaving little room to explain variations with noise (aleatoric uncertainty). 
+   *不过*，即便是这些参数的不同配对，也会对许多数据集给出可解释但不同的合理解释，从而导致目标函数的局部最优。如果我们使用很大的长度尺度，就等于假设真实的潜在函数变化缓慢。如果观测数据_确实_变化显著，那么要让很大的长度尺度说得通，唯一的办法就是同时有很大的噪声方差。反过来，如果使用很小的长度尺度，我们的拟合将对数据中的变化非常敏感，几乎没有留下用噪声（偶然不确定性）解释变化的空间。
 
-   Try seeing if you can find these local optima: initialize with very large length-scale with large noise, and small length-scales with small noise. Do you converge to different solutions?
+   试试看你是否能找到这些局部最优：分别用"很大的长度尺度配大噪声"和"很小的长度尺度配小噪声"做初始化。你会收敛到不同的解吗？
 
-3. We have said that a fundamental advantage of Bayesian methods is in naturally representing _epistemic_ uncertainty. In the above example, we cannot fully see the effects of epistemic uncertainty. Try instead to predict with `test_x = np.linspace(0, 10, 1000)`. What happens to the 95\% credible set as your predictions move beyond the data? Does it cover the true function in that interval? What happens if you only visualize aleatoric uncertainty in that region? 
+3. 我们说过，贝叶斯方法的一个根本优势在于自然地表示_认知_不确定性。在上面的例子中，我们还不能完全看到认知不确定性的作用。试着改用 `test_x = np.linspace(0, 10, 1000)` 来做预测。当你的预测超出数据范围时，95\% 可信集会发生什么？在那个区间内它覆盖了真实函数吗？如果你在那个区域只可视化偶然不确定性，又会发生什么？
 
-4. Try running the above example, but instead with 10,000, 20,000 and 40,000 training points, and measure the runtimes. How does the training time scale? Alternatively, how do the runtimes scale with the number of test points? Is it different for the predictive mean and the predictive variance? Answer this question both by theoretically working out the training and testing time complexities, and by running the code above with a different number of points.
+4. 试着运行上面的例子，但改用 10000、20000 和 40000 个训练点，并测量运行时间。训练时间如何随规模缩放？或者，运行时间如何随测试点数量缩放？对预测均值和预测方差来说是否不同？请既通过从理论上推导训练和测试的时间复杂度，也通过用不同点数运行上面的代码来回答这个问题。
 
-5. Try running the GPyTorch example with different covariance functions, such as the Matern kernel. How do the results change? How about the spectral mixture kernel, found in the GPyTorch library? Are some easier to train the marginal likelihood than others? Are some more valuable for long-range versus short-range predictions?
+5. 试着用不同的协方差函数运行 GPyTorch 示例，例如 Matern 核。结果有什么变化？GPyTorch 库中的谱混合（spectral mixture）核呢？是否有些核比其他核更容易用边际似然训练？对于长程预测与短程预测，是否有些核更有价值？
 
-6. In our GPyTorch example, we plotted the predictive distribution including observation noise, while in our "from scratch" example, we only included epistemic uncertainty. Re-do the GPyTorch example, but this time only plotting epistemic uncertainty, and compare to the from-scratch results. Do the predictive distributions now look the same?  (They should.)
+6. 在我们的 GPyTorch 示例中，我们画的是包含观测噪声的预测分布，而在"从零开始"的例子中，我们只包含了认知不确定性。重做 GPyTorch 示例，但这次只画认知不确定性，并与从零实现的结果比较。现在的预测分布看起来一样吗？（应该一样。）
 
 :begin_tab:`pytorch`
 [Discussions](https://d2l.discourse.group/t/12117)
@@ -390,38 +384,36 @@ We can combine a Gaussian process prior with data to form a posterior, which we 
 
 <!-- slides -->
 
-::: {.slide title="GP Regression Inference"}
-GP regression has a closed-form posterior. Given training
-data $(\mathbf{X}, \mathbf{y})$ and noise $\sigma_n^2$,
-the posterior at a new test point $\mathbf{x}_*$ is
-Gaussian with:
+::: {.slide title="GP 回归推断"}
+GP 回归有闭式后验。给定训练数据 $(\mathbf{X}, \mathbf{y})$
+和噪声 $\sigma_n^2$，在新测试点 $\mathbf{x}_*$ 处的后验
+是高斯的，其均值与方差为：
 
 $$\mu(\mathbf{x}_*) = \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I})^{-1} \mathbf{y},$$
 $$\sigma^2(\mathbf{x}_*) = k(\mathbf{x}_*, \mathbf{x}_*) - \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I})^{-1} \mathbf{k}_*.$$
 
-Mean = best linear unbiased estimate. Variance =
-calibrated uncertainty. Both fall out of multivariate-
-Gaussian conditioning.
+均值 = 最优线性无偏估计。方差 = 校准的
+不确定性。两者都是多元高斯条件化的直接推论。
 
-Hyperparameters (length-scale, noise, signal variance)
-are learned by maximizing the **log marginal
-likelihood** — Bayesian Occam's razor in closed form.
+超参数（长度尺度、噪声、信号方差）
+通过最大化**对数边际似然**来学习——闭式形式的
+贝叶斯奥卡姆剃刀。
 :::
 
-::: {.slide title="The posterior equations"}
+::: {.slide title="后验方程"}
 @gp-inference-posterior-inference-for-regression
 :::
 
-::: {.slide title="From-Scratch Setup" except="pytorch"}
-Build the training and test inputs, choose a kernel, and prepare
-the covariance matrices used by the GP posterior:
+::: {.slide title="从零实现的准备" except="pytorch"}
+构建训练与测试输入，选择一个核，并准备好
+GP 后验要用的协方差矩阵：
 
 @gp-inference-worked-example-from-scratch-1
 :::
 
-::: {.slide title="From-Scratch Setup" only="pytorch"}
-Build the training and test inputs, choose a kernel, and prepare
-the covariance matrices used by the GP posterior:
+::: {.slide title="从零实现的准备" only="pytorch"}
+构建训练与测试输入，选择一个核，并准备好
+GP 后验要用的协方差矩阵：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -434,43 +426,41 @@ the covariance matrices used by the GP posterior:
 :::
 :::
 
-::: {.slide title="Posterior Mean and Variance"}
-The predictive mean and covariance are Gaussian-conditioning
-formulae. Implement them with linear solves rather than explicit
-matrix inverses when scaling this beyond a toy example:
+::: {.slide title="后验均值与方差"}
+预测均值和协方差是高斯条件化公式。当把这个
+实现扩展到玩具示例之外时，请用线性求解而非
+显式矩阵求逆：
 
 @gp-inference-worked-example-from-scratch-2
 :::
 
-::: {.slide title="Learning Kernel Hyperparameters"}
-Maximize log marginal likelihood to fit the length-scale, signal
-variance, and observation noise. The output should move toward a
-smooth fit without driving noise to zero:
+::: {.slide title="学习核超参数"}
+最大化对数边际似然来拟合长度尺度、信号
+方差和观测噪声。输出应朝向平滑的拟合，
+同时不把噪声压到零：
 
 @gp-inference-worked-example-from-scratch-3
 :::
 
-::: {.slide title="Visualizing predictions"}
-Mean prediction + 2σ shaded band — uncertainty grows
-between training points and at the edges of the data:
+::: {.slide title="预测可视化"}
+均值预测 + 2σ 阴影带——不确定性在训练点之间
+以及数据边缘处增大：
 
 @gp-inference-worked-example-from-scratch-4
 :::
 
-::: {.slide title="Latent-function uncertainty" except="pytorch"}
-The shaded region below is a credible set for the **noise-free latent
-function**, not for future noisy observations. It should contain the
-true function, but it should not be expected to contain every data
-point:
+::: {.slide title="潜函数的不确定性" except="pytorch"}
+下方的阴影区域是**无噪声潜函数**的可信集，
+而不是未来带噪声观测的可信集。它应当包含
+真实函数，但不应指望它包含每一个数据点：
 
 @gp-inference-worked-example-from-scratch-5
 :::
 
-::: {.slide title="Latent-function uncertainty" only="pytorch"}
-The shaded region on the right is a credible set for the **noise-free latent
-function**, not for future noisy observations. It should contain the
-true function, but it should not be expected to contain every data
-point:
+::: {.slide title="潜函数的不确定性" only="pytorch"}
+右侧的阴影区域是**无噪声潜函数**的可信集，
+而不是未来带噪声观测的可信集。它应当包含
+真实函数，但不应指望它包含每一个数据点：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -483,13 +473,13 @@ point:
 :::
 :::
 
-::: {.slide title="Two kinds of uncertainty" except="pytorch"}
-For noisy observations, uncertainty has two components:
+::: {.slide title="两类不确定性" except="pytorch"}
+对于带噪声的观测，不确定性有两个组成部分：
 
-- **Epistemic**: reducible uncertainty about the latent function,
-  captured by `diag(post_cov)`.
-- **Aleatoric**: irreducible observation noise, captured by
-  `post_sig_est**2`.
+- **认知**（epistemic）：关于潜函数的可约减不确定性，
+  由 `diag(post_cov)` 刻画。
+- **偶然**（aleatoric）：不可约减的观测噪声，由
+  `post_sig_est**2` 刻画。
 
 @gp-inference-worked-example-from-scratch-6
 
@@ -498,19 +488,19 @@ For noisy observations, uncertainty has two components:
 @gp-inference-worked-example-from-scratch-7
 :::
 
-::: {.slide title="Two kinds of uncertainty" only="pytorch"}
-For noisy observations, uncertainty has two components:
+::: {.slide title="两类不确定性" only="pytorch"}
+对于带噪声的观测，不确定性有两个组成部分：
 
-- **Epistemic**: reducible uncertainty about the latent function,
-  captured by `diag(post_cov)`.
-- **Aleatoric**: irreducible observation noise, captured by
-  `post_sig_est**2`.
+- **认知**（epistemic）：关于潜函数的可约减不确定性，
+  由 `diag(post_cov)` 刻画。
+- **偶然**（aleatoric）：不可约减的观测噪声，由
+  `post_sig_est**2` 刻画。
 
 @gp-inference-worked-example-from-scratch-6
 :::
 
-::: {.slide title="Two kinds of uncertainty (cont.)" only="pytorch"}
-Plot the posterior mean, posterior samples and both bands:
+::: {.slide title="两类不确定性（续）" only="pytorch"}
+绘制后验均值、后验样本和两条带：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -523,48 +513,46 @@ Plot the posterior mean, posterior samples and both bands:
 :::
 :::
 
-::: {.slide title="Production GPs with GPyTorch"}
-Same model, library implementation. Handles batched
-inference, GPU, and the linear-algebra abstractions used by
-larger GP models:
+::: {.slide title="用 GPyTorch 的生产级 GP"}
+同一个模型，改用库实现。它处理了批量
+推断、GPU 以及更大的 GP 模型所依赖的
+线性代数抽象：
 
 @gp-inference-making-life-easy-with-gpytorch-1
 :::
 
-::: {.slide title="GPyTorch Training Objective"}
-The Gaussian likelihood contributes the noise parameter; the
-negative marginal log likelihood is the training loss for kernel
-hyperparameters:
+::: {.slide title="GPyTorch 训练目标"}
+高斯似然贡献了噪声参数；负边际对数似然
+就是核超参数的训练损失：
 
 @gp-inference-making-life-easy-with-gpytorch-2
 :::
 
-::: {.slide title="Optimizing GP Hyperparameters"}
-Length-scale and noise settle as the marginal likelihood improves; this is full-batch, not minibatch SGD:
+::: {.slide title="优化 GP 超参数"}
+随着边际似然改善，长度尺度和噪声逐渐稳定；这是全批量而非小批量 SGD：
 
 @gp-inference-making-life-easy-with-gpytorch-3
 :::
 
-::: {.slide title="Where the cubic cost comes from"}
-Exact GP regression needs the matrix
-$\mathbf{K}+\sigma_n^2\mathbf{I}$.
+::: {.slide title="立方复杂度从何而来"}
+精确 GP 回归需要矩阵
+$\mathbf{K}+\sigma_n^2\mathbf{I}$。
 
-- Training log marginal likelihood uses a Cholesky factorization:
-  $O(n^3)$ time and $O(n^2)$ memory.
-- Predictive means require triangular solves; predictive variances
-  are usually more expensive than means.
-- The bottleneck is linear algebra, not evaluating the kernel.
+- 训练对数边际似然需要一次 Cholesky 分解：
+  $O(n^3)$ 时间和 $O(n^2)$ 内存。
+- 预测均值需要三角求解；预测方差
+  通常比均值更昂贵。
+- 瓶颈是线性代数，而不是计算核。
 
-Scalable GPs change the algebra: inducing points, structured
-kernels/KISS-GP, conjugate gradients, and variational objectives.
-Their complexity depends on assumptions such as number of inducing
-points, grid structure, and solver tolerance; it is not generically
-linear in $n$.
+可扩展的 GP 改变的是代数结构：诱导点、结构化
+核/KISS-GP、共轭梯度和变分目标。
+它们的复杂度取决于诱导点数量、网格结构、
+求解器容差等假设；并非一般性地关于 $n$ 线性。
 :::
 
-::: {.slide title="GPyTorch (cont.)" except="pytorch"}
-Switch to evaluation mode to compute the predictive posterior, then
-plot the mean and 95% credible set in observation space:
+::: {.slide title="GPyTorch（续）" except="pytorch"}
+切换到评估模式以计算预测后验，然后在
+观测空间中绘制均值和 95% 可信集：
 
 @gp-inference-making-life-easy-with-gpytorch-4
 
@@ -573,15 +561,15 @@ plot the mean and 95% credible set in observation space:
 @gp-inference-making-life-easy-with-gpytorch-5
 :::
 
-::: {.slide title="GPyTorch (cont.)" only="pytorch"}
-Switch to evaluation mode to compute the predictive posterior, then
-plot the mean and 95% credible set in observation space:
+::: {.slide title="GPyTorch（续）" only="pytorch"}
+切换到评估模式以计算预测后验，然后在
+观测空间中绘制均值和 95% 可信集：
 
 @gp-inference-making-life-easy-with-gpytorch-4
 :::
 
-::: {.slide title="GPyTorch (cont.): the predictive posterior" only="pytorch"}
-The resulting predictive mean and 95% credible set:
+::: {.slide title="GPyTorch（续）：预测后验" only="pytorch"}
+得到的预测均值和 95% 可信集：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -594,14 +582,17 @@ The resulting predictive mean and 95% credible set:
 :::
 :::
 
-::: {.slide title="Recap"}
-- GP regression posterior is closed-form Gaussian; mean +
-  variance fall out of conjugate updates.
-- Hyperparameters fit by maximizing the log marginal
-  likelihood — automatic capacity control.
-- Exact training cost is cubic from Cholesky factorization;
-  scalable approximations trade exactness for structured or
-  iterative linear algebra.
-- Workhorse for Bayesian optimization, active learning,
-  and uncertainty-aware regression.
+::: {.slide title="小结"}
+- GP 回归后验是闭式高斯；均值 +
+  方差由共轭更新直接给出。
+- 超参数通过最大化对数边际似然来拟合——
+  自动的容量控制。
+- 精确训练的开销来自 Cholesky 分解的立方复杂度；
+  可扩展的近似以精确性换取结构化或
+  迭代式的线性代数。
+- 贝叶斯优化、主动学习和
+  不确定性感知回归的主力工具。
 :::
+
+
+

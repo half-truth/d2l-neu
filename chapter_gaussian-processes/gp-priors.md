@@ -3,11 +3,11 @@
 tab.interact_select('pytorch')
 ```
 
-# Gaussian Process Priors
+# 高斯过程先验
 
-Understanding Gaussian processes (GPs) is important for reasoning about model construction and generalization, and for achieving state-of-the-art performance in a variety of applications, including active learning, and hyperparameter tuning in deep learning. GPs are everywhere, and it is in our interests to know what they are and how we can use them.
+理解高斯过程（Gaussian processes, GPs）对于思考模型构建与泛化非常重要，也是在主动学习、深度学习中的超参数调优等多种应用中取得最先进性能的关键。高斯过程无处不在，了解它们是什么、如何使用，对我们大有裨益。
 
-In this section, we introduce Gaussian process _priors_ over functions. In the next notebook, we show how to use these priors to do _posterior inference_ and make predictions. The next section can be viewed as "GPs in a nutshell", quickly giving what you need to apply Gaussian processes in practice.
+在本节中，我们介绍函数上的高斯过程_先验_（priors）。在下一个 notebook 中，我们将展示如何利用这些先验进行_后验推断_（posterior inference）并做出预测。下一节可以看作"一目了然的高斯过程"，快速给出在实践中应用高斯过程所需的一切。
 
 ```{.python .input #gp-priors-gaussian-process-priors}
 import math
@@ -26,25 +26,24 @@ from scipy.spatial import distance_matrix
 d2l.set_figsize()
 ```
 
-## Definition
+## 定义
 
-A Gaussian process is defined as _a collection of random variables, any finite number of which have a joint Gaussian distribution_. If a function $f(x)$ is a Gaussian process, with _mean function_ $m(x)$ and _covariance function_ or _kernel_ $k(x,x')$, $f(x) \sim \mathcal{GP}(m, k)$, then any collection of function values queried at any collection of input points $x$ (times, spatial locations, image pixels, etc.), has a joint multivariate Gaussian distribution with mean vector $\mu$ and covariance matrix $K$: $f(x_1),\dots,f(x_n) \sim \mathcal{N}(\mu, K)$, where $\mu_i = \mathbb{E}[f(x_i)] = m(x_i)$ and $K_{ij} = \textrm{Cov}(f(x_i),f(x_j)) = k(x_i,x_j)$.
+高斯过程定义为_一组随机变量，其中任意有限个随机变量都服从联合高斯分布_。如果函数 $f(x)$ 是一个高斯过程，具有_均值函数_（mean function）$m(x)$ 和_协方差函数_（covariance function）即_核函数_（kernel）$k(x,x')$，记作 $f(x) \sim \mathcal{GP}(m, k)$，那么在任意一组输入点 $x$（时间、空间位置、图像像素等）处查询得到的任意一组函数值，都服从均值为 $\mu$、协方差矩阵为 $K$ 的联合多元高斯分布：$f(x_1),\dots,f(x_n) \sim \mathcal{N}(\mu, K)$，其中 $\mu_i = \mathbb{E}[f(x_i)] = m(x_i)$，$K_{ij} = \textrm{Cov}(f(x_i),f(x_j)) = k(x_i,x_j)$。
 
-This definition may seem abstract and inaccessible, but Gaussian processes are in fact very simple objects. Any function
+这个定义看起来抽象而难以接近，但高斯过程实际上是非常简单的对象。任何形如
 
 $$f(x) = w^{\top} \phi(x) = \langle w, \phi(x) \rangle,$$
 :eqlabel:`eq_gp-function`
 
-with $w$ drawn from a Gaussian (normal) distribution, and $\phi$ being any vector of basis functions, for example $\phi(x) = (1, x, x^2, ..., x^d)^{\top}$,
-is a Gaussian process. Moreover, any Gaussian process $f(x)$ can be expressed in the form of equation :eqref:`eq_gp-function`. Let's consider a few concrete examples, to begin getting acquainted with Gaussian processes, after which we can appreciate how simple and useful they really are.
+的函数，其中 $w$ 采自高斯（正态）分布，$\phi$ 是任意一组基函数构成的向量，例如 $\phi(x) = (1, x, x^2, ..., x^d)^{\top}$，都是一个高斯过程。此外，任何高斯过程 $f(x)$ 都可以表示为 :eqref:`eq_gp-function` 式的形式。让我们来看几个具体的例子，以便初步熟悉高斯过程，之后就能体会到它们是多么简单而有用。
 
-## A Simple Gaussian Process
+## 一个简单的高斯过程
 
-Suppose $f(x) = w_0 + w_1 x$, and $w_0, w_1 \sim \mathcal{N}(0,1)$, with $w_0, w_1, x$ all in one dimension. We can equivalently write this function as the inner product $f(x) = (w_0, w_1)(1, x)^{\top}$. In :eqref:`eq_gp-function` above, $w = (w_0, w_1)^{\top}$ and $\phi(x) = (1,x)^{\top}$.
+假设 $f(x) = w_0 + w_1 x$，且 $w_0, w_1 \sim \mathcal{N}(0,1)$，其中 $w_0, w_1, x$ 都是一维的。我们可以等价地把这个函数写成内积的形式 $f(x) = (w_0, w_1)(1, x)^{\top}$。在上面的 :eqref:`eq_gp-function` 式中，$w = (w_0, w_1)^{\top}$，$\phi(x) = (1,x)^{\top}$。
 
-For any $x$, $f(x)$ is a sum of two Gaussian random variables. Since Gaussians are closed under addition, $f(x)$ is also a Gaussian random variable for any $x$. In fact, we can compute for any particular $x$ that $f(x)$ is $\mathcal{N}(0,1+x^2)$. Similarly, the joint distribution for any collection of function values, $(f(x_1),\dots,f(x_n))$, for any collection of inputs $x_1,\dots,x_n$, is a multivariate Gaussian distribution. Therefore $f(x)$ is a Gaussian process.
+对任意 $x$，$f(x)$ 是两个高斯随机变量之和。由于高斯分布对加法封闭，所以对任意 $x$，$f(x)$ 也是高斯随机变量。事实上，对任意特定的 $x$，我们可以算出 $f(x)$ 服从 $\mathcal{N}(0,1+x^2)$。类似地，对任意一组输入 $x_1,\dots,x_n$，任意一组函数值 $(f(x_1),\dots,f(x_n))$ 的联合分布都是多元高斯分布。因此 $f(x)$ 是一个高斯过程。
 
-In short, $f(x)$ is a _random function_, or a _distribution over functions_. We can gain some insights into this distribution by repeatedly sampling values for $w_0, w_1$, and visualizing the corresponding functions $f(x)$, which are straight lines with slopes and different intercepts, as follows:
+简言之，$f(x)$ 是一个_随机函数_（random function），即_函数上的一个分布_（distribution over functions）。我们可以通过反复采样 $w_0, w_1$ 的值，并可视化对应的函数 $f(x)$——它们是斜率和截距各不相同的直线——来窥见这个分布的一些特征，如下所示：
 
 ```{.python .input #gp-priors-a-simple-gaussian-process}
 def lin_func(x, n_sample):
@@ -68,17 +67,17 @@ d2l.plt.ylabel("f(x)", fontsize=20)
 d2l.plt.show()
 ```
 
-If $w_0$ and $w_1$ are instead drawn from $\mathcal{N}(0,\alpha^2)$, how do you imagine varying $\alpha$ affects the distribution over functions?
+如果 $w_0$ 和 $w_1$ 改为采自 $\mathcal{N}(0,\alpha^2)$，你觉得改变 $\alpha$ 会如何影响函数上的分布？
 
-## From Weight Space to Function Space
+## 从权重空间到函数空间
 
-In the plot above, we saw how a distribution over parameters in a model induces a distribution over functions. While we often have ideas about the functions we want to model --- whether they're smooth, periodic, quickly varying, etc. --- it is relatively tedious to reason about the parameters, which are largely uninterpretable. Fortunately, Gaussian processes provide an easy mechanism to reason _directly_ about functions. Since a Gaussian distribution is entirely defined by its first two moments, its mean and covariance matrix, a Gaussian process by extension is defined by its mean function and covariance function.
+在上图中，我们看到了模型中参数上的分布如何诱导出函数上的分布。虽然我们通常对自己想要建模的函数有所想法——它们是平滑的、周期性的、快速变化的等等——但对很大程度上不可解释的参数进行推理却相当繁琐。幸运的是，高斯过程提供了一种_直接_对函数进行推理的简便机制。由于高斯分布完全由它的前两阶矩——均值和协方差矩阵——确定，因此高斯过程相应地由其均值函数和协方差函数定义。
 
-In the above example, the mean function
+在上面的例子中，均值函数为
 
 $$m(x) = \mathbb{E}[f(x)] = \mathbb{E}[w_0 + w_1x] = \mathbb{E}[w_0] + \mathbb{E}[w_1]x = 0+0 = 0.$$
 
-Similarly, the covariance function is
+类似地，协方差函数为
 
 $$
 \begin{aligned}
@@ -87,20 +86,20 @@ k(x,x') &= \textrm{Cov}(f(x),f(x')) = \mathbb{E}[f(x)f(x')]-\mathbb{E}[f(x)]\mat
 \end{aligned}
 $$
 
-Our distribution over functions can now be directly specified and sampled from, without needing to sample from the distribution over parameters. For example, to draw from $f(x)$, we can simply form our multivariate Gaussian distribution associated with any collection of $x$ we want to query, and sample from it directly. We will begin to see just how advantageous this formulation will be.
+现在，我们函数上的分布可以直接指定并从中采样，而无需从参数的分布中采样。例如，要从 $f(x)$ 中抽样，我们只需对想要查询的任意一组 $x$ 构造相应的多元高斯分布，然后直接从中采样。我们将逐渐看到这种表述的优势所在。
 
-First, we note that essentially the same derivation for the simple straight line model above can be applied to find the mean and covariance function for _any_ model of the form $f(x) = w^{\top} \phi(x)$, with $w \sim \mathcal{N}(u,S)$. In this case, the mean function $m(x) = u^{\top}\phi(x)$, and the covariance function $k(x,x') = \phi(x)^{\top}S\phi(x')$. Since $\phi(x)$ can represent a vector of any non-linear basis functions, we are considering a very general model class, including models with even an _infinite_ number of parameters.
+首先，我们注意到，对上面简单的直线模型所做的推导，基本上同样适用于求出_任何_形如 $f(x) = w^{\top} \phi(x)$（其中 $w \sim \mathcal{N}(u,S)$）的模型的均值函数和协方差函数。在这种情况下，均值函数为 $m(x) = u^{\top}\phi(x)$，协方差函数为 $k(x,x') = \phi(x)^{\top}S\phi(x')$。由于 $\phi(x)$ 可以表示由任意非线性基函数构成的向量，我们考虑的是一个十分一般的模型类，甚至包括具有_无限_多个参数的模型。
 
-## The Radial Basis Function (RBF) Kernel
+## 径向基函数（RBF）核
 
-The _radial basis function_ (RBF) kernel is the most popular covariance function for Gaussian processes, and kernel machines in general.
-This kernel has the form $k_{\textrm{RBF}}(x,x') = a^2\exp\left(-\frac{1}{2\ell^2}||x-x'||^2\right)$, where $a$ is an amplitude parameter, and $\ell$ is a _lengthscale_ hyperparameter.
+_径向基函数_（radial basis function, RBF）核是高斯过程以及一般核机器中最流行的协方差函数。
+该核的形式为 $k_{\textrm{RBF}}(x,x') = a^2\exp\left(-\frac{1}{2\ell^2}||x-x'||^2\right)$，其中 $a$ 是幅度（amplitude）参数，$\ell$ 是_长度尺度_（lengthscale）超参数。
 
-Let's derive this kernel starting from weight space. Consider the function
+让我们从权重空间出发推导这个核。考虑函数
 
 $$f(x) = \sum_{i=1}^J w_i \phi_i(x), w_i  \sim \mathcal{N}\left(0,\frac{\sigma^2}{J}\right), \phi_i(x) = \exp\left(-\frac{(x-c_i)^2}{2\ell^2 }\right).$$
 
-$f(x)$ is a sum of radial basis functions, with width $\ell$, centred at the points $c_i$, as shown in the following figure.
+$f(x)$ 是一系列径向基函数的和，这些基函数的宽度为 $\ell$，中心位于各点 $c_i$，如下图所示。
 
 ```{.python .input #gp-priors-rbf-basis-figure}
 # Plot a handful of radial basis functions phi_i(x) centred at points c_i,
@@ -125,16 +124,15 @@ d2l.plt.tight_layout()
 d2l.plt.show()
 ```
 
-We can recognize $f(x)$ as having the form $w^{\top} \phi(x)$, where $w = (w_1,\dots,w_J)^{\top}$ and $\phi(x)$ is a vector containing each of the radial basis functions. The covariance function of this Gaussian process is then
+我们可以认出 $f(x)$ 具有形如 $w^{\top} \phi(x)$ 的形式，其中 $w = (w_1,\dots,w_J)^{\top}$，而 $\phi(x)$ 是一个包含各个径向基函数的向量。该高斯过程的协方差函数为
 
 $$k(x,x') = \frac{\sigma^2}{J} \sum_{i=1}^{J} \phi_i(x)\phi_i(x').$$
 
-Now let's consider what happens as we take the number of parameters (and basis functions) to infinity. Let $c_J = \log J$, $c_1 = -\log J$, and $c_{i+1}-c_{i} = \Delta c = 2\frac{\log J}{J}$, and $J \to \infty$. The covariance function becomes the Riemann sum:
+现在我们考虑当参数（也就是基函数）的个数趋于无穷时会发生什么。令 $c_J = \log J$，$c_1 = -\log J$，$c_{i+1}-c_{i} = \Delta c = 2\frac{\log J}{J}$，并令 $J \to \infty$。协方差函数变成黎曼和：
 
 $$k(x,x') = \lim_{J \to \infty} \frac{\sigma^2}{J} \sum_{i=1}^{J} \phi_i(x)\phi_i(x') = \int_{c_0}^{c_\infty} \phi_c(x)\phi_c(x') dc.$$
 
-By setting $c_0 = -\infty$ and $c_\infty = \infty$, we spread the infinitely many basis functions across the whole real line, each
-a distance $\Delta c \to 0$ apart:
+令 $c_0 = -\infty$、$c_\infty = \infty$，我们把无穷多个基函数铺满整个实数轴，相邻基函数相距 $\Delta c \to 0$：
 
 $$
 \begin{aligned}
@@ -143,18 +141,18 @@ k(x,x') &= \int_{-\infty}^{\infty} \exp(-\frac{(x-c)^2}{2\ell^2}) \exp(-\frac{(x
 \end{aligned}
 $$
 
-It is worth taking a moment to absorb what we have done here. By moving into the function space representation, we have derived how to represent a model with an _infinite_ number of parameters, using a finite amount of computation. A Gaussian process with an RBF kernel is a _universal approximator_, capable of representing any continuous function to arbitrary precision. We can intuitively see why from the above derivation. We can collapse each radial basis function to a point mass taking $\ell \to 0$, and give each point mass any height we wish.
+值得花一点时间来消化我们在这里所做的事情。通过转向函数空间的表示，我们用有限的计算量推导出了如何表示一个具有_无限_多个参数的模型。带 RBF 核的高斯过程是一个_万能逼近器_（universal approximator），能够以任意精度表示任何连续函数。从上面的推导中我们可以直观地看出原因：令 $\ell \to 0$，我们可以把每个径向基函数坍缩成一个点质量，并给每个点质量任意的高度。
 
-So a Gaussian process with an RBF kernel is a model with an infinite number of parameters and much more flexibility than any finite neural network. Perhaps all the fuss about _overparametrized_ neural networks is misplaced. As we will see, GPs with RBF kernels do not overfit, and in fact provide especially compelling generalization performance on small datasets. Moreover, the examples in :cite:`zhang2021understanding`, such as the ability to fit images with random labels perfectly but still generalize well on structured problems, can be perfectly reproduced using Gaussian processes :cite:`wilson2020bayesian`. Neural networks are not as distinct as we make them out to be.
+因此，带 RBF 核的高斯过程是一个拥有无限个参数的模型，比任何有限神经网络都要灵活得多。也许所有关于_过参数化_（overparametrized）神经网络的喧嚷都放错了重点。正如我们将看到的，带 RBF 核的高斯过程不会过拟合，事实上在小数据集上提供了格外令人信服的泛化性能。此外，:cite:`zhang2021understanding` 中的例子——比如能够完美拟合带随机标签的图像，同时在结构化问题上仍然泛化良好——可以用高斯过程完美复现 :cite:`wilson2020bayesian`。神经网络并没有我们通常认为的那么独特。
 
-We can build further intuition about Gaussian processes with RBF kernels, and hyperparameters such as _length-scale_, by sampling directly from the distribution over functions. As before, this involves a simple procedure:
+通过直接从函数的分布中采样，我们可以对带 RBF 核的高斯过程以及_长度尺度_（length-scale）等超参数建立更进一步的直觉。与之前一样，这涉及一个简单的流程：
 
-1. Choose the input $x$ points we want to query the GP: $x_1,\dots,x_n$.
-2. Evaluate $m(x_i)$, $i = 1,\dots,n$, and $k(x_i,x_j)$ for $i,j = 1,\dots,n$ to respectively form the mean vector and covariance matrix $\mu$ and $K$, where $(f(x_1),\dots,f(x_n)) \sim \mathcal{N}(\mu, K)$.
-3. Sample from this multivariate Gaussian distribution to obtain the sample function values.
-4. Sample more times to visualize more sample functions queried at those points.
+1. 选择我们想要查询 GP 的输入点 $x$：$x_1,\dots,x_n$。
+2. 计算 $m(x_i)$（$i = 1,\dots,n$）以及 $k(x_i,x_j)$（$i,j = 1,\dots,n$），分别构成均值向量 $\mu$ 和协方差矩阵 $K$，其中 $(f(x_1),\dots,f(x_n)) \sim \mathcal{N}(\mu, K)$。
+3. 从这个多元高斯分布中采样，得到样本函数值。
+4. 多采样几次，以可视化在这些查询点处的更多样本函数。
 
-We illustrate this process in the figure below.
+我们在下图中演示这一过程。
 
 ```{.python .input #gp-priors-the-radial-basis-function-rbf-kernel}
 def rbfkernel(x1, x2, ls=4.):  #@save
@@ -170,49 +168,48 @@ d2l.plt.plot(x_points, prior_samples.T, alpha=0.5)
 d2l.plt.show()
 ```
 
-## The Neural Network Kernel
+## 神经网络核
 
-Research on Gaussian processes in machine learning was triggered by research on neural networks. Radford Neal was pursuing ever larger Bayesian neural networks, ultimately showing in 1994 (later published in 1996, as it was one of the most infamous NeurIPS rejections) that such networks with an infinite number of hidden units become Gaussian processes with particular kernel functions :cite:`neal1996bayesian`. Interest in this derivation has re-surfaced, with ideas like the neural tangent kernel being used to investigate the generalization properties of neural networks :cite:`matthews2018gaussian` :cite:`novak2018bayesian`. We can derive the neural network kernel as follows.
+机器学习中关于高斯过程的研究是由神经网络研究引发的。Radford Neal 一直在追求越来越大的贝叶斯神经网络，并最终在 1994 年证明（后于 1996 年发表，因为它是 NeurIPS 最著名的拒稿之一）：当隐藏单元数量趋于无穷时，这样的网络会变成具有特定核函数的高斯过程 :cite:`neal1996bayesian`。对这一推导的兴趣重新浮现，诸如神经正切核（neural tangent kernel）之类的思想被用于研究神经网络的泛化性质 :cite:`matthews2018gaussian` :cite:`novak2018bayesian`。我们可以如下推导神经网络核。
 
-Consider a neural network function $f(x)$ with one hidden layer:
+考虑一个具有单个隐藏层的神经网络函数 $f(x)$：
 
 $$f(x) = b + \sum_{i=1}^{J} v_i h(x; u_i).$$
 
-$b$ is a bias, $v_i$ are the hidden to output weights, $h$ is any bounded hidden unit transfer function, $u_i$ are the input to hidden weights, and $J$ is the number of hidden units. Let $b$ and $v_i$ be independent with zero mean and variances $\sigma_b^2$ and $\sigma_v^2/J$, respectively, and let the $u_i$ have independent identical distributions. We can then use the central limit theorem to show that any collection of function values $f(x_1),\dots,f(x_n)$ has a joint multivariate Gaussian distribution.
+$b$ 是偏置，$v_i$ 是隐藏层到输出的权重，$h$ 是任意有界的隐藏单元传递函数，$u_i$ 是输入到隐藏层的权重，$J$ 是隐藏单元的个数。设 $b$ 和 $v_i$ 相互独立、均值为零，方差分别为 $\sigma_b^2$ 和 $\sigma_v^2/J$，并设 $u_i$ 独立同分布。于是我们可以用中心极限定理证明：任意一组函数值 $f(x_1),\dots,f(x_n)$ 服从联合多元高斯分布。
 
-The mean and covariance function of the corresponding Gaussian process are:
+相应高斯过程的均值函数和协方差函数为：
 
 $$m(x) = \mathbb{E}[f(x)] = 0$$
 
 $$k(x,x') = \textrm{Cov}[f(x),f(x')] = \mathbb{E}[f(x)f(x')] = \sigma_b^2 + \frac{1}{J} \sum_{i=1}^{J} \sigma_v^2 \mathbb{E}[h_i(x; u_i)h_i(x'; u_i)]$$
 
-In some cases, we can essentially evaluate this covariance function in closed form. Let $h(x; u) = \textrm{erf}(u_0 + \sum_{j=1}^{P} u_j x_j)$, where $\textrm{erf}(z) = \frac{2}{\sqrt{\pi}} \int_{0}^{z} e^{-t^2} dt$, and $u \sim \mathcal{N}(0,\Sigma)$. Let $\tilde{x} = (1, x_1, \dots, x_P)^{\top}$ denote the input $x$ augmented with a leading $1$ to absorb the bias $u_0$. Then
+在某些情况下，我们基本上能以封闭形式求出这个协方差函数。令 $h(x; u) = \textrm{erf}(u_0 + \sum_{j=1}^{P} u_j x_j)$，其中 $\textrm{erf}(z) = \frac{2}{\sqrt{\pi}} \int_{0}^{z} e^{-t^2} dt$，且 $u \sim \mathcal{N}(0,\Sigma)$。令 $\tilde{x} = (1, x_1, \dots, x_P)^{\top}$ 表示输入 $x$ 在前面补上 $1$ 以吸收偏置 $u_0$ 后的形式。则
 
 $$k(x,x') = \frac{2}{\pi} \arcsin\left(\frac{2 \tilde{x}^{\top} \Sigma \tilde{x}'}{\sqrt{(1 + 2 \tilde{x}^{\top} \Sigma \tilde{x})(1 + 2 \tilde{x}'^{\top} \Sigma \tilde{x}')}}\right).$$
 
-The RBF kernel is _stationary_, meaning that it is _translation invariant_, and therefore can be written as a function of $\tau = x-x'$. Intuitively, stationarity means that the high-level properties of the function, such as rate of variation, do not change as we move in input space. The neural network kernel, however, is _non-stationary_. Below, we show sample functions from a Gaussian process with this kernel. We can see that the function looks qualitatively different near the origin.
+RBF 核是_平稳的_（stationary），也就是说它是_平移不变的_（translation invariant），因此可以写成 $\tau = x-x'$ 的函数。直观地说，平稳性意味着函数的高层次性质（例如变化速率）不会随我们在输入空间中的移动而改变。然而，神经网络核是_非平稳的_（non-stationary）。下面，我们展示来自具有该核的高斯过程的样本函数。可以看到，函数在原点附近的形态在质上有明显的不同。
 
-## Summary
+## 小结
+
+进行贝叶斯推断的第一步是指定先验。高斯过程可以用来指定函数上的整个先验。从传统的"权重空间"建模视角出发，我们可以先确定模型的函数形式，再为参数引入一个分布，从而诱导出函数上的先验。我们也可以直接在函数空间中指定先验分布，其性质由核来控制。函数空间的方法有许多优点。我们可以构建实际上对应于无限多个参数的模型，却只使用有限的计算量！此外，虽然这些模型非常灵活，但它们也对先验上可能出现的函数类型做出了较强的假设，从而在小数据集上取得相对良好的泛化。
+
+函数空间中模型的假设由核直观地控制，核通常编码了函数更高层次的性质，例如平滑性和周期性。许多核是平稳的，即它们是平移不变的。从带平稳核的高斯过程中抽取的函数，无论我们在输入空间的哪个位置观察，都具有大致相同的高层次性质（例如变化速率）。
+
+高斯过程是一个相对一般的模型类，只要我们对参数有高斯先验，它就包含许多我们早已熟悉的模型，例如多项式、傅里叶级数等等。它们还包括具有无限个参数的神经网络，即使参数上没有高斯分布。这一由 Radford Neal 发现的联系，促使机器学习研究者从神经网络转向了高斯过程。
 
 
-The first step in performing Bayesian inference involves specifying a prior. Gaussian processes can be used to specify a whole prior over functions. Starting from a traditional "weight space" view of modelling, we can induce a prior over functions by starting with the functional form of a model, and introducing a distribution over its parameters. We can alternatively specify a prior distribution directly in function space, with properties controlled by a kernel. The function-space approach has many advantages. We can build models that actually correspond to an infinite number of parameters, but use a finite amount of computation! Moreover, while these models have a great amount of flexibility, they also make strong assumptions about what types of functions are a priori likely, leading to relatively good generalization on small datasets.
+## 练习
 
-The assumptions of models in function space are intuitively controlled by kernels, which often encode higher level properties of functions, such as smoothness and periodicity. Many kernels are stationary, meaning that they are translation invariant. Functions drawn from a Gaussian process with a stationary kernel have roughly the same high-level properties (such as rate of variation) regardless of where we look in the input space.
+1. 从带 Ornstein-Uhlenbeck（OU）核 $k_{\textrm{OU}}(x,x') = \exp\left(-\frac{|x - x'|}{\ell}\right)$ 的 GP 中抽取先验样本函数。如果固定长度尺度 $\ell$ 相同，这些函数与带 RBF 核的 GP 的样本函数看起来有何不同？
 
-Gaussian processes are a relatively general model class, containing many examples of models we are already familiar with, including polynomials, Fourier series, and so on, as long as we have a Gaussian prior over the parameters. They also include neural networks with an infinite number of parameters, even without Gaussian distributions over the parameters. This connection, discovered by Radford Neal, triggered machine learning researchers to move away from neural networks, and towards Gaussian processes.
+2. 改变 RBF 核的_幅度_ $a^2$会如何影响函数上的分布？
 
+3. 假设我们构造 $u(x) = f(x) + 2g(x)$，其中 $f(x) \sim \mathcal{GP}(m_1,k_1)$，$g(x) \sim \mathcal{GP}(m_2,k_2)$。$u(x)$ 是高斯过程吗？如果是，它的均值函数和协方差函数是什么？
 
-## Exercises
+4. 假设我们构造 $g(x) = a(x)f(x)$，其中 $f(x) \sim \mathcal{GP}(0,k)$，$a(x) = x^2$。$g(x)$ 是高斯过程吗？如果是，它的均值函数和协方差函数是什么？$a(x)$ 有什么影响？从 $g(x)$ 中抽取的样本函数看起来是什么样的？
 
-1. Draw sample prior functions from a GP with an Ornstein-Uhlenbeck (OU) kernel, $k_{\textrm{OU}}(x,x') = \exp\left(-\frac{|x - x'|}{\ell}\right)$. If you fix the lengthscale $\ell$ to be the same, how do these functions look different than sample functions from a GP with an RBF kernel?
-
-2. How does changing the _amplitude_ $a^2$ of the RBF kernel affect the distribution over functions?
-
-3. Suppose we form $u(x) = f(x) + 2g(x)$, where $f(x) \sim \mathcal{GP}(m_1,k_1)$ and $g(x) \sim \mathcal{GP}(m_2,k_2)$. Is $u(x)$ a Gaussian process, and if so, what is its mean and covariance function?
-
-4. Suppose we form $g(x) = a(x)f(x)$, where $f(x) \sim \mathcal{GP}(0,k)$ and $a(x) = x^2$. Is $g(x)$ a Gaussian process, and if so, what is its mean and covariance function? What is the effect of $a(x)$? What do sample functions drawn from $g(x)$ look like?
-
-5. Suppose we form $u(x) = f(x)g(x)$, where $f(x) \sim \mathcal{GP}(m_1,k_1)$ and $g(x) \sim \mathcal{GP}(m_2,k_2)$. Is $u(x)$ a Gaussian process, and if so, what is its mean and covariance function?
+5. 假设我们构造 $u(x) = f(x)g(x)$，其中 $f(x) \sim \mathcal{GP}(m_1,k_1)$，$g(x) \sim \mathcal{GP}(m_2,k_2)$。$u(x)$ 是高斯过程吗？如果是，它的均值函数和协方差函数是什么？
 
 :begin_tab:`pytorch`
 [Discussions](https://d2l.discourse.group/t/12116)
@@ -220,42 +217,36 @@ Gaussian processes are a relatively general model class, containing many example
 
 <!-- slides -->
 
-::: {.slide title="Gaussian Process Priors"}
-**Gaussian processes** = a probability distribution over
-*functions*. Pick any finite set of input points
-$\{x_1, \ldots, x_n\}$; the values $\{f(x_1), \ldots,
-f(x_n)\}$ are jointly Gaussian:
+::: {.slide title="高斯过程先验"}
+**高斯过程** = *函数*上的概率分布。任取一组有限的输入点
+$\{x_1, \ldots, x_n\}$；对应的值 $\{f(x_1), \ldots,
+f(x_n)\}$ 服从联合高斯分布：
 
 $$f(\mathbf{x}) \sim \mathcal{GP}(m(\mathbf{x}), k(\mathbf{x}, \mathbf{x}')).$$
 
-Specified by a **mean function** $m$ (often 0) and a
-**covariance kernel** $k$. Sampling from a GP at finitely
-many points = sampling from a multivariate Gaussian whose
-covariance matrix is filled in by $k$.
+由**均值函数** $m$（常为 0）和**协方差核** $k$ 指定。在有限个
+点上从 GP 采样 = 从一个多元高斯分布采样，其协方差矩阵由 $k$
+填充。
 
-GPs are nonparametric — model capacity grows with the
-data. Closed-form Bayesian regression for free; principled
-uncertainty everywhere. The substrate of Bayesian
-optimization, active learning, and uncertainty
-quantification.
+GP 是非参数的——模型容量随数据增长。免费得到封闭形式的贝叶斯
+回归；处处有原则性的不确定性。它是贝叶斯优化、主动学习和不确
+定性量化的基石。
 :::
 
-::: {.slide title="Setup"}
+::: {.slide title="设置"}
 @gp-priors-gaussian-process-priors
 :::
 
-::: {.slide title="Sampling from a simple GP" except="pytorch"}
-Pick a kernel, evaluate it at a grid → covariance matrix
-→ multivariate normal sample. Each sample is a smooth
-function:
+::: {.slide title="从简单 GP 采样" except="pytorch"}
+选定一个核，在网格上求值 → 协方差矩阵 → 多元正态采样。每个
+样本都是一个平滑函数：
 
 @gp-priors-a-simple-gaussian-process
 :::
 
-::: {.slide title="Sampling from a simple GP" only="pytorch"}
-Pick a kernel, evaluate it at a grid → covariance matrix
-→ multivariate normal sample. Each sample is a smooth
-function:
+::: {.slide title="从简单 GP 采样" only="pytorch"}
+选定一个核，在网格上求值 → 协方差矩阵 → 多元正态采样。每个
+样本都是一个平滑函数：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -268,24 +259,20 @@ function:
 :::
 :::
 
-::: {.slide title="The RBF kernel" except="pytorch"}
+::: {.slide title="RBF 核" except="pytorch"}
 $$k(x, x') = \sigma^2 \exp\!\left(-\frac{(x - x')^2}{2 \ell^2}\right).$$
 
-Two hyperparameters: amplitude $\sigma$ and length-scale
-$\ell$. Long $\ell$ → smooth functions; short $\ell$ →
-wiggly functions. Most-used kernel for general-purpose
-regression:
+两个超参数：幅度 $\sigma$ 和长度尺度 $\ell$。$\ell$ 长 → 平滑的
+函数；$\ell$ 短 → 起伏多的函数。通用回归中最常用的核：
 
 @gp-priors-the-radial-basis-function-rbf-kernel
 :::
 
-::: {.slide title="The RBF kernel" only="pytorch"}
+::: {.slide title="RBF 核" only="pytorch"}
 $$k(x, x') = \sigma^2 \exp\!\left(-\frac{(x - x')^2}{2 \ell^2}\right).$$
 
-Two hyperparameters: amplitude $\sigma$ and length-scale
-$\ell$. Long $\ell$ → smooth functions; short $\ell$ →
-wiggly functions. Most-used kernel for general-purpose
-regression:
+两个超参数：幅度 $\sigma$ 和长度尺度 $\ell$。$\ell$ 长 → 平滑的
+函数；$\ell$ 短 → 起伏多的函数。通用回归中最常用的核：
 
 ::: {.cols .vc}
 ::: {.col}
@@ -298,30 +285,24 @@ regression:
 :::
 :::
 
-::: {.slide title="Neural network kernels"}
-An infinitely wide one-hidden-layer Bayesian neural network becomes a
-Gaussian process:
+::: {.slide title="神经网络核"}
+无限宽的单隐藏层贝叶斯神经网络变成一个高斯过程：
 
 $$f(x) = b + \sum_{i=1}^{J} v_i h(x; u_i).$$
 
-With zero-mean independent weights, finite collections of function
-values are jointly Gaussian, with
+在权重独立、均值为零的条件下，有限组函数值服从联合高斯分布，
+其中
 
 $$m(x)=\mathbb{E}[f(x)]=0,$$
 $$k(x,x')=\mathbb{E}[f(x)f(x')].$$
 
-RBF kernels are stationary: behavior depends only on $x-x'$. Neural
-network kernels are non-stationary, so the function class can change
-across input space.
+RBF 核是平稳的：行为只取决于 $x-x'$。神经网络核是非平稳的，
+因此函数类可以随输入空间变化。
 :::
 
-::: {.slide title="Recap"}
-- GP = distribution over functions defined by mean +
-  kernel.
-- Finite-dim marginal = multivariate Gaussian; that's
-  what makes GPs tractable.
-- Kernel design = function-class design (smoothness,
-  periodicity, ARD, deep kernels, …).
-- Posterior inference (next deck) is closed-form
-  Gaussian arithmetic.
+::: {.slide title="回顾"}
+- GP = 由均值 + 核定义的函数上的分布。
+- 有限维边缘分布 = 多元高斯；这正是 GP 可解的原因。
+- 核设计 = 函数类设计（平滑性、周期性、ARD、深核等）。
+- 后验推断（下一讲）是封闭形式的高斯运算。
 :::
