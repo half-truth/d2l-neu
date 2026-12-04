@@ -1,45 +1,26 @@
-# AutoRec: Rating Prediction with Autoencoders
+# AutoRec：用自编码器进行评分预测
 
-Matrix factorization assigns each user and item a vector and scores their
-interaction with a bilinear function. AutoRec replaces that score with a
-nonlinear reconstruction map :cite:`Sedhain.Menon.Sanner.ea.2015`. Its input is
-a partially observed row or column of the rating matrix, and its output predicts
-ratings for the same user or item. The observation mask, rather than the filler
-value used for missing entries, determines which reconstruction errors enter the
-loss.
+矩阵分解为每个用户和每个物品各分配一个向量，并用双线性函数为其交互打分。AutoRec 则用一个非线性重构映射来取代这一打分（:cite:`Sedhain.Menon.Sanner.ea.2015`）。它的输入是评分矩阵中一条部分可观测的行或列，其输出预测同一用户或同一物品的评分。决定哪些重构误差进入损失函数的，是观测掩码，而不是为缺失条目填入的填充值。
 
-Like an ordinary autoencoder, AutoRec contains an encoder, a hidden
-representation, and a decoder. Its distinctive feature is the data it
-reconstructs: a sparse vector of ratings rather than a fully observed example.
-The hidden representation and decoder are learned jointly from errors on the
-observed output coordinates; predictions at unobserved coordinates supply the
-recommendations.
+与普通自编码器一样，AutoRec 包含一个编码器、一个隐藏表示和一个解码器。它的独特之处在于所重构的数据：稀疏的评分向量，而不是完整观测的样本。隐藏表示与解码器根据观测到的输出坐标上的误差联合学习得到；未观测坐标处的预测则提供推荐结果。
 
-An item-based AutoRec reconstructs one item column across users. A user-based
-variant applies the same construction to user rows. We develop the item-based
-version.
+基于物品的 AutoRec 在用户维度上重构单个物品的评分列。基于用户的变体将同样的构造应用于用户行。我们这里开发基于物品的版本。
 
 
-## Model
+## 模型
 
-Let $\mathbf R\in\mathbb R^{m\times n}$ contain ratings from $m$ users for
-$n$ items, and let $M_{ui}=1$ when $R_{ui}$ is observed and $0$ otherwise.
-For item $i$, the network input is the filled vector
-$\mathbf x_i=\mathbf M_{*i}\odot\mathbf R_{*i}\in\mathbb R^m$. Zero is only a
-computational filler; $\mathbf M$ determines which entries are missing. With a
-hidden width $h$, item-based AutoRec computes
+设 $\mathbf R\in\mathbb R^{m\times n}$ 包含 $m$ 个用户对 $n$ 个物品的评分，并令 $M_{ui}=1$ 表示 $R_{ui}$ 已观测，否则为 $0$。对物品 $i$，网络输入是填充后的向量 $\mathbf x_i=\mathbf M_{*i}\odot\mathbf R_{*i}\in\mathbb R^m$。零只是计算上的填充值；$\mathbf M$ 决定哪些条目缺失。设隐藏层宽度为 $h$，基于物品的 AutoRec 计算
 
 $$
 h_\theta(\mathbf x_i)
 =f\!\left(\mathbf Wg(\mathbf V\mathbf x_i+\boldsymbol\mu)+\mathbf b\right),
 $$
 
-where $\mathbf V\in\mathbb R^{h\times m}$,
-$\boldsymbol\mu\in\mathbb R^h$, $\mathbf W\in\mathbb R^{m\times h}$, and
-$\mathbf b\in\mathbb R^m$. The output contains one reconstructed rating per
-user.
+其中 $\mathbf V\in\mathbb R^{h\times m}$、
+$\boldsymbol\mu\in\mathbb R^h$、$\mathbf W\in\mathbb R^{m\times h}$、
+$\mathbf b\in\mathbb R^m$。输出对每个用户包含一个重构出的评分。
 
-The observation mask is applied to the output error:
+观测掩码作用在输出误差上：
 
 $$
 \underset{\theta}{\operatorname{minimize}}\quad
@@ -48,9 +29,7 @@ M_{ui}\big(R_{ui}-h_\theta(\mathbf x_i)_u\big)^2
 +\lambda\big(\|\mathbf W\|_F^2+\|\mathbf V\|_F^2\big).
 $$
 
-Masking removes loss terms for unobserved *outputs*. It does not restrict an
-update to a subset of parameters: every encoder or decoder parameter that
-influences an observed reconstruction may receive a gradient.
+掩码操作移除了未观测*输出*对应的损失项。它并不把参数更新限制在某个参数子集上：每一个影响了已观测重构的编码器或解码器参数都可能收到梯度。
 
 ```{.python .input #autorec-model  n=3}
 #@tab mxnet
@@ -77,14 +56,9 @@ from d2l import torch as d2l
 import mxnet as mx
 ```
 
-## Implementing the Model
+## 实现模型
 
-The implementation uses a sigmoid encoder, a linear decoder, and dropout on the
-hidden representation. During training, multiplying the predictions by the
-binary observation mask makes the squared loss equivalent to the elementwise
-objective above. During evaluation, the unmasked output is needed because its
-unobserved coordinates are the predictions of interest. This code assumes all
-recorded ratings are positive, so `sign(input)` is the binary mask.
+该实现使用 sigmoid 编码器、线性解码器，并在隐藏表示上施加 dropout。训练时，将预测乘以二值观测掩码，使平方损失与上式逐元素目标等价。评估时则需要未经掩码的输出，因为其未观测坐标正是我们关心的预测。这段代码假设所有已记录的评分都是正数，因此 `sign(input)` 就是二值掩码。
 
 ```{.python .input #autorec-implementing-the-model  n=2}
 #@tab mxnet
@@ -123,9 +97,9 @@ class AutoRec(nn.Module):
             return pred
 ```
 
-## Reimplementing the Evaluator
+## 重新实现评估函数
 
-Since the input and output have been changed, we need to reimplement the evaluation function, while we still use RMSE as the accuracy measure.
+由于输入和输出都发生了变化，我们需要重新实现评估函数，同时仍以 RMSE 作为精度度量。
 
 ```{.python .input #autorec-reimplementing-the-evaluator  n=3}
 #@tab mxnet
@@ -158,9 +132,9 @@ def evaluator(network, inter_matrix, test_data, devices):
     return float(rmse)
 ```
 
-## Training and Evaluating the Model
+## 训练与评估模型
 
-We train AutoRec on the MovieLens split defined earlier and report RMSE over held-out observed ratings. In this run its RMSE can be compared with the matrix-factorization run only as a local result: the architectures, tuning budgets, and random variation have not been controlled well enough to attribute the difference to nonlinearity alone.
+我们在前面定义的 MovieLens 划分上训练 AutoRec，并在留出的已观测评分上报告 RMSE。在这一轮运行中，其 RMSE 与矩阵分解运行的结果只能作为局部结果比较：二者的架构、调参预算和随机波动都没有得到足够好的控制，无法把差异单独归因于非线性。
 
 ```{.python .input #autorec-training-and-evaluating-the-model  n=4}
 #@tab mxnet
@@ -242,44 +216,33 @@ for epoch in range(num_epochs):
 print(f'train loss {total_loss / n:.3f}, test RMSE {test_rmse:.3f}')
 ```
 
-## Summary
+## 小结
 
-* AutoRec learns a nonlinear map from a partially observed rating vector to its
-  reconstruction; an observation mask restricts the training error to known
-  ratings.
-* On the MovieLens split and hyperparameters used here, AutoRec obtains a lower
-  test RMSE than the matrix-factorization run. This local comparison is not a
-  general ranking of the two model classes.
+* AutoRec 学习一个从部分观测的评分向量到其重构的非线性映射；观测掩码把训练误差限制在已知评分上。
+* 在此处使用的 MovieLens 划分和超参数下，AutoRec 的测试 RMSE 低于矩阵分解运行的结果。这一局部比较并非对两类模型的一般性排序。
 
 
 
-## Exercises
+## 练习
 
-1. Show that the item-based AutoRec of this section predicts the same vector
-   $f(\mathbf W g(\boldsymbol\mu)+\mathbf b)$ for every item without training
-   ratings, so each user gives all such items the same score. Compare with
-   what `MF` predicts for an item that never occurs in training. Which input
-   would a model need to give new items distinct scores?
-1. The evaluator reconstructs each item from its *training* column and
-   compares the reconstruction with the test ratings. Predict what happens to
-   the test RMSE if the network is fed the columns of `test_inter_mat`
-   instead, then compute it with the trained `net`. Why does that number not
-   measure prediction?
-1. AutoRec is trained on `split_data_ml100k` with its default
-   `split_mode='random'`, while the matrix-factorization experiment uses
-   `split_and_load_ml100k`, whose default is `'seq-aware'`. Train `MF` on the
-   random split used here and AutoRec on the `seq-aware` split, and tabulate
-   the four test RMSEs. Does the comparison in the summary hold on a shared
-   split?
-1. Train AutoRec with hidden width $h\in\{50, 200, 500, 1000\}$ and dropout
-   rates $0.05$ and $0.5$, and tabulate the test RMSE. Compare the number of
-   parameters at each width with the number of training ratings. Which
-   setting overfits, and does the larger dropout rate change the best width?
-1. Implement user-based AutoRec by transposing the rating matrix, so that each
-   input is a user's row of length $n$. Compare the number of parameters, the
-   number of input vectors per epoch, and the mean number of observed entries
-   per input vector with those of the item-based model, and report its test
-   RMSE on the same split.
+1. 证明本节的基于物品的 AutoRec 在没有训练评分时对每个物品预测出相同的向量
+   $f(\mathbf W g(\boldsymbol\mu)+\mathbf b)$，因此每个用户给所有这样的物品打出相同的分数。
+   将其与 `MF` 对训练中从未出现的物品的预测进行比较。模型需要什么样的输入才能给新物品
+   打出不同的分数？
+1. 评估器从每个物品的*训练*列出发重构它，并将重构结果与测试评分比较。预测如果把
+   `test_inter_mat` 的列输入网络，测试 RMSE 会如何变化，然后用训练好的 `net` 计算它。
+   为什么这个数值并不能度量预测能力？
+1. AutoRec 在 `split_data_ml100k` 上以其默认的
+   `split_mode='random'` 训练，而矩阵分解实验使用 `split_and_load_ml100k`，
+   其默认值是 `'seq-aware'`。请在本文使用的随机划分上训练 `MF`，在
+   `seq-aware` 划分上训练 AutoRec，并把四个测试 RMSE 列成表格。小结中的比较在共享
+   划分上还成立吗？
+1. 以隐藏层宽度 $h\in\{50, 200, 500, 1000\}$ 和 dropout
+   率 $0.05$ 与 $0.5$ 训练 AutoRec，并把测试 RMSE 列成表格。将每个宽度下的参数量与
+   训练评分数目进行比较。哪种设置过拟合？更大的 dropout 率会改变最佳宽度吗？
+1. 通过转置评分矩阵实现基于用户的 AutoRec，使每个输入是长度为 $n$ 的用户行。
+   将参数量、每个 epoch 的输入向量数目以及每个输入向量中已观测条目的平均数目
+   与基于物品的模型进行比较，并在同一划分上报告其测试 RMSE。
 
 :begin_tab:`mxnet`
 [Discussions](https://d2l.discourse.group/t/401)
@@ -292,67 +255,65 @@ print(f'train loss {total_loss / n:.3f}, test RMSE {test_rmse:.3f}')
 <!-- slides -->
 
 ::: {.slide title="AutoRec"}
-**AutoRec** (Sedhain et al., 2015) — recasts collaborative
-filtering as autoencoder reconstruction.
+**AutoRec**（Sedhain 等，2015）——把协同过滤重新表述为
+自编码器重构。
 
-The input is a *partially observed* rating vector for one
-item (1 column of the rating matrix, length = #users, with
-zeros for unobserved entries). The autoencoder reconstructs
-it. Loss is computed only at the *observed* positions —
-unobserved entries are ignored.
+输入是单个物品的*部分观测*评分向量（评分矩阵的
+1 列，长度 = 用户数，未观测条目
+填 0）。自编码器对它进行重构。损失只在*已观测*
+位置计算——未观测条目被忽略。
 
 $$\mathcal{L} = \sum_{(u,i) \in \Omega} (r_{ui} - h(\mathbf{r}_{*i}; \theta)_u)^2 + \lambda \|\theta\|^2.$$
 
-Adds the nonlinearity that pure MF lacks. Two variants:
-**user-based** (input = ratings the user gave) and
-**item-based** (input = ratings the item received). The
-deck implements item-based.
+补上了纯矩阵分解所缺少的非线性。两种变体：
+**基于用户**（输入 = 该用户给出的评分）与
+**基于物品**（输入 = 该物品收到的评分）。本章幻灯片实现
+基于物品的版本。
 :::
 
-::: {.slide title="The observation mask separates missing from zero"}
-The setup cell selects the backend-specific `d2l` package and
-tensor library. The model itself is the same idea in both tabs:
-reconstruct an item rating vector with a masked loss.
+::: {.slide title="观测掩码区分缺失与零"}
+设置单元选择后端专属的 `d2l` 包与
+张量库。两种后缀中的模型本身是同一个想法：
+在掩码损失下重构物品评分向量。
 
 @autorec-model
 :::
 
-::: {.slide title="AutoRec reconstructs a sparse rating vector"}
-Encoder: linear -> activation -> bottleneck. Decoder: linear
--> ratings. During training, the forward pass masks unobserved
-entries so gradients come only from known ratings:
+::: {.slide title="AutoRec 重构稀疏评分向量"}
+编码器：线性 -> 激活 -> 瓶颈层。解码器：线性
+-> 评分。训练时，前向传播会掩掉未观测的
+条目，使梯度只来自已知评分：
 
 @autorec-implementing-the-model
 :::
 
-::: {.slide title="Evaluator with masking"}
-RMSE only over observed positions (mask out the zeros):
+::: {.slide title="带掩码的评估器"}
+只在已观测位置计算 RMSE（把 0 掩掉）：
 
 @autorec-reimplementing-the-evaluator
 :::
 
-::: {.slide title="Only observed ratings contribute to reconstruction error"}
-Standard SGD; the masked loss is the trick that turns
-autoencoder loss into a recommender:
+::: {.slide title="只有已观测评分参与重构误差"}
+标准 SGD；掩码损失是把自编码器损失
+变成推荐器的关键技巧：
 
 @-autorec-training-and-evaluating-the-model
 :::
 
-::: {.slide title="Only observed ratings contribute (cont.)"}
-Watch the plot for two signals: training loss should fall, and
-test RMSE should stabilize rather than diverge. Overfitting shows
-up when reconstruction keeps improving but held-out RMSE worsens.
+::: {.slide title="只有已观测评分参与（续）"}
+在图中观察两个信号：训练损失应当下降，而
+测试 RMSE 应当趋于稳定而不是发散。当重构持续
+变好但留出 RMSE 变差时，就出现了过拟合。
 
 @!autorec-training-and-evaluating-the-model
 :::
 
-::: {.slide title="AutoRec replaces a bilinear score with nonlinear reconstruction"}
-- AutoRec = rating-vector autoencoder with masked loss.
-- One nonlinearity bridge between matrix factorization and
-  full neural CF.
-- User-based or item-based; item-based usually performs
-  slightly better on MovieLens.
-- Dense neural-CF models (NeuMF, next deck) build on the
-  same idea with explicit user/item embeddings instead of
-  raw rating vectors.
+::: {.slide title="AutoRec 用非线性重构取代双线性打分"}
+- AutoRec = 带掩码损失的评分向量自编码器。
+- 在矩阵分解与完整神经协同过滤之间的
+  一座非线性桥梁。
+- 基于用户或基于物品；在 MovieLens 上
+  基于物品通常略优。
+- 稠密神经协同过滤模型（NeuMF，下一组幻灯片）以显式的用户/物品嵌入
+  取代原始评分向量，建立在同一思想之上。
 :::

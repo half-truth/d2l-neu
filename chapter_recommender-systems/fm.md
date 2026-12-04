@@ -1,22 +1,22 @@
-# Factorization Machines
+# 因子分解机
 
-A linear model assigns a separate weight to every feature but cannot change the contribution of one feature according to another. Explicitly assigning a parameter to every feature pair is usually infeasible for sparse, high-dimensional inputs. A second-order factorization machine (FM) :cite:`Rendle.2010` gives each feature a $k$-dimensional vector and uses vector inner products as pairwise coefficients. This low-rank parameterization shares statistical strength across pairs and admits a computation linear in the number of active features.
+线性模型对每个特征只用一个标量系数，无法刻画特征之间的两两交互。二阶因子分解机（FM）:cite:`Rendle.2010` 为每个特征赋予一个 $k$ 维向量，用向量内积作为成对系数：这一低秩参数化让统计强度在特征对之间共享，且计算量与活跃特征数呈线性关系。
 
 
-## 2-Way Factorization Machines
+## 二阶因子分解机
 
-For an input $\mathbf{x}\in\mathbb{R}^d$, a second-order FM has score
+对输入 $\mathbf{x}\in\mathbb{R}^d$，二阶 FM 的打分为
 
 $$
 \hat{y}(\mathbf{x}) = w_0 + \sum_{i=1}^d w_i x_i + \sum_{i=1}^d\sum_{j=i+1}^d \langle\mathbf{v}_i, \mathbf{v}_j\rangle x_i x_j.
 $$
 
-Here $w_0\in\mathbb{R}$ is an intercept, $\mathbf{w}\in\mathbb{R}^d$ contains the linear coefficients, and the rows $\mathbf{v}_i\in\mathbb{R}^k$ of $\mathbf{V}\in\mathbb{R}^{d\times k}$ determine the pairwise coefficients. The coefficient for $x_ix_j$ is not free: it must equal $\langle\mathbf{v}_i,\mathbf{v}_j\rangle$. For one-hot user and item features, this pairwise term contains the matrix-factorization score as a special case. Higher-order FMs require additional parameterizations; they do not follow from the second-order equation merely by increasing $k$.
+其中 $w_0\in\mathbb{R}$ 是截距，$\mathbf{w}\in\mathbb{R}^d$ 是线性系数，$\mathbf{V}\in\mathbb{R}^{d\times k}$ 的行 $\mathbf{v}_i\in\mathbb{R}^k$ 决定成对系数。$x_ix_j$ 的系数并不是自由的：它必须等于 $\langle\mathbf{v}_i,\mathbf{v}_j\rangle$。对独热（one-hot）的用户和物品特征而言，矩阵分解的打分是这一成对项的特例。更高阶的 FM �要额外的参数化；仅增大 $k$ 并不能从二阶公式得到高阶形式。
 
 
-## An Efficient Optimization Criterion
+## 一种高效的优化准则
 
-Directly summing all feature pairs costs $O(kd^2)$ for a dense input. For latent coordinate $l$, expand $(\sum_i v_{i,l}x_i)^2$: its cross terms count every unordered pair twice, while $\sum_i v_{i,l}^2x_i^2$ contains the diagonal terms. Subtracting the diagonal and dividing by two gives
+对稠密输入，直接对所有特征对求和的代价是 $O(kd^2)$。对隐变量坐标 $l$，展开 $(\sum_i v_{i,l}x_i)^2$：其交叉项把每个无序对计数两次，而 $\sum_i v_{i,l}^2x_i^2$ 恰好包含对角项。减去对角项再除以二，得到
 
 $$
 \begin{aligned}
@@ -28,9 +28,9 @@ $$
  \end{aligned}
 $$
 
-The two inner sums can be accumulated in one pass. The cost is therefore $O(kd)$ for a dense vector and $O(k\,\mathrm{nnz}(\mathbf{x}))$ when only nonzero entries are visited.
+两个内层和可以一遍扫描累积完成。因此对稠密向量的代价是 $O(kd)$，只访问非零元素时是 $O(k\,\mathrm{nnz}(\mathbf{x}))$。
 
-To learn the FM model, we can use the MSE loss for regression task, the cross-entropy loss for classification tasks, and the BPR loss for ranking task. Standard optimizers such as stochastic gradient descent and Adam are viable for optimization.
+训练 FM 模型时，回归任务可用 MSE 损失，分类任务可用交叉熵损失，排序任务可用 BPR 损失。随机梯度下降、Adam 等标准优化器均可用于优化。
 
 ```{.python .input #fm-an-efficient-optimization-criterion  n=2}
 #@tab mxnet
@@ -57,15 +57,15 @@ from d2l import torch as d2l
 import os
 ```
 
-## Model Implementation
-The implementation computes the linear term and the square-of-sum identity separately. It returns logits; a loss that combines the sigmoid and binary cross-entropy avoids explicitly taking logarithms of probabilities near zero or one.
+## 模型实现
+下面的实现分别计算线性项与"和的平方"恒等式，返回 logits；将 sigmoid 与二元交叉熵合为一体的损失避免了在概率接近 0 或 1 时显式取对数。
 
 :begin_tab:`mxnet`
-In MXNet this loss is `SigmoidBinaryCrossEntropyLoss`.
+在 MXNet 中该损失是 `SigmoidBinaryCrossEntropyLoss`。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch this loss is `BCEWithLogitsLoss`.
+在 PyTorch 中该损失是 `BCEWithLogitsLoss`。
 :end_tab:
 
 ```{.python .input #fm-model-implementation  n=2}
@@ -104,8 +104,8 @@ class FM(nn.Module):
         return x
 ```
 
-## Load the Advertising Dataset
-We use the CTR data wrapper from the last section to load the online advertising dataset.
+## 加载广告数据集
+我们用上一节的 CTR 数据包装器来加载在线广告数据集。
 
 ```{.python .input #fm-load-the-advertising-dataset  n=3}
 #@tab mxnet
@@ -139,8 +139,8 @@ test_iter = torch.utils.data.DataLoader(
     num_workers=d2l.get_dataloader_workers())
 ```
 
-## Train the Model
-Afterwards, we train the model. The learning rate is set to 0.02 and the embedding size is set to 20 by default. The `Adam` optimizer and the loss that combines the sigmoid and binary cross-entropy are used for model training.
+## 训练模型
+接下来训练模型。学习率设为 0.02，嵌入维度默认为 20。使用 `Adam` 优化器和结合 sigmoid 与二元交叉熵的损失进行训练。
 
 ```{.python .input #fm-train-the-model  n=5}
 #@tab mxnet
@@ -172,110 +172,102 @@ loss = nn.BCEWithLogitsLoss(reduction='none')
 d2l.train_ch13(net, train_iter, test_iter, loss, optimizer, num_epochs, devices)
 ```
 
-## Summary
+## 小结
 
-* A second-order FM parameterizes every pair coefficient as an inner product of feature vectors, sharing parameters across sparse feature pairs.
-* Its pairwise score costs $O(k\,\mathrm{nnz}(\mathbf{x}))$ using the square-of-sum identity.
+* 二阶 FM 把每个成对系数参数化为特征向量的内积，从而在稀疏特征对之间共享参数。
+* 利用"和的平方"恒等式，成对打分的代价是 $O(k\,\mathrm{nnz}(\mathbf{x}))$。
 
-## Exercises
+## 练习
 
-1. For an input with a one-hot user field and a one-hot item field, show that
-   the FM score is $w_0+w_u+w_i+\langle\mathbf v_u,\mathbf v_i\rangle$, matrix
-   factorization with biases and a global offset. Add a third one-hot field
-   for the hour of the day, write out the pairwise terms, and count the
-   parameters of the FM with $k=20$ for field sizes 943, 1,682, and 24. Compare
-   with a model that has a free weight for every pair of features from
-   different fields.
-1. Show that the derivative of the pairwise term with respect to $v_{i,l}$ is
-   $x_i\sum_j v_{j,l}x_j-v_{i,l}x_i^2$. Explain how the sums computed in the
-   forward pass give the gradient for all $k\,\mathrm{nnz}(\mathbf x)$ active
-   embedding coordinates in $O(k\,\mathrm{nnz}(\mathbf x))$ time.
-1. `train_ch13` reports accuracy only. Record the training and test log loss
-   after every epoch and find the epoch at which the test log loss is lowest.
-   Then train with $k\in\{2, 8, 20\}$ and a model without the pairwise term,
-   which is logistic regression on the same features, and report the lowest
-   test log loss of each. How much does the pairwise term improve on logistic
-   regression on this dataset?
-1. Encode MovieLens 100K as two fields, user and item, with the offset scheme
-   of `CTRDataset`, train `FM` with the squared loss on the `seq-aware` split,
-   and compare its test RMSE with that of `MF` on the same split. Use the
-   first problem to explain why the two values should be close. Which
-   additional field derived from the MovieLens data could make them differ?
-1. Show that no second-order FM, for any $k$, represents the three-way
-   interaction $x_1x_2x_3$ of three binary features exactly on all eight
-   inputs. A third-order term
-   $\sum_{i<j<l}\sum_{f=1}^k v_{i,f}v_{j,f}v_{l,f}\,x_ix_jx_l$ fixes this.
-   Using the identity $e_3=(p_1^3-3p_1p_2+2p_3)/6$ for the third elementary
-   symmetric polynomial of numbers $a_1,\ldots,a_d$, where
-   $p_m=\sum_i a_i^m$, compute this term in $O(k\,\mathrm{nnz}(\mathbf x))$
-   time.
+1. 对一个包含独热用户字段和独热物品字段的输入，证明 FM 的打分为
+   $w_0+w_u+w_i+\langle\mathbf v_u,\mathbf v_i\rangle$，即带偏置和全局偏移的
+   矩阵分解。再增加一个表示一天中小时的独热字段，写出所有成对项，并计算
+   字段大小为 943、1,682 和 24、$k=20$ 时 FM 的参数量。与给每对不同字段的
+   特征对都配一个自由权重的模型进行比较。
+1. 证明成对项对 $v_{i,l}$ 的导数是
+   $x_i\sum_j v_{j,l}x_j-v_{i,l}x_i^2$。解释前向传播中计算的和如何在
+   $O(k\,\mathrm{nnz}(\mathbf x))$ 时间内给出所有 $k\,\mathrm{nnz}(\mathbf x)$
+   个活跃嵌入坐标的梯度。
+1. `train_ch13` 只报告准确率。记录每个 epoch 之后训练和测试的对数损失，
+   找出测试对数损失最低的 epoch。然后用 $k\in\{2, 8, 20\}$ 以及一个去掉
+   成对项的模型（即相同特征上的逻辑回归）训练，报告各自最低的测试对数损失。
+   在该数据集上成对项相对逻辑回归提升了多少？
+1. 将 MovieLens 100K 编码为用户和物品两个字段（使用 `CTRDataset` 的偏移
+   方案），在 `seq-aware` 划分上用平方损失训练 `FM`，并将其测试 RMSE 与同一
+   划分上 `MF` 的结果比较。用第 1 题解释为什么这两个值应当接近。MovieLens
+   数据中哪个额外的字段可能使二者不同？
+1. 证明任何 $k$ 的二阶 FM 都无法在全部八个输入上精确表示三个二元特征的
+   三阶交互 $x_1x_2x_3$。三阶项
+   $\sum_{i<j<l}\sum_{f=1}^k v_{i,f}v_{j,f}v_{l,f}\,x_ix_jx_l$ 可以解决这一问题。
+   利用关于 $a_1,\ldots,a_d$（其中
+   $p_m=\sum_i a_i^m$）的第三初等对称多项式恒等式
+   $e_3=(p_1^3-3p_1p_2+2p_3)/6$，在 $O(k\,\mathrm{nnz}(\mathbf x))$
+   时间内计算这一项。
 
 :begin_tab:`mxnet`
-[Discussions](https://d2l.discourse.group/t/406)
+[讨论区](https://d2l.discourse.group/t/406)
 :end_tab:
 
 :begin_tab:`pytorch`
-[Discussions](https://d2l.discourse.group/t/406)
+[讨论区](https://d2l.discourse.group/t/406)
 :end_tab:
 
 <!-- slides -->
 
-::: {.slide title="Factorization Machines"}
-**Factorization Machines** (Rendle, 2010) — generalize MF
-to *arbitrary* feature pairs, not just (user, item).
-Predict from a sparse feature vector $\mathbf{x}$ via:
+::: {.slide title="因子分解机"}
+**因子分解机**（FM，Rendle, 2010）——把 MF 推广到*任意*特征对，
+而不只是（用户，物品）。
+从稀疏特征向量 $\mathbf{x}$ 预测：
 
 $$\hat y(\mathbf{x}) = w_0 + \sum_i w_i x_i + \sum_{i<j} \langle \mathbf{v}_i, \mathbf{v}_j \rangle x_i x_j.$$
 
-- Linear term — like logistic regression.
-- Pairwise term — every pair of features contributes a
-  bilinear interaction, with each feature represented by
-  a $k$-dim latent vector $\mathbf{v}_i$ (just like an
-  embedding).
+- 线性项——类似逻辑回归。
+- 成对项——每对特征都贡献一个双线性交互，
+  每个特征由一个 $k$ 维隐向量 $\mathbf{v}_i$ 表示
+  （就像一个嵌入）。
 
-The crucial trick: the pairwise sum can be computed in
-$O(kn)$ instead of $O(n^2)$ via:
+关键技巧：成对和可以在
+$O(kn)$ 而非 $O(n^2)$ 时间内算出：
 
 $$\sum_{i<j} \langle \mathbf{v}_i, \mathbf{v}_j \rangle x_i x_j = \tfrac{1}{2} \sum_f \big[ (\sum_i v_{i,f} x_i)^2 - \sum_i v_{i,f}^2 x_i^2 \big].$$
 
-This structure is useful for **CTR prediction** on sparse one-hot ad
-features. Generalizes MF (with two features = user +
-item) and recovers logistic regression as a special case.
+这一结构对稀疏独热广告特征上的 **CTR 预测**十分有用。
+它推广了 MF（两个特征 = 用户 +
+物品），并把逻辑回归作为特例包含进来。
 :::
 
-::: {.slide title="A square expansion removes the pairwise loop"}
+::: {.slide title="平方展开消去成对循环"}
 @fm-an-efficient-optimization-criterion
 :::
 
-::: {.slide title="Two accumulators compute every pair coefficient"}
+::: {.slide title="两个累加器计算所有成对系数"}
 @fm-model-implementation
 :::
 
-::: {.slide title="Field indices represent sparse categorical inputs"}
-Standard sparse-features benchmark — many one-hot
-categorical fields per row:
+::: {.slide title="字段索引表示稀疏类别输入"}
+标准稀疏特征基准——每行有多个独热
+类别字段：
 
 @fm-load-the-advertising-dataset
 :::
 
-::: {.slide title="Binary log loss trains the click logit"}
-Binary cross-entropy + Adam:
+::: {.slide title="二元对数损失训练点击 logits"}
+二元交叉熵 + Adam：
 
 @-fm-train-the-model
 :::
 
-::: {.slide title="Binary log loss trains the click logit (cont.)"}
-Loss and accuracy over the training epochs:
+::: {.slide title="二元对数损失训练点击 logits（续）"}
+训练各 epoch 上的损失与准确率：
 
 @!fm-train-the-model
 :::
 
-::: {.slide title="Low-rank coefficients share information across pairs"}
-- FMs = linear model + bilinear feature interactions, all
-  feature pairs share latent factor structure.
-- Closed-form $O(kn)$ pairwise computation
-  makes FMs practical on sparse features with millions of
-  fields.
-- Generalizes MF; foundation for DeepFM (next deck) and
-  many production CTR models.
+::: {.slide title="低秩系数在特征对之间共享信息"}
+- FM = 线性模型 + 双线性特征交互，所有
+  特征对共享隐因子结构。
+- 闭式 $O(kn)$ 成对计算
+  使 FM 在拥有数百万字段的稀疏特征上依然实用。
+- 推广了 MF；是 DeepFM（下一份幻灯片）与
+ 众多生产级 CTR 模型的基础。
 :::

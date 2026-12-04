@@ -1,40 +1,23 @@
-# Matrix Factorization
+# 矩阵分解
 
-Matrix factorization represents each user and item by a low-dimensional vector
-and predicts a rating from their inner product :cite:`Koren.Bell.Volinsky.2009`.
-The method became prominent through the Netflix Prize, where factor models were
-important components of the winning ensemble
-:cite:`Toscher.Jahrer.Bell.2009`. Its lasting value is conceptual as well as
-practical: a sparse interaction matrix can be modeled through two compact sets
-of embeddings, with parameters shared across all observed ratings.
+矩阵分解将每个用户和每个物品表示为一个低维向量,并通过二者的内积来预测评分 :cite:`Koren.Bell.Volinsky.2009`。该方法因 Netflix 大赛而声名鹊起,因子模型是获胜集成模型中的重要组成部分 :cite:`Toscher.Jahrer.Bell.2009`。它的持久价值既在概念层面,也在实践层面:一个稀疏的交互矩阵可以用两组紧凑的嵌入来建模,参数在所有已观测的评分之间共享。
 
 
-## The Matrix Factorization Model
+## 矩阵分解模型
 
-Let $\mathbf R\in\mathbb R^{m\times n}$ contain the explicit ratings of $m$
-users for $n$ items. We approximate it by
-$\hat{\mathbf R}=\mathbf P\mathbf Q^\top$, where
-$\mathbf P\in\mathbb R^{m\times k}$ contains user embeddings and
-$\mathbf Q\in\mathbb R^{n\times k}$ contains item embeddings, with $k\ll\min(m,n)$.
+设 $\mathbf R\in\mathbb R^{m\times n}$ 包含 $m$ 个用户对 $n$ 个物品的显式评分。我们用 $\hat{\mathbf R}=\mathbf P\mathbf Q^\top$ 来近似它,其中 $\mathbf P\in\mathbb R^{m\times k}$ 包含用户嵌入,$\mathbf Q\in\mathbb R^{n\times k}$ 包含物品嵌入,且 $k\ll\min(m,n)$。
 
-The row $\mathbf p_u$ represents user $u$, and $\mathbf q_i$ represents item
-$i$. Their inner product is large when the two embeddings align. Individual
-coordinates should not usually be read as fixed semantic attributes: rotating
-both embedding spaces by the same orthogonal matrix leaves every prediction
-unchanged. The model identifies a useful relative geometry, not a unique label
-for each latent coordinate. The predicted matrix is
+行向量 $\mathbf p_u$ 表示用户 $u$,$\mathbf q_i$ 表示物品 $i$。当两个嵌入方向一致时,它们的内积就会很大。通常不应把单个坐标读作固定的语义属性:用同一个正交矩阵旋转两个嵌入空间,所有预测都保持不变。模型刻画的是一种有用的相对几何结构,而不是每个潜在坐标的唯一标签。预测矩阵为
 
 $$\hat{\mathbf{R}} = \mathbf{PQ}^\top$$
 
-The plain inner product omits systematic offsets: some users give higher ratings
-than others, and some items receive higher ratings across users. User and item
-biases model these effects,
+朴素的内积忽略了系统性的偏移:有些用户给出的评分整体偏高,有些物品在所有用户那里获得的评分都更高。用户偏置和物品偏置可以刻画这些效应,
 
 $$
 \hat{\mathbf{R}}_{ui} = \mathbf{p}_u\mathbf{q}^\top_i + b_u + b_i
 $$
 
-We fit the model only on the observed set $\mathcal K$ and regularize all learned parameters:
+我们只在已观测的集合 $\mathcal K$ 上拟合模型,并对所有可学习的参数进行正则化:
 
 $$
 \underset{\mathbf P,\mathbf Q,\mathbf b^{(u)},\mathbf b^{(i)}}{\mathrm{argmin}}
@@ -43,11 +26,9 @@ $$
 +\|\mathbf b^{(u)}\|_2^2+\|\mathbf b^{(i)}\|_2^2\right).
 $$
 
-The loss does not treat missing entries as zero ratings. The coefficient
-$\lambda$ penalizes embedding and bias magnitudes, and the parameters can be
-fitted with stochastic gradient methods.
+该损失并不把缺失条目当作零评分处理。系数 $\lambda$ 惩罚嵌入和偏置的幅值,参数可以用随机梯度方法拟合。
 
-![Matrix factorization looks up a user embedding $\mathbf p_u$ and an item embedding $\mathbf q_i$. Their inner product, together with user and item biases, predicts $R_{ui}$; the parameters share information across the sparse interaction matrix.](../img/rec-mf.svg)
+![矩阵分解查找一个用户嵌入 $\mathbf p_u$ 和一个物品嵌入 $\mathbf q_i$。二者的内积加上用户偏置和物品偏置,预测出 $R_{ui}$;参数在稀疏的交互矩阵之间共享信息。](../img/rec-mf.svg)
 
 ```{.python .input #mf-the-matrix-factorization-model  n=2}
 #@tab mxnet
@@ -74,16 +55,16 @@ from d2l import torch as d2l
 import mxnet as mx
 ```
 
-## Model Implementation
+## 模型实现
 
-First, we implement the matrix factorization model described above. The user and item latent factors can be created with the `nn.Embedding`. The number of rows of an embedding is the number of items/users and its width is the dimension of the latent factors $k$.  We can also use `nn.Embedding` to create the user/item biases by setting the width to one. In the `forward` function, user and item ids are used to look up the embeddings.
+首先,我们实现上文描述的矩阵分解模型。用户和物品的潜在因子可以用 `nn.Embedding` 来创建。嵌入的行数是物品/用户的数量,其宽度是潜在因子的维度 $k$。我们还可以把宽度设为 1,用 `nn.Embedding` 来创建用户/物品偏置。在 `forward` 函数中,用户和物品的 ID 用于查找对应的嵌入。
 
 :begin_tab:`mxnet`
-In Gluon, the number of rows and the width are the `input_dim` and `output_dim` arguments.
+在 Gluon 中,行数和宽度分别是 `input_dim` 和 `output_dim` 参数。
 :end_tab:
 
 :begin_tab:`pytorch`
-In PyTorch, the number of rows and the width are the `num_embeddings` and `embedding_dim` arguments.
+在 PyTorch 中,行数和宽度分别是 `num_embeddings` 和 `embedding_dim` 参数。
 :end_tab:
 
 ```{.python .input #mf-model-implementation  n=4}
@@ -128,22 +109,22 @@ class MF(nn.Module):
         return outputs.flatten()
 ```
 
-## Evaluation Measures
+## 评估指标
 
-We then implement the RMSE (root-mean-square error) measure, which is commonly used to measure the differences between rating scores predicted by the model and the actually observed ratings (ground truth) :cite:`Gunawardana.Shani.2015`. RMSE is defined as:
+接下来我们实现 RMSE(均方根误差)指标,它常用来衡量模型预测的评分与实际观测到的评分(真实值)之间的差异 :cite:`Gunawardana.Shani.2015`。RMSE 定义为:
 
 $$
 \textrm{RMSE} = \sqrt{\frac{1}{|\mathcal{T}|}\sum_{(u, i) \in \mathcal{T}}(\mathbf{R}_{ui} -\hat{\mathbf{R}}_{ui})^2}
 $$
 
-where $\mathcal{T}$ is the set consisting of pairs of users and items that you want to evaluate on. $|\mathcal{T}|$ is the size of this set.
+其中 $\mathcal{T}$ 是要评估的用户-物品对的集合。$|\mathcal{T}|$ 是该集合的大小。
 
 :begin_tab:`mxnet`
-We can use MXNet's RMSE function provided by `mx.gluon.metric`.
+我们可以使用 `mx.gluon.metric` 提供的 MXNet RMSE 函数。
 :end_tab:
 
 :begin_tab:`pytorch`
-We accumulate the squared errors over the test set and take the square root.
+我们对测试集上的平方误差求和,然后取平方根。
 :end_tab:
 
 ```{.python .input #mf-evaluation-measures  n=3}
@@ -177,10 +158,10 @@ def evaluator(net, test_iter, devices):
     return (sq_err_total / n) ** 0.5
 ```
 
-## Training and Evaluating the Model
+## 训练和评估模型
 
 
-In the training function, we adopt the $\ell_2$ loss with weight decay. The weight decay mechanism has the same effect as the $\ell_2$ regularization.
+在训练函数中,我们采用带权重衰减的 $\ell_2$ 损失。权重衰减机制与 $\ell_2$ 正则化具有相同的效果。
 
 ```{.python .input #mf-training-and-evaluating-the-model-1  n=4}
 #@tab mxnet
@@ -262,7 +243,7 @@ def train_recsys_rating(net, train_iter, test_iter, loss, trainer, num_epochs,
           f'on {str(devices)}')
 ```
 
-Finally, let's put all things together and train the model. Here, we set the latent factor dimension to 30.
+最后,我们把所有东西放在一起并训练模型。这里,我们将潜在因子的维度设为 30。
 
 ```{.python .input #mf-training-and-evaluating-the-model-2  n=5}
 #@tab mxnet
@@ -294,7 +275,7 @@ train_recsys_rating(net, train_iter, test_iter, loss, trainer, num_epochs=20,
                     devices=devices, evaluator=evaluator)
 ```
 
-Below, we use the trained model to predict the rating that a user (ID 20) might give to an item (ID 30).
+下面,我们用训练好的模型来预测某个用户(ID 为 20)可能给某个物品(ID 为 30)的评分。
 
 ```{.python .input #mf-training-and-evaluating-the-model-3  n=6}
 #@tab mxnet
@@ -310,54 +291,48 @@ scores = net(torch.tensor([20], device=devices[0]),
 scores
 ```
 
-## Summary
+## 小结
 
-* The matrix factorization model is widely used in recommender systems.  It can be used to predict ratings that a user might give to an item.
-* We can implement and train matrix factorization for recommender systems.
+* 矩阵分解模型在推荐系统中被广泛使用。它可以用来预测用户可能给某个物品的评分。
+* 我们可以实现并训练用于推荐系统的矩阵分解。
 
 
-## Exercises
+## 练习
 
-1. `split_and_load_ml100k` defaults to `split_mode='seq-aware'`, so the test
-   set above holds each user's most recent rating. Train `MF` with the same
-   settings on `split_mode='random'` and report both test RMSEs. Explain the
-   difference by what each test set asks the model to predict.
-1. `MF` has no global offset, so its bias tables, initialized at zero, must
-   absorb the mean rating of about 3.5. Add a learned global offset $\mu$, and
-   write a second variant that keeps only $\mu + b_u + b_i$. Train both with
-   the settings above and compare their test RMSEs with that of `MF` and with
-   that of the constant prediction $\mu$ set to the training mean. How much of
-   the improvement of `MF` over the constant comes from the biases?
-1. In `train_recsys_rating`, the weight-decay setting of Adam adds
-   $\lambda\boldsymbol\theta$ to the gradient of every parameter at every
-   step, including the embedding rows of users who do not occur in the
-   minibatch. Many SGD implementations instead minimize
+1. `split_and_load_ml100k` 默认使用 `split_mode='seq-aware'`,因此上面的测试
+   集保存的是每个用户最近的一次评分。用相同的设置在
+   `split_mode='random'` 上训练 `MF`,并报告两种测试 RMSE。从每个测试集
+   要求模型预测的内容出发,解释这一差异。
+1. `MF` 没有全局偏移,因此其初始化为零的偏置表必须吸收约 3.5 的平均
+   评分。添加一个可学习的全局偏移 $\mu$,并写出第二个只保留
+   $\mu + b_u + b_i$ 的变体。用上面的设置训练两者,并将它们的测试 RMSE 与
+   `MF` 的以及与设为训练集均值的常数预测 $\mu$ 的进行比较。
+   `MF` 相对于常数预测的提升中,有多少来自偏置?
+1. 在 `train_recsys_rating` 中,Adam 的权重衰减设置会在每一步给每个参数的
+   梯度加上 $\lambda\boldsymbol\theta$,包括未出现在小批量中的用户的嵌入行。
+   许多 SGD 实现改为最小化
    $\sum_{(u,i)\in\mathcal K}\big[(R_{ui}-\hat R_{ui})^2
-   +\lambda(\|\mathbf p_u\|^2+\|\mathbf q_i\|^2)\big]$. For a user with $n_u$
-   training ratings, count per epoch how often $\mathbf p_u$ is pulled toward
-   zero under each scheme and under the objective of the text, which penalizes
-   $\|\mathbf P\|_F^2$ once. Which scheme regularizes frequent users more
-   strongly than rare ones?
-1. Train `MF` with $k \in \{1, 5, 30, 100\}$ and weight decay
-   $\in \{0, 10^{-5}, 10^{-3}\}$, and tabulate the final training loss and the
-   test RMSE. The model has $(m+n)(k+1)$ parameters: at which $k$ does it
-   have more parameters than training ratings? Does the test RMSE start to
-   rise at the same $k$ for every weight decay?
-1. Show that replacing $\mathbf P$ by $\mathbf P\mathbf A$ and $\mathbf Q$ by
-   $\mathbf Q\mathbf A^{-\top}$ leaves every prediction unchanged for any
-   invertible $\mathbf A$, and that the regularizer
-   $\|\mathbf P\|_F^2+\|\mathbf Q\|_F^2$ is unchanged only for orthogonal
-   $\mathbf A$. Then prove that
+   +\lambda(\|\mathbf p_u\|^2+\|\mathbf q_i\|^2)\big]$。对于一个有 $n_u$
+   条训练评分的用户,分别统计在每种方案下以及在正文中将
+   $\|\mathbf P\|_F^2$ 惩罚一次的目标下,每个 epoch 中 $\mathbf p_u$ 被拉向
+   零的次数。哪种方案对高频用户的正则化强于低频用户?
+1. 用 $k \in \{1, 5, 30, 100\}$ 和权重衰减
+   $\in \{0, 10^{-5}, 10^{-3}\}$ 训练 `MF`,并列表给出最终训练损失和测试
+   RMSE。该模型有 $(m+n)(k+1)$ 个参数:在哪个 $k$ 时它的参数多于训练
+   评分?测试 RMSE 是否在每种权重衰减下都在同一个 $k$ 处开始上升?
+1. 证明:用 $\mathbf P\mathbf A$ 替换 $\mathbf P$、用
+   $\mathbf Q\mathbf A^{-\top}$ 替换 $\mathbf Q$,对任意可逆的
+   $\mathbf A$ 都不改变任何预测;而正则项
+   $\|\mathbf P\|_F^2+\|\mathbf Q\|_F^2$ 仅对正交的 $\mathbf A$ 保持
+   不变。然后证明
    $\min\{\tfrac12(\|\mathbf P\|_F^2+\|\mathbf Q\|_F^2) :
-   \mathbf P\mathbf Q^\top=\mathbf X\}=\|\mathbf X\|_*$, the sum of the
-   singular values of $\mathbf X$ (:numref:`sec_mdl-svd-low-rank`). For the
-   upper bound, split the singular values evenly between the factors of the
-   SVD $\mathbf X=\mathbf U\boldsymbol\Sigma\mathbf V^\top$. For the lower
-   bound, write $\|\mathbf X\|_*=\operatorname{tr}(\mathbf U^\top\mathbf X
-   \mathbf V)$ and apply the Cauchy--Schwarz inequality to
-   $\langle\mathbf U^\top\mathbf P,\mathbf V^\top\mathbf Q\rangle_F$. What
-   does this say about the rank of the matrices that the regularized objective
-   prefers?
+   \mathbf P\mathbf Q^\top=\mathbf X\}=\|\mathbf X\|_*$,即 $\mathbf X$ 的
+   奇异值之和(:numref:`sec_mdl-svd-low-rank`)。对于上界,把奇异值平均
+   分给 SVD $\mathbf X=\mathbf U\boldsymbol\Sigma\mathbf V^\top$ 的两个
+   因子。对于下界,写出 $\|\mathbf X\|_*=\operatorname{tr}(\mathbf U^\top\mathbf X
+   \mathbf V)$,并把 Cauchy--Schwarz 不等式应用于
+   $\langle\mathbf U^\top\mathbf P,\mathbf V^\top\mathbf Q\rangle_F$。这对
+   正则化目标所偏好的矩阵的秩说明了什么?
 
 
 :begin_tab:`mxnet`
@@ -370,33 +345,32 @@ scores
 
 <!-- slides -->
 
-::: {.slide title="Matrix Factorization"}
-**Matrix factorization** — the recommender baseline that
-everything else competes against. Treat the rating matrix
-$\mathbf{R} \in \mathbb{R}^{m \times n}$ (users × items)
-as a low-rank product:
+::: {.slide title="矩阵分解"}
+**矩阵分解** —— 所有其他推荐方法都要与之竞争的基线。把评分矩阵
+$\mathbf{R} \in \mathbb{R}^{m \times n}$(用户 × 物品)
+看作一个低秩乘积:
 
 $$\mathbf{R} \approx \mathbf{P}\mathbf{Q}^\top,\quad \mathbf{P} \in \mathbb{R}^{m \times k},\; \mathbf{Q} \in \mathbb{R}^{n \times k}.$$
 
-User $u$ gets a $k$-dim latent vector $\mathbf{p}_u$;
-item $i$ gets $\mathbf{q}_i$. Predicted rating is the dot
-product, plus bias terms:
+用户 $u$ 得到一个 $k$ 维潜在向量 $\mathbf{p}_u$;
+物品 $i$ 得到 $\mathbf{q}_i$。预测评分就是点积,
+加上偏置项:
 
 $$\hat r_{ui} = \mathbf{p}_u^\top \mathbf{q}_i + b_u + b_i.$$
 
-Training minimizes squared error on observed ratings plus
-regularization:
+训练在已观测评分上最小化平方误差,
+外加正则化:
 
 $$\mathcal{L} = \sum_{(u,i)\in\Omega}(r_{ui}-\hat r_{ui})^2
   + \lambda(\|\mathbf{P}\|_F^2+\|\mathbf{Q}\|_F^2
   + \|\mathbf{b}^{user}\|_2^2+\|\mathbf{b}^{item}\|_2^2).$$
 
-Famously won the Netflix Prize era (Koren et al., 2009).
-Still a strong baseline; deep models add capacity on top.
+曾在 Netflix 大赛时代大放异彩(Koren 等,2009)。
+至今仍是强基线;深度模型在其上增加容量。
 :::
 
-::: {.slide title="Dot products score user--item compatibility"}
-Two embedding tables + per-user / per-item bias:
+::: {.slide title="点积为用户-物品的匹配度打分"}
+两个嵌入表 + 每用户/每物品偏置:
 
 @mf-the-matrix-factorization-model
 
@@ -405,44 +379,43 @@ Two embedding tables + per-user / per-item bias:
 @mf-model-implementation
 :::
 
-::: {.slide title="RMSE evaluates held-out observed ratings"}
-Standard rating-prediction metric:
+::: {.slide title="RMSE 在留出的已观测评分上评估"}
+标准的评分预测指标:
 
 $$\text{RMSE} = \sqrt{\frac{1}{|\mathcal{T}|} \sum_{(u,i) \in \mathcal{T}} (r_{ui} - \hat r_{ui})^2}.$$
 
 @mf-evaluation-measures
 :::
 
-::: {.slide title="Only observed ratings enter the objective"}
-Adam on MSE loss with $\ell_2$ weight decay (regularizes embedding magnitudes, key for unobserved pairs):
+::: {.slide title="只有已观测的评分进入目标函数"}
+在 MSE 损失上用 Adam,带 $\ell_2$ 权重衰减(正则化嵌入幅值,对未观测的样本对至关重要):
 
 @mf-training-and-evaluating-the-model-1
 :::
 
-::: {.slide title="A fitted subspace need not have named coordinates"}
-Initialize the embedding tables and run rating prediction training:
+::: {.slide title="拟合出的子空间不必有命名的坐标"}
+初始化嵌入表并运行评分预测训练:
 
 @-mf-training-and-evaluating-the-model-2
 :::
 
-::: {.slide title="A fitted subspace need not have named coordinates (cont.)"}
+::: {.slide title="拟合出的子空间不必有命名的坐标(续)"}
 @!mf-training-and-evaluating-the-model-2
 
 . . .
 
-The final RMSE is the average prediction error on the 1-5 rating scale. The trained model scores any user--item pair:
+最终的 RMSE 是 1-5 评分尺度上的平均预测误差。训练好的模型可以为任何用户-物品对打分:
 
 @mf-training-and-evaluating-the-model-3
 :::
 
-::: {.slide title="Low rank shares evidence across sparse ratings"}
-- Matrix factorization = low-rank approximation of the
-  user × item rating matrix.
+::: {.slide title="低秩在稀疏评分之间共享证据"}
+- 矩阵分解 = 用户 × 物品评分矩阵的低秩近似。
 - $\hat r_{ui} = \mathbf{p}_u^\top \mathbf{q}_i + b_u + b_i$,
-  trained with MSE + weight decay.
-- The dot product is the *only* nonlinearity (bilinear);
-  neural collaborative filtering replaces it with an MLP.
-- Cold start (new user or item) breaks all
-  embedding-based methods — feature-rich CTR models
-  (later in the chapter) handle this.
+  用 MSE + 权重衰减训练。
+- 点积是*唯一*的非线性(双线性);
+  神经协同过滤用 MLP 替换它。
+- 冷启动(新用户或新物品)会让所有基于
+  嵌入的方法失效 —— 特征丰富的 CTR 模型
+  (本章后文)可以处理这种情况。
 :::

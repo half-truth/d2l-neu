@@ -1,20 +1,20 @@
-# Sequence-Aware Recommender Systems
+# 序列感知推荐系统
 
-The interaction matrix records which events occurred but discards their order. That omission matters when recent actions reveal a short-lived intent: a reader comparing cameras may want a memory card next, even if their long-run history concerns books. A sequence-aware recommender instead conditions on an ordered, often timestamped, interaction history :cite:`Quadrana.Cremonesi.Jannach.2018`.
+交互矩阵记录了哪些交互发生过，却丢弃了它们的顺序。当最近的行为透露出一种短期意图时，这种省略就会产生影响：一个正在比较相机的读者接下来可能想要一张存储卡，即使其长期历史都与书籍有关。序列感知推荐器则条件于一个有序的、通常带时间戳的交互历史 :cite:`Quadrana.Cremonesi.Jannach.2018`。
 
-Caser :cite:`Tang.Wang.2018` represents the last $L$ items as a matrix and applies two kinds of convolution. Horizontal filters detect local patterns spanning several consecutive items; vertical filters combine the same embedding coordinate across the entire window. The resulting short-term representation is joined with a user embedding that represents longer-term preference.
+Caser :cite:`Tang.Wang.2018` 将最近 $L$ 个物品表示为一个矩阵，并应用两种卷积。水平滤波器检测跨越若干连续物品的局部模式；垂直滤波器在整个窗口上组合同一嵌入坐标。得到的短期表示与表示长期偏好的用户嵌入相连接。
 
-## Model Architectures
+## 模型架构
 
-Let $S^u=(S_1^u,\ldots,S_{|S^u|}^u)$ be user $u$'s interactions in chronological order. To score the item at time $t$, Caser embeds the preceding $L$ items as the rows of
+设 $S^u=(S_1^u,\ldots,S_{|S^u|}^u)$ 为用户 $u$ 按时间顺序排列的交互。为了对时刻 $t$ 的物品打分，Caser 将其前面 $L$ 个物品嵌入为如下矩阵的行：
 
 $$
 \mathbf{E}^{(u, t)} = \begin{bmatrix} \mathbf{q}_{S_{t-L}^u} \\ \vdots \\ \mathbf{q}_{S_{t-2}^u} \\ \mathbf{q}_{S_{t-1}^u} \end{bmatrix},
 $$
 
-where $\mathbf{Q}\in\mathbb{R}^{n\times k}$ is the item-embedding matrix and $\mathbf{q}_i$ is its $i$th row. Thus $\mathbf{E}^{(u,t)}\in\mathbb{R}^{L\times k}$ has time along its rows and embedding coordinates along its columns. The image analogy is useful only for specifying the filter shapes; neither axis is spatial.
+其中 $\mathbf{Q}\in\mathbb{R}^{n\times k}$ 是物品嵌入矩阵，$\mathbf{q}_i$ 是它的第 $i$ 行。因此 $\mathbf{E}^{(u,t)}\in\mathbb{R}^{L\times k}$ 的行对应时间，列对应嵌入坐标。图像的类比只用于说明滤波器的形状；两个轴都不是空间意义上的。
 
-For horizontal filter $j$, choose a height $h_j\in\{1,\ldots,L\}$ and weights $\mathbf{F}^j\in\mathbb{R}^{h_j\times k}$. The filter scores each consecutive block of $h_j$ items, and max pooling retains its strongest response:
+对于水平滤波器 $j$，选取高度 $h_j\in\{1,\ldots,L\}$ 和权重 $\mathbf{F}^j\in\mathbb{R}^{h_j\times k}$。该滤波器对每个连续的 $h_j$ 个物品的块打分，最大池化保留其最强的响应：
 
 $$
 \begin{aligned}
@@ -23,32 +23,32 @@ o_j &= \max_s c_{j,s}, \qquad j=1,\ldots,d,
 \end{aligned}
 $$
 
-Here $\rho$ is an activation function and $\langle\cdot,\cdot\rangle$ is the Frobenius inner product. The $d$ pooled responses form $\mathbf{o}\in\mathbb{R}^d$. A vertical filter $\mathbf{G}^j\in\mathbb{R}^{L\times1}$ instead combines all $L$ time steps separately for each embedding coordinate. Concatenating the outputs of $d'$ such filters gives
+这里 $\rho$ 是激活函数，$\langle\cdot,\cdot\rangle$ 是 Frobenius 内积。$d$ 个池化后的响应构成 $\mathbf{o}\in\mathbb{R}^d$。垂直滤波器 $\mathbf{G}^j\in\mathbb{R}^{L\times1}$ 则对每个嵌入坐标分别组合全部 $L$ 个时间步。将 $d'$ 个这样的滤波器的输出拼接起来得到
 
 $$
 \mathbf{o}'=[\rho((\mathbf{E}^{(u,t)})^\top\mathbf{G}^1+a'_1);\ldots;\rho((\mathbf{E}^{(u,t)})^\top\mathbf{G}^{d'}+a'_{d'})]\in\mathbb{R}^{kd'}.
 $$
 
-The two branches are concatenated and mapped to a $k$-dimensional representation:
+两个分支被拼接起来并映射为一个 $k$ 维表示：
 
 $$
 \mathbf{z} = \phi(\mathbf{W}[\mathbf{o};\mathbf{o}'] + \mathbf{b}),
 $$
 
-where $\mathbf{W}\in\mathbb{R}^{k\times(d+kd')}$ and $\mathbf{b}\in\mathbb{R}^k$. The vector $\mathbf{z}\in\mathbb{R}^k$ summarizes the recent window.
+其中 $\mathbf{W}\in\mathbb{R}^{k\times(d+kd')}$，$\mathbf{b}\in\mathbb{R}^k$。向量 $\mathbf{z}\in\mathbb{R}^k$ 概括了最近的窗口。
 
-To retain information beyond the recent window, the final score also includes a user embedding $\mathbf{p}_u\in\mathbb{R}^k$:
+为了保留最近窗口之外的信息，最终得分还包含一个用户嵌入 $\mathbf{p}_u\in\mathbb{R}^k$：
 
 $$
 \hat{y}_{uit} = \mathbf{v}_i^\top[\mathbf{z};\mathbf{p}_u] + b'_i.
 $$
 
-Here $\mathbf{v}_i\in\mathbb{R}^{2k}$ and $b'_i$ are item-specific output parameters. The score can be trained with the BPR loss or a pairwise hinge loss; in either case, the negative items are sampled training comparisons rather than observed dislikes.
+这里 $\mathbf{v}_i\in\mathbb{R}^{2k}$ 和 $b'_i$ 是物品特有的输出参数。该得分可以用 BPR 损失或成对 hinge 损失来训练；无论哪种情况，负样本物品都是作为训练比较而采样的，而不是被观测到的不喜欢。
 
 
-![Caser embeds the last $L$ interactions as a matrix. Horizontal filters detect patterns across consecutive items, vertical filters aggregate an embedding coordinate across the window, and a user embedding supplies longer-term information to the item score.](../img/rec-caser.svg)
+![Caser 将最近 $L$ 次交互嵌入为一个矩阵。水平滤波器检测连续物品之间的模式，垂直滤波器在整个窗口上聚合一个嵌入坐标，用户嵌入为物品得分提供更长期的信息。](../img/rec-caser.svg)
 
-We first import the required libraries.
+我们首先导入所需的库。
 
 ```{.python .input #seqrec-model-architectures  n=3}
 #@tab mxnet
@@ -81,8 +81,8 @@ import random
 import random
 ```
 
-## Model Implementation
-The following code implements the Caser model. It consists of a vertical convolutional layer, a horizontal convolutional layer, and a full-connected layer.
+## 模型实现
+下面的代码实现了 Caser 模型。它由一个垂直卷积层、一个水平卷积层和一个全连接层组成。
 
 ```{.python .input #seqrec-model-implementation  n=4}
 #@tab mxnet
@@ -187,15 +187,12 @@ class Caser(nn.Module):
         return res
 ```
 
-## Sequential Dataset with Negative Sampling
-`SeqDataset` converts each user's chronological history into next-item examples. With a window length $L$, an example contains the user identifier, $L$ consecutive items, and the item that followed them. The implementation reserves the final interaction for testing and forms training windows only from earlier events, preventing a future item from entering a training input. It also samples an unobserved item for each positive target to construct the pairwise loss.
+## 带负采样的序列数据集
+`SeqDataset` 将每个用户按时间顺序排列的历史转换为下一物品样本。在窗口长度为 $L$ 时，一个样本包含用户标识、$L$ 个连续物品，以及紧随其后的那个物品。该实现将最后一次交互保留用于测试，并且只从更早的事件构造训练窗口，防止未来的物品进入训练输入。它还为每个正样本目标采样一个未被观测的物品，以构造成对损失。
 
-As in the NeuMF experiment, the negative pool excludes the known held-out
-positive. This avoids a contradictory sampled label but uses the evaluation
-event's identity during training; the resulting numbers illustrate the model
-and metric rather than a strict untouched-test protocol.
+与 NeuMF 实验一样，负样本池排除已知的保留正样本。这避免了自相矛盾的采样标签，但在训练期间用到了评估事件的身份；由此得到的数值是为了说明模型和指标，而非严格的测试集完全隔离协议。
 
-![With nine chronological interactions and $L=5$, the final item is reserved for testing. Sliding a length-five window over the first eight interactions produces three training inputs, each paired with its observed next item and a sampled unobserved item.](../img/rec-seq-data.svg)
+![九次按时间的交互且 $L=5$ 时，最后一个物品被保留用于测试。在前八次交互上滑动长度为五的窗口产生三个训练输入，每个输入与其观测到的下一物品以及一个采样的未观测物品配对。](../img/rec-seq-data.svg)
 
 ```{.python .input #seqrec-sequential-dataset-with-negative-sampling  n=5}
 #@tab mxnet
@@ -324,9 +321,9 @@ class SeqDataset(torch.utils.data.Dataset):
                 neg[i])
 ```
 
-## Load the MovieLens 100K dataset
+## 加载 MovieLens 100K 数据集
 
-Afterwards, we read and split the MovieLens 100K dataset in sequence-aware mode and load the training data with sequential dataloader implemented above.
+接下来，我们以序列感知模式读取并划分 MovieLens 100K 数据集，并用上面实现的序列数据加载器加载训练数据。
 
 ```{.python .input #seqrec-load-the-movielens-100k-dataset  n=6}
 #@tab mxnet
@@ -366,10 +363,10 @@ test_seq_iter = train_seq_data.test_seq
 train_seq_data[0]
 ```
 
-The training data structure is shown above. The first element is the user identity, the second is the list of the last five items this user liked, the third is the target item this user liked after those five, and the fourth is a randomly sampled negative item.
+训练数据的结构如上所示。第一个元素是用户的身份，第二个是该用户最近喜欢的五个物品的列表，第三个是该用户在这五个之后喜欢的目标物品，第四个是随机采样的负样本物品。
 
-## Train the Model
-Now, let's train the model. We use the same setting as NeuMF, including learning rate, optimizer, and $k$, in the last section so that the results are comparable.
+## 训练模型
+现在，让我们训练模型。我们使用与上一节 NeuMF 相同的设置，包括学习率、优化器和 $k$，以便结果具有可比性。
 
 ```{.python .input #seqrec-train-the-model  n=7}
 #@tab mxnet
@@ -418,41 +415,34 @@ d2l.train_ranking(net, train_iter, test_iter, loss, trainer,
                   eval_step=num_epochs)
 ```
 
-## Summary
-* Sequence-aware recommendation predicts the next item from an ordered interaction history rather than an unordered user--item matrix.
-* Caser combines convolutional features of the recent window with a user embedding for longer-term preference.
+## 小结
+* 序列感知推荐从有序的交互历史而非无序的用户--物品矩阵预测下一个物品。
+* Caser 将最近窗口的卷积特征与表示长期偏好的用户嵌入相结合。
 
-## Exercises
+## 练习
 
-1. Session-based recommendation :cite:`Hidasi.Karatzoglou.Baltrunas.ea.2015`
-   predicts the next item within an anonymous browsing session, without a
-   user identifier. List the inputs of Caser that are unavailable in this
-   setting, state what the score $\hat y_{uit}$ reduces to without
-   $\mathbf p_u$, and describe a train/test split for session data that plays
-   the role of the `seq-aware` mode.
-1. Show that the vertical branch with one filter and the identity activation
-   computes a weighted sum of the $L$ item embeddings, and that with equal
-   filter weights it does not depend on the order of the window at all. To
-   which reorderings of the window is the output of one horizontal filter of
-   height 1 invariant? Then shuffle the $L$ items of every row of
-   `test_seq_iter` and evaluate the trained model again. How much of its hit
-   rate and AUC depends on the order within the window?
-1. A first-order Markov baseline scores candidate $j$ for user $u$ by the
-   number of times $j$ immediately follows $u$'s most recent training item in
-   the chronological training sequences of all users. Implement it, evaluate
-   it with `evaluate_ranking`, and compare its hit rate and AUC with those of
-   Caser and of a ranking by item popularity.
-1. Remove the horizontal branch, and separately the vertical branch. The
-   input size of the fully connected layer must follow the active branches;
-   the code as written fails with `d=0` or `d_prime=0`. Report the hit rate
-   and AUC of the full model and of the two ablations. Is the difference
-   between them larger than the change you observe when you retrain the full
-   model with a different random seed?
-1. Train Caser with $L\in\{1, 3, 5, 10\}$. With $L=1$ the window holds only
-   the previous item, so the model is a first-order Markov model plus a user
-   embedding. Report the hit rate, the AUC, and the number of training
-   windows `len(train_seq_data)` for each $L$, and explain why a change in
-   accuracy with $L$ cannot be attributed to the history length alone.
+1. 基于会话的推荐 :cite:`Hidasi.Karatzoglou.Baltrunas.ea.2015`
+   在匿名浏览会话内预测下一个物品，没有用户标识。列出 Caser 在此
+   设定下无法获得的输入，说明没有 $\mathbf p_u$ 时得分 $\hat y_{uit}$
+   退化成什么，并描述一种对会话数据起 `seq-aware` 模式作用的
+   训练/测试划分方式。
+1. 证明带一个滤波器和恒等激活的垂直分支计算的是 $L$ 个物品嵌入的
+   加权和，并且当滤波器权重全相等时它完全不依赖于窗口的顺序。高度
+   为 1 的水平滤波器的输出对窗口的哪些重排不变？然后将每一行的
+   $L$ 个物品 `test_seq_iter` 打乱，再次评估训练好的模型。它的命中率
+   和 AUC 有多少依赖于窗口内的顺序？
+1. 一阶马尔可夫基线为用户 $u$ 对候选 $j$ 的打分是：在所有用户按时间
+   顺序的训练序列中，$j$ 紧跟在 $u$ 最近一次训练物品之后出现的次数。
+   实现它，用 `evaluate_ranking` 评估，并将其命中率与 AUC 同 Caser
+   以及按物品流行度排序的方法进行比较。
+1. 去掉水平分支，再单独去掉垂直分支。全连接层的输入大小必须跟随
+   保留的分支；按现有写法，代码在 `d=0` 或 `d_prime=0` 时会失败。
+   报告完整模型和两个消融模型的命中率与 AUC。它们之间的差异是否大于
+   你用不同随机种子重新训练完整模型时观察到的变化？
+1. 用 $L\in\{1, 3, 5, 10\}$ 训练 Caser。当 $L=1$ 时窗口只包含上一个
+   物品，因此模型是一个一阶马尔可夫模型加用户嵌入。报告每个 $L$ 的
+   命中率、AUC 和训练窗口数 `len(train_seq_data)`，并解释为什么准确率
+   随 $L$ 的变化不能单独归因于历史长度。
 
 
 :begin_tab:`mxnet`
@@ -466,75 +456,64 @@ d2l.train_ranking(net, train_iter, test_iter, loss, trainer,
 <!-- slides -->
 
 ::: {.slide title="Sequential Recommendation with Caser"}
-Matrix factorization treats user history as a *bag* —
-order doesn't matter. But sessions reveal short-term
-intent that bags miss: someone who just watched two
-sci-fi movies probably wants a third, regardless of their
-all-time average preferences.
+矩阵分解把用户历史当作一个*袋*——顺序无关紧要。但会话揭示了
+袋会遗漏的短期意图：刚看完两部科幻电影的人很可能想看第三部，
+而不论其全时期的平均偏好如何。
 
-**Caser** (Tang & Wang, 2018) — convolutional sequence
-recommender. Build a user's recent interactions into a
-$L \times d$ matrix (last $L$ items × embedding dim);
-apply *horizontal* convolutions (capture sequential
-patterns) and *vertical* convolutions (capture pointwise
-patterns); combine with a per-user latent vector to
-predict the next item.
+**Caser**（Tang & Wang, 2018）——卷积序列推荐器。把用户最近的
+交互构造成一个 $L \times d$ 矩阵（最近 $L$ 个物品 × 嵌入维度）；
+应用*水平*卷积（捕捉序列模式）和*垂直*卷积（捕捉逐点模式）；
+结合每用户的隐向量来预测下一个物品。
 
-A bridge between session-based RNN models and
-collaborative filtering. Combines a "what you've been
-doing recently" signal with a "who you are" signal.
+它是基于会话的 RNN 模型与协同过滤之间的桥梁。把"你最近在做什么"
+的信号与"你是谁"的信号结合起来。
 
-Training uses the same pairwise ranking objective as NeuMF:
+训练使用与 NeuMF 相同的成对排序目标：
 
 $$\mathcal{L}_{BPR} = -\sum_{(u,i,j)}
 \log \sigma(\hat y_{uit} - \hat y_{ujt}).$$
 :::
 
 ::: {.slide title="Two filter shapes summarize complementary patterns"}
-Two parallel CNN branches over the recent-items matrix —
-horizontal filters scan multi-item sequences, vertical
-filters mix item embeddings:
+作用于最近物品矩阵的两个并行 CNN 分支——水平滤波器扫描
+多物品序列，垂直滤波器混合物品嵌入：
 
 @seqrec-model-architectures
 :::
 
 ::: {.slide title="Caser joins recent and long-term representations"}
-Embedding tables + parallel conv branches + per-user MF
-component → final score:
+嵌入表 + 并行卷积分支 + 每用户 MF 分量 → 最终得分：
 
 @seqrec-model-implementation
 :::
 
 ::: {.slide title="Chronological windows define the next-item task"}
-Each example: (user, last-$L$ items, target item, negative target), from per-user sliding windows:
+每个样本：(用户, 最近 $L$ 个物品, 目标物品, 负样本目标)，来自每个用户的滑动窗口：
 
 @seqrec-sequential-dataset-with-negative-sampling
 :::
 
 ::: {.slide title="Each training window excludes future events"}
-Hold out each user's latest interaction. A row `(user, history, pos, neg)` gives identity and context:
+保留每个用户最近一次交互。一行 `(user, history, pos, neg)` 提供身份与上下文：
 
 @seqrec-load-the-movielens-100k-dataset
 :::
 
 ::: {.slide title="Pairwise loss trains next-item scores"}
-Same optimizer and BPR loss as NeuMF; the costly part is ranking many candidate items per user:
+与 NeuMF 相同的优化器和 BPR 损失；代价高昂的部分是为每个用户对众多候选物品排序：
 
 @-seqrec-train-the-model
 :::
 
 ::: {.slide title="Pairwise loss trains next-item scores (cont.)"}
-Training loss and ranking metrics over the epochs:
+逐轮次的训练损失与排序指标：
 
 @!seqrec-train-the-model
 :::
 
 ::: {.slide title="Order supplies evidence absent from an interaction matrix"}
-- Sequence-aware recommenders use *order* of recent
-  interactions, not just frequencies.
-- Caser: CNN over last-L items + per-user MF component +
-  BPR loss.
-- Modern descendants: SASRec (self-attention), BERT4Rec
-  (BERT-style masked-item prediction). Same idea, more
-  expressive sequence modeling.
+- 序列感知推荐器使用最近交互的*顺序*，而不仅仅是频率。
+- Caser：对最近 $L$ 个物品做 CNN + 每用户 MF 分量 + BPR 损失。
+- 现代后继者：SASRec（自注意力）、BERT4Rec（BERT 式的
+  掩码物品预测）。同样的思想，更具表达力的序列建模。
 :::
